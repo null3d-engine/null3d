@@ -407,6 +407,7 @@ describe('the grass batches', () => {
 		const uploads: Record<string, unknown>[] = [];
 		const updates: Float32Array[] = [];
 		const layers: number[] = [];
+		const origins: number[][] = [];
 		const paces: number[] = [];
 		const ctx = {
 			materials: {
@@ -414,8 +415,9 @@ describe('the grass batches', () => {
 					materials.push(options);
 					return {
 						setSwaySpeed: (_flat: number, perScale: number) => paces.push(perScale),
-						setUniform: (name: string, value: number) => {
-							if (name === 'windLayer') layers.push(value);
+						setUniform: (name: string, value: number | number[]) => {
+							if (name === 'windLayer') layers.push(value as number);
+							if (name === 'windOrigin') origins.push([...(value as number[])]);
 						},
 					};
 				},
@@ -442,7 +444,7 @@ describe('the grass batches', () => {
 			quality: { preset, onChange: () => () => {} },
 			engine: { capabilities: { tier: 'webgl2' } },
 		} as unknown as SketchContext;
-		return { ctx, paces, made, materials, uploads, updates, layers };
+		return { ctx, paces, made, materials, uploads, updates, layers, origins };
 	}
 
 	test('the High count fills the hill and each preset draws its share', async () => {
@@ -479,7 +481,7 @@ describe('the grass batches', () => {
 		expect(b.active).toBe(125);
 	});
 	test('the grass reads the field it is given, and takes its newest layer', async () => {
-		const { ctx, materials, uploads, layers } = context('high');
+		const { ctx, materials, uploads, layers, origins } = context('high');
 		const air = {
 			base: [2, 0.5, 0.3, 7],
 			gust: [1, 10, 0.4, 8],
@@ -489,18 +491,19 @@ describe('the grass batches', () => {
 		};
 		const wind = {
 			texture: { layer: 3 },
-			origin: [0, 0],
+			origin: [436, -364],
 			size: 128,
 			air,
 			pace: () => {},
 		} as unknown as WindField;
 		const grass = await createGrass(ctx, { ...field, wind });
 		const options = materials[0] as {
-			uniforms: { windStrength: number; windBox: number };
+			uniforms: { windStrength: number; windBox: number; windOrigin: number[] };
 			textures: { wind: unknown };
 		};
 		expect(options.uniforms.windStrength).toBe(1);
 		expect(options.uniforms.windBox).toBe(128);
+		expect(options.uniforms.windOrigin).toEqual([436, -364]);
 		expect(options.textures.wind).toBe(wind.texture);
 		// The air's five vectors, the sent gust and the long gusts among them, travel as the reading
 		// texture the shader samples. The texture holds them as 16-bit floats, so the test rounds the
@@ -512,6 +515,10 @@ describe('the grass batches', () => {
 		]);
 		grass.setWindLayer(wind);
 		expect(layers).toEqual([3]);
+		// The box moves with the field's camera, which need not be the one that draws.
+		wind.origin[0] = 440;
+		grass.setWindLayer(wind);
+		expect(origins.at(-1)).toEqual([440, -364]);
 	});
 	test('the steady settings follow a base wind that a page changes', async () => {
 		const { ctx, updates } = context('high');
@@ -644,7 +651,10 @@ describe('the grass batches', () => {
 	test('a batch leaves the shadow maps while the camera is past the shadow limit', async () => {
 		const place = [0, 2, 0];
 		const camera = {
-			getWorldMatrix: (out: Float64Array) => out.set([...new Array(12).fill(0), ...place, 1]),
+			getParent: () => null,
+			getPosition: (out: number[]) => out.splice(0, 3, ...place),
+			getRotation: (out: number[]) => out.splice(0, 4, 0, 0, 0, 1),
+			getWorldMatrix: (out: Float64Array) => out.fill(0),
 		} as unknown as NonNullable<Parameters<typeof createGrass>[1]['camera']>;
 		const switched = async (options: Partial<Parameters<typeof createGrass>[1]>) => {
 			const { ctx, made } = context('high');
@@ -653,7 +663,7 @@ describe('the grass batches', () => {
 			Object.assign(made[0] as object, { setCastShadows: (on: boolean) => casts.push(on) });
 			for (const x of [0, 900, 901, 0]) {
 				place[0] = x;
-				grass.setWindLayer({ texture: { layer: 0 } } as unknown as WindField);
+				grass.setWindLayer({ texture: { layer: 0 }, origin: [0, 0] } as unknown as WindField);
 			}
 			return casts;
 		};
@@ -687,15 +697,22 @@ describe('the grass batches', () => {
 		}[] = [];
 		const cast: boolean[] = [];
 		const place = [1, 2, 3];
+		let ran = [...new Array<number>(15).fill(0), 1];
+		let boat: object | null = null;
 		let destroyed = false;
 		const camera = {
 			fov: 90,
 			near: 0.5,
 			far: 300,
 			lensShift: [0.25, -0.5],
+			getParent: () => boat,
+			getPosition: (out: number[]) => out.splice(0, 3, ...place),
+			getRotation: (out: number[]) => out.splice(0, 4, 0, 0, 0, 1),
+			// As the engine does, the world matrix holds the frame that last ran, and all zeros before
+			// the first.
 			getWorldMatrix(out: Float64Array) {
 				if (destroyed) throw new EngineError('E1101', 'the camera was destroyed');
-				out.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...place, 1]);
+				out.set(ran);
 			},
 		};
 		const ctx = {
@@ -779,13 +796,20 @@ describe('the grass batches', () => {
 		expect(made[0].description.ready?.()).toBe(true);
 		expect(uniformCalls.length).toBe(sent + 1);
 		expect(values.slice(0, 4)).toEqual([9, 2, 3, 1]);
+		// A camera on a boat has a place that is relative to it, so the world matrix gives its view.
+		boat = {};
+		ran = [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 50, 6, 70, 1];
+		expect(made[0].description.ready?.()).toBe(true);
+		expect(values.slice(0, 7)).toEqual([50, 6, 70, 1, 0, 0, -1]);
+		boat = null;
+		expect(made[0].description.ready?.()).toBe(true);
 		// A camera that the page destroyed leaves the last view in place, with one warning.
 		destroyed = true;
 		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
 		for (let frame = 0; frame < 2; frame++) expect(made[0].description.ready?.()).toBe(true);
 		expect(warn).toHaveBeenCalledTimes(1);
 		warn.mockRestore();
-		expect(uniformCalls.length).toBe(sent + 1);
+		expect(uniformCalls.length).toBe(sent + 3);
 		expect(values.slice(0, 4)).toEqual([9, 2, 3, 1]);
 		// Then the middle of the shifted view, across and up per unit along it.
 		expect(values[20]).toBeCloseTo((2 * 0.25 * 960) / 540, 12);

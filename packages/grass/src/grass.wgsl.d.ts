@@ -4,6 +4,7 @@ import type { CompiledMaterial } from '@null3d/vite-plugin/shader-types';
 
 declare const shader: CompiledMaterial<
 	{
+		readonly windOrigin: 'vec2f';
 		readonly windBox: 'f32';
 		readonly windStrength: 'f32';
 		readonly windLayer: 'f32';

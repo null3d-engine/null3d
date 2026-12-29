@@ -639,6 +639,7 @@ return {
 - For the view from under the water, every parent of the camera has a scale of 1. A camera under a
   scaled parent measures distance in the parent's units, and the effect counts in meters. To draw a
   boat's model at a scale, put the model and the camera side by side under a group of scale 1.
+- Change the camera's parent in `onUpdate`. After `setParent(null, { keepWorld: true })`, the camera has its new place in `onLateUpdate`, and until then its own position is still the one on the boat.
 - The reflection draws in every frame while the boat moves, also where the preset draws every second one.
 
 ## Costs and limits

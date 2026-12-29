@@ -405,8 +405,10 @@ describe('the water’s wind', () => {
 
 	it('reads the air only for a surface that names a field', () => {
 		const shader = read('water.wgsl');
-		expect(shader).toContain('material.windStrength > 0.0');
+		expect(shader).toContain('material.windLayer >= 0.0');
 		expect(shader).toContain('wind_sample(');
+		// The box stands where the field says, and not about the camera that draws.
+		expect(shader).toContain('material.windOrigin,');
 	});
 });
 
@@ -421,7 +423,7 @@ describe('the water’s wind ripple', () => {
 		const surface = wgslFunction(read('water.wgsl'), 'surface');
 		// The crests join the waves' slope, so the reflection and the shading follow them.
 		expect(surface).toContain('material.windRipple > 0.0');
-		expect(surface).toContain('material.windStrength > 0.0');
+		expect(surface).toContain('material.windLayer >= 0.0');
 		expect(surface).toContain('slope += (heading * cos(along)');
 	});
 });

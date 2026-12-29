@@ -55,6 +55,10 @@ The box stands about the camera's place in the world. The engine's world getters
 place in `onLateUpdate`, and the frame before's in `onUpdate`. So a camera under a parent, such as one
 on a boat, takes them, and its scene calls `update` in `onLateUpdate`.
 
+A reader takes the box's corner from `field.origin`, as a uniform that it sets with the texture's
+layer in each frame. The shaders once worked the corner out from the camera that draws. A second view,
+or a switch to another camera, then showed the gusts away from their place.
+
 The field keeps its state, and a held page runs the same cycles at the same times, so its picture is
 the same on every run. A page calls `createWind` once, then sets the base wind, sends a gust or
 pushes the air at a point. The pushes ring holds the three newest pushes, which fade over three

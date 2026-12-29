@@ -6,6 +6,7 @@ import {
 	defineFeature,
 	EngineError,
 	type InstanceBatch,
+	mat4,
 	type PerspectiveCamera,
 	type QualityPreset,
 	quat,
@@ -25,6 +26,8 @@ declare const __NULL3D_DEV__: boolean | undefined;
 /** True in development builds, and whenever no bundler has defined the constant. */
 const DEV: boolean = typeof __NULL3D_DEV__ === 'undefined' ? true : __NULL3D_DEV__;
 
+/** The size of a camera, which stands at no scale of its own. */
+const ONE = [1, 1, 1] as const;
 /** A blade's own swing after a long gust, in hertz, as the blades' shader has it. */
 const BLADE_SPRING = 1.4;
 /** The share of the damping that would stop a blade's swing at once, as the blades' shader has it. */
@@ -253,7 +256,7 @@ export interface GrassDraw {
  */
 export interface GrassMaterial {
 	/** Sets one of the material's uniforms, by the name of its WGSL's field. */
-	setUniform(name: string, value: number): void;
+	setUniform(name: string, value: number | readonly [number, number]): void;
 	/** Gives the most that the blades' tips move in a second, in meters, as a material takes it. */
 	setSwaySpeed(flat: number, perScale?: number): void;
 }
@@ -676,6 +679,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		contactShadows: false,
 		swayDistance: options.swayDistance ?? 0,
 		uniforms: {
+			windOrigin: options.wind?.origin ?? [0, 0],
 			windBox: options.wind?.size ?? 0,
 			windStrength: options.wind ? 1 : 0,
 			windLayer: 0,
@@ -697,15 +701,25 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	const own: { destroy(): void }[] = [];
 	const compute = options.compute !== false && ctx.engine.capabilities.tier !== 'webgl2';
 	// The camera's basis and lens, which a shape's blade list culls and thins by. The world matrix is
-	// the frame before's, so a moving camera's cull lags one frame, and the tile's radius covers
-	// the hill that the lag moves past the view's edge.
+	// the frame before's, and all zeros before the first frame. So a camera with no parent, whose own
+	// place and turn are the world's, gives those, which are this frame's. For a camera under a
+	// parent the cull lags one frame, and the tile's radius covers the hill that the lag moves past
+	// the view's edge.
 	const world = new Float64Array(16);
+	const turn: [number, number, number, number] = [0, 0, 0, 1];
+	const at: [number, number, number] = [0, 0, 0];
 	// The camera that the blade list follows, until the page destroys it. The list then keeps the
 	// last view that it was given.
 	let followed = options.camera;
 	const readCamera = (camera: PerspectiveCamera): boolean => {
 		try {
+			// A destroyed camera throws here in every build, so it is read first.
 			camera.getWorldMatrix(world);
+			if (!camera.getParent()) {
+				camera.getPosition(at);
+				camera.getRotation(turn);
+				mat4.compose(world, at, turn, ONE);
+			}
 			return true;
 		} catch (error) {
 			if ((error as { code?: string }).code !== 'E1101') throw error;
@@ -905,7 +919,10 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		// A compute pass's draw reads the camera before each frame, and a batch reads it here.
 		if (!compute && shadowDistance > 0 && followed && readCamera(followed))
 			casters.forEach(limitShadows);
-		for (const entry of draws) entry.material.setUniform('windLayer', field.texture.layer);
+		for (const entry of draws) {
+			entry.material.setUniform('windLayer', field.texture.layer);
+			entry.material.setUniform('windOrigin', field.origin);
+		}
 		// The base wind, the long gusts and a sent gust travel through the steady field, which the
 		// settings carry. They go up when any changes, so a page's controls reach the blades at once.
 		if (held && writeReading(field.air, held)) airSettings.update(held);

@@ -1093,6 +1093,15 @@ export function showLeaves(
 	/** The place whose map of the ground is being filled, counted from 1, and the row to go on with. */
 	let filling = 0;
 	let row = 0;
+	/**
+	 * Reads where the camera stands in the world. The world getters give the origin until the first
+	 * frame has run, and in `onUpdate` the frame before's place. So a camera with no parent, whose own
+	 * position is the world's, gives that one.
+	 */
+	const readCamera = (): void => {
+		if (camera?.getParent()) camera.getWorldPosition(eye);
+		else camera?.getPosition(eye);
+	};
 	/** Shows the laid leaves near the camera, and fills up to `samples` of the next map there. */
 	const near = (samples: number): boolean => {
 		const { values } = shared;
@@ -1127,7 +1136,7 @@ export function showLeaves(
 		if (destroyed)
 			throw particlesError(DESTROYED, 'leaves.update() was called after leaves.destroy().');
 		writeLeafAir(block, options.wind);
-		camera?.getWorldPosition(eye);
+		readCamera();
 		if (options.laid?.length) near(SAMPLES_A_FRAME);
 		setRanges();
 		if (drawn) tremble();
@@ -1156,7 +1165,7 @@ export function showLeaves(
 	};
 	// Before the first frame, the places around the camera get their maps at once.
 	if (options.laid?.length) {
-		camera?.getWorldPosition(eye);
+		readCamera();
 		for (let maps = block[L.H_POOL] as number; maps > 0 && near(Number.POSITIVE_INFINITY); maps--);
 	}
 	update();

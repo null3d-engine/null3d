@@ -7,6 +7,8 @@
 #import null3d::noise::{lattice, pcg, to_unit, value3}
 
 struct Uniforms {
+    // The world point of the box's near corner, x and z, which a page sets each frame.
+    windOrigin: vec2f,
     // The field's box across the ground, in meters, and how strong the air is: 1 for a field, 0
     // for a material that names none.
     windBox: f32,
@@ -515,7 +517,7 @@ fn vertexOffset(input: VertexInput) -> vec3f {
         let place = (object.worldMatrix * vec4f(input.position, 1.0)).xyz + camera.position;
         let at = wind_sample(
             place,
-            camera.position.xz - vec2f(material.windBox * 0.5),
+            material.windOrigin,
             material.windBox,
             i32(material.windLayer),
             reading,

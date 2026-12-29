@@ -34,6 +34,7 @@ function fakeContext(start: QualityPreset = 'medium') {
 	/** The options that each material was made with, and the arrays of each mesh. */
 	const shaderOptions: Record<string, unknown>[] = [];
 	/** The values that each call of a material's `set` gave it. */
+	const uniforms: Record<string, unknown> = {};
 	const materialSets: Record<string, unknown>[] = [];
 	const meshes: MeshArrays[] = [];
 	/** The places that the add-on moved an object to. */
@@ -126,7 +127,9 @@ function fakeContext(start: QualityPreset = 'medium') {
 					set(values: Record<string, unknown>) {
 						materialSets.push(values);
 					},
-					setUniform() {},
+					setUniform(name: string, value: unknown) {
+						uniforms[name] = Array.isArray(value) ? [...value] : value;
+					},
 					destroy() {},
 				};
 			},
@@ -165,6 +168,8 @@ function fakeContext(start: QualityPreset = 'medium') {
 		/** The options of the material, and the arrays of the meshes, that the last water made. */
 		shaderOptions,
 		materialSets,
+		/** The last value of each uniform that the add-on changed by its name. */
+		uniforms,
 		meshes,
 		moves,
 		held,
@@ -883,6 +888,27 @@ describe('the water at a point', () => {
 		expect(sample[3] as number).toBeCloseTo(0.2 * 0.5, 9);
 		expect(sample[4] as number).toBeCloseTo(height, 9);
 		expect(sample[5] as number).toBeCloseTo(phase, 9);
+		water.destroy();
+	});
+
+	it('reads the wind’s box where the field stands, for each camera that draws', () => {
+		const settings = [0, 0, 0, 0];
+		const wind = {
+			texture: { layer: 1 },
+			origin: [436, -364] as [number, number],
+			size: 128,
+			air: { base: settings, gust: settings, swirl: settings, sent: settings, surge: settings },
+			steadyAt() {},
+		} as unknown as WaterWind;
+		const context = fakeContext('medium');
+		const water = waterOn(context, { wind });
+		expect(context.shaderOptions.at(-1)?.uniforms).toMatchObject({
+			windOrigin: [436, -364],
+			windBox: 128,
+		});
+		(wind.origin as [number, number])[0] = 440;
+		water.update();
+		expect(context.uniforms).toMatchObject({ windLayer: 1, windOrigin: [440, -364] });
 		water.destroy();
 	});
 

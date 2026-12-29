@@ -49,6 +49,8 @@ const BARK_CONTRAST: f32 = 1.3;
 const BARK_DEPTH: f32 = 0.012;
 
 struct Uniforms {
+    // The world point of the box's near corner, x and z, which the update sets each frame.
+    windOrigin: vec2f,
     // The field's box across the ground, in meters, and 0 without a field.
     windBox: f32,
     // 0 for a material that names no field, and 1 for one that reads it.
@@ -451,7 +453,7 @@ fn air_at(root: vec3f) -> vec2f {
     );
     let air = wind_sample(
         vec3f(root.x, 2.0, root.z),
-        camera.position.xz - vec2f(material.windBox * 0.5),
+        material.windOrigin,
         material.windBox,
         i32(material.windLayer),
         reading,
@@ -776,6 +778,7 @@ export function createSway(
 				airSettings,
 			},
 			uniforms: {
+				windOrigin: wind.field.origin,
 				windBox: wind.field.size,
 				windStrength: 1,
 				windLayer: 0,
@@ -815,6 +818,7 @@ export function createSway(
 			if (one) wind.sample(0, FULL_HEIGHT, 0, air);
 			for (const { material, settings } of made) {
 				material.setUniform('windLayer', wind.field.texture.layer);
+				material.setUniform('windOrigin', wind.field.origin);
 				material.setUniform('oneWind', one ? 1 : 0);
 				if (one) {
 					material.setUniform('oneWindX', air[0]);

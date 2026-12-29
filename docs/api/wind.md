@@ -70,7 +70,7 @@ A `read` in each frame also takes the task's promise, which the engine makes. Un
 
 ## The calls
 
-`createWind(ctx, options)` makes the field and the pass that fills it. `camera` is required, because the box follows its ground place. For a camera under a parent, such as one on a boat, call `update` in `onLateUpdate`, after the boat moves in `onUpdate`. Update what reads the field after it. In `onUpdate` the box follows such a camera one frame behind. The box that the setup makes stands about the world's origin until the first `update` in `onLateUpdate`. `box` is the box's width in meters, and `grid` its texels across each way.
+`createWind(ctx, options)` makes the field and the pass that fills it. `camera` is required, because the box follows its ground place. For a camera under a parent, such as one on a boat, call `update` in `onLateUpdate`, after the boat moves in `onUpdate`. Update what reads the field after it. In `onUpdate` the box follows such a camera one frame behind. The box that the setup makes stands about the world's origin until the first `update` in `onLateUpdate`. The field follows this one camera, also while another camera draws or a split screen shows a second view. Those views see the pushes and the gusts where the box stands, and the steady air beyond it. `box` is the box's width in meters, and `grid` its texels across each way.
 
 `setBase(speed, heading)` sets the steady wind in meters a second, and the heading it blows toward in radians. `gust(at, strength)` sends a gust from a ground place `[x, z]`, whose wave travels along the heading. `push(at, strength)` shoves the air about a place, as a body moving through it does; a negative strength turns the other way. `setSurges({ strength, every, hold, turn })` turns on [long gusts](#long-gusts). `setSurges(null)` turns them off.
 
@@ -583,7 +583,7 @@ fn vertexOffset(input: VertexInput) -> vec3f {
 
 The offset is in the mesh's own space, and the air is in the world's. A plant that is turned or scaled must undo that, or it leans the wrong way. Multiply the offset by `object.normalMatrix` from the right: `return lean * object.normalMatrix;`. The example leaves it out because its cards are not turned.
 
-The box follows the camera, so update the material's `origin` values in each frame with the field's. `field.origin` holds the box's near corner across the ground.
+The box follows the camera, so give the material the field's `origin` and the texture's `layer` in each frame, after `wind.update()`: `material.setUniform('origin', wind.field.origin)`. Do not work the box out from the camera in the shader, because another camera can draw the scene. `field.origin` holds the box's near corner across the ground.
 
 A vertex offset that reads the field orders the pass before every pass that draws the material. The shadows and the motion vectors therefore move with the plant.
 

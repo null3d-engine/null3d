@@ -3584,6 +3584,11 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// lens and temporal anti-aliasing, at a time when the ripples have moved on. A lost
 	// fade at the picture's edge moves 30 pixels or more, and a lost check beside the posts 19 or
 	// more, which the default limit of 57 would let pass. One machine draws each picture alike twice.
+	//
+	// In compatibility mode the scene's reflection pass moves the page from MSAA to HDR color with
+	// FXAA. FXAA blends along an edge, and where a square's border meets a post it blends some of the
+	// post's red into the squares. So short pale red lines stand beside the posts there, without hot
+	// air too, and WebGPU draws the same ones with `?aa=fxaa`.
 	{
 		name: 'heat-shimmer',
 		sketch: 'tests/pages/sketches/heat-shimmer-sketch.ts?heat=3',

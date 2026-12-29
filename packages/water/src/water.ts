@@ -68,6 +68,8 @@ export const LONG_WAVES = [
 export interface WaterWind {
 	/** The field's texture, whose newest state its layer names. */
 	readonly texture: Texture;
+	/** The world point of the box's near corner, x and z, which moves with the field's camera. */
+	readonly origin: readonly [number, number];
 	/** The field's box across the ground, in meters, or 0 for the steady field everywhere. */
 	readonly size: number;
 	/**
@@ -679,9 +681,9 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			junctionOrigin: junction ? [junction.origin[0], junction.origin[1]] : [0, 0],
 			junctionSize: junction ? [junction.size[0], junction.size[1]] : [0, 0],
 			bedFromShape: bedFromShape ? 1 : 0,
+			windOrigin: wind?.origin ?? [0, 0],
 			windBox: wind?.size ?? 0,
-			windStrength: wind ? 1 : 0,
-			windLayer: 0,
+			windLayer: wind ? 0 : -1,
 			windRipple: options.windRipple ?? 0,
 			rain,
 			absorption: absorption(attenuationColor, attenuationDistance),
@@ -855,6 +857,8 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			// The field keeps two states, so the surface reads the one that this frame's run wrote.
 			if (wind) {
 				material.setUniform('windLayer', wind.texture.layer);
+				// The box stands about the field's camera, which need not be the one that draws.
+				material.setUniform('windOrigin', wind.origin);
 				// The base wind, the long gusts and a sent gust reach the surface through the settings.
 				// The texels go up when any of them changes, not once a frame.
 				if (writeReading(wind.air, held)) airSettings.update(held);

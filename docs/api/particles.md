@@ -306,6 +306,7 @@ const olive = await createLeaves(ctx, {
 - `ground.height` tells where a leaf that a gust carried off comes down. A leaf that leaves the map around its place, 4 m past the last leaf there, is lost.
 - The leaves can lie anywhere in a wide scene. Those within 8 m of each other form one place, and only places that the `camera` can see leaves at take part in the frame. When the camera comes back to a place, its leaves lie as you laid them.
 - The wind lifts leaves in the 32 places nearest to the camera. Each of those has its own map of the ground. On open ground full of leaves they reach about 30 m from the camera. Farther out, leaves lie and tremble. After a jump of the camera to another spot, every leaf there shows at once, and its places can lose leaves to a gust once their maps are ready, one after another. That takes a few seconds at 60 frames a second.
+- For a camera under a parent, such as one on a car, call `leaves.update()` in `onLateUpdate`. The engine knows such a camera's place in the world from the first frame on, so the setup fills the maps about the world's origin, and those near the camera follow in the first seconds.
 - The leaves call `ground.height` while the sketch runs, for these maps: about 500 times in a frame, and not at all once the maps near the camera are ready. So keep it quick.
 - A place shows up to 150, 350, 1,000 and 16,384 of its leaves from Low to Ultra, spread evenly over the place.
 
