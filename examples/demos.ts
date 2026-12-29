@@ -429,6 +429,7 @@ export const DEMOS: readonly Demo[] = [
 			"The leaves and the lantern are made in code; the garden round them is the Creek's ground and plants.",
 		leaveOut: ['area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 2,
+		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 60,
 	},
 	{
@@ -523,6 +524,7 @@ export const DEMOS: readonly Demo[] = [
 		choices: [{ name: 'parallax', label: 'Parallax', options: ['On', 'Off'] }],
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
+		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 60,
 	},
 	{
@@ -551,6 +553,7 @@ export const DEMOS: readonly Demo[] = [
 			"The rock wears the Creek's scans and the Island's trees, so each hour shows on real surfaces.",
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 6,
+		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 60,
 	},
 	{
@@ -566,6 +569,7 @@ export const DEMOS: readonly Demo[] = [
 			"The marks are made in code; the road and the walls under them wear the Island's scans.",
 		leaveOut: ['area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 2,
+		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 60,
 	},
 	{
@@ -861,6 +865,7 @@ export const DEMOS: readonly Demo[] = [
 		hold: 4,
 		// Runs 52091367284 and 52129157875 timed out at 60 s after 242 presented frames
 		// on SwiftShader, so the particles demo takes 5 minutes there.
+		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 300,
 	},
 	{
@@ -966,6 +971,7 @@ export const DEMOS: readonly Demo[] = [
 		],
 		leaveOut: ['area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 3,
+		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 60,
 		pointerLock: true,
 	},
@@ -982,6 +988,7 @@ export const DEMOS: readonly Demo[] = [
 			"The tulips are made in code; the garden round them wears the Creek's and the Island's scans and plants.",
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 3,
+		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 60,
 	},
 	{
@@ -1034,6 +1041,7 @@ export const DEMOS: readonly Demo[] = [
 		sound: true,
 		leaveOut: ['area_lights', 'environment', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
+		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 60,
 	},
 	{
