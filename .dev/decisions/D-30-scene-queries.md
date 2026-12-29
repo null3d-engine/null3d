@@ -216,13 +216,13 @@ Safari 26.2 and Firefox 162 on the same Mac have no such step, so the copy only 
 
 So the replay times both routes on the device, as the upload routes do, and never decides from the browser's name. The first long run goes up joined and the second in pieces. Each later run takes the cheaper route, and one run in 16 takes the other. The clock times that run and the one after it, so both costs stay current.
 
-A timed run that would change the cheaper route is made again first. One odd run so changes nothing. When the device's speed changes, the route follows within 18 long runs. A scene that uploads that much in every frame makes them in a third of a second. A page with a rare long run can take the slower route for a long time.
+A timed run that would change the cheaper route is made again first. So one odd run changes nothing. When the speed of one route changes, the choice follows within 18 long runs. A scene that uploads that much in every frame makes them in a third of a second. When both routes change at once, the choice can take some tens of runs. A page with a rare long run can take the slower route for a long time.
 
 A scene can upload that much in every frame, so a run makes no new object. The copy keeps a view of each 64 KiB cell of the memory that it reads, and copies whole cells. Bytes outside the piece are put back or covered by the next one. On a probe page in Chromium, a run of 25 pieces makes about 1,400 bytes of objects with a view for each piece, and under 2 with the kept views.
 
 To check the engine's own frames, run `bun run bench:allocation --gpu webgpu` on a computer with a GPU, without `CI` set. Its S1 uploads that much in every frame.
 
-The backend gives the views and the buffer back when it ends, so an engine that ended holds no memory.
+The backend gives the views and the buffer back when it ends, so the joined writes of an engine that ended hold no memory.
 
 The joining buffer holds a little over 8 MiB, outside the engine's memory and its limit. It exists only from a joined run until two to four seconds pass with none. A timer frees it with the kept views. So a page that loaded its content once and then stops drawing keeps nothing. The worker that draws counts the buffer in its JavaScript heap figure, which `engine.measure` reports.
 
