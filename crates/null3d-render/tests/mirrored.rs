@@ -12,9 +12,11 @@ use common::{BATCH_ROWS, World, base_sphere, grid};
 use null3d_core::handle::Handle;
 use null3d_core::levels::Switch;
 use null3d_core::scene::flags;
+use null3d_gpu::caps::Capabilities;
 use null3d_gpu::drawlist::{Op, state_flags, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
+use null3d_render::debug_view::DebugView;
 use null3d_render::frame::FrameBuilder;
 use null3d_render::gpu_driven::RendererConfig;
 use null3d_render::materials::{Shading, feature};
@@ -304,4 +306,135 @@ fn both_faces_take_one_pipeline<B: FrameBuilder>(mut world: World<B>) {
 #[test]
 fn an_opaque_batch_that_shows_both_faces_draws_both_signs_together() {
     on_both_builders!(both_faces_take_one_pipeline);
+}
+
+/// Leaves the world's own batch without rows, and adds a static one of 300 balls with `material`.
+fn resting_batch<B: FrameBuilder>(world: &mut World<B>, material: u32) -> Handle {
+    let spare = world.batches.get_mut(world.batch).unwrap();
+    spare.set_active_count(0).unwrap();
+    let batch = (world.batches)
+        .create(300, false, false, 2, material, 0.9)
+        .unwrap();
+    let rows = world.batches.get_mut(batch).unwrap();
+    rows.set_active_count(300).unwrap();
+    batch
+}
+
+/// Adds a lit material of `features`, and returns its engine id.
+fn lit_material<B: FrameBuilder>(world: &mut World<B>, features: u32) -> u32 {
+    let materials = world.renderer.settings_mut().materials_mut();
+    let made = materials.create(Shading::Lit, features, [1.0; 4]).unwrap();
+    made + 1
+}
+
+/// The states and instances of a batch of 100 mirrored rows and 200 others, whose mesh has a level
+/// with a material of its own that every row draws.
+fn level_states<B: FrameBuilder>(mut world: World<B>, base: u32, own: u32) -> Vec<(u32, u32)> {
+    let base = lit_material(&mut world, base);
+    let own = lit_material(&mut world, own);
+    let settings = world.renderer.settings_mut();
+    let meshes = settings.meshes_mut();
+    let level = meshes.add(&base_sphere(0.5, [6, 4])).unwrap() + 1;
+    settings
+        .set_mesh_levels(2, &[level], &[1e-6], &[Switch::Error], &[own], 0b10)
+        .unwrap();
+    let batch = resting_batch(&mut world, base);
+    // The world's own ball draws the same mesh, with the world's one-sided material at first.
+    let ball = null3d_core::scene::Command::set_visible(world.objects[2], false);
+    world.scene.apply_commands(&[ball], 1).unwrap();
+    let mut watched = Watched::new(world);
+    watched.mirror_rows(batch, true);
+    let mut states: Vec<(u32, u32)> = (watched.step(true).iter())
+        .filter(|d| d.template == template::INSTANCED_LIT && d.instances >= 100)
+        .map(|d| (d.state, d.instances))
+        .collect();
+    states.sort_unstable();
+    states
+}
+
+fn a_level_with_its_own_material_tells_the_signs<B: FrameBuilder>(world: World<B>) {
+    let states = level_states(world, feature::DOUBLE_SIDED, 0);
+    assert_eq!(states, [(0, 200), (state_flags::MIRRORED, 100)]);
+}
+
+fn a_two_sided_level_takes_no_mark<B: FrameBuilder>(world: World<B>) {
+    let states = level_states(world, 0, feature::DOUBLE_SIDED);
+    assert_eq!(states, [(state_flags::CULL_NONE, 300)]);
+}
+
+#[test]
+fn a_one_sided_level_of_a_two_sided_mesh_draws_each_sign() {
+    on_both_builders!(a_level_with_its_own_material_tells_the_signs);
+}
+
+#[test]
+fn a_two_sided_level_of_a_one_sided_mesh_draws_both_signs_together() {
+    on_both_builders!(a_two_sided_level_takes_no_mark);
+}
+
+/// A static batch culls by cluster until rows of both signs make it cull row by row. Its rows move
+/// into view meanwhile, and an override that shows both faces brings the clusters back.
+fn clusters_follow_rows_that_moved<B: FrameBuilder>(mut world: World<B>) {
+    let two_sided = lit_material(&mut world, feature::DOUBLE_SIDED);
+    let batch = resting_batch(&mut world, 1);
+    let mut watched = Watched::new(world);
+    let place = |watched: &mut Watched<B>, z: f32| {
+        let rows = watched.world.batches.get_mut(batch).unwrap();
+        (rows.positions_mut().chunks_mut(3)).for_each(|p| p[2] = z);
+        rows.mark_dirty(0, 300).unwrap();
+    };
+    place(&mut watched, 500.0);
+    for frame in 0..5 {
+        watched.step(frame == 0);
+    }
+    place(&mut watched, 0.0);
+    watched.mirror_rows(batch, true);
+    for frame in 0..5 {
+        watched.step(frame == 0);
+    }
+    let settings = watched.world.renderer.settings_mut();
+    settings.set_override_material(two_sided).unwrap();
+    for frame in 0..4 {
+        let (plain, _) = signs(&watched.step(frame == 0), template::INSTANCED_LIT);
+        assert!(plain >= 300, "frame {frame}: {plain} instances");
+    }
+}
+
+#[test]
+fn a_batch_that_stops_mixing_signs_culls_where_its_rows_are() {
+    on_both_builders!(clusters_follow_rows_that_moved);
+}
+
+/// The motion pass of WebGL2 draws only the buckets that hold something that moved. Rows of both
+/// signs move, so both of their buckets draw there.
+#[test]
+fn moved_rows_of_both_signs_draw_their_motion() {
+    for dynamic in [false, true] {
+        let mut world = World::build(CpuCulledRenderer::new(CpuCulledConfig {
+            multi_draw: false,
+            ..CpuCulledConfig::default()
+        }));
+        world.renderer.allow_motion(true, true);
+        world
+            .renderer
+            .settings_mut()
+            .set_debug_view(DebugView::Motion);
+        let batch = if dynamic {
+            world.batch
+        } else {
+            resting_batch(&mut world, 1)
+        };
+        let mut watched = Watched::new(world);
+        watched.mock = MockBackend::with_capabilities(Capabilities::MSAA_FLOAT16);
+        watched.mirror_rows(batch, true);
+        for frame in 0..4 {
+            watched.step(frame == 0);
+        }
+        let rows = watched.world.batches.get_mut(batch).unwrap();
+        (rows.positions_mut().chunks_mut(3)).for_each(|p| p[0] += 0.1);
+        let count = rows.capacity();
+        rows.mark_dirty(0, count).unwrap();
+        let (_, mirrored) = signs(&watched.step(false), template::MOTION);
+        assert_eq!(mirrored, count.div_ceil(3), "dynamic: {dynamic}");
+    }
 }

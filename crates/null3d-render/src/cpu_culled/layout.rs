@@ -633,8 +633,7 @@ impl Layout {
                 .map(|pipeline| pipeline.with_mirror(mirrored));
             key_of(pipeline, mesh, material, RESIDENT, object, Some(slot)).map(|key| {
                 // A pipeline that culls no faces draws both sides, so it takes no mark.
-                let culls = key.0.state & state_flags::CULL_NONE == 0;
-                mark_mirrored(key, mirrored && culls)
+                mark_mirrored(key, mirrored && settings.tells_mirror(&key, mesh))
             })
         };
         let scene_key = |slot: usize| {
@@ -668,8 +667,8 @@ impl Layout {
                 bits,
                 None,
             )?;
-            let culls = key.0.state & state_flags::CULL_NONE == 0;
-            Some(BatchBucketKeys::new(key, mirror, culls))
+            let marks = mirror != RowMirror::None && settings.tells_mirror(&key, batch.mesh());
+            Some(BatchBucketKeys::new(key, mirror, marks))
         };
         collect_bucket_keys(key_counts, scene, batches, scene_key, |_, batch| {
             batch_keys(batch)
@@ -759,9 +758,11 @@ impl Layout {
                 None,
             )?;
             // The level draws the vertices that its base key's skin moves, so it keeps the
-            // skin and morph bits that the scene gave that key.
+            // skin and morph bits that the scene gave that key. It also keeps the mirrored mark,
+            // where its own pipeline culls faces.
             bucket.0.permutation |= key.0.permutation & (permutation::SKIN | permutation::MORPH);
-            bucket.0.state |= key.0.state & state_flags::MIRRORED;
+            let mirrored = key.0.state & state_flags::MIRRORED != 0;
+            bucket.0 = bucket.0.with_mirror(mirrored && bucket.0.culls_faces());
             bucket.3 = level_key(base, level);
             Some(bucket)
         };
@@ -1362,6 +1363,18 @@ impl Clusters {
     pub(super) fn current_order(&self, slot: &BatchSlot) -> Option<&[u32]> {
         let set = self.sets.get(slot.id.slot() as usize)?;
         (set.id == slot.id && set.current).then(|| set.clusters.order())
+    }
+
+    /// Makes a static batch's clusters stale after its rows changed in a frame that culls them row
+    /// by row, such as a batch of both signs. They are built again when the batch next culls by
+    /// cluster.
+    pub(super) fn leave(&mut self, slot: &BatchSlot) {
+        if let Some(set) = self.sets.get_mut(slot.id.slot() as usize)
+            && set.id == slot.id
+        {
+            set.current = false;
+            set.unfit = false;
+        }
     }
 
     /// Makes every batch's clusters stale, after a frame that did not look at the rows that changed

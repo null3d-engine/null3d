@@ -584,8 +584,7 @@ impl SortedLayout {
         // The mirrored mark is kept only where the pipeline culls faces, or where a double-sided
         // blended pair draws its back and front faces in two passes.
         let keeps_mirror = |key: &SortedKey| {
-            key.0.state & state_flags::CULL_NONE == 0
-                || (key.0.blends_both_faces() && !material_single_pass(key.4))
+            key.0.culls_faces() || (key.0.blends_both_faces() && !material_single_pass(key.4))
         };
         let pair_key = |slot: usize| {
             let mesh = scene.meshes()[slot];

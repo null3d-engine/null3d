@@ -3397,6 +3397,19 @@ impl SceneSettings {
         &self.levels
     }
 
+    /// True when the rows of bucket `key` that mirror `mesh` draw apart from the others: its pipeline
+    /// culls faces, or a level of the mesh names a one-sided material of its own, whose bucket
+    /// takes the mark from this key.
+    pub(crate) fn tells_mirror(&self, key: &BucketKey, mesh: u32) -> bool {
+        key.0.culls_faces()
+            || self.levels.of(mesh).is_some_and(|set| {
+                (1..set.len()).any(|level| match set.material(level) {
+                    0 => false,
+                    own => self.materials().features(own - 1) & feature::DOUBLE_SIDED == 0,
+                })
+            })
+    }
+
     /// The meshes' trees of cluster patches.
     pub fn patches(&self) -> &crate::patches::PatchStorage {
         &self.patches
@@ -5694,7 +5707,7 @@ pub(crate) struct BatchBucketKeys {
 impl BatchBucketKeys {
     /// The keys of a batch whose rows mirror their meshes as `mirror` says, from the key that its
     /// pipeline gives with the mark of [`RowMirror::All`]. `marks` is false for a pipeline that
-    /// draws both signs alike, such as one that culls no faces: its rows share one unmarked key.
+    /// draws both signs alike ([`SceneSettings::tells_mirror`]): its rows share one unmarked key.
     pub fn new(key: BucketKey, mirror: RowMirror, marks: bool) -> Self {
         Self {
             plain: mark_mirrored(key, marks && mirror == RowMirror::All),

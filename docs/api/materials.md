@@ -441,15 +441,15 @@ scene.createMesh({ mesh: geometry.box(), material: caster, castShadows: true });
 
 An object with an odd number of negative scale axes, such as `scale: [-1, 1, 1]`, mirrors its mesh. It draws as the same mesh with its vertices mirrored and its triangles wound back, so one model serves for a left and a right door. A parent's scale counts too, and so does the scale of each row of an instance batch.
 
-- The outside of the mesh keeps its light, its bump and displacement maps, and the relief of its normal map. three.js turns a normal map inside out when the mesh has tangents and a negative scale.
+- The outside of the mesh keeps its light, its bump and displacement maps, and the relief of its normal map. three.js turns the slopes along v over when the mesh has tangents and a negative scale.
 - A one-sided material shows the outside of the mesh and leaves the inside out, and the object's shadow follows.
 - A blended two-sided material draws the mesh's back faces first, then its front faces.
 - A custom material's `input.frontFacing` is true on the outside of the mesh.
 - A light probe inside a mirrored closed mesh counts as inside a solid, as it does in any closed mesh.
 
-One batch may hold rows of both signs. It then draws in two parts, one for each sign, where its material is one-sided, or is blended and two-sided without `forceSinglePass`. Other batches keep one draw. A static batch of both signs also culls each row on its own on WebGL2, not in groups of near rows. Give a very large static batch rows of one sign.
+One batch may hold rows of both signs. It then draws in two parts, one for each sign, where its material is one-sided, or is blended and two-sided without `forceSinglePass`. Other batches keep one draw. A batch with room for more rows than it draws counts as one of both signs once a row of it mirrors. A static batch of both signs also culls each row on its own on WebGL2, not in groups of near rows. Give a very large static batch rows of one sign.
 
-You may change the sign of a scale at any time, and the next frame shows it. That frame builds the engine's draw tables again, as adding an object does, so do not change signs in every frame in a scene of many objects.
+You may change the sign of a scale at any time, and the next frame follows it. That frame builds the engine's draw tables again, as adding an object does, so do not change signs in every frame in a scene of many objects. The first mirrored object of a one-sided material may need a new GPU pipeline, and draws nothing until it is built. Make one in the setup when a scene mirrors objects later, as [Loading screens and warm-up](../guides/loading-screens.md) describes.
 
 The sign comes from the object, the row and their parents. A skeleton with a mirrored bone does not turn the faces of a skinned mesh around.
 

@@ -407,6 +407,12 @@ impl DrawKey {
                         == 0)
     }
 
+    /// True for a pipeline that drops the faces of one side, so a mesh that its transform mirrors
+    /// needs the mark of [`DrawKey::with_mirror`]. Lines have no faces.
+    pub const fn culls_faces(self) -> bool {
+        self.state & (state_flags::CULL_NONE | state_flags::LINE_LIST) == 0
+    }
+
     /// The same key with the mark of a mesh whose transform mirrors it on or off: with it, the
     /// backend swaps which faces the cull mode keeps.
     pub const fn with_mirror(self, mirrored: bool) -> DrawKey {

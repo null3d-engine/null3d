@@ -2205,7 +2205,8 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
 #ifdef VERTEX_TANGENT
     // The tangent through the world matrix, and the bitangent at right angles to the normal and the
     // tangent, on the side that the tangent's w gives. A mirror turns that side over with the
-    // mesh, so its maps keep their relief; three.js leaves the sign out and turns them inside out.
+    // mesh, so its maps keep their relief; three.js leaves the sign out, which turns the slopes along
+    // v over.
 #ifdef SKIN
     let mesh_tangent = skinned_direction(skin, rest_tangent);
 #else
