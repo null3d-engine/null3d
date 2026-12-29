@@ -1645,7 +1645,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/clouds-sketch.ts?mode=sea',
 		hold: 0,
 		switches: ['cloudSteps=32'],
-		swiftShaderSwitches: ['cloudSteps=4'],
+		swiftShaderSwitches: ['cloudSteps=16'],
 		timeoutSeconds: 240,
 	},
 	{
