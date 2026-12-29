@@ -1,126 +1,66 @@
-// Impostors and merged far geometry: a pine forest on rolling hills at golden hour, drawn three
-// ways by distance. The nearest trees are level-of-detail meshes in one instance batch. The middle
-// band is the same pine at its coarsest level, merged into one mesh per grid cell, so a whole cell
-// draws in one call. The far band is one batch of impostor cards baked from the pine's own mesh,
-// handing over from meshes to cards through a shared band. Press L for detail meshes instead.
-import { defineSketch, timeOfDay } from '@null3d/engine';
-import {
-	createImpostors,
-	farCellGroups,
-	handOverToCards,
-	mergeFarGeometry,
-} from '@null3d/impostors';
+// Impostors and merged far geometry: a forest over wooded hills at golden hour. Every tree past the
+// hand-over is one card, which blends the three pictures of the tree nearest the view and takes the
+// scene's own sun, so a card follows a moving sun as its model does. The trees' pictures come from
+// files that a build baked. The boulders between them are made in code and drawn three ways: an
+// instance batch near, one merged mesh per cell of ground in the middle, and cards from pictures that
+// the sketch bakes at its start. Press L for models in place of the trees' cards, and T to turn the sun.
+import { defineSketch, timeOfDay, vec3 } from '@null3d/engine';
 import { interact } from '../lib/interact';
-import {
-	atlasTextures,
-	BAND_OVERLAP,
-	bands,
-	CARD_EDGE,
-	CELL,
-	fillTrees,
-	fly,
-	hills,
-	impostorAtlases,
-	NEAR_EDGE,
-	PINE_ROUGHNESS,
-	pineArrays,
-	pineWithLevels,
-	place,
-	SIDE,
-	sizeCards,
-	type Tree,
-	turnSun,
-} from './forest';
+import { createPinewood, flight } from '../lib/pinewood';
+import { reportLoading } from '../lib/progress';
+import { layBoulders, turnSun } from './forest';
+
+/** Where the full models of the trees hand over to their cards, in meters. */
+const HAND_OVER = 130;
 
 export default defineSketch(async (ctx) => {
-	const { scene, assets, geometry, materials, textures, post, input, time, page, engine } = ctx;
-	const day = timeOfDay('goldenHour', { heading: 2.2 });
-	scene.setBackground({ sky: { ...day.sky, cloudCoverage: 0.3 } }, { intensity: day.skyIntensity });
-	scene.setEnvironment(await assets.skyEnvironment(), { intensity: day.skyIntensity * 0.7 });
-	scene.setFog({ color: [0.36, 0.29, 0.24], density: 0.00045, heightFalloff: 0.01 });
-	post.set({
-		exposure: day.exposure * 1.15,
-		bloom: { intensity: 0.18, threshold: 1 },
-		vignette: {},
+	const { scene, assets, materials, post, input, time, page } = ctx;
+	reportLoading(ctx);
+	// The same evening as the levels of detail demo's, seen from higher up.
+	const day = timeOfDay(16.8, { heading: -2.25, model: 'physical' });
+	scene.setBackground({
+		atmosphere: { ...day.atmosphere, cloudCoverage: 0.3, aerialPerspective: 3 },
 	});
-	const camera = scene.createPerspectiveCamera({ fov: 52, near: 0.5, far: 4000 });
-	scene.setActiveCamera(camera);
-	const view = interact(ctx, camera, { target: [0, 10, 0], groundY: 0 });
+	scene.setEnvironment(await assets.skyEnvironment());
+	const [r, g, b] = day.fog.color;
+	scene.setFog({
+		color: [r * 0.6, g * 0.6, b * 0.6],
+		density: 0.004,
+		heightFalloff: 0.03,
+		sunGlow: day.fog.sunGlow,
+	});
+	post.set({
+		exposure: day.exposure * 3,
+		bloom: { intensity: 0.14, threshold: 1 },
+		ao: { radius: 0.6 },
+		localExposure: {},
+		vignette: { intensity: 0.35 },
+		sharpen: 0.25,
+	});
 	const sun = scene.createDirectionalLight({
 		...day.light,
-		// From the sky to the ground, low, and to the left of the opening view.
-		direction: [0.55, -0.32, 0.77],
 		castShadows: true,
-		shadow: { distance: 120 },
+		shadow: { distance: 170, angularSize: 0.0093 },
 	});
-	scene.createAmbientLight(day.ambient);
+	const camera = scene.createPerspectiveCamera({ fov: 50, near: 0.3, far: 6000 });
+	scene.setActiveCamera(camera);
+	const [eye, look] = [vec3.create(), vec3.create()];
+	/** The flight stays over the crowns, where the most cards show. */
+	const fly = (now: number) => {
+		flight(now * 0.8 + 17, eye, look);
+		eye[1] += 13;
+	};
+	fly(time.now);
+	const view = interact(ctx, camera, { target: [look[0], look[1], look[2]] });
+	const forest = await createPinewood(ctx, camera, { switchDistance: HAND_OVER });
+	layBoulders(ctx, materials.standard({ vertexColors: true, roughness: 0.92 }));
+	forest.update(eye);
+	await forest.ready;
 
-	const wood = materials.standard({
-		vertexColors: true,
-		roughness: PINE_ROUGHNESS,
-		doubleSided: true,
-	});
-	scene.createMesh({
-		mesh: hills(geometry, SIDE),
-		material: materials.standard({ vertexColors: true, roughness: 0.95 }),
-		receiveShadows: true,
-	});
-	const { near, middle, far } = bands();
-
-	// The near band: one batch whose base mesh names its coarser levels, so each tree picks its
-	// own level every frame.
-	const pines = scene.createInstances(pineWithLevels(geometry), near.length, {
-		material: wood,
-		castShadows: true,
-		receiveShadows: true,
-	});
-	fillTrees(pines, near);
-	// The near band and the merged cells overlap by one band, each fading through the other's edge.
-	pines.setDrawRange(0, NEAR_EDGE + BAND_OVERLAP);
-
-	// The middle band: the coarsest level of the same pine, merged into one mesh per grid cell.
-	const coarsest = pineArrays(3);
-	const centers = middle.map((tree) => [tree.x, tree.y, tree.z] as const);
-	for (const group of farCellGroups(centers, CELL)) {
-		const parts = group.map((k) => ({ arrays: coarsest, transform: place(middle[k] as Tree) }));
-		const mesh = geometry.fromArrays({ ...mergeFarGeometry(parts), computeNormals: true });
-		scene.createMesh({ mesh, material: wood }).setDrawRange(NEAR_EDGE - BAND_OVERLAP, CARD_EDGE);
-	}
-
-	// The far band: one batch of cards. Each blends the three atlas views nearest the camera and is
-	// lit by the sun that the scene has now, so the band follows a moving sun with the meshes.
-	const picture = impostorAtlases();
-	const { color: atlas, surface } = atlasTextures(textures, picture);
-	const cards = createImpostors(
-		{ scene, materials, geometry, engine },
-		{
-			color: atlas,
-			surface,
-			atlas: picture.atlas,
-			size: picture.size,
-			room: picture.room,
-			offset: picture.offset,
-			positions: far.flatMap((tree) => [tree.x, tree.y, tree.z]),
-			turn: far.map((tree) => tree.turn),
-			depth: picture.depth,
-			roughness: picture.roughness,
-			alphaMode: 'mask',
-		},
-	);
-	sizeCards(cards.batch, far, picture.size);
-
-	// L swaps the far band between the cards and a batch of detail meshes, for comparison.
-	const detail = scene.createInstances(pineWithLevels(geometry), far.length, { material: wood });
-	fillTrees(detail, far);
-	// The hand-over: the meshes draw the far trees up to the switch, and the cards draw them from
-	// just before it, so the fade of each edge hides the swap.
-	const SWITCH = CARD_EDGE + 60;
-	handOverToCards(detail, cards.batch, SWITCH);
 	let cardsOn = true;
 	// T sweeps the sun, and the cards' light follows it: the bake holds no sun at all.
-	let sweeping = false,
-		hour = 0.35;
-
+	let sweeping = false;
+	let hour = 0.35;
 	return {
 		onUpdate(dt) {
 			if (input.wasPressed('KeyT')) {
@@ -133,14 +73,17 @@ export default defineSketch(async (ctx) => {
 			}
 			if (input.wasPressed('KeyL')) {
 				cardsOn = !cardsOn;
-				page.post('toast', `Far cards: ${cardsOn ? 'on' : 'off, every tree draws as a mesh'}`);
-				cards.batch.setActiveCount(cardsOn ? far.length : 0);
-				// On, the meshes hand over to the cards again; off, every far tree draws its mesh.
-				if (cardsOn) handOverToCards(detail, cards.batch, SWITCH);
-				else detail.setDrawRange(0, Number.POSITIVE_INFINITY);
+				forest.setCards(cardsOn);
+				page.post('toast', `Far cards: ${cardsOn ? 'on' : 'off, every tree draws as a model'}`);
 			}
-			if (!view.userCamera) fly(camera, time.now);
+			if (!view.userCamera) {
+				fly(time.now);
+				camera.setPosition(eye[0], eye[1], eye[2]);
+				camera.lookAt(look[0], look[1], look[2]);
+			}
 			view.update(dt);
+			camera.getPosition(eye);
+			forest.update(eye);
 		},
 	};
 });

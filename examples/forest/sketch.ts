@@ -1,14 +1,14 @@
-// Levels of detail: a mixed forest of 56,000 trees over rolling hills at golden hour, climbing to
-// wooded ridges in the haze, in one static instance batch per kind of tree. Three firs and a
-// broadleaf tree are made in code at four levels of detail each (./woods.ts), and each base mesh
-// names its three coarser levels with their errors. Every tree then picks its own level in each
-// frame, on the GPU or on the job workers: the coarsest whose error covers less than a pixel. Near
-// a switch the two levels share the pixels through a dither, so no tree pops, and the shadows draw
-// a coarser level still. An understory of bushes hides the ground between the trunks, in a batch of
-// its own. On phones, the nearest 8,000 trees draw in full and the rest as cut-out cards. Press L to
-// draw every tree at its full detail, and compare the stats.
-import { defineSketch, timeOfDay } from '@null3d/engine';
-import { createWind } from '@null3d/wind';
+// Levels of detail: a forest of umbrella pines, holm oaks and cypresses at golden hour. Each tree is a
+// model with up to seven levels of detail, and every tree picks its own level in each frame, on the
+// GPU or on the job workers: the coarsest whose error covers less than a pixel. Near a switch the two
+// levels share the pixels through a dither, so no tree pops, and the shadows draw a coarser level
+// still. Past 190 m a tree is one card. The camera flies along a track, from between the trunks up
+// over the crowns and down again. Press L to draw every near tree at its full detail, and compare the
+// triangles in the stats. The forest itself is in ../lib/pinewood.ts.
+import { defineSketch, timeOfDay, vec3 } from '@null3d/engine';
+import { interact } from '../lib/interact';
+import { createPinewood, flight, hills, TRACK } from '../lib/pinewood';
+import { reportLoading } from '../lib/progress';
 
 /** The address's switches, which the demo page forwards. */
 const params = new URL(import.meta.url).searchParams;
@@ -17,88 +17,86 @@ const params = new URL(import.meta.url).searchParams;
  * itself. The demo page forwards the id.
  */
 const STILL_ROUTE = params.has('still-route');
-
-import { interact } from '../lib/interact';
-import { createSway } from '../lib/sway';
-import { woodTexture } from '../lib/trees';
-import { plantForest, RADIUS } from './planting';
-import { cardTexture, ground, KINDS, landArrays, litterTexture } from './woods';
+/** Where the hero pine stands, beside the track ahead of the opening view. */
+const HERO = [Math.cos(4.42) * (TRACK - 9), Math.sin(4.42) * (TRACK - 9)] as const;
 
 export default defineSketch(async (ctx) => {
-	const { scene, assets, geometry, materials, textures, post, quality, input, time, page } = ctx;
-	// Golden hour: the sky lights the trees, and a thin amber haze lies over the far ridges.
-	const day = timeOfDay('goldenHour', { heading: -2.2 });
-	const sky = { intensity: day.skyIntensity };
-	scene.setBackground({ sky: { ...day.sky, cloudCoverage: 0.25 } }, sky);
-	scene.setEnvironment(await assets.skyEnvironment(), { intensity: day.skyIntensity * 0.8 });
-	const haze = { color: [0.34, 0.26, 0.23], density: 0.0005, heightFalloff: 0.01 } as const;
-	scene.setFog({ ...haze, sunGlow: day.fog.sunGlow * 0.5 });
-	post.set({ exposure: day.exposure * 1.2, bloom: { intensity: 0.2, threshold: 1 }, vignette: {} });
-	const camera = scene.createPerspectiveCamera({ fov: 50, near: 0.5, far: 6000 });
+	const { scene, assets, post, quality, input, time, page } = ctx;
+	reportLoading(ctx);
+	// A low sun ahead: it shines along the track and through the haze between the trunks.
+	const day = timeOfDay(16.8, { heading: -2.25, model: 'physical' });
+	scene.setBackground({
+		atmosphere: { ...day.atmosphere, cloudCoverage: 0.3, aerialPerspective: 3 },
+	});
+	scene.setEnvironment(await assets.skyEnvironment());
+	const [r, g, b] = day.fog.color;
+	scene.setFog({
+		color: [r * 0.6, g * 0.6, b * 0.6],
+		density: 0.006,
+		heightFalloff: 0.035,
+		sunGlow: day.fog.sunGlow,
+		volumetric: { intensity: 3.6, anisotropy: 0.7, distance: 90 },
+	});
+	post.set({
+		exposure: day.exposure * 3,
+		bloom: { intensity: 0.14, threshold: 1 },
+		ao: { radius: 0.6 },
+		localExposure: {},
+		vignette: { intensity: 0.35 },
+		sharpen: 0.25,
+	});
+	scene.createDirectionalLight({
+		...day.light,
+		castShadows: true,
+		shadow: { distance: 170, angularSize: 0.0093 },
+	});
+	const camera = scene.createPerspectiveCamera({ fov: 50, near: 0.2, far: 6000 });
 	scene.setActiveCamera(camera);
-	const view = interact(ctx, camera, { target: [0, 10, 0], groundY: 0 });
-	scene.createDirectionalLight({ ...day.light, castShadows: true, shadow: { distance: 160 } });
-	scene.createAmbientLight(day.ambient);
+	const [eye, look] = [vec3.create(), vec3.create()];
+	const start = STILL_ROUTE ? 0 : time.now;
+	flight(start, eye, look);
+	camera.setPosition(...(eye as unknown as [number, number, number]));
+	camera.lookAt(...(look as unknown as [number, number, number]));
+	const view = interact(ctx, camera, { target: [look[0], look[1], look[2]] });
 
-	// Textures made in code: bark, needles and leaves for the trees, litter for the land, and a
-	// cut-out picture of each kind of tree for the far cards.
-	const look = { colorSpace: 'srgb', mipmaps: true, anisotropy: 8 } as const;
-	const wood = textures.fromData({ ...woodTexture(), ...look, wrap: ['repeat', 'clamp'] });
-	const litter = textures.fromData({ ...litterTexture(), ...look, wrap: 'repeat' });
-	const pictures = textures.fromData({ ...cardTexture(KINDS), ...look });
-	const land = materials.standard({ map: litter, vertexColors: true, roughness: 0.95 });
-	scene.createMesh({
-		mesh: geometry.fromArrays(landArrays(5500, RADIUS)),
-		material: land,
-		receiveShadows: true,
-	});
-	// The forest's one wind field. The trees bend in it, read at each tree's root, and the offset
-	// fades out by the sway distance so the far trees and their cached shadow cascades stand still.
-	const wind = createWind(ctx, { camera, box: 256 });
-	const sway = createSway(ctx, { wind });
-	// Each tree is 1 unit high, so its bend grows over its whole height and scales with its size:
-	// a stiff trunk, and a top that leans by about a meter in a brisk wind.
-	const bark = sway.material({ map: wood, sway: 0.008, rustle: 0.001, perSize: true });
-	const card = materials.standard({
-		map: pictures,
-		roughness: 0.9,
-		alphaMode: 'mask',
-		alphaCutoff: 0.4,
-		doubleSided: true,
-	});
+	const forest = await createPinewood(ctx, camera);
+	forest.update(eye);
+	await forest.ready;
 
-	const forest = plantForest(ctx, { bark, card });
-	quality.onChange(forest.fit);
+	// One hero pine stands beside the track: a bias keeps its finer levels where the trees around it
+	// turn coarse, and B gives it the threshold of the rest.
+	const [hx, hz] = HERO;
+	const hero = forest.standAlone('stone-pine', [hx, hills(hx, hz) - 0.15, hz], 1.35);
+	const bias = (keen: boolean) => {
+		for (const mesh of hero) mesh.setLevelBias(keen ? 0.25 : 1);
+	};
+	let keen = true;
+	bias(keen);
 	// L draws every tree's base level, and the preset's threshold again on the next press.
 	let threshold = quality.settings.lodThreshold;
 
 	return {
 		onUpdate(dt) {
-			// The field's box follows the camera, so it steps before the trees read it.
-			wind.update();
-			sway.update();
 			if (input.wasPressed('KeyB')) {
-				const keen = forest.hero.setBias();
-				page.post('toast', `Hero fir's detail bias: ${keen ? 'on' : 'off'}`);
+				keen = !keen;
+				bias(keen);
+				page.post('toast', `Hero pine's detail bias: ${keen ? 'on' : 'off'}`);
 			}
-
 			if (input.wasPressed('KeyL')) {
 				const levels = quality.settings.lodThreshold > 0;
 				if (levels) threshold = quality.settings.lodThreshold;
 				quality.set({ lodThreshold: levels ? 0 : threshold });
-				page.post(
-					'toast',
-					`Levels of detail: ${levels ? 'off, every tree at its full detail' : 'on'}`,
-				);
+				const now = levels ? 'off, every near tree at its full detail' : 'on';
+				page.post('toast', `Levels of detail: ${now}`);
 			}
-			// A slow flight above the canopy, looking out over the forest toward the ridges.
 			if (!view.userCamera) {
-				const t = (STILL_ROUTE ? 0 : time.now) * 0.03;
-				const [x, z] = [Math.sin(t) * 120, Math.cos(t) * 120];
-				camera.setPosition(x, ground(x, z) + 30, z);
-				camera.lookAt(Math.sin(t + 0.6) * 260, 8, Math.cos(t + 0.6) * 260);
+				flight(STILL_ROUTE ? 0 : time.now, eye, look);
+				camera.setPosition(eye[0], eye[1], eye[2]);
+				camera.lookAt(look[0], look[1], look[2]);
 			}
 			view.update(dt);
+			camera.getPosition(eye);
+			forest.update(eye);
 		},
 	};
 });
