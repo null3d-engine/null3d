@@ -101,8 +101,14 @@ fn surface(input: SurfaceInput) -> Surface {
     );
     let cell = select(input.uv, world_cell, facade);
     let f = select(input.uv, fract(world_cell), facade);
-    let covered = max(fwidth(cell.x), fwidth(cell.y));
-    let far = smoothstep(material.farFade, max(material.farFull, material.farFade + 0.01), covered);
+    let spread = vec2f(fwidth(cell.x), fwidth(cell.y));
+    // How far the grid has faded on each axis, and on the axis that fades first.
+    let faded = smoothstep(
+        vec2f(material.farFade),
+        vec2f(max(material.farFull, material.farFade + 0.01)),
+        spread,
+    );
+    let far = max(faded.x, faded.y);
 
     // The wall finish: a look's own tile, or one that each building's seed picks.
     let picked = floor(random2(vec2f(seed * 71.3, 11.7)) * 3.999);
@@ -229,7 +235,12 @@ fn surface(input: SurfaceInput) -> Surface {
 
     // Far away a cell is smaller than a few pixels: the wall page's own average, whose alpha holds
     // the window's share of light, replaces the rooms and the grid.
-    let average = vec3f(0.95, 0.72, 0.46) * material.litShare * wall.a;
+    // A wall seen along its length packs its bays into a pixel while its floors still stand apart,
+    // so it keeps the floors: bands of light with dark walls between them, each floor lit more or
+    // less than the next. The bands hold the same light as the average.
+    let floors = in_y / max(material.glassY1 - material.glassY0, 0.05)
+        * (0.35 + 1.3 * random2(vec2f(id.y * 3.7 + seed * 51.0, floor(id.x / 9.0))));
+    let average = vec3f(0.95, 0.72, 0.46) * material.litShare * wall.a * mix(floors, 1.0, faded.y);
     emissive = mix(emissive, average * on * material.roomLight * 0.35, far);
 
     // The wall itself, and the glass as a dark pane that mirrors the street. The window's light is
@@ -256,7 +267,15 @@ fn surface(input: SurfaceInput) -> Surface {
         s.baseColor = base;
         s.roughness = roughness;
         s.metalness = metalness;
-        s.emissive = hue * shop_glass * on * (0.9 + 1.5 * shop_f.y);
+        // The name band glows in the shop's colour over a warm window, where frames split the glass
+        // and the goods stand as darker shapes. The goods fade out before they are smaller than a
+        // pixel.
+        let band = step(0.74, shop_f.y);
+        let frame_bar = step(0.06, fract(shop_f.x * 4.0 + 0.03));
+        let goods = random2(floor(vec2f(along * 2.6, input.worldPosition.y * 1.9)) + shop_pick * 37.0);
+        let shelves = mix(0.35 + 0.9 * goods, 0.8, faded.x) * mix(frame_bar, 0.94, faded.x);
+        let window_light = mix(vec3f(1.0, 0.84, 0.62), hue, 0.45) * shelves * 0.9;
+        s.emissive = mix(window_light, hue * 2.6, band) * shop_glass * on;
         return s;
     }
 

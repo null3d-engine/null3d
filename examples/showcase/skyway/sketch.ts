@@ -28,14 +28,22 @@ import { createShowcaseEffects } from '../../lib/showcase-effects';
 import { enableReflections } from '../../lib/ssr';
 import { createMoods, isMood } from '../../lib/stage';
 import { createCity } from './city';
+import { cityTowers } from './drive';
+import { createAirEffects } from './effects';
 import { createFacades } from './facades';
 import { createHero, DRIVE_KEYS, type View } from './hero';
 import { HALF } from './layout';
 import { createReflection } from './reflection';
 import { createRoamers } from './roamers';
+import { SHOTS } from './route';
+import { bridgeRoofs, planSkyline, sparkingSign } from './skyline';
 import { createSkywaySound } from './sound';
 import { CAR_LOOK, CARS, createTraffic } from './traffic';
 
+export { SHOTS };
+
+/** How far from the camera the towers cast shadows, in meters. */
+const SHADOW_DISTANCE = 700;
 /** The camera's vertical field of view in degrees. */
 const FOV = 58;
 /** The bearing of the moon and the sky's light about +Y. */
@@ -44,7 +52,7 @@ const HEADING = 2.1;
 /** The effects that Skyway's HUD offers, which its controls answer. */
 export const SUPPORTED = {
 	atmosphere: ['sky', 'fog', 'shafts', 'rain', 'storm'],
-	lighting: ['ao', 'environment'],
+	lighting: ['shadows', 'ao', 'environment'],
 	post: ['bloom', 'dof', 'exposure', 'vignette'],
 } as const;
 /** The fog's density in the ordinary weather, and the lit fog that the sun and the lamps show. */
@@ -82,47 +90,6 @@ const NIGHT_GRADE: GradingSettings = {
 };
 
 /**
- * The route: a circuit of four street canyons, climbing from the south entrance to the tower tops
- * and diving back down. It keeps to the streets of the plan, so it never enters a building, and it
- * crosses each sky lane between two levels, so no lane's car meets the camera.
- */
-export const SHOTS: readonly Shot[] = [
-	// The opening view holds, so a held frame lands on it: high over the south entrance, looking
-	// down the canyon into the haze.
-	{ position: [-525, 170, 520], target: [-525, 90, 200], seconds: 1.2, move: 'hold' },
-	// The same pose, then the glide down the canyon: the repeat avoids a snap at the hold's end.
-	{ position: [-525, 170, 520], target: [-525, 90, 200], seconds: 5 },
-	{ position: [-525, 142, 430], target: [-525, 86, 260], seconds: 7 },
-	{ position: [-525, 114, 300], target: [-525, 82, 150], seconds: 6 },
-	{ position: [-525, 93, 180], target: [-525, 77, 20], seconds: 6 },
-	{ position: [-525, 75, 30], target: [-524, 70, -50], seconds: 6 },
-	{ position: [-524, 70, -52], target: [-512, 70, -78], seconds: 4 },
-	{ position: [-505, 63, -75], target: [-420, 67, -75], seconds: 5 },
-	{ position: [-380, 71, -75], target: [-240, 77, -75], seconds: 6 },
-	{ position: [-190, 95, -75], target: [-50, 103, -75], seconds: 6 },
-	{ position: [10, 108, -75], target: [150, 120, -75], seconds: 6 },
-	{ position: [280, 143, -75], target: [400, 159, -75], seconds: 7 },
-	{ position: [500, 164, -75], target: [522, 172, -84], seconds: 4 },
-	{ position: [522, 179, -84], target: [524, 183, -110], seconds: 3 },
-	{ position: [525, 186, -150], target: [525, 190, -270], seconds: 6 },
-	{ position: [525, 192, -330], target: [525, 188, -450], seconds: 6 },
-	{ position: [522, 178, -500], target: [512, 172, -522], seconds: 4 },
-	{ position: [500, 168, -525], target: [420, 160, -525], seconds: 4 },
-	{ position: [370, 159, -525], target: [230, 149, -525], seconds: 6 },
-	{ position: [170, 132, -525], target: [30, 126, -525], seconds: 6 },
-	{ position: [-60, 122, -525], target: [-200, 116, -525], seconds: 6 },
-	{ position: [-320, 112, -525], target: [-460, 108, -525], seconds: 6 },
-	{ position: [-500, 110, -525], target: [-524, 108, -512], seconds: 4 },
-	{ position: [-524, 111, -500], target: [-525, 109, -420], seconds: 4 },
-	{ position: [-525, 109, -340], target: [-525, 105, -220], seconds: 6 },
-	{ position: [-525, 100, -140], target: [-525, 98, -20], seconds: 6 },
-	{ position: [-525, 98, 40], target: [-525, 98, 160], seconds: 6 },
-	{ position: [-525, 104, 240], target: [-525, 110, 360], seconds: 6 },
-	{ position: [-525, 118, 420], target: [-525, 128, 480], seconds: 6 },
-	{ position: [-525, 140, 490], target: [-525, 156, 512], seconds: 5 },
-];
-
-/**
  * Where the Manual camera may go: anywhere over the city, above the streets and under the tallest
  * towers, so the user never drops through the ground or leaves the plan.
  */
@@ -148,6 +115,10 @@ const VIEW_OPTIONS = [
 
 export default defineSketch(async (ctx) => {
 	const { scene, assets, post, quality, page, time } = ctx;
+	const params = new URL(import.meta.url).searchParams;
+	// The parts of the scene that a measurement leaves out, so it can time one cost on its own. A
+	// visitor's address names none of them, and the picture tests draw the whole scene.
+	const WITHOUT = new Set((params.get('without') ?? '').split(',').filter(Boolean));
 	page.post('loading', 'Opening the skyway');
 	// The sky, the sun, the fog and the exposure follow the shared stage, which eases between hours
 	// and lights the scene from the sky. The scene gives the stage its lit fog, so the lamps and the
@@ -159,6 +130,11 @@ export default defineSketch(async (ctx) => {
 		direction: [-0.32, -0.62, 0.42],
 		color: '#a8c0ee',
 		intensity: 0.6,
+		// The towers shade the streets and one another, down the whole of a canyon. The edges stay
+		// hard: a soft edge searches the shadow map for every pixel, and the towers' own edges are
+		// far from the walls that they shade.
+		castShadows: !WITHOUT.has('shadows'),
+		shadow: { distance: SHADOW_DISTANCE, cascades: 3, normalBias: 1.5, bias: 1 },
 	});
 	scene.createAmbientLight({ color: '#28324a', intensity: 1.2 });
 	const stage = createMoods(ctx, sun, skyLight, () => assets.builtinEnvironment('room'), {
@@ -176,7 +152,6 @@ export default defineSketch(async (ctx) => {
 		// The city's glow and the rain hide all but the brightest stars.
 		starScale: 0.12,
 	});
-	const params = new URL(import.meta.url).searchParams;
 	const start = params.get('mood');
 	// A held frame has no buttons, so its address may ask for the storm as well as the hour.
 	const storm = params.has('storm');
@@ -186,9 +161,6 @@ export default defineSketch(async (ctx) => {
 	// fix the render scale that the scene draws at.
 	const GOVERNOR = params.get('governor') !== 'off';
 	const RENDER_SCALE = Number(params.get('render-scale')) || undefined;
-	// The parts of the scene that a measurement leaves out, so it can time one cost on its own. A
-	// visitor's address names none of them, and the picture tests draw the whole scene.
-	const WITHOUT = new Set((params.get('without') ?? '').split(',').filter(Boolean));
 
 	const camera = scene.createPerspectiveCamera({
 		fov: FOV,
@@ -229,7 +201,8 @@ export default defineSketch(async (ctx) => {
 	});
 
 	page.post('loading', 'Raising the towers');
-	const facades = createFacades(ctx, WITHOUT);
+	const skyline = planSkyline();
+	const facades = createFacades(ctx, WITHOUT, skyline);
 	// The hero car's own reflection, which the wet road reads under it.
 	const reflection = createReflection(ctx, camera);
 	const city = createCity(ctx, reflection.mirror, WITHOUT);
@@ -238,7 +211,12 @@ export default defineSketch(async (ctx) => {
 	// The roaming cars turn, change height and stop at the kerb, among the lanes' straight flow.
 	const roamers = WITHOUT.has('roamers') ? undefined : createRoamers(ctx, CAR_LOOK);
 	// The rain fills the air, so it draws on the effect layer.
-	const rain = WITHOUT.has('rain') ? undefined : createRain(ctx, { layers: EFFECT_LAYER });
+	const rain = WITHOUT.has('rain')
+		? undefined
+		: createRain(ctx, {
+				layers: EFFECT_LAYER,
+				...(!WITHOUT.has('bridges') && { roofs: bridgeRoofs(skyline.bridges) }),
+			});
 	/** The camera's place, which the real lights follow. */
 	const eye = vec3.create();
 	/** The camera's place, which the lens's speed blur follows. */
@@ -248,6 +226,8 @@ export default defineSketch(async (ctx) => {
 		camera,
 		{ position: (SHOTS[0] as Shot).position, target: TARGET },
 		TARGET,
+		cityTowers(WITHOUT.has('roofs') ? [] : skyline.upper),
+		WITHOUT.has('bridges') ? [] : skyline.bridges,
 	);
 	// The rain's splashes on the car's roof and body, and the vapour from its engine nozzles, both
 	// through the particles add-on, made together. The hero group is not scaled, so these sizes are
@@ -259,6 +239,7 @@ export default defineSketch(async (ctx) => {
 					position: [0, 2.45, 0],
 					size: [2.4, 0.08, 6.2],
 					rate: 70,
+					lit: !WITHOUT.has('lit'),
 				}),
 				createSteam(ctx, {
 					parent: hero.group,
@@ -266,9 +247,11 @@ export default defineSketch(async (ctx) => {
 					size: [1.2, 0.12, 0.25],
 					rate: 14,
 					wind: [0, 0.5, -1.2],
+					lit: !WITHOUT.has('lit'),
 				}),
 			])
 		: [undefined, undefined];
+	const air = await createAirEffects(ctx, hero.nozzles, sparkingSign(skyline.buildings), WITHOUT);
 
 	const fit = (): void => {
 		facades.fit(quality.preset);
@@ -314,6 +297,7 @@ export default defineSketch(async (ctx) => {
 			shafts: new URL(import.meta.url).searchParams.get('shafts') === 'on',
 			rain: true,
 			storm,
+			shadows: !WITHOUT.has('shadows'),
 			ao: true,
 			environment: true,
 			bloom: true,
@@ -461,6 +445,7 @@ export default defineSketch(async (ctx) => {
 			// The particles move in the late update, where every object's world place is this frame's.
 			spray?.update();
 			vapour?.update();
+			air.update();
 			sound.update(time.now, controls.on.rain === true, controls.on.storm === true);
 		},
 	};

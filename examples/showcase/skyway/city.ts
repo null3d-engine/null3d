@@ -315,7 +315,7 @@ export function createCity(
 			mesh: geometry.plane({ width: GROUND, height: GROUND }),
 			material: groundMaterial,
 			rotation: turnAbout('x', -Math.PI / 2),
-			receiveShadows: false,
+			receiveShadows: !without.has('shadows'),
 		});
 
 	// The lamps: posts on the kerbs, on either side of the street in turn, each with an arm that

@@ -10,7 +10,8 @@
 // stand instead of sliding along the face, and the turn returns once the way is clear.
 //
 // All of it is plain numbers, apart from the scene, so the unit test drives it frame by frame.
-import { cityBuildings, HALF, PITCH } from './layout';
+import { type Building, cityBuildings, HALF, PITCH } from './layout';
+import { BRIDGE, type Bridge } from './skyline';
 
 /** How the car flies: its speeds in meters per second, and how fast they change. */
 export const FLIGHT = {
@@ -79,9 +80,12 @@ export interface ChaseView {
 	distance: number;
 }
 
-/** The towers of the city plan, as the flight reads them. */
-export function cityTowers(): Towers {
-	const buildings = cityBuildings();
+/**
+ * The towers of the city plan, as the flight reads them, and the setbacks on their roofs that
+ * `upper` lists. A setback's box starts at the ground too, inside the tower under it.
+ */
+export function cityTowers(upper: readonly Building[] = []): Towers {
+	const buildings = [...cityBuildings(), ...upper];
 	const towers = new Float32Array(buildings.length * 5);
 	buildings.forEach((building, k) => {
 		towers.set(
@@ -149,6 +153,7 @@ export function fly(
 	dt: number,
 	towers: Towers,
 	view?: ChaseView,
+	bridges: readonly Bridge[] = [],
 ): void {
 	// The throttle gains speed toward its top, a reverse wish brakes first, and no wish coasts.
 	if (stick.throttle > 0) {
@@ -174,7 +179,32 @@ export function fly(
 	flight.x += Math.sin(flight.yaw) * flight.speed * dt;
 	flight.z += Math.cos(flight.yaw) * flight.speed * dt;
 	flight.y += flight.climb * dt;
+	keepOffBridges(flight, bridges);
 	keepOut(flight, towers);
+}
+
+/**
+ * Keeps the car out of the halls of the bridges: a car that flies into one slides over its roof or
+ * under its floor, whichever is nearer. The piers stand on the pavements and stop no car. Returns
+ * true when a bridge moved the car.
+ */
+export function keepOffBridges(flight: Flight, bridges: readonly Bridge[]): boolean {
+	let moved = false;
+	for (const bridge of bridges) {
+		const [halfX, halfZ] = bridge.alongX
+			? [BRIDGE.length / 2, BRIDGE.width / 2]
+			: [BRIDGE.width / 2, BRIDGE.length / 2];
+		if (Math.abs(flight.x - bridge.x) >= halfX + CLEARANCE) continue;
+		if (Math.abs(flight.z - bridge.z) >= halfZ + CLEARANCE) continue;
+		const above = flight.y - bridge.y;
+		const reach = BRIDGE.height / 2 + CLEARANCE;
+		if (Math.abs(above) >= reach) continue;
+		const way = above < 0 ? -1 : 1;
+		flight.y = bridge.y + way * reach;
+		if (flight.climb * way < 0) flight.climb = 0;
+		moved = true;
+	}
+	return moved;
 }
 
 /** The chase camera's place behind and above the car, how far ahead of the car it looks and the

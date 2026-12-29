@@ -34,6 +34,7 @@ import {
 	createSight,
 	type Flight,
 	fly,
+	keepOffBridges,
 	keepOut,
 	type Sight,
 	type Stick,
@@ -41,6 +42,7 @@ import {
 	type Towers,
 } from './drive';
 import { HERO_LAYER } from './layout';
+import type { Bridge } from './skyline';
 
 /** The layers of the car's own meshes: the effect layer, as the rest of what flies, and the layer
  * that the road's mirror camera draws on its own. */
@@ -134,6 +136,8 @@ fn surface(input: SurfaceInput) -> Surface {
 export interface Hero {
 	/** The car's world pose, which a splash or steam effect hangs under. */
 	readonly group: Group;
+	/** The places behind the two engine nozzles, which the light trails follow. */
+	readonly nozzles: readonly Group[];
 	/** Where the camera sits now. */
 	readonly view: View;
 	/** How fast the car flies across the ground, in meters a second, which its engine's pitch follows. */
@@ -174,7 +178,8 @@ export interface HeroStart {
 /**
  * Builds the hero car, and puts it where the opening shot leaves it. `focus` is the point that the
  * lens focuses on, which the car keeps while the user drives. `towers` is what the camera keeps the
- * car in sight of; a proof can leave out a tower that the car must not see.
+ * car in sight of; a proof can leave out a tower that the car must not see. The car flies over or
+ * under the `bridges`.
  */
 export function createHero(
 	ctx: SketchContext,
@@ -182,6 +187,7 @@ export function createHero(
 	start: HeroStart,
 	focus: [number, number, number],
 	towers: Towers = cityTowers(),
+	bridges: readonly Bridge[] = [],
 ): Hero {
 	const { scene, geometry, materials, page, input } = ctx;
 	const group = scene.createGroup({ name: 'hero' });
@@ -201,7 +207,13 @@ export function createHero(
 		clearcoat: 1,
 		clearcoatRoughness: 0.12,
 	});
-	scene.createMesh({ mesh: createShell(ctx), material: paint, parent: body, layers: BODY_LAYERS });
+	scene.createMesh({
+		mesh: createShell(ctx),
+		material: paint,
+		parent: body,
+		layers: BODY_LAYERS,
+		receiveShadows: true,
+	});
 	// The cockpit's seat, yoke and dashboard. The car's own lamps sit a meter from them, so they
 	// would light them far brighter than the city does: they take no light, and keep a dark shade.
 	const fittings = materials.unlit({ color: '#0c1118' });
@@ -258,6 +270,9 @@ export function createHero(
 			castShadows: false,
 		});
 	}
+	const nozzles = [-1, 1].map((side) =>
+		scene.createGroup({ parent: body, position: [side * 0.34, 0.36, -2.1] }),
+	);
 	const engineLight = scene.createPointLight({
 		position: [0, 0.55, -2.6],
 		color: '#4fb8ff',
@@ -503,6 +518,7 @@ export function createHero(
 		chase.z += (aim.z - chase.z) * k;
 		// The camera never sits inside a tower, though the car may hug one.
 		keepOut(chase, towers);
+		keepOffBridges(chase, bridges);
 		// The look lies ahead of the car while the camera sits at its usual distance, and only a
 		// little past the car once the camera has pulled in, so the road ahead stays in the frame
 		// while the car fills no more of it than a chase view allows.
@@ -546,6 +562,7 @@ export function createHero(
 
 	return {
 		group,
+		nozzles,
 		get speed() {
 			return speed;
 		},
@@ -613,7 +630,7 @@ export function createHero(
 			behind.turn = orbit.turn;
 			behind.tilt = CHASE_TILT + orbit.tilt;
 			behind.distance = orbit.distance;
-			fly(flight, stick, dt, towers, view === 'chase' ? behind : undefined);
+			fly(flight, stick, dt, towers, view === 'chase' ? behind : undefined, bridges);
 			vec3.set(at, flight.x, flight.y, flight.z);
 			yaw = flight.yaw;
 			// The car banks into a turn and lifts its nose as it climbs.

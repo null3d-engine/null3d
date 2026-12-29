@@ -1,0 +1,45 @@
+# D-575: Skyway's skyline is a plan of boxes
+
+Status: decided. Built: `examples/showcase/skyway/skyline.ts`, which plans it, and `rooftops.ts`, which draws it.
+
+Summary: The towers get setbacks, roof edges, machines, neon and blade signs, the streets get covered bridges, and the city runs on past the streets that a visitor can reach. All of it is boxes in instance batches, planned from the city plan alone. No bridge stands near the camera's route, the sky lanes or the roaming cars, and a test holds that.
+
+## Question
+
+The towers were bare boxes with flat, empty roofs, and the city stopped at an edge that the opening view shows. What gives the skyline its shape for the least frame time?
+
+## Rule
+
+- The camera's route, the lanes and the roaming cars keep their room (D-170).
+- Each part can be left out by `?without=`, so a measurement times it alone: `roofs`, `outer`, `neon`, `bridges`, `shadows`, `trails`, `sparks` and `lit`.
+- The scene stays made in code, with no model files.
+
+## Options
+
+| Option | Verdict |
+| --- | --- |
+| Boxes in a few instance batches | Chosen. The plan is about 10,000 boxes of steel, 1,632 far towers and 494 setbacks in a handful of draws |
+| Modeled roofs from files | Rejected. They add a download, and the camera passes far above most of them |
+| Taller, thinner towers in the plan itself | Rejected. The route and its tests stand on the plan's heights |
+
+## The bridges
+
+A bridge hangs half way between two levels of the sky lanes, and over the tallest flight of the roaming cars: 142 m over the streets along z, and 130 m over those along x. It stands on two piers on the pavements, away from the street lamps. The plan drops each bridge that comes within 9 m of the camera's route. The camera still passes under several, and the rain stops over it there ([D-574](D-574-rain-under-roofs.md)).
+
+A car that the user drives slides over a bridge or under it. The piers stop no car.
+
+## The far walls
+
+A wall seen along its length packed its windows into a flat beige sheet, because its pattern faded on both axes at once. The facade add-on now fades each axis on its own, so such a wall keeps bands of lit floors. The bands hold the same light as the average.
+
+## Shadows
+
+The sun casts shadows out to 700 m in three cascades, and the walls take a paler color by day. Before, no shadow fell, and the walls kept their night color all day. The shadow edges are hard, because the search for a soft edge is one of the largest costs on a real GPU. `?without=shadows` leaves the shadows out.
+
+## Cost
+
+Not measured on a real GPU. Every part draws on every preset, since a preset that dropped one would change the skyline that the route shows. The switches above time each part.
+
+## Checked by
+
+`skyline.test.ts` checks the room round each bridge, the setbacks, the signs over the pavements and the driven car. The scene has no picture test (AGENTS.md).

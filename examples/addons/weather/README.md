@@ -30,10 +30,25 @@ rain.setVisible(false);
 | `streaks` | 4,800 | The streaks in the box of air |
 | `reach` | 62 | How far the box reaches either side of the camera, in meters. The box is 58 m tall |
 | `seed` | 19 | The seed of the streaks' places and paces. It seeds the engine's shared random numbers |
+| `roofs` | None | The roofs that no rain falls under, as rectangles with the height of their tops |
 
 The rain fades out within 0.8 m of the camera, so no drop draws a bar across the lens. `shelter`
 keeps it out of an ellipsoid, such as a car's glass bubble: the ellipsoid's middle and heading as
 x, y, z and yaw, and its half axes. The rain casts no shadows and takes no fog.
+
+`roofs` keeps the rain out from under bridges, awnings and halls:
+
+```ts
+const rain = createRain(ctx, {
+	roofs: [{ x: 0, z: -12, width: 34, depth: 8, top: 142 }],
+});
+```
+
+Each roof is a rectangle along the world's x and z axes. Everything below its `top` is dry, down to
+the ground, and rain still falls above it. A roof that stands at another angle needs a few
+rectangles. `follow` picks the four roofs nearest the camera, so a scene can list as many as it
+has. Read `follow`'s place late enough that the camera has moved. The roofs do not move, and the
+wet ground and the splashes under a roof stay as the scene sets them.
 
 The splashes and the steam come from `@null3d/particles`, which this add-on wraps in two small
 calls. The rain demo draws its streaks another way, with the core's draw from a vertex count
@@ -156,6 +171,9 @@ vapour.update();
 
 Each call returns the particle system, `setVisible` and `setRate`. A scene that computes its own
 spray uses the particles add-on directly; these two only save the setup.
+
+`lit: true` makes both take the scene's light: spray shines in a headlight and stays dark away from
+it, and steam glows in front of a lamp. Without it they draw in their plain colors.
 
 ## Cost
 

@@ -3581,6 +3581,12 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/particle-lights-sketch.ts',
 		hold: 0,
 	},
+	// Rain that stays out from under a low roof and a high walkway.
+	{
+		name: 'rain-roof',
+		sketch: 'tests/pages/sketches/rain-roof-sketch.ts',
+		hold: 1,
+	},
 	{
 		name: 'lit-particles-sun-behind',
 		sketch: 'tests/pages/sketches/lit-particles-sketch.ts?sun=behind',

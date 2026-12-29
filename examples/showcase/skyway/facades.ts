@@ -10,7 +10,12 @@
 // second and lights each window on a damped spring, so the skyline comes on as the scene starts.
 import type { QualityPreset, SketchContext } from '@null3d/engine';
 import { createFacade } from '../../addons/facades/index';
-import { cityBuildings } from './layout';
+import { createRooftops } from './rooftops';
+import { fittings, planSkyline, type Skyline } from './skyline';
+
+/** The tint of the towers' walls by day and at night, as linear colors. */
+const DAY_WALL = [0.34, 0.35, 0.37] as const;
+const NIGHT_WALL = [0.0232, 0.0284, 0.0423] as const;
 
 /** The city's towers. */
 export interface Facades {
@@ -24,11 +29,21 @@ export interface Facades {
  * Builds the towers from the city plan. `without` names the parts that a measurement leaves out, so
  * it can time one cost of the scene on its own; a visitor's address names none.
  */
-export function createFacades(ctx: SketchContext, without: ReadonlySet<string>): Facades {
+export function createFacades(
+	ctx: SketchContext,
+	without: ReadonlySet<string>,
+	skyline: Skyline = planSkyline(),
+): Facades {
 	const { scene, geometry, materials } = ctx;
 	// The plan is made once, and every building keeps its place in the batch, so a preset only
 	// changes how many rows draw.
-	const buildings = cityBuildings();
+	const { buildings: planned, upper, outer, bridges } = skyline;
+	const parts = fittings(planned, upper);
+	const buildings = [
+		...planned,
+		...(without.has('roofs') ? [] : upper),
+		...(without.has('outer') ? [] : outer),
+	];
 	buildings.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z) || b.height - a.height);
 	// A bay holds a window of a fixed size in world units, with the frame around it and the pier
 	// between two windows, so one window is the same size on every tower.
@@ -44,6 +59,8 @@ export function createFacades(ctx: SketchContext, without: ReadonlySet<string>):
 	const batch = scene.createInstances(geometry.box(), buildings.length, {
 		material: facades.material,
 		values: true,
+		castShadows: !without.has('shadows'),
+		receiveShadows: !without.has('shadows'),
 	});
 	for (let k = 0; k < buildings.length; k++) {
 		const building = buildings[k] as (typeof buildings)[number];
@@ -55,7 +72,10 @@ export function createFacades(ctx: SketchContext, without: ReadonlySet<string>):
 
 	// The masts on the tallest roofs, and the red lights that blink at their tips. Both are rows of
 	// one batch each, so a skyline of masts costs two draw calls.
-	const masts = buildings.filter((building) => building.height > 96).slice(0, 220);
+	const masts = planned
+		.map((building, k) => ({ ...building, height: parts.tops[k] ?? building.height }))
+		.filter((building) => building.height > 96)
+		.slice(0, 220);
 	const mastBatch = scene.createInstances(geometry.box(), masts.length, {
 		material: materials.shader({
 			wgsl: /* wgsl */ `
@@ -102,9 +122,13 @@ fn surface(input: SurfaceInput) -> Surface {
 	mastBatch.markDirty(0, masts.length);
 	beaconBatch.markDirty(0, masts.length);
 
+	const rooftops = createRooftops(ctx, planned, parts, bridges, without);
+
 	// The city lights up as the scene starts: the wave runs out from its middle.
 	facades.start(0);
 
+	/** The walls' color now, kept in one array so a change of hour makes none. */
+	const wall: [number, number, number] = [...NIGHT_WALL];
 	return {
 		fit(_preset) {
 			// Every tower draws at every preset. A row here is a box of twelve triangles, and the
@@ -116,6 +140,13 @@ fn surface(input: SurfaceInput) -> Surface {
 		},
 		power(share) {
 			facades.setPower(share);
+			rooftops.power(share);
+			// The walls are pale stone by day and dark glass at night, when their windows carry the
+			// picture.
+			for (let c = 0; c < 3; c++)
+				wall[c] =
+					(DAY_WALL[c] as number) + ((NIGHT_WALL[c] as number) - (DAY_WALL[c] as number)) * share;
+			facades.material.set({ color: wall });
 		},
 	};
 }
