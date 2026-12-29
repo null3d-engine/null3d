@@ -1,8 +1,9 @@
 // The street that the decals demo marks: an asphalt road between two pavements and two rows of
 // houses with doors, dark shop windows under glowing signs, framed windows and ledges, with warm
-// street lamps. Every texture is made in code. The road and the pavements are one group, which the
-// demo's clicks land on.
+// street lamps. The road, the pavements and the walls wear scanned surfaces. The road and the
+// pavements are one group, which the demo's clicks land on.
 import { type Group, type Material, math, type SketchContext, type Vec3 } from '@null3d/engine';
+import { loadTownScans, scanSurface } from '../lib/scans';
 
 /** The road's half width, the street's length, and the pavements' width and height. */
 export const ROAD = 4;
@@ -13,6 +14,15 @@ export const KERB = 0.15;
 export const LAMPS: readonly Vec3[] = [-18, -6, 6, 18].map(
 	(z, k): Vec3 => [(k % 2 ? 1 : -1) * (ROAD + 0.6), 3.2, z],
 );
+
+/** The paint of the house fronts, one after another along a row, as linear colors. */
+const PLASTER = [
+	[0.52, 0.36, 0.22],
+	[0.44, 0.24, 0.16],
+	[0.5, 0.45, 0.36],
+	[0.34, 0.36, 0.33],
+	[0.55, 0.41, 0.2],
+] as const;
 
 /** The frame of a shop window: its head, sill, sides, two mullions and a transom, as rows of the
  * height, the offset along the street, the bar's height and its width. */
@@ -39,52 +49,39 @@ export interface House {
 	floors: number[];
 }
 
-/** Texels of grey grit for `size` on a side: asphalt or paving, as shades from `low` to `high`. */
-function grit(size: number, low: number, high: number, joints = 0): Uint8Array {
-	const data = new Uint8Array(size * size * 4).fill(255);
-	for (let y = 0; y < size; y++)
-		for (let x = 0; x < size; x++) {
-			const joint = joints > 0 && (x % joints === 0 || y % joints === 0);
-			const shade = joint ? low * 0.6 : math.randFloat(low, high);
-			data.fill(shade * 255, (y * size + x) * 4, (y * size + x) * 4 + 3);
-		}
-	return data;
-}
-
 /**
  * Builds the street: its group of road and pavements, the houses and the lamps. Returns the group
  * that clicks land on, and the house fronts.
  */
-export function buildStreet({ scene, geometry, materials, textures }: SketchContext): {
-	ground: Group;
-	houses: House[];
-} {
+export async function buildStreet(ctx: SketchContext): Promise<{ ground: Group; houses: House[] }> {
+	const { scene, geometry, materials } = ctx;
+	const scans = await loadTownScans(ctx);
 	math.seed(7);
-	const tiled = { colorSpace: 'srgb', wrap: 'repeat', mipmaps: true, anisotropy: 16 } as const;
-	const asphalt = textures.fromData({
-		width: 128,
-		height: 128,
-		data: grit(128, 0.2, 0.38),
-		...tiled,
-	});
-	const paving = textures.fromData({
-		width: 64,
-		height: 64,
-		data: grit(64, 0.45, 0.6, 16),
-		...tiled,
-	});
 	const ground = scene.createGroup();
 	const flat: [number, number, number, number] = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
 	scene.createMesh({
 		mesh: geometry.plane({ width: ROAD * 2, height: LENGTH }),
-		material: materials.standard({
-			map: asphalt,
-			color: '#9a9aa2',
-			roughness: 0.85,
-			uvTransform: { repeat: [ROAD / 2, LENGTH / 4] },
+		material: scanSurface(ctx, scans, 'asphalt', {
+			color: [0.085, 0.083, 0.08],
+			relief: 1.4,
+			drift: 0.7,
+			roughness: 1,
+			vertexColors: false,
 		}),
 		rotation: flat,
 		parent: ground,
+		receiveShadows: true,
+	});
+	// The land that the street runs out into, a hand under the road.
+	scene.createMesh({
+		mesh: geometry.plane({ width: 900, height: 900 }),
+		material: scanSurface(ctx, scans, 'soil', {
+			color: [0.16, 0.13, 0.075],
+			drift: 0.7,
+			vertexColors: false,
+		}),
+		position: [0, -0.04, 0],
+		rotation: flat,
 		receiveShadows: true,
 	});
 	// The houses' fronts: boxes in batches, one per material, each row placed and sized.
@@ -94,8 +91,15 @@ export function buildStreet({ scene, geometry, materials, textures }: SketchCont
 		fronts.set(material, rows);
 		rows.push(...position, ...size);
 	};
-	const stone = materials.standard({ color: '#d6c8b2', roughness: 0.8 });
-	const door = materials.standard({ color: '#4a2e1c', roughness: 0.55 });
+	const stone = scanSurface(ctx, scans, 'plaster', {
+		color: [0.5, 0.44, 0.35],
+		drift: 0.5,
+		vertexColors: false,
+	});
+	const door = scanSurface(ctx, scans, 'paint', {
+		color: [0.05, 0.075, 0.07],
+		vertexColors: false,
+	});
 	// Dark glass that mirrors the sky, some panes with a dim room behind them.
 	const glass = { color: '#0b0e13', roughness: 0.05, envIntensity: 0.5 } as const;
 	const dark = materials.standard(glass);
@@ -115,11 +119,11 @@ export function buildStreet({ scene, geometry, materials, textures }: SketchCont
 	for (const side of [-1, 1]) {
 		scene.createMesh({
 			mesh: geometry.box({ width: PAVEMENT, height: KERB, depth: LENGTH }),
-			material: materials.standard({
-				map: paving,
-				color: '#c8beb0',
-				roughness: 0.8,
-				uvTransform: { repeat: [PAVEMENT / 1.5, LENGTH / 1.5] },
+			material: scanSurface(ctx, scans, 'flags', {
+				color: [0.27, 0.24, 0.205],
+				relief: 1.4,
+				drift: 0.5,
+				vertexColors: false,
 			}),
 			position: [side * (ROAD + PAVEMENT / 2), KERB / 2, 0],
 			parent: ground,
@@ -133,12 +137,16 @@ export function buildStreet({ scene, geometry, materials, textures }: SketchCont
 		const out = (depth: number) => face - (side * depth) / 2;
 		for (let z = -LENGTH / 2 + 4, k = 0; z < LENGTH / 2; z += 8, k++) {
 			const height = math.randFloat(6, 12);
-			const tint = math.randFloat(0.55, 0.9);
+			const tint = math.randFloat(0.75, 1.1);
+			const paint = PLASTER[(k * 2 + (side > 0 ? 1 : 0)) % PLASTER.length] ?? PLASTER[0];
 			scene.createMesh({
 				mesh: geometry.box({ width: 4, height, depth: 7.6 }),
-				material: materials.standard({
-					color: [0.8 * tint, 0.62 * tint, 0.5 * tint],
-					roughness: 0.9,
+				material: scanSurface(ctx, scans, 'plaster', {
+					color: paint.map((c) => c * tint) as [number, number, number],
+					relief: 1.3,
+					drift: 0.55,
+					foot: { color: [0.1, 0.085, 0.065], climb: 1.1, base: KERB },
+					vertexColors: false,
 				}),
 				position: [side * (ROAD + PAVEMENT + 2), height / 2, z],
 				castShadows: true,
