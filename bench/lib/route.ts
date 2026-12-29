@@ -152,8 +152,17 @@ export interface RouteSecond {
 export interface RouteTrack {
 	/** The controls' messages that the page got. */
 	readings: number;
-	/** Seconds into the measurement at which the route started, or null when it never did. */
+	/**
+	 * Seconds into the measurement at which the route started, or null when it never did. Slow frames
+	 * before the first messages do not move it.
+	 */
 	startedAt: number | null;
+	/**
+	 * Seconds into the measurement until which the controls tell of the route: the time of the last
+	 * message. Where the scene's work made the last frame slow the route, one frame of that length
+	 * counts too, as the next one is still on its way when the measurement ends.
+	 */
+	until: number;
 	/** Seconds that the route's clock advanced from its start to the last message. */
 	flown: number;
 	/** Seconds that the route fell behind the wall clock, where the scene's slow frames explain it. */
@@ -364,12 +373,17 @@ export function trackOf(
 		begun.push({ at, start: at - flown - explains(({ from }) => from <= at) });
 	}
 	const starts = lastingStarts(clocks);
-	const behind = (starts.at(-1) ?? 0) - (starts[0] ?? 0);
+	const [earliest] = lastingStarts(ended);
+	const startedAt = earliest === undefined ? null : Math.max(0, earliest);
+	const behind = (starts.at(-1) ?? 0) - (startedAt ?? 0);
+	const last = frames.at(-1);
+	const slowEnd = last !== undefined && slowed.at(-1)?.to === last.endMs / 1000;
 	const hours = readings.flatMap(({ hour }) => (hour === null ? [] : [hour]));
 	const governor = readings.map((reading) => reading.governor);
 	return {
 		readings: readings.length,
-		startedAt: starts[0] === undefined ? null : Math.max(0, starts[0]),
+		startedAt,
+		until: (clocks.at(-1)?.at ?? 0) + (slowEnd ? last.ms / 1000 : 0),
 		flown,
 		behind: slowed.length > 0 ? Math.max(0, behind) : 0,
 		drift: Math.max(
@@ -636,10 +650,14 @@ function trackFaults(flight: RouteFlight): string[] {
 	else {
 		if (track.drift > CLOCK_ERROR)
 			faults.push(
-				`the route's clock moved by ${seconds(track.drift)} s against the wall clock, which no slow frame explains`,
+				`the route's clock moved by ${seconds(track.drift)} s against the wall clock, which no slow frame explains: the display may have slept, the window may have been hidden, or the page may have stopped`,
 			);
-		// A scene too slow to reach the end is a miss. Without a miss, nobody judged the rest.
-		const late = track.flown + track.behind >= routeSeconds && flightMiss(flight) !== undefined;
+		// A scene too slow to reach the end is a miss, once its controls tell of the route's whole time.
+		// Without a miss, nobody judged the rest.
+		const late =
+			track.behind > 0 &&
+			track.until - track.startedAt >= routeSeconds &&
+			flightMiss(flight) !== undefined;
 		if (track.flown < routeSeconds && !late)
 			faults.push(
 				`the camera flew ${seconds(track.flown)} of the route's ${seconds(routeSeconds)} seconds`,
@@ -804,6 +822,52 @@ export function missLines(flight: RouteFlight): string[] {
 	});
 	const more = missed.length - lines.length;
 	return more > 0 ? [...lines, `and ${more} more, in route.json`] : lines;
+}
+
+/**
+ * What went wrong in a run, in lines for the report. The reasons for no figure come first. A stopped
+ * clock, as of a sleeping display, also leaves seconds without frames, so a line says that before the
+ * misses that it can explain.
+ */
+export function verdictLines(
+	flights: readonly RouteFlight[],
+	{ faults, misses }: Pick<RouteVerdict, 'faults' | 'misses'>,
+	{ preset }: Pick<RouteOptions, 'preset'>,
+): string[] {
+	const missed = preset === JUDGED_PRESET ? flights.filter((flight) => flightMiss(flight)) : [];
+	return [
+		...faults.map((fault) => `NO FIGURE: ${fault}`),
+		...missed
+			.filter(({ track }) => track.drift > CLOCK_ERROR)
+			.map(
+				(flight) =>
+					`${flightName(flight)}: its misses below may come from the stopped clock, not from the scene`,
+			),
+		...misses.map((miss) => `FAIL: ${miss}`),
+		...missed.flatMap((flight) =>
+			missLines(flight).map((line) => `  ${flightName(flight)}, ${line}`),
+		),
+	];
+}
+
+/** Waits for a page's answer, and fails once `limitMs` have passed: a page that hangs gives none. */
+export async function answerWithin<T>(
+	answer: Promise<T>,
+	limitMs: number,
+	what: string,
+): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise<never>((_, reject) => {
+		timer = setTimeout(
+			() => reject(new Error(`the page hung: ${what} took over ${limitMs / 1000} s`)),
+			limitMs,
+		);
+	});
+	try {
+		return await Promise.race([answer, late]);
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /** A display as the machine names it. */

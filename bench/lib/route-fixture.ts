@@ -50,6 +50,7 @@ export function routeFlight(more: Partial<RouteFlight> = {}): RouteFlight {
 		track: {
 			readings: 80,
 			startedAt: 0.1,
+			until: 11.9,
 			flown: 11.8,
 			behind: 0,
 			drift: 0.1,

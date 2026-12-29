@@ -48,6 +48,7 @@ import { refuseInQuietWindow } from '../tools/lib/quiet-window.ts';
 import { otherWork, screenSharing } from './lib/other-work';
 import { listProcesses } from './lib/process-list';
 import {
+	answerWithin,
 	displayRate,
 	type FlightReadings,
 	flightName,
@@ -55,11 +56,9 @@ import {
 	flightsTable,
 	flyTries,
 	type HudMessage,
-	JUDGED_PRESET,
 	judgeRoute,
 	measuredSeconds,
 	middleOf,
-	missLines,
 	offeredEffects,
 	outcome,
 	type PictureSample,
@@ -74,6 +73,7 @@ import {
 	slowestParts,
 	spoiledBy,
 	testsTheTool,
+	verdictLines,
 } from './lib/route';
 import { clockHour, ROUTE_SCENES, routeLength } from './lib/route-scenes';
 import { sourcesStamp } from './lib/serve';
@@ -85,6 +85,13 @@ const STAMP_FILE = 'sources-stamp.txt';
 
 /** How long a scene may take to start and to settle. The software GPU takes minutes over it. */
 const START_TIMEOUT_MS = 900_000;
+/**
+ * How long the page's thread may take to answer a call, in ms, past the time that the call measures.
+ * A page that hangs never answers. The software GPU can hold the thread for a minute.
+ */
+const ANSWER_MS = 120_000;
+/** How long a page may take to close, in ms. */
+const CLOSE_MS = 30_000;
 /** Time in ms for the scene to take a new hour, a new camera or an effect's change. */
 const SETTLE_MS = 1500;
 const EFFECT_MS = 700;
@@ -150,13 +157,17 @@ function buildExamples(): void {
 }
 
 const post = (page: Page, name: string, value: string) =>
-	page.evaluate(
-		([type, data]) => {
-			const engine = (globalThis as ToolPage).__null3dEngine;
-			if (!engine) throw new Error('the page keeps no engine for tools');
-			engine.postToSketch(type, data);
-		},
-		[name, value] as const,
+	answerWithin(
+		page.evaluate(
+			([type, data]) => {
+				const engine = (globalThis as ToolPage).__null3dEngine;
+				if (!engine) throw new Error('the page keeps no engine for tools');
+				engine.postToSketch(type, data);
+			},
+			[name, value] as const,
+		),
+		ANSWER_MS,
+		`the message ${name}`,
 	);
 
 /** The figures of a part of the route from the engine's measurement. */
@@ -214,7 +225,12 @@ export async function measureDisplay(
 	expected: number | undefined,
 ): Promise<Pick<FlightReadings, 'displayHz' | 'displayProblem'>> {
 	for (let attempt = 1; ; attempt++) {
-		const displayHz = displayRate(await page.evaluate(frameTimes, DISPLAY_TIMES));
+		const times = await answerWithin(
+			page.evaluate(frameTimes, DISPLAY_TIMES),
+			DISPLAY_TIMES.limitMs + ANSWER_MS,
+			"the reading of the display's rate",
+		);
+		const displayHz = displayRate(times);
 		const shown = displayHz === null ? null : Math.round(displayHz * 100) / 100;
 		const displayProblem = expected === undefined ? undefined : displayRateProblem(shown, expected);
 		if (!displayProblem || attempt === DISPLAY_TRIES) return { displayHz, displayProblem };
@@ -259,7 +275,7 @@ async function openScene(
 		.catch(() => {
 			throw new Error(`${scene} did not start: ${errors.join('; ') || 'the page gave no error'}`);
 		});
-	const gpu = await page.evaluate(async () => {
+	const settled = page.evaluate(async () => {
 		const engine = (globalThis as ToolPage).__null3dEngine;
 		if (!engine) throw new Error('the page keeps no engine for tools');
 		await engine.settled;
@@ -270,6 +286,7 @@ async function openScene(
 			tier === 'webgl2' ? [webgl2.renderer] : [vendor, architecture, device, description];
 		return { tier, name: names.filter(Boolean).join(' ') };
 	});
+	const gpu = await answerWithin(settled, START_TIMEOUT_MS, `the start of ${scene}`);
 	// By day the scene keeps the hour that it opens at, and the flight checks that hour too.
 	if (hour !== 'day') await post(page, 'hour', String(clock));
 	await page.waitForTimeout(SETTLE_MS);
@@ -287,7 +304,7 @@ interface Flown extends Pick<FlightReadings, 'measured' | 'messages' | 'pictures
  * the camera goes to the route's start, so the counted seconds hold the whole route.
  */
 async function fly(page: Page, seconds: number, part: number): Promise<Flown> {
-	const { whole, parts, ...rest } = await page.evaluate(
+	const flying = page.evaluate(
 		async ({ length, partLength, pictureMs, groups }) => {
 			const engine = (globalThis as ToolPage).__null3dEngine;
 			const canvas = document.querySelector('canvas');
@@ -346,6 +363,11 @@ async function fly(page: Page, seconds: number, part: number): Promise<Flown> {
 			groups: READ_GROUPS,
 		},
 	);
+	const { whole, parts, ...rest } = await answerWithin(
+		flying,
+		seconds * 1000 + ANSWER_MS,
+		`the measurement of ${seconds} s`,
+	);
 	const { frames, messages, pictures, controls } = rest;
 	return {
 		measured: {
@@ -402,9 +424,13 @@ async function effectCosts(
 	await post(page, 'camera', 'Manual');
 	await page.waitForTimeout(SETTLE_MS);
 	const read = async (name: string) => {
-		const figures = await page.evaluate(
-			(seconds) => (globalThis as ToolPage).__null3dEngine?.measure(seconds),
-			HELD_SECONDS,
+		const figures = await answerWithin(
+			page.evaluate(
+				(seconds) => (globalThis as ToolPage).__null3dEngine?.measure(seconds),
+				HELD_SECONDS,
+			),
+			HELD_SECONDS * 1000 + ANSWER_MS,
+			`the measurement of ${HELD_SECONDS} s`,
 		);
 		if (!figures) throw new Error('the page keeps no engine for tools');
 		const held = partOf(at, HELD_SECONDS, figures);
@@ -438,7 +464,8 @@ export async function flight(
 	const before = machine.load();
 	const clock = clockHour(at.scene, at.hour);
 	const { page, ...readings } = await openScene(browser, url, at, clock, options);
-	try {
+	const close = () => answerWithin(page.close(), CLOSE_MS, 'its close');
+	const measure = async () => {
 		const loopSeconds = routeLength(at.scene);
 		const routeSeconds = options.seconds ?? loopSeconds;
 		const processes = machine.processes();
@@ -473,9 +500,14 @@ export async function flight(
 		const picture = `${at.scene}-${at.hour}-${at.round}.png`;
 		await page.screenshot({ path: join(folder, picture) });
 		return { flight: result, effects };
-	} finally {
-		await page.close();
-	}
+	};
+	const done = await measure().catch(async (error) => {
+		// A page that hangs may not close either. The first error is the one to report.
+		await close().catch(() => {});
+		throw error;
+	});
+	await close();
+	return done;
 }
 
 /** A spoiled try, in one line. */
@@ -553,11 +585,7 @@ async function main(): Promise<void> {
 	const verdict = judgeRoute(flights, options);
 	console.log(`\n${flightsTable(flights).join('\n')}\n`);
 	for (const attempt of spoiled) console.log(spoiledText(attempt));
-	for (const fault of verdict.faults) console.error(`NO FIGURE: ${fault}`);
-	for (const miss of verdict.misses) console.error(`FAIL: ${miss}`);
-	if (options.preset === JUDGED_PRESET)
-		for (const one of flights)
-			for (const line of missLines(one)) console.error(`  ${flightName(one)}, ${line}`);
+	for (const line of verdictLines(flights, verdict, options)) console.error(line);
 	for (const line of screenLines(display, flights)) console.log(line);
 	console.log(`The run is in ${folder}.`);
 	if (!testsTheTool(options)) console.log(`Keep it with: bun run bench:archive ${run}`);

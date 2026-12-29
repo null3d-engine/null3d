@@ -717,9 +717,9 @@ Three sweeps measure the defaults that are still open: the latency mode, the job
 
 ## The route check
 
-At High, a showcase scene must present 60 frames a second or more, in every second of its whole camera route ([D-554](decisions/D-554-sixty-is-a-floor.md)). `bun run bench:route` flies the routes in Chrome and counts the frames of every second. It covers Creek and Island, and not Skyway.
+At High, a showcase scene must present 60 frames a second or more, in every second of its whole camera route, by day, at a low sun and at night ([D-554](decisions/D-554-sixty-is-a-floor.md)). `bun run bench:route` flies the routes in Chrome and counts the frames of every second. It covers Creek and Island, and not Skyway.
 
-A change that costs one of these scenes time runs this check on a Mac before it lands. CI has no such machine, so the pull request shows the table. A speed repair also proves the look, with the pictures that [hard rule 47](../AGENTS.md#hard-rules) asks for.
+A change that costs one of these scenes time runs this check on a Mac before it lands. CI has no such machine, so the pull request shows the table. A speed repair also proves the look, with the pictures that [hard rule 50](../AGENTS.md#hard-rules) asks for.
 
 ### What it flies
 
@@ -769,6 +769,12 @@ The check fails then too, and says why.
 
 A flight flies again when the machine alone spoiled it: its load, another process or a resting display. It flies three times at most, and the run keeps every try. It never flies again after a miss or a fault of the page, so nobody can fly until a flight passes.
 
+### A display that sleeps
+
+A display that sleeps, a hidden window and a stopped page look the same to the check: the route's clock stands, and the seconds present no frames. The report gives a `NO FIGURE` line that names all three. Before the `FAIL` lines of that flight it says that the misses may come from the stopped clock. Keep the display awake and the window open, and fly again.
+
+A page that hangs for good ends the run with an error. Each call that waits for the page has a time limit: the time that it measures and two minutes more. The start has 15 minutes. The flights before it stay in the run folder.
+
 ### A scene under four frames a second
 
 The engine counts 0.25 seconds at most for one frame. So a scene whose frames take longer runs slower than the wall clock, and the camera falls behind.
@@ -777,6 +783,7 @@ The engine counts 0.25 seconds at most for one frame. So a scene whose frames ta
 - The seconds in the report are seconds of the wall clock. A slow second also gives the camera's place on the route, where the two differ by more than half a second.
 - The flight counts seconds until the route ends or the measurement does. The measurement gets no longer, so the camera may never reach the last shots. Fly again once the scene is faster.
 - The recorded frames tell a slow scene from a stopped one. In a slow scene, the busiest thread and the GPU together work for half of a long frame or more. A sleeping display or a stopped tab leaves long frames with little work, and the flight gives no figure.
+- At half a frame a second or less, a flight can end with a `NO FIGURE` line beside its `FAIL` line, because too few messages tell of the route's end.
 - A clock that jumps ahead, or that falls behind by more than the slow frames explain, gives no figure either.
 - The GPU time of a long frame comes from the timed frames around it. So one long stall on the GPU can go unseen, and the flight then gives no figure. The report still prints its missed seconds.
 

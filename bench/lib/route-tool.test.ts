@@ -8,7 +8,7 @@ import { createCinematic } from '../../examples/lib/cinematic';
 import { SHOTS } from '../../examples/showcase/creek/route';
 import { StandInCamera } from '../../tests/pages/lib/stand-in-cameras';
 import { flight, type Machine, measureDisplay } from '../route';
-import { flightFaults, flightMiss, routeOptions } from './route';
+import { flightFaults, flightMiss, type RoutePart, routeOptions, slowestParts } from './route';
 import { clockHour, ROUTE_SCENES } from './route-scenes';
 
 /** The faults that a test can plant in the page. */
@@ -25,11 +25,19 @@ interface Plant {
 	speed?: number;
 	/** The display's rate at each reading of it, in hertz. */
 	displayHz?: number[];
+	/** The time that each frame takes, in seconds: the GPU works through nearly all of it. */
+	frame?: number;
+	/** Whether the page hangs on a call with this value, and so never answers it. */
+	hangs?: (value: unknown) => boolean;
 	/** The machine's 1-minute load at each reading of it, the last one for good. */
 	loads?: number[];
 }
 
 const FRAME = 1 / 60;
+/** The most that the engine counts for one frame, in seconds. */
+const MAX_STEP = 0.25;
+/** From this length in ms, a timer is the tool's own limit on a page that hangs. */
+const TOOL_LIMIT_MS = 30_000;
 /** Chrome's measurement of the page's memory, which the engine's own measurement calls. */
 type MemoryPage = { measureUserAgentSpecificMemory?: unknown };
 let memoryReads = 0;
@@ -39,13 +47,20 @@ const real = {
 	now: performance.now,
 	setInterval: globalThis.setInterval,
 	clearInterval: globalThis.clearInterval,
+	setTimeout: globalThis.setTimeout,
 	log: console.log,
 };
 let printed: string[] = [];
+/** The camera's messages that the tool sent to the scene. */
+let cameras: string[] = [];
+/** The tool's limits in ms that ran out on a page that hangs. */
+let limits: number[] = [];
 
 beforeEach(() => {
 	printed = [];
 	memoryReads = 0;
+	cameras = [];
+	limits = [];
 	console.log = (text: string) => printed.push(text);
 });
 
@@ -55,6 +70,7 @@ afterEach(() => {
 	Reflect.deleteProperty(performance, 'measureUserAgentSpecificMemory');
 	globalThis.setInterval = real.setInterval;
 	globalThis.clearInterval = real.clearInterval;
+	globalThis.setTimeout = real.setTimeout;
 	for (const [name, was] of [
 		['document', real.document],
 		['requestAnimationFrame', real.frame],
@@ -79,6 +95,8 @@ const even = (value: number) => ({
 function standIn(plant: Plant = {}): { browser: Browser; page: Page; addresses: string[] } {
 	const addresses: string[] = [];
 	const time = { now: 0 };
+	const length = plant.frame ?? FRAME;
+	const step = Math.min(length, MAX_STEP) * (plant.speed ?? 1);
 	let clock = 0;
 	let hour = clockHour('creek', 'day');
 	const readers = new Set<(name: string, data: unknown) => void>();
@@ -123,15 +141,15 @@ function standIn(plant: Plant = {}): { browser: Browser; page: Page; addresses: 
 	const timers = new Map<number, { run: () => void; every: number; due: number }>();
 	let turns: { at: number; hour: number } | undefined;
 	const play = () => {
-		clock += FRAME;
+		clock += length;
 		if (turns && clock >= turns.at) hour = turns.hour;
 		for (const timer of timers.values())
 			if (clock * 1000 >= timer.due) {
 				timer.due += timer.every;
 				timer.run();
 			}
-		time.now += FRAME * (plant.speed ?? 1);
-		film.update(FRAME * (plant.speed ?? 1));
+		time.now += step;
+		film.update(step);
 	};
 	for (let k = 0; k < 90; k++) play();
 	if (plant.manual) film.select('Manual');
@@ -144,14 +162,16 @@ function standIn(plant: Plant = {}): { browser: Browser; page: Page; addresses: 
 		measuring++;
 		const mine = measuring;
 		while (clock - from < seconds) {
-			if (mine === 1) play();
+			// The last measurement plays on once the first one has ended.
+			if (mine === 1 || measuring === 1) play();
 			await new Promise((resolve) => setImmediate(resolve));
 		}
 		measuring--;
 		return {
 			seconds,
-			perSecond: Array.from({ length: Math.floor(seconds) }, () => ({
-				presentedFps: 60,
+			// A slow scene slows more with each second, so its slowest part comes late.
+			perSecond: Array.from({ length: Math.floor(seconds) }, (_, second) => ({
+				presentedFps: plant.frame ? 20 - second : 60,
 				completedFps: 60,
 			})),
 			intervalMs: even(1000 / 60),
@@ -163,10 +183,10 @@ function standIn(plant: Plant = {}): { browser: Browser; page: Page; addresses: 
 			lostRecords: 0,
 			refreshHz: 60,
 			// The engine times one frame in eleven on the GPU.
-			slow: Array.from({ length: Math.round(seconds / FRAME) }, (_, k) => ({
-				intervalMs: FRAME * 1000,
-				atMs: (k + 0.5) * FRAME * 1000,
-				gpuMs: k % 11 === 0 ? 7 : null,
+			slow: Array.from({ length: Math.round(seconds / length) }, (_, k) => ({
+				intervalMs: length * 1000,
+				atMs: (k + 0.5) * length * 1000,
+				gpuMs: k % 11 !== 0 ? null : plant.frame ? 950 * plant.frame : 7,
 				threads: [
 					{ name: 'sketch-worker', busyMs: 2 },
 					{ name: 'render-worker', busyMs: k === 200 ? 5 : 3 },
@@ -201,7 +221,10 @@ function standIn(plant: Plant = {}): { browser: Browser; page: Page; addresses: 
 		},
 		postToSketch: (name: string, value: string) => {
 			if (name === plant.ignores) return;
-			if (name === 'camera') film.select(value);
+			if (name === 'camera') {
+				cameras.push(value);
+				film.select(value);
+			}
 			// The scene takes a second to show another hour, as it eases its light.
 			if (name === 'hour') turns = { at: clock + 1, hour: Number(value) };
 		},
@@ -230,6 +253,14 @@ function standIn(plant: Plant = {}): { browser: Browser; page: Page; addresses: 
 		clearInterval: (id: number) => timers.delete(id),
 	});
 
+	let hung = false;
+	// A page that hangs holds the stand-in's clock too, so the tool's limits on it run out at once.
+	globalThis.setTimeout = ((run: () => void, ms: number) => {
+		if (!hung || ms < TOOL_LIMIT_MS) return real.setTimeout(run, ms);
+		limits.push(ms);
+		return real.setTimeout(run, 0);
+	}) as typeof setTimeout;
+
 	const handlers: Record<string, (value: unknown) => void> = {};
 	let viewport = { width: 0, height: 0 };
 	const page = {
@@ -252,11 +283,16 @@ function standIn(plant: Plant = {}): { browser: Browser; page: Page; addresses: 
 			for (const end = clock + ms / 1000; clock < end; ) play();
 		},
 		evaluate: async (run: (value: unknown) => unknown, value: unknown) => {
+			if (hung || plant.hangs?.(value)) {
+				hung = true;
+				return new Promise(() => {});
+			}
 			const result = await run(value);
 			if (addresses.length === 0 && rates.length > 1) rates.shift();
 			return result;
 		},
-		close: async () => {},
+		screenshot: async () => {},
+		close: () => (hung ? new Promise(() => {}) : Promise.resolve()),
 	};
 	const browser = {
 		newPage: async (options: { viewport: typeof viewport }) => {
@@ -273,7 +309,7 @@ const OPTIONS = routeOptions(
 );
 
 /** Flies the stand-in at an hour, on a machine with a load of its own. */
-async function fly(plant: Plant = {}, hour: 'day' | 'night' = 'night') {
+async function fly(plant: Plant = {}, hour: 'day' | 'night' = 'night', options = OPTIONS) {
 	const { browser, addresses } = standIn(plant);
 	const at = { scene: 'creek', hour, round: 1, attempt: 1 } as const;
 	const loads = [...(plant.loads ?? [2])];
@@ -285,8 +321,8 @@ async function fly(plant: Plant = {}, hour: 'day' | 'night' = 'night') {
 			processes: [{ pid: 7, ppid: 1, cpuPercent: 0, cpuSeconds: 0, name: '/a/screensharingd' }],
 		}),
 	};
-	const { flight: flown } = await flight(browser, 'http://localhost:1', at, OPTIONS, '', machine);
-	return { flown, faults: flightFaults(flown, OPTIONS), addresses };
+	const { flight: flown } = await flight(browser, 'http://localhost:1', at, options, '', machine);
+	return { flown, faults: flightFaults(flown, options), addresses };
 }
 
 describe('a flight', () => {
@@ -332,6 +368,41 @@ describe('a flight', () => {
 		const { faults } = await fly(plant);
 		expect(faults.some((one) => one.startsWith(fault))).toBe(true);
 	});
+});
+
+describe('the slowest view', () => {
+	it('is held at the place that a slow camera had reached, not at the wall clock', async () => {
+		const { flown } = await fly({ frame: 0.5 }, 'night', { ...OPTIONS, effects: true });
+		expect(flown.track.behind).toBeGreaterThan(2);
+		const [start, held, mode] = cameras;
+		expect([start, mode]).toEqual(['0', 'Manual']);
+		const [slowest] = slowestParts(flown) as [RoutePart];
+		const wall = slowest.at + slowest.seconds / 2;
+		expect(wall).toBeGreaterThan(4);
+		expect(Number(held)).toBeGreaterThan(0.3 * wall);
+		expect(Number(held)).toBeLessThan(0.7 * wall);
+	});
+});
+
+describe('a page that hangs', () => {
+	it.each([
+		["the reading of the display's rate", (value: unknown) => 'timedMs' in Object(value), 150],
+		['the start of creek', (value: unknown) => value === undefined, 900],
+		['the message hour', (value: unknown) => Array.isArray(value), 120],
+		['the measurement of 8 s', (value: unknown) => 'partLength' in Object(value), 128],
+		['the measurement of 3 s', (value: unknown) => value === 3, 123],
+	] as [string, (value: unknown) => boolean, number][])(
+		'ends the run at %s',
+		async (what, hangs, seconds) => {
+			// Bun's `rejects` waits without letting the stand-in's frames play on, so read the error here.
+			const error = await fly({ hangs }, 'night', { ...OPTIONS, effects: true }).then(
+				() => undefined,
+				(reason: Error) => reason.message,
+			);
+			expect(error).toBe(`the page hung: ${what} took over ${seconds} s`);
+			expect(limits[0]).toBe(seconds * 1000);
+		},
+	);
 });
 
 describe('the display', () => {

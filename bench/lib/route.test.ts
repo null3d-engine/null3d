@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { countPerSecond } from '../../packages/engine/src/shared/stats';
 import { BusyComputerError } from '../../tests/lib/cost-runs';
 import {
+	answerWithin,
 	displayRate,
 	FLIGHT_TRIES,
 	type FlightReadings,
@@ -39,6 +40,7 @@ import {
 	slowSeconds,
 	spoiledBy,
 	trackOf,
+	verdictLines,
 	worstPicture,
 } from './route';
 import { routeFlight, routePart } from './route-fixture';
@@ -416,7 +418,7 @@ describe('flightFaults', () => {
 		[
 			'a route clock that lags',
 			track({ drift: 0.6 }),
-			"the route's clock moved by 0.6 s against the wall clock, which no slow frame explains",
+			"the route's clock moved by 0.6 s against the wall clock, which no slow frame explains: the display may have slept, the window may have been hidden, or the page may have stopped",
 		],
 		[
 			'a route not flown to its end',
@@ -569,6 +571,17 @@ describe('trackOf', () => {
 			],
 		])('sees %s', (_name, frames) => {
 			expect(trackOf(stepping(frames), 100, frames).drift).toBeGreaterThan(2);
+		});
+
+		it('sees a clock that stops while the scene draws ten slow frames a second', () => {
+			// The engine counts such a frame whole, so it explains no part of the gap.
+			const tenth = framesOf((k) => ({ ms: 100, gpuMs: timed(k, 95) }));
+			expect(slowedFrames(tenth)).toEqual([]);
+			const stopped = tenth.map(({ endMs }) => ({
+				at: endMs / 1000,
+				data: hud(Math.min(endMs / 1000, 8) + Math.max(0, endMs / 1000 - 11)),
+			}));
+			expect(trackOf(stopped, 100, tenth).drift).toBeGreaterThan(2.5);
 		});
 
 		it('takes the longest of the four timed frames around a long one for its GPU time', () => {
@@ -771,6 +784,33 @@ describe('flightOf', () => {
 		);
 	});
 
+	it.each([
+		['1.5', 667],
+		['1', 1000],
+		['0.5', 2000],
+		// The last frame here ends 0.7 s before the route's 10 seconds do, with the next one on its way.
+		['0.32', 3100],
+	])('fails a scene at %s frames a second with its figures alone', (_name, ms) => {
+		const verdict = judgeRoute([slowFlight(ms, 0.95 * ms)], ONE);
+		expect(verdict.faults).toEqual([]);
+		expect(verdict.misses).toHaveLength(1);
+		expect(verdict.misses[0]).toContain('held the route back by');
+	});
+
+	it('gives no figure for a slow scene whose controls stop before the route ends', () => {
+		const { track, ...flight } = slowFlight(667, 640);
+		expect(flightFaults({ ...flight, track }, ONE)).toEqual([]);
+		// The measurement runs two seconds past the route, so messages that stop sooner miss its end.
+		const until = track.until - 2.5;
+		expect(flightFaults({ ...flight, track: { ...track, until } }, ONE)).toHaveLength(1);
+	});
+
+	it('takes frames for the scene from half their length in work', () => {
+		// The sketch thread works for 4 ms beside the GPU.
+		expect(flightFaults(slowFlight(400, 0.55 * 400 - 4), ONE)).toEqual([]);
+		expect(flightFaults(slowFlight(400, 0.45 * 400 - 4), ONE)).toHaveLength(2);
+	});
+
 	it('counts the seconds that froze at the end of a scene that fell behind', () => {
 		expect(slowFlight(400, 380, 9).perSecond).toEqual([3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0]);
 	});
@@ -796,7 +836,7 @@ describe('flightOf', () => {
 		expect(flightFaults({ ...flight, track }, ONE)).toEqual([
 			"the camera flew 9.0 of the route's 10.0 seconds",
 		]);
-		const short = { ...track, behind: 0.5 };
+		const short = { ...track, until: 10 };
 		const missed = routeFlight({ perSecond: withSecond(3, 5), track: short });
 		expect(flightFaults(missed, ONE)).toHaveLength(1);
 	});
@@ -885,6 +925,50 @@ describe('flightOf', () => {
 	it('places the longest frame on the route', () => {
 		expect(longestText(flightOf(readings(), ONE))).toBe('22.0 ms at 7.0 s');
 		expect(longestText(flightOf(measured({ frames: [] }), ONE))).toBe('-');
+	});
+});
+
+describe('verdictLines', () => {
+	const slept = (drift: number) => {
+		const flight = routeFlight({ perSecond: withSecond(3, 0).with(4, 0) });
+		return { ...flight, track: { ...flight.track, drift } };
+	};
+	const linesOf = (flight: RouteFlight, options = ONE) =>
+		verdictLines([flight], judgeRoute([flight], options), options);
+
+	it('says that a stopped clock may explain the misses, before it gives them', () => {
+		const lines = linesOf(slept(4));
+		expect(lines[0]).toMatch(
+			/^NO FIGURE: island by day, round 1: the route's clock moved by 4\.0 s .* the display may have slept, the window may have been hidden/,
+		);
+		expect(lines[1]).toBe(
+			'island by day, round 1: its misses below may come from the stopped clock, not from the scene',
+		);
+		expect(lines[2]).toMatch(/^FAIL: island by day, round 1: 2 of 11 seconds under 59 frames/);
+		expect(lines.slice(3)).toHaveLength(2);
+		expect(lines[3]).toStartWith('  island by day, round 1, at 3 s: 0 frames');
+	});
+
+	it('gives the misses of a scene alone, and nothing for a flight that holds', () => {
+		expect(linesOf(slept(0)).map((line) => line.slice(0, 5))).toEqual(['FAIL:', '  isl', '  isl']);
+		expect(linesOf(routeFlight())).toEqual([]);
+		const ultra = routeOptions({ scenes: 'island', hours: 'day', rounds: '1', preset: 'ultra' });
+		expect(linesOf({ ...slept(0), preset: 'ultra' }, ultra)).toEqual([]);
+	});
+});
+
+describe('answerWithin', () => {
+	it('gives the answer of a page that answers, and its error', async () => {
+		expect(await answerWithin(Promise.resolve(7), 1000, 'it')).toBe(7);
+		await expect(answerWithin(Promise.reject(new Error('lost')), 1000, 'it')).rejects.toThrow(
+			'lost',
+		);
+	});
+
+	it('fails once a page gives no answer in time', async () => {
+		await expect(answerWithin(new Promise(() => {}), 10, 'the flight')).rejects.toThrow(
+			'the page hung: the flight took over 0.01 s',
+		);
 	});
 });
 

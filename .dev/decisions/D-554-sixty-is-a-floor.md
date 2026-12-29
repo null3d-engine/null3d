@@ -2,7 +2,7 @@
 
 Status: decided by the owner. Built: the engine's minimum, the scenes without one of their own, and [the route check](../benchmarks.md#the-route-check), which names the scenes that it covers. No run of the check on the owner's MacBook is in the archive, so nothing here says that the scenes hold the floor.
 
-Summary: At High, every showcase keeps the AAA look and holds 60 frames in every second of its camera route. Speed comes first from work that nobody sees, and a visible difference needs the owner's decision. `targetFps` is a minimum that the engine defends and never a limit. A stretch may lack one frame, because its border can cut one, so a steady 59 fails.
+Summary: At High, every showcase keeps the AAA look and holds 60 frames in every second of its camera route, by day, at a low sun and at night. A visible difference does not land without the owner's decision. `targetFps` is a minimum that the engine defends and never a limit. A stretch may lack one frame, because its border can cut one, so a steady 59 fails.
 
 ## Question
 
@@ -10,9 +10,9 @@ How fast must a showcase run at High, and may its look pay for the speed? Does t
 
 ## Rule
 
-- 60 is a floor. Higher is better, and no second of the route at High may fall under it.
+- 60 is a floor. Higher is better, and no second of the route at High may fall under it, by day, at a low sun or at night.
 - The engine never limits the frame rate and aims for none. It draws as fast as the display refreshes, and uses 60 only as the minimum by which it picks a preset.
-- High always draws at full resolution, and keeps every technique ([AAA rendering](../aaa-rendering.md)). Ultra has no speed target.
+- High always draws at full resolution, and keeps every technique on a desktop ([AAA rendering](../aaa-rendering.md)). Ultra has no speed target.
 - A check may pass only what it measured. A second that nobody counted is no pass, and neither is a flight at another hour or resolution.
 
 ## Data
@@ -40,13 +40,13 @@ Some lags of a route, worked out from the limit of 0.25 seconds on the step of o
 
 ## Look
 
-The floor and the look hold together, so a repair of one never spends the other. A scene that misses the floor wins time in this order:
+The floor and the look hold together, so a repair of one never spends the other. [Hard rule 50](../../AGENTS.md#hard-rules) gives the order of a speed repair. These are its reasons:
 
-1. The same picture for less work.
-2. A very small difference that a viewer does not see in motion.
-3. A visible difference, which nobody builds without the owner's decision.
+- Work that no picture shows is free to remove, so it comes first.
+- A viewer sees a showcase in motion. A difference that motion hides costs the look nothing, but only full-size pictures can show that it is hidden.
+- A visible difference spends the look. It does not land without the owner's decision, and the owner sees the pictures and the gain first. Both need a trial build, so the rule stops the landing and not the trial.
 
-Pairs of pictures from a real GPU prove the look of each speed repair ([hard rule 47](../../AGENTS.md#hard-rules)). A still hides the trails and the flicker of an effect that reuses earlier frames, so such an effect needs pairs in motion.
+Pairs of pictures from a real GPU prove the look of each speed repair. A still hides the trails and the flicker of an effect that reuses earlier frames, so such an effect needs pairs in motion.
 
 ## Decision
 
@@ -70,5 +70,5 @@ The owner ruled the floor, the look that it must keep, and that the engine sets 
 - `bench/route.ts` flies the routes, `bench/lib/route.ts` judges them and `bench/lib/route-scenes.ts` holds an entry for each scene. [The route check](../benchmarks.md#the-route-check) describes them.
 - Only the whole check at High prints `pass`. The results archive refuses a run that lacks a flight.
 - The controls of a showcase carry the governor's state in the `quality` group (`examples/lib/controls.ts`).
-- Hard rule 47 of `AGENTS.md` states the floor, the order of a speed repair and its proof. A change that costs a scene of the check time runs the check before it lands.
+- Hard rule 50 of `AGENTS.md` states the floor, the order of a speed repair and its proof. A change that costs a scene of the check time runs the check before it lands.
 - The frame loop's unit tests draw every callback of a 120 Hz display with a minimum of 60.

@@ -1,8 +1,8 @@
 # AAA rendering
 
-This guide lists the rendering techniques behind the look of the best current games, and gives the state of each one in null3D. [Hard rule 47](../AGENTS.md#hard-rules) holds the showcase demos to that look.
+This guide lists the rendering techniques behind the look of the best current games, and gives the state of each one in null3D. [Hard rule 50](../AGENTS.md#hard-rules) holds the showcase demos to that look.
 
-These techniques are not optional. Apply every one whose subject the scene contains, wherever the engine and the platform can run it. Only a preset or the quality control switches one off, at runtime, when the measured frame rate requires it.
+These techniques are not optional. Apply every one whose subject the scene contains, wherever the engine and the platform can run it. Only the engine switches one off at runtime, and never at High on a desktop by default. [Hard rule 50](../AGENTS.md#hard-rules) says when.
 
 Four guides hold the detail. For every technique, each one says what it does for the eye, who ships it and what a browser allows. It also gives the cost and the state in null3D.
 
@@ -25,7 +25,7 @@ A single effect does not do it. These five habits come first:
 
 ## Use every technique that has a subject
 
-- **At runtime:** the quality presets and the quality control lower or turn off a technique. The author does not leave one out for its cost or by taste.
+- **At runtime:** a preset under High, or the quality control where it runs, lowers or turns off a technique. The author does not leave one out for its cost or by taste.
 - **No subject:** rain in a dry scene has nothing to draw. That is the only reason to leave a technique out.
 - **One of each:** some techniques do the same job, so a scene takes one of them at a time. Pick one tone curve. Take the live sky or an HDRI, not both. Judge temporal anti-aliasing against MSAA on a moving picture, because it calms leaves and softens the rest.
 - **Art:** art sets how strong a technique is. Two lens effects are part of the art itself, lens dirt and chromatic aberration. The scene's art decides whether they belong.
@@ -133,7 +133,7 @@ The chip names come from [Apple's Metal feature tables](https://developer.apple.
 
 Nobody has tested any row on a phone with null3D.
 
-A scene must look right without a native-only technique, because the web build and older phones draw the same scene. Where a device has one, it is not optional either: it belongs on by default, and only the presets or the quality control turn it off.
+A scene must look right without a native-only technique, because the web build and older phones draw the same scene. Where a device has one, it is not optional either: it belongs on by default, and only a lower preset or the quality control, where it runs, turns it off.
 
 ## How to use these guides on a scene
 
@@ -147,13 +147,13 @@ A scene must look right without a native-only technique, because the web build a
 8. Check the scene against the technique list. Every technique with a subject in the scene is on.
 9. Measure the frame. Remove cost that nobody sees, and keep the techniques.
 
-At High, this look and a floor of 60 frames a second hold together in every showcase. [Hard rule 47](../AGENTS.md#hard-rules) gives the order of a speed repair and the pictures that prove it. [The route check](benchmarks.md#the-route-check) counts the frames.
+At High, this look and a floor of 60 frames a second hold together in every showcase. [Hard rule 50](../AGENTS.md#hard-rules) gives the order of a speed repair and the pictures that prove it. [The route check](benchmarks.md#the-route-check) counts the frames.
 
-Look for the time in this order:
+Some examples for each step of that order:
 
-1. **The same picture for less work.** Skip what the camera cannot see, draw a thing once in place of twice, and keep a map that did not change.
-2. **A difference that nobody sees in motion.** Take a few steps less in soft air, a shorter reach where the effect has faded, or a smaller map where no edge shows it. Compare the pictures at full size and in motion.
-3. **A visible difference.** Do not build it. Show the owner the pictures and the time that it saves.
+- **The same picture for less work.** Skip what the camera cannot see, draw a thing once in place of twice, and keep a map that did not change.
+- **A difference that nobody sees in motion.** Take a few steps less in soft air, a shorter reach where the effect has faded, or a smaller map where no edge shows it. Compare the pictures at full size and in motion.
+- **A visible difference.** Fewer plants, a duller light or a missing shadow are such differences. None lands without the owner's decision. The owner sees the pictures and the gain first, and a trial build may make them.
 
 Calibration and the quality presets lower the settings on slower devices. No device gets a lighter look of its own, and this guide has no lighter form for phones.
 
