@@ -14,7 +14,7 @@ interface Frame {
 }
 
 /** The longest that one page may take to draw its image, for a slow software GPU. */
-const PAGE_MS = 600_000;
+const PAGE_MS = 280_000;
 /** The red level below which a pixel shows the deep blue sky, where even thin cloud adds red. */
 const OPEN = 25;
 /** The least and the most of the picture that the sheet's own gaps leave open. */
@@ -23,6 +23,7 @@ const MOST = 0.06;
 
 for (const run of IMAGE_RUNS.filter((other) => other.test === 'clouds-layers'))
 	test(`cloud-thin-layer: a thin sheet overhead draws whole on ${run.tier}`, async ({ page }) => {
+		// One page load, waiting at most PAGE_MS.
 		test.setTimeout(PAGE_MS);
 		const url = run.path.replace(/(mode(?:%3D|=))layers/, '$1up');
 		expect(url).not.toBe(run.path);

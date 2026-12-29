@@ -22,7 +22,7 @@ const BESIDE = 20;
 const SHOWN = 100;
 const HIDDEN = 12;
 /** The longest that one page may take to draw its image, for a slow software GPU. */
-const PAGE_MS = 180_000;
+const PAGE_MS = 40_000;
 
 /** The brightest channel of the 3 x 3 pixels around a place. */
 function brightest(pixels: Uint8Array, x: number, y: number): number {
@@ -47,7 +47,8 @@ const CASES = [
 for (const gpu of ['webgpu', 'compat', 'webgl2'] as const)
 	for (const { sky, altitude, under } of CASES)
 		test(`a set body shows no disc, ${sky} from ${altitude} m on ${gpu}`, async ({ page }) => {
-			test.setTimeout(PAGE_MS * 3);
+			// A body at the horizon opens three page loads, and one from high up opens two.
+			test.setTimeout((altitude > 0 ? 2 : 3) * PAGE_MS);
 			const draw = async (elevation: number) => {
 				const sketch = `/tests/pages/sketches/set-sun-sketch.ts?sky=${sky}&altitude=${altitude}&elevation=${elevation}`;
 				await page.goto(

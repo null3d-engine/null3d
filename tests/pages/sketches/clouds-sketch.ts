@@ -4,11 +4,12 @@
 // layered clouds from the ground: a cumulus layer with towers, a storm tower's layer and a cirrus
 // sheet. `?mode=sea` draws them from 3 km up, over a deck of stratocumulus, with the map on the
 // spheres. `?mode=up` looks straight up at a layer about as deep as one step of the march, which
-// must draw whole. `?fog=full` adds fog that hides the background, and `?layer=cover` an add-on's sky
-// layer that covers the whole sky. In `?mode=sky`, `?away=0.035` turns the camera from the sun and
-// puts the sun that high, and `?clear` leaves the clouds out. The step count comes from the page's
-// `?cloudSteps=` switch, which the manifest sets for each tier, so compatibility mode, whose
-// preset stops at Medium, draws the tier too.
+// must draw whole; the sky is the whole of its picture, so it builds no environment map. `?fog=full`
+// adds fog that hides the background, and `?layer=cover` an add-on's sky layer that covers the
+// whole sky. In `?mode=sky`, `?away=0.035` turns the camera from the sun and puts the sun that
+// high, and `?clear` leaves the clouds out. The step count comes from the page's `?cloudSteps=`
+// switch, which the manifest sets for each tier, so compatibility mode, whose preset stops at
+// Medium, draws the tier too.
 import { type CloudLayers, defineFeature, defineSketch, timeOfDay } from '@null3d/engine';
 import cover from './sky-layer-light.wgsl';
 
@@ -139,7 +140,10 @@ export default defineSketch(async ({ scene, geometry, materials, assets, post })
 			intensity: day.light.intensity,
 		});
 	}
-	if (mode !== 'sky') {
+	// The up view shows the sky alone, with no sphere to reflect the sky map, so it builds neither
+	// the map nor the spheres. The map marches the clouds across its six faces, which a view that
+	// never shows it does not need.
+	if (mode !== 'sky' && mode !== 'up') {
 		scene.setEnvironment(await assets.skyEnvironment());
 		const sphere = geometry.sphere({ radius: 0.55, widthSegments: 48, heightSegments: 32 });
 		const roughness = [0, 0.25, 0.5, 0.75, 1];

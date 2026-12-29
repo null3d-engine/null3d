@@ -12,11 +12,17 @@ interface Frame {
 }
 
 /** The longest that one page may take to draw its image, for a slow software GPU. */
-const PAGE_MS = 180_000;
+const PAGE_MS = 60_000;
 const WIDTH = 320;
 const HEIGHT = 240;
 /** The rows that hold the bare trunk alone, under the crown. */
 const TRUNK_ROWS = [155, 185] as const;
+/** Each sun's place, as the sketch names it: the way its light meets the card. */
+const SUNS = [
+	['sun behind the viewer', 0],
+	['sun at the side', 90],
+	['sun behind the tree', 180],
+] as const;
 
 /** The linear light of the page's picture with these switches: of all of it, and of the bare trunk. */
 async function light(page: Page, gpu: string, switches: string) {
@@ -45,15 +51,12 @@ async function light(page: Page, gpu: string, switches: string) {
 }
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'])
-	test(`impostor-leaf-light: a card glows against the sun as its mesh does on ${gpu}`, async ({
-		page,
-	}) => {
-		test.setTimeout(PAGE_MS * 3);
-		for (const [name, sun] of [
-			['sun behind the viewer', 0],
-			['sun at the side', 90],
-			['sun behind the tree', 180],
-		] as const) {
+	for (const [name, sun] of SUNS)
+		test(`impostor-leaf-light: a card glows against the sun as its mesh does with the ${name} on ${gpu}`, async ({
+			page,
+		}) => {
+			// Three page loads, each waiting at most PAGE_MS.
+			test.setTimeout(3 * PAGE_MS);
 			const mesh = await light(page, gpu, `sun=${sun}&as=mesh`);
 			const card = await light(page, gpu, `sun=${sun}`);
 			const plain = await light(page, gpu, `sun=${sun}&through=off`);
@@ -66,5 +69,4 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 			if (sun === 180) expect.soft(dark, `${name}, no light through`).toBeLessThan(0.5);
 			expect.soft(card.trunk, `${name} trunk shows`).toBeGreaterThan(0.1);
 			expect.soft(Math.abs(card.trunk / plain.trunk - 1), `${name} trunk`).toBeLessThan(0.02);
-		}
-	});
+		});

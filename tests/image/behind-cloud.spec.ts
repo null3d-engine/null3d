@@ -5,6 +5,7 @@
 // the sky or the cloud beside the light, so it needs no reference picture. While the clouds drift, the
 // glow stays round its light and leaves no trail.
 import { expect, type Page, test } from '@playwright/test';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 test.describe.configure({ mode: 'parallel' });
@@ -48,8 +49,43 @@ const LIGHTS = [
 	['sun', 12, 0.3, 0.6, 0.2],
 	['moon', 22, 1, 0.3, 1],
 ] as const;
+/** The steps of an hour across a rise or a setting, from the horizon up into the sky or back. */
+const STEPS = Array.from({ length: 10 }, (_, k) => k / 10);
+/** Each clear-sky run: its title, its light, and the hours whose discs must show as the light rises or sets. */
+const CLEAR_SERIES = [
+	{
+		name: 'the moon shows at every step as it rises into the night under a clear sky',
+		light: 'moon',
+		hours: STEPS.map((step) => 18.1 + step),
+	},
+	{
+		name: 'the moon shows at every step as it sets toward morning under a clear sky',
+		light: 'moon',
+		hours: STEPS.map((step) => 5.9 - step),
+	},
+	{
+		name: 'the sun shows at every step as it rises under a clear sky',
+		light: 'sun',
+		hours: STEPS.map((step) => 6.1 + step),
+	},
+	{
+		name: 'the sun shows at every step as it sets under a clear sky',
+		light: 'sun',
+		hours: STEPS.map((step) => 17.9 - step),
+	},
+] as const;
 /** The longest that one page may take to draw its image, for a slow software GPU. */
-const PAGE_MS = 180_000;
+const PAGE_MS = 60_000;
+/** The wait for one page of the clear-sky checks, which draw the flat layer alone. */
+const CLEAR_PAGE_MS = 25_000;
+/**
+ * The picture that the software GPU draws of the drifting clouds. The full-size picture holds a
+ * trail of many pixels, whose place grows with the picture; the software GPU draws a smaller one
+ * of the same view, which keeps the drift's time and so its trail's share of the view.
+ */
+const DRIFT_SIZE: Size = SOFTWARE_GPU ? [160, 90] : CLEAR;
+/** The wait for the one page of a drift check, whose picture is drawn on every frame of the drift. */
+const DRIFT_PAGE_MS = 150_000;
 
 /** The mean of red, green and blue over the 3 x 3 pixels around a place. */
 function mean(pixels: Uint8Array, width: number, x: number, y: number): number {
@@ -67,12 +103,13 @@ async function picture(
 	steps: number,
 	size: Size,
 	query: string,
+	waitMs = PAGE_MS,
 ): Promise<Uint8Array> {
 	const sketch = `/tests/pages/sketches/behind-cloud-sketch.ts?${query}`;
 	await page.goto(
 		`image.html?gpu=${gpu}&hold=0&preset=high&cloudSteps=${steps}&size=${size.join('x')}&sketch=${encodeURIComponent(sketch)}`,
 	);
-	const frame = await pageResult<Frame>(page, PAGE_MS);
+	const frame = await pageResult<Frame>(page, waitMs);
 	expect(frame.error).toBeUndefined();
 	return new Uint8Array(Buffer.from(frame.pixels, 'base64'));
 }
@@ -83,90 +120,127 @@ function stands(pixels: Uint8Array, [width, height]: Size, from: number, to: num
 	return Math.min(at(from), at(-from)) - Math.max(at(to), at(-to));
 }
 
-test('a risen moon and sun show at every step under a clear sky', async ({ page }) => {
-	const steps = Array.from({ length: 10 }, (_, k) => k / 10);
-	test.setTimeout(PAGE_MS * 4);
-	for (const [light, hours] of [
-		['moon', steps.map((step) => 18.1 + step)],
-		['moon', steps.map((step) => 5.9 - step)],
-		['sun', steps.map((step) => 6.1 + step)],
-		['sun', steps.map((step) => 17.9 - step)],
-	] as const)
+/** How far the place `from` stands over `to` beside the light of the sketch's `query`. */
+async function seen(
+	page: Page,
+	gpu: string,
+	query: string,
+	steps: number,
+	[from, to]: readonly [number, number],
+	size: Size = CLOUDED,
+): Promise<number> {
+	return stands(await picture(page, gpu, steps, size, query), size, from, to);
+}
+
+for (const { name, light, hours } of CLEAR_SERIES)
+	test(name, async ({ page }) => {
+		test.setTimeout(hours.length * CLEAR_PAGE_MS);
 		for (const hour of hours)
 			expect(
 				stands(
-					await picture(page, 'webgpu', 0, CLEAR, `light=${light}&hour=${hour.toFixed(2)}`),
+					await picture(
+						page,
+						'webgpu',
+						0,
+						CLEAR,
+						`light=${light}&hour=${hour.toFixed(2)}`,
+						CLEAR_PAGE_MS,
+					),
 					CLEAR,
 					0,
 					BESIDE,
 				),
 				`the ${light} at ${hour.toFixed(1)}`,
 			).toBeGreaterThan(SHOWN);
-});
+	});
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'])
-	test(`a cloud glows before the sun and the moon until it is thick on ${gpu}`, async ({
-		page,
-	}) => {
-		test.setTimeout(PAGE_MS * 4);
-		const seen = async (
-			query: string,
-			steps: number,
-			[from, to]: readonly [number, number],
-			size = CLOUDED,
-		) => stands(await picture(page, gpu, steps, size, query), size, from, to);
-		for (const [light, hour, dim, medium, share] of LIGHTS) {
-			const behind = (cloud: string, density: number) =>
-				`cloud=${cloud}&light=${light}&hour=${hour}&density=${density}`;
-			for (const [tier, steps, thick] of [
-				['flat', 0, 8],
-				['volumetric', 32, 2],
-			] as const) {
-				expect(
-					await seen(behind('broad', 0.2), steps, AROUND),
-					`the ${light} behind a medium ${tier} cloud`,
-				).toBeGreaterThan(SHOWN);
-				expect(
-					await seen(behind('broad', thick), steps, AROUND),
-					`the ${light} behind a thick ${tier} cloud`,
-				).toBeLessThan(HIDDEN);
-				expect(
-					await seen(`${behind('broad', 0.05)}&open=${dim}`, steps, DISC, CLEAR),
-					`the ${light}'s disc behind a thin ${tier} cloud`,
-				).toBeGreaterThan(SHOWN);
-			}
+	for (const [light, hour, dim, medium, share] of LIGHTS) {
+		const behind = (cloud: string, density: number) =>
+			`cloud=${cloud}&light=${light}&hour=${hour}&density=${density}`;
+
+		test(`a flat cloud glows before the ${light} until it is thick on ${gpu}`, async ({ page }) => {
+			// The sun's series also checks the sun's disc behind a denser flat cloud.
+			test.setTimeout((light === 'sun' ? 4 : 3) * PAGE_MS);
 			expect(
-				await seen(`${behind('layer', medium)}&open=${share}`, 32, NEAR),
+				await seen(page, gpu, behind('broad', 0.2), 0, AROUND),
+				`the ${light} behind a medium flat cloud`,
+			).toBeGreaterThan(SHOWN);
+			expect(
+				await seen(page, gpu, behind('broad', 8), 0, AROUND),
+				`the ${light} behind a thick flat cloud`,
+			).toBeLessThan(HIDDEN);
+			expect(
+				await seen(page, gpu, `${behind('broad', 0.05)}&open=${dim}`, 0, DISC, CLEAR),
+				`the ${light}'s disc behind a thin flat cloud`,
+			).toBeGreaterThan(SHOWN);
+			if (light === 'sun')
+				expect(
+					await seen(
+						page,
+						gpu,
+						'cloud=broad&light=sun&hour=12&density=0.4&open=0.1',
+						0,
+						DISC,
+						CLEAR,
+					),
+					"the sun's disc behind a denser flat cloud",
+				).toBeLessThan(FADED);
+		});
+
+		test(`a volumetric cloud glows before the ${light} until it is thick on ${gpu}`, async ({
+			page,
+		}) => {
+			test.setTimeout(3 * PAGE_MS);
+			expect(
+				await seen(page, gpu, behind('broad', 0.2), 32, AROUND),
+				`the ${light} behind a medium volumetric cloud`,
+			).toBeGreaterThan(SHOWN);
+			expect(
+				await seen(page, gpu, behind('broad', 2), 32, AROUND),
+				`the ${light} behind a thick volumetric cloud`,
+			).toBeLessThan(HIDDEN);
+			expect(
+				await seen(page, gpu, `${behind('broad', 0.05)}&open=${dim}`, 32, DISC, CLEAR),
+				`the ${light}'s disc behind a thin volumetric cloud`,
+			).toBeGreaterThan(SHOWN);
+		});
+
+		test(`a layered cloud glows before the ${light} until it is thick on ${gpu}`, async ({
+			page,
+		}) => {
+			test.setTimeout(3 * PAGE_MS);
+			expect(
+				await seen(page, gpu, `${behind('layer', medium)}&open=${share}`, 32, NEAR),
 				`the ${light} behind a medium layer`,
 			).toBeGreaterThan(SHOWN);
 			expect(
-				await seen(behind('layer', 2), 32, AROUND),
+				await seen(page, gpu, behind('layer', 2), 32, AROUND),
 				`the ${light} behind a thick layer`,
 			).toBeLessThan(HIDDEN);
 			// The disc goes out in a thinner cloud than the sky does.
 			expect(
-				await seen(`${behind('layer', 0.4)}&open=0.1`, 0, DISC, CLEAR),
+				await seen(page, gpu, `${behind('layer', 0.4)}&open=0.1`, 0, DISC, CLEAR),
 				`the ${light}'s disc behind a denser flat layer`,
 			).toBeLessThan(FADED);
-		}
-		expect(
-			await seen('cloud=broad&light=sun&hour=12&density=0.4&open=0.1', 0, DISC, CLEAR),
-			"the sun's disc behind a denser flat cloud",
-		).toBeLessThan(FADED);
-	});
+		});
+	}
 
 for (const [light, hour, open] of [
 	['sun', 12, 1],
 	['moon', 22, 3],
 ] as const)
 	test(`the glow of the ${light} stays round it while the clouds drift`, async ({ page }) => {
-		test.setTimeout(PAGE_MS * 2);
-		const [width, height] = CLEAR;
+		// One page load, waiting at most DRIFT_PAGE_MS.
+		test.setTimeout(DRIFT_PAGE_MS);
+		const [width, height] = DRIFT_SIZE;
+		// The trail's place is a share of the picture's height, as the glow's is.
+		const trail = Math.round((TRAIL * height) / CLEAR[1]);
 		const behind = `cloud=broad&density=0.2&light=${light}&hour=${hour}&open=${open}`;
 		await page.goto(
 			`cloud-grain.html?gpu=webgpu&preset=high&governor=off&width=${width}&height=${height}&drift=${DRIFT}&behind=${encodeURIComponent(behind)}`,
 		);
-		const result = await pageResult<Frame & { drifted?: string }>(page, PAGE_MS);
+		const result = await pageResult<Frame & { drifted?: string }>(page, DRIFT_PAGE_MS);
 		expect(result.error).toBeUndefined();
 		const pixels = new Uint8Array(Buffer.from(result.drifted ?? '', 'base64'));
 		const around = [
@@ -174,7 +248,7 @@ for (const [light, hour, open] of [
 			[1, -1],
 			[-1, 1],
 			[1, 1],
-		].map(([x = 0, y = 0]) => mean(pixels, width, width / 2 + x * TRAIL, height / 2 + y * TRAIL));
+		].map(([x = 0, y = 0]) => mean(pixels, width, width / 2 + x * trail, height / 2 + y * trail));
 		expect(Math.min(...around)).toBeGreaterThan(SHOWN);
 		expect(Math.max(...around) - Math.min(...around)).toBeLessThan(SHOWN);
 	});

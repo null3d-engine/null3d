@@ -5,6 +5,7 @@
 // full fog and holds the sky to one color. An add-on's sky layer that covers the whole sky follows the
 // same rule. The spec needs no reference picture.
 import { expect, test } from '@playwright/test';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
 import { pageResult } from '../lib/page-result.ts';
 import { IMAGE_RUNS } from './manifest.ts';
 
@@ -16,7 +17,12 @@ interface Frame {
 }
 
 /** The longest that one page may take to draw its image, for a slow software GPU. */
-const PAGE_MS = 600_000;
+const PAGE_MS = 280_000;
+/**
+ * The cloud steps that the software GPU marches, as the cloud pages that set their own steps there
+ * do. Eight steps still draw the clouds that the fog has to color.
+ */
+const SOFTWARE_STEPS = 8;
 /** The share of the picture's height from its top that holds sky alone. */
 const SKY_SHARE = 0.4;
 /** The side in pixels of the blocks whose mean colors the test compares, which averages the dither out. */
@@ -32,11 +38,16 @@ const SKIES = [
 	{ name: 'sky-layer', test: 'clouds-volume', switches: '&fog=full&layer=cover' },
 ];
 
+/** The page's address with the software GPU's cheaper cloud march. */
+const lighterPath = (path: string) =>
+	SOFTWARE_GPU ? path.replace(/cloudSteps=\d+/, `cloudSteps=${SOFTWARE_STEPS}`) : path;
+
 for (const { name, test: drawn, switches } of SKIES)
 	for (const run of IMAGE_RUNS.filter((other) => other.test === drawn))
 		test(`${name}: full fog hides the sky's clouds and layers on ${run.tier}`, async ({ page }) => {
+			// One page load, waiting at most PAGE_MS.
 			test.setTimeout(PAGE_MS);
-			const url = run.path.replace(/(mode(?:%3D|=)\w+)/, (mode) =>
+			const url = lighterPath(run.path).replace(/(mode(?:%3D|=)\w+)/, (mode) =>
 				mode.includes('%3D')
 					? `${mode}${switches.replaceAll('&', '%26').replaceAll('=', '%3D')}`
 					: `${mode}${switches}`,

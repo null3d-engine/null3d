@@ -11,7 +11,7 @@ interface Frame {
 }
 
 /** The longest that one page may take to draw its image, for a slow software GPU. */
-const PAGE_MS = 180_000;
+const PAGE_MS = 40_000;
 const SIZE = 64;
 
 /** The linear light of the middle pixel of the card with these switches. */
@@ -32,7 +32,8 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 	test(`impostor-normal-rule: a leaf turns about and a solid part is mirrored on ${gpu}`, async ({
 		page,
 	}) => {
-		test.setTimeout(PAGE_MS * 2);
+		// Four page loads, each waiting at most PAGE_MS.
+		test.setTimeout(4 * PAGE_MS);
 		const lit: Record<string, number> = {};
 		for (const part of ['leaf', 'solid'])
 			for (const sun of ['front', 'right'])

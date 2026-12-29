@@ -19,7 +19,7 @@ interface Frame {
 }
 
 /** The longest that one page may take to draw its image, for a slow software GPU. */
-const PAGE_MS = 180_000;
+const PAGE_MS = 60_000;
 
 /** The share of the picture's height above the horizon that the sky over the clouds fills. */
 const SKY_SHARE = 0.4;
@@ -91,6 +91,7 @@ test('physical clouds: the march draws as bright as the flat layer', async ({ pa
 		(other) => other.test === 'clouds-physical' && other.tier === 'webgpu',
 	);
 	if (!run) throw new Error('the manifest has no clouds-physical run on WebGPU');
+	// Two page loads, each waiting at most PAGE_MS.
 	test.setTimeout(2 * PAGE_MS);
 	expect(run.path).toContain('cloudSteps=32');
 	const flat = run.path.replace('cloudSteps=32', 'cloudSteps=0');
@@ -120,6 +121,7 @@ const LOW_SUN = 0.035;
 
 for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
 	test(`analytic clouds opposite a low sun stay bright on ${tier}`, async ({ page }) => {
+		// Two page loads, each waiting at most PAGE_MS.
 		test.setTimeout(2 * PAGE_MS);
 		const path = (query: string) =>
 			`image.html?gpu=${tier}&hold=0&preset=high&cloudSteps=32&size=640x360&sketch=${encodeURIComponent(`/tests/pages/sketches/clouds-sketch.ts?mode=sky&away=${LOW_SUN}${query}`)}`;

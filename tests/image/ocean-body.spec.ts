@@ -16,7 +16,9 @@ interface Frame {
 }
 
 /** The longest that one page may take to draw its image, for a slow software GPU. */
-const PAGE_MS = 180_000;
+const PAGE_MS = 40_000;
+/** The wait for one page of the wave check, whose two pictures are larger. */
+const WAVE_PAGE_MS = 60_000;
 /** The page's camera height, and the bed's depth in meters under it and its fall for each meter. */
 const EYE = 60;
 const BED = 20.5;
@@ -34,12 +36,13 @@ async function colors(
 	gpu: string,
 	switches: string,
 	[width, height, hold]: readonly [number, number, number] = [WIDTH, HEIGHT, 0],
+	waitMs = PAGE_MS,
 ): Promise<Color[]> {
 	const sketch = encodeURIComponent(`/tests/pages/sketches/ocean-body-sketch.ts?${switches}`);
 	await page.goto(
 		`/tests/pages/image.html?gpu=${gpu}&hold=${hold}&preset=high&size=${width}x${height}&sketch=${sketch}`,
 	);
-	const frame = await pageResult<Frame>(page, PAGE_MS);
+	const frame = await pageResult<Frame>(page, waitMs);
 	expect(frame.error).toBeUndefined();
 	const pixels = Buffer.from(frame.pixels, 'base64');
 	const linear = (byte: number) => {
@@ -57,8 +60,13 @@ const WIDTH = 160;
 const HEIGHT = 90;
 
 /** The mean linear color of each column of the page with these switches. */
-async function columns(page: Page, gpu: string, switches: string): Promise<Color[]> {
-	const all = await colors(page, gpu, switches);
+async function columns(
+	page: Page,
+	gpu: string,
+	switches: string,
+	waitMs = PAGE_MS,
+): Promise<Color[]> {
+	const all = await colors(page, gpu, switches, [WIDTH, HEIGHT, 0], waitMs);
 	return Array.from({ length: WIDTH }, (_, x) => {
 		const column = all.filter((_, i) => i % WIDTH === x);
 		return [0, 1, 2].map(
@@ -102,7 +110,8 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	test(`ocean-body: the bed gives way to the water's color by its depth on ${gpu}`, async ({
 		page,
 	}) => {
-		test.setTimeout(PAGE_MS * 3);
+		// Three page loads, each waiting at most PAGE_MS.
+		test.setTimeout(3 * PAGE_MS);
 		const white = await columns(page, gpu, 'bed=white');
 		const red = await columns(page, gpu, 'bed=red');
 		const dark = await columns(page, gpu, 'bed=white&light=0');
@@ -155,6 +164,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	test(`ocean-body: the color turns from sand to deep blue without an edge on ${gpu}`, async ({
 		page,
 	}) => {
+		// One page load, waiting at most PAGE_MS.
 		test.setTimeout(PAGE_MS);
 		const frame = await columns(page, gpu, 'look=screen&light=3.4');
 		const screen = frame.map((color) => color.map(encoded) as Color);
@@ -183,7 +193,8 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	test(`ocean-body: foam covers the shallows without a rim of another color on ${gpu}`, async ({
 		page,
 	}) => {
-		test.setTimeout(PAGE_MS * 4);
+		// Six page loads, each waiting at most PAGE_MS.
+		test.setTimeout(6 * PAGE_MS);
 		for (const depth of [0.2, 0.5]) {
 			const clear = await colors(page, gpu, `flat=${depth}`);
 			const foam = await colors(page, gpu, `flat=${depth}&foam=on`);
@@ -222,10 +233,11 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	});
 
 	test(`ocean-body: a wave as high as the eye shows no line on ${gpu}`, async ({ page }) => {
-		test.setTimeout(PAGE_MS * 2);
+		// Two page loads, each waiting at most WAVE_PAGE_MS.
+		test.setTimeout(2 * WAVE_PAGE_MS);
 		const [width, height] = [640, 360];
 		for (const body of ['', '&body=off']) {
-			const all = await colors(page, gpu, `view=swim${body}`, [width, height, 2]);
+			const all = await colors(page, gpu, `view=swim${body}`, [width, height, 2], WAVE_PAGE_MS);
 			// The wave fills the left quarter of the page from above the level view to far under it.
 			const row = (y: number) =>
 				[0, 1, 2].map((c) => {
@@ -250,7 +262,8 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 	});
 
 	test(`ocean-body: the sky shows through the surface from below on ${gpu}`, async ({ page }) => {
-		test.setTimeout(PAGE_MS * 2);
+		// Two page loads, each waiting at most PAGE_MS.
+		test.setTimeout(2 * PAGE_MS);
 		const on = await columns(page, gpu, 'view=below');
 		const off = await columns(page, gpu, 'view=below&body=off');
 		const [sky, panel] = [on[WIDTH / 8], on[(WIDTH * 7) / 8]].sort(

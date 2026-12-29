@@ -31,7 +31,7 @@ const PLACES = [
 	[0.5, 0.5],
 ] as const;
 /** The longest that one page may take to draw its image. */
-const PAGE_MS = 180_000;
+const PAGE_MS = 20_000;
 
 /** The picture's greens, with the disc of `query`'s hour in its middle, moved by a part of a pixel. */
 async function greens(page: Page, gpu: string, query: string, radius: number, left = 0, down = 0) {
@@ -86,7 +86,9 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		['moon', 'hour=0&moon'],
 	] as const)
 		test(`the ${body} is round and has its true size on ${gpu}`, async ({ page }) => {
-			test.setTimeout(PAGE_MS * RADII.length * PLACES.length + 60_000);
+			// One page load for each radius and place: RADII.length * PLACES.length loads, each
+			// waiting at most PAGE_MS.
+			test.setTimeout(RADII.length * PLACES.length * PAGE_MS);
 			for (const radius of RADII)
 				for (const { off, across } of await outline(page, gpu, body, query, radius)) {
 					// So close to a round disc, a half covered pixel shows neither as white nor as the sky.
@@ -103,7 +105,8 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		['a thin cloud', 'veil=0.5&hour=10&light=0.25'],
 	] as const)
 		test(`the sun keeps its size and its soft edge behind ${front} on ${gpu}`, async ({ page }) => {
-			test.setTimeout(PAGE_MS * PLACES.length + 60_000);
+			// One page load for each place: PLACES.length loads, each waiting at most PAGE_MS.
+			test.setTimeout(PLACES.length * PAGE_MS);
 			for (const { off, across } of await outline(page, gpu, front, query, LARGE)) {
 				expect.soft(off, 'the furthest pixel from a round disc').toBeLessThan(0.35);
 				expect.soft(Math.abs(across - 2 * LARGE), 'the difference in width').toBeLessThan(0.7);
@@ -114,7 +117,8 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 	test(`the sun shines through fog with the light that the fog lets pass on ${gpu}`, async ({
 		page,
 	}) => {
-		test.setTimeout(PAGE_MS * 3 + 60_000);
+		// Three page loads, each waiting at most PAGE_MS.
+		test.setTimeout(3 * PAGE_MS);
 		// The fog lets a thousandth of the light pass. The same sun in a clear sky, a thousand times
 		// darker, must look the same.
 		const middle = async (query: string) => {
@@ -138,7 +142,8 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'])
 	test(`the horizon cuts the low sun at once on ${gpu}`, async ({ page }) => {
-		test.setTimeout(PAGE_MS + 60_000);
+		// One page load, waiting at most PAGE_MS.
+		test.setTimeout(PAGE_MS);
 		const picture = await greens(page, gpu, 'hour=18', LARGE);
 		const column = Array.from(
 			{ length: HEIGHT },
