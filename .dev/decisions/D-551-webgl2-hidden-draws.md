@@ -2,7 +2,7 @@
 
 Status: decided and built.
 
-Summary: a WebGL2 driver finishes a program's shader at its first draw, not when it links, so a large scene waits in its first frames. A start now draws one hidden pixel with each program before the first frame, on a target that matches the pipeline. The stored pipeline list names a custom material's template by the content key of its shader and the template's place in the group, so a list holds when the materials load in another order. A build can ship a pipeline list for each sketch's first visit, recorded with its shader permutation list in one run. Where builds ahead stall the page ([D-489](D-489-calibration-at-first-run.md)), nothing builds or draws ahead.
+Summary: A WebGL2 driver finishes a program at its first draw, not when it links, so a large scene waits in its first frames. A start draws one hidden pixel with each program before the first frame, on a target that matches the pipeline. A pipeline list names a custom material by its shader's content key, so it holds when the materials load in another order. A build can ship a list for each sketch's first visit. Where builds ahead stall the page ([D-489](D-489-calibration-at-first-run.md)), nothing builds or draws ahead.
 
 ## Question
 
@@ -20,9 +20,9 @@ A first visit on a WebGL2 device spends seconds in the first frames while the dr
 - The hidden-draw code is a module of its own that loads on demand, apart from the start download. There is no setting.
 - The hidden draws stop and free every GL object that they made once the scene shows its first frame.
 - On every GPU path, nothing builds or draws ahead on a lost context, or where `Slot.BuildsAheadStall` says builds ahead stall the page ([D-489](D-489-calibration-at-first-run.md)). On such devices, such as iPhones with Safari, WebGPU and compatibility mode build nothing ahead, and WebGL2 builds and draws nothing ahead: the first frame stays as it was.
-- A stored or shipped pipeline list names a custom template by the content key of its compiled shader and its place in that key's group, not by its template number, which follows the order in which the materials finish loading.
+- A stored or shipped pipeline list names a custom template by the content key of its shader and its place in that key's group. The key is a hash of the WGSL and of the shared modules that it reaches. A template's number would follow the order in which the materials finish loading.
 - A stale, broken or missing pipeline list never stops a scene. Unknown entries are skipped without a message in production, and a missing pipeline builds when its command comes.
-- A shipped list belongs to one sketch. A start reads the list of its own sketch, GPU path, fixed shader bits and preset, and no other, so a small sketch never builds the pipelines of a large one. A sketch goes by the name that the build gives its source file, without its address's query.
+- A shipped list belongs to one sketch. A start reads the list of its own sketch, GPU path, fixed shader bits and preset, and no other. So a small sketch never builds the pipelines of a large one. A sketch goes by the name that the build gives its source file, without its address's query.
 - The build takes an optional pipeline list file only when it is there. No build starts a browser. One recording run writes the shader permutation list and the pipeline list.
 
 ## Data
@@ -40,7 +40,20 @@ With both, the loading card left 2.2 to 8.8 seconds earlier in every round. No d
 
 On an iPhone 13 with Safari on WebGL2, [D-500](D-500-first-visit-on-a-phone.md) measured that drawing each program as it became ready saved nothing per program, and that every program's first draw cost once in a session. That device's builds stall, so it takes the no-builds-ahead rule and runs no hidden draws.
 
-The hidden draws are not tried on Direct3D 11, Vulkan, Mali or Adreno.
+The hidden draws are not tried on Direct3D 11, Vulkan, Mali or Adreno. What the hidden draws cost or save at each quality preset is not measured. They end before the first drawn frame, so no later frame pays for them.
+
+The download after Brotli, against the engine without this work:
+
+| File | Without | With |
+| --- | --- | --- |
+| The page script | 45,053 bytes | 45,489 bytes |
+| The WebGL2 drawing file of the page | 21,301 bytes | 22,537 bytes |
+| The WebGL2 drawing file of the sketch worker | 21,184 bytes | 22,275 bytes |
+| The WebGL2 drawing file of the render worker | 21,236 bytes | 22,339 bytes |
+| The WebGPU drawing files | 26,351 to 26,657 bytes | 26,520 to 26,842 bytes |
+| The hidden draws, which load on demand on WebGL2 | none | 2,341 to 2,357 bytes |
+
+The WebAssembly cores are the same.
 
 ## Look
 
@@ -52,7 +65,7 @@ No picture changes. The hidden draws draw into a target of their own before the 
 2. **Content-keyed list.** Each command of a pipeline list names its template either by an engine template number or by `{ key, place }`. `ShaderTemplates` gives every template its compiled shader's content key and its place in the key's group, and sends both to the thread that draws. Both backends resolve a key and place to the template that this start gave it, and list a custom template by its key and place when the first frame has drawn.
 3. **Shipped list file.** `null3d({ pipelineList: 'pipeline-lists.json' })` ships a file of lists, by sketch and start conditions, with the page. `bunx @null3d/cli shaders record --pipelines pipeline-lists.json` writes it in the same run as the shader permutation list. A start uses its stored list when it has one for its conditions, else the list shipped for its sketch and conditions. The shipped conditions leave the canvas's format out: a list names that format by one code on every device, so a list recorded on a computer whose canvas takes `bgra8unorm` fits a phone whose canvas takes `rgba8unorm`.
 4. **The examples ship the showcases' lists alone.** The engine's page script holds the whole file, so every page of a build downloads it. The showcases build the most pipelines, and a small demo gains little from a list.
-5. **No new size limit.** The WebAssembly cores are unchanged. The hidden draws add an on-demand JavaScript chunk; the list and its reader add a small part to the engine's script.
+5. **No new size limit.** Every file stays within its budget.
 
 ## Consequences
 
