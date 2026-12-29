@@ -107,6 +107,11 @@ const CLOUD_SCATTERING: f32 = 1.6;
 /// opaque cloud reflects the light it stands in, as the flat layer does.
 const CLOUD_REFLECTANCE: f32 = CLOUD_SCATTERING / CLOUD_EXTINCTION;
 
+/// The light that a cloud takes in under a sky that feeds the march its own radiance, as a multiple of
+/// what reaches it. The round lumps shade each other, and this gives back what that takes, so the sky
+/// is as bright as under the flat layer's even clouds.
+const CLOUD_SHADED: f32 = 1.4;
+
 /// The color of the light that a cloud gathers from a sky of the light `sky` all round it. The haze,
 /// the ground and the other clouds send white light too, so it holds less of the sky's blue.
 fn cloud_gathered(sky: vec3f) -> vec3f {

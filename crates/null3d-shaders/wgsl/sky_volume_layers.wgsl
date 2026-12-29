@@ -22,8 +22,8 @@
 #import null3d::cloud_blend::{cloud_over_sky, frame}
 #import null3d::noise::{pcg3d, to_unit}
 #import null3d::backdrop::box_corner
-#import null3d::atmosphere::{cloud_body, cloud_glow, cloud_slant, hg_phase}
-#import null3d::atmosphere::{CLOUD_GLOW_ENDS, CLOUD_GLOW_NEAR}
+#import null3d::atmosphere::{cloud_body, cloud_glow, cloud_glow_kept, cloud_glow_left, cloud_slant, hg_phase}
+#import null3d::atmosphere::{CLOUD_GLOW_NEAR, SOLID_GLOW_ENDS}
 #import null3d::sky_scattering::{SkyValues, medium_at, sky_view_uv, transmittance_uv, PI}
 #import null3d::fullscreen::{triangle}
 #import null3d::cloud_volume::{cloud_noise_at, cloud_lost_variance, cloud_values}
@@ -163,6 +163,9 @@ const LEAST_SHARE: f32 = 0.15;
 /// rounding of a height, and the most of a body's depth that one step outside the clouds climbs.
 const PAST_EDGE: f32 = 0.002;
 const MOST_CLIMB: f32 = 0.2;
+/// The way to a floor or a top, in kilometres, that counts as none: about the finest that a height over a
+/// planet's center resolves, so no ray stands still before an edge.
+const AT_EDGE: f32 = 0.001;
 /// The depth of cloud that the first step behind a surface takes, and how much more each next one.
 const FIRST_DEPTH: f32 = 0.35;
 const DEPTH_GROWTH: f32 = 1.35;
@@ -879,18 +882,19 @@ fn cloud_slab(
     // never adds more light than its length can hold.
     let absorbed = exp(-extinction * length_km);
     let share = (*sum).transmittance * (1.0 - absorbed);
-    // The end that holds more cloud stands for the slab, as the other can lie outside it.
-    var at = a;
-    if b.density > a.density {
-        at = b;
-    }
+    // Each end stands for the slab by the cloud that it holds, as one of them can lie outside it. A
+    // choice of the denser end alone would flip from one pixel to the next and draw a line there.
+    var at = b;
+    let held = b.density / max(a.density + b.density, 1e-6);
+    at.up = mix(a.up, b.up, held);
+    at.light = mix(a.light, b.light, held);
     (*sum).scattered += cloud_light(ray, lights, 0.5 * (t0 + t1), at) * share;
     (*sum).weighted += t0 * share;
     (*sum).transmittance *= absorbed;
 }
 
-/// How far a step from `t` kilometres along `ray` may go outside the clouds: in `x` to the next floor
-/// or top of a layer, just inside it, and in `y` through a part of the thinnest body around the point.
+/// How far a step from `t` kilometres along `ray` may go: in `x` to the next floor or top of a layer,
+/// just inside it, and in `y` through a part of the thinnest body around the point.
 fn clear_way(ray: CloudRay, t: f32) -> vec2f {
     let p = ray.camera + ray.d * t;
     let r = length(p);
@@ -907,7 +911,7 @@ fn clear_way(ray: CloudRay, t: f32) -> vec2f {
         let edges = vec3f(heights.x + PAST_EDGE, heights.y - PAST_EDGE, heights.z - PAST_EDGE);
         for (var k = 0u; k < 3u; k++) {
             let way = reach_height(edges[k] - h, r, slope);
-            if way > 0.0 {
+            if way > AT_EDGE {
                 next = min(next, way);
             }
         }
@@ -986,7 +990,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
     let band = edge_ramp(clamp(values.cloud_place.z, 0.0, 1.0));
     // Toward a light the march goes on through a cloud that the light still shines through.
     let toward = max(dot(d, sun), dot(d, moon)) > CLOUD_GLOW_NEAR;
-    let opaque = select(0.01, CLOUD_GLOW_ENDS, toward);
+    let opaque = select(0.01, SOLID_GLOW_ENDS, toward);
     var sum = CloudSum(vec3f(0.0), 0.0, 1.0);
     // How much the noise can change over a kilometre of the ray, at the most of the layers' sizes.
     var steepest = 0.0;
@@ -1043,10 +1047,14 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
             t0 = inside;
             walked = 0u;
         }
-        // Inside, each step takes about the same depth of cloud, and later ones more.
+        // Inside, each step takes about the same depth of cloud, and later ones more. A step is at the
+        // least as long as the pixel is wide, but it never passes the end of a layer, nor much of a
+        // thin one, whose whole depth may be less than that.
         let depth = FIRST_DEPTH * pow(DEPTH_GROWTH, f32(min(walked, 8u)));
-        let short = ray.pixel * t0;
-        let t1 = min(t0 + clamp(depth / max(here.density, thin), short, max(even, short)), far);
+        let way = clear_way(ray, t0);
+        let short = min(ray.pixel * t0, way.y);
+        let long = min(max(even, short), way.x);
+        let t1 = min(t0 + clamp(depth / max(here.density, thin), min(short, long), long), far);
         let next = field_along(ray, t1);
         cloud_slab(ray, lights, t0, t1, here, next, &sum);
         walked += 1u;
@@ -1160,17 +1168,17 @@ fn with_glow(clouds: vec4f, d: vec3f) -> vec4f {
     }
     let up = vec3f(0.0, 1.0, 0.0);
     let r = values.air.ground.w + values.layered.z;
-    let left = 1.0 - clouds.a;
-    let once = -left * log(max(left, CLOUD_GLOW_ENDS));
+    let left = cloud_glow_left(clouds.a, SOLID);
+    let once = -left * log(left);
     let sun_wide = cloud_phase(sun_cos) * once;
     let moon_wide = cloud_phase(moon_cos) * once;
     let sun_glow =
-        min(cloud_glow(sun_cos, clouds.a, sun_wide, cloud_slant(d.y, values.sun.y)), sun_wide);
+        min(cloud_glow(sun_cos, 1.0 - left, sun_wide, cloud_slant(d.y, values.sun.y)), sun_wide);
     let moon_glow =
-        min(cloud_glow(moon_cos, clouds.a, moon_wide, cloud_slant(d.y, values.moon.y)), moon_wide);
+        min(cloud_glow(moon_cos, 1.0 - left, moon_wide, cloud_slant(d.y, values.moon.y)), moon_wide);
     let through = light_at(values.sun.xyz, values.sun.w, r, up) * sun_glow
         + light_at(values.moon.xyz, values.moon.w, r, up) * moon_glow;
-    return vec4f(clouds.rgb + through, clouds.a);
+    return vec4f(clouds.rgb + through * cloud_glow_kept(clouds.a), clouds.a);
 }
 
 /// The color that the draw blends over the sky at fragment position `position` for `clouds`, as

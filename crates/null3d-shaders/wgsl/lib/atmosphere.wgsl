@@ -153,6 +153,26 @@ fn cloud_glow(cos_theta: f32, opacity: f32, sent: f32, slant: f32) -> f32 {
     return glow * glow / max(glow + sent, 1e-6);
 }
 
+/// The share of the light behind a solid cloud below which no glow shows, for a march that draws its
+/// clouds denser than their settings. A half float still holds it.
+const SOLID_GLOW_ENDS: f32 = 1e-7;
+/// The optical depth of a solid cloud from which its glow goes out, short of the end above.
+const SOLID_GLOW_FADES: f32 = 9.0;
+
+/// The share of the light behind that a cloud of `opacity` lets through at its settings' own density,
+/// where the march draws it `solid` times as dense. A solid cloud hides the sky at once, but the
+/// light that its drops pass on forward still comes through it, as deep as the settings make it.
+fn cloud_glow_left(opacity: f32, solid: f32) -> f32 {
+    return pow(max(1.0 - opacity, SOLID_GLOW_ENDS), 1.0 / solid);
+}
+
+/// The share of its glow that a solid cloud of `opacity` keeps, which falls to 0 where the march toward
+/// a light ends.
+fn cloud_glow_kept(opacity: f32) -> f32 {
+    let depth = -log(max(1.0 - opacity, SOLID_GLOW_ENDS));
+    return 1.0 - smoothstep(SOLID_GLOW_FADES, -log(SOLID_GLOW_ENDS), depth);
+}
+
 /// How long the way through an even cloud is toward a light at height `toward`, over the way at
 /// height `height`, both the heights of unit directions. The way grows toward the horizon, and the
 /// light that glows came by its own way, so this keeps the glow centered on the light.

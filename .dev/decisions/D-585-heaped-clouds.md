@@ -87,8 +87,10 @@ hold less cloud than the flat pattern does.
 - **The layered march.** Outside the clouds, a step is as long as the noise takes at the least to
   reach a cloud. A step that ends inside a cloud is halved five times to find the surface. Behind it,
   each step takes about the same depth of cloud, and later steps take more. No step passes the floor
-  or the top of a layer, or climbs through more than a fifth of a body. A sheet 80 m deep then draws
-  whole from 16 steps on, where the march before it missed part of it even at 48.
+  or the top of a layer, or climbs through more than a fifth of a body. A step inside a cloud is as
+  long as a pixel is wide at the least, but it keeps the same two limits: on a small picture, one
+  step otherwise passes a whole thin sheet. A sheet 80 m deep then draws whole from 16 steps on, where
+  the march before it missed part of it even at 48.
 - **The flat keys' march.** Its steps through clear air are short close to a cloud and long far from
   one. Three halvings find the surface. Steps of one length drop thin lumps between two reads, and
   each pixel then drops others. Behind the surface the steps grow. A step that adds little to the
@@ -101,6 +103,12 @@ hold less cloud than the flat pattern does.
 - **The light.** One read close to each point sees every size of lump, so each lump shades the fold
   beside it. A read straight above dims the sky's light in folds and under overhangs. The flat keys'
   clouds take two reads toward each light in place of a shade that only grew along the view.
+- **The light that the lumps take.** The lumps of the flat keys' clouds shade each other, which took a
+  quarter of the brightness of the physical sky. `CLOUD_SHADED` raises the light that these clouds
+  take in, so the march keeps 0.90 of the flat layer's brightness.
+- **The glow of a light behind.** The sun and the moon glow through a cloud by the settings' own
+  density, as the shadows count it. By the denser body that the eye sees, a cloud of a medium density
+  would show no glow at all.
 - **The flat keys' sizes.** The banks of cloud keep the flat layer's sizes. The clouds in a bank are a
   third as wide, about as wide as the slab is deep. A cloud as wide as its bank fills the view as a
   haze.

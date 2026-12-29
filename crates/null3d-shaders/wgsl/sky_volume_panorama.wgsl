@@ -10,7 +10,7 @@
 #import null3d::cubemap::{face_direction, pack}
 #import null3d::atmosphere::{PI, SkySettings}
 #import null3d::cloud_volume::{CLOUD_REFLECTANCE, CloudField, CloudLight, cloud_march}
-#import null3d::cloud_volume::{CLOUD_OPAQUE, cloud_gathered, cloud_start}
+#import null3d::cloud_volume::{CLOUD_OPAQUE, CLOUD_SHADED, cloud_gathered, cloud_start}
 
 struct Step {
     size: u32,
@@ -73,7 +73,7 @@ fn fs_panorama(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // lights them as it does the core sky's flat layer. The light is the panorama's own radiance,
     // so it takes the reciprocal of the march's reflectance to keep the map's clouds as bright as
     // the view's.
-    let reflectance = 1.0 / CLOUD_REFLECTANCE;
+    let reflectance = CLOUD_SHADED / CLOUD_REFLECTANCE;
     let light =
         CloudLight(
             vec3f(0.0, 1.0, 0.0),
