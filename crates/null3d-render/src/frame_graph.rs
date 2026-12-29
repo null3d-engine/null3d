@@ -1436,6 +1436,8 @@ pub(crate) struct FrameGraph {
     /// The views of `refill` that draw with built pipelines in this frame, which the next frame
     /// leaves out.
     refill_served: u32,
+    /// The views whose pass targets this frame clears, for a page that started the pass again.
+    cleared: u32,
     /// The views, as a mask of places, whose compute pass runs in this frame for a turn that came
     /// before its pipeline was built, while its own turn has not come.
     owed_runs: u32,
@@ -1727,6 +1729,7 @@ impl FrameGraph {
             moves: 0,
             refill: 0,
             refill_served: 0,
+            cleared: 0,
             owed_runs: 0,
             frame_draws: true,
             fullscreen_built: 0,
@@ -5499,6 +5502,7 @@ impl FrameGraph {
     /// here, before the frame's passes read them.
     fn begin_compute_frame(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
         self.owed_runs = 0;
+        self.cleared = 0;
         if self.frame_draws {
             self.compute.note_drawn();
         }
@@ -5522,6 +5526,7 @@ impl FrameGraph {
                 && let Some(target) = target
             {
                 list.push(Op::ClearTexture, &[target, 0, pass.target_layers()])?;
+                self.cleared |= 1 << place;
             }
             let ready = !pass.maps.any() || pass.maps.group != 0;
             let runs = ready && target.is_some() && self.compute_runs(place);
@@ -5550,6 +5555,7 @@ impl FrameGraph {
                 if let Some(target) = target {
                     let states = pass.layers.max(1) * if pass.history { 2 } else { 1 };
                     list.push(Op::ClearTexture, &[target, 0, states])?;
+                    self.cleared |= 1 << place;
                 }
             }
             // The states are the target's layers, so they start again only when this view's own
@@ -5602,6 +5608,39 @@ impl FrameGraph {
                 textures.set_pass_layer(place as u32, self.reader_layer(place));
             }
         }
+    }
+
+    /// True when the frame writes the target of a view in `wanted`, a mask of view places: a pass
+    /// of the view draws or runs, or the frame clears the target. A pass may write its target and
+    /// leave its readers on the same layer, so [`FrameGraph::apply_compute_layers`] cannot tell. A
+    /// pass whose steps are 0 writes nothing, except into a target that the frame made anew. Valid
+    /// once the frame's [`FrameGraph::prepare`] ran.
+    pub(crate) fn writes_any(&self, wanted: u32) -> bool {
+        if wanted & self.cleared != 0 {
+            return true;
+        }
+        if wanted == 0 || !self.frame_draws {
+            return false;
+        }
+        let Some(plan) = self.graph.plan() else {
+            return false;
+        };
+        self.view_passes.iter().any(|&(index, pass)| {
+            let place = usize::from(index);
+            wanted & (1 << place) != 0
+                && self.view_draws(place)
+                && (self.steps(place) || self.refills(place))
+                && plan.step_of(pass).is_some()
+                && !self.rests(pass)
+        })
+    }
+
+    /// False for a view whose pass keeps its states and takes no step in this frame.
+    fn steps(&self, place: usize) -> bool {
+        let view = &self.declared_views[place];
+        let compute = view.compute_pass().filter(|pass| pass.history);
+        let fallback = view.fullscreen_pass().filter(|pass| pass.history);
+        compute.is_none_or(|pass| pass.steps > 0) && fallback.is_none_or(|pass| pass.steps > 0)
     }
 
     /// True when `group`'s pipelines are built, as the last frame found them.

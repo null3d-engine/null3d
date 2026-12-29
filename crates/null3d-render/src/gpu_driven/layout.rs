@@ -693,6 +693,11 @@ pub(super) struct Layout {
     pub(super) bucket_levels: Vec<u32>,
     /// The views whose pass targets the buckets' materials sample, as a mask of view places.
     pub(super) material_views: u32,
+    /// The views whose pass targets give the casters their shapes, as a mask of view places. Only
+    /// the casters' layout holds any.
+    pub(super) shape_views: u32,
+    /// True while a displaced object casts. Only the casters' layout says so.
+    pub(super) displaces: bool,
     /// The views whose pass targets the buckets' pick pipelines sample, as a mask of view places.
     pub(super) pick_views: u32,
     /// The slots of the buckets that read copies, and of those that read indices, which each
@@ -1171,6 +1176,8 @@ impl Layout {
         self.indirect_template.clear();
         self.bucket_records.clear();
         self.material_views = 0;
+        self.shape_views = 0;
+        self.displaces = false;
         self.pick_views = 0;
     }
 
@@ -1940,6 +1947,8 @@ impl Layout {
         }
         self.parallax = false;
         self.material_views = 0;
+        self.shape_views = 0;
+        self.displaces = false;
         self.pick_views = 0;
         let (mut copied, mut indexed) = (0, 0);
         // The place of the next tree of a kept table: the keys visit the trees in the order that
@@ -2151,6 +2160,10 @@ impl Layout {
             // bucket waits for the pass that writes them.
             let sampled = settings.textures().group_pass_views(group);
             self.material_views |= sampled;
+            if drawn == Drawn::Casters {
+                self.shape_views |= settings.shape_views(key.0, sampled, material);
+                self.displaces |= key.0.displaces();
+            }
             if pick_maps {
                 self.pick_views |= sampled;
             }

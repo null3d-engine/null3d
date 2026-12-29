@@ -2280,6 +2280,12 @@ impl CpuCulledRenderer {
         }
         self.graph
             .apply_compute_layers(self.settings.textures_mut());
+        // A shadow that a cascade or tile keeps holds the shape that its casters had. A pass that
+        // writes what they read their shape from changes it.
+        if self.graph.writes_any(self.casters.shape_views) {
+            self.settings.mark_casters_moved();
+        }
+        self.settings.set_displaced_casters(self.casters.displaces);
         let pick_frame = self.begin_pick(list, input, pick_drawing)?;
         self.pick.keep = if pick_frame.is_some() {
             crate::pick::KEEP_FRAMES

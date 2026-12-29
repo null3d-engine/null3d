@@ -258,6 +258,11 @@ pub(super) struct Layout {
     pub(super) buckets: Vec<Bucket>,
     /// The views whose pass targets the buckets' materials sample, as a mask of view places.
     pub(super) material_views: u32,
+    /// The views whose pass targets give the casters their shapes, as a mask of view places. Only
+    /// the casters' layout holds any.
+    pub(super) shape_views: u32,
+    /// True while a displaced object casts. Only the casters' layout says so.
+    pub(super) displaces: bool,
     /// The views whose pass targets the buckets' pick pipelines sample, as a mask of view places.
     pub(super) pick_views: u32,
     /// Every bucket's draws, in bucket order. Buckets are sorted by pipeline and by the vertex page
@@ -373,6 +378,8 @@ impl Layout {
         self.coming.clear();
         self.room = CullRoom::default();
         self.material_views = 0;
+        self.shape_views = 0;
+        self.displaces = false;
         self.pick_views = 0;
     }
 
@@ -903,6 +910,8 @@ impl Layout {
         self.piece_sets.clear();
         self.piece_bounds.clear();
         self.material_views = 0;
+        self.shape_views = 0;
+        self.displaces = false;
         self.pick_views = 0;
         // The buckets of pieces follow every key's pair of buckets, with what each copies of its
         // key's bucket of rows.
@@ -1030,8 +1039,13 @@ impl Layout {
                 // The pass targets that this key's material samples, so a pass that draws it waits
                 // for the pass that writes them.
                 if textures != 0 {
-                    self.material_views |= settings.textures().group_pass_views(textures);
+                    let sampled = settings.textures().group_pass_views(textures);
+                    self.material_views |= sampled;
+                    if drawn == Drawn::Casters {
+                        self.shape_views |= settings.shape_views(key.0, sampled, material);
+                    }
                 }
+                self.displaces |= drawn == Drawn::Casters && key.0.displaces();
                 if motion_textures != 0 {
                     self.material_views |= settings.textures().group_pass_views(motion_textures);
                 }

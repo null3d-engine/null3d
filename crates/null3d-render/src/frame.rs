@@ -1663,6 +1663,11 @@ pub struct SceneSettings {
     /// True when a material moved its casters' vertices since the last frame, so every shadow
     /// cascade and tile draws again.
     casters_moved: bool,
+    /// True when a displacement map's image or scale changed since the last frame, which counts as a
+    /// move of the casters while a displaced one casts.
+    heights_moved: bool,
+    /// True while a displaced object casts a shadow, as the builder's last casters' layout says.
+    displaced_casters: bool,
     /// True when the point and spot lights' tiles draw again in this frame, for the same reason.
     tiles_stale: bool,
     /// The camera object and lens that fit the main directional light's cascades in place of the
@@ -1883,6 +1888,8 @@ impl SceneSettings {
             other_parallax: Vec::new(),
             moment_transparency: false,
             casters_moved: false,
+            heights_moved: false,
+            displaced_casters: false,
             tiles_stale: false,
             shadow_camera: None,
             decal_layers: ALL_LAYERS,
@@ -4126,17 +4133,18 @@ impl SceneSettings {
         let layers_changed = self.textures.take_layers_changed();
         let pass_layers_changed = self.textures.take_pass_layers_changed();
         let textures = &self.textures;
-        let heights_changed = self.materials.update_map_layers(
+        self.materials.update_map_layers(
             layers_changed || pass_layers_changed,
             |map| textures.ready_layer(map),
             |first, second| textures.same_array(first, second),
             |map| textures.premultiplied(map),
         );
-        // A displacement map whose image arrived moves its casters' vertices, and so does one that
-        // reads the other layer of a pass's state. A pass of another map leaves the casters alone,
-        // or a simulation would draw every kept shadow again in each frame.
-        if heights_changed || (layers_changed && self.materials.any_displacement()) {
-            self.casters_moved = true;
+        // A displacement map whose image arrived moves its casters' vertices. A pass's new layer
+        // does not count here, or a simulation would draw every kept shadow again beside any
+        // displacement map: the builders ask the graph which passes write what a caster's shape
+        // reads ([`Self::shape_views`]).
+        if layers_changed && self.materials.any_displacement() {
+            self.heights_moved = true;
         }
         if let Some(ids) = self.materials.take_changed() {
             let rows = self.materials.rows(ids.clone());
@@ -4742,10 +4750,21 @@ impl SceneSettings {
         self.lighting.shadow_quality = quality;
     }
 
-    /// Makes every shadow cascade and tile draw again in the next frame, as after a material moved
-    /// its casters' vertices, such as a new displacement scale.
-    pub fn mark_casters_moved(&mut self) {
+    /// Makes every shadow cascade and tile draw again in the next frame, as after a pass wrote a
+    /// texture that shapes a caster ([`Self::shape_views`]).
+    pub(crate) fn mark_casters_moved(&mut self) {
         self.casters_moved = true;
+    }
+
+    /// Notes that displaced vertices moved, as after a new displacement scale: every shadow cascade
+    /// and tile draws again in the next frame, unless no displaced object casts a shadow.
+    pub fn mark_heights_moved(&mut self) {
+        self.heights_moved = true;
+    }
+
+    /// Notes whether a displaced object casts a shadow, as the casters' layout of this frame says.
+    pub(crate) fn set_displaced_casters(&mut self, displaced: bool) {
+        self.displaced_casters = displaced;
     }
 
     /// True once after [`Self::shadow_frame`] found that casters moved, when the point and spot
@@ -4776,7 +4795,11 @@ impl SceneSettings {
     /// or `None` when the light casts no shadows or the camera has nothing to draw from. Call it
     /// once per frame, as it moves the cascades' update schedule on.
     pub fn shadow_frame(&mut self, input: &FrameInput<'_>) -> Option<ShadowFrame> {
-        if std::mem::take(&mut self.casters_moved) {
+        // A frame that changes the structure may bring the first displaced caster, which only the
+        // layout that it builds later will know.
+        let displaced = std::mem::take(&mut self.heights_moved)
+            && (self.displaced_casters || input.structure_changed);
+        if std::mem::take(&mut self.casters_moved) || displaced {
             self.shadow_schedule.reset();
             self.tiles_stale = true;
         }
@@ -5029,6 +5052,35 @@ impl SceneSettings {
             bias,
         };
         (key, group)
+    }
+
+    /// The views whose pass targets give a caster its shape, as a mask of view places: the target
+    /// that moves its vertices or cuts its holes. A kept shadow must draw again after a pass writes
+    /// one of them. `caster` and `material` are the caster's, as [`Self::caster_of`] gives it, and
+    /// `sampled` holds the views whose targets its bind group binds.
+    ///
+    /// A displaced caster keeps its whole shape, so only its displacement map counts and not the
+    /// other maps of its group. A mask of the engine's templates reads the base color map, the only
+    /// one that its caster binds. A custom material's coverage may read any of its textures, so all
+    /// of them count. A custom material that sways follows its own rules already: its tiles draw in
+    /// every frame and its far cascades by its speed. One that declares its casters still keeps its
+    /// shadow.
+    pub(crate) fn shape_views(&self, caster: DrawKey, sampled: u32, material: u32) -> u32 {
+        if sampled == 0 {
+            return 0;
+        }
+        if caster.template >= template::CUSTOM_FIRST {
+            return if self.sways(material) || self.casts_still(material) {
+                0
+            } else {
+                sampled
+            };
+        }
+        if caster.displaces() {
+            let map = self.materials.displacement_map(material - 1);
+            return self.textures.pass_view(map);
+        }
+        sampled
     }
 
     /// The pipeline that draws the motion of a pair whose mesh and material draw with `pipeline`,

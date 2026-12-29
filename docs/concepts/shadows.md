@@ -185,6 +185,8 @@ The `followMovingCasters` quality setting turns this off. Each far cascade then 
 
 The setting changes during play: `quality.set({ followMovingCasters: false })` saves the far cascades' passes for a scene whose moving objects stay far away and small.
 
+A [render pass](../api/render.md) that writes a caster's displacement map or the map of its alpha mask changes the caster's shape without a move. Every cascade then draws in the frame after each frame in which the pass runs, whatever `followMovingCasters` says. A custom material that cuts its shadow counts the same way with any texture that it reads. One with a vertex offset keeps the rule of its sway above. A pass that no caster takes its shape from, such as the water of a pool that casts no shadow, leaves the far cascades to their turns. So let a simulation rest with `render.setPassSteps(pass, 0)` or a cadence when its surface casts and need not move.
+
 A static object that a setter moves does not make its cascade draw. Its far shadow follows it within a few frames.
 
 The `farCascadeInterval` quality setting sets the frames between two draws of a far cascade, from 1 to 8. Low uses 4, Medium 3, and High and Ultra 2. A value of 1 draws every cascade in every frame. It changes during play: `quality.set({ farCascadeInterval: 1 })` draws every cascade in every frame, for static objects that move often far away.
@@ -455,7 +457,8 @@ A tile keeps its depth from frame to frame. It draws again only when:
 - its light moves or turns, or its range, cone or layers change (a point light's tiles do not change when it turns);
 - a caster in the tile's view moves, turns, scales, shows, hides or changes its layers, or leaves the view;
 - a skinned or morphed caster in the tile's view changes its pose or its weights, even where it stands still;
-- objects are created or destroyed, or their meshes, materials or shadow flags change.
+- objects are created or destroyed, or their meshes, materials or shadow flags change;
+- a pass writes the texture that moves a caster's vertices or cuts its holes, or a displaced caster's height image or scale changes. This draws every tile.
 
 A caster marks only the tiles whose views it touches. A caster near a point light touches one to three of its six faces, so only those draw again.
 

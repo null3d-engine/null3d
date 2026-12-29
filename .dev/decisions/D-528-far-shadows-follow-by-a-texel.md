@@ -71,5 +71,7 @@ Rejected:
 
 - `Material.setSwaySpeed` and the wind add-on's `field.pace` are new. The guide's page on shadows and the skill explain them.
 - A scene with cars in its far cascade still draws it in most frames, unless it sets `followMovingCasters: false`.
-- A pass that keeps its state in two layers, such as a simulation, writes the other layer in each frame. That draws the kept shadows again only where a displacement map reads the pass. Before, one displacement map anywhere in the scene made every cascade draw in each frame beside such a pass.
-- `followMovingCasters: false` keeps every far cascade to its turns, as before.
+- A pass that writes what gives a caster its shape draws every kept shadow again in the next frame. That is the displacement map of a displaced caster, the base color map of a masked one, and any texture of a custom material that cuts its shadow and has no vertex offset. The engine asks whether the pass wrote its target in this frame, not whether its readers changed their layer. A pass with history and an even count of steps, or a pass without history, writes new heights and leaves its readers on the same layer. A pass that takes no step or rests between its turns draws nothing again.
+- Every other pass leaves the kept shadows alone: one that only colors a surface, and one whose readers cast no shadow. Before, one displacement map anywhere in the scene made every cascade draw in each frame beside a pass whose newest state changed layers.
+- The check costs a frame one test of a mask while no caster reads a pass, and otherwise a walk over the views' passes. The mask is made with the casters' draw tables, not in each frame.
+- `followMovingCasters: false` keeps every far cascade to its turns beside casters that move or sway, as before. A caster whose shape a pass writes still draws them.

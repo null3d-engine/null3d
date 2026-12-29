@@ -864,7 +864,7 @@ pub struct TextureStore {
     max_anisotropy: u32,
     /// True when a map became ready or stopped drawing since the last check.
     layers_changed: bool,
-    /// True when a pass that keeps its state in two layers wrote the other one, so maps of its
+    /// True when the newest state of a pass moved to its target's other layers, so maps of the
     /// target read another layer, while every other texture stays as it was.
     pass_layers_changed: bool,
     stats: UploadStats,
@@ -1084,6 +1084,15 @@ impl TextureStore {
             .filter(|array| array.live > 0)
             .filter_map(|array| array.pass)
             .fold(0, |mask, (view, _)| mask | (1 << view))
+    }
+
+    /// The view whose target a texture shows, as a mask of view places, or 0 for a texture that
+    /// shows none.
+    pub fn pass_view(&self, texture: Handle) -> u32 {
+        self.slot(texture)
+            .ok()
+            .and_then(|slot| self.arrays[slot.array as usize].pass)
+            .map_or(0, |(view, _)| 1 << view)
     }
 
     /// The views whose targets a bind group of the store binds, as a mask of their places, by the
@@ -2337,8 +2346,10 @@ impl TextureStore {
         std::mem::take(&mut self.layers_changed)
     }
 
-    /// True once after a pass that keeps its state in two layers wrote the other one, so the maps
-    /// of its target read another layer. It happens in every frame that the pass runs.
+    /// True once after the newest state of a pass moved to its target's other layers, so the maps
+    /// of the target read another layer. A pass with an odd count of steps moves it in each frame
+    /// that it runs. An even count writes both states and leaves the newest in the same layers, and
+    /// a pass without history has one state, so this says nothing about whether a pass ran.
     pub fn take_pass_layers_changed(&mut self) -> bool {
         std::mem::take(&mut self.pass_layers_changed)
     }

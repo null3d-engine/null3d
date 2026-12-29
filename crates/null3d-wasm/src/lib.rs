@@ -3624,7 +3624,7 @@ pub fn set_material_displacement(material: u32, scale: f32, bias: f32) -> u32 {
             Ok(grew) => {
                 // Kept shadows hold the vertices where the old values put them.
                 if !settings.materials().displacement_map(id).is_none() {
-                    settings.mark_casters_moved();
+                    settings.mark_heights_moved();
                 }
                 if grew {
                     grow_bounds(e, |own, _| own == material);

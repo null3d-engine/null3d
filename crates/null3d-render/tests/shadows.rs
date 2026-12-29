@@ -1327,63 +1327,6 @@ fn far_cascade_passes(world: &mut World, mut change: impl FnMut(&mut World, u32)
     count
 }
 
-/// The far cascade's draws in 8 frames of a scene with a displacement map, beside the target of a
-/// pass whose state switches layers in each frame when `switches`. The target is the displacement
-/// map itself when `moves`.
-fn far_cascade_draws_beside_a_pass(switches: bool, moves: bool) -> usize {
-    const VIEW: u32 = 5;
-    let mut world = shadowed(SUN);
-    let displaced = world.add_displaced(4, 0);
-    let settings = world.renderer.settings_mut();
-    settings.set_shadow_quality(ShadowQuality {
-        filter: 3,
-        far_interval: 2,
-        follow_movers: false,
-        ..ShadowQuality::default()
-    });
-    let target = settings
-        .textures_mut()
-        .create_pass(VIEW, 4, 4, format::RGBA8_UNORM)
-        .unwrap();
-    if moves {
-        settings
-            .materials_mut()
-            .set_displacement_map(displaced - 1, target, false)
-            .unwrap();
-    }
-    far_cascade_passes(&mut world, |world, frame| {
-        // A texture that the first frame made stands in for the target of the pass.
-        let made = (frame == 1).then(|| {
-            world.frame -= 1;
-            let first = world.commands();
-            world.frame += 1;
-            operands(&first, Op::CreateTexture)[0][0]
-        });
-        let textures = world.renderer.settings_mut().textures_mut();
-        if made.is_some() {
-            textures.set_pass_target(VIEW, made, false);
-        }
-        if switches {
-            textures.set_pass_layer(VIEW, frame % 2);
-        }
-    })
-}
-
-#[test]
-fn a_pass_that_switches_layers_leaves_far_cascades_to_their_turns() {
-    let still = far_cascade_draws_beside_a_pass(false, false);
-    assert!(still < 8, "the far cascade takes turns: {still} of 8");
-    assert_eq!(
-        far_cascade_draws_beside_a_pass(true, false),
-        still,
-        "a simulation that moves no caster draws the far cascade out of turn"
-    );
-    assert!(
-        far_cascade_draws_beside_a_pass(true, true) > still,
-        "a simulation that moves its casters leaves their old shadows in the far cascade"
-    );
-}
-
 #[test]
 fn a_still_card_in_a_far_cascade_leaves_its_layer_cached() {
     let still = far_cascade_draws(
