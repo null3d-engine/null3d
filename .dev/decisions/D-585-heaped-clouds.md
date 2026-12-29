@@ -1,4 +1,4 @@
-# D-582: The volumetric clouds are heaps of round lumps with solid bodies
+# D-585: The volumetric clouds are heaps of round lumps with solid bodies
 
 Status: decided and built, for the clouds of the five flat keys and for the layered clouds, on every
 preset that marches them. The GPU time on real hardware is not measured yet.
@@ -6,8 +6,8 @@ preset that marches them. The GPU time on real hardware is not measured yet.
 Summary: The noise field holds round lumps, and the marches use them to build heads with dark folds
 between them. The bodies are 5 and 4 times as dense to the eye as to their shadows. In six test
 views, the layered march reads the noise 1 to 35% less often than the even march before it. The
-march of the flat keys reads it about three times as often, because it also marches toward the
-light and takes short steps close to a cloud.
+march of the flat keys reads it about twice as often, because it also marches toward the light and
+reads two sizes of lumps.
 
 ## Question
 
@@ -42,8 +42,14 @@ Reads of the noise field for each pixel of the layered clouds:
 Against a march of 384 steps, the demo at 16:30 is off by a mean of 1.1 levels of 255 at 16 steps,
 0.8 at 32 and at 48, and 0.7 at 64.
 
-The clouds of the flat keys read the noise 91 to 111 times for each pixel at a cover of 0.4 and 0.5,
-against 24 to 36 before. A still view reuses its history, so it does not pay this in every frame.
+The Island's own layer, from the ground, at seven heights of the view from 1 to 64 degrees: 219 reads
+for a ray on average at 32 steps against 273 before, and 233 at 48 steps against 380.
+
+The clouds of the flat keys read the noise 50 to 83 times for each pixel in three views at a cover of
+0.4 and 0.5, against 24 to 36 before. The Creek and the Skyway draw these clouds. A still view reuses
+its history, so it does not pay this in every frame. Fewer steps cost less and lose thin lumps: at 24
+steps the reads fall by a fifth, and the grain and the error rise by a half or more.
+
 Three views at 384 x 216 give the grain of one march, the root mean square against 48 marches with
 other starts:
 
@@ -51,7 +57,7 @@ other starts:
 | --- | --- |
 | Before, with blurred clouds | 0.1 to 0.2 |
 | Round lumps with even steps | 4.3 to 6.9 |
-| Round lumps with the chosen steps | 1.1 to 1.3 |
+| Round lumps with the chosen steps | 1.2 to 1.5 |
 
 The share of the sky that the flat keys' clouds hide, at a density of 0.5:
 
@@ -85,7 +91,8 @@ hold less cloud than the flat pattern does.
   whole from 16 steps on, where the march before it missed part of it even at 48.
 - **The flat keys' march.** Its steps through clear air are short close to a cloud and long far from
   one. Three halvings find the surface. Steps of one length drop thin lumps between two reads, and
-  each pixel then drops others.
+  each pixel then drops others. Behind the surface the steps grow. A step that adds little to the
+  pixel takes the shade of the step before it, and the small lumps are read only near the threshold.
 - **Near full cover.** A layer's body gets a core that no lump can cut, from a cover of 0.85 up, so a
   cover of 1 closes the sky.
 - **A tower's side.** The body's own round top blends into the side of the tower. The side is

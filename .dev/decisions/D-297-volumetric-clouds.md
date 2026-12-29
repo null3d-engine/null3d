@@ -65,7 +65,7 @@ that never draws them from paying?
 The noise field is 64 x 64 x 64 RGBA8 texels, 1 MiB, made on the CPU in the browser at the tier's
 first frame and uploaded once. It holds a cloud's shape, two sizes of round lumps and the coverage
 across the sky, each a tiling noise, so the march wraps it without a seam
-([D-582](D-582-heaped-clouds.md)).
+([D-585](D-585-heaped-clouds.md)).
 
 The march jitters its first step by a hash of the pixel, so the steps do not band; the seed does not
 move between frames, so the jitter adds no temporal noise.

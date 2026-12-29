@@ -210,9 +210,9 @@ const BODY_LIFT: f32 = 0.05;
 const BODY_SCALE: f32 = 3.0;
 const BODY_LEVELS: f32 = 1.585;
 
-/// The steps of the march that share one read of the banks, on a ray high enough that it crosses
-/// little of a bank in them.
-const BANK_STEPS: f32 = 4.0;
+/// The full steps of the march between two reads of the banks, on a ray high enough that it crosses
+/// little of a bank in them, and on a lower one.
+const BANK_STEPS = vec2f(12.0, 8.0);
 
 /// The coverage that the banks of clouds leave at `across`, in the field's texels, from 0 to 1, for
 /// the cover `cover`, read at the mip level `level`.
@@ -270,6 +270,9 @@ const LUMP_MEAN: f32 = 0.668;
 const LARGE_LUMPS: f32 = 0.9;
 const SMALL_LUMPS: f32 = 0.6;
 const LUMPS_EAT: f32 = 0.14;
+/// How far under and over the threshold a place with its large lumps lies where the small ones no
+/// longer change what the march finds there.
+const SMALL_COUNTS = vec2f(-0.25, 0.45);
 
 /// How far under the threshold the body's noise lies where no lump swells out any more.
 const LUMPS_LOOSE: f32 = -0.15;
@@ -283,7 +286,11 @@ const LUMPS_DEEP: f32 = 0.6;
 fn cloud_lumped(excess: f32, p: vec3f, level: f32, share: f32) -> f32 {
     let q = p * LUMP_SCALE;
     let large = cloud_noise_at(q, max(level + LUMP_LEVELS, 0.0)).b;
-    let small = cloud_noise_at(q * SMALL_SCALE, max(level + LUMP_LEVELS + SMALL_LEVELS, 0.0)).b;
+    let near = excess + (large - LUMP_MEAN) * LARGE_LUMPS * share - LUMPS_EAT;
+    var small = LUMP_MEAN;
+    if near > SMALL_COUNTS.x && near < SMALL_COUNTS.y {
+        small = cloud_noise_at(q * SMALL_SCALE, max(level + LUMP_LEVELS + SMALL_LEVELS, 0.0)).b;
+    }
     let swell = (large - LUMP_MEAN) * LARGE_LUMPS + (small - LUMP_MEAN) * SMALL_LUMPS;
     let held = smoothstep(LUMPS_LOOSE, 0.05, excess);
     return excess + (swell * select(1.0, held, swell > 0.0) - LUMPS_EAT * (2.0 - held)) * share;
@@ -364,11 +371,16 @@ const LEAST_AMOUNT: f32 = 0.002;
 /// the least and the most of that length that a step takes: short ones close to a cloud, where a thin
 /// lump would fall between two steps, and long ones far from any.
 const CLEAR_STEP: f32 = 0.2;
-const CLEAR_STEPS = vec2f(0.4, 2.0);
+const CLEAR_STEPS = vec2f(0.4, 4.0);
 /// How often the march halves the step in which it enters a cloud, and the length of the first step
-/// behind the surface, which grows by its own length at each later one, up to a full step.
+/// behind the surface, which grows by its own length at each later one, up to the longest. What lies
+/// deep in a cloud hardly shows.
 const ENTRY_HALVINGS: u32 = 3u;
 const FIRST_STEP: f32 = 0.35;
+const DEEP_STEP: f32 = 3.0;
+/// The least share of a pixel's light that a step must hold to read its own shade. A lesser one takes
+/// the shade of the step before it.
+const LEAST_SHADED: f32 = 0.08;
 
 /// The coverage that the banks leave on the view ray `way`, `travelled` past where it enters the
 /// slab, for the cover `cover`.
@@ -451,7 +463,7 @@ fn cloud_march(
     var transmittance = 1.0;
     var scattered = vec3f(0.0);
     // The banks change slowly along the ray, so the march reads them at both ends of a stretch.
-    let stretch = step_length * select(1.0, BANK_STEPS, d.y > DEEP_SLAB_HEIGHT);
+    let stretch = step_length * select(BANK_STEPS.y, BANK_STEPS.x, d.y > DEEP_SLAB_HEIGHT);
     var bank_at = 0.0;
     var banks = vec2f(
         cloud_way_bank(slab_way, 0.0, cover),
@@ -460,10 +472,12 @@ fn cloud_march(
     var t0 = step_length * start;
     var here = cloud_step(slab_way, t0, mix(banks.x, banks.y, t0 / stretch));
     var walked = 0.0;
+    // How much of the sun's light and of the moon's reaches the step.
+    var shade = vec2f(0.0);
     let most = count * 2u;
     for (var i = 0u; i < most && t0 < thickness; i++) {
         let clear = here.amount <= LEAST_AMOUNT;
-        var share = min(FIRST_STEP * (walked + 1.0), 1.0);
+        var share = min(FIRST_STEP * (walked + 1.0), DEEP_STEP);
         if clear {
             share = clamp(-here.excess / CLEAR_STEP, CLEAR_STEPS.x, CLEAR_STEPS.y);
         }
@@ -505,23 +519,26 @@ fn cloud_march(
         if next.amount > here.amount {
             at = next;
         }
-        // The light that reaches this point: the sky overhead, more of it near the top, and the sun
-        // and the moon through the cloud between.
-        let coverage = mix(banks.x, banks.y, clamp((t1 - bank_at) / stretch, 0.0, 1.0));
-        let ambient = light.ambient * mix(1.1, 1.6, at.height);
-        // A cloud's edge shines toward a light behind it, as the flat layer's does.
-        let edge = 0.8 + at.body * (1.0 - at.body) * 2.0;
-        var lit = ambient;
-        if any(light.sun_light > vec3f(0.0)) {
-            lit += light.sun_light * (sun_phase * edge * cloud_shade(
-                light.sun_direction, at.p, at.height, drift, coverage, at.level, slab, thick));
-        }
-        if any(light.moon_light > vec3f(0.0)) {
-            lit += light.moon_light * (moon_phase * edge * cloud_shade(
-                light.moon_direction, at.p, at.height, drift, coverage, at.level, slab, thick));
-        }
         let density = 0.5 * (here.amount + next.amount) * density_setting * CLOUD_SOLID;
         let absorbed = exp(-density * CLOUD_EXTINCTION * (t1 - t0));
+        if walked == 0.0 || transmittance * (1.0 - absorbed) > LEAST_SHADED {
+            let coverage = mix(banks.x, banks.y, clamp((t1 - bank_at) / stretch, 0.0, 1.0));
+            if any(light.sun_light > vec3f(0.0)) {
+                shade.x = cloud_shade(
+                    light.sun_direction, at.p, at.height, drift, coverage, at.level, slab, thick);
+            }
+            if any(light.moon_light > vec3f(0.0)) {
+                shade.y = cloud_shade(
+                    light.moon_direction, at.p, at.height, drift, coverage, at.level, slab, thick);
+            }
+        }
+        // The light that reaches this point: the sky overhead, more of it near the top, and the sun
+        // and the moon through the cloud between. A cloud's edge shines toward a light behind it, as
+        // the flat layer's does.
+        let edge = 0.8 + at.body * (1.0 - at.body) * 2.0;
+        let lit = light.ambient * mix(1.1, 1.6, at.height)
+            + light.sun_light * (sun_phase * edge * shade.x)
+            + light.moon_light * (moon_phase * edge * shade.y);
         // The step's light, summed over its length as the transmittance falls across it: the share
         // that the step removes, reflected at the cloud's reflectance. A step's share therefore
         // never grows past what its length can hold, so a march of few steps converges on the same
