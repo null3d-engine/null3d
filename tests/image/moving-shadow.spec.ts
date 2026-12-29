@@ -72,15 +72,28 @@ const SWIFTSHADER_PRESET_READS = 24;
  * How long a preset's run may take on SwiftShader. Each read draws a frame twice there, and the
  * heaviest preset of a slow CI machine went past the real GPU's window while still drawing.
  */
-const SWIFTSHADER_PRESET_RUN_MS = 200_000;
+const SWIFTSHADER_PRESET_RUN_MS = 140_000;
 
 /** How long a preset's run may take in the environment that the test runs in. */
 const presetRunMs = (testInfo: TestInfo) =>
 	testInfo.project.name === 'chromium-swiftshader' ? SWIFTSHADER_PRESET_RUN_MS : PRESET_RUN_MS;
 
+/**
+ * How long one page of a swaying caster's run may take on SwiftShader: its recorded CI time is
+ * 228 s over its three pages, so half of three times this wait stays above that recorded time.
+ */
+const SWIFTSHADER_SWAY_RUN_MS = 180_000;
+
+/** How long a swaying caster's run may take in the environment that the test runs in. */
+const swayRunMs = (testInfo: TestInfo) =>
+	testInfo.project.name === 'chromium-swiftshader' ? SWIFTSHADER_SWAY_RUN_MS : PRESET_RUN_MS;
+
 /** The frames that a preset's run reads back in the environment that the test runs in. */
 const presetReads = (testInfo: TestInfo) =>
 	testInfo.project.name === 'chromium-swiftshader' ? SWIFTSHADER_PRESET_READS : PRESET_READS;
+
+/** The wait that one page gets, unless its run names another. */
+const PAGE_WAIT_MS = 120_000;
 
 /**
  * The offsets that a page of the shadow state reports, each a frame's offset. `timeoutMs` is the
@@ -92,7 +105,7 @@ async function offsets(
 	gpu: string,
 	far: number,
 	switches = '',
-	timeoutMs = 120_000,
+	timeoutMs = PAGE_WAIT_MS,
 ): Promise<number[]> {
 	await page.goto(`moving-shadow.html?gpu=${gpu}&far=${far}${switches}`);
 	const result = await pageResult<Result>(page, timeoutMs);
@@ -109,9 +122,8 @@ const median = (values: number[]) =>
 
 for (const gpu of ['webgpu', 'webgl2'] as const)
 	test(`a moving caster's shadow follows it in a far cascade on ${gpu}`, async ({ page }) => {
-		// Two pages, each of which may take the wait above: the default limit of a test is shorter
-		// than both of them together.
-		test.setTimeout(270_000);
+		// Two page loads, each waiting at most PAGE_WAIT_MS.
+		test.setTimeout(2 * PAGE_WAIT_MS);
 		const everyFrame = await offsets(page, gpu, 1);
 		const expected = median(everyFrame);
 
@@ -126,9 +138,10 @@ for (const gpu of ['webgpu', 'webgl2', 'compat'] as const)
 	test(`a swaying caster's shadow trails it by a texel at most in a far cascade on ${gpu}`, async ({
 		page,
 	}, testInfo) => {
-		test.setTimeout(presetRunMs(testInfo) * 3 + 40_000);
+		// Three page loads, each waiting at most this environment's sway wait.
+		test.setTimeout(3 * swayRunMs(testInfo));
 		const read = (far: number, speed: string) =>
-			offsets(page, gpu, far, `&sway=${speed}&reads=24&gap=1`, presetRunMs(testInfo));
+			offsets(page, gpu, far, `&sway=${speed}&reads=24&gap=1`, swayRunMs(testInfo));
 		const expected = median(await read(1, 'unknown'));
 		const strays = (found: number[]) =>
 			Math.max(...found.map((offset) => Math.abs(offset - expected)));
@@ -141,7 +154,8 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		test(`a moving caster's shadow follows it at ${preset} with its own setting on ${gpu}`, async ({
 			page,
 		}, testInfo) => {
-			test.setTimeout(presetRunMs(testInfo) * 2 + 40_000);
+			// Two page loads, each waiting at most this environment's preset wait.
+			test.setTimeout(2 * presetRunMs(testInfo));
 			const switches = `&preset=${preset}&reads=${presetReads(testInfo)}&gap=1`;
 			const expected = median(await offsets(page, gpu, 1, switches, presetRunMs(testInfo)));
 			const kept = await offsets(page, gpu, 8, switches, presetRunMs(testInfo));

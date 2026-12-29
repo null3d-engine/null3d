@@ -29,7 +29,7 @@ const [WIDTH, HEIGHT] = [160, 90];
 /** The part of the picture's height, to each side of the middle, that holds the star. */
 const NEAR = 0.15;
 /** The longest that one page may take to draw its image, for a slow software GPU. */
-const PAGE_MS = 180_000;
+const PAGE_MS = 30_000;
 
 /** A value of a picture as linear light. */
 const linear = (value: number) => {
@@ -103,7 +103,8 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 	test(`a mapped star is a point that keeps its light at any size and turn on ${gpu}`, async ({
 		page,
 	}) => {
-		test.setTimeout(PAGE_MS * 8);
+		// Sixteen page loads, each waiting at most PAGE_MS.
+		test.setTimeout(16 * PAGE_MS);
 		const still = await star(page, gpu, 1, '');
 		// Bright enough to measure, and under the picture's whitest value even at the larger size.
 		expect(still.peak).toBeGreaterThan(0.1);
@@ -130,6 +131,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		// Two and a half degrees up, the star shines through some fifteen times the air overhead.
 		const low = await star(page, gpu, 1, 'ascension=3');
 		expect(total(low) / total(still)).toBeLessThan(0.3);
+
 		// The clouds keep small gaps at full coverage, so one star alone may shine through. Marched
 		// clouds hide the stars, and the flat ones, which have thin places, dim most of them.
 		for (const [clouds, steps, most] of [
@@ -159,7 +161,8 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 	test(`the glow between the stars has no seam, and hides with the stars, on ${gpu}`, async ({
 		page,
 	}) => {
-		test.setTimeout(PAGE_MS * 4);
+		// Three page loads, each waiting at most PAGE_MS.
+		test.setTimeout(3 * PAGE_MS);
 		// Two faces of the map's cube meet in the middle of this view.
 		const view = 'exposure=8&ascension=45';
 		const reds = (pixels: Buffer) =>

@@ -17,8 +17,12 @@ interface Frame {
 	pixels: string;
 }
 
-/** The longest that one page may take to draw its image, for a slow software GPU. */
-const PAGE_MS = 180_000;
+/** The longest that one page of the view checks may take to draw, for a slow software GPU. */
+const PAGE_MS = 40_000;
+/** The wait for one page of the block checks, whose four pictures of a view may take less. */
+const BLOCK_PAGE_MS = 35_000;
+/** The wait for one page of the lamp checks, whose four pictures of a view take longer. */
+const LAMP_PAGE_MS = 60_000;
 /** The views: the camera's angles, its distance, and how far off the picture's middle it looks. */
 const VIEWS: Record<string, string> = {
 	level: 'el=3&az=20',
@@ -28,7 +32,17 @@ const VIEWS: Record<string, string> = {
 	near: 'el=20&az=20&far=16',
 	edge: 'el=20&az=20&far=16&pan=0.8',
 };
-
+/** The views that each check of a pair of pictures draws, as two groups of three. */
+const VIEW_GROUPS = [
+	['level', 'climbing', 'high'],
+	['above', 'near', 'edge'],
+] as const;
+/** The views that the block check draws, as three groups of two. */
+const BLOCK_VIEW_GROUPS = [
+	['level', 'climbing'],
+	['high', 'above'],
+	['near', 'edge'],
+] as const;
 /** The views that show the crowns in a mirror below them. */
 const MIRROR_VIEWS: Record<string, string> = {
 	level: 'el=8&az=20',
@@ -37,6 +51,13 @@ const MIRROR_VIEWS: Record<string, string> = {
 };
 
 type Counts = Record<'red' | 'green' | 'blue', number> & { mask: Uint8Array };
+
+/** The names of `views` as a phrase: "a and b" or "a, b and c". */
+function viewNames(views: readonly string[]): string {
+	return views.length === 1
+		? (views[0] as string)
+		: `${views.slice(0, -1).join(', ')} and ${views[views.length - 1]}`;
+}
 
 /** The page's picture with these switches. */
 async function drawn(
@@ -56,8 +77,13 @@ async function drawn(
 }
 
 /** Which object each pixel shows, by its strongest color channel, and how many each one has. */
-async function owners(page: Page, gpu: string, switches: string): Promise<Counts> {
-	const pixels = await drawn(page, gpu, switches);
+async function owners(
+	page: Page,
+	gpu: string,
+	switches: string,
+	waitMs = PAGE_MS,
+): Promise<Counts> {
+	const pixels = await drawn(page, gpu, switches, '', waitMs);
 	const mask = new Uint8Array(pixels.length / 4);
 	const count = [0, 0, 0, 0];
 	for (let i = 0; i < mask.length; i++) {
@@ -100,8 +126,8 @@ function outline(a: Counts, b: Counts): number {
 }
 
 /** The light of the page's picture with these switches, added up in linear steps. */
-async function light(page: Page, gpu: string, switches: string): Promise<number> {
-	const pixels = await drawn(page, gpu, switches);
+async function light(page: Page, gpu: string, switches: string, waitMs = PAGE_MS): Promise<number> {
+	const pixels = await drawn(page, gpu, switches, '', waitMs);
 	let sum = 0;
 	for (let i = 0; i < pixels.length; i++)
 		if (i % 4 < 3) sum += ((pixels[i] as number) / 255) ** 2.2;
@@ -109,27 +135,29 @@ async function light(page: Page, gpu: string, switches: string): Promise<number>
 }
 
 for (const gpu of ['webgpu', 'compat', 'webgl2']) {
-	test(`impostor-depth: crowns that meet cut each other as their meshes do on ${gpu}`, async ({
-		page,
-	}) => {
-		test.setTimeout(PAGE_MS * 3);
-		for (const [name, view] of Object.entries(VIEWS)) {
-			const card = await owners(page, gpu, view);
-			const mesh = await owners(page, gpu, `${view}&as=mesh`);
-			const cut = swapped(card, mesh);
-			const off = outline(card, mesh);
-			console.log(
-				`DEPTH ${gpu} ${name}: other crown ${(100 * cut).toFixed(1)}%, outline off ${(100 * off).toFixed(1)}%`,
-			);
-			expect.soft(cut, `${name} cut`).toBeLessThan(0.05);
-			expect.soft(off, `${name} outline`).toBeLessThan(0.1);
-		}
-	});
+	for (const views of VIEW_GROUPS)
+		test(`impostor-depth: crowns that meet cut each other as their meshes do at the ${viewNames(views)} views on ${gpu}`, async ({
+			page,
+		}) => {
+			test.setTimeout(views.length * 2 * PAGE_MS);
+			for (const name of views) {
+				const view = VIEWS[name] as string;
+				const card = await owners(page, gpu, view);
+				const mesh = await owners(page, gpu, `${view}&as=mesh`);
+				const cut = swapped(card, mesh);
+				const off = outline(card, mesh);
+				console.log(
+					`DEPTH ${gpu} ${name}: other crown ${(100 * cut).toFixed(1)}%, outline off ${(100 * off).toFixed(1)}%`,
+				);
+				expect.soft(cut, `${name} cut`).toBeLessThan(0.05);
+				expect.soft(off, `${name} outline`).toBeLessThan(0.1);
+			}
+		});
 
 	test(`impostor-depth: a mirror shows the crowns as it shows their meshes on ${gpu}`, async ({
 		page,
 	}) => {
-		test.setTimeout(PAGE_MS * 3);
+		test.setTimeout(Object.keys(MIRROR_VIEWS).length * 2 * PAGE_MS);
 		for (const [name, view] of Object.entries(MIRROR_VIEWS)) {
 			const card = lowerHalf(await owners(page, gpu, `${view}&mirror=on`));
 			const mesh = lowerHalf(await owners(page, gpu, `${view}&mirror=on&as=mesh`));
@@ -143,55 +171,60 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 		}
 	});
 
-	test(`impostor-depth: a block shows in front of a crown and hides inside it on ${gpu}`, async ({
-		page,
-	}) => {
-		test.setTimeout(PAGE_MS * 3);
-		for (const [name, view] of Object.entries(VIEWS)) {
-			const seen = async (block: number, as: string) =>
-				(await owners(page, gpu, `${view}&alone=on&block=${block}${as}`)).blue;
-			const front = [await seen(3.8, ''), await seen(3.8, '&as=mesh')] as const;
-			const inside = [await seen(1.6, ''), await seen(1.6, '&as=mesh')] as const;
-			console.log(`DEPTH ${gpu} ${name} block: in front ${front}, inside ${inside}`);
-			expect.soft(front[1], name).toBeGreaterThan(50);
-			expect.soft(Math.abs(front[0] / front[1] - 1), `${name} front`).toBeLessThan(0.03);
-			expect.soft(inside[1], name).toBe(0);
-			expect.soft(inside[0], `${name} inside`).toBe(0);
-		}
-	});
+	for (const views of BLOCK_VIEW_GROUPS)
+		test(`impostor-depth: a block shows in front of a crown and hides inside it at the ${viewNames(views)} views on ${gpu}`, async ({
+			page,
+		}) => {
+			test.setTimeout(views.length * 4 * BLOCK_PAGE_MS);
+			for (const name of views) {
+				const view = VIEWS[name] as string;
+				const seen = async (block: number, as: string) =>
+					(await owners(page, gpu, `${view}&alone=on&block=${block}${as}`, BLOCK_PAGE_MS)).blue;
+				const front = [await seen(3.8, ''), await seen(3.8, '&as=mesh')] as const;
+				const inside = [await seen(1.6, ''), await seen(1.6, '&as=mesh')] as const;
+				console.log(`DEPTH ${gpu} ${name} block: in front ${front}, inside ${inside}`);
+				expect.soft(front[1], name).toBeGreaterThan(50);
+				expect.soft(Math.abs(front[0] / front[1] - 1), `${name} front`).toBeLessThan(0.03);
+				expect.soft(inside[1], name).toBe(0);
+				expect.soft(inside[0], `${name} inside`).toBe(0);
+			}
+		});
 
-	test(`impostor-depth: the depth pass and the color pass keep the same pixels on ${gpu}`, async ({
-		page,
-	}) => {
-		test.setTimeout(PAGE_MS * 3);
-		for (const [name, view] of Object.entries(VIEWS)) {
-			const plain = await owners(page, gpu, view);
-			const shaded = await owners(page, gpu, `${view}&ao=on`);
-			const lost = outline(shaded, plain) + swapped(shaded, plain);
-			console.log(
-				`DEPTH ${gpu} ${name} with ambient occlusion: ${(100 * lost).toFixed(2)}% differ`,
-			);
-			expect.soft(lost, name).toBeLessThan(0.01);
-		}
-	});
+	for (const views of VIEW_GROUPS)
+		test(`impostor-depth: the depth pass and the color pass keep the same pixels at the ${viewNames(views)} views on ${gpu}`, async ({
+			page,
+		}) => {
+			test.setTimeout(views.length * 2 * PAGE_MS);
+			for (const name of views) {
+				const view = VIEWS[name] as string;
+				const plain = await owners(page, gpu, view);
+				const shaded = await owners(page, gpu, `${view}&ao=on`);
+				const lost = outline(shaded, plain) + swapped(shaded, plain);
+				console.log(
+					`DEPTH ${gpu} ${name} with ambient occlusion: ${(100 * lost).toFixed(2)}% differ`,
+				);
+				expect.soft(lost, name).toBeLessThan(0.01);
+			}
+		});
 
-	test(`impostor-depth: a lamp shades cards as it shades their meshes on ${gpu}`, async ({
-		page,
-	}) => {
-		test.setTimeout(PAGE_MS * 3);
-		for (const lamp of ['spot', 'point'])
-			for (const view of ['level', 'climbing', 'high']) {
+	for (const lamp of ['spot', 'point'])
+		for (const view of ['level', 'climbing', 'high'])
+			test(`impostor-depth: a ${lamp} lamp shades cards as it shades their meshes at the ${view} view on ${gpu}`, async ({
+				page,
+			}) => {
+				test.setTimeout(4 * LAMP_PAGE_MS);
 				const at = `${VIEWS[view]}&lamp=${lamp}`;
-				const card = (await light(page, gpu, at)) / (await light(page, gpu, `${at}&cast=off`));
+				const card =
+					(await light(page, gpu, at, LAMP_PAGE_MS)) /
+					(await light(page, gpu, `${at}&cast=off`, LAMP_PAGE_MS));
 				const mesh =
-					(await light(page, gpu, `${at}&as=mesh`)) /
-					(await light(page, gpu, `${at}&as=mesh&cast=off`));
+					(await light(page, gpu, `${at}&as=mesh`, LAMP_PAGE_MS)) /
+					(await light(page, gpu, `${at}&as=mesh&cast=off`, LAMP_PAGE_MS));
 				console.log(
 					`DEPTH ${gpu} ${lamp} ${view}: light with casts, card ${card.toFixed(3)}, mesh ${mesh.toFixed(3)}`,
 				);
 				expect.soft(Math.abs(card - mesh), `${lamp} ${view}`).toBeLessThan(0.05);
-			}
-	});
+			});
 }
 
 /** The longest that one flat-path page may take to draw, for a slow software GPU. */

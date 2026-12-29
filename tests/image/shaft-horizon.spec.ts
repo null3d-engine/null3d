@@ -18,7 +18,7 @@ interface Frame {
 }
 
 /** The longest that one page may take to draw its image, for a slow software GPU. */
-const PAGE_MS = 180_000;
+const PAGE_MS = 40_000;
 /** The volumetric fog's strengths that the test draws. */
 const STRENGTHS = [1, 3, 6];
 /** Each light, with the exposure in thousandths that keeps its strongest fog below white. */
@@ -63,18 +63,21 @@ async function draw(page: Page, gpu: string, query: string): Promise<Frame> {
 }
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'])
-	for (const { light, exposure } of LIGHTS)
+	for (const { light, exposure } of LIGHTS) {
+		const at = (page: Page, strength: number, more = '') =>
+			draw(page, gpu, `light=${light}&exposure=${exposure}&strength=${strength * 10}${more}`);
+
 		test(`the fog's light meets at the horizon of a sea under a low ${light} on ${gpu}`, async ({
 			page,
 		}) => {
-			test.setTimeout((STRENGTHS.length + 2) * PAGE_MS);
-			const at = (strength: number, more = '') =>
-				draw(page, gpu, `light=${light}&exposure=${exposure}&strength=${strength * 10}${more}`);
-			const dark = await at(0);
+			// The dark view, the three strengths and four views of the background's share: eight
+			// page loads, each waiting at most PAGE_MS.
+			test.setTimeout((1 + STRENGTHS.length + 4) * PAGE_MS);
+			const dark = await at(page, 0);
 			test.skip(!dark.hdr, 'this GPU path draws no volumetric fog');
 			const added = (frame: Frame, offset: number) => row(frame, offset) - row(dark, offset);
 			for (const strength of STRENGTHS) {
-				const frame = await at(strength);
+				const frame = await at(page, strength);
 				const sky = added(frame, SKY_ROW);
 				const sea = added(frame, SEA_ROW);
 				console.log(
@@ -84,15 +87,16 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 				expect(Math.abs(sky / sea - 1)).toBeLessThan(APART);
 			}
 			// A sky that takes no fog keeps the light of the grid alone, far below the sea's.
-			const bare = await at(3, '&background=0');
-			const plain = await at(0, '&background=0');
+			const bare = await at(page, 3, '&background=0');
+			const plain = await at(page, 0, '&background=0');
 			const kept = row(bare, SKY_ROW) - row(plain, SKY_ROW);
 			// The grid's light is the same with and without the background's share.
-			const bareAtOne = await at(1, '&background=0');
+			const bareAtOne = await at(page, 1, '&background=0');
 			const near = row(bareAtOne, HIGH_ROW) - row(plain, HIGH_ROW);
-			const high = added(await at(1), HIGH_ROW) - near;
+			const high = added(await at(page, 1), HIGH_ROW) - near;
 			const change = high / (row(dark, HIGH_ROW) + near);
 			console.log(`SHAFTHORIZON ${light} ${gpu} high sky changes by ${change.toFixed(4)}`);
 			expect(Math.abs(change)).toBeLessThan(HIGH_CHANGE);
 			expect(kept).toBeLessThan(0.4 * (row(bare, SEA_ROW) - row(plain, SEA_ROW)));
 		});
+	}

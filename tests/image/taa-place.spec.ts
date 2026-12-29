@@ -21,7 +21,8 @@ interface Places {
 	change: number;
 }
 
-const PAGE_MS = 240_000;
+/** The longest that one page may take to draw its image. */
+const PAGE_MS = 150_000;
 
 async function places(
 	page: import('@playwright/test').Page,
@@ -53,7 +54,8 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		['that move by themselves', 'move=object'],
 	] as const)
 		test(`smoothing keeps lines at their places ${name} on ${gpu}`, async ({ page }, testInfo) => {
-			test.setTimeout(2 * PAGE_MS + 30_000);
+			// Two page loads, each waiting at most PAGE_MS.
+			test.setTimeout(2 * PAGE_MS);
 			const held = testInfo.project.name.includes('swiftshader');
 			const plain = await places(page, gpu, `${query.replace(/&(phone|blur)/, '')}&taa=0`, held);
 			const smooth = await places(page, gpu, query, held);
