@@ -13,6 +13,7 @@ import {
 	type PointLight,
 	quat,
 	type SketchContext,
+	type StandardValues,
 	type Texture,
 } from '@null3d/engine';
 import { type GroundMaps, type GroundPicture, groundPicture } from '@null3d/engine/ground';
@@ -2558,6 +2559,7 @@ function createSquare(
 				computeNormals: true,
 			}),
 			{
+				// The fan is the paving motif, so its map stays on the plaza's grid without hex tiling.
 				material: () => materials.standard({ map: fanMap(ctx), roughness: 0.82, metalness: 0 }),
 				castShadows: false,
 				receiveShadows: true,
@@ -4055,6 +4057,22 @@ export function holeOnTop(stations: readonly (readonly [number, number, number])
 }
 
 /**
+ * Keeps a tiled standard material's hex tiling on by default and turns it off at the lowest quality
+ * tier or while the frame-budget governor has entered its lowest tier. The material must already
+ * ask for hex tiling; this only relays quality changes.
+ */
+export function hexByQuality(
+	ctx: Pick<SketchContext, 'quality'>,
+	material: Material<StandardValues>,
+): Material<StandardValues> {
+	const apply = (preset: string, lowest: boolean) =>
+		material.set({ hexTiling: preset !== 'low' && !lowest });
+	apply(ctx.quality.preset, ctx.quality.governor.lowest);
+	ctx.quality.onChange((now) => apply(now.preset, now.governor.lowest));
+	return material;
+}
+
+/**
  * The golf course. Dark rough lies on the ground, with the land's own trees in belts on it, and over it
  * each fairway winds as a ribbon with crisp edges and mown bands, ending at a round green with its
  * flag. Kidney bunkers with raised grass lips lie along the fairways and around the greens.
@@ -4230,11 +4248,15 @@ function createGolf(ctx: SketchContext, surfaces: Surfaces): void {
 	}
 	const material = shared(() => materials.standard({ vertexColors: true, roughness: 0.95 }));
 	const grain = shared(() =>
-		materials.standard({
-			map: grainMap(ctx, 61, 190),
-			vertexColors: true,
-			roughness: 0.95,
-		}),
+		hexByQuality(
+			ctx,
+			materials.standard({
+				map: grainMap(ctx, 61, 190),
+				vertexColors: true,
+				roughness: 0.95,
+				hexTiling: true,
+			}),
+		),
 	);
 	surfaces.once(() => finish(onGroundUvs(b, TURF_GRAIN_TILE)), {
 		material: grain,
@@ -5610,47 +5632,67 @@ export function createTown(ctx: SketchContext, options: TownOptions): Town {
 		},
 		later: (...dressing) => waiting.push(dressing),
 		plaster: shared(() =>
-			materials.standard({
-				map: plasterMap(ctx),
-				vertexColors: true,
-				roughness: 1,
-				specularIntensity: 0.2,
-			}),
+			hexByQuality(
+				ctx,
+				materials.standard({
+					map: plasterMap(ctx),
+					vertexColors: true,
+					roughness: 1,
+					specularIntensity: 0.2,
+					hexTiling: true,
+				}),
+			),
 		),
 		rubble: shared(() =>
-			materials.standard({
-				map: rubbleMap(ctx),
-				vertexColors: true,
-				roughness: 1,
-				specularIntensity: 0.15,
-				uvTransform: { repeat: [0.6, 0.6] },
-			}),
+			hexByQuality(
+				ctx,
+				materials.standard({
+					map: rubbleMap(ctx),
+					vertexColors: true,
+					roughness: 1,
+					specularIntensity: 0.15,
+					uvTransform: { repeat: [0.6, 0.6] },
+					hexTiling: true,
+				}),
+			),
 		),
 		ashlar: shared(() =>
-			materials.standard({
-				map: ashlarMap(ctx),
-				vertexColors: true,
-				roughness: 0.9,
-				uvTransform: { repeat: [0.42, 0.42] },
-			}),
+			hexByQuality(
+				ctx,
+				materials.standard({
+					map: ashlarMap(ctx),
+					vertexColors: true,
+					roughness: 0.9,
+					uvTransform: { repeat: [0.42, 0.42] },
+					hexTiling: true,
+				}),
+			),
 		),
 		tile: shared(() =>
-			materials.standard({
-				map: tileMap(ctx),
-				vertexColors: true,
-				roughness: 0.8,
-				uvTransform: { repeat: [0.5, 0.5] },
-			}),
+			hexByQuality(
+				ctx,
+				materials.standard({
+					map: tileMap(ctx),
+					vertexColors: true,
+					roughness: 0.8,
+					uvTransform: { repeat: [0.5, 0.5] },
+					hexTiling: true,
+				}),
+			),
 		),
 	};
 	const roads = roadMesh();
 	const roadGrain = shared(() =>
-		materials.standard({
-			map: roadGrainMap(ctx),
-			vertexColors: true,
-			roughness: 1,
-			specularIntensity: 0.12,
-		}),
+		hexByQuality(
+			ctx,
+			materials.standard({
+				map: roadGrainMap(ctx),
+				vertexColors: true,
+				roughness: 1,
+				specularIntensity: 0.12,
+				hexTiling: true,
+			}),
+		),
 	);
 	const onGround = { unwrapped: ROAD_GRAIN_TILE } as const;
 	const plainRoad = shared(() =>

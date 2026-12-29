@@ -61,9 +61,10 @@ A scene uses every row whose subject it contains. The linked guide gives the det
 | Haze and height fog | Every outdoor scene, for distance and scale | [Fog](aaa-light.md#fog-and-haze) | Built: `scene.setFog` |
 | Volumetric light and sun shafts | Trees, windows, lamps and mist | [Volumetric lighting](aaa-light.md#volumetric-lighting) | Built: `volumetric` in the fog |
 | Marched clouds | Scenes with open sky | [Sky](aaa-light.md#sky-night-and-weather) | Built: `clouds` in the atmosphere |
-| Cloud shadows on land and water | Wide land and sea | [Sky](aaa-light.md#sky-night-and-weather) | Built: `scene.setCloudShadows`. The fog takes one mean shade, with no rays between the clouds |
+| Cloud shadows on land and water | Wide land and sea | [Sky](aaa-light.md#sky-night-and-weather) | Built: `scene.setCloudShadows`. The lit fog reads the cloud shadow map at each cell, so rays between clouds show in the haze; hills past the cascades do not shade it yet |
 | Screen-space and planar reflections | Water, wet stone and polished floors | [Reflections](aaa-light.md#reflections) | Built: `ssr`, and a reflection pass. The water makes its own |
 | Full material maps | Every surface near the camera | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: the maps of `materials.standard` |
+| Hex tiling | Ground, plaster and long walls whose map repeats | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: `hexTiling` on `materials.standard` |
 | Terrain layers with normal and roughness | Every terrain | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: `terrainMaps` and `maps` |
 | Anisotropic filtering | Ground, walls and roofs seen at an angle | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: `anisotropy` on each load |
 | Close detail, and large color changes that hide repeats | Ground, cliffs and long walls | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Partly: `farTile`, `hideRepeat` and `variation` on terrain. Other materials need a surface function |
@@ -77,7 +78,7 @@ A scene uses every row whose subject it contains. The linked guide gives the det
 | Wind in plants | Every plant | [Plants](aaa-worlds.md#plants) | Built: `createWind` |
 | Levels of detail and impostors | Every large scene | [Geometry](aaa-worlds.md#geometry-and-detail) | Built: `mesh.setLevels` and `createImpostors` |
 | Objects blended into the ground | Rocks, walls and roots | [Terrain](aaa-worlds.md#terrain-and-contact-with-the-ground) | Built: `groundPicture` and `groundedMaterial` |
-| Water with depth color, foam and refraction | Sea, rivers and pools | [Water](aaa-worlds.md#water) | Built: `createWater` and `createOcean`. Shore waves and wakes are not in the engine |
+| Water with depth color, foam and refraction | Sea, rivers and pools | [Water](aaa-worlds.md#water) | Built: `createWater`, `createOcean`, the state grid for wakes and drifting foam, and the sea's `shore` for breakers and the wash on the sand |
 | Particles for spray, dust and leaves | Falls, fire, dry ground and trees | [Particles](aaa-worlds.md#particles-and-effects) | Built: `createParticles`. Scene lights and shadows do not reach them |
 | Leaves that settle, float and blow away | Gardens, streams and yards | [Particles](aaa-worlds.md#particles-and-effects) | Built: `createLeaves`, with `laid` for leaves that you place |
 | Cloth, ropes and flags | Towns, ships and clothes | [Cloth](aaa-worlds.md#cloth-ropes-and-breaking-things) | Built: `createCloth` |
@@ -101,7 +102,7 @@ This list joins the four guides' own lists. The order weighs what a viewer sees 
 | 2 | [Lit and shadowed particles](aaa-worlds.md#particles-and-effects) | Mist glows in sun and darkens in shade |
 | 3 | [Decals that change one property](aaa-surfaces.md#decals) | Stains sink into the surface and do not cover it |
 | 4 | [Leaf cover kept in small mips](aaa-image.md#clean-edges-upscaling-and-noise) | Far trees stay full |
-| 5 | [Shore waves and wakes](aaa-worlds.md#water) | Water answers to the shore and to the things in it |
+| 5 | [Shore waves and wash](aaa-worlds.md#water) | Waves slow, stand up and break on the sand, and the wash dries on it |
 | 6 | [Fog that takes the sky's color, local mist, and rays between the clouds](aaa-light.md#fog-and-haze) | The hard line where the sea meets the sky goes away, and the haze shows sun and shade |
 | 7 | [Shadows past the last cascade](aaa-light.md#sun-and-lamp-shadows) | Far hills get shape, and valleys go dark at sunset |
 

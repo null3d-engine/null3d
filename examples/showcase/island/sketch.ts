@@ -41,6 +41,7 @@ import { BIRD_COUNT, createBirds, ROOST_LAMPS } from './birds';
 import { createBounce } from './bounce';
 import { createIslandCloth } from './cloth';
 import { wrongFiles } from './files';
+import { HARBOUR_BOAT_FOAM, HARBOUR_BOAT_RADIUS, harbourBoatMoorings } from './harbour-state';
 import { GOLF, SEA_LEVEL } from './island';
 import { createLand } from './land';
 import { LIFE_MODEL, loadLifeModels, plantFiles } from './models';
@@ -51,7 +52,7 @@ import { type RoadPoint, SPINE } from './routes';
 import { createSea } from './sea';
 import { SHADOW_DISTANCE, SHADOW_REACH } from './shadow';
 import { createIslandSound } from './sound';
-import { createTown, TOWN_FILES, type TownNight } from './town';
+import { createTown, mooringSpots, TOWN_FILES, type TownNight } from './town';
 import { createPlaceholderModels, createTraffic, type TrafficOptions } from './traffic';
 import { CASTER_LAYER, createIslandWind, createTrees } from './trees';
 
@@ -574,7 +575,7 @@ export function createIslandStage(
 		// dusk, and would cover the last light over the sea.
 		// At noon it would gray the blue sky and the clouds that stand in it.
 		haze: { Dawn: 0.7, Midday: 0.35, Golden: 0.35, Dusk: 0.03 },
-		fogTint: [0.62, 0.88, 1.3],
+		skyFog: true,
 		volumetric: {
 			// The stage reads this with each write of the look, so it follows the eased hour.
 			get intensity() {
@@ -838,7 +839,16 @@ export default defineSketch(
 		routePosition(routeTimeline(ROUTE), routeStart(params), first);
 		land.update(first);
 		ctx.engine.settleAfter(land.ready);
-		const sea = createSea(ctx, camera);
+		// `?harbour-state=off` leaves the harbour's state grid out, for a cost run or a look comparison.
+		const sea = createSea(ctx, camera, params.get('harbour-state') !== 'off');
+		const boatMoorings = harbourBoatMoorings(mooringSpots());
+		const boatPush = {
+			x: 0,
+			z: 0,
+			radius: HARBOUR_BOAT_RADIUS,
+			strength: 0.3,
+			foam: HARBOUR_BOAT_FOAM,
+		};
 		let night: TownNight | undefined;
 		// `?pool=N` sets how many lights follow the view, so a cost run compares counts.
 		const askedPool = params.get('pool');
@@ -1010,6 +1020,15 @@ export default defineSketch(
 				night?.update(eye, Math.max(stage.lamps, LAMPS_AT_DAWN * dawn), stage.hours);
 				land.update(eye);
 				town.update(t);
+				if (sea.state) {
+					for (let k = 0; k < boatMoorings.length; k++) {
+						const mooring = boatMoorings[k] as readonly [number, number, number];
+						boatPush.x = mooring[0];
+						boatPush.z = mooring[1];
+						boatPush.strength = 0.28 + 0.12 * Math.sin(t * 1.3 + k);
+						sea.state.push(boatPush);
+					}
+				}
 				sea.update();
 				traffic?.update(film.clock);
 				birds.update();

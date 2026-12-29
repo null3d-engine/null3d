@@ -8,7 +8,7 @@
 // keys' clouds, and ?mode=own those of layers that the scene names, under a background of one color.
 // ?shade=off draws the same scene without them. ?x= moves the camera. ?distance= sets how far the
 // shadows reach, ?soft gives the sun a width, so its own shadows get soft edges, and ?sun= sets the
-// sun's height in degrees. ?fog= adds volumetric fog of that density, which takes the clouds' mean shade.
+// sun's height in degrees. ?fog= adds volumetric fog of that density, which takes the clouds' shade at each place.
 // ?overcast closes the layer and lights the scene with the sky's own light, so the wall under it casts
 // hardly a shadow.
 // ?clear takes every cloud out of the layer, so its shadows leave the scene as it is.

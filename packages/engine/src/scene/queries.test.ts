@@ -468,6 +468,22 @@ describe('batches of rays', () => {
 	});
 });
 
+describe('the part that a ray hit', () => {
+	test('raycastBatch gives the place of the hit part in a batch of a model', () => {
+		const { scene, script } = fakeCore();
+		// A model of two meshes makes one batch of two core batches that share their rows.
+		const model = new InstanceBatch(scene, 5, 4, NO_ROW_VALUES, [6]);
+		(scene as unknown as { rememberBatch(batch: InstanceBatch): void }).rememberBatch(model);
+		script([{ batch: 6, row: 3, distance: 1 }, { batch: 5, row: 2, distance: 1 }, null]);
+		const parts = new Int32Array(3);
+		scene.raycastBatch(new Float64Array(18).fill(1), undefined, {
+			distances: new Float32Array(3),
+			parts,
+		});
+		expect([...parts]).toEqual([1, 0, -1]);
+	});
+});
+
 describe('overlap queries', () => {
 	test('overlapSphere and overlapBox write their volume and list the objects found', () => {
 		const { scene, box, paint, calls, script } = fakeCore();

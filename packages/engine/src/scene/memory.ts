@@ -12,7 +12,7 @@
 import { DEV } from '../errors/checks';
 import { coreFailure } from '../errors/core-failure';
 import { EngineError } from '../errors/engine-error';
-import { CALL_VALUE_COUNT } from '../generated/core';
+import { CALL_VALUE_COUNT, FOG_VOLUME_VALUE_COUNT } from '../generated/core';
 import type { CoreGlue } from '../shared/core';
 import type { LeftOutPart } from '../shared/left-out';
 import {
@@ -44,6 +44,7 @@ export class CoreMemory extends MemoryViews implements ViewHolder {
 	private worldMatrixView: Float64Array | undefined;
 	/** The core's block of numbers for the next setter call, made again when the memory grows. */
 	private callValuesView: Float64Array | undefined;
+	private fogVolumesView: Float32Array | undefined;
 	/** The core's count of moves of viewed arrays, made again when the memory grows. */
 	private movedView: Uint32Array | undefined;
 	/** The count of moves that the current views were made at. */
@@ -114,6 +115,7 @@ export class CoreMemory extends MemoryViews implements ViewHolder {
 	dropViews(): void {
 		this.worldMatrixView = undefined;
 		this.callValuesView = undefined;
+		this.fogVolumesView = undefined;
 		this.movedView = undefined;
 		this.glue.dropMemoryViews?.();
 	}
@@ -174,6 +176,13 @@ export class CoreMemory extends MemoryViews implements ViewHolder {
 		this.grown();
 		this.callValuesView ??= this.f64(this.glue.callValues(), CALL_VALUE_COUNT);
 		return this.callValuesView;
+	}
+
+	/** The block of the local fog volumes, which `setFog` writes before it calls `setFogVolumes`. */
+	fogVolumeValues(): Float32Array {
+		this.grown();
+		this.fogVolumesView ??= this.f32(this.glue.fogVolumeValues(), FOG_VOLUME_VALUE_COUNT);
+		return this.fogVolumesView;
 	}
 
 	/**

@@ -133,12 +133,14 @@ describe('the water’s waves', () => {
 	it('reads the foam map’s other channels only where the map says that they hold white water', () => {
 		// A gray picture carries the same value in each channel, so its green must not close the foam.
 		const surface = wgslFunction(read('water.wgsl'), 'surface');
-		const [before, after] = surface.split('if material.foamSolid > 0.0 {');
+		const [before, after] = surface.split('if foam_solid() > 0.0 {');
 		expect(before).not.toMatch(/marks\.[gb]/);
 		// The default share needs a current, and a share that the page gives does not.
 		expect(after).toContain('comes = mix(runs, 1.0, marks.g / max(marked, 1e-4));');
 		expect(after).toMatch(/let runs = smoothstep\([^)]*current\.z \* share\);/);
-		expect(read('water.ts')).toContain('foamSolid: foam?.solid ? 1 : 0,');
+		expect(read('water.ts')).toContain(
+			'(foam?.solid ? 256 : 0) + (bedFromShape ? 512 : 0) + (wind ? 1 << 18 : 0)',
+		);
 	});
 
 	it('hands the mirror the slope that a pixel cannot resolve, so the image scatters by it', () => {
@@ -404,23 +406,28 @@ describe('the water’s wind', () => {
 
 	it('reads the air only for a surface that names a field', () => {
 		const shader = read('water.wgsl');
-		expect(shader).toContain('material.windStrength > 0.0');
+		// A field without a grid still drives the surface, so the gate is the field's flag and
+		// not the grid box's width.
+		expect(shader).toContain('wind_field() > 0.0');
+		expect(shader).not.toContain('material.windBox > 0.0');
 		expect(shader).toContain('wind_sample(');
+		// The field's flag is set whenever the surface names a field, whatever the box's width.
+		expect(read('water.ts')).toContain('(wind ? 1 << 18 : 0)');
 	});
 });
 
 describe('the water’s wind ripple', () => {
 	it('stays off unless a surface asks for it', () => {
 		// The default is none, so a surface that names no ripple keeps the waves that it had.
-		expect(read('water.ts')).toContain('windRipple: options.windRipple ?? 0');
-		expect(read('water.wgsl')).toContain('windRipple: f32');
+		expect(read('water.ts')).toContain('const windRipple = rippleSlope(options.windRipple ?? 0);');
+		expect(read('water.wgsl')).toContain('windRain: f32');
 	});
 
 	it('turns the surface’s slope with the air when a surface asks for it', () => {
 		const surface = wgslFunction(read('water.wgsl'), 'surface');
 		// The crests join the waves' slope, so the reflection and the shading follow them.
-		expect(surface).toContain('material.windRipple > 0.0');
-		expect(surface).toContain('material.windStrength > 0.0');
+		expect(surface).toContain('wind_ripple() > 0.0');
+		expect(surface).toContain('wind_field() > 0.0');
 		expect(surface).toContain('slope += (heading * cos(along)');
 	});
 });
@@ -446,7 +453,7 @@ describe('the water’s tint', () => {
 		expect(start).toBeGreaterThanOrEqual(0);
 		const depth = surface.slice(start, surface.indexOf(');', start));
 		expect(depth).toContain('input.vertexColor.a');
-		expect(depth).toContain('material.bedFromShape');
+		expect(depth).toContain('bed_from_shape()');
 		expect(surface).toContain('s.transmissionColor = s.baseColor * exp(-material.absorption');
 		expect(surface).toContain('s.transmission = 1.0 - 0.9 * foam;');
 	});

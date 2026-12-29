@@ -140,8 +140,8 @@ export interface RaycastBatchHits {
 	/** The row of a batch that each ray hit, or -1. */
 	instances?: Int32Array;
 	/**
-	 * The part of a batch that each ray hit, as an index into its `uses.meshes` and
-	 * `uses.materials`, or 0 for a batch with one part and -1 for an object.
+	 * The part of a batch that each ray hit: its place among the meshes and materials that the
+	 * batch draws, 0 for a batch with one part. It is -1 for an object and for a miss.
 	 */
 	parts?: Int32Array;
 	/** Each hit's point in world space, three numbers per ray. */
