@@ -6,7 +6,7 @@ summary: "createWater: a river and a lake from one shape, with waves that the cu
 
 # Water (@null3d/water)
 
-![A river with boulders running down a grassy valley under a hazy sky.](../images/api/water/water-demo.webp)
+![A clear river with boulders, reeds and trees on its banks, running down a wooded valley.](../images/api/water/water-demo.webp)
 
 The water demo.
 
@@ -506,7 +506,7 @@ a layer that the water's `layers` option leaves out, so the reflection pass skip
 
 ## The ocean
 
-![An open sea with long swells under a cloudy evening sky.](../images/api/water/ocean.webp)
+![A wooden sailing boat on an open sea with steep waves, under a cloudy evening sky.](../images/api/water/ocean.webp)
 
 The water add-on fills the sea's heights with compute passes every frame.
 

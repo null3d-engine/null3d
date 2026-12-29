@@ -46,7 +46,8 @@ fn wave_glow(height: f32, slope: vec2f, view: vec3f, sun: vec3f) -> f32 {
     // The surface's slope along the sun's way: above zero on the side that turns away from the sun.
     let away = smoothstep(-0.05, 0.4, dot(slope, ahead));
     let top = smoothstep(-0.15, 0.9, height / max(material.foam, 0.05));
-    return toward * away * top * top * level;
+    // The light goes evenly as the sun touches the horizon.
+    return toward * away * top * top * level * smoothstep(0.0, 0.03, sun.y);
 }
 
 /// The meters that a band's tile covers.

@@ -2783,6 +2783,8 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			)(random),
 			// Nothing has fallen: a level face stays bare.
 			new Inputs().setF(0, [0, 1, 0, 0]).setF(1, [3, 1, 4, 1]),
+			// The first flakes barely show, in a crack too.
+			new Inputs().setF(0, [0, 1, 0, 0.004]).setF(1, [3, 1, 4, 1]),
 			// A thin fall holds on a level face, and a full one leaves a wall and an underside bare.
 			new Inputs().setF(0, [0, 1, 0, 0.3]).setF(1, [3, 1, 4, 0.5]),
 			new Inputs().setF(0, [1, 0, 0, 1]).setF(1, [3, 1, 4, 0.5]),
@@ -2795,7 +2797,7 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			const edge = 0.65 * value(scale(place, 0.9), 3) + 0.35 * value(scale(place, 3.7), 3);
 			const steepest = mix(0.97, 0.24, saturate(amount));
 			const held = up + 0.24 * (edge - 0.5) + 0.2 * (saturate(i.f(1)[3]) - 0.5);
-			return scalar(smooth(steepest, steepest + 0.14, held));
+			return scalar(smooth(steepest, steepest + 0.14, held) * smooth(0, 0.1, amount));
 		},
 		tolerance: 1e-3,
 	},

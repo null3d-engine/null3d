@@ -29,9 +29,9 @@ The animation calls are in [animation.ts](https://github.com/null3d-engine/null3
 
 `assets.loadGltf` reads a model's skins, its clips and its morph targets. Each copy that `scene.instantiate` makes gets an animator on its group, which plays the model's clips. `prefab.clips` lists their names. The [character demo](https://github.com/null3d-engine/null3d/tree/main/examples/character) blends a character's clips by its speed, and swings its sword on an upper-body layer. The loader's animation code is in [gltf-animation.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/gltf-animation.ts).
 
-![A cartoon knight with a round shield stands on a cobbled courtyard.](../images/api/animation/character.webp)
+![A cartoon knight with a round shield walks in a snowy yard and leaves footprints.](../images/api/animation/character.webp)
 
-The animated characters demo: a knight with a round shield stands on a cobbled courtyard.
+The animated characters demo: a knight walks in a snowy yard, and its steps leave prints.
 
 ```ts
 const knight = await assets.loadGltf('/models/knight.glb');
@@ -540,7 +540,7 @@ Its skinning work also stays, because the vertex shader of each pass that draws 
 
 A morph target is another shape of a mesh, such as a smile or a blink. Each object of a mesh with targets blends them in by its own weights. A weight of 0 leaves a target out, 1 adds all of it, and other numbers scale it. The [morph targets demo](https://github.com/null3d-engine/null3d/tree/main/examples/morph-flowers) opens a bed of tulips in a wave.
 
-![A bed of tulips, some open and some closed, in morning sun.](../images/api/animation/morph-tulips.webp)
+![A raised bed of tulips, some open and some closed, in a garden in the morning sun.](../images/api/animation/morph-tulips.webp)
 
 One morph target per tulip head. The targets are made in code, not loaded from a file.
 

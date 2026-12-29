@@ -587,7 +587,7 @@ The box follows the camera, so update the material's `origin` values in each fra
 
 A vertex offset that reads the field orders the pass before every pass that draws the material. The shadows and the motion vectors therefore move with the plant.
 
-Trees and plants sway through such a material. The [forest demo](https://github.com/null3d-engine/null3d/tree/main/examples/forest) draws the bark of its trees made in code with one custom material, and their leaf cards with a standard material. The bark's vertex offset samples this field's block at each vertex, as the example above does. Its sway fades to nothing at the material's `swayDistance`. So a tree past it stands still, and its far shadow cascades keep their layers.
+Trees and plants sway through such a material. The [forest demo](https://github.com/null3d-engine/null3d/tree/main/examples/forest) draws the bark and the leaves of its trees with one custom material. Its vertex offset samples this field's block at each copy's root, as the example above does. Its sway fades to nothing at the material's `swayDistance`. So a tree past it stands still, and its far shadow cascades keep their layers.
 
 Nearer plants sway, but by little between two frames. `field.pace(spring, damping, out)` writes the most that the air may do now at any place: its top speed, then how fast it may change in a second. `spring` and `damping` are those of the plant's own swing after a long gust, and a `spring` of 0 leaves the swing out. Turn the two numbers into the most that a tip moves in a second, and give that to the material in each frame. For the material above, whose tips lean by 0.08 meters for each meter a second of air:
 
@@ -641,7 +641,7 @@ Where the page shares its memory, the worker writes the answer in place; otherwi
 - [Materials](materials.md): a custom material's vertex offset reads the field.
 - [Add-on feature descriptions](features.md): the feature that declares the field's work.
 - [Quality API](quality.md): the presets that set the field's grid and steps.
-- [Plants in the field](https://github.com/null3d-engine/null3d/tree/main/examples/vegetation-wind): a grove of oaks, birches and firs that sway in the field. The plant material lives in the shared helper [`examples/lib/sway.ts`](https://github.com/null3d-engine/null3d/blob/main/examples/lib/sway.ts), which the sketch imports.
+- [Plants in the field](https://github.com/null3d-engine/null3d/tree/main/examples/vegetation-wind): a grove of oaks, birches and beeches that sway in the field. The plant material lives in the shared helper [`examples/lib/sway.ts`](https://github.com/null3d-engine/null3d/blob/main/examples/lib/sway.ts), which the sketch imports.
 
 ## API reference
 

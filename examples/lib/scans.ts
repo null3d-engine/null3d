@@ -215,6 +215,8 @@ export interface ScanSurface {
 	};
 	/** False for a mesh whose vertex colors hold something else than a tone. */
 	readonly vertexColors?: boolean;
+	/** The share of the scene's environment light that the surface takes. The default is 1. */
+	readonly envIntensity?: number;
 	/** True draws both faces. */
 	readonly doubleSided?: boolean;
 }
@@ -236,6 +238,7 @@ export function scanSurface(
 		roughness: look.roughness ?? 1,
 		vertexColors: look.vertexColors ?? true,
 		doubleSided: look.doubleSided ?? false,
+		...(look.envIntensity !== undefined && { envIntensity: look.envIntensity }),
 		uniforms: {
 			mean: [...scan.mean],
 			repeats: 1 / (look.tile ?? scan.tile),

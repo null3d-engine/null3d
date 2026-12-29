@@ -5,7 +5,7 @@
 import { defineSketch, timeOfDay } from '@null3d/engine';
 import { createOcean } from '@null3d/water';
 import { addressFlight } from '../lib/cinematic';
-import { interact } from '../lib/interact';
+import { grounded, interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
 import { createBoat } from './boat';
 
@@ -52,7 +52,7 @@ export default defineSketch(async (ctx) => {
 		target,
 	});
 	scene.setActiveCamera(camera);
-	const view = interact(ctx, camera, { target });
+	const view = interact(ctx, camera, { target, minDistance: 6, ...grounded(120) });
 	const ocean = createOcean(ctx, {
 		camera,
 		// A fresh evening breeze: a long swell, steep wind waves, and chop that breaks into foam.
@@ -69,8 +69,6 @@ export default defineSketch(async (ctx) => {
 	const boat = createBoat(ctx, ocean, 0.9);
 	return {
 		onUpdate(dt) {
-			ocean.update();
-			boat.update(dt);
 			const angle = STILL ? 1.57 : START + time.now * 0.045;
 			if (flight) flight(time.now, camera);
 			else if (!view.userCamera) {
@@ -79,6 +77,8 @@ export default defineSketch(async (ctx) => {
 				camera.lookAt(...target);
 			}
 			view.update(dt);
+			ocean.update();
+			boat.update(dt);
 		},
 	};
 });

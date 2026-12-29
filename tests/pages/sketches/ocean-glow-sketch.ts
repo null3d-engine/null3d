@@ -1,17 +1,20 @@
 // A steep open sea at a low sun, seen from a boat's height. `?glow=` sets how strongly the sun shines
 // through the tops of the waves, and `?sun=behind` puts the sun behind the eye, where no wave stands
-// between the two. A plain sky color stands behind the sea, so only the waves can change a picture.
+// between the two, and `?sun=setting` puts it ahead at the horizon. A plain sky color stands behind the sea, so only the waves can change a picture.
 import { defineSketch } from '@null3d/engine';
 import { createOcean } from '@null3d/water';
 
 const params = new URL(import.meta.url).searchParams;
+
+/** The sun touches the horizon. */
+const SETTING = params.get('sun') === 'setting';
 
 export default defineSketch((ctx) => {
 	const { scene, post } = ctx;
 	post.set({ toneMapping: 'none' });
 	scene.setBackground('#405060');
 	const ahead = params.get('sun') === 'behind' ? -1 : 1;
-	scene.createDirectionalLight({ direction: [0, -0.25, ahead], intensity: 2 });
+	scene.createDirectionalLight({ direction: [0, SETTING ? -0.002 : -0.25, ahead], intensity: 2 });
 	const camera = scene.createPerspectiveCamera({
 		fov: 40,
 		near: 0.1,

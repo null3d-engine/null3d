@@ -18,7 +18,8 @@ fn cover_share(normal: vec3f, place: vec3f, amount: f32, low: f32) -> f32 {
     let edge = 0.65 * value3(place * 0.9) + 0.35 * value3(place * 3.7);
     let steepest = mix(0.97, 0.24, clamp(amount, 0.0, 1.0));
     let held = normal.y + 0.24 * (edge - 0.5) + 0.2 * (clamp(low, 0.0, 1.0) - 0.5);
-    return smoothstep(steepest, steepest + 0.14, held);
+    // The first tenth of the fall lets the cover in evenly, so a fall that grows never jumps.
+    return smoothstep(steepest, steepest + 0.14, held) * smoothstep(0.0, 0.1, amount);
 }
 
 /// The normal of a covered point. The cover lies smoothly over the relief under it, so `relief`, the

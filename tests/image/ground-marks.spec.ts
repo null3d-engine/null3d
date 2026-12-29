@@ -1,7 +1,7 @@
 // The ground marks add-on must press each mark at its own place in the world on every GPU path: a
 // mirrored or turned map would put a print beside the foot that made it. The page shows the map from
-// above in live frames, and the spec reads the depth and the rim at places it names in meters. It needs no reference
-// picture.
+// above in live frames, and the spec reads the depth and the rim at places it names in meters. It
+// needs no reference picture.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 

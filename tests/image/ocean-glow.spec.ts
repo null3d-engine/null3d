@@ -39,8 +39,8 @@ function change(on: Buffer, off: Buffer): { gains: number; loses: number; red: n
 
 for (const gpu of ['webgpu', 'webgl2']) {
 	test(`ocean-glow: a low sun shines through the wave tops alone on ${gpu}`, async ({ page }) => {
-		// Four page loads, each waiting at most PAGE_MS.
-		test.setTimeout(4 * PAGE_MS);
+		// Six page loads, each waiting at most PAGE_MS.
+		test.setTimeout(6 * PAGE_MS);
 		const ahead = change(await pixels(page, gpu, 'glow=1'), await pixels(page, gpu, 'glow=0'));
 		const behind = change(
 			await pixels(page, gpu, 'glow=1&sun=behind'),
@@ -56,5 +56,11 @@ for (const gpu of ['webgpu', 'webgl2']) {
 		// The light is green: clear water takes the red out of it.
 		expect(ahead.red).toBeLessThan(0.6);
 		expect(behind.gains).toBe(0);
+		// The glow is gone by the time that the sun touches the horizon, so nothing jumps as it sets.
+		const setting = change(
+			await pixels(page, gpu, 'glow=1&sun=setting'),
+			await pixels(page, gpu, 'glow=0&sun=setting'),
+		);
+		expect(setting.gains).toBeLessThan(0.002);
 	});
 }

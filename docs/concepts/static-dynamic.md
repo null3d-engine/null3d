@@ -109,6 +109,6 @@ The list has a 4-byte entry for each visible object or batch row, where a full m
 - [Handles and objects](handles.md): what a setter writes to.
 - [Instances and batching](instances.md): instance batches in full.
 - [A dynamic instance batch](https://github.com/null3d-engine/null3d/tree/main/examples/instances): 100,000 columns whose heights the sketch rewrites every frame.
-- [A static batch with marked rows](https://github.com/null3d-engine/null3d/tree/main/examples/terrain): the terrain demo writes its boulders into a static batch and marks them once.
+- [A static batch with marked rows](https://github.com/null3d-engine/null3d/tree/main/examples/terrain): the terrain demo writes its boulders into static batches and marks each once.
 - [Architecture: threads and the frame](architecture.md): where in the frame the engine recomputes objects.
 - [GPU tiers and backends](backends.md): how each GPU path draws.

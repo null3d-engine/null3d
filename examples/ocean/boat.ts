@@ -328,7 +328,7 @@ export function createBoat(ctx: SketchContext, ocean: Ocean, heading: number): B
 			started = true;
 			height = lerp(height, (bow + stern + left + right) / 4, share);
 			pitch = lerp(pitch, Math.atan2(stern - bow, 6.4), share);
-			roll = lerp(roll, 0.5 * Math.atan2(right - left, 2.6) - 0.1, share);
+			roll = lerp(roll, 0.5 * Math.atan2(left - right, 2.6) - 0.1, share);
 			quat.fromEuler(turn, pitch, heading, roll, 'YXZ');
 			group.setPosition(0, height - 0.26, 0);
 			group.setRotation(turn[0], turn[1], turn[2], turn[3]);

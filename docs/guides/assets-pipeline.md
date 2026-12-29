@@ -404,7 +404,7 @@ Over the 213 models of four Kenney city kits, `--lod` gives levels to 162. The 4
 
 `assets.loadGltf` gives each mesh its levels. So every copy of the model and every instance batch of it picks its level in each frame, as [Levels of detail](../concepts/lod.md) explains. A skinned mesh draws its levels too, because the tool's levels name the mesh's own vertices and the skin moves them. A glTF reader that ignores `MSFT_lod` draws the full mesh.
 
-The [forest demo](https://github.com/null3d-engine/null3d/tree/main/examples/forest) draws 56,000 trees whose levels the engine picks in every frame. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) loads models with levels and far cards.
+The [forest demo](https://github.com/null3d-engine/null3d/tree/main/examples/forest) draws 16,000 trees whose files hold their levels, and the engine picks one for each tree in every frame. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) loads models with levels and far cards.
 
 ### Levels as separate downloads
 

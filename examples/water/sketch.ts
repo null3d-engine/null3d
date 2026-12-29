@@ -1,13 +1,15 @@
-// Water: a river that winds down a grassy valley and opens into a lake, drawn by @null3d/water. One
+// Water: a river that winds down a wooded valley and opens into a lake, drawn by @null3d/water. One
 // description gives both bodies, and the add-on draws them with waves the current carries, caustics
 // on the gravel, foam around the boulders, a mirror of the reeds and the trees, and shores that fade
-// where the bed rises to meet the surface. banks.ts stands what grows beside the water. The camera's tour drifts down the river, dips under the
-// lake, where the add-on's underwater view takes over, and circles the valley back to its start.
+// where the bed rises to meet the surface. banks.ts stands what grows beside the water. The camera's
+// tour drifts down the river, dips under the lake, where the add-on's underwater view takes over, and
+// circles the valley back to its start.
 import { defineSketch, timeOfDay } from '@null3d/engine';
 import { createUnderwater, createWater, foamMap, type WaterShape } from '@null3d/water';
 import { routePosition, routeStart, routeTimeline } from '../lib/cinematic';
-import { interact } from '../lib/interact';
+import { grounded, interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
+import { SEEN } from '../lib/wild';
 import { createBanks } from './banks';
 import {
 	FROM,
@@ -50,13 +52,14 @@ export default defineSketch(async (ctx) => {
 		fov: 48,
 		near: 0.05,
 		far: 1200,
+		layers: SEEN,
 		// The tour's first shot: the held frame shows it, and the loop starts and ends there.
 		position: [...SHOTS[0].position],
 		target: [...SHOTS[0].target],
 	});
 	scene.setActiveCamera(camera);
 	const target: [number, number, number] = [...SHOTS[0].target];
-	const view = interact(ctx, camera, { target });
+	const view = interact(ctx, camera, { target, ...grounded(60) });
 
 	const banks = await createBanks(ctx, camera);
 
@@ -82,6 +85,8 @@ export default defineSketch(async (ctx) => {
 	const water = createWater(ctx, {
 		shapes,
 		camera,
+		// The mirror leaves out the grass and the low plants, which would draw a second time unseen.
+		layers: 1,
 		ripple: 0.55,
 		waveAmplitude: 0.5,
 		// The river is clear: the gravel shows through it, and only the lake's depth turns green.

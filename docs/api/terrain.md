@@ -6,7 +6,7 @@ summary: "createTerrain: a height field drawn as a camera-centered quadtree of b
 
 # Terrain (@null3d/terrain)
 
-![A pebble beach beside a still mountain lake, wet and shining at the water's edge, with rocky hills behind it.](../images/api/terrain/terrain-demo.webp)
+![The shore of a still mountain lake with grass, birches and boulders, wet at the water's edge, with rocky hills behind it.](../images/api/terrain/terrain-demo.webp)
 
 The terrain demo.
 

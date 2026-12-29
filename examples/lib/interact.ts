@@ -225,6 +225,18 @@ export class Interaction {
  * Gives a demo's camera orbit controls that take over at the user's first gesture, and, with a
  * plane, a point that the pointer steers. Call `update(dt)` in each frame.
  */
+/**
+ * Limits for a demo that stands on level ground: the camera stays over the ground, a pan slides along
+ * it and never sinks under it, and the view stays near its subject.
+ */
+export const grounded = (maxDistance: number) =>
+	({
+		maxPolarAngle: Math.PI * 0.49,
+		screenSpacePanning: false,
+		maxDistance,
+		maxTargetRadius: maxDistance / 2,
+	}) as const;
+
 export const interact = (
 	ctx: SketchContext,
 	camera: PerspectiveCamera | OrthographicCamera,

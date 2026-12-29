@@ -244,4 +244,4 @@ The repository holds eight example add-ons. Each is a folder with its code, its 
 - [Car paint](car-paint.md): an example add-on for a metallic paint, as a worked example.
 - [In-world screens](screens.md): an example add-on that paints displays in the scene, as a worked example.
 - [Terrain blocks with their own level system](https://github.com/null3d-engine/null3d/tree/main/examples/terrain): a 1.2 km valley whose far hills draw as coarser blocks.
-- [Impostor cards as far stand-ins](https://github.com/null3d-engine/null3d/tree/main/examples/impostors): a forest whose far trees are cards from an atlas made in code.
+- [Impostor cards as far stand-ins](https://github.com/null3d-engine/null3d/tree/main/examples/impostors): a wood whose far trees are cards from pictures that a build baked.

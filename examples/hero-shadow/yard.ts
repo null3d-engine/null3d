@@ -5,10 +5,10 @@ import { createWind } from '@null3d/wind';
 import type { GroundMarks } from '../addons/ground-marks/index';
 import { Builder } from '../lib/builder';
 import { loadFlora } from '../lib/flora';
-import { loadGardenScans, loadTownScans, scanSurface } from '../lib/scans';
+import { loadTownScans, scanSurface } from '../lib/scans';
 import { softGround } from '../lib/soft-ground';
 import { createSway } from '../lib/sway';
-import { mossyStone, scatter, standReeds, standRocks } from '../lib/wild';
+import { scatter, standReeds, standRocks } from '../lib/wild';
 
 /** The color of the sand that lies on the stones. */
 const SAND = [0.46, 0.34, 0.215] as const;
@@ -24,9 +24,8 @@ export async function createYard(
 	const { scene, geometry } = ctx;
 	const wind = createWind(ctx, { camera, box: 60, air: { speed: 2.2 } });
 	const sway = createSway(ctx, { wind, swayDistance: 60 });
-	const [flora, garden, town] = await Promise.all([
+	const [flora, town] = await Promise.all([
 		loadFlora(ctx, sway, ['olive', 'juniper']),
-		loadGardenScans(ctx),
 		loadTownScans(ctx),
 	]);
 	const sand = softGround(ctx, 'sand', marks);
@@ -37,9 +36,11 @@ export async function createYard(
 		receiveShadows: true,
 	});
 
-	const stone = mossyStone(ctx, garden, {
+	const stone = scanSurface(ctx, town, 'cliff', {
 		color: [0.42, 0.31, 0.2],
-		hue: 0.25,
+		tile: 2.6,
+		relief: 1.5,
+		vertexColors: false,
 		cover: { color: SAND, amount: 0.62 },
 	});
 	const outside = (x: number, z: number) => {

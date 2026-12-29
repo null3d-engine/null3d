@@ -76,7 +76,11 @@ export default defineSketch<{ grid?: string }>(async (ctx) => {
 		target,
 		minDistance: 2,
 		maxDistance: 12,
+		// The court is open to its front alone, so the camera stays before the arches.
 		maxPolarAngle: 1.62,
+		minAzimuthAngle: -0.75,
+		maxAzimuthAngle: 0.5,
+		enablePan: false,
 	});
 	const finish = {
 		exposure: day.exposure * BRIGHT,

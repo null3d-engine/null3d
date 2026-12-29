@@ -1,4 +1,4 @@
-// The hero shadow's cost scene: the hero demo's car on the demo's yard, under the demo's low sun,
+// The hero shadow's cost scene: a car of boxes on a plain yard, under a low sun,
 // with stone blocks around the pad whose shadows come from the cascades. ?moving makes the car cross
 // the pad in every frame, so the sun's hero tile draws in every frame; without it the car stands
 // still, and the tile draws once and then rests.
@@ -9,7 +9,8 @@
 // pipelines are built, and posts 'settled'. 'hero-off' turns the hero off again.
 //
 // The sky, the environment and the post effects are left out, because they draw the same on both
-// sides and only add noise. The sun, the car, the yard and the stones are the demo's.
+// sides and only add noise. The car, the yard and the stones keep their
+// first form, so that the figures compare from run to run.
 import { defineSketch, math, timeOfDay } from '@null3d/engine';
 import { car } from './hero-cost-car';
 

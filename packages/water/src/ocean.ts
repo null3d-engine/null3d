@@ -102,8 +102,9 @@ export interface OceanOptions {
 	 */
 	readonly body?: OceanBody;
 	/**
-	 * How strongly a low sun shines through the tops of the waves, from 0 for none. At 1 the thin
-	 * crests between the eye and the sun light up green. It is 0 by default.
+	 * How strongly a low sun shines through the tops of the waves, from 0 for none. The thin crests
+	 * between the eye and the sun light up green: 0.4 suits a clear sea, and past 1 they read as
+	 * colored glass. It is 0 by default.
 	 */
 	readonly glow?: number;
 	/**

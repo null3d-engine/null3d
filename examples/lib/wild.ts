@@ -23,6 +23,13 @@ export const GROUND_LAYERS = [
 	{ tile: 1.6, roughness: 1, porosity: 0.8 },
 ] as const;
 
+/**
+ * The layer of plants that are too low and too small for a lake to show. A water's mirror draws layer 0
+ * alone, and a camera beside it draws `SEEN`.
+ */
+export const LOW_LAYER = 1 << 1;
+export const SEEN = 1 | LOW_LAYER;
+
 /** The garden's scans as a terrain's maps: moss, leaf litter, rock and gravel. */
 export const groundMaps = (scans: Scans): TerrainMaps => ({
 	color: scans.color,

@@ -1,13 +1,13 @@
-// A hero shadow: a small car drives round a sandy yard in the low evening sun. The sun's cascades
+// A hero shadow: a car drives round a sandy yard in the low evening sun. The sun's cascades
 // hold the long shadows of the boulders and the trees at a few centimeters per texel, while the
 // car's own shadow map fits it tightly and holds its shadow several times finer. The quality preset
 // chooses the tile's size, and this page may name one with `?heroTile=`. Every 3 seconds the car's
 // hero shadow turns off and on again, so the difference shows. The tires press tracks into the sand.
 import { defineSketch, math, timeOfDay } from '@null3d/engine';
 import { createGroundMarks } from '../addons/ground-marks/index';
-import { loadHatchback, TIRES } from '../lib/hatchback';
-import { interact } from '../lib/interact';
+import { grounded, interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
+import { createCar, TIRES } from './car';
 import { createYard } from './yard';
 
 /** The seconds of each half cycle of the hero's shadow turning off and on. */
@@ -21,10 +21,10 @@ const BRIGHT = 1.9;
 const RING = 6;
 const SPEED = 2.1;
 const START = 2.4;
-/** The turn of the front wheels that keeps a car this long on the ring, in radians. */
-const STEER = Math.atan(2.18 / RING);
 /** A tire's track: half its width and its depth, in meters. */
-const TRACK = { radius: 0.085, depth: 0.035 } as const;
+const TRACK = { radius: 0.09, depth: 0.032 } as const;
+/** The radii of the four tires' tracks. An axle's ends turn a little outside the car's own ring. */
+const TRACKS = TIRES.map(([along, side]) => Math.hypot(RING + side, along));
 /** The hero tile size that the image tests name (`?heroTile=`), or 0 for the preset's default. */
 const TILE = Number(new URL(import.meta.url).searchParams.get('heroTile')) as
 	| 0
@@ -67,23 +67,23 @@ export default defineSketch(async (ctx) => {
 		size: 15,
 		texels: 1024,
 		start(x, z) {
-			const out = Math.hypot(x, z) - RING;
-			const off = Math.min(Math.abs(out - 0.655), Math.abs(out + 0.655)) / TRACK.radius;
+			const out = Math.hypot(x, z);
+			if (Math.abs(out - RING) > 1.1) return 0;
+			let off = 9;
+			for (const track of TRACKS) off = Math.min(off, Math.abs(out - track) / TRACK.radius);
 			const rib = Math.abs(((Math.atan2(x, z) * RING) / 0.055) % 1) > 0.4 ? 1 : 0.6;
 			if (off < 1) return TRACK.depth * rib * math.smoothstep(1 - off, 0, 0.3);
 			return off < 1.8 ? -0.3 * TRACK.depth * math.smoothstep(1.8 - off, 0, 0.65) : 0;
 		},
 	});
-	const [car, yard] = await Promise.all([
-		loadHatchback(ctx, [0.45, 0.05, 0.03]),
-		createYard(ctx, camera, marks),
-	]);
+	const car = createCar(ctx);
+	const yard = await createYard(ctx, camera, marks);
 
 	const view = interact(ctx, camera, {
 		target: [0, 0.6, 0],
 		groundY: 0,
 		bounds: [-8, 0, -8, 8, 0, 8],
-		maxPolarAngle: Math.PI * 0.49,
+		...grounded(30),
 	});
 
 	/** Puts the car where it stands after a way along the ring, with its tires in the sand. */
@@ -92,12 +92,12 @@ export default defineSketch(async (ctx) => {
 		const [s, c] = [Math.sin(angle), Math.cos(angle)];
 		// It drives against the clock seen from above, so its nose looks along the ring.
 		car.root.setPosition(s * RING, -0.02, c * RING);
-		car.root.setRotationEuler(0, angle + Math.PI / 2, 0);
-		car.roll(way, STEER);
+		car.root.setRotationEuler(0, angle, 0);
+		car.roll(way);
 		for (let k = 0; k < TIRES.length; k++) {
-			const [, x, z] = TIRES[k] as (typeof TIRES)[number];
-			const out = RING - x;
-			marks.roll(k, s * out + c * z, c * out - s * z, TRACK);
+			const [along, side] = TIRES[k] as (typeof TIRES)[number];
+			const out = RING + side;
+			marks.roll(k, s * out + c * along, c * out - s * along, TRACK);
 		}
 		if (view.userCamera) return;
 		camera.setPosition(-s * 0.4 - c * 2.6, 1.75, -c * 0.4 + s * 2.6);
@@ -107,7 +107,7 @@ export default defineSketch(async (ctx) => {
 	// The hero shadow starts on, so the picture holds with it: the first half of each cycle draws
 	// the car's own tile, and the second half turns it back to the cascades.
 	let shown = true;
-	sun.setShadow({ hero: car.hull });
+	sun.setShadow({ hero: car.hero });
 	return {
 		onUpdate(dt) {
 			drive(time.now * SPEED);
@@ -117,7 +117,7 @@ export default defineSketch(async (ctx) => {
 			const wanted = Math.floor(time.now / CYCLE) % 2 === 0;
 			if (wanted !== shown) {
 				shown = wanted;
-				sun.setShadow({ hero: wanted ? car.hull : null });
+				sun.setShadow({ hero: wanted ? car.hero : null });
 			}
 		},
 	};

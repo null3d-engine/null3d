@@ -7,10 +7,10 @@ import type { GroundMarks } from '../addons/ground-marks/index';
 import { standPart } from '../lib/blender-models';
 import { Builder } from '../lib/builder';
 import { loadFlora } from '../lib/flora';
-import { loadGardenScans, loadTownScans, scanSurface } from '../lib/scans';
+import { loadTownScans, scanSurface } from '../lib/scans';
 import { softGround } from '../lib/soft-ground';
 import { createSway } from '../lib/sway';
-import { mossyStone, scatter, standRocks } from '../lib/wild';
+import { scatter, standRocks } from '../lib/wild';
 
 /** The snow's color, and half the side of the walls' square, in meters. */
 const SNOW = { color: [0.8, 0.85, 0.92], amount: 0.72 } as const;
@@ -60,11 +60,7 @@ export async function createYard(
 	const { scene, geometry } = ctx;
 	const wind = createWind(ctx, { camera, box: 60, air: { speed: 1.6 } });
 	const sway = createSway(ctx, { wind, swayDistance: 60 });
-	const [flora, garden, town] = await Promise.all([
-		loadFlora(ctx, sway, ['beech', 'juniper']),
-		loadGardenScans(ctx),
-		loadTownScans(ctx),
-	]);
+	const [flora, town] = await Promise.all([loadFlora(ctx, sway, ['beech']), loadTownScans(ctx)]);
 	const snow = softGround(ctx, 'snow', marks);
 	scene.createMesh({
 		mesh: geometry.plane({ width: 500, height: 500 }),
@@ -84,12 +80,20 @@ export async function createYard(
 		receiveShadows: true,
 	});
 
+	const boulder = scanSurface(ctx, town, 'cliff', {
+		color: [0.15, 0.145, 0.14],
+		tile: 2.2,
+		relief: 1.5,
+		hue: 0.2,
+		cover: SNOW,
+		vertexColors: false,
+	});
 	const outside = (x: number, z: number) =>
 		Math.max(Math.abs(x), Math.abs(z)) > HALF + 2
 			? 1 - 0.7 * math.smoothstep(Math.hypot(x, z), 20, 70)
 			: 0;
 	const lie = { from: [-70, -70], to: [70, 40], ground: () => 0 } as const;
-	standRocks(ctx, mossyStone(ctx, garden, { color: [0.15, 0.145, 0.14], cover: SNOW }), [
+	standRocks(ctx, boulder, [
 		{ x: -6.6, y: -0.2, z: -6.4, yaw: 0.7, size: 0.75, shape: 0 },
 		{ x: -5.5, y: -0.1, z: -7.2, yaw: 2.7, size: 0.4, shape: 1 },
 		{ x: 6.9, y: -0.25, z: -4.6, yaw: 4.1, size: 0.9, shape: 1 },

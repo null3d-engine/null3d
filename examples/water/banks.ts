@@ -12,6 +12,7 @@ import { createSway } from '../lib/sway';
 import {
 	GROUND_LAYERS,
 	groundMaps,
+	LOW_LAYER,
 	mossyStone,
 	scatter,
 	standReeds,
@@ -177,7 +178,7 @@ export async function createBanks(ctx: SketchContext, camera: PerspectiveCamera)
 			size: [0.6, 1.15],
 			room: 0.9,
 		}),
-		{ reach: 70 },
+		{ reach: 70, layers: LOW_LAYER },
 	);
 	flora.stand(
 		'shrub',
@@ -205,7 +206,7 @@ export async function createBanks(ctx: SketchContext, camera: PerspectiveCamera)
 			size: [0.8, 1.3],
 			room: 0.5,
 		}),
-		{ shadows: false, reach: 45 },
+		{ shadows: false, reach: 45, layers: LOW_LAYER },
 	);
 	const grass = await createGrass(ctx, {
 		height: ground,
@@ -219,6 +220,7 @@ export async function createBanks(ctx: SketchContext, camera: PerspectiveCamera)
 		drawDistance: 75,
 		shadowDistance: 25,
 	});
+	for (const batch of grass.batches) batch.setLayers(LOW_LAYER);
 	return {
 		terrain,
 		update(eye) {

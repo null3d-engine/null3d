@@ -89,7 +89,7 @@ A surface with `diffuseTransmission` lets the light that reaches its back throug
 
 For glass and water, which do, use `transmission`.
 
-![Backlit leaves and petals under a low sun, with a paper lantern.](../images/api/materials/translucency.webp)
+![Backlit leaves and petals under a low sun in a garden, with a paper lantern.](../images/api/materials/translucency.webp)
 
 Diffuse transmission.
 

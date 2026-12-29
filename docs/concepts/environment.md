@@ -286,7 +286,7 @@ With the fog's `volumetric` option, the lights light the fog itself, through the
 
 [Sky, environment and fog](../api/environment.md#volumetric-fog) lists the options.
 
-![Sun rays through a pine wood in haze, with the trunks' shadows in the fog.](../images/concepts/lighting/light-shafts.webp)
+![Sun rays through a beech wood in mist, with the trunks' shadows in the fog.](../images/concepts/lighting/light-shafts.webp)
 
 Volumetric fog takes the sun's light.
 

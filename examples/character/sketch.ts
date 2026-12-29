@@ -5,7 +5,7 @@
 // fills the print again. The pointer leads the Knight.
 import { defineSketch, math, timeOfDay, vec3 } from '@null3d/engine';
 import { createGroundMarks } from '../addons/ground-marks/index';
-import { interact } from '../lib/interact';
+import { grounded, interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
 import { sampleUrl } from '../lib/samples';
 import { createSteps, earlierWalk, GAIT } from './steps';
@@ -21,6 +21,8 @@ const TOP = 5;
 const RATE = 0.4;
 /** A led walk's speed for each meter left to walk, up to the highest speed. */
 const EAGERNESS = 1.5;
+/** The room that the Knight keeps from the middle of the yard's plinth, in meters. */
+const PLINTH = 1.35;
 /** Seconds between two sword swings. */
 const SWING_EVERY = 4;
 const SWING = '1H_Melee_Attack_Chop';
@@ -61,8 +63,8 @@ export default defineSketch(async (ctx) => {
 	const camera = scene.createPerspectiveCamera({ fov: 45, far: 900, position: [0.6, 2.2, 7.4] });
 	camera.lookAt(0, 0.7, 0);
 	scene.setActiveCamera(camera);
-	const limits = { maxPolarAngle: Math.PI * 0.48, minDistance: 3, maxDistance: 20 };
-	const lead = { groundY: 0, bounds: [-8, 0, -8, 8, 0, 8] } as const;
+	const limits = { minDistance: 3, ...grounded(20) };
+	const lead = { groundY: 0, bounds: [-5.6, 0, -5.6, 5.6, 0, 5.6] } as const;
 	const view = interact(ctx, camera, { target: [0, 0.7, 0], ...limits, ...lead });
 	const marks = createGroundMarks(ctx, {
 		size: 16,
@@ -111,6 +113,11 @@ export default defineSketch(async (ctx) => {
 					const step = (pace * dt) / left;
 					led[0] += dx * step;
 					led[2] += dz * step;
+					// The plinth in the middle turns the Knight aside.
+					const away = Math.max(Math.hypot(led[0], led[2]), 1e-3);
+					const push = Math.max(PLINTH / away, 1);
+					led[0] *= push;
+					led[2] *= push;
 				}
 			}
 			// Blend from the circle to the led walk, turning the shorter way.

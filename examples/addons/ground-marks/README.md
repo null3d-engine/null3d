@@ -22,7 +22,7 @@ marks.update(dt, ground);
 | Call | What it does |
 | --- | --- |
 | `foot(x, z, heading, shape)` | Presses one sole. `heading` is the way the toe points, as `Math.atan2(x, z)` gives it. `shape` sets its `length`, `radius` and `depth` in meters |
-| `roll(wheel, x, z, shape)` | Rolls wheel 0, 1, 2 or 3 on to a place, with the ribs of its tread. Call it in each frame in which the wheel touches the ground. A jump of more than 1 m starts a new track |
+| `roll(wheel, x, z, shape)` | Rolls wheel 0, 1, 2 or 3 on to a place, with the ribs of its tread. Call it in each frame in which the wheel touches the ground. A jump of more than 3 m in one frame starts a new track |
 | `update(dt, ground)` | Sends the marks to the GPU, and writes `square` into the ground's material |
 | `clear()` | Smooths the whole square |
 | `destroy()` | Removes the pass and its textures |
@@ -32,10 +32,11 @@ marks.update(dt, ground);
 | `center` | `[0, 0]` | The middle of the square, as x and z |
 | `size` | 12 | The side of the square, in meters. Ground outside it takes no marks |
 | `texels` | 768 | The texels along each side of the map. A foot needs a texel of about 2 cm |
-| `heal` | 0 | How much shallower a mark gets each second, in meters. At 0 the marks stay |
-| `start` | None | A function of x and z that gives the depth of the marks that lie there from the start. Below 0, it gives the height of a rim |
+| `heal` | 0 | How much shallower a mark gets each second, in meters. At 0 the marks stay. The map takes it in shares of a quarter of a millimeter, since smaller ones would round away |
+| `start` | None | A function of x and z that gives the depth of the marks that lie there from the start. Below 0, it gives the height of a rim. The add-on asks it once for each texel at the start, so return early where nothing lies |
 
-A frame takes four marks: one for each wheel, or the next four of the feet that wait. More than 16
+A frame takes four marks. Feet take the places without a rolling wheel first. While four wheels roll,
+one foot at a time borrows a place, and that wheel's next line covers the way it missed. More than 16
 waiting feet let the oldest go.
 
 ## The ground's material
@@ -88,9 +89,13 @@ sand.
 ## Cost
 
 - The pass covers the whole map, so its cost follows `texels` and not the number of marks. It runs
-  only in a frame that presses a mark and in the few after it, and in every frame while marks heal.
+  only in a frame that presses a mark and in the few after it, and while marks heal, once for each
+  quarter of a millimeter.
 - The map keeps two states of `rgba16float`. At 768 texels they take 18.9 MB on WebGPU and 14.2 MB on
   WebGL2, and at 1,024 texels 33.6 MB and 25.2 MB.
+- `start` fills one more map of the same size, 8.4 MB at 1,024 texels. The add-on frees it after the
+  first 30 drawn frames. The calls of `start` run in the sketch's thread while the page loads: about
+  a million of them at 1,024 texels.
 - The ground reads the map five times for each pixel.
 - No run on a real GPU has timed it yet.
 
@@ -100,11 +105,12 @@ sand.
   the ground's outline.
 - The square is level and lies still. A walk over a wide field needs a larger square, or a new one
   around the walker.
-- The held picture of `?hold=` draws one frame alone, so it shows the marks of `start` and the last
-  four. `time.drawn` tells the add-on which frames draw.
+- The held picture of `?hold=` draws one frame alone, so it shows the marks of `start` and the four
+  newest prints. `time.drawn` tells the add-on which frames draw.
 
 It draws the same on WebGPU, on compatibility mode and on WebGL2, where a full-screen pass takes the
-compute pass's place. `tests/image/ground-marks.spec.ts` checks the places of the marks on all three.
+compute pass's place. `tests/image/ground-marks.spec.ts` checks the places of the marks on all three,
+and `marks.test.ts` checks what the script asks the pass to press.
 
 ## Licence
 

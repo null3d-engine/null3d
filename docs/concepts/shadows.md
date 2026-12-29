@@ -534,7 +534,7 @@ const grass = materials.standard({
 
 The cascades spread their texels over the whole view, so a car, a character or a product in close-up gets shadows that are a few centimeters coarse. A hero shadow gives one object a shadow map of its own, fitted tightly to it, and surfaces near it read that map instead. Its tile comes from [`shadow_tiles.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/shadow_tiles.rs).
 
-![A red car on a launch yard at sunset, with a sharp hero shadow beside the stone blocks' cascade shadows.](../images/concepts/shadows/hero-shadow.webp)
+![An orange car on sand at sunset, with a sharp hero shadow beside the boulders' cascade shadows.](../images/concepts/shadows/hero-shadow.webp)
 
 A hero shadow beside cascade shadows.
 
@@ -655,7 +655,7 @@ WebGL2's shading language has no such read, so there it reads each texel on its 
 - [Lighting](lighting.md): how lights reach surfaces.
 - [Render graph](render-graph.md): the passes that draw each frame.
 - [Quality presets](quality-presets.md): `shadowCascades`, `shadowMapSize`, `shadowFilter`, `farCascadeInterval`, `followMovingCasters`, `shadowCascadeBlend` and their values on each preset.
-- [The hero shadow demo](https://github.com/null3d-engine/null3d/tree/main/examples/hero-shadow): a car on a launch pad whose own shadow map turns off and on every 3 seconds, beside shadows from the cascades.
+- [The hero shadow demo](https://github.com/null3d-engine/null3d/tree/main/examples/hero-shadow): a car on the sand whose own shadow map turns off and on every 3 seconds, beside shadows from the cascades.
 - [Contact shadows](https://github.com/null3d-engine/null3d/tree/main/examples/contact-shadows): the dark line where each pebble, blade and stone meets the sand.
 - [A spot light's picture, shadowed by the objects in its beam](https://github.com/null3d-engine/null3d/tree/main/examples/spot-cookies): a rose window and a lit window frame fall across a dark hall.
-- [Trees that cast and receive the sun's shadows](https://github.com/null3d-engine/null3d/tree/main/examples/forest): 56,000 trees over rolling hills, at four levels of detail.
+- [Trees that cast and receive the sun's shadows](https://github.com/null3d-engine/null3d/tree/main/examples/forest): a pine wood over rolling hills, whose shadows draw coarser levels than the camera.

@@ -27,11 +27,12 @@ The third is chosen. A mark stays without a cost, and the pass sleeps when nothi
 ## Decisions
 
 - The map holds the depth and the rim apart, so a wheel that rolls over its own rim presses it flat.
-- A mark stays in the pass's values for four drawn frames. The deeper of two marks wins, so a repeat changes nothing, and a dropped frame loses no print.
+- A footprint stays in the pass's values for four drawn frames, and a wheel's line spans its last four places. The deeper of two marks wins, so a repeat changes nothing, and a dropped frame loses no print and leaves no gap in a track.
+- The marks heal in shares of a quarter of a millimeter. The map holds half floats, whose steps near 5 cm are 0.03 mm apart. At 60 frames a second, a slow healing in each frame rounds away, and the marks stay for good.
 - `start` gives the marks that lie there when the scene opens. A held picture draws one frame alone, so it needs them too.
 - The map shades the ground and does not move it. A print is a few centimeters deep, and a low sun on its walls shows it. Moving the ground would need a mesh with vertices as close as the map's texels.
 - The cover is a library module and not a setting of the standard material. A setting would add a build of every material for a look that few scenes take, while three functions in a surface function cost only the scenes that call them.
 
 ## Data
 
-`tests/image/ground-marks.spec.ts` checks the places, the rims, the ribs, the healing and the start on all three GPU paths. The shader library test compares the cover's three functions with their TypeScript references on the same paths. The time of the pass on a real GPU is not measured.
+`tests/image/ground-marks.spec.ts` checks the places, the rims, the ribs, the healing and the start on all three GPU paths. `marks.test.ts` checks the slow healing at 30, 60 and 144 frames a second, feet and four wheels at once, and a fast wheel. The shader library test compares the cover's three functions with their TypeScript references on the same paths. The time of the pass on a real GPU is not measured.

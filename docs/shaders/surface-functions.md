@@ -746,7 +746,7 @@ struct Uniforms {
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     // The last number is how low the point lies in the surface's own relief: 0 on a ridge, 1 in a
-    // crack. An occlusion map stands in for a height map.
+    // crack. An occlusion map stands in for a height map. Give 0.5 where the surface has none.
     let lies = cover_share(input.normal, input.worldPosition, material.fallen, 1.0 - s.occlusion);
     s.baseColor = mix(s.baseColor, material.snow, lies);
     s.roughness = mix(s.roughness, 0.7, lies);

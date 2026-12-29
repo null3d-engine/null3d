@@ -427,6 +427,7 @@ export const DEMOS: readonly Demo[] = [
 			'Broad leaves and coral petals let the low sun behind them through, with the shade of the leaves in front and darker veins, and a paper lantern glows from the lamp inside it. Ferns, mossy stones and a birch wood stand round them. The pointer carries the lantern.',
 		assets:
 			"The leaves and the lantern are made in code; the garden round them is the Creek's ground and plants.",
+		leaveOut: ['area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 2,
 		timeoutSeconds: 60,
 	},
@@ -478,6 +479,7 @@ export const DEMOS: readonly Demo[] = [
 			'A clear river winds down a wooded valley into a lake, drawn by @null3d/water from one description of both bodies. Waves and ripples follow the current, caustics play over the gravel, boulders trail foam, reeds and trees mirror in the surface, and the shore fades where the bed rises to meet it. The camera drifts down the river, dives under the lake, where the add-on tints, bends and lights the view from below, and circles the valley back to its start.',
 		assets:
 			"The banks wear the Creek's scanned ground and carry its trees and plants, so the water mirrors a real place.",
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
 		timeoutSeconds: 600,
 	},
@@ -490,6 +492,7 @@ export const DEMOS: readonly Demo[] = [
 		scene: 'A boat on the evening sea',
 		summary:
 			"A wooden sailing boat rides an open sea drawn by @null3d/water from three bands of wave spectra. Compute passes transform each band's tile of sea from its spectrum every frame, and one material reads all three at their own scales. The boat floats on the same heights, which the sketch reads with heightAt. Foam breaks on the crests, the sky and the sails mirror in the water, and the low sun shines green through the tops of the waves.",
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
 		timeoutSeconds: 300,
 	},
@@ -517,6 +520,7 @@ export const DEMOS: readonly Demo[] = [
 		assets: "The reliefs are made in code; the plants that grow round them are the Creek's.",
 		controls: [{ keys: ['P'], does: 'Parallax on or off' }],
 		choices: [{ name: 'parallax', label: 'Parallax', options: ['On', 'Off'] }],
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
 		timeoutSeconds: 60,
 	},
@@ -544,6 +548,7 @@ export const DEMOS: readonly Demo[] = [
 			"A day passes over a lighthouse on a rock in the sea in 40 seconds. timeOfDay gives each hour's sky, sun or moon, fog and exposure, and the sky's light follows the sun over the waves, the cliffs and the pines. At dusk the windows light up and the lighthouse beams sweep the sea.",
 		assets:
 			"The rock wears the Creek's scans and the Island's trees, so each hour shows on real surfaces.",
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 6,
 		timeoutSeconds: 60,
 	},
@@ -558,6 +563,7 @@ export const DEMOS: readonly Demo[] = [
 			'Road paint, a zebra crossing, puddles, cracks, moss, mud and a scorch mark on a street at dusk, with bare bricks, posters, graffiti and stains on the house fronts, each a box that projects its maps onto the surfaces inside it, lit by the low sun and the street lamps. A walker on a layer of its own crosses the puddles clean.',
 		assets:
 			"The marks are made in code; the road and the walls under them wear the Island's scans.",
+		leaveOut: ['area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 2,
 		timeoutSeconds: 60,
 	},
@@ -570,6 +576,7 @@ export const DEMOS: readonly Demo[] = [
 		scene: 'Valley of ridges',
 		summary:
 			"A day passes over a valley in a minute, under the physical sky. The air turns the sky gold and rose at sunset and hazes each ridge by its distance. At night the moon lights the air and the stars come out. Pines made in code at four levels of detail stand in groves on the valley floor, and sway in the wind add-on's field.",
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 2,
 		// The held frame builds 40 pipelines, and the physical sky's clouds draw through them, so a
 		// software GPU's capture of the frame runs past a minute on a runner with few cores. The
@@ -618,6 +625,7 @@ export const DEMOS: readonly Demo[] = [
 		summary:
 			"A small car drives round a sandy yard in the low evening sun, past a ruined wall, boulders and olive trees. The sun's cascades hold their long shadows at a few centimeters per texel, while the car gets a shadow map of its own, fitted tightly to it, several times finer. The preset chooses the tile size, and a page may name one. Every 3 seconds the car's hero shadow turns off and on again, so the difference shows. The tires press tracks into the sand.",
 		assets: 'The hero is a real car model, with the thin parts that a coarse shadow loses.',
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
 		timeoutSeconds: 300,
 	},
@@ -682,6 +690,7 @@ export const DEMOS: readonly Demo[] = [
 				does: 'The bounce light on or off, which takes over from the automatic cycle',
 			},
 		],
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
 		timeoutSeconds: 60,
 	},
@@ -732,7 +741,7 @@ export const DEMOS: readonly Demo[] = [
 			{ name: 'moment', label: 'Moment', options: ['Dusk', 'Night', 'Noon'] },
 			{ name: 'exposure', label: 'Exposure', options: ['Suits the light', 'Noon setting'] },
 		],
-		leaveOut: ['area_lights', 'screen_reflections', 'shadow_catcher'],
+		leaveOut: ['area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
 		timeoutSeconds: 120,
 	},
@@ -783,6 +792,7 @@ export const DEMOS: readonly Demo[] = [
 			"A path through an old beech wood in evening mist. The volumetric fog takes the light of the low sun between the trunks, so rays fall through the gaps and the trunks' shadows cut dark lanes. Roots, ferns and mossy stones stand in the shade between them, and the wood sways in the wind add-on's field.",
 		assets:
 			"The wood grows from the Creek's scanned ground, trees and ferns, so the rays fall between real trunks.",
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 2,
 		// The software GPU compiles the wood's swaying materials and draws the fog slowly.
 		timeoutSeconds: 600,
@@ -843,6 +853,7 @@ export const DEMOS: readonly Demo[] = [
 		summary:
 			'A campfire in an autumn glade at dusk: flames from a flipbook made in code, rising embers, thin smoke lit from below, and blinking fireflies. The GPU moves every particle, and the sketch writes only the births. Leaves fall from the birches, lie on the ground, gather against the stones of the fire, and lift again in a gust.',
 		assets: "The fire burns in a real wood, from the Creek's birches, ferns and scanned ground.",
+		leaveOut: ['area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 4,
 		// Runs 52091367284 and 52129157875 timed out at 60 s after 242 presented frames
 		// on SwiftShader, so the particles demo takes 5 minutes there.
@@ -894,6 +905,7 @@ export const DEMOS: readonly Demo[] = [
 		summary:
 			'The KayKit Knight walks a circle in the snowy yard of a small keep, at a speed that rises and falls. A blend mixes its idle, walk and run clips by speed, and an upper-body layer swings its sword every 4 seconds. Each step presses a print into the snow, which slowly fills again. Snow lies on the walls and the boulders, first in the hollows of their stones.',
 		assets: 'Shows how a skinned character and its animation clips load from a glTF file.',
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 4.5,
 		timeoutSeconds: 300,
 	},
@@ -947,6 +959,7 @@ export const DEMOS: readonly Demo[] = [
 			{ keys: ['Arrows'], does: 'Turn, when flying' },
 			{ keys: ['Q', 'E'], does: 'Roll, when flying' },
 		],
+		leaveOut: ['area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 3,
 		timeoutSeconds: 60,
 		pointerLock: true,
@@ -962,6 +975,7 @@ export const DEMOS: readonly Demo[] = [
 			'A bed of tulips made in code opens in a wave in the morning sun, in a garden with a mossy wall. Each head has one morph target that moves its petals, turns their normals and changes their color, and each tulip has a weight of its own. The light shines through the petals.',
 		assets:
 			"The tulips are made in code; the garden round them wears the Creek's and the Island's scans and plants.",
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 3,
 		timeoutSeconds: 60,
 	},
@@ -1013,6 +1027,7 @@ export const DEMOS: readonly Demo[] = [
 			"Shows how the loops of the rain and the brook, and the thunder's two one-shots, load once the sound starts. The moor and its stones wear the Creek's scans.",
 		controls: [{ keys: ['Click'], does: 'Strike the moor with lightning' }],
 		sound: true,
+		leaveOut: ['area_lights', 'environment', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
 		timeoutSeconds: 60,
 	},
@@ -1055,8 +1070,9 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Terrain',
 		scene: 'Mountain lake',
 		summary:
-			"A still lake in a 1.2 km valley from the terrain add-on. The ground near the camera draws at about a meter of detail and the far hills draw coarser blocks. Moss, gravel, rock and snow each carry a normal, a roughness and an occlusion beside their color, and blend by a splat map filled from the height and the slope. The cliff maps its rock from the sides, wide patches vary the slopes, and the shore is dark where the water has soaked it. Grass, birches and boulders stand along the shore, and the clouds' shadows cross the hills.",
-		assets: "The ground wears the Creek's scans, and its birches and shrubs grow on the shore.",
+			"A still lake in a 1.2 km valley from the terrain add-on. The ground near the camera draws at about a meter of detail and the far hills draw coarser blocks. Grass, gravel, rock and snow each carry a normal, a roughness and an occlusion beside their color, all made in code, and blend by a splat map filled from the height and the slope. The cliff maps its rock from the sides, wide patches vary the slopes, and the shore is dark where the water has soaked it. Grass, birches and boulders stand along the shore, and the clouds' shadows cross the hills.",
+		assets: "The birches, the shrubs and the mossy boulders on the shore are the Creek's.",
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
 		timeoutSeconds: 600,
 	},
@@ -1121,6 +1137,7 @@ export const DEMOS: readonly Demo[] = [
 		assets:
 			"The grove grows from the Creek's trees, whose vertices carry how each branch and leaf bends.",
 		controls: [],
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 2,
 		// The grove's crowns and grass take CI's software GPU between two minutes and a little over five
 		// to draw and capture on WebGL2, by the machine, so the wait takes the 600 s ceiling that the
@@ -1155,6 +1172,7 @@ export const DEMOS: readonly Demo[] = [
 			{ keys: ['B'], does: "The hero pine's own level-of-detail bias" },
 			{ keys: ['L'], does: 'Levels of detail on or off' },
 		],
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 2,
 		// CI's software GPU compiles the wood's swaying materials and draws the haze slowly.
 		timeoutSeconds: 600,
@@ -1174,6 +1192,7 @@ export const DEMOS: readonly Demo[] = [
 			{ keys: ['T'], does: 'Sweep the sun' },
 			{ keys: ['L'], does: 'The far band as meshes or impostor cards' },
 		],
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 3,
 		timeoutSeconds: 600,
 	},

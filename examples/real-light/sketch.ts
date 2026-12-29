@@ -37,7 +37,8 @@ export default defineSketch<{ moment?: string; exposure?: string }>(async (ctx) 
 	reportLoading(ctx);
 	// `?moment=Noon` on the sketch's address starts at another moment.
 	const asked = new URL(import.meta.url).searchParams.get('moment');
-	let moment = (asked ?? ctx.data?.moment ?? 'Dusk') as Moment;
+	const named = asked ?? ctx.data?.moment ?? 'Dusk';
+	let moment = (named in MOMENTS ? named : 'Dusk') as Moment;
 	let suits = ctx.data?.exposure !== 'Noon setting';
 	const camera = scene.createPerspectiveCamera({ fov: 46, near: 0.1, far: 600 });
 	scene.setActiveCamera(camera);
@@ -106,7 +107,11 @@ export default defineSketch<{ moment?: string; exposure?: string }>(async (ctx) 
 		target,
 		minDistance: 1.5,
 		maxDistance: 9,
+		// The house stands behind the porch, so the camera stays before its front.
 		maxPolarAngle: 1.6,
+		minAzimuthAngle: -1.2,
+		maxAzimuthAngle: 1.2,
+		enablePan: false,
 	});
 	const pose = () => {
 		camera.setPosition(-2.7 + 0.8 * Math.sin(time.now * 0.09), 1.6, 5.6);

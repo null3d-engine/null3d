@@ -8,9 +8,9 @@ summary: "createImpostors: far objects as camera-facing cards that blend the thr
 
 A far object covers few pixels, so its triangles cost work that no one sees. An impostor draws it as one baked card that faces the eye, with the world's up kept upright in its plane.
 
-![A pine forest on rolling hills at golden hour, backlit by a low sun.](../images/api/impostors/impostors-forest.webp)
+![A pine wood on rolling hills in the evening sun, seen from over its crowns.](../images/api/impostors/impostors-forest.webp)
 
-The Impostors demo: meshes near, merged cells in the middle, cards far out. The hand-overs are made to be invisible.
+The Impostors demo: tree models near and cards far out, and boulders as meshes, merged cells and cards. The hand-overs are made to be invisible.
 
 <details>
 <summary>Technical details: Impostors at a glance</summary>
@@ -30,7 +30,7 @@ A level of detail cuts the triangles but keeps one draw per object. An impostor 
 
 Far away, the object draws as one card that faces the eye. The card blends the three stored views nearest the camera. The light falls on it from the normals the bake stored, so a card follows the scene's sun. Many cards draw in one instance batch.
 
-The [impostors demo](https://github.com/null3d-engine/null3d/tree/main/examples/impostors) draws a pine forest three ways by distance. Level-of-detail meshes stand near, one merged mesh stands per grid cell in the middle, and cards baked from the pine stand far out. Press L there to draw the far band as meshes instead, and compare. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) draws its far trees as cards.
+The [impostors demo](https://github.com/null3d-engine/null3d/tree/main/examples/impostors) draws the far trees of a pine wood as cards from pictures that a build baked. It draws the wood's boulders three ways by distance: as instances near, as one merged mesh for each cell of ground in the middle, and as cards that the page bakes at its start far out. Press L there to draw the far trees as models instead, and compare. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) draws its far trees as cards.
 
 <details>
 <summary>Technical details: how a card's turn and light follow its mesh</summary>
@@ -494,7 +494,7 @@ The engine's impostor cost check times a field of 152 cards at 1,600 by 900 pixe
 - [Geometry](geometry.md): `mergeFarGeometry` and `geometry.fromArrays`.
 - [Instances and batching](../concepts/instances.md): the batch that draws the cards.
 - [The `null3d` command](../cli/null3d.md#assets): the `assets impostor` bake.
-- [The impostors demo](https://github.com/null3d-engine/null3d/tree/main/examples/impostors): a forest of cards.
+- [The impostors demo](https://github.com/null3d-engine/null3d/tree/main/examples/impostors): a pine wood whose far trees and boulders are cards.
 
 ## API reference
 
