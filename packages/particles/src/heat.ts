@@ -66,7 +66,9 @@ export interface HeatShimmerOptions {
  */
 export interface HeatShimmer {
 	/**
-	 * Fits the shimmer to the camera. It follows a camera under a parent one frame behind.
+	 * Fits the shimmer to the camera. For a camera under a parent, call it in `onLateUpdate`: in
+	 * `onUpdate` it follows such a camera one frame behind. The parent takes a scale of 1.
+	 *
 	 * `strength` scales every box, and 1 is a hot day. Lower it with the sun. At 0 the effect leaves
 	 * the frame and costs nothing. Without a call the air keeps the camera's last place, so call it
 	 * in every frame.
@@ -152,8 +154,9 @@ export function createHeatShimmer(
 		return post.addEffect({ wgsl: heatShader, uniforms });
 	};
 	/**
-	 * Reads where the camera stands in the world and how it is turned. The world getters give the
-	 * frame before, so a camera with no parent, whose own values are the world's, reads those.
+	 * Reads where the camera stands in the world and how it is turned. The world getters give
+	 * this frame's place in `onLateUpdate`, and the frame before's in `onUpdate`. So a camera with no
+	 * parent, whose own values are the world's, reads those.
 	 */
 	const readCamera = () => {
 		if (camera.getParent()) {

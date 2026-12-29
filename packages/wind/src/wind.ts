@@ -37,7 +37,10 @@ import { NAMESPACE } from './namespace';
  * @category api/wind
  */
 export interface WindOptions {
-	/** The camera whose ground place the box follows. The field is centered on it in every frame. */
+	/**
+	 * The camera whose ground place the box follows. The field is centered on it in every frame. It
+	 * follows a camera under a parent, such as one on a boat, when `update` runs in `onLateUpdate`.
+	 */
 	camera: Camera;
 	/**
 	 * The box's width across the ground, in meters. Zero keeps no grid, so every reader works the
@@ -193,7 +196,8 @@ export interface Wind {
 	read(points: Float32Array, out: Float32Array): void;
 	/**
 	 * Places the box about the camera, runs the steps that the sketch time owes and sends the
-	 * values to the GPU. Call once in each frame.
+	 * values to the GPU. Call once in each frame. For a camera under a parent, call it in
+	 * `onLateUpdate`: in `onUpdate` the box follows such a camera one frame behind.
 	 */
 	update(): void;
 	/** Removes the pass and its texture. */
@@ -366,6 +370,15 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	// inline the call.
 	const askNumbers = new Float64Array(ASK_NUMBERS);
 	const place: number[] = [0, 0, 0];
+	/**
+	 * Reads where the camera stands in the world. A camera on a boat has a position that is relative
+	 * to the boat. The world getter gives this frame's place in `onLateUpdate`, and the frame before's
+	 * in `onUpdate`. So a camera with no parent, whose own position is the world's, gives that one.
+	 */
+	const readCamera = (): void => {
+		if (camera.getParent()) camera.getWorldPosition(place);
+		else camera.getPosition(place);
+	};
 	const write = (): void => {
 		// The first vector holds the solver's step, then the air's settings.
 		values[0] = stepSeconds;
@@ -384,7 +397,7 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		values[9] = air.swirlScale;
 		values[10] = air.swirlDrift;
 		values[11] = air.seed;
-		camera.getPosition(place);
+		readCamera();
 		values[28] = (place[0] as number) - box / 2;
 		values[29] = (place[2] as number) - box / 2;
 		values[30] = box;
@@ -557,7 +570,7 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		const math = windMath();
 		if (math) {
 			if (wasmDirty) syncWasm(math);
-			camera.getPosition(place);
+			readCamera();
 			const { input } = math;
 			input[0] = stepSeconds;
 			input[1] = pressureSteps;

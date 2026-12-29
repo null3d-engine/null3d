@@ -89,9 +89,19 @@ the same long waves and the same current, and the effect shows only near or unde
 Creek's per-pixel test, wobble, caustics and absorption.
 
 **A camera on a boat.** The underwater view, the sea's mesh and the reflection's cadence read where the
-camera stands in the world. The engine's world getters give the frame before. So only a camera under a
-parent takes them, and its water follows one frame behind. Any other camera gives its own place at
-once.
+camera stands in the world. The engine's world getters give this frame's place in `onLateUpdate`, and
+the frame before's in `onUpdate`. So a scene with a camera under a parent calls each `update` in
+`onLateUpdate`. Any other camera gives its own place, which is right in both.
+
+A late camera shows at the waterline. The near plane is small, so a rise of 1 m/s moves the line by about
+18% of the picture's height in a frame at 60 fps, with a `near` of 0.1 and a `fov` of 50.
+
+The effect counts in meters, and the engine's depth under a scaled parent counts in the parent's units.
+So the docs ask for parents of scale 1. A division by the scale would cost each carried camera another
+matrix read in each frame, for a scene that a group of scale 1 already solves.
+
+The picture test `water-boat-line` draws from a rising, turned boat, and must match the picture of a
+free camera at the same place.
 
 **The Creek.** It draws its water through the add-on, and `water.ts` and `underwater.ts` are gone.
 Its bisect switches keep working: `without=water` leaves the water out, and `reflect=always` and
@@ -457,8 +467,9 @@ view of its `camera` in every frame, and gives the mirror no frame while every b
 
 - The room round the view grows with the camera's last turn and move, and the frame that brings the
   water back draws the mirror at once. No picture shows an old mirror.
-- A camera with no perspective, with a shifted lens or under a parent keeps the mirror drawing. The
-  place of a camera under a parent is known one frame late, and the test needs this frame's.
+- A camera with no perspective, with a shifted lens or under a parent keeps the mirror drawing. In
+  `onUpdate` the place of a camera under a parent is the frame before's, and the test needs this
+  frame's.
 - The sea has no such test. Its box was in view in each of 492 frames of the tour. A test for a sea
   hidden behind houses would need an answer from the GPU, and that comes some frames late.
 

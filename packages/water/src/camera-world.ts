@@ -1,6 +1,7 @@
 // Where a camera stands in the world and how it is turned there. A camera on a boat has the boat as
 // its parent, and its own position and rotation are relative to that parent. The world getters give
-// the frame before, so a camera with no parent, whose own values are the world's, gives those.
+// this frame's place in `onLateUpdate`, and the frame before's in `onUpdate`. A camera with no
+// parent, whose own values are the world's, gives those, so it is right in both.
 import type { Camera, QuatLike, Vec3Like } from '@null3d/engine';
 
 /** Copies the camera's place in the world into `out`. */

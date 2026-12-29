@@ -184,7 +184,7 @@ post.addEffect({ wgsl: split, uniforms: { shift: 3 } });
 
 This effect tints the view from under flat water at a height `level`. The water takes the light only along the part of each line of sight under its surface. So the banks and the sky above stay clear.
 
-Each frame, the sketch passes the camera's position as `eye`, and its turned axes as `right`, `up` and `back`. Read the position with `camera.getPosition` and the turn with `camera.getRotation`, then turn the axes with `vec3.transformQuat`. `lens` is `Math.tan((camera.fov * Math.PI) / 360)`, and `near` is `camera.near`:
+Each frame, the sketch passes the camera's position as `eye`, and its turned axes as `right`, `up` and `back`. Read the position with `camera.getPosition` and the turn with `camera.getRotation`, then turn the axes with `vec3.transformQuat`. For a camera under a parent, read `camera.getWorldPosition` and `camera.getWorldQuaternion` instead, in `onLateUpdate`. They give the origin and no turn in the setup and in the first `onUpdate`, and the frame before in each later `onUpdate`. Every parent of the camera has a scale of 1, because `effectDistance` counts in the camera's own units. `lens` is `Math.tan((camera.fov * Math.PI) / 360)`, and `near` is `camera.near`:
 
 ```ts
 const underwater = post.addEffect({ wgsl: underwaterWgsl, uniforms: { near: camera.near } });

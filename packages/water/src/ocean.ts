@@ -142,7 +142,8 @@ export interface Ocean {
 	 * Moves the sea's mesh about the camera, and draws the reflection in every frame while that
 	 * camera moves or turns. While a page reads `heightAt`, it also works out one band's next
 	 * heights ahead. Call once in each frame, after the camera moves and before the engine draws.
-	 * It follows a camera under a parent, such as one on a boat, one frame behind.
+	 * For a camera under a parent, such as one on a boat, call it in `onLateUpdate`: in `onUpdate` it
+	 * follows such a camera one frame behind.
 	 */
 	update(): void;
 	/**

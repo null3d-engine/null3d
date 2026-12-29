@@ -6,6 +6,7 @@ import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PerspectiveCamera, SketchContext } from '@null3d/engine';
+import { cameraOnBoat } from '../../../tests/pages/lib/camera-on-boat';
 import { createUnderwater, type UnderwaterOptions } from './underwater';
 import { CARRY_CYCLE, LONG_WAVES, type Water, waveHeight } from './water';
 
@@ -466,7 +467,12 @@ describe('the bend of the view through the surface', () => {
 
 describe('the view from under the water', () => {
 	/** An underwater view over still water at a level, with a camera at a height turned about +y. */
-	function viewAt(start: number, turn = 0, options: UnderwaterOptions = {}) {
+	function viewAt(
+		start: number,
+		turn = 0,
+		options: UnderwaterOptions = {},
+		given?: PerspectiveCamera,
+	) {
 		let height = start;
 		let removed = 0;
 		const asked: number[] = [];
@@ -523,7 +529,7 @@ describe('the view from under the water', () => {
 		const time = { now: 0, dt: 0, frame: 0, held: false, drawn: true };
 		const view = createUnderwater(
 			{ post, time } as unknown as SketchContext,
-			camera,
+			given ?? camera,
 			water,
 			options,
 		);
@@ -658,6 +664,43 @@ describe('the view from under the water', () => {
 		carry([40, 9, 60], [0, half, 0, half]);
 		view.update([1, 1, 1], [1, 1, 1]);
 		expect(removed()).toBe(1);
+	});
+
+	it('takes this frame’s place on a boat in the late update, and the frame before’s in the update', () => {
+		const { camera, sail, frame } = cameraOnBoat();
+		for (const late of [true, false]) {
+			const view = viewAt(0, 0, {}, camera);
+			const update = () => view.view.update([1, 1, 1], [1, 1, 1]);
+			const eyes: number[][] = [];
+			for (const x of [10, 20, 30]) {
+				const move = () => sail(x, -4, 0);
+				frame(
+					late
+						? { onUpdate: move, onLateUpdate: update }
+						: {
+								onUpdate: () => {
+									move();
+									update();
+								},
+							},
+				);
+				eyes.push(view.asked.slice(-2));
+			}
+			// The camera stands 1 m along x and 3 m along z from the middle of its boat.
+			if (late)
+				expect(eyes).toEqual([
+					[11, 3],
+					[21, 3],
+					[31, 3],
+				]);
+			// The camera was at 31 when the second run began.
+			else
+				expect(eyes).toEqual([
+					[31, 3],
+					[11, 3],
+					[21, 3],
+				]);
+		}
 	});
 
 	it('turns the camera’s axes with it in every frame, and its lens when it zooms', () => {

@@ -1043,7 +1043,7 @@ export default defineSketch((ctx) => {
   return {
     onUpdate() {
       // The ground follows the camera: fine blocks near it, coarse blocks far away.
-      camera.getWorldPosition(eye);
+      camera.getPosition(eye); // under a parent: getWorldPosition, in onLateUpdate
       terrain.update(eye);
     },
   };

@@ -70,7 +70,7 @@ A `read` in each frame also takes the task's promise, which the engine makes. Un
 
 ## The calls
 
-`createWind(ctx, options)` makes the field and the pass that fills it. `camera` is required, because the box follows its ground place. `box` is the box's width in meters, and `grid` its texels across each way.
+`createWind(ctx, options)` makes the field and the pass that fills it. `camera` is required, because the box follows its ground place. For a camera under a parent, such as one on a boat, call `update` in `onLateUpdate`, after the boat moves in `onUpdate`. Update what reads the field after it. In `onUpdate` the box follows such a camera one frame behind. The box that the setup makes stands about the world's origin until the first `update` in `onLateUpdate`. `box` is the box's width in meters, and `grid` its texels across each way.
 
 `setBase(speed, heading)` sets the steady wind in meters a second, and the heading it blows toward in radians. `gust(at, strength)` sends a gust from a ground place `[x, z]`, whose wave travels along the heading. `push(at, strength)` shoves the air about a place, as a body moving through it does; a negative strength turns the other way. `setSurges({ strength, every, hold, turn })` turns on [long gusts](#long-gusts). `setSurges(null)` turns them off.
 

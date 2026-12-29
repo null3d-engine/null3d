@@ -263,7 +263,7 @@ While it is off, the surface skips the rings' work.
 `createWater` returns an object. Call `update()` once in each frame, after the wind's `update()` and after the camera moves. A camera
 that jumps to the water later in the frame shows one picture with an old reflection.
 
-It follows the camera, so the reflection draws in every frame while the view moves or turns. A camera under a parent works too, one frame behind it. It applies the lowest quality tier's reflection cadence, and passes the wind field's gusts to the surface. [The API reference](reference/water.md#water) lists every member.
+It follows the camera, so the reflection draws in every frame while the view moves or turns. For a camera on a boat, call it in `onLateUpdate` ([A camera on a boat](#a-camera-on-a-boat)). It applies the lowest quality tier's reflection cadence, and passes the wind field's gusts to the surface. [The API reference](reference/water.md#water) lists every member.
 
 `surfaceHeight` and `currentAt` use the body that the point lies over, so a boat, a leaf or a
 swimmer floats and drifts with the water under it. Where a river meets a lake, `currentAt` gives the
@@ -350,8 +350,8 @@ The package's [underwater.ts](https://github.com/null3d-engine/null3d/blob/main/
 
 Call `update(air, caustics)` in each frame with the light of the air at the horizon and the light of
 the caustics. The view reads the sketch's time from the context that made it, so the waterline
-follows the surface. Call it after the camera moves. A camera under a parent, such as one on a boat,
-works too, one frame behind it. The surface seen from below shows the world above through a window overhead,
+follows the surface. Call it after the camera moves. For a camera on
+a boat, call it in `onLateUpdate` ([A camera on a boat](#a-camera-on-a-boat)). The surface seen from below shows the world above through a window overhead,
 and turns the light back past that window's edge.
 
 With `mirror`, that turned-back light shows the bed and the stones. The effect finds them in the
@@ -610,10 +610,36 @@ make another.
 
 ### The ocean object
 
-`createOcean` returns an object. Call `update()` once in each frame, after the camera moves. It moves the mesh about the camera, and follows it for the reflection's cadence, which draws in every frame while the view moves. It follows a camera under a parent, such as one on a boat, one frame behind. [The API reference](reference/water.md#ocean) lists every member.
+`createOcean` returns an object. Call `update()` once in each frame, after the camera moves. It moves the mesh about the camera, and follows it for the reflection's cadence, which draws in every frame while the view moves. For a camera on a boat, call it in `onLateUpdate` ([A camera on a boat](#a-camera-on-a-boat)). [The API reference](reference/water.md#ocean) lists every member.
 
 `heightAt(x, z)` gives the sea's height at a world place, in meters, at the sketch time. The sketch's thread transforms each band five times a second and blends between by the heights and their speeds. So a read in every frame costs little, and the height never jumps. It stays within one to two millimeters of the bands' exact sum. `update()` works out the next heights ahead, one band in a frame, while a page reads. A boat or a camera floats by reading `heightAt`. A mesh that follows the camera keeps fine waves
 near the eye and spends its vertices far away.
+
+## A camera on a boat
+
+Give the camera the boat as its `parent`. Move the boat in `onUpdate`, and call the `update` of the
+water, the sea and the view from under the water in `onLateUpdate`:
+
+```ts
+return {
+  onUpdate() {
+    boat.setPosition(x, water.surfaceHeight(x, z, ctx.time.now), z);
+  },
+  onLateUpdate() {
+    water.update();
+    underwater.update(air, caustics);
+  },
+};
+```
+
+- In `onUpdate` they follow such a camera one frame behind, because the engine has not yet moved it with
+  the boat. The waterline across the lens then stands beside the surface that the frame draws. In the
+  first frame they take the world's origin as the camera's place.
+- A move of the boat or of the camera in `onLateUpdate` itself reaches them one frame later.
+- For the view from under the water, every parent of the camera has a scale of 1. A camera under a
+  scaled parent measures distance in the parent's units, and the effect counts in meters. To draw a
+  boat's model at a scale, put the model and the camera side by side under a group of scale 1.
+- The reflection draws in every frame while the boat moves, also where the preset draws every second one.
 
 ## Costs and limits
 

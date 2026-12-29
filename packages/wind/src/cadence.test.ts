@@ -12,6 +12,7 @@ import { createWind, type Wind } from './wind';
 
 /** A camera that stands at the world's origin. */
 const camera = {
+	getParent: () => null,
 	getPosition(out: number[]): void {
 		out[0] = 0;
 		out[1] = 0;

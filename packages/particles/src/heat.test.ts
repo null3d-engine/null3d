@@ -2,6 +2,7 @@
 // camera, and the options that it refuses.
 import { describe, expect, it } from 'bun:test';
 import type { PerspectiveCamera, SketchContext } from '@null3d/engine';
+import { cameraOnBoat } from '../../../tests/pages/lib/camera-on-boat';
 import { createHeatShimmer, type HeatShimmerOptions, type HotAir } from './heat';
 
 /** A camera at a place, with a square lens that sits off its axis. */
@@ -88,6 +89,26 @@ describe('the heat shimmer', () => {
 		createHeatShimmer(ctx, carried, options).update();
 		expect(sent.air_a).toEqual([-91, 0, -43, 1]);
 		expect(sent.turn).toEqual([0, 0, 1, 0]);
+	});
+
+	it('takes this frame’s place on a boat in the late update, and the frame before’s in the update', () => {
+		const { ctx, sent } = page();
+		const { camera, sail, frame } = cameraOnBoat();
+		const shimmer = createHeatShimmer(ctx, camera, {
+			air: [{ position: [0, 0, 0], size: [2, 2, 2] }],
+		});
+		const update = () => shimmer.update();
+		frame({ onUpdate: () => sail(10, 0, 0), onLateUpdate: update });
+		expect(sent.air_a).toEqual([-11, -1, -3, 1]);
+		frame({ onUpdate: () => sail(20, 0, 0), onLateUpdate: update });
+		expect(sent.air_a).toEqual([-21, -1, -3, 1]);
+		frame({
+			onUpdate: () => {
+				sail(30, 0, 0);
+				update();
+			},
+		});
+		expect(sent.air_a).toEqual([-21, -1, -3, 1]);
 	});
 
 	it('keeps the boxes that it was made with when the scene changes its lists', () => {

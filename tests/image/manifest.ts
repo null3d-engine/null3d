@@ -1888,6 +1888,15 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=waterline',
 		hold: 1,
 	},
+	// The same view from a camera on a turned boat that rises at 0.5 m/s, which must draw the same
+	// picture. An effect that takes the boat's place of the frame before draws the waterline 32 rows
+	// away, and one that takes the camera's place on the boat draws no water over the lens.
+	{
+		name: 'water-boat-line',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=waterline&boat',
+		hold: 1,
+		reference: 'water-mirror-line',
+	},
 	{
 		name: 'water-mirror-crest',
 		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=crest',

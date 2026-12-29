@@ -15,6 +15,7 @@ import type {
 	SketchContext,
 } from '@null3d/engine';
 import { activateAddonDebugView, hasAddonDebugView } from '@null3d/engine/internal';
+import { cameraOnBoat } from '../../../tests/pages/lib/camera-on-boat';
 import { createOcean, type OceanBody } from './ocean';
 import { createWater, type Water, type WaterOptions, type WaterWind } from './water';
 
@@ -548,6 +549,39 @@ describe('the reflection cadence', () => {
 		camera.carry(9000, 5, -7000, 0);
 		ocean.update();
 		expect(context.moves.at(-1)).toEqual([9000, 2, -7000]);
+		ocean.destroy();
+	});
+
+	it('follows a boat’s camera in the same frame from the late update, and a frame behind from the update', () => {
+		const { camera, sail, frame } = cameraOnBoat();
+		const context = fakeContext('low');
+		const ocean = createOcean(context.ctx as unknown as SketchContext, { camera });
+		const update = () => ocean.update();
+		const last = () => [context.moves.at(-1)?.[0], context.passEvery.at(-1)?.[1]];
+		// Before the first frame the world getters give the origin.
+		frame({
+			onUpdate: () => {
+				sail(10, 0, 0);
+				update();
+			},
+		});
+		expect(last()[0]).toBe(0);
+		frame({ onLateUpdate: update });
+		frame({ onLateUpdate: update });
+		expect(last()).toEqual([11, 2]);
+		// The frame that moves the boat moves the sea and draws its mirror.
+		frame({ onUpdate: () => sail(20, 0, 0), onLateUpdate: update });
+		expect(last()).toEqual([21, 1]);
+		frame({ onLateUpdate: update });
+		expect(last()).toEqual([21, 2]);
+		// An update before the engine moves the camera still sees it at rest at the old place.
+		frame({
+			onUpdate: () => {
+				sail(30, 0, 0);
+				update();
+			},
+		});
+		expect(last()).toEqual([21, 2]);
 		ocean.destroy();
 	});
 

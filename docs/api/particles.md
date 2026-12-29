@@ -361,7 +361,7 @@ export default defineSketch((ctx) => {
 | `start` | The distance from the camera, in meters, under which no air bends the picture. | 0 |
 | `ripple` | The length of a ripple in meters, for hot air near the camera. | 0.1 |
 
-- Call `shimmer.update(strength)` once in each frame, after the camera moves. Without a call the air keeps the camera's last place. A camera under a parent works too, one frame behind it. The strength scales every box: 1 is a hot day. Lower it as the sun sinks or a cloud passes.
+- Call `shimmer.update(strength)` once in each frame, after the camera moves. Without a call the air keeps the camera's last place. For a camera under a parent, such as one on a car, call it in `onLateUpdate`, after the car moves in `onUpdate`. In `onUpdate` the air follows such a camera one frame behind, and in the first frame it takes the world's origin. Every parent of the camera has a scale of 1, because the boxes are in meters. The strength scales every box: 1 is a hot day. Lower it as the sun sinks or a cloud passes.
 - Give paving one wide, low box, 1 to 3 m high. Give a roof a box that starts at its ridge or its flat top. Give a fire a narrow box, about twice as high as its flames, and a strength of 2 to 4.
 - A camera that walks through the hot air needs a `start` of about 20, so nothing close by moves.
 - What stands in front of the hot air keeps its place and its edge, if it writes depth. The tip of a thing one pixel wide can still bend. Particles, sprites and glass with `depthWrite: false` bend with the picture behind them. A see-through thing that writes depth hides the shimmer behind it. The bend also fades out at the picture's edge.

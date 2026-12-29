@@ -60,12 +60,12 @@ export default defineSketch(async (ctx) => {
   // Made once, outside onUpdate, so a frame allocates nothing.
   const at = [0, 0, 0];
   // The first view's blocks build before the first frame, so it never draws without its ground.
-  camera.getWorldPosition(at);
+  camera.getPosition(at);
   terrain.update(at);
   await terrain.ready;
   return {
     onUpdate() {
-      camera.getWorldPosition(at);
+      camera.getPosition(at);
       terrain.update(at);
     },
   };
@@ -77,6 +77,8 @@ export default defineSketch(async (ctx) => {
 The blocks build on the engine's job workers, in the frames after `update` asks for them. A setup that returns without them draws its first frames with no ground, and the background shows where it should be. So call `update` once in the setup with the first view's camera position, and await `terrain.ready`, which resolves once the ground's first selection is built and draws. A camera that moves while the first selection builds never cuts it short: the ground builds the newest view after it. A page with a loading screen that should not hold its first frame passes `terrain.ready` to `ctx.engine.settleAfter` instead, so the screen stays until the ground is in.
 
 Options out of range throw an `Error` at `createTerrain`, which carries no engine code; [`TerrainOptions`](reference/terrain.md#terrainoptions) gives each range.
+
+For a camera under a parent, such as one on a car, read `camera.getWorldPosition` and call `update` in `onLateUpdate`, after the car moves in `onUpdate`. The world getters give `[0, 0, 0]` in the setup and in the first `onUpdate`, so give the setup's `update` a place that you know.
 
 ## How it works
 
@@ -164,7 +166,7 @@ export default defineSketch(async (ctx) => {
   await terrain.ready;
   return {
     onUpdate() {
-      camera.getWorldPosition(eye);
+      camera.getPosition(eye);
       terrain.update(eye);
     },
   };

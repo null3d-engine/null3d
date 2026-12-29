@@ -67,8 +67,8 @@ export function reflectionCadence(
 	 */
 	lowest(on: boolean): void;
 	/**
-	 * Follows the camera for this frame: a move or a turn draws the reflection in every frame. It
-	 * follows a camera under a parent one frame behind.
+	 * Follows the camera for this frame: a move or a turn draws the reflection in every frame. In
+	 * `onUpdate` it follows a camera under a parent one frame behind, and in `onLateUpdate` at once.
 	 */
 	follow(): void;
 } {

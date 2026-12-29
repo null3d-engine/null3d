@@ -80,7 +80,10 @@ export interface Underwater {
 	/**
 	 * Turns the effect on while the camera is under the water's surface at the sketch's time, and
 	 * fits it to the frame's light. A camera that no body of water covers stands in air at any height.
-	 * It follows a camera under a parent, such as one on a boat, one frame behind.
+	 *
+	 * For a camera under a parent, such as one on a boat, call it in `onLateUpdate`, after the boat
+	 * moves in `onUpdate`. In `onUpdate` it follows such a camera one frame behind, and the waterline
+	 * then stands beside the surface that the frame draws. The parent takes a scale of 1.
 	 */
 	update(
 		air: readonly [red: number, green: number, blue: number],
