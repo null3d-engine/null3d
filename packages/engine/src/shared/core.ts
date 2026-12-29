@@ -51,6 +51,7 @@ export interface CoreGlue extends CoreErrors {
 		gpuOcclusion: boolean,
 		directDraws: boolean,
 		shadowDepthBits: number,
+		leaveOutUnseen: boolean,
 	): number;
 	/**
 	 * Counts the frame chunk that job worker `index` held when its loop failed as done and as

@@ -102,6 +102,15 @@ impl World {
         })
     }
 
+    /// The same world, whose views keep a draw of every bucket, seen or not, as the tests of the
+    /// buckets ask.
+    pub fn drawing_all() -> World {
+        World::with_config(RendererConfig {
+            leave_out_unseen: false,
+            ..RendererConfig::default()
+        })
+    }
+
     /// The same world, drawn by a WebGPU frame builder with `config`.
     pub fn with_config(config: RendererConfig) -> World {
         World::build(GpuDrivenRenderer::new(config))
