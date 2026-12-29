@@ -7,7 +7,7 @@
 // compiles only those words, and the Vite plugin's `shaders.list` option copies only their builds.
 // In the same run it writes the first-frame pipeline lists of the showcases, by their sketch and
 // start conditions, to `examples/pipeline-lists.json`, which the examples build ships for first
-// visits.
+// visits when it is there.
 // Record again after a scene gains a feature that turns on a new bit, or a state that arrives only
 // after a while. The build then lacks the word, and the engine names it the moment a pipeline asks
 // for it.
