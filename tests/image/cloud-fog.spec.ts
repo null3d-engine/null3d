@@ -16,8 +16,12 @@ interface Frame {
 	pixels: string;
 }
 
-/** The longest that one page may take to draw its image, for a slow software GPU. */
-const PAGE_MS = 280_000;
+/**
+ * The longest that one page may take to draw its image, for a slow software GPU. The layered sky
+ * with its environment map took 95 s on CI at 8 steps, and a slow runner takes over twice that;
+ * half this wait stays above it.
+ */
+const PAGE_MS = 480_000;
 /**
  * The cloud steps that the software GPU marches, as the cloud pages that set their own steps there
  * do. Eight steps still draw the clouds that the fog has to color.
