@@ -2,11 +2,14 @@
 // with geometry.fromArrays: six cupped petals, closed into a bud. One morph target, "Open", holds
 // how each vertex moves, how its normal turns and how its color changes from a green-tinted bud to
 // the full color. The tulips of a color share one mesh, and setMorphWeight sets each one's weight.
-import { defineSketch, type MeshOptions, math, quat, timeOfDay, vec3 } from '@null3d/engine';
-import { interact } from '../lib/interact';
+// The bed and the garden round it are in bed.ts.
+import { defineSketch, type MeshOptions, math, timeOfDay, vec3 } from '@null3d/engine';
+import { grounded, interact } from '../lib/interact';
+import { reportLoading } from '../lib/progress';
+import { createBed, SOIL, tulipLeaf, tulipPlaces } from './bed';
 
 /** Petals per head, the grid of each petal, and a petal's length and width, in metres. */
-const [PETALS, ACROSS, ALONG, LENGTH, WIDTH] = [6, 6, 10, 0.085, 0.06];
+const [PETALS, ACROSS, ALONG, LENGTH, WIDTH] = [6, 8, 14, 0.085, 0.06];
 /** The petals' colors as linear values, three at a time: red, yellow, white, purple and orange. */
 const HUES = [0.8, 0.03, 0.06, 0.95, 0.65, 0.04, 0.9, 0.88, 0.82, 0.45, 0.05, 0.6, 1, 0.25, 0.02];
 /** The bud's green, and the tulips along and across the bed. */
@@ -30,20 +33,35 @@ function petal(out: number[], p: number, u: number, v: number, open: number): nu
 }
 
 export default defineSketch(async (ctx) => {
-	const { scene, assets, geometry, materials, textures, post, time } = ctx;
-	const day = timeOfDay(9, { heading: -2.5 });
-	const sky = { ...day.sky, cloudCoverage: 0.35 };
-	scene.setBackground({ sky }, { intensity: day.skyIntensity });
-	scene.setEnvironment(await assets.skyEnvironment(), { intensity: day.skyIntensity });
-	scene.setFog({ color: day.fog.color, density: 0.01, sunGlow: day.fog.sunGlow });
-	const effects = { bloom: { threshold: 1.2 }, ao: { radius: 0.1 }, vignette: {} };
-	post.set({ toneMapping: 'aces', exposure: day.exposure * 1.3, ...effects });
-	scene.createDirectionalLight({ ...day.light, castShadows: true, shadow: { distance: 6 } });
-	const lens = { fov: 35, near: 0.05, far: 5000, position: [0.55, 0.8, 2.05] } as const;
+	const { scene, assets, geometry, materials, post, time } = ctx;
+	reportLoading(ctx);
+	const day = timeOfDay(8.6, { heading: -2.5, model: 'physical' });
+	scene.setBackground({ atmosphere: { ...day.atmosphere, cloudCoverage: 0.35 } });
+	scene.setEnvironment(await assets.skyEnvironment());
+	scene.setFog({ color: day.fog.color, density: 0.006, sunGlow: day.fog.sunGlow });
+	post.set({
+		exposure: day.exposure * 1.9,
+		bloom: { intensity: 0.12, threshold: 1 },
+		ao: { radius: 0.15 },
+		localExposure: {},
+		vignette: { intensity: 0.35 },
+		sharpen: 0.25,
+	});
+	scene.createDirectionalLight({
+		...day.light,
+		castShadows: true,
+		shadow: { distance: 14, angularSize: 0.0093 },
+	});
+	const lens = { fov: 35, near: 0.05, far: 900, position: [0.5, 0.72, 1.85] } as const;
 	const camera = scene.createPerspectiveCamera(lens);
 	camera.lookAt(0, 0.3, -0.2);
 	scene.setActiveCamera(camera);
-	const view = interact(ctx, camera, { target: [0, 0.3, -0.2], groundY: 0.35 });
+	const view = interact(ctx, camera, {
+		target: [0, 0.3, -0.2],
+		groundY: 0.35,
+		...grounded(4),
+	});
+	const garden = await createBed(ctx, camera);
 
 	// The head in the bud and in the open flower, with normals from each petal's nearby points.
 	const count = PETALS * (ACROSS + 1) * (ALONG + 1);
@@ -75,66 +93,44 @@ export default defineSketch(async (ctx) => {
 		return geometry.fromArrays({ positions: closed, normals, colors, indices, morphTargets });
 	});
 
-	// The raised bed: soil of crumbs, clods and pebbles made in code, in planks, on a lawn.
-	const data = new Uint8Array(64 * 64 * 4).fill(255);
-	for (let i = 0, w = Math.PI / 32; i < 64 * 64; i++) {
-		const [x, y, r] = [i % 64, i >> 6, math.random()];
-		const clod = (0.6 + 0.5 * r) * (0.85 + 0.2 * Math.sin(6 * w * x) * Math.sin(7 * w * y));
-		data.set(r > 0.97 ? [140, 128, 112] : [92 * clod, 62 * clod, 42 * clod], i * 4);
-	}
-	const look = { colorSpace: 'srgb', wrap: 'repeat', mipmaps: true, anisotropy: 8 } as const;
-	const earth = textures.fromData({ width: 64, height: 64, data, ...look });
-	const box = geometry.box();
-	const part = (options: Partial<MeshOptions> & Pick<MeshOptions, 'material'>) =>
-		scene.createMesh({ mesh: box, castShadows: true, receiveShadows: true, ...options });
-	const lawn = materials.standard({ color: '#4c7a2e', roughness: 1, doubleSided: true });
-	const flat = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] as const;
-	part({ mesh: geometry.plane({ width: 1e4, height: 1e4 }), material: lawn, rotation: flat });
-	const soil = materials.standard({ map: earth, roughness: 1, uvTransform: { repeat: [13, 7] } });
-	part({ material: soil, position: [0, 0.06, 0], scale: [2.6, 0.12, 1.4] });
-	const plank = materials.standard({ color: '#8a6a48', roughness: 0.8 });
-	for (const side of [-1, 1]) {
-		part({ material: plank, position: [0, 0.09, side * 0.72], scale: [2.8, 0.18, 0.08] });
-		part({ material: plank, position: [side * 1.36, 0.09, 0], scale: [0.08, 0.18, 1.36] });
-	}
+	const part = (options: MeshOptions) =>
+		scene.createMesh({ castShadows: true, receiveShadows: true, ...options });
 
 	// The tulips: a stem, two leaves and a head, in a group that sways in the breeze.
-	const petals = materials.standard({ vertexColors: true, roughness: 0.55, doubleSided: true });
-	const green = materials.standard({ color: '#3f7a2a', roughness: 0.6 });
-	const leaf = geometry.sphere({ radius: 1, widthSegments: 12, heightSegments: 8 });
-	math.seed(9);
-	const tulips = Array.from({ length: ROWS * COLUMNS }, (_, t) => {
-		const x = ((t % COLUMNS) - (COLUMNS - 1) / 2) * 0.2 + math.randFloat(-0.04, 0.04);
-		const z = (Math.floor(t / COLUMNS) - (ROWS - 1) / 2) * 0.2 + math.randFloat(-0.04, 0.04);
-		const height = math.randFloat(0.2, 0.3);
-		const parent = scene.createGroup({ position: [x, 0.12, z], dynamic: true });
-		part({ material: green, parent, position: [0, height / 2, 0], scale: [0.008, height, 0.008] });
+	const petals = materials.standard({
+		vertexColors: true,
+		roughness: 0.5,
+		doubleSided: true,
+	});
+	const green = materials.standard({ color: '#3f7a2a', roughness: 0.5 });
+	const blade = materials.standard({
+		color: '#4d7f45',
+		roughness: 0.45,
+		doubleSided: true,
+		diffuseTransmission: 0.25,
+		diffuseTransmissionColor: '#a6d84a',
+	});
+	const stalk = geometry.cylinder({ radiusTop: 0.0035, radiusBottom: 0.005, height: 1 });
+	const leaf = geometry.fromArrays(tulipLeaf());
+	const tulips = tulipPlaces(ROWS, COLUMNS).map(({ x, z, height }, t) => {
+		const parent = scene.createGroup({ position: [x, SOIL, z], dynamic: true });
+		const middle = [0, height / 2, 0] as const;
+		part({ mesh: stalk, material: green, parent, position: middle, scale: [1, height, 1] });
 		for (const side of [-1, 1]) {
-			const turn = side * 0.35 + math.randFloat(0, 3);
-			const rotation = [0, Math.sin(turn / 2), side * 0.15, Math.cos(turn / 2)] as const;
-			const blade = { mesh: leaf, material: green, parent, rotation };
-			part({ ...blade, position: [side * 0.015, 0.05, 0], scale: [0.008, 0.07, 0.022] });
+			const turn = side * 1.3 + math.randFloat(-0.7, 0.7);
+			const long = height * math.randFloat(0.75, 1.05);
+			const rotation = [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)] as const;
+			part({ mesh: leaf, material: blade, parent, rotation, scale: [long, long, long] });
 		}
 		const head = part({ mesh: heads[t % 5], material: petals, parent, position: [0, height, 0] });
 		return { parent, head, x, z };
 	});
-	// A clipped hedge behind the bed: a dark core under leaves at random turns, in three greens.
-	const greens = ['#1d3816', '#33612a', '#4f8034'].map((color) => materials.standard({ color }));
-	part({ material: greens[0], position: [0, 0.2, -1.45], scale: [6, 0.4, 0.4] });
-	const sprig = geometry.sphere({ widthSegments: 6, heightSegments: 4 });
-	const leaves = greens.map((material) => scene.createInstances(sprig, 800, { material }));
-	for (let k = 0, r = math.randFloat; k < 2400; k++) {
-		const [x, y, z] = [r(-3, 3), r(0.01, 0.41), k % 4 ? -1.24 : r(-1.65, -1.25)];
-		const [batch, row] = [leaves[k % 3], Math.floor(k / 3)];
-		batch.positions.set([x, z < -1.24 ? 0.41 : y, z], row * 3);
-		batch.scales.set([0.025, 0.004, 0.015], row * 3);
-		batch.rotations.set(quat.fromEuler([0, 0, 0, 1], r(0, 6), r(0, 6), r(0, 6)), row * 4);
-	}
-
 	return {
 		onUpdate(dt) {
 			view.update(dt);
-			const [{ point, steering }, now] = [view, time.now];
+			garden.update();
+			const { point, steering } = view;
+			const { now } = time;
 			for (let i = 0; i < tulips.length; i++) {
 				const { parent, head, x, z } = tulips[i];
 				// A wave of opening crosses the bed, and the tulips near the pointer open too.
