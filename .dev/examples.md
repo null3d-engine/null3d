@@ -124,7 +124,9 @@ bun run examples:preview
 bun tools/showcase-limits.ts --demo island
 ```
 
-The test cannot see a change of the engine, or of the code under `examples/lib/`, that makes the same showcase take more. Measure the showcases again after a change of how the engine stores meshes, textures or shadow maps.
+The record holds what each showcase took (`used`) and what it asked for without the limit (`asked`). For the meshes, `used` also counts the room that their buffers keep to grow, so set a limit from `asked`. The tool reads the page once a second after the scene settled, so it misses a peak while the scene loads.
+
+The test cannot see a change of the engine, of the code under `examples/lib/` or of the sample files that a showcase loads, that makes the same showcase take more. Measure the showcases again after a change of how the engine stores meshes, textures or shadow maps.
 
 ## The examples' shader list
 

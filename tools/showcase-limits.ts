@@ -13,6 +13,10 @@
 // `--survey` opens every demo instead, for 20 seconds at its opening view, prints a line of JSON for
 // each demo and preset and writes no record. It shows how much room a new limit must leave.
 //
+// For each cost the record holds what the page took and what it asked for without the limit, so a
+// cut scene shows how large the limit would have to be. It reads the page once a second after the
+// scene settled. So it misses a peak while the scene loads, and one between two readings.
+//
 // The figures must not depend on the machine, so the tool fixes what would change them. Its canvas
 // is the largest that the preset draws, at a pixel ratio of 1, whatever the window and the display.
 // Compressed textures take BC formats, which a computer without ETC2 and ASTC draws with. It stops
@@ -46,6 +50,8 @@ const ROUTE_SECONDS = 260;
 const SURVEY_SECONDS = 20;
 /** How long the night page runs. Its lamps cast their shadows from the first frame. */
 const NIGHT_SECONDS = 30;
+/** How long the engine may take to start on a page, in ms, before the tool gives the page up. */
+const START_MS = 5 * 60_000;
 /** How long one page may take in all, in ms. The software GPU takes seconds for a frame. */
 const PAGE_MS = 45 * 60_000;
 
@@ -120,7 +126,13 @@ async function run(
 		const page = await context.newPage();
 		page.setDefaultTimeout(PAGE_MS);
 		const errors: string[] = [];
-		page.on('pageerror', (error) => errors.push(error.message));
+		// A page that throws draws no scene that a figure could stand for, so the run ends at once.
+		const thrown = new Promise<void>((resolve) => {
+			page.on('pageerror', (error) => {
+				errors.push(error.message);
+				resolve();
+			});
+		});
 		page.on('console', (message) => {
 			if (message.type() === 'error') errors.push(message.text());
 		});
@@ -136,14 +148,22 @@ async function run(
 		});
 		await page.goto(new URL(path, base).href);
 		const stopped = () => new Error(`${name} at ${preset} did not run:\n${errors.join('\n')}`);
-		await page
-			.waitForFunction((global) => global in globalThis, ENGINE_GLOBAL)
-			.catch(() => {
-				throw stopped();
-			});
+		const failed = thrown.then(() => {
+			throw stopped();
+		});
+		// Nothing waits for it once the page is done.
+		failed.catch(() => {});
+		await Promise.race([
+			page
+				.waitForFunction((global) => global in globalThis, ENGINE_GLOBAL, { timeout: START_MS })
+				.catch(() => {
+					throw stopped();
+				}),
+			failed,
+		]);
 		const measured = page.evaluate(
 			async ({ global, costs, seconds }) => {
-				type Cost = { used: number; limit: number; cut: boolean };
+				type Cost = { used: number; asked: number; limit: number; cut: boolean };
 				type Engine = {
 					settled: Promise<void>;
 					capabilities: { features: string[] };
@@ -164,10 +184,11 @@ async function run(
 					const { limits } = await engine.measure(1);
 					if (limits)
 						for (const cost of costs) {
-							const { used, limit, cut } = limits[cost] as Cost;
+							const { used, asked, limit, cut } = limits[cost] as Cost;
 							const last = highest[cost];
 							highest[cost] = {
 								used: Math.max(used, last?.used ?? 0),
+								asked: Math.max(asked, last?.asked ?? 0),
 								limit,
 								cut: cut || (last?.cut ?? false),
 							};
@@ -184,7 +205,7 @@ async function run(
 		const late = new Promise<never>((_, reject) => {
 			timer = setTimeout(() => reject(stopped()), PAGE_MS);
 		});
-		const reading = (await Promise.race([measured, late]).finally(() =>
+		const reading = (await Promise.race([measured, late, failed]).finally(() =>
 			clearTimeout(timer),
 		)) as Reading;
 		const problem = readingProblem(reading, preset);
@@ -203,6 +224,7 @@ async function measure(browser: Browser, name: string, preset: LimitedPreset): P
 	];
 	const highest = (cost: Cost) => ({
 		used: Math.max(...runs.map((costs) => costs[cost].used)),
+		asked: Math.max(...runs.map((costs) => costs[cost].asked)),
 		limit: limitOf(preset, cost),
 		cut: runs.some((costs) => costs[cost].cut),
 	});
@@ -237,7 +259,8 @@ try {
 			};
 			writeFileSync(RECORD_PATH, `${JSON.stringify(next, null, '\t')}\n`);
 			const figures = COSTS.map(
-				(cost) => `${cost} ${costs[cost].used}${costs[cost].cut ? ' (cut)' : ''}`,
+				(cost) =>
+					`${cost} ${costs[cost].used}${costs[cost].cut ? ` (cut, asks for ${costs[cost].asked})` : ''}`,
 			);
 			console.log(`${name} at ${preset}: ${figures.join(', ')}`);
 		}

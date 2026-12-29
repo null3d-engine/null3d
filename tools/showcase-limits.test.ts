@@ -27,10 +27,10 @@ describe('the fixed limits of Low, Medium and High', () => {
 	});
 
 	const costs = (over: Partial<Costs> = {}): Costs => ({
-		textures: { used: 1, limit: 10, cut: false },
-		geometry: { used: 2, limit: 10, cut: false },
-		shadows: { used: 3, limit: 10, cut: false },
-		pixels: { used: 10, limit: 10, cut: false },
+		textures: { used: 1, asked: 1, limit: 10, cut: false },
+		geometry: { used: 2, asked: 2, limit: 10, cut: false },
+		shadows: { used: 3, asked: 3, limit: 10, cut: false },
+		pixels: { used: 10, asked: 10, limit: 10, cut: false },
 		...over,
 	});
 	const entry = (high: Costs = costs()) => ({
@@ -51,7 +51,7 @@ describe('the fixed limits of Low, Medium and High', () => {
 	});
 
 	it('name a cost past its limit, with the demo and the preset', () => {
-		const past = costs({ geometry: { used: 11, limit: 10, cut: false } });
+		const past = costs({ geometry: { used: 11, asked: 11, limit: 10, cut: false } });
 		expect(problems({ bay: entry(past) })).toEqual(['bay at high: geometry take 11 of 10']);
 	});
 
@@ -63,8 +63,10 @@ describe('the fixed limits of Low, Medium and High', () => {
 	});
 
 	it('name a cut that no one listed, and a listed cut that is gone', () => {
-		const cut = entry(costs({ shadows: { used: 3, limit: 10, cut: true } }));
-		expect(problems({ bay: cut })).toEqual(['bay at high: the limit on shadows cuts the scene']);
+		const cut = entry(costs({ shadows: { used: 3, asked: 12, limit: 10, cut: true } }));
+		expect(problems({ bay: cut })).toEqual([
+			'bay at high: the limit on shadows cuts the scene, which asks for 12 of 10',
+		]);
 		expect(problems({ bay: cut }, ['bay high shadows'])).toEqual([]);
 		expect(problems({ bay: entry() }, ['bay high shadows'])).toEqual([
 			'bay high shadows is a known cut, and nothing is cut there',

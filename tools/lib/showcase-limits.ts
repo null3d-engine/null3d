@@ -24,10 +24,12 @@ export const COSTS = ['textures', 'geometry', 'shadows', 'pixels'] as const;
 export type Cost = (typeof COSTS)[number];
 
 /**
- * What a page took of each limit, in bytes or pixels, the limit that it ran with, and whether the
- * engine cut something to stay within it.
+ * What a page took of each limit in bytes or pixels, what it asked for without the limit, the limit
+ * that it ran with, and whether the engine cut something to stay within it. `used` counts the room
+ * that the buffers of the meshes keep to grow, which depends on the order of the loads, and `asked`
+ * does not. So `asked` says how large a limit must be.
  */
-export type Costs = Record<Cost, { used: number; limit: number; cut: boolean }>;
+export type Costs = Record<Cost, { used: number; asked: number; limit: number; cut: boolean }>;
 
 /**
  * The canvas that each preset is measured on, in device pixels: the largest that the preset draws,
@@ -112,7 +114,7 @@ export function limitProblems(
 				continue;
 			}
 			for (const cost of COSTS) {
-				const { used, cut, limit: ran } = costs[cost];
+				const { used, asked, cut, limit: ran } = costs[cost];
 				const most = limit(preset, cost);
 				if (ran !== most)
 					problems.push(
@@ -121,7 +123,9 @@ export function limitProblems(
 				if (used > most) problems.push(`${name} at ${preset}: ${cost} take ${used} of ${most}`);
 				const key = `${name} ${preset} ${cost}`;
 				if (cut && !cuts.has(key))
-					problems.push(`${name} at ${preset}: the limit on ${cost} cuts the scene`);
+					problems.push(
+						`${name} at ${preset}: the limit on ${cost} cuts the scene, which asks for ${asked} of ${most}`,
+					);
 				if (!cut && cuts.has(key)) problems.push(`${key} is a known cut, and nothing is cut there`);
 			}
 		}
