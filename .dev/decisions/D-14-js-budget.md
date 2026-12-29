@@ -70,7 +70,7 @@ With every shader built, pipelined WebGPU is the largest start. The WebGL2 start
 
 **The owner raised the budgets to working figures for the rendering features in progress.** The owner's words: "Don't worry about staying under limits, just raise the limits for now." With those features joined, the largest start measured 286,184 bytes after Brotli, 6,632 over 273 KB. In other work in progress the glTF worker measured 18,900 bytes, 44 under 18.5 KB. So the start may take 300 KB after Brotli, 500 KB after gzip and 3,840 KB uncompressed. A file that loads later may take 22 KB, 28 KB and 80 KB. These figures leave room on purpose. When the features have landed, the owner sets each figure again from the measured sizes.
 
-The gzip and uncompressed figures stop a start that grows on a gzip host, or on a host that sends files as they are. The owner approved them in writing, and they stay at those figures.
+The gzip and uncompressed figures stop a start that grows on a gzip host, or on a host that sends files as they are. The owner sets them in writing.
 
 ### Files that load later
 
@@ -78,7 +78,7 @@ Each file of engine code that no thread mode downloads at its start may take 22 
 
 The glTF worker is the largest of these files. With the parser's notes on the extensions and light map entries that it leaves out, the worker takes 18,442 bytes.
 
-The glTF worker is the only file near the line. It holds the thin film's and the stretched lobe's options of [D-215](D-215-iridescence-and-anisotropy.md), and the mapping of the texture-transform pointers that three.js moves. The only way under 17 KB is to drop the loader's checks for a malformed transform and for a material that moves two of them. So the owner set the figure a kilobyte higher. This is headroom, not a target: the first trim that wins bytes back takes them. The add-on check follows the same figure.
+The glTF worker is the largest of these files. It holds the thin film's and the stretched lobe's options of [D-215](D-215-iridescence-and-anisotropy.md), and the mapping of the texture-transform pointers that three.js moves. The only way under 17 KB is to drop the loader's checks for a malformed transform and for a material that moves two of them. So the owner once set the figure a kilobyte higher. This is headroom, not a target: the first trim that wins bytes back takes them. The add-on check follows the same figure.
 
 Third-party builds that the engine ships as they are keep a section of their own with no budget: the KTX2 transcoder's module (361 KB) and meshopt's module. The engine builds the transcoder itself, without code made from strings (M2-R18). Its script goes into the KTX2 task's file.
 

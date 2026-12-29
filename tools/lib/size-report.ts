@@ -1360,15 +1360,15 @@ export const START_BUDGET: Budget = { raw: 3_840 * 1024, gzip: 500 * 1024, brotl
 
 /**
  * The budget for each part that loads after the start. The Brotli figure is the cap of every file
- * that loads after the start, and only the glTF worker is near it. The worker draws the thin film's
- * and the stretched lobe's options, their map slots and their loader notes, which add 2,095 bytes
- * after Brotli (D-215). Mapping the glTF texture-transform pointers that three.js moves takes it
- * about 57 bytes past 17 KB. The only way under 17 KB is to drop the loader's checks for a
+ * that loads after the start, and the glTF worker is the largest of them. The worker holds the thin
+ * film's and the stretched lobe's options, their map slots and their loader notes, which add 2,095
+ * bytes after Brotli (D-215). Mapping the glTF texture-transform pointers that three.js moves takes
+ * it about 57 bytes past 17 KB. The only way under 17 KB is to drop the loader's checks for a
  * malformed transform and for a material that moves two of them, which is a worse trade than the
  * kilobyte. The parser's notes on the extensions and the light map entries that it leaves out take
  * the worker to 18,442 bytes. The figure is 22 KB, a working figure with room for the rendering
- * features in progress (D-14). Only the owner raises this figure.
- * It is headroom, not a target: the first trim that wins bytes back takes them.
+ * features in progress (D-14). Only the owner raises this figure. It is headroom, not a target: the
+ * first trim that wins bytes back takes them.
  */
 export const LATER_BUDGET: Budget = { raw: 80 * 1024, gzip: 28 * 1024, brotli: 22 * 1024 };
 
@@ -1378,8 +1378,7 @@ export const LATER_BUDGET: Budget = { raw: 80 * 1024, gzip: 28 * 1024, brotli: 2
  * combination that a feature's bits can form, so its uncompressed size grows with the engine's
  * features while its compressed figure, which is what a page downloads, stays small. The owner
  * approved this figure for the four tables that the translucency builds grow past 64 KB. The
- * compressed figures do not follow the Brotli figure of [`LATER_BUDGET`], whose extra room only the
- * glTF worker needs.
+ * compressed figures do not follow those of [`LATER_BUDGET`], whose room is for the glTF worker.
  */
 export const COMBOS_BUDGET: Budget = { raw: 96 * 1024, gzip: 24 * 1024, brotli: 16 * 1024 };
 
