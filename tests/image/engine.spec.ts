@@ -487,7 +487,7 @@ const START_PARTS: readonly RegExp[] = partPatterns(
 	{ builtOnly: true },
 );
 
-/** The address of the hidden draws, which every start on WebGL2 loads and none on WebGPU. */
+/** The address of the hidden draws, which a first start on WebGL2 loads and no start on WebGPU. */
 const WARM_DRAWS = partPatterns(['gpu/webgl2/warm-draws.ts']);
 
 // A page that uses no feature that loads on first use downloads none of their files, on either GPU
@@ -522,7 +522,7 @@ for (const { gpu, mode } of modeCells({ compat: false }))
 		const other = gpu === 'webgpu' ? 'webgl2' : 'webgpu';
 		expect(requests.some((path) => renderers(gpu).test(path))).toBe(true);
 		expect(requests.filter((path) => renderers(other).test(path))).toEqual([]);
-		// Every start on WebGL2 draws its programs once before the first frame, so it loads the hidden
+		// A first start on WebGL2 draws its programs once before the first frame, so it loads the hidden
 		// draws' file, once, for the thread that draws. A page on WebGPU never loads it.
 		expect(requests.filter((path) => WARM_DRAWS.some((file) => file.test(path)))).toHaveLength(
 			gpu === 'webgl2' ? 1 : 0,

@@ -309,7 +309,7 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
 		{ name: `${prefix}-sun-joiner.js`, module: 'gpu/sun-joiner.ts', loadedBy: webgpu },
 		// The WebGL2 hidden draws. The WebGL2 backend asks for them as it starts, before the first
 		// frame, so each WebGL2 start counts them (`GPU_PATHS`). They are a file of their own because
-		// a device whose builds ahead stall the page loads none (D-551).
+		// a start loads none once earlier starts found that builds ahead stall the page (D-551).
 		{
 			name: `${prefix}-warm-draws.js`,
 			module: 'gpu/webgl2/warm-draws.ts',
@@ -1030,7 +1030,8 @@ const GPU_PATHS = [
 /**
  * The parts that a page downloads in each thread mode on each GPU path. The thread that draws loads
  * the renderers of its own path only, with the code that both paths share, and its path's shader
- * file. On WebGL2 it also loads the hidden draws, except where builds ahead stall the page.
+ * file. On WebGL2 it also loads the hidden draws, unless earlier starts found that builds ahead stall
+ * the page. A device's first start always loads them.
  */
 export const DOWNLOADS: readonly Download[] = THREAD_MODES.flatMap(({ mode, parts, drawing }) =>
 	GPU_PATHS.map((path) => ({

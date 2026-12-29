@@ -19,6 +19,7 @@ import {
 	CDN_DEV_ENTRY,
 	CDN_ENTRY,
 	CDN_FOLDERS,
+	CDN_SHARED,
 	cdnSourcesHash,
 	constantsDefined,
 	filesNamingConstants,
@@ -239,7 +240,9 @@ describe('the two entries', () => {
 
 	it('knows every build constant that the packages in the build name', () => {
 		// The build runs for minutes before it meets a constant that it does not know, so this reads
-		// the sources. Types and comments never reach a built file, so the compiled text counts.
+		// the sources. Types and comments never reach a built file, so the compiled text counts. The
+		// shared packages ship their JavaScript as it is, outside the folders of code, where the build
+		// takes no constant at all.
 		const packages = join(import.meta.dirname, '../../packages');
 		const transpiler = new Bun.Transpiler({ loader: 'ts' });
 		const named = new Set<string>();
@@ -254,6 +257,9 @@ describe('the two entries', () => {
 				for (const [constant] of code.matchAll(/__NULL3D_\w+/g)) named.add(constant);
 				if (constantsDefined(code, PRODUCTION).includes('__NULL3D_')) unknown.push(path);
 			}
+		for (const name of CDN_SHARED)
+			for (const path of walkFiles(packages, name, (file) => /\.m?js$/.test(file)))
+				if (readFileSync(join(packages, path), 'utf8').includes('__NULL3D_')) unknown.push(path);
 		expect(unknown).toEqual([]);
 		expect([...named]).toContain('__NULL3D_DEV__');
 		expect([...named]).toContain('__NULL3D_PIPELINE_LISTS__');

@@ -17,7 +17,7 @@ A first visit on a WebGL2 device spends seconds in the first frames while the dr
 - A frame that only uploads leaves each hidden draw to come. A real draw with a pipeline cancels its hidden one.
 - The probe that times the GPU's queue before the first frame waits until no hidden draw is on its way, and holds the next ones back. A driver that takes seconds for a first draw would otherwise count as one whose builds stall the page, and later starts would build nothing ahead. The hidden draws keep 100 ms between two timings. A pipeline list can put a hidden draw on its way before the first timing. Where a driver's builds hold the queue and end together with that draw, no timing runs, and the watch on the frames' gaps finds the stall during the calibration instead.
 - A program that a hidden draw cannot link reports nothing. The scene's own draw links it once more and reports the refusal.
-- The hidden-draw code is a module of its own. Every WebGL2 start asks for it as the thread that draws starts its backend, since every scene's first frame creates pipelines to draw ahead. So the size report counts it in each WebGL2 start, as D-14 counts every file that arrives before the first frame ([D-14](D-14-js-budget.md#the-start)). It stays out of the renderer's file because a start on a device whose builds ahead stall the page, and any WebGPU start, downloads none of it. There is no setting.
+- The hidden-draw code is a module of its own. A WebGL2 start asks for it as the thread that draws starts its backend, unless the note of earlier starts says that builds ahead stall the page. It asks with or without a pipeline list, since every scene's first frame creates pipelines to draw ahead. So the size report counts it in each WebGL2 start, as D-14 counts every file that arrives before the first frame ([D-14](D-14-js-budget.md#the-start)). A first visit to a device whose builds stall, such as an iPhone with Safari, asks for it too: the stall shows only during that visit. It stays out of the renderer's file so that the later visits of such a device, which draw nothing ahead, download none of it. There is no setting.
 - The hidden draws stop and free every GL object that they made once the scene shows its first frame.
 - On every GPU path, nothing builds or draws ahead on a lost context, or where `Slot.BuildsAheadStall` says builds ahead stall the page ([D-489](D-489-calibration-at-first-run.md)). On such devices, such as iPhones with Safari, WebGPU and compatibility mode build nothing ahead, and WebGL2 builds and draws nothing ahead: the first frame stays as it was.
 - A stored or shipped pipeline list names a custom template by the content key of its shader and its place in that key's group. The key is a hash of the WGSL and of the shared modules that it reaches. A template's number would follow the order in which the materials finish loading.
@@ -51,7 +51,7 @@ The download after Brotli, against the engine without this work:
 | The WebGL2 drawing file of the sketch worker | 21,184 bytes | 22,275 bytes |
 | The WebGL2 drawing file of the render worker | 21,236 bytes | 22,339 bytes |
 | The WebGPU drawing files | 26,351 to 26,657 bytes | 26,520 to 26,842 bytes |
-| The hidden draws, which every WebGL2 start loads in the thread that draws | none | 2,341 to 2,357 bytes |
+| The hidden draws, which a WebGL2 start loads in the thread that draws | none | 2,341 to 2,357 bytes |
 
 CI's size report gives the pipelined WebGL2 start, the largest on that path, without the hidden draws' file. The file's own sizes add to it:
 
@@ -71,7 +71,7 @@ No picture changes. The hidden draws draw into a target of their own before the 
 
 ## Decision
 
-1. **WebGL2 hidden draws.** The WebGL2 backend loads `gpu/webgl2/warm-draws.ts` as it starts, unless builds ahead stall the page. It draws one hidden pixel for each program that the last start's list names, and for each render pipeline that the frames create before the first frame, as soon as its program can draw. It stops at the first drawn frame, on `destroy`, on `stopBuilds`, on a lost context and where builds ahead stall. On every GPU path, the early builds stop on a stall of builds ahead.
+1. **WebGL2 hidden draws.** The WebGL2 backend loads `gpu/webgl2/warm-draws.ts` as it starts, unless the note of earlier starts says that builds ahead stall the page. It draws one hidden pixel for each program that the last start's list names, and for each render pipeline that the frames create before the first frame, as soon as its program can draw. It stops at the first drawn frame, on `destroy`, on `stopBuilds`, on a lost context and where builds ahead stall. On every GPU path, the early builds stop on a stall of builds ahead.
 2. **Content-keyed list.** Each command of a pipeline list names its template either by an engine template number or by `{ key, place }`. `ShaderTemplates` gives every template the content key of its WGSL and its place in the key's group, and sends both to the thread that draws. Both backends resolve a key and place to the template that this start gave it, and list a custom template by its key and place when the first frame has drawn.
 3. **Shipped list file.** `null3d({ pipelineList: 'pipeline-lists.json' })` ships a file of lists, by sketch and start conditions, with the page. `bunx @null3d/cli shaders record --pipelines pipeline-lists.json` writes it in the same run as the shader permutation list. A start uses its stored list when it has one for its conditions, else the list shipped for its sketch and conditions. The shipped conditions leave the canvas's format out: a list names that format by one code on every device, so a list recorded on a computer whose canvas takes `bgra8unorm` fits a phone whose canvas takes `rgba8unorm`.
 4. **The examples' recording keeps the showcases' lists alone.** The examples build ships `examples/pipeline-lists.json` when a recording wrote it. The engine's page script holds the whole file, so every page of a build downloads it. The showcases build the most pipelines, and a small demo gains little from a list.
@@ -79,7 +79,7 @@ No picture changes. The hidden draws draw into a target of their own before the 
 
 ## Consequences
 
-- `DOWNLOADS` in `tools/lib/size-report.ts` counts the hidden draws' file in each WebGL2 start. The engine test of the first-use files checks that a WebGL2 page loads it once and that a WebGPU page never does.
+- `DOWNLOADS` in `tools/lib/size-report.ts` counts the hidden draws' file in each WebGL2 start. The engine test of the first-use files checks that a WebGL2 page loads it once and that a WebGPU page never does. Unit tests check that a start with a noted stall asks for no file, and that the backend hears of the stall first.
 - `docs/guides/shader-builds.md` gives the recording command and the `pipelineList` option.
 - `docs/guides/start-time.md` and `docs/guides/loading-screens.md` describe the hidden draws, the content-keyed list and the shipped list.
 - `docs/cli/null3d.md` gives the `--pipelines` option and the `bench start` pipeline fields.

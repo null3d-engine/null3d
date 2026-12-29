@@ -122,6 +122,23 @@ function setup() {
 }
 
 describe('FrameReplay', () => {
+	it('tells the backend of an earlier stall before it asks for the hidden draws', () => {
+		const control = createControlBuffer(false);
+		Atomics.store(controlViews(control).slots, Slot.BuildsAheadStall, 1);
+		const heard: string[] = [];
+		const backend = {
+			...fakeBackend(),
+			watchStall: (slots: Int32Array) => {
+				heard.push(`stall ${Atomics.load(slots, Slot.BuildsAheadStall)}`);
+			},
+			startWarm: () => {
+				heard.push('hidden draws');
+			},
+		};
+		new FrameReplay(backend, new WebAssembly.Memory({ initial: 1 }), control);
+		expect(heard).toEqual(['stall 1', 'hidden draws']);
+	});
+
 	it('gives the sketch thread every joined shader that failed in one step, in a place of its own', () => {
 		const { slots, backend, replay } = setup();
 		const places = () => slots.subarray(Slot.JoinFailed0, Slot.JoinFailed7 + 1);

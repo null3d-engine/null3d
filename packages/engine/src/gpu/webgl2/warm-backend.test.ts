@@ -331,6 +331,15 @@ describe('the hidden draws of the WebGL2 backend', () => {
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(1);
 	});
 
+	it('are not downloaded by a start that an earlier one told of a stall', async () => {
+		const asked: boolean[] = [];
+		const ask = (backend: WebGL2Backend) =>
+			asked.push((backend as unknown as { warmLoading: boolean }).warmLoading);
+		await started({}, [], false, ask);
+		await started({}, [], true, ask);
+		expect(asked).toEqual([true, false]);
+	});
+
 	it('draw nothing where builds ahead stall the page, or on a lost context', async () => {
 		const stalled = await started({}, [], true);
 		replay(stalled.backend, create(1), false);
