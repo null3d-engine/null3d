@@ -50,7 +50,7 @@ const LEAST_MOVE = 1e-5;
 /**
  * The most frames of the steady ride in which the lantern may stand still, as a share. On the
  * software GPU a loaded run left 10 of 50 frames still, while a lantern that only moves on solver
- * answers left 23 of 50; a real GPU stays under a fifth.
+ * answers left 21 of 50; a real GPU stays under a fifth.
  */
 const LANT_STILL = SOFTWARE_GPU ? 0.3 : 0.2;
 /**
