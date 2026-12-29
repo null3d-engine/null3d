@@ -47,14 +47,16 @@ const EASE = 2;
  */
 export function createIslandShimmer(ctx: SketchContext, camera: PerspectiveCamera) {
 	const shimmer = createHeatShimmer(ctx, camera, { air: HOT_AIR, start: START });
-	let strength = Number.NaN;
+	let strength = 0;
+	let last: QualityPreset | undefined;
 	return {
 		update(dt: number, hours?: number): void {
 			const { preset } = ctx.quality;
 			const wanted = hours === undefined ? 0 : shimmerAt(hours, preset);
-			// The studio and a fall to Low take the pass away at once.
-			if (Number.isNaN(strength) || hours === undefined || SHARE[preset] === 0) strength = wanted;
+			// The first frame, the studio and a new preset take their strength at once.
+			if (preset !== last || hours === undefined) strength = wanted;
 			else strength += Math.max(-dt / EASE, Math.min(dt / EASE, wanted - strength));
+			last = preset;
 			shimmer.update(strength);
 		},
 	};
