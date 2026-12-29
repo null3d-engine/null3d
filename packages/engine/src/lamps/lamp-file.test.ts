@@ -143,9 +143,13 @@ describe('reading a lamp file', () => {
 		for (const [text, reason] of cases) expect(refusal(text)).toContain(reason);
 	});
 
-	test('reads a full turn that ends one step early, with a first step of its own', () => {
-		const around = [0, 5, ...steps(15, 355, 10)];
-		expect(readLampFile(sheet({ ...EVEN, horizontal: around })).peak).toBe(100);
+	test('reads a full turn that ends one step early, with a first or a last step of its own', () => {
+		// The gap before 360 is 5 degrees: the first step of the one file, and the last of the other.
+		for (const around of [
+			[0, 5, ...steps(15, 355, 10)],
+			[0, ...steps(10, 355, 5)],
+		])
+			expect(readLampFile(sheet({ ...EVEN, horizontal: around })).peak).toBe(100);
 	});
 
 	test('refuses a file of many TILT lines without reading its rest again for each', () => {
