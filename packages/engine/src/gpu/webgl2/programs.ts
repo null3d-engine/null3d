@@ -14,7 +14,6 @@
 
 import { EngineError } from '../../errors/engine-error';
 import {
-	FORMAT_R8_UNORM,
 	PERMUTATION_ALPHA_MASK,
 	PERMUTATION_LOD_FADE,
 	PERMUTATION_PREPASS,
@@ -131,11 +130,23 @@ import type { BuildTimes } from '../build-times';
 import { debugShader } from '../debug-shaders';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
-import { cloudsOnly, type SunJoin } from '../sun-join';
+import type { SunJoin } from '../sun-join';
 import { listedWord, MissingVariantError, missingVariant, variantFor } from '../variants';
 import type { DepthSetup } from './depth';
 import { leaveOutGlsl } from './leave-out';
+import { NO_SAMPLER, type ProgramRole, slotOf, UPLOAD_UNIT } from './program-bindings';
 import { METAL_FAULT, RELINK_TAIL } from './program-checks';
+
+export {
+	MIN_STAGE_TEXTURE_UNITS,
+	MIN_UNIFORM_BLOCK_SLOTS,
+	NO_SAMPLER,
+	type ProgramRole,
+	programKey,
+	programRole,
+	slotOf,
+	UPLOAD_UNIT,
+} from './program-bindings';
 
 declare const __NULL3D_DEV__: boolean | undefined;
 
@@ -146,43 +157,6 @@ declare const __NULL3D_DEV__: boolean | undefined;
  * the start's files of a production build. A check that folds within this file drops them.
  */
 const DEV: boolean = typeof __NULL3D_DEV__ === 'undefined' ? true : __NULL3D_DEV__;
-
-/**
- * The first slot of each bind group. A slot is a uniform block binding point, a sampler's place and
- * the place where a bind group leaves a texture, and each binding of a group takes its group's
- * first slot plus its binding number. The per-frame group, which holds the most bindings, comes
- * first, with sixteen. Group 1 has eight slots (the backgrounds' groups, of which the physical sky's
- * holds the most: its values, three tables and two samplers, and the volumetric cloud tier's noise
- * field and its sampler), group 2 ten (the instance textures, then the two textures that skinned
- * meshes read, the two that morphed meshes read, and the two textures of the row values of instance
- * batches) and group 3 the last eighteen: the eight map textures, then their samplers, of which the
- * standard material's shared map units take the first six of each, then the displacement map's
- * texture and sampler. Group 4 holds the scene depth that decals read. Slots are no texture units:
- * each program numbers the textures it reads from unit 0, so the groups' bindings never run out of
- * units. The groups' uniform blocks stay below the fewest binding points that WebGL2 allows.
- */
-const GROUP_BASES = Uint8Array.of(0, 16, 24, 34, 52);
-
-/** The fewest uniform block binding points that a WebGL2 context has. */
-export const MIN_UNIFORM_BLOCK_SLOTS = 24;
-
-/**
- * The texture unit that texture uploads and copies use, apart from the units that programs read:
- * the last of the 32 that every WebGL2 context has.
- */
-export const UPLOAD_UNIT = 31;
-
-/**
- * The fewest texture units that a WebGL2 context gives each shader stage. A program whose stage
- * reads more would fail to link on some devices.
- */
-export const MIN_STAGE_TEXTURE_UNITS = 16;
-
-/** The slot of a binding of a bind group: its texture unit, uniform block binding point or sampler's place. */
-export function slotOf(group: number, binding: number): number {
-	return (GROUP_BASES[group] as number) + binding;
-} /** The sampler slot of a texture that a shader reads with `texelFetch`, which needs no sampler. */
-export const NO_SAMPLER = -1;
 
 /**
  * The texture units that one stage of a program reads: its distinct texture slots, since two
@@ -371,6 +345,11 @@ export interface Pipeline {
 	readonly mode: number;
 	/** The layout of its template's own vertex buffer, for a template that draws no mesh. */
 	readonly vertices: GPUVertexBufferLayout | undefined;
+	/**
+	 * The key of the pipeline's hidden draw before the first frame, which a real draw of it stops;
+	 * absent once the first frame has drawn.
+	 */
+	readonly warmKey?: string;
 }
 
 /**
@@ -666,26 +645,6 @@ function link(
 	for (const shader of shaders) gl.attachShader(program, shader);
 	gl.linkProgram(program);
 	return { program, shaders };
-}
-
-/**
- * What a program draws in place of its template's shading. A `mask` draws the depth prepass's surface
- * term, the bounce light's diffuse share: the template's own mask build where it has one, else the
- * prepass fragment that writes one. The `clouds` program shades a surface that takes the shadows of
- * the sky's clouds and no other.
- */
-export type ProgramRole = 'mask' | 'clouds' | undefined;
-
-/** The role of the program of a create command whose operands start with its id at `a`. */
-export function programRole(words: Uint32Array, a: number): ProgramRole {
-	// The bounce light's surface term is the one `r8unorm` color target that a mesh template draws.
-	if (words[a + 3] === FORMAT_R8_UNORM) return 'mask';
-	return cloudsOnly(words[a + 2] as number, words[a + 6] as number) ? 'clouds' : undefined;
-}
-
-/** The key of a program among the programs of a backend's pipelines. */
-export function programKey(template: number, permutation: number, role: ProgramRole): string {
-	return `${template} ${permutation}${role ? ` ${role}` : ''}`;
 }
 
 /**

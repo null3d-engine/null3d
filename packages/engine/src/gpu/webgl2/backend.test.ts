@@ -15,6 +15,7 @@ import { type CustomShader, ImageTable } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
 import { createMetricsBuffer, type FrameRecorder } from '../../shared/metrics';
 import type { DeviceShaderSet } from '../device-shaders';
+import type { ListedCommand, PipelineList } from '../early-builds';
 import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
 import { STUCK_BUILD_MS } from '../running-builds';
@@ -23,6 +24,19 @@ import { receiveMissingVariants, receiveUnavailableShaders } from '../variants';
 import { WebGL2Backend, WebGL2TargetRefused } from './backend';
 import { METAL_FAULT, RELINK_TAIL } from './program-checks';
 import { COMPILES_AT_ONCE, type Program } from './programs';
+
+/** A pipeline list from flat create commands: each op, then its operands after its id. */
+function earlyList(...words: number[]): PipelineList {
+	const commands: ListedCommand[] = [];
+	for (let i = 0; i < words.length; ) {
+		const op = words[i] as number;
+		const count = op === G.OP_CREATE_RENDER_PIPELINE ? 9 : 2;
+		const template = words[i + 1] as number;
+		commands.push({ op, template, operands: words.slice(i + 2, i + 1 + count) });
+		i += 1 + count;
+	}
+	return { commands };
+}
 
 /**
  * A WebGL2 context that lists the calls made on it, with their arguments in `log`. Its constants
@@ -127,7 +141,7 @@ async function backendWithWaitingPrograms(images = new ImageTable()) {
 	});
 	const join = softJoin(backend);
 	log.length = 0;
-	backend.buildEarly(Uint32Array.from(list.flat()));
+	backend.buildEarly(earlyList(...list.flat()));
 	return { backend, log, done, join, count, permutation };
 }
 
@@ -779,7 +793,7 @@ describe('WebGL2Backend', () => {
 			0,
 			0,
 		];
-		backend.buildEarly(Uint32Array.of(G.OP_CREATE_RENDER_PIPELINE, ...operands));
+		backend.buildEarly(earlyList(G.OP_CREATE_RENDER_PIPELINE, ...operands));
 		expect(links()).toBe(before + 1);
 		// No frame waits for a program that no pipeline has taken.
 		expect(backend.building).toBe(false);
@@ -789,10 +803,150 @@ describe('WebGL2Backend', () => {
 		expect(backend.building).toBe(true);
 		linked = true;
 		expect(backend.building).toBe(false);
-		expect(Array.from(backend.takeListing()?.list ?? [])).toEqual([
-			G.OP_CREATE_RENDER_PIPELINE,
-			...operands,
+		expect(backend.takeListing()?.list).toEqual(
+			earlyList(G.OP_CREATE_RENDER_PIPELINE, ...operands),
+		);
+	});
+
+	it('matches a stored list by content key when custom materials load in the other order', async () => {
+		const operands = (permutation: number) => [
+			permutation,
+			G.FORMAT_RGBA8_UNORM,
+			G.FORMAT_NONE,
+			1,
+			G.STATE_CULL_NONE,
+			0,
+			0,
+			0,
+		];
+		const keyedList: PipelineList = {
+			commands: [
+				{
+					op: G.OP_CREATE_RENDER_PIPELINE,
+					template: { key: 'a', place: 0 },
+					operands: operands(2),
+				},
+				{
+					op: G.OP_CREATE_RENDER_PIPELINE,
+					template: { key: 'b', place: 0 },
+					operands: operands(4),
+				},
+			],
+		};
+		const numericList: PipelineList = {
+			commands: [
+				{ op: G.OP_CREATE_RENDER_PIPELINE, template: 132, operands: operands(2) },
+				{ op: G.OP_CREATE_RENDER_PIPELINE, template: 133, operands: operands(4) },
+			],
+		};
+		const start = async (order: readonly (readonly [string, number, number])[]) => {
+			const { gl, calls } = fakeContext();
+			const images = new ImageTable();
+			const backend = new WebGL2Backend(
+				gl,
+				{ width: 4, height: 4 } as OffscreenCanvas,
+				await loadGlslShaders(0),
+				true,
+				'reversed',
+				images,
+			);
+			for (const [name, template] of order) {
+				// A material's shader holds every permutation that the device can draw it with.
+				const shader: ShaderVariants = {
+					two: {
+						permutation: 2,
+						wgsl: null,
+						glsl: { main: { vertex: stage(`${name} 2`), fragment: stage(`${name} 2`) } },
+					},
+					four: {
+						permutation: 4,
+						wgsl: null,
+						glsl: { main: { vertex: stage(`${name} 4`), fragment: stage(`${name} 4`) } },
+					},
+				};
+				backend.defineTemplate(template, { shader, pipeline: 'main' });
+				images.setShader(template, {
+					variants: shader,
+					locations: [],
+					textures: 0,
+					key: name,
+					place: 0,
+				});
+			}
+			const base = calls.filter((name) => name === 'linkProgram').length;
+			return {
+				backend,
+				links: () => calls.filter((name) => name === 'linkProgram').length - base,
+			};
+		};
+		// The first start gave a template 132 and b template 133. The second loads b first.
+		const swapped = [
+			['b', 132, 4],
+			['a', 133, 2],
+		] as const;
+		const words = Uint32Array.of(
+			G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+			1,
+			132,
+			...operands(4),
+			G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+			2,
+			133,
+			...operands(2),
+		);
+		const keyed = await start(swapped);
+		keyed.backend.buildEarly(keyedList);
+		expect(keyed.links()).toBe(2);
+		keyed.backend.prepare(words, 0, words.length);
+		// Both commands take the builds that the keyed list started for them.
+		expect(keyed.links()).toBe(2);
+		expect(keyed.backend.takeListing()?.list?.commands.map((command) => command.template)).toEqual([
+			{ key: 'b', place: 0 },
+			{ key: 'a', place: 0 },
 		]);
+		keyed.backend.destroy();
+		// The first order's template numbers name other shaders in the swapped start, so both build again.
+		const numbered = await start(swapped);
+		numbered.backend.buildEarly(numericList);
+		expect(numbered.links()).toBe(2);
+		numbered.backend.prepare(words, 0, words.length);
+		expect(numbered.links()).toBe(4);
+		numbered.backend.destroy();
+	});
+
+	it('builds nothing ahead where builds ahead stalled the page', async () => {
+		const { gl, calls } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const control = createControlBuffer(false);
+		const { slots } = controlViews(control);
+		backend.watchStall(slots);
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST, { shader, pipeline: 'main' });
+		const links = () => calls.filter((name) => name === 'linkProgram').length;
+		const before = links();
+		Atomics.store(slots, Slot.BuildsAheadStall, 1);
+		backend.buildEarly(
+			earlyList(
+				G.OP_CREATE_RENDER_PIPELINE,
+				...[
+					G.TEMPLATE_CUSTOM_FIRST,
+					0,
+					G.FORMAT_RGBA8_UNORM,
+					G.FORMAT_NONE,
+					1,
+					G.STATE_CULL_NONE,
+					0,
+					0,
+					0,
+				],
+			),
+		);
+		expect(links()).toBe(before);
+		backend.destroy();
 	});
 
 	it('draws each pipeline with its own build, whether its meshes have colors or not', async () => {
@@ -870,7 +1024,7 @@ describe('WebGL2Backend', () => {
 		});
 		const count = (call: string) => calls.filter((name) => name === call).length;
 		const [links, deletes] = [count('linkProgram'), count('deleteProgram')];
-		backend.buildEarly(Uint32Array.from(list.flat()));
+		backend.buildEarly(earlyList(...list.flat()));
 		expect(count('linkProgram')).toBe(links + COMPILES_AT_ONCE);
 		backend.takeListing();
 		expect(count('deleteProgram')).toBe(deletes + waiting);

@@ -8,7 +8,7 @@
 import { EngineError } from '../errors/engine-error';
 import type { ErrorCode } from '../errors/fixes';
 import { longWaitWarning } from '../gpu/build-times';
-import type { ListedPipelines } from '../gpu/early-builds';
+import type { ListedPipelines, PipelineList } from '../gpu/early-builds';
 import type { JoinedBuilds } from '../gpu/effect-join';
 import type { GpuMemory } from '../gpu/memory';
 import { ReadSink } from '../gpu/readback';
@@ -153,7 +153,14 @@ interface SceneBackend {
 	/** Has `views` tell a backend that keeps views of engine memory when the memory grows. */
 	watchMemory?(views: MemoryViews): void;
 	/** Starts to build the pipelines of a pipeline list ahead of their commands. */
-	buildEarly(list: Uint32Array): void;
+	buildEarly(list: PipelineList): void;
+	/**
+	 * Keeps the control block's slots, so the backend builds nothing ahead where builds ahead stall
+	 * the page (`Slot.BuildsAheadStall`).
+	 */
+	watchStall?(slots: Int32Array): void;
+	/** Starts the backend's hidden draws before the first frame, where its path has them. */
+	startWarm?(): void;
 	/** In development builds, the shaders whose pipelines took longest to build, with their times. */
 	slowestBuilds?(): string[] | undefined;
 	/** In development builds, a warning for each of the sketch's shaders that is built many times. */
@@ -267,7 +274,7 @@ export class FrameReplay {
 	 */
 	private listing = true;
 	/** Hears the pipelines that the first drawn frame built, once that frame has drawn. */
-	private listBuilds: ((list: Uint32Array) => void) | undefined;
+	private listBuilds: ((list: PipelineList) => void) | undefined;
 	/** The pipelines that the first drawn frame built, as `firstFramePipelines` gives them. */
 	private builtFirst = 0;
 	/** The pipelines that this replay saw start to build since it was made. */
@@ -297,6 +304,8 @@ export class FrameReplay {
 		this.views = new MemoryViews(memory);
 		this.slots = controlViews(control).slots;
 		backend.readSink = new ReadSink(this.views, this.slots);
+		backend.watchStall?.(this.slots);
+		backend.startWarm?.();
 		backend.watchMemory?.(this.views);
 		backend.joins.onFailed = (template) => {
 			this.failedJoins.push(template);
@@ -305,7 +314,8 @@ export class FrameReplay {
 		if (lists.earlyBuilds) backend.buildEarly(lists.earlyBuilds);
 		this.listBuilds = lists.listBuilds;
 		this.digestCode = lists.frameDigests;
-		this.warnsOfWaits = DEV && lists.device?.softwareRenderer !== true;
+		this.warnsOfWaits =
+			DEV && lists.device?.softwareRenderer !== true && lists.device?.recordsShaders !== true;
 	}
 
 	/**
@@ -479,7 +489,7 @@ export class FrameReplay {
 		this.listing = false;
 		const listed = this.backend.takeListing();
 		this.builtFirst = listed?.pipelines ?? 0;
-		// Hold mode, a replay and a recording ask for no list, and nobody waits for their frames.
+		// Hold mode, a replay and a recording ask for no warning, as nobody waits for their frames.
 		if (DEV && this.warnsOfWaits && this.listBuilds && this.waitingSince !== undefined) {
 			const slowest = this.backend.slowestBuilds?.() ?? [];
 			const warning = longWaitWarning(

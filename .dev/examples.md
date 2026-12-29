@@ -117,6 +117,8 @@ bun run examples:preview
 bun tools/shader-permutations.ts --pages demos
 ```
 
+The script also writes `examples/pipeline-lists.json`: the pipelines that the first frame of each showcase builds, by the showcase, the GPU path, the device's fixed shader bits and the preset. The examples build ships that file, so a first visit builds a showcase's pipelines during the load. Every page of the build downloads the whole file, so the script leaves out the small demos and the comparisons (`LISTED_SKETCHES` in `tools/example-record-targets.ts`). A custom material's entry holds the hash of its WGSL and of the shared modules that it reaches. After a change to those, its entries match nothing until the next recording ([D-551](decisions/D-551-webgl2-hidden-draws.md)).
+
 The empty variable builds the full set, so the recording sees every word. The preview serves HTTPS on the port that `NULL3D_PORT` names, or on 5173, because a secure origin makes WebGPU, and so the High and Ultra presets, available. The script writes `examples/shader-permutations.txt`. Its `--page-root` names the address that the pages sit under: `/` for a preview of the built site, or `/examples/` for the repository's own dev server. The island's pages record with its highest walker count, a state that its controls cannot reach.
 
 A recording shows the words that it has found so far on `__null3dPermutationsHeard`. It puts the answer on `__null3dPermutations` only when the drawing thread answers, and the recorder waits for the answer. Both once shared one global, so the recorder took a held frame's first streamed word for the whole answer.

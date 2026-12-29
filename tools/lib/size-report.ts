@@ -307,6 +307,12 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
 		// The code that puts the soft edges of the sun's shadow into the shaders, for either path. It
 		// loads with the first light that casts shadows and has an angular size.
 		{ name: `${prefix}-sun-joiner.js`, module: 'gpu/sun-joiner.ts', loadedBy: webgpu },
+		// The WebGL2 hidden draws, which load when the WebGL2 backend starts.
+		{
+			name: `${prefix}-warm-draws.js`,
+			module: 'gpu/webgl2/warm-draws.ts',
+			loadedBy: `${prefix}-webgl2.js`,
+		},
 		// The digests of the drawn lists load with the renderer only for a page whose test switch
 		// asks for them.
 		{

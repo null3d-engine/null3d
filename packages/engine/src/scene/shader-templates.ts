@@ -67,6 +67,10 @@ export class ShaderTemplates {
 	private readonly firsts = new WeakMap<object, number>();
 	/** The first template of the compiled WGSL of each content key. */
 	private readonly keyed = new Map<string, number>();
+	/** The content key and place that name each template to a pipeline list. */
+	private readonly identities = new Map<number, { readonly key: string; readonly place: number }>();
+	/** The stable name of each template, which a joined shader's key is built from. */
+	private readonly names = new Map<number, string>();
 	/** The template of each shader that the engine joins, by its key. */
 	private readonly joined = new Map<string, number>();
 	private next = SHADING_CUSTOM_FIRST;
@@ -120,7 +124,10 @@ export class ShaderTemplates {
 			const newest = hot === undefined ? undefined : this.hotShaders.get(hot);
 			const made = newest?.shaders ?? shaders();
 			this.next += made.length;
-			for (let k = 0; k < made.length; k++) this.give(first + k, made[k] as CustomShader);
+			for (let k = 0; k < made.length; k++) {
+				this.give(first + k, made[k] as CustomShader, key, k);
+				this.names.set(first + k, key === undefined ? String(first + k) : `${key}#${k}`);
+			}
 			if (key !== undefined) this.keyed.set(key, first);
 			if (hot !== undefined) this.hotFirsts.set(hot, first);
 			this.loadLater(first, made, newest ? newest.later : later);
@@ -138,10 +145,19 @@ export class ShaderTemplates {
 		let template = this.joined.get(key);
 		if (template === undefined) {
 			template = this.next++;
-			this.give(template, shader());
+			this.give(template, shader(), key, 0);
+			this.names.set(template, key);
 			this.joined.set(key, template);
 		}
 		return template;
+	}
+
+	/**
+	 * The stable name of `template` for a key that joins shaders: its content key and place, or its
+	 * number for a shader without a content key. Two starts name the same shaders alike.
+	 */
+	nameOf(template: number): string {
+		return this.names.get(template) ?? String(template);
 	}
 
 	/**
@@ -214,13 +230,19 @@ export class ShaderTemplates {
 	}
 
 	/** Sends `shader` under `template`, with the builds and pieces of the page's GPU path. */
-	private give(template: number, shader: CustomShader): void {
+	private give(template: number, shader: CustomShader, key?: string, place?: number): void {
+		if (key !== undefined) this.identities.set(template, { key, place: place ?? 0 });
+		const identity = key !== undefined ? { key, place: place ?? 0 } : this.identities.get(template);
+		const named =
+			identity && (shader.key !== identity.key || shader.place !== identity.place)
+				? { ...shader, ...identity }
+				: shader;
 		const { target } = this;
 		if (!target) {
-			this.send(template, shader);
+			this.send(template, named);
 			return;
 		}
-		const { pieces, ...rest } = shader;
+		const { pieces, ...rest } = named;
 		const piecesOf = (builds: PieceBuilds) => only<ShaderPiece>(builds, target);
 		this.send(template, {
 			...rest,

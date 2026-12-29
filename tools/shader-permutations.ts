@@ -5,6 +5,9 @@
 //
 // The file is the input of a narrowed build: `NULL3D_SHADER_PERMUTATIONS=<file> bun run build`
 // compiles only those words, and the Vite plugin's `shaders.list` option copies only their builds.
+// In the same run it writes the first-frame pipeline lists of the showcases, by their sketch and
+// start conditions, to `examples/pipeline-lists.json`, which the examples build ships for first
+// visits.
 // Record again after a scene gains a feature that turns on a new bit, or a state that arrives only
 // after a while. The build then lacks the word, and the engine names it the moment a pipeline asks
 // for it.
@@ -12,7 +15,8 @@
 // Usage, from the repository root, with the pages served by `bun run examples:preview`, which
 // serves HTTPS on the port that NULL3D_PORT names, or on 5173:
 //   bun tools/shader-permutations.ts --out examples/shader-permutations.txt
-//     [--pages demos] [--workers 4] [--extra a,b] [--click <selector>] [--scroll] [--live-ms <ms>]
+//     [--pipelines examples/pipeline-lists.json] [--pages demos] [--workers 4] [--extra a,b]
+//     [--click <selector>] [--scroll] [--live-ms <ms>]
 // Against `bun run dev`, give `--page-root /examples/` and `--base` its HTTPS address, which is
 // `https://localhost:5174` by default or one above `NULL3D_PORT`.
 // `--pages demos` runs every demo of `examples/demos.ts` in hold mode at each quality preset on
@@ -32,11 +36,17 @@
 // development build of the engine, or one built with the plugin's `urlSwitches`: a production build
 // ignores `?gpu`, `?preset` and `?permutations`, so it records nothing.
 import { defaultEnvironment } from '../packages/cli/src/browser.js';
+import { type ShippedList, writePipelineLists } from '../packages/cli/src/pipeline-lists.js';
 import { readExtraWords, recordTargets, recordWords } from '../packages/cli/src/shader-record.js';
 import { writeWordList } from '../packages/cli/src/shader-words.js';
 import { launchRepoBrowser } from '../tests/lib/chrome-for-testing.ts';
 import { HTTP_PORT } from '../tests/lib/server.ts';
-import { EXAMPLES_WORD_LIST, exampleTargets } from './example-record-targets.ts';
+import {
+	EXAMPLES_PIPELINE_LIST,
+	EXAMPLES_WORD_LIST,
+	exampleTargets,
+	LISTED_SKETCHES,
+} from './example-record-targets.ts';
 
 const args = process.argv.slice(2);
 const value = (name: string): string | undefined => {
@@ -48,6 +58,7 @@ const all = (name: string): string[] =>
 // The examples preview serves HTTPS on the shared HTTP port, which NULL3D_PORT moves.
 const base = value('--base') ?? `https://localhost:${HTTP_PORT}`;
 const out = value('--out') ?? EXAMPLES_WORD_LIST;
+const pipelinesOut = value('--pipelines') ?? EXAMPLES_PIPELINE_LIST;
 // The page that runs a demo: the examples preview serves it at the root, and the repository's dev
 // server at its own path.
 const pageRoot = value('--page-root') ?? '/';
@@ -68,6 +79,7 @@ if (targets.length === 0)
 // GPU elsewhere, as CI runs it.
 const browser = await launchRepoBrowser(defaultEnvironment());
 let words: number[];
+const pipelines: ShippedList[] = [];
 try {
 	words = await recordWords({
 		browser,
@@ -77,6 +89,10 @@ try {
 		click: value('--click'),
 		liveMs,
 		extra: readExtraWords(value('--extra') ?? ''),
+		project: { base: pageRoot },
+		onPipeline: (entry) => {
+			if (LISTED_SKETCHES.has(entry.sketch)) pipelines.push(entry);
+		},
 	});
 } finally {
 	await browser.close();
@@ -88,3 +104,7 @@ const list = writeWordList(out, words, {
 	writer: 'bun tools/shader-permutations.ts',
 });
 console.log(`wrote ${list.words.length} words to ${out}, ${list.added} of them new`);
+const written = writePipelineLists(pipelinesOut, pipelines, { replace: true });
+console.log(
+	`wrote ${written.commands} pipelines in ${written.lists} lists to ${pipelinesOut}, ${written.added} of them new`,
+);

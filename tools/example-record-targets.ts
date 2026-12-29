@@ -3,7 +3,8 @@
 // recording skips draws without the shaders it asks for. `tools/shader-permutations.ts` records
 // them.
 import { COMPARISONS } from '../examples/compare/comparisons.ts';
-import { DEMOS } from '../examples/demos.ts';
+import { DEMOS, sketchPath } from '../examples/demos.ts';
+import { sketchNameOf } from '../packages/cli/src/pipeline-lists.js';
 import {
 	LIVE_PRESETS,
 	RECORD_PRESETS,
@@ -13,6 +14,23 @@ import {
 
 /** The examples' shader list, from the repository root, which the website ships the demos with. */
 export const EXAMPLES_WORD_LIST = 'examples/shader-permutations.txt';
+
+/**
+ * The showcases' first-frame pipeline lists, from the repository root, which the examples build
+ * ships for first visits.
+ */
+export const EXAMPLES_PIPELINE_LIST = 'examples/pipeline-lists.json';
+
+/**
+ * The names that a build gives the sketches whose pipeline lists the examples ship: the showcase
+ * scenes, which build the most pipelines. Every page of the build downloads the whole file, so the
+ * small demos keep out of it.
+ */
+export const LISTED_SKETCHES: ReadonlySet<string> = new Set(
+	DEMOS.filter(({ code }) => code?.startsWith('showcase/')).map((demo) =>
+		sketchNameOf(sketchPath(demo)),
+	),
+);
 
 /**
  * The address a demo's recorded pages take, for a scene whose state changes what it draws and

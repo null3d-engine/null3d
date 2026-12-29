@@ -7,6 +7,7 @@ import { SHADING_CUSTOM_FIRST } from '../../generated/core';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders, FirstUseShaders, ShaderVariants } from '../../generated/shaders';
 import { DeviceLossState, deviceLossText, GpuLostError, refusalText } from '../../render/loss';
+import { Slot } from '../../shared/control';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
@@ -21,8 +22,10 @@ import {
 	earlyBuild,
 	keyOf,
 	type ListedPipelines,
+	type ListedTemplate,
 	listsSoftSun,
 	operandsAfterId,
+	type PipelineList,
 	PipelineListing,
 } from '../early-builds';
 import { JOINED_SHADER, JoinedBuilds } from '../effect-join';
@@ -381,6 +384,8 @@ export class WebGPUBackend {
 	 * otherwise stall a frame for each pipeline that the builds ahead handed it already.
 	 */
 	holdAhead = false;
+	/** The control block's slots, where an earlier start's note says builds ahead stalled the page. */
+	private stallSlots: Int32Array | undefined;
 	/**
 	 * The pipelines that the last list building ahead under `holdAhead` creates or draws or
 	 * dispatches with, its bundles' included, that are not built: what the switch to its preset
@@ -1839,33 +1844,65 @@ export class WebGPUBackend {
 		}
 	}
 
+	/** Keeps the control block's slots, so this backend builds nothing ahead where builds ahead stalled the page. */
+	watchStall(slots: Int32Array): void {
+		this.stallSlots = slots;
+	}
+
+	/** True where an earlier start's note or a stall of this start says to build nothing ahead. */
+	private stalled(): boolean {
+		return (
+			this.holdAhead ||
+			(this.stallSlots !== undefined && Atomics.load(this.stallSlots, Slot.BuildsAheadStall) !== 0)
+		);
+	}
+
+	/**
+	 * Names `template` in a pipeline list: an engine template keeps its number, and a custom
+	 * template takes its compiled shader's content key and place.
+	 */
+	private listedTemplateOf(template: number): ListedTemplate | undefined {
+		if (template < SHADING_CUSTOM_FIRST) return template;
+		const shader = this.images.shaders.get(template);
+		if (!shader || shader.key === undefined) return template;
+		return { key: shader.key, place: shader.place ?? 0 };
+	}
+
 	/**
 	 * Starts to build the pipelines of `list`, a pipeline list of the pipelines that the first frame
 	 * of the sketch's last start built (`gpu/early-builds.ts`). Each build starts once its shader is
 	 * there, and a create command of the same pipeline takes it. A pipeline that a preloaded feature
 	 * builds already is not built again, but moves ahead in the queue. A joined shader's pipelines
-	 * build when their command comes, as their failure sends the effects back to a pass each.
+	 * build when their command comes, as their failure sends the effects back to a pass each. Where
+	 * builds ahead stall the page, nothing starts ahead.
 	 */
-	buildEarly(list: Uint32Array): void {
+	buildEarly(list: PipelineList): void {
 		this.early?.stop();
+		this.early = undefined;
+		if (this.stalled()) return;
 		if (listsSoftSun(list)) this.sunJoin.want();
-		this.early = new EarlyBuilds<GPURenderPipeline | GPUComputePipeline>(list, (op, operands) => {
-			const template = operands[1] as number;
-			const permutation = operands[2] as number;
-			if (op === G.OP_CREATE_COMPUTE_PIPELINE) {
-				const preloaded = this.preloaded.get(keyOf(op, operands, 0));
-				if (preloaded) {
-					this.queue.want(preloaded.done);
-					return null;
+		this.early = new EarlyBuilds<GPURenderPipeline | GPUComputePipeline>(
+			list,
+			(op, operands) => {
+				if (this.stalled()) return null;
+				const template = operands[1] as number;
+				const permutation = operands[2] as number;
+				if (op === G.OP_CREATE_COMPUTE_PIPELINE) {
+					const preloaded = this.preloaded.get(keyOf(op, operands, 0));
+					if (preloaded) {
+						this.queue.want(preloaded.done);
+						return null;
+					}
+					if (!this.computeReady(template, permutation)) return undefined;
+					const descriptor = this.pipelines.compute(template, permutation);
+					return this.buildCompute(descriptor, 'early');
 				}
-				if (!this.computeReady(template, permutation)) return undefined;
-				const descriptor = this.pipelines.compute(template, permutation);
-				return this.buildCompute(descriptor, 'early');
-			}
-			if (this.joins.joined(template)) return null;
-			if (!this.templateReady(template, permutation, operands[6] as number)) return undefined;
-			return this.buildRender(operands, 0, 'early');
-		});
+				if (this.joins.joined(template)) return null;
+				if (!this.templateReady(template, permutation, operands[6] as number)) return undefined;
+				return this.buildRender(operands, 0, 'early');
+			},
+			(name) => this.images.templateOfKey(name.key, name.place),
+		);
 	}
 
 	/**
@@ -1883,7 +1920,7 @@ export class WebGPUBackend {
 		// Modules prepared for pipelines that did not come are not kept once the first frame has
 		// drawn: each live module costs Safari's GPU process memory.
 		this.pipelines.releasePrepared();
-		return this.listing.take(this.sunJoin.asked);
+		return this.listing.take(this.sunJoin.asked, (template) => this.listedTemplateOf(template));
 	}
 
 	/** The shader modules that the pipelines being built still hold, for tests. */

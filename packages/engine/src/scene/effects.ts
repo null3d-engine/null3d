@@ -489,7 +489,8 @@ export class EffectChain {
 			.slice(from, to)
 			.map((effect, k) => ({ template: effect.template, slot: from + k }));
 		const curve = kind === 'effectFold' ? this.curve?.template : undefined;
-		const key = `${kind} ${members.map((m) => `${m.template}@${m.slot}`).join(' ')} ${curve ?? ''}`;
+		const curveName = curve === undefined ? '' : this.templates.nameOf(curve);
+		const key = `${kind} ${members.map((m) => `${this.templates.nameOf(m.template)}@${m.slot}`).join(' ')} ${curveName}`;
 		const template = this.templates.ofKey(key, () => ({
 			kind,
 			variants: {},

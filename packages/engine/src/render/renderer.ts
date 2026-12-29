@@ -17,6 +17,7 @@ import {
 import type { CanvasHolder } from '../gpu/canvas-release';
 import type { Completion } from '../gpu/completion';
 import { DeviceShaderSet, filesFor } from '../gpu/device-shaders';
+import type { PipelineList } from '../gpu/early-builds';
 import { reclaimContext, webgl2Context } from '../gpu/webgl2/context';
 import type { PowerPreference } from '../page/capabilities';
 import { type CoreDevice, TEXTURE_COMPRESSION } from '../page/limits';
@@ -162,18 +163,19 @@ export interface RendererOptions {
 	 * The pipeline list of the pipelines that the first frame of the sketch's last start built,
 	 * which a scene's renderer starts to build at once (`gpu/early-builds.ts`).
 	 */
-	earlyBuilds?: Uint32Array;
+	earlyBuilds?: PipelineList;
 	/**
 	 * Hears the pipeline list of the pipelines that a scene's renderer built for its first frame,
 	 * once that frame has drawn.
 	 */
-	listBuilds?: (list: Uint32Array) => void;
+	listBuilds?: (list: PipelineList) => void;
 }
 
 /** What a scene's renderer does with pipeline lists, as `RendererOptions` gives it. */
 export type PipelineLists = Pick<RendererOptions, 'earlyBuilds' | 'listBuilds' | 'frameDigests'> & {
 	/** In development builds, no warning of slow builds comes from a software renderer. */
-	device?: Pick<CoreDevice, 'softwareRenderer' | 'leaveOut'>;
+	device?: Pick<CoreDevice, 'softwareRenderer' | 'leaveOut'> &
+		Partial<Pick<CoreDevice, 'recordsShaders'>>;
 };
 
 /**

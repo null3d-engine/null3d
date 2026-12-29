@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { normalizePath } from 'vite';
 import type { ModuleSource, ShaderCompiler, ShaderProblem } from './shader-compiler.ts';
+import { contentKey } from './word-builds.ts';
 
 /** One listed file, read and checked. */
 interface SharedModule extends ModuleSource {
@@ -105,6 +106,15 @@ export class WgslModules {
 	async filesOf(source: string): Promise<string[]> {
 		const set = await this.read();
 		return set.ok ? reachedFrom(source, set.modules).map(({ file }) => file) : this.files;
+	}
+
+	/**
+	 * The content key of `source` and the listed modules that it reaches, or undefined when a
+	 * listed file has a problem. It matches the key that a build gives the same WGSL.
+	 */
+	async contentKey(source: string): Promise<string | undefined> {
+		const set = await this.read();
+		return set.ok ? contentKey(source, reachedFrom(source, set.modules)) : undefined;
 	}
 
 	/** Reads the files again at the next compile. */

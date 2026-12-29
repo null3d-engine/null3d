@@ -18,6 +18,7 @@ import {
 	joinShares,
 	type MaterialResult,
 	type MaterialSource,
+	type ModuleSource,
 	type ShaderCompiler,
 	type ShaderProblem,
 } from './shader-compiler.ts';
@@ -92,14 +93,22 @@ export function readAsks(text: string): WordAsk[] | undefined {
 }
 
 /**
- * The id of a text: a hash of the WGSL and of the shared modules that it reached. The same WGSL in
- * two places has one id, so the engine shares its templates as it does in a production build.
+ * The content key of a WGSL text and the shared modules that it reached: a hash of the text and of
+ * each module's text. It gives a compiled shader the same key on the dev server and in a production
+ * build, and gives the same text in two places one key, so the engine shares its templates in both.
+ * A module's path stays out: it counts from Vite's root, which two servers of one shader can set
+ * apart, and the module's own text holds the name that shaders import it by.
  */
-function idOf({ source, modules = [] }: MaterialSource): string {
+export function contentKey(source: string, modules: readonly ModuleSource[] = []): string {
 	const hash = createHash('sha256');
-	for (const part of [source, ...modules.flatMap((module) => [module.path, module.source])])
+	for (const part of [source, ...modules.map((module) => module.source)])
 		hash.update(`${part.length}:${part}`);
 	return hash.digest('base64url').slice(0, 22);
+}
+
+/** The id of a text, which its builds go by on the dev server: its content key. */
+function idOf({ source, modules = [] }: MaterialSource): string {
+	return contentKey(source, modules);
 }
 
 /** The texts that a dev server compiled, and the builds that pages ask for of each. */
