@@ -239,7 +239,7 @@ fn pictureMiddle(scaleX: f32, scaleY: f32) -> vec3f {
 
 // <relief>
 // Left out of cards-flat.wgsl, for GPUs whose WebGPU driver loses the device compiling a vertex
-// stage that reads a texture (.dev/driver-bugs.md); batch.test.ts checks that flat is this file
+// stage that reads a texture, as Adreno's does; batch.test.ts checks that flat is this file
 // without the marked blocks.
 /// The pixels a side of a cell at the atlas level that a corner reads its depth from: about two for
 /// each step between corners, so a corner takes the crown's shape and not a single leaf's depth.
