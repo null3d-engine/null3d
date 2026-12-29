@@ -2370,16 +2370,25 @@ fn a_normal_for_the_light_from_behind_reaches_only_the_builds_that_name_it() {
         assert!(used(|side| format!("-(dot({side}, to_light")));
         assert!(used(|side| format!("ambient_light(-({side}))")));
         assert!(used(|side| format!("= -({side});")));
-        // The light probe grid behind the blade takes the same side.
+        // The light probe grid behind the blade takes the same side, and so does the surroundings'
+        // light that it gets as its last argument, which the built text works out on a line before.
         let grid = source
             .lines()
-            .find(|line| line.contains(" = probe_grid_behind("))
+            .find_map(|line| line.split_once(" = probe_grid_behind("))
+            .map(|(_, call)| call.trim_end_matches(");"))
             .expect("the build reads the light probe grid behind the blade");
-        assert!(
-            sides
+        let (rest, last) = grid.rsplit_once(", ").expect("the call has arguments");
+        let around = source
+            .lines()
+            .find_map(|line| line.split_once(&format!("let {last} = environment_irradiance(")))
+            .map(|(_, call)| call)
+            .expect("the last argument is the light of the surroundings");
+        for text in [rest, around] {
+            let taken = sides
                 .iter()
-                .any(|side| grid.contains(&format!("-({side})")))
-        );
+                .any(|side| text.contains(&format!("-({side})")));
+            assert!(taken, "{text}");
+        }
     }
     // A material that does not name the field has no trace of it.
     let one = BACKLIT_BLADE.replace(

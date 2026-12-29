@@ -160,7 +160,8 @@ export interface GrassOptions {
 	/**
 	 * How much light a blade lets through from behind at its tip, from 0 to 1, as a share of the
 	 * light that it sends back. Grass between the camera and a low sun glows by it, in the blade's
-	 * own color and more toward the tip. The default is 0.8, and 0 lets none through.
+	 * own color and more toward the tip. The default is 0.8, and 0 lets none through. The grass reads
+	 * it once, when `createGrass` makes it.
 	 */
 	readonly translucency?: number;
 	/** The steepest ground that a tuft grows on, as rise over run. The default is 0.6. */

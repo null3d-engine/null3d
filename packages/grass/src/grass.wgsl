@@ -616,7 +616,9 @@ fn surface(input: SurfaceInput) -> Surface {
     // camera that looks up at the blade.
     let seen = input.viewDirection;
     let toward = normalize(vec3f(seen.x, min(0.15, 0.3 + seen.y), seen.z));
-    // A blade that the camera sees exactly on its edge has no side.
+    // A blade that the camera sees exactly on its edge has no side. The `select` picks one even where
+    // the view runs along the blade: `sign` gives 0 there, so a near blade's side would have no
+    // length, and its direction would be no number.
     let width = length(out);
     let side = select(toward, out * (select(-1.0, 1.0, dot(out, seen) >= 0.0) / max(width, 1e-6)), width > 1e-6);
     s.diffuseTransmissionNormal = normalize(mix(toward, side, folded));
