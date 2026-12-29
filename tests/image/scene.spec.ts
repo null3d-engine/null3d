@@ -46,9 +46,9 @@ function expectFrames(result: SceneResult, tier: 'webgpu' | 'webgl2'): void {
 	// Four buckets draw: the red box, the red sphere, the unlit blue box, and the green floor batch.
 	// WebGPU draws them from one bundle; WebGL2 in multi-draw calls, or one draw each, and again in
 	// the depth prepass that its presets draw. WebGL2's Medium also draws the bounce light, whose
-	// steps add six draws, and WebGPU's Medium leaves that light off. Where the scene draws HDR
+	// steps add seven draws, and WebGPU's Medium leaves that light off. Where the scene draws HDR
 	// color, the final pass adds one triangle over the canvas.
-	const opaqueDraws = tier === 'webgl2' ? 14 : 4;
+	const opaqueDraws = tier === 'webgl2' ? 15 : 4;
 	expect(stats.drawCalls.median).toBe(opaqueDraws + (result.capabilities.hdr ? 1 : 0));
 	// On WebGL2 the list of visible objects has the three meshes and one entry for the floor batch,
 	// whose 25 rows form one group once they stop changing. The GPU culls on WebGPU.

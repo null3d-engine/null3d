@@ -492,11 +492,12 @@ const PICK_RESOLVED: &str = "pickResolved";
 /// the denoise, whose target the camera's opaque pass reads.
 const AO_PASSES: [&str; ao::STEPS] = ["AoDepth", "AoHorizon", "AoDenoise"];
 const AO_TARGETS: [&str; ao::STEPS] = ["aoDepth", "aoHorizon", "aoResult"];
-/// Screen-space bounce light's steps: the trace and the denoise.
-const BOUNCE_PASSES: [&str; bounce::STEPS] = ["BounceTrace", "BounceDenoise"];
-/// Screen-space bounce light's traced target, which only its denoise reads.
-const BOUNCE_RAW: &str = "bounceRaw";
-/// The 8-bit path's estimate of the bounce light, which its denoise writes and only the measure
+/// Screen-space bounce light's steps: the trace and the denoise's two passes.
+const BOUNCE_PASSES: [&str; bounce::STEPS] = ["BounceTrace", "BounceDenoise", "BounceDenoiseWide"];
+/// The targets of the steps before the last, which only the next step reads: the traced light, then
+/// the first denoise's.
+const BOUNCE_TARGETS: [&str; bounce::STEPS - 1] = ["bounceRaw", "bounceSoft"];
+/// The 8-bit path's estimate of the bounce light, which its last denoise writes and only the measure
 /// reads.
 const BOUNCE_ESTIMATE: &str = "bounceEstimate";
 /// The motion view's culling pass on WebGPU, and the buffer of its compacted instances and
@@ -732,8 +733,8 @@ pub(crate) enum Role {
     /// A step of screen-space reflections, by its place: a level of the depth pyramid, then the
     /// trace. The graph records it itself.
     Ssr(u8),
-    /// A step of screen-space bounce light, by its place: the trace, then the denoise. The graph
-    /// records it itself.
+    /// A step of screen-space bounce light, by its place: the trace, then the denoise's two passes.
+    /// The graph records it itself.
     Bounce(u8),
     /// A pass of the custom effects, a lone effect or a group, by its place among the effects'
     /// passes. The graph records it itself.
@@ -5008,30 +5009,42 @@ impl FrameGraph {
             self.add(pass, Role::Ao(step as u8));
         }
         if self.bounce_draws() {
-            // The trace reads the color copy as the frame before left it, and the denoise writes
-            // the light into the screen texture's second layer.
+            // The trace reads the color copy as the frame before left it, and the last denoise
+            // writes the light into the screen texture's second layer.
             let trace = Pass::new(BOUNCE_PASSES[0], PassKind::Fullscreen)
                 .size(ao::SIZE)
                 .reads(AO_TARGETS[0])
                 .reads(AO_TARGETS[1])
                 .reads(SURFACE_MASK)
-                .reads_so_far(TRANSMISSION_COLOR)
-                .creates(BOUNCE_RAW, Target::color(bounce::FORMAT).array());
-            self.add(trace, Role::Bounce(0));
-            let denoise = Pass::new(BOUNCE_PASSES[1], PassKind::Fullscreen)
+                .reads_so_far(TRANSMISSION_COLOR);
+            let screen = AO_TARGETS[ao::STEPS - 1];
+            self.declare_bounce(trace, |denoise| denoise.writes_layer(screen, 1));
+        }
+    }
+
+    /// Declares the bounce light's steps from `trace`, the trace's or the estimate's pass without
+    /// its target. `last` gives the last denoise its target.
+    fn declare_bounce(&mut self, trace: Pass, last: impl FnOnce(Pass) -> Pass) {
+        let target = Target::color(bounce::FORMAT).array();
+        let denoise = |step: usize| {
+            Pass::new(BOUNCE_PASSES[step], PassKind::Fullscreen)
                 .size(ao::SIZE)
-                .reads(BOUNCE_RAW)
+                .reads(BOUNCE_TARGETS[step - 1])
                 .reads(AO_TARGETS[0])
                 .reads(AO_TARGETS[1])
-                .writes_layer(AO_TARGETS[ao::STEPS - 1], 1);
-            self.add(denoise, Role::Bounce(1));
-        }
+        };
+        self.add(trace.creates(BOUNCE_TARGETS[0], target), Role::Bounce(0));
+        self.add(
+            denoise(1).creates(BOUNCE_TARGETS[1], target),
+            Role::Bounce(1),
+        );
+        self.add(last(denoise(2)), Role::Bounce(2));
     }
 
     /// Declares the 8-bit path's estimate of the bounce light after the camera's color copy, which
     /// it reads as the opaque pass left it. Where no prepass ran ambient occlusion's steps, the
     /// depth copy takes the scene depth as the opaque pass left it, and the horizon step its
-    /// normals. The estimate takes the trace's place, and the denoise writes the estimate's own
+    /// normals. The estimate takes the trace's place, and the last denoise writes the estimate's own
     /// target, which only the measure reads.
     #[optimize(size)]
     fn declare_estimate(&mut self) {
@@ -5057,19 +5070,13 @@ impl FrameGraph {
             .size(ao::SIZE)
             .reads(AO_TARGETS[0])
             .reads(AO_TARGETS[1])
-            .reads_so_far(TRANSMISSION_COLOR)
-            .creates(BOUNCE_RAW, Target::color(bounce::FORMAT).array());
-        self.add(trace, Role::Bounce(0));
-        let denoise = Pass::new(BOUNCE_PASSES[1], PassKind::Fullscreen)
-            .size(ao::SIZE)
-            .reads(BOUNCE_RAW)
-            .reads(AO_TARGETS[0])
-            .reads(AO_TARGETS[1])
-            .creates(
+            .reads_so_far(TRANSMISSION_COLOR);
+        self.declare_bounce(trace, |denoise| {
+            denoise.creates(
                 BOUNCE_ESTIMATE,
                 Target::color(bounce::FORMAT).array().shown(),
-            );
-        self.add(denoise, Role::Bounce(1));
+            )
+        });
     }
 
     /// Declares the camera's weighted layer after its transparent pass (see [`crate::weighted`]).
@@ -7072,7 +7079,7 @@ impl FrameGraph {
     }
 
     /// Records screen-space bounce light's objects and settings while it draws, and binds its steps
-    /// to the depth copy, the horizon step's target and the color copy or the traced light.
+    /// to the depth copy, the horizon step's target and the color copy or the step before's light.
     fn upload_bounce(
         &mut self,
         list: &mut DrawList,
@@ -7104,8 +7111,8 @@ impl FrameGraph {
             (id(AO_TARGETS[ao::STEPS - 1]), id(SURFACE_MASK))
         };
         let copy = id(TRANSMISSION_COLOR);
-        let raw = id(BOUNCE_RAW);
-        let sources = [[depth, normals, copy, mask], [depth, normals, raw, mask]];
+        let [raw, soft] = BOUNCE_TARGETS.map(id);
+        let sources = [copy, raw, soft].map(|source| [depth, normals, source, mask]);
         let corner = ao::corner(self.canvas, self.scale, self.screen_scale());
         let (canvas, scale, made) = (self.canvas, self.scale, self.textures_made);
         self.bounce_steps()
@@ -7767,11 +7774,12 @@ impl FrameGraph {
                     }
                     list.push(Op::EndRenderPass, &[])?;
                     self.make_transmission_levels(list, passes)?;
-                    // The estimate's measure counts the target that its denoise just wrote.
+                    // The estimate's measure counts the target that its last denoise just wrote.
+                    const LAST: u8 = bounce::STEPS as u8 - 1;
                     if self.estimate_draws()
                         && passes
                             .iter()
-                            .any(|&pass| matches!(self.roles[pass.index()], Role::Bounce(1)))
+                            .any(|&pass| matches!(self.roles[pass.index()], Role::Bounce(LAST)))
                         && let Some(measure) = self.measure_frame
                     {
                         self.bounce_measure.record(list, measure.slot)?;
@@ -14487,7 +14495,7 @@ mod tests {
         let depth = at(AO_PASSES[0]).expect("the depth copy takes the opaque pass's depth");
         let horizon = at(AO_PASSES[1]).expect("the horizon step makes the normals");
         let trace = at(BOUNCE_PASSES[0]).expect("the estimate takes the trace's place");
-        let denoise = at(BOUNCE_PASSES[1]).expect("the estimate is denoised");
+        let denoise = at(BOUNCE_PASSES[2]).expect("the estimate is denoised");
         assert!(
             opaque < copy && copy < trace && depth < horizon && horizon < trace && trace < denoise,
             "{names:?}"

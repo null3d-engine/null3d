@@ -127,6 +127,10 @@ export default defineConfig({
 		join(import.meta.dirname, 'lib/priority-setup.ts'),
 		join(import.meta.dirname, 'lib/checkout-setup.ts'),
 	],
+	// In CI Playwright would read the commit and the pull request's whole diff before the first test, for
+	// its HTML report, which no run here writes. On a pull request that changes hundreds of pictures the
+	// diff passes Playwright's limit, and it held one shard for 13 of its 20 minutes.
+	captureGitInfo: { commit: false, diff: false },
 	forbidOnly: ci,
 	// In CI each test is a group of its own, so the shards take the tests of a long file apart, and a
 	// new file cannot hold a shard past its limit. A file or a group whose tests share costly work

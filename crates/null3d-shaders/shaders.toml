@@ -634,8 +634,8 @@ shaders = ["ao", "ao_ms", "ssr", "ssr_reduce", "bounce"]
 
 # Screen-space bounce light's steps on ambient occlusion's grid (see bounce.wgsl): `trace` casts
 # each texel's rays through the depth copy and writes the light that the frame before showed at
-# their hits, and `denoise` blurs it over a disk of taps that keeps to each texel's surface. Both
-# read ambient occlusion's depth copy and the horizon step's normals, so the feature loads with
+# their hits, and `denoise` blurs it twice over a square of taps that keeps to each texel's surface.
+# Both read ambient occlusion's depth copy and the horizon step's normals, so the feature loads with
 # them. `measure` counts the texels where the light can change the picture, for the choice between
 # MSAA and the bounce light on a device that keeps the 8-bit path for MSAA, and `estimate` takes the
 # trace's place there for the measure alone, bounding the light from the display's color. The WebGL2

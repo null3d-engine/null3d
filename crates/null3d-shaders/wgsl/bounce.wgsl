@@ -9,10 +9,12 @@
 //   weighted by the cosine of its direction and by how bright it is. The texel writes the mean
 //   light, times pi, and in alpha the share of the disk that found a surface. The environment's
 //   light keeps the rest.
-// - `denoise` blurs the traced light over a disk of taps that keeps to the texel's own surface, by
-//   each tap's distance from its plane and its normal, as the ambient occlusion denoise does. The
-//   opaque pass then reads the result through the same four depth-weighted texels that it reads the
-//   occlusion from, so the light reaches each pixel of the scene at its own surface.
+// - `denoise` runs twice. It blurs the traced light over a square of texels, then blurs the result
+//   over a square of taps that lie farther apart, so the two reach far for few reads. Each tap keeps
+//   to the texel's own surface, by its distance from its plane and its normal, as the ambient
+//   occlusion denoise does, and a very bright texel takes a bounded share. The opaque pass then
+//   reads the result through the same four depth-weighted texels that it reads the occlusion from,
+//   so the light reaches each pixel of the scene at its own surface.
 //
 // Rows count from the top left of the drawn corner. WebGL2 counts rows from the bottom, so the
 // steps turn rows around there. Every read clamps inside the drawn corner.
@@ -26,7 +28,8 @@
 #import null3d::tonemap::{Output, tone_map, vignette}
 #import null3d::depth::{toward_camera, view_position}
 
-/// The steps' settings, which the frame builder writes once for both of them.
+/// A step's settings. The frame builder writes one block for each step, and the steps' blocks differ
+/// only in `shape`.
 struct Settings {
     /// The camera's projection matrix, and its inverse.
     projection: mat4x4f,
@@ -39,9 +42,11 @@ struct Settings {
     /// steps. z: the farthest that a sampled surface may lie, in meters. w: how near the texel a
     /// sampled surface must lie to send nothing, in meters.
     ray: vec4f,
-    /// x: the share of the screen over which the light fades toward its edges. y: the denoise's
-    /// radius in texels of the steps. z: the share of a tap's weight that its depth keeps, w: the
-    /// power that a tap's normal alignment is raised to.
+    /// x: for the trace, the share of the screen over which the light fades toward its edges, and for
+    /// a denoise, the taps that it takes to each side of the texel. y: for the estimate, the tone
+    /// mapping code that it undoes, and for a denoise, the texels from one tap to the next. z: how
+    /// far from a surface's plane a denoise still takes a tap, as a share of the surface's distance
+    /// from the camera. w: the power that a tap's normal alignment is raised to.
     shape: vec4f,
     /// xy: the color copy's size in pixels. zw: the drawn corner that the frame before filled.
     copy: vec4f,
@@ -54,7 +59,7 @@ struct Settings {
 }
 
 // Binding 1 is the depth copy, binding 2 the horizon step's target, which holds the normal's x and
-// y, binding 3 the color copy for the trace, or the traced light for the denoise, and binding 4 the
+// y, binding 3 the color copy for the trace, or the light so far for a denoise, and binding 4 the
 // depth prepass's surface term at the render size: each pixel's diffuse share. The copy is an array
 // of layers, as the surfaces that let light through sample it; the traced light binds as an array
 // of one layer so both builds take one layout.
@@ -65,9 +70,6 @@ struct Settings {
 @group(0) @binding(4) var surfaces: texture_2d<f32>;
 
 const PI: f32 = 3.141592653589793;
-/// The taps of the denoise's disk, and its rings, as ambient occlusion's denoise uses them.
-const DENOISE_TAPS: i32 = 24;
-const DENOISE_RINGS: f32 = 3.0;
 /// The golden angle, which turns each ray's azimuth from the one before it and each texel's set
 /// from its neighbors'.
 const GOLDEN: f32 = 2.39996323;
@@ -111,9 +113,14 @@ fn depth_at(texel: vec2i) -> f32 {
     return textureLoad(depths, vec2i(inside.x, turned(inside.y, settings.extents.w)), 0).x;
 }
 
+/// The view-space position of the surface at a texel of the steps, whose depth is `depth`.
+fn position_of(texel: vec2i, depth: f32) -> vec3f {
+    return view_position(texel_uv(texel), depth, settings.inverse_projection);
+}
+
 /// The view-space position of the surface at a texel of the steps.
 fn position_at(texel: vec2i) -> vec3f {
-    return view_position(texel_uv(texel), depth_at(texel), settings.inverse_projection);
+    return position_of(texel, depth_at(texel));
 }
 
 /// The unit normal whose x and y the horizon step wrote. It faces the camera, so its z is positive.
@@ -323,7 +330,7 @@ fn unmapped(shown: f32, curve: u32) -> f32 {
 /// at the top step stands for any light. The vignette of each sample is undone, and a surface's
 /// diffuse share counts as all of its unreflected light, as no prepass names it. The trace's mean
 /// of its samples, each weighted, lies at or below their largest, so the estimate takes the
-/// largest. The tone mapping code comes in the block's spare `shape.y`.
+/// largest. The tone mapping code comes in `shape.y`.
 @fragment
 fn estimate(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let texel = corner_texel(position);
@@ -360,14 +367,16 @@ fn estimate(@builtin(position) position: vec4f) -> @location(0) vec4f {
     return vec4f(limit_hdr(vec3f(PI * light * clearest)), found / f32(samples) * gather.inside);
 }
 
-/// The denoise's taps on a disk of `rings` rings around the center, three.js's Poisson pattern.
-fn disk_tap(index: i32, rings: f32) -> vec2f {
-    let ring = floor(sqrt(f32(index) + 0.5));
-    let share = (ring + 0.5) / rings;
-    let angle = f32(index) * GOLDEN;
-    return vec2f(cos(angle), sin(angle)) * share;
-}
+/// How strongly the denoise bounds a bright texel: its light counts by one over one plus this many
+/// times its strongest channel.
+const BRIGHT_BOUND: f32 = 2.0;
+/// The mean share under which the denoise fades its light: half of one sample in four.
+const FAINT_SHARE: f32 = 0.125;
 
+/// One pass of the denoise: the mean of the light over a square of taps around the texel, with
+/// weights that fall to the square's edge. The first pass takes every texel of its square. The
+/// second takes taps as far apart as the first one's weights reach, so the two together leave no
+/// gap. A gap would copy one very bright texel as a patch of dots.
 @fragment
 fn denoise(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let texel = corner_texel(position);
@@ -376,30 +385,62 @@ fn denoise(@builtin(position) position: vec4f) -> @location(0) vec4f {
         return vec4f(0.0);
     }
     let normal = normal_at(texel);
-    let center = position_at(texel);
-    let held = textureLoad(source, vec2i(texel.x, turned(texel.y, settings.extents.w)), 0, 0);
-    // The center counts in full, and each tap by how near its surface's depth and normal are to
-    // the center's, so light does not bleed from a wall onto the floor in front of it.
-    var sum = held.rgb;
-    var share = held.a;
-    var total = 1.0;
-    let radius = max(1.0, settings.shape.y);
-    for (var tap = 0; tap < DENOISE_TAPS; tap++) {
-        let offset = vec2i(round(disk_tap(tap, DENOISE_RINGS) * radius));
-        let at = clamp(texel + offset, vec2i(0), vec2i(settings.corners.zw) - 1);
-        let gap = abs(depth_at(at) - depth);
-        let depth_weight = max(0.0, 1.0 - gap / (settings.shape.z * depth));
-        if depth_weight <= 0.0 {
-            continue;
+    let center = position_of(texel, depth);
+    // Each tap counts by how near it lies to the plane of the texel's surface and by its normal, so
+    // light does not bleed from a wall onto the floor in front of it. A gap in depth cannot stand
+    // for the distance from the plane: on a floor seen at a low angle, the next rows of texels lie
+    // far deeper on the same plane, and without them each texel keeps the noise of its few samples
+    // as a bright speck.
+    let plane_reach = settings.shape.z * -center.z;
+    let reach = i32(settings.shape.x);
+    let stride = i32(settings.shape.y);
+    var sum = vec3f(0.0);
+    var total = 0.0;
+    var share = 0.0;
+    var surface = 0.0;
+    for (var y = -reach; y <= reach; y++) {
+        for (var x = -reach; x <= reach; x++) {
+            let at = texel + vec2i(x, y) * stride;
+            if any(at < vec2i(0)) || any(at >= vec2i(settings.corners.zw)) {
+                continue;
+            }
+            // The far plane holds no surface, and so no light.
+            let tap_depth = depth_at(at);
+            if tap_depth <= 0.0 {
+                continue;
+            }
+            let gap = abs(dot(center - position_of(at, tap_depth), normal));
+            let plane_weight = max(0.0, 1.0 - gap / plane_reach);
+            if plane_weight <= 0.0 {
+                continue;
+            }
+            let normal_weight = pow(max(dot(normal, normal_at(at)), 0.0), settings.shape.w);
+            let near = 1.0 - vec2f(abs(vec2i(x, y))) / f32(reach + 1);
+            let weight = near.x * near.y * plane_weight * normal_weight;
+            let found = textureLoad(source, vec2i(at.x, turned(at.y, settings.extents.w)), 0, 0);
+            // A texel whose one sample found a lamp holds many times the light of the texels around
+            // it, and the mean would show it as a soft blob. So a texel's light counts less the
+            // brighter it is, as a sample's does in the trace. Its strongest channel tells how bright
+            // it is. Luminance understates a red flame, and it would let this mean pass the mean of
+            // the 8-bit path's estimate, which holds the strongest channel in all three. The light
+            // also counts by its share, so a texel whose samples found nothing, which holds black,
+            // lowers the share alone. In the light's mean too it would darken the light twice, and
+            // under the bound it would cut a bright wall's glow short.
+            let strongest = max(found.r, max(found.g, found.b));
+            let bounded = weight * found.a / (1.0 + BRIGHT_BOUND * strongest);
+            sum += found.rgb * bounded;
+            total += bounded;
+            share += found.a * weight;
+            surface += weight;
         }
-        let normal_weight = pow(max(dot(normal, normal_at(at)), 0.0), settings.shape.w);
-        let weight = depth_weight * normal_weight;
-        let found = textureLoad(source, vec2i(at.x, turned(at.y, settings.extents.w)), 0, 0);
-        sum += found.rgb * weight;
-        share += found.a * weight;
-        total += weight;
     }
-    return vec4f(sum / total, share / total);
+    if total <= 0.0 {
+        return vec4f(0.0);
+    }
+    // Where few samples around found a surface, their light is chance: the next patch of texels
+    // found another one, or none, and the two would show as faint patches. So that light fades.
+    let mean_share = share / surface;
+    return vec4f(sum / total * min(1.0, mean_share / FAINT_SHARE), mean_share);
 }
 
 /// The measure: each fragment of a small grid counts the texels of its tile of the steps' corner

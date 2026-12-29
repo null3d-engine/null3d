@@ -27,7 +27,7 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 		tests: ['s1-static'],
 		atMost: 1.3,
 		reason:
-			'Edges thinner than a pixel all over the frame: a field of small boxes, and bamboo leaves against the sky. The real GPU scatters the same single pixels a little less often.',
+			'Edges thinner than a pixel all over the frame: a field of small boxes. The real GPU scatters the same single pixels a little less often.',
 	},
 	{
 		tests: ['alpha-hash'],
