@@ -213,6 +213,43 @@ function bloomTests(): ImageTest[] {
 	];
 }
 
+/** The sketch of the capsule shadow tests: a floor in ambient light, and a capsule standing on it. */
+const CAPSULE_SKETCH = 'tests/pages/sketches/capsule-shadows-sketch.ts';
+
+/**
+ * Capsule shadows: the patch on a plain floor in ambient light, and the floor without it. The patch
+ * runs without ambient occlusion on High and on Low, and beside it at a wall's foot. The slab at the
+ * capsule's feet keeps its light, and the sheet beside the capsule blends as in a scene without
+ * one. The camera may stand in the capsule's reach. A floor past that reach, and a scene in the sun
+ * alone with its contact shadows, draw as without the capsule.
+ *
+ * The usual tolerance would pass a picture without the patch, which takes about 9 of 255 levels from
+ * the floor. These tests count each pixel that moves by more than one level, and on other devices by
+ * more than five.
+ */
+function capsuleShadowTests(): ImageTest[] {
+	const test = (name: string, query: string, reference?: string): ImageTest => ({
+		name: `capsule-shadows${name}`,
+		sketch: `${CAPSULE_SKETCH}${query}`,
+		hold: 0,
+		size: [480, 270],
+		tolerance: { threshold: 0.004, maxDiffRatio: 0.0005 },
+		deviceTolerance: { threshold: 0.02, maxDiffRatio: 0.002 },
+		...(reference !== undefined && { reference: `capsule-shadows${reference}` }),
+	});
+	return [
+		test('', '?capsules'),
+		test('-off', ''),
+		{ ...test('-low', '?capsules'), switches: ['preset=low'] },
+		test('-ao', '?wall&near=1.35&ao&capsules'),
+		test('-objects', '?objects&capsules'),
+		test('-inside', '?near=2.3&radius=0.5&capsules'),
+		test('-past-reach', '?at=2.6&radius=1&capsules', '-off'),
+		test('-sun-off', '?sun'),
+		test('-sun', '?sun&capsules', '-sun-off'),
+	];
+}
+
 /** The sketch of the volumetric fog tests: a low sun behind pillars, or street lamps at night. */
 const FOG_VOLUME_SKETCH = 'tests/pages/sketches/fog-volume-sketch.ts';
 
@@ -2294,6 +2331,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [480, 270],
 		tolerance: { maxDiffRatio: 0.005 },
 	},
+	...capsuleShadowTests(),
 	// A shadow-catcher plane: it shows the main directional light's shadow in its color, and draws
 	// nothing where the light reaches it, so the background shows through. The shadow edges take the
 	// tolerance of the other shadow tests. The parity test compares it with three.js's ShadowMaterial.

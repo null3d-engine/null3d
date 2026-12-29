@@ -1,7 +1,7 @@
 ---
 id: concepts/post-processing
 title: The post-processing chain
-summary: "The passes after the scene: ambient occlusion, reflections, custom effects, depth of field, motion blur, bloom, exposure, outlines and the final pass's tone mapping."
+summary: "The passes after the scene: ambient occlusion, capsule shadows, reflections, custom effects, depth of field, motion blur, bloom, exposure, outlines and the final pass's tone mapping."
 ---
 
 # The post-processing chain
@@ -411,6 +411,37 @@ The engine's ambient occlusion scene ran on a MacBook Pro in Chrome, at 3,024 x 
 </details>
 
 - Turning ambient occlusion on or off adds or removes passes. The scene keeps drawing without the new pass until its pipelines are built, so the occlusion shows a few frames later.
+
+## Capsule shadows
+
+Capsule shadows draw a soft dark patch on the ground and on walls near a person, or near another upright object, that the scene gives as a capsule. Without the patch, a person in shade seems to float. The shadow map draws the sun's shadow already, so the patch darkens the sky's light and the bounce light alone.
+
+```ts
+scene.setCapsuleShadows(capsules, count);
+scene.setCapsuleShadowStrength(0.6);
+```
+
+The array holds seven numbers for each capsule: the two ends of its segment, then its radius. One upright capsule with a radius of about 0.25 m is enough for a person some meters away. Two legs and a body read better near the camera. [The Scene API](../api/scene.md#capsule-shadows) describes both calls.
+
+The patch is darkest beside the capsule and fades to nothing about 1.5 m from its surface. A scene that gives no capsules adds no pass, no pipeline and no shader variant. The shader downloads when the sketch first gives capsules, or when it raises the strength above 0.
+
+<details>
+<summary>Technical details: how capsule shadows draw</summary>
+
+1. Ambient occlusion's steps copy the scene's depth at half the render size, rebuild each surface's normal from the depth around it, and blur the occlusion. Capsule shadows draw after the blur, into the first channel of the same target.
+2. Each capsule draws the far sides of one box around its segment, grown by its radius and the reach. They cover each pixel of the box once, also while the camera stands in the box. Each pixel rebuilds the surface's position from the depth copy and takes its normal from the horizon step.
+3. The pixel finds the point of the capsule's segment nearest to the surface, and treats it as the center of a sphere of the capsule's radius. The hidden share of the light is the cosine between the normal and the direction to the center, times the sphere's share of the sky. It fades to nothing at the reach.
+4. The pass blends with the smaller of its value and the target's, and writes only the first channel. Where ambient occlusion already darkened a surface, the darker of the two counts, so one shade is never counted twice. The depth, the reflection length and the contact shadows stay as the blur wrote them.
+5. A surface on or near the capsule's own surface keeps its light, and its normal faces away from the segment, so a person does not darken their own body. The hidden share fades in from nothing over about 8 cm from the capsule's surface, so a capsule that touches a surface leaves no hard ring.
+
+</details>
+
+- It draws on every quality preset, with or without ambient occlusion. Where ambient occlusion is off, its steps still draw the depth copy and the normals at half size, without the search for occlusion.
+- It needs float render targets, as ambient occlusion does. On a WebGL2 device without `EXT_color_buffer_float`, the shadows stay off and development builds warn once in the console. They stay off too where the page leaves `'screen_light'` out of its shaders.
+- What it costs: a pixel inside a capsule's box reads the depth copy and the normal once at half size, and does the arithmetic of one capsule. Pixels outside every box cost nothing.
+- Where ambient occlusion, the sun's contact shadows or bounce light draws already, as on High and Ultra, the capsules add only that pass. Elsewhere, as on Low, the first capsule also adds the three half-size steps, and on WebGPU the depth prepass. They leave with the last capsule.
+- The first capsule's pipelines build while the scene keeps drawing without the patch. People who walk out of the sketch's list and back build none again.
+- Give capsules only for the people near the camera. A patch 60 m away covers a few pixels, and its box still draws.
 
 ## Screen-space reflections
 

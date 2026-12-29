@@ -12,6 +12,7 @@ import {
 	BUS_HALF_LENGTH,
 	BUS_HALF_WIDTH,
 	buildRoadNetwork,
+	CAPSULE_DISTANCE,
 	CAR_HALF_LENGTH,
 	CAR_HALF_WIDTH,
 	createPlaceholderModels,
@@ -942,6 +943,10 @@ function fakeScene(): {
 	}[];
 	/** The walker copies that the scene has stood, so a test can count them. */
 	copies: { count: number };
+	/** The capsules that the scene holds, seven numbers each, or null once they are removed. */
+	capsules: { given: number[] | null };
+	/** Where the scene's camera stands. */
+	camera: { at: readonly [number, number, number] };
 	ctx: SketchContext;
 } {
 	const batches: {
@@ -965,17 +970,28 @@ function fakeScene(): {
 				markDirty() {
 					batch.dirty = true;
 				},
+				destroy: () => undefined,
 			};
 			batches.push(batch);
 			return batch;
 		},
 	};
 	const copies = { count: 0 };
+	const capsules: { given: number[] | null } = { given: null };
+	const camera: { at: readonly [number, number, number] } = { at: [0, 0, 0] };
 	const ctx = {
 		materials: { standard: () => material },
 		geometry: { box: () => mesh, capsule: () => mesh },
 		scene: {
 			...scene,
+			activeCamera: {
+				getWorldPosition: (out: number[]) => {
+					for (let axis = 0; axis < 3; axis++) out[axis] = camera.at[axis] as number;
+				},
+			},
+			setCapsuleShadows: (records: Float32Array | null, count: number) => {
+				capsules.given = records && Array.from(records.subarray(0, count * 7));
+			},
 			instantiate: () => {
 				copies.count++;
 				const copy = {
@@ -991,7 +1007,7 @@ function fakeScene(): {
 			},
 		},
 	} as unknown as SketchContext;
-	return { batches, copies, ctx };
+	return { batches, copies, capsules, camera, ctx };
 }
 
 describe('the fade of an actor', () => {
@@ -1189,6 +1205,40 @@ describe('the walkers', () => {
 	});
 });
 
+describe('the capsule shadows', () => {
+	it('stand one capsule at the feet of each visible person near the camera, and none past it', () => {
+		const { capsules, camera, ctx } = fakeScene();
+		const traffic = createTraffic(ctx, createPlaceholderModels(ctx));
+		const state: PersonState = { x: 0, y: 0, z: 0, yaw: 0, hidden: false, fade: 0 };
+		let [near, far] = [0, 0];
+		for (let t = 0; t < 120; t += 7) {
+			// The camera stands by one person after another, so the walk passes both sides of the limit.
+			const by = personAt(PLAN.people[t % PLAN.people.length] as PersonActor, t, state);
+			// Every other time it stands over that person, past the limit.
+			const over = t % 2 === 1;
+			camera.at = [by.x, by.y + (over ? CAPSULE_DISTANCE + 1 : 2), by.z];
+			const expected: number[] = [];
+			for (const person of PLAN.people) {
+				const { x, y, z, hidden } = personAt(person, t, state);
+				if (hidden) continue;
+				if (vec3.distance([x, y, z], camera.at) > CAPSULE_DISTANCE) far++;
+				else {
+					near++;
+					expected.push(x, y + 0.25, z, x, y + 1.35, z, 0.25);
+				}
+			}
+			traffic.update(t);
+			const given = capsules.given as number[];
+			expect(given).toHaveLength(expected.length);
+			for (const [k, value] of given.entries()) expect(value).toBeCloseTo(expected[k] as number, 3);
+		}
+		expect(near).toBeGreaterThan(0);
+		expect(far).toBeGreaterThan(0);
+		traffic.destroy();
+		expect(capsules.given).toBeNull();
+	});
+});
+
 describe('the drawing', () => {
 	it('reports each moving vehicle and its speed, with the bus last', () => {
 		const { ctx } = fakeScene();
@@ -1230,36 +1280,7 @@ describe('the drawing', () => {
 	});
 
 	it('writes every mover into a fake scene, with no GPU', () => {
-		const batches: {
-			count: number;
-			positions: Float32Array;
-			rotations: Float32Array;
-			scales: Float32Array;
-			dirty: boolean;
-			markDirty(): void;
-		}[] = [];
-		const mesh = {} as MeshGeometry;
-		const material = {} as Material;
-		const ctx = {
-			materials: { standard: () => material },
-			geometry: { box: () => mesh, capsule: () => mesh },
-			scene: {
-				createInstances: (_mesh: MeshGeometry, count: number) => {
-					const batch = {
-						count,
-						positions: new Float32Array(count * 3),
-						rotations: new Float32Array(count * 4),
-						scales: new Float32Array(count * 3),
-						dirty: false,
-						markDirty() {
-							batch.dirty = true;
-						},
-					};
-					batches.push(batch);
-					return batch;
-				},
-			},
-		} as unknown as SketchContext;
+		const { batches, ctx } = fakeScene();
 		const traffic = createTraffic(ctx, createPlaceholderModels(ctx));
 		const plan = PLAN.counts;
 		expect(traffic.batches).toBe(6);

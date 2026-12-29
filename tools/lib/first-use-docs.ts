@@ -49,6 +49,11 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 		downloads:
 			'when `post.set` turns ambient occlusion on, or with the first opaque material where the preset draws the screen-space bounce light that reads its steps',
 	},
+	capsules: {
+		group: 'Post-processing',
+		downloads: 'with the first capsules that `scene.setCapsuleShadows` gives',
+		untilBuilt: "The shadows draw once their pipeline and ambient occlusion's steps are built",
+	},
 	dof: { group: 'Post-processing', downloads: 'when `post.set` turns depth of field on' },
 	motion_blur: {
 		group: 'Post-processing',

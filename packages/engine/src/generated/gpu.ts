@@ -148,6 +148,7 @@ export const LAYOUT_DEPTH_PYRAMID = 14;
 export const LAYOUT_AO_DEPTH = 16;
 export const LAYOUT_AO_DEPTH_MS = 17;
 export const LAYOUT_AO = 18;
+export const LAYOUT_CAPSULE = 75;
 export const LAYOUT_BACKGROUND = 19;
 export const LAYOUT_CLOUDS = 72;
 export const LAYOUT_CLOUDS_ATMOSPHERE = 73;
@@ -268,6 +269,8 @@ export const STATE_NO_COLOR_WRITE = 256;
 export const STATE_ALPHA_TO_COVERAGE = 512;
 export const STATE_DEPTH_OR_EQUAL = 1024;
 export const STATE_CLOUD_SHADOWS_ONLY = 2048;
+export const STATE_BLEND_MIN = 16384;
+export const STATE_COLOR_RED_ONLY = 8192;
 
 export const TEMPLATE_INSTANCED_LIT = 1;
 export const TEMPLATE_INSTANCED_UNLIT = 2;
@@ -397,7 +400,8 @@ export const TEMPLATE_CULL_ORDER_PREFIX = 128;
 export const TEMPLATE_CULL_ORDER_PLACE = 129;
 export const TEMPLATE_BOUNCE_MEASURE = 130;
 export const TEMPLATE_BOUNCE_ESTIMATE = 131;
-export const TEMPLATE_CUSTOM_FIRST = 132;
+export const TEMPLATE_CAPSULE = 132;
+export const TEMPLATE_CUSTOM_FIRST = 133;
 
 export const BUFFER_USAGE_MAP_READ = 1;
 export const BUFFER_USAGE_COPY_SRC = 4;
@@ -443,6 +447,7 @@ export const SIZE_MAX_CULL_RANGES = 257;
 export const SIZE_CULL_OCCLUSION_BYTES = 96;
 export const SIZE_CULL_PARAMS_BYTES = 4384;
 export const SIZE_LINE_VERTEX_BYTES = 16;
+export const SIZE_CAPSULE_RECORD_BYTES = 28;
 export const SIZE_SHADOW_UNIFORM_BYTES = 368;
 export const SIZE_SHADOW_TILES_UNIFORM_BYTES = 1936;
 export const SIZE_SHADOW_HERO_UNIFORM_BYTES = 80;
@@ -457,9 +462,9 @@ export const VERTEX_TYPES: readonly (readonly [bytes: number, max: number, norma
 /** Each vertex attribute in vertex order, which is also its shader location: its format bit (0 for one every format has), its values per vertex, the first bit of its type field, its types by the field's value, and whether shaders read whole numbers. */
 export const VERTEX_ATTRIBUTES: readonly (readonly [bit: number, components: number, shift: number, types: readonly number[], integer: boolean])[] = [[0, 3, 6, [0, 1, 2, 3, 4, 5, 6, 7, 8], false], [0, 3, 10, [0, 2, 4], false], [1, 2, 12, [0, 1, 2, 3, 4, 5, 6, 7, 8], false], [2, 2, 16, [0, 1, 2, 3, 4, 5, 6, 7, 8], false], [4, 4, 20, [0, 2, 4], false], [8, 4, 22, [0, 1, 3], false], [16, 4, 24, [5, 7], true], [32, 4, 25, [0, 1, 3], false], [134217728, 4, 28, [0, 7], false]];
 /** The name of each pass role by code. */
-export const PASS_ROLE_NAMES: readonly string[] = ["", "background", "light clusters", "skin", "cull", "prepass", "opaque", "occluders", "depth pyramid", "late cull", "shadow cascade", "shadow tile", "shadow hero", "debug lines", "transparent", "decals", "decal redraw", "pick", "pick resolve", "resolve", "bloom", "outline mask", "skin light", "subsurface blur", "ambient occlusion", "screen reflections", "effect", "depth of field", "fog light", "fog block", "fog sum", "fog apply", "temporal anti-aliasing", "view copy", "full-screen", "compute", "transmission copy", "motion", "motion view", "weighted layer", "weighted composite", "particle depth copy", "accumulate", "final", "final still", "final with bloom", "output", "output with bloom", "exposure histogram", "exposure downsample", "exposure adapt", "feature rows", "sky", "light depth", "moment layer", "moment colour", "moment composite", "moment edges", "moment weights", "moment resolve", "screen bounce", "one-sample layer", "one-sample composite", "clouds", "motion blur", "local exposure"];
+export const PASS_ROLE_NAMES: readonly string[] = ["", "background", "light clusters", "skin", "cull", "prepass", "opaque", "occluders", "depth pyramid", "late cull", "shadow cascade", "shadow tile", "shadow hero", "debug lines", "transparent", "decals", "decal redraw", "pick", "pick resolve", "resolve", "bloom", "outline mask", "skin light", "subsurface blur", "ambient occlusion", "screen reflections", "effect", "depth of field", "fog light", "fog block", "fog sum", "fog apply", "temporal anti-aliasing", "view copy", "full-screen", "compute", "transmission copy", "motion", "motion view", "weighted layer", "weighted composite", "particle depth copy", "accumulate", "final", "final still", "final with bloom", "output", "output with bloom", "exposure histogram", "exposure downsample", "exposure adapt", "feature rows", "sky", "light depth", "moment layer", "moment colour", "moment composite", "moment edges", "moment weights", "moment resolve", "screen bounce", "one-sample layer", "one-sample composite", "clouds", "motion blur", "local exposure", "capsule shadows"];
 /** Whether each pass role prints its place: 0 never, 1 always, 2 when the place is not 0. */
-export const PASS_ROLE_PLACES: readonly number[] = [0, 0, 0, 0, 2, 2, 2, 2, 2, 2, 1, 1, 0, 0, 2, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1];
+export const PASS_ROLE_PLACES: readonly number[] = [0, 0, 0, 0, 2, 2, 2, 2, 2, 2, 1, 1, 0, 0, 2, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 0];
 /** The bits of a pass label that hold the pass's place. */
 export const PASS_ROLE_PLACE_SHIFT = 16;
 /** The role code of the background pass, which the page's renderer records itself. */
