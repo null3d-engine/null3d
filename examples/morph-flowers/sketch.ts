@@ -97,11 +97,16 @@ export default defineSketch(async (ctx) => {
 		scene.createMesh({ castShadows: true, receiveShadows: true, ...options });
 
 	// The tulips: a stem, two leaves and a head, in a group that sways in the breeze.
-	const petals = materials.standard({
-		vertexColors: true,
-		roughness: 0.5,
-		doubleSided: true,
-	});
+	// Light passes through the petals in their own color, so each color has its own material.
+	const petals = heads.map((_, k) =>
+		materials.standard({
+			vertexColors: true,
+			roughness: 0.5,
+			doubleSided: true,
+			diffuseTransmission: 0.4,
+			diffuseTransmissionColor: [HUES[k * 3], HUES[k * 3 + 1], HUES[k * 3 + 2]],
+		}),
+	);
 	const green = materials.standard({ color: '#3f7a2a', roughness: 0.5 });
 	const blade = materials.standard({
 		color: '#4d7f45',
@@ -122,7 +127,8 @@ export default defineSketch(async (ctx) => {
 			const rotation = [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)] as const;
 			part({ mesh: leaf, material: blade, parent, rotation, scale: [long, long, long] });
 		}
-		const head = part({ mesh: heads[t % 5], material: petals, parent, position: [0, height, 0] });
+		const [mesh, material] = [heads[t % 5], petals[t % 5]];
+		const head = part({ mesh, material, parent, position: [0, height, 0] });
 		return { parent, head, x, z };
 	});
 	scene.setEnvironment(await skyLight);
