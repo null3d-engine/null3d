@@ -46,6 +46,12 @@ export const CLOSE_PICTURES: readonly ClosePictures[] = [
 			'Half the render scale moves only the hard edges, in 2-pixel steps (px>=4 0.5 to 0.8%, up to 24 levels); the glow covers most of the frame and must keep its look at either scale.',
 	},
 	{
+		tests: ['capsule-shadows', 'capsule-shadows-low'],
+		tiers: ['webgl2'],
+		reason:
+			'Low draws the same soft shadow on purpose: on a Mac with an Apple GPU and on SwiftShader, no pixel moves 3 levels, and at most 0.005% move 2. The shadow itself moves the floor by up to 8 levels, which capsule-shadows-off shows.',
+	},
+	{
 		tests: ['clouds-volume', 'clouds-ultra'],
 		reason:
 			'A still view, averaged over frames, has converged by 32 steps: 48 moves the sky by at most 2 levels, over 20 to 25% of its pixels.',
