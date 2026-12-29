@@ -29,6 +29,8 @@ interface Plant {
 	frame?: number;
 	/** Whether the page hangs on a call with this value, and so never answers it. */
 	hangs?: (value: unknown) => boolean;
+	/** The page does not close, though it answers every call. */
+	staysOpen?: boolean;
 	/** The machine's 1-minute load at each reading of it, the last one for good. */
 	loads?: number[];
 }
@@ -55,12 +57,15 @@ let printed: string[] = [];
 let cameras: string[] = [];
 /** The tool's limits in ms that ran out on a page that hangs. */
 let limits: number[] = [];
+/** How often the tool asked the page to close. */
+let closes = 0;
 
 beforeEach(() => {
 	printed = [];
 	memoryReads = 0;
 	cameras = [];
 	limits = [];
+	closes = 0;
 	console.log = (text: string) => printed.push(text);
 });
 
@@ -292,7 +297,11 @@ function standIn(plant: Plant = {}): { browser: Browser; page: Page; addresses: 
 			return result;
 		},
 		screenshot: async () => {},
-		close: () => (hung ? new Promise(() => {}) : Promise.resolve()),
+		close: () => {
+			closes++;
+			hung ||= plant.staysOpen === true;
+			return hung ? new Promise(() => {}) : Promise.resolve();
+		},
 	};
 	const browser = {
 		newPage: async (options: { viewport: typeof viewport }) => {
@@ -321,8 +330,9 @@ async function fly(plant: Plant = {}, hour: 'day' | 'night' = 'night', options =
 			processes: [{ pid: 7, ppid: 1, cpuPercent: 0, cpuSeconds: 0, name: '/a/screensharingd' }],
 		}),
 	};
-	const { flight: flown } = await flight(browser, 'http://localhost:1', at, options, '', machine);
-	return { flown, faults: flightFaults(flown, options), addresses };
+	const done = await flight(browser, 'http://localhost:1', at, options, '', machine);
+	const { flight: flown } = done;
+	return { flown, faults: flightFaults(flown, options), addresses, done };
 }
 
 describe('a flight', () => {
@@ -343,6 +353,7 @@ describe('a flight', () => {
 		expect(printed.join('\n')).toContain('creek at night, round 1');
 		// Chrome's measurement of the memory takes time of every thread.
 		expect(memoryReads).toBe(0);
+		expect(closes).toBe(1);
 	});
 
 	it('keeps the load before the flight, and the highest during it', async () => {
@@ -390,7 +401,6 @@ describe('a page that hangs', () => {
 		['the start of creek', (value: unknown) => value === undefined, 900],
 		['the message hour', (value: unknown) => Array.isArray(value), 120],
 		['the measurement of 8 s', (value: unknown) => 'partLength' in Object(value), 128],
-		['the measurement of 3 s', (value: unknown) => value === 3, 123],
 	] as [string, (value: unknown) => boolean, number][])(
 		'ends the run at %s',
 		async (what, hangs, seconds) => {
@@ -401,8 +411,27 @@ describe('a page that hangs', () => {
 			);
 			expect(error).toBe(`the page hung: ${what} took over ${seconds} s`);
 			expect(limits[0]).toBe(seconds * 1000);
+			// Before the page opens a scene there is nothing to close; after it, the page must go.
+			expect(closes).toBe(what === 'the measurement of 8 s' ? 1 : 0);
 		},
 	);
+
+	it('keeps the flight when the held view hangs after it, and still asks the page to close', async () => {
+		const hangs = (value: unknown) => value === 3;
+		const { done, faults } = await fly({ hangs }, 'night', { ...OPTIONS, effects: true });
+		expect(faults).toEqual([]);
+		expect(done.stopped).toBe('the page hung: the measurement of 3 s took over 123 s');
+		expect(done.unclosed).toBe('the page hung: its close took over 30 s');
+		expect(closes).toBe(1);
+	});
+
+	it('keeps the flight when the page does not close after it', async () => {
+		const { done, faults } = await fly({ staysOpen: true });
+		expect(faults).toEqual([]);
+		expect(done).toMatchObject({ unclosed: 'the page hung: its close took over 30 s' });
+		expect(done.stopped).toBeUndefined();
+		expect(closes).toBe(1);
+	});
 });
 
 describe('the display', () => {

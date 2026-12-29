@@ -51,9 +51,11 @@ import {
 	answerWithin,
 	displayRate,
 	type FlightReadings,
+	type FlownRoute,
 	flightName,
 	flightOf,
 	flightsTable,
+	flyAll,
 	flyTries,
 	type HudMessage,
 	judgeRoute,
@@ -459,7 +461,7 @@ export async function flight(
 	options: RouteOptions,
 	folder: string,
 	machine = THIS_MACHINE,
-): Promise<{ flight: RouteFlight; effects?: Record<string, RoutePart> }> {
+): Promise<FlownRoute & { effects?: Record<string, RoutePart> }> {
 	if (!options.software) await machine.quiet();
 	const before = machine.load();
 	const clock = clockHour(at.scene, at.hour);
@@ -491,23 +493,29 @@ export async function flight(
 			options,
 		);
 		console.log(`\n${flightName(result)}\n\n${partsTable(result).join('\n')}`);
+		return { result, controls };
+	};
+	/** Holds the flight's slowest view and reads what each effect costs there. */
+	const hold = async (result: RouteFlight, controls: unknown) => {
 		const [slowest] = slowestParts(result);
-		if (!options.effects || !slowest || spoiledBy(result, options).length > 0)
-			return { flight: result };
+		if (!options.effects || !slowest || spoiledBy(result, options).length > 0) return {};
 		const held = middleOf(result, slowest);
 		console.log(`\nHeld at ${held.toFixed(1)} s of the route`);
 		const effects = await effectCosts(page, held, controls);
 		const picture = `${at.scene}-${at.hour}-${at.round}.png`;
 		await page.screenshot({ path: join(folder, picture) });
-		return { flight: result, effects };
+		return { effects };
 	};
-	const done = await measure().catch(async (error) => {
+	const said = (error: Error) => error.message;
+	const { result, controls } = await measure().catch(async (error) => {
 		// A page that hangs may not close either. The first error is the one to report.
-		await close().catch(() => {});
+		await close().catch(said);
 		throw error;
 	});
-	await close();
-	return done;
+	// The route is measured. Nothing that the page does from here on may lose the flight.
+	const after = await hold(result, controls).catch((error) => ({ stopped: said(error) }));
+	const unclosed = await close().then(() => undefined, said);
+	return { flight: result, ...after, ...(unclosed && { unclosed }) };
 }
 
 /** A spoiled try, in one line. */
@@ -551,6 +559,7 @@ async function main(): Promise<void> {
 	const folder = join(REPO_ROOT, 'target/runs', run);
 	mkdirSync(folder, { recursive: true });
 	const flights: RouteFlight[] = [];
+	let stopped: string | undefined;
 	const spoiled: SpoiledTry[] = [];
 	const display = mainDisplay() ?? null;
 	const effects: Record<string, Record<string, RoutePart>> = {};
@@ -559,27 +568,30 @@ async function main(): Promise<void> {
 		writeFileSync(join(folder, 'route.json'), JSON.stringify(record, null, '\t'));
 	};
 	try {
-		for (let round = 1; round <= options.rounds; round++)
-			for (const scene of options.scenes)
-				for (const hour of options.hours) {
-					const name = flightName({ scene, hour, round });
-					const done = await flyTries(
-						name,
-						options,
-						(attempt) =>
-							flight(browser, server.url, { scene, hour, round, attempt }, options, folder),
-						(attempt) => {
-							spoiled.push(attempt);
-							console.log(`\n${spoiledText(attempt)}`);
-							keep();
-						},
-					);
-					flights.push(done.flight);
-					if (done.effects) effects[name] = done.effects;
-					keep();
-				}
+		stopped = await flyAll(
+			options,
+			(at) =>
+				flyTries(
+					flightName(at),
+					options,
+					(attempt) => flight(browser, server.url, { ...at, attempt }, options, folder),
+					(attempt) => {
+						spoiled.push(attempt);
+						console.log(`\n${spoiledText(attempt)}`);
+						keep();
+					},
+				),
+			(done) => {
+				flights.push(done.flight);
+				if (done.effects) effects[flightName(done.flight)] = done.effects;
+				if (done.unclosed) console.error(`\n${flightName(done.flight)}: ${done.unclosed}`);
+				keep();
+			},
+		);
 	} finally {
-		await browser.close();
+		// A browser that hangs may not close, and the verdict below must print even so.
+		const closed = answerWithin(browser.close(), CLOSE_MS, "the browser's close");
+		await closed.catch((error: Error) => console.error(`\n${error.message}`));
 		await server.stop();
 	}
 	const verdict = judgeRoute(flights, options);
@@ -588,15 +600,20 @@ async function main(): Promise<void> {
 	for (const line of verdictLines(flights, verdict, options)) console.error(line);
 	for (const line of screenLines(display, flights)) console.log(line);
 	console.log(`The run is in ${folder}.`);
-	if (!testsTheTool(options)) console.log(`Keep it with: bun run bench:archive ${run}`);
+	if (!testsTheTool(options) && !stopped) console.log(`Keep it with: bun run bench:archive ${run}`);
 	const { text, failed } = outcome(verdict, options);
-	console.log(text);
-	if (failed) process.exitCode = 1;
+	if (stopped) console.error(`error: the run stopped at ${stopped}`);
+	else console.log(text);
+	if (failed || stopped) process.exitCode = 1;
 }
 
 if (import.meta.main) {
-	main().catch((error) => {
-		console.error(`error: ${(error as Error).message}`);
-		process.exit(1);
-	});
+	main().then(
+		// A browser that did not close would keep this process open.
+		() => process.exit(),
+		(error) => {
+			console.error(`error: ${(error as Error).message}`);
+			process.exit(1);
+		},
+	);
 }

@@ -11,6 +11,7 @@ import {
 	flightMiss,
 	flightOf,
 	flightsTable,
+	flyAll,
 	flyTries,
 	type HudMessage,
 	judgeRoute,
@@ -651,6 +652,16 @@ describe('trackOf', () => {
 		}
 	});
 
+	it('takes no time from the start for a slow frame that still runs', () => {
+		const slow = { ms: 2000, endMs: 4000, gpuMs: null, threads: { render: 1900 } };
+		// The clock counts 0.25 s of the frame, which begins at 2 s and ends at 4 s.
+		const messages = messagesOf(12, (at) => (at < 4 ? at - 0.3 : at - 2.05) % 10);
+		const heard = messages.filter(({ at }) => at < 2.4 || at >= 4);
+		const track = trackOf(heard, 10, [slow]);
+		expect(track.startedAt).toBeCloseTo(0.3, 1);
+		expect(track.drift).toBeLessThan(0.2);
+	});
+
 	it('takes messages that a busy page works off one by one for no gap', () => {
 		const slowly = messagesOf().map(({ at, data }) => ({
 			at: at > 5 && at < 6.8 ? 5.9 + (at - 5) / 2 : at,
@@ -1121,11 +1132,71 @@ describe('a flight that the machine spoiled', () => {
 		expect(judgeRoute([(all.done as { flight: RouteFlight }).flight], ONE).faults).toHaveLength(1);
 	});
 
+	it('flies no try beside a page that still draws', async () => {
+		for (const after of [{ unclosed: 'open' }, { stopped: 'hung' }]) {
+			let flown = 0;
+			const fly = async () => {
+				flown++;
+				return { flight: routeFlight(busy), ...after };
+			};
+			await flyTries('island by day, round 1', ONE, fly, () => {});
+			expect(flown).toBe(1);
+		}
+	});
+
 	it('stops the run for another error at once, and for a machine that stays busy', async () => {
 		const lost = new Error('the queue closed the window');
 		expect(await tries(lost, {})).toMatchObject({ done: lost, flown: [1], spoiled: [] });
 		const wait = new BusyComputerError('too busy');
 		expect(await tries(wait, wait, wait, {})).toMatchObject({ done: wait, flown: [1, 2, 3] });
+	});
+});
+
+describe('flyAll', () => {
+	const options = routeOptions({ scenes: 'island', hours: 'day,low', rounds: '2' });
+	/** A run in which one flight, by its place in the order, ends another way. */
+	async function run(place: number, end: { stopped?: string; unclosed?: string } | Error) {
+		const flights: RouteFlight[] = [];
+		let next = 0;
+		const stopped = await flyAll(
+			options,
+			async (at) => {
+				const special = next++ === place;
+				if (special && end instanceof Error) throw end;
+				const perSecond = withSecond(3, 40);
+				return { flight: routeFlight({ ...at, perSecond }), ...(special && end) };
+			},
+			({ flight }) => flights.push(flight),
+		);
+		return { flights, stopped, verdict: judgeRoute(flights, options) };
+	}
+
+	it('flies every flight in order', async () => {
+		const { flights, stopped } = await run(-1, {});
+		expect(stopped).toBeUndefined();
+		expect(flights.map(({ hour, round }) => [hour, round])).toEqual([
+			['day', 1],
+			['low', 1],
+			['day', 2],
+			['low', 2],
+		]);
+	});
+
+	it.each([
+		['an error', new Error('lost'), 1, 'lost'],
+		['a page that hung after its flight', { stopped: 'hung', unclosed: 'open' }, 2, 'hung'],
+		['a page that did not close', { unclosed: 'open' }, 2, 'open'],
+	])('keeps the misses before %s, and flies no more', async (_name, end, kept, why) => {
+		const { flights, stopped, verdict } = await run(1, end);
+		expect(flights).toHaveLength(kept);
+		expect(stopped).toBe(`island at a low sun, round 1: ${why}`);
+		expect(verdict.misses).toHaveLength(kept);
+		expect(verdict.faults).toHaveLength(4 - kept);
+	});
+
+	it('takes a last page that did not close for the end of a whole run', async () => {
+		expect((await run(3, { unclosed: 'open' })).stopped).toBeUndefined();
+		expect((await run(3, { stopped: 'hung' })).stopped).toEndWith('round 2: hung');
 	});
 });
 

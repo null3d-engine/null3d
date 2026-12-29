@@ -920,12 +920,48 @@ export function spoiledBy(flight: RouteFlight, options: RouteOptions): string[] 
 	return options.preset === JUDGED_PRESET && flightMiss(flight) ? [] : machine;
 }
 
+/** What a flight gives once its route is measured, whatever the page does after that. */
+export interface FlownRoute {
+	flight: RouteFlight;
+	/** Why the work on the page after the flight stopped, such as a page that hung in a held view. */
+	stopped?: string;
+	/** Why the page did not close. It draws on, so no other flight may fly beside it. */
+	unclosed?: string;
+}
+
+/**
+ * Flies each flight that the options name, and hands each one to `kept` at once. A flight without a
+ * result ends the run, and so does a page that draws on while another flight waits. The flights
+ * before it keep their verdict. Returns why the run stopped, or nothing for a run that went through.
+ */
+export async function flyAll<T extends FlownRoute>(
+	options: Pick<RouteOptions, 'scenes' | 'hours' | 'rounds'>,
+	fly: (at: Pick<RouteFlight, 'scene' | 'hour' | 'round'>) => Promise<T>,
+	kept: (done: T) => void,
+): Promise<string | undefined> {
+	const plan = Array.from({ length: options.rounds }, (_, k) => k + 1).flatMap((round) =>
+		options.scenes.flatMap((scene) => options.hours.map((hour) => ({ scene, hour, round }))),
+	);
+	for (const [i, at] of plan.entries()) {
+		let done: T;
+		try {
+			done = await fly(at);
+		} catch (error) {
+			return `${flightName(at)}: ${(error as Error).message}`;
+		}
+		kept(done);
+		const stopped = done.stopped ?? (i + 1 < plan.length ? done.unclosed : undefined);
+		if (stopped) return `${flightName(at)}: ${stopped}`;
+	}
+	return undefined;
+}
+
 /**
  * Flies until the machine leaves a try alone, `FLIGHT_TRIES` times at most, and returns the last try.
  * `spoiled` hears of each try before it. A wait for a quiet machine that runs out is a spoiled try,
  * and its error stops the run after the last one.
  */
-export async function flyTries<T extends { flight: RouteFlight }>(
+export async function flyTries<T extends FlownRoute>(
 	name: string,
 	options: RouteOptions,
 	fly: (attempt: number) => Promise<T>,
@@ -935,7 +971,8 @@ export async function flyTries<T extends { flight: RouteFlight }>(
 		try {
 			const done = await fly(attempt);
 			const faults = spoiledBy(done.flight, options);
-			if (faults.length === 0 || attempt === FLIGHT_TRIES) return done;
+			if (faults.length === 0 || attempt === FLIGHT_TRIES || done.stopped || done.unclosed)
+				return done;
 			spoiled({ name, attempt, faults, flight: done.flight });
 		} catch (error) {
 			if (!(error instanceof BusyComputerError)) throw error;

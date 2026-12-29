@@ -773,7 +773,9 @@ A flight flies again when the machine alone spoiled it: its load, another proces
 
 A display that sleeps, a hidden window and a stopped page look the same to the check: the route's clock stands, and the seconds present no frames. The report gives a `NO FIGURE` line that names all three. Before the `FAIL` lines of that flight it says that the misses may come from the stopped clock. Keep the display awake and the window open, and fly again.
 
-A page that hangs for good ends the run with an error. Each call that waits for the page has a time limit: the time that it measures and two minutes more. The start has 15 minutes. The flights before it stay in the run folder.
+A page that hangs for good ends the run with an error. Each call that waits for the page has a time limit: the time that it measures and two minutes more. The start has 15 minutes, and the close half a minute.
+
+The flights before it keep their verdict, their `FAIL` lines and their place in the run folder. So does a flight whose page hangs after the route or does not close. Such a page draws on, so no other flight flies beside it.
 
 ### A scene under four frames a second
 
@@ -783,7 +785,7 @@ The engine counts 0.25 seconds at most for one frame. So a scene whose frames ta
 - The seconds in the report are seconds of the wall clock. A slow second also gives the camera's place on the route, where the two differ by more than half a second.
 - The flight counts seconds until the route ends or the measurement does. The measurement gets no longer, so the camera may never reach the last shots. Fly again once the scene is faster.
 - The recorded frames tell a slow scene from a stopped one. In a slow scene, the busiest thread and the GPU together work for half of a long frame or more. A sleeping display or a stopped tab leaves long frames with little work, and the flight gives no figure.
-- At half a frame a second or less, a flight can end with a `NO FIGURE` line beside its `FAIL` line, because too few messages tell of the route's end.
+- Under one frame a second, a flight can end with a `NO FIGURE` line beside its `FAIL` line, because too few messages tell of the route's end.
 - A clock that jumps ahead, or that falls behind by more than the slow frames explain, gives no figure either.
 - The GPU time of a long frame comes from the timed frames around it. So one long stall on the GPU can go unseen, and the flight then gives no figure. The report still prints its missed seconds.
 
