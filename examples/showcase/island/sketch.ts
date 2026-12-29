@@ -84,7 +84,7 @@ export const SUN_PATH = {
 } as const;
 
 /** The hour that the scene starts at. */
-const MORNING = 10;
+export const MORNING = 10;
 
 /**
  * Where the Manual camera may go: far enough back to see the whole island, and down to any place on
@@ -664,10 +664,10 @@ export default defineSketch(
 		// views, so it keeps the physical sky on every preset.
 		// The island draws no screen-space bounce light on any preset: its open daylight gains little from
 		// it, and the frame keeps the time.
-		// The scene runs below the engine's frame target, so above Low the quality governor would trade
-		// resolution for frames while the route moves, and the flythrough would soften. Those presets keep
-		// the full render scale instead: the picture stays sharp, and the frame rate is what it is. Low
-		// keeps its own range, as its devices need the smaller picture to play at all.
+		// Above Low, a quality governor that runs would trade resolution for frames while the route moves,
+		// and the flythrough would soften. Those presets keep the full render scale instead. So the scene's
+		// own content and settings have to hold the frame rate that High needs (D-554). Low keeps its own
+		// range, as its devices need the smaller picture to play at all.
 		ctx.quality.set({
 			physicalSky: true,
 			bounceRays: 0,

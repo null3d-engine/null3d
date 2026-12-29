@@ -181,20 +181,20 @@ The calibration is in [calibration.ts](https://github.com/null3d-engine/null3d/b
 
 ### The target frame rate
 
-The calibration and the [frame-budget governor](#the-frame-budget-governor) defend one target frame rate. By default it is the display's refresh rate, at most 60 frames per second. The engine still draws at the display's full rate when the GPU allows it. So a 120 Hz display can show 120 frames per second, and the engine lowers the quality only when frames fall below 60.
+The calibration and the [frame-budget governor](#the-frame-budget-governor) defend one target frame rate. The target is a minimum and not a limit: the engine always draws as fast as the display refreshes and the GPU allows. By default the minimum is 60 frames per second, or the display's refresh rate where that is lower. So a 120 Hz display can show 120 frames per second, and the engine lowers the quality only when frames fall below 60.
 
 On desktops the governor is off by default, so only the calibration defends the target there.
 
 A preset that holds 60 plays smoothly on a faster display. A higher target would push 120 Hz tablets and laptops to lighter presets.
 
-A game on a fast display can defend the display's full rate instead. The `targetFps` option of `createEngine` sets the target:
+A game on a fast display can defend the display's full rate instead. The `targetFps` option of `createEngine` sets the minimum:
 
 ```ts
 // 120 on a 120 Hz display, 144 on a 144 Hz one, and 60 on a 60 Hz one.
 const engine = await createEngine({ canvas, sketch, targetFps: 'display' });
 ```
 
-A whole number, such as `targetFps: 90`, caps the target at that rate. The target never goes above the display's rate. A higher target costs quality: the calibration picks a lighter preset where the GPU cannot hold it, and the governor, where it runs, lowers the render scale sooner. The `?target-fps=display` or `?target-fps=90` switch sets the target from the page's address, and wins over the option.
+A whole number, such as `targetFps: 90`, sets the minimum to that rate, or to the display's rate where that is lower. A scene with `targetFps: 30` still draws at 60 or 120 where the device can: the 30 only lets the engine keep a heavier preset on a device that reaches no more. A higher minimum costs quality: the calibration picks a lighter preset where the GPU cannot hold it, and the governor, where it runs, lowers the render scale sooner. The `?target-fps=display` or `?target-fps=90` switch sets the target from the page's address, and wins over the option.
 
 Until the engine has measured the display's rate, the target is 60, or the option's rate when that is lower. The [stats overlay](../api/stats.md#stats-overlay-and-frame-figures) shows the display's rate beside the target.
 
@@ -497,7 +497,7 @@ While the governor runs, the engine moves the scale between the `minRenderScale`
 - It watches how often frames reach the screen and how often the GPU finishes one. It also watches how long the GPU takes to finish each frame.
 - A second of frames is over budget when its frame rate, on average, is under 95% of the target rate. At a target of 60, that is under 57 frames per second. After a second over budget, the scale drops by 0.05. The engine then waits a second, so it judges frames at the new scale.
 - After 5 seconds at the target rate on average, with the GPU done with each frame within about one frame, the scale rises by 0.05. The average covers the whole 5 seconds.
-- The target is the [target frame rate](#the-target-frame-rate): the display's refresh rate, at most 60 frames per second unless the page asks for more. The `?fps=` switch caps it at the rate that it holds.
+- The target is the [target frame rate](#the-target-frame-rate): 60 frames per second, or the display's refresh rate where that is lower, unless the page sets another. The `?fps=` switch caps it at the rate that it holds.
 - It takes no step in the first 2 seconds of play, or while textures wait to upload or shaders build. It starts to judge the frames again after a pause.
 
 <details>
@@ -653,7 +653,7 @@ Each step follows the rules of dynamic resolution. Frames must stay over budget 
 
 The governor raises the settings in the reverse order, so the render scale comes back last. The far cascades' step needs a directional light that casts shadows, and the filter's step needs any light that casts shadows. A lower render scale picks coarser levels of detail too, as the render height counts in each level's error in pixels. It never changes the preset, nor a setting that is fixed while the preset runs, such as the shadow map's size.
 
-The governor responds to heat as it does to any slow frames: after a second over budget, it lowers the next setting. The target is the [target frame rate](#the-target-frame-rate): by default the display's refresh rate, at most 60 frames per second. When the browser lowers the rate of its frames to save battery, the rate that the engine measures falls.
+The governor responds to heat as it does to any slow frames: after a second over budget, it lowers the next setting. The target is the [target frame rate](#the-target-frame-rate): by default 60 frames per second, or the display's refresh rate where that is lower. When the browser lowers the rate of its frames to save battery, the rate that the engine measures falls.
 
 The target falls with it, as long as the GPU keeps up with the frames.
 

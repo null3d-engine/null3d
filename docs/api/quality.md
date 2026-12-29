@@ -41,7 +41,7 @@ console.log(engine.mode.presetCheck); // { from: 'high', targetFps: 60, rounds: 
 | `preset: 'low'` to `'ultra'` | Fixes the preset, as your choice: no calibration runs. The GPU path still caps it, and a crashed start lowers it. |
 | `calibrationScreen: false` | Turns off the engine's own card during the calibration, for a game that shows its own screen, or a page's background scene behind a still picture. |
 | `storageKey: 'my-game'` | The name under which the browser keeps the player's pick and the calibration's result. Without it, the page's address is the name, without its query and fragment. |
-| `targetFps: 'display'` or a whole number | The frame rate that the calibration and the governor defend. Without it, the display's refresh rate, at most 60. `'display'` defends the display's full rate, and a number caps the target at that rate: [The target frame rate](../concepts/quality-presets.md#the-target-frame-rate). |
+| `targetFps: 'display'` or a whole number | The minimum frame rate that the calibration and the governor defend. It never limits the frame rate. Without it, the minimum is 60, or the display's rate where that is lower. `'display'` defends the display's full rate, and a number sets the minimum to that rate: [The target frame rate](../concepts/quality-presets.md#the-target-frame-rate). |
 | `maxPixelRatio` | Replaces the preset's pixel ratio cap. |
 | `minPixelRatio` | Stops the render scale at that many device pixels per CSS pixel: [A floor in CSS pixels](../concepts/quality-presets.md#a-floor-in-css-pixels). |
 | `antialias: 'msaa'`, `'fxaa'` or `'none'` | Replaces the preset's anti-aliasing mode: [GPU tiers and backends](../concepts/backends.md#color-and-anti-aliasing-on-each-tier). |

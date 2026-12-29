@@ -156,7 +156,7 @@ URL switches for the dev server and other development builds, such as the CDN bu
 | `?skinning=full`, `skip`, `narrow` | On WebGPU, skin in the skinning pass with fewer of its savings: `full` skins every drawn character every frame with 32-bit normals, `skip` keeps only the skip of unchanged poses, `narrow` keeps only the 8-bit normals (`guides/testing`) |
 | `?half=on`, `?half=off` | Do the scene shaders' color math at half precision, or at full precision; WebGPU needs the device feature `shader-f16`, and `engine.capabilities.halfPrecision` says which one the engine took (`guides/testing`) |
 | `?preset=low`, `?preset=medium`, `?preset=high`, `?preset=ultra` | Fix the quality preset, within the GPU path's highest (`concepts/quality-presets`). It starts outside the lowest tier, so add `&tier=lowest` to see what a tablet with 4 GB of memory or less starts with |
-| `?target-fps=display`, `?target-fps=90` | Set the frame rate that the calibration and the governor defend, over the `targetFps` option of `createEngine` (`concepts/quality-presets`) |
+| `?target-fps=display`, `?target-fps=90` | Set the minimum frame rate that the calibration and the governor defend, over the `targetFps` option of `createEngine`; it does not limit the rate (`concepts/quality-presets`) |
 | `?aa=msaa`, `?aa=fxaa`, `?aa=none` | Sets the anti-aliasing mode in place of the `antialias` option |
 | `?min-ratio=1`, `?min-ratio=0` | Sets the `minPixelRatio` floor, or takes it away (`concepts/quality-presets`) |
 | `?tier=off`, `?tier=lowest` | `off` keeps the governor out of its lowest quality tier, so a test measures the presets alone; `lowest` starts the page in that tier (`concepts/quality-presets`) |

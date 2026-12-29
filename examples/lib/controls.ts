@@ -74,6 +74,11 @@ export interface HudGroup {
 	slider?: HudSlider;
 	/** Toggles below the buttons, for a group whose row is a choice and which also has switches. */
 	extras?: readonly HudButton[];
+	/**
+	 * Whether the frame-budget governor runs, and the steps that it has taken. The HUD draws neither:
+	 * a tool that judges the scene's speed reads them, since the governor can lower the picture.
+	 */
+	governor?: { runs: boolean; steps: number };
 }
 
 /** The whole controls model of a scene. */

@@ -35,7 +35,7 @@ const engine = await createEngine({
   canvas,                                        // HTMLCanvasElement, sized by CSS
   sketch: new URL('./sketch.ts', import.meta.url),   // the sketch module
   preset: 'auto',        // the default, highly recommended: the engine chooses, and a game's first run calibrates on every device; 'low' | 'medium' | 'high' | 'ultra' fixes the preset, as the developer's choice, and runs no calibration; later starts calibrate again from the stored preset after 30 s of lasting headroom in play or once the result is 4 weeks old with 5 starts; compatibility mode runs at most 'medium'
-  targetFps: 'display',  // the frame rate that the calibration and governor defend: 'display' for 120 or 144 Hz games, or a whole number; default the display's rate, at most 60
+  targetFps: 'display',  // the minimum frame rate that the calibration and governor defend, never a limit: 'display' for 120 or 144 Hz games, or a whole number; default 60, or the display's rate where lower
   calibrationScreen: true,   // the default: the engine's small card over the canvas during the calibration of a first run, at most 6 s after the scene settles, or 8 s after a clear miss; false when the game draws its own from onProgress's 'calibration' stage, or for a page's background scene behind a still picture
   storageKey: 'my-game',     // the name of the player's pick and the calibration's result in localStorage; default the page's address, without its query and fragment address, which a new build can change
   maxPixelRatio: 2,      // cap for devicePixelRatio in place of the preset's cap

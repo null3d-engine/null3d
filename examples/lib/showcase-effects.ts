@@ -300,6 +300,7 @@ export function createShowcaseEffects(
 							active: quality.settings.lodThreshold > 0,
 						},
 					],
+					governor: { runs: quality.settings.governor, steps: quality.governor.steps },
 				},
 			];
 		},

@@ -130,9 +130,9 @@ export interface Demo {
 	 */
 	momentTransparency?: boolean;
 	/**
-	 * The frame rate that the demo's page asks the engine to defend, as the `targetFps` option of
-	 * `createEngine`: a cinematic scene asks for 30, so the calibration and the governor choose the
-	 * richest picture that holds 30 frames a second.
+	 * The minimum frame rate that the engine picks the demo's preset for, as the `targetFps` option
+	 * of `createEngine`. It never limits the rate. Without it the minimum is 60, which the showcase
+	 * scenes keep.
 	 */
 	targetFps?: number;
 	/**
@@ -209,7 +209,6 @@ export const DEMOS: readonly Demo[] = [
 		sound: true,
 		hold: 0.5,
 		cinematic: true,
-		targetFps: 30,
 		// Its water mirrors the sky in a pass of its own. Every control and preset keeps to the sun, the
 		// sky's light, the environment, the lanterns' lamps, a grid of light probes and the light that
 		// the screen shows.
@@ -231,7 +230,6 @@ export const DEMOS: readonly Demo[] = [
 		assets:
 			'Shows how thousands of trees load from optimized glTF models built by script in Blender, with levels of detail and far cards, and how the loops of the sea, the surf, the wind, the leaves, the cars and the bus load once the speaker button starts the sound.',
 		momentTransparency: true,
-		targetFps: 30,
 		controls: SHOWCASE_CONTROLS,
 		sound: true,
 		hold: 0.5,

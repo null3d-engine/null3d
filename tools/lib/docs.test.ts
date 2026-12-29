@@ -341,7 +341,7 @@ describe('the quality preset tables', () => {
 		expect(page).toContain('| 4 rays per texel | 8 rays per texel | during play |');
 		expect(page).toContain('Each setting below links to the page that explains it.');
 		expect(page).toContain(
-			"| Target frame rate | The display's refresh rate, at most 60 frames per second unless `targetFps` asks for more |",
+			"| Target frame rate | A minimum of 60 frames per second, or the display's refresh rate where that is lower, unless `targetFps` sets another |",
 		);
 		expect(page).toContain('## Rules of the calibration');
 		expect(page).toContain('| Measurement of each preset | 750 ms |');

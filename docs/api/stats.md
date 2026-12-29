@@ -73,7 +73,7 @@ The overlay updates every tab on each refresh, so a tab shows current figures th
 
 ### The target
 
-The overlay judges each frame against the engine's own [target frame rate](../concepts/quality-presets.md#the-target-frame-rate): the one that the calibration and the quality governor defend. It is the display's refresh rate, at most 60 frames a second, unless the page's `targetFps` option asks for more. The `?fps=` switch caps it too. The engine still draws at the display's full rate when the GPU allows it.
+The overlay judges each frame against the engine's own [target frame rate](../concepts/quality-presets.md#the-target-frame-rate): the one that the calibration and the quality governor defend. It is a minimum of 60 frames a second, or the display's refresh rate where that is lower, unless the page's `targetFps` option sets another. The `?fps=` switch, which limits the frame rate, caps it too. The engine still draws at the display's full rate when the GPU allows it.
 
 So on a 120 Hz display the card reads `120 Hz ≥60 fps · 16.7 ms`: the engine draws up to 120 frames per second and defends 60. With `targetFps: 'display'`, the same card reads `120 fps · 8.3 ms`.
 
@@ -241,7 +241,7 @@ A texture counts every mip level of every layer, as the GPU stores it. A compres
 
 The callback `onToggle` tells the page when it opens or closes, so the page measures its costly figures only while the card is open. [StatsPanel](reference/stats.md#statspanel) lists every call.
 
-The panel judges the figures against the engine's own target: the display's refresh rate, at most 60 frames a second. A page that sets null3D's `targetFps` to a higher rate passes the same highest target as `maxTargetFps`, in `showRate` and in `frame`. A figure that the page does not know is `null`, and the card leaves it out.
+The panel judges the figures against the engine's own target: 60 frames a second, or the display's refresh rate where that is lower. A page that sets null3D's `targetFps` to another rate passes the same highest target as `maxTargetFps`, in `showRate` and in `frame`. A figure that the page does not know is `null`, and the card leaves it out.
 
 ```ts
 import { PageMemorySampler, StatsPanel } from '@null3d/engine/stats';

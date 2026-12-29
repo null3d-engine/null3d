@@ -1,13 +1,17 @@
 {
 	"extends": "./tsconfig.json",
 	"compilerOptions": {
-		"types": ["@webgpu/types", "bun"]
+		"types": ["@webgpu/types", "bun"],
+		"allowJs": true
 	},
 	"include": [
 		"**/*.test.ts",
 		"showcase/island/write-layout.ts",
 		"lib/write-milky-way.ts",
-		"lib/write-stars.ts"
+		"lib/write-stars.ts",
+		"../bench/route.ts",
+		"../bench/lib/route-tool.test.ts",
+		"../bench/lib/route-scenes.test.ts"
 	],
 	"exclude": ["node_modules"]
 }

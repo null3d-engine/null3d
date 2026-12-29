@@ -273,12 +273,13 @@ export interface EngineOptions {
 	 */
 	preset?: 'auto' | QualityPreset;
 	/**
-	 * The frame rate that the engine defends: the calibration, and the quality governor where it
-	 * runs, lower the quality when frames fall below it. Without it, the target is the display's
-	 * refresh rate, at most 60. `display` targets the display's full rate, such as 120 or 144 for a
-	 * game on a fast display. A whole number from 1 up caps the target at that rate. The engine
-	 * draws at the display's rate in every case. The `?target-fps=` switch wins over it. Another
-	 * value fails with E1213.
+	 * The minimum frame rate that the engine defends: the calibration, and the quality governor
+	 * where it runs, lower the quality when frames fall below it. It never limits the frame rate:
+	 * the engine draws up to the display's rate in every case. Without it, the minimum is 60, or
+	 * the display's refresh rate where that is lower. `display` makes the display's full rate the
+	 * minimum, such as 120 or 144 for a game on a fast display. A whole number from 1 up sets the
+	 * minimum to that rate, or to the display's where that is lower. The `?target-fps=` switch wins
+	 * over it. Another value fails with E1213.
 	 */
 	targetFps?: TargetFps;
 	/**
@@ -2954,7 +2955,8 @@ async function startEngine(
 			: undefined;
 	const history = marker?.read() ?? NO_HISTORY;
 	const optionPreset = presetOption(options.preset);
-	// The highest frame rate that the calibration, the governor and the stats overlay aim for.
+	// The minimum frame rate that the calibration, the governor and the stats overlay defend on a
+	// display that is fast enough for it.
 	const optionTarget = targetFpsOption(options.targetFps);
 	const maxTarget = maxTargetFps(switches.targetFps ?? optionTarget, switches.fps);
 	const hints = readDeviceHints();

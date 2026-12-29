@@ -280,8 +280,8 @@ A change can make a scene faster and make it look worse, such as a smaller shado
 
 A run folder holds every page's full result, with frames and images, and stays on the machine that ran it. The command `bun run bench:archive` keeps a small record of each run in `bench/results/<run>.json`, so the figures outlive the machine. [Benchmark results](benchmark-results.md) takes its tables from these records.
 
-- Give it run folders, or run names that this checkout's `target/runs`, `target/bench` or `target/gate` holds. It reads runs of the device runner, of `bun run bench:run` and of `bun run gate`.
-- It keeps benchmark, job worker, comparison, sweep, scale, governor, soak, startup and gate runs. Other plans, such as the checks plan, have no figures to keep.
+- Give it run folders, or run names that this checkout's `target/runs`, `target/bench` or `target/gate` holds. It reads runs of the device runner, of `bun run bench:run`, of `bun run gate` and of `bun run bench:route`.
+- It keeps benchmark, job worker, comparison, sweep, scale, governor, soak, startup, gate and route check runs. Other plans, such as the checks plan, have no figures to keep.
 - A benchmark record keeps the plan's pages, each runner's device and browser, and each page's medians. It also keeps each null3D page's share of three.js, by whole frame and by own work. Each run's figures stay too: CPU time, own work, frame interval percentiles, frames per second, GPU time, preset and heat. Where the browser times passes, each pass's GPU time stays too. Each run also keeps the load as its page opened and after it closed, the three other processes that used the most cores during it, and a desert page's drawn size, draw path, time between frames, GPU time, triangles and draw calls.
 - A comparison keeps its verdict, each page's medians and changes, and each run. A gate run keeps each step's figure and verdict, and the benchmark runs of its timing steps.
 - The governor, soak and startup plans keep the runner's report, and each page's result without images, browser facts or lists of more than 120 entries.
@@ -714,6 +714,69 @@ Three sweeps measure the defaults that are still open: the latency mode, the job
 - The WebAssembly memory may not grow at all, and the engine must still draw at the end.
 - `--scene s4` soaks S4, the phone scene, as M1's exit gate asks. Its shadows, street lights, moving vehicles and quality governor run frame code that S1 never reaches. The soak and the allocation check turn the governor on with `?governor=on`, because a Mac leaves it off. S4 has a fixed count of objects, so the soak ignores `--n` there. `bun run bench:allocation --scene s4` samples the same scene, on WebGPU or with `--gpu webgl2`.
 - `--scene s5` soaks S5, the crowd, and `--scene s6` soaks S6, the city, as M2's exit gate asks. Each runs at its own count unless `--n` names one. The page runs the scene with `?keep`, as a timed run draws it, until the page closes, and measures nothing. A demo would add its controls and the stats overlay. S6 streams its city in after the first frame, so the soak and the allocation check wait until the city is whole before the warm-up starts. The page sets a flag when the scene that the sketch builds is whole, and they wait up to 5 minutes for it.
+
+## The route check
+
+At High, Creek and Island must present 60 frames a second or more. That holds in every second of their whole camera route ([D-554](decisions/D-554-sixty-is-a-floor.md)). `bun run bench:route` flies both routes in Chrome and counts the frames of every second.
+
+A change that costs one of the two scenes time runs this check on a Mac before it lands. CI has no such machine, so the pull request shows the table.
+
+### What it flies
+
+- Each scene at three hours, twice each. `day` is the hour that the scene opens at.
+- `low` is its evening hour with the sun about 8 degrees over the horizon. `night` is 22 h, with the sun far under it.
+- The hour of the low sun comes from the clock and the heading of each scene (`bench/lib/route-scenes.ts`). It is about 17.4 h in Creek and 18.1 h in Island. At 19 h the sun is down in both scenes. `--hours` also takes plain hours of the scene's day.
+- The routes take 97 and 246 seconds, so a whole check flies for about 35 minutes, without the starts. `--scenes`, `--hours` and `--rounds` give a shorter one while you work.
+- `--size` and `--ratio` set the canvas: 1,512 by 860 points at 2 device pixels each by default. The page hides its sidebar, so the canvas fills the window. High draws at most 2 pixels to a point, so a higher ratio gives no figure.
+- The check serves the production build of the demos, which `bench/route.ts` makes when the sources changed.
+
+### How it counts
+
+- Each second needs 59 frames. The rate is 60, and the border of a second can move one frame into the next.
+- A border cuts one frame at most from a stretch of any length. So a stretch of any number of seconds may lack one frame of 60 a second, and no more. A steady 59 fails.
+- A display of 59.94 Hz cannot show 60. There, each stretch needs the whole frames that the display shows in that time, less the one at the border. The tool measures the display's rate on an empty page before each flight. A display under 59.5 Hz gives no figure.
+- A measured rate can stand 0.02 Hz over the true one. So on a display under 60.5 Hz, a stretch may lack one frame more for each whole 50 seconds.
+- On a true 60 Hz display, one dropped frame is nearly always a miss, because no refresh is left to make up for it. The frame that a border may cut is the only slack. On a 120 Hz display, one dropped frame does no harm.
+- One measurement covers the whole route without a break. A second that no frame ended counts as 0 frames, so a picture that freezes at the end of the route fails.
+- The table names the longest frame of each flight, its place on the route and the GPU that drew it. On a fast display, a long stall can hide in a second that still holds 60 frames.
+
+### When a flight gives no figure
+
+The check fails then too, and says why.
+
+- The page reports an error, or frame records were read too late.
+- The controls that the scene sends to the page do not show the hour that was asked for.
+- The camera leaves Auto, or the route's clock does not run through the whole route at one second a second. One late message is no fault: the clock must fall behind by half a second and stay behind.
+- The canvas, the pixel ratio, the preset or the render scale differs from what was asked for. The tool reads them four times a second, and the worst reading counts. At High, a quality governor that runs is a fault too, because it can lower the picture.
+- At High, the engine draws with anything but WebGPU on a real GPU. The table names the GPU path and the GPU.
+- The machine is busy. The 1-minute load must be under 8 before a flight, the limit of every timing run. No other process may use more than one core during it.
+- The table also gives the highest load during the flight, which nothing judges. A page's own threads raise it ([What a report measures](#what-a-report-measures)).
+- The display rests at a lower rate than its highest. The tool measures it up to three times before it gives up.
+
+A flight flies again when the machine alone spoiled it: its load, another process or a resting display. It flies three times at most, and the run keeps every try. It never flies again after a miss or a fault of the page, so nobody can fly until a flight passes.
+
+### What it judges
+
+- Only the whole check at High prints `pass`. A run of fewer scenes, hours or rounds, or of another canvas, says what it judged and what it left out.
+- `--preset ultra` flies for the record. Only High has the floor.
+- `--software` draws on the software GPU, `--seconds 20` flies the start of the route alone, and `NULL3D_COST_TRIAL=1` skips the wait for a quiet machine. These runs test the tool and judge nothing.
+
+### Run it and read it
+
+To try one flight before the whole check, name one scene, one hour and one round:
+
+```sh
+bun run bench:route --scenes creek --hours day --rounds 1
+```
+
+- Put the computer on its charger, close other apps, and run no other build or browser. The check waits for the load to fall before each flight. It refuses to start in the quiet window of another run, and it opens none of its own. Start it through the job queue, or keep the marker yourself.
+- Read the part with the slowest second first. A second measurement beside the first gives each 5 seconds their GPU time, CPU time, triangles and costliest passes. GPU time near 16.7 ms means that the picture is too costly there: go to the pass that costs the most. GPU time far below it means a stall, such as a pipeline build or an upload, which a lower quality does not fix.
+- For each miss, the report lists the worst seconds, eight at most. A line gives the second's place on the route, its frames and its longest frame. It also gives the GPU time and the CPU time of its frames, the median and the longest.
+- The line ends with the likely cause. A second is too costly when its median frame takes 15 ms or more. A stall is one long frame on the GPU or on a thread that the line names. When the engine timed no long work, look at the display, the window server and shader builds. The engine times one frame in eleven on the GPU, so a GPU stall can go unseen.
+- The report names the display, its size and its rate. It also names each screen sharing program that ran. Such a program can run while nobody is connected, so it is no fault. Disconnect before a run, because a connected one gives the GPU work.
+- `--effects` then holds the camera at the slowest part and turns one effect off at a time, out of those that the scene's controls offer. Its triangle count shows that a switch worked: it falls with the shadows off.
+- The run folder in `target/runs` holds every figure. `bun run bench:archive <run>` keeps the verdict, the frames of every second, the missed seconds, the slowest parts and every try in `bench/results`. It refuses a run that stopped early or that only tested the tool. Archive the run that a pull request shows.
+- `bench/lib/route.ts` holds the judgment. Its tests plant each fault of a flight, and play the tool against a stand-in for the browser's page.
 
 ## Allocation and profiling
 

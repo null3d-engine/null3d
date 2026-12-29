@@ -147,7 +147,9 @@ A scene must look right without a native-only technique, because the web build a
 8. Check the scene against the technique list. Every technique with a subject in the scene is on.
 9. Measure the frame. Remove cost that nobody sees, and keep the techniques.
 
-A technique stays on at High where a demo misses 60 frames a second. That rate is the target, and the demo's real rate is reported. Calibration and the quality presets lower the settings on slower devices. No device gets a lighter look of its own, and this guide has no lighter form for phones.
+At High, 60 frames a second is a floor ([D-554](decisions/D-554-sixty-is-a-floor.md)). No second of the route of Creek and Island may fall under it, and [the route check](benchmarks.md#the-route-check) counts them. A demo that misses the floor keeps each technique and gets cheaper values: fewer steps, a shorter reach, a smaller map. High always draws at full resolution, and Ultra has no speed target.
+
+Calibration and the quality presets lower the settings on slower devices. No device gets a lighter look of its own, and this guide has no lighter form for phones.
 
 ## How sure the facts are
 
