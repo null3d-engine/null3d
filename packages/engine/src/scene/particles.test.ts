@@ -226,6 +226,30 @@ describe('particle buffers', () => {
 		expect(particles.frame[4]).toBe(0);
 	});
 
+	test('a lit buffer gives off no light of its own, and a wind field keeps its light settings', () => {
+		const { particles, values } = buffer(8);
+		expect(values[29]).toBe(1);
+		particles.reset({ lit: true, roundness: 0.5, maxScreenSize: 0.25 });
+		// The intensity, then the roundness, the default scattering and the limit on the screen.
+		expect(values[29]).toBe(0);
+		expect([values[146], values[151]]).toEqual([0.5, 0.25]);
+		expect(values[147]).toBeCloseTo(0.3);
+		const zeros = [0, 0, 0, 0];
+		const field = {
+			texture: { layer: 1, handle: 12 },
+			origin: [3, 4],
+			size: 64,
+			air: { base: zeros, gust: zeros, swirl: zeros, sent: zeros, surge: zeros },
+		} as unknown as ParticleWindField;
+		for (const wind of [field, undefined]) {
+			particles.setWind(wind, 0);
+			expect([values[146], values[151]]).toEqual([0.5, 0.25]);
+			expect(values[147]).toBeCloseTo(0.3);
+		}
+		particles.set({ intensity: 2, scattering: 0.75 });
+		expect([values[29], values[147]]).toEqual([2, 0.75]);
+	});
+
 	test('values land where the shaders read them, with colors made linear and curves resampled', () => {
 		const { particles, values } = buffer(8, false);
 		particles.set({

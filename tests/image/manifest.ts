@@ -3558,6 +3558,24 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/particles-sketch.ts',
 		hold: 2,
 	},
+	// Particles that take the scene's light: puffs in the sun and in a wall's shadow, one beside a
+	// lamp, smoke with a lit side, and haze that glows. With the sun behind them, the haze
+	// glows and the puffs turn dark. The picture of many lamps gives a system more than it takes.
+	{
+		name: 'lit-particles',
+		sketch: 'tests/pages/sketches/lit-particles-sketch.ts',
+		hold: 1,
+	},
+	{
+		name: 'lit-particles-sun-behind',
+		sketch: 'tests/pages/sketches/lit-particles-sketch.ts?sun=behind',
+		hold: 1,
+	},
+	{
+		name: 'lit-particles-many-lamps',
+		sketch: 'tests/pages/sketches/lit-particles-sketch.ts?lamps=many',
+		hold: 1,
+	},
 	// The same scene with a steady field on, which carries a row of dust across the frame. With the
 	// field off the dust would fall at its emitter. The field keeps no grid, so the held frame is
 	// the analytic air on every device.

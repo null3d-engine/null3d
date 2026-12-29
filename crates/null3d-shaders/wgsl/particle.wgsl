@@ -21,11 +21,22 @@
 // The field's local air then replaces the system's fixed wind: the drag flight runs with still air,
 // and the air where the particle passes adds its own displacement over the particle's age, so dust,
 // motes, smoke and rain move with the same gusts as the plants around them.
-#import null3d::globals::{Frame, screen_axis}
+//
+// Light. The LIT builds take the scene's light at each corner of the quad, in the vertex shader
+// (null3d::particle_light), so their fragment shader is the plain one: the interpolated color
+// holds the light already. There the look's emissive intensity is light that the particle gives off
+// beside the light that it scatters.
+#import null3d::globals::{screen_axis}
+#ifndef LIT
+#import null3d::globals::{Frame}
+#endif
 #import null3d::tonemap
 #import null3d::fog::{fog_color, fog_factor}
 #import null3d::noise::{lattice, pcg, simplex3, to_unit, value3}
 #import null3d::depth::{linear_depth, orthographic_depth_to_view_z}
+#ifdef LIT
+#import null3d::particle_light::{ParticleLamps, Scatter, frame, particle_light}
+#endif
 
 /// A system's values, which change when the sketch changes the system (see the renderer's
 /// `particles` module for the layout).
@@ -71,10 +82,13 @@ struct Params {
     air_swirl: vec4f,
     air_sent: vec4f,
     /// The field texture's newest layer, 1 for a system that samples a field and 0 for one that
-    /// names none, then two spares. The texture itself binds in the particle's wind group.
+    /// names none. The texture itself binds in the particle's wind group. Then the light of the LIT
+    /// builds: how round a particle is, from 0 for a flat share of haze to 1 for a ball with a lit
+    /// side, and the share of light that it scatters forward, from 0 to below 1.
     wind_field: vec4f,
     /// The field's box across the ground: its near corner in world meters in x and z, its width in
-    /// z, and a spare. Zero width reads the steady field everywhere.
+    /// z, zero for the steady field everywhere. Then the most of the view's height that a particle
+    /// covers, 0 for no limit.
     wind_box: vec4f,
 }
 
@@ -86,9 +100,15 @@ struct View {
     row_y: vec4f,
     row_z: vec4f,
     clock: vec4f,
+#ifdef LIT
+    /// The strongest lamps that reach the system in this view.
+    lamps: ParticleLamps,
+#endif
 }
 
+#ifndef LIT
 @group(0) @binding(0) var<uniform> frame: Frame;
+#endif
 @group(1) @binding(0) var<uniform> params: Params;
 @group(1) @binding(1) var<uniform> view: View;
 /// The wind add-on's field, for a system that names one, or one texel for a system that names
@@ -106,6 +126,10 @@ struct View {
 const BOUNCES: u32 = 2u;
 /// Newton steps toward each impact.
 const STEPS: u32 = 4u;
+#ifdef LIT
+/// The part of a ball's normal toward the camera, as its mean over the disc that the camera sees.
+const BALL_FRONT: f32 = 0.66666667;
+#endif
 /// Drag below which the motion is the plain ballistic one, whose closed form has no division.
 const LITTLE_DRAG: f32 = 1e-4;
 
@@ -708,7 +732,16 @@ fn vs(
     let k = select(index, 6u - index, index > 2u);
     let corner = vec2f(f32(k & 1u) * 2.0 - 1.0, f32((k >> 1u) & 1u) * 2.0 - 1.0);
     let size = mix(params.size.x, params.size.y, chance(seed, 1u)) * curve_size(life);
-    let half_extent = 0.5 * size * vec2f(1.0, params.size.z);
+    var half_extent = 0.5 * size * vec2f(1.0, params.size.z);
+    // A particle near the camera covers much of the view, and each of its pixels blends. The limit
+    // shrinks it to its share of the view's height, whose half at one unit of depth is one over the
+    // projection's scale.
+    let most = params.wind_box.w;
+    if most > 0.0 {
+        let depth = mix(1.0, length(center), frame.camera_position.w);
+        let tallest = most * depth / abs(frame.projection[1][1]);
+        half_extent *= min(1.0, tallest / max(max(half_extent.x, half_extent.y), 1e-6));
+    }
     let angle = mix(params.spin.x, params.spin.y, chance(seed, 2u)) + mix(params.spin.z, params.spin.w, chance(seed, 3u)) * age;
     let c = cos(angle);
     let n = sin(angle);
@@ -722,6 +755,9 @@ fn vs(
     let toward = normalize(frame.camera_position.xyz - center * frame.camera_position.w);
     var at = center;
     let facing = u32(params.look.x);
+#ifdef LIT
+    var facing_normal = toward;
+#endif
     if facing == 1u {
         let speed = length(velocity);
         let along = select(up, velocity / max(speed, 1e-6), speed > 1e-6);
@@ -732,6 +768,9 @@ fn vs(
         let x = place(vec3f(1.0, 0.0, 0.0), 0.0);
         let z = place(vec3f(0.0, 0.0, 1.0), 0.0);
         at = center + x * turned.x + z * turned.y;
+#ifdef LIT
+        facing_normal = cross(z, x);
+#endif
     } else if facing == 3u {
         // A tumbling quad: its axis of turn from the seed, its angle from the spin.
         let axis = normalize(vec3f(chance(seed, 4u), chance(seed, 5u), chance(seed, 6u)) * 2.0 - 1.0 + vec3f(1e-3));
@@ -741,6 +780,10 @@ fn vs(
         let a = place(axis, 0.0);
         let turned_local = local * c + cross(a, local) * n + a * dot(a, local) * (1.0 - c);
         at = center + turned_local;
+#ifdef LIT
+        let bz = place(vec3f(0.0, 0.0, 1.0), 0.0);
+        facing_normal = bz * c + cross(a, bz) * n + a * dot(a, bz) * (1.0 - c);
+#endif
     } else {
         at = center + right * turned.x + up * turned.y;
     }
@@ -748,7 +791,27 @@ fn vs(
     out.relative = at;
 
     var color = mix(params.color_a, params.color_b, chance(seed, 7u)) * curve_color(life);
+#ifdef LIT
+    // The light at this corner. A quad that turns to the camera has the normal of a ball that fills
+    // it, and one that lies on the ground or tumbles has its own, on the side that the camera sees.
+    let scatter = Scatter(params.wind_field.z, params.wind_field.w);
+    var middle = toward * BALL_FRONT;
+    var side = right * (c * corner.x - n * corner.y) + up * (n * corner.x + c * corner.y);
+    if facing == 1u {
+        let along = select(up, velocity / max(length(velocity), 1e-6), length(velocity) > 1e-6);
+        side = normalize(cross(along, toward) + vec3f(1e-6, 0.0, 0.0)) * corner.x + along * corner.y;
+    } else if facing >= 2u {
+        middle = normalize(facing_normal);
+        middle *= select(-1.0, 1.0, dot(middle, toward) >= 0.0);
+        side = vec3f(0.0);
+    }
+    let light = particle_light(at, middle, side, toward, scatter, view.lamps);
+    // The frame's lights hold the exposure already, so the particle's own light takes it here.
+    let glow = vec3f(params.look.y * frame.output.exposure);
+    color = vec4f(color.rgb * (light + glow), color.a * params.look.z);
+#else
     color = vec4f(color.rgb * params.look.y, color.a * params.look.z);
+#endif
     // Particles fade as they near the camera, so one never fills the view at once. An orthographic
     // camera, whose w is 0, draws a near particle no larger than a far one, so it needs no fade.
     let fade_near = params.ground.z;
@@ -821,16 +884,29 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
         discard;
     }
     var light = in.color.rgb * texel.rgb;
+#ifdef LIT
+    // The LIT builds' color holds the exposure already, so the fog's color takes it alone.
+    let exposure = frame.output.exposure;
+#else
+    let exposure = 1.0;
+#endif
     let factor = fog_factor(frame.fog, in.relative);
     if factor > 0.0 {
         if params.flags.z > 0.5 {
             light *= 1.0 - factor;
         } else {
-            light = mix(light, fog_color(frame.fog, in.relative, frame.sun_direction.xyz, frame.sun_color.xyz), factor);
+            let air = fog_color(frame.fog, in.relative, frame.sun_direction.xyz, frame.sun_color.xyz);
+            light = mix(light, air * exposure, factor);
         }
     }
+#ifdef LIT
+    // The dark side of a round particle passes zero outside the ball, in the corners of the quad.
+    light = max(light, vec3f(0.0));
+#else
+    light *= frame.output.exposure;
+#endif
     let out = null3d::tonemap::finish(
-        light * frame.output.exposure,
+        light,
         in.clip.xy,
         frame.occlusion.y,
         frame.output,

@@ -92,6 +92,8 @@ import {
 	TEMPLATE_OUTLINE_MASK,
 	TEMPLATE_PARTICLE,
 	TEMPLATE_PARTICLE_DEPTH,
+	TEMPLATE_PARTICLE_LIT,
+	TEMPLATE_PARTICLE_LIT_MAP,
 	TEMPLATE_PARTICLE_MAP,
 	TEMPLATE_PICK,
 	TEMPLATE_PICK_MAPS,
@@ -456,6 +458,19 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	};
 	templates[TEMPLATE_PARTICLE_MAP] = {
 		shader: shaders.particle_map,
+		pipeline: 'main',
+		vertices: PARTICLE_RECORDS,
+		objects: true,
+		early: 'start',
+	};
+	templates[TEMPLATE_PARTICLE_LIT] = {
+		shader: shaders.particle_lit,
+		pipeline: 'main',
+		vertices: PARTICLE_RECORDS,
+		objects: true,
+	};
+	templates[TEMPLATE_PARTICLE_LIT_MAP] = {
+		shader: shaders.particle_lit_map,
 		pipeline: 'main',
 		vertices: PARTICLE_RECORDS,
 		objects: true,

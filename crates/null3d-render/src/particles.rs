@@ -41,6 +41,16 @@
 //! A system without a field binds one texel and takes no read. The events' closed form samples the
 //! analytic field instead of the grid, as a reader does on a device that keeps no grid.
 //!
+//! # Light
+//!
+//! A system whose material has [`Shading::ParticleLit`](crate::materials::Shading::ParticleLit)
+//! takes the scene's light at each corner of its quads, in the vertex shader. That stage may read
+//! no storage buffer in WebGPU's compatibility mode, so the lamps do not come from the clustered
+//! light list: for each view, [`pick_lamps`] picks the strongest ones that reach the system's
+//! bounding sphere, and the view's block holds them after the matrix. The shadow map, the clouds'
+//! map and the probe grid come from a frame group of the lit templates' own, which exists only
+//! once a lit system draws (decision record D-570).
+//!
 //! # Soft particles
 //!
 //! While a system on the scene has a soft fade, the render graph declares the depth copy pass
@@ -53,6 +63,7 @@
 use std::collections::TryReserveError;
 
 use null3d_core::handle::Handle;
+use null3d_core::lights::{VisibleLight, kind};
 use null3d_core::scene::SceneStorage;
 use null3d_core::world::MATRIX_FLOATS;
 use null3d_gpu::caps::OFFSET_ALIGNMENT;
@@ -62,7 +73,7 @@ use null3d_gpu::drawlist::{
 };
 
 use crate::frame::{RecordError, SceneSettings, UploadArena};
-use crate::materials::MapSlot;
+use crate::materials::{MapSlot, Shading};
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 use crate::view::{ViewFrame, ViewId};
 
@@ -86,6 +97,22 @@ const FRAME_WIND_TEXTURE: usize = 4;
 pub const VIEW_BLOCK_BYTES: u32 = OFFSET_ALIGNMENT;
 /// Bytes of a view's block that a frame writes: the object's three matrix rows, then the clock.
 const VIEW_WRITTEN_BYTES: usize = 64;
+/// The most lamps that light one system in one view.
+pub const MAX_LAMPS: usize = 8;
+/// Floats of one lamp in a view's block: three vectors, as `ParticleLamp` of the shader.
+const LAMP_FLOATS: usize = 12;
+/// Floats of a lit view's lamps: each lamp's vectors, then the cosines where their penumbras start.
+const LAMPS_FLOATS: usize = MAX_LAMPS * LAMP_FLOATS + MAX_LAMPS;
+/// Bytes of a lit system's view block that the shader reads.
+const LIT_WRITTEN_BYTES: usize = VIEW_WRITTEN_BYTES + LAMPS_FLOATS * 4;
+/// Bytes between two views' blocks of a lit system.
+const LIT_BLOCK_BYTES: u32 = (LIT_WRITTEN_BYTES as u32).next_multiple_of(OFFSET_ALIGNMENT);
+/// The nearest that a lamp counts to a system when the lamps are weighed, in meters, so a system
+/// around a lamp weighs it by its brightness.
+const LAMP_NEAREST: f32 = 0.5;
+/// The share by which a lamp's weight must pass the strongest lamp left out before its light is
+/// whole.
+const LAMP_FADE: f32 = 0.5;
 /// The most particle systems that a scene holds at once.
 pub const MAX_SYSTEMS: usize = 256;
 /// The most records of one system.
@@ -2203,6 +2230,78 @@ fn to_int32(value: f64) -> i32 {
     m as u32 as i32
 }
 
+/// The strongest point and spot lights of a view that reach a sphere, as a lit system's view block
+/// holds them: `lamps` are the view's lights, and `center` the sphere's middle relative to the
+/// view's camera. A lamp weighs what it gives the nearest place of the sphere, times the share of the
+/// view that its range fills. When more lamps reach the sphere than the block holds, each one fades
+/// by how far it passes the strongest one left out, so a lamp that leaves the block is dark by then.
+/// Area lights stay out: their records hold a shape where these hold a decay and a cone.
+fn pick_lamps(lamps: &[VisibleLight], center: [f32; 3], radius: f32) -> [f32; LAMPS_FLOATS] {
+    let mut out = [0f32; LAMPS_FLOATS];
+    // One place more than the block holds, for the strongest lamp left out.
+    let mut kept = [(0f32, 0usize); MAX_LAMPS + 1];
+    let mut count = 0;
+    for (index, lamp) in lamps.iter().enumerate() {
+        if lamp.kind != kind::POINT && lamp.kind != kind::SPOT {
+            continue;
+        }
+        let weight = lamp_weight(lamp, center, radius);
+        if weight <= 0.0 {
+            continue;
+        }
+        let place = kept[..count]
+            .iter()
+            .position(|k| weight > k.0)
+            .unwrap_or(count);
+        if place > MAX_LAMPS {
+            continue;
+        }
+        count = (count + 1).min(MAX_LAMPS + 1);
+        kept.copy_within(place..count - 1, place + 1);
+        kept[place] = (weight, index);
+    }
+    let floor = if count > MAX_LAMPS {
+        kept[MAX_LAMPS].0
+    } else {
+        0.0
+    };
+    for (k, &(weight, index)) in kept[..count.min(MAX_LAMPS)].iter().enumerate() {
+        let lamp = &lamps[index];
+        let whole = if floor > 0.0 {
+            ((weight - floor) / (floor * LAMP_FADE)).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let at = k * LAMP_FLOATS;
+        out[at..at + 3].copy_from_slice(&lamp.position);
+        out[at + 3] = lamp.range;
+        out[at + 4..at + 7].copy_from_slice(&lamp.color.map(|c| c * whole));
+        out[at + 7] = lamp.decay;
+        out[at + 8..at + 11].copy_from_slice(&lamp.direction);
+        out[at + 11] = lamp.cone_cos;
+        out[MAX_LAMPS * LAMP_FLOATS + k] = lamp.penumbra_cos;
+    }
+    out
+}
+
+/// How much a lamp matters to a sphere of `radius` at `center`, both relative to the camera: 0 for
+/// one whose range ends before the sphere.
+fn lamp_weight(lamp: &VisibleLight, center: [f32; 3], radius: f32) -> f32 {
+    let length = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    let away: [f32; 3] = std::array::from_fn(|k| lamp.position[k] - center[k]);
+    let gap = (length(away) - radius).max(0.0);
+    // A light may give no end to its range, as an infinite number.
+    if gap >= lamp.range || lamp.range <= 0.0 {
+        return 0.0;
+    }
+    let window = (1.0 - (gap / lamp.range).powi(4)).powi(2);
+    let near = gap.max(LAMP_NEAREST);
+    let [r, g, b] = lamp.color;
+    let bright = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let seen = (lamp.range / length(lamp.position).max(1e-3)).min(1.0);
+    bright * window / near.powf(lamp.decay.clamp(0.0, 4.0)) * seen * seen
+}
+
 /// The ids that a builder gives the particle systems' GPU objects.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ParticleIds {
@@ -2219,6 +2318,36 @@ pub(crate) struct ParticleIds {
     pub blank_wind: u32,
     /// The sampler of that texel.
     pub blank_wind_sampler: u32,
+    /// The first bind group id of the views' frame groups for lit systems: one for each view.
+    pub frame_groups: u32,
+    /// The buffer of the shadow settings, and the samplers of the shadow map's texels and of the
+    /// environment, which the surfaces' frame groups bind too. WebGL2 reads the shadow map with no
+    /// sampler, and passes 0.
+    pub shadows: u32,
+    pub shadow_texels: u32,
+    pub filtering: u32,
+}
+
+/// What the frame groups of lit systems bind beside the objects of [`ParticleIds`]: the textures
+/// that light the views' surfaces in the frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LitInputs {
+    pub shadow_map: u32,
+    /// The shared array whose first layer holds the clouds' shade.
+    pub tables: u32,
+    pub probe_grid: u32,
+}
+
+/// The views of a frame, as the particle pass reads them.
+pub(crate) struct ParticleViews<'a, 'b> {
+    pub count: usize,
+    /// A view's values, or `None` for a view that draws nothing.
+    pub frame: &'b dyn Fn(usize) -> Option<&'a ViewFrame>,
+    /// The buffer of a view's frame values, with the bytes of it that a group binds, or 0 for all.
+    pub buffer: &'b dyn Fn(ViewId) -> (u32, u32),
+    /// The point, spot and area lights that a view sees.
+    pub lamps: &'b dyn Fn(ViewId) -> &'a [VisibleLight],
+    pub lit: LitInputs,
 }
 
 impl ParticleIds {
@@ -2246,6 +2375,10 @@ impl ParticleIds {
     fn depth_group(&self, view: ViewId) -> u32 {
         self.depth_groups + view.index() as u32
     }
+
+    fn frame_group(&self, view: ViewId) -> u32 {
+        self.frame_groups + view.index() as u32
+    }
 }
 
 /// What the GPU has of one system.
@@ -2259,6 +2392,8 @@ struct Made {
     values: bool,
     /// The frame's draw: the records it reads and the map's layer, or none.
     drawn: u32,
+    /// True for a system that takes the scene's light, whose views' blocks hold its lamps.
+    lit: bool,
     /// The array and sampler of the system's wind field, or of the blank texel.
     wind_pair: (u32, u32),
 }
@@ -2276,6 +2411,9 @@ pub(crate) struct ParticlePass {
     blank: bool,
     /// True once the blank wind texture and its bind group exist.
     blank_wind: bool,
+    /// Views whose frame group for lit systems exists, and what those groups bind.
+    frame_views: usize,
+    bound: LitInputs,
 }
 
 impl ParticlePass {
@@ -2287,7 +2425,50 @@ impl ParticlePass {
             camera_depth: 0,
             blank: false,
             blank_wind: false,
+            frame_views: 0,
+            bound: LitInputs::default(),
         }
+    }
+
+    /// Makes the frame groups of lit systems for each view, again when what they bind changed or
+    /// when `remade` says that the frame made one of its textures again under the same id.
+    fn bind_frames(
+        &mut self,
+        list: &mut DrawList,
+        views: &ParticleViews,
+        remade: bool,
+    ) -> Result<(), RecordError> {
+        if remade || self.bound != views.lit {
+            self.frame_views = 0;
+        }
+        self.bound = views.lit;
+        let ids = self.ids;
+        for index in self.frame_views..views.count {
+            let view = ViewId::from_index(index);
+            let (frame, bytes) = (views.buffer)(view);
+            let entries = [
+                [0, resource_kind::BUFFER, frame, 0, bytes],
+                [3, resource_kind::TEXTURE, views.lit.tables, 0, 0],
+                [4, resource_kind::TEXTURE, views.lit.shadow_map, 0, 0],
+                [6, resource_kind::BUFFER, ids.shadows, 0, 0],
+                [10, resource_kind::TEXTURE, views.lit.probe_grid, 0, 0],
+                [13, resource_kind::SAMPLER, ids.filtering, 0, 0],
+                [14, resource_kind::SAMPLER, ids.shadow_texels, 0, 0],
+            ];
+            let count = entries.len() - usize::from(ids.shadow_texels == 0);
+            let mut words = [0u32; 3 + 5 * 7];
+            words[..3].copy_from_slice(&[
+                ids.frame_group(view),
+                bind_layout::PARTICLE_FRAME,
+                count as u32,
+            ]);
+            for (k, entry) in entries[..count].iter().enumerate() {
+                words[3 + 5 * k..8 + 5 * k].copy_from_slice(entry);
+            }
+            list.push(Op::CreateBindGroup, &words[..3 + 5 * count])?;
+        }
+        self.frame_views = self.frame_views.max(views.count);
+        Ok(())
     }
 
     /// Bytes that a frame may copy into its arena for the systems, with `views` views: the
@@ -2304,7 +2485,7 @@ impl ParticlePass {
                 } else {
                     s.marked_bytes()
                 };
-                records + PARAM_FLOATS * 4 + views * VIEW_WRITTEN_BYTES
+                records + PARAM_FLOATS * 4 + views * LIT_WRITTEN_BYTES
             })
             .sum()
     }
@@ -2312,8 +2493,7 @@ impl ParticlePass {
     /// Makes the GPU objects that the scene's systems need, uploads their marked records and
     /// changed values, and writes each view's block of each system: the object's matrix moved by
     /// its cell's offset from the view's camera, the system's time and its map's layer, for each
-    /// of `views` views. `frame_of` gives a view's values, or `None` for a view that draws
-    /// nothing. `depth` is the texture of the camera's depth copy while the graph declares it, and
+    /// of `views`, and the lamps of a lit system. `depth` is the texture of the camera's depth copy while the graph declares it, and
     /// `textures_made` says that the graph made its textures again. A system whose map's image is
     /// not on the GPU yet draws nothing.
     #[allow(clippy::too_many_arguments)]
@@ -2325,10 +2505,10 @@ impl ParticlePass {
         table: &ParticleTable,
         scene: &SceneStorage,
         parity: usize,
-        views: usize,
-        frame_of: &dyn Fn(usize) -> Option<&'a ViewFrame>,
+        sight: &ParticleViews<'a, '_>,
         (depth, textures_made): (Option<u32>, bool),
     ) -> Result<(), RecordError> {
+        let views = sight.count;
         if !self.blank && !table.is_empty() {
             list.push(
                 Op::CreateTexture,
@@ -2419,13 +2599,27 @@ impl ParticlePass {
         for made in &mut self.made {
             made.drawn = 0;
         }
+        let mut any_lit = false;
         for id in table.ids() {
             let Some(system) = table.get(id) else {
                 continue;
             };
             let index = id as usize - 1;
             let ids = self.ids;
+            let material = scene
+                .materials()
+                .get(system.slot as usize)
+                .copied()
+                .unwrap_or(0);
+            let lit = material != 0
+                && matches!(
+                    settings.materials().shading(material - 1),
+                    Ok(Shading::ParticleLit)
+                );
+            any_lit |= lit;
             let made = &mut self.made[index];
+            made.lit = lit;
+            let (block, written) = view_block(lit);
             let wind = system.wind_texture();
             let pair = if wind == 0 {
                 (ids.blank_wind, ids.blank_wind_sampler)
@@ -2467,7 +2661,7 @@ impl ParticlePass {
                     Op::CreateBuffer,
                     &[
                         ids.views(index),
-                        views as u32 * VIEW_BLOCK_BYTES,
+                        views as u32 * block,
                         usage::UNIFORM | usage::COPY_DST,
                     ],
                 )?;
@@ -2487,7 +2681,7 @@ impl ParticlePass {
                         resource_kind::BUFFER,
                         ids.views(index),
                         0,
-                        VIEW_WRITTEN_BYTES as u32,
+                        written as u32,
                         0,
                         resource_kind::BUFFER,
                         ids.values(index),
@@ -2535,11 +2729,6 @@ impl ParticlePass {
             }
             let count = system.drawn();
             // The map's layer, for a system whose material samples a map.
-            let material = scene
-                .materials()
-                .get(system.slot as usize)
-                .copied()
-                .unwrap_or(0);
             let layer = if material == 0 {
                 None
             } else {
@@ -2553,10 +2742,12 @@ impl ParticlePass {
             if let Some(layer) = layer {
                 made.drawn = count;
                 if count > 0 {
-                    let views = (views, frame_of);
-                    self.write_views(list, arena, views, scene, parity, system, index, layer)?;
+                    self.write_views(list, arena, sight, scene, parity, system, index, layer)?;
                 }
             }
+        }
+        if any_lit {
+            self.bind_frames(list, sight, textures_made)?;
         }
         Ok(())
     }
@@ -2567,7 +2758,7 @@ impl ParticlePass {
         &mut self,
         list: &mut DrawList,
         arena: &mut UploadArena,
-        (views, frame_of): (usize, &dyn Fn(usize) -> Option<&'a ViewFrame>),
+        views: &ParticleViews<'a, '_>,
         scene: &SceneStorage,
         parity: usize,
         system: &ParticleSystem,
@@ -2579,12 +2770,14 @@ impl ParticlePass {
         let cell = scene.cells()[slot];
         let cells = scene.cell_table();
         let [first, shift] = system.rebase();
-        for k in 0..views {
-            let Some(frame) = frame_of(k) else {
+        let lit = self.made[index].lit;
+        let (stride, written) = view_block(lit);
+        for k in 0..views.count {
+            let Some(frame) = (views.frame)(k) else {
                 continue;
             };
             let offset = cells.offset_of(cell, &frame.camera);
-            let mut block = [0f32; VIEW_WRITTEN_BYTES / 4];
+            let mut block = [0f32; LIT_WRITTEN_BYTES / 4];
             for (r, row) in matrix.as_chunks::<4>().0.iter().enumerate() {
                 block[r * 4..r * 4 + 4].copy_from_slice(row);
                 block[r * 4 + 3] += offset[r];
@@ -2593,14 +2786,18 @@ impl ParticlePass {
             block[13] = layer as f32;
             block[14] = first;
             block[15] = shift;
+            if lit {
+                let [x, y, z, radius] = scene.world(parity).sphere(slot);
+                let center = [x + offset[0], y + offset[1], z + offset[2]];
+                let lamps = (views.lamps)(ViewId::from_index(k));
+                block[VIEW_WRITTEN_BYTES / 4..].copy_from_slice(&pick_lamps(lamps, center, radius));
+            }
             // SAFETY: an f32 array is plain bytes of four times its length.
-            let bytes = unsafe {
-                std::slice::from_raw_parts(block.as_ptr().cast::<u8>(), VIEW_WRITTEN_BYTES)
-            };
+            let bytes = unsafe { std::slice::from_raw_parts(block.as_ptr().cast::<u8>(), written) };
             let (at, len) = arena.push(bytes)?;
             list.push(
                 Op::WriteBuffer,
-                &[self.ids.views(index), k as u32 * VIEW_BLOCK_BYTES, at, len],
+                &[self.ids.views(index), k as u32 * stride, at, len],
             )?;
         }
         Ok(())
@@ -2609,7 +2806,9 @@ impl ParticlePass {
     /// Records a system's draw in a view's transparent pass, with the pipeline and the map's group
     /// of its sorted bucket, after the view's frame group. It records nothing for a system that
     /// draws no records in the frame. It changes the bind groups after the frame's, so the caller
-    /// sets its own groups again before its next draw.
+    /// sets its own groups again before its next draw. A lit system also binds its own frame group,
+    /// at the offset `frame_at` of the view's values where the builder keeps them in a ring.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn record(
         &self,
         list: &mut DrawList,
@@ -2617,21 +2816,29 @@ impl ParticlePass {
         id: u32,
         pipeline: u32,
         textures: u32,
+        frame_at: Option<u32>,
     ) -> Result<bool, RecordError> {
         let index = id as usize - 1;
-        let count = self.made.get(index).map_or(0, |m| m.drawn);
-        if count == 0 {
+        let Some(made) = self.made.get(index).filter(|made| made.drawn > 0) else {
             return Ok(false);
-        }
+        };
+        let count = made.drawn;
         let ids = self.ids;
         list.push(Op::SetPipeline, &[pipeline])?;
+        if made.lit {
+            let group = ids.frame_group(view);
+            match frame_at {
+                Some(at) => list.push(Op::SetBindGroup, &[0, group, 1, at])?,
+                None => list.push(Op::SetBindGroup, &[0, group, 0])?,
+            };
+        }
         list.push(
             Op::SetBindGroup,
             &[
                 1,
                 ids.group(index),
                 1,
-                view.index() as u32 * VIEW_BLOCK_BYTES,
+                view.index() as u32 * view_block(made.lit).0,
             ],
         )?;
         list.push(Op::SetBindGroup, &[2, ids.depth_group(view), 0])?;
@@ -2650,6 +2857,16 @@ impl ParticlePass {
         self.camera_depth = 0;
         self.blank = false;
         self.blank_wind = false;
+        self.frame_views = 0;
+    }
+}
+
+/// The bytes between two views' blocks of a system, and the bytes that the shader reads of each.
+const fn view_block(lit: bool) -> (u32, usize) {
+    if lit {
+        (LIT_BLOCK_BYTES, LIT_WRITTEN_BYTES)
+    } else {
+        (VIEW_BLOCK_BYTES, VIEW_WRITTEN_BYTES)
     }
 }
 
@@ -2908,6 +3125,106 @@ mod tests {
             assert!((a[FLIGHT_OUT_P + c] - b[FLIGHT_OUT_P + c] - shift[c]).abs() < 1e-12);
             assert!((a[FLIGHT_OUT_V + c] - b[FLIGHT_OUT_V + c] - gained[c]).abs() < 1e-12);
         }
+    }
+
+    fn lamp(x: f32, bright: f32, range: f32) -> VisibleLight {
+        VisibleLight {
+            position: [x, 0.0, -10.0],
+            range,
+            color: [bright; 3],
+            decay: 2.0,
+            cone_cos: -2.0,
+            penumbra_cos: -1.0,
+            kind: kind::POINT,
+            ..VisibleLight::default()
+        }
+    }
+
+    /// The x, the range and the red of each lamp that a block holds.
+    fn held(block: &[f32; LAMPS_FLOATS]) -> Vec<[f32; 3]> {
+        block[..MAX_LAMPS * LAMP_FLOATS]
+            .chunks(LAMP_FLOATS)
+            .filter(|lamp| lamp[3] > 0.0)
+            .map(|lamp| [lamp[0], lamp[3], lamp[4]])
+            .collect()
+    }
+
+    #[test]
+    fn a_system_takes_the_lamps_that_reach_it_strongest_first() {
+        let mut area = lamp(0.0, 900.0, 9.0);
+        area.kind = kind::RECT;
+        // The third lamp's range ends before the sphere, and the area light has no decay to read.
+        let lamps = [
+            lamp(1.0, 2.0, 9.0),
+            lamp(-1.0, 8.0, 9.0),
+            lamp(8.0, 99.0, 3.0),
+            area,
+        ];
+        let block = pick_lamps(&lamps, [0.0, 0.0, -10.0], 1.0);
+        assert_eq!(held(&block), [[-1.0, 9.0, 8.0], [1.0, 9.0, 2.0]]);
+        // The penumbras follow the lamps, and an empty place gives no light.
+        let cones = &block[MAX_LAMPS * LAMP_FLOATS..];
+        assert_eq!(cones, [-1.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_lamp_that_leaves_the_list_is_dark_by_then() {
+        // Nine equal lamps at one place, one of which grows past the others a little at a time.
+        let at = |bright: f32| {
+            let mut lamps = vec![lamp(0.0, 4.0, 9.0); MAX_LAMPS];
+            lamps.push(lamp(0.5, bright, 9.0));
+            let block = pick_lamps(&lamps, [0.0, 0.0, -10.0], 1.0);
+            let kept = held(&block);
+            assert!(kept.len() == MAX_LAMPS);
+            kept.iter().find(|l| l[0] == 0.5).map_or(0.0, |l| l[2])
+        };
+        assert_eq!(at(3.9), 0.0);
+        assert!(
+            at(4.01) < 0.1,
+            "a lamp enters with little light: {}",
+            at(4.01)
+        );
+        assert!(at(5.0) > at(4.5) && at(4.5) > at(4.01));
+        assert_eq!(at(8.0), 8.0);
+        // With room for every lamp, each keeps its whole light.
+        let few = vec![lamp(0.0, 4.0, 9.0); MAX_LAMPS];
+        let block = pick_lamps(&few, [0.0, 0.0, -10.0], 1.0);
+        assert!(held(&block).iter().all(|l| l[2] == 4.0));
+    }
+
+    #[test]
+    fn a_nearer_lamp_and_a_lamp_that_fills_the_view_weigh_more() {
+        let center = [0.0, 0.0, -10.0];
+        let near = lamp_weight(&lamp(2.0, 1.0, 20.0), center, 1.0);
+        let far = lamp_weight(&lamp(9.0, 1.0, 20.0), center, 1.0);
+        assert!(near > far && far > 0.0);
+        // A sphere that both reach, from which the camera stands far away.
+        let away = [0.0, 0.0, -500.0];
+        let mut small = lamp(0.0, 1.0, 5.0);
+        small.position = away;
+        let mut wide = lamp(0.0, 1.0, 50.0);
+        wide.position = away;
+        assert!(lamp_weight(&wide, away, 60.0) > lamp_weight(&small, away, 60.0));
+        assert_eq!(lamp_weight(&lamp(2.0, 1.0, 0.0), center, 1.0), 0.0);
+        let endless = lamp_weight(&lamp(9.0, 1.0, f32::INFINITY), center, 1.0);
+        assert!(endless.is_finite() && endless > 0.0);
+    }
+
+    /// The shader's structs and the core's block hold the same floats, and a block of a lit view
+    /// starts at a multiple of the offset that WebGPU allows.
+    #[test]
+    fn the_lamps_of_a_block_lie_as_the_shader_reads_them() {
+        let wgsl = include_str!("../../null3d-shaders/wgsl/lib/particle_light.wgsl");
+        let fields = |name: &str| {
+            let from = wgsl.find(&format!("struct {name} {{")).unwrap();
+            let body = &wgsl[from..from + wgsl[from..].find("\n}").unwrap()];
+            let of = |kind: &str| body.matches(kind).count();
+            (of(": vec4f,"), of(": ParticleLamp,"))
+        };
+        assert_eq!(fields("ParticleLamp"), (LAMP_FLOATS / 4, 0));
+        assert_eq!(fields("ParticleLamps"), (MAX_LAMPS / 4, MAX_LAMPS));
+        assert!(LIT_BLOCK_BYTES as usize >= LIT_WRITTEN_BYTES);
+        assert_eq!(LIT_BLOCK_BYTES % OFFSET_ALIGNMENT, 0);
     }
 
     #[test]

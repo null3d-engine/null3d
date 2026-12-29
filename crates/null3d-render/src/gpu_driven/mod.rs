@@ -197,7 +197,7 @@ use crate::moment::MomentIds;
 use crate::motion::MotionIds;
 use crate::motion_blur::MotionBlurIds;
 use crate::output::{Antialias, SceneColor};
-use crate::particles::{ParticleIds, ParticlePass};
+use crate::particles::{LitInputs, ParticleIds, ParticlePass, ParticleViews};
 use crate::physical_sky::{self, PhysicalSkyIds, PhysicalSkyPass};
 use crate::pipelines::{Created, PassTargets, PipelineCache, Prepass};
 use crate::probe_grid;
@@ -818,8 +818,10 @@ mod ids {
         pub PARTICLE_DEPTH_GROUPS = PARTICLE_GROUPS + ParticleIds::GROUPS, MAX_VIEWS as u32;
         /// The bind group of the copy of the camera's opaque depth that soft particles read.
         pub PARTICLE_DEPTH_COPY_GROUP = PARTICLE_DEPTH_GROUPS + MAX_VIEWS as u32, 1;
+        /// Each camera view's frame group of the lit particle systems, after the copy's.
+        pub PARTICLE_FRAME_GROUPS = PARTICLE_DEPTH_COPY_GROUP + 1, MAX_VIEWS as u32;
         /// The physical sky's bind groups, after the particles'.
-        pub SKY_GROUPS = PARTICLE_DEPTH_COPY_GROUP + 1, crate::physical_sky::GROUPS;
+        pub SKY_GROUPS = PARTICLE_FRAME_GROUPS + MAX_VIEWS as u32, crate::physical_sky::GROUPS;
         /// The bind groups of the map of the clouds' shadows.
         pub CLOUD_SHADOW_GROUP = SKY_GROUPS + crate::physical_sky::GROUPS, 3;
         /// The bind group of each full-screen pass, by its view's place, after the physical sky's.
@@ -1539,6 +1541,10 @@ impl GpuDrivenRenderer {
                 blank_depth: ids::BLANK_PARTICLE_DEPTH,
                 blank_wind: ids::BLANK_PARTICLE_WIND,
                 blank_wind_sampler: ids::PARTICLE_WIND_SAMPLER,
+                frame_groups: ids::PARTICLE_FRAME_GROUPS,
+                shadows: ids::SHADOWS,
+                shadow_texels: ids::SHADOW_TEXEL_SAMPLER,
+                filtering: ids::ENVIRONMENT_SAMPLER,
             }),
             physical_sky: PhysicalSkyPass::new(PhysicalSkyIds {
                 buffer: ids::PHYSICAL_SKY,
@@ -3795,7 +3801,7 @@ impl GpuDrivenRenderer {
             batches,
             parity,
         )?;
-        let frames_now = &self.frames;
+        let (frames_now, lights_now) = (&self.frames, &self.lights);
         self.particles.prepare(
             list,
             arena,
@@ -3803,8 +3809,17 @@ impl GpuDrivenRenderer {
             self.settings.particles(),
             scene,
             parity,
-            views,
-            &|k| frames_now.get(k).and_then(Option::as_ref),
+            &ParticleViews {
+                count: views,
+                frame: &|k| frames_now.get(k).and_then(Option::as_ref),
+                buffer: &|view| (ids::frame(view), 0),
+                lamps: &|view| lights_now.get(view).map_or(&[], |l| l.grid().lights()),
+                lit: LitInputs {
+                    shadow_map,
+                    tables: probe_array(self.bound_probes),
+                    probe_grid: self.bound_probe_grid,
+                },
+            },
             (
                 self.graph.particle_depth_texture(),
                 self.graph.textures_made(),

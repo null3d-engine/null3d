@@ -141,7 +141,11 @@ export interface ParticleLook {
 	alphaOverLife?: readonly number[];
 	/** Size over life, steps that multiply the birth size. */
 	sizeOverLife?: readonly number[];
-	/** A factor on the color, above 1 for light that blooms. The default is 1. */
+	/**
+	 * A factor on the color, above 1 for light that blooms. The default is 1. In a `lit` buffer it
+	 * is the light that the particles give off beside the light that they scatter, and its default
+	 * is 0.
+	 */
 	intensity?: number;
 	/** A factor on the alpha. The default is 1. */
 	opacity?: number;
@@ -159,6 +163,23 @@ export interface ParticleLook {
 	 * never fills the view. 0 turns it off. The default is 0.
 	 */
 	nearFade?: number;
+	/**
+	 * The most of the view's height that one particle covers, from 0 to 1. A particle that would
+	 * cover more draws smaller. Wide particles near the camera lie over each other and cost the most
+	 * GPU time, so a limit bounds that cost. 0 sets no limit. The default is 0.
+	 */
+	maxScreenSize?: number;
+	/**
+	 * In a `lit` buffer, how round a particle looks, from 0 to 1. At 1 it has a lit side and a dark
+	 * side, as a ball of smoke has. At 0 it scatters light evenly, as haze does. The default is 0.7.
+	 */
+	roundness?: number;
+	/**
+	 * In a `lit` buffer, the share of light that a particle sends on in its own direction, from 0
+	 * to 0.95. Mist and spray take a high value and glow in front of the sun. Smoke and dust take a
+	 * low one. The default is 0.3.
+	 */
+	scattering?: number;
 }
 
 /**
@@ -221,6 +242,12 @@ export interface ParticleBufferOptions extends ParticleValues {
 	 * `setWind` in each frame, because its box follows the camera.
 	 */
 	windField?: ParticleWindField;
+	/**
+	 * True to light the particles with the scene: the sun with its shadows, the clouds' shade, the
+	 * sky, the light probes and the strongest lamps near the buffer. The colors then say how much
+	 * light a particle scatters. The default is false, which draws the colors as they are.
+	 */
+	lit?: boolean;
 }
 
 /**
@@ -468,7 +495,10 @@ const V = {
 	airSwirl: 136,
 	airSent: 140,
 	windField: 144,
+	roundness: 146,
+	scattering: 147,
 	windBox: 148,
+	maxScreenSize: 151,
 } as const;
 
 /** The place of the wind texture's number among the frame's values. */
@@ -1042,6 +1072,9 @@ export class ParticleBuffer implements ViewHolder {
 		putNumber(b, V.friction, values.friction);
 		putNumber(b, V.nearFade, values.nearFade);
 		putNumber(b, V.softness, values.softness);
+		putNumber(b, V.maxScreenSize, values.maxScreenSize);
+		putNumber(b, V.roundness, values.roundness);
+		putNumber(b, V.scattering, values.scattering);
 		putVector(b, V.size, values.size, 2);
 		putNumber(b, V.aspect, values.aspect);
 		putNumber(b, V.stretch, values.stretch);
@@ -1089,7 +1122,8 @@ export class ParticleBuffer implements ViewHolder {
 		// The emitter's block holds the field for its events' closed form, when the buffer has one.
 		const held = e.length >= F.windSurge + 4;
 		if (!field) {
-			b.fill(0, V.airBase, V.windBox + 4);
+			b.fill(0, V.airBase, V.windField + 2);
+			b.fill(0, V.windBox, V.windBox + 3);
 			b.fill(0, V.airSurge, V.airSurge + 4);
 			this.frameValues[FRAME_WIND_TEXTURE] = 0;
 			if (held) e.fill(0, F.windTime, F.windSurge + 4);
@@ -1109,7 +1143,6 @@ export class ParticleBuffer implements ViewHolder {
 		b[V.windBox] = origin[0];
 		b[V.windBox + 1] = origin[1];
 		b[V.windBox + 2] = size;
-		b[V.windBox + 3] = 0;
 		this.frameValues[FRAME_WIND_TEXTURE] = texture.handle;
 		if (held) {
 			e[F.windTime] = time;
@@ -1145,7 +1178,7 @@ export class ParticleBuffer implements ViewHolder {
 	}
 
 	/** @internal Writes every value's default, then `values`. */
-	reset(values: ParticleValues & { windField?: ParticleWindField }): void {
+	reset(values: ParticleValues & { windField?: ParticleWindField; lit?: boolean }): void {
 		this.views();
 		this.initial = values;
 		this.motion = stillMotion();
@@ -1159,7 +1192,9 @@ export class ParticleBuffer implements ViewHolder {
 		b[V.aspect] = 1;
 		b[V.flipbook] = b[V.flipbook + 1] = b[V.flipbook + 2] = 1;
 		b[V.blendFrames] = 1;
-		b[V.intensity] = 1;
+		b[V.intensity] = values.lit ? 0 : 1;
+		b[V.roundness] = 0.7;
+		b[V.scattering] = 0.3;
 		b[V.opacity] = 1;
 		b[V.alphaCutoff] = 0.002;
 		b.fill(1, V.colorA, V.colorB + 4);

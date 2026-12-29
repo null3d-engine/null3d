@@ -8,7 +8,7 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 
 - A call that skins a mesh built in code (joints and weights do not move its vertices). docs/api/geometry.md. The mesh draws in the pose of its positions.
 - Lines, points and sprites: no shadows cast or received, and overlap queries do not find them. docs/api/lines.md, points.md, sprites.md. No workaround.
-- Particles: cast no shadows, lights do not light them, no back-to-front sort inside a system. docs/api/particles.md. Leaves of `createLeaves` do the first two.
+- Particles: cast no shadows, no back-to-front sort inside a system. With `lit`, they take no lamp shadows and no area lights. docs/api/particles.md. Leaves of `createLeaves` do all but the sort.
 - Leaves that settle do not react to what walks through them, and they read the ground once. docs/api/particles.md. No workaround.
 - `materials.shader` and custom materials take no standard texture maps. docs/api/materials.md, docs/concepts/materials.md. They take up to 6 textures of their own.
 - The presets do not apply the light caps `maxLights` and `maxLightsPerCluster`. docs/api/quality.md, docs/concepts/quality-presets.md, docs/concepts/lighting.md. The generated preset table leaves out the two rows.

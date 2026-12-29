@@ -148,7 +148,7 @@ use crate::motion::MotionIds;
 use crate::motion_blur::MotionBlurIds;
 use crate::occlusion::Occluders;
 use crate::output::{Antialias, SceneColor};
-use crate::particles::{ParticleIds, ParticlePass};
+use crate::particles::{LitInputs, ParticleIds, ParticlePass, ParticleViews};
 use crate::physical_sky::{self, PhysicalSkyIds, PhysicalSkyPass};
 use crate::pipelines::{PassTargets, PipelineCache, Prepass};
 use crate::probe_grid;
@@ -528,8 +528,10 @@ mod ids {
         pub PARTICLE_DEPTH_GROUPS = PARTICLE_GROUPS + ParticleIds::GROUPS, MAX_VIEWS as u32;
         /// The bind group of the copy of the camera's opaque depth that soft particles read.
         pub PARTICLE_DEPTH_COPY_GROUP = PARTICLE_DEPTH_GROUPS + MAX_VIEWS as u32, 1;
+        /// Each camera view's frame group of the lit particle systems, after the copy's.
+        pub PARTICLE_FRAME_GROUPS = PARTICLE_DEPTH_COPY_GROUP + 1, MAX_VIEWS as u32;
         /// The physical sky's bind groups, after the particles'.
-        pub SKY_GROUPS = PARTICLE_DEPTH_COPY_GROUP + 1, crate::physical_sky::GROUPS;
+        pub SKY_GROUPS = PARTICLE_FRAME_GROUPS + MAX_VIEWS as u32, crate::physical_sky::GROUPS;
         /// The bind groups of the map of the clouds' shadows.
         pub CLOUD_SHADOW_GROUP = SKY_GROUPS + crate::physical_sky::GROUPS, 3;
         /// The bind group of each full-screen pass, by its view's place, after the physical sky's.
@@ -1108,6 +1110,11 @@ impl CpuCulledRenderer {
                 blank_depth: ids::BLANK_PARTICLE_DEPTH,
                 blank_wind: ids::BLANK_PARTICLE_WIND,
                 blank_wind_sampler: ids::PARTICLE_WIND_SAMPLER,
+                frame_groups: ids::PARTICLE_FRAME_GROUPS,
+                shadows: ids::SHADOWS,
+                // WebGL2 reads the shadow map's texels with no sampler.
+                shadow_texels: 0,
+                filtering: ids::ENVIRONMENT_SAMPLER,
             }),
             physical_sky: PhysicalSkyPass::new(PhysicalSkyIds {
                 buffer: ids::PHYSICAL_SKY,
@@ -2573,7 +2580,7 @@ impl CpuCulledRenderer {
         if self.graph.clouds_on() && !self.background.clouds_from_history() {
             self.settings.forget_clouds();
         }
-        let culling = &self.culling;
+        let (culling, lights_now) = (&self.culling, &self.lights);
         self.particles.prepare(
             list,
             arena,
@@ -2581,8 +2588,17 @@ impl CpuCulledRenderer {
             self.settings.particles(),
             input.scene,
             input.parity(),
-            views,
-            &|k| culling.frame(ViewId::from_index(k)),
+            &ParticleViews {
+                count: views,
+                frame: &|k| culling.frame(ViewId::from_index(k)),
+                buffer: &|view| (ids::frame(view), sizes::FRAME_UNIFORM_BYTES),
+                lamps: &|view| lights_now.get(view).map_or(&[], |l| l.grid().lights()),
+                lit: LitInputs {
+                    shadow_map,
+                    tables: lit.probes,
+                    probe_grid: self.bound_probe_grid,
+                },
+            },
             (
                 self.graph.particle_depth_texture(),
                 self.graph.textures_made(),
@@ -2981,7 +2997,7 @@ impl CpuCulledRenderer {
                         meshes,
                         bind,
                         &hidden,
-                        particles,
+                        (particles, opaque.frame_slot(view)),
                         vertex_draws,
                     )
                 }
@@ -3014,7 +3030,7 @@ impl CpuCulledRenderer {
                         meshes,
                         bind,
                         &hidden,
-                        particles,
+                        (particles, opaque.frame_slot(view)),
                         vertex_draws,
                     )
                 }
@@ -3037,7 +3053,7 @@ impl CpuCulledRenderer {
                         meshes,
                         bind,
                         &hidden,
-                        particles,
+                        (particles, opaque.frame_slot(view)),
                         vertex_draws,
                     )
                 }
@@ -3063,7 +3079,7 @@ impl CpuCulledRenderer {
                         meshes,
                         bind,
                         &hidden,
-                        particles,
+                        (particles, opaque.frame_slot(view)),
                         vertex_draws,
                     )
                 }
@@ -3087,7 +3103,7 @@ impl CpuCulledRenderer {
                         meshes,
                         bind,
                         &hidden,
-                        particles,
+                        (particles, opaque.frame_slot(view)),
                         vertex_draws,
                     )
                 }

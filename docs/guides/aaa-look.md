@@ -183,6 +183,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Mirror images of what is in view | Wet stone, polished floors and water | `post.set({ ssr: {} })` ([Screen-space reflections](../api/post.md#screen-space-reflections)) |
 | True mirrors | Still pools and mirrors | A pass of kind `'reflection'` ([Reflection passes](../api/render.md#reflection-passes)) |
 | Particles with soft edges and flipbooks | Spray, smoke, dust, sparks and falling leaves | `createParticles`, with `softness` and `flipbook` ([Particles](../api/particles.md)) |
+| Particles that take the scene's light | Smoke, mist, spray and dust: they glow in the sun and go dark in shade | `lit: true`, with `roundness` and `scattering` ([Lit particles](../api/particles.md#lit-particles)) |
 | Leaves that settle | Ground under trees, gardens, streams and yards | `createLeaves`, with `from` for the crowns that drop leaves and `laid` for leaves that you place ([Leaves that settle](../api/particles.md#leaves-that-settle)) |
 | See-through surfaces with no sort | Smoke, glass and leaves that cross each other | `alphaMode: 'blend'` with `blending: 'weighted'` ([Weighted blending](../api/materials.md#weighted-blending)) |
 | Gaussian splats | Places and objects captured from photographs | [Gaussian splats](../api/splats.md) |
@@ -233,8 +234,7 @@ These techniques are missing. Some have a substitute.
 | Rays between the clouds in the fog | Nothing. The fog takes one mean shade of the clouds for the whole view |
 | Shadows past the last cascade | Raise the shadow `distance` |
 | Light profiles of real lamps (IES) | Draw the profile into a picture, and give it to a spot light as its `map` |
-| Several fog layers, and mist in one place | Soft particles for the mist |
-| Particles that take light and shadow | Color each effect for its place. The leaves of `createLeaves` take both |
+| Several fog layers, and mist in one place | Soft, lit particles for the mist |
 | Trails and ribbons | Lines, or a mesh that you update |
 | Waves that break on a shore, and wakes behind boats | A material of your own on the beach |
 | Decals that change only roughness or only darkness | A decal with a color close to the wall's |

@@ -359,7 +359,9 @@ impl Transparent {
             // A particle system draws its records with its own groups, which every later draw
             // sets again.
             if let Some(system) = bucket.particle_system() {
-                if particles.record(list, view, system, bucket.pipeline, bucket.textures)? {
+                if particles.record(list, view, system, bucket.pipeline, bucket.textures, None)? {
+                    // A lit system binds a frame group of its own.
+                    list.push(Op::SetBindGroup, &[0, frame, 0])?;
                     pipeline = None;
                     vertices = None;
                     groups = DrawGroups::default();

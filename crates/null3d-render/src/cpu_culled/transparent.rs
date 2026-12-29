@@ -440,7 +440,7 @@ impl Transparent {
         meshes: &MeshBuffers,
         groups: impl Fn(&mut DrawList) -> Result<(), RecordError>,
         hidden: &dyn Fn(u32) -> bool,
-        particles: &ParticlePass,
+        (particles, frame_at): (&ParticlePass, u32),
         vertex_draws: &VertexDrawTable,
     ) -> Result<(), RecordError> {
         let state = &self.views[view];
@@ -457,7 +457,14 @@ impl Transparent {
             // the frame's, the instances' and their own groups again.
             if call.particles != 0 {
                 let id = ViewId::from_index(view);
-                if particles.record(list, id, call.particles, call.pipeline, call.textures)? {
+                if particles.record(
+                    list,
+                    id,
+                    call.particles,
+                    call.pipeline,
+                    call.textures,
+                    Some(frame_at),
+                )? {
                     groups(list)?;
                     (pipeline, textures, page) = (None, 0, None);
                 }

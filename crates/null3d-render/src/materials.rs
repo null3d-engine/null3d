@@ -95,6 +95,11 @@ pub enum Shading {
     Particle,
     /// A particle material with its map, a flipbook atlas; nothing creates it.
     ParticleMap,
+    /// Particles that take the scene's light at the corners of their quads. With a live map the
+    /// material draws as [`Shading::ParticleLitMap`].
+    ParticleLit,
+    /// A lit particle material with its map; nothing creates it.
+    ParticleLitMap,
     /// Wide lines, as three.js's `LineMaterial` draws them: a quad with round ends for each
     /// segment of a line batch, in the base color times the segment's colors, with dashes that the
     /// material's custom values set.
@@ -167,6 +172,8 @@ impl Shading {
             Shading::SpriteMap => template::SPRITE_MAP,
             Shading::Particle => template::PARTICLE,
             Shading::ParticleMap => template::PARTICLE_MAP,
+            Shading::ParticleLit => template::PARTICLE_LIT,
+            Shading::ParticleLitMap => template::PARTICLE_LIT_MAP,
             Shading::Line => template::LINE,
             Shading::LineLit => template::LINE_LIT,
             Shading::Custom(custom) => custom.template,
@@ -182,7 +189,9 @@ impl Shading {
             | Shading::Line
             | Shading::LineLit
             | Shading::Particle
-            | Shading::ParticleMap => 0,
+            | Shading::ParticleMap
+            | Shading::ParticleLit
+            | Shading::ParticleLitMap => 0,
             Shading::TexCoords
             | Shading::UnlitMap
             | Shading::StandardMaps
@@ -226,7 +235,11 @@ impl Shading {
     /// multiply and a mask compares with the material's alpha cutoff.
     pub const fn reads_base_color(self) -> bool {
         match self {
-            Shading::TexCoords | Shading::Particle | Shading::ParticleMap => false,
+            Shading::TexCoords
+            | Shading::Particle
+            | Shading::ParticleMap
+            | Shading::ParticleLit
+            | Shading::ParticleLitMap => false,
             Shading::Custom(custom) => custom.base_color,
             _ => true,
         }
@@ -2407,7 +2420,7 @@ mod tests {
     fn templates_from_64_to_the_first_custom_one_belong_to_the_engine() {
         let mut table = MaterialTable::with_capacity(1);
         let first = template::CUSTOM_FIRST;
-        assert_eq!(first, 132);
+        assert_eq!(first, 134);
         let id = table
             .create(CustomShading::standard(first), 0, [1.0; 4])
             .unwrap();

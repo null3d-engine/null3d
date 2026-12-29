@@ -31,13 +31,12 @@ The order weighs what a viewer sees in a natural scene against the size of the w
 
 | Rank | What the engine lacks | What it would gain |
 | --- | --- | --- |
-| 1 | Lit and shadowed particles | Mist, spray and smoke glow in sun and darken in shade |
-| 2 | Water that reacts | Boats, falls and fish leave ripples and wakes |
-| 3 | Shore waves and wash in the water add-on | Swell turns, stands up and breaks on every beach. Island's breakers are code of its own |
-| 4 | A helper for boats that float and rock | Moored boats move with the water. The water's `surfaceHeight` gives the height that it needs |
-| 5 | Particles that remember where they landed | Leaves settle, gather and go over a fall |
-| 6 | One picture of what touches the ground | Grass, sand, leaves and water share one answer |
-| 7 | Leaf cover kept in small mips | Far leaves stay thick |
+| 1 | Water that reacts | Boats, falls and fish leave ripples and wakes |
+| 2 | Shore waves and wash in the water add-on | Swell turns, stands up and breaks on every beach. Island's breakers are code of its own |
+| 3 | A helper for boats that float and rock | Moored boats move with the water. The water's `surfaceHeight` gives the height that it needs |
+| 4 | Particles that remember where they landed | Leaves settle, gather and go over a fall |
+| 5 | One picture of what touches the ground | Grass, sand, leaves and water share one answer |
+| 6 | Leaf cover kept in small mips | Far leaves stay thick |
 
 Four more sit just outside this list: a shared mapping from three sides, a glow in wave crests, foot placement and baked poses for crowds.
 
@@ -120,7 +119,7 @@ The [technique review](technique-review.md#newer-techniques) covers six-way lit 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | GPU particles | Dust, sparks and leaves in great numbers | [SIGGRAPH Advances 2017](https://advances.realtimerendering.com/s2017/index.html), Destiny; [Ghost of Tsushima](https://blog.playstation.com/2021/01/12/how-stunning-visual-effects-bring-ghost-of-tsushima-to-life/), tens of thousands of leaves on screen | Yes, in closed form ([D-131](decisions/D-131-particles.md)) | All paths | Low | Every scene with dust, spray or fire | Built: `createParticles` from `@null3d/particles` |
 | Particles with a memory | Leaves settle on ground and water, then blow away | [Ghost of Tsushima](https://blog.playstation.com/2021/01/12/how-stunning-visual-effects-bring-ghost-of-tsushima-to-life/): leaves land, ride rivers and go over falls; [Ghost of Yōtei](https://blog.playstation.com/?p=411201): particles read terrain and water flow | Yes, for leaves ([D-517](decisions/D-517-settling-leaves.md)) | All paths: the processor moves the few leaves in motion | Low | High where leaves fall | Built: `createLeaves` from `@null3d/particles` |
-| Lit and shadowed particles | Mist glows in sun and darkens in shade | [Unity's six-way lighting](https://unity.com/blog/engine-platform/realistic-smoke-with-6-way-lighting-in-vfx-graph), which says that "multiple AAA games" light smoke this way | No. The [gaps guide](gaps.md#gaps-on-the-docs-pages) lists it | All paths when lit per vertex: the sun, one shadow read and the sky | Low per vertex, high per pixel on phones | High for mist, spray and smoke | Not in the engine. Give each effect the color of the light at its place |
+| Lit and shadowed particles | Mist glows in sun and darkens in shade | [Unity's six-way lighting](https://unity.com/blog/engine-platform/realistic-smoke-with-6-way-lighting-in-vfx-graph), which says that "multiple AAA games" light smoke this way | Yes, at the corners of each quad | All paths when lit per vertex: the sun, one shadow read and the sky | Low per vertex, high per pixel on phones | High for mist, spray and smoke | Built: `lit: true` in `createParticles`, per vertex. Lamps cast no shadows on particles ([D-570](decisions/D-570-lit-particles.md)) |
 | Six-way lit smoke | Smoke has a lit side and a bright rim | [Unity's six-way lighting](https://unity.com/blog/engine-platform/realistic-smoke-with-6-way-lighting-in-vfx-graph) | No | All paths, with two textures | Low | Medium | Not in the engine. `flipbook` plays smoke in one light |
 | Flipbooks blended by motion vectors | Smoke moves smoothly from few pictures | [Lozar's motion-vector blending](http://www.klemenlozar.com/frame-blending-with-motion-vectors/): the method comes from Killzone 2, and one example stretches 64 frames more than 10 times | Partly. Frames cross-fade, with no motion vectors | All paths | Low: one or two more reads | Medium | Partly: `flipbook` cross-fades the frames, with no motion vectors |
 | Soft particles | No hard line where smoke meets the ground | Common | Yes, and off on Low | All paths | One copy of the depth | Smoke, mist and spray | Built: `softness` |

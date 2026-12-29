@@ -993,7 +993,7 @@ export default defineSketch(async (ctx) => {
 });
 ```
 
-Additive blending (the default) suits fire, sparks and glows, which need no order. Smoke takes `blending: 'normal'`. `softness` fades particles where they meet the ground. With `follow: object`, a system emits from a moving object, and its particles stay in the world, as a torch's smoke trail does. Bursts, sub-emitters for fireworks and splashes, and the ground: `api/particles`.
+Additive blending (the default) suits fire, sparks and glows, which need no order. Smoke takes `blending: 'normal'`. `softness` fades particles where they meet the ground. `lit: true` lights smoke, mist and dust with the scene's sun, shadows, sky and lamps. Keep fire and sparks unlit, because they give light. `maxScreenSize` bounds the cost of wide particles near the camera. With `follow: object`, a system emits from a moving object, and its particles stay in the world, as a torch's smoke trail does. Bursts, sub-emitters for fireworks and splashes, and the ground: `api/particles`.
 
 ## 22. Terrain from a height field
 

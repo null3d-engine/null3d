@@ -3306,6 +3306,7 @@ pub fn create_material(
         shading::LINE => Shading::Line,
         shading::LINE_LIT => Shading::LineLit,
         shading::PARTICLE => Shading::Particle,
+        shading::PARTICLE_LIT => Shading::ParticleLit,
         custom if custom >= shading::CUSTOM_FIRST => Shading::Custom(CustomShading {
             template: custom & 0xffff,
             attributes: (custom >> shading::CUSTOM_ATTRIBUTE_SHIFT)

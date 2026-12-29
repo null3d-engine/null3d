@@ -2107,7 +2107,7 @@ function checkSameEngine(
 function batchOnlyShading(shading: number): string | undefined {
 	if (shading === C.SHADING_SPRITE) return 'sprite';
 	if (shading === C.SHADING_LINE || shading === C.SHADING_LINE_LIT) return 'line';
-	if (shading === C.SHADING_PARTICLE) return 'particle';
+	if (shading === C.SHADING_PARTICLE || shading === C.SHADING_PARTICLE_LIT) return 'particle';
 	return undefined;
 }
 
@@ -6023,10 +6023,11 @@ export class Scene implements ViewHolder {
 				`${call}() found ${C.PARTICLE_MAX_SYSTEMS} particle buffers in the scene, the most it holds. Destroy one first.`,
 			);
 		makers.materials.shaders.need('particles');
+		if (options.lit) makers.materials.shaders.need('lit_particles');
 		const particles = await loadParticles(call);
 		const additive = options.blending !== 'normal';
 		const material = makers.materials.create(
-			C.SHADING_PARTICLE,
+			options.lit ? C.SHADING_PARTICLE_LIT : C.SHADING_PARTICLE,
 			{
 				alphaMode: 'blend',
 				blending: additive ? 'additive' : 'normal',

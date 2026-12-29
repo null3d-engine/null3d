@@ -98,6 +98,8 @@ pub mod shading {
     pub const LINE_LIT: u32 = 7;
     /// Particles of a particle system of the particles add-on, for a system's object only.
     pub const PARTICLE: u32 = 8;
+    /// Particles that take the scene's light, for a system's object only.
+    pub const PARTICLE_LIT: u32 = 9;
     /// The first custom material: a shading from here up is a custom material's. Its low 16 bits
     /// are the render pipeline template of the material's compiled WGSL.
     pub const CUSTOM_FIRST: u32 = null3d_gpu::drawlist::template::CUSTOM_FIRST;
@@ -1228,6 +1230,7 @@ pub fn typescript() -> String {
                 ("LINE", shading::LINE),
                 ("LINE_LIT", shading::LINE_LIT),
                 ("PARTICLE", shading::PARTICLE),
+                ("PARTICLE_LIT", shading::PARTICLE_LIT),
                 ("CUSTOM_FIRST", shading::CUSTOM_FIRST),
                 ("CUSTOM_ATTRIBUTE_SHIFT", shading::CUSTOM_ATTRIBUTE_SHIFT),
                 ("CUSTOM_BASE_COLOR", shading::CUSTOM_BASE_COLOR),

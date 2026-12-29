@@ -119,6 +119,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Mirror images of what is in view | Wet stone, polished floors and water | `post.set({ ssr: {} })` (`api/post#screen-space-reflections`) |
 | True mirrors | Still pools and mirrors | A pass of kind `'reflection'` (`api/render#reflection-passes`) |
 | Particles with soft edges and flipbooks | Spray, smoke, dust, sparks and falling leaves | `createParticles`, with `softness` and `flipbook` (`api/particles`) |
+| Particles that take the scene's light | Smoke, mist, spray and dust: they glow in the sun and go dark in shade | `lit: true`, with `roundness` and `scattering` (`api/particles`) |
 | Leaves that settle | Ground under trees, gardens, streams and yards | `createLeaves`, with `from` for the crowns that drop leaves and `laid` for leaves that you place (`api/particles#leaves-that-settle`) |
 | See-through surfaces with no sort | Smoke, glass and leaves that cross each other | `alphaMode: 'blend'` with `blending: 'weighted'` (`api/materials#weighted-blending`) |
 | Gaussian splats | Places and objects captured from photographs | `api/splats` |
@@ -157,8 +158,7 @@ These techniques are missing. Some have a substitute.
 | Rays between the clouds in the fog | Nothing. The fog takes one mean shade of the clouds for the whole view |
 | Shadows past the last cascade | Raise the shadow `distance` |
 | Light profiles of real lamps (IES) | Draw the profile into a picture, and give it to a spot light as its `map` |
-| Several fog layers, and mist in one place | Soft particles for the mist |
-| Particles that take light and shadow | Color each effect for its place. The leaves of `createLeaves` take both |
+| Several fog layers, and mist in one place | Soft, lit particles for the mist |
 | Trails and ribbons | Lines, or a mesh that you update |
 | Waves that break on a shore, and wakes behind boats | A material of your own on the beach |
 | Decals that change only roughness or only darkness | A decal with a color close to the wall's |

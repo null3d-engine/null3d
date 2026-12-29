@@ -22,6 +22,16 @@ const SOFTNESS: usize = 15;
 /// Adds an object with the particle shading and a system of `capacity` records for it, whose
 /// frame draws `drawn` records. Returns the system's id.
 fn add_system<B: FrameBuilder>(world: &mut World<B>, capacity: u32, drawn: u32) -> u32 {
+    add_shaded(world, Shading::Particle, capacity, drawn)
+}
+
+/// Adds a system as [`add_system`] does, whose material shades with `shading`.
+fn add_shaded<B: FrameBuilder>(
+    world: &mut World<B>,
+    shading: Shading,
+    capacity: u32,
+    drawn: u32,
+) -> u32 {
     let settings = world.renderer.settings_mut();
     let mesh = settings.meshes_mut().add(&grid(1, 1)).unwrap() + 1;
     let features = feature::BLEND
@@ -31,7 +41,7 @@ fn add_system<B: FrameBuilder>(world: &mut World<B>, capacity: u32, drawn: u32) 
         | feature::SINGLE_PASS;
     let material = settings
         .materials_mut()
-        .create(Shading::Particle, features, [1.0; 4])
+        .create(shading, features, [1.0; 4])
         .unwrap()
         + 1;
     let object = world.scene.reserve().unwrap();
@@ -143,4 +153,56 @@ fn particle_systems_draw_and_copy_depth_while_soft_on_webgl2() {
         };
         check(World::build(CpuCulledRenderer::new(config)));
     }
+}
+
+/// The frame groups of lit systems that the commands make, as the bindings that each holds.
+fn lit_frames(commands: &[(Op, Vec<u32>)]) -> Vec<Vec<u32>> {
+    commands
+        .iter()
+        .filter(|(op, o)| *op == Op::CreateBindGroup && o[1] == layout::PARTICLE_FRAME)
+        .map(|(_, o)| o[3..].chunks(5).map(|entry| entry[0]).collect())
+        .collect()
+}
+
+/// A scene with a plain system makes nothing of the lit ones. A lit system draws with its own
+/// template and its own frame group, which the frames after keep, and the plain system beside it
+/// draws with the surfaces' frame group again.
+fn check_lit<B: FrameBuilder>(mut world: World<B>, bindings: &[u32]) {
+    let mut mock = MockBackend::default();
+    add_system(&mut world, 64, 10);
+    let plain: Vec<_> = (0..3).map(|k| world.step(&mut mock, k == 0)).collect();
+    let plain = plain.concat();
+    assert!(!templates(&plain).contains(&template::PARTICLE_LIT));
+    assert!(lit_frames(&plain).is_empty(), "a plain system pays nothing");
+
+    add_shaded(&mut world, Shading::ParticleLit, 64, 20);
+    let lit: Vec<_> = (0..3).map(|k| world.step(&mut mock, k == 0)).collect();
+    let all = lit.concat();
+    assert!(templates(&all).contains(&template::PARTICLE_LIT));
+    let groups = lit_frames(&all);
+    assert!(!groups.is_empty());
+    for group in &groups {
+        assert_eq!(group, bindings);
+    }
+    let last = lit.last().unwrap();
+    for drawn in [10, 20] {
+        assert!(
+            last.iter()
+                .any(|(op, o)| *op == Op::Draw && o[..2] == [6, drawn]),
+            "the system of {drawn} records draws"
+        );
+    }
+    let still = world.step(&mut mock, false);
+    assert!(lit_frames(&still).is_empty(), "the frames after keep it");
+}
+
+#[test]
+fn lit_systems_bind_a_frame_group_of_their_own_on_webgpu() {
+    check_lit(World::new(), &[0, 3, 4, 6, 10, 13, 14]);
+}
+
+#[test]
+fn lit_systems_bind_a_frame_group_of_their_own_on_webgl2() {
+    let renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+    check_lit(World::build(renderer), &[0, 3, 4, 6, 10, 13]);
 }

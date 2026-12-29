@@ -1990,6 +1990,7 @@ export interface ParticleBufferOptions extends ParticleValues {
 	blending?: 'additive' | 'normal';
 	capacity: number;
 	layers?: number;
+	lit?: boolean;
 	map?: Texture;
 	windField?: ParticleWindField;
 }
@@ -2064,9 +2065,12 @@ export interface ParticleLook {
 	facing?: ParticleFacing;
 	flipbook?: ParticleFlipbook;
 	intensity?: number;
+	maxScreenSize?: number;
 	nearFade?: number;
 	opacity?: number;
 	rotation?: readonly [number, number];
+	roundness?: number;
+	scattering?: number;
 	size?: readonly [number, number];
 	sizeOverLife?: readonly number[];
 	softness?: number;
@@ -4692,6 +4696,7 @@ declare const SHADER_FEATURES: readonly [
 	"hash",
 	"instance_index",
 	"lines",
+	"lit_particles",
 	"local_exposure",
 	"lod_fade",
 	"moment",
