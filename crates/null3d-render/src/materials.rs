@@ -100,6 +100,10 @@ pub enum Shading {
     ParticleLit,
     /// A lit particle material with its map; nothing creates it.
     ParticleLitMap,
+    /// Particles that join up into a strip, which takes no map.
+    ParticleStrip,
+    /// A strip that takes the scene's light.
+    ParticleStripLit,
     /// Wide lines, as three.js's `LineMaterial` draws them: a quad with round ends for each
     /// segment of a line batch, in the base color times the segment's colors, with dashes that the
     /// material's custom values set.
@@ -174,6 +178,8 @@ impl Shading {
             Shading::ParticleMap => template::PARTICLE_MAP,
             Shading::ParticleLit => template::PARTICLE_LIT,
             Shading::ParticleLitMap => template::PARTICLE_LIT_MAP,
+            Shading::ParticleStrip => template::PARTICLE_STRIP,
+            Shading::ParticleStripLit => template::PARTICLE_STRIP_LIT,
             Shading::Line => template::LINE,
             Shading::LineLit => template::LINE_LIT,
             Shading::Custom(custom) => custom.template,
@@ -191,7 +197,9 @@ impl Shading {
             | Shading::Particle
             | Shading::ParticleMap
             | Shading::ParticleLit
-            | Shading::ParticleLitMap => 0,
+            | Shading::ParticleLitMap
+            | Shading::ParticleStrip
+            | Shading::ParticleStripLit => 0,
             Shading::TexCoords
             | Shading::UnlitMap
             | Shading::StandardMaps
@@ -239,7 +247,9 @@ impl Shading {
             | Shading::Particle
             | Shading::ParticleMap
             | Shading::ParticleLit
-            | Shading::ParticleLitMap => false,
+            | Shading::ParticleLitMap
+            | Shading::ParticleStrip
+            | Shading::ParticleStripLit => false,
             Shading::Custom(custom) => custom.base_color,
             _ => true,
         }
@@ -2420,7 +2430,7 @@ mod tests {
     fn templates_from_64_to_the_first_custom_one_belong_to_the_engine() {
         let mut table = MaterialTable::with_capacity(1);
         let first = template::CUSTOM_FIRST;
-        assert_eq!(first, 134);
+        assert_eq!(first, 136);
         let id = table
             .create(CustomShading::standard(first), 0, [1.0; 4])
             .unwrap();

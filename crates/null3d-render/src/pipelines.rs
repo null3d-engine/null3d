@@ -423,6 +423,8 @@ impl DrawKey {
                     | template::PARTICLE_MAP
                     | template::PARTICLE_LIT
                     | template::PARTICLE_LIT_MAP
+                    | template::PARTICLE_STRIP
+                    | template::PARTICLE_STRIP_LIT
                     | template::DEBUG_VIEW
             )
     }
@@ -2718,6 +2720,8 @@ mod tests {
             template::PARTICLE_MAP,
             template::PARTICLE_LIT,
             template::PARTICLE_LIT_MAP,
+            template::PARTICLE_STRIP,
+            template::PARTICLE_STRIP_LIT,
         ] {
             let quad = DrawKey {
                 template: faces_camera,

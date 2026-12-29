@@ -88,6 +88,23 @@ export interface SubEmitter {
 }
 
 /**
+ * The lights of a system's particles.
+ *
+ * @category api/particles
+ */
+export interface ParticleLights {
+	/**
+	 * How many point lights the system has, from 1 to 16. They are shared out evenly over the
+	 * system's capacity. While a part of the capacity is alive, that part of the lights shines.
+	 */
+	count: number;
+	/** The intensity of each light at full alpha, in the units of `createPointLight`. */
+	intensity: number;
+	/** The distance in meters where each light ends. */
+	range: number;
+}
+
+/**
  * Options of `createParticles`: the emitter, then the engine's particle buffer options, which give
  * the motion and the look.
  *
@@ -136,9 +153,17 @@ export interface ParticleSystemOptions extends Omit<ParticleBufferOptions, 'capa
 	prewarm?: boolean;
 	/** Systems that burst where this system's particles die or meet the ground. */
 	subEmitters?: readonly SubEmitter[];
+	/**
+	 * Point lights that the particles carry, so that sparks and embers light what is near them. Each
+	 * light follows one particle and takes its color and its fade.
+	 */
+	lights?: ParticleLights;
 	/** The seed of the system's random numbers. Systems with the same seed emit the same particles. */
 	seed?: number;
 }
+
+/** The most lights that the particles of one system carry. */
+const MOST_LIGHTS = 16;
 
 /** The thread's identity matrix, for a sub-emitter whose object is gone. */
 const IDENTITY = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -366,6 +391,22 @@ export async function createParticles(
 		const place = [0, 0, 0];
 		options.follow.getWorldPosition(place);
 		object.setPosition(place[0] as number, place[1] as number, place[2] as number);
+	}
+	const { lights } = options;
+	if (lights) {
+		// The core places the lights in the system's own space, so they are its object's children.
+		const { count, intensity, range } = lights;
+		const layers = options.layers === undefined ? {} : { layers: options.layers };
+		const made = Array.from({ length: Math.min(Math.max(Math.round(count), 0), MOST_LIGHTS) }, () =>
+			context.scene.createPointLight({
+				color: '#000000',
+				intensity,
+				range,
+				parent: object,
+				...layers,
+			}),
+		);
+		buffer.setLights(made);
 	}
 	return new ParticleSystem(buffer, options, context.time);
 }

@@ -403,6 +403,8 @@ mod tests {
             template::PARTICLE_MAP,
             template::PARTICLE_LIT,
             template::PARTICLE_LIT_MAP,
+            template::PARTICLE_STRIP,
+            template::PARTICLE_STRIP_LIT,
             template::DEBUG_VIEW,
             template::LIGHT_MAP_VIEW,
             template::LIGHT_MAP_VIEW_MAPS,

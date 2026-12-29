@@ -119,7 +119,9 @@ pub fn drawn_material(materials: &MaterialTable, override_material: u32, own: u3
             | Shading::Particle
             | Shading::ParticleMap
             | Shading::ParticleLit
-            | Shading::ParticleLitMap,
+            | Shading::ParticleLitMap
+            | Shading::ParticleStrip
+            | Shading::ParticleStripLit,
         ) => own,
         _ => override_material,
     }

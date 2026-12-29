@@ -22,6 +22,13 @@
 // and the air where the particle passes adds its own displacement over the particle's age, so dust,
 // motes, smoke and rain move with the same gusts as the plants around them.
 //
+// Strips. The JOINED builds draw no quad for a particle: each instance is the stretch between two
+// records that follow each other, so the particles of a moving emitter join up into one trail. Each
+// end stands where its particle is at its age, so the trail drifts, spreads and fades as they do.
+// The vertex shader reads four records, the two ends and their neighbors, and turns each end across
+// the way from one neighbor to the other. Two stretches that meet then share an edge. The records
+// form a ring, and a stretch whose ends were born far apart, or in the wrong order, draws nothing.
+//
 // Light. The LIT builds take the scene's light at each corner of the quad, in the vertex shader
 // (null3d::particle_light), so their fragment shader is the plain one: the interpolated color
 // holds the light already. There the look's emissive intensity is light that the particle gives off
@@ -90,6 +97,9 @@ struct Params {
     /// z, zero for the steady field everywhere. Then the most of the view's height that a particle
     /// covers, 0 for no limit.
     wind_box: vec4f,
+    /// The strip of the JOINED builds: the records of the system's ring, and the most seconds
+    /// between the births of two particles that join. Then two spares.
+    strip: vec4f,
 }
 
 /// The system in one view: its object's world matrix rows moved by its cell's offset from the
@@ -520,6 +530,18 @@ struct VertexIn {
     @location(1) velocity: vec3f,
     /// The lifetime as a 16-bit float in the high half, and the seed in the low half.
     @location(2) packed: u32,
+#ifdef JOINED
+    /// The records before this one, after it, and after that one, in the ring.
+    @location(3) birth_before: vec4f,
+    @location(4) velocity_before: vec3f,
+    @location(5) packed_before: u32,
+    @location(6) birth_next: vec4f,
+    @location(7) velocity_next: vec3f,
+    @location(8) packed_next: u32,
+    @location(9) birth_after: vec4f,
+    @location(10) velocity_after: vec3f,
+    @location(11) packed_after: u32,
+#endif
 }
 
 struct VertexOut {
@@ -670,19 +692,28 @@ fn place(p: vec3f, w: f32) -> vec3f {
     return vec3f(dot(view.row_x, h), dot(view.row_y, h), dot(view.row_z, h));
 }
 
-@vertex
-fn vs(
-    @builtin(vertex_index) vertex: u32,
-    @builtin(instance_index) instance: u32,
-    in: VertexIn,
-) -> VertexOut {
-    var out: VertexOut;
-    out.clip = vec4f(0.0, 0.0, 0.0, 1.0);
-    let lifetime = unpack2x16float(in.packed).y;
-    let seed = in.packed & 0xffffu;
+/// A particle at the frame's time: its place relative to the camera, its velocity, its age, the
+/// share of its life behind it, its seed, its birth in the system's seconds, and false for a record
+/// whose particle is not born yet, is over, or was ended by the ground.
+struct Placed {
+    center: vec3f,
+    velocity: vec3f,
+    age: f32,
+    life: f32,
+    seed: u32,
+    born: f32,
+    alive: bool,
+}
+
+/// The particle of the record at `index` of the ring.
+fn particle_of(birth_place: vec4f, start: vec3f, packed: u32, index: f32) -> Placed {
+    var out: Placed;
+    out.alive = false;
+    let lifetime = unpack2x16float(packed).y;
+    let seed = packed & 0xffffu;
     // While the system moves its time base, the records that the sketch has not rewritten yet
     // still count from the old one.
-    let birth = in.birth.w - select(0.0, view.clock.w, f32(instance) >= view.clock.z);
+    let birth = birth_place.w - select(0.0, view.clock.w, index >= view.clock.z);
     let age = view.clock.x - birth;
     if !(age >= 0.0 && age < lifetime) {
         return out;
@@ -690,11 +721,16 @@ fn vs(
     // A system that names a field takes its air from the field, so its fixed wind stands aside.
     let hasField = params.wind_field.y > 0.5;
     let fixed = select(params.wind.xyz, vec3f(0.0), hasField);
-    let s = state_at(in.birth.xyz, in.velocity, age, seed, fixed);
+#ifdef JOINED
+    // The particles of a strip wander through one field of noise, so neighbors stay together. A seed
+    // of its own would send each one another way and tear the strip into a zigzag.
+    let s = state_at(birth_place.xyz, start, age, 0u, fixed);
+#else
+    let s = state_at(birth_place.xyz, start, age, seed, fixed);
+#endif
     if !s.alive {
         return out;
     }
-    let life = age / lifetime;
     var center = place(s.position, 1.0);
     var velocity = place(s.velocity, 0.0);
     // The air where the particle passes pushes it along, on the flight that the drag's closed form
@@ -726,22 +762,77 @@ fn vs(
         let gained = select(1.0, 1.0 - exp(-params.motion.w * age), params.motion.w >= LITTLE_DRAG);
         velocity += blown * gained;
     }
+    out.center = center;
+    out.velocity = velocity;
+    out.age = age;
+    out.life = age / lifetime;
+    out.seed = seed;
+    out.born = birth;
+    out.alive = true;
+    return out;
+}
+
+/// A particle's width and height, from its seed's share of the start sizes and the curve over life.
+fn extent_of(seed: u32, life: f32) -> f32 {
+    return mix(params.size.x, params.size.y, chance(seed, 1u)) * curve_size(life);
+}
+
+/// The most that half a quad may measure at `center`, from the limit on its share of the view's
+/// height. A particle near the camera covers much of the view, and each of its pixels blends. Half
+/// the view's height at one unit of depth is one over the projection's scale.
+fn tallest_half(center: vec3f) -> f32 {
+    let depth = mix(1.0, length(center), frame.camera_position.w);
+    return select(1e30, params.wind_box.w * depth / abs(frame.projection[1][1]), params.wind_box.w > 0.0);
+}
+
+/// A particle's color and alpha at its age, before any light: the start color that its seed picks,
+/// times the curve over life, with the opacity and the fade near the camera in the alpha.
+fn color_of(seed: u32, life: f32, center: vec3f) -> vec4f {
+    var color = mix(params.color_a, params.color_b, chance(seed, 7u)) * curve_color(life);
+    color.a *= params.look.z;
+    // Particles fade as they near the camera, so one never fills the view at once. An orthographic
+    // camera, whose w is 0, draws a near particle no larger than a far one, so it needs no fade.
+    let fade_near = params.ground.z;
+    let eye = frame.camera_position;
+    if fade_near > 0.0 && eye.w > 0.0 {
+        color.a *= clamp(length(center - eye.xyz) / fade_near - 0.25, 0.0, 1.0);
+    }
+    return color;
+}
+
+#ifndef JOINED
+@vertex
+fn vs(
+    @builtin(vertex_index) vertex: u32,
+    @builtin(instance_index) instance: u32,
+    in: VertexIn,
+) -> VertexOut {
+    var out: VertexOut;
+    out.clip = vec4f(0.0, 0.0, 0.0, 1.0);
+    let p = particle_of(in.birth, in.velocity, in.packed, f32(instance));
+    if !p.alive {
+        return out;
+    }
+    let center = p.center;
+    let velocity = p.velocity;
+    let age = p.age;
+    let life = p.life;
+    let seed = p.seed;
 
     // The quad's corner: two triangles of the corners (-1, -1) to (1, 1).
     let index = vertex % 6u;
     let k = select(index, 6u - index, index > 2u);
     let corner = vec2f(f32(k & 1u) * 2.0 - 1.0, f32((k >> 1u) & 1u) * 2.0 - 1.0);
-    let size = mix(params.size.x, params.size.y, chance(seed, 1u)) * curve_size(life);
+    let size = extent_of(seed, life);
     var half_extent = 0.5 * size * vec2f(1.0, params.size.z);
-    // A particle near the camera covers much of the view, and each of its pixels blends. The limit
-    // shrinks it to its share of the view's height, whose half at one unit of depth is one over the
-    // projection's scale.
-    let most = params.wind_box.w;
-    if most > 0.0 {
-        let depth = mix(1.0, length(center), frame.camera_position.w);
-        let tallest = most * depth / abs(frame.projection[1][1]);
-        half_extent *= min(1.0, tallest / max(max(half_extent.x, half_extent.y), 1e-6));
+    let tallest = tallest_half(center);
+    let facing = u32(params.look.x);
+    // A quad that lies on the ground or tumbles is drawn in the object's space, which may be scaled.
+    var measured = max(half_extent.x, half_extent.y);
+    if facing >= 2u {
+        measured *= max(length(place(vec3f(1.0, 0.0, 0.0), 0.0)), length(place(vec3f(0.0, 1.0, 0.0), 0.0)));
     }
+    half_extent *= min(1.0, tallest / max(measured, 1e-6));
     let angle = mix(params.spin.x, params.spin.y, chance(seed, 2u)) + mix(params.spin.z, params.spin.w, chance(seed, 3u)) * age;
     let c = cos(angle);
     let n = sin(angle);
@@ -754,7 +845,6 @@ fn vs(
     let up = normalize(screen_axis(m, 1u));
     let toward = normalize(frame.camera_position.xyz - center * frame.camera_position.w);
     var at = center;
-    let facing = u32(params.look.x);
 #ifdef LIT
     var facing_normal = toward;
 #endif
@@ -762,7 +852,7 @@ fn vs(
         let speed = length(velocity);
         let along = select(up, velocity / max(speed, 1e-6), speed > 1e-6);
         let across = normalize(cross(along, toward) + vec3f(1e-6, 0.0, 0.0));
-        let length_half = half_extent.y + 0.5 * params.size.w * speed;
+        let length_half = min(half_extent.y + 0.5 * params.size.w * speed, tallest);
         at = center + across * corner.x * half_extent.x + along * corner.y * length_half;
     } else if facing == 2u {
         let x = place(vec3f(1.0, 0.0, 0.0), 0.0);
@@ -790,7 +880,7 @@ fn vs(
     out.clip = m * vec4f(at, 1.0);
     out.relative = at;
 
-    var color = mix(params.color_a, params.color_b, chance(seed, 7u)) * curve_color(life);
+    var color = color_of(seed, life, center);
 #ifdef LIT
     // The light at this corner. A quad that turns to the camera has the normal of a ball that fills
     // it, and one that lies on the ground or tumbles has its own, on the side that the camera sees.
@@ -808,17 +898,10 @@ fn vs(
     let light = particle_light(at, middle, side, toward, scatter, view.lamps);
     // The frame's lights hold the exposure already, so the particle's own light takes it here.
     let glow = vec3f(params.look.y * frame.output.exposure);
-    color = vec4f(color.rgb * (light + glow), color.a * params.look.z);
+    color = vec4f(color.rgb * (light + glow), color.a);
 #else
-    color = vec4f(color.rgb * params.look.y, color.a * params.look.z);
+    color = vec4f(color.rgb * params.look.y, color.a);
 #endif
-    // Particles fade as they near the camera, so one never fills the view at once. An orthographic
-    // camera, whose w is 0, draws a near particle no larger than a far one, so it needs no fade.
-    let fade_near = params.ground.z;
-    let eye = frame.camera_position;
-    if fade_near > 0.0 && eye.w > 0.0 {
-        color.a *= clamp(length(center - eye.xyz) / fade_near - 0.25, 0.0, 1.0);
-    }
     out.color = color;
 
     // The flipbook's frames and how far the particle is between them.
@@ -835,6 +918,90 @@ fn vs(
     out.corner = vec4f(corner, 0.5 * corner.x + 0.5, 0.5 - 0.5 * corner.y);
     return out;
 }
+#else
+/// The unit way across a strip at `at`, whose neighbors stand at `before` and `after`: across the
+/// view, or across the ground plane for a strip that lies on it.
+fn across_strip(before: vec3f, after: vec3f, at: vec3f) -> vec3f {
+    let along = after - before;
+    var up = frame.camera_position.xyz - at * frame.camera_position.w;
+    if u32(params.look.x) == 2u {
+        up = place(vec3f(0.0, 1.0, 0.0), 0.0);
+    }
+    let across = cross(along, up);
+    let size = length(across);
+    // A strip seen end on has no way across. It draws a thread along the camera's right axis.
+    return select(normalize(screen_axis(frame.view_proj, 0u)), across / max(size, 1e-12), size > 1e-9);
+}
+
+/// True when the particles of two records that follow each other join: both live, and the second was
+/// born after the first, soon enough. The ring's newest record meets its oldest, which this leaves
+/// apart.
+fn joins(first: Placed, second: Placed) -> bool {
+    let gap = second.born - first.born;
+    return first.alive && second.alive && gap >= 0.0 && gap <= params.strip.y;
+}
+
+@vertex
+fn vs(
+    @builtin(vertex_index) vertex: u32,
+    @builtin(instance_index) instance: u32,
+    in: VertexIn,
+) -> VertexOut {
+    var out: VertexOut;
+    out.clip = vec4f(0.0, 0.0, 0.0, 1.0);
+    let ring = params.strip.x;
+    let at = f32(instance);
+    let first = particle_of(in.birth, in.velocity, in.packed, at);
+    let second = particle_of(in.birth_next, in.velocity_next, in.packed_next, select(at + 1.0, 0.0, at + 1.0 >= ring));
+    if !joins(first, second) {
+        return out;
+    }
+    // Two triangles of the corners (-1, -1) to (1, 1): across the strip, then from the first end to
+    // the second.
+    let index = vertex % 6u;
+    let k = select(index, 6u - index, index > 2u);
+    let corner = vec2f(f32(k & 1u) * 2.0 - 1.0, f32((k >> 1u) & 1u) * 2.0 - 1.0);
+    // Each end reads the neighbor on its far side, where one joins, and turns across the way between
+    // its two neighbors. The stretch beyond it finds the same way, so the two share an edge.
+    var own = first;
+    var before = first.center;
+    var after = second.center;
+    if corner.y < 0.0 {
+        let place_before = select(at - 1.0, ring - 1.0, at < 1.0);
+        let other = particle_of(in.birth_before, in.velocity_before, in.packed_before, place_before);
+        if joins(other, first) {
+            before = other.center;
+        }
+    } else {
+        own = second;
+        let two = at + 2.0;
+        let other = particle_of(in.birth_after, in.velocity_after, in.packed_after, select(two, two - ring, two >= ring));
+        if joins(second, other) {
+            after = other.center;
+        }
+    }
+    let across = across_strip(before, after, own.center);
+    let half_width = min(0.5 * extent_of(own.seed, own.life), tallest_half(own.center));
+    let edge = own.center + across * (corner.x * half_width);
+    out.clip = frame.view_proj * vec4f(edge, 1.0);
+    out.relative = edge;
+    var color = color_of(own.seed, own.life, own.center);
+#ifdef LIT
+    // A strip is round across and straight along, so its normal has no part along it.
+    let toward = normalize(frame.camera_position.xyz - own.center * frame.camera_position.w);
+    let scatter = Scatter(params.wind_field.z, params.wind_field.w);
+    let light = particle_light(edge, toward * BALL_FRONT, across * corner.x, toward, scatter, view.lamps);
+    color = vec4f(color.rgb * (light + vec3f(params.look.y * frame.output.exposure)), color.a);
+#else
+    color = vec4f(color.rgb * params.look.y, color.a);
+#endif
+    out.color = color;
+    out.corner = vec4f(corner.x, 0.0, 0.0, 0.0);
+    out.frames = vec2u(0u);
+    out.blend = 0.0;
+    return out;
+}
+#endif
 
 #ifdef MAP
 /// The map at a frame of the flipbook, with frame 0 the top left one of the image standing
@@ -885,26 +1052,20 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
     }
     var light = in.color.rgb * texel.rgb;
 #ifdef LIT
-    // The LIT builds' color holds the exposure already, so the fog's color takes it alone.
-    let exposure = frame.output.exposure;
+    // The dark side of a round particle passes zero outside the ball, in the corners of the quad.
+    light = max(light, vec3f(0.0));
 #else
-    let exposure = 1.0;
+    // The LIT builds' color holds the exposure already, as the fog's color does.
+    light *= frame.output.exposure;
 #endif
     let factor = fog_factor(frame.fog, in.relative);
     if factor > 0.0 {
         if params.flags.z > 0.5 {
             light *= 1.0 - factor;
         } else {
-            let air = fog_color(frame.fog, in.relative, frame.sun_direction.xyz, frame.sun_color.xyz);
-            light = mix(light, air * exposure, factor);
+            light = mix(light, fog_color(frame.fog, in.relative, frame.sun_direction.xyz, frame.sun_color.xyz), factor);
         }
     }
-#ifdef LIT
-    // The dark side of a round particle passes zero outside the ball, in the corners of the quad.
-    light = max(light, vec3f(0.0));
-#else
-    light *= frame.output.exposure;
-#endif
     let out = null3d::tonemap::finish(
         light,
         in.clip.xy,

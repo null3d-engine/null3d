@@ -360,8 +360,9 @@ impl Transparent {
             // sets again.
             if let Some(system) = bucket.particle_system() {
                 if particles.record(list, view, system, bucket.pipeline, bucket.textures, None)? {
-                    // A lit system binds a frame group of its own.
-                    list.push(Op::SetBindGroup, &[0, frame, 0])?;
+                    if particles.is_lit(system) {
+                        list.push(Op::SetBindGroup, &[0, frame, 0])?;
+                    }
                     pipeline = None;
                     vertices = None;
                     groups = DrawGroups::default();

@@ -35,8 +35,12 @@ Mist, spray and smoke must glow in the light and go dark in shade. Where does th
 A particle is a puff of small drops, not a solid surface. Each light scatters toward the camera by `E / 4π × phase × (1 + roundness × n·l)`:
 
 - `E` is the light that arrives. The phase is Henyey and Greenstein's, which the fog uses too, with `scattering` as its share forward. Mist in front of the sun glows.
-- `n` is the normal of a ball that fills the quad. Its part across the view equals the place on the quad, so it is a linear function already. Its part toward the camera takes its mean over the disc, two thirds. `n·l` is then linear too, so the interpolation between the corners is exact, and the seam between the quad's two triangles does not show. A normal of unit length at the corners tilts by 45 degrees at most, and its lit side is too weak to see.
-- With `roundness` 0 a particle scatters as the fog does, so it matches the air. With 1 it has a full lit side and a dark side. The mean over all directions is the same for each value, so the setting moves light and adds none.
+- `n` is the normal of a ball that fills the quad. Its part across the view equals the place on the quad, so it is a linear function already. Its part toward the camera takes its mean over the disc, two thirds. `n·l` of a far light is then linear too, so the interpolation between the corners is exact, and the seam between the quad's two triangles does not show. A lamp close by and a shadow's edge are not linear, and they blend across the quad.
+
+  A normal of unit length at the corners tilts by 45 degrees at most, and its lit side is too weak to see.
+- With `roundness` 0 a particle scatters as the fog does, so it matches the air. With 1 it has a full lit side and a dark side. With an even phase, the mean over all directions is the same for each value, so the setting moves light and adds none.
+
+  A phase that sends light forward favors the lights behind the particle, whose dark side the camera sees. There a round particle is darker: at its middle, by the share `2/3 × roundness × scattering`.
 
 The sky, the ambient light and the probe grid give their irradiance at `n`, mixed by `roundness` with the mean of both sides.
 
@@ -44,7 +48,9 @@ The sun's shadow takes one read of four texels, from the first cascade that hold
 
 ## Picking the lamps
 
-For each system and each view, the processor weighs each point and spot light of the view. The weight is the light's brightness at the nearest place of the system's bounding sphere, times its size on the screen. The eight strongest stay. When more than eight reach the system, each lamp fades by how far its weight lies above the ninth's. So a lamp that leaves the list has no light left when it goes, and nothing pops.
+For each system and each view, the processor weighs each point and spot light of the view. The weight is the light's brightness at the nearest place of the system's bounding sphere, times its size on the screen. The eight strongest stay, each with its whole light. When more than eight reach the system, a lamp that takes a place fades in over 16 frames, and the one that it replaces fades out first. A lamp in the list weighs a quarter more, so two lamps of about the same weight do not trade places.
+
+A fade by weight, with no memory of the frame before, was rejected. It must take the weakest lamp of the list to no light where the ninth reaches the same weight. Nine equal lamps then all go out.
 
 ## Look
 

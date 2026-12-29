@@ -41,12 +41,28 @@
 //! A system without a field binds one texel and takes no read. The events' closed form samples the
 //! analytic field instead of the grid, as a reader does on a device that keeps no grid.
 //!
+//! # Strips
+//!
+//! The particles of a system with the joined shadings draw as one strip: each instance is the
+//! stretch between two records that follow each other in the ring. The shader reads four records,
+//! the two ends and a neighbor of each. A vertex buffer cannot wrap around, so the GPU's copy of the
+//! ring holds the last record again before its first, and the first two again after its last. A
+//! strip whose emitter follows an object also writes one record ahead of its births in each frame,
+//! at the emitter itself, so the strip reaches the object between two births.
+//!
+//! # Light from particles
+//!
+//! A system may carry point lights, as sparks and embers do. Each frame, [`ParticleTable::carried`]
+//! gives each light the place and the color of one particle, and the caller writes them to the
+//! scene's lights. The ring's records are shared out evenly between the lights, so each light keeps
+//! its particle until the particle's record is written again, and never jumps from one that lives.
+//!
 //! # Light
 //!
 //! A system whose material has [`Shading::ParticleLit`](crate::materials::Shading::ParticleLit)
 //! takes the scene's light at each corner of its quads, in the vertex shader. That stage may read
 //! no storage buffer in WebGPU's compatibility mode, so the lamps do not come from the clustered
-//! light list: for each view, [`pick_lamps`] picks the strongest ones that reach the system's
+//! light list: for each view, [`HeldLamps`] picks the strongest ones that reach the system's
 //! bounding sphere, and the view's block holds them after the matrix. The shadow map, the clouds'
 //! map and the probe grid come from a frame group of the lit templates' own, which exists only
 //! once a lit system draws (decision record D-570).
@@ -85,7 +101,7 @@ pub const RECORD_WORDS: usize = (RECORD_BYTES / 4) as usize;
 /// the birth time, the velocity, the lifetime and the seed.
 pub const BIRTH_FLOATS: usize = 9;
 /// Floats of a system's values, which its shader reads as a uniform block.
-pub const PARAM_FLOATS: usize = 152;
+pub const PARAM_FLOATS: usize = 156;
 /// Floats that the sketch writes in every frame, after the values: the system's time in seconds,
 /// the number of records the draw reads, the first record whose birth time still counts from the
 /// old time base, the seconds that the shader takes off such birth times, and the number of the
@@ -110,9 +126,11 @@ const LIT_BLOCK_BYTES: u32 = (LIT_WRITTEN_BYTES as u32).next_multiple_of(OFFSET_
 /// The nearest that a lamp counts to a system when the lamps are weighed, in meters, so a system
 /// around a lamp weighs it by its brightness.
 const LAMP_NEAREST: f32 = 0.5;
-/// The share by which a lamp's weight must pass the strongest lamp left out before its light is
-/// whole.
-const LAMP_FADE: f32 = 0.5;
+/// The change of a lamp's share in one frame, while more lamps reach a system than it takes.
+const LAMP_STEP: f32 = 1.0 / 16.0;
+/// How much more a lamp that lights the system already weighs, so two lamps of about the same weight
+/// do not trade places in every frame.
+const LAMP_HOLD: f32 = 1.25;
 /// The most particle systems that a scene holds at once.
 pub const MAX_SYSTEMS: usize = 256;
 /// The most records of one system.
@@ -121,6 +139,19 @@ pub const MAX_RECORDS: u32 = 1 << 22;
 const RANGES: usize = 4;
 /// The place of the soft fade's distance among a system's values.
 const SOFTNESS: usize = 15;
+/// The places of the two start colors among a system's values, and of its color and alpha over
+/// life, four floats for each of [`CURVE_STEPS`] steps.
+const COLORS: usize = 32;
+const COLOR_CURVE: usize = 48;
+const CURVE_STEPS: usize = 16;
+/// The most lights that one system carries.
+pub const MAX_CARRIED: usize = 16;
+/// The place of the records of a joined system's ring among its values, 0 for a system of quads.
+const STRIP: usize = 152;
+/// The records that the GPU's copy of a joined system's ring holds before its first and after its
+/// last.
+const RING_BEFORE: u32 = 1;
+const RING_AFTER: u32 = 2;
 /// The format of the copy of the opaque depth that soft particles read.
 pub(crate) const DEPTH_COPY_FORMAT: u32 = format::R32_FLOAT;
 
@@ -258,6 +289,8 @@ const DEFAULT_SEED: u32 = 1;
 /// One particle system: its object's scene slot and its records and values in engine memory.
 #[derive(Debug)]
 pub struct ParticleSystem {
+    /// A number of its own among all the systems that the table made.
+    serial: u32,
     slot: u32,
     capacity: u32,
     records: Vec<u32>,
@@ -267,11 +300,95 @@ pub struct ParticleSystem {
     ranges: [(u32, u32); RANGES],
     range_count: usize,
     values_changed: bool,
+    /// The lights that the system's particles carry: each light's row and its object.
+    lights: Vec<(u32, Handle)>,
     /// The emitter that writes the frame's births, when the sketch configures one.
     emitter: Emitter,
 }
 
+/// A light that a particle carries in a frame: the light's row, its object, the particle's place in
+/// the system's space, and its color, black for a light whose particle is not alive.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Carried {
+    pub light: u32,
+    pub object: Handle,
+    pub place: [f64; 3],
+    pub color: [f32; 3],
+}
+
 impl ParticleSystem {
+    /// What light `k` of the system's takes from its particle at the system's time.
+    fn carried(&self, k: usize) -> Carried {
+        let (light, object) = self.lights[k];
+        let mut out = Carried {
+            light,
+            object,
+            place: [0.0; 3],
+            color: [0.0; 3],
+        };
+        // The births are shared out in runs of `step`, one run for each light in turn, and a light
+        // takes the first particle of its newest run.
+        let count = self.lights.len() as u64;
+        let step = u64::from(self.capacity).div_ceil(count);
+        let emitted = self.emitter.emitted;
+        let Some(newest) = emitted.checked_sub(1).map(|number| number / step) else {
+            return out;
+        };
+        let back = (newest + count - k as u64) % count;
+        let Some(run) = newest.checked_sub(back) else {
+            return out;
+        };
+        let number = run * step;
+        if emitted - number > u64::from(self.capacity) {
+            return out;
+        }
+        let index = (number % u64::from(self.capacity)) as usize;
+        let words = &self.records[index * RECORD_WORDS..][..RECORD_WORDS];
+        let value = |k: usize| f64::from(f32::from_bits(words[k]));
+        let [first, shift] = self.rebase();
+        let late = if index as f32 >= first { shift } else { 0.0 };
+        let age = f64::from(self.time()) - (value(3) - f64::from(late));
+        let lifetime = half_float((words[7] >> 16) as u16);
+        let seed = words[7] & 0xffff;
+        if !(age >= 0.0 && age < lifetime) {
+            return out;
+        }
+        let wander = if self.joined() { 0.0 } else { f64::from(seed) };
+        let input = [
+            value(0),
+            value(1),
+            value(2),
+            value(4),
+            value(5),
+            value(6),
+            age,
+            wander,
+        ];
+        let mut state = ParticleState::default();
+        state_at(&self.emitter.motion(), &input, &mut state);
+        if !state.alive {
+            return out;
+        }
+        out.place = [state.px, state.py, state.pz];
+        // The color that the shader draws the particle with, times its alpha, so the light fades
+        // with it.
+        let share = (pcg(seed ^ 7u32.wrapping_mul(2_654_435_769)) >> 8) as f32 / 16_777_216.0;
+        let at = (age / lifetime) as f32 * (CURVE_STEPS - 1) as f32;
+        let step = (at as usize).min(CURVE_STEPS - 2);
+        let blend = at - step as f32;
+        let curve = |c: usize| {
+            let a = self.values[COLOR_CURVE + step * 4 + c];
+            a + (self.values[COLOR_CURVE + (step + 1) * 4 + c] - a) * blend
+        };
+        let alpha = curve(3).max(0.0);
+        out.color = std::array::from_fn(|c| {
+            let a = self.values[COLORS + c];
+            let own = a + (self.values[COLORS + 4 + c] - a) * share;
+            (own * curve(c) * alpha).max(0.0)
+        });
+        out
+    }
+
     /// The records that the draw reads, which the sketch writes in each frame, at most the
     /// system's capacity.
     fn drawn(&self) -> u32 {
@@ -281,6 +398,21 @@ impl ParticleSystem {
         } else {
             0
         }
+    }
+
+    /// True for a system whose particles join up into a strip.
+    fn joined(&self) -> bool {
+        self.values[STRIP] > 0.0
+    }
+
+    /// The bytes that the GPU's copy of the records takes.
+    fn gpu_bytes(&self) -> u32 {
+        let around = if self.joined() {
+            RING_BEFORE + RING_AFTER
+        } else {
+            0
+        };
+        (self.capacity + around) * RECORD_BYTES
     }
 
     /// The system's time in seconds, which the sketch writes in each frame.
@@ -339,6 +471,8 @@ impl ParticleSystem {
 #[derive(Debug, Default)]
 pub struct ParticleTable {
     systems: Vec<Option<ParticleSystem>>,
+    /// The systems made so far, which numbers the next one.
+    made: u32,
     /// Each live system's object slot and id, by slot.
     by_slot: Vec<(u32, u32)>,
     /// True when a system came or went since the builders last asked, so their draw tables find
@@ -373,7 +507,9 @@ impl ParticleTable {
         values.try_reserve_exact(PARAM_FLOATS + FRAME_FLOATS)?;
         values.resize(PARAM_FLOATS + FRAME_FLOATS, 0.0);
         self.by_slot.try_reserve(1)?;
+        self.made = self.made.wrapping_add(1).max(1);
         self.systems[index] = Some(ParticleSystem {
+            serial: self.made,
             slot,
             capacity,
             records,
@@ -381,6 +517,7 @@ impl ParticleTable {
             ranges: [(0, 0); RANGES],
             range_count: 0,
             values_changed: true,
+            lights: Vec::new(),
             emitter: Emitter::new(),
         });
         let id = index as u32 + 1;
@@ -470,6 +607,32 @@ impl ParticleTable {
         };
         let capacity = system.capacity;
         system.emitter.configure(capacity);
+    }
+
+    /// Gives a system the lights that its particles carry, from none on: each call with `count`
+    /// starts the list again, and [`ParticleTable::add_light`] adds to it.
+    pub fn clear_lights(&mut self, id: u32, count: usize) -> Result<(), TryReserveError> {
+        if let Some(system) = self.get_mut(id) {
+            system.lights.clear();
+            system.lights.try_reserve_exact(count.min(MAX_CARRIED))?;
+        }
+        Ok(())
+    }
+
+    /// Adds a light, by its row and its object, to those that a system's particles carry.
+    pub fn add_light(&mut self, id: u32, light: u32, object: Handle) {
+        if let Some(system) = self.get_mut(id)
+            && system.lights.len() < system.lights.capacity().min(MAX_CARRIED)
+        {
+            system.lights.push((light, object));
+        }
+    }
+
+    /// What each light of a system takes from the particle that carries it, at the system's time.
+    pub fn carried(&self, id: u32) -> impl Iterator<Item = Carried> + '_ {
+        self.get(id)
+            .into_iter()
+            .flat_map(|system| (0..system.lights.len()).map(|k| system.carried(k)))
     }
 
     /// The address of a system's sub-emitter matrices, 16 numbers each, or 0 for none.
@@ -916,6 +1079,8 @@ pub struct Emitter {
     duration: f64,
     looping: bool,
     follow: bool,
+    /// True for the emitter of a strip, as its system's values say.
+    joined: bool,
     bursts: Vec<Burst>,
     subs: Vec<Sub>,
     seed: u32,
@@ -976,6 +1141,7 @@ impl Emitter {
                 f64::NEG_INFINITY,
             ],
             epoch_end: 0.0,
+            joined: false,
             events: Vec::new(),
             event_count: 0,
             ranges: [(0, 0); RANGES],
@@ -1189,6 +1355,7 @@ impl Emitter {
             sub.system = self.block[sub_rows + index * EMITTER_ROW_FLOATS] as u32;
         }
         let emitting = self.block[E_EMITTING] != 0.0;
+        self.joined = values[STRIP] > 0.0;
         let motion = self.motion();
         let follow = self.follow_matrices();
         if self.block[E_PREWARM] != 0.0 {
@@ -1214,6 +1381,9 @@ impl Emitter {
             &motion,
             follow.as_ref(),
         );
+        if self.joined && emitting && rate > 0.0 {
+            self.write_head(to, records, capacity, &motion, follow.as_ref());
+        }
         self.flush_run();
         self.rebase(records, capacity, to);
         values[PARAM_FLOATS] = (to - self.base) as f32;
@@ -1223,6 +1393,24 @@ impl Emitter {
         self.rotate_births(to);
         self.write_box();
         self.block[E_EMITTED] = self.emitted as f64;
+    }
+
+    /// Writes the record that follows the newest birth as a particle born now at the emitter, which
+    /// the strip reaches to. It counts as no birth: the next frame writes the same place again,
+    /// with the next birth or another such particle.
+    fn write_head(
+        &mut self,
+        now: f64,
+        records: &mut [u32],
+        capacity: u32,
+        motion: &Motion,
+        follow: Option<&Follow>,
+    ) {
+        let emitted = self.emitted;
+        let subs = std::mem::take(&mut self.subs);
+        self.emit_one(now, 1.0, None, None, records, capacity, motion, follow);
+        self.subs = subs;
+        self.emitted = emitted;
     }
 
     /// Emits the rate's and the bursts' particles born after `from` and up to `to`.
@@ -1363,8 +1551,10 @@ impl Emitter {
             }
             None => self.run = Some((index, index + 1)),
         }
+        // The particles of a strip wander through one field of noise, as the shader moves them.
+        let wander = if self.joined { 0 } else { seeds[SEED_PARTICLE] };
         for sub in 0..self.subs.len() {
-            self.plan_event(sub, &record, birth, seeds[SEED_PARTICLE], motion);
+            self.plan_event(sub, &record, birth, wander, motion);
         }
     }
 
@@ -1626,6 +1816,15 @@ fn write_record(records: &mut [u32], index: u32, record: &[f64; 8], seed: u32) {
         ((exponent as u32) << 10) | ((bits >> 13) & 0x3ff)
     };
     records[word + 7] = (half << 16) | (seed & 0xffff);
+}
+
+/// The value of a 16-bit float that [`write_record`] packed: 0, or a normal number.
+fn half_float(half: u16) -> f64 {
+    let exponent = i32::from(half >> 10);
+    if exponent == 0 {
+        return 0.0;
+    }
+    (1.0 + f64::from(half & 0x3ff) / 1024.0) * f64::from(exponent - 15).exp2()
 }
 
 /// Grows a births' box by the newest birth place.
@@ -2230,58 +2429,92 @@ fn to_int32(value: f64) -> i32 {
     m as u32 as i32
 }
 
-/// The strongest point and spot lights of a view that reach a sphere, as a lit system's view block
-/// holds them: `lamps` are the view's lights, and `center` the sphere's middle relative to the
-/// view's camera. A lamp weighs what it gives the nearest place of the sphere, times the share of the
-/// view that its range fills. When more lamps reach the sphere than the block holds, each one fades
-/// by how far it passes the strongest one left out, so a lamp that leaves the block is dark by then.
-/// Area lights stay out: their records hold a shape where these hold a decay and a cone.
-fn pick_lamps(lamps: &[VisibleLight], center: [f32; 3], radius: f32) -> [f32; LAMPS_FLOATS] {
-    let mut out = [0f32; LAMPS_FLOATS];
-    // One place more than the block holds, for the strongest lamp left out.
-    let mut kept = [(0f32, 0usize); MAX_LAMPS + 1];
-    let mut count = 0;
-    for (index, lamp) in lamps.iter().enumerate() {
-        if lamp.kind != kind::POINT && lamp.kind != kind::SPOT {
-            continue;
+/// The lamps that light one system in one view, from frame to frame: each place holds a light's row
+/// and the share of its light that it gives now, or a share of 0 for an empty place.
+#[derive(Clone, Copy, Debug, Default)]
+struct HeldLamps {
+    places: [(u32, f32); MAX_LAMPS],
+}
+
+impl HeldLamps {
+    /// The strongest point and spot lights of a view that reach a sphere, as a lit system's view
+    /// block holds them: `lamps` are the view's lights, and `center` the sphere's middle relative to
+    /// the view's camera. While no more lamps reach the sphere than the block holds, each gives its
+    /// whole light at once. With more, a lamp that takes a place fades in over a few frames, and one
+    /// that leaves fades out first. Area lights stay out: their records hold a shape where these hold
+    /// a decay and a cone.
+    fn pick(
+        &mut self,
+        lamps: &[VisibleLight],
+        center: [f32; 3],
+        radius: f32,
+    ) -> [f32; LAMPS_FLOATS] {
+        let mut kept = [(0f32, 0usize); MAX_LAMPS];
+        let (mut count, mut reaching) = (0, 0);
+        // The places to fill after this frame's lamps are known: a light that this frame's list
+        // lacks, or whose range no longer reaches the sphere, gives none and leaves at once.
+        let mut found = [usize::MAX; MAX_LAMPS];
+        for (index, lamp) in lamps.iter().enumerate() {
+            if lamp.kind != kind::POINT && lamp.kind != kind::SPOT {
+                continue;
+            }
+            let mut weight = lamp_weight(lamp, center, radius);
+            if weight <= 0.0 {
+                continue;
+            }
+            reaching += 1;
+            let held = (self.places.iter()).position(|&(l, share)| share > 0.0 && l == lamp.light);
+            if let Some(place) = held {
+                found[place] = index;
+                weight *= LAMP_HOLD;
+            }
+            let place = (kept[..count].iter().position(|k| weight > k.0)).unwrap_or(count);
+            if place >= MAX_LAMPS {
+                continue;
+            }
+            count = (count + 1).min(MAX_LAMPS);
+            kept.copy_within(place..count - 1, place + 1);
+            kept[place] = (weight, index);
         }
-        let weight = lamp_weight(lamp, center, radius);
-        if weight <= 0.0 {
-            continue;
+        let kept = &kept[..count];
+        let empty = found.iter().all(|&index| index == usize::MAX);
+        let at_once = reaching <= MAX_LAMPS || empty;
+        for (place, index) in self.places.iter_mut().zip(&mut found) {
+            let stays = kept.iter().any(|&(_, k)| k == *index);
+            place.1 = match (*index, stays) {
+                (usize::MAX, _) => 0.0,
+                (_, true) if at_once => 1.0,
+                (_, true) => (place.1 + LAMP_STEP).min(1.0),
+                (_, false) => (place.1 - LAMP_STEP).max(0.0),
+            };
+            if place.1 <= 0.0 {
+                *index = usize::MAX;
+            }
         }
-        let place = kept[..count]
-            .iter()
-            .position(|k| weight > k.0)
-            .unwrap_or(count);
-        if place > MAX_LAMPS {
-            continue;
+        for &(_, index) in kept {
+            if found.contains(&index) {
+                continue;
+            }
+            if let Some(free) = found.iter().position(|&k| k == usize::MAX) {
+                found[free] = index;
+                self.places[free] = (lamps[index].light, if at_once { 1.0 } else { LAMP_STEP });
+            }
         }
-        count = (count + 1).min(MAX_LAMPS + 1);
-        kept.copy_within(place..count - 1, place + 1);
-        kept[place] = (weight, index);
+        let mut out = [0f32; LAMPS_FLOATS];
+        let filled = found.iter().zip(&self.places);
+        for (k, (&index, &(_, share))) in filled.filter(|(k, _)| **k != usize::MAX).enumerate() {
+            let lamp = &lamps[index];
+            let at = k * LAMP_FLOATS;
+            out[at..at + 3].copy_from_slice(&lamp.position);
+            out[at + 3] = lamp.range;
+            out[at + 4..at + 7].copy_from_slice(&lamp.color.map(|c| c * share));
+            out[at + 7] = lamp.decay;
+            out[at + 8..at + 11].copy_from_slice(&lamp.direction);
+            out[at + 11] = lamp.cone_cos;
+            out[MAX_LAMPS * LAMP_FLOATS + k] = lamp.penumbra_cos;
+        }
+        out
     }
-    let floor = if count > MAX_LAMPS {
-        kept[MAX_LAMPS].0
-    } else {
-        0.0
-    };
-    for (k, &(weight, index)) in kept[..count.min(MAX_LAMPS)].iter().enumerate() {
-        let lamp = &lamps[index];
-        let whole = if floor > 0.0 {
-            ((weight - floor) / (floor * LAMP_FADE)).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-        let at = k * LAMP_FLOATS;
-        out[at..at + 3].copy_from_slice(&lamp.position);
-        out[at + 3] = lamp.range;
-        out[at + 4..at + 7].copy_from_slice(&lamp.color.map(|c| c * whole));
-        out[at + 7] = lamp.decay;
-        out[at + 8..at + 11].copy_from_slice(&lamp.direction);
-        out[at + 11] = lamp.cone_cos;
-        out[MAX_LAMPS * LAMP_FLOATS + k] = lamp.penumbra_cos;
-    }
-    out
 }
 
 /// How much a lamp matters to a sphere of `radius` at `center`, both relative to the camera: 0 for
@@ -2382,8 +2615,13 @@ impl ParticleIds {
 }
 
 /// What the GPU has of one system.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct Made {
+    /// The number of the system that these objects are for: a system that takes the id of a
+    /// destroyed one makes them again.
+    serial: u32,
+    /// The lamps of a lit system, by view.
+    lamps: Vec<HeldLamps>,
     /// Bytes of the records buffer, 0 before it exists.
     records: u32,
     /// Views that the views' buffer holds blocks for, 0 before it exists.
@@ -2394,6 +2632,8 @@ struct Made {
     drawn: u32,
     /// True for a system that takes the scene's light, whose views' blocks hold its lamps.
     lit: bool,
+    /// True for a system that draws as a strip.
+    joined: bool,
     /// The array and sampler of the system's wind field, or of the blank texel.
     wind_pair: (u32, u32),
 }
@@ -2430,18 +2670,13 @@ impl ParticlePass {
         }
     }
 
-    /// Makes the frame groups of lit systems for each view, again when what they bind changed or
-    /// when `remade` says that the frame made one of its textures again under the same id.
+    /// Makes the frame groups of lit systems for each view that has none, or whose group went out of
+    /// date.
     fn bind_frames(
         &mut self,
         list: &mut DrawList,
         views: &ParticleViews,
-        remade: bool,
     ) -> Result<(), RecordError> {
-        if remade || self.bound != views.lit {
-            self.frame_views = 0;
-        }
-        self.bound = views.lit;
         let ids = self.ids;
         for index in self.frame_views..views.count {
             let view = ViewId::from_index(index);
@@ -2480,10 +2715,11 @@ impl ParticlePass {
             .filter_map(|id| Some((id, table.get(id)?)))
             .map(|(id, s)| {
                 let made = self.made.get(id as usize - 1).map_or(0, |m| m.records);
-                let records = if made < s.capacity * RECORD_BYTES {
-                    (s.capacity * RECORD_BYTES) as usize
+                let around = ((RING_BEFORE + RING_AFTER) * RECORD_BYTES) as usize;
+                let records = if made < s.gpu_bytes() {
+                    s.gpu_bytes() as usize
                 } else {
-                    s.marked_bytes()
+                    s.marked_bytes() + around
                 };
                 records + PARAM_FLOATS * 4 + views * LIT_WRITTEN_BYTES
             })
@@ -2493,7 +2729,7 @@ impl ParticlePass {
     /// Makes the GPU objects that the scene's systems need, uploads their marked records and
     /// changed values, and writes each view's block of each system: the object's matrix moved by
     /// its cell's offset from the view's camera, the system's time and its map's layer, for each
-    /// of `views`, and the lamps of a lit system. `depth` is the texture of the camera's depth copy while the graph declares it, and
+    /// view of `sight`, and the lamps of a lit system. `depth` is the texture of the camera's depth copy while the graph declares it, and
     /// `textures_made` says that the graph made its textures again. A system whose map's image is
     /// not on the GPU yet draws nothing.
     #[allow(clippy::too_many_arguments)]
@@ -2594,7 +2830,7 @@ impl ParticlePass {
             self.depth_views = self.depth_views.max(views);
         }
         if self.made.len() < MAX_SYSTEMS {
-            self.made.resize(MAX_SYSTEMS, Made::default());
+            self.made.resize_with(MAX_SYSTEMS, Made::default);
         }
         for made in &mut self.made {
             made.drawn = 0;
@@ -2614,11 +2850,18 @@ impl ParticlePass {
             let lit = material != 0
                 && matches!(
                     settings.materials().shading(material - 1),
-                    Ok(Shading::ParticleLit)
+                    Ok(Shading::ParticleLit | Shading::ParticleStripLit)
                 );
             any_lit |= lit;
             let made = &mut self.made[index];
+            if made.serial != system.serial {
+                *made = Made {
+                    serial: system.serial,
+                    ..Made::default()
+                };
+            }
             made.lit = lit;
+            made.joined = system.joined();
             let (block, written) = view_block(lit);
             let wind = system.wind_texture();
             let pair = if wind == 0 {
@@ -2629,7 +2872,7 @@ impl ParticlePass {
                     .pair(Handle::from_raw(wind))
                     .unwrap_or((ids.blank_wind, ids.blank_wind_sampler))
             };
-            let bytes = system.capacity * RECORD_BYTES;
+            let bytes = system.gpu_bytes();
             let mut group_changed = false;
             let mut all_records = false;
             if made.wind_pair != pair {
@@ -2666,6 +2909,9 @@ impl ParticlePass {
                     ],
                 )?;
                 made.views = views as u32;
+                if lit {
+                    made.lamps.resize(views, HeldLamps::default());
+                }
                 group_changed = true;
             }
             if group_changed {
@@ -2704,19 +2950,33 @@ impl ParticlePass {
                 // SAFETY: a u32 slice is plain bytes of four times its length.
                 unsafe { std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), words.len() * 4) }
             };
-            if all_records {
-                let (at, len) = arena.push(record_bytes(&system.records))?;
-                list.push(Op::WriteBuffer, &[ids.records(index), 0, at, len])?;
+            let mut write = |first: u32, words: &[u32]| -> Result<(), RecordError> {
+                let (at, len) = arena.push(record_bytes(words))?;
+                list.push(
+                    Op::WriteBuffer,
+                    &[ids.records(index), first * RECORD_BYTES, at, len],
+                )?;
+                Ok(())
+            };
+            let all = [(0, system.capacity)];
+            let ranges = if all_records {
+                &all[..]
             } else {
-                for &(start, end) in &system.ranges[..system.range_count] {
-                    let words =
-                        &system.records[start as usize * RECORD_WORDS..end as usize * RECORD_WORDS];
-                    let (at, len) = arena.push(record_bytes(words))?;
-                    list.push(
-                        Op::WriteBuffer,
-                        &[ids.records(index), start * RECORD_BYTES, at, len],
-                    )?;
-                }
+                &system.ranges[..system.range_count]
+            };
+            let words = |start: u32, end: u32| {
+                &system.records[start as usize * RECORD_WORDS..end as usize * RECORD_WORDS]
+            };
+            let joined = system.joined();
+            let before = if joined { RING_BEFORE } else { 0 };
+            for &(start, end) in ranges {
+                write(start + before, words(start, end))?;
+            }
+            // The copies of the ring's ends around it.
+            if joined && !ranges.is_empty() {
+                let last = system.capacity;
+                write(0, words(last - 1, last))?;
+                write(last + before, words(0, RING_AFTER.min(last)))?;
             }
             if system.values_changed || group_changed {
                 let values = &system.values[..PARAM_FLOATS];
@@ -2746,8 +3006,14 @@ impl ParticlePass {
                 }
             }
         }
+        // The groups go out of date in any frame that changes what they bind, also while no lit system
+        // draws, and the next lit frame makes them again.
+        if textures_made || self.bound != sight.lit {
+            self.frame_views = 0;
+            self.bound = sight.lit;
+        }
         if any_lit {
-            self.bind_frames(list, sight, textures_made)?;
+            self.bind_frames(list, sight)?;
         }
         Ok(())
     }
@@ -2790,7 +3056,8 @@ impl ParticlePass {
                 let [x, y, z, radius] = scene.world(parity).sphere(slot);
                 let center = [x + offset[0], y + offset[1], z + offset[2]];
                 let lamps = (views.lamps)(ViewId::from_index(k));
-                block[VIEW_WRITTEN_BYTES / 4..].copy_from_slice(&pick_lamps(lamps, center, radius));
+                let held = &mut self.made[index].lamps[k];
+                block[VIEW_WRITTEN_BYTES / 4..].copy_from_slice(&held.pick(lamps, center, radius));
             }
             // SAFETY: an f32 array is plain bytes of four times its length.
             let bytes = unsafe { std::slice::from_raw_parts(block.as_ptr().cast::<u8>(), written) };
@@ -2845,9 +3112,27 @@ impl ParticlePass {
         if textures != 0 {
             list.push(Op::SetBindGroup, &[3, textures, 0])?;
         }
-        list.push(Op::SetVertexBuffer, &[0, ids.records(index), 0, 0])?;
+        // WebGL2 reads the records of a strip through one buffer, whose attributes start one record
+        // apart. WebGPU keeps an attribute inside its buffer's step, so it takes a slot for each.
+        let slots = if made.joined && frame_at.is_none() {
+            RING_BEFORE + 1 + RING_AFTER
+        } else {
+            1
+        };
+        for slot in 0..slots {
+            let records = ids.records(index);
+            list.push(
+                Op::SetVertexBuffer,
+                &[slot, records, slot * RECORD_BYTES, 0],
+            )?;
+        }
         list.push(Op::Draw, &[6, count, 0, 0])?;
         Ok(true)
+    }
+
+    /// True for a system that takes the scene's light, whose draw leaves its own frame group bound.
+    pub(crate) fn is_lit(&self, id: u32) -> bool {
+        self.made.get(id as usize - 1).is_some_and(|made| made.lit)
     }
 
     /// Forgets the GPU's objects after the GPU was lost, so the next frame makes them again.
@@ -3154,42 +3439,83 @@ mod tests {
         let mut area = lamp(0.0, 900.0, 9.0);
         area.kind = kind::RECT;
         // The third lamp's range ends before the sphere, and the area light has no decay to read.
-        let lamps = [
+        let mut lamps = [
             lamp(1.0, 2.0, 9.0),
             lamp(-1.0, 8.0, 9.0),
             lamp(8.0, 99.0, 3.0),
             area,
         ];
-        let block = pick_lamps(&lamps, [0.0, 0.0, -10.0], 1.0);
+        lamps[1].direction = [0.0, -1.0, 0.0];
+        let block = HeldLamps::default().pick(&lamps, [0.0, 0.0, -10.0], 1.0);
         assert_eq!(held(&block), [[-1.0, 9.0, 8.0], [1.0, 9.0, 2.0]]);
+        assert_eq!(
+            block[7..12],
+            [2.0, 0.0, -1.0, 0.0, -2.0],
+            "decay, way, cone"
+        );
         // The penumbras follow the lamps, and an empty place gives no light.
         let cones = &block[MAX_LAMPS * LAMP_FLOATS..];
         assert_eq!(cones, [-1.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
     }
 
-    #[test]
-    fn a_lamp_that_leaves_the_list_is_dark_by_then() {
-        // Nine equal lamps at one place, one of which grows past the others a little at a time.
-        let at = |bright: f32| {
-            let mut lamps = vec![lamp(0.0, 4.0, 9.0); MAX_LAMPS];
-            lamps.push(lamp(0.5, bright, 9.0));
-            let block = pick_lamps(&lamps, [0.0, 0.0, -10.0], 1.0);
-            let kept = held(&block);
-            assert!(kept.len() == MAX_LAMPS);
-            kept.iter().find(|l| l[0] == 0.5).map_or(0.0, |l| l[2])
+    /// Lamps with rows of their own, of these brightnesses, at one place.
+    fn lamps_of(brights: &[f32]) -> Vec<VisibleLight> {
+        let row = |(k, &bright): (usize, &f32)| VisibleLight {
+            light: k as u32 + 1,
+            ..lamp(0.0, bright, 9.0)
         };
-        assert_eq!(at(3.9), 0.0);
-        assert!(
-            at(4.01) < 0.1,
-            "a lamp enters with little light: {}",
-            at(4.01)
-        );
-        assert!(at(5.0) > at(4.5) && at(4.5) > at(4.01));
-        assert_eq!(at(8.0), 8.0);
-        // With room for every lamp, each keeps its whole light.
-        let few = vec![lamp(0.0, 4.0, 9.0); MAX_LAMPS];
-        let block = pick_lamps(&few, [0.0, 0.0, -10.0], 1.0);
-        assert!(held(&block).iter().all(|l| l[2] == 4.0));
+        brights.iter().enumerate().map(row).collect()
+    }
+
+    #[test]
+    fn more_lamps_than_a_system_takes_never_put_out_its_light() {
+        let center = [0.0, 0.0, -10.0];
+        for count in 1..20 {
+            let lamps = lamps_of(&vec![4.0; count]);
+            let block = HeldLamps::default().pick(&lamps, center, 1.0);
+            let sum: f32 = held(&block).iter().map(|l| l[2]).sum();
+            assert_eq!(sum, 4.0 * count.min(MAX_LAMPS) as f32, "{count} lamps");
+        }
+    }
+
+    #[test]
+    fn a_lamp_that_enters_or_leaves_a_full_list_fades_over_frames() {
+        let center = [0.0, 0.0, -10.0];
+        let mut state = HeldLamps::default();
+        let mut brights = vec![4.0; MAX_LAMPS + 1];
+        let sum = |state: &mut HeldLamps, lamps: &[VisibleLight]| -> f32 {
+            held(&state.pick(lamps, center, 1.0))
+                .iter()
+                .map(|l| l[2])
+                .sum()
+        };
+        let mut last = sum(&mut state, &lamps_of(&brights));
+        assert_eq!(last, 32.0);
+        // The ninth lamp grows a little past the rest, and waits: the lamps do not trade places.
+        brights[MAX_LAMPS] = 4.5;
+        assert_eq!(sum(&mut state, &lamps_of(&brights)), last);
+        // Then it grows far past them, and takes a place without a jump.
+        brights[MAX_LAMPS] = 8.0;
+        let mut frames = 0;
+        while (last - 36.0).abs() > 1e-3 {
+            let now = sum(&mut state, &lamps_of(&brights));
+            assert!(
+                (now - last).abs() <= 8.0 * LAMP_STEP + 1e-4,
+                "{last} to {now}"
+            );
+            last = now;
+            frames += 1;
+            assert!(frames < 64, "the change ends");
+        }
+        assert!(frames > 16);
+        // A lamp that the view no longer lists is gone, and the ones left give their whole light.
+        assert_eq!(sum(&mut state, &lamps_of(&brights)[..MAX_LAMPS]), 32.0);
+        // With no lamp of the frame before, as after a cut, the list starts whole.
+        let mut others = lamps_of(&[2.0; 12]);
+        for lamp in &mut others {
+            lamp.light += 100;
+        }
+        assert_eq!(sum(&mut state, &others), 16.0);
     }
 
     #[test]
@@ -3480,6 +3806,116 @@ mod tests {
         // The rows in order: the four records, then the first one again.
         assert_eq!(system.range_count, 1);
         assert_eq!(system.ranges[0], (0, 4));
+    }
+
+    #[test]
+    fn a_strip_reaches_its_emitter_between_two_births() {
+        let (mut table, id) = emitter(4, 0, 0);
+        let read = |table: &ParticleTable, k| record(table.get(id).unwrap(), k);
+        // Without the strip, no record follows the newest birth.
+        frame(&mut table, id, 0.0, 0.25, 10.0);
+        table.emit_frame(id);
+        assert_eq!(table.get(id).unwrap().emitter.emitted, 2);
+        assert_eq!(read(&table, 2)[7], 0.0);
+        table.values_mut(id).unwrap()[STRIP] = 4.0;
+        frame(&mut table, id, 0.25, 0.28, 10.0);
+        table.emit_frame(id);
+        let head = read(&table, 2);
+        assert!((head[3] - 0.28).abs() < 1e-6, "born now: {}", head[3]);
+        assert!(head[7] > 0.0);
+        // It is no birth: the count stays, and the next birth takes its place, at its own time.
+        let system = table.get(id).unwrap();
+        assert_eq!((system.emitter.emitted, system.drawn()), (2, 2));
+        frame(&mut table, id, 0.28, 0.31, 10.0);
+        table.emit_frame(id);
+        assert_eq!(table.get(id).unwrap().emitter.emitted, 3);
+        assert!((read(&table, 2)[3] - 0.3).abs() < 1e-6);
+        assert!((read(&table, 3)[3] - 0.31).abs() < 1e-6);
+        // A paused emitter writes none, so its strip ends at the last birth.
+        let before = read(&table, 3);
+        table.get_mut(id).unwrap().emitter.block[E_EMITTING] = 0.0;
+        let block = &mut table.get_mut(id).unwrap().emitter.block;
+        (block[E_FROM], block[E_TO]) = (0.31, 0.35);
+        table.emit_frame(id);
+        assert_eq!(read(&table, 3), before);
+    }
+
+    /// The lights that a system's particles carry, as their places along x and their red.
+    fn carried_by(table: &ParticleTable, id: u32) -> Vec<(f64, f32)> {
+        table
+            .carried(id)
+            .map(|c| (c.place[0], c.color[0]))
+            .collect()
+    }
+
+    #[test]
+    fn a_light_stays_with_one_particle_and_takes_its_place_and_color() {
+        // The direction is up; four births a second that live a second, and a ring of eight.
+        let (mut table, id) = emitter(8, 0, 0);
+        table.clear_lights(id, 2).unwrap();
+        for k in 0..3 {
+            table.add_light(id, 10 + k, Handle::NONE);
+        }
+        assert_eq!(
+            table.carried(id).count(),
+            2,
+            "no more than it made room for"
+        );
+        assert_eq!(
+            carried_by(&table, id),
+            [(0.0, 0.0); 2],
+            "dark before a birth"
+        );
+        let values = table.values_mut(id).unwrap();
+        values[COLORS..COLORS + 8].fill(0.5);
+        values[COLOR_CURVE..COLOR_CURVE + 4 * CURVE_STEPS].fill(1.0);
+        // The alpha falls evenly from 1 to 0 over the life.
+        for k in 0..CURVE_STEPS {
+            values[COLOR_CURVE + 4 * k + 3] = 1.0 - k as f32 / 15.0;
+        }
+        let life = table.get(id).unwrap().emitter.lifetime[0];
+        let mut last: Option<[Carried; 2]> = None;
+        let step = life / 32.0;
+        let mut lit = 0;
+        for k in 0..200 {
+            let from = k as f64 * step;
+            frame(&mut table, id, from, from + step, 4.0 / life);
+            table.emit_frame(id);
+            let now: Vec<_> = table.carried(id).collect();
+            assert_eq!((now[0].light, now[1].light), (10, 11));
+            for (index, light) in now.iter().enumerate() {
+                lit += u32::from(light.color[0] > 0.0);
+                // A light moves on with its particle, a small step at a time, or it was dark.
+                if let Some(last) = &last {
+                    let before = &last[index];
+                    let far = (light.place[1] - before.place[1]).abs();
+                    let dark = before.color[0] < 0.05 || light.color[0] == 0.0;
+                    assert!(
+                        far < 0.2 || dark,
+                        "light {index} jumps by {far} in frame {k}"
+                    );
+                }
+            }
+            last = Some([now[0], now[1]]);
+        }
+        assert!(lit > 100, "the lights shine: {lit}");
+        let brightest = last.unwrap();
+        assert!(brightest.iter().all(|l| l.color[0] <= 0.5));
+    }
+
+    #[test]
+    fn a_half_float_gives_back_the_lifetime_that_a_record_packed() {
+        let mut records = [0u32; RECORD_WORDS];
+        for life in [0.05, 0.7, 1.0, 12.5, 600.0] {
+            write_record(
+                &mut records,
+                0,
+                &[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, life],
+                0,
+            );
+            let read = half_float((records[7] >> 16) as u16);
+            assert!(read <= life && read > life * 0.998, "{life} reads {read}");
+        }
     }
 
     #[test]

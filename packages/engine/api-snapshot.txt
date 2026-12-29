@@ -1979,6 +1979,7 @@ declare class ParticleBuffer implements ViewHolder {
 	set(values: ParticleValues): void;
 	setEmitterEvents(world: Mat4Like, children: readonly Mat4Like[]): void;
 	setEmitterFollow(last: Mat4Like, now: Mat4Like, toLocal: Mat4Like): void;
+	setLights(lights: readonly PointLight[]): void;
 	setWind(field: ParticleWindField | undefined, time: number): void;
 	shiftRecords(from: number, to: number, seconds: number): void;
 	write(index: number, record: ArrayLike<number>, seed: number): void;
@@ -1989,6 +1990,8 @@ export type { ParticleBuffer };
 export interface ParticleBufferOptions extends ParticleValues {
 	blending?: 'additive' | 'normal';
 	capacity: number;
+	joinGap?: number;
+	joined?: boolean;
 	layers?: number;
 	lit?: boolean;
 	map?: Texture;
@@ -4695,6 +4698,7 @@ declare const SHADER_FEATURES: readonly [
 	"fog_volume",
 	"hash",
 	"instance_index",
+	"joined_particles",
 	"lines",
 	"lit_particles",
 	"local_exposure",

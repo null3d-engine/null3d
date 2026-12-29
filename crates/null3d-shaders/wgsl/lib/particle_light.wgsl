@@ -14,8 +14,10 @@
 //
 // A ball that fills the quad has the normal's part across the view equal to the place on the quad,
 // and the part toward the camera falls from one to zero. The light here takes the first as it is and
-// the mean of the second, so every term is a linear function of the corner's place. The interpolation
-// between the corners then gives each pixel its own value, with no seam between the two triangles.
+// the mean of the second, so the light of the sun and of the sky's even part is a linear function of
+// the corner's place. The interpolation between the corners then gives each pixel its own value, with
+// no seam between the two triangles. A shadow's edge and a lamp close by are not linear, and blend
+// across the quad.
 //
 // The LIT builds take the shadow library's SUN_JOIN form, whose shadow map is a plain texture that
 // both GPU paths read in a vertex shader, whether the sun's edges are soft or not.
@@ -51,7 +53,7 @@ struct ParticleLamp {
     direction_cone: vec4f,
 }
 
-/// The lamps of a system, strongest first. Named fields rather than an array: see the module notes.
+/// The lamps of a system, with no empty place before the last lamp. Named fields rather than an array: see the module notes.
 struct ParticleLamps {
     a: ParticleLamp,
     b: ParticleLamp,
@@ -74,8 +76,8 @@ fn phase(forward: f32, cosine: f32) -> f32 {
 }
 
 /// The light that a puff sends toward the camera from a light that arrives with strength `arriving`
-/// along `to_light`. `normal` is the round particle's at the corner, times its roundness, and `toward` the way to
-/// the camera.
+/// along `to_light`. `normal` is the round particle's at the corner, times its roundness, and
+/// `toward` the way to the camera.
 fn scattered(arriving: vec3f, to_light: vec3f, normal: vec3f, toward: vec3f, forward: f32) -> vec3f {
     let turned = 1.0 + dot(normal, to_light);
     return arriving * (turned * phase(forward, -dot(to_light, toward)) / (4.0 * PI));
@@ -135,19 +137,23 @@ fn sun_open(seen: vec3f) -> f32 {
 }
 
 /// The share of the sun's light that the sky's clouds let through to the point at `seen`: one read of
-/// their map, or their mean past its reach.
+/// their map, blended toward their mean at the end of its reach, as surfaces blend it.
 fn clouds_open(seen: vec3f) -> f32 {
     let clouds = shadows.clouds;
     if clouds.along.w <= 0.0 {
         return 1.0;
     }
-    var through: vec4f;
-    if length(seen) * clouds.down.w >= 1.0 {
+    let past = smoothstep(0.75, 1.0, length(seen) * clouds.down.w);
+    var through = vec4f(1.0);
+    if past > 0.0 {
         through = sun_soft_cloud_mean();
-    } else {
+    }
+    if past < 1.0 {
+        // The blend of four texels keeps a texel from the map's edge, past which other maps lie.
         let across = vec2f(dot(seen, clouds.along.xyz), dot(seen, clouds.down.xyz));
-        let place = clamp(across * clouds.place.z + clouds.place.xy, vec2f(0.0), vec2f(1.0));
-        through = sun_soft_cloud_map(place * clouds.place.w);
+        let texel = 1.0 / 256.0;
+        let place = clamp(across * clouds.place.z + clouds.place.xy, vec2f(texel), vec2f(1.0 - texel));
+        through = mix(sun_soft_cloud_map(place * clouds.place.w), through, past);
     }
     return sun_soft_cloud_open(through, seen);
 }
@@ -232,7 +238,7 @@ fn particle_light(
     let near = around(world, normal / reach);
     let far = around(world, -normal / reach);
     light += 0.5 * (near + far + (near - far) * (reach * scatter.roundness)) / PI;
-    // The lamps come strongest first, so the first empty place ends them.
+    // No empty place comes before the last lamp, so the first one of each four ends them.
     let near_cones = lamps.penumbra_near;
     let far_cones = lamps.penumbra_far;
     if lamps.a.position_range.w > 0.0 {

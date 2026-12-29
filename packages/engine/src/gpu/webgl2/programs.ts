@@ -95,6 +95,8 @@ import {
 	TEMPLATE_PARTICLE_LIT,
 	TEMPLATE_PARTICLE_LIT_MAP,
 	TEMPLATE_PARTICLE_MAP,
+	TEMPLATE_PARTICLE_STRIP,
+	TEMPLATE_PARTICLE_STRIP_LIT,
 	TEMPLATE_PICK,
 	TEMPLATE_PICK_MAPS,
 	TEMPLATE_PICK_RESOLVE,
@@ -132,7 +134,7 @@ import type { LeftOutPart } from '../../shared/left-out';
 import type { BuildTimes } from '../build-times';
 import { debugShader } from '../debug-shaders';
 import { LINE_VERTICES } from '../line-vertices';
-import { PARTICLE_RECORDS } from '../particle-records';
+import { PARTICLE_RECORDS, STRIP_RECORDS_WEBGL2 } from '../particle-records';
 import { cloudsOnly, type SunJoin } from '../sun-join';
 import { listedWord, MissingVariantError, missingVariant, variantFor } from '../variants';
 import type { DepthSetup } from './depth';
@@ -475,6 +477,18 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		vertices: PARTICLE_RECORDS,
 		objects: true,
 		early: 'start',
+	};
+	templates[TEMPLATE_PARTICLE_STRIP] = {
+		shader: shaders.particle_strip,
+		pipeline: 'main',
+		vertices: STRIP_RECORDS_WEBGL2,
+		objects: true,
+	};
+	templates[TEMPLATE_PARTICLE_STRIP_LIT] = {
+		shader: shaders.particle_strip_lit,
+		pipeline: 'main',
+		vertices: STRIP_RECORDS_WEBGL2,
+		objects: true,
 	};
 	// The soft particles' depth copy reads the one-sample copy of the depth that the backend keeps.
 	templates[TEMPLATE_PARTICLE_DEPTH] = { shader: shaders.particle_depth, pipeline: 'main' };

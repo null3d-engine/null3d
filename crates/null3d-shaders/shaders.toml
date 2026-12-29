@@ -401,6 +401,22 @@ pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { defs = ["LIT", "SUN_JOIN", "MAP"], permutations = ["TONE_MAP"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2", "LIT", "SUN_JOIN", "MAP"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 
+# Particles that join up into a strip, from the same file: each instance is the stretch between two
+# records that follow each other. The strip has a soft profile across it and takes no map.
+[shaders.particle_strip]
+file = "particle.wgsl"
+by_device = true
+pipelines.main = { vertex = "vs", fragment = "fs" }
+variants.webgpu = { defs = ["JOINED"], permutations = ["TONE_MAP"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "JOINED"], permutations = ["TONE_MAP"], targets = ["glsl"] }
+
+[shaders.particle_strip_lit]
+file = "particle.wgsl"
+by_device = true
+pipelines.main = { vertex = "vs", fragment = "fs" }
+variants.webgpu = { defs = ["JOINED", "LIT", "SUN_JOIN"], permutations = ["TONE_MAP"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "JOINED", "LIT", "SUN_JOIN"], permutations = ["TONE_MAP"], targets = ["glsl"] }
+
 # The copy of the camera's opaque depth that soft particles read, into a target of 32-bit floats.
 # The MULTISAMPLED build reads a multisampled depth's first sample; WebGL2's backend hands its build
 # a one-sample copy.
@@ -424,6 +440,10 @@ shaders = ["particle", "particle_map", "particle_depth", "particle_depth_ms"]
 # A page downloads the lit builds with its first lit particle system.
 [first_use.lit_particles]
 shaders = ["particle_lit", "particle_lit_map"]
+
+# A page downloads the strips' builds with its first joined particle system.
+[first_use.joined_particles]
+shaders = ["particle_strip", "particle_strip_lit"]
 
 # Wide lines, like three.js's Line2 and LineSegments2 with a LineMaterial: a quad with round ends
 # for each segment of a line batch's rows, in the material's color times the segment's colors,

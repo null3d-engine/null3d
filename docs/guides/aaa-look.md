@@ -184,6 +184,8 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | True mirrors | Still pools and mirrors | A pass of kind `'reflection'` ([Reflection passes](../api/render.md#reflection-passes)) |
 | Particles with soft edges and flipbooks | Spray, smoke, dust, sparks and falling leaves | `createParticles`, with `softness` and `flipbook` ([Particles](../api/particles.md)) |
 | Particles that take the scene's light | Smoke, mist, spray and dust: they glow in the sun and go dark in shade | `lit: true`, with `roundness` and `scattering` ([Lit particles](../api/particles.md#lit-particles)) |
+| Trails that join up | Cars, jets, blades and birds | `joined: true` with `follow` ([Trails](../api/particles.md#trails)) |
+| Sparks that light what is near them | Fire, welding and crashes | `lights` in `createParticles` ([Sparks that give light](../api/particles.md#sparks-that-give-light)) |
 | Leaves that settle | Ground under trees, gardens, streams and yards | `createLeaves`, with `from` for the crowns that drop leaves and `laid` for leaves that you place ([Leaves that settle](../api/particles.md#leaves-that-settle)) |
 | See-through surfaces with no sort | Smoke, glass and leaves that cross each other | `alphaMode: 'blend'` with `blending: 'weighted'` ([Weighted blending](../api/materials.md#weighted-blending)) |
 | Gaussian splats | Places and objects captured from photographs | [Gaussian splats](../api/splats.md) |

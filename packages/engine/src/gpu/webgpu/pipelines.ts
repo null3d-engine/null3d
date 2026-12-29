@@ -213,6 +213,8 @@ import {
 	TEMPLATE_PARTICLE_LIT,
 	TEMPLATE_PARTICLE_LIT_MAP,
 	TEMPLATE_PARTICLE_MAP,
+	TEMPLATE_PARTICLE_STRIP,
+	TEMPLATE_PARTICLE_STRIP_LIT,
 	TEMPLATE_PICK,
 	TEMPLATE_PICK_MAPS,
 	TEMPLATE_PICK_RESOLVE,
@@ -263,7 +265,7 @@ import type { LeftOutPart } from '../../shared/left-out';
 import type { BuildQueue } from '../build-queue';
 import { debugShader } from '../debug-shaders';
 import { LINE_VERTICES } from '../line-vertices';
-import { PARTICLE_RECORDS } from '../particle-records';
+import { PARTICLE_RECORDS, STRIP_RECORDS } from '../particle-records';
 import { pipelineName } from '../pipeline-name';
 import { cloudsOnly, type SunJoin } from '../sun-join';
 import {
@@ -1599,21 +1601,23 @@ export class Pipelines {
 				layouts: [layout],
 				vertexBuffers: [],
 			});
-		for (const [id, label, shader, map] of [
-			[TEMPLATE_PARTICLE, 'particles', shaders.particle, false],
-			[TEMPLATE_PARTICLE_MAP, 'particles map', shaders.particle_map, true],
-			[TEMPLATE_PARTICLE_LIT, 'lit particles', shaders.particle_lit, false],
-			[TEMPLATE_PARTICLE_LIT_MAP, 'lit particles map', shaders.particle_lit_map, true],
+		for (const [id, label, shader, kind] of [
+			[TEMPLATE_PARTICLE, 'particles', shaders.particle, ''],
+			[TEMPLATE_PARTICLE_MAP, 'particles map', shaders.particle_map, 'map'],
+			[TEMPLATE_PARTICLE_LIT, 'lit particles', shaders.particle_lit, 'lit'],
+			[TEMPLATE_PARTICLE_LIT_MAP, 'lit particles map', shaders.particle_lit_map, 'lit map'],
+			[TEMPLATE_PARTICLE_STRIP, 'particle strip', shaders.particle_strip, 'strip'],
+			[TEMPLATE_PARTICLE_STRIP_LIT, 'lit strip', shaders.particle_strip_lit, 'lit strip'],
 		] as const) {
-			const lit = id === TEMPLATE_PARTICLE_LIT || id === TEMPLATE_PARTICLE_LIT_MAP;
-			const frameLayout = lit ? LAYOUT_PARTICLE_FRAME : LAYOUT_FRAME;
+			const map = kind.includes('map');
+			const frameLayout = kind.includes('lit') ? LAYOUT_PARTICLE_FRAME : LAYOUT_FRAME;
 			const layouts = [frameLayout, LAYOUT_PARTICLE, LAYOUT_PARTICLE_SCENE_DEPTH];
 			this.defineTemplate(id, {
 				label,
 				shader,
 				pipeline: 'main',
 				layouts: map ? [...layouts, LAYOUT_TEXTURES] : layouts,
-				vertexBuffers: [PARTICLE_RECORDS],
+				vertexBuffers: kind.includes('strip') ? [...STRIP_RECORDS] : [PARTICLE_RECORDS],
 			});
 		}
 		for (const [id, label, shader, meshLocations, layouts] of [

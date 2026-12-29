@@ -173,6 +173,8 @@ The field's box follows the camera, and its newest state changes in every frame.
 | `intensity`, `opacity` | Factors on the color and the alpha. An intensity above 1 makes light that blooms, as fire and sparks need. With `lit`, the intensity is the light that the particles give off, and its default is 0. | 1, 1 |
 | `lit` | Lights the particles with the scene ([Lit particles](#lit-particles)). Set it when you create the system. | false |
 | `roundness`, `scattering` | With `lit`, how round a particle looks and how much light it sends on forward. | 0.7, 0.3 |
+| `joined`, `joinGap` | Joins the particles into a strip ([Trails](#trails)), and the longest pause in seconds that it bridges. | false, 0.25 |
+| `lights` | Point lights that ride on the particles ([Sparks that give light](#sparks-that-give-light)): `count`, `intensity` and `range`. | none |
 | `maxScreenSize` | The most of the view's height that one particle covers, from 0 to 1. A larger one draws smaller. 0 sets no limit. | 0 |
 | `rotation`, `spin` | The start turn in radians and the spin in radians per second, each `[min, max]`. | None, none |
 | `facing` | `camera`, `velocity` (stretched by `stretch`, for sparks and rain), `ground` (flat, for ripples) or `tumble` (for leaves). | `camera` |
@@ -230,7 +232,7 @@ The colors then say how much light a particle scatters, as a material's color do
 
 Limits of the light on particles:
 
-- Lamps shine through walls onto particles, because a particle reads the shadows of the main directional light alone. Give an indoor lamp a `range` that ends at its room's walls.
+- Lamps shine through walls onto particles. A particle reads the shadows of the main directional light alone. Give an indoor lamp a `range` that ends at its room's walls.
 - Rectangle and tube lights do not light particles, and neither does the picture that a spot light projects.
 - Each system picks its eight lamps for the whole of it. Split a system that spans many lamps into smaller ones.
 - A shadow's edge across one particle is as soft as the particle is wide.
@@ -238,11 +240,59 @@ Limits of the light on particles:
 <details>
 <summary>Technical details: where the light is worked out</summary>
 
-The vertex shader works out the light at each corner of a particle's quad, and the GPU blends it across the quad. A pixel of a lit particle therefore costs what a pixel of a plain one costs. Each corner takes one read of the shadow map and one of the clouds' shade, and the probe grid takes four reads for each of two directions.
+The vertex shader works out the light at each corner of a particle's quad, and the GPU blends it across the quad. A pixel of a lit particle therefore costs what a pixel of a plain one costs. Each corner takes one read of the shadow map and one of the clouds' shade. The probe grid takes four reads for each of two directions.
 
-The engine's core weighs the lamps of each view for each system, by their light at the nearest edge of the system's bounding sphere and by their size on the screen. When more than eight reach the system, the weakest ones fade out before they leave the list, so no light jumps. The first lit system downloads the shaders. The library module is [particle_light.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/particle_light.wgsl).
+The engine's core weighs the lamps of each view for each system. A lamp counts by its light at the nearest edge of the system's bounding sphere, and by its size on the screen. When more than eight reach the system, a lamp that enters or leaves the list fades over a few frames. The first lit system downloads the shaders. The library module is [particle_light.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/particle_light.wgsl).
 
 </details>
+
+### Trails
+
+With `joined: true`, a system's particles join into one strip, in the order of their births. Give the system an object to `follow`, and the strip is a smooth trail behind it: the light trail of a car, the vapor of a jet or the streak of a blade.
+
+```ts
+const trail = await createParticles(ctx, {
+  joined: true,
+  follow: car,
+  rate: 30,
+  speed: 0,
+  lifetime: 1.2,
+  size: [0.2, 0.2],
+  sizeOverLife: [1, 0.3],
+  colors: '#ff3a12',
+  intensity: 4,
+  alphaOverLife: [1, 0],
+});
+```
+
+The size is the strip's width. The colors and the curves over life run along the strip, so it narrows and fades toward its old end. Wind, drag and turbulence move the strip as they move particles. The strip reaches the followed object in each frame, also between two births, and `lit: true` lights it.
+
+- More births make a rounder curve. Give a car on a straight road 10 a second, and a blade 60.
+- A pause of the emitter longer than `joinGap`, 0.25 seconds by default, leaves a gap. Set `emitting` to false before you move the object to another place, and back to true after the gap has passed.
+- A strip faces the camera, or lies flat on the ground with `facing: 'ground'`, as a skid mark does.
+- A strip takes no `map`, `flipbook` or spin. `createParticles` throws E1217 for a `map`.
+- One system is one strip. A second car needs a second system.
+
+### Sparks that give light
+
+Give a system `lights`, and point lights ride on its particles, so sparks and embers light what is near them:
+
+```ts
+const sparks = await createParticles(ctx, {
+  capacity: 64,
+  bursts: [{ time: 0, count: 64, interval: 3 }],
+  speed: [2, 5],
+  lifetime: [0.6, 1],
+  gravity: [0, -9.8, 0],
+  colors: '#ffb060',
+  intensity: 5,
+  colorOverLife: ['#ffffff', '#ff5a20'],
+  alphaOverLife: [1, 0],
+  lights: { count: 4, intensity: 2, range: 4 },
+});
+```
+
+Each light follows one particle, takes its color and fades with its alpha. A light stays with its particle to the end, so no light jumps. The lights are shared out over the system's `capacity`: while half of the capacity lives, half of the lights shine. Keep the capacity close to the number of particles that live at once. A system has up to 16 lights. Each one costs what any point light costs, so 2 to 6 are enough for a burst. They cast no shadows.
 
 ## Drawing
 

@@ -99,6 +99,10 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 		group: 'Materials',
 		downloads: 'with the first particle system that has `lit: true`',
 	},
+	joined_particles: {
+		group: 'Materials',
+		downloads: 'with the first particle system that has `joined: true`',
+	},
 	lines: { group: 'Meshes and animation', downloads: 'with the first line batch' },
 	decals: {
 		group: 'Materials',

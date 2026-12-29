@@ -120,6 +120,8 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | True mirrors | Still pools and mirrors | A pass of kind `'reflection'` (`api/render#reflection-passes`) |
 | Particles with soft edges and flipbooks | Spray, smoke, dust, sparks and falling leaves | `createParticles`, with `softness` and `flipbook` (`api/particles`) |
 | Particles that take the scene's light | Smoke, mist, spray and dust: they glow in the sun and go dark in shade | `lit: true`, with `roundness` and `scattering` (`api/particles`) |
+| Trails that join up | Cars, jets, blades and birds | `joined: true` with `follow` (`api/particles`) |
+| Sparks that light what is near them | Fire, welding and crashes | `lights` in `createParticles` (`api/particles`) |
 | Leaves that settle | Ground under trees, gardens, streams and yards | `createLeaves`, with `from` for the crowns that drop leaves and `laid` for leaves that you place (`api/particles#leaves-that-settle`) |
 | See-through surfaces with no sort | Smoke, glass and leaves that cross each other | `alphaMode: 'blend'` with `blending: 'weighted'` (`api/materials#weighted-blending`) |
 | Gaussian splats | Places and objects captured from photographs | `api/splats` |

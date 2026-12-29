@@ -6,7 +6,8 @@
 // The switches: `lit=off` draws the particles in their plain colors, `lamp=off` puts the lamp out,
 // `shadow=off` takes the sun's shadow away, and `lamps=many` puts 12 weak lamps round the row, more
 // than a system takes. `sun=behind` sets the sun behind the row, where the haze, which scatters
-// forward, glows and the round puffs turn dark.
+// forward, glows. `fog=on` fills the scene with thick fog under a dark exposure, where the puffs must
+// take the color that the floor takes.
 import { defineSketch } from '@null3d/engine';
 import { createParticles, type ParticleSystemOptions, particleTextures } from '@null3d/particles';
 import { applySketchSwitches } from '../lib/sketch-switches';
@@ -16,12 +17,17 @@ const LIT = params.get('lit') !== 'off';
 const LAMP = params.get('lamp') !== 'off';
 const SHADOW = params.get('shadow') !== 'off';
 const BEHIND = params.get('sun') === 'behind';
+const FOG = params.get('fog') === 'on';
 const MANY = params.get('lamps') === 'many';
 
 export default defineSketch(async (ctx) => {
-	const { scene, materials, geometry, textures, quality } = ctx;
+	const { scene, materials, geometry, textures, post, quality } = ctx;
 	applySketchSwitches(import.meta.url, quality);
 	scene.setBackground('#10141c');
+	if (FOG) {
+		scene.setFog({ color: '#9fb4cc', density: 0.09 });
+		post.set({ exposure: 0.4 });
+	}
 	scene.setActiveCamera(
 		scene.createPerspectiveCamera({ fov: 40, position: [0, 2.2, 11], target: [0, 1.4, 0] }),
 	);

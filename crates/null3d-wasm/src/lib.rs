@@ -3307,6 +3307,8 @@ pub fn create_material(
         shading::LINE_LIT => Shading::LineLit,
         shading::PARTICLE => Shading::Particle,
         shading::PARTICLE_LIT => Shading::ParticleLit,
+        shading::PARTICLE_STRIP => Shading::ParticleStrip,
+        shading::PARTICLE_STRIP_LIT => Shading::ParticleStripLit,
         custom if custom >= shading::CUSTOM_FIRST => Shading::Custom(CustomShading {
             template: custom & 0xffff,
             attributes: (custom >> shading::CUSTOM_ATTRIBUTE_SHIFT)
@@ -5427,6 +5429,40 @@ pub fn particle_sub_matrices(id: u32) -> u32 {
 pub fn emit_particle_frame(id: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().particles_mut().emit_frame(id);
+        // The lights that its particles carry move with them. A light whose object is not in the
+        // scene yet, or is gone, keeps its place.
+        for carried in e.renderer.settings().particles().carried(id) {
+            let _ = e.scene.set_position64(carried.object, carried.place);
+            let _ = e.lights.set_color(
+                carried.light,
+                null3d_core::lights::color::MAIN,
+                carried.color,
+            );
+        }
+        0
+    })
+}
+
+/// Starts the list of the lights that a system's particles carry again, with room for `count`, and
+/// returns 1.
+#[wasm_bindgen(js_name = clearParticleLights)]
+pub fn clear_particle_lights(id: u32, count: u32) -> u32 {
+    value_with_engine(|e| {
+        let table = e.renderer.settings_mut().particles_mut();
+        table
+            .clear_lights(id, count as usize)
+            .map(|()| 1)
+            .map_err(|_| out_of_memory(u64::from(count) * 8))
+    })
+}
+
+/// Adds the light in row `light`, whose object is `object`, to those that a system's particles
+/// carry.
+#[wasm_bindgen(js_name = addParticleLight)]
+pub fn add_particle_light(id: u32, light: u32, object: u32) -> u32 {
+    with_engine(|e| {
+        let table = e.renderer.settings_mut().particles_mut();
+        table.add_light(id, light, Handle::from_raw(object));
         0
     })
 }

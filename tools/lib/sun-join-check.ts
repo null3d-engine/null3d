@@ -28,7 +28,7 @@ const OWN_NAME = /\b(?:sun_soft_|SunSoft|SUN_SOFT_)\w*/;
  * The builds that ship them, which no join reaches: the volumetric fog's under clouds, and the lit
  * particles', whose vertex shader reads the clouds' shade.
  */
-const OF_CLOUDS = /_cloud_fog\b|\bparticle_lit/;
+const OF_CLOUDS = /_cloud_fog\b|\bparticle_(?:strip_)?lit/;
 
 /** The names of the modules in `folder` that hold builds, without those of the soft edges. */
 export function builtModules(folder: string): string[] {

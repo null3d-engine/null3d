@@ -2273,6 +2273,12 @@ pub mod template {
     pub const PARTICLE_LIT: u32 = 132;
     /// [`PARTICLE_LIT`] with a flipbook atlas, bound as for [`PARTICLE_MAP`].
     pub const PARTICLE_LIT_MAP: u32 = 133;
+    /// [`PARTICLE`] joined into a strip: six vertices for each stretch between two records of the
+    /// system's ring. On WebGPU the vertex slots 0 to 3 bind the records buffer one record apart,
+    /// from the record before the ring's first.
+    pub const PARTICLE_STRIP: u32 = 134;
+    /// [`PARTICLE_STRIP`] lit by the scene, bound as [`PARTICLE_LIT`] is.
+    pub const PARTICLE_STRIP_LIT: u32 = 135;
     /// The motion debug view: one triangle over the scene color, which shows each pixel's whole
     /// motion, the camera's part from the depth and the surface's own from the motion target. It
     /// binds as a custom effect that reads depth does.
@@ -2524,11 +2530,11 @@ pub mod template {
     /// The first template of custom materials: each compiled custom material's WGSL has its own
     /// template from here up, which the thread that draws receives from the sketch. The engine's
     /// own templates take ids below it.
-    pub const CUSTOM_FIRST: u32 = 134;
+    pub const CUSTOM_FIRST: u32 = 136;
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 131] = [
+    pub const NAMES: [(&str, u32); 133] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2665,6 +2671,8 @@ pub mod template {
         ("BOUNCE_ESTIMATE", BOUNCE_ESTIMATE),
         ("PARTICLE_LIT", PARTICLE_LIT),
         ("PARTICLE_LIT_MAP", PARTICLE_LIT_MAP),
+        ("PARTICLE_STRIP", PARTICLE_STRIP),
+        ("PARTICLE_STRIP_LIT", PARTICLE_STRIP_LIT),
         ("CUSTOM_FIRST", CUSTOM_FIRST),
     ];
 }
@@ -2970,6 +2978,8 @@ pub mod groups {
         (template::PARTICLE_MAP, PARTICLE_MESH),
         (template::PARTICLE_LIT, PARTICLE_LIT_MESH),
         (template::PARTICLE_LIT_MAP, PARTICLE_LIT_MESH),
+        (template::PARTICLE_STRIP, PARTICLE_MESH),
+        (template::PARTICLE_STRIP_LIT, PARTICLE_LIT_MESH),
         (template::PARTICLE_DEPTH, own!(layout::VIEW_COPY)),
         (template::PARTICLE_DEPTH_MS, own!(layout::PARTICLE_DEPTH_MS)),
         (template::FOG_LIGHT, &[&[layout::FRAME], &[layout::BLOOM]]),
@@ -4151,7 +4161,7 @@ mod tests {
 
     #[test]
     fn engine_templates_have_unique_ids_below_the_custom_ones() {
-        assert_eq!(template::CUSTOM_FIRST, 134);
+        assert_eq!(template::CUSTOM_FIRST, 136);
         let mut ids: Vec<u32> = typescript_constants()
             .lines()
             .filter_map(|line| line.strip_prefix("export const TEMPLATE_"))

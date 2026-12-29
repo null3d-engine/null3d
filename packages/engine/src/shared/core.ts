@@ -1223,6 +1223,10 @@ export interface CoreGlue extends CoreErrors {
 	particleSubMatrices(id: number): number;
 	/** Emits a particle system's frame, fires its due sub-emitters, and moves its time base. */
 	emitParticleFrame(id: number): number;
+	/** Starts the list of the lights that a system's particles carry again, with room for `count`. */
+	clearParticleLights(id: number, count: number): number;
+	/** Adds light `light`, whose object is `object`, to those that a system's particles carry. */
+	addParticleLight(id: number, light: number, object: number): number;
 	/** Emits `count` particles of a system at once, at the place and velocity in its block. */
 	burstParticles(id: number, count: number): number;
 	/**
@@ -1877,6 +1881,8 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'configureParticleEmitter',
 	'particleSubMatrices',
 	'emitParticleFrame',
+	'clearParticleLights',
+	'addParticleLight',
 	'burstParticles',
 	'setDepthPrepass',
 	'setSoftParticles',

@@ -14,7 +14,7 @@ import * as C from '../generated/core';
 import type { Mat4Like, Vec3Like } from '../math/types';
 import type { ColorInput } from './color';
 import type { CoreMemory, ViewHolder } from './memory';
-import type { Mesh } from './scene';
+import type { Mesh, PointLight } from './scene';
 import type { Texture } from './textures';
 
 /**
@@ -248,6 +248,17 @@ export interface ParticleBufferOptions extends ParticleValues {
 	 * light a particle scatters. The default is false, which draws the colors as they are.
 	 */
 	lit?: boolean;
+	/**
+	 * True to join the particles into one strip, in the order of their births: a trail behind an
+	 * emitter that moves. The size is then the strip's width. A joined buffer takes no `map`, no
+	 * `flipbook` and no spin. The default is false, which draws each particle on its own.
+	 */
+	joined?: boolean;
+	/**
+	 * The most seconds between the births of two particles that join. A longer pause of the emitter
+	 * leaves a gap in the strip. The default is 0.25.
+	 */
+	joinGap?: number;
 }
 
 /**
@@ -499,6 +510,8 @@ const V = {
 	scattering: 147,
 	windBox: 148,
 	maxScreenSize: 151,
+	strip: 152,
+	joinGap: 153,
 } as const;
 
 /** The place of the wind texture's number among the frame's values. */
@@ -981,6 +994,20 @@ export class ParticleBuffer implements ViewHolder {
 		this.core.glue.burstParticles(this.id, count);
 	}
 
+	/**
+	 * Gives the buffer's particles point lights to carry, up to 16, or none for an empty list. From
+	 * then on, each `emitFrame` puts each light at the place of one particle and gives it that
+	 * particle's color, faded by its alpha. The light's intensity and range stay its own. Each light
+	 * must be a child of the buffer's object. Its particle keeps it until the buffer writes a new
+	 * particle over that one, so a light never jumps from one that lives.
+	 */
+	setLights(lights: readonly PointLight[]): void {
+		if (!this.live) throw new Error('this particle buffer was destroyed');
+		const { glue } = this.core;
+		this.core.checkGrowth(glue.clearParticleLights(this.id, lights.length), 'setLights');
+		for (const light of lights) glue.addParticleLight(this.id, light.id, light.handle >>> 0);
+	}
+
 	/** The particles that the emitter has made so far. */
 	get emitted(): number {
 		this.views();
@@ -1178,7 +1205,10 @@ export class ParticleBuffer implements ViewHolder {
 	}
 
 	/** @internal Writes every value's default, then `values`. */
-	reset(values: ParticleValues & { windField?: ParticleWindField; lit?: boolean }): void {
+	reset(
+		values: ParticleValues &
+			Pick<ParticleBufferOptions, 'windField' | 'lit' | 'joined' | 'joinGap'>,
+	): void {
 		this.views();
 		this.initial = values;
 		this.motion = stillMotion();
@@ -1195,6 +1225,10 @@ export class ParticleBuffer implements ViewHolder {
 		b[V.intensity] = values.lit ? 0 : 1;
 		b[V.roundness] = 0.7;
 		b[V.scattering] = 0.3;
+		if (values.joined) {
+			b[V.strip] = this.capacity;
+			b[V.joinGap] = values.joinGap ?? 0.25;
+		}
 		b[V.opacity] = 1;
 		b[V.alphaCutoff] = 0.002;
 		b.fill(1, V.colorA, V.colorB + 4);
