@@ -53,13 +53,15 @@ bun add @null3d/engine @null3d/impostors
 
 `createImpostors` makes one instance batch: one card per position, drawn by the package's material. Each card faces the eye about the object's vertical axis, with the world's up kept upright in its plane. So a card seen from above holds its mesh's size. The material blends the three atlas views nearest the direction from the card toward the eye.
 
-A card with a bake's `depth` is not a flat plate near the camera. It has nine corners along each side, and each corner moves along its own view ray to the depth that the surface atlas stores there. The picture on the screen stays the same, but neighboring crowns cut each other along their shapes, as their meshes do. A card under 40 pixels tall draws as one flat quad, where such cuts hardly show.
+Where the GPU reads a texture in its vertex stage, a card with a bake's `depth` is not a flat plate near the camera. It has nine corners along each side, and each corner moves along its own view ray to the depth that the surface atlas stores there. The picture on the screen stays the same, but neighboring crowns cut each other along their shapes, as their meshes do. A card under 40 pixels tall draws as one flat quad, where such cuts hardly show.
+
+Where `EngineCapabilities.vertexTextures` is false, as on Adreno's WebGPU driver, every card draws as one flat quad from `cards-flat.wgsl`. That driver loses the device compiling a vertex stage that reads a texture, so this path has no relief.
 
 The batch draws as any batch does, on WebGPU and WebGL2.
 
 The card cuts out at its outline, which the surface atlas stores as distances. A far card reads the atlases' mipmaps, down to the level where a view is 32 pixels a side. Smaller levels would thin the crown, so a card less than about 32 pixels tall reads several texels a pixel. On a preset with MSAA, the card's material fades that cut with `alphaToCoverage: 'centered'` ([Alpha to coverage](materials.md#alpha-to-coverage)). The fade covers the share of each pixel that the cut keeps, so a card keeps its crown's cover as it shrinks.
 
-The package's [cards.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/cards.wgsl) draws them, and [batch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/batch.ts) makes the batch.
+The package's [cards.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/cards.wgsl) draws them, or [cards-flat.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/cards-flat.wgsl) where the GPU cannot read a texture in its vertex stage. [batch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/batch.ts) makes the batch.
 
 <details>
 <summary>Technical details: why the cards draw both faces</summary>
@@ -76,7 +78,8 @@ A card with no `depth`, and one with `alphaMode: 'blend'`, is one quad at every 
 import { createImpostors, loadImpostorAtlas } from '@null3d/impostors';
 import { defineSketch } from '@null3d/engine';
 
-export default defineSketch(async ({ scene, materials, geometry, assets }) => {
+export default defineSketch(async (ctx) => {
+  const { scene, assets } = ctx;
   const camera = scene.createPerspectiveCamera({ position: [0, 8, 30], target: [0, 3, 0] });
   scene.setActiveCamera(camera);
 
@@ -89,10 +92,7 @@ export default defineSketch(async ({ scene, materials, geometry, assets }) => {
     positions.set([(i % 100) * 2 - 100, 0, Math.floor(i / 100) * 2 - 100], i * 3);
     turns[i] = (i % 8) * 0.25;
   }
-  const trees = createImpostors(
-    { scene, materials, geometry },
-    { ...pine, positions, turn: turns, alphaMode: 'mask' },
-  );
+  const trees = createImpostors(ctx, { ...pine, positions, turn: turns, alphaMode: 'mask' });
 });
 ```
 
@@ -408,10 +408,9 @@ const bake = bakeImpostorAtlas({
 });
 const color = textures.fromData({ ...bake.color, colorSpace: 'srgb', wrap: 'clamp', mipmaps: true });
 const surface = textures.fromData({ ...bake.surface, colorSpace: 'linear', wrap: 'clamp', mipmaps: true });
-// Stand the copies with the bake's own figures:
-// createImpostors(ctx, { color, surface, atlas: bake.atlas, positions, size: bake.size,
-//   room: bake.room, depth: bake.depth, offset: bake.offset, roughness: bake.roughness,
-//   leafLight: bake.leafLight })
+// Pass the bake's own figures to createImpostors, with the sketch's context: atlas: bake.atlas,
+// size: bake.size, room: bake.room, depth: bake.depth, offset: bake.offset, roughness:
+// bake.roughness and leafLight: bake.leafLight.
 ```
 
 ## Hand the near meshes over to the cards
@@ -476,7 +475,7 @@ The merged arrays carry `levels: 'pieces'`, because a cell already draws each co
 
 ## Costs and limits
 
-- A far card is one quad, and a card of 40 pixels or more is a sheet of 128 triangles whose 81 corners read the surface atlas three times each. Its material blends the three nearest views at each pixel, or one with `setViews(1)`.
+- A far card is one quad. Where the GPU reads textures in its vertex stage, a card of 40 pixels or more is a sheet of 128 triangles whose 81 corners read the surface atlas three times each. Its material blends the three nearest views at each pixel, or one with `setViews(1)`.
 - A static batch needs no per-frame call. The material reads the eye from the frame's camera, so a camera that moves changes every card's picture with nothing written on the CPU.
 - A caster-only batch draws only in the light's pass, so it pays nothing in the camera's view.
 - Each object takes two atlases of `columns × texels` by `rows × texels` pixels, at four bytes a texel, and a third more for their mipmaps. The atlases grow with the square of the texels. The bake of an Island plant's full mesh at the Island's grid, at four samples a side, takes about one to three and a half seconds. Of that, matching the card's cover takes about 0.02 seconds for 25 views at 128 texels, and 0.05 for 49. It grows with the number of views: about 0.11 seconds for 100 views at 128 texels, and 0.27 for 256 at 64. These are the times of a repeated bake. A page's first bake takes longer, because the browser has not optimized the code yet: about 0.07 seconds for 25 views and 0.14 for 49. A page that bakes while it loads can notice the larger grids, so bake those ahead of time.

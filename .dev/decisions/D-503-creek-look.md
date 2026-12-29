@@ -29,7 +29,9 @@ The goal picture for the Creek is `creek/concept.png`. Which parts of the scene 
 | Soft-edge detail over the reference, far sea and towers, and opening | 1.69 and 1.60, and 1.04 and 1.04; limits 1.8 and 1.5 | The same run |
 | Moving clouds, soft-edge detail over the held cloud | 1.035 to 1.108 on WebGPU and 1.005 to 1.113 on WebGL2; limit 1.3. The clouds move 1.64 levels from 10 to 12 s | The same run, with the frame and the scene held at time 1 |
 
-How the data was produced: the figures are from the runs that the named records and notes describe. The ground-cover and bounce figures ran at High on WebGPU. The cloud grain runs in the Creek cloud spec at High on both GPU paths.
+Note: `creek-cloud-grain.spec.ts` was removed with the showcase picture tests. The cloud grain rows above keep its measurements as the record of the decision.
+
+How the data was produced: the figures are from the runs that the named records and notes describe. The ground-cover and bounce figures ran at High on WebGPU. The cloud grain ran in the Creek cloud spec at High on both GPU paths.
 
 ## Look
 
@@ -65,7 +67,7 @@ Each hour has its own light. Morning opens under heavy cloud, and midday opens t
 
 ## Consequences
 
-- The scene lives in `examples/showcase/creek/`. Its tests hold the land, cliff, stones, water lips, plants, leaves, light, lens, route and air. Browser specs `creek-*.spec.ts` hold the moving scenes, sky, horizon and cloud grain.
+- The scene lives in `examples/showcase/creek/`. Its tests hold the land, cliff, stones, water lips, plants, leaves, light, lens, route and air. Browser specs `creek-*.spec.ts` hold the moving scenes, sky and horizon. The cloud grain spec was removed with the showcase picture tests.
 - `tools/samples/blender/creek.py` and `creek_tripo.py` build the models, and the sample content pins their files and the surface scans. The model scripts and the sample files are reviewed like code.
 - `.dev/examples.md` describes the garden, its parts and its rules. The picture references of the Creek are drawn again for the new look.
 - [D-473](D-473-creek-ground-cover-blend.md), [D-507](D-507-live-bounce-light.md), [D-511](D-511-local-exposure.md), [D-513](D-513-cloud-shadows.md), [D-515](D-515-sky-light-under-clouds.md) and [D-517](D-517-settling-leaves.md) hold the figures of the shared techniques. `.dev/implementation-notes.md` holds the cloud grain, wall fade and low-sun cloud notes.

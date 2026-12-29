@@ -4305,7 +4305,6 @@ const SLOW_PAGE_SECONDS: readonly (readonly [RegExp, number])[] = [
 	[/^shaders-cover-/, 45],
 	[/^shaders-/, 120],
 	[/^image-compare-battle-(null3d|threejs)-webgl2$/, 25],
-	[/^image-demo-creek-webgl2-/, 22],
 	[/restarts/, 20],
 ];
 

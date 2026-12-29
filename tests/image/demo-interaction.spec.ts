@@ -35,8 +35,8 @@ const FIRST_FRAME_MS = 300_000;
 /**
  * How long a key's change of the blend may take to show in the canvas. A switch costs the page work
  * and a frame read costs the frame loop a whole frame, so on a software GPU one read can take many
- * seconds and a few of them fill a minute before the change is in a frame. The showcase HUD tests
- * allow their switches three minutes for the same reason.
+ * seconds and a few of them fill a minute before the change is in a frame. The wait gives a slow
+ * software GPU room for a few such reads.
  */
 const CHANGE_MS = 180_000;
 

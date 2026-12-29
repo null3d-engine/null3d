@@ -26,6 +26,8 @@ bench/research/group-culling/results/medium-occlusion-desert-bistro.json
 
 bench/research/group-culling/results/medium-occlusion-island.json
 
+The Island rows are a historical record. Their page, `tests/pages/island-view.html`, was removed from the repository, so they cannot be measured again.
+
 | Page | Mode | Valid rounds | GPU ms, median | Spread (min-max) | Main pass | Shadows | Occluders | Compute | Triangles (M) | Hidden objects | Path | Load | Interval ms | vs off |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | tests/pages/island-view.html | off | 3 of 3 | 6.71 | 6.28-6.82 | 3.72 | 1.56 | - | 0.10 | 3.883 | - | forced | 5.0-6.9 | 4.77 |  |
