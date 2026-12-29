@@ -1,9 +1,9 @@
-// The soft edges of the sun's shadow on the thread that draws. A light with an angular size asks
-// for them, with a name that the sketch sends among the features to preload. The shaders of the
-// scene's materials hold no code for them: `sun-joiner.ts` puts it in, as text, with the shader
-// file that holds it. Both load the first time a light asks. Each backend has a `SunJoin`, passes
-// it every shader that it picks for a pipeline, and swaps the pipelines that it built before the
-// code arrived.
+// The soft edges of shadows on the thread that draws. A sun or a spot or point light with an
+// angular size asks for them, with a name that the sketch sends among the features to preload. The
+// shaders of the scene's materials hold no code for them: `sun-joiner.ts` puts it in, as text, with
+// the shader file that holds it. Both load the first time a light asks. Each backend has a
+// `SunJoin`, passes it every shader that it picks for a pipeline, and swaps the pipelines that it
+// built before the code arrived.
 
 import {
 	PERMUTATION_CASTER,
@@ -25,8 +25,17 @@ export type SunJoinLoader = () => Promise<
 /** The wait after each failed try to load the code, in milliseconds. The last try has none. */
 const RETRY_WAITS: readonly (number | undefined)[] = [250, 500, undefined];
 
-/** The function in every shader that reads the sun's shadow, on both GPU paths. */
+/** The functions in every shader that reads the sun's shadow or a lamp's, on both GPU paths. */
 const READS_SUN = ' sun_shadow_unmixed(';
+const READS_LOCAL = ' light_shadow(';
+
+/** The soft-edge functions themselves, which a shader already compiled with them holds. */
+const HAS_SOFT = /\b(?:sun_soft_|lamp_soft_)\w*\(/;
+
+/** True for a shader that a join gives soft edges: it reads a sun's shadow or a lamp's. */
+function readsShadows(source: string): boolean {
+	return (source.includes(READS_SUN) || source.includes(READS_LOCAL)) && !HAS_SOFT.test(source);
+}
 
 /** True for a build that shades a surface that receives shadows. */
 export function readsSun(permutation: number): boolean {
@@ -41,9 +50,9 @@ export function cloudsOnly(permutation: number, stateFlags: number): boolean {
 
 /** What the console says before why a pipeline could not take the soft edges. */
 export const SOFT_REFUSED =
-	'null3D could not build a material with soft sun shadows on this GPU, so its objects keep the hard edges';
+	'null3D could not build a material with soft shadow edges on this GPU, so its objects keep the hard edges';
 
-/** A backend's soft edges of the sun's shadow: whether a light asked for them, and their shaders. */
+/** A backend's soft edges of shadows: whether a light asked for them, and their shaders. */
 export class SunJoin {
 	private joiner: SunJoiner | undefined;
 	private loading = false;
@@ -104,11 +113,11 @@ export class SunJoin {
 	}
 
 	/**
-	 * `shader` with soft edges, or itself when it reads no sun shadow or no light asked for them. With
+	 * `shader` with soft edges, or itself when it reads no shadow or no light asked for them. With
 	 * `clouds`, it reads the shadows of the sky's clouds alone.
 	 */
 	wgsl(shader: WgslShader, clouds = false): WgslShader {
-		if (!shader.source.includes(READS_SUN)) return shader;
+		if (!readsShadows(shader.source)) return shader;
 		const soft = this.joined(shader, (joiner) => ({
 			...shader,
 			source: joiner.join(shader.source),
@@ -120,7 +129,7 @@ export class SunJoin {
 
 	/** `program` with soft edges, as `wgsl` gives them to a shader. */
 	glsl(program: GlslProgram, clouds = false): GlslProgram {
-		if (!program.fragment.source.includes(READS_SUN)) return program;
+		if (!readsShadows(program.fragment.source)) return program;
 		const soft = this.joined(program, (joiner) => ({
 			...program,
 			fragment: joiner.joinStage(program.fragment),
@@ -179,7 +188,7 @@ export class SunJoin {
 				this.news = true;
 				break;
 			} catch (reason) {
-				if (wait === undefined) this.warn(loadError('the shaders of soft sun shadows', reason));
+				if (wait === undefined) this.warn(loadError('the shaders of soft shadow edges', reason));
 				else await new Promise((resolve) => setTimeout(resolve, wait));
 			}
 		}
@@ -191,7 +200,7 @@ export class SunJoin {
 		if (this.told) return;
 		this.told = true;
 		console.warn(
-			`null3D: the sun's shadows keep edges of a fixed width: ${error instanceof Error ? error.message : String(error)}`,
+			`null3D: the shadows keep edges of a fixed width: ${error instanceof Error ? error.message : String(error)}`,
 		);
 	}
 }

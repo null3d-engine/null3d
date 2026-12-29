@@ -239,7 +239,7 @@ The `distance` default is `'auto'`. The engine follows the farthest surface that
 
 Pass a number to fix it, as a port of a scene with its own shadow distance does. See [Shadows](../concepts/shadows.md#settings).
 
-Spot and point lights cast shadows with `castShadows` too. Their `shadow` option and `setShadow` take the biases and `intensity` alone:
+Spot and point lights cast shadows with `castShadows` too. Their `shadow` option and `setShadow` take the biases, `intensity` and `angularSize`:
 
 ```ts
 const lamp = scene.createSpotLight({
@@ -248,9 +248,11 @@ const lamp = scene.createSpotLight({
   range: 15,
   intensity: 80,
   castShadows: true,
-  shadow: { bias: 0.02 },
+  shadow: { bias: 0.02, angularSize: 0.06 },
 });
 ```
+
+`angularSize` on a spot or point light is the angle in radians across its glowing part, from 0 to 0.2, as seen from a surface it lights; 0, the default, keeps the fixed filter. A 0.2 m globe 3 m away is about 0.067 rad. Above 0 each shadow edge widens with the gap to the caster, and the quality setting `softShadowSamples` sets the taps, with 0 on Low keeping the fixed filter. [Shadows](../concepts/shadows.md#soft-edges-that-follow-the-distance) gives the limits and the look.
 
 Point lights cast them where the quality preset's `pointLightShadows` is on, as on High and Ultra.
 

@@ -57,6 +57,7 @@ export function createSea(
 	ctx: SketchContext,
 	camera: PerspectiveCamera,
 	withState = true,
+	withShore = true,
 ): { update(): void; state?: WaterState } {
 	const detail = OCEAN_DETAIL[ctx.quality.preset];
 	const ocean = createOcean(ctx, {
@@ -88,10 +89,12 @@ export function createSea(
 		}),
 		// The bay's beach: the swell slows and breaks as the bed rises, and the wash follows it up
 		// the sand. The depth is the ground's height under the sea's own level.
-		shore: {
-			...SHORE,
-			depthAt: (x, z) => SEA_LEVEL - groundHeight(x, z),
-		},
+		...(withShore && {
+			shore: {
+				...SHORE,
+				depthAt: (x, z) => SEA_LEVEL - groundHeight(x, z),
+			},
+		}),
 		material: {
 			color: '#ffffff',
 			attenuationColor: '#38b9e4',

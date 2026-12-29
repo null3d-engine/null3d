@@ -109,12 +109,15 @@ export function createCreekStage(
 	gardenShafts = false,
 	/** The time that a measurement holds the sky's clouds at. */
 	cloudClock?: number,
+	/** False gives the fog the hour's one color of the air, for a cost run. */
+	skyFog = true,
 ): Stage {
 	ctx.post.set({ toneMapping: TONE_CURVE });
 	const volumetric = shaftsOf(gardenShafts);
 	return createMoods(ctx, sun, sky, room, {
 		...STAGE,
 		backgroundFog,
+		skyFog,
 		volumetric,
 		...(cloudClock !== undefined && { cloudClock }),
 		// The sky of an autumn night at the creek's latitude.

@@ -22,8 +22,10 @@ import { type SunJoiner, sunJoiner } from '../../packages/engine/src/gpu/sun-joi
 const JOIN_MODULE = /^shaders-sun-join-(wgsl|glsl)\.ts$/;
 /** Every other module of builds. */
 const MODULE = /^shaders-.*\.(ts|js)$/;
-/** A read of the sun's shadow. */
-const READS_SUN = /\bsun_shadow\w*\(/;
+/** A read of the sun's shadow or a lamp's. */
+const READS_SUN = /\b(?:sun_shadow|light_shadow)\w*\(/;
+/** A call of the soft-edge functions themselves, which a shader compiled with them already holds. */
+const HAS_SOFT = /\b(?:sun_soft_|lamp_soft_)\w*\(/;
 /** The start of the names that only the soft edges have. */
 const OWN_NAME = /\b(?:sun_soft_|SunSoft|SUN_SOFT_)\w*/;
 /** The builds that ship them: the volumetric fog's under clouds, which no join reaches. */
@@ -65,6 +67,8 @@ function joinBelow(
 	const own = !OF_CLOUDS.test(path) && OWN_NAME.exec(source);
 	if (own) faults.push(`${path} ships ${own[0]}, which only the soft edges may hold`);
 	if (!READS_SUN.test(source)) return 0;
+	// A build that already holds the soft-edge functions (the cloud fog's own build) needs no join.
+	if (HAS_SOFT.test(source)) return 1;
 	try {
 		const problems = textures
 			? (() => {
@@ -93,7 +97,7 @@ export async function checkSunJoin(
 	const joined = joinBelow(await import(join(folder, name)), name, joiners, faults);
 	if (faults.length > 0)
 		throw new Error(
-			`${faults.length} built shaders cannot take the soft edges of the sun's shadow. The join finds functions of lib/shadows.wgsl by name, so a renamed or changed function there must keep its SUN_JOIN form in step with the plain one:\n${faults.slice(0, 5).join('\n')}`,
+			`${faults.length} built shaders cannot take the soft edges of shadows. The join finds functions of lib/shadows.wgsl by name, so a renamed or changed function there must keep its SUN_JOIN form in step with the plain one:\n${faults.slice(0, 5).join('\n')}`,
 		);
 	return joined;
 }

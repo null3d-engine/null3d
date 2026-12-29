@@ -170,6 +170,7 @@ const brick = materials.standard({
 | `bumpMap` | Standard | R, linear | Bends normals by the change of its heights, scaled by `bumpScale`. See [Relief](#relief) |
 | `displacementMap` | Standard | R, linear | Moves each vertex along its normal, by `displacementScale` and `displacementBias`. See [Relief](#relief) |
 | `aoMap` | Standard | R, linear | Darkens the ambient light by `aoMapIntensity`, and [direct light in cracks](#cracks-in-direct-light) by `aoMapDirectIntensity` |
+| `surfaceMasks` | Standard | RGBA, linear | Its texture fills the occlusion map slot with curvature, porosity and lowness beside occlusion, and runs the moss, dirt, rust and wear rules. See [Surface masks](#surface-masks) |
 | `emissiveMap` | Standard | RGB, sRGB | Multiplies `emissive` times `emissiveIntensity` |
 | `lightMap` | Standard | RGB | Adds baked light to the ambient light, times `lightMapIntensity` |
 | `lightMapDirection` | Standard with `lightMap` | RGB, linear | The light map's own texture, whose second mip level holds each texel's light direction. It bends the light with the normal |
@@ -267,6 +268,45 @@ Each light is multiplied by `mix(1, crack, aoMapDirectIntensity)`, where `crack`
 Light that passes through a surface from behind takes no such shade.
 
 </details>
+
+## Surface masks
+
+Moss, dirt, rust and pale worn edges can come from rules over one shared mask map instead of painted layers. The map holds four channels:
+
+| Channel | Meaning |
+| --- | --- |
+| Red | Ambient occlusion. It shades light as `aoMap` does |
+| Green | Signed curvature: 0.5 is flat, above 0.5 is a convex edge and below 0.5 is a cavity |
+| Blue | Porosity, from 0 for a sealed surface to 1 for a porous one |
+| Alpha | Lowness, from 0 at the top of the model to 1 at its bottom |
+
+Bake the map from a glTF model with [`assets masks`](../cli/null3d.md#assets-masks):
+
+```sh
+bunx @null3d/cli assets masks models/wall.glb public/masks/wall
+```
+
+It writes one PNG for each material and a manifest beside them. Load a PNG with `colorSpace: 'linear'` and give it to a standard material:
+
+```ts
+const masks = await assets.loadTexture('/masks/wall_material_0_masks.png', { colorSpace: 'linear' });
+const wall = materials.standard({
+  map: color,
+  normalMap: normals,
+  surfaceMasks: { texture: masks, moss: 0.6, dirt: 0.5, rust: 0.4, wear: 0.7 },
+});
+```
+
+`moss`, `dirt`, `rust` and `wear` are shares from 0 to 1, with the defaults shown above. The rules layer dirt first, then rust, moss and wear. Each changes the surface before the engine lights it, in world space, so WebGPU, compatibility mode and WebGL2 draw the same layers:
+
+- Dirt gathers low and in cavities. It darkens and warms the base color and raises the roughness.
+- Rust runs down porous vertical faces in streaks, in a red-brown tone with a high roughness. It starts above a porosity of 0.22 and is full from 0.75, so a mask with less porosity shows none.
+- Moss gathers on top faces in patches set by noise, and more where occlusion is low. It takes the color toward moss green, raises the roughness and cuts the metalness and occlusion.
+- Wear lightens convex edges and lowers their roughness.
+
+The mask fills the occlusion map slot. Its red channel is the material's occlusion, and the other three channels carry curvature, porosity and lowness. A material therefore takes `aoMap` or `surfaceMasks`, never both: it throws [E1217](../errors/E1217.md) for both. The mask samples the coordinates that its texture's `uvSet` names, as `aoMap` does; load it with `uvSet: 1` when the model was baked with `--uv 1`. The mask takes no new texture unit, sampler or binding, because it shares the occlusion map's place. On a material with [`hexTiling`](#hiding-a-repeating-map) the mask reads once, in place, while the other maps turn: the bake fits one model's own shape. A material without `surfaceMasks` samples and runs nothing of the rules.
+
+Change the amounts at run time with `material.setSurfaceMasks({ moss, dirt, rust, wear })`. Omitted fields keep their amounts. `material.setSurfaceMasks(false)` turns the rules off while the mask's red channel keeps shading occlusion; give amounts again to turn them on. A development build throws E1217 for a material created without `surfaceMasks`, and `setMaps` refuses `aoMap` on a masked material. An amount outside 0 to 1 throws [E1108](../errors/E1108.md).
 
 ## Texture coordinate transform
 
@@ -387,6 +427,7 @@ These options are fixed when you create the material. Most of them choose the ma
 | `contactShadows` | Standard | true | Takes the main directional light's contact shadows. With `false`, the surface takes none and keeps the shadow map's shadows. Use it on grass, leaf cards and other thin surfaces that crowd together or sway, where contact shadows make them dark and grainy and flicker as they move. [Shadows](../concepts/shadows.md#grass-and-other-thin-surfaces) explains why |
 | `wireframe` | Both | false | Draws the edges of each triangle as lines one pixel wide, with the material's own shading. See [Wireframe](#wireframe) |
 | `parallax` | Standard | false | With a `displacementMap`, adds parallax occlusion mapping. See [Relief](#relief) |
+| `surfaceMasks` | Standard | None | Given at all, fills the occlusion map slot with the mask texture and runs the moss, dirt, rust and wear rules; `setSurfaceMasks` changes the amounts or turns them off. See [Surface masks](#surface-masks) |
 | `name` | All | `material <n>` | The material's name, which `material.name` gives and the lighting report shows. See [Material names](#material-names) |
 | `sceneInputs` | Custom | None | The scene inputs that the material's WGSL reads, which fix its shader. `['sceneDepth']` binds the copy of the opaque scene's depth. See [The scene behind a surface](#the-scene-behind-a-surface) |
 
@@ -666,8 +707,38 @@ It ignores the light map, the reflection probes, the light through the surface, 
 | `aoMap`, `aoMapIntensity`, `aoMapDirectIntensity`, `emissive`, `emissiveMap`, `emissiveIntensity` | Occlusion and light of the decal's own, such as glowing paint |
 | `angleFade` | The angles from the decal's direction at which it starts to fade and past which it shows nothing, in radians. Two angles from 0 to π, the first no larger than the second. The default, 60 and 80 degrees, keeps a decal on the ground from smearing up a wall |
 | `edgeFade` | The share of the box's depth, from 0 to 1, over which the decal fades toward each end along z. The default is 0.2 |
+| `mode` | How the decal changes the surface under it. The default, `'replace'`, draws its own material over the surface. `'multiply'`, `'gloss'` and `'stain'` change the surface instead ([Decals that change the surface](#decals-that-change-the-surface)). It is fixed when the material is created |
 
-A batch of boxes with one decal material draws in one draw. With `colors: true`, each row's color tints its decal, and the row's alpha fades it, as for bullet holes that fade with time.
+A batch of boxes with one decal material draws in one draw (two for `stain`). With `colors: true`, each row's color tints its decal, and the row's alpha fades it, as for bullet holes that fade with time.
+
+### Decals that change the surface
+
+A decal with `mode` `'multiply'`, `'gloss'` or `'stain'` changes the surface under its box instead of covering it. The surface keeps its own color, texture, light and shadows, so a stain sinks into a wall instead of hiding it.
+
+```ts
+const box = geometry.box();
+const down: Quat = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+// ripples and dirtMask are textures from your project.
+// Dark oil that sinks into the floor and adds a smooth sheen: the box draws twice.
+const stain = materials.decal({ mode: 'stain', color: '#5a4028', roughness: 0.2 });
+scene.createMesh({ mesh: box, material: stain, position: [1, 0, 0], rotation: down, scale: [1.8, 1.4, 0.4] });
+// A wet smear that adds only its gloss film over a wall.
+const smear = materials.decal({ mode: 'gloss', roughness: 0.15, normalMap: ripples, opacity: 0.7 });
+scene.createMesh({ mesh: box, material: smear, position: [0, 1.2, -1], scale: [1.2, 1.6, 0.4] });
+// Dirt that darkens the floor without adding gloss.
+const dirt = materials.decal({ mode: 'multiply', color: '#7a6a58', map: dirtMask });
+scene.createMesh({ mesh: box, material: dirt, position: [-1, 0, 0], rotation: down, scale: [2, 2, 0.4] });
+```
+
+| Mode | What it changes | Values it uses |
+| --- | --- | --- |
+| `'multiply'` | Multiplies the lit surface by the decal's color and base color map, unlit. The surface's texture, light, shadows and reflections stay, darkened or tinted. The tint grows weaker with the fog and the sky's haze over the surface | `color`, `map`, `opacity` and the row's color and alpha; `angleFade` and `edgeFade` |
+| `'gloss'` | Adds only the decal's specular reflection over the surface, as a smooth dielectric film. The surface keeps its color and texture, and its own gloss stays under the film | `roughness`, `metalnessRoughnessMap`, `normalMap`, `normalScale`, `specularIntensity`, `specularColor`, `specularIntensityMap`, `specularColorMap`, `ior`, `aoMap`, `aoMapIntensity`, `aoMapDirectIntensity`, `envIntensity`, the alpha of `map`, `opacity` and the row's alpha; `angleFade` and `edgeFade` |
+| `'stain'` | Does both: darkens the surface as `'multiply'` does, then adds the `'gloss'` film over it, in two draws of the box | The values of both modes |
+
+A gloss decal is a film over the surface, not a change to the surface's own roughness: the surface's own highlight stays under the film, as a wet layer lies over it. The film reflects the scene's lights, the environment and the screen, as far as the fog and the sky's haze let the light through. It takes no reflection probes, as the surface below it reflects them already. A decal cannot tilt the surface's normal or light it again, since it draws after the lighting with the scene's depth and color alone. Use a [surface function](../shaders/surface-functions.md) or the material's own normal map for that.
+
+On the HDR color path, both blends work in linear light. On the 8-bit path, the tint multiplies the display color, and the gloss is tone mapped on its own before it adds. The scene's color under a decal holds the light of the fog too, so the tint's share in fog is an estimate: it is exact without fog, and right where the fog is as bright as the surface. A stain draws its box twice, so it costs two decal draws for that box.
 
 ### Objects that show no decals
 
@@ -686,7 +757,7 @@ Such objects draw a second time after the decals, over their own pixels. That co
 After the camera's view draws its opaque objects, the decals draw in a pass of their own. For each pixel of its box, a decal reads the scene's depth there and finds the surface that the pixel shows. It lights its own material at that surface, with the scene's lights, shadows, ambient occlusion, environment and fog. Then it covers the surface as far as its alpha says.
 
 - Decals mark opaque surfaces only. Blended surfaces and surfaces that let light through draw after the decals.
-- A decal covers the surface below it with its own color. It cannot only darken or smooth the surface and keep the surface's own map. So give a puddle a dark color and a low roughness of its own.
+- A `'replace'` decal covers the surface below it with its own color. A `'multiply'`, `'gloss'` or `'stain'` decal changes the surface instead and keeps its own map ([Decals that change the surface](#decals-that-change-the-surface)).
 - Under a decal, the surface's normal comes from the scene's depth. A curved mesh of few triangles shows its flat faces there.
 - Decals of one render order draw in the order you made them. `setRenderOrder` puts one decal over another.
 - Only the camera's view shows decals. [Scene passes](render.md#scene-passes) and [reflection passes](render.md#reflection-passes) show none.
@@ -697,7 +768,7 @@ Nothing runs until the first decal material. To load its shaders before the firs
 <details>
 <summary>Technical details: what decals cost</summary>
 
-Then each frame culls the decals on the engine's workers and draws them in one render pass, with one draw for each run of decals that share their maps. Each pixel that a decal covers reads five depths and lights the surface once more.
+Then each frame culls the decals on the engine's workers and draws them in one render pass, with one draw for each run of decals that share their maps. Each pixel that a decal covers reads five depths and lights the surface once more. A stain draws its pixels twice, once to tint and once to add its gloss.
 
 </details>
 

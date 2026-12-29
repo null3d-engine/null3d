@@ -24,13 +24,19 @@ import { sunJoiner } from './sun-joiner';
 const FOLDER = join(import.meta.dirname, '../generated');
 const joiners = await joinersOf(FOLDER);
 
-/** The smallest built module of a kind that reads the sun's shadow, found from the files' text. */
+/** True for the text of a surface's shader, which reads the shadows of the sun and of lamps. */
+const shadesSurface = (text: string) =>
+	[' sun_shadow_unmixed(', ' light_shadow(', ' light_surface('].every((name) =>
+		text.includes(name),
+	);
+
+/** The smallest built module of a kind that shades a surface with shadows, found from the files' text. */
 function sampleOf(kind: 'wgsl' | 'glsl'): string {
 	const sizeOf = (name: string) => statSync(join(FOLDER, name)).size;
 	const sample = builtModules(FOLDER)
 		.filter((name) => name.includes(kind))
 		.sort((a, b) => sizeOf(a) - sizeOf(b))
-		.find((name) => readFileSync(join(FOLDER, name), 'utf8').includes(' sun_shadow_unmixed('));
+		.find((name) => shadesSurface(readFileSync(join(FOLDER, name), 'utf8')));
 	if (!sample) throw new Error(`no built ${kind} module receives shadows`);
 	return sample;
 }
@@ -43,14 +49,56 @@ async function buildsOf(name: string): Promise<ShaderVariants[string][]> {
 	};
 	return Object.values(SHADERS).flatMap((builds) => Object.values(builds));
 }
-/** A built WGSL that reads the sun's shadow. */
-const LIT = (await buildsOf(SAMPLES[0])).find((build) =>
-	build.wgsl?.source.includes('fn sun_shadow_unmixed('),
-)?.wgsl as WgslShader;
+/** A built WGSL that does. */
+const LIT = (await buildsOf(SAMPLES[0])).find((build) => shadesSurface(build.wgsl?.source ?? ''))
+	?.wgsl as WgslShader;
 /** A built GLSL program that does. */
 const LIT_GLSL = (await buildsOf(SAMPLES[1]))
 	.flatMap((build) => Object.values(build.glsl ?? {}))
-	.find((program) => program.fragment.source.includes(' sun_shadow_unmixed(')) as GlslProgram;
+	.find((program) => shadesSurface(program.fragment.source)) as GlslProgram;
+
+/** The smallest built build of `kind` that reads both the sun's shadow and a lamp's. */
+async function lampHost(kind: 'wgsl' | 'glsl'): Promise<ShaderVariants[string]> {
+	const textOf = (build: ShaderVariants[string]) =>
+		kind === 'wgsl'
+			? [build.wgsl?.source ?? '']
+			: Object.values(build.glsl ?? {}).map((program) => program.fragment.source);
+	const files = builtModules(FOLDER)
+		.filter((name) => name.includes(kind))
+		.sort((a, b) => statSync(join(FOLDER, a)).size - statSync(join(FOLDER, b)).size);
+	for (const name of files) {
+		const text = readFileSync(join(FOLDER, name), 'utf8');
+		if (!text.includes('light_shadow(')) continue;
+		for (const build of Object.values(await buildsOf(name)))
+			if (
+				textOf(build).some(
+					(source) => / light_shadow\(/.test(source) && source.includes(' sun_shadow_unmixed('),
+				)
+			)
+				return build;
+	}
+	throw new Error(`no built ${kind} module receives both sun and lamp shadows`);
+}
+
+/** The smallest built build of `kind` that reads a lamp's shadow and not the sun's. */
+async function lampOnlyHost(kind: 'wgsl' | 'glsl'): Promise<ShaderVariants[string]> {
+	const textOf = (build: ShaderVariants[string]) =>
+		kind === 'wgsl'
+			? [build.wgsl?.source ?? '']
+			: Object.values(build.glsl ?? {}).map((program) => program.fragment.source);
+	const files = builtModules(FOLDER)
+		.filter((name) => name.includes(kind))
+		.sort((a, b) => statSync(join(FOLDER, a)).size - statSync(join(FOLDER, b)).size);
+	for (const name of files) {
+		const text = readFileSync(join(FOLDER, name), 'utf8');
+		if (!text.includes(' light_shadow(')) continue;
+		for (const build of Object.values(await buildsOf(name)))
+			for (const source of textOf(build))
+				if (/ light_shadow\(/.test(source) && !source.includes(' sun_shadow_unmixed('))
+					return build;
+	}
+	throw new Error(`no built ${kind} module receives a lamp's shadow alone`);
+}
 
 /** The text of the function `name` in a built shader. */
 function functionOf(source: string, name: string): string {
@@ -75,13 +123,19 @@ describe('the soft edges in the built shaders', () => {
 		const end = LIT.source.indexOf('\n}', settings);
 		expect(joined.startsWith(LIT.source.slice(0, settings))).toBe(true);
 		expect(joined).toContain(LIT.source.slice(settings, end));
-		expect(joined).toContain(LIT.source.slice(end, LIT.source.indexOf('fn sun_shadow_unmixed(')));
+		// The read of the atlas is the first function that a join replaces.
+		const block = functionOf(LIT.source, 'tile_block');
+		const past = LIT.source.indexOf(block) + block.length;
+		expect(joined).toContain(LIT.source.slice(end, LIT.source.indexOf(block)));
+		expect(joined).toContain(LIT.source.slice(past, LIT.source.indexOf('fn sun_shadow_unmixed(')));
 		expect(joined.split('fn sun_shadow_unmixed(').length).toBe(2);
 		expect(joined).toContain('fn sun_soft_fixed(');
-		const own = functionOf(LIT.source, 'sun_shadow');
-		const after = LIT.source.slice(LIT.source.indexOf(own) + own.length);
-		expect(joined.endsWith(after)).toBe(true);
 		expect(functionOf(joined, 'sun_shadow')).toContain('sun_soft_clouds(');
+		// The join also replaces the lamp lookup, which follows the sun's lookup in the shader.
+		const local = functionOf(LIT.source, 'light_shadow');
+		const after = LIT.source.slice(LIT.source.indexOf(local) + local.length);
+		expect(joined.endsWith(after)).toBe(true);
+		expect(functionOf(joined, 'light_shadow')).toContain('lamp_soft_shadow(');
 	});
 
 	test('refuse a shader without the lookup, with another one, or with a name of theirs', () => {
@@ -98,6 +152,16 @@ describe('the soft edges in the built shaders', () => {
 		expect(refusal(`${LIT.source}\nfn sun_soft_disc() {\n}\n`)).toThrow(
 			'it already declares sun_soft_disc',
 		);
+		expect(refusal(`struct SunLand {\n    other: vec4<f32>,\n}\n\n${LIT.source}`)).toThrow(
+			'it already declares another SunLand',
+		);
+	});
+
+	test("keep the height map's struct that the fog's light already holds", () => {
+		const struct = /^struct SunLand \{[^}]*\}/m.exec(joiners.wgsl.join(LIT.source))?.[0] ?? '';
+		expect(struct).not.toBe('');
+		const joined = joiners.wgsl.join(`${struct}\n\n${LIT.source}`);
+		expect(joined.split(struct)).toHaveLength(2);
 	});
 });
 
@@ -210,6 +274,73 @@ describe('the debug views that draw shadows', () => {
 		} finally {
 			rmSync(folder, { recursive: true, force: true });
 		}
+	});
+});
+
+describe('the soft edge of a point or spot lamp', () => {
+	test('joins the lamp shadow lookup and its own helpers', async () => {
+		const wgsl = (await lampHost('wgsl')).wgsl as WgslShader;
+		const joined = joiners.wgsl.join(wgsl.source);
+		expect(joined.match(/fn lamp_soft_shadow\(/g)).toHaveLength(1);
+		expect(functionOf(joined, 'light_shadow')).toContain('lamp_soft_shadow(');
+		const glsl = Object.values((await lampHost('glsl')).glsl ?? {}).find(
+			(program) =>
+				/ light_shadow\(/.test(program.fragment.source) &&
+				program.fragment.source.includes(' sun_shadow_unmixed('),
+		) as GlslProgram;
+		const glslJoined = joiners.glsl.joinStage(glsl.fragment);
+		expect(glslJoined.source).toContain('lamp_soft_shadow(');
+	});
+
+	test('join a shader with a lamp lookup alone with the lamp part and its helpers', async () => {
+		const wgsl = (await lampOnlyHost('wgsl')).wgsl as WgslShader;
+		const joined = joiners.wgsl.join(wgsl.source);
+		expect(joined).toContain('fn lamp_soft_shadow(');
+		expect(joined).toContain('fn lamp_soft_plane(');
+		expect(joined).not.toContain('fn sun_soft_fixed(');
+		expect(functionOf(joined, 'light_shadow')).toContain('lamp_soft_shadow(');
+		const glsl = Object.values((await lampOnlyHost('glsl')).glsl ?? {}).find((program) =>
+			/ light_shadow\(/.test(program.fragment.source),
+		) as GlslProgram;
+		const stage = joiners.glsl.joinStage(glsl.fragment);
+		expect(stage.source).toContain('lamp_soft_shadow(');
+		// The shader reads no sun shadow that a join replaces, so its cascades keep their comparison
+		// sampler. The soft edges fetch the texels of the atlas.
+		expect(stage.source).toContain('uniform highp sampler2DArrayShadow _group_0_binding_4_fs;');
+		expect(stage.source).toContain('uniform highp sampler2DArray _group_0_binding_9_fs;');
+		const map = glsl.fragment.textures.find((texture) => texture.binding === 4);
+		expect(stage.textures).toContainEqual(map as GlslStage['textures'][number]);
+		expect(stage.textures).toContainEqual({
+			name: '_group_0_binding_9_fs',
+			group: 0,
+			binding: 9,
+			sampler: null,
+		});
+	});
+
+	test('stays out of a shader that reads the sun alone', () => {
+		const wgsl = Object.values(DEBUG_WGSL.debug_view)
+			.map((build) => build.wgsl?.source ?? '')
+			.find((source) => source.includes('fn sun_shadow_unmixed(')) as string;
+		expect(wgsl).not.toContain('fn light_shadow(');
+		expect(joiners.wgsl.join(wgsl)).not.toMatch(/lamp_soft_|LAMP_SOFT_|LampSoft/);
+		const glsl = Object.values(DEBUG_GLSL.debug_view)
+			.flatMap((build) => Object.values(build.glsl ?? {}))
+			.find((program) => program.fragment.source.includes(' sun_shadow_unmixed(')) as GlslProgram;
+		const joined = joiners.glsl.joinStage(glsl.fragment);
+		expect(joined.source).not.toMatch(/lamp_soft_|LAMP_SOFT_|LampSoft/);
+		expect(joined.source).not.toContain('sampler2DArrayShadow');
+	});
+
+	test('keeps the comparison sampler of WebGL2 in the shaders that ship', async () => {
+		const glsl = Object.values((await lampHost('glsl')).glsl ?? {}).find((program) =>
+			/ light_shadow\(/.test(program.fragment.source),
+		) as GlslProgram;
+		// One read of the sampler blends four texels, where the soft edges take four fetches.
+		expect(glsl.fragment.source).toContain(
+			'uniform highp sampler2DArrayShadow _group_0_binding_9_fs;',
+		);
+		expect(functionOf(glsl.fragment.source, 'tile_block')).not.toContain('texelFetch');
 	});
 });
 

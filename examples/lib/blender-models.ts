@@ -11,6 +11,7 @@ import {
 	type QuatLike,
 	quat,
 	type SketchContext,
+	type SurfaceMaskOptions,
 	type Texture,
 	vec3,
 } from '@null3d/engine';
@@ -101,6 +102,32 @@ export function tintedPart(
 		normalScale,
 		color: tint,
 		roughness,
+	});
+}
+
+/**
+ * A copy of a part's material that draws the file's maps under a tint and a roughness of its own,
+ * with shared surface masks in place of the occlusion map. Only the color, the roughness and the
+ * masks are overridden.
+ */
+export function maskedPart(
+	materials: SketchContext['materials'],
+	part: Part,
+	color: string,
+	roughness: number,
+	surfaceMasks: SurfaceMaskOptions,
+): Material {
+	return materials.standard({
+		...(part.maps.map && { map: part.maps.map }),
+		...(part.maps.normalMap && { normalMap: part.maps.normalMap }),
+		...(part.maps.metalnessRoughnessMap && {
+			metalnessRoughnessMap: part.maps.metalnessRoughnessMap,
+			metalness: 1,
+		}),
+		normalScale: [1, -1],
+		color,
+		roughness,
+		surfaceMasks,
 	});
 }
 

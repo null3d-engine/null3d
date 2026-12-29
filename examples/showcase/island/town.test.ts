@@ -301,5 +301,9 @@ describe('the tiled surfaces’ hex tiling', () => {
 		expect(changes.at(-1)).toEqual({ hexTiling: false });
 		report?.({ preset: 'medium', governor: { lowest: false } });
 		expect(changes.at(-1)).toEqual({ hexTiling: true });
+		// A cost run leaves it out on every preset.
+		hexByQuality({ quality } as unknown as Pick<SketchContext, 'quality'>, material, false);
+		report?.({ preset: 'ultra', governor: { lowest: false } });
+		expect(changes.at(-1)).toEqual({ hexTiling: false });
 	});
 });

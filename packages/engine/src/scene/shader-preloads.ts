@@ -42,7 +42,7 @@ export class ShaderPreloads {
 	private readonly unusable = new Set<ShaderFeature>();
 	/** The listed features held back while unusable, asked for once they turn usable. */
 	private readonly held = new Set<ShaderFeature>();
-	/** Whether the settings soften the sun's edges, or a light waits for that, or has asked. */
+	/** Whether the settings soften the shadows' edges, or a light waits for that, or has asked. */
 	private softSun: 'usable' | 'unusable' | 'held' | 'asked' = 'usable';
 	/** What decides the passes that the scene's objects bring, once the runner gives it. */
 	private passes: PassFacts | undefined;
@@ -94,7 +94,7 @@ export class ShaderPreloads {
 	}
 
 	/**
-	 * Asks for the soft edges of the sun's shadow, once, for a light with an angular size. It waits
+	 * Asks for the soft edges of shadows, once, for a light with an angular size. It waits
 	 * while the quality settings give every edge a fixed width.
 	 */
 	needSoftSun(): void {
@@ -116,7 +116,7 @@ export class ShaderPreloads {
 		this.send([SUN_JOIN_PRELOAD]);
 	}
 
-	/** Says whether the quality settings soften the sun's shadow edges. */
+	/** Says whether the quality settings soften the shadow edges. */
 	setSoftSunUsable(usable: boolean): void {
 		if (this.softSun === 'asked') return;
 		const held = this.softSun === 'held';

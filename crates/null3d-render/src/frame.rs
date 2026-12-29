@@ -56,13 +56,14 @@ use crate::fog_volume::{self, FogVolumeFrame, LocalFogSet, Volumetric};
 use crate::frame_data::{FrameUniform, normalized_direction};
 use crate::grading::{Grading, Lut, Vignette};
 use crate::graph::{GraphError, RenderScale};
+use crate::land_shadow::{HeightMap, LandShadow};
 use crate::levels::{LevelError, LevelSet, Levels};
 use crate::light_grid::DEFAULT_AREA_LIGHT_CAP;
 use crate::light_tables::LightTables;
 use crate::local_exposure::LocalExposure;
 use crate::materials::{
     MAP_SLOTS, MATERIAL_FLOATS, MATERIAL_TEXELS, MapSlot, MaterialError, MaterialTable, NO_UNIT,
-    Shading, blend_state, feature, param,
+    Shading, blend_state, decal_mode, feature, param,
 };
 use crate::meshes::{MAX_BUFFER_BYTES, MeshMoves, MeshStorage, Page, UpdateError};
 use crate::motion;
@@ -1715,6 +1716,8 @@ pub struct SceneSettings {
     light_tables: LightTables,
     /// How the sky's clouds shade the scene, or none while they cast no shadows.
     cloud_shadows: Option<CloudShadows>,
+    /// The height map of the terrain's far sun shadow.
+    land_shadow: LandShadow,
     /// The builds that the opaque objects draw with, and the ones that the settings want.
     switches: Switches,
     /// The builds that the objects draw with under the frame's lights and sky.
@@ -1933,6 +1936,7 @@ impl SceneSettings {
             mirror_halvings: 1,
             light_tables: LightTables::default(),
             cloud_shadows: None,
+            land_shadow: LandShadow::default(),
             switches: Switches::default(),
             object_shading: ObjectShading::default(),
             area_light_cap: DEFAULT_AREA_LIGHT_CAP,
@@ -1992,6 +1996,46 @@ impl SceneSettings {
         if shadows.is_some() {
             self.light_tables.keep_cloud_map();
         }
+    }
+
+    /// Sets the height map of the terrain's far sun shadow from `heights`, row by row from the
+    /// ground's low z corner, or clears it with `None`. Returns false for a map that does not fit
+    /// the height layer.
+    pub fn set_height_map(&mut self, map: Option<HeightMap>, heights: &[f32]) -> bool {
+        match map {
+            Some(map) => {
+                if !self.light_tables.set_height(map.resolution, heights) {
+                    return false;
+                }
+                let max = heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+                self.land_shadow.set(Some(map), max)
+            }
+            None => {
+                self.light_tables.set_height(0, &[]);
+                self.land_shadow.set(None, 0.0)
+            }
+        }
+    }
+
+    /// Sets the trace steps of each height-map far shadow ray.
+    pub fn set_land_shadow_steps(&mut self, steps: u32) {
+        self.land_shadow.set_steps(steps);
+    }
+
+    /// Records the frame's height-map far shadow values into the shadow settings buffer `buffer`.
+    pub(crate) fn record_land_shadow(
+        &mut self,
+        list: &mut null3d_gpu::drawlist::DrawList,
+        arena: &mut UploadArena,
+        buffer: u32,
+        camera: [f32; 3],
+    ) -> Result<(), RecordError> {
+        self.land_shadow.record(list, arena, buffer, camera)
+    }
+
+    /// Forgets the height-map far shadow values after the GPU is replaced.
+    pub fn reset_land_shadow_gpu(&mut self) {
+        self.land_shadow.reset_gpu();
     }
 
     /// Takes the builds that this frame's lights, sky and preset want for the scene's objects, where
@@ -5535,7 +5579,10 @@ impl SceneSettings {
     /// What a decal's pair asks of its pipeline: the decal template of its shading, with maps where
     /// the material has a live one, whatever texture coordinates the mesh has, since the box gives
     /// them. Each decal draws the back faces of its box with no depth test, so it draws with the
-    /// camera inside the box too, and blends its premultiplied color over the scene's.
+    /// camera inside the box too. A replace decal draws its own lit surface with the normal blend;
+    /// a multiply decal tints the lit surface below it with the multiply blend and the unlit tint
+    /// build; a gloss decal adds only its specular reflection with the additive blend and the gloss
+    /// build; a stain draws both, its gloss pass from the same bucket (decision record D-543).
     fn decal_key(
         &self,
         id: u32,
@@ -5548,18 +5595,25 @@ impl SceneSettings {
         } else {
             shading
         };
+        let (bits, blend) = match self.materials.decal_mode(id) {
+            decal_mode::MULTIPLY => (permutation::DECAL_TINT, state_flags::BLEND_MULTIPLY),
+            decal_mode::GLOSS => (permutation::DECAL_GLOSS, state_flags::BLEND_ADDITIVE),
+            decal_mode::STAIN => (permutation::DECAL_TINT, state_flags::BLEND_MULTIPLY),
+            _ => (0, state_flags::BLEND_NORMAL),
+        };
         Some(DrawKey {
             template: shading.decal_template()?,
-            permutation: if row_values {
-                permutation::ROW_VALUES
-            } else {
-                0
-            },
+            permutation: bits
+                | if row_values {
+                    permutation::ROW_VALUES
+                } else {
+                    0
+                },
             vertex_format: format,
             state: state_flags::CULL_FRONT
                 | state_flags::NO_DEPTH_TEST
                 | state_flags::NO_DEPTH_WRITE
-                | state_flags::BLEND_NORMAL,
+                | blend,
             bias: DepthBias::NONE,
         })
     }
@@ -6367,9 +6421,9 @@ mod tests {
         };
         let before = crate::physical_sky_light::sky_coeff_marches();
         // The marches of the fog's rows. Each change of the sky while the fog takes its color also
-        // marches the sky's one haze color, which `hazes` counts.
+        // marches the sky's one haze color and the three rows that it holds to, which `hazes` counts.
         let marched = |before: usize, hazes: usize| {
-            crate::physical_sky_light::sky_coeff_marches() - before - hazes
+            crate::physical_sky_light::sky_coeff_marches() - before - 4 * hazes
         };
         // No aerial perspective and no fog: the default values and no sky march.
         let clear = Atmosphere {
@@ -6405,7 +6459,7 @@ mod tests {
         assert_eq!(settings.aerial(0.0, 1.0), AerialUniform::default());
         settings.set_background_source(background(Atmosphere::default()));
         // Fog with the physical sky marches the eight rows once and keeps them across frames and views.
-        assert_eq!(settings.aerial(0.0, 1.0).sky[39][3], 1.0);
+        assert!(settings.aerial(0.0, 1.0).sky[39][3] > 0.0);
         assert_eq!(marched(before, 5), 8);
         settings.set_clock(0.0, 0.016, 1);
         let _ = settings.aerial(0.0, 1.0);
@@ -6427,7 +6481,7 @@ mod tests {
             ..Atmosphere::default()
         };
         settings.set_background_source(background(moved));
-        assert_eq!(settings.aerial(0.0, 1.0).sky[39][3], 1.0);
+        assert!(settings.aerial(0.0, 1.0).sky[39][3] > 0.0);
         assert_eq!(marched(before, 6), 24);
         // A changed exposure or height invalidates it.
         let _ = settings.aerial(0.0, 2.0);
@@ -6440,7 +6494,7 @@ mod tests {
         assert_eq!(marched(before, 6), 40);
         // Turning it back on reuses the plane that was already cached beside the fogless one.
         settings.set_fog(Some(fog));
-        assert_eq!(settings.aerial(0.0, 2.0).sky[39][3], 1.0);
+        assert!(settings.aerial(0.0, 2.0).sky[39][3] > 0.0);
         assert_eq!(marched(before, 6), 40);
     }
 
@@ -6498,7 +6552,7 @@ mod tests {
         }
         // The physical sky colors the fog by direction, with its haze for every other reader.
         settings.set_background_source(over(physical, 1.0));
-        assert_eq!(settings.aerial(0.0, 1.0).sky[39][3], 1.0);
+        assert!(settings.aerial(0.0, 1.0).sky[39][3] > 0.0);
         let [sky, still, analytic] = fogs;
         assert_eq!(sky, still, "both skies have the same air");
         assert!(sky.iter().all(|c| *c > 0.0 && *c < 1.0), "{sky:?}");

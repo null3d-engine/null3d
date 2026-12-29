@@ -809,6 +809,12 @@ pub mod param {
     pub const fn map_uv(slot: usize) -> usize {
         MAP_UV + (slot - 1) * MAP_UV_STRIDE
     }
+    /// The amounts of the four surface mask rules, in the spare float after the row that gives u to
+    /// the occlusion map, whose slot holds the mask texture. It is 0 for a material without a mask,
+    /// and otherwise 1 plus the amounts at six bits each: moss from the lowest bits, then dirt, rust
+    /// and wear. So a mask whose rules are all off holds 1, and the largest value, 2 to the power 24,
+    /// is still a whole number that a float holds.
+    pub const SURFACE_MASKS: usize = map_uv(super::MapSlot::Occlusion as usize) + 3;
     /// A decal material's values take the place of the transmission's, which a decal never has.
     /// The cosine of the angle from the decal's direction at which it starts to fade.
     pub const DECAL_FADE_START: usize = TRANSMISSION;
@@ -816,6 +822,9 @@ pub mod param {
     pub const DECAL_FADE_END: usize = THICKNESS;
     /// The share of the box's depth, from 0 to 1, over which the decal fades at each end.
     pub const DECAL_EDGE_FADE: usize = IOR;
+    /// How the decal changes the surface under it, as [`decal_mode`] gives it. A decal has no
+    /// alpha to coverage, so its coverage shift's float holds the mode.
+    pub const DECAL_MODE: usize = ALPHA_COVERAGE_SHIFT;
 
     /// The floats of the value that starts at `at`, for a value that sketches set, or `None` for
     /// the flags, the map layers or a float inside a value.
@@ -844,6 +853,7 @@ pub mod param {
             | OCCLUSION_DIRECT
             | HEX_TILING_STRENGTH
             | HEX_TILING_SCALE
+            | SURFACE_MASKS
             | LIGHT_MAP_INTENSITY
             | LIGHT_MAP_MIN_RADIANCE
             | ALPHA_COVERAGE_SHIFT
@@ -1281,6 +1291,22 @@ const DEFAULT_ROW: [f32; MATERIAL_FLOATS] = {
 /// starts to fade 60 degrees from its direction and shows nothing past 80 degrees, as cosines, and
 /// fades over the last fifth of its box's depth at each end.
 pub const DECAL_DEFAULTS: [f32; 3] = [0.5, 0.173_648_18, 0.2];
+
+/// How a decal changes the surface under it, which its material's row holds in
+/// [`param::DECAL_MODE`] and which picks its pipelines (decision record D-543).
+pub mod decal_mode {
+    /// The decal draws its own shaded surface over the surface below it, as a paint or a poster.
+    pub const REPLACE: u32 = 0;
+    /// The decal multiplies the lit surface by its own unlit color and base color map: a tint or
+    /// a stain that keeps the surface's texture, light and fog.
+    pub const MULTIPLY: u32 = 1;
+    /// The decal adds only its own specular reflection over the surface, keeping the surface's
+    /// color and texture: a wet smear or a polished patch.
+    pub const GLOSS: u32 = 2;
+    /// The decal darkens the surface like [`MULTIPLY`] and adds gloss like [`GLOSS`], in two
+    /// draws: an oil or water stain that sinks into the surface.
+    pub const STAIN: u32 = 3;
+}
 
 /// The most that a material's vertex offset moves a vertex in a second, in meters.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2244,6 +2270,15 @@ impl MaterialTable {
         &self.rows[ids.start as usize * MATERIAL_FLOATS..ids.end as usize * MATERIAL_FLOATS]
     }
 
+    /// How decal material `id` changes the surface under it, as a [`decal_mode`] value, or
+    /// [`decal_mode::REPLACE`] for a material whose row is not there.
+    pub fn decal_mode(&self, id: u32) -> u32 {
+        let at = id as usize * MATERIAL_FLOATS + param::DECAL_MODE;
+        self.rows
+            .get(at)
+            .map_or(decal_mode::REPLACE, |v| v.round() as u32)
+    }
+
     /// Marks every row changed, so the next frame uploads the whole table.
     pub fn mark_changed(&mut self) {
         self.changed = 0..self.len();
@@ -2844,6 +2879,7 @@ mod tests {
             (param::OCCLUSION_DIRECT, 1),
             (param::HEX_TILING_STRENGTH, 1),
             (param::HEX_TILING_SCALE, 1),
+            (param::SURFACE_MASKS, 1),
             (param::LIGHT_MAP_INTENSITY, 1),
             (param::FLAGS, 1),
             (param::EMISSIVE_INTENSITY, 1),
@@ -3400,6 +3436,31 @@ mod tests {
         assert_eq!(
             row(&table, 0)[param::FLAGS],
             (flag::BLEND | flag::SHADOW_CATCHER) as f32
+        );
+    }
+
+    #[test]
+    fn a_decal_reads_its_mode_from_its_row_and_defaults_to_replace() {
+        let mut table = MaterialTable::with_capacity(2);
+        table
+            .create(Shading::Lit, feature::DECAL, [1.0; 4])
+            .unwrap();
+        table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+        assert_eq!(table.decal_mode(0), decal_mode::REPLACE);
+        for mode in [decal_mode::MULTIPLY, decal_mode::GLOSS, decal_mode::STAIN] {
+            table.set(0, param::DECAL_MODE, &[mode as f32]).unwrap();
+            assert_eq!(table.decal_mode(0), mode);
+        }
+        // A material that is not a decal keeps replace, and the mode shares no decal fade float.
+        assert_eq!(table.decal_mode(1), decal_mode::REPLACE);
+        assert_eq!(table.decal_mode(7), decal_mode::REPLACE);
+        assert_eq!(
+            &row(&table, 0)[param::DECAL_FADE_START..][..DECAL_DEFAULTS.len()],
+            &DECAL_DEFAULTS
+        );
+        assert_eq!(
+            table.set(0, param::DECAL_MODE, &[1.0, 2.0]),
+            Err(MaterialError::Value(param::DECAL_MODE as u32))
         );
     }
 

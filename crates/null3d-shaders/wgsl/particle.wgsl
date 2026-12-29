@@ -827,7 +827,7 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
         if params.flags.z > 0.5 {
             light *= 1.0 - factor;
         } else {
-            light = mix(light, fog_color_sky(frame.fog, in.relative, frame.sun_direction.xyz, frame.sun_color.xyz, frame.aerial), factor);
+            light = mix(light, fog_color_sky(frame.fog, in.relative, frame.sun_direction.xyz, frame.sun_color.xyz, frame.aerial, factor), factor);
         }
     }
     let out = null3d::tonemap::finish(

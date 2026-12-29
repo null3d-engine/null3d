@@ -948,4 +948,34 @@ describe('the soft edges of the sun', () => {
 			expect(() => sun.setShadow({ angularSize })).toThrow(/E1203|E1108/);
 		sun.setShadow({ angularSize: 0.2 });
 	});
+
+	test('ask for soft edges from a point or spot light that casts shadows with a size', () => {
+		const { scene, asked } = counted();
+		scene.createPointLight({ range: 5, shadow: { angularSize: 0.05 } });
+		scene.createSpotLight({ range: 5, castShadows: true, shadow: { angularSize: 0 } });
+		expect(asked.times).toBe(0);
+		const lamp = scene.createPointLight({
+			range: 5,
+			castShadows: true,
+			shadow: { angularSize: 0.05 },
+		});
+		const spot = scene.createSpotLight({
+			range: 5,
+			castShadows: true,
+			shadow: { angularSize: 0.07 },
+		});
+		expect(asked.times).toBe(2);
+		const copy = scene.clone(lamp);
+		copy.setCastShadows(true);
+		expect(asked.times).toBe(3);
+		lamp.setShadow({ angularSize: 0 });
+		expect(asked.times).toBe(3);
+		lamp.setShadow({ angularSize: 0.04 });
+		expect(asked.times).toBe(4);
+		spot.setCastShadows(false);
+		spot.setCastShadows(true);
+		expect(asked.times).toBe(5);
+		for (const angularSize of [Number.NaN, -1, 0.3])
+			expect(() => lamp.setShadow({ angularSize })).toThrow(/E1203|E1108/);
+	});
 });

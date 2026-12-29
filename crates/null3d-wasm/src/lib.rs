@@ -5248,6 +5248,7 @@ pub fn set_shadow_quality(
     far_interval: u32,
     follow_movers: bool,
     soft_taps: u32,
+    land_steps: u32,
 ) -> u32 {
     with_engine(|e| {
         let [blend] = e.call_values();
@@ -5258,7 +5259,9 @@ pub fn set_shadow_quality(
             blend,
             soft_taps,
         };
-        e.renderer.settings_mut().set_shadow_quality(quality);
+        let settings = e.renderer.settings_mut();
+        settings.set_shadow_quality(quality);
+        settings.set_land_shadow_steps(land_steps);
         0
     })
 }
@@ -6414,6 +6417,31 @@ fn cloud_layers_of(values: &[f32]) -> CloudLayers {
         seed: value(at::CLOUD_SEED) as u32,
         layers,
     }
+}
+
+/// Sets the height map of the terrain's far sun shadow from `heights`, row by row from the ground's
+/// low z corner: `size` meters along each side centered on the origin, `resolution` samples along
+/// each side, and the share `intensity` of the shadow that the sun draws. The TypeScript API checks
+/// the values. Returns 1 when the map does not fit the height layer.
+#[wasm_bindgen(js_name = setHeightMap)]
+pub fn set_height_map(size: f32, resolution: u32, intensity: f32, heights: &[f32]) -> u32 {
+    with_engine(|e| {
+        let map = null3d_render::land_shadow::HeightMap {
+            size,
+            resolution,
+            intensity,
+        };
+        u32::from(!e.renderer.settings_mut().set_height_map(Some(map), heights))
+    })
+}
+
+/// Clears the height map of the terrain's far sun shadow.
+#[wasm_bindgen(js_name = clearHeightMap)]
+pub fn clear_height_map() -> u32 {
+    with_engine(|e| {
+        e.renderer.settings_mut().set_height_map(None, &[]);
+        0
+    })
 }
 
 /// Draws the physical sky while `on`, else the analytic sky in its place, from the next frame on,

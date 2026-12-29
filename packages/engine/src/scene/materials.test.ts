@@ -73,6 +73,7 @@ import {
 	MATERIAL_PARAM_DECAL_EDGE_FADE,
 	MATERIAL_PARAM_DECAL_FADE_END,
 	MATERIAL_PARAM_DECAL_FADE_START,
+	MATERIAL_PARAM_DECAL_MODE,
 	MATERIAL_PARAM_DIFFUSE_TRANSMISSION,
 	MATERIAL_PARAM_DIFFUSE_TRANSMISSION_COLOR,
 	MATERIAL_PARAM_DISPERSION,
@@ -105,6 +106,7 @@ import {
 	MATERIAL_PARAM_SPECULAR_INTENSITY,
 	MATERIAL_PARAM_SUBSURFACE_COLOR,
 	MATERIAL_PARAM_SUBSURFACE_RADIUS,
+	MATERIAL_PARAM_SURFACE_MASKS,
 	MATERIAL_PARAM_UV_U,
 	MATERIAL_PARAM_UV_V,
 	SHADING_CUSTOM_ATTRIBUTE_SHIFT,
@@ -165,6 +167,7 @@ const WIDTHS = new Map([
 	[MATERIAL_PARAM_OCCLUSION_DIRECT, 1],
 	[MATERIAL_PARAM_HEX_TILING_STRENGTH, 1],
 	[MATERIAL_PARAM_HEX_TILING_SCALE, 1],
+	[MATERIAL_PARAM_SURFACE_MASKS, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_INTENSITY, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE, 1],
 	[MATERIAL_PARAM_ALPHA_COVERAGE_SHIFT, 1],
@@ -196,6 +199,7 @@ const WIDTHS = new Map([
 	[MATERIAL_PARAM_DECAL_FADE_START, 1],
 	[MATERIAL_PARAM_DECAL_FADE_END, 1],
 	[MATERIAL_PARAM_DECAL_EDGE_FADE, 1],
+	[MATERIAL_PARAM_DECAL_MODE, 1],
 ]);
 
 // Each map row slot from the second up keeps the two rows of its own transform.
@@ -1279,6 +1283,24 @@ describe('Material.set', () => {
 		);
 	});
 
+	test('holds hex tiling and surface masks on one material without a change to either', () => {
+		const { table, materials } = fakeCore();
+		const values = () => [
+			table[0]?.[MATERIAL_PARAM_HEX_TILING_STRENGTH],
+			table[0]?.[MATERIAL_PARAM_HEX_TILING_SCALE],
+			table[0]?.[MATERIAL_PARAM_SURFACE_MASKS],
+		];
+		const stone = materials.standard({
+			hexTiling: { strength: 0.5, scale: 2 },
+			surfaceMasks: { texture: texture(9), moss: 1, dirt: 0, rust: 0, wear: 0 },
+		});
+		expect(values()).toEqual([0.5, 2, 64]);
+		stone.setSurfaceMasks(false);
+		expect(values()).toEqual([0.5, 2, 1]);
+		stone.set({ hexTiling: false });
+		expect(values()).toEqual([0, 1, 1]);
+	});
+
 	test('takes hexTiling on standard materials alone and ignores it on decals', () => {
 		const { table, materials } = fakeCore();
 		const custom = thrown(() => materials.shader({ wgsl: compiledMaterial(), hexTiling: true }));
@@ -1291,6 +1313,57 @@ describe('Material.set', () => {
 		]).toEqual([0, 1]);
 		decal.set({ color: '#808080' });
 		expect(table[0]?.[MATERIAL_PARAM_HEX_TILING_STRENGTH]).toBe(0);
+	});
+
+	test('reads the shared surface masks from the occlusion map slot and packs their amounts', () => {
+		const { table, maps, materials } = fakeCore();
+		const mask = texture(9);
+		const stone = materials.standard({ surfaceMasks: { texture: mask } });
+		const row = () => table[0]![MATERIAL_PARAM_SURFACE_MASKS];
+		const packed = (moss: number, dirt: number, rust: number, wear: number) =>
+			1 + moss + 64 * (dirt + 64 * (rust + 64 * wear));
+		expect(maps).toEqual([[1, MAP_SLOT_OCCLUSION, 9, 0]]);
+		expect(row()).toBe(packed(38, 32, 25, 44));
+		stone.setSurfaceMasks({ moss: 1 });
+		expect(row()).toBe(packed(63, 32, 25, 44));
+		stone.setSurfaceMasks({ dirt: 0.5, rust: 0.5, wear: 0.5 });
+		expect(row()).toBe(packed(63, 32, 32, 32));
+		// The rules are off, and the row still says that the occlusion map is a mask.
+		stone.setSurfaceMasks(false);
+		expect(row()).toBe(1);
+		// The largest value is a whole number that the row's 32-bit float holds.
+		stone.setSurfaceMasks({ moss: 1, dirt: 1, rust: 1, wear: 1 });
+		expect(row()).toBe(2 ** 24);
+		expect(Math.fround(2 ** 24 - 1)).toBe(2 ** 24 - 1);
+		stone.setSurfaceMasks(false);
+		expect(maps).toHaveLength(1);
+		for (const wrong of [-0.1, 1.1, Number.NaN, Number.POSITIVE_INFINITY]) {
+			const made = thrown(() =>
+				materials.standard({ surfaceMasks: { texture: mask, moss: wrong } }),
+			);
+			expect(made.code).toBe('E1108');
+			const changed = thrown(() => stone.setSurfaceMasks({ moss: wrong }));
+			expect(changed.code).toBe('E1108');
+		}
+		expect(row()).toBe(1);
+		const both = thrown(() => materials.standard({ aoMap: mask, surfaceMasks: { texture: mask } }));
+		expect(both.code).toBe('E1217');
+		const none = materials.standard({
+			...{ aoMap: null },
+			surfaceMasks: { texture: mask },
+		} as never);
+		expect(none.id).toBeGreaterThan(0);
+		const plain = materials.standard();
+		expect(table[2]?.[MATERIAL_PARAM_SURFACE_MASKS] ?? 0).toBe(0);
+		expect(thrown(() => plain.setSurfaceMasks({ moss: 0.5 })).code).toBe('E1217');
+		expect(thrown(() => stone.setMaps({ aoMap: mask })).code).toBe('E1217');
+		stone.setMaps({ map: mask });
+		expect(maps.filter((entry) => entry[0] === 1).map((entry) => entry[1])).toEqual([
+			MAP_SLOT_OCCLUSION,
+			MAP_SLOT_BASE_COLOR,
+		]);
+		stone.destroy();
+		expect(thrown(() => stone.setSurfaceMasks({ moss: 0.5 })).code).toBe('E1101');
 	});
 
 	test('writes map values, and the transform as three.js places a texture', () => {
@@ -2309,6 +2382,27 @@ describe('materials.decal', () => {
 		materials.decal();
 		expect(table[0]?.[MATERIAL_PARAM_DECAL_FADE_START]).toBe(0);
 		expect(table[0]?.[MATERIAL_PARAM_DECAL_EDGE_FADE]).toBe(0);
+	});
+
+	test('writes the mode once at creation, and keeps replace when it is not given', () => {
+		const { table, materials } = fakeCore();
+		materials.decal();
+		expect(table[0]?.[MATERIAL_PARAM_DECAL_MODE]).toBe(0);
+		for (const [mode, value] of [
+			['multiply', 1],
+			['gloss', 2],
+			['stain', 3],
+		] as const) {
+			materials.decal({ mode });
+			expect(table.at(-1)?.[MATERIAL_PARAM_DECAL_MODE]).toBe(value);
+		}
+		expect(thrown(() => materials.decal({ mode: 'smear' as never })).code).toBe('E1217');
+		// The mode fixes the pipelines, so `set` takes no mode and the row keeps it.
+		const stain = materials.decal({ mode: 'stain' });
+		const row = table.at(-1) as number[];
+		stain.set({ color: '#403020' });
+		expect(row[MATERIAL_PARAM_DECAL_MODE]).toBe(3);
+		expect(row[MATERIAL_PARAM_COLOR]).toBeLessThan(0.2);
 	});
 
 	test('refuses fades out of range, and changes nothing', () => {

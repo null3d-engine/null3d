@@ -422,6 +422,32 @@ fn mie_phase(cos_theta: f32, g: f32) -> f32 {
     return 0.11936620731892151 * (1.0 - g2) * (1.0 + cos_theta * cos_theta) / ((2.0 + g2) * base * sqrt(base));
 }
 
+/// The haze between the camera and `position`, relative to the camera: Rayleigh's extinction along
+/// the ray in `xyz`, and Mie's path in `w`. `mirror` is as `aerial_perspective` takes it.
+fn aerial_path(air: Aerial, position: vec3f, mirror: vec4f) -> vec4f {
+    let start = way_start(mirror, position);
+    let relative = position - start;
+    let distance = length(relative);
+    // How much thinner each haze is where the ray starts than at the camera.
+    var thinner = vec2f(1.0);
+    if (mirror.w != 0.0) {
+        thinner = exp(min(-air.shape.yz * start.y, vec2f(40.0)));
+    }
+    let rayleigh = air.rayleigh.xyz * (distance * thinner.x * fog_height_ratio(air.shape.y * relative.y));
+    let mie_path = distance * thinner.y * fog_height_ratio(air.shape.z * relative.y);
+    return vec4f(rayleigh, mie_path);
+}
+
+/// The share of a color at `position`, relative to the camera, that `aerial_perspective` lets
+/// through the air, in each channel.
+fn aerial_transmittance(air: Aerial, position: vec3f, mirror: vec4f) -> vec3f {
+    if (air.moon_light.w == 0.0) {
+        return vec3f(1.0);
+    }
+    let path = aerial_path(air, position, mirror);
+    return exp(-(path.xyz + air.shape.x * path.w));
+}
+
 /// A color `c` at `position`, relative to the camera, seen through the physical
 /// sky's air. The air dims it by Rayleigh's and Mie's extinction along the ray, and adds the light
 /// that it scatters toward the camera from the sun, the moon and the sky. Each density falls
@@ -433,20 +459,14 @@ fn aerial_perspective(air: Aerial, c: vec3f, position: vec3f, mirror: vec4f) -> 
     if (air.moon_light.w == 0.0) {
         return c;
     }
-    let start = way_start(mirror, position);
-    let relative = position - start;
-    let distance = length(relative);
-    // How much thinner each haze is where the ray starts than at the camera.
-    var thinner = vec2f(1.0);
-    if (mirror.w != 0.0) {
-        thinner = exp(min(-air.shape.yz * start.y, vec2f(40.0)));
-    }
-    let rayleigh = air.rayleigh.xyz * (distance * thinner.x * fog_height_ratio(air.shape.y * relative.y));
-    let mie_path = distance * thinner.y * fog_height_ratio(air.shape.z * relative.y);
+    let path = aerial_path(air, position, mirror);
+    let rayleigh = path.xyz;
+    let mie_path = path.w;
     let mie_scattering = air.rayleigh.w * mie_path;
     let depth = rayleigh + air.shape.x * mie_path;
     let through = exp(-depth);
-    let view = relative / max(distance, 1e-6);
+    let relative = position - way_start(mirror, position);
+    let view = relative / max(length(relative), 1e-6);
     let g = air.shape.w;
     let cos_sun = dot(view, air.sun.xyz);
     let cos_moon = dot(view, air.moon.xyz);
@@ -459,7 +479,7 @@ fn aerial_perspective(air: Aerial, c: vec3f, position: vec3f, mirror: vec4f) -> 
 
 /// True when the frame's air gives the fog the sky's color by direction.
 fn sky_colors_fog(sky_air: Aerial) -> bool {
-    return sky_air.amb_h.w > 0.5;
+    return sky_air.amb_h.w > 0.0;
 }
 
 /// The clear sky's color coefficients at a height `sky_y`, the sine of the elevation, blended
@@ -601,22 +621,39 @@ fn fog_color_in_air(
     return sky_ring_color(sky_air, sky_dir);
 }
 
-/// The fog's color toward `sky_relative` in the frame's air, as `fog_color` gives it, with the
-/// sky's color by direction when the air gives it.
+/// How much of the sky's color the fog takes where it hides the share `sky_share` of a surface. The
+/// light along the horizon is the sky's brightest band, many times its mean at a low sun, and a thin
+/// fog of it would veil everything near. So the haze over near things holds to the sky's mean light,
+/// which `amb_h.w` gives, and thick fog takes the sky's whole color, as the land's far edge has to
+/// meet the sky.
+fn sky_fog_hold(sky_air: Aerial, sky_color: vec3f, sky_share: f32) -> f32 {
+    let sky_near = min(sky_air.amb_h.w / max(dot(sky_color, vec3f(0.2126, 0.7152, 0.0722)), 1e-9), 1.0);
+    let sky_square = sky_share * sky_share;
+    return mix(sky_near, 1.0, sky_square * sky_square);
+}
+
+/// The fog's color toward `sky_relative` in the frame's air, as `fog_color` gives it, where the fog
+/// hides the share `sky_share` of what stands there. When the air gives the sky's color by
+/// direction, the fog takes it, held over near things as `sky_fog_hold` says.
 fn fog_color_sky(
     sky_fog: Fog,
     sky_relative: vec3f,
     sky_light_direction: vec3f,
     sky_light_color: vec3f,
     sky_air: Aerial,
+    sky_share: f32,
 ) -> vec3f {
-    return fog_color_in_air(
+    let sky_color = fog_color_in_air(
         sky_air,
         sky_fog,
         sky_relative - way_start(sky_fog.mirror, sky_relative),
         sky_light_direction,
         sky_light_color,
     );
+    if !sky_colors_fog(sky_air) {
+        return sky_color;
+    }
+    return sky_color * sky_fog_hold(sky_air, sky_color, sky_share);
 }
 
 /// A background after the fog, as `fogged_background` gives it, with the sky's color by direction
