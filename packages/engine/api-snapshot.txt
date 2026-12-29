@@ -1495,9 +1495,10 @@ export interface LightOptions extends NodeOptions {
 export type LightPath = 'custom' | 'directLights' | 'emissive' | 'environment' | 'lightMap' | 'probeGrid' | 'reflectionProbe' | 'transmission' | 'unlit';
 
 export declare class LightProbeGridData {
-	constructor(origin: Float32Array, spacing: Float32Array, counts: [number, number, number], coefficients: Float32Array, validity: Float32Array, skyVisibility: Float32Array, liveBounce?: boolean);
+	constructor(origin: Float32Array, spacing: Float32Array, counts: [number, number, number], coefficients: Float32Array, validity: Float32Array, skyVisibility: Float32Array, liveBounce?: boolean, fixedCoefficients?: Float32Array | undefined);
 	readonly coefficients: Float32Array;
 	readonly counts: [number, number, number];
+	fixedCoefficients: Float32Array | undefined;
 	readonly liveBounce: boolean;
 	readonly origin: Float32Array;
 	readonly skyVisibility: Float32Array;
@@ -2566,6 +2567,7 @@ export interface RaycastBatchHits {
 	instances?: Int32Array;
 	normals?: Float32Array | Float64Array;
 	objects?: (QueryTarget | null)[];
+	parts?: Int32Array;
 	points?: Float32Array | Float64Array;
 }
 

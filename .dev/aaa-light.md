@@ -6,7 +6,7 @@ These techniques are not optional. Apply every one whose subject the scene conta
 
 null3D has most of the parts: clustered lights, stable cascades, contact shadows, a light probe grid, lit fog, a physical sky and layered clouds. The largest gap is how these parts share what they know.
 
-The probe grid's bounce follows the sun with the bake's `liveBounce` option ([D-507](decisions/D-507-live-bounce-light.md)), and the same grid dims reflections in the shade. The clouds shade the land and the water with `scene.setCloudShadows` ([D-513](decisions/D-513-cloud-shadows.md)). The sky's light and the bounce dim under a closed sky ([D-515](decisions/D-515-sky-light-under-clouds.md)). The lit fog takes one mean shade of the clouds, and does not know how much sky a place sees.
+The probe grid's bounce follows the sun with the bake's `liveBounce` option ([D-507](decisions/D-507-live-bounce-light.md)), and the same grid dims reflections in the shade. It also counts lamps and lit windows ([D-542](decisions/D-542-lamps-and-lit-windows-in-the-probe-bake.md)). The clouds shade the land and the water with `scene.setCloudShadows` ([D-513](decisions/D-513-cloud-shadows.md)). The sky's light and the bounce dim under a closed sky ([D-515](decisions/D-515-sky-light-under-clouds.md)). The lit fog takes one mean shade of the clouds, and does not know how much sky a place sees.
 
 The [technique review](technique-review.md) and the [gaps guide](gaps.md) already cover some of this ground. This guide links to them for these topics:
 
@@ -39,7 +39,6 @@ The order weighs what a viewer sees in an outdoor scene against the size of the 
 | 5 | Cloud and hill shadows inside the lit fog | Wide rays stand in the haze over land and sea. The cloud shadow map holds the clouds' part |
 | 6 | Fog that takes the sky's color by direction | The hard line where the sea meets the sky goes away. The blurred environment map holds the color |
 | 7 | Ambient light by open direction near the camera | Shade takes blue from the sky side and warmth from the street side. The bitmask of [D-280](decisions/D-280-bitmask-ambient-occlusion.md) can weight the samples |
-| 8 | Lamps and lit windows in the probe bake | At night, a lit window lights the street |
 
 Three steps need no engine work, and they come first. Give each scene a probe grid with a live bounce. Give its sun soft shadow edges. Then set the sun, the sky and the exposure from real units.
 
@@ -51,7 +50,7 @@ Three steps need no engine work, and they come first. Give each scene a probe gr
 
 Each probe of the [light probe grid](../docs/concepts/environment.md) stores 12 numbers for the light that its surroundings send back. It also stores one number for how much sky it sees ([D-146](decisions/D-146-light-probe-grid.md)). The shader multiplies the sky share by the live environment, so the sky's part follows the hour.
 
-Without `liveBounce`, the bounce part does not follow the hour. `bakeProbes` then lights each surface that a ray hits with the environment only ([light-probes.ts](../packages/engine/src/scene/light-probes.ts)). The sky's environment map leaves out the sun's disc, so no sunlight enters the bake. A grid that another tool bakes can hold the sun's bounce, but only for one hour of the day.
+Without `liveBounce`, the bounce part does not follow the hour. `bakeProbes` then lights each surface that a ray hits with the environment, its visible local lights and the constant emissive radiance of standard materials ([light-probes.ts](../packages/engine/src/scene/light-probes.ts), [D-542](decisions/D-542-lamps-and-lit-windows-in-the-probe-bake.md)). The sky's environment map leaves out the sun's disc, so no sunlight enters the bake. A grid that another tool bakes can hold the sun's bounce, but only for one hour of the day.
 
 ### Sky visibility with live bounce
 
@@ -117,7 +116,7 @@ A frame at 60 frames a second has 16.7 ms. These targets are judgment for High o
 | Area lights | Large soft highlights | [Unreal](https://dev.epicgames.com/documentation/en-us/unreal-engine/rectangular-area-lights-in-unreal-engine) | Yes: rectangles and tubes ([D-145](decisions/D-145-area-lights.md)), with no shadows of their own | All paths | Medium | Windows and signs at night | Built: `scene.createRectAreaLight` and `scene.createTubeLight`, for windows and signs |
 | Many lamps in a cluster grid | Hundreds of lamps at a steady cost | [DOOM: The Dark Ages](https://advances.realtimerendering.com/s2025/content/SOUSA_SIGGRAPH_2025_Final.pdf) | Yes: [light_grid.rs](../crates/null3d-render/src/light_grid.rs) | All paths | Low to medium | Towns at night | Built: it needs no setting. Give `castShadows` to the lamps that need it |
 | Many shadowed lamps at a fixed cost | Every small lamp casts a shadow | [Unreal's MegaLights](https://dev.epicgames.com/documentation/en-us/unreal-engine/megalights-in-unreal-engine), [HypeHype](https://advances.realtimerendering.com/s2025/content/s2025_stb_lighting_v1.1_notes.pdf) | No: [technique review](technique-review.md#newer-techniques) gives the reason | HypeHype's form fits. MegaLights is built for ray hardware | [+0.66 ms on an Adreno 610](https://advances.realtimerendering.com/s2025/content/s2025_stb_lighting_v1.1_notes.pdf) | Low: few lamps need shadows | Replaced by clustered lamps with a [kept shadow map](decisions/D-61-shadow-tile-redraws.md) each. The fixed-cost form needs a temporal blend, and its best-known form needs ray hardware |
-| Glowing surfaces as light | A lit window lights the street | [Unreal's Lumen](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-technical-details-in-unreal-engine) | Partly: glow, and screen-space bounce. The probe bake counts no lamps | All paths, if baked | None at run time | Towns at night | Partly: bounce light in screen space carries the glow of what is in view. The probe bake counts no lamps and no glowing surfaces |
+| Glowing surfaces as light | A lit window lights the street | [Unreal's Lumen](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-technical-details-in-unreal-engine) | Yes: constant emissive and local lights in the probe bake | All paths, if baked | None at run time | Towns at night | Built: the probe bake counts constant standard `emissive`, each hit part's material in a multi-part batch, and local point, spot, rectangle and tube lights on its layers, with a visibility ray for every local light (one center ray for an area light) and occlusion of glowing surfaces by the probe's rays ([D-542](decisions/D-542-lamps-and-lit-windows-in-the-probe-bake.md)). Visibility rays treat all bake-layer surfaces as opaque; glass and fixtures must sit on a layer the bake leaves out or on the lamp's far side. Screen-space bounce carries it further |
 
 ## Environment light and probes
 

@@ -872,6 +872,80 @@ test('a grid with a live bounce says so in its file, and an older reader refuses
 	expect(() => requireFeatures(JSON.parse(live))).toThrow('"live-bounce"');
 });
 
+test('a live grid with fixed bounce writes and reads its second block', () => {
+	const file = readBakedLight(fixture('probe-grid'));
+	if (file.kind !== 'probe-grid') throw new Error('the file is not a probe grid');
+	const { origin, spacing, counts, coefficients, validity } = file.grid;
+	const probes = counts[0] * counts[1] * counts[2];
+	const sky = new Float32Array(probes * 4).fill(0.25);
+	const fixed = Float32Array.from({ length: probes * 12 }, (_, k) => (k % 5) * 0.25 - 0.5);
+	const live = writeBakedProbeGrid(
+		new LightProbeGridData(origin, spacing, counts, coefficients, validity, sky, true, fixed),
+	);
+	const parsed = JSON.parse(live);
+	expect(parsed.requires).toEqual(['live-bounce', 'fixed-bounce', 'half-float']);
+	expect(typeof parsed.fixedCoefficients).toBe('string');
+	const back = readBakedLight(live);
+	if (back.kind !== 'probe-grid') throw new Error('the text is not a probe grid');
+	expect(back.grid.fixedCoefficients).toBeDefined();
+	expect(Array.from(back.grid.fixedCoefficients!)).toEqual(Array.from(fixed));
+	expect(Array.from(back.grid.coefficients)).toEqual(Array.from(coefficients));
+	// Its texture uses the fixed layout, with the second block beside the probes.
+	const [w, h, d] = gridTexels(counts, true);
+	expect(back.grid.texels().length).toBe(w * h * d * 4);
+	// A fixed block belongs to a live grid, and must be named in requires.
+	const plain = writeBakedProbeGrid(
+		new LightProbeGridData(origin, spacing, counts, coefficients, validity, sky, true),
+	);
+	expect(readBakedLight(plain).kind).toBe('probe-grid');
+	// A plain grid refuses fixed coefficients at construction, at texture pack and at write.
+	const plainSky = new Float32Array(probes);
+	expect(
+		() =>
+			new LightProbeGridData(
+				origin,
+				spacing,
+				counts,
+				coefficients,
+				validity,
+				plainSky,
+				false,
+				fixed,
+			),
+	).toThrow('fixed coefficients');
+	const mistaken = new LightProbeGridData(
+		origin,
+		spacing,
+		counts,
+		coefficients,
+		validity,
+		plainSky,
+	);
+	mistaken.fixedCoefficients = fixed;
+	expect(() => mistaken.texels()).toThrow('fixed coefficients');
+	expect(() => writeBakedProbeGrid(mistaken)).toThrow('fixed coefficients');
+	expect(() =>
+		writeBakedProbeGrid(
+			new LightProbeGridData(
+				origin,
+				spacing,
+				counts,
+				coefficients,
+				validity,
+				sky,
+				true,
+				new Float32Array(probes * 12 - 1),
+			),
+		),
+	).toThrow('fixed coefficients');
+	const withoutFeature = live.replace('"fixed-bounce",', '');
+	expect(() => readBakedLight(withoutFeature)).toThrow('fixedCoefficients');
+	const withoutBlock = live.replace(/,\n\t"fixedCoefficients": "[^"]*"/, '');
+	expect(() => readBakedLight(withoutBlock)).toThrow('no fixedCoefficients');
+	const withoutLive = live.replace('"live-bounce",', '');
+	expect(() => readBakedLight(withoutLive)).toThrow('without "live-bounce"');
+});
+
 test('a version that the engine does not read is named', () => {
 	expect(refusal(changed('probe-grid', 'version', '2'))).toBe(
 		'its version is 2, and a probe grid takes version 1.',

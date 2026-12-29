@@ -139,6 +139,11 @@ export interface RaycastBatchHits {
 	objects?: (QueryTarget | null)[];
 	/** The row of a batch that each ray hit, or -1. */
 	instances?: Int32Array;
+	/**
+	 * The part of a batch that each ray hit, as an index into its `uses.meshes` and
+	 * `uses.materials`, or 0 for a batch with one part and -1 for an object.
+	 */
+	parts?: Int32Array;
 	/** Each hit's point in world space, three numbers per ray. */
 	points?: Float32Array | Float64Array;
 	/** Each hit triangle's unit normal in world space, facing the ray, three numbers per ray. */
@@ -546,6 +551,7 @@ export class SceneQueries implements ViewHolder {
 		checkLength(call, 'distances', out.distances.length, count);
 		if (out.objects) checkLength(call, 'objects', out.objects.length, count);
 		if (out.instances) checkLength(call, 'instances', out.instances.length, count);
+		if (out.parts) checkLength(call, 'parts', out.parts.length, count);
 		if (out.points) checkLength(call, 'points', out.points.length, count * 3);
 		if (out.normals) checkLength(call, 'normals', out.normals.length, count * 3);
 		const { core } = this;
@@ -559,11 +565,29 @@ export class SceneQueries implements ViewHolder {
 		this.rays.set(rays);
 		const found = this.finish(core.glue.raycastBatch(count, layersOf(options)), call);
 		const r = this.hits;
-		const { distances, objects, instances, points, normals } = out;
+		const { distances, objects, instances, parts, points, normals } = out;
 		for (let i = 0; i < count; i++) {
 			const at = i * C.QUERY_HIT_FLOATS;
 			distances[i] = r[at + C.QUERY_HIT_DISTANCE] as number;
-			if (objects) objects[i] = this.targetAt(at);
+			if (objects || parts) {
+				const slot = r[at + C.QUERY_HIT_SLOT] as number;
+				if (slot !== 0) {
+					if (objects) objects[i] = this.targets.objectAt(slot) ?? null;
+					if (parts) parts[i] = -1;
+				} else {
+					const raw = r[at + C.QUERY_HIT_BATCH] as number;
+					const batch = this.targets.batchAt(raw);
+					if (objects) objects[i] = batch?.face ?? batch ?? null;
+					if (parts) {
+						if (!batch) parts[i] = -1;
+						else if (batch.id === raw) parts[i] = 0;
+						else {
+							const part = batch.parts.indexOf(raw);
+							parts[i] = part >= 0 ? part + 1 : -1;
+						}
+					}
+				}
+			}
 			if (instances) instances[i] = r[at + C.QUERY_HIT_ROW] as number;
 			if (backFacing) backFacing[i] = r[at + C.QUERY_HIT_BACK_FACING] as number;
 			for (let k = 0; k < 3; k++) {

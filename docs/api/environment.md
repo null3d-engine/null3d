@@ -566,7 +566,7 @@ The bake casts directions from each probe with `scene.raycastBatch`, testing bot
 
 A probe that more than half of its rays leave through back faces stands inside geometry. The bake gives it no validity, and fills it from the probes around it.
 
-Where a ray hits a surface's front, `albedo` gives the surface's color for one colored bounce: the surface sends back that share of the environment's light at its normal, as a matte surface does. The bake counts no lamps, so the grid holds one colored bounce, its occlusion of the sky and which probes are enclosed. With [`liveBounce`](#a-bounce-that-follows-the-sun), the sun and the moon light that bounce too.
+Where a ray hits a surface's front, `albedo` gives the surface's color for the reflected bounce: the surface sends back that share of the environment's light and the direct light of the scene's local lights at its normal, as a matte surface does. The bake also counts the constant emissive radiance of standard materials, and adds it even when `albedo` returns no color. The grid holds that bounce, its occlusion of the sky and which probes are enclosed. With [`liveBounce`](#a-bounce-that-follows-the-sun), the sun and the moon light the sky part of that bounce too, while [the lamps and glowing surfaces stay fixed](#lamps-and-lit-windows). On a live grid, screen-space bounce light reads the lit frame and bounces the result further.
 
 | Option | Default | What it sets |
 | --- | --- | --- |
@@ -574,11 +574,11 @@ Where a ray hits a surface's front, `albedo` gives the surface's color for one c
 | `spacing` | 2 | The distance between probes along each axis, in meters, or one number for every axis. The grid starts at the box's least corner and takes as many probes as fit, at least two along each axis |
 | `samples` | 64 | The directions cast from each probe, 8 to 1024 |
 | `distance` | the box's diagonal | How far a ray reaches before it counts as the sky, in meters |
-| `layers` | layer 0 | The layers whose objects the rays meet, as a 32-bit mask. Put leaves, grass and what moves on other layers, so they shade no probe |
+| `layers` | layer 0 | The layers whose objects the rays meet and whose local lights the bake counts, as a 32-bit mask. Put leaves, grass and what moves on other layers, so they shade no probe, and put a light on another layer so the bake leaves it out |
 | `liveBounce` | `false` | Bakes a bounce that follows the hour. Turn it on for every outdoor scene with a sun |
-| `environment` | none | The environment whose light a hit surface sends back. Without one, the bake counts no bounce light |
+| `environment` | none | The environment whose light a hit surface sends back. Without one, and without `liveBounce`, the bake counts no bounce from the environment; lamps and glowing surfaces still add theirs |
 | `environmentOptions` | those of `scene.setEnvironment` | The intensity and rotation that `scene.setEnvironment` got, so the bounce matches the scene |
-| `albedo` | none | A function that gives a hit surface's color. Without it, the bake holds sky visibility and validity alone |
+| `albedo` | none | A function that gives a hit surface's color. Without it, the bake holds sky visibility, validity and constant emissive radiance alone |
 
 `bake.step(n)` bakes up to n probes, 4 by default, and returns true once every probe is baked. `bake.done` counts the probes baked so far. `bake.grid` holds the result. `bake.finish()` bakes the rest at once and returns the grid.
 
@@ -634,11 +634,26 @@ Keep today's bake, without `liveBounce`, for a room that a fixed HDRI lights alo
 
 Without `liveBounce`, a probe stores how much of the sky it sees, but not where. The shader guesses that the hidden part lies below, as it does over open ground. Beside a wall, level surfaces then get too much sky from above and too little from below. A bake with `liveBounce` stores the sky by direction.
 
+### Lamps and lit windows
+
+`bakeProbes` counts the light of the scene's lamps and glowing surfaces. Create the lights and set the materials before the bake. No option turns the feature off as a whole; a light on a layer that `layers` leaves out gives no bounce, and no preset turns it off while a probe bake runs.
+
+- A visible point, spot, rectangle or tube light on a layer that `layers` shares gives its direct light to every front surface that a ray hits, with the distance falloff, range window, cone and penumbra, and rectangle or tube form factor that the screen's shading uses. The bake casts a visibility ray from each hit for every local light within range, whether or not its screen shadows are on, and to the center of a rectangle or tube light, so a wall between a lamp and a surface hides its bounce. One center ray estimates a rectangle or tube light's occlusion: a blocker away from the center ray that covers only part of a wide panel changes nothing, while one across the center ray hides the whole panel. A light on a layer that `layers` leaves out adds no bounce.
+- A standard material sends out its constant `emissive` color times `emissiveIntensity` from its front faces, even with no `albedo` callback. A glowing surface counts only when a probe's own ray meets its front face, so a wall hides it too. Instance batches count each hit part's own material, including a model's multi-material prefab parts and parts that share one material.
+- `albedo` gives the color that reflects the lamps' light. Without it, the grid holds no reflected lamp or environment bounce.
+- Visibility rays treat every surface on the bake's layers as an opaque blocker, as the probe's own rays do. Put a lamp on the room side of its glass or fixture, or put glass and non-blocking fixtures on a layer that `layers` leaves out, so they do not hide a lamp's bounce.
+
+In a grid with `liveBounce`, the lamp and emissive bounce stays fixed while the sky and sun scale only the white-sky bounce. A plain grid adds both into its coefficients. On a live grid, screen-space bounce light then bounces the result further.
+
+The bake reads constant values only. A material with an `emissiveMap`, a custom material or surface function, or an unlit material sends no baked emissive radiance; a spot light's `map` and a rectangle light's image are not read. Use a constant `emissive` color and constant light color where the bounce must reach the grid. Directional, ambient and hemisphere lights are not local lights and add no term of their own here.
+
 A bake whose rays all miss prints `null3D W1450` in a development build. Its grid is empty. Create the objects before the bake, and check its `box`, `distance` and `layers`.
 
 Bake again when the scene's geometry or colors change. The sun, the sky and the hour need no new bake.
 
 A small grid can bake in the page. In the two demos measured, a probe took about 0.4 ms, on a Mac with a development build. That is about 3 seconds for 7,569 probes and 8 seconds for 16,731.
+
+Lamps add a visibility ray for each front hit and local light within range: with 64 samples and 8 lights, up to 512 extra rays per probe, about 1.9 times the primary and sky rays. On a 357-probe grid of 256 samples with live bounce and albedo, measured in Chrome on an Apple M3 Max with the GPU, the bake took 113.6 ms with no lamps, 181.4 ms with 8 unshadowed point lights (1.60 times that), 179.7 ms with 8 shadowed point lights, and 310.5 ms with 8 rectangle lights (2.73 times). Bake a large or lamp-heavy grid once and load it from a file.
 
 `step` spreads the bake over frames. The first step also builds the structure that finds what a ray hits, which took 106 to 111 ms in one of those demos. Run the first step behind the loading screen.
 
@@ -654,7 +669,7 @@ The light of a live grid is an approximation. In the two demos measured, the lig
 
 [Sky, fog and environment light](../concepts/environment.md#light-probe-grid) says how the live bounce works.
 
-A texture that is not a 3D texture throws [E1222](../errors/E1222.md): make the grid's texture with `LightProbeGridData.toTexture()`. The grid takes 32 bytes of GPU memory per probe, plus a padding slice at either end of each sub-volume, and each lit pixel reads it four times. [Sky, fog and environment light](../concepts/environment.md#light-probe-grid) gives the grid's limits, what takes its light, and how its shaders load. The [light probe module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts) builds it.
+A texture that is not a 3D texture throws [E1222](../errors/E1222.md): make the grid's texture with `LightProbeGridData.toTexture()`. The grid takes 32 bytes of GPU memory per probe, plus a padding slice at either end of each sub-volume, and each lit pixel reads it four times. A live grid with fixed lamp or emissive bounce packs three more sub-volumes beside the probes, so its texture takes up to about twice that and each lit pixel reads seven texels; choose a spacing with x or y at 127 probes or fewer, or z at 34 or fewer. [Sky, fog and environment light](../concepts/environment.md#light-probe-grid) gives the grid's limits, what takes its light, and how its shaders load. The [light probe module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts) builds it.
 
 ## Reflection probes
 

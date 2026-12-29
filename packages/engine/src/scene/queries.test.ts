@@ -446,6 +446,7 @@ describe('batches of rays', () => {
 			distances: new Float32Array(3),
 			objects: [] as (object | null)[],
 			instances: new Int32Array(3),
+			parts: new Int32Array(3),
 			points: new Float64Array(9),
 			normals: new Float32Array(9),
 		};
@@ -457,6 +458,7 @@ describe('batches of rays', () => {
 		expect([...out.distances]).toEqual([2, 0.5, -1]);
 		expect(out.objects).toEqual([target, batch, null]);
 		expect([...out.instances]).toEqual([-1, 3, -1]);
+		expect([...out.parts]).toEqual([-1, 0, -1]);
 		expect([...out.points]).toEqual([0, 0, -2, 5, -0.5, 0, 0, 0, 0]);
 		expect([...out.normals]).toEqual([0, 0, 1, 0, 1, 0, 0, 0, 0]);
 		// Only the distances are required.
