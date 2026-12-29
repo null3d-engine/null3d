@@ -202,12 +202,14 @@ impl RunCells<'_> {
 /// Splits positions `range` of a set into culling runs of at most one chunk each. A run whose rows
 /// share a cell culls as that cell's run; the others look each row's cell up. The list grows only
 /// when it has no room left for a run.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn push_runs(
     runs: &mut Vec<CullRun>,
     set: u32,
     range: Range<u32>,
     bucket: u32,
     base: u32,
+    bucket_base: u32,
     cells: RunCells<'_>,
 ) -> Result<(), TryReserveError> {
     let mut start = range.start;
@@ -219,6 +221,7 @@ pub(crate) fn push_runs(
             start,
             end,
             bucket,
+            bucket_base,
             base,
             cell: cells.of(start..end),
         });
@@ -4953,7 +4956,10 @@ impl SceneSettings {
         let (faces, mut permutation) = if both || pipeline.state & state_flags::CULL_NONE != 0 {
             (state_flags::CULL_NONE, 0)
         } else {
-            (state_flags::CULL_FRONT, permutation::CASTER_OFFSET)
+            (
+                state_flags::CULL_FRONT | (pipeline.state & state_flags::MIRRORED),
+                permutation::CASTER_OFFSET,
+            )
         };
         // A wireframe material's shadows draw its lines, as three.js's do. A debug view's lines
         // cast the mesh's triangles.
@@ -5650,15 +5656,69 @@ pub(crate) type BucketKey = crate::levels::BucketKey;
 /// keeps one for all its layouts, which rebuild one after another and read it only while they do.
 pub(crate) type KeyCounts = Vec<(BucketKey, u32)>;
 
+/// Which rows of a batch a mirroring transform places: none, all, or a mix of both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RowMirror {
+    /// No row's transform mirrors its mesh.
+    None,
+    /// Every row's transform mirrors its mesh.
+    All,
+    /// Some rows mirror their mesh and some do not.
+    Mixed,
+}
+
+/// The way a batch's rows mirror their meshes, from the mirror marks that its last update wrote.
+pub(crate) fn batch_row_mirror(batch: &InstanceBatch) -> RowMirror {
+    let capacity = batch.capacity();
+    let mirrored = batch.mirrored_rows();
+    if mirrored == 0 || capacity == 0 {
+        RowMirror::None
+    } else if mirrored >= capacity {
+        RowMirror::All
+    } else {
+        RowMirror::Mixed
+    }
+}
+
+/// The bucket keys of a batch: one for every row, or a mirrored key beside the plain one for a batch
+/// that mixes mirrored and unmirrored rows and whose pipeline tells them apart. Both keys count the
+/// batch's capacity, so either bucket holds every row that can land there.
+#[derive(Clone, Copy)]
+pub(crate) struct BatchBucketKeys {
+    /// The key of the rows whose transform does not mirror them, or of every row without a second.
+    pub plain: BucketKey,
+    /// The key of the rows whose transform mirrors them, when the batch mixes both signs.
+    pub mirrored: Option<BucketKey>,
+}
+
+impl BatchBucketKeys {
+    /// The keys of a batch whose rows mirror their meshes as `mirror` says, from the key that its
+    /// pipeline gives with the mark of [`RowMirror::All`]. `marks` is false for a pipeline that
+    /// draws both signs alike, such as one that culls no faces: its rows share one unmarked key.
+    pub fn new(key: BucketKey, mirror: RowMirror, marks: bool) -> Self {
+        Self {
+            plain: mark_mirrored(key, marks && mirror == RowMirror::All),
+            mirrored: (marks && mirror == RowMirror::Mixed).then(|| mark_mirrored(key, true)),
+        }
+    }
+}
+
+/// `key` with its pipeline's mark of a mesh whose transform mirrors it on or off.
+pub(crate) fn mark_mirrored(mut key: BucketKey, mirrored: bool) -> BucketKey {
+    key.0 = key.0.with_mirror(mirrored);
+    key
+}
+
 /// Collects the bucket key of every scene slot, shown or hidden, with a count of one, and of every
-/// batch, with its row capacity. Sorted, equal keys merge into one entry per bucket, in key order.
-/// A slot or batch without a key draws nowhere. Reuses `out`, which grows only with the scene.
+/// batch, with its row capacity, and a batch's mirrored key with the same capacity when it has
+/// one. Sorted, equal keys merge into one entry per bucket, in key order. A slot or batch without
+/// a key draws nowhere. Reuses `out`, which grows only with the scene.
 pub(crate) fn collect_bucket_keys(
     out: &mut KeyCounts,
     scene: &SceneStorage,
     batches: &BatchTable,
     scene_key: impl Fn(usize) -> Option<BucketKey>,
-    batch_key: impl Fn(usize, &InstanceBatch) -> Option<BucketKey>,
+    batch_keys: impl Fn(usize, &InstanceBatch) -> Option<BatchBucketKeys>,
 ) {
     let scene_rows = (scene.capacity() + 1) as usize;
     out.clear();
@@ -5669,8 +5729,11 @@ pub(crate) fn collect_bucket_keys(
         }
     }
     for (index, (_, batch)) in batches.iter().enumerate() {
-        if let Some(key) = batch_key(index, batch) {
-            out.push((key, batch.capacity()));
+        if let Some(keys) = batch_keys(index, batch) {
+            out.push((keys.plain, batch.capacity()));
+            if let Some(mirrored) = keys.mirrored {
+                out.push((mirrored, batch.capacity()));
+            }
         }
     }
     crate::levels::sort_by_bucket(out);

@@ -7,7 +7,7 @@ enable draw_index;
 #import null3d::sky_scattering::{aerial_perspective}
 #import null3d::tonemap
 #import null3d::vertex::{OUTSIDE_CLIP, Transform, to_clip, transform_direction}
-#import null3d::vertex::{transform_normal, transform_point}
+#import null3d::vertex::{transform_mirrored, transform_normal, transform_point}
 #ifdef CARDS
 #import null3d::vertex::{card_place, mesh_record}
 #endif
@@ -381,10 +381,42 @@ fn row_values_of(found: Instance) -> RowValues {
 }
 #endif
 
+/// The bit of a material value carried from a vertex stage that marks a mesh whose transform
+/// mirrors it. A negative determinant turns each triangle's winding on the screen over, so the GPU
+/// calls the outside of such a mesh its back.
+const MIRRORED_MATERIAL: u32 = 0x80000000u;
+
+/// The material's id in the material table, from a material value that a vertex stage carried.
+fn material_id(id: u32) -> u32 {
+    return id & ~MIRRORED_MATERIAL;
+}
+
+/// The material value that a vertex stage carries for `found`: its material's id, with the mark
+/// that its transform mirrors it when the transform has a negative determinant.
+fn instance_material(found: Instance) -> u32 {
+    let id = material_id(found.material);
+    return select(id, id | MIRRORED_MATERIAL, transform_mirrored(transform_of(found)));
+}
+
+/// True when a pixel whose triangle faces the camera when `front` shows the outside of its mesh,
+/// the side the mesh's own normals face. A mesh whose transform mirrors it has its winding
+/// reversed, so the GPU calls its outside its back.
+fn mesh_outside(material: u32, front: bool) -> bool {
+    return front != ((material & MIRRORED_MATERIAL) != 0u);
+}
+
+/// The sign of a mesh's transform, from a material value that its vertex stage carries: -1 for a
+/// transform that mirrors the mesh, and 1 for any other. The cross product of two directions that
+/// moved through the transform needs it, since a mirror turns the product over.
+fn mesh_handedness(material: u32) -> f32 {
+    return select(1.0, -1.0, (material & MIRRORED_MATERIAL) != 0u);
+}
+
 /// A material's parameters, by its id in the material table. (A shader that imports it by name
 /// cannot also read a field called `material`, since the composer reads that name as this
 /// function.)
-fn material_of(id: u32) -> Material {
+fn material_of(raw: u32) -> Material {
+    let id = material_id(raw);
 #ifdef WEBGL2
     var m: Material;
     m.color = textureLoad(materials, vec2u(0u, id), 0);
@@ -421,7 +453,8 @@ fn material_of(id: u32) -> Material {
 /// The diffuse transmission's values of material `id`: the linear color that tints the light that
 /// passes through a thin surface, then how much of its diffuse light passes. Only the builds that
 /// let light through a thin surface read them.
-fn material_translucency(id: u32) -> vec4f {
+fn material_translucency(raw: u32) -> vec4f {
+    let id = material_id(raw);
 #ifdef WEBGL2
     return textureLoad(materials, vec2u(13u, id), 0);
 #else
@@ -433,7 +466,8 @@ fn material_translucency(id: u32) -> vec4f {
 #ifdef SUBSURFACE
 /// The scatter distances of material `id`: each channel's share of the scatter radius, then the
 /// radius. Only the skin pass's builds read them.
-fn material_subsurface(id: u32) -> vec4f {
+fn material_subsurface(raw: u32) -> vec4f {
+    let id = material_id(raw);
 #ifdef WEBGL2
     return textureLoad(materials, vec2u(14u, id), 0);
 #else
@@ -444,7 +478,8 @@ fn material_subsurface(id: u32) -> vec4f {
 
 /// The values of material `id` that let light through, and its volume's: only the builds that let
 /// light through, or through a thin surface, call it, and the build drops it from the others.
-fn material_transmission(id: u32) -> MaterialTransmission {
+fn material_transmission(raw: u32) -> MaterialTransmission {
+    let id = material_id(raw);
 #ifdef WEBGL2
     return MaterialTransmission(
         textureLoad(materials, vec2u(9u, id), 0),
@@ -458,7 +493,8 @@ fn material_transmission(id: u32) -> MaterialTransmission {
 #ifdef COAT_SHEEN
 /// The values of material `id`'s clear coat and sheen, which only the builds of layered
 /// materials read.
-fn material_coat_sheen(id: u32) -> MaterialCoatSheen {
+fn material_coat_sheen(raw: u32) -> MaterialCoatSheen {
+    let id = material_id(raw);
 #ifdef WEBGL2
     return MaterialCoatSheen(
         textureLoad(materials, vec2u(11u, id), 0),
@@ -471,7 +507,8 @@ fn material_coat_sheen(id: u32) -> MaterialCoatSheen {
 
 /// The thin film's values of material `id`: how much of its specular reflection the film tints,
 /// the film's index of refraction, and its thickness where its map is 0 and where it is 1.
-fn material_iridescence(id: u32) -> vec4f {
+fn material_iridescence(raw: u32) -> vec4f {
+    let id = material_id(raw);
 #ifdef WEBGL2
     return textureLoad(materials, vec2u(15u, id), 0);
 #else
@@ -481,7 +518,8 @@ fn material_iridescence(id: u32) -> vec4f {
 
 /// The anisotropy's values of material `id`: the strength of the stretched lobe, and its rotation
 /// from the tangent in radians.
-fn material_anisotropy(id: u32) -> vec4f {
+fn material_anisotropy(raw: u32) -> vec4f {
+    let id = material_id(raw);
 #ifdef WEBGL2
     return textureLoad(materials, vec2u(16u, id), 0);
 #else
@@ -494,7 +532,8 @@ fn material_anisotropy(id: u32) -> vec4f {
 /// The strength of material `id`'s dispersion: 20 divided by the Abbe number, as glTF's
 /// `KHR_materials_dispersion` gives it. The anisotropy row keeps it in the float after the layer
 /// map families, which no other build reads.
-fn material_dispersion(id: u32) -> f32 {
+fn material_dispersion(raw: u32) -> f32 {
+    let id = material_id(raw);
 #ifdef WEBGL2
     return textureLoad(materials, vec2u(16u, id), 0).w;
 #else
@@ -507,7 +546,8 @@ fn material_dispersion(id: u32) -> f32 {
 /// for the specular color map's. 0 is a clear coat's and a sheen's, and 1 is iridescence's and the
 /// anisotropy's. Bits 6 and 7 say that the transmission and thickness maps read the second texture
 /// coordinates.
-fn layer_maps_kind_of(id: u32) -> u32 {
+fn layer_maps_kind_of(raw: u32) -> u32 {
+    let id = material_id(raw);
 #ifdef WEBGL2
     return u32(textureLoad(materials, vec2u(16u, id), 0).z);
 #else
@@ -521,7 +561,8 @@ fn layer_maps_kind_of(id: u32) -> u32 {
 /// which it starts and stops fading, and the share of the box's depth over which it fades at each
 /// end. They take the place of the values that let light through, which a decal material never
 /// has.
-fn decal_values(id: u32) -> vec4f {
+fn decal_values(raw: u32) -> vec4f {
+    let id = material_id(raw);
 #ifdef WEBGL2
     return textureLoad(materials, vec2u(9u, id), 0);
 #else
@@ -534,7 +575,8 @@ fn decal_values(id: u32) -> vec4f {
 /// holds a custom material's uniforms. Vertex and fragment shaders can both read it. On WebGL2 the
 /// material table's data texture holds a row of custom values for each material after every
 /// material's row, so it has twice as many rows as materials.
-fn custom_value(id: u32, k: u32) -> vec4f {
+fn custom_value(raw: u32, k: u32) -> vec4f {
+    let id = material_id(raw);
 #ifdef WEBGL2
     return textureLoad(materials, vec2u(k, textureDimensions(materials).y / 2u + id), 0);
 #else
@@ -544,7 +586,8 @@ fn custom_value(id: u32, k: u32) -> vec4f {
 
 /// The scale of material `id`'s light map coordinates along u and v, then their offset along u
 /// and v.
-fn material_light_map_uv(id: u32) -> vec4f {
+fn material_light_map_uv(raw: u32) -> vec4f {
+    let id = material_id(raw);
 #ifdef WEBGL2
     return textureLoad(materials, vec2u(17u, id), 0);
 #else
@@ -554,7 +597,8 @@ fn material_light_map_uv(id: u32) -> vec4f {
 
 /// The scale that material `id`'s light map file carries its light at, apart from the material's
 /// intensity, which the black threshold of the debug views applies.
-fn material_light_map_bake_scale(id: u32) -> f32 {
+fn material_light_map_bake_scale(raw: u32) -> f32 {
+    let id = material_id(raw);
 #ifdef WEBGL2
     return textureLoad(materials, vec2u(19u, id), 0).x;
 #else
@@ -563,7 +607,8 @@ fn material_light_map_bake_scale(id: u32) -> f32 {
 }
 
 /// How much material `id`'s occlusion map also shades direct light, from 0 to 1.
-fn material_occlusion_direct(id: u32) -> f32 {
+fn material_occlusion_direct(raw: u32) -> f32 {
+    let id = material_id(raw);
 #ifdef WEBGL2
     return textureLoad(materials, vec2u(19u, id), 0).y;
 #else
@@ -584,7 +629,8 @@ struct MapUvRows {
 
 /// The transform of material `id`'s map in `slot`, for a slot from 1 up. The base color map's
 /// transform sits in the values that every shader reads, as `Material::uv_u` and `Material::uv_v`.
-fn material_map_uv(id: u32, slot: u32) -> MapUvRows {
+fn material_map_uv(raw: u32, slot: u32) -> MapUvRows {
+    let id = material_id(raw);
 #ifdef WEBGL2
     let at = vec2u(MATERIAL_MAP_UV_TEXEL + (slot - 1u) * 2u, id);
     return MapUvRows(textureLoad(materials, at, 0), textureLoad(materials, at + vec2u(1u, 0u), 0));
@@ -596,7 +642,8 @@ fn material_map_uv(id: u32, slot: u32) -> MapUvRows {
 
 /// The layer of material `id`'s light map direction map, or a negative value without one. A
 /// direction in the light map's own texture carries the sentinel plus its mip level instead.
-fn material_light_map_direction(id: u32) -> f32 {
+fn material_light_map_direction(raw: u32) -> f32 {
+    let id = material_id(raw);
 #ifdef WEBGL2
     return textureLoad(materials, vec2u(9u, id), 0).w;
 #else
@@ -607,7 +654,8 @@ fn material_light_map_direction(id: u32) -> f32 {
 /// The layers of material `id`'s transmission and thickness maps in the specular slots' texture
 /// arrays: the transmission map's layer, then the thickness map's, each negative where the map
 /// draws nothing. A shader reads each through the slot's binding at that layer.
-fn material_volume_layers(id: u32) -> vec2f {
+fn material_volume_layers(raw: u32) -> vec2f {
+    let id = material_id(raw);
 #ifdef WEBGL2
     return textureLoad(materials, vec2u(18u, id), 0).xy;
 #else
@@ -617,7 +665,8 @@ fn material_volume_layers(id: u32) -> vec2f {
 
 /// The least radiance that material `id`'s light map texel draws, divided by the bake's scale, or
 /// 0 for no floor.
-fn material_light_map_min_radiance(id: u32) -> f32 {
+fn material_light_map_min_radiance(raw: u32) -> f32 {
+    let id = material_id(raw);
 #ifdef WEBGL2
     return textureLoad(materials, vec2u(18u, id), 0).z;
 #else

@@ -597,6 +597,21 @@ fn a_material_that_casts_both_faces_moves_them_away_from_the_light() {
     // Depth is reversed, so a negative bias moves a face away from the light.
     assert!(cast.bias.constant < 0 && f32::from_bits(cast.bias.slope_bits) < 0.0);
     assert_eq!(caster(state_flags::CULL_NONE, two), cast);
+    // A mirrored one-sided pair culls its back faces in the mesh's own terms, so the caster swaps
+    // them, and a pair that draws both faces keeps both.
+    let mirrored = caster(state_flags::MIRRORED, plain);
+    assert_eq!(
+        mirrored.state,
+        state_flags::CULL_FRONT | state_flags::MIRRORED
+    );
+    assert_eq!(
+        caster(state_flags::MIRRORED, one).state,
+        state_flags::CULL_NONE
+    );
+    assert_eq!(
+        caster(state_flags::CULL_NONE | state_flags::MIRRORED, plain).state,
+        state_flags::CULL_NONE
+    );
     // WebGPU takes no depth bias in a pipeline that draws lines.
     assert_eq!(caster(0, lines).bias, DepthBias::NONE);
 }

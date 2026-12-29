@@ -58,11 +58,13 @@ The engine fills a `SurfaceInput` for each pixel. Positions and directions are i
 | `vertexColor` | `vec4f` | The mesh's vertex color when the material has `vertexColors` and the mesh has colors, else white. It is multiplied by the row's color for a row of an instance batch with row values |
 | `uv` | `vec2f` | The mesh's first texture coordinates |
 | `uv1` | `vec2f` | The mesh's second texture coordinates, or its first on a mesh with one set |
-| `frontFacing` | `bool` | True on the front face of a triangle |
+| `frontFacing` | `bool` | True when the pixel shows the outside of the mesh: the side its vertex normals face. On the other side of a double-sided material it is false |
 | `fragCoord` | `vec3f` | The pixel's position: `x` and `y` in pixels from the top left corner of the target, at the pixel's center, and `z` its depth, 1 at the near plane and 0 at the far plane |
 | `instance` | `u32` | The instance's row in its batch, from 0. It is 0 for an object of the scene |
 
 `fragCoord` counts from the top left on every GPU path, in the pixels of `frame.resolution`. GLSL's `gl_FragCoord` counts from the bottom left, so a port that reads `gl_FragCoord.y` reads `frame.resolution.y - input.fragCoord.y`.
+
+`frontFacing` names the mesh's outside, not the GPU's front face. The two differ on a mesh with a negative scale, such as `scale: [-1, 1, 1]`: the GPU calls its outside the back, and `frontFacing` stays true there. `input.normal` follows the same side ([Mirrored objects](../api/materials.md#mirrored-objects-and-negative-scales)).
 
 The plugin gives a material the inputs that cost something only where its WGSL reads them: `uv1`, `colors`, `instance`, `vertexRecord`, `tangent`, and the object's matrices and id. [Built-in shader inputs](builtins.md#what-the-inputs-cost) lists their costs.
 
@@ -525,7 +527,7 @@ fn surface(input: SurfaceInput) -> Surface {
 }
 ```
 
-- Turn around a normal that the function builds, as above. On a back face, `input.normal` already faces the camera, but a normal made from the ripples points up.
+- Turn around a normal that the function builds, as above. On the side that faces away from the mesh's normals, `input.normal` already faces the camera, but a normal made from the ripples points up.
 - Use a thin `thickness` from below. A thick volume bends the view of the world above too far.
 - Leave out the [reflection](#reflections) from below. A reflection pass mirrors the world above the water, which a camera under the water does not see in its surface. A function that reads such a pass sets `s.reflection` back to zero on the back face.
 - A [custom effect](../guides/custom-passes.md#example-under-the-water) gives the view under the water its color, its wobble and its caustics.
@@ -756,7 +758,7 @@ Your WGSL shares one file with the engine's standard material, so a few rules ap
 - The WGSL cannot hold directives such as `enable`.
 - Do not declare a name that ends in `Sampler` after a texture's name, such as `detailSampler` beside `detail`. The engine declares it.
 - Call `dpdx`, `dpdy`, `fwidth` and `textureSample` in uniform control flow, outside branches that differ between pixels. Chrome rejects the shader otherwise.
-- Pixel rows count down on WebGPU and up on WebGL2, so `dpdy` has the opposite sign on the two. A direction that you build from `dpdx` and `dpdy`, such as the frame of a normal map, needs the sign of the turn between them: `sign(dot(cross(dpdx(input.relativePosition), dpdy(input.relativePosition)), input.normal))`. Without that sign, the light falls on the wrong side of each bump. On a two-sided material, also multiply the frame by `select(-1.0, 1.0, input.frontFacing)`, because a bump on the front is a hollow on the back. The standard material's normal map does this for you.
+- Pixel rows count down on WebGPU and up on WebGL2, so `dpdy` has the opposite sign on the two. A direction that you build from `dpdx` and `dpdy`, such as the frame of a normal map, needs the sign of the turn between them: `sign(dot(cross(dpdx(input.relativePosition), dpdy(input.relativePosition)), input.normal))`. Without that sign, the light falls on the wrong side of each bump. On a two-sided material, also multiply the frame by `select(-1.0, 1.0, input.frontFacing)`, because a bump on the mesh's outside is a hollow on its inside. The standard material's normal map does this for you.
 
 <details>
 <summary>Technical details: the names that the engine declares</summary>

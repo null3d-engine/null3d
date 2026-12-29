@@ -33,8 +33,9 @@ use super::ids;
 use super::skin::Skins;
 use crate::debug_view::DebugView;
 use crate::frame::{
-    FrameInput, HIDDEN, KeyCounts, NO_MATERIAL, REBUILD_BYTES_PER_SOURCE, RecordError,
-    SceneSettings, UploadArena, bucket_of, collect_bucket_keys, put_u32,
+    BatchBucketKeys, FrameInput, HIDDEN, KeyCounts, NO_MATERIAL, REBUILD_BYTES_PER_SOURCE,
+    RecordError, RowMirror, SceneSettings, UploadArena, batch_row_mirror, bucket_of,
+    collect_bucket_keys, mark_mirrored, put_u32,
 };
 use crate::levels::{
     BucketKey, StageWatches, bucket_place, drop_lost_fades, expand_level_keys, is_fade_key,
@@ -208,6 +209,13 @@ pub(super) struct BatchSlot {
     pub(super) values: bool,
     pub(super) base: u32,
     pub(super) bucket: u32,
+    /// The bucket of the batch's mirrored rows, or `NO_BUCKET` when its rows share `bucket`.
+    pub(super) mirror_bucket: u32,
+    /// True when the batch holds rows of both signs and its buckets differ by row.
+    pub(super) mixed: bool,
+    /// The place in `scene_buckets` of the batch's first row's bucket, or `NO_BUCKET` when its
+    /// rows share `bucket`.
+    pub(super) bucket_base: u32,
     pub(super) levels: bool,
     pub(super) first_cluster: u32,
 }
@@ -216,7 +224,7 @@ impl BatchSlot {
     /// True for a static batch that draws: one whose rows can be culled in clusters. The rows of a
     /// batch whose mesh has levels each pick their own level, so they are culled one by one.
     pub(super) fn clustered(&self) -> bool {
-        !self.dynamic && self.bucket != NO_BUCKET && !self.levels
+        !self.dynamic && self.bucket != NO_BUCKET && !self.levels && !self.mixed
     }
 }
 
@@ -499,6 +507,9 @@ impl Layout {
                 values,
                 base: *rows,
                 bucket: NO_BUCKET,
+                mirror_bucket: NO_BUCKET,
+                mixed: false,
+                bucket_base: NO_BUCKET,
                 levels: false,
                 first_cluster: clusters,
             });
@@ -617,14 +628,14 @@ impl Layout {
                 return None;
             }
             let mesh = scene.meshes()[slot];
-            key_of(
-                settings.pipeline_of(mesh, material),
-                mesh,
-                material,
-                RESIDENT,
-                object,
-                Some(slot),
-            )
+            let mirrored = scene.mirrored().get(slot as u32);
+            let pipeline = (settings.pipeline_of(mesh, material))
+                .map(|pipeline| pipeline.with_mirror(mirrored));
+            key_of(pipeline, mesh, material, RESIDENT, object, Some(slot)).map(|key| {
+                // A pipeline that culls no faces draws both sides, so it takes no mark.
+                let culls = key.0.state & state_flags::CULL_NONE == 0;
+                mark_mirrored(key, mirrored && culls)
+            })
         };
         let scene_key = |slot: usize| {
             if skins.hides(slot) {
@@ -635,30 +646,33 @@ impl Layout {
         };
         // Instance batches cast and receive shadows as their shadow bits say, take no outlines,
         // and no animated instance skins them.
-        let batch_key = |batch: &InstanceBatch| {
+        let batch_keys = |batch: &InstanceBatch| -> Option<BatchBucketKeys> {
             let bits = batch.shadows();
             match drawn {
-                Drawn::Casters if bits & flags::CAST_SHADOWS == 0 => None,
-                Drawn::Scene | Drawn::Casters => {
-                    let (material, pipeline) = if drawn.overrides() {
-                        settings.drawn_batch_pipeline_of(batch)
-                    } else {
-                        (batch.material(), settings.batch_pipeline_of(batch))
-                    };
-                    key_of(
-                        pipeline,
-                        batch.mesh(),
-                        material,
-                        group_of(batch),
-                        bits,
-                        None,
-                    )
-                }
-                Drawn::Outlined | Drawn::Subsurface | Drawn::Tone => None,
+                Drawn::Casters if bits & flags::CAST_SHADOWS == 0 => return None,
+                Drawn::Scene | Drawn::Casters => {}
+                Drawn::Outlined | Drawn::Subsurface | Drawn::Tone => return None,
             }
+            let (material, pipeline) = if drawn.overrides() {
+                settings.drawn_batch_pipeline_of(batch)
+            } else {
+                (batch.material(), settings.batch_pipeline_of(batch))
+            };
+            let mirror = batch_row_mirror(batch);
+            let pipeline = pipeline.map(|pipeline| pipeline.with_mirror(mirror == RowMirror::All));
+            let key = key_of(
+                pipeline,
+                batch.mesh(),
+                material,
+                group_of(batch),
+                bits,
+                None,
+            )?;
+            let culls = key.0.state & state_flags::CULL_NONE == 0;
+            Some(BatchBucketKeys::new(key, mirror, culls))
         };
         collect_bucket_keys(key_counts, scene, batches, scene_key, |_, batch| {
-            batch_key(batch)
+            batch_keys(batch)
         });
         // A morphed object draws its base level: a level carries no morph targets. A skinned
         // object may pick one when every level of its set draws the base mesh's own vertices, which
@@ -747,6 +761,7 @@ impl Layout {
             // The level draws the vertices that its base key's skin moves, so it keeps the
             // skin and morph bits that the scene gave that key.
             bucket.0.permutation |= key.0.permutation & (permutation::SKIN | permutation::MORPH);
+            bucket.0.state |= key.0.state & state_flags::MIRRORED;
             bucket.3 = level_key(base, level);
             Some(bucket)
         };
@@ -773,8 +788,13 @@ impl Layout {
                 }
             }
             for (_, batch) in batches.iter() {
-                if !batch_ranges(batches, batch).is_none() {
-                    ranged_keys.extend(batch_key(batch).map(|key| (key, 0)));
+                if !batch_ranges(batches, batch).is_none()
+                    && let Some(keys) = batch_keys(batch)
+                {
+                    ranged_keys.push((keys.plain, 0));
+                    if let Some(mirrored) = keys.mirrored {
+                        ranged_keys.push((mirrored, 0));
+                    }
                 }
             }
             sort_by_bucket(&mut ranged_keys);
@@ -1160,6 +1180,28 @@ impl Layout {
         for slot in 0..self.scene_rows as usize {
             self.scene_buckets.push(bucket_of(scene_key(slot)));
         }
+        for ((_, batch), slot) in batches.iter().zip(&mut self.batches) {
+            let keys = batch_keys(batch);
+            let plain = keys.map_or(NO_BUCKET, |keys| bucket_of(Some(keys.plain)));
+            let mirrored = keys
+                .and_then(|keys| keys.mirrored)
+                .map_or(NO_BUCKET, |key| bucket_of(Some(key)));
+            slot.bucket = plain;
+            slot.mirror_bucket = mirrored;
+            slot.mixed = mirrored != NO_BUCKET;
+            slot.bucket_base = NO_BUCKET;
+            if slot.mixed {
+                slot.bucket_base = self.scene_buckets.len() as u32;
+                for row in 0..batch.capacity() {
+                    let chosen = if batch.row_mirrored(row) {
+                        mirrored
+                    } else {
+                        plain
+                    };
+                    self.scene_buckets.push(chosen);
+                }
+            }
+        }
         let mut runs = self.scene_rows.div_ceil(CULL_CHUNK);
         let mut batch_rows = 0u32;
         // Runs whose rows pick levels look their buckets up, as the scene's runs do.
@@ -1172,14 +1214,15 @@ impl Layout {
         // distance band's edge lists its entry and a fade value.
         // A levels debug view pairs every source with its level code, so every run lists pairs,
         // while a band and a hidden mark take the same room as a fade.
-        let mut fading_rows = if self.codes || picks_any(&self.scene_buckets, links) || scene_ranges
+        let mut fading_rows = if self.codes
+            || picks_any(&self.scene_buckets[..self.scene_rows as usize], links)
+            || scene_ranges
         {
             self.scene_rows
         } else {
             0
         };
         for ((_, batch), slot) in batches.iter().zip(&mut self.batches) {
-            slot.bucket = bucket_of(batch_key(batch));
             let picked = picks(slot.bucket);
             let ranged = !batch_ranges(batches, batch).is_none();
             slot.levels = picked || ranged || self.codes;
@@ -1187,7 +1230,7 @@ impl Layout {
                 let chunks = batch.capacity().div_ceil(CULL_CHUNK);
                 runs += chunks;
                 batch_rows = batch_rows.saturating_add(batch.capacity());
-                if slot.levels {
+                if slot.mixed || slot.levels {
                     by_row += chunks;
                     fading_rows = fading_rows.saturating_add(batch.capacity());
                 }
@@ -1249,7 +1292,10 @@ fn picks_any(scene_buckets: &[u32], links: &[LevelLink]) -> bool {
 impl Layout {
     /// True when some scene slot picks its level or thins its cards.
     pub(super) fn scene_picks(&self) -> bool {
-        picks_any(&self.scene_buckets, &self.level_links)
+        picks_any(
+            &self.scene_buckets[..self.scene_rows as usize],
+            &self.level_links,
+        )
     }
 
     /// Makes room in each ring slot of draw records for `bytes` bytes of the transparent and decal
@@ -1257,7 +1303,9 @@ impl Layout {
     /// `decals` as rows that draw.
     pub(super) fn add_sorted(&mut self, bytes: u32, sorted: &[u32], decals: &[u32]) {
         self.draws_slot_bytes = self.sorted_records_at + bytes;
-        self.drawn_slots.clone_from(&self.scene_buckets);
+        self.drawn_slots.clear();
+        self.drawn_slots
+            .extend_from_slice(&self.scene_buckets[..self.scene_rows as usize]);
         for &slot in sorted.iter().chain(decals) {
             self.drawn_slots[slot as usize] = 0;
         }

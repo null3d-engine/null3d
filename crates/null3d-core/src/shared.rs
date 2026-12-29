@@ -89,4 +89,23 @@ impl SharedMut<u64> {
                 .fetch_or(bits, std::sync::atomic::Ordering::Relaxed);
         }
     }
+
+    /// Sets bit `bit` of word `i` to `on`, and returns true when that changed it. It writes the
+    /// word only then, so threads that share a word of bits that seldom change do not contend.
+    ///
+    /// # Safety
+    /// As for [`SharedMut::fetch_or`], with this call, and no other thread writes the same bit.
+    #[inline(always)]
+    pub(crate) unsafe fn write_bit(&self, i: usize, bit: usize, on: bool) -> bool {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        debug_assert!(i < self.len);
+        // SAFETY: guaranteed by the caller; `AtomicU64` has the size and alignment of `u64`.
+        let word = unsafe { AtomicU64::from_ptr(self.ptr.add(i)) };
+        let mask = 1u64 << bit;
+        let changes = (word.load(Ordering::Relaxed) & mask != 0) != on;
+        if changes {
+            word.fetch_xor(mask, Ordering::Relaxed);
+        }
+        changes
+    }
 }
