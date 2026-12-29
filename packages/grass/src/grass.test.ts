@@ -970,6 +970,8 @@ describe('the wind blocks of the grass shader', () => {
 			expect(grass.length).toBeGreaterThan(0);
 			expect(grass).toBe(block(field, name));
 		}
+		// The box stands where the field says, and not about the camera that draws.
+		expect(read('./grass.wgsl')).toContain('material.windOrigin,');
 		// The blade list and the draw both thin the far tufts by the same hash and share, so a
 		// change to one copy must reach the other.
 		// The draw reads how well a clump grows from the heights that the placement gives.

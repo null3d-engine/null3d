@@ -910,6 +910,9 @@ describe('the water at a point', () => {
 		water.update();
 		expect(context.uniforms).toMatchObject({ windLayer: 1, windOrigin: [440, -364] });
 		water.destroy();
+		// A layer below zero tells the shader that no field moves the surface.
+		waterOn(context, {}).destroy();
+		expect(context.shaderOptions.at(-1)?.uniforms).toMatchObject({ windLayer: -1 });
 	});
 
 	it('keeps the time of a sent gust exact in the half-float texture that the surface reads', () => {

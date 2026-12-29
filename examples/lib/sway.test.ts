@@ -47,6 +47,37 @@ test('the plants get the time of a sent gust to within milliseconds after an hou
 	);
 });
 
+test("the plants read the air in the field's own box, wherever the drawing camera stands", () => {
+	const set: Record<string, unknown> = {};
+	const made: { wgsl: string; uniforms: Record<string, unknown> }[] = [];
+	const ctx = {
+		textures: { fromData: () => ({ update() {} }) },
+		quality: { governor: { lowest: false } },
+		materials: {
+			shader(options: (typeof made)[number]) {
+				made.push(options);
+				return {
+					setUniform(name: string, value: unknown) {
+						set[name] = Array.isArray(value) ? [...value] : value;
+					},
+					setSwaySpeed() {},
+				};
+			},
+		},
+	} as unknown as SketchContext;
+	const air = { base: [], gust: [], swirl: [], sent: [], surge: [] };
+	const origin: [number, number] = [436, -364];
+	const field = { texture: { layer: 1 }, origin, size: 128, air, pace() {} };
+	const sway = createSway(ctx, { wind: { field } as unknown as Wind });
+	sway.material({ sway: 0.1 });
+	expect(made[0]?.wgsl).toContain('material.windOrigin,');
+	expect(made[0]?.uniforms.windOrigin).toEqual([436, -364]);
+	// The box moves with the field's camera, and each frame gives its place with its layer.
+	origin[0] = 440;
+	sway.update();
+	expect(set).toMatchObject({ windLayer: 1, windOrigin: [440, -364] });
+});
+
 test('the plants tell the engine how fast their tips may move, by the wind of the moment', () => {
 	const speeds: number[][] = [];
 	const ctx = {

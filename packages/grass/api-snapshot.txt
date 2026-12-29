@@ -34,7 +34,7 @@ export interface GrassDraw {
 
 export interface GrassMaterial {
 	setSwaySpeed(flat: number, perScale?: number): void;
-	setUniform(name: string, value: number): void;
+	setUniform(name: string, value: number | readonly [number, number]): void;
 }
 
 export interface GrassOptions {

@@ -17,8 +17,10 @@ export default defineSketch(async (ctx) => {
 	scene.setActiveCamera(camera);
 	/** The frames so far, and the camera's place across the ground. */
 	const flight = new Float64Array(3);
+	// A free camera, whose place the leaves read once in each frame. It moves on at each read.
 	const eye = {
-		getWorldPosition(out: { [index: number]: number }) {
+		getParent: () => null,
+		getPosition(out: { [index: number]: number }) {
 			const frame = flight[0] as number;
 			flight[0] = frame + 1;
 			if (frame % 700 === 0) {

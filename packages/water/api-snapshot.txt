@@ -204,6 +204,7 @@ export interface WaterWind {
 		readonly surge: readonly number[];
 		readonly swirl: readonly number[];
 	};
+	readonly origin: readonly [number, number];
 	readonly size: number;
 	steadyAt(place: ArrayLike<number>, out: {
 		[index: number]: number;
@@ -305,6 +306,6 @@ declare const shader: CompiledMaterial<{
 	readonly waveAmplitude: 'f32';
 	readonly windBox: 'f32';
 	readonly windLayer: 'f32';
+	readonly windOrigin: 'vec2f';
 	readonly windRipple: 'f32';
-	readonly windStrength: 'f32';
 }, 'airSettings' | 'foamMap' | 'junctionMap' | 'mirror' | 'wind'>;
