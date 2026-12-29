@@ -26,6 +26,8 @@ const noise = new Noise(23);
 /** The radius of the ring that the track follows, and of the wood, in meters. */
 export const TRACK = 120;
 export const WOOD = 700;
+/** The side of the land, in meters. */
+const SIDE = 2800;
 
 /** The hills: gentle under the track, and rising to wooded ridges around it. */
 export function hills(x: number, z: number): number {
@@ -64,12 +66,31 @@ export function flight(
 	look[2] = (look[2] as number) * 1.16;
 }
 
+/** How steep the hills are, as rise over run, read from a grid of their heights. */
+function steepness(): (x: number, z: number) => number {
+	const [cells, step] = [600, SIDE / 600];
+	const heights = new Float32Array((cells + 1) ** 2);
+	for (let k = 0; k < heights.length; k++)
+		heights[k] = hills(
+			(k % (cells + 1)) * step - SIDE / 2,
+			Math.floor(k / (cells + 1)) * step - SIDE / 2,
+		);
+	return (x, z) => {
+		const [u, v] = [(x + SIDE / 2) / step, (z + SIDE / 2) / step];
+		const [i, j] = [
+			math.clamp(Math.floor(u), 0, cells - 1),
+			math.clamp(Math.floor(v), 0, cells - 1),
+		];
+		const at = (di: number, dj: number) => heights[(j + dj) * (cells + 1) + i + di] as number;
+		const [a, b, c, d] = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
+		return Math.hypot(math.lerp(b - a, d - c, v - j), math.lerp(c - a, d - b, u - i)) / step;
+	};
+}
+
 /** The leaf litter and needles, the moss, the stone and the sandy track at a place. */
-function layers(x: number, z: number, out: number[]): void {
+function layers(x: number, z: number, slope: number, out: number[]): void {
 	const patch = noise.fbm2(x * 0.09, z * 0.09, 4);
 	const track = 1 - smoothstep(offTrack(x, z) + 1.4 * patch, 1, 2.1);
-	const slope =
-		Math.hypot(hills(x + 2, z) - hills(x - 2, z), hills(x, z + 2) - hills(x, z - 2)) / 4;
 	const stone = smoothstep(slope + 0.7 * patch, 0.7, 0.95) * (1 - track);
 	// Far off, where the trees thin out, the green of the moss stands for their crowns.
 	const green = Math.max(smoothstep(patch, 0.06, 0.24), smoothstep(Math.hypot(x, z), 380, 620));
@@ -92,6 +113,8 @@ export type TreeKind = (typeof KINDS)[number]['name'];
 
 /** The forest in a demo's frame. */
 export interface Pinewood {
+	/** Where the trees stand. */
+	readonly trees: readonly Readonly<{ x: number; z: number }>[];
 	/** The trees in all, and how far the full models draw before the cards take over, in meters. */
 	readonly count: number;
 	readonly switchDistance: number;
@@ -108,11 +131,22 @@ export interface Pinewood {
 	update(eye: Vec3Like): void;
 }
 
-/** Plants the forest. `tries` sets how thick it stands, and `switchDistance` where the cards start. */
+/**
+ * Plants the forest. `tries` sets how thick it stands, `switchDistance` where the cards start, and
+ * `clearing` a round place that no tree takes, as its x, its z and its radius.
+ */
 export async function createPinewood(
 	ctx: SketchContext,
 	camera: PerspectiveCamera,
-	{ tries = 60_000, switchDistance = 190 }: { tries?: number; switchDistance?: number } = {},
+	{
+		tries = 60_000,
+		switchDistance = 190,
+		clearing: [cx, cz, bare] = [0, 0, 0],
+	}: {
+		tries?: number;
+		switchDistance?: number;
+		clearing?: readonly [number, number, number];
+	} = {},
 ): Promise<Pinewood> {
 	const wind = createWind(ctx, { camera, box: 160, air: { speed: 2.2, heading: 0.6 } });
 	const sway = createSway(ctx, { wind, swayDistance: 80 });
@@ -123,11 +157,12 @@ export async function createPinewood(
 		}),
 		...KINDS.map(({ name }) => loadPlantCard(ctx, 'trees', name)),
 	]);
+	const steep = steepness();
 	const terrain = createTerrain(ctx, {
-		size: 2800,
+		size: SIDE,
 		height: hills,
 		resolution: 1024,
-		splat: layers,
+		splat: (x, z, out) => layers(x, z, steep(x, z), out),
 		splatResolution: 1024,
 		maps: groundMaps(scans),
 		layers: [...GROUND_LAYERS],
@@ -143,7 +178,7 @@ export async function createPinewood(
 		seed: 41,
 		tries,
 		chance: (x, z) =>
-			Math.hypot(x, z) < WOOD
+			Math.hypot(x, z) < WOOD && Math.hypot(x - cx, z - cz) >= bare
 				? smoothstep(offTrack(x, z), 5.5, 7.5) *
 					(0.45 + 0.55 * smoothstep(noise.fbm2(x * 0.012, z * 0.012, 3), -0.2, 0.02))
 				: 0,
@@ -244,6 +279,7 @@ export async function createPinewood(
 		{ reach: 160 },
 	);
 	return {
+		trees,
 		count: trees.length,
 		switchDistance,
 		scans,

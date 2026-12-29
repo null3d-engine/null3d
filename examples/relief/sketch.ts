@@ -53,7 +53,7 @@ export default defineSketch<{ parallax?: string }>(async (ctx) => {
 		target,
 	});
 	scene.setActiveCamera(camera);
-	const view = interact(ctx, camera, { target, ...grounded(26), ...overLand(ground, 26) });
+	const view = interact(ctx, camera, { target, ...grounded(26), ...overLand(ground, 26, 13) });
 	scene.createDirectionalLight({
 		...day.light,
 		castShadows: true,

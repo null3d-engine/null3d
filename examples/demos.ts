@@ -624,7 +624,8 @@ export const DEMOS: readonly Demo[] = [
 		scene: 'Car on the sand',
 		summary:
 			"A small car drives round a sandy yard in the low evening sun, past a ruined wall, boulders and olive trees. The sun's cascades hold their long shadows at a few centimeters per texel, while the car gets a shadow map of its own, fitted tightly to it, several times finer. The preset chooses the tile size, and a page may name one. Every 3 seconds the car's hero shadow turns off and on again, so the difference shows. The tires press tracks into the sand.",
-		assets: 'The hero is a real car model, with the thin parts that a coarse shadow loses.',
+		assets:
+			"The sand yard wears the Island's scans and its olive trees. The car is made in code, with the thin parts that a coarse shadow loses.",
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
 		timeoutSeconds: 300,
@@ -972,7 +973,7 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Morph targets',
 		scene: 'Tulip bed',
 		summary:
-			'A bed of tulips made in code opens in a wave in the morning sun, in a garden with a mossy wall. Each head has one morph target that moves its petals, turns their normals and changes their color, and each tulip has a weight of its own. The light shines through the petals.',
+			'A bed of tulips made in code opens in a wave in the morning sun, in a garden with a mossy wall. Each head has one morph target that moves its petals, turns their normals and changes their color, and each tulip has a weight of its own.',
 		assets:
 			"The tulips are made in code; the garden round them wears the Creek's and the Island's scans and plants.",
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
@@ -1163,9 +1164,9 @@ export const DEMOS: readonly Demo[] = [
 		sketch: new URL('./forest/sketch.ts', import.meta.url),
 		code: 'forest/',
 		title: 'Levels of detail',
-		scene: 'Pine wood at golden hour',
+		scene: 'Pine wood in the late afternoon',
 		summary:
-			'A wood of umbrella pines, holm oaks and cypresses over rolling hills at golden hour. Every tree is a model with up to seven levels of detail. It picks its own level in every frame by its size on the screen, and two levels share the pixels through a dither at a switch, so no tree pops. Past 190 m a tree is one card. The camera flies along a track between the trunks and up over the crowns. The hero pine beside the track keeps its detail by its own threshold bias, for comparison with the trees around it.',
+			'A wood of umbrella pines, holm oaks and cypresses over rolling hills in the late afternoon. Every tree is a model with up to seven levels of detail. It picks its own level in every frame by its size on the screen, and two levels share the pixels through a dither at a switch, so no tree pops. Past 190 m a tree is one card. The camera flies along a track between the trunks and up over the crowns. The hero pine beside the track keeps its detail by its own threshold bias, for comparison with the trees around it.',
 		assets:
 			"Shows levels of detail that a modeling tool made, on the Island's trees and the Creek's ground.",
 		controls: [
@@ -1185,7 +1186,7 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Impostors',
 		scene: 'Pine wood three ways',
 		summary:
-			"The same wood and evening as the levels of detail demo, seen from higher up. Every tree past 130 m is one card that shows the model's own baked pictures and takes the scene's sun, so it follows a moving sun as its model does. The boulders are drawn three ways by distance: as instances near, as one merged mesh for each cell of ground in the middle, and far out as cards from pictures that the page bakes at its start.",
+			"The same wood and afternoon as the levels of detail demo, seen from higher up. Every tree past 130 m is one card that shows the model's own baked pictures and takes the scene's sun, so it follows a moving sun as its model does. The boulders are drawn three ways by distance: as instances near, as one merged mesh for each cell of ground in the middle, and far out as cards from pictures that the page bakes at its start.",
 		assets:
 			'Shows far cards from pictures that a build baked, beside the models that they stand for.',
 		controls: [

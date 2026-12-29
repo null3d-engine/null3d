@@ -12,7 +12,7 @@ import { defineSketch, timeOfDay, vec3 } from '@null3d/engine';
 import { createTerrain, terrainMaps, terrainTextures } from '@null3d/terrain';
 import { createWater } from '@null3d/water';
 import { routeStart } from '../lib/cinematic';
-import { grounded, interact } from '../lib/interact';
+import { interact, overLand } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
 import { SEEN } from '../lib/wild';
 import { dressShore } from './shore';
@@ -44,7 +44,7 @@ export default defineSketch(async (ctx) => {
 		sunGlow: day.fog.sunGlow,
 	});
 	post.set({
-		exposure: day.exposure * 1.9,
+		exposure: day.exposure * 3,
 		bloom: { intensity: 0.12, threshold: 1 },
 		ao: { radius: 0.7 },
 		localExposure: {},
@@ -58,7 +58,11 @@ export default defineSketch(async (ctx) => {
 	});
 	const camera = scene.createPerspectiveCamera({ fov: 52, near: 0.3, far: 4000, layers: SEEN });
 	scene.setActiveCamera(camera);
-	const view = interact(ctx, camera, { target: [0, 6, 0], groundY: 0, ...grounded(420) });
+	const target = vec3.create();
+	const view = interact(ctx, camera, {
+		target,
+		...overLand((x, z) => Math.max(ground(x, z), 0), 150, 500),
+	});
 
 	// The ground: four layers made in code, with the valley choosing which shows.
 	const plain = params.get('maps') === 'plain' ? terrainTextures(textures, { seed: 7 }) : undefined;
@@ -104,6 +108,7 @@ export default defineSketch(async (ctx) => {
 		const [x, z] = besideLake(t, 13);
 		camera.setPosition(x, ground(x, z) + 2.4, z);
 		const [ahead, aside] = besideLake(t + 0.55, 14);
+		vec3.set(target, ahead, 7, aside);
 		camera.lookAt(ahead, 7, aside);
 	};
 

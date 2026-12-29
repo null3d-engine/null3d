@@ -342,7 +342,7 @@
 		"pages": ["concepts/lod#under the opening paragraphs"],
 		"source": "reference",
 		"images": ["webgpu/demo-forest.png"],
-		"alt": "A track through a wood of umbrella pines and holm oaks, with a low sun behind the crowns.",
+		"alt": "A track through a wood of umbrella pines and holm oaks in the late afternoon.",
 		"caption": "The levels of detail demo. [See the levels](#see-the-levels) shows how to view the level that the engine picks.",
 		"files": ["examples/forest/", "tests/image/references/chrome-real-gpu/webgpu/demo-forest.png"],
 		"verdict": "shots-concepts__lod.md"
@@ -1172,7 +1172,7 @@
 		"pages": ["api/impostors#under the opening paragraph", "concepts/lod#Cards beyond the levels"],
 		"source": "reference",
 		"images": ["webgpu/demo-impostors.png"],
-		"alt": "A pine wood on rolling hills in the evening sun, seen from over its crowns.",
+		"alt": "A pine wood on rolling hills in the late afternoon sun, seen from over its crowns.",
 		"caption": "The Impostors demo: tree models near and cards far out, and boulders as meshes, merged cells and cards. The hand-overs are made to be invisible.",
 		"files": [
 			"examples/impostors/",

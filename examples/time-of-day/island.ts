@@ -168,7 +168,7 @@ export async function createIsland(ctx: SketchContext, camera: PerspectiveCamera
 		'olive',
 		on([
 			[-16, 6, 0.75],
-			[-4, 14.5, 0.7],
+			[-3, 12.5, 0.7],
 			[11, 9.5, 0.8],
 			[-3, -13, 0.75],
 		]),

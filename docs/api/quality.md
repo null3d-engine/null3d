@@ -233,7 +233,7 @@ Some textures never drop levels: those that the sketch made from images or data,
 - After each step of [the frame-budget governor](#the-frame-budget-governor), apart from a step of the render scale.
 - After the [texture memory](#texture-memory) budget drops mip levels or asks for them again.
 
-A step of the [budgets](#budgets-for-the-sketchs-own-systems) calls their `onScale` functions, not these handlers. Keep handlers cheap: they run when quality changes, not every frame. The [forest demo](https://github.com/null3d-engine/null3d/blob/main/examples/forest/sketch.ts) follows the events.
+A step of the [budgets](#budgets-for-the-sketchs-own-systems) calls their `onScale` functions, not these handlers. Keep handlers cheap: they run when quality changes, not every frame. The [instancing demo](https://github.com/null3d-engine/null3d/blob/main/examples/instances/sketch.ts) follows the events.
 
 ## Related pages
 

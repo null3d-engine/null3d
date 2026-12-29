@@ -58,8 +58,7 @@ export interface GroundMarks {
 	foot(x: number, z: number, heading: number, shape?: FootShape): void;
 	/**
 	 * Rolls wheel `wheel`, a number from 0 to 3, on to a place. Call it once a frame for each wheel
-	 * that touches the ground. A jump of more than 3 m in one frame starts a
-	 * new track.
+	 * that touches the ground. A jump of more than 3 m in one frame starts a new track.
 	 */
 	roll(wheel: number, x: number, z: number, shape?: MarkShape): void;
 	/**
@@ -111,7 +110,12 @@ interface Track {
 
 /** Makes the marks of one square of ground. The ground material reads `texture` with `square`. */
 export function createGroundMarks(
-	{ render, textures, time }: Pick<SketchContext, 'render' | 'textures' | 'time'>,
+	{
+		render,
+		textures,
+		time,
+		engine,
+	}: Pick<SketchContext, 'render' | 'textures' | 'time' | 'engine'>,
 	options: GroundMarksOptions = {},
 ): GroundMarks {
 	const { center = [0, 0], size = 12, texels = 768, heal = 0, start } = options;
@@ -164,8 +168,16 @@ export function createGroundMarks(
 	}));
 	const waiting = new Float32Array(WAITING * STRIDE);
 	let [oldest, count, running, healing] = [0, 0, false, 0];
+	/** The slot that the next frame looks at first, so the wheels lend their slots in turn. */
+	let turn = 0;
 	/** The frames that each slot's mark stays in the values, for a frame that is not drawn. */
 	const kept = new Uint8Array(SLOTS);
+	// While the page loads, frames run that draw nothing. Footprints and the marks of the start wait
+	// until the first frame is there. A wheel's track begins with that frame.
+	let shown = false;
+	void engine.firstFrame.then(() => {
+		shown = true;
+	});
 	/** The frames that still press the marks of the start. */
 	let opening = before ? OPENING : 0;
 	/** The frames that run the pass over a smoothed square. */
@@ -302,13 +314,14 @@ export function createGroundMarks(
 				else if (!tracks[slot]?.moved) free++;
 			}
 			let awake = false;
-			for (let slot = 0; slot < SLOTS; slot++) {
+			const from = turn;
+			for (let k = 0; k < SLOTS; k++) {
+				const slot = (from + k) % SLOTS;
 				const track = tracks[slot] as Track;
-				if (held[slot]) {
-					held[slot] = (held[slot] as number) - 1;
-				}
+				if (held[slot] && shown) held[slot] = (held[slot] as number) - 1;
 				if (!held[slot]) {
 					if (count > 0 && (!track.moved || (feet === 0 && free === 0))) {
+						if (track.moved) turn = (slot + 1) % SLOTS;
 						putFoot(slot);
 						feet++;
 					} else if (track.moved) putWheel(slot, track);
@@ -325,7 +338,7 @@ export function createGroundMarks(
 			const busy = awake || settle > 0 || opening > 0 || (values[3] as number) > 0;
 			if (settle > 0) settle--;
 			if (busy) render.setPassUniforms(pass, values);
-			if (opening > 0) {
+			if (opening > 0 && shown && first.uploaded) {
 				opening--;
 				// The map keeps the marks of the start from here on. The pass reads their texture no more a
 				// few frames before it goes.

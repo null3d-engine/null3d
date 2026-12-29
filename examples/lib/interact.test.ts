@@ -19,7 +19,7 @@ import {
 import { KEY_CODES } from '../../packages/engine/src/shared/key-codes';
 import { InputReader } from '../../packages/engine/src/sketch/input';
 import { STAND_IN_FOV, StandInCamera } from '../../tests/pages/lib/stand-in-cameras';
-import { type Interaction, type InteractOptions, interact } from './interact';
+import { type Interaction, type InteractOptions, interact, overLand } from './interact';
 
 const WIDTH = 640;
 const HEIGHT = 360;
@@ -228,6 +228,16 @@ describe('interact', () => {
 		demo.pointer('move', 340, 300, true);
 		demo.step();
 		expect(demo.view.userCamera).toBe(true);
+	});
+
+	it('lifts the user camera to the land, and leaves the scripted one alone', () => {
+		const demo = new Demo(overLand((x) => 7 + x, 50, 50));
+		demo.step();
+		expect(demo.camera.stored[1]).toBeCloseTo(EYE[1], 5);
+		demo.wheel(10);
+		demo.step();
+		const [x, y] = demo.camera.stored as unknown as [number, number];
+		expect(y).toBeCloseTo(8 + x, 4);
 	});
 
 	it('moves the user camera and its target together, only once the user has the camera', () => {

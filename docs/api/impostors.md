@@ -8,7 +8,7 @@ summary: "createImpostors: far objects as camera-facing cards that blend the thr
 
 A far object covers few pixels, so its triangles cost work that no one sees. An impostor draws it as one baked card that faces the eye, with the world's up kept upright in its plane.
 
-![A pine wood on rolling hills in the evening sun, seen from over its crowns.](../images/api/impostors/impostors-forest.webp)
+![A pine wood on rolling hills in the late afternoon sun, seen from over its crowns.](../images/api/impostors/impostors-forest.webp)
 
 The Impostors demo: tree models near and cards far out, and boulders as meshes, merged cells and cards. The hand-overs are made to be invisible.
 

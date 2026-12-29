@@ -64,11 +64,11 @@ export const STONES = Array.from({ length: 18 }, (_, i) => {
  * held frame shows, and the loop comes back to it.
  */
 export const SHOTS: readonly Shot[] = [
-	{ position: [-42, 2.4, 12], target: [-12, 0, 1], seconds: 10 },
+	{ position: [-42, 2.5, 6.6], target: [-24, -0.5, -0.4], seconds: 10 },
 	// Down the river along its bank, a few meters from the boulders, then over the water past the
 	// last of them.
-	{ position: [-20, 2.2, 8.5], target: [6, 0, 1], seconds: 10 },
-	{ position: [-2, 2, 7.5], target: [22, 0, 1.5], seconds: 9 },
+	{ position: [-20, 2.5, 6.6], target: [0, -0.4, 0.4], seconds: 10 },
+	{ position: [-2, 2.3, 6.9], target: [20, -0.2, 1.2], seconds: 9 },
 	{ position: [14, 1.6, 6], target: [38, -0.3, 1], seconds: 7 },
 	// Into the lake, and under its surface.
 	{ position: [28, 0.3, 1], target: [50, -0.8, 0], seconds: 6 },

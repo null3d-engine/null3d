@@ -7,7 +7,7 @@
 import { defineSketch, timeOfDay } from '@null3d/engine';
 import { createUnderwater, createWater, foamMap, type WaterShape } from '@null3d/water';
 import { routePosition, routeStart, routeTimeline } from '../lib/cinematic';
-import { grounded, interact } from '../lib/interact';
+import { interact, overLand } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
 import { SEEN } from '../lib/wild';
 import { createBanks } from './banks';
@@ -59,7 +59,7 @@ export default defineSketch(async (ctx) => {
 	});
 	scene.setActiveCamera(camera);
 	const target: [number, number, number] = [...SHOTS[0].target];
-	const view = interact(ctx, camera, { target, ...grounded(60) });
+	const view = interact(ctx, camera, { target, ...overLand(ground, 60, 110) });
 
 	const banks = await createBanks(ctx, camera);
 

@@ -38,7 +38,7 @@ export function addressOptions(params: URLSearchParams) {
 	return {
 		flight: addressFlight(params),
 		hour: Number(params.get('hour')) || 16.6,
-		exposure: Number(params.get('exposure')) || 2.1,
+		exposure: Number(params.get('exposure')) || 2.9,
 		tufts: {
 			area: GRASS_AREA,
 			...(thick

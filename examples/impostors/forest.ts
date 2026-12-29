@@ -9,11 +9,11 @@ import {
 	mergeFarGeometry,
 	octahedralAtlas,
 } from '@null3d/impostors';
-import { hills, TRACK, WOOD } from '../lib/pinewood';
+import { hills, type Pinewood, TRACK, WOOD } from '../lib/pinewood';
 import { rock } from '../lib/procedural';
 import { type RockStand, scatter } from '../lib/wild';
 
-/** The far edges of the boulders' two nearer bands, in meters from the camera's track. */
+/** The far edges of the boulders' two nearer bands, in meters from the camera. */
 export const NEAR_EDGE = 90;
 export const CARD_EDGE = 260;
 /** The side of a cell whose boulders merge into one mesh, in meters. */
@@ -36,8 +36,8 @@ function boulder(detail: number) {
 	return { positions: at, uvs: uvs as Float32Array, colors, indices: indices as Uint32Array };
 }
 
-/** Where the boulders lie: on the open slopes, away from the track. */
-const places = (): readonly RockStand[] =>
+/** Where the boulders lie: on the open slopes, away from the track and clear of the trees' trunks. */
+const places = (trees: Pinewood['trees']): readonly RockStand[] =>
 	scatter({
 		seed: 77,
 		tries: 5200,
@@ -48,7 +48,12 @@ const places = (): readonly RockStand[] =>
 		size: [0.8, 4.2],
 		sink: 0.22,
 		room: 14,
-	});
+	}).filter((rock) =>
+		trees.every(({ x, z }) => {
+			const [room, away] = [1.3 * rock.size + 0.5, Math.abs(x - rock.x)];
+			return away > room || Math.hypot(away, z - rock.z) > room;
+		}),
+	);
 
 /** The turn of a boulder about +Y as a quaternion. */
 const turnOf = (yaw: number) => [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)] as const;
@@ -67,9 +72,13 @@ export function bakeBoulder(cells: number) {
  * Lays the boulders three ways by distance: an instance batch near the camera, one merged mesh for
  * each cell of the ground in the middle, and cards from pictures baked at the start far out.
  */
-export function layBoulders(ctx: SketchContext, material: Material): void {
+export function layBoulders(
+	ctx: SketchContext,
+	trees: Pinewood['trees'],
+	material: Material,
+): void {
 	const { scene, geometry, textures } = ctx;
-	const stands = places();
+	const stands = places(trees);
 	const near = scene.createInstances(
 		geometry.fromArrays({ ...boulder(4), computeNormals: true }),
 		stands.length,

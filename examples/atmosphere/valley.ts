@@ -14,7 +14,7 @@ import { type Fir, meshOf, woodTexture } from '../lib/trees';
 /** Quads along each side of the land, its width in metres, and the lake's height. */
 const QUADS = 320;
 const WIDTH = 24000;
-const LAKE = 40;
+export const LAKE = 40;
 /** Linear colors of the land: meadow, dry grass, forest, rock and snow, three numbers each. */
 const LAND = [0.2, 0.3, 0.07, 0.32, 0.3, 0.1, 0.05, 0.11, 0.04, 0.26, 0.25, 0.2, 0.85, 0.88, 0.92];
 /** Metres across one tile of the grass texture, and how much the land's colors make up for its dark. */
@@ -76,7 +76,7 @@ function grove(clumps: readonly Clump[], x: number, z: number): number {
 }
 
 /** The land's height in metres: ridges of five scales, a valley along z, and the lake's basin. */
-function heightAt(x: number, z: number): number {
+export function heightAt(x: number, z: number): number {
 	let h = 0;
 	let amplitude = 1;
 	let f = 1 / 2600;

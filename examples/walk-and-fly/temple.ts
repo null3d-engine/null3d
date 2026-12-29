@@ -63,13 +63,17 @@ function course(
 	}
 }
 
-/** A fluted shaft of a height, with a broken top where it asks for one. It stands on y = 0. */
+/**
+ * A fluted shaft of a height, with a broken top where it asks for one. It stands on y = 0, and its
+ * foot is closed.
+ */
 function shaft(height: number, broken: boolean, seed: number): MeshArrays {
 	const [sides, rows, flutes] = [120, broken ? 26 : 22, 20];
 	const positions: number[] = [];
 	const indices: number[] = [];
-	for (let r = 0; r <= rows + 1; r++) {
-		const t = Math.min(r / rows, 1);
+	for (let r = 0; r <= rows + 2; r++) {
+		// The first and the last row lie on the middle line, and close the foot and the top.
+		const t = math.clamp((r - 1) / rows, 0, 1);
 		// The shaft swells a little and narrows toward its top.
 		const radius = 0.47 - 0.075 * t ** 1.6;
 		for (let s = 0; s <= sides; s++) {
@@ -77,11 +81,11 @@ function shaft(height: number, broken: boolean, seed: number): MeshArrays {
 			const [c, i] = [Math.cos(a), Math.sin(a)];
 			const cup = 0.026 * Math.abs(Math.sin((a * flutes) / 2)) ** 0.6;
 			const chip = Math.max(noise.fbm3(c * 2.4 + seed * 7, t * height * 1.3, i * 2.4, 3) - 0.16, 0);
-			const out = r > rows ? 0 : radius - 0.026 + cup - 0.12 * chip;
+			const out = r === 0 || r > rows + 1 ? 0 : radius - 0.026 + cup - 0.12 * chip;
 			// A broken top slopes and is jagged.
 			const torn = broken ? 0.36 * c + 0.3 * noise.fbm3(c * 2 + seed, i * 2, seed, 3) : 0;
 			positions.push(c * out, t * height + torn * t ** 6, i * out);
-			if (r > rows || s === sides) continue;
+			if (r > rows + 1 || s === sides) continue;
 			const at = r * (sides + 1) + s;
 			indices.push(at, at + sides + 1, at + 1, at + 1, at + sides + 1, at + sides + 2);
 		}

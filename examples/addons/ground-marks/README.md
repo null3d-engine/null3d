@@ -36,8 +36,10 @@ marks.update(dt, ground);
 | `start` | None | A function of x and z that gives the depth of the marks that lie there from the start. Below 0, it gives the height of a rim. The add-on asks it once for each texel at the start, so return early where nothing lies |
 
 A frame takes four marks. Feet take the places without a rolling wheel first. While four wheels roll,
-one foot at a time borrows a place, and that wheel's next line covers the way it missed. More than 16
-waiting feet let the oldest go.
+one foot at a time borrows a place for four frames, and the wheels lend theirs in turn. That wheel's
+next line then covers the way it missed in one straight stretch, for one frame. More than 16 waiting
+feet let the oldest go. While the page loads, footprints wait for the first frame, and a wheel's
+track begins with that frame.
 
 ## The ground's material
 

@@ -7,7 +7,7 @@ import { defineSketch, math, timeOfDay, vec3 } from '@null3d/engine';
 import { createLeaves, createParticles, particleTextures as maps } from '@null3d/particles';
 import { createWind } from '@null3d/wind';
 import { createFire } from '../lib/fire';
-import { interact } from '../lib/interact';
+import { grounded, interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
 import { CROWN_REACH, createGlade } from './glade';
 
@@ -44,7 +44,12 @@ export default defineSketch(async (ctx) => {
 		target,
 	});
 	scene.setActiveCamera(camera);
-	const view = interact(ctx, camera, { target, groundY: 0, bounds: [-6, 0, -6, 6, 0, 6] });
+	const view = interact(ctx, camera, {
+		target,
+		groundY: 0,
+		bounds: [-6, 0, -6, 6, 0, 6],
+		...grounded(14),
+	});
 	const wind = createWind(ctx, { camera, air: { speed: 1.4, heading: 0.35 } });
 	wind.setSurges({ strength: 2.5 });
 	const glade = await createGlade(ctx, camera, wind);

@@ -79,12 +79,8 @@ export default defineSketch(async (ctx) => {
 	const car = createCar(ctx);
 	const yard = await createYard(ctx, camera, marks);
 
-	const view = interact(ctx, camera, {
-		target: [0, 0.6, 0],
-		groundY: 0,
-		bounds: [-8, 0, -8, 8, 0, 8],
-		...grounded(30),
-	});
+	const target: [number, number, number] = [0, 0.3, 0];
+	const view = interact(ctx, camera, { target, ...grounded(30) });
 
 	/** Puts the car where it stands after a way along the ring, with its tires in the sand. */
 	const drive = (way: number) => {
@@ -101,7 +97,9 @@ export default defineSketch(async (ctx) => {
 		}
 		if (view.userCamera) return;
 		camera.setPosition(-s * 0.4 - c * 2.6, 1.75, -c * 0.4 + s * 2.6);
-		camera.lookAt(s * RING * 0.8, 0.3, c * RING * 0.8);
+		target[0] = s * RING * 0.8;
+		target[2] = c * RING * 0.8;
+		camera.lookAt(...target);
 	};
 
 	// The hero shadow starts on, so the picture holds with it: the first half of each cycle draws

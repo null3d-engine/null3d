@@ -5,7 +5,7 @@
 // island.ts.
 import { defineSketch, emptyTimeOfDay, math, timeOfDay, vec3 } from '@null3d/engine';
 import { dayClock, followDay } from '../lib/day';
-import { interact } from '../lib/interact';
+import { grounded, interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
 import { createIsland } from './island';
 
@@ -67,7 +67,13 @@ export default defineSketch(async (ctx) => {
 	camera.lookAt(...TARGET);
 	scene.setActiveCamera(camera);
 	// The pointer points at an upright plane through the lighthouse: left is morning, right evening.
-	const view = interact(ctx, camera, { target: TARGET, planeZ: 0, bounds: BOUNDS });
+	const view = interact(ctx, camera, {
+		target: TARGET,
+		planeZ: 0,
+		bounds: BOUNDS,
+		minDistance: 45,
+		...grounded(240),
+	});
 	const glow = (color: string) => materials.standard({ color: '#202020', emissive: color });
 	const [windows, lantern] = [glow('#ffb35c'), glow('#ffc66b')];
 	const light = materials.shader({ wgsl: beam, uniforms: { strength: 0 }, ...ADDED });

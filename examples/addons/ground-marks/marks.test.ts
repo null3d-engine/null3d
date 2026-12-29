@@ -27,10 +27,22 @@ interface Run {
 	marks: { line: number[]; radius: number }[];
 }
 
-/** The add-on over a fake pass that keeps what each drawn frame asked for. */
-function fake(options: GroundMarksOptions = {}) {
+/**
+ * The add-on over a fake pass that keeps what each drawn frame asked for. With `loading`, the page's
+ * first frame comes at `show`, and not at once.
+ */
+async function fake(options: GroundMarksOptions = {}, loading = false) {
 	const runs: Run[] = [];
 	const time = { drawn: true };
+	const page = { loads: loading };
+	const first = {
+		layer: 0,
+		uploaded: true,
+		destroyed: false,
+		destroy() {
+			this.destroyed = true;
+		},
+	};
 	let [steps, values] = [0, [] as number[]];
 	const render = {
 		addPass: () => ({}),
@@ -44,16 +56,31 @@ function fake(options: GroundMarksOptions = {}) {
 		removePass: () => {},
 	};
 	const map = { layer: 0, destroy: () => {} };
-	const textures = { fromData: () => map, fromPass: () => map };
+	const textures = { fromData: () => first, fromPass: () => map };
+	let show = () => {};
+	const firstFrame = new Promise<void>((resolve) => {
+		show = resolve;
+	});
+	const engine = { firstFrame };
 	const ground = { setUniform: () => {} };
-	const marks = createGroundMarks({ render, textures, time } as never, options);
+	const marks = createGroundMarks({ render, textures, time, engine } as never, options);
+	if (!loading) {
+		show();
+		await firstFrame;
+	}
 	return {
 		marks,
 		runs,
 		time,
+		first,
+		show: async () => {
+			page.loads = false;
+			show();
+			await firstFrame;
+		},
 		frame(dt = 1 / 60) {
 			marks.update(dt, ground as never);
-			if (!time.drawn || steps === 0) return;
+			if (!time.drawn || page.loads || steps === 0) return;
 			runs.push({
 				heal: values[3] as number,
 				marks: [0, 1, 2, 3].map((k) => ({
@@ -76,9 +103,9 @@ const covers = ({ marks }: Run, x: number, z: number) =>
 		return Math.hypot(x - ax - dx * t, z - az - dz * t) < radius;
 	});
 
-test('a slow healing smooths a mark that half floats hold, at any frame rate', () => {
+test('a slow healing smooths a mark that half floats hold, at any frame rate', async () => {
 	for (const rate of [30, 60, 144]) {
-		const { marks, runs, frame } = fake({ heal: 0.0006 });
+		const { marks, runs, frame } = await fake({ heal: 0.0006 });
 		marks.foot(0, 0, 0, { depth: 0.055 });
 		for (let k = 0; k < 100 * rate; k++) frame(1 / rate);
 		// The map as the GPU keeps it: each run rounds to the nearest half float.
@@ -90,8 +117,8 @@ test('a slow healing smooths a mark that half floats hold, at any frame rate', (
 	}
 });
 
-test('feet press while four wheels roll, and the wheels leave no gap', () => {
-	const { marks, runs, frame } = fake();
+test('feet press while four wheels roll, and the wheels leave no gap', async () => {
+	const { marks, runs, frame } = await fake();
 	const steps = [0, 12, 24, 36];
 	for (let k = 0; k < 60; k++) {
 		for (let wheel = 0; wheel < 4; wheel++) marks.roll(wheel, k * 0.05, wheel, { radius: 0.1 });
@@ -109,8 +136,30 @@ test('feet press while four wheels roll, and the wheels leave no gap', () => {
 			});
 });
 
-test('a fast wheel presses each stretch in more than one frame, so a dropped frame leaves no hole', () => {
-	const { marks, runs, frame } = fake();
+test('a full line of feet takes no wheel out of a curve', async () => {
+	const { marks, runs, frame } = await fake();
+	// Four wheels at 6 m/s round a ring of 6 m, with a foot waiting at each moment.
+	const at = (k: number, wheel: number): [number, number] => {
+		const angle = k / 60 + (wheel * Math.PI) / 2;
+		return [Math.cos(angle) * 6, Math.sin(angle) * 6];
+	};
+	for (let k = 0; k < 120; k++) {
+		for (let wheel = 0; wheel < 4; wheel++) marks.roll(wheel, ...at(k, wheel), { radius: 0.03 });
+		if (k < 12) marks.foot(20 + k, 10, 0);
+		frame();
+	}
+	for (let k = 0; k < 12; k++) expect(runs.some((run) => covers(run, 20 + k, 10))).toBe(true);
+	const missed = [0, 1, 2, 3].map(
+		(wheel) =>
+			Array.from({ length: 116 }, (_, k) => at(k, wheel)).filter(
+				([x, z]) => !runs.some((run) => covers(run, x, z)),
+			).length,
+	);
+	expect(missed).toEqual([0, 0, 0, 0]);
+});
+
+test('a fast wheel presses each stretch in more than one frame, so a dropped frame leaves no hole', async () => {
+	const { marks, runs, frame } = await fake();
 	for (let k = 0; k < 30; k++) {
 		marks.roll(0, k * 0.5, 0, { radius: 0.1 });
 		frame();
@@ -119,8 +168,8 @@ test('a fast wheel presses each stretch in more than one frame, so a dropped fra
 		expect(runs.filter((run) => covers(run, x, 0)).length).toBeGreaterThanOrEqual(3);
 });
 
-test('a held picture, which draws one frame, shows the newest prints', () => {
-	const { marks, runs, time, frame } = fake();
+test('a held picture, which draws one frame, shows the newest prints', async () => {
+	const { marks, runs, time, frame } = await fake();
 	time.drawn = false;
 	for (let k = 0; k < 20; k++) {
 		marks.foot(k, 0, 0);
@@ -137,7 +186,24 @@ test('a held picture, which draws one frame, shows the newest prints', () => {
 	]);
 });
 
-test('a wheel that does not exist is refused', () => {
-	const { marks } = fake();
+test('a wheel that does not exist is refused', async () => {
+	const { marks } = await fake();
 	expect(() => marks.roll(4, 0, 0)).toThrow(RangeError);
+});
+
+test('marks wait while the page only loads, and the start waits for its map', async () => {
+	const { marks, runs, first, show, frame } = await fake({ start: () => 0.04 }, true);
+	first.uploaded = false;
+	for (let k = 0; k < 6; k++) marks.foot(k, 0, 0);
+	for (let k = 0; k < 90; k++) frame();
+	expect(runs).toEqual([]);
+	await show();
+	for (let k = 0; k < 40; k++) frame();
+	expect(first.destroyed).toBe(false);
+	for (let x = 0; x < 6; x++) expect(runs.some((run) => covers(run, x, 0))).toBe(true);
+	const before = runs.length;
+	first.uploaded = true;
+	for (let k = 0; k < 60; k++) frame();
+	expect(runs.length - before).toBeGreaterThanOrEqual(26);
+	expect(first.destroyed).toBe(true);
 });

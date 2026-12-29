@@ -9,7 +9,7 @@
 // bearing, and Hold stills the air.
 import { defineSketch, timeOfDay, vec3 } from '@null3d/engine';
 import { createWind } from '@null3d/wind';
-import { interact } from '../lib/interact';
+import { interact, overLand } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
 import { createSway } from '../lib/sway';
 import { applyWindControl, blowWind, postWindHud, setGusts, type WindControls } from './hud';
@@ -49,7 +49,10 @@ export default defineSketch(async (ctx) => {
 	camera.setPosition(1.5, land(1.5, 17) + 1.7, 17);
 	camera.lookAt(0, 4.6, -14);
 	scene.setActiveCamera(camera);
-	const view = interact(ctx, camera, { target: [0, 4.6, -14], groundY: 0 });
+	const view = interact(ctx, camera, {
+		target: [0, 4.6, -14],
+		...overLand(land, 70, 40),
+	});
 
 	// The wind: one field for the whole page. After a gust, tall trees swing back slowly and small
 	// plants quickly, and the leaves flutter on top of the bend.

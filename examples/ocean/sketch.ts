@@ -52,7 +52,13 @@ export default defineSketch(async (ctx) => {
 		target,
 	});
 	scene.setActiveCamera(camera);
-	const view = interact(ctx, camera, { target, minDistance: 6, ...grounded(120) });
+	const view = interact(ctx, camera, {
+		target,
+		minDistance: 6,
+		...grounded(120),
+		maxPolarAngle: 1.62,
+		floor: () => 2.2,
+	});
 	const ocean = createOcean(ctx, {
 		camera,
 		// A fresh evening breeze: a long swell, steep wind waves, and chop that breaks into foam.

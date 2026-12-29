@@ -37,9 +37,9 @@ const MARK_RIBS: f32 = 0.055;
 /// the ground lies under its level and how high the pushed-up rim stands over it, both in meters.
 /// `line` is the mark's middle line in the world: a sole from heel to toe, or the way that a wheel
 /// rolled since a few frames. `ribs` is the count of tread ribs that the wheel laid before the line
-/// starts. The deeper of two marks stays, so a mark that a frame
-/// presses twice looks the same. `press` holds the depth in tenths of a millimeter as its whole part,
-/// and the ribs as its fraction, which is 0 for a smooth mark.
+/// starts. The deeper of two marks stays, so a mark that a frame presses twice looks the same.
+/// `press` holds the depth in tenths of a millimeter as its whole part, and the ribs as its
+/// fraction, which is 0 for a smooth mark.
 fn mark_press(state: vec2f, place: vec2f, line: vec4f, radius: f32, press: f32) -> vec2f {
     if (radius <= 0.0) { return state; }
     let depth = floor(press) * 1e-4;

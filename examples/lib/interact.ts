@@ -93,6 +93,8 @@ export interface InteractOptions extends OrbitControlsOptions {
 	surfaces?: boolean;
 	/** The box that keeps the pointed point: its lowest x, y and z, then its highest. */
 	bounds?: readonly [number, number, number, number, number, number];
+	/** The lowest height that the user's camera may have at a place, as over land with hills. */
+	floor?: (x: number, z: number) => number;
 }
 
 /** A demo's camera controls and pointer steering. `interact` makes one. */
@@ -179,6 +181,7 @@ export class Interaction {
 			}
 		}
 		if (this.handedOver || controls.autoRotate) controls.update(dt);
+		if (this.handedOver) this.stayOver();
 		if (this.options.groundY === undefined && this.options.planeZ === undefined) return;
 
 		const hovered =
@@ -205,6 +208,19 @@ export class Interaction {
 		this.camera.setPosition(position[0] + dx, position[1] + dy, position[2] + dz);
 	}
 
+	/** Lifts the user's camera to the floor where it went under it, and looks at the target again. */
+	private stayOver(): void {
+		const { camera, position, options } = this;
+		if (!options.floor) return;
+		camera.getPosition(position);
+		const [x, y, z] = position as unknown as readonly [number, number, number];
+		const floor = options.floor(x, z);
+		if (y >= floor) return;
+		const { target } = this.controls;
+		camera.setPosition(x, floor, z);
+		camera.lookAt(target[0], target[1], target[2]);
+	}
+
 	/** Finds the point under the canvas point, into the hit's point. False when there is none. */
 	private aim(x: number, y: number): boolean {
 		const { ray, hit, options } = this;
@@ -222,12 +238,8 @@ export class Interaction {
 }
 
 /**
- * Gives a demo's camera orbit controls that take over at the user's first gesture, and, with a
- * plane, a point that the pointer steers. Call `update(dt)` in each frame.
- */
-/**
- * Limits for a demo that stands on level ground: the camera stays over the ground, a pan slides along
- * it and never sinks under it, and the view stays near its subject.
+ * Limits for a demo that stands on level ground round the world's origin: the camera stays over the
+ * ground, a pan slides along it and never sinks under it, and the view stays near the origin.
  */
 export const grounded = (maxDistance: number) =>
 	({
@@ -237,6 +249,26 @@ export const grounded = (maxDistance: number) =>
 		maxTargetRadius: maxDistance / 2,
 	}) as const;
 
+/**
+ * Limits for a demo whose scripted camera travels over land with hills: the user's camera stays 1 m
+ * over the land, a pan slides along the land, and the target stays within `reach` of the origin.
+ */
+export const overLand = (
+	land: (x: number, z: number) => number,
+	maxDistance: number,
+	reach: number,
+) =>
+	({
+		floor: (x: number, z: number) => land(x, z) + 1,
+		screenSpacePanning: false,
+		maxDistance,
+		maxTargetRadius: reach,
+	}) as const;
+
+/**
+ * Gives a demo's camera orbit controls that take over at the user's first gesture, and, with a
+ * plane, a point that the pointer steers. Call `update(dt)` in each frame.
+ */
 export const interact = (
 	ctx: SketchContext,
 	camera: PerspectiveCamera | OrthographicCamera,

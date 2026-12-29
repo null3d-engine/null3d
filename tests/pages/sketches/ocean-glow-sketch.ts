@@ -1,6 +1,7 @@
 // A steep open sea at a low sun, seen from a boat's height. `?glow=` sets how strongly the sun shines
-// through the tops of the waves, and `?sun=behind` puts the sun behind the eye, where no wave stands
-// between the two, and `?sun=setting` puts it ahead at the horizon. A plain sky color stands behind the sea, so only the waves can change a picture.
+// through the tops of the waves. `?sun=behind` puts the sun behind the eye, where no wave stands
+// between the two, and `?sun=setting` puts it ahead at the horizon. A plain sky color stands behind
+// the sea, so only the waves can change a picture.
 import { defineSketch } from '@null3d/engine';
 import { createOcean } from '@null3d/water';
 

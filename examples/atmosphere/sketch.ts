@@ -14,7 +14,8 @@ import {
 } from '@null3d/engine';
 import { dayClock, followDay } from '../lib/day';
 import { interact } from '../lib/interact';
-import { valley } from './valley';
+import { reportLoading } from '../lib/progress';
+import { heightAt, LAKE, valley } from './valley';
 
 /** How the day passes: its slower dusk puts the start at about 17:15. */
 const DAY = { seconds: 60, start: 16 / 24, linger: 0.75 };
@@ -35,6 +36,7 @@ const TARGET = [0, 300, 0] as const;
 
 export default defineSketch(async (ctx) => {
 	const { scene, assets, post, time } = ctx;
+	reportLoading(ctx);
 	// The air of a clear evening: a little haze, high clouds, and twice the real air between the
 	// camera and the land, so that the ridges fade in fewer kilometres.
 	const air = { haze: 1.2, cloudCoverage: 0.32, cloudElevation: 0.8, aerialPerspective: 2 };
@@ -73,6 +75,8 @@ export default defineSketch(async (ctx) => {
 	const view = interact(ctx, camera, {
 		target: TARGET,
 		planeZ: 0,
+		floor: (x, z) => Math.max(heightAt(x, z), LAKE) + 30,
+		maxTargetRadius: 6000,
 		bounds: [-6e3, -1e4, -1, 6e3, 1e4, 1],
 	});
 

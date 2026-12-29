@@ -27,7 +27,7 @@ Where that distance covers less than about a pixel on the screen, the copy looks
 
 A mesh with levels draws one of them per frame in every object and every instance row that uses it. The engine picks the level on the GPU on WebGPU, and on its job workers on WebGL2. Both use the same rule, so a level switches in at the same distance on every GPU path.
 
-![A track through a wood of umbrella pines and holm oaks, with a low sun behind the crowns.](../images/concepts/lod/forest.webp)
+![A track through a wood of umbrella pines and holm oaks in the late afternoon.](../images/concepts/lod/forest.webp)
 
 The levels of detail demo. [See the levels](#see-the-levels) shows how to view the level that the engine picks.
 

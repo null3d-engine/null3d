@@ -1,13 +1,13 @@
-// Levels of detail: a forest of umbrella pines, holm oaks and cypresses at golden hour. Each tree is a
-// model with up to seven levels of detail, and every tree picks its own level in each frame, on the
-// GPU or on the job workers: the coarsest whose error covers less than a pixel. Near a switch the two
-// levels share the pixels through a dither, so no tree pops, and the shadows draw a coarser level
+// Levels of detail: a forest of umbrella pines, holm oaks and cypresses in the late afternoon.
+// Each tree is a model with up to seven levels of detail, and picks its own level in each frame, on
+// the GPU or on the job workers: the coarsest whose error covers less than a pixel. Near a switch the
+// two levels share the pixels through a dither, so no tree pops, and the shadows draw a coarser level
 // still. Past 190 m a tree is one card. The camera flies along a track, from between the trunks up
 // over the crowns and down again. Press L to draw every near tree at its full detail, and compare the
 // triangles in the stats. The forest itself is in ../lib/pinewood.ts.
 import { defineSketch, timeOfDay, vec3 } from '@null3d/engine';
-import { interact } from '../lib/interact';
-import { createPinewood, flight, hills, TRACK } from '../lib/pinewood';
+import { interact, overLand } from '../lib/interact';
+import { createPinewood, flight, hills, TRACK, WOOD } from '../lib/pinewood';
 import { reportLoading } from '../lib/progress';
 
 /** The address's switches, which the demo page forwards. */
@@ -23,8 +23,8 @@ const HERO = [Math.cos(4.42) * (TRACK - 9), Math.sin(4.42) * (TRACK - 9)] as con
 export default defineSketch(async (ctx) => {
 	const { scene, assets, post, quality, input, time, page } = ctx;
 	reportLoading(ctx);
-	// A low sun ahead: it shines along the track and through the haze between the trunks.
-	const day = timeOfDay(16.8, { heading: -2.25, model: 'physical' });
+	// The sun of a late afternoon to the side: it falls between the crowns onto the track.
+	const day = timeOfDay(15.5, { heading: -0.9, model: 'physical' });
 	scene.setBackground({
 		atmosphere: { ...day.atmosphere, cloudCoverage: 0.3, aerialPerspective: 3 },
 	});
@@ -32,13 +32,13 @@ export default defineSketch(async (ctx) => {
 	const [r, g, b] = day.fog.color;
 	scene.setFog({
 		color: [r * 0.6, g * 0.6, b * 0.6],
-		density: 0.006,
+		density: 0.0022,
 		heightFalloff: 0.035,
 		sunGlow: day.fog.sunGlow,
-		volumetric: { intensity: 3.6, anisotropy: 0.7, distance: 90 },
+		volumetric: { intensity: 0.7, anisotropy: 0.6, distance: 90 },
 	});
 	post.set({
-		exposure: day.exposure * 3,
+		exposure: day.exposure * 3.5,
 		bloom: { intensity: 0.14, threshold: 1 },
 		ao: { radius: 0.6 },
 		localExposure: {},
@@ -57,9 +57,9 @@ export default defineSketch(async (ctx) => {
 	flight(start, eye, look);
 	camera.setPosition(...(eye as unknown as [number, number, number]));
 	camera.lookAt(...(look as unknown as [number, number, number]));
-	const view = interact(ctx, camera, { target: [look[0], look[1], look[2]] });
+	const view = interact(ctx, camera, { target: look, ...overLand(hills, 120, WOOD) });
 
-	const forest = await createPinewood(ctx, camera);
+	const forest = await createPinewood(ctx, camera, { clearing: [...HERO, 10] });
 	forest.update(eye);
 	await forest.ready;
 

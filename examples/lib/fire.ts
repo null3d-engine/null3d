@@ -12,6 +12,8 @@ export interface FireOptions {
 	/** The light's strength, and how far it reaches, in meters. */
 	readonly intensity?: number;
 	readonly range?: number;
+	/** The light's color. The default is a deep orange, for the dark. */
+	readonly color?: string;
 	/** True lets the light cast shadows. */
 	readonly castShadows?: boolean;
 }
@@ -22,7 +24,7 @@ export async function createFire(ctx: SketchContext, options: FireOptions) {
 	const [x, y, z] = at;
 	const grown = radius / 0.24;
 	const light: PointLight = ctx.scene.createPointLight({
-		color: '#ff7428',
+		color: options.color ?? '#ff7428',
 		intensity,
 		range,
 		decay: 1.2,

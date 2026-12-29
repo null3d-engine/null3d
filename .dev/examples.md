@@ -19,7 +19,7 @@ The demos in `examples/` serve two readers. A developer who clones this reposito
 | `examples/lib/trees.ts` | Trees made in code at four levels of detail: firs from one surface formula, and the bark and needle texture. The atmosphere and contact shadows demos draw them |
 | `examples/lib/land.ts` | Land made in code as rings that widen with distance, fine under the camera and coarse at the horizon. A demo gives each point's height and color. The sound demo stands on it |
 | `examples/lib/pinewood.ts` | The pine wood that the levels of detail and the impostors demos share: umbrella pines, holm oaks and cypresses with their far cards, the hills, the track, the forest floor and the camera's flight |
-| `examples/lib/soft-ground.ts`, `hatchback.ts`, `fire.ts` | Fresh snow and dry sand that take the marks of the ground marks add-on; a small car whose wheels turn; and a wood fire with its flames, embers and light |
+| `examples/lib/soft-ground.ts`, `fire.ts` | Fresh snow and dry sand that take the marks of the ground marks add-on; and a wood fire with its flames, embers and light |
 | `examples/lib/map-frame.wgsl` | The WGSL that a demo's own shader reads a normal map with on a mesh without tangents: the directions in which the texture coordinates grow, true on every GPU path and for a mirrored texture |
 | `examples/lib/sway.ts` | The plants' material that the demos share, whose vertices bend in the wind add-on's field. It reads the field at each copy's root and fades out by the sway distance. Each vertex's weight comes from its height or from its second texture coordinates |
 | `examples/vegetation-wind/planting.ts` | The wind demo's scenery: the land, a grove of oaks, birches and beeches with its undergrowth, the far wooded hills, which stand still, and the meadow of the grass add-on |
@@ -519,8 +519,8 @@ These five demos show public features that need a demo of their own: a day that 
 
 | Demo and scene | What it shows |
 | --- | --- |
-| time-of-day: Lighthouse point | A day passes over a lighthouse on a headland in 40 seconds. `timeOfDay(hour)` gives the sky, the sun or the moon, the fog's color and glow, the sky's intensity and the exposure. The clock runs slowly through dawn and dusk. At dusk the windows and the lamp light up, and two beams sweep the sea |
-| walk-and-fly: Temple ruins | A walk through ruined columns at golden hour, with braziers that flicker. First-person controls walk and look, a click locks the pointer, and Space switches to fly controls |
+| time-of-day: Lighthouse point | A day passes over a lighthouse on a rock in the sea in 40 seconds. `timeOfDay(hour)` gives the sky, the sun or the moon, the fog's color and glow, the sky's intensity and the exposure. The clock runs slowly through dawn and dusk. At dusk the windows and the lamp light up, and two beams sweep the sea |
+| walk-and-fly: Temple ruins | A walk through ruined, mossy columns between olive trees and cypresses at golden hour, with braziers that flicker. First-person controls walk and look, a click locks the pointer, and Space switches to fly controls |
 | camera-lens: Chess endgame | A low shot across a chess board at its real size. The focus racks from a near pawn to the far king with `focusPoint`, and a dolly zoom takes the lens from 35 to 85 mm, so string lights behind the board swell into wide discs |
 | motion-blur: Chair swing at a fair | A chair swing turns at dusk. `post.set({ motionBlur })` streaks its bulbs and riders, and the lamp post and the booth in front stay sharp. A choice sets the shutter time. The blur starts off for a visitor who asks for less motion |
 | galaxy: Spiral galaxy | 120,000 stars in one points batch, 30,000 on Low, in additive light with bloom. Each ring of stars turns by its own angle, so the arms swirl |

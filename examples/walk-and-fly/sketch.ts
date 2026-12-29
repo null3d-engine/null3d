@@ -50,7 +50,13 @@ export default defineSketch(async (ctx) => {
 	const temple = await createTemple(ctx, camera);
 	const fires = await Promise.all(
 		BRAZIERS.map(([x, z]) =>
-			createFire(ctx, { at: [x, FLOOR + 1, z], radius: 0.17, intensity: 2.4, range: 9 }),
+			createFire(ctx, {
+				at: [x, FLOOR + 1, z],
+				radius: 0.17,
+				color: '#ffa35c',
+				intensity: 0.9,
+				range: 9,
+			}),
 		),
 	);
 
