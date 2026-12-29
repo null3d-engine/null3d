@@ -2248,17 +2248,19 @@ impl MaterialTable {
     /// which the row's flags then say for the base color map. A transmission or thickness map
     /// writes its layer into the row's own slots for the volume maps, which draw only where they
     /// share the array of the specular slot that they sample. Only rows whose layers or flags
-    /// differ count as changed.
+    /// differ count as changed. Returns true when a displacement map reads another layer than
+    /// before, which moves the vertices of its material's objects.
     pub fn update_map_layers(
         &mut self,
         layers_changed: bool,
         ready_layer: impl Fn(Handle) -> Option<u32>,
         same_array: impl Fn(Handle, Handle) -> bool,
         premultiplied: impl Fn(Handle) -> Premultiplied,
-    ) {
+    ) -> bool {
         if !std::mem::take(&mut self.maps_changed) && !layers_changed {
-            return;
+            return false;
         }
+        let mut heights_changed = false;
         for id in 0..self.len() {
             let maps = self.maps[id as usize];
             let units = self.map_units[id as usize];
@@ -2360,6 +2362,7 @@ impl MaterialTable {
                     (u32::from(unit) * UNIT_LAYERS + layer) as f32
                 });
                 let values = &mut self.values[id as usize * MATERIAL_FLOATS..][..MATERIAL_FLOATS];
+                heights_changed |= values[height::LAYER] != vertex;
                 if values[height::LAYER] != vertex || values[height::PIXEL_LAYER] != pixel {
                     values[height::LAYER] = vertex;
                     values[height::PIXEL_LAYER] = pixel;
@@ -2382,6 +2385,7 @@ impl MaterialTable {
                 }
             }
         }
+        heights_changed
     }
 
     /// The ids whose rows changed since the last call, once, or `None` when none did.

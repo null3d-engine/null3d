@@ -2,7 +2,7 @@
 
 Status: decided and built.
 
-Summary: a far cascade draws before its turn once a caster in its box may have moved by more than a texel since the cascade last drew, whether the caster travels or sways. In the Creek demo's opening view the far map draws in 262 of 960 frames at Low, before in all 960, and the shadow triangles fall from 1.27 to 0.52 million a frame. The Island demo gains nothing yet: its far maps still draw in every frame, cause not known.
+Summary: a far cascade draws before its turn once a caster in its box may have moved by more than a texel since the cascade last drew, whether the caster travels or sways. In the Creek demo's opening view the far map draws in 262 of 960 frames at Low, before in all 960, and the shadow triangles fall from 1.27 to 0.52 million a frame. The Island demo keeps its far maps to their turns with `followMovingCasters: false`, so they draw in half of the frames whatever moves in them.
 
 ## Question
 
@@ -26,7 +26,12 @@ Creek and Island in Chrome on a Mac, WebGPU, the opening view in a window of 617
 | Island, Low | 960 | 960 | 1.20 million | 1.21 million |
 | Island, Medium | 960 in each of two far maps | 960 in each of two far maps | 4.09 million | 3.72 million |
 
-Island still draws its far maps in every frame, and the cause is not known. Its cars drive at 8 to 12 m/s, which passes a texel of Low's far map in about every second frame, so the cars alone do not explain it. The rule changes only when a map draws, not what it draws, so it does not account for the lower triangle count at Medium.
+The table's Island followed its movers. That build did not have the scene's own `followMovingCasters: false` and `farCascadeInterval: 2` yet, so its 960 draws say nothing about the Island of today. The rule changes only when a map draws, not what it draws, so it does not account for the lower triangle count at Medium.
+
+With those two settings, each far map draws in every second frame:
+
+- **The whole camera route**, all 14,756 frames of it at 60 a second, went through the engine's code for cascades and turns, without a picture. The settings were those of Low, of Medium's three maps and of High's four maps of 4,096 texels. Each far map drew in 7,379 to 7,395 frames, which is half. The camera left a stored box early at most 17 times at Low, 6 at Medium and 4 at High.
+- **The running scene** at Low on a software GPU drew its far map only on its turns, with the Auto camera and with a still one. A counter for each reason stood at zero for a camera that left the box, a turned sun, a moved caster and a still view. The software GPU drew few frames in that time, so this shows the reasons and not a rate.
 
 In a test with a driving box, the shadow in a kept layer strayed from its place by about 3 pixels more than one that draws in every frame, where a texel covers 4.4 pixels. That test runs on WebGPU and WebGL2, and one with a swaying box runs in compatibility mode too.
 
@@ -65,5 +70,6 @@ Rejected:
 ## Consequences
 
 - `Material.setSwaySpeed` and the wind add-on's `field.pace` are new. The guide's page on shadows and the skill explain them.
-- A scene with cars in its far cascade still draws it in most frames.
+- A scene with cars in its far cascade still draws it in most frames, unless it sets `followMovingCasters: false`.
+- A pass that keeps its state in two layers, such as a simulation, writes the other layer in each frame. That draws the kept shadows again only where a displacement map reads the pass. Before, one displacement map anywhere in the scene made every cascade draw in each frame beside such a pass.
 - `followMovingCasters: false` keeps every far cascade to its turns, as before.

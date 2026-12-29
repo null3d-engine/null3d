@@ -1327,6 +1327,63 @@ fn far_cascade_passes(world: &mut World, mut change: impl FnMut(&mut World, u32)
     count
 }
 
+/// The far cascade's draws in 8 frames of a scene with a displacement map, beside the target of a
+/// pass whose state switches layers in each frame when `switches`. The target is the displacement
+/// map itself when `moves`.
+fn far_cascade_draws_beside_a_pass(switches: bool, moves: bool) -> usize {
+    const VIEW: u32 = 5;
+    let mut world = shadowed(SUN);
+    let displaced = world.add_displaced(4, 0);
+    let settings = world.renderer.settings_mut();
+    settings.set_shadow_quality(ShadowQuality {
+        filter: 3,
+        far_interval: 2,
+        follow_movers: false,
+        ..ShadowQuality::default()
+    });
+    let target = settings
+        .textures_mut()
+        .create_pass(VIEW, 4, 4, format::RGBA8_UNORM)
+        .unwrap();
+    if moves {
+        settings
+            .materials_mut()
+            .set_displacement_map(displaced - 1, target, false)
+            .unwrap();
+    }
+    far_cascade_passes(&mut world, |world, frame| {
+        // A texture that the first frame made stands in for the target of the pass.
+        let made = (frame == 1).then(|| {
+            world.frame -= 1;
+            let first = world.commands();
+            world.frame += 1;
+            operands(&first, Op::CreateTexture)[0][0]
+        });
+        let textures = world.renderer.settings_mut().textures_mut();
+        if made.is_some() {
+            textures.set_pass_target(VIEW, made, false);
+        }
+        if switches {
+            textures.set_pass_layer(VIEW, frame % 2);
+        }
+    })
+}
+
+#[test]
+fn a_pass_that_switches_layers_leaves_far_cascades_to_their_turns() {
+    let still = far_cascade_draws_beside_a_pass(false, false);
+    assert!(still < 8, "the far cascade takes turns: {still} of 8");
+    assert_eq!(
+        far_cascade_draws_beside_a_pass(true, false),
+        still,
+        "a simulation that moves no caster draws the far cascade out of turn"
+    );
+    assert!(
+        far_cascade_draws_beside_a_pass(true, true) > still,
+        "a simulation that moves its casters leaves their old shadows in the far cascade"
+    );
+}
+
 #[test]
 fn a_still_card_in_a_far_cascade_leaves_its_layer_cached() {
     let still = far_cascade_draws(
@@ -1366,10 +1423,16 @@ fn a_card_that_sways_by_less_than_a_texel_leaves_a_far_cascade_to_its_turns() {
 /// The far cascade's passes over a run with a dynamic batch, whose rows stand around [`FAR_CARD`]
 /// with the scale `scale` and whose material gives `speed`. `moves` moves a row in each frame.
 fn far_cascade_draws_around_a_batch(scale: f32, speed: SwaySpeed, moves: bool) -> usize {
+    far_cascade_draws_with(true, scale, speed, moves)
+}
+
+/// As [`far_cascade_draws_around_a_batch`], with far cascades that follow their movers or keep to
+/// their turns.
+fn far_cascade_draws_with(follow_movers: bool, scale: f32, speed: SwaySpeed, moves: bool) -> usize {
     let quality = ShadowQuality {
         filter: 3,
         far_interval: 2,
-        follow_movers: true,
+        follow_movers,
         ..ShadowQuality::default()
     };
     let mut world = shadowed(SUN);
@@ -1399,6 +1462,19 @@ fn far_cascade_draws_around_a_batch(scale: f32, speed: SwaySpeed, moves: bool) -
             batch.positions_mut()[1] = FAR_CARD[1] + frame as f32 * 0.5;
         }
     })
+}
+
+#[test]
+fn far_cascades_that_follow_no_mover_keep_their_turns() {
+    let speed = SwaySpeed {
+        flat: 0.0,
+        scaled: 0.0,
+    };
+    let fixed = far_cascade_draws(0, FAR_CARD, 0.0);
+    assert!(fixed < 8, "the far cascade takes turns: {fixed} of 8");
+    let draws = |follows| far_cascade_draws_with(follows, 1.0, speed, true);
+    assert_eq!(draws(true), 8, "a row that moves is followed");
+    assert_eq!(draws(false), fixed, "and left alone where nothing follows");
 }
 
 #[test]

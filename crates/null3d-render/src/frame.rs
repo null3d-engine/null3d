@@ -4124,15 +4124,18 @@ impl SceneSettings {
             noise,
         )?;
         let layers_changed = self.textures.take_layers_changed();
+        let pass_layers_changed = self.textures.take_pass_layers_changed();
         let textures = &self.textures;
-        self.materials.update_map_layers(
-            layers_changed,
+        let heights_changed = self.materials.update_map_layers(
+            layers_changed || pass_layers_changed,
             |map| textures.ready_layer(map),
             |first, second| textures.same_array(first, second),
             |map| textures.premultiplied(map),
         );
-        // A displacement map whose image arrived moves its casters' vertices.
-        if layers_changed && self.materials.any_displacement() {
+        // A displacement map whose image arrived moves its casters' vertices, and so does one that
+        // reads the other layer of a pass's state. A pass of another map leaves the casters alone,
+        // or a simulation would draw every kept shadow again in each frame.
+        if heights_changed || (layers_changed && self.materials.any_displacement()) {
             self.casters_moved = true;
         }
         if let Some(ids) = self.materials.take_changed() {

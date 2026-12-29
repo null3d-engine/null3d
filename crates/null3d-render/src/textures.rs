@@ -864,6 +864,9 @@ pub struct TextureStore {
     max_anisotropy: u32,
     /// True when a map became ready or stopped drawing since the last check.
     layers_changed: bool,
+    /// True when a pass that keeps its state in two layers wrote the other one, so maps of its
+    /// target read another layer, while every other texture stays as it was.
+    pass_layers_changed: bool,
     stats: UploadStats,
     /// A white texture of one texel, which the empty slots of map sets bind, once a map set
     /// needs it.
@@ -902,6 +905,7 @@ impl TextureStore {
             apart: false,
             max_anisotropy: DEFAULT_MAX_ANISOTROPY,
             layers_changed: false,
+            pass_layers_changed: false,
             stats: UploadStats::default(),
             placeholder: Handle::NONE,
         }
@@ -2074,7 +2078,7 @@ impl TextureStore {
             }
             if array.pass_layer != layer {
                 array.pass_layer = layer;
-                self.layers_changed = true;
+                self.pass_layers_changed = true;
             }
         }
     }
@@ -2331,6 +2335,12 @@ impl TextureStore {
     /// again.
     pub fn take_layers_changed(&mut self) -> bool {
         std::mem::take(&mut self.layers_changed)
+    }
+
+    /// True once after a pass that keeps its state in two layers wrote the other one, so the maps
+    /// of its target read another layer. It happens in every frame that the pass runs.
+    pub fn take_pass_layers_changed(&mut self) -> bool {
+        std::mem::take(&mut self.pass_layers_changed)
     }
 
     /// Records the frame's texture work: arrays made, grown or shrunk, textures that move to a

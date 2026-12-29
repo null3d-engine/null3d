@@ -149,23 +149,19 @@ and 228 MiB, so the second atlas stays under it at every preset.
 ### The restore
 
 A kept frame must put the static depth back into the live layer. The probe times a copy of one
-2,048-texel `depth16unorm` layer, whole and in rectangles, and the clear-and-store and load-and-store
+2,048-texel `depth16unorm` layer, and the clear-and-store and load-and-store
 passes that D-16 measured. It brackets each run with two one-invocation mark passes, whose cost the
 figures include. It ran in a quiet window of its own, with a 1-minute load under 8.
 
 | Restore form | Median, ms | Fifth to ninety-fifth, ms |
 | --- | --- | --- |
 | copy, whole layer | 0.0108 | -0.0023 to 0.0956 |
-| copy, half across | 0 | 0 to 0 |
-| copy, quarter across | 0 | 0 to 0 |
-| copy, eighth across | 0 | 0 to 0 |
 | clear and store | 0.0070 | -0.0114 to 0.0879 |
 | load and store | 0.0072 | -0.0175 to 0.1080 |
 
-The timer resolved only the whole-layer copy. A half, quarter or eighth of the layer read zero: its
-copy is shorter than one step of the timer. A dirty-rectangle restore therefore costs at most the
-whole-layer copy, and likely less. The negative fifth percentiles are marks whose timestamps came
-back out of order.
+A restore copies the whole layer. WebGPU refuses to copy a part of a depth texture, and Chromium 159
+says so: "The entire subresource must be copied" for the layer's level. The negative fifth
+percentiles are marks whose timestamps came back out of order.
 
 The probe never drew casters into its source layer, so that layer may copy faster than a live
 cascade layer whose depth varies. An uncompressed copy of the same 8 MiB at this machine's memory
@@ -190,7 +186,7 @@ the look matters.
   saving is 0.576 ms, or 7.0% of the 8.19 ms frame. That is 2.3 times the rule's bar. The cache
   fails only when the restore costs more than 0.204 ms a layer.
 - The cache holds each cascade's still casters in a second depth atlas. A kept frame restores the
-  layer, by a copy or by dirty rectangles around the movers, and draws the movers over it. A stale
+  layer with a whole copy and draws the movers over it. A stale
   frame redraws every caster into the cache.
 - Six things make a layer stale. The sun turns more than the step. The box no longer holds the fresh
   slice. A still caster moves, turns, scales, shows, hides, or changes its layers, material or mesh.
@@ -219,6 +215,7 @@ the look matters.
 - **A sway distance on the grass.** It would rest the far cascade for free, but the far grass's
   shadow would stop swinging. The cache keeps the picture. A scene that does not need the movement
   may take the fade instead.
+- **Restoring only rectangles around the movers.** WebGPU copies a depth layer whole or not at all.
 - **A second map that each lookup reads twice.** D-16 rejected it for doubling the filter's reads.
 - **A cache layer with fewer texels.** It would soften the static casters' shadows.
 
