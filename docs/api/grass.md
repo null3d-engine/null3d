@@ -144,6 +144,25 @@ const grass = await createGrass(ctx, {
 });
 ```
 
+## Light through the blades
+
+Grass lets sunlight shine through its blades. With a low sun behind a field, the tips glow in the grass's own color: wild grass turns a little yellower, and a mown lawn keeps the color that it is given. The glow grows from nothing at the root to its full strength at the tip. The sun's shadow falls on the glow too, so a wall or a tree that shades the blades takes it away. With the sun in front, the field keeps nearly the same brightness.
+
+The `translucency` option sets the share of light that a blade lets through from behind, from 0 to 1, as a share of what it sends back. The default is 0.8: the glow is clear without looking like a lamp. 0 turns it off.
+
+```ts
+const grass = await createGrass(ctx, {
+  height,
+  area: { x: 0, z: 0, size: 40 },
+  count: 20000,
+  seed: 7,
+  color: '#648e29',
+  translucency: 0.4,
+});
+```
+
+A blade's gloss and the diffuse light of lamps and fill lights follow the side of the blade that the camera sees. The sun and the sky light its upper face.
+
 ## The two GPU paths
 
 On WebGPU and compatibility mode a compute pass builds the blade list, in [grass-blades.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/grass/src/grass-blades.wgsl). It writes each tuft's row and the count into a draw that the frame culls no further. The engine copies the count into the main view and every drawn shadow view.
@@ -208,7 +227,8 @@ Give the grass a `swayDistance` to stop the blades past that distance. Then a fa
 
 - A frame runs one compute pass for each tuft shape, which writes the blade list, and one draw for each shape. The draws run in the main view and in each shadow view that the cover reaches.
 - On WebGL2 the CPU fills one instance batch for each tuft shape. It holds Ultra's share of the tufts, 1.25 times `count`. Each row takes about 210 bytes of engine memory, so 20,000 tufts take 25,000 rows, about 5.3 MB. A preset change draws fewer rows but frees none.
-- The two shaders ship compiled. The page downloads the blade-list pass, about 2 KB after Brotli, and one material build for the blades, about 26 to 30 KB on WebGPU or 39 to 59 KB on WebGL2.
+- The two shaders ship compiled. The page downloads the blade-list pass, about 2 KB after Brotli, and one material build for the blades, about 30 to 35 KB on WebGPU or 44 to 66 KB on WebGL2. Grass always draws its light-through builds, which are 15.3 per cent larger than a plain WebGPU build and 12.5 per cent larger than a plain WebGL2 build.
+- Every blade reads the sun's shadow map, also a blade that faces away from the sun. The glow reads no texture of its own. `translucency: 0` draws the same builds, so it takes the glow away and saves no time.
 - Lower `count` for a phone. Give `swayDistance` to stop the blades far away, so the far cascades keep their turns in strong wind too.
 - On wide ground, give `drawDistance` to stop the grass where it no longer matters.
 

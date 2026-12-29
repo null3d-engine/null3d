@@ -660,6 +660,29 @@ describe('the grass batches', () => {
 		expect(await switched({ shadowDistance: 30 })).toEqual([false, true]);
 		expect(await switched({})).toEqual([]);
 	});
+	test('the blades let light through by default, and the share stays from 0 to 1', async () => {
+		const optionsOf = async (options: Partial<Parameters<typeof createGrass>[1]>) => {
+			const { ctx, materials } = context('high');
+			await createGrass(ctx, { ...field, ...options });
+			return materials[0] as {
+				diffuseTransmission?: number;
+				uniforms: { translucency: number };
+			};
+		};
+		const normal = await optionsOf({});
+		expect(normal.diffuseTransmission).toBe(0.8);
+		expect(normal.uniforms.translucency).toBe(0.8);
+		const none = await optionsOf({ translucency: 0 });
+		expect(none.diffuseTransmission).toBe(0);
+		expect(none.uniforms.translucency).toBe(0);
+		const some = await optionsOf({ translucency: 0.35 });
+		expect(some.diffuseTransmission).toBe(0.35);
+		expect(some.uniforms.translucency).toBe(0.35);
+		expect((await optionsOf({ translucency: -2 })).uniforms.translucency).toBe(0);
+		expect((await optionsOf({ translucency: -2 })).diffuseTransmission).toBe(0);
+		expect((await optionsOf({ translucency: 2 })).uniforms.translucency).toBe(1);
+		expect((await optionsOf({ translucency: 2 })).diffuseTransmission).toBe(1);
+	});
 	test('a mown lawn raises no stem, and a flat blade shows no fold', async () => {
 		const uniformsOf = async (options: Partial<Parameters<typeof createGrass>[1]>) => {
 			const { ctx, materials } = context('high');

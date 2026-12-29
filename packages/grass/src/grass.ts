@@ -83,6 +83,8 @@ const PLACE_STEPS = 2048;
  * a moving camera changes never moves a tuft to the next square.
  */
 const stepped = (place: number) => (Math.floor(place * PLACE_STEPS) + 0.5) / PLACE_STEPS;
+/** The light that a blade's tip lets through from behind, as a share of what it sends back. */
+const TRANSLUCENCY = 0.8;
 /** A blade's root's lift above the ground, in meters. */
 const LIFT = 0.02;
 /** How far a batch's own draw range reaches past the distance limit, as a scale of it. */
@@ -155,6 +157,12 @@ export interface GrassOptions {
 	 * 0.5. A mown lawn grows no clumps, so give it 0. It then keeps its color, with no dry tips.
 	 */
 	readonly clump?: number;
+	/**
+	 * How much light a blade lets through from behind at its tip, from 0 to 1, as a share of the
+	 * light that it sends back. Grass between the camera and a low sun glows by it, in the blade's
+	 * own color and more toward the tip. The default is 0.8, and 0 lets none through.
+	 */
+	readonly translucency?: number;
 	/** The steepest ground that a tuft grows on, as rise over run. The default is 0.6. */
 	readonly maxSlope?: number;
 	/**
@@ -657,6 +665,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	const segments = Math.max(1, Math.floor(options.segments ?? 3));
 	const drawDistance = limitOf(options.drawDistance);
 	const shadowDistance = limitOf(options.shadowDistance);
+	const translucency = Math.min(1, Math.max(0, options.translucency ?? TRANSLUCENCY));
 	/** The field's settings as the settings texture holds them, so a change costs one upload. */
 	const held = options.wind ? readingData(options.wind.air) : undefined;
 	const airSettings = held
@@ -673,6 +682,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		roughness: 0.75,
 		specularIntensity: 0.4,
 		doubleSided: true,
+		diffuseTransmission: translucency,
 		contactShadows: false,
 		swayDistance: options.swayDistance ?? 0,
 		uniforms: {
@@ -685,6 +695,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 			stems: spacingOf(options) ? STEM_TUFTS : 0,
 			fold: options.blade ? Math.tan(radians(options.blade.fold)) : FOLD,
 			keel: options.blade ? Math.tan(radians(options.blade.fold)) : 0,
+			translucency,
 			drawDistance,
 			shadowDistance,
 		},
