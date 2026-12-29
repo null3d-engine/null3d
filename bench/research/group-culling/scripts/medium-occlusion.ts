@@ -3,10 +3,8 @@
 // with its check deciding. Every page waits until the one-minute load falls below 8, and the pages
 // of a round run in turns, so the three modes share the machine's state.
 // - `--part desert`: the desert and Bistro pages of this folder, each page once a round.
-// - `--part island`: the Island at its town view and at the showcase's opening view, from a
-//   production build of the historical measuring page tests/pages/island-view.html kept in
-//   target/group-culling/island-page. That page is no longer in the repository, so this part
-//   cannot run again and its results stay as a record.
+// - `--part island`: refused. The measuring page tests/pages/island-view.html was removed from the
+//   repository, and results/medium-occlusion-island.json keeps its figures as a record.
 // - `--part bench`: the repository's benchmark scenes through `bun run bench:run`, one mode after
 //   another in each round, each round starting from another mode.
 // - `--part repeat --file <results.json>`: every page of that file whose load reached 8, once more.
@@ -75,14 +73,12 @@ if (part === 'desert') {
 	];
 	runPages(inModes(bases), 'medium-occlusion-desert-bistro.json');
 } else if (part === 'island') {
-	// The town view is the measuring page's own pose; the default view is the showcase's opening pose.
-	// The camera holds still, so `still-camera=off` keeps every frame drawing.
-	const island = (pose: string | null) =>
-		`tests/pages/island-view.html?preset=medium&warm=25&seconds=15&still-camera=off&direct=off${pose ? `&pose=${pose}` : ''}`;
-	runPages(
-		inModes([island(null), island('600,280,540,40,80,-40')]),
-		'medium-occlusion-island.json',
+	// The page this part measured was removed from the repository; its figures stay as a record.
+	console.error(
+		'The island part measured tests/pages/island-view.html, which is no longer in the ' +
+			'repository. Its figures stay in results/medium-occlusion-island.json as a record.',
 	);
+	process.exitCode = 1;
 } else if (part === 'repeat') {
 	// Runs again, once each, every page of a results file whose one-minute load reached 8 or more
 	// before or after it, into `<name>-repeat.json`, which the table reads in their place.

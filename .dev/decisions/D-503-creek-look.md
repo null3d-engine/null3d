@@ -67,7 +67,7 @@ Each hour has its own light. Morning opens under heavy cloud, and midday opens t
 
 ## Consequences
 
-- The scene lives in `examples/showcase/creek/`. Its tests hold the land, cliff, stones, water lips, plants, leaves, light, lens, route and air. Browser specs `creek-*.spec.ts` hold the moving scenes, sky, horizon and cloud grain.
+- The scene lives in `examples/showcase/creek/`. Its tests hold the land, cliff, stones, water lips, plants, leaves, light, lens, route and air. Browser specs `creek-*.spec.ts` hold the moving scenes, sky and horizon. The cloud grain spec was removed with the showcase picture tests.
 - `tools/samples/blender/creek.py` and `creek_tripo.py` build the models, and the sample content pins their files and the surface scans. The model scripts and the sample files are reviewed like code.
 - `.dev/examples.md` describes the garden, its parts and its rules. The picture references of the Creek are drawn again for the new look.
 - [D-473](D-473-creek-ground-cover-blend.md), [D-507](D-507-live-bounce-light.md), [D-511](D-511-local-exposure.md), [D-513](D-513-cloud-shadows.md), [D-515](D-515-sky-light-under-clouds.md) and [D-517](D-517-settling-leaves.md) hold the figures of the shared techniques. `.dev/implementation-notes.md` holds the cloud grain, wall fade and low-sun cloud notes.

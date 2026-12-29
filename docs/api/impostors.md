@@ -61,7 +61,7 @@ The batch draws as any batch does, on WebGPU and WebGL2.
 
 The card cuts out at its outline, which the surface atlas stores as distances. A far card reads the atlases' mipmaps, down to the level where a view is 32 pixels a side. Smaller levels would thin the crown, so a card less than about 32 pixels tall reads several texels a pixel. On a preset with MSAA, the card's material fades that cut with `alphaToCoverage: 'centered'` ([Alpha to coverage](materials.md#alpha-to-coverage)). The fade covers the share of each pixel that the cut keeps, so a card keeps its crown's cover as it shrinks.
 
-The package's [cards.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/cards.wgsl) draws them, and [batch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/batch.ts) makes the batch.
+The package's [cards.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/cards.wgsl) draws them, or [cards-flat.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/cards-flat.wgsl) where the GPU cannot read a texture in its vertex stage. [batch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/batch.ts) makes the batch.
 
 <details>
 <summary>Technical details: why the cards draw both faces</summary>
