@@ -24,10 +24,10 @@ const SURFACE = 'light_surface';
 const CONTACT = /\bcontact(?:_\d+)?\b/g;
 
 /**
- * The shader's own functions that the join replaces. On WebGL2, the function that compares four
- * texels then reads their depths itself, because one texture unit cannot serve both ways to read.
+ * The shader's own functions that the join replaces. On WebGL2, the functions that read the sun's
+ * shadow map read its texels themselves, because one texture unit cannot serve both ways to read.
  */
-const REPLACED = { wgsl: [ENTRY, MIXED], glsl: ['sun_texels', ENTRY, MIXED] } as const;
+const REPLACED = { wgsl: [ENTRY, MIXED], glsl: ['sun_texels', 'sun_quick', ENTRY, MIXED] } as const;
 
 /** The join's copy of the function that `ENTRY` names, which draws while the settings turn soft edges off. */
 const FIXED = 'sun_soft_fixed';

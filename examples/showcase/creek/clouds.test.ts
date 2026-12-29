@@ -1,7 +1,8 @@
 // The cloud's maps are built on the CPU from fixed seeds, so their shapes can be checked here: the
 // billow and streak fields run from 0 to 1 and repeat with no seam, one seed gives one field, the
 // walls' map stores the rim's radius within its byte's range and lets no heap rise before the front
-// wall, and the traced cloud and its dome keep the same copy of the cloud's light.
+// wall, and the marched cloud, its sheet, its floor and the dome keep the same copy of the cloud's
+// light.
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { fallPlace, fallTime } from '../../../packages/water/src/fall';
@@ -140,10 +141,12 @@ describe("the walls' map", () => {
 	});
 });
 
-test("the cloud, the floor and the dome hold the same copy of the cloud's light", () => {
-	const source = readFileSync(new URL('./clouds.ts', import.meta.url), 'utf8');
+test("the cloud, its floor, its sheet and the dome hold the same copy of the cloud's light", () => {
+	const source = ['./clouds.ts', './cloud-sheet.ts']
+		.map((file) => readFileSync(new URL(file, import.meta.url), 'utf8'))
+		.join('\n');
 	const copies = [...source.matchAll(/\/\/ light \{\n([\s\S]*?)\/\/ \} light/g)].map((m) => m[1]);
-	expect(copies).toHaveLength(3);
+	expect(copies).toHaveLength(4);
 	for (const copy of copies) expect(copy).toBe(copies[0] as string);
 });
 
@@ -192,11 +195,16 @@ describe('the evening that each frame writes to the materials', () => {
 	/** The clouds on a stand-in scene, with the settings and the last values of each material. */
 	async function drawn() {
 		const made: { settings: Record<string, unknown>; values: Record<string, unknown> }[] = [];
-		const mesh = { setRenderOrder: () => mesh, setRotation: () => mesh };
+		const mesh = {
+			setRenderOrder: () => mesh,
+			setRotation: () => mesh,
+			setVisible: () => mesh,
+		};
 		const context = {
 			scene: { createMesh: () => mesh },
 			geometry: { sphere: () => ({}), circle: () => ({}) },
 			textures: { fromData: () => ({}) },
+			quality: { governor: { lowest: false } },
 			materials: {
 				shader(settings: Record<string, unknown>) {
 					const values: Record<string, unknown> = {};
@@ -229,7 +237,7 @@ describe('the evening that each frame writes to the materials', () => {
 		const { frame, holding } = await drawn();
 		frame(-0.05);
 		const lit = holding('tone');
-		expect(lit).toHaveLength(3);
+		expect(lit).toHaveLength(4);
 		for (const { values } of lit) {
 			const [r, g, b] = values.tone as [number, number, number];
 			expect(luminance([r, g, b]), 'the light of the whole sky').toBeGreaterThan(
@@ -283,8 +291,11 @@ describe('the evening that each frame writes to the materials', () => {
 		for (let depth = 0; depth <= GLOW_END + 0.001; depth += GLOW_END / 8) {
 			frame(-depth);
 			const shares = holding('rest').map((m) => (m.values.rest as number[])[2] as number);
-			expect(shares).toHaveLength(3);
-			expect(new Set(shares).size, 'the sea, its floor and the dome hold the same rest').toBe(1);
+			expect(shares).toHaveLength(4);
+			expect(
+				new Set(shares).size,
+				'the sea, its floor, its sheet and the dome hold the same rest',
+			).toBe(1);
 			const share = shares[0] as number;
 			if (depth === 0) expect(share).toBeGreaterThan(0.5);
 			expect(share).toBeLessThan(last);

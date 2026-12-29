@@ -1220,6 +1220,8 @@ export async function createTrees(
 	noBandFade();
 	ctx.quality.onChange(noBandFade);
 	let failure: unknown;
+	/** The trees' meshes and their far cards. */
+	const crowns: InstanceBatch[] = [];
 	/** Says which plants stand plainer, and keeps the first error for the caller. */
 	const missed = (what: string, error: unknown): undefined => {
 		console.error(`island: ${what}`, error);
@@ -1260,6 +1262,7 @@ export async function createTrees(
 		// cards rather than every tree of the species at once.
 		const stands = inOrder(grown);
 		const cards = standCards(ctx, kind, card, stands, false).batch;
+		crowns.push(cards);
 		fit.rows(cards, stands, treeShare);
 		const pixels = kind === 'cypress' ? SPIRE_HAND_OVER_PIXELS : CARD_HAND_OVER_PIXELS;
 		const groups = handOverGroups(grown, cardHandOver(ctx, camera, card, grown, pixels));
@@ -1270,6 +1273,7 @@ export async function createTrees(
 				[leaves, leavesMaterial],
 			] as const) {
 				const meshes = markPlant(standPart(ctx, part, own, material, false, true));
+				crowns.push(meshes);
 				fit.rows(meshes, own, treeShare);
 				fit.drawn((zoom) => handOverMeshes(meshes, group.switchDistance * zoom));
 			}
@@ -1325,7 +1329,9 @@ export async function createTrees(
 			[shadeTree.limbs, OLD_TREE.wood, false],
 			[shadeTree.leaves, OLD_TREE.leaves, true],
 		] as const)
-			markPlant(standPart(ctx, part, stands, swayingPart(sway, part, look, cutout), true, true));
+			crowns.push(
+				markPlant(standPart(ctx, part, stands, swayingPart(sway, part, look, cutout), true, true)),
+			);
 	}
 	// Each kind's kept trees and its far canopy are copies of one model, which hands every copy over
 	// to its card with distance.
@@ -1491,7 +1497,20 @@ export async function createTrees(
 		camera,
 	});
 	for (const batch of straw.batches) unmirrored(batch);
-	ctx.quality.onChange(() => straw.fit(ctx.quality.preset));
+	/**
+	 * In the lowest quality tier no shadow falls on the trees. A crown's many small leaves cover each
+	 * pixel several times, and a tablet with little memory spends as long on their shadow lookups as
+	 * on the rest of the picture.
+	 */
+	const fitCrowns = () => {
+		const { lowest } = ctx.quality.governor;
+		for (const batch of crowns) batch.setReceiveShadows(!lowest);
+	};
+	fitCrowns();
+	ctx.quality.onChange(() => {
+		straw.fit(ctx.quality.preset);
+		fitCrowns();
+	});
 	return {
 		// The island's sound reads the same air, for the wind's and the leaves' levels.
 		wind,

@@ -178,7 +178,7 @@ A port that is faster on a computer is not always faster on a phone. Test on the
 
 - Serve the build over HTTPS on your local network, so that the device gets shared memory and WebGPU ([Hosting and cross-origin isolation](../getting-started/hosting.md#during-development)).
 - Run each test for 10 minutes at least once. Phones slow down as they heat up.
-- Compare at the quality preset that the engine picks on the device. A phone starts at Low and a tablet at Medium ([Quality presets](../concepts/quality-presets.md)).
+- Compare at the quality preset that the engine picks on the device. A phone starts at Low, and a tablet at Medium, or at Low with 4 GB of memory or less ([Quality presets](../concepts/quality-presets.md)).
 
 [Phones and tablets](../guides/phones.md) says more about testing on a device.
 

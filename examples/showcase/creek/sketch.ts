@@ -614,11 +614,14 @@ export default defineSketch(async (ctx) => {
 							scans,
 							WITHOUT,
 						);
+						// The lowest quality tier draws the plants with other pipelines, which the warm-up
+						// builds only where the plants ask for them before it.
+						plants = made;
+						made.fit(quality.governor.lowest);
 						collected.hide();
 						grasses = await growGrasses(valley);
 						await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
 						collected.show();
-						plants = made;
 						plants.setGlow(leafGlow(look));
 						stood();
 					}, failed),
@@ -711,6 +714,7 @@ export default defineSketch(async (ctx) => {
 		land.setRelief(quality.settings.parallax && !WITHOUT.has('relief'));
 		clouds.fit(quality.preset);
 		grasses?.fit();
+		plants?.fit(quality.governor.lowest);
 	};
 	fit();
 

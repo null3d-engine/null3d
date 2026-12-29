@@ -16,6 +16,7 @@ test('the plants get the time of a sent gust to within milliseconds after an hou
 	const shaders: string[] = [];
 	const ctx = {
 		textures: { fromData: () => ({ update: (data: Float32Array) => updates.push(data) }) },
+		quality: { governor: { lowest: false } },
 		materials: {
 			shader(options: { wgsl: string }) {
 				shaders.push(options.wgsl);
@@ -50,6 +51,7 @@ test('the plants tell the engine how fast their tips may move, by the wind of th
 	const speeds: number[][] = [];
 	const ctx = {
 		textures: { fromData: () => ({ update() {} }) },
+		quality: { governor: { lowest: false } },
 		materials: {
 			shader: () => ({ setUniform() {}, setSwaySpeed: (...speed: number[]) => speeds.push(speed) }),
 		},

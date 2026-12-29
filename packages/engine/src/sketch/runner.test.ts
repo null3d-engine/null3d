@@ -715,6 +715,8 @@ const governorOf = (runner: SketchRunner) =>
 		runner as unknown as {
 			governor: {
 				readonly low: number;
+				readonly lowest: boolean;
+				readonly tiered: boolean;
 				enterLowest(now: number): void;
 				exitLowest(now: number): void;
 			};
@@ -3140,6 +3142,295 @@ describe('SketchRunner', () => {
 		expect(context.quality.settings.bloom).toBe(MEDIUM.settings.bloom);
 		expect(context.quality.settings.minRenderScale).toBe(MEDIUM.settings.minRenderScale);
 		expect(context.quality.settings.depthPrepass).toBe(true);
+	});
+
+	it('gives back what the sketch chose in the lowest tier, where the cuts won meanwhile', async () => {
+		const { runner, context } = await start(() => ({}));
+		const governor = governorOf(runner);
+		governor.enterLowest(0);
+		runner.step(0);
+		void context.quality.set({
+			shadowFilter: 3,
+			farCascadeInterval: 1,
+			followMovingCasters: false,
+			bloom: true,
+			maxRenderScale: 0.5,
+		});
+		runner.step(1000 / 60);
+		expect(context.quality.settings).toMatchObject({ shadowFilter: 1, bloom: false });
+		governor.exitLowest(0);
+		runner.step(2000 / 60);
+		expect(context.quality.settings).toMatchObject({
+			shadowFilter: 3,
+			farCascadeInterval: 1,
+			followMovingCasters: false,
+			bloom: true,
+			minRenderScale: 0.5,
+			maxRenderScale: 0.5,
+		});
+	});
+
+	it('keeps what the sketch sets right after it turned the governor off in the lowest tier', async () => {
+		const { runner, context } = await start(() => ({}));
+		governorOf(runner).enterLowest(0);
+		runner.step(0);
+		void context.quality.set({ governor: false });
+		void context.quality.set({ shadowFilter: 3, bloom: false, reflectionScale: 1 });
+		runner.step(1000 / 60);
+		expect(context.quality.governor.lowest).toBe(false);
+		expect(context.quality.settings).toMatchObject({
+			shadowFilter: 3,
+			bloom: false,
+			reflectionScale: 1,
+			farCascadeInterval: MEDIUM.settings.farCascadeInterval,
+		});
+	});
+
+	for (const [why, lowestYields, small] of [
+		['the engine chose', true, false],
+		['a small tablet chose', true, true],
+		["the page's switch asked for", false, false],
+	] as const)
+		it(`lets a sketch that keeps the tier out leave a start that ${why}: ${lowestYields}`, async () => {
+			const tier = lowestTierSettings('webgpu', small);
+			const { runner, calls, context } = await start(
+				() => ({}),
+				{ lowestTier: false },
+				{
+					quality: {
+						...MEDIUM,
+						settings: { ...MEDIUM.settings, ...tier },
+						options: tier,
+						optionsAfterTier: {},
+						lowest: true,
+						lowestYields,
+					},
+				},
+			);
+			runner.step(0);
+			expect(context.quality.governor.lowest).toBe(!lowestYields);
+			expect(context.quality.settings.shadowFilter).toBe(
+				lowestYields ? MEDIUM.settings.shadowFilter : 1,
+			);
+			const scale = calls.find((call) => call[0] === 'recordFrame')?.[4];
+			expect(scale).toBe(lowestYields ? 1000 : 333);
+		});
+
+	/** Runs `play` on a start in the lowest tier, or outside it, with a function that swaps scenes. */
+	async function withSwaps(
+		quality: Partial<QualityStart>,
+		play: (run: {
+			/** Draws a frame, which the thread that draws takes. */
+			step(): void;
+			governor: ReturnType<typeof governorOf>;
+			slots: Int32Array;
+			swap(lowestTier: boolean): Promise<void>;
+			scale(): unknown;
+			context: SketchContext;
+		}) => Promise<void>,
+	): Promise<void> {
+		const { runner, calls, context, control, stopDrawing } = await start(() => ({}), undefined, {
+			capabilities: { ...CAPABILITIES, tier: 'webgpu' },
+			drawing: { presentedMs: 16, completedMs: 16 },
+			quality: { ...MEDIUM, ...quality },
+		});
+		const step = () => Atomics.store(control.slots, Slot.FramesPublished, runner.step(0));
+		try {
+			step();
+			await play({
+				step,
+				governor: governorOf(runner),
+				slots: control.slots,
+				swap: async (lowestTier) => {
+					await runner.swap(
+						defineSketch(() => ({}), { lowestTier }),
+						'http://localhost/swapped.ts',
+						undefined,
+						{ stage: () => {} },
+					);
+				},
+				scale: () => calls.filter((call) => call[0] === 'recordFrame').at(-1)?.[4],
+				context,
+			});
+		} finally {
+			stopDrawing();
+		}
+	}
+	const LOW = { preset: 'low', settings: presetSettings('low', GOVERNED, 'webgpu') } as const;
+	/** A small tablet's start in the tier, which the engine chose or the page's switch asked for. */
+	const tierStart = (lowestYields: boolean): Partial<QualityStart> => {
+		const tier = { ...GOVERNED, ...lowestTierSettings('webgpu', true) };
+		return {
+			preset: LOW.preset,
+			settings: { ...LOW.settings, ...tier },
+			options: tier,
+			optionsAfterTier: GOVERNED,
+			lowest: true,
+			lowestYields,
+			smallTablet: true,
+		};
+	};
+
+	for (const [why, lowestYields, scale] of [
+		['a small tablet chose', true, 1000],
+		["the page's switch asked for", false, 500],
+	] as const)
+		it(`lets a swap to a sketch that keeps the tier out leave a tier that ${why}: ${lowestYields}`, () =>
+			withSwaps(tierStart(lowestYields), async (run) => {
+				expect(run.scale()).toBe(500);
+				await run.swap(false);
+				expect(run.governor.lowest).toBe(!lowestYields);
+				expect(run.scale()).toBe(scale);
+			}));
+
+	for (const [where, quality] of [
+		['that started in it', tierStart(true)],
+		['whose governor entered it', { ...LOW, smallTablet: true }],
+	] as const)
+		it(`starts a small tablet ${where} in the tier again at each swap back from a sketch that ended it`, () =>
+			withSwaps(quality, async (run) => {
+				if (!run.governor.lowest) run.governor.enterLowest(0);
+				run.step();
+				for (let round = 0; round < 2; round++) {
+					await run.swap(false);
+					await run.swap(false);
+					expect([run.governor.lowest, run.scale()]).toEqual([false, 1000]);
+					await run.swap(true);
+					expect([run.governor.lowest, run.scale()]).toEqual([true, 500]);
+					const { shadowFilter, depthPrepass } = run.context.quality.settings;
+					expect([shadowFilter, depthPrepass]).toEqual([1, true]);
+				}
+				// The frames had room, so the governor gives back the settings from before the tier.
+				run.governor.exitLowest(0);
+				run.step();
+				expect(run.context.quality.settings).toEqual(LOW.settings);
+				// Only the governor ended the tier this time, so a later swap leaves it ended.
+				await run.swap(true);
+				expect(run.governor.lowest).toBe(false);
+			}));
+
+	for (const [why, quality, governor] of [
+		['on a device that is no small tablet', LOW, true],
+		['at a preset above Low', { smallTablet: true }, true],
+		['with the governor off, which alone could end it', tierStart(true), false],
+	] as const)
+		it(`does not start the tier again at a swap back ${why}`, () =>
+			withSwaps(quality, async (run) => {
+				if (!run.governor.lowest) run.governor.enterLowest(0);
+				run.step();
+				await run.swap(false);
+				await run.context.quality.set({ governor });
+				await run.swap(true);
+				expect([run.governor.lowest, run.scale()]).toEqual([false, 1000]);
+				if (!governor) return;
+				run.governor.enterLowest(0);
+				run.step();
+				await run.swap(false);
+				expect([run.governor.lowest, run.scale()]).toEqual([false, 1000]);
+			}));
+
+	it("keeps a sketch's own lowest scale where the tier starts again", () =>
+		withSwaps(tierStart(true), async (run) => {
+			await run.swap(false);
+			await run.context.quality.set({ minRenderScale: 0.7 });
+			await run.swap(true);
+			expect([run.governor.lowest, run.scale()]).toEqual([true, 700]);
+		}));
+
+	it('leaves a tier that the governor entered, at a swap to a sketch that keeps it out', async () => {
+		for (const quality of [{}, tierStart(false)])
+			await withSwaps(quality, async (run) => {
+				// What put the page's start in the tier no longer holds once the governor has ended it.
+				if (run.governor.lowest) run.governor.exitLowest(0);
+				run.governor.enterLowest(0);
+				run.step();
+				expect(run.governor.lowest).toBe(true);
+				await run.swap(false);
+				expect(run.governor.lowest).toBe(false);
+				const { shadowFilter } = quality.preset === 'low' ? LOW.settings : MEDIUM.settings;
+				expect(run.context.quality.settings.shadowFilter).toBe(shadowFilter);
+			});
+	});
+
+	it('keeps the tier of a lost GPU at a swap to a sketch that keeps the tier out', () =>
+		withSwaps(tierStart(true), async (run) => {
+			Atomics.store(run.slots, Slot.LossLevel, 1);
+			Atomics.add(run.slots, Slot.GpuEpoch, 1);
+			run.step();
+			expect(run.governor.lowest).toBe(true);
+			await run.swap(false);
+			expect(run.governor.lowest).toBe(true);
+		}));
+
+	it("turns the governor on after a lost GPU's tier, where the sketch asked for a preset in it", () =>
+		withSwaps({}, async (run) => {
+			const { quality } = run.context;
+			await quality.set({ governor: false });
+			Atomics.store(run.slots, Slot.LossLevel, 1);
+			Atomics.add(run.slots, Slot.GpuEpoch, 1);
+			run.step();
+			void quality.setPreset('medium');
+			run.step();
+			run.governor.exitLowest(0);
+			run.step();
+			expect([run.governor.lowest, quality.settings.governor]).toEqual([false, true]);
+		}));
+
+	it("keeps the page's switch against the tier after a swap", () =>
+		withSwaps({ lowestAllowed: false }, async (run) => {
+			await run.swap(true);
+			expect(run.governor.tiered).toBe(false);
+		}));
+
+	it('gives back the values of a preset that the sketch asks for in the lowest tier', async () => {
+		const { runner, context } = await start(() => ({}));
+		const governor = governorOf(runner);
+		await context.quality.set({ reflectionScale: 1 });
+		governor.enterLowest(0);
+		runner.step(0);
+		void context.quality.setPreset('low');
+		runner.step(1000 / 60);
+		expect(context.quality.governor.lowest).toBe(true);
+		expect(context.quality.settings).toMatchObject({ shadowFilter: 1, farCascadeInterval: 8 });
+		governor.exitLowest(0);
+		runner.step(2000 / 60);
+		const { shadowFilter, farCascadeInterval, followMovingCasters, bloom, reflectionScale } =
+			presetSettings('low', {}, 'webgpu');
+		expect(context.quality.settings).toMatchObject({
+			shadowFilter,
+			farCascadeInterval,
+			followMovingCasters,
+			bloom,
+			reflectionScale,
+		});
+	});
+
+	it("holds the frame in which the sketch's handlers hear of the lowest tier", async () => {
+		const control = controlViews(createControlBuffer(false));
+		const heard: boolean[] = [];
+		const { runner } = await start(
+			({ quality }) => {
+				quality.onChange(() => heard.push(quality.governor.lowest));
+				return {};
+			},
+			undefined,
+			{ control },
+		);
+		const hold = () => Atomics.load(control.slots, Slot.PipelineHold);
+		const governor = governorOf(runner);
+		runner.step(0);
+		governor.enterLowest(0);
+		// The tier moves in one frame, and the handlers hear of it in the next at the latest.
+		let frame = runner.step(1000 / 60);
+		while (heard.length === 0) frame = runner.step(2000 / 60);
+		expect([heard, hold()]).toEqual([[true], frame]);
+		// The hold ends once the thread that draws reports the frame's pipelines built.
+		Atomics.store(control.slots, Slot.PipelinesBuilt, frame);
+		runner.step(3000 / 60);
+		expect(hold()).toBe(frame);
+		governor.exitLowest(0);
+		while (heard.length === 1) frame = runner.step(4000 / 60);
+		expect([heard, hold()]).toEqual([[true, false], frame]);
 	});
 
 	it('draws the effects of every joined shader that failed alone, from the next step on', async () => {

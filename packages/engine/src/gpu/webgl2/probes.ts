@@ -33,7 +33,7 @@ export interface Generators {
 
 /** Runs reflection probes' filters in a context. */
 export interface ProbeFilter {
-	/** Compiles the context's programs in the background where the context can. */
+	/** Compiles the host's programs in the background where the context can. */
 	prepare(host: ProgramHost): Promise<void>;
 	/**
 	 * Makes layer `layer` of `probes` from `faces`, the six capture views' images, through `chain`,
@@ -57,7 +57,7 @@ export interface ProbeFilter {
 	): void;
 }
 
-/** What a context keeps: the programs, the sampler and the texture unit the programs read. */
+/** What a program host keeps: the programs, the sampler and the texture unit the programs read. */
 interface Kept {
 	programs: Record<'gather' | 'prefilter', WebGLProgram>;
 	sampler: WebGLSampler;
@@ -102,8 +102,7 @@ function draw(
 /** The filter of reflection probes, from the probe shader's GLSL build. */
 export function probeFilter(shader: ShaderVariant<Pipeline>): ProbeFilter {
 	const variants = { webgl2: shader };
-	// Each device has a host of its own. A context that comes back after a loss is the same object
-	// with none of its programs, so what a device made is kept by its host, not by its context.
+	// By host, not by context, which outlives a loss while its programs do not.
 	const kept = new WeakMap<ProgramHost, Kept>();
 	const preparing = new WeakMap<ProgramHost, Promise<void>>();
 	const pairs = new WeakMap<WebGLTexture, Pair>();

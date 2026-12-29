@@ -36,8 +36,11 @@ const FRAME_WAITS = 40;
  * does with one that does not.
  */
 const LEAST_FRAMES = 5;
-/** The longest window that a side measures over, in seconds, as its windows grow. */
-const LONGEST_SECONDS = 4;
+/**
+ * The longest window that a side measures over, in seconds, as its windows grow. A slow machine
+ * draws the rock field about once a second, so a shorter window may never hold enough frames.
+ */
+const LONGEST_SECONDS = 16;
 /** The most measures that the side with pieces takes while it waits for its pieces to plan. */
 const PLAN_WAITS = 40;
 

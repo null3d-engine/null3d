@@ -9,7 +9,7 @@ Window parking is a macOS convenience. Timed runs on other systems open an ordin
 ## The runner
 
 - The device runner, `tests/real-browsers.ts`, runs a plan of test or benchmark pages in browsers that Playwright cannot drive. Each browser loads the runner page, which opens each page of the plan in a frame and posts its result.
-- The plans are `record`, `checks` (the default), `smoke`, `devices`, `parity`, `bench`, `showcase`, `memory`, `depth`, `startup`, `overload`, `skinning`, `skinning-webgpu`, `bloom`, `bloom-sizes`, `antialias`, `ao`, `reflection-motion`, `ao-calls`, `ao-calls-sync`, `ao-prepass-color`, `dof`, `blur`, `subsurface`, `contact`, `fog`, `effects`, `sharpen`, `compute`, `clouds`, `physical-sky`, `fills-cost`, `probe-cost`, `effects-joined`, `environment`, `environment-load`, `grass`, `alpha-mask-cost`, `car-paint-cost`, `car-paint-loop`, `impostor-cost`, `impostor-frame`, `cluster-cost`, `history-cost`, `lod-cost`, `two-step`, `sky`, `demos`, `calibration`, `calibration-visits`, `showroom-shadow`, `showroom-fps`, `skyway`, `skyway-cost`, `skyway-soak`, `skyway-stall`, `splats`, `vegetation`, `wind-field-cost`, `wind-reader-cost`, `vegetation-grass`, `terrain`, `terrain-shadow`, `island-phones`, `canvas-cost`, `wind-stress`, `fading-leaves`, `webgpu-stall`, `hdr-cost`, `reflection`, `occlusion`, `gpu-occlusion`, `occlusion-s6`, `jitter`, `shimmer`, `animation`, `tab-memory`, `soak`, `warm-up-time`, `governor`, `texture-cache`, `storage-speed`, `object-growth`, `compare-bench`, `compare-effects` and `scale` (`PLANS` in `tests/lib/plans.ts`, and `scale` in `tests/lib/scale.ts`). `bun run devices` runs the checks in Chrome on the phone and in Safari on the iPad. [Plans without a section](#plans-without-a-section) describes the plans that no other section covers.
+- The plans are `record`, `checks` (the default), `smoke`, `devices`, `parity`, `bench`, `showcase`, `memory`, `depth`, `startup`, `overload`, `skinning`, `skinning-webgpu`, `bloom`, `bloom-sizes`, `antialias`, `ao`, `reflection-motion`, `ao-calls`, `ao-calls-sync`, `ao-prepass-color`, `dof`, `blur`, `subsurface`, `contact`, `fog`, `effects`, `sharpen`, `compute`, `clouds`, `physical-sky`, `fills-cost`, `probe-cost`, `effects-joined`, `environment`, `environment-load`, `grass`, `alpha-mask-cost`, `car-paint-cost`, `car-paint-loop`, `impostor-cost`, `impostor-frame`, `cluster-cost`, `history-cost`, `lod-cost`, `two-step`, `sky`, `demos`, `calibration`, `calibration-visits`, `showroom-shadow`, `showroom-fps`, `skyway`, `skyway-cost`, `skyway-soak`, `skyway-stall`, `splats`, `vegetation`, `wind-field-cost`, `wind-reader-cost`, `vegetation-grass`, `terrain`, `terrain-shadow`, `island-phones`, `small-tablet`, `canvas-cost`, `wind-stress`, `fading-leaves`, `webgpu-stall`, `hdr-cost`, `reflection`, `occlusion`, `gpu-occlusion`, `occlusion-s6`, `jitter`, `shimmer`, `animation`, `tab-memory`, `soak`, `warm-up-time`, `governor`, `texture-cache`, `storage-speed`, `object-growth`, `compare-bench`, `compare-effects` and `scale` (`PLANS` in `tests/lib/plans.ts`, and `scale` in `tests/lib/scale.ts`). `bun run devices` runs the checks in Chrome on the phone and in Safari on the iPad. [Plans without a section](#plans-without-a-section) describes the plans that no other section covers.
 - The runner page's top line counts the pages that passed, failed and are left, and names the page that runs. Below it, the runner page shows a grid with one cell per page of the run. A cell is gray while its page waits, yellow while it runs, green when it passes and red when it fails. It is blue-gray when the runner page skips its page, because the device lacks the page's GPU path. Tap or hover a cell to see its page and its error. Under the grid are the failures with their errors, then a line for each result, newest first. Scroll for the older lines.
 - The report covers each page's frame in the plans that only check results: `checks`, `parity`, `memory` and `depth`. The frame stays full size and on screen underneath, so its canvas keeps the size that the references expect. Browsers slow or stop the animation frames of a frame that is hidden, tiny or off screen. Without the cover, the screen would flash between the report and each page. In the plans that time pages, each page's frame covers the report, so the browser composites nothing over a measured page. The list of covered plans is `REPORT_ON_TOP_PLANS` in `tests/lib/plans.ts`.
 - The runner page fills in its run and its own name where a plan item's address has `{run}` and `{runner}`. The startup, bench and scale plans use them, so each browser loads under addresses of its own.
@@ -451,7 +451,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 
 - The `vegetation` plan times Creek and the forest demo at every preset on each GPU path, for the
   vegetation budgets ([D-241](decisions/D-241-vegetation-foundation.md)). Each page fixes
-  its path and its preset with `?gpu=` and `?preset=`, so the start-up check cannot lower either.
+  its path and its preset with `?gpu=` and `?preset=`, so the calibration cannot change either.
 - The page starts the demo live and waits for its first frame. It then measures five seconds.
   `engine.measure()` gives the frame interval and the CPU time per frame of each thread and phase.
   It gives the GPU time with its parts, the engine's memory and the JavaScript heap.
@@ -508,7 +508,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 
 - The `terrain` plan times the terrain demo at every preset that each GPU path draws, for the
   terrain add-on's cost per preset ([D-152](decisions/D-152-terrain.md)). Each page fixes its path
-  and its preset with `?gpu=` and `?preset=`, so the start-up check cannot lower either.
+  and its preset with `?gpu=` and `?preset=`, so the calibration cannot change either.
 - The page is the one that the vegetation plan uses. It starts the demo live, waits for its first
   frame, measures five seconds, and then reads the stats overlay for the triangles and the GPU's
   memory. It reports the frame interval, the CPU time per frame, the GPU time per pass and the
@@ -566,6 +566,18 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
   --plan island-phones`. Apple GPUs time passes that overlap, so on the iPhone read each window's
   whole GPU time, not its passes. On a Mac, `bench/research/island-phones/scripts/run.ts` runs
   the same page in Chrome for Testing.
+
+## The small tablet plan
+
+- The `small-tablet` plan checks that Creek, the Island and Skyway stay playable on a tablet with
+  4 GB of memory. It opens each demo on WebGPU and on WebGL2 as a visitor does, so the engine picks
+  the preset and the [lowest quality tier](../docs/concepts/quality-presets.md#the-lowest-quality-tier)
+  itself. The page draws for 20 seconds, so the governor has settled, then measures 10.
+- A demo fails when it draws fewer frames a second or holds more GPU memory than its row of
+  `SMALL_TABLET_LIMITS` in `tests/lib/plans.ts` allows, loses the GPU, or reports an engine failure.
+  [D-550](decisions/D-550-small-tablets.md) gives the figures behind the limits.
+- Run it before a showcase gets heavier content, and after a change to the tier: `bun run
+  devices:cloud --only bsgalaxytaba9plus-chrome --plan small-tablet`.
 
 ## The reflection plan
 
@@ -669,7 +681,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 ## The warm-up time plan
 
 - The `warm-up-time` plan closes T-26, for [D-13](decisions/D-13-shader-variants.md) and the loading screens guide. The page (`tests/pages/warm-up-time.html`) starts a sketch on a canvas that fills the window, at the preset that the engine chooses.
-- Each load reports its pipeline wait: the warm-up, `load.warmUpMs`, plus the first draw, `load.firstDrawMs`. Where the browser cannot compile WebGL2 programs in the background, the warm-up is about 0 and the first draw waits for the compiles. Each load also reports the time from `createEngine` until the GPU finished the first frame, from the engine's own record, and the time until `createEngine` resolved. On a first visit with `?preset-check=before-play`, `createEngine` waits for the preset check, which runs after the first frame. With the check during play, the default, `createEngine` resolves after the setup. The iPad still owes a first-visit run of this timing; D-13's iPad figures are from before it.
+- Each load reports its pipeline wait: the warm-up, `load.warmUpMs`, plus the first draw, `load.firstDrawMs`. Where the browser cannot compile WebGL2 programs in the background, the warm-up is about 0 and the first draw waits for the compiles. Each load also reports the time from `createEngine` until the GPU finished the first frame, from the engine's own record, and the time until `createEngine` resolved. On a first visit, `createEngine` waits for the [calibration](../docs/concepts/quality-presets.md#the-calibration), which runs after the first frame. On a repeat visit, and where the scene names later work, it resolves after the setup. The iPad still owes a first-visit run of this timing; D-13's iPad figures are from before it.
 - The plan loads each benchmark scene at its own count and each demo, on each GPU path. The first two loads are first visits. They take `?shaders=fresh`, which gives each shader's text a new comment, so the browser cannot reuse programs that it compiled before. They also take `?check=fresh`, so the preset check measures again. Then two loads take the shaders as they ship and the preset check's stored result, as repeat visits do. The last of them reuses what the browser compiled for the first.
 - A fresh comment stops the browser's cache of compiled programs, which keys on the shader's text. A GPU driver may still keep compiled code of its own.
 - The phone runs it with `bun tests/real-browsers.ts --plan warm-up-time --allow-no-webgpu --android chrome`, and the iPad with `--lan ipad-safari`.

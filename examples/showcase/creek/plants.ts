@@ -6,6 +6,7 @@
 // shared wind material, which reads each vertex's bend weight from the models' second texture
 // coordinates and draws the file's own textures.
 import {
+	type InstanceBatch,
 	type LoadGltfOptions,
 	type Material,
 	type QuatLike,
@@ -21,7 +22,7 @@ import {
 	type SwayLook,
 	swayingPart,
 } from '../../lib/blender-models';
-import { markPlant } from '../../lib/layers';
+import { markPlant, PLANT_LAYER } from '../../lib/layers';
 import { random, rock } from '../../lib/procedural';
 import { sampleUrl } from '../../lib/samples';
 import { createSway } from '../../lib/sway';
@@ -47,6 +48,7 @@ import {
 	sedge,
 	shrub,
 } from './fronds';
+import { LEAF_LAYER } from './land';
 import { mossyRock, type Scans } from './surfaces';
 import {
 	LOW_FORMS,
@@ -287,6 +289,7 @@ function moundsOfMoss(
 	scans: Scans,
 	spots: readonly Spot[],
 	next: () => number,
+	keep: (batch: InstanceBatch, layers: number) => void,
 ): void {
 	const material = mossyRock(materials, scans, { moss: 1, mossTile: 0.5 });
 	for (let shape = 0; shape < MOUND.shapes; shape++) {
@@ -309,6 +312,7 @@ function moundsOfMoss(
 			castShadows: true,
 			receiveShadows: true,
 		});
+		keep(batch, 1);
 		mine.forEach(({ x, y, z, yaw, size }, row) => {
 			const reach = MOUND.reach * size;
 			batch.positions.set([x, y - MOUND.sink * reach, z], row * 3);
@@ -399,6 +403,13 @@ export interface Plants {
 	 * stands behind them, and a crown at full share would glow by itself against the dark ground.
 	 */
 	setGlow(share: number): void;
+	/**
+	 * Fits the plants to the lowest quality tier while `lowest` is true: the water mirrors none of
+	 * them, and no shadow falls on them. A crown's many small leaves cover each pixel several times,
+	 * and a tablet with little memory spends as long on their shadow lookups as on the rest of the
+	 * picture.
+	 */
+	fit(lowest: boolean): void;
 }
 
 /**
@@ -415,6 +426,15 @@ export function createPlants(
 	without: ReadonlySet<string> = new Set(),
 ): Plants {
 	const sway = createSway(ctx, { wind });
+	/**
+	 * Every batch of plants, with the layers that it takes outside the lowest quality tier. In that
+	 * tier a batch moves to the settled leaves' layer, which the camera and the sun draw and the
+	 * water's reflection leaves out, and it receives no shadow.
+	 */
+	const batches: { batch: InstanceBatch; layers: number }[] = [];
+	const keep = (batch: InstanceBatch, layers: number): void => {
+		batches.push({ batch, layers });
+	};
 	/**
 	 * One batch of a part over the spots that stand it, each copy with a color of its own if one is
 	 * given. Every copy holds a color, which brings the file's colors back to their full strength, so
@@ -451,7 +471,8 @@ export function createPlants(
 			const tint = colorOf?.(spot) ?? [1, 1, 1];
 			batch.colors?.set([...tint.map((share) => share / COLOR_SHARE), 1], row * 4);
 		});
-		markPlant(batch).markDirty();
+		keep(markPlant(batch), PLANT_LAYER);
+		batch.markDirty();
 	};
 	/** The materials whose leaves let light through, with the share of it that each passes by day. */
 	const glowing: { material: Translucent; share: number }[] = [];
@@ -581,7 +602,8 @@ export function createPlants(
 				batch.scales.set([size * wide * width, size * high, size * wide], row * 3);
 				batch.colors?.set([...tint.map((share) => share * shade), 1], row * 4);
 			});
-			markPlant(batch).markDirty();
+			keep(markPlant(batch), PLANT_LAYER);
+			batch.markDirty();
 		}
 	}
 	const needles = coniferMap(ctx);
@@ -589,7 +611,7 @@ export function createPlants(
 		const spots = plants.filter((spot) => spot.kind === kind);
 		const parts = models.plants[kind];
 		if (kind === 'moss-cushion') {
-			moundsOfMoss(ctx, scans, spots, next);
+			moundsOfMoss(ctx, scans, spots, next, keep);
 			continue;
 		}
 		// The conifer has an opaque body, and tufts cut from their cards: soft edges would cover its
@@ -617,6 +639,12 @@ export function createPlants(
 		setGlow(share) {
 			for (const { material, share: day } of glowing)
 				material.set({ diffuseTransmission: day * share });
+		},
+		fit(lowest) {
+			for (const { batch, layers } of batches) {
+				batch.setLayers(lowest ? LEAF_LAYER : layers);
+				batch.setReceiveShadows(!lowest);
+			}
 		},
 	};
 }

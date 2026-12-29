@@ -17,6 +17,7 @@ import { math, type QualityPreset, type SketchContext, type Texture } from '@nul
 import { EFFECT_LAYER } from '../../lib/layers';
 import { random } from '../../lib/procedural';
 import type { Stage } from '../../lib/stage';
+import { cloudSheetWgsl } from './cloud-sheet';
 import { CLOUD_TOP, FALL, LIPS, rimRadius, streamSlope, streamZ, WATER } from './land';
 import { STAGE } from './look';
 
@@ -1061,7 +1062,10 @@ export interface Clouds {
 	setClear(share: number): void;
 	/** Takes a preset's march: fewer steps on weaker devices. */
 	fit(preset: QualityPreset): void;
-	/** Kept for the scene's late update: the cloud moves on the GPU alone, so a frame steps nothing. */
+	/**
+	 * Draws the marched cloud, or the one sheet of it while the lowest quality tier applies. Call once
+	 * per frame. The cloud itself moves on the GPU alone.
+	 */
 	step(): void;
 }
 
@@ -1316,6 +1320,7 @@ export async function createClouds(
 		wrap: 'repeat',
 		mipmaps: true,
 	});
+	const wallsMap = wallMap(ctx);
 	const cloud = materials.shader({
 		wgsl: cloudWgsl,
 		fog: false,
@@ -1325,7 +1330,7 @@ export async function createClouds(
 		doubleSided: true,
 		forceSinglePass: true,
 		sceneInputs: ['sceneDepth'],
-		textures: { billows, walls: wallMap(ctx) },
+		textures: { billows, walls: wallsMap },
 		uniforms: {
 			tone,
 			toward,
@@ -1346,18 +1351,59 @@ export async function createClouds(
 			fine: options.reference ? REFERENCE_FINE : 1,
 		},
 	});
+	const sheet = materials.shader({
+		wgsl: cloudSheetWgsl,
+		fog: false,
+		alphaMode: 'blend',
+		depthWrite: false,
+		depthTest: false,
+		doubleSided: true,
+		forceSinglePass: true,
+		sceneInputs: ['sceneDepth'],
+		textures: { billows, walls: wallsMap },
+		uniforms: {
+			tone,
+			toward,
+			warm,
+			rest,
+			top: CLOUD.top,
+			depth: CLOUD.depth,
+			heap: CLOUD.heap,
+			tower: CLOUD.tower,
+			drift: [...DRIFT] as [number, number],
+			reach: CLOUD.reach,
+			texels: size,
+			lit: 0,
+			clock: options.clock ?? -1,
+			rim: RIM_RANGE.low,
+			rims: RIM_RANGE.span,
+		},
+	});
 	// The cloud draws on the effect layer: the water's reflection leaves it out, and the camera's
 	// clearance never takes the sphere round it for a wall.
-	if (!options.hidden)
-		scene
-			.createMesh({
-				mesh: geometry.sphere({ radius: CLOUD.reach, widthSegments: 32, heightSegments: 16 }),
-				material: cloud,
-				layers: EFFECT_LAYER,
-				castShadows: false,
-				receiveShadows: false,
-			})
-			.setRenderOrder(-19);
+	const round = geometry.sphere({ radius: CLOUD.reach, widthSegments: 32, heightSegments: 16 });
+	const drawn = options.hidden
+		? []
+		: [cloud, sheet].map((material) =>
+				scene.createMesh({
+					mesh: round,
+					material,
+					layers: EFFECT_LAYER,
+					castShadows: false,
+					receiveShadows: false,
+				}),
+			);
+	for (const mesh of drawn) mesh.setRenderOrder(-19);
+	let flat: boolean | undefined;
+	/** Shows the sheet in the lowest quality tier, and the marched cloud above it. */
+	const choose = (): void => {
+		const { lowest } = ctx.quality.governor;
+		if (flat === lowest) return;
+		flat = lowest;
+		drawn[0]?.setVisible(!lowest);
+		drawn[1]?.setVisible(lowest);
+	};
+	choose();
 	const seabed = materials.shader({
 		wgsl: floorWgsl,
 		fog: false,
@@ -1403,13 +1449,14 @@ export async function createClouds(
 			receiveShadows: false,
 		})
 		.setRenderOrder(-20);
-	const shaded = [cloud, seabed, dome];
+	const shaded = [cloud, sheet, seabed, dome];
 	/** How much of the picture is outdoors, from 0 to 1. */
 	let outdoors = 1;
 	/** Gives the materials the cloud's light, from the air and the main light. */
 	const shine = (): void => {
 		cloudLight(air, sun, TINT, dusk.share * outdoors, light);
 		cloud.setUniform('lit', light.lit);
+		sheet.setUniform('lit', light.lit);
 		dome.setUniform('bright', luminanceOf(air));
 		for (let m = 0; m < shaded.length; m++) {
 			const material = shaded[m] as typeof cloud;
@@ -1434,6 +1481,7 @@ export async function createClouds(
 			rest[2] = REST_SHARE * outdoors * (1 - (1 - glow.share) ** 2);
 			for (let m = 0; m < shaded.length; m++) (shaded[m] as typeof cloud).setUniform('rest', rest);
 			cloud.setUniform('toward', toward);
+			sheet.setUniform('toward', toward);
 			dome.setUniform('toward', toward);
 			dome.setUniform('twilight', dusk.share * outdoors);
 			dome.setUniform('glow', glow.share * outdoors);
@@ -1465,8 +1513,9 @@ export async function createClouds(
 				}
 				billows.update(bitmap);
 				cloud.setUniform('texels', wanted);
+				sheet.setUniform('texels', wanted);
 			});
 		},
-		step() {},
+		step: choose,
 	};
 }
