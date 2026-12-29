@@ -10,7 +10,7 @@ import { captureWebGPU } from '../gpu/readback';
 import { WebGPUBackend } from '../gpu/webgpu/backend';
 import { deviceFinished } from '../gpu/webgpu/finished';
 import { FirstPass } from '../gpu/webgpu/first-pass';
-import { GpuTimer, setSampleEvery } from '../gpu/webgpu/gpu-timer';
+import { GpuTimer, setPassTurns, setSampleEvery } from '../gpu/webgpu/gpu-timer';
 import { RenderPassSetup, submitOne } from '../gpu/webgpu/reusable';
 import { frameLoadsOnly } from '../shared/control';
 import { DEV } from '../shared/dev';
@@ -45,7 +45,8 @@ export function webgpuRenderer(
 	shaders: DeviceShaderSet | undefined,
 ): Renderer {
 	const { scene, metrics } = options;
-	if (options.gpuSamples === 'every') setSampleEvery(1);
+	if (options.gpuSamples) setSampleEvery(1);
+	if (options.gpuSamples === 'turns') setPassTurns(true);
 	if (!scene || !shaders)
 		return new WebGPURenderer(gpu.tier, gpu.device, canvas, metrics, options.gpuError);
 	return new WebGPUSceneRenderer(

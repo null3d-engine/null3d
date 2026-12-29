@@ -445,8 +445,10 @@ export interface Switches {
 	/**
 	 * `every` for `?gpu-samples=every`, which times every drawn frame rather than one in eleven, so
 	 * a page that hunts a single long frame can read its parts. It costs the draw's own time.
+	 * `turns` moves the passes that are timed one by one along the frame from frame to frame, so a
+	 * measurement holds the time that each pass of a long frame adds to it.
 	 */
-	gpuSamples: 'every' | undefined;
+	gpuSamples: 'every' | 'turns' | undefined;
 	/**
 	 * `record` for `?permutations=record`, which collects the permutation words that the scene's
 	 * pipelines ask for, and those that the governor would add, and publishes them on
@@ -741,7 +743,7 @@ function readSwitches(params: SwitchValues): Switches {
 		metalEnvironment: DEV ? oneOf(params.get('metal-env'), METAL_ENVIRONMENT_MODES) : undefined,
 		stats: statsSwitch(params.get('stats')),
 		permutations: params.get('permutations') === 'record' ? 'record' : undefined,
-		gpuSamples: params.get('gpu-samples') === 'every' ? 'every' : undefined,
+		gpuSamples: oneOf(params.get('gpu-samples'), ['every', 'turns'] as const),
 		glTiming: !params.has('gl-timing')
 			? undefined
 			: params.get('gl-timing') === 'sync' || params.get('gl-timing') === 'programs'

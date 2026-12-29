@@ -11,6 +11,7 @@ import type {
 	DirectionalLight,
 	PerspectiveCamera,
 	QualityPreset,
+	QualitySettings,
 	SketchContext,
 } from '@null3d/engine';
 import type { Cinematic } from './cinematic';
@@ -194,9 +195,22 @@ export function createShowcaseEffects(
 	/** The hour the studio took the place of, which a second press on Studio gives back. */
 	let beforeStudio = stage.hours;
 
+	/** What the settings that a cost tool changed were before it changed them. */
+	let before: Partial<QualitySettings> = {};
+	/** Changes settings for a cost tool, and gives those of the change before their own values. */
+	const trySettings = (tried: Partial<QualitySettings>) => {
+		const undone = { ...quality.settings, ...before };
+		const next = { ...before, ...tried };
+		before = Object.fromEntries(
+			Object.keys(tried).map((key) => [key, undone[key as keyof QualitySettings]]),
+		);
+		void quality.set(next);
+	};
+
 	page.onMessage((name, value) => {
 		const picked = String(value);
 		if (name === 'camera') film().select(picked);
+		else if (name === 'settings') trySettings(value as Partial<QualitySettings>);
 		else if (name === 'hour') {
 			hour(Number(value));
 			film().refresh();

@@ -137,7 +137,7 @@ interface ToolPage {
 }
 
 /** Builds the demos for production, unless the build there came from the same sources. */
-function buildExamples(): void {
+export function buildExamples(): void {
 	const stamp = sourcesStamp(REPO_ROOT);
 	const file = join(EXAMPLES_DIR, STAMP_FILE);
 	if (existsSync(file) && readFileSync(file, 'utf8') === stamp) return;
