@@ -524,7 +524,7 @@ export const DEMOS: readonly Demo[] = [
 		choices: [{ name: 'parallax', label: 'Parallax', options: ['On', 'Off'] }],
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
-		swiftShaderSwitches: ['preset=low'],
+		swiftShaderSwitches: ['preset=low', 'choice=parallax:On'],
 		timeoutSeconds: 60,
 	},
 	{

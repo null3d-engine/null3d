@@ -36,7 +36,10 @@ export default defineSketch(async (ctx) => {
 		atmosphere: { ...day.atmosphere, cloudCoverage: 0.4, aerialPerspective: 3.5 },
 	});
 	// Low, which phones draw, does without the clouds' shade.
-	if (quality.preset !== 'low') scene.setCloudShadows({ distance: 2500, intensity: 0.8 });
+	const shade = () =>
+		scene.setCloudShadows(quality.preset === 'low' ? null : { distance: 2500, intensity: 0.8 });
+	shade();
+	quality.onChange(shade);
 	const skyLight = assets.skyEnvironment();
 	scene.setFog({
 		color: day.fog.color,

@@ -51,6 +51,7 @@ run('image', async () => {
 	// The probe's messages, kept in the result so a run of a probed test carries the facts that its
 	// picture cannot show. A test that posts none has an empty list.
 	const probe: unknown[] = [];
+	const choice = params.get('choice')?.split(':');
 	const engine = await createEngine({
 		canvas,
 		sketch: sketchUrl(sketch),
@@ -62,6 +63,8 @@ run('image', async () => {
 		pointLightShadows: params.has('pointLightShadows') || undefined,
 		morphTargets: params.has('morphTargets') ? Number(params.get('morphTargets')) : undefined,
 		cloudSteps: params.has('cloudSteps') ? Number(params.get('cloudSteps')) : undefined,
+		// One of a demo's choices, as its page gives them: ?choice=<name>:<value>.
+		sketchData: choice && { [choice[0] as string]: choice[1] },
 		largeWorld: params.has('largeWorld'),
 		leaveOut: params.get('leaveOut')?.split(',') as EngineOptions['leaveOut'],
 	});

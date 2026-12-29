@@ -28,11 +28,9 @@ export async function dressShore(
 ): Promise<() => void> {
 	const wind = createWind(ctx, { camera, box: 160, air: { speed: 3, heading: 2 } });
 	const sway = createSway(ctx, { wind, swayDistance: 60 });
-	// Low, which phones draw, leaves out the shrubs and the flowers, and the shader builds they need.
-	const lush = ctx.quality.preset !== 'low';
 	const [scans, flora] = await Promise.all([
 		loadGardenScans(ctx),
-		loadFlora(ctx, sway, lush ? ['birch', 'juniper', 'shrub', 'flowers'] : ['birch', 'juniper']),
+		loadFlora(ctx, sway, ['birch', 'juniper', 'shrub', 'flowers']),
 	]);
 	const valley = (
 		reach: number,
@@ -90,32 +88,37 @@ export async function dressShore(
 		}),
 		{ reach: 260 },
 	);
-	if (lush) {
-		flora.stand(
-			'shrub',
-			valley(230, {
-				seed: 11,
-				tries: 7000,
-				chance: (x, z) => 0.3 * green(x, z) * groves(x, z),
-				size: [0.6, 1.2],
-				sink: 0.16,
-				room: 2.4,
-			}),
-			{ reach: 160, layers: LOW_LAYER },
-		);
-		flora.stand(
-			'flowers',
-			valley(210, {
-				seed: 13,
-				tries: 30_000,
-				chance: (x, z) =>
-					0.5 * green(x, z) * smoothstep(noise.fbm2(x * 0.08, z * 0.08 + 9, 3), 0.02, 0.12),
-				size: [0.7, 1.2],
-				room: 0.8,
-			}),
-			{ shadows: false, reach: 45, layers: LOW_LAYER },
-		);
-	}
+	const shrubs = flora.stand(
+		'shrub',
+		valley(230, {
+			seed: 11,
+			tries: 7000,
+			chance: (x, z) => 0.3 * green(x, z) * groves(x, z),
+			size: [0.6, 1.2],
+			sink: 0.16,
+			room: 2.4,
+		}),
+		{ reach: 160, layers: LOW_LAYER },
+	);
+	const flowers = flora.stand(
+		'flowers',
+		valley(210, {
+			seed: 13,
+			tries: 30_000,
+			chance: (x, z) =>
+				0.5 * green(x, z) * smoothstep(noise.fbm2(x * 0.08, z * 0.08 + 9, 3), 0.02, 0.12),
+			size: [0.7, 1.2],
+			room: 0.8,
+		}),
+		{ shadows: false, reach: 45, layers: LOW_LAYER },
+	);
+	// Low, which phones draw, hides the shrubs and the flowers, and spares the shader builds they need.
+	const fit = () => {
+		const lush = ctx.quality.preset !== 'low';
+		for (const batch of [...shrubs, ...flowers]) batch.setActiveCount(lush ? batch.count : 0);
+	};
+	fit();
+	ctx.quality.onChange(fit);
 
 	const beds = await Promise.all(
 		// Four beds along the camera's circle, so the far ones cost nothing.
