@@ -415,7 +415,7 @@ On every GPU path, the cutoff of the standard and basic materials joins the prep
 
 On WebGL2 a masked custom material that reads the scene's depth stays out, as the prepass draws before that depth exists. The prepass keeps only the pixels that the cutoff keeps. Levels of detail of the standard and basic materials join it while they fade, with only the pixels that the fade keeps.
 
-On WebGL2, every preset turns the prepass on, except on the [lowest quality tier](#the-lowest-quality-tier). On WebGPU and in its compatibility mode, every preset leaves it off, and only a tablet with 4 GB of memory or less that starts in that tier draws it. The preset table shows this default. Ambient occlusion, [contact shadows](shadows.md#contact-shadows), screen-space bounce light and screen-space reflections read the prepass's depth.
+On WebGL2, every preset turns the prepass on, except on the [lowest quality tier](#the-lowest-quality-tier). On WebGPU and in its compatibility mode, every preset leaves it off, and only a tablet with 4 GB of memory or less that starts in that tier draws it. The preset table shows this default. Ambient occlusion, [contact shadows](shadows.md#contact-shadows), [capsule shadows](post-processing.md#capsule-shadows), screen-space bounce light and screen-space reflections read the prepass's depth.
 
 So they draw the prepass while they run, whatever the preset or the option says. Bounce light runs on High and Ultra on WebGPU and WebGL2, so those presets draw the prepass there.
 

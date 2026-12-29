@@ -194,7 +194,7 @@ scene.setCapsuleShadows(capsules, people);
 
 `scene.setCapsuleShadowStrength(strength)` sets how much of the ambient light a capsule hides at most, from 0 to 1. It starts at 0.6 and stays until another call sets it. At 0 the shadows turn off. While ambient occlusion is on, its `ao.intensity` scales the patch as well.
 
-The shadows draw on every quality preset, with or without ambient occlusion. They stay off on a device without float render targets, and where the page leaves out `'screen_light'`.
+The shadows draw on every quality preset, with or without ambient occlusion. They stay off on a device without float render targets. They also stay off where the page's [`leaveOut`](../guides/start-time.md) names `'screen_light'`, and a development build then throws [E1449](../errors/E1449.md).
 
 ## Drawing every mesh with one material
 

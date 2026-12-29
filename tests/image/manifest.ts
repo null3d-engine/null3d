@@ -220,8 +220,9 @@ const CAPSULE_SKETCH = 'tests/pages/sketches/capsule-shadows-sketch.ts';
  * Capsule shadows: the patch on a plain floor in ambient light, and the floor without it. The patch
  * runs without ambient occlusion on High and on Low, and beside it at a wall's foot. The slab at the
  * capsule's feet keeps its light, and the sheet beside the capsule blends as in a scene without
- * one. The camera may stand in the capsule's reach. A floor past that reach, and a scene in the sun
- * alone with its contact shadows, draw as without the capsule.
+ * one. The camera may stand in the capsule's reach, and its far plane may cut that reach. A floor
+ * past the reach, and a scene in the sun alone with its contact shadows, draw as without the
+ * capsule.
  *
  * The usual tolerance would pass a picture without the patch, which takes about 9 of 255 levels from
  * the floor. These tests count each pixel that moves by more than one level, and on other devices by
@@ -243,7 +244,7 @@ function capsuleShadowTests(): ImageTest[] {
 		{ ...test('-low', '?capsules'), switches: ['preset=low'] },
 		test('-ao', '?wall&near=1.35&ao&capsules'),
 		test('-objects', '?objects&capsules'),
-		test('-inside', '?near=2.3&radius=0.5&capsules'),
+		test('-inside', '?near=2.3&radius=0.5&far=4.5&capsules'),
 		test('-past-reach', '?at=2.6&radius=1&capsules', '-off'),
 		test('-sun-off', '?sun'),
 		test('-sun', '?sun&capsules', '-sun-off'),

@@ -429,7 +429,7 @@ The patch is darkest beside the capsule and fades to nothing about 1.5 m from it
 <summary>Technical details: how capsule shadows draw</summary>
 
 1. Ambient occlusion's steps copy the scene's depth at half the render size, rebuild each surface's normal from the depth around it, and blur the occlusion. Capsule shadows draw after the blur, into the first channel of the same target.
-2. Each capsule draws the far sides of one box around its segment, grown by its radius and the reach. They cover each pixel of the box once, also while the camera stands in the box. Each pixel rebuilds the surface's position from the depth copy and takes its normal from the horizon step.
+2. Each capsule draws the far sides of one box around its segment, grown by its radius and the reach. They cover each pixel of the box once, also while the camera stands in the box or its far plane cuts it. Each pixel rebuilds the surface's position from the depth copy and takes its normal from the horizon step.
 3. The pixel finds the point of the capsule's segment nearest to the surface, and treats it as the center of a sphere of the capsule's radius. The hidden share of the light is the cosine between the normal and the direction to the center, times the sphere's share of the sky. It fades to nothing at the reach.
 4. The pass blends with the smaller of its value and the target's, and writes only the first channel. Where ambient occlusion already darkened a surface, the darker of the two counts, so one shade is never counted twice. The depth, the reflection length and the contact shadows stay as the blur wrote them.
 5. A surface on or near the capsule's own surface keeps its light, and its normal faces away from the segment, so a person does not darken their own body. The hidden share fades in from nothing over about 8 cm from the capsule's surface, so a capsule that touches a surface leaves no hard ring.
@@ -437,7 +437,7 @@ The patch is darkest beside the capsule and fades to nothing about 1.5 m from it
 </details>
 
 - It draws on every quality preset, with or without ambient occlusion. Where ambient occlusion is off, its steps still draw the depth copy and the normals at half size, without the search for occlusion.
-- It needs float render targets, as ambient occlusion does. On a WebGL2 device without `EXT_color_buffer_float`, the shadows stay off and development builds warn once in the console. They stay off too where the page leaves `'screen_light'` out of its shaders.
+- It needs float render targets, as ambient occlusion does. On a WebGL2 device without `EXT_color_buffer_float`, the shadows stay off and development builds warn once in the console. They stay off too on a page whose `leaveOut` names `'screen_light'`, where a development build throws [E1449](../errors/E1449.md).
 - What it costs: a pixel inside a capsule's box reads the depth copy and the normal once at half size, and does the arithmetic of one capsule. Pixels outside every box cost nothing.
 - Where ambient occlusion, the sun's contact shadows or bounce light draws already, as on High and Ultra, the capsules add only that pass. Elsewhere, as on Low, the first capsule also adds the three half-size steps, and on WebGPU the depth prepass. They leave with the last capsule.
 - The first capsule's pipelines build while the scene keeps drawing without the patch. People who walk out of the sketch's list and back build none again.

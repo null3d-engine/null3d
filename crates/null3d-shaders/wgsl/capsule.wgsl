@@ -95,6 +95,9 @@ fn vs(capsule: Capsule, @builtin(vertex_index) vertex: u32) -> Varyings {
     }
     var out: Varyings;
     out.position = settings.projection * settings.view * vec4f(corner, 1.0);
+    // Depth runs from 1 at the near plane to 0 at the far one. A side of the box past the far plane
+    // stands on it instead, so a surface just before that plane keeps its patch.
+    out.position.z = max(out.position.z, 0.0);
     out.a = capsule.a;
     out.b = capsule.b;
     return out;

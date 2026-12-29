@@ -1898,7 +1898,8 @@ impl FrameGraph {
     }
 
     /// True when the settings ask for a depth prepass: the prepass's own setting, or ambient
-    /// occlusion's steps or screen-space reflections, as they read the prepass's depth.
+    /// occlusion's steps, which capsule shadows run too, or screen-space reflections, as they read
+    /// the prepass's depth.
     pub(crate) fn wants_prepass(&self) -> bool {
         self.prepass || self.screen_steps() || self.ssr.is_some()
     }
@@ -1919,9 +1920,9 @@ impl FrameGraph {
         }
     }
 
-    /// True while ambient occlusion's steps run: while ambient occlusion, contact shadows or
-    /// screen-space bounce light draw, as the bounce light reads the depth copy and the normals
-    /// that the steps leave.
+    /// True while ambient occlusion's steps run: while ambient occlusion, contact shadows, capsule
+    /// shadows or screen-space bounce light draw, as the capsules and the bounce light read the
+    /// depth copy and the normals that the steps leave.
     fn screen_steps(&self) -> bool {
         self.ao.is_some()
             || self.contact.is_some()
@@ -2182,7 +2183,7 @@ impl FrameGraph {
     }
 
     /// True while ambient occlusion's steps draw: the sketch turned ambient occlusion or the
-    /// sun's contact shadows on, the pipelines of the steps that run are built, and the prepass that
+    /// sun's contact shadows on or gave capsules, the pipelines of the steps that run are built, and the prepass that
     /// they read draws. Until then the opaque pass reads neither.
     pub(crate) fn screen_draws(&self) -> bool {
         self.screen_steps() && self.ao_built && self.depth_prepass()

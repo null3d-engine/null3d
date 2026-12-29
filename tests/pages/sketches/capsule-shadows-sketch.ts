@@ -2,7 +2,7 @@
 // it. The capsule draws nothing itself, so the picture shows its patch alone. ?capsules gives the
 // capsule; without it the scene has none. ?at= gives the height of the middle of its bottom ball,
 // which rests on the floor by default. ?near= moves it toward the camera, and ?radius= sets its
-// radius.
+// radius. ?far= sets the camera's far plane, in meters.
 //
 // ?ao turns ambient occlusion on. ?wall stands a wall between the camera and the scene's middle.
 // ?objects adds a low slab at the capsule's feet, like a person's shoes, and a blended sheet
@@ -36,7 +36,7 @@ export default defineSketch(({ scene, materials, geometry, quality, post }) => {
 			position: [0, 2.6, 4.2],
 			target: [0, 0.4, 0.4],
 			near: 0.1,
-			far: 100,
+			far: Number(params.get('far') ?? 100),
 		}),
 	);
 	if (SUN)

@@ -45,13 +45,13 @@ No timing of the pass exists. What it adds follows from the passes that the fram
 | Medium | On WebGL2, one half-size pass, beside contact shadows and bounce light. On WebGPU and in compatibility mode, what Low adds |
 | Low | The half-size pass, the three half-size steps before it without their search for occlusion, and on WebGPU the depth prepass |
 
-A pixel of the pass reads two textures and works out one capsule. A box draws only its far sides, so each of its pixels runs once, also while the camera stands in it. Drawing every side runs them twice.
+A pixel of the pass reads two textures and works out one capsule. A box draws only its far sides, so each of its pixels runs once, also while the camera stands in it. The sides past the camera's far plane stand on that plane, so a surface just before it keeps its patch. Drawing every side runs them twice.
 
-Island gives a capsule for each person within 60 m of the camera, 18 at most. Its automatic camera route seldom comes that near. Eight laps of the route, sampled twice a second against the people's planned walks, hold a capsule in 1.8% of the samples. There are never more than two at once, and their boxes cover at most 0.9% of the picture. The opening view stands 621 m from the nearest person. So the route costs and shows almost nothing at any preset. The patches show to a visitor who walks the streets with the camera in Manual. Creek has no people.
+Island gives a capsule for each person within 60 m of the camera, 18 at most. Its automatic camera route seldom comes that near. These figures come from the demo's own plan, with no GPU: the camera by `routePosition` and the people by `personAt`, twice a second over eight laps, for a picture of 1512 x 860. A capsule stands within reach in 1.8% of the samples, never more than two at once, and their boxes cover at most 0.9% of the picture. The opening view stands 621 m from the nearest person. So the route costs and shows almost nothing at any preset. The patches show to a visitor who walks the streets with the camera in Manual. Creek has no people.
 
 ### Coming and going
 
-People walk into reach and out of it. The first capsule asks for the pipelines of the steps, and the frame draws without the patch until they are built. After that, a capsule that comes back builds no pipeline. Without ambient occlusion, it makes the steps' four half-size targets again. `crates/null3d-render/tests/capsules.rs` holds both.
+People walk into reach and out of it. The first capsule asks for the pipelines of the steps, and the frame draws without the patch until they are built. After that, a capsule that comes back builds no pipeline, which `crates/null3d-render/tests/capsules.rs` holds. Where nothing else asks for the steps, each change makes textures again. A capsule that comes back makes the steps' three half-size targets and the scene's depth target, and the last one that leaves makes the depth target.
 
 ### Size
 
@@ -76,7 +76,7 @@ One capsule for each person, with a radius of 0.25 m, a reach of 1.5 m and a str
 4. **One box for each capsule.** Its fragment rebuilds the surface from the depth copy and takes the normal from the horizon step. It treats the capsule's nearest point as a ball, and writes the share of the sky that the ball hides.
 5. **Ambient occlusion's intensity scales the channel as a whole**, and so the capsules' shade in it. With ambient occlusion off, the channel counts in full.
 6. **The core keeps the capsules.** `scene.setCapsuleShadows(capsules, count)` copies them into engine memory until the next call, so a moving scene allocates nothing. They upload relative to the camera, worked out in 64-bit floats, as the debug lines do.
-7. **Off without float render targets on WebGL2, and where the page leaves out `'screen_light'`.** Development builds warn once.
+7. **Off without float render targets on WebGL2, and where the page leaves out `'screen_light'`.** Development builds warn once of the first. The second is E1449, as for ambient occlusion, and capsules count as a use of that lighting.
 
 Rejected:
 

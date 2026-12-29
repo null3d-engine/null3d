@@ -6564,9 +6564,10 @@ export class Scene implements ViewHolder {
 	 * darkens the same surface, the darker of the two counts, and `ao.intensity` scales both.
 	 *
 	 * The shadows draw on every quality preset. They stay off on a device without float render targets,
-	 * and where the page leaves out `'screen_light'`. Throws E1213 for a count out of range or an
-	 * array whose length is not a multiple of seven. Development builds also throw E1213 for a radius
-	 * that is not positive, and E1203 for a number that is not finite.
+	 * and on a page whose `leaveOut` names `'screen_light'`, where development builds throw E1449.
+	 * Throws E1213 for a count out of range or an array whose length is not a multiple of seven.
+	 * Development builds also throw E1213 for a radius that is not positive, and E1203 for a number
+	 * that is not finite.
 	 */
 	setCapsuleShadows(capsules: ArrayLike<number> | null, count?: number): void {
 		const call = 'setCapsuleShadows';
@@ -6607,11 +6608,13 @@ export class Scene implements ViewHolder {
 				}
 			}
 		}
+		if (drawn > 0) core.useLighting('screen_light', call);
+		// Shaders without the screen's light would never read what the pass draws.
 		const available = this.screenTargets && !core.leftOut.includes('screen_light');
-		if (DEV && !available && !this.warnedNoCapsules && drawn > 0) {
+		if (DEV && drawn > 0 && !this.screenTargets && !this.warnedNoCapsules) {
 			this.warnedNoCapsules = true;
 			console.warn(
-				'null3D: capsule shadows stay off here: they darken the screen texture that ambient occlusion draws into, which this device or page does not draw. See the post-processing concepts page.',
+				'null3D: capsule shadows stay off on this device: they need float render targets, and the device has none. See the post-processing concepts page.',
 			);
 		}
 		if (capsules === null || drawn === 0 || !available) {
@@ -6621,6 +6624,8 @@ export class Scene implements ViewHolder {
 			}
 			return;
 		}
+		// The whole array goes over in one native copy, whatever the count: a view of its first part
+		// would be an object in every frame.
 		if (most > this.capsuleCapacity) {
 			const capacity = Math.max(most, 16, this.capsuleCapacity * 2);
 			core.checkGrowth(core.glue.reserveCapsules(capacity), call, undefined, true);
