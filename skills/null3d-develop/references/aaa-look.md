@@ -112,6 +112,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Rivers and lakes with foam and refraction | Still and running water | `createWater` (`api/water`) |
 | Caustics | Clear water over a bed that the sun reaches | `water.setCaustics([0.6, 0.55, 0.4])`. They start at 0, which draws none |
 | Open sea | Coasts and ships | `createOcean` (`api/water#the-ocean`) |
+| Light through the tops of waves | Seas with a low sun ahead of the camera | `glow: 0.4` in `createOcean` (`api/water#light-through-the-waves`) |
 | The color of deep water | Every sea, and lakes seen from under the surface | `body` in `createOcean`, and `absorption` in `createUnderwater` (`api/water#the-color-of-deep-water`) |
 | Waterfalls | Cliffs and weirs | `createWaterfall` (`api/water#waterfalls`) |
 | The view from under the water | A camera that can dive | `createUnderwater` (`api/water#the-view-from-under-the-water`) |

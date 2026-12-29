@@ -10,6 +10,7 @@ declare const shader: CompiledMaterial<
 		readonly softness: 'f32';
 		readonly body: 'vec4f';
 		readonly absorption: 'vec3f';
+		readonly glow: 'f32';
 	},
 	'bands' | 'mirror'
 >;

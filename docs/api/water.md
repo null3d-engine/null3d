@@ -562,6 +562,7 @@ export default defineSketch(async (ctx) => {
 | `foam` | A number above 0, in meters | 1.1 | The height at which foam breaks on a crest |
 | `softness` | A number above 0, in meters | 0.12 | The gap to the bed over which the water fades at a shore |
 | `body` | `{ color, distance }` | None | The light that deep water scatters back: a linear color, and the depth in meters at which it hides about two thirds of the bed, above 0 and 12 by default |
+| `glow` | A number from 0 | 0 | How strongly a low sun shines through the tops of the waves ([Light through the waves](#light-through-the-waves)) |
 | `reflectionEvery` | A frame count from 1 to 16 for each preset | 2 on Low and Medium, 1 on High and Ultra | The frames between two draws of the reflection. It counts while the camera stands still: a moving camera draws the reflection in every frame |
 | `reflectionFollowsBudget` | `true` or `false` | `true` | Whether the frame-budget governor may raise `reflectionEvery`. Between draws the sea shows the reflection of an older camera, so on a moving camera a raised count reads as a lag. `false` keeps the count |
 | `layers` | A 32-bit mask | The camera's layers | The layers that the reflection draws |
@@ -606,6 +607,23 @@ one. The scene's lights light the water's own color, so it darkens at night. Fro
 leaves that color out and absorbs nothing. The sky and what stands above the sea show through, in
 the tint of the material's `color`, so the dark default darkens them too. The color and the distance hold for the life of the sea: to change them, destroy it and
 make another.
+
+### Light through the waves
+
+A wave is thin at its top. When the sun stands low behind it, light passes through and the crest glows green. `glow` draws that light:
+
+```ts
+// sketch.ts
+const ocean = createOcean(ctx, {
+  camera,
+  body: { color: [0.016, 0.046, 0.066], distance: 1.4 },
+  glow: 0.4,
+});
+```
+
+The light shows on the side of a wave that turns away from the sun, where the camera looks toward the sun. It grows with the height of the wave against `foam`, and foam covers it. A high sun shines down into the deep, so the glow fades as the sun climbs. It takes its color and its strength from the scene's main directional light, and it is gone when that light sets.
+
+About 0.4 suits a natural sea. More than 1 looks like colored glass. The glow does not know the depth of the water, and an object's shadow does not darken it. Rivers and lakes from `createWater` have no glow.
 
 ### The ocean object
 

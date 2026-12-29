@@ -494,6 +494,17 @@ describe('the reflection cadence', () => {
 		ocean.destroy();
 	});
 
+	it('refuses a sea whose glow is no number of 0 or more', () => {
+		const sea = (glow: number) => () =>
+			createOcean(fakeContext('low').ctx as unknown as SketchContext, {
+				camera: fakeCamera() as unknown as Camera,
+				glow,
+			});
+		sea(0.8)().destroy();
+		for (const wrong of [-0.1, Number.NaN, Number.POSITIVE_INFINITY])
+			expect(sea(wrong)).toThrow(/glow needs a number/);
+	});
+
 	it('refuses a sea whose body has no distance or no color', () => {
 		const sea = (body: { color: readonly number[]; distance?: number }) => () =>
 			createOcean(fakeContext('low').ctx as unknown as SketchContext, {

@@ -20,6 +20,8 @@ struct Uniforms {
     body: vec4f,
     // How fast the water takes each color out of the bed's light, as a rate for each meter.
     absorption: vec3f,
+    // How strongly a low sun shines through the tops of the waves.
+    glow: f32,
 }
 
 // The three bands of the sea, a layer each, and the mirror of the scene above the water.
@@ -28,6 +30,24 @@ var mirror: texture_2d<f32>;
 
 /// The least fall of a view that enters a wave near the eye's own height.
 const LEAST_FALL: f32 = 0.1;
+
+/// The color that a meter or two of clear water leaves in the sun's light: red leaves first.
+const GLOW_COLOR: vec3f = vec3f(0.28, 1.0, 0.72);
+
+/// How much of the sun's light comes out of a wave toward the eye, from 0 to 1. The sun enters a wave
+/// on its far side, so the light shows where the eye looks toward the sun, on the side of the wave
+/// that turns away from it. The top is thin, so most of the light leaves there. A sun that stands
+/// high shines down into the deep, and lights no top from behind.
+fn wave_glow(height: f32, slope: vec2f, view: vec3f, sun: vec3f) -> f32 {
+    let level = length(sun.xz);
+    if (sun.y <= 0.0 || level < 1e-3) { return 0.0; }
+    let ahead = sun.xz / level;
+    let toward = pow(max(dot(-view, sun), 0.0), 3.0);
+    // The surface's slope along the sun's way: above zero on the side that turns away from the sun.
+    let away = smoothstep(-0.05, 0.4, dot(slope, ahead));
+    let top = smoothstep(-0.15, 0.9, height / max(material.foam, 0.05));
+    return toward * away * top * top * level;
+}
 
 /// The meters that a band's tile covers.
 fn band_tile(band: u32) -> f32 {
@@ -457,6 +477,12 @@ fn surface(input: SurfaceInput) -> Surface {
         s.baseColor = scattered / max(1.0 - s.transmission, 0.001);
     }
     s.roughness = mix(s.roughness, 0.55, foam);
+    // The frame's sun is already exposed, and the engine exposes a surface's own light once more.
+    if material.glow > 0.0 && input.frontFacing {
+        let through = wave_glow(wave.x, wave.yz, input.viewDirection, -engine_frame.sun_direction.xyz);
+        s.emissive += GLOW_COLOR * engine_frame.sun_color.rgb
+            * (material.glow * through * (1.0 - foam) / max(engine_frame.output.exposure, 1e-9));
+    }
     // The soft shore: the water fades to nothing as its gap to the bed closes, so its edge lies in a
     // band against the bed rather than on the mesh's own edge.
     s.alpha = smoothstep(0.0, material.softness, gap);
