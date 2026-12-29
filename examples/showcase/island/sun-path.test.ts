@@ -185,6 +185,22 @@ describe("the island's sun path", () => {
 		expect(mostHour).toBeLessThan(24);
 	});
 
+	it('puts the Dawn and Golden suns at their fixed hours clear of the square', () => {
+		const hours = { Dawn: 8.2, Golden: 16.2 } as const;
+		for (const mood of ['Dawn', 'Golden'] as const) {
+			expect(SUN_PATH.sunHourAt[mood]).toBe(hours[mood]);
+			const { stage, last } = islandStage();
+			stage.set(mood);
+			stage.update(100);
+			stage.update(100);
+			const sun = last.background?.atmosphere.sunPosition as number[];
+			const want = timeOfDay(hours[mood], OPTIONS).atmosphere.sunPosition as number[];
+			for (let k = 0; k < 3; k++) expect(sun[k] as number).toBeCloseTo(want[k] as number, 5);
+			// Above 20 degrees, so the sun stands over the roofs around the square.
+			expect(Math.asin(sun[1] as number) * (180 / Math.PI)).toBeGreaterThan(20);
+		}
+	});
+
 	it('keeps the sun in the southern sky by day and the moon there by night', () => {
 		const { stage, last } = islandStage();
 		// The opening hour, the Dawn and Golden sun and the night's moon stand over the south side.
