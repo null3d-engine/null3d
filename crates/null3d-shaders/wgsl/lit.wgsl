@@ -274,6 +274,9 @@ fn pick_color(key: u32) -> vec4f {
 #import null3d::lighting::{multiscattering}
 #import null3d::mesh::{material_translucency, material_transmission}
 #import null3d::translucency::{gather_back_light, lit_side, transmitted_diffuse}
+#ifdef CUSTOM_DIFFUSE_TRANSMISSION_NORMAL
+#import null3d::translucency::{through_normal}
+#endif
 #endif
 #ifdef SUBSURFACE
 #import null3d::fog::{fog_factor}
@@ -1254,6 +1257,13 @@ struct Surface {
     diffuseTransmission: f32,
     /// The linear color that tints the light that passes through to the other side.
     diffuseTransmissionColor: vec3f,
+#ifdef CUSTOM_DIFFUSE_TRANSMISSION_NORMAL
+    /// The unit normal of the side that the light through the surface shows on, in world space: the
+    /// light that falls on the reverse of it passes through. It is the mesh's normal unless the
+    /// function sets it. A blade whose `normal` leans up, so that a field lights softly, names the
+    /// side that the camera sees, and a low sun behind the blade then shines through it.
+    diffuseTransmissionNormal: vec3f,
+#endif
 #else ifdef TRANSMISSION
     transmission: f32,
     thickness: f32,
@@ -1785,6 +1795,10 @@ fn defaultSurface(input: SurfaceInput) -> Surface {
     s.diffuseTransmission = 0.0;
     s.diffuseTransmissionColor = vec3f(1.0);
 #endif
+#ifdef CUSTOM_DIFFUSE_TRANSMISSION_NORMAL
+    // The light through the point shows on the mesh's own side unless the function names another.
+    s.diffuseTransmissionNormal = input.normal;
+#endif
 #ifdef COAT_SHEEN
     s.clearcoat = coat_sheen_row.coat.x;
     s.clearcoatRoughness = coat_sheen_row.coat.y;
@@ -2289,8 +2303,12 @@ fn probe_surrounding(
     var sky_share = 1.0;
 #ifdef TRANSLUCENCY
     // The light through the point keeps the surface's own normal, whatever normal the sky's light
-    // takes.
+    // takes, unless the surface names a normal for that light alone.
+#ifdef CUSTOM_DIFFUSE_TRANSMISSION_NORMAL
+    let back = -through_normal;
+#else
     let back = -radiance_normal;
+#endif
     var behind = vec3f(0.0);
     if has_environment(env) {
         behind = environment_irradiance(env, back);
@@ -2442,7 +2460,8 @@ fn clustered_lobed_light(
 /// `diffuse_normal` lights the sun's diffuse light and the ambient and hemisphere lights. In the
 /// builds of a surface that names a normal for the sky's light, `ambient_normal` lights the
 /// ambient and hemisphere lights in its place, and the environment's, the probes' and the probe
-/// grid's irradiance too. The specular light and the light from behind keep `normal`.
+/// grid's irradiance too. The specular light and the light from behind keep `normal`, and the light
+/// from behind takes `through_normal` in the builds of a surface that names one.
 fn light_surface(
     m: PbrMaterial,
     relative: vec3f,
@@ -2579,7 +2598,11 @@ fn light_surface(
     }
 #ifdef TRANSLUCENCY
     gather_back_light(normal, to_sun, sun_color);
+#ifdef CUSTOM_DIFFUSE_TRANSMISSION_NORMAL
+    back_indirect = ambient_light(-through_normal) * occlusion;
+#else
     back_indirect = ambient_light(-normal) * occlusion;
+#endif
 #endif
 #ifdef CUSTOM_LAMP_OFFSET
     // The mesh's triangle does not lie at a moved point, so the shadow lookup there takes the
@@ -2689,7 +2712,11 @@ fn light_surface(
             let grid_light = probe_grid_light(engine_frame.probe_grid, world, sky_normal, reflected, vertex_normal.y, environment, bounce_share, m.roughness);
             irradiance = mix(irradiance, grid_light.irradiance, grid_light.weight);
 #ifdef TRANSLUCENCY
+#ifdef CUSTOM_DIFFUSE_TRANSMISSION_NORMAL
+            let grid_behind = probe_grid_behind(engine_frame.probe_grid, world, -through_normal, environment_irradiance(env, -through_normal));
+#else
             let grid_behind = probe_grid_behind(engine_frame.probe_grid, world, -normal, environment_irradiance(env, -normal));
+#endif
             behind = mix(behind, grid_behind, grid_light.weight);
 #endif
             // Where the sky is closed off, the light of the surroundings takes the place of its
@@ -2797,6 +2824,13 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     // The normal that lights the sky's light alone, which a surface function names apart from
     // both: a bent normal toward the open sky shades a crown's inside without bending the sun.
     let ambient_normal = normalize(s.ambientNormal);
+#endif
+#ifdef CUSTOM_DIFFUSE_TRANSMISSION_NORMAL
+#ifdef TRANSLUCENCY
+    // The side that the light from behind shows on, which a surface function names apart from the
+    // others: a blade of grass that lights as a soft field, and still glows with the sun behind it.
+    through_normal = normalize(s.diffuseTransmissionNormal);
+#endif
 #endif
     // Where the mesh's normal changes fast between pixels, highlights widen, so they flicker less
     // as the surface moves. As in Filament, the normal is the mesh's own, before a map or a surface

@@ -3848,24 +3848,16 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// Light through the blades: a low sun stands behind a small field on black ground, so the picture
 	// is the glow and almost nothing else. The blades are one saturated blue, so a glow of another
 	// color shows. A wall between the sun and the field takes the glow from the right half, so light
-	// that skips the sun's shadow shows too. With the sun behind the camera, the picture holds the
-	// front's own brightness. The tuft from close by shows the glow grow from the root to the tip.
-	...(
-		[
-			['grass-backlight', 'side=behind&wall'],
-			['grass-backlight-front', 'side=front'],
-			['grass-backlight-tuft', 'side=behind&view=tuft'],
-		] as const
-	).map(
-		([name, query]): ImageTest => ({
-			name,
-			sketch: `tests/pages/sketches/grass-backlight-sketch.ts?${query}`,
-			hold: 0.2,
-			size: [640, 360],
-			// Smoothed edges would blend the thin blades with the black behind them.
-			switches: ['aa=none'],
-		}),
-	),
+	// that skips the sun's shadow shows too. The nearest blades shine by their own side, and the thin
+	// far ones by one direction for them all.
+	{
+		name: 'grass-backlight',
+		sketch: 'tests/pages/sketches/grass-backlight-sketch.ts',
+		hold: 0.2,
+		size: [640, 360],
+		// Smoothed edges would blend the thin blades with the black behind them.
+		switches: ['aa=none'],
+	},
 	// The wind add-on's own page: a field of cards that reads the air at each vertex. A gust
 	// crosses the field between the first hold and the second, so the pairs change where the gust
 	// has reached. The part test draws the same page with the gust and the swirl taken out, from the

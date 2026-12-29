@@ -608,15 +608,18 @@ fn surface(input: SurfaceInput) -> Surface {
     let half = clamp((across - 0.5) * 16.0, -1.0, 1.0);
     let keel = material.fold * half - material.keel * (2.0 * across - 1.0);
     let tilt = RIB_DEPTH * ribbed * sin(rib) - folded * keel;
-    let lit = normalize(face + edgeward * (tilt / max(length(edgeward), 1e-9)));
-    s.diffuseNormal = lit;
-    s.ambientNormal = lit;
+    s.normal = normalize(face + edgeward * (tilt / max(length(edgeward), 1e-9)));
     // The light from behind needs the side of the blade that the camera sees, not the lean of the
-    // lit normal. A far blade is too narrow for its own side to hold still, and the blades of a
-    // field turn every way, so there the side that faces the camera stands for them all.
-    let toward = normalize(vec3f(input.viewDirection.x, 0.15, input.viewDirection.z));
-    let side = out * (select(-1.0, 1.0, dot(out, input.viewDirection) > 0.0) / max(length(out), 1e-9));
-    s.normal = normalize(mix(toward, side, folded));
+    // lit normal, under which only a sun near the horizon counts as behind. A far blade is too
+    // narrow for its own side to hold still, and the blades of a field turn every way, so there one
+    // direction toward the camera stands for them all. It leans up a little, and down only for a
+    // camera that looks up at the blade.
+    let seen = input.viewDirection;
+    let toward = normalize(vec3f(seen.x, min(0.15, 0.3 + seen.y), seen.z));
+    // A blade that the camera sees exactly on its edge has no side.
+    let width = length(out);
+    let side = select(toward, out * (sign(dot(out, seen)) / max(width, 1e-6)), width > 1e-6);
+    s.diffuseTransmissionNormal = normalize(mix(toward, side, folded));
     // The middle rib is pale, and the ribs scatter the shine.
     let middle = folded * select(0.0, 1.0, material.fold > 0.0) * (1.0 - smoothstep(0.04, 0.12, abs(across - 0.5)));
     s.baseColor *= 1.0 + 0.25 * middle + 0.1 * ribbed * cos(rib);

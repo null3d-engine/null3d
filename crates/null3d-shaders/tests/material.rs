@@ -2337,6 +2337,53 @@ fn the_share_of_occlusion_in_direct_light_reaches_only_the_builds_that_name_it()
     }
 }
 
+/// A blade that lights by a normal that leans up, and shows the light from behind on another side.
+const BACKLIT_BLADE: &str = "fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.normal = vec3f(0.0, 1.0, 0.0);
+    s.diffuseTransmission = 0.5;
+    s.diffuseTransmissionNormal = input.viewDirection;
+    return s;
+}
+";
+
+#[test]
+fn a_normal_for_the_light_from_behind_reaches_only_the_builds_that_name_it() {
+    let words = [0, permutation::TRANSLUCENCY];
+    let named = compile_with(BACKLIT_BLADE, None, &words).expect("the backlit blade builds");
+    let through: Vec<String> = named
+        .variants
+        .values()
+        .filter(|variant| variant.permutation & permutation::TRANSLUCENCY != 0)
+        .filter_map(|variant| variant.wgsl.as_ref().map(|build| build.source.to_string()))
+        .collect();
+    assert!(!through.is_empty());
+    for source in through {
+        // The built text copies the named side into a value before each use.
+        let sides: Vec<&str> = source
+            .lines()
+            .filter(|line| line.ends_with(" = through_normal;"))
+            .filter_map(|line| line.split_whitespace().nth(1))
+            .collect();
+        let used = |text: fn(&str) -> String| sides.iter().any(|side| source.contains(&text(side)));
+        // The direct lights, the ambient lights and the light around the blade all take it.
+        assert!(used(|side| format!("-(dot({side}, to_light")));
+        assert!(used(|side| format!("ambient_light(-({side}))")));
+        assert!(used(|side| format!("= -({side});")));
+    }
+    // A material that does not name the field has no trace of it.
+    let one = BACKLIT_BLADE.replace(
+        "    s.diffuseTransmissionNormal = input.viewDirection;\n",
+        "",
+    );
+    assert_ne!(one, BACKLIT_BLADE);
+    let plain = compile_with(&one, None, &words).expect("the plain blade builds");
+    for (name, source) in &shading_sources(&plain) {
+        assert!(!source.contains("through_normal"), "{name}");
+        assert!(!source.contains("diffuseTransmissionNormal"), "{name}");
+    }
+}
+
 /// Every source of a material's shading builds, which light a surface: each WGSL module and each
 /// GLSL program's fragment stage, beside the build's name. Shadow caster, motion and pick builds
 /// light nothing.

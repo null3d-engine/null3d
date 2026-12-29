@@ -374,6 +374,11 @@ function limitOf(distance = 0): number {
 	return distance > 0 && Number.isFinite(distance) ? distance : 0;
 }
 
+/** A share from 0 to 1 as the shader takes it. A value that is no number stands for none. */
+function shareOf(share: number): number {
+	return share > 0 ? Math.min(1, share) : 0;
+}
+
 /** `place` moved toward a clump's `middle`, and kept within `half` of the area's own middle. */
 function drawnTo(place: number, middle: number, about: number, half: number): number {
 	const inside = Math.min(about + half, Math.max(about - half, middle));
@@ -665,7 +670,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	const segments = Math.max(1, Math.floor(options.segments ?? 3));
 	const drawDistance = limitOf(options.drawDistance);
 	const shadowDistance = limitOf(options.shadowDistance);
-	const translucency = Math.min(1, Math.max(0, options.translucency ?? TRANSLUCENCY));
+	const translucency = shareOf(options.translucency ?? TRANSLUCENCY);
 	/** The field's settings as the settings texture holds them, so a change costs one upload. */
 	const held = options.wind ? readingData(options.wind.air) : undefined;
 	const airSettings = held
@@ -682,7 +687,8 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		roughness: 0.75,
 		specularIntensity: 0.4,
 		doubleSided: true,
-		diffuseTransmission: translucency,
+		// A material without the option draws the engine's plain builds, so a share of 0 costs nothing.
+		...(translucency > 0 && { diffuseTransmission: translucency }),
 		contactShadows: false,
 		swayDistance: options.swayDistance ?? 0,
 		uniforms: {
