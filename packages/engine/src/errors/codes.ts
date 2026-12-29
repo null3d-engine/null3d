@@ -129,7 +129,7 @@ const DOCS = {
 	E1112: {
 		title: 'Unsupported cookie texture',
 		cause:
-			"A spot light's map copies its picture once, when the texture's texels reach the GPU. A video's texture and a render pass's texture change every frame, and a 3D or cube texture holds more than one image, so none of them fits the copy. A destroyed texture has no picture to copy, and neither does one whose largest levels the texture memory budget dropped. scene.clone asks the texture for its picture again. A copy whose texture was destroyed keeps its color, and the next frame reports this error.",
+			"A spot light's map copies its picture once, when the texture's texels reach the GPU. A video's texture and a render pass's texture change every frame, and a 3D or cube texture holds more than one image, so none of them fits the copy. A destroyed texture has no picture to copy, and neither does one whose largest levels the texture memory budget dropped.",
 		example:
 			"E1112: setMap() got a texture that changes every frame on a spot light, which a spot light's map copies once. Give a still texture, such as one that assets.loadTexture loaded.",
 	},
@@ -695,6 +695,13 @@ const DOCS = {
 			"A view's error reaches `onSketchError` and the console. The lines' error is in the console alone.",
 		see: ['api/debug'],
 	},
+	E1452: {
+		title: 'Lamp file not read',
+		cause:
+			"`readLampFile` got a file that is not a whole photometric file after ANSI/IES LM-63, or whose angles are of photometric type A or B, which some floodlights and car lamps use. The message names the reason. The reader refuses a missing TILT line, a word where a number belongs, more or fewer numbers than the file's counts give, angles that do not rise, negative or infinite values, and a lamp that gives no light.",
+		example:
+			'E1452: readLampFile() could not read the lamp file: it holds 3 more numbers than its counts of angles give.',
+	},
 	E1501: {
 		title: 'Render space full',
 		cause:
@@ -702,7 +709,7 @@ const DOCS = {
 		example:
 			'E1501: materials.standard() failed: the material table is full (1,024 of 1,024 places taken, 40 of them by destroyed materials that objects, batches, levels or the override material still use, or that the frame being recorded may still draw).',
 		details:
-			"| Full part | Limit |\n| --- | --- |\n| Material table | 1,024 materials on both GPU paths and on every device. No option of `createEngine` changes it, so the engine cannot size the table at its start. A destroyed material gives its place back at once when nothing uses it, and otherwise when the last object, batch, level or override material that uses it lets it go. `engine.capabilities.maxMaterials` gives the number, and `engine.measure()` reports `materials.used`. |\n| Draw list | The megabytes that its commands may take, which it reaches only when memory runs out. |\n| Culling pass | 2,097,152 objects and instance rows on WebGPU, and more on devices with larger GPU buffers. On WebGL2 the number follows the largest texture. `engine.capabilities.maxInstances` gives the device's number. |\n| Skinning on WebGPU | 8 GPU buffers, 1 GiB in all on most devices, and 32 mesh pages. |\n| Views | 32, the camera's included. |\n| Shadow atlas | 1,024 MB. |\n| Texture table | The message says it is full. |\n| Upload space | The room that the frame sets aside. |\n| One GPU buffer | The bytes that one GPU buffer may take on the device. |\n| Light pictures | 32 lights at once. Spot light maps and rectangle light pictures share those places, and so do their copies. |\n| Light image size | The texels a side that an image takes. |",
+			"| Full part | Limit |\n| --- | --- |\n| Material table | 1,024 materials on both GPU paths and on every device. No option of `createEngine` changes it, so the engine cannot size the table at its start. A destroyed material gives its place back at once when nothing uses it, and otherwise when the last object, batch, level or override material that uses it lets it go. `engine.capabilities.maxMaterials` gives the number, and `engine.measure()` reports `materials.used`. |\n| Draw list | The megabytes that its commands may take, which it reaches only when memory runs out. |\n| Culling pass | 2,097,152 objects and instance rows on WebGPU, and more on devices with larger GPU buffers. On WebGL2 the number follows the largest texture. `engine.capabilities.maxInstances` gives the device's number. |\n| Skinning on WebGPU | 8 GPU buffers, 1 GiB in all on most devices, and 32 mesh pages. |\n| Views | 32, the camera's included. |\n| Shadow atlas | 1,024 MB. |\n| Texture table | The message says it is full. |\n| Upload space | The room that the frame sets aside. |\n| One GPU buffer | The bytes that one GPU buffer may take on the device. |\n| Light pictures | 32 pictures at once. Spot light maps, rectangle light pictures and point light patterns share those places. A copy that `scene.clone` makes, and a light that shows the same lamp pattern, take no place of their own. |\n| Light image size | The texels a side that an image takes. |",
 		detailsSummary: 'each full part and its limit',
 		fixCases: [
 			'For the material table: give objects that look alike one material, and load each model file once. Each material of a loaded file takes a place, and more where its parts differ in vertex colors, flat shading or light maps, or, for a material with a normal map or a coat normal map, in tangents. Give the objects of a destroyed material another material, or destroy them, because a destroyed material keeps its place while something uses it. Development builds warn when three quarters of the places are taken.',

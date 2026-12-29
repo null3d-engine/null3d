@@ -4951,25 +4951,15 @@ pub fn finish_light_image(light: u32) -> u32 {
     })
 }
 
-/// Gives light `to` a copy of light `from`'s picture from pixels, in a place of its own, which the
-/// next frame shows: the picture of a light that `scene.clone` copies. A light without such a
-/// picture gives nothing, and a picture from a texture is not copied here, since the copy's light
-/// asks for the texture again. Fails with E1501 when every place for an image is taken.
-#[wasm_bindgen(js_name = copyLightImage)]
-pub fn copy_light_image(from: u32, to: u32) -> u32 {
-    with_engine(|e| {
-        if let Err(error) = e.lights.object(to) {
-            return core_failure(error);
-        }
+/// Lets light `to` show light `from`'s picture, in the same place, from the next frame on. Returns
+/// 1, or 0 when light `from` has none or the call fails, such as for a light `to` that is gone. An
+/// error's code would read as a shared place.
+#[wasm_bindgen(js_name = shareLightImage)]
+pub fn share_light_image(from: u32, to: u32) -> u32 {
+    value_with_engine(|e| {
+        e.lights.object(to).map_err(core_failure)?;
         let tables = e.renderer.settings_mut().light_tables_mut();
-        match tables.copy_image(from, to) {
-            Ok(_) => 0,
-            Err(light_tables::ImageCopyError::Full) => render_failure(
-                render_detail::LIGHT_IMAGES_FULL,
-                light_tables::MAX_IMAGES as u32,
-            ),
-            Err(light_tables::ImageCopyError::OutOfMemory(bytes)) => out_of_memory(bytes),
-        }
+        Ok(u32::from(tables.share_image(from, to)))
     })
 }
 
@@ -7746,6 +7736,12 @@ mod tests {
         let mut one = [1u8, 2, 3, 4];
         turn_rows_bytes(&mut one, 4);
         assert_eq!(one, [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_share_of_a_light_s_picture_that_fails_reads_as_no_share() {
+        // No engine runs here, so the call fails. Its error code must not pass for a shared place.
+        assert_eq!(share_light_image(1, 2), 0);
     }
 
     #[test]
