@@ -3,7 +3,8 @@
 // with a reason. The shader build checks every module that it writes (`tools/lib/sun-join-check.ts`).
 
 import { describe, expect, spyOn, test } from 'bun:test';
-import { readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { builtModules, checkSunJoin, joinersOf } from '../../../../tools/lib/sun-join-check';
 import {
@@ -12,7 +13,9 @@ import {
 	PERMUTATION_RECEIVE_SHADOWS,
 	STATE_CLOUD_SHADOWS_ONLY,
 } from '../generated/gpu';
-import type { GlslProgram, ShaderVariants, WgslShader } from '../generated/shaders';
+import type { GlslProgram, GlslStage, ShaderVariants, WgslShader } from '../generated/shaders';
+import { SHADERS as DEBUG_GLSL } from '../generated/shaders-debug-view-glsl';
+import { SHADERS as DEBUG_WGSL } from '../generated/shaders-debug-view-wgsl';
 import { SHADERS as WGSL_JOIN } from '../generated/shaders-sun-join-wgsl';
 import { SUN_JOIN_PRELOAD } from '../shared/images';
 import { cloudsOnly, readsSun, SunJoin, type SunJoinLoader } from './sun-join';
@@ -95,6 +98,118 @@ describe('the soft edges in the built shaders', () => {
 		expect(refusal(`${LIT.source}\nfn sun_soft_disc() {\n}\n`)).toThrow(
 			'it already declares sun_soft_disc',
 		);
+	});
+});
+
+describe('the debug views that draw shadows', () => {
+	/** The debug view build of WGSL that reads the sun's shadow. */
+	const wgsl = Object.values(DEBUG_WGSL.debug_view)
+		.map((build) => build.wgsl)
+		.find((shader) => shader?.source.includes('fn sun_shadow_unmixed(')) as WgslShader;
+	/** The debug view program of WebGL2 that reads the sun's shadow. */
+	const glsl = Object.values(DEBUG_GLSL.debug_view)
+		.flatMap((build) => Object.values(build.glsl ?? {}))
+		.find((program) => program.fragment.source.includes(' sun_shadow_unmixed(')) as GlslProgram;
+
+	test("take the tables of the clouds' shadows that their shader lacks", () => {
+		expect(wgsl).toBeDefined();
+		expect(glsl).toBeDefined();
+		const wgslJoined = joiners.wgsl.join(wgsl.source);
+		expect(wgslJoined).toContain('@group(0) @binding(3)\nvar light_tables: texture_2d_array<f32>;');
+		expect(wgslJoined).toContain('@group(0) @binding(13)\nvar environment_sampler: sampler;');
+		expect(wgslJoined.match(/var light_tables:/g)).toHaveLength(1);
+		expect(joiners.wgsl.problems(wgslJoined)).toEqual([]);
+
+		const glslJoined = joiners.glsl.joinStage(glsl.fragment);
+		expect(glslJoined.source).toContain('uniform highp sampler2DArray _group_0_binding_3_fs;');
+		expect(glslJoined.source.match(/_group_0_binding_3_fs;/g)).toHaveLength(1);
+		expect(glslJoined.textures).toContainEqual({
+			name: '_group_0_binding_3_fs',
+			group: 0,
+			binding: 3,
+			sampler: { group: 0, binding: 13 },
+		});
+		expect(
+			joiners.glsl.problems(glslJoined.source, glslJoined.textures, glslJoined.uniformBlocks),
+		).toEqual([]);
+	});
+
+	test('add a uniform block that a joined function reads and the stage lacks', () => {
+		const pattern =
+			/^layout\(std140\) uniform (\w+) \{ ShadowSettings _group_0_binding_6_fs; \};\n/m;
+		const found = pattern.exec(glsl.fragment.source);
+		expect(found).not.toBeNull();
+		const blockName = found?.[1] as string;
+		const stage: GlslStage = {
+			...glsl.fragment,
+			source: glsl.fragment.source.replace(pattern, ''),
+			uniformBlocks: glsl.fragment.uniformBlocks.filter((block) => block.name !== blockName),
+		};
+		const joined = joiners.glsl.joinStage(stage);
+		const added =
+			/^layout\(std140\) uniform (\w+) \{ ShadowSettings _group_0_binding_6_fs; \};$/m.exec(
+				joined.source,
+			);
+		expect(added).not.toBeNull();
+		const addedName = added?.[1] as string;
+		expect(joined.uniformBlocks).toContainEqual({ name: addedName, group: 0, binding: 6 });
+		expect(joiners.glsl.problems(joined.source, joined.textures, joined.uniformBlocks)).toEqual([]);
+		const withoutBlock = joined.uniformBlocks.filter(
+			(block) => block.group !== 0 || block.binding !== 6,
+		);
+		expect(joiners.glsl.problems(joined.source, joined.textures, withoutBlock)).toContain(
+			`its stage binds no uniform block for ${addedName}`,
+		);
+		const moved = joined.uniformBlocks.map((block) =>
+			block.name === addedName ? { ...block, binding: 7 } : block,
+		);
+		expect(joiners.glsl.problems(joined.source, joined.textures, moved)).toContain(
+			`its stage binds ${addedName} at another group or binding`,
+		);
+	});
+
+	test('refuse a joined shader that reads a resource it does not declare', () => {
+		const wgslJoined = joiners.wgsl.join(wgsl.source);
+		const withoutTable = wgslJoined.replace(
+			'@group(0) @binding(3)\nvar light_tables: texture_2d_array<f32>;\n',
+			'',
+		);
+		expect(withoutTable).not.toBe(wgslJoined);
+		expect(joiners.wgsl.problems(withoutTable)).toContain(
+			'it reads light_tables at group 0, binding 3, and does not declare it',
+		);
+
+		const glslJoined = joiners.glsl.joinStage(glsl.fragment);
+		const withoutUniform = glslJoined.source.replace(
+			'uniform highp sampler2DArray _group_0_binding_3_fs;\n',
+			'',
+		);
+		expect(withoutUniform).not.toBe(glslJoined.source);
+		expect(
+			joiners.glsl.problems(withoutUniform, glslJoined.textures, glslJoined.uniformBlocks),
+		).toContain('it reads _group_0_binding_3_fs at group 0, binding 3, and does not declare it');
+		const withoutTexture = glslJoined.textures.filter(
+			(texture) => texture.group !== 0 || texture.binding !== 3,
+		);
+		expect(
+			joiners.glsl.problems(glslJoined.source, withoutTexture, glslJoined.uniformBlocks),
+		).toContain('its stage names no texture for _group_0_binding_3_fs');
+	});
+
+	test("the shader check refuses a host that binds another variable at the table's place", async () => {
+		const folder = mkdtempSync(join(tmpdir(), 'sun-join-'));
+		try {
+			const source = `${wgsl.source}\n@group(0) @binding(3)\nvar other_table: texture_2d_array<f32>;\n`;
+			writeFileSync(
+				join(folder, 'shaders-clash-wgsl.mjs'),
+				`export const SHADERS = { debug_view: { clash: { wgsl: { source: ${JSON.stringify(source)} }, glsl: null } } };`,
+			);
+			await expect(checkSunJoin(folder, 'shaders-clash-wgsl.mjs', joiners)).rejects.toThrow(
+				'it declares other_table at group 0, binding 3',
+			);
+		} finally {
+			rmSync(folder, { recursive: true, force: true });
+		}
 	});
 });
 

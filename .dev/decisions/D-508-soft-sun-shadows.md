@@ -50,6 +50,7 @@ The taps keep fixed places in the shadow map. So an edge holds no grain and does
 - The hero shadow's tile takes a second comparison for each tap to find the low casters. The cascades take no more reads.
 - `softShadowSamples` sets the taps: 0 on Low, which keeps the fixed filter, then 16, 24 and 32.
 - The code is a text join. The engine loads the functions when a light first asks, and puts them in place of the fixed filter's in each shader that reads the sun's shadow. A build flag was rejected: it would double the shaders of every lit material. A branch in the shader was rejected: every scene would carry its code.
+- The join also adds a resource variable that its functions read and the shader lacks, with the declaration from the join's build. The clouds' shadows read the light tables and the frame's sampler, which a debug view's shader does not declare. On WebGL2 the join adds the texture's uniform line and its sampler entry as well.
 - Ground takes `shadowSide: 'both'`, a depth bias of the caster's pipeline that no shader sees.
 - Lifts and raised planes in the receiver were rejected. With the sun at 45 degrees, the largest lift tried takes 35 to 49% of a stone's shadow and still leaves stripes. The raised plane alone still leaves stripes and thins the shadows.
 - A cap on the tilted depth was rejected: it changed no pixel of the wrong light.
@@ -59,6 +60,6 @@ The taps keep fixed places in the shadow map. So an edge holds no grain and does
 
 - `docs/concepts/shadows.md` explains the option and the recipe for ground. The terrain add-on sets both on its own.
 - A scene that sets `angularSize` after its first frame keeps hard edges for a moment, while the new shaders build.
-- Any edit of the shadow library must keep the functions that the join replaces. The shader build and a unit test check it.
+- Any edit of the shadow library must keep the functions that the join replaces and the resources that they read. The shader build and a unit test check both. A joined shader that reads a resource it does not declare is refused.
 - Where a triangle leans away from the sun but its smooth normals face it, the triangle still shades itself. A finer mesh is the remedy.
 - Where a surface lies in the map itself, the weight of the low casters dims it at fine texels. In a model of the filter, a flat sheet that the sun meets at 79 degrees keeps 95% of its light at texels of 5 mm, 99% at 1 cm and all of it from 2 cm. With low casters counted as lit, it keeps all of it. The fixed filter leaves 79% at 5 mm.
