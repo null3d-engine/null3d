@@ -70,17 +70,9 @@ const SWIFTSHADER_PRESET_READS = 24;
 
 /**
  * How long a preset's run may take on SwiftShader. Each read draws a frame twice there, and the
- * heaviest preset of a slow CI machine went past the real GPU's window while still drawing. Each
- * test opens two pages with this wait, so the limit stays within five minutes.
+ * heaviest preset of a slow CI machine went past the real GPU's window while still drawing.
  */
 const SWIFTSHADER_PRESET_RUN_MS = 140_000;
-/** Frames that a swaying caster's run reads back where it is not on SwiftShader. */
-const SWAY_READS = 24;
-/**
- * Frames that a swaying caster's run reads back on SwiftShader: two cycles of the far cascades' 8
- * frames, long enough for a kept layer to show its trail.
- */
-const SWIFTSHADER_SWAY_READS = 16;
 
 /** How long a preset's run may take in the environment that the test runs in. */
 const presetRunMs = (testInfo: TestInfo) =>
@@ -89,10 +81,6 @@ const presetRunMs = (testInfo: TestInfo) =>
 /** The frames that a preset's run reads back in the environment that the test runs in. */
 const presetReads = (testInfo: TestInfo) =>
 	testInfo.project.name === 'chromium-swiftshader' ? SWIFTSHADER_PRESET_READS : PRESET_READS;
-
-/** The frames that a swaying caster's run reads back in the environment that the test runs in. */
-const swayReads = (testInfo: TestInfo) =>
-	testInfo.project.name === 'chromium-swiftshader' ? SWIFTSHADER_SWAY_READS : SWAY_READS;
 
 /** The wait that one page gets, unless its run names another. */
 const PAGE_WAIT_MS = 120_000;
@@ -140,39 +128,14 @@ for (const gpu of ['webgpu', 'webgl2', 'compat'] as const)
 	test(`a swaying caster's shadow trails it by a texel at most in a far cascade on ${gpu}`, async ({
 		page,
 	}, testInfo) => {
-		// Two page loads, each waiting at most this environment's preset wait.
-		test.setTimeout(2 * presetRunMs(testInfo));
+		// Three page loads, each waiting at most this environment's preset wait.
+		test.setTimeout(3 * presetRunMs(testInfo));
 		const read = (far: number, speed: string) =>
-			offsets(
-				page,
-				gpu,
-				far,
-				`&sway=${speed}&reads=${swayReads(testInfo)}&gap=1`,
-				presetRunMs(testInfo),
-			);
+			offsets(page, gpu, far, `&sway=${speed}&reads=24&gap=1`, presetRunMs(testInfo));
 		const expected = median(await read(1, 'unknown'));
 		const strays = (found: number[]) =>
 			Math.max(...found.map((offset) => Math.abs(offset - expected)));
 		expect(strays(await read(8, '10')), 'a true speed').toBeLessThan(MAX_KEPT_STRAY);
-	});
-
-for (const gpu of ['webgpu', 'webgl2', 'compat'] as const)
-	test(`a swaying caster's shadow strays farther when its material gives no speed on ${gpu}`, async ({
-		page,
-	}, testInfo) => {
-		// Two page loads, each waiting at most this environment's preset wait.
-		test.setTimeout(2 * presetRunMs(testInfo));
-		const read = (far: number, speed: string) =>
-			offsets(
-				page,
-				gpu,
-				far,
-				`&sway=${speed}&reads=${swayReads(testInfo)}&gap=1`,
-				presetRunMs(testInfo),
-			);
-		const expected = median(await read(1, 'unknown'));
-		const strays = (found: number[]) =>
-			Math.max(...found.map((offset) => Math.abs(offset - expected)));
 		expect(strays(await read(8, '0')), 'a speed of zero').toBeGreaterThan(MAX_KEPT_STRAY);
 	});
 

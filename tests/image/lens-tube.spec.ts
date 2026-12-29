@@ -19,29 +19,28 @@ interface Frame {
 
 /** The longest that one page may take to draw its image. */
 const PAGE_MS = 60_000;
-/** The wait for one page of the half-scale case's runs, which load three pictures each. */
+/** The wait for one page of the half-scale case, which draws the largest picture more slowly. */
 const HALF_PAGE_MS = 90_000;
 /** The pictures' rows, the largest first: the streaks of the others compare with its streak. */
 const HEIGHTS = [2160, 1080, 720, 360, 180];
 /**
  * The half-scale case's rows on the software GPU: the same five sizes at half height. Its WebGPU
  * backend draws a picture at half the render scale more slowly than it draws one at the full scale,
- * and these hold the streak's share of the height too. A pixel of the smallest then covers twice
- * the share of the height, so its reach's tolerance doubles.
+ * and these hold the streak's share of the height too.
  */
 const SOFTWARE_HEIGHTS = [1080, 540, 360, 180, 90];
-/** The rows that each run of the half-scale case draws: the largest picture, then the others in two parts. */
-const HALF_GROUPS = [
-	[0, 1, 2],
-	[0, 3, 4],
-] as const;
 /** The most that the light may grow again on the streak's way out, for the display's rounding. */
 const STRIPES = 0.02;
 /**
- * How much farther than on the largest picture the streak may stay bright, as a share of the height.
- * A pixel of the smallest picture is about half of it.
+ * How much farther than on the largest picture the streak may stay bright, as a share of the height
+ * of a picture of 180 rows or more: a pixel of the smallest full-size picture is about half of it.
  */
 const FARTHER = 0.012;
+/**
+ * The reach tolerance for a picture of `height` rows. A pixel covers 1 / height of the height, and
+ * the smallest full-size picture has 180 rows; a shrunk picture's tolerance keeps two of its pixels.
+ */
+const fartherAt = (height: number) => FARTHER * Math.max(1, 180 / height);
 /** The cases whose rows are the full list, each with its own bloom level and base. */
 const CASES = [
 	['level 3', '', 3],
@@ -49,8 +48,6 @@ const CASES = [
 	['level 0', '', 0],
 	["level 3 of Low's base", '&size=64', 3],
 ] as const;
-/** The case at half the render scale, which its own runs split in two. */
-const HALF = ['level 3 at half the render scale', '&scale=0.5', 3] as const;
 
 /** Checks the streaks of one case's pictures: each picture's readings, and its reach against the largest's. */
 async function streaks(
@@ -60,7 +57,6 @@ async function streaks(
 	size: string,
 	level: number,
 	rows: readonly number[],
-	farther: number,
 	waitMs: number,
 ): Promise<void> {
 	let reached = 0;
@@ -83,7 +79,9 @@ async function streaks(
 		expect.soft(beside, `${height} rows: the streak stays below white`).toBeLessThan(0.98);
 		expect.soft(rise, `${height} rows: the streak only falls`).toBeLessThan(STRIPES);
 		reached ||= reach;
-		expect.soft(reach, `${height} rows: the streak ends in time`).toBeLessThan(reached + farther);
+		expect
+			.soft(reach, `${height} rows: the streak ends in time`)
+			.toBeLessThan(reached + fartherAt(height));
 	}
 }
 
@@ -94,25 +92,23 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		}) => {
 			// Five page loads, each waiting at most PAGE_MS.
 			test.setTimeout(HEIGHTS.length * PAGE_MS);
-			await streaks(page, gpu, name, size, level, HEIGHTS, FARTHER, PAGE_MS);
+			await streaks(page, gpu, name, size, level, HEIGHTS, PAGE_MS);
 		});
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'])
-	for (const [part, group] of HALF_GROUPS.entries())
-		test(`a tube's streak from ${HALF[0]} has no stripes and no hard edge at the ${part === 0 ? 'larger' : 'smaller'} sizes on ${gpu}`, async ({
+	test(`a tube's streak from level 3 at half the render scale has no stripes and no hard edge on ${gpu}`, async ({
+		page,
+	}) => {
+		// Five page loads, each waiting at most HALF_PAGE_MS.
+		test.setTimeout(HEIGHTS.length * HALF_PAGE_MS);
+		const rows = SOFTWARE_GPU ? SOFTWARE_HEIGHTS : HEIGHTS;
+		await streaks(
 			page,
-		}) => {
-			// Three page loads, each waiting at most HALF_PAGE_MS.
-			test.setTimeout(group.length * HALF_PAGE_MS);
-			const rows = SOFTWARE_GPU ? SOFTWARE_HEIGHTS : HEIGHTS;
-			await streaks(
-				page,
-				gpu,
-				HALF[0],
-				HALF[1],
-				HALF[2],
-				group.map((at) => rows[at] as number),
-				SOFTWARE_GPU ? 2 * FARTHER : FARTHER,
-				HALF_PAGE_MS,
-			);
-		});
+			gpu,
+			'level 3 at half the render scale',
+			'&scale=0.5',
+			3,
+			rows,
+			HALF_PAGE_MS,
+		);
+	});

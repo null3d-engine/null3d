@@ -70,8 +70,9 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		test(`the fog's light meets at the horizon of a sea under a low ${light} on ${gpu}`, async ({
 			page,
 		}) => {
-			// The dark view and the three strengths: four page loads, each waiting at most PAGE_MS.
-			test.setTimeout((1 + STRENGTHS.length) * PAGE_MS);
+			// The dark view, the three strengths and four views of the background's share: eight
+			// page loads, each waiting at most PAGE_MS.
+			test.setTimeout((1 + STRENGTHS.length + 4) * PAGE_MS);
 			const dark = await at(page, 0);
 			test.skip(!dark.hdr, 'this GPU path draws no volumetric fog');
 			const added = (frame: Frame, offset: number) => row(frame, offset) - row(dark, offset);
@@ -85,15 +86,6 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 				expect(sea).toBeGreaterThan(0.01);
 				expect(Math.abs(sky / sea - 1)).toBeLessThan(APART);
 			}
-		});
-
-		test(`the fog's light stays low in the sky above a sea under a low ${light} on ${gpu}`, async ({
-			page,
-		}) => {
-			// Five page loads, each waiting at most PAGE_MS.
-			test.setTimeout(5 * PAGE_MS);
-			const dark = await at(page, 0);
-			test.skip(!dark.hdr, 'this GPU path draws no volumetric fog');
 			// A sky that takes no fog keeps the light of the grid alone, far below the sea's.
 			const bare = await at(page, 3, '&background=0');
 			const plain = await at(page, 0, '&background=0');
@@ -101,7 +93,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 			// The grid's light is the same with and without the background's share.
 			const bareAtOne = await at(page, 1, '&background=0');
 			const near = row(bareAtOne, HIGH_ROW) - row(plain, HIGH_ROW);
-			const high = row(await at(page, 1), HIGH_ROW) - row(dark, HIGH_ROW) - near;
+			const high = added(await at(page, 1), HIGH_ROW) - near;
 			const change = high / (row(dark, HIGH_ROW) + near);
 			console.log(`SHAFTHORIZON ${light} ${gpu} high sky changes by ${change.toFixed(4)}`);
 			expect(Math.abs(change)).toBeLessThan(HIGH_CHANGE);
