@@ -1,13 +1,14 @@
 // Water: a river that winds down a grassy valley and opens into a lake, drawn by @null3d/water. One
 // description gives both bodies, and the add-on draws them with waves the current carries, caustics
-// on the bed, foam around the boulders, a mirror of the banks and the sky, and shores that fade
-// where the bed rises to meet the surface. The camera's tour drifts down the river, dips under the
+// on the gravel, foam around the boulders, a mirror of the reeds and the trees, and shores that fade
+// where the bed rises to meet the surface. banks.ts stands what grows beside the water. The camera's tour drifts down the river, dips under the
 // lake, where the add-on's underwater view takes over, and circles the valley back to its start.
 import { defineSketch, timeOfDay } from '@null3d/engine';
-import { createTerrain, terrainTextures } from '@null3d/terrain';
 import { createUnderwater, createWater, foamMap, type WaterShape } from '@null3d/water';
 import { routePosition, routeStart, routeTimeline } from '../lib/cinematic';
 import { interact } from '../lib/interact';
+import { reportLoading } from '../lib/progress';
+import { createBanks } from './banks';
 import {
 	FROM,
 	ground,
@@ -23,16 +24,26 @@ import {
 } from './valley';
 
 export default defineSketch(async (ctx) => {
-	const { scene, assets, geometry, materials, post, time, textures } = ctx;
-	const day = timeOfDay(16.2, { heading: -2.1 });
-	scene.setBackground({ sky: day.sky }, { intensity: day.skyIntensity });
-	scene.setEnvironment(await assets.skyEnvironment(), { intensity: day.skyIntensity });
-	scene.setFog({ color: day.fog.color, density: 0.006, sunGlow: day.fog.sunGlow });
-	post.set({ exposure: day.exposure, bloom: { threshold: 1 }, ao: {}, vignette: {} });
+	const { scene, assets, post, time } = ctx;
+	reportLoading(ctx);
+	const day = timeOfDay(16.2, { heading: -2.1, model: 'physical' });
+	scene.setBackground({
+		atmosphere: { ...day.atmosphere, cloudCoverage: 0.35, aerialPerspective: 3 },
+	});
+	scene.setEnvironment(await assets.skyEnvironment());
+	scene.setFog({ color: day.fog.color, density: 0.0035, sunGlow: day.fog.sunGlow });
+	post.set({
+		exposure: day.exposure * 2.4,
+		bloom: { intensity: 0.12, threshold: 1 },
+		ao: { radius: 0.6 },
+		localExposure: {},
+		vignette: { intensity: 0.35 },
+		sharpen: 0.3,
+	});
 	scene.createDirectionalLight({
 		...day.light,
 		castShadows: true,
-		shadow: { distance: 60, normalBias: 0.04, cascades: 2 },
+		shadow: { distance: 110, normalBias: 0.04, angularSize: 0.0093 },
 	});
 
 	const camera = scene.createPerspectiveCamera({
@@ -47,32 +58,7 @@ export default defineSketch(async (ctx) => {
 	const target: [number, number, number] = [...SHOTS[0].target];
 	const view = interact(ctx, camera, { target });
 
-	const layers = terrainTextures(textures, { seed: 5 });
-	const terrain = createTerrain(ctx, {
-		size: 520,
-		height: ground,
-		// A height for each meter or so, which follows the river's narrow banks.
-		resolution: 512,
-		layers: [
-			{ map: layers.grass, tile: 6, roughness: 1, heightFrom: 'alpha' },
-			{ map: layers.soil, tile: 9, roughness: 1, heightFrom: 'alpha' },
-			{ map: layers.rock, tile: 7, roughness: 0.9, heightFrom: 'alpha' },
-			{ map: layers.snow, tile: 14, roughness: 0.8, heightFrom: 'alpha' },
-		],
-		maxLevel: 6,
-		camera,
-	});
-
-	// Boulders along the river's banks. They break the water, and the add-on's foam map draws the
-	// rings and the trails that the current tears off them.
-	for (const stone of STONES) {
-		const rock = scene.createMesh({
-			mesh: geometry.sphere({ radius: stone.r * 1.5, widthSegments: 7, heightSegments: 5 }),
-			material: materials.standard({ color: '#6b675e', roughness: 0.9 }),
-			position: [stone.x, -stone.r * 0.35, stone.z],
-		});
-		rock.setRotationEuler(stone.x * 0.7, stone.z * 1.3, 0);
-	}
+	const banks = await createBanks(ctx, camera);
 
 	// A stream along the valley's channel, flowing east from `from` to `to`.
 	const stream = (from: number, to: number): WaterShape => {
@@ -95,6 +81,11 @@ export default defineSketch(async (ctx) => {
 	];
 	const water = createWater(ctx, {
 		shapes,
+		camera,
+		ripple: 0.55,
+		waveAmplitude: 0.5,
+		// The river is clear: the gravel shows through it, and only the lake's depth turns green.
+		material: { attenuationColor: '#6fa89a', attenuationDistance: 2.4 },
 		foam: foamMap(ctx, STONES, {
 			origin: [ROCKS_FROM, -12],
 			size: [TO - ROCKS_FROM + 40, 24],
@@ -115,8 +106,8 @@ export default defineSketch(async (ctx) => {
 	// The ground's first blocks build for the tour's first view while the setup runs, so the first
 	// frame never draws without them.
 	routePosition(route, start, pose);
-	terrain.update(pose);
-	await terrain.ready;
+	banks.update(pose);
+	await banks.terrain.ready;
 
 	return {
 		onUpdate(dt) {
@@ -133,7 +124,7 @@ export default defineSketch(async (ctx) => {
 			view.update(dt);
 			camera.getPosition(at);
 			underwater.update(air, caustics);
-			terrain.update(at);
+			banks.update(at);
 			water.update();
 		},
 	};
