@@ -161,7 +161,7 @@ const grass = await createGrass(ctx, {
 });
 ```
 
-Lamps and fill lights shine through the blades as the sun does. The light that a blade sends back does not change: its upper face takes the sun, the sky and the lamps.
+Fill lights, point lights and spot lights shine through the blades as the sun does, and area lights do not. The light that a blade sends back does not change: its upper face takes the sun, the sky and the lamps.
 
 ## The two GPU paths
 

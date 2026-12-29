@@ -618,7 +618,7 @@ fn surface(input: SurfaceInput) -> Surface {
     let toward = normalize(vec3f(seen.x, min(0.15, 0.3 + seen.y), seen.z));
     // A blade that the camera sees exactly on its edge has no side.
     let width = length(out);
-    let side = select(toward, out * (sign(dot(out, seen)) / max(width, 1e-6)), width > 1e-6);
+    let side = select(toward, out * (select(-1.0, 1.0, dot(out, seen) >= 0.0) / max(width, 1e-6)), width > 1e-6);
     s.diffuseTransmissionNormal = normalize(mix(toward, side, folded));
     // The middle rib is pale, and the ribs scatter the shine.
     let middle = folded * select(0.0, 1.0, material.fold > 0.0) * (1.0 - smoothstep(0.04, 0.12, abs(across - 0.5)));

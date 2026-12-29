@@ -35,7 +35,8 @@ default. "Changed" counts the pixels whose linear light moves by more than 0.004
 light of those pixels at the default over their light at 0, and "frame" is the same over the whole
 picture. These are the WebGPU figures. WebGL2 matches them within 0.01 of the affected ratio and 0.001
 of the frame ratio. They come from an earlier form of the shader, which sent the same light through the
-blades and gave them another gloss, in both pictures of a pair.
+blades. It gave them another gloss, and other light from lamps and fill lights, in both pictures of a
+pair.
 
 | Place and view | Changed | Affected | Frame |
 | --- | --- | --- | --- |
@@ -75,8 +76,9 @@ With the camera's side in `normal` itself, a fill light from overhead gives 0.00
 blade has a normal of its own.
 
 **Calm blades.** A meadow against a low sun, drawn on SwiftShader's WebGL2 at 640 x 360 with smoothed
-edges, in four steps of 4 mm of the camera. The mean change of a pixel from step to step is 0.49 of the
-grass's mean light, against 0.50 with no glow. A speck is a pixel at more than twice its brightest
+edges, in four steps of 4 mm of the camera. The rows of the picture from 145 down hold the grass, and the
+figures read their luminance. The mean change of a pixel from step to step is 0.49 of their mean light,
+against 0.50 with no glow. A speck is a pixel at more than twice its brightest
 neighbor plus the mean. There are 138 to 211 in a million, against 233 to 298 with no glow. So the
 screen's steps bring no sparkle to the edges of the blades.
 
@@ -106,12 +108,12 @@ the default and at 0. The figure is the mean linear light of the pixels that mov
 
 | Scene | At 0 | At the default | Pixels that move |
 | --- | --- | --- | --- |
-| A night sky's hemisphere light alone | 0.0150 | 0.0194 | 33.0% |
-| A closed room under a bright environment, no light probe grid | 0.2681 | 0.3016 | 65.0% |
-| The same room with a grid whose bake takes near-black walls | 0.0150 | 0.0180 | 17.8% |
+| A night sky's hemisphere light alone | 0.0148 | 0.0192 | 32.8% |
+| A closed room under a bright environment, no light probe grid | 0.2709 | 0.3040 | 64.7% |
+| The same room with a grid whose bake takes near-black walls | 0.0220 | 0.0250 | 16.5% |
 
-These are the WebGL2 figures. WebGPU gives the same ones for the night, and 0.2582 and 0.2929 in the
-room. The light from behind reads the light probe grid, so a field in a dark room does not glow from
+These are the WebGL2 figures. In the room with no grid, WebGPU gives 0.2612 and 0.2955. With the grid
+the blades gain a tenth of the light that they gain without it. The light from behind reads the light probe grid, so a field in a dark room does not glow from
 the sky outside. Without a grid nothing tells the shader that the room is closed, as for any other
 surface. The light of the sky from behind arrives at the reverse of the side that the camera sees, so it
 comes from the horizon beyond the blade and not from overhead.
@@ -154,7 +156,8 @@ to 0.45, which the demos' other plants use, does not read on thin blades in a da
    preset scales its cost with the count of tufts. `translucency` takes 0 to 1, and a value outside
    clamps.
 2. **A surface may name `diffuseTransmissionNormal`.** Light that falls on the reverse of it passes
-   through the point: the sun, the lamps, the fill lights, the sky, the environment and the probes. It
+   through the point: the sun, the fill lights, the point and spot lights, the sky, the environment and
+   the probes. Area lights shine through no thin surface in this engine. It
    is a def of the materials whose WGSL names it, as the fields of
    [D-304](D-304-sky-normal-and-occlusion-once.md) are. The engine's own shader modules keep every byte.
 3. **The grass names the side that the camera sees.** A near blade takes its side from the screen's

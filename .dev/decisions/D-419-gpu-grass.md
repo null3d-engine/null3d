@@ -229,7 +229,7 @@ the grass of Ghost of Tsushima. The rest was judged on pictures of the creek's s
 
 **Light through the blades.** A low sun behind the grass lights its tips in the blades' own color,
 through the engine's diffuse transmission. The option `translucency` runs from 0 to 1, and its default
-is 0.8. The sun and the sky light the leaning upper face of a blade. The light from behind and the gloss
-take the side that the camera sees. The sun's shadow falls on the glow. A mown lawn keeps the color that
+is 0.8. The light that a blade sends back keeps its leaning normal, and the light from behind shows on the
+side that the camera sees. The sun's shadow falls on the glow. A mown lawn keeps the color that
 it is given, and wild grass turns a little yellower.
 [D-531](D-531-light-through-grass.md) gives the reasons, the figures and the tests.

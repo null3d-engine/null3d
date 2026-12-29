@@ -2370,6 +2370,16 @@ fn a_normal_for_the_light_from_behind_reaches_only_the_builds_that_name_it() {
         assert!(used(|side| format!("-(dot({side}, to_light")));
         assert!(used(|side| format!("ambient_light(-({side}))")));
         assert!(used(|side| format!("= -({side});")));
+        // The light probe grid behind the blade takes the same side.
+        let grid = source
+            .lines()
+            .find(|line| line.contains(" = probe_grid_behind("))
+            .expect("the build reads the light probe grid behind the blade");
+        assert!(
+            sides
+                .iter()
+                .any(|side| grid.contains(&format!("-({side})")))
+        );
     }
     // A material that does not name the field has no trace of it.
     let one = BACKLIT_BLADE.replace(
