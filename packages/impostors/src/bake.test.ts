@@ -892,4 +892,51 @@ describe('a card must read as its mesh', () => {
 		expect(full).toBeGreaterThan(0);
 		for (const mip of [1, 2, 4]) expect(covered(mip)).toBeGreaterThan(full / 2);
 	});
+
+	test('cuts a smaller level to the share that the full coverage map keeps', () => {
+		// Small round leaves at places and sizes of their own. Two levels down, a plain average takes
+		// most of them under the cutoff.
+		const size = 64;
+		const color = new Uint8Array(size * size * 4).fill(255);
+		const leaves = new Uint8Array(size * size * 4).fill(255);
+		for (let at = 2; at < leaves.length; at += 4) leaves[at] = 0;
+		let seed = 7;
+		const next = () => {
+			seed = (seed * 16807) % 2147483647;
+			return seed / 2147483647;
+		};
+		for (let k = 0; k < 90; k++) {
+			const [cx, cy, wide] = [next() * size, next() * size, 1 + next() * 1.4];
+			for (let y = 0; y < size; y++)
+				for (let x = 0; x < size; x++)
+					if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) < wide) leaves[(y * size + x) * 4 + 2] = 255;
+		}
+		const covered = (mip: number) => {
+			const bake = bakeImpostorAtlas({
+				atlas: FRONT,
+				texels: 64,
+				samples: 4,
+				parts: [
+					{
+						positions: SQUARE.positions,
+						normals: SQUARE.normals,
+						uvs: [0, 0, 1, 0, 1, 1, 0, 1],
+						indices: SQUARE.indices,
+						color: { width: size, height: size, data: color },
+						coverage: { width: size, height: size, data: leaves },
+						mip,
+					},
+				],
+				...BOUNDS,
+			});
+			// The surface atlas's alpha holds the distance from the outline, past a half inside it.
+			let found = 0;
+			for (let at = 3; at < bake.surface.data.length; at += 4)
+				if ((bake.surface.data[at] as number) >= 128) found++;
+			return found;
+		};
+		const full = covered(0);
+		for (const mip of [1, 2])
+			expect(Math.abs(covered(mip) - full), `mip ${mip}`).toBeLessThan(full * 0.15);
+	});
 });

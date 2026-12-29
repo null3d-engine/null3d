@@ -77,6 +77,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Anisotropic filtering | Ground, walls and roofs that the camera sees at a slant | `anisotropy: 8` when you load a texture or a model (`api/textures#options`) |
 | Relief | Paving, bark and stone close to the camera | `displacementMap` with `parallax: true` (`api/materials#relief`) |
 | Roughness kept in the distance | Every model with a normal map | `bunx @null3d/cli assets optimize` (`guides/assets-pipeline#the-roughness-bake`) |
+| Leaves kept in the distance | Every plant with cut-out leaves (`alphaMode: 'MASK'`) | `bunx @null3d/cli assets optimize` from the source images; a PNG or an old KTX2 file loses fine leaves in its small mip levels (`guides/assets-pipeline#cut-out-maps`) |
 | Decals | Stains, cracks, leaves and signs on walls and floors | `materials.decal` (`api/materials#decals`) |
 | Clear coat | Car paint, lacquer and glazed tiles | `clearcoat` (`api/material-layers#clear-coat-and-sheen`) |
 | Sheen | Velvet, wool and moss | `sheenColor` |

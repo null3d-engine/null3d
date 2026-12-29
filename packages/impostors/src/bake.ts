@@ -104,8 +104,9 @@ export interface ImpostorBakePart {
 	 * The bake filters the color map in linear light and the coverage map in its own values, as
 	 * the mesh's mipmapped maps are filtered. Bake at the level that the mesh's maps reach where
 	 * it hands over to the card, so the card loses the thin leaves and the color detail that the
-	 * small mesh has lost, rather than drawing the full-resolution crown. The coverage map stops at
-	 * the last level whose cut still keeps the leaves, since its smallest levels average them away.
+	 * small mesh has lost, rather than drawing the full-resolution crown. Each level of the coverage
+	 * map is scaled so that its cut keeps the share that the full map's cut keeps, as the asset tool
+	 * scales the levels of a cut-out map; a plain average would lose the leaves.
 	 */
 	readonly mip?: number;
 }
@@ -1289,29 +1290,73 @@ function levelCount(map: ImpostorBakeMap, level: number): number {
 }
 
 /**
- * The coverage map that a part is cut by: its smaller level, or the last level before it whose cut
- * keeps at least half of what the full map's cut keeps. The smallest levels of a leaf map average
- * the leaves with the gaps around them, to a coverage under the cutoff everywhere, and a cut by
- * those would drop every leaf.
+ * The coverage map that a part is cut by: its smaller level, scaled so that the cut keeps the share
+ * of the map that it keeps at the full size, or the last level before it that can hold at least half
+ * of that share. The smaller levels of a leaf map average the leaves with the gaps around them, to a
+ * coverage under the cutoff, and a cut by those would drop the leaves.
  */
 function coverageMip(map: ImpostorBakeMap, level: number, cutoff: number): ImpostorBakeMap {
-	const least = keptShare(map, cutoff) / 2;
+	const share = keptShare(map, cutoff);
 	let current = map;
+	let plain = map;
 	const count = levelCount(map, level);
 	for (let k = 0; k < count; k++) {
-		const next = halfMap(current, false);
-		if (keptShare(next, cutoff) < least) break;
+		plain = halfMap(plain, false);
+		const next = withShare(plain, cutoff, share);
+		if (keptShare(next, cutoff) < share / 2) break;
 		current = next;
 	}
 	return current;
 }
 
-/** The share of a coverage map's texels that the cut keeps. */
-function keptShare(map: ImpostorBakeMap, cutoff: number): number {
+/** The most that a level's coverage grows, and the halvings that find how much it takes. */
+const MOST_GROWTH = 8;
+const HALVINGS = 12;
+
+/** The map with its coverage scaled so that the cut keeps the share of it nearest to `share`. */
+function withShare(map: ImpostorBakeMap, cutoff: number, share: number): ImpostorBakeMap {
+	let low = 0;
+	let high = MOST_GROWTH;
+	for (let k = 0; k < HALVINGS; k++) {
+		const middle = (low + high) / 2;
+		if (keptShare(map, cutoff, middle) < share) low = middle;
+		else high = middle;
+	}
+	const under = share - keptShare(map, cutoff, low);
+	const scale = under < keptShare(map, cutoff, high) - share ? low : high;
+	const data = Uint8Array.from(map.data);
+	for (let at = 2; at < data.length; at += 4)
+		data[at] = Math.min(255, Math.round((data[at] as number) * scale));
+	return { ...map, data };
+}
+
+/** The points of each texel, on a side, where the share that a cut keeps is read. */
+const SHARE_POINTS = 4;
+
+/**
+ * The share of a coverage map that the cut keeps, with its coverage scaled by `scale` first, read
+ * between the texels as the bake and a GPU read it.
+ */
+function keptShare(map: ImpostorBakeMap, cutoff: number, scale = 1): number {
+	const read = (x: number, y: number) =>
+		Math.min(1, ((map.data[mapTexel(map, x, y) + 2] as number) / 255) * scale);
 	let kept = 0;
-	for (let at = 2; at < map.data.length; at += 4)
-		if ((map.data[at] as number) / 255 >= cutoff) kept++;
-	return kept / (map.width * map.height);
+	for (let y = 0; y < map.height; y++)
+		for (let x = 0; x < map.width; x++) {
+			const a = read(x, y);
+			const b = read(x + 1, y);
+			const c = read(x, y + 1);
+			const d = read(x + 1, y + 1);
+			if (Math.max(a, b, c, d) < cutoff) continue;
+			for (let v = 0.5; v < SHARE_POINTS; v++)
+				for (let u = 0.5; u < SHARE_POINTS; u++) {
+					const fx = u / SHARE_POINTS;
+					const fy = v / SHARE_POINTS;
+					const mixed = (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+					if (mixed >= cutoff) kept++;
+				}
+		}
+	return kept / (map.width * map.height * SHARE_POINTS * SHARE_POINTS);
 }
 
 /**

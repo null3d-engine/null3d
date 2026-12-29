@@ -305,6 +305,7 @@ export async function encodeTextures(
 		? planBakes(doc, kinds, { ktx2: padding > 0, coverage })
 		: { bakes: new Map(), skipped: [] };
 	const encodeImage = encodeOnce(encode);
+	const cutoffs = maskCutoffs(doc);
 	const results = await Promise.all(
 		[...kinds].map(async ([texture, kind]) => {
 			const image = texture.getImage();
@@ -357,6 +358,7 @@ export async function encodeTextures(
 				bake,
 				...(plan && { unbakedCodec: inputCodec ?? codecFor(kind, quality) }),
 				...(groups && { padding, coverage: groups }),
+				...(kind === 'color' && cutoffs.has(texture) && { cutoff: cutoffs.get(texture) }),
 				...(images && { imageKey: images.keyOf(image) }),
 			});
 			if (encoded.kept) return kept(encoded.kept);
@@ -679,6 +681,27 @@ export function baseColorAlpha(doc) {
 		if (found.length > 0) rules.set(texture, found);
 	}
 	return rules;
+}
+
+/**
+ * The alpha cutoff of each base color map that masked materials alone read, such as a card of
+ * leaves. The lowest one counts where they differ, since it shows the most. A map that a blended or
+ * an opaque material reads as well has none, since that material shows the alpha or the colors of
+ * the mip levels as they are.
+ *
+ * @param {Document} doc
+ * @returns {Map<Texture, number>}
+ */
+export function maskCutoffs(doc) {
+	/** @type {Map<Texture, number>} */
+	const cutoffs = new Map();
+	const readers = textureReaders(doc);
+	for (const [texture, rules] of baseColorAlpha(doc)) {
+		if (rules.length !== readers.get(texture)?.length) continue;
+		if (!rules.every((rule) => rule.mode === 'MASK' && rule.cutoff > 0)) continue;
+		cutoffs.set(texture, Math.min(1, ...rules.map((rule) => rule.cutoff)));
+	}
+	return cutoffs;
 }
 
 /**

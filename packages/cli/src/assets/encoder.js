@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { cutLevels } from './cut-levels.js';
 import { decodeImage, hasAlpha, resizeImage, resizeIslands, textureSize } from './images.js';
 import { centerMask, gutterShare, islandMasks, padIslands } from './padding.js';
 import { bakeLevels } from './roughness.js';
@@ -56,6 +57,8 @@ export const ENCODER_FILES = {
  *   0, or with no coverage, the gutter keeps its texels.
  * @property {CoverageGroup[]} [coverage] The triangles that read the texture, which mark its UV
  *   islands. A bake's normal map reads the same triangles.
+ * @property {number} [cutoff] The alpha cutoff of the masked materials that read a color map. Its
+ *   smaller mip levels then keep the share of the map that the cut keeps at the full size.
  * @property {string} [imageKey] A key of the image's content, which images of equal pixels share,
  *   so the encode of one serves the others.
  */
@@ -398,6 +401,156 @@ function encodeImage(basis, pixels, kind, codec, baked, mips = !baked) {
 	}
 }
 
+/** Where a Basis file's header keeps what a KTX2 file of the same data needs, in bytes. */
+const BASIS_HEADER = {
+	slices: 14,
+	endpoints: 39,
+	endpointsAt: 41,
+	endpointsLength: 45,
+	selectors: 48,
+	selectorsAt: 50,
+	selectorsLength: 54,
+	tablesAt: 57,
+	tablesLength: 61,
+	slicesAt: 65,
+};
+
+/** The bytes of a slice's description in a Basis file, and of an image's in a KTX2 file. */
+const BASIS_SLICE = 23;
+const KTX2_IMAGE = 20;
+
+/** The bytes at the start of a KTX2 file's ETC1S data, before the descriptions of its images. */
+const KTX2_ETC1S_HEAD = 20;
+
+/**
+ * A KTX2 file of ETC1S colors with alpha, from levels that the caller made. All the levels share one
+ * set of codebooks, which files of one level each could not. The encoder makes a KTX2 file's levels
+ * only from the top one, so it writes the levels here as the separate pictures of a Basis file,
+ * whose data takes a KTX2 file's places unchanged.
+ *
+ * @param {any} basis The encoder's module.
+ * @param {Pixels[]} levels From the full size down, at least one of them with alpha.
+ */
+function encodeEtc1sLevels(basis, levels) {
+	const top = /** @type {Pixels} */ (levels[0]);
+	const encoder = new basis.BasisEncoder();
+	/** @type {Uint8Array} */
+	let file;
+	try {
+		configure(basis, encoder, 'color', 'etc1s', false, false);
+		encoder.setCreateKTX2File(false);
+		encoder.setTexType(basis.basis_texture_type.cBASISTexType2D);
+		encoder.setForceAlpha(true);
+		levels.forEach((level, k) => {
+			encoder.setSliceSourceImage(
+				k,
+				level.data,
+				level.width,
+				level.height,
+				basis.ldr_image_type.cRGBA32.value,
+			);
+		});
+		const out = new Uint8Array(top.width * top.height * 3 + 65536);
+		const length = encoder.encode(out);
+		if (!length) throw new Error('the Basis Universal encoder could not encode the levels');
+		file = out.slice(0, length);
+	} finally {
+		encoder.delete();
+	}
+	// A small KTX2 file with alpha gives the header, the format descriptor and the key-value data.
+	const model = encodeImage(
+		basis,
+		{ width: 4, height: 4, data: new Uint8Array(64) },
+		'color',
+		'etc1s',
+		false,
+		false,
+	);
+	return etc1sKtx2(file, model, levels);
+}
+
+/**
+ * The ETC1S data of a Basis file, whose pictures are the levels of one texture, as a KTX2 file.
+ *
+ * @param {Uint8Array} file The Basis file.
+ * @param {Uint8Array} model A KTX2 file of the same format, whose header the result takes.
+ * @param {Pixels[]} levels
+ */
+function etc1sKtx2(file, model, levels) {
+	const from = new DataView(file.buffer, file.byteOffset, file.byteLength);
+	const u16 = (/** @type {number} */ at) => from.getUint16(at, true);
+	const u24 = (/** @type {number} */ at) => u16(at) | (from.getUint8(at + 2) << 16);
+	const u32 = (/** @type {number} */ at) => from.getUint32(at, true);
+	const H = BASIS_HEADER;
+	const codebooks = [
+		file.subarray(u32(H.endpointsAt), u32(H.endpointsAt) + u24(H.endpointsLength)),
+		file.subarray(u32(H.selectorsAt), u32(H.selectorsAt) + u24(H.selectorsLength)),
+		file.subarray(u32(H.tablesAt), u32(H.tablesAt) + u32(H.tablesLength)),
+	];
+	/** @type {{ color: Uint8Array, alpha: Uint8Array }[]} */
+	const slices = levels.map(() => ({ color: new Uint8Array(0), alpha: new Uint8Array(0) }));
+	for (let k = 0; k < u24(H.slices); k++) {
+		const at = u32(H.slicesAt) + k * BASIS_SLICE;
+		const data = file.subarray(u32(at + 13), u32(at + 13) + u32(at + 17));
+		const level = /** @type {(typeof slices)[number]} */ (slices[u24(at)]);
+		if ((from.getUint8(at + 4) & 1) !== 0) level.alpha = data;
+		else level.color = data;
+	}
+	const head = new DataView(model.buffer, model.byteOffset, model.byteLength);
+	const descriptors = model.subarray(
+		head.getUint32(48, true),
+		head.getUint32(56, true) + head.getUint32(60, true),
+	);
+	const descriptorsAt = KTX2_INDEX_END + levels.length * KTX2_LEVEL_ENTRY;
+	const descriptorsEnd = descriptorsAt + descriptors.byteLength;
+	const sharedAt = Math.ceil(descriptorsEnd / KTX2_SGD_ALIGN) * KTX2_SGD_ALIGN;
+	const imagesEnd = KTX2_ETC1S_HEAD + levels.length * KTX2_IMAGE;
+	const shared = codebooks.reduce((sum, part) => sum + part.byteLength, imagesEnd);
+	let end = sharedAt + shared;
+	const starts = levels.map(() => 0);
+	for (let level = levels.length - 1; level >= 0; level--) {
+		const { color, alpha } = /** @type {(typeof slices)[number]} */ (slices[level]);
+		starts[level] = end;
+		end += color.byteLength + alpha.byteLength;
+	}
+	const out = new Uint8Array(end);
+	const view = new DataView(out.buffer);
+	const top = /** @type {Pixels} */ (levels[0]);
+	out.set(model.subarray(0, 48));
+	view.setUint32(20, top.width, true);
+	view.setUint32(24, top.height, true);
+	view.setUint32(40, levels.length, true);
+	view.setUint32(48, descriptorsAt, true);
+	view.setUint32(52, head.getUint32(52, true), true);
+	view.setUint32(56, descriptorsAt + head.getUint32(56, true) - head.getUint32(48, true), true);
+	view.setUint32(60, head.getUint32(60, true), true);
+	view.setBigUint64(64, BigInt(sharedAt), true);
+	view.setBigUint64(72, BigInt(shared), true);
+	out.set(descriptors, descriptorsAt);
+	view.setUint16(sharedAt, u16(H.endpoints), true);
+	view.setUint16(sharedAt + 2, u16(H.selectors), true);
+	let at = sharedAt + imagesEnd;
+	codebooks.forEach((part, k) => {
+		view.setUint32(sharedAt + 4 + k * 4, part.byteLength, true);
+		out.set(part, at);
+		at += part.byteLength;
+	});
+	slices.forEach(({ color, alpha }, level) => {
+		const start = /** @type {number} */ (starts[level]);
+		const entry = KTX2_INDEX_END + level * KTX2_LEVEL_ENTRY;
+		view.setBigUint64(entry, BigInt(start), true);
+		view.setBigUint64(entry + 8, BigInt(color.byteLength + alpha.byteLength), true);
+		out.set(color, start);
+		out.set(alpha, start + color.byteLength);
+		// The image's flags and the color's offset stay 0.
+		const image = sharedAt + KTX2_ETC1S_HEAD + level * KTX2_IMAGE;
+		view.setUint32(image + 8, color.byteLength, true);
+		view.setUint32(image + 12, color.byteLength, true);
+		view.setUint32(image + 16, alpha.byteLength, true);
+	});
+	return out;
+}
+
 /**
  * Encodes a texture as a KTX2 file with every mip level. A baked metal-rough map encodes each of
  * its own levels alone, then joins them, since the encoder makes levels only from the top one.
@@ -436,8 +589,9 @@ export async function encodeTexture(job) {
 		const normals = paddedPixels(normal, job, 'normal', width, height).pixels;
 		const levels = bakeLevels(pixels, normals, bake.scale, bake.factor);
 		ktx2 = joinLevels(levels.map((level) => encodeImage(basis, level, job.kind, job.codec, true)));
-	} else
-		ktx2 = encodeImage(basis, pixels, job.kind, (bake && job.unbakedCodec) || job.codec, false);
+	} else if (job.cutoff !== undefined && job.kind === 'color' && hasAlpha(pixels))
+		ktx2 = encodeCut(basis, pixels, job.codec, job.cutoff);
+	else ktx2 = encodeImage(basis, pixels, job.kind, (bake && job.unbakedCodec) || job.codec, false);
 	const padded = gutter !== null && gutter > 0;
 	if (padded) ktx2 = withKeyValue(ktx2, PADDING_KEY, String(job.padding));
 	if (bake && normal) ktx2 = withKeyValue(ktx2, BAKE_KEY, '1');
@@ -479,9 +633,31 @@ async function bakeNormal(bake) {
  * @param {TextureKind} kind
  * @param {Codec} codec
  * @param {boolean} [mips] True to make every mip level from the image.
+ * @param {number} [cutoff] The alpha cutoff whose share of a color map every mip level keeps.
  */
-export async function encodePixels(pixels, kind, codec, mips = true) {
-	return encodeImage(await loadEncoder(), pixels, kind, codec, false, mips);
+export async function encodePixels(pixels, kind, codec, mips = true, cutoff) {
+	const basis = await loadEncoder();
+	if (mips && cutoff !== undefined && kind === 'color' && hasAlpha(pixels))
+		return encodeCut(basis, pixels, codec, cutoff);
+	return encodeImage(basis, pixels, kind, codec, false, mips);
+}
+
+/**
+ * A color map that a material cuts at `cutoff`, as a KTX2 file whose mip levels each keep the
+ * share that the cut keeps at the full size, with the mark that says so.
+ *
+ * @param {any} basis The encoder's module.
+ * @param {Pixels} pixels
+ * @param {Codec} codec
+ * @param {number} cutoff
+ */
+function encodeCut(basis, pixels, codec, cutoff) {
+	const levels = cutLevels(pixels, cutoff);
+	const ktx2 =
+		codec === 'etc1s'
+			? encodeEtc1sLevels(basis, levels)
+			: joinLevels(levels.map((level) => encodeImage(basis, level, 'color', codec, true)));
+	return withKeyValue(ktx2, CUTOFF_KEY, String(cutoff));
 }
 
 /** The bytes of a KTX2 file before its level index: its identifier, header and data index. */
@@ -560,6 +736,24 @@ export const PADDING_KEY = 'null3d.texturePadding';
  * roughness bake, so a later run that keeps the file still counts it as baked.
  */
 export const BAKE_KEY = 'null3d.roughnessBake';
+
+/**
+ * The key of the KTX2 key-value entry that marks a color map whose mip levels keep the share of
+ * the map that an alpha cutoff keeps at the full size: its value is the cutoff. A later encode of
+ * the file, which starts from its top level, reads it to make such levels again.
+ */
+export const CUTOFF_KEY = 'null3d.alphaCutoff';
+
+/**
+ * The alpha cutoff that a KTX2 file's levels were made for, or undefined for a file without the
+ * mark or with a value outside 0 to 1.
+ *
+ * @param {Uint8Array} ktx2
+ */
+export function cutoffMark(ktx2) {
+	const value = Number(keyValue(ktx2, CUTOFF_KEY));
+	return value > 0 && value <= 1 ? value : undefined;
+}
 
 /**
  * The ring that a KTX2 file's padding mark gives, or 0 when it has none or its value is not a

@@ -206,7 +206,7 @@ The command encodes each PNG and JPEG texture of a model as a KTX2 file of Basis
 
 | Texture | Format | Color space |
 | --- | --- | --- |
-| Base color and emissive maps | ETC1S, or UASTC with `--texture-quality high` | sRGB |
+| Base color and emissive maps | ETC1S, or UASTC with `--texture-quality high`. A map that an alpha cutoff cuts keeps [its cover at every level](#cut-out-maps) | sRGB |
 | Normal maps | UASTC always, since ETC1S blurs their detail | Linear |
 | Metal-rough maps of materials with normal maps | UASTC, with [the roughness bake](#the-roughness-bake) | Linear |
 | Other metal-rough, occlusion and other maps | ETC1S, or UASTC with `--texture-quality high` | Linear |
@@ -321,7 +321,7 @@ In each mip level below the full size, the command measures how far the normal m
 
 The added roughness takes the material's normal scale and roughness factor into account. A bumpier normal map adds more. A metal-rough map that two materials read with different normal maps, or one with a normal map and one without, gets one file for each.
 
-ETC1S stores all mip levels with one shared set of colors, so the command cannot write its own levels in ETC1S. UASTC also keeps the three channels of a metal-rough map apart, which ETC1S blurs together. The command shrinks the UASTC data for Zstandard, at a cost of about one step of 255 in roughness.
+UASTC keeps the three channels of a metal-rough map apart, which ETC1S blurs together. The command shrinks the UASTC data for Zstandard, at a cost of about one step of 255 in roughness.
 
 </details>
 
@@ -332,6 +332,18 @@ The bake skips a material, and the report says why, when:
 - one of the two maps is a KTX2 image that the model already had.
 
 `--no-roughness-bake` turns the bake off.
+
+### Cut-out maps
+
+A map of leaves cuts its outlines with its alpha: a material with `alphaMode: 'MASK'` draws the texels at or above its `alphaCutoff` ([cut-levels.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/cut-levels.js)). A plain mip level averages the leaves with the gaps around them. Once a texel is wider than a leaf, the average falls under the cutoff, and the cut drops the whole leaf. A tree then loses its crown as it shrinks on the screen.
+
+So the command makes the smaller levels of such a map itself. It scales the alpha of each level until the cut keeps the same share of the map as at the full size. The full size and all the colors stay as they are. The map keeps its format and its size in memory, and the file grows or shrinks by a few percent.
+
+The command does this for a base color map that masked materials alone read. It leaves out a map that a blended or an opaque material reads as well, and a map that packs values for another slot. When masked materials with different cutoffs read one map, the lowest cutoff counts.
+
+The file carries the cutoff in a key-value entry, `null3d.alphaCutoff`, so [assets pad](../cli/null3d.md#assets-pad) makes such levels again when it encodes the file again. A KTX2 image that the model already had keeps its bytes, unless [padding](#padding-between-uv-islands) encodes it again. To give an old model these levels, optimize it from its source images.
+
+A texture that the engine loads as a PNG or JPEG gets plain levels, which it makes on the GPU. Fine leaves need the command.
 
 ### Encode time
 

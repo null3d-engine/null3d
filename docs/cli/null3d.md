@@ -887,6 +887,7 @@ An atlas holds at most 4,096 texels on a side. It exits with 1 when the model ca
 - A mesh and its levels of detail store each set in one form. The engine draws a level only when its vertices take the base mesh's forms.
 - Without simplification, a mesh keeps its vertex and index counts. The tool still reorders its vertices for the GPU's vertex cache, so it rewrites the index arrays. A tool that maps coordinates across the step must match vertices by 3D position, never by index.
 - Texture padding writes only the texels between UV islands. The texels inside each island keep their colors, up to the loss of the KTX2 encoding and the resize that `--max-texture-size` asks for.
+- A base color map that a material cuts by its alpha keeps its full size's alpha. The tool scales the alpha of each smaller level, so the cut keeps the same share of the map there. [Cut-out maps](../guides/assets-pipeline.md#cut-out-maps) says when.
 - Material factors stay as the file gives them. Equal materials merge into one, which has the factors of each copy.
 - A level of detail draws fewer triangles over the base mesh's vertices, with the base mesh's texture coordinates. A simplified triangle can join corners that lie on one line in the light map, so a level may hold collapsed light map triangles.
 - An extension that the tool does not understand is dropped, and the report names it. The extras of the scene, asset, nodes, meshes, materials, textures and images that the output holds stay. A texture entry whose extras the output has no entry for is named in the report.

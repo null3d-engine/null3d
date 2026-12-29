@@ -13,6 +13,8 @@ import { run as assets } from '../assets.js';
 import { decodePngFile, encodePng } from '../png.js';
 import {
 	BAKE_KEY,
+	CUTOFF_KEY,
+	cutoffMark,
 	decodeKtx2,
 	encodePixels,
 	PADDING_KEY,
@@ -582,6 +584,19 @@ describe('assets pad', () => {
 		const written = imageBytes(output, 'base').bytes.slice();
 		expect(paddingMark(written)).toBe(8);
 		expect(pureBlackShare(await decodeKtx2(written))).toBe(0);
+	});
+
+	it('keeps the levels of a cut map when it encodes the file again', async () => {
+		const picture = islandPixels(BASE);
+		for (let t = 0; t < SIDE * SIDE; t += 5) picture.data[t * 4 + 3] = 0;
+		const cut = await encodePixels(picture, 'color', 'uastc');
+		const marked = withKeyValue(cut, CUTOFF_KEY, '0.5');
+		const input = await writeGlb('cut', { base: { bytes: marked, mimeType: 'image/ktx2' } });
+		const output = join(scratch, 'cut-out.glb');
+		expect((await pad(input, output)).code).toBe(0);
+		const written = imageBytes(output, 'base').bytes.slice();
+		expect(paddingMark(written)).toBe(8);
+		expect(cutoffMark(written)).toBe(0.5);
 	});
 
 	it('fails its black share gate for an image that it keeps, and passes its own output', async () => {

@@ -141,6 +141,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Anisotropic filtering | Ground, walls and roofs that the camera sees at a slant | `anisotropy: 8` when you load a texture or a model ([Textures](../api/textures.md#options)) |
 | Relief | Paving, bark and stone close to the camera | `displacementMap` with `parallax: true` ([Relief](../api/materials.md#relief)) |
 | Roughness kept in the distance | Every model with a normal map | `bunx @null3d/cli assets optimize` ([The roughness bake](assets-pipeline.md#the-roughness-bake)) |
+| Leaves kept in the distance | Every plant with cut-out leaves | `bunx @null3d/cli assets optimize` ([Cut-out maps](assets-pipeline.md#cut-out-maps)) |
 | Decals | Stains, cracks, leaves and signs on walls and floors | `materials.decal` ([Decals](../api/materials.md#decals)) |
 | Clear coat | Car paint, lacquer and glazed tiles | `clearcoat` ([Clear coat and sheen](../api/material-layers.md#clear-coat-and-sheen)) |
 | Sheen | Velvet, wool and moss | `sheenColor` |
