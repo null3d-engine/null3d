@@ -2201,6 +2201,44 @@ fn the_discard_check_finds_a_second_test() {
     );
 }
 
+/// The soft edges read the map of the highest casters that `sun_reach.wgsl` draws. Each file holds
+/// the size of the squares and the place of each cascade's part, since the code of the soft edges
+/// joins the materials as text and can import nothing.
+#[test]
+fn the_soft_edges_and_the_map_of_the_highest_casters_agree_on_its_parts() {
+    let path = format!("{}/wgsl/sun_reach.wgsl", env!("CARGO_MANIFEST_DIR"));
+    let map = std::fs::read_to_string(&path).unwrap();
+    let shadows = library_module("shadows");
+    let bare = |text: &str| -> String {
+        let kept = |c: &char| !c.is_whitespace();
+        text.replace(".0", "")
+            .replace("u,", ",")
+            .replace("u)", ")")
+            .chars()
+            .filter(kept)
+            .collect()
+    };
+    let (map, shadows) = (bare(&map), bare(&shadows));
+    assert!(map.contains("constBLOCK:u32=32u;"));
+    assert!(shadows.contains("constSUN_SOFT_BLOCK:f32=32;"));
+    let parts = "(select(128,0,cascade==1),select(0,128,cascade==1||cascade==2))";
+    for text in [map, shadows] {
+        assert_eq!(text.replace("1u||", "1||").matches(parts).count(), 1);
+    }
+}
+
+/// Where the shadow map's texels are coarse, the search leaves out no place, so a pixel there must
+/// not pay for the two reads that would tell it so.
+#[test]
+fn coarse_texels_read_no_map_of_the_highest_casters() {
+    let shadows = library_module("shadows");
+    let from = shadows.find("fn sun_soft_limit(").unwrap();
+    let body = &shadows[from..from + shadows[from..].find("\n}").unwrap()];
+    let saves = body.find("slack + 2.0 * texel >= reach").unwrap();
+    let read = body.find("sun_soft_nearest(").unwrap();
+    assert!(saves < read && body[saves..read].contains("return reach;"));
+}
+
 /// Builds share texts, and the rule reads each text once, so it must still name every build that
 /// holds a fault, on both GPU paths.
 #[test]

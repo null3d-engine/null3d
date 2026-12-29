@@ -234,7 +234,9 @@ A shadow map holds one depth for each texel. So a low thing inside the wide edge
 
 The `softShadowSamples` quality setting gives the number of samples that blend each edge: 0 on Low, 16 on Medium, 24 on High and 32 on Ultra. At 0, the light uses the fixed filter. More samples keep more detail in wide edges and cost more GPU time.
 
-The shader code of soft edges downloads the first time a light asks for them. The first frame waits for it when you set `angularSize` as you create the light. When you set it later, the shadows keep hard edges for a moment while the engine builds the materials' shaders in the background. On WebGL2 without `KHR_parallel_shader_compile`, as in Chrome on some Android phones, the shaders build one before each frame, and the materials in view change first. A scene without an `angularSize` downloads none of it.
+Each lit pixel first searches the shadow map for the casters around it. On WebGPU, a small map of the highest casters shortens that search where the shadow map's texels are fine: under low casters, a pixel then reads only the places close to it. A shorter shadow distance gives finer texels, so it makes soft edges cheaper as well as sharper. High, dense casters such as tall trees still cost the most. Where the texels are coarse, and on WebGL2, each pixel searches the full width. The edges look the same either way.
+
+The shader code of soft edges downloads the first time a light asks for them. The first frame waits for it when you set `angularSize` as you create the light. When you set it later, the shadows keep hard edges for a moment while the engine builds the materials' shaders in the background. Reflection probes can capture again at that point, so set it with the light in a scene that has them. On WebGL2 without `KHR_parallel_shader_compile`, as in Chrome on some Android phones, the shaders build one before each frame, and the materials in view change first. A scene without an `angularSize` downloads none of it.
 
 The light's [hero shadow](#a-hero-shadow) softens in the same way. Spot and point lights keep the fixed filter.
 

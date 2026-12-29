@@ -147,6 +147,7 @@ pub mod sorted;
 pub mod ssr;
 pub mod still;
 pub mod subsurface;
+mod sun_reach;
 mod switches;
 pub mod taa;
 pub mod textures;

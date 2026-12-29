@@ -1531,6 +1531,8 @@ pub struct SceneSettings {
     lighting: Lighting,
     /// Which shadow cascades draw in each frame, and what the shadow map's layers hold.
     shadow_schedule: CascadeSchedule,
+    /// True while the last frame with shadows drew soft edges.
+    soft_shadows: bool,
     /// How the cascades' shadow map stores depth.
     cascade_depth: CascadeDepth,
     /// The casters that move in every frame, which keep far cascades drawing.
@@ -1826,6 +1828,7 @@ impl SceneSettings {
                 fog: None,
             },
             shadow_schedule: CascadeSchedule::default(),
+            soft_shadows: false,
             cascade_depth,
             moving_casters: MovingCasters::default(),
             canvas,
@@ -1953,7 +1956,7 @@ impl SceneSettings {
     pub fn set_cloud_shadows(&mut self, shadows: Option<CloudShadows>) {
         self.cloud_shadows = shadows;
         if shadows.is_some() {
-            self.light_tables.keep_cloud_map();
+            self.light_tables.keep_maps();
         }
     }
 
@@ -4911,6 +4914,12 @@ impl SceneSettings {
         } else {
             quality.far_interval
         };
+        // The map of the highest casters follows the cascades in frames with soft edges alone
+        // ([`crate::sun_reach`]), so every cascade draws in the first of them.
+        let soft = settings.is_soft();
+        if !std::mem::replace(&mut self.soft_shadows, soft) && soft {
+            self.shadow_schedule.reset();
+        }
         let drawn = self.shadow_schedule.plan(
             &mut cascades,
             absolute,

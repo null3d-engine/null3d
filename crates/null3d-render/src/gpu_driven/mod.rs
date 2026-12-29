@@ -209,6 +209,7 @@ use crate::skinning::SkinningMode;
 use crate::sorted::{SkinnedPipeline, SortedLayout, SortedRows};
 use crate::ssr::SsrIds;
 use crate::subsurface::SubsurfaceIds;
+use crate::sun_reach::{SunReachIds, SunReachPass};
 use crate::taa::TaaIds;
 use crate::textures::{TextureIds, TextureStore};
 use crate::transmission::{self, TransmissionIds};
@@ -615,9 +616,11 @@ mod ids {
         pub CLOUD_SHADOW_VIEW = CLOUD_NOISE + 1, 1;
         /// The texels that the map binds in the place of the noise field and of the sky's tables.
         pub CLOUD_SHADOW_FIELD = CLOUD_SHADOW_VIEW + 1, 2;
+        /// The views of the layers that hold the highest casters of the sun's cascades.
+        pub SUN_REACH_VIEWS = CLOUD_SHADOW_FIELD + 2, crate::sun_reach::LAYERS;
         /// The texel that a full-screen pass without an input image reads, and the one that it
         /// binds in place of the scene's depth when it reads none.
-        pub BLANK_PASS_COLOR = CLOUD_SHADOW_FIELD + 2, 1;
+        pub BLANK_PASS_COLOR = SUN_REACH_VIEWS + crate::sun_reach::LAYERS, 1;
         pub BLANK_PASS_DEPTH = BLANK_PASS_COLOR + 1, 1;
         /// The first joint of the skin of each scene slot that the vertex shaders skin, which the
         /// culling pass copies into the instances of buckets that such objects share.
@@ -822,8 +825,10 @@ mod ids {
         pub SKY_GROUPS = PARTICLE_DEPTH_COPY_GROUP + 1, crate::physical_sky::GROUPS;
         /// The bind groups of the map of the clouds' shadows.
         pub CLOUD_SHADOW_GROUP = SKY_GROUPS + crate::physical_sky::GROUPS, 3;
+        /// The bind group of the shadow map, for the highest casters of its cascades.
+        pub SUN_REACH_GROUP = CLOUD_SHADOW_GROUP + 3, 1;
         /// The bind group of each full-screen pass, by its view's place, after the physical sky's.
-        pub FULLSCREEN_GROUPS = CLOUD_SHADOW_GROUP + 3, MAX_VIEWS as u32;
+        pub FULLSCREEN_GROUPS = SUN_REACH_GROUP + 1, MAX_VIEWS as u32;
         /// The bind group of each step of screen-space reflections, after the full-screen passes'.
         pub SSR_GROUPS = FULLSCREEN_GROUPS + MAX_VIEWS as u32, crate::ssr::STEPS as u32;
         /// The bind group of each step of screen-space bounce light, after screen-space
@@ -1195,6 +1200,7 @@ pub struct GpuDrivenRenderer {
     /// The physical sky's tables.
     physical_sky: PhysicalSkyPass,
     cloud_shadow: CloudShadowPass,
+    sun_reach: SunReachPass,
     /// True once the volumetric cloud tier's noise field is on the GPU.
     cloud_noise_made: bool,
     /// The point and spot lights of each camera view.
@@ -1561,6 +1567,11 @@ impl GpuDrivenRenderer {
                 },
                 false,
             ),
+            sun_reach: SunReachPass::new(SunReachIds {
+                views: ids::SUN_REACH_VIEWS,
+                group: ids::SUN_REACH_GROUP,
+                sampler: ids::SHADOW_TEXEL_SAMPLER,
+            }),
             cloud_noise_made: false,
             lights: LightGrids::new(config.light_limits, true),
             lights_made: 0,
@@ -2537,6 +2548,12 @@ impl GpuDrivenRenderer {
             .request_pipeline(&mut self.pipelines, self.settings.physical_sky().is_some());
         self.cloud_shadow
             .request_pipeline(&mut self.pipelines, self.settings.cloud_shadows().is_some());
+        let soft = shadow
+            .as_ref()
+            .is_some_and(|shadow| shadow.settings.is_soft());
+        if self.sun_reach.request_pipeline(&mut self.pipelines, soft) {
+            self.settings.light_tables_mut().keep_maps();
+        }
         created_pipelines |= self.skinning.create_pipeline(list, input.frame)?;
         // Occlusion culling's shaders load on first use: its pipelines wait for the scene's first
         // marked occluder.
@@ -2641,6 +2658,13 @@ impl GpuDrivenRenderer {
         )?;
         // The next frame destroys the old array, so no frame group may still bind it.
         let probes_now = self.settings.probes().array();
+        self.sun_reach.prepare(
+            list,
+            probes_now.zip(self.settings.probes().array_size()),
+            (shadow_map, self.graph.textures_made()),
+            shadow.as_ref().map(|shadow| shadow.settings.map_size),
+            |id| self.pipelines.built(id, input.pipelines_built),
+        )?;
         let probes_remade = probes_now != self.bound_probes;
         self.bound_probes = probes_now;
         let copy = self.graph.transmission_texture();
@@ -3867,6 +3891,7 @@ impl GpuDrivenRenderer {
         // A frame without lights pays nothing for the depth reduction.
         let light_depth_on = self.lights.camera().grid().uniform().grid[2] != 0.0;
         let skinning = &self.skinning;
+        let sun_reach = &self.sun_reach;
         let drawn = |view: ViewId| match (view.cascade_index(), view.tile_index()) {
             (Some(cascade), _) => cascade_frames[cascade].is_some(),
             (_, Some(tile)) => tiles.frame(tile).is_some(),
@@ -4015,6 +4040,10 @@ impl GpuDrivenRenderer {
                     }
                     Ok(())
                 }
+                Role::SunReach(view) => match view.cascade_index() {
+                    Some(cascade) => sun_reach.record(list, cascade),
+                    None => Ok(()),
+                },
                 Role::Pyramid(view) if drawn(view) && occluding => pyramids.record(list, view),
                 Role::LateCull(view) if drawn(view) && occluding => {
                     culling.record(list, view, layout, Phase::Late)?;
@@ -4973,6 +5002,7 @@ impl FrameBuilder for GpuDrivenRenderer {
         self.particles.reset_gpu();
         self.physical_sky.reset_gpu();
         self.cloud_shadow.reset_gpu();
+        self.sun_reach.reset_gpu();
         self.cloud_noise_made = false;
         self.graph.reset_gpu();
         self.settings.forget_shadow_maps();

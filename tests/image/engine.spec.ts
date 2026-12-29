@@ -638,7 +638,8 @@ const FEATURE_EXTRAS: Partial<Record<ShaderFeature, readonly ShaderFeature[]>> =
  * null where the path has no file for it: WebGPU morphs in the skinning pass, only WebGPU reads
  * index-only instance data and culls by occlusion on the GPU, only WebGPU copies a view's
  * image, where WebGL2 draws the view into its target directly, and only WebGPU builds the pass
- * that picks a mesh's cluster patches, where WebGL2 picks them on the job workers instead. A
+ * that picks a mesh's cluster patches, where WebGL2 picks them on the job workers instead. Only
+ * WebGPU keeps the highest casters of the sun's shadow map, for the search of soft edges. A
  * parallax build moves vertices too, so its file is that of both features.
  */
 const FEATURE_FILE_OWNERS: Partial<
@@ -648,6 +649,7 @@ const FEATURE_FILE_OWNERS: Partial<
 	morph: { webgpu: 'skinning' },
 	instance_index: { webgl2: null },
 	occlusion: { webgl2: null },
+	sun_reach: { webgl2: null },
 	views: { webgl2: null },
 	cluster_levels: { webgl2: null },
 };

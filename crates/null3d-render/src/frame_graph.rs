@@ -702,6 +702,9 @@ pub(crate) enum Role {
     LateCull(ViewId),
     /// Draws the depth of a shadow cascade's or a shadow tile's casters, by its view.
     Shadow(ViewId),
+    /// Keeps the highest casters of a shadow cascade, by its view. The graph declares no pass of it:
+    /// the builder records it after each cascade's pass, in a render pass of its own.
+    SunReach(ViewId),
     /// Draws the frame's debug lines into the camera's view.
     DebugLines,
     /// Draws a view's blended objects, back to front, over its opaque ones.
@@ -7812,6 +7815,14 @@ impl FrameGraph {
                         }
                     }
                     list.push(Op::EndRenderPass, &[])?;
+                    // What the soft edges read of a cascade changes with the cascade's layer.
+                    for &pass in passes {
+                        if let Role::Shadow(view) = self.roles[pass.index()]
+                            && view.cascade_index().is_some()
+                        {
+                            record(list, Role::SunReach(view))?;
+                        }
+                    }
                     self.make_transmission_levels(list, passes)?;
                     // The estimate's measure counts the target that its last denoise just wrote.
                     const LAST: u8 = bounce::STEPS as u8 - 1;
@@ -7897,6 +7908,7 @@ impl FrameGraph {
                     }
                 }
             },
+            Role::SunReach(view_id) => (P::SunReach, view_id.cascade_index().unwrap_or(0) as u32),
             Role::DebugLines => (P::DebugLines, 0),
             Role::Transparent(view_id) => (P::Transparent, view(view_id)),
             Role::Decals => (P::Decals, 0),
@@ -8424,6 +8436,7 @@ fn role_scope(role: Role) -> u32 {
         Role::Pyramid(view) => scope::of(scope::PYRAMID, view.index() as u32),
         Role::LateCull(view) => scope::of(scope::LATE_CULL, view.index() as u32),
         Role::Shadow(view) => scope::of(scope::SHADOW, view.index() as u32),
+        Role::SunReach(view) => scope::of(scope::SHADOW, view.index() as u32),
         Role::DebugLines => scope::DEBUG_LINES,
         Role::Transparent(view) => scope::of(scope::TRANSPARENT, view.index() as u32),
         Role::Decals => scope::DECALS,

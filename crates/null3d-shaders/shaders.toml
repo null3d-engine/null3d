@@ -1343,6 +1343,18 @@ pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { defs = ["SUN_JOIN"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["SUN_JOIN", "WEBGL2"], targets = ["glsl"] }
 
+# The highest casters of each part of the sun's shadow map, which the soft edges read before their
+# search (see sun_reach.wgsl). WebGL2 has no such shader, and its search reads every place.
+[shaders.sun_reach]
+file = "sun_reach.wgsl"
+by_device = true
+pipelines.main = { vertex = "vs", fragment = "fs" }
+variants.webgpu = { targets = ["wgsl"] }
+
+# A page downloads it with the first frame that draws soft edges.
+[first_use.sun_reach]
+shaders = ["sun_reach"]
+
 # The analytic sky map's cloud tier: the environment generator's sky step, which draws the clear sky
 # and the volumetric clouds over it, packed as the other steps pack their texels.
 [shaders.sky_volume_env]

@@ -582,6 +582,10 @@ const WEBGPU_ONLY: readonly (readonly [number, string])[] = [
 	[G.TEMPLATE_SUBSURFACE_COMPOSITE_MS, 'WebGL2 reads one sample of the depth through a copy'],
 	[G.TEMPLATE_TAA_RESOLVE_MS, 'WebGL2 reads one sample of the depth through a copy'],
 	[G.TEMPLATE_MOTION_BLUR_SETUP_MS, 'WebGL2 reads one sample of the depth through a copy'],
+	[
+		G.TEMPLATE_SUN_REACH,
+		'WebGL2 searches the sun’s shadow map without a map of its highest casters',
+	],
 ];
 
 /** The template ids that a backend registers, below the id where custom materials start. */

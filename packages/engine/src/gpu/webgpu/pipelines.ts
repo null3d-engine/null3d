@@ -72,6 +72,7 @@ import {
 	LAYOUT_SUBSURFACE_BLUR,
 	LAYOUT_SUBSURFACE_COMPOSITE,
 	LAYOUT_SUBSURFACE_COMPOSITE_MS,
+	LAYOUT_SUN_REACH,
 	LAYOUT_TAA,
 	LAYOUT_TAA_MS,
 	LAYOUT_TEXTURES,
@@ -230,6 +231,7 @@ import {
 	TEMPLATE_SUBSURFACE_COMPOSITE,
 	TEMPLATE_SUBSURFACE_COMPOSITE_MS,
 	TEMPLATE_SUBSURFACE_MAPS,
+	TEMPLATE_SUN_REACH,
 	TEMPLATE_TAA_COPY,
 	TEMPLATE_TAA_RESOLVE,
 	TEMPLATE_TAA_RESOLVE_MS,
@@ -1425,6 +1427,15 @@ export class Pipelines {
 			{ binding: 1, visibility: fragment, texture: {} },
 			{ binding: 2, visibility: fragment, sampler: {} },
 		]);
+		// The highest casters of the sun's shadow map: the cascades' depths, four texels at a read.
+		this.defineLayout(LAYOUT_SUN_REACH, 'sun reach', [
+			{
+				binding: 0,
+				visibility: fragment,
+				texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' },
+			},
+			{ binding: 1, visibility: fragment, sampler: { type: 'non-filtering' } },
+		]);
 		// The physical sky's group: its values, its three tables, which it reads with a linear
 		// filter, a sampler that clamps and one that repeats across the width.
 		this.defineLayout(LAYOUT_ATMOSPHERE, 'atmosphere', [
@@ -2036,6 +2047,13 @@ export class Pipelines {
 			shader: shaders.cloud_shadow,
 			pipeline: 'main',
 			layouts: [LAYOUT_BACKGROUND_LAYER, LAYOUT_CLOUDS_ATMOSPHERE],
+			vertexBuffers: [],
+		});
+		this.defineTemplate(TEMPLATE_SUN_REACH, {
+			label: 'sun reach',
+			shader: shaders.sun_reach,
+			pipeline: 'main',
+			layouts: [LAYOUT_SUN_REACH],
 			vertexBuffers: [],
 		});
 		this.defineTemplate(TEMPLATE_BACKGROUND_ATMOSPHERE, {
