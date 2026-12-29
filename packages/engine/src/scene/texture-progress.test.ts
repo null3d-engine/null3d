@@ -25,6 +25,9 @@ function fakeTexture(
 /** Waits past the reporter's interval, so every queued figure has sent. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
 
+/** The progress trackers that the current test made, whose timers stop when the test ends. */
+const trackers: TextureLoadProgress[] = [];
+
 function tracker(fullChainsHeld = () => false) {
 	const reports: Report[] = [];
 	const progress = new TextureLoadProgress(
@@ -32,6 +35,7 @@ function tracker(fullChainsHeld = () => false) {
 		() => {},
 		fullChainsHeld,
 	);
+	trackers.push(progress);
 	return { reports, progress };
 }
 
@@ -53,6 +57,9 @@ function lastOf(reports: readonly Report[], phase: TextureProgressPhase): Report
 }
 
 afterEach(() => {
+	// A group this test left waiting keeps a heartbeat of its own, which would fire in a later
+	// test file of this process.
+	for (const progress of trackers.splice(0)) progress.abandon();
 	jest.useRealTimers();
 });
 
