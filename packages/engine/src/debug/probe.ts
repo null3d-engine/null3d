@@ -226,7 +226,7 @@ function emitsLight(values: Readonly<Record<string, unknown>>): boolean {
 
 /** True when a light is visible with its parents and shares a layer with the camera. */
 function lightsTheCamera(scene: Scene, object: Object3D): boolean {
-	const layers = scene.shownCamera?.layers ?? LAYERS_DEFAULT;
+	const layers = scene.activeCamera?.layers ?? LAYERS_DEFAULT;
 	if ((object.layerMask & layers) === 0) return false;
 	// A hidden parent hides its children in the core's world, through the inherited radius.
 	for (let node: Object3D | null = object; node !== null; node = node.getParent())

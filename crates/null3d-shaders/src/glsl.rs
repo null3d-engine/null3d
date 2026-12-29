@@ -140,6 +140,8 @@ fn write_stage(
         ));
     }
 
+    source = crate::pieces::number_made_names(&source);
+
     let entry = module
         .entry_points
         .iter()

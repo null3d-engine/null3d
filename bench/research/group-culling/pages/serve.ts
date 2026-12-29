@@ -16,8 +16,10 @@ const MOUNTS: [string, string][] = [
 	['/models/', join(here, 'models')],
 	['/', import.meta.dirname],
 ];
-// The production build of the Island's measuring page (tests/pages/island-view.html) names its
-// files from the site's root, so a path that this folder lacks is looked up in that build.
+// The Island's measuring page, once at tests/pages/island-view.html, is no longer in the
+// repository. Its production build stays in target/group-culling/island-page for the historical
+// records in results/. The page named its files from the site's root, so a path that this folder
+// lacks is looked up in that build.
 const island = join(here, 'island-page');
 const port = Number(process.env.MESHLETS_PORT ?? 6490);
 

@@ -138,7 +138,7 @@ use crate::layers::DEFAULT_LAYERS;
 use crate::math::{self, Affine, Affine64, IDENTITY_ROTATION, IDENTITY64};
 use crate::memory::{MemoryRegister, MemoryUse, area, vec_bytes};
 use crate::shared::SharedMut;
-use crate::world::{HIDDEN_RADIUS, UNBOUNDED_RADIUS, WorldArrays, WorldPtrs};
+use crate::world::{HIDDEN_RADIUS, UNBOUNDED_RADIUS, WorldArrays, WorldPtrs, free_retired};
 
 /// Bits of an object's flags word.
 pub mod flags {
@@ -631,6 +631,10 @@ pub struct SceneStorage {
     /// Counts the commands that changed the structure, so readers that do not take the flag can
     /// tell a change apart.
     structure_epoch: u32,
+    /// Counts the commands that may have changed which objects show: a visibility change, a layer
+    /// change, or a structural change. Readers compare it with the value they last read, so they
+    /// can follow these changes without taking a flag from each other.
+    presence_epoch: u32,
     child_offsets: Vec<u32>,
     child_list: Vec<u32>,
     frame: u32,
@@ -699,6 +703,7 @@ impl SceneStorage {
             order_dirty: false,
             structure_changed: false,
             structure_epoch: 0,
+            presence_epoch: 0,
             child_offsets: vec![0; rows],
             child_list: vec![0; rows],
             frame: 0,
@@ -868,6 +873,7 @@ impl SceneStorage {
         self.order_dirty = true;
         self.structure_changed = true;
         self.structure_epoch = self.structure_epoch.wrapping_add(1);
+        self.presence_epoch = self.presence_epoch.wrapping_add(1);
         Ok(())
     }
 
@@ -1303,17 +1309,7 @@ impl SceneStorage {
             return;
         }
         let gap = frame != crate::frames::next_frame(self.frame);
-        if !self.retired.is_empty() {
-            self.retired.retain_mut(|(free_at, buffers)| {
-                let keep = crate::frames::frame_after(*free_at, frame);
-                if !keep {
-                    // A reader that still held these rows would now draw nothing, which the
-                    // object growth browser test sees, instead of rows that look right.
-                    buffers.iter_mut().for_each(WorldArrays::hide_all);
-                }
-                keep
-            });
-        }
+        free_retired(&mut self.retired, frame);
         if gap {
             // The other buffer may have missed changes, so rebuild both from scratch.
             for (d, c) in self.dirty.words_mut().iter_mut().zip(self.created.words()) {
@@ -1371,6 +1367,7 @@ impl SceneStorage {
             if !command.keeps_structure() {
                 self.structure_changed = true;
                 self.structure_epoch = self.structure_epoch.wrapping_add(1);
+                self.presence_epoch = self.presence_epoch.wrapping_add(1);
             }
             match self.apply_one(command, &mut orphans_possible) {
                 Ok(()) => {}
@@ -1406,6 +1403,14 @@ impl SceneStorage {
     /// saw, so several readers can follow changes without taking the flag from each other.
     pub fn structure_epoch(&self) -> u32 {
         self.structure_epoch
+    }
+
+    /// A number that changes with every applied command that may change which objects show: a
+    /// visibility change, a layer change, or a structural change. Readers compare it with the
+    /// value they last saw, so several readers can follow these changes without taking a flag
+    /// from each other.
+    pub fn presence_epoch(&self) -> u32 {
+        self.presence_epoch
     }
 
     /// The slots whose objects are created and not destroyed.
@@ -1539,11 +1544,16 @@ impl SceneStorage {
             op::SET_VISIBLE => {
                 let slot = self.created_slot(command.handle)?;
                 let f = &mut self.flags[slot as usize];
-                *f = if command.a != 0 {
-                    *f | flags::VISIBLE
+                let shown = command.a != 0;
+                let before = *f & flags::VISIBLE != 0;
+                if shown {
+                    *f |= flags::VISIBLE;
                 } else {
-                    *f & !flags::VISIBLE
-                };
+                    *f &= !flags::VISIBLE;
+                }
+                if shown != before {
+                    self.presence_epoch = self.presence_epoch.wrapping_add(1);
+                }
                 self.dirty.set(slot);
             }
             op::SET_LAYERS => {
@@ -1603,6 +1613,9 @@ impl SceneStorage {
         let before = std::mem::replace(&mut self.layers[s], mask);
         self.custom_layers = self.custom_layers + u32::from(mask != DEFAULT_LAYERS)
             - u32::from(before != DEFAULT_LAYERS);
+        if before != mask {
+            self.presence_epoch = self.presence_epoch.wrapping_add(1);
+        }
         before != mask
     }
 
@@ -2909,6 +2922,57 @@ mod tests {
         scene.apply_commands(&[Command::destroy(child)], 5).unwrap();
         assert_eq!(scene.layers()[child_slot], DEFAULT_LAYERS);
         assert_eq!(scene.common_layers(), Some(DEFAULT_LAYERS));
+    }
+
+    #[test]
+    fn the_presence_epoch_counts_visibility_and_layer_changes() {
+        let mut scene = SceneStorage::with_capacity(8);
+        let (a, c1) = object(&mut scene, [0.0; 3], Handle::NONE, SHOWN);
+        let (b, c2) = object(&mut scene, [1.0; 3], Handle::NONE, SHOWN);
+        let initial = scene.presence_epoch();
+        scene.apply_commands(&[c1, c2], 1).unwrap();
+        let created = scene.presence_epoch();
+        assert!(created != initial);
+
+        // Setting the visibility or layers that objects already have changes nothing.
+        scene
+            .apply_commands(
+                &[
+                    Command::set_visible(a, true),
+                    Command::set_layers(a, DEFAULT_LAYERS),
+                    Command::set_render_order(a, 1.0),
+                ],
+                2,
+            )
+            .unwrap();
+        assert_eq!(scene.presence_epoch(), created);
+
+        // Hiding an object counts, and so does showing it again.
+        scene
+            .apply_commands(&[Command::set_visible(a, false)], 3)
+            .unwrap();
+        let hidden = scene.presence_epoch();
+        assert!(hidden != created);
+        scene
+            .apply_commands(&[Command::set_visible(a, true)], 4)
+            .unwrap();
+        let shown = scene.presence_epoch();
+        assert!(shown != hidden);
+
+        // A new layer mask counts, and setting the same mask again does not.
+        scene
+            .apply_commands(&[Command::set_layers(b, 0b110)], 5)
+            .unwrap();
+        let layered = scene.presence_epoch();
+        assert!(layered != shown);
+        scene
+            .apply_commands(&[Command::set_layers(b, 0b110)], 6)
+            .unwrap();
+        assert_eq!(scene.presence_epoch(), layered);
+
+        // A structural change counts too.
+        scene.apply_commands(&[Command::destroy(a)], 7).unwrap();
+        assert!(scene.presence_epoch() != layered);
     }
 
     #[test]

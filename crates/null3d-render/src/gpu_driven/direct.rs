@@ -14,13 +14,17 @@
 //! The buffers are the culling path's: the view's compacted instance buffer is the one that the
 //! indirect path has the culling shader fill. Only its contents change, so the pipelines, the
 //! layouts, the bind groups and the mesh shaders are the same on both paths.
+//!
+//! A feature-instance draw's count is the GPU's alone, so its bucket keeps an indirect draw in
+//! each view, which the frame resets and copies the add-on's count into.
 
 use std::collections::TryReserveError;
 
 use null3d_core::cells::{CELL_SHIFT, ORIGIN_CELL};
 use null3d_core::culling::{
-    BY_ROW, BucketedCull, CullRun, CullSet, CullView, Frustum, LevelChoice, LevelRows, NO_BUCKET,
-    RowBiases, RowCells, RowRadii, RowRanges, SetLayers, SetOrder, batch_ranges, cull_into_buckets,
+    BY_ROW, BucketedCull, CullRun, CullSet, CullSpace, CullView, Frustum, LevelChoice, LevelRows,
+    NO_BUCKET, RowBiases, RowCells, RowRadii, RowRanges, SetLayers, SetOrder, batch_ranges,
+    cull_into_buckets,
 };
 use null3d_core::handle::Handle;
 use null3d_core::instances::BatchTable;
@@ -30,9 +34,13 @@ use null3d_core::memory::{MemoryUse, vec_bytes};
 use null3d_core::scene::SceneStorage;
 use null3d_gpu::drawlist::{DrawList, Op, sizes};
 
+use super::cull::Culling;
 use super::layout::Layout;
 use crate::cells::{CellCulling, CellMask, MOVING};
-use crate::frame::{CellOffsets, RecordError, RunCells, UploadArena, push_runs, words_as_bytes};
+use crate::frame::{
+    CellOffsets, RecordError, RunCells, SHORT_LIST, UploadArena, out_of_memory, push_runs,
+    words_as_bytes,
+};
 use crate::pieces::{CopyFrame, Piece};
 use crate::view::{ViewFrame, ViewId};
 
@@ -62,6 +70,8 @@ pub(super) struct Direct {
     /// draws into the frame's upload arena before the next view culls, so the views share one
     /// output, sized for the largest, and a growth moves one list rather than one per view.
     cull: BucketedCull,
+    /// The working space of the view being culled.
+    space: CullSpace,
     /// Each view's instance count per bucket, in its layout's bucket order, which the draws read.
     counts: Vec<Vec<u32>>,
     /// The runs of the view being culled.
@@ -77,6 +87,7 @@ impl Direct {
     /// Adds the bytes that the culling output, the counts and the scratch hold to `use_`.
     pub(super) fn account(&self, use_: &mut MemoryUse) {
         use_.add(self.cull.memory_use());
+        use_.add(self.space.memory_use());
         for counts in &self.counts {
             use_.add(vec_bytes(counts));
         }
@@ -220,8 +231,10 @@ impl Direct {
             .iter()
             .filter(|run| choice.run_looks_up(run.bucket, run.set))
             .count();
-        self.cull
-            .try_reserve(drawn.cull_rows(), runs.len() as u32, by_row as u32, buckets)
+        let rows = drawn.cull_rows();
+        self.space
+            .try_reserve(rows, runs.len() as u32, by_row as u32, buckets)
+            .and_then(|()| self.cull.try_reserve(rows.min(SHORT_LIST), buckets))
             .map_err(out_of_memory)?;
         let cull_view = CullView {
             frustum: &frame.frustum,
@@ -239,8 +252,10 @@ impl Direct {
             drawn.cull_buckets(),
             buckets,
             rows_look_up.then_some(&choice),
+            &mut self.space,
             cull,
-        );
+        )
+        .map_err(out_of_memory)?;
         let source_rows = SourceRows {
             scene_matrices: scene.world(parity).matrices(),
             batches,
@@ -262,7 +277,8 @@ impl Direct {
             cones,
         );
         self.bucket_copies = copies;
-        recorded
+        recorded?;
+        Culling::reset_feature_draws(list, arena, view, drawn)
     }
 
     /// The offsets from the camera of the view culled last to each cell in use.
@@ -540,11 +556,4 @@ fn push_view_runs(
         push_runs(runs, set, rows, bucket, drawn.batch_base(k), cells)?;
     }
     Ok(())
-}
-
-/// A growth that failed: the culling output asked for more memory than the engine has.
-fn out_of_memory(error: TryReserveError) -> RecordError {
-    RecordError::OutOfMemory {
-        bytes: u32::try_from(null3d_core::alloc::refused_bytes(&error)).unwrap_or(u32::MAX),
-    }
 }

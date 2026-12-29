@@ -16,6 +16,7 @@
 // With ?cache, the GPU goes away as for the browser's back/forward cache, not as a loss. The engine
 // gives it back there only when it keeps its texture copies, so the page asks for them.
 import { createEngine, type Engine, type EngineError } from '@null3d/engine';
+import { simulateContextLoss } from '@null3d/engine/internal';
 import { measureUntil } from './lib/measure';
 import { recordPictures } from './lib/picture-steps';
 import { run } from './lib/result';
@@ -35,9 +36,6 @@ const MAX_RECOVERY_DOUBLINGS = 4;
 const FIRST_PICTURE_DOUBLINGS = MAX_RECOVERY_DOUBLINGS + 1;
 /** How long the page stays in the back/forward cache, in seconds. */
 const CACHED_SECONDS = 0.5;
-/** How long a context lost in the middle of a frame stays away, as a driver reset takes. */
-const RESTORE_MS = 50;
-
 const params = new URLSearchParams(location.search);
 
 /**
@@ -53,9 +51,7 @@ function loseInNextFramebufferCheck(): { arm(): void; fired(): boolean } {
 		if (armed) {
 			armed = false;
 			fired = true;
-			const lose = this.getExtension('WEBGL_lose_context');
-			lose?.loseContext();
-			setTimeout(() => lose?.restoreContext(), RESTORE_MS);
+			simulateContextLoss(this);
 		}
 		return check.call(this, target);
 	};

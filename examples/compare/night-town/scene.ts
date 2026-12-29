@@ -2019,7 +2019,7 @@ export const NIGHT_LOOK = {
 	/** `timeOfDay(23, { heading, noonElevation })`: the moon low over the far end of the street shot. */
 	time: { hours: 23, heading: 0.4, noonElevation: 0.5 },
 	/**
-	 * That time's sky with clearer air, which three.js's Sky draws alike. It gives the town its
+	 * The town's own air, with less haze than that time's, which three.js's Sky draws alike. It gives the town its
 	 * environment light; the sky dome draws the sky that shows.
 	 */
 	sky: {
@@ -2029,7 +2029,7 @@ export const NIGHT_LOOK = {
 		mieCoefficient: 0.002,
 		mieDirectionalG: 0.6,
 	},
-	/** The factor of the sky's light, which dims the moon's day-for-night sky. */
+	/** The factor of the sky's light, which dims the moon's day-for-night sky. It fits this air alone. */
 	skyIntensity: 0.002283920577915905,
 	/**
 	 * The sky that shows: a dome around the camera with clouds that drift and that the moon lights
@@ -2106,7 +2106,7 @@ export const NIGHT_LOOK = {
 	bloomChain: {
 		intensity: 3.07,
 		knee: 0.01,
-		weights: [0, 0.0916, 0.2194, 0.1308, 0.1398, 0.1492, 0.1058, 0.149, 0.0145],
+		weights: [0, 0.0515, 0.261, 0.1025, 0.1347, 0.1827, 0.0542, 0.2133],
 	},
 	ao: { radius: 0.8, intensity: 1, scale: 0.5 },
 	/** A night grade: cool teal shadows, warm highlights and a little more contrast. */

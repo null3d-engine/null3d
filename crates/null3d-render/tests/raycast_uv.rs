@@ -14,7 +14,7 @@ use null3d_core::scene::{Command, flags};
 use null3d_render::arrays::{Data, MeshArrays, Values, from_arrays};
 use null3d_render::frame::FrameBuilder;
 use null3d_render::geometry::Geometry;
-use null3d_render::materials::Shading;
+use null3d_render::materials::{Shading, feature};
 
 /// The layer that the objects of these tests sit on, which nothing else in the test world uses.
 const LAYER: u32 = 1 << 3;
@@ -86,6 +86,11 @@ fn bare_quad() -> Geometry {
 /// Adds `geometry` to the world at the origin, on [`LAYER`] alone, and updates the scene's world
 /// output, so a query sees it.
 fn place(world: &mut World, geometry: &Geometry) {
+    place_with(world, geometry, 0);
+}
+
+/// The same with the material's `features`.
+fn place_with(world: &mut World, geometry: &Geometry, features: u32) {
     let mesh = world
         .renderer
         .settings_mut()
@@ -97,7 +102,7 @@ fn place(world: &mut World, geometry: &Geometry) {
         .renderer
         .settings_mut()
         .materials_mut()
-        .create(Shading::Lit, 0, [1.0; 4])
+        .create(Shading::Lit, features, [1.0; 4])
         .unwrap()
         + 1;
     let object = world.scene.reserve().unwrap();
@@ -167,6 +172,31 @@ fn a_skinned_mesh_reports_the_same_coordinates_as_one_with_float_ones() {
     close(uv_at(&world, &mut queries, 0.5, 0.5), [0.5, 0.5]);
     close(uv_at(&world, &mut queries, 0.25, 0.75), [0.25, 0.75]);
     close(uv_at(&world, &mut queries, 0.125, 0.5), [0.125, 0.5]);
+}
+
+#[test]
+fn a_surface_that_only_casts_shadows_is_never_hit() {
+    let mut world = World::new();
+    place(&mut world, &quad());
+    let mut queries = SceneQueries::new();
+    assert!(down_at(&world, &mut queries, 0.5, 0.5).is_some());
+    let hidden = feature::NO_COLOR_WRITE | feature::NO_DEPTH_WRITE;
+    for (features, hit) in [
+        (hidden, true),
+        (hidden | feature::CASTS_BOTH_FACES, false),
+        (
+            hidden | feature::CASTS_BOTH_FACES | feature::DOUBLE_SIDED,
+            false,
+        ),
+    ] {
+        let mut world = World::new();
+        place_with(&mut world, &quad(), features);
+        for all_faces in [false, true] {
+            let mut queries = SceneQueries::new();
+            queries.set_all_faces(all_faces);
+            assert_eq!(down_at(&world, &mut queries, 0.5, 0.5).is_some(), hit);
+        }
+    }
 }
 
 #[test]

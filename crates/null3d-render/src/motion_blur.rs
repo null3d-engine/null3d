@@ -1,0 +1,906 @@
+//! Motion blur: the streaks that things leave on film while a camera's shutter is open. The render
+//! graph's motion blur passes run after depth of field and before bloom (see
+//! [`crate::frame_graph`]), on linear HDR color, so a bright light draws a bright streak and bloom
+//! glows from it:
+//!
+//! 1. The setup step writes each pixel's streak at the render size: how far its surface moves across
+//!    the image while the shutter is open. The camera's part comes from the pixel's depth, and the
+//!    surface's own from the motion target (see [`crate::motion`]).
+//! 2. Two steps keep two streaks of each tile of the image: the longest, and the one that reaches
+//!    farthest across it. A third step joins them with those of the tile's neighbors.
+//! 3. The gather takes pairs of taps along the two directions into a target that bloom and the final
+//!    pass read. Its weights follow the order in depth, so a moving surface spreads over what lies
+//!    behind it, and a still surface in front keeps its edge.
+//!
+//! The shutter stays open for a fixed time, a share of 1/60 of a second. A frame that took longer
+//! shows more motion, so the shutter sees a smaller share of it, and a streak has one length at every
+//! frame rate. A frame that moved the sketch's clock by no time draws no streak.
+//!
+//! [`BlurHistory`] keeps what the camera saw in the frame before. It tells a cut from a move: a
+//! camera that jumped, turned around at once or changed its lens in one frame draws that frame with
+//! no blur, and so do another camera and a canvas of another shape. An object that jumped has no
+//! streak of its own: the motion pass finds it by [`MotionBlurFrame::jump`].
+//!
+//! The steps' settings live in one uniform buffer, a block per step, which each frame uploads. The
+//! still-camera accumulation's comparison leaves out the values that follow the frame's time.
+
+use null3d_core::handle::Handle;
+use null3d_gpu::drawlist::{
+    DrawList, Op, address, buffer_usage as usage, compare, format, layout as bind_layout,
+    resource_kind, state_flags, template,
+};
+
+use crate::bloom::bytes_of;
+use crate::camera::Mat4;
+use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
+use crate::graph::{RenderScale, Size};
+use crate::motion::{IDENTITY, JumpTest};
+use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::taa::{self, LastView};
+use crate::view::MAX_VIEWS;
+
+/// The steps: the setup, the two that keep the longest streaks, the spread and the gather.
+pub(crate) const STEPS: usize = 5;
+
+/// The format of every target: streaks with a distance, and HDR color.
+pub(crate) const FORMAT: u32 = format::RGBA16_FLOAT;
+
+/// The taps of the gather that the quality setting takes, from the lightest.
+pub const SAMPLE_COUNTS: [u32; 4] = [6, 10, 16, 24];
+
+/// The time that a shutter of 1 stays open, in seconds.
+const EXPOSURE_SECONDS: f32 = 1.0 / 60.0;
+
+/// The shortest frame step that a streak follows, in seconds: a shorter step says too little about
+/// how fast things move.
+const SHORTEST_STEP: f32 = 0.001;
+
+/// The halvings from the render size to the first reducing step's target.
+const FIRST_HALVINGS: u8 = 3;
+
+/// The halvings from the render size to the tiles, at the fewest and the most.
+const TILE_HALVINGS: std::ops::RangeInclusive<u8> = 4..=8;
+
+/// An object whose origin crosses this many image heights of the view per 1/60 of a second jumped.
+const JUMP_HEIGHTS: f32 = 0.25;
+
+/// A camera that moves faster than this, in meters per second, and [`CUT_GROWTH`] times as fast as
+/// in the frame before, jumped.
+const CUT_SPEED: f32 = 60.0;
+/// The same for its turn, in radians per second.
+const CUT_TURN: f32 = 20.0;
+const CUT_GROWTH: f32 = 6.0;
+/// The largest change of the lens in one frame that is a zoom, as a ratio of its magnification.
+const CUT_ZOOM: f32 = 1.2;
+/// The largest change of the image's shape in one frame that leaves no visible streak, as a share.
+const CUT_ASPECT: f32 = 1e-3;
+
+/// Bytes between two steps' blocks in the uniform buffer, a multiple of the offset alignment that
+/// bind groups need for a buffer range.
+const BLOCK: usize = 256;
+
+/// Bytes of the uniform buffer: a block for each step.
+const BUFFER_BYTES: usize = STEPS * BLOCK;
+
+/// How motion blur looks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MotionBlur {
+    /// The share of 1/60 of a second that the shutter stays open.
+    pub shutter: f32,
+    /// The longest streak, as a share of the image's height.
+    pub max_blur: f32,
+}
+
+impl Default for MotionBlur {
+    fn default() -> Self {
+        Self {
+            shutter: 0.5,
+            max_blur: 0.05,
+        }
+    }
+}
+
+/// What a frame's motion blur draws with: the settings, the samples of the gather, the inverse of the
+/// camera's projection, its move since the frame before, and the share of the frame's motion that
+/// the shutter sees.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MotionBlurFrame {
+    pub blur: MotionBlur,
+    pub samples: u32,
+    pub inverse_projection: Mat4,
+    /// The matrix from this frame's clip space to the last frame's.
+    pub reproject: Mat4,
+    /// The share of the motion since the last frame that the shutter sees, or 0 for no blur.
+    pub open: f32,
+    /// The motion pass's test for objects that jumped, which have no streak of their own.
+    pub jump: JumpTest,
+    /// The halvings from the render size to the tiles.
+    pub(crate) halvings: u8,
+}
+
+/// The halvings from the render size to the tiles for a canvas of `height` pixels, whose streaks are
+/// at most `max_blur` of it: a tile is at least as wide as a streak reaches each way, so a tile's
+/// neighbors hold every surface whose streak can cross it.
+pub(crate) fn tile_halvings(max_blur: f32, height: u32) -> u8 {
+    let reach = 0.5 * max_blur * height as f32;
+    TILE_HALVINGS
+        .into_iter()
+        .find(|&halvings| (1u32 << halvings) as f32 >= reach)
+        .unwrap_or(*TILE_HALVINGS.end())
+}
+
+/// The size of the target of step `step`, for tiles of `halvings` halvings.
+pub(crate) const fn target_size(step: usize, halvings: u8) -> Size {
+    match step {
+        0 | 4 => Size::Full,
+        1 => Size::Halved(FIRST_HALVINGS),
+        _ => Size::Halved(halvings),
+    }
+}
+
+/// The camera of a frame, as motion blur's cut test sees it.
+#[derive(Clone, Copy, Debug)]
+struct Seen {
+    camera: Handle,
+    view: LastView,
+    /// The direction that the camera looks in.
+    ahead: [f32; 3],
+    /// The projection's scales from side to side and from top to bottom. A zoom changes both, and a
+    /// new shape of the image their ratio.
+    lens: [f32; 2],
+}
+
+/// What the camera saw in the frame before, and how fast it moved, which gives each frame the
+/// camera's part of its streaks and tells a cut from a move.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct BlurHistory {
+    last: Option<Seen>,
+    /// Meters and radians per second in the frame before.
+    rates: [f32; 2],
+}
+
+impl BlurHistory {
+    /// The matrix from the clip space of a frame to that of the frame before it, or `None` when no
+    /// streak can follow the camera between them: at the first frame, over a cut, for another
+    /// camera or another shape of the image, and in a frame that took no time. `camera` draws the
+    /// frame with `view_proj` from `at` in the world, looks along `ahead` with a projection whose
+    /// scales from side to side and from top to bottom are `lens`, and `seconds` passed since the
+    /// frame before.
+    pub(crate) fn advance(
+        &mut self,
+        camera: Handle,
+        view_proj: &Mat4,
+        at: [f64; 3],
+        ahead: [f32; 3],
+        lens: [f32; 2],
+        seconds: f32,
+    ) -> Option<Mat4> {
+        let seen = Seen {
+            camera,
+            view: LastView {
+                view_proj: *view_proj,
+                at,
+            },
+            ahead,
+            lens,
+        };
+        let last = self.last.replace(seen)?;
+        if camera != last.camera {
+            // The speeds of one camera say nothing about another's.
+            self.rates = [0.0; 2];
+            return None;
+        }
+        if seconds <= 0.0 {
+            return None;
+        }
+        let step = seconds.max(SHORTEST_STEP);
+        let moved = (0..3)
+            .map(|k| (at[k] - last.view.at[k]).powi(2))
+            .sum::<f64>()
+            .sqrt() as f32;
+        let turned = {
+            let (a, b) = (last.ahead, ahead);
+            let cross = [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0],
+            ];
+            let along = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+            // Both directions are 1 long, so the squares cannot overflow.
+            let across = cross.iter().map(|c| c * c).sum::<f32>().sqrt();
+            across.atan2(along)
+        };
+        let rates = [moved / step, turned / step];
+        let before = std::mem::replace(&mut self.rates, rates);
+        let floors = [CUT_SPEED, CUT_TURN];
+        let jumped = (0..2).any(|k| rates[k] > floors[k].max(before[k] * CUT_GROWTH));
+        if jumped {
+            // A jump's own speed would hide a second jump in the next frame.
+            self.rates = [0, 1].map(|k| rates[k].min(floors[k]));
+        }
+        let zoom = lens[1] / last.lens[1];
+        let widened = lens[0] / last.lens[0] / zoom;
+        let reshaped = (widened - 1.0).abs() > CUT_ASPECT;
+        if jumped || reshaped || !(1.0 / CUT_ZOOM..=CUT_ZOOM).contains(&zoom) {
+            return None;
+        }
+        taa::reprojection(view_proj, at, &last.view)
+    }
+
+    /// Forgets the frame before, so the next frame draws no blur.
+    pub(crate) fn forget(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// The share of the motion since the frame before that a shutter open for `shutter` of 1/60 of a
+/// second sees, when the frame took `seconds`.
+pub(crate) fn open_share(shutter: f32, seconds: f32) -> f32 {
+    if seconds <= 0.0 {
+        return 0.0;
+    }
+    shutter.max(0.0) * EXPOSURE_SECONDS / seconds.max(SHORTEST_STEP)
+}
+
+impl MotionBlurFrame {
+    /// The frame of `blur` with `samples` taps on a canvas of `canvas` pixels, whose step took
+    /// `seconds`. `reproject` is the camera's move, or `None` for a frame that draws no streak.
+    pub(crate) fn new(
+        blur: MotionBlur,
+        samples: u32,
+        canvas: (u32, u32),
+        inverse_projection: Mat4,
+        reproject: Option<Mat4>,
+        seconds: f32,
+    ) -> Self {
+        Self {
+            blur,
+            samples,
+            inverse_projection,
+            reproject: reproject.unwrap_or(IDENTITY),
+            open: reproject.map_or(0.0, |_| open_share(blur.shutter, seconds)),
+            // The view's own measure counts from the image's middle to its edge as 1.
+            jump: JumpTest {
+                limit: 2.0 * JUMP_HEIGHTS * seconds.max(0.0) / EXPOSURE_SECONDS,
+                aspect: canvas.0 as f32 / canvas.1.max(1) as f32,
+            },
+            halvings: tile_halvings(blur.max_blur, canvas.1),
+        }
+    }
+}
+
+/// A step's block, as `motion_blur.wgsl` lays out its `Step` struct. The last vector holds the values
+/// that change with every frame's time.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Block {
+    render: [f32; 4],
+    source: [f32; 4],
+    counts: [f32; 4],
+    limits: [f32; 4],
+    depth: [f32; 4],
+    reproject: Mat4,
+    shutter: [f32; 4],
+}
+
+const _: () = assert!(std::mem::size_of::<Block>() <= BLOCK);
+
+/// The GPU objects of motion blur, which the frame builder's id ranges set.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MotionBlurIds {
+    /// The uniform buffer of every step's block.
+    pub(crate) buffer: u32,
+    /// The linear sampler of every step.
+    pub(crate) sampler: u32,
+    /// The bind group of each step, from this id on.
+    pub(crate) first_group: u32,
+}
+
+/// The textures that the steps read: the scene's color and depth, the motion target or a blank
+/// texture where the device draws none, and the targets of the steps before the gather.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct MotionBlurSources {
+    pub(crate) color: u32,
+    pub(crate) depth: u32,
+    pub(crate) motion: u32,
+    pub(crate) streaks: [u32; STEPS - 1],
+}
+
+/// The pipeline of step `step`: one triangle into its target.
+const fn pipeline(step: usize, multisampled: bool) -> PipelineKey {
+    let template = match step {
+        0 if multisampled => template::MOTION_BLUR_SETUP_MS,
+        0 => template::MOTION_BLUR_SETUP,
+        1 | 2 => template::MOTION_BLUR_LONGEST,
+        3 => template::MOTION_BLUR_SPREAD,
+        _ => template::MOTION_BLUR_GATHER,
+    };
+    PipelineKey {
+        template,
+        permutation: 0,
+        vertex_format: 0,
+        color_format: FORMAT,
+        depth_format: format::NONE,
+        samples: 1,
+        state: state_flags::CULL_NONE,
+        bias: DepthBias::NONE,
+    }
+}
+
+/// Motion blur's GPU objects and what they bind.
+#[derive(Debug)]
+pub(crate) struct MotionBlurPass {
+    ids: MotionBlurIds,
+    /// True when the scene draws with several samples, so a texel of the motion target averages them.
+    averaged: bool,
+    /// True when the steps read a multisampled depth.
+    multisampled: bool,
+    pipelines: [Option<u32>; STEPS],
+    created: bool,
+    /// The textures that the steps' bind groups read, or `None` before the first group exists.
+    bound: Option<MotionBlurSources>,
+}
+
+impl MotionBlurPass {
+    /// Motion blur's steps, with GPU objects from `ids`, for a scene of `samples`. They read the
+    /// depth's samples where `multisampled` says that the path has multisampled textures.
+    pub(crate) fn new(ids: MotionBlurIds, samples: u32, multisampled: bool) -> Self {
+        Self {
+            ids,
+            averaged: samples > 1,
+            multisampled: samples > 1 && multisampled,
+            pipelines: [None; STEPS],
+            created: false,
+            bound: None,
+        }
+    }
+
+    /// Bytes a frame may copy into its arena: the whole uniform buffer.
+    pub(crate) const UPLOAD_BYTES: usize = BUFFER_BYTES;
+
+    /// Asks `pipelines` for the steps' pipelines, once.
+    pub(crate) fn request_pipelines(&mut self, pipelines: &mut PipelineCache) {
+        for (step, slot) in self.pipelines.iter_mut().enumerate() {
+            if slot.is_none() {
+                *slot = Some(pipelines.id(pipeline(step, self.multisampled)));
+            }
+        }
+    }
+
+    /// The ids of the steps' pipelines that the pass asked for.
+    pub(crate) fn pipeline_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.pipelines.iter().flatten().copied()
+    }
+
+    /// Makes the buffer and the sampler when the GPU lacks them, uploads the blocks for `frame`,
+    /// and binds the steps to `sources` when they changed or the frame
+    /// made the plan's textures again. Every frame uploads, because the shutter's share follows the
+    /// frame's time.
+    pub(crate) fn prepare(
+        &mut self,
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+        size: ((u32, u32), RenderScale),
+        frame: MotionBlurFrame,
+        sources: MotionBlurSources,
+        textures_made: bool,
+    ) -> Result<(), RecordError> {
+        let ids = self.ids;
+        if !self.created {
+            list.push(
+                Op::CreateBuffer,
+                &[
+                    ids.buffer,
+                    BUFFER_BYTES as u32,
+                    usage::UNIFORM | usage::COPY_DST,
+                ],
+            )?;
+            clamp_sampler(
+                list,
+                ids.sampler,
+                address::CLAMP_TO_EDGE,
+                LINEAR_LEVEL,
+                0.0,
+                compare::NONE,
+            )?;
+            self.created = true;
+        }
+        let mut staged = [0u8; BUFFER_BYTES];
+        let shutter = std::mem::offset_of!(Block, shutter);
+        for (step, bytes) in staged.as_chunks_mut::<BLOCK>().0.iter_mut().enumerate() {
+            let block = block(step, size, &frame, self.averaged);
+            bytes[..std::mem::size_of::<Block>()].copy_from_slice(bytes_of(&block));
+        }
+        let timed = std::array::from_fn::<_, STEPS, _>(|step| {
+            let start = step * BLOCK + shutter;
+            start..start + std::mem::size_of::<[f32; 4]>()
+        });
+        let (at, bytes) = arena.push_masked(&staged, &timed)?;
+        list.push(Op::WriteBuffer, &[ids.buffer, 0, at, bytes])?;
+        if textures_made || self.bound != Some(sources) {
+            self.bind(list, sources)?;
+            self.bound = Some(sources);
+        }
+        Ok(())
+    }
+
+    /// Records each step's bind group: the setup reads the motion and the depth, each reducing step
+    /// the target before it, and the gather the scene's color, the streaks and the tiles.
+    fn bind(&self, list: &mut DrawList, sources: MotionBlurSources) -> Result<(), RecordError> {
+        let ids = self.ids;
+        let block = |step: usize| {
+            [
+                0,
+                resource_kind::BUFFER,
+                ids.buffer,
+                (step * BLOCK) as u32,
+                std::mem::size_of::<Block>() as u32,
+            ]
+        };
+        let texture = |binding: u32, id: u32| [binding, resource_kind::TEXTURE, id, 0, 0];
+        let sampler = [2, resource_kind::SAMPLER, ids.sampler, 0, 0];
+        let mut words = [0u32; 3 + 5 * 5];
+        for step in 0..STEPS {
+            let (layout, entries): (u32, &[[u32; 5]]) = match step {
+                0 => (
+                    if self.multisampled {
+                        bind_layout::EFFECT_DEPTH_MS
+                    } else {
+                        bind_layout::EFFECT
+                    },
+                    &[
+                        block(0),
+                        texture(1, sources.motion),
+                        sampler,
+                        texture(3, sources.depth),
+                    ],
+                ),
+                1..=3 => (
+                    bind_layout::BLOOM,
+                    &[block(step), texture(1, sources.streaks[step - 1]), sampler],
+                ),
+                _ => (
+                    bind_layout::DOF_COMPOSITE,
+                    &[
+                        block(step),
+                        texture(1, sources.color),
+                        sampler,
+                        texture(3, sources.streaks[0]),
+                        texture(4, sources.streaks[3]),
+                    ],
+                ),
+            };
+            words[..3].copy_from_slice(&[
+                ids.first_group + step as u32,
+                layout,
+                entries.len() as u32,
+            ]);
+            for (place, entry) in entries.iter().enumerate() {
+                words[3 + 5 * place..][..5].copy_from_slice(entry);
+            }
+            list.push(Op::CreateBindGroup, &words[..3 + 5 * entries.len()])?;
+        }
+        Ok(())
+    }
+
+    /// Records step `step` inside the render pass that the render graph began into its target,
+    /// which also limits it to the drawn corner of `size` texels. The setup leaves out `covered`, the
+    /// areas where other views lie over the camera's image: its target clears to zeros, a still
+    /// surface in front of everything. So those views stay as they are, and no streak reaches them.
+    pub(crate) fn record(
+        &self,
+        list: &mut DrawList,
+        step: usize,
+        size: (u32, u32),
+        covered: impl Iterator<Item = [u32; 4]>,
+    ) -> Result<(), RecordError> {
+        let pipeline = self.pipelines[step].expect("the steps ask for their pipelines first");
+        list.push(Op::SetPipeline, &[pipeline])?;
+        list.push(
+            Op::SetBindGroup,
+            &[0, self.ids.first_group + step as u32, 0],
+        )?;
+        let mut areas = [[0; 4]; MAX_VIEWS];
+        let mut count = 0;
+        if step == 0 {
+            for (area, covers) in areas.iter_mut().zip(covered) {
+                *area = covers;
+                count += 1;
+            }
+        }
+        if count == 0 {
+            list.push(Op::Draw, &[3, 1, 0, 0])?;
+            return Ok(());
+        }
+        for_each_uncovered(size, &mut areas[..count], |area| {
+            list.push(Op::SetScissor, &area)?;
+            list.push(Op::Draw, &[3, 1, 0, 0])
+        })?;
+        Ok(())
+    }
+
+    /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
+    /// replaced the GPU. The pipelines keep their ids, which the cache creates again.
+    pub(crate) fn reset_gpu(&mut self) {
+        self.created = false;
+        self.bound = None;
+    }
+}
+
+/// Calls `draw` for rectangles that together cover the image of `size` texels once, apart from the
+/// areas `covered`. Each is its left and top texel, then its width and height. It sorts `covered`.
+fn for_each_uncovered<E>(
+    (width, height): (u32, u32),
+    covered: &mut [[u32; 4]],
+    mut draw: impl FnMut([u32; 4]) -> Result<(), E>,
+) -> Result<(), E> {
+    // An insertion sort, as a frame has few views, and the library's sort takes far more code.
+    for end in 1..covered.len() {
+        for at in (1..=end).rev() {
+            if covered[at] >= covered[at - 1] {
+                break;
+            }
+            covered.swap(at, at - 1);
+        }
+    }
+    let mut top = 0;
+    while top < height {
+        // The band of rows down to the next row where an area starts or ends, so each area covers
+        // all of the band's rows or none.
+        let bottom = covered
+            .iter()
+            .flat_map(|&[_, y, _, rows]| [y, y + rows])
+            .filter(|&edge| edge > top)
+            .fold(height, u32::min);
+        let mut left = 0;
+        for &[x, y, columns, rows] in covered.iter() {
+            if y > top || y + rows <= top {
+                continue;
+            }
+            if x > left {
+                draw([left, top, x - left, bottom - top])?;
+            }
+            left = left.max(x + columns);
+        }
+        if left < width {
+            draw([left, top, width - left, bottom - top])?;
+        }
+        top = bottom;
+    }
+    Ok(())
+}
+
+/// The block of step `step` for a canvas at a render scale. `averaged` says that a texel
+/// of the motion target averages several samples.
+fn block(
+    step: usize,
+    (canvas, scale): ((u32, u32), RenderScale),
+    frame: &MotionBlurFrame,
+    averaged: bool,
+) -> Block {
+    let halvings = frame.halvings;
+    let area = |size: Size| {
+        let (extent, drawn) = (size.extent(canvas), size.viewport(canvas, scale));
+        [
+            drawn.0 as f32,
+            drawn.1 as f32,
+            extent.0 as f32,
+            extent.1 as f32,
+        ]
+    };
+    let render = area(Size::Full);
+    let source = match step {
+        // The gather reads the tiles, and the steps between read the step before them.
+        4 => Size::Halved(halvings),
+        0 => Size::Full,
+        _ => target_size(step - 1, halvings),
+    };
+    let side = match step {
+        1 => 1u32 << FIRST_HALVINGS,
+        2 => 1 << (halvings - FIRST_HALVINGS),
+        _ => 1,
+    };
+    Block {
+        render,
+        source: area(source),
+        counts: [
+            area(target_size(step, halvings))[3],
+            side as f32,
+            (1u32 << halvings) as f32,
+            (frame.samples / 2) as f32,
+        ],
+        limits: [
+            frame.blur.max_blur.max(0.0) * render[1],
+            f32::from(u8::from(averaged)),
+            f32::from(u8::from(step == 2)),
+            0.0,
+        ],
+        depth: crate::dof::depth_terms(&frame.inverse_projection),
+        reproject: frame.reproject,
+        shutter: [frame.open, 0.0, 0.0, 0.0],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::camera::perspective_reversed;
+
+    const STEP: f32 = 1.0 / 60.0;
+    const CAMERA: Handle = Handle::new(3, 1);
+
+    fn projection() -> Mat4 {
+        perspective_reversed(1.0, 16.0 / 9.0, 0.1, 100.0)
+    }
+
+    /// A camera at `x` meters along x that looks `turn` radians off its first direction.
+    fn see(history: &mut BlurHistory, x: f64, turn: f32, seconds: f32) -> Option<Mat4> {
+        let ahead = [turn.sin(), 0.0, -turn.cos()];
+        let p = projection();
+        history.advance(CAMERA, &p, [x, 0.0, 0.0], ahead, [p[0], p[5]], seconds)
+    }
+
+    #[test]
+    fn a_streak_has_one_length_at_every_frame_rate_and_a_frame_without_time_has_none() {
+        // A thing that moves at one speed moves `speed × seconds` in a frame, and its streak is the
+        // share of that which the shutter sees.
+        let streak = |seconds: f32| 300.0 * seconds * open_share(0.5, seconds);
+        for rate in [24.0, 30.0, 60.0, 144.0, 240.0] {
+            assert!((streak(1.0 / rate) - 2.5).abs() < 1e-4, "{rate}");
+        }
+        assert_eq!(open_share(0.5, 0.0), 0.0, "a paused frame");
+        assert_eq!(open_share(0.0, STEP), 0.0, "a closed shutter");
+        assert!(open_share(4.0, 1e-9).is_finite());
+    }
+
+    #[test]
+    fn tiles_are_as_wide_as_a_streak_reaches() {
+        assert_eq!(tile_halvings(0.05, 1080), 5);
+        assert_eq!(tile_halvings(0.05, 2160), 6);
+        assert_eq!(tile_halvings(0.0, 1080), 4, "never finer than the first");
+        assert_eq!(tile_halvings(0.2, 20_000), 8, "never coarser than the last");
+        for (max_blur, height) in [(0.05, 720), (0.2, 1080), (0.13, 1440)] {
+            let tile = (1u32 << tile_halvings(max_blur, height)) as f32;
+            assert!(tile >= 0.5 * max_blur * height as f32);
+        }
+    }
+
+    #[test]
+    fn a_camera_that_moves_streaks_and_one_that_jumps_does_not() {
+        let mut history = BlurHistory::default();
+        assert_eq!(see(&mut history, 0.0, 0.0, STEP), None, "the first frame");
+        let still = see(&mut history, 0.0, 0.0, STEP).unwrap();
+        assert!(
+            still
+                .iter()
+                .zip(IDENTITY)
+                .all(|(a, b)| (a - b).abs() < 1e-5)
+        );
+        // It speeds up to 100 meters per second over a few frames, as a racing game's does.
+        let mut x = 0.0;
+        for speed in [20.0, 50.0, 80.0, 100.0] {
+            x += f64::from(speed * STEP);
+            assert!(see(&mut history, x, 0.0, STEP).is_some(), "{speed}");
+        }
+        x += f64::from(100.0 * STEP);
+        assert!(see(&mut history, x, 0.0, STEP).is_some());
+        // It then appears 40 meters away, and drives on from there.
+        assert_eq!(see(&mut history, x + 40.0, 0.0, STEP), None, "a cut");
+        assert!(see(&mut history, x + 40.5, 0.0, STEP).is_some());
+        // A flick of the mouse turns it fast, and a cut turns it around in one frame.
+        let mut turn = 0.0;
+        for step in [0.05, 0.2, 0.4, 0.3] {
+            turn += step;
+            assert!(see(&mut history, x + 40.5, turn, STEP).is_some(), "{step}");
+        }
+        assert!(see(&mut history, x + 40.5, turn, STEP).is_some());
+        assert_eq!(see(&mut history, x + 40.5, turn + 1.5, STEP), None);
+        // A frame in which no time passes has no streaks, nor has the frame after a cut was told.
+        assert_eq!(see(&mut history, x + 40.6, turn + 1.5, 0.0), None);
+        assert!(see(&mut history, x + 40.7, turn + 1.5, STEP).is_some());
+        history.forget();
+        assert_eq!(see(&mut history, x + 40.8, turn + 1.5, STEP), None);
+    }
+
+    #[test]
+    fn two_cuts_in_a_row_both_draw_no_streak() {
+        let mut history = BlurHistory::default();
+        see(&mut history, 0.0, 0.0, STEP);
+        assert!(see(&mut history, 0.0, 0.0, STEP).is_some());
+        assert_eq!(see(&mut history, 40.0, 0.0, STEP), None);
+        assert_eq!(see(&mut history, 0.0, 0.0, STEP), None, "a cut back");
+        // A camera that keeps the speed that it took in one frame streaks from the next frame on.
+        assert!(see(&mut history, 0.0, 0.0, STEP).is_some());
+        assert_eq!(see(&mut history, 5.0, 0.0, STEP), None);
+        assert!(see(&mut history, 10.0, 0.0, STEP).is_some());
+    }
+
+    #[test]
+    fn the_setup_draws_each_texel_that_no_other_view_covers_once() {
+        let size = (20, 12);
+        for areas in [
+            vec![[12, 1, 7, 4]],
+            vec![[0, 0, 10, 12], [10, 0, 10, 12]],
+            vec![[0, 0, 10, 12]],
+            // Views that overlap, touch an edge and lie inside another.
+            vec![[8, 3, 6, 6], [2, 5, 9, 7], [9, 4, 2, 2], [15, 0, 5, 3]],
+        ] {
+            let mut drawn = [[0; 20]; 12];
+            let mut sorted = areas.clone();
+            for_each_uncovered(size, &mut sorted, |[x, y, width, height]| {
+                for row in &mut drawn[y as usize..(y + height) as usize] {
+                    for texel in &mut row[x as usize..(x + width) as usize] {
+                        *texel += 1;
+                    }
+                }
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+            for (y, row) in (0..).zip(&drawn) {
+                for (x, &times) in (0..).zip(row) {
+                    let covered = areas.iter().any(|&[left, top, width, height]| {
+                        (left..left + width).contains(&x) && (top..top + height).contains(&y)
+                    });
+                    assert_eq!(times, i32::from(!covered), "{x}, {y} of {areas:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_zoom_streaks_and_a_new_lens_does_not() {
+        let mut history = BlurHistory::default();
+        let mut zoom = |lens: f32| {
+            history
+                .advance(
+                    CAMERA,
+                    &projection(),
+                    [0.0; 3],
+                    [0.0, 0.0, -1.0],
+                    [lens / 2.0, lens],
+                    STEP,
+                )
+                .is_some()
+        };
+        assert!(!zoom(2.0));
+        assert!(zoom(2.1));
+        assert!(!zoom(4.0));
+        assert!(zoom(3.9));
+        assert!(!zoom(2.0));
+    }
+
+    #[test]
+    fn a_new_shape_of_the_canvas_and_another_camera_close_by_draw_no_streak() {
+        let mut history = BlurHistory::default();
+        let mut see = |camera: Handle, x: f64, aspect: f32| {
+            let p = perspective_reversed(1.0, aspect, 0.1, 100.0);
+            history
+                .advance(
+                    camera,
+                    &p,
+                    [x, 0.0, 0.0],
+                    [0.0, 0.0, -1.0],
+                    [p[0], p[5]],
+                    STEP,
+                )
+                .is_some()
+        };
+        assert!(!see(CAMERA, 0.0, 1.5));
+        assert!(see(CAMERA, 0.0, 1.5));
+        assert!(!see(CAMERA, 0.0, 1.4), "a narrower canvas");
+        assert!(see(CAMERA, 0.0, 1.4));
+        let other = Handle::new(CAMERA.slot() + 1, 1);
+        assert!(!see(other, 0.1, 1.4), "another camera a short step away");
+        assert!(see(other, 0.2, 1.4));
+        assert!(!see(CAMERA, 0.2, 1.4), "and back to the first");
+    }
+
+    fn frame() -> MotionBlurFrame {
+        MotionBlurFrame::new(
+            MotionBlur::default(),
+            16,
+            (1920, 1080),
+            IDENTITY,
+            Some(IDENTITY),
+            STEP,
+        )
+    }
+
+    #[test]
+    fn each_step_reads_the_drawn_corner_of_the_step_before_it() {
+        let size = ((1920, 1080), RenderScale::FULL);
+        let at = |step| block(step, size, &frame(), true);
+        assert_eq!(at(0).render, [1920.0, 1080.0, 1920.0, 1080.0]);
+        assert_eq!(at(0).limits, [54.0, 1.0, 0.0, 0.0]);
+        assert_eq!(at(0).shutter[0], 0.5);
+        // The second reduction alone reads blocks that hold two streaks.
+        assert_eq!(
+            [1, 2, 3, 4].map(|step| at(step).limits[2]),
+            [0.0, 1.0, 0.0, 0.0]
+        );
+        // The first reduction takes blocks of 8 pixels into 240 by 135 texels, and the second blocks
+        // of 4 of those into tiles of 32 pixels.
+        assert_eq!(at(1).source, [1920.0, 1080.0, 1920.0, 1080.0]);
+        assert_eq!(at(1).counts[..2], [135.0, 8.0]);
+        assert_eq!(at(2).source, [240.0, 135.0, 240.0, 135.0]);
+        assert_eq!(at(2).counts[..2], [34.0, 4.0]);
+        assert_eq!(at(3).source, [60.0, 34.0, 60.0, 34.0]);
+        assert_eq!(at(4).source, [60.0, 34.0, 60.0, 34.0]);
+        assert_eq!(at(4).counts, [1080.0, 1.0, 32.0, 8.0]);
+    }
+
+    #[test]
+    fn the_shader_lays_out_the_block_as_the_core_writes_it() {
+        let shader = include_str!("../../null3d-shaders/wgsl/motion_blur.wgsl");
+        let mut last = 0;
+        for field in [
+            "render: vec4f,",
+            "source: vec4f,",
+            "counts: vec4f,",
+            "limits: vec4f,",
+            "depth: vec4f,",
+            "reproject: mat4x4f,",
+            "shutter: vec4f,",
+        ] {
+            let at = shader.find(field).expect(field);
+            assert!(at > last, "{field} is out of order");
+            last = at;
+        }
+        assert_eq!(std::mem::size_of::<Block>(), 6 * 16 + 64);
+    }
+
+    #[test]
+    fn a_moving_camera_only_uploads_the_blocks() {
+        let ids = MotionBlurIds {
+            buffer: 1,
+            sampler: 2,
+            first_group: 3,
+        };
+        let sources = MotionBlurSources {
+            color: 10,
+            depth: 11,
+            motion: 12,
+            streaks: [13, 14, 15, 16],
+        };
+        let record = |pass: &mut MotionBlurPass, frame: MotionBlurFrame| {
+            let mut list = DrawList::with_capacity(4096);
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            pass.prepare(
+                &mut list,
+                &mut arena,
+                ((1920, 1080), RenderScale::FULL),
+                frame,
+                sources,
+                false,
+            )
+            .unwrap();
+            // The values that follow the frame's time do not end a still view's rest.
+            assert_eq!(arena.volatile().len(), STEPS);
+            null3d_gpu::drawlist::decode(list.words())
+                .map(|c| c.unwrap())
+                .map(|c| (c.op, c.operands.to_vec()))
+                .collect::<Vec<_>>()
+        };
+        for (multisampled, setup) in [
+            (true, bind_layout::EFFECT_DEPTH_MS),
+            (false, bind_layout::EFFECT),
+        ] {
+            let mut pass = MotionBlurPass::new(ids, 4, multisampled);
+            let layouts: Vec<u32> = record(&mut pass, frame())
+                .into_iter()
+                .filter(|(op, _)| *op == Op::CreateBindGroup)
+                .map(|(_, operands)| operands[1])
+                .collect();
+            let [bloom, last] = [bind_layout::BLOOM, bind_layout::DOF_COMPOSITE];
+            assert_eq!(layouts, [setup, bloom, bloom, bloom, last]);
+            let mut moved = frame();
+            moved.reproject[12] = 0.1;
+            let ops: Vec<Op> = record(&mut pass, moved)
+                .into_iter()
+                .map(|(op, _)| op)
+                .collect();
+            assert_eq!(ops, [Op::WriteBuffer]);
+        }
+    }
+}

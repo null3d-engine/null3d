@@ -219,8 +219,10 @@ test('transmission-water: ripples bend the bed that shows through the water', as
 		for (let y = Math.floor(rippled.height / 2); y < rippled.height; y++)
 			for (let x = Math.floor(rippled.width * 0.4); x < rippled.width * 0.6; x++)
 				water.push(y * rippled.width + x);
-		// The stones show through flat water as sharp shapes, which the ripples move about.
-		expect.soft(sharpness(flat, water), `${run.id}: the bed shows through`).toBeGreaterThan(1.5e-4);
+		// The stones show through flat water as sharp shapes, which the ripples move about. Their
+		// rough surface light (D-516) measures 1.31e-4 to 1.43e-4 on every path, so 1.2e-4 checks
+		// their stay sharp.
+		expect.soft(sharpness(flat, water), `${run.id}: the bed shows through`).toBeGreaterThan(1.2e-4);
 		expect
 			.soft(difference(rippled, flat, water), `${run.id}: the ripples bend the bed`)
 			.toBeGreaterThan(0.01);

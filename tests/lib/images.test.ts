@@ -6,6 +6,7 @@ import { COMPARISONS } from '../../examples/compare/comparisons.ts';
 import { DEMOS, sketchPath } from '../../examples/demos.ts';
 import { compareImages, levels, withinTolerance } from '../../packages/cli/src/compare.js';
 import { RECORD_GPUS } from '../../packages/cli/src/shader-record.js';
+import { missingVariantWarning } from '../../packages/engine/src/gpu/variants.ts';
 import { IMAGE_RUNS, IMAGE_TESTS, manifestRun } from '../image/manifest.ts';
 import { ENGINE_MODES, type EngineMode } from './engine-checks.ts';
 import {
@@ -35,6 +36,7 @@ import {
 	readPng,
 	referenceFileProblems,
 	referenceOf,
+	reportProblems,
 	runIn,
 	runWordList,
 	sharedReferenceProblems,
@@ -183,7 +185,13 @@ describe('the manifest', () => {
 		const tests = new Set(
 			IMAGE_TESTS.map((test) => ('sketch' in test ? test.sketch.split('?')[0] : '')),
 		);
-		expect(DEMOS.filter((demo) => !tests.has(`examples/${sketchPath(demo)}`))).toEqual([]);
+		const pictured = DEMOS.filter((demo) => demo.group !== 'Showcase');
+		expect(pictured.filter((demo) => !tests.has(`examples/${sketchPath(demo)}`))).toEqual([]);
+		expect(
+			DEMOS.filter(
+				(demo) => demo.group === 'Showcase' && tests.has(`examples/${sketchPath(demo)}`),
+			),
+		).toEqual([]);
 		const long = DEMOS.filter(
 			(demo) =>
 				demo.group !== 'Showcase' &&
@@ -295,9 +303,10 @@ describe('the runs of a test', () => {
 		);
 		expect(listed?.wordList).toBe('a.txt');
 		expect(run('grid-webgl2').path).not.toContain('permutations=record');
-		const demoTests = new Set(DEMOS.map((demo) => `demo-${demo.name}`));
+		const demos = DEMOS.filter((demo) => demo.group !== 'Showcase');
+		const demoTests = new Set(demos.map((demo) => `demo-${demo.name}`));
 		const demoRuns = IMAGE_RUNS.filter((r) => demoTests.has(r.test));
-		expect(new Set(demoRuns.map((r) => r.test)).size).toBe(DEMOS.length);
+		expect(new Set(demoRuns.map((r) => r.test)).size).toBe(demos.length);
 		for (const demoRun of demoRuns) {
 			expect(demoRun.wordList).toBe('examples/shader-permutations.txt');
 			expect(demoRun.path).toContain('&permutations=record&');
@@ -362,6 +371,20 @@ describe('the runs of a test', () => {
 		expect(path).not.toContain('preset=high');
 		expect(path.endsWith('&far&cloudSteps=0')).toBe(true);
 		expect(path).toContain('sketch=/sketches/s.ts%3Fx%3D1');
+	});
+
+	it('reads a SwiftShader size switch as the size of the picture it draws', () => {
+		const [sized] = imageRuns([
+			{
+				name: 'scene',
+				sketch: 'sketches/s.ts',
+				hold: 1,
+				size: [640, 360],
+				swiftShaderSwitches: ['size=320x180'],
+			},
+		]);
+		expect(runIn(sized as ImageRun, 'chromium-swiftshader').size).toEqual([320, 180]);
+		expect(runIn(sized as ImageRun, 'chrome-real-gpu').size).toEqual([640, 360]);
 	});
 
 	it('names the first mode, which every later mode on the tier must match', () => {
@@ -1248,6 +1271,18 @@ describe("judging a run's result", () => {
 		expect(imageProblems(run('boxes-webgpu-pipelined'), result, REAL, undefined, dirs)).toEqual([]);
 	});
 
+	it('fails a picture that lacks a draw, and saves no candidate of it', () => {
+		const lostDraws = [missingVariantWarning('a material', 0x124, false)];
+		const result = resultOf(image([10, 20, 30]), { ...engineFacts('webgpu'), lostDraws });
+		const judged = () =>
+			imageProblems(run('boxes-webgpu-pipelined'), result, REAL, undefined, dirs);
+		expect(judged()).toEqual([expect.stringContaining('0x00000124')]);
+		expect(existsSync(dirs.candidates)).toBe(false);
+		result.lostDraws = undefined;
+		judged();
+		expect(existsSync(dirs.candidates)).toBe(true);
+	});
+
 	it('fails another tier, thread mode or hold time, GPU errors, and wrong values', () => {
 		referenceOfBoxes();
 		const lowLatency = ENGINE_MODES[1];
@@ -1272,6 +1307,27 @@ describe("judging a run's result", () => {
 			'the page reported no thread mode',
 			'the engine did not hold at 1.5 seconds',
 		]);
+	});
+
+	it('lets a few pixels differ by one level between modes, on the tier that a test names', () => {
+		const lenient = imageRuns([{ ...(TESTS[0] as ImageTest), modeRounding: { compat: 1 } }]);
+		const judged = (tier: 'webgpu' | 'compat', ...odd: readonly number[][]) => {
+			const reported = tier === 'compat' ? 'webgpu-compat' : 'webgpu';
+			const later = image([10, 20, 30]);
+			for (const [n, rgb] of odd.entries()) later.data.set(rgb, n * 4);
+			const second = lenient.find(({ id }) => id === `boxes-${tier}-low-latency`) as ImageRun;
+			return imageProblems(
+				second,
+				resultOf(later, engineFacts(reported, ENGINE_MODES[1])),
+				REAL,
+				resultOf(image([10, 20, 30]), engineFacts(reported)),
+				dirs,
+			).filter((problem) => problem.includes('first thread mode')).length;
+		};
+		expect(judged('compat', [10, 21, 29])).toBe(0);
+		expect(judged('compat', [10, 22, 30])).toBe(1);
+		expect(judged('compat', [10, 21, 30], [10, 21, 30])).toBe(1);
+		expect(judged('webgpu', [10, 21, 30])).toBe(1);
 	});
 
 	it("fails a WebGPU device without core features, and one with them in Chrome's compatibility mode", () => {
@@ -1421,5 +1477,23 @@ describe('environmentNamed', () => {
 		expect(() => environmentNamed('production build')).toThrow(
 			'image tests run in the Playwright projects chromium-swiftshader and chrome-real-gpu, not production build',
 		);
+	});
+});
+
+describe('reportProblems', () => {
+	it('names every error of a test that expects none', () => {
+		expect(reportProblems(['E1206: a', 'E1101: b'], undefined)).toEqual(['E1206: a', 'E1101: b']);
+	});
+
+	it('lets the expected error pass and no other', () => {
+		expect(reportProblems(['E1206: lacks colors', 'E1101: b'], 'lacks colors')).toEqual([
+			'E1101: b',
+		]);
+	});
+
+	it('fails when the expected error does not come', () => {
+		expect(reportProblems([], 'lacks colors')).toEqual([
+			'the page did not report the error that its test expects: lacks colors',
+		]);
 	});
 });

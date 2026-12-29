@@ -33,11 +33,60 @@ const GLOW_RADIUS = 15;
  * about 39,000 times too faint to show.
  */
 const GLOW_FLOOR = 20;
+/** The box's top center, the camera, the sun's direction of travel and the lamp's place. */
+const BOX_TOP_POINT = [1.2, 0.6, 0.6] as const;
+const CAMERA_POSITION = [0, 2, 4] as const;
+const SUN_DIRECTION = [0, -1, 2] as const;
+const LAMP_POSITION = [-0.9, 1.2, 1] as const;
+/** The facet tilt that the engine gives a surface of roughness 1 (D-516), and its energy terms. */
+const FACET_TILT = 0.6155;
+const LOST_POWER = 0.41;
+const LOST_SLOPE = 1.41;
+const BOUNCE_TERM = 0.3847;
+const ENERGY_TERM = 0.2878;
+
+type Vec3 = readonly [number, number, number];
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const minus = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const unit = (a: Vec3): Vec3 => {
+	const length = Math.hypot(...a);
+	return [a[0] / length, a[1] / length, a[2] / length];
+};
+
 /**
- * The box's top in linear color before the tone curve: white paper under 100,000 lux at 63.4° from
- * the vertical, 100,000 × cos(63.4°) / π nits, times the exposure of EV100 15, 1 / (1.2 × 2^15).
+ * The share of a Lambert surface's direct light that a rough surface sends out, in the direction
+ * `toView` from `toLight` (D-516). It is Fujii's Oren-Nayar form with the energy term that returns
+ * light bounced between facets, and the shader's `rough_diffuse` computes it.
  */
-const BOX_TOP_LINEAR = ((100_000 * Math.cos(Math.atan(2))) / Math.PI) * (1 / (1.2 * 2 ** 15));
+function roughDiffuse(roughness: number, nDotL: number, nDotV: number, lDotV: number): number {
+	const tilt = FACET_TILT * roughness * roughness;
+	const aligned = lDotV - nDotL * nDotV;
+	const toward = aligned > 0 ? aligned / Math.max(nDotL, nDotV, 1e-3) : aligned;
+	const lostLight = nDotL * (LOST_SLOPE - LOST_POWER * nDotL);
+	const lostView = nDotV * (LOST_SLOPE - LOST_POWER * nDotV);
+	const shape =
+		(1 + tilt * (toward + BOUNCE_TERM * lostLight * lostView)) / (1 + ENERGY_TERM * tilt);
+	return shape;
+}
+
+/**
+ * The box's top in linear color before the tone curve: its luminance from the sun and the lamp,
+ * each scaled by the rough surface's share of direct light (D-516), times the exposure of EV100 15,
+ * 1 / (1.2 × 2^15). The top is white paper at roughness 1 under 100,000 lux at 63.4° from the
+ * vertical and under the 1,000,000 lumen lamp.
+ */
+const boxTopLinear = (() => {
+	const toView = unit(minus(CAMERA_POSITION, BOX_TOP_POINT));
+	const toSun = unit([-SUN_DIRECTION[0], -SUN_DIRECTION[1], -SUN_DIRECTION[2]]);
+	const toLampDelta = minus(LAMP_POSITION, BOX_TOP_POINT);
+	const distance = Math.hypot(...toLampDelta);
+	const toLamp = unit(toLampDelta);
+	const sunLuminance = (100_000 * toSun[1]) / Math.PI;
+	const lampLuminance = ((1_000_000 / (4 * Math.PI) / (distance * distance)) * toLamp[1]) / Math.PI;
+	const sunShare = roughDiffuse(1, toSun[1], toView[1], dot(toSun, toView));
+	const lampShare = roughDiffuse(1, toLamp[1], toView[1], dot(toLamp, toView));
+	return (sunLuminance * sunShare + lampLuminance * lampShare) * (1 / (1.2 * 2 ** 15));
+})();
 /**
  * How far the box's top may stray from the value its units give, out of 255: the highlight's glow
  * adds about 5 there.
@@ -112,7 +161,7 @@ for (const name of ['real-units', 'real-units-exposure'])
 				.soft(glow.value, `${run.id}: the glow at ${glow.at}`)
 				.toBeGreaterThanOrEqual(GLOW_FLOOR);
 			const top = green(image, BOX_TOP);
-			const expected = defaultCurveSrgb(BOX_TOP_LINEAR);
+			const expected = defaultCurveSrgb(boxTopLinear);
 			expect
 				.soft(Math.abs(top - expected), `${run.id}: the box's sunlit top, ${top} for ${expected}`)
 				.toBeLessThanOrEqual(BOX_TOLERANCE);

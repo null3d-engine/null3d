@@ -1,6 +1,6 @@
 # Technique review
 
-This page compares null3D's techniques with the source code of eight engines. They are three.js, Filament, Bevy, Godot, Unity's URP and HDRP, Babylon.js, PlayCanvas and Wicked Engine. The page holds the changes, prototypes and gaps that are still open, each with its reason. It also holds the reference that lasts:
+This page compares null3D's techniques with the source code of eight engines. They are three.js, Filament, Bevy, Godot, Unity's URP and HDRP, Babylon.js, PlayCanvas and Wicked Engine. The page holds the places where null3D's method differs from the best one found, the questions that have no measured answer, and the gaps, each with its reason. It also holds the reference that lasts:
 
 - the porting verdicts and the contents of the `three-compat` add-on;
 - what other engines and three.js do, by area;
@@ -17,7 +17,7 @@ The owner decides each question. The decisions and their reasons are records:
 - [D-54](decisions/D-54-addon-modules.md): add-on modules, the one on-demand loader, and CDN delivery.
 - [D-14](decisions/D-14-js-budget.md): the budget for first-use shader files, Draco's exception and the gzip columns.
 - [D-173](decisions/D-173-addon-hooks.md) and [D-418](decisions/D-418-public-hooks-and-marketplace.md): one place per feature, public API only, the foundation add-ons and the hooks.
-- [D-179](decisions/D-179-technique-rulings.md): the newer techniques, and every item that was set for after 1.0.
+- [D-179](decisions/D-179-technique-rulings.md): the newer techniques, WebXR, hair and the material models.
 - [Device sessions](devices.md#which-device-runs-a-check): real phones on BrowserStack Automate first.
 
 ## Rules
@@ -36,37 +36,36 @@ Terms on this page:
 - Texture unit: a slot through which a WebGL2 shader reads a texture. Every device gives a fragment shader at least 16.
 - Phone cost: the extra time or memory on a phone. A figure names its measurement, or says "estimate": arithmetic or judgment that a prototype must confirm.
 
-## Open changes
+## Where null3D's method falls short
 
 ### Lighting and color
 
-- The environment lookup at each material's own roughness. The lit shader maps roughness to a level of the environment cube through a table fitted to three.js r186's atlas (`lib/ibl.wgsl`). That atlas blurs each level less than its own GGX lobe. So a rough metal reflects a sharper sky than its own sun highlight. Read the cube at `lod = (n − 1) r (2 − r)`, as Filament and three.js r187 do, and delete the fitted table. Read the lighting table with one filtered read in place of 4 loads. Prototype L2 checks the change.
-- Diffuse environment light from the roughest level times π. Diffuse light comes from nine spherical harmonic coefficients. three.js r187 reads the roughest level, and Filament filters its last level extra smooth for that reason. Take the roughest level, and drop the coefficients, if L2 shows that the read costs under 1% of a GPU-bound frame.
-- The three.js pin. Move it to r187 in one change, and drop its patch of the roughness floor ([D-79](decisions/D-79-lighting-defaults.md), [D-53](decisions/D-53-technique-defaults.md) ruling 5). Release r187 changes three lighting terms: the 0.045 floor, the own-roughness lookup with no base-level offset, and diffuse light from the roughest level. Against release r186, the own-roughness lookup cannot pass the strict pixel tests. Until r187 is released, the lighting-term fits need three.js main as a second package, `three-next`, which the repository does not have.
+- The split-sum table's read. The lit shader takes 4 loads from the table and blends them itself. One filtered read does the same work.
+- Diffuse environment light from the roughest level times π. Diffuse light comes from nine spherical harmonic coefficients. three.js r187 reads the roughest level, and Filament filters its last level extra smooth for that reason. The roughest level is the better source if L2 shows that the read costs under 1% of a GPU-bound frame.
 
 ### Output and post-processing
 
-- FXAA's edge search. null3D's FXAA is the FXAA 3.11 console path, which takes two or four taps along an edge. Add an edge search with three.js's 6-step schedule, on the squeezed HDR color, for long and shallow edges. Prototype P3 must show that it costs under 0.1 ms more on the cloud phones.
+- FXAA's edge search. null3D's FXAA is the FXAA 3.11 console path, which takes two or four taps along an edge. It has no edge search, so long and shallow edges stay rough. three.js searches in 6 steps. The search is worth having if prototype P3 shows that it costs under 0.1 ms more on the cloud phones.
 - MSAA on Low. Medium and up take MSAA 4x, and Low takes FXAA. Prototype P3 decides Low: MSAA if it costs under 0.5 ms more than FXAA.
-- HDR output to the display. The engine draws SDR, and it needs an `output: 'hdr'` option on WebGPU for HDR screens. Chrome 129 and Safari 26 ship WebGPU's `rgba16float` canvas with extended tone mapping. No browser ships an HDR WebGL2 canvas (S-08).
+- HDR output to the display. The engine draws SDR, and has no option for HDR screens. Chrome 129 and Safari 26 ship WebGPU's `rgba16float` canvas with extended tone mapping. No browser ships an HDR WebGL2 canvas (S-08).
 
 ### Shadows and ambient occlusion
 
-- AO's method. AO runs three.js's GTAO horizon search and Poisson denoise at a fraction of the render size (`ao.wgsl`). The lit pass reads it with a depth-weighted read of 4 texels. The bitmask variant of GTAO removes the dark halos behind thin objects. At the same slices and steps it costs no more than the horizon search. That holds on both GPU paths, at half and at quarter size. Filament's fragment form needs no storage texture ([D-280](decisions/D-280-bitmask-ambient-occlusion.md)). The engine change that replaces the search is not built. Two changes remain:
-  - Filament's separable bilateral denoise.
+- AO's method. AO runs three.js's GTAO horizon search at a fraction of the render size, then a denoise over 5 x 5 texels with the weights of three.js's Poisson denoise (`ao.wgsl`). The lit pass reads it with a depth-weighted read of 4 texels. The bitmask variant of GTAO removes the dark halos behind thin objects. At the same slices and steps it costs no more than the horizon search. That was measured on a Mac, on both GPU paths, at half and at quarter size. Filament's fragment form needs no storage texture ([D-280](decisions/D-280-bitmask-ambient-occlusion.md)). The engine has neither the bitmask nor Filament's two cheaper steps:
+  - A separable bilateral denoise.
   - A plain bilinear upsample. Filament measured its depth-aware upsample at about 2 ms on a Pixel 4 (S-03).
-- AO on phones. AO stays off on Low and Medium until prototype S3 meets its pass rules ([D-53](decisions/D-53-technique-defaults.md) ruling 14). Filament measured 7.5 to 14.4 ms for AO at half size on a Pixel 7 Pro (S-03).
+- AO on phones. AO is off on Low and Medium, because no run shows that prototype S3 meets its pass rules ([D-53](decisions/D-53-technique-defaults.md) ruling 14). Filament measured 7.5 to 14.4 ms for AO at half size on a Pixel 7 Pro (S-03).
 
 ### Shader files
 
-- The outline mask builds into every start file (`crates/null3d-shaders/shaders.toml`). It needs a first-use table, as AO, morph targets and GPU occlusion culling have, so that pages without outlines skip its builds ([D-56](decisions/D-56-first-use-shader-files.md)).
-- `bench:startup` on BrowserStack's Galaxy S25 and Pixel 9. Phones parse the start file on the drawing thread before the first frame. The run decides whether the `standard_maps` builds split by a second fixed bit.
+- The outline mask builds into every start file (`crates/null3d-shaders/shaders.toml`). It has no first-use table, as AO, morph targets and GPU occlusion culling have, so pages without outlines carry its builds too ([D-56](decisions/D-56-first-use-shader-files.md)).
+- The start file's parse on phones. Phones parse it on the drawing thread before the first frame. No run of `bench:startup` on BrowserStack's Galaxy S25 and Pixel 9 shows whether a second fixed bit that splits the `standard_maps` builds pays.
 
 ### Animation
 
-- The default fade. Inertial transitions are built, and a sketch opts in with `transition: 'inertial'` ([D-165](decisions/D-165-inertial-transitions.md)). They become the default for switching what a layer plays in new scenes if prototype A4 passes. The owner then picks the default by eye ([D-53](decisions/D-53-technique-defaults.md) ruling 18). Ports keep three.js's cross-fade.
-- Baked joint textures for crowds. Crowds share instanced draws that read each frame's joint texture, and no baked path exists. A crowd that plays baked clips takes baked joint textures, not vertex animation textures. A 2-second clip of the Knight's 51 joints at 30 fps is 147 KB, against about 4.75 MB of baked vertices.
-- Large morph deltas. Half-float deltas round a delta of several meters, so the asset tool needs to warn on such deltas ([D-51](decisions/D-51-morph-targets.md)).
+- The default fade. Inertial transitions are built, and a sketch opts in with `transition: 'inertial'` ([D-165](decisions/D-165-inertial-transitions.md)). The default is a cross-fade. Prototype A4 compares the two, and only the owner changes the default, by eye ([D-53](decisions/D-53-technique-defaults.md) ruling 18). Ports keep three.js's cross-fade.
+- Baked joint textures for crowds. Crowds share instanced draws that read each frame's joint texture, and no baked path exists. Baked joint textures are far smaller than vertex animation textures. A 2-second clip of the Knight's 51 joints at 30 fps is 147 KB, against about 4.75 MB of baked vertices.
+- Large morph deltas. Half-float deltas round a delta of several meters, and the asset tool does not warn about it ([D-51](decisions/D-51-morph-targets.md)).
 
 ## Porting verdicts
 
@@ -123,9 +122,9 @@ The extension points it uses are public, so other add-ons can use them too:
 
 ### Lighting, materials and environment light
 
-- null3D's base BRDF is the most complete in the sources read. It has exact correlated Smith, energy compensation, and a (1 − F) diffuse weight that Filament still lists as a to-do. three.js r187 and Filament floor roughness at 0.045, as null3D does.
-- three.js r186's environment atlas blurs each level less than its own GGX lobe. Filament and three.js r187 read the cube at `lod = (n − 1) r (2 − r)`. r187 adds no offset for the base level's own blur ([three.js PR #34645](https://github.com/mrdoob/three.js/pull/34645)).
-- r187's EON rough diffuse (`diffuseRoughness`) is Lambert at its default of 0, so default materials still compare strictly.
+- null3D's highlight model is the most complete in the sources read. It has exact correlated Smith, energy compensation, and a (1 − F) diffuse weight that Filament still lists as a to-do. three.js r187 and Filament floor roughness at 0.045, as null3D does. For diffuse light null3D uses a rough model that keeps its energy ([D-516](decisions/D-516-surface-light.md)), as Call of Duty: WWII and OpenPBR do.
+- three.js r186's environment atlas blurs each level less than its own GGX lobe. Filament, three.js r187 and null3D read the cube at `lod = (n − 1) r (2 − r)`. r187 adds no offset for the base level's own blur ([three.js PR #34645](https://github.com/mrdoob/three.js/pull/34645)).
+- r187's EON rough diffuse (`diffuseRoughness`) is Lambert at its default of 0. null3D takes the diffuse roughness from `roughness`, so matte materials differ.
 - null3D keeps three.js's falloff formulas. No engine derives a light's range from its intensity.
 - Cone occlusion from GTAO's bent normal needs a bent normal, which the bitmask variant does not give. null3D uses Lagarde's specular occlusion with horizon fading.
 - Filament and Wicked Engine write prefiltered maps as `R11F_G11F_B10F`. Bevy ships its maps as `rgb9e5` KTX2 files with Zstandard (S-25), as null3D's asset tool does ([D-19](decisions/D-19-environment-maps.md)).
@@ -136,7 +135,7 @@ The extension points it uses are public, so other add-ons can use them too:
 - Color above 65,504, the largest 16-bit float, becomes infinity or NaN on SwiftShader. Chrome on Android draws WebGPU through Vulkan, which may do the same. The tone curves then draw black, and bloom vanishes.
 - The GGX peak is 1 / (π r⁴). At a roughness floor of 0.0525 it is about 42,000 times the light's irradiance, and a floor of 0.045 raises it about 1.85 times.
 - Exposure in the lights keeps real-unit scenes in range: a 100,000 lux sun at EV100 15 stores values near 1. Scenes at exposure 1, as most ports are, still need the color limit.
-- URP limits bloom's input at 65,472. Filament limits or compresses bright texels of HDR files on upload. A Karis average damps bright pixels, but it does not stop infinity.
+- URP limits bloom's input at 65,472. Filament limits or compresses bright texels of HDR files on upload. A weight that falls with brightness damps bright pixels, but it does not stop infinity.
 - Bevy found that the largest 32-bit float as a WGSL literal breaks Chrome.
 
 ### Output and post-processing
@@ -155,7 +154,7 @@ The extension points it uses are public, so other add-ons can use them too:
 
 - null3D picks a cascade by distance from the camera. Every other engine read picks by view depth, which moves when the camera turns ([D-16](decisions/D-16-moving-casters-and-bias.md)).
 - Godot caps shadow redraws at 512 passes per frame. null3D caps shadow tile redraws at 12 tiles per frame ([D-61](decisions/D-61-shadow-tile-redraws.md)).
-- Filament has no PCSS or DPCF filters of its own. Godot 4 has contact shadows in Forward+. null3D has no PCSS before 1.0.
+- Filament has no PCSS or DPCF filters of its own. Godot 4 has contact shadows in Forward+. null3D has PCSS for the sun ([D-508](decisions/D-508-soft-sun-shadows.md)).
 - Bevy's bitmask AO does not run in browsers: it needs 5 storage textures per stage, where WebGPU gives 4. It has 6 sectors, not 32.
 - three.js's `LightProbeGrid` adds to the environment's light. null3D's grid replaces the environment's diffuse light by default.
 
@@ -196,11 +195,11 @@ On WebGL2 the lit shader's fragment stage reads at most 16 textures. The unit te
 
 ## Prototypes
 
-IDs: L lighting, S shadows and AO, P post, G geometry, A animation and assets, X gaps. "Cloud" means BrowserStack Automate. Each prototype below is still open.
+IDs: L lighting, S shadows and AO, P post, G geometry, A animation and assets, X gaps. "Cloud" means BrowserStack Automate. Each row names a question with no measured answer, and the test that answers it.
 
 | ID | Experiment | Devices | What it decides, and the pass rule |
 | --- | --- | --- | --- |
-| L2 | Own-roughness lookup against the fitted table on the sphere grid; the strict lighting fit against three.js main as `three-next`; the roughest level against spherical harmonics | Mac; iPad, cloud Pixel 9 and S25 for cost | Delete the fitted table. Drop the coefficients if the roughest level costs under 1% |
+| L2 | The roughest level of the environment map against spherical harmonics, for diffuse light | Mac; iPad, cloud Pixel 9 and S25 for cost | The source of diffuse environment light. The roughest level wins if it costs under 1% |
 | L3 | Specular shimmer: the tool's bake against the shader's kernel, and bake plus kernel; the kernel's GPU time | iPad, cloud Pixel 9 and S25 | The kernel's settings ([D-101](decisions/D-101-roughness-bake.md)). Pass: shimmer halved for under 1% of GPU time |
 | L4 | WebGL2 clustered-light listing time and texture reads | Cloud Pixel 9 and S25, WebGL2 forced | Depth binning if listing passes 0.3 ms. It runs before any redesign of the light clusters |
 | L5 | Half precision with the half math written as vectors; repeat the shadow test that failed at 0.508% on the S24+. Low priority | Cloud Pixel 9 | Whether [D-09](decisions/D-09-half-precision.md) changes |
@@ -226,23 +225,22 @@ GPU occlusion culling is on at High and Ultra on desktops, and off on phones and
 
 Rank is the value to users per unit of effort, among every gap that the comparison found. The ranks that the table leaves out belong to gaps that the engine fills. Effort is S, M or L.
 
-| Rank | Gap | Who ships it | Effort | Where |
+| Rank | Gap | Who ships it | Effort | What null3D has |
 | --- | --- | --- | --- | --- |
-| 7 | MSDF and SDF text in the scene | PlayCanvas, Godot, Babylon.js; drei's `Text` | S to M | M3; an add-on if its tools are large |
-| 8 | Physics adapter | three.js add-ons, Babylon.js, PlayCanvas, Godot | M | M3 add-on, `@null3d/rapier` ([D-53](decisions/D-53-technique-defaults.md) ruling 7) |
-| 9 | GLSL-to-WGSL port command | three.js's transpiler | S to M | M3, command line only. naga cannot read GLSL ES (S-33) |
-| 15 | IK (two-bone, aim, CCD) | Godot, Babylon.js, a three.js add-on | S to M | M3; an add-on if large |
-| 18 | `KHR_materials_variants` | Babylon.js, PlayCanvas | M | M3. The loader refuses such a file with E1417 |
-| 19 | Root motion | Godot, Babylon.js | M | M3 |
-| 20 | Shape casts and closest-point queries | three-mesh-bvh | M | M3, with physics |
-| 26 | Motion blur | Most engines | M | M3 ([D-132](decisions/D-132-showcase-look-and-features.md)) |
-| 30 | WebXR | Babylon.js, PlayCanvas, three.js | L | After 1.0, as its own milestone ([D-179](decisions/D-179-technique-rulings.md) ruling 28). XR needs the thread mode that draws on the main thread, so that mode stays working |
+| 7 | MSDF and SDF text in the scene | PlayCanvas, Godot, Babylon.js; drei's `Text` | S to M | HTML labels, a text texture, or a text mesh in glTF. It suits an add-on if its tools are large |
+| 8 | Physics adapter | three.js add-ons, Babylon.js, PlayCanvas, Godot | M | No adapter. A sketch runs a physics library in its worker. [D-53](decisions/D-53-technique-defaults.md) ruling 7 makes it an add-on |
+| 9 | GLSL-to-WGSL port command | three.js's transpiler | S to M | The porting skill's advice. naga cannot read GLSL ES (S-33), so it suits the command line only |
+| 15 | IK (two-bone, aim, CCD) | Godot, Babylon.js, a three.js add-on | S to M | Joint overrides and look-at ([D-139](decisions/D-139-joint-overrides.md)). No limb solver |
+| 18 | `KHR_materials_variants` | Babylon.js, PlayCanvas | M | The loader refuses such a file with E1417 |
+| 19 | Root motion | Godot, Babylon.js | M | None. A sketch moves the object itself |
+| 20 | Shape casts and closest-point queries | three-mesh-bvh | M | Raycasts and overlap queries. A physics library has the rest |
+| 30 | WebXR | Babylon.js, PlayCanvas, three.js | L | None ([D-179](decisions/D-179-technique-rulings.md) ruling 28). XR needs the thread mode that draws on the main thread, so that mode stays working |
 
 Global illumination is the leak-free probe volume on the light probe grid ([D-179](decisions/D-179-technique-rulings.md) ruling 12, [D-146](decisions/D-146-light-probe-grid.md)). Each probe holds a validity mask and how much sky it sees, which the shader multiplies by the live environment's light. The volume runs on phones and WebGL2.
 
 The water add-on has river and lake water ([D-257](decisions/D-257-water-addon.md)), and an FFT ocean of three wave bands ([D-179](decisions/D-179-technique-rulings.md) ruling 19).
 
-Navigation meshes, CSG, trails and exporters block no user segment in 1.0.
+Navigation meshes, CSG, trails and exporters block no user segment.
 
 ## Techniques three.js lacks
 
@@ -254,10 +252,10 @@ three.js has basic versions of most screen effects, so a basic version does not 
 
 | three.js feature | Where | What it does and lacks | null3D's answer |
 | --- | --- | --- | --- |
-| `SSGINode` | r187 branch, display nodes | Bounce light from what is on screen, with visibility bitmasks. Needs TRAA or a denoiser, and loses all light whose source is off screen | Screen-space bounce light at half size on High and above, and on Medium on WebGL2 ([D-284](decisions/D-284-screen-space-bounce-light.md)); the probe volume of D-179 ruling 12 gives bounce light from off screen |
+| `SSGINode` | r187 branch, display nodes | Bounce light from what is on screen, with visibility bitmasks. Needs TRAA or a denoiser, and loses all light whose source is off screen | Screen-space bounce light at half size on High and above, and on Medium on WebGL2 ([D-284](decisions/D-284-screen-space-bounce-light.md)); the probe volume of D-179 ruling 12 gives bounce light from off screen, for the environment's light only |
 | `VXGINode` | Example only, WebGPU only | Voxel cone tracing in one 64³ volume, diffuse only | No equivalent; too heavy for phones |
 | `LightProbeGrid` | Add-on, WebGPU and WebGL | A baked L2 probe grid with several bounces. No validity mask, no sky term, so light leaks through walls | The L1 probe grid ([D-146](decisions/D-146-light-probe-grid.md)), with a validity mask and a sky term per probe |
-| `TAAUNode` | r187 branch, display nodes | A temporal upscaler: Halton jitter, variance clipping, a hand-tuned lock. Needs MSAA off | No equivalent: the temporal resolve does not ship, so the upscaler is dropped ([D-206](decisions/D-206-temporal-resolve.md); D-179 rulings 16 and 24) |
+| `TAAUNode` | r187 branch, display nodes | A temporal upscaler: Halton jitter, variance clipping, a hand-tuned lock. Needs MSAA off | No equivalent: no preset turns on the temporal resolve, so the upscaler is dropped ([D-206](decisions/D-206-temporal-resolve.md); D-179 rulings 16 and 24) |
 | `TRAANode`, `FSR1Node` | Display nodes | Temporal anti-aliasing; FSR 1's spatial upscale and RCAS sharpening | MSAA from Medium up; below render scale 1, the two-step output with GSR 1 ([D-167](decisions/D-167-two-step-output.md)) |
 | `SSRNode` | Display nodes | Reflections from what is on screen, with a denoiser example | Screen-space reflections ([D-134](decisions/D-134-screen-space-reflections.md)) |
 | `OITPassNode` | Display nodes | Weighted blended transparency, for plain blended materials only | The `weighted` blending ([D-150](decisions/D-150-weighted-blended-transparency.md)) |
@@ -265,7 +263,7 @@ three.js has basic versions of most screen effects, so a basic version does not 
 | `ClusteredLighting` | Add-on, WebGPU only | Clustered point lights, built with compute. No shadows, no spot lights | Clustered point and spot lights with shadows on both GPU paths |
 | `SunLight`, `SunShadowNode` | Add-on, r186 | Two shadow cascades fitted to the view, in one atlas | Native cascades, with a blend between them |
 | `GaussianSplat` | Add-on, r186 | Splats with a GPU counting sort and spherical harmonics up to degree 3. No detail levels, no streaming; on WebGL2 it sorts on the main thread | The splats add-on, `@null3d/splats`, with detail levels, streaming, a budget and depth mixing |
-| `webgpu_compute_rasterizer` | Example only | A software rasterizer in compute with a visibility buffer, for over a billion triangles | Waits for 64-bit atomics in browsers (D-179 ruling 27) |
+| `webgpu_compute_rasterizer` | Example only | A software rasterizer in compute with a visibility buffer, for over a billion triangles | Not built. Chrome has the 64-bit atomics as an optional feature, and other browsers do not (D-179 ruling 27) |
 
 three.js lacks:
 
@@ -295,7 +293,7 @@ null3D has these in its core, and three.js does not: GPU and CPU occlusion culli
 | Feature | Chrome | Firefox | Safari |
 | --- | --- | --- | --- |
 | WebGPU | Desktop since 113, Android 12 and up since 121 | Windows since 141, Apple silicon since 145; Android behind a flag | 26 and up, on every Apple platform |
-| Subgroups | 134 | No | No |
+| Subgroups | 134 | No | 27.3 |
 | `shader-f16` | 120 desktop, 121 Android | No | 26 |
 | Compatibility mode (OpenGL ES 3.1) | 146 | No | No |
 | Immediates | 149 and 150 | No | No |
@@ -305,23 +303,23 @@ null3D has these in its core, and three.js does not: GPU and CPU occlusion culli
 | WebNN | Origin trial | No | No |
 | WebXR with WebGPU | Behind a flag | No | visionOS since 26.2 |
 
-So subgroups can only be an optional speed-up, because iPhones lack them. Anything that needs ray tracing, bindless resources or 64-bit atomics stays off phones.
+So subgroups can only be an optional speed-up, because Firefox and older iPhones lack them. Anything that needs ray tracing, bindless resources or 64-bit atomics stays off phones.
 
-### Planned techniques
+### Newer techniques
 
-A phone cost is a published figure unless it says "estimate".
+null3D has none of the techniques in this section. A phone cost is a published figure unless it says "estimate".
 
-| Technique | Why | Phone cost | Where |
+| Technique | Why | Phone cost | Where it fits |
 | --- | --- | --- | --- |
 | A bake on WebGPU compute: a progressive path tracer | No complete version in the three.js world | Seconds to a minute; desktop first | Core, beside the ray-cast bake of [D-146](decisions/D-146-light-probe-grid.md), with the reflection probes' capture |
 | Smoke lit from six baked directions; ribbons | Cheap on phones | Very small (estimate) | The particles add-on, with no ruling yet. Collision with the depth buffer is out, because the add-on has no simulation pass ([D-131](decisions/D-131-particles.md)) |
 | Per-pixel linked lists on desktops | Exact order where layers overlap, past what moment transparency gives | Not measured | [D-150](decisions/D-150-weighted-blended-transparency.md) rejected them as the method for every path, because compatibility mode and WebGL2 lack fragment storage and atomics. A desktop tier has no ruling yet |
 
-After 1.0 come OpenPBR, once glTF and MaterialX carry it, and distance-field shadows, behind a hook that lets an add-on own the shadow term. Hair comes as a content pack, and WebXR as its own milestone ([D-179](decisions/D-179-technique-rulings.md) rulings 20 and 28).
+Four more have a ruling on where they fit. OpenPBR depends on support in both glTF and MaterialX. Distance-field shadows need a hook that lets an add-on own the shadow term. Hair fits a content pack, and WebXR stands apart from the rest ([D-179](decisions/D-179-technique-rulings.md) rulings 20 and 28).
 
-Not planned: many lights at a fixed cost, and a temporal upscaler that keeps MSAA. Both need a temporal resolve, which the engine does not ship ([D-206](decisions/D-206-temporal-resolve.md)). Cached shadow pages are not a separate item, because shadow tiles redraw only what moved.
+Two depend on a temporal resolve: many lights at a fixed cost, and a temporal upscaler that keeps MSAA. The engine has the resolve as an option (`taa: true`), and no preset turns it on ([D-206](decisions/D-206-temporal-resolve.md)). Cached shadow pages are not a separate item, because shadow tiles redraw only what moved.
 
-Watch list, with no work planned:
+The watch list holds methods with no phone figure, or with needs that browsers do not meet. [What a native build can add](aaa-rendering.md#what-a-native-build-can-add) says which of them have hardware on phones, and which have a form in shaders:
 
 - 3D radiance cascades and surfel lighting: the papers give no phone figures.
 - Stochastic light sampling per pixel (ReSTIR, Unreal's MegaLights) and Bevy's Solari: they need ray queries.
@@ -335,7 +333,7 @@ Watch list, with no work planned:
 - Many lights: [HypeHype's stochastic tile lighting, Advances 2025](https://www.advances.realtimerendering.com/s2025/content/s2025_stb_lighting_v1.1_notes.pdf), [Arm on MegaLights](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/lighting-at-scale-bringing-hundreds-of-dynamic-lights-to-mobile-with-unreal-megalights).
 - Upscaling: [Snapdragon GSR 2](https://www.qualcomm.com/developer/blog/2024/10/introducing-snapdragon-game-super-resolution-2), [@pmndrs/upscaler](https://github.com/pmndrs/upscaler).
 - Splats: [Spark 2.0](https://www.worldlabs.ai/blog/spark-2.0), [PlayCanvas splat streaming](https://developer.playcanvas.com/user-manual/gaussian-splatting/building/lod-streaming/), [Babylon.js 9 splats](https://radiancefields.com/babylon.js-v9.0-3dgs-gets-shadows-sogs-and-triangle-splatting-support-announced).
-- Materials: [glints, Deliot and Belcour 2023](https://diglib.eg.org/items/d3e19c8a-e9e3-424b-be75-8b984153b39b/full), [OpenPBR](https://arxiv.org/abs/2512.23696).
+- Materials: [glints, Deliot and Belcour 2023](https://arxiv.org/pdf/2306.05051), [OpenPBR](https://arxiv.org/abs/2512.23696).
 - Effects: [takram's volumetric clouds](https://cdn.jsdelivr.net/npm/@takram/three-clouds@0.7.4/README.md), [frostbitten hair on WebGPU](https://github.com/Scthe/frostbitten-hair-webgpu), [six-way lit smoke](https://unity.com/blog/engine-platform/realistic-smoke-with-6-way-lighting-in-vfx-graph), [Ghost of Tsushima's grass](https://gdcvault.com/play/1027214/Advanced-Graphics-Summit-Procedural-Grass), [Unity's FFT water](https://unity.com/blog/engine-platform/new-hdrp-water-system-in-2022-lts-and-2023-1).
 - Browsers: [gpuweb implementation status](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status), [MDN GPUSupportedFeatures data](https://github.com/mdn/browser-compat-data/blob/main/api/GPUSupportedFeatures.json), [web3dsurvey](https://web3dsurvey.com/webgpu), [New in WebGPU 146](https://developer.chrome.com/blog/new-in-webgpu-146), [New in WebGPU 149 and 150](https://developer.chrome.com/blog/new-in-webgpu-149-150), [the bindless proposal](https://github.com/gpuweb/gpuweb/blob/main/proposals/bindless.md), [the 64-bit atomics proposal](https://github.com/gpuweb/gpuweb/blob/main/proposals/atomic-64-min-max.md).
 - Other engines: [Babylon.js 9.0](https://blogs.windows.com/windowsdeveloper/2026/03/26/announcing-babylon-js-9-0/), [PlayCanvas releases](https://github.com/playcanvas/engine/releases), [Needle Engine features](https://engine.needle.tools/docs/explanation/core-concepts/features-overview).

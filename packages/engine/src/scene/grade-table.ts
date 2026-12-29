@@ -30,6 +30,10 @@ export class GradeTable {
 		} else {
 			this.textures.setData(this.texture, texels, 'post.set');
 		}
-		return this.texture.handle;
+		const { texture, textures } = this;
+		// The texels stay in memory for a loss of the GPU: a table is small, and a new bake would
+		// leave the first frames after the loss without their grade.
+		textures.remakesWith(texture, () => textures.setData(texture, texels, 'post.set'));
+		return texture.handle;
 	}
 }

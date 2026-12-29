@@ -335,11 +335,19 @@ struct TextureSlot {
     /// The largest mip levels that a progressive first map leaves out until its full chain swaps
     /// in. The memory budget does not drop or restore them.
     held_back: u32,
-    /// True when the page can load the texture's texels again, at any level, as it can a file's.
-    /// Only such a texture drops levels, so every level it drops can come back.
+    /// True when the page can load the texture's texels again, as it can a file's.
     reloadable: bool,
-    /// True while the texture waits to move to a smaller array in the next recorded frame.
+    /// True when a load again takes every level, as a light map's does, whose levels differ in
+    /// what they hold. The memory budget drops no level of such a texture.
+    whole: bool,
+    /// True once a load again failed for good. The budget then leaves the texture as it is, and the
+    /// next loss of the GPU asks for its texels once more.
+    failed: bool,
+    /// True while the texture waits to move to another array in the next recorded frame.
     moving: bool,
+    /// True once a shader reads the texture as a texture array, which names the layer itself. The
+    /// texture then takes an array of its own, at every size.
+    alone: bool,
     /// The dropped levels that a load of the texels again asks for, while one waits for the page.
     reload: Option<u32>,
     /// The hidden texture that takes the texels of a load again, and which the texture swaps with
@@ -375,6 +383,16 @@ struct TextureSlot {
 }
 
 impl TextureSlot {
+    /// True until the texture's first map is up, for which its hidden texture waits. A texture that
+    /// was up and lost its texels with the GPU has none to wait for: its hidden texture brings them.
+    fn first_map_due(&self) -> bool {
+        match self.state {
+            State::Uploaded { .. } => false,
+            State::Queued { .. } => true,
+            State::Empty => self.uploaded_in == 0,
+        }
+    }
+
     /// A texture of `width` x `height` texels with none of its texels yet.
     fn new(sampler: u32, mipmaps: bool, levels: u32, width: u32, height: u32) -> Self {
         Self {
@@ -389,7 +407,10 @@ impl TextureSlot {
             dropped: 0,
             held_back: 0,
             reloadable: false,
+            whole: false,
+            failed: false,
             moving: false,
+            alone: false,
             reload: None,
             incoming: Handle::NONE,
             owner: Handle::NONE,
@@ -458,6 +479,8 @@ struct ArrayKey {
     depth: u32,
     /// How shaders see the texture. A 3D or a cube texture has a texture of its own.
     kind: Kind,
+    /// True for the array of one texture that shaders read as a texture array, from its first layer.
+    alone: bool,
 }
 
 /// Where a band of texels starts: a row of blocks of one layer of one mip level.
@@ -480,9 +503,13 @@ impl ArrayKey {
     }
 
     /// True when textures share the array. A texture of several layers, of a format that takes
-    /// writes only, of three dimensions or of a cube's faces has an array of its own.
+    /// writes only, of three dimensions or of a cube's faces, and one that shaders read as a
+    /// texture array, has an array of its own.
     fn shared(&self) -> bool {
-        self.depth == 1 && !format::writes_only(self.format) && self.kind == Kind::Layers
+        self.depth == 1
+            && !self.alone
+            && !format::writes_only(self.format)
+            && self.kind == Kind::Layers
     }
 
     /// The view dimension that bind groups see the GPU texture as.
@@ -768,8 +795,8 @@ struct GroupSlot {
     created: bool,
 }
 
-/// A texture that moves to the array of its size one mip level smaller, which takes every level
-/// of its layers but the largest.
+/// A texture that moves to another array: the one of its size one mip level smaller, which takes
+/// every level of its layers but the largest, or one of its own, which takes every level.
 #[derive(Clone, Copy, Debug)]
 struct Move {
     texture: Handle,
@@ -778,6 +805,8 @@ struct Move {
     /// The array and first layer that the texture takes.
     to: (u32, u32),
     layers: u32,
+    /// The largest level that the texture takes along.
+    level: u32,
 }
 
 /// Every texture, the arrays that hold them, their samplers and bind groups, and their uploads.
@@ -829,6 +858,9 @@ pub struct TextureStore {
     /// True while hidden full chains wait for the engine's first frame: the frame draws every
     /// reduced first map, and the full chains upload after it.
     hold_full_chains: bool,
+    /// True while only load-only frames upload, so the store knows what the GPU holds however many
+    /// other frames record lists that never draw.
+    apart: bool,
     max_anisotropy: u32,
     /// True when a map became ready or stopped drawing since the last check.
     layers_changed: bool,
@@ -867,6 +899,7 @@ impl TextureStore {
             unbudgeted: false,
             keep_copies: false,
             hold_full_chains: false,
+            apart: false,
             max_anisotropy: DEFAULT_MAX_ANISOTROPY,
             layers_changed: false,
             stats: UploadStats::default(),
@@ -923,7 +956,7 @@ impl TextureStore {
 
     /// Creates a texture with no texels yet, in a free layer of an array of its key.
     pub fn create(&mut self, desc: TextureDesc) -> Result<Handle, TextureError> {
-        self.create_in(desc, Kind::Layers)
+        self.create_in(desc, Kind::Layers, false, Handle::NONE)
     }
 
     /// Creates a 3D texture of `width` x `height` x `depth` texels in `format::RGBA8_UNORM` or
@@ -952,7 +985,7 @@ impl TextureStore {
             levels: 1,
             sampling: Sampling::default(),
         };
-        self.create_in(desc, Kind::Volume)
+        self.create_in(desc, Kind::Volume, false, Handle::NONE)
     }
 
     /// Creates a cube texture with faces of `size` x `size` texels in `format::RGB9E5_UFLOAT` or
@@ -983,7 +1016,7 @@ impl TextureStore {
             levels,
             sampling: Sampling::default(),
         };
-        self.create_in(desc, Kind::Cube)
+        self.create_in(desc, Kind::Cube, false, Handle::NONE)
     }
 
     /// Creates a texture that shows the target of view `view`: `width` x `height` texels of a
@@ -1013,7 +1046,7 @@ impl TextureStore {
         };
         // The groups that bind the target bind the white texel until the graph makes it.
         self.placeholder()?;
-        let texture = self.create_in(desc, Kind::Pass)?;
+        let texture = self.create_in(desc, Kind::Pass, false, Handle::NONE)?;
         let array = self.slot(texture)?.array;
         self.arrays[array as usize].pass = Some((view, None));
         self.arrays[array as usize].capacity = 1;
@@ -1071,8 +1104,15 @@ impl TextureStore {
         }
     }
 
-    /// Creates a texture of `desc` that shaders see as `kind`.
-    fn create_in(&mut self, desc: TextureDesc, kind: Kind) -> Result<Handle, TextureError> {
+    /// Creates a texture of `desc` that shaders see as `kind`. With an `owner`, it is the hidden
+    /// texture that takes the owner's texels of a load again.
+    fn create_in(
+        &mut self,
+        desc: TextureDesc,
+        kind: Kind,
+        alone: bool,
+        owner: Handle,
+    ) -> Result<Handle, TextureError> {
         self.check_size(desc.format, desc.width, desc.height)?;
         let sampling = desc.sampling;
         let known = |code: u32, last: u32| code <= last;
@@ -1109,6 +1149,7 @@ impl TextureStore {
         let mut slot =
             TextureSlot::new(sampler, desc.mipmaps, desc.levels, desc.width, desc.height);
         slot.seen = self.recorded;
+        slot.alone = alone;
         let key = ArrayKey {
             width: desc.width,
             height: desc.height,
@@ -1116,8 +1157,20 @@ impl TextureStore {
             mips: slot.mips(desc.width, desc.height),
             depth: desc.depth,
             kind,
+            alone,
         };
-        self.settle(&mut slot, key)?;
+        // Where a lost GPU emptied the owner's layer, its texels come back into that same layer.
+        let empty = self
+            .slot(owner)
+            .ok()
+            .filter(|owner| owner.state == State::Empty && !owner.moving)
+            .map(|owner| (owner.array, owner.layer))
+            .filter(|&(array, _)| self.arrays[array as usize].key == key);
+        match empty {
+            Some(place) => self.seat(&mut slot, key.kind, place),
+            None => self.settle(&mut slot, key)?,
+        }
+        slot.owner = owner;
         let index = handle.slot() as usize;
         if self.textures.len() <= index {
             self.textures.resize(index + 1, slot);
@@ -1126,21 +1179,27 @@ impl TextureStore {
         Ok(handle)
     }
 
-    /// Gives a texture a layer of an array of `key`, and the bind group of that array and its
-    /// sampler, or none for a 3D or a cube texture. A store with no room for the array refuses and
-    /// changes nothing.
+    /// Gives a texture a layer of an array of `key`, or an array of its own where shaders read it
+    /// as a texture array, and the bind group of that array and its sampler, or none for a 3D or a
+    /// cube texture. A store with no room for the array refuses and changes nothing.
     fn settle(&mut self, slot: &mut TextureSlot, key: ArrayKey) -> Result<(), TextureError> {
-        let (array, layer) = self.place(key)?;
+        let alone = slot.alone;
+        let (array, layer) = self.place(ArrayKey { alone, ..key })?;
         self.arrays[array as usize].mark(layer, true);
+        self.seat(slot, key.kind, (array, layer));
+        Ok(())
+    }
+
+    /// Gives a texture the layer at `place`, and the bind group of that array and its sampler.
+    fn seat(&mut self, slot: &mut TextureSlot, kind: Kind, (array, layer): (u32, u32)) {
         slot.array = array;
         slot.layer = layer;
         slot.on_gpu = false;
-        slot.group = if !matches!(key.kind, Kind::Layers | Kind::Pass) {
+        slot.group = if !matches!(kind, Kind::Layers | Kind::Pass) {
             NO_GROUP
         } else {
             self.group_for(array, slot.sampler)
         };
-        Ok(())
     }
 
     /// Checks that the store can make `count` more arrays. Every array keeps its ids for good.
@@ -1496,6 +1555,12 @@ impl TextureStore {
         Ok(matches!(self.slot(texture)?.state, State::Queued { .. }))
     }
 
+    /// True while a texture has no texels, on the GPU or waiting to go there, as after the loss of
+    /// a GPU that held the only copy.
+    pub fn empty(&self, texture: Handle) -> Result<bool, TextureError> {
+        Ok(matches!(self.slot(texture)?.state, State::Empty))
+    }
+
     /// Readies a texture for new texels of `width` x `height`, and returns true when it moved to an
     /// array of that size. The page's texels give a texture its own size again, with every level:
     /// it can no longer load them again, so a load again under way stops. The texels of a load
@@ -1559,9 +1624,69 @@ impl TextureStore {
             ..key
         };
         self.settle(&mut slot, key)?;
-        self.arrays[from.array as usize].mark(from.layer, false);
+        self.vacate(&from);
         *self.slot_mut(texture)? = slot;
         self.layers_changed = true;
+        Ok(true)
+    }
+
+    /// Frees the layer that `slot` leaves, except where its hidden texture or its owner uses the same
+    /// one.
+    fn vacate(&mut self, slot: &TextureSlot) {
+        let shared = [slot.owner, slot.incoming].into_iter().any(|partner| {
+            self.slot(partner)
+                .is_ok_and(|other| (other.array, other.layer) == (slot.array, slot.layer))
+        });
+        if !shared {
+            self.arrays[slot.array as usize].mark(slot.layer, false);
+        }
+    }
+
+    /// Notes that a shader reads a texture as a texture array. Such a shader names the layer itself
+    /// and knows of one texture only, so the texture moves out of an array that it shares into one
+    /// of its own, whose first layer it is. Texels on the GPU move with a copy there, and the
+    /// texture keeps drawing. Returns true when it moved, which changes its bind group.
+    pub fn read_as_array(&mut self, texture: Handle) -> Result<bool, TextureError> {
+        let index = self.handles.resolve(texture).map_err(TextureError::Core)? as usize;
+        let mut slot = self.textures[index];
+        let from = (slot.array, slot.layer);
+        let key = self.arrays[from.0 as usize].key;
+        if !key.shared() {
+            return Ok(false);
+        }
+        let old = slot;
+        slot.alone = true;
+        let on_gpu = slot.on_gpu;
+        self.settle(&mut slot, key)?;
+        let to = (slot.array, slot.layer);
+        if slot.moving {
+            // The copy under way goes straight to the new place, and the place between is free.
+            for step in self.moves.iter_mut().filter(|step| step.texture == texture) {
+                step.to = to;
+            }
+            self.arrays[from.0 as usize].mark(from.1, false);
+        } else if let State::Uploaded { .. } = slot.state {
+            slot.on_gpu = on_gpu;
+            slot.moving = true;
+            self.arrays[from.0 as usize].leaving += key.depth;
+            self.moves.push(Move {
+                texture,
+                from,
+                to,
+                layers: key.depth,
+                level: 0,
+            });
+        } else {
+            self.vacate(&old);
+            if let State::Queued { source, .. } = slot.state {
+                slot.state = State::Queued { source, rows: 0 };
+            }
+        }
+        self.layers_changed = true;
+        self.textures[index] = slot;
+        if self.is_live(slot.incoming) {
+            self.read_as_array(slot.incoming)?;
+        }
         Ok(true)
     }
 
@@ -1797,13 +1922,14 @@ impl TextureStore {
             },
             depth: key.depth,
             kind: key.kind,
+            alone: key.alone,
         };
         let sampling = self.samplers[slot.sampler as usize].sampling;
         // The hidden texture and the reduced one may each need a new array.
         self.check_room(2)?;
         // The hidden texture holds the full chain, and takes the source that the texture had: an
         // image that is on its way, or the data in engine memory.
-        let hidden = self.create(TextureDesc {
+        let full = TextureDesc {
             width: slot.full[0],
             height: slot.full[1],
             depth: key.depth,
@@ -1811,7 +1937,8 @@ impl TextureStore {
             mipmaps: slot.mipmaps,
             levels: if slot.mipmaps { 1 } else { chain },
             sampling,
-        })?;
+        };
+        let hidden = self.create_in(full, Kind::Layers, slot.alone, Handle::NONE)?;
         let hidden_index = self.handles.resolve(hidden).map_err(TextureError::Core)?;
         self.textures[hidden_index as usize].owner = texture;
         self.textures[hidden_index as usize].residency = slot.residency;
@@ -1878,7 +2005,7 @@ impl TextureStore {
             }
             State::Empty => {}
         }
-        self.arrays[slot.array as usize].mark(slot.layer, false);
+        self.vacate(&slot);
         self.count_waiting();
         Ok(())
     }
@@ -2209,7 +2336,51 @@ impl TextureStore {
     /// Records the frame's texture work: arrays made, grown or shrunk, textures that move to a
     /// smaller array, releases, uploads within the budget, mip levels, samplers and bind groups.
     /// Returns true when it made a bind group again, which render bundles that bind it must see.
+    /// While load-only frames upload apart, it records nothing until a frame uploads everything,
+    /// which ends that.
     pub fn record(&mut self, list: &mut DrawList, frame: u32) -> Result<bool, RecordError> {
+        if self.apart && !self.unbudgeted {
+            return Ok(false);
+        }
+        self.record_work(list, frame)?;
+        self.apart = false;
+        self.create_groups(list)
+    }
+
+    /// Records the texture work alone, for a frame that only loads. With `apart`, the lists of the
+    /// other frames never draw, so they leave the textures alone, and the hidden full chains wait
+    /// for the first one that draws. The frame makes no bind group, as nothing draws with one, and a
+    /// group may bind a target that no frame has made yet. A frame that fails leaves its list empty,
+    /// so the store no longer knows what the GPU holds, and the next reset starts every texture again.
+    pub fn record_loads(
+        &mut self,
+        list: &mut DrawList,
+        frame: u32,
+        apart: bool,
+    ) -> Result<(), RecordError> {
+        self.apart |= apart;
+        self.record_work(list, frame)
+            .inspect_err(|_| self.apart = false)
+    }
+
+    /// The bytes of the texels in engine memory that the next frame can start to upload.
+    pub fn waiting_bytes(&self) -> u64 {
+        self.queue
+            .iter()
+            .filter_map(|&handle| self.slot(handle).ok())
+            .filter(|slot| slot.owner == Handle::NONE)
+            .map(|slot| match slot.state {
+                State::Queued {
+                    source: Source::Data { slot } | Source::Region { slot, .. },
+                    ..
+                } => std::mem::size_of_val(&self.data[slot as usize][..]) as u64,
+                _ => 0,
+            })
+            .sum()
+    }
+
+    /// Records everything but the bind groups.
+    fn record_work(&mut self, list: &mut DrawList, frame: u32) -> Result<(), RecordError> {
         self.recorded = frame;
         for &(id, _) in &self.retired {
             list.push(Op::DestroyTexture, &[id])?;
@@ -2228,8 +2399,7 @@ impl TextureStore {
         for &(id, layer) in &self.finished {
             list.push(Op::GenerateMipmaps, &[id, layer])?;
         }
-        self.create_samplers(list)?;
-        self.create_groups(list)
+        self.create_samplers(list)
     }
 
     /// Makes a GPU texture of `capacity` layers for an array, under its other texture id when it
@@ -2341,7 +2511,7 @@ impl TextureStore {
         Ok(copied)
     }
 
-    /// Copies each moving texture's levels but its largest into its new layers, and frees the
+    /// Copies the levels that each moving texture takes along into its new layers, and frees the
     /// layers it left. Returns true when it copied.
     fn record_moves(&mut self, list: &mut DrawList, frame: u32) -> Result<bool, RecordError> {
         let mut copied = false;
@@ -2351,13 +2521,14 @@ impl TextureStore {
                 from,
                 to,
                 layers,
+                level,
             } = self.moves[k];
             if let Ok(slot) = self.slot(texture)
                 && (slot.array, slot.layer) == to
                 && matches!(slot.state, State::Uploaded { .. })
             {
                 let key = self.arrays[to.0 as usize].key;
-                let source = (self.array_id(from.0), 1, from.1);
+                let source = (self.array_id(from.0), level, from.1);
                 let target = (self.array_id(to.0), 0, to.1);
                 Self::copy_layers(list, key, source, target, layers)?;
                 copied = true;
@@ -2541,13 +2712,11 @@ impl TextureStore {
             // the first view's first maps is up, so the first drawn frame draws every reduced
             // chain.
             if slot.owner != Handle::NONE {
-                if self.hold_full_chains {
+                if self.hold_full_chains || self.apart {
                     continue;
                 }
                 let owner = self.slot(slot.owner).ok();
-                let first_map_up =
-                    owner.is_some_and(|owner| matches!(owner.state, State::Uploaded { .. }));
-                if !first_map_up || owner.is_some_and(|owner| owner.uploaded_in == frame) {
+                if owner.is_none_or(|owner| owner.first_map_due() || owner.uploaded_in == frame) {
                     continue;
                 }
                 if owner.is_some_and(|owner| owner.residency == 0) && self.waiting_in[0] > 0 {
@@ -2853,6 +3022,19 @@ impl TextureStore {
     /// images the thread still holds, or whose data the store still holds, upload again from the
     /// start; the rest wait for new texels.
     pub fn reset_gpu(&mut self) {
+        if self.apart {
+            // The GPU holds what the load-only frames made. Only the render graph's targets are new.
+            for index in 0..self.arrays.len() {
+                let array = &mut self.arrays[index];
+                if let Some((view, _)) = array.pass {
+                    array.pass = Some((view, None));
+                    array.capacity = u32::from(array.live > 0);
+                    self.forget_groups_of(index as u32);
+                }
+            }
+            self.layers_changed = true;
+            return;
+        }
         self.retired.clear();
         for array in &mut self.arrays {
             array.capacity = 0;
@@ -3032,6 +3214,12 @@ mod tests {
             self.arrived = count;
         }
 
+        /// Loses the GPU, after the page told the store which frame was drawn last.
+        pub(super) fn lose_gpu(&mut self) {
+            self.store.sync(self.arrived, self.frame);
+            self.store.reset_gpu();
+        }
+
         /// Records one frame and replays it twice, and returns its commands and whether it made
         /// bind groups again.
         pub(super) fn frame(&mut self) -> (Vec<(Op, Vec<u32>)>, bool) {
@@ -3052,6 +3240,104 @@ mod tests {
                 .collect();
             (commands, groups)
         }
+    }
+
+    /// Records and replays one load-only frame, and returns the texel bytes that it uploads.
+    fn load(h: &mut Harness, apart: bool) -> u32 {
+        let taken = h.frame;
+        h.frame = null3d_core::frames::next_frame(h.frame);
+        h.list.clear();
+        h.store.sync(h.arrived, taken);
+        h.store.record_loads(&mut h.list, h.frame, apart).unwrap();
+        h.gpu.replay(h.list.words()).unwrap();
+        h.store.stats().last_frame_bytes
+    }
+
+    #[test]
+    fn load_only_frames_upload_within_the_budget_and_free_the_texels_as_they_go() {
+        let mut h = Harness::new();
+        h.store.set_budget(16 * 16 * 4);
+        let textures: Vec<Handle> = (0..6)
+            .map(|_| {
+                let texture = h.store.create(data_desc(16, 16, 1)).unwrap();
+                fill(&mut h.store, texture, 16, 16);
+                texture
+            })
+            .collect();
+        let group = h.store.group_id(textures[0]).unwrap();
+        let bytes = u64::from(h.store.budget());
+        for up in 1..=6 {
+            assert_eq!(h.store.waiting_bytes(), (7 - up) * bytes);
+            assert_eq!(load(&mut h, false), bytes as u32);
+            // The texels of the last two uploads stay, as a list that reads them may still run.
+            assert_eq!(data_held(&h.store), (8 - up).min(6) as usize);
+        }
+        assert_eq!(h.store.waiting_bytes(), 0);
+        // The next full frame uploads nothing, and makes the group.
+        let (commands, made) = h.frame();
+        assert!(ops(&commands, Op::WriteTexture).is_empty());
+        assert!(bound_texture(&commands, group).is_some() && made);
+        assert!(!h.frame().1);
+        for texture in textures {
+            assert!(h.store.ready_layer(texture).is_some());
+        }
+    }
+
+    #[test]
+    fn a_frame_that_never_draws_leaves_textures_to_the_load_only_frames() {
+        let mut h = Harness::new();
+        let sent = h.store.create(data_desc(4, 4, 1)).unwrap();
+        fill(&mut h.store, sent, 4, 4);
+        for _ in 0..3 {
+            load(&mut h, true);
+        }
+        assert_eq!(data_held(&h.store), 0, "the GPU alone holds the texels");
+        // Frames that record while nothing draws take no texture work.
+        let late = h.store.create(data_desc(4, 4, 1)).unwrap();
+        fill(&mut h.store, late, 4, 4);
+        for _ in 0..3 {
+            assert!(ops(&h.frame().0, Op::WriteTexture).is_empty());
+        }
+        // The first frame that draws starts the other GPU objects again and uploads the rest.
+        h.store.reset_gpu();
+        assert!(h.store.ready_layer(sent).is_some());
+        h.store.upload_all_next_frame();
+        assert_eq!(ops(&h.frame().0, Op::WriteTexture).len(), 1);
+        assert!(h.store.ready_layer(sent).is_some() && h.store.ready_layer(late).is_some());
+        // From then on, frames do their own texture work, and a lost GPU takes the textures.
+        h.store.reset_gpu();
+        assert_eq!(h.store.ready_layer(sent), None);
+    }
+
+    #[test]
+    fn load_only_frames_leave_a_group_that_binds_a_target_to_the_frame_that_draws() {
+        let mut h = Harness::new();
+        let pass = h.store.create_pass(3, 8, 8, format::RGBA16_FLOAT).unwrap();
+        let group = h.store.group_id(pass).unwrap();
+        // A frame that never draws planned the target, so no list that ran made it.
+        h.store.set_pass_target(3, Some(900), true);
+        for _ in 0..2 {
+            let map = h.store.create(data_desc(4, 4, 1)).unwrap();
+            fill(&mut h.store, map, 4, 4);
+            load(&mut h, true);
+        }
+        h.store.reset_gpu();
+        h.store.upload_all_next_frame();
+        let white = bound_texture(&h.frame().0, group);
+        assert!(white.is_some_and(|id| id != 900));
+    }
+
+    #[test]
+    fn a_load_only_frame_that_failed_makes_the_next_reset_start_every_texture_again() {
+        let mut h = Harness::new();
+        let map = h.store.create(data_desc(4, 4, 1)).unwrap();
+        fill(&mut h.store, map, 4, 4);
+        let mut full = DrawList::with_limit(1, 1);
+        assert!(h.store.record_loads(&mut full, 1, true).is_err());
+        h.store.reset_gpu();
+        h.store.upload_all_next_frame();
+        let commands = h.frame().0;
+        assert!(!ops(&commands, Op::CreateTexture).is_empty());
     }
 
     /// The texture that a group binds in its first slot, by the group's GPU id.

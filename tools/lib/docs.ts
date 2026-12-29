@@ -9,6 +9,7 @@ import { dirname, join, posix } from 'node:path';
 import { ERRORS, type ErrorEntry } from '../../packages/engine/src/errors/codes.ts';
 import {
 	CALIBRATION_GRACE_MS,
+	CALIBRATION_LATE_MS,
 	CALIBRATION_LIMIT_MS,
 	CALIBRATION_LOAD_MS,
 	CALIBRATION_WARM_UP_MS,
@@ -192,6 +193,7 @@ export const PAGES: readonly PageEntry[] = [
 	{ id: 'guides/loading-screens', group: 'Performance and loading' },
 	{ id: 'guides/first-use-shaders', title: 'Shaders that load on first use', summary: "The features whose shaders download on first use, which createEngine's preload takes.", group: 'Performance and loading', generated: true },
 	{ id: 'guides/start-time', group: 'Performance and loading' },
+	{ id: 'guides/aaa-look', group: 'Shaders and rendering' },
 	{ id: 'guides/custom-shaders', group: 'Shaders and rendering' },
 	{ id: 'guides/custom-passes', group: 'Shaders and rendering' },
 	{ id: 'guides/baked-light-data', group: 'Shaders and rendering' },
@@ -245,6 +247,7 @@ export const PAGES: readonly PageEntry[] = [
 	{ id: 'api/geometry', group: 'Scene and objects' },
 	{ id: 'api/materials', group: 'Scene and objects' },
 	{ id: 'api/material-layers', group: 'Scene and objects' },
+	{ id: 'api/ground', group: 'Scene and objects' },
 	{ id: 'api/textures', group: 'Scene and objects' },
 	{ id: 'api/assets', group: 'Scene and objects' },
 	{ id: 'api/animation', group: 'Scene and objects' },
@@ -269,6 +272,7 @@ export const PAGES: readonly PageEntry[] = [
 	{ id: 'api/terrain', group: 'Add-on packages' },
 	{ id: 'api/grass', group: 'Add-on packages' },
 	{ id: 'api/splats', group: 'Add-on packages' },
+	{ id: 'api/cloth', group: 'Add-on packages' },
 	{ id: 'api/water', group: 'Add-on packages' },
 	{ id: 'api/sound', group: 'Add-on packages' },
 	{ id: 'api/three-compat', group: 'Add-on packages' },
@@ -354,6 +358,10 @@ export function calibrationTable(): string {
 			`Until nothing loads, uploads or builds for ${CHECK_SETTLE_QUIET_MS} ms, for ${CALIBRATION_LOAD_MS} ms at most`,
 		],
 		['Time limit, from the settled scene', `${CALIBRATION_LIMIT_MS} ms`],
+		[
+			'Time past the limit, to measure the next lighter preset after a clear miss',
+			`${CALIBRATION_LATE_MS} ms at most`,
+		],
 		['Warm-up before the first measurement', `${CALIBRATION_WARM_UP_MS} ms`],
 		[
 			'Wait after each preset switch',

@@ -129,8 +129,11 @@ export default defineSketch(({ scene, geometry, materials, textures, page, time,
 		probe.destroy();
 	}
 	// The cost measurement left the canvas with stray markers. The screen shows the base again.
+	// The refresh rate may hold this whole-canvas read back to a later frame, so onUpdate retries
+	// it and lets the upload land before ready: otherwise the measurement would catch the whole upload.
 	paintBase(context);
-	screen.refresh();
+	let basePending = !screen.refresh();
+	let baseFrames = 2;
 
 	let running = false;
 	let stopping = 0;
@@ -159,9 +162,23 @@ export default defineSketch(({ scene, geometry, materials, textures, page, time,
 		onUpdate() {
 			// The setup's whole-canvas uploads must be behind the measurement: a frame that still
 			// records one would read as a refresh of the whole canvas rather than of a rectangle.
-			if (!ready && textures.uploads().waiting === 0 && textures.uploads().lastFrameBytes === 0) {
-				ready = true;
-				page.post('ready');
+			if (!ready) {
+				if (basePending) {
+					if (screen.refresh()) {
+						basePending = false;
+						baseFrames = 2;
+					}
+					return;
+				}
+				if (baseFrames > 0) {
+					baseFrames--;
+					return;
+				}
+				if (textures.uploads().waiting === 0 && textures.uploads().lastFrameBytes === 0) {
+					ready = true;
+					page.post('ready');
+				}
+				return;
 			}
 			if (running) {
 				step++;

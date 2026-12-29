@@ -40,6 +40,7 @@ import {
 	MOST_PROBES,
 	PROBE_FLOATS,
 	type ProbeCounts,
+	skyFloats,
 } from './light-probes';
 import type { Texture, Textures } from './textures';
 
@@ -52,6 +53,19 @@ export {
 	payloadAddress,
 	readLightMapPayloads,
 } from '@null3d/baked-light/payload';
+
+/**
+ * The feature of a probe grid whose coefficients hold the bounce of a white sky, which the live sky
+ * and the sun light. A reader that does not know it would draw the grid far too bright.
+ */
+const LIVE_BOUNCE_FEATURE = 'live-bounce';
+/**
+ * The feature of a probe grid whose base64 members hold 16-bit floats in place of 32-bit ones. The
+ * GPU keeps a grid as such floats, so the file is half the size and the grid draws the same.
+ */
+const HALF_FLOAT_FEATURE = 'half-float';
+/** The features that a probe-grid file may require. */
+const PROBE_GRID_FEATURES: ReadonlySet<string> = new Set([LIVE_BOUNCE_FEATURE, HALF_FLOAT_FEATURE]);
 
 /** The version of a probe-grid file, whose payloads are base64 in the JSON. */
 export const PROBE_GRID_VERSION = 1;
@@ -333,7 +347,7 @@ export function readBakedLight(text: string, wanted?: 'probe-grid' | 'light-map'
 	if (bakedLightKind(file, wanted) === 'light-map')
 		return readLightMapObject(file) as BakedLightMapFile;
 	requireVersion(file, 'a probe grid', PROBE_GRID_VERSION);
-	requireFeatures(file);
+	requireFeatures(file, PROBE_GRID_FEATURES);
 	return readProbeGrid(file);
 }
 
@@ -349,24 +363,26 @@ export function writeBakedProbeGrid(grid: LightProbeGridData): string {
 		throw new Error(
 			`a grid whose coefficients hold ${grid.coefficients.length} numbers, and ${probes} probes of ${PROBE_FLOATS} need ${probes * PROBE_FLOATS}`,
 		);
-	if (grid.validity.length !== probes || grid.skyVisibility.length !== probes)
+	const sky = probes * skyFloats(grid.liveBounce);
+	if (grid.validity.length !== probes || grid.skyVisibility.length !== sky)
 		throw new Error(
-			`a grid whose masks hold ${grid.validity.length} and ${grid.skyVisibility.length} numbers, and ${probes} probes need ${probes} each`,
+			`a grid whose masks hold ${grid.validity.length} and ${grid.skyVisibility.length} numbers, and ${probes} probes need ${probes} and ${sky}`,
 		);
 	// The text is written out, so the three-number members stay on one line and a reader sees the
 	// file's shape at a glance. The members hold only numbers and base64, which need no escaping.
+	const encode = grid.liveBounce ? halfText : floatText;
 	const three = (values: ArrayLike<number>) =>
 		`[${values[0] as number}, ${values[1] as number}, ${values[2] as number}]`;
 	return `{
 \t"format": "${BAKED_LIGHT_FORMAT}",
 \t"version": ${PROBE_GRID_VERSION},
-\t"kind": "probe-grid",
+\t"kind": "probe-grid",${grid.liveBounce ? `\n\t"requires": ["${LIVE_BOUNCE_FEATURE}", "${HALF_FLOAT_FEATURE}"],` : ''}${grid.closed ? '\n\t"closed": true,' : ''}
 \t"origin": ${three(grid.origin)},
 \t"spacing": ${three(grid.spacing)},
 \t"counts": ${three(counts)},
-\t"coefficients": "${floatText(grid.coefficients)}",
-\t"validity": "${floatText(grid.validity)}",
-\t"skyVisibility": "${floatText(grid.skyVisibility)}"
+\t"coefficients": "${encode(grid.coefficients)}",
+\t"validity": "${encode(grid.validity)}",
+\t"skyVisibility": "${encode(grid.skyVisibility)}"
 }
 `;
 }
@@ -377,6 +393,47 @@ function floatText(values: Float32Array): string {
 	const view = new DataView(bytes.buffer);
 	for (let at = 0; at < values.length; at++) view.setFloat32(at * 4, values[at] as number, true);
 	return encodeBase64(bytes);
+}
+
+/** A float array's values as little-endian 16-bit floats, as base64. */
+function halfText(values: Float32Array): string {
+	const bytes = new Uint8Array(values.length * 2);
+	const view = new DataView(bytes.buffer);
+	for (let at = 0; at < values.length; at++)
+		view.setUint16(at * 2, toHalfFloat(values[at] as number), true);
+	return encodeBase64(bytes);
+}
+
+/**
+ * Reads the base64 floats of a probe-grid file's member: 16-bit ones where the file says so, else
+ * 32-bit ones. `wanted` is how many it needs, and `verb` and `need` word the fault.
+ */
+function floats(
+	value: unknown,
+	name: string,
+	half: boolean,
+	wanted: number,
+	[verb, need]: readonly [string, string],
+): Float32Array {
+	const width = half ? 2 : 4;
+	const encoded = base64Text(value, name);
+	const size = base64Bytes(encoded);
+	takeBytes(size, name);
+	if (size % width !== 0)
+		throw new Error(
+			`its ${name} ${verb} ${size} bytes, not a whole number of ${width}-byte floats`,
+		);
+	if (size / width !== wanted)
+		throw new Error(`its ${name} ${verb} ${size / width} floats, and ${need} need ${wanted}`);
+	const view = new DataView(decodeBase64(encoded, name).buffer);
+	const out = new Float32Array(wanted);
+	for (let at = 0; at < wanted; at++) {
+		const number = half ? halfToFloat(view.getUint16(at * 2, true)) : view.getFloat32(at * 4, true);
+		if (!Number.isFinite(number))
+			throw new Error(`its ${name} ${verb} a number that is not finite at index ${at}`);
+		out[at] = number;
+	}
+	return out;
 }
 
 /** Reads a probe-grid file's members, or throws an `Error` that names the first fault. */
@@ -390,63 +447,53 @@ function readProbeGrid(file: Record<string, unknown>): BakedProbeGrid {
 			);
 	const counts = probeCounts(file.counts);
 	const probes = counts[0] * counts[1] * counts[2];
-	const encoded = base64Text(file.coefficients, 'coefficients');
-	const size = base64Bytes(encoded);
-	takeBytes(size, 'coefficients');
-	if (size % 4 !== 0)
-		throw new Error(`its coefficients hold ${size} bytes, not a whole number of 4-byte floats`);
-	const values = size / 4;
-	if (values !== probes * PROBE_FLOATS)
-		throw new Error(
-			`its coefficients hold ${values} floats, and ${counts[0]} x ${counts[1]} x ${counts[2]} probes of ${PROBE_FLOATS} need ${probes * PROBE_FLOATS}`,
-		);
-	const bytes = decodeBase64(encoded, 'coefficients');
-	const coefficients = new Float32Array(values);
-	const view = new DataView(bytes.buffer);
-	for (let at = 0; at < values; at++) {
-		const value = view.getFloat32(at * 4, true);
-		if (!Number.isFinite(value))
-			throw new Error(`its coefficients hold a number that is not finite at index ${at}`);
-		coefficients[at] = value;
-	}
+	const requires = Array.isArray(file.requires) ? file.requires : [];
+	const live = requires.includes(LIVE_BOUNCE_FEATURE);
+	const half = requires.includes(HALF_FLOAT_FEATURE);
+	const coefficients = floats(file.coefficients, 'coefficients', half, probes * PROBE_FLOATS, [
+		'hold',
+		`${counts[0]} x ${counts[1]} x ${counts[2]} probes of ${PROBE_FLOATS}`,
+	]);
 	// Each mask is optional, so a file that a bake wrote before the masks existed still reads.
 	// Such a file counted the sky in its coefficients, so it reads with no sky term beside them,
 	// and every probe is valid.
-	const validity = mask(file.validity, 'validity', probes, 1);
-	const skyVisibility = mask(file.skyVisibility, 'skyVisibility', probes, 0);
-	return {
-		kind: 'probe-grid',
-		grid: new LightProbeGridData(origin, spacing, counts, coefficients, validity, skyVisibility),
-	};
+	const validity = mask(file.validity, 'validity', half, probes, 1, 1);
+	const skyVisibility = mask(file.skyVisibility, 'skyVisibility', half, probes, skyFloats(live), 0);
+	const grid = new LightProbeGridData(
+		origin,
+		spacing,
+		counts,
+		coefficients,
+		validity,
+		skyVisibility,
+		live,
+	);
+	grid.closed = file.closed === true;
+	return { kind: 'probe-grid', grid };
 }
 
 /**
- * Reads a probe-grid file's mask member: one float from 0 to 1 per probe, or `missing` for each
- * probe when the file leaves the member out.
+ * Reads a probe-grid file's mask member: `each` floats per probe, the first from 0 to 1 and any
+ * other from -1 to 1, or `missing` for each when the file leaves the member out.
  */
-function mask(value: unknown, name: string, probes: number, missing: number): Float32Array {
-	const out = new Float32Array(probes).fill(missing);
-	if (value === undefined) return out;
-	const encoded = base64Text(value, name);
-	const size = base64Bytes(encoded);
-	takeBytes(size, name);
-	if (size % 4 !== 0)
-		throw new Error(`its ${name} holds ${size} bytes, not a whole number of 4-byte floats`);
-	const values = size / 4;
-	if (values !== probes)
-		throw new Error(`its ${name} holds ${values} floats, and ${probes} probes need ${probes}`);
-	const bytes = decodeBase64(encoded, name);
-	const view = new DataView(bytes.buffer);
-	for (let at = 0; at < values; at++) {
-		const number = view.getFloat32(at * 4, true);
-		if (!Number.isFinite(number))
-			throw new Error(`its ${name} holds a number that is not finite at index ${at}`);
-		if (number < 0 || number > 1)
+function mask(
+	value: unknown,
+	name: string,
+	half: boolean,
+	probes: number,
+	each: number,
+	missing: number,
+): Float32Array {
+	const wanted = probes * each;
+	if (value === undefined) return new Float32Array(wanted).fill(missing);
+	const out = floats(value, name, half, wanted, ['holds', `${probes} probes`]);
+	out.forEach((number, at) => {
+		const least = at % each === 0 ? 0 : -1;
+		if (number < least || number > 1)
 			throw new Error(
-				`its ${name} holds ${number} at index ${at}, and it takes a number from 0 to 1`,
+				`its ${name} holds ${number} at index ${at}, and it takes a number from ${least} to 1`,
 			);
-		out[at] = number;
-	}
+	});
 	return out;
 }
 
@@ -775,6 +822,46 @@ function writeRadianceLevel(map: BakedLightMapData, out: Uint8Array): Uint8Array
 }
 
 /**
+ * The texels of a light map's own texture, for its upload and for a load of them again: the
+ * radiance, and after it the direction where the two share one texture.
+ *
+ * @internal
+ */
+export function lightMapTexels(
+	map: BakedLightMapData,
+	directionWidth: number,
+	directionHeight: number,
+): Uint8Array {
+	const texelBytes = map.encoding === 'rgb8' ? 4 : 8;
+	const radianceBytes = map.width * map.height * texelBytes;
+	const shared = map.direction && (map.width > 1 || map.height > 1);
+	const directionBytes = shared ? directionWidth * directionHeight * texelBytes : 0;
+	const texels = new Uint8Array(radianceBytes + directionBytes);
+	writeRadianceLevel(map, texels.subarray(0, radianceBytes));
+	if (shared)
+		writeDirectionLevel(map, directionWidth, directionHeight, texels.subarray(radianceBytes));
+	return texels;
+}
+
+/**
+ * The texels of the direction's own texture, which only a map of one texel has.
+ *
+ * @internal
+ */
+export function lightMapDirectionTexels(
+	map: BakedLightMapData,
+	width: number,
+	height: number,
+): Uint8Array {
+	return writeDirectionLevel(
+		map,
+		width,
+		height,
+		new Uint8Array(width * height * (map.encoding === 'rgb8' ? 4 : 8)),
+	);
+}
+
+/**
  * The two-level texture of a split light map: the radiance at level 0, and the direction at level
  * 1 at half the radiance's sides. Both levels take the map's format and color space, so a shader
  * reads the direction through the light map's own binding at level 1. The two levels are written
@@ -790,11 +877,7 @@ function lightMapWithDirection(
 	call: string,
 ): Texture {
 	const srgb = map.encoding === 'rgb8';
-	const texelBytes = srgb ? 4 : 8;
-	const radianceBytes = map.width * map.height * texelBytes;
-	const texels = new Uint8Array(radianceBytes + directionWidth * directionHeight * texelBytes);
-	writeRadianceLevel(map, texels.subarray(0, radianceBytes));
-	writeDirectionLevel(map, directionWidth, directionHeight, texels.subarray(radianceBytes));
+	const texels = lightMapTexels(map, directionWidth, directionHeight);
 	return textures.fromDataLevels(
 		{
 			width: map.width,
@@ -858,12 +941,7 @@ function separateDirectionTexture(
 	uvSet: 0 | 1,
 ): Texture {
 	const srgb = map.encoding === 'rgb8';
-	const texels = writeDirectionLevel(
-		map,
-		width,
-		height,
-		new Uint8Array(width * height * (srgb ? 4 : 8)),
-	);
+	const texels = lightMapDirectionTexels(map, width, height);
 	return textures.fromData({
 		width,
 		height,

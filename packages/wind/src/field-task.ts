@@ -95,7 +95,8 @@ export function run(
 	const length = exports.response_length();
 	answer.set(new Float32Array(exports.memory.buffer, exports.response(), length / 4));
 	// A page whose buffer is shared reads the answer where it lies. Any other page gets the answer
-	// back, which the engine moves rather than copies.
-	if (answer.buffer instanceof SharedArrayBuffer) return { output: null };
+	// back, which the engine moves rather than copies. A page that is not isolated has no such class.
+	if (typeof SharedArrayBuffer !== 'undefined' && answer.buffer instanceof SharedArrayBuffer)
+		return { output: null };
 	return { output: answer, transfer: [answer.buffer] };
 }

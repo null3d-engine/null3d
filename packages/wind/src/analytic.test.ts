@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import {
+	airPace,
 	analyticVelocity,
 	createPushRing,
 	defaultFieldState,
@@ -18,6 +19,7 @@ import {
 	SURGE_REST,
 	SURGE_RISE,
 	SURGE_SPREAD,
+	steadyVelocity,
 	value3,
 } from './analytic';
 
@@ -89,12 +91,12 @@ describe('the noise the field is built from', () => {
 	});
 
 	test('keeps its hash inside the whole numbers that the browser holds itself', () => {
-		// A number past 2147483647 is an object to the browser, and one field sample reads 32 of
-		// these hashes. The hash is the same 32 bits read as signed, and the top 24 come out the same.
+		// A whole number of more than 30 bits is an object to the browser, and one field sample reads
+		// 32 of these hashes. The noise needs the top 24 bits alone.
 		for (let i = 0; i < 2000; i++) {
 			const hash = lattice(i * 7919 - 3000, i * 104729 + 5, i * 37);
-			expect(hash).toBeGreaterThanOrEqual(-2147483648);
-			expect(hash).toBeLessThanOrEqual(2147483647);
+			expect(hash).toBeGreaterThanOrEqual(0);
+			expect(hash).toBeLessThan(2 ** 24);
 			expect(Number.isInteger(hash)).toBe(true);
 		}
 	});
@@ -198,6 +200,28 @@ describe('the analytic field', () => {
 		// Far from the gust's wake, the air keeps its base wind alone.
 		const quiet = at(state, 0, 5, 40, 2);
 		expect(Math.abs(quiet[2])).toBeLessThan(0.01);
+	});
+
+	test('the steady air is the field without pushes, and a sent gust wanes in it', () => {
+		const state = { ...defaultFieldState(), surgeStrength: 5 };
+		const out = new Float64Array(2);
+		const place = [3, -4, 6];
+		steadyVelocity(state, [0, 0, 0, -1e9], place, out);
+		const calm: [number, number, number] = [0, 0, 0];
+		analyticVelocity(state, [], 3, 100, -4, 6, calm);
+		expect([out[0], out[1]]).toEqual([calm[0], calm[2]]);
+		// At the moment it is sent, the gust is the ring's own gust.
+		const ring = createPushRing();
+		ring.add(1, -2, 6, 6, true);
+		const gusted: [number, number, number] = [0, 0, 0];
+		analyticVelocity(state, ring.slots, 3, 100, -4, 6, gusted);
+		steadyVelocity(state, [1, -2, 6, 6], place, out);
+		expect(out[0] as number).toBeCloseTo(gusted[0], 9);
+		expect(out[1] as number).toBeCloseTo(gusted[2], 9);
+		expect(out[0]).not.toBe(calm[0]);
+		// Past its life nothing of it is left.
+		steadyVelocity(state, [1, -2, 6, -3], place, out);
+		expect([out[0], out[1]]).toEqual([calm[0], calm[2]]);
 	});
 
 	test('a gust that a page sends travels from where it was sent, and a push stays there', () => {
@@ -392,17 +416,15 @@ function allocatingForms(): string[] {
 		'toUnit',
 		'fade',
 		'blend',
-		'corner',
+		'noise',
 		'value3',
 		'profile',
-		'stream',
-		'surgeLongest',
-		'surgeCycle',
-		'surgeOf',
-		'surgeLevel',
-		'surgeFlicker',
-		'surgeStrengthAt',
+		'slow',
+		'swirlSlopes',
+		'surgeAir',
 		'analyticVelocity',
+		'velocityAt',
+		'steadyVelocity',
 	]);
 	const found: string[] = [];
 	const walk = (node: ts.Node, name: string): void => {
@@ -427,5 +449,92 @@ describe('the functions that a frame calls', () => {
 		// than the text, which a form it did not name would pass. This is the only instrument that
 		// sees it: the allocation gate reads the page, and the page never calls `sample`.
 		expect(allocatingForms()).toEqual([]);
+	});
+});
+
+/** The swing about the long gusts at a time, as the shaders' `wind_surge_spring` works it out. */
+function springAir(state: FieldState, t: number, frequency: number, damping: number) {
+	const omega = 2 * Math.PI * frequency;
+	const decay = damping * omega;
+	const swing = omega * Math.sqrt(1 - damping * damping);
+	const longest = SURGE_RISE + state.surgeHold * (1 + SURGE_SPREAD) + SURGE_FALL + SURGE_REST;
+	const cycle = Math.max(state.surgeEvery, longest);
+	const unit = (slot: number, k: number) => lattice(slot, k, state.seed) / 16777216;
+	const kick = (age: number) =>
+		age <= 0 ? 0 : (Math.exp(-decay * age) * Math.sin(swing * age)) / swing;
+	const out: [number, number] = [0, 0];
+	for (let back = 0; back < 2; back++) {
+		const slot = Math.floor(t / cycle) - back;
+		const age = t - slot * cycle - unit(slot, 1) * (cycle - longest);
+		const top = SURGE_RISE + state.surgeHold * (1 + SURGE_SPREAD * (2 * unit(slot, 2) - 1));
+		const veer = SURGE_LEAST_TURN + (1 - SURGE_LEAST_TURN) * unit(slot, 3);
+		const heading = state.heading + state.surgeTurn * (slot & 1 ? -1 : 1) * veer;
+		const lead =
+			(kick(age - SURGE_RISE) - kick(age)) / SURGE_RISE +
+			(kick(age - top) - kick(age - top - SURGE_FALL)) / SURGE_FALL;
+		out[0] += Math.cos(heading) * lead * state.surgeStrength;
+		out[1] += Math.sin(heading) * lead * state.surgeStrength;
+	}
+	return out;
+}
+
+describe('the most that the air may do', () => {
+	const gusty: FieldState = { ...defaultFieldState(), speed: 2.5, surgeStrength: 8 };
+	/** The air with the swing about it, at a place and a time. */
+	const airAt = (x: number, z: number, t: number, frequency: number) => {
+		const v: [number, number, number] = [0, 0, 0];
+		analyticVelocity(gusty, [], x, 100, z, t, v);
+		const s = springAir(gusty, t, frequency, 0.2);
+		return [v[0] + s[0], v[2] + s[1]] as const;
+	};
+
+	test('bounds the speed and the change of the air at every place, through the long gusts', () => {
+		const pace: [number, number] = [0, 0];
+		const step = 0.05;
+		let [speeds, changes] = [0, 0];
+		for (let k = 0; k < 8000; k++) {
+			const t = 20 + k * 0.05;
+			// Places about the traveling gust, whose turns are the steepest part of the field, and
+			// copies that swing a little faster and slower than their material.
+			const x = 6 * t + (((k * 37) % 60) - 30);
+			const z = ((k * 23) % 60) - 30;
+			const frequency = 0.4 * (0.85 + 0.3 * ((k % 7) / 6));
+			const from = airAt(x, z, t, frequency);
+			const to = airAt(x, z, t + step, frequency);
+			airPace(gusty, [], t + step, 0.4, 0.2, pace);
+			speeds = Math.max(speeds, Math.hypot(...to) / pace[0]);
+			changes = Math.max(changes, Math.hypot(to[0] - from[0], to[1] - from[1]) / step / pace[1]);
+		}
+		expect(speeds).toBeLessThanOrEqual(1);
+		expect(changes).toBeLessThanOrEqual(1);
+		// The bound is near what the air does at its worst, so it is of use.
+		expect(speeds).toBeGreaterThan(0.6);
+		expect(changes).toBeGreaterThan(0.6);
+	});
+
+	test('falls in the calm between long gusts, and without them', () => {
+		const pace: [number, number] = [0, 0];
+		const changes: number[] = [];
+		for (let t = 20; t < 150; t += 0.1) {
+			airPace(gusty, [], t, 0.4, 0.2, pace);
+			changes.push(pace[1]);
+		}
+		airPace({ ...gusty, surgeStrength: 0 }, [], 20, 0.4, 0.2, pace);
+		expect(Math.min(...changes)).toBeLessThan(2 * pace[1]);
+		expect(Math.max(...changes)).toBeGreaterThan(5 * pace[1]);
+	});
+
+	test('rises for a push while it lasts', () => {
+		const calm = still({ speed: 0 });
+		const ring = createPushRing();
+		const pace: [number, number] = [0, 0];
+		airPace(calm, ring.slots, 10, 0, 0, pace);
+		expect(pace).toEqual([0, 0]);
+		ring.add(0, 0, 5, 10, false);
+		airPace(calm, ring.slots, 11, 0, 0, pace);
+		expect(pace[0]).toBeGreaterThan(0);
+		expect(pace[1]).toBeGreaterThan(0);
+		airPace(calm, ring.slots, 10 + PUSH_LIFE, 0, 0, pace);
+		expect(pace).toEqual([0, 0]);
 	});
 });

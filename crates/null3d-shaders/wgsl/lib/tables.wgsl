@@ -3,9 +3,9 @@
 // The engine's tables in the frame's group: the material table, three.js's table of the split-sum
 // terms of specular light, the two tables of area lights, the images of lights, and the
 // reflection probes' maps. Binding 3 is one texture array of half floats (the light_tables module
-// of the render crate): layer 0 is spare, layers 1 and 2 hold the area lights' tables in their
-// corner, the reflection probes' maps take the layers after them, and an image follows in each
-// later layer, with its mip levels. The split-sum table takes no texture of its own: on WebGL2 it
+// of the render crate): layer 0 holds the map of the clouds' shadows, layers 1 and 2 hold the area
+// lights' tables in their corner, the reflection probes' maps take the layers after them, and an
+// image follows in each later layer, with its mip levels. The split-sum table takes no texture of its own: on WebGL2 it
 // sits in the columns of the material table's texture, and on WebGPU in the materials' custom
 // values. Shaders read the split-sum table texel by texel with `textureLoad`, and the rest of the
 // array through the frame's filtering sampler. The array is one unit of a WebGL2 stage.

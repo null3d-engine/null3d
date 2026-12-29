@@ -10,9 +10,9 @@ names, a masked card cuts its crown out of its shadow, and a card that receives 
 at the surface that its stored depth shows. Task: M3-L4, M3-V9.
 
 Summary: A far tree draws as a card from two octahedral atlases: color, and a linear surface of
-normal, depth and coverage. The card stands upright, turns to the eye, blends the three cells
-nearest the direction and lights from the stored normal. This record keeps that layout and stores
-the normal in the object's local frame, so a turned copy lights correctly. The impostors add-on owns
+normal, depth and distance from the outline. The card stands upright, turns to the eye, blends the three cells
+nearest the direction and lights from the stored normal. This record keeps that layout and lights
+in the object's local frame, so a turned copy lights correctly. The impostors add-on owns
 the card, the bake helper and the hand-over, and the code that makes a tree bakes it with the
 helper. The card's shadow is cut to its crown and holds still while the light does.
 
@@ -114,14 +114,15 @@ that darkens itself.
 1. The layout is two textures on one grid of views. D-151's add-on form stands, and decision 11
    places its views. Its open item, the three-view blend, is built. The card now draws with the package's own material in
    place of the sprite batch that picked one frame. The color atlas is sRGB, and its alpha holds
-   the coverage. The surface atlas is linear. Red and green hold the normal's octahedral code. Blue
-   holds the point's depth from the view's front to its back. Alpha holds the coverage. Mip levels
-   stay off. A mip level mixes the cells beside it, and the cards draw past the range where a cell's
-   detail matters. No texel holds a roughness. The bake gives the cards one roughness: the parts'
+   the normal's part toward the viewer. The surface atlas is linear. Red and green hold the normal's
+   parts across and up the picture (decision 17). Blue
+   holds the point's depth from the view's front to its back. Alpha holds the distance from the
+   view's outline (decision 16). Both carry mip levels, and decision 20 sets how far down a card
+   reads them. No texel holds a roughness. The bake gives the cards one roughness: the parts'
    roughness, each weighted by the share of the views that it covers. A crown of glossy leaves then
    keeps the share of the sun that its highlights take, where a fully matte card is darker in the
    sun than its mesh.
-2. The surface atlas stores the normal in the object's local frame. The card stands upright and
+2. The card lights in the object's local frame. The card stands upright and
    turns to the eye about the world's up, so its quad's frame is the camera's frame kept level; the
    quad carries the world's up rather than the camera's, because a tree must stand as its mesh does,
    and `camera.view` alone would tilt it as the camera looked down. That display frame is not the
@@ -131,7 +132,7 @@ that darkens itself.
    where the sun puts it. Turning the normal by the card's own frame instead adds the camera's
    azimuth to the tree's turn, and a copy then lights a side that its mesh does not: the error
    grows with the camera's angle from the world's forward, and no cell resolution bounds it. The
-   bake stores the mesh's own normal, which already lies in the object's frame. On the back face of
+   bake stores the mesh's own normal, in the frame that decision 17 gives. On the back face of
    a part that draws both sides, it turns that normal toward the eye, as the engine's materials
    turn it, so the card lights each leaf from the side that the eye sees.
 3. The three-view blend stays. The shader weights the three cells of the square that holds the
@@ -196,10 +197,16 @@ that darkens itself.
    scene withdraw the claim. The caster reads the coverage from the direction toward the light,
    from the same three cells that the card blends, so the shadow does not step as the sun turns. A
    card that receives shadows (`receiveShadows: true`) moves its sun lookup to the surface that the
-   surface atlas's stored depth shows, along the view, scaled by the card's depth, so the card does
-   not darken itself: the visible surface then compares with its own cast as the mesh it stands for
-   would. The card leaves the contact shadows' march out, as a leaf card does, because the march
-   takes its flat quad for a solid wall. The vertex offset reads the frame's camera the way the lit
+   surface atlas's stored depth shows, along the view, scaled by the card's depth. Its own caster is
+   one flat sheet through the picture's middle, square to the sun, which leans over the lower half of
+   the crown under a high sun. So the lookup also moves along the sun's ray until it reads from in
+   front of that sheet, by the object's half depth at the most. The ray keeps the lookup at its place
+   in the shadow map, and it changes the depth alone. A caster in front of the sheet still shades
+   the card, and one behind the sheet, inside the object's bounds, is missed. The move reads nothing
+   more and holds no value of its own in the shader's group. It stays inside a cascade's depth range,
+   whose box reaches toward the sun by at least the shadow distance. The card leaves the contact
+   shadows' march out, as a leaf card does, because the march takes its flat quad for a solid wall.
+   The vertex offset reads the frame's camera the way the lit
    template does, so an orthographic cascade turns the card toward the light and a perspective
    camera turns it toward the eye.
 10. The hand-over moves a tree with one visible dither. `handOverToCards` ends the mesh batch's
@@ -229,11 +236,12 @@ that darkens itself.
     reads it. That view has no upright, so the bake lays its picture with the object's +x up.
     Unturned, the picture lined up with its mesh from one side alone. On five by five it enters
     the blend from 55 degrees up and carries most of it from 82.
-13. A pixel picks one of the three nearest views at random by their weights, while the colour and
-    the light blend. A cut of the blended alpha at the cutoff showed the heavier view's outline:
-    the stone pine's cover stepped 43 to 56% between 24 and 26 degrees, and with the pick 8.9%.
-    A seven by seven grid at the same atlas size was tried and moved the wobble between cameras
-    without lowering it, so the grid stays five by five and keeps the sharper picture. The staged
+13. The card does not cut the blended coverage of its three views. Such a cut shows the heavier
+    view's outline: the stone pine's cover steps 43 to 56% between 24 and 26 degrees. A random pick
+    of one view for each pixel steps 8.9% there, but leaves dots about the tree. Decision 16 gives
+    the rule that the card uses. A seven by seven grid at the same atlas size moves the wobble
+    between cameras without lowering it, so the grid stays five by five and keeps the sharper
+    picture. The staged
     check judges a card's step against the narrow-lens target's own step for the same plant, turn
     and height, because the target itself moves 9.1% at one stone pine step: the 5% absolute bar
     is below what a 2-degree check resolves on that plant, and two renders of one pose are
@@ -267,18 +275,267 @@ that darkens itself.
     The step rule stays the gate for the hand-over, because it measures the change that a person
     sees as the camera moves; the height figures record the density and brightness differences
     that remain at single angles.
+16. The card blends the outlines of its three views as distances. A random pick of a view leaves a
+    thin cloud of dots about a tree wherever the three outlines differ, and it stands for as long
+    as the camera rests. Two changes cure it. First, each view is stretched up or down to the
+    height that the tree has from the eye, from the bake's size and room, since a tall tree is
+    shorter in a view from above. Second, the surface atlas's alpha holds each texel's distance
+    from its view's outline, in place of a second copy of the coverage. The card blends the three
+    distances by the views' weights and cuts once. The colour, the normal and the depth blend by
+    the same products, so a view that is empty at a point gives it nothing.
+    A calculation with the Island's baked cards, all with the stretch, compared the rules. The
+    first figure is the lone dots as a share of the tree, the mean over the angles. The second is
+    the most cover that changes in one degree of climb:
+
+    | Rule | Cypress | Stone pine | Olive |
+    |---|---|---|---|
+    | Pick at random | 6.9%, 2.3% | 54.9%, 2.8% | 23.6% |
+    | Pick over a narrow band | 3.3% | 26.1%, 6.8% | 9.8% |
+    | Cut of the blended coverage | 1.4% | 12.8%, 84.0% | 3.4%, 16% |
+    | Nearest view alone | 1.5% | jumps by 115.7% | |
+    | Blended distance | 0.9%, 2.4% | 8.3%, 5.6% | 1.6%, 1.5% |
+
+    The plain distance had two faults that these figures do not show. It cut the foot off a thin
+    trunk, so a far pine floated over the ground: a trunk three texels wide lies at most a texel
+    and a half inside its outline, and far outside in the next view, so the blend lost it. And a
+    wide flat crown changed by a fifth of its cover in one degree of climb. Two changes to the
+    stored distance cure both. Inside the outline it counts against the thickness of the part
+    there, so a trunk's middle weighs as much as a crown's. And it runs an eighth of the view's
+    side in place of a sixteenth. A calculation gave, at the worst angle, the part of the tree
+    that is missing at the foot, up to 40 degrees, and the most cover that changes in one degree:
+
+    | Rule | Flat test tree | Stone pine | Olive | Oleander |
+    |---|---|---|---|---|
+    | Plain distance, a sixteenth | 14.8%, 22.4% | 14.9%, 5.5% | 11.4%, 1.8% | 7.7%, 3.4% |
+    | Plain distance, an eighth | 14.8%, 3.6% | 14.9%, 5.6% | 11.4%, 2.0% | 7.7%, 3.3% |
+    | By thickness, a sixteenth | 10.3%, 23.6% | 7.9%, 4.9% | 6.9%, 2.1% | 6.9%, 2.6% |
+    | By thickness, an eighth (chosen) | 5.3%, 3.3% | 3.5%, 4.4% | 0.5%, 1.9% | 6.9%, 2.1% |
+    | By thickness, a quarter | 0.4%, 2.6% | none, 4.7% | none, 2.3% | 6.9%, 1.9% |
+
+    A quarter widens a flat crown, whose outline then lies further from its mesh's. The price of
+    the thickness is a few more lone dots on the olive, 2.3% in place of 1.4%, since thin twigs
+    last too. A stretch that lines up the trunk's foot apart from the crown gave a better foot,
+    but a flat crown then changed by up to 40% in one degree. One limit remains: halfway between two
+    views, a wide flat crown lies up to 26% of its cover off its mesh's outline, against 29% with
+    the random pick. More views, or a mesh kept for longer, lower it. Block compression moves texels
+    across the outline, 2.5% to 9.2% as many as the tree covers. The card reads six texels a point, as before. Its caster
+    reads three in place of one. The file format is version 6, and every older file is refused
+    with a message that says to bake it again, so the package holds one way to draw.
+17. The atlases store each normal in its own picture's frame, as three separate parts: across it and
+    up it in the surface atlas, and toward the viewer in the color atlas's alpha. Each part is
+    linear, so a filtered read or a smaller mip level gives the true mean of the normals that it
+    covers. The mean is shorter the more they differ, and the shader dims the
+    sun by its length. The bake keeps that length from a texel's own samples too. The shader knows each
+    cell's direction, so it turns the normal back into the object's frame with no more reads, and
+    decision 2 holds from there on.
+
+    Leaves that face apart take less of the sun together than one flat surface does. So the sun's
+    diffuse light takes a normal that leans away from the sun until its light is that of the mean.
+    The sky's light, the lamps and the gloss keep the mean's direction.
+
+18. The bake matches the card's cover to the object's, and each plant sets its own number of views.
+    Two things made a crown of loose leaves too full. A blended distance keeps a leaf that only one
+    of three views shows. And the stored distance rises faster inside an outline than it falls
+    outside, so the edge's fade over a pixel leans outward. The bake draws cards from its own
+    views, with the material's fade, at about the size of the hand-over: at the views and halfway
+    between them. It lets the distances outside the outlines fall off faster until the mean cover
+    agrees with the object's. A solid crown keeps most of the wide fall-off, which it needs to move
+    smoothly. The shader reads nothing more. A calculation with raw Island plants compared the
+    cards, cut hard, with pictures of the plants from 289 directions. It gave the cover against the
+    plant's own, and the pixels off its outline at 20 to 30 degrees as a share of the plant:
+
+    | Views and rule | Stone pine | Olive | Holm oak | Cypress |
+    |---|---|---|---|---|
+    | 25 | 135%, 69% | 185%, 120% | 108%, 17% | 105%, 8% |
+    | 25, matched | 95%, 55% | 99%, 89% | 101%, 15% | 101%, 6% |
+    | 49 | 144%, 60% | 189%, 110% | 107%, 11% | 104%, 6% |
+    | 49, matched | 103%, 49% | 107%, 78% | 101%, 10% | 101%, 5% |
+
+    On 25 views, the matched cards of the pine and the olive end their trunks up to 6 and 7 pixels
+    too high at the hand-over's size, and up to 3 and 2 on 49. So these two take 49 views, for 3 MB
+    more memory each. The others look the same on 25. The price is more change as the eye moves: up
+    to 6.6% of the pine's cover in one degree of turn and 8.4% of the olive's, against 5.2% and 4.8%.
+
+    The matching has a price at the foot of a thin trunk, because the trunks of neighbouring views
+    then overlap less. The flat test tree with 25 views shows it. Its crown covers up to 18% too
+    much without the matching and up to 8% with it, by calculation. In the browser its trunk ends 9
+    pixels too high without the matching, 5% of the tree's height, and 14 to 15 pixels with it, 8%.
+    So the browser test allows 17 pixels on 25 views: the worst measured value and two pixels for the
+    rounding of another GPU. Without the matching, 12 is enough. On 49 views the trunk ends within 3%,
+    and that test allows 6 pixels. A tree with a bare trunk under a flat crown takes 49 views.
+19. The bake shades the color, and each plant sets its own strength. No part of a card shades another,
+    so a high sun lights the whole crown, where the mesh's top leaves shade the others. `occlusion`
+    darkens the color in the bake, so the shader reads nothing more.
+
+    A browser test drew the Island's plants and their cards under the Island's own sun and sky, with
+    shadows, 80, 40 and 20 pixels tall. The sun stood 49 degrees up at Midday, 38 in the Afternoon
+    and 5 at the Golden hour. The table gives the light of the card against its plant's, the mean of
+    nine headings about the sun. The plant stands at the card's distance, and a longer lens draws it
+    120 pixels tall, because a mesh of 20 pixels loses thin parts between its pixels:
+
+    | Plant, occlusion | Midday | Afternoon | Golden |
+    |---|---|---|---|
+    | Olive, 0.85 | 1.09, 1.01, 0.98 | 1.14, 1.04, 1.00 | 1.03, 0.95, 0.90 |
+    | Stone pine, 1 | 1.12, 1.11, 0.87 | 1.08, 1.07, 0.83 | 1.10, 1.08, 0.74 |
+    | Holm oak, 0.8 | 1.05, 0.99, 0.69 | 1.03, 0.97, 0.67 | 0.97, 0.92, 0.59 |
+    | Cypress, 1 | 1.07, 1.05, 0.70 | 1.11, 1.09, 0.67 | 1.06, 1.02, 0.67 |
+    | Oleander, 0.85 | 1.04, 0.97, 0.90 | 1.15, 1.07, 0.97 | 1.05, 0.96, 0.87 |
+
+    The values hold for the light of decision 22, and for trees whose leaves and cards both draw fully
+    matte. At 80 and 40 pixels every mean lies within 15% of the plant's light.
+
+    The olive's leaves shade each other from the sun more than the bake's shade of the open sky holds.
+    A longer reach of that shade changes its leaves by 2%, and without more the card is up to 37% too
+    bright. So the olive's bake also multiplies the leaves' color, and the light through them, by 0.7.
+    The bake tool names this value `sunlit`, beside the plant's occlusion. The oleander's is 0.8.
+
+    The oleander's narrow leaves average away on the small levels of its leaf map, and its broad
+    flowers do not. At the level that its distance gives, its card kept few green leaves and 63% of
+    the shrub's cover. So its card bakes from the map's fourth level at the smallest.
+
+    A side is the mean of three headings, with the sun behind the viewer, at the side or behind the
+    tree. The worst lies within 14% on the holm oak and 24% on the cypress and the pine. The olive's
+    lies 32% above the tree with the sun behind the viewer. Against the Golden sun it lies 34% below:
+    the tree has a thin bright edge there, which its card does not hold.
+
+    At 20 pixels the plant's own mesh gets brighter, because it stands past the sun's shadows. The
+    Island hands its plants over at 40 pixels or more, so no card stands beside such a mesh.
+
+20. Both atlases carry mip levels, and a card reads no level where a cell is under 32 pixels. Without
+    levels, a card 20 pixels tall read one texel in six from a cell of 128, so single leaves that
+    catch a low sun drew as bright dots. The shader shortens the reads' gradients to keep the limit.
+    It takes no more reads and no new value, and an atlas with no levels draws as before.
+
+    The bake stores the outline as a distance, so an averaged level keeps its place. A calculation
+    with the Island's plants gives the change of the area inside the outline at each level, the mean
+    over the views:
+
+    | Cell | Holm oak | Cypress | Olive | Stone pine |
+    |---|---|---|---|---|
+    | 64 pixels | +2.7% | +1.1% | +4.3% | +8.3% |
+    | 32 pixels (the limit) | +0.4% | -2.0% | +0.5% | +3.0% |
+    | 16 pixels | -8.3% | -8.6% | -10.4% | -20.2% |
+    | 8 pixels | -27.9% | -18.4% | -31.4% | -53.8% |
+
+    A browser test drew the Island at the Golden hour with the sun ahead, once with every tree as its
+    mesh and once with every tree as its card. A dot is a pixel of a tree more than 25 levels above
+    the middle value of the 5 by 5 pixels around it. The grain is the spread of a pixel from the mean
+    around it, with the sun behind the viewer from a low camera:
+
+    | Trees | Bright dots | Grain |
+    |---|---|---|
+    | Meshes | 3,512 | 9.0 |
+    | Cards with no levels | 5,070 | 10.3 |
+    | Cards, down to 32 pixels a cell | 3,291 | 8.5 |
+    | Cards, every level | 3,108 | 8.2 |
+
+    Filling every empty texel with its nearest covered one changes the dots by under 1%, so the bake
+    stays as it is. The levels take a third more memory: 7 MB for the Island's five plants. The GPU
+    makes them as the textures load, so no file changes and the download stays the same.
+
+21. A card of 40 pixels or more is a sheet whose corners move to the crown's stored depth. A flat card
+    cuts its neighbor along a straight plane, where two crowns cut each other along their shapes. So
+    each corner reads the depth of its three views and moves along its own view ray. The picture
+    stays where it is on the screen, and only the depth changes. The reads weigh each view by its
+    outline distance, so a corner outside the crown stays on the picture's plane.
+
+    The sheet has nine corners a side. A browser test drew the Island's 242 oaks from above, 700
+    meters away, with the sun behind the viewer. It compared each card's brightness with its tree's,
+    in levels of 255:
+
+    | Card | Median size of the step | Oaks over 2 levels | Largest step |
+    |---|---|---|---|
+    | Flat | 4.8 | 83% | 33.3 |
+    | Nine corners a side | 4.2 | 78% | 19.5 |
+
+    The oaks' cards are 3.9 levels darker than their trees there, at a mean of 73, which is most of
+    the step. The oak's occlusion fits the mean over all headings and hours (decision 19). A lower
+    value lightens this view, and makes the oaks too light at 80 pixels. Five corners a side give
+    a larger step than nine. With 17 or 65 corners the median changes by at most 0.2 levels.
+
+    Under 40 pixels a card is the flat quad of two triangles, as the sheet's lower level. The
+    triangles of the cards in three views of the Island at 1600 by 900 pixels:
+
+    | View | Every card flat | Every card a sheet | Mixed, as built |
+    |---|---|---|---|
+    | Park | 2,788 | 178,432 | 27,484 |
+    | Wide | 41,638 | 2,664,832 | 62,554 |
+    | High hill | 36,216 | 2,317,824 | 112,950 |
+
+    A mesh with levels draws nothing where its bounds cover less than the level threshold. The far
+    slope of the Island, whose smallest card is half a pixel tall, keeps the same share of dark
+    pixels as with flat cards.
+
+    The depth pass, mirrors and probe faces take the same corners as the color pass, since all of them
+    draw from a camera. A light's view keeps the flat sheet square to the light, which decision 9's
+    shadow lookup needs. A card that blends, and a painted picture with no depth, stay flat too. The
+    corners stay inside the bounds of the flat picture, so the culling and the hand-over keep their
+    distances. Larger bounds would start the cards after their meshes thin out.
+
+22. A card lets light through its leaves by the engine's own law for thin surfaces. The bake takes each
+    part's `diffuseTransmission` and its color, and gives the card one share and one color. Without
+    this light a card seen against the sun was up to half as bright as its plant.
+
+    The trunk lets no light through, and no channel of the atlases is free for a mask. The bake knows
+    the part of every texel, so it finds the vector that best tells the leaves' colors from the
+    wood's: Fisher's linear discriminant over the red and green shares of the linear color. The card
+    takes the vector's product with the color that it reads anyway. This costs no read and no texture.
+    The shares leave the brightness out, so the baked shade does not move a leaf toward the wood.
+    Where the two mean colors lie closer than the color bytes' rounding, the whole card is leaf: a
+    vector from rounding alone would put dark speckles on the crown.
+
+    The sun's light from behind fades from the crown's side toward the sun to nothing at its middle, by
+    the stored depth. The length of the mean normal dims it too, as it dims the light on the front.
+    The sky's light from behind passes everywhere. The fade acts through the light that the shadows
+    leave, so a card that receives no shadows passes the sun's light everywhere, as its mesh does.
+
+    The eye stands up to 19 degrees off the nearest view of a five by five grid. A stored normal can
+    then face away from the eye. A leaf shows its other side there, so its normal turns about, as the
+    engine turns the back of a two-sided leaf. Without the turn, leaves at the crown's rim shone
+    against a low sun, as a pale patch much wider than the plant's thin bright edge.
+
+    A solid surface has no other side to show, and a full turn drew a seam at the rim of a smooth tree.
+    The card mirrors such a normal across the plane that stands square to the view. The mask of the
+    leaves' colors picks the way, and a card with no light through its leaves mirrors every normal.
 
 ## Ruled out
 
+- The stored depth in the shader, to move each view's points to the eye's angle. It takes three more
+  reads a point. On 25 views it lowered the pine's error, raised the oak's from 17% to 21%, and the
+  outline changed by up to 10% in one degree. One depth read shared by the three views made the
+  pine jump by 54 to 67% in one degree.
+- A short fall-off for every plant. The solid flat test crown then changed by 14.6% in one degree of
+  climb.
+- A steeper edge in the shader, after the blend. It took 1 to 5% off the cover, and up to 12% off the
+  pine's, but left the leaves that one view alone shows.
+- The baked occlusion in the color atlas's alpha, to dim the sun on leaves deep in the crown. It was
+  judged by its stored values alone, and no picture was drawn. 45% of the lowest quarter of the
+  olive's side views, mostly its trunk, fell in the range that dims, so the trunk would darken again.
+  A weight by leaf needs a second value, and no channel is free for it: the alpha holds a part of
+  the normal (decision 17).
+- A share taken off the stored normals toward the viewer and along the vertical axis, set by hand for
+  each plant. It corrected the light of a normal of length 1. The mean normal's own length does that
+  for every plant, so no plant needs the shares.
+- The leaves' spread about their mean normal as a term of the sun's light. It lets leaves catch the sun
+  on the side that faces away from it. In the browser test it changes the worst light of a card by
+  at most 7%.
+- An octahedral code for the normal in two channels. The mean of two codes is not the code of the mean
+  normal, and it holds no length. A calculation at 32 pixels a cell gave the cards 0.43 to 0.65 of
+  their sunlight with the sun 30 degrees off straight ahead, and 1.08 to 1.18 with it behind.
+- A shadow caster with the moved corners. With no shadow from any tree or card, the step at the
+  hand-over stays the same, so the flat caster does not make it.
+- A normal turned toward the viewer at the crown's rim, and a stronger weight for the nearest view from
+  above. Each makes the step at the hand-over larger. In one browser test 68% and 62% of the Island's
+  oaks changed by more than 2 levels, against 57% with neither.
 - One texture for both atlases. The color needs sRGB and the surface needs linear, and the surface
   needs four channels. Packing them loses a color space or a channel.
-- Mip levels on either atlas. A mip level mixes adjacent cells.
-- A view-frame normal. It belongs to a cell's view, so it is off by up to half a cell's angle, and it
-  cannot follow a copy's turn.
+- Mip levels below 32 pixels a cell. Decision 20 gives the figures.
+- A normal that the card lights in the cell's view without turning it back. It is off by up to half
+  a cell's angle, and it cannot follow a copy's turn.
 - A single view for each card. It hops, and the owner ruled the blend in.
 - The whole sphere of views about the vertical axis. On five by five it holds 8 level views, 45
   degrees apart. It spends 12 of the 25 views below the horizon, where no far tree is seen from.
-- A separate card material in the code that makes the trees. It would copy the octahedral encoder
+- A separate card material in the code that makes the trees. It would copy the octahedral fold
   and the blend.
 - Parallax from the stored depth in this task.
 - Cards that receive the sun's shadows at their own plane. Their world position is the plane, not
@@ -335,7 +592,7 @@ that darkens itself.
 
 - Code: `packages/impostors/src/surface.ts` states the normal's frame.
   `packages/impostors/src/cards.wgsl` stands the card upright, reads the turn, turns the direction and
-  turns the normal, decodes the atlas's byte codes, tests the coverage that its caster draws, and
+  turns the normal, dims the sun by the mean normal's length, tests the coverage that its caster draws, and
   moves its sun lookup to the surface that the stored depth shows. `packages/impostors/src/batch.ts`
   creates the batch with row values, takes the turns, and takes the depth that scales the stored one,
   the two shadow flags and the view count. `packages/impostors/src/bake.ts` fills the two atlases and

@@ -4,11 +4,11 @@
 // The sun moves in every frame, and each frame's settings fill one object that the day reuses.
 import type { Material, MeshOptions } from '@null3d/engine';
 import { defineSketch, emptyTimeOfDay, math, timeOfDay } from '@null3d/engine';
+import { dayClock, followDay } from '../lib/day';
 import { interact } from '../lib/interact';
 
-// Seconds per day, the share of the day at time 0 (about 15:00), and how much dawn and dusk slow the
-// clock (0 for an even clock).
-const [DAY, START, LINGER] = [40, 14 / 24, 0.7];
+/** How the day passes: it starts at about 15:00. */
+const DAY = { seconds: 40, start: 14 / 24, linger: 0.7 };
 /** The sun's path turned about +Y, so that it sets ahead of the camera, well right of the island. */
 const PATH = { heading: -1.45 };
 /** The lighthouse's place, each cottage's place and turn, and each pine's place. */
@@ -33,19 +33,14 @@ fn surface(input: SurfaceInput) -> Surface {
 }
 `;
 
-/** The hour at a sketch time: the day's share, slowed near 6 and 18 by a sine of twice the day. */
-function clock(seconds: number): number {
-	const share = math.euclideanModulo(START + seconds / DAY, 1);
-	return 24 * (share + (LINGER * Math.sin(4 * Math.PI * share)) / (4 * Math.PI));
-}
-
 export default defineSketch(async (ctx) => {
 	const { scene, assets, geometry, materials, post, time } = ctx;
 	const sky = { ...timeOfDay(15).sky, cloudCoverage: 0.3 };
 	const environment = await assets.skyEnvironment();
 	post.set({ bloom: { intensity: 0.25, threshold: 1 }, ao: { radius: 0.6 }, vignette: {} });
 	const sun = scene.createDirectionalLight({ castShadows: true, shadow: { distance: 60 } });
-	// A fill light in the horizon's color that grows at dusk, so the island keeps its mid-tones.
+	// A fill light in the fog's color that grows at dusk, so the island keeps its mid-tones. The
+	// camera sees the side that faces away from the sunset, so the fill holds it until the moon does.
 	const fill = scene.createAmbientLight();
 	const camera = scene.createPerspectiveCamera({ fov: 40, far: 5000, position: [22, 8, 30] });
 	camera.lookAt(...TARGET);
@@ -124,7 +119,7 @@ export default defineSketch(async (ctx) => {
 		onUpdate(dt) {
 			view.update(dt);
 			// The pointer picks an hour from 4:00 at the left to 20:00 at the right. Lamps light at dusk.
-			const hour = math.lerp(clock(time.now), 12 + view.point[0] * 0.8, view.steering);
+			const hour = math.lerp(dayClock(time.now, DAY), 12 + view.point[0] * 0.8, view.steering);
 			const night = hour > 12 ? math.smoothstep(hour, 17.2, 19) : 1 - math.smoothstep(hour, 5.2, 7);
 			lantern.set({ emissiveIntensity: 0.3 + 12 * night });
 			windows.set({ emissiveIntensity: 6 * night });
@@ -132,11 +127,12 @@ export default defineSketch(async (ctx) => {
 			beams.setRotationEuler(0, time.now * 0.9, 0);
 			timeOfDay(hour, PATH, day);
 			Object.assign(sky, day.sky);
-			sun.setDirection(...day.light.direction);
-			sun.setColor(day.light.color);
-			sun.setIntensity(day.light.intensity);
+			followDay(sun, day);
 			fill.setColor(day.fog.color);
-			fill.setIntensity(day.skyIntensity + Math.min(0.75, 1.5 * (day.exposure - 1)));
+			const sunset = math.smoothstep(day.exposure, 2.2, 3);
+			const moonless = 1 - math.smoothstep(day.light.intensity, 0, 0.4);
+			const dusk = Math.min(0.75, 1.5 * (day.exposure - 1)) + 9 * sunset * moonless;
+			fill.setIntensity(day.skyIntensity + dusk);
 			scene.setEnvironment(environment, { intensity: day.skyIntensity });
 			scene.setFog({ ...day.fog, density: 0.003, height: 0, heightFalloff: 0.1 });
 			post.set({ exposure: day.exposure });

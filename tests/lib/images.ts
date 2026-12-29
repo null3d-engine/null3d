@@ -49,6 +49,7 @@ import {
 	modeProblems,
 	type ReportedMode,
 } from './engine-checks.ts';
+import { lostDrawProblems } from './lost-draws.ts';
 import { type ItemResult, slug } from './runs.ts';
 import { REPO_ROOT } from './server.ts';
 import { type TierDifference, tierDifferenceProblems } from './tier-differences.ts';
@@ -155,6 +156,12 @@ interface ImageTestSettings {
 	 * `tolerance`, for a scene that the software GPU rounds differently on different machines.
 	 */
 	swiftShaderTolerance?: Partial<Tolerance>;
+	/**
+	 * The most pixels, by tier, in which a thread mode's picture may differ from the first mode's, and
+	 * then by one level of a color alone. On every other tier the modes draw the same bytes. The
+	 * test's comment says why its scene needs it and gives the measured spread.
+	 */
+	modeRounding?: Partial<Record<Tier, number>>;
 	/** How far an image from another browser or device may stray from the real-GPU references. */
 	deviceTolerance?: Partial<Tolerance>;
 	/**
@@ -203,11 +210,23 @@ interface ImageTestSettings {
 	 */
 	swiftShaderSwitches?: readonly string[];
 	/**
+	 * True when CI's software GPU skips this test's pictures altogether, as the owner ruled for the
+	 * heavy showcase demos: their scenes cost too much on a software GPU, while the smaller demos
+	 * cover the engine's features. Every other environment, including the real GPU, still draws
+	 * them, and only their real-GPU references remain.
+	 */
+	notOnSwiftShader?: true;
+	/**
 	 * The shader list, from the repository root, that a narrowed build of the page ships with. The
 	 * run records the permutation words that the page asks for and fails on each one that the list
 	 * lacks, since a build with that list draws without it.
 	 */
 	wordList?: string;
+	/**
+	 * An error that the page puts on the console on purpose, as a part of its text. Each run of the
+	 * test fails when that error does not come, and any other error fails it as usual.
+	 */
+	reports?: string;
 }
 
 /**
@@ -282,6 +301,8 @@ export interface ImageRun {
 	expect: Readonly<Record<string, unknown>>;
 	/** Whose references the run compares with: the test and the tier that make them. */
 	reference: { test: string; tier: Tier; devices: readonly string[] };
+	/** The most pixels that may differ by one level from the first thread mode's picture. */
+	modeRounding?: number;
 	/** The other accepted drawings that the test records, from its own manifest entry. */
 	otherDrawings?: readonly OtherDrawing[];
 	/** The browsers that cannot draw this picture, as ImageTest.without names them. */
@@ -310,6 +331,8 @@ export interface ImageRun {
 	notOnSwiftShader?: true;
 	/** The shader list that must hold every word the page asks for, as ImageTest.wordList names it. */
 	wordList?: string;
+	/** The error that the page reports on purpose, as ImageTest.reports gives it. */
+	reports?: string;
 }
 
 /** The tiers a test draws on. */
@@ -419,6 +442,18 @@ export function unlistedWordProblems(
 }
 
 /**
+ * What is wrong with the errors that a run's page reported: every error, apart from the one that the
+ * run reports on purpose, and that one when it did not come.
+ */
+export function reportProblems(errors: readonly string[], reports: string | undefined): string[] {
+	if (reports === undefined) return [...errors];
+	const others = errors.filter((error) => !error.includes(reports));
+	return others.length < errors.length
+		? others
+		: [...others, `the page did not report the error that its test expects: ${reports}`];
+}
+
+/**
  * The words of the shader list that a run names, from the repository root, whatever folder the
  * tests run in. Throws when the list is missing, since an empty list would fail every word, and a
  * reader that took a missing file for an empty list would hide the wrong path.
@@ -462,6 +497,7 @@ export function imageRuns(tests: readonly ImageTest[]): ImageRun[] {
 					tier: owner.sameOnEveryTier ? (tiersOf(owner)[0] as Tier) : tier,
 					devices: owner.devices ?? [],
 				},
+				...(test.modeRounding?.[tier] && { modeRounding: test.modeRounding[tier] }),
 				...(owner.otherDrawings && { otherDrawings: owner.otherDrawings }),
 				tolerance: { ...TOLERANCE, ...test.tolerance },
 				...(test.samePicture && { samePicture: test.samePicture }),
@@ -480,7 +516,9 @@ export function imageRuns(tests: readonly ImageTest[]): ImageRun[] {
 				...(test.without && { without: test.without }),
 				...(index > 0 && { sameAs: idOf(modes[0]) }),
 				swiftShaderSwitches: swiftShaderSwitchesOf(test),
+				...(test.notOnSwiftShader && { notOnSwiftShader: test.notOnSwiftShader }),
 				...(test.wordList !== undefined && { wordList: test.wordList }),
+				...(test.reports !== undefined && { reports: test.reports }),
 			}));
 		});
 	});
@@ -523,11 +561,18 @@ export function pictureCover(runs: readonly ImageRun[]): ImageRun[] {
 /**
  * A run as an environment draws it: on SwiftShader, with its SwiftShader switches. A switch that the
  * page already has, such as the references' preset, takes its new value; the others go after the rest.
+ * A switch that sets the picture's size also changes the size that the run's image must have.
  */
-export const runIn = (run: ImageRun, environment: Environment): ImageRun =>
-	environment === 'chromium-swiftshader' && run.swiftShaderSwitches
-		? { ...run, path: run.swiftShaderSwitches.reduce(withSwitch, run.path) }
-		: run;
+export const runIn = (run: ImageRun, environment: Environment): ImageRun => {
+	if (environment !== SWIFTSHADER || !run.swiftShaderSwitches) return run;
+	const path = run.swiftShaderSwitches.reduce(withSwitch, run.path);
+	const match = /[?&]size=(\d+)x(\d+)(?=&|$)/.exec(path);
+	return {
+		...run,
+		path,
+		...(match && { size: [Number(match[1]), Number(match[2])] as const }),
+	};
+};
 
 /** Whether an environment draws a run: the software GPU leaves out what the picture plan does. */
 export const drawsIn = (run: ImageRun, environment: Environment): boolean =>
@@ -1686,7 +1731,8 @@ export function pageFactsOf(result: ItemResult): Record<string, unknown> {
 
 /**
  * Checks a run's result: its page's errors, its tier, its thread mode and its image against the
- * reference. The result's device facts go with a candidate, so a drawing that differs from its
+ * reference. A picture that lacks a draw is no candidate for a reference, so nothing compares or
+ * saves it. The result's device facts go with a candidate, so a drawing that differs from its
  * reference says what drew it.
  */
 export function imageProblems(
@@ -1696,6 +1742,8 @@ export function imageProblems(
 	first?: ItemResult,
 	dirs = HARNESS_DIRS,
 ): string[] {
+	const lost = (result.lostDraws ?? []) as string[];
+	if (lost.length > 0) return lostDrawProblems(lost.map((text) => ({ page: run.id, text })));
 	const problems = ((result.errors ?? []) as string[]).map((error) => `GPU error: ${error}`);
 	const tier = REPORTED_TIERS[run.tier];
 	if (typeof result.tier === 'string' && result.tier !== tier)
@@ -1732,7 +1780,10 @@ export function imageProblems(
 		// Both modes must report the same bound, from the same GPU and anti-aliasing.
 		const bound = freeGroupingOf(run, result);
 		const free = bound !== undefined && bound === freeGroupingOf(run, first) ? bound : undefined;
-		if (difference.count > 0 && !(free && withinFreeGrouping(difference, free)))
+		const rounded =
+			difference.count <= (run.modeRounding ?? 0) &&
+			differentShare(firstImage.data, image.data, 1) === 0;
+		if (difference.count > 0 && !(free && withinFreeGrouping(difference, free)) && !rounded)
 			problems.push(
 				free
 					? `${difference.count} pixels differ from the image of the first thread mode, by up to ${difference.levels} levels, and the test lets an Apple GPU drawing with ${String(result.antialias)} anti-aliasing differ at ${free.pixels} pixels by up to ${free.levels} levels`

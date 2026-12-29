@@ -51,6 +51,7 @@ import {
 	MATERIAL_FEATURE_ANISOTROPY,
 	MATERIAL_FEATURE_BLEND,
 	MATERIAL_FEATURE_CASTER_COVERAGE,
+	MATERIAL_FEATURE_CASTS_BOTH_FACES,
 	MATERIAL_FEATURE_COAT_SHEEN,
 	MATERIAL_FEATURE_DECAL,
 	MATERIAL_FEATURE_DOUBLE_SIDED,
@@ -111,6 +112,7 @@ import {
 	MATERIAL_PARAM_MAP_UV_STRIDE,
 	MATERIAL_PARAM_METALNESS,
 	MATERIAL_PARAM_NORMAL_SCALE,
+	MATERIAL_PARAM_OCCLUSION_DIRECT,
 	MATERIAL_PARAM_OCCLUSION_STRENGTH,
 	MATERIAL_PARAM_OPACITY,
 	MATERIAL_PARAM_REFLECTANCE,
@@ -130,6 +132,7 @@ import {
 	SHADING_CUSTOM_CASTER,
 	SHADING_CUSTOM_OBJECT_IDS,
 	SHADING_CUSTOM_ROW_VALUES,
+	SHADING_CUSTOM_SHAPES_DEPTH,
 	SHADING_CUSTOM_TEXTURE_SHIFT,
 	SHADING_CUSTOM_TRANSMISSION,
 	SHADING_LINE,
@@ -185,6 +188,7 @@ import {
 	type VertexLayout,
 	valuesOf,
 } from './mesh-arrays';
+import { checkListsRead, noteListsRead } from './missing-lists';
 import { ShaderPreloads } from './shader-preloads';
 import { type BuildsLoader, ShaderTemplates, type TemplateKeys } from './shader-templates';
 import { Texture } from './textures';
@@ -987,6 +991,7 @@ export class MeshGeometry {
 	 * takes no automatic levels from then on, and drops the ones it has.
 	 */
 	drawnWith(material: Material, copies: number, call: string): void {
+		if (DEV) checkListsRead(this, () => this.vertexLayout(), material, call);
 		// Copies count toward the levels and the pieces where their material draws the mesh's own
 		// shape in buckets: one that moves the vertices draws another shape, and one that blends or
 		// lets light through draws the base level whole and sorted.
@@ -2084,6 +2089,12 @@ export interface StandardValues extends MaterialOptions {
 	/** How much the occlusion map darkens ambient light, 0 or more. The default is 1. */
 	aoMapIntensity?: number;
 	/**
+	 * How much the occlusion map also keeps direct light out of the cracks and joints that are too
+	 * small for a shadow map, from 0 to 1. The default is 0, as glTF has it: the map then darkens
+	 * ambient light alone. Set 1 for scanned stone, wood and ground.
+	 */
+	aoMapDirectIntensity?: number;
+	/**
 	 * The factor of the light map's light: 0 or more. The default is 1. A baked light map's scale
 	 * multiplies it where the shader reads it.
 	 */
@@ -2212,7 +2223,7 @@ export interface StandardValues extends MaterialOptions {
 	/**
 	 * The color that tints the light that passes through to the surface's other side, in the forms
 	 * that `color` takes. The base color does not tint it, as glTF says, so give a leaf its green
-	 * here. The default is white.
+	 * here. In a batch with colors, each instance's color tints it too. The default is white.
 	 */
 	diffuseTransmissionColor?: ColorInput;
 	/**
@@ -2344,7 +2355,10 @@ export interface StandardMaps {
 	 * it off. Only opaque and masked surfaces take it. The default is false.
 	 */
 	parallax?: boolean;
-	/** Ambient occlusion in red, in linear color, which darkens ambient light. */
+	/**
+	 * Ambient occlusion in red, in linear color, which darkens ambient light. With
+	 * `aoMapDirectIntensity`, it also keeps direct light out of small cracks and joints.
+	 */
 	aoMap?: Texture;
 	/** The emissive color map, in sRGB. Its color multiplies `emissive`. */
 	emissiveMap?: Texture;
@@ -2423,6 +2437,14 @@ export interface StandardMaps {
 }
 
 /**
+ * Which faces of a material cast shadows: `'auto'` for the faces that its other options pick, or
+ * `'both'`.
+ *
+ * @category api/materials
+ */
+export type ShadowSide = 'auto' | 'both';
+
+/**
  * The options that choose how a material's shader and pipeline draw it. They are fixed when the
  * material is created, as most of them would need a new pipeline.
  *
@@ -2431,6 +2453,13 @@ export interface StandardMaps {
 export interface MaterialFeatures {
 	/** Draws both faces of each triangle. Back faces light as if they faced the camera. The default is false. */
 	doubleSided?: boolean;
+	/**
+	 * Which faces cast shadows. The default, `'auto'`, casts the faces that point away from the
+	 * light, or both faces of a double-sided material. `'both'` casts both faces, moved a little
+	 * away from the light, for ground that is an open sheet or has hills: its sunny slopes then
+	 * cast too, so no light shows through a hill when the sun is low.
+	 */
+	shadowSide?: ShadowSide;
 	/**
 	 * Multiplies the base color by the mesh's vertex colors, and the alpha by their alpha, on
 	 * meshes that have them. The default is false.
@@ -2778,7 +2807,8 @@ export interface ShaderOptions<Wgsl extends string | CompiledWgsl = string | Com
 	 * as a card that turns toward the camera does. A caster that only shadow passes draw then holds
 	 * the shadow that the light's layer drew until the light turns, so the far shadow cascades stay
 	 * cached. Leave it out for an offset that moves with time, such as wind: the shadow of such a
-	 * caster follows it in every frame, and a far cascade must draw again for each one.
+	 * caster follows it, and a far cascade draws again in every frame, or as seldom as the speed
+	 * given to `setSwaySpeed` allows.
 	 */
 	castsStill?: boolean;
 	/**
@@ -2789,6 +2819,15 @@ export interface ShaderOptions<Wgsl extends string | CompiledWgsl = string | Com
 	 * the default, moves the offset at every distance, as an offset that follows time alone does.
 	 */
 	swayDistance?: number;
+	/**
+	 * False when no pixel of this material reaches the WGSL's `discard`, as in a solid part that
+	 * shares its WGSL with cut-out parts. Its surfaces then draw in the depth prepass. By default the
+	 * surfaces of WGSL that discards pixels stay out of the prepass, whose depth would fill their
+	 * holes. The same holds for WGSL that writes its own depth or sample mask, so give false only
+	 * to a material that does neither. A pixel that a material with false still discards stays
+	 * black.
+	 */
+	discards?: boolean;
 }
 
 /**
@@ -2839,6 +2878,8 @@ interface CompiledMaterial extends CompiledWgsl, TemplateKeys {
 	readonly functions: readonly string[];
 	/** True when the WGSL sets or reads the surface's alpha. */
 	readonly alpha?: boolean;
+	/** True when the fragment stage can drop samples or write a depth of its own. */
+	readonly shapesDepth?: boolean;
 	readonly uniforms: readonly CompiledUniform[];
 	/** The textures that the WGSL declares, in the order of their map slots. */
 	readonly textures: readonly {
@@ -2894,6 +2935,7 @@ type Ranged =
 	| 'roughness'
 	| 'emissiveIntensity'
 	| 'aoMapIntensity'
+	| 'aoMapDirectIntensity'
 	| 'lightMapIntensity'
 	| 'lightMapMinRadiance'
 	| 'specularIntensity'
@@ -2921,6 +2963,7 @@ const RANGED: readonly (readonly [Ranged, number])[] = [
 	['roughness', 1],
 	['emissiveIntensity', F32_LIMIT],
 	['aoMapIntensity', F32_LIMIT],
+	['aoMapDirectIntensity', 1],
 	['lightMapIntensity', F32_LIMIT],
 	['lightMapMinRadiance', F32_LIMIT],
 	['specularIntensity', 1],
@@ -2946,6 +2989,7 @@ const RANGED_NAMES: readonly string[] = [
 	'roughness',
 	'emissive intensity',
 	'aoMapIntensity',
+	'aoMapDirectIntensity',
 	'lightMapIntensity',
 	'light map least radiance',
 	'specularIntensity',
@@ -3531,6 +3575,13 @@ function writeValues(
 			sendValue(core, id, MATERIAL_PARAM_OCCLUSION_STRENGTH, call);
 		}
 	}
+	if ('aoMapDirectIntensity' in values) {
+		const value = values.aoMapDirectIntensity;
+		if (value !== undefined) {
+			numbers[0] = value;
+			sendValue(core, id, MATERIAL_PARAM_OCCLUSION_DIRECT, call);
+		}
+	}
 	if ('lightMapIntensity' in values) {
 		const value = values.lightMapIntensity;
 		if (value !== undefined) {
@@ -3842,6 +3893,7 @@ const ONE_NUMBERS: ReadonlyMap<string, OneNumber> = new Map<string, OneNumber>(
 			['roughness', MATERIAL_PARAM_ROUGHNESS],
 			['emissiveIntensity', MATERIAL_PARAM_EMISSIVE_INTENSITY],
 			['aoMapIntensity', MATERIAL_PARAM_OCCLUSION_STRENGTH],
+			['aoMapDirectIntensity', MATERIAL_PARAM_OCCLUSION_DIRECT],
 			['lightMapIntensity', MATERIAL_PARAM_LIGHT_MAP_INTENSITY],
 			['lightMapMinRadiance', MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE],
 			['specularIntensity', MATERIAL_PARAM_SPECULAR_INTENSITY],
@@ -4141,6 +4193,12 @@ function checkFeatures(options: StandardOptions, call: string): void {
 			'E1217',
 			`${call}() got the alpha mode ${JSON.stringify(alphaMode)}; it takes 'opaque', 'mask', 'hash' or 'blend'.`,
 		);
+	const { shadowSide } = options;
+	if (shadowSide !== undefined && shadowSide !== 'auto' && shadowSide !== 'both')
+		throw new EngineError(
+			'E1217',
+			`${call}() got the shadow side ${JSON.stringify(shadowSide)}; it takes 'auto' or 'both'.`,
+		);
 	const coverage = options.alphaToCoverage;
 	if (
 		coverage !== undefined &&
@@ -4277,6 +4335,7 @@ const bumps = (options: StandardOptions): boolean =>
 function featureBits(options: StandardOptions): number {
 	return (
 		(options.doubleSided ? MATERIAL_FEATURE_DOUBLE_SIDED : 0) |
+		(options.shadowSide === 'both' ? MATERIAL_FEATURE_CASTS_BOTH_FACES : 0) |
 		(options.vertexColors ? MATERIAL_FEATURE_VERTEX_COLORS : 0) |
 		(options.flatShading ? MATERIAL_FEATURE_FLAT_SHADING : 0) |
 		ALPHA_MODES[options.alphaMode ?? 'opaque'] |
@@ -4514,10 +4573,13 @@ function readUniform(
 	}
 	const count = UNIFORM_FLOATS[type];
 	if (value.length !== count) return false;
-	// The typed array's copy converts a part that is not a number, such as a string or null, so
-	// each part's kind is tested first, in every build.
-	for (let k = 0; k < count; k++) if (typeof value[k] !== 'number') return false;
-	numbers.set(value);
+	// Each part is copied one at a time, which converts no part that is not a number: each part's
+	// kind is tested first, in every build.
+	for (let k = 0; k < count; k++) {
+		const part = value[k];
+		if (typeof part !== 'number') return false;
+		numbers[k] = part;
+	}
 	return numbersFit(type, numbers, count);
 }
 
@@ -4589,6 +4651,7 @@ export function textureSlots(
 				'E1216',
 				`${call}() got a texture of ${value.depth} layers for the texture ${name}; a texture declared \`var ${name}: texture_2d<f32>;\` takes one layer. Declare \`var ${name}: texture_2d_array<f32>;\`, and pick the layer in the shader.`,
 			);
+		if (array && value.depth === 1) value.readAsArray(call);
 		slots[slot] = value;
 	}
 	return slots;
@@ -5235,6 +5298,34 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	}
 
 	/**
+	 * Tells the engine the most that the material's vertex offset moves any vertex in a second now,
+	 * in meters: `flat` for every copy, and `perScale` more for each unit of a copy's own scale, for
+	 * an offset that grows with the copy. The far shadow maps of the sun then keep their turns while
+	 * the material's casters sway, and draw sooner only when a shadow may have moved by a texel of
+	 * the map. A material that never gives a speed makes them draw in every frame, as an object that
+	 * travels does. Call it whenever the speed changes, such as each frame in a wind that rises and
+	 * falls; it allocates nothing. The grass add-on calls it for its own material.
+	 */
+	setSwaySpeed(flat: number, perScale = 0): void {
+		// The small body, as in `setUniform`, keeps the numbers out of a call that would box them.
+		const numbers = this.core.callValues();
+		numbers[0] = flat;
+		numbers[1] = perScale;
+		this.sendSwaySpeed();
+	}
+
+	/** Sends the two speeds that `setSwaySpeed` wrote into the core's call values. */
+	private sendSwaySpeed(): void {
+		const { core } = this;
+		if (DEV) {
+			const [flat, perScale] = core.callValues();
+			checkNumber('material.setSwaySpeed', 'flat', flat as number, 0, F32_LIMIT);
+			checkNumber('material.setSwaySpeed', 'perScale', perScale as number, 0, F32_LIMIT);
+		}
+		core.check(core.glue.setMaterialSwaySpeed(this.id), 'material.setSwaySpeed', undefined, true);
+	}
+
+	/**
 	 * @internal Sends the number that `setUniform` wrote into the core's call values to the value
 	 * `name`. A number for a color value is a hex color.
 	 */
@@ -5458,8 +5549,9 @@ const BLENDS_LIGHT =
 
 /**
  * Material factories. The standard material follows glTF's metallic-roughness model and shades
- * with Lambert diffuse light and a GGX highlight. The unlit material shows its color whatever the
- * lights. The shadow-catcher material shows only the main directional light's shadows.
+ * with a GGX highlight and diffuse light that turns flat and dry as the roughness rises. The unlit
+ * material shows its color whatever the lights. The shadow-catcher material shows only the main
+ * directional light's shadows.
  *
  * @category api/materials
  */
@@ -5621,7 +5713,7 @@ export class Materials {
 		if (singleLayer && options.alphaMode === 'blend') this.shaders.need('single_layer');
 		if (features & MATERIAL_FEATURE_DECAL) this.shaders.need('decals');
 		if (bumps(options)) this.shaders.need('bump');
-		if (options.displacementMap) this.shaders.need('displacement');
+		if (options.displacementMap) this.shaders.needDisplacement(options.parallax === true);
 		const { constant = 0, slopeScale = 0 } = options.depthBias ?? {};
 		const { core } = this;
 		const id = core.checkGrowth(
@@ -5847,7 +5939,8 @@ export class Materials {
 			(lets(compiled) ? SHADING_CUSTOM_TRANSMISSION : 0) |
 			(builds(compiled, PERMUTATION_ROW_VALUES) ? SHADING_CUSTOM_ROW_VALUES : 0) |
 			(builds(compiled, PERMUTATION_CASTER) ? SHADING_CUSTOM_CASTER : 0) |
-			(compiled.objectIds ? SHADING_CUSTOM_OBJECT_IDS : 0);
+			(compiled.objectIds ? SHADING_CUSTOM_OBJECT_IDS : 0) |
+			(compiled.shapesDepth && options.discards !== false ? SHADING_CUSTOM_SHAPES_DEPTH : 0);
 		// A production build draws such a material without the light through it, as it has no
 		// builds for it.
 		const diffuseTransmission = translucent ? options.diffuseTransmission : undefined;
@@ -5886,6 +5979,7 @@ export class Materials {
 		this.made.add(material);
 		if (features & BLENDS_LIGHT || lets(compiled)) this.blending.add(material);
 		material.givenName = nameOf(options, call);
+		if (DEV) noteListsRead(material, compiled.attributes);
 		material.shapesVertices = compiled.functions.includes('vertexOffset');
 		material.wholeOnly = wholeOnly || lets(compiled);
 		material.facesBoth = facesBoth;

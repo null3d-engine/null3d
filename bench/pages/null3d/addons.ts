@@ -61,6 +61,7 @@ export async function createImpostorField({
 	textures,
 	materials,
 	geometry,
+	engine,
 }: SketchContext): Promise<void> {
 	const atlas = octahedralAtlas(IMPOSTOR_VIEWS);
 	const width = atlas.columns * CELL_TEXELS;
@@ -99,7 +100,7 @@ export async function createImpostorField({
 		positions[k * 3 + 2] = (Math.floor(k / IMPOSTOR_ROWS) + 0.5) * spacing - S1_ORBIT.radius;
 	}
 	createImpostors(
-		{ scene, materials, geometry },
+		{ scene, materials, geometry, engine },
 		{
 			color: texture,
 			surface,

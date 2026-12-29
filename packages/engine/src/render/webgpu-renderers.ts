@@ -255,6 +255,7 @@ class WebGPUSceneRenderer implements Renderer {
 			images,
 			lists.device?.leaveOut,
 		);
+		this.backend.watchBuildOrder(this.slots);
 		this.backend.moreShaders = shaders;
 		this.backend.refused = (message, shader) =>
 			this.errors.hear(shader ? 'shader' : 'pipeline', message);
@@ -281,7 +282,7 @@ class WebGPUSceneRenderer implements Renderer {
 	}
 
 	get building(): boolean {
-		return this.backend.building;
+		return this.frames.building;
 	}
 
 	get holding(): boolean {
@@ -371,7 +372,7 @@ class WebGPUSceneRenderer implements Renderer {
 	}
 
 	finished(): Promise<boolean> {
-		return deviceFinished(this.device);
+		return deviceFinished(this.device, () => this.backend.browserBuilds);
 	}
 
 	drawBlank(): void {

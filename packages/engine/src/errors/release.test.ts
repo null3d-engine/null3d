@@ -130,6 +130,7 @@ describe('release builds', () => {
 					memory: { budgetBytes: 0 },
 					memoryFloorBytes: () => 0,
 					fromDataLevels: () => made,
+					reloadsFrom: () => {},
 					fromData: () => made,
 				} as unknown as Textures;
 				// The engine memory has room for 10 bytes, and the map's two levels take 40.

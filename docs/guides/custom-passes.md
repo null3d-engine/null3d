@@ -83,7 +83,7 @@ The effect can also call these functions:
 | --- | --- |
 | `effectColor(uv: vec2f) -> vec4f` | The image's color at `uv`, read with a linear filter. Places outside the image read its edge. |
 | `effectPixel(pixel: vec2i) -> vec4f` | The color of one pixel, counted from the top left. A pixel outside the image reads the nearest one inside. |
-| `effectBloom(uv: vec2f) -> vec3f` | The glow at `uv` of the bloom chain's level that the effect's `bloomLevel` names, as linear HDR color. A level that the chain does not draw reads black ([Custom effects](../api/post.md#custom-effects)). |
+| `effectBloom(uv: vec2f) -> vec3f` | The glow at `uv` of the bloom chain's level that the effect's `bloomLevel` names, as linear HDR color. Its width is a share of the picture's shorter side, so space several reads by such a share, not by pixels. A level that the chain does not draw reads black ([Custom effects](../api/post.md#custom-effects)). |
 | `effectDepth(uv: vec2f) -> f32` | The scene's depth at `uv`: 1 at the camera's near plane, 0 at its far plane, and 0 where nothing drew. |
 | `effectViewPosition(uv: vec2f) -> vec3f` | The position of the surface at `uv` in view space. Its z is negative in front of the camera. |
 | `effectDistance(uv: vec2f) -> f32` | How far in front of the camera the surface at `uv` lies, in world units. |
@@ -305,7 +305,8 @@ The pass is a declaration. No sketch code runs while it draws, and the render gr
 
 - A pass draws the objects on its camera's layers, or on the layers of its `layers` option. Put the player's own model on a layer that a security camera does not draw, for example.
 - A pass never draws an object whose material shows its own texture. A minimap's screen, inside the map camera's view, does not appear in the minimap.
-- An object that shows another pass's texture draws in a pass only when that pass names the texture in `reads`. The pass then runs after the other one.
+- An object that shows the texture of another scene pass draws in a pass only when that pass names the texture in `reads`. The pass then runs after the other one. The same holds for a texture made from the scene, by a compute or full-screen pass that reads it.
+- A texture that is ready before the scene draws needs no name. A compute or full-screen pass makes one when it reads nothing of the scene.
 
 ```ts
 const hall = render.addPass({ kind: 'scene', camera: hallCamera, writes: 'hall', size: [512, 288] });
@@ -398,7 +399,7 @@ It needs the height of the bed under each point of the water. A terrain made in 
 ```ts
 const waterWgsl = /* wgsl */ `
 #import null3d::noise::{fbm2}
-#import null3d::reflection::{reflection_uv}
+#import null3d::reflection::{rippled_reflection}
 
 var mirror: texture_2d<f32>;
 
@@ -447,9 +448,14 @@ fn surface(input: SurfaceInput) -> Surface {
     s.baseColor = mix(s.baseColor, material.foam, froth);
     s.roughness = mix(s.roughness, 0.9, froth);
     // The reflection, moved by the ripples' tilt, and hidden under the foam.
-    let clip = camera.viewProjection * vec4f(input.relativePosition, 1.0);
-    let uv = reflection_uv(clip, s.normal.xz * 0.05);
-    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, uv, 0.0).rgb, 1.0 - froth);
+    let place = rippled_reflection(
+        camera.viewProjection,
+        input.relativePosition,
+        s.normal,
+        vec3f(0.0, 1.0, 0.0),
+        2.0,
+    );
+    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, place.xy, 0.0).rgb, place.z * (1.0 - froth));
     return s;
 }
 `;
@@ -551,6 +557,7 @@ const water = materials.unlit({ map: textures.fromPass(field) });
 
 - Materials, effects and passes sample the pass's texture in the same frame. The graph orders the pass before them.
 - A compute shader declares the bindings itself. Group 0 holds the pass's block at binding 0 and its storage texture at binding 1. Group 1 holds the textures of the `textures` option, in that order.
+- A compute shader reads a texture of one layer at the layer that the block names: `u7.w` for the first texture, `u7.z` for the second. Another texture of the same size can hold layer 0. See [what the shader declares](../api/render.md#what-the-shader-declares).
 - The storage texture is read as an array of one layer, so the shader writes layer 0.
 - WebGL2 has no compute shaders. Give the pass a `fallback` that does the same work for each pixel, or leave it out and let the call throw on WebGL2.
 - Change the values with `render.setPassUniforms(pass, values)`.

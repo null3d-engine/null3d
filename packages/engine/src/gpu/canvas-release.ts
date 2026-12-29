@@ -11,8 +11,8 @@ export interface CanvasHolder {
 	readonly canvas: { width: number; height: number };
 	/** Clears the canvas, at its current size, in a frame that the browser shows. */
 	drawBlank(): void;
-	/** Frees the renderer's GPU objects and gives up the canvas's context. */
-	destroy(): void;
+	/** Frees the renderer's GPU objects and gives up the canvas's context unless it is kept. */
+	destroy(options?: { keepForRecovery?: boolean }): void;
 }
 
 /** The longest wait for the browser to show the blank frame. A hidden page shows no frames. */

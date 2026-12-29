@@ -4,8 +4,10 @@
 // plane's custom material reads the pass's texture where it shows on the screen, and lights it as
 // its surface's reflection. With the default, the plane is a smooth metal mirror, so each box's
 // reflection hangs below it on its own side and the sky fills the rest. ?water ripples the plane
-// with a few waves and gives it water's color and reflectance. ?quarter draws the reflection at a
-// quarter of the render size, and ?every=3 draws it in one frame of three. ?lamps sets a dark
+// with a few waves and gives it water's color and reflectance; ?ripples=frames advances the
+// ripples a fixed step each drawn frame.
+// ?quarter draws the reflection at a quarter of the render size, and ?every=3 draws it in one
+// frame of three. ?lamps sets a dark
 // background in place of the sky, dims the sun and lights the boxes with a warm point light in
 // front of the red box and a blue spot light on the green box, which the reflection draws as the
 // camera's view does. ?half draws the frame at a render scale of 0.5. ?batches builds each box from
@@ -40,11 +42,11 @@ fn surface(input: SurfaceInput) -> Surface {
 `;
 
 const waterWgsl = /* wgsl */ `
-#import null3d::reflection::{reflection_uv}
+#import null3d::reflection::{rippled_reflection}
 
 var mirror: texture_2d<f32>;
 
-struct Uniforms { strength: f32 }
+struct Uniforms { reach: f32, rippleTime: f32, rippleFrames: f32 }
 
 /// The water's normal at a point of its surface: the slopes of a few sine waves that cross it.
 fn ripples(p: vec2f, time: f32) -> vec3f {
@@ -64,10 +66,16 @@ fn ripples(p: vec2f, time: f32) -> vec3f {
 
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
-    s.normal = ripples(input.worldPosition.xz, frame.time);
-    let clip = camera.viewProjection * vec4f(input.relativePosition, 1.0);
-    let uv = reflection_uv(clip, s.normal.xz * material.strength);
-    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, uv, 0.0).rgb, 1.0);
+    let time = frame.time * material.rippleTime + f32(frame.index) * material.rippleFrames;
+    s.normal = ripples(input.worldPosition.xz, time);
+    let place = rippled_reflection(
+        camera.viewProjection,
+        input.relativePosition,
+        s.normal,
+        vec3f(0.0, 1.0, 0.0),
+        material.reach,
+    );
+    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, place.xy, 0.0).rgb, place.z);
     return s;
 }
 `;
@@ -153,13 +161,18 @@ export default defineSketch(({ scene, materials, geometry, textures, render, qua
 	});
 	const mirror = textures.fromPass(pass);
 	const water = params.has('water');
+	const frameRipples = params.get('ripples') === 'frames';
 	const plane = water
 		? materials.shader({
 				wgsl: waterWgsl,
 				color: '#0b2a33',
 				roughness: 0.05,
 				metalness: 0,
-				uniforms: { strength: 0.04 },
+				uniforms: {
+					reach: 1,
+					rippleTime: frameRipples ? 0 : 1,
+					rippleFrames: frameRipples ? 0.02 : 0,
+				},
 				textures: { mirror },
 			})
 		: materials.shader({

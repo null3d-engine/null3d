@@ -38,15 +38,27 @@ pub(crate) const IDENTITY: Mat4 = [
 
 /// The motion pass's values of a frame, as `null3d::motion`'s `MotionBlock` lays them out: the last
 /// frame's view-projection matrix for positions relative to this frame's camera, the last frame's
-/// clock as the frame uniform holds it, and the texel row where the WebGL2 builder's copy of the
-/// last frame's joints holds its morph weights, padded to a whole `vec4`.
+/// clock as the frame uniform holds it, the texel row where the WebGL2 builder's copy of the last
+/// frame's joints holds its morph weights, and the test for objects that jumped, padded to a whole
+/// `vec4`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MotionBlock {
     pub last_view_proj: Mat4,
     pub last_clock: [f32; 4],
     pub last_weights_row: u32,
-    pad: [u32; 3],
+    pub jump: JumpTest,
+    pad: u32,
+}
+
+/// The test for an object that jumped, which gives the object a mark in place of its motion: how far
+/// its origin may cross the view in the frame, where the image is two high, and the image's width
+/// over its height. A limit of 0 marks nothing.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct JumpTest {
+    pub limit: f32,
+    pub aspect: f32,
 }
 
 /// Bytes of the motion block.
@@ -61,9 +73,12 @@ impl MotionBlock {
         }
     }
 
-    /// The block as bytes, for an upload.
-    pub(crate) fn as_bytes(&self) -> &[u8] {
-        bytes_of(self)
+    /// Copies the block into the arena for its upload. The still-camera accumulation's comparison
+    /// leaves out the values that follow the frames' time.
+    pub(crate) fn upload(&self, arena: &mut UploadArena) -> Result<(u32, u32), RecordError> {
+        let clock = std::mem::offset_of!(MotionBlock, last_clock);
+        let limit = std::mem::offset_of!(MotionBlock, jump);
+        arena.push_masked(bytes_of(self), &[clock..clock + 16, limit..limit + 4])
     }
 }
 
@@ -93,13 +108,15 @@ pub(crate) struct CameraHistory {
 
 impl CameraHistory {
     /// The motion values of a frame whose camera draws with `view_proj` from `at` in the world, at
-    /// the frame uniform's `clock`, and keeps them as the last view for the next frame. The first
-    /// frame has no last view: it takes its own, so its camera did not move.
+    /// the frame uniform's `clock`, with the frame's test for objects that jumped. It keeps the view
+    /// as the last view for the next frame. The first frame has no last view: it takes its own, so
+    /// its camera did not move.
     pub(crate) fn advance(
         &mut self,
         view_proj: &Mat4,
         at: [f64; 3],
         clock: [f32; 4],
+        jump: JumpTest,
     ) -> MotionFrame {
         let last = self.last.unwrap_or(LastView {
             view_proj: *view_proj,
@@ -117,7 +134,8 @@ impl CameraHistory {
                 last_view_proj,
                 last_clock: last.clock,
                 last_weights_row: 0,
-                pad: [0; 3],
+                jump,
+                pad: 0,
             },
             reproject: reprojection(view_proj, &last_view_proj),
         }
@@ -381,6 +399,15 @@ impl MotionView {
         }
     }
 
+    /// The id of the blank motion texture, which a reader of the motion binds where the device draws
+    /// none. Records the creation of the step's objects while the GPU lacks them.
+    pub(crate) fn blank(&mut self, list: &mut DrawList) -> Result<u32, RecordError> {
+        if !self.created {
+            self.create_objects(list)?;
+        }
+        Ok(self.ids.blank)
+    }
+
     /// Records what the step reads in this frame: its objects the first time, its block when it
     /// changed, and its bind group when its textures moved. `motion` is the motion target's texture,
     /// or `None` where the device draws none, and `depth` the scene depth's, multisampled where
@@ -397,9 +424,7 @@ impl MotionView {
         targets: (u32, u32),
         reproject: &Mat4,
     ) -> Result<(), RecordError> {
-        if !self.created {
-            self.create_objects(list)?;
-        }
+        self.blank(list)?;
         let block = ViewBlock {
             size: [
                 render.0 as f32,
@@ -531,11 +556,21 @@ mod tests {
     fn a_still_camera_reprojects_onto_itself_and_the_first_frame_has_no_move() {
         let projection = perspective_reversed(1.0, 16.0 / 9.0, 0.1, 100.0);
         let mut history = CameraHistory::default();
-        let first = history.advance(&projection, [5.0, 1.0, 2.0], [1.0, 0.1, 0.0, 0.0]);
+        let first = history.advance(
+            &projection,
+            [5.0, 1.0, 2.0],
+            [1.0, 0.1, 0.0, 0.0],
+            JumpTest::default(),
+        );
         assert!(near(&first.block.last_view_proj, &projection));
         assert!(near(&first.reproject, &IDENTITY));
         assert_eq!(first.block.last_clock, [1.0, 0.1, 0.0, 0.0]);
-        let second = history.advance(&projection, [5.0, 1.0, 2.0], [1.1, 0.1, 0.0, 0.0]);
+        let second = history.advance(
+            &projection,
+            [5.0, 1.0, 2.0],
+            [1.1, 0.1, 0.0, 0.0],
+            JumpTest::default(),
+        );
         assert!(near(&second.reproject, &IDENTITY));
         assert_eq!(
             second.block.last_clock,
@@ -548,10 +583,10 @@ mod tests {
     fn a_moved_camera_sees_a_still_point_where_the_last_camera_saw_it() {
         let projection = perspective_reversed(1.0, 1.0, 0.1, 100.0);
         let mut history = CameraHistory::default();
-        history.advance(&projection, [0.0, 0.0, 0.0], [0.0; 4]);
+        history.advance(&projection, [0.0, 0.0, 0.0], [0.0; 4], JumpTest::default());
         // The camera steps 1 m along x: a point 5 m ahead, relative to the new camera at
         // (-1, 0, -5), lay at (0, 0, -5) relative to the last one, the center of its view.
-        let frame = history.advance(&projection, [1.0, 0.0, 0.0], [0.0; 4]);
+        let frame = history.advance(&projection, [1.0, 0.0, 0.0], [0.0; 4], JumpTest::default());
         let m = frame.block.last_view_proj;
         let p = [-1.0f32, 0.0, -5.0, 1.0];
         let clip: Vec<f32> = (0..4)

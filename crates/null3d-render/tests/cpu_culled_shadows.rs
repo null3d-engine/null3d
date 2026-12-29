@@ -7,7 +7,7 @@ mod common;
 
 use std::collections::HashMap;
 
-use common::{World, base_box, count};
+use common::{World, base_box, count, grid};
 use null3d_core::layers::DEFAULT_LAYERS;
 use null3d_core::lights::SunShadow;
 use null3d_core::scene::{Command, flags};
@@ -18,7 +18,7 @@ use null3d_gpu::drawlist::{
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
-use null3d_render::materials::{CustomShading, Shading, feature};
+use null3d_render::materials::{CustomShading, Shading, SwaySpeed, feature};
 use null3d_render::shadows::ShadowQuality;
 use null3d_render::view::ViewId;
 
@@ -27,6 +27,7 @@ const SUN: SunShadow = SunShadow {
     cascades: 3,
     map_size: 1024,
     bias: 0.5,
+    angular_size: 0.0,
     normal_bias: 1.0,
     intensity: 1.0,
     distance: 60.0,
@@ -357,6 +358,77 @@ fn a_caster_that_stops_casting_leaves_the_cascades() {
 }
 
 #[test]
+fn a_surface_that_only_casts_shadows_costs_the_camera_no_draw() {
+    // The draws outside the cascades' passes, and those in each cascade's pass.
+    let draws = |features: u32| -> (usize, Vec<usize>) {
+        let mut world = shadowed(SUN, false);
+        let table = world.renderer.settings_mut().materials_mut();
+        let material = table.create(Shading::Unlit, features, [1.0; 4]).unwrap() + 1;
+        let commands = [Command::set_material(world.objects[0], material)];
+        world.scene.apply_commands(&commands, world.frame).unwrap();
+        world.record(true);
+        MockBackend::default()
+            .replay(world.renderer.list(1).words())
+            .unwrap();
+        let commands = world.commands();
+        let cascades: Vec<usize> = depth_passes(&commands).iter().map(|p| p.1).collect();
+        let all = count(&commands, Op::DrawIndexed);
+        (all - cascades.iter().sum::<usize>(), cascades)
+    };
+    let (plain, casts) = draws(feature::CASTS_BOTH_FACES);
+    let (hidden, still_casts) = draws(feature::ONLY_CASTS);
+    assert_eq!(hidden, plain - 1, "the camera leaves out the box");
+    assert_eq!(casts, [2; 3]);
+    assert_eq!(
+        still_casts, casts,
+        "each cascade draws the box and the ball"
+    );
+}
+
+#[test]
+fn an_object_that_no_opaque_pass_draws_uploads_its_matrix_when_it_moves_or_arrives() {
+    // The frame of a move uploads the changed rows alone, or every row at once. A new object changes
+    // the scene's structure, so its frame uploads every row.
+    let cases = [feature::ONLY_CASTS, feature::BLEND]
+        .into_iter()
+        .flat_map(|features| {
+            [(false, false), (true, false), (true, true)]
+                .map(|(everything, late)| (features, everything, late))
+        });
+    for (features, everything, late) in cases {
+        let mut world = shadowed(SUN, false);
+        let table = world.renderer.settings_mut().materials_mut();
+        let material = table.create(Shading::Unlit, features, [1.0; 4]).unwrap() + 1;
+        let mut object = world.objects[0];
+        let commands = [Command::set_material(object, material)];
+        world.scene.apply_commands(&commands, world.frame).unwrap();
+        world.record(true);
+        world.frame += 1;
+        world.scene.begin_frame(world.frame);
+        if late {
+            object = world.add_object_at(&grid(1, 1), Shading::Unlit, features, [0.0, 1.0, 0.0]);
+            let casts = [Command::set_flags(
+                object,
+                flags::CAST_SHADOWS,
+                flags::CAST_SHADOWS,
+            )];
+            world.scene.apply_commands(&casts, world.frame).unwrap();
+        } else {
+            world.scene.set_position(object, [0.0, 1.0, 0.0]).unwrap();
+        }
+        world.record(everything);
+        // Each matrix takes three texels of a row of the scene's texture.
+        let first = world.scene.resolve(object).unwrap() * 3;
+        assert!(
+            operands(&world.commands(), Op::WriteTexture)
+                .iter()
+                .any(|o| o[0] == 1 && o[2] <= first && first + 3 <= o[2] + o[5]),
+            "the frame uploads the caster's row: {features:#x}, {everything}, {late}"
+        );
+    }
+}
+
+#[test]
 fn far_cascades_draw_in_turn_and_keep_their_layers_in_between() {
     for multi_draw in [true, false] {
         let mut world = shadowed(SUN, multi_draw);
@@ -461,6 +533,7 @@ fn card_shading() -> Shading {
         row_values: false,
         caster: true,
         object_ids: false,
+        shapes_depth: false,
     })
 }
 
@@ -470,6 +543,11 @@ const FAR_CARD: [f32; 3] = [0.0, 0.0, -30.0];
 /// How many of eight frames draw the far cascade, with a card of `features` at `position`,
 /// whose vertex offset sways out to `sway` meters, or at every distance for 0.
 fn far_cascade_draws(features: u32, position: [f32; 3], sway: f32) -> usize {
+    far_cascade_draws_at(features, position, sway, SwaySpeed::UNKNOWN)
+}
+
+/// As [`far_cascade_draws`], for a card whose vertices move by at most `speed`.
+fn far_cascade_draws_at(features: u32, position: [f32; 3], sway: f32, speed: SwaySpeed) -> usize {
     let quality = ShadowQuality {
         filter: 3,
         far_interval: 2,
@@ -485,6 +563,12 @@ fn far_cascade_draws(features: u32, position: [f32; 3], sway: f32) -> usize {
         .settings_mut()
         .materials_mut()
         .set_sway(material - 1, sway)
+        .unwrap();
+    world
+        .renderer
+        .settings_mut()
+        .materials_mut()
+        .set_sway_speed(material - 1, speed)
         .unwrap();
     world
         .scene
@@ -509,7 +593,11 @@ fn far_cascade_draws(features: u32, position: [f32; 3], sway: f32) -> usize {
             .any(|&(target, _)| target == layers[2])
     };
     let mut count = usize::from(far(&first));
-    for _ in 1..8 {
+    for frame in 1..8 {
+        world
+            .renderer
+            .settings_mut()
+            .set_clock(frame as f32 / 60.0, 1.0 / 60.0, frame);
         count += usize::from(far(&world.step(&mut mock, false)));
     }
     count
@@ -532,6 +620,23 @@ fn a_still_card_in_a_far_cascade_leaves_its_layer_cached() {
         moving, 8,
         "a moving card redraws the far cascade in every frame"
     );
+}
+
+#[test]
+fn a_card_that_sways_by_less_than_a_texel_leaves_a_far_cascade_to_its_turns() {
+    let sways = |flat, scaled| {
+        let speed = SwaySpeed { flat, scaled };
+        far_cascade_draws_at(feature::MOVING_VERTICES, FAR_CARD, 0.0, speed)
+    };
+    let fixed = far_cascade_draws(0, FAR_CARD, 0.0);
+    assert_eq!(sways(0.01, 0.0), fixed, "a breeze keeps the turns");
+    assert_eq!(
+        sways(0.0, 0.01),
+        fixed,
+        "and so does one by the copy's scale"
+    );
+    assert_eq!(sways(1000.0, 0.0), 8, "a storm draws every frame");
+    assert_eq!(sways(0.0, 1000.0), 8, "and so does one by the copy's scale");
 }
 
 /// The card stands about 50 m from the camera. A sway distance short of that leaves it still,

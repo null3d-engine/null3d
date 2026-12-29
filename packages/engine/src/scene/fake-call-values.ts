@@ -13,6 +13,7 @@ const READS: Readonly<Record<string, number>> = {
 	setBatchBounds: 1,
 	setMaterialValue: 3,
 	setMaterialValues: 4,
+	setMaterialSwaySpeed: 2,
 	setPerspectiveCamera: 5,
 	setOrthographicCamera: 8,
 	addSceneView: 4,

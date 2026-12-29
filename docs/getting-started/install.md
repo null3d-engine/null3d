@@ -107,7 +107,7 @@ On the dev server, a custom material compiles one build at a time. The start com
 
 A file that the `shaders.modules` option lists compiles with each shader that imports it.
 
-A compile can take most of a second, and a project has many. So the plugin keeps each compiled shader in `node_modules/.cache/null3d-shaders` ([shader-cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/shader-cache.ts)). A later build of the same shader takes the cached result and starts no compiler. A changed shader, a changed variant or a newer compiler misses and compiles again, so the cache never serves a wrong shader.
+A custom material builds into every variant of the standard material, so its first compile can take a minute or more. On the dev server, a page that needs the shader waits for it, and the scene's setup starts after that. So the plugin keeps each compiled shader in `node_modules/.cache/null3d-shaders` ([shader-cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/shader-cache.ts)). A later build of the same shader takes the cached result and starts no compiler. A changed shader, a changed variant or a newer compiler misses and compiles again, so the cache never serves a wrong shader.
 
 The cache takes up to 4 GB. Above that, the plugin deletes the entries that no build has used for longest. It deletes only its own files, and none that the running build or server wrote or read, so one long run can pass the limit.
 

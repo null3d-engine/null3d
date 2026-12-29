@@ -28,6 +28,12 @@ const GPU_CLOCK_BASE_NS = 5e9;
 /** Timestamp writes as the timer hands them to a pass. */
 type Writes = GPURenderPassTimestampWrites | undefined;
 
+/** The step of a read of the timestamps that fails, and which read, counted from 1. */
+interface ReadFailure {
+	step: 'mapAsync' | 'getMappedRange' | 'an empty range';
+	read: number;
+}
+
 /** What a frame draws: the GPU time of each of its passes in turn, and the passes the GPU skips. */
 interface FrameWork {
 	passes: number[];
@@ -41,7 +47,8 @@ interface FrameWork {
  * passes run one after the other from the start of its frame on the GPU's clock. A pass that the
  * GPU skips takes no time and writes no timestamps, as a driver can skip a pass that holds no work.
  */
-function fakeDevice(doneLag: number, copyLag: number) {
+function fakeDevice(doneLag: number, copyLag: number, failing?: ReadFailure) {
+	let reads = 0;
 	const clock = { frame: 0 };
 	/** Work that ends at a frame of the clock. */
 	const waits: { at: number; done: () => void }[] = [];
@@ -71,8 +78,21 @@ function fakeDevice(doneLag: number, copyLag: number) {
 		const values = new Float64Array(64);
 		return {
 			values,
-			mapAsync: () => after(copyLag),
+			mapAsync: () => {
+				reads++;
+				return failing?.step === 'mapAsync' && failing.read === reads
+					? after(copyLag).then(() => Promise.reject(new Error('mapAsync failed')))
+					: after(copyLag);
+			},
 			getMappedRange: (_offset: number, length: number) => {
+				if (failing?.step === 'getMappedRange' && failing.read === reads) {
+					failing.read = 0;
+					throw new Error('getMappedRange failed');
+				}
+				if (failing?.step === 'an empty range' && failing.read === reads) {
+					failing.read = 0;
+					return new ArrayBuffer(0);
+				}
 				const words = new Uint32Array(length / 4);
 				for (let q = 0; 2 * q < words.length; q++) {
 					const ns = values[q] as number;
@@ -147,9 +167,10 @@ async function timedFrames(
 	copyLag: number,
 	everyFrame: boolean,
 	work: (frame: number) => FrameWork,
+	failing?: ReadFailure,
 ): Promise<{ frames: number[]; busy: number[] }> {
 	const buffer = createMetricsBuffer(false, 0);
-	const gpu = fakeDevice(doneLag, copyLag);
+	const gpu = fakeDevice(doneLag, copyLag, failing);
 	const { device, clock, settle } = gpu;
 	const now = () => clock.frame * FRAME_MS;
 	const timer = GpuTimer.create(device, buffer, undefined, now) as GpuTimer;
@@ -228,6 +249,13 @@ describe('the WebGPU GPU timer', () => {
 		}));
 		expect(frames).toEqual(upTo(60, 30));
 		expect(Math.max(...busy)).toBeCloseTo(20, 6);
+	});
+
+	it('leaves a frame whose timestamps cannot be read untimed, and times every other', async () => {
+		for (const step of ['mapAsync', 'getMappedRange', 'an empty range'] as const) {
+			const { frames } = await timedFrames(60, 1, 0, true, alternating, { step, read: 10 });
+			expect([step, frames.length, new Set(frames).size]).toEqual([step, 59, 59]);
+		}
 	});
 
 	it('times one drawn frame in every SAMPLED_EVERY while the page measures', async () => {

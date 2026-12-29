@@ -104,6 +104,9 @@ struct ViewDraws {
 pub(super) enum Shading {
     /// Each draw's own pipeline, with the view's frame group of the light textures' ring slot.
     Lit { light_slot: u32 },
+    /// Each draw's pipeline for a view without the prepass that the other views have, with the
+    /// same frame group as `Lit`.
+    Alone { light_slot: u32 },
     /// Each draw's pipeline of the depth prepass, with the same frame group as `Lit`. Draws
     /// without one are left out.
     Prepass { light_slot: u32 },
@@ -863,7 +866,7 @@ impl Opaque {
     /// every draw whose bucket has visible instances, where the index list of bucket `b` starts at
     /// `starts[b]`, from its mesh page's buffers in `meshes`, and the ring slots that
     /// [`Opaque::upload`] took. It leaves out each draw whose maps' group `hidden` names: a group
-    /// that binds a target that the view draws into, or one that it does not read.
+    /// that binds a target that the view draws into, or one that is not ready for it.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn record(
         &self,
@@ -888,13 +891,15 @@ impl Opaque {
         let stride = record_stride(multi_draw);
         let slot = slots.listed * layout.draws_slot_bytes;
         // The prepass's pipelines and the tiles' pipelines both sit in each draw's second slot.
-        let (light_slot, second, pick) = match shading {
-            Shading::Lit { light_slot } => (light_slot, false, false),
-            Shading::Prepass { light_slot } => (light_slot, true, false),
-            Shading::Depth => (0, false, false),
-            Shading::Tile => (0, true, false),
-            Shading::Pick => (0, false, true),
+        let (light_slot, pipeline_of): (u32, fn(&Draw) -> u32) = match shading {
+            Shading::Lit { light_slot } => (light_slot, |draw| draw.pipeline),
+            Shading::Alone { light_slot } => (light_slot, |draw| draw.alone),
+            Shading::Prepass { light_slot } => (light_slot, |draw| draw.prepass),
+            Shading::Depth => (0, |draw| draw.pipeline),
+            Shading::Tile => (0, |draw| draw.prepass),
+            Shading::Pick => (0, |draw| draw.pick),
         };
+        let pick = shading == Shading::Pick;
         self.bind_view(list, view, light_slot, scene)?;
         let mut pipeline = None;
         let mut textures = 0;
@@ -904,13 +909,7 @@ impl Opaque {
         let mut bound: Option<Option<u32>> = None;
         for_each_call(draws, &visible, patches, multi_draw, |index, call| {
             let first = draws[call.run];
-            let id = if pick {
-                first.pick
-            } else if second {
-                first.prepass
-            } else {
-                first.pipeline
-            };
+            let id = pipeline_of(&first);
             let maps = if pick {
                 first.pick_textures
             } else {
@@ -1039,6 +1038,7 @@ mod tests {
     fn draw(pipeline: u32, page: u32) -> Draw {
         Draw {
             pipeline,
+            alone: pipeline,
             prepass: 0,
             textures: 0,
             motion: 0,

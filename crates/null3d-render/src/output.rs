@@ -203,6 +203,9 @@ impl OutputUniform {
     /// The flag that tells the scene shaders that the device writes the packed small float format
     /// by rounding toward zero. The dither then adds the half step that the conversion takes away.
     pub const SCENE_COLOR_TRUNCATES: u32 = 1 << 11;
+    /// The flag that makes the final pass bring each pixel's surroundings toward middle gray by
+    /// local exposure.
+    pub const LOCAL_EXPOSURE: u32 = 1 << 12;
     /// The tone-mapping code of a reflection probe's capture view on the 8-bit path, past every
     /// operator's: the scene shaders write the exposed light itself, encoded by
     /// [`encode_radiance`], in place of the display's color. The probe's filter decodes it back

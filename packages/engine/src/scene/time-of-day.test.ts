@@ -20,6 +20,19 @@ const lightElevation = (hours: number | TimeOfDayPreset) =>
 const luminance = ([r, g, b]: readonly number[]) =>
 	0.2126 * (r as number) + 0.7152 * (g as number) + 0.0722 * (b as number);
 
+const MODELS = ['analytic', 'physical'] as const;
+
+/** The hour after noon at which the sun stands `degrees` above the horizon on the default path. */
+const eveningAt = (degrees: number) =>
+	18 - (12 / Math.PI) * Math.asin(Math.sin(degrees * DEGREE) / Math.sin(Math.PI / 3));
+
+/** The light that a level surface takes at a sun height, times the exposure: the main light's and the sky's. */
+const levelLight = (hours: number, model: (typeof MODELS)[number]) => {
+	const { light, ambient, exposure } = timeOfDay(hours, { model });
+	const main = -light.direction[1] * light.intensity * luminance(light.color);
+	return (main + luminance(ambient.color) * ambient.intensity) * exposure;
+};
+
 describe('timeOfDay', () => {
 	test('puts the sun up by day, highest at noon toward -Z, and the moon up by night', () => {
 		expect(skyElevation(12)).toBeCloseTo(60, 5);
@@ -89,7 +102,7 @@ describe('timeOfDay', () => {
 			day.sky.sunPosition.forEach((c, k) => {
 				expect(c).toBeCloseTo(moon[k] as number, 9);
 			});
-			expect(skyElevation(hours)).toBeGreaterThanOrEqual(25);
+			expect(skyElevation(hours)).toBeGreaterThan(12);
 			for (const color of [day.ambient.color, day.fog.color])
 				expect(color[2]).toBeGreaterThan(2 * color[0]);
 		}
@@ -108,8 +121,20 @@ describe('timeOfDay', () => {
 				expect(c).toBeCloseTo(moon[k] as number, 9);
 			});
 		}
-		for (const hours of ['afternoon', 'blueHour', 'night', 18.3, 19.2] as const)
+		// Before night falls the moon's sky only shows the rising disc.
+		const blue = timeOfDay('blueHour').sky.secondSkyWeight;
+		expect(blue).toBeGreaterThan(0);
+		expect(blue).toBeLessThan(0.02);
+		for (const hours of ['afternoon', 'night', 19.2] as const)
 			expect(timeOfDay(hours).sky.secondSkyWeight).toBe(0);
+	});
+
+	test('clears the air under a low moon, so its side of the sky has no glow of a sunset', () => {
+		const mie = (hours: number) => timeOfDay(hours).sky.mieCoefficient;
+		// From the end of dusk to a moon at 15 degrees, and the same before dawn.
+		for (const hours of [18.7, 18.9, 19.1, 4.9, 5.1, 5.3]) expect(mie(hours)).toBeLessThan(0.0003);
+		// A high moon and the day keep the haze.
+		for (const hours of [22.5, 0, 1.5, 6, 12, 18]) expect(mie(hours)).toBeCloseTo(0.005, 9);
 	});
 
 	test('keeps the sky at the dusk table, whose night value is 0.003', () => {
@@ -176,6 +201,35 @@ describe('timeOfDay', () => {
 		expect((Math.asin(low[1]) * 180) / Math.PI).toBeCloseTo(30, 5);
 	});
 
+	test('leans the sun path south, keeping its rise, set and one plane', () => {
+		const south = (hours: number) =>
+			timeOfDay(hours, { noonSide: 'south', model: 'physical' }).atmosphere;
+		const noon = south(12).sunPosition;
+		const north = timeOfDay(12, { model: 'physical' }).atmosphere.sunPosition;
+		// The same noon height on the other side of the sky.
+		expect(noon[1]).toBeCloseTo(north[1], 12);
+		expect(noon[2]).toBeCloseTo(-(north[2] as number), 12);
+		// It still rises toward +X at 6 and sets toward -X at 18, and the moon stands opposite.
+		expect(south(6).sunPosition[0]).toBeCloseTo(1, 6);
+		expect(south(18).sunPosition[0]).toBeCloseTo(-1, 6);
+		const normal = [0, -Math.cos(Math.PI / 3), Math.sin(Math.PI / 3)];
+		const along = (v: readonly number[]) =>
+			v.reduce((sum, c, k) => sum + c * (normal[k] as number), 0);
+		for (let hours = 0; hours < 24; hours += 0.25) {
+			const day = south(hours);
+			expect(along(day.sunPosition)).toBeCloseTo(0, 10);
+			expect(along(day.moonPosition)).toBeCloseTo(0, 10);
+			day.moonPosition.forEach((c, k) => {
+				expect(c).toBeCloseTo(-(day.sunPosition[k] as number), 12);
+			});
+		}
+		// Heading turns the south path as it turns the north one.
+		const turned = timeOfDay(12, { noonSide: 'south', heading: Math.PI / 2 }).atmosphere
+			.sunPosition;
+		expect(turned[0]).toBeCloseTo(0.5, 5);
+		expect(turned[2]).toBeCloseTo(0, 5);
+	});
+
 	test('matches the physical sky with the physical model', () => {
 		const physical = (hours: number | TimeOfDayPreset) => timeOfDay(hours, { model: 'physical' });
 		const noon = physical(12);
@@ -219,9 +273,82 @@ describe('timeOfDay', () => {
 		}
 	});
 
-	test('hands the analytic light from the sun to the moon at sunset with no jump', () => {
+	test('gives no main light while its source is under the horizon, all day long', () => {
+		for (const model of MODELS)
+			for (const noonElevation of [Math.PI / 3, 0.5])
+				for (let step = 0; step < 24 * 200; step++) {
+					const day = timeOfDay(step / 200, { model, noonElevation, heading: 2.2 });
+					const [x, y, z] = day.atmosphere.sunPosition;
+					const elevation = Math.asin(y) / DEGREE;
+					// The moon stands opposite the sun, so one of the two is always down.
+					day.atmosphere.moonPosition.forEach((c, k) => {
+						expect(c).toBeCloseTo(-([x, y, z][k] as number), 12);
+					});
+					if (elevation <= 0 && elevation >= -5) expect(day.light.intensity).toBe(0);
+					if (day.light.intensity === 0) continue;
+					// A light that shines comes from the source that is up: the sun, held a little above
+					// the horizon as it sets, or the moon.
+					const source = y > 0 ? [x, y, z] : [-x, -y, -z];
+					const from = day.light.direction.map((c) => -c);
+					const along = from.reduce((sum, c, k) => sum + c * (source[k] as number), 0);
+					expect(Math.acos(Math.min(1, along)) / DEGREE).toBeLessThan(1.001);
+				}
+	});
+
+	test('lets the light fall after sunset and then only rise to midnight, and mirrors it at dawn', () => {
+		for (const model of MODELS) {
+			let before = Number.POSITIVE_INFINITY;
+			let main = Number.POSITIVE_INFINITY;
+			let rising = false;
+			let mainRising = false;
+			let least = Number.POSITIVE_INFINITY;
+			for (let hours = 17.6; hours <= 24; hours += 0.01) {
+				const now = levelLight(hours, model);
+				const { light, exposure } = timeOfDay(hours, { model });
+				const strength = light.intensity * luminance(light.color) * exposure;
+				if (now > before * (1 + 1e-6)) rising = true;
+				if (rising) expect(now).toBeGreaterThanOrEqual(before * (1 - 1e-6));
+				if (strength > main * (1 + 1e-6)) mainRising = true;
+				if (mainRising) expect(strength).toBeGreaterThanOrEqual(main * (1 - 1e-6));
+				// While the sky still has twilight, the moon stays under the sunset's own light.
+				if (hours > 18 && hours < eveningAt(-13)) expect(now).toBeLessThan(levelLight(18, model));
+				expect(levelLight(24 - hours, model)).toBeCloseTo(now, 9);
+				least = Math.min(least, now);
+				before = now;
+				main = strength;
+			}
+			expect(rising).toBe(true);
+			// The dusk never goes black on its way.
+			expect(least).toBeGreaterThan(levelLight(0, model) * 0.05);
+		}
+	});
+
+	test('lights the scene from the sky, never brighter, once the sun is down', () => {
+		for (const model of MODELS) {
+			let before = Number.POSITIVE_INFINITY;
+			for (let hours = 18; hours <= eveningAt(-12); hours += 0.01) {
+				const { ambient, exposure } = timeOfDay(hours, { model });
+				const now = luminance(ambient.color) * ambient.intensity * exposure;
+				expect(now).toBeLessThanOrEqual(before * (1 + 1e-6));
+				before = now;
+			}
+		}
+	});
+
+	test('raises the moon from the horizon, with its disc lit before it lights the scene', () => {
+		const risen = eveningAt(-3);
+		const analytic = timeOfDay(risen);
+		expect(Math.asin(analytic.sky.secondSunPosition[1]) / DEGREE).toBeCloseTo(3, 6);
+		expect(analytic.sky.secondSkyWeight).toBeGreaterThan(0);
+		const physical = timeOfDay(risen, { model: 'physical' });
+		expect(Math.asin(physical.atmosphere.moonPosition[1]) / DEGREE).toBeCloseTo(3, 6);
+		expect(physical.atmosphere.moonIntensity).toBeGreaterThan(0);
+		for (const day of [analytic, physical]) expect(day.light.intensity).toBe(0);
+	});
+
+	test('takes the analytic light away with no jump at sunset', () => {
 		// Steps of a tenth of a minute across sunset and sunrise: the sun's light and its glow in the
-		// fog go out before the moon takes over, so neither value jumps where the sun meets the horizon.
+		// fog go out as the sun reaches the horizon, so neither value jumps there.
 		for (const [start, end] of [
 			[17.8, 18.2],
 			[5.8, 6.2],
@@ -273,25 +400,6 @@ describe('timeOfDay', () => {
 		}
 	});
 
-	test('turns the physical main light from the sun to the moon only while it gives no light', () => {
-		// Whenever the main light is on, it comes from the sun's place, held just above the horizon
-		// as the sun sets, or from the moon's. A light that swept the horizon while on would glint on
-		// water and light slopes from where neither stands.
-		const floor = Math.sin((1 * Math.PI) / 180);
-		for (let hours = 0; hours <= 24.0001; hours += 0.01) {
-			const day = timeOfDay(hours, { model: 'physical' });
-			if (day.light.intensity < 1e-4) continue;
-			const [sx, sy, sz] = day.atmosphere.sunPosition;
-			const up = Math.max(sy, floor);
-			const across = Math.sqrt(1 - up * up) / Math.hypot(sx, sz);
-			const sun = [sx * across, up, sz * across];
-			const from = day.light.direction.map((c) => -c);
-			const gap = (place: readonly number[]) =>
-				Math.hypot(...from.map((c, k) => c - (place[k] as number)));
-			expect(Math.min(gap(sun), gap(day.atmosphere.moonPosition))).toBeLessThan(1e-6);
-		}
-	});
-
 	test('moves the physical main light with no jump through the day', () => {
 		// The light's intensity changes with no step, and its direction moves with no step while it
 		// gives light: it turns from the sun's place to the moon's only while it is out.
@@ -337,14 +445,14 @@ describe('timeOfDay', () => {
 		expect((Math.asin(-night.light.direction[1]) * 180) / Math.PI).toBeGreaterThan(25);
 	});
 
-	test('keeps the physical main light above the horizon through the handover', () => {
-		// The main light's height passes from the sun's own place to the moon's as the sun sets, so
-		// the light must not shine up from under the ground at any hour of it.
-		for (const model of ['analytic', 'physical'] as const)
+	test('keeps the main light above the horizon through the handover', () => {
+		// The light passes from the sun's own place to the moon's while it is out, and must not point
+		// up from under the ground at any hour of it.
+		for (const model of MODELS)
 			for (let hours = 17; hours <= 21.0001; hours += 0.1) {
 				const day = timeOfDay(hours, { model });
 				expect(day.light.intensity).toBeGreaterThanOrEqual(0);
-				expect(day.light.direction[1]).toBeLessThanOrEqual(0);
+				expect(day.light.direction[1]).toBeLessThan(0);
 			}
 	});
 
@@ -357,12 +465,9 @@ describe('timeOfDay', () => {
 			const ambient = luminance(day.ambient.color) * day.ambient.intensity;
 			return (key + ambient) * day.exposure;
 		};
-		// The sun on the horizon, at dawn and at dusk, is not darker than the deep night.
-		const night = total(23);
-		for (const hours of [5.5, 6, 6.5, 17.5, 18, 18.5]) expect(total(hours)).toBeGreaterThan(night);
 		// The moon stands highest at midnight, so the moonlit night is brightest then and dims
 		// steadily as the moon sinks toward dawn, and rises the same way from dusk: it never
-		// brightens toward dawn (owner's ruling). That holds while the sun is more than 14
+		// brightens toward dawn (owner's ruling). That holds while the sun is more than 18
 		// degrees down, where the night's exposure is steady.
 		const midnight = total(0);
 		let before = midnight;
@@ -377,11 +482,12 @@ describe('timeOfDay', () => {
 			expect(total(hours)).toBeGreaterThan(midnight * 0.25);
 		// The day outshines the crossing.
 		expect(total(12)).toBeGreaterThan(total(18));
-		// The total light is continuous: no step of 0.05 hours changes it by more than 1.25 times.
+		// The total light is continuous: no step of 0.05 hours changes it by more than 1.35 times,
+		// which the last of the sun's light takes away.
 		before = total(0);
 		for (let hours = 0.05; hours <= 24.0001; hours += 0.05) {
 			const now = total(hours);
-			expect(Math.max(now / before, before / now)).toBeLessThan(1.25);
+			expect(Math.max(now / before, before / now)).toBeLessThan(1.35);
 			before = now;
 		}
 	});

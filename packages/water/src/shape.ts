@@ -3,7 +3,10 @@
 // which way the current runs there — so the rest of the add-on draws them with one set of rules. A
 // shape may answer the last two with functions of its own, for a bed or a current that a middle
 // line and a width do not describe.
+
 import { math } from '@null3d/engine';
+import { error } from './error';
+import type { WaterLip } from './lip';
 import { RIVER_SEGMENT_FLOATS, startWaterMath, waterMath } from './math-wasm';
 import type { MeshDetail } from './mesh';
 
@@ -105,6 +108,12 @@ export interface RiverShape {
 	bed?: BedDepth;
 	/** The mesh's detail for this body, in place of the one that `createWater` gives. */
 	mesh?: MeshDetail;
+	/**
+	 * The lips where the river falls over an edge, at the first point of its middle line, at the last,
+	 * or at both. The surface ends on each lip's line. Give `createWaterfall` the same lip, and the
+	 * fall takes the water over on that line.
+	 */
+	lips?: { start?: WaterLip; end?: WaterLip };
 }
 
 /**
@@ -202,13 +211,6 @@ const RIVER_EDGE = 1.33;
 /** The depth profile across a river: full in the middle, falling to nothing at its edge. */
 function acrossDepth(across: number): number {
 	return 1 - math.smoothstep(across, 0.72, 1.32);
-}
-
-/** An error of the water add-on's own. */
-function error(message: string): Error {
-	const error = new Error(`@null3d/water: ${message}`);
-	error.name = 'WaterError';
-	return error;
 }
 
 /** The number of a setting, or an error that names it. */
@@ -399,13 +401,7 @@ function riverBody(shape: RiverShape): SampledBody {
 	};
 	const containsAt = (place: ArrayLike<number>): boolean => {
 		const math = ensureWasm();
-		if (math)
-			return math.riverContains(
-				wasmOffset,
-				wasmCount,
-				place[PLACE_X] as number,
-				place[PLACE_Z] as number,
-			);
+		if (math) return math.riverContains(wasmOffset, wasmCount, place);
 		nearestSegment(segments, place, found);
 		const segment = found.segment;
 		if (!segment) return false;
@@ -416,10 +412,10 @@ function riverBody(shape: RiverShape): SampledBody {
 		if (flowInto) {
 			// The shape's list form writes the two parts itself, so the call passes no fraction.
 			flowInto(place, out);
-			if (!Number.isFinite(out[0] as number))
-				throw error('the water current x must be a finite number');
-			if (!Number.isFinite(out[1] as number))
-				throw error('the water current z must be a finite number');
+			// Compared in place, since a check that takes a fraction as an argument makes an object of it.
+			for (let k = 0; k < 2; k++)
+				if (!(Math.abs(out[k] as number) < Number.POSITIVE_INFINITY))
+					throw error(`the water current ${k ? 'z' : 'x'} must be a finite number`);
 			return;
 		}
 		if (flow) {
@@ -431,14 +427,7 @@ function riverBody(shape: RiverShape): SampledBody {
 		}
 		const math = ensureWasm();
 		if (math) {
-			math.riverCurrent(
-				wasmOffset,
-				wasmCount,
-				place[PLACE_X] as number,
-				place[PLACE_Z] as number,
-				speed,
-				out,
-			);
+			math.riverCurrent(wasmOffset, wasmCount, place, speed, out);
 			return;
 		}
 		nearestSegment(segments, place, found);
@@ -456,7 +445,7 @@ function riverBody(shape: RiverShape): SampledBody {
 		const z = place[PLACE_Z] as number;
 		if (bed) return Math.max(0, numberSetting(bed(x, z), 'bed depth'));
 		const math = ensureWasm();
-		if (math) return math.riverDepth(wasmOffset, wasmCount, x, z);
+		if (math) return math.riverDepth(wasmOffset, wasmCount, place);
 		nearestSegment(segments, place, found);
 		const segment = found.segment;
 		if (!segment) return 0;

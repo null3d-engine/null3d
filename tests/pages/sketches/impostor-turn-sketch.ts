@@ -30,7 +30,7 @@ function pineMesh(arrays: {
 }
 
 export default defineSketch(async (ctx) => {
-	const { scene, materials, geometry, textures } = ctx;
+	const { scene, materials, geometry, textures, engine } = ctx;
 	const arrays = pineArrays(0);
 	scene.setBackground('#20262f');
 	const params = new URL(import.meta.url).searchParams;
@@ -80,7 +80,7 @@ export default defineSketch(async (ctx) => {
 		data: bake.color.data,
 		colorSpace: 'srgb',
 		wrap: 'clamp',
-		mipmaps: false,
+		mipmaps: true,
 	});
 	const surface = textures.fromData({
 		width: bake.surface.width,
@@ -88,7 +88,7 @@ export default defineSketch(async (ctx) => {
 		data: bake.surface.data,
 		colorSpace: 'linear',
 		wrap: 'clamp',
-		mipmaps: false,
+		mipmaps: true,
 	});
 	const [cardWidth, cardHeight] = bake.size;
 
@@ -106,7 +106,7 @@ export default defineSketch(async (ctx) => {
 	}
 	trees.markDirty();
 	const cards = createImpostors(
-		{ scene, materials, geometry },
+		{ scene, materials, geometry, engine },
 		{
 			color,
 			surface,

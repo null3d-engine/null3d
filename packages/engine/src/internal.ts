@@ -10,6 +10,7 @@ export { everyShader, loadGlslShaders, loadWgslShaders, SHADERS } from './genera
 export { webgl2EnvironmentGenerator, webgpuEnvironmentGenerator } from './gpu/environment';
 export { readbackWebGL2, readbackWebGPU } from './gpu/readback';
 export { WebGL2Backend } from './gpu/webgl2/backend';
+export { simulateContextLoss } from './gpu/webgl2/context';
 export { DEPTH_SETUPS } from './gpu/webgl2/depth';
 export {
 	checkStageUnits,
@@ -21,6 +22,7 @@ export {
 	stageUnitCount,
 } from './gpu/webgl2/programs';
 export { WebGPUBackend } from './gpu/webgpu/backend';
+export { entryPart } from './gpu/webgpu/entry-part';
 export type { RenderTemplate } from './gpu/webgpu/pipelines';
 export {
 	STAGING_MAX_BYTES,

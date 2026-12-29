@@ -27,7 +27,6 @@
 // shaders the same way, while an HDR file still downloads or the panorama worker reads an image's
 // pixels.
 
-import { DEV } from '../errors/checks';
 import { messageOf } from '../errors/message';
 import { PERMUTATION_DRAW_INDEX, PERMUTATION_SKIN, PERMUTATION_TONE_MAP } from '../generated/gpu';
 import type { ShaderVariants } from '../generated/shaders';
@@ -36,6 +35,7 @@ import { ShaderLoadError } from '../gpu/shader-load-error';
 import { variantFor } from '../gpu/variants';
 import type { Panorama } from '../scene/panorama-files';
 import { frameAfter, Slot } from './control';
+import { DEV } from './dev';
 import { notifySlot, slotChangeOrRecheck, type WakeTarget, wakeWaiters } from './wake';
 
 /**
@@ -186,6 +186,12 @@ function isGenerator(image: ImageBitmap | GeneratorSource): image is GeneratorSo
  * generator, among the features to preload.
  */
 export const GENERATORS_PRELOAD = 'environment-generator';
+
+/**
+ * The name that asks the thread that draws for the soft edges of the sun's shadow, among the
+ * features to preload.
+ */
+export const SUN_JOIN_PRELOAD = 'sun-join';
 
 /** The images, texture generators and custom materials' shaders that the thread that draws holds. */
 export class ImageTable {
@@ -465,6 +471,45 @@ export type BuildsSender = (
 	builds: ShaderVariants | BuildFault | string,
 ) => void;
 
+/**
+ * Has the thread that draws load the shaders of the debug drawing `names`, in development builds.
+ * Resolves with undefined once that thread holds them, or with why one did not load.
+ */
+export type DebugShaderLoader = (names: readonly string[]) => Promise<string | undefined>;
+
+/** How the thread that draws with a table loads debug shaders, once it has said. */
+interface DebugLoader {
+	readonly said: Promise<DebugShaderLoader>;
+	say: (load: DebugShaderLoader) => void;
+}
+
+/** The loader of each table. Development builds alone read it, so release builds hold none of it. */
+const debugLoaders = new WeakMap<ImageTable, DebugLoader>();
+
+function debugLoaderOf(table: ImageTable): DebugLoader {
+	let loader = debugLoaders.get(table);
+	if (!loader) {
+		let say: DebugLoader['say'] = () => {};
+		const said = new Promise<DebugShaderLoader>((resolve) => {
+			say = resolve;
+		});
+		loader = { said, say };
+		debugLoaders.set(table, loader);
+	}
+	return loader;
+}
+
+/** Says how this thread, which draws with `table`, loads debug shaders for its GPU path. */
+export function loadDebugWith(table: ImageTable, load: DebugShaderLoader): void {
+	debugLoaderOf(table).say(load);
+}
+
+/** Loads debug shaders into the thread that draws with `table`, once it has said how. */
+const debugShadersTo =
+	(table: ImageTable): DebugShaderLoader =>
+	async (names) =>
+		(await debugLoaderOf(table).said)(names);
+
 /** Answers an ask of the thread that draws for a set of a template's builds. */
 export type BuildsAsker = (template: number, set: number) => void;
 
@@ -477,7 +522,14 @@ type DrawingMessage =
 	| { id: number; generator: GeneratorSource }
 	| { template: number; shader: CustomShader }
 	| { template: number; set: number; builds: ShaderVariants | BuildFault | string }
-	| { preload: readonly string[] };
+	| { preload: readonly string[] }
+	| { debugShaders: readonly string[]; ask: number };
+
+/** The answer to an ask for debug shaders, with why one did not load, if any. */
+interface DebugAnswer {
+	debugAsk: number;
+	failure?: string;
+}
 
 /** The message in which the thread that draws asks for a set of a template's builds. */
 interface AskBuilds {
@@ -517,13 +569,20 @@ export function sendThrough(port: MessagePort): DrawingSenders {
 		else port.postMessage(message, transfer);
 	};
 	let answer: BuildsAsker = () => {};
+	/** The asks for debug shaders that wait for their answer, by number. */
+	const asks = new Map<number, (failure: string | undefined) => void>();
+	let lastAsk = 0;
 	port.onmessage = (event: MessageEvent<unknown>) => {
-		const data = event.data as ({ type?: string } & Partial<AskBuilds>) | null;
+		const data = event.data as ({ type?: string } & Partial<AskBuilds & DebugAnswer>) | null;
 		if (held && data?.type === RECEIVING.type) {
 			for (const [message, transfer] of held) port.postMessage(message, transfer);
 			held = undefined;
 		}
 		if (data?.askBuilds !== undefined) answer(data.askBuilds, data.set ?? 0);
+		if (DEV && data?.debugAsk !== undefined) {
+			asks.get(data.debugAsk)?.(data.failure);
+			asks.delete(data.debugAsk);
+		}
 		wakeWaiters();
 	};
 	return {
@@ -535,6 +594,14 @@ export function sendThrough(port: MessagePort): DrawingSenders {
 		sendShader: (template, shader) => post({ template, shader }),
 		sendBuilds: (template, set, builds) => post({ template, set, builds }),
 		sendPreload: (features) => port.postMessage({ preload: features } satisfies DrawingMessage),
+		...(DEV && {
+			loadDebugShaders: (names: readonly string[]) =>
+				new Promise<string | undefined>((resolve) => {
+					const ask = ++lastAsk;
+					asks.set(ask, resolve);
+					post({ debugShaders: names, ask });
+				}),
+		}),
 		onAskBuilds(handler) {
 			answer = handler;
 		},
@@ -587,6 +654,8 @@ export interface DrawingSenders {
 	sendShader: ShaderSender;
 	sendBuilds: BuildsSender;
 	sendPreload: PreloadSender;
+	/** Development builds have it. */
+	loadDebugShaders?: DebugShaderLoader;
 	/** Answers each ask of the thread that draws for a set of a template's builds. */
 	onAskBuilds(handler: BuildsAsker): void;
 }
@@ -607,6 +676,7 @@ export function drawingSenders(
 				sendShader: shadersToTable(table),
 				sendBuilds: (template, set, builds) => table.addBuilds(template, set, builds),
 				sendPreload: (features) => table.preload(features),
+				...(DEV && { loadDebugShaders: debugShadersTo(table) }),
 				onAskBuilds(handler) {
 					table.askBuilds = handler;
 				},
@@ -632,7 +702,12 @@ export function receiveImages(port: MessagePort, table: ImageTable, slots: Int32
 		if ('shader' in data) table.setShader(data.template, data.shader);
 		else if ('builds' in data) table.addBuilds(data.template, data.set, data.builds);
 		else if ('preload' in data) table.preload(data.preload);
-		else arrive(data.id, 'generator' in data ? data.generator : data.image);
+		else if ('debugShaders' in data) {
+			if (DEV)
+				void debugShadersTo(table)(data.debugShaders).then((failure) =>
+					port.postMessage({ debugAsk: data.ask, failure } satisfies DebugAnswer),
+				);
+		} else arrive(data.id, 'generator' in data ? data.generator : data.image);
 	};
 	return () => port.postMessage(RECEIVING);
 }

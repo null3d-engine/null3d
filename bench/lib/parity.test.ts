@@ -7,6 +7,7 @@ import {
 	ALPHA_COVERAGE_MAX_DIFFERENT_PERCENT,
 	ALPHA_HASH_MAX_DIFFERENT_PERCENT,
 	BENCH_SCENES,
+	BLOOM_SOFT_MAX_DIFFERENT_PERCENT,
 	BLOOM_STRONG_MAX_DIFFERENT_PERCENT,
 	compareFrames,
 	compareImages,
@@ -25,6 +26,7 @@ import {
 	gpuApiOfPage,
 	type HoldFrame,
 	holdPagePath,
+	isBenchScene,
 	isNull3dPage,
 	JOBS_PAGES,
 	LEFT_OUT_OF_PARITY,
@@ -40,6 +42,7 @@ import {
 	parseStoredBaselines,
 	passesWithBaseline,
 	type RgbaImage,
+	ROUGH_LIGHT_LIMITS,
 	readJobCounts,
 	readSwitches,
 	SHADOW_MAX_DIFFERENT_PERCENT,
@@ -279,7 +282,7 @@ describe('feature scenes', () => {
 			expect(names).toContain(feature);
 	});
 
-	test('give the glossy lit scenes, alpha to coverage, the alpha hash, the masked shadows, the glass, the points, the shadows, the strong bloom, ambient occlusion, the vignette, the glTF models, the wide morph scene and the outlines a looser limit, and draw tone mapping without anti-aliasing', () => {
+	test('give the glossy lit scenes, the rough lit scenes, alpha to coverage, the alpha hash, the masked shadows, the glass, the points, the shadows, both blooms, ambient occlusion, the vignette, the glTF models, the wide morph scene and the outlines a looser limit, and draw tone mapping without anti-aliasing', () => {
 		expect(featureScene('shadows')?.limit).toBe(SHADOW_MAX_DIFFERENT_PERCENT);
 		expect(featureScene('alpha-mask-shadows')?.limit).toBe(SHADOW_MAX_DIFFERENT_PERCENT);
 		// Coverage flips a sample at some cut edges, so its scene takes a small limit of its own.
@@ -290,9 +293,10 @@ describe('feature scenes', () => {
 		expect(featureScene('gltf-transmission-mask')?.limit).toBe(0.6);
 		// null3D's integer hash draws its own pattern, so the hash scene is a sanity comparison.
 		expect(featureScene('alpha-hash')?.limit).toBe(ALPHA_HASH_MAX_DIFFERENT_PERCENT);
-		// The strong bloom is a sanity comparison; the soft one keeps three.js's rule.
+		// Both blooms are sanity comparisons: the steady glow's look differs from three.js's.
+		expect(featureScene('bloom-soft')?.limit).toBe(BLOOM_SOFT_MAX_DIFFERENT_PERCENT);
 		expect(featureScene('bloom-strong')?.limit).toBe(BLOOM_STRONG_MAX_DIFFERENT_PERCENT);
-		expect(featureScene('bloom-soft')?.limit).toBeUndefined();
+		expect(BLOOM_SOFT_MAX_DIFFERENT_PERCENT).toBeGreaterThan(MAX_DIFFERENT_PERCENT);
 		expect(SHADOW_MAX_DIFFERENT_PERCENT).toBeGreaterThan(MAX_DIFFERENT_PERCENT);
 		expect(featureScene('outline-hidden')?.limit).toBe(OUTLINE_MAX_DIFFERENT_PERCENT);
 		// The vignette is a sanity comparison; the table alone keeps three.js's rule.
@@ -305,6 +309,13 @@ describe('feature scenes', () => {
 		for (const [glossy, limit] of Object.entries(SPECULAR_AA_LIMITS))
 			expect(featureScene(glossy)?.limit).toBe(limit);
 		expect(featureScene('lights-spot')?.limit).toBeUndefined();
+		// Rough surfaces in direct light spread it by another law than three.js's, so whole faces differ.
+		for (const rough of ['fog-linear', 'ortho-camera']) {
+			expect(ROUGH_LIGHT_LIMITS[rough]).toBeGreaterThan(MAX_DIFFERENT_PERCENT);
+			expect(featureScene(rough)?.limit).toBe(ROUGH_LIGHT_LIMITS[rough] as number);
+		}
+		for (const name of Object.keys(ROUGH_LIGHT_LIMITS))
+			expect(isBenchScene(name) || featureScene(name) !== undefined).toBe(true);
 		// A scene whose compatibility tier differs more than its own rule takes a limit for that tier
 		// alone: the shadows' catcher, the wide morph scene, and the glTF scenes whose bright edges on
 		// black that 8-bit path averages, plus the two environment scenes and the points above, and the
@@ -346,6 +357,8 @@ describe('feature scenes', () => {
 			'points',
 			'lights-16',
 			'lights-fills',
+			'fog-linear',
+			'ortho-camera',
 			'gltf-metal-rough',
 			'gltf-ktx2',
 			'gltf-alpha-modes',
@@ -362,6 +375,7 @@ describe('feature scenes', () => {
 			'gltf-clearcoat',
 			'gltf-toy-car',
 			'shadows',
+			'bloom-soft',
 			'bloom-strong',
 			'ao-default',
 			'ao-wide',

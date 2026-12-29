@@ -4,13 +4,23 @@
 #import null3d::tables::{DFG_SIZE, dfg_entry}
 
 // Lighting in linear color: the Lambert model, and the physically based model of glTF's
-// metallic-roughness materials, with Lambert diffuse light and a GGX highlight. Directions
+// metallic-roughness materials, with rough diffuse light and a GGX highlight. Directions
 // are unit vectors that point away from the surface: `to_light` toward the light and `to_view`
 // toward the camera. Light colors include the intensity.
 
 /// The lowest perceptual roughness of a surface, as Filament has it. Even a
 /// mirror shows a highlight of this width, and reads a prefiltered level of the environment.
 const ROUGHNESS_FLOOR: f32 = 0.045;
+/// The openness of a gap about one and a half times as deep as it is wide. Its floor hardly ever sees
+/// the sun's disc.
+const CRACK_HIDDEN: f32 = 0.3;
+/// The openness of a gap a little under half as deep as it is wide. Its floor sees the whole disc.
+const CRACK_OPEN: f32 = 0.75;
+/// The share of the light that reaches a hidden floor by one bounce off the gap's walls.
+const CRACK_BOUNCE: f32 = 0.3;
+/// The angle in radians that the facets of the roughest surface tilt from its normal: the arc
+/// tangent of the slope's deviation, one over the square root of 2, of a GGX surface of alpha 1.
+const FACET_TILT: f32 = 0.6155;
 /// How much the change of the normal across a pixel widens the highlight, Filament's variance of
 /// its specular anti-aliasing kernel.
 const SPECULAR_AA_VARIANCE: f32 = 0.15;
@@ -30,6 +40,23 @@ fn lambert(albedo: vec3f, normal: vec3f, to_light: vec3f, light: vec3f, ambient:
 /// The Lambert diffuse reflectance: the diffuse color over pi.
 fn brdf_lambert(diffuse: vec3f) -> vec3f {
     return null3d::math::INV_PI * diffuse;
+}
+
+/// How bright a rough surface's diffuse light is beside a Lambert surface's, for one direct light.
+/// Small facets shade each other, so plaster, clay and dry stone look flat: brighter where the
+/// light comes from behind the camera, and darker against the light. The form is Fujii's of the
+/// Oren-Nayar model, with facets that tilt as far as the highlight's do at the perceptual
+/// `roughness`. The last term gives back the light that bounces between the facets, after
+/// Portsmouth, Kutz and Hill, so the surface sends out as much light in all as a Lambert surface
+/// of its color.
+fn rough_diffuse(roughness: f32, n_dot_l: f32, n_dot_v: f32, l_dot_v: f32) -> f32 {
+    let tilt = FACET_TILT * roughness * roughness;
+    let aligned = l_dot_v - n_dot_l * n_dot_v;
+    let toward = select(aligned, aligned / max(max(n_dot_l, n_dot_v), 1e-3), aligned > 0.0);
+    let cosines = vec2f(n_dot_l, n_dot_v);
+    // The light that each direction loses between the facets, fitted to its integral.
+    let lost = cosines * (1.41 - 0.41 * cosines);
+    return (1.0 + tilt * (toward + 0.3847 * lost.x * lost.y)) / (1.0 + 0.2878 * tilt);
 }
 
 /// Schlick's Fresnel term, in the form with `exp2` that Epic gave.
@@ -230,6 +257,17 @@ fn multiscatter_compensation(f0: vec3f, dfg: vec2f) -> vec3f {
     return 1.0 + f0 * (1.0 / (dfg.x + dfg.y) - 1.0);
 }
 
+/// How much of the light from all directions reaches a surface of diffuse color `albedo` whose
+/// ambient `occlusion` counts only the light that comes straight in. The walls of a pale corner
+/// light each other, and each bounce takes their color, so the corner stays light and warm. A dark
+/// surface keeps its occlusion. The fit is Jimenez, Wu, Pesce and Jarabo's.
+fn bounced_occlusion(albedo: vec3f, occlusion: f32) -> vec3f {
+    let a = 2.0404 * albedo - 0.3324;
+    let b = 0.6417 - 4.7951 * albedo;
+    let c = 2.7552 * albedo + 0.6903;
+    return max(vec3f(occlusion), saturate(((occlusion * a + b) * occlusion + c) * occlusion));
+}
+
 /// How much of the environment's specular light ambient occlusion lets through, after Lagarde and
 /// de Rousiers.
 fn specular_occlusion(n_dot_v: f32, occlusion: f32, roughness: f32) -> f32 {
@@ -329,6 +367,9 @@ struct PbrMaterial {
     roughness: f32,
     /// The metalness, from 0 to 1.
     metalness: f32,
+    /// The share of direct light that gets into cracks and joints too small for a shadow map, from
+    /// `crack_light`: 1 for a surface without them.
+    openness: f32,
 #ifdef COAT_SHEEN
     /// How much a thin film above the surface tints the specular reflection, from 0 to 1: 0 for a
     /// surface without iridescence.
@@ -368,6 +409,7 @@ fn pbr_material(base_color: vec3f, metalness: f32, roughness: f32, kernel: f32) 
     let filtered = sqrt(sqrt(saturate(alpha * alpha + kernel)));
     m.roughness = clamp(filtered, ROUGHNESS_FLOOR, 1.0);
     m.metalness = metalness;
+    m.openness = 1.0;
     return m;
 }
 
@@ -392,6 +434,22 @@ struct Reflected {
     specular: vec3f,
 }
 
+/// The share of direct light that a surface takes where its shade map has small cracks and joints.
+/// `openness` is that map's value: the share of the sky that the point sees, from 0 to 1.
+///
+/// Read the value as a long gap. A gap half as deep as it is wide sees about seven tenths of the
+/// sky from its floor, and one nearly as deep as it is wide sees half. The floor of a shallower gap
+/// sees the sun's whole disc for most of the day, and its sides already turn from the sun by their
+/// normals, so it takes no shade here. A deeper gap hides the disc for more of the day, and the ramp
+/// is wide because the map gives a depth and no edge: a steep one cuts broad shade into patches.
+/// What still arrives in the deepest gap has bounced once off its lit upper walls, so the share ends
+/// at about the part that stone or mortar sends back, and not at zero. The map says nothing of the
+/// gap's direction, so the light's own angle plays no part: a rule by that angle takes a low sun
+/// from open, flat stone.
+fn crack_light(openness: f32) -> f32 {
+    return mix(CRACK_BOUNCE, 1.0, smoothstep(CRACK_HIDDEN, CRACK_OPEN, openness));
+}
+
 /// The light that a PBR surface reflects from one direct light. `light` is the light's color after
 /// attenuation and shadows. `compensation` comes from `multiscatter_compensation`. The diffuse
 /// part leaves out the light that the specular layer reflects.
@@ -403,12 +461,19 @@ fn direct_light(
     light: vec3f,
     compensation: vec3f,
 ) -> Reflected {
-    let irradiance = saturate(dot(normal, to_light)) * light;
+    let n_dot_l = saturate(dot(normal, to_light));
+    let irradiance = n_dot_l * m.openness * light;
     let brdf = brdf_ggx_physical(m, normal, to_view, to_light);
     let v_dot_h = saturate(dot(to_view, null3d::math::half_vector(to_light, to_view)));
     let fresnel = f_schlick(m.specular, m.specular_grazing, v_dot_h);
+    let shape = rough_diffuse(
+        m.roughness,
+        n_dot_l,
+        saturate(dot(normal, to_view)),
+        dot(to_light, to_view),
+    );
     return Reflected(
-        irradiance * brdf_lambert(m.diffuse) * (1.0 - fresnel),
+        irradiance * brdf_lambert(m.diffuse) * (shape * (1.0 - fresnel)),
         irradiance * brdf * compensation,
     );
 }

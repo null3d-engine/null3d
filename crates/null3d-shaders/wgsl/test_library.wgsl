@@ -24,6 +24,9 @@
 #ifdef FOG
 #import null3d::fog
 #endif
+#ifdef GROUND
+#import null3d::ground
+#endif
 #ifdef LIGHTING
 #import null3d::lighting
 #endif
@@ -39,8 +42,14 @@
 #ifdef REFLECTION
 #import null3d::reflection
 #endif
+#ifdef RELIEF
+#import null3d::relief
+#endif
 #ifdef SDF
 #import null3d::sdf
+#endif
+#ifdef SKY_SCATTERING
+#import null3d::sky_scattering
 #endif
 #ifdef TEMPORAL
 #import null3d::temporal
@@ -102,15 +111,45 @@ fn transform(r: array<vec4f, 8>) -> null3d::vertex::Transform {
 
 #ifdef FOG
 /// A scene fog from the inputs: the color and density in the first texel, the curve in the second,
-/// the shape in the third, and the sun glow and its exponent in the fourth.
+/// the shape in the third, the sun glow, its exponent and the background's share in the fourth, and
+/// the place of the camera's mirror image in the eighth, for a function that leaves its last value 0.
 fn test_fog(u: array<vec4u, 8>, r: array<vec4f, 8>) -> null3d::fog::Fog {
-    return null3d::fog::Fog(r[0], r[2], r[3].x, r[3].y, r[3].z, u[1].x);
+    return null3d::fog::Fog(r[0], r[2], r[3].x, r[3].y, r[3].z, u[1].x, r[7]);
 }
 #endif
 
 #ifdef LIGHTING
 fn material(r: array<vec4f, 8>) -> null3d::lighting::PbrMaterial {
     return null3d::lighting::pbr_material(r[0].xyz, r[0].w, r[1].x, r[1].y);
+}
+#endif
+
+#ifdef RELIEF
+/// The height at `at` of an even slope: its rise along each coordinate, then its height at zero.
+fn slope_height(slope: vec4f, at: vec2f) -> f32 {
+    return dot(slope.xy, at) + slope.z;
+}
+
+/// The view ray of a case, after it has met the slope.
+fn seen_slope(f: array<vec4f, 8>) -> null3d::relief::Relief {
+    var march = null3d::relief::relief_start(
+        f[0].xy, f[1].xy, f[1].zw, f[2].xyz, f[3].xyz, f[4].xyz, f[5].xyz, f[0].z,
+    );
+    while march.steps > 0u {
+        null3d::relief::relief_step(&march, slope_height(f[6], null3d::relief::relief_at(march)));
+    }
+    return march;
+}
+
+/// The light's ray of a case, from the place that its view ray met, after its last step.
+fn shaded_slope(f: array<vec4f, 8>) -> null3d::relief::ReliefShadow {
+    var shadow = null3d::relief::relief_shadow_start(seen_slope(f), f[7].xyz);
+    while shadow.steps > 0u {
+        let at = null3d::relief::relief_shadow_at(shadow);
+        // The stone there may stand over the place that the view ray's steps found.
+        null3d::relief::relief_shadow_step(&shadow, slope_height(f[6], at) + f[6].w);
+    }
+    return shadow;
 }
 #endif
 
@@ -216,11 +255,13 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
                 vec4f(m.base_color, m.specular_grazing),
                 vec4f(m.diffuse, m.roughness),
                 vec4f(m.specular, m.metalness),
-                vec4f(m.specular_blended, 0.0),
+                vec4f(m.specular_blended, m.openness),
             );
         }
         case 57u: {
-            let r = null3d::lighting::direct_light(material(f), f[2].xyz, f[3].xyz, f[4].xyz, f[5].xyz, f[6].xyz);
+            var m = material(f);
+            m.openness = f[6].w;
+            let r = null3d::lighting::direct_light(m, f[2].xyz, f[3].xyz, f[4].xyz, f[5].xyz, f[6].xyz);
             return triples(r.diffuse, r.specular);
         }
         case 58u: { return triple(null3d::lighting::indirect_diffuse(material(f), f[2].xyz, f[3].xy)); }
@@ -297,7 +338,7 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
                 vec4f(m.base_color, m.specular_grazing),
                 vec4f(m.diffuse, m.roughness),
                 vec4f(m.specular, m.metalness),
-                vec4f(m.specular_blended, 0.0),
+                vec4f(m.specular_blended, m.openness),
             );
         }
 #endif
@@ -390,9 +431,6 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
             return scalar(null3d::fog::background_share(test_fog(u, f), f[4].xyz, f[5].x));
         }
         case 123u: {
-            return scalar(null3d::fog::background_clear(test_fog(u, f), f[4].xyz, f[5].x));
-        }
-        case 124u: {
             // The surface's color takes the far texel's spare values: texel 1 holds the fog's curve
             // as whole numbers, whose bits would otherwise be the color's.
             return triple(null3d::fog::fogged_background(
@@ -400,19 +438,113 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
         }
 #endif
 #ifdef WRAP
-        case 125u: {
+        case 124u: {
             return triple(null3d::wrap::wrap_relative(f[0].xyz, f[1].xyz));
         }
-        case 126u: {
+        case 125u: {
             return triple(null3d::wrap::wrap_around(f[0].xyz, f[1].xyz, f[2].xyz));
         }
 #endif
 #ifdef NOISE
-        case 127u: { return whole(vec4u(null3d::noise::pixel_hash(u[0].xy), 0u, 0u, 0u)); }
+        case 126u: { return whole(vec4u(null3d::noise::pixel_hash(u[0].xy), 0u, 0u, 0u)); }
 #endif
 #ifdef VERTEX
-        case 128u: { return quad(null3d::vertex::mesh_record(f[0])); }
-        case 129u: { return triple(null3d::vertex::card_place(f[0].xyz, f[1], f[2].x)); }
+        case 127u: { return quad(null3d::vertex::mesh_record(f[0])); }
+        case 128u: { return triple(null3d::vertex::card_place(f[0].xyz, f[1], f[2].x)); }
+#endif
+#ifdef FOG
+        case 129u: {
+            // The cloud's color, its opacity and the exposure take the spare values of the direction,
+            // the far texel and the light's direction.
+            return quad(null3d::fog::fogged_cloud(
+                test_fog(u, f), vec4f(f[5].yzw, f[4].w), f[6].w, f[4].xyz, f[5].x, f[6].xyz, f[7].xyz));
+        }
+#endif
+#ifdef GROUND
+        case 130u: { return scalar(null3d::ground::ground_height(f[0], f[1].x)); }
+        case 131u: { return quad(null3d::ground::ground_weights(f[0])); }
+        case 132u: { return quad(null3d::ground::ground_tint(f[0])); }
+        case 133u: { return triple(null3d::ground::ground_normal(f[0])); }
+        case 134u: { return quad(null3d::ground::ground_strongest(f[0])); }
+        case 135u: { return scalar(null3d::ground::ground_distance(f[0].w, f[0].xyz)); }
+        case 136u: { return scalar(null3d::ground::ground_away(f[0].x, f[0].y)); }
+        case 137u: { return scalar(null3d::ground::ground_reach(f[0].w, f[0].xyz, f[1].xyz)); }
+        case 138u: { return triple(null3d::ground::ground_sides(f[0].xyz)); }
+        case 139u: { return pair(null3d::ground::ground_fold(f[0].xyz, i32(u[1].x))); }
+        case 140u: { return pair(null3d::ground::ground_place(f[0].xyz, f[0].w, f[1].xy)); }
+        case 141u: { return triple(null3d::ground::ground_tilt(f[0].xy, f[1].xy)); }
+        case 142u: { return scalar(null3d::ground::ground_share(f[0].x, f[0].y, f[0].z, f[0].w, f[1].x)); }
+        case 143u: { return scalar(null3d::ground::ground_turn(f[0].xyz, f[0].w, f[1].x)); }
+        case 144u: { return triple(null3d::ground::ground_beside(f[0].xyz, f[0].w, f[1].x, f[1].y)); }
+        case 145u: { return scalar(null3d::ground::ground_wet(f[0].x, f[0].y)); }
+        case 146u: { return triple(null3d::ground::ground_soak(f[0].xyz, f[0].w)); }
+        case 147u: { return scalar(null3d::ground::ground_known(f[0].xy)); }
+#endif
+#ifdef REFLECTION
+        case 148u: {
+            let m = mat4x4f(f[0], f[1], f[2], f[3]);
+            return triple(null3d::reflection::rippled_reflection(m, f[4].xyz, f[5].xyz, f[6].xyz, f[4].w));
+        }
+#endif
+#ifdef RELIEF
+        case 149u: { return pair(null3d::relief::relief_uv(seen_slope(f))); }
+        case 150u: { return scalar(null3d::relief::relief_light(shaded_slope(f))); }
+        case 151u: { return scalar(null3d::relief::relief_near(f[0].x, f[1].xyz, f[2].xyz)); }
+        case 152u: { return scalar(null3d::relief::relief_steps(f[0].x, f[0].y)); }
+        case 153u: { return scalar(null3d::relief::relief_shadow_steps(f[0].x, f[0].y)); }
+        case 154u: { return pair(null3d::relief::relief_across(f[0].xyz, f[1].xyz, f[2].xyz, f[0].w)); }
+        case 155u: { return scalar(null3d::relief::relief_shade(f[0].x, f[0].y, f[0].z)); }
+        case 156u: { return scalar(null3d::relief::relief_foot(f[0].x, f[0].y)); }
+#endif
+#ifdef LIGHTING
+        case 157u: { return scalar(null3d::lighting::crack_light(f[0].x)); }
+        case 158u: { return scalar(null3d::lighting::rough_diffuse(f[0].x, f[0].y, f[0].z, f[0].w)); }
+#endif
+#ifdef SKY_SCATTERING
+        case 159u: {
+            // The light that every pixel near a disc adds to the sky, as a share of the disc's own,
+            // on average over places of the disc between the pixels.
+            let width = f[0].y;
+            let radius = null3d::sky_scattering::disc_drawn(f[0].x, width);
+            let whole = null3d::sky_scattering::PI * f[0].x * f[0].x;
+            let light = f[1].x * f[0].x * f[0].x / (radius * radius);
+            let reach = i32(ceil(radius / width)) + 2;
+            var sum = 0.0;
+            for (var place = 0; place < 9; place++) {
+                let middle = f[0].zw + vec2f(f32(place % 3), f32(place / 3)) / 3.0;
+                for (var y = -reach; y <= reach; y++) {
+                    for (var x = -reach; x <= reach; x++) {
+                        let angle = length(vec2f(f32(x), f32(y)) - middle) * width;
+                        let cover = null3d::sky_scattering::disc_cover(angle, radius, width);
+                        let drawn = null3d::sky_scattering::disc_over(
+                            vec3f(f[1].y), vec3f(light), cover, angle, radius, width, f[1].z,
+                        );
+                        sum += (drawn.y - f[1].y) / 9.0;
+                    }
+                }
+            }
+            return scalar(sum * width * width / (whole * f[1].x));
+        }
+#endif
+#ifdef FOG
+        case 160u: {
+            // The mirror's place fills the last texel, so the sun's light is gray: one spare value.
+            return triple(null3d::fog::fogged_picture(
+                test_fog(u, f), f[5].yzw, f[4].xyz, f[5].x, f[6].xyz, vec3f(f[3].w)));
+        }
+        case 161u: { return triple(null3d::fog::way_start(f[7], f[4].xyz)); }
+        case 162u: { return scalar(null3d::fog::fog_path(test_fog(u, f), f[4].xyz, f[5].x)); }
+        case 163u: { return scalar(null3d::fog::fog_behind(test_fog(u, f), f[5].x, f[5].y)); }
+        case 164u: {
+            return triple(null3d::fog::fog_color_along(
+                test_fog(u, f), f[4].xyz, f[6].xyz, vec3f(f[3].w)));
+        }
+        case 165u: {
+            return triple(null3d::fog::background_place(test_fog(u, f), f[4].xyz, f[5].x));
+        }
+#endif
+#ifdef LIGHTING
+        case 166u: { return triple(null3d::lighting::bounced_occlusion(f[0].xyz, f[0].w)); }
 #endif
         // Any other number gives back its first input texel. The page's probe draws such a row,
         // so whole numbers take the same way to the target as the library's results.

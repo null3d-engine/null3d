@@ -43,8 +43,39 @@ describe('chunk shape', () => {
 		}
 		// The grid sits on the ground, and the skirt hangs below it.
 		for (let i = 0; i < side * side; i++) expect(positions[i * 3 + 1]).toBeCloseTo(2, 6);
-		for (let k = 0; k < ring; k++)
-			expect(positions[(side * side + k) * 3 + 1]).toBeCloseTo(2 - skirt, 6);
+		let corners = 0;
+		for (let k = 0; k < ring; k++) {
+			const [x = 0, y, z = 0] = positions.subarray((side * side + k) * 3);
+			expect(y).toBeCloseTo(2 - skirt, 6);
+			// Its lower edge stands clear of the block's own edges, where a neighbour's skirt hangs. The
+			// corners stay in place, so the walls of two blocks along one line leave no slit.
+			const fromEdge = (across: number) => Math.min(across, 16 - across);
+			const near = [fromEdge(x), fromEdge(z)].sort((a, b) => a - b);
+			if (near[1] === 0) corners++;
+			else expect(near[0]).toBeGreaterThan(skirt / 1000);
+		}
+		expect(corners).toBe(4);
+	});
+
+	test('turns the grid up and the skirt out of the block, the sides that a camera can see', () => {
+		const field = createHeightfield({ size: 16, resolution: 17, height: () => 2 });
+		const quads = 4;
+		const shape = chunkShape(quads);
+		const positions = new Float32Array(shape.vertices * 3);
+		writeChunkVertices(field, shape, 16, -8, -8, 3, positions, new Float32Array(positions.length));
+		// The block spans 16 metres from its own corner, so its middle stands at 8 along x and z.
+		const at = (v: number) => positions.subarray(v * 3, v * 3 + 3) as unknown as Point;
+		type Point = [number, number, number];
+		for (let i = 0; i < shape.indices.length; i += 3) {
+			const [ax, ay, az] = at(shape.indices[i] as number);
+			const [bx, by, bz] = at(shape.indices[i + 1] as number);
+			const [cx, cy, cz] = at(shape.indices[i + 2] as number);
+			const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
+			const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+			const nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+			if (i < quads * quads * 6) expect(ny).toBeGreaterThan(0);
+			else expect(nx * (ax - 8) + nz * (az - 8)).toBeGreaterThan(0);
+		}
 	});
 
 	test('places the vertices in the block, relative to its corner, at the height of the field', () => {

@@ -26,13 +26,21 @@ const TIERS = [
 	{ tier: 'webgpu-compat', query: 'gpu=compat&occlusion-check=off&direct=off' },
 ] as const;
 
+/**
+ * True on the software GPU, which draws the comparison without multisampling. Its MSAA keeps a
+ * sample of an occluded sphere's coarse level of detail at the sphere's silhouette where the wall
+ * that hides it covers the pixel, and the engine without culling draws that sphere where the
+ * engine with culling hides it. Without MSAA the two draw every sample the same.
+ */
+const softwareGpu = () => test.info().project.name.includes('swiftshader');
+
 for (const { tier, query } of TIERS)
 	test(`GPU occlusion culling draws what culling without it draws on ${tier}`, async ({ page }) => {
 		// CI's software GPU drew this room in 90 to 96 seconds on the webgpu tier, and its
 		// compatibility tier published nothing in 120 on two runs. The waits allow a run twice as
 		// slow as the webgpu tier's, and the test's limit clears them.
 		test.setTimeout(270_000);
-		await page.goto(`gpu-occlusion.html?${query}`);
+		await page.goto(`gpu-occlusion.html?${query}${softwareGpu() ? '&antialias=none' : ''}`);
 		const result = await pageResult<OcclusionResult>(page, 240_000);
 		console.log(`occlusion on ${tier}: ${JSON.stringify(result)}`);
 		expect(result.error).toBeUndefined();

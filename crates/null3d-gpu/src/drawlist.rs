@@ -1080,6 +1080,10 @@ pub mod permutation {
     /// The low bit of the debug view's number in the debug view template's variants: 0 normals,
     /// 1 depth, 2 overdraw, 3 wireframe.
     pub const DEBUG_VIEW_LOW: u32 = 1024;
+    /// The volumetric fog's steps under clouds that shade the scene: the sun's light in the fog takes
+    /// the clouds' mean shade. It shares [`DEBUG_VIEW_LOW`]'s value: only the debug view template
+    /// lists that bit, and only the fog's steps list this one.
+    pub const CLOUD_FOG: u32 = DEBUG_VIEW_LOW;
     /// The high bit of the debug view's number.
     pub const DEBUG_VIEW_HIGH: u32 = 2048;
     /// The debug view of levels of detail: each draw takes its level's color, a fading band dithers
@@ -1196,7 +1200,7 @@ pub mod permutation {
     pub const WEIGHTED: u32 = 1 << 31;
 
     /// Every bit with its name: the shader def that turns its code on, in bit order.
-    pub const NAMES: [(&str, u32); 37] = [
+    pub const NAMES: [(&str, u32); 38] = [
         ("DRAW_INDEX", DRAW_INDEX),
         ("TONE_MAP", TONE_MAP),
         ("VERTEX_COLOR", VERTEX_COLOR),
@@ -1209,6 +1213,7 @@ pub mod permutation {
         ("AREA_LIGHTS", AREA_LIGHTS),
         ("VERTEX_TANGENT", VERTEX_TANGENT),
         ("DEBUG_VIEW_LOW", DEBUG_VIEW_LOW),
+        ("CLOUD_FOG", CLOUD_FOG),
         ("DEBUG_VIEW_HIGH", DEBUG_VIEW_HIGH),
         ("PREPASS", PREPASS),
         ("HALF", HALF),
@@ -1238,10 +1243,11 @@ pub mod permutation {
 
     /// Pairs of names that share one value, because no template lists both: the shader build
     /// refuses a template that lists two names of one value, and any other shared value.
-    pub const SHARED: [(&str, &str); 5] = [
+    pub const SHARED: [(&str, &str); 6] = [
         ("FXAA", "AREA_LIGHTS"),
         ("CASTER_OFFSET", "UPSCALE"),
         ("BLOOM", "PICK"),
+        ("DEBUG_VIEW_LOW", "CLOUD_FOG"),
         ("OUTLINE_VISIBLE", "DEBUG_VIEW_LEVELS"),
         ("DEPTH_MULTISAMPLED", "CARDS"),
     ];
@@ -1435,6 +1441,10 @@ pub mod state_flags {
     /// fragment at the far plane draws where no object wrote depth, as backgrounds draw after the
     /// opaque objects.
     pub const DEPTH_OR_EQUAL: u32 = 1024;
+    /// Draws a surface that receives shadows with the shadows of the sky's clouds alone: no
+    /// object's shadow falls on it. The thread that draws makes this shader from the receiving
+    /// build's text, so the flag needs no build of its own.
+    pub const CLOUD_SHADOWS_ONLY: u32 = 2048;
     /// Every flag.
     pub const ALL: u32 = CULL_NONE
         | LINE_LIST
@@ -1445,7 +1455,8 @@ pub mod state_flags {
         | DEPTH_EQUAL
         | NO_COLOR_WRITE
         | ALPHA_TO_COVERAGE
-        | DEPTH_OR_EQUAL;
+        | DEPTH_OR_EQUAL
+        | CLOUD_SHADOWS_ONLY;
 }
 
 /// Vertex formats. Every vertex has a position and a normal. A format adds optional attributes
@@ -1831,8 +1842,14 @@ pub struct CullHeader {
     /// Where the view measures errors and the size of a bound that hides.
     pub measure: [f32; 4],
     /// 1 in the first word while the levels debug view draws, and 1 in the second for a view
-    /// whose pieces take the cone test. The rest are spare.
+    /// whose pieces take the cone test. The third holds the camera's card factor, and the fourth
+    /// the factor that small bounds hide by, which the camera has in a mirror.
     pub debug: [u32; 4],
+    /// The word of the view's indirect draws buffer where its list of large buckets starts, in a
+    /// view that orders its copies while its layout has large buckets, or 0.
+    pub order_list: u32,
+    /// Padding up to the runs of the cell order, which the shader aligns to 16 bytes.
+    pub _pad: [u32; 3],
 }
 
 impl CullHeader {
@@ -1861,7 +1878,7 @@ pub mod sizes {
     /// whole 16-byte entry, which the culling shader writes as one vector.
     pub const INDEX_STRIDE: u32 = 16;
     /// Bytes of the per-frame uniform block: the view-projection matrix, four vectors, the fill
-    /// directional lights' six vectors, the output settings, the fog's 48 bytes, the light grid's
+    /// directional lights' six vectors, the output settings, the fog's 64 bytes, the light grid's
     /// two vectors, three vectors that custom materials read, the camera's near and far distances,
     /// ambient occlusion's values, the environment's 208 bytes, the hemisphere lights' three
     /// vectors, the view's offset for shadow lookups, the camera's view and projection matrices,
@@ -1870,7 +1887,7 @@ pub mod sizes {
     /// physical sky's aerial perspective's six vectors, the vignette that the 8-bit path's fragment
     /// shaders apply, the camera's view-projection, target size and eye, which a masked custom
     /// material's caster reads in a light's view, and screen-space bounce light's strength.
-    pub const FRAME_UNIFORM_BYTES: u32 = 1216;
+    pub const FRAME_UNIFORM_BYTES: u32 = 1264;
     /// Bytes of the output settings: the exposure, the tone mapping, the flags and the render
     /// size.
     pub const OUTPUT_UNIFORM_BYTES: u32 = 16;
@@ -1995,10 +2012,14 @@ pub mod sizes {
     /// Bytes of the uniform block of the sun's hero shadow: its matrix, then its vector of the
     /// texel size, the light's biases and its layer.
     pub const SHADOW_HERO_UNIFORM_BYTES: u32 = 80;
-    /// Bytes of the frame's shadow settings: the cascades' block, the tiles' block and the hero's,
-    /// one binding of the frame's group (D-146).
-    pub const SHADOW_SETTINGS_BYTES: u32 =
+    /// Bytes of what receivers read of the clouds' shadows: five vectors, and their place after the
+    /// hero's block.
+    pub const SHADOW_CLOUDS_BYTES: u32 = 80;
+    pub const SHADOW_CLOUDS_OFFSET: u32 =
         SHADOW_UNIFORM_BYTES + SHADOW_TILES_UNIFORM_BYTES + SHADOW_HERO_UNIFORM_BYTES;
+    /// Bytes of the frame's shadow settings: the cascades' block, the tiles' block, the hero's and
+    /// the clouds', one binding of the frame's group (D-146).
+    pub const SHADOW_SETTINGS_BYTES: u32 = SHADOW_CLOUDS_OFFSET + SHADOW_CLOUDS_BYTES;
     /// Bytes of the background's uniform block: ten vectors, which the cube map, the sky, a plain
     /// color and a sky layer's sun visibility read (see `null3d_render::background`).
     pub const BACKGROUND_UNIFORM_BYTES: u32 = 160;
@@ -2406,27 +2427,34 @@ pub mod template {
     pub const CLOUD_MARCH_LAYERS: u32 = 115;
     /// [`BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY`] for the layered clouds.
     pub const BACKGROUND_CLOUD_LAYERS_HISTORY: u32 = 116;
+    /// The map of the shadows that the layered clouds cast (see `null3d_render::cloud_shadow`): one
+    /// triangle, from the map's own values and the group of the layered clouds' draw.
+    pub const CLOUD_SHADOW_LAYERS: u32 = 125;
+    /// [`BACKGROUND_ATMOSPHERE`] with a map of the real stars. Its group has the layout
+    /// [`CLOUDS_ATMOSPHERE`](super::layout::CLOUDS_ATMOSPHERE), with the star map in the place of
+    /// the clouds' noise.
+    pub const BACKGROUND_ATMOSPHERE_STARS: u32 = 126;
     /// The order of a view's culled instances: the culling shader's `order_copies` entry point,
     /// which puts each bucket's slice of the compacted instances in the order of its copies'
     /// sources, so that every draw takes its instances in the same order in every frame and every
     /// run. It binds the view's culling group.
-    pub const CULL_ORDER: u32 = 117;
+    pub const CULL_ORDER: u32 = 127;
     /// The order of a large bucket's copies, which wait in its table of sources: the culling
     /// shader's `order_prefix` entry point, which counts the copies before each block of the
     /// table, then its `order_place` entry point, which writes each copy in its place. Both bind
     /// the view's culling group.
-    pub const CULL_ORDER_PREFIX: u32 = 118;
-    pub const CULL_ORDER_PLACE: u32 = 119;
+    pub const CULL_ORDER_PREFIX: u32 = 128;
+    pub const CULL_ORDER_PLACE: u32 = 129;
     /// Screen-space bounce light's measure: one triangle over a small grid, whose each texel counts
     /// the texels of its tile of the screen texture's grid where the bounce light can change the
     /// picture. It binds the steps' layout [`BOUNCE`](super::layout::BOUNCE), with the screen
     /// texture at binding 3.
-    pub const BOUNCE_MEASURE: u32 = 120;
+    pub const BOUNCE_MEASURE: u32 = 130;
     /// Screen-space bounce light's estimate on the 8-bit path, in the trace's place: one triangle
     /// over the grid, which bounds from above the light that the trace would gather, from the
     /// display's color in the copy, for the measure alone. It binds the steps' layout
     /// [`BOUNCE`](super::layout::BOUNCE).
-    pub const BOUNCE_ESTIMATE: u32 = 121;
+    pub const BOUNCE_ESTIMATE: u32 = 131;
 
     /// The blend of the one-sample layer over the scene color: one triangle that reads the layer,
     /// one texel per pixel, with the layout [`VIEW_COPY`](super::layout::VIEW_COPY), and returns
@@ -2457,15 +2485,39 @@ pub mod template {
     /// [`DEBUG_LIT_CHANNEL`] for a material that draws maps, which it binds at the group after the
     /// frame's, as [`INSTANCED_STANDARD_MAPS`] does. Only development builds of the engine have it.
     pub const DEBUG_LIT_CHANNEL_MAPS: u32 = 109;
+    /// Motion blur's first step: one triangle over a target of the render size, which writes each
+    /// pixel's streak from the motion target and the scene's depth. It binds as a custom effect
+    /// that reads depth does.
+    pub const MOTION_BLUR_SETUP: u32 = 117;
+    /// [`MOTION_BLUR_SETUP`] from a multisampled depth target, whose nearest sample it takes.
+    /// WebGPU only.
+    pub const MOTION_BLUR_SETUP_MS: u32 = 118;
+    /// A step that keeps two of motion blur's streaks for each block of texels. It binds as a step
+    /// of bloom does.
+    pub const MOTION_BLUR_LONGEST: u32 = 119;
+    /// The step that keeps two streaks for each tile and its neighbors. It binds as a step of
+    /// bloom does.
+    pub const MOTION_BLUR_SPREAD: u32 = 120;
+    /// Motion blur's gather: one triangle over a target of the render size, which blurs the
+    /// scene's color along the streaks. It binds as depth of field's last step does.
+    pub const MOTION_BLUR_GATHER: u32 = 121;
+
+    /// Local exposure's first step: one triangle over a small target, which draws the brightness of
+    /// the scene's color. It binds as a custom effect does, and so do the two steps after it.
+    pub const LOCAL_EXPOSURE_LIGHT: u32 = 122;
+    /// The step that sorts the brightness into a grid by place and brightness.
+    pub const LOCAL_EXPOSURE_GRID: u32 = 123;
+    /// The step that blurs the grid and the brightness into the texture that the final pass reads.
+    pub const LOCAL_EXPOSURE_ATLAS: u32 = 124;
 
     /// The first template of custom materials: each compiled custom material's WGSL has its own
     /// template from here up, which the thread that draws receives from the sketch. The engine's
     /// own templates take ids below it.
-    pub const CUSTOM_FIRST: u32 = 128;
+    pub const CUSTOM_FIRST: u32 = 132;
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 119] = [
+    pub const NAMES: [(&str, u32); 129] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2575,6 +2627,8 @@ pub mod template {
         ),
         ("BACKGROUND_CLOUD_LAYERS", BACKGROUND_CLOUD_LAYERS),
         ("CLOUD_MARCH_LAYERS", CLOUD_MARCH_LAYERS),
+        ("CLOUD_SHADOW_LAYERS", CLOUD_SHADOW_LAYERS),
+        ("BACKGROUND_ATMOSPHERE_STARS", BACKGROUND_ATMOSPHERE_STARS),
         (
             "BACKGROUND_CLOUD_LAYERS_HISTORY",
             BACKGROUND_CLOUD_LAYERS_HISTORY,
@@ -2585,6 +2639,14 @@ pub mod template {
         ("LIGHT_MAP_VIEW_MAPS", LIGHT_MAP_VIEW_MAPS),
         ("DEBUG_LIT_CHANNEL", DEBUG_LIT_CHANNEL),
         ("DEBUG_LIT_CHANNEL_MAPS", DEBUG_LIT_CHANNEL_MAPS),
+        ("MOTION_BLUR_SETUP", MOTION_BLUR_SETUP),
+        ("MOTION_BLUR_SETUP_MS", MOTION_BLUR_SETUP_MS),
+        ("MOTION_BLUR_LONGEST", MOTION_BLUR_LONGEST),
+        ("MOTION_BLUR_SPREAD", MOTION_BLUR_SPREAD),
+        ("MOTION_BLUR_GATHER", MOTION_BLUR_GATHER),
+        ("LOCAL_EXPOSURE_LIGHT", LOCAL_EXPOSURE_LIGHT),
+        ("LOCAL_EXPOSURE_GRID", LOCAL_EXPOSURE_GRID),
+        ("LOCAL_EXPOSURE_ATLAS", LOCAL_EXPOSURE_ATLAS),
         ("CULL_ORDER", CULL_ORDER),
         ("CULL_ORDER_PREFIX", CULL_ORDER_PREFIX),
         ("CULL_ORDER_PLACE", CULL_ORDER_PLACE),
@@ -2725,6 +2787,14 @@ pub mod groups {
                 &[layout::INSTANCES],
             ],
         ),
+        (
+            template::BACKGROUND_ATMOSPHERE_STARS,
+            &[
+                &[layout::FRAME],
+                &[layout::CLOUDS_ATMOSPHERE],
+                &[layout::INSTANCES],
+            ],
+        ),
         (template::DEBUG_VIEW, MESH),
         (template::LIGHT_MAP_VIEW, MESH),
         (template::LIGHT_MAP_VIEW_MAPS, MESH),
@@ -2837,6 +2907,10 @@ pub mod groups {
             ],
         ),
         (
+            template::CLOUD_SHADOW_LAYERS,
+            &[&[layout::BACKGROUND_LAYER], &[layout::CLOUDS_ATMOSPHERE]],
+        ),
+        (
             template::BACKGROUND_CLOUD_LAYERS_HISTORY,
             &[
                 &[layout::FRAME],
@@ -2849,12 +2923,23 @@ pub mod groups {
         (template::VIEW_COPY, own!(layout::VIEW_COPY)),
         (template::ACCUMULATE, own!(layout::ACCUMULATE)),
         (template::EXPOSURE_ADAPT_HISTOGRAM, own!(layout::EXPOSURE)),
+        (template::LOCAL_EXPOSURE_LIGHT, own!(layout::EFFECT)),
+        (template::LOCAL_EXPOSURE_GRID, own!(layout::EFFECT)),
+        (template::LOCAL_EXPOSURE_ATLAS, own!(layout::EFFECT)),
         (template::DOF_SETUP, own!(layout::EFFECT)),
         (template::DOF_SETUP_MS, own!(layout::EFFECT_DEPTH_MS)),
         (template::DOF_BLUR, own!(layout::BLOOM)),
         (template::DOF_FILTER, own!(layout::BLOOM)),
         (template::DOF_COMPOSITE, own!(layout::DOF_COMPOSITE)),
         (template::DOF_COMPOSITE_MS, own!(layout::DOF_COMPOSITE_MS)),
+        (template::MOTION_BLUR_SETUP, own!(layout::EFFECT)),
+        (
+            template::MOTION_BLUR_SETUP_MS,
+            own!(layout::EFFECT_DEPTH_MS),
+        ),
+        (template::MOTION_BLUR_LONGEST, own!(layout::BLOOM)),
+        (template::MOTION_BLUR_SPREAD, own!(layout::BLOOM)),
+        (template::MOTION_BLUR_GATHER, own!(layout::DOF_COMPOSITE)),
         (
             template::TRANSMISSION_COPY,
             own!(layout::WEIGHTED_COMPOSITE, layout::TRANSMISSION_COPY_MS),
@@ -2924,12 +3009,12 @@ pub mod groups {
         (
             // A WebGL2 build reads the draw table at group 1 and the instances at 2, as every
             // mesh template does, then its maps at 3. A WebGPU build has no draw table and binds
-            // its maps at group 1, after the frame group.
+            // its maps at group 1, after the frame group, and the joints of a skinned object at 2.
             template::MOTION,
             &[
                 &[layout::MOTION_FRAME],
                 &[layout::DRAWS, layout::TEXTURES],
-                &[layout::INSTANCES],
+                &[layout::INSTANCES, layout::JOINTS],
                 &[layout::TEXTURES],
             ],
         ),
@@ -3377,6 +3462,7 @@ pub fn typescript_constants() -> String {
                 ("NO_COLOR_WRITE", state_flags::NO_COLOR_WRITE),
                 ("ALPHA_TO_COVERAGE", state_flags::ALPHA_TO_COVERAGE),
                 ("DEPTH_OR_EQUAL", state_flags::DEPTH_OR_EQUAL),
+                ("CLOUD_SHADOWS_ONLY", state_flags::CLOUD_SHADOWS_ONLY),
             ],
         ),
         ("TEMPLATE", &template::NAMES),
@@ -4042,7 +4128,7 @@ mod tests {
 
     #[test]
     fn engine_templates_have_unique_ids_below_the_custom_ones() {
-        assert_eq!(template::CUSTOM_FIRST, 128);
+        assert_eq!(template::CUSTOM_FIRST, 132);
         let mut ids: Vec<u32> = typescript_constants()
             .lines()
             .filter_map(|line| line.strip_prefix("export const TEMPLATE_"))

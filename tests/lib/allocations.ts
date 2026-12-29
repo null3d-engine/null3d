@@ -23,7 +23,7 @@ export interface SamplingPlan {
 	warmUpRuns: number;
 	/** Iterations of each short run. */
 	warmUpIterations: number;
-	/** Iterations while the profiler samples. */
+	/** Iterations while the profiler samples, in each stretch of a round. */
 	sampledIterations: number;
 	/** The source files whose allocations count, by their address. */
 	counted: RegExp;
@@ -32,6 +32,13 @@ export interface SamplingPlan {
 	 * page's `__null3dSetPaused`, so no frame runs while the profiler samples.
 	 */
 	pauseEngine?: boolean;
+	/**
+	 * Bytes per iteration that end the check at once when a place reaches them in both stretches of a
+	 * round. A round then samples two stretches, one after the other. In one stretch alone they are a
+	 * single event, such as fast code that the browser installs late, and the check samples the place
+	 * again after more warm-up, as it does without this value.
+	 */
+	endAt?: number;
 }
 
 /** A place that allocates: its function, file and line, and its bytes per iteration. */
@@ -50,6 +57,13 @@ interface ProfileNode {
 const OPTIMIZE_MS = 500;
 /** The most rounds of warm-up and sampling. */
 const ROUNDS = 3;
+/** The frames after which the browser has optimized the code that a frame calls once. */
+const FRAMES_TO_OPTIMIZE = 3_600;
+/**
+ * Bytes per frame that mean an object in each frame: the smallest is a number of 12 bytes, and the
+ * profiler's estimate of it can read a little less.
+ */
+const OBJECT_IN_EACH_FRAME = 9;
 /** Bytes between allocation samples: small, so even one object per iteration shows many times. */
 const SAMPLING_INTERVAL = 64;
 /**
@@ -58,7 +72,7 @@ const SAMPLING_INTERVAL = 64;
  */
 const MAX_BYTES_PER_ITERATION = 0.01;
 
-/** The bytes that each place in the counted files allocated, by its function and line. */
+/** Adds the bytes that each place in the counted files allocated, by its function and line. */
 function placesIn(node: ProfileNode, counted: RegExp, found: Map<string, number>): void {
 	const { functionName, url, lineNumber } = node.callFrame;
 	if (node.selfSize > 0 && counted.test(url)) {
@@ -86,25 +100,86 @@ export async function allocatingPlaces(
 		});
 	const cdp = await page.context().newCDPSession(page);
 	await cdp.send('HeapProfiler.enable');
+	const { endAt = Number.POSITIVE_INFINITY, sampledIterations } = plan;
+	const stretches = plan.endAt === undefined ? 1 : 2;
 	let over: Allocation[] = [];
 	for (let round = 0; round < ROUNDS; round++) {
 		await runLoop(plan.warmUpIterations, plan.warmUpRuns);
 		await page.waitForTimeout(OPTIMIZE_MS);
-		// Garbage that an iteration makes dies young, so the profiler must keep the samples that
-		// collections free.
-		await cdp.send('HeapProfiler.startSampling', {
-			samplingInterval: SAMPLING_INTERVAL,
-			includeObjectsCollectedByMinorGC: true,
-			includeObjectsCollectedByMajorGC: true,
-		});
-		await runLoop(plan.sampledIterations, 1);
-		const { profile } = await cdp.send('HeapProfiler.stopSampling');
-		const found = new Map<string, number>();
-		placesIn(profile.head as ProfileNode, plan.counted, found);
-		over = [...found]
-			.map(([place, bytes]) => ({ place, bytesPerIteration: bytes / plan.sampledIterations }))
-			.filter(({ bytesPerIteration }) => bytesPerIteration > MAX_BYTES_PER_ITERATION);
-		if (over.length === 0) break;
+		const samples: Map<string, number>[] = [];
+		for (let stretch = 0; stretch < stretches; stretch++) {
+			// Garbage that an iteration makes dies young, so the profiler must keep the samples that
+			// collections free.
+			await cdp.send('HeapProfiler.startSampling', {
+				samplingInterval: SAMPLING_INTERVAL,
+				includeObjectsCollectedByMinorGC: true,
+				includeObjectsCollectedByMajorGC: true,
+			});
+			await runLoop(sampledIterations, 1);
+			const { profile } = await cdp.send('HeapProfiler.stopSampling');
+			const found = new Map<string, number>();
+			placesIn(profile.head as ProfileNode, plan.counted, found);
+			samples.push(found);
+		}
+		const each = (place: string) =>
+			samples.map((found) => (found.get(place) ?? 0) / sampledIterations);
+		// A place counts only when it allocates in every stretch of the round: rapid code that the
+		// browser installs late makes one burst in a stretch, and is left out.
+		over = [...new Set(samples.flatMap((found) => [...found.keys()]))]
+			.map((place) => ({
+				place,
+				bytesPerIteration: Math.max(...each(place)),
+				least: Math.min(...each(place)),
+			}))
+			.filter(({ least }) => least > MAX_BYTES_PER_ITERATION)
+			.map(({ place, bytesPerIteration }) => ({ place, bytesPerIteration }));
+		if (over.length === 0 || over.some(({ place }) => Math.min(...each(place)) >= endAt)) break;
 	}
 	return over;
+}
+
+/**
+ * The places in the counted files that allocate when a page calls its loop for one frame at a time.
+ * `loop` names the loop's function on the page's global object.
+ *
+ * A long run of the loop cannot see every object that a frame makes. The browser builds such a loop
+ * and all that it calls as one piece. A frame's calls stay apart, and a fraction that crosses a call
+ * into a WebAssembly module, or into a function that the browser keeps apart, becomes an object in
+ * every frame. So each frame here is a task of its own, as the browser runs a page's frames. The
+ * warm-up is as long as the engine's own allocation check waits. A place that then makes an object
+ * in each frame fails at once: a page can run it for minutes before the browser cures it. A place
+ * with less is code that the browser finished during the sample, so the check samples it again.
+ */
+export function placesByFrame(page: Page, loop: string, counted: RegExp): Promise<Allocation[]> {
+	const plan = {
+		warmUpRuns: FRAMES_TO_OPTIMIZE,
+		warmUpIterations: 1,
+		sampledIterations: 1_000,
+		counted,
+		pauseEngine: true,
+		endAt: OBJECT_IN_EACH_FRAME,
+	};
+	return allocatingPlaces(page, plan, (iterations, runs) =>
+		page.evaluate(
+			({ loop, frames }) => {
+				const run = (globalThis as unknown as Record<string, (iterations: number) => void>)[loop];
+				if (!run) throw new Error(`the page offers no ${loop}`);
+				const { port1, port2 } = new MessageChannel();
+				let left = frames;
+				return new Promise<void>((done) => {
+					port1.onmessage = () => {
+						if (left-- > 0) {
+							run(1);
+							port2.postMessage(0);
+							return;
+						}
+						port1.close();
+						done();
+					};
+					port2.postMessage(0);
+				});
+			},
+			{ loop, frames: iterations * runs },
+		),
+	);
 }

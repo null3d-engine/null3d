@@ -7,17 +7,18 @@
 /** The sheet's WGSL. It keeps the marched cloud's copy of the cloud's light, as the dome does. */
 export const cloudSheetWgsl = /* wgsl */ `
 struct Uniforms {
-    air: vec3f,
+    tone: vec3f,
     top: f32,
     toward: vec3f,
     depth: f32,
-    sun: vec3f,
+    warm: vec3f,
     heap: f32,
-    tint: vec3f,
+    rest: vec3f,
     tower: f32,
     drift: vec2f,
     reach: f32,
     texels: f32,
+    lit: f32,
     clock: f32,
     rim: f32,
     rims: f32,
@@ -27,35 +28,29 @@ var billows: texture_2d<f32>;
 var walls: texture_2d<f32>;
 
 // light {
-/// The cloud's own tone of the air: the air's color, greyed toward its brightness and cast a faint
-/// lilac, since a cloud is never as blue as the sky at the horizon. A colored main light, as the low
-/// sun's is, turns the whole cloud toward its own hue, so golden hour keeps its warmth; the soft
-/// white light of the day leaves it lilac.
-fn cloud_air() -> vec3f {
-    let weights = vec3f(0.2126, 0.7152, 0.0722);
-    let grey = dot(material.air, weights);
-    let base = mix(vec3f(grey), material.air, 0.15) * material.tint;
-    let peak = max(max(material.sun.r, material.sun.g), material.sun.b);
-    let hue = material.sun / max(peak, 1e-4);
-    // No main light, as in the studio, leaves the tone as it is.
-    let colored = (1.0 - min(min(hue.r, hue.g), hue.b)) * smoothstep(0.0, 0.05, peak);
-    return base * mix(vec3f(1.0), hue / max(dot(hue, weights), 1e-3), 0.3 * colored);
+/// The hue of the set sun's last light on the cloud, at a luminance of one: rose gold.
+const REST: vec3f = vec3f(1.75, 0.84, 0.39);
+
+/// The cloud's tone of the air toward a direction. After sunset the sky over the sun's place still
+/// glows, so the cloud on that side holds a warm rest while the other side turns violet.
+fn tone_at(dir: vec3f) -> vec3f {
+    let side = saturate(dot(dir.xz, material.rest.xy) * 0.5 + 0.5);
+    let level = dot(material.tone, vec3f(0.2126, 0.7152, 0.0722));
+    return mix(material.tone, level * REST, material.rest.z * side * side);
 }
 
-/// The cloud's color, from the lilac grey of a billow's shaded hollow at form 0 to its sky-lit top
-/// at form 1, with the main light's own color where it falls on the cloud, so the low sun warms
-/// the tops and leaves the hollows lilac.
-fn cloud_color(form: f32, lit: f32) -> vec3f {
-    let shade = mix(0.7, 6.4, form * form);
-    let warm = material.sun * material.tint * 0.5 * lit;
-    return cloud_air() * shade + warm;
+/// The cloud's color, from the grey of a billow's shaded hollow at form 0 to its sky-lit top at form
+/// 1, with the main light's own color where it falls on the cloud, so the low sun warms the tops and
+/// leaves the hollows lilac.
+fn cloud_color(tone: vec3f, form: f32, lit: f32) -> vec3f {
+    return tone * mix(0.55, 2.3, form * form) + material.warm * lit;
 }
 
 /// The air between the camera and a point: the cloud keeps its light and shade over the first few
 /// hundred meters, then fades fast into the air's own color, so the horizon is one soft haze.
-fn aerial(color: vec3f, distance: f32) -> vec3f {
-    let far = distance / 700.0;
-    return mix(color, cloud_air() * 5.4, 1.0 - exp(-far * far));
+fn aerial(tone: vec3f, color: vec3f, distance: f32) -> vec3f {
+    let far = distance / 1000.0;
+    return mix(color, tone * 1.75, 0.8 * (1.0 - exp(-far * far)));
 }
 // } light
 
@@ -63,6 +58,9 @@ fn aerial(color: vec3f, distance: f32) -> vec3f {
 const TILE: f32 = 160.0;
 /// The radius of the disc round the cliff where the sea's tops stand; the towers rise past it.
 const NEAR: f32 = 180.0;
+/// How far under the highest tops a surface counts as the sea's hidden floor: a little over the floor
+/// itself, so a rounded depth still does.
+const FLOOR_UNDER: f32 = 4.8;
 
 fn cloud_clock() -> f32 {
     return select(frame.time, material.clock, material.clock >= 0.0);
@@ -101,15 +99,18 @@ fn wall_at(p: vec2f) -> vec4f {
 fn unlit(input: SurfaceInput) -> vec4f {
     let dir = normalize(input.relativePosition);
     let eye = camera.position;
+    let air = tone_at(dir);
     let forward = max(-(camera.view * vec4f(dir, 0.0)).z, 1e-3);
     let behind = sceneDistance(input.fragCoord.xy / frame.resolution) / forward;
-    let solid = behind > 0.0;
+    let hit = behind > 0.0;
     // The garden and the walls stand clear of the cloud above its highest heap and its mist, and they
-    // fill most of the near views.
+    // fill most of the near views. The sea's hidden floor counts as open air, so the cloud runs on
+    // through it.
     let at = eye.y + dir.y * behind;
-    if solid && at > material.top + material.heap + 5.5 {
+    if (hit && at > material.top + material.heap + 5.5) {
         return vec4f(0.0);
     }
+    let solid = hit && at >= material.top - FLOOR_UNDER;
     let clock = cloud_clock();
     // The far towers: the largest billows' heights at one distance, as a soft outline over the
     // horizon.
@@ -121,7 +122,7 @@ fn unlit(input: SurfaceInput) -> vec4f {
         let tall = material.top + material.tower * rise * rise * (0.55 + 0.45 * sin(clock * 0.22 + big * 6.2831853));
         let line = eye.y + dir.y / max(length(dir.xz), 1e-3) * 620.0;
         let cover = smoothstep(4.0, -4.0, line - tall);
-        return vec4f(aerial(cloud_color(0.72, 0.2 * max(material.toward.y, 0.0)), 620.0), cover);
+        return vec4f(aerial(air, cloud_color(air, 0.72, 0.2 * max(material.toward.y, 0.0)), 620.0), cover);
     }
     // Where the ray meets the sheet: the plane at its middle height first, then a step to the
     // height that the map holds there. Far off a ray runs along the tops, and the plane serves.
@@ -158,12 +159,12 @@ fn unlit(input: SurfaceInput) -> vec4f {
     let sun = material.toward;
     let relief = material.depth * 1.6;
     let lift = clamp((sheet.x - (material.top - relief)) / (relief + 5.0), 0.0, 1.0);
-    let lambert = clamp(dot(normal, sun) * 0.5 + 0.5, 0.0, 1.0);
+    let lambert = mix(0.5, clamp(dot(normal, sun) * 0.5 + 0.5, 0.0, 1.0), material.lit);
     let open = clamp(0.15 + 0.9 * lift, 0.0, 1.0);
     let cleft = smoothstep(0.12, 0.75, sheet.y);
     let sea = 0.1 * normal.y + 0.25 * lambert + 0.45 * open + 0.1 * cleft + 0.2 * lift;
     let form = clamp(sea + 0.4 * (heaps - 0.5), 0.0, 1.0);
     let sunlit = max(dot(normal, sun), 0.0) * (0.5 + 0.5 * cleft);
-    return vec4f(aerial(cloud_color(form, sunlit), t), cover);
+    return vec4f(aerial(air, cloud_color(air, form, sunlit), t), cover);
 }
 `;

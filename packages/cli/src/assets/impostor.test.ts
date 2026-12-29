@@ -6,15 +6,18 @@ import { Document, NodeIO } from '@gltf-transform/core';
 import {
 	EXTMeshGPUInstancing,
 	EXTMeshoptCompression,
+	KHRMaterialsDiffuseTransmission,
 	KHRNodeVisibility,
 	KHRTextureTransform,
 } from '@gltf-transform/extensions';
+import { planCards } from '@null3d/engine/cards-planner';
 import { checkImpostorFile, IMPOSTOR_FILE_VERSION } from '@null3d/impostors/atlas-file';
 import { bakeImpostorAtlas, type ImpostorBakePart, octahedralAtlas } from '@null3d/impostors/bake';
 import { writeMeshoptCopies } from '../../../../tests/lib/meshopt-names.ts';
 import { UsageError } from '../args.js';
 import { run as runAssets } from '../assets.js';
 import { encodePng, readPng } from '../png.js';
+import { crownDocument } from './card-fixture.ts';
 import {
 	bakeModelImpostor,
 	impostorFileNames,
@@ -49,6 +52,8 @@ interface ModelOptions {
 	roughness?: number;
 	/** A metallic-roughness image, its bytes and its MIME type. */
 	roughnessImage?: { bytes: Uint8Array; mimeType: string };
+	/** The light that passes through the material: its share and its linear color. */
+	through?: { share: number; color: [number, number, number] };
 }
 
 /** A model of one square, written as a binary glTF file, and its path. */
@@ -78,6 +83,15 @@ async function squareModel(name: string, options: ModelOptions = {}): Promise<st
 				.setImage(options.roughnessImage.bytes)
 				.setMimeType(options.roughnessImage.mimeType),
 		);
+	if (options.through)
+		material.setExtension(
+			'KHR_materials_diffuse_transmission',
+			doc
+				.createExtension(KHRMaterialsDiffuseTransmission)
+				.createDiffuseTransmission()
+				.setDiffuseTransmissionFactor(options.through.share)
+				.setDiffuseTransmissionColorFactor(options.through.color),
+		);
 	const primitive = doc
 		.createPrimitive()
 		.setAttribute('POSITION', accessor(new Float32Array(SQUARE.positions), 'VEC3'))
@@ -92,7 +106,7 @@ async function squareModel(name: string, options: ModelOptions = {}): Promise<st
 		.setScale(options.scale ?? [1, 1, 1]);
 	doc.getRoot().setDefaultScene(doc.createScene('scene').addChild(node));
 	const path = join(scratch, `${name}.glb`);
-	await new NodeIO().write(path, doc);
+	await (await glTFIO()).write(path, doc);
 	return path;
 }
 
@@ -110,6 +124,12 @@ describe('parseImpostorArgs', () => {
 		expect(args.out.endsWith('models')).toBe(true);
 		expect(args.views).toBe(25);
 		expect(args.texels).toBe(64);
+		expect(args.settings).toEqual({
+			samples: 1,
+			keep: 1,
+			mip: 0,
+			occlusion: 0,
+		});
 	});
 
 	it('refuses a bad count, a second file and a model it cannot read', () => {
@@ -117,6 +137,25 @@ describe('parseImpostorArgs', () => {
 		expect(() => parseImpostorArgs(['pine.glb', '--texels', '2.5'])).toThrow(UsageError);
 		expect(() => parseImpostorArgs(['pine.glb', 'fir.glb'])).toThrow(UsageError);
 		expect(() => parseImpostorArgs(['pine.obj'])).toThrow('assets convert');
+	});
+
+	it('takes the bake settings within the ranges that the bake takes', () => {
+		const settings = (option: string, value: string) =>
+			parseImpostorArgs(['pine.glb', `${option}=${value}`]).settings;
+		expect(settings('--samples', '8').samples).toBe(8);
+		expect(settings('--keep', '0.25').keep).toBe(0.25);
+		expect(settings('--mip', '3.4').mip).toBe(3.4);
+		for (const [option, bad] of [
+			['--samples', ['0', '9', '2.5', 'much', '']],
+			['--keep', ['0', '1.1', '-0.1', 'much', '']],
+			['--mip', ['-1', 'Infinity', 'much', '']],
+		] as const)
+			for (const value of bad) expect(() => settings(option, value)).toThrow(`${option} takes`);
+		expect(settings('--occlusion', '1').occlusion).toBe(1);
+		for (const value of ['-0.1', '1.1', 'much', ''])
+			expect(() => settings('--occlusion', value)).toThrow(
+				'--occlusion takes a number from 0 to 1',
+			);
 	});
 
 	it('names the three files after the model', () => {
@@ -187,6 +226,18 @@ describe('impostorParts', () => {
 		});
 		const { parts } = impostorParts(await new NodeIO().read(path));
 		expect((parts[0] as ImpostorBakePart).roughness).toBe(0.6);
+	});
+
+	it('takes the light that the material lets through', async () => {
+		const path = await squareModel('leaf', {
+			through: { share: 0.1, color: [0.7, 1, 0.3] },
+		});
+		const { parts } = impostorParts(await (await glTFIO()).read(path));
+		const part = parts[0] as ImpostorBakePart;
+		expect(part.diffuseTransmission).toBe(0.1);
+		expect(part.diffuseTransmissionColor).toEqual([0.7, 1, 0.3]);
+		const solid = impostorParts(await new NodeIO().read(await squareModel('solid')));
+		expect((solid.parts[0] as ImpostorBakePart).diffuseTransmission).toBeUndefined();
 	});
 
 	it('reads packed vertex colours at full precision, and rounds the coverage once', () => {
@@ -330,6 +381,7 @@ describe('assets impostor', () => {
 			translation: [0, 0.5, 0],
 			color: [1, 0, 0, 1],
 			roughness: 0.4,
+			through: { share: 0.1, color: [0.7, 1, 0.3] },
 		});
 		const out = join(scratch, 'out');
 		const log = spyOn(console, 'log').mockImplementation(() => {});
@@ -345,9 +397,8 @@ describe('assets impostor', () => {
 			'square-impostor.json',
 		);
 		const atlas = octahedralAtlas(9);
-		// The file's version needs the offset, which every current bake writes.
 		expect(file.version).toBe(IMPOSTOR_FILE_VERSION);
-		expect(file.version).toBe(4);
+		expect(file.version).toBe(6);
 		expect(file.atlas).toEqual(atlas);
 		expect(file.texels).toBe(8);
 		expect(file.color).toBe('square-impostor-color.png');
@@ -365,6 +416,8 @@ describe('assets impostor', () => {
 					alphaCutoff: 0.5,
 					doubleSided: false,
 					roughness: 0.4,
+					diffuseTransmission: 0.1,
+					diffuseTransmissionColor: [0.7, 1, 0.3],
 					colors: Array.from({ length: 16 }, () => 1),
 				},
 			],
@@ -381,13 +434,145 @@ describe('assets impostor', () => {
 		// The cards light with the material's roughness.
 		expect(file.roughness).toBeCloseTo(0.4, 2);
 		expect(file.roughness).toBe(bake.roughness);
+		expect(file.leafLight?.share).toBeCloseTo(0.1, 6);
+		expect(file.leafLight).toEqual(bake.leafLight);
 		const color = readPng(join(out, file.color));
 		const surface = readPng(join(out, file.surface));
 		expect(Array.from(color.data)).toEqual(Array.from(uprightImage(bake.color).data));
 		expect(Array.from(surface.data)).toEqual(Array.from(uprightImage(bake.surface).data));
 		// The square faces +z, so the front view draws it red, and some texels stay empty.
 		expect(color.data.some((byte, i) => i % 4 === 0 && byte === 255)).toBe(true);
-		expect(color.data.some((byte, i) => i % 4 === 3 && byte === 0)).toBe(true);
+		expect(surface.data.some((byte, i) => i % 4 === 3 && byte === 0)).toBe(true);
+	});
+
+	it('hands each light setting to the bake', async () => {
+		// A second square leans over the first, so the two shade each other and face partly up.
+		const io = await glTFIO();
+		const doc = await io.read(await squareModel('lean'));
+		const [scene] = doc.getRoot().listScenes();
+		const [mesh] = doc.getRoot().listMeshes();
+		if (!scene || !mesh) throw new Error('the model has no scene or no mesh');
+		scene.addChild(
+			doc
+				.createNode()
+				.setMesh(mesh)
+				.setRotation([Math.sin(-0.4), 0, 0, Math.cos(-0.4)]),
+		);
+		const path = join(scratch, 'leaning.glb');
+		await io.write(path, doc);
+		const { parts, min, max } = impostorParts(doc);
+		const atlas = octahedralAtlas(9);
+		const seen = new Set<string>();
+		const log = spyOn(console, 'log').mockImplementation(() => {});
+		try {
+			for (const [options, light] of [
+				[[], {}],
+				[['--occlusion', '0.8'], { occlusion: 0.8 }],
+			] as const) {
+				const out = join(scratch, 'light-out');
+				expect(await run([path, '--out', out, '--views', '9', '--texels', '16', ...options])).toBe(
+					0,
+				);
+				const bake = bakeImpostorAtlas({ atlas, texels: 16, parts, min, max, ...light });
+				const color = readPng(join(out, 'leaning-impostor-color.png')).data;
+				const surface = readPng(join(out, 'leaning-impostor-surface.png')).data;
+				expect(Array.from(color)).toEqual(Array.from(uprightImage(bake.color).data));
+				expect(Array.from(surface)).toEqual(Array.from(uprightImage(bake.surface).data));
+				seen.add(`${Bun.hash(color)} ${Bun.hash(surface)}`);
+			}
+		} finally {
+			log.mockRestore();
+		}
+		// The setting changes the atlases, so it is not lost on the way.
+		expect(seen.size).toBe(2);
+	});
+
+	it('hands the samples, the kept leaves and the texture level to the bake', async () => {
+		const { doc, cards } = crownDocument();
+		// A checker that repeats over the crown, so a smaller level that forgot its repeats would show.
+		const image = encodePng({
+			width: 2,
+			height: 2,
+			data: new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255]),
+		});
+		const position = cards.getAttribute('POSITION');
+		if (!position) throw new Error('the crown has no positions');
+		const uvs = new Float32Array(position.getCount() * 2).map((_, i) => (i % 7) / 2);
+		cards.setAttribute(
+			'TEXCOORD_0',
+			doc
+				.createAccessor()
+				.setType('VEC2')
+				.setArray(uvs)
+				.setBuffer(doc.getRoot().listBuffers()[0] ?? null),
+		);
+		cards
+			.getMaterial()
+			?.setBaseColorTexture(doc.createTexture().setImage(image).setMimeType('image/png'));
+		const [node] = doc.getRoot().listNodes();
+		node?.setTranslation([1, 7, 2]).setScale([2, 1, 1]);
+		const io = await glTFIO();
+		const path = join(scratch, 'crown.glb');
+		await io.write(path, doc);
+
+		// The crown's own card plan, with its anchors moved as the node moves the leaves.
+		const plan = planCards(
+			Float32Array.from(position.getArray() ?? []),
+			Uint32Array.from(cards.getIndices()?.getArray() ?? []),
+		);
+		if (!plan) throw new Error('the crown has no card plan');
+		const records = plan.record.map((v, i) => [v * 2 + 1, v + 7, v + 2, v][i % 4] as number);
+		const { parts, min, max } = impostorParts(await io.read(path));
+		const atlas = octahedralAtlas(4);
+		const seen = new Set<string>();
+		const log = spyOn(console, 'log').mockImplementation(() => {});
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			for (const [option, settings, change] of [
+				[[], {}, {}],
+				[['--samples', '3'], { samples: 3 }, {}],
+				[['--keep', '0.3'], { keep: 0.3 }, { records }],
+				[['--mip', '1'], {}, { mip: 1 }],
+			] as const) {
+				const out = join(scratch, 'crown-out');
+				expect(await run([path, '--out', out, '--views', '4', '--texels', '24', ...option])).toBe(
+					0,
+				);
+				const [crown, ...rest] = parts as [ImpostorBakePart, ...ImpostorBakePart[]];
+				const bake = bakeImpostorAtlas({
+					atlas,
+					texels: 24,
+					parts: [{ ...crown, ...change }, ...rest],
+					min,
+					max,
+					...settings,
+				});
+				const color = readPng(join(out, 'crown-impostor-color.png')).data;
+				const surface = readPng(join(out, 'crown-impostor-surface.png')).data;
+				expect(Bun.hash(color)).toBe(Bun.hash(uprightImage(bake.color).data));
+				expect(Bun.hash(surface)).toBe(Bun.hash(uprightImage(bake.surface).data));
+				seen.add(`${Bun.hash(color)} ${Bun.hash(surface)}`);
+			}
+			expect(warn).not.toHaveBeenCalled();
+		} finally {
+			log.mockRestore();
+			warn.mockRestore();
+		}
+		expect(seen.size).toBe(4);
+	});
+
+	it('says why a share of the leaves thins nothing', async () => {
+		const io = await glTFIO();
+		const floor = join(scratch, 'floor.glb');
+		const { doc } = crownDocument({ floor: true });
+		doc.getRoot().listNodes()[0]?.setTranslation([0, 7, 0]);
+		await io.write(floor, doc);
+		const settings = { keep: 0.5 };
+		const out = join(scratch, 'whole-out');
+		expect((await bakeModelImpostor(floor, out, 1, 8, settings)).whole).toContain('a floor');
+		const square = await squareModel('plain');
+		expect((await bakeModelImpostor(square, out, 1, 8, settings)).whole).toContain('no mesh is');
+		expect((await bakeModelImpostor(square, out, 1, 8)).whole).toBeNull();
 	});
 
 	it('reads a model that requires KHR_meshopt_compression as it reads its EXT copy', async () => {

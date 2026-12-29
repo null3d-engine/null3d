@@ -18,6 +18,7 @@ export const SWAY_DISTANCE = 120;
  * the wind add-on's own test holds equal.
  */
 const swayShader = /* wgsl */ `
+#import examples::map_frame::{map_frame, map_normal}
 #import null3d::noise::{lattice, to_unit, value3}
 
 var colorMap: texture_2d<f32>;
@@ -25,6 +26,27 @@ var wind: texture_2d_array<f32>;
 var airSettings: texture_2d<f32>;
 var normalMap: texture_2d<f32>;
 var ormMap: texture_2d<f32>;
+var barkMap: texture_2d<f32>;
+
+/// The alpha under which a blended leaf that writes its depth leaves the pixel to what lies behind.
+const SOLID_ALPHA: f32 = 0.35;
+/// The map level up to which fine leaves still stand apart and need no thickening.
+const SHARP_LEVEL: f32 = 2.0;
+/// The map levels past the sharp ones over which a thickening leaf grows. A crown that kept on
+/// growing would close into one solid mass far off.
+const GROWING_LEVELS: f32 = 1.5;
+
+/// The distances from the camera, in meters, over which the bark's own picture fades out. Past them
+/// the color map carries the bark alone.
+const BARK_FADE: vec2f = vec2f(14.0, 24.0);
+/// The sway weights over which the bark's picture leaves a limb toward its tip.
+const BARK_TIPS: vec2f = vec2f(0.55, 0.8);
+/// The width and the height of the bark's picture on the wood, in meters.
+const BARK_TILE: vec2f = vec2f(0.55, 1.1);
+/// How strongly the picture's marks stand out, where 1 keeps their own strength.
+const BARK_CONTRAST: f32 = 1.3;
+/// How deep the bark's relief is, in meters.
+const BARK_DEPTH: f32 = 0.012;
 
 struct Uniforms {
     // The field's box across the ground, in meters, and 0 without a field.
@@ -52,7 +74,8 @@ struct Uniforms {
     // the copy's height scale by, so a model stored with a small node scale still sways by the size
     // the scene stands it at.
     sizeBase: f32,
-    // 1 cuts the surface where the color map's alpha is under the cutoff.
+    // 1 cuts the surface where the color map's alpha is under the cutoff. 2 blends it, and leaves out
+    // the pixels that are too faint to hold a depth.
     cutout: f32,
     // 1 bends the normal by the normal map, in a frame from the screen's derivatives.
     normalMapOn: f32,
@@ -60,6 +83,11 @@ struct Uniforms {
     ormMapOn: f32,
     // The plant's own swing after a long gust, in hertz, and 0 for a plant that follows the air.
     spring: f32,
+    // How much a cut-out's alpha grows with each map level past the sharp ones, so fine leaves keep
+    // their cover as they shrink on the screen. 0 keeps the map's own alpha.
+    thicken: f32,
+    // 1 lays the bark's own picture on wood close to the camera, and 0 a part without one.
+    grain: f32,
     // 1 bends every plant by the one wind below, in place of the field at its own root.
     oneWind: f32,
     // That wind across the ground, in meters a second.
@@ -411,11 +439,13 @@ fn air_at(root: vec3f) -> vec2f {
     if (material.oneWind > 0.5) {
         return vec2f(material.oneWindX, material.oneWindZ);
     }
+    // The rest of the time that a gust was sent rides in the swirl's free number.
+    let swirl = textureLoad(airSettings, vec2i(2, 0), 0);
     let reading = wind_reading(
         textureLoad(airSettings, vec2i(0, 0), 0),
         textureLoad(airSettings, vec2i(1, 0), 0),
-        textureLoad(airSettings, vec2i(2, 0), 0),
-        textureLoad(airSettings, vec2i(3, 0), 0),
+        swirl,
+        textureLoad(airSettings, vec2i(3, 0), 0) + vec4f(0.0, 0.0, 0.0, swirl.w),
         textureLoad(airSettings, vec2i(4, 0), 0),
         frame.time,
     );
@@ -491,6 +521,16 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     return vec3f(dot(ax, world) / dot(ax, ax), dot(ay, world) / dot(ay, ay), dot(az, world) / dot(az, az));
 }
 
+/// The bark's picture at a place on the wood, laid from three sides so that no fork stretches it, with
+/// its streaks upright. 'side' holds the share of each side, and 'dx' and 'dy' how the place changes
+/// across the screen.
+fn bark_picture(p: vec3f, side: vec3f, dx: vec3f, dy: vec3f) -> vec4f {
+    let x = textureSampleGrad(barkMap, barkMapSampler, p.zy / BARK_TILE, dx.zy / BARK_TILE, dy.zy / BARK_TILE);
+    let y = textureSampleGrad(barkMap, barkMapSampler, p.xz / BARK_TILE + 0.37, dx.xz / BARK_TILE, dy.xz / BARK_TILE);
+    let z = textureSampleGrad(barkMap, barkMapSampler, p.xy / BARK_TILE + 0.71, dx.xy / BARK_TILE, dy.xy / BARK_TILE);
+    return x * side.x + y * side.y + z * side.z;
+}
+
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let texel = textureSample(colorMap, colorMapSampler, input.uv);
@@ -509,37 +549,82 @@ fn surface(input: SurfaceInput) -> Surface {
     // same map level, so the hand-over shows the same crown. A preset without it cuts each pixel
     // whole, so its distant crowns thin.
     if (material.cutout > 0.5) {
-        s.alpha = texel.a;
+        let texels = vec2f(textureDimensions(colorMap, 0));
+        let across = duv1 * texels;
+        let down = duv2 * texels;
+        let level = 0.5 * log2(max(max(dot(across, across), dot(down, down)), 1.0));
+        // Leaves finer than a pixel average to an alpha under the cutoff, which would erase them.
+        // The alpha grows with the map's level instead, so far off they close into ragged tufts.
+        let grown = 1.0 + material.thicken * clamp(level - SHARP_LEVEL, 0.0, GROWING_LEVELS);
+        s.alpha = min(texel.a * grown, 1.0);
+#ifndef ALPHA_MASK
+        // A build that cuts by the alpha drops the pixel itself. Some phones refuse a shader of
+        // fading leaves with a second drop.
+        if (material.cutout > 1.5 && s.alpha < SOLID_ALPHA) {
+            discard;
+        }
+#endif
 #ifdef CASTER
         // A shadow map keeps or drops each texel whole. The map's smallest levels average the
         // leaves with the gaps around them, to an alpha under the cutoff everywhere, so a coarse
         // cascade that cut by them would drop the whole crown. The caster reads no level smaller
         // than one whose leaves still stand apart, so every cascade keeps the leaves' true share.
-        let texels = vec2f(textureDimensions(colorMap, 0));
-        let across = duv1 * texels;
-        let down = duv2 * texels;
-        let level = 0.5 * log2(max(max(dot(across, across), dot(down, down)), 1.0));
         let coarsest = max(log2(min(texels.x, texels.y) / CASTER_LEVEL_TEXELS), 0.0);
-        s.alpha = textureSampleLevel(colorMap, colorMapSampler, input.uv, min(level, coarsest)).a;
+        s.alpha = min(textureSampleLevel(colorMap, colorMapSampler, input.uv, min(level, coarsest)).a * grown, 1.0);
 #endif
     }
     if (material.normalMapOn > 0.5) {
         let n = s.normal;
-        let across1 = cross(n, dp1);
-        let across2 = cross(dp2, n);
-        let t = across2 * duv1.x + across1 * duv2.x;
-        let b = across2 * duv1.y + across1 * duv2.y;
-        let scale = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
-        let mapped = normalize(t * (bent.x * scale) + b * (bent.y * scale) + n * bent.z);
+        let mapped = map_normal(n, bent, map_frame(n, input.frontFacing, dp1, dp2, duv1, duv2));
         s.normal = mapped;
         s.diffuseNormal = mapped;
         s.ambientNormal = mapped;
+    }
+    // Bark close by, from a picture of its own. The thin tips, which the wind moves the most, keep the
+    // color map alone. The relief's slope comes from how its height changes across the screen, outside
+    // the branch.
+    let near = length(input.relativePosition);
+    let barked = material.grain
+        * (1.0 - smoothstep(BARK_FADE.x, BARK_FADE.y, near))
+        * (1.0 - smoothstep(BARK_TIPS.x, BARK_TIPS.y, input.uv1.x));
+    var height = 0.0;
+    if (barked > 0.0) {
+        var side = input.normal * input.normal;
+        side *= side;
+        side /= side.x + side.y + side.z;
+        let picture = bark_picture(input.worldPosition, side, dp1, dp2);
+        // The picture over its own average, so the wood keeps its color and takes the picture's marks.
+        let average = textureSampleLevel(barkMap, barkMapSampler, vec2f(0.5), 16.0).rgb;
+        let marks = max(mix(vec3f(1.0), picture.rgb / average, BARK_CONTRAST), vec3f(0.2));
+        let gray = dot(s.baseColor, vec3f(0.2126, 0.7152, 0.0722));
+        let bark = mix(s.baseColor, gray * vec3f(1.12, 1.0, 0.86), 0.55) * marks;
+        s.baseColor = mix(s.baseColor, bark, barked);
+        s.roughness = mix(s.roughness, 0.95, barked);
+        // Where one texel covers several pixels, the height changes in steps, so the relief fades out.
+        let texels = max(length(dp1), length(dp2)) * f32(textureDimensions(barkMap).x) / BARK_TILE.x;
+        height = BARK_DEPTH * (picture.a + 0.25 * marks.g) * smoothstep(0.4, 1.0, texels);
+    }
+    let rise = vec2f(dpdx(height), dpdy(height));
+    if (barked > 0.0) {
+        let n = s.normal;
+        let across = cross(dp2, n);
+        let area = dot(dp1, across);
+        let slope = (across * rise.x + cross(n, dp1) * rise.y) * (sign(area) * barked);
+        let rough = normalize(n * max(abs(area), 1e-12) - slope);
+        s.normal = rough;
+        s.diffuseNormal = rough;
+        s.ambientNormal = rough;
     }
     if (material.ormMapOn > 0.5) {
         s.occlusion *= orm.r;
         s.roughness *= orm.g;
         s.metalness *= orm.b;
     }
+#ifdef TRANSLUCENCY
+    // The leaf's own light and dark parts show in the light that comes through it, as veins do.
+    let thin = dot(texel.rgb, vec3f(0.2126, 0.7152, 0.0722));
+    s.diffuseTransmission *= 0.55 + 0.45 * smoothstep(0.02, 0.35, thin);
+#endif
     return s;
 }
 `;
@@ -565,8 +650,12 @@ export interface SwayMaterialOptions {
 	 * filters there, so the crown holds steady. A blended part draws every card at every distance,
 	 * and none of its cards thins. Its cards cast a solid card where its batch casts shadows, since
 	 * a shadow map holds one depth for each pixel; give a blended part's batch no shadows.
+	 *
+	 * `'depth'` blends the leaf's soft edge too, but writes the depth where the leaf is solid enough
+	 * and leaves out the rest. Choose it in a scene with lit fog, which reads the depth: leaves with
+	 * no depth take the haze of whatever stands behind them. Its shadow keeps the leaves' shape.
 	 */
-	readonly blended?: boolean;
+	readonly blended?: boolean | 'depth';
 	/**
 	 * Where each vertex's weight comes from: its height over `height` in the mesh's own units, or
 	 * the second texture coordinates, whose u is the weight from 0 at the root to 1 at the tips and
@@ -598,10 +687,31 @@ export interface SwayMaterialOptions {
 	 * and 1.5 for a fern. 0 follows the air with no swing. The default is 0.45.
 	 */
 	readonly spring?: number;
+	/**
+	 * How much a cut-out part's alpha grows with each level of its map past the sharp ones. Needles
+	 * and other leaves finer than a pixel average away with distance; about 0.5 keeps their cover,
+	 * so far off they close into ragged tufts. The default is 0, which keeps the map's own alpha.
+	 */
+	readonly thicken?: number;
+	/**
+	 * A tiled picture of bark in color, with its height in alpha, which shows on the wood close to the
+	 * camera, where its color map has no more to give. The wood keeps its own color. The material lays
+	 * the picture by the place in the world, so it needs no texture coordinates.
+	 */
+	readonly bark?: Texture;
 	/** False draws a mesh without vertex colors. */
 	readonly vertexColors?: boolean;
 	/** The surface's roughness, which an occlusion map's green channel scales. */
 	readonly roughness?: number;
+	/**
+	 * The light that passes through the leaves from behind: its share of the light that meets them,
+	 * from 0 to 1, and its linear color. Left out, the leaves are solid and the material pays nothing
+	 * for it.
+	 */
+	readonly translucency?: {
+		readonly share: number;
+		readonly color: readonly [number, number, number];
+	};
 }
 
 /** The materials that sway in one wind field, and the frame step that keeps them current. */
@@ -644,13 +754,24 @@ export function createSway(
 			doubleSided: true,
 			...(settings.cutout &&
 				(settings.blended
-					? { alphaMode: 'blend' as const, depthWrite: false, forceSinglePass: true }
+					? {
+							alphaMode: 'blend' as const,
+							depthWrite: settings.blended === 'depth',
+							forceSinglePass: true,
+						}
 					: { alphaMode: 'mask' as const, alphaCutoff: 0.5 })),
+			...(settings.translucency && {
+				diffuseTransmission: settings.translucency.share,
+				diffuseTransmissionColor: settings.translucency.color,
+			}),
 			swayDistance,
+			// Only the blended leaves that write depth reach the WGSL's discard.
+			discards: settings.blended === 'depth',
 			textures: {
 				colorMap: settings.map ?? white,
 				normalMap: settings.normalMap ?? white,
 				ormMap: settings.ormMap ?? white,
+				barkMap: settings.bark ?? white,
 				wind: wind.field.texture,
 				airSettings,
 			},
@@ -666,41 +787,79 @@ export function createSway(
 				weightFromUv1: settings.weight === 'uv1' ? 1 : 0,
 				perSize: settings.perSize ? 1 : 0,
 				sizeBase: settings.sizeBase ?? 1,
-				cutout: settings.cutout ? 1 : 0,
+				cutout: settings.cutout ? (settings.blended === 'depth' ? 2 : 1) : 0,
 				normalMapOn: settings.normalMap ? 1 : 0,
 				ormMapOn: settings.ormMap ? 1 : 0,
-				spring: settings.spring ?? 0.45,
+				spring: settings.spring ?? SPRING,
+				thicken: settings.thicken ?? 0,
+				grain: settings.bark ? 1 : 0,
 				oneWind: 0,
 				oneWindX: 0,
 				oneWindZ: 0,
 			},
 		});
 	};
-	const made: ReturnType<typeof make>[] = [];
+	const made: { material: ReturnType<typeof make>; settings: SwayMaterialOptions }[] = [];
+	const pace: [number, number] = [0, 0];
 	/** The one wind of the lowest quality tier, read above the air that the ground slows. */
 	const air: [number, number, number] = [0, 0, 0];
 	return {
 		material(settings) {
 			const material = make(settings);
-			made.push(material);
+			made.push({ material, settings });
 			return material;
 		},
 		update() {
 			const one = ctx.quality.governor.lowest;
 			// The field's own wind stands at its full height too, so the plants lean as far in the tier.
 			if (one) wind.sample(0, FULL_HEIGHT, 0, air);
-			for (const material of made) {
+			for (const { material, settings } of made) {
 				material.setUniform('windLayer', wind.field.texture.layer);
 				material.setUniform('oneWind', one ? 1 : 0);
-				if (!one) continue;
-				material.setUniform('oneWindX', air[0]);
-				material.setUniform('oneWindZ', air[2]);
+				if (one) {
+					material.setUniform('oneWindX', air[0]);
+					material.setUniform('oneWindZ', air[2]);
+				}
+				// The far shadow maps keep their turns while the plants' shadows move by less than
+				// their texels, so the engine gets the most that a tip may move in a second now.
+				wind.field.pace(settings.spring ?? SPRING, DAMPING, pace);
+				const tips = tipSpeed(settings, pace);
+				if (settings.perSize) material.setSwaySpeed(0, tips / Math.abs(settings.sizeBase ?? 1));
+				else material.setSwaySpeed(tips);
 			}
 			// The base wind, the long gusts and a sent gust reach the plants through the settings. The
 			// texels go up when any of them changes, not once a frame.
 			if (writeAirSettings(wind.field.air, held)) airSettings.update(held);
 		},
 	};
+}
+
+/** A plant's own swing after a long gust, in hertz, unless its settings name one. */
+const SPRING = 0.45;
+/** The strongest wind that bends a plant further, in meters a second, as the shader has it. */
+const TOP_SPEED = 14;
+/** The share of the damping that would stop a plant's swing at once, as the shader has it. */
+const DAMPING = 0.2;
+/** The most that a plant's own slow sway changes its lean in a second, as a share of the lean. */
+const FLUTTER = 0.34;
+/** The most that a leaf's ripple moves it in a second, in shares of its reach. */
+const RIPPLE = 8.4;
+
+/**
+ * The most that a tip moves in a second, in meters, for a copy at its reference size, in air whose
+ * top speed and fastest change `pace` holds: the lean follows the air, the plant's own sway swings
+ * about that lean, and the leaves ripple about both.
+ */
+export function tipSpeed(
+	settings: Pick<SwayMaterialOptions, 'sway' | 'rustle'>,
+	pace: readonly [number, number],
+): number {
+	const speed = Math.min(pace[0], TOP_SPEED);
+	const change = pace[1];
+	return (
+		settings.sway * (change + FLUTTER * speed) +
+		(settings.rustle ?? 0) * (RIPPLE * speed + 1.05 * change)
+	);
 }
 
 /**
@@ -714,7 +873,7 @@ const AIR_SETTINGS_TEXELS = 5;
  * texture holds the numbers as 32-bit floats at most, so the check compares at that precision, or
  * a value that the texture rounds would look changed in every frame.
  */
-function writeTexel(v: readonly number[], out: Float32Array, k: number): boolean {
+function writeTexel(v: ArrayLike<number>, out: Float32Array, k: number): boolean {
 	let changed = false;
 	for (let c = 0; c < 4; c++) {
 		const n = Math.fround((v[c] ?? 0) as number);
@@ -726,13 +885,33 @@ function writeTexel(v: readonly number[], out: Float32Array, k: number): boolean
 	return changed;
 }
 
-/** Writes the field's settings into `out`, and answers whether any of them changed. */
+/**
+ * The steps, in seconds, that split the time at which a gust was sent. The texture's half floats
+ * hold both the whole steps and the rest of the wind add-on's times exactly, for hours.
+ */
+const SENT_STEP = 32;
+/** The swirl and the sent gust as the texture takes them, kept so that a frame allocates nothing. */
+const swirlTexel = new Float64Array(4);
+const sentTexel = new Float64Array(4);
+
+/**
+ * Writes the field's settings into `out`, and answers whether any of them changed. The sent gust's
+ * texel holds the time it was sent in whole steps, and the swirl's last number, which the field
+ * leaves free, holds the rest.
+ */
 function writeAirSettings(air: Wind['field']['air'], out: Float32Array): boolean {
 	// Each write runs, so a change to an early vector does not leave a later one behind.
 	const base = writeTexel(air.base, out, 0);
 	const gust = writeTexel(air.gust, out, 1);
-	const swirl = writeTexel(air.swirl, out, 2);
-	const sent = writeTexel(air.sent, out, 3);
+	for (let c = 0; c < 3; c++) {
+		swirlTexel[c] = air.swirl[c] ?? 0;
+		sentTexel[c] = air.sent[c] ?? 0;
+	}
+	const sentAt = air.sent[3] ?? 0;
+	sentTexel[3] = Math.round(sentAt / SENT_STEP) * SENT_STEP;
+	swirlTexel[3] = sentAt - (sentTexel[3] as number);
+	const swirl = writeTexel(swirlTexel, out, 2);
+	const sent = writeTexel(sentTexel, out, 3);
 	const surge = writeTexel(air.surge, out, 4);
 	return base || gust || swirl || sent || surge;
 }

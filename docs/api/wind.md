@@ -74,7 +74,7 @@ A `read` in each frame also takes the task's promise, which the engine makes. Un
 
 `setBase(speed, heading)` sets the steady wind in meters a second, and the heading it blows toward in radians. `gust(at, strength)` sends a gust from a ground place `[x, z]`, whose wave travels along the heading. `push(at, strength)` shoves the air about a place, as a body moving through it does; a negative strength turns the other way. `setSurges({ strength, every, hold, turn })` turns on [long gusts](#long-gusts). `setSurges(null)` turns them off.
 
-`sample(x, y, z, out)` gives the analytic air at a world place, from the add-on's WebAssembly module or the TypeScript form before the module loads, for a level or a test. `update()` places the box about the camera and sends the values. The [API reference](reference/wind.md#wind) lists every member with its type.
+`sample(x, y, z, out)` gives the analytic air at a world place, from the add-on's WebAssembly module or the TypeScript form before the module loads, for a level or a test. In the first minutes of a page, the browser makes a few small number objects for each call that passes changing fractions. `update()` places the box about the camera and sends the values. The [API reference](reference/wind.md#wind) lists every member with its type.
 
 The ring holds the three newest pushes, and each fades over three seconds. A page that pushes often therefore keeps a wake behind the body it moves. The newest gust has a slot of its own, so a page's pushes never push its gust out. A gust's wave travels for as long as its reach holds it.
 
@@ -135,6 +135,8 @@ In [hold mode](../guides/testing.md#hold-mode), the engine steps the sketch's up
 Beyond its box the field carries on. The box sets the detail, not the field's extent. So a plant past the box reads the air at its own place.
 
 The far field is the steady field: the base wind, the swirl and the field's own traveling gust, at the height that the grid samples at. The box's edge takes that field, so the grid and the far field meet there instead of stepping where a push reached the edge. A cell beside the edge carries advected air, which lags a push.
+
+`field.steadyAt(place, out)` gives a page the steady field at a ground place: `place` holds x, z and the time, and `out` takes the air's x and z. A page uses it to follow a surface that a shader moves by the steady field, as the water does.
 
 A page's pushes and its sent gust reach readers as [Costs and limits](#costs-and-limits) says.
 
@@ -544,6 +546,8 @@ const leaf = ctx.materials.shader({
 
 The first three vectors hold the air's steady settings. They hold the base wind's speed, heading, ground sink and seed, the gust's strength, radius, wave number and speed, and the swirl's shape. A material takes them once, and again after `setBase` or a change to the air. The fourth, `sent`, holds the gust that the page sent last: its place, its strength and the time it was sent. Give it to the material again after each `wind.gust` call. The fifth, `surge`, holds the long gusts: their strength, the time from one to the next, their hold and their turn. Give it to the material again after `setSurges`.
 
+Uniforms hold these numbers in full. A half-float texture rounds the time of a sent gust to a second or more after an hour. A reader that keeps the settings in such a texture should split that time in two. The grass and the water put a multiple of 32 s in `sent`, and the rest in the last number of `swirl`, which the field leaves free. Their shaders add the two.
+
 The pass keeps two states, so the texture is an array. `layer` names the first layer of the newest state, which `field.texture.layer` gives. Give it to the material once and again in each frame, through `setUniform`. That call takes one number and allocates nothing.
 
 A vertex offset reads the air at the vertex's own place and moves the vertex with it. The material's WGSL declares the field's texture and the uniforms above, then the two sampling blocks, then the offset:
@@ -577,11 +581,26 @@ fn vertexOffset(input: VertexInput) -> vec3f {
 }
 ```
 
+The offset is in the mesh's own space, and the air is in the world's. A plant that is turned or scaled must undo that, or it leans the wrong way. Multiply the offset by `object.normalMatrix` from the right: `return lean * object.normalMatrix;`. The example leaves it out because its cards are not turned.
+
 The box follows the camera, so update the material's `origin` values in each frame with the field's. `field.origin` holds the box's near corner across the ground.
 
 A vertex offset that reads the field orders the pass before every pass that draws the material. The shadows and the motion vectors therefore move with the plant.
 
 Trees and plants sway through such a material. The [forest demo](https://github.com/null3d-engine/null3d/tree/main/examples/forest) draws the bark of its trees made in code with one custom material, and their leaf cards with a standard material. The bark's vertex offset samples this field's block at each vertex, as the example above does. Its sway fades to nothing at the material's `swayDistance`. So a tree past it stands still, and its far shadow cascades keep their layers.
+
+Nearer plants sway, but by little between two frames. `field.pace(spring, damping, out)` writes the most that the air may do now at any place: its top speed, then how fast it may change in a second. `spring` and `damping` are those of the plant's own swing after a long gust, and a `spring` of 0 leaves the swing out. Turn the two numbers into the most that a tip moves in a second, and give that to the material in each frame. For the material above, whose tips lean by 0.08 meters for each meter a second of air:
+
+```ts
+const pace = [0, 0];
+onUpdate(() => {
+	wind.update();
+	wind.field.pace(0, 0, pace);
+	plants.setSwaySpeed(0, 0.08 * pace[1]);
+});
+```
+
+The far shadow cascades then draw in their turns, and more often only while a gust moves the shadows by a texel or more ([Update rates](../concepts/shadows.md#update-rates)).
 
 A tree loaded from a glTF file sways the same way: give its meshes such a material with `setMaterial`. The grass package, [`@null3d/grass`](grass.md), reads the field for its blades. Its `swayDistanceFor(preset)` gives each quality preset's sway distance.
 

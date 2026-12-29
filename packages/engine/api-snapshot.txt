@@ -12,6 +12,7 @@
 //   @null3d/engine/cache
 //   @null3d/engine/cards-planner
 //   @null3d/engine/early-core
+//   @null3d/engine/ground
 //   @null3d/engine/levels-planner
 //   @null3d/engine/light-map-placement
 //   @null3d/engine/light-map-stats
@@ -121,6 +122,7 @@ declare class Assets {
 	preload(urls: readonly (URL | string)[]): Promise<void>;
 	registerGltfExtension(handler: GltfExtensionHandler): () => void;
 	skyEnvironment(): Promise<Environment>;
+	starMapFromData(stars: Float32Array | Float64Array | readonly number[], options?: StarMapOptions): Promise<StarMap>;
 }
 export type { Assets };
 
@@ -146,6 +148,8 @@ export interface AtmosphereOptions {
 	ozone?: number;
 	rayleigh?: number;
 	showSunDisc?: boolean;
+	starMap?: StarMap;
+	starTurn?: readonly [number, number, number, number];
 	stars?: number;
 	sunIntensity?: number;
 	sunPosition?: readonly [number, number, number];
@@ -180,6 +184,8 @@ export interface BakeProbesOptions {
 	distance?: number;
 	environment?: Environment | null;
 	environmentOptions?: EnvironmentOptions;
+	layers?: number;
+	liveBounce?: boolean;
 	samples?: number;
 	spacing?: number | readonly [number, number, number];
 }
@@ -345,6 +351,14 @@ export interface CloudLayers {
 	wind?: number;
 	windDirection?: number;
 	windOffset?: number;
+}
+
+export interface CloudShadowOptions {
+	clouds?: CloudLayers;
+	distance?: number;
+	height?: number;
+	intensity?: number;
+	time?: number;
 }
 
 export type ColorInput = number | readonly [number, number, number] | string;
@@ -528,6 +542,7 @@ export interface DirectionalLightOptions extends LightOptions {
 }
 
 export interface DirectionalShadowOptions {
+	angularSize?: number;
 	bias?: number;
 	cascades?: number;
 	contactDistance?: number;
@@ -629,6 +644,7 @@ export interface EngineCapabilities {
 	sceneColorRounding: 'nearest' | 'toward-zero' | null;
 	threaded: boolean;
 	tier: Tier;
+	vertexTextures: boolean;
 }
 
 export type EngineDebugView = (typeof ENGINE_DEBUG_VIEWS)[number];
@@ -1479,9 +1495,10 @@ export interface LightOptions extends NodeOptions {
 export type LightPath = 'custom' | 'directLights' | 'emissive' | 'environment' | 'lightMap' | 'probeGrid' | 'reflectionProbe' | 'transmission' | 'unlit';
 
 export declare class LightProbeGridData {
-	constructor(origin: Float32Array, spacing: Float32Array, counts: [number, number, number], coefficients: Float32Array, validity: Float32Array, skyVisibility: Float32Array);
+	constructor(origin: Float32Array, spacing: Float32Array, counts: [number, number, number], coefficients: Float32Array, validity: Float32Array, skyVisibility: Float32Array, liveBounce?: boolean);
 	readonly coefficients: Float32Array;
 	readonly counts: [number, number, number];
+	readonly liveBounce: boolean;
 	readonly origin: Float32Array;
 	readonly skyVisibility: Float32Array;
 	readonly spacing: Float32Array;
@@ -1647,6 +1664,11 @@ export interface LoadTextureOptions extends TextureOptions {
 	premultipliedAlpha?: boolean;
 }
 
+export interface LocalExposureSettings {
+	highlights?: number;
+	shadows?: number;
+}
+
 export interface LookAtOptions {
 	forward?: Vec3Like;
 	joints: readonly string[] | string;
@@ -1697,6 +1719,7 @@ declare class Material<Values extends MaterialOptions = MaterialOptions> {
 	protected readonly oneCall: string;
 	set(options: Values): void;
 	setMaps(changes: MapChanges): void;
+	setSwaySpeed(flat: number, perScale?: number): void;
 	setUniform<Name extends keyof Values & string>(name: Name, value: NonNullable<Values[Name]>): void;
 }
 export type { Material };
@@ -1712,6 +1735,7 @@ export interface MaterialFeatures {
 	doubleSided?: boolean;
 	fog?: boolean;
 	forceSinglePass?: boolean;
+	shadowSide?: ShadowSide;
 	toneMapped?: boolean;
 	vertexColors?: boolean;
 	wireframe?: boolean;
@@ -1835,6 +1859,11 @@ export interface MorphTargets {
 	normals?: readonly (Float32Array | readonly number[])[];
 	positions?: readonly (Float32Array | readonly number[])[];
 	tangents?: readonly (Float32Array | readonly number[])[];
+}
+
+export interface MotionBlurSettings {
+	maxBlur?: number;
+	shutter?: number;
 }
 
 export interface NodeOptions {
@@ -2244,6 +2273,7 @@ export interface PointerLockOptions {
 declare class Post implements ViewHolder {
 	addEffect<const Wgsl extends CompiledWgsl | string>(options: EffectOptions<Wgsl>): Effect<UniformValues<Wgsl>>;
 	addFeatureEffect<const Wgsl extends CompiledWgsl | string>(description: FeatureDescription, options: FeatureEffectOptions<Wgsl>): Promise<FeatureEffect<UniformValues<Wgsl>>>;
+	cut(): void;
 	dropViews(): void;
 	removeEffect<Values>(effect: Effect<Values>): void;
 	set(settings: PostSettings): void;
@@ -2259,8 +2289,10 @@ export interface PostSettings {
 	ev100?: false | number;
 	exposure?: number;
 	grading?: GradingSettings | false;
+	localExposure?: LocalExposureSettings | false;
 	lut?: Lut | false;
 	lutIntensity?: number;
+	motionBlur?: MotionBlurSettings | false;
 	outline?: OutlineSettings | false;
 	sharpen?: false | number;
 	ssr?: SsrSettings | false;
@@ -2490,6 +2522,7 @@ export interface QualitySettings {
 	minRenderScale: number;
 	momentTransparency: boolean;
 	morphTargets: number;
+	motionBlurSamples: 0 | 10 | 16 | 24 | 6;
 	parallax: boolean;
 	physicalSky: boolean;
 	pointLightShadows: boolean;
@@ -2502,6 +2535,7 @@ export interface QualitySettings {
 	shadowTileSize: number;
 	shadowTiles: number;
 	softParticles: boolean;
+	softShadowSamples: 0 | 16 | 24 | 32;
 	softwareOcclusion: boolean;
 	ssrScale: 0 | 0.25 | 0.5;
 	ssrSteps: 16 | 24 | 32 | 48 | 64;
@@ -2665,6 +2699,7 @@ export interface RoomReading {
 }
 
 declare class Scene implements ViewHolder {
+	get activeCamera(): Camera | undefined;
 	addComputeInstances<const Wgsl extends CompiledWgsl | string = CompiledWgsl | string>(description: FeatureDescription, options: ComputeInstancesOptions<Wgsl>): Promise<ComputeInstances<Wgsl>>;
 	addFeatureDraw<const Wgsl extends CompiledWgsl | string>(description: FeatureDescription, options: FeatureDrawOptions<Wgsl>): Promise<FeatureDraw<Wgsl>>;
 	addFeatureInstances<const Wgsl extends CompiledWgsl | string>(description: FeatureDescription, options: FeatureInstancesOptions<Wgsl>): Promise<FeatureInstances<Wgsl>>;
@@ -2707,6 +2742,7 @@ declare class Scene implements ViewHolder {
 	raycastBatch(rays: ArrayLike<number>, options: RaycastOptions | undefined, out: RaycastBatchHits): number;
 	setActiveCamera(camera: Camera): void;
 	setBackground(background: BackgroundSource | ColorInput, options?: BackgroundOptions): void;
+	setCloudShadows(options: CloudShadowOptions | null): void;
 	setDecalLayers(mask: number): void;
 	setEnvironment(environment: Environment | null, options?: EnvironmentOptions): void;
 	setFog(fog: FogOptions | null): void;
@@ -2773,6 +2809,7 @@ export type ShaderFeature = (typeof SHADER_FEATURES)[number];
 
 export interface ShaderOptions<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> extends StandardBaseOptions {
 	castsStill?: boolean;
+	discards?: boolean;
 	sceneInputs?: readonly SceneInput[];
 	swayDistance?: number;
 	textures?: NoInfer<TextureValues<Wgsl>>;
@@ -2791,6 +2828,8 @@ export interface ShadowCatcherOptions extends ShadowCatcherValues, MaterialName 
 
 export interface ShadowCatcherValues extends MaterialOptions {
 }
+
+export type ShadowSide = 'auto' | 'both';
 
 export interface ShapeLevels {
 	levels?: LevelsOption;
@@ -3057,6 +3096,7 @@ export interface StandardOptions extends StandardBaseOptions, StandardMaps {
 export interface StandardValues extends MaterialOptions {
 	anisotropy?: number;
 	anisotropyRotation?: number;
+	aoMapDirectIntensity?: number;
 	aoMapIntensity?: number;
 	attenuationColor?: ColorInput;
 	attenuationDistance?: number;
@@ -3096,6 +3136,23 @@ export interface StandardValues extends MaterialOptions {
 	thickness?: number;
 	transmission?: number;
 	uvTransform?: UvTransform;
+}
+
+export interface StarGlow {
+	data: ArrayLike<number>;
+	height: number;
+	width: number;
+}
+
+declare class StarMap {
+	get bytes(): number;
+	readonly count: number;
+	destroy(): void;
+}
+export type { StarMap };
+
+export interface StarMapOptions {
+	glow?: StarGlow;
 }
 
 export interface StartupProgress {
@@ -3191,6 +3248,7 @@ export interface TextureData extends TextureOptions {
 	flipY?: boolean;
 	format?: TextureFormat;
 	height: number;
+	remake?: () => TextureDataArray;
 	sourceFormat?: TextureSourceFormat;
 	width: number;
 }
@@ -3300,6 +3358,7 @@ export interface TimeOfDay {
 export interface TimeOfDayAtmosphere {
 	moonIntensity: number;
 	moonPosition: [number, number, number];
+	starTurn: [number, number, number, number];
 	stars: number;
 	sunIntensity: number;
 	sunPosition: [number, number, number];
@@ -3309,6 +3368,9 @@ export interface TimeOfDayOptions {
 	heading?: number;
 	model?: 'analytic' | 'physical';
 	noonElevation?: number;
+	noonSide?: 'north' | 'south';
+	starLatitude?: number;
+	sunRightAscension?: number;
 }
 
 export type TimeOfDayPreset = 'afternoon' | 'blueHour' | 'goldenHour' | 'night';
@@ -3447,7 +3509,7 @@ export interface VignetteSettings {
 	size?: number;
 }
 
-export type WarningCode = 'W1440' | 'W1441' | 'W1442' | 'W1443' | 'W1444' | 'W1445' | 'W1446' | 'W1447';
+export type WarningCode = 'W1440' | 'W1441' | 'W1442' | 'W1443' | 'W1444' | 'W1445' | 'W1446' | 'W1447' | 'W1450';
 
 export interface WasmFile {
 	name: string;
@@ -3690,6 +3752,68 @@ export function rankPoints(points: Float32Array | Float64Array, count: number): 
 // Entry point @null3d/engine/early-core
 
 // A module with no exports.
+
+// Entry point @null3d/engine/ground
+
+export interface GroundLayer {
+	readonly normalStrength?: number;
+	readonly roughness?: number;
+	readonly tile?: number;
+}
+
+export interface GroundMaps {
+	readonly color: Texture;
+	readonly surface?: Texture;
+}
+
+export interface GroundPicture {
+	destroy(): void;
+	readonly layers: readonly GroundLayer[];
+	readonly maps: GroundMaps;
+	readonly textures: {
+		readonly groundHeights: Texture;
+		readonly groundTints: Texture;
+	};
+	readonly uniforms: {
+		readonly groundArea: readonly [number, number, number, number];
+		readonly groundBase: number;
+	};
+}
+
+export interface GroundPictureOptions extends GroundSource {
+	readonly center?: readonly [x: number, z: number];
+	readonly resolution?: number;
+	readonly size: number;
+}
+
+export interface GroundSource {
+	readonly height: (x: number, z: number) => number;
+	readonly layers: readonly GroundLayer[];
+	readonly maps: GroundMaps;
+	readonly tint?: (x: number, z: number, out: number[]) => void;
+	readonly weights?: (x: number, z: number, out: number[]) => void;
+	readonly wetness?: (x: number, z: number) => number;
+}
+
+export interface GroundedMaterialOptions {
+	readonly color?: ColorInput;
+	readonly edge?: number;
+	readonly ground: GroundPicture;
+	readonly height?: number;
+	readonly heightFrom?: 'alpha' | 'brightness';
+	readonly map?: Texture;
+	readonly metalness?: number;
+	readonly normalMap?: Texture;
+	readonly normalScale?: number;
+	readonly repeat?: number;
+	readonly roughness?: number;
+	readonly shadowSide?: ShadowSide;
+	readonly surfaceMap?: Texture;
+	readonly vertexColors?: boolean;
+}
+
+export declare function groundPicture({ textures }: Pick<SketchContext, 'textures'>, options: GroundPictureOptions): GroundPicture;
+export declare function groundedMaterial({ materials }: Pick<SketchContext, 'materials'>, options: GroundedMaterialOptions): Material;
 
 // Entry point @null3d/engine/levels-planner
 
@@ -4501,12 +4625,12 @@ declare const ERROR_FIXES: {
 	E1439: string;
 	E1448: string;
 	E1449: string;
+	E1451: string;
 	E1501: string;
 	E1502: string;
 	E1503: string;
 	E1504: string;
 	E1505: string;
-	E1506: string;
 };
 
 type Field<Text extends string> = Trim<Text> extends '' ? unknown : Trim<Text> extends `${infer Name}:${infer Type}` ? Squeeze<Type> extends keyof Spellings ? {
@@ -4552,6 +4676,7 @@ declare const SHADER_FEATURES: readonly [
 	"bump",
 	"cards",
 	"cloud_layers",
+	"cloud_shadow",
 	"clouds",
 	"cluster_levels",
 	"coat_sheen",
@@ -4567,11 +4692,14 @@ declare const SHADER_FEATURES: readonly [
 	"hash",
 	"instance_index",
 	"lines",
+	"local_exposure",
 	"lod_fade",
 	"moment",
 	"morph",
 	"motion",
+	"motion_blur",
 	"occlusion",
+	"parallax",
 	"particles",
 	"physical_sky",
 	"picking",
@@ -4580,6 +4708,7 @@ declare const SHADER_FEATURES: readonly [
 	"skinning",
 	"sky",
 	"sprites",
+	"star_map",
 	"subsurface",
 	"taa",
 	"texcoords",

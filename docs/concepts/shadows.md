@@ -25,7 +25,7 @@ flowchart LR
 
 </details>
 
-An [instance batch](instances.md) takes the same two options in `scene.createInstances`, and the setters `setCastShadows` and `setReceiveShadows`. They hold for every row. Each cascade and each light's tile culls the rows one by one, as the camera's view does. A dynamic batch that casts counts as a moving caster: a far cascade that its rows touch draws in every frame while `followMovingCasters` is on.
+An [instance batch](instances.md) takes the same two options in `scene.createInstances`, and the setters `setCastShadows` and `setReceiveShadows`. They hold for every row. Each cascade and each light's tile culls the rows one by one, as the camera's view does. A far cascade follows the rows of a dynamic batch as it follows dynamic objects ([Update rates](#update-rates)).
 
 Sprite, point and line batches cast and receive no shadows.
 
@@ -169,11 +169,15 @@ Each cascade's box starts at the band of the cascade before it, so it holds the 
 
 The nearest cascade draws in every frame. The far cascades draw once every few frames, in turn, and keep their layers of the shadow map in between. Each frame then draws fewer casters. In S4 on a MacBook Pro, with far cascades every 2nd frame, that saves 0.19 ms of GPU time per frame.
 
-A kept layer shows each caster where it stood when the layer drew. So on every preset, a far cascade draws in every frame while a moving caster touches its box. A moving caster is a dynamic object, or an object under a dynamic one. Its shadow then follows it in every frame.
+A kept layer shows each caster where it stood when the layer drew. So on every preset, a far cascade draws before its turn once a caster in its box may have moved by more than one texel since the cascade last drew. One texel is the least move that the map can show, so no shadow trails its caster by more. The rule is the same for all that moves:
 
-The cascade draws once more after the caster leaves, so no old shadow stays behind.
+- A dynamic object, an object under a dynamic one, or a row of a dynamic batch counts by the way that it moved and turned. A car needs a draw in every frame or two. A person who walks far away can often wait for the cascade's turn.
+- A plant that sways counts by the most that its material says it moves in a second. A calm wind costs nothing extra, and a strong gust or a low frame rate makes the cascade draw more often. The [grass](../api/grass.md) and [cloth](../api/cloth.md) add-ons give their speed by themselves. A material of your own with a vertex offset calls [`setSwaySpeed`](../shaders/surface-functions.md#vertex-offsets). If it gives no speed, the cascades that it touches draw in every frame.
+- A dynamic character with a skeleton or morph targets counts by the way that it moved, and as if a limb moved by 3 m/s against its body. The engine does not measure the limbs. A limb that moves faster may leave its shadow behind by more than a texel until the cascade's turn.
+- A caster that appears or disappears makes the cascade draw at once.
+- A caster no more than about four texels wide in a cascade does not count. Its shadow there is a faint spot, which moves on at the cascade's next turn.
 
-Far cascades that hold only still casters keep their turns. A town whose cars drive through every cascade, as in S4, draws every cascade in every frame, as three.js's cascaded shadows always do. A character near the camera keeps the far cascades' saving.
+Far cascades that hold only still or slow casters keep their turns. A town whose cars drive through every cascade, as in S4, draws its far cascades in most frames. A character near the camera keeps the far cascades' saving.
 
 A camera high above a scene can see nothing near enough for the nearest cascade. S4's camera flies 42 m up, and Low's nearest cascade ends 38 m from the camera. So every shadow on screen comes from the far cascade. That is why far cascades follow moving casters on Low too.
 
@@ -186,6 +190,8 @@ A static object that a setter moves does not make its cascade draw. Its far shad
 The `farCascadeInterval` quality setting sets the frames between two draws of a far cascade, from 1 to 8. Low uses 4, Medium 3, and High and Ultra 2. A value of 1 draws every cascade in every frame. It changes during play: `quality.set({ farCascadeInterval: 1 })` draws every cascade in every frame, for static objects that move often far away.
 
 A cascade that waits keeps the box it drew with. When the camera moves or turns, its view can leave that box. Then the cascade draws at once, out of its turn, so no surface is left without a cascade. This happens after a camera cut, such as a respawn or a switch to another camera, and after a quick turn.
+
+A light that turns moves every shadow. A far cascade keeps its turns while the light turns slowly, and draws at once when the turn would move a shadow by a texel.
 
 A camera that moves smoothly, as S4's does, keeps the far cascades to their turns: the boxes hold its view until their next turns.
 
@@ -205,6 +211,35 @@ Each read weights the texels by where the point falls between them, so an edge m
 
 More texels per meter remove them. For the directional light, use a shorter `distance`, a larger `mapSize` or another cascade. For spot and point lights, use a larger `shadowTileSize`.
 
+## Soft edges that follow the distance
+
+Outdoors, a post's shadow is sharp at its foot and blurred at its top. The sun is a disc in the sky, so an edge blurs more as the gap between the caster and the surface grows. Give the light an `angularSize` to draw its shadows this way:
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(({ scene }) => {
+  scene.createDirectionalLight({ direction: [-1, -0.8, -0.4], intensity: 3, castShadows: true,
+    shadow: { angularSize: 0.0093 } });
+});
+```
+
+`angularSize` is the angle across the light's disc in radians, from 0 to 0.2. The real sun is 0.0093. A larger value gives the wider edges of a hazy sky. Set it for a low sun too: with hard edges, a long shadow's edge on a slope can break into comb teeth, and 0.0093 smooths them. 0.02 is the largest size that looks clean. Above it, the widest edges can show ripples. The default, 0, keeps the fixed [filter](#filtering).
+
+The width of an edge is a length in the world: the gap to the caster times the angle. It stays the same in every cascade. It stops growing at a gap of 100 m or a width of 1 m, whichever comes first. An edge never gets narrower than the blur that hides the map's texels, about 2 texels of the cascade on each side.
+
+A shadow map holds one depth for each texel. So a low thing inside the wide edge of a high thing's shadow, such as a curb below a roof's edge, can show faint light in its own shade. Sizes above 0.02 show it most.
+
+The `softShadowSamples` quality setting gives the number of samples that blend each edge: 0 on Low, 16 on Medium, 24 on High and 32 on Ultra. At 0, the light uses the fixed filter. More samples keep more detail in wide edges and cost more GPU time.
+
+The shader code of soft edges downloads the first time a light asks for them. The first frame waits for it when you set `angularSize` as you create the light. When you set it later, the shadows keep hard edges for a moment while the engine builds the materials' shaders in the background. On WebGL2 without `KHR_parallel_shader_compile`, as in Chrome on some Android phones, the shaders build one before each frame, and the materials in view change first. A scene without an `angularSize` downloads none of it.
+
+The light's [hero shadow](#a-hero-shadow) softens in the same way. Spot and point lights keep the fixed filter.
+
+## Shadows of the clouds
+
+The clouds of the sky can shade the scene as they pass, with `scene.setCloudShadows()`. They do not go through the cascades. They reach kilometers, and they fall on everything the sun lights, also where `receiveShadows` is off. [Sky, fog and environment light](../api/environment.md#shadows-of-the-clouds) lists the options.
+
 ## Bias
 
 A surface that casts and receives shadows can shadow itself in stripes, which is called shadow acne. It comes from the finite size of the map's texels. Both biases move the surface before its test, in world units:
@@ -214,7 +249,9 @@ A surface that casts and receives shadows can shadow itself in stripes, which is
 
 A surface that faces the light takes little of either. A surface at a steep angle takes more, because its depth changes faster across each texel. The casters draw only the faces that point away from the light. A closed mesh's lit faces then compare with its far side, which keeps acne off most surfaces.
 
-A caster that draws both faces, such as a plane with a double-sided material, is the likeliest to show acne.
+A caster that draws both faces, such as a plane with a double-sided material, is the likeliest to show acne. [`shadowSide: 'both'`](#ground-that-casts-shadows) removes it.
+
+Two sheets back to back in one plane, one facing each way, shade each other. The side in the sun then turns dark or striped. Use one sheet with `doubleSided: true` and `shadowSide: 'both'`, or give the wall a real thickness.
 
 A bias in world units keeps its size in every cascade. So where a shadow meets its caster does not change where one cascade gives way to the next. One texel of the surface's cascade caps each bias, as a fine map needs less. With the defaults, the cap acts only where a texel covers less than 0.02 world units, 2 cm in a scene in meters.
 
@@ -237,6 +274,64 @@ So where a mesh's triangle faces away from the light, the biases do not apply. T
 A material with `doubleSided` casts both faces, so its map holds the face of the mesh that meets the light first. Its surfaces keep the biases on both sides.
 
 In far cascades, the engine raises `bias` to a floor set by the map's depth precision, so a smaller setting has no effect there.
+
+### A bright line under an object
+
+With a lamp behind an object, a thin bright line can run where the object meets the ground. The map holds the faces that point away from the lamp, and they end exactly at that line. The bias then lets the lamp's light in under them.
+
+Give the object's material `shadowSide: 'both'`. The faces toward the lamp then cast too, and their shadow covers the line. Sinking the object deeper into the ground does not help. [`groundedMaterial`](../api/ground.md) casts both faces by default.
+
+Casting both faces adds no draws and no vertices. Each shadow map fills the pixels of the near faces as well as the far ones. So keep `'auto'` for objects that no lamp lights from behind.
+
+Both faces can also give a saw-tooth edge between light and shade. A normal map, or smooth normals on a coarse mesh, can light a triangle that faces away from the light. That triangle then lies in its own shadow. With a normal map, a finer mesh alone does not help. Keep `'auto'` for such an object, or let its light fade out before that edge with [`s.faceShade`](../shaders/surface-functions.md#shadows). `groundedMaterial` sets that fade.
+
+The fade suits smooth, even shapes. A sculpted stone of few triangles, with hollows in its shape, can still show large dark triangles on its lit side. Give it `'auto'`. The fade also darkens a flat top in a very low sun.
+
+With `'auto'`, light can still leak in under a stone whose foot leans out over the ground. A second, hidden caster closes that gap. Add a copy of the mesh at about 94% of its size, inside the stone, with `castShadows: true` and a material with `shadowSide: 'both'`. Put the copy on a layer that the light has and the camera does not ([render layers](render-layers.md)). It darkens the ground up to the foot, and it lies under the skin, so it puts no dark triangles on the lit side. It adds its triangles to each shadow map that draws it.
+
+### Ground that casts shadows
+
+By default, a material casts the faces that point away from the light, or both faces when it has `doubleSided`. That suits closed objects. A ground is an open sheet, and neither choice suits it:
+
+- A `doubleSided` ground casts its own lit top. It shows dark stripes across its lit surface, at any height of the sun.
+- A single-sided ground does not cast its sunny slopes. When the sun is low, lit triangles show inside the shadow of a hill. A cellar or a cave under the ground is lit at any height of the sun.
+
+Give the material of such a ground `shadowSide: 'both'`. Both of its faces then cast, a little farther from the light than they are:
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(({ scene, geometry, materials }) => {
+  scene.createMesh({
+    mesh: geometry.plane({ width: 200, height: 200, widthSegments: 100, heightSegments: 100 }),
+    material: materials.standard({ color: '#7d8a5a', shadowSide: 'both' }),
+    rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2],
+    castShadows: true,
+    receiveShadows: true,
+  });
+});
+```
+
+Terrain from [`createTerrain`](../api/terrain.md) does this already. It also closes its border for the shadow maps, so a low sun does not shine in under a hill at the edge. If your own ground ends in a hill, add a wall that casts under that edge.
+
+A ground from a glTF file needs a copy of its material with the option:
+
+```ts
+import { defineSketch, type Mesh } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets, materials }) => {
+  const level = await assets.loadGltf('/models/level.glb');
+  const copy = scene.instantiate(level, { castShadows: true, receiveShadows: true });
+  const ground = copy.find('ground') as Mesh;
+  const file = level.materialValues.find((entry) => entry.name === 'ground');
+  if (file && !file.unlit)
+    ground.setMaterial(materials.standard({ ...file.values, ...file.maps, shadowSide: 'both' }));
+});
+```
+
+The copied values leave out what depends on the part. If the ground's mesh has no normals, add `flatShading: true`, and if it has vertex colors, add `vertexColors: true`. [The materials of a model](../api/assets.md#the-materials-of-a-model) lists the rest.
+
+Two limits remain. A thin gray line can show along a sharp fold between two large triangles. Add `doubleSided: true` beside the option to remove almost all of it. And where a triangle leans away from the sun but its smooth normals still face it, the triangle shades itself and looks dark. Use a finer mesh or height field there.
 
 <details>
 <summary>Technical details: depth precision and the bias floor</summary>

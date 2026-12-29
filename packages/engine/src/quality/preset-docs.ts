@@ -92,6 +92,11 @@ export const SETTING_DOCS: {
 		page: 'concepts/shadows.md#filtering',
 		print: (value) => `${value} x ${value} texels`,
 	},
+	softShadowSamples: {
+		label: 'Soft shadow samples',
+		page: 'concepts/shadows.md#soft-edges-that-follow-the-distance',
+		print: (value) => (value === 0 ? 'off' : String(value)),
+	},
 	farCascadeInterval: {
 		label: 'Far cascade updates',
 		page: 'concepts/shadows.md#update-rates',
@@ -158,6 +163,11 @@ export const SETTING_DOCS: {
 		label: 'Depth of field',
 		page: 'concepts/post-processing.md#where-depth-of-field-draws',
 		print: (value) => (Number(value) > 0 ? `${value} taps at half resolution` : 'off'),
+	},
+	motionBlurSamples: {
+		label: 'Motion blur',
+		page: 'concepts/post-processing.md#where-motion-blur-draws',
+		print: (value) => (Number(value) > 0 ? `${value} taps` : 'off'),
 	},
 	subsurfaceSamples: {
 		label: 'Subsurface blur of skin',

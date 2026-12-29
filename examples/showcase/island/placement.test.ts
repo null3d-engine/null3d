@@ -5,8 +5,9 @@
 // two parasol canvases may overlap, and every prop's ground contacts must lie over the surface that
 // carries it.
 import { describe, expect, it } from 'bun:test';
+import { CHAIR_HALF, ROUND_TABLE, SQUARE_TABLE } from './cafe';
 import { FOUNTAIN_WATER, inWorld } from './ground';
-import { hypot, quayWallZ } from './island';
+import { BAY, hypot, MOLES, quayWallZ } from './island';
 import {
 	type Build,
 	bareTable,
@@ -18,6 +19,7 @@ import {
 	planter,
 	streetLamp,
 } from './kit';
+import { packTurf, TURF_BRIGHTEST, TURF_CORNER, TURF_ERRORS, TURF_SCALE, turf } from './lawn';
 import {
 	fillSpots,
 	groundHeight,
@@ -30,18 +32,27 @@ import {
 	shrubSpots,
 	treeSpots,
 } from './plan';
-import { LOUNGER_OFFSETS, loungerStands } from './props';
+import {
+	LOUNGER_OFFSETS,
+	loungerStands,
+	PARASOL_LEAN,
+	type PropModel,
+	parasolModels,
+	parasolStands,
+} from './props';
 import { STREET } from './routes';
 import {
-	BREAKWATER_CAUSEWAY,
+	coastRocks,
 	HARBOUR_STAIR,
 	HULL_HALF,
 	HULL_WATER,
 	hullDepth,
 	mooringSpots,
+	nearTrunk,
 	parasolClubs,
 	parkLawns,
 	parkPlans,
+	squareCafes,
 	squareFloor,
 	squareHarbourPath,
 	squarePavingHeight,
@@ -115,10 +126,15 @@ function lineGap(line: readonly { x: number; z: number }[], x: number, z: number
 	return least;
 }
 
+const LAWNS = parkLawns();
+/** The height that a park's lawn is drawn at. */
+const lawnGround = (plan: { x: number; z: number }, x: number, z: number): number =>
+	LAWNS.find((lawn) => lawn.x === plan.x && lawn.z === plan.z)?.height(x, z) ?? Number.NaN;
+
 /**
  * The height of the surface that a park draws at a place, from the lifts that its meshes use over
- * the ground that they cross: the lawn's and the apron's lift, and the gravel's on the walk and the
- * branch. Off the apron it is the open ground.
+ * the ground that they cross: the lawn's own height, the apron's lift, and the gravel's on the walk
+ * and the branch. Off the apron it is the open ground.
  */
 function parkGround(plan: ReturnType<typeof parkPlans>[number], x: number, z: number): number {
 	const [dx, dz] = [x - plan.x, z - plan.z];
@@ -126,9 +142,9 @@ function parkGround(plan: ReturnType<typeof parkPlans>[number], x: number, z: nu
 	const d = hypot(dx, dz);
 	const ground = groundHeight(x, z);
 	let height = -Infinity;
-	if (lineGap(plan.walk, x, z) <= 1.5) height = Math.max(height, ground + 0.02 + 0.33);
-	if (lineGap(plan.branch, x, z) <= 1.2) height = Math.max(height, ground + 0.02 + 0.34);
-	if (d <= edge) height = Math.max(height, ground + 0.02 + 0.3);
+	if (lineGap(plan.walk, x, z) <= 1.5) height = Math.max(height, ground + 0.02 + 0.318);
+	if (lineGap(plan.branch, x, z) <= 1.2) height = Math.max(height, ground + 0.02 + 0.326);
+	if (d <= edge) height = Math.max(height, lawnGround(plan, x, z));
 	else if (d <= edge + 3) height = Math.max(height, ground + 0.02 + 0.26);
 	return height > -Infinity ? height : ground;
 }
@@ -276,8 +292,8 @@ describe('the island props stand on their surfaces', () => {
 	});
 
 	it('keeps the square cafe tables apart', () => {
-		const { covered, open } = squarePropPlaces();
-		const places = [...covered, ...open];
+		const { covered, open, clothed } = squarePropPlaces();
+		const places = [...covered, ...open, ...clothed];
 		const offenders: string[] = [];
 		for (let i = 0; i < places.length; i++)
 			for (let j = i + 1; j < places.length; j++) {
@@ -291,9 +307,45 @@ describe('the island props stand on their surfaces', () => {
 		expect(offenders).toEqual([]);
 	});
 
+	it('sets every cafe chair at its table, clear of its neighbors', () => {
+		type Box = { x: number; z: number; yaw: number; half: readonly [number, number] };
+		// Two turned boxes are apart when their spans along one of their own sides are apart.
+		const apart = (a: Box, b: Box): boolean =>
+			[a.yaw, a.yaw + Math.PI / 2, b.yaw, b.yaw + Math.PI / 2].some((yaw) => {
+				const [ax, az] = [Math.sin(yaw), Math.cos(yaw)];
+				const reach = ({ yaw: turn, half }: Box) =>
+					half[0] * Math.abs(Math.cos(turn) * ax - Math.sin(turn) * az) +
+					half[1] * Math.abs(Math.sin(turn) * ax + Math.cos(turn) * az);
+				return Math.abs((a.x - b.x) * ax + (a.z - b.z) * az) > reach(a) + reach(b);
+			});
+		const chairs: (Box & { set: number })[] = [];
+		const offenders: string[] = [];
+		squareCafes().forEach((set, k) => {
+			const side = set.round ? ROUND_TABLE : SQUARE_TABLE;
+			for (const { x, z, yaw } of set.chairs) {
+				const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+				chairs.push({ x, z, yaw, half: CHAIR_HALF, set: k });
+				// The back takes the rear of the chair. A seat may slide under the table, but a back may not.
+				const back: Box = { x: x - sin * 0.2, z: z - cos * 0.2, yaw, half: [CHAIR_HALF[0], 0.1] };
+				if (!apart(back, { ...set.table, half: [side, side] }))
+					offenders.push(`the back of a chair in table ${k}`);
+				// Its front points at the table.
+				const [dx, dz] = [set.table.x - x, set.table.z - z];
+				if ((dx * sin + dz * cos) / hypot(dx, dz) < 0.8)
+					offenders.push(`a chair turned from table ${k}`);
+			}
+		});
+		expect(chairs.length).toBeGreaterThan(0);
+		chairs.forEach((a, i) => {
+			for (const b of chairs.slice(i + 1))
+				if (!apart(a, b)) offenders.push(`chairs of tables ${a.set} and ${b.set}`);
+		});
+		expect(offenders).toEqual([]);
+	});
+
 	it('stands the square tables and pots on its paving', () => {
 		const floor = squareFloor();
-		const { covered, open, pots } = squarePropPlaces();
+		const { covered, open, clothed, pots } = squarePropPlaces();
 		const tableReach = footprintReach(groundFootprint(bareTable()));
 		const potReach = footprintReach(groundFootprint(planter()));
 		const offenders: string[] = [];
@@ -310,7 +362,7 @@ describe('the island props stand on their surfaces', () => {
 				}
 			return high - low;
 		};
-		for (const [x, z] of [...covered, ...open]) {
+		for (const [x, z] of [...covered, ...open, ...clothed]) {
 			// Each table's ground contacts are on the piazza's level floor, and its base meets the paving.
 			if (!inside(tableReach, x, z)) offenders.push(`table ${x.toFixed(1)},${z.toFixed(1)}`);
 			if (spread(tableReach, x, z) > 0.07)
@@ -335,6 +387,82 @@ describe('the island props stand on their surfaces', () => {
 		const offenders = stands
 			.filter((stand) => Math.abs(stand.y - groundHeight(stand.x, stand.z)) > 0.01)
 			.map((stand) => `${stand.x.toFixed(1)},${stand.z.toFixed(1)}`);
+		expect(offenders).toEqual([]);
+	});
+
+	it('grows no tree out of a boulder of the coast', () => {
+		const rooted = nearTrunk();
+		const grown = coastRocks().filter(({ x, z, scales }) =>
+			rooted(x, z, Math.max(scales[0], scales[2]) * 1.3),
+		);
+		expect(grown.map(({ x, z }) => `${x.toFixed(1)},${z.toFixed(1)}`)).toEqual([]);
+	});
+
+	it('stands every tree in the soil all around its trunk', () => {
+		const roots = [0.3, 0.55, 0.45, 0.9] as const;
+		const bare = [...TREE_SPOTS, ...FILL_SPOTS].filter(({ kind, x, y, z, scale }) => {
+			const reach = (roots[kind as 0] ?? 0.9) * scale;
+			const low = Math.min(
+				...Array.from({ length: 16 }, (_, k) => (k / 8) * Math.PI).map((a) =>
+					groundHeight(x + Math.cos(a) * reach, z + Math.sin(a) * reach),
+				),
+			);
+			return y > low;
+		});
+		expect(bare.length).toBe(0);
+	});
+
+	it('leans every parasol a little and its own way, with its pole in the sand', () => {
+		const spots = parasolClubs().map((spot) => ({ ...spot, y: 0, size: 1 }));
+		const stands = parasolStands(spots);
+		const leans = stands.map(({ lean }) => lean ?? 9);
+		expect(Math.max(...leans)).toBeLessThanOrEqual(PARASOL_LEAN);
+		expect(new Set(leans.map((lean) => lean.toFixed(4))).size).toBeGreaterThan(spots.length / 2);
+		expect(Math.max(...stands.map(({ y }) => y))).toBeLessThanOrEqual(0);
+		expect(Math.min(...stands.map(({ y }) => y))).toBeGreaterThan(-0.3);
+	});
+
+	it('lets the beach rise out of the water without a step', () => {
+		let steepest = 0;
+		for (let t = 0.12; t <= 0.88; t += 0.01) {
+			const bearing = BAY.from + BAY.sweep * t;
+			const height = (off: number) =>
+				groundHeight(
+					BAY.x + Math.cos(bearing) * (BAY.radius + off),
+					BAY.z + Math.sin(bearing) * (BAY.radius + off),
+				);
+			for (let off = -8; off < 4; off++)
+				steepest = Math.max(steepest, Math.abs(height(off + 1) - height(off)));
+		}
+		expect(steepest).toBeLessThan(0.15);
+	});
+
+	it('stands every parasol once, and some in two colors of cloth', () => {
+		const spots = parasolClubs().map((spot) => ({ ...spot, y: 0, size: 1 }));
+		const model = (form: PropModel['form']) =>
+			({ form, parts: { canvas: {} } }) as unknown as PropModel;
+		const parasol = model('parasol');
+		const stripedParasol = model('parasol-striped');
+		const standing = parasolModels(
+			{ parasol, stripedParasol },
+			parasolStands(spots),
+			() => ({}) as never,
+		);
+		const count = (one: PropModel) =>
+			standing
+				.filter(({ model }) => model === one)
+				.reduce((sum, { stands = [] }) => sum + stands.length, 0);
+		expect(count(parasol) + count(stripedParasol)).toBe(spots.length);
+		expect(count(stripedParasol)).toBeGreaterThan(spots.length * 0.1);
+		expect(count(stripedParasol)).toBeLessThan(spots.length * 0.5);
+	});
+
+	it('keeps every shrub off the parasols and the sunbeds', () => {
+		const spots = parasolClubs().map((spot) => ({ ...spot, y: groundHeight(spot.x, spot.z) }));
+		const beds = [...spots, ...loungerStands(spots, groundHeight)];
+		const offenders = SHRUBS.filter(({ x, z }) =>
+			beds.some((bed) => hypot(bed.x - x, bed.z - z) < 3),
+		).map(({ x, z }) => `${x.toFixed(1)},${z.toFixed(1)}`);
 		expect(offenders).toEqual([]);
 	});
 
@@ -524,13 +652,35 @@ describe('the island props stand on their surfaces', () => {
 		});
 
 		it('runs a causeway from the quay to the breakwater', () => {
-			const { a, b } = BREAKWATER_CAUSEWAY;
-			expect(a.z, 'the causeway starts on the quay apron').toBeLessThan(quayWallZ(a.x) + 1);
-			expect(Math.abs(a.y - 2.1), 'the causeway starts on the apron').toBeLessThan(0.2);
-			expect(hypot(b.x + 250, b.z - 392), 'the causeway reaches the breakwater root').toBeLessThan(
-				1,
-			);
+			const ends = MOLES.map(({ a, b }) => ({
+				quay: Math.abs(a[1] - quayWallZ(a[0])),
+				root: hypot(b[0] + 250, b[1] - 392),
+			}));
+			expect(
+				ends.some(({ quay, root }) => quay < 1 && root < 1),
+				'one of the moles reaches from the apron to the breakwater root',
+			).toBe(true);
 		});
+	});
+});
+
+describe('the lawns of the parks', () => {
+	it('dip under their own height by less than their lift over the apron', () => {
+		for (const lawn of LAWNS)
+			for (let k = 0; k < 400; k++) {
+				const [x, z] = [lawn.x + ((k * 7) % 41) - 20, lawn.z + ((k * 13) % 43) - 21];
+				const lift = lawn.height(x, z) - groundHeight(x, z);
+				expect(lift).toBeGreaterThan(0.29);
+				expect(lift).toBeLessThanOrEqual(0.32 + 1e-9);
+			}
+	});
+
+	it('color their blades as the ground under them, never black and never white', () => {
+		for (const lawn of LAWNS)
+			for (const part of lawn.color(lawn.x + 6, lawn.z - 4)) {
+				expect(part).toBeGreaterThan(0.015);
+				expect(part).toBeLessThan(0.4);
+			}
 	});
 });
 
@@ -560,7 +710,7 @@ describe('the island keeps everything dry out of the water', () => {
 			}
 		}
 		const places = squarePropPlaces();
-		for (const [x, z] of [...places.covered, ...places.open, ...places.pots])
+		for (const [x, z] of [...places.covered, ...places.open, ...places.clothed, ...places.pots])
 			expect(inWater(x, z), 'a square table or pot in water').toBe(false);
 		// The climbing flowers grow on the fronts of the houses, so their walls stand on dry ground.
 		for (const lot of LOTS) {
@@ -611,5 +761,25 @@ describe('the island keeps everything dry out of the water', () => {
 			inWater(FOUNTAIN_WATER.x + FOUNTAIN_WATER.basin + 1, FOUNTAIN_WATER.z),
 			'the piazza beside the fountain',
 		).toBe(false);
+	});
+});
+
+describe('the blades of the lawns', () => {
+	it('keeps every vertex of a pad in place through its packing', () => {
+		for (const level of TURF_ERRORS.keys()) {
+			const pad = turf(level);
+			const packed = packTurf(pad);
+			const places = packed.positions as Uint16Array;
+			const worst = pad.positions.reduce(
+				(most, place, k) =>
+					Math.max(
+						most,
+						Math.abs((places[k] as number) * TURF_SCALE + (k % 3 === 1 ? 0 : TURF_CORNER) - place),
+					),
+				0,
+			);
+			expect(worst).toBeLessThan(TURF_SCALE);
+			expect(Math.max(...pad.colors)).toBeLessThanOrEqual(TURF_BRIGHTEST);
+		}
 	});
 });

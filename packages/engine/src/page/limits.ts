@@ -212,6 +212,8 @@ export interface CoreDevice extends SceneOutput {
 	 * that it never draws, from the ?prepass-color= switch (`PREPASS_COLOR_*`).
 	 */
 	prepassColor: number;
+	/** True to draw the depth prepass in mirrors too, from the ?mirror-prepass= switch. */
+	mirrorPrepass: boolean;
 	/**
 	 * The core's code of WebGPU's skinning mode: the vertex shader of each pass, or the skinning
 	 * pass, with or without its savings.
@@ -308,6 +310,7 @@ export type DeviceOptions = Pick<
 	| 'cells'
 	| 'join'
 	| 'prepassColor'
+	| 'mirrorPrepass'
 	| 'skinning'
 	| 'indexInstances'
 	| 'direct'
@@ -548,6 +551,20 @@ export function drawPath(tier: Tier, report: DeviceReport, direct: DirectSwitch)
 }
 
 /**
+ * True when a vertex shader may read a texture on this device. Qualcomm Adreno's WebGPU driver lost
+ * the device compiling the large impostor card material when its vertex stage read a texture
+ * (Galaxy S25, Adreno 830), while other shipped vertex texture reads ran there with a cold cache.
+ * The engine reports false where the WebGPU adapter names Qualcomm or Adreno. WebGL2 is reported
+ * true: its vertex texture read lowers to `textureLod`, and this fault was not seen or tested there.
+ */
+export function readsVertexTextures(tier: Tier, report: DeviceReport): boolean {
+	if (tier === 'webgl2') return true;
+	const info = report.webgpu.adapterInfo;
+	const names = `${info?.vendor ?? ''} ${info?.architecture ?? ''} ${info?.description ?? ''}`;
+	return !/qualcomm|adreno/i.test(names);
+}
+
+/**
  * The device and the canvas as the engine uses them on a tier, from the capability report and the
  * options. The test switches make the WebGL2 path copy uploads out of shared memory even where
  * WebGL reads it, force a WebGL2 depth mode, make WebGL2 wait for each program's compile, or force
@@ -579,6 +596,7 @@ export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOpti
 		joinEffects: options.join,
 		depthPrepass: options.depthPrepass,
 		prepassColor: PREPASS_COLOR_CODES[options.prepassColor ?? 'none'],
+		mirrorPrepass: options.mirrorPrepass,
 		skinning: SKINNING_CODES[options.skinning],
 		shadowDepthBits: options.shadowDepthBits,
 		largeWorld: options.largeWorld,

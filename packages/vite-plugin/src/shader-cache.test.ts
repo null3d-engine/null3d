@@ -81,6 +81,7 @@ class CountingCompiler implements ShaderCompiler {
 				objectIds: false,
 				sceneDepth: false,
 				alpha: false,
+				shapesDepth: false,
 				permutations: 0,
 			},
 			warnings: [],

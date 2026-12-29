@@ -194,6 +194,11 @@ export interface CompiledMaterial<
 	 */
 	readonly alpha: boolean;
 	/**
+	 * True when the fragment stage can drop samples or write a depth of its own, so the engine keeps
+	 * the material's surfaces out of the depth prepass.
+	 */
+	readonly shapesDepth: boolean;
+	/**
 	 * On the dev server, the key that the plugin sends this WGSL's hot updates under. The engine
 	 * swaps the shader of each material made from it when an update comes.
 	 */

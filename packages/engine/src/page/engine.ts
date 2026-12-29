@@ -13,9 +13,11 @@ import { FORMAT_CANVAS, PERMUTATION_HALF, SIZE_MAX_MATERIALS } from '../generate
 import { SHADER_FEATURES, type ShaderFeature } from '../generated/shader-features';
 import { SHIPPED_GPU_PATHS } from '../generated/shader-permutations';
 import {
+	missingVariantWarning,
 	receiveMissingVariants,
 	receiveUnavailableShaders,
 	recordPermutations,
+	refusedCallsError,
 	reportPermutations,
 	stopRecordingPermutations,
 } from '../gpu/variants';
@@ -93,6 +95,7 @@ import {
 	checkResidentOptions,
 	groupName,
 	RESIDENT_WAIT,
+	SETUP_STARTED,
 	type TextureProgressCurrent,
 	type TextureProgressFigures,
 	type TextureWaitReason,
@@ -108,8 +111,12 @@ import { VIDEO_FOLLOW, type VideoFollowMessage } from '../shared/videos';
 import { notifySlot, setWakeByMessage } from '../shared/wake';
 import { WGSL_UPDATE_EVENT, type WgslUpdate } from '../shared/wgsl-updates';
 import {
+	heardBytes,
+	lostToSlowLine,
+	RETRY_REPLY_MS,
 	spawnWorker,
 	startedWorkerScript,
+	watchSilence,
 	watchWorkerError,
 	workerScriptOf,
 } from '../shared/worker-start';
@@ -119,6 +126,7 @@ import type { ListedFiles, SceneSwapStage, SketchRunner } from '../sketch/runner
 import type { LabelSlotSender } from '../sketch/ui';
 import type {
 	CapturedFrame,
+	CapturedImage,
 	CoreHandoff,
 	RendererRequest,
 	RendererSetup,
@@ -167,6 +175,7 @@ import {
 	keepTextureCopiesOption,
 	maxCanvasSize,
 	maxInstances,
+	readsVertexTextures,
 } from './limits';
 import { LiveLoading, writesLiveLoading } from './live-loading';
 import { expectedObjectCount, type LoadedCore, loadCore, memoryMaximumMiB } from './loader';
@@ -184,7 +193,12 @@ import {
 import { PathStore, pathConditions, refusedBefore, refusedInPage } from './path-store';
 import { PermutationRecording } from './permutation-recording';
 import { PipelineProgress } from './pipeline-progress';
-import { BuildStallNote, PipelineStore, pipelineConditions } from './pipeline-store';
+import {
+	BuildOrderNote,
+	BuildStallNote,
+	PipelineStore,
+	pipelineConditions,
+} from './pipeline-store';
 import type { PlayNote } from './play-note';
 import { type PointerLockOptions, requestPointerLock } from './pointer-lock';
 import { watchPreferences } from './preferences';
@@ -218,6 +232,7 @@ import {
 	type Switches,
 	startSwitches,
 } from './switches';
+import { textureWarning } from './texture-warning';
 import { TextureLoadWatch } from './texture-watch';
 // The video support loads at the first call that needs it, so a page that shows no video downloads
 // none of its code.
@@ -551,8 +566,8 @@ export interface EngineOptions {
 	 * Called when a worker's script did not load before the worker's first message, and the engine
 	 * started a second copy of it. The fault comes and goes, so the engine recovers on its own: the
 	 * call names the worker, such as `render` or `job 2`, and the address of its script. The engine
-	 * also warns in the console. Without a second copy that loads, the start fails with E1405, which
-	 * names the worker and its script.
+	 * also warns in the console. A copy that a slow line lost gets a further one, without another
+	 * call. When no copy loads, the start fails with E1405, which names the worker and its script.
 	 */
 	onWorkerRetry?: (worker: string, script: string) => void;
 	/**
@@ -851,6 +866,12 @@ export interface EngineCapabilities {
 	 * run. A benchmark records it beside its figures.
 	 */
 	drawPath: DrawPathReason;
+	/**
+	 * True when a vertex shader may read a texture on this device, as a custom material's vertex
+	 * stage reads its own textures. False on Qualcomm Adreno's WebGPU driver, which loses the device
+	 * compiling a pipeline whose vertex stage reads a texture in the measured cases.
+	 */
+	vertexTextures: boolean;
 }
 
 /**
@@ -1001,19 +1022,25 @@ let warnedSwitches = false;
 /** The words that the loaded shader set lacks on this page, for a production build's check. */
 const missingWords = new Set<number>();
 
+/** What the page has warned of already: a missing word, or the shader that must change. */
+const missingCauses = new Set<number | string>();
+
 /**
- * Publishes a word that the loaded shader set lacks, once per word, and warns. A production
- * build's check reads `window.__null3dMissingWords`, which also holds the words in a release.
+ * Publishes a word that the loaded shader set lacks, and warns: once per word, or once for each
+ * shader that takes the joints itself, as each needs a change of its own. A production build's
+ * check reads `window.__null3dMissingWords`, which also holds the words in a release.
  */
-function publishMissingWord(pipeline: string, word: number): void {
-	if (missingWords.has(word)) return;
-	missingWords.add(word);
-	(globalThis as { __null3dMissingWords?: number[] }).__null3dMissingWords = [...missingWords].sort(
-		(a, b) => a - b,
-	);
-	console.warn(
-		`null3D: ${pipeline} asks for the permutation word 0x${word.toString(16).padStart(8, '0')}, which the shader list lacks. The engine draws without it. Record the pages again with bunx @null3d/cli shaders record.`,
-	);
+function publishMissingWord(pipeline: string, word: number, joints: boolean): void {
+	if (!missingWords.has(word)) {
+		missingWords.add(word);
+		(globalThis as { __null3dMissingWords?: number[] }).__null3dMissingWords = [
+			...missingWords,
+		].sort((a, b) => a - b);
+	}
+	const cause = joints ? pipeline : word;
+	if (missingCauses.has(cause)) return;
+	missingCauses.add(cause);
+	console.warn(missingVariantWarning(pipeline, word, joints));
 }
 
 /** The shader files that did not load on this page, by the pipeline that needed one. */
@@ -1027,14 +1054,21 @@ function publishUnavailableShader(pipeline: string, reason: string): void {
 	const key = `${pipeline}\n${reason}`;
 	if (unavailableShaders.has(key)) return;
 	unavailableShaders.add(key);
+	// The file of the debug lines' shader brings an error of its own.
+	const error = DEV ? errorOfMessage(reason) : undefined;
+	if (error) {
+		console.error(error);
+		return;
+	}
 	console.warn(
 		`null3D: ${pipeline} needs a shader file that did not load, so the engine draws without it: ${reason}`,
 	);
 }
 
 /** Starts a new engine's record of missing words, and publishes an empty list for its check. */
-function resetMissingWords(): void {
+export function resetMissingWords(): void {
 	missingWords.clear();
+	missingCauses.clear();
 	unavailableShaders.clear();
 	(globalThis as { __null3dMissingWords?: number[] }).__null3dMissingWords = [];
 }
@@ -1298,7 +1332,8 @@ export interface Engine {
 	 * new frame comes within a second or two, as after a sketch error, the image shows the frame
 	 * drawn last. Fails with E1414 once the engine has stopped, when the thread that draws gives no
 	 * answer within the engine's wait, or when that thread could not read the frame back, with the
-	 * cause that the GPU gave, such as a lost device or too little memory.
+	 * cause that the GPU gave, such as a lost device or too little memory. It fails the same way
+	 * while every frame stops before it draws, as while engine memory stays full.
 	 */
 	capture(): Promise<Blob>;
 	/**
@@ -1310,8 +1345,10 @@ export interface Engine {
 	 * that measures frames aligns them by this number. In hold mode, and while the engine is paused,
 	 * it returns the frame on the canvas. A hidden page draws no frames, so its pixels come once the
 	 * page shows again. When no new frame comes within a second or two, as after a
-	 * sketch error, it returns the frame drawn last. It fails when the thread that draws gives no
-	 * answer within the engine's wait, rather than waiting with no end.
+	 * sketch error, it returns the frame drawn last. It fails when the engine stops, also during the
+	 * wait, and when the thread that draws gives no answer within the engine's wait, rather than
+	 * waiting with no end. While every frame stops before it draws, as with E1109 while engine memory
+	 * stays full, it fails with that error.
 	 */
 	captureFrame(): Promise<{ width: number; height: number; pixels: Uint8Array; frame: number }>;
 	/**
@@ -1414,13 +1451,13 @@ const MAX_EARLY_MESSAGES = 256;
  * a capture: the thread that draws waits for a frame's pipelines for up to `BUILD_WAIT_LIMIT_MS`
  * before it draws, reads the frame back and encodes it. On a software renderer that work costs
  * minutes, and the forest demo's held frame takes more than a minute on CI's SwiftShader, so this
- * figure sits well above the slowest frame that was measured and below the image tests' own limit.
- * The heaviest picture sets their own limit of ten minutes, and a showcase scene that grows its
- * plants at first use spends more of that on one frame, so this figure takes the same ten minutes:
- * a thread that stops taking messages then fails the request with a named error instead of leaving
- * the page to wait with no end.
+ * figure sits well above the slowest frame that was measured. The heaviest pictures now set their
+ * own limit of twenty minutes: CI's Linux Firefox took 651 s to reach its held frame of Creek in
+ * run 52129157875 and missed the old ten-minute reply limit. This figure takes the same twenty
+ * minutes: a thread that stops taking messages then fails the request with a named error instead
+ * of leaving the page to wait with no end.
  */
-export const WORKER_REPLY_LIMIT_MS = 600_000;
+export const WORKER_REPLY_LIMIT_MS = 1_200_000;
 
 /**
  * How long an inspection call waits for the sketch worker's answer. A call runs between frames, but
@@ -1428,14 +1465,6 @@ export const WORKER_REPLY_LIMIT_MS = 600_000;
  * shorter than the limit that a start or a capture gets.
  */
 const INSPECT_REPLY_LIMIT_MS = 30_000;
-
-/**
- * How long a copy of a worker whose script did not load may take to report its first reply. A
- * script that loads reports in about a second on the slowest machines that run the tests, so a
- * copy that has sent nothing by this time never ran: the page fails the start with E1405 rather
- * than waiting for a worker that may never speak.
- */
-export const RETRY_REPLY_MS = 10_000;
 
 interface TierChoice {
 	tier: Tier;
@@ -1532,7 +1561,18 @@ export function noTierError(
 	return new EngineError('E1301', `no usable GPU path for ?gpu=${requested} in this browser.`);
 }
 
-type Pending = { resolve: (reply: WorkerReply) => void; reject: (error: Error) => void };
+type Pending = {
+	/** The id of a capture, which its answer repeats, or undefined for the start. */
+	id?: number;
+	resolve: (reply: WorkerReply) => void;
+	reject: (error: Error) => void;
+};
+
+/**
+ * The id of the page's newest capture. A worker that keeps its canvas serves one engine after
+ * another, so the ids go on over every engine of the page.
+ */
+let captureId = 0;
 
 /**
  * True while this page is hidden. A hidden page draws no frames, so a capture's answer comes once
@@ -1587,6 +1627,8 @@ interface WorkerEvents {
 	sketchMessage(name: string, data: unknown): void;
 	/** An error that the sketch's own code threw in a frame. The engine keeps drawing. */
 	sketchError(error: Error): void;
+	/** The error that stops the frames now, each time that it changes. */
+	frameStopped?(message: string): void;
 	/**
 	 * A failure of a thread. It ends a start that is still under way, unless `endsStart` is false:
 	 * the engine then runs on without the thread. It ends hold mode's read-back of its frame too,
@@ -1676,6 +1718,8 @@ interface WorkerEvents {
 	 * reports the error without stopping.
 	 */
 	textureStall?(error: EngineError): void;
+	/** In a development build, the sketch's module has loaded and its setup begins. */
+	setupStarted?(): void;
 	/** A scene swap reached a stage: loading its module, freeing the old scene, or its first frame. */
 	swapStage?(id: number, stage: 'prepare' | SceneSwapStage): void;
 	/** A scene swap finished, with the new scene's first frame drawn. */
@@ -1723,7 +1767,7 @@ function gpuError(
 }
 
 /**
- * A worker whose replies are routed: events to the page's handlers, answers to the oldest request.
+ * A worker whose replies are routed: events to the page's handlers, answers to their requests.
  * A failure that a started worker reports, or that ends it, reaches the page as E1404, or with its
  * own code when it is an engine error. A ready reply whose script or core is another build, or one
  * that reports no script version, fails the request that waits for it with E1438.
@@ -1764,8 +1808,10 @@ export class EngineWorker {
 	private scriptLoaded = false;
 	/** True once the page replaced a worker whose script did not load. */
 	private retried = false;
-	/** Clears the wait for the replacement worker's first reply, or undefined once it has one. */
-	private retryTimer: ReturnType<typeof setTimeout> | undefined;
+	/** When the replacement worker started, from `performance.now()`. */
+	private copyAt = 0;
+	/** Ends the wait for the replacement worker's first reply, or undefined once it has one. */
+	private endWait: (() => void) | undefined;
 	/**
 	 * The messages that the page sent before the worker reported that its script loaded. A worker
 	 * that has not run its script cannot take them, so they wait here: a copy that replaces a
@@ -1790,7 +1836,7 @@ export class EngineWorker {
 		private readonly script: URL | string | undefined,
 		events: WorkerEvents,
 		/**
-		 * Starts another copy of the worker, for the one retry of a script that did not load. Absent
+		 * Starts another copy of the worker, for the retry of a script that did not load. Absent
 		 * for a worker that ran before, such as one that kept its canvas from an engine before.
 		 */
 		private readonly restart?: () => Worker,
@@ -1814,13 +1860,18 @@ export class EngineWorker {
 			markEnded = resolve;
 		});
 		/**
-		 * A failure that ends the worker's loop: it fails the request that waits, such as the start's,
-		 * and once the worker has started, it reaches the page's failure handler.
+		 * A failure that ends the worker's loop. Before the worker has started, it fails the start.
+		 * After that, each request that waits and the page's failure handler get the same error.
 		 */
 		const failed = (message: string) => {
 			this.stoppedCleanly = false;
-			this.waiting.shift()?.reject(startError(role, message));
-			if (this.started) events.failure(failureError(`the ${role} worker`, message));
+			if (!this.started) {
+				this.failWaiting(startError(role, message));
+				return;
+			}
+			const error = failureError(`the ${role} worker`, message);
+			this.failWaiting(error);
+			events.failure(error);
 		};
 		const listen = (worker: Worker) => {
 			worker.onmessage = (event: MessageEvent<WorkerReply>) => {
@@ -1841,7 +1892,7 @@ export class EngineWorker {
 						this.recording?.heard(reply.word);
 						return;
 					case 'missing-word':
-						publishMissingWord(reply.pipeline, reply.word);
+						publishMissingWord(reply.pipeline, reply.word, reply.joints);
 						return;
 					case 'unavailable-shader':
 						publishUnavailableShader(reply.pipeline, reply.reason);
@@ -1851,6 +1902,9 @@ export class EngineWorker {
 						return;
 					case 'sketch-error':
 						events.sketchError(new Error(reply.message));
+						return;
+					case 'frame-stopped':
+						events.frameStopped?.(reply.message);
 						return;
 					case 'quality':
 						events.quality(reply.update);
@@ -1988,6 +2042,7 @@ export class EngineWorker {
 						// The first step says that the worker's script and the files that it imports
 						// ran, so the worker can now take the messages held for it.
 						if (reply.step === 'loaded') this.scriptRan();
+						if (DEV && reply.step === SETUP_STARTED) events.setupStarted?.();
 						return;
 					case 'stopped':
 						this.stoppedCleanly = true;
@@ -1997,14 +2052,17 @@ export class EngineWorker {
 				}
 				if (reply.type === 'error') {
 					markStopped();
-					// A worker that started and then failed has no request waiting for the error.
-					if (this.started && this.waiting.length === 0) {
+					// A worker that started and then failed has no start waiting for the error.
+					if (this.started) {
 						failed(reply.message);
 						return;
 					}
 				}
-				const pending = this.waiting.shift();
+				const { id } = reply as { id?: number };
+				const at = this.waiting.findIndex((pending) => pending.id === id);
+				const pending = this.waiting[at];
 				if (!pending) return;
+				this.waiting.splice(at, 1);
 				if (reply.type === 'ready') {
 					try {
 						checkWorkerVersions(`the ${this.role} worker`, reply.scriptVersion, reply.version);
@@ -2023,9 +2081,17 @@ export class EngineWorker {
 				// it reports its first step. That fault comes and goes, so the worker gets one more
 				// copy before the page reports it, whatever the browser's message says. A failure
 				// that the engine already named, such as a policy that blocks the script, would fail
-				// the copy the same way, so it is reported at once.
-				if (!this.scriptLoaded && this.restart && !this.retried && !errorOfMessage(message)) {
+				// the copy the same way, so it is reported at once. A copy that a slow line kept from
+				// loading, while the core's download took the bytes, gets a further one.
+				if (
+					!this.scriptLoaded &&
+					this.restart &&
+					!errorOfMessage(message) &&
+					(!this.retried || lostToSlowLine(this.copyAt))
+				) {
+					const first = !this.retried;
 					this.retried = true;
+					this.copyAt = performance.now();
 					// The copy starts while the failed worker still runs. A browser can keep a
 					// stopped module worker's failed script load in its cache, and a copy started
 					// after that stop then waits for a script that never arrives.
@@ -2035,13 +2101,17 @@ export class EngineWorker {
 						listen(copy);
 						// A copy that never speaks fails the start with E1405, rather than leaving
 						// the page to wait for a worker that may never answer.
-						this.retryTimer = setTimeout(() => {
-							this.retryTimer = undefined;
+						this.endWait = watchSilence(() => {
+							this.endWait = undefined;
 							markStopped();
 							markEnded();
 							failed(this.stalledFailure());
-						}, RETRY_REPLY_MS);
-						events.workerRestart?.(this.role, this.script === undefined ? '' : String(this.script));
+						});
+						if (first)
+							events.workerRestart?.(
+								this.role,
+								this.script === undefined ? '' : String(this.script),
+							);
 						worker.terminate();
 						return;
 					} catch {
@@ -2088,17 +2158,18 @@ export class EngineWorker {
 
 	/** Ends the wait for a replacement worker's first reply, once one arrives or the worker fails. */
 	private heardReply(): void {
-		if (this.retryTimer === undefined) return;
-		clearTimeout(this.retryTimer);
-		this.retryTimer = undefined;
+		this.endWait?.();
+		this.endWait = undefined;
 	}
 
 	/**
 	 * Drops the handlers that reach this engine, so a worker that the page keeps, such as a drawing
-	 * worker parked with its canvas, holds none of the engine or its shared memory alive.
+	 * worker parked with its canvas, holds none of the engine or its shared memory alive. No answer
+	 * arrives after that, so each request that still waits fails.
 	 */
 	detach(): void {
 		this.heardReply();
+		this.failWaiting(new Error('the engine stopped'));
 		this.unwatch?.();
 		this.unwatch = undefined;
 		this.worker.onmessage = null;
@@ -2139,10 +2210,12 @@ export class EngineWorker {
 	 * Asks the worker to stop: to run the sketch's onDestroy, and to free its GPU objects and device
 	 * where it draws. Settles once it answers or its thread ends, also when that thread ended before
 	 * the call. A worker whose start or frame loop failed still runs, so the stop waits for its
-	 * answer.
+	 * answer. A copy whose script has not run may never run, and holds nothing that it could free, so
+	 * the stop does not wait for it.
 	 */
 	stopDrawing(): Promise<void> {
 		this.stoppedCleanly = false;
+		if (this.retried && !this.scriptLoaded) return Promise.resolve();
 		const answered = new Promise<void>((resolve) => {
 			this.answerStop = resolve;
 		});
@@ -2167,11 +2240,19 @@ export class EngineWorker {
 		return this.stoppedPromise;
 	}
 
+	/** Fails each request that still waits for its answer with `error`. */
+	private failWaiting(error: Error): void {
+		for (const pending of this.waiting.splice(0)) pending.reject(error);
+	}
+
 	/** Stops the worker, and fails each request that still waits for its answer. */
 	terminate(): void {
 		this.heardReply();
+		// A late load failure would start a copy that nothing stops.
+		this.unwatch?.();
+		this.unwatch = undefined;
 		this.worker.terminate();
-		for (const pending of this.waiting.splice(0)) pending.reject(new Error('the engine stopped'));
+		this.failWaiting(new Error('the engine stopped'));
 		const waiters = this.inspectWaiters;
 		if (waiters !== undefined) {
 			for (const waiter of waiters.values()) {
@@ -2221,14 +2302,16 @@ export class EngineWorker {
 	}
 
 	/**
-	 * Sends a request and waits for the worker's answer, which ends with a failure once the answer
-	 * has taken longer than the wait's limit. The request keeps its place in the queue, so an answer
-	 * that arrives late is used up in order and reaches no other request.
+	 * Asks the worker for a capture, as pixels or as an image file, and waits for its answer. The wait
+	 * ends with a failure once the answer has taken longer than the wait's limit. An answer that
+	 * arrives late reaches no other request.
 	 */
-	request(message: RendererRequest): Promise<WorkerReply> {
+	capture(image: boolean): Promise<WorkerReply> {
 		return new Promise((resolve, reject) => {
 			let timer: ReturnType<typeof setTimeout> | undefined;
+			const id = ++captureId;
 			const pending: Pending = {
+				id,
 				resolve: (reply) => {
 					clearTimeout(timer);
 					resolve(reply);
@@ -2246,14 +2329,14 @@ export class EngineWorker {
 					else
 						pending.reject(
 							new Error(
-								`the ${this.role} worker did not answer the ${message.type} within ${WORKER_REPLY_LIMIT_MS / 1000} s`,
+								`the ${this.role} worker did not answer the capture within ${WORKER_REPLY_LIMIT_MS / 1000} s`,
 							),
 						);
 				}, WORKER_REPLY_LIMIT_MS);
 			};
 			this.waiting.push(pending);
 			arm();
-			this.send(message);
+			this.send({ type: 'capture', id, image } satisfies RendererRequest);
 		});
 	}
 }
@@ -2941,7 +3024,10 @@ async function startEngine(
 			() => onProgress('memory-wait'),
 			// The core's bytes are a stage of their own, so a page's bar measures them apart from
 			// the scene's files and names what it counts.
-			(done, total) => onProgress('core-download', { done, total, unit: 'bytes' }),
+			(done, total) => {
+				heardBytes();
+				onProgress('core-download', { done, total, unit: 'bytes' });
+			},
 			stopped,
 		).then((loaded) => {
 			const ready = performance.now();
@@ -2994,7 +3080,7 @@ async function startEngine(
 	const messageHandlers = new Set<(name: string, data: unknown) => void>();
 	if (options.onSketchMessage) messageHandlers.add(options.onSketchMessage);
 	// The add-on features' figures, which the stats overlay shows beside the engine's own. Each
-	// add-on keeps its list, so two add-ons show side by side and one that stops leaves the other's.
+	// host keeps its list, so two hosts show side by side and one that stops leaves the other's.
 	const featureLists = new Map<string, readonly FeatureStats[]>();
 	let features: readonly FeatureStats[] = [];
 	// Messages sent before the page listens wait for the first handler. The newest are kept when a
@@ -3049,11 +3135,22 @@ async function startEngine(
 		DEV ? (group) => sendToSketch(RESIDENT_WAIT, group) : undefined,
 	);
 	/**
+	 * In a development build, true once the setup of the scene that the watch follows runs. It stays
+	 * false in a release build, whose warning does not tell the parts of a start apart.
+	 */
+	let setupStarted = false;
+	/** The pipelines that had started to build before the scene that the watch follows. */
+	let buildsBefore = 0;
+	/**
 	 * Warns when a setup's texture reports stop arriving: the sketch thread then misses the message
 	 * that a load is stalled, and the page still waits on a texture bar. A start or a swap arms it,
 	 * and residency disarms it.
 	 */
-	const textureWatch = new TextureLoadWatch();
+	const textureWatch = new TextureLoadWatch(
+		DEV
+			? { explain: (current) => textureWarning(current, { setupStarted, slots, buildsBefore }) }
+			: undefined,
+	);
 	textureWatch.begin();
 	/** Reports the start's pipeline builds, for a page that follows the start's progress. */
 	let pipelineProgress: PipelineProgress | undefined;
@@ -3140,6 +3237,8 @@ async function startEngine(
 	 */
 	const earlyFailures: EngineError[] = [];
 	const reported = new Set<string>();
+	/** The message of the error that stopped a frame last, with the cause, which a capture names. */
+	let stopCause = '';
 	const onSketchError = (error: Error) => {
 		for (const handler of sketchErrorHandlers) runHandler(handler, error);
 	};
@@ -3166,6 +3265,11 @@ async function startEngine(
 	 * as the thread that draws counts them.
 	 */
 	let stallNote: BuildStallNote | undefined;
+	let orderNote: BuildOrderNote | undefined;
+	const followBuilds = () => {
+		stallNote?.follow(slots);
+		orderNote?.follow(slots);
+	};
 	/**
 	 * Ends the start when the caller cancels it, or when a thread fails before the engine has
 	 * started. A thread that fails then, such as the one that draws, leaves the start waiting for
@@ -3310,6 +3414,9 @@ async function startEngine(
 				? Promise.reject(new Error('the engine reads no frame yet'))
 				: probeFrame(x, y),
 		sketchError: onSketchError,
+		frameStopped(message) {
+			stopCause = message;
+		},
 		failure: onFailure,
 		gpuLost,
 		gpuChange: gpuChanged,
@@ -3344,11 +3451,11 @@ async function startEngine(
 			sceneBuilt.reached();
 		},
 		calibrating: (done, total, preset, waits) => {
-			stallNote?.follow(slots);
+			followBuilds();
 			if (Atomics.load(slots, Slot.Running) !== 0) calibration?.report(done, total, preset, waits);
 		},
 		settled: () => {
-			stallNote?.follow(slots);
+			followBuilds();
 			if (workFailed) return;
 			marks.mark('settled', performance.now());
 			pipelineProgress?.finish();
@@ -3363,6 +3470,11 @@ async function startEngine(
 			settleFailure ??= error;
 			sceneBuilt.failed(error);
 		},
+		setupStarted: DEV
+			? () => {
+					setupStarted = true;
+				}
+			: undefined,
 		textureStall: (error) => {
 			console.error(error);
 			settleFailure ??= error;
@@ -3394,6 +3506,10 @@ async function startEngine(
 			// Lasting headroom at the stored preset: the next start calibrates again.
 			if (update.room) {
 				calibrationStore?.markRoom();
+				return;
+			}
+			if (update.settledScale !== undefined) {
+				calibrationStore?.markScale(update.preset, update.settledScale);
 				return;
 			}
 			canvasWatch?.setMaxPixelRatio(update.settings.maxPixelRatio);
@@ -3902,10 +4018,15 @@ async function startEngine(
 	startTried = true;
 	try {
 		const report = await abortable(
-			probeCapabilities(powerPreference, presetRequest.hints, {
-				multiDraw: switches.multiDraw,
-				floatReadback: switches.floatReadback,
-			}),
+			probeCapabilities(
+				powerPreference,
+				presetRequest.hints,
+				{
+					multiDraw: switches.multiDraw,
+					floatReadback: switches.floatReadback,
+				},
+				signal,
+			),
 			signal,
 		);
 		const probeMs = performance.now() - startedAt;
@@ -4111,6 +4232,8 @@ async function startEngine(
 			choice: visitorChoice ?? presetRequest.wanted,
 			automatic,
 			...planned,
+			calibrated: calibrates ? undefined : calibrated?.check,
+			settledScale: calibrates ? undefined : calibrated?.scale,
 			lowest: startLowest,
 			afterCrashes: startLowest && crashed && switches.lowestTier !== 'lowest',
 			lowestYields: startLowest && !crashed && switches.lowestTier !== 'lowest',
@@ -4232,6 +4355,8 @@ async function startEngine(
 			// A start after enough stalls of earlier starts' builds ahead builds none.
 			stallNote = new BuildStallNote(sketchKey(sketchUrl));
 			stallNote.start(slots);
+			orderNote = new BuildOrderNote();
+			orderNote.start(slots);
 		}
 		// The GPU path and the device choose the renderers and the shader files that the thread that
 		// draws loads first, and the GPU device that it asks for, so it starts them now, while the core
@@ -4298,6 +4423,7 @@ async function startEngine(
 			depth: device.depth,
 			directDraws: device.directDraws,
 			drawPath: drawPath(tier, report, switches.direct).reason,
+			vertexTextures: switches.noVertexTextures ? false : readsVertexTextures(tier, report),
 		};
 		gpuFeatures = capabilities.features;
 		// Where the browser lacks Atomics.waitAsync, the threads wake each other with messages.
@@ -4569,6 +4695,7 @@ async function startEngine(
 					calibrating: (...report) => events.calibrating?.(...report),
 					textureStall: (error) => events.textureStall?.(error),
 					reportSketchError: (message) => events.sketchError(new Error(message)),
+					frameStopped: (message) => events.frameStopped?.(message),
 					listed: sketchModule ? listed : undefined,
 					// What the sketch's module loaded before the runner existed, then each later load.
 					...(DEV && {
@@ -4594,7 +4721,10 @@ async function startEngine(
 			// A setup that fails without an engine code fails the start with E1405, as a sketch worker's
 			// does: a setup function that throws, or a trap in the core during a warm-up.
 			const setup = sketchLoad
-				.then((sketch) => localRunner?.setup(sketch))
+				.then((sketch) => {
+					if (DEV) setupStarted = true;
+					return localRunner?.setup(sketch);
+				})
 				.catch((error: unknown) => {
 					throw error instanceof EngineError
 						? error
@@ -4678,7 +4808,7 @@ async function startEngine(
 				firstFrame.drawn();
 				chosenPath?.drew();
 				// A stall that the probe found while the first frame waited is stored at once.
-				stallNote?.follow(slots);
+				followBuilds();
 				// A held frame is the scene that hold mode shows, so the scene is built and settled with it.
 				if (hold !== undefined) {
 					events.built?.();
@@ -4700,24 +4830,41 @@ async function startEngine(
 			);
 		/** Hold mode's frame, read back once. */
 		let held: CapturedFrame | undefined;
-		/** The error of a thread that draws when it could not capture a frame. */
-		const captureFailure = (reply: WorkerReply | undefined) =>
-			new Error(
-				`the frame could not be captured${reply?.type === 'capture-failed' ? `: ${reply.message}` : ''}`,
+		/**
+		 * Throws a capture's error. A capture that failed because every frame stopped knows only the
+		 * code, so the error that the frame reported, with its cause, takes its place.
+		 */
+		const failCapture = (error: unknown): never => {
+			const known = error instanceof EngineError ? error : errorOfMessage(messageOf(error));
+			throw (
+				(known && stopCause.startsWith(known.code) && errorOfMessage(stopCause)) || known || error
 			);
+		};
+		/** Throws the error of a thread that draws when it could not capture a frame. */
+		const captureFailure = (reply: WorkerReply | undefined): never => {
+			const cause = reply?.type === 'capture-failed' ? reply.message : undefined;
+			return failCapture(
+				(cause && errorOfMessage(cause)) ||
+					new Error(`the frame could not be captured${cause ? `: ${cause}` : ''}`),
+			);
+		};
+		/** Says which calls WebGL2 refused before a capture, whose picture can lack what they draw. */
+		const reportRefused = (refused: string | undefined): void => {
+			if (DEV && refused) console.error(refusedCallsError(refused));
+		};
 		/** Draws a frame offscreen on the thread that draws, and reads it back. */
 		const capture = async (): Promise<CapturedFrame> => {
-			if (localDrawing && draw) return draw.captureFrame(localDrawing, slots);
-			const reply = await rendererHost?.request({ type: 'capture' });
-			if (reply?.type === 'captured')
-				return {
-					width: reply.width,
-					height: reply.height,
-					pixels: reply.pixels,
-					frame: reply.frame,
-					digests: reply.digests,
-				};
-			throw captureFailure(reply);
+			let taken: CapturedFrame;
+			if (localDrawing && draw)
+				taken = await draw.captureFrame(localDrawing, slots).catch(failCapture);
+			else {
+				const reply = await rendererHost?.capture(false);
+				if (reply?.type !== 'captured') return captureFailure(reply);
+				taken = reply;
+			}
+			const { width, height, pixels, frame, refused, digests } = taken;
+			reportRefused(refused);
+			return { width, height, pixels, frame, digests };
 		};
 		/**
 		 * Draws a frame offscreen on the thread that draws, which encodes it as a PNG file. Hold
@@ -4725,10 +4872,16 @@ async function startEngine(
 		 */
 		const captureImage = async (): Promise<Blob> => {
 			if (held) return encodeFrame({ ...held, pixels: held.pixels.slice() }, device.transparent);
-			if (localDrawing && draw) return draw.captureImage(localDrawing, slots);
-			const reply = await rendererHost?.request({ type: 'capture', image: true });
-			if (reply?.type === 'captured-image') return reply.image;
-			throw captureFailure(reply);
+			let taken: CapturedImage;
+			if (localDrawing && draw)
+				taken = await draw.captureImage(localDrawing, slots).catch(failCapture);
+			else {
+				const reply = await rendererHost?.capture(true);
+				if (reply?.type !== 'captured-image') return captureFailure(reply);
+				taken = reply;
+			}
+			reportRefused(taken.refused);
+			return taken.image;
 		};
 		/**
 		 * The pixel that the sketch's probe asks the page for, from the next frame it reads back. A
@@ -4803,6 +4956,8 @@ async function startEngine(
 			const { signal } = swap;
 			signal?.throwIfAborted();
 			const report = (stage: SwapStage, progress?: StartupProgress) => {
+				// The old scene goes once the new scene's module has loaded.
+				if (DEV && stage === 'dispose') setupStarted = true;
 				try {
 					swap.onProgress?.(stage, progress);
 				} catch (error) {
@@ -4812,6 +4967,10 @@ async function startEngine(
 			// The texture counts of the new setup reach this swap, and keep reaching it after the
 			// call resolves, while the last uploads finish.
 			swapProgress = report;
+			if (DEV) {
+				setupStarted = false;
+				buildsBefore = Atomics.load(slots, Slot.PipelinesStarted);
+			}
 			textureWatch.begin();
 			if (localRunner) {
 				report('prepare');
@@ -5044,7 +5203,9 @@ async function startEngine(
 				}
 			},
 			async captureFrame() {
-				return held ? { ...held, pixels: held.pixels.slice() } : capture();
+				if (held) return { ...held, pixels: held.pixels.slice() };
+				if (stopped()) throw new Error('the engine has stopped');
+				return capture();
 			},
 			async saveRecording() {
 				if (stopped()) return undefined;

@@ -91,9 +91,14 @@ export function listShardGroups(root: string, { name, selection }: TimeSplitJob)
 		},
 	);
 	const output = result.stdout.toString();
-	if (result.exitCode !== 0)
+	if (result.exitCode !== 0) {
+		const errors = result.stderr.toString();
+		const signal = result.signalCode ? `, signal ${result.signalCode}` : '';
+		const detail = errors ? `\n${errors.slice(0, 2000)}` : '';
+		const listed = output ? `\n${output.slice(0, 2000)}` : '';
 		throw new Error(
-			`Playwright could not list the tests of ${name}:\n${output}${result.stderr.toString()}`,
+			`Playwright could not list the tests of ${name}: exitCode ${result.exitCode}${signal}, stdout ${output.length} bytes, stderr ${errors.length} bytes${detail}${listed}`,
 		);
+	}
 	return parseTestGroups(output);
 }

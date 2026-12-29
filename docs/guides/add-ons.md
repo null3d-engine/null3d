@@ -55,7 +55,7 @@ The name rules:
 
 A second add-on that takes a name is refused. [Namespaces](../api/features.md#namespaces) gives the full rules.
 
-The engine's own add-ons hold the names `splats`, `water`, `wind` and `sound`. Their error code ranges are 2100 to 2199, 2200 to 2299, 2400 to 2499 and 2500 to 2599.
+The engine's own add-ons hold the names `splats`, `water`, `wind`, `sound`, `cloth` and `particles`. Their error code ranges are 2100 to 2199, 2200 to 2299, 2400 to 2499, 2500 to 2599, 2600 to 2699 and 2700 to 2799.
 
 The plugin interface version changes only when a stable hook changes, so an add-on can span many engine releases. A page whose engine lies outside the declared range stops with [E1433](../errors/E1433.md) before it draws.
 
@@ -65,7 +65,7 @@ The engine's own add-ons leave the range out and pin the engine version exactly 
 
 ## Import only the public entry points
 
-Every shipped file may import `@null3d/engine`, `@null3d/engine/version`, `@null3d/engine/stats` and the maths entry: `@null3d/engine/math` and its sub-paths `/vec3`, `/quat`, `/mat4` and `/math`. The `@null3d/engine/version` entry holds the version checks and loads no page code. An add-on that only returns data then loads in plain Node as well as in a page.
+Every shipped file may import `@null3d/engine`, `@null3d/engine/version`, `@null3d/engine/stats`, the [ground entry](../api/ground.md) `@null3d/engine/ground` and the maths entry: `@null3d/engine/math` and its sub-paths `/vec3`, `/quat`, `/mat4` and `/math`. The `@null3d/engine/version` entry holds the version checks and loads no page code. An add-on that only returns data then loads in plain Node as well as in a page.
 
 The check refuses any other engine entry point, and the engine's source files ([public-entries.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/public-entries.js)). When the add-on needs something that the API lacks, that is a hook to build in the engine, so another developer can build the same add-on.
 

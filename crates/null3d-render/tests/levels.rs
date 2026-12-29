@@ -3,19 +3,22 @@
 
 mod common;
 
-use common::{World, base_sphere, count, grid};
+use common::{LENS, World, base_sphere, count, grid};
+use null3d_core::handle::Handle;
 use null3d_core::jobs::JobSystem;
 use null3d_core::levels::{
     Card, DrawRange, LEAST_DISTANCE, LEVEL_NEAREST_SHARE, LEVEL_RADIUS_SHARE, LevelLink, LevelRule,
     LightLens, MEASURED_FADE_FROM, NO_LINK, Picked, Switch, fade_values,
 };
 use null3d_core::scene::{Command, flags};
-use null3d_gpu::drawlist::{Op, permutation, template, vertex};
+use null3d_gpu::drawlist::{Op, format, permutation, template, vertex};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{FrameBuilder, LevelQuality};
 use null3d_render::geometry::Geometry;
 use null3d_render::levels::LevelError;
 use null3d_render::materials::{Shading, feature};
+use null3d_render::mirror::Mirror;
+use null3d_render::view::{View, ViewTarget};
 
 /// The masked pipelines that a frame of `world` created.
 fn masked_pipelines(world: &World) -> usize {
@@ -224,40 +227,31 @@ fn a_level_that_switches_at_once_adds_no_fade_bucket() {
 
 #[test]
 fn a_measured_level_fades_only_above_the_governed_threshold() {
-    // The quality settings report a rebuild only where a threshold that the governor raised crosses
-    // the point where a measured switch shows.
-    let mut world = World::new();
-    give_levels(&mut world, 0);
-    let settings = world.renderer.settings_mut();
-    assert!(settings.set_level_quality(LevelQuality {
-        threshold: 4.0,
-        governed: true,
-        ..LevelQuality::default()
-    }));
-    assert!(!settings.set_level_quality(LevelQuality {
-        threshold: 2.0,
-        governed: true,
-        ..LevelQuality::default()
-    }));
-    assert!(settings.set_level_quality(LevelQuality {
-        threshold: 1.0,
-        ..LevelQuality::default()
-    }));
     // A preset's own threshold, such as Low's two pixels, never makes a measured level fade: only
-    // the governor's raise does, so a preset pays for no fade bucket until its frames run late.
-    assert!(!settings.set_level_quality(LevelQuality {
-        threshold: 2.0,
-        ..LevelQuality::default()
-    }));
-    assert!(settings.set_level_quality(LevelQuality {
-        threshold: 2.0,
-        governed: true,
-        ..LevelQuality::default()
-    }));
-    assert!(settings.set_level_quality(LevelQuality {
-        threshold: 4.0,
-        ..LevelQuality::default()
-    }));
+    // the governor's raise past the point where a measured switch shows does, so a preset pays for
+    // no fade bucket until its frames run late.
+    for (threshold, governed, fades) in [
+        (1.0, false, false),
+        (2.0, false, false),
+        (4.0, false, false),
+        (2.0, true, true),
+        (4.0, true, true),
+    ] {
+        let mut world = World::new();
+        give_levels(&mut world, 0b110 << 16);
+        let crisp = indirect_draws(&mut world);
+        let mut world = World::new();
+        give_levels(&mut world, 0b110 << 16);
+        world
+            .renderer
+            .settings_mut()
+            .set_level_quality(LevelQuality {
+                threshold,
+                governed,
+                ..LevelQuality::default()
+            });
+        assert_eq!(indirect_draws(&mut world) > crisp, fades, "{threshold}");
+    }
     // Above it, a measured set draws the buckets of a set that names its fades, and at the default
     // threshold it draws none of them.
     let mut measured = World::new();
@@ -293,8 +287,11 @@ fn a_measured_level_fades_only_above_the_governed_threshold() {
         governed: true,
         ..LevelQuality::default()
     });
-    cpu.record(true);
-    cpu.record(true);
+    // The change asks for the fading pipelines first, and draws with them once they are built.
+    for _ in 0..3 {
+        cpu.record(true);
+        cpu.frame += 1;
+    }
     assert!(draws(&cpu).len() > at_once);
 }
 
@@ -520,6 +517,39 @@ fn each_object_draws_the_level_that_its_distance_picks_on_the_job_workers() {
             .any(|&(indices, _)| indices == indices_of(&world, BALL)),
         "{drawn:?}"
     );
+}
+
+#[test]
+fn a_level_that_only_casts_shadows_keeps_its_place_in_the_set_on_the_job_workers() {
+    // The index counts that the camera draws of the ball 20 m away, which picks its coarsest level,
+    // where the base mesh or the coarsest level only casts shadows.
+    let drawn = |only_casts_first: bool| {
+        let mut world = cpu_world();
+        let settings = world.renderer.settings_mut();
+        let table = settings.materials_mut();
+        let casts = table.create(Shading::Unlit, feature::ONLY_CASTS, [1.0; 4]);
+        let shows = table.create(Shading::Unlit, 0, [1.0; 4]);
+        let (casts, shows) = (casts.unwrap() + 1, shows.unwrap() + 1);
+        let (first, last) = if only_casts_first {
+            (casts, shows)
+        } else {
+            (shows, casts)
+        };
+        let meshes = [base_sphere(0.5, [6, 4]), base_sphere(0.5, [4, 3])]
+            .map(|level| settings.meshes_mut().add(&level).unwrap() + 1);
+        let switches = [Switch::Error; 2];
+        settings
+            .set_mesh_levels(BALL, &meshes, &[0.01, 0.05], &switches, &[0, last], 0)
+            .unwrap();
+        let commands = [Command::set_material(world.objects[2], first)];
+        world.scene.apply_commands(&commands, world.frame).unwrap();
+        world.record(true);
+        let set = [BALL, meshes[0], meshes[1]].map(|mesh| indices_of(&world, mesh));
+        let drawn = draws(&world);
+        set.map(|indices| drawn.contains(&(indices, 1)))
+    };
+    assert_eq!(drawn(true), [false, false, true]);
+    assert_eq!(drawn(false), [false; 3]);
 }
 
 #[test]
@@ -1090,6 +1120,39 @@ fn a_draw_range_hides_an_object_outside_it_and_fades_it_at_its_edge() {
 }
 
 #[test]
+fn a_level_that_switches_at_once_does_so_under_a_draw_range_on_the_job_workers() {
+    let mut world = cpu_world();
+    let [fine, coarse] = give_levels(&mut world, 0);
+    // The ball stands where level 2 would hand over in a band, far inside its draw range.
+    ball_at(&mut world, 16.8);
+    let ball = world.objects[2];
+    let range = [Command::set_draw_range(ball, 0.0, 60.0)];
+    world.scene.apply_commands(&range, world.frame).unwrap();
+    world.record(true);
+    let drawn = draws(&world);
+    assert!(
+        drawn.contains(&(indices_of(&world, coarse), 1)),
+        "{drawn:?}"
+    );
+    assert!(!drawn.contains(&(indices_of(&world, fine), 1)), "{drawn:?}");
+}
+
+#[test]
+fn a_level_that_switches_at_once_takes_one_copy_under_a_draw_range_on_webgpu() {
+    let copies_in_the_band = |flags: u32| {
+        let mut world = World::counting();
+        give_levels(&mut world, flags);
+        ball_at(&mut world, 16.8);
+        let ball = world.objects[2];
+        let range = [Command::set_draw_range(ball, 0.0, 60.0)];
+        world.scene.apply_commands(&range, world.frame).unwrap();
+        world.record(true);
+        copies(&world)[0]
+    };
+    assert_eq!(copies_in_the_band(0b110), copies_in_the_band(0) + 64);
+}
+
+#[test]
 fn a_draw_range_hides_a_level_less_object_outside_it() {
     let mut world = cpu_world();
     let ball = world.objects[2];
@@ -1243,7 +1306,7 @@ fn a_bias_divides_the_switch_of_one_object() {
 fn the_culling_shader_hides_under_the_threshold_only_a_mesh_with_levels() {
     let cull = include_str!("../../null3d-shaders/wgsl/cull.wgsl");
     let decision = cull
-        .split("let hide = 2.0 * s.radius * factor;")
+        .split("let hide = 2.0 * s.radius * (bitcast<f32>(params.debug.w) / bias);")
         .nth(1)
         .and_then(|rest| rest.split("return out;").next())
         .expect("the culling shader decides whether a source hides");
@@ -1507,13 +1570,20 @@ enum ShaderPick {
     Hidden,
 }
 
-/// One bucket as the shader reads it: the next coarser level's place plus one, its switch code and
+/// One bucket as the shader reads it: the next coarser level's place plus one, its switch word and
 /// value, and its fade bucket plus one.
 struct ShaderBucket {
     next: u32,
     switch: u32,
     value: f32,
     fade: u32,
+}
+
+impl ShaderBucket {
+    /// The shader's `measure_of`.
+    fn measure(&self) -> u32 {
+        self.switch & 3
+    }
 }
 
 /// The shader's level rule, line for line as `level_of` and `append` in `cull.wgsl` apply it. The
@@ -1529,6 +1599,7 @@ fn shader_pick(
     range: DrawRange,
     bias: f32,
     whole: f32,
+    bounds: f32,
     orthographic: bool,
     band: f32,
     p11: f32,
@@ -1561,17 +1632,17 @@ fn shader_pick(
         error_camera
     };
     let switch = |bucket: &ShaderBucket| -> f32 {
-        if bucket.switch == 1 {
+        if bucket.measure() == 1 {
             return bucket.value * scale / bias;
         }
-        if bucket.switch == 2 {
+        if bucket.measure() == 2 {
             return if bucket.value <= 0.0 || p11 <= 0.0 {
                 f32::INFINITY
             } else {
                 radius * p11 / (bucket.value * bias)
             };
         }
-        if bucket.switch == 3 {
+        if bucket.measure() == 3 {
             return if cards <= 0.0 {
                 f32::INFINITY
             } else {
@@ -1581,7 +1652,7 @@ fn shader_pick(
         bucket.value * scale * factor
     };
     let distance_for = |bucket: &ShaderBucket| -> f32 {
-        match bucket.switch {
+        match bucket.measure() {
             0 => error,
             3 => card_distance,
             _ => distance,
@@ -1609,7 +1680,7 @@ fn shader_pick(
             past = distance_for(&buckets[level as usize]) / switch(&buckets[level as usize]) - 1.0;
         }
     }
-    let hide = 2.0 * radius * factor;
+    let hide = 2.0 * radius * (bounds / bias);
     let small = buckets[home as usize].next != 0 && hide > 0.0 && hide < error;
     let hidden = small || distance < range.start || distance > range.end;
     let hide_past = if small { error / hide - 1.0 } else { 0.0 };
@@ -1635,8 +1706,9 @@ fn shader_pick(
             };
         }
     }
-    let card_level = buckets[level as usize].switch == 3;
-    if level != home && band > 0.0 && new_fade != 0 && old_fade != 0 && !card_level {
+    let word = buckets[level as usize].switch;
+    let at_once = word & 4 != 0 || word & 3 == 3;
+    if level != home && band > 0.0 && new_fade != 0 && old_fade != 0 && !at_once {
         let t = past / band;
         if t < 1.0 {
             return ShaderPick::Fade {
@@ -1647,7 +1719,9 @@ fn shader_pick(
         }
     }
     if hidden {
-        if band > 0.0 && new_fade != 0 && hide_past < band {
+        let next = buckets[level as usize].next;
+        let fades = word & 4 == 0 || (next != 0 && buckets[next as usize - 1].switch & 4 == 0);
+        if band > 0.0 && new_fade != 0 && fades && hide_past < band {
             return ShaderPick::FadeOut {
                 bucket: new_fade - 1,
                 t: (hide_past / band).max(0.0),
@@ -1756,11 +1830,12 @@ fn the_culling_shader_picks_the_levels_that_the_core_picks() {
             switch: Switch::Error,
             next: if levels > 0 { 1 } else { NO_LINK },
             fade: fade_of(0),
+            at_once: rng.word().is_multiple_of(3),
             ..LevelLink::NONE
         });
         buckets.push(ShaderBucket {
             next: if levels > 0 { 2 } else { 0 },
-            switch: 0,
+            switch: links[0].switch_word(),
             value: 0.0,
             fade: if fades & 1 != 0 { 101 } else { 0 },
         });
@@ -1777,16 +1852,18 @@ fn the_culling_shader_picks_the_levels_that_the_core_picks() {
                 Switch::Coverage => rng.range(0.0001, 1.0),
                 Switch::Cards => rng.range(0.01, 10.0),
             };
-            links.push(LevelLink {
+            let link = LevelLink {
                 value,
                 switch,
                 next: if k < levels { k + 1 } else { NO_LINK },
                 fade: fade_of(k),
+                at_once: rng.word().is_multiple_of(3),
                 ..LevelLink::NONE
-            });
+            };
+            links.push(link);
             buckets.push(ShaderBucket {
                 next: if k < levels { k + 2 } else { 0 },
-                switch: switch as u32,
+                switch: link.switch_word(),
                 value,
                 fade: if fades & (1 << k) != 0 {
                     100 + k + 1
@@ -1807,8 +1884,9 @@ fn the_culling_shader_picks_the_levels_that_the_core_picks() {
         } else {
             camera.with_cards(height, rng.range(2.0, 40.0))
         };
-        let rule = match rng.word() % 3 {
+        let rule = match rng.word() % 4 {
             0 => camera,
+            3 => camera.at_share(rng.range(0.1, 1.0)),
             1 => LevelRule::for_light(
                 &camera,
                 LightLens::Parallel {
@@ -1861,6 +1939,7 @@ fn the_culling_shader_picks_the_levels_that_the_core_picks() {
             range,
             bias,
             rule.factor,
+            rule.bounds,
             rule.orthographic,
             rule.band,
             rule.p11,
@@ -1899,6 +1978,12 @@ fn the_culling_shader_repeats_the_core_level_rule() {
         "const SWITCH_DISTANCE: u32 = 1u;",
         "const SWITCH_COVERAGE: u32 = 2u;",
         "const SWITCH_CARDS: u32 = 3u;",
+        "const SWITCH_MEASURE: u32 = 3u;",
+        "const SWITCH_AT_ONCE: u32 = 4u;",
+        "return bucket.level_switch & SWITCH_MEASURE;",
+        "let at_once = (switch_word & SWITCH_AT_ONCE) != 0u || (switch_word & SWITCH_MEASURE) == SWITCH_CARDS;",
+        "let fades = (switch_word & SWITCH_AT_ONCE) == 0u || (next != 0u && (buckets[next - 1u].level_switch & SWITCH_AT_ONCE) == 0u);",
+        "if band > 0.0 && new_fade != 0u && fades && level.hide_past < band {",
         "let nearest = max(length(s.center) - s.radius, LEAST_DISTANCE);",
         "let distance = nearest;",
         "let half = max(length(s.center) - LEVEL_RADIUS_SHARE * s.radius, LEAST_DISTANCE);",
@@ -1912,7 +1997,7 @@ fn the_culling_shader_repeats_the_core_level_rule() {
         "return bucket.value * scale * factor;",
         "return bucket.value * scale / bias;",
         "return radius * p11 / (bucket.value * bias);",
-        "let hide = 2.0 * s.radius * factor;",
+        "let hide = 2.0 * s.radius * (bitcast<f32>(params.debug.w) / bias);",
         "append_to(s, new_fade - 1u, draws_before, max(t, 1e-6), false);",
     ] {
         assert!(
@@ -2037,4 +2122,61 @@ fn a_shadow_view_picks_a_casters_level_in_its_own_texels() {
             .any(|&(indices, _)| indices == indices_of(&world, levels[0])),
         "a cascade draws the first lower level: {drawn:?}"
     );
+}
+
+/// The copies of the ball's base mesh and of its two lower levels that a frame draws on the WebGL2
+/// path, for the world of [`give_levels`] with the ball 2.5 m away. `extra` makes a view beside the
+/// camera's, from the camera, whose target a texture shows.
+fn levels_with(extra: impl FnOnce(Handle) -> Option<View>) -> [u32; 3] {
+    let mut world = cpu_world();
+    let [fine, coarse] = give_levels(&mut world, 0);
+    ball_at(&mut world, 2.5);
+    let camera = world.camera;
+    if let Some(view) = extra(camera) {
+        let settings = world.renderer.settings_mut();
+        let id = settings.add_view(view).unwrap();
+        settings
+            .textures_mut()
+            .create_pass(id.index() as u32, 64, 64, format::RGBA16_FLOAT)
+            .unwrap();
+    }
+    world.record(true);
+    let drawn = draws(&world);
+    [BALL, fine, coarse].map(|mesh| {
+        drawn
+            .iter()
+            .filter(|&&(indices, _)| indices == indices_of(&world, mesh))
+            .map(|&(_, copies)| copies)
+            .sum()
+    })
+}
+
+/// Level 1 switches in past 3.1 m at the canvas's 360 rows and past 1.6 m at half of them, and
+/// level 2 past 1.6 m at a tenth. So the ball 2.5 m away draws its base level in the camera's view,
+/// whatever another view does, and the level that its own rows ask for in the other view.
+#[test]
+fn a_mirror_and_a_scene_pass_pick_levels_in_their_own_pixels() {
+    assert_eq!(levels_with(|_| None), [1, 0, 0]);
+    let share = |halvings| ViewTarget {
+        whole: true,
+        halvings,
+        ..ViewTarget::default()
+    };
+    let sized = |width, height| ViewTarget {
+        size: Some((width, height)),
+        ..ViewTarget::default()
+    };
+    let floor = Mirror::new([0.0, 1.0, 0.0], [0.0, -0.6, 0.0]).unwrap();
+    for (target, drawn) in [
+        (share(0), [2, 0, 0]),
+        (share(1), [1, 1, 0]),
+        (share(2), [1, 1, 0]),
+        (sized(1280, 720), [2, 0, 0]),
+        (sized(64, 36), [1, 0, 1]),
+    ] {
+        let mirror = View::mirror(floor, Some(target.halvings), None).with_target(target);
+        assert_eq!(levels_with(|_| Some(mirror)), drawn, "a mirror: {target:?}");
+        let pass = |camera| Some(View::new(camera, LENS, u32::MAX).with_target(target));
+        assert_eq!(levels_with(pass), drawn, "a scene pass: {target:?}");
+    }
 }

@@ -1,21 +1,60 @@
-// The garden's trees and ground cover: the Blender models of the pines, the maples, the garden's
-// ground plants and the ferns and hostas, standing where `valley.ts` places them, each kind one
-// instance batch per part, and each copy picking its own level of detail. Each maple's leaves take
+// The garden's trees and ground cover, standing where `valley.ts` places them: the Blender models of
+// the pines, the maples and the garden's ground plants, each kind one instance batch per part and
+// each copy picking its own level of detail, and the ferns and sedges that `fronds.ts` builds. Each maple's leaves take
 // its color, red, orange or yellow, over their pale map, and a bare maple stands as its wood alone;
-// each fern and hosta takes a tint of its own. They sway in the scene's one wind field through the
+// each fern and sedge takes a tint of its own. They sway in the scene's one wind field through the
 // shared wind material, which reads each vertex's bend weight from the models' second texture
 // coordinates and draws the file's own textures.
-import type { InstanceBatch, LoadGltfOptions, Material, SketchContext } from '@null3d/engine';
+import {
+	type InstanceBatch,
+	type LoadGltfOptions,
+	type Material,
+	type QuatLike,
+	quat,
+	type SketchContext,
+	type Texture,
+} from '@null3d/engine';
 import type { Wind } from '@null3d/wind';
-import { type Part, partsOf, placed, standPart, swayingPart } from '../../lib/blender-models';
-import { PLANT_LAYER } from '../../lib/layers';
-import { random } from '../../lib/procedural';
+import {
+	type Part,
+	partsOf,
+	placedTurned,
+	type SwayLook,
+	swayingPart,
+} from '../../lib/blender-models';
+import { markPlant, PLANT_LAYER } from '../../lib/layers';
+import { random, rock } from '../../lib/procedural';
 import { sampleUrl } from '../../lib/samples';
 import { createSway } from '../../lib/sway';
 import {
-	type MapleColor,
-	PLANT_KINDS,
+	createGroundStones,
+	createLeafFall,
+	createNeedleFall,
+	type LeafColor,
+	MAPLE_TINTS,
+} from './cover';
+import { coniferMap, leafMaps } from './foliage';
+import {
+	autumnShrub,
+	azalea,
+	clippedShrub,
+	fern,
+	hanger,
+	LEAFY_ERRORS,
+	LEAFY_SHAPES,
+	type LeafyLevel,
+	LOW_SHRUB_ERRORS,
+	SHRUB_ERRORS,
+	sedge,
+	shrub,
+} from './fronds';
+import { LEAF_LAYER } from './land';
+import { mossyRock, type Scans } from './surfaces';
+import {
+	LOW_FORMS,
+	MOUND_ERRORS,
 	type PlantKind,
+	SIZES,
 	type Spot,
 	type TreeKind,
 	type Valley,
@@ -38,6 +77,7 @@ const SWAY = {
 		stiffness: 1.7,
 		rustle: 0.0025,
 		roughness: 0.7,
+		thicken: 0.6,
 		spring: 0.4,
 		perSize: true,
 	},
@@ -57,43 +97,236 @@ const SWAY = {
 		spring: 1.1,
 		perSize: true,
 	},
+	shrubNeedles: {
+		sway: 0.018,
+		stiffness: 1.4,
+		rustle: 0.0015,
+		roughness: 1,
+		spring: 1.1,
+		perSize: true,
+		thicken: 0.6,
+	},
 } as const;
 
 /**
- * The tints over the ground cover's own green, one to a copy, toward the concept's low growth:
- * olive, gold and dull red, in linear shares. In linear light the green map's green is about three
- * times its red, so a tint raises the red well past one and cuts the green to about a quarter of
- * it, which turns the leaves gold; it raises the blue to about half the red, so the leaves read at
- * the concept's strength under the scene's tone curve, and the drawn blue stays under the drawn
- * green.
- * The texture keeps each leaf's shading.
+ * The light that each plant's leaves let through, so a crown between the camera and the sun glows in
+ * its own color rather than standing black: the share that passes, and the linear color that each
+ * plant's own tint takes on the way, white where the tint alone colors it.
+ */
+const GLOW = {
+	needles: { share: 0.2, color: [0.161, 0.273, 0.06] },
+	red: { share: 0.36, color: [0.667, 0.579, 0.714] },
+	orange: { share: 0.38, color: [0.565, 0.634, 0.5] },
+	yellow: { share: 0.45, color: [0.54, 0.6, 0.714] },
+	plant: { share: 0.32, color: [0.292, 0.373, 0.062] },
+	shrub: { share: 0.22, color: [1, 1, 1] },
+	// The rock stands behind these, so less light reaches the back of their leaves.
+	hanger: { share: 0.12, color: [1, 1, 1] },
+	azalea: { share: 0.16, color: [1, 1, 1] },
+	mound: { share: 0.26, color: [1, 1, 1] },
+} as const;
+
+/** The share of their strength at which the plants' files store their vertex colors. */
+const COLOR_SHARE = 0.5;
+
+/** The pines' needles over their own map, in linear shares: a deep green, darker than the map's. */
+const PINE_TINT = [0.62, 0.66, 0.5] as const;
+
+/** How a plant stands: turned by its yaw, then leaned out over the cliff where it hangs over the rim. */
+export function standing({ x, z, yaw, lean }: Spot): QuatLike {
+	const turn = quat.fromEuler(quat.create(), 0, yaw, 0);
+	if (!lean) return turn;
+	const reach = Math.hypot(x, z) || 1;
+	// The top moves outward when the turn's axis lies across the way out.
+	const half = lean / 2;
+	const out: QuatLike = [
+		(z / reach) * Math.sin(half),
+		0,
+		(-x / reach) * Math.sin(half),
+		Math.cos(half),
+	];
+	return quat.multiply(quat.create(), out, turn);
+}
+
+/**
+ * How the plants change their level of detail: at once, since a level strays by about a pixel
+ * where it takes over. A shared band would leave a plant dotted for as long as the camera rests in it.
+ */
+const SWITCH = { fade: false } as const;
+
+/** The kind of plant that hangs on the cliff's wall. */
+export type WallKind = 'hanger';
+
+/** Where the garden's trees and plants stand, with those that hang on the wall under its rim. */
+export interface Planted extends Valley {
+	readonly wall: readonly Spot<WallKind>[];
+}
+
+/** The kinds of ground plant that are built in code. */
+type LeafyKind =
+	| 'fern'
+	| 'sedge'
+	| 'low-shrub'
+	| 'clipped-shrub'
+	| 'azalea'
+	| 'autumn-clump'
+	| WallKind;
+
+/**
+ * The tints over the ferns' and the sedges' own colors, one to a copy, in linear shares: as built,
+ * olive, deep green, and two on the turn toward autumn, so a bed of them varies.
  */
 const GROUND_TINTS: readonly (readonly [number, number, number])[] = [
-	[4.35, 1.09, 1.62],
-	[5.2, 1.17, 1.49],
-	[4.85, 0.87, 1.57],
+	[1, 1, 1],
+	[1.15, 1.05, 0.8],
+	[0.72, 0.82, 0.85],
+	[1.5, 1.08, 0.7],
+	[0.9, 1, 0.8],
 ];
 
-/**
- * The maples' leaf colors over their pale map, in linear shares, which read hue about 15, 26 and
- * 31 on the screen, the concept's red, orange and yellow maples, close together as its are.
- */
-const MAPLE_TINTS: Record<Exclude<MapleColor, 'bare'>, readonly [number, number, number]> = {
-	red: [0.9, 0.135, 0.04],
-	orange: [0.9, 0.305, 0.05],
-	yellow: [0.9, 0.375, 0.05],
-};
+/** The low shrubs' autumn colors, in linear shares: gold, rust, crimson, olive and deep green. */
+const SHRUB_TINTS: readonly (readonly [number, number, number])[] = [
+	[0.34, 0.2, 0.03],
+	[0.3, 0.12, 0.025],
+	[0.24, 0.04, 0.03],
+	[0.17, 0.15, 0.03],
+	[0.08, 0.11, 0.02],
+	[0.36, 0.17, 0.025],
+];
+
+/** The colors of the plants that hang on the wall, in linear shares: moss greens, an olive and a gold. */
+const HANGER_TINTS: readonly (readonly [number, number, number])[] = [
+	[0.085, 0.13, 0.026],
+	[0.12, 0.14, 0.026],
+	[0.06, 0.1, 0.03],
+	[0.19, 0.15, 0.028],
+	[0.1, 0.135, 0.032],
+	[0.24, 0.15, 0.026],
+];
+
+/** The clipped shrubs' colors, in linear shares: dark greens, an olive and two on the turn to rust. */
+const CLIPPED_TINTS: readonly (readonly [number, number, number])[] = [
+	[0.105, 0.155, 0.026],
+	[0.15, 0.17, 0.026],
+	[0.075, 0.125, 0.03],
+	[0.18, 0.15, 0.028],
+	[0.092, 0.138, 0.04],
+	[0.2, 0.125, 0.03],
+];
+/** The azaleas' autumn colors, in linear shares: a wine red to two of rust and ochre. */
+const AZALEA_TINTS: readonly (readonly [number, number, number])[] = [
+	[0.16, 0.032, 0.026],
+	[0.22, 0.082, 0.022],
+	[0.26, 0.15, 0.03],
+	[0.19, 0.04, 0.026],
+	[0.25, 0.105, 0.024],
+	[0.2, 0.115, 0.028],
+];
+
+/** The autumn mounds' colors, in linear shares: a wine red to two of rust, gold and olive. */
+const MOUND_TINTS: readonly (readonly [number, number, number])[] = [
+	[0.2, 0.036, 0.028],
+	[0.42, 0.12, 0.02],
+	[0.42, 0.26, 0.032],
+	[0.27, 0.05, 0.025],
+	[0.44, 0.17, 0.022],
+	[0.24, 0.19, 0.03],
+];
+/** The kinds of color that both autumn lists run through by turns: wine red, rust and ochre. */
+const AUTUMN_KINDS = 3;
 
 /**
- * The moss cushions' tint over their own moss, in linear shares: warmer, with less blue, so they read
- * stronger than the lawn they lie on, as the concept's cushions do.
+ * The kind of autumn color that each spot takes: the one whose nearest plant before it stands farthest
+ * off, so neighbors differ and each group holds them all.
  */
-const CUSHION_TINT = [1.15, 1.05, 0.45] as const;
+export function spreadColors(
+	spots: readonly { readonly x: number; readonly z: number }[],
+): number[] {
+	const kinds: number[] = [];
+	const nearest = new Float64Array(AUTUMN_KINDS);
+	for (const [k, { x, z }] of spots.entries()) {
+		nearest.fill(Number.POSITIVE_INFINITY);
+		for (let other = 0; other < k; other++) {
+			const at = spots[other] as { x: number; z: number };
+			const kind = kinds[other] as number;
+			nearest[kind] = Math.min(nearest[kind] as number, (at.x - x) ** 2 + (at.z - z) ** 2);
+		}
+		kinds.push(nearest.indexOf(Math.max(...nearest)));
+	}
+	return kinds;
+}
+
+/** The tints of each kind of leafy plant. */
+const LEAFY_TINTS = {
+	fern: GROUND_TINTS,
+	sedge: GROUND_TINTS,
+	'low-shrub': SHRUB_TINTS,
+	hanger: HANGER_TINTS,
+	'clipped-shrub': CLIPPED_TINTS,
+	azalea: AZALEA_TINTS,
+	'autumn-clump': MOUND_TINTS,
+} as const;
+
+/**
+ * The moss mounds: their linear olive, how many shapes they come in, how far each reaches at a size
+ * of one, in meters, and how deep it sinks, as a share of its reach. A mound's widest part lies under
+ * the ground, so its sides run into the soil with no rim. Each shape has a shade of its own.
+ */
+const MOUND = {
+	olive: [0.105, 0.1, 0.03],
+	shapes: 3,
+	shades: [0.8, 0.98, 1.16],
+	reach: 0.78,
+	sink: 0.13,
+} as const;
+
+/**
+ * Stands the moss mounds: uneven humps in the scanned moss, each with a turn and a height. The mesh
+ * carries the shade, not the copy, so the mounds draw with the rocks' own builds of the shader.
+ */
+function moundsOfMoss(
+	{ scene, geometry, materials }: SketchContext,
+	scans: Scans,
+	spots: readonly Spot[],
+	next: () => number,
+	keep: (batch: InstanceBatch, layers: number) => void,
+): void {
+	const material = mossyRock(materials, scans, { moss: 1, mossTile: 0.5 });
+	for (let shape = 0; shape < MOUND.shapes; shape++) {
+		const mine = spots.filter((_, k) => k % MOUND.shapes === shape);
+		if (mine.length === 0) continue;
+		const meshAt = (detail: number) => {
+			const arrays = rock(700 + shape, detail, [1, 0.4 + 0.08 * shape, 0.78 + 0.1 * shape], 0.06);
+			const colors = new Float32Array((arrays.positions as Float32Array).length);
+			const shade = MOUND.shades[shape] as number;
+			for (let k = 0; k < colors.length; k++) colors[k] = shade * (MOUND.olive[k % 3] as number);
+			return geometry.fromArrays({ ...arrays, colors, levels: false });
+		};
+		const mesh = meshAt(3);
+		mesh.setLevels(
+			MOUND_ERRORS.map((error, k) => ({ mesh: meshAt(2 - k), error })),
+			SWITCH,
+		);
+		const batch = scene.createInstances(mesh, mine.length, {
+			material,
+			castShadows: true,
+			receiveShadows: true,
+		});
+		keep(batch, 1);
+		mine.forEach(({ x, y, z, yaw, size }, row) => {
+			const reach = MOUND.reach * size;
+			batch.positions.set([x, y - MOUND.sink * reach, z], row * 3);
+			batch.rotations.set([0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)], row * 4);
+			batch.scales.set([reach, reach * (0.7 + 0.5 * next()), reach], row * 3);
+		});
+		batch.markDirty();
+	}
+}
 
 /** The garden's ground plants that carry tufts over their body; the moss cushion is a body alone. */
-const TUFTED: readonly PlantKind[] = ['rim-conifer', 'clipped-shrub', 'azalea', 'autumn-clump'];
+const TUFTED: readonly Exclude<PlantKind, LeafyKind>[] = ['rim-conifer'];
 /** The ground plants with a map of their own and no tint, from the garden's file. */
-const GARDEN_PLANTS: readonly PlantKind[] = [...TUFTED, 'moss-cushion'];
+const GARDEN_PLANTS: readonly Exclude<PlantKind, LeafyKind>[] = [...TUFTED, 'moss-cushion'];
 
 /** The models that the planting draws: each tree's wood and leaves, and the pines' solid needle pads, with each ground plant's parts. */
 export interface PlantModels {
@@ -101,7 +334,9 @@ export interface PlantModels {
 		TreeKind,
 		{ readonly wood: Part; readonly leaves: Part; readonly bodies?: Part }
 	>;
-	readonly plants: Record<PlantKind, readonly Part[]>;
+	readonly plants: Record<Exclude<PlantKind, LeafyKind>, readonly Part[]>;
+	/** The tiled picture of the maples' bark, with its height in alpha. */
+	readonly bark: Texture;
 }
 
 /** The planting's model files, which a scene may download ahead of `loadPlants`. */
@@ -109,34 +344,32 @@ export const PLANT_FILES = {
 	pines: sampleUrl('sources/showcase/creek-pines/pines.glb'),
 	maples: sampleUrl('sources/showcase/creek-maples/maples.glb'),
 	garden: sampleUrl('sources/showcase/creek-garden-plants/garden.glb'),
-	plants: sampleUrl('sources/showcase/creek/plants.glb'),
+	bark: sampleUrl('sources/materials/creek-bark/maple-bark.ktx2'),
 } as const;
 
 /**
- * Loads the pines', the maples', the garden plants' and the ferns' and hostas' files at once, with
+ * Loads the pines', the maples' and the garden plants' files at once, with
  * the load options that `options` gives, such as a residency group.
  */
 export async function loadPlants(
 	{ assets }: SketchContext,
 	options: LoadGltfOptions = {},
 ): Promise<PlantModels> {
-	const [pines, maples, garden, plantsFile] = await Promise.all(
-		[PLANT_FILES.pines, PLANT_FILES.maples, PLANT_FILES.garden, PLANT_FILES.plants].map((file) =>
-			assets.loadGltf(file, options),
-		),
-	);
+	const [pines, maples, garden, bark] = await Promise.all([
+		assets.loadGltf(PLANT_FILES.pines, options),
+		assets.loadGltf(PLANT_FILES.maples, options),
+		assets.loadGltf(PLANT_FILES.garden, options),
+		assets.loadTexture(PLANT_FILES.bark, { ...options, wrap: 'repeat', anisotropy: 8 }),
+	]);
 	const pine = partsOf(pines);
 	const maple = partsOf(maples);
 	const ground = partsOf(garden);
-	const plant = partsOf(plantsFile);
 	const pineKinds = ['pine-tall', 'pine-narrow', 'pine-low'] as const;
-	const plants = {} as Record<PlantKind, readonly Part[]>;
-	for (const kind of PLANT_KINDS)
-		plants[kind] = !GARDEN_PLANTS.includes(kind)
-			? [plant(kind)]
-			: TUFTED.includes(kind)
-				? [ground(`${kind}-body`), ground(`${kind}-tufts`)]
-				: [ground(`${kind}-body`)];
+	const plants = {} as PlantModels['plants'];
+	for (const kind of GARDEN_PLANTS)
+		plants[kind] = TUFTED.includes(kind)
+			? [ground(`${kind}-body`), ground(`${kind}-tufts`)]
+			: [ground(`${kind}-body`)];
 	return {
 		trees: {
 			...Object.fromEntries(
@@ -152,7 +385,13 @@ export async function loadPlants(
 			maple: { wood: maple('maple-wood'), leaves: maple('maple-leaves') },
 		} as PlantModels['trees'],
 		plants,
+		bark,
 	};
+}
+
+/** A material that takes the share of light that its leaves let through. */
+interface Translucent {
+	set(values: { diffuseTransmission: number }): unknown;
 }
 
 /** The drawn plants, and what a frame changes on them. */
@@ -160,10 +399,15 @@ export interface Plants {
 	/** Gives the wind material the field's newest state, which a frame calls after the field steps. */
 	update(): void;
 	/**
+	 * Sets how much light the leaves let through, as a share of their daylight's: after sunset no sun
+	 * stands behind them, and a crown at full share would glow by itself against the dark ground.
+	 */
+	setGlow(share: number): void;
+	/**
 	 * Fits the plants to the lowest quality tier while `lowest` is true: the water mirrors none of
-	 * them, no shadow falls on them, and the ground plants show their solid bodies without the
-	 * blended tufts. A crown's many small leaves cover each pixel several times, and a tablet with
-	 * little memory spends as long on their shadow lookups as on the rest of the picture.
+	 * them, and no shadow falls on them. A crown's many small leaves cover each pixel several times,
+	 * and a tablet with little memory spends as long on their shadow lookups as on the rest of the
+	 * picture.
 	 */
 	fit(lowest: boolean): void;
 }
@@ -176,136 +420,229 @@ export interface Plants {
 export function createPlants(
 	ctx: SketchContext,
 	wind: Wind,
-	valley: Valley,
+	valley: Planted,
 	models: PlantModels,
+	scans: Scans,
+	without: ReadonlySet<string> = new Set(),
 ): Plants {
 	const sway = createSway(ctx, { wind });
-	/** Every batch of plants, and of them the blended tufts. */
-	const batches: InstanceBatch[] = [];
-	const tufts = new Set<InstanceBatch>();
-	const keep = (batch: InstanceBatch, blended: boolean): void => {
-		batches.push(batch);
-		if (blended) tufts.add(batch);
+	/**
+	 * Every batch of plants, with the layers that it takes outside the lowest quality tier. In that
+	 * tier a batch moves to the settled leaves' layer, which the camera and the sun draw and the
+	 * water's reflection leaves out, and it receives no shadow.
+	 */
+	const batches: { batch: InstanceBatch; layers: number }[] = [];
+	const keep = (batch: InstanceBatch, layers: number): void => {
+		batches.push({ batch, layers });
 	};
 	/**
-	 * One batch of a part over the spots that stand it. Its copies stay white, but they hold a color
-	 * as the tinted batches' do, so both draw with one build of the plants' shader.
+	 * One batch of a part over the spots that stand it, each copy with a color of its own if one is
+	 * given. Every copy holds a color, which brings the file's colors back to their full strength, so
+	 * all draw with one build of the plants' shader.
 	 */
-	const stand = (part: Part, spots: readonly Spot[], material: Material, blended = false) => {
-		if (spots.length === 0) return;
-		keep(standPart(ctx, part, spots, material, !blended, true), blended);
-	};
-	/** One batch of a part over the spots that stand it, each copy with a color of its own. */
-	const tinted = (
+	const stand = (
 		part: Part,
 		spots: readonly Spot[],
 		material: Material,
-		colorOf: (spot: Spot) => readonly number[],
-		blended = false,
+		{
+			shadows = true,
+			colorOf,
+		}: { shadows?: boolean; colorOf?: (spot: Spot) => readonly number[] } = {},
 	) => {
 		if (spots.length === 0) return;
 		const batch = ctx.scene.createInstances(part.mesh, spots.length, {
 			material,
-			castShadows: !blended,
+			castShadows: shadows,
 			receiveShadows: true,
 			colors: true,
 		});
-		keep(batch, blended);
 		spots.forEach((spot, row) => {
 			// Each plant's foot sinks a little, so no copy stands proud of a slope.
-			const { position, rotation, scale } = placed(
+			const { position, rotation, scale } = placedTurned(
 				part,
 				[spot.x, spot.y - 0.03, spot.z],
-				spot.yaw,
+				standing(spot),
 				spot.size,
+				spot.width,
 			);
 			batch.positions.set(position, row * 3);
 			batch.rotations.set(rotation, row * 4);
 			batch.scales.set(scale, row * 3);
-			batch.colors?.set([...colorOf(spot), 1], row * 4);
+			const tint = colorOf?.(spot) ?? [1, 1, 1];
+			batch.colors?.set([...tint.map((share) => share / COLOR_SHARE), 1], row * 4);
 		});
+		keep(markPlant(batch), PLANT_LAYER);
 		batch.markDirty();
+	};
+	/** The materials whose leaves let light through, with the share of it that each passes by day. */
+	const glowing: { material: Translucent; share: number }[] = [];
+	/** The wind material of a part whose leaves let light through. */
+	const leafy = (part: Part, look: SwayLook, glow: NonNullable<SwayLook['translucency']>) => {
+		const material = swayingPart(sway, part, { ...look, translucency: glow }, true);
+		glowing.push({
+			material: material as unknown as Translucent,
+			share: glow.share,
+		});
+		return material;
 	};
 	const next = random(91);
 	for (const [kind, { wood, leaves, bodies }] of Object.entries(models.trees) as [
 		TreeKind,
 		PlantModels['trees'][TreeKind],
 	][]) {
-		const spots = valley.trees.filter((spot) => spot.kind === kind);
-		stand(wood, spots, swayingPart(sway, wood, SWAY.wood, false));
+		const spots = without.has('trees') ? [] : valley.trees.filter((spot) => spot.kind === kind);
+		// The maple's file holds a plain bark, so close by its wood takes a picture. The pines' files hold
+		// their plates.
+		const look = kind === 'maple' ? { ...SWAY.wood, bark: models.bark } : SWAY.wood;
+		stand(wood, spots, swayingPart(sway, wood, look, false));
 		if (bodies) stand(bodies, spots, swayingPart(sway, bodies, SWAY.needles, false));
+		if (without.has('crowns')) continue;
 		if (kind !== 'maple') {
-			stand(leaves, spots, swayingPart(sway, leaves, SWAY.needles, true));
+			stand(leaves, spots, leafy(leaves, SWAY.needles, GLOW.needles), { colorOf: () => PINE_TINT });
 			continue;
 		}
-		// A maple's leaves take its color, a little lighter or darker; a bare maple keeps its wood alone.
-		const leafy = spots.filter((spot) => spot.color !== 'bare');
-		tinted(leaves, leafy, swayingPart(sway, leaves, SWAY.leaves, true), (spot) => {
-			const shade = 0.9 + 0.2 * next();
-			return MAPLE_TINTS[(spot.color ?? 'red') as Exclude<MapleColor, 'bare'>].map(
-				(share) => share * shade,
-			);
-		});
+		// A maple's leaves take its color, a little lighter or darker, and pass light of that color; a
+		// bare maple keeps its wood alone.
+		for (const [color, tint] of Object.entries(MAPLE_TINTS) as [
+			LeafColor,
+			readonly [number, number, number],
+		][]) {
+			const crowned = spots.filter((spot) => spot.color === color);
+			if (crowned.length === 0) continue;
+			stand(leaves, crowned, leafy(leaves, SWAY.leaves, GLOW[color]), {
+				colorOf: () => {
+					const shade = 0.9 + 0.2 * next();
+					return tint.map((share) => share * shade);
+				},
+			});
+		}
 	}
-	for (const kind of PLANT_KINDS) {
-		const spots = valley.plants.filter((spot) => spot.kind === kind);
+	if (!without.has('litter')) {
+		createLeafFall(ctx, valley.trees);
+		createNeedleFall(ctx, valley.trees);
+	}
+	createGroundStones(ctx, scans);
+	// The ferns, the sedges and the leafy shrubs share one material and one picture of leaves, so they
+	// build one set of programs.
+	// They differ by the color of the light that passes alone.
+	const maps = leafMaps(ctx);
+	const leafyIn = (glow: (typeof GLOW)[keyof typeof GLOW], roughness = 0.85): Material => {
+		const material = sway.material({
+			...SWAY.plant,
+			weight: 'height',
+			height: SIZES.fern.height,
+			roughness,
+			translucency: glow,
+			...maps,
+			cutout: true,
+		});
+		glowing.push({ material: material as unknown as Translucent, share: glow.share });
+		return material;
+	};
+	const leafyMaterial = leafyIn(GLOW.plant);
+	const shrubMaterial = leafyIn(GLOW.shrub);
+	const own: Partial<Record<LeafyKind | WallKind, Material>> = {
+		azalea: leafyIn(GLOW.azalea),
+		'autumn-clump': leafyIn(GLOW.mound),
+		// Matt, since a sheen from the open sky would turn leaves that face it gray.
+		hanger: leafyIn(GLOW.hanger, 1),
+		'low-shrub': shrubMaterial,
+		'clipped-shrub': shrubMaterial,
+	};
+	const plants = without.has('shrubs') ? [] : valley.plants;
+	const hangers = without.has('shrubs') ? [] : valley.wall;
+	const growing: readonly Spot<LeafyKind | PlantKind>[] = [...plants, ...hangers];
+	const autumn = plants.filter(({ kind }) => kind === 'azalea' || kind === 'autumn-clump');
+	const colors = spreadColors(autumn);
+	const autumnColors = new Map<Spot, number>(autumn.map((spot, k) => [spot, colors[k] as number]));
+	for (const { kind, build, errors } of [
+		{ kind: 'fern', build: fern, errors: LEAFY_ERRORS },
+		{ kind: 'sedge', build: sedge, errors: LEAFY_ERRORS },
+		{ kind: 'low-shrub', build: shrub, errors: LOW_SHRUB_ERRORS },
+		{ kind: 'clipped-shrub', build: clippedShrub, errors: SHRUB_ERRORS },
+		{ kind: 'azalea', build: azalea, errors: SHRUB_ERRORS },
+		{ kind: 'hanger', build: hanger, errors: LOW_SHRUB_ERRORS },
+		{ kind: 'autumn-clump', build: autumnShrub, errors: LOW_SHRUB_ERRORS },
+	] as const) {
+		// An azalea and an autumn mound are lower and wider than the shrub whose shape they take.
+		const [wide, high] = LOW_FORMS[kind as keyof typeof LOW_FORMS] ?? [1, 1];
+		const spots = growing.filter((spot) => spot.kind === kind);
+		for (let shape = 0; shape < LEAFY_SHAPES; shape++) {
+			const mine = spots.filter((_, k) => k % LEAFY_SHAPES === shape);
+			if (mine.length === 0) continue;
+			const mesh = ctx.geometry.fromArrays({ ...build(shape), levels: false });
+			mesh.setLevels(
+				errors.map((error, k) => ({
+					mesh: ctx.geometry.fromArrays({
+						...build(shape, (k + 1) as LeafyLevel),
+						levels: false,
+					}),
+					error,
+				})),
+				SWITCH,
+			);
+			const batch = ctx.scene.createInstances(mesh, mine.length, {
+				material: own[kind] ?? leafyMaterial,
+				castShadows: true,
+				receiveShadows: true,
+				colors: true,
+			});
+			mine.forEach((spot, row) => {
+				const { x, y, z, yaw, size, width = 1, light = 1 } = spot;
+				const tints = LEAFY_TINTS[kind];
+				const color = autumnColors.get(spot);
+				const turn =
+					color === undefined
+						? Math.floor(next() * tints.length)
+						: color + AUTUMN_KINDS * Math.floor((next() * tints.length) / AUTUMN_KINDS);
+				const tint = tints[turn] as readonly number[];
+				const shade = (0.8 + 0.35 * next()) * light;
+				batch.positions.set([x, y - 0.02, z], row * 3);
+				batch.rotations.set([0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)], row * 4);
+				batch.scales.set([size * wide * width, size * high, size * wide], row * 3);
+				batch.colors?.set([...tint.map((share) => share * shade), 1], row * 4);
+			});
+			keep(markPlant(batch), PLANT_LAYER);
+			batch.markDirty();
+		}
+	}
+	const needles = coniferMap(ctx);
+	for (const kind of GARDEN_PLANTS) {
+		const spots = plants.filter((spot) => spot.kind === kind);
 		const parts = models.plants[kind];
 		if (kind === 'moss-cushion') {
-			// The cushions take a warmer, stronger tint than the lawn's moss, so they stand out of it.
-			const [part] = parts as [Part];
-			tinted(part, spots, swayingPart(sway, part, SWAY.plant, false), () => {
-				const shade = 0.9 + 0.2 * next();
-				return CUSHION_TINT.map((share) => share * shade);
-			});
+			moundsOfMoss(ctx, scans, spots, next, keep);
 			continue;
 		}
-		if (kind === 'clipped-shrub') {
-			// The clipped shrubs take a cool grey tint over their own dark map: darker than the
-			// model draws and a little toward green, as the concept's clipped shrubs read. Their
-			// tufts blend, as the garden's ground cover does: the shrubs stand far from the camera
-			// and their cut-out leaves cover few pixels, where a masked edge flickers as the camera
-			// moves. A blended tuft draws every card, so it keeps no card levels of its own, and it
-			// casts no shadow of its own, since a blended caster would draw each card's whole quad.
-			parts.forEach((part, k) => {
-				tinted(
-					part,
-					spots.map((spot) => ({ ...spot, y: spot.y - 0.03 })),
-					swayingPart(sway, part, SWAY.plant, k > 0, k > 0),
-					() => [0.7, 0.69, 0.74],
+		// The conifer has an opaque body, and tufts cut from their cards: soft edges would cover its
+		// rim's whole width, and each would show the bright cloud where more needles stand behind it. It
+		// keeps no card levels; the trees keep theirs.
+		parts.forEach((part, k) => {
+			stand(
+				part,
+				spots,
+				swayingPart(
+					sway,
+					k > 0 ? { ...part, maps: { ...part.maps, map: needles } } : part,
+					SWAY.shrubNeedles,
 					k > 0,
-				);
-			});
-			continue;
-		}
-		if (GARDEN_PLANTS.includes(kind)) {
-			// The garden's plants carry their own colors: an opaque body, and tufts cut from their
-			// cards. The tufts blend rather than test a cutoff: the shrubs' cut-out leaves cover a
-			// few pixels at the camera's distance, where a masked edge flickers as the camera moves.
-			// They draw every card, so the ground cover keeps no card levels; the trees keep theirs.
-			// They cast no shadow of their own, where a blended caster would draw each whole card.
-			parts.forEach((part, k) => {
-				stand(
-					part,
-					spots.map((spot) => ({ ...spot, y: spot.y - 0.03 })),
-					swayingPart(sway, part, SWAY.plant, k > 0, k > 0),
-					k > 0,
-				);
-			});
-			continue;
-		}
-		// Each fern and hosta takes one of the tints, a little lighter or darker, over its own map.
-		const [part] = parts as [Part];
-		tinted(part, spots, swayingPart(sway, part, SWAY.plant, true), () => {
-			const tint = GROUND_TINTS[Math.floor(next() * GROUND_TINTS.length)] as readonly number[];
-			const shade = 0.85 + 0.3 * next();
-			return tint.map((share) => share * shade);
+				),
+				{
+					colorOf: // The conifer's pale tips are held back to a green that sits in the garden's light.
+						() => [0.6, 0.74, 0.56],
+				},
+			);
 		});
 	}
 	return {
 		update: () => sway.update(),
+		setGlow(share) {
+			for (const { material, share: day } of glowing)
+				material.set({ diffuseTransmission: day * share });
+		},
 		fit(lowest) {
-			for (const batch of batches) {
-				batch.setLayers(!lowest ? 1 : tufts.has(batch) ? 0 : PLANT_LAYER);
+			for (const { batch, layers } of batches) {
+				batch.setLayers(lowest ? LEAF_LAYER : layers);
 				batch.setReceiveShadows(!lowest);
 			}
 		},

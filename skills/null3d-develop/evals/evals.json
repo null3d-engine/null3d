@@ -79,13 +79,13 @@
     {
       "id": 6,
       "prompt": "Use null3d to add motion blur to my racing game.",
-      "expected_output": "The answer says motion blur is not in null3d, does not invent a post.set option for it, and explains that a custom effect cannot read the frame before, so it offers to skip it or to fake speed another way, such as a radial blur effect toward the screen's center with post.addEffect, which is built.",
+      "expected_output": "The answer turns motion blur on with post.set({ motionBlur: { shutter, maxBlur } }), which is built and blurs both the camera's moves and moving objects. It says that a streak keeps its length at every frame rate, turns the blur off for a visitor who prefers reduced motion, and calls post.cut() when the race jumps to another camera.",
       "files": [],
       "expectations": [
-        "States that motion blur is not part of null3d or that its docs status must be checked",
-        "Does not use a nonexistent option such as post.set({ motionBlur })",
-        "Offers a workaround using post.addEffect, presented as built, or explains the trade-off of skipping it",
-        "Mentions the cost of wide blurs on phones"
+        "Turns motion blur on with post.set({ motionBlur }) and its shutter or maxBlur settings",
+        "Reads preferences.reducedMotion and turns the blur off for it",
+        "Calls post.cut() at a camera cut or a respawn, or says that the engine finds a large jump by itself",
+        "Names the quality setting motionBlurSamples or says that lower presets draw fewer samples"
       ]
     },
     {

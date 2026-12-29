@@ -12,8 +12,11 @@ type Environment = Parameters<typeof repoBrowserOptions>[0];
  * The launch options of a test that times GPU work, in `environment`: that browser's own flags, and
  * the flags that make its GPU timestamps exact.
  */
-export function timingBrowser(environment: Environment = 'chrome-real-gpu') {
-	return { launchOptions: repoBrowserOptions(environment, GPU_TIMING_ARGS) };
+export function timingBrowser(
+	environment: Environment = 'chrome-real-gpu',
+	args: readonly string[] = [],
+) {
+	return { launchOptions: repoBrowserOptions(environment, [...GPU_TIMING_ARGS, ...args]) };
 }
 
 /** The launch of a cost test, which needs a computer with a GPU of its own. */

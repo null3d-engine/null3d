@@ -35,8 +35,10 @@ use null3d_render::frame::{CanvasOutput, FrameBuilder};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::graph::RenderScale;
 use null3d_render::light_grid::{ClusterParams, DEFAULT_GRID, GridView, LightGrid, LightLimits};
+use null3d_render::local_exposure::LocalExposure;
 use null3d_render::materials::Shading;
 use null3d_render::materials::feature;
+use null3d_render::motion_blur::MotionBlur;
 use null3d_render::outline::Outline;
 use null3d_render::output::{Antialias, Output, SceneColor, ToneMapping};
 use null3d_render::parallel_record::ParallelRecorder;
@@ -92,6 +94,7 @@ fn shadow_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
         cascades: 4,
         map_size: 1024,
         bias: 0.5,
+        angular_size: 0.0,
         normal_bias: 1.0,
         intensity: 1.0,
         distance: 60.0,
@@ -208,6 +211,7 @@ fn skinning_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
         cascades: 2,
         map_size: 1024,
         bias: 0.5,
+        angular_size: 0.0,
         normal_bias: 1.0,
         intensity: 1.0,
         distance: 40.0,
@@ -722,7 +726,8 @@ fn sorted_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
 /// Records frames of a world spread over grid cells whose camera turns and moves, so each frame
 /// sees other cells. Every eighth frame a still object and a still row move into another cell and
 /// back, which builds the cell order again. The camera's path repeats every 24 frames, so the
-/// warm-up sees every view that later frames see. Returns what the frames after it allocated.
+/// warm-up sees every view that later frames see, and it outlasts the wait after which the arenas
+/// give back the room of the first frame's uploads. Returns what the frames after it allocated.
 fn spread_allocations<B: FrameBuilder>(renderer: B) -> u64 {
     let mut world = World::build_sized(renderer, 216);
     let batch = world.spread(200, 3000, 5);
@@ -746,7 +751,7 @@ fn spread_allocations<B: FrameBuilder>(renderer: B) -> u64 {
         }
         world.record(false);
     };
-    while world.frame < 60 {
+    while world.frame < 72 {
         step(&mut world);
     }
     CountingAllocator::arm();
@@ -1468,16 +1473,42 @@ fn exposure_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
     )
 }
 
+/// Local exposure after automatic exposure, with shares that change every frame.
+fn local_exposure_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
+    let settings = world.renderer.settings_mut();
+    settings.set_auto_exposure(Some(AutoExposure::default()));
+    settings.set_local_exposure(Some(LocalExposure::default()));
+    feature_allocations(
+        &mut world,
+        "local exposure",
+        &[template::LOCAL_EXPOSURE_ATLAS],
+        |world, frame| {
+            let settings = world.renderer.settings_mut();
+            settings.set_clock(frame as f32 * 0.016, 0.016, frame);
+            settings.set_local_exposure(Some(LocalExposure {
+                shadows: 0.5 + (frame % 8) as f32 * 0.05,
+                ..LocalExposure::default()
+            }));
+        },
+    )
+}
+
 #[test]
-fn frames_with_the_exposure_meter_allocate_nothing() {
+fn frames_with_automatic_and_local_exposure_allocate_nothing() {
     let _only = CountingAllocator::exclusive();
     CountingAllocator::track_this_thread();
     assert_eq!(exposure_allocations(hdr_world()), 0, "WebGPU");
+    assert_eq!(local_exposure_allocations(hdr_world()), 0, "WebGPU, local");
     for multi_draw in [true, false] {
         assert_eq!(
             exposure_allocations(hdr_webgl2_world(multi_draw)),
             0,
             "WebGL2, multi-draw {multi_draw}"
+        );
+        assert_eq!(
+            local_exposure_allocations(hdr_webgl2_world(multi_draw)),
+            0,
+            "WebGL2, local, multi-draw {multi_draw}"
         );
     }
 }
@@ -1604,6 +1635,24 @@ fn depth_of_field_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
     )
 }
 
+/// Motion blur with a shutter that changes every frame.
+fn motion_blur_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
+    let settings = world.renderer.settings_mut();
+    settings.set_motion_blur(Some(MotionBlur::default()));
+    feature_allocations(
+        &mut world,
+        "motion blur",
+        &[template::MOTION_BLUR_SETUP, template::MOTION_BLUR_SETUP_MS],
+        |world, frame| {
+            let settings = world.renderer.settings_mut();
+            settings.set_motion_blur(Some(MotionBlur {
+                shutter: 0.2 + (frame % 8) as f32 * 0.1,
+                ..MotionBlur::default()
+            }));
+        },
+    )
+}
+
 #[test]
 fn frames_with_bloom_depth_of_field_the_sky_and_the_volumetric_fog_allocate_nothing() {
     let _only = CountingAllocator::exclusive();
@@ -1613,6 +1662,11 @@ fn frames_with_bloom_depth_of_field_the_sky_and_the_volumetric_fog_allocate_noth
         depth_of_field_allocations(hdr_world()),
         0,
         "depth of field on WebGPU"
+    );
+    assert_eq!(
+        motion_blur_allocations(hdr_world()),
+        0,
+        "motion blur on WebGPU"
     );
     assert_eq!(
         physical_sky_allocations(hdr_world()),
@@ -1639,6 +1693,11 @@ fn frames_with_bloom_depth_of_field_the_sky_and_the_volumetric_fog_allocate_noth
             depth_of_field_allocations(hdr_webgl2_world(multi_draw)),
             0,
             "depth of field on WebGL2, multi-draw {multi_draw}"
+        );
+        assert_eq!(
+            motion_blur_allocations(hdr_webgl2_world(multi_draw)),
+            0,
+            "motion blur on WebGL2, multi-draw {multi_draw}"
         );
         assert_eq!(
             physical_sky_allocations(hdr_webgl2_world(multi_draw)),
@@ -1673,6 +1732,8 @@ fn probe_grid_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
         counts: [4, 4, 4],
         intensity: 1.0,
         environment_weight: 1.0,
+        live_bounce: true,
+        sees_sky: true,
     };
     world.renderer.settings_mut().set_probe_grid(Some(grid));
     feature_allocations(

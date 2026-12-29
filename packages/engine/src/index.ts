@@ -292,6 +292,8 @@ export type {
 	DofSettings,
 	ExposureMetering,
 	GradingSettings,
+	LocalExposureSettings,
+	MotionBlurSettings,
 	OutlineSettings,
 	Post,
 	PostSettings,
@@ -380,6 +382,7 @@ export type {
 	ShaderValues,
 	ShadowCatcherOptions,
 	ShadowCatcherValues,
+	ShadowSide,
 	ShapeLevels,
 	SphereOptions,
 	StandardBaseOptions,
@@ -399,6 +402,7 @@ export type {
 	AmbientLightOptions,
 	Camera,
 	CameraOptions,
+	CloudShadowOptions,
 	DirectionalLight,
 	DirectionalLightOptions,
 	DirectionalShadowOptions,
@@ -445,6 +449,7 @@ export type {
 	SpriteOptions,
 	SpriteValues,
 } from './scene/sprites';
+export type { StarGlow, StarMap, StarMapOptions } from './scene/star-map';
 export type {
 	CanvasRect,
 	CanvasTextureOptions,

@@ -26,7 +26,7 @@ use crate::effects::{
 };
 use crate::frame::{RecordError, UploadArena};
 use crate::graph::{RenderScale, Size};
-use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::pipelines::{DepthBias, KeptPipeline, PipelineCache, PipelineKey};
 use crate::view::{Fullscreen, MAX_VIEWS, View};
 
 /// Bytes of the uniform buffer: a block for each view.
@@ -115,8 +115,8 @@ pub(crate) struct FullscreenPasses {
     /// The format that the scene's views draw into, which a full-screen pass takes unless its
     /// fragment form declares a compute pass's format.
     format: u32,
-    /// Each view's pipeline, with the template, depth read and target format it was asked for.
-    pipelines: [Option<(u32, bool, u32, u32)>; MAX_VIEWS],
+    /// Each view's pipeline.
+    pipelines: [KeptPipeline; MAX_VIEWS],
     created: bool,
     /// The block that each view's part of the buffer holds, or `None` before its upload.
     uploaded: [Option<Block>; MAX_VIEWS],
@@ -180,8 +180,7 @@ impl FullscreenPasses {
         }
     }
 
-    /// Asks `pipelines` for the pipeline of the pass at view place `place`, when its template, its
-    /// depth read or its target's format changed.
+    /// Asks `pipelines` for the pipeline of the pass at view place `place`.
     pub(crate) fn request_pipeline(
         &mut self,
         pipelines: &mut PipelineCache,
@@ -190,12 +189,10 @@ impl FullscreenPasses {
     ) {
         let multisampled = self.reads_multisampled(pass);
         let format = self.format_of(pass);
-        let slot = &mut self.pipelines[place];
-        if !matches!(*slot, Some((t, ms, f, _)) if t == pass.template && ms == multisampled && f == format)
-        {
-            let id = pipelines.id(pipeline(pass.template, format, multisampled));
-            *slot = Some((pass.template, multisampled, format, id));
-        }
+        pipelines.keep(
+            &mut self.pipelines[place],
+            pipeline(pass.template, format, multisampled),
+        );
     }
 
     /// The id of the pipeline that the pass at view place `place` draws with, once asked for.
@@ -204,7 +201,7 @@ impl FullscreenPasses {
             .get(place)
             .copied()
             .flatten()
-            .map(|(_, _, _, id)| id)
+            .map(|(_, id)| id)
     }
 
     /// The output's sizes that the last block of the pass at view place `place` gave its shader.
@@ -282,7 +279,7 @@ impl FullscreenPasses {
             (ids.first_group + place as u32, layout),
             (ids.buffer, (place * BLOCK) as u32, BLOCK_BYTES as u32),
             (inputs.color, ids.sampler, inputs.depth),
-            0,
+            (0, 0),
         )?;
         self.bound[place] = Some((inputs, layout));
         Ok(())
@@ -445,7 +442,7 @@ impl FullscreenPasses {
                 (ids.first_layer_group + slot, layout),
                 (ids.layer_buffer, slot * BLOCK as u32, BLOCK_BYTES as u32),
                 (read.color, ids.sampler, read.depth),
-                0,
+                (0, 0),
             )?;
             self.bound_layers[place][layer as usize] = Some((read, layout));
         }
@@ -464,7 +461,7 @@ impl FullscreenPasses {
         target: u32,
         state: u8,
     ) -> Result<(), RecordError> {
-        let Some((_, _, _, pipeline)) = self.pipelines[place] else {
+        let Some((_, pipeline)) = self.pipelines[place] else {
             return Ok(());
         };
         let Some(made) = self.fallback[place].filter(|made| made.target == target) else {
@@ -545,7 +542,7 @@ impl FullscreenPasses {
         place: usize,
         pass: &Fullscreen,
     ) -> Result<(), RecordError> {
-        let Some((_, _, _, pipeline)) = self.pipelines[place] else {
+        let Some((_, pipeline)) = self.pipelines[place] else {
             return Ok(());
         };
         if pass.maps.any() {

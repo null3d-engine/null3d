@@ -5,10 +5,10 @@
 // ground or sinks into it.
 import type { MeshArrays, SketchContext } from '@null3d/engine';
 import { Noise, random, rock } from '../../lib/procedural';
-import { rockMaps } from './cliff';
 import { gardenPlaces, lowestGround, nearLedge } from './garden';
 import { alongFlight, flights, STAIRS } from './land';
 import { mossy, TEXTURED_MOSS } from './stones';
+import { mossyRock, type Scans, standRock } from './surfaces';
 
 /**
  * The slabs: how far each reaches past its tread's length, so the steps overlap a little; how far its
@@ -20,7 +20,7 @@ import { mossy, TEXTURED_MOSS } from './stones';
  */
 const SLAB = {
 	overlap: 0.08,
-	sink: 0.35,
+	sink: 0.42,
 	lift: 0.03,
 	width: 0.12,
 	edge: 0.06,
@@ -37,9 +37,9 @@ const STRIPS = 6;
  * tread is a warm stone, which the rock texture's own cast deepens, darker and stronger than the
  * ground's moss, as the concept's worn steps are.
  */
-const TREAD = [0.34, 0.265, 0.085] as const;
+const TREAD = [0.23, 0.212, 0.18] as const;
 const RISER = [0.09, 0.082, 0.07] as const;
-const MOSS = [0.12, 0.11, 0.028] as const;
+const MOSS = [0.08, 0.092, 0.026] as const;
 /**
  * Linear colors of the wall stones: a dark grey stone, so the low walls of stacked rock read darker
  * than the bright moss band beside them, and moss as light as the ground's.
@@ -68,7 +68,6 @@ function face(
 		positions: number[];
 		normals: number[];
 		colors: number[];
-		uvs: number[];
 		indices: number[];
 	},
 	corners: readonly (readonly [number, number, number])[],
@@ -76,15 +75,10 @@ function face(
 	normal: readonly [number, number, number],
 ): void {
 	const first = built.positions.length / 3;
-	// An upright face takes its texture along itself and up, so the grain does not run in streaks.
-	const upright = Math.abs(normal[1]) < 0.5;
 	corners.forEach((corner, k) => {
 		built.positions.push(...corner);
 		built.normals.push(...normal);
 		built.colors.push(...(shades[k] as readonly [number, number, number]));
-		if (upright)
-			built.uvs.push((corner[0] * -normal[2] + corner[2] * normal[0]) * 0.5, corner[1] * 0.5);
-		else built.uvs.push(corner[0] * 0.5, corner[2] * 0.5);
 	});
 	// The triangles wind so that their front faces the given normal.
 	const [a, b, c] = corners as readonly [
@@ -255,7 +249,7 @@ export interface WallStone {
  */
 export function wallPlaces(): WallStone[] {
 	const next = random(75);
-	const { ledge } = gardenPlaces();
+	const { ledge, ring } = gardenPlaces();
 	const places: WallStone[] = [];
 	for (const flight of flights()) {
 		const [dx, dz] = [flight.to[0] - flight.from[0], flight.to[1] - flight.from[1]];
@@ -272,6 +266,8 @@ export function wallPlaces(): WallStone[] {
 					const x = flight.from[0] + fx * along - fz * side * out;
 					const z = flight.from[1] + fz * along + fx * side * out;
 					if (nearLedge(ledge, x, z, WALL.ledge)) continue;
+					if (ring.some((block) => Math.hypot(x - block.x, z - block.z) <= block.reach + size))
+						continue;
 					// The lower course sits down in the ground; the upper rests on it.
 					const y = lowestGround(x, z, size * WALL.reach) + (row === 1 ? size * 0.3 : -size * 0.15);
 					// Each stone lies along the flight, its long side with the wall.
@@ -287,12 +283,12 @@ export function wallPlaces(): WallStone[] {
  * whether a point lies on the steps or under their walls, where nothing grows.
  */
 export function createSteps(
-	{ scene, geometry, materials, textures }: SketchContext,
+	{ scene, geometry, materials }: SketchContext,
 	detail: number,
-	textureSize: number,
+	scans: Scans,
 ): (x: number, z: number) => boolean {
 	const next = random(74);
-	const built = { positions: [], normals: [], colors: [], uvs: [], indices: [] } as Parameters<
+	const built = { positions: [], normals: [], colors: [], indices: [] } as Parameters<
 		typeof face
 	>[0];
 	for (const place of slabPlaces()) slab(built, next, place);
@@ -300,35 +296,24 @@ export function createSteps(
 		positions: new Float32Array(built.positions),
 		normals: new Float32Array(built.normals),
 		colors: new Float32Array(built.colors),
-		uvs: new Float32Array(built.uvs),
 		indices: new Uint32Array(built.indices),
 	};
-	scene.createMesh({
-		mesh: geometry.fromArrays(arrays),
-		// The rock's grain over the slabs' colours, so no slab reads as smooth: the steps are worn,
-		// warm cut stone, which the rock texture's own warmth deepens.
-		material: materials.standard({
-			vertexColors: true,
-			...rockMaps(textures, textureSize),
-			color: '#fbf3e6',
-			roughness: 0.95,
-		}),
-		castShadows: true,
-		receiveShadows: true,
-	});
+	// The rock's grain over the slabs' colours, so no slab reads as smooth: the steps are worn, warm cut
+	// stone, which the rock texture's own warmth deepens.
+	standRock(
+		scene,
+		geometry.fromArrays(arrays),
+		mossyRock(materials, scans, { rockTile: 1.2, growth: 0.8, foot: 0.04 }),
+	);
 	// The walls: low courses of rounded stones laid along each side, beyond a band of moss, with moss
 	// over their tops, so each side reads as a low mossy rock wall.
 	const stone = geometry.fromArrays(
-		mossy(rock(77, Math.max(1, detail - 2), [1, 0.7, 0.9], 0.12), 78, 0.75, WALL_TONES),
+		mossy(rock(77, detail, [1, 0.7, 0.9], 0.03), 78, 0.75, WALL_TONES),
 	);
 	const places = wallPlaces();
 	const walls = scene.createInstances(stone, places.length, {
 		// The stones' own colors, with the rock's grain: grey rock under moss, darker than the treads.
-		material: materials.standard({
-			vertexColors: true,
-			...rockMaps(textures, textureSize),
-			roughness: 0.95,
-		}),
+		material: mossyRock(materials, scans, { foot: 0.1 }),
 		castShadows: true,
 		receiveShadows: true,
 	});

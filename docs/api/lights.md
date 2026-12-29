@@ -106,7 +106,7 @@ To turn a light off, hide it with `setVisible(false)`, set its intensity to 0, o
 
 ## Area lights
 
-A rectangle light glows over its whole area, like a shop window, a screen or a studio's soft box. A tube light glows along a tube, like a neon sign or a fluorescent lamp. A point light gives a shiny surface a small dot of light. An area light gives it the light's whole shape, stretched along the surface as on a wet street, and lights a rough surface softly. The engine shades them with linearly transformed cosines. [light_grid.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/light_grid.rs) caps and fades them, [area_lights.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/area_lights.wgsl) holds the shading, and [area_shading.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/area_shading.rs) turns that shading on once their tables and builds arrive.
+A rectangle light glows over its whole area, like a shop window, a screen or a studio's soft box. A tube light glows along a tube, like a neon sign or a fluorescent lamp. A point light gives a shiny surface a small dot of light. An area light gives it the light's whole shape, stretched along the surface as on a wet street, and lights a rough surface softly. The engine shades them with linearly transformed cosines. [light_grid.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/light_grid.rs) caps and fades them, [area_lights.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/area_lights.wgsl) holds the shading, and [switches.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/switches.rs) turns that shading on once their tables and builds arrive.
 
 <details>
 <summary>Technical details: how area lights are shaded</summary>
@@ -185,7 +185,7 @@ export default defineSketch(({ scene, time }) => {
 
 A directional light gives the sun's own light. The light of the sky around it comes from an environment. [`assets.skyEnvironment()`](assets.md#environments) makes one of the sky that `scene.setBackground({ sky })` draws, and it follows the sky as the sun moves.
 
-[`timeOfDay`](environment.md#time-of-day) gives the sun's direction, color and intensity for an hour, and the sky that matches them. At night it gives the moon, and a navy sky lit from the moon's place.
+[`timeOfDay`](environment.md#time-of-day) gives the sun's direction, color and intensity for an hour, and the sky that matches them. At night it gives the moon, and a navy sky lit from the moon's place. Between sunset and the moon's light its intensity is 0.
 
 ```ts
 import { defineSketch, timeOfDay } from '@null3d/engine';
@@ -226,6 +226,7 @@ Each setting has a default, and `setShadow` changes only the settings you give i
 | `distance` | `'auto'` | How far from the camera, in meters along its view, shadows fall, or `'auto'` to follow the farthest visible receiver. `'auto'` is at least 1 m, and 200 m until a receiver comes into view. The camera's far plane ends them sooner. Shadows fade out over the last tenth of the distance. A camera under a scaled parent keeps the distance in meters. |
 | `bias` | 0.01 | How far each receiving surface moves toward the light before its test, in world units. One texel of its cascade caps it, and its angle to the light scales it. |
 | `normalBias` | 0.02 | How far each receiving surface moves along its mesh normal, before a normal map bends it, in world units. One texel of its cascade caps it, and its angle to the light scales it. |
+| `angularSize` | 0 | The angle across the light's disc in radians, from 0 to 0.2. Above 0, each shadow's edge widens with the gap to its caster ([Shadows](../concepts/shadows.md#soft-edges-that-follow-the-distance)). The real sun is 0.0093. |
 | `intensity` | 1 | How much of the light's shadow it draws, from 0 for none to 1 for all of it. The shader mixes each lookup toward full light by the rest, so shadows thin out without a new shader variant. |
 | `contactDistance` | 0.3 | How far [contact shadows](../concepts/shadows.md#contact-shadows) reach from each surface toward the light, in world units. 0 turns them off for this light. |
 | `hero` | None | The object that gets a [hero shadow](../concepts/shadows.md#a-hero-shadow) of its own, or `null` for none. |
@@ -304,13 +305,14 @@ export default defineSketch(({ scene, materials, geometry }) => {
 - A video's texture and a render pass's texture change every frame. A 3D or cube texture holds more than one image, and a destroyed texture has no texels. The engine also drops the largest mip levels of a texture when its memory budget is full. Each of these throws [E1112](../errors/E1112.md). Free texture memory by destroying another texture, or pass pixels instead.
 - The engine keeps one shared table for the lights' pictures. Up to 32 lights show pictures at once, and rectangle and spot lights share those places. A new picture takes up to a few tens of milliseconds, so set it at setup or now and then.
 - A copy that [`scene.clone`](scene.md#models-and-copies) makes shows the light's picture from a place of its own. A copy past the 32 places keeps its color, and the engine reports [E1501](../errors/E1501.md) at the next frame. A copy of a map from a texture copies the texture again. If that texture was destroyed, the copy keeps its color, and the engine reports [E1112](../errors/E1112.md) at the next frame.
+- Distance from the light adds no blur, so soften the picture's edges in the image itself for a soft pattern. On a wide cone's far wall, a small picture's texels grow larger than the screen's pixels, and it looks soft. Where its detail is finer than the pixels, as on a surface far from the camera, the picture blurs.
 - The engine keeps each picture's detail up to 512 texels a side, and reduces a larger texture to that. It keeps room for four pictures once a scene has one.
 - Spot light maps light every GPU path in the same way: WebGPU, WebGPU's compatibility mode and WebGL2. They add no texture to the lit shaders, because the pictures share a table that every lit surface already reads.
 
 <details>
 <summary>Technical details: picture size and memory</summary>
 
-A small gobo therefore costs less memory than a detailed photograph of the same light. A surface far from the light shows the picture blurred and a surface near the light shows it sharp. A picture of 128 x 128 texels a side takes about 0.2 MB with its mip levels. One of 512 x 512 takes about 2.8 MB. A scene with one detailed picture therefore takes about 11 MB.
+A small gobo therefore costs less memory than a detailed photograph of the same light. A picture of 128 x 128 texels a side takes about 0.2 MB with its mip levels. One of 512 x 512 takes about 2.8 MB. A scene with one detailed picture therefore takes about 11 MB.
 
 </details>
 

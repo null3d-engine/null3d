@@ -62,12 +62,15 @@ The plugin takes WGSL as a full shader when its `@vertex` entry point takes an `
 - The vertex entry point reads the mesh at the engine's locations, in the table below. A mesh draws only when it has every attribute that the shader reads.
 - Pass the position through `mesh_position`, and texture coordinates through `mesh_uv` and `mesh_second_uv`, from `null3d::vertex`. They give the values that the mesh holds on every GPU path. WebGPU reads plain integer attributes as fractions, and these functions scale them back. Floats and normalized integers pass through unchanged.
 - It finds its instance with `InstanceIn` and `find_instance` from `null3d::mesh`. On each GPU path, the engine gives each instance's transform in its own way, and these hide the difference.
-- `null3d::mesh` also gives `clip_position(found, position)`, `relative_position(found, position)` and `world_normal(found, normal)`. Positions are relative to the camera, as in the engine's own shaders.
+- `null3d::mesh` also gives `clip_position(found, position)`, `relative_position(found, position)`, `world_normal(found, normal)` and `to_sun()`, the direction toward the main directional light. Positions are relative to the camera, as in the engine's own shaders.
 - The fragment entry point writes its linear color through `finish(color, clip.xy)` from `null3d::mesh`, which prepares it for the engine's output. `finish` multiplies the color by the exposure, as the engine does with an unlit material's color.
 - For color that the engine already exposed, such as the sum of the frame's lights, write it through `finish_exposed` instead.
 - `fill_builtins(origin)` from `null3d::builtins` fills `frame`, `camera` and `object` in a stage. Pass the object's origin relative to the camera, or zero when the shader does not read `object`.
+- An animated mesh needs no code of its own. On every GPU path, the joints move its vertices and turn its normals before `clip_position`, `relative_position` and `world_normal` see them. On WebGL2 `find_instance` puts the skin in the matrix that it finds, so leave the joints and weights at locations 6 and 7 to the engine. A shader that takes them itself must not draw an animated mesh: on WebGL2 the mesh stays out of the picture and the console says so, and on WebGPU the engine stops with [E1404](../errors/E1404.md).
+- A mesh with [levels of detail](../concepts/lod.md#fading-between-levels) switches from one level to the next at once, and so does the edge of a draw distance. The fade between two levels needs code that a full shader lacks.
 - The options for faces and depth apply, such as `doubleSided` and `depthBias`.
 - The standard values, uniforms and textures do not reach a full shader. `vertexColors` and the `mask` alpha mode change nothing. The shader reads the colors and discards pixels itself. Gather every reason to drop a pixel in one variable and write one `discard`: with two tests, the engine's own line shader left black gaps in the surface behind it on a Pixel 7. The build stops at a texture that a full shader declares.
+- A full shader that uses `discard` or writes `@builtin(frag_depth)` stays out of the [depth prepass](../concepts/quality-presets.md#the-depth-prepass), whose depth would not match its pixels.
 
 | Location | Attribute | WGSL type |
 | --- | --- | --- |
@@ -236,6 +239,7 @@ The length of your WGSL matters little. The same lit programs with twice the tex
 - Use one material for surfaces that differ only in values. Give it a uniform, vertex colors or a value per instance ([Instances](../concepts/instances.md)).
 - Put small textures in one atlas or a texture array, so that one material serves them all.
 - Leave materials out of the first view when they show later, and warm them up behind the first frame ([A later loading stage](loading-screens.md#a-later-loading-stage)).
+- Give the materials of one WGSL the same fixed options, because each mix compiles the shader again ([Fewer shader programs, a faster start](start-time.md#fewer-shader-programs-a-faster-start)).
 
 A test scene with 10 custom materials and several standard ones draws its first frame on that iPhone with 36 programs and 1.9 MB of GLSL. To count your own page's programs, run `bunx @null3d/cli bench start` with `--page '/?gpu=webgl2'` on a build with the plugin's `urlSwitches` option ([bench start](../cli/null3d.md#bench-start)).
 

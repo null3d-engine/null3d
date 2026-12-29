@@ -3,14 +3,19 @@
 // cascades. The box moves a fixed step in each frame, so a slow GPU reads it where a fast one does.
 // Each frame read back gives the offset between the box and its shadow. With far cascades that
 // draw in every frame, the offset stays nearly the same. With far cascades that draw once in 8
-// frames, it must match: a layer kept from an earlier frame would show the shadow where the box
-// stood then, up to 7 frames of driving behind it. Hold mode cannot show this, as it draws one
+// frames, it may stray by one texel of the map more, as a cascade draws out of its turn once a
+// caster moved by more than that. A layer kept for its whole turn would show the shadow where the
+// box stood then, up to 7 frames of driving behind it. Hold mode cannot show this, as it draws one
 // frame, in which every cascade draws. On both GPU paths.
 //
 // The sketch first sets `followMovingCasters` itself. Then each preset runs with its own setting,
 // far cascades every 8th frame (the governor's longest interval), and frames read one after
 // another, so a preset whose far cascades kept their turns around moving casters fails. The box
 // drives in the last of the sketch's three cascades, past any preset's nearest one.
+//
+// A caster that sways in place lets a far cascade keep its turns, as long as its material says how
+// fast it moves. Its shadow may then trail it by one texel of the map and no more. A material that
+// says too low a speed leaves the shadow farther behind, which shows that the test sees a trail.
 //
 // Each test opens its own pages, so the tests run in parallel, and CI's shards can split them.
 import { expect, type Page, type TestInfo, test } from '@playwright/test';
@@ -33,6 +38,15 @@ interface Result {
  * box still strays by up to about a texel. A shadow two or more frames behind strays by more.
  */
 const MAX_STRAY = 5;
+
+/**
+ * One texel of the last cascade's map in the picture, in pixels, rounded up: the most that a shadow
+ * may trail its caster in a layer that a far cascade keeps.
+ */
+const TEXEL = 5;
+
+/** As `MAX_STRAY`, for a frame that may show a kept layer. */
+const MAX_KEPT_STRAY = MAX_STRAY + TEXEL;
 
 /**
  * The presets that each GPU path runs: WebGL2 runs none above Medium. SwiftShader takes minutes for
@@ -58,15 +72,28 @@ const SWIFTSHADER_PRESET_READS = 24;
  * How long a preset's run may take on SwiftShader. Each read draws a frame twice there, and the
  * heaviest preset of a slow CI machine went past the real GPU's window while still drawing.
  */
-const SWIFTSHADER_PRESET_RUN_MS = 200_000;
+const SWIFTSHADER_PRESET_RUN_MS = 140_000;
 
 /** How long a preset's run may take in the environment that the test runs in. */
 const presetRunMs = (testInfo: TestInfo) =>
 	testInfo.project.name === 'chromium-swiftshader' ? SWIFTSHADER_PRESET_RUN_MS : PRESET_RUN_MS;
 
+/**
+ * How long one page of a swaying caster's run may take on SwiftShader: its recorded CI time is
+ * 228 s over its three pages, so half of three times this wait stays above that recorded time.
+ */
+const SWIFTSHADER_SWAY_RUN_MS = 180_000;
+
+/** How long a swaying caster's run may take in the environment that the test runs in. */
+const swayRunMs = (testInfo: TestInfo) =>
+	testInfo.project.name === 'chromium-swiftshader' ? SWIFTSHADER_SWAY_RUN_MS : PRESET_RUN_MS;
+
 /** The frames that a preset's run reads back in the environment that the test runs in. */
 const presetReads = (testInfo: TestInfo) =>
 	testInfo.project.name === 'chromium-swiftshader' ? SWIFTSHADER_PRESET_READS : PRESET_READS;
+
+/** The wait that one page gets, unless its run names another. */
+const PAGE_WAIT_MS = 120_000;
 
 /**
  * The offsets that a page of the shadow state reports, each a frame's offset. `timeoutMs` is the
@@ -78,7 +105,7 @@ async function offsets(
 	gpu: string,
 	far: number,
 	switches = '',
-	timeoutMs = 120_000,
+	timeoutMs = PAGE_WAIT_MS,
 ): Promise<number[]> {
 	await page.goto(`moving-shadow.html?gpu=${gpu}&far=${far}${switches}`);
 	const result = await pageResult<Result>(page, timeoutMs);
@@ -95,17 +122,31 @@ const median = (values: number[]) =>
 
 for (const gpu of ['webgpu', 'webgl2'] as const)
 	test(`a moving caster's shadow follows it in a far cascade on ${gpu}`, async ({ page }) => {
-		// Two pages, each of which may take the wait above: the default limit of a test is shorter
-		// than both of them together.
-		test.setTimeout(270_000);
+		// Two page loads, each waiting at most PAGE_WAIT_MS.
+		test.setTimeout(2 * PAGE_WAIT_MS);
 		const everyFrame = await offsets(page, gpu, 1);
 		const expected = median(everyFrame);
 
 		for (const offset of everyFrame) expect(Math.abs(offset - expected)).toBeLessThan(MAX_STRAY);
 		for (const offset of await offsets(page, gpu, 8))
 			expect(Math.abs(offset - expected), `offsets with every frame: ${everyFrame}`).toBeLessThan(
-				MAX_STRAY,
+				MAX_KEPT_STRAY,
 			);
+	});
+
+for (const gpu of ['webgpu', 'webgl2', 'compat'] as const)
+	test(`a swaying caster's shadow trails it by a texel at most in a far cascade on ${gpu}`, async ({
+		page,
+	}, testInfo) => {
+		// Three page loads, each waiting at most this environment's sway wait.
+		test.setTimeout(3 * swayRunMs(testInfo));
+		const read = (far: number, speed: string) =>
+			offsets(page, gpu, far, `&sway=${speed}&reads=24&gap=1`, swayRunMs(testInfo));
+		const expected = median(await read(1, 'unknown'));
+		const strays = (found: number[]) =>
+			Math.max(...found.map((offset) => Math.abs(offset - expected)));
+		expect(strays(await read(8, '10')), 'a true speed').toBeLessThan(MAX_KEPT_STRAY);
+		expect(strays(await read(8, '0')), 'a speed of zero').toBeGreaterThan(MAX_KEPT_STRAY);
 	});
 
 for (const gpu of ['webgpu', 'webgl2'] as const)
@@ -113,12 +154,13 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		test(`a moving caster's shadow follows it at ${preset} with its own setting on ${gpu}`, async ({
 			page,
 		}, testInfo) => {
-			test.setTimeout(presetRunMs(testInfo) * 2 + 40_000);
+			// Two page loads, each waiting at most this environment's preset wait.
+			test.setTimeout(2 * presetRunMs(testInfo));
 			const switches = `&preset=${preset}&reads=${presetReads(testInfo)}&gap=1`;
 			const expected = median(await offsets(page, gpu, 1, switches, presetRunMs(testInfo)));
 			const kept = await offsets(page, gpu, 8, switches, presetRunMs(testInfo));
 			for (const offset of kept)
 				expect(Math.abs(offset - expected), `offsets at ${preset}: ${kept}`).toBeLessThan(
-					MAX_STRAY,
+					MAX_KEPT_STRAY,
 				);
 		});

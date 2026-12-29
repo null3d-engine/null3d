@@ -10,8 +10,12 @@
 // a wrong picture. The start then stores its own list. Storage that cannot be read or written
 // counts as empty.
 
-import { OP_CREATE_COMPUTE_PIPELINE, OP_CREATE_RENDER_PIPELINE } from '../generated/gpu';
-import { operandsAfterId, PIPELINE_LIST_LIMIT } from '../gpu/early-builds';
+import {
+	commandsEnd,
+	listsSoftSun,
+	operandsAfterId,
+	PIPELINE_LIST_LIMIT,
+} from '../gpu/early-builds';
 import type { QualityPreset } from '../quality/presets';
 import { Slot } from '../shared/control';
 import type { Tier } from '../shared/tier';
@@ -42,21 +46,19 @@ export function pipelineConditions(
 	return JSON.stringify([tier, shaderBits, preset, canvasFormat ?? null]);
 }
 
-/** True when `list` holds whole create commands only, as a thread that draws lists them. */
+/**
+ * True when `list` is one that a thread that draws wrote: whole create commands, up to the limit,
+ * and the mark of a sun with soft edges after them where it drew any.
+ */
 export function isPipelineList(list: readonly number[]): boolean {
+	const end = commandsEnd(list);
+	if (end === 0 || (end < list.length && !listsSoftSun(list))) return false;
 	let commands = 0;
-	for (let i = 0; i < list.length; commands++) {
-		const op = list[i];
-		if (op !== OP_CREATE_RENDER_PIPELINE && op !== OP_CREATE_COMPUTE_PIPELINE) return false;
-		const end = i + 1 + operandsAfterId(op);
-		if (end > list.length || commands >= PIPELINE_LIST_LIMIT) return false;
-		for (let k = i + 1; k < end; k++) {
-			const word = list[k] as number;
-			if (!Number.isInteger(word) || word < 0 || word > 0xffffffff) return false;
-		}
-		i = end;
-	}
-	return list.length > 0;
+	for (let i = 0; i < end; i += 1 + operandsAfterId(list[i] as number)) commands++;
+	return (
+		commands <= PIPELINE_LIST_LIMIT &&
+		list.every((word) => Number.isInteger(word) && word >= 0 && word <= 0xffffffff)
+	);
 }
 
 /** The stored pipeline list of one sketch, for one start of it. */
@@ -96,6 +98,52 @@ export class PipelineStore {
 			this.storage?.setItem(this.key, JSON.stringify(stored));
 		} catch {
 			// The next start builds each pipeline when its first frame asks for it.
+		}
+	}
+}
+
+/** The engine's version and the browser's user agent, as one text: what a note on builds holds for. */
+const buildFacts = () => JSON.stringify([VERSION, navigator.userAgent]);
+
+const ORDER_KEY = 'null3d.builds-in-order';
+
+/**
+ * The note that this browser builds WebGPU pipelines one after another, kept in the page's
+ * localStorage for every sketch of the site. A start that finds it runs few builds at once from its
+ * first one. Another engine version or browser forgets it, and so does a start whose builds ended
+ * out of order.
+ */
+export class BuildOrderNote {
+	/** The answer that this start read or stored last. */
+	private known = 0;
+
+	/** `facts` and `storage` stand in for the browser's own in tests. */
+	constructor(
+		private readonly facts = buildFacts(),
+		private readonly storage: Storage | undefined = pageStorage(),
+	) {}
+
+	/** Tells the thread that draws, through the control `slots`, what an earlier start found. */
+	start(slots: Int32Array): void {
+		try {
+			if (this.storage?.getItem(ORDER_KEY) !== this.facts) return;
+			this.known = 1;
+			Atomics.store(slots, Slot.BuildOrder, 1);
+		} catch {
+			// This start measures the order itself.
+		}
+	}
+
+	/** Stores what this start found, once it differs from the note. */
+	follow(slots: Int32Array): void {
+		const found = Atomics.load(slots, Slot.BuildOrder);
+		if (found === this.known) return;
+		this.known = found;
+		try {
+			if (found === 1) this.storage?.setItem(ORDER_KEY, this.facts);
+			else this.storage?.removeItem(ORDER_KEY);
+		} catch {
+			// The next start measures the order again.
 		}
 	}
 }
@@ -159,7 +207,7 @@ export class BuildStallNote {
 	 */
 	constructor(
 		sketch: string,
-		private readonly facts = JSON.stringify([VERSION, navigator.userAgent]),
+		private readonly facts = buildFacts(),
 		private readonly storage: Storage | undefined = pageStorage(),
 		private readonly now: () => number = Date.now,
 	) {

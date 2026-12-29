@@ -122,8 +122,9 @@ const CELLS = octahedralAtlas(16);
 /**
  * The two octahedral atlases of the pine, baked from its most detailed mesh. The bake draws the
  * pine from every cell's direction with its own vertex colours, and stores each point's normal in
- * the tree's own frame, so a card lights as the mesh does and a turned copy lights from its turned
- * side. The bake runs on the CPU, so every GPU path draws the same card.
+ * the frame of its picture. The card turns that normal by the picture's direction and by the copy's
+ * turn, so it lights as the mesh does and a turned copy lights from its turned side. The bake runs
+ * on the CPU, so every GPU path draws the same card.
  */
 export function impostorAtlases(): {
 	atlas: OctahedralAtlas;
@@ -173,7 +174,7 @@ export function atlasTextures(
 	const texture = (
 		image: { width: number; height: number; data: Uint8Array },
 		colorSpace: 'srgb' | 'linear',
-	) => textures.fromData({ ...image, colorSpace, wrap: 'clamp', mipmaps: false });
+	) => textures.fromData({ ...image, colorSpace, wrap: 'clamp', mipmaps: true });
 	return { color: texture(picture.color, 'srgb'), surface: texture(picture.surface, 'linear') };
 }
 

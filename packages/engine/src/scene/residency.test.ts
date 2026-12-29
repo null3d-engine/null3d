@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 import { TEXTURE_RESIDENCY_GROUPS } from '../generated/core';
 import { checkResidentOptions, type TextureProgressFigures } from '../shared/texture-progress';
 import { type GroupedTexture, ResidencyGroups } from './residency';
@@ -14,6 +14,15 @@ interface Report {
 /** Waits past the reporter's interval, so every queued figure has sent. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
 
+/** The groups that the current test made, whose timers stop when the test ends. */
+const trackers: ResidencyGroups[] = [];
+
+afterEach(() => {
+	// A group this test left waiting keeps a heartbeat of its own, which would fire in a later
+	// test file of this process.
+	for (const groups of trackers.splice(0)) groups.abandon();
+});
+
 /** A scene's groups whose reports and group moves the test reads. */
 function groupsOf() {
 	const reports: Report[] = [];
@@ -21,6 +30,7 @@ function groupsOf() {
 	const groups = new ResidencyGroups((phase, done, total, figures, group) =>
 		reports.push({ phase, done, total, group, figures }),
 	);
+	trackers.push(groups);
 	groups.textures = {
 		setGroup: (texture, id) => moves.push(`set ${texture.handle} ${id}`),
 		joinGroup: (texture, id) => moves.push(`join ${texture.handle} ${id}`),

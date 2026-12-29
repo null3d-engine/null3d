@@ -50,10 +50,19 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 			'when `post.set` turns ambient occlusion on, or with the first opaque material where the preset draws the screen-space bounce light that reads its steps',
 	},
 	dof: { group: 'Post-processing', downloads: 'when `post.set` turns depth of field on' },
+	motion_blur: {
+		group: 'Post-processing',
+		downloads: 'when `post.set` turns motion blur on',
+	},
 	exposure: {
 		group: 'Post-processing',
 		downloads: 'when `post.set` turns automatic exposure on',
 		untilBuilt: 'The camera keeps its own exposure until the meter is built',
+	},
+	local_exposure: {
+		group: 'Post-processing',
+		downloads: 'when `post.set` turns local exposure on',
+		untilBuilt: 'The picture draws without it until its steps are built',
 	},
 	fog_volume: {
 		group: 'Post-processing',
@@ -113,8 +122,12 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 	bump: { group: 'Materials', downloads: 'with the first material with a bump map' },
 	displacement: {
 		group: 'Materials',
-		downloads:
-			'with the first material with a displacement map, which also loads the builds of parallax',
+		downloads: 'with the first material with a displacement map',
+		untilBuilt: 'Its mesh draws nothing until they are built',
+	},
+	parallax: {
+		group: 'Materials',
+		downloads: 'with the first displacement map whose relief the pixels march through (`parallax`)',
 		untilBuilt: 'Its mesh draws nothing until they are built',
 	},
 	subsurface: {
@@ -163,10 +176,20 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 		downloads:
 			'with the first physical sky background with layered clouds (`atmosphere.clouds`) while `cloudSteps` is above 0, as High and Ultra set it, or with the first frame that marches the layers after `quality.set({ cloudSteps })`. A page whose preset draws the layers as flat planes downloads none of it',
 	},
+	cloud_shadow: {
+		group: 'Sky and background',
+		downloads:
+			"with the first `scene.setCloudShadows` call that turns the clouds' shadows on, together with the code of the soft shadow edges",
+	},
 	physical_sky: {
 		group: 'Sky and background',
 		downloads: 'with the first physical sky background (`atmosphere`)',
 		untilBuilt: 'The view shows the background color until the sky is built',
+	},
+	star_map: {
+		group: 'Sky and background',
+		downloads: 'with the first physical sky background with a star map (`atmosphere.starMap`)',
+		untilBuilt: 'The sky draws without stars until the map and its shaders are ready',
 	},
 	occlusion: {
 		group: 'Lights and shadows',

@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'bun:test';
+import type { InstanceBatch, QualityPreset, SketchContext } from '@null3d/engine';
+import { standing } from './plan';
+import { createPresetFit, heaviestPreset, inOrder, type PerPreset, rowsAt } from './preset-fit';
+import { treeShare } from './trees';
+
+const spots = Array.from({ length: 900 }, (_, k) => ({
+	x: (k % 30) * 3.7,
+	z: Math.floor(k / 30) * 4.1,
+}));
+
+/** A page whose engine moves the preset and the render scale, and a batch that keeps what it is told. */
+function page(preset: QualityPreset, choice = 'auto') {
+	const handlers: (() => void)[] = [];
+	const quality = {
+		preset,
+		choice,
+		highest: 'ultra' as QualityPreset,
+		renderScale: 1,
+		onChange: (handler: () => void) => handlers.push(handler),
+	};
+	const viewport = { height: 900, pixelRatio: 2 };
+	const drawn = { rows: 0, far: 0, calls: 0 };
+	const batch = {
+		setActiveCount(rows: number) {
+			drawn.rows = rows;
+			drawn.calls++;
+		},
+		setDrawRange(_: number, far: number) {
+			drawn.far = far;
+			drawn.calls++;
+		},
+	} as unknown as InstanceBatch;
+	const ctx = { quality, engine: { viewport } } as unknown as SketchContext;
+	const move = (to: QualityPreset) => {
+		quality.preset = to;
+		for (const handler of handlers) handler();
+	};
+	return { quality, viewport, drawn, batch, ctx, move };
+}
+
+const reach: PerPreset = (preset) => ({ low: 10, medium: 20, high: 30, ultra: 40 })[preset];
+
+describe('the plants follow the preset', () => {
+	it('draw what a start at each preset stands, on the way down and up again', () => {
+		const { ctx, batch, drawn, move } = page('medium');
+		const fit = createPresetFit(ctx);
+		const stands = inOrder(fit.thin(spots, treeShare));
+		fit.rows(batch, stands, treeShare);
+		fit.reach(batch, reach);
+		for (const preset of ['medium', 'low', 'medium', 'high', 'low'] as const) {
+			move(preset);
+			const own = new Set(standing(spots, treeShare(preset)).map(({ x, z }) => `${x} ${z}`));
+			expect(new Set(stands.slice(0, drawn.rows).map(({ x, z }) => `${x} ${z}`))).toEqual(own);
+			expect(drawn.far).toBe(reach(preset));
+		}
+	});
+
+	it('hold the plants of the heaviest preset that the engine tries', () => {
+		const at = (preset: QualityPreset, choice: string, highest: QualityPreset) =>
+			heaviestPreset({ preset, choice, highest });
+		expect(at('low', 'auto', 'ultra')).toBe('high');
+		expect(at('low', 'auto', 'medium')).toBe('medium');
+		expect(at('ultra', 'auto', 'ultra')).toBe('ultra');
+		expect(at('low', 'low', 'ultra')).toBe('low');
+	});
+
+	it('leave nothing to do in a frame that changes nothing', () => {
+		const { ctx, batch, drawn } = page('low');
+		const fit = createPresetFit(ctx);
+		fit.rows(batch, fit.thin(spots, treeShare), treeShare);
+		const { calls } = drawn;
+		fit.update();
+		expect(drawn.calls).toBe(calls);
+	});
+
+	it('keep a plant without a share at every preset', () => {
+		expect(rowsAt(inOrder([{ from: 0.9 }, {}, { from: 0.2 }]), 0.1)).toBe(1);
+	});
+});
+
+describe('the switch to cards follows the drawn height', () => {
+	const zooms = (scales: readonly number[]) => {
+		const { ctx, quality } = page('low');
+		const fit = createPresetFit(ctx);
+		const seen: number[] = [];
+		fit.drawn((zoom) => seen.push(zoom));
+		for (const scale of scales) {
+			quality.renderScale = scale;
+			fit.update();
+		}
+		return seen;
+	};
+
+	it('in steps, and stays put while the scale moves by less', () => {
+		expect(zooms([0.9, 0.7, 0.6, 0.7, 0.6, 0.5])).toEqual([1, 0.7, 0.5]);
+	});
+
+	it('back up as the scale rises', () => {
+		expect(zooms([0.4, 0.45, 0.8])).toEqual([1, 0.4, 0.8]);
+	});
+
+	it('exactly at a change of the preset, and not for a page with no height', () => {
+		const { ctx, quality, viewport, move } = page('medium');
+		const fit = createPresetFit(ctx);
+		const seen: number[] = [];
+		fit.drawn((zoom) => seen.push(zoom));
+		quality.renderScale = 0.9;
+		move('low');
+		viewport.height = 0;
+		fit.update();
+		expect(seen).toEqual([1, 0.9]);
+	});
+});

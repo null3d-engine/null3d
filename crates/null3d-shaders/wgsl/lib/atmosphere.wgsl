@@ -110,6 +110,64 @@ fn hg_phase(cos_theta: f32, g: f32) -> f32 {
     return ONE_OVER_FOUR_PI * ((1.0 - g_squared) * inverse);
 }
 
+/// The glow's light at its middle in a thin cloud, as a share of the light behind the cloud: a few
+/// times what the lit cloud sends, so the light's disc still stands out in it.
+const CLOUD_GLOW_PEAK: f32 = 1.4;
+
+/// The glow's width in a thin cloud, in radians. It grows slowly with the cloud's depth.
+const CLOUD_GLOW_WIDTH: f32 = 0.03;
+
+/// The share of a cloud's optical depth that takes light out of the glow. Drops turn most of the
+/// light that they meet by a small angle alone, so the glow reaches deeper into a cloud than the
+/// sharp picture of the light's disc.
+const CLOUD_GLOW_LOSS: f32 = 0.22;
+
+/// The share of the light behind a cloud below which no glow shows, so a march toward a light may
+/// stop there, and the cosine of the angle from a light within which its glow shows.
+const CLOUD_GLOW_ENDS: f32 = 1e-6;
+const CLOUD_GLOW_NEAR: f32 = 0.985;
+
+/// The cosine of a slightly smaller angle from a light, about three quarters of a degree inside the
+/// one above. The clouds between the two just came near the light, or soon leave it.
+const CLOUD_GLOW_INSIDE: f32 = 0.987;
+
+/// The light that a cloud passes on around a light behind it, as a share of that light, at
+/// `cos_theta` from it. `opacity` is the cloud's: a thin cloud shows the light's disc in a small
+/// glow, a deeper one a weaker and wider glow, and a thick one none. `sent` is the share that the
+/// cloud's own shading already sends that way, which the glow gives way to. `slant` is the length
+/// of the light's own way through the cloud over the view's (see `cloud_slant`).
+fn cloud_glow(cos_theta: f32, opacity: f32, sent: f32, slant: f32) -> f32 {
+    if opacity <= 0.0 || cos_theta < CLOUD_GLOW_NEAR {
+        return 0.0;
+    }
+    let left = max(1.0 - opacity, CLOUD_GLOW_ENDS);
+    let depth = -log(left) * slant;
+    let wide = CLOUD_GLOW_WIDTH * CLOUD_GLOW_WIDTH * sqrt(1.0 + depth);
+    let narrow = wide / (wide + 2.0 * (1.0 - cos_theta));
+    // A cloud with almost no depth has nothing to glow.
+    let strength = CLOUD_GLOW_PEAK * (1.0 - exp(-6.0 * depth)) * exp(-CLOUD_GLOW_LOSS * depth);
+    // The glow ends evenly at its edge and in a cloud too thick for it.
+    let edge = smoothstep(CLOUD_GLOW_NEAR, 1.0, cos_theta);
+    let reach = smoothstep(CLOUD_GLOW_ENDS, 8.0 * CLOUD_GLOW_ENDS, left);
+    let glow = strength * narrow * sqrt(narrow) * edge * reach;
+    return glow * glow / max(glow + sent, 1e-6);
+}
+
+/// How long the way through an even cloud is toward a light at height `toward`, over the way at
+/// height `height`, both the heights of unit directions. The way grows toward the horizon, and the
+/// light that glows came by its own way, so this keeps the glow centered on the light.
+fn cloud_slant(height: f32, toward: f32) -> f32 {
+    return clamp(height / max(toward, 0.02), 0.25, 4.0);
+}
+
+/// The opacity that a flat cloud of `opacity` has for a light's disc at `cos_theta` from the view.
+/// Drops turn light away from the sharp picture of a disc and into the light around it, so the disc
+/// goes out in a thinner cloud than the sky does.
+fn cloud_disc_opacity(cos_theta: f32, opacity: f32) -> f32 {
+    let disc = smoothstep(0.99966, 0.99996, cos_theta);
+    return 1.0 - pow(max(1.0 - opacity, 0.0), 1.0 + 4.0 * disc);
+}
+
 /// The gradient at a lattice corner, from a hash without sines, so every GPU makes the same
 /// clouds.
 fn cloud_gradient(i: vec2f) -> vec2f {
@@ -182,6 +240,26 @@ fn cloud_body(excess: f32, lost: f32) -> f32 {
     return smoothstep(CLOUD_EDGE_HALF - half, CLOUD_EDGE_HALF + half, excess);
 }
 
+/// The cover from which flat clouds close up. Below it a cover leaves gaps, and a full one none.
+const CLOUD_CLOSES: f32 = 0.9;
+
+/// The value above the coverage's threshold that a full cover's lowest noise takes, which is inside a
+/// cloud's body, and the share of its own rise that the noise keeps above that.
+const CLOSED_EXCESS: f32 = 0.3;
+const CLOSED_RELIEF: f32 = 0.5;
+
+/// How far clouds of `cover` have closed up, from 0 to 1.
+fn cloud_closing(cover: f32) -> f32 {
+    return smoothstep(CLOUD_CLOSES, 1.0, cover);
+}
+
+/// What closes the clouds adds to a value `excess` above the coverage's threshold: the lift that the
+/// noise's low places need to stand inside a cloud's body. They keep part of their shape, so no flat
+/// patch marks a closed gap. `closing` is from [`cloud_closing`], and 0 of it adds 0.
+fn cloud_closed(excess: f32, closing: f32) -> f32 {
+    return closing * max(CLOSED_EXCESS - (1.0 - CLOSED_RELIEF) * excess, 0.0);
+}
+
 /// The flat cloud layer in a unit direction above the horizon.
 struct CloudCover {
     /// The cloud field's density, from 0 to 1.
@@ -192,6 +270,12 @@ struct CloudCover {
     horizon_fade: f32,
     /// The share of the sky that the cloud hides, with its soft edge and the horizon's fade.
     mask: f32,
+}
+
+/// The share of the clouds that draws at the height `height` of a unit direction, for clouds of the
+/// elevation setting `elevation`: they fade out toward the horizon.
+fn cloud_horizon_fade(height: f32, elevation: f32) -> f32 {
+    return smoothstep(0.0, 0.03 + 0.06 * elevation, height);
 }
 
 /// The flat cloud layer in the unit direction `d` above the horizon, from the sky's cloud values
@@ -214,28 +298,47 @@ fn cloud_cover(d: vec3f, clouds: vec4f, place: vec4f, pixel: f32) -> CloudCover 
     let density = clamp(fbm.x * 0.7 + 0.5, 0.0, 1.0);
     let region_share = cloud_octave_share(width * 300.0);
     let region = cloud_noise(cloud_uv * 300.0) * region_share * 0.37 + 0.5;
-    let coverage = clamp(clouds.z + (region - 0.5) * 0.6, 0.0, 1.0);
+    // The slow field moves the cover up and down, and lets go of it as the clouds close.
+    let closing = cloud_closing(clouds.z);
+    let coverage = clamp(clouds.z + (region - 0.5) * 0.6 * (1.0 - closing), 0.0, 1.0);
     // The variance of the density less the threshold that the pixel's fades leave out.
-    let region_weight = 0.37 * 0.6;
+    let region_weight = 0.37 * 0.6 * (1.0 - closing);
     let lost = fbm.y * 0.49
         + region_weight * region_weight * (1.0 - region_share * region_share) * CLOUD_NOISE_VARIANCE;
 
     // Clouds where the density rises above the coverage's threshold, faded at the horizon.
     let threshold = 1.0 - coverage;
-    let horizon_fade = smoothstep(0.0, 0.03 + 0.06 * cloud_elevation, d.y);
-    let mask = cloud_body(density - threshold, lost) * horizon_fade;
-    return CloudCover(density, threshold, horizon_fade, mask);
+    let horizon_fade = cloud_horizon_fade(d.y, cloud_elevation);
+    let closed = density + cloud_closed(density - threshold, closing);
+    let mask = cloud_body(closed - threshold, lost) * horizon_fade;
+    return CloudCover(closed, threshold, horizon_fade, mask);
 }
 
-/// The sky's light in the unit `direction`, before its intensity and the exposure, with the sun's
-/// disc where `sun_disc` is 1. `pixel` is the width of a pixel in radians, for the clouds' detail.
-fn sky_light(
+/// The sky's light where no cloud stands, and the parts of it that light a cloud before it.
+struct ClearSky {
+    /// The light, with the night sky and the sun's disc.
+    color: vec3f,
+    /// The light scattered in, the light of the night sky, and the share that the air lets through.
+    scattered: vec3f,
+    night: vec3f,
+    fex: vec3f,
+}
+
+/// The sky's light toward the unit `direction` where no cloud stands. `forward` is the directional
+/// factor of the haze's scattering, and `sun_disc` the brightness of the sun's disc.
+fn clear_sky(direction: vec3f, whole: SkyWhole, forward: f32, sun_disc: f32) -> ClearSky {
+    let air = rayleigh_phase(dot(direction, whole.sun_direction) * 0.5 + 0.5);
+    return clear_sky_of(direction, whole, air, forward, sun_disc);
+}
+
+/// `clear_sky` for the share `air` of the sun's light that the air scatters toward the eye.
+fn clear_sky_of(
     direction: vec3f,
     whole: SkyWhole,
-    settings: SkySettings,
+    air: f32,
+    forward: f32,
     sun_disc: f32,
-    pixel: f32,
-) -> vec3f {
+) -> ClearSky {
     let sun_direction = whole.sun_direction;
     let beta_r = whole.beta_r;
     let beta_m = whole.beta_m;
@@ -253,17 +356,32 @@ fn sky_light(
     // The extinction, and the light scattered in.
     let fex = exp(-(beta_r * s_r + beta_m * s_m));
     let cos_theta = dot(direction, sun_direction);
-    let beta_r_theta = beta_r * rayleigh_phase(cos_theta * 0.5 + 0.5);
-    let beta_m_theta = beta_m * hg_phase(cos_theta, settings.scattering.w);
+    let beta_r_theta = beta_r * air;
+    let beta_m_theta = beta_m * hg_phase(cos_theta, forward);
     let scattered = sun_e * ((beta_r_theta + beta_m_theta) / (beta_r + beta_m));
     var lin = pow_three_halves(scattered * (1.0 - fex));
     lin *= mix(vec3f(1.0), sqrt(scattered * fex), whole.sun.y);
 
-    // The night sky, and the sun's disc.
+    // The night sky, and the sun's disc, which the horizon cuts with an edge as soft as the disc's.
     let night = vec3f(0.1) * fex;
-    let disc = clamp((cos_theta - SUN_ANGULAR_DIAMETER_COS) * 50000.0, 0.0, 1.0) * sun_disc;
+    let above = clamp(direction.y * 500.0, 0.0, 1.0);
+    let disc = clamp((cos_theta - SUN_ANGULAR_DIAMETER_COS) * 50000.0, 0.0, 1.0) * above * sun_disc;
     let sun_disc_color = (760.0 * disc) * min(sun_e * fex, vec3f(80.0));
-    var color = (lin + night) * 0.04 + sun_disc_color + vec3f(0.0, 0.0003, 0.00075);
+    let color = (lin + night) * 0.04 + sun_disc_color + vec3f(0.0, 0.0003, 0.00075);
+    return ClearSky(color, lin, night, fex);
+}
+
+/// The sky's light in the unit `direction`, before its intensity and the exposure, with the sun's
+/// disc where `sun_disc` is 1. `pixel` is the width of a pixel in radians, for the clouds' detail.
+fn sky_light(
+    direction: vec3f,
+    whole: SkyWhole,
+    settings: SkySettings,
+    sun_disc: f32,
+    pixel: f32,
+) -> vec3f {
+    let clear = clear_sky(direction, whole, settings.scattering.w, sun_disc);
+    var color = clear.color;
 
     if direction.y > 0.0 && settings.clouds.z > 0.0 {
         let cover = cloud_cover(direction, settings.clouds, settings.cloud_place, pixel);
@@ -271,8 +389,9 @@ fn sky_light(
 
         // Light from the sky itself, a self shadow, and a silver lining toward the sun.
         let day = whole.sun.z;
-        let sun_color = sun_e * fex * 0.22 * 0.04;
-        let sky_ambient = lin * 0.04 + vec3f(0.0, 0.0003, 0.00075);
+        let cos_theta = dot(direction, whole.sun_direction);
+        let sun_color = whole.sun.x * clear.fex * 0.22 * 0.04;
+        let sky_ambient = clear.scattered * 0.04 + vec3f(0.0, 0.0003, 0.00075);
         let depth = max(0.0, cover.density - cover.threshold);
         let beer = exp(depth * -4.0);
         let powder = 1.0 - beer * beer;
@@ -286,8 +405,8 @@ fn sky_light(
 
         // The clouds' opacity, which hides the sun behind them, seen through the air.
         let alpha = (1.0 - exp(depth * settings.clouds.w * -12.0)) * cover.horizon_fade;
-        color -= night * 0.04 * alpha;
-        let aerial = mix(color, cloud_color, fex);
+        color -= clear.night * 0.04 * alpha;
+        let aerial = mix(color, cloud_color, clear.fex);
         color = mix(color, aerial, alpha);
     }
     return color;

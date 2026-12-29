@@ -38,8 +38,8 @@ describe('loadImpostorAtlas', () => {
 		const { assets, loads } = fakeAssets(FILE);
 		const pine = await loadImpostorAtlas(assets, 'trees/pine-impostor.json');
 		expect(loads).toEqual([
-			{ url: 'trees/pine-impostor-color.png', options: { colorSpace: 'srgb', mipmaps: false } },
-			{ url: 'trees/pine-impostor-surface.png', options: { colorSpace: 'linear', mipmaps: false } },
+			{ url: 'trees/pine-impostor-color.png', options: { colorSpace: 'srgb', wrap: 'clamp' } },
+			{ url: 'trees/pine-impostor-surface.png', options: { colorSpace: 'linear', wrap: 'clamp' } },
 		]);
 		expect(pine.atlas).toEqual({ columns: 5, rows: 5 });
 		expect(pine.size).toEqual([2.4, 7.4]);
@@ -52,6 +52,21 @@ describe('loadImpostorAtlas', () => {
 		expect(String((pine.color as unknown as { url: string }).url)).toBe(
 			'trees/pine-impostor-color.png',
 		);
+	});
+
+	test('gives the light through the leaves where the file holds it', async () => {
+		const leafLight = { share: 0.1, color: [0.7, 1, 0.3], mask: [-3, 4, 0.2] };
+		const load = async (json: unknown) =>
+			(await loadImpostorAtlas(fakeAssets(json).assets, 'a.json')).leafLight;
+		expect(await load({ ...FILE, leafLight })).toEqual(leafLight as never);
+		expect(await load(FILE)).toBeUndefined();
+		expect(() => checkImpostorFile({ ...FILE, leafLight: { share: 0.1 } }, 'f')).toThrow(
+			'a share from 0 to 1, a color and a mask',
+		);
+		for (const share of [-1, 5])
+			expect(() => checkImpostorFile({ ...FILE, leafLight: { ...leafLight, share } }, 'f')).toThrow(
+				'a share from 0 to 1',
+			);
 	});
 
 	test('resolves the images against an absolute address', async () => {
@@ -74,6 +89,10 @@ describe('loadImpostorAtlas', () => {
 		await expect(
 			loadImpostorAtlas(fakeAssets({ ...FILE, version: 3 }).assets, 'a.json'),
 		).rejects.toThrow('its version is 3');
+		// So is the version whose surface atlas held a copy of the coverage in place of the outline.
+		await expect(
+			loadImpostorAtlas(fakeAssets({ ...FILE, version: 4 }).assets, 'a.json'),
+		).rejects.toThrow('its version is 4');
 	});
 });
 

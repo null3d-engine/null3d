@@ -204,10 +204,10 @@ The name and the package follow these rules:
 - A name takes 1 to 32 lowercase letters, digits or underscore characters, and it starts with a letter.
 - The package takes 1 to 128 characters with no spaces.
 - The engine reserves `null3d` for both the name and the shader library.
-- The engine's own error codes lie below 2000. An add-on's range therefore lies from 2000 to 9999, and two add-ons' ranges do not overlap. The engine's add-ons hold 2100 to 2599: splats 2100 to 2199, water 2200 to 2299, wind 2400 to 2499 and sound 2500 to 2599.
+- The engine's own error codes lie below 2000. An add-on's range therefore lies from 2000 to 9999, and two add-ons' ranges do not overlap. The engine's add-ons hold 2100 to 2699. Splats have 2100 to 2199, water 2200 to 2299 and wind 2400 to 2499. Sound has 2500 to 2599 and cloth 2600 to 2699.
 - A quality key must not be a key of the engine's [quality table](../concepts/quality-presets.md#the-settings-of-each-preset) or another add-on's.
 
-`FeatureHost` takes the namespace. A feature that the host registers exports its name, its outputs and its lighting slots to the whole thread. A second add-on that registers one of them is refused. The host's budgets carry the add-on's name too, so two add-ons keep their own budgets. A host refuses a namespace that the thread's registry does not hold.
+`FeatureHost` takes the namespace. A feature that the host registers exports its name, its outputs and its lighting slots to the whole thread. A second add-on that registers one of them is refused. The host's budgets carry the add-on's name and the host's own id, so two add-ons and two hosts of one add-on keep their budgets apart. A host refuses a namespace that the thread's registry does not hold.
 
 Each refusal is an [E1225](../errors/E1225.md) that names both owners. A page and its sketches have one thread each, and the add-ons of one thread share one registry. A module that loads again, as a development reload does, gets the same namespace when it declares the same names under the same package. A second add-on that takes the name is refused, even when its other fields match, and the error names both packages.
 
@@ -301,7 +301,7 @@ The engine times one frame in eleven and at most seven passes in it. The passes 
 
 The overlay also lists the GPU time of each step of the frame that the GPU timed, under `GPU steps` in the same tab. A step is one of the engine's own passes, by its name, or a sketch's pass, by the feature that declares it.
 
-The engine's [feature-host.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/feature-host.ts) holds `FeatureStats`, the same figures that `FeatureHost.stats` gives to the sketch, for tests and logs. The host sends them to the page, which the overlay reads, whenever one changes. The sketch's copy of a feature's `gpuMs` stays null, because the page is what reads the frame's GPU timings. Each add-on sends its own list. Two add-ons on one page show side by side, and an add-on that stops keeps the other's rows.
+The engine's [feature-host.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/feature-host.ts) holds `FeatureStats`, the same figures that `FeatureHost.stats` gives to the sketch, for tests and logs. The host sends them to the page, which the overlay reads, whenever one changes. The sketch's copy of a feature's `gpuMs` stays null, because the page is what reads the frame's GPU timings. Each host sends its own list. Two add-ons, or two hosts of one add-on, show side by side, and a host that stops keeps the others' rows.
 
 A feature's `memory` callback runs when the engine reads the figures, which happens when the quality changes. Call `handle.refresh()` after the feature's objects change outside those moments. One example is a batch that takes its row count once the link has resolved the preset's value. The call reads the figures afresh and sends them; it allocates, so call it between frames.
 

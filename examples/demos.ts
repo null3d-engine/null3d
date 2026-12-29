@@ -146,6 +146,11 @@ export interface Demo {
 	 */
 	timeoutSeconds?: number;
 	/**
+	 * Page switches that only the image test's SwiftShader runs add, for a demo whose full scene is
+	 * too slow on a software GPU. The real GPU draws the demo without them.
+	 */
+	swiftShaderSwitches?: readonly string[];
+	/**
 	 * Why the demo loads files. A demo makes its meshes, textures, environments and grading tables
 	 * in code, and loads files only when loading them is what it shows.
 	 */
@@ -180,6 +185,8 @@ export interface DemoChoice {
 	 * page's start data names another.
 	 */
 	options: readonly string[];
+	/** The sketch's own option at its start for a visitor who asks for less motion. */
+	reducedMotion?: string;
 }
 
 /** The demo's sketch module, from the examples folder. */
@@ -203,9 +210,10 @@ export const DEMOS: readonly Demo[] = [
 		hold: 0.5,
 		cinematic: true,
 		targetFps: 30,
-		// Its fireflies are particles, its water mirrors the sky in a pass of its own, and every
-		// control and preset keeps to the sun, the sky's light, the environment and ambient occlusion.
-		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
+		// Its water mirrors the sky in a pass of its own. Every control and preset keeps to the sun, the
+		// sky's light, the environment, the lanterns' lamps, a grid of light probes and the light that
+		// the screen shows.
+		leaveOut: ['area_lights', 'screen_reflections', 'shadow_catcher'],
 		// A software GPU draws the scene with its bloom, its water and its models, which takes it
 		// well past a minute on a loaded runner, past three on an emulated Firefox GPU, and past five
 		// while the machine runs other work.
@@ -223,13 +231,14 @@ export const DEMOS: readonly Demo[] = [
 		assets:
 			'Shows how thousands of trees load from optimized glTF models built by script in Blender, with levels of detail and far cards, and how the loops of the sea, the surf, the wind, the leaves, the cars and the bus load once the speaker button starts the sound.',
 		momentTransparency: true,
+		targetFps: 30,
 		controls: SHOWCASE_CONTROLS,
 		sound: true,
 		hold: 0.5,
 		cinematic: true,
-		// The town's lamps are point lights, and no control or preset takes any other light than those,
-		// the sun, the sky's light, the environment and ambient occlusion.
-		leaveOut: ['area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
+		// Every mood and preset keeps to the sun, the sky's light, the environment, the lamps' points of
+		// light, the grid of bounced light and the light that the screen shows.
+		leaveOut: ['area_lights', 'screen_reflections', 'shadow_catcher'],
 		// A software GPU builds the pipelines of the town, the trees and the water, and draws the
 		// island's first frame slowly while the heavy shards share a runner. The figure leaves room
 		// for that load.
@@ -568,9 +577,10 @@ export const DEMOS: readonly Demo[] = [
 			"A large cumulus fills the view as an evening runs as a timelapse over a sea of cloud, through sunset and into the moonlit night. The camera stands above the sea, looking a little above the horizon, and the physical sky reddens it. A dark, lumpy deck runs along the base of the view and cumulus towers climb from it. At night the view rises above the cloud tops and looks down on the faces that the moon lights. The wind carries the clouds across the view while the towers grow, stand and fade. The time of day runs by itself or holds at the hour the panel sets, and the timelapse plays or pauses. The panel sets the hour, the timelapse's speed, the camera's height, the clouds' speed, cover, growth and size, and the haze.",
 		hold: 2,
 		// The held frame marches clouds that fill the view on every preset, and the capture draws
-		// that frame twice, so a software GPU's capture takes minutes on CI. The image test guide's
-		// section on the feature demos gives the measured times.
-		timeoutSeconds: 420,
+		// that frame twice. On SwiftShader the image test marches fewer steps, through the page's
+		// cloudSteps switch, so its capture keeps under the software GPU's time limit.
+		swiftShaderSwitches: ['preset=low', 'cloudSteps=16'],
+		timeoutSeconds: 300,
 	},
 	{
 		name: 'contact-shadows',
@@ -610,6 +620,25 @@ export const DEMOS: readonly Demo[] = [
 			'A low shot across a chess board. The focus racks from a near pawn to the far king, and a dolly zoom takes the lens from 35 to 85 mm, so the string lights behind swell into wide discs of light. The shifted framing moves the board to one side with a lens shift, and keeps its perspective.',
 		controls: [{ keys: ['L'], does: 'Lens shift on or off' }],
 		choices: [{ name: 'framing', label: 'Framing', options: ['Centered', 'Shifted'] }],
+		hold: 3,
+		timeoutSeconds: 60,
+	},
+	{
+		name: 'motion-blur',
+		group: 'Light, materials and effects',
+		sketch: new URL('./motion-blur/sketch.ts', import.meta.url),
+		title: 'Motion blur',
+		scene: 'Chair swing at a fair',
+		summary:
+			"A chair swing turns at a fair at dusk. The bulbs on its rim draw arcs of light and the riders streak past, while the lamp post and the ticket booth in front stay sharp. The choice sets how long the camera's shutter stays open. The blur starts off for a visitor who asks for less motion.",
+		choices: [
+			{
+				name: 'shutter',
+				label: 'Shutter',
+				options: ['1/60 s', '1/30 s', '1/120 s', 'Off'],
+				reducedMotion: 'Off',
+			},
+		],
 		hold: 3,
 		timeoutSeconds: 60,
 	},
@@ -761,9 +790,11 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Particles',
 		scene: 'Campfire glade',
 		summary:
-			'A campfire in an autumn glade at dusk: flames from a flipbook made in code, rising embers, thin smoke lit from below, leaves that tumble from a birch and settle, and blinking fireflies. The GPU moves every particle, and the sketch writes only the births.',
+			'A campfire in an autumn glade at dusk: flames from a flipbook made in code, rising embers, thin smoke lit from below, and blinking fireflies. The GPU moves every particle, and the sketch writes only the births. Leaves fall from the birches, lie on the grass, gather against the stones of the fire, and lift again in a gust.',
 		hold: 4,
-		timeoutSeconds: 60,
+		// Runs 52091367284 and 52129157875 timed out at 60 s after 242 presented frames
+		// on SwiftShader, so the particles demo takes 5 minutes there.
+		timeoutSeconds: 300,
 	},
 	{
 		name: 'security-camera',
@@ -963,11 +994,11 @@ export const DEMOS: readonly Demo[] = [
 		sketch: new URL('./terrain/sketch.ts', import.meta.url),
 		code: 'terrain/',
 		title: 'Terrain',
-		scene: 'Golden valley',
+		scene: 'Mountain lake',
 		summary:
-			'A 1.2 km valley from the terrain add-on. The ground near the camera draws at about a meter of detail and the far hills draw coarser blocks, each with a skirt that hides the seam and normals baked over the whole ground, so the far hills keep their relief. Grass, soil, rock and snow blend by a splat map filled from the height and the slope, each layer pushing through its neighbours where two meet, and boulders made in code stand on the ground.',
-		hold: 3,
-		timeoutSeconds: 60,
+			'A still lake in a 1.2 km valley from the terrain add-on. The ground near the camera draws at about a meter of detail and the far hills draw coarser blocks. Grass, gravel, rock and snow each carry a normal, a roughness and an occlusion beside their color, all made in code, and blend by a splat map filled from the height and the slope. The cliff maps its rock from the sides, wide patches vary the slopes, and the shore is dark and shines where the water has soaked it.',
+		hold: 1,
+		timeoutSeconds: 180,
 	},
 	{
 		name: 'splats',
@@ -1033,6 +1064,19 @@ export const DEMOS: readonly Demo[] = [
 		// to draw and capture on WebGL2, by the machine, so the wait takes the 600 s ceiling that the
 		// forest uses.
 		timeoutSeconds: 600,
+	},
+	{
+		name: 'rooftop',
+		group: 'Building scenes',
+		sketch: new URL('./rooftop/sketch.ts', import.meta.url),
+		code: 'rooftop/',
+		title: 'Cloth',
+		scene: 'Washing on a rooftop',
+		summary:
+			"A terrace above an old town at the end of the day. Sheets and towels hang on two lines with the low sun behind them, so the light comes through the cloth and the shadows of the posts and the other sheets move across it. An awning shades the door, a flag with a golden palm streams from its pole, and bunting runs between them. The cloth add-on makes every piece with one call. It solves the pieces near the camera on the engine's job workers and bends the ones far away in the vertex shader. The rest of the place is made in code.",
+		controls: [],
+		hold: 3,
+		timeoutSeconds: 180,
 	},
 	{
 		name: 'forest',

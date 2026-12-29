@@ -176,7 +176,11 @@ null3d assets env <arguments>
 	--size: string
 null3d assets impostor <arguments>
 	--help, -h: boolean = false
+	--keep: string = "1"
+	--mip: string = "0"
+	--occlusion: string = "0"
 	--out: string
+	--samples: string = "1"
 	--texels: string
 	--views: string
 null3d assets lightmap direction <arguments>

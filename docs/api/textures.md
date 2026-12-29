@@ -241,12 +241,13 @@ The page side, the upload budget and what a paused video sends are in [Video tex
 | `rgba8unorm`, the default | A `Uint8Array` or `Uint8ClampedArray` of values from 0 to 255 | Colors and data from 0 to 1. It can be `srgb` or `linear`. |
 | `rgba16float` | A `Uint16Array` of half floats, or a `Float32Array`, which the engine turns into half floats | Values outside 0 to 1, such as light levels above 1. It is always `linear`, and has no mip levels. |
 
-Two options remove work from the host that calls it:
+These options change how the texture gets its texels:
 
 | Option | Value | Effect |
 | --- | --- | --- |
 | `sourceFormat` | `'rgba8'`, the default, or `'rgb8'` | An `rgb8` source gives each texel an alpha of 255. It needs three bytes for each texel in the source, against four, so the host does not build a four-channel buffer. The engine writes the four channels into texture memory. An `rgb8` source takes no `rgba16float` texture. |
 | `flipY` | `true` or `false`, the default | True reads the source's first row as the top of a plane, and the engine turns the rows over as it writes them. The host does not copy or reverse them. With the default, the first row is at v = 0: a plane shows it at its bottom, and a glTF mesh reads it at the top of its map. |
+| `remake` | A function that returns the data again | The engine calls it after the browser takes the GPU away, where it kept no copy of the texels. The texture then draws with its map again, and no copy stays in memory. The first frame after the loss waits for the function, so a slow one delays the picture. When it throws, or returns data of another size, `onSketchError` receives [E1208](../errors/E1208.md) and the texture draws without its map: [When the browser takes the GPU away](#when-the-browser-takes-the-gpu-away). |
 
 An `rgb8` source helps most with a large payload in the texture's row order, such as a baked light map. A payload of 4096 x 4096 texels holds 48 MiB as `rgb8`, against 64 MiB as `rgba8`. `flipY` costs one turn of the rows in the engine core, and no host loop.
 
@@ -298,7 +299,7 @@ A directional light map is one texture of two mip levels: its radiance at level 
 
 An array starts with room for a few textures, at most 8 MiB of them, and doubles its layers when it is full. The GPU copies the old array into the new one, so the textures that it holds keep their texels. For one frame the GPU holds both, so the cap of 128 MiB keeps that extra memory small. When under a quarter of an array's layers hold textures, the array shrinks, and its textures move to its lowest layers.
 
-A texture from data with several layers has an array of its own, with exactly its layers. So does a texture in a compressed format, because WebGPU's compatibility mode cannot copy compressed texels into a larger array. A texture in `rgb9e5ufloat` has one too, because WebGL2 cannot copy that format.
+A texture from data with several layers has an array of its own, with exactly its layers. So does a texture in a compressed format, because WebGPU's compatibility mode cannot copy compressed texels into a larger array. A texture in `rgb9e5ufloat` has one too, because WebGL2 cannot copy that format. A texture of one layer moves to an array of its own when a shader takes it for a `texture_2d_array` declaration, because such a shader names the layer itself.
 
 </details>
 
@@ -321,7 +322,7 @@ An image file larger than the limit throws [E1412](../errors/E1412.md) from `ass
 
 ## From texels to GPU
 
-The engine spreads uploads over frames, so loading many textures does not make one frame slow. Each frame uploads no more texel bytes than the upload budget, the `uploadBytesPerFrame` setting of the [quality preset](../concepts/quality-presets.md#the-settings-of-each-preset).
+The engine spreads uploads over frames, so loading many textures does not make one frame slow. Each frame uploads no more texel bytes than the upload budget, the `uploadBytesPerFrame` setting of the [quality preset](../concepts/quality-presets.md#the-settings-of-each-preset). After the setup and until the scene first settles, a slow frame uploads as much as frames at 60 a second would have, up to 16 MiB, while no more than 32 MiB waits for the GPU. Uploads start during the setup, once more texels wait than one budget holds, so engine memory need not hold every texture of the scene at once.
 
 The first view's first maps upload first. Then each later [residency group](engine.md#residency-groups) follows, in the order that the scene named the groups. Inside a group, a texture's first map uploads before any full chain, then by `priority`, higher first, then in the order that the textures got their texels. A progressive texture's common case is its reduced chain first and its full chain later; a texture without progressive has one chain, at its first-map place.
 
@@ -335,7 +336,7 @@ When the engine memory is full, a frame can stop before it uploads the textures 
 - `createEngine`'s `onProgress` reports the counts without any code in the sketch. `texture-decode` counts the textures that decoded or failed, and `texture-upload` the first maps that the GPU holds. Both count against the textures that the group's loads started. Each report names its residency group in `group`, and each group counts its own loads.
 - The upload stage also gives `texelBytesDone` out of `texelBytesTotal`, the full-level bytes that decoded. A full chain counts once it is up. `fraction` gives the group's share of done work from 0 to 1, and it never falls ([Report the start's progress](engine.md#report-the-starts-progress)).
 - A texture stage also gives its rate (`perSecond`), its estimate (`etaSeconds`) and the item that it waits for (`current`). `current` gives the item's `address`, its `reason`, its wait in `seconds`, and `stalled`. `stalled` is true after that stage has made no progress for 30 seconds. A page then shows which item holds the load, rather than a bar that never moves. A group reports once a second while its work remains.
-- The engine warns in the console when the page hears no texture report for 30 seconds while a group has work left. A slow texture still reports, so such a silence means that a thread stopped. The warning ignores a hidden document, where the browser gives the page no frames.
+- The engine warns in the console when the page hears no texture report for 30 seconds while a group has work left. A slow texture still reports, so such a silence has another cause. In a development build the warning names it: the setup has not started, an item waits, GPU programs still build, or a thread may be blocked. The warning ignores a hidden document, where the browser gives the page no frames.
 
 <details>
 <summary>Technical details: how texels reach the GPU</summary>
@@ -378,9 +379,9 @@ WebGPU and WebGL2 store, upload and sample textures the same way, and make the s
 
 ## When the browser takes the GPU away
 
-When the browser takes the GPU away, the engine starts a new device and uploads the texels that it still holds. A texture from a file loads its file again. On a phone or a tablet the engine also keeps its copy of an image or of data after their upload, so the texture draws with its map again.
+When the browser takes the GPU away, the engine starts a new device and uploads the texels that it still holds. A texture from a file loads its file again. So do a light map, a light probe grid, an environment map, a cube map and a color grading table. A star map comes back too. When a file does not load, the engine tries again a few times with longer waits, and once more after the next loss. On a phone or a tablet the engine also keeps its copy of an image or of data after their upload, so the texture draws with its map again.
 
-The `keepTextureCopies` option of `createEngine` turns that on or off on any device ([Page API](engine.md#options)). Keeping the copies costs about one more copy of each image in memory. Where the engine keeps no copy, a texture whose texels it released draws without its map until the texture gets an update.
+The `keepTextureCopies` option of `createEngine` turns that on or off on any device ([Page API](engine.md#options)). Keeping the copies costs about one more copy of each image in memory. Where the engine keeps no copy, a texture whose texels it released draws without its map until the texture gets an update. A texture from `textures.fromData` avoids that with a `remake` function, which the engine calls for its texels on the new device. The textures that the null3D packages draw in code, such as the spray of a waterfall, all come back in that way. The setup releases texels too, as its uploads go to the GPU.
 
 ## Related pages
 

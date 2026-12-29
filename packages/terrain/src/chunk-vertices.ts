@@ -12,6 +12,14 @@ import type { Heightfield } from './heightfield';
  */
 const AROUND_OFFSETS = new Int32Array([0, 0, 1, 0, -1, 0, 0, 1, 0, -1]);
 
+/**
+ * How far the skirt's lower edge stands in from the block's own edge, as a share of the
+ * skirt's depth. Two blocks that meet then hold their skirts apart, so a camera below the ground sees one of
+ * them in front of the other, whichever draws first. The corners stay on the block's own, so walls
+ * that meet at one leave no slit.
+ */
+const SKIRT_LEAN = 1 / 512;
+
 /** The heights of those five points, which a write of a block reuses. */
 const AROUND = new Float64Array(5);
 
@@ -141,7 +149,8 @@ export function writeParentHeights(
 /**
  * Writes the positions and normals of one block into `positions` and `normals`, both holding three
  * numbers per vertex of `shape`. The block stands at the world point (`originX`, `originZ`), covers
- * `blockSize` meters along each side, and its skirt hangs `skirt` meters below its edge.
+ * `blockSize` meters along each side, and its skirt hangs `skirt` meters below its edge, leaning a
+ * little inward.
  */
 export function writeChunkVertices(
 	field: Heightfield,
@@ -156,13 +165,18 @@ export function writeChunkVertices(
 	const { quads, ring } = shape;
 	const grid = (quads + 1) * (quads + 1);
 	writeGridVertices(field, blockSize, originX, originZ, quads, positions, normals);
-	// The skirt: a copy of each ring vertex, dropped by the skirt's depth.
+	// The skirt: a copy of each ring vertex, dropped by the skirt's depth, a little inward.
+	const lean = skirt * SKIRT_LEAN;
+	const inward = (place: number) => (place === 0 ? lean : place === quads ? -lean : 0);
 	for (let k = 0; k < ring.length; k++) {
 		const source = (ring[k] as number) * 3;
 		const target = (grid + k) * 3;
-		positions[target] = positions[source] as number;
+		const column = (ring[k] as number) % (quads + 1);
+		const row = Math.floor((ring[k] as number) / (quads + 1));
+		const corner = column % quads === 0 && row % quads === 0;
+		positions[target] = (positions[source] as number) + (corner ? 0 : inward(column));
 		positions[target + 1] = (positions[source + 1] as number) - skirt;
-		positions[target + 2] = positions[source + 2] as number;
+		positions[target + 2] = (positions[source + 2] as number) + (corner ? 0 : inward(row));
 		normals[target] = normals[source] as number;
 		normals[target + 1] = normals[source + 1] as number;
 		normals[target + 2] = normals[source + 2] as number;

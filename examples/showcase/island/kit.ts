@@ -6,9 +6,14 @@
 // version. Walls and roofs take their surface from a map that a material carries, with texture
 // coordinates in meters. Other parts keep the coordinates of the map's plain corner, so only their
 // color shows. The walls' vertex colors stay white wherever an instance's own color should show.
+import { math } from '@null3d/engine';
+import { hash01 } from '../../lib/compare-scene';
 
 /** A color, as linear values. */
 export type Color = readonly [number, number, number];
+
+/** A place in a model, in meters. */
+export type Point = readonly [number, number, number];
 
 /** Vertex arrays that grow as a shape is built. */
 export interface Build {
@@ -40,6 +45,29 @@ export const finish = ({ positions, colors, uvs, indices }: Build) => ({
 	computeNormals: true,
 });
 
+/** Adds a grid of points that share their vertices, so its faces shade as one smooth skin. */
+export function skin(
+	b: Build,
+	rows: number,
+	across: number,
+	closed: boolean,
+	point: (row: number, i: number) => { at: readonly [number, number, number]; color: Color },
+): void {
+	const first = b.positions.length / 3;
+	for (let row = 0; row < rows; row++)
+		for (let i = 0; i < across; i++) {
+			const { at, color } = point(row, i);
+			b.positions.push(...at);
+			b.colors.push(...color);
+			b.uvs.push(0, 0);
+			if (row === 0 || (!closed && i === 0)) continue;
+			const here = first + row * across;
+			const before = (i + across - 1) % across;
+			b.indices.push(here - across + before, here + before, here - across + i);
+			b.indices.push(here - across + i, here + before, here + i);
+		}
+}
+
 /** Adds faces that take the map's surface, by a function that adds them. */
 function mapped(b: Build, add: () => void): void {
 	b.mapped = true;
@@ -56,7 +84,7 @@ const WOOD: Color = [0.22, 0.13, 0.07];
 const DOOR_GREEN: Color = [0.08, 0.2, 0.14];
 const STONE: Color = [0.62, 0.55, 0.44];
 /** A plot's low wall of weathered dry stone, which keeps plots from reading as pale squares from above. */
-const DRY_WALL: Color = [0.44, 0.39, 0.31];
+const DRY_WALL: Color = [0.72, 0.66, 0.56];
 const PALE: Color = [0.74, 0.67, 0.55];
 const IRON: Color = [0.05, 0.05, 0.05];
 const TILE: Color = [1, 1, 1];
@@ -98,6 +126,27 @@ export function quad(
 		b.uvs.push(u, v, u + across, v, u + across, v + up, u, v + up);
 	} else b.uvs.push(0, 0, 0, 0, 0, 0, 0, 0);
 	b.indices.push(at, at + 1, at + 2, at, at + 2, at + 3);
+}
+
+/** Adds one flat four-sided face that looks the way of `front`, whichever way round its corners run. */
+export function facing(
+	b: Build,
+	p0: readonly number[],
+	p1: readonly number[],
+	p2: readonly number[],
+	p3: readonly number[],
+	front: readonly number[],
+	color: Color,
+): void {
+	const side = (p: readonly number[]) => p.map((v, k) => v - (p0[k] as number));
+	const [[ax, ay, az], [cx, cy, cz]] = [side(p1), side(p2)] as [
+		[number, number, number],
+		[number, number, number],
+	];
+	const [fx, fy, fz] = front as readonly [number, number, number];
+	const looks = (ay * cz - az * cy) * fx + (az * cx - ax * cz) * fy + (ax * cy - ay * cx) * fz;
+	if (looks >= 0) quad(b, p0, p1, p2, p3, color);
+	else quad(b, p1, p0, p3, p2, color);
 }
 
 /** Adds one flat triangle. */
@@ -568,6 +617,8 @@ export interface HouseKind {
 	readonly town: boolean;
 	/** The half width of the walls along the road, and their half depth, in meters. */
 	readonly half: readonly [number, number];
+	/** Each block that stands on the ground: its near and far corners in x and z, and its floors. */
+	readonly blocks: readonly HouseBlock[];
 	/** True for walls of bare stone, and false for plastered walls that take an instance's color. */
 	readonly stone: boolean;
 	readonly walls: Build;
@@ -579,6 +630,9 @@ export interface HouseKind {
 
 /** A roof terrace's top room over a block: its near and far corners, in meters. */
 type Room = readonly [number, number, number, number];
+
+/** A house's block: its near and far corners in x and z, its floors and its top room, if any. */
+type HouseBlock = readonly [number, number, number, number, number, Room?];
 
 /** The height of a roof terrace's top room, in meters. */
 const ROOM_HEIGHT = 2.3;
@@ -610,7 +664,7 @@ function farHip(roof: Build, x0: number, z0: number, x1: number, z1: number, y: 
 function kind(
 	town: boolean,
 	stone: boolean,
-	blocks: readonly (readonly [number, number, number, number, number, Room?])[],
+	blocks: readonly HouseBlock[],
 	add: (w: Build, r: Build) => void,
 ): HouseKind {
 	const w = build();
@@ -658,6 +712,7 @@ function kind(
 		reach: Math.hypot(hx, hz),
 		town,
 		half: [hx, hz],
+		blocks,
 		stone,
 		walls: w,
 		roof: r,
@@ -833,32 +888,31 @@ export const HOUSE_KINDS: readonly HouseKind[] = [
 export interface GardenKind {
 	/** The garden's half width, how far it runs behind the middle, and how far in front of it, in meters. */
 	readonly plot: readonly [number, number, number];
+	/** What stands in the garden, and the dry stone walls around it. */
 	readonly mesh: Build;
+	readonly walls: Build;
 }
 
-/** Adds a garden's rubble boundary with a capping course, and its gate on the road's side. */
+/** Adds a garden's dry stone boundary with a rough course on top, and its gate on the road's side. */
 function boundary(b: Build, w: number, back: number, front: number, gate = 2): void {
 	const [t, h] = [0.32, 0.8];
+	const cap: Color = [DRY_WALL[0] * 1.12, DRY_WALL[1] * 1.1, DRY_WALL[2] * 1.04];
 	mapped(b, () => {
-		box(b, -w, -2.5, -back, w, h, -back + t, DRY_WALL);
-		box(b, -w, -2.5, -back, -w + t, h, front, DRY_WALL);
-		box(b, w - t, -2.5, -back, w, h, front, DRY_WALL);
-		box(b, -w, -2.5, front - t, -gate, h, front, DRY_WALL);
-		box(b, gate, -2.5, front - t, w, h, front, DRY_WALL);
+		for (const [x0, z0, x1, z1] of [
+			[-w, -back, w, -back + t],
+			[-w, -back + t, -w + t, front],
+			[w - t, -back + t, w, front],
+			[-w + t, front - t, -gate, front],
+			[gate, front - t, w - t, front],
+		] as const) {
+			box(b, x0, -2.5, z0, x1, h, z1, DRY_WALL);
+			box(b, x0 - 0.04, h, z0 - 0.04, x1 + 0.04, h + 0.09, z1 + 0.04, cap, true);
+		}
+		for (const x of [-gate - 0.55, gate]) {
+			box(b, x, 0, front - 0.45, x + 0.55, 1.5, front + 0.1, DRY_WALL);
+			box(b, x - 0.05, 1.5, front - 0.5, x + 0.6, 1.62, front + 0.15, cap, true);
+		}
 	});
-	const cap: Color = [0.56, 0.5, 0.41];
-	for (const [x0, z0, x1, z1] of [
-		[-w - 0.05, -back - 0.05, w + 0.05, -back + t + 0.05],
-		[-w - 0.05, -back - 0.05, -w + t + 0.05, front + 0.05],
-		[w - t - 0.05, -back - 0.05, w + 0.05, front + 0.05],
-		[-w - 0.05, front - t - 0.05, -gate, front + 0.05],
-		[gate, front - t - 0.05, w + 0.05, front + 0.05],
-	] as const)
-		box(b, x0, h, z0, x1, h + 0.1, z1, cap);
-	for (const x of [-gate - 0.55, gate]) {
-		box(b, x, 0, front - 0.45, x + 0.55, 1.5, front + 0.1, cap);
-		box(b, x - 0.05, 1.5, front - 0.5, x + 0.6, 1.62, front + 0.15, cap);
-	}
 }
 
 /** A pool's water rectangle, in the garden's own frame, and its surface's height above the garden. */
@@ -1003,26 +1057,24 @@ function yard(b: Build, x: number, z: number): void {
 /** The garden kinds: a pool garden, a kitchen yard, a terrace with a pergola, a plain plot and a villa's pool. */
 export const GARDEN_KINDS: readonly GardenKind[] = (() => {
 	const make = (plot: readonly [number, number, number], add: (b: Build) => void): GardenKind => {
-		const mesh = build();
+		const [mesh, walls] = [build(), build()];
+		boundary(walls, ...plot);
 		add(mesh);
-		return { plot, mesh };
+		return { plot, mesh, walls };
 	};
 	return [
 		make([10, 14, 7], (b) => {
-			boundary(b, 10, 14, 7);
 			pool(b, GARDEN_POOLS[0]?.[0] as PoolWater);
 			table(b, 6.5, -7);
 			pot(b, -8.5, 0, 5.5, 0.4, true);
 			pot(b, 8.5, 0, 5.5, 0.4);
 		}),
 		make([9, 11, 7], (b) => {
-			boundary(b, 9, 11, 7);
 			yard(b, -6, -7);
 			for (let k = 0; k < 5; k++) box(b, 2, 0, -10 + k * 1.3, 7.8, 0.32, -9.5 + k * 1.3, LEAF);
 			pot(b, -7.5, 0, 5.5);
 		}),
 		make([9, 12, 7], (b) => {
-			boundary(b, 9, 12, 7);
 			box(b, -7.5, -0.1, -10.5, 3.5, 0.06, -5.5, PAVING);
 			pergola(b, -7, 3, -10, -6, 0.06);
 			table(b, -2, -8, 0.06);
@@ -1030,16 +1082,13 @@ export const GARDEN_KINDS: readonly GardenKind[] = (() => {
 			pot(b, -7.5, 0, 5.5, 0.4);
 		}),
 		make([8, 9, 6], (b) => {
-			boundary(b, 8, 9, 6);
 			yard(b, 0.8, -6.3);
 			pot(b, 6.5, 0, 4.5, 0.4, true);
 		}),
 		make([6.5, 8, 5], (b) => {
-			boundary(b, 6.5, 8, 5);
 			pot(b, 5, 0, 3.8, 0.4, true);
 		}),
 		make([11, 16, 7], (b) => {
-			boundary(b, 11, 16, 7);
 			pool(b, GARDEN_POOLS[5]?.[0] as PoolWater);
 			box(b, -6, -0.1, -8.5, 7.5, 0.06, -5, PAVING);
 			table(b, 5, -6.8, 0.06);
@@ -1073,6 +1122,40 @@ export function ring(
 			[cx + Math.sin(a0) * r1, y1, cz + Math.cos(a0) * r1],
 			color,
 		);
+	}
+}
+
+/**
+ * A turned form, such as a basin or a column: its profile's points, each a radius and a height, swept
+ * about a vertical axis from the foot up. It shades smooth around and crisp between its points. Its
+ * texture coordinates run in meters, around it and along the profile.
+ */
+export function turned(
+	b: Build,
+	cx: number,
+	cz: number,
+	profile: readonly (readonly [radius: number, height: number])[],
+	sides: number,
+	color: Color,
+): void {
+	let along = 0;
+	for (let i = 0; i + 1 < profile.length; i++) {
+		const [r0, y0] = profile[i] as readonly [number, number];
+		const [r1, y1] = profile[i + 1] as readonly [number, number];
+		const next = along + Math.hypot(r1 - r0, y1 - y0);
+		const at = b.positions.length / 3;
+		const around = Math.max(r0, r1);
+		for (let k = 0; k <= sides; k++) {
+			const a = (k / sides) * Math.PI * 2;
+			const [sin, cos] = [Math.sin(a), Math.cos(a)];
+			b.positions.push(cx + sin * r0, y0, cz + cos * r0, cx + sin * r1, y1, cz + cos * r1);
+			b.colors.push(...color, ...color);
+			b.uvs.push(a * around, along, a * around, next);
+			if (k === sides) break;
+			const p = at + k * 2;
+			b.indices.push(p, p + 2, p + 3, p, p + 3, p + 1);
+		}
+		along = next;
 	}
 }
 
@@ -1513,6 +1596,46 @@ export function streetLamp(): Build {
 	return b;
 }
 
+/** A lantern on an iron arm from the wall behind it, at the height of a street lamp's own. */
+export function wallLantern(): Build {
+	const b = build();
+	box(b, -0.02, 4.36, -0.42, 0.02, 4.4, 0.03, IRON);
+	box(b, -0.06, 3.9, -0.445, 0.06, 4.5, -0.41, IRON);
+	box(b, -0.012, 4.28, -0.012, 0.012, 4.37, 0.012, IRON);
+	// A brace runs from the plate's foot up to the arm.
+	for (const [x0, x1] of [
+		[-0.014, 0.014],
+		[0.014, -0.014],
+	] as const)
+		for (const [low, high] of [
+			[3.98, 4.36],
+			[4.01, 4.39],
+		] as const)
+			quad(b, [x0, low, -0.41], [x1, low, -0.41], [x1, high, -0.08], [x0, high, -0.08], IRON);
+	for (const [x, z] of [
+		[-0.2, -0.2],
+		[0.18, -0.2],
+		[-0.2, 0.18],
+		[0.18, 0.18],
+	] as const)
+		box(b, x, 3.57, z, x + 0.02, 4.1, z + 0.02, IRON);
+	box(b, -0.23, 4.1, -0.23, 0.23, 4.13, 0.23, IRON);
+	// The roof's four slopes meet under the ring that it hangs from.
+	const eaves = [
+		[-0.23, -0.23],
+		[-0.23, 0.23],
+		[0.23, 0.23],
+		[0.23, -0.23],
+	] as const;
+	eaves.forEach(([ax, az], k) => {
+		const [cx, cz] = eaves[(k + 1) % eaves.length] as (typeof eaves)[number];
+		const top = (x: number, z: number) => [x * 0.12, 4.29, z * 0.12];
+		quad(b, [ax, 4.13, az], [cx, 4.13, cz], top(cx, cz), top(ax, az), IRON);
+	});
+	box(b, -0.21, 3.54, -0.21, 0.21, 3.58, 0.21, IRON);
+	return b;
+}
+
 /** An angular rock of uneven broken facets, for the breakwater and the coast. */
 export function boulder(): Build {
 	const b = build();
@@ -1587,84 +1710,298 @@ export function cypress(sides: number, rows: number): Build {
 	return b;
 }
 
-/** A palm: a leaning ringed trunk and a full crown of drooping fronds with fine leaflets. */
-export function palm(): Build {
-	const b = build();
-	const bark: Color = [0.26, 0.2, 0.14];
-	const leaflet: Color = [0.07, 0.17, 0.05];
-	const rings = 8;
-	const lean = (y: number) => (y / 8) ** 2 * 0.9;
-	for (let k = 0; k < rings; k++) {
-		const [y0, y1] = [(k / rings) * 8, ((k + 1) / rings) * 8];
-		const [r0, r1] = [0.28 - k * 0.012, 0.24 - k * 0.012];
-		for (let side = 0; side < 6; side++) {
-			const [a0, a1] = [(side / 6) * Math.PI * 2, ((side + 1) / 6) * Math.PI * 2];
-			quad(
-				b,
-				[lean(y0) + Math.sin(a0) * r0, y0, Math.cos(a0) * r0],
-				[lean(y0) + Math.sin(a1) * r0, y0, Math.cos(a1) * r0],
-				[lean(y1) + Math.sin(a1) * r1, y1, Math.cos(a1) * r1],
-				[lean(y1) + Math.sin(a0) * r1, y1, Math.cos(a0) * r1],
-				bark,
-			);
+/** The lengths that a palm's frond bends over. */
+const FROND_BENDS = 6;
+
+/** The leaflets of a frond: the pairs on each one, and half of a leaflet's width in meters. */
+interface Leaflets {
+	readonly pairs: number;
+	readonly half: number;
+	/** Whether each leaflet narrows to both its ends and folds along its middle. */
+	readonly folded: boolean;
+}
+
+const NEAR_LEAFLETS: Leaflets = { pairs: 40, half: 0.026, folded: true };
+/** The far leaflets cover about as much of the sky with a quarter of the triangles. */
+const FAR_LEAFLETS: Leaflets = { pairs: 20, half: 0.052, folded: false };
+
+/** How a frond grows: its rise and droop in radians, its length in meters and its leaflets' color. */
+interface FrondLook {
+	readonly rise: number;
+	readonly droop: number;
+	readonly length: number;
+	readonly color: Color;
+}
+
+/** The rows of a palm's crown from the heart out: fronds, how steeply they rise, droop and length. */
+const FROND_ROWS = [
+	{ fronds: 11, rise: 1.15, droop: 1.25, length: 2.7, color: [0.074, 0.122, 0.04] },
+	{ fronds: 13, rise: 0.62, droop: 1.35, length: 3.3, color: [0.06, 0.1, 0.035] },
+	{ fronds: 11, rise: 0.02, droop: 1.2, length: 3.1, color: [0.066, 0.094, 0.036] },
+	{ fronds: 6, rise: -0.7, droop: 0.7, length: 2.1, color: [0.13, 0.095, 0.05] },
+] as const;
+
+/** Adds a frond: a rib that arcs out and droops, with narrow leaflets folded up along both sides. */
+function frond(
+	b: Build,
+	heart: readonly number[],
+	way: number,
+	{ rise, droop, length, color }: FrondLook,
+	{ pairs, half, folded }: Leaflets,
+	seed: number,
+): void {
+	const [cos, sin] = [Math.cos(way), Math.sin(way)];
+	const tilt = (t: number) => rise - droop * t ** 1.35;
+	// The rib's points in the frond's own upright plane, by even steps along its bend.
+	const rib: [number, number][] = [[0, 0]];
+	for (let k = 0; k < FROND_BENDS; k++) {
+		const [out, up] = rib[k] as [number, number];
+		const angle = tilt((k + 0.5) / FROND_BENDS);
+		const step = length / FROND_BENDS;
+		rib.push([out + Math.cos(angle) * step, up + Math.sin(angle) * step]);
+	}
+	const at = (out: number, up: number, side: number): [number, number, number] => [
+		(heart[0] as number) + cos * out - sin * side,
+		(heart[1] as number) + up,
+		(heart[2] as number) + sin * out + cos * side,
+	];
+	const stem: Color = [color[0] * 1.9, color[1] * 1.6, color[2] * 1.5];
+	for (let k = 0; k < FROND_BENDS; k++) {
+		const [[o0, u0], [o1, u1]] = [rib[k], rib[k + 1]] as [[number, number], [number, number]];
+		const [w0, w1] = [0.035 * (1 - k / FROND_BENDS), 0.035 * (1 - (k + 1) / FROND_BENDS)];
+		quad(b, at(o0, u0, -w0), at(o0, u0, w0), at(o1, u1, w1), at(o1, u1, -w1), stem);
+	}
+	for (let k = 0; k < pairs; k++) {
+		const own = (channel: number) => hash01(seed * 64 + k, channel, 739);
+		const t = 0.14 + (0.86 * (k + 0.5)) / pairs;
+		const bend = Math.min(FROND_BENDS - 1, Math.floor(t * FROND_BENDS));
+		const [[o0, u0], [o1, u1]] = [rib[bend], rib[bend + 1]] as [[number, number], [number, number]];
+		const part = t * FROND_BENDS - bend;
+		const [out, up] = [o0 + (o1 - o0) * part, u0 + (u1 - u0) * part];
+		const angle = tilt(t);
+		// Leaflets are longest at a third of the rib, and lean toward its tip more the farther out.
+		const long = 0.68 * Math.sin(Math.min(1, t * 1.25 + 0.18) * Math.PI * 0.82) + 0.1;
+		const lean = 0.45 + 0.75 * t;
+		const tone = 0.72 + 0.5 * own(1);
+		const shade: Color = [color[0] * tone, color[1] * tone, color[2] * tone];
+		for (const side of [1, -1]) {
+			const reach = long * (0.85 + 0.3 * own(side + 3));
+			const ahead = Math.sin(lean) * reach;
+			const aside = Math.cos(lean) * reach;
+			// The leaflets stand up from the rib in a shallow trough, and their tips hang.
+			const lift = 0.3 * aside - 0.32 * reach * reach;
+			// A place on the leaflet: how far out it lies, from 0 to 1, how far along the rib from the
+			// leaflet's middle, and how far under it, in meters.
+			const on = (share: number, off: number, under: number) =>
+				at(
+					out + Math.cos(angle) * (ahead * share + off) - Math.sin(angle) * (lift * share - under),
+					up + Math.sin(angle) * (ahead * share + off) + Math.cos(angle) * (lift * share - under),
+					side * (0.012 + (aside - 0.012) * share),
+				);
+			const tip = on(1, 0, 0);
+			if (!folded) {
+				triangle(b, on(0, -half * 1.4, 0), on(0, half * 1.4, 0), tip, shade);
+				continue;
+			}
+			const root = on(0, 0, 0);
+			const dark: Color = [shade[0] * 0.82, shade[1] * 0.82, shade[2] * 0.82];
+			triangle(b, root, on(0.34, half, -half * 0.5), tip, shade);
+			triangle(b, root, tip, on(0.34, -half, -half * 0.5), dark);
 		}
 	}
-	const fronds = 22;
-	for (let k = 0; k < fronds; k++) {
-		const a = (k * 2.399963) % (Math.PI * 2);
-		const [cx, cz] = [Math.cos(a), Math.sin(a)];
-		const [sx, sz] = [-cz, cx];
-		const lift = (k % 4) * 0.28;
-		const reach = 3.2 + (k % 3) * 0.5;
-		const leaflets = 12;
-		// Each frond arcs up and droops, with leaflets in pairs along its rib.
-		for (let s = 1; s <= leaflets; s++) {
-			const t = s / leaflets;
-			const r = t * reach;
-			const y = 8 + lift + 1.1 * Math.sin(t * Math.PI * 0.8) - 1.4 * t * t;
-			const [px, pz] = [0.9 + cx * r, cz * r];
-			const size = 0.8 * Math.sin(Math.min(1, t * 1.3) * Math.PI * 0.75) + 0.12;
-			for (const side of [1, -1]) {
-				const [tx, tz] = [px + sx * side * size + cx * 0.25, pz + sz * side * size + cz * 0.25];
-				const p0 = [px, y, pz];
-				const p1 = [px + cx * 0.28, y - 0.02, pz + cz * 0.28];
-				const p2 = [tx, y - 0.32, tz];
-				triangle(b, p0, p1, p2, leaflet);
-				triangle(b, p1, p0, p2, leaflet);
-			}
+}
+
+/** A date palm's trunk: its height in meters, and how far its top leans out. */
+const PALM_HEIGHT = 8;
+const PALM_LEAN = 0.9;
+/** The leaf bases in one turn round the trunk, and the height of a turn in meters. */
+const BASES_ROUND = 9;
+const BASES_RISE = 0.15;
+/** The top of the trunk, in meters, where the last leaves' cut stumps still stand long and dry. */
+const STUMPS_HIGH = 0.75;
+/** The place on the bark's scan, in meters, down from which the grain has no nail and no knot. */
+const CLEAN_GRAIN = 0.28;
+const PALM_BARK: Color = [0.19, 0.15, 0.11];
+const PALM_CUT: Color = [0.36, 0.27, 0.17];
+
+/** How far the trunk leans out at a height. */
+const palmLean = (y: number): number => (y / PALM_HEIGHT) ** 2 * PALM_LEAN;
+/** The trunk's radius at a height: it spreads over its roots, and swells again under the crown. */
+const palmRadius = (y: number): number =>
+	0.2 -
+	0.04 * (y / PALM_HEIGHT) +
+	0.1 * Math.exp(-y / 0.25) +
+	0.05 * math.smoothstep(y, PALM_HEIGHT - 1.2, PALM_HEIGHT);
+
+/** A corner of a piece of bark: its place, its share of the light, and its place on the grain in meters. */
+type BarkCorner = readonly [at: Point, shade: number, u: number, v: number];
+
+/** Adds triangles over corners that share their normals, so the piece shades as one round form. */
+function barkPiece(
+	b: Build,
+	corners: readonly BarkCorner[],
+	faces: readonly number[],
+	color: Color,
+): void {
+	const first = b.positions.length / 3;
+	for (const [at, shade, u, v] of corners) {
+		b.positions.push(...at);
+		b.colors.push(color[0] * shade, color[1] * shade, color[2] * shade);
+		b.uvs.push(u, v);
+	}
+	for (const corner of faces) b.indices.push(first + corner);
+}
+
+/** The trunk's round core, with the bark's fibers along it. */
+function palmCore(b: Build, sides: number, rows: number, shade: number): void {
+	const first = b.positions.length / 3;
+	for (let row = 0; row <= rows; row++) {
+		// The rows lie closer at the foot, where the trunk spreads.
+		const y = PALM_HEIGHT * (row / rows) ** 1.4;
+		const r = palmRadius(y);
+		for (let side = 0; side <= sides; side++) {
+			const angle = (side / sides) * Math.PI * 2;
+			b.positions.push(palmLean(y) + Math.sin(angle) * r, y, Math.cos(angle) * r);
+			b.colors.push(PALM_BARK[0] * shade, PALM_BARK[1] * shade, PALM_BARK[2] * shade);
+			b.uvs.push((side / sides) * 1.5, -y);
+			if (row === 0 || side === 0) continue;
+			const here = first + row * (sides + 1) + side;
+			const below = here - sides - 1;
+			b.indices.push(below - 1, below, here, below - 1, here, here - 1);
 		}
+	}
+}
+
+/**
+ * A date palm's trunk. The bases of its old leaves climb it in a spiral, each a broad stub that
+ * leans out to a cut end. Weather has worn the lowest ones flat, and the last ones under the crown
+ * still stand long and dry.
+ */
+export function palmTrunk(): Build {
+	const b = build();
+	palmCore(b, 12, 14, 0.5);
+	const count = Math.floor((PALM_HEIGHT / BASES_RISE) * BASES_ROUND);
+	for (let k = 0; k < count; k++) {
+		const own = (channel: number) => hash01(k, channel, 743);
+		const y = ((k + 0.5 * own(0)) / BASES_ROUND) * BASES_RISE;
+		// Every second turn stands over the gaps of the one below it.
+		const angle =
+			((k * (1 + 0.5 / BASES_ROUND) + 0.22 * (own(1) - 0.5)) / BASES_ROUND) * Math.PI * 2;
+		const kept = math.smoothstep(y, 0.1, 3.2);
+		const fresh = math.smoothstep(y, PALM_HEIGHT - STUMPS_HIGH, PALM_HEIGHT - 0.1);
+		// Here and there one has broken off short.
+		const broken = own(11) < 0.16 ? 0.62 : 1;
+		const long = BASES_RISE * (1 + 0.45 * own(2)) * broken + fresh * (0.12 + 0.3 * own(3));
+		const out = 0.012 + kept * (0.016 + 0.042 * own(4)) + fresh * (0.05 + 0.1 * own(5));
+		const half = (palmRadius(y) * Math.PI * (1.12 - 0.45 * fresh)) / BASES_ROUND;
+		const slant = 0.05 * (own(6) - 0.5);
+		const place = (aside: number, up: number, off: number): Point => {
+			const r = palmRadius(y + up) + off;
+			const turn = angle + aside / r;
+			return [palmLean(y + up) + Math.sin(turn) * r, y + up, Math.cos(turn) * r];
+		};
+		const tone = 0.6 + 0.75 * own(7);
+		const [u, v] = [own(8) * 7, CLEAN_GRAIN - 0.03 * own(9)];
+		const bark: Color = [
+			(PALM_BARK[0] + 0.08 * fresh) * tone,
+			(PALM_BARK[1] + 0.05 * fresh) * tone,
+			(PALM_BARK[2] + 0.02 * fresh) * tone,
+		];
+		const tip = half * (0.7 - 0.2 * fresh);
+		const crest = long * (1.02 + 0.2 * own(10));
+		const aside = tip * 1.3 * (own(12) - 0.5);
+		// The fibers of each lean a little to one side.
+		const twist = 0.5 * (own(13) - 0.5);
+		const run = Math.min(1, (CLEAN_GRAIN - 0.06) / crest);
+		const corners: readonly BarkCorner[] = [
+			[
+				place(0, long * 0.5, out * 0.8 + 0.016),
+				1,
+				u + half + twist * long * 0.5,
+				v - long * 0.5 * run,
+			],
+			[place(-half, 0, 0.004), 0.35, u, v],
+			[place(half, 0, 0.004), 0.35, u + 2 * half, v],
+			[place(tip, long + slant, out), 1, u + half + tip + twist * long, v - long * run],
+			[place(aside, crest, out + 0.006), 1.1, u + half + aside + twist * crest, v - crest * run],
+			[place(-tip, long - slant, out), 1, u + half - tip + twist * long, v - long * run],
+		];
+		barkPiece(b, corners, [0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 1], bark);
+		// Its cut end is paler, and its sides fall back to the trunk.
+		const [right, top, left] = [corners[3], corners[4], corners[5]] as [
+			BarkCorner,
+			BarkCorner,
+			BarkCorner,
+		];
+		const [low, high] = [corners[1], corners[2]] as [BarkCorner, BarkCorner];
+		const back = (aside: number, up: number): BarkCorner => [
+			place(aside, up - 0.012, -0.012),
+			0.3,
+			u + half + aside,
+			v - up * run + out,
+		];
+		const [backLeft, backTop, backRight] = [
+			back(-tip, long - slant),
+			back(aside, crest),
+			back(tip, long + slant),
+		];
+		const cut = 0.25 + 0.75 * fresh;
+		const end: Color = [
+			PALM_BARK[0] + (PALM_CUT[0] - PALM_BARK[0]) * cut,
+			PALM_BARK[1] + (PALM_CUT[1] - PALM_BARK[1]) * cut,
+			PALM_BARK[2] + (PALM_CUT[2] - PALM_BARK[2]) * cut,
+		];
+		barkPiece(
+			b,
+			[left, top, right, backRight, backTop, backLeft],
+			[0, 1, 4, 0, 4, 5, 1, 2, 3, 1, 3, 4],
+			end,
+		);
+		barkPiece(b, [low, left, backLeft], [0, 1, 2], bark);
+		barkPiece(b, [high, backRight, right], [0, 1, 2], bark);
 	}
 	return b;
 }
 
-/**
- * A leafy shrub: a dense mound of small two-sided leaves that catch the light unevenly. Its color
- * comes from its instance.
- */
-export function shrub(leaves = 280): Build {
+/** The trunk of a far palm: its round core alone. */
+export function palmTrunkFar(): Build {
 	const b = build();
-	for (let k = 0; k < leaves; k++) {
-		const a = k * 2.399963;
-		const h = (k + 0.5) / leaves;
-		const r = Math.sqrt(Math.max(0, 1 - h * h)) * (0.8 + ((k * 13) % 5) * 0.08);
-		const [x, y, z] = [Math.cos(a) * r, h * 1.05 + 0.02, Math.sin(a) * r];
-		const s = (0.06 + ((k * 7) % 4) * 0.014) * Math.sqrt(280 / leaves);
-		const tone = 0.62 + (((k * 11) % 7) / 7) * 0.5 + h * 0.2;
-		// A leaf: pointed at both ends, turned its own way, so a bush of them shows no square edge.
-		const turn = a + ((k * 17) % 11) * 0.5;
-		const [sx, sz] = [-Math.sin(turn) * s * 0.55, Math.cos(turn) * s * 0.55];
-		const [ux, uz] = [Math.cos(turn) * s, Math.sin(turn) * s];
-		const rise = s * (0.5 + ((k * 3) % 5) * 0.2);
-		const color: Color = [tone, tone, tone];
-		quad(
-			b,
-			[x - ux, y - rise * 0.5, z - uz],
-			[x + sx, y, z + sz],
-			[x + ux, y + rise, z + uz],
-			[x - sx, y, z - sz],
-			color,
-		);
-	}
+	palmCore(b, 7, 5, 0.85);
+	return b;
+}
+
+/** A date palm's crown of drooping fronds in rows, which stands on its trunk's top. */
+export const palmCrown = (): Build => crownOf(NEAR_LEAFLETS);
+
+/** The crown of a far palm, with fewer and broader leaflets. */
+export const palmCrownFar = (): Build => crownOf(FAR_LEAFLETS);
+
+function crownOf(leaflets: Leaflets): Build {
+	const b = build();
+	let seed = 0;
+	for (const [row, { fronds, ...look }] of FROND_ROWS.entries())
+		for (let k = 0; k < fronds; k++) {
+			const own = (channel: number) => hash01(seed, channel, 751);
+			const way = ((k + 0.5 * (row % 2) + 0.5 * (own(1) - 0.5)) / fronds) * Math.PI * 2;
+			const heart = [
+				PALM_LEAN + 0.12 * Math.cos(way),
+				PALM_HEIGHT + 0.05 - row * 0.07,
+				0.12 * Math.sin(way),
+			];
+			frond(
+				b,
+				heart,
+				way,
+				{
+					...look,
+					rise: look.rise + 0.3 * (own(2) - 0.5),
+					length: look.length * (0.88 + 0.24 * own(3)),
+				},
+				leaflets,
+				seed,
+			);
+			seed++;
+		}
 	return b;
 }
 
@@ -1726,78 +2063,430 @@ export function awning(): Build {
 }
 
 /** A park's gazebo: stepped stone, arched bays on columns, and a tiled roof with a finial. */
-export function pavilion(): { stone: Build; roof: Build } {
-	const b = build();
-	const r = build();
-	const stone: Color = [0.8, 0.72, 0.58];
-	for (let k = 0; k < 3; k++)
-		ring(b, 0, 0, 4.7 - k * 0.5, k * 0.25, 4.7 - k * 0.5, (k + 1) * 0.25, 8, stone);
-	ring(b, 0, 0, 3.7, 0.75, 0, 0.75, 8, PAVING);
-	const sides = 6;
-	const rad = 3.1;
-	for (let k = 0; k < sides; k++) {
-		const [a0, a1] = [(k / sides) * Math.PI * 2, ((k + 1) / sides) * Math.PI * 2];
-		const [x0, z0, x1, z1] = [
-			Math.sin(a0) * rad,
-			Math.cos(a0) * rad,
-			Math.sin(a1) * rad,
-			Math.cos(a1) * rad,
-		];
-		ring(b, x0, z0, 0.27, 0.75, 0.22, 3.1, 8, stone);
-		box(b, x0 - 0.34, 3.1, z0 - 0.34, x0 + 0.34, 3.26, z0 + 0.34, stone);
-		// The arch between two columns, as stepped panels under a beam.
-		const [mx, mz] = [(x0 + x1) / 2, (z0 + z1) / 2];
-		const steps = 7;
-		for (let s = 0; s < steps; s++) {
-			const [t0, t1] = [s / steps, (s + 1) / steps];
-			const y = (t: number) => 3.25 + Math.sin(t * Math.PI) * 0.75;
-			const at = (t: number) => [x0 + (x1 - x0) * t, z0 + (z1 - z0) * t];
-			const [p, q] = [at(t0), at(t1)] as [number[], number[]];
-			const face = [
-				[p[0], y(t0), p[1]],
-				[q[0], y(t1), q[1]],
-				[q[0], 4.25, q[1]],
-				[p[0], 4.25, p[1]],
-			] as [number[], number[], number[], number[]];
-			quad(b, face[0], face[1], face[2], face[3], stone);
-			quad(b, face[1], face[0], face[3], face[2], stone);
-		}
-		void mx;
-		void mz;
+export function pavilion(): { stone: Build; roof: Build; timber: Build } {
+	const [stone, roof, timber] = [build(), build(), build()];
+	const pale: Color = [0.8, 0.72, 0.58];
+	const steps: [number, number][] = [];
+	// Each step ends in a worn, rounded nose.
+	for (let k = 0; k < 3; k++) {
+		const [r, y] = [4.7 - k * 0.5, k * 0.25];
+		steps.push([r, y], [r, y + 0.225], [r - 0.012, y + 0.243], [r - 0.035, y + 0.25]);
 	}
-	ring(b, 0, 0, 3.75, 4.25, 3.75, 4.55, sides, stone);
-	mapped(r, () => {
-		for (let k = 0; k < sides; k++) {
-			const [a0, a1] = [(k / sides) * Math.PI * 2, ((k + 1) / sides) * Math.PI * 2];
-			const [ax, az, cx, cz] = [
-				Math.sin(a0) * 4.4,
-				Math.cos(a0) * 4.4,
-				Math.sin(a1) * 4.4,
-				Math.cos(a1) * 4.4,
-			];
+	turned(stone, 0, 0, [...steps, [0, 0.75]], 48, pale);
+	const [sides, reach, thick] = [6, 3.1, 0.2];
+	const spring = 3.3;
+	/** A point of the hexagon's side `k`: along it from 0 to 1, up, and out from the columns' line. */
+	const at = (k: number, along: number, y: number, out: number): Point => {
+		const [a0, a1] = [(k / sides) * Math.PI * 2, ((k + 1) / sides) * Math.PI * 2];
+		// The corners lie farther out than the sides, so the sides stay parallel.
+		const r = reach + out / Math.cos(Math.PI / sides);
+		return [
+			(Math.sin(a0) * (1 - along) + Math.sin(a1) * along) * r,
+			y,
+			(Math.cos(a0) * (1 - along) + Math.cos(a1) * along) * r,
+		];
+	};
+	/** A band around the hexagon from one distance out and height to the next. */
+	const band = (b: Build, from: readonly [number, number], to: readonly [number, number]) => {
+		for (let k = 0; k < sides; k++)
 			quad(
-				r,
-				[ax, 4.55, az],
-				[cx, 4.55, cz],
-				[Math.sin(a1) * 0.2, 6.7, Math.cos(a1) * 0.2],
-				[Math.sin(a0) * 0.2, 6.7, Math.cos(a0) * 0.2],
-				TILE,
+				b,
+				at(k, 0, from[1], from[0]),
+				at(k, 1, from[1], from[0]),
+				at(k, 1, to[1], to[0]),
+				at(k, 0, to[1], to[0]),
+				pale,
+			);
+	};
+	for (let k = 0; k < sides; k++) {
+		const turn = (k / sides) * Math.PI * 2;
+		const [x, z] = [Math.sin(turn) * reach, Math.cos(turn) * reach];
+		// A round base, a shaft that swells a little on its way up, a neck ring and a capital.
+		turned(
+			stone,
+			x,
+			z,
+			[
+				[0.36, 0.75],
+				[0.36, 0.83],
+				[0.33, 0.87],
+				[0.29, 0.89],
+				[0.29, 0.92],
+				[0.255, 0.95],
+				[0.25, 1.8],
+				[0.215, 2.96],
+				[0.245, 2.98],
+				[0.245, 3.01],
+				[0.22, 3.03],
+				[0.23, 3.08],
+				[0.32, 3.18],
+			],
+			20,
+			pale,
+		);
+		box(stone, x - 0.34, 3.18, z - 0.34, x + 0.34, spring, z + 0.34, pale, true);
+		// The arch to the next column: its two faces under the beam and the vault between them.
+		const cuts = 16;
+		const foot = 0.1;
+		const rise = (t: number): number =>
+			spring + 0.72 * Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 2));
+		const span = (t: number): number => foot + (1 - 2 * foot) * t;
+		for (const [t0, t1] of [
+			[0, foot],
+			[1 - foot, 1],
+		] as const) {
+			quad(
+				stone,
+				at(k, t0, spring, thick),
+				at(k, t1, spring, thick),
+				at(k, t1, 4.25, thick),
+				at(k, t0, 4.25, thick),
+				pale,
+			);
+			quad(
+				stone,
+				at(k, t1, spring, -thick),
+				at(k, t0, spring, -thick),
+				at(k, t0, 4.25, -thick),
+				at(k, t1, 4.25, -thick),
+				pale,
 			);
 		}
-	});
-	ring(b, 0, 0, 0.32, 6.6, 0.1, 7, 6, stone);
-	ring(b, 0, 0, 0.12, 7, 0.02, 7.5, 6, stone);
-	return { stone: b, roof: r };
+		for (let cut = 0; cut < cuts; cut++) {
+			// Even steps of the arch's turn keep its shoulders round.
+			const [u0, u1] = [cut, cut + 1].map(
+				(step) => 0.5 - 0.5 * Math.cos((step / cuts) * Math.PI),
+			) as [number, number];
+			const [t0, t1, y0, y1] = [span(u0), span(u1), rise(u0), rise(u1)];
+			quad(
+				stone,
+				at(k, t0, y0, thick),
+				at(k, t1, y1, thick),
+				at(k, t1, 4.25, thick),
+				at(k, t0, 4.25, thick),
+				pale,
+			);
+			quad(
+				stone,
+				at(k, t1, y1, -thick),
+				at(k, t0, y0, -thick),
+				at(k, t0, 4.25, -thick),
+				at(k, t1, 4.25, -thick),
+				pale,
+			);
+			quad(
+				stone,
+				at(k, t0, y0, -thick),
+				at(k, t1, y1, -thick),
+				at(k, t1, y1, thick),
+				at(k, t0, y0, thick),
+				pale,
+			);
+		}
+	}
+	// The cornice steps out under the eaves.
+	for (const [from, to] of [
+		[
+			[thick, 4.25],
+			[0.28, 4.25],
+		],
+		[
+			[0.28, 4.25],
+			[0.28, 4.33],
+		],
+		[
+			[0.28, 4.33],
+			[0.42, 4.42],
+		],
+		[
+			[0.42, 4.42],
+			[0.42, 4.5],
+		],
+	] as const)
+		band(stone, from, to);
+	const eave = 1.05;
+	/** The roof's surface at a share of the way from the eaves to its top. */
+	const slope = (k: number, along: number, up: number, lift = 0): Point =>
+		at(k, along, 4.52 + 2.2 * up + lift, eave - (eave + reach - 0.16) * up);
+	for (let k = 0; k < sides; k++) {
+		mapped(roof, () => {
+			quad(roof, slope(k, 0, 0), slope(k, 1, 0), slope(k, 1, 1), slope(k, 0, 1), TILE);
+			quad(
+				roof,
+				slope(k, 0, 0, -0.07),
+				slope(k, 1, 0, -0.07),
+				slope(k, 1, 0),
+				slope(k, 0, 0),
+				TILE,
+			);
+			// Round ridge tiles cover each hip, and each laps the one below it.
+			const tiles = 11;
+			for (let tile = 0; tile < tiles; tile++) {
+				const low = slope(k, 0, tile / tiles, 0.05);
+				const high = slope(k, 0, (tile + 1.12) / tiles, 0.015);
+				ridgeTile(roof, low, high, 0.13);
+			}
+		});
+		// Boards close the eaves from below, and rafters carry the roof over the open middle.
+		quad(
+			timber,
+			at(k, 0, 4.45, -thick),
+			at(k, 1, 4.45, -thick),
+			at(k, 1, 4.45, eave),
+			at(k, 0, 4.45, eave),
+			WOOD,
+		);
+		quad(
+			timber,
+			slope(k, 1, 0, -0.07),
+			slope(k, 0, 0, -0.07),
+			slope(k, 0, 1, -0.07),
+			slope(k, 1, 1, -0.07),
+			WOOD,
+		);
+	}
+	turned(
+		stone,
+		0,
+		0,
+		[
+			[0.3, 6.62],
+			[0.3, 6.74],
+			[0.14, 6.8],
+			[0.1, 6.92],
+			[0.19, 7.04],
+			[0.21, 7.14],
+			[0.15, 7.27],
+			[0.05, 7.36],
+			[0.02, 7.62],
+			[0, 7.64],
+		],
+		16,
+		pale,
+	);
+	weatherStone(stone);
+	return { stone, roof, timber };
 }
 
-/** A park bench of timber slats on iron legs. */
+/**
+ * Darkens the pavilion's stone where weather leaves its marks: soot under the cornice, damp at the
+ * columns' feet and dirt in the steps' inner corners.
+ */
+function weatherStone(b: Build): void {
+	for (let at = 0; at < b.positions.length; at += 3) {
+		const [x, y, z] = [0, 1, 2].map((k) => b.positions[at + k] as number) as [
+			number,
+			number,
+			number,
+		];
+		const out = Math.hypot(x, z);
+		const cornice = y < 4.6 ? math.smoothstep(y, 3.5, 4.35) : 0;
+		const foot = y > 0.75 ? 1 - math.smoothstep(y, 0.75, 1.7) : 0;
+		const tread = Math.min(1, Math.max(0, (4.7 - out) / 0.5));
+		// Each step's riser and tread meet where the height still belongs to the step below.
+		const corner = y <= 0.5 && Math.abs(out - (4.7 - (y / 0.25) * 0.5)) < 0.01 ? 1 : 0;
+		const mark = Math.max(0.42 * cornice, 0.3 * foot, 0.38 * corner, 0.06 * tread);
+		for (const [k, share] of [1, 1.08, 1.25].entries())
+			b.colors[at + k] = (b.colors[at + k] as number) * (1 - Math.min(0.7, mark * share));
+	}
+}
+
+/** A half round tile that lies along a hip, wider at its low end. */
+function ridgeTile(b: Build, low: Point, high: Point, radius: number): void {
+	const [dx, dz] = [high[0] - low[0], high[2] - low[2]];
+	const flat = Math.hypot(dx, dz) || 1;
+	const [sx, sz] = [-dz / flat, dx / flat];
+	const rim = ([x, y, z]: Point, size: number, turn: number): Point => {
+		const [side, up] = [Math.cos(turn) * size, Math.sin(turn) * size * 0.8];
+		return [x + sx * side, y + up, z + sz * side];
+	};
+	const cuts = 5;
+	for (let k = 0; k < cuts; k++) {
+		const [a, c] = [(k / cuts) * Math.PI, ((k + 1) / cuts) * Math.PI];
+		quad(
+			b,
+			rim(low, radius, c),
+			rim(low, radius, a),
+			rim(high, radius * 0.85, a),
+			rim(high, radius * 0.85, c),
+			TILE,
+		);
+		triangle(b, low, rim(low, radius, a), rim(low, radius, c), TILE);
+	}
+}
+
+/**
+ * A long bar along the x axis from an outline in the plane across it, with chamfered ends that shade
+ * paler, as handled wood wears. Its texture coordinates run across the bar and along it in meters.
+ */
+function slat(
+	b: Build,
+	half: number,
+	outline: readonly (readonly [y: number, z: number])[],
+	color: Color,
+	from: number,
+): void {
+	const [my, mz] = [0, 1].map(
+		(k) => outline.reduce((sum, at) => sum + (at[k] as number), 0) / outline.length,
+	) as [number, number];
+	const worn = color.map((part) => part * 1.35) as unknown as Color;
+	// Each end draws in a little over its last centimeter.
+	const rows = [
+		[-half, 0.8],
+		[-half + 0.01, 1],
+		[half - 0.01, 1],
+		[half, 0.8],
+	] as const;
+	const at = (row: number, k: number): readonly number[] => {
+		const [x, size] = rows[row] as readonly [number, number];
+		const [y, z] = outline[k % outline.length] as readonly [number, number];
+		return [x, my + (y - my) * size, mz + (z - mz) * size];
+	};
+	let across = 0;
+	for (let k = 0; k < outline.length; k++) {
+		const wide = span3(at(1, k), at(1, k + 1));
+		for (let row = 0; row < 3; row++) {
+			const first = b.uvs.length;
+			quad(
+				b,
+				at(row, k),
+				at(row + 1, k),
+				at(row + 1, k + 1),
+				at(row, k + 1),
+				row === 1 ? color : worn,
+			);
+			const [x0, x1] = [
+				(rows[row] as readonly number[])[0],
+				(rows[row + 1] as readonly number[])[0],
+			];
+			for (const [corner, [u, v]] of [
+				[across, x0],
+				[across, x1],
+				[across + wide, x1],
+				[across + wide, x0],
+			].entries()) {
+				b.uvs[first + corner * 2] = from + (u as number);
+				b.uvs[first + corner * 2 + 1] = from * 1.7 + (v as number);
+			}
+		}
+		across += wide;
+		triangle(b, at(0, k + 1), [-half, my, mz], at(0, k), worn);
+		triangle(b, at(3, k), [half, my, mz], at(3, k + 1), worn);
+	}
+}
+
+/** A flat iron strap in the plane across the bench: it follows a line and is thinner than it is wide. */
+function strap(
+	b: Build,
+	x: number,
+	line: readonly (readonly [y: number, z: number])[],
+	thick: number,
+	wide: number,
+): void {
+	const sides = line.map(([y, z], k) => {
+		const [py, pz] = line[Math.max(0, k - 1)] as readonly [number, number];
+		const [ny, nz] = line[Math.min(line.length - 1, k + 1)] as readonly [number, number];
+		const long = Math.hypot(ny - py, nz - pz) || 1;
+		const [oy, oz] = [((nz - pz) / long) * thick, (-(ny - py) / long) * thick];
+		return [
+			[x - wide, y - oy, z - oz],
+			[x + wide, y - oy, z - oz],
+			[x + wide, y + oy, z + oz],
+			[x - wide, y + oy, z + oz],
+		] as const;
+	});
+	for (let k = 0; k + 1 < sides.length; k++)
+		for (let c = 0; c < 4; c++) {
+			const [near, far] = [sides[k], sides[k + 1]] as [
+				readonly (readonly number[])[],
+				readonly (readonly number[])[],
+			];
+			quad(
+				b,
+				near[c] as readonly number[],
+				near[(c + 1) % 4] as readonly number[],
+				far[(c + 1) % 4] as readonly number[],
+				far[c] as readonly number[],
+				BENCH_IRON,
+			);
+		}
+}
+
+/** The dark green paint of a park bench's iron. */
+const BENCH_IRON: Color = [0.03, 0.045, 0.035];
+/** Half the length of a park bench's slats, and where its two iron ends stand, in meters. */
+const BENCH_HALF_LONG = 0.84;
+const BENCH_ENDS = [-0.66, 0.66] as const;
+
+/** A park bench: five rounded slats for a seat and three for a leaning back, on curved iron ends. */
 export function bench(): Build {
 	const b = build();
-	for (const x of [-0.8, 0.72]) box(b, x, 0, -0.22, x + 0.08, 0.45, 0.22, IRON);
-	for (let k = 0; k < 4; k++)
-		box(b, -0.9, 0.43, -0.24 + k * 0.125, 0.9, 0.47, -0.14 + k * 0.125, WOOD);
-	for (let k = 0; k < 3; k++)
-		box(b, -0.9, 0.55 + k * 0.13, -0.27, 0.9, 0.65 + k * 0.13, -0.23, WOOD);
+	// A slat's outline: a flat board with its edges rounded over.
+	const board = (y: number, z: number, wide: number, lean: number) => {
+		const [cos, sin] = [Math.cos(lean), Math.sin(lean)];
+		const [w, t, c] = [wide / 2, 0.016, 0.008];
+		return [
+			[c - w, t],
+			[-w, t - c],
+			[-w, c - t],
+			[c - w, -t],
+			[w - c, -t],
+			[w, c - t],
+			[w, t - c],
+			[w - c, t],
+		].map(([across, up]) => {
+			const [a, u] = [across as number, up as number];
+			return [y + a * sin + u * cos, z + a * cos - u * sin] as const;
+		});
+	};
+	const slats = [
+		// The seat dips a little toward its back, and its front slat rolls down.
+		[0.437, 0.215, 0.085, -0.35],
+		[0.45, 0.122, 0.085, -0.03],
+		[0.446, 0.027, 0.085, 0.06],
+		[0.438, -0.068, 0.085, 0.1],
+		[0.43, -0.163, 0.085, 0.06],
+		// The back leans away from the seat.
+		[0.56, -0.247, 0.095, 1.78],
+		[0.68, -0.273, 0.095, 1.78],
+		[0.8, -0.299, 0.095, 1.78],
+	] as const;
+	slats.forEach(([y, z, wide, lean], k) => {
+		const tone = 0.82 + ((k * 5) % 8) * 0.05;
+		slat(b, BENCH_HALF_LONG, board(y, z, wide, lean), [tone, tone, tone], k * 0.37);
+	});
+	for (const x of BENCH_ENDS) {
+		// The rear leg runs on up behind the back, and the front leg turns under the seat.
+		const back = [
+			[0, -0.3],
+			[0.02, -0.28],
+			[0.2, -0.21],
+			[0.41, -0.2],
+			[0.52, -0.262],
+			[0.7, -0.302],
+			[0.86, -0.336],
+		] as const;
+		const seat = [
+			[0, 0.25],
+			[0.02, 0.23],
+			[0.2, 0.17],
+			[0.36, 0.19],
+			[0.412, 0.2],
+			[0.424, 0.12],
+			[0.412, -0.07],
+			[0.405, -0.2],
+		] as const;
+		const arm = [
+			[0.424, 0.15],
+			[0.53, 0.2],
+			[0.62, 0.21],
+			[0.655, 0.15],
+			[0.65, 0],
+			[0.645, -0.15],
+			[0.66, -0.29],
+		] as const;
+		for (const line of [back, seat, arm]) strap(b, x, line, 0.011, 0.022);
+	}
 	return b;
 }
 

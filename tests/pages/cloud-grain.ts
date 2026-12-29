@@ -1,13 +1,15 @@
 // Starts the engine live with the clouds' grain scene (sketches/cloud-grain-sketch.ts) and lets
 // the camera's cloud history settle: a still view averages its march over a fixed count of frames
-// and then stops marching. The page captures the settled frame. `?clouds=off`, `?scale=` and
+// and then stops marching. The page captures the settled frame. `?clouds=off`, `?scale=`, `?sea` and
 // `?layered` pass through to the sketch, and `?cloud-reference`, read by a development build's
 // engine, draws the reference march. `?width=` and `?height=` set the canvas's size in pixels.
 // `?turn=` sweeps the settled camera for that many frames and holds it where the sweep stops: the
 // page then captures the frame just after the turn, and the settled frame at the same view after
 // it. `?drift=` then drifts the settled clouds forward and back for that many frames, at the rate
 // that `?drift-rate=` passes to the sketch, and stops them where they started: the page captures
-// the frame just after the drift, and the settled frame after it.
+// the frame just after the drift, and the settled frame after it. `?behind=` draws the sketch of a
+// light behind a cloud (sketches/behind-cloud-sketch.ts) in the scene's place, with the switches that
+// the value holds as a query.
 import { createEngine } from '@null3d/engine';
 import { Slot } from '../../packages/engine/src/shared/control';
 import { engineSlots, watchEngine } from './lib/engine-watch';
@@ -47,9 +49,15 @@ run('cloud-grain', async () => {
 	canvas.style.width = `${width}px`;
 	canvas.style.height = `${height}px`;
 	const stopWatch = watchEngine();
-	const sketch = new URL('./sketches/cloud-grain-sketch.ts', import.meta.url);
+	const behind = params.get('behind');
+	const sketch = new URL(
+		behind === null
+			? './sketches/cloud-grain-sketch.ts'
+			: `./sketches/behind-cloud-sketch.ts?${behind}&lang.ts`,
+		import.meta.url,
+	);
 	if (params.get('clouds') === 'off') sketch.searchParams.set('clouds', 'off');
-	if (params.has('layered')) sketch.searchParams.set('layered', '');
+	for (const kind of ['layered', 'sea']) if (params.has(kind)) sketch.searchParams.set(kind, '');
 	const scale = params.get('scale');
 	if (scale) sketch.searchParams.set('scale', scale);
 	const rate = params.get('drift-rate');

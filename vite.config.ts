@@ -90,7 +90,15 @@ function devConfig(https: boolean): UserConfig {
 			...(process.env.NULL3D_REQUEST_LOG === '1'
 				? [requestLog(join(RUNS_DIR, `requests-${https ? HTTPS_PORT : HTTP_PORT}.log`))]
 				: []),
-			null3d({ https, http2: servesHttp2(), certDir: DEV_CERT_DIR, urlSwitches: true }),
+			null3d({
+				https,
+				http2: servesHttp2(),
+				certDir: DEV_CERT_DIR,
+				urlSwitches: true,
+				shaders: {
+					modules: ['examples/lib/map-frame.wgsl', 'examples/showcase/creek/ripple-light.wgsl'],
+				},
+			}),
 			reportCollector(),
 			loadServer(),
 			samplesServer(import.meta.dirname),

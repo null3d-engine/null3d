@@ -185,6 +185,12 @@ The engine publishes each missing word on `window.__null3dMissingWords`, and log
 null3D: engine template 7 asks for the permutation word 0x00000010, which the shader list lacks. The engine draws without it. Record the pages again with bunx @null3d/cli shaders record.
 ```
 
+One missing word has another cause. On WebGL2, a full shader that takes the joints or the weights itself has no build for an animated mesh, and no list can hold one. The message then names the shader and the change that it needs:
+
+```text
+null3D: custom material 137 takes the joints or the weights itself, at locations 6 and 7, so WebGL2 has no build of it for an animated mesh, and the mesh stays out of the picture. Take those inputs out of its vertex entry point, and find the instance with find_instance from null3d::mesh, which holds the skin on WebGL2.
+```
+
 ### Check the production build
 
 `shaders verify` builds your project for production with its shader list, serves the build, and drives each page on each GPU path ([shader-verify.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shader-verify.js)). It fails when the engine reports a word that the list lacks:

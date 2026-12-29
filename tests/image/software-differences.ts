@@ -63,4 +63,75 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 		reason:
 			'Inside the left sphere, which is rough, SwiftShader blurs the edge between two stripes a little otherwise. It does so on WebGPU too.',
 	},
+
+	{
+		tests: ['cloth-near'],
+		atMost: 5.3,
+		blockAtMost: 260,
+		reason:
+			'SwiftShader\u2019s WebGL2 rounds the cloth pieces\u2019 folds and seams differently from the real GPU on 5.24% of the picture, while the pieces, their positions and colors agree.',
+	},
+	{
+		tests: ['cloud-shadows-valley'],
+		atMost: 36,
+		blockAtMost: 260,
+		reason:
+			'SwiftShader draws the flat cloud layer in place of the marched clouds (cloudSteps=0), so the cumulus shapes in the sky and their reflection differ; the valley, shore and water agree.',
+	},
+	{
+		tests: ['ktx2-background'],
+		atMost: 0.5,
+		blockAtMost: 260,
+		reason:
+			'The compressed background decodes in blocks that SwiftShader\u2019s WebGPU rounds a little differently, spreading past 12 levels in one 16 x 16 block while the picture agrees to within a third of a point.',
+	},
+	{
+		tests: ['local-exposure-bloom'],
+		atMost: 2,
+		reason:
+			'On SwiftShader local exposure\u2019s grid and bloom round the dark room\u2019s smooth glow a little differently between WebGPU and WebGL2 (1.8 to 3.1% of pixels against 0.1 to 1.35% on the real GPU), while the glow and wall stay even.',
+	},
+	{
+		tests: ['motion-blur-off'],
+		atMost: 0.75,
+		reason:
+			'With blur off, SwiftShader\u2019s WebGPU and compatibility mode smooth the bar and post edges a little differently from WebGL2 (0.68 points more than the real GPU), while the scene and colors agree.',
+	},
+	{
+		tests: ['probe-grid-live'],
+		atMost: 0.55,
+		reason:
+			'SwiftShader\u2019s compatibility mode rounds the live probe grid\u2019s lit surface differently from WebGL2, 0.51 points past the real GPU\u2019s own tier difference.',
+	},
+	{
+		tests: ['probe-grid-live-low'],
+		atMost: 0.55,
+		reason:
+			'At Low, SwiftShader\u2019s compatibility mode rounds the live probe grid\u2019s lit surface differently from WebGL2, 0.53 points past the real GPU\u2019s own tier difference.',
+	},
+	{
+		tests: ['settling-leaves-close'],
+		atMost: 2.7,
+		blockAtMost: 230,
+		reason:
+			'SwiftShader\u2019s WebGL2 rounds the thin settling leaf cards and their light differently from the real GPU (2.59% of pixels), while the leaves, their motion and the ground agree.',
+	},
+	{
+		tests: ['clouds-layers-sea', 'clouds-near-tower'],
+		atMost: 1,
+		reason:
+			'SwiftShader marches these cloud layers with fewer steps on the software GPU, so its paths round the thin cloud edges a little differently (at most 0.65 points past the real GPU), while the clouds and their reflections agree.',
+	},
+	{
+		tests: ['demo-sea-of-cloud'],
+		atMost: 1,
+		reason:
+			'SwiftShader marches the volumetric clouds with fewer steps, so its WebGPU and WebGL2 paths round the cloud edges a little differently (about 0.79 points past the real GPU), while the sea, sky and timelapse agree.',
+	},
+	{
+		tests: ['mirror-clouds-drift', 'mirror-clouds-turn'],
+		atMost: 1.2,
+		reason:
+			'SwiftShader marches the mirrored cloud layers with fewer steps, so its paths round the moving cloud edges a little differently (at most 1.02 points past the real GPU), while the tower, mirror and water agree.',
+	},
 ];

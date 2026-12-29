@@ -132,7 +132,7 @@ scene.pick(240, 180).then((hit) => {
 
 The pick draws each object's id into a small image around the point, then reads the id back. So a pick is exact to the pixel only when every source in the scene can draw into that image. Picks are exact on WebGPU and WebGL2 alike.
 
-One sprite, point or line in the scene, one material that blends, uses `transmission` or uses `alphaMode: 'hash'`, or one custom material that masks or has no vertex offset, makes every pick a raycast. That raycast tests triangles: it ignores masks, tests skinned characters in their bind pose, and uses the camera of the frame that last ran. In [hold mode](../guides/testing.md), which runs no frame loop, a pick is a raycast too.
+One sprite, point or line in the scene, one material that blends, uses `transmission` or uses `alphaMode: 'hash'`, or one custom material that masks or has no vertex offset, makes every pick a raycast. That raycast tests triangles: it ignores masks, tests skinned characters in their bind pose, and uses the camera of the frame that last ran. In [hold mode](../guides/testing.md), which runs no frame loop, a pick is a raycast too. So is a pick whose id the browser fails to read back from the GPU.
 
 ### What a pick finds
 
@@ -238,7 +238,7 @@ Overlap queries do not find sprites, points or lines.
 ## What queries test
 
 - Each object and instance row with a mesh, on the query's layers. Groups, cameras and lights have no mesh. Raycasts also test the sprites, points and line segments in use on the query's layers.
-- Each triangle as its material draws it: front faces only, or both faces for a material with `doubleSided: true`.
+- Each triangle as its material draws it: front faces only, or both faces for a material with `doubleSided: true`. A material with `colorWrite: false`, `depthWrite: false` and `shadowSide: 'both'` only casts shadows, so queries skip its objects.
 - Shown objects only. A hidden object is never hit.
 - The positions of the last frame's update. A move, a new object or a destroy in your `onUpdate` counts from the next frame. In `onLateUpdate`, queries see this frame's positions, but rows of instance batches still have the last frame's positions.
 - Before the first frame, a query applies the objects that `setup` has created and their transforms. A bake that `setup` runs therefore sees the scene as `setup` has built it. Moves that `setup` makes after its first query count from the first frame.

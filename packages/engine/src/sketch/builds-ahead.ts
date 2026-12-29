@@ -169,7 +169,8 @@ export class BuildsAhead {
 	 * preset's round comes sooner, so a slow build of a later preset cannot take the time that the
 	 * next one's round needs. A GPU that stays busy leaves no room in that round either, so the
 	 * calibration climbs no further, and nothing builds ahead. Where builds stall, each preset builds
-	 * at its switch, so nothing begins.
+	 * at its switch, so nothing begins, and the climb asks for a count of the next preset's pipelines
+	 * instead (`countsSwitch`).
 	 */
 	reread(reading: RoomReading): void {
 		if (
@@ -244,9 +245,19 @@ export class BuildsAhead {
 		}
 	}
 
-	/** Lets the core drop the sky tiers of the other presets: the calibration has ended. */
+	/**
+	 * Lets the core drop the sky tiers of the other presets, and stops any pass left: the calibration
+	 * has ended.
+	 */
 	end(): void {
 		this.keepSkyTiers(false);
+		this.again = false;
+		if (this.probes.length === 0 && !this.prebuilding) return;
+		this.probes.length = 0;
+		this.prebuilding = false;
+		this.passPresets.clear();
+		this.host.buildAhead(undefined);
+		Atomics.store(this.host.slots, Slot.BuildingAhead, 0);
 	}
 
 	/** Tells the core whether to keep the GPU objects of the sky tiers in frames that skip them. */
@@ -401,6 +412,20 @@ export class BuildsAhead {
 	}
 
 	/**
+	 * True while the count of `switchPipelines` for `preset` is still to come. Where builds stall
+	 * and no frame of that preset ran, as after a reading of the room during the load that found
+	 * none, the call queues one that counts the pipelines and builds nothing.
+	 */
+	countsSwitch(preset: QualityPreset): boolean {
+		this.countHeld();
+		if (this.heldFrame === preset || this.probes.some((probe) => probe.preset === preset))
+			return true;
+		if (this.aheadFrames.has(preset) || !this.host.stalled() || !this.host.mayBuild()) return false;
+		this.queuePass([preset]);
+		return true;
+	}
+
+	/**
 	 * Gives the core, for one frame, the settings of another preset that decide which targets and
 	 * pipelines a frame makes, as a calibration's switch with the governor off applies them. The
 	 * render scale, the levels' thresholds and the texture settings stay as they run, so the frame
@@ -418,6 +443,7 @@ export class BuildsAhead {
 				settings.shadowFilter,
 				settings.farCascadeInterval,
 				settings.followMovingCasters,
+				settings.softShadowSamples,
 			) !== 0 ||
 			glue.setBloomChain(settings.bloomSize, 0) !== 0 ||
 			glue.setAoScale(Math.round(settings.aoScale * FULL_SCALE)) !== 0 ||
@@ -425,6 +451,7 @@ export class BuildsAhead {
 			glue.setBounceRays(screenLight ? settings.bounceRays : 0) !== 0 ||
 			glue.setContactSteps(screenLight ? settings.contactShadowSteps : 0) !== 0 ||
 			glue.setDofTaps(settings.dofSamples) !== 0 ||
+			glue.setMotionBlurSamples(settings.motionBlurSamples) !== 0 ||
 			glue.setSubsurfaceTaps(settings.subsurfaceSamples) !== 0 ||
 			glue.setExposureMeter(EXPOSURE_METERS[settings.exposureMeter]) !== 0 ||
 			glue.setFogSlices(settings.fogSlices) !== 0 ||

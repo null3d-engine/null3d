@@ -3,7 +3,8 @@
 // 100, 40 runs in one frame read the same as 40 frames of one run, and a stopped pass keeps the
 // value it had. A reset and a lost device both start the state again from zero. Each read answers
 // through a promise a frame or more after the call, and the page reports that delay.
-import { type ConsoleMessage, expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
+import { watchGpuFaults } from '../lib/gpu-faults.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 // Each test opens its own page, so the file runs in parallel and its tests can spread over shards.
@@ -53,18 +54,6 @@ const TIERS = [
 	{ tier: 'webgpu-compat', query: 'gpu=compat' },
 	{ tier: 'webgl2', query: 'gpu=webgl2' },
 ] as const;
-
-/** Collects the faults that the engine and the GPU backend report, from the page and its workers. */
-function watchGpuFaults(page: Page): string[] {
-	const faults: string[] = [];
-	const note = (message: ConsoleMessage) => {
-		const loud = message.type() === 'error' || message.type() === 'warning';
-		if (loud && /null3D|GPU|Invalid|E\d{4}/.test(message.text())) faults.push(message.text());
-	};
-	page.on('console', note);
-	page.on('worker', (worker) => worker.on('console', note));
-	return faults;
-}
 
 /** Asks the page for one case on one tier, and fails with the page's own error when it gives one. */
 async function stateCase(

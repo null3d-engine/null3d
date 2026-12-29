@@ -1,8 +1,8 @@
 # D-14: The engine's JavaScript budget
 
-Status: decided by the owner and built into the size check (`tools/lib/size-report.ts`). Only the owner raises a budget, in writing. For the start's Brotli figure, the owner gives standing permission to raise it when a feature needs the room. The start's 260 KB is a figure for now: the owner placed its reduction, and the trims that pay it back, in M4. Tasks: M2-R5, M2-R14, M3-K9.
+Status: decided by the owner and built into the size check (`tools/lib/size-report.ts`). Only the owner raises a budget, in writing. For the start's Brotli figure, the owner gives standing permission to raise it when a feature needs the room. The start's Brotli figure is a figure for now: the owner placed its reduction, and the trims that pay it back, in M4. At the end of the Creek and Island work, the owner raised the start's Brotli figure to 273 KB by the growth measured against main. Tasks: M2-R5, M2-R14, M3-K9.
 
-Summary: The engine's JavaScript that a page downloads at its start may take 260 KB after Brotli, 448 KB after gzip and 3,328 KB uncompressed, in each thread mode on each GPU path. Each file that loads on first use or after the first frame may take 18.5 KB after Brotli, and each first-use shader file 128 KB. A feature that a page does not use loads its code on first use; Draco's decoder module and the area-light tables are recorded exceptions.
+Summary: The engine's JavaScript that a page downloads at its start may take 273 KB after Brotli, 448 KB after gzip and 3,328 KB uncompressed, in each thread mode on each GPU path. Each file that loads on first use or after the first frame may take 18.5 KB after Brotli, and each first-use shader file 128 KB. A feature that a page does not use loads its code on first use; Draco's decoder module and the area-light tables are recorded exceptions.
 
 ## Question
 
@@ -20,7 +20,7 @@ How much of the engine's JavaScript may a page download at its start, in each th
 
 | Budget | Uncompressed | gzip 9 | Brotli 11 |
 | --- | --- | --- | --- |
-| The start, in the thread mode and GPU path that download the most | 3,328 KB | 448 KB | 260 KB |
+| The start, in the thread mode and GPU path that download the most | 3,328 KB | 448 KB | 273 KB |
 | Each JavaScript file that loads later | 64 KB | 24 KB | 18.5 KB |
 | Each generated combination table, whose name holds `-combos` | 96 KB | 24 KB | 16 KB |
 | Each shader file that loads on a feature's first use | 8,192 KB | 1,536 KB | 128 KB |
@@ -31,7 +31,7 @@ The size report prints a warning for each column of each start and each budgeted
 
 The start counts every file that a thread mode downloads before its first frame: the page's and the workers' files, its GPU path's renderers and the largest shader file of that path. A page needs its shader file to draw, so the start counts it ([D-13](D-13-shader-variants.md)).
 
-The Brotli figure, 260 KB, is the owner's figure for now. It is headroom, not a target: the work that closes M3's feature list does not stop for a crossing while the trims run beside it. The owner placed the reduction in M4: the line comes down there, and the trims are done as part of that milestone. M3-T1's target of 160 KB is closed as superseded by the owner. The trims that it named stay as work ([Trims still owed](#trims-still-owed)).
+The Brotli figure is the owner's figure for now. It is headroom, not a target: the work that closes M3's feature list does not stop for a crossing while the trims run beside it. The owner placed the reduction in M4: the line comes down there, and the trims are done as part of that milestone. M3-T1's target of 160 KB is closed as superseded by the owner. The trims that it named stay as work ([Trims still owed](#trims-still-owed)).
 
 The owner's standing ruling lets the start's Brotli figure rise when a feature needs the room, and accepts about 45 ms of extra cold start. Each kilobyte of start download costs about 6.5 ms on the Galaxy S24+, against its 5.5 s cold-start target ([D-83](D-83-m1-gate-rulings.md)).
 
@@ -49,7 +49,24 @@ At 260 KB (266,240 bytes) the start has 1,111 bytes of room in local builds. Ano
 
 The calibration lands first. The other branch then measures the start again after it merges main. It makes the room from its own additions, without a raise of the figure.
 
-The WebGL2 start is the binding one. Its GLSL shader text is three to four times the WGSL text, because naga writes each stage's full text into every program. The device modules are a floor of about 33 KB on WebGPU and 51 KB on WebGL2 ([Where the start's bytes are](#where-the-starts-bytes-are)).
+**The owner raised the start's Brotli figure for the end of the Creek and Island work.** The owner ruled that the figure may rise by the growth measured against main's build ("raise the start budget if needed"). The size check built main at de29dda02f and the branch at 02bbd90a61 with `bun tools/build-wasm.ts --check-size --base de29dda02f`, with every shader built. The table gives each start in bytes after Brotli.
+
+| Start | Main at de29dda02f | Branch at 02bbd90a61 | Growth |
+| --- | --- | --- | --- |
+| pipelined, WebGPU | 256,536 | 269,448 | 12,912 |
+| pipelined, WebGL2 | 247,140 | 253,742 | 6,602 |
+| low latency, WebGPU | 251,136 | 263,849 | 12,713 |
+| low latency, WebGL2 | 241,753 | 248,236 | 6,483 |
+| drawing on the main thread, WebGPU | 250,399 | 263,248 | 12,849 |
+| drawing on the main thread, WebGL2 | 240,846 | 247,497 | 6,651 |
+| single-threaded, WebGPU | 236,473 | 248,900 | 12,427 |
+| single-threaded, WebGL2 | 226,920 | 233,149 | 6,229 |
+| sketch on the main thread, WebGPU | 245,156 | 257,644 | 12,488 |
+| sketch on the main thread, WebGL2 | 235,760 | 241,938 | 6,178 |
+
+The largest growth is pipelined WebGPU's 12,912 bytes (12.61 KB), on a start of 269,448 bytes. The old 260 KB (266,240 bytes) plus that growth comes to 279,152 bytes. The constant is in whole KB, so the figure is 273 KB (279,552 bytes), which leaves 10,104 bytes over the largest start. One figure holds every thread mode on each GPU path, and every mode's start is under it: low latency WebGPU is the next largest at 263,849 bytes. The gzip and uncompressed figures stay as they are.
+
+With every shader built, pipelined WebGPU is the largest start. The WebGL2 start was the binding one. Its GLSL shader text is three to four times the WGSL text, because naga writes each stage's full text into every program. The device modules are a floor of about 33 KB on WebGPU and 51 KB on WebGL2 ([Where the start's bytes are](#where-the-starts-bytes-are)).
 
 The gzip and uncompressed figures stop a start that grows on a gzip host, or on a host that sends files as they are. The owner approved them in writing, and they stay at those figures.
 

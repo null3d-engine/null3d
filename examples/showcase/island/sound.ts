@@ -203,8 +203,8 @@ export function createIslandSound(ctx: SketchContext, camera: Camera): IslandSou
 			field = next;
 		},
 		setTraffic(next) {
-			// The models' traffic takes the placeholders' place with the same vehicles, so its sounds stay
-			// and read the new arrays; a traffic of other counts gets sounds of its own size.
+			// Traffic of the same vehicles keeps its sounds, which read the new arrays. A traffic of other
+			// counts gets sounds of its own size.
 			const same =
 				traffic !== undefined &&
 				traffic.counts.cars === next.counts.cars &&

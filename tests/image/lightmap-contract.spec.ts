@@ -6,7 +6,12 @@
 // contract that a Cycles bake meets once its scale is in the file. The third frame must be much
 // darker, so the match is not of two frames that ignore the map. The page keeps no image reference,
 // because the map is made in code.
+//
+// The quad is smooth and has no highlight. A rough surface sends a lamp's light back unevenly, and
+// this map does not store where the light came from, so the two differ there. The second test holds that
+// difference from three sides.
 import { expect, test } from '@playwright/test';
+import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 /** What the page publishes. */
@@ -19,6 +24,14 @@ interface LightMapContractResult {
 	litShare: number;
 	lowMean: number;
 	lowShare: number;
+	failures: string[];
+	error?: string;
+}
+
+/** What the page publishes for a rough quad: the live light as a share of the map's, by side. */
+interface RoughResult {
+	tier: string;
+	shares: Record<string, number>;
 	failures: string[];
 	error?: string;
 }
@@ -39,12 +52,22 @@ const PATHS = [
 	{ gpu: 'webgl2', tier: 'webgl2' },
 ] as const;
 
-for (const { gpu, tier } of PATHS)
-	test(`a light map draws the live light on ${tier}`, async ({ page }) => {
-		test.setTimeout(300_000);
+/**
+ * The light of a rough quad under the live lamp, as a share of the light map's, from each side. The
+ * figures are integrals of the rough surface's formula over the quad as each camera sees it.
+ */
+const ROUGH_SHARES = { front: 1.055, 'lamp-side': 1.066, 'far-side': 0.846 };
+/** The most that a measured share may differ from its figure. */
+const MOST_SHARE_ERROR = 0.02;
+/** The wait for one path's frame. */
+const PAGE_MS = 120_000;
+
+for (const { gpu, tier } of PATHS) {
+	testInOwnBrowser(`a light map draws the live light on ${tier}`, async ({ page }) => {
+		test.setTimeout(PAGE_MS);
 		await page.setViewportSize({ width: 800, height: 600 });
 		await page.goto(`lightmap-contract.html?gpu=${gpu}&preset=high&prepass=off`);
-		const result = await pageResult<LightMapContractResult>(page, 240_000);
+		const result = await pageResult<LightMapContractResult>(page, PAGE_MS);
 		expect(result.error).toBeUndefined();
 		expect(result.failures).toEqual([]);
 		expect(result.tier).toBe(tier);
@@ -58,3 +81,20 @@ for (const { gpu, tier } of PATHS)
 			`LIGHTMAPCONTRACT ${result.tier}: map from live mean ${result.mean.toFixed(3)} steps, max ${result.max}, ${(result.share * 100).toFixed(2)}% of pixels (lit ${(result.litShare * 100).toFixed(1)}%); at intensity 1 mean ${result.lowMean.toFixed(2)}, ${(result.lowShare * 100).toFixed(1)}%`,
 		);
 	});
+
+	testInOwnBrowser(
+		`a rough surface is brighter from the lamp's side than its light map on ${tier}`,
+		async ({ page }) => {
+			test.setTimeout(PAGE_MS);
+			await page.setViewportSize({ width: 800, height: 600 });
+			await page.goto(`lightmap-contract.html?gpu=${gpu}&preset=high&prepass=off&rough`);
+			const result = await pageResult<RoughResult>(page, PAGE_MS);
+			expect(result.error).toBeUndefined();
+			expect(result.failures).toEqual([]);
+			expect(result.tier).toBe(tier);
+			console.log(`LIGHTMAPROUGH ${result.tier}: ${JSON.stringify(result.shares)}`);
+			for (const [side, share] of Object.entries(ROUGH_SHARES))
+				expect(Math.abs((result.shares[side] ?? 0) - share), side).toBeLessThan(MOST_SHARE_ERROR);
+		},
+	);
+}

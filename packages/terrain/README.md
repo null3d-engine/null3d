@@ -4,7 +4,8 @@
 [null3D](https://github.com/null3d-engine/null3d) scene. It divides the ground into a quadtree of
 blocks around the camera. A block near the camera draws a fine grid, and a far block draws a coarse
 grid over more ground. So the near ground keeps its detail, and the far hills stay cheap. One
-material blends up to four tiled layers over every block by a splat map. The ground has no
+material blends up to four tiled layers over every block by a splat map. Each layer can carry full
+material maps, and the ground can vary in wide patches and turn wet near water. The ground has no
 collision.
 
 ## Install

@@ -103,14 +103,16 @@ enum Drop {
 }
 
 /// True when the rules that never change let a texture drop one more level: a texture that the
-/// page can load again, and not a hidden one, which `dropped` levels have left at the size of
-/// `key`. It has dropped fewer than [`MAX_DROPPED_LEVELS`], it is a 2D texture of two levels or
+/// page can load again at any level, and not a hidden one, which `dropped` levels have left at the
+/// size of `key`. It has dropped fewer than [`MAX_DROPPED_LEVELS`], it is a 2D texture of two levels or
 /// more, its next size splits into whole blocks of its format, and it holds at least
 /// [`MIN_DROP_BYTES`].
 fn may_drop(slot: &TextureSlot, key: ArrayKey, dropped: u32) -> bool {
     let block = format::block_size(key.format);
     slot.owner == Handle::NONE
         && slot.reloadable
+        && !slot.whole
+        && !slot.failed
         && dropped < MAX_DROPPED_LEVELS
         && key.kind == Kind::Layers
         && key.mips >= 2
@@ -221,14 +223,17 @@ impl TextureStore {
         self.memory.epoch
     }
 
-    /// Notes that the page can load a texture's texels again, at any mip level, as it can a
-    /// file's. Only such a texture drops levels. New texels from the page undo it.
-    pub fn set_reloadable(&mut self, texture: Handle) -> Result<(), TextureError> {
+    /// Notes that the page can load a texture's texels again, as it can a file's: at any mip level,
+    /// or every level at once where `whole` is true. Only a texture whose levels load apart drops
+    /// levels. New texels from the page undo it.
+    pub fn set_reloadable(&mut self, texture: Handle, whole: bool) -> Result<(), TextureError> {
         let slot = self.slot_mut(texture)?;
         if slot.owner != Handle::NONE {
             return Err(TextureError::Unsupported);
         }
         slot.reloadable = true;
+        slot.whole = whole;
+        slot.failed = false;
         Ok(())
     }
 
@@ -259,10 +264,9 @@ impl TextureStore {
                 },
                 sampling: self.samplers[slot.sampler as usize].sampling,
             };
-            match self.create(desc) {
+            match self.create_in(desc, key.kind, slot.alone, texture) {
                 Ok(incoming) => {
                     if let Ok(hidden) = self.slot_mut(incoming) {
-                        hidden.owner = texture;
                         // The texels of the load again upload with the texture's own group.
                         hidden.residency = slot.residency;
                     }
@@ -287,12 +291,12 @@ impl TextureStore {
         slot.reload.map(|level| (level, slot.incoming))
     }
 
-    /// Stops a texture's load again for good, because the page could not load its texels: the
-    /// texture keeps the levels it holds, and drops no more.
+    /// Stops a texture's load again, because the page could not load its texels: the texture keeps
+    /// the levels it holds and drops no more, until the next loss of the GPU asks once more.
     pub fn fail_reload(&mut self, texture: Handle) {
         self.cancel_reload(texture);
         if let Ok(slot) = self.slot_mut(texture) {
-            slot.reloadable = false;
+            slot.failed = true;
         }
     }
 
@@ -393,7 +397,11 @@ impl TextureStore {
             if let (Some(level), Handle::NONE) = (slot.reload, slot.incoming) {
                 bytes += self.bytes_at(slot, level) as i64;
             }
-            bytes -= self.bytes_at(slot, slot.dropped) as i64;
+            let place = (slot.array, slot.layer);
+            let shares = |hidden: &TextureSlot| (hidden.array, hidden.layer) == place;
+            if !self.slot(slot.incoming).is_ok_and(shares) {
+                bytes -= self.bytes_at(slot, slot.dropped) as i64;
+            }
         }
         bytes.max(0) as u64
     }
@@ -528,6 +536,7 @@ impl TextureStore {
             let texture = &self.textures[slot as usize];
             if texture.owner != Handle::NONE
                 || !texture.reloadable
+                || texture.failed
                 || texture.dropped == 0
                 || texture.moving
                 || texture.reload.is_some()
@@ -614,6 +623,7 @@ impl TextureStore {
                 from,
                 to: (slot.array, slot.layer),
                 layers: key.depth,
+                level: 1,
             });
         }
         self.textures[index as usize] = slot;
@@ -816,6 +826,7 @@ impl TextureStore {
                 && texture.reload.is_none()
                 && texture.state == State::Empty
             {
+                self.textures[slot as usize].failed = false;
                 let generation = u32::from(self.handles.generations()[slot as usize]);
                 self.ask_reload(Handle::new(slot, generation), texture.dropped);
             }
@@ -847,13 +858,32 @@ mod tests {
             .map(|_| {
                 let texture = h.texture(size, size);
                 h.image(texture, size, size);
-                h.store.set_reloadable(texture).unwrap();
+                h.store.set_reloadable(texture, false).unwrap();
                 texture
             })
             .collect();
         h.arrive(h.images.len() as u32);
         h.frame();
         textures
+    }
+
+    /// [`loaded`], after enough frames that every texel is on the GPU and the page let go of the
+    /// images.
+    fn settled(h: &mut Harness, count: u32, size: u32) -> Vec<Handle> {
+        let textures = loaded(h, count, size);
+        for _ in 0..40 {
+            h.frame();
+        }
+        textures
+    }
+
+    /// Loads a texture's file again, as the page does when the store asks for it.
+    fn load_again(h: &mut Harness, texture: Handle) {
+        assert_eq!(h.store.take_reload(), Some(texture));
+        let (level, hidden) = h.store.reload_of(texture).unwrap();
+        let [width, height] = h.store.slot(texture).unwrap().full;
+        h.image(hidden, width >> level, height >> level);
+        h.arrive(h.images.len() as u32);
     }
 
     fn dropped(h: &Harness, textures: &[Handle]) -> Vec<u32> {
@@ -1046,7 +1076,7 @@ mod tests {
         let mut h = Harness::with_capabilities(Capabilities::TEXTURE_ASTC);
         let whole = |h: &mut Harness, texture: Handle, width: u32, height: u32| {
             fill(&mut h.store, texture, width, height);
-            h.store.set_reloadable(texture).unwrap();
+            h.store.set_reloadable(texture, false).unwrap();
             h.frame();
             let slot = *h.store.slot(texture).unwrap();
             assert_eq!(h.store.drop_kind(&slot), None, "the budget keeps it whole");
@@ -1077,7 +1107,7 @@ mod tests {
         // A file in the same blocks whose sizes split into whole ones drops to its third level.
         let even = h.store.create(astc_desc(1024, 1024, 11)).unwrap();
         fill(&mut h.store, even, 1024, 1024);
-        h.store.set_reloadable(even).unwrap();
+        h.store.set_reloadable(even, false).unwrap();
         h.frame();
         let slot = *h.store.slot(even).unwrap();
         assert!(h.store.drop_kind(&slot).is_some());
@@ -1131,7 +1161,7 @@ mod tests {
         let mut h = Harness::with_capabilities(Capabilities::TEXTURE_ASTC);
         let texture = h.store.create(astc_desc(256, 256, 9)).unwrap();
         fill(&mut h.store, texture, 256, 256);
-        h.store.set_reloadable(texture).unwrap();
+        h.store.set_reloadable(texture, false).unwrap();
         let first = format::level_bytes(format::ASTC_4X4_UNORM_SRGB, 256, 256, 0) / 4;
         let words = h.store.data[0].len() as u64;
         h.store.set_memory_budget(1);
@@ -1158,7 +1188,7 @@ mod tests {
         let mut h = Harness::with_capabilities(Capabilities::TEXTURE_ASTC);
         let texture = h.store.create(astc_desc(256, 256, 9)).unwrap();
         fill(&mut h.store, texture, 256, 256);
-        h.store.set_reloadable(texture).unwrap();
+        h.store.set_reloadable(texture, false).unwrap();
         h.frame();
         let full = h.store.bytes(texture).unwrap();
         // The sums by hand, at sixteen bytes a block of 4 x 4 texels: the 256-texel chain holds
@@ -1212,7 +1242,7 @@ mod tests {
             })
             .unwrap();
         fill(&mut h.store, texture, 256, 256);
-        h.store.set_reloadable(texture).unwrap();
+        h.store.set_reloadable(texture, false).unwrap();
         h.frame();
         h.store.set_memory_budget(1);
         h.frame();
@@ -1222,6 +1252,144 @@ mod tests {
             "no GPU path copies the format, so the file loads again"
         );
         assert_eq!(h.store.reload_of(texture).map(|(level, _)| level), Some(1));
+    }
+
+    /// True when a texture has an array to itself, whose first layer materials sample.
+    fn stands_alone(h: &Harness, texture: Handle) -> bool {
+        let slot = h.store.slot(texture).unwrap();
+        let array = &h.store.arrays[slot.array as usize];
+        (slot.layer, array.live, array.key.shared()) == (0, 1, false)
+    }
+
+    #[test]
+    fn a_texture_that_a_shader_reads_as_an_array_moves_out_of_a_shared_array_with_a_copy() {
+        let mut h = Harness::new();
+        let textures = loaded(&mut h, 3, 16);
+        assert_eq!(h.store.ready_layer(textures[1]), Some(1));
+        let group = h.store.group_id(textures[1]).unwrap();
+        assert_eq!(h.store.read_as_array(textures[1]), Ok(true));
+        assert_eq!(h.store.read_as_array(textures[1]), Ok(false), "once");
+        assert_ne!(h.store.group_id(textures[1]).unwrap(), group);
+        assert_eq!(
+            h.store.ready_layer(textures[1]),
+            Some(0),
+            "it keeps drawing"
+        );
+        assert!(h.store.take_layers_changed());
+        let (commands, _) = h.frame();
+        assert!(ops(&commands, Op::UploadImage).is_empty());
+        let copies = ops(&commands, Op::CopyTextureToTexture);
+        let levels: Vec<(u32, u32, u32, u32)> =
+            copies.iter().map(|c| (c[1], c[4], c[6], c[9])).collect();
+        assert_eq!(
+            levels,
+            [
+                (0, 1, 0, 0),
+                (1, 1, 1, 0),
+                (2, 1, 2, 0),
+                (3, 1, 3, 0),
+                (4, 1, 4, 0)
+            ],
+            "every level, from the shared layer to the first of the new array"
+        );
+        assert!(stands_alone(&h, textures[1]));
+        assert_eq!(h.store.ready_layer(textures[0]), Some(0));
+        assert_eq!(h.store.ready_layer(textures[2]), Some(2));
+        let next = h.texture(16, 16);
+        assert_eq!(h.store.slot(next).unwrap().layer, 1, "the layer is free");
+        assert!(stands_alone(&h, textures[1]));
+    }
+
+    #[test]
+    fn a_waiting_texture_that_a_shader_reads_as_an_array_uploads_once_into_its_own_array() {
+        let mut h = Harness::new();
+        let first = h.texture(16, 16);
+        let texture = h.texture(16, 16);
+        h.image(first, 16, 16);
+        h.image(texture, 16, 16);
+        assert_eq!(h.store.read_as_array(texture), Ok(true));
+        h.arrive(2);
+        let (commands, _) = h.frame();
+        assert!(ops(&commands, Op::CopyTextureToTexture).is_empty());
+        assert_eq!(ops(&commands, Op::UploadImage).len(), 2);
+        assert!(stands_alone(&h, texture));
+        // An image of another size keeps the texture apart from the others of that size.
+        let other = h.texture(8, 8);
+        h.image(texture, 8, 8);
+        assert!(stands_alone(&h, texture));
+        assert_ne!(
+            h.store.slot(texture).unwrap().array,
+            h.store.slot(other).unwrap().array
+        );
+        // A texture of several layers has an array of its own already.
+        let layers = h
+            .store
+            .create(TextureDesc {
+                depth: 2,
+                ..desc(16, 16)
+            })
+            .unwrap();
+        assert_eq!(h.store.read_as_array(layers), Ok(false));
+    }
+
+    #[test]
+    fn a_texture_that_a_shader_reads_as_an_array_stays_alone_as_its_levels_go_and_come_back() {
+        let mut h = Harness::new();
+        let textures = loaded(&mut h, 4, 256);
+        h.store.set_memory_budget(1_000_000);
+        // The budget has just moved the texture, and its copy is still to come.
+        h.store.fit_memory();
+        assert_eq!(dropped(&h, &textures), [1, 1, 0, 0]);
+        assert_eq!(h.store.slot(textures[1]).unwrap().layer, 1);
+        assert_eq!(h.store.read_as_array(textures[1]), Ok(true));
+        let (commands, _) = h.frame();
+        assert!(stands_alone(&h, textures[1]));
+        let array = h.store.slot(textures[1]).unwrap().array;
+        let target = h.store.array_id(array);
+        let copies: Vec<(u32, u32)> = ops(&commands, Op::CopyTextureToTexture)
+            .iter()
+            .filter(|c| c[5] == target)
+            .map(|c| (c[1], c[6]))
+            .collect();
+        let expected: Vec<(u32, u32)> = (0..8).map(|level| (level + 1, level)).collect();
+        assert_eq!(
+            copies, expected,
+            "the kept levels, straight to the new array"
+        );
+        h.store.set_memory_budget(100_000_000);
+        h.frame();
+        let mut restored = 0;
+        while let Some(texture) = h.store.take_reload() {
+            let (_, hidden) = h.store.reload_of(texture).unwrap();
+            assert_eq!(stands_alone(&h, hidden), texture == textures[1]);
+            h.image(hidden, 256, 256);
+            restored += 1;
+        }
+        assert_eq!(restored, 2);
+        h.arrive(h.images.len() as u32);
+        h.frame();
+        h.frame();
+        assert_eq!(dropped(&h, &textures), [0; 4]);
+        assert!(stands_alone(&h, textures[1]));
+    }
+
+    #[test]
+    fn the_full_chain_of_a_progressive_texture_stands_alone_too() {
+        let mut h = Harness::new();
+        for before in [true, false] {
+            let _shared = h.texture(16, 16);
+            let texture = h.texture(16, 16);
+            h.image(texture, 16, 16);
+            if before {
+                assert_eq!(h.store.read_as_array(texture), Ok(true));
+            }
+            assert_eq!(h.store.set_progressive(texture, 1), Ok(1));
+            if !before {
+                assert_eq!(h.store.read_as_array(texture), Ok(true));
+            }
+            let hidden = h.store.slot(texture).unwrap().incoming;
+            assert!(stands_alone(&h, texture) && stands_alone(&h, hidden));
+        }
     }
 
     #[test]
@@ -1335,6 +1503,237 @@ mod tests {
         h.frame();
         h.store.reset_gpu();
         assert_eq!(h.store.reload_of(texture), Some((0, Handle::NONE)));
+        load_again(&mut h, texture);
+        assert!(
+            h.store.ready_layer(texture).is_none(),
+            "nothing to draw yet"
+        );
+        for _ in 0..3 {
+            h.frame();
+        }
+        assert!(
+            h.store.ready_layer(texture).is_some(),
+            "the texture draws again"
+        );
+        assert_eq!(h.store.reload_of(texture), None);
+        assert_eq!(h.store.used_bytes().maps, layer_bytes(256, 256));
+    }
+
+    #[test]
+    fn a_texture_of_every_shape_loads_every_level_again_and_drops_none() {
+        let mut h = Harness::new();
+        // A light map whose second level holds its direction, an environment map and a table.
+        let light = TextureDesc {
+            width: 256,
+            height: 256,
+            depth: 1,
+            format: format::RGBA8_UNORM_SRGB,
+            mipmaps: false,
+            levels: 2,
+            sampling: Sampling::default(),
+        };
+        let shapes = [
+            (h.store.create(light).unwrap(), 256),
+            (
+                h.store.create_cube(16, 3, format::RGB9E5_UFLOAT).unwrap(),
+                16,
+            ),
+            (
+                h.store.create_volume(4, 4, 4, format::RGBA8_UNORM).unwrap(),
+                4,
+            ),
+        ];
+        for (texture, side) in shapes {
+            h.store.set_data(texture, side, side).unwrap();
+            h.store.set_reloadable(texture, true).unwrap();
+        }
+        h.frame();
+        let held = h.store.used_bytes();
+        h.store.set_memory_budget(1);
+        for _ in 0..4 {
+            h.frame();
+        }
+        for (texture, _) in shapes {
+            assert_eq!(h.store.dropped_levels(texture), Ok(0));
+        }
+        h.store.set_memory_budget(0);
+        h.frame();
+        h.store.reset_gpu();
+        for (texture, side) in shapes {
+            assert_eq!(h.store.empty(texture), Ok(true));
+            assert_eq!(h.store.take_reload(), Some(texture));
+            let (level, hidden) = h.store.reload_of(texture).unwrap();
+            assert_eq!(level, 0);
+            h.store.set_data(hidden, side, side).unwrap();
+        }
+        for _ in 0..3 {
+            h.frame();
+        }
+        for (texture, _) in shapes {
+            assert!(h.store.ready_layer(texture).is_some(), "it draws again");
+        }
+        assert_eq!(h.store.used_bytes(), held, "with the levels that it had");
+    }
+
+    #[test]
+    fn a_file_that_failed_to_load_again_is_asked_for_at_the_next_loss_and_not_before() {
+        let mut h = Harness::new();
+        let texture = settled(&mut h, 1, 256)[0];
+        for _ in 0..2 {
+            h.lose_gpu();
+            assert_eq!(h.store.take_reload(), Some(texture));
+            h.store.fail_reload(texture);
+            for _ in 0..4 {
+                h.frame();
+            }
+            assert_eq!(h.store.take_reload(), None);
+            assert_eq!(h.store.ready_layer(texture), None);
+        }
+        h.lose_gpu();
+        load_again(&mut h, texture);
+        h.frame();
+        h.frame();
+        assert!(h.store.ready_layer(texture).is_some());
+    }
+
+    #[test]
+    fn a_full_array_comes_back_at_the_size_that_it_had() {
+        let mut h = Harness::new();
+        let textures = settled(&mut h, 16, 1024);
+        let held = h.store.memory_bytes();
+        assert_eq!(held, 16 * layer_bytes(1024, 1024), "no layer is free");
+        // The second loss comes while the files load again.
+        for losses in 0..2 {
+            h.lose_gpu();
+            let count = if losses == 0 { 5 } else { usize::MAX };
+            for _ in 0..count {
+                let Some(texture) = h.store.take_reload() else {
+                    break;
+                };
+                let (_, hidden) = h.store.reload_of(texture).unwrap();
+                h.image(hidden, 1024, 1024);
+                h.arrive(h.images.len() as u32 - u32::from(losses == 0));
+                h.frame();
+                assert!(h.store.memory_bytes() <= held, "while the files arrive");
+            }
+        }
+        assert_eq!(h.store.take_reload(), None);
+        for _ in 0..40 {
+            h.frame();
+            assert!(h.store.memory_bytes() <= held, "while the texels upload");
+        }
+        let mut layers: Vec<u32> = textures
+            .iter()
+            .map(|&texture| h.store.ready_layer(texture).unwrap())
+            .collect();
+        layers.sort_unstable();
+        assert_eq!(layers, (0..16).collect::<Vec<_>>());
+        assert_eq!(h.store.memory_bytes(), held);
+        for texture in textures {
+            h.store.destroy(texture, h.frame).unwrap();
+        }
+        h.frame();
+        h.frame();
+        assert_eq!(h.store.used_bytes().maps, 0, "every layer is free once");
+    }
+
+    #[test]
+    fn a_layer_that_a_load_again_fills_is_free_once_after_a_change_in_the_middle() {
+        // What happens to the first texture while its hidden texture shares its layer.
+        type Change = fn(&mut Harness, Handle);
+        let changes: [Change; 4] = [
+            |h, texture| h.store.destroy(texture, h.frame).unwrap(),
+            |h, texture| h.store.fail_reload(texture),
+            |h, texture| assert_eq!(h.store.read_as_array(texture), Ok(true)),
+            |h, texture| {
+                h.image(texture, 32, 32);
+            },
+        ];
+        for (k, change) in changes.into_iter().enumerate() {
+            for uploaded in [false, true] {
+                let mut h = Harness::new();
+                let textures = settled(&mut h, 2, 64);
+                h.lose_gpu();
+                assert_eq!(h.store.take_reload(), Some(textures[0]));
+                let (_, hidden) = h.store.reload_of(textures[0]).unwrap();
+                let place = |h: &Harness, texture: Handle| {
+                    let slot = h.store.slot(texture).unwrap();
+                    (slot.array, slot.layer)
+                };
+                assert_eq!(place(&h, hidden), place(&h, textures[0]));
+                h.image(hidden, 64, 64);
+                if uploaded {
+                    h.arrive(h.images.len() as u32);
+                    h.frame();
+                }
+                change(&mut h, textures[0]);
+                h.arrive(h.images.len() as u32);
+                for _ in 0..4 {
+                    h.frame();
+                }
+                for (index, array) in h.store.arrays.iter().enumerate() {
+                    let mut layers: Vec<u32> = h
+                        .store
+                        .handles
+                        .live()
+                        .iter_ones()
+                        .map(|slot| &h.store.textures[slot as usize])
+                        .filter(|slot| slot.array == index as u32)
+                        .map(|slot| slot.layer)
+                        .collect();
+                    layers.sort_unstable();
+                    let used: Vec<u32> = (0..MAX_LAYERS).filter(|&l| array.is_used(l)).collect();
+                    assert_eq!(
+                        layers, used,
+                        "change {k}, uploaded {uploaded}, array {index}"
+                    );
+                    assert_eq!(array.live, used.len() as u32);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_progressive_image_draws_again_whenever_the_gpu_goes_away() {
+        // The GPU goes away before the first map is up, with the first map up, with the full chain
+        // up beside it, and long after the full chain took its place.
+        for frames in [0, 1, 2, 3, 8] {
+            let mut h = Harness::new();
+            let texture = h.texture(32, 32);
+            h.image(texture, 32, 32);
+            assert_eq!(h.store.set_progressive(texture, 1), Ok(1));
+            h.image(texture, 16, 16);
+            h.store.set_reloadable(texture, false).unwrap();
+            h.arrive(h.images.len() as u32);
+            for _ in 0..frames {
+                h.frame();
+            }
+            // The page tells the store which frame was drawn last before it tells it of the loss.
+            h.store.sync(h.images.len() as u32, h.frame);
+            h.store.reset_gpu();
+            let mut asked = 0;
+            for _ in 0..8 {
+                if h.store
+                    .reload_of(texture)
+                    .is_some_and(|(_, hidden)| hidden == Handle::NONE)
+                {
+                    load_again(&mut h, texture);
+                    asked += 1;
+                }
+                h.frame();
+            }
+            assert!(asked <= 1, "one load again after {frames} frames");
+            assert!(
+                h.store.ready_layer(texture).is_some(),
+                "after {frames} frames"
+            );
+            assert_eq!(h.store.reload_of(texture), None, "after {frames} frames");
+            assert_eq!(
+                h.store.used_bytes().maps,
+                layer_bytes(32, 32),
+                "the full chain after {frames} frames"
+            );
+        }
     }
 
     #[test]

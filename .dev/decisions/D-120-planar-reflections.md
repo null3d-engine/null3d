@@ -57,9 +57,13 @@ The view draws nothing when the camera stands on the plane or below it, or when 
 | B: a standard material option that samples the texture | Rejected for 0.2, as option B of the declaration |
 | C: the color in the surface's `emissive`, with `envIntensity: 0` | Rejected. The sketch would have to apply the Fresnel term itself, and the environment's diffuse light would go too |
 
+A rippled surface reads the texture with `rippled_reflection(view_projection, position, normal, plane, reach)`. It takes the surface's normal and the plane's in the world, bounces the line of sight off the ripple, and finds where the flat mirror shows that light. So the reflection moves as far as a mirror that truly leans would move it, for any camera and any plane. `reach` is about how far the mirrored things stand from the surface, since a ripple moves a far thing further than a near one. A ripple may look past the mirror's picture, or down into the plane. A lookup a little past the border folds back into the picture, and the function also returns a share that falls to 0 further out. The environment's light fills the rest, so no border texel smears. A plain shift by the normal's tilt was rejected: it is right for one direction of the camera only. `reflection_uv` keeps an offset, to the right and down the screen, which every GPU path turns the same way.
+
+`tests/image/reflections.spec.ts` compares a tilted normal with a mirror that leans, from three sides, on WebGPU, in compatibility mode with full-range and with 8-bit color, and on WebGL2.
+
 The surface's `reflection` holds the light from the mirror direction in `rgb`, and in `a` its share of the environment's reflection. The engine's lighting mixes it into the radiance of the environment's specular term, before the split-sum terms weigh it. So the material's Fresnel, metalness and specular values apply, with or without an environment. Water at a normal angle reflects about 2% of the light, and at a low angle nearly all of it. The field exists only in custom materials' builds, so the shaders of other materials compute what they computed before. Roughness does not blur the reflection: the texture has one level. A blurred reflection would need a mip chain or a blur pass, as drei's `MeshReflectorMaterial` draws, and that can come later.
 
-`reflection_uv` takes the point's clip position, from `camera.viewProjection` that custom materials read, and an offset in texture coordinates. A tilted normal times a small factor makes the offset, as three.js's `Water` adds `distortionScale` times its normal map's tilt.
+`reflection_uv` takes the point's clip position, from the `camera.viewProjection` that custom materials read.
 
 ### What the reflection draws
 
@@ -72,7 +76,7 @@ The surface's `reflection` holds the light from the mirror direction in `rgb`, a
 
 The light grid lists each cluster's lights for a view, and a shader finds a point's cluster from the view's own matrix. Each camera view has its own grid, the reflection's included ([D-104](D-104-scene-passes.md#point-and-spot-lights-in-scene-passes)). The reflection's grid takes its planes from the reflection's own matrix. So a shader finds the right cluster, and the reflection draws the lamps that it sees. The camera's grid would find the wrong cluster through the reflection's matrix. Reading it right would need the camera's matrix in every view's values and a change to every lit shader. It would still miss the lamps by the banks that only the mirror sees.
 
-The 8-bit path serves compatibility mode with MSAA and WebGL2 without float targets. There the reflection's texture holds tone mapped color, as a scene pass's does ([D-104](D-104-scene-passes.md#display-color-on-the-8-bit-path)). The material applies the tone curve again, so the reflected sky looks grayer there. The image tests show it in compatibility mode.
+The 8-bit path serves WebGL2 without float targets, and any page with `?hdr=off`. Compatibility mode with MSAA leaves it as soon as a sketch adds a reflection pass. On the 8-bit path, the reflection's texture holds tone mapped color, as a scene pass's does ([D-104](D-104-scene-passes.md#display-color-on-the-8-bit-path)). The material applies the tone curve again, so the reflected sky looks grayer there.
 
 ### Size and pace
 
@@ -125,6 +129,19 @@ Size, `bun run build:check-size` against the branch's base after Brotli: the pag
 GPU check, `bun run bench:gpu-check` against the branch's base: not judged, as the branch changes the benchmark pages (the `reflection` switch). Every shader that S4 and S6 draw with is the same as the base's, byte for byte. The lit shaders of materials without a surface function must keep their text. A change as small as a value that becomes a variable moves S4 at High from 2.57 to 2.86 ms per frame. S4 draws no background, so its GPU work is the same. Three runs gave S4 at High +12.8%, +5.8% and +7.5%, and at Medium -6.0%, +0.2% and -2.4%. S6 moved by -2.3% to +3.9%. Each figure stays below the check's line of 25% and 0.3 ms, and the two presets move in opposite ways, so the runs show noise.
 
 Image tests: `reflection-mirror`, `reflection-water` and `reflection-quarter` on WebGPU, compatibility mode and WebGL2, with references on a Mac's GPU and on SwiftShader. `reflections.spec.ts` checks that each box's reflection hangs below it on its own side, and that the magenta box below the plane never shows. With the clip turned off on purpose, that check failed on all three paths.
+
+## Mirrors draw no depth prepass
+
+Where the preset or an effect draws the depth prepass, a reflection used to draw one too. It then drew every opaque object twice. On Island at 30 s, on WebGL2 at High, the mirror's list held 4.9 million triangles in one count, and the mirror drew 8.8 million.
+
+A mirror now draws each object once. Its objects keep their shader builds and take a pipeline that writes depth. That pipeline also draws where the depth is equal, so of two surfaces at one depth the later one shows, as it does after a prepass. The picture is the same to the pixel, which `mirror-prepass.spec.ts` checks on the three GPU paths, with masked leaves, a custom shader with holes, see-through panes, sprites, a sky, fog and two boxes in one place.
+
+- No pass reads a mirror's depth before its opaque pass. Ambient occlusion, contact shadows, bounce light and screen-space reflections read the camera's.
+- WebGL2 builds no program for it, since only the depth state differs. WebGPU builds one more pipeline from the same shader for each kind of opaque object, in scenes that have a mirror and a prepass. The mirrors keep the prepass until those pipelines are built.
+- Without the prepass, a mirror can shade a pixel more than once. A mirror at half size has a quarter of the pixels and all the vertices, so the vertices weigh more there than in the camera's view.
+- A phone's GPU sorts the objects into tiles before it shades. A second pass over the vertices also fills its tile lists twice, so a mirror with many triangles should gain more there than on a desktop. Many phone GPUs drop hidden opaque pixels themselves, but masked leaves hinder that. This is an expectation from how these GPUs work, not a measurement.
+
+`?mirror-prepass=on` draws the prepass in mirrors again, to compare the time.
 
 ## Decision
 

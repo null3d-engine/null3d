@@ -37,11 +37,15 @@ import {
 	LIGHT_VALUE_SHADOW_MAP_SIZE,
 	TEXTURE_OPTION_KEEP_COPIES,
 	TEXTURE_OPTION_UPLOAD_ALL,
+	TEXTURE_OPTION_UPLOAD_BUDGET,
 	TEXTURE_STAT_IMAGES_SENT,
+	TEXTURE_STAT_LAST_FRAME_BYTES,
+	TEXTURE_STAT_UPLOAD_BUDGET,
 	TEXTURE_STAT_USED_CUBE_BYTES,
 	TEXTURE_STAT_USED_MAP_BYTES,
 	TEXTURE_STAT_USED_VOLUME_BYTES,
 	TEXTURE_STAT_WAITING,
+	TEXTURE_STAT_WAITING_BYTES,
 } from '../generated/core';
 import { FORMAT_CANVAS, PERMUTATION_DRAW_INDEX, PERMUTATION_TONE_MAP } from '../generated/gpu';
 import type { EngineCapabilities } from '../page/engine';
@@ -64,7 +68,7 @@ import type { BounceFollower } from '../quality/bounce-verdict';
 import { FULL_SCALE, pixelFloorScale, thousandths } from '../quality/budget';
 import type { PresetCheck } from '../quality/check';
 import { CALIBRATION_CEILING } from '../quality/chooser';
-import { Governor, GovernorLoop } from '../quality/governor';
+import { FEWEST_SOFT_SAMPLES, Governor, GovernorLoop } from '../quality/governor';
 import {
 	BUILD_AHEAD,
 	drawsBounceLight,
@@ -103,6 +107,7 @@ import { ShaderTemplates } from '../scene/shader-templates';
 import { Textures } from '../scene/textures';
 import { awaitLater } from '../shared/await-later';
 import {
+	BEFORE_LOAD_FRAMES,
 	type ControlViews,
 	controlLabels,
 	controlViews,
@@ -126,6 +131,7 @@ import { startHelperWorkers, stopHelperWorkers } from '../shared/helper-workers'
 import {
 	type BuildsAsker,
 	type BuildsSender,
+	type DebugShaderLoader,
 	type ImageSender,
 	imagesArrived,
 	type PreloadSender,
@@ -180,6 +186,7 @@ import type { CheckHost } from './preset-check';
 import { type QualityStart, type QualityUpdate, RESTART_CHANGE, SketchQuality } from './quality';
 import { HOLD_SEED, RECORDING_SEED, seedMathRandom } from './random';
 import { type LabelSlotSender, Ui } from './ui';
+import { WaitingUploads } from './waiting-uploads';
 
 export type PagePoster = (type: string, data: unknown, transfer?: Transferable[]) => void;
 
@@ -208,9 +215,10 @@ const TASK_SETTLE_LIMIT_MS = 10_000;
 /**
  * How long a held frame waits for the level plans of meshes made in code. A plan of a million
  * triangles takes about six seconds of one job worker on an idle machine, and far longer on a busy
- * one or behind other tasks, so the limit is a guard against a plan that never answers. A held
- * frame never draws without the levels that its meshes plan: past the limit, hold mode fails and
- * names the meshes.
+ * one or behind other tasks, so the limit is a guard against a plan that never answers. Past the
+ * limit, hold mode fails and names the meshes, so a held frame draws the levels that its meshes
+ * plan. The exception is a mesh that first draws in a held frame that shows its motion: no frame
+ * follows it, so that mesh draws without levels.
  */
 const PLAN_SETTLE_LIMIT_MS = 300_000;
 /** How often a held frame that waits for level plans says which meshes still plan. */
@@ -284,6 +292,8 @@ export interface SketchCore extends SketchAddresses {
 	onAskBuilds(handler: BuildsAsker): void;
 	/** Asks the thread that draws to load the shader files of features that the sketch will use. */
 	sendPreload: PreloadSender;
+	/** Has the thread that draws load a debug view's shaders, for development builds. */
+	loadDebugShaders?: DebugShaderLoader;
 	/**
 	 * True when the page asked for the development probe of the two-step pass, whose answers it
 	 * reads from the control block after each frame.
@@ -392,6 +402,12 @@ export interface SketchCore extends SketchAddresses {
 	 * frames whose update failed.
 	 */
 	reportSketchError?(message: string): void;
+	/**
+	 * Tells the page of the error that stops the frames now, each time that it differs from the one
+	 * before. A cause that returns before the frames recover is reported no second time, and a capture
+	 * that fails must still name it.
+	 */
+	frameStopped?(message: string): void;
 	/**
 	 * Calls `heard` with each add-on that checks its version for the sketch, and returns a function
 	 * that stops it. A development build's runner names the controls with it when the page writes no
@@ -507,6 +523,26 @@ const WARM_QUIET_FRAMES = 16;
  * step cap does not stretch it over more frames.
  */
 const SETTLE_QUIET_MS = 300;
+
+/** How long a frame takes at the full rate, in milliseconds. */
+const FULL_RATE_MS = 1000 / 60;
+
+/** The most texel bytes that one slow frame of a load uploads. */
+const LOAD_UPLOAD_BYTES = 16 * 1024 * 1024;
+
+/**
+ * The most texel bytes that wait for the GPU while a scene loads. A GPU that answers nothing for a
+ * while then holds the load back, where more bytes could make a phone's browser end the page.
+ */
+const WAITING_UPLOAD_BYTES = 32 * 1024 * 1024;
+
+/** Stands for a budget that the sketch gave the core itself, which may lie below the setting's range. */
+const SKETCH_BUDGET = -1;
+
+/** How long an upload during the setup waits for that room, and how often it looks, in ms. */
+const UPLOAD_ROOM_MS = 1000;
+const UPLOAD_ROOM_STEP_MS = 10;
+
 /**
  * The longest hold of a start's first sight, in ms of the sketch's clock from its first frame: past
  * it, the first frame shows whatever still loads or builds, so work that never ends cannot keep the
@@ -785,8 +821,8 @@ export async function runPipelined(
 				if (change) await change;
 				continue;
 			}
-			if (sketch.swapping) {
-				await sketch.settledSwap();
+			if (sketch.stepsWait) {
+				await sketch.stepsResume();
 				continue;
 			}
 			const taken = Atomics.load(slots, Slot.FramesTaken);
@@ -846,6 +882,14 @@ export class SketchRunner {
 	 * the scene settled, or that work which the sketch named failed first.
 	 */
 	private settledReported = false;
+	/** The texel bytes a frame that the core holds, or `SKETCH_BUDGET`. */
+	private uploadBudget = 0;
+	/** The time of the last frame that `paceUploads` saw, or below 0 before the first. */
+	private uploadedAt = -1;
+	/** What the frames of the load uploaded that the GPU has not finished. */
+	private readonly uploads: WaitingUploads;
+	/** True once the scene has settled and uploads keep to the setting. */
+	private uploadsPaced = false;
 
 	/** True once a development build has named the lighting that the scene never used. */
 	private namedUnusedLighting = false;
@@ -910,6 +954,10 @@ export class SketchRunner {
 	 * upload behind a full heap.
 	 */
 	private frameOutOfMemory = false;
+	/** The number of the error that stopped the frame which records now, or 0. */
+	private frameStopped = 0;
+	/** The message of the error that stopped a frame last. */
+	private stopCause = '';
 	/**
 	 * The scene time in seconds at which the current upload stall began, or -1 while no frame has
 	 * failed for memory with a texture waiting.
@@ -920,7 +968,14 @@ export class SketchRunner {
 	/** True once the current stall reached the page, so it reports once. */
 	private uploadStallReported = false;
 	/** True once the setup function has returned. */
-	private setUp = false;
+	private get setUp(): boolean {
+		return this.recorded.setUp;
+	}
+
+	private set setUp(done: boolean) {
+		this.recorded.setUp = done;
+	}
+
 	/** The downloads of the sketch's list, once a live setup began or took them. */
 	private listed: Promise<Downloads> | undefined;
 	/**
@@ -955,6 +1010,10 @@ export class SketchRunner {
 	private watchesLoads = false;
 	/** The frames that warm-ups during the setup published, one after another, as the last one's number. */
 	private setupFrames: Promise<number> = Promise.resolve(0);
+	/** True while a frame that sends the setup's texels waits for its turn, and after one failed. */
+	private sending = false;
+	/** The last frame that uploaded textures for a hold or a replay, or 0 before the first. */
+	private loadFrame = 0;
 	private readonly clock = new FrameClock();
 	/** The fixed steps' clock, which the sketch's options set up. */
 	private fixed = new FixedClock();
@@ -967,16 +1026,23 @@ export class SketchRunner {
 	 * The engine's number of the frame it recorded last. The setup's frames, for warm-ups and the
 	 * preset check, count here but not in `time.frame`. The core, the draw lists and the thread that
 	 * draws use these numbers. `held` is true while hold mode steps the frames, so a mesh that
-	 * makes its planned levels one a frame takes them all at once.
+	 * makes its planned levels one a frame takes them all at once. `setUp` is false until the scene's
+	 * setup has ended, so a query in it brings the scene up to date first.
 	 */
-	private readonly recorded = { frame: 0, held: false };
+	private readonly recorded = { frame: 0, held: false, setUp: false };
 	/** The sketch's `engine.viewport`, which each frame updates in place when the canvas changed. */
 	private readonly viewport = { width: 0, height: 0, pixelRatio: 1 };
 	/** The page's count of canvas size changes when the viewport last read them. */
 	private viewportSerial = -1;
 	private gpuEpoch = 0;
+	/** Reports a texture whose remake after a GPU reset failed, made once so a reset makes no closure. */
+	private readonly reportRemake = (error: Error): void => this.report(error);
 	/** True while the page lets a still view accumulate its frames, as the frame loop last read it. */
 	private stillEnabled = true;
+	/** What the core last heard: 1 for a frame that builds ahead, plus 2 where such builds stall. */
+	private buildsAhead = 0;
+	/** The pipelines that new versions had replaced when the frame loop last read their count. */
+	private replacedPipelines = 0;
 	/** True once the core draws the clouds with the reference march that the page asked for. */
 	private cloudReference = false;
 	/** True once the development probe of the two-step pass asked the core for its answers. */
@@ -1048,11 +1114,15 @@ export class SketchRunner {
 	private readonly governor = new Governor();
 	/** The governor's part of the frame loop; none in hold mode. */
 	private readonly governorLoop: GovernorLoop | undefined;
+	/** The governor's settled render scale that the page last heard of, or 0 for none. */
+	private settledScale = 0;
 	/**
 	 * The GPU's time for each frame that it finished, which GPU occlusion culling's check compares
 	 * with its passes on and off; none without GPU occlusion culling.
 	 */
 	private readonly frameTimes: RingFrames | undefined;
+	/** The newest frame whose pipelines the core took as built, or 0 for none of this device. */
+	private builtBefore = 0;
 	/** The governor's count of changes when the core last took the settings that its steps move. */
 	private stepChanges = 0;
 	/** The governor's count of tier changes when the sketch last took the tier's settings. */
@@ -1120,6 +1190,9 @@ export class SketchRunner {
 	private followMovers = true;
 	/** The `shadowCascadeBlend` setting, which the governor's shadow steps keep. */
 	private cascadeBlend = 0;
+	/** The samples of soft shadow edges, and the shadow filter, as the settings give them. */
+	private softShadows = 0;
+	private shadowFilter = 0;
 	/** The settings of the levels of detail, which the governor's detail steps keep. */
 	private lodThreshold = 1;
 	private lodShadowThreshold = 1;
@@ -1305,6 +1378,7 @@ export class SketchRunner {
 		this.dataText = replay === undefined ? sketch.data : replay.data;
 		this.holdsFrames = holdSeconds !== undefined || replay !== undefined;
 		this.record = new FrameRecorder(metrics, Role.Sketch);
+		this.uploads = new WaitingUploads(metrics);
 		this.jobRecords = Array.from(
 			{ length: sketch.jobWorkers },
 			(_, k) => new FrameRecorder(metrics, Role.Job + k),
@@ -1341,6 +1415,7 @@ export class SketchRunner {
 			device.cellCulling,
 			device.depthPrepass,
 			device.prepassColor,
+			device.mirrorPrepass,
 			device.skinning,
 			device.indexInstances,
 			device.largeWorld,
@@ -1384,7 +1459,10 @@ export class SketchRunner {
 			sketch.sendImage,
 			this.time,
 			device.capabilities,
-			() => this.quality.own('uploadBytesPerFrame'),
+			() => {
+				this.quality.own('uploadBytesPerFrame');
+				this.uploadBudget = SKETCH_BUDGET;
+			},
 			(id) => imagesArrived(slots, id),
 			device.webgl2,
 			device.derivedCache,
@@ -1395,6 +1473,7 @@ export class SketchRunner {
 		// The core takes every texture setting of the preset before the setup runs, so a sketch's own
 		// budget wins until the setting changes. The page applies the settings it owns.
 		textures.applyQuality(sketch.quality.settings, SKETCH_SETTINGS);
+		this.uploadBudget = sketch.quality.settings.uploadBytesPerFrame;
 		// The page's own setting, which is not one of the preset's: it keeps the copies that bring
 		// each texture's map back after the GPU is lost.
 		glue.setTextureOption(TEXTURE_OPTION_KEEP_COPIES, sketch.quality.keepCopies === true ? 1 : 0);
@@ -1452,6 +1531,8 @@ export class SketchRunner {
 				this.applyFrameSettings(update.settings, update.preset);
 				this.applyQualityGates(update.settings);
 				textures.applyQuality(update.settings, changed);
+				if (changed.includes('uploadBytesPerFrame'))
+					this.uploadBudget = update.settings.uploadBytesPerFrame;
 				sketch.applyQuality(update);
 				// A preset or the sketch gives the settings their own values again, and the tier
 				// keeps its cuts. A new preset's values are the ones that the tier's end gives back.
@@ -1516,6 +1597,12 @@ export class SketchRunner {
 		const host: DebugHost = {
 			showStats: sketch.showStats,
 			probePixel: sketch.probePixel,
+			loadDebugShaders: sketch.loadDebugShaders,
+			failed: (error) => {
+				// Each failed load is an event of its own, so the same message counts again.
+				this.reported.delete(error.message);
+				this.tellFailure(error);
+			},
 			metrics,
 			threads: sketch.threads,
 			sources: {
@@ -1546,6 +1633,11 @@ export class SketchRunner {
 		);
 		this.scene = scene;
 		geometry.users = scene;
+		scene.needSoftSun = () => this.preloads.needSoftSun();
+		scene.needCloudShadows = () => {
+			this.preloads.need('cloud_shadow');
+			this.preloads.needCloudShadows();
+		};
 		scene.probeHost = {
 			sendGenerator: (id) => textures.sendProbeGenerator(id),
 			floatTargets: device.occlusionTargets,
@@ -1804,7 +1896,9 @@ export class SketchRunner {
 			// The development warning watches the setup function's own loads. A setup that fails ends
 			// the start, so the watch needs no end of its own then.
 			if (DEV) this.watchesLoads = live && options.serialLoadWarning !== false;
+			this.textures.landed = this.sendTexels;
 			this.callbacks = (await sketch.setup(this.context)) ?? {};
+			this.textures.landed = undefined;
 			if (DEV) this.watchesLoads = false;
 			await this.checkSetupLighting(lighting);
 			this.setupEndedAt = performance.now();
@@ -1812,6 +1906,8 @@ export class SketchRunner {
 			this.setupRefreshHz = refreshRate(this.metrics);
 			this.governorLoop?.startTarget(this.setupRefreshHz);
 			const calibrates = !this.holdsFrames && this.sketch.quality.calibrateTo !== undefined;
+			const { calibrated, settledScale } = this.sketch.quality;
+			if (calibrated) this.startScale(calibrated, this.quality.preset, settledScale);
 			this.calibratesOnCall = options.calibrateOnCall === true;
 			if (calibrates) {
 				// A sketch that calibrates later, or whose scene lacks a part, leaves the start with no
@@ -1847,6 +1943,7 @@ export class SketchRunner {
 			if (DEV) this.stopAddonNotes?.();
 			throw error;
 		} finally {
+			this.textures.landed = undefined;
 			// The reservation comes back before the progress flush, which runs the page's reporter.
 			this.endLoads();
 			this.residency.endSetup();
@@ -1877,14 +1974,53 @@ export class SketchRunner {
 		if (error) throw error;
 	}
 
-	/** True while a scene swap frees the old scene and builds the new one, when no frame steps. */
-	get swapping(): boolean {
-		return this.swappingNow;
+	/**
+	 * True while no frame steps: a scene swap frees the old scene and builds the new one, or the
+	 * thread that draws loads the shaders of a debug view that the first frame shows.
+	 */
+	get stepsWait(): boolean {
+		return (
+			this.swappingNow ||
+			(DEV && this.time.frame === 0 && this.debugDraw?.viewLoading !== undefined)
+		);
 	}
 
-	/** Settles when the swap in progress has ended, or at once when none runs. */
-	async settledSwap(): Promise<void> {
+	/** Settles when the wait in progress has ended, or at once when none runs. */
+	async stepsResume(): Promise<void> {
 		await this.swapBarrier;
+		await this.debugViewLoaded();
+	}
+
+	/**
+	 * Settles once a debug view that the sketch asked for shows from the next frame on, or its
+	 * shaders did not load and the view before it stays. A frame that must show the view waits here.
+	 */
+	private async debugViewLoaded(): Promise<void> {
+		while (DEV && this.debugDraw?.viewLoading) await this.debugDraw.viewLoading;
+	}
+
+	/**
+	 * Waits for the debug view that the sketch asked for, for a session whose picture must show it.
+	 * Throws when its shaders did not load, as the picture would show another view.
+	 */
+	private async heldViewLoaded(): Promise<void> {
+		await this.debugViewLoaded();
+		const failed = this.debugDraw?.viewFailed;
+		if (failed) throw failed;
+	}
+
+	/**
+	 * Waits for the debug view that the held frame's own code asked for, which one more frame shows,
+	 * and resolves with true. Throws when the session `drewBefore` that frame, as it then draws no more.
+	 */
+	private async lateViewLoaded(drewBefore: boolean): Promise<boolean> {
+		await this.heldViewLoaded();
+		if (drewBefore)
+			throw new EngineError(
+				'E1451',
+				'the sketch asked for a debug view in the last frame of a session that draws the frame before it too, and the shaders came after both. Ask for the view in an earlier frame.',
+			);
+		return true;
 	}
 
 	/**
@@ -2076,7 +2212,10 @@ export class SketchRunner {
 			this.record.markSetupStart();
 			const growing = performance.now();
 			if (DEV) this.watchesLoads = options.serialLoadWarning !== false;
+			this.sending = false;
+			this.textures.landed = this.sendTexels;
 			this.callbacks = (await sketch.setup(this.context)) ?? {};
+			this.textures.landed = undefined;
 			if (DEV) this.watchesLoads = false;
 			await this.checkSetupLighting(lighting);
 			this.setupEndedAt = performance.now();
@@ -2085,6 +2224,7 @@ export class SketchRunner {
 			this.setUp = true;
 			this.reportWorkFailure();
 		} finally {
+			this.textures.landed = undefined;
 			// The reservation comes back before the progress flush, which runs the page's reporter.
 			this.endLoads();
 			this.residency.endSetup();
@@ -2099,11 +2239,13 @@ export class SketchRunner {
 	private heardRoom(): void {
 		const { quality } = this;
 		if (quality.picked || quality.preset !== this.sketch.quality.preset) return;
-		this.sketch.applyQuality({
-			preset: quality.preset,
-			settings: { ...quality.settings },
-			room: true,
-		});
+		this.tellOfPlay({ room: true });
+	}
+
+	/** Tells the page what play showed of the preset, which it keeps for the next start. */
+	private tellOfPlay(shown: Pick<QualityUpdate, 'room' | 'settledScale'>): void {
+		const { preset, settings } = this.quality;
+		this.sketch.applyQuality({ preset, settings: { ...settings }, ...shown });
 	}
 
 	/**
@@ -2209,13 +2351,13 @@ export class SketchRunner {
 	 * `drawFrame` resolves once the thread that draws has taken one more frame: a frame that it
 	 * publishes of the scene as the setup built it, before play, or the frame loop's next frame,
 	 * during play. It resolves with false when the calibration must stop. Its code loads after the
-	 * first frame, while the scene keeps drawing. A calibration that cannot load leaves the preset
-	 * as it is. While the engine runs, the page hears of each switch with the rounds so far, and
-	 * that the calibration ended, with its result when it measured one. A scene whose settling
-	 * failed never settles for the page, so a calibration that has not measured yet ends then with
-	 * no result. The governor's target starts at the one that the calibration measured against.
-	 * `viewShown` says that the game's own view shows while it measures. Resolves with true when it
-	 * measured.
+	 * first frame, while the scene keeps drawing. A calibration that cannot load leaves the preset as
+	 * it is. While the engine runs, the page hears of each switch with the rounds so far, and that the
+	 * calibration ended, with its result when it measured one. A scene whose settling failed never
+	 * settles for the page, so a calibration that has not measured yet ends then with no result. The
+	 * governor starts at the target that the calibration measured against, and at the render scale
+	 * that its GPU time asks for. `viewShown` says that the game's own view shows while it measures.
+	 * Resolves with true when it measured.
 	 */
 	private async runCalibration(
 		drawFrame: () => Promise<boolean>,
@@ -2239,13 +2381,26 @@ export class SketchRunner {
 				.catch((error) => console.warn(`null3D could not switch the preset: ${messageOf(error)}`));
 		}
 		const measured = check !== undefined && check.rounds.length > 0;
-		if (check && measured) this.governorLoop?.takeTarget(check.targetFps);
+		if (check && measured) {
+			this.governorLoop?.takeTarget(check.targetFps);
+			this.startScale(check, check.endedAt ?? this.quality.preset);
+		}
 		try {
 			this.quality.report(check);
 		} catch (error) {
 			console.warn(`null3D could not report the calibration: ${messageOf(error)}`);
 		}
 		return measured;
+	}
+
+	/**
+	 * Starts play at the render scale that `check` measured for `preset`, where the governor runs, or
+	 * at `settled` where an earlier start of the engine's preset settled higher.
+	 */
+	private startScale(check: PresetCheck, preset: QualityPreset, settled?: number): void {
+		if (!this.quality.settings.governor) return;
+		const same = preset === this.sketch.quality.preset;
+		this.governorLoop?.startScale(check, preset, same ? settled : undefined);
 	}
 
 	/**
@@ -2342,6 +2497,7 @@ export class SketchRunner {
 			buildsAtSwitch: () => !this.buildsBehindFrames(),
 			aheadBuilding: (preset) => this.ahead?.buildsAheadOf(preset) === true,
 			switchPipelines: (preset) => this.ahead?.switchPipelines(preset),
+			countsSwitch: (preset) => this.ahead?.countsSwitch(preset) === true,
 		};
 		return calibration.calibratePreset(host, {
 			highest:
@@ -2496,6 +2652,12 @@ export class SketchRunner {
 			prepare: (settings, preset) => {
 				this.followAntialias(settings, preset);
 				this.applyPresetSizes(settings);
+				// The code of soft shadow edges changes the lit pipelines, so it arrives with the builds
+				// ahead of the first preset that draws them, and not at the switch. Where builds stall the
+				// frames, a frame of another preset only counts its pipelines, and the code would build
+				// every lit pipeline again behind the preset that runs, so it waits for the switch.
+				if (settings.softShadowSamples > 0 && !this.aheadStalled())
+					this.preloads.setSoftSunUsable(true);
 				return this.core.callValues();
 			},
 			setReflectionScale: (scale) => this.setReflectionScale(scale),
@@ -2554,14 +2716,15 @@ export class SketchRunner {
 
 	/**
 	 * True once a held start's first frame of play has its pipelines built, where builds stall the
-	 * frames: the thread that draws took that frame without showing it.
+	 * frames: the thread that draws took that frame without showing it. `PipelinesBuilt` stays 0
+	 * until a frame has drawn, so this reads the number that such frames count for too.
 	 */
 	private sightBuilt(): boolean {
 		if (!this.sightHeld || this.sightFrame === 0) return false;
 		const { slots } = this.sketch.control;
 		return (
 			Atomics.load(slots, Slot.BuildsAheadStall) !== 0 &&
-			frameReached(Atomics.load(slots, Slot.PipelinesBuilt), this.sightFrame)
+			frameReached(Atomics.load(slots, Slot.FramePipelinesBuilt), this.sightFrame)
 		);
 	}
 
@@ -3164,6 +3327,58 @@ export class SketchRunner {
 		return glue.readsLastFrame() === 0 && glue.probesWaiting() === 0 && glue.pickWaiting() === 0;
 	}
 
+	/**
+	 * Sets the texel bytes that this frame may upload until the scene first settles. The setting
+	 * suits the full frame rate, and the browser's builds of shaders draw out the frames of a load. So
+	 * a frame may upload as much as the full rate would have sent since the frame before, up to a
+	 * limit, and never more than there is room for in what waits for the GPU. A budget that the
+	 * sketch chose itself stays.
+	 */
+	private paceUploads(play: boolean): void {
+		if (this.uploadsPaced) return;
+		const now = this.clock.frameMs;
+		const passed = this.uploadedAt < 0 ? 0 : now - this.uploadedAt;
+		this.uploadedAt = now;
+		let budget = this.quality.settings.uploadBytesPerFrame;
+		if (this.settledReported) this.uploadsPaced = true;
+		else if (!this.holdsFrames && this.textures.waitingFullGroups !== 0) {
+			if (play) {
+				const frames = Math.max(1, Math.round(passed / FULL_RATE_MS));
+				budget = Math.max(budget, Math.min(budget * frames, LOAD_UPLOAD_BYTES));
+			}
+			budget = this.uploadRoom(budget);
+		}
+		this.setUploadBudget(budget);
+	}
+
+	/**
+	 * The part of `bytes` that has room in what waits for the GPU. It is never 0: the core sends one
+	 * row of a texture at least, so a load whose report from the GPU got lost still goes on.
+	 */
+	private uploadRoom(bytes: number): number {
+		return Math.max(1, Math.min(bytes, WAITING_UPLOAD_BYTES - this.uploads.bytes()));
+	}
+
+	/**
+	 * Gives the core the texel bytes that a frame may upload. Where the sketch chose them itself, the
+	 * core gets its choice in place of a budget that this frame loop set before.
+	 */
+	private setUploadBudget(wanted: number): void {
+		if (this.uploadBudget === SKETCH_BUDGET) return;
+		const { quality } = this;
+		const own = quality.owns('uploadBytesPerFrame');
+		const bytes = own ? quality.settings.uploadBytesPerFrame : wanted;
+		if (bytes === this.uploadBudget) return;
+		this.uploadBudget = bytes;
+		this.sketch.glue.setTextureOption(TEXTURE_OPTION_UPLOAD_BUDGET, bytes);
+	}
+
+	/** Notes what `frame` uploads, as recorded, until the scene settles. */
+	private noteUploads(frame: number): void {
+		if (this.uploadsPaced || this.holdsFrames) return;
+		this.uploads.add(frame, this.sketch.glue.textureStat(TEXTURE_STAT_LAST_FRAME_BYTES, 0));
+	}
+
 	/** True once the setup function has returned, so the frame loop may step the sketch. */
 	get started(): boolean {
 		return this.setUp;
@@ -3174,9 +3389,12 @@ export class SketchRunner {
 	 * stands. The next frame that the sketch records creates each pipeline the GPU lacks, and the
 	 * thread that draws reports each frame whose pipelines are built. The setup has no frame loop,
 	 * so there a warm-up records that frame itself. Hold mode draws one frame, which waits for its
-	 * pipelines, so there a warm-up resolves at once.
+	 * pipelines, so there a warm-up resolves at once. The frames of play draw the debug view
+	 * from before while the shaders of a new one load, so a warm-up waits for that load first. A
+	 * setup's frame waits for them itself, and is queued at once, so none follows the setup.
 	 */
-	warmUp(): Promise<void> {
+	async warmUp(): Promise<void> {
+		if (DEV && this.setUp && !this.holdsFrames) await this.debugViewLoaded();
 		return this.settle(false);
 	}
 
@@ -3277,16 +3495,92 @@ export class SketchRunner {
 	 */
 	private async publishSetupFrame(): Promise<number> {
 		const { slots } = this.sketch.control;
-		while (
-			frameAfter(this.recorded.frame, Atomics.load(slots, Slot.FramesTaken)) &&
-			Atomics.load(slots, Slot.Running) !== 0
-		)
-			await reached(slots, Slot.FramesTaken, this.recorded.frame);
+		await this.taken(this.recorded.frame);
+		await this.debugViewLoaded();
 		const frame = this.frame(false);
 		if (this.holdsPipelines && !this.prebuilding) Atomics.store(slots, Slot.PipelineHold, frame);
 		Atomics.store(slots, Slot.FramesPublished, frame);
 		Atomics.notify(slots, Slot.FramesPublished);
 		return frame;
+	}
+
+	/** Resolves once the thread that draws took `frame`, or once the engine stops. */
+	private taken(frame: number): Promise<void> {
+		return reached(this.sketch.control.slots, Slot.FramesTaken, frame);
+	}
+
+	/**
+	 * Sends the setup's texels to the GPU as they land, once more wait than one frame uploads, so
+	 * engine memory never holds every texture of the scene at once and no single frame uploads them
+	 * all. The setup's other frames take their turn between two of these.
+	 */
+	private readonly sendTexels = (): void => {
+		const { glue } = this.sketch;
+		if (
+			this.sending ||
+			!this.loadFrames ||
+			!this.textures.landed ||
+			glue.textureStat(TEXTURE_STAT_WAITING_BYTES, 0) <
+				glue.textureStat(TEXTURE_STAT_UPLOAD_BUDGET, 0)
+		)
+			return;
+		this.sending = true;
+		this.setupFrames = this.setupFrames.then(async (frame) => {
+			// The frame loop uploads what is left once the setup ends.
+			if (this.textures.landed) {
+				await this.publishLoads();
+				if (this.frameStopped === 0) {
+					this.sending = false;
+					// A stopped engine takes no load frames, and a chain of them would not yield.
+					if (Atomics.load(this.sketch.control.slots, Slot.Running) !== 0) this.sendTexels();
+				}
+			}
+			return this.holdsFrames ? frame : this.recorded.frame;
+		});
+	};
+
+	/**
+	 * Publishes a frame that uploads textures up to the budget and draws nothing, once the thread
+	 * that draws took the frame before it. Hold mode and a replay count these frames apart, below
+	 * every other frame, so the held frame keeps its number however many the setup needed.
+	 */
+	private async publishLoads(): Promise<void> {
+		const { slots } = this.sketch.control;
+		const { glue } = this.sketch;
+		const apart = this.holdsFrames;
+		if (apart && this.loadFrame === 0) {
+			this.loadFrame = BEFORE_LOAD_FRAMES;
+			Atomics.store(slots, Slot.FramesTaken, BEFORE_LOAD_FRAMES);
+		}
+		await this.taken(apart ? this.loadFrame : this.recorded.frame);
+		if (!apart) await this.waitForRoom(this.uploadBudget);
+		if (Atomics.load(slots, Slot.Running) === 0) return;
+		const frame = nextFrame(apart ? this.loadFrame : this.recorded.frame);
+		if (apart) this.loadFrame = frame;
+		else this.recorded.frame = frame;
+		const epoch = Atomics.load(slots, Slot.GpuEpoch);
+		this.syncGpu(epoch);
+		this.frameStopped = 0;
+		const setting = this.uploadBudget;
+		if (!apart) this.setUploadBudget(this.uploadRoom(setting));
+		if (glue.recordLoads(frame, apart ? 1 : 0) !== 0) this.reportFrameFailure(glue);
+		else this.noteUploads(frame);
+		this.setUploadBudget(setting);
+		this.core.refresh();
+		this.placeList(frame, epoch, true);
+		Atomics.store(slots, Slot.FramesPublished, frame);
+		Atomics.notify(slots, Slot.FramesPublished);
+	}
+
+	/**
+	 * Waits a while until `bytes` more texel bytes may wait for the GPU. A budget that the sketch
+	 * chose itself waits for nothing.
+	 */
+	private async waitForRoom(bytes: number): Promise<void> {
+		if (this.quality.owns('uploadBytesPerFrame')) return;
+		const until = performance.now() + UPLOAD_ROOM_MS;
+		while (this.uploadRoom(bytes) < bytes && performance.now() < until)
+			await new Promise((resolve) => setTimeout(resolve, UPLOAD_ROOM_STEP_MS));
 	}
 
 	/**
@@ -3302,6 +3596,7 @@ export class SketchRunner {
 		this.channel = undefined;
 		// Before the check below: a runner whose core stopped first still stops hearing add-ons.
 		if (DEV) this.stopAddonNotes?.();
+		if (DEV) this.debugDraw?.end();
 		if (this.core.stopped) return;
 		try {
 			this.callbacks.onDestroy?.();
@@ -3402,8 +3697,13 @@ export class SketchRunner {
 	private reportFrameFailure(glue: CoreGlue): void {
 		const error = coreFailure(glue, 'the frame');
 		if (error.code === 'E1109') this.frameOutOfMemory = true;
+		this.frameStopped = Number(error.code.slice(1));
 		this.framesRecorded = 0;
 		this.frameFailures.add(error.message);
+		if (error.message !== this.stopCause) {
+			this.stopCause = error.message;
+			this.sketch.frameStopped?.(error.message);
+		}
 		this.report(error);
 	}
 
@@ -3475,6 +3775,21 @@ export class SketchRunner {
 		const answers = new MemoryViews(memory).view(Int32Array, at, 5);
 		for (let k = 0; k < 5; k++)
 			Atomics.store(control.slots, Slot.TwoStepWanted + k, answers[k] as number);
+	}
+
+	/**
+	 * The newest frame that drew with every pipeline built, once the core has heard of each pipeline
+	 * that can never be. While some of those still wait to be reported, it stays the frame before, so
+	 * the core moves to no build that will not come.
+	 */
+	private takeBuilt(slots: Int32Array, glue: CoreGlue): number {
+		const built = Atomics.load(slots, Slot.PipelinesBuilt);
+		if (Atomics.load(slots, Slot.PipelinesLostWaiting) === 0) this.builtBefore = built;
+		for (let place = Slot.PipelineLost0; place <= Slot.PipelineLost7; place++) {
+			const lost = Atomics.exchange(slots, place, 0);
+			if (lost !== 0) glue.pipelineLost(lost);
+		}
+		return this.builtBefore;
 	}
 
 	private renderScale(): number {
@@ -3608,11 +3923,15 @@ export class SketchRunner {
 		this.applyRenderRange(settings);
 		this.followMovers = settings.followMovingCasters;
 		this.cascadeBlend = settings.shadowCascadeBlend;
+		this.softShadows = settings.softShadowSamples;
+		this.preloads.setSoftSunUsable(settings.softShadowSamples > 0);
+		this.shadowFilter = settings.shadowFilter;
 		this.lodThreshold = settings.lodThreshold;
 		this.lodShadowThreshold = settings.lodShadowThreshold;
 		this.cardThinning = settings.cardThinning;
 		this.lodFade = settings.lodFade;
 		this.preloads.setUsable('lod_fade', settings.lodFade);
+		this.preloads.setUsable('parallax', settings.parallax);
 		governor.setShadows(settings.shadowFilter, settings.farCascadeInterval, this.followMovers);
 		this.bloomSetting = settings.bloomSize;
 		governor.setBloom(this.bloomOn, this.bloomSetting);
@@ -3639,6 +3958,7 @@ export class SketchRunner {
 			glue.setBounceRays(screenLight ? settings.bounceRays : 0) !== 0 ||
 			glue.setContactSteps(governor.contactSteps) !== 0 ||
 			glue.setDofTaps(settings.dofSamples) !== 0 ||
+			glue.setMotionBlurSamples(settings.motionBlurSamples) !== 0 ||
 			glue.setSubsurfaceTaps(settings.subsurfaceSamples) !== 0 ||
 			glue.setExposureMeter(EXPOSURE_METERS[settings.exposureMeter]) !== 0 ||
 			glue.setFogSlices(settings.fogSlices) !== 0 ||
@@ -3694,7 +4014,8 @@ export class SketchRunner {
 	 * settings return.
 	 */
 	private applyQualityGates(settings: QualitySettings): void {
-		this.scene.setQualityShadows(settings.castShadows);
+		// Standard depth stores the shadow maps the other way round from the shaders' depths.
+		this.scene.setQualityShadows(settings.castShadows && this.sketch.device.depth !== 'standard');
 		this.post.setQualityBloom(settings.bloom);
 	}
 
@@ -3804,7 +4125,8 @@ export class SketchRunner {
 
 	/**
 	 * Gives the core the shadow filter and the far cascades' interval after the governor's steps,
-	 * whether far cascades follow moving casters, and the blend between cascades. Returns the
+	 * whether far cascades follow moving casters, the samples of soft edges, which the governor's
+	 * filter step holds at the fewest, and the blend between cascades. Returns the
 	 * core's result: 0 when it took them.
 	 */
 	private setShadowQuality(): number {
@@ -3814,6 +4136,9 @@ export class SketchRunner {
 			governor.filter,
 			governor.farInterval,
 			this.followMovers,
+			governor.filter < this.shadowFilter
+				? Math.min(this.softShadows, FEWEST_SOFT_SAMPLES)
+				: this.softShadows,
 		);
 	}
 
@@ -4135,12 +4460,13 @@ export class SketchRunner {
 	/**
 	 * Hold mode: steps the sketch from time 0 to `seconds` in fixed steps, with no frame loop, and
 	 * publishes the last frame for the thread that draws. That thread draws none of the earlier
-	 * frames, so the last one creates every GPU object and uploads the whole scene, as after a GPU
+	 * frames, except the one before the last when a pass reads the motion between the two. The first
+	 * frame that it draws creates every GPU object and uploads the whole scene, as after a GPU
 	 * loss, textures included. It waits for the area lights' tables to load and for every texture
 	 * image to reach that thread first. When that frame draws with what the frame before it drew, as
 	 * screen-space reflections read the frame before's color, or a reflection probe waits for its
-	 * capture, it steps the sketch once more at the
-	 * same time, and that thread draws both frames in turn. The first failure in the sketch or the
+	 * capture, it records one more frame at the same time without the sketch's code, and that thread
+	 * draws both in turn. A frame that shows its motion has no such extra frame. The first failure in the sketch or the
 	 * core stops the hold with E1408.
 	 *
 	 * A timed script that the page gave is performed alongside the steps: its input events reach the
@@ -4171,6 +4497,7 @@ export class SketchRunner {
 			releasePlans();
 			if (tasksPending() > 0) await this.settleTasks();
 			for (let step = 0; step <= steps; step++) {
+				if (DEV && this.debugDraw?.viewMissing) await this.heldViewLoaded();
 				this.clock.holdStep(step, steps, seconds);
 				const now = this.clock.now;
 				// Input and property writes land before the frame at their time, so the frame reads
@@ -4187,19 +4514,8 @@ export class SketchRunner {
 				// The thread that draws draws only the frames from the first held one on, so the steps
 				// before it tell the sketch that their GPU work never runs.
 				this.time.drawn = before || step === steps;
-				if (first === 0 && this.time.drawn) {
-					await this.context.scene.imagesSettled();
-					await this.context.scene.areaTablesSettled();
-					// A grading table bakes in a job worker: the held frame waits for the newest
-					// one, so the picture shows the grade that the sketch set.
-					await this.post.gradingSettled();
-					await imagesArrived(slots, glue.textureStat(TEXTURE_STAT_IMAGES_SENT, 0));
-					glue.setTextureOption(TEXTURE_OPTION_UPLOAD_ALL, 1);
-					// Like a new GPU device, the thread that draws has none of the objects that the
-					// earlier frames' lists created, so the first frame that it draws records as it
-					// does after a GPU loss.
-					this.gpuEpoch = -1;
-				}
+				if (this.settlesForMotion(steps - step, first)) await this.settleTasks();
+				if (first === 0 && (this.time.drawn || this.loadFrame !== 0)) await this.readyHeld();
 				this.checkNamedWork();
 				frame = this.frame();
 				if (first === 0 && this.time.drawn) first = frame;
@@ -4214,12 +4530,10 @@ export class SketchRunner {
 			// A task that the sketch queued in a frame answers between frames, so the last frame that
 			// the loop ran may have drawn what the task had not yet written. Once the tasks settle, one
 			// more frame at the same time draws what they wrote.
-			if (
-				glue.readsLastFrame() !== 0 ||
-				glue.probesWaiting() !== 0 ||
-				glue.lightImagesWaiting() !== 0 ||
-				tasksPending() > 0
-			) {
+			// A view that the held frame's own code asked for shows in the settle frame.
+			let viewed = false;
+			if (DEV && this.debugDraw?.viewMissing) viewed = await this.lateViewLoaded(held !== first);
+			if (this.wantsSettleFrame(held - first, viewed)) {
 				if (tasksPending() > 0) await this.settleTasks();
 				this.clock.holdStep(steps, steps, seconds);
 				// The settle frame draws what the held frame prepared, such as the light that a pass
@@ -4306,6 +4620,70 @@ export class SketchRunner {
 	}
 
 	/**
+	 * Readies the next frame of a hold or a replay before any has drawn. The first one that draws
+	 * waits for every image, light table and grading table, so the picture shows what the sketch set,
+	 * and uploads all of them. Like a new GPU device, the thread that draws has none of the objects
+	 * that the earlier frames' lists created, so that frame records as it does after a GPU loss.
+	 */
+	private async readyHeld(): Promise<void> {
+		const { glue } = this.sketch;
+		const { drawn } = this.time;
+		if (drawn) {
+			const { scene } = this.context;
+			await scene.imagesSettled();
+			await scene.areaTablesSettled();
+			await this.post.gradingSettled();
+			await imagesArrived(this.sketch.control.slots, glue.textureStat(TEXTURE_STAT_IMAGES_SENT, 0));
+		}
+		// Texels went up during the setup, so the rest follow them before the frame records.
+		if (this.loadFrame !== 0) {
+			await this.setupFrames;
+			while (glue.textureStat(TEXTURE_STAT_WAITING, 0) > 0) {
+				await this.publishLoads();
+				if (Atomics.load(this.sketch.control.slots, Slot.Running) === 0) break;
+				if (glue.textureStat(TEXTURE_STAT_LAST_FRAME_BYTES, 0) === 0) break;
+			}
+			await this.taken(this.loadFrame);
+		}
+		if (!drawn) return;
+		glue.setTextureOption(TEXTURE_OPTION_UPLOAD_ALL, 1);
+		this.gpuEpoch = -1;
+	}
+
+	/**
+	 * True when the tasks settle before the frame that has `left` frames after it, because the last
+	 * frame shows its motion. Such a frame draws once, so the tasks settle before it, before the
+	 * frame ahead of it and before the frame ahead of that one. Both drawn frames then draw the answers
+	 * of the frame before them. That holds for a sketch that queues a task in every frame, and for one
+	 * that queues the next task only when the last one has answered. `first` is the first frame that
+	 * draws, or 0 while none has.
+	 */
+	private settlesForMotion(left: number, first: number): boolean {
+		if (left > 2 || tasksPending() === 0) return false;
+		return left === 0 ? first !== 0 : this.sketch.glue.holdsFrameBefore() !== 0;
+	}
+
+	/**
+	 * True when one more frame at the held time draws what the held frame prepared, such as the light
+	 * that a pass reads from the frame before. A session that drew `earlier` frames before the held
+	 * one needs none: the held frame read what they prepared, and the tasks settled before each of
+	 * them. The thread that draws keeps two frames' lists, and a third would write over the list of
+	 * the first, which creates every GPU object that the others name. `viewed` says that a debug view
+	 * loaded after the held frame.
+	 */
+	private wantsSettleFrame(earlier: number, viewed: boolean): boolean {
+		const { glue } = this.sketch;
+		return (
+			earlier === 0 &&
+			(viewed ||
+				glue.readsLastFrame() !== 0 ||
+				glue.probesWaiting() !== 0 ||
+				glue.lightImagesWaiting() !== 0 ||
+				tasksPending() > 0)
+		);
+	}
+
+	/**
 	 * Waits for the tasks that the sketch queued, which write their answers between frames, so the
 	 * held frame draws what they wrote. A chain of tasks has each one queued before the promise that
 	 * answered before it runs its next code, so the count reaches zero only when the chain is done.
@@ -4382,6 +4760,7 @@ export class SketchRunner {
 			for (let at = 0; at < frames; at++) {
 				const step = program.steps[at] as number;
 				now += step;
+				if (DEV && this.debugDraw?.viewMissing) await this.heldViewLoaded();
 				this.clock.replayStep(now, step);
 				const start = program.starts[at] as number;
 				const count = program.counts[at] as number;
@@ -4391,25 +4770,17 @@ export class SketchRunner {
 				// before it, as screen-space reflections do, draws the frame before the last too.
 				const before = at === frames - 2 && glue.holdsFrameBefore() !== 0;
 				this.time.drawn = before || at === frames - 1;
-				if (first === 0 && this.time.drawn) {
-					await this.context.scene.imagesSettled();
-					await this.context.scene.areaTablesSettled();
-					await this.post.gradingSettled();
-					await imagesArrived(slots, glue.textureStat(TEXTURE_STAT_IMAGES_SENT, 0));
-					glue.setTextureOption(TEXTURE_OPTION_UPLOAD_ALL, 1);
-					this.gpuEpoch = -1;
-				}
+				if (this.settlesForMotion(frames - 1 - at, first)) await this.settleTasks();
+				if (first === 0 && (this.time.drawn || this.loadFrame !== 0)) await this.readyHeld();
 				frame = this.frame();
 				if (first === 0 && this.time.drawn) first = frame;
 			}
 			held = frame;
 			Atomics.store(slots, Slot.HeldFrom, frame);
-			if (
-				glue.readsLastFrame() !== 0 ||
-				glue.probesWaiting() !== 0 ||
-				glue.lightImagesWaiting() !== 0 ||
-				tasksPending() > 0
-			) {
+			// A view that the held frame's own code asked for shows in the settle frame.
+			let viewed = false;
+			if (DEV && this.debugDraw?.viewMissing) viewed = await this.lateViewLoaded(held !== first);
+			if (this.wantsSettleFrame(held - first, viewed)) {
 				if (tasksPending() > 0) await this.settleTasks();
 				this.clock.replayStep(now, 0);
 				// The settle frame draws what the recording's last frame prepared, such as a
@@ -4563,7 +4934,7 @@ export class SketchRunner {
 		problems: HoldScriptProblem[],
 	): Object3D | undefined {
 		const { scene } = this.context;
-		const found = step.target === '#camera' ? scene.shownCamera : scene.find(step.target);
+		const found = step.target === '#camera' ? scene.activeCamera : scene.find(step.target);
 		if (found !== undefined) return found;
 		const near = scene.nearNames(step.target.replace(/^#/, ''));
 		const where =
@@ -4674,6 +5045,11 @@ export class SketchRunner {
 				this.governor.tierChanges !== this.tierChanges
 			)
 				this.applyGovernedSteps();
+			const { settledScale } = this.governor;
+			if (settledScale !== this.settledScale) {
+				this.settledScale = settledScale;
+				if (settledScale > 0) this.tellOfPlay({ settledScale });
+			}
 		}
 		// Handlers that hear of a restart may create objects with new pipelines, so their frame
 		// waits for them.
@@ -4779,18 +5155,7 @@ export class SketchRunner {
 		this.endPhase(Phase.Batches);
 		const width = Math.max(1, Atomics.load(slots, Slot.CanvasWidth));
 		const height = Math.max(1, Atomics.load(slots, Slot.CanvasHeight));
-		// Read after the epoch and before a GPU reset, which needs it. The count then covers every
-		// frame that an old device replayed, as the thread that draws skips the old device's frames
-		// that it takes later, with their releases of images.
-		glue.syncTextures(
-			Atomics.load(slots, Slot.ImagesArrived),
-			Atomics.load(slots, Slot.FramesTaken),
-		);
-		if (epoch !== this.gpuEpoch) {
-			// A new GPU device has none of the old one's objects: this frame creates them all again.
-			if (glue.resetGpu() !== 0) this.report(coreFailure(glue, 'the GPU reset'));
-			this.gpuEpoch = epoch;
-		}
+		this.syncGpu(epoch);
 		// The texture memory budget dropped levels or asks for some again: the loads again start
 		// now, and the quality change handlers hear of it in the next frame.
 		if (this.textures.pollBudget()) this.quality.governed();
@@ -4798,9 +5163,17 @@ export class SketchRunner {
 		this.checkResidency();
 		this.checkFirstSight();
 		this.checkSettled();
-		const builtFrame = Atomics.load(slots, Slot.PipelinesBuilt);
+		const builtFrame = this.takeBuilt(slots, glue);
 		const probe = this.takeProbe(builtFrame);
 		const loadsOnly = probe || this.loadsOnlyFrame(play);
+		this.paceUploads(play);
+		// Read after the newest built frame: a frame that the thread that draws names as built
+		// without a pipeline that it holds comes after the stall that holds it.
+		const buildsAhead = (probe ? 1 : 0) | (this.aheadStalled() ? 2 : 0);
+		if (buildsAhead !== this.buildsAhead) {
+			this.buildsAhead = buildsAhead;
+			glue.setBuildsAhead(probe, buildsAhead >= 2);
+		}
 		// The first frame that records after a restart, whether the sketch asked for it between
 		// frames or in this frame's own code, has the new settings, and so do the frames after it.
 		if (this.quality.takeRestart()) restart = true;
@@ -4830,11 +5203,17 @@ export class SketchRunner {
 			this.stillEnabled = stillEnabled;
 			glue.setStillEnabled(stillEnabled);
 		}
+		const replaced = Atomics.load(slots, Slot.PipelinesReplaced);
+		if (replaced !== this.replacedPipelines) {
+			this.replacedPipelines = replaced;
+			glue.pipelinesReplaced();
+		}
 		if (DEV && !this.cloudReference && Atomics.load(slots, Slot.CloudReference) !== 0) {
 			this.cloudReference = true;
 			glue.setCloudReference(true);
 		}
 		this.frameOutOfMemory = false;
+		this.frameStopped = 0;
 		this.watchSceneCopy();
 		const culled = glue.cullFrame(frame, width, height, scale, built, loadsOnly ? 0 : 1) === 0;
 		if (!culled) this.reportFrameFailure(glue);
@@ -4857,7 +5236,10 @@ export class SketchRunner {
 			if (last) this.quality.buildAhead(undefined);
 		}
 		if (!recorded) this.reportFrameFailure(glue);
-		else if (culled) this.frameRecorded();
+		else {
+			if (culled) this.frameRecorded();
+			this.noteUploads(frame);
+		}
 		this.checkUploadStall(this.time.now, this.textures.pendingUploads, recorded);
 		if (this.sketch.twoStepProbe) this.reportTwoStep();
 		this.publishQuality(scale);
@@ -4893,31 +5275,15 @@ export class SketchRunner {
 			}
 			this.memoryWait--;
 		} else this.memoryWait = 0;
-		// A frame whose list needs more room than any before moves the list, so each frame gives
-		// the thread that draws its list's address.
-		const parity = frame & 1;
-		Atomics.store(slots, Slot.DrawListAddress0 + parity, glue.drawListAddress(parity));
-		Atomics.store(slots, Slot.DrawListWords0 + parity, glue.drawListWords(frame));
-		Atomics.store(slots, Slot.DrawListFrame0 + parity, frame);
-		// A load-only frame runs the frame's uploads and creates, so a still view must not rest it.
-		Atomics.store(slots, Slot.FrameRest0 + parity, loadsOnly ? 0 : glue.frameRests() ? 1 : 0);
-		if (this.loadFrames || loadsOnly) {
-			Atomics.store(slots, Slot.LoadFrame0 + parity, loadsOnly ? frame : 0);
-			Atomics.store(slots, Slot.BuildAheadFrame0 + parity, probe ? frame : 0);
-			const aheadOf = probe ? this.ahead?.probePreset : undefined;
-			const preset = aheadOf ? presetIndex(aheadOf) : -1;
-			Atomics.store(slots, Slot.BuildAheadPreset0 + parity, preset);
-		}
-		Atomics.store(slots, Slot.FrameEpoch0 + (frame & 1), epoch);
-		Atomics.store(slots, Slot.FrameBuilt0 + parity, built);
-		// The frame may have made the plan's targets again, which leaves the other parity's list
-		// naming textures that the new plan replaced.
-		const planEpoch = glue.planEpoch();
-		Atomics.store(slots, Slot.PlanEpoch, planEpoch);
-		Atomics.store(slots, Slot.FramePlan0 + parity, planEpoch);
-		// The thread that draws holds each frame after a restart until its pipelines are built. A frame
-		// that builds ahead holds too: it draws nothing, so its hold waits at the next frame that draws.
-		if (this.restartHold !== 0) Atomics.store(slots, Slot.PipelineHold, frame);
+		Atomics.store(slots, Slot.FrameBuilt0 + (frame & 1), built);
+		Atomics.store(slots, Slot.FrameStopped, recorded ? 0 : this.frameStopped);
+		this.placeList(frame, epoch, loadsOnly, probe);
+		// A new debug view's shaders load and build with its first frame, and the picture before it
+		// stays on screen until they are there. A frame after a restart holds until the pipelines
+		// that it draws with are built; a frame that builds ahead draws nothing, so its hold waits
+		// at the next frame that draws.
+		const viewed = DEV && this.debugDraw?.takeViewChange() === true;
+		if (this.restartHold !== 0 || viewed) Atomics.store(slots, Slot.PipelineHold, frame);
 		this.core.refresh();
 		this.endPhase(Phase.Record);
 		this.frameOpen = false;
@@ -4935,6 +5301,55 @@ export class SketchRunner {
 		this.context.scene.pollPicks(this.sketch.control.slots);
 		this.render.pollReads(this.sketch.control.slots);
 		return frame;
+	}
+
+	/**
+	 * Tells the core which images and frames the thread that draws has taken, and starts its GPU
+	 * objects again after a loss. The frame reads `epoch` first, and the counts before a GPU reset,
+	 * which needs them. The count then covers every frame that an old device replayed, as the thread
+	 * that draws skips the old device's frames that it takes later, with their releases of images.
+	 */
+	private syncGpu(epoch: number): void {
+		const { glue } = this.sketch;
+		const { slots } = this.sketch.control;
+		glue.syncTextures(
+			Atomics.load(slots, Slot.ImagesArrived),
+			Atomics.load(slots, Slot.FramesTaken),
+		);
+		if (epoch === this.gpuEpoch) return;
+		// A new GPU device has none of the old one's objects: this frame creates them all again.
+		if (glue.resetGpu() !== 0) this.report(coreFailure(glue, 'the GPU reset'));
+		this.context.textures.remakeLost(this.reportRemake);
+		this.gpuEpoch = epoch;
+		this.builtBefore = 0;
+	}
+
+	/**
+	 * Gives the thread that draws the place of a frame's list, the GPU device and plan it was
+	 * recorded for, and what kind of frame it is: `loadsOnly` for one that draws nothing, and
+	 * `probe` for one of those that builds another preset ahead. A frame whose list needs more room than any before
+	 * moves the list.
+	 */
+	private placeList(frame: number, epoch: number, loadsOnly: boolean, probe = false): void {
+		const { glue } = this.sketch;
+		const { slots } = this.sketch.control;
+		const parity = frame & 1;
+		Atomics.store(slots, Slot.DrawListAddress0 + parity, glue.drawListAddress(parity));
+		Atomics.store(slots, Slot.DrawListWords0 + parity, glue.drawListWords(frame));
+		Atomics.store(slots, Slot.DrawListFrame0 + parity, frame);
+		// A load-only frame runs the frame's uploads and creates, so a still view must not rest it.
+		Atomics.store(slots, Slot.FrameRest0 + parity, loadsOnly ? 0 : glue.frameRests() ? 1 : 0);
+		Atomics.store(slots, Slot.LoadFrame0 + parity, loadsOnly ? frame : 0);
+		Atomics.store(slots, Slot.BuildAheadFrame0 + parity, probe ? frame : 0);
+		const aheadOf = probe ? this.ahead?.probePreset : undefined;
+		const preset = aheadOf ? presetIndex(aheadOf) : -1;
+		Atomics.store(slots, Slot.BuildAheadPreset0 + parity, preset);
+		Atomics.store(slots, Slot.FrameEpoch0 + parity, epoch);
+		// The frame may have made the plan's targets again, which leaves the other parity's list
+		// naming textures that the new plan replaced.
+		const planEpoch = glue.planEpoch();
+		Atomics.store(slots, Slot.PlanEpoch, planEpoch);
+		Atomics.store(slots, Slot.FramePlan0 + parity, planEpoch);
 	}
 }
 

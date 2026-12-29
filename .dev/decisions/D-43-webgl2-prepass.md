@@ -128,6 +128,8 @@ The first frame's pipelines on core WebGPU, with each custom material's own dept
 
 Skyway has 11 opaque custom materials in its first frame, and its ambient occlusion asks for the prepass at every preset. At High, each material has a pipeline for the prepass and one for the occluders' pass. Ten of the materials have no vertex offset, so 20 custom pipelines go. Two of the depth template come, for a vertex format that no standard material drew. Low and Medium have no occluders' pass, so 10 go and one comes. A scene that asks for neither pass gains nothing. The time that the change saves on a phone is not measured.
 
+A custom shader that discards pixels or writes its own depth stays out of the prepass on both paths, unless its material says `discards: false`. The fragment shader that writes nothing would fill its holes, and nothing would then shade them.
+
 Line batches stay out of the prepass on both paths. Their fragment shader cuts out the round caps and the dashes. The prepass's fragment shader cuts nothing out, so it would write depth where the line draws nothing ([D-46](D-46-wide-lines.md)).
 
 ## Consequences

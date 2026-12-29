@@ -11,6 +11,7 @@ import {
 	type QuatLike,
 	quat,
 	type SketchContext,
+	type Texture,
 	vec3,
 } from '@null3d/engine';
 import type { Sway } from './sway';
@@ -112,12 +113,15 @@ export interface Stand {
 	readonly size: number;
 	/** Its share of its model's width across its broad side, where it stands narrower than its size. */
 	readonly width?: number;
+	/** How far it leans over toward its own +z, in radians, where it does not stand upright. */
+	readonly lean?: number;
 }
 
 /**
  * One instance batch of a part over the copies that stand it, each copy at its own place, turn and
- * size, so every copy picks its own level of detail. With `colors`, each copy has a color of its
- * own, white at first, so the batch shares its shader's builds with batches that tint their copies.
+ * size, so every copy picks its own level of detail. With `colors`, each copy has a linear color of
+ * its own, which multiplies the part's: the one that a function gives, or white at first. The batch then
+ * shares its shader's builds with batches that tint their copies.
  */
 export function standPart(
 	{ scene }: SketchContext,
@@ -125,25 +129,27 @@ export function standPart(
 	stands: readonly Stand[],
 	material: Material,
 	shadows = true,
-	colors = false,
+	colors: boolean | ((stand: Stand) => readonly [number, number, number]) = false,
 ): InstanceBatch {
 	const batch = scene.createInstances(part.mesh, stands.length, {
 		material,
 		castShadows: shadows,
 		receiveShadows: true,
-		colors,
+		colors: colors !== false,
 	});
+	const turn = quat.create();
 	stands.forEach((stand, row) => {
-		const { position, rotation, scale } = placed(
+		const { position, rotation, scale } = placedTurned(
 			part,
 			[stand.x, stand.y, stand.z],
-			stand.yaw,
+			quat.fromEuler(turn, stand.lean ?? 0, stand.yaw, 0, 'YXZ'),
 			stand.size,
 			stand.width,
 		);
 		batch.positions.set(position, row * 3);
 		batch.rotations.set(rotation, row * 4);
 		batch.scales.set(scale, row * 3);
+		if (typeof colors === 'function') batch.colors?.set(colors(stand), row * 4);
 	});
 	batch.markDirty();
 	return batch;
@@ -159,8 +165,17 @@ export interface SwayLook {
 	readonly rustle: number;
 	readonly roughness?: number;
 	readonly spring?: number;
+	/** How much a fine cut-out thickens as it shrinks on the screen, as `SwayMaterialOptions` says. */
+	readonly thicken?: number;
+	/** A tiled picture of bark for wood close to the camera, as `SwayMaterialOptions` says. */
+	readonly bark?: Texture;
 	/** True scales the bend by each copy's own size, so a large tree bends farther than a small one. */
 	readonly perSize?: boolean;
+	/** The light that passes through the part's leaves from behind: its share and its linear color. */
+	readonly translucency?: {
+		readonly share: number;
+		readonly color: readonly [number, number, number];
+	};
 }
 
 /**
@@ -173,7 +188,7 @@ export function swayingPart(
 	part: Part,
 	look: SwayLook,
 	cutout: boolean,
-	blended = false,
+	blended: boolean | 'depth' = false,
 ): Material {
 	return sway.material({
 		...(part.maps.map && { map: part.maps.map }),
@@ -181,7 +196,7 @@ export function swayingPart(
 		// The scripts pack the occlusion with the metalness and roughness, in one texture.
 		...(part.maps.metalnessRoughnessMap && { ormMap: part.maps.metalnessRoughnessMap }),
 		...(cutout && { cutout: true }),
-		...(cutout && blended && { blended: true }),
+		...(cutout && blended && { blended }),
 		weight: 'uv1',
 		...look,
 		// The file's own node scale is part of each copy's scale, so perSize divides it out and

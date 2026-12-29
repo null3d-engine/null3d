@@ -10,7 +10,7 @@ summary: "createWater: a river and a lake from one shape, with waves that the cu
 
 The water demo.
 
-`@null3d/water` draws the water in a scene. A river follows a line, and a lake fills an outline, and both come from one description. The surface has long waves that the current carries downstream, and finer ripples in its normal. It draws caustics on the bed, foam around what breaks the surface, and a shore that fades where the bed rises to meet it.
+`@null3d/water` draws the water in a scene. A river follows a line, and a lake fills an outline, and both come from one description. The surface has long waves that the current carries downstream, and finer ripples in its normal. It draws caustics on the bed, foam around what breaks the surface, and a shore that fades where the bed rises to meet it. Foam also lies along the last few centimeters of depth, where waves wash the shore or a fast current runs along the bank. Calm, still water has none, and the foam fades out where it would be thinner than a pixel.
 
 <details>
 <summary>Technical details: Water at a glance</summary>
@@ -109,6 +109,7 @@ values, which the add-on makes once, when it builds the meshes.
 | `currentInto` | A function of a point list and an `out` pair, which writes the velocity | None | The same current for a frame's path: it passes no fraction as an argument and builds no tuple |
 | `bed` | A function of `x` and `z` that returns a depth in meters | None | The depth of the bed at any point, where it does not follow the width and the depth. The surface reads it when the call is given `bed: 'shape'` |
 | `mesh` | `{ step, across, reach }` | The call's `mesh` | This body's mesh detail, in place of the call's |
+| `lips` | `{ start, end }`, each a lip as `{ lip, direction, lipForm }` | None | The edges that the river falls over, at the first or the last point of `middle`. The surface ends on the lip's line. See [an uneven lip](#an-uneven-lip) |
 
 ### A lake
 
@@ -133,19 +134,20 @@ the bed at a point, and the current there.
 | `shapes` | A shape or a list of shapes | Required | The bodies of water that the surface draws |
 | `level` | A number, in meters | 0 | The height of the water's surface |
 | `foam` | A `FoamMap` | None | The map of the foam around what breaks the surface. `foamMap(ctx, obstacles, { origin, size })` makes one |
+| `foamOpacity` | A number from 0 to 1 | 1 | How much of the water a full fleck of foam or white water covers. At 1 the foam is thick white water. A lower value draws thin foam: the bed shows through it, and close up it breaks into lace. The lace fades in between 1 and 0.75. `createWater` refuses a value outside the range |
 | `ripple` | A number from 0 | 1 | The height of the ripples, as a factor of their base height |
 | `waveAmplitude` | A number from 0 | 1 | The height of the long waves and of the wind's lift, as a factor of their base height. The fine ripples keep the strength that `ripple` gives them, so a small value gives a nearly flat surface that still ripples |
 | `softness` | A number above 0, in meters | 0.12 | The gap to the bed over which the water fades at a shore |
 | `colorAlongView` | A number from 0 to 1 | 0 | The share of the water's color at a low view that reads the whole way the view runs through the water, not its depth. A view from above keeps the depth. A wide sea takes a little, so a low view shows no sharp outline of the bed in the distance |
-| `reflectionEvery` | A frame count from 1 to 16 for each preset | 2 on Low and Medium, 1 on High and Ultra | The frames between two draws of the reflection. The frame-budget governor, where it runs, doubles it while frames take too long |
+| `reflectionEvery` | A frame count from 1 to 16 for each preset | 2 on Low and Medium, 1 on High and Ultra | The frames between two draws of the reflection. The frame-budget governor, where it runs, doubles it while frames take too long. It counts while the camera stands still: a moving camera draws the reflection in every frame |
 | `reflectionFollowsBudget` | `true` or `false` | `true` | Whether the frame-budget governor may raise `reflectionEvery`. Between draws the water shows the reflection of an older camera, so on a moving camera a raised count reads as a lag. `false` keeps the count |
 | `layers` | A 32-bit mask | The camera's layers | The layers that the reflection draws. Leave out what lies on or under the water |
 | `reflectionScale` | `1`, `0.5` or `0.25` | The quality preset's `reflectionScale`: 0.25 on Low, 0.5 on Medium and High, 1 on Ultra | The reflection's size as a share of the render size each way |
 | `mesh` | `{ step, across, cell, reach }` | 2, 16, 2 and 1.36 | The meters between two cross sections along a river, the sections across it, a lake's grid cell, and how far past a river's half width its mesh reaches as a factor |
 | `bed` | `'scene'` or `'shape'` | `'scene'` | Where the surface reads the depth of the bed: the copy of the scene's depth behind each pixel, or the depth that each shape describes |
 | `material` | The standard material values | None | The surface's material, such as its volume's tint. The surface works its own thickness and transmission out, so it takes no value for those |
-| `camera` | A `Camera` | None | The camera that the reflection follows. While it moves or turns, the reflection draws in every frame, so a moving view shows no mirror of an older one; a still camera keeps the cadence above. Without one, the cadence holds whatever the view does |
-| `wind` | A wind field's `texture`, `size` and `air` | None | The wind that lifts the surface's short waves and carries their crests. The surface reads it once for each vertex |
+| `camera` | A `Camera` | None | The camera that the reflection follows. While it moves or turns, the reflection draws in every frame, so a moving view shows no mirror of an older one; a still camera keeps the cadence above. While the canvas shows this camera and all of the water lies outside its view, the reflection does not draw. Without one, the cadence holds whatever the view does |
+| `wind` | A wind field's `texture`, `size`, `air` and `steadyAt` | None | The wind that lifts a long, low swell on the surface and shifts its crest. The surface works the air out once for each vertex. A field without `steadyAt` throws an error |
 | `windRipple` | A number from 0 | 0 | The slope that the wind raises in short crests of its own, at a feature of a few tenths of a meter. At 0 the surface's waves run with their clocks alone |
 | `rain` | A number from 0 to 1 | 0 | How hard rain falls on the surface. Each drop rings the surface where it lands. 0 draws no rings and costs nothing |
 
@@ -169,12 +171,38 @@ A mark takes a `reach` of its own, in meters, in place of the map's. So one wate
 around some of its stones than around others. A mark without one keeps the map's reach. A reach
 on the map or on a mark that is not a finite number above 0 stops the call.
 
+A mark also takes a `strength`, from 0 to 1, and 1 is the default. At 1 the flecks nearly cover the
+water at the mark's edge. A lower strength keeps only the strongest flecks, so clear water shows
+between them. Give the marks of a wake less strength the further they lie from the stone.
+
+A mark can also be `solid`, from 0 to 1. It turns the foam there into white water, as where a stream
+breaks over a step in its bed: strands that lie along the current, with gray blue troughs and torn
+edges, and clear water between them. Give the marks where the water breaks a high value and the marks
+downstream of them less, so the white water thins into flecks.
+
+Without `solid`, the foam follows the current. Where the water runs, the foam is white water. It is
+closed beside the stone and right behind it, and it opens into lace downstream. The slower the stream,
+the less foam it has: near a standstill only broken islands are left. Where the water stands, the foam
+lies in flecks. A value that you give holds in any water, so `solid: 0` keeps flecks in a fast stream.
+
+Within a few meters of the camera, solid foam shows its bubbles. Thick white patches stay near the
+place where the water breaks, and the bubbles stream through them with the current. Toward their
+edges the bubbles open into a lace of threads, and the threads break into short pieces over clear
+water. White water covers about the same share of the water at every distance. Foam piles up on the
+side of a stone that meets the current. The extra work runs only where solid foam lies close to the
+camera.
+
+You can also draw a map yourself or load one from a picture. The water reads the red channel of your
+texture and ignores the rest, so a gray picture works. To use solid foam in your own map, put its
+share in the green channel and set `solid: true` on the `FoamMap`. A share in the blue channel counts
+only where the water runs, so leave that channel at 0 if you do not want it.
+
 The foam reaches `trail × (1 + r / reach)` meters toward +x from a mark, so a mark with a shorter
 reach trails further in proportion to its radius.
 
 ## Wind on the surface
 
-Give `createWater` the field that [the wind add-on](wind.md)'s `createWind` makes, and the surface lifts a short wave under the air and carries its crest with the gust. The surface reads the field once for each vertex, and the field's own pass runs before the water draws.
+Give `createWater` the field that [the wind add-on](wind.md)'s `createWind` makes, and the surface lifts a long, low swell under the air and shifts its crest with the gust. The surface works out the [steady field](wind.md#what-the-field-is) once for each vertex. So the swell answers the wind, its swirl and its gusts, but no push and no wake, which only the grid holds.
 
 ```ts
 import { createWind } from '@null3d/wind';
@@ -190,7 +218,7 @@ return {
 };
 ```
 
-`createWater` takes a plain texture and its box, so the water package does not import the wind add-on. A page can connect any field that gives a texture with the same layout. A surface that names no field still declares the field's textures, which it never reads.
+`createWater` takes a plain texture and its box, so the water package does not import the wind add-on. A page can connect any field that gives a texture with the same layout and answers `steadyAt`, the steady air at a place. `surfaceHeight` and the view from under the water use that answer, so they follow the surface that the wind lifts. The shader reads `air` at half precision, so a field of your own should round its settings in the same way. A surface that names no field still declares the field's textures, which it never reads.
 
 `waveAmplitude` scales the lift that the wind gives the surface, along with the long waves. A slow stream can therefore keep a nearly flat surface, with fine ripples. Its wind field still moves the plants and the leaves around it.
 
@@ -232,7 +260,8 @@ While it is off, the surface skips the rings' work.
 
 ## The water object
 
-`createWater` returns an object. Call `update()` once in each frame, after the wind's `update()`.
+`createWater` returns an object. Call `update()` once in each frame, after the wind's `update()` and after the camera moves. A camera
+that jumps to the water later in the frame shows one picture with an old reflection.
 
 It follows the camera, so the reflection draws in every frame while the view moves or turns. It applies the lowest quality tier's reflection cadence, and passes the wind field's gusts to the surface. [The API reference](reference/water.md#water) lists every member.
 
@@ -240,8 +269,30 @@ It follows the camera, so the reflection draws in every frame while the view mov
 swimmer floats and drifts with the water under it. Where a river meets a lake, `currentAt` gives the
 current of the body that owns the point, and `surfaceHeight` follows the flat, mixed surface there.
 A frame's view that asks for both takes `sampleAt(place, out)`: `place` holds x, z and the time,
-and `out` takes the height and the current. The lists carry the fractions, so the call allocates
-nothing.
+and `out` takes the height and the current. An `out` of six numbers also takes the waves' height
+factor, and the height and the phase of the swell that the wind lifts. An `out` of seven ends with 1
+where a body covers the point, and 0 where none does. The lists carry the fractions, so the call
+allocates nothing.
+
+The height is exact at the mesh's vertices. Between two vertices the surface draws a flat triangle,
+which cuts across the short waves. So a buoy can stand a little above or below the drawn water. A
+finer `mesh` closes that gap, and a smaller `waveAmplitude` shrinks it in proportion:
+
+| Meters between vertices, `cell` or `step` | Usual gap at `waveAmplitude` 1 | 95% of places stay within |
+|---|---|---|
+| 2, the default | 15 mm | 43 mm |
+| 1 | 9 mm | 26 mm |
+| 0.5 | 3 mm | 9 mm |
+| 0.25 | 1 mm | 3 mm |
+
+Half the spacing makes four times the triangles, so give a fine mesh to a small body, or to one that
+the view comes close to. The table's river also gets more sections `across` it at each step.
+
+A camera half in the water needs a fine mesh too. On the default mesh it can see a wedge of dry bed
+between the drawn water and the waterline. A finer mesh makes the wedge thinner, by the table above.
+
+The object's `level`, `ripple`, `waveAmplitude` and `windLift` hold the numbers that the surface was made with. Code that
+moves many floating things gives them to its own form of the waves, in place of a call for each thing.
 
 ## The tint of the water
 
@@ -259,12 +310,29 @@ The water then reads as an opaque slab
 of its color, with no bed under it. The surface works out its own thickness and transmission, so
 those two values do not apply here.
 
+The bend of the view through the surface follows the depth too, but it levels off at about 0.3 m of
+water, and it ends at every waterline. A longer bend would land on stones and boats from far around,
+and draw their outlines a second time. The color still follows the whole depth. Close to a rock or a
+boat that stands out of the water, the bend shrinks, so the bed runs on up to it without a jump.
+
+With `bed: 'scene'`, the bend also follows the depth of the place that it shows, so a round stone
+under the water shows once. Each pixel of water then reads the picture's depth once more, and five
+times more beside a stone.
+
+Every pixel of water also reads the depth twice to find what stands out of the water nearby. Close to
+such a thing it reads six times more. Far water, whose bend is under a pixel, skips those reads.
+With `bed: 'shape'`, a pixel over a stone or a boat's hull reads the depth once more.
+
 ## The view from under the water
 
 `createUnderwater(ctx, camera, water, options)` adds an effect while the camera is near or under the
-water's surface, and removes it when the camera rises. The effect reads each pixel's line of sight
+water's surface, and removes it when the camera rises or leaves the water's outline. The effect reads each pixel's line of sight
 from the camera's near plane. A camera half under the water then splits the picture at the
 waterline.
+
+A lake's outline is its `shore`. The surface reaches a few meters past it, to meet the bank. Draw the
+shore where the water really ends: past it the camera counts as dry, also under the surface.
+
 It bends the light with the current's slow wobble, plays caustics over the bed, and swallows the
 light with distance into the water's own color.
 
@@ -274,6 +342,9 @@ The package's [underwater.ts](https://github.com/null3d-engine/null3d/blob/main/
 | --- | --- | --- | --- |
 | `density` | A number from 0 | 0.07 | How much of the light the water swallows for each meter along the view |
 | `color` | Three numbers from 0 to 1 | `[0.22, 0.42, 0.4]` | The water's own color, as a share of the air's color at the horizon |
+| `absorption` | Three numbers from 0 | `[1, 1, 1]` | How fast the water swallows red, green and blue, as factors of `density`. Real water swallows red first, so `[2, 0.8, 0.7]` turns far things blue green |
+| `mirror` | A number from 0 to 1 | 0 | How strongly the surface's underside mirrors the bed outside the window overhead. It suits a bed up to about 10 m under the surface |
+| `bedCaustics` | A number from 0 | 1 | The share of the caustics that the effect lays over the bed and the things under the surface. The surface itself takes none. Give 0 when the bed's own material draws them |
 | `ready` | A number, in meters | 0.6 | How near above the surface the camera comes before the effect is added |
 | `release` | A number, in meters | 1 | How far above the surface the camera goes before the effect is removed |
 
@@ -281,6 +352,19 @@ Call `update(air, caustics)` in each frame with the light of the air at the hori
 the caustics. The view reads the sketch's time from the context that made it, so the waterline
 follows the surface. The surface seen from below shows the world above through a window overhead,
 and turns the light back past that window's edge.
+
+With `mirror`, that turned-back light shows the bed and the stones. The effect finds them in the
+picture itself, so a thing outside the view has no mirror image. Past a side of the picture, the bed
+at that side stands in, blurred and half lost in the water's color.
+
+The mirror suits water that a camera can see across. The image of a thing fades between about 9 m
+and 20 m from the surface that mirrors it. The mirror also fades with distance from the camera, and
+past 40 m the water's color alone stands there. At the default `density`, water 30 m thick keeps
+about an eighth of the light, so the water itself hides that end. In much clearer water, or over a
+deeper bed, the surface far off reads as the plain color of the water.
+
+`createUnderwater` throws an error for a `mirror` outside 0 to 1. It also throws for a `bedCaustics`
+or an `absorption` below 0 or without a finite value.
 
 The camera under the water adds the effect, and sets the caustics on the bed:
 
@@ -313,7 +397,7 @@ flowchart LR
     spray --> fall
 ```
 
-`createWaterfall(ctx, options)` makes a waterfall that falls from a river's lip. Over its first meters it draws in to about a quarter of the lip's width, so a notch as wide as the lip shows rock beside it. It hangs close to the rock under the brink, and fades where it nears a wall or a ledge behind it. The package's [waterfall.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/waterfall.ts) makes it. [fall.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/fall.ts) draws the column.
+`createWaterfall(ctx, options)` makes a waterfall that falls from a river's lip. It turns over the lip as a curve of clear water. The curve stands up to 26 cm out from a square edge, whatever the width: about 5% of the width of a fall 5 m wide, and half the width of a fall 0.5 m wide. Over its first meters the water draws in by default to about a quarter of the lip's width, so a notch as wide as the lip shows rock beside it. The `narrow` option changes that. It hangs close to the rock under the brink, and fades where it nears a wall or a ledge behind it. The package's [waterfall.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/waterfall.ts) makes it. [fall.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/fall.ts) draws the column.
 
 The sheet's material moves each streak with the water from the sketch's time alone, so the fall costs the CPU nothing in a frame. Spray froths at the lip, and a plume of mist rises at its foot.
 
@@ -322,7 +406,7 @@ The sheet's material moves each streak with the water from the sketch's time alo
 
 The water rolls over the lip as a smooth glassy tongue and arcs out. It then drops almost straight, as falling water does while the air slows it.
 
-Below the tongue it turns white: a solid column of rough round ropes, with soft gray shade between them and clumps of froth that ride down with the water. Its outline tears into lobes and wisps, and its sides wander and break into separate ropes as it falls. Over its lower half it breaks up into clumps and dissolves into a broad mist, about four times its width, that draws over its foot, so it never lands and never ends in a line.
+Below the tongue it turns white: a solid column of rough round ropes, with soft gray shade between them and clumps of froth that ride down with the water. Broken sheets a hand or two wide run down the column, with a few finer strands between them, and the froth tears their edges. Its outline tears into lobes and wisps, and its sides wander and break into separate ropes as it falls. Over the last part of its drop it breaks up into clumps and dissolves into a broad mist, about four times its width, that draws over its foot, so it never lands and never ends in a line.
 
 A streak rides down at the water's own speed, and it stretches as the water speeds up. The fall is one closed column with an oval section. It is thin under the brink and deepens out from the cliff over its first few meters as it falls, so the fall has a solid body from the side as well as from the front. Its outline thins and tears wherever the view grazes it, so no side shows a clean edge. Small drops fly off the column.
 
@@ -363,25 +447,55 @@ export default defineSketch(async (ctx) => {
 });
 ```
 
-End the river's own surface at the lip. The sheet starts a meter upstream of it, on the river's
-surface, and fades in there. So the river and the fall meet without a seam.
+End the river's own surface at the lip. The river shows through the fall's first water, so its bed and
+its foam run on to the edge. Over about the last 30 cm the fall's own clear water thickens from nothing and
+takes over. So the river and the fall meet without a seam.
+
+### An uneven lip
+
+A lip is one straight line until you give it a form. Water over rock leaves from an edge with notches,
+so give a natural fall a `lipForm`. It is a list of points across the water, each with how far the
+lip stands out there. Give the same lip to the river and to the fall, and both follow one line:
+
+```ts
+const lip = {
+  lip: [0, 0],
+  direction: [1, 0],
+  // Meters across, from the water's left to its right, and meters out past the straight line.
+  lipForm: [[-2.8, 0], [-1.6, 0.05], [-1.4, -0.15], [-1, -0.12], [-0.9, 0.04], [1.1, 0], [1.3, -0.18], [2.8, 0]],
+} as const;
+const water = createWater(ctx, {
+  shapes: { kind: 'river', middle: [[-40, 0], [0, 0]], halfWidth: 2.8, speed: 1.4, lips: { end: lip } },
+});
+const fall = await createWaterfall(ctx, { ...lip, halfWidth: 2.8, speed: 1.4, drop: 18 });
+```
+
+The lip may point aside from the river's end, and the river then ends on the slanted line. A notch, or the
+slant over the river's width, must stay short of the river mesh's last `step`. Each point adds a vertex to the river's
+end and two columns to the fall, so a dozen or two are enough.
 
 | Option | Takes | Default | What it sets |
 | --- | --- | --- | --- |
 | `lip` | `[x, z]` in meters | Required | The middle of the lip, where the river's surface ends and the water falls |
 | `direction` | `[x, z]` | Required | The way the water runs over the lip. Its length does not matter |
+| `lipForm` | A list of `[across, out]` in meters, in order across | A straight line | How far the lip stands out at places across it, from the water's left to its right. A notch stands out by less than 0. See [an uneven lip](#an-uneven-lip) |
 | `halfWidth` | A number above 0, in meters | Required | Half the river's width at the lip |
 | `level` | A number, in meters | 0 | The height of the water's surface at the lip |
 | `speed` | A number above 0, in meters a second | 1.2 | The current at the lip. It sets how far the water leaps out from the lip's line: at 1.2 m/s the back of the column is 0.6 m out 2 m down and 1.3 m out 13 m down. A wall that leans out further meets the water, and the column fades near the rock. Give the speed at the lip itself |
-| `drop` | A number above 0, in meters | Required | How far the fall drops below the lip. The sheet thins into mist over the lower half of the drop |
+| `drop` | A number above 0, in meters | Required | How far the fall drops below the lip. A gathered stream thins into mist from about the middle of the drop, and a wide sheet over its last third |
 | `spread` | A number from 0 | 0.3 | How far each side of the sheet widens for each meter that the water falls, once it has fallen a few meters: while it still falls as a stream it spreads little, and lower down it opens into a veil. At 0.3 a creek 5 m wide that falls 13 m is about three quarters as wide as the creek halfway down, and half as wide again at its foot |
-| `apron` | A number above 0, in meters | 1 | How far up the river the fall's water starts, lying on the river's surface. It fades in at uneven distances and covers the river's square end, so the water runs into the fall with no straight edge at the lip. Give the reach of the broken water before the brink |
-| `fadeBelow` | A number, in meters | None | The world height of a cloud sea, a fog bank or a mist that the fall drops into. A cloud that draws before the fall does not hide it, so below this height the fall vanishes itself over 2.5 m, each clump at its own depth. The water breaks up and bursts into mist over the part of the drop above it |
+| `narrow` | A number from 0 to below 1 | 0.75 | The share of the lip's width that the water draws in over its first meters. At 0.75 the water leaves a wide lip like a funnel and falls as one narrow stream, with bare rock on both sides. At 0.4 it falls as a band a little over half as wide as the lip. At 0.1 it falls as a curtain almost as wide as the lip, and `spread` then widens it toward the foot |
+| `apron` | A number above 0, in meters | 0.4 | How far up the river the fall's sheet lies on the river's surface. Its clear water thickens from nothing at about 0.7 of that way to `clearColor` at the edge. A long apron hides the river's bed before the edge |
+| `fadeBelow` | A number, in meters | None | The world height of a cloud sea, a fog bank or a mist that the fall drops into. A cloud that draws before the fall does not hide it, so below this height the fall vanishes itself, each clump at its own depth. The water breaks up and bursts into mist over the part of the drop above it |
+| `fadeDepth` | A number above 0, in meters | 2.5 | How far below `fadeBelow` the last of the water vanishes. At 2.5 the fall ends in a short, torn hem at the cloud's top. At 6 a tall fall melts slowly into the mist that climbs round its foot; set `fadeBelow` higher then, so the water is gone where the cloud starts |
+| `clearColor` | Linear red, green and blue | `[0.05, 0.075, 0.068]` | The color of the clear water that bends over the edge, before it turns white. The default is a dark gray green. Give it the color of the river above, and the river runs over the edge with no line between the two |
+| `clearDepth` | A number above 0, in meters | 0.7 | How far down the water stays clear. At 0.7 it turns white soon after the edge. At 1.5 clear water runs well down the drop first. A fall with a low `narrow` parts into strands that turn white at heights of their own, from just under the edge to about twice this depth. A small value, such as 0.1, brings white water up to the edge |
+| `stones` | Up to 4 pairs of a place and a half width, in meters | none | The stones that stand on the edge and part the water. The place counts from the lip's middle to the water's right. Below each stone the fall has a notch between white threads of water. Each thread ends at a depth of its own, from a quarter of a stone width to two stone widths down, so the notch has a ragged foot. Close to the camera, loose drops fall through it. The option draws no stone: place your own at the same spots, sunk in the bed |
 | `spray` | A number from 0 to 3 | 1 | The spray and the mist, as a factor of the fall's own. At 0 the fall makes no particles, and neither `@null3d/particles` nor the engine's particle code loads |
 | `mist` | A number from 0 to 3 | 1 | The mist round the fall's foot and the plume that rises from it, as a factor of the fall's own, which `spray` scales too. At 0 the fall makes neither, for a scene whose own cloud draws the mist at the fall's foot: puffs lit apart from that cloud draw a gray patch over it |
 | `layers` | A 32-bit mask | Layer 0 | The layers that the sheet and the spray draw on |
 | `wind` | A wind field, such as `createWind`'s `field` | None | The air that carries the mist |
-| `material` | The standard material values | None | The sheet's material, such as the color of its white water |
+| `material` | The standard material values | None | The sheet's material, such as the color of its white water. Leave `forceSinglePass` off: in one draw the sheet's back and front take turns on top, and squares show |
 | `mesh` | `{ across, down }` | 24 and 40 | The sections round the column, and its rows from the lip to the foot |
 
 `createWaterfall` returns a promise of a waterfall object, since the particle code downloads on
@@ -447,7 +561,8 @@ export default defineSketch(async (ctx) => {
 | `segments` | A whole number above 0 | 256 | The mesh's segments each way. The cells grow with distance, so the camera keeps fine waves |
 | `foam` | A number above 0, in meters | 1.1 | The height at which foam breaks on a crest |
 | `softness` | A number above 0, in meters | 0.12 | The gap to the bed over which the water fades at a shore |
-| `reflectionEvery` | A frame count from 1 to 16 for each preset | 2 on Low and Medium, 1 on High and Ultra | The frames between two draws of the reflection |
+| `body` | `{ color, distance }` | None | The light that deep water scatters back: a linear color, and the depth in meters at which it hides about two thirds of the bed, above 0 and 12 by default |
+| `reflectionEvery` | A frame count from 1 to 16 for each preset | 2 on Low and Medium, 1 on High and Ultra | The frames between two draws of the reflection. It counts while the camera stands still: a moving camera draws the reflection in every frame |
 | `reflectionFollowsBudget` | `true` or `false` | `true` | Whether the frame-budget governor may raise `reflectionEvery`. Between draws the sea shows the reflection of an older camera, so on a moving camera a raised count reads as a lag. `false` keeps the count |
 | `layers` | A 32-bit mask | The camera's layers | The layers that the reflection draws |
 | `reflectionScale` | `1`, `0.5` or `0.25` | The quality preset's `reflectionScale`: 0.25 on Low, 0.5 on Medium and High, 1 on Ultra | The reflection's size as a share of the render size each way |
@@ -456,11 +571,47 @@ export default defineSketch(async (ctx) => {
 `OCEAN_BANDS` holds the default bands. Give a band of your own to change the sea: a wider tile
 holds longer waves, and a taller significant height lifts them further.
 
+### The color of deep water
+
+Clear water over a deep bed shows that bed, or the empty space where the scene has none. Real water
+scatters light back, so the deep has a color of its own. `body` gives the sea that color:
+
+```ts
+// sketch.ts
+const ocean = createOcean(ctx, {
+  camera,
+  body: { color: [0.03, 0.06, 0.105], distance: 8 },
+  material: { color: '#ffffff', attenuationColor: '#38b9e4', attenuationDistance: 12 },
+});
+```
+
+The two colors stay apart. The water scatters `body.color`, and the bed's light passes through the
+material's `color` and its attenuation. At each depth the sea shows a share of both, so a bay runs
+from sand through turquoise to blue with no gray between. The open sea needs no floor under it.
+
+Keep a little red in `body.color`. The default tone curve strengthens color, and a deep blue with
+almost no red falls outside what the screen can show. Its red then stops at black, and a line
+follows one depth around the bay. In the example, a red of 0.03 beside a blue of 0.105 has no line in
+daylight.
+
+Weaker light needs more red, and 0.044 keeps this color free of the line at dusk too. A longer
+`distance` also needs more: the bed's green and blue then reach deeper, where the red has gone.
+
+The sea bends the view of its bed by about 0.3 m of water at most, since a longer bend would draw a
+boat's outline a second time. Close to a boat or a rock the bend shrinks, as in a river. Its color
+still follows the whole depth.
+
+The sea's default `color` is dark and darkens the bed at every depth, so the example sets a white
+one. The scene's lights light the water's own color, so it darkens at night. From below, the surface
+leaves that color out and absorbs nothing. The sky and what stands above the sea show through, in
+the tint of the material's `color`, so the dark default darkens them too. The color and the distance hold for the life of the sea: to change them, destroy it and
+make another.
+
 ### The ocean object
 
 `createOcean` returns an object. Call `update()` once in each frame, after the camera moves. It moves the mesh about the camera, and follows it for the reflection's cadence, which draws in every frame while the view moves. [The API reference](reference/water.md#ocean) lists every member.
 
-`heightAt(x, z)` gives the sea's height at a world place, in meters, at the sketch time. It runs the bands' transforms on this thread, and transforms again only when the sketch time moves, so several reads in a frame share one. A boat or a camera floats by reading `heightAt`. A mesh that follows the camera keeps fine waves
+`heightAt(x, z)` gives the sea's height at a world place, in meters, at the sketch time. The sketch's thread transforms each band five times a second and blends between by the heights and their speeds. So a read in every frame costs little, and the height never jumps. It stays within one to two millimeters of the bands' exact sum. `update()` works out the next heights ahead, one band in a frame, while a page reads. A boat or a camera floats by reading `heightAt`. A mesh that follows the camera keeps fine waves
 near the eye and spends its vertices far away.
 
 ## Costs and limits
@@ -469,14 +620,32 @@ near the eye and spends its vertices far away.
   engine gives a depth-reading material room for its own maps; an engine that refuses them stops
   the call with E1217. The depth gives the water its depth behind each pixel, so a shore fades
   against the bank. With `bed: 'shape'`, the mesh carries each vertex's bed depth in its vertex
-  colors and the surface reads that instead, for a bed that the scene states rather than draws.
+  colors and the surface reads that instead, for a bed that the scene states rather than draws. A
+  stone that stands nearer than that bed still gives the water over it the color of its own depth.
+- **Tight bends.** A river may turn more tightly than its half width. On the inside of such a bend,
+  each row of the mesh ends where the next one would cross it, so the surface does not fold over its
+  own back. The rows of the rest of the bend cover the water there. Give a sharp hairpin more than one
+  point. A single corner of more than 90 degrees can still fold where the rows lie about half the
+  river's width apart, or further.
+- **Which depth to use.** Keep `'scene'` where the shape does not know its bed, such as a lake on a
+  terrain, or where piers, boats and fish stand in the water. Use `'shape'` where each shape
+  describes its bed, such as a stream with a `bed` function. It reads the picture's depth less often,
+  while `'scene'` turns water that hangs over an edge dark.
 - **The reflection.** The pass draws the scene a second time, with the rows in the package's [cadence.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/cadence.ts). It draws every other frame on Low and Medium, and every frame on High and Ultra, and every frame while the camera moves or turns. A moving view never shows a mirror of an older one, and the cadence returns when the view settles.
 - **The reflection's limits.** When frames take too long, the frame-budget governor, where it runs, doubles the wait, up to every 16th frame. While the lowest quality tier applies, a still camera draws the reflection every 16th frame whatever the preset and the governor give; leaving the tier gives the budget back.
+- **Things over the water.** A bridge or a branch that hangs over the water can leave a little of its color on the water just behind it. In rough water, it can also leave faint streaks far behind it, up to the far shore. Things that stand in the water leave no color just behind them.
 - **The reflection's cost in the overlay.** The stats overlay shows the cadence as `reflectionEvery`, the pass's GPU time and its share of a frame as the water row's budget, and its memory. The pass costs no pipeline of its own, and its texture goes with `destroy`.
 - **Levels of detail.** The river, lake and ocean meshes take `levels: false`, because the waves
   move their vertices in the shader. The engine plans no levels for them.
 - **Transmission.** The surface lets light through, so the engine copies the scene's colors in the
   frame that the water draws. The water draws both faces.
+- **See-through things over the water.** Water draws before the other blended objects, at the order
+  -0.5, so spray, petals and mist over it show wherever they are. An object with an order of -1 or
+  less draws before the water, which then paints over it.
+- **See-through things behind the water.** That copy holds the opaque scene only. Blended clouds, mist
+  and particles are missing from what shows through the water, and the water hides them. A river's
+  end that hangs over open air shows as a flat strip against the clouds. Let the bed reach out under
+  the last row of the river.
 - **Nothing before its first use.** A page that never creates water downloads none of the add-on.
 - **A waterfall.** It draws one blended mesh, a closed column of just over 2,000 triangles at the
   default detail. For a fall 2.5 m wide that drops 10 m, each of its particle systems holds a few

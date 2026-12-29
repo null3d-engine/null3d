@@ -129,7 +129,8 @@ The figures are in "Figures", from the cost page and the image test.
    sketch gives rays and the light will draw, the engine moves it to HDR color with FXAA, as
    bloom does, and the light draws there too. WebGL2's Medium rays draw only
    where the device's color is HDR already ([D-499](D-499-every-preset-on-every-path.md)).
-7. **The light is off while a light probe grid is set.** The grid is the engine's global
+7. **The light is off while a plain light probe grid is set.** The addendum on live grids says what
+   a grid with a live bounce does. The grid is the engine's global
    illumination ([D-179](D-179-technique-rulings.md) ruling 12). Its bake already holds one bounce,
    and the grid replaces the environment's diffuse light. This rule keeps the two from counting the
    same light twice.
@@ -224,6 +225,42 @@ metal floor and a red glowing panel on the back wall that the floor mirrors, wit
 no albedo from the panel or the floor. The bake's box stays neutral at 0.06 and 0.02 levels of
 red-minus-green on WebGPU and WebGL2, where the build before the term read 11.57 and 10.12 on the
 box; with the term it reads 0.11 and 0.06. The four-level match and the moved share hold.
+
+## Addendum: a grid with a live bounce keeps the light
+
+A light probe grid with a live bounce ([D-507](D-507-live-bounce-light.md)) keeps the screen's light
+on. A plain grid still turns it off, so its pictures do not change.
+
+The screen's light first takes the place of the grid's own bounce. That bounce comes from the
+directions where the surface sees no sky, and the grid knows their share. Only what the screen's
+light covers past that share takes the place of the sky.
+
+Three rules were measured against exact rays in four scenes of gray boxes: the foot of a wall on
+open ground, a lane 3 m wide, an eave and a crate at a wall. Each scene drew under an even sky, with
+a sun and without one, on WebGPU with eight rays and probes 2 m apart. The figures are the average
+error of the light within about 1 m of the corner.
+
+| Rule | Error | Error with ambient occlusion |
+| --- | --- | --- |
+| No light from the screen | 15.0% | 13.1% |
+| The screen's share leaves the bounce and the sky | 15.4% | 16.8% |
+| The screen's share leaves the bounce alone | 19.8% | 16.7% |
+| The hidden directions first, then the sky (chosen) | 12.8% | 10.9% |
+
+In the lowest 0.25 m of the open wall, with no sun and no ambient occlusion, the four rules lie 1%
+below, 24% below, 6% above and 2% above the exact light.
+
+The rule does not cure these errors, which come from the spacing of the grid's probes:
+
+- **The first 0.25 m of the ground at a wall** is 27% too bright under the sky alone, and 17% with
+  ambient occlusion.
+- **The wall under the eave's edge** is 27% too bright under the sky alone, and 23% with ambient
+  occlusion.
+- **The lane** is 20% off on average, and its ground up to 40% too dark in the sun.
+
+At the crate without ambient occlusion, the second rule is nearer the exact light than the chosen
+one: 8% against 17%. Its darkening hides a grid that is too bright there. With ambient occlusion the
+two are equal.
 
 ## Addendum: the denoise keeps to the surface's plane, bounds a bright texel and runs twice
 

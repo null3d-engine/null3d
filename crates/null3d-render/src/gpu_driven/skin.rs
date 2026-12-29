@@ -73,10 +73,9 @@ use super::ids;
 use crate::frame::{
     CellOffsets, MeshBuffers, RecordError, SceneSettings, UploadArena, grown_size, words_as_bytes,
 };
-use crate::materials::Shading;
 use crate::meshes::MeshStorage;
 use crate::morph::{MORPH_LOCATION, MorphTexture, morph_of};
-use crate::pipelines::{DrawKey, PipelineCache, built_by};
+use crate::pipelines::{BuildsAhead, Created, DrawKey, PipelineCache};
 use crate::skinning::{
     COLOR_LOCATION, JointTexture, SkinnedGate, SkinningMode, skin_of, skinned_format,
     skinned_in_vertex_shader,
@@ -228,10 +227,10 @@ pub(super) struct Skinning {
     table_made: u32,
     /// True when the bind groups must be made again before the next dispatch.
     groups_stale: bool,
-    /// Which of [`PIPELINES`] the GPU has.
-    pipelines_made: [bool; PIPELINES.len()],
-    /// The frame whose list created the pass's newest pipeline.
-    pipeline_frame: u32,
+    /// Each of [`PIPELINES`].
+    pipelines: [Created; PIPELINES.len()],
+    /// What the current frame may take for built.
+    builds: BuildsAhead,
     /// Whether the passes draw the skinned objects yet.
     gate: SkinnedGate,
     joints: JointTexture,
@@ -270,8 +269,8 @@ impl Skinning {
             table_entries: 0,
             table_made: 0,
             groups_stale: true,
-            pipelines_made: [false; PIPELINES.len()],
-            pipeline_frame: 0,
+            pipelines: [Created::default(); PIPELINES.len()],
+            builds: BuildsAhead::default(),
             gate: SkinnedGate::default(),
             joints: JointTexture::new(ids::JOINTS),
             morph: MorphTexture::new(ids::MORPHS, ids::MORPH_WEIGHTS),
@@ -419,11 +418,10 @@ impl Skinning {
         !self.gate.drawn() && self.object(slot).is_some()
     }
 
-    /// True when the GPU has each pipeline that the layout's segments skin with.
-    fn has_pipelines(&self) -> bool {
-        self.segments
-            .iter()
-            .all(|s| self.pipelines_made[s.pipeline()])
+    /// True when each pipeline that the layout's segments skin with is built.
+    fn pipelines_work(&self) -> bool {
+        (self.segments.iter())
+            .all(|s| self.pipelines[s.pipeline()].built(self.builds, self.pipelines_built))
     }
 
     /// Lets the passes draw the skinned objects once the pass's pipelines are built, where the
@@ -436,11 +434,11 @@ impl Skinning {
         pipelines_built: u32,
     ) -> bool {
         self.pipelines_built = pipelines_built;
+        self.builds = pipelines.builds_ahead();
         let skinned = self.active();
-        let pass_built = !self.dispatches()
-            || (self.has_pipelines() && built_by(self.pipeline_frame, pipelines_built));
+        let pass_built = !self.dispatches() || self.pipelines_work();
         self.gate.open_when_built(skinned, pipelines_built, || {
-            pass_built && pipelines.all_built(waiting, pipelines_built)
+            pass_built && pipelines.all_settled(waiting, pipelines_built)
         })
     }
 
@@ -589,8 +587,7 @@ impl Skinning {
             };
             let vertex_skins = || {
                 let material = settings.drawn_material(scene.materials()[slot]);
-                let shading = settings.materials().shading(material.wrapping_sub(1));
-                !shading.is_ok_and(Shading::is_full_shader)
+                !settings.materials().draws_whole_shader(material)
                     && settings
                         .pipeline_of(scene.meshes()[slot], material)
                         .is_none_or(|key| has_skin_builds(key.template))
@@ -692,15 +689,13 @@ impl Skinning {
         }
         let mut created = false;
         for (k, &(id, bits)) in PIPELINES.iter().enumerate() {
-            if self.pipelines_made[k] || !self.segments.iter().any(|s| s.pipeline() == k) {
+            if !self.segments.iter().any(|s| s.pipeline() == k)
+                || !self.pipelines[k].wanted(frame, self.builds, self.pipelines_built)
+            {
                 continue;
             }
             list.push(Op::CreateComputePipeline, &[id, template::SKIN, bits])?;
-            self.pipelines_made[k] = true;
             created = true;
-        }
-        if created {
-            self.pipeline_frame = frame;
         }
         Ok(created)
     }
@@ -874,8 +869,7 @@ impl Skinning {
         // frame that draws: a dispatch whose pipeline is still building writes nothing, and so
         // does a dispatch of a frame that loads only. A first frame that waits for every pipeline
         // counts them all as built, as the pipeline cache does.
-        let built = draws
-            && (self.pipelines_built == 0 || built_by(self.pipeline_frame, self.pipelines_built));
+        let built = draws && self.pipelines_work();
         let keeps = self.mode.skip_held_poses && self.gate.drawn() && built;
         self.skinned_vertices = 0;
         for ((object, &seen), held) in self.objects.iter().zip(&self.seen).zip(&mut self.held) {
@@ -997,7 +991,7 @@ impl Skinning {
         self.skinned_made = [0; MAX_SKINNED_BUFFERS as usize];
         self.table_made = 0;
         self.groups_stale = true;
-        self.pipelines_made = [false; PIPELINES.len()];
+        self.pipelines = [Created::default(); PIPELINES.len()];
         self.held.fill(None);
         self.gate.forget_gpu();
         self.joints.forget_gpu();

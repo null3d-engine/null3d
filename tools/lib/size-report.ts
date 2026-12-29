@@ -275,7 +275,7 @@ export interface EnginePart {
  * `drawing` names the part that holds the thread's frame loops. Each GPU path's renderers load once
  * the thread knows its path, with the code that both paths share beside them. The thread loads the
  * WebGL call timing, the texture generators of both paths, the reader of the GPU-culled draws'
- * counts and the joiner of custom effects on first use.
+ * counts and the joiners of custom effects and of soft sun shadows on first use.
  */
 function drawingParts(prefix: string, drawing: string): EnginePart[] {
 	const webgpu = `${prefix}-webgpu.js`;
@@ -304,6 +304,9 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
 			loadedBy: drawing,
 		},
 		{ name: `${prefix}-effect-joiner.js`, module: 'gpu/effect-joiner.ts', loadedBy: shared },
+		// The code that puts the soft edges of the sun's shadow into the shaders, for either path. It
+		// loads with the first light that casts shadows and has an angular size.
+		{ name: `${prefix}-sun-joiner.js`, module: 'gpu/sun-joiner.ts', loadedBy: webgpu },
 		// The digests of the drawn lists load with the renderer only for a page whose test switch
 		// asks for them.
 		{
@@ -502,6 +505,13 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		loadedBy: 'page-assets.js',
 		onFirstCall: true,
 	},
+	// The maker of a star map loads with the first map.
+	{
+		name: 'page-star-map.js',
+		module: 'scene/star-map.ts',
+		loadedBy: 'page-assets.js',
+		onFirstCall: true,
+	},
 	{ name: 'page-panorama.js', module: 'scene/panorama.ts', loadedBy: 'page-sketch-runner.js' },
 	{ name: 'page-sprites.js', module: 'scene/sprites.ts', loadedBy: 'page-sketch-runner.js' },
 	{ name: 'page-lines.js', module: 'scene/lines.ts', loadedBy: 'page-sketch-runner.js' },
@@ -682,6 +692,12 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{
 		name: 'sketch-worker-builtin-environments.js',
 		module: 'scene/builtin-environments.ts',
+		loadedBy: 'sketch-worker-assets.js',
+		onFirstCall: true,
+	},
+	{
+		name: 'sketch-worker-star-map.js',
+		module: 'scene/star-map.ts',
 		loadedBy: 'sketch-worker-assets.js',
 		onFirstCall: true,
 	},
@@ -1316,8 +1332,11 @@ export function checkStartFiles(
  * The Brotli figure is headroom: the work that closes the milestone's feature list does not stop
  * for a crossing while the trims run beside it. The calibration at a game's first run took WebGL2's
  * pipelined start, the largest, to 263,165 bytes, so the figure rose under the standing permission
- * and leaves 3,075 bytes of room (D-14). The figure is not a target, and the first trim that wins
- * bytes back takes them.
+ * and leaves 3,075 bytes of room (D-14). At the end of the Creek and Island work the owner ruled
+ * that the figure may rise by the growth measured against main's build: pipelined WebGPU, the
+ * largest start, measured 269,448 bytes, 12,912 more than main's 256,536, so 260 KB rose to 273 KB,
+ * which leaves 10,104 bytes of room (D-14). The figure is not a target, and the first trim that
+ * wins bytes back takes them.
  *
  * The frame figures behind `measure()` and the error-fix table load on their first use, which
  * keeps them out of the start. This trim still pays the line back:
@@ -1331,7 +1350,7 @@ export function checkStartFiles(
  * bytes, so 460 KB leaves about 1.6 KB of room for another machine's build. The owner's standing
  * ruling lets this figure rise without waiting (D-460).
  */
-export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 460 * 1024, brotli: 260 * 1024 };
+export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 460 * 1024, brotli: 273 * 1024 };
 
 /**
  * The budget for each part that loads after the start. The Brotli figure is the cap of every file

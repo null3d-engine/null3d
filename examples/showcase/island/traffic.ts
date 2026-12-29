@@ -57,6 +57,7 @@ import { HOUSE_KINDS } from './kit';
 import {
 	CHURCH_AT,
 	doorOf,
+	drawnGround,
 	fillSpots,
 	groundHeight,
 	LOTS,
@@ -95,6 +96,9 @@ export interface Pose {
 	y: number;
 	z: number;
 	yaw: number;
+	/** The turns that lay a standing car on sloping ground, in radians. */
+	pitch?: number;
+	roll?: number;
 }
 
 /** A leg of a script: a walk between two distances, or a wait at one. */
@@ -186,6 +190,9 @@ export interface ParkedCar {
 	readonly y: number;
 	readonly z: number;
 	readonly yaw: number;
+	/** The turns about the car's own axle line and its length that lay its wheels on the ground, in radians. */
+	readonly pitch: number;
+	readonly roll: number;
 }
 
 /** What moves, where, and how it is scripted. */
@@ -231,6 +238,8 @@ export interface WheelSpin {
 	readonly radius: number;
 	/** True for a front wheel, which steers into the curve. */
 	readonly front?: boolean;
+	/** The middle of the wheel in the model's meters, which it turns about. */
+	readonly axle: readonly [number, number, number];
 }
 
 /** One drawable part of a car, a bus or a person. */
@@ -254,6 +263,8 @@ export interface TrafficPart {
 	readonly tint?: TintRole;
 	/** How the part turns, when it is a wheel. */
 	readonly wheel?: WheelSpin;
+	/** True for a patch that lies on the ground, which casts no shadow and takes none. */
+	readonly flat?: boolean;
 }
 
 /** A mesh node of a skinned walker, and the colour that its clothing takes. */
@@ -288,6 +299,8 @@ export interface PersonModel {
 export interface TrafficModels {
 	readonly car: readonly TrafficPart[];
 	readonly bus: readonly TrafficPart[];
+	/** A car under a cloth, which stands where a visitor passes a parked car closely. */
+	readonly covered?: readonly TrafficPart[];
 	/** The people's models, which the people's indices cycle through. */
 	readonly people: readonly PersonModel[];
 }
@@ -314,6 +327,9 @@ export interface Traffic {
 
 /** The seed of the default plan. */
 export const TRAFFIC_SEED = 20261122;
+
+/** The nearest and farthest that the car under the cloth stands from a watched place, in meters. */
+const COVERED_REACH = [9, 40] as const;
 
 /** The default numbers of cars, parked cars and people. */
 const DEFAULT_CARS = 9;
@@ -377,7 +393,7 @@ const HEADING_SPAN = 1.2;
 export const CAR_HALF_LENGTH = 2.1;
 export const CAR_HALF_WIDTH = 0.9;
 export const BUS_HALF_LENGTH = 4.3;
-export const BUS_HALF_WIDTH = 1.2;
+export const BUS_HALF_WIDTH = 1.24;
 /** The least gap that a follower keeps between its body and another vehicle's body, in meters. */
 const VEHICLE_GAP = 0.5;
 /**
@@ -443,7 +459,7 @@ const MOVING_CAR_COLOURS = [
 	'#d9d3c4',
 ] as const;
 /** The palette of the cars at the kerb, which shares no color with the moving ones. */
-const PARKED_CAR_COLOURS = ['#9aa3a8', '#7d9995', '#8899ab', '#cfc6b1'] as const;
+const PARKED_CAR_COLOURS = ['#cfc6b1', '#5f8f80', '#8899ab', '#9aa3a8'] as const;
 /** The bus's hull and its band. */
 const BUS_PAINT = '#2f5d85';
 const BUS_BAND = '#e8e0cc';
@@ -2305,17 +2321,30 @@ function lotsOn(road: Road, low: number, high: number): Lot[] {
 	return entries.map((entry) => entry.lot);
 }
 
-/** A car that stands at a road's edge, beside a place on the road. */
+/** Half the way between a car's wheels, across it and along it, in meters. */
+const WHEEL_ACROSS = 0.72;
+const WHEEL_ALONG = 1.25;
+
+/** A car that stands at a road's edge, beside a place on the road, with its wheels on the ground. */
 function parkedBeside(road: Road, at: number, side: number): ParkedCar {
 	const cumulative = arcsOf(road);
 	const point = pointAt(road, cumulative, at);
 	const [tx, tz] = tangentAt(road, cumulative, at);
 	const offset = road.half + PARKED_KERB;
+	const [x, z] = [point.x + tz * side * offset, point.z - tx * side * offset];
+	const wheel = (across: number, along: number) =>
+		drawnGround(
+			x + tz * across * WHEEL_ACROSS + tx * along * WHEEL_ALONG,
+			z - tx * across * WHEEL_ACROSS + tz * along * WHEEL_ALONG,
+		);
+	const [a, b, c, d] = [wheel(-1, 1), wheel(1, 1), wheel(-1, -1), wheel(1, -1)];
 	return {
-		x: point.x + tz * side * offset,
-		y: point.y + ROAD_SURFACE,
-		z: point.z - tx * side * offset,
+		x,
+		y: (a + b + c + d) / 4,
+		z,
 		yaw: Math.atan2(tx, tz),
+		pitch: Math.atan2(c + d - a - b, 4 * WHEEL_ALONG),
+		roll: Math.atan2(b + d - a - c, 4 * WHEEL_ACROSS),
 	};
 }
 
@@ -3048,11 +3077,17 @@ const ROW_TURN = quat.create();
 const ROW_LOCAL = quat.create();
 const ROW_SPIN = quat.create();
 const ROW_STEER = quat.create();
-const ROW_WHEEL = quat.create();
 const ROW_ROLL = quat.create();
 const ROW_OFFSET = vec3.create();
 /** The axis of a model's roll, which is its own forward axis. */
 const FORWARD = [0, 0, 1] as const;
+
+/** How a wheel has turned in its vehicle's frame: rolled about its axle, and steered when in front. */
+function wheelTurn(wheel: WheelSpin, drive: Drive): typeof ROW_SPIN {
+	quat.setAxisAngle(ROW_SPIN, AXLE, drive.distance / wheel.radius);
+	if (!wheel.front) return ROW_SPIN;
+	return quat.multiply(ROW_SPIN, quat.setAxisAngle(ROW_STEER, UP, drive.steer), ROW_SPIN);
+}
 
 /**
  * Puts one mover's transform into every part of its model. A part keeps its own place in the file,
@@ -3087,11 +3122,21 @@ function writeRow(
 			quat.setAxisAngle(ROW_ROLL, FORWARD, stride.roll);
 			quat.multiply(turn, turn, ROW_ROLL);
 		}
+		if (pose.pitch) quat.multiply(turn, turn, quat.setAxisAngle(ROW_ROLL, AXLE, pose.pitch));
+		if (pose.roll) quat.multiply(turn, turn, quat.setAxisAngle(ROW_ROLL, FORWARD, pose.roll));
 		let x = pose.x + surgeX;
 		let y = pose.y + (part.lift ?? 0) + rise;
 		let z = pose.z + surgeZ;
-		if (part.position) {
-			vec3.transformQuat(ROW_OFFSET, part.position, turn);
+		const place = part.position && vec3.copy(ROW_OFFSET, part.position);
+		const spin = part.wheel && drive && wheelTurn(part.wheel, drive);
+		if (place) {
+			if (part.wheel && spin) {
+				// A quantized wheel's origin is a corner of its box, so the origin circles the axle.
+				vec3.sub(place, place, part.wheel.axle);
+				vec3.transformQuat(place, place, spin);
+				vec3.add(place, place, part.wheel.axle);
+			}
+			vec3.transformQuat(place, place, turn);
 			x += ROW_OFFSET[0] as number;
 			y += ROW_OFFSET[1] as number;
 			z += ROW_OFFSET[2] as number;
@@ -3104,17 +3149,8 @@ function writeRow(
 		positions[row * 3] = x;
 		positions[row * 3 + 1] = y;
 		positions[row * 3 + 2] = z;
+		if (spin) quat.multiply(turn, turn, spin);
 		const q = part.rotation ? quat.multiply(ROW_LOCAL, turn, part.rotation) : turn;
-		if (part.wheel && drive) {
-			quat.setAxisAngle(ROW_SPIN, AXLE, drive.distance / part.wheel.radius);
-			if (part.wheel.front) {
-				quat.setAxisAngle(ROW_STEER, UP, drive.steer);
-				quat.multiply(ROW_WHEEL, ROW_STEER, ROW_SPIN);
-				quat.multiply(q, q, ROW_WHEEL);
-			} else {
-				quat.multiply(q, q, ROW_SPIN);
-			}
-		}
 		rotations[row * 4] = q[0] as number;
 		rotations[row * 4 + 1] = q[1] as number;
 		rotations[row * 4 + 2] = q[2] as number;
@@ -3170,9 +3206,9 @@ function bindParts(
 		batch: ctx.scene.createInstances(part.mesh, count, {
 			material: part.material,
 			...(dynamic && { dynamic: true }),
-			castShadows: true,
-			receiveShadows: true,
-			...(part.tint !== undefined && { colors: true }),
+			castShadows: !part.flat,
+			receiveShadows: !part.flat,
+			colors: true,
 		}),
 		part,
 	}));
@@ -3315,20 +3351,45 @@ export function createTraffic(
 		writeVehicleColours(mover.parts, mover.row, BUS_PAINT_RGBA, BUS_BAND_RGBA);
 	});
 
-	const parkedParts =
-		plan.parked.length === 0 ? [] : bindParts(ctx, models.car, plan.parked.length, false);
+	const watched = options.watch ?? [];
+	// The nearest parked car that stands a little away from the route's places wears the cloth, so a
+	// view holds its whole shape. The cars right beside the route show their paint and glass.
+	const clothed =
+		models.covered &&
+		plan.parked
+			.map((car) => ({
+				car,
+				away: Math.min(...watched.map((at) => Math.hypot(at[0] - car.x, at[2] - car.z))),
+			}))
+			.filter(({ away }) => away > COVERED_REACH[0] && away < COVERED_REACH[1])
+			.sort((p, q) => p.away - q.away)[0]?.car;
+	const isCovered = (car: ParkedCar): boolean => car === clothed;
+	const covered = plan.parked.filter(isCovered);
+	const parked = plan.parked.filter((car) => !isCovered(car));
+	const parkedParts = parked.length === 0 ? [] : bindParts(ctx, models.car, parked.length, false);
+	const coveredParts =
+		covered.length === 0 ? [] : bindParts(ctx, models.covered ?? [], covered.length, false);
 	collect(parkedParts);
+	collect(coveredParts);
 	const parkedPose: Pose = { x: 0, y: 0, z: 0, yaw: 0 };
-	plan.parked.forEach((car, row) => {
+	const lay = (parts: readonly BoundPart[], car: ParkedCar, row: number): void => {
 		parkedPose.x = car.x;
 		parkedPose.y = car.y;
 		parkedPose.z = car.z;
 		parkedPose.yaw = car.yaw;
-		writeRow(parkedParts, row, parkedPose, 1);
+		parkedPose.pitch = car.pitch;
+		parkedPose.roll = car.roll;
+		writeRow(parts, row, parkedPose, 1);
+	};
+	covered.forEach((car, row) => {
+		lay(coveredParts, car, row);
+	});
+	parked.forEach((car, row) => {
+		lay(parkedParts, car, row);
 		const paint = PARKED_CAR_PAINT[row % PARKED_CAR_PAINT.length] as Rgba;
 		writeVehicleColours(parkedParts, row, paint, paint);
 	});
-	for (const { batch } of parkedParts) batch.markDirty();
+	for (const { batch } of [...parkedParts, ...coveredParts]) batch.markDirty();
 
 	// The far people: one group of batches for each model kind, over the people left as proxies.
 	const proxies: BoundMover<PersonActor>[] = [];
@@ -3466,7 +3527,8 @@ export function createTraffic(
 	const carParts = carMovers[0]?.parts.length ?? 0;
 	const busParts = busMovers[0]?.parts.length ?? 0;
 	const rowCount =
-		plan.parked.length * parkedParts.length +
+		parked.length * parkedParts.length +
+		covered.length * coveredParts.length +
 		cars.length * carParts +
 		buses.length * busParts +
 		proxyRows;

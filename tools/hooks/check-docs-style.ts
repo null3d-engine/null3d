@@ -40,6 +40,9 @@ export function audienceOf(path: string): DocsAudience {
 	return CONTRIBUTOR_FILES.has(path) || isGuide(path) ? 'contributors' : 'users';
 }
 
+/** The one file that is a plan by the owner's order, so its status may say so (hard rule 48). */
+const PLAN_FILE = '.dev/native-port.md';
+
 /** A decision record, which holds no placeholder for text still to come. */
 export function isDecisionRecord(path: string): boolean {
 	return /^\.dev\/decisions\/D-[^/]+\.md$/.test(path);
@@ -132,7 +135,9 @@ function main(): void {
 			continue; // deleted in this commit
 		}
 		const findings = checkDocsStyle(content, audienceOf(file)).filter(
-			(f) => f.rule !== 'dated_history' || !keepsDates(file),
+			(f) =>
+				(f.rule !== 'dated_history' || !keepsDates(file)) &&
+				(f.rule !== 'task_status' || file !== PLAN_FILE),
 		);
 		if (isDecisionRecord(file)) findings.push(...recordPlaceholders(content));
 		if (findings.length > 0) results.push({ file, findings });

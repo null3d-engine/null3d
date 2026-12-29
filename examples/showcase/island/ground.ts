@@ -55,7 +55,7 @@ export const FOUNTAIN_WATER = {
 	x: SQUARE.x,
 	z: SQUARE.z,
 	basin: 3.7,
-	basinAbove: 0.95,
+	basinAbove: 0.86,
 	bowl: 1.35,
 	bowlAbove: 2.9,
 } as const;
@@ -152,10 +152,15 @@ export const MOST_OFF_GROUND = 1;
 /** The steepest grade of a drive, from the road to the door. */
 export const STEEPEST_DRIVE = 0.13;
 
-/** The least and most that a retaining wall holds, in meters, and how far past a road's edge it stands. */
+/**
+ * The least and most that a retaining wall holds, in meters, and how far past a road's edge it stands.
+ * The ground behind it starts to rise a cell's width farther out. So the slope that spans the step
+ * lies behind the wall, and the soil before the wall stays level.
+ */
 export const WALL_LEAST = 1.5;
 export const MOST_WALL = 4;
-export const WALL_EDGE = 3.2;
+export const WALL_EDGE = 2.4;
+const WALL_RISE = 4.6;
 /** The run over which a ground face is read, and the most height that a plot's pad may stand in one, in meters. */
 const FACE_RUN = 4;
 const MOST_FACE = 13;
@@ -240,6 +245,58 @@ export function read(grid: Float32Array, x: number, z: number): number {
 /** How far a point lies from the nearest road's edge, in meters, past the lookup's reach if far. */
 export function roadEdge(x: number, z: number): number {
 	return read(edgeGrid, x, z);
+}
+
+/** The paths that people have worn over the banks beside the church, from the lanes to the square. */
+export const FOOTPATHS = [
+	[
+		[-121, 192],
+		[-115.5, 193.2],
+		[-110.5, 195.5],
+		[-108.6, 199],
+		[-107.2, 203],
+	],
+	[
+		[-55.5, 208.4],
+		[-61, 207.6],
+		[-67.5, 208.6],
+	],
+	[
+		[-78, 176],
+		[-77, 184],
+		[-77.8, 194],
+		[-76.4, 203],
+	],
+] as const;
+/** The half width of a path's bare middle, and how far out the grass thins, in meters. */
+const PATH_HALF = 0.4;
+const PATH_FRINGE = 0.75;
+/** The distance from the church within which every path lies, in meters. */
+const PATHS_WITHIN = 48;
+
+/** How worn the ground is underfoot, from 1 in a footpath's middle to 0 off it. */
+export function footpath(x: number, z: number): number {
+	let near = Number.POSITIVE_INFINITY;
+	if (hypot(x - CHURCH_AT.x, z - CHURCH_AT.z) > PATHS_WITHIN) return 0;
+	for (const path of FOOTPATHS)
+		for (let k = 0; k + 1 < path.length; k++) {
+			const [ax, az] = path[k] as readonly [number, number];
+			const [bx, bz] = path[k + 1] as readonly [number, number];
+			const [dx, dz] = [bx - ax, bz - az];
+			const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+			near = Math.min(near, hypot(x - ax - dx * t, z - az - dz * t));
+		}
+	return 1 - smoothstep(near, PATH_HALF, PATH_HALF + PATH_FRINGE);
+}
+
+/** Whether a point lies under the church, with a margin for its plinth. */
+export function underChurch(x: number, z: number): boolean {
+	const [dx, dz] = [Math.abs(x - CHURCH_AT.x), z - CHURCH_AT.z];
+	return (
+		(dx < 11 && dz > -20 && dz < 17) ||
+		(dx < 15 && dz > -7 && dz < 4) ||
+		(dx < 13.6 && dz > 5 && dz < 12)
+	);
 }
 
 /** Whether a point lies in the town's middle: on the square or under the church. */
@@ -554,13 +611,14 @@ export function bake(lots: readonly Lot[], stairs: readonly (readonly Tread[])[]
 				// Where a road lies in a cut, a stone wall takes the first of it, and the ground behind stands level with the wall's top.
 				const cut = h - road;
 				const wall = near < 0.5 && cut >= WALL_LEAST ? Math.min(cut, MOST_WALL) : 0;
-				const y = road + wall * smoothstep(edge, WALL_EDGE, WALL_EDGE + 0.6);
+				const y = road + wall * smoothstep(edge, WALL_RISE, WALL_RISE + 0.6);
+				const shoulder = wall > 0 ? Math.max(SHOULDER, WALL_RISE) : SHOULDER;
 				const verge = Math.min(MOST_BANK, Math.max(2.5, Math.abs(h - y)));
 				// A plot keeps its own level past the road's shoulder.
 				const w =
-					(1 - smoothstep(edge, SHOULDER, SHOULDER + verge)) * (edge <= SHOULDER ? 1 : 1 - near);
+					(1 - smoothstep(edge, shoulder, shoulder + verge)) * (edge <= shoulder ? 1 : 1 - near);
 				h += (y - h) * w;
-				if (edge <= SHOULDER) pinned[at] = 2;
+				if (edge <= shoulder) pinned[at] = 2;
 			}
 			// A piazza is one level: inside the square's terrace, and clear of the houses that stand
 			// on it, the flags hold the square's level rather than an average of the plots around them.

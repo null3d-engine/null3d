@@ -116,6 +116,16 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: [1, 3, 5],
 	},
+	// The taps of the disc that blends the soft shadow edges of a directional light with an angular
+	// size. The radius that the taps fill grows with their count, and a wider edge reads a coarser
+	// cascade, so fewer taps keep an edge's width and lose its detail. 0 keeps the fixed filter of
+	// `shadowFilter` at any angular size, as phones on Low draw. The taps live in a uniform block, so
+	// a change makes no GPU object (D-508).
+	softShadowSamples: {
+		presets: [0, 16, 24, 32],
+		changes: 'live',
+		values: [0, 16, 24, 32],
+	},
 	// The frames between two draws of each far shadow cascade. The nearest cascade draws in every
 	// frame, and a far cascade keeps its layer of the shadow map in between.
 	farCascadeInterval: {
@@ -123,10 +133,10 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: { min: 1, max: 8, whole: true, heavierBelow: true },
 	},
-	// Whether a far cascade draws in every frame while a moving caster touches it. Every preset
-	// turns it on: a far cascade that keeps its turns leaves each moving shadow behind its caster
-	// until the next turn, and a camera high above a town sees nothing nearer than the far
-	// cascades. D-16 gives the figures.
+	// Whether a far cascade draws out of turn once a caster in it may have moved by a texel.
+	// Every preset turns it on: a far cascade that keeps its turns leaves each moving shadow behind
+	// its caster until the next turn, and a camera high above a town sees nothing nearer than the
+	// far cascades. D-528 gives the rule and the figures.
 	followMovingCasters: {
 		presets: [true, true, true, true],
 		changes: 'live',
@@ -189,6 +199,15 @@ export const QUALITY_SETTINGS = {
 		presets: [0, 22, 43, 71],
 		changes: 'live',
 		values: [0, 16, 22, 43, 71],
+	},
+	// The taps of motion blur's gather at the render size, half of them on each side of the pixel
+	// along its streak. More taps draw a long streak more smoothly. 0 draws no motion blur even when
+	// the sketch turns it on. The count lives in a uniform block, so a change makes no GPU object; a
+	// change to or from 0 adds or removes motion blur's passes (D-502).
+	motionBlurSamples: {
+		presets: [6, 10, 16, 24],
+		changes: 'live',
+		values: [0, 6, 10, 16, 24],
 	},
 	// The taps of each step of the subsurface blur, which spreads skin's light under its surface:
 	// across, then down, each over a line of taps around the pixel. High and Ultra blur; Low and
@@ -510,8 +529,9 @@ export interface QualitySettings {
 	textureMemoryMiB: number;
 	/**
 	 * The texel bytes that one frame may upload, so that loading many textures does not make one
-	 * frame slow. A larger texture goes up in bands of rows over several frames. It takes a whole
-	 * number from 65,536 (64 KiB) to 67,108,864 (64 MiB), and changes during play.
+	 * frame slow. A larger texture goes up in bands of rows over several frames. Until the scene
+	 * first settles, a slow frame may upload more, unless the sketch sets this itself. It takes a
+	 * whole number from 65,536 (64 KiB) to 67,108,864 (64 MiB), and changes during play.
 	 */
 	uploadBytesPerFrame: number;
 	/**
@@ -521,19 +541,27 @@ export interface QualitySettings {
 	 */
 	shadowFilter: 1 | 3 | 5;
 	/**
+	 * The samples that blend each soft shadow edge of a directional light with an `angularSize`: 0,
+	 * 16, 24 or 32. More samples keep more detail in a wide edge and cost more in the pixels near
+	 * edges. 0 draws every edge with the fixed square of `shadowFilter`. It changes nothing for
+	 * a light with no angular size. It changes during play.
+	 */
+	softShadowSamples: 0 | 16 | 24 | 32;
+	/**
 	 * How often each far shadow cascade draws: once in this many frames, a whole number from 1 to
-	 * 8. The nearest cascade draws in every frame, and the far ones take turns. A far cascade that a
-	 * dynamic object touches draws in every frame, so moving shadows follow their casters. A higher
-	 * value costs less where far cascades hold still casters alone. It changes during play.
+	 * 8. The nearest cascade draws in every frame, and the far ones take turns. A far cascade
+	 * draws before its turn once a caster in it may have moved by a texel of its map, so moving
+	 * shadows follow their casters. A higher value costs less where far cascades hold still casters
+	 * alone. It changes during play.
 	 */
 	farCascadeInterval: number;
 	/**
-	 * True when a far shadow cascade draws in every frame while a dynamic object that casts shadows
-	 * touches it, so moving shadows stay under their casters. False keeps each far cascade to its
-	 * turns of `farCascadeInterval` frames: a moving shadow in a far cascade then trails its
-	 * caster by up to that many frames less one, and the frames draw fewer shadow passes. The
-	 * governor then leaves `farCascadeInterval` as set, so the trail never grows. Every preset turns
-	 * it on. It changes during play.
+	 * True when a far shadow cascade draws before its turn once a caster in it may have moved by a
+	 * texel of its map since it last drew, so moving shadows stay under their casters. False keeps
+	 * each far cascade to its turns of `farCascadeInterval` frames: a moving shadow in a far
+	 * cascade then trails its caster by up to that many frames less one, and the frames draw fewer
+	 * shadow passes. The governor then leaves `farCascadeInterval` as set, so the trail never
+	 * grows. Every preset turns it on. It changes during play.
 	 */
 	followMovingCasters: boolean;
 	/**
@@ -561,8 +589,8 @@ export interface QualitySettings {
 	/**
 	 * The texels on the short side of the largest level of bloom's chain: 64, 128, 256 or 512. A
 	 * smaller value costs less and keeps the glow's size, with a softer core. The base never takes
-	 * more than half the canvas's short side. It changes during play, which makes bloom's targets
-	 * again.
+	 * more than half the drawn image's short side. It changes during play, which makes bloom's
+	 * targets again.
 	 */
 	bloomSize: 64 | 128 | 256 | 512;
 	/**
@@ -592,6 +620,12 @@ export interface QualitySettings {
 	 * changes during play.
 	 */
 	dofSamples: 0 | 16 | 22 | 43 | 71;
+	/**
+	 * The taps of motion blur's gather: 6, 10, 16 or 24, or 0, which draws no motion blur even when
+	 * `post.set` turns it on. More taps draw a long streak more smoothly and cost more. It changes
+	 * during play.
+	 */
+	motionBlurSamples: 0 | 6 | 10 | 16 | 24;
 	/**
 	 * The taps of each step of the subsurface blur, which spreads the light under the surface of
 	 * materials with a `subsurfaceRadius`, such as skin: 11, 17 or 25, or 0, which draws no blur.

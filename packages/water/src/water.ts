@@ -17,12 +17,23 @@ import {
 	type Texture,
 	type Textures,
 } from '@null3d/engine';
+import { absorption } from './absorption';
 import { cadenceRow, REFLECT_EVERY_MAX, REFLECT_MS, reflectionCadence } from './cadence';
+import { BOX, boxesInView } from './in-view';
 import { type Junctions, junctions } from './junction';
 import { startWaterMath, waterMath } from './math-wasm';
 import { bodyMesh, type MeshDetail } from './mesh';
 import { type SampledBody, type WaterBody, type WaterShape, waterBody } from './shape';
 import waterShader from './water.wgsl';
+
+/**
+ * The place of every water among the blended objects: before those that set no order of their own.
+ * The surface paints over all that drew before it, since it shows the opaque scene alone through
+ * itself, so what lies over it has to draw after it. What lies behind it then fails the depth test.
+ * Several waters sort among themselves, far to near. The place lies between two whole numbers, so
+ * an object that a page gives a whole number other than zero keeps its side of the water.
+ */
+export const WATER_ORDER = -0.5;
 
 /** The add-on's names, claimed once as the sketch's module loads. */
 export const NAMESPACE = declareAddonNamespace({
@@ -37,6 +48,9 @@ const RIPPLE = 1;
 const WAVE_AMPLITUDE = 1;
 /** The meters of the gap to the bed over which the water fades to nothing at a shore. */
 const SOFTNESS = 0.12;
+
+/** The height, in meters, by which the waves of a storm may lift or sink the surface at base height. */
+const WAVE_ROOM = 1.5;
 
 /** The long waves that move the water's vertices: each one's direction, wave number and speed. */
 export const LONG_WAVES = [
@@ -67,6 +81,13 @@ export interface WaterWind {
 		readonly sent: readonly number[];
 		readonly surge: readonly number[];
 	};
+	/**
+	 * Writes the steady air at a ground place into `out`, as x and z in meters a second. `place`
+	 * holds x, z and the sketch time. The surface's shader works out the same air from `air`, which it
+	 * reads at half precision, so a field that rounds its settings in the same way keeps the height
+	 * that the page reads on the drawn surface.
+	 */
+	steadyAt(place: ArrayLike<number>, out: { [index: number]: number }): void;
 }
 
 /**
@@ -80,6 +101,13 @@ export interface FoamMap {
 	 * from 1 at the thing's edge to 0 a little way off.
 	 */
 	texture: Texture;
+	/**
+	 * Whether the map says how far the foam turns into white water, from 0 to 1: its green channel
+	 * for any water, and its blue channel only for water that a current moves. Without it the water
+	 * reads only the red channel, so a gray picture works as a map. `foamMap` sets it unless every
+	 * obstacle has a `solid` share of 0.
+	 */
+	solid?: boolean;
 	/** The world point that the map's first texel covers, as [x, z] in meters. */
 	origin: readonly [x: number, z: number];
 	/** The world size that the map covers, as [x, z] in meters. */
@@ -122,6 +150,12 @@ export interface WaterOptions {
 	 * where it thins at a shore.
 	 */
 	readonly foam?: FoamMap;
+	/**
+	 * How much of the water a full fleck of foam or white water covers, from 0 to 1. It is 1 by
+	 * default, which draws both thick. A lower value draws the thin foam of a calm stream: the bed
+	 * shows through it, and close up it breaks into lace.
+	 */
+	readonly foamOpacity?: number;
 	/** The water's ripples, as a factor of their base height, from 0. It is 1 by default. */
 	readonly ripple?: number;
 	/**
@@ -148,7 +182,8 @@ export interface WaterOptions {
 	/**
 	 * The frames between two draws of the reflection at each preset, which replaces the add-on's
 	 * own cadence for the presets that it names. The frame-budget governor may still double it while
-	 * frames take too long. It is 2 on Low and Medium and 1 on High and Ultra.
+	 * frames take too long. It is 2 on Low and Medium and 1 on High and Ultra. It counts while the
+	 * `camera` stands still: a moving one draws the reflection in every frame.
 	 */
 	readonly reflectionEvery?: Partial<Record<QualityPreset, number>>;
 	/**
@@ -184,8 +219,9 @@ export interface WaterOptions {
 	/**
 	 * The camera that the reflection follows. While it moves or turns, the reflection draws in every
 	 * frame, so a moving view never shows a mirror of an older one; a still camera keeps the cadence
-	 * that the preset and the frame-budget governor give. Without one the reflection keeps that
-	 * cadence whether the view moves or not.
+	 * that the preset and the frame-budget governor give. While the canvas shows it and all of the
+	 * water lies outside its view, the reflection does not draw. Without a camera the reflection keeps that cadence whether the
+	 * view moves or not.
 	 */
 	readonly camera?: Camera;
 	/**
@@ -211,6 +247,16 @@ export interface Water {
 	readonly level: number;
 	/** The height of the long waves and of the wind's lift, as a factor of their base height. */
 	readonly waveAmplitude: number;
+	/**
+	 * The height of the ripples, as a factor of their base height. It scales the long waves too, so
+	 * something that floats works out the surface from it, `waveAmplitude` and the current.
+	 */
+	readonly ripple: number;
+	/**
+	 * How far the wind lifts the surface, in meters for each meter a second of the air. It is 0 for
+	 * water that takes no wind.
+	 */
+	readonly windLift: number;
 	/** The bodies of water that the surface draws, in the order that the shapes give. */
 	readonly bodies: readonly WaterBody[];
 	/** The frames between two draws of the reflection now. */
@@ -222,13 +268,16 @@ export interface Water {
 	update(): void;
 	/**
 	 * The height of the water's surface at a point and a sketch time, in meters, as its long waves
-	 * move it. It uses the current of the body that the point lies over. Where two bodies meet, it
+	 * and the wind move it. It uses the current of the body that the point lies over. Where two bodies meet, it
 	 * follows the surface there, which lies flat and mixes the river's waves into the lake's.
 	 */
 	surfaceHeight(x: number, z: number, t: number): number;
 	/**
 	 * The surface's height and the current at a point and a sketch time, in one call for a frame's
-	 * view. `place` holds x, z and the time; `out` takes the height, then the current's x and z.
+	 * view. `place` holds x, z and the time; `out` takes the height, then the current's x and z. An
+	 * `out` of six also takes what a view needs to work out the surface near the point: the height
+	 * factor of the long waves there, then the height and the phase of the wave that the wind lifts.
+	 * An `out` of seven ends with 1 where a body of water covers the point, and 0 where none does.
 	 * The lists carry the fractions, so a call that the browser does not inline boxes none.
 	 */
 	sampleAt(place: ArrayLike<number>, out: Float64Array): void;
@@ -242,7 +291,7 @@ export interface Water {
 	setCaustics(light: readonly [x: number, y: number, z: number]): void;
 	/** Sets how hard rain falls on the surface, from 0 for none to 1 for a downpour. */
 	setRain(amount: number): void;
-	/** Removes the surface, its reflection pass and its material. */
+	/** Removes the surface with its mesh, its reflection pass and its material. */
 	destroy(): void;
 }
 
@@ -252,6 +301,12 @@ function rainAmount(amount: number): number {
 		throw new Error(`@null3d/water: the rain must be from 0 to 1, and it is ${amount}`);
 	return amount;
 }
+
+/**
+ * The wave that the wind lifts, as the surface's shader holds it: its height for each meter a second
+ * of air, its wave vector, how fast it runs, and how the air's direction shifts it.
+ */
+const LIFT = { height: 0.035, x: 0.35, z: 0.15, speed: 2, airX: 0.919, airZ: 0.394 } as const;
 
 /** The passes that the add-on added, so that each one names a texture of its own. */
 let passes = 0;
@@ -285,16 +340,7 @@ function waveHeightAt(
 ): void {
 	const math = waterMath();
 	if (math) {
-		out[0] = math.waveHeight(
-			place[0] as number,
-			place[1] as number,
-			place[2] as number,
-			settings[0] as number,
-			settings[1] as number,
-			settings[2] as number,
-			current[0] as number,
-			current[1] as number,
-		);
+		math.waveHeight(place, settings, current, out);
 		return;
 	}
 	const x = place[0] as number;
@@ -402,22 +448,45 @@ function meshArrayBytes(arrays: MeshArrays): number {
 	);
 }
 
+/** The boxes that hold each surface with waves up to `room` meters about its level. */
+function surfaceBoxes(surfaces: readonly MeshArrays[], room: number): Float64Array {
+	const boxes = new Float64Array(surfaces.length * BOX);
+	surfaces.forEach((surface, index) => {
+		const positions = surface.positions as Float32Array;
+		const box = boxes.subarray(index * BOX, (index + 1) * BOX);
+		box.fill(Number.POSITIVE_INFINITY, 0, 3).fill(Number.NEGATIVE_INFINITY, 3);
+		for (let at = 0; at < positions.length; at++) {
+			const axis = at % 3;
+			const value = positions[at] as number;
+			box[axis] = Math.min(box[axis] as number, value);
+			box[axis + 3] = Math.max(box[axis + 3] as number, value);
+		}
+		box[1] = (box[1] as number) - room;
+		box[4] = (box[4] as number) + room;
+	});
+	return boxes;
+}
+
 /** A texture of one black texel, which a water without a foam map samples. */
 function noFoam({ textures }: SketchContext): Texture {
+	const data = new Uint8Array(4);
 	return textures.fromData({
 		width: 1,
 		height: 1,
-		data: new Uint8Array(4),
+		data,
+		remake: () => data,
 		colorSpace: 'linear',
 	});
 }
 
 /** The junction map's texture, or one texel that names no junction where no two bodies meet. */
 function junctionTexture({ textures }: SketchContext, map: Junctions | undefined): Texture {
+	const data = map?.data ?? new Uint8Array([0, 255, 0, 255]);
 	return textures.fromData({
 		width: map?.width ?? 1,
 		height: map?.height ?? 1,
-		data: map?.data ?? new Uint8Array([0, 255, 0, 255]),
+		data,
+		remake: () => data,
 		colorSpace: 'linear',
 	});
 }
@@ -430,7 +499,7 @@ const READING_TEXELS = 5;
  * texture holds the numbers as 32-bit floats at most, so the check compares at that precision, or
  * a value that the texture rounds would look changed in every frame.
  */
-function writeTexel(v: readonly number[], out: Float32Array, k: number): boolean {
+function writeTexel(v: ArrayLike<number>, out: Float32Array, k: number): boolean {
 	let changed = false;
 	for (let c = 0; c < 4; c++) {
 		const n = Math.fround((v[c] ?? 0) as number);
@@ -443,22 +512,47 @@ function writeTexel(v: readonly number[], out: Float32Array, k: number): boolean
 }
 
 /**
+ * The steps, in seconds, that split the time at which a gust was sent. The texture's half floats
+ * hold a whole number of steps exactly for hours, and the short rest to within milliseconds. They
+ * hold the rest exactly too for the times that the wind add-on gives.
+ */
+const SENT_STEP = 32;
+/** The swirl and the sent gust as the texture takes them, kept so that a frame allocates nothing. */
+const swirlTexel = new Float64Array(4);
+const sentTexel = new Float64Array(4);
+
+/**
  * Writes the field's settings into `out`, one vector to a texel: the air, the gust, the swirl, the
- * sent gust and the long gusts. Answers whether any of them changed.
+ * sent gust and the long gusts. The sent gust's texel holds the time it was sent in whole steps, and
+ * the swirl's last number, which the field leaves free, holds the rest. Answers whether any of them
+ * changed.
  */
 function writeReading(air: WaterWind['air'], out: Float32Array): boolean {
 	// Each write runs, so a change to an early vector does not leave a later one behind.
 	const base = writeTexel(air.base, out, 0);
 	const gust = writeTexel(air.gust, out, 1);
-	const swirl = writeTexel(air.swirl, out, 2);
-	const sent = writeTexel(air.sent, out, 3);
+	for (let c = 0; c < 3; c++) {
+		swirlTexel[c] = air.swirl[c] ?? 0;
+		sentTexel[c] = air.sent[c] ?? 0;
+	}
+	const sentAt = air.sent[3] ?? 0;
+	sentTexel[3] = Math.round(sentAt / SENT_STEP) * SENT_STEP;
+	swirlTexel[3] = sentAt - (sentTexel[3] as number);
+	const swirl = writeTexel(swirlTexel, out, 2);
+	const sent = writeTexel(sentTexel, out, 3);
 	const surge = writeTexel(air.surge, out, 4);
 	return base || gust || swirl || sent || surge;
 }
 
 /** The texture that holds the field's settings, from the numbers that `held` holds. */
 function readingTexture(textures: Textures, held: Float32Array): Texture {
-	return textures.fromData({ width: READING_TEXELS, height: 1, format: 'rgba16float', data: held });
+	return textures.fromData({
+		width: READING_TEXELS,
+		height: 1,
+		format: 'rgba16float',
+		data: held,
+		remake: () => held,
+	});
 }
 
 /** A still field's textures, for water that names no wind field. */
@@ -467,19 +561,22 @@ const STILL = new WeakMap<Textures, { wind: Texture; airSettings: Texture }>();
 function stillWind(textures: Textures): { wind: Texture; airSettings: Texture } {
 	const held = STILL.get(textures);
 	if (held) return held;
+	const still = new Float32Array(READING_TEXELS * 4);
 	const made = {
 		wind: textures.fromData({
 			width: 1,
 			height: 1,
 			depth: 1,
 			format: 'rgba16float',
-			data: new Float32Array(4),
+			data: still.subarray(0, 4),
+			remake: () => still.subarray(0, 4),
 		}),
 		airSettings: textures.fromData({
 			width: READING_TEXELS,
 			height: 1,
 			format: 'rgba16float',
-			data: new Float32Array(READING_TEXELS * 4),
+			data: still,
+			remake: () => still,
 		}),
 	};
 	STILL.set(textures, made);
@@ -511,6 +608,11 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	for (const size of foamSize)
 		if (!Number.isFinite(size) || size <= 0)
 			throw new Error('@null3d/water: a foam map size must be above 0 in each axis');
+	const foamOpacity = options.foamOpacity ?? 1;
+	if (!(foamOpacity >= 0 && foamOpacity <= 1))
+		throw new Error(
+			`@null3d/water: the foam's opacity must be from 0 to 1, and it is ${foamOpacity}`,
+		);
 	const pass = render.addPass({
 		kind: 'reflection',
 		writes: passes === 0 ? 'water' : `water${passes + 1}`,
@@ -534,12 +636,17 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	// The wind is a plain texture and its box. Without one the surface still declares the field's
 	// textures, which a page that names no field never reads.
 	const wind = options.wind;
+	if (wind && typeof wind.steadyAt !== 'function')
+		throw new Error(
+			"@null3d/water: the wind field needs a steadyAt function, as the field of the wind add-on's createWind has",
+		);
 	const calm = stillWind(ctx.textures);
 	const windTexture = wind?.texture ?? calm.wind;
 	/** The field's settings as the texture holds them, so a change costs one upload. */
 	const held = new Float32Array(READING_TEXELS * 4);
 	if (wind) writeReading(wind.air, held);
 	const airSettings = wind ? readingTexture(ctx.textures, held) : calm.airSettings;
+	const { attenuationColor = '#93b59a', attenuationDistance = 0.9 } = options.material ?? {};
 	const material = materials.shader({
 		color: '#ffffff',
 		roughness: 0.03,
@@ -550,9 +657,9 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		doubleSided: true,
 		alphaMode: 'blend',
 		thickness: 0.5,
-		attenuationColor: '#93b59a',
-		attenuationDistance: 0.9,
 		...options.material,
+		attenuationColor,
+		attenuationDistance,
 		// The shape's bed rides in the vertex colors, which the material reads there.
 		...(bedFromShape && { vertexColors: true }),
 		wgsl: waterShader,
@@ -567,6 +674,8 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			caustics: [0, 0, 0],
 			foamOrigin: [foamOrigin[0], foamOrigin[1]],
 			foamSize: [foamSize[0], foamSize[1]],
+			foamOpacity,
+			foamSolid: foam?.solid ? 1 : 0,
 			junctionOrigin: junction ? [junction.origin[0], junction.origin[1]] : [0, 0],
 			junctionSize: junction ? [junction.size[0], junction.size[1]] : [0, 0],
 			bedFromShape: bedFromShape ? 1 : 0,
@@ -575,25 +684,38 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			windLayer: 0,
 			windRipple: options.windRipple ?? 0,
 			rain,
+			absorption: absorption(attenuationColor, attenuationDistance),
 		},
 	});
 	let meshBytes = 0;
-	const meshes = arrays.map((mesh) => {
-		meshBytes += meshArrayBytes(mesh);
-		return scene.createMesh({
-			// The waves move the surface's vertices in the shader, so it takes no levels.
-			mesh: geometry.fromArrays({ ...mesh, levels: false }),
+	const surfaces = arrays.map((shape) => {
+		meshBytes += meshArrayBytes(shape);
+		// The waves move the surface's vertices in the shader, so it takes no levels.
+		const mesh = geometry.fromArrays({ ...shape, levels: false });
+		const object = scene.createMesh({
+			mesh,
 			material,
 			position: [0, 0, 0],
 			receiveShadows: true,
 		});
+		object.setRenderOrder(WATER_ORDER);
+		return { mesh, object };
 	});
 	// The feature carries the cadence through the sketch's quality: the preset gives the row, and
 	// the frame-budget governor doubles it while frames take too long. The stats overlay reads the
 	// cadence and the pass's share of a frame from the host's figures.
 	let every = 1;
-	// The reflection draws in every frame while the camera that it follows moves or turns.
-	const cadence = reflectionCadence(options.camera, (next) => render.setPassEvery(pass, next));
+	// The reflection draws in every frame while the camera that it follows moves or turns, and in none
+	// while every body lies outside that camera's view.
+	const { camera } = options;
+	const seen = camera
+		? boxesInView(
+				camera,
+				ctx,
+				surfaceBoxes(arrays, WAVE_ROOM * waveAmplitude * Math.max(1, ripple)),
+			)
+		: undefined;
+	const cadence = reflectionCadence(camera, (next) => render.setPassEvery(pass, next), seen);
 	/** True while the `water-bounds` debug view draws. */
 	let debugBounds = false;
 	const host = new FeatureHost({
@@ -641,7 +763,10 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	// public calls with numbers write before they reach the list forms.
 	const mix = new Float64Array(2);
 	const callPlace = new Float64Array(3);
-	const callSample = new Float64Array(3);
+	const callSample = new Float64Array(6);
+	// The long waves' height factor, then the height and the phase of the wind's wave; and the air.
+	const lift = new Float64Array(3);
+	const air = new Float64Array(2);
 	// The body that owns a point: the one that the junction map names, else a lake whose shore holds
 	// it, else the first body that holds it, as the surface draws them.
 	const overAt = (place: ArrayLike<number>): SampledBody | undefined => {
@@ -658,8 +783,10 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		return first;
 	};
 	// The surface's height at a point, with the junction's mix of the river's and the lake's waves,
-	// written into `out[0]`. The current there is the owning body's.
-	const heightAt = (place: ArrayLike<number>, out: Float64Array): void => {
+	// written into `out[0]`, and the waves' height factor there into `lift[0]`. The current there is
+	// the owning body's.
+	const wavesAt = (place: ArrayLike<number>, out: Float64Array): void => {
+		lift[0] = ripple * waveAmplitude;
 		if (!junction) {
 			waveHeightAt(place, current, waveSettings, out);
 			return;
@@ -678,6 +805,25 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			height += ((out[0] as number) - height) * (1 - share);
 		}
 		out[0] = level + (height - level) * (1 - flatness);
+		lift[0] *= 1 - flatness;
+	};
+	// The surface's height with the wave that the wind lifts, whose height and phase go into `lift`.
+	// The shader lifts each vertex by the same steady air.
+	const heightAt = (place: ArrayLike<number>, out: Float64Array): void => {
+		wavesAt(place, out);
+		if (!wind) return;
+		wind.steadyAt(place, air);
+		const x = air[0] as number;
+		const z = air[1] as number;
+		const height = waveAmplitude * LIFT.height * Math.sqrt(x * x + z * z);
+		const phase = x * LIFT.airX + z * LIFT.airZ;
+		lift[1] = height;
+		lift[2] = phase;
+		const run =
+			(place[0] as number) * LIFT.x +
+			(place[1] as number) * LIFT.z +
+			(place[2] as number) * LIFT.speed;
+		out[0] = (out[0] as number) + height * Math.sin(run + phase);
 	};
 	// The height and the current at a point, which the view from under the water asks for in every
 	// frame. The lists carry the fractions, so no call boxes one. Outside every body the current is
@@ -693,10 +839,14 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			out[2] = 0;
 		}
 		heightAt(place, out);
+		for (let k = 0; k < 3; k++) out[3 + k] = lift[k] as number;
+		out[6] = owner ? 1 : 0;
 	};
 	return {
 		level,
 		waveAmplitude,
+		ripple,
+		windLift: wind ? LIFT.height * waveAmplitude : 0,
 		bodies,
 		get reflectionEvery() {
 			return every;
@@ -762,11 +912,16 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		},
 		destroy() {
 			host.destroy();
-			for (const mesh of meshes) mesh.destroy();
+			for (const { mesh, object } of surfaces) {
+				object.destroy();
+				mesh.destroy();
+			}
 			render.removePass(pass);
 			material.destroy();
 			junctionMap.destroy();
 			if (ownFoam) foamMap.destroy();
+			// The settings of still air belong to every water that no wind moves.
+			if (wind) airSettings.destroy();
 		},
 	};
 }

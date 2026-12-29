@@ -8,23 +8,38 @@
 // them with any rates, and the docs generator reads the constants.
 
 import type { QualityPreset } from './presets';
-import { CALIBRATION_LIMIT_MS, CHECK_MAX_FPS, checkTargetFps } from './target';
+import {
+	CALIBRATION_LIMIT_MS,
+	CHECK_HOLD_SHARE,
+	CHECK_MAX_FPS,
+	checkTargetFps,
+	holdsTarget,
+	roundRate,
+} from './target';
 
 export {
 	CALIBRATION_LIMIT_MS,
+	CHECK_HOLD_SHARE,
 	CHECK_MAX_FPS,
 	checkTargetFps,
+	holdsTarget,
 	maxTargetFps,
+	roundRate,
 	type TargetFps,
 } from './target';
 
-/** A preset holds its target when the measured rate reaches this share of it. */
-export const CHECK_HOLD_SHARE = 0.9;
 /**
  * The fewest frames that the GPU timer must time in a round for its mean to stand for the round's
- * GPU work. A round times every frame; with fewer, as at a low rate, the delay stands in.
+ * GPU work, where the round has that many. With fewer, the delay stands in.
  */
 export const CHECK_GPU_SAMPLES = 10;
+/** The fewest timed frames of a round at a low rate, which has less than twice the frames above. */
+const FEWEST_GPU_SAMPLES = 3;
+
+/** The frames that the GPU timer must time in a round that completed `frames` frames. */
+export function gpuSamplesFor(frames: number): number {
+	return Math.min(CHECK_GPU_SAMPLES, Math.max(FEWEST_GPU_SAMPLES, Math.ceil(frames / 2)));
+}
 /**
  * A round misses clearly when its rate stays under this share of the hold line: a second round
  * could not make the preset hold, so it gets none. A round that misses by less gets its second
@@ -95,6 +110,13 @@ export const CALIBRATION_WARM_UP_MS = 500;
 export const CALIBRATION_GRACE_MS = 250;
 /** How long the calibration measures each preset, in ms: a sustained window, not a moment. */
 export const CALIBRATION_WINDOW_MS = 750;
+/**
+ * The time in ms that a calibration may take past its limit, once, to measure the lighter preset
+ * that it steps down to from one that missed clearly. Play starts at that preset whatever its trial
+ * gives, and without the trial it would start at a render scale that nothing measured. No
+ * calibration takes longer than its limit and this time together.
+ */
+export const CALIBRATION_LATE_MS = 2000;
 
 /**
  * The longest time in ms that a calibration waits for the scene to settle before it begins. What
@@ -406,16 +428,6 @@ export function raiseTarget(targetFps: number, refreshHz: number, highest = CHEC
 /** A rate from a count of frames and the time they covered, in ms; 0 when they covered none. */
 export function frameRate(frames: number, ms: number): number {
 	return frames > 0 && ms > 0 ? (frames * 1000) / ms : 0;
-}
-
-/** The rate that a round reports: the lower of the rates that it presented and completed. */
-export function roundRate(round: PresetCheckRound): number {
-	return Math.min(round.presentedFps, round.completedFps);
-}
-
-/** True when the lower of a round's two rates reaches the share of the target that holds it. */
-export function holdsTarget(round: PresetCheckRound, targetFps: number): boolean {
-	return roundRate(round) >= targetFps * CHECK_HOLD_SHARE;
 }
 
 /**

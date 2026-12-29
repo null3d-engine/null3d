@@ -39,7 +39,7 @@ While Auto runs, the controls model is posted to the page four times a second, s
 
 When a mode or an effect changes, the page shows a short translucent toast at the top center of the view, such as `camera: manual`, `Bloom: on` or `time of day: night`. It fades in and out over about 2 s, one replaces the old, it never takes a click, and its text names no input device. It comes from the same control model the HUD draws, so every group has it. `prefers-reduced-motion` shows it with no slide.
 
-A takeover from the HUD halts the route at once ([D-170](D-170-showcase-camera.md#a-takeover-halts-the-route-at-once)). The pose passes the clearance guard, so a takeover never lands inside geometry.
+A takeover from the HUD halts the route at once ([D-170](D-170-showcase-camera.md#a-takeover-halts-the-route-at-once)). The route keeps clear of the scene's solid objects, so a takeover never lands inside geometry.
 
 ## The loading overlay
 
@@ -47,7 +47,7 @@ A takeover from the HUD halts the route at once ([D-170](D-170-showcase-camera.m
 
 ## The effects a scene opens with
 
-The showcase scenes open on the look the owner approved. Automatic exposure and the vignette start off, and so does bloom, except in Creek, which opens with its bloom on for the look of its stream and flowers. An effect that starts off has its HUD button unpressed, and turning it on shows `bloom: on` and the like. The initial `post` settings match that state, so no `post.set` turns an effect on at setup.
+A showcase scene must open with every effect on that has a subject in it, as [hard rule 47](../../AGENTS.md#hard-rules) asks. Only a preset or the quality control turns one off. The engine's own defaults stay off, because the engine does not know what a scene contains, so the scene's first `post` settings must turn the effects on. A HUD button's first state matches those settings: pressed for an effect that is on. Pressing it turns the effect off and shows `bloom: off` and the like.
 
 ## The stage holds the switches
 

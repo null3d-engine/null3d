@@ -10,7 +10,12 @@ import * as Slot from './slot';
 export { Slot };
 
 /** The Int32 slots at the start of the control block, one for every name in the slot table. */
-export const SLOT_COUNT = 109;
+export const SLOT_COUNT = 121;
+/**
+ * What the thread that draws stores in a read's slot when the browser failed to give the read's
+ * bytes: the read is over, and its bytes never come.
+ */
+export const READ_FAILED = -1;
 /** The `DigestLists` slot's value that asks the thread that draws for its lists' digests. */
 export const DIGEST_ON = 1;
 /** The value that asks for the digests after a change to one byte of the first buffer upload. */
@@ -177,6 +182,12 @@ export function writeInputEvent(
 
 /** The first frame number, which also follows the last of the circle, -2. */
 export const FIRST_FRAME = 1;
+
+/**
+ * The number before the first frame that only loads textures for a hold or a replay. It lies far
+ * enough below the first frame that such frames never reach that one.
+ */
+export const BEFORE_LOAD_FRAMES = -(2 ** 24);
 
 /** The frame after `frame`. */
 export function nextFrame(frame: number): number {

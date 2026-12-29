@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SketchContext } from '@null3d/engine';
 import { type FallSheet, fallEmitters } from './fall';
-import { createWaterfall, SINK_DEPTH, type WaterfallOptions } from './waterfall';
+import { CLEAR, createWaterfall, SINK_DEPTH, type WaterfallOptions } from './waterfall';
 
 /** What one stand-in particle buffer was told. */
 interface BufferRecord {
@@ -27,12 +27,14 @@ function fakeContext() {
 	const destroyed: string[] = [];
 	const shaders: { uniforms: Record<string, unknown> }[] = [];
 	const meshes: { mesh: { uvs: Float32Array } }[] = [];
+	/** The textures that the add-on made and has not destroyed. */
+	const textures = new Set<object>();
 	const ctx = {
 		time: { now: 0, dt: 1 / 60 },
 		scene: {
 			createMesh: (options: { mesh: { uvs: Float32Array } }) => {
 				meshes.push(options);
-				return { destroy: () => destroyed.push('mesh') };
+				return { destroy: () => destroyed.push('object') };
 			},
 			createParticleBuffer: async () => {
 				const record: BufferRecord = { values: [], destroyed: false };
@@ -62,7 +64,9 @@ function fakeContext() {
 				};
 			},
 		},
-		geometry: { fromArrays: (arrays: unknown) => arrays },
+		geometry: {
+			fromArrays: (arrays: object) => ({ ...arrays, destroy: () => destroyed.push('mesh') }),
+		},
 		materials: {
 			shader: (options: { uniforms: Record<string, unknown> }) => {
 				shaders.push(options);
@@ -75,9 +79,15 @@ function fakeContext() {
 				};
 			},
 		},
-		textures: { fromData: () => ({ destroy() {} }) },
+		textures: {
+			fromData: () => {
+				const texture = { destroy: () => textures.delete(texture) };
+				textures.add(texture);
+				return texture;
+			},
+		},
 	};
-	return { ctx: ctx as unknown as SketchContext, buffers, destroyed, shaders, meshes };
+	return { ctx: ctx as unknown as SketchContext, buffers, destroyed, shaders, meshes, textures };
 }
 
 /** A creek 5 m wide that falls 16 m off a lip at (2, 3), running along +x. */
@@ -102,8 +112,8 @@ async function fallWith(options: Partial<WaterfallOptions> = {}) {
 describe('a waterfall’s apron', () => {
 	it('starts as far up the river as it is told, and fades in over that reach', async () => {
 		const { shaders, meshes } = await fallWith({ apron: 3, spray: 0 });
-		// The material fades the apron in over the seconds that the water takes to cross it.
-		expect(shaders[0]?.uniforms.apron).toBeCloseTo(3 / (FALL.speed as number), 6);
+		// The material thickens the clear water over the same meters.
+		expect(shaders[0]?.uniforms.apron).toBe(3);
 		// The mesh's earliest water left the apron's upstream end that many seconds before the lip.
 		const uvs = meshes[0]?.mesh.uvs as Float32Array;
 		let earliest = 0;
@@ -116,12 +126,14 @@ describe('a waterfall’s fade into a cloud', () => {
 	it('vanishes below the height it is given, and never without one', async () => {
 		const into = await fallWith({ fadeBelow: -9.5, spray: 0 });
 		expect(into.shaders[0]?.uniforms.fadeBelow).toBe(-9.5);
+		const slow = await fallWith({ fadeBelow: -9.5, fadeDepth: 6, spray: 0 });
+		expect(slow.shaders[0]?.uniforms.sinkDepth).toBe(6);
 		// The shader takes the depth it fades over from the add-on's one constant, which is the
 		// 2.5 m that the docs give.
 		expect(into.shaders[0]?.uniforms.sinkDepth).toBe(SINK_DEPTH);
 		expect(SINK_DEPTH).toBe(2.5);
 		const docs = readFileSync(join(import.meta.dirname, '../../../docs/api/water.md'), 'utf8');
-		expect(docs).toContain(`vanishes itself over ${SINK_DEPTH} m`);
+		expect(docs).toContain(`| \`fadeDepth\` | A number above 0, in meters | ${SINK_DEPTH} |`);
 		const open = await fallWith({ spray: 0 });
 		expect(open.shaders[0]?.uniforms.fadeBelow as number).toBeLessThan(-1e6);
 	});
@@ -158,8 +170,46 @@ describe('a waterfall’s fade into a cloud', () => {
 		expect(open.shaders[0]?.uniforms.drop).toBe(16);
 	});
 
+	it('takes the clear water’s color and depth from its options', async () => {
+		const plain = await fallWith({ spray: 0 });
+		expect(plain.shaders[0]?.uniforms.clear).toBe(CLEAR);
+		const river = await fallWith({ clearColor: [0.1, 0.2, 0.3], clearDepth: 1.5, spray: 0 });
+		expect(river.shaders[0]?.uniforms.glass).toEqual([0.1, 0.2, 0.3]);
+		expect(river.shaders[0]?.uniforms.clear).toBe(1.5);
+		const docs = readFileSync(join(import.meta.dirname, '../../../docs/api/water.md'), 'utf8');
+		expect(docs).toContain(`| \`clearDepth\` | A number above 0, in meters | ${CLEAR} |`);
+	});
+
+	it('hands its shader the stones that part the water, and none by default', async () => {
+		const plain = await fallWith({ spray: 0 });
+		expect(plain.shaders[0]?.uniforms.stonesA).toEqual([0, 0, 0, 0]);
+		expect(plain.shaders[0]?.uniforms.stonesB).toEqual([0, 0, 0, 0]);
+		const three = await fallWith({
+			stones: [
+				[-1, 0.4],
+				[0.2, 0.5],
+				[1.5, 0.3],
+			],
+			spray: 0,
+		});
+		expect(three.shaders[0]?.uniforms.stonesA).toEqual([-1, 0.4, 0.2, 0.5]);
+		expect(three.shaders[0]?.uniforms.stonesB).toEqual([1.5, 0.3, 0, 0]);
+		await expect(fallWith({ stones: [[0, 0]], spray: 0 })).rejects.toThrow(/stones/);
+		await expect(fallWith({ stones: Array(5).fill([0, 1]), spray: 0 })).rejects.toThrow(/stones/);
+	});
+
 	it('refuses a height that is not a number', async () => {
 		await expect(fallWith({ fadeBelow: Number.NaN, spray: 0 })).rejects.toThrow(/fadeBelow/);
+		await expect(fallWith({ fadeDepth: 0, spray: 0 })).rejects.toThrow(/fadeDepth/);
+		await expect(fallWith({ clearDepth: -1, spray: 0 })).rejects.toThrow(/clearDepth/);
+		for (const color of [
+			[0.1, 0.2],
+			[0.1, 0.2, Number.NaN],
+			[0.1, -0.2, 0.3],
+		])
+			await expect(fallWith({ clearColor: color as never, spray: 0 })).rejects.toThrow(
+				/clearColor/,
+			);
 	});
 });
 
@@ -267,10 +317,13 @@ describe('a waterfall’s particle systems', () => {
 		fall.destroy();
 	});
 
-	it('removes its systems, its sheet and its material', async () => {
-		const { buffers, destroyed, fall } = await fallWith();
+	it('removes its systems, and its sheet before the mesh and the material that it draws', async () => {
+		const { buffers, destroyed, textures, fall } = await fallWith();
+		// One picture for the puffs, and one for the drops of every emitter.
+		expect(textures.size).toBe(2);
 		fall.destroy();
+		expect(textures.size).toBe(0);
 		expect(buffers.every((record) => record.destroyed)).toBe(true);
-		expect(destroyed.sort()).toEqual(['material', 'mesh']);
+		expect(destroyed).toEqual(['object', 'mesh', 'material']);
 	});
 });

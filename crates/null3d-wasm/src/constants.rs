@@ -104,6 +104,11 @@ pub mod shading {
     /// Where a custom shading holds the optional vertex attributes (`vertex::*` bits) that its
     /// vertex stage reads.
     pub const CUSTOM_ATTRIBUTE_SHIFT: u32 = 16;
+    /// The bits of the vertex attributes, once shifted down.
+    pub const CUSTOM_ATTRIBUTE_MASK: u32 = 0x7f;
+    /// The bit of a custom shading whose fragment shader discards pixels or writes its own depth,
+    /// which keeps its surfaces out of the passes that draw depth with the vertex shader alone.
+    pub const CUSTOM_SHAPES_DEPTH: u32 = 1 << 23;
     /// The bit of a custom shading whose shader reads the material's base color and opacity, as the
     /// standard template does.
     pub const CUSTOM_BASE_COLOR: u32 = 1 << 24;
@@ -293,8 +298,16 @@ pub mod post_value {
     pub const SSR_MAX_ROUGHNESS: u32 = 62;
     /// The sharpening's strength, from 0 to 1.
     pub const SHARPEN: u32 = 63;
+    /// Motion blur's shutter, as a share of 1/60 of a second.
+    pub const MOTION_BLUR_SHUTTER: u32 = 64;
+    /// The longest streak of motion blur, as a share of the image's height.
+    pub const MOTION_BLUR_MAX: u32 = 65;
+    /// The shares of their distance from middle gray that local exposure lets dark and bright
+    /// places keep, in this order.
+    pub const LOCAL_EXPOSURE_SHADOWS: u32 = 66;
+    pub const LOCAL_EXPOSURE_HIGHLIGHTS: u32 = 67;
     /// The values in the block.
-    pub const COUNT: u32 = 64;
+    pub const COUNT: u32 = 68;
 }
 
 /// The block of numbers that `callValues` gives: 64-bit floats that TypeScript writes before a
@@ -334,8 +347,14 @@ pub mod light_probe_value {
     pub const INTENSITY: u32 = 9;
     /// The share of the environment's diffuse light that the grid takes over.
     pub const ENVIRONMENT_WEIGHT: u32 = 10;
+    /// 1 where the frame's sky and sun light the bounce of a grid that a white sky lit in its bake,
+    /// and 0 where the probes hold the bounce itself.
+    pub const LIVE_BOUNCE: u32 = 11;
+    /// 1 where the probes see some of the sky, so the environment lights what lies past the grid's
+    /// box, and 0 where they see none and the edge probes light it.
+    pub const SEES_SKY: u32 = 12;
     /// The values in the block.
-    pub const COUNT: u32 = 11;
+    pub const COUNT: u32 = 13;
 }
 
 /// The places of the background's values in the block that `backgroundValues` gives: 32-bit floats
@@ -397,9 +416,15 @@ pub mod background_value {
     pub const CLOUD_WIND_OFFSET: u32 = 44;
     /// The layers, [`cloud_layer_value::COUNT`] values each, in order.
     pub const CLOUD_LAYERS: u32 = 45;
-    /// The values in the block.
-    pub const COUNT: u32 =
+    /// How the clouds shade the scene: the share of their shade that it draws, 0 for no shadows, how
+    /// far from the camera the shadows reach, the height in metres of the clouds that the sky draws
+    /// without one, and the time in seconds of the layers that cast shadows in the sky's place.
+    pub const SHADE: u32 =
         CLOUD_LAYERS + super::cloud_layer_value::COUNT * super::cloud_layer_value::MOST;
+    /// The star map's turn, a quaternion.
+    pub const STAR_TURN: u32 = SHADE + 4;
+    /// The values in the block.
+    pub const COUNT: u32 = STAR_TURN + 4;
 }
 
 /// The places of one cloud layer's values among the background's layered cloud values, from the
@@ -492,6 +517,10 @@ pub mod texture_stat {
     /// The GPU bytes that the textures take once the memory budget has dropped every level that
     /// it can.
     pub const MEMORY_FLOOR: u32 = 23;
+    /// The bytes of the texels in engine memory that the next frame can start to upload.
+    pub const WAITING_BYTES: u32 = 24;
+    /// 1 while one texture has no texels, on the GPU or in engine memory, and 0 otherwise.
+    pub const EMPTY: u32 = 25;
 }
 
 /// The parts of the number that `shadowCasters` returns.
@@ -539,6 +568,9 @@ pub mod texture_option {
     /// Any value makes the store keep each texture's texels after its upload, so that a new GPU
     /// device uploads them again; 0 frees them once the upload is done (D-164).
     pub const KEEP_COPIES: u32 = 4;
+    /// The value is a texture that a shader reads as a texture array, so the store gives it an
+    /// array of its own.
+    pub const READ_AS_ARRAY: u32 = 5;
 }
 
 /// The arrays that `createMeshFromArrays` finds in the staging words, and what it does with them.
@@ -949,6 +981,7 @@ pub fn typescript() -> String {
                 ("IMAGE", light_value::IMAGE),
                 ("HERO_SIZE", light_value::HERO_SIZE),
                 ("SHADOW_INTENSITY", light_value::SHADOW_INTENSITY),
+                ("SHADOW_ANGULAR_SIZE", light_value::SHADOW_ANGULAR_SIZE),
             ],
         ),
         (
@@ -1203,6 +1236,7 @@ pub fn typescript() -> String {
                 ("CUSTOM_ROW_VALUES", shading::CUSTOM_ROW_VALUES),
                 ("CUSTOM_CASTER", shading::CUSTOM_CASTER),
                 ("CUSTOM_OBJECT_IDS", shading::CUSTOM_OBJECT_IDS),
+                ("CUSTOM_SHAPES_DEPTH", shading::CUSTOM_SHAPES_DEPTH),
             ],
         ),
         // The row flags that a material may change after its creation.
@@ -1254,6 +1288,7 @@ pub fn typescript() -> String {
                 ("SCENE_DEPTH", feature::SCENE_DEPTH),
                 ("IRIDESCENCE", feature::IRIDESCENCE),
                 ("ANISOTROPY", feature::ANISOTROPY),
+                ("CASTS_BOTH_FACES", feature::CASTS_BOTH_FACES),
                 ("MOVING_VERTICES", feature::MOVING_VERTICES),
                 ("STILL_CASTER", feature::STILL_CASTER),
                 ("CASTER_COVERAGE", feature::CASTER_COVERAGE),
@@ -1372,6 +1407,7 @@ pub fn typescript() -> String {
                 ("ROUGHNESS", param::ROUGHNESS as u32),
                 ("NORMAL_SCALE", param::NORMAL_SCALE as u32),
                 ("OCCLUSION_STRENGTH", param::OCCLUSION_STRENGTH as u32),
+                ("OCCLUSION_DIRECT", param::OCCLUSION_DIRECT as u32),
                 ("LIGHT_MAP_INTENSITY", param::LIGHT_MAP_INTENSITY as u32),
                 (
                     "LIGHT_MAP_MIN_RADIANCE",
@@ -1531,6 +1567,13 @@ pub fn typescript() -> String {
                 ("SSR_THICKNESS", post_value::SSR_THICKNESS),
                 ("SSR_MAX_ROUGHNESS", post_value::SSR_MAX_ROUGHNESS),
                 ("SHARPEN", post_value::SHARPEN),
+                ("MOTION_BLUR_SHUTTER", post_value::MOTION_BLUR_SHUTTER),
+                ("MOTION_BLUR_MAX", post_value::MOTION_BLUR_MAX),
+                ("LOCAL_EXPOSURE_SHADOWS", post_value::LOCAL_EXPOSURE_SHADOWS),
+                (
+                    "LOCAL_EXPOSURE_HIGHLIGHTS",
+                    post_value::LOCAL_EXPOSURE_HIGHLIGHTS,
+                ),
                 ("COUNT", post_value::COUNT),
             ],
         ),
@@ -1552,6 +1595,8 @@ pub fn typescript() -> String {
                 ("COUNTS", light_probe_value::COUNTS),
                 ("INTENSITY", light_probe_value::INTENSITY),
                 ("ENVIRONMENT_WEIGHT", light_probe_value::ENVIRONMENT_WEIGHT),
+                ("LIVE_BOUNCE", light_probe_value::LIVE_BOUNCE),
+                ("SEES_SKY", light_probe_value::SEES_SKY),
                 ("COUNT", light_probe_value::COUNT),
             ],
         ),
@@ -1599,6 +1644,8 @@ pub fn typescript() -> String {
                 ("CLOUD_DEFINITION", background_value::CLOUD_DEFINITION),
                 ("CLOUD_WIND_OFFSET", background_value::CLOUD_WIND_OFFSET),
                 ("CLOUD_LAYERS", background_value::CLOUD_LAYERS),
+                ("SHADE", background_value::SHADE),
+                ("STAR_TURN", background_value::STAR_TURN),
                 ("COUNT", background_value::COUNT),
             ],
         ),
@@ -1657,6 +1704,8 @@ pub fn typescript() -> String {
                 ("WAITING_FULL_GROUPS", texture_stat::WAITING_FULL_GROUPS),
                 ("HELD_BACK_LEVELS", texture_stat::HELD_BACK_LEVELS),
                 ("MEMORY_FLOOR", texture_stat::MEMORY_FLOOR),
+                ("WAITING_BYTES", texture_stat::WAITING_BYTES),
+                ("EMPTY", texture_stat::EMPTY),
             ],
         ),
         (
@@ -1743,6 +1792,7 @@ pub fn typescript() -> String {
                 ("SINGLE", null3d_render::scope::SINGLE),
                 ("SINGLE_COMPOSITE", null3d_render::scope::SINGLE_COMPOSITE),
                 ("CLOUDS", null3d_render::scope::CLOUDS),
+                ("MOTION_BLUR", null3d_render::scope::MOTION_BLUR),
             ],
         ),
         // The draw list's codes that `createTexture` takes, so the sketch thread needs no import of
@@ -1782,6 +1832,7 @@ pub fn typescript() -> String {
                 ("UPLOAD_ALL", texture_option::UPLOAD_ALL),
                 ("MEMORY_BUDGET_KIB", texture_option::MEMORY_BUDGET_KIB),
                 ("KEEP_COPIES", texture_option::KEEP_COPIES),
+                ("READ_AS_ARRAY", texture_option::READ_AS_ARRAY),
                 ("DEFAULT_UPLOAD_BUDGET", DEFAULT_UPLOAD_BUDGET),
                 ("DEFAULT_MAX_ANISOTROPY", DEFAULT_MAX_ANISOTROPY),
             ],

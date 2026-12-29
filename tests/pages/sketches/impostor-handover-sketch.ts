@@ -42,7 +42,7 @@ function pineMesh(arrays: {
 }
 
 export default defineSketch((ctx) => {
-	const { scene, materials, geometry, textures } = ctx;
+	const { scene, materials, geometry, textures, engine } = ctx;
 	const arrays = pineArrays(0);
 	scene.setBackground('#20262f');
 	scene.createDirectionalLight({ direction: [-0.7, -0.45, -0.5], intensity: 3 });
@@ -98,7 +98,7 @@ export default defineSketch((ctx) => {
 		data: bake.color.data,
 		colorSpace: 'srgb',
 		wrap: 'clamp',
-		mipmaps: false,
+		mipmaps: true,
 	});
 	const surface = textures.fromData({
 		width: bake.surface.width,
@@ -106,7 +106,7 @@ export default defineSketch((ctx) => {
 		data: bake.surface.data,
 		colorSpace: 'linear',
 		wrap: 'clamp',
-		mipmaps: false,
+		mipmaps: true,
 	});
 	const [cardWidth, cardHeight] = bake.size;
 	const positions: number[] = [];
@@ -116,7 +116,7 @@ export default defineSketch((ctx) => {
 		material: materials.standard({ vertexColors: true, roughness: 0.9 }),
 	});
 	const cards = createImpostors(
-		{ scene, materials, geometry },
+		{ scene, materials, geometry, engine },
 		{
 			color,
 			surface,

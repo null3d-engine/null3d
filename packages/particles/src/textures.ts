@@ -91,24 +91,34 @@ function atlas(
 ): ParticleTexture {
 	const width = columns * size;
 	const height = rows * size;
-	const data = new Uint8Array(width * height * 4);
 	const out = new Float32Array(2);
-	for (let frame = 0; frame < columns * rows; frame++) {
-		const cx = (frame % columns) * size;
-		// Frame 0 is the top left one, and the first row of texels is the image's bottom.
-		const cy = (rows - 1 - Math.floor(frame / columns)) * size;
-		for (let y = 0; y < size; y++)
-			for (let x = 0; x < size; x++) {
-				shade(frame, ((x + 0.5) / size) * 2 - 1, ((y + 0.5) / size) * 2 - 1, out);
-				const at = ((cy + y) * width + cx + x) * 4;
-				const light = Math.round(Math.min(Math.max(out[0] as number, 0), 1) * 255);
-				data[at] = light;
-				data[at + 1] = light;
-				data[at + 2] = light;
-				data[at + 3] = Math.round(Math.min(Math.max(out[1] as number, 0), 1) * 255);
-			}
-	}
-	const map = textures.fromData({ width, height, data, mipmaps: true, wrap: 'clamp' });
+	const draw = () => {
+		const data = new Uint8Array(width * height * 4);
+		for (let frame = 0; frame < columns * rows; frame++) {
+			const cx = (frame % columns) * size;
+			// Frame 0 is the top left one, and the first row of texels is the image's bottom.
+			const cy = (rows - 1 - Math.floor(frame / columns)) * size;
+			for (let y = 0; y < size; y++)
+				for (let x = 0; x < size; x++) {
+					shade(frame, ((x + 0.5) / size) * 2 - 1, ((y + 0.5) / size) * 2 - 1, out);
+					const at = ((cy + y) * width + cx + x) * 4;
+					const light = Math.round(Math.min(Math.max(out[0] as number, 0), 1) * 255);
+					data[at] = light;
+					data[at + 1] = light;
+					data[at + 2] = light;
+					data[at + 3] = Math.round(Math.min(Math.max(out[1] as number, 0), 1) * 255);
+				}
+		}
+		return data;
+	};
+	const map = textures.fromData({
+		width,
+		height,
+		data: draw(),
+		remake: draw,
+		mipmaps: true,
+		wrap: 'clamp',
+	});
 	return { map, flipbook: { columns, rows, ...flipbook } };
 }
 

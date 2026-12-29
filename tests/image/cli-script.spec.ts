@@ -1,7 +1,7 @@
 // The shot command's timed script, run as a developer runs it. The first part runs it in a copy of
 // the fixture project, where a script drives the sketch through three states with a key, the
-// pointer and a property write. The second part drives the island showcase through three
-// states, and each state's image must match its reference.
+// pointer and a property write. The second part drives the input demo through three states with a
+// walk key, a drag and a paint key, and each state's image must match its reference.
 import {
 	cpSync,
 	mkdirSync,
@@ -124,16 +124,13 @@ test.describe('the fixture project through three states', () => {
 	});
 });
 
-test.describe('the island showcase through three states', () => {
+test.describe('the input demo through three states', () => {
 	/** The folder that the command writes its images into, removed after the test. */
 	let drawn = '';
 
 	test.afterAll(() => {
 		if (drawn) rmSync(drawn, { recursive: true, force: true });
 	});
-
-	/** The pose that the route holds at its opening, which the script's first step leaves. */
-	const OPENING = [-30, 30, -40] as const;
 
 	/** How far apart two positions stand, in meters. */
 	const apart = (a: readonly number[], b: readonly number[]): number =>
@@ -153,14 +150,13 @@ test.describe('the island showcase through three states', () => {
 	// the test's time: the shard model reads each test's duration, and the command is most of this
 	// test. One run also means that a state which fails is not drawn again for the next state.
 	test(`${SCRIPT_TEST} on ${SCRIPT_TIER}`, async () => {
-		// The first state pays the pipelines' build; the next two wait only for their frames.
-		test.setTimeout(SCRIPT_TIMEOUT_SECONDS * 2 * 1000 + 300_000);
-		drawn = mkdtempSync(join(REPO_ROOT, 'target/cli-script-showcase-'));
+		test.setTimeout(SCRIPT_TIMEOUT_SECONDS * 2 * 1000);
+		drawn = mkdtempSync(join(REPO_ROOT, 'target/cli-script-input-'));
 		const environment = environmentNamed(test.info().project.name);
 		const result = await runCli(REPO_ROOT, [
 			'shot',
 			'--script',
-			join(REPO_ROOT, 'tests/image/showcase-island.script'),
+			join(REPO_ROOT, 'tests/image/demo-input.script'),
 			'--page',
 			scriptPage(environment),
 			'--size',
@@ -170,7 +166,7 @@ test.describe('the island showcase through three states', () => {
 			'--timeout',
 			String(SCRIPT_TIMEOUT_SECONDS),
 			'--out',
-			join(drawn, 'island.png'),
+			join(drawn, 'input.png'),
 		]);
 		const dumps = dumpedPositions(result.output);
 		const place = { environment };
@@ -185,6 +181,17 @@ test.describe('the island showcase through three states', () => {
 						.join(' ') || 'no line names the fault'
 				}`,
 			);
+		const opening = dumps.find((one) => one.at === 0);
+		const walked = dumps.find((one) => one.at === 2);
+		const turned = dumps.find((one) => one.at === 3.2);
+		if (opening === undefined || walked === undefined || turned === undefined)
+			problems.push('the script did not dump the camera at 0, 2 and 3.2 s');
+		else {
+			if (apart(walked.position, opening.position) <= 1)
+				problems.push('the walk key did not move the camera');
+			if (apart(turned.position, walked.position) <= 0.5)
+				problems.push('the drag did not turn the camera');
+		}
 		for (const state of SCRIPT_STATES)
 			await test.step(`${SCRIPT_TEST}-${state} on ${SCRIPT_TIER}`, async () => {
 				const run = SCRIPT_RUNS.find((one) => one.test === `${SCRIPT_TEST}-${state}`);
@@ -196,19 +203,8 @@ test.describe('the island showcase through three states', () => {
 					problems.push(`${state}: the command drew no frame`);
 					return;
 				}
-				// Each state's camera stands away from the route's opening and from the other states: a
-				// state that its steps left unmoved, or that a later step undid, would meet this figure.
-				const mine = dumps.find((one) => one.at === run.hold);
-				if (mine === undefined) problems.push(`${state}: no camera dump at ${run.hold} s`);
-				else {
-					if (apart(mine.position, OPENING) <= 1)
-						problems.push(`${state}: the camera stayed at the route's opening`);
-					for (const other of dumps)
-						if (other !== mine && apart(mine.position, other.position) <= 1)
-							problems.push(`${state}: the camera met the state at ${other.at} s`);
-				}
 				clearCandidate(run, place);
-				const image = readPng(join(drawn, `island-${state}.png`));
+				const image = readPng(join(drawn, `input-${state}.png`));
 				problems.push(...compareWithReference(run, place, image));
 			});
 		expect(problems).toEqual([]);
