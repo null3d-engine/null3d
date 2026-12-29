@@ -2,9 +2,9 @@
 // squares runs from the camera to a wall of squares. A box of hot air lies over the far half of the
 // road, well behind a row of posts near the camera. A mirror lies on the road before the hot air and
 // shows the wall behind it.
-// `?view=down` looks steeply down on two more boxes of hot air from a camera that a turned parent
-// carries, with a shifted lens. `?heat=` gives the strength, and without it the sketch makes no shimmer. `?taa=on` turns temporal
-// anti-aliasing on. The sketch puts the switches of anti-aliasing and time in the page's own address.
+// `?view=down` looks steeply down on three small boxes of hot air instead, from a camera that a turned
+// parent carries, with a shifted lens. `?heat=` gives the strength, and without it the sketch makes no
+// shimmer. `?taa=on` turns temporal anti-aliasing on.
 import { defineSketch } from '@null3d/engine';
 import { createHeatShimmer } from '@null3d/particles';
 

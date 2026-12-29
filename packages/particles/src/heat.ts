@@ -66,7 +66,7 @@ export interface HeatShimmerOptions {
  */
 export interface HeatShimmer {
 	/**
-	 * Fits the shimmer to the camera, wherever its parents carry it. `strength` scales every box, and
+	 * Fits the shimmer to the camera. It follows a camera under a parent one frame behind. `strength` scales every box, and
 	 * 1 is a hot day. Lower it with the sun. At 0 the effect leaves the frame and costs nothing.
 	 * Without a call the air keeps the camera's last place, so call it in every frame.
 	 */

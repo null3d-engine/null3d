@@ -364,7 +364,7 @@ export default defineSketch((ctx) => {
 - Call `shimmer.update(strength)` once in each frame, after the camera moves. Without a call the air keeps the camera's last place. A camera under a parent works too, one frame behind it. The strength scales every box: 1 is a hot day. Lower it as the sun sinks or a cloud passes.
 - Give paving one wide, low box, 1 to 3 m high. Give a roof a box that starts at its ridge or its flat top. Give a fire a narrow box, about twice as high as its flames, and a strength of 2 to 4.
 - A camera that walks through the hot air needs a `start` of about 20, so nothing close by moves.
-- What stands in front of the hot air keeps its place and its edge, if it writes depth. Particles, sprites and glass with `depthWrite: false` bend with the picture behind them. A see-through thing that writes depth hides the shimmer behind it. The bend also fades out at the picture's edge.
+- What stands in front of the hot air keeps its place and its edge, if it writes depth. The tip of a thing one pixel wide can still bend. Particles, sprites and glass with `depthWrite: false` bend with the picture behind them. A see-through thing that writes depth hides the shimmer behind it. The bend also fades out at the picture's edge.
 - The ripples follow the sketch's time, so a paused sketch holds them. They belong to directions in the world, so they do not stick to the screen when the camera turns.
 - Mirrors and reflection probes show no shimmer. A [second view](../guides/multiple-views.md) on the canvas is part of the picture that the effect bends, so it can wobble with the main camera's air.
 - The boxes stand level, with their sides along x and z. They stay as they were made: a later change of the lists that you passed changes nothing.

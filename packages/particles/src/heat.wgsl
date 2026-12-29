@@ -78,11 +78,12 @@ fn ripples(place: vec2f, lift: vec2f, size: f32, time: f32) -> vec2f {
     );
 }
 
-/// How the air of one box bends the line of sight, as an angle in radians across and up.
-fn bent(ray: vec3f, way: vec2f, air: vec4f, half: vec3f, time: f32) -> vec2f {
+/// How the air of one box bends the line of sight: an angle in radians across and up, and how strong
+/// the air on the line is, which the waves do not change.
+fn bent(ray: vec3f, way: vec2f, air: vec4f, half: vec3f, time: f32) -> vec3f {
     let length = way.y - way.x;
     if air.w <= 0.0 || length <= 0.0 {
-        return vec2f(0.0);
+        return vec3f(0.0);
     }
     // The heat falls evenly with height, so the air halfway along the line stands for all of it.
     let height = ray.y * 0.5 * (way.x + way.y) - (air.y - half.y);
@@ -103,7 +104,8 @@ fn bent(ray: vec3f, way: vec2f, air: vec4f, half: vec3f, time: f32) -> vec2f {
     if steep > 0.0 {
         waves += ripples(ray.xz, vec2f(0.0), size, time) * steep;
     }
-    return waves * (BEND * air.w * amount);
+    let strength = air.w * amount;
+    return vec3f(waves * (BEND * strength), strength);
 }
 
 /// The distance along the view of the nearest thing at the corners of a square around a place uv,
@@ -127,18 +129,17 @@ fn effect(input: EffectInput) -> vec4f {
     let bent_a = bent(ray, way_a, uniforms.air_a, uniforms.half_a, input.time);
     let bent_b = bent(ray, way_b, uniforms.air_b, uniforms.half_b, input.time);
     let bent_c = bent(ray, way_c, uniforms.air_c, uniforms.half_c, input.time);
-    let angle = bent_a + bent_b + bent_c;
-    if all(angle == vec2f(0.0)) {
+    let most = max(bent_a.z, max(bent_b.z, bent_c.z));
+    if most <= 0.0 {
         return input.color;
     }
+    let angle = bent_a.xy + bent_b.xy + bent_c.xy;
     // Where the line meets the air that bends it most. Weak air round the eye then leaves a thing
     // before a fire guarded.
-    let shares = vec3f(dot(bent_a, bent_a), dot(bent_b, bent_b), dot(bent_c, bent_c));
-    let most = max(shares.x, max(shares.y, shares.z));
     var entry = way_c.x;
-    if shares.x == most {
+    if bent_a.z == most {
         entry = way_a.x;
-    } else if shares.y == most {
+    } else if bent_b.z == most {
         entry = way_b.x;
     }
     entry *= line.w;
