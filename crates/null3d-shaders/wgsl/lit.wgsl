@@ -1671,11 +1671,11 @@ fn normal_frame(input: SurfaceInput) -> mat3x3f {
 
 #ifdef CUSTOM
 /// The surface input of a pixel whose point relative to the camera is `relative`, whose mesh
-/// normal is `normal`, whose material value is `material`, and whose triangle faces the camera
+/// normal is `normal`, whose material value is `carried`, and whose triangle faces the camera
 /// when `front` is true: the values that a mask's test reads, without its texture coordinates, its
 /// vertex color or its pixel position. The masked builds of a custom material's shadow and motion
 /// call it.
-fn surface_place(relative: vec3f, normal: vec3f, material: u32, front: bool) -> SurfaceInput {
+fn surface_place(relative: vec3f, normal: vec3f, carried: u32, front: bool) -> SurfaceInput {
     var input: SurfaceInput;
     input.relativePosition = relative;
     // Toward the camera: from the point for a perspective camera, and one direction for an
@@ -1689,7 +1689,7 @@ fn surface_place(relative: vec3f, normal: vec3f, material: u32, front: bool) -> 
     let face = normalize(cross(dpdx(relative), dpdy(relative)));
     let face_normal = select(-face, face, dot(face, input.viewDirection) >= 0.0);
     // Back faces draw only for double-sided materials, and light as front faces do.
-    let outside = mesh_outside(material, front);
+    let outside = mesh_outside(carried, front);
     let smooth_normal = normalize(normal) * select(-1.0, 1.0, outside);
     let flat_shading = (u32(material_row.strengths.z) & FLAT_SHADING) != 0u;
     input.normal = select(smooth_normal, face_normal, flat_shading);

@@ -400,16 +400,18 @@ fn instance_material(found: Instance) -> u32 {
 
 /// True when a pixel whose triangle faces the camera when `front` shows the outside of its mesh,
 /// the side the mesh's own normals face. A mesh whose transform mirrors it has its winding
-/// reversed, so the GPU calls its outside its back.
-fn mesh_outside(material: u32, front: bool) -> bool {
-    return front != ((material & MIRRORED_MATERIAL) != 0u);
+/// reversed, so the GPU calls its outside its back. `carried` is the pixel's material value. (No
+/// function here names a parameter `material`: the built shader would then rename the uniforms that
+/// a custom material reads by that name.)
+fn mesh_outside(carried: u32, front: bool) -> bool {
+    return front != ((carried & MIRRORED_MATERIAL) != 0u);
 }
 
 /// The sign of a mesh's transform, from a material value that its vertex stage carries: -1 for a
 /// transform that mirrors the mesh, and 1 for any other. The cross product of two directions that
 /// moved through the transform needs it, since a mirror turns the product over.
-fn mesh_handedness(material: u32) -> f32 {
-    return select(1.0, -1.0, (material & MIRRORED_MATERIAL) != 0u);
+fn mesh_handedness(carried: u32) -> f32 {
+    return select(1.0, -1.0, (carried & MIRRORED_MATERIAL) != 0u);
 }
 
 /// A material's parameters, by its id in the material table. (A shader that imports it by name
