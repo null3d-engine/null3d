@@ -260,8 +260,11 @@ test('a full memory and a lost GPU leave the next start alone', async ({ page })
 	expect(await missing).toContain('OUT_OF_DEVICE_MEMORY');
 	expect(await kept(page)).toBe('nothing');
 
+	// The first visit stored the list of its pipelines if a frame drew before the page went. A start
+	// that reads the list builds them ahead, and one that fails there is built again without a word. The
+	// lost GPU refuses one build alone, so this start reads no list, and its frames ask for that build.
 	const failed = consoleText(page, 'did not build');
-	await page.goto(`${START}&refuse=lost`);
+	await page.goto(`${START}&refuse=lost&builds=fresh`);
 	await failed;
 	// The engine draws on with a new device, so the page ends without an error.
 	expect((await pageResultWhileProgressing<StartResult>(page, WAIT)).error).toBeUndefined();
