@@ -37,7 +37,7 @@ export default defineSketch(async (ctx) => {
 	reportLoading(ctx);
 	const day = timeOfDay(8.6, { heading: -2.5, model: 'physical' });
 	scene.setBackground({ atmosphere: { ...day.atmosphere, cloudCoverage: 0.35 } });
-	scene.setEnvironment(await assets.skyEnvironment());
+	const skyLight = assets.skyEnvironment();
 	scene.setFog({ color: day.fog.color, density: 0.006, sunGlow: day.fog.sunGlow });
 	post.set({
 		exposure: day.exposure * 1.9,
@@ -125,6 +125,7 @@ export default defineSketch(async (ctx) => {
 		const head = part({ mesh: heads[t % 5], material: petals, parent, position: [0, height, 0] });
 		return { parent, head, x, z };
 	});
+	scene.setEnvironment(await skyLight);
 	return {
 		onUpdate(dt) {
 			view.update(dt);

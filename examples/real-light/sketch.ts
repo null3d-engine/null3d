@@ -63,8 +63,9 @@ export default defineSketch<{ moment?: string; exposure?: string }>(async (ctx) 
 		emissive: '#ffb469',
 		emissiveIntensity: LUMENS / (Math.PI * PANES),
 	});
-	const environment = await assets.skyEnvironment();
+	const skyLight = assets.skyEnvironment();
 	await createPorch(ctx, await loadFlora(ctx, sway, ['olive', 'cypress', 'oleander']), glow);
+	const environment = await skyLight;
 
 	const sign = scene.createGroup({ position: [-1.9, 3.35, 0.1] });
 	ui.trackLabel(sign, 'values');

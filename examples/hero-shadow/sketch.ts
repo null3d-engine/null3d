@@ -37,8 +37,7 @@ export default defineSketch(async (ctx) => {
 	reportLoading(ctx);
 	const day = timeOfDay(HOUR, DAY);
 	scene.setBackground({ atmosphere: { ...day.atmosphere, cloudCoverage: 0.3 } });
-	const environment = await assets.skyEnvironment();
-	scene.setEnvironment(environment);
+	const skyLight = assets.skyEnvironment();
 	scene.setFog({ ...day.fog, density: 0.004, sunGlow: 0.6 });
 	const sun = scene.createDirectionalLight({
 		...day.light,
@@ -78,6 +77,8 @@ export default defineSketch(async (ctx) => {
 	});
 	const car = createCar(ctx);
 	const yard = await createYard(ctx, camera, marks);
+	const environment = await skyLight;
+	scene.setEnvironment(environment);
 
 	const target: [number, number, number] = [0, 0.3, 0];
 	const view = interact(ctx, camera, { target, ...grounded(30) });

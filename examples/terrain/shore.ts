@@ -16,8 +16,10 @@ const noise = new Noise(19);
 const slope = (x: number, z: number) =>
 	Math.hypot(ground(x + 1, z) - ground(x - 1, z), ground(x, z + 1) - ground(x, z - 1)) / 2;
 /** How green a place is: past the shore's gravel, and off the steep ground. */
-const green = (x: number, z: number) =>
-	smoothstep(ground(x, z), 1.5, 2.6) * (1 - smoothstep(slope(x, z), 0.4, 0.62));
+const green = (x: number, z: number) => {
+	const above = smoothstep(ground(x, z), 1.5, 2.6);
+	return above > 0 ? above * (1 - smoothstep(slope(x, z), 0.4, 0.62)) : 0;
+};
 
 /** Stands the plants and the boulders. The result steps their wind once in each frame. */
 export async function dressShore(
@@ -26,9 +28,11 @@ export async function dressShore(
 ): Promise<() => void> {
 	const wind = createWind(ctx, { camera, box: 160, air: { speed: 3, heading: 2 } });
 	const sway = createSway(ctx, { wind, swayDistance: 60 });
+	// Low, which phones draw, leaves out the shrubs and the flowers, and the shader builds they need.
+	const lush = ctx.quality.preset !== 'low';
 	const [scans, flora] = await Promise.all([
 		loadGardenScans(ctx),
-		loadFlora(ctx, sway, ['birch', 'juniper', 'shrub', 'flowers']),
+		loadFlora(ctx, sway, lush ? ['birch', 'juniper', 'shrub', 'flowers'] : ['birch', 'juniper']),
 	]);
 	const valley = (
 		reach: number,
@@ -86,30 +90,32 @@ export async function dressShore(
 		}),
 		{ reach: 260 },
 	);
-	flora.stand(
-		'shrub',
-		valley(230, {
-			seed: 11,
-			tries: 7000,
-			chance: (x, z) => 0.3 * green(x, z) * groves(x, z),
-			size: [0.6, 1.2],
-			sink: 0.16,
-			room: 2.4,
-		}),
-		{ reach: 160, layers: LOW_LAYER },
-	);
-	flora.stand(
-		'flowers',
-		valley(210, {
-			seed: 13,
-			tries: 30_000,
-			chance: (x, z) =>
-				0.5 * green(x, z) * smoothstep(noise.fbm2(x * 0.08, z * 0.08 + 9, 3), 0.02, 0.12),
-			size: [0.7, 1.2],
-			room: 0.8,
-		}),
-		{ shadows: false, reach: 45, layers: LOW_LAYER },
-	);
+	if (lush) {
+		flora.stand(
+			'shrub',
+			valley(230, {
+				seed: 11,
+				tries: 7000,
+				chance: (x, z) => 0.3 * green(x, z) * groves(x, z),
+				size: [0.6, 1.2],
+				sink: 0.16,
+				room: 2.4,
+			}),
+			{ reach: 160, layers: LOW_LAYER },
+		);
+		flora.stand(
+			'flowers',
+			valley(210, {
+				seed: 13,
+				tries: 30_000,
+				chance: (x, z) =>
+					0.5 * green(x, z) * smoothstep(noise.fbm2(x * 0.08, z * 0.08 + 9, 3), 0.02, 0.12),
+				size: [0.7, 1.2],
+				room: 0.8,
+			}),
+			{ shadows: false, reach: 45, layers: LOW_LAYER },
+		);
+	}
 
 	const beds = await Promise.all(
 		// Four beds along the camera's circle, so the far ones cost nothing.
@@ -118,15 +124,17 @@ export async function dressShore(
 			return createGrass(ctx, {
 				height: ground,
 				area: { x, z, size: 230 },
-				count: 60_000,
+				count: 40_000,
+				clump: 0.8,
 				seed: 40 + k,
 				where: (px, pz) =>
 					Math.abs(inland(px, pz) - 22) < 26 &&
-					green(px, pz) > 0.35 + 0.5 * noise.value2(px * 0.4, pz * 0.4) &&
-					// Each place belongs to its nearest bed, so no two beds overlap.
+					// Each place belongs to its nearest bed, so no two beds overlap. The question that
+					// takes the most time comes last.
 					Math.floor(
 						((Math.atan2(pz, px) - 3.9 + Math.PI / 4 + 4 * Math.PI) / (Math.PI / 2)) % 4,
-					) === k,
+					) === k &&
+					green(px, pz) > 0.35 + 0.5 * noise.value2(px * 0.4, pz * 0.4),
 				color: '#5d6b2f',
 				wind: wind.field,
 				camera,

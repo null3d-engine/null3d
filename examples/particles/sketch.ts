@@ -21,7 +21,7 @@ export default defineSketch(async (ctx) => {
 	reportLoading(ctx);
 	const dusk = timeOfDay(HOUR, { heading: 0.5, model: 'physical' });
 	scene.setBackground({ atmosphere: { ...dusk.atmosphere, cloudCoverage: 0.25 } });
-	scene.setEnvironment(await assets.skyEnvironment());
+	const skyLight = assets.skyEnvironment();
 	scene.setFog({ ...dusk.fog, density: 0.018, heightFalloff: 0.12 });
 	scene.createDirectionalLight({
 		...dusk.light,
@@ -107,6 +107,7 @@ export default defineSketch(async (ctx) => {
 		alphaOverLife: [0, 1, 0.1, 1, 0.2, 1, 0],
 	});
 	await glade.ready;
+	scene.setEnvironment(await skyLight);
 	return {
 		onUpdate(dt) {
 			fire.flicker(time.now);

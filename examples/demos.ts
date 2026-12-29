@@ -750,6 +750,7 @@ export const DEMOS: readonly Demo[] = [
 		],
 		leaveOut: ['area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
+		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 120,
 	},
 	{
@@ -1190,6 +1191,7 @@ export const DEMOS: readonly Demo[] = [
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 2,
 		// CI's software GPU compiles the wood's swaying materials and draws the haze slowly.
+		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 600,
 	},
 	{

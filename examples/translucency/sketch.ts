@@ -18,7 +18,7 @@ export default defineSketch(async (ctx) => {
 	// Golden hour, with the sun low beyond the garden, to the right of the camera's view.
 	const day = timeOfDay(17.1, { heading: -Math.PI / 2 + 0.55, model: 'physical' });
 	scene.setBackground({ atmosphere: { ...day.atmosphere, cloudCoverage: 0.25 } });
-	scene.setEnvironment(await assets.skyEnvironment());
+	const skyLight = assets.skyEnvironment();
 	scene.setFog({ color: day.fog.color, density: 0.008, sunGlow: day.fog.sunGlow * 0.6 });
 	post.set({
 		exposure: day.exposure * 2.7,
@@ -120,6 +120,7 @@ export default defineSketch(async (ctx) => {
 	});
 	const scripted = vec3.create();
 	const at = vec3.create();
+	scene.setEnvironment(await skyLight);
 	return {
 		onUpdate(dt) {
 			// The camera sways a little from side to side, low under the leaves, toward the sun.

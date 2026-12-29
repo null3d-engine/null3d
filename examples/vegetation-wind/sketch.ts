@@ -29,7 +29,7 @@ export default defineSketch(async (ctx) => {
 	scene.setBackground({
 		atmosphere: { ...day.atmosphere, cloudCoverage: 0.35, aerialPerspective: 1.5 },
 	});
-	scene.setEnvironment(await assets.skyEnvironment());
+	const skyLight = assets.skyEnvironment();
 	scene.setFog({ ...day.fog, density: 0.0022, heightFalloff: 0.02 });
 	post.set({
 		exposure: day.exposure * exposure,
@@ -80,6 +80,7 @@ export default defineSketch(async (ctx) => {
 	});
 
 	let announced = false;
+	scene.setEnvironment(await skyLight);
 	return {
 		onUpdate(dt) {
 			flight?.(time.now, camera);

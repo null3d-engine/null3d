@@ -92,6 +92,8 @@ const SKIES: readonly SkyCheck[] = [
 	{ demo: 'terrain', least: 25, software: true },
 ];
 
+/** The demos whose scenery a software GPU draws in time at Low alone. */
+const SOFTWARE_LOW = new Set(['terrain', 'time-of-day', 'water']);
 /** The demos that this browser opens: a software GPU opens the scenes that it draws in time. */
 const OPENED = SOFTWARE_GPU ? SKIES.filter((sky) => sky.software) : SKIES;
 /** How long one page may take. */
@@ -132,7 +134,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			// minutes more. On the software GPU one drawn frame shows it at a smaller size and a
 			// lower preset for the scenes that need one.
 			const mood = sky.mood ? `&mood=${sky.mood}` : '';
-			const preset = sky.preset ?? (SOFTWARE_GPU && sky.demo === 'terrain' ? 'low' : PRESET);
+			const preset = sky.preset ?? (SOFTWARE_GPU && SOFTWARE_LOW.has(sky.demo) ? 'low' : PRESET);
 			const fewer = SOFTWARE_GPU ? '&size=320x180&frames=1' : '';
 			await page.goto(`demo-sky.html?demo=${sky.demo}${mood}&gpu=${gpu}&preset=${preset}${fewer}`);
 			const frame = await pageResult<SkyFrame>(page, PAGE_WAIT_MS);

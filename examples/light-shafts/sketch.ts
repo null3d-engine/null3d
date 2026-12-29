@@ -47,7 +47,7 @@ export default defineSketch(async (ctx) => {
 	});
 	// The sky lights the wood too, through an environment map made from it.
 	scene.setBackground({ atmosphere: { ...day.atmosphere, cloudCoverage: 0.15 } });
-	scene.setEnvironment(await assets.skyEnvironment(), { intensity: 0.9 });
+	const skyLight = assets.skyEnvironment();
 	const [r, g, b] = day.fog.color;
 	scene.setFog({
 		color: [r * SHADE, g * SHADE, b * SHADE],
@@ -72,6 +72,7 @@ export default defineSketch(async (ctx) => {
 	wood.update(position);
 	await wood.ready;
 
+	scene.setEnvironment(await skyLight, { intensity: 0.9 });
 	return {
 		onUpdate(dt) {
 			if (!view.userCamera) {

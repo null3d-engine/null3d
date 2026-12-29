@@ -22,14 +22,15 @@ export default defineSketch<{ grid?: string }>(async (ctx) => {
 	const day: TimeOfDay = timeOfDay(hourAt(0), DAY);
 	const sky = { atmosphere: { ...day.atmosphere, cloudCoverage: 0.2 } };
 	scene.setBackground(sky);
-	const environment = await assets.skyEnvironment();
-	scene.setEnvironment(environment);
+	const skyLight = assets.skyEnvironment();
 	const sun = scene.createDirectionalLight({
 		...day.light,
 		castShadows: true,
 		shadow: { distance: 34, angularSize: 0.0093 },
 	});
 	const albedoOf = await createCourt(ctx);
+	const environment = await skyLight;
+	scene.setEnvironment(environment);
 
 	// One probe for each meter. The bake casts its rays at the scene's own meshes, and asks for the
 	// color that each surface sends back.

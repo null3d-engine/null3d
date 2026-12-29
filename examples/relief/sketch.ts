@@ -7,7 +7,7 @@
 // and the grass, the shrubs and the far trees are in plants.ts.
 import { defineSketch, timeOfDay, type Vec3 } from '@null3d/engine';
 import { icosahedron } from '@null3d/geometry';
-import { grounded, interact, overLand } from '../lib/interact';
+import { interact, overLand } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
 import { hillColor, hills, maps, rock, rockColor } from './heights';
 import { plantHill } from './plants';
@@ -34,7 +34,7 @@ export default defineSketch<{ parallax?: string }>(async (ctx) => {
 	const day = timeOfDay(HOUR, DAY);
 	const sky = { atmosphere: { ...day.atmosphere, cloudCoverage: 0.3, time: 0 } };
 	scene.setBackground(sky);
-	scene.setEnvironment(await assets.skyEnvironment());
+	const skyLight = assets.skyEnvironment();
 	scene.setFog({ ...day.fog, density: 0.006, sunGlow: 0.6 });
 	post.set({
 		exposure: day.exposure * 2,
@@ -44,8 +44,7 @@ export default defineSketch<{ parallax?: string }>(async (ctx) => {
 		vignette: { intensity: 0.35 },
 		sharpen: 0.25,
 	});
-	const target: Vec3 = [0, ground(0, -2) + 1.2, -2];
-	const eye = ground(0, 12) + 4.5;
+	const [target, eye] = [[0, ground(0, -2) + 1.2, -2] as Vec3, ground(0, 12) + 4.5];
 	const camera = scene.createPerspectiveCamera({
 		fov: 45,
 		far: 2000,
@@ -53,7 +52,7 @@ export default defineSketch<{ parallax?: string }>(async (ctx) => {
 		target,
 	});
 	scene.setActiveCamera(camera);
-	const view = interact(ctx, camera, { target, ...grounded(26), ...overLand(ground, 26, 13) });
+	const view = interact(ctx, camera, { target, ...overLand(ground, 26, 13) });
 	scene.createDirectionalLight({
 		...day.light,
 		castShadows: true,
@@ -130,6 +129,7 @@ export default defineSketch<{ parallax?: string }>(async (ctx) => {
 		if (name === 'parallax') setParallax(value === 'On');
 	});
 	if (ctx.data?.parallax !== undefined) quality.set({ parallax: ctx.data.parallax === 'On' });
+	scene.setEnvironment(await skyLight);
 	return {
 		onUpdate(dt) {
 			// The camera drifts from side to side, so the bricks' depth shows, until the user takes it.

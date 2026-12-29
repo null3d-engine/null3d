@@ -43,8 +43,7 @@ export default defineSketch(async (ctx) => {
 	const day = timeOfDay(15, PATH, emptyTimeOfDay());
 	const sky = { atmosphere: { ...day.atmosphere, cloudCoverage: 0.35, aerialPerspective: 1 } };
 	scene.setBackground(sky);
-	const environment = await assets.skyEnvironment();
-	scene.setEnvironment(environment);
+	const skyLight = assets.skyEnvironment();
 	const finish = {
 		exposure: 1,
 		bloom: { intensity: 0.2, threshold: 1 },
@@ -82,6 +81,8 @@ export default defineSketch(async (ctx) => {
 	camera.getPosition(eye);
 	island.update(eye);
 	await island.ready;
+	const environment = await skyLight;
+	scene.setEnvironment(environment);
 	return {
 		onUpdate(dt) {
 			view.update(dt);

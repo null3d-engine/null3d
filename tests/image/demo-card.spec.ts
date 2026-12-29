@@ -25,6 +25,8 @@ const PRESET = 'medium';
 const SOFTWARE_GPU = defaultEnvironment() === 'chromium-swiftshader';
 /** The demos that the software GPU opens. */
 const SOFTWARE_LIST = new Set(['terrain', 'time-of-day', 'shared-textures']);
+/** Those of them whose scenery a software GPU draws in time at Low alone. */
+const SOFTWARE_LOW = new Set(['terrain', 'time-of-day']);
 /** The start of the page's warning for a scene that did not settle in time. */
 const UNSETTLED = 'The scene did not settle within';
 /**
@@ -93,7 +95,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 					baseURL,
 					...(SOFTWARE_GPU ? { viewport: SOFTWARE_WINDOW } : {}),
 				});
-				const preset = SOFTWARE_GPU && demo.name === 'terrain' ? 'low' : PRESET;
+				const preset = SOFTWARE_GPU && SOFTWARE_LOW.has(demo.name) ? 'low' : PRESET;
 				await checkCard(page, demo.name, gpu, firstFrameMs, preset);
 			} finally {
 				await Promise.race([browser.close(), sleep(CLOSE_MS)]);

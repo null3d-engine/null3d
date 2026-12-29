@@ -21,7 +21,7 @@ export default defineSketch(async (ctx) => {
 	// The golden hour sun sets at the street's far end, so the puddles and the paint catch its glare.
 	const day = timeOfDay(17.45, { heading: -Math.PI / 2, model: 'physical' });
 	scene.setBackground({ atmosphere: { ...day.atmosphere, cloudCoverage: 0.3 } });
-	scene.setEnvironment(await assets.skyEnvironment());
+	const skyLight = assets.skyEnvironment();
 	scene.createDirectionalLight({
 		...day.light,
 		castShadows: true,
@@ -93,6 +93,7 @@ export default defineSketch(async (ctx) => {
 
 	// The walker strolls across the street and through the puddles, on a layer that decals skip.
 	const walker = createWalker(ctx, 1 | WALKER);
+	scene.setEnvironment(await skyLight);
 	return {
 		onUpdate(dt) {
 			view.update(dt);

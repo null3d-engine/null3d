@@ -44,7 +44,7 @@ export default defineSketch(async (ctx) => {
 	scene.setBackground({
 		atmosphere: { ...day.atmosphere, cloudCoverage: 0.35, aerialPerspective: 1 },
 	});
-	scene.setEnvironment(await assets.skyEnvironment());
+	const skyLight = assets.skyEnvironment();
 	scene.setFog({ ...day.fog, density: 0.008, sunGlow: 0.5 });
 	scene.createDirectionalLight({
 		...day.light,
@@ -89,6 +89,7 @@ export default defineSketch(async (ctx) => {
 	// The Knight's place on the circle, and its led walk: where it is, the way it faces, its speed.
 	const [at, led] = [vec3.create(), vec3.create()];
 	let [heading, pace, swings] = [0, 0, 0];
+	scene.setEnvironment(await skyLight);
 	return {
 		onUpdate(dt) {
 			// The speed eases between 0 and TOP. The distance walked is its integral, so every frame

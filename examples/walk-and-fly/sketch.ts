@@ -25,7 +25,7 @@ export default defineSketch(async (ctx) => {
 	reportLoading(ctx);
 	const day = timeOfDay(17.1, { heading: 0.3, model: 'physical' });
 	scene.setBackground({ atmosphere: { ...day.atmosphere, cloudCoverage: 0.35 } });
-	scene.setEnvironment(await assets.skyEnvironment());
+	const skyLight = assets.skyEnvironment();
 	scene.setFog({
 		color: day.fog.color,
 		density: 0.01,
@@ -64,6 +64,7 @@ export default defineSketch(async (ctx) => {
 	const fly = createFlyControls(ctx, camera, FLYING);
 	const [eye, ahead, turn] = [vec3.create(), vec3.create(), quat.create()];
 	let flying = false;
+	scene.setEnvironment(await skyLight);
 	return {
 		onUpdate(dt) {
 			const { pointer } = input;

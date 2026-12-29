@@ -35,8 +35,9 @@ export default defineSketch(async (ctx) => {
 	scene.setBackground({
 		atmosphere: { ...day.atmosphere, cloudCoverage: 0.4, aerialPerspective: 3.5 },
 	});
-	scene.setCloudShadows({ distance: 2500, intensity: 0.8 });
-	scene.setEnvironment(await assets.skyEnvironment());
+	// Low, which phones draw, does without the clouds' shade.
+	if (quality.preset !== 'low') scene.setCloudShadows({ distance: 2500, intensity: 0.8 });
+	const skyLight = assets.skyEnvironment();
 	scene.setFog({
 		color: day.fog.color,
 		density: 0.0009,
@@ -118,6 +119,7 @@ export default defineSketch(async (ctx) => {
 	camera.getPosition(eye);
 	terrain.update(eye);
 	await terrain.ready;
+	scene.setEnvironment(await skyLight);
 	return {
 		onUpdate(dt) {
 			if (!view.userCamera) circle(time.now);

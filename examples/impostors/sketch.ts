@@ -21,7 +21,7 @@ export default defineSketch(async (ctx) => {
 	scene.setBackground({
 		atmosphere: { ...day.atmosphere, cloudCoverage: 0.3, aerialPerspective: 3 },
 	});
-	scene.setEnvironment(await assets.skyEnvironment());
+	const skyLight = assets.skyEnvironment();
 	const [r, g, b] = day.fog.color;
 	scene.setFog({
 		color: [r * 0.6, g * 0.6, b * 0.6],
@@ -62,6 +62,7 @@ export default defineSketch(async (ctx) => {
 	// T sweeps the sun, and the cards' light follows it: the bake holds no sun at all.
 	let sweeping = false;
 	let hour = 0.35;
+	scene.setEnvironment(await skyLight);
 	return {
 		onUpdate(dt) {
 			if (input.wasPressed('KeyT')) {

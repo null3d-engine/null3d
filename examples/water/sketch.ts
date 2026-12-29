@@ -32,7 +32,7 @@ export default defineSketch(async (ctx) => {
 	scene.setBackground({
 		atmosphere: { ...day.atmosphere, cloudCoverage: 0.35, aerialPerspective: 3 },
 	});
-	scene.setEnvironment(await assets.skyEnvironment());
+	const skyLight = assets.skyEnvironment();
 	scene.setFog({ color: day.fog.color, density: 0.0035, sunGlow: day.fog.sunGlow });
 	post.set({
 		exposure: day.exposure * 2.4,
@@ -114,6 +114,7 @@ export default defineSketch(async (ctx) => {
 	banks.update(pose);
 	await banks.terrain.ready;
 
+	scene.setEnvironment(await skyLight);
 	return {
 		onUpdate(dt) {
 			const t = time.now;
