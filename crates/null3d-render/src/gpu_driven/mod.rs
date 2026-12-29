@@ -2269,7 +2269,7 @@ impl GpuDrivenRenderer {
             self.config.direct_draws &= self.settings.feature_instances().is_empty();
         }
         let parity = input.parity();
-        self.settings.follow_tints(input, &self.tiles);
+        self.settings.follow_tints(input, &mut self.tiles);
         let shadow = self.settings.shadow_frame(input);
         let camera = self.settings.view_frame(
             ViewId::CAMERA,
@@ -4444,6 +4444,7 @@ impl GpuDrivenRenderer {
                 size,
             )?;
         }
+        self.settings.settle_tints(input, created_pipelines);
         self.tiles.finish(
             input.frame,
             created_pipelines,

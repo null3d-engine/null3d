@@ -650,9 +650,10 @@ The tint map is drawn beside the shadow depth map in a second pass, one layer fo
 - Decals, lines, the moment layer, the light that the subsurface blur spreads, the shadow catcher material and custom materials whose surface writes `s.sunlight` keep gray shadows. Decals cast no shadow and take no `shadowTransmission`. Other custom materials receive the tint in the opaque pass, with the blended and weighted rules above. Every other material that casts a shadow casts a tinted one when its material sets `shadowTransmission`.
 - Fog and the volumetric light shafts keep gray shadows: the fog pass reads the sun's shadow from the depth map itself and lamps from the scalar shadow factor, without the tint map.
 - Screen-space reflections stay off in any frame where the tint pass runs, since the reflections read the opaque copy and the tint map at the same texture unit.
+- An opaque object behind tinted glass has no shadow of its own on the surface behind both. The tint map holds the color of the caster nearest to the light, which is the glass. So the floor behind a stained window and a statue takes the window's color, also where the statue stands in the light. Leave `shadowTransmission` off a pane whose light must show the shadows of the objects behind it.
 - Tint layers hold the material's color alone, one value for each cast shadow texel. Overlapping thin casters do not compound their colors, and a caster's thickness is its material's `thickness` value in the mesh's own units, not its scale in the scene.
 
-The material row takes one more `vec4f`. `set` and `setUniform` can change the color later, as they change any color; the next frame draws the shadow maps again, so a held tile takes the new color at once.
+The material row takes one more `vec4f`. `set` and `setUniform` can change the color later, as they change any color; the next frame draws the shadow maps again, so a held tile takes the new color at once. Where more than 12 tiles must draw, the rest take it in the frames after.
 
 ## What shadows cost
 
@@ -665,7 +666,7 @@ Each cascade and tile draws its casters at the level of detail that its own texe
 
 A masked caster runs a fragment shader that tests its alpha, where other casters run none. So cut-out foliage costs more GPU time in each shadow pass than solid shapes. Its shader builds load the first time a masked caster draws, and it casts no shadow until they are ready. To load them before the first frame instead, pass `preload: ['cutout']` to `createEngine`.
 
-Tinted shadows add a second draw of the casters for each cascade that draws and each tile that redraws, plus one tint map sample at each lit pixel. A scene with no live tint color draws none of that: its shaders only ask whether the frame draws a tint.
+Tinted shadows add a second draw of the casters for each cascade that draws and each tile that redraws, plus one tint map sample at each lit pixel. A scene with no live tint color draws none of that: its shaders hold no code of the tint. A page loads that code with its first tinted material.
 
 Each layer of the shadow map takes 2 bytes per texel: 8 MiB at 2,048 texels on each side. That is half of what 32-bit depth takes, and each cascade's pass writes half the bytes. On a phone's GPU, which keeps a pass's depth in its own fast memory and then writes it out, those writes cost bandwidth. Each read of the map fetches half the bytes too.
 

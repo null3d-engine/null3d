@@ -3268,6 +3268,7 @@ impl CpuCulledRenderer {
                 size,
             )?;
         }
+        self.settings.settle_tints(input, created_pipelines);
         self.tiles.finish(
             input.frame,
             created_pipelines,
@@ -3503,7 +3504,7 @@ impl FrameBuilder for CpuCulledRenderer {
             input.canvas,
             input.render_scale,
         );
-        self.settings.follow_tints(input, &self.tiles);
+        self.settings.follow_tints(input, &mut self.tiles);
         self.shadow = self.settings.shadow_frame(input);
         let camera = self
             .settings

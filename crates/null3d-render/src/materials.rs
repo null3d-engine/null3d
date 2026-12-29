@@ -1423,7 +1423,7 @@ pub struct MaterialTable {
     unmapped: u32,
     /// The live materials whose rows name a shadow transmission color that is not black.
     tints: u32,
-    /// True when a material's shadow transmission color changed since the last call.
+    /// True when the color of a material's tinted shadow changed since the last call.
     tint_changed: bool,
 }
 
@@ -1581,10 +1581,7 @@ impl MaterialTable {
         }
         self.scattering -= u32::from(scatters(self.shading[at], self.features[at]));
         self.unmapped -= u32::from(keeps_display_color(self.features[at]));
-        let tinted = self.rows[at * MATERIAL_FLOATS + param::SHADOW_TRANSMISSION..][..3]
-            .iter()
-            .any(|&v| v > 0.0);
-        if tinted {
+        if self.tinted(at) {
             self.tints -= 1;
             self.tint_changed = true;
         }
@@ -1727,8 +1724,16 @@ impl MaterialTable {
         self.tints > 0
     }
 
-    /// True once after a material's shadow transmission color changed, so the shadow maps draw
-    /// again with the new tint.
+    /// True when the row at `at` names a shadow transmission color that is not black.
+    fn tinted(&self, at: usize) -> bool {
+        self.rows[at * MATERIAL_FLOATS + param::SHADOW_TRANSMISSION..][..3]
+            .iter()
+            .any(|&v| v > 0.0)
+    }
+
+    /// True once after the color that a material lets through to its shadow changed: its shadow
+    /// transmission, or for a tinted material the thickness and absorption of its volume. The
+    /// shadow maps then draw again with the new tint.
     pub fn take_tint_changed(&mut self) -> bool {
         std::mem::take(&mut self.tint_changed)
     }
@@ -1904,17 +1909,22 @@ impl MaterialTable {
         }
         let start = id as usize * MATERIAL_FLOATS + at;
         if at == param::SHADOW_TRANSMISSION {
-            let old = &self.rows[start..start + 3];
-            let was = old.iter().any(|&v| v > 0.0);
+            let was = self.tinted(id as usize);
             let now = values.iter().any(|&v| v > 0.0);
             if now && !was {
                 self.tints += 1;
             } else if was && !now {
                 self.tints -= 1;
             }
-            if old != values {
-                self.tint_changed = true;
-            }
+        }
+        // The shadow's color is the transmission after the volume absorbed its part of the light.
+        let colors_shadow = at == param::SHADOW_TRANSMISSION
+            || matches!(
+                at,
+                param::THICKNESS | param::ATTENUATION_COLOR | param::ATTENUATION_DISTANCE
+            ) && self.tinted(id as usize);
+        if colors_shadow && self.rows[start..start + values.len()] != *values {
+            self.tint_changed = true;
         }
         let row = self.rows.get_mut(start..start + values.len());
         row.ok_or(MaterialError::Unknown(id))?
@@ -3074,6 +3084,20 @@ mod tests {
             .set(first, param::SHADOW_TRANSMISSION, &[0.2, 0.6, 0.1])
             .unwrap();
         assert!(!table.take_tint_changed());
+        // The volume absorbs part of a tinted material's light, so its values change the color too.
+        // Those of a material without a tint do not.
+        for (at, values) in [
+            (param::THICKNESS, &[0.5][..]),
+            (param::ATTENUATION_COLOR, &[0.5, 0.2, 0.1]),
+            (param::ATTENUATION_DISTANCE, &[2.0]),
+        ] {
+            table.set(second, at, values).unwrap();
+            assert!(!table.take_tint_changed(), "{at} without a tint");
+            table.set(first, at, values).unwrap();
+            assert!(table.take_tint_changed(), "{at}");
+            table.set(first, at, values).unwrap();
+            assert!(!table.take_tint_changed(), "{at} again");
+        }
         // A second tinted material counts once more, and black removes it.
         table
             .set(second, param::SHADOW_TRANSMISSION, &[0.0, 0.0, 0.5])

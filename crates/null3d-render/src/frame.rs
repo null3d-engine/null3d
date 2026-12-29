@@ -1709,6 +1709,8 @@ pub struct SceneSettings {
     /// The cascades' count and size and the tiles' shape that the shadow tint map holds, while a
     /// material casts a tinted shadow.
     tint_shape: Option<([u32; 2], AtlasShape)>,
+    /// The frame that last created pipelines in a scene with tinted shadows, until they are built.
+    tint_pipelines: Option<u32>,
     /// The camera object and lens that fit the main directional light's cascades in place of the
     /// camera's view, for the debug API's shadow camera.
     shadow_camera: Option<(Handle, Lens)>,
@@ -1935,6 +1937,7 @@ impl SceneSettings {
             casters_moved: false,
             tiles_stale: false,
             tint_shape: None,
+            tint_pipelines: None,
             shadow_camera: None,
             decal_layers: ALL_LAYERS,
             mirror_halvings: 1,
@@ -4942,13 +4945,13 @@ impl SceneSettings {
     }
 
     /// Draws every shadow cascade and tile again when the tinted shadows of the frame `input` need
-    /// it: after a new shadow transmission color, and after a new shape of the shadow tint map,
+    /// it: after a new color of a tinted shadow, and after a new shape of the shadow tint map,
     /// which holds the cascades' layers and the tiles' in one texture and comes up empty. Call it
     /// before [`Self::shadow_frame`] and before `tiles` plans the frame, so a cascade or a tile
     /// that rests shows no old tint for a frame.
     #[optimize(size)]
-    pub(crate) fn follow_tints(&mut self, input: &FrameInput<'_>, tiles: &ShadowTiles) {
-        let mut stale = self.materials.take_tint_changed();
+    pub(crate) fn follow_tints(&mut self, input: &FrameInput<'_>, tiles: &mut ShadowTiles) {
+        let recolored = self.materials.take_tint_changed();
         let shape = self.materials.any_tints().then(|| {
             let sun = self.lighting.sun_shadow;
             let hero = sun.and_then(|sun| self.sun_hero(input.scene, input.parity(), &sun));
@@ -4956,10 +4959,28 @@ impl SceneSettings {
             let tiles = tiles.shape_for(input.shadow_lights, self.tiles, hero.as_ref());
             (cascades, tiles)
         });
-        stale |= shape.is_some() && shape != self.tint_shape;
+        let empty = shape.is_some() && shape != self.tint_shape;
         self.tint_shape = shape;
-        if stale {
+        if empty {
+            tiles.forget_held();
+        }
+        if empty || recolored {
             self.mark_casters_moved();
+        }
+    }
+
+    /// Draws every cascade once more after the pipelines that a scene with tinted shadows made are
+    /// built. A caster draws nothing while its pipeline builds, so a far cascade could rest without
+    /// its color until its next turn. Call it at the end of the frame `input`, whose list created
+    /// pipelines when `created`. The tiles follow the same rule in [`ShadowTiles::finish`].
+    pub(crate) fn settle_tints(&mut self, input: &FrameInput<'_>, created: bool) {
+        let built = |frame| crate::pipelines::built_by(frame, input.pipelines_built);
+        if self.tint_pipelines.is_some_and(built) {
+            self.tint_pipelines = None;
+            self.shadow_schedule.reset();
+        }
+        if created && self.materials.any_tints() && !built(input.frame) {
+            self.tint_pipelines = Some(input.frame);
         }
     }
 

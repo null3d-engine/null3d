@@ -860,7 +860,14 @@ impl ShadowTiles {
         if created_pipelines {
             self.last_new_pipeline = frame;
         }
-        if !draws || !crate::pipelines::built_by(self.last_new_pipeline, pipelines_built) {
+        if !draws {
+            // The passes of a frame that only loads do not run, so its tiles hold nothing.
+            for (slot, planned) in self.slots.iter_mut().zip(&self.frames) {
+                slot.held &= planned.is_none();
+            }
+            return;
+        }
+        if !crate::pipelines::built_by(self.last_new_pipeline, pipelines_built) {
             return;
         }
         for (slot, drawn) in self.slots.iter_mut().zip(&self.frames) {
@@ -930,6 +937,14 @@ impl ShadowTiles {
     pub fn forget_drawn(&mut self) {
         self.slots.iter_mut().for_each(|slot| slot.clean = false);
         self.hero.clean = false;
+    }
+
+    /// Makes every tile draw again in this frame as one that holds nothing, as after the shadow tint
+    /// map came up new: a tile that waited for a later frame would show its light's shadows without
+    /// their color.
+    pub(crate) fn forget_held(&mut self) {
+        self.forget_drawn();
+        self.slots.iter_mut().for_each(|slot| slot.held = false);
     }
 
     /// Forgets what the GPU holds, after the thread that draws replaced the GPU: every tile draws
