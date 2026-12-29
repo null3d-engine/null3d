@@ -7,7 +7,7 @@
 // builds ahead stall the page.
 
 import * as G from '../../generated/gpu';
-import { drawsTwoColors } from '../color-targets';
+import { drawsTwoColors } from '../build-kinds';
 import {
 	forEachFallbackAttribute,
 	forEachVertexAttribute,
@@ -90,6 +90,8 @@ const LOOK_MS = 4;
 const COMPILE_LOOKS = 4;
 /** The least time that the hidden draws get between two pauses, in ms. */
 const PAUSE_GAP_MS = 100;
+/** How long a refused pause holds the hidden draws back, in ms, unless the engine asks again. */
+const REFUSED_PAUSE_MS = 100;
 
 /**
  * Draws one hidden pixel with each program of the last start's list and of the pipelines that the
@@ -111,7 +113,8 @@ export class WarmDraws {
 	private stopped = false;
 	/** The looks so far, of which each `COMPILE_LOOKS`th asks about the background compiles. */
 	private looks = 0;
-	private paused = false;
+	/** When the pause ends, in ms: never for a granted one, until `resume`. */
+	private pausedUntil = 0;
 	/** When the last pause ended, in ms. */
 	private resumedAt = -PAUSE_GAP_MS;
 
@@ -150,21 +153,24 @@ export class WarmDraws {
 
 	/**
 	 * Holds the hidden draws back while the engine times how long the GPU's queue takes, and says
-	 * whether none is on its way there, so the timing can start. While one still is, a later call
-	 * asks again. The draws keep `PAUSE_GAP_MS` between two pauses, so timings in a row do not hold
-	 * them up.
+	 * whether none is on its way there, so the timing can start. A granted pause lasts until
+	 * `resume`. While a draw is still on its way, the pause is refused: a later call asks again, and
+	 * the draws go on after `REFUSED_PAUSE_MS` when none comes. The draws keep `PAUSE_GAP_MS` between
+	 * two pauses, so timings in a row do not hold them up.
 	 */
 	pause(): boolean {
 		if (this.stopped) return true;
-		if (!this.paused && performance.now() - this.resumedAt < PAUSE_GAP_MS) return false;
-		this.paused = true;
-		return this.fence === null;
+		const now = performance.now();
+		if (now >= this.pausedUntil && now - this.resumedAt < PAUSE_GAP_MS) return false;
+		const granted = this.fence === null;
+		this.pausedUntil = granted ? Number.POSITIVE_INFINITY : now + REFUSED_PAUSE_MS;
+		return granted;
 	}
 
 	/** Ends a pause. */
 	resume(): void {
-		if (!this.paused) return;
-		this.paused = false;
+		if (this.pausedUntil === 0) return;
+		this.pausedUntil = 0;
 		this.resumedAt = performance.now();
 	}
 
@@ -201,7 +207,7 @@ export class WarmDraws {
 			gl.deleteSync(this.fence);
 			this.fence = null;
 		}
-		if (this.paused) return;
+		if (performance.now() < this.pausedUntil) return;
 		for (const [key, command] of this.pending) {
 			const program = host.program(
 				command[1] as number,

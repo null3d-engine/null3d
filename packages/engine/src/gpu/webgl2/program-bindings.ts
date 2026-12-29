@@ -2,7 +2,7 @@
 // them without loading the program compiler or the shader tables.
 
 import { FORMAT_R8_UNORM } from '../../generated/gpu';
-import { cloudsOnly } from '../sun-reads';
+import { cloudsOnly } from '../build-kinds';
 
 /**
  * The first slot of each bind group. A slot is a uniform block binding point, a sampler's place and

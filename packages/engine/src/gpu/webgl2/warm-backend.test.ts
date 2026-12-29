@@ -87,6 +87,7 @@ async function started(
 	fragment: { uniformBlocks?: unknown[]; textures?: unknown[] } = {},
 	samplers: Samplers = [],
 	stalled = false,
+	whileLoading: (backend: WebGL2Backend) => void = () => {},
 ) {
 	const context = fakeContext(samplers);
 	const backend = new WebGL2Backend(
@@ -100,6 +101,7 @@ async function started(
 	if (stalled) Atomics.store(slots, Slot.BuildsAheadStall, 1);
 	backend.watchStall(slots);
 	backend.startWarm();
+	whileLoading(backend);
 	await import('./warm-draws');
 	await looks();
 	const stage = { source: '', uniformBlocks: [], textures: [] };
@@ -278,6 +280,12 @@ describe('the hidden draws of the WebGL2 backend', () => {
 		await looks();
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(0);
 		expect(refused).toEqual([]);
+		// The scene's own draw links the program again and takes it.
+		state.links = true;
+		calls.length = 0;
+		replay(backend, setPipeline(1), true);
+		expect(named(calls, 'getProgramParameter')).not.toHaveLength(0);
+		expect(named(calls, 'useProgram')).toHaveLength(1);
 	});
 
 	it("wait while the renderer times the GPU's queue, and keep time between two timings", async () => {
@@ -296,6 +304,31 @@ describe('the hidden draws of the WebGL2 backend', () => {
 		expect(backend.pauseWarm()).toBe(false);
 		await looks();
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(2);
+	});
+
+	it('go on after a refused pause that nobody asks for again', async () => {
+		const { backend, calls, state } = await started();
+		state.signaled = false;
+		replay(backend, [...create(1), ...create(2, { flags: G.STATE_CULL_NONE })], false);
+		await looks();
+		expect(backend.pauseWarm()).toBe(false);
+		state.signaled = true;
+		await looks();
+		expect(named(calls, 'drawArraysInstanced')).toHaveLength(1);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(named(calls, 'drawArraysInstanced')).toHaveLength(2);
+	});
+
+	it('keep a pause that began while their code loaded', async () => {
+		const { backend, calls } = await started({}, [], false, (loading) => {
+			expect(loading.pauseWarm()).toBe(true);
+		});
+		replay(backend, create(1), false);
+		await looks();
+		expect(named(calls, 'drawArraysInstanced')).toHaveLength(0);
+		backend.resumeWarm();
+		await looks();
+		expect(named(calls, 'drawArraysInstanced')).toHaveLength(1);
 	});
 
 	it('draw nothing where builds ahead stall the page, or on a lost context', async () => {

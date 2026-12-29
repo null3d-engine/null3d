@@ -22,7 +22,7 @@ const RETRY_WAITS: readonly (number | undefined)[] = [250, 500, undefined];
 /** The function in every shader that reads the sun's shadow, on both GPU paths. */
 const READS_SUN = ' sun_shadow_unmixed(';
 
-export { cloudsOnly, readsSun } from './sun-reads';
+export { cloudsOnly, readsSun } from './build-kinds';
 
 /** What the console says before why a pipeline could not take the soft edges. */
 export const SOFT_REFUSED =

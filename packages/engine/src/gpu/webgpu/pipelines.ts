@@ -256,8 +256,8 @@ import type {
 } from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
+import { drawsTwoColors } from '../build-kinds';
 import type { BuildQueue } from '../build-queue';
-import { drawsTwoColors } from '../color-targets';
 import { debugShader } from '../debug-shaders';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';

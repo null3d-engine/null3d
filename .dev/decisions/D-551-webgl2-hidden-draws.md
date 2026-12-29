@@ -15,7 +15,7 @@ A first visit on a WebGL2 device spends seconds in the first frames while the dr
 - A pipeline of the weighted layer draws into both of the layer's color targets, as the scene's draw does.
 - A fence waits between two hidden draws, so they do not hold up the page.
 - A frame that only uploads leaves each hidden draw to come. A real draw with a pipeline cancels its hidden one.
-- The probe that times the GPU's queue before the first frame waits until no hidden draw is on its way, and holds the next ones back. A driver that takes seconds for a first draw would otherwise count as one whose builds stall the page, and later starts would build nothing ahead. The hidden draws keep 100 ms between two timings.
+- The probe that times the GPU's queue before the first frame waits until no hidden draw is on its way, and holds the next ones back. A driver that takes seconds for a first draw would otherwise count as one whose builds stall the page, and later starts would build nothing ahead. The hidden draws keep 100 ms between two timings. A pipeline list can put a hidden draw on its way before the first timing. Where a driver's builds hold the queue and end together with that draw, no timing runs, and the watch on the frames' gaps finds the stall during the calibration instead.
 - A program that a hidden draw cannot link reports nothing. The scene's own draw links it once more and reports the refusal.
 - The hidden-draw code is a module of its own that loads on demand, apart from the start download. There is no setting.
 - The hidden draws stop and free every GL object that they made once the scene shows its first frame.

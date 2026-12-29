@@ -675,6 +675,8 @@ export class WebGL2Backend implements ViewHolder {
 	private warmLoading = false;
 	/** True once the hidden draws stopped, after the first frame showed or the backend stopped. */
 	private warmStopped = false;
+	/** True while the renderer times the GPU's queue, which a module that loads meanwhile must know. */
+	private warmPaused = false;
 	/** The commands that arrived before the hidden draws' module loaded. */
 	private warmQueue: WarmCommand[] | undefined;
 	/** The GL state that a running hidden draw saves and restores. */
@@ -1693,6 +1695,7 @@ export class WebGL2Backend implements ViewHolder {
 				}
 				this.warm = new Draws(this.warmHost(), this.gl, this.warmQueue ?? []);
 				this.warmQueue = undefined;
+				if (this.warmPaused) this.warm.pause();
 			},
 			() => {
 				this.warmLoading = false;
@@ -1827,11 +1830,13 @@ export class WebGL2Backend implements ViewHolder {
 	 * queue holds none, so the timing can start.
 	 */
 	pauseWarm(): boolean {
-		return this.warm?.pause() ?? true;
+		this.warmPaused = this.warm?.pause() ?? true;
+		return this.warmPaused;
 	}
 
 	/** Ends a pause of the hidden draws. */
 	resumeWarm(): void {
+		this.warmPaused = false;
 		this.warm?.resume();
 	}
 
