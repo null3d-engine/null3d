@@ -3397,13 +3397,14 @@ impl SceneSettings {
         &self.levels
     }
 
-    /// True when the rows of bucket `key` that mirror `mesh` draw apart from the others: its pipeline
-    /// culls faces, or a level of the mesh names a one-sided material of its own, whose bucket
-    /// takes the mark from this key.
-    pub(crate) fn tells_mirror(&self, key: &BucketKey, mesh: u32) -> bool {
+    /// True when the bucket `key` of level `level` of `mesh` keeps the rows that mirror the mesh
+    /// apart from the others: its pipeline culls faces, or a level after it names a one-sided
+    /// material. A level's key comes from the key of the level before it, so the mark must reach
+    /// that level through this one.
+    pub(crate) fn tells_mirror(&self, key: &BucketKey, mesh: u32, level: usize) -> bool {
         key.0.culls_faces()
             || self.levels.of(mesh).is_some_and(|set| {
-                (1..set.len()).any(|level| match set.material(level) {
+                (level + 1..set.len()).any(|later| match set.material(later) {
                     0 => false,
                     own => self.materials().features(own - 1) & feature::DOUBLE_SIDED == 0,
                 })

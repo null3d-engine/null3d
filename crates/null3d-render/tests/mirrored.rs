@@ -97,15 +97,23 @@ fn signs(draws: &[Draw], template: u32) -> (u32, u32) {
 /// counts; the culling shader reads the same table of buckets.
 macro_rules! on_both_builders {
     ($check:expr) => {
-        $check(World::build(CpuCulledRenderer::new(CpuCulledConfig {
-            multi_draw: false,
-            ..CpuCulledConfig::default()
-        })));
-        $check(World::with_config(RendererConfig {
-            direct_draws: true,
-            ..RendererConfig::default()
-        }));
+        $check(webgl2());
+        $check(webgpu());
     };
+}
+
+fn webgl2() -> World<CpuCulledRenderer> {
+    World::build(CpuCulledRenderer::new(CpuCulledConfig {
+        multi_draw: false,
+        ..CpuCulledConfig::default()
+    }))
+}
+
+fn webgpu() -> World {
+    World::with_config(RendererConfig {
+        direct_draws: true,
+        ..RendererConfig::default()
+    })
 }
 
 /// The world's lit objects that show: two boxes and balls.
@@ -277,6 +285,25 @@ fn a_blended_batch_of_one_pass_draws_its_rows_with_one_pipeline() {
     on_both_builders!(a_single_pass_takes_no_mark);
 }
 
+fn lines_take_no_mark<B: FrameBuilder>(mut world: World<B>) {
+    let batch = resting_batch(&mut world, 1);
+    let settings = world.renderer.settings_mut();
+    settings.set_debug_view(DebugView::Wireframe);
+    let mut watched = Watched::new(world);
+    watched.mirror_rows(batch, true);
+    let lines: Vec<Draw> = (watched.step(true).into_iter())
+        .filter(|d| d.state & state_flags::LINE_LIST != 0 && d.instances >= 100)
+        .collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].instances >= 300, "{lines:?}");
+    assert_eq!(lines[0].state & state_flags::MIRRORED, 0);
+}
+
+#[test]
+fn a_wireframe_batch_of_both_signs_draws_together() {
+    on_both_builders!(lines_take_no_mark);
+}
+
 fn both_faces_take_one_pipeline<B: FrameBuilder>(mut world: World<B>) {
     let material = world
         .renderer
@@ -327,16 +354,29 @@ fn lit_material<B: FrameBuilder>(world: &mut World<B>, features: u32) -> u32 {
     made + 1
 }
 
-/// The states and instances of a batch of 100 mirrored rows and 200 others, whose mesh has a level
-/// with a material of its own that every row draws.
-fn level_states<B: FrameBuilder>(mut world: World<B>, base: u32, own: u32) -> Vec<(u32, u32)> {
+/// The states and instances of a batch of 100 mirrored rows and 200 others, whose rows all draw the
+/// last of their mesh's levels. `base` gives the features of the batch's material, and `levels`
+/// those of each level's own, or `None` for a level that keeps the material before it.
+fn level_states<B: FrameBuilder>(
+    mut world: World<B>,
+    base: u32,
+    levels: &[Option<u32>],
+) -> Vec<(u32, u32)> {
     let base = lit_material(&mut world, base);
-    let own = lit_material(&mut world, own);
+    let mut own = Vec::new();
+    for level in levels {
+        own.push(level.map_or(0, |features| lit_material(&mut world, features)));
+    }
     let settings = world.renderer.settings_mut();
-    let meshes = settings.meshes_mut();
-    let level = meshes.add(&base_sphere(0.5, [6, 4])).unwrap() + 1;
+    let mut meshes = Vec::new();
+    for k in 0..levels.len() as u32 {
+        let mesh = base_sphere(0.5, [7 - k, 5 - k]);
+        meshes.push(settings.meshes_mut().add(&mesh).unwrap() + 1);
+    }
+    let switches: Vec<f32> = (1..=levels.len()).map(|k| k as f32 * 1e-6).collect();
+    let by_error = vec![Switch::Error; levels.len()];
     settings
-        .set_mesh_levels(2, &[level], &[1e-6], &[Switch::Error], &[own], 0b10)
+        .set_mesh_levels(2, &meshes, &switches, &by_error, &own, 0)
         .unwrap();
     let batch = resting_batch(&mut world, base);
     // The world's own ball draws the same mesh, with the world's one-sided material at first.
@@ -352,19 +392,32 @@ fn level_states<B: FrameBuilder>(mut world: World<B>, base: u32, own: u32) -> Ve
     states
 }
 
+/// The draws of 200 plain rows and 100 mirrored ones by a one-sided material.
+const SIGNS_APART: [(u32, u32); 2] = [(0, 200), (state_flags::MIRRORED, 100)];
+
 fn a_level_with_its_own_material_tells_the_signs<B: FrameBuilder>(world: World<B>) {
-    let states = level_states(world, feature::DOUBLE_SIDED, 0);
-    assert_eq!(states, [(0, 200), (state_flags::MIRRORED, 100)]);
+    let states = level_states(world, feature::DOUBLE_SIDED, &[Some(0)]);
+    assert_eq!(states, SIGNS_APART);
 }
 
 fn a_two_sided_level_takes_no_mark<B: FrameBuilder>(world: World<B>) {
-    let states = level_states(world, 0, feature::DOUBLE_SIDED);
+    let states = level_states(world, 0, &[Some(feature::DOUBLE_SIDED)]);
     assert_eq!(states, [(state_flags::CULL_NONE, 300)]);
 }
 
 #[test]
 fn a_one_sided_level_of_a_two_sided_mesh_draws_each_sign() {
     on_both_builders!(a_level_with_its_own_material_tells_the_signs);
+}
+
+#[test]
+fn a_one_sided_level_after_a_two_sided_one_draws_each_sign() {
+    let two = feature::DOUBLE_SIDED;
+    for (base, first) in [(two, Some(two)), (two, None), (0, Some(two))] {
+        let check = |states| assert_eq!(states, SIGNS_APART, "{base} then {first:?}");
+        check(level_states(webgl2(), base, &[first, Some(0)]));
+        check(level_states(webgpu(), base, &[first, Some(0)]));
+    }
 }
 
 #[test]

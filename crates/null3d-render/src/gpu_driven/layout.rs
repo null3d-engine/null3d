@@ -1602,7 +1602,7 @@ impl Layout {
             )
             .map(|key| {
                 // A pipeline that culls no faces draws both sides, so it takes no mark.
-                mark_mirrored(key, mirrored && settings.tells_mirror(&key, mesh))
+                mark_mirrored(key, mirrored && settings.tells_mirror(&key, mesh, 0))
             })
         };
         let scene_key = |slot: usize| {
@@ -1645,7 +1645,7 @@ impl Layout {
             let mirror = batch_row_mirror(batch);
             let pipeline = pipeline.map(|pipeline| pipeline.with_mirror(mirror == RowMirror::All));
             let key = key_of(pipeline, batch.mesh(), material, bounds, bits, None)?;
-            let marks = mirror != RowMirror::None && settings.tells_mirror(&key, batch.mesh());
+            let marks = mirror != RowMirror::None && settings.tells_mirror(&key, batch.mesh(), 0);
             Some(BatchBucketKeys::new(key, mirror, marks))
         };
         collect_bucket_keys(key_counts, scene, batches, scene_key, |_, batch| {
@@ -1786,10 +1786,11 @@ impl Layout {
             )?;
             // The level draws the vertices that its base key's skin moves, so it keeps the
             // skin and morph bits that the scene gave that key. It also keeps the mirrored mark,
-            // where its own pipeline culls faces.
+            // where it or a level after it needs one.
             bucket.0.permutation |= key.0.permutation & (permutation::SKIN | permutation::MORPH);
             let mirrored = key.0.state & state_flags::MIRRORED != 0;
-            bucket.0 = bucket.0.with_mirror(mirrored && bucket.0.culls_faces());
+            let marks = mirrored && settings.tells_mirror(&bucket, base, level);
+            bucket = mark_mirrored(bucket, marks);
             bucket.3 = level_key(base, level);
             Some(bucket)
         };
