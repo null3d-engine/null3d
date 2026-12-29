@@ -9,10 +9,6 @@ import { MAX_STEP_SECONDS } from '../../packages/engine/src/sketch/clock.ts';
 import { BusyComputerError, QUIET_LOAD } from '../../tests/lib/cost-runs.ts';
 import { type OtherWork, otherWorkProblem } from './other-work.ts';
 
-/** The scenes whose whole route must hold the floor at High. */
-export const ROUTE_SCENES = ['creek', 'island'] as const;
-export type RouteScene = (typeof ROUTE_SCENES)[number];
-
 /** The presets that a run may name. */
 export const ROUTE_PRESETS = ['low', 'medium', 'high', 'ultra'] as const;
 export type RoutePreset = (typeof ROUTE_PRESETS)[number];
@@ -196,7 +192,8 @@ export interface FlightGpu {
 
 /** One flight over the whole route at one hour. The picture is the worst that the flight drew. */
 export interface RouteFlight extends PictureSample {
-	scene: RouteScene;
+	/** The scene's id in the demos' address, `?demo=`. */
+	scene: string;
 	hour: RouteHour;
 	round: number;
 	/** 1 for the first try of the flight, and more where the machine spoiled the ones before. */
@@ -946,8 +943,9 @@ export function judgesNothing(options: RouteOptions): string[] {
 }
 
 /** What a whole check holds and a run with these options leaves out. */
-export function leftOut({ scenes, hours, rounds, size, ratio }: RouteOptions): string[] {
-	const out: string[] = ROUTE_SCENES.filter((scene) => !scenes.includes(scene));
+export function leftOut(options: RouteOptions): string[] {
+	const { allScenes, scenes, hours, rounds, size, ratio } = options;
+	const out = allScenes.filter((scene) => !scenes.includes(scene));
 	for (const hour of ROUTE_HOURS)
 		if (!hours.includes(hour)) out.push(`the route ${hourName(hour)}`);
 	if (rounds < ROUTE_ROUNDS) out.push(`round ${ROUTE_ROUNDS}`);
@@ -1100,7 +1098,9 @@ export function flightsTable(flights: readonly RouteFlight[]): string[] {
 
 /** What a run of the tool flies, from its command line. */
 export interface RouteOptions {
-	scenes: RouteScene[];
+	/** Every scene that the whole check flies, so a kept run is judged by the scenes of its own day. */
+	allScenes: string[];
+	scenes: string[];
 	preset: RoutePreset;
 	hours: RouteHour[];
 	rounds: number;
@@ -1155,10 +1155,14 @@ function hourOf(text: string): RouteHour {
 }
 
 /**
- * Reads the options, and throws for a value that no run can fly. `trial` says that
- * `NULL3D_COST_TRIAL` is set.
+ * Reads the options, and throws for a value that no run can fly. `allScenes` are the scenes of the
+ * whole check. `trial` says that `NULL3D_COST_TRIAL` is set.
  */
-export function routeOptions(values: RouteValues, trial = false): RouteOptions {
+export function routeOptions(
+	values: RouteValues,
+	allScenes: readonly string[],
+	trial = false,
+): RouteOptions {
 	const text = (name: string, fallback: string) => String(values[name] ?? fallback);
 	const size = /^(\d+)x(\d+)$/.exec(text('size', ROUTE_SIZE.join('x')));
 	if (!size)
@@ -1166,9 +1170,8 @@ export function routeOptions(values: RouteValues, trial = false): RouteOptions {
 	const rounds = positive('rounds', text('rounds', String(ROUTE_ROUNDS)));
 	if (!Number.isInteger(rounds)) throw new Error(`--rounds takes a whole number, not ${rounds}`);
 	return {
-		scenes: listOf(text('scenes', ROUTE_SCENES.join()), (scene) =>
-			oneOf('scenes', scene, ROUTE_SCENES),
-		),
+		allScenes: [...allScenes],
+		scenes: listOf(text('scenes', allScenes.join()), (scene) => oneOf('scenes', scene, allScenes)),
 		preset: oneOf('preset', text('preset', JUDGED_PRESET), ROUTE_PRESETS),
 		hours: listOf(text('hours', ROUTE_HOURS.join()), hourOf),
 		rounds,

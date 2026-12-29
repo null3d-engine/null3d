@@ -1,12 +1,12 @@
-# D-554: Creek and Island hold 60 frames a second at High, as a floor and never a limit
+# D-554: Every showcase holds 60 frames a second and its AAA look together at High
 
-Status: decided by the owner. Built: the engine's minimum, the scenes without one of their own, and the route check. No run of the check on the owner's MacBook is in the archive, so nothing here says that the scenes hold the floor.
+Status: decided by the owner. Built: the engine's minimum, the scenes without one of their own, and [the route check](../benchmarks.md#the-route-check), which names the scenes that it covers. No run of the check on the owner's MacBook is in the archive, so nothing here says that the scenes hold the floor.
 
-Summary: Creek and Island must hold 60 frames a second at High, in every second of the camera route, by day, at a low sun and at night. `targetFps` is a minimum that the engine defends and never a limit, and neither scene lowers it. A stretch of any length may lack one frame, because its border can cut one, so a steady 59 fails.
+Summary: At High, every showcase keeps the AAA look and holds 60 frames in every second of its camera route. Speed comes first from work that nobody sees, and a visible difference needs the owner's decision. `targetFps` is a minimum that the engine defends and never a limit. A stretch may lack one frame, because its border can cut one, so a steady 59 fails.
 
 ## Question
 
-How fast must the two showcases run at High, and does the engine aim for that rate or hold back to it? How does a tool count a second, when frames do not start and end with it?
+How fast must a showcase run at High, and may its look pay for the speed? Does the engine aim for that rate or hold back to it? How does a tool count a second, when frames do not start and end with it?
 
 ## Rule
 
@@ -40,15 +40,21 @@ Some lags of a route, worked out from the limit of 0.25 seconds on the step of o
 
 ## Look
 
-Both rulings keep the look: a scene that misses the floor gets cheaper values, never a lower resolution or a technique less.
+The floor and the look hold together, so a repair of one never spends the other. A scene that misses the floor wins time in this order:
+
+1. The same picture for less work.
+2. A very small difference that a viewer does not see in motion.
+3. A visible difference, which nobody builds without the owner's decision.
+
+Pairs of pictures from a real GPU prove the look of each speed repair ([hard rule 47](../../AGENTS.md#hard-rules)). A still hides the trails and the flicker of an effect that reuses earlier frames, so such an effect needs pairs in motion.
 
 ## Decision
 
-The owner ruled the floor, and that the engine sets no limit.
+The owner ruled the floor, the look that it must keep, and that the engine sets no limit. The ruling covers Creek, Island, Skyway and every other showcase.
 
 1. **The minimum.** `targetFps` sets the minimum that the calibration, the governor and the stats overlay defend. Without it the minimum is 60, or the display's rate where that is lower. Only `?fps=` holds the drawing back. [D-124](D-124-target-frame-rate.md) holds the option's rules.
 2. **The scenes.** Creek and Island set no `targetFps`. A lower one would let the engine keep a preset that misses 60.
-3. **The hours.** Day is the hour that a scene opens at. The low sun is its evening hour with the sun about 8 degrees up, worked out from its own clock and heading. Night is 22 h. One fixed hour for both scenes is rejected: at 19 h the sun is down in both, and at 17.5 h it stands high in Island.
+3. **The hours.** Day is the hour that a scene opens at. The low sun is its evening hour with the sun about 8 degrees up, worked out from its own clock and heading. Night is 22 h. One fixed hour for all scenes is rejected: at 19 h the sun is down in Creek and Island, and at 17.5 h it stands high in Island.
 4. **A second.** A frame belongs to the second that it is presented in. At a steady 60, a border can move one frame into the next second, so a second needs 59.
 5. **A stretch.** A border costs one frame in a stretch of any length. So `n` seconds may lack one frame of `60 n`, cut or dropped, and no more. On a faster display, seconds of 120 make up for a second of 59 beside them. A floor of 59 for each second alone is rejected, because a steady 59 passes it.
 6. **A display just under 60 Hz.** From 59.5 Hz, a stretch needs the display's rate times its seconds, rounded down to whole frames, less the one at the border. The measured rate can stand 0.02 Hz over the true one. So on a display under 60.5 Hz, a stretch needs one frame less for each whole 50 seconds. A display under 59.5 Hz gives no figure.
@@ -61,8 +67,8 @@ The owner ruled the floor, and that the engine sets no limit.
 ## Consequences
 
 - On a true 60 Hz display, one dropped frame is nearly always a miss, whatever dropped it. The report gives the work of each missed second, so a reader can tell the scene from the display.
-- `bench/route.ts` flies the routes, `bench/lib/route.ts` judges them and `bench/lib/route-scenes.ts` gives the hours. [The route check](../benchmarks.md#the-route-check) describes them.
+- `bench/route.ts` flies the routes, `bench/lib/route.ts` judges them and `bench/lib/route-scenes.ts` holds an entry for each scene. [The route check](../benchmarks.md#the-route-check) describes them.
 - Only the whole check at High prints `pass`. The results archive refuses a run that lacks a flight.
 - The controls of a showcase carry the governor's state in the `quality` group (`examples/lib/controls.ts`).
-- Hard rule 47 of `AGENTS.md` states the floor. A change that costs one of the two scenes time runs the check before it lands.
+- Hard rule 47 of `AGENTS.md` states the floor, the order of a speed repair and its proof. A change that costs a scene of the check time runs the check before it lands.
 - The frame loop's unit tests draw every callback of a 120 Hz display with a minimum of 60.

@@ -717,9 +717,9 @@ Three sweeps measure the defaults that are still open: the latency mode, the job
 
 ## The route check
 
-At High, Creek and Island must present 60 frames a second or more. That holds in every second of their whole camera route ([D-554](decisions/D-554-sixty-is-a-floor.md)). `bun run bench:route` flies both routes in Chrome and counts the frames of every second.
+At High, a showcase scene must present 60 frames a second or more, in every second of its whole camera route ([D-554](decisions/D-554-sixty-is-a-floor.md)). `bun run bench:route` flies the routes in Chrome and counts the frames of every second. It covers Creek and Island, and not Skyway.
 
-A change that costs one of the two scenes time runs this check on a Mac before it lands. CI has no such machine, so the pull request shows the table.
+A change that costs one of these scenes time runs this check on a Mac before it lands. CI has no such machine, so the pull request shows the table. A speed repair also proves the look, with the pictures that [hard rule 47](../AGENTS.md#hard-rules) asks for.
 
 ### What it flies
 
@@ -729,6 +729,19 @@ A change that costs one of the two scenes time runs this check on a Mac before i
 - The routes take 97 and 246 seconds, so a whole check flies for about 35 minutes, without the starts. `--scenes`, `--hours` and `--rounds` give a shorter one while you work.
 - `--size` and `--ratio` set the canvas: 1,512 by 860 points at 2 device pixels each by default. The page hides its sidebar, so the canvas fills the window. High draws at most 2 pixels to a point, so a higher ratio gives no figure.
 - The check serves the production build of the demos, which `bench/route.ts` makes when the sources changed.
+
+### Add a scene
+
+A showcase scene joins the check with one entry in `SCENES` of `bench/lib/route-scenes.ts`. The key is the scene's id in `?demo=`. The tool, `--scenes`, the whole check and the tests read the table, so no other code changes.
+
+| Field | What it holds |
+| --- | --- |
+| `shots` | The shots of the Auto camera, as the scene gives them to `createCinematic`. They set the route's length |
+| `path` | The sun's path, as the scene gives it to its stage: `heading`, `noonSide` and `sunHourAt`. The hour of the low sun comes from it |
+| `opens` | The hour of the scene's day that it opens at, for the flights by day |
+| `stage` | The function that makes the scene's real stage. The tests compare its sun with `path` |
+
+The check also reads the scene's controls during a flight. `createCinematic` sends the camera and its place on the route. The scene's own groups must hold the `hour` slider, and a `quality` group with the governor's state from `examples/lib/controls.ts`.
 
 ### How it counts
 

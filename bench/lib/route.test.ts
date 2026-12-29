@@ -13,6 +13,7 @@ import {
 	flyTries,
 	type HudMessage,
 	judgeRoute,
+	leftOut,
 	longestText,
 	measuredSeconds,
 	middleOf,
@@ -27,8 +28,8 @@ import {
 	type RouteFlight,
 	type RouteTrack,
 	type RouteValues,
+	routeOptions as readOptions,
 	routeCounts,
-	routeOptions,
 	type SpoiledTry,
 	screenLines,
 	shortStretch,
@@ -41,6 +42,10 @@ import {
 	worstPicture,
 } from './route';
 import { routeFlight, routePart } from './route-fixture';
+
+/** The options of a run, in a whole check of these two scenes. */
+const routeOptions = (values: RouteValues, trial?: boolean) =>
+	readOptions(values, ['creek', 'island'], trial);
 
 const HIGH = routeOptions({});
 /** A run of one flight, the fixture's. */
@@ -1092,6 +1097,7 @@ describe('the parts of a route', () => {
 describe('routeOptions', () => {
 	it('flies both scenes at High, twice, by day, at a low sun and at night', () => {
 		expect(HIGH).toEqual({
+			allScenes: ['creek', 'island'],
 			scenes: ['creek', 'island'],
 			preset: 'high',
 			hours: ['day', 'low', 'night'],
@@ -1105,6 +1111,13 @@ describe('routeOptions', () => {
 			software: false,
 			trial: false,
 		});
+	});
+
+	it('flies and asks for every scene that it is given', () => {
+		const three = readOptions({}, ['creek', 'island', 'meadow']);
+		expect(three.scenes).toEqual(['creek', 'island', 'meadow']);
+		const two = readOptions({ scenes: 'creek,island' }, ['creek', 'island', 'meadow']);
+		expect(leftOut(two)).toEqual(['meadow']);
 	});
 
 	it('takes plain hours, and each value of a list once', () => {

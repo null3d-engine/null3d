@@ -147,7 +147,13 @@ A scene must look right without a native-only technique, because the web build a
 8. Check the scene against the technique list. Every technique with a subject in the scene is on.
 9. Measure the frame. Remove cost that nobody sees, and keep the techniques.
 
-At High, 60 frames a second is a floor ([D-554](decisions/D-554-sixty-is-a-floor.md)). No second of the route of Creek and Island may fall under it, and [the route check](benchmarks.md#the-route-check) counts them. A demo that misses the floor keeps each technique and gets cheaper values: fewer steps, a shorter reach, a smaller map. High always draws at full resolution, and Ultra has no speed target.
+At High, this look and a floor of 60 frames a second hold together in every showcase. [Hard rule 47](../AGENTS.md#hard-rules) gives the order of a speed repair and the pictures that prove it. [The route check](benchmarks.md#the-route-check) counts the frames.
+
+Look for the time in this order:
+
+1. **The same picture for less work.** Skip what the camera cannot see, draw a thing once in place of twice, and keep a map that did not change.
+2. **A difference that nobody sees in motion.** Take a few steps less in soft air, a shorter reach where the effect has faded, or a smaller map where no edge shows it. Compare the pictures at full size and in motion.
+3. **A visible difference.** Do not build it. Show the owner the pictures and the time that it saves.
 
 Calibration and the quality presets lower the settings on slower devices. No device gets a lighter look of its own, and this guide has no lighter form for phones.
 

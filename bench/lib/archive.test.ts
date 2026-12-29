@@ -458,7 +458,7 @@ describe('archiveFolder', () => {
 		const part = (at: number) =>
 			routePart(at, { gpuMs: 10 + at / 100, gpuP95Ms: 12 + at / 100, triangles: 1e6 });
 		const file = {
-			options: routeOptions({ scenes: 'island', hours: 'day', rounds: '1' }),
+			options: routeOptions({ scenes: 'island', hours: 'day', rounds: '1' }, ['creek', 'island']),
 			browser: '156.0.8078.80',
 			flights: [
 				routeFlight({
@@ -519,7 +519,7 @@ describe('archiveFolder', () => {
 				spoiled: [],
 				effects: {},
 			});
-		const whole = routeOptions({});
+		const whole = routeOptions({}, ['creek', 'island']);
 		const flights = [1, 2].flatMap((round) =>
 			whole.scenes.flatMap((scene) =>
 				whole.hours.map((hour) => routeFlight({ scene, hour, round })),
@@ -528,9 +528,9 @@ describe('archiveFolder', () => {
 		write(whole, flights);
 		expect(archiveFolder(folder, host).route?.verdict).toMatchObject({ faults: [], passed: true });
 		for (const options of [
-			routeOptions({ software: true }),
-			routeOptions({ seconds: '20' }),
-			routeOptions({}, true),
+			routeOptions({ software: true }, ['creek', 'island']),
+			routeOptions({ seconds: '20' }, ['creek', 'island']),
+			routeOptions({}, ['creek', 'island'], true),
 		]) {
 			write(options, flights);
 			expect(() => archiveFolder(folder, host)).toThrow('the run only tested the route check');

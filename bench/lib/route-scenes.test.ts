@@ -1,18 +1,24 @@
 // The hours of the route check against the scenes' own stages, built with stubs and no browser: the
-// low sun stands low over the horizon in the evening and the night has no sun, in both scenes.
+// low sun stands low over the horizon in the evening and the night has no sun, in every scene.
 import { describe, expect, it } from 'bun:test';
+import { DEMOS } from '../../examples/demos';
 import { HOURS, type Stage } from '../../examples/lib/stage';
-import { createCreekStage } from '../../examples/showcase/creek/look';
-import { createIslandStage, MORNING } from '../../examples/showcase/island/sketch';
-import { ROUTE_SCENES, type RouteScene } from './route';
-import { clockHour, LOW_SUN_DEGREES, routeLength, sunHeight } from './route-scenes';
+import { MORNING } from '../../examples/showcase/island/sketch';
+import {
+	clockHour,
+	LOW_SUN_DEGREES,
+	ROUTE_SCENES,
+	routeEntry,
+	routeLength,
+	sunHeight,
+} from './route-scenes';
 
 interface Background {
 	atmosphere?: { sunPosition: readonly number[] };
 }
 
 /** A scene's real stage, and the height of the sun that it last gave its sky, in degrees. */
-function staged(scene: RouteScene): { stage: Stage; height: () => number } {
+function staged(scene: string): { stage: Stage; height: () => number } {
 	let background: Background = {};
 	const context = {
 		scene: {
@@ -33,7 +39,7 @@ function staged(scene: RouteScene): { stage: Stage; height: () => number } {
 		engine: { settleAfter() {} },
 	};
 	const sun = { setDirection() {}, setColor() {}, setIntensity() {} };
-	const create = { creek: createCreekStage, island: createIslandStage }[scene];
+	const create = routeEntry(scene).stage;
 	const stage = create(
 		context as never,
 		sun as never,
@@ -81,6 +87,11 @@ describe.each([...ROUTE_SCENES])('the hours of %s', (scene) => {
 		expect(skyAt(clockHour(scene, 'night'))).toBeLessThan(-18);
 	});
 
+	it('belong to a demo with a route that loops', () => {
+		expect(DEMOS.some((demo) => demo.name === scene)).toBe(true);
+		expect(routeLength(scene)).toBeGreaterThan(10);
+	});
+
 	it('take a plain hour as it is', () => {
 		expect(clockHour(scene, 19)).toBe(19);
 	});
@@ -92,6 +103,10 @@ it('opens by day at the hour that the scene opens at', () => {
 	expect(clockHour('creek', 'day')).toBe(stage.hours);
 	expect(stage.hours).toBe(HOURS.Morning);
 	expect(clockHour('island', 'day')).toBe(MORNING);
+});
+
+it('knows only the scenes of its table', () => {
+	expect(() => routeLength('meadow')).toThrow('the route check knows no scene meadow');
 });
 
 it('takes the length of each route from its shots', () => {

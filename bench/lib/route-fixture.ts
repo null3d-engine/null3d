@@ -1,6 +1,6 @@
 // A whole flight for the tests of the route check and of the results archive, which holds the rate
 // in every way until a test plants a fault in it.
-import type { RouteFlight, RouteHour, RoutePart, RouteScene } from './route';
+import type { RouteFlight, RouteHour, RoutePart } from './route';
 
 /** One part of a route of 10 seconds. */
 export const routePart = (at: number, more: Partial<RoutePart> = {}): RoutePart => ({
@@ -25,7 +25,7 @@ const ROUTE_TIMES = { gpuMs: 8, gpuMaxMs: 9, cpuMs: 4, cpuMaxMs: 6 };
 /** A flight over a route of 10 seconds with 60 frames in each, on a display of 120 Hz. */
 export function routeFlight(more: Partial<RouteFlight> = {}): RouteFlight {
 	const hour: RouteHour = more.hour ?? 'day';
-	const scene: RouteScene = more.scene ?? 'island';
+	const scene = more.scene ?? 'island';
 	const perSecond = more.perSecond ?? Array.from({ length: 11 }, () => 60);
 	const clock = more.clock ?? (typeof hour === 'number' ? hour : CLOCKS[hour]);
 	return {

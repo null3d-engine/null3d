@@ -9,7 +9,7 @@ import { SHOTS } from '../../examples/showcase/creek/route';
 import { StandInCamera } from '../../tests/pages/lib/stand-in-cameras';
 import { flight, type Machine, measureDisplay } from '../route';
 import { flightFaults, flightMiss, routeOptions } from './route';
-import { clockHour } from './route-scenes';
+import { clockHour, ROUTE_SCENES } from './route-scenes';
 
 /** The faults that a test can plant in the page. */
 interface Plant {
@@ -267,7 +267,10 @@ function standIn(plant: Plant = {}): { browser: Browser; page: Page; addresses: 
 	return { browser: browser as never, page: page as never, addresses };
 }
 
-const OPTIONS = routeOptions({ software: true, seconds: '6', scenes: 'creek', part: '2' });
+const OPTIONS = routeOptions(
+	{ software: true, seconds: '6', scenes: 'creek', part: '2' },
+	ROUTE_SCENES,
+);
 
 /** Flies the stand-in at an hour, on a machine with a load of its own. */
 async function fly(plant: Plant = {}, hour: 'day' | 'night' = 'night') {

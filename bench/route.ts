@@ -1,5 +1,5 @@
-// The route check: flies the whole camera route of Creek and Island in Chrome and counts the frames
-// of every second. At High both scenes must hold 60 frames a second there (D-554), so the check
+// The route check: flies the whole camera route of the showcase scenes in Chrome and counts the
+// frames of every second. At High each scene must hold 60 frames a second there (D-554), so the check
 // fails when a second presents fewer than 59, or when a longer stretch lacks more than the one frame
 // that its border can cut. It measures the route without a break, and beside it each few seconds of
 // the route on their own, so the report names the part and the pass that cost the most. It reads the
@@ -7,13 +7,13 @@
 // build of the demos on the computer's own GPU. A flight that the computer alone spoiled flies again,
 // up to three times, and the run keeps every try. The computer must stay quiet: start it through the
 // job queue, or hold the quiet window yourself. From the repository root:
-//   bun run bench:route                                       the whole check: both scenes at High, by day, at a low sun and at night, twice
+//   bun run bench:route                                       the whole check: every scene at High, by day, at a low sun and at night, twice
 //   bun run bench:route --scenes island --hours day --rounds 1
 //   bun run bench:route --preset ultra --rounds 1             for the record: Ultra has no floor
 //   bun run bench:route --scenes creek --hours night --effects   then holds the slowest view and turns effects off in turn
 // Only the whole check prints `pass`. Any other run says what it judged and what it left out.
 // Options:
-//   --scenes <list>   creek, island or both: both
+//   --scenes <list>   scenes of the table in bench/lib/route-scenes.ts: all of them
 //   --preset <name>   low, medium, high or ultra: high, the one that must hold the floor
 //   --hours <list>    day for the scene's opening hour, low for its evening hour with a low sun,
 //                     night, or plain hours of the scene's day: day,low,night
@@ -68,7 +68,6 @@ import {
 	type RouteHour,
 	type RouteOptions,
 	type RoutePart,
-	type RouteScene,
 	routeOptions,
 	type SpoiledTry,
 	screenLines,
@@ -76,7 +75,7 @@ import {
 	spoiledBy,
 	testsTheTool,
 } from './lib/route';
-import { clockHour, routeLength } from './lib/route-scenes';
+import { clockHour, ROUTE_SCENES, routeLength } from './lib/route-scenes';
 import { sourcesStamp } from './lib/serve';
 
 /** The production build of the demos and the config that makes and serves it. */
@@ -226,7 +225,7 @@ export async function measureDisplay(
 async function openScene(
 	browser: Browser,
 	url: string,
-	{ scene, hour }: { scene: RouteScene; hour: RouteHour },
+	{ scene, hour }: { scene: string; hour: RouteHour },
 	clock: number,
 	options: RouteOptions,
 ): Promise<
@@ -430,7 +429,7 @@ async function effectCosts(
 export async function flight(
 	browser: Browser,
 	url: string,
-	at: { scene: RouteScene; hour: RouteHour; round: number; attempt: number },
+	at: { scene: string; hour: RouteHour; round: number; attempt: number },
 	options: RouteOptions,
 	folder: string,
 	machine = THIS_MACHINE,
@@ -504,7 +503,7 @@ async function main(): Promise<void> {
 			software: { type: 'boolean' },
 		},
 	});
-	const options = routeOptions(values, Boolean(process.env.NULL3D_COST_TRIAL));
+	const options = routeOptions(values, ROUTE_SCENES, Boolean(process.env.NULL3D_COST_TRIAL));
 	buildExamples();
 	const server = await startPreview(
 		EXAMPLES_DIR,
