@@ -962,7 +962,9 @@ describe('loads of textures again for the texture memory budget', () => {
 		const waits: number[] = [];
 		const [wait, warn] = [globalThis.setTimeout, console.warn];
 		globalThis.setTimeout = ((run: () => void, ms = 0) => {
-			waits.push(ms);
+			// Other code in this test process may schedule timers of its own; only the texture
+			// module's waits are the ones this test asks for.
+			if (new Error().stack?.includes('/scene/textures.ts:')) waits.push(ms);
 			return wait(run, 0);
 		}) as unknown as typeof setTimeout;
 		console.warn = () => {};
