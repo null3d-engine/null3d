@@ -58,6 +58,7 @@ import {
 	JUDGED_PRESET,
 	judgeRoute,
 	measuredSeconds,
+	middleOf,
 	missLines,
 	offeredEffects,
 	outcome,
@@ -467,7 +468,7 @@ export async function flight(
 		const [slowest] = slowestParts(result);
 		if (!options.effects || !slowest || spoiledBy(result, options).length > 0)
 			return { flight: result };
-		const held = slowest.at + slowest.seconds / 2;
+		const held = middleOf(result, slowest);
 		console.log(`\nHeld at ${held.toFixed(1)} s of the route`);
 		const effects = await effectCosts(page, held, controls);
 		const picture = `${at.scene}-${at.hour}-${at.round}.png`;

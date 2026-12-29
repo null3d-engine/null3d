@@ -30,6 +30,14 @@ How the data was produced: `timeOfDay` at the hour that `sunClock` gives, as `ex
 
 A display of 59.94 Hz shows 59 frames in some seconds and 60 in the others, and never fewer. A steady 59 loses one frame in every second.
 
+Some lags of a route, worked out from the limit of 0.25 seconds on the step of one frame:
+
+| Frames a second | Seconds of the route in 10 seconds |
+| --- | --- |
+| 4 or more | 10 |
+| 3 | 7.5 |
+| 2 | 5 |
+
 ## Look
 
 Both rulings keep the look: a scene that misses the floor gets cheaper values, never a lower resolution or a technique less.
@@ -47,7 +55,8 @@ The owner ruled the floor, and that the engine sets no limit.
 7. **Every second counts.** A second that no frame ended counts as 0. No second at either end is forgiven.
 8. **Proof of the flight.** The hour, the camera's mode and the route's clock come back from the scene's own controls. The canvas, the preset and the render scale come from the engine during the flight. A flight that differs from what was asked for gives no figure. At High, neither does one that WebGPU on a real GPU did not draw.
 9. **The machine.** A 1-minute load of 8 before a flight gives no figure, as in every timing run. Neither does another process that uses more than one core. A limit on the load during a flight is rejected, because the page's own threads raise it ([Benchmarks](../benchmarks.md#what-a-report-measures)).
-10. **More tries.** A flight that the machine alone spoiled flies again, three times at most, and the run keeps each try. A miss is never flown again, because the best of several tries hides a real miss.
+10. **A scene that falls behind.** The engine counts 0.25 seconds at most for a frame, so under four frames a second the route runs slower than the clock. When the work of the recorded frames explains the gap, the flight is a miss with its figures. When it does not, the clock moved for another reason and the flight gives no figure. A longer measurement is rejected, because a scene that slow has failed already.
+11. **More tries.** A flight that the machine alone spoiled flies again, three times at most, and the run keeps each try. A miss is never flown again, because the best of several tries hides a real miss.
 
 ## Consequences
 

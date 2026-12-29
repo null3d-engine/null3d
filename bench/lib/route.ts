@@ -2,8 +2,10 @@
 // and measures it without a break, so each second of the route has its own count of presented
 // frames. At High, no second may fall under the floor (D-554). Everything here is pure:
 // bench/route.ts flies the route and takes the readings, and `flightOf` turns them into a flight.
+
 import { softwareRendererName } from '../../packages/engine/src/shared/software.ts';
 import { percentiles } from '../../packages/engine/src/shared/stats.ts';
+import { MAX_STEP_SECONDS } from '../../packages/engine/src/sketch/clock.ts';
 import { BusyComputerError, QUIET_LOAD } from '../../tests/lib/cost-runs.ts';
 import { type OtherWork, otherWorkProblem } from './other-work.ts';
 
@@ -56,17 +58,32 @@ export const FLIGHT_TRIES = 3;
 /** How far the scene's hour may stand from the one asked for: under the step of its slider. */
 const HOUR_ERROR = 0.02;
 /**
- * How far the route's clock may move against the wall clock, in seconds. The slider gives tenths of
- * a second about seven times a second. The engine's clock counts at most a quarter of a second for
- * one frame, so long stalls hold the route back.
+ * How far the route's clock may move against the wall clock with no slow frame to explain it, in
+ * seconds. The slider gives tenths of a second about seven times a second.
  */
 const CLOCK_ERROR = 0.5;
+/**
+ * The engine counts a quarter of a second at most for one frame (`MAX_STEP_SECONDS`), so a scene
+ * under four frames a second runs slower than the wall clock. The steps of a scene and the times of
+ * its frames on the display differ: two frames of an eighth of a second can share one step of a
+ * quarter. So each frame explains a gap of its time above half that limit, in ms.
+ */
+const UNSLOWED_MS = (MAX_STEP_SECONDS * 1000) / 2;
+/**
+ * The share of a long frame that the engine's own work must fill before the frame counts as the
+ * scene's. A display that sleeps or a tab that stops leaves a long frame with little work in it.
+ */
+const WORK_SHARE = 0.5;
+/** The timed frames on each side of a frame that give its GPU time: one can be a cheap one. */
+const TIMED_AROUND = 2;
 /**
  * How long a gap between the two clocks must last to count, in seconds. A message can wait for a
  * busy page's thread, so it can come late and never early. The next message on time closes such a
  * gap, and a route that stood stays behind.
  */
 const GAP_SECONDS = 2;
+/** How far from a second its messages may lie, which give the camera's place on the route. */
+const PLACE_SECONDS = 1;
 /** How far a reading may stand ahead of the wall clock and still belong to the flight's start. */
 const START_ERROR = 0.2;
 /** Whole seconds that a measurement takes past the route's length, for its start and its end. */
@@ -143,8 +160,12 @@ export interface RouteTrack {
 	startedAt: number | null;
 	/** Seconds that the route's clock advanced from its start to the last message. */
 	flown: number;
-	/** The most seconds that the route's clock fell behind or ran ahead, by a gap that lasted. */
+	/** Seconds that the route fell behind the wall clock, where the scene's slow frames explain it. */
+	behind: number;
+	/** The most seconds that the route's clock moved by a gap that lasted, less what they explain. */
 	drift: number;
+	/** The camera's place on the route at each second of the measurement, or null without a message. */
+	places: readonly (number | null)[];
 	/** The earliest and the latest hour that the scene showed, or null when a message gave none. */
 	hours: readonly [number, number] | null;
 	/** The messages whose camera was not in Auto. */
@@ -279,31 +300,89 @@ function lastingStarts(clocks: readonly { at: number; start: number }[]): number
 	);
 }
 
+/** The longest rise from a value to a later one of `ends`, which are the same values by default. */
+function longestRise(values: readonly number[], ends = values): number {
+	let lowest = Number.POSITIVE_INFINITY;
+	let rise = 0;
+	values.forEach((value, i) => {
+		lowest = Math.min(lowest, value);
+		rise = Math.max(rise, (ends[i] as number) - lowest);
+	});
+	return rise;
+}
+
+/**
+ * The frames that the scene's own work made long enough to slow the route, with the seconds that
+ * each explains. The work is the busiest thread's time and the GPU's. A frame's time also waits for
+ * the work of the frame before. The engine times one frame in eleven on the GPU, so the longest of
+ * the timed frames around it stands for the frame.
+ */
+export function slowedFrames(
+	frames: readonly FrameTime[],
+): { from: number; to: number; seconds: number }[] {
+	const busy = (frame?: FrameTime) => Math.max(0, ...Object.values(frame?.threads ?? {}));
+	const timed = frames.flatMap(({ gpuMs }) => (gpuMs === null ? [] : [gpuMs]));
+	/** The timed frames before the frame at hand. */
+	let past = 0;
+	return frames.flatMap((frame, i) => {
+		const near = timed.slice(Math.max(0, past - TIMED_AROUND), past + TIMED_AROUND);
+		if (frame.gpuMs !== null) past++;
+		const gpu = Math.max(0, ...near);
+		const work = Math.max(busy(frame), busy(frames[i - 1])) + gpu;
+		if (frame.ms <= UNSLOWED_MS || work < WORK_SHARE * frame.ms) return [];
+		return [
+			{ from: beganAt(frame), to: frame.endMs / 1000, seconds: (frame.ms - UNSLOWED_MS) / 1000 },
+		];
+	});
+}
+
 /**
  * What the scene's controls say of a flight over a route that loops after `loopSeconds`. The camera
  * goes to the route's start just after the measurement starts, so the messages before that belong to
- * no flight. The clock falls from the route's end to 0 where the route loops.
+ * no flight. The clock falls from the route's end to 0 where the route loops. The frames of the
+ * flight tell a scene that is slow from a clock that moved for another reason.
  */
-export function trackOf(messages: readonly HudMessage[], loopSeconds: number): RouteTrack {
+export function trackOf(
+	messages: readonly HudMessage[],
+	loopSeconds: number,
+	frames: readonly FrameTime[] = [],
+): RouteTrack {
 	const readings = messages.map(readHud);
 	const first = readings.findIndex(({ route, at }) => route !== null && route <= at + START_ERROR);
+	const slowed = slowedFrames(frames);
 	let flown = 0;
 	/** Each message's time, and the time at which its place on the route would have started at 0. */
 	const clocks: { at: number; start: number }[] = [];
+	/** The same, less the time that slow frames explain: the ones that ended, and that began. */
+	const ended: typeof clocks = [];
+	const begun: typeof clocks = [];
+	const explains = (counts: (frame: (typeof slowed)[number]) => boolean) =>
+		slowed.reduce((sum, frame) => sum + (counts(frame) ? frame.seconds : 0), 0);
 	for (const { at, route } of first < 0 ? [] : readings.slice(first)) {
 		if (route === null) continue;
 		const step = route - (flown % loopSeconds);
 		flown += step - Math.round(step / loopSeconds) * loopSeconds;
 		clocks.push({ at, start: at - flown });
+		ended.push({ at, start: at - flown - explains(({ to }) => to <= at) });
+		begun.push({ at, start: at - flown - explains(({ from }) => from <= at) });
 	}
 	const starts = lastingStarts(clocks);
+	const behind = (starts.at(-1) ?? 0) - (starts[0] ?? 0);
 	const hours = readings.flatMap(({ hour }) => (hour === null ? [] : [hour]));
 	const governor = readings.map((reading) => reading.governor);
 	return {
 		readings: readings.length,
 		startedAt: starts[0] === undefined ? null : Math.max(0, starts[0]),
 		flown,
-		drift: starts.length > 0 ? Math.max(...starts) - Math.min(...starts) : 0,
+		behind: slowed.length > 0 ? Math.max(0, behind) : 0,
+		drift: Math.max(
+			// The scene can take a long step before or after the display shows its frame.
+			longestRise(lastingStarts(ended), lastingStarts(begun)),
+			longestRise(starts.map((start) => -start)),
+		),
+		places: Array.from({ length: Math.ceil(clocks.at(-1)?.at ?? 0) }, (_, second) =>
+			placeAt(clocks, second),
+		),
 		hours:
 			hours.length > 0 && hours.length === readings.length
 				? [Math.min(...hours), Math.max(...hours)]
@@ -316,6 +395,17 @@ export function trackOf(messages: readonly HudMessage[], loopSeconds: number): R
 				: false,
 		governorSteps: Math.max(0, ...governor.map((one) => one?.steps ?? 0)),
 	};
+}
+
+/**
+ * The seconds of the route that the camera had flown at a time of the measurement, or null without
+ * a message near it. A message can come late, so the earliest start of the messages around counts.
+ */
+function placeAt(clocks: readonly { at: number; start: number }[], time: number): number | null {
+	const near = clocks.filter(({ at }) => Math.abs(at - time) <= PLACE_SECONDS);
+	if (near.length === 0) return null;
+	const place = time - Math.min(...near.map(({ start }) => start));
+	return Math.max(0, Math.round(place * 100) / 100);
 }
 
 /** The refresh rate in hertz that the times of a page's frame callbacks show, in ms, or null. */
@@ -493,12 +583,20 @@ function secondsOf(counts: readonly number[], frames: readonly FrameTime[]): Rou
 	});
 }
 
+/** The seconds that a flight over a route needs at the least, from the measurement's start. */
+const secondsNeeded = ({ startedAt }: RouteTrack, routeSeconds: number) =>
+	Math.ceil((startedAt ?? 0) + routeSeconds);
+
 /** A flight from the tool's readings. */
 export function flightOf(readings: FlightReadings, options: RouteOptions): RouteFlight {
 	const { measured, messages, pictures, loopSeconds, ...rest } = readings;
-	const track = trackOf(messages, loopSeconds);
-	const needed = Math.ceil((track.startedAt ?? 0) + readings.routeSeconds);
-	const perSecond = routeCounts(measured.perSecond, measured.seconds, needed);
+	const track = trackOf(messages, loopSeconds, measured.frames);
+	const needed = secondsNeeded(track, readings.routeSeconds);
+	// A slow scene reaches the route's end later. The seconds until then count too, as far as the
+	// measurement went.
+	const later = Math.ceil((track.startedAt ?? 0) + readings.routeSeconds + track.behind);
+	const counted = Math.max(needed, Math.min(later, Math.floor(measured.seconds)));
+	const perSecond = routeCounts(measured.perSecond, measured.seconds, counted);
 	const longest = longestOf(measured.frames);
 	return {
 		...rest,
@@ -525,7 +623,8 @@ export const slowSeconds = ({ perSecond }: Pick<RouteFlight, 'perSecond'>): Slow
 const seconds = (value: number) => value.toFixed(1);
 
 /** Why the scene's own controls say that the flight is not the one asked for. */
-function trackFaults({ track, clock, routeSeconds }: RouteFlight): string[] {
+function trackFaults(flight: RouteFlight): string[] {
+	const { track, clock, routeSeconds } = flight;
 	// Out of Auto the scene sends its controls on a change alone.
 	if (track.readings === 0)
 		return ['the scene sent none of its controls, as it does when the camera is not in Auto'];
@@ -539,8 +638,12 @@ function trackFaults({ track, clock, routeSeconds }: RouteFlight): string[] {
 	if (track.startedAt === null) faults.push("the camera did not go to the route's start");
 	else {
 		if (track.drift > CLOCK_ERROR)
-			faults.push(`the route's clock moved by ${seconds(track.drift)} s against the wall clock`);
-		if (track.flown < routeSeconds)
+			faults.push(
+				`the route's clock moved by ${seconds(track.drift)} s against the wall clock, which no slow frame explains`,
+			);
+		// A scene too slow to reach the end is a miss. Without a miss, nobody judged the rest.
+		const late = track.flown + track.behind >= routeSeconds && flightMiss(flight) !== undefined;
+		if (track.flown < routeSeconds && !late)
 			faults.push(
 				`the camera flew ${seconds(track.flown)} of the route's ${seconds(routeSeconds)} seconds`,
 			);
@@ -623,7 +726,7 @@ export function flightFaults(flight: RouteFlight, options: RouteOptions): string
 		faults.push(`the display runs at ${displayHz.toFixed(2)} Hz, which cannot show ${ROUTE_FPS}`);
 	if (flight.lostRecords > 0)
 		faults.push(`${flight.lostRecords} frame records were read too late to count`);
-	const needed = Math.ceil((flight.track.startedAt ?? 0) + flight.routeSeconds);
+	const needed = secondsNeeded(flight.track, flight.routeSeconds);
 	if (flight.perSecond.length < needed)
 		faults.push(
 			`the measurement ended after ${flight.perSecond.length} of the ${needed} seconds that the route needs`,
@@ -631,12 +734,22 @@ export function flightFaults(flight: RouteFlight, options: RouteOptions): string
 	return faults;
 }
 
+/** How far a slow scene fell behind, and what of the route it never reached, or nothing. */
+function behindText({ track, routeSeconds }: RouteFlight): string {
+	if (track.behind <= CLOCK_ERROR) return '';
+	const rest =
+		track.flown < routeSeconds
+			? `, so the camera flew ${seconds(track.flown)} of its ${seconds(routeSeconds)} seconds`
+			: '';
+	return `. Frames over ${MAX_STEP_SECONDS} s held the route back by ${seconds(track.behind)} s${rest}`;
+}
+
 /** What a flight missed at the judged preset, in one sentence, or undefined when it held the rate. */
 export function flightMiss(flight: RouteFlight): string | undefined {
 	const slow = slowSeconds(flight);
 	const [worst] = [...slow].sort((a, b) => a.frames - b.frames);
 	if (worst)
-		return `${slow.length} of ${flight.perSecond.length} seconds under ${ROUTE_FLOOR} frames, the worst ${worst.frames} at ${worst.at} s`;
+		return `${slow.length} of ${flight.perSecond.length} seconds under ${ROUTE_FLOOR} frames, the worst ${worst.frames} at ${worst.at} s${behindText(flight)}`;
 	const short = shortStretch(flight.perSecond, flight.displayHz);
 	if (!short) return undefined;
 	return `the ${short.seconds} seconds from ${short.from} s lack ${short.lacks} frames of ${neededFrames(flight.displayHz, short.seconds)}, and a border cuts ${BORDER_FRAMES} at most`;
@@ -688,7 +801,9 @@ export function missLines(flight: RouteFlight): string[] {
 		const frame = longest
 			? `longest frame ${longest.ms.toFixed(1)} ms from ${beganAt(longest).toFixed(2)} s`
 			: 'no frame ended';
-		return `at ${at} s: ${frames} frames, ${frame}, GPU ${span(gpuMs, gpuMaxMs)}, CPU ${span(cpuMs, cpuMaxMs)}: ${causeOf(second)}`;
+		const place = flight.track.places[at] ?? at;
+		const route = Math.abs(place - at) > CLOCK_ERROR ? `, at ${seconds(place)} s of the route` : '';
+		return `at ${at} s${route}: ${frames} frames, ${frame}, GPU ${span(gpuMs, gpuMaxMs)}, CPU ${span(cpuMs, cpuMaxMs)}: ${causeOf(second)}`;
 	});
 	const more = missed.length - lines.length;
 	return more > 0 ? [...lines, `and ${more} more, in route.json`] : lines;
@@ -913,6 +1028,15 @@ export function slowestParts(flight: RouteFlight): RoutePart[] {
 	return [...flight.parts].sort(
 		(a, b) => rank(a) - rank(b) || (b.gpuP95Ms ?? b.gpuMs ?? 0) - (a.gpuP95Ms ?? a.gpuMs ?? 0),
 	);
+}
+
+/**
+ * The place on the route, in seconds, of the middle of a part. A slow scene stands behind the wall
+ * clock, so the controls say where the camera was.
+ */
+export function middleOf({ track }: Pick<RouteFlight, 'track'>, part: RoutePart): number {
+	const middle = part.at + part.seconds / 2;
+	return track.places[Math.round(middle)] ?? middle;
 }
 
 const TOP_PASSES = 3;

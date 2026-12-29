@@ -15,6 +15,7 @@ import {
 	judgeRoute,
 	longestText,
 	measuredSeconds,
+	middleOf,
 	missedSeconds,
 	missLines,
 	neededFrames,
@@ -32,6 +33,7 @@ import {
 	screenLines,
 	shortStretch,
 	shownRate,
+	slowedFrames,
 	slowestParts,
 	slowSeconds,
 	spoiledBy,
@@ -409,7 +411,7 @@ describe('flightFaults', () => {
 		[
 			'a route clock that lags',
 			track({ drift: 0.6 }),
-			"the route's clock moved by 0.6 s against the wall clock",
+			"the route's clock moved by 0.6 s against the wall clock, which no slow frame explains",
 		],
 		[
 			'a route not flown to its end',
@@ -496,6 +498,99 @@ describe('trackOf', () => {
 		expect(Math.abs((track.startedAt as number) - 0.1)).toBeLessThan(0.06);
 		expect(track.flown).toBeGreaterThan(11);
 		expect(track.drift).toBeLessThan(0.2);
+	});
+
+	describe('on a scene too slow for the clock', () => {
+		/** The frames of a scene for 20 seconds, from the length and the work of each, in ms. */
+		const framesOf = (of: (k: number, endMs: number) => Partial<FrameTime> & { ms: number }) => {
+			const frames: FrameTime[] = [];
+			for (let endMs = 0; endMs < 20_000; ) {
+				const frame = of(frames.length, endMs);
+				endMs += frame.ms;
+				frames.push({ endMs, gpuMs: null, threads: { sketch: 4 }, ...frame });
+			}
+			return frames;
+		};
+		/** The controls of a scene that sends them with each frame, and steps 0.25 s at most. */
+		const stepping = (frames: readonly FrameTime[], most = 250): HudMessage[] => {
+			let route = 0;
+			return frames.map(({ ms, endMs }) => {
+				route += Math.min(ms, most) / 1000;
+				return { at: endMs / 1000, data: hud(route % 100) };
+			});
+		};
+		const timed = (k: number, ms: number) => (k % 11 === 5 ? ms : null);
+		const slow = framesOf((k) => ({ ms: 400, gpuMs: timed(k, 380) }));
+
+		it('takes the step that the engine limits for the scene, not for the clock', () => {
+			const track = trackOf(stepping(slow), 100, slow);
+			expect(track.drift).toBeLessThan(0.2);
+			// Each frame of 0.4 s counts 0.25, so 20 seconds fly 12.5 of the route.
+			expect(track.flown).toBeCloseTo(12.5, 0);
+			expect(track.behind).toBeGreaterThan(6);
+			expect(track.places[16]).toBeCloseTo(10, 0);
+		});
+
+		it('takes a thread that is too slow, and one long stall of it, the same way', () => {
+			const busy = framesOf(() => ({ ms: 500, threads: { sketch: 480 } }));
+			expect(trackOf(stepping(busy), 100, busy).drift).toBeLessThan(0.2);
+			const stall = framesOf((k) =>
+				k === 300 ? { ms: 1500 } : { ms: 1000 / 60, threads: { render: k === 299 ? 1450 : 3 } },
+			);
+			expect(trackOf(stepping(stall), 100, stall).drift).toBeLessThan(0.2);
+		});
+
+		it('takes steps that differ from the times on the display', () => {
+			const even = framesOf((k) => ({ ms: 200, gpuMs: timed(k, 190) }));
+			// The scene stepped 50 and 350 ms in turn, and each pair lost 100.
+			const steps = even.map(({ ms, endMs }, k) => ({ ms, endMs: endMs - (k % 2 ? 0 : 150) }));
+			let route = 0;
+			const messages = steps.map(({ endMs }, k) => {
+				route += k % 2 ? 0.25 : 0.05;
+				return { at: endMs / 1000, data: hud(route) };
+			});
+			expect(trackOf(messages, 100, even).drift).toBeLessThan(0.5);
+		});
+
+		it.each([
+			[
+				'a display that sleeps for three seconds',
+				framesOf((k) => ({ ms: k === 300 ? 3000 : 1000 / 60, gpuMs: timed(k, 9) })),
+			],
+			['a tab that draws once a second', framesOf((k) => ({ ms: 1000, gpuMs: timed(k, 9) }))],
+			[
+				'a stop in a scene that is slow',
+				framesOf((k) => ({ ms: k === 20 ? 5000 : 400, gpuMs: timed(k, 380) })),
+			],
+		])('sees %s', (_name, frames) => {
+			expect(trackOf(stepping(frames), 100, frames).drift).toBeGreaterThan(2);
+		});
+
+		it('takes the longest of the four timed frames around a long one for its GPU time', () => {
+			const around = (...gpu: number[]) => {
+				const frames = gpu.map((gpuMs, k) => ({ ms: 20, endMs: (k + 1) * 20, gpuMs, threads: {} }));
+				const long = { ms: 600, endMs: 700, gpuMs: null, threads: {} };
+				const half = gpu.length / 2;
+				return slowedFrames([...frames.slice(0, half), long, ...frames.slice(half)]);
+			};
+			expect(around(500, 9, 9, 9)).toHaveLength(1);
+			expect(around(9, 9, 9, 500)).toHaveLength(1);
+			expect(around(500, 9, 9, 9, 9, 500)).toEqual([]);
+		});
+
+		it('sees a clock that stands or jumps between slow frames', () => {
+			const moved = (by: number) =>
+				trackOf(
+					stepping(slow).map(({ at, data }, k) => ({
+						at: at + (k > 25 ? by : 0),
+						data,
+					})),
+					100,
+					slow,
+				).drift;
+			expect(moved(8)).toBeGreaterThan(1);
+			expect(moved(-4)).toBeGreaterThan(1);
+		});
 	});
 
 	it('sees a camera that ignored the start, and one that stands', () => {
@@ -635,6 +730,90 @@ describe('flightOf', () => {
 		expect(faults({ messages: messagesOf(12, undefined, { mode: 'Manual' }) })).toBe(2);
 		expect(faults({ pictures: [picture, { ...picture, renderScale: 0.8 }, picture] })).toBe(1);
 		expect(flightFaults(flightOf(measured({ lostRecords: 1 }), ONE), ONE)).toHaveLength(1);
+	});
+
+	/** A flight of ten seconds, at one length of frame and its GPU time in ms. */
+	const slowFlight = (ms: number, gpuMs: number, counted = 12) => {
+		const frames = Array.from({ length: Math.floor(12_000 / ms) }, (_, k) => ({
+			ms,
+			endMs: (k + 1) * ms,
+			gpuMs: k % 11 === 0 ? gpuMs : null,
+			threads: { sketch: 4 },
+		}));
+		const messages = frames.map(({ endMs }, k) => ({
+			at: endMs / 1000,
+			data: hud((((k + 1) * Math.min(ms, 250)) / 1000) % 10),
+		}));
+		const perSecond = Array.from({ length: counted }, () => Math.round(1000 / ms));
+		return flightOf(
+			{ ...measured({ frames, perSecond, seconds: 12 }), messages, displayHz: 60 },
+			ONE,
+		);
+	};
+
+	it('fails a scene that is too slow to fly the whole route, with its figures', () => {
+		const flight = slowFlight(400, 380);
+		const verdict = judgeRoute([flight], ONE);
+		expect(verdict.faults).toEqual([]);
+		expect(verdict.misses).toHaveLength(1);
+		expect(flightMiss(flight)).toMatch(
+			/^12 of 12 seconds under 59 frames, the worst 3 at 0 s\. Frames over 0\.25 s held the route back by [34]\.\d s, so the camera flew 7\.5 of its 10\.0 seconds$/,
+		);
+		expect(spoiledBy(flight, ONE)).toEqual([]);
+		expect(spoiledBy({ ...flight, load: [9, 9] }, ONE)).toEqual([]);
+		expect(missLines(flight).some((line) => /^at 7 s, at 4\.\d s of the route: /.test(line))).toBe(
+			true,
+		);
+	});
+
+	it('counts the seconds that froze at the end of a scene that fell behind', () => {
+		expect(slowFlight(400, 380, 9).perSecond).toEqual([3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0]);
+	});
+
+	it('gives the place on the route of a part, where the camera was', () => {
+		const flight = slowFlight(400, 380);
+		expect(middleOf(flight, routePart(5))).toBe(flight.track.places[8] as number);
+		expect(middleOf(flight, routePart(5))).toBeLessThan(6);
+		expect(middleOf({ track: { ...flight.track, places: [] } }, routePart(5))).toBe(7.5);
+	});
+
+	it('gives no figure for the same frames without the work', () => {
+		const flight = slowFlight(400, 9);
+		const faults = flightFaults(flight, ONE);
+		expect(faults).toHaveLength(2);
+		expect(faults[0]).toContain('which no slow frame explains');
+		expect(spoiledBy(flight, ONE)).toEqual([]);
+	});
+
+	it('gives no figure for a route that a flight without a miss did not finish', () => {
+		const flight = routeFlight({ perSecond: Array.from({ length: 11 }, () => 80) });
+		const track = { ...flight.track, flown: 9, behind: 2 };
+		expect(flightFaults({ ...flight, track }, ONE)).toEqual([
+			"the camera flew 9.0 of the route's 10.0 seconds",
+		]);
+		const short = { ...track, behind: 0.5 };
+		const missed = routeFlight({ perSecond: withSecond(3, 5), track: short });
+		expect(flightFaults(missed, ONE)).toHaveLength(1);
+	});
+
+	it('counts the seconds until a scene that fell behind ends the route', () => {
+		const frames = Array.from({ length: 700 }, (_, k) => ({
+			ms: k === 100 ? 1100 : 17,
+			endMs: (k + 1) * 17 + (k < 100 ? 0 : 1083),
+			gpuMs: null,
+			threads: { sketch: k === 100 ? 1000 : 4 },
+		}));
+		// The stall of the thread counts 0.25 s of its 1.1.
+		const messages = messagesOf(12, (at) => {
+			const flown = at < 1.7 ? at : Math.max(1.7, at - 0.85);
+			return flown < 0.1 ? 4 + flown : (flown - 0.1) % 10;
+		});
+		const flight = flightOf({ ...measured({ frames }), messages }, ONE);
+		expect(flight.track.drift).toBeLessThan(0.5);
+		expect(flight.track.behind).toBeCloseTo(0.85, 0);
+		expect(flight.perSecond).toHaveLength(11);
+		const later = { ...measured({ frames, seconds: 13 }), messages, routeSeconds: 10.5 };
+		expect(flightOf(later, ONE).perSecond).toHaveLength(12);
 	});
 
 	it('counts a freeze at the end of the route as seconds under the floor', () => {

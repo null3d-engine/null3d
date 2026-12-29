@@ -747,6 +747,7 @@ The check fails then too, and says why.
 - The page reports an error, or frame records were read too late.
 - The controls that the scene sends to the page do not show the hour that was asked for.
 - The camera leaves Auto, or the route's clock does not run through the whole route at one second a second. One late message is no fault: the clock must fall behind by half a second and stay behind.
+- A gap that slow frames explain is no fault (see [A scene under four frames a second](#a-scene-under-four-frames-a-second)).
 - The canvas, the pixel ratio, the preset or the render scale differs from what was asked for. The tool reads them four times a second, and the worst reading counts. At High, a quality governor that runs is a fault too, because it can lower the picture.
 - At High, the engine draws with anything but WebGPU on a real GPU. The table names the GPU path and the GPU.
 - The machine is busy. The 1-minute load must be under 8 before a flight, the limit of every timing run. No other process may use more than one core during it.
@@ -754,6 +755,17 @@ The check fails then too, and says why.
 - The display rests at a lower rate than its highest. The tool measures it up to three times before it gives up.
 
 A flight flies again when the machine alone spoiled it: its load, another process or a resting display. It flies three times at most, and the run keeps every try. It never flies again after a miss or a fault of the page, so nobody can fly until a flight passes.
+
+### A scene under four frames a second
+
+The engine counts 0.25 seconds at most for one frame. So a scene whose frames take longer runs slower than the wall clock, and the camera falls behind.
+
+- Such a flight fails like any other slow one, with its figures and no second try. The report says how far the route fell behind, and how much of it the camera flew.
+- The seconds in the report are seconds of the wall clock. A slow second also gives the camera's place on the route, where the two differ by more than half a second.
+- The flight counts seconds until the route ends or the measurement does. The measurement gets no longer, so the camera may never reach the last shots. Fly again once the scene is faster.
+- The recorded frames tell a slow scene from a stopped one. In a slow scene, the busiest thread and the GPU together work for half of a long frame or more. A sleeping display or a stopped tab leaves long frames with little work, and the flight gives no figure.
+- A clock that jumps ahead, or that falls behind by more than the slow frames explain, gives no figure either.
+- The GPU time of a long frame comes from the timed frames around it. So one long stall on the GPU can go unseen, and the flight then gives no figure. The report still prints its missed seconds.
 
 ### What it judges
 
