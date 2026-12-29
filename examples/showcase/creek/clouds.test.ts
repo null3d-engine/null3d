@@ -3,12 +3,14 @@
 // walls' map stores the rim's radius within its byte's range and lets no heap rise before the front
 // wall, and the marched cloud, its sheet, its floor and the dome keep the same copy of the cloud's
 // light.
-import { describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import type { QualityPreset } from '@null3d/engine';
 import { fallPlace, fallTime } from '../../../packages/water/src/fall';
 import {
 	billowField,
 	type CloudLight,
+	type CloudOptions,
 	cloudLight,
 	createClouds,
 	FRONT,
@@ -343,84 +345,189 @@ describe("the falls' feet in the cloud", () => {
 	});
 });
 
-describe('the open sea that a pass keeps', () => {
-	/** The cloud's material and passes on a stand-in scene of a GPU path, after two frames. */
-	async function made(tier: string, options: Parameters<typeof createClouds>[2] = {}) {
-		const mesh = {
-			setRenderOrder: () => mesh,
-			setRotation: () => mesh,
-			setVisible: () => mesh,
-		};
-		const passes: { textures: readonly unknown[] }[] = [];
-		const shaders: { textures?: Record<string, unknown>; kept: unknown[] }[] = [];
-		const picture = { name: 'kept' };
+describe('the open sea that a pass keeps at High', () => {
+	interface MadeMaterial {
+		uniforms: Record<string, unknown>;
+		keptSea: unknown;
+		/** The maps of the billows and of the walls, as the material names them. */
+		maps: unknown[];
+		live: boolean;
+	}
+
+	/** The clouds on a stand-in engine with compute passes, and what they made there. */
+	async function stage(preset: QualityPreset, options: CloudOptions = {}, tier = 'webgpu') {
+		const seas: MadeMaterial[] = [];
+		const passes: { live: boolean; values: readonly number[]; textures: unknown }[] = [];
+		const log: string[] = [];
+		const shown: { material: unknown }[] = [];
 		const governor = { lowest: false };
-		const time = { now: 0 };
 		const context = {
-			scene: { createMesh: () => mesh },
-			geometry: { sphere: () => ({}), circle: () => ({}) },
-			textures: { fromData: () => ({}), fromPass: () => picture },
-			quality: { governor },
-			engine: { capabilities: { tier } },
-			time,
-			render: {
-				addPass: (pass: (typeof passes)[number]) => passes.push(pass),
-				setPassEnabled() {},
-				setPassUniforms() {},
-			},
-			materials: {
-				shader({ textures }: { textures?: Record<string, unknown> }) {
-					const shader = { textures, kept: [] as unknown[] };
-					shaders.push(shader);
-					return {
-						setUniform: (name: string, value: unknown) =>
-							name === 'kept' && shader.kept.push(value),
+			scene: {
+				createMesh({ material }: { material: unknown }) {
+					const mesh = {
+						material,
+						setRenderOrder: () => mesh,
+						setRotation: () => mesh,
+						setVisible: () => mesh,
+						setMaterial(next: unknown) {
+							mesh.material = next;
+							log.push('setMaterial');
+						},
 					};
+					shown.push(mesh);
+					return mesh;
+				},
+			},
+			geometry: { sphere: () => ({}), circle: () => ({}) },
+			textures: {
+				fromData: () => ({ update() {} }),
+				fromPass: (pass: object) => ({ pass }),
+			},
+			render: {
+				addPass({ textures }: { textures: unknown }) {
+					const pass = { live: true, values: [] as readonly number[], textures };
+					passes.push(pass);
+					return pass;
+				},
+				removePass(pass: { live: boolean }) {
+					pass.live = false;
+					log.push('removePass');
+				},
+				setPassEnabled() {},
+				setPassUniforms(pass: { values: readonly number[] }, values: readonly number[]) {
+					pass.values = [...values];
+				},
+			},
+			quality: { governor },
+			engine: { capabilities: { tier }, viewport: { height: 800, pixelRatio: 2 } },
+			time: { now: 5 },
+			materials: {
+				shader(settings: {
+					uniforms: object;
+					textures?: { billows?: unknown; walls?: unknown; keptSea?: { pass?: unknown } };
+				}) {
+					const made = {
+						uniforms: { ...settings.uniforms } as Record<string, unknown>,
+						keptSea: settings.textures?.keptSea?.pass,
+						maps: [settings.textures?.billows, settings.textures?.walls],
+						live: true,
+						setUniform(name: string, value: unknown) {
+							if (!made.live) throw new Error(`${name} went to a destroyed material`);
+							made.uniforms[name] = Array.isArray(value) ? [...value] : value;
+						},
+						destroy() {
+							made.live = false;
+							log.push('destroy');
+						},
+					};
+					if ('kept' in settings.uniforms) seas.push(made);
+					return made;
 				},
 			},
 		};
-		const clouds = await createClouds(context as never, 'high', options);
+		const clouds = await createClouds(context as never, preset, options);
 		const camera = {
 			getPosition: (out: number[]) => out.splice(0, 3, 0, 10, 0),
 			getRotation: (out: number[]) => out.splice(0, 4, 0, 0, 0, 1),
 		};
 		const step = () => {
-			time.now += 1 / 60;
+			context.time.now += 1 / 60;
 			clouds.step(camera as never);
 		};
-		step();
-		step();
-		const cloud = shaders.find(({ textures }) => textures && 'keptSea' in textures);
-		if (!cloud) throw new Error('no material reads the kept sea');
-		return { passes, cloud, picture, governor, step };
+		return { clouds, step, seas, passes, log, shown, governor };
 	}
 
-	test('the material reads the pass on both WebGPU paths', async () => {
-		for (const tier of ['webgpu', 'webgpu-compat']) {
-			const { passes, cloud, picture } = await made(tier);
-			expect(passes).toHaveLength(1);
-			expect(cloud.textures?.keptSea).toBe(picture);
-			expect(cloud.kept).toEqual([0, 1]);
-		}
+	/** Lets a change of the map's size through, which reaches the GPU as a picture. */
+	const pictures = async () => {
+		for (let k = 0; k < 4; k++) await Promise.resolve();
+	};
+	const browser = globalThis as Record<string, unknown>;
+	const { ImageData: image, createImageBitmap: bitmap } = browser;
+	beforeAll(() => {
+		browser.ImageData = class {};
+		browser.createImageBitmap = async () => ({ close() {} });
+	});
+	afterAll(() => {
+		browser.ImageData = image;
+		browser.createImageBitmap = bitmap;
 	});
 
-	test('WebGL2, the reference and a view without clouds march every pixel', async () => {
-		for (const [tier, options] of [
-			['webgl2', {}],
-			['webgpu', { reference: true }],
-			['webgpu', { hidden: true }],
-		] as const) {
-			const { passes, cloud, picture } = await made(tier, options);
-			expect(passes).toHaveLength(0);
-			expect(cloud.textures?.keptSea).not.toBe(picture);
-			expect(cloud.kept).not.toContain(1);
-		}
+	test.each(['webgpu', 'webgpu-compat'])(
+		'the material reads the pass from the first frame on, on %s',
+		async (tier) => {
+			const { step, seas, passes } = await stage('high', {}, tier);
+			expect(passes).toHaveLength(1);
+			expect(seas[0]?.keptSea).toBe(passes[0]);
+			const read = passes[0]?.textures as unknown[] | undefined;
+			expect(seas[0]?.maps[0]).toBe(read?.[0]);
+			expect(seas[0]?.maps[1]).toBe(read?.[1]);
+			expect(read?.[0]).not.toBe(read?.[1]);
+			step();
+			expect(seas[0]?.uniforms.kept).toBeGreaterThanOrEqual(1);
+			expect(passes[0]?.values.slice(20, 23)).toEqual([48, 512, 1]);
+		},
+	);
+
+	test('a preset that leaves High frees the pass, once no material reads it', async () => {
+		const { clouds, step, seas, passes, log, shown } = await stage('high');
+		clouds.fit('medium');
+		expect(log).toEqual(['setMaterial', 'destroy', 'removePass']);
+		expect(passes[0]?.live).toBe(false);
+		const [old, now] = seas as [MadeMaterial, MadeMaterial];
+		expect([old.live, now.live]).toEqual([false, true]);
+		expect(shown.some((mesh) => mesh.material === now)).toBe(true);
+		expect(now.keptSea).toBeUndefined();
+		step();
+		expect(now.uniforms.kept).toBe(0);
+		// The material that came takes the light and the map as the old one did.
+		clouds.update([0.4, 0.5, 0.6], { toward: [0, 1, 0], color: [1, 1, 1] }, [0, 1, 0]);
+		await pictures();
+		expect(now.uniforms).toMatchObject({ steps: 56, texels: 256, toward: [0, 1, 0] });
+		expect(now.uniforms.tone).not.toEqual([0, 0, 0]);
+	});
+
+	test('a preset that comes to High makes the pass, with its own steps and map', async () => {
+		const { clouds, step, seas, passes } = await stage('medium');
+		expect(passes).toHaveLength(0);
+		clouds.fit('high');
+		expect(passes).toHaveLength(1);
+		expect(seas[1]?.keptSea).toBe(passes[0]);
+		step();
+		// The larger map is still on its way, so the pass reads the one that is there.
+		expect(passes[0]?.values.slice(20, 23)).toEqual([48, 256, 1]);
+		await pictures();
+		step();
+		expect(passes[0]?.values.slice(20, 23)).toEqual([48, 512, 16]);
+		expect(seas[1]?.uniforms).toMatchObject({ steps: 48, texels: 512 });
+	});
+
+	test.each([
+		['low', {}, 'webgpu'],
+		['medium', {}, 'webgpu'],
+		['ultra', {}, 'webgpu'],
+		['high', {}, 'webgl2'],
+		['high', { turns: 1 }, 'webgpu'],
+		['high', { reference: true }, 'webgpu'],
+		['high', { hidden: true }, 'webgpu'],
+	] as const)('nothing is kept at %s with %o on %s', async (preset, options, tier) => {
+		const { step, seas, passes } = await stage(preset, options, tier);
+		expect(passes).toHaveLength(0);
+		step();
+		expect(seas[0]?.uniforms.kept).toBe(0);
 	});
 
 	test('the pass rests while the sheet stands in for the march', async () => {
-		const { cloud, governor, step } = await made('webgpu');
+		const { step, seas, governor } = await stage('high');
+		step();
 		governor.lowest = true;
 		step();
-		expect(cloud.kept.at(-1)).toBe(0);
+		expect(seas[0]?.uniforms.kept).toBe(0);
+	});
+
+	test('the address holds the turns of a round', async () => {
+		const { step, passes } = await stage('high', { turns: 4 });
+		step();
+		step();
+		expect(passes[0]?.values[22]).toBe(4);
 	});
 });

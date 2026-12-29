@@ -18,7 +18,7 @@ import { EFFECT_LAYER } from '../../lib/layers';
 import { random } from '../../lib/procedural';
 import type { Stage } from '../../lib/stage';
 import { cloudSheetWgsl } from './cloud-sheet';
-import { type Eye, keepSea } from './cloud-turns';
+import { type Eye, type KeptSea, keepSea, TURNS } from './cloud-turns';
 import { CLOUD_TOP, FALL, LIPS, rimRadius, streamSlope, streamZ, WATER } from './land';
 import { STAGE } from './look';
 
@@ -787,6 +787,37 @@ fn rock_fade(rock: vec3f, dir: vec3f) -> vec3f {
     return vec3f(sea, max(thin - sea, 0.0), ahead);
 }
 
+/// The most of the air's tone and of the main light's color that the kept sea holds, as the pass has it.
+const MOST: vec2f = vec2f(2.5, 1.5);
+
+/// The kept sea at a pixel, sharpened by \`keen\` against its four neighbours and never past them. The
+/// pass reads a sea that moves through a filter, which softens its edges, and this gives them back.
+fn kept_sea(pixel: vec2i, keen: f32) -> vec4f {
+    let here = textureLoad(keptSea, pixel, 0);
+    if keen <= 0.0 || here.w <= 0.0 {
+        return here;
+    }
+    let last = vec2i(frame.resolution) - 1;
+    let west = textureLoad(keptSea, vec2i(max(pixel.x - 1, 0), pixel.y), 0);
+    let east = textureLoad(keptSea, vec2i(min(pixel.x + 1, last.x), pixel.y), 0);
+    let north = textureLoad(keptSea, vec2i(pixel.x, max(pixel.y - 1, 0)), 0);
+    let south = textureLoad(keptSea, vec2i(pixel.x, min(pixel.y + 1, last.y)), 0);
+    let least = min(here, min(min(west, east), min(north, south)));
+    let most = max(here, max(max(west, east), max(north, south)));
+    let sharp = here + (here - (west + east + north + south) * 0.25) * keen;
+    return clamp(sharp, least, most);
+}
+
+/// The color and the opacity of a kept pixel under the ray's own air and the main light of now. The
+/// pass holds both shares as they add to the picture, and the blend takes the color of whole cloud.
+fn kept_color(held: vec4f, air: vec3f, warm: vec3f) -> vec4f {
+    if held.z < 0.002 {
+        return vec4f(0.0);
+    }
+    let share = held.xy * held.xy * MOST / held.z;
+    return vec4f(air * share.x + warm * share.y, held.z);
+}
+
 fn unlit(input: SurfaceInput) -> vec4f {
     // The reference march sends each frame's ray through another place in the pixel, so the frames'
     // average covers the pixel's area; the tier's ray passes through its middle.
@@ -815,12 +846,9 @@ fn unlit(input: SurfaceInput) -> vec4f {
     // cloud sends back, since the ray's own tone comes fresh here. A pixel that holds nothing yet, as
     // before the pass first runs, marches here.
     if material.kept > 0.0 && !limitHit {
-        let held = textureLoad(keptSea, vec2i(input.fragCoord.xy), 0);
+        let held = kept_sea(vec2i(input.fragCoord.xy), material.kept - 1.0);
         if held.w > 0.0 {
-            if held.z < 0.001 {
-                return vec4f(0.0);
-            }
-            return vec4f((air * held.x + material.warm * held.y) / held.z, held.z);
+            return kept_color(held, air, material.warm);
         }
     }
     // The ray ends at the scene's surface by its depth averaged over a small ring of pixels round
@@ -1328,6 +1356,11 @@ export interface CloudOptions {
 	hidden?: boolean;
 	/** How far from the camera the light shafts reach, in meters: the garden's own unless given. */
 	shafts?: number;
+	/**
+	 * The frames that share a round of the kept sea at High: 2, 4, 8 or 16 whatever the speed, and only
+	 * a cut marches every pixel. 1 keeps no sea, so the material marches every pixel in every frame.
+	 */
+	turns?: number;
 }
 
 /** How many times shorter the reference march's steps are than the tier's, and how many more. */
@@ -1371,42 +1404,54 @@ export async function createClouds(
 		mipmaps: true,
 	});
 	const wallsMap = wallMap(ctx);
+	// The shader material of the marched cloud, which reads the kept sea where there is one.
+	const march = (kept: KeptSea | undefined) =>
+		materials.shader({
+			wgsl: cloudWgsl,
+			fog: false,
+			alphaMode: 'blend',
+			depthWrite: false,
+			depthTest: false,
+			doubleSided: true,
+			forceSinglePass: true,
+			sceneInputs: ['sceneDepth'],
+			// Without a pass the material never reads the last map, so any texture stands there.
+			textures: { billows, walls: wallsMap, keptSea: kept?.texture ?? wallsMap },
+			uniforms: {
+				tone,
+				toward,
+				warm,
+				rest,
+				top: CLOUD.top,
+				depth: CLOUD.depth,
+				heap: CLOUD.heap,
+				tower: CLOUD.tower,
+				drift: [...DRIFT] as [number, number],
+				steps: STEPS[preset],
+				reach: CLOUD.reach,
+				texels: size,
+				falls: [...FALLS] as [number, number, number, number],
+				kept: 0,
+				lit: light.lit,
+				clock: options.clock ?? -1,
+				fine: options.reference ? REFERENCE_FINE : 1,
+			},
+		});
 	// WebGL2 has no compute pass, so the material marches every pixel there. So does the reference.
-	const kept =
-		options.hidden || options.reference || ctx.engine.capabilities.tier === 'webgl2'
-			? undefined
-			: keepSea(ctx, [billows, wallsMap], { drift: DRIFT, falls: FALLS, top: CLOUD.top });
-	const cloud = materials.shader({
-		wgsl: cloudWgsl,
-		fog: false,
-		alphaMode: 'blend',
-		depthWrite: false,
-		depthTest: false,
-		doubleSided: true,
-		forceSinglePass: true,
-		sceneInputs: ['sceneDepth'],
-		// Without a pass the material never reads the last map, so any texture stands there.
-		textures: { billows, walls: wallsMap, keptSea: kept?.texture ?? wallsMap },
-		uniforms: {
-			tone,
-			toward,
-			warm,
-			rest,
-			top: CLOUD.top,
-			depth: CLOUD.depth,
-			heap: CLOUD.heap,
-			tower: CLOUD.tower,
-			drift: [...DRIFT] as [number, number],
-			steps: STEPS[preset],
-			reach: CLOUD.reach,
-			texels: size,
-			falls: [...FALLS] as [number, number, number, number],
-			kept: 0,
-			lit: 0,
-			clock: options.clock ?? -1,
-			fine: options.reference ? REFERENCE_FINE : 1,
-		},
-	});
+	const keeps = !(
+		options.hidden ||
+		options.reference ||
+		options.turns === 1 ||
+		ctx.engine.capabilities.tier === 'webgl2'
+	);
+	/** The sea that the pass keeps at a preset, or undefined where the material marches every pixel. */
+	const keepAt = (at: QualityPreset): KeptSea | undefined => {
+		if (!keeps || TURNS[at] === 1) return undefined;
+		const shape = { drift: DRIFT, falls: FALLS, top: CLOUD.top };
+		return keepSea(ctx, [billows, wallsMap], shape, TURNS[at], options.turns);
+	};
+	let kept = keepAt(preset);
+	let cloud = march(kept);
 	const sheet = materials.shader({
 		wgsl: cloudSheetWgsl,
 		fog: false,
@@ -1459,7 +1504,7 @@ export async function createClouds(
 		drawn[1]?.setVisible(lowest);
 	};
 	choose(ctx.quality.governor.lowest);
-	kept?.fit(preset, STEPS[preset], size);
+	kept?.fit(STEPS[preset], size);
 	const seabed = materials.shader({
 		wgsl: floorWgsl,
 		fog: false,
@@ -1505,6 +1550,7 @@ export async function createClouds(
 			receiveShadows: false,
 		})
 		.setRenderOrder(-20);
+	// The marched cloud's own material stands first, and a change of the preset may change it.
 	const shaded = [cloud, sheet, seabed, dome];
 	/** How much of the picture is outdoors, from 0 to 1. */
 	let outdoors = 1;
@@ -1551,8 +1597,20 @@ export async function createClouds(
 			outdoors = share;
 		},
 		fit(next) {
+			preset = next;
+			if ((kept !== undefined) !== (keeps && TURNS[next] > 1)) {
+				// A material keeps its maps, so the sea's pass takes the material that reads it along: both
+				// come with High and go with it, and the pass's memory with them.
+				const [oldSea, oldCloud] = [kept, cloud];
+				kept = keepAt(next);
+				cloud = march(kept);
+				shaded[0] = cloud;
+				drawn[0]?.setMaterial(cloud);
+				oldCloud.destroy();
+				oldSea?.remove();
+			}
 			cloud.setUniform('steps', STEPS[next]);
-			kept?.fit(next, STEPS[next], size);
+			kept?.fit(STEPS[next], size);
 			const wanted = MAP_SIZE[next];
 			if (wanted === size) return;
 			size = wanted;
@@ -1571,15 +1629,17 @@ export async function createClouds(
 				billows.update(bitmap);
 				cloud.setUniform('texels', wanted);
 				sheet.setUniform('texels', wanted);
-				kept?.fit(next, STEPS[next], wanted);
+				kept?.fit(STEPS[preset], wanted);
 			});
 		},
 		step(camera) {
 			const { lowest } = ctx.quality.governor;
 			choose(lowest);
 			const clock = options.clock ?? ctx.time.now;
-			if (kept)
-				cloud.setUniform('kept', kept.step(camera, toward, light.lit, clock, !lowest) ? 1 : 0);
+			if (!kept) return;
+			const { height, pixelRatio } = ctx.engine.viewport;
+			const tall = height * pixelRatio;
+			cloud.setUniform('kept', kept.step(camera, toward, light.lit, clock, !lowest, tall));
 		},
 	};
 }

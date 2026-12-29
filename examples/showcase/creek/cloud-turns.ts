@@ -8,9 +8,16 @@
 // and the sea that comes out from behind the cliff is there already. Where rock ends a ray in the
 // cloud, the material marches as before (clouds.ts).
 //
-// Fewer frames share a round the faster the picture changes, and where it changes too fast, the
-// material marches every pixel itself. A pixel that the last frame did not see marches at once, so no
-// old picture stays after a cut.
+// Fewer frames share a round the faster the picture changes. The first frame and a frame after a cut
+// march every pixel, so no old picture stays. So does a pixel that the last frame did not see.
+//
+// A pixel that moves between two pixels of the last frame is read through a filter, and each reading
+// softens an edge. The material sharpens what it shows by as much. The pass never reads that back, so
+// no edge grows harder from frame to frame.
+//
+// The engine keeps a history of the sky's own clouds, but it cannot keep this sea. It moves each cloud
+// as one that stands at the height of its layer, and the tops of this sea stand from a few meters to
+// more than a kilometer from the camera.
 import {
 	defineFeature,
 	type QualityPreset,
@@ -20,12 +27,15 @@ import {
 
 /**
  * The frames that march every pixel of the open sea once, at most: a power of two up to 16. 1 keeps
- * nothing, so the material marches every pixel in every frame. The kept sea takes 32 bytes for each
+ * nothing, so the material marches every pixel in every frame. The kept sea takes 16 bytes for each
  * pixel, so only High has it: weaker devices have the least memory to spare, and Ultra spends the time.
  */
 export const TURNS: Record<QualityPreset, number> = { low: 1, medium: 1, high: 16, ultra: 1 };
-/** The fewest frames in a round. With fewer, the pass would cost as much as the march that it saves. */
-const FEWEST = 4;
+/**
+ * The fewest frames in a round, for a camera or a light that moves fast, and on a display so slow that
+ * a round of four would last too long.
+ */
+const FEWEST = { moving: 4, slow: 2 } as const;
 /**
  * What may change in one round: the camera's way over the clouds, as a share of its height over them;
  * the seconds, since the billows swell and sink; and the way that the light turns, in radians.
@@ -36,6 +46,16 @@ const ROUND = { travel: 0.08, seconds: 0.5, light: 0.02 } as const;
  * the camera cut or the page set another time, and nothing is kept.
  */
 const CUT = 0.6;
+/**
+ * How much the material sharpens the kept sea, for each doubling of the frames in a round. A CPU run
+ * of this pass along the scene's route picked it: the sharpest edges in motion are then as strong as
+ * those of a march of every pixel.
+ */
+const KEEN = 0.075;
+/** The share of a pixel that the picture moves in a frame from which the filter softens it whole. */
+const SOFT_FROM = 0.5;
+/** The tangent of half the camera's upright field of view, which stays the same in this scene. */
+const HALF_VIEW = Math.tan(Math.PI / 8);
 /** The least height over the clouds that the camera's way is measured by, in meters. */
 const LEAST_HEIGHT = 3;
 
@@ -63,9 +83,17 @@ export function turnsOf(most: number, change: Change): number {
 	);
 	if (!(share <= CUT) || change.seconds < 0) return 1;
 	let turns = most;
-	while (turns > FEWEST && turns * share > 1) turns /= 2;
+	while (turns > FEWEST.moving && turns * share > 1) turns /= 2;
+	while (turns > FEWEST.slow && turns * change.seconds > ROUND.seconds) turns /= 2;
 	return turns;
 }
+
+/**
+ * How much the material sharpens a sea that `turns` frames share, from 0, where the picture moves
+ * `pixels` pixels in a frame. A picture that stands still is read pixel for pixel, so nothing softens it.
+ */
+export const keenOf = (turns: number, pixels: number): number =>
+	KEEN * Math.log2(turns) * Math.min(1, pixels / SOFT_FROM);
 
 const seaWgsl = /* wgsl */ `
 #import null3d::noise::{pcg3d, pixel_hash}
@@ -94,10 +122,10 @@ struct ComputeBlock {
 }
 
 @group(0) @binding(0) var<uniform> block: ComputeBlock;
-/// What a pixel holds: how much of the air's tone the cloud sends back, how much of the main light's
-/// color, both as they add to the picture, then the cloud's opacity, and one over its distance. The
-/// last is 0 only where no run has written.
-@group(0) @binding(1) var output: texture_storage_2d_array<rgba16float, write>;
+/// What a pixel holds, as \`packed\` writes it: how much of the air's tone the cloud sends back, how
+/// much of the main light's color, both as they add to the picture, then the cloud's opacity, and one
+/// over its distance. The last is 0 only where no run has written.
+@group(0) @binding(1) var output: texture_storage_2d_array<rgba8unorm, write>;
 @group(0) @binding(2) var history: texture_2d_array<f32>;
 @group(1) @binding(0) var billows: texture_2d_array<f32>;
 @group(1) @binding(1) var walls: texture_2d_array<f32>;
@@ -757,15 +785,41 @@ fn due_now(rank: u32) -> bool {
     return due(rank, u32(block.way.w), u32(block.march.z));
 }
 
+/// The most of the air's tone and of the main light's color that a pixel of the sea sends back.
+const MOST: vec2f = vec2f(2.5, 1.5);
+/// The least of one over a distance that the sea keeps, and the times that it doubles up to the most.
+const FARTHEST: f32 = 0.00048828125;
+const DOUBLINGS: f32 = 10.0;
+
+/// The four numbers of a pixel in eight bits each. The eye sees steps in dark cloud best, so the
+/// first two take their roots, and one over the distance takes its logarithm.
+fn packed(sea: vec4f) -> vec4f {
+    let far = log2(max(sea.w, FARTHEST) / FARTHEST) / DOUBLINGS;
+    return vec4f(sqrt(saturate(sea.xy / MOST)), sea.z, far);
+}
+
+/// One over the distance of the cloud that a pixel holds.
+fn near_of(far: f32) -> f32 {
+    return FARTHEST * exp2(far * DOUBLINGS);
+}
+
+/// Keeps a pixel's four numbers. Its last one stays over 0, so it never counts as empty.
+fn keep(pixel: vec2u, sea: vec4f) {
+    textureStore(output, pixel, 0, max(sea, vec4f(0.0, 0.0, 0.0, 1.0 / 255.0)));
+}
+
 /// Marches the open sea at a pixel and keeps it.
 fn march_pixel(pixel: vec2u) {
     let ray = ray_of(vec2f(pixel) + 0.5);
     let dir = normalize(turned(ray, block.turn));
     let size = 2.0 * block.inverseProjection[1][1] / block.drawn.y;
     let cell = vec3u(pixel, u32(block.clock.x * 60.0));
-    let jitter = f32(pcg3d(cell).x) / 4294967295.0;
+    let random = pcg3d(cell);
+    let jitter = f32(random.x) / 4294967295.0;
     let cloud = march(block.eye.xyz, dir, material.tone, size, jitter, 0.0, false, material.reach, material.reach, vec3f(0.0));
-    textureStore(output, pixel, 0, vec4f(cloud.rg * cloud.w, cloud.w, max(nearness, 1e-5)));
+    // Less than one step of the eight bits, at random, so a smooth cloud shows no bands.
+    let grain = (f32(random.y) / 4294967295.0 - 0.5) / 255.0;
+    keep(pixel, packed(vec4f(cloud.rg * cloud.w, cloud.w, nearness)) + vec4f(grain, grain, 0.0, grain));
 }
 
 /// Where the last frame saw the cloud that a pixel's ray meets at one over the distance \`near\`, in
@@ -810,12 +864,10 @@ fn keep_pixel(pixel: vec2u) {
     let ray = turned(ray_of(middle), block.turn);
     let dir = normalize(ray);
     // The pixel's own cloud of the last frame says how far the place moved. The cloud at that place
-    // says it better, so the second look decides.
-    var near = textureLoad(history, pixel, 0, 0).w;
-    var place = place_then(dir, near);
+    // says it better, so the last look decides.
+    var place = place_then(dir, near_of(textureLoad(history, pixel, 0, 0).w));
     for (var k = 0; k < 2; k++) {
-        near = kept_at(place).w;
-        place = place_then(dir, near);
+        place = place_then(dir, near_of(kept_at(place).w));
     }
     let within = all(place >= vec2f(0.0)) && all(place <= block.drawn.xy);
     let nearest = textureLoad(history, vec2u(clamp(place, vec2f(0.0), block.drawn.xy - 1.0)), 0, 0);
@@ -823,8 +875,7 @@ fn keep_pixel(pixel: vec2u) {
         march_pixel(pixel);
         return;
     }
-    let sea = kept_sharp(place);
-    textureStore(output, pixel, 0, vec4f(max(sea.rg, vec2f(0.0)), clamp(sea.b, 0.0, 1.0), max(kept_at(place).w, 1e-5)));
+    keep(pixel, kept_sharp(place));
 }
 
 @compute @workgroup_size(8, 8)
@@ -868,13 +919,23 @@ export interface Eye {
 export interface KeptSea {
 	/** The pass's texture, which the cloud's material reads. */
 	readonly texture: Texture;
-	/** Takes a preset's turns and the march's steps, and the size of the billow map. */
-	fit(preset: QualityPreset, steps: number, texels: number): void;
+	/** Takes the march's steps, and the size of the billow map. */
+	fit(steps: number, texels: number): void;
 	/**
-	 * Works out the frame's round. Call it once per frame, after the camera moved. It returns true
-	 * where the pass keeps the sea, and false where the material marches it all.
+	 * Works out the frame's round for a picture `tall` pixels high. Call it once per frame, after the
+	 * camera moved. It returns what the material's `kept` takes: 0 while the sea is not `shown`, or
+	 * else 1 and how much the material sharpens the sea.
 	 */
-	step(camera: Eye, toward: readonly number[], lit: number, clock: number, shown: boolean): boolean;
+	step(
+		camera: Eye,
+		toward: readonly number[],
+		lit: number,
+		clock: number,
+		shown: boolean,
+		tall: number,
+	): number;
+	/** Removes the pass and frees its memory. Take its texture from every material first. */
+	remove(): void;
 }
 
 /** What the pass takes of the sea's own form. */
@@ -887,12 +948,19 @@ export interface SeaShape {
 	readonly top: number;
 }
 
-/** Makes the pass that keeps the open sea, which reads the `maps` of the billows and of the walls. */
+/**
+ * Makes the pass that keeps the open sea, which reads the `maps` of the billows and of the walls. At
+ * most `most` frames share a round. A measurement that gives `held` holds every round at that many
+ * frames, and only a cut marches every pixel.
+ */
 export function keepSea(
 	{ render, textures }: Pick<SketchContext, 'render' | 'textures'>,
 	maps: readonly [Texture, Texture],
 	{ drift, falls, top }: SeaShape,
+	most: number,
+	held?: number,
 ): KeptSea {
+	// The pass runs from the first frame on, so the loading waits for its shader and play does not.
 	const pass = render.addPass({
 		kind: 'compute',
 		description: defineFeature({
@@ -902,12 +970,12 @@ export function keepSea(
 			outputs: { sea: { default: 'black' } },
 		}),
 		wgsl: seaWgsl,
+		format: 'rgba8unorm',
 		scale: 1,
 		history: true,
 		textures: [...maps],
 		name: 'cloud-sea',
 	});
-	render.setPassEnabled(pass, false);
 	// The pass's 30 free numbers, in the order of the shader's block from `turn` on.
 	const values = new Array<number>(30).fill(0);
 	for (let k = 0; k < falls.length; k++) values[24 + k] = falls[k] as number;
@@ -915,24 +983,25 @@ export function keepSea(
 	const way = [0, 0, 0];
 	const turn = [0, 0, 0, 1];
 	const change: Change = { travel: 0, height: 0, seconds: 0, light: 0 };
-	let most = 1;
-	let running = false;
-	// True once the values hold the frame before.
+	let running = true;
+	// True once the values and the pass's texture hold the frame before.
 	let known = false;
 	let frame = 0;
+	let keen = 0;
 	return {
 		texture: textures.fromPass(pass),
-		fit(preset, steps, texels) {
-			most = TURNS[preset];
+		fit(steps, texels) {
 			values[20] = steps;
 			values[21] = texels;
 		},
-		step(camera, toward, lit, clock, shown) {
+		step(camera, toward, lit, clock, shown, tall) {
 			camera.getPosition(place);
 			camera.getRotation(turn);
 			const seconds = clock - (values[11] as number);
 			// The clouds move against their drift: the map's place under a point grows with the clock.
 			for (let c = 0; c < 3; c++) way[c] = (place[c] as number) - (values[8 + c] as number);
+			// The drift alone moves far cloud by little, so the camera's own way says how much softens.
+			const own = Math.hypot(way[0] as number, way[1] as number, way[2] as number);
 			way[0] = (way[0] as number) + drift[0] * seconds;
 			way[2] = (way[2] as number) + drift[1] * seconds;
 			change.travel = Math.hypot(way[0], way[1] as number, way[2]);
@@ -944,8 +1013,16 @@ export function keepSea(
 					(toward[1] as number) - (values[17] as number),
 					(toward[2] as number) - (values[18] as number),
 				) + Math.abs(lit - (values[19] as number));
-			const turns = known && shown && most > 1 ? turnsOf(most, change) : 1;
-			const keeps = turns > 1;
+			let turns = known ? turnsOf(most, change) : 1;
+			if (held && turns > 1) turns = held;
+			// How far the camera turned, from the part that its two turns share.
+			let shared = 0;
+			for (let c = 0; c < 4; c++) shared += (values[c] as number) * (turn[c] as number);
+			const turned = 2 * Math.acos(Math.min(1, Math.abs(shared)));
+			const moved = own / Math.max(change.height, LEAST_HEIGHT) + turned;
+			// Once the camera stops or starts, the softened pixels go or come over one round.
+			const wanted = keenOf(turns, (moved * tall) / (2 * HALF_VIEW));
+			keen += (wanted - keen) / turns;
 			for (let c = 0; c < 4; c++) {
 				values[4 + c] = values[c] as number;
 				values[c] = turn[c] as number;
@@ -958,14 +1035,18 @@ export function keepSea(
 			values[11] = clock;
 			values[15] = frame;
 			values[19] = lit;
-			// The first frame of a round keeps nothing of a picture from before the pass stopped.
-			values[22] = running ? turns : 1;
+			values[22] = turns;
 			frame = (frame + 1) % 16;
-			known = true;
-			if (keeps !== running) render.setPassEnabled(pass, keeps);
-			running = keeps;
-			if (keeps) render.setPassUniforms(pass, values);
-			return keeps;
+			// A frame without the pass leaves its texture behind, so the next one marches every pixel.
+			known = shown;
+			if (shown !== running) render.setPassEnabled(pass, shown);
+			running = shown;
+			if (!shown) return 0;
+			render.setPassUniforms(pass, values);
+			return 1 + keen;
+		},
+		remove() {
+			render.removePass(pass);
 		},
 	};
 }
