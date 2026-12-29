@@ -501,7 +501,7 @@ export interface DecalOptions extends DecalValues, Omit<StandardMaps, 'lightMap'
 	mode?: DecalMode;
 }
 
-export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'attenuationColor' | 'attenuationDistance' | 'dispersion' | 'environmentDiffuse' | 'hexTiling' | 'lightMapDecode' | 'lightMapIntensity' | 'lightMapMinRadiance' | 'lightMapOffset' | 'lightMapRepeat' | 'probeReflections' | 'thickness' | 'transmission'> {
+export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'attenuationColor' | 'attenuationDistance' | 'dispersion' | 'environmentDiffuse' | 'hexTiling' | 'lightMapDecode' | 'lightMapIntensity' | 'lightMapMinRadiance' | 'lightMapOffset' | 'lightMapRepeat' | 'probeReflections' | 'shadowTransmission' | 'thickness' | 'transmission'> {
 	angleFade?: readonly [number, number];
 	edgeFade?: number;
 }
@@ -3161,6 +3161,7 @@ export interface StandardValues extends MaterialOptions {
 	normalScale?: readonly [number, number];
 	probeReflections?: boolean;
 	roughness?: number;
+	shadowTransmission?: ColorInput;
 	sheenColor?: ColorInput;
 	sheenRoughness?: number;
 	specularColor?: ColorInput;
@@ -3170,6 +3171,15 @@ export interface StandardValues extends MaterialOptions {
 	thickness?: number;
 	transmission?: number;
 	uvTransform?: UvTransform;
+	wetness?: StandardWetness;
+}
+
+export interface StandardWetness {
+	amount?: number;
+	band?: number;
+	porosity?: number;
+	roughness?: number;
+	waterLevel?: number;
 }
 
 export interface StarGlow {
@@ -4752,12 +4762,14 @@ declare const SHADER_FEATURES: readonly [
 	"physical_sky",
 	"picking",
 	"row_values",
+	"shadow_tint",
 	"single_layer",
 	"skinning",
 	"sky",
 	"sprites",
 	"star_map",
 	"subsurface",
+	"subsurface_lookup",
 	"taa",
 	"texcoords",
 	"translucency",

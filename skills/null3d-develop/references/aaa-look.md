@@ -93,10 +93,12 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Stretched highlights | Brushed metal, hair and polished wood | `anisotropy` on the material |
 | Glass, ice and gems | Anything that bends the light behind it | `transmission`, `ior`, `thickness` and `dispersion` (`api/material-layers#transmission`) |
 | Light through leaves and cloth | Plants, sails, curtains and paper | `diffuseTransmission` (`api/material-layers#light-through-thin-surfaces`) |
-| Light under the surface | Skin, wax and marble | `subsurfaceRadius` (`api/material-layers#light-under-the-surface`) |
+| Tinted shadows | Stained glass, colored filters and thin cloth in sun or lamplight | `shadowTransmission` on the material that casts the shadow (`concepts/shadows#tinted-shadows`) |
+| Light under the surface | Skin, wax and marble, with a blur on High and Ultra and a soft lookup on Low, Medium and phones | `subsurfaceRadius` (`api/material-layers#light-under-the-surface`) |
 | Glints in paint | Metallic car paint | Copy `guides/car-paint` |
 | Rooms behind windows | Towns and towers | Copy `examples/addons/facades` |
-| Wet streets | Rain and the time after it | Copy `examples/addons/weather` |
+| Wet streets | Rain and the time after it | Copy `examples/addons/weather`. Standard surfaces take `wetness` from it or from `material.set` (`api/materials#wetness-and-waterlines`) |
+| Wetness on every material | Wet stone, wood, metal and paint in the rain, after rain | `wetness` on `materials.standard`, with `porosity` from the material or set by hand (`api/materials#wetness-and-waterlines`) |
 
 ## 5. Land, plants and cloth
 
@@ -106,6 +108,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Repeats that do not show | Wide ground and far hills | `farTile`, `hideRepeat` and `variation` in the terrain |
 | Rock that does not stretch on steep ground | Cliffs in a terrain | `steepFaces` |
 | Wet ground at the water | Beaches and banks | `wetness` in the terrain, with `porosity` in each layer (`api/terrain#wet-ground`) |
+| A waterline band on surfaces other than terrain | Walls, rocks, hulls, posts and steps at a water edge | `wetness: { waterLevel, band }` on `materials.standard` (`api/materials#wetness-and-waterlines`) |
 | Objects that blend into the ground | Rocks, walls, steps and roots | `groundPicture` and `groundedMaterial` (`api/ground`) |
 | Grass in clumps | Every natural ground | `createGrass`, with `clump` for the size of the clumps (`api/grass#clumps`) |
 | Wind that plants, cloth and water share | Every plant | `createWind` (`api/wind`) |

@@ -6545,7 +6545,8 @@ describe('SketchRunner and quality presets', () => {
 			};
 			const { context, updates, stopDrawing } = await start(setup, undefined, {
 				quality: { ...MEDIUM, ...presetOf('low'), ...quality },
-				drawing: { presentedMs: 30, completedMs: 30, gpuMs: 25, ...drawing },
+				// A display that gives its rate at once, as each calibration waits over a second for one.
+				drawing: { refreshHz: 60, presentedMs: 30, completedMs: 30, gpuMs: 25, ...drawing },
 			});
 			stopDrawing();
 			expect(context.quality.preset).toBe(picks);

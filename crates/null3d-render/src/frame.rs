@@ -4959,6 +4959,31 @@ impl SceneSettings {
         }
     }
 
+    /// The key that a pair draws with in the scene's passes, from its shading key: the build with
+    /// the pre-integrated lookup for light under the surface while the blur has no taps, a
+    /// scattering material draws, and the surface takes it. Other surfaces and frames keep the
+    /// ordinary build, which carries no lookup code.
+    pub fn lookup_key(&self, pipeline: DrawKey, material: u32) -> DrawKey {
+        let draws = lookup_allowed(
+            self.subsurface_taps(),
+            self.debug_view.is_debug(),
+            self.materials.any_scatters(),
+            self.scatters(material),
+            pipeline.permutation,
+            pipeline.state,
+        );
+        if !draws {
+            return pipeline;
+        }
+        match template::lookup_of(pipeline.template) {
+            Some(template) => DrawKey {
+                template,
+                ..pipeline
+            },
+            None => pipeline,
+        }
+    }
+
     /// The main directional light's shadows in the next frame, whose targets have the canvas's
     /// size: its cascades, fitted to the camera's view, with the cascades that draw in this frame,
     /// or `None` when the light casts no shadows or the camera has nothing to draw from. Call it
@@ -5181,7 +5206,7 @@ impl SceneSettings {
         // as its view does. A light-map debug view keeps the displacement bit of a material with
         // parallax but moves no vertex, so its pair casts its mesh's shape.
         if pipeline.permutation & permutation::DISPLACEMENT != 0
-            && pipeline.template == template::INSTANCED_STANDARD_MAPS
+            && template::is_standard_maps(pipeline.template)
         {
             let moved = permutation::DISPLACEMENT | permutation::PARALLAX | permutation::SKIN;
             let key = DrawKey {
@@ -5442,6 +5467,8 @@ impl SceneSettings {
             key.template,
             template::INSTANCED_LIT
                 | template::INSTANCED_STANDARD_MAPS
+                | template::INSTANCED_LIT_LOOKUP
+                | template::INSTANCED_STANDARD_MAPS_LOOKUP
                 | template::SUBSURFACE
                 | template::SUBSURFACE_MAPS
         );
@@ -5682,8 +5709,16 @@ impl SceneSettings {
         if view.captured_face().is_some() && self.canvas.scene_color.encodes_captures() {
             output_uniform.tone_mapping = OutputUniform::CAPTURE_RADIANCE;
         }
+        // The lookup form of light under the surface draws in the camera's main pass where the
+        // blur is off: no taps, no debug view, and a live material with a scatter radius.
+        let subsurface_lookup = view_id == ViewId::CAMERA
+            && self.subsurface_taps() == 0
+            && !self.debug_view.is_debug()
+            && self.materials.any_scatters();
         let uniform = FrameUniform {
             view_proj,
+            // The spare of the frame before's drawn corner carries the lookup form's flag.
+            reflection_corner: [0.0, 0.0, 0.0, if subsurface_lookup { 1.0 } else { 0.0 }],
             view: camera.view,
             projection: camera.projection,
             camera_position: camera.eye,
@@ -5793,6 +5828,25 @@ fn write_layers(textures: &TextureStore, maps: &EffectMaps, values: &mut [f32]) 
                 .map_or(-1.0, |layer| layer as f32);
         }
     }
+}
+
+/// True when a scene pass routes a surface to the lookup builds: the blur has no taps, no debug
+/// view draws, the frame holds a scattering material that draws this surface, and the surface is
+/// not one the lookup leaves to the ordinary shader (transmission, row values or a blend).
+const fn lookup_allowed(
+    taps: u32,
+    debug: bool,
+    any_scatters: bool,
+    material_scatters: bool,
+    permutation: u32,
+    state: u32,
+) -> bool {
+    taps == 0
+        && !debug
+        && any_scatters
+        && material_scatters
+        && permutation & (permutation::TRANSMISSION | permutation::ROW_VALUES) == 0
+        && state & state_flags::BLEND == 0
 }
 
 /// True when the material of `materials` with engine id `material` moves its vertices by a vertex
@@ -6145,7 +6199,7 @@ impl MeshBuffers {
 /// they switch from, so a textured mesh keeps them while a probe lights it) and custom
 /// materials' own templates.
 pub(crate) const fn reads_material_maps(template: u32) -> bool {
-    template == template::INSTANCED_STANDARD_MAPS
+    template::is_standard_maps(template)
         || template == template::DECAL_MAPS
         || template == template::LIGHT_MAP_VIEW_MAPS
         || template == template::DEBUG_LIT_CHANNEL_MAPS
@@ -6159,6 +6213,8 @@ const fn cuts_shadows(template: u32) -> bool {
         template,
         template::INSTANCED_LIT
             | template::INSTANCED_STANDARD_MAPS
+            | template::INSTANCED_LIT_LOOKUP
+            | template::INSTANCED_STANDARD_MAPS_LOOKUP
             | template::INSTANCED_UNLIT
             | template::INSTANCED_UNLIT_MAP
     )
@@ -7223,5 +7279,50 @@ mod tests {
                 1,
             ]
         );
+    }
+    #[test]
+    fn the_lookup_routes_only_while_the_blur_has_no_taps_and_the_surface_scatters() {
+        assert!(lookup_allowed(0, false, true, true, 0, 0));
+        assert!(
+            !lookup_allowed(17, false, true, true, 0, 0),
+            "blur taps keep the ordinary build"
+        );
+        assert!(
+            !lookup_allowed(25, false, true, true, 0, 0),
+            "Ultra taps keep the ordinary build"
+        );
+        assert!(!lookup_allowed(0, true, true, true, 0, 0), "debug views");
+        assert!(
+            !lookup_allowed(0, false, false, true, 0, 0),
+            "a frame with no scattering material"
+        );
+        assert!(
+            !lookup_allowed(0, false, true, false, 0, 0),
+            "a surface that does not scatter"
+        );
+        assert!(!lookup_allowed(
+            0,
+            false,
+            true,
+            true,
+            permutation::TRANSMISSION,
+            0
+        ));
+        assert!(!lookup_allowed(
+            0,
+            false,
+            true,
+            true,
+            permutation::ROW_VALUES,
+            0
+        ));
+        assert!(!lookup_allowed(
+            0,
+            false,
+            true,
+            true,
+            0,
+            state_flags::BLEND_NORMAL
+        ));
     }
 }

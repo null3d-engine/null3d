@@ -58,7 +58,7 @@ pub struct PipelineKey {
 impl PipelineKey {
     /// Whether the pipeline draws parallax, for one of a displaced material that can draw both ways.
     pub fn parallax(&self) -> Option<bool> {
-        (self.template == template::INSTANCED_STANDARD_MAPS
+        (template::is_standard_maps(self.template)
             && self.permutation & permutation::DISPLACEMENT != 0)
             .then_some(self.permutation & permutation::PARALLAX != 0)
     }
@@ -348,6 +348,8 @@ impl DrawKey {
             self.template,
             template::INSTANCED_LIT
                 | template::INSTANCED_STANDARD_MAPS
+                | template::INSTANCED_LIT_LOOKUP
+                | template::INSTANCED_STANDARD_MAPS_LOOKUP
                 | template::INSTANCED_UNLIT
                 | template::INSTANCED_UNLIT_MAP
         ) && self.permutation & (permutation::ALPHA_MASK | permutation::LOD_FADE) != 0
@@ -456,10 +458,7 @@ impl DrawKey {
     /// lights. Every other template keeps its key: a custom material's builds always hold the area
     /// lights' code, so they never take the bit.
     pub const fn lit_by_areas(self) -> DrawKey {
-        if self.template == template::INSTANCED_LIT
-            || self.template == template::INSTANCED_STANDARD_MAPS
-            || self.template == template::LINE_LIT
-        {
+        if template::is_standard_lit(self.template) || self.template == template::LINE_LIT {
             DrawKey {
                 permutation: self.permutation | permutation::AREA_LIGHTS,
                 ..self
@@ -517,8 +516,10 @@ impl DrawKey {
             | permutation::ROW_VALUES
             | permutation::TRANSLUCENCY;
         match template {
-            template::INSTANCED_LIT => lit,
-            template::INSTANCED_STANDARD_MAPS => lit | permutation::DISPLACEMENT,
+            template::INSTANCED_LIT | template::INSTANCED_LIT_LOOKUP => lit,
+            template::INSTANCED_STANDARD_MAPS | template::INSTANCED_STANDARD_MAPS_LOOKUP => {
+                lit | permutation::DISPLACEMENT
+            }
             template::INSTANCED_UNLIT | template::INSTANCED_UNLIT_MAP => {
                 permutation::TONE_MAP
                     | permutation::VERTEX_COLOR
@@ -595,6 +596,8 @@ impl DrawKey {
                 self.template,
                 template::INSTANCED_LIT
                     | template::INSTANCED_STANDARD_MAPS
+                    | template::INSTANCED_LIT_LOOKUP
+                    | template::INSTANCED_STANDARD_MAPS_LOOKUP
                     | template::INSTANCED_UNLIT
                     | template::INSTANCED_UNLIT_MAP
                     | template::SHADOW_DEPTH
@@ -1375,6 +1378,51 @@ mod tests {
                 1.5f32.to_bits(),
             ]
         );
+    }
+
+    #[test]
+    fn the_lookup_builds_load_on_first_use_and_the_ordinary_builds_carry_none() {
+        let toml = include_str!("../../null3d-shaders/shaders.toml");
+        let variants = |entry: &str| {
+            let table = toml
+                .split(&format!("[shaders.{entry}]\n"))
+                .nth(1)
+                .expect("the shader's table");
+            let table = &table[..table.find("\n[").unwrap_or(table.len())];
+            table
+                .lines()
+                .filter(|line| line.starts_with("variants."))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        for entry in ["lit", "standard_maps"] {
+            assert!(
+                !variants(entry).contains("SUBSURFACE_LOOKUP"),
+                "{entry} carries lookup code in the ordinary build"
+            );
+        }
+        for entry in ["lit_lookup", "standard_maps_lookup"] {
+            assert!(
+                variants(entry).contains("SUBSURFACE_LOOKUP"),
+                "{entry} does not carry the lookup"
+            );
+        }
+        assert_eq!(
+            template::lookup_of(template::INSTANCED_LIT),
+            Some(template::INSTANCED_LIT_LOOKUP)
+        );
+        assert_eq!(
+            template::lookup_of(template::INSTANCED_STANDARD_MAPS),
+            Some(template::INSTANCED_STANDARD_MAPS_LOOKUP)
+        );
+        assert_eq!(template::lookup_of(template::INSTANCED_UNLIT), None);
+        assert!(template::is_standard_lit(template::INSTANCED_LIT_LOOKUP));
+        assert!(template::is_standard_maps(
+            template::INSTANCED_STANDARD_MAPS_LOOKUP
+        ));
+        assert!(toml.contains(
+            "[first_use.subsurface_lookup]\nshaders = [\"lit_lookup\", \"standard_maps_lookup\"]"
+        ));
     }
 
     #[test]

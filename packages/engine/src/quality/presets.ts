@@ -221,9 +221,9 @@ export const QUALITY_SETTINGS = {
 	// The taps of each step of the subsurface blur, which spreads skin's light under its surface:
 	// across, then down, each over a line of taps around the pixel. High and Ultra blur; Low and
 	// Medium, where phones, tablets, WebGL2 and compatibility mode draw, are 0, which draws no skin
-	// pass and no blur even where materials have a scatter radius. The taps live in a uniform
-	// block, so a change makes no GPU object; a change to or from 0 adds or removes the blur's
-	// passes (D-153).
+	// pass and no blur even where materials have a scatter radius. At 0 the pre-integrated lookup
+	// form draws in the main material shaders instead (D-549). The taps live in a uniform block, so
+	// a change makes no GPU object; a change to or from 0 adds or removes the blur's passes.
 	subsurfaceSamples: {
 		presets: [0, 0, 17, 25],
 		changes: 'live',
@@ -646,11 +646,12 @@ export interface QualitySettings {
 	motionBlurSamples: 0 | 6 | 10 | 16 | 24;
 	/**
 	 * The taps of each step of the subsurface blur, which spreads the light under the surface of
-	 * materials with a `subsurfaceRadius`, such as skin: 11, 17 or 25, or 0, which draws no blur.
-	 * More taps spread a wide blur more smoothly and cost more. High takes 17 and Ultra 25; Low and
-	 * Medium take 0. The blur needs HDR color: a value above 0 that the page or the sketch gives
-	 * moves compatibility mode from its 8-bit path to HDR color, as bloom does. It changes during
-	 * play.
+	 * materials with a `subsurfaceRadius`, such as skin: 11, 17 or 25, or 0, which draws no blur and
+	 * lets the pre-integrated lookup draw in the main material shaders instead. More taps spread a
+	 * wide blur more smoothly and cost more. High takes 17 and Ultra 25; Low and Medium take 0.
+	 * The blur needs HDR color: a value above 0 that the page or the sketch gives moves
+	 * compatibility mode from its 8-bit path to HDR color, as bloom does. The lookup draws on both
+	 * paths. It changes during play.
 	 */
 	subsurfaceSamples: 0 | 11 | 17 | 25;
 	/**

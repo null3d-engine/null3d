@@ -91,6 +91,7 @@ pub(super) struct FrameInputs {
     pub environment: u32,
     pub probe_grid: u32,
     pub transmission: u32,
+    pub tint: u32,
     pub probes: u32,
 }
 
@@ -120,8 +121,11 @@ pub(super) fn bind_frame(
         bind_layout::FRAME,
         view,
         inputs,
+        FrameSlots {
+            copy: inputs.transmission,
+            store: None,
+        },
         |_| true,
-        None,
     )?;
     if parallax {
         let group = ids::frame_parallax_group(view);
@@ -132,8 +136,25 @@ pub(super) fn bind_frame(
             layout,
             view,
             inputs,
+            FrameSlots {
+                copy: inputs.transmission,
+                store: None,
+            },
             |binding| binding != transmission::BINDING,
-            None,
+        )?;
+    }
+    if inputs.tint != 0 {
+        push_frame_group(
+            list,
+            ids::tint_frame_group(view),
+            bind_layout::FRAME,
+            view,
+            inputs,
+            FrameSlots {
+                copy: inputs.tint,
+                store: None,
+            },
+            |_| true,
         )?;
     }
     Ok(())
@@ -154,9 +175,19 @@ pub(super) fn bind_decal_frame(
         layout,
         ViewId::CAMERA,
         inputs,
+        FrameSlots {
+            copy: inputs.transmission,
+            store: None,
+        },
         |binding| binding != probe_grid::MAP_BINDING,
-        None,
     )
+}
+
+/// The entries after the frame's own that a group can replace: the texture at the opaque copy's
+/// binding, and the moment store that a moment group adds.
+struct FrameSlots {
+    copy: u32,
+    store: Option<u32>,
 }
 
 /// Records the creation of frame group `group` of `layout` for `view`, with the entries whose
@@ -167,8 +198,8 @@ fn push_frame_group(
     layout: u32,
     view: ViewId,
     inputs: &FrameInputs,
+    slots: FrameSlots,
     keeps: impl Fn(u32) -> bool,
-    store: Option<u32>,
 ) -> Result<(), RecordError> {
     let entry = |binding: u32, kind: u32, id: u32| [binding, kind, id, 0, 0];
     let entries: [[u32; 5]; FRAME_ENTRIES] = [
@@ -189,11 +220,7 @@ fn push_frame_group(
         ),
         entry(11, resource_kind::TEXTURE, inputs.occlusion),
         entry(14, resource_kind::SAMPLER, ids::SHADOW_TEXEL_SAMPLER),
-        entry(
-            transmission::BINDING,
-            resource_kind::TEXTURE,
-            inputs.transmission,
-        ),
+        entry(transmission::BINDING, resource_kind::TEXTURE, slots.copy),
         entry(ROW_VALUES_BINDING, resource_kind::TEXTURE, ids::ROW_VALUES),
         entry(
             OBJECT_RANGES_BINDING,
@@ -216,7 +243,7 @@ fn push_frame_group(
     }
     // A moment group adds the moment store after the frame's own entries. The copy of the opaque
     // color keeps its binding, which every lit build declares.
-    if let Some(store) = store {
+    if let Some(store) = slots.store {
         words[end..end + 5].copy_from_slice(&entry(
             crate::moment::STORE_BINDING,
             resource_kind::TEXTURE,
@@ -252,8 +279,11 @@ pub(super) fn bind_moment_frame(
         layout,
         ViewId::CAMERA,
         inputs,
+        FrameSlots {
+            copy: inputs.transmission,
+            store: Some(store),
+        },
         |binding| binding != probe_grid::MAP_BINDING,
-        Some(store),
     )
 }
 
@@ -306,6 +336,9 @@ pub(super) enum Bundle {
     /// The casters' depth into a tile of the shadow atlas, each bucket with its pipeline for the
     /// tiles, whose depth format may differ from the cascades'.
     Tile,
+    /// The casters' transmitted color into the shadow tint map, each bucket with its tint
+    /// pipeline.
+    Tint,
     /// The subsurface view's objects into the skin pass's target, each bucket with its skin pass
     /// pipeline and its material's maps, lit through the camera view's frame group.
     Subsurface,
@@ -323,6 +356,7 @@ impl Bundle {
             | Self::Tone
             | Self::Tile
             | Self::Subsurface => ids::bundle(view),
+            Self::Tint => ids::tint_bundle(view),
             Self::Prepass => ids::prepass_bundle(view),
             Self::Occluders => ids::occluders_bundle(view),
             Self::Motion(parity) => ids::motion_bundle(parity),
@@ -348,6 +382,7 @@ pub(super) fn record_bundle(
     first_draw: u32,
     hidden: &dyn Fn(u32) -> bool,
     leave_out_unseen: bool,
+    tint_frame: u32,
 ) -> Result<(), RecordError> {
     record_bundle_of(
         list,
@@ -360,6 +395,7 @@ pub(super) fn record_bundle(
         hidden,
         None,
         leave_out_unseen,
+        tint_frame,
     )
 }
 
@@ -388,6 +424,7 @@ pub(super) fn record_occluders_bundle(
         hidden,
         Some(occluders),
         leave_out_unseen,
+        0,
     )
 }
 
@@ -404,6 +441,7 @@ fn record_bundle_of(
     hidden: &dyn Fn(u32) -> bool,
     only: Option<&OccluderBuckets>,
     leave_out_unseen: bool,
+    tint_frame: u32,
 ) -> Result<(), RecordError> {
     list.push(
         Op::BeginBundle,
@@ -424,6 +462,7 @@ fn record_bundle_of(
         None,
         only,
         leave_out_unseen,
+        tint_frame,
     )
     .record_kind(list, kind)?;
     list.push(Op::EndBundle, &[])?;
@@ -446,6 +485,7 @@ pub(super) fn record_direct(
     counts: &[u32],
     hidden: &dyn Fn(u32) -> bool,
     leave_out_unseen: bool,
+    tint_frame: u32,
 ) -> Result<(), RecordError> {
     Draws::of_kind(
         view,
@@ -457,6 +497,7 @@ pub(super) fn record_direct(
         Some(counts),
         None,
         leave_out_unseen,
+        tint_frame,
     )
     .record_kind(list, kind)
 }
@@ -560,15 +601,19 @@ impl<'a> Draws<'a> {
         counts: Option<&'a [u32]>,
         only: Option<&'a OccluderBuckets>,
         leave_out_unseen: bool,
+        tint_frame: u32,
     ) -> Self {
+        let default_group = ids::frame_group(view);
         let frame_group = match kind {
             Bundle::Prepass | Bundle::Occluders => ids::prepass_group(view),
             Bundle::Subsurface => ids::frame_group(ViewId::CAMERA),
             Bundle::Motion(parity) => ids::motion_frame_group(parity),
-            _ => ids::frame_group(view),
+            Bundle::Opaque | Bundle::Alone if tint_frame != 0 => tint_frame,
+            _ => default_group,
         };
         let shading_group = match kind {
             Bundle::Subsurface => frame_group,
+            Bundle::Opaque | Bundle::Alone if tint_frame != 0 => tint_frame,
             _ => ids::frame_group(view),
         };
         Self {
@@ -634,6 +679,7 @@ impl<'a> Draws<'a> {
                 |_| true,
             ),
             Bundle::Tile => self.record(list, |b| b.prepass, |_| true, |b| b.group, |_| true),
+            Bundle::Tint => self.record(list, |b| b.tint, |_| true, |b| b.group, |_| true),
             Bundle::Motion(_) => {
                 self.record(list, |b| b.pipeline, |_| false, |b| b.group, |_| true)
             }

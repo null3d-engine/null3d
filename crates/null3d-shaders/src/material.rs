@@ -244,6 +244,21 @@ fn caster_variant(shading: &Variant, alpha: bool, coverage: bool) -> Variant {
     }
 }
 
+/// The variant of a custom material's shadow tint caster builds beside its shadow caster builds:
+/// the same defs and targets, with the TINT bit that writes the material's transmitted color.
+fn tint_caster_variant(caster: &Variant) -> Variant {
+    let mut permutations = caster.permutations.clone();
+    permutations.push("TINT".to_owned());
+    let mut required = caster.required.clone();
+    required.push("TINT".to_owned());
+    Variant {
+        defs: caster.defs.clone(),
+        permutations,
+        required,
+        targets: caster.targets.clone(),
+    }
+}
+
 /// The variant of a custom material's depth prepass builds beside one of its shading variants: the
 /// same bits, every build with the PREPASS bit, and a fragment stage that keeps a fragment only
 /// where the mask keeps every sample of it, writes its depth for all of them and draws no light.
@@ -1086,10 +1101,11 @@ impl Compiler {
             let more: Vec<(String, Variant)> = variants
                 .iter()
                 .flat_map(|(name, variant)| {
-                    let mut made = vec![(
-                        format!("{name}_shadow"),
-                        caster_variant(variant, alpha, coverage),
-                    )];
+                    let caster = caster_variant(variant, alpha, coverage);
+                    let mut made = vec![
+                        (format!("{name}_shadow"), caster.clone()),
+                        (format!("{name}_shadow_tint"), tint_caster_variant(&caster)),
+                    ];
                     // Only a vertex offset moves a surface in the motion and pick passes, so only
                     // its material has their builds.
                     if offsets {

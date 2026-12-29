@@ -2316,6 +2316,30 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sameOnEveryTier: true,
 		tolerance: { maxDiffRatio: 0.005 },
 	},
+	// Tinted shadows: panes of glass, cloth and other kinds of casters each color the shadow that
+	// they cast, and an opaque and a black one cast a gray shadow. The lamps' spot light and the soft
+	// sun blur the edges, clouds shade the tinted light as the floor around it, and the far view
+	// takes the shadows from a far cascade and from the hero's tile.
+	...(
+		[
+			['colored-shadows', ''],
+			['colored-shadows-low', '', 'preset=low'],
+			['colored-shadows-lamps', '?light=lamps'],
+			['colored-shadows-soft', '?soft'],
+			['colored-shadows-far', '?far'],
+		] as const
+	).map(
+		([name, query, ...switches]): ImageTest => ({
+			name,
+			sketch: `tests/pages/sketches/colored-shadow-casters-sketch.ts${query}`,
+			switches,
+			hold: 0,
+			size: [480, 270],
+			sameOnEveryTier: true,
+			tolerance: { maxDiffRatio: 0.005 },
+			timeoutSeconds: 60,
+		}),
+	),
 	// The still shadow scene, whose wall throws one long shadow edge across the seam between the
 	// first two cascades. Over the band at the first cascade's far end, its shadow blends into the
 	// second cascade's, so the edge shows no line where they meet.
@@ -2863,6 +2887,20 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sameOnEveryTier: true,
 		expect: { failures: [], faults: [] },
 	},
+	// Wetness on standard materials: rain, porosity, a waterline and its damp band, the weather
+	// add-on, a custom surface and a smooth one with a normal map. The page checks the darkening in
+	// the sky's light, and the gloss under a sun at the mirror angle.
+	...['sky', 'sun'].map(
+		(light): ImageTest => ({
+			name: `wetness-${light}`,
+			page: 'tests/pages/wetness.html',
+			switches: [`light=${light}`],
+			size: [512, 288],
+			hold: 0,
+			sameOnEveryTier: true,
+			expect: { failures: [], faults: [] },
+		}),
+	),
 	// Each depth mode that ?depth= forces on WebGL2 must cut the scene at the same near and far
 	// planes, and draw its image.
 	...DEPTH_MODES.map(
@@ -4468,6 +4506,17 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	{
 		name: 'subsurface-maps',
 		sketch: `${SUBSURFACE_SKETCH}?maps`,
+		hold: 0,
+		size: [640, 360],
+		timeoutSeconds: 60,
+	},
+	// The lookup form, which draws light under the surface where the blur has no taps: a plain and a
+	// scattering sphere, and an opaque and a back-lit panel, under a sun and a point light. The
+	// lookup spec measures them, and compares the lookup with the blur.
+	{
+		name: 'subsurface-lookup',
+		sketch: 'tests/pages/sketches/subsurface-lut-sketch.ts?cluster=1&maps=1',
+		switches: ['preset=low'],
 		hold: 0,
 		size: [640, 360],
 		timeoutSeconds: 60,

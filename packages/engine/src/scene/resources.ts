@@ -121,6 +121,7 @@ import {
 	MATERIAL_PARAM_OPACITY,
 	MATERIAL_PARAM_REFLECTANCE,
 	MATERIAL_PARAM_ROUGHNESS,
+	MATERIAL_PARAM_SHADOW_TRANSMISSION,
 	MATERIAL_PARAM_SHEEN_COLOR,
 	MATERIAL_PARAM_SHEEN_ROUGHNESS,
 	MATERIAL_PARAM_SPECULAR_COLOR,
@@ -132,6 +133,8 @@ import {
 	MATERIAL_PARAM_TRANSMISSION,
 	MATERIAL_PARAM_UV_U,
 	MATERIAL_PARAM_UV_V,
+	MATERIAL_PARAM_WETNESS,
+	MATERIAL_PARAM_WETNESS_PACKED,
 	SHADING_CUSTOM_ATTRIBUTE_SHIFT,
 	SHADING_CUSTOM_BASE_COLOR,
 	SHADING_CUSTOM_CASTER,
@@ -2119,6 +2122,47 @@ export interface HexTiling {
 }
 
 /**
+ * Wetness on a standard material: rain or water darkens porous surfaces, lowers their roughness
+ * without ever raising it, and keeps their texture. A water level soaks everything at or below it
+ * and damps a band above it. A surface's wetness is the greater of `amount` and the waterline
+ * band's. All materials keep their texture; the normal map keeps its relief. A custom surface
+ * function's returned surface takes the wetness after the function returns.
+ *
+ * @category api/materials
+ */
+export interface StandardWetness {
+	/**
+	 * How wet the surface is away from any water level, from 0 (dry) to 1 (soaked). The default is
+	 * 0. Rain or a wet scene can set it at run time, and the weather add-on writes it from its look.
+	 */
+	amount?: number;
+	/**
+	 * The world height of a water surface. Every part of the material at or below it is soaked,
+	 * and the parts above it dry over `band` world units, with a noise that moves the upper edge
+	 * and leaves the water line alone. Leave it out for no water line.
+	 */
+	waterLevel?: number;
+	/**
+	 * The world units above `waterLevel` over which the damp surface dries. It must be above 0.
+	 * The default is 1.5.
+	 */
+	band?: number;
+	/**
+	 * How much water darkens the surface's color, from 0 (a glazed or polished surface that barely
+	 * darkens) to 1 (porous stone or bare wood). The film still lowers roughness at 0. The default
+	 * comes from the material itself: its roughness times 1 minus its metalness, read per pixel
+	 * after its maps.
+	 */
+	porosity?: number;
+	/**
+	 * The perceptual roughness of the soaked surface, from 0 to 1. The default is 0.16. Wet rock
+	 * and wood keep a satin film rather than a mirror, so the surface does not look plastic. A
+	 * surface already smoother than this keeps its roughness.
+	 */
+	roughness?: number;
+}
+
+/**
  * The values of a standard material, which `set` changes at any time.
  *
  * @category api/materials
@@ -2128,6 +2172,14 @@ export interface StandardValues extends MaterialOptions {
 	metalness?: number;
 	/** How rough the surface is, from 0 (a mirror) to 1 (fully matte). The default is 1. */
 	roughness?: number;
+	/**
+	 * Rain-wetness and a waterline band on the surface, for wet stone, wood, metal or paint beyond
+	 * the ground. See [Wetness and waterlines](../materials.md#wetness-and-waterlines). The default is
+	 * dry, with no water line. A `set` call replaces the whole object with the defaults of the
+	 * fields that it leaves out. A custom surface function's returned surface takes the wetness
+	 * after the function returns.
+	 */
+	wetness?: StandardWetness;
 	/**
 	 * The color the surface gives off without any light, in the forms that `color` takes. Its linear
 	 * components run from 0 to 65504. The default is black, which gives off nothing.
@@ -2296,14 +2348,27 @@ export interface StandardValues extends MaterialOptions {
 	 */
 	diffuseTransmissionColor?: ColorInput;
 	/**
+	 * The linear color that tints the light a shadow that this material casts lets through, in
+	 * the forms that `color` takes. A pane of stained glass or a sheet of thin cloth passes part of
+	 * the light through, so the shadow behind it takes the transmitted color: red glass casts a
+	 * red shadow, and a black value lets no light through, leaving the shadow dark as without it.
+	 * Over `thickness`, the volume's `attenuationColor` and `attenuationDistance` absorb part of
+	 * the light by Beer's law. Only the color is read, and the value is zero by default, so a
+	 * material without it casts an ordinary gray shadow. Give it in `set`, `setUniform` or when you
+	 * create the material to change the tint later.
+	 */
+	shadowTransmission?: ColorInput;
+	/**
 	 * How far light spreads under the surface before it leaves it, in world units taken as
-	 * meters, 0 or more, as in skin, wax or marble. The subsurface blur spreads the surface's
-	 * diffuse light over this distance, so the edges of its shadows and the detail of its maps
-	 * soften, and its highlights stay sharp. Skin takes about 0.01. Give it when you create the
-	 * material, even as 0, to change it later. A material created without it draws no blur. The
-	 * blur draws on the High and Ultra quality presets, where the quality setting
+	 * meters, 0 or more, as in skin, wax or marble. On High and Ultra a subsurface blur spreads the
+	 * surface's diffuse light over this distance, so the edges of its shadows and the detail of its
+	 * maps soften; where that blur is off, on Low and Medium and on phones at those presets, a
+	 * pre-integrated lookup softens the terminator and wraps light around curved surfaces, redder
+	 * where a channel's share of the radius is larger. Highlights stay sharp either way. Skin takes
+	 * about 0.01. Give it when you create the material, even as 0, to change it later. A material
+	 * created without it draws neither form. The blur draws where the quality setting
 	 * `subsurfaceSamples` gives it taps, on the HDR path. Materials that blend or let light
-	 * through take none. The default is 0.
+	 * through take neither form. The default is 0.
 	 */
 	subsurfaceRadius?: number;
 	/**
@@ -2765,8 +2830,8 @@ export type DecalMode = 'replace' | 'multiply' | 'gloss' | 'stain';
  * The values of a decal material, which `set` changes at any time: the standard material's values
  * that a decal draws, and how the decal fades. A decal ignores the material layers (clear coat,
  * sheen, iridescence and anisotropy), the light map, the reflection probes, the light through the
- * surface, the subsurface, the relief maps and hex tiling, so those values draw nothing and the
- * decal's maps keep their plain reads.
+ * surface, the subsurface, the shadow transmission, the relief maps and hex tiling, so those values
+ * draw nothing and the decal's maps keep their plain reads. A decal casts no shadow.
  *
  * @category api/materials
  */
@@ -2787,6 +2852,7 @@ export interface DecalValues
 		| 'attenuationColor'
 		| 'attenuationDistance'
 		| 'hexTiling'
+		| 'shadowTransmission'
 	> {
 	/**
 	 * The angles in radians, from the decal's direction, at which the decal starts to fade and
@@ -3604,12 +3670,38 @@ function checkHexTiling(option: StandardValues['hexTiling'], call: string): void
 }
 
 /**
+ * Throws E1217 for a wetness that is not an object, E1203 for a field that is not finite and E1108
+ * for a finite field outside its range. Call it inside `if (DEV)`.
+ */
+function checkWetness(wetness: StandardWetness, call: string): void {
+	if (typeof wetness !== 'object' || wetness === null || Array.isArray(wetness))
+		throw new EngineError(
+			'E1217',
+			`${call}() got the wetness ${JSON.stringify(wetness)}; it takes an object of amount, waterLevel, band, porosity and roughness.`,
+		);
+	if (wetness.amount !== undefined) checkNumber(call, 'wetness.amount', wetness.amount, 0, 1);
+	if (wetness.waterLevel !== undefined) checkNumber(call, 'wetness.waterLevel', wetness.waterLevel);
+	if (wetness.band !== undefined) {
+		checkFinite(call, 'wetness.band', wetness.band);
+		if (!(wetness.band > 0 && wetness.band <= F32_LIMIT))
+			throw new EngineError(
+				'E1108',
+				`${call}() got the wetness.band ${wetness.band}, which is not a number above 0 up to ${boundName(F32_LIMIT)}.`,
+			);
+	}
+	if (wetness.porosity !== undefined) checkNumber(call, 'wetness.porosity', wetness.porosity, 0, 1);
+	if (wetness.roughness !== undefined)
+		checkNumber(call, 'wetness.roughness', wetness.roughness, 0, 1);
+}
+
+/**
  * Throws, for the numbers of `values`, E1203 for one that is not finite and E1108 for a finite one
  * outside its range, and E1217 for a light map decode that the engine does not know. Call it
  * inside `if (DEV)`.
  */
 function checkValues(values: AnyValues, call: string): void {
 	checkNumbers(values, call);
+	if (values.wetness !== undefined) checkWetness(values.wetness, call);
 	const decode = (values as StandardValues).lightMapDecode;
 	if (decode !== undefined && decode !== 'srgb' && decode !== 'rgbm')
 		throw new EngineError(
@@ -3712,6 +3804,34 @@ function checkNumber(
 		);
 }
 
+/** The default world units above a water level over which wetness dries. */
+const DEFAULT_WET_BAND = 1.5;
+/** The default perceptual roughness of a soaked surface. */
+const DEFAULT_WET_ROUGHNESS = 0.16;
+
+/** A number from 0 to 1 as a byte of the wetness row's packed float. */
+function wetByte(value: number): number {
+	return Math.round(Math.min(1, Math.max(0, value)) * 255);
+}
+
+/** Writes `wetness` into material `id`'s row: its three floats, then its packed bytes. */
+function writeWetness(core: CoreMemory, id: number, wetness: StandardWetness, call: string): void {
+	const numbers = core.callValues();
+	const band = wetness.band ?? DEFAULT_WET_BAND;
+	const porosity = wetness.porosity;
+	numbers[0] = Math.min(1, Math.max(0, wetness.amount ?? 0));
+	numbers[1] = wetness.waterLevel ?? 0;
+	numbers[2] = wetness.waterLevel === undefined ? 0 : 1 / band;
+	sendValue(core, id, MATERIAL_PARAM_WETNESS, call);
+	// The first byte holds the porosity when given, the second the soaked roughness, and the
+	// third marks that the porosity comes from the surface's roughness and metalness.
+	numbers[0] =
+		(porosity === undefined ? 0 : wetByte(porosity)) +
+		wetByte(wetness.roughness ?? DEFAULT_WET_ROUGHNESS) * 256 +
+		(porosity === undefined ? 65536 : 0);
+	sendValue(core, id, MATERIAL_PARAM_WETNESS_PACKED, call);
+}
+
 /**
  * Writes the numbers of `values` that are set, and the linear colors that are given, into the
  * core's row of material `id`. The light map intensity goes to the row times the bake's scale,
@@ -3732,6 +3852,7 @@ function writeValues(
 	specular: Float64Array | undefined,
 	attenuation: Float64Array | undefined,
 	through: Float64Array | undefined,
+	tint: Float64Array | undefined,
 	scatter: Float64Array | undefined,
 	sheen: Float64Array | undefined,
 ): void {
@@ -3740,6 +3861,7 @@ function writeValues(
 	if (specular) sendColor(core, id, MATERIAL_PARAM_SPECULAR_COLOR, specular, call);
 	if (attenuation) sendColor(core, id, MATERIAL_PARAM_ATTENUATION_COLOR, attenuation, call);
 	if (through) sendColor(core, id, MATERIAL_PARAM_DIFFUSE_TRANSMISSION_COLOR, through, call);
+	if (tint) sendColor(core, id, MATERIAL_PARAM_SHADOW_TRANSMISSION, tint, call);
 	if (scatter) sendColor(core, id, MATERIAL_PARAM_SUBSURFACE_COLOR, scatter, call);
 	if (sheen) sendColor(core, id, MATERIAL_PARAM_SHEEN_COLOR, sheen, call);
 	const numbers = core.callValues();
@@ -3772,6 +3894,10 @@ function writeValues(
 			numbers[0] = value;
 			sendValue(core, id, MATERIAL_PARAM_ROUGHNESS, call);
 		}
+	}
+	if ('wetness' in values) {
+		const wetness = values.wetness;
+		if (wetness !== undefined) writeWetness(core, id, wetness, call);
 	}
 	if ('emissiveIntensity' in values) {
 		const value = values.emissiveIntensity;
@@ -4077,6 +4203,7 @@ const ONE_COLORS: ReadonlyMap<string, number> = new Map<string, number>([
 	['emissive', MATERIAL_PARAM_EMISSIVE],
 	['specularColor', MATERIAL_PARAM_SPECULAR_COLOR],
 	['attenuationColor', MATERIAL_PARAM_ATTENUATION_COLOR],
+	['shadowTransmission', MATERIAL_PARAM_SHADOW_TRANSMISSION],
 	['sheenColor', MATERIAL_PARAM_SHEEN_COLOR],
 ]);
 
@@ -4275,6 +4402,7 @@ const EMISSIVE = new Float64Array(3);
 const SPECULAR = new Float64Array(3);
 const ATTENUATION = new Float64Array(3);
 const THROUGH = new Float64Array(3);
+const SHADOW_TINT = new Float64Array(3);
 const SCATTER = new Float64Array(3);
 const SHEEN = new Float64Array(3);
 const UNIFORM_COLOR = new Float64Array(3);
@@ -4686,6 +4814,7 @@ const STANDARD_VALUES: ReadonlySet<string> = new Set([
 	'attenuationColor',
 	'attenuationDistance',
 	'diffuseTransmissionColor',
+	'shadowTransmission',
 	'subsurfaceColor',
 	'sheenColor',
 	'clearcoatNormalScale',
@@ -5126,6 +5255,8 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		owners?: SlotOwners,
 		/** @internal The materials table that made this, which forgets it when it goes. */
 		private readonly maker?: Materials,
+		/** @internal True for a decal material, which casts no shadow. */
+		readonly decal: boolean = false,
 	) {
 		this.owners = owners;
 		this.liveId = id;
@@ -5291,6 +5422,20 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	}
 
 	/**
+	 * Refuses `shadowTransmission` on a decal material in a development build, and ignores it in a
+	 * production build: a decal casts no shadow, so a tint would only turn on the tint pass.
+	 */
+	private refuseTint(what: 'set' | 'uniform'): void {
+		if (!DEV) return;
+		throw new EngineError(
+			what === 'set' ? 'E1217' : 'E1216',
+			what === 'set'
+				? `${this.call}() got shadowTransmission; a decal casts no shadow, so it takes no shadowTransmission.`
+				: `${this.oneCall}() does not take shadowTransmission on a decal material, which casts no shadow.`,
+		);
+	}
+
+	/**
 	 * Changes the values that it gets and keeps the others. Every object that uses the material
 	 * changes with it. Set up a material with it, and with `setUniform` change the values that a
 	 * frame changes: a value that changes in every frame crosses the `setUniform` call itself,
@@ -5313,6 +5458,13 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		);
 		const attenuation = linearOrNone(values.attenuationColor, call, ATTENUATION);
 		const through = linearOrNone(values.diffuseTransmissionColor, call, THROUGH);
+		let tint: Float64Array | undefined;
+		if (this.decal) {
+			if (values.shadowTransmission !== undefined) this.refuseTint('set');
+		} else {
+			tint = linearOrNone(values.shadowTransmission, call, SHADOW_TINT);
+			if (values.shadowTransmission !== undefined) this.maker?.shaders.need('shadow_tint');
+		}
 		const scatter = linearOrNone(values.subsurfaceColor, call, SCATTER);
 		const sheen = linearOrNone(values.sheenColor, call, SHEEN);
 		// A bump map's strength takes the normal scale's place.
@@ -5333,6 +5485,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 			specular,
 			attenuation,
 			through,
+			tint,
 			scatter,
 			sheen,
 		);
@@ -5606,6 +5759,13 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	sendNumber(name: string): void {
 		const { core } = this;
 		this.noteLighting();
+		if (name === 'shadowTransmission') {
+			if (this.decal) {
+				this.refuseTint('uniform');
+				return;
+			}
+			this.maker?.shaders.need('shadow_tint');
+		}
 		if (ONE_COLORS.has(name))
 			writeOneValue(
 				core,
@@ -5621,7 +5781,12 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 
 	/** @internal Writes a value of `setUniform` that is not a number, such as a color, to the value `name`. */
 	writeValue(name: string, value: unknown): void {
+		if (name === 'shadowTransmission' && this.decal) {
+			this.refuseTint('uniform');
+			return;
+		}
 		writeOneValue(this.core, this.id, this.oneCall, name, value as ColorInput, this, this.shading);
+		if (name === 'shadowTransmission') this.maker?.shaders.need('shadow_tint');
 		this.noteLighting();
 	}
 
@@ -5633,6 +5798,13 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	writeUniform(name: string, value: number | readonly [number, number, number]): void {
 		const { core } = this;
 		this.noteLighting();
+		if (name === 'shadowTransmission') {
+			if (this.decal) {
+				this.refuseTint('uniform');
+				return;
+			}
+			this.maker?.shaders.need('shadow_tint');
+		}
 		if (typeof value === 'number') {
 			const number = numberValue(name, this.oneCall);
 			core.callValues()[0] = Math.max(number[1], Math.min(value, number[2]));
@@ -5903,7 +6075,15 @@ export class Materials {
 		const layered = hasLayers(options);
 		const made = this.createId(shading, options, call, layered, features);
 		const { id, owners, wholeOnly, facesBoth } = made;
-		const material = new Material<Values>(id, this.core, `${call}.set`, shading, owners, this);
+		const material = new Material<Values>(
+			id,
+			this.core,
+			`${call}.set`,
+			shading,
+			owners,
+			this,
+			(made.features & MATERIAL_FEATURE_DECAL) !== 0,
+		);
 		this.made.add(material);
 		if (made.features & MATERIAL_FEATURE_SUBSURFACE) this.scattering.add(material);
 		if (made.features & BLENDS_LIGHT) this.blending.add(material);
@@ -5964,8 +6144,15 @@ export class Materials {
 			SPECULAR,
 			mostOf('specularColor', shading),
 		);
+		const decal = (extra & MATERIAL_FEATURE_DECAL) !== 0;
+		if (DEV && decal && options.shadowTransmission !== undefined)
+			throw new EngineError(
+				'E1217',
+				`${call}() got shadowTransmission; a decal casts no shadow, so it takes no shadowTransmission.`,
+			);
 		const attenuation = linearOrNone(options.attenuationColor, call, ATTENUATION);
 		const through = linearOrNone(options.diffuseTransmissionColor, call, THROUGH);
+		const tint = decal ? undefined : linearOrNone(options.shadowTransmission, call, SHADOW_TINT);
 		const scatter = linearOrNone(options.subsurfaceColor, call, SCATTER);
 		const sheen = linearOrNone(options.sheenColor, call, SHEEN);
 		if (DEV) {
@@ -6004,6 +6191,7 @@ export class Materials {
 		if (features & MATERIAL_FEATURE_DECAL) this.shaders.need('decals');
 		if (bumps(options)) this.shaders.need('bump');
 		if (options.displacementMap) this.shaders.needDisplacement(options.parallax === true);
+		if (!decal && options.shadowTransmission !== undefined) this.shaders.need('shadow_tint');
 		const { constant = 0, slopeScale = 0 } = options.depthBias ?? {};
 		const { core } = this;
 		const id = core.checkGrowth(
@@ -6033,7 +6221,16 @@ export class Materials {
 			opacity: undefined,
 			lightMapIntensity: options.lightMapIntensity ?? (scaled.bakeScale === 1 ? undefined : 1),
 		};
-		const colors = [undefined, emissive, specular, attenuation, through, scatter, sheen] as const;
+		const colors = [
+			undefined,
+			emissive,
+			specular,
+			attenuation,
+			through,
+			tint,
+			scatter,
+			sheen,
+		] as const;
 		writeValues(core, id, call, values, scaled, ...colors);
 		// The default fade is centered on the cutoff; a material that asks for three.js's ramp
 		// starts at the cutoff instead.
@@ -6091,7 +6288,7 @@ export class Materials {
 	 * scene's lights, and blend with them as far as its alpha says. With `mode` `'multiply'`,
 	 * `'gloss'` or `'stain'`, the decal changes the surface under it instead, keeping the
 	 * surface's own texture: see {@link DecalMode}. A decal draws after the opaque objects, and
-	 * marks no blended surface. It casts no shadow.
+	 * marks no blended surface. It casts no shadow, so it takes no `shadowTransmission` color.
 	 */
 	decal(options: DecalOptions = {}): Material<DecalValues> {
 		const mode = options.mode ?? 'replace';
@@ -6218,7 +6415,7 @@ export class Materials {
 		if (DEV && options.subsurfaceRadius !== undefined)
 			throw new EngineError(
 				'E1217',
-				`${call}() got subsurfaceRadius; custom materials draw no subsurface blur. Give it to materials.standard.`,
+				`${call}() got subsurfaceRadius; custom materials draw no subsurface light. Give it to materials.standard.`,
 			);
 		if (DEV && (options as StandardValues).hexTiling !== undefined)
 			throw new EngineError(

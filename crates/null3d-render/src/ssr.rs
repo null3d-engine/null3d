@@ -432,11 +432,13 @@ pub(crate) fn write_frame_values(
     // The length of the matrix's y row over x, y and z is the projection's y scale, which a view's
     // rotation keeps: pixels per world unit at a distance of one unit, times half the height.
     let row = |m: &Mat4| (m[1] * m[1] + m[5] * m[5] + m[9] * m[9]).sqrt();
+    // The spare in the fourth value carries the frame's lookup form of light under the surface.
+    let lookup = uniform.reflection_corner[3];
     uniform.reflection_corner = [
         last.drawn.0 as f32,
         last.drawn.1 as f32,
         row(&last.view_proj) * last.drawn.1 as f32 * 0.5,
-        0.0,
+        lookup,
     ];
 }
 

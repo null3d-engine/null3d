@@ -564,6 +564,14 @@ impl ShadowTiles {
         &self.uniform
     }
 
+    /// Says whether the frame draws tinted shadows, which the lit shaders ask before they sample a
+    /// tint map. The answer is a half step past the filter's fourth value, whose whole part holds
+    /// the taps of a lamp's soft edge.
+    pub fn set_tint(&mut self, on: bool) {
+        let value = &mut self.uniform.kernel[3];
+        *value = value.floor() + if on { 0.5 } else { 0.0 };
+    }
+
     /// The sun's hero tile's values for receivers, as the frame planned last read them.
     pub fn hero_uniform(&self) -> &HeroUniform {
         &self.hero_uniform
@@ -874,7 +882,11 @@ impl ShadowTiles {
         uniform: u32,
         offset: u32,
     ) -> Result<(), RecordError> {
-        let tiles = !self.lit.is_empty() || self.hero.key.is_some();
+        let tints = |uniform: &TileUniform| uniform.kernel[3].fract() != 0.0;
+        let tiles = !self.lit.is_empty()
+            || self.hero.key.is_some()
+            || tints(&self.uniform)
+            || self.held.as_ref().is_some_and(tints);
         if tiles && self.held.as_ref() != Some(&self.uniform) {
             let (at, bytes) = arena.push(self.uniform.as_bytes())?;
             list.push(Op::WriteBuffer, &[uniform, offset, at, bytes])?;
@@ -1570,6 +1582,20 @@ impl TileView {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_tint_flag_is_a_half_step_that_keeps_the_taps_of_a_soft_lamp() {
+        let mut tiles = ShadowTiles::new();
+        for taps in [0.0, 16.0, 32.0] {
+            tiles.uniform.kernel[3] = taps;
+            for _ in 0..2 {
+                tiles.set_tint(true);
+                assert_eq!(tiles.uniform().kernel[3], taps + 0.5);
+            }
+            tiles.set_tint(false);
+            assert_eq!(tiles.uniform().kernel[3], taps);
+        }
+    }
+
     use null3d_core::cells::CellPosition;
 
     use super::*;

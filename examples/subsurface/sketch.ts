@@ -1,7 +1,7 @@
 // Light under the surface: wax, jade and soap by candlelight. Light that enters wax leaves it a
 // little further on, redder the further it went, so the candles look soft, their edges glow and the
-// shadows on them blur, while their highlights stay sharp. The subsurface blur draws that on the
-// High and Ultra presets, from each material's scatter radius and color. Each flame's light also
+// shadows on them blur, while their highlights stay sharp. A blur draws that on High and Ultra, and
+// a lookup on Low and Medium, from each material's scatter radius and color. Each flame's light also
 // enters the pool of wax under it: a small light inside the candle stands for it, and shows through
 // the wall as light through a thin surface does, brightest just under the flame. The unlit candle
 // glows only from the others' light. A tea light follows the pointer. Its light finds a way round

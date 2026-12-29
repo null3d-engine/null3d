@@ -4,6 +4,8 @@
 // wind add-on's test does for its field block.
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import type { SketchContext } from '@null3d/engine';
+import { createWetSurface, standardWetness } from './index';
 
 /** The text between two markers of a file, trimmed. */
 function marked(file: URL, name: string): string {
@@ -37,5 +39,42 @@ describe('the wet surface block', () => {
 		expect(block).toContain('fn wet_surface(');
 		for (const [name, file] of readers)
 			expect({ name, copy: marked(file, 'wet-surface') }).toEqual({ name, copy: block });
+	});
+});
+
+describe('the weather look on standard materials', () => {
+	test('maps the rain to the wet amount and the darken to the porosity, with a waterline when asked', () => {
+		expect(standardWetness({})).toEqual({ amount: 1, porosity: 0.5, roughness: 0.16 });
+		expect(standardWetness({ rain: 0.4, darken: 0.8 }).amount).toBe(0.4);
+		expect(standardWetness({ rain: 0.4, darken: 0.8 }).porosity).toBe(0.8);
+		expect(standardWetness({}, { waterLevel: -2, band: 3 })).toEqual({
+			amount: 1,
+			porosity: 0.5,
+			roughness: 0.16,
+			waterLevel: -2,
+			band: 3,
+		});
+		expect(standardWetness({}, { porosity: 0.2, roughness: 0.3 }).porosity).toBe(0.2);
+		expect(standardWetness({}, { roughness: 0.3 }).roughness).toBe(0.3);
+	});
+
+	test('applies the look to a standard material and follows a later set', () => {
+		const ctx = {
+			textures: {
+				fromData: () => ({ destroy() {} }),
+			},
+			quality: { preset: 'high', onChange() {} },
+			render: {},
+		} as unknown as SketchContext;
+		const wet = createWetSurface(ctx);
+		const written: unknown[] = [];
+		const material = { set: (options: unknown) => written.push(options) } as never;
+		wet.apply(material, { waterLevel: 0 });
+		wet.set({ rain: 0, darken: 0.25 });
+		wet.apply(material);
+		expect(written).toEqual([
+			{ wetness: { amount: 1, porosity: 0.5, roughness: 0.16, waterLevel: 0, band: 1.5 } },
+			{ wetness: { amount: 0, porosity: 0.25, roughness: 0.16 } },
+		]);
 	});
 });

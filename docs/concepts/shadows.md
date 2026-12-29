@@ -612,6 +612,48 @@ Keep a hero in scenes where it stands alone: a showroom floor, a starting grid, 
 - A custom material whose WGSL sets or reads the surface's alpha casts that shape: its shadow caster runs the surface function, with the scene camera's values and the face that the caster draws, and tests its alpha at the cutoff. A material that declares `fn coverage` casts that function's shape instead, in the light's view. WGSL that never names the alpha or the coverage casts the mesh's whole shape.
 - `setCastShadows` and `setReceiveShadows` rebuild the engine's tables of what it draws, as `setMaterial` does. Set them at setup rather than in every frame.
 
+## Tinted shadows
+
+A shadow usually takes away all the light of its color. A surface of stained glass, a colored filter or a sheet of thin cloth lets part of the light through, so the shadow behind it takes the color that passes. Give the material that casts the shadow a `shadowTransmission` color:
+
+```ts
+// sketch.ts: red glass standing in the sun, with its shadow red on the floor.
+const glass = materials.standard({
+  color: '#3a0a0a', roughness: 0.2,
+  shadowTransmission: [0.9, 0.12, 0.08],
+});
+```
+
+The value is linear RGB, so a tuple sets an exact color and a hex string takes its sRGB color. A black value lets no light through and leaves the ordinary gray shadow; a material without the option casts one. Standard materials and custom materials take the option; a decal material refuses it, since a decal casts no shadow. The sun's cascades and the tiles of point and spot lights carry the tint. The clouds and the far hills shade the tinted light as they shade the light beside it. The shadow's edges stay the softness of the shadow map's filter. Where a soft angular-size sun edge widens the shadow, that softness stays in the scalar shadow while the tint edge stays sharp, at up to 1,024 texels a side.
+
+### Volume and cloth
+
+The material's `attenuationColor`, `attenuationDistance` and `thickness` act on the light that passes through, as in [Transmission](../api/material-layers.md#transmission). Over `thickness` units of the mesh, the color is raised to the power `thickness / attenuationDistance`:
+
+```ts
+// sketch.ts: pale green glass that thickens toward its edge.
+const thick = materials.standard({
+  color: '#203020', roughness: 0.3, thickness: 0.6,
+  shadowTransmission: '#e8ffe0',
+  attenuationColor: '#40ff40', attenuationDistance: 1,
+});
+```
+
+A cloth with `diffuseTransmission` can carry `shadowTransmission` too, so its shadow takes the tint of the cloth while its front glows in the back light.
+
+### What does not take the tint
+
+The tint map is drawn beside the shadow depth map in a second pass, one layer for each cascade and tile, at no more than 1,024 texels a side. The tint pass and tint map run while any live material has a `shadowTransmission` color above zero and the scene has a sun or lamp shadow, even when the object with that material has `castShadows: false` or no object uses it. When they run, a frame's opaque pass draws standard materials with the tint map, so:
+
+- Surfaces with `transmission` or `parallax` relief sample the copy of the opaque scene at the same texture unit. They keep gray shadows: for `transmission`, its refraction reads that copy; for parallax, the shader's texture count has no room for a tint map.
+- Blended surfaces (`alphaMode: 'blend'`) and the weighted layer keep gray shadows, since they draw in another pass that holds the opaque copy at that unit.
+- Decals, lines, the moment layer, the light that the subsurface blur spreads, the shadow catcher material and custom materials whose surface writes `s.sunlight` keep gray shadows. Decals cast no shadow and take no `shadowTransmission`. Other custom materials receive the tint in the opaque pass, with the blended and weighted rules above. Every other material that casts a shadow casts a tinted one when its material sets `shadowTransmission`.
+- Fog and the volumetric light shafts keep gray shadows: the fog pass reads the sun's shadow from the depth map itself and lamps from the scalar shadow factor, without the tint map.
+- Screen-space reflections stay off in any frame where the tint pass runs, since the reflections read the opaque copy and the tint map at the same texture unit.
+- Tint layers hold the material's color alone, one value for each cast shadow texel. Overlapping thin casters do not compound their colors, and a caster's thickness is its material's `thickness` value in the mesh's own units, not its scale in the scene.
+
+The material row takes one more `vec4f`. `set` and `setUniform` can change the color later, as they change any color; the next frame draws the shadow maps again, so a held tile takes the new color at once.
+
 ## What shadows cost
 
 Each cascade that draws in a frame has a render pass that draws its casters' depth. It culls its casters too:
@@ -622,6 +664,8 @@ Each cascade that draws in a frame has a render pass that draws its casters' dep
 Each cascade and tile draws its casters at the level of detail that its own texels pick, and a large mesh with a cluster tree draws the patches that they pick ([Levels of detail](lod.md#shadows)). A cascade whose texels are large draws far fewer triangles than the camera's view. The `lodShadowThreshold` quality setting moves that choice: a larger value draws coarser casters, at the cost of the shadow's accuracy.
 
 A masked caster runs a fragment shader that tests its alpha, where other casters run none. So cut-out foliage costs more GPU time in each shadow pass than solid shapes. Its shader builds load the first time a masked caster draws, and it casts no shadow until they are ready. To load them before the first frame instead, pass `preload: ['cutout']` to `createEngine`.
+
+Tinted shadows add a second draw of the casters for each cascade that draws and each tile that redraws, plus one tint map sample at each lit pixel. A scene with no live tint color draws none of that: its shaders only ask whether the frame draws a tint.
 
 Each layer of the shadow map takes 2 bytes per texel: 8 MiB at 2,048 texels on each side. That is half of what 32-bit depth takes, and each cascade's pass writes half the bytes. On a phone's GPU, which keeps a pass's depth in its own fast memory and then writes it out, those writes cost bandwidth. Each read of the map fetches half the bytes too.
 

@@ -4,6 +4,20 @@
 #import null3d::tables::{AreaTerms, area_terms}
 #endif
 #import null3d::lighting::{PbrMaterial, Reflected, distance_attenuation, spot_attenuation}
+#ifdef SUBSURFACE_LOOKUP
+#ifndef CUSTOM
+#import null3d::lighting::brdf_lambert
+#import null3d::subsurface::scatter_direct_diffuse
+/// The surface's scatter distances (red, green, blue) and curvature for the lookup form, all
+/// zero while it draws nothing.
+var<private> cluster_scatter: vec4f = vec4f(0.0);
+
+/// Sets the scatter distances and curvature that `clustered_light` uses for the surface shading.
+fn set_cluster_scatter(scatter: vec4f) {
+    cluster_scatter = scatter;
+}
+#endif
+#endif
 #ifdef HALF
 #import null3d::half::{direct_light}
 #else
@@ -12,7 +26,19 @@
 #import null3d::mesh::{frame}
 #import null3d::tables::{image_of, light_image}
 #ifdef RECEIVE_SHADOWS
+#ifdef SHADOW_TINT
+#ifndef TRANSMISSION
+#ifndef PARALLAX
+#import null3d::shadows::{light_shadow, light_shadow_factor}
+#else
 #import null3d::shadows::{light_shadow}
+#endif
+#else
+#import null3d::shadows::{light_shadow}
+#endif
+#else
+#import null3d::shadows::{light_shadow}
+#endif
 #endif
 #ifdef TRANSLUCENCY
 #import null3d::translucency::{gather_back_light, lit_side}
@@ -315,6 +341,7 @@ fn cluster_sample(
     mesh_normal: vec3f,
     face_normal: vec3f,
     to_view: vec3f,
+    tint_shadow: bool,
 ) -> ClusterSample {
     let offset = light.position_range.xyz - relative;
     let gap = length(offset);
@@ -326,22 +353,47 @@ fn cluster_sample(
         dot(-to_light, light.direction_cone.xyz),
     );
     var strength = fade * cone;
+    var shadow = vec3f(1.0);
 #ifdef RECEIVE_SHADOWS
     let tile = light.penumbra.w;
     if tile > 0.5 && strength > 0.0 {
         let seen = relative + frame.shadow_origin.xyz;
 #ifdef TRANSLUCENCY
         let side = lit_side(mesh_normal, to_light);
-        strength *= light_shadow(u32(tile) - 1u, seen, side, face_normal, to_light, gap);
+#ifdef SHADOW_TINT
+#ifndef TRANSMISSION
+#ifndef PARALLAX
+        shadow = light_shadow_factor(u32(tile) - 1u, seen, side, face_normal, to_light, gap, tint_shadow);
 #else
-        strength *= light_shadow(u32(tile) - 1u, seen, mesh_normal, face_normal, to_light, gap);
+        shadow = vec3f(light_shadow(u32(tile) - 1u, seen, side, face_normal, to_light, gap));
+#endif
+#else
+        shadow = vec3f(light_shadow(u32(tile) - 1u, seen, side, face_normal, to_light, gap));
+#endif
+#else
+        shadow = vec3f(light_shadow(u32(tile) - 1u, seen, side, face_normal, to_light, gap));
+#endif
+#else
+#ifdef SHADOW_TINT
+#ifndef TRANSMISSION
+#ifndef PARALLAX
+        shadow = light_shadow_factor(u32(tile) - 1u, seen, mesh_normal, face_normal, to_light, gap, tint_shadow);
+#else
+        shadow = vec3f(light_shadow(u32(tile) - 1u, seen, mesh_normal, face_normal, to_light, gap));
+#endif
+#else
+        shadow = vec3f(light_shadow(u32(tile) - 1u, seen, mesh_normal, face_normal, to_light, gap));
+#endif
+#else
+        shadow = vec3f(light_shadow(u32(tile) - 1u, seen, mesh_normal, face_normal, to_light, gap));
+#endif
 #ifdef CUSTOM_FACE_SHADE
         strength *= face_light(to_light);
 #endif
 #endif
     }
 #endif
-    var incoming = light.color_decay.rgb * strength;
+    var incoming = light.color_decay.rgb * strength * shadow;
     if (light.up_image.w > 0.5) {
         incoming *= spot_map(light, relative, normal, to_view, offset);
     }
@@ -376,6 +428,7 @@ fn clustered_light(
     face_normal: vec3f,
     to_view: vec3f,
     compensation: vec3f,
+    tint_shadow: bool,
 ) -> Reflected {
     var sum = Reflected(vec3f(0.0), vec3f(0.0));
     let found = cluster_lights(relative);
@@ -411,15 +464,32 @@ fn clustered_light(
             continue;
         }
 #endif
-        let sample = cluster_sample(light, relative, normal, mesh_normal, face_normal, to_view);
+        let sample = cluster_sample(light, relative, normal, mesh_normal, face_normal, to_view, tint_shadow);
         // A surface outside a spot light's cone, or in shadow, takes no light from it.
         if all(sample.incoming == vec3f(0.0)) {
             continue;
         }
-        let reflected = direct_light(m, normal, to_view, sample.to_light, sample.incoming, compensation);
-
+        var reflected = direct_light(m, normal, to_view, sample.to_light, sample.incoming, compensation);
+#ifdef SUBSURFACE_LOOKUP
+#ifndef CUSTOM
+        if cluster_scatter.x + cluster_scatter.y + cluster_scatter.z > 0.0 {
+            reflected.diffuse = scatter_direct_diffuse(
+                m.openness * brdf_lambert(m.diffuse) * sample.incoming,
+                m.specular,
+                m.specular_grazing,
+                m.roughness,
+                normal,
+                to_view,
+                sample.to_light,
+                cluster_scatter.xyz,
+                cluster_scatter.w,
+            );
+        }
+#endif
+#endif
         sum.diffuse += reflected.diffuse;
         sum.specular += reflected.specular;
     }
     return sum;
 }
+

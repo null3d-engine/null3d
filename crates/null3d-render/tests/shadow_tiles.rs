@@ -18,6 +18,7 @@ use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{FrameBuilder, NO_MESH, RecordError};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::light_grid::LightGrid;
+use null3d_render::materials::param;
 use null3d_render::shadow_tiles::{AtlasShape, MAX_REDRAWS, ShadowTiles, TileSettings};
 use null3d_render::shadows::CascadeDepth;
 use null3d_render::view::ViewId;
@@ -153,6 +154,42 @@ fn tiles_draw_only_when_their_casters_or_lights_move<B: Tiles>(renderer: B) {
     assert_eq!(world.renderer.tiles().drawn(), 1);
     step(&mut world, &mut mock, false);
     assert_eq!(world.renderer.tiles().drawn(), 0);
+}
+
+/// A new shadow color draws a tile that would rest, in the same frame, and the color that it holds
+/// already draws nothing.
+fn a_new_shadow_color_draws_a_resting_tile<B: Tiles>(renderer: B) {
+    let mut world = world(renderer, TWO_TILES);
+    world.add_spot([-3.0, 4.0, 0.0], 6.0);
+    let mut mock = MockBackend::default();
+    world.frame = 0;
+    step(&mut world, &mut mock, true);
+    step(&mut world, &mut mock, false);
+    assert_eq!(world.renderer.tiles().drawn(), 0);
+    for (color, drawn) in [
+        ([0.8, 0.1, 0.1], 1),
+        ([0.8, 0.1, 0.1], 0),
+        ([0.1, 0.8, 0.1], 1),
+        ([0.0, 0.0, 0.0], 1),
+    ] {
+        let materials = world.renderer.settings_mut().materials_mut();
+        let row = param::SHADOW_TRANSMISSION;
+        materials.set(1, row, &color).unwrap();
+        step(&mut world, &mut mock, false);
+        assert_eq!(world.renderer.tiles().drawn(), drawn, "{color:?}");
+        step(&mut world, &mut mock, false);
+        assert_eq!(world.renderer.tiles().drawn(), 0, "after {color:?}");
+    }
+}
+
+#[test]
+fn webgpu_a_new_shadow_color_draws_a_resting_tile() {
+    a_new_shadow_color_draws_a_resting_tile(GpuDrivenRenderer::new(Default::default()));
+}
+
+#[test]
+fn webgl2_a_new_shadow_color_draws_a_resting_tile() {
+    a_new_shadow_color_draws_a_resting_tile(CpuCulledRenderer::new(CpuCulledConfig::default()));
 }
 
 #[test]

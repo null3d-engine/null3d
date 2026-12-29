@@ -466,6 +466,19 @@ fn material_subsurface(id: u32) -> vec4f {
 #endif
 }
 #endif
+#ifdef SUBSURFACE_LOOKUP
+#ifndef CUSTOM
+/// The scatter distances of material `id`: each channel's share of the scatter radius, then the
+/// radius. The lookup builds of the standard material read them in the main pass.
+fn material_subsurface(id: u32) -> vec4f {
+#ifdef WEBGL2
+    return textureLoad(materials, vec2u(14u, id), 0);
+#else
+    return materials[id].subsurface;
+#endif
+}
+#endif
+#endif
 
 /// The values of material `id` that let light through, and its volume's: only the builds that let
 /// light through, or through a thin surface, call it, and the build drops it from the others.
@@ -596,9 +609,39 @@ fn material_occlusion_direct(id: u32) -> f32 {
 #endif
 }
 
+#ifdef TINT
+/// The linear color that tints the light a shadow caster lets through, from material `id`.
+fn material_shadow_transmission(id: u32) -> vec3f {
+#ifdef WEBGL2
+    return textureLoad(materials, vec2u(20u, id), 0).rgb;
+#else
+    return materials[id].shadow_transmission.rgb;
+#endif
+}
+
+/// The thickness of material `id`'s volume in the mesh's own units.
+fn material_shadow_thickness(id: u32) -> f32 {
+#ifdef WEBGL2
+    return textureLoad(materials, vec2u(9u, id), 0).y;
+#else
+    return materials[id].transmission.y;
+#endif
+}
+
+/// The color white light takes after it travels the attenuation distance through material `id`'s
+/// volume, then that distance, 0 for a volume that absorbs nothing.
+fn material_shadow_attenuation(id: u32) -> vec4f {
+#ifdef WEBGL2
+    return textureLoad(materials, vec2u(10u, id), 0);
+#else
+    return materials[id].attenuation;
+#endif
+}
+#endif
+
 /// The texel of a material's row where the transforms of the maps of the row slots from the second
 /// up start, two texels for each.
-const MATERIAL_MAP_UV_TEXEL: u32 = 20u;
+const MATERIAL_MAP_UV_TEXEL: u32 = 21u;
 
 /// The packed amounts of material `id`'s surface mask rules: 0 without a mask, and otherwise 1 plus
 /// the amounts of moss, dirt, rust and wear, six bits each from the lowest bits up. The value takes the
@@ -610,6 +653,9 @@ fn material_surface_masks(id: u32) -> u32 {
     return u32(materials[id].map_uv[4].w);
 #endif
 }
+
+/// The texel of a material's row that holds its wetness values.
+const MATERIAL_WETNESS_TEXEL: u32 = 39u;
 
 /// The two rows of a 2 x 3 matrix that places a map on the texture coordinates: the row that gives
 /// u, then the row that gives v. Each row's fourth float is a spare, except the one that holds the
@@ -628,6 +674,17 @@ fn material_map_uv(id: u32, slot: u32) -> MapUvRows {
 #else
     let at = (slot - 1u) * 2u;
     return MapUvRows(materials[id].map_uv[at], materials[id].map_uv[at + 1u]);
+#endif
+}
+
+/// The wetness of material `id`: the wet amount away from a water level, the world height of a
+/// water surface, the inverse of the band above it over which the surface dries, and the packed
+/// porosity and soaked roughness. A material that never asked for wetness reads zeroes.
+fn material_wetness(id: u32) -> vec4f {
+#ifdef WEBGL2
+    return textureLoad(materials, vec2u(MATERIAL_WETNESS_TEXEL, id), 0);
+#else
+    return materials[id].wetness;
 #endif
 }
 

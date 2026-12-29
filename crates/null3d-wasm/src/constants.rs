@@ -1455,6 +1455,7 @@ pub fn typescript() -> String {
                     param::DIFFUSE_TRANSMISSION_COLOR as u32,
                 ),
                 ("DIFFUSE_TRANSMISSION", param::DIFFUSE_TRANSMISSION as u32),
+                ("SHADOW_TRANSMISSION", param::SHADOW_TRANSMISSION as u32),
                 ("SUBSURFACE_COLOR", param::SUBSURFACE_COLOR as u32),
                 ("SUBSURFACE_RADIUS", param::SUBSURFACE_RADIUS as u32),
                 ("CLEARCOAT", param::CLEARCOAT as u32),
@@ -1484,6 +1485,8 @@ pub fn typescript() -> String {
                 ("DECAL_FADE_END", param::DECAL_FADE_END as u32),
                 ("DECAL_EDGE_FADE", param::DECAL_EDGE_FADE as u32),
                 ("DECAL_MODE", param::DECAL_MODE as u32),
+                ("WETNESS", param::WETNESS as u32),
+                ("WETNESS_PACKED", param::WETNESS_PACKED as u32),
             ],
         ),
         // The custom effects that `setEffect` takes, and the floats of each one's uniforms, which

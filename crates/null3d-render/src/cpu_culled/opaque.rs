@@ -71,6 +71,8 @@ pub(super) struct LitTextures {
     /// The copy of the opaque color that surfaces which let light through sample: the camera's,
     /// or a blank texel for other views.
     pub(super) transmission: u32,
+    /// The shadow tint map while materials cast tinted shadows, or 0 while none does.
+    pub(super) tint: u32,
     /// The reflection probes' texture array, or the blank one.
     pub(super) probes: u32,
 }
@@ -116,6 +118,9 @@ pub(super) enum Shading {
     /// Each caster's pipeline for the shadow atlas, with the single frame group of a shadow tile's
     /// view.
     Tile,
+    /// Each caster's tint pipeline for the shadow tint map, with the single frame group of its
+    /// shadow view.
+    Tint,
     /// Each draw's pipeline for GPU picking's id target, with the camera view's frame group.
     Pick,
 }
@@ -459,7 +464,25 @@ impl Opaque {
             bind_layout::FRAME,
             None,
             true,
-        )
+        )?;
+        if let Some(lit) = lit
+            && lit.tint != 0
+        {
+            let tinted = LitTextures {
+                transmission: lit.tint,
+                ..lit
+            };
+            Self::bind_frame_with(
+                list,
+                view,
+                Some(tinted),
+                ids::tint_frame_group(view),
+                bind_layout::FRAME,
+                None,
+                true,
+            )?;
+        }
+        Ok(())
     }
 
     /// Records the creation of a camera view's frame group that carries the moment layer's moment
@@ -535,6 +558,7 @@ impl Opaque {
             probe_grid,
             lights,
             transmission: copy,
+            tint: _,
             probes,
         }) = lit
         else {
@@ -823,10 +847,15 @@ impl Opaque {
         view: ViewId,
         light_slot: u32,
         scene: u32,
+        tint: bool,
     ) -> Result<(), RecordError> {
         let slots = self.views[self.slot(view)].slots;
         let frame_slot = self.frame_slot(view);
-        let group = ids::frame_group(view) + light_slot;
+        let group = if tint {
+            ids::tint_frame_group(view) + light_slot
+        } else {
+            ids::frame_group(view) + light_slot
+        };
         list.push(Op::SetBindGroup, &[0, group, 2, frame_slot, frame_slot])?;
         let instances = ids::instances_group(view) + slots.streamed * RING + slots.listed;
         list.push(Op::SetBindGroup, &[2, instances, 0])?;
@@ -880,6 +909,7 @@ impl Opaque {
         hidden: &dyn Fn(u32) -> bool,
         patches: PatchView<'_>,
         scene: u32,
+        tint: bool,
     ) -> Result<(), RecordError> {
         let slots = self.views[self.slot(view)].slots;
         let (buckets, draws, multi_draw) = (&layout.buckets, &layout.draws, self.multi_draw);
@@ -897,10 +927,11 @@ impl Opaque {
             Shading::Prepass { light_slot } => (light_slot, |draw| draw.prepass),
             Shading::Depth => (0, |draw| draw.pipeline),
             Shading::Tile => (0, |draw| draw.prepass),
+            Shading::Tint => (0, |draw| draw.tint),
             Shading::Pick => (0, |draw| draw.pick),
         };
         let pick = shading == Shading::Pick;
-        self.bind_view(list, view, light_slot, scene)?;
+        self.bind_view(list, view, light_slot, scene, tint)?;
         let mut pipeline = None;
         let mut textures = 0;
         let mut run = usize::MAX;
@@ -974,7 +1005,7 @@ impl Opaque {
         let shift = |d: usize| buckets[draws[d].bucket as usize].shift;
         let stride = record_stride(multi_draw);
         let slot = slots.listed * layout.draws_slot_bytes;
-        self.bind_view(list, view, 0, 0)?;
+        self.bind_view(list, view, 0, 0, false)?;
         let frame_slot = self.frame_slot(view);
         list.push(Op::SetBindGroup, &[0, group, 2, frame_slot, frame_slot])?;
         let mut pipeline = None;
@@ -1040,6 +1071,7 @@ mod tests {
             pipeline,
             alone: pipeline,
             prepass: 0,
+            tint: 0,
             textures: 0,
             motion: 0,
             motion_textures: 0,
@@ -1288,6 +1320,7 @@ mod tests {
                     &hidden,
                     PatchView::NONE,
                     0,
+                    false,
                 )
                 .unwrap();
             let stride = record_stride(multi_draw);

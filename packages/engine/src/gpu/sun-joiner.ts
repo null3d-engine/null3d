@@ -30,6 +30,15 @@ const MIXED = 'sun_shadow';
 /** The function that reads a point or spot light's shadow, and the one that lights a surface. */
 const LOCAL = 'light_shadow';
 const SURFACE = 'light_surface';
+/**
+ * The functions of a shader that takes tinted shadows: the sun's and a lamp's shadow with its color,
+ * and the one that gives what the clouds and the far hills do to the light, which the join's own
+ * function of that work answers for once the shader holds it.
+ */
+const TINTED = 'sun_shadow_factor';
+const LOCAL_TINTED = 'light_shadow_factor';
+const TINT_SKY = 'sun_tint_sky';
+const SOFT_SKY = 'sun_soft_sky';
 /** The value of the surface's function that holds the light which the contact shadows let through. */
 const CONTACT = /\bcontact(?:_\d+)?\b/g;
 
@@ -195,6 +204,17 @@ function plain(text: string): string {
 	return text.replace(/\b_e\d+\b/g, '_e').replace(/_\d*\b/g, '');
 }
 
+/** The function `text` with a body that returns `value` alone. */
+function answer(text: string, value: string): string {
+	return `${text.slice(0, text.indexOf('{\n') + 2)}    return ${value};\n}`;
+}
+
+/** The names of the parameters of the function `text`. */
+function parametersOf(text: string): string[] {
+	const list = text.slice(text.indexOf('(') + 1, text.indexOf(')'));
+	return list.split(',').map((one) => /^\s*(?:(?:highp )?\w+ )?(\w+)/.exec(one)?.[1] ?? '');
+}
+
 /** The words of a text that may name an item. */
 function wordsOf(text: string): Set<string> {
 	return new Set(text.match(NAMES));
@@ -339,7 +359,17 @@ export class SunJoiner {
 				waiting = '';
 			} else if (plain(text) !== plain(item.text)) refuse(`its function ${name} is another one`);
 		}
-		const result = joined + source.slice(copied);
+		let result = joined + source.slice(copied);
+		const sky = host.get(TINT_SKY);
+		if (sky && reached.functions.has(SOFT_SKY)) {
+			// The join puts its own function before the one that it replaces for it, and GLSL needs a
+			// function before its callers.
+			const order = [...itemsOf(result, FUNCTION).keys()];
+			if (order.indexOf(TINT_SKY) < order.indexOf(SOFT_SKY))
+				refuse(`its function ${TINT_SKY} comes too early`);
+			const call = `${SOFT_SKY}(${parametersOf(sky.text).join(', ')})`;
+			result = result.replace(sky.text, () => answer(sky.text, call));
+		}
 		const problems = this.problems(result);
 		if (problems.length > 0) refuse(problems.join('; '));
 		return result;
@@ -399,17 +429,20 @@ export class SunJoiner {
 	 */
 	cloudsOnly(source: string): string {
 		const host = itemsOf(source, FUNCTION);
-		const answer = (text: string, value: string) =>
-			`${text.slice(0, text.indexOf('{\n') + 2)}    return ${value};\n}`;
+		const color = (value: string) => `${this.target === 'wgsl' ? 'vec3<f32>' : 'vec3'}(${value})`;
 		const edit = (from: string, name: string, change: (text: string) => string): string => {
 			const text = host.get(name)?.text;
 			// A build that no lamp's shadow reaches holds no lookup for it.
 			return text === undefined ? from : from.replace(text, () => change(text));
 		};
 		let made = edit(source, MIXED, (text) =>
-			answer(text, `sun_soft_clouds(${/\((?:vec3 )?(\w+)/.exec(text)?.[1]})`),
+			answer(text, `sun_soft_clouds(${parametersOf(text)[0]})`),
+		);
+		made = edit(made, TINTED, (text) =>
+			answer(text, color(`sun_soft_clouds(${parametersOf(text)[0]})`)),
 		);
 		made = edit(made, LOCAL, (text) => answer(text, '1.0'));
+		made = edit(made, LOCAL_TINTED, (text) => answer(text, color('1.0')));
 		return edit(made, SURFACE, (text) => {
 			const body = text.indexOf('{\n');
 			return text.slice(0, body) + text.slice(body).replace(CONTACT, '1.0');

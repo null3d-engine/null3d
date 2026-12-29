@@ -396,6 +396,7 @@ export type {
 	StandardMaps,
 	StandardOptions,
 	StandardValues,
+	StandardWetness,
 	SurfaceMaskAmounts,
 	SurfaceMaskOptions,
 	TorusOptions,

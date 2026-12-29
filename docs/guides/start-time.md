@@ -445,7 +445,7 @@ On a Mac with an M3 Max, the Island demo's 154 programs at Low took about 38 sec
 | `blending: 'weighted'` | A program that writes the weighted layer |
 | `transmission`, `diffuseTransmission` | A program for each |
 | A clear coat, a sheen, iridescence or anisotropy | One program for all four |
-| `subsurfaceRadius` | A second program, which draws the light under the surface |
+| `subsurfaceRadius` | On High and Ultra, a second program, which draws the light under the surface. On Low and Medium, the lookup's own programs, which load the first time such a material draws there |
 | `receiveShadows` | While a light casts shadows, a program for the lit objects that take them, and one for those that do not |
 | `castShadows` | Depth programs that the solid casters share, and others for cut-out casters, with and without a base color map |
 | Rectangle and tube lights | Another program for each standard lit surface of the scene, from the first such light on |

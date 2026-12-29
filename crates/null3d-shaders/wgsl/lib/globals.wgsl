@@ -249,11 +249,20 @@ struct MaterialRow {
     /// the first float. The debug views compare a texel with the black threshold at this scale.
     /// The second float is how much the occlusion map also shades direct light, from 0 to 1.
     light_map_bake: vec4f,
+    /// The linear color that tints the light a shadow caster lets through, then a spare. Black
+    /// transmits no light, so the shadow stays opaque. Only the shadow tint pass reads it.
+    shadow_transmission: vec4f,
     /// The transforms of the maps of the row slots from the second up, two `vec4f`s each: the 2 x 3
     /// matrix's row that gives u, then the row that gives v. The base color map's two rows are
     /// `Material::uv_u` and `Material::uv_v`, in the values that every shader reads. A map whose
     /// transform is the identity reads the coordinates as the mesh gives them.
     map_uv: array<vec4f, 18>,
+    /// The wetness of the surface: the wet amount away from a water level, the world height of a
+    /// water surface, the inverse of the band above it over which the surface dries, and three
+    /// bytes packing the porosity and the soaked roughness, with a third byte marking that the
+    /// porosity comes from the surface itself. The amount and the inverse band both zero mean the
+    /// surface is dry.
+    wetness: vec4f,
 }
 
 /// The values of a material that lets light through: its row's `transmission` and `attenuation`.

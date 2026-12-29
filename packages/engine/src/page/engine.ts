@@ -615,7 +615,9 @@ export interface EngineOptions {
 	 * the preset's bounce light draws at its start, `'translucency'` with the first material that
 	 * lets light through to its other side,
 	 * `'subsurface'` with the first material with a `subsurfaceRadius` while the subsurface blur has
-	 * taps, `'coat_sheen'` with the first material with a clear coat or a sheen, `'weighted'` with
+	 * taps, `'subsurface_lookup'` with the first material with a `subsurfaceRadius` while the blur
+	 * has no taps (Low and Medium), `'coat_sheen'` with the first material with a clear coat or a
+	 * sheen, `'weighted'` with
 	 * the first material of the `weighted` blending, and `'occlusion'` with the first opaque
 	 * material while GPU occlusion culling runs on WebGPU. WebGPU morphs in the skinning pass, so there
 	 * `'morph'` loads the skinning shaders, and WebGL2 has no `'occlusion'` shaders to load. Listed

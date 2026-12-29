@@ -166,7 +166,9 @@ import {
 	TEMPLATE_FOG_LIGHT,
 	TEMPLATE_FOG_SUM,
 	TEMPLATE_INSTANCED_LIT,
+	TEMPLATE_INSTANCED_LIT_LOOKUP,
 	TEMPLATE_INSTANCED_STANDARD_MAPS,
+	TEMPLATE_INSTANCED_STANDARD_MAPS_LOOKUP,
 	TEMPLATE_INSTANCED_TEXCOORDS,
 	TEMPLATE_INSTANCED_UNLIT,
 	TEMPLATE_INSTANCED_UNLIT_MAP,
@@ -217,6 +219,9 @@ import {
 	TEMPLATE_SHADOW_CUTOUT,
 	TEMPLATE_SHADOW_CUTOUT_MAP,
 	TEMPLATE_SHADOW_DEPTH,
+	TEMPLATE_SHADOW_TINT,
+	TEMPLATE_SHADOW_TINT_CUTOUT,
+	TEMPLATE_SHADOW_TINT_CUTOUT_MAP,
 	TEMPLATE_SINGLE_COMPOSITE,
 	TEMPLATE_SINGLE_DEPTH,
 	TEMPLATE_SKIN,
@@ -383,7 +388,9 @@ function drawsOwnPrepass(template: RenderTemplate, permutation: number): boolean
  */
 const MASK_ENTRY_PREPASS_TEMPLATES: ReadonlySet<number> = new Set([
 	TEMPLATE_INSTANCED_LIT,
+	TEMPLATE_INSTANCED_LIT_LOOKUP,
 	TEMPLATE_INSTANCED_STANDARD_MAPS,
+	TEMPLATE_INSTANCED_STANDARD_MAPS_LOOKUP,
 	TEMPLATE_INSTANCED_UNLIT,
 	TEMPLATE_INSTANCED_UNLIT_MAP,
 ]);
@@ -1588,6 +1595,7 @@ export class Pipelines {
 		}
 		for (const [id, label, shader, meshLocations, layouts] of [
 			[TEMPLATE_INSTANCED_LIT, 'lit', shaders.lit, [0, 1], [LAYOUT_FRAME]],
+			[TEMPLATE_INSTANCED_LIT_LOOKUP, 'lit lookup', shaders.lit_lookup, [0, 1], [LAYOUT_FRAME]],
 			[TEMPLATE_INSTANCED_UNLIT, 'unlit', shaders.unlit, [0], [LAYOUT_FRAME]],
 			[TEMPLATE_INSTANCED_TEXCOORDS, 'texcoords', shaders.texcoords, [0, 2], [LAYOUT_FRAME]],
 			[
@@ -1604,12 +1612,34 @@ export class Pipelines {
 				[0, 1, 2, 3],
 				[LAYOUT_FRAME, LAYOUT_MATERIAL_MAPS],
 			],
+			[
+				TEMPLATE_INSTANCED_STANDARD_MAPS_LOOKUP,
+				'standard maps lookup',
+				shaders.standard_maps_lookup,
+				[0, 1, 2, 3],
+				[LAYOUT_FRAME, LAYOUT_MATERIAL_MAPS],
+			],
 			[TEMPLATE_SHADOW_DEPTH, 'shadow depth', shaders.shadow_depth, [0, 1], [LAYOUT_DEPTH]],
 			[TEMPLATE_SHADOW_CUTOUT, 'shadow cutout', shaders.shadow_cutout, [0, 1], [LAYOUT_DEPTH]],
 			[
 				TEMPLATE_SHADOW_CUTOUT_MAP,
 				'shadow cutout map',
 				shaders.shadow_cutout_map,
+				[0, 1, 2, 3],
+				[LAYOUT_DEPTH, LAYOUT_TEXTURES],
+			],
+			[TEMPLATE_SHADOW_TINT, 'shadow tint', shaders.shadow_tint, [0, 1], [LAYOUT_DEPTH]],
+			[
+				TEMPLATE_SHADOW_TINT_CUTOUT,
+				'shadow tint cutout',
+				shaders.shadow_tint_cutout,
+				[0, 1],
+				[LAYOUT_DEPTH],
+			],
+			[
+				TEMPLATE_SHADOW_TINT_CUTOUT_MAP,
+				'shadow tint cutout map',
+				shaders.shadow_tint_cutout_map,
 				[0, 1, 2, 3],
 				[LAYOUT_DEPTH, LAYOUT_TEXTURES],
 			],

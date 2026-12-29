@@ -130,12 +130,31 @@ describe('the soft edges in the built shaders', () => {
 		expect(joined).toContain(LIT.source.slice(past, LIT.source.indexOf('fn sun_shadow_unmixed(')));
 		expect(joined.split('fn sun_shadow_unmixed(').length).toBe(2);
 		expect(joined).toContain('fn sun_soft_fixed(');
-		expect(functionOf(joined, 'sun_shadow')).toContain('sun_soft_clouds(');
 		// The join also replaces the lamp lookup, which follows the sun's lookup in the shader.
 		const local = functionOf(LIT.source, 'light_shadow');
 		const after = LIT.source.slice(LIT.source.indexOf(local) + local.length);
 		expect(joined.endsWith(after)).toBe(true);
 		expect(functionOf(joined, 'light_shadow')).toContain('lamp_soft_shadow(');
+	});
+
+	test('shade a tinted shadow by the clouds and the far hills, as the light that passes beside it', () => {
+		for (const [plain, joined] of [
+			[LIT.source, joiners.wgsl.join(LIT.source)],
+			[LIT_GLSL.fragment.source, joiners.glsl.joinStage(LIT_GLSL.fragment).source],
+		] as const) {
+			// The shader that ships has neither, so its own function changes nothing.
+			expect(functionOf(plain, 'sun_tint_sky')).toMatch(
+				/return vec2\w*(?:<f32>)?\(1[.\w]*, 0[.\w]*\);/,
+			);
+			expect(functionOf(joined, 'sun_tint_sky')).toMatch(
+				/\{\n {4}return sun_soft_sky\(relative\w*, to_light\w*\);\n\}$/,
+			);
+			expect(functionOf(joined, 'sun_shadow')).toContain('sun_soft_sky(');
+			expect(functionOf(joined, 'sun_soft_sky')).toContain('sun_soft_clouds(');
+			// The tint fills the light that the objects hide, before the clouds shade it.
+			expect(functionOf(joined, 'sun_shadow_factor')).toContain('sun_shadow_unmixed(');
+			expect(functionOf(joined, 'sun_shadow_factor')).toContain('sun_tint_sky(');
+		}
 	});
 
 	test('refuse a shader without the lookup, with another one, or with a name of theirs', () => {
@@ -356,6 +375,13 @@ describe('a surface that takes the shadows of the clouds alone', () => {
 			expect(sun).toMatch(/return sun_soft_clouds\(relative\w*\);/);
 			expect(sun).not.toContain('sun_shadow_unmixed');
 			expect(functionOf(source, 'light_shadow')).toContain('return 1.0;');
+			// Its shadows take no color either.
+			expect(functionOf(source, 'sun_shadow_factor')).toMatch(
+				/\{\n {4}return vec3(?:<f32>)?\(sun_soft_clouds\(relative\w*\)\);\n\}$/,
+			);
+			expect(functionOf(source, 'light_shadow_factor')).toMatch(
+				/\{\n {4}return vec3(?:<f32>)?\(1\.0\);\n\}$/,
+			);
 			const surface = functionOf(source, 'light_surface');
 			expect(surface.slice(surface.indexOf('{'))).not.toMatch(/\bcontact/);
 			expect(surface).toMatch(/sun_color = \(\w+ \* \(\w+ \* (1\.0|\(\w+ \? 1\.0 : 1\.0\))\)\);/);

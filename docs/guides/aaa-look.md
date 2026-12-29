@@ -156,10 +156,12 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Stretched highlights | Brushed metal, hair and polished wood | `anisotropy` on the material |
 | Glass, ice and gems | Anything that bends the light behind it | `transmission`, `ior`, `thickness` and `dispersion` ([Transmission](../api/material-layers.md#transmission)) |
 | Light through leaves and cloth | Plants, sails, curtains and paper | `diffuseTransmission` ([Light through thin surfaces](../api/material-layers.md#light-through-thin-surfaces)) |
-| Light under the surface | Skin, wax and marble | `subsurfaceRadius` ([Light under the surface](../api/material-layers.md#light-under-the-surface)) |
+| Tinted shadows | Stained glass, colored filters and thin cloth in sun or lamplight | `shadowTransmission` on the material that casts the shadow ([Tinted shadows](../concepts/shadows.md#tinted-shadows)) |
+| Light under the surface | Skin, wax and marble, with a blur on High and Ultra and a soft lookup on Low, Medium and phones | `subsurfaceRadius` ([Light under the surface](../api/material-layers.md#light-under-the-surface)) |
 | Glints in paint | Metallic car paint | Copy the [car paint add-on](car-paint.md) |
 | Rooms behind windows | Towns and towers | Copy the [facades add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/facades) |
-| Wet streets | Rain and the time after it | Copy the [weather add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/weather) |
+| Wet streets | Rain and the time after it | Copy the [weather add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/weather). Standard surfaces take `wetness` from it or from `material.set` ([Wetness and waterlines](../api/materials.md#wetness-and-waterlines)) |
+| Wetness on every material | Wet stone, wood, metal and paint in the rain, after rain | `wetness` on `materials.standard`, with `porosity` from the material or set by hand ([Wetness and waterlines](../api/materials.md#wetness-and-waterlines)) |
 
 ## Land, plants and cloth
 
@@ -169,6 +171,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Repeats that do not show | Wide ground and far hills | `farTile`, `hideRepeat` and `variation` in the terrain |
 | Rock that does not stretch on steep ground | Cliffs in a terrain | `steepFaces` |
 | Wet ground at the water | Beaches and banks | `wetness` in the terrain, with `porosity` in each layer ([Wet ground](../api/terrain.md#wet-ground)) |
+| A waterline band on surfaces other than terrain | Walls, rocks, hulls, posts and steps at a water edge | `wetness: { waterLevel, band }` on `materials.standard` ([Wetness and waterlines](../api/materials.md#wetness-and-waterlines)) |
 | Objects that blend into the ground | Rocks, walls, steps and roots | `groundPicture` and `groundedMaterial` ([Blending into the ground](../api/ground.md)) |
 | Grass in clumps | Every natural ground | `createGrass`, with `clump` for the size of the clumps ([Clumps](../api/grass.md#clumps)) |
 | Wind that plants, cloth and water share | Every plant | `createWind` ([Wind](../api/wind.md)) |
@@ -229,6 +232,8 @@ You do not write a lighter version of the scene. The presets do this work:
 - **High and Ultra** draw them all. Only these two march the clouds, blur the light under skin and draw the shadows of point lights.
 
 Every preset keeps the height-map far shadow on where a terrain has a height map. Its trace takes 16 steps on Low, 20 on Medium, 24 on High and 32 on Ultra. Only Medium and above draw it in the volumetric fog, since Low draws no volumetric fog.
+
+Low and Medium turn off the subsurface blur. The lookup form of light under the surface draws there instead, on every GPU path and on both color paths.
 
 [Quality preset tables](../concepts/quality-preset-tables.md) lists each setting.
 
