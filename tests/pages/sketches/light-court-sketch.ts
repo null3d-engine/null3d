@@ -1,7 +1,9 @@
 // A small court for the light reference: a gray floor, a red wall, a green wall and a white one, a
-// glowing panel in the open, and a screen of leaf cards behind the eye with `?leaves`. A sun, a point light and a rectangle light
-// it, under an even sky and a hemisphere light. Every light term that the engine works out exactly shows on a card here,
-// so a test can hold the tracer and the engine against each other. ?sun=off, ?lamps=off,
+// glowing panel in the open. A sun, a point light and a rectangle light it, under an even sky and a
+// hemisphere light. Every light term that the engine works out exactly shows on a card here, so a
+// test can hold the tracer and the engine against each other. ?leaves adds a screen of green leaf
+// cards before a white wall, both behind the eye. ?roof adds two roofs over the court, a mesh and
+// a row of a batch, which draw only from far off, so the sun shines through them. ?sun=off, ?lamps=off,
 // ?sky=off, ?fill=off and ?panel=off each take one source away. ?mapped gives the
 // walls a metalness of 1 and a map that takes it out or keeps it.
 import { defineSketch } from '@null3d/engine';
@@ -97,6 +99,7 @@ export default defineSketch(async ({ scene, assets, materials, geometry, texture
 		const leaves = scene.createInstances(geometry.plane({ width: 1, height: 1 }), 9, {
 			material: materials.standard({
 				map,
+				color: [0.1, 0.3, 0.05],
 				alphaMode: 'mask',
 				alphaCutoff: 0.5,
 				doubleSided: true,
@@ -109,6 +112,17 @@ export default defineSketch(async ({ scene, assets, materials, geometry, texture
 		for (let k = 0; k < 9; k++)
 			leaves.positions.set([(k % 3) - 1, 0.6 + Math.floor(k / 3), 8], k * 3);
 		leaves.markDirty();
+		slab([0.8, 0.8, 0.8], [6, 3, 0.2], [0, 1.5, 9]);
+	}
+	if (params.has('roof')) {
+		const mesh = geometry.box({ width: 6, height: 0.1, depth: 14 });
+		const material = materials.standard({ color: '#ffffff', roughness: 1, specularIntensity: 0 });
+		const left = scene.createMesh({ mesh, material, position: [-3, 5, 1], castShadows: true });
+		left.setDrawRange(50, Number.POSITIVE_INFINITY);
+		const right = scene.createInstances(mesh, 1, { material, castShadows: true });
+		right.positions.set([3, 5, 1]);
+		right.markDirty();
+		right.setDrawRange(50, Number.POSITIVE_INFINITY);
 	}
 	return {};
 });

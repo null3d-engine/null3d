@@ -26,7 +26,15 @@ run('light-reference', async () => {
 	const sketch = new URL('./sketches/light-reference-sketch.ts', import.meta.url);
 	sketch.searchParams.set('demo', `${demo}${demo.includes('?') ? '&' : '?'}lang.ts`);
 	sketch.search += '&lang.ts';
-	const engine = await createEngine({ canvas, sketch, maxPixelRatio: 1 });
+	// FXAA, which Low draws with, blends an edge by its contrast. The survey reads the share of a pixel
+	// that leaves cover, so Low draws with sharp edges here.
+	const antialias = params.get('preset') === 'low' ? 'none' : undefined;
+	const engine = await createEngine({
+		canvas,
+		sketch,
+		maxPixelRatio: 1,
+		...(antialias && { antialias }),
+	});
 	const measured = new Promise<LightResult>((resolve, reject) => {
 		engine.onSketchMessage((name, data) => {
 			if (name === 'progress') progress(String(data));

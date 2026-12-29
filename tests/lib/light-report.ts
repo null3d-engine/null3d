@@ -1,5 +1,6 @@
 // The light reference's figures as lines of text, and its pictures as pixels.
 import type { LightResult } from '../pages/lib/light-request.ts';
+import { RUNGS } from './light-survey.ts';
 import { BOUNCES, partAt, SOURCES } from './light-tracer.ts';
 
 /** The brightness of a linear color. */
@@ -12,19 +13,24 @@ const cell = (text: string) => text.padStart(9);
 const three = (rgb: ArrayLike<number>) =>
 	Array.from({ length: 3 }, (_, c) => (rgb[c] as number).toPrecision(3)).join(', ');
 
+const percent = (share: number) => `${(100 * share).toFixed(1)}%`;
+
 /**
  * The figures of one spot. Every light is the brightness that a white, matte card shows. The columns
  * after the ratio split the traced light, first by the surfaces that it met and then by its source.
+ * `noise` is the paths' own standard error. The line under a card says what else may be wrong: how
+ * much of its light met a surface whose color is a guess, and how many paths the limit cut.
  */
 export function reportLines(result: LightResult): string[] {
 	const width = Math.max(...result.cards.map(({ name }) => name.length), 4);
 	const lines = [
 		[
 			'card'.padEnd(width),
-			...['engine', 'traced', 'error', 'ratio', ...BOUNCES, ...SOURCES].map(cell),
+			...['engine', 'traced', 'noise', 'ratio', ...BOUNCES, ...SOURCES].map(cell),
 		].join(' '),
 	];
-	for (const { name, engine, withoutScreen, reference, error, parts } of result.cards) {
+	for (const card of result.cards) {
+		const { name, engine, withoutScreen, reference, error, guessed, parts, cut } = card;
 		const traced = luminance(reference);
 		const sum = (pick: (source: number, bounce: number) => boolean) => {
 			let light = 0;
@@ -43,22 +49,28 @@ export function reportLines(result: LightResult): string[] {
 		];
 		lines.push([name.padEnd(width), ...figures.map((v) => cell(v.toPrecision(3)))].join(' '));
 		lines.push(`${' '.repeat(width)}   engine ${three(engine)}; traced ${three(reference)}`);
+		const mean = (reference[0] + reference[1] + reference[2]) / 3;
+		lines.push(
+			`${' '.repeat(width)}   guessed colors on the way of ${percent(mean > 0 ? guessed / mean : 0)} of the light, ${cut} paths cut`,
+		);
 		if (withoutScreen)
 			lines.push(
 				`${' '.repeat(width)}   without the screen's bounce light ${three(withoutScreen)}`,
 			);
 	}
 	const surfaces = result.found.reduce((a, b) => a + b, 0) + result.unknown;
-	const share = (count: number) => `${((100 * count) / Math.max(1, surfaces)).toFixed(1)}%`;
+	const share = (count: number) => percent(count / Math.max(1, surfaces));
 	const cover =
 		result.leafCover === undefined
 			? ''
-			: `leaf cards stop ${(100 * result.leafCover).toFixed(0)}% of the light, `;
-	const [cells = 0, objects = 0, facing = 0] = result.found;
+			: `leaf cards stop ${(100 * result.leafCover).toFixed(0)}% of the light${
+					result.leafColor ? ` with a color of ${three(result.leafColor)}` : ''
+				}, `;
+	const [placed = 0, beside = 0, object = 0, facing = 0] = RUNGS.map((_, k) => result.found[k]);
 	lines.push(
-		`surfaces that the light met: ${share(cells)} in their own color, ${share(objects)} in their object's, ` +
-			`${share(facing)} in that of others, ${share(result.unknown)} unknown`,
-		`${result.suns.length} suns, ${result.lamps} lamps, ${cover}${result.paths} paths a card`,
+		`surfaces that the light met: ${share(placed)} in their own color, ${share(beside)} in that of the place beside them, ` +
+			`${share(object)} in their object's, ${share(facing)} in that of others, ${share(result.unknown)} unknown`,
+		`${result.suns.length} suns, ${result.lamps} lamps, ${cover}${result.hidden} things out of their draw range, ${result.paths} paths a card`,
 	);
 	return lines;
 }

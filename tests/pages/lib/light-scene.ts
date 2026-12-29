@@ -21,9 +21,7 @@ import { multiscattering, type V3 } from './shader-library-cases';
 /** The most leaf cards that one ray passes. */
 const MOST_CARDS = 64;
 /** How far behind a leaf card a ray goes on, in meters. */
-const PAST_CARD = 2e-3;
-/** The least color that is not black, and the least glow that is not dark. */
-const BLACK = 0.004;
+export const PAST_CARD = 2e-3;
 
 /** What a material's row in the engine's memory says of its mirror part. */
 export interface Gloss {
@@ -251,6 +249,7 @@ export class EngineLightScene implements LightScene {
 		out.emission = [0, 0, 0];
 		out.grazing = 0;
 		out.roughness = 1;
+		out.guessed = true;
 		if (!object) {
 			this.unknown++;
 			return;
@@ -267,7 +266,8 @@ export class EngineLightScene implements LightScene {
 		out.blended = [...seen.mirror];
 		out.grazing = seen.grazing;
 		out.roughness = gloss.roughness;
-		if (!this.plan.flames || Math.max(...seen.color) > BLACK) out.emission = [...seen.glow];
+		out.emission = [...seen.glow];
+		out.guessed = seen.guessed;
 	}
 
 	/** The gloss of an object's part, read once. */

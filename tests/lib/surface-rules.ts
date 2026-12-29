@@ -19,6 +19,8 @@ export interface Surface {
 	roughness: number;
 	/** The linear radiance that the surface gives off. */
 	emission: V3;
+	/** True where the surface's looks are a guess, since no picture shows its place. */
+	guessed?: boolean;
 }
 
 /** The lowest perceptual roughness that the engine draws, `ROUGHNESS_FLOOR` in lighting.wgsl. */

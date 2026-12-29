@@ -106,6 +106,8 @@ const part = (light: TracedLight, source: (typeof SOURCES)[number], bounce: numb
 	const at = partAt(SOURCES.indexOf(source), bounce);
 	return (light.parts[at]! + light.parts[at + 1]! + light.parts[at + 2]!) / 3;
 };
+/** The mean of the total's channels, whose error the tracer names. */
+const meanOf = ({ total }: TracedLight): number => (total[0] + total[1] + total[2]) / 3;
 const trace = (scene: LightScene, places: number[], paths = 32_768) =>
 	traceLight(scene, places, { paths, seed: 3 });
 
@@ -197,6 +199,83 @@ describe('the light tracer', () => {
 				void out.fill(1, 0, count),
 		};
 		expect(part(trace(walled, [0, 0, 0, 0, 1, 0], 64)[0]!, 'sun', 0)).toBe(0);
+	});
+
+	it('gives a card the light of every sun', () => {
+		const suns = [
+			{ toward: [0, 1, 0], color: [2, 0, 0], halfAngle: 0 },
+			{ toward: [0, 0.8, 0.6], color: [0, 1, 0], halfAngle: 0 },
+		] as const;
+		const [light] = trace(
+			{ ...OPEN, sky: (_, __, ___, out) => void out.fill(0), suns },
+			[0, 0, 0, 0, 1, 0],
+			64,
+		);
+		expect(light!.total[0]).toBeCloseTo(2 / Math.PI, 5);
+		expect(light!.total[1]).toBeCloseTo(0.8 / Math.PI, 5);
+	});
+
+	it("takes the mean light of a card's patch, where a shadow's edge crosses it", () => {
+		// The shadow lies over every x below 0.03, and the patch runs from -0.1 to 0.1 both ways.
+		const sun = { toward: [0, 1, 0], color: [Math.PI, Math.PI, Math.PI], halfAngle: 0 } as const;
+		const starts: number[][] = [];
+		const scene: LightScene = {
+			...OPEN,
+			sky: (_, __, ___, out) => void out.fill(0),
+			suns: [sun],
+			blocked(rays, count, _, out) {
+				for (let i = 0; i < count; i++) {
+					starts.push([rays[i * 6]!, rays[i * 6 + 1]!, rays[i * 6 + 2]!]);
+					out[i] = rays[i * 6]! < 0.03 ? 1 : 0;
+				}
+			},
+		};
+		const patches = [0.1, 0, 0, 0, 0, -0.1];
+		const [patch] = traceLight(scene, [0, 0, 0, 0, 1, 0], { paths: 4096, patches });
+		expect(Math.abs(patch!.total[0] - 0.35)).toBeLessThan(0.002);
+		// The places fill the patch evenly, each quarter of it alike, and none lies outside.
+		expect(Math.max(...starts.flatMap(([x, , z]) => [Math.abs(x!), Math.abs(z!)]))).toBeLessThan(
+			0.1001,
+		);
+		for (const [a, b] of [
+			[1, 1],
+			[1, -1],
+			[-1, 1],
+			[-1, -1],
+		] as const) {
+			const quarter = starts.filter(([x, , z]) => x! * a > 0 && z! * b > 0).length / 4096;
+			expect(Math.abs(quarter - 0.25)).toBeLessThan(0.005);
+		}
+		// Without a patch the light is that of the middle, which lies in the shadow.
+		const [middle] = traceLight(scene, [0, 0, 0, 0, 1, 0], { paths: 64 });
+		expect(middle!.total[0]).toBe(0);
+		// Two places of one call keep a patch each.
+		const both = traceLight(scene, [0, 0, 0, 0, 1, 0, 0.13, 0, 0, 0, 1, 0], {
+			paths: 4096,
+			patches: [...patches, ...patches],
+		});
+		expect(both[0]!.total[0]).toBeCloseTo(0.35, 2);
+		expect(both[1]!.total[0]).toBeCloseTo(1, 5);
+	});
+
+	it('says how much of the light met a surface whose color is a guess', () => {
+		const glowing = { ...MATTE, emission: [0.3, 0.3, 0.3] as [number, number, number] };
+		// Every wall of the ball is a guess, so all the light is, and the sun's own is not.
+		const sun = { toward: [0, 1, 0], color: [Math.PI, Math.PI, Math.PI], halfAngle: 0 } as const;
+		const [light] = trace(ball({ ...glowing, guessed: true }, { suns: [sun] }), ON_BALL);
+		expect(light!.guessed / (meanOf(light!) - part(light!, 'sun', 0))).toBeCloseTo(1, 6);
+		expect(part(light!, 'sun', 0)).toBeCloseTo(1, 5);
+		expect(trace(ball(glowing), ON_BALL, 64)[0]!.guessed).toBe(0);
+		// A guess on a path's first wall counts for the light that the path finds later, too.
+		let met = 0;
+		const first = ball(glowing);
+		const [later] = traceLight(
+			{ ...first, surface: (_, out) => void Object.assign(out, glowing, { guessed: met++ === 0 }) },
+			ON_BALL,
+			{ paths: 1, bounces: 4 },
+		);
+		expect(later!.guessed).toBeCloseTo(meanOf(later!), 6);
+		expect(met).toBeGreaterThan(1);
 	});
 
 	it("spreads the sun's rays over its disc", () => {
@@ -313,6 +392,21 @@ describe('the light tracer', () => {
 		radius: 0.05,
 	};
 	const LAMPS: Record<string, TracedLamp> = {
+		// A lamp fades by the distance to its middle, and the far parts of a long one lie past it.
+		'a long rectangle near its range': {
+			...lamp,
+			kind: LIGHT_KIND_RECT,
+			yAxis: [0, 0, -1],
+			width: 5,
+			range: 2.6,
+		},
+		'a long tube near its range': {
+			...lamp,
+			kind: LIGHT_KIND_TUBE,
+			forward: [1, 0, 0],
+			width: 5,
+			range: 2.6,
+		},
 		'a point light': lamp,
 		'a spot light': {
 			...lamp,
@@ -372,6 +466,21 @@ describe('the light tracer', () => {
 			4,
 		);
 		for (const reach of reaches) expect(reach).toBeGreaterThan(1.99);
+	});
+
+	it('names the error that its results stray by', () => {
+		// The walls send back a share that depends on the way, so the paths differ.
+		const half = ball({ ...MATTE, emission: [0.3, 0.3, 0.3] });
+		const runs = Array.from(
+			{ length: 200 },
+			(_, k) => traceLight(half, ON_BALL, { paths: 256, seed: 100 + k })[0]!,
+		);
+		const mean = runs.reduce((sum, run) => sum + meanOf(run), 0) / runs.length;
+		const strays = Math.sqrt(
+			runs.reduce((sum, run) => sum + (meanOf(run) - mean) ** 2, 0) / (runs.length - 1),
+		);
+		const named = runs.reduce((sum, { error }) => sum + error, 0) / runs.length;
+		expect(Math.abs(named / strays - 1)).toBeLessThan(0.2);
 	});
 
 	it('names an error that shrinks as paths grow, and holds the truth within a few of it', () => {

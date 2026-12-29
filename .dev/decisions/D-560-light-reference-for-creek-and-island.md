@@ -14,25 +14,26 @@ The two test rooms of [D-547](D-547-area-lights-rough-diffuse-and-light-referenc
 - It uses the engine's own rules for a surface: the rough diffuse shape, the light that the shine takes from the diffuse part, and the shine itself.
 - It costs no page anything. It lives under `tests/` and `tools/`.
 - A new house, prop or material in a scene needs no change in it.
-- The engine and the tracer agree wherever the engine's light is exact.
+- On the cards of a test court, the engine's exact lights and the tracer agree. The limits below say where the two can differ with no fault in the engine.
 
 ## Design
 
 `tests/pages/light-reference.ts` runs the scene's own sketch inside `light-reference-sketch.ts`. The sketch lets the scene settle, stops its updates and then works in four steps.
 
-1. **The engine's light.** White, matte cards stand flat against walls and ground. Such a card shows the light itself. The engine draws them with its shadows, ambient occlusion, probe grid and screen-space bounce light. The tone curve, bloom, fog and cloud shade are off. The step repeats with the screen-space bounce light off, where a preset has it on.
+1. **The engine's light.** White, matte cards stand flat against walls and ground. Such a card shows the light itself. The figure is the mean over the middle half of the card, each pixel by the area that it covers there. The engine draws them with its shadows, ambient occlusion, probe grid and screen-space bounce light. The tone curve, bloom, fog and cloud shade are off. The step repeats with the screen-space bounce light off, where a preset has it on. The brightest exposure is 64 times white, so the light of a night still has steps of a few percent.
 2. **The sky.** The engine draws a white ball far above the scene, under the environment and the lights with no place. A fit to the ball gives the light from each direction as nine harmonics, as many as the engine's diffuse light holds. The sky then counts in the engine's units, with every factor of the hour in it.
-3. **The surfaces.** The engine draws the scene around the eye three times: under one even white light, in an even white surround, and with every light off. The last picture is each surface's glow. The first, less the glow and over the share that the shine leaves, is its diffuse color. A mirror sends back the surround and not the even light, so the second less the first is the mirror. Each pixel's ray finds its surface, and what the pictures show goes into a store by object, side and place.
-4. **The tracer.** `tests/lib/light-tracer.ts` follows paths from each card. `scene.raycastBatchFaces` casts them against the scene's triangles. Each surface looks up its color, mirror and glow in the store, and takes its roughness from its material's row in the engine's memory.
+3. **The surfaces.** The engine draws the scene around the eye three times: under one even white light, in an even white surround, and with every light off. The last picture is each surface's glow. The first, less the glow and over the share that the shine leaves, is its diffuse color. A mirror sends back the surround and not the even light, so the second less the first is the mirror. Each pixel's ray finds its surface, and what the pictures show goes into a store by object, side and place. Each mean weighs the pixels by the area that they show, and no area counts twice.
+4. **The tracer.** `tests/lib/light-tracer.ts` follows paths from each card. They start at even places over the same middle half that the engine's figure is a mean of, so a shadow's edge on a card shows in both. `scene.raycastBatchFaces` casts them against the scene's triangles. Each surface looks up its color, mirror and glow in the store, and takes its roughness from its material's row in the engine's memory.
 
-A lookup tries the surface's own quarter meter first, then the mean of its object on that side, then the mean of all surfaces that face the same way. The report counts how often each answered, because the first is exact and the last is a guess.
+A lookup tries the surface's own quarter meter first, then the quarter meters around it. Both are what the pictures show there. Then come the mean of its object on that side, and the mean of all surfaces that face the same way. Those two are guesses, and a guess never gives a glow, since a lit window would then light its whole house. The report gives, for each card, the share of its light that met a guess, and it counts how often each step answered.
 
-The tracer sums the light in 16 parts: four sources by the surfaces met, which are none, one, two, or three and more. Each path ends by chance once it is faint, and the paths that stay carry its share, so the mean does not move. A path meets 64 surfaces at most, and the result counts the paths that the limit cuts. The result names its standard error.
+The tracer sums the light in 16 parts: four sources by the surfaces met, which are none, one, two, or three and more. Each path ends by chance once it is faint, and the paths that stay carry its share, so the mean does not move. A path meets 64 surfaces at most, and the result counts the paths that the limit cuts. The report prints that count and the standard error for each card. The standard error is the noise of the paths alone. It holds no wrong color, missing surface or other limit below.
 
 ### Rules of the scenes
 
-- **Leaf cards** have holes that a ray cannot see. The engine draws the plants' layer alone before black and before white, and what the white adds came through holes. The tracer lets the same share of rays pass each card, by kind of plant.
-- **A lamp's flame** is black and glows. The lamp's light already stands for it, so the flame gives none. Surfaces within half a meter of a lamp do not shade it, because they are its own glass and frame.
+- **Leaf cards** have holes that a ray cannot see. The engine draws the plants' layer alone before black and before white, and what the white adds came through holes. The tracer lets the same share of rays pass each card, by kind of plant. The leaves' color and glow come from pictures of that layer alone, divided by the share of the pixel that is leaves. So nothing behind a hole tints a leaf, and the holes count once. A pixel with leaves of two kinds behind it is left out. FXAA blends an edge by its contrast, which made the test's leaves 6% too dark, so the Low preset draws here with no edge smoothing.
+- **Draw ranges.** `setDrawRange` works where the engine culls, and its rays do not read it. Island's trees stand as a mesh and as a far card at one place, and only one of them draws. So the page hides from the rays every mesh and row that its range hides from the eye, by the engine's own distance: to the nearest point of the bounding sphere. The engine draws its own light before that. This costs a ray nothing.
+- **A lamp's flame** is black and glows. The lamp's light already stands for it, so a pixel that is black and glows counts as dark. Surfaces within half a meter of a point or spot lamp do not shade it, because they are its own glass and frame.
 - **Lights with no place**, such as hemisphere lights, count as part of the sky. A ray that leaves the scene takes them. The engine adds them everywhere, also in a closed corner, so a part of the engine's surplus in deep shade is theirs.
 - **Mist, fireflies and other things in the air** are in no picture, and no ray meets them.
 - **A card must be in plain view.** The page checks each card under the even white light and stops with the card's name when something stands before it.
@@ -51,6 +52,12 @@ No page draws differently. The reference only measures.
 
 ## Limits
 
+- A thin wall, a post or a stone lantern's own roof within half a meter of a lamp does not shade it either, so the tracer can show more lamp light near it than the scene has. Creek's lantern spot stands at such a lamp.
+- In the short band where a tree's mesh hands over to its card, the engine draws both, and the rays meet both.
+- A model's parts take the distance of its first part's bounds, and the size rule that hides very small things is not in the rays.
+- A tree's far card turns to the camera in its shader. The rays meet it as it stands in its buffer, facing one way.
+- The survey of Creek covers its solid layer and its plants. Pebbles, falls and settled leaves stand on layers of their own, which no ray meets. Their pixels give their color to the ground behind them.
+- A window that the survey does not see gives no light. The panes of Island glow brighter with the distance from the eye past 60 m, and count with the glow that the eye sees.
 - The sky's light is as smooth as the engine's own: nine harmonics, with no sharp horizon. They fall below zero in places, and the tracer keeps that, because the engine's own sum does. Cut off at zero, a sky that is white above and black below comes out about 2% too bright on a wall.
 - Rays meet each mesh's own triangles. Vertex movement in a shader, a character's pose and skins do not show.
 - A material whose map or shader changes its roughness counts with the value of its options. Its mirror keeps its share of even light, but it spreads that light too far or too little.
@@ -58,7 +65,7 @@ No page draws differently. The reference only measures.
 - Every lamp casts shadows in the tracer. A lamp with no shadows in the engine lights the far side of a wall there, as Island's street lamps do, so the engine can show more light than the tracer at night.
 - A lamp that the scene leaves dark, because its pool of lights follows the eye, gives no light in either figure.
 - Light through leaves, water and glass counts as light that a matte surface sends back.
-- A surface that no picture shows takes a mean color. The survey looks in seven directions from the eye, so a spot covers its surroundings and not the next street.
+- A surface that no picture shows takes a mean color, and the report says how much of a card's light met one. The survey looks in seven directions from the eye, so a spot covers its surroundings and not the next street.
 - The figures hold for the diffuse light on a surface. Reflections in water and glass are not compared.
 
 ## Data
@@ -67,12 +74,13 @@ DATA
 
 ## Tests
 
-- `tests/lib/light-tracer.test.ts` holds the tracer against light known another way. The box room's own tracer agrees bounce by bounce. A closed ball gives plain sums for a glowing wall, a sun and a lamp through every bounce, and a white rough ball keeps all light. The engine's formula gives point, spot, rectangle and tube lights. The shader library's cases of `direct_light`, which every GPU path draws, give the rule of a surface.
-- `tests/lib/light-survey.test.ts` and `tests/lib/light-scene.test.ts` hold the exposures, the fit of the sky and the store of surfaces. They also hold the holes of leaf cards, the flame rule and the reading of lights, mirrors and gloss.
-- `tests/image/scene-light-reference.spec.ts` runs the whole page on WebGL2. In the red and green room, the total light at three cards is within 3% of the box room's tracer, which knows the walls' colors. In a court under a sun, a point light, a rectangle light and a hemisphere light, the engine's direct light and the traced one agree within 5% at four cards. A glowing panel's light is within 12% of a sum over its face. Walls whose map takes their metal out give the light of plain walls within 3%, and walls whose map keeps it send their light back by the mirror.
+- `tests/lib/light-tracer.test.ts` holds the tracer against light known another way, and the light of a patch that a shadow's edge crosses. The box room's own tracer agrees bounce by bounce. A closed ball gives plain sums for a glowing wall, a sun and a lamp through every bounce, and a white rough ball keeps all light. The engine's formula gives point, spot, rectangle and tube lights. The shader library's cases of `direct_light`, which every GPU path draws, give the rule of a surface.
+- `tests/lib/light-survey.test.ts` and `tests/lib/light-scene.test.ts` hold the exposures, the areas, the fit of the sky and the store of surfaces. They also hold the holes and the color of leaf cards, the draw ranges, the flame rule and the reading of lights, mirrors and gloss.
+- `tests/image/scene-light-reference.spec.ts` runs the whole page on WebGL2. In the red and green room, the total light at three cards is within 3% of the box room's tracer, which knows the walls' colors. In a court under a sun, a point light, a rectangle light and a hemisphere light, the engine's direct light and the traced one agree within 5% at four cards, and within 15% at a fifth, where a wall's shadow ends on the card. Two roofs over the court draw only from far off, and the sun shines through them in both figures. Green leaf cards before a white wall keep their own color within 5%. A glowing panel's light is within 12% of a sum over its face. Walls whose map takes their metal out give the light of plain walls within 3%, and walls whose map keeps it send their light back by the mirror.
+- The browser test draws six pages in four tests, and waits 120 s for a page. With SwiftShader on a 4-core machine that runs other work, the slowest test takes 46 s in one run and 114 s in another, for its two pages.
 - Creek and Island have no test that draws them. The tool runs them by hand.
 
-Fault probes: 40 faults planted in the tracer and the survey, one at a time, each failed a unit test. Among them are a tracer that stops after two bounces, a sun or a lamp that lights only the first surface, plain Lambert in place of the rough shape, and leaf cards that let nothing through. Two faults show only in the browser test: cards that take no shadow, and a hemisphere light that does not reach the ball. Metal read from the material's own value gave 3.68 there where 0.82 is right.
+Fault probes: 45 faults planted in the tracer, the survey and the report, one at a time, each failed a unit test. An earlier set of 40 did too. The earlier set holds a tracer that stops after two bounces, a sun or a lamp that lights only the first surface, plain Lambert in place of the rough shape, and leaf cards that let nothing through. The later set holds a leaf with the color of what stands behind it, paths that start at the middle of a card, and means that count pixels. It also holds a mesh and its far card in one ray's way. The browser test also fails with paths from the middle of the card, and with the hidden mesh left in the rays' way. Two faults show only in the browser test: cards that take no shadow, and a hemisphere light that does not reach the ball. Metal read from the material's own value gave 3.68 there where 0.82 is right.
 
 ## Consequences
 

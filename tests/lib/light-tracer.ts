@@ -57,8 +57,13 @@ export interface TracedLight {
 	/** The light of each source and bounce count: `SOURCES` across `BOUNCES`, three numbers each. */
 	parts: Float64Array;
 	total: [number, number, number];
-	/** The standard error of the total's mean over its three channels. */
+	/**
+	 * The standard error of the total's mean over its three channels. It holds the noise of the
+	 * paths alone, and says nothing of a wrong color or a missing surface.
+	 */
 	error: number;
+	/** The part of that mean which met a surface whose looks are a guess on its way. */
+	guessed: number;
 	/** The paths that still carried light at the last bounce that the tracer follows. */
 	cut: number;
 }
@@ -66,6 +71,12 @@ export interface TracedLight {
 export interface TraceOptions {
 	/** The paths of each point. */
 	paths: number;
+	/**
+	 * The patch around each place that its light is a mean of: six numbers each, the vectors from
+	 * the middle to two of its sides. The paths start at even places over it, where a shadow's edge
+	 * can cross it. Left out, every path starts at the place itself.
+	 */
+	patches?: ArrayLike<number>;
 	seed?: number;
 	/** The most surfaces that a path meets. */
 	bounces?: number;
@@ -77,6 +88,8 @@ const LIFT = 2e-3;
 const FAINT = 0.1;
 /** The paths that one batch follows together. */
 const BATCH = 16_384;
+/** The steps of the sequence that spreads places evenly over a patch, however many it takes (R2). */
+const EVEN = [0.7548776662466927, 0.5698402909980532] as const;
 
 /** The index in `TracedLight.parts` of a source and bounce count's first channel. */
 export const partAt = (source: number, bounce: number): number =>
@@ -98,39 +111,58 @@ const newSurface = (): Surface => ({
 export function traceLight(
 	scene: LightScene,
 	places: ArrayLike<number>,
-	{ paths, seed = 1, bounces = 64 }: TraceOptions,
+	{ paths, seed = 1, bounces = 64, patches }: TraceOptions,
 ): TracedLight[] {
 	const count = places.length / 6;
 	const random = makeRandom(seed);
 	const lights = Array.from({ length: count }, () => ({
 		parts: new Float64Array(SOURCES.length * BOUNCES.length * 3),
 		squares: 0,
+		guessed: 0,
 		cut: 0,
+		/** Where the even places of the point's patch begin. */
+		shift: patches ? [random(), random()] : [0, 0],
 	}));
+	const starts: Starts = { places, patches, first: 0, paths };
 	const all = count * paths;
 	for (let first = 0; first < all; first += BATCH)
-		traceBatch(scene, places, first, Math.min(BATCH, all - first), paths, bounces, random, lights);
-	return lights.map(({ parts, squares, cut }) => {
+		traceBatch(scene, { ...starts, first }, Math.min(BATCH, all - first), bounces, random, lights);
+	return lights.map(({ parts, squares, guessed, cut }) => {
 		for (let k = 0; k < parts.length; k++) parts[k] = (parts[k] as number) / paths;
 		const total: [number, number, number] = [0, 0, 0];
 		for (let k = 0; k < parts.length; k++)
 			total[k % 3] = (total[k % 3] as number) + (parts[k] as number);
 		const mean = (total[0] + total[1] + total[2]) / 3;
 		const error = Math.sqrt(Math.max(0, squares / paths - mean * mean) / Math.max(1, paths - 1));
-		return { parts, total, error, cut };
+		return { parts, total, error, guessed: guessed / paths, cut };
 	});
 }
 
-/** Follows the paths from `first` on, `size` of them, and adds their light to their points. */
+/** Where the paths of a batch start: the points, their patches, and the batch's first path. */
+interface Starts {
+	places: ArrayLike<number>;
+	patches: ArrayLike<number> | undefined;
+	first: number;
+	/** The paths of each point. */
+	paths: number;
+}
+/** What the paths of one point have gathered so far. */
+interface Gathering {
+	parts: Float64Array;
+	squares: number;
+	guessed: number;
+	cut: number;
+	shift: readonly number[];
+}
+
+/** Follows `size` paths from the batch's first on, and adds their light to their points. */
 function traceBatch(
 	scene: LightScene,
-	places: ArrayLike<number>,
-	first: number,
+	{ places, patches, first, paths }: Starts,
 	size: number,
-	paths: number,
 	bounces: number,
 	random: () => number,
-	lights: { parts: Float64Array; squares: number; cut: number }[],
+	lights: Gathering[],
 ): void {
 	const suns = scene.suns.length;
 	const shadows = suns + (scene.lamps.length > 0 ? 1 : 0);
@@ -152,13 +184,23 @@ function traceBatch(
 	const back = new Float64Array(size * 3);
 	const weight = new Float64Array(size * 3).fill(1);
 	const gathered = new Float64Array(size);
+	/** 1 for each path that met a surface whose looks are a guess. */
+	const guessed = new Uint8Array(size);
 	const surfaces = Array.from({ length: size }, newSurface);
 	let live = Array.from({ length: size }, (_, k) => k);
 	const placeOf = (path: number) => Math.floor((first + path) / paths);
 	for (const path of live) {
-		const from = placeOf(path) * 6;
+		const place = placeOf(path);
+		const from = place * 6;
+		const { shift } = lights[place] as Gathering;
+		const [a, b] = [0, 1].map((k) => {
+			const step = ((first + path) % paths) * (EVEN[k] as number) + (shift[k] as number);
+			return 2 * (step - Math.floor(step)) - 1;
+		}) as [number, number];
 		for (let c = 0; c < 3; c++) {
-			at[path * 3 + c] = places[from + c] as number;
+			at[path * 3 + c] =
+				(places[from + c] as number) +
+				(patches ? a * (patches[from + c] as number) + b * (patches[from + 3 + c] as number) : 0);
 			normal[path * 3 + c] = places[from + 3 + c] as number;
 			back[path * 3 + c] = places[from + 3 + c] as number;
 		}
@@ -166,12 +208,14 @@ function traceBatch(
 	const gain = new Float64Array(3);
 	const way = new Float64Array(3);
 	const add = (path: number, source: number, bounce: number, light: ArrayLike<number>, k = 0) => {
-		const { parts } = lights[placeOf(path)] as { parts: Float64Array };
+		const point = lights[placeOf(path)] as Gathering;
+		const { parts } = point;
 		const to = partAt(source, Math.min(bounce, BOUNCES.length - 1));
 		for (let c = 0; c < 3; c++) {
 			const value = light[k + c] as number;
 			parts[to + c] = (parts[to + c] as number) + value;
 			gathered[path] = (gathered[path] as number) + value / 3;
+			if (guessed[path] === 1) point.guessed += value / 3;
 		}
 	};
 	for (let bounce = 0; live.length > 0; bounce++) {
@@ -248,6 +292,7 @@ function traceBatch(
 			}
 			const surface = surfaces[path] as Surface;
 			scene.surface(ray, surface);
+			if (surface.guessed) guessed[path] = 1;
 			for (let c = 0; c < 3; c++) {
 				at[path * 3 + c] = hits.points[ray * 3 + c] as number;
 				normal[path * 3 + c] = hits.normals[ray * 3 + c] as number;
@@ -257,12 +302,12 @@ function traceBatch(
 			if ((gain[0] as number) + (gain[1] as number) + (gain[2] as number) > 0)
 				add(path, 3, bounce, gain);
 			if (bounce + 1 < bounces) on.push(path);
-			else (lights[placeOf(path)] as { cut: number }).cut++;
+			else (lights[placeOf(path)] as Gathering).cut++;
 		}
 		live = on;
 	}
 	for (let path = 0; path < size; path++) {
-		const light = lights[placeOf(path)] as { squares: number };
+		const light = lights[placeOf(path)] as Gathering;
 		light.squares += (gathered[path] as number) ** 2;
 	}
 }

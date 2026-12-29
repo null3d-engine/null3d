@@ -45,13 +45,16 @@ const COURT: LightSpot = {
 	},
 };
 
+/** How long one page may take. A test waits this long for each page that it opens. */
+const PAGE_MS = 120_000;
+
 async function measure(page: Page, plan: LightScenePlan, spot: LightSpot, paths: number) {
 	const path = lightPage(plan, spot, {
 		paths,
 		size: '240x180',
 		page: { gpu: 'webgl2', preset: 'low' },
 	});
-	const result = await loadResult(page, path, 150_000);
+	const result = await loadResult(page, path, PAGE_MS);
 	expect(result.ok ? [] : [failureText(result)]).toEqual([]);
 	return result as unknown as LightResult;
 }
@@ -92,7 +95,7 @@ const near = (found: number, expected: number, share: number, what: string) =>
 	);
 
 test('the survey finds the colors of a red and green room for every bounce', async ({ page }) => {
-	test.setTimeout(180_000);
+	test.setTimeout(PAGE_MS);
 	const eye = [0, 2.2, 0.01] as const;
 	const down = (x: number): [number, number, number] => [x, 0, 2.2];
 	const spot: LightSpot = {
@@ -117,44 +120,60 @@ test('the survey finds the colors of a red and green room for every bounce', asy
 			near(card.reference[c]!, room.total[c]! / 0.7, 0.03, `${card.name}, channel ${c}`);
 	}
 	expect(unknown).toBe(0);
-	expect(found[0] as number).toBeGreaterThan(3 * (found[2] as number));
+	// Own place, places beside it, own object, all that face the same way: the last two are guesses.
+	const [cell, beside, object, facing] = found as [number, number, number, number];
+	expect(cell + beside).toBeGreaterThan(3 * (object + facing));
 });
 
-test('the survey finds the metal that a map leaves in a wall, and no other', async ({ page }) => {
-	test.setTimeout(360_000);
-	const spot: LightSpot = { ...COURT, cards: { 'red wall': COURT.cards['red wall'] as never } };
-	const court = (switches: Record<string, string>) =>
-		measure(
-			page,
-			{ ...PLAN, sketch: '/tests/pages/sketches/light-court-sketch.ts', switches },
-			spot,
-			16_384,
-		);
-	const [plain] = (await court({})).cards;
-	const [mapped] = (await court({ mapped: 'stone' })).cards;
-	for (let c = 0; c < 3; c++)
-		near(mapped!.reference[c]!, plain!.reference[c]!, 0.03, `channel ${c}`);
-	// A rough metal sends back about as much light as a matte wall of its color, all of it by its mirror.
-	const [metal] = (await court({ mapped: 'metal' })).cards;
-	const once = ({ parts }: { parts: number[] }) =>
-		SOURCES.reduce((sum, _, source) => sum + parts[partAt(source, 1)]!, 0);
-	expect(once(metal!) / once(plain!)).toBeGreaterThan(0.6);
-	expect(once(metal!) / once(plain!)).toBeLessThan(1.2);
-});
-
-test('the tracer and the engine agree on the direct light of a court', async ({ page }) => {
-	test.setTimeout(180_000);
-	const { cards, sky, suns, lamps, leafCover } = await measure(
+/** The light on a card of the court's red wall, with every wall under the map that `mapped` names. */
+async function redWall(page: Page, mapped?: 'stone' | 'metal') {
+	const { cards } = await measure(
 		page,
 		{
 			...PLAN,
 			sketch: '/tests/pages/sketches/light-court-sketch.ts',
-			switches: { sky: 'off', leaves: '1' },
-			leaves: 1 << 28,
+			switches: mapped ? { mapped } : {},
 		},
-		COURT,
+		{ ...COURT, cards: { 'red wall': COURT.cards['red wall'] as never } },
 		16_384,
 	);
+	return cards[0]!;
+}
+
+test('the survey finds no metal in a wall whose map takes it out', async ({ page }) => {
+	test.setTimeout(2 * PAGE_MS);
+	const plain = await redWall(page);
+	const mapped = await redWall(page, 'stone');
+	for (let c = 0; c < 3; c++) near(mapped.reference[c]!, plain.reference[c]!, 0.03, `channel ${c}`);
+});
+
+test('the survey finds the metal that a map leaves in a wall', async ({ page }) => {
+	test.setTimeout(2 * PAGE_MS);
+	// A rough metal sends back about as much light as a matte wall of its color, all of it by its mirror.
+	const once = ({ parts }: { parts: number[] }) =>
+		SOURCES.reduce((sum, _, source) => sum + parts[partAt(source, 1)]!, 0);
+	const plain = once(await redWall(page));
+	const metal = once(await redWall(page, 'metal'));
+	expect(metal / plain).toBeGreaterThan(0.6);
+	expect(metal / plain).toBeLessThan(1.2);
+});
+
+test('the tracer and the engine agree on the direct light of a court', async ({ page }) => {
+	test.setTimeout(PAGE_MS);
+	const { cards, sky, suns, lamps, leafCover, leafColor, hidden } = await measure(
+		page,
+		{
+			...PLAN,
+			sketch: '/tests/pages/sketches/light-court-sketch.ts',
+			switches: { sky: 'off', leaves: '1', roof: '1' },
+			leaves: 1 << 28,
+		},
+		// The green wall's shadow ends on the last card, right of its middle.
+		{ ...COURT, cards: { ...COURT.cards, 'shadow edge': [0.5009, -0.2573, 1] } },
+		16_384,
+	);
+	// The engine draws neither roof this near, so the sun reaches every card in both figures.
+	expect(hidden).toBe(2);
 	expect(suns.length).toBe(1);
 	expect(lamps).toBe(2);
 	// The hemisphere light is the light of a dome: half the sum of its two colors in every direction.
@@ -162,13 +181,17 @@ test('the tracer and the engine agree on the direct light of a court', async ({ 
 		near(sky[c]!, (FILL.sky[c]! + FILL.ground[c]!) / 2 / 0.282095, 0.03, `the dome, channel ${c}`);
 	// Each card has a hole of 0.4 of its side in radius.
 	near(leafCover as number, 1 - Math.PI * 0.16, 0.08, 'the cover of a leaf card');
+	// The leaves keep their own color, though half of each card shows the white wall behind it.
+	for (const [c, own] of [0.1, 0.3, 0.05].entries())
+		near(leafColor![c]!, own, 0.05, `the color of a leaf, ${leafColor}, channel ${c}`);
 	for (const card of cards) {
 		const [sun, lamp, glow] = (['sun', 'lamps', 'glow'] as const).map((s) => direct(card.parts, s));
 		for (let c = 0; c < 3; c++)
 			near(
 				sun![c]! + lamp![c]! + fillLight(card.normal[1]!, c),
 				card.engine[c]!,
-				0.05,
+				// The engine softens the edge of a shadow by its own filter, and the tracer by the sun's disc.
+				card.name === 'shadow edge' ? 0.15 : 0.05,
 				`${card.name}, channel ${c}`,
 			);
 		near(glow![0]!, panelLight(card.point, card.normal), 0.12, `the panel on ${card.name}`);

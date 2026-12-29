@@ -20,9 +20,12 @@ export interface CardLight {
 	/** What the engine draws, and what it draws without its screen-space bounce light, where that is on. */
 	engine: Rgb;
 	withoutScreen?: Rgb;
-	/** What the tracer finds, its standard error, and its parts by `partAt` of tests/lib/light-tracer.ts. */
+	/** What the tracer finds, and its parts by `partAt` of tests/lib/light-tracer.ts. */
 	reference: Rgb;
+	/** The standard error of the paths' noise, which holds no other error. */
 	error: number;
+	/** The part of the light, as the mean of its channels, that met a surface with guessed looks. */
+	guessed: number;
 	parts: number[];
 	/** The paths that still carried light at the last bounce. */
 	cut: number;
@@ -43,11 +46,14 @@ export interface LightResult {
 	sky: number[];
 	suns: { toward: number[]; color: number[] }[];
 	lamps: number;
-	/** How many surfaces took their color from their own cell, their object, or others that face their way. */
+	/** How many of the surfaces that light met took their looks from each of `RUNGS` of tests/lib/light-survey.ts. */
 	found: number[];
 	/** The surfaces that no picture showed, which count as black. */
 	unknown: number;
-	/** The share of a leaf card that stops light, over all that the pictures show. */
+	/** The meshes and rows that `setDrawRange` hides from the eye, which no ray meets. */
+	hidden: number;
+	/** The share of a leaf card that stops light, and the leaves' mean color, over all that the pictures show. */
 	leafCover?: number;
+	leafColor?: Rgb;
 	paths: number;
 }

@@ -11,13 +11,12 @@
 import {
 	type Camera,
 	defineSketch,
-	type Mesh,
 	type PerspectiveCamera,
 	type Scene,
 	type SketchDefinition,
 } from '@null3d/engine';
 import * as C from '../../../packages/engine/src/generated/core';
-import type { Light } from '../../../packages/engine/src/scene/scene';
+import { InstanceBatch, type Light } from '../../../packages/engine/src/scene/scene';
 import { makeRandom } from '../../lib/light-reference';
 import type { LightScenePlan, LightSpot } from '../../lib/light-reference-scenes';
 import {
@@ -26,24 +25,25 @@ import {
 	fitSky,
 	joinExposures,
 	type LinearPicture,
+	type Patch,
 	type Pose,
 	pixelDirection,
-	pixelOf,
 	poseOf,
 	type Rgb,
+	readPatch,
 	SurfaceStore,
 } from '../../lib/light-survey';
 import { type TracedLight, traceLight } from '../../lib/light-tracer';
 import type { CardLight, LightPicture, LightRequest, LightResult } from '../lib/light-request';
+import { EngineLightScene, newHits, ObjectNumbers, readLights } from '../lib/light-scene';
 import {
-	EngineLightScene,
-	mirrorOf,
-	mirrorShare,
-	newHits,
-	ObjectNumbers,
-	readLights,
-	type SceneHits,
-} from '../lib/light-scene';
+	hideUndrawn,
+	type LeafCounts,
+	type PosePictures,
+	pixelHits,
+	surveyLeaves,
+	surveySolids,
+} from '../lib/light-surfaces';
 import { withMembers } from '../lib/with-members';
 
 const path = new URL(import.meta.url).searchParams.get('demo');
@@ -61,14 +61,20 @@ const BALL_LAYER = 1 << 25;
 const ALL_LAYERS = 0xffffffff;
 /** How far a card stands off its surface, in meters. */
 const CARD_GAP = 0.03;
+/** How thick a card is, in meters. */
+const CARD_DEPTH = 0.01;
 /** The share of a card's side that a reading takes, so its edges stay out. */
 const READ_SHARE = 0.5;
 /** The frames that settle after a change of the lights, and before the engine's light is read. */
 const FRAMES = { change: 3, light: 12 } as const;
-/** The brightest exposure of a joined picture, and the steps between its captures. */
-const BRIGHTEST = 4;
-const EXPOSURE_STEP = 16;
-const EXPOSURES = 3;
+/**
+ * The exposures of a joined picture's captures, from the brightest. The light of a scene starts four
+ * stops higher than the colors do, since the light of a night is a few thousandths of white.
+ */
+const COLOR_EXPOSURES = [4, 1 / 4, 1 / 64] as const;
+const LIGHT_EXPOSURES = [64, ...COLOR_EXPOSURES] as const;
+/** What the tracer's leaf holes add to the seed, so that they follow no card's own paths. */
+const HOLES_SEED = 0x5eed;
 /** The least share of a card that the eye must see, which leaves room for the capture's 8 bits. */
 const CARD_SEEN = 0.97;
 /** The rays of one receiver between two progress notes. */
@@ -134,6 +140,13 @@ export default defineSketch(async (context) => {
 			dof: false,
 			...(ao !== undefined && { ao: shaded ? ao : false }),
 		});
+	// No getter of a batch gives the draw range that all its rows share, so this notes each call.
+	const ranges = new Map<InstanceBatch, readonly [number, number]>();
+	const setRange = InstanceBatch.prototype.setDrawRange;
+	InstanceBatch.prototype.setDrawRange = function (start: number, end: number) {
+		ranges.set(this, [start, end]);
+		setRange.call(this, start, end);
+	};
 	const callbacks =
 		(await inner.setup(withMembers(context, { scene: withMembers(scene, members), post: lens }))) ??
 		{};
@@ -150,11 +163,14 @@ export default defineSketch(async (context) => {
 	 * The frame's linear light, from captures at falling exposures. It stops at the first capture
 	 * that cut no pixel off, since a darker one has nothing to add.
 	 */
-	const shoot = async (settle: number, shaded: boolean): Promise<LinearPicture> => {
+	const shoot = async (
+		settle: number,
+		shaded: boolean,
+		exposures: readonly number[] = COLOR_EXPOSURES,
+	): Promise<LinearPicture> => {
 		const captures: { exposure: number; pixels: Uint8Array }[] = [];
 		let size = { width: 0, height: 0 };
-		for (let k = 0; k < EXPOSURES; k++) {
-			const exposure = BRIGHTEST / EXPOSURE_STEP ** k;
+		for (const [k, exposure] of exposures.entries()) {
 			plainLens(exposure, shaded);
 			await pass(k === 0 ? settle : FRAMES.change);
 			const frame = await new Promise<{ pixels: Uint8Array; width: number; height: number }>(
@@ -183,21 +199,28 @@ export default defineSketch(async (context) => {
 			eye.lookAt(at[0] + forward[0], at[1] + forward[1], at[2] + forward[2]);
 			eye.setLayers(layers);
 		};
+		// A tree stands as a mesh and as a far card at one place, and only one of them draws. The
+		// other is out of the rays' way while the cards find their places and from the survey on. The
+		// engine's own light comes from the scene as it is.
+		look(view, spot.fov, drawn);
+		const placing = hideUndrawn(scene, view.eye, ranges);
+		await pass(FRAMES.change);
 		const cards = standCards(plan, spot, view);
+		placing.show();
 
 		// The engine's own light, with the screen's bounce light and without it.
 		look(view, spot.fov, drawn | CARD_LAYER);
 		page.post('progress', 'the engine draws its light');
-		const engine = await shoot(FRAMES.light, true);
+		const engine = await shoot(FRAMES.light, true, LIGHT_EXPOSURES);
 		const rays = quality.settings.bounceRays;
 		let still: LinearPicture | undefined;
 		if (rays > 0) {
 			quality.set({ bounceRays: 0 });
-			still = await shoot(FRAMES.light, true);
+			still = await shoot(FRAMES.light, true, LIGHT_EXPOSURES);
 			quality.set({ bounceRays: rays });
 		}
-		const cardLight = cards.map(({ corners, name }) => {
-			const read = (from: LinearPicture) => readCard(from, view, corners, name);
+		const cardLight = cards.map(({ patch, name }) => {
+			const read = (from: LinearPicture) => readPatch(from, view, patch, name);
 			return { engine: read(engine), withoutScreen: still && read(still) };
 		});
 		// A light reaches only a view that shares a layer with it.
@@ -206,6 +229,7 @@ export default defineSketch(async (context) => {
 		);
 		const lights = readLights(burning);
 
+		const hidden = hideUndrawn(scene, view.eye, ranges).count;
 		// The sky's light alone, on a white ball far above everything.
 		page.post('progress', 'the engine draws the sky on a ball');
 		quality.set({ bounceRays: 0 });
@@ -241,9 +265,10 @@ export default defineSketch(async (context) => {
 		});
 		const store = new SurfaceStore();
 		const numbers = new ObjectNumbers();
-		const random = makeRandom(seed);
+		const random = makeRandom(seed + HOLES_SEED);
 		const traced = new EngineLightScene(scene, plan, numbers, store, { ...lights, sky }, random);
-		const leaves = new Map<number, { crossed: number[]; covered: number[] }>();
+		const survey = { scene, plan, traced, numbers, store };
+		const leaves: LeafCounts = new Map();
 		const poses = [
 			view,
 			...AROUND.map((way) =>
@@ -254,8 +279,8 @@ export default defineSketch(async (context) => {
 		light(1, 0);
 		look(view, spot.fov, drawn | CARD_LAYER);
 		const seen = await shoot(FRAMES.change, false);
-		for (const { corners, name } of cards) {
-			const share = Math.min(...readCard(seen, view, corners, name));
+		for (const { patch, name } of cards) {
+			const share = Math.min(...readPatch(seen, view, patch, name));
 			if (share < CARD_SEEN)
 				throw new Error(
 					`Something stands before the card ${name}: the eye sees ${(100 * share).toFixed(0)}% of it. Move the card or the eye.`,
@@ -265,23 +290,29 @@ export default defineSketch(async (context) => {
 		let glows: LinearPicture | undefined;
 		for (const [k, pose] of poses.entries()) {
 			page.post('progress', `the engine draws the colors, ${k + 1} of ${poses.length}`);
-			look(pose, k === 0 ? spot.fov : 90, drawn);
-			light(1, 0);
-			const lit = await shoot(FRAMES.change, false);
-			light(0, 1);
-			const around = await shoot(FRAMES.change, false);
-			light(0, 0);
-			const glow = await shoot(FRAMES.change, false);
-			if (k === 0) [colors, glows] = [lit, glow];
-			survey(plan, pose, { lit, around, glow }, traced, numbers, store);
-			if (plan.leaves === 0) continue;
+			const shootAll = async (layers: number): Promise<PosePictures> => {
+				look(pose, k === 0 ? spot.fov : 90, layers);
+				light(1, 0);
+				const lit = await shoot(FRAMES.change, false);
+				light(0, 1);
+				const around = await shoot(FRAMES.change, false);
+				light(0, 0);
+				return { lit, around, glow: await shoot(FRAMES.change, false) };
+			};
+			const earlier = poses.slice(0, k);
+			const pictures = await shootAll(drawn);
+			if (k === 0) [colors, glows] = [pictures.lit, pictures.glow];
+			if (plan.leaves === 0) {
+				surveySolids(survey, pose, earlier, pictures);
+				continue;
+			}
 			// The leaves alone, before black and before white: what the white adds comes through holes.
-			eye.setLayers(plan.leaves);
-			const before = await shoot(FRAMES.change, false);
+			const alone = await shootAll(plan.leaves);
 			scene.setBackground('#ffffff');
-			const behind = await shoot(FRAMES.change, false);
+			const leafPictures = { ...alone, white: await shoot(FRAMES.change, false) };
 			scene.setBackground('#000000');
-			countLeaves(plan, pose, before, behind, numbers, leaves);
+			surveySolids(survey, pose, earlier, pictures, leafPictures);
+			surveyLeaves(survey, pose, earlier, leafPictures, leaves);
 		}
 		const everyCrossed: number[] = [];
 		const everyCovered: number[] = [];
@@ -291,6 +322,11 @@ export default defineSketch(async (context) => {
 			everyCovered.push(...covered);
 		}
 		if (everyCrossed.length > 0) traced.cover = coverOf(everyCrossed, everyCovered);
+		const leafArea = [...leaves.values()].reduce((sum, { area }) => sum + area, 0);
+		const leafColor = [0, 1, 2].map(
+			(c) =>
+				[...leaves.values()].reduce((sum, { color }) => sum + (color[c] as number), 0) / leafArea,
+		) as Rgb;
 
 		// The scene gets its own light back, so the page shows it while the tracer works.
 		for (const undo of [...even, ...evens, ...lamps]) undo();
@@ -304,13 +340,14 @@ export default defineSketch(async (context) => {
 		const results: CardLight[] = [];
 		for (const [k, card] of cards.entries()) {
 			page.post('progress', `the tracer follows light to ${card.name}`);
-			const place = [...card.point, ...card.normal];
+			const { middle, normal, across, up } = card.patch;
 			const parts: TracedLight[] = [];
 			for (let done = 0; done < paths; done += CHUNK) {
 				const some = Math.min(CHUNK, paths - done);
 				parts.push(
-					...traceLight(traced, place, {
+					...traceLight(traced, [...middle, ...normal], {
 						paths: some,
+						patches: [...across, ...up],
 						seed: seed + 7919 * (k * 1000 + parts.length),
 					}),
 				);
@@ -340,7 +377,9 @@ export default defineSketch(async (context) => {
 			lamps: lights.lamps.length,
 			found,
 			unknown,
+			hidden,
 			...(leaves.size > 0 && { leafCover: traced.cover }),
+			...(leafArea > 0 && { leafColor }),
 			paths,
 		};
 		page.post('measured', result);
@@ -357,7 +396,7 @@ export default defineSketch(async (context) => {
 
 	/** Stands the spot's cards flat against the surfaces that its rays meet. */
 	function standCards(plan: LightScenePlan, spot: LightSpot, view: Pose) {
-		const mesh = geometry.box({ width: plan.card, height: plan.card, depth: 0.01 });
+		const mesh = geometry.box({ width: plan.card, height: plan.card, depth: CARD_DEPTH });
 		// A smooth surface with no mirror part sends light on by Lambert's law under every light.
 		const material = materials.standard({ color: '#ffffff', roughness: 0, specularIntensity: 0 });
 		return Object.entries(spot.cards).map(([name, [r, u, f]]) => {
@@ -391,22 +430,14 @@ export default defineSketch(async (context) => {
 			});
 			card.setPose(point, turnOf(pose));
 			const half = (plan.card / 2) * READ_SHARE;
-			const face = [0, 1, 2].map((c) => (point[c] as number) + 0.005 * (normal[c] as number));
-			const corners = [
-				[-half, -half],
-				[half, -half],
-				[half, half],
-				[-half, half],
-			].map(
-				([a, b]) =>
-					[0, 1, 2].map(
-						(c) =>
-							(face[c] as number) +
-							(a as number) * (pose.right[c] as number) +
-							(b as number) * (pose.up[c] as number),
-					) as Rgb,
-			);
-			return { name, mesh: card as Mesh, point, normal, corners };
+			const [across, up] = [pose.right, pose.up].map((axis) => axis.map((v) => v * half)) as [
+				Rgb,
+				Rgb,
+			];
+			// The front of the card, which the engine lights and the eye sees.
+			const middle = point.map((v, c) => v + (CARD_DEPTH / 2) * (normal[c] as number)) as Rgb;
+			const patch: Patch = { middle, normal, across, up };
+			return { name, patch, point, normal };
 		});
 	}
 
@@ -426,7 +457,7 @@ export default defineSketch(async (context) => {
 			const eye = [0, 1, 2].map((c) => (center[c] as number) - 4 * (way[c] as number)) as Rgb;
 			const pose = poseOf(eye, center, 34);
 			look(pose, 34, BALL_LAYER);
-			const picture = await shoot(k === 0 ? FRAMES.light : FRAMES.change, false);
+			const picture = await shoot(k === 0 ? FRAMES.light : FRAMES.change, false, LIGHT_EXPOSURES);
 			const { width, height, rgb } = picture;
 			for (let y = 0; y < height; y++)
 				for (let x = 0; x < width; x++) {
@@ -444,113 +475,6 @@ export default defineSketch(async (context) => {
 		return fitSky(normals, light);
 	}
 
-	/** The rays of a picture's pixels, and what each meets on `layers`. */
-	function pixelHits(pose: Pose, width: number, height: number, layers: number, reach: number) {
-		const rays = new Float32Array(width * height * 6);
-		for (let y = 0; y < height; y++)
-			for (let x = 0; x < width; x++)
-				rays.set([...pose.eye, ...pixelDirection(pose, x, y, width, height)], (y * width + x) * 6);
-		const hits = newHits(width * height);
-		scene.raycastBatchFaces(
-			rays,
-			{ layers: layers >>> 0, maxDistance: reach },
-			hits,
-			new Uint8Array(width * height),
-		);
-		return { rays, hits };
-	}
-
-	/** Puts the color and the glow of each pixel's surface into the store. */
-	function survey(
-		plan: LightScenePlan,
-		pose: Pose,
-		{ lit, around, glow }: Record<'lit' | 'around' | 'glow', LinearPicture>,
-		traced: EngineLightScene,
-		numbers: ObjectNumbers,
-		store: SurfaceStore,
-	): void {
-		const { width, height } = lit;
-		const { rays, hits } = pixelHits(pose, width, height, plan.solid | plan.leaves, plan.reach);
-		for (let y = 1; y < height - 1; y++)
-			for (let x = 1; x < width - 1; x++) {
-				const i = y * width + x;
-				const object = hits.objects[i];
-				if (!object || onEdge(hits, i, width)) continue;
-				const number = numbers.of(object, hits.parts[i] as number);
-				const nDotV = -[0, 1, 2].reduce(
-					(sum, c) => sum + (rays[i * 6 + 3 + c] as number) * (hits.normals[i * 3 + c] as number),
-					0,
-				);
-				const gloss = traced.glossOf(number, object, hits.parts[i] as number);
-				const of = (from: LinearPicture, c: number) => from.rgb[i * 3 + c] as number;
-				const own = [0, 1, 2].map((c) => of(glow, c)) as Rgb;
-				// The surround lights the diffuse part as the even light does, so what it adds is the mirror's.
-				const { mirror, grazing } = mirrorOf(
-					own.map((_, c) => of(around, c) - of(lit, c)) as Rgb,
-					gloss,
-					nDotV,
-				);
-				const taken = mirrorShare(gloss.specular, grazing, gloss.roughness, nDotV);
-				const color = own.map((light, c) =>
-					Math.min(1, Math.max(0, of(lit, c) - light) / Math.max(1 - (taken[c] as number), 0.05)),
-				) as Rgb;
-				store.add(number, hits.points, hits.normals, i * 3, { color, glow: own, mirror, grazing });
-			}
-	}
-
-	/** Counts, for each kind of leaf card, the cards behind a pixel and the share of it that shows leaves. */
-	function countLeaves(
-		plan: LightScenePlan,
-		pose: Pose,
-		before: LinearPicture,
-		behind: LinearPicture,
-		numbers: ObjectNumbers,
-		leaves: Map<number, { crossed: number[]; covered: number[] }>,
-	): void {
-		const { width, height } = before;
-		const { rays, hits } = pixelHits(pose, width, height, plan.leaves, plan.reach);
-		const first = Int32Array.from(hits.objects, (object, i) =>
-			object ? numbers.of(object, hits.parts[i] as number) : -1,
-		);
-		const crossed = new Int32Array(width * height);
-		let on = [...first.keys()].filter((i) => (first[i] as number) >= 0);
-		const at = hits.points.slice();
-		for (let card = 0; card < 64 && on.length > 0; card++) {
-			const further = new Float32Array(on.length * 6);
-			for (const [k, i] of on.entries()) {
-				crossed[i] = (crossed[i] as number) + 1;
-				for (let c = 0; c < 3; c++) {
-					const way = rays[i * 6 + 3 + c] as number;
-					further[k * 6 + c] = (at[i * 3 + c] as number) + way * 2e-3;
-					further[k * 6 + 3 + c] = way;
-				}
-			}
-			const met = newHits(on.length);
-			const options = { layers: plan.leaves >>> 0, maxDistance: plan.reach };
-			scene.raycastBatchFaces(further, options, met, new Uint8Array(on.length));
-			const next: number[] = [];
-			for (const [k, i] of on.entries()) {
-				if ((met.distances[k] as number) < 0) continue;
-				for (let c = 0; c < 3; c++) at[i * 3 + c] = met.points[k * 3 + c] as number;
-				next.push(i);
-			}
-			on = next;
-		}
-		for (const [i, number] of first.entries()) {
-			if (number < 0) continue;
-			let seen = leaves.get(number);
-			if (!seen) {
-				seen = { crossed: [], covered: [] };
-				leaves.set(number, seen);
-			}
-			seen.crossed.push(crossed[i] as number);
-			let through = 0;
-			for (let c = 0; c < 3; c++)
-				through += ((behind.rgb[i * 3 + c] as number) - (before.rgb[i * 3 + c] as number)) / 3;
-			seen.covered.push(1 - Math.min(Math.max(through, 0), 1));
-		}
-	}
-
 	/** Traces the light to each pixel of a small picture of the view, beside the engine's own. */
 	async function drawPicture(
 		traced: EngineLightScene,
@@ -564,7 +488,7 @@ export default defineSketch(async (context) => {
 	): Promise<LightPicture> {
 		const width = Math.floor(engine.width / scale);
 		const height = Math.floor(engine.height / scale);
-		const { hits } = pixelHits(view, width, height, plan.solid, plan.reach);
+		const { hits } = pixelHits(scene, view, width, height, plan.solid, plan.reach);
 		const mean = (from: LinearPicture, x: number, y: number, c: number) => {
 			let sum = 0;
 			for (let v = 0; v < scale; v++)
@@ -647,65 +571,23 @@ function turnOf({ right, up, forward }: Pose): [number, number, number, number] 
 	return [x / length, y / length, z / length, w / length];
 }
 
-/** True where a pixel's neighbors show another surface, so its color mixes the two. */
-function onEdge(hits: SceneHits, i: number, width: number): boolean {
-	for (const by of [-1, 1, -width, width]) {
-		if (hits.objects[i + by] !== hits.objects[i] || hits.parts[i + by] !== hits.parts[i])
-			return true;
-		let same = 0;
-		for (let c = 0; c < 3; c++)
-			same += (hits.normals[(i + by) * 3 + c] as number) * (hits.normals[i * 3 + c] as number);
-		if (same < 0.9) return true;
-	}
-	return false;
-}
-
-/** The mean light of the pixels inside a card's corners. */
-function readCard(from: LinearPicture, view: Pose, corners: readonly Rgb[], name: string): Rgb {
-	const { width, height, rgb } = from;
-	const shape = corners.map((corner) => pixelOf(view, corner, width, height));
-	const sum: Rgb = [0, 0, 0];
-	let count = 0;
-	if (shape.every((pixel) => pixel !== undefined))
-		for (let y = 0; y < height; y++)
-			for (let x = 0; x < width; x++) {
-				if (!inside(shape as [number, number][], x + 0.5, y + 0.5)) continue;
-				count++;
-				for (let c = 0; c < 3; c++)
-					sum[c] = (sum[c] as number) + (rgb[(y * width + x) * 3 + c] as number);
-			}
-	if (count < 6)
-		throw new Error(
-			`The card ${name} covers ${count} pixels of the view, too few to read. Bring it nearer or draw a larger picture.`,
-		);
-	return sum.map((v) => v / count) as Rgb;
-}
-
-/** True for a point inside a convex shape, whichever way its corners run. */
-function inside(shape: readonly [number, number][], x: number, y: number): boolean {
-	let sides = 0;
-	for (const [k, [ax, ay]] of shape.entries()) {
-		const [bx, by] = shape[(k + 1) % shape.length] as [number, number];
-		sides += Math.sign((bx - ax) * (y - ay) - (by - ay) * (x - ax));
-	}
-	return Math.abs(sides) === shape.length;
-}
-
 /** Joins the traces of one point's chunks into one, each by its share of the paths. */
 function joinTraces(
 	traces: readonly TracedLight[],
 	paths: number,
-): Pick<CardLight, 'reference' | 'error' | 'parts' | 'cut'> {
+): Pick<CardLight, 'reference' | 'error' | 'guessed' | 'parts' | 'cut'> {
 	const parts = new Array<number>(traces[0]?.parts.length ?? 0).fill(0);
 	const reference: Rgb = [0, 0, 0];
 	let square = 0;
+	let guessed = 0;
 	let cut = 0;
 	for (const [k, trace] of traces.entries()) {
 		const share = Math.min(CHUNK, paths - k * CHUNK) / paths;
 		for (let i = 0; i < parts.length; i++) parts[i]! += trace.parts[i]! * share;
 		for (let c = 0; c < 3; c++) reference[c]! += trace.total[c]! * share;
 		square += (trace.error * share) ** 2;
+		guessed += trace.guessed * share;
 		cut += trace.cut;
 	}
-	return { reference, error: Math.sqrt(square), parts, cut };
+	return { reference, error: Math.sqrt(square), guessed, parts, cut };
 }

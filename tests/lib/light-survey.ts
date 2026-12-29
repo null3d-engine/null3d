@@ -119,10 +119,89 @@ export function pixelOf(
 	return [((across + 1) / 2) * width, ((1 - above) / 2) * height];
 }
 
+/** True for a point that a picture of `pose` holds within its edges, whatever stands before it. */
+export function holds(
+	pose: Pose,
+	point: readonly [number, number, number],
+	width: number,
+	height: number,
+): boolean {
+	const pixel = pixelOf(pose, point, width, height);
+	return (
+		pixel !== undefined && pixel[0] >= 0 && pixel[0] < width && pixel[1] >= 0 && pixel[1] < height
+	);
+}
+
+/** The least cosine of a view that an area counts by, since a pixel at a flat angle says little. */
+const FLATTEST = 0.05;
+
+/**
+ * The area that a pixel covers on the surface it shows, up to a factor that all pixels of a pose
+ * share. `way` is the pixel's direction, `distance` the way to the surface, and `nDotV` the cosine
+ * between the surface's normal and the way back. Poses of one spread and height share the factor.
+ */
+export function pixelArea(
+	pose: Pose,
+	way: ArrayLike<number>,
+	distance: number,
+	nDotV: number,
+): number {
+	const { forward, spread } = pose;
+	const ahead =
+		(way[0] as number) * forward[0] +
+		(way[1] as number) * forward[1] +
+		(way[2] as number) * forward[2];
+	return (spread ** 2 * ahead ** 3 * distance ** 2) / Math.max(nDotV, FLATTEST);
+}
+
+/** A flat rectangle: its middle, its unit normal and the vectors from its middle to two sides. */
+export interface Patch {
+	middle: Rgb;
+	normal: Rgb;
+	across: Rgb;
+	up: Rgb;
+}
+
+/** The mean light of the patch that a picture shows, each pixel by the area that it covers there. */
+export function readPatch(from: LinearPicture, view: Pose, patch: Patch, name: string): Rgb {
+	const { width, height, rgb } = from;
+	const { middle, normal, across, up } = patch;
+	const to = [0, 1, 2].map((c) => (middle[c] as number) - (view.eye[c] as number)) as Rgb;
+	const dot = (a: Rgb, b: Rgb) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+	const sum: Rgb = [0, 0, 0];
+	let count = 0;
+	let area = 0;
+	for (let y = 0; y < height; y++)
+		for (let x = 0; x < width; x++) {
+			const way = pixelDirection(view, x, y, width, height);
+			const nDotV = -dot(way, normal);
+			const distance = -dot(to, normal) / nDotV;
+			if (!(nDotV > 0) || !(distance > 0)) continue;
+			const off = way.map((v, c) => v * distance - (to[c] as number)) as Rgb;
+			if (Math.abs(dot(off, across)) > dot(across, across) || Math.abs(dot(off, up)) > dot(up, up))
+				continue;
+			const share = pixelArea(view, way, distance, nDotV);
+			count++;
+			area += share;
+			for (let c = 0; c < 3; c++)
+				sum[c] = (sum[c] as number) + share * (rgb[(y * width + x) * 3 + c] as number);
+		}
+	if (count < 6)
+		throw new Error(
+			`The card ${name} covers ${count} pixels of the view, too few to read. Bring it nearer or draw a larger picture.`,
+		);
+	return sum.map((v) => v / area) as Rgb;
+}
+
 /** The side of the store's cells, in meters. */
 const CELL = 0.25;
-/** The ways that a lookup finds a surface: its own cell, the same object, or surfaces that face its way. */
-const RUNGS = 3;
+/**
+ * The ways that a lookup finds a surface: its own cell, the cells around it, the same object, or
+ * surfaces that face its way. The first two hold what the pictures show there, and the others guess.
+ */
+export const RUNGS = ['cell', 'beside', 'object', 'facing'] as const;
+/** The first rung that guesses. */
+const GUESSED = 2;
 
 /** What a picture shows of a surface. */
 export interface Seen {
@@ -135,14 +214,41 @@ export interface Seen {
 	grazing: number;
 }
 interface Mean extends Seen {
-	pixels: number;
+	area: number;
+}
+/** What the store says of a surface: its looks, and true where they are a guess. */
+export interface Found extends Seen {
+	guessed: boolean;
 }
 
-/** The mean colors and glows of the scene's surfaces, by place, by object and by the way they face. */
+const nothing = (): Mean => ({
+	color: [0, 0, 0],
+	glow: [0, 0, 0],
+	mirror: [0, 0, 0],
+	grazing: 0,
+	area: 0,
+});
+
+/** Joins what a picture shows of an area into a mean over all areas so far. */
+function join(mean: Mean, seen: Readonly<Seen>, area: number): void {
+	mean.area += area;
+	const share = area / mean.area;
+	for (const what of ['color', 'glow', 'mirror'] as const)
+		for (let c = 0; c < 3; c++)
+			mean[what][c] = (mean[what][c] as number) * (1 - share) + (seen[what][c] as number) * share;
+	mean.grazing = mean.grazing * (1 - share) + seen.grazing * share;
+}
+
+/**
+ * The mean colors and glows of the scene's surfaces, by place, by object and by the way they face.
+ * Each mean weighs what it holds by its area, so a near surface counts no more than a far one.
+ */
 export class SurfaceStore {
 	private readonly means = new Map<string, Mean>();
-	/** The lookups that each rung answered: the cell, the object and the facing. */
-	readonly found = new Array<number>(RUNGS).fill(0);
+	/** The means of the cells around a cell that no picture shows, for the lookups that come again. */
+	private readonly beside = new Map<string, Mean | undefined>();
+	/** The lookups that each of `RUNGS` answered. */
+	readonly found = new Array<number>(RUNGS.length).fill(0);
 
 	/** The world axis that a normal leans to most, with its sign. */
 	private static facing(normal: ArrayLike<number>, at: number): number {
@@ -152,55 +258,74 @@ export class SurfaceStore {
 		return axis * 2 + ((normal[at + axis] as number) < 0 ? 1 : 0);
 	}
 
-	private static keys(
-		object: number,
-		points: ArrayLike<number>,
-		normals: ArrayLike<number>,
-		at: number,
-	): [string, string, string] {
-		const facing = SurfaceStore.facing(normals, at);
-		const cell = [0, 1, 2].map((k) => Math.floor((points[at + k] as number) / CELL)).join(',');
-		return [`${object}|${facing}|${cell}`, `${object}|${facing}`, `${facing}`];
+	private static cell(points: ArrayLike<number>, at: number): Rgb {
+		return [0, 1, 2].map((k) => Math.floor((points[at + k] as number) / CELL)) as Rgb;
 	}
 
-	/** Adds a pixel of a surface to its means. */
+	/** Adds the area of a surface that a pixel shows to the surface's means. */
 	add(
 		object: number,
 		points: ArrayLike<number>,
 		normals: ArrayLike<number>,
 		at: number,
 		seen: Readonly<Seen>,
+		area: number,
 	): void {
-		for (const key of SurfaceStore.keys(object, points, normals, at)) {
+		if (!(area > 0)) return;
+		this.beside.clear();
+		const facing = SurfaceStore.facing(normals, at);
+		const cell = SurfaceStore.cell(points, at).join(',');
+		for (const key of [`${object}|${facing}|${cell}`, `${object}|${facing}`, `${facing}`]) {
 			let mean = this.means.get(key);
 			if (!mean) {
-				mean = { color: [0, 0, 0], glow: [0, 0, 0], mirror: [0, 0, 0], grazing: 0, pixels: 0 };
+				mean = nothing();
 				this.means.set(key, mean);
 			}
-			const share = 1 / ++mean.pixels;
-			for (const what of ['color', 'glow', 'mirror'] as const)
-				for (let c = 0; c < 3; c++)
-					mean[what][c] =
-						(mean[what][c] as number) * (1 - share) + (seen[what][c] as number) * share;
-			mean.grazing = mean.grazing * (1 - share) + seen.grazing * share;
+			join(mean, seen, area);
 		}
+	}
+
+	/** The mean of the cells around a cell that hold the same side of the same object. */
+	private around(side: string, [x, y, z]: Rgb): Mean | undefined {
+		const key = `${side}|${x},${y},${z}`;
+		if (this.beside.has(key)) return this.beside.get(key);
+		const all = nothing();
+		for (let i = -1; i <= 1; i++)
+			for (let j = -1; j <= 1; j++)
+				for (let k = -1; k <= 1; k++) {
+					const mean = this.means.get(`${side}|${x + i},${y + j},${z + k}`);
+					if (mean) join(all, mean, mean.area);
+				}
+		const found = all.area > 0 ? all : undefined;
+		this.beside.set(key, found);
+		return found;
 	}
 
 	/**
 	 * The color and glow of a surface, from the closest rung that has any, or undefined from none.
-	 * Surfaces that only face the same way say nothing of a glow, so the last rung gives none.
+	 * A window glows in its own place and not over its whole house, so a guess gives no glow.
 	 */
 	look(
 		object: number,
 		points: ArrayLike<number>,
 		normals: ArrayLike<number>,
 		at: number,
-	): Readonly<Seen> | undefined {
-		for (const [rung, key] of SurfaceStore.keys(object, points, normals, at).entries()) {
-			const mean = this.means.get(key);
+	): Readonly<Found> | undefined {
+		const facing = SurfaceStore.facing(normals, at);
+		const side = `${object}|${facing}`;
+		const cell = SurfaceStore.cell(points, at);
+		const means = [
+			() => this.means.get(`${side}|${cell.join(',')}`),
+			() => this.around(side, cell),
+			() => this.means.get(side),
+			() => this.means.get(`${facing}`),
+		];
+		for (const [rung, of] of means.entries()) {
+			const mean = of();
 			if (!mean) continue;
 			this.found[rung] = (this.found[rung] as number) + 1;
-			return rung < RUNGS - 1 ? mean : { ...mean, glow: [0, 0, 0] };
+			const guessed = rung >= GUESSED;
+			return { ...mean, ...(guessed && { glow: [0, 0, 0] }), guessed };
 		}
 		return undefined;
 	}
