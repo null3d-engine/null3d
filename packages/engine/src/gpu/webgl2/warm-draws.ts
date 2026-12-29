@@ -90,8 +90,11 @@ const LOOK_MS = 4;
 const COMPILE_LOOKS = 4;
 /** The least time that the hidden draws get between two pauses, in ms. */
 const PAUSE_GAP_MS = 100;
-/** How long a refused pause holds the hidden draws back, in ms, unless the engine asks again. */
-const REFUSED_PAUSE_MS = 100;
+/**
+ * How long a refused pause holds the hidden draws back, in ms, unless the engine asks again. It
+ * outlasts the gap between two frames of a slow start, so the next frame can still get its pause.
+ */
+const REFUSED_PAUSE_MS = 500;
 
 /**
  * Draws one hidden pixel with each program of the last start's list and of the pipelines that the

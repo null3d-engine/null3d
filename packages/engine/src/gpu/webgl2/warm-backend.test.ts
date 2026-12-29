@@ -315,7 +315,7 @@ describe('the hidden draws of the WebGL2 backend', () => {
 		state.signaled = true;
 		await looks();
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(1);
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		await new Promise((resolve) => setTimeout(resolve, 500));
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(2);
 	});
 
