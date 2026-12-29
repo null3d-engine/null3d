@@ -253,7 +253,12 @@ A shadow map holds one depth for each texel. So a low thing inside the wide edge
 
 The `softShadowSamples` quality setting gives the number of samples that blend each edge: 0 on Low, 16 on Medium, 24 on High and 32 on Ultra. At 0, the light uses the fixed filter. More samples keep more detail in wide edges and cost more GPU time.
 
-Each lit pixel first searches the shadow map for the casters around it. On WebGPU, a small map of the highest casters shortens that search where the shadow map's texels are fine: under low casters, a pixel then reads only the places close to it. A shorter shadow distance gives finer texels, so it makes soft edges cheaper as well as sharper. High, dense casters such as tall trees still cost the most. Where the texels are coarse, and on WebGL2, each pixel searches the full width. The edges look the same either way.
+A lit pixel first searches the shadow map for the casters around it, which takes most of the reads. Many pixels need no search, because their edge can only be the narrowest one. Such a pixel takes four reads:
+
+- **Coarse cascades.** Where the widest edge covers at most 2 texels of a cascade, the pixels of that cascade never search.
+- **Low casters.** On WebGPU, a small map holds the height of the highest casters. A caster widens an edge only past a height that grows with the texels. With `angularSize: 0.0093`, that is 3.7 m of gap for each centimeter of a texel. Under lower casters, a pixel does not search.
+
+On WebGPU, the same map also shortens the searches that remain. So soft edges cost the most near the camera, under tall trees and with a low sun. On Ultra, whose 32 samples keep the most detail, every pixel searches.
 
 The shader code of soft edges downloads the first time a light asks for them. The first frame waits for it when you set `angularSize` as you create the light. When you set it later, the shadows keep hard edges for a moment while the engine builds the materials' shaders in the background. Reflection probes can capture again at that point, so set it with the light in a scene that has them. On WebGL2 without `KHR_parallel_shader_compile`, as in Chrome on some Android phones, the shaders build one before each frame, and the materials in view change first. A scene without an `angularSize` downloads none of it.
 

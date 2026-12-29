@@ -20,12 +20,15 @@
 //! (`SceneSettings::shadow_frame`).
 //!
 //! A search leaves out places only where the texels are fine beside the edge. The far cascades of a
-//! long shadow distance have coarse ones, and the pass would cost more than their searches save. So
-//! [`ShortSearches`] picks the cascades whose receivers search less, and the parts that they read.
-//! The shaders take the same choice from the cascades' uniform block, and no other part draws. A
-//! cascade that drew without its part draws the part in the first frame that wants it.
+//! long shadow distance have coarse ones, whose edges are the narrowest that the texels draw under
+//! all but the highest casters. Where the highest caster around a receiver is that low, the receiver
+//! needs no search at all, and takes four reads (`sun_soft_only_narrow`). So [`ShortSearches`] picks
+//! the cascades whose receivers save enough by either way, and the parts that they read. The shaders
+//! take the same choice from the cascades' uniform block, and no other part draws. A cascade that drew
+//! without its part draws the part in the first frame that wants it.
 //!
-//! Only WebGPU has the pass. WebGL2's search reads every place.
+//! Only WebGPU has the pass. WebGL2's search reads every place, except in the coarse cascades that
+//! need no search on either path.
 
 use null3d_gpu::drawlist::{
     DrawList, NO_TARGET, Op, format, layout as bind_layout, pass_flags, resource_kind, state_flags,
@@ -65,12 +68,20 @@ const WIDE_TEXELS: f32 = 5.0;
 /// The share of a receiver's places, a third, that its search must leave out on open ground to be
 /// worth the pass: 1 over this.
 const WORTH: u32 = 3;
+/// The widest radius of an edge, in texels of a cascade, under which no receiver of the cascade
+/// searches, so none reads a part: `SUN_SOFT_COARSE_TEXELS`.
+const COARSE_TEXELS: f32 = 2.0;
+/// The taps from which on every receiver searches: `SUN_SOFT_WHOLE_TAPS`.
+const WHOLE_TAPS: u32 = 32;
+/// The least gap to a caster, in meters, that must leave an edge at its narrowest for a part to be
+/// worth the pass: about that of a person's shadow. Under such casters, a receiver takes four reads.
+const WORTH_GAP: f32 = 2.0;
 
-/// The cascades whose receivers search less of the shadow map, and the parts that they read, as masks
-/// with one bit for each cascade, the nearest in bit 0.
+/// The cascades whose receivers read the map of the highest casters, and the parts that they read, as
+/// masks with one bit for each cascade, the nearest in bit 0.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ShortSearches {
-    /// The cascades whose receivers leave out places.
+    /// The cascades whose receivers leave out places, or their whole search.
     pub(crate) receivers: u32,
     /// The cascades whose parts those receivers read.
     pub(crate) parts: u32,
@@ -78,8 +89,9 @@ pub(crate) struct ShortSearches {
 
 impl ShortSearches {
     /// Picks the cascades of `cascades` whose receivers leave out enough places on open ground, where
-    /// the highest caster is the ground itself and a search leaves out the most. The reaches are the
-    /// shaders' own (`sun_soft_edge`).
+    /// the highest caster is the ground itself and a search leaves out the most, and those whose
+    /// receivers leave out the whole search under casters of a useful height (`WORTH_GAP`). The
+    /// reaches are the shaders' own (`sun_soft_edge` and `sun_soft_only_narrow`).
     pub(crate) fn of(cascades: &Cascades, settings: &ShadowSettings) -> Self {
         let used = cascades.used();
         let mut short = Self::default();
@@ -92,7 +104,11 @@ impl ShortSearches {
             .min(RADIUS)
             .min(0.5 * taps as f32 * last.texel);
         let (middle, wide) = (taps / 3, taps * 2 / 3);
+        let narrows = taps < WHOLE_TAPS;
         for (k, cascade) in used.iter().enumerate() {
+            if narrows && soft <= COARSE_TEXELS * cascade.texel {
+                continue;
+            }
             let slack = LEAST_TEXELS * cascade.texel;
             let widest = soft.max(slack);
             let mut far = k;
@@ -104,24 +120,41 @@ impl ShortSearches {
             // The middle search lies evenly over its disc, and the widest one along its radius.
             let left_out = left_out(middle, between, slack, cascade.texel, f32::sqrt)
                 + left_out(wide, widest + spare, spare, used[far].texel, |share| share);
-            if left_out * WORTH >= middle + wide {
-                short.receivers |= 1 << k;
-                // A receiver whose wide search leaves the far cascade's box reads its own part.
-                short.parts |= 1 << k | 1 << far;
+            let short_enough = left_out * WORTH >= middle + wide;
+            // The first cascade whose four squares around a receiver hold its whole search. It tells
+            // of the high casters past the squares of a finer one.
+            let held =
+                |other: &usize| soft + slack <= (0.5 * BLOCK as f32 - 2.0) * used[*other].texel;
+            let holds = (k..used.len()).find(held).filter(|_| narrows);
+            let narrow = holds.is_some() && slack >= slope * WORTH_GAP;
+            if !(short_enough || narrow) {
+                continue;
+            }
+            short.receivers |= 1 << k;
+            // A receiver whose wide search leaves the far cascade's box reads its own part.
+            short.parts |= 1 << k | 1 << holds.unwrap_or(k);
+            if !cannot_shorten(widest + spare, spare, used[far].texel) {
+                short.parts |= 1 << far;
             }
         }
         short
     }
 }
 
+/// True for a search of `reach` meters in a cascade of `texel` meters that reads every place whatever
+/// the highest caster, so it asks for no part (`sun_soft_limit`).
+fn cannot_shorten(reach: f32, slack: f32, texel: f32) -> bool {
+    slack + 2.0 * texel >= reach || reach + 2.0 * texel > 0.5 * BLOCK as f32 * texel
+}
+
 /// The places, out of `taps` on a disc of `reach` meters, that a search on open ground leaves out in
 /// a cascade of `texel` meters (`sun_soft_limit`). `spread` gives a place's distance from the middle
 /// as a share of the reach.
 fn left_out(taps: u32, reach: f32, slack: f32, texel: f32, spread: impl Fn(f32) -> f32) -> u32 {
-    let limit = slack + 2.0 * texel;
-    if limit >= reach || reach + 2.0 * texel > 0.5 * BLOCK as f32 * texel {
+    if cannot_shorten(reach, slack, texel) {
         return 0;
     }
+    let limit = slack + 2.0 * texel;
     let places = 0..taps;
     places
         .filter(|&k| reach * spread((k as f32 + 0.5) / taps as f32) > limit)
@@ -335,10 +368,19 @@ mod tests {
     };
 
     /// The choice for cascades of `texels` meters a texel, under a light as wide as the sun with
-    /// High's taps.
-    fn picked(texels: &[f32]) -> ShortSearches {
+    /// High's taps, as the masks of the receivers and of the parts.
+    fn picked(texels: &[f32]) -> (u32, u32) {
+        masks(texels, 24)
+    }
+
+    fn masks(texels: &[f32], soft_taps: u32) -> (u32, u32) {
         let (cascades, settings) = soft(texels);
-        ShortSearches::of(&cascades, &settings)
+        let settings = ShadowSettings {
+            soft_taps,
+            ..settings
+        };
+        let short = ShortSearches::of(&cascades, &settings);
+        (short.receivers, short.parts)
     }
 
     fn soft(texels: &[f32]) -> (Cascades, ShadowSettings) {
@@ -361,34 +403,49 @@ mod tests {
     fn the_uniform_block_holds_the_choice_beside_the_count() {
         let (cascades, settings) = soft(&[0.02, 0.095, 0.4]);
         let uniform = ShadowUniform::new(&cascades, &settings, CascadeDepth::default());
-        assert_eq!(uniform.forward[3], 3.0 + 1.0 / 16.0);
+        assert_eq!(uniform.forward[3], 3.0 + 3.0 / 16.0);
     }
 
     #[test]
     fn fine_texels_search_less() {
-        let all = ShortSearches {
-            receivers: 0b11,
-            parts: 0b11,
-        };
-        assert_eq!(picked(&[0.01, 0.049]), all);
+        assert_eq!(picked(&[0.01, 0.049]), (0b11, 0b11));
+        assert_eq!(masks(&[0.01, 0.049], 32), (0b11, 0b11));
     }
 
-    /// The widest search reads the last cascade there, whose texels leave out no place, and the
-    /// middle one of the first cascade leaves out too few to pay for a pass.
+    /// The first three cascades of a long shadow distance draw the narrowest edge under casters up to
+    /// 8, 17 and 33 m, so their receivers ask for the highest one. No edge of the last cascade passes 2
+    /// of its texels, so its receivers never search, and its part would take a pass of its own.
     #[test]
-    fn the_cascades_of_a_long_shadow_distance_search_every_place() {
-        assert_eq!(
-            picked(&[0.022, 0.047, 0.09, 0.245]),
-            ShortSearches::default()
-        );
+    fn a_long_shadow_distance_asks_for_casters_that_widen_an_edge() {
+        assert_eq!(picked(&[0.022, 0.047, 0.09, 0.245]), (0b0111, 0b0111));
+    }
+
+    /// With the most taps every receiver searches. The widest search reads the last cascade there,
+    /// whose texels leave out no place, and the middle one of the first cascade leaves out too few to
+    /// pay for a pass.
+    #[test]
+    fn the_most_taps_search_every_place_of_a_long_shadow_distance() {
+        assert_eq!(masks(&[0.022, 0.047, 0.09, 0.245], 32), (0, 0));
     }
 
     #[test]
     fn a_receiver_s_wide_search_wants_the_part_of_the_cascade_that_it_reads() {
-        // The third cascade's own searches leave out too few places for a part, and no receiver
-        // reads it, as the second is coarse enough for the widest search.
-        let short = picked(&[0.02, 0.095, 0.4]);
-        assert_eq!((short.receivers, short.parts), (0b001, 0b011));
+        // The squares of the first cascade are too small to hold a whole search, and those of the
+        // second hold it for both.
+        assert_eq!(picked(&[0.02, 0.095, 0.4]), (0b011, 0b011));
+        // The coarse second cascade needs no search here, and still tells the first one's receivers
+        // of high casters.
+        assert_eq!(picked(&[0.02, 0.3]), (0b01, 0b11));
+        // Without the short cut for narrow edges, the second cascade's own searches leave out too few
+        // places for a part, but the first one's receivers read it.
+        assert_eq!(masks(&[0.02, 0.095, 0.4], 32), (0b001, 0b011));
+    }
+
+    /// An edge passes its least width under a caster of 1.3 m in texels of 3.5 mm, so most receivers
+    /// of the first cascade would still search, and that search leaves out too few places.
+    #[test]
+    fn texels_too_fine_for_a_narrow_edge_ask_for_no_part() {
+        assert_eq!(picked(&[0.0035, 0.1]), (0b10, 0b10));
     }
 
     #[test]
@@ -412,6 +469,8 @@ mod tests {
             ("LEAST_TEXELS", LEAST_TEXELS),
             ("WIDE_TEXELS", WIDE_TEXELS),
             ("BLOCK", BLOCK as f32),
+            ("COARSE_TEXELS", COARSE_TEXELS),
+            ("WHOLE_TAPS", WHOLE_TAPS as f32),
         ] {
             let line = format!("const SUN_SOFT_{name}: f32 = {value:?};");
             assert!(shaders.contains(&line), "{line}");
@@ -421,6 +480,11 @@ mod tests {
             "u32(soft.y) * 2u / 3u, 1.0)",
             // The mask that the cascades' uniform block holds in sixteenths beside their count.
             "(u32(shadows.cascades.forward.w * 16.0) >> cascade) & 1u",
+            // What the squares around a receiver hold.
+            "let held = (0.5 * SUN_SOFT_BLOCK - 2.0) * texel;",
+            "if soft.z + least <= held {",
+            "soft.z + least > (0.5 * SUN_SOFT_BLOCK - 2.0) * shadows.cascades.texels[k]",
+            "if soft.y >= SUN_SOFT_WHOLE_TAPS",
         ] {
             assert!(shaders.contains(text), "{text}");
         }
