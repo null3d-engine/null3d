@@ -670,6 +670,14 @@ export class Texture {
 		return this.textures.layerOf(this);
 	}
 
+	/**
+	 * @internal The layers that a map picks from: a pass that keeps two states gives a map the state
+	 * that its last run wrote, so that state's layers alone count.
+	 */
+	get mapLayers(): number {
+		return this.pass?.history ? this.pass.arrayLayers : this.depth;
+	}
+
 	/** @internal Gives the texture storage of its own, for a shader that names its layer. */
 	readAsArray(call: string): void {
 		this.textures.readsAsArray(this, call);

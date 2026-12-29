@@ -6,6 +6,9 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { QualityPreset } from '@null3d/engine';
+import type { RenderPass } from '../../../packages/engine/src/scene/render';
+import { textureSlots } from '../../../packages/engine/src/scene/resources';
+import { Texture, type Textures } from '../../../packages/engine/src/scene/textures';
 import { fallPlace, fallTime } from '../../../packages/water/src/fall';
 import {
 	billowField,
@@ -26,6 +29,13 @@ import {
 	wallData,
 } from './clouds';
 import { CLOUD_TOP, FALL, LIPS, rimRadius, streamSlope, streamZ, WATER } from './land';
+
+/** A texture of the engine with `depth` layers, of a pass where one is given. */
+function texture(depth: number, pass?: Pick<RenderPass, 'history' | 'arrayLayers'>): Texture {
+	const none = undefined as unknown as Textures;
+	const of = pass as RenderPass | undefined;
+	return new Texture(1, 0, 0, depth, 'rgba8unorm', 'linear', 0, none, false, of);
+}
 
 /** A small map, quick to build, with the same domes as the real ones. */
 const SIZE = 64;
@@ -380,12 +390,16 @@ describe('the open sea that a pass keeps at High', () => {
 			},
 			geometry: { sphere: () => ({}), circle: () => ({}) },
 			textures: {
-				fromData: () => ({ update() {} }),
-				fromPass: (pass: object) => ({ pass }),
+				fromData: () => Object.assign(texture(1), { update() {} }),
+				fromPass: (pass: { history?: boolean; layers?: number }) => {
+					const { history = false, layers = 1 } = pass;
+					const made = texture(layers * (history ? 2 : 1), { history, arrayLayers: layers });
+					return Object.assign(made, { from: pass });
+				},
 			},
 			render: {
-				addPass({ textures }: { textures: unknown }) {
-					const pass = { live: true, values: [] as readonly number[], textures };
+				addPass({ textures, history }: { textures: unknown; history?: boolean }) {
+					const pass = { live: true, values: [] as readonly number[], textures, history };
 					passes.push(pass);
 					return pass;
 				},
@@ -403,12 +417,18 @@ describe('the open sea that a pass keeps at High', () => {
 			time: { now: 5 },
 			materials: {
 				shader(settings: {
+					wgsl: string;
 					uniforms: object;
-					textures?: { billows?: unknown; walls?: unknown; keptSea?: { pass?: unknown } };
+					textures?: { billows?: unknown; walls?: unknown; keptSea?: { from?: unknown } };
 				}) {
+					// The engine's own check of the textures against what the WGSL declares.
+					const declared = [...settings.wgsl.matchAll(/^var (\w+): (texture_2d\w*)<f32>;/gm)].map(
+						([, name = '', type]) => ({ name, array: type === 'texture_2d_array' }),
+					);
+					textureSlots(declared, settings.textures ?? {}, 'materials.shader');
 					const made = {
 						uniforms: { ...settings.uniforms } as Record<string, unknown>,
-						keptSea: settings.textures?.keptSea?.pass,
+						keptSea: settings.textures?.keptSea?.from,
 						maps: [settings.textures?.billows, settings.textures?.walls],
 						live: true,
 						setUniform(name: string, value: unknown) {

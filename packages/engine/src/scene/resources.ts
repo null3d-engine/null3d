@@ -4617,9 +4617,9 @@ function writeUniforms(
  * The texture of each slot that a custom material's or effect's WGSL declares, from its `textures`
  * option, with none where the option gives none. A slot that the WGSL declares as
  * `texture_2d_array<f32>` takes a texture of one or more layers, whose layers the WGSL picks; a
- * slot that it declares as `texture_2d<f32>` takes a texture of one layer. Throws E1216 for a name
- * that the WGSL does not declare, and for a value that is not a texture of the layers that the
- * slot takes.
+ * slot that it declares as `texture_2d<f32>` takes a texture of one layer, or a pass's texture whose
+ * two states have one layer each, and samples the state of the last run. Throws E1216 for a name that
+ * the WGSL does not declare, and for a value that is not a texture of the layers that the slot takes.
  */
 export function textureSlots(
 	declared: readonly { readonly name: string; readonly array?: boolean }[],
@@ -4646,10 +4646,10 @@ export function textureSlots(
 					? `${call}() got ${String(value)} for the texture array ${name}; it takes a texture of several layers, from textures or assets.`
 					: `${call}() got ${String(value)} for the texture ${name}; it takes a texture of one layer, from textures or assets.`,
 			);
-		if (!array && value.depth !== 1)
+		if (!array && value.mapLayers !== 1)
 			throw new EngineError(
 				'E1216',
-				`${call}() got a texture of ${value.depth} layers for the texture ${name}; a texture declared \`var ${name}: texture_2d<f32>;\` takes one layer. Declare \`var ${name}: texture_2d_array<f32>;\`, and pick the layer in the shader.`,
+				`${call}() got a texture of ${value.mapLayers} layers for the texture ${name}; a texture declared \`var ${name}: texture_2d<f32>;\` takes one layer. Declare \`var ${name}: texture_2d_array<f32>;\`, and pick the layer in the shader.`,
 			);
 		if (array && value.depth === 1) value.readAsArray(call);
 		slots[slot] = value;
