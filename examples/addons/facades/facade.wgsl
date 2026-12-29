@@ -239,7 +239,8 @@ fn surface(input: SurfaceInput) -> Surface {
     // so it keeps the floors: bands of light with dark walls between them, each floor lit more or
     // less than the next. The bands hold the same light as the average.
     let floors = in_y / max(material.glassY1 - material.glassY0, 0.05)
-        * (0.35 + 1.3 * random2(vec2f(id.y * 3.7 + seed * 51.0, floor(id.x / 9.0))));
+        * mix(0.35 + 1.3 * random2(vec2f(id.y * 3.7 + seed * 51.0, floor(id.x / 9.0))), 1.0,
+            smoothstep(1.5, 5.0, spread.x));
     let average = vec3f(0.95, 0.72, 0.46) * material.litShare * wall.a * mix(floors, 1.0, faded.y);
     emissive = mix(emissive, average * on * material.roomLight * 0.35, far);
 
@@ -268,12 +269,12 @@ fn surface(input: SurfaceInput) -> Surface {
         s.roughness = roughness;
         s.metalness = metalness;
         // The name band glows in the shop's colour over a warm window, where frames split the glass
-        // and the goods stand as darker shapes. The goods fade out before they are smaller than a
-        // pixel.
+        // and the goods stand as darker shapes. Goods smaller than a pixel give way to their mean.
         let band = step(0.74, shop_f.y);
         let frame_bar = step(0.06, fract(shop_f.x * 4.0 + 0.03));
         let goods = random2(floor(vec2f(along * 2.6, input.worldPosition.y * 1.9)) + shop_pick * 37.0);
-        let shelves = mix(0.35 + 0.9 * goods, 0.8, faded.x) * mix(frame_bar, 0.94, faded.x);
+        let small = smoothstep(0.35, 0.8, spread.x * max(material.cellWidth, 0.01) * 2.6);
+        let shelves = mix(0.35 + 0.9 * goods, 0.8, small) * mix(frame_bar, 0.94, small);
         let window_light = mix(vec3f(1.0, 0.84, 0.62), hue, 0.45) * shelves * 0.9;
         s.emissive = mix(window_light, hue * 2.6, band) * shop_glass * on;
         return s;

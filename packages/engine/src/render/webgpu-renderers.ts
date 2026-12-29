@@ -8,7 +8,7 @@ import { QueueCompletion } from '../gpu/completion';
 import type { DeviceShaderSet } from '../gpu/device-shaders';
 import { captureWebGPU } from '../gpu/readback';
 import { WebGPUBackend } from '../gpu/webgpu/backend';
-import { EXTENDED_FORMAT } from '../gpu/webgpu/extended-canvas';
+import { canvasSettings } from '../gpu/webgpu/extended-canvas';
 import { deviceFinished } from '../gpu/webgpu/finished';
 import { FirstPass } from '../gpu/webgpu/first-pass';
 import { GpuTimer, setSampleEvery } from '../gpu/webgpu/gpu-timer';
@@ -245,14 +245,10 @@ class WebGPUSceneRenderer implements Renderer {
 		const context = canvas.getContext('webgpu') as GPUCanvasContext | null;
 		if (!context) throw new Error('the canvas has no WebGPU context');
 		this.context = context;
-		const extended = brightest > 1;
-		this.format = extended ? EXTENDED_FORMAT : navigator.gpu.getPreferredCanvasFormat();
-		context.configure({
-			device,
-			format: this.format,
-			alphaMode: transparent ? 'premultiplied' : 'opaque',
-			...(extended && { toneMapping: { mode: 'extended' } }),
-		});
+		const preferred = navigator.gpu.getPreferredCanvasFormat();
+		const settings = canvasSettings(device, preferred, transparent, brightest);
+		this.format = settings.format;
+		context.configure(settings);
 		this.backend = new WebGPUBackend(
 			device,
 			context,

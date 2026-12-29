@@ -34,7 +34,7 @@ import { createShowcaseEffects } from '../../lib/showcase-effects';
 import { enableReflections } from '../../lib/ssr';
 import { createMoods, isMood, type Stage, type StageOptions } from '../../lib/stage';
 import { createCity } from './city';
-import { cityTowers } from './drive';
+import { cityTowers, flightBridges } from './drive';
 import { createAirEffects } from './effects';
 import { createFacades } from './facades';
 import { createHero, DRIVE_KEYS, type View } from './hero';
@@ -42,7 +42,7 @@ import { HALF } from './layout';
 import { createReflection } from './reflection';
 import { createRoamers } from './roamers';
 import { SHOTS } from './route';
-import { bridgeRoofs, planSkyline, sparkingSign } from './skyline';
+import { bridgeRoofs, planSkyline } from './skyline';
 import { createSkywaySound } from './sound';
 import { CAR_LOOK, CARS, createTraffic } from './traffic';
 
@@ -151,7 +151,7 @@ export default defineSketch(async (ctx) => {
 	const { scene, assets, post, quality, page, time } = ctx;
 	const params = new URL(import.meta.url).searchParams;
 	// The parts of the scene that a measurement leaves out, so it can time one cost on its own. A
-	// visitor's address names none of them, and the picture tests draw the whole scene.
+	// visitor's address names none of them.
 	const WITHOUT = new Set((params.get('without') ?? '').split(',').filter(Boolean));
 	page.post('loading', 'Opening the skyway');
 	// The sky, the sun, the fog and the exposure follow the shared stage, which eases between hours
@@ -225,6 +225,7 @@ export default defineSketch(async (ctx) => {
 
 	page.post('loading', 'Raising the towers');
 	const skyline = planSkyline();
+	const bridges = flightBridges(WITHOUT.has('bridges') ? [] : skyline.bridges);
 	const facades = createFacades(ctx, WITHOUT, skyline);
 	// The hero car's own reflection, which the wet road reads under it.
 	const reflection = createReflection(ctx, camera);
@@ -232,7 +233,7 @@ export default defineSketch(async (ctx) => {
 	page.post('loading', 'Streaming the lanes');
 	const traffic = WITHOUT.has('traffic') ? undefined : createTraffic(ctx);
 	// The roaming cars turn, change height and stop at the kerb, among the lanes' straight flow.
-	const roamers = WITHOUT.has('roamers') ? undefined : createRoamers(ctx, CAR_LOOK);
+	const roamers = WITHOUT.has('roamers') ? undefined : createRoamers(ctx, CAR_LOOK, bridges);
 	// The rain fills the air, so it draws on the effect layer.
 	const rain = WITHOUT.has('rain')
 		? undefined
@@ -250,7 +251,7 @@ export default defineSketch(async (ctx) => {
 		{ position: (SHOTS[0] as Shot).position, target: TARGET },
 		TARGET,
 		cityTowers(WITHOUT.has('roofs') ? [] : skyline.upper),
-		WITHOUT.has('bridges') ? [] : skyline.bridges,
+		bridges,
 	);
 	// The rain's splashes on the car's roof and body, and the vapour from its engine nozzles, both
 	// through the particles add-on, made together. The hero group is not scaled, so these sizes are
@@ -276,7 +277,12 @@ export default defineSketch(async (ctx) => {
 		: [undefined, undefined];
 	// A held frame has no buttons, so its address may ask for the driver's seat.
 	if (params.get('view') === 'cockpit') hero.setView('cockpit');
-	const air = await createAirEffects(ctx, hero.nozzles, sparkingSign(skyline.buildings), WITHOUT);
+	const air = await createAirEffects(
+		ctx,
+		hero.nozzles,
+		WITHOUT.has('neon') ? undefined : skyline.sparking,
+		WITHOUT,
+	);
 
 	const fit = (): void => {
 		facades.fit(quality.preset);

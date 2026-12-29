@@ -3,19 +3,24 @@
 // under them, and the signs must stay over the pavements.
 import { expect, test } from 'bun:test';
 import { routePlaces } from '../../lib/route-poses';
-import { cityTowers, type Flight, keepOffBridges } from './drive';
-import { BLOCKS, STREET, skyLanes, streetLine } from './layout';
-import { ROAMING } from './roamers';
-import { SHOTS } from './route';
 import {
-	BRIDGE,
-	type Bridge,
-	bladeSigns,
-	bridgeRoofs,
-	fittings,
-	planSkyline,
-	sparkingSign,
-} from './skyline';
+	CHASE_DISTANCE,
+	CHASE_TILT,
+	type Crossing,
+	cityTowers,
+	createSight,
+	easeChase,
+	type Flight,
+	flightBridges,
+	fly,
+	keepOffBridges,
+	keepOut,
+	settleSight,
+} from './drive';
+import { BLOCKS, STREET, skyLanes, streetLine } from './layout';
+import { makeRoamer, ROAMING, stepRoamer } from './roamers';
+import { SHOTS } from './route';
+import { BRIDGE, type Bridge, bridgeRoofs, fittings, planSkyline } from './skyline';
 
 const plan = planSkyline();
 /** The lines of every street, from the plan's edge to edge. */
@@ -56,7 +61,7 @@ test('no bridge stands within 4 m of the camera, or of the hero car under it', (
 	expect(under.length).toBeGreaterThan(2);
 });
 
-test('no car of a sky lane and no roaming car can meet a bridge', () => {
+test('no car of a sky lane can meet a bridge, and no roaming car as it cruises', () => {
 	for (const bridge of plan.bridges) {
 		const [low, high] = [bridge.y - BRIDGE.height / 2, bridge.y + BRIDGE.height / 2];
 		expect(low - ROAMING.height[1]).toBeGreaterThan(2);
@@ -69,8 +74,8 @@ test('no car of a sky lane and no roaming car can meet a bridge', () => {
 	}
 });
 
-test('the piers of a bridge stand on the pavements', () => {
-	const inner = BRIDGE.length / 2 - BRIDGE.pier;
+test('the lift towers of a bridge stand on the pavements', () => {
+	const inner = BRIDGE.length / 2 - BRIDGE.tower;
 	expect(inner).toBeGreaterThan(STREET / 2);
 });
 
@@ -92,7 +97,7 @@ test('a setback stands inside the tower under it, and higher', () => {
 });
 
 test('a blade sign stays off the road', () => {
-	const signs = bladeSigns(plan.buildings);
+	const { signs } = plan;
 	expect(signs.length).toBeGreaterThan(80);
 	for (const sign of signs) {
 		const at = sign.alongZ ? sign.x : sign.z;
@@ -102,27 +107,117 @@ test('a blade sign stays off the road', () => {
 		expect(gap).toBeGreaterThan(-1.5);
 		expect(sign.y - sign.height / 2).toBeGreaterThan(10);
 	}
-	expect(sparkingSign(plan.buildings)).toBeDefined();
+	expect(signs).toContain(plan.sparking as (typeof signs)[number]);
 });
 
-test('the driven car goes over a bridge or under it, and never through', () => {
-	const bridge = plan.bridges[0] as Bridge;
-	const car = (y: number, climb: number): Flight => ({
+test('no roaming car flies through a bridge as it makes room for the camera', () => {
+	const eyes = routePlaces(SHOTS).filter((_, k) => k % 6 === 0);
+	const bridges = flightBridges(plan.bridges);
+	let seed = 9;
+	const random = () => {
+		seed = (seed * 16807) % 2147483647;
+		return seed / 2147483647;
+	};
+	const roamers = Array.from({ length: 56 }, () => makeRoamer(random));
+	let highest = 0;
+	for (let lap = 0; lap < 4; lap++)
+		for (const [k, { at, x, y, z }] of eyes.entries()) {
+			const dt = Math.min(Math.max(at - (eyes[k - 1]?.at ?? at), 0), 0.1);
+			for (const r of roamers) {
+				const was = r.y;
+				stepRoamer(r, dt, random, [x, y, z], bridges);
+				highest = Math.max(highest, r.y);
+				if (Math.abs(r.y - was) > ROAMING.dodge * dt * 2 + 0.2)
+					throw new Error(`a roamer jumped from ${was} to ${r.y}`);
+				const gap = Math.hypot(r.x - x, r.y - y, r.z - z);
+				if (gap < 5) throw new Error(`a roamer came within ${gap} m of the camera`);
+				for (const bridge of plan.bridges) {
+					const [halfX, halfZ] = reach(bridge) as [number, number];
+					if (
+						Math.abs(r.x - bridge.x) < halfX &&
+						Math.abs(r.z - bridge.z) < halfZ &&
+						Math.abs(r.y + 0.6 - bridge.y) < BRIDGE.height / 2 + 0.6
+					)
+						throw new Error(`a roamer flew through the bridge at ${bridge.x}, ${bridge.z}`);
+				}
+			}
+		}
+	// Some of them do fly as high as the bridges.
+	expect(highest).toBeGreaterThan(130);
+});
+
+/** Flies a car and its chase camera past a bridge for `seconds`, and checks each frame. */
+function pass(startY: number, lift: (at: number) => number, seconds: number) {
+	const bridges = flightBridges(plan.bridges);
+	const bridge = plan.bridges.find((b) => b.alongX && Math.abs(b.z) < 400) as Bridge;
+	// Along the middle of the street, toward the bridge from 90 m away.
+	const car: Flight = {
 		x: bridge.x,
-		y,
-		z: bridge.z,
+		y: startY + bridge.y,
+		z: bridge.z - 90,
 		yaw: 0,
-		speed: 20,
-		climb,
+		speed: 30,
+		climb: 0,
 		turning: 0,
-	});
-	const above = car(bridge.y + 1, -4);
-	expect(keepOffBridges(above, plan.bridges)).toBe(true);
-	expect(above.y).toBeGreaterThan(bridge.y + BRIDGE.height / 2);
-	expect(above.climb).toBe(0);
-	const below = car(bridge.y - 1, -4);
-	keepOffBridges(below, plan.bridges);
-	expect(below.y).toBeLessThan(bridge.y - BRIDGE.height / 2);
-	expect(below.climb).toBe(-4);
-	expect(keepOffBridges(car(bridge.y - 20, 0), plan.bridges)).toBe(false);
+	};
+	const [own, camera]: [Crossing, Crossing] = [
+		{ bridge: -1, way: 1 },
+		{ bridge: -1, way: 1 },
+	];
+	const towers = cityTowers(plan.upper);
+	const sight = createSight(CHASE_DISTANCE);
+	const aim: Flight = { ...car };
+	const eye: Flight = { ...car, y: car.y + 4.4, z: car.z - 13 };
+	const dt = 1 / 60;
+	const most = { car: 0, eye: 0 };
+	let hidden = 0;
+	for (let at = 0; at < seconds; at += dt) {
+		const [carY, eyeY] = [car.y, eye.y];
+		fly(car, { throttle: 0.5, steer: 0, lift: lift(at) }, dt, towers, undefined, bridges, own);
+		settleSight(
+			sight,
+			car.x,
+			car.y,
+			car.z,
+			car.yaw + Math.PI,
+			car.yaw + Math.PI,
+			CHASE_TILT,
+			CHASE_DISTANCE,
+			towers,
+			dt,
+			aim,
+		);
+		keepOffBridges(aim, bridges, camera, own);
+		const k = 1 - Math.exp(-7 * dt);
+		easeChase(eye, aim, k, dt);
+		keepOut(eye, towers);
+		most.car = Math.max(most.car, Math.abs(car.y - carY));
+		most.eye = Math.max(most.eye, Math.abs(eye.y - eyeY));
+		// The car's middle stays out of the hall, and the line from the camera seldom crosses it.
+		const inside = (z: number, y: number) =>
+			Math.abs(z - bridge.z) < BRIDGE.width / 2 && Math.abs(y - bridge.y) < BRIDGE.height / 2;
+		expect(inside(car.z, car.y)).toBe(false);
+		for (let share = 0; share <= 1; share += 0.05)
+			if (inside(eye.z + (car.z - eye.z) * share, eye.y + (car.y - eye.y) * share)) {
+				hidden += dt;
+				break;
+			}
+	}
+	expect(car.z).toBeGreaterThan(bridge.z + 30);
+	return { ...most, hidden };
+}
+
+test('the driven car and its camera pass a bridge on one side, with no jump', () => {
+	// Straight at the hall, a little over and a little under its middle, and a climb behind it.
+	const flights = [
+		pass(0.5, () => 0, 5),
+		pass(-0.5, () => 0, 5),
+		pass(-3, (at) => (at > 3.2 ? 1 : 0), 6),
+		pass(3, (at) => (at > 3.2 ? -1 : 0), 6),
+	];
+	for (const { car, eye, hidden } of flights) {
+		expect(car).toBeLessThan(0.35);
+		expect(eye).toBeLessThan(0.35);
+		expect(hidden).toBeLessThan(0.6);
+	}
 });

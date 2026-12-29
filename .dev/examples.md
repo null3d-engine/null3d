@@ -916,8 +916,25 @@ and a hero car with two screens.
   curtain in some. Where a window covers less than a pixel, the face fades to its average light.
   The grid then never shimmers. The facades example add-on owns this
   (`examples/addons/facades/`), and Skyway uses it ([D-254](decisions/D-254-interior-mapped-facades.md)).
+  A wall seen along its length keeps its floors as bands of light, because each axis of the grid
+  fades alone.
   The wall pages and the window codes are made in code when the scene starts, so the add-on ships
   no image. Street level is a band of lit shop fronts, also from the add-on.
+- **The skyline is a plan of boxes.** `skyline.ts` plans the setbacks of the tall towers, the edges
+  and machines of the roofs, the neon, the blade signs, the covered bridges and the city beyond the
+  streets, and `rooftops.ts` draws each kind as one batch ([D-575](decisions/D-575-skyway-skyline.md)).
+  A bridge hangs between two lift towers, half way between two levels of the lanes. The plan drops
+  a bridge near the camera's route. The driven car, its camera and the roaming cars ease over a
+  bridge or under it on a ramp, and `skyline.test.ts` flies all three. The rain stays out from under
+  the bridges ([D-574](decisions/D-574-rain-under-roofs.md)).
+- **Trails, spray and sparks.** The hero car's two nozzles leave joined strips of light. Its spray
+  and its vapour take the scene's light. The blade sign nearest the route is broken: it flickers,
+  and throws sparks whose three point lights light the wall beside it. `effects.ts` holds the
+  trails and the sparks.
+- **Parts that a measurement leaves out.** `?without=` takes a list of names: `towers`, `outer`,
+  `roofs`, `neon`, `bridges`, `ground`, `lamps`, `beams`, `signs`, `traffic`, `roamers`, `rain`,
+  `lit`, `trails`, `sparks`, `shadows` and `ssr`. `neon` takes the blade signs and the sparks with
+  it. `?view=cockpit` opens a held frame in the seat.
 - **The wet road, the glass and the rain's particles.** The city ground keeps its plan, pavements,
   kerbs and lane paint, and the weather add-on's block adds the water to its surface
   (`examples/addons/weather/`). The scene reflects from the screen, so the ground takes no planar
@@ -930,7 +947,7 @@ and a hero car with two screens.
   clock. Each window waits for the wave to reach it and then rises on a damped spring, which
   overshoots slightly and settles. A held frame therefore always shows the same city.
 - **The lights.** The city holds 162 lamp lights and three searchlights. The traffic moves six
-  point lights to the nearest cars, and the hero car adds an engine light and two nose lamps.
+  point lights to the nearest cars, and the hero car adds an engine light and two nose lamps, and the broken sign's sparks three.
   Its windows, signs and the other cars' lights are emissive surfaces. The engine lists at most 1,024 lights in a frame. The plan's
   1,000 to 4,000 real lights through the fog therefore waits for the many-lights work (M3-F3). The
   volumetric fog is on, so the searchlights draw their shafts through the rain.
@@ -962,9 +979,13 @@ and a hero car with two screens.
   cockpit under a tinted glass canopy, with its screens on the dashboard and a touchscreen console
   that repeats the controls. The other cars have tinted windows
   ([D-277](decisions/D-277-skyway-driving-and-traffic.md)).
-- **No ring of mountains.** The fog's reach is about 240 m, and the ground plane reaches 2.1 km.
-  The view therefore never sees the ground's edge or the plain background. A ring would stand in
-  the fog and add nothing.
+- **No ring of mountains.** The air starts clear, so the opening view reaches the horizon. Four rings
+  of slim towers past the streets carry the city on for 600 m on each side, and the ground plane
+  reaches 2.1 km. A ring of mountains would stand behind them and add nothing.
+- **The sun's shadows start on.** They reach 700 m in three cascades with hard edges, and the towers'
+  walls are pale by day and dark at night.
+- **Light brighter than white.** On an HDR screen the lamps, the neon and the trails shine brighter
+  than white (`hdrDisplay` in `examples/demos.ts`, [D-573](decisions/D-573-light-brighter-than-white.md)).
 - **Post starts on.** Bloom, the vignette and ambient occlusion start on. A night city of neon and
   lit windows reads flat without the glow of its lights. The owner has not reviewed the look yet.
 - **Time of day.** The scene takes its full time of day from the shared stage, as the other
@@ -986,8 +1007,8 @@ and a hero car with two screens.
   third and to a half, and the rain is 1.8 times as heavy. The weather clears when the button turns
   off. It works at any hour, so a storm at dawn is a storm under a dawn sky. A held frame has no
   buttons, so its address takes `?storm` as well as the hour.
-- **The HUD** keeps Camera, Time of day, Atmosphere (Fog, Rain, Storm), Lighting (AO, Environment),
-  Post, Traffic and Quality. The scene's own controls reach the shared router through its `own` and
+- **The HUD** keeps Camera, Time of day, Atmosphere (Fog, Rain, Storm), Lighting (Shadows, AO,
+  Environment), Post, Traffic and Quality. The scene's own controls reach the shared router through its `own` and
   `extra` options. The lens kit owns the vignette and the scene's lens owns the depth of field. The
   Traffic group stands before Quality.
 - **The image test draws Night.** At night the light share is 1 and every scale keeps its night

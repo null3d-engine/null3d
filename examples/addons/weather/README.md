@@ -46,8 +46,8 @@ const rain = createRain(ctx, {
 
 Each roof is a rectangle along the world's x and z axes. Everything below its `top` is dry, down to
 the ground, and rain still falls above it. A roof that stands at another angle needs a few
-rectangles. `follow` picks the four roofs nearest the camera, so a scene can list as many as it
-has. Read `follow`'s place late enough that the camera has moved. The roofs do not move, and the
+rectangles. `follow` takes the four roofs nearest the camera from a table that the start makes, so a
+scene can list as many as it has. Read `follow`'s place late enough that the camera has moved. The roofs do not move, and the
 wet ground and the splashes under a roof stay as the scene sets them.
 
 The splashes and the steam come from `@null3d/particles`, which this add-on wraps in two small

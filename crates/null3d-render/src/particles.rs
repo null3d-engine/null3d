@@ -79,7 +79,8 @@
 use std::collections::TryReserveError;
 
 use null3d_core::handle::Handle;
-use null3d_core::lights::{VisibleLight, kind};
+use null3d_core::lights::{LightTable, VisibleLight, color as light_color, kind};
+use null3d_core::math::invert64;
 use null3d_core::scene::SceneStorage;
 use null3d_core::world::MATRIX_FLOATS;
 use null3d_gpu::caps::OFFSET_ALIGNMENT;
@@ -659,14 +660,34 @@ impl ParticleTable {
             .flat_map(|system| (0..system.lights.len()).map(|k| system.carried(k)))
     }
 
-    /// How far a system's wind field moves a particle of `age` seconds that would be at `at` in the
-    /// world without it: zeros for a system without a field.
-    pub fn blown(&self, id: u32, at: [f64; 3], age: f64) -> [f64; 3] {
-        self.get(id)
-            .filter(|system| system.emitter.configured)
-            .map_or([0.0; 3], |system| {
-                blown(&system.emitter.motion(), at, age).0
-            })
+    /// Moves a system's lights to the particles that carry them, and gives them their colors. A light
+    /// whose object is gone keeps its place, and a row that another light took since keeps its color.
+    pub fn move_lights(&self, id: u32, scene: &mut SceneStorage, lights: &mut LightTable) {
+        let Some(system) = self.get(id).filter(|system| system.emitter.configured) else {
+            return;
+        };
+        let motion = system.emitter.motion();
+        for light in 0..system.lights.len() {
+            let carried = system.carried(light);
+            if lights.object(carried.light) != Ok(carried.object)
+                || scene.set_position64(carried.object, carried.place).is_err()
+            {
+                continue;
+            }
+            // The wind blows in the world's space, and the light's place is in the system's.
+            if motion.wind.strength > 0.0
+                && let Some(world) = scene.next_world_matrix64(carried.object)
+                && let Some(undo) = invert64(&world)
+            {
+                let (moved, _) = blown(&motion, [world[3], world[7], world[11]], carried.age);
+                let place = std::array::from_fn(|k| {
+                    let row = &undo[4 * k..4 * k + 3];
+                    carried.place[k] + row[0] * moved[0] + row[1] * moved[1] + row[2] * moved[2]
+                });
+                let _ = scene.set_position64(carried.object, place);
+            }
+            let _ = lights.set_color(carried.light, light_color::MAIN, carried.color);
+        }
     }
 
     /// The address of a system's sub-emitter matrices, 16 numbers each, or 0 for none.
@@ -1109,6 +1130,8 @@ pub struct Emitter {
     joined: bool,
     /// True when the last frame wrote the particle that reaches a strip to its emitter.
     headed: bool,
+    /// True once a frame has passed the start, whose bursts happen once.
+    opened: bool,
     bursts: Vec<Burst>,
     subs: Vec<Sub>,
     seed: u32,
@@ -1171,6 +1194,7 @@ impl Emitter {
             epoch_end: 0.0,
             joined: false,
             headed: false,
+            opened: false,
             events: Vec::new(),
             event_count: 0,
             ranges: [(0, 0); RANGES],
@@ -1274,6 +1298,7 @@ impl Emitter {
         }
         self.emitted = 0;
         self.headed = false;
+        self.opened = false;
         self.next_birth = f64::INFINITY;
         self.base = 0.0;
         self.shift = 0;
@@ -1417,6 +1442,8 @@ impl Emitter {
             &motion,
             follow.as_ref(),
         );
+        // The first frame draws what happens at the start, also when it passes no time.
+        self.opened = true;
         self.headed = false;
         if self.joined && emitting && rate > 0.0 {
             if to <= end {
@@ -1552,7 +1579,9 @@ impl Emitter {
             } else {
                 0.0
             };
-            if interval > 0.0 && burst.time + first * interval <= after {
+            // A burst at the start belongs to the first span alone, which starts there.
+            let opens = !self.opened && after == 0.0 && burst.time == 0.0;
+            if interval > 0.0 && burst.time + first * interval <= after && !opens {
                 first += 1.0;
             }
             let mut j = first;
@@ -1561,7 +1590,7 @@ impl Emitter {
                 if at > to || at > end {
                     break;
                 }
-                if at > after || (after == 0.0 && at == 0.0) {
+                if at > after || (opens && at == 0.0) {
                     let share = (at - start) / length;
                     for _ in 0..burst.count {
                         self.emit_one(at, share, None, None, records, capacity, motion, follow);
@@ -2525,8 +2554,8 @@ impl HeldLamps {
     /// block holds them: `lamps` are the view's lights, and `center` the sphere's middle relative to
     /// the view's camera. While no more lamps reach the sphere than the block holds, a new one gives
     /// its whole light at once. With more, now or in the frame before, a lamp that takes a place
-    /// fades in over a few frames, and one that leaves fades out first. Area lights stay out: their records hold a shape where these hold
-    /// a decay and a cone.
+    /// fades in over a few frames, and one that leaves fades out first. Area lights stay out: their
+    /// records hold a shape where these hold a decay and a cone.
     fn pick(
         &mut self,
         lamps: &[VisibleLight],
@@ -3359,6 +3388,7 @@ impl ParticleDepthCopy {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use null3d_core::scene::{Command, flags};
 
     #[test]
     fn the_analytic_wind_noise_matches_the_field_addons() {
@@ -4089,21 +4119,85 @@ mod tests {
         (table, id)
     }
 
-    #[test]
-    fn a_wind_field_moves_a_light_as_it_moves_the_particle() {
-        let (mut table, id) = one_light();
-        assert_eq!(table.blown(id, [0.0; 3], 0.9), [0.0; 3], "no field");
+    /// Gives a system a steady field of 5 m/s along x.
+    fn blow(table: &mut ParticleTable, id: u32) {
         let system = table.get_mut(id).unwrap();
         let w = system.emitter.fixed + F_WIND;
         let block = &mut system.emitter.block;
-        // A steady field of 5 m/s along x.
         (block[w + E_WIND_TIME], block[w + E_WIND_STRENGTH]) = (64.0, 1.0);
         block[w + E_WIND_BASE] = 5.0;
         block[w + E_WIND_SWIRL + 1] = 1.0;
         block[w + E_WIND_GUST + 1] = 8.0;
-        let light = table.carried(id).next().unwrap();
-        let moved = table.blown(id, light.place, 0.9);
-        assert!((moved[0] - 4.5).abs() < 0.05, "{moved:?}");
+    }
+
+    #[test]
+    fn a_light_follows_its_particle_through_the_wind_of_a_turned_system() {
+        let (mut table, id) = one_light();
+        let mut scene = SceneStorage::with_capacity(8);
+        let mut lights = LightTable::new();
+        let [parent, child] = [scene.reserve().unwrap(), scene.reserve().unwrap()];
+        // The system is twice the size, turned a quarter about y, and stands at (10, 0, 0).
+        scene.set_position(parent, [10.0, 0.0, 0.0]).unwrap();
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        scene.set_rotation(parent, [0.0, half, 0.0, half]).unwrap();
+        scene.set_scale(parent, [2.0; 3]).unwrap();
+        let make = |object, of| Command::create(object, of, 0, flags::VISIBLE);
+        let commands = [make(parent, Handle::NONE), make(child, parent)];
+        scene.apply_commands(&commands, 0).unwrap();
+        let row = lights.create(child, kind::POINT).unwrap();
+        table.clear_lights(id, 1).unwrap();
+        table.add_light(id, row, child);
+        // Most of a second passes, and nothing else is born.
+        frame(&mut table, id, 0.01, 0.91, 0.0);
+        table.emit_frame(id);
+        let place = |scene: &SceneStorage| {
+            let world = scene.next_world_matrix64(child).unwrap();
+            [world[3], world[7], world[11]]
+        };
+        table.move_lights(id, &mut scene, &mut lights);
+        let still = place(&scene);
+        assert!((still[0] - 10.0).abs() < 1e-6, "{still:?}");
+        blow(&mut table, id);
+        table.move_lights(id, &mut scene, &mut lights);
+        let blown = place(&scene);
+        // The air carries it along the world's x, whichever way the system turns.
+        assert!((blown[0] - still[0] - 4.5).abs() < 0.05, "{blown:?}");
+        assert!((blown[1] - still[1]).abs() < 1e-6, "{blown:?}");
+        assert!((blown[2] - still[2]).abs() < 1e-6, "{blown:?}");
+        let color = lights.color(row, light_color::MAIN).unwrap();
+        assert!(color[0] > 0.0);
+
+        // The sketch destroys the light, and another object's light takes its row.
+        lights.destroy(row).unwrap();
+        let other = lights.create(parent, kind::POINT).unwrap();
+        assert_eq!(other, row);
+        lights
+            .set_color(row, light_color::MAIN, [0.25, 0.5, 0.75])
+            .unwrap();
+        table.move_lights(id, &mut scene, &mut lights);
+        assert_eq!(
+            lights.color(row, light_color::MAIN).unwrap(),
+            [0.25, 0.5, 0.75]
+        );
+    }
+
+    #[test]
+    fn a_repeating_burst_at_the_start_happens_at_the_start_once() {
+        let (mut table, id) = emitter(32, 1, 0);
+        row(&mut table, id, 0, [0.0, 4.0, 1.0, f64::NAN]);
+        table.configure_emitter(id);
+        let emitted = |table: &ParticleTable| table.get(id).unwrap().emitter.emitted;
+        // A first frame that passes no time, then frames of a quarter of a second.
+        frame(&mut table, id, 0.0, 0.0, 0.0);
+        table.emit_frame(id);
+        assert_eq!(emitted(&table), 4);
+        for k in 0..8 {
+            let from = f64::from(k) * 0.25;
+            frame(&mut table, id, from, from + 0.25, 0.0);
+            table.emit_frame(id);
+        }
+        // The bursts at 0, 1 and 2 seconds.
+        assert_eq!(emitted(&table), 12);
     }
 
     #[test]

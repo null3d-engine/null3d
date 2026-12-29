@@ -10,8 +10,9 @@
 // stand instead of sliding along the face, and the turn returns once the way is clear.
 //
 // All of it is plain numbers, apart from the scene, so the unit test drives it frame by frame.
+import { type NearestTable, nearestTable } from '../../addons/weather/roofs';
 import { type Building, cityBuildings, HALF, PITCH } from './layout';
-import { BRIDGE, type Bridge } from './skyline';
+import { BRIDGE, type Bridge, bridgeRoofs } from './skyline';
 
 /** How the car flies: its speeds in meters per second, and how fast they change. */
 export const FLIGHT = {
@@ -153,7 +154,8 @@ export function fly(
 	dt: number,
 	towers: Towers,
 	view?: ChaseView,
-	bridges: readonly Bridge[] = [],
+	bridges?: Bridges,
+	crossing?: Crossing,
 ): void {
 	// The throttle gains speed toward its top, a reverse wish brakes first, and no wish coasts.
 	if (stick.throttle > 0) {
@@ -179,37 +181,98 @@ export function fly(
 	flight.x += Math.sin(flight.yaw) * flight.speed * dt;
 	flight.z += Math.cos(flight.yaw) * flight.speed * dt;
 	flight.y += flight.climb * dt;
-	keepOffBridges(flight, bridges);
+	if (bridges && crossing) keepOffBridges(flight, bridges, crossing);
 	keepOut(flight, towers);
 }
 
+/** How far from a bridge's hall the way over it or under it starts, in meters. */
+const BRIDGE_RAMP = 24;
+/** How far the limit opens past the ramp's start, in meters of height for each meter along. */
+const BRIDGE_OPENS = 0.3;
+
+/** The bridges as the flight reads them, with the table that finds the ones near a place. */
+export interface Bridges {
+	readonly all: readonly Bridge[];
+	readonly near: NearestTable;
+}
+
+/** Makes the flight's bridges from the plan's. */
+export const flightBridges = (all: readonly Bridge[]): Bridges => ({
+	all,
+	near: nearestTable(bridgeRoofs(all)),
+});
+
+/** The bridge that a flight passes now, by its place in the plan, and the side: 1 over it, -1 under. */
+export interface Crossing {
+	bridge: number;
+	way: number;
+}
+
 /**
- * Keeps the car out of the halls of the bridges: a car that flies into one slides over its roof or
- * under its floor, whichever is nearer. The piers stand on the pavements and stop no car. Returns
- * true when a bridge moved the car.
+ * Leads a flight over the hall of the nearest bridge or under it. The height that it must keep from
+ * a hall grows evenly over the last 24 m, so the flight climbs or sinks on a ramp and never jumps.
+ * Farther off, the limit opens on a gentle slope until it holds nothing back, so a flight that has
+ * passed eases off its way too. The flight takes the side where it is as it comes near, or the side
+ * of `lead`, as a car's camera does, and `crossing` keeps it until the flight has passed. The lift
+ * towers stand on the pavements and stop no car.
  */
-export function keepOffBridges(flight: Flight, bridges: readonly Bridge[]): boolean {
-	let moved = false;
-	for (const bridge of bridges) {
-		const [halfX, halfZ] = bridge.alongX
-			? [BRIDGE.length / 2, BRIDGE.width / 2]
-			: [BRIDGE.width / 2, BRIDGE.length / 2];
-		if (Math.abs(flight.x - bridge.x) >= halfX + CLEARANCE) continue;
-		if (Math.abs(flight.z - bridge.z) >= halfZ + CLEARANCE) continue;
-		const above = flight.y - bridge.y;
-		const reach = BRIDGE.height / 2 + CLEARANCE;
-		if (Math.abs(above) >= reach) continue;
-		const way = above < 0 ? -1 : 1;
-		flight.y = bridge.y + way * reach;
-		if (flight.climb * way < 0) flight.climb = 0;
-		moved = true;
+export function keepOffBridges(
+	flight: { x: number; y: number; z: number; climb?: number },
+	bridges: Bridges,
+	crossing: Crossing,
+	lead?: Crossing,
+): void {
+	const start = bridges.near.at(flight.x, flight.z);
+	let index = -1;
+	let out = BRIDGE_RAMP * 3;
+	for (let place = start; place < start + 4; place++) {
+		const near = bridges.near.indexes[place] as number;
+		if (near < 0) break;
+		const bridge = bridges.all[near] as Bridge;
+		const halfX = (bridge.alongX ? BRIDGE.length : BRIDGE.width) / 2 + CLEARANCE;
+		const halfZ = (bridge.alongX ? BRIDGE.width : BRIDGE.length) / 2 + CLEARANCE;
+		const outX = Math.max(Math.abs(flight.x - bridge.x) - halfX, 0);
+		const outZ = Math.max(Math.abs(flight.z - bridge.z) - halfZ, 0);
+		const away = Math.sqrt(outX * outX + outZ * outZ);
+		if (away < out) {
+			out = away;
+			index = near;
+		}
 	}
-	return moved;
+	if (index < 0) {
+		crossing.bridge = -1;
+		return;
+	}
+	const { y } = bridges.all[index] as Bridge;
+	if (crossing.bridge !== index) {
+		crossing.bridge = index;
+		crossing.way = flight.y < y ? -1 : 1;
+		if (lead?.bridge === index) crossing.way = lead.way;
+	}
+	const { way } = crossing;
+	const least =
+		out < BRIDGE_RAMP
+			? (BRIDGE.height / 2 + CLEARANCE) * (1 - out / BRIDGE_RAMP)
+			: BRIDGE_OPENS * (BRIDGE_RAMP - out);
+	if ((flight.y - y) * way >= least) return;
+	flight.y = y + way * least;
+	if (flight.climb !== undefined && flight.climb * way < 0) flight.climb = 0;
 }
 
 /** The chase camera's place behind and above the car, how far ahead of the car it looks and the
  * lift of that look, all in meters. */
 export const CHASE = { behind: 13, above: 4.4, ahead: 22, lift: 1.4 } as const;
+/** The most that the chase camera rises or sinks in a second, in meters: more than the car can. */
+const CHASE_LIFT = 20;
+
+/** Eases the chase camera `eye` toward the place it heads for, by the share `k` in `dt` seconds. */
+export function easeChase(eye: Flight, aim: Flight, k: number, dt: number): void {
+	eye.x += (aim.x - eye.x) * k;
+	eye.z += (aim.z - eye.z) * k;
+	const rise = (aim.y - eye.y) * k;
+	eye.y += Math.min(Math.max(rise, -CHASE_LIFT * dt), CHASE_LIFT * dt);
+}
+
 /** The chase camera's tilt above the car, and its usual distance from it. */
 export const CHASE_TILT = Math.atan2(CHASE.above, CHASE.behind);
 export const CHASE_DISTANCE = Math.hypot(CHASE.behind, CHASE.above);

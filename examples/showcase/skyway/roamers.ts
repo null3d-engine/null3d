@@ -24,6 +24,7 @@ import {
 	loftHull,
 } from '../../addons/traffic-lanes/index';
 import { EFFECT_LAYER } from '../../lib/layers';
+import { type Bridges, type Crossing, keepOffBridges } from './drive';
 import { BLOCKS, streetLine } from './layout';
 
 /** How many roamers each preset flies. */
@@ -103,6 +104,8 @@ export interface Roamer {
 	z: number;
 	yaw: number;
 	roll: number;
+	/** The bridge that it passes now, and on which side. */
+	crossing: Crossing;
 }
 
 /** The street lines, from the south-west edge. */
@@ -171,6 +174,7 @@ export function makeRoamer(random: () => number): Roamer {
 		z: 0,
 		yaw: 0,
 		roll: 0,
+		crossing: { bridge: -1, way: 1 },
 	};
 	place(r);
 	return r;
@@ -189,13 +193,20 @@ function clearHeight(r: Roamer, wanted: number, eye: Vec3Like): number {
 }
 
 /**
- * Flies one roamer one step of `dt` seconds, out of the way of a camera at `eye`. `random` makes its
- * choices.
+ * Flies one roamer one step of `dt` seconds, out of the way of a camera at `eye`, and over or under
+ * the `bridges`. `random` makes its choices.
  */
-export function stepRoamer(r: Roamer, dt: number, random: () => number, eye?: Vec3Like): void {
+export function stepRoamer(
+	r: Roamer,
+	dt: number,
+	random: () => number,
+	eye?: Vec3Like,
+	bridges?: Bridges,
+): void {
 	const wanted = r.mode === 'landing' || r.mode === 'parked' ? ROAMING.ground : r.height;
 	const clear = eye && r.mode !== 'parked' ? clearHeight(r, wanted, eye) : wanted;
 	r.y = toward(r.y, clear, (clear === wanted ? ROAMING.climb : ROAMING.dodge) * dt);
+	if (bridges) keepOffBridges(r, bridges, r.crossing);
 	if (r.mode === 'turn') {
 		// A quarter circle round the turn's middle, from the old way onto the new one.
 		const { radius } = ROAMING;
@@ -356,7 +367,7 @@ export interface RoamerLook {
 }
 
 /** Builds the roamers: the flying car with its own-space coordinates, and the batch of their rows. */
-export function createRoamers(ctx: SketchContext, look: RoamerLook): Roamers {
+export function createRoamers(ctx: SketchContext, look: RoamerLook, bridges?: Bridges): Roamers {
 	const { scene, materials, geometry, quality } = ctx;
 	const { positions, indices } = loftHull([
 		{ sections: FLYING_CAR_BODY, ring: 12, squareness: 2.6, flatTail: true },
@@ -425,7 +436,7 @@ export function createRoamers(ctx: SketchContext, look: RoamerLook): Roamers {
 	write();
 	return {
 		update(dt, eye) {
-			for (let k = 0; k < active; k++) stepRoamer(roamers[k] as Roamer, dt, random, eye);
+			for (let k = 0; k < active; k++) stepRoamer(roamers[k] as Roamer, dt, random, eye, bridges);
 			write();
 		},
 		fit(preset) {

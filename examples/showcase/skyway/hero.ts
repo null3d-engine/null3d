@@ -26,13 +26,17 @@ import { COCKPIT, CONSOLE, createCanopy, createCanopyOverlay, createShell, FITTI
 import { createCockpit } from './cockpit';
 import { createConsole } from './console';
 import {
+	type Bridges,
 	CHASE,
 	CHASE_DISTANCE,
 	CHASE_TILT,
 	type ChaseView,
+	type Crossing,
 	cityTowers,
 	createSight,
+	easeChase,
 	type Flight,
+	flightBridges,
 	fly,
 	keepOffBridges,
 	keepOut,
@@ -42,7 +46,6 @@ import {
 	type Towers,
 } from './drive';
 import { HERO_LAYER } from './layout';
-import type { Bridge } from './skyline';
 
 /** The layers of the car's own meshes: the effect layer, as the rest of what flies, and the layer
  * that the road's mirror camera draws on its own. */
@@ -189,7 +192,7 @@ export function createHero(
 	start: HeroStart,
 	focus: [number, number, number],
 	towers: Towers = cityTowers(),
-	bridges: readonly Bridge[] = [],
+	bridges: Bridges = flightBridges([]),
 ): Hero {
 	const { scene, geometry, materials, page, input } = ctx;
 	const group = scene.createGroup({ name: 'hero' });
@@ -400,6 +403,9 @@ export function createHero(
 	const stick: Stick = { throttle: 0, steer: 0, lift: 0 };
 	/** The on-screen pad's wishes, which a touch screen drives with. */
 	const pad: Stick = { throttle: 0, steer: 0, lift: 0 };
+	/** The bridges that the driven car and its camera pass now. */
+	const crossing: Crossing = { bridge: -1, way: 1 };
+	const cameraCrossing: Crossing = { bridge: -1, way: 1 };
 	/** Adds a key pair's wish to the pad's, within -1 to 1. */
 	const wish = (plus: boolean, minus: boolean, touch: number): number =>
 		math.clamp((plus ? 1 : 0) - (minus ? 1 : 0) + touch, -1, 1);
@@ -532,12 +538,11 @@ export function createHero(
 			dt,
 			aim,
 		);
-		chase.x += (aim.x - chase.x) * k;
-		chase.y += (aim.y - chase.y) * k;
-		chase.z += (aim.z - chase.z) * k;
+		// The camera passes a bridge on the car's side of it, and eases onto that way with the rest.
+		keepOffBridges(aim, bridges, cameraCrossing, crossing);
+		easeChase(chase, aim, k, dt);
 		// The camera never sits inside a tower, though the car may hug one.
 		keepOut(chase, towers);
-		keepOffBridges(chase, bridges);
 		// The look lies ahead of the car while the camera sits at its usual distance, and only a
 		// little past the car once the camera has pulled in, so the road ahead stays in the frame
 		// while the car fills no more of it than a chase view allows.
@@ -649,7 +654,7 @@ export function createHero(
 			behind.turn = orbit.turn;
 			behind.tilt = CHASE_TILT + orbit.tilt;
 			behind.distance = orbit.distance;
-			fly(flight, stick, dt, towers, view === 'chase' ? behind : undefined, bridges);
+			fly(flight, stick, dt, towers, view === 'chase' ? behind : undefined, bridges, crossing);
 			vec3.set(at, flight.x, flight.y, flight.z);
 			yaw = flight.yaw;
 			// The car banks into a turn and lifts its nose as it climbs.

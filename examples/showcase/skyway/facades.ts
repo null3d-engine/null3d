@@ -37,13 +37,10 @@ export function createFacades(
 	const { scene, geometry, materials } = ctx;
 	// The plan is made once, and every building keeps its place in the batch, so a preset only
 	// changes how many rows draw.
-	const { buildings: planned, upper, outer, bridges } = skyline;
+	const { buildings: planned, outer } = skyline;
+	const upper = without.has('roofs') ? [] : skyline.upper;
 	const parts = fittings(planned, upper);
-	const buildings = [
-		...planned,
-		...(without.has('roofs') ? [] : upper),
-		...(without.has('outer') ? [] : outer),
-	];
+	const buildings = [...planned, ...upper, ...(without.has('outer') ? [] : outer)];
 	buildings.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z) || b.height - a.height);
 	// A bay holds a window of a fixed size in world units, with the frame around it and the pier
 	// between two windows, so one window is the same size on every tower.
@@ -122,7 +119,7 @@ fn surface(input: SurfaceInput) -> Surface {
 	mastBatch.markDirty(0, masts.length);
 	beaconBatch.markDirty(0, masts.length);
 
-	const rooftops = createRooftops(ctx, planned, parts, bridges, without);
+	const rooftops = createRooftops(ctx, skyline, parts, without);
 
 	// The city lights up as the scene starts: the wave runs out from its middle.
 	facades.start(0);

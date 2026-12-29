@@ -36,7 +36,7 @@ The brightest value is 4 times white without a value of the page's own. This is 
 | The upscale and the sharpening | Clip at the brightest value in place of 1. The sharpening finds no room at such an edge, so it adds no halo there |
 | The grading table and the color table | Grade the color divided by its brightest channel, then multiply it back. The tables cover 0 to 1 |
 | The dither | Unchanged |
-| A surface that keeps its display color | Takes no gain |
+| A surface that keeps its display color | Takes no gain, up to its smoothed edges. A bright surface behind such an edge loses its gain in the pixels of the edge |
 
 The first of the two steps below the whole canvas's scale draws into a target of the canvas's format, so it holds the light too.
 
@@ -50,7 +50,7 @@ Compatibility mode is left out: it cannot multisample 16-bit floats, and a prese
 
 | Where | Cost |
 | --- | --- |
-| Without the option, or where the device cannot show it | One flag test for each pixel of the final pass |
+| Without the option, or where the device cannot show it | Three tests of one flag for each pixel of the final pass, and one more setup of a canvas of one pixel in the start-up probe |
 | With it, on every preset | The canvas and the first step's target take 8 bytes for each pixel in place of 4. The final pass adds one logarithm and one more power function for each pixel |
 
 The GPU time on real devices is not measured. The check is `?hdr-display=on` against `off` on one scene.

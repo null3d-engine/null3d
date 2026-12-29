@@ -322,6 +322,36 @@ describe('the emitter', () => {
 		return { ...parent, child };
 	}
 
+	test('a wind field lands among the fixed settings, and leaves the frame’s numbers alone', () => {
+		const b = configured();
+		const block = new Float64Array(b.core.memory.buffer, EMITTER, b.emitterFloats());
+		block.fill(-9, 0, 88);
+		const field = {
+			texture: { layer: 1, handle: 12 },
+			origin: [3, 4],
+			size: 64,
+			air: {
+				base: [2, 0.5, 0.25, 1],
+				gust: [1, 8, 2, 6],
+				swirl: [0.5, 0.25, 0.5, 0],
+				sent: [1, 2, 3, 4],
+				surge: [6, 13, 4.5, 1.25],
+			},
+		} as unknown as ParticleWindField;
+		b.particles.setWind(field, 1.5);
+		// The header holds the frame's span and the matrices of a followed object.
+		expect([...block.subarray(0, 88)]).toEqual(Array.from({ length: 88 }, () => -9));
+		// The core's own places: the fixed settings follow the header and three rows of four numbers.
+		const wind = [...block.subarray(88 + 12 + 48, 88 + 12 + 76)];
+		expect(wind.slice(0, 5)).toEqual([1.5, 3, 4, 64, 1]);
+		expect(wind).toContain(13);
+		b.particles.setWind(undefined, 1.5);
+		expect([...block.subarray(88 + 12 + 48, 88 + 12 + 76)]).toEqual(
+			Array.from({ length: 28 }, () => 0),
+		);
+		expect(block[0]).toBe(-9);
+	});
+
 	test('the settings land where the core reads them, with the rows of bursts and sub-emitters', () => {
 		const b = configured();
 		const floats = b.emitterFloats();

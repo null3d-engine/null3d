@@ -1,13 +1,18 @@
 // Panels of unlit light in two rows, white above and orange below, from a quarter of white to 64
 // times white. tests/image/hdr-display.spec.ts draws them with and without an HDR screen and
 // compares each panel. `steps=on` adds sharpening, grading and bloom, so the frame draws in two
-// steps and every later step of the picture meets light brighter than white.
+// steps and every later step of the picture meets light brighter than white. `preset=low` changes
+// the preset after the start.
 import { defineSketch } from '@null3d/engine';
 import { LIGHTS, PANELS } from '../lib/hdr-display';
 
-const STEPS = new URL(import.meta.url).searchParams.get('steps') === 'on';
+const params = new URL(import.meta.url).searchParams;
+const STEPS = params.get('steps') === 'on';
+const LOW = params.get('preset') === 'low';
 
-export default defineSketch(({ scene, materials, geometry, post }) => {
+export default defineSketch(({ scene, materials, geometry, post, quality }) => {
+	// Low smooths edges another way, so the engine sets up its output again.
+	if (LOW) quality.setPreset('low');
 	post.set({
 		toneMapping: 'aces',
 		...(STEPS && {

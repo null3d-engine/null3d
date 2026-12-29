@@ -25,7 +25,7 @@ The rain is one mesh that follows the camera, and its shader drops the streaks f
 
 ## How it works
 
-The rain falls within about 60 m of the camera, so four roofs are enough where roofs stand farther apart than that. A fifth roof in reach lets the rain through. The pick walks the list once in each frame and writes the material when a roof changes.
+The rain falls within about 60 m of the camera, so four roofs are enough where roofs stand farther apart than that. A fifth roof in reach lets the rain through. The start makes a table of the four nearest roofs for each square of 32 m, so a frame looks them up with no loop over the roofs (AGENTS.md, hard rule 42), and writes the material when the camera enters another square.
 
 The test runs for each pixel of a streak. A streak that crosses a roof's edge is then cut at the edge, where a test for each vertex would bend it.
 

@@ -622,6 +622,8 @@ export class ParticleBuffer implements ViewHolder {
 	/** The core's block of the emitter's numbers, its size and its address. */
 	private emitterAddress = 0;
 	private emitterFloats = 0;
+	/** Where the fixed settings start in the emitter's block, after the rows of its bursts and sub-emitters. */
+	private emitterFixed = 0;
 	private emitterView: Float64Array = NO_FLOAT64;
 	/** The core's block of the sub-emitters' inverse world matrices, and how many it holds. */
 	private subAddress = 0;
@@ -834,6 +836,7 @@ export class ParticleBuffer implements ViewHolder {
 		);
 		this.emitterAddress = address;
 		this.emitterFloats = floats;
+		this.emitterFixed = floats - C.PARTICLE_EMITTER_FIXED_FLOATS;
 		const e = core.f64(address, floats);
 		this.emitterView = e;
 		e[E.bursts] = bursts.length;
@@ -1146,25 +1149,26 @@ export class ParticleBuffer implements ViewHolder {
 		this.views();
 		const b = this.block;
 		const e = this.emitterView;
-		// The emitter's block holds the field for its events' closed form, when the buffer has one.
-		const held = e.length >= F.windSurge + 4;
+		// The emitter's block holds the field for its events and its lights, when the buffer has one.
+		const held = e.length > 0;
+		const f = this.emitterFixed;
 		if (!field) {
 			b.fill(0, V.airBase, V.windField + 2);
 			b.fill(0, V.windBox, V.windBox + 3);
 			b.fill(0, V.airSurge, V.airSurge + 4);
 			this.frameValues[FRAME_WIND_TEXTURE] = 0;
-			if (held) e.fill(0, F.windTime, F.windSurge + 4);
+			if (held) e.fill(0, f + F.windTime, f + F.windSurge + 4);
 			this.motion.windSpeed = 0;
 			this.updateGrow(this.lastValues.size?.[1], this.lastValues.aspect);
 			this.core.glue.markParticleValues(this.id);
 			return;
 		}
 		const { texture, origin, size, air } = field;
-		this.putAir(air.base, V.airBase, F.windBase, held);
-		this.putAir(air.gust, V.airGust, F.windGust, held);
-		this.putAir(air.swirl, V.airSwirl, F.windSwirl, held);
-		this.putAir(air.sent, V.airSent, F.windSent, held);
-		this.putAir(air.surge, V.airSurge, F.windSurge, held);
+		this.putAir(air.base, V.airBase, f + F.windBase, held);
+		this.putAir(air.gust, V.airGust, f + F.windGust, held);
+		this.putAir(air.swirl, V.airSwirl, f + F.windSwirl, held);
+		this.putAir(air.sent, V.airSent, f + F.windSent, held);
+		this.putAir(air.surge, V.airSurge, f + F.windSurge, held);
 		b[V.windField] = texture.layer;
 		b[V.windField + 1] = 1;
 		b[V.windBox] = origin[0];
@@ -1172,11 +1176,11 @@ export class ParticleBuffer implements ViewHolder {
 		b[V.windBox + 2] = size;
 		this.frameValues[FRAME_WIND_TEXTURE] = texture.handle;
 		if (held) {
-			e[F.windTime] = time;
-			e[F.windOrigin] = origin[0];
-			e[F.windOrigin + 1] = origin[1];
-			e[F.windSize] = size;
-			e[F.windStrength] = 1;
+			e[f + F.windTime] = time;
+			e[f + F.windOrigin] = origin[0];
+			e[f + F.windOrigin + 1] = origin[1];
+			e[f + F.windSize] = size;
+			e[f + F.windStrength] = 1;
 		}
 		// The fastest air that the field holds, for the bounds that the culling sphere grows by.
 		this.motion.windSpeed =

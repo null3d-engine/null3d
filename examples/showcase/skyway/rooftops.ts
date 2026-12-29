@@ -3,16 +3,14 @@
 // skips the parts that the camera does not see.
 import type { SketchContext, Texture } from '@null3d/engine';
 import { EFFECT_LAYER } from '../../lib/layers';
-import type { Building } from './layout';
 import {
 	BLADE_WORDS,
 	type Blade,
 	type Box,
 	BRIDGE,
-	type Bridge,
-	bladeSigns,
 	type Fittings,
 	NEON_COLOURS,
+	type Skyline,
 } from './skyline';
 
 /** The skyline's detail. */
@@ -64,6 +62,8 @@ fn surface(input: SurfaceInput) -> Surface {
 `;
 
 const bladeWgsl = /* wgsl */ `
+#import null3d::noise::{random2}
+
 var words: texture_2d<f32>;
 
 struct Uniforms { power: f32 }
@@ -87,11 +87,15 @@ fn surface(input: SurfaceInput) -> Surface {
     let edge = min(min(input.uv.x, 1.0 - input.uv.x) * 7.0, min(input.uv.y, 1.0 - input.uv.y) * 40.0);
     let tube = smoothstep(0.24, 0.34, edge) * (1.0 - smoothstep(0.5, 0.6, edge));
     let run = 0.72 + 0.28 * sin(input.uv.y * 26.0 - frame.time * 4.0 + object.values.w * 6.28);
+    // The broken sign drops out again and again, and its lower half stays dark.
+    let beat = random2(vec2f(floor(frame.time * 11.0), 7.0));
+    let fails = mix(0.06, step(0.45, beat), step(0.42, input.uv.y));
+    let works = select(1.0, fails, object.values.w > 1.5);
     let face = step(0.5, broad);
     s.baseColor = vec3f(0.012, 0.013, 0.016);
     s.roughness = 0.22;
     s.metalness = 0.3;
-    s.emissive = face * material.power
+    s.emissive = face * works * material.power
         * (tint * (0.1 + 2.6 * tube * run) + mix(tint, vec3f(1.0), 0.65) * ink.r * 3.0);
     return s;
 }
@@ -129,6 +133,31 @@ fn surface(input: SurfaceInput) -> Surface {
 }
 `;
 
+const liftWgsl = /* wgsl */ `
+struct Uniforms { power: f32 }
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    let d = input.worldPosition - object.position;
+    let side = step(abs(input.normal.y), 0.5);
+    // A shaft of steel frames with a strip of glass up the middle of each face.
+    let across = select(d.x, d.z, abs(input.normal.x) > 0.5);
+    let floors = fract(input.worldPosition.y / 4.2);
+    let pixel = fwidth(input.worldPosition.y / 4.2);
+    let ring = mix(step(floors, 0.1), 0.1, smoothstep(0.3, 0.9, pixel));
+    let glass = side * step(abs(across), 0.75) * (1.0 - ring);
+    // The cabin rides up and down behind the glass, a bright box in a dim shaft.
+    let top = 2.0 * object.position.y - 6.0;
+    let ride = abs(fract(frame.time * 0.03 + object.values.x) * 2.0 - 1.0);
+    let cabin = step(abs(input.worldPosition.y - 3.0 - ride * (top - 3.0)), 1.6);
+    s.baseColor = mix(vec3f(0.06, 0.065, 0.075), vec3f(0.01, 0.012, 0.016), glass);
+    s.roughness = mix(0.45, 0.08, glass);
+    s.metalness = mix(0.6, 0.1, glass);
+    s.emissive = vec3f(1.0, 0.8, 0.54) * glass * (0.22 + 2.4 * cabin) * material.power;
+    return s;
+}
+`;
+
 /** Draws the words of the blade signs, a column for each, their letters one under another. */
 function paintWords(ctx: SketchContext): Texture {
 	const [column, height] = [128, 1024];
@@ -155,9 +184,8 @@ function paintWords(ctx: SketchContext): Texture {
  */
 export function createRooftops(
 	ctx: SketchContext,
-	buildings: readonly Building[],
+	{ bridges, signs, sparking }: Skyline,
 	{ steel, neon }: Fittings,
-	bridges: readonly Bridge[],
 	without: ReadonlySet<string>,
 ): Rooftops {
 	const { scene, geometry, materials } = ctx;
@@ -201,30 +229,36 @@ export function createRooftops(
 	if (!without.has('neon')) {
 		const tubes = light(neonWgsl);
 		draw(neon, tubes, (k) => [(neon[k]?.color ?? 0) % NEON_COLOURS, 0, 0, 0], EFFECT_LAYER);
-		const blades: readonly Blade[] = bladeSigns(buildings);
-		draw(blades, light(bladeWgsl, { words: paintWords(ctx) }), (k) => {
-			const blade = blades[k] as Blade;
-			return [blade.word, blade.color, blade.alongZ ? 1 : 0, (k * 0.37) % 1];
+		draw(signs, light(bladeWgsl, { words: paintWords(ctx) }), (k) => {
+			const blade = signs[k] as Blade;
+			return [
+				blade.word,
+				blade.color,
+				blade.alongZ ? 1 : 0,
+				blade === sparking ? 2 : (k * 0.37) % 1,
+			];
 		});
 	}
 	if (!without.has('bridges')) {
-		const piers: Box[] = [];
+		// Two lift towers carry each hall and reach over it, and glow like it behind their glass.
+		const lifts: Box[] = [];
+		const plates: Box[] = [];
 		const halls = bridges.map(({ x, y, z, alongX }): Box => {
-			const { length, width, height, pier } = BRIDGE;
-			const tall = y - height / 2;
+			const { length, width, height, tower, rise } = BRIDGE;
+			const tall = y + height / 2 + rise;
 			for (const side of [-1, 1]) {
-				const out = side * (length / 2 - pier / 2);
-				piers.push({
+				const out = side * (length / 2 - tower / 2);
+				lifts.push({
 					x: alongX ? x + out : x,
 					y: tall / 2,
 					z: alongX ? z : z + out,
-					width: alongX ? pier : width * 0.5,
+					width: alongX ? tower : width * 0.62,
 					height: tall,
-					depth: alongX ? width * 0.5 : pier,
+					depth: alongX ? width * 0.62 : tower,
 				});
 			}
 			// The roof's plate hangs over the glass on both sides.
-			piers.push({
+			plates.push({
 				x,
 				y: y + height / 2,
 				z,
@@ -241,7 +275,8 @@ export function createRooftops(
 				depth: alongX ? width : length,
 			};
 		});
-		draw(piers, metal);
+		draw(plates, metal);
+		draw(lifts, light(liftWgsl), (k) => [(k * 0.618) % 1, 0, 0, 0]);
 		draw(halls, light(hallWgsl), (k) => [bridges[k]?.alongX ? 1 : 0, (k * 0.618) % 1, 0, 0]);
 	}
 	return {

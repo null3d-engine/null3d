@@ -2,7 +2,7 @@
 // top, the edges and the machines of its roof, the neon on its walls, the blade signs over the
 // streets and the covered bridges across them. It also plans the city beyond the streets that a
 // visitor can reach, so the skyline has no edge. Everything here is a plan of boxes, made from the
-// city plan alone, and `rooftops.ts` draws it.
+// city plan and the camera's route, and `rooftops.ts` draws it.
 import { math } from '@null3d/engine';
 import type { Roof } from '../../addons/weather/index';
 import { routePosition, routeTimeline } from '../../lib/cinematic';
@@ -243,11 +243,11 @@ export function bladeSigns(buildings: readonly Building[]): Blade[] {
 }
 
 /** The broken sign that sparks: the blade sign that the camera's route passes closest. */
-export function sparkingSign(buildings: readonly Building[]): Blade | undefined {
+function sparkingSign(signs: readonly Blade[]): Blade | undefined {
 	const places = routeSamples();
 	let best: Blade | undefined;
 	let nearest = Number.POSITIVE_INFINITY;
-	for (const sign of bladeSigns(buildings)) {
+	for (const sign of signs) {
 		const foot = sign.y - sign.height / 2;
 		for (const { x, y, z } of places) {
 			const away = Math.hypot(x - sign.x, y - foot, z - sign.z);
@@ -257,7 +257,7 @@ export function sparkingSign(buildings: readonly Building[]): Blade | undefined 
 	return best;
 }
 
-/** A covered bridge over a street, on two piers that stand on the pavements. */
+/** A covered bridge over a street, between two lift towers that stand on the pavements. */
 export interface Bridge {
 	/** The middle of its hall, and the height of the hall's middle, in meters. */
 	x: number;
@@ -267,8 +267,11 @@ export interface Bridge {
 	alongX: boolean;
 }
 
-/** The hall of a bridge: its length over the street, its width and its height, in meters. */
-export const BRIDGE = { length: 42, width: 8, height: 4.4, pier: 2.6 } as const;
+/**
+ * The hall of a bridge: its length over the street with both lift towers, its width and its height,
+ * then a lift tower's side along the bridge and how far it rises over the hall, in meters.
+ */
+export const BRIDGE = { length: 42, width: 8, height: 4.4, tower: 3.4, rise: 7 } as const;
 /**
  * The height of the bridges over the streets along z, and along x: half way between two levels of
  * the sky lanes, and over the tallest flight of the roaming cars.
@@ -348,15 +351,21 @@ export interface Skyline {
 	upper: Building[];
 	outer: Building[];
 	bridges: Bridge[];
+	/** The blade signs, and the broken one of them that sparks. */
+	signs: Blade[];
+	sparking: Blade | undefined;
 }
 
 /** Makes the whole plan of the skyline. */
 export function planSkyline(): Skyline {
 	const buildings = cityBuildings();
+	const signs = bladeSigns(buildings);
 	return {
 		buildings,
-		outer: outerBuildings(),
 		upper: setbacks(buildings),
+		outer: outerBuildings(),
 		bridges: skyBridges(),
+		signs,
+		sparking: sparkingSign(signs),
 	};
 }

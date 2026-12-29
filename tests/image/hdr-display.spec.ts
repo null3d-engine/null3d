@@ -1,9 +1,10 @@
 // Light brighter than white on an HDR screen. The page draws panels from a quarter of white to 64
 // times white, with `?hdr-display=on` for an HDR screen and without it. Panels up to white must
-// keep every pixel within a step of 8 bits, so an HDR screen changes no more of the picture than its bright light. Panels
-// past white must show brighter than the screen's white, and the brightest at the engine's default
-// of four times white. The held frame's facts hold the brightest channel that the canvas got, since
-// the picture's 8 bits end at white. WebGL2 has no such canvas, so there the switch changes nothing.
+// keep every pixel within a step of 8 bits, so an HDR screen changes no more of the picture than
+// its bright light. Panels past white must show brighter than the screen's white, and the brightest
+// at the engine's default of four times white. The held frame's facts hold the brightest channel
+// that the canvas got, since the picture's 8 bits end at white. WebGL2 has no such canvas, so there
+// the switch changes nothing.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 import { LIGHTS, PANELS, SIZE } from '../pages/lib/hdr-display.ts';
@@ -45,12 +46,23 @@ function panel(frame: { width: number; pixels: Uint8Array }, row: number, column
 
 const mean = (values: readonly number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 
-for (const steps of [false, true])
-	test(`an HDR screen shows light past white brighter, and all other light as before${steps ? ', after every step of the picture' : ''}`, async ({
+/** The page's own switches, and what each adds to the test's name. */
+const PAGES = [
+	{ sketch: '', name: '' },
+	{ sketch: '?steps=on', name: ', after every step of the picture' },
+	{ sketch: '?preset=low', name: ', after a change of the preset' },
+] as const;
+
+/** The brightest channel of each pixel. */
+const brightestOf = (values: readonly number[]) =>
+	Array.from({ length: values.length / 3 }, (_, k) => Math.max(...values.slice(3 * k, 3 * k + 3)));
+
+for (const { sketch, name: also } of PAGES)
+	test(`an HDR screen shows light past white brighter, and all other light as before${also}`, async ({
 		page,
 	}) => {
 		test.setTimeout(300_000);
-		const sketch = steps ? '?steps=on' : '';
+		const steps = sketch === '?steps=on';
 		const plain = await draw(page, 'webgpu', '', sketch);
 		const bright = await draw(page, 'webgpu', '&hdr-display=on', sketch);
 		expect(plain.hdrDisplay).toBe(false);
@@ -69,7 +81,11 @@ for (const steps of [false, true])
 					const most = Math.max(...after.map((value, k) => Math.abs(value - (before[k] ?? 0))));
 					expect(most, name).toBeLessThanOrEqual(1);
 					expect(Math.abs(mean(after) - mean(before)), name).toBeLessThan(0.5);
-				} else if (light > 1) expect(mean(after), name).toBeGreaterThan(mean(before));
+				} else if (light > 1) {
+					// A capture dims light past white to white, so its brightest channel is full there.
+					expect(mean(brightestOf(after)), name).toBeGreaterThan(254.5);
+					if (light === 2 && !steps) expect(mean(brightestOf(before)), name).toBeLessThan(254.5);
+				}
 			}
 	});
 

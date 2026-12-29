@@ -719,8 +719,9 @@ fn mapped_display(texel: vec4f, uv: vec2f, render: vec2f) -> vec4f {
     let shown = mix(mapped, saturate(exposed), plain);
     var encoded = saturate(linear_to_srgb(shown));
     if (flags & BRIGHT_SCREEN) != 0u {
-        // A surface that keeps its display color shows that color on every screen.
-        let gain = mix(bright_gain(exposed), 1.0, plain);
+        // A surface that keeps its display color shows that color on every screen, up to its
+        // smoothed edges, so any share of it in the pixel leaves the gain out.
+        let gain = select(bright_gain(exposed), 1.0, plain > 0.0);
         encoded = clamp(linear_to_srgb(shown * gain), vec3f(0.0), vec3f(settings.sharpen.w));
     }
     return vec4f(encoded * coverage, coverage);

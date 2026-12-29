@@ -138,7 +138,7 @@ The canvas then holds 16-bit floats, which take twice the memory of 8 bits. The 
 
 Elsewhere the page draws its usual picture, and the option costs nothing. `engine.capabilities.hdrDisplay` says which it is. The engine looks at the screen once, as it starts. A page that moves to another screen keeps its canvas, and the browser clips the light that the new screen cannot show.
 
-A capture holds 8 bits, so `engine.capture()` shows that light as white. To see the canvas on a computer without an HDR screen, add `?hdr-display=on` to the address of a development build.
+A capture holds 8 bits, so `engine.capture()` dims that light to white and keeps its hue. To see the canvas on a computer without an HDR screen, add `?hdr-display=on` to the address of a development build.
 
 ### The 8-bit path
 
