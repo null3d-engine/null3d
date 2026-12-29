@@ -248,7 +248,7 @@ Workaround in the engine: the frame graph makes its multisampled targets again w
 
 To report: as above, after a standalone page confirms the three steps.
 
-## Adreno 830: a vertex stage that reads a texture loses the device
+## Adreno 830: a texture read in the impostor card material's vertex stage loses the device
 
 Status: not reported yet.
 
