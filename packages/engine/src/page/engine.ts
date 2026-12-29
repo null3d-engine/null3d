@@ -865,8 +865,7 @@ export interface EngineCapabilities {
 	/**
 	 * True when a vertex shader may read a texture on this device, as a custom material's vertex
 	 * stage reads its own textures. False on Qualcomm Adreno's WebGPU driver, which loses the device
-	 * compiling a pipeline whose vertex stage reads a texture in the measured cases
-	 * (.dev/driver-bugs.md).
+	 * compiling a pipeline whose vertex stage reads a texture in the measured cases.
 	 */
 	vertexTextures: boolean;
 }
