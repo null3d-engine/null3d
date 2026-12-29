@@ -63,7 +63,7 @@ use crate::materials::{
     MAP_SLOTS, MATERIAL_FLOATS, MATERIAL_TEXELS, MapSlot, MaterialError, MaterialTable, NO_UNIT,
     Shading, blend_state, feature, param,
 };
-use crate::meshes::{MAX_BUFFER_BYTES, MeshMoves, MeshStorage, Page, UpdateError};
+use crate::meshes::{Chain, MAX_BUFFER_BYTES, MeshMoves, MeshStorage, Page, Refit, UpdateError};
 use crate::motion;
 use crate::motion_blur::{self, BlurHistory, MotionBlur, MotionBlurFrame};
 use crate::outline::Outline;
@@ -74,7 +74,8 @@ use crate::physical_sky_light::{AirModel, StandInCache};
 use crate::pipelines::{BuildsAhead, CustomDepth, DepthBias, DrawKey, PipelineCache, PipelineKey};
 use crate::probe_grid::{LiveLight, ProbeGrid, ProbeGridUniform};
 use crate::probes::{ProbeError, ProbeList, ProbeSettings, Probes};
-use crate::shadow_tiles::{MAX_TILES, TileSettings};
+use crate::shadow_memory::{self, ShadowFit, ShadowMaps};
+use crate::shadow_tiles::{MAX_TILES, ShadowTiles, TileSettings};
 use crate::shadows::{
     CascadeDepth, CascadeSchedule, CasterFrame, HeroShadow, MovingCasters, ShadingCamera,
     ShadowFrame, ShadowQuality, ShadowSettings, fit_cascades,
@@ -567,13 +568,68 @@ pub trait FrameBuilder {
     /// Removes the live meshes among `ids`, which no object or batch names any more, packs the
     /// storage over their data, and makes the next frame upload the data that moved. The next
     /// frame rebuilds the draw tables, as after any structure change. The removed meshes lose
-    /// their levels of detail, and so do the meshes whose levels name one of them.
-    fn remove_meshes(&mut self, ids: &[u32]) {
+    /// their levels of detail, and so do the meshes whose levels name one of them. Returns the
+    /// meshes that got back the levels that the geometry memory limit took, as
+    /// [`FrameBuilder::fit_meshes`] does.
+    fn remove_meshes(&mut self, ids: &[u32]) -> Vec<u32> {
+        let settled = self.settings_mut().meshes_mut().settle_before_removal(ids);
+        let restored = self.refitted(settled);
         let moves = self.settings_mut().meshes_mut().remove(ids);
         self.settings_mut().forget_removed_levels();
         self.settings_mut().forget_removed_patches();
         self.meshes_moved(ids, &moves);
+        restored
     }
+    /// Keeps the meshes within the geometry memory limit ([`MeshStorage::set_memory_limit`]): past
+    /// it, meshes with levels of detail drop their finest levels, and get them back once room
+    /// returns. Returns the ids of the meshes that now draw other triangles, whose raycast trees and
+    /// draw tables the caller makes again. Call it before each frame that records. It allocates
+    /// nothing while the meshes and the limit stay as they were.
+    fn fit_meshes(&mut self) -> Vec<u32> {
+        let beside = self.mesh_bytes_beside();
+        let limit = self.settings().meshes().memory_limit();
+        self.set_mesh_room(match limit {
+            0 => u64::MAX,
+            limit => limit.saturating_sub(beside),
+        });
+        let settings = self.settings_mut();
+        if !settings.meshes_mut().wants_fit(beside) {
+            return Vec::new();
+        }
+        let chains = settings.level_chains();
+        let refit = settings.meshes_mut().fit(beside, &chains);
+        self.refitted(refit)
+    }
+    /// Gives mesh `id` the levels back that the geometry memory limit took, before a call that names
+    /// the mesh's own vertices or triangles. Returns the meshes that changed, as
+    /// [`FrameBuilder::fit_meshes`] does.
+    fn restore_mesh(&mut self, id: u32) -> Vec<u32> {
+        let Some(refit) = self.settings_mut().meshes_mut().restore(id) else {
+            return Vec::new();
+        };
+        self.refitted(refit)
+    }
+    /// Makes the GPU copies follow a pass over the meshes. Returns the meshes that changed.
+    fn refitted(&mut self, refit: Refit) -> Vec<u32> {
+        self.meshes_moved(&refit.meshes, &refit.moves);
+        refit.meshes
+    }
+    /// The bytes of new meshes that fit below the geometry memory limit: 0 while meshes lack levels
+    /// that the limit took, and `None` without a limit.
+    fn mesh_room(&self) -> Option<u64> {
+        let meshes = self.settings().meshes();
+        let taken = meshes.page_bytes() + self.mesh_bytes_beside();
+        match meshes.memory_limit() {
+            0 => None,
+            _ if meshes.dropped_levels() > 0 => Some(0),
+            limit => Some(limit.saturating_sub(taken)),
+        }
+    }
+    /// The mesh bytes on the GPU outside the pages: the texture of morph deltas.
+    fn mesh_bytes_beside(&self) -> u64;
+    /// Says how many bytes the pages' buffers may take, `u64::MAX` for no limit. Buffers past it
+    /// lose their room to grow.
+    fn set_mesh_room(&mut self, bytes: u64);
     /// Makes the GPU copies of the meshes follow a removal: the pages and the delta texels upload
     /// again from where `moves` says they changed, and the removed `ids` lose what the builder
     /// kept for them.
@@ -1644,6 +1700,10 @@ pub struct SceneSettings {
     pixel_ratio: f32,
     /// How the point and spot lights' shadow atlas is set up.
     tiles: TileSettings,
+    /// The GPU bytes that the shadow maps may take, or 0 for no limit.
+    shadow_limit: u64,
+    /// The sides that the last frame's shadow maps drew at under that limit.
+    shadow_fit: ShadowFit,
     /// The materials' shading, or a debug view in its place.
     debug_view: DebugView,
     /// What the debug switches force in the material rows that the GPU reads.
@@ -1875,6 +1935,8 @@ impl SceneSettings {
             render_scaling: false,
             pixel_ratio: 1.0,
             tiles: TileSettings::default(),
+            shadow_limit: 0,
+            shadow_fit: ShadowFit::default(),
             debug_view: DebugView::Lit,
             row_switches: RowSwitches::default(),
             switched_rows: Vec::new(),
@@ -3389,6 +3451,38 @@ impl SceneSettings {
         };
     }
 
+    /// Sets the GPU bytes that the shadow maps may take, or 0 for no limit, from the next recorded
+    /// frame on.
+    pub fn set_shadow_limit(&mut self, bytes: u64) {
+        self.shadow_limit = bytes;
+    }
+
+    /// The sides that the last recorded frame's shadow maps drew at, the bytes that they take, and
+    /// those that they ask for.
+    pub fn shadow_fit(&self) -> ShadowFit {
+        self.shadow_fit
+    }
+
+    /// Fits the sun's cascades and the atlas `tiles` of the frame `input` to the shadow memory
+    /// limit. Call it in each frame before [`Self::shadow_frame`] and the tiles' plan, which draw
+    /// at the sides that it gives.
+    pub fn fit_shadow_memory(&mut self, input: &FrameInput<'_>, tiles: &mut ShadowTiles) {
+        let sun = self.lighting.sun_shadow;
+        let cascades = sun.map_or(ShadowMaps::default(), |shadow| ShadowMaps {
+            layers: shadow.cascades,
+            side: shadow.map_size,
+            texel_bytes: self.cascade_depth.texel_bytes(),
+        });
+        let hero = sun.and_then(|shadow| shadow.hero.map(|_| shadow.hero_size));
+        let atlas = tiles.wanted(input.shadow_lights, self.tiles, hero);
+        self.shadow_fit = shadow_memory::fit(cascades, atlas, self.shadow_limit);
+        tiles.set_most_side(if atlas.layers > 0 {
+            self.shadow_fit.atlas
+        } else {
+            u32::MAX
+        });
+    }
+
     /// The meshes with levels of detail.
     pub fn levels(&self) -> &Levels {
         &self.levels
@@ -3452,6 +3546,7 @@ impl SceneSettings {
                 .expect("a level's material is live");
         }
         remove_level_users(&mut self.materials, &old);
+        self.meshes.levels_changed();
         Ok(())
     }
 
@@ -3468,6 +3563,30 @@ impl SceneSettings {
             self.meshes.mesh(mesh)?;
         }
         Some(self.levels.set_card(base, card))
+    }
+
+    /// The meshes with levels whose finest ones the geometry memory limit can drop, each with its
+    /// levels: one that no other set of levels names, and that draws no tree of cluster patches.
+    pub fn level_chains(&self) -> Vec<Chain> {
+        let mut named = vec![0u8; self.meshes.count() as usize];
+        let mut chains = Vec::new();
+        for set in self.levels.iter() {
+            let mut meshes = Vec::with_capacity(set.len());
+            for level in 0..set.len() {
+                let id = set.mesh(level) - 1;
+                if let Some(count) = named.get_mut(id as usize) {
+                    *count = count.saturating_add(1);
+                }
+                meshes.push(id);
+            }
+            chains.push(Chain { meshes });
+        }
+        chains.retain(|chain| {
+            let own =
+                |&id: &u32| named.get(id as usize) == Some(&1) && self.patches.of(id + 1).is_none();
+            chain.meshes.iter().all(own) && self.meshes.can_drop(chain)
+        });
+        chains
     }
 
     /// Takes the levels away from the meshes that are no longer live, and from the meshes whose
@@ -3661,7 +3780,7 @@ impl SceneSettings {
         &self,
         view: ViewId,
         shadow: Option<&crate::shadows::ShadowFrame>,
-        tiles: &crate::shadow_tiles::ShadowTiles,
+        tiles: &ShadowTiles,
         canvas: (u32, u32),
     ) -> Option<LevelRule> {
         match (view.cascade_index(), view.tile_index()) {
@@ -4791,7 +4910,10 @@ impl SceneSettings {
 
     fn fit_shadows(&mut self, input: &FrameInput<'_>) -> Option<ShadowFrame> {
         let (scene, parity, canvas) = (input.scene, input.parity(), input.canvas);
-        let shadow = self.lighting.sun_shadow?;
+        let mut shadow = self.lighting.sun_shadow?;
+        if self.shadow_fit.sun > 0 {
+            shadow.map_size = shadow.map_size.min(self.shadow_fit.sun);
+        }
         // A masked custom material's caster reads the camera's view and target, since its own
         // belong to the light.
         let shading = ShadingCamera::of(&self.view_frame(
@@ -5714,6 +5836,9 @@ pub(crate) fn write_lent<'a>(
     Ok(())
 }
 
+/// The step of a mesh buffer's size in bytes.
+const BUFFER_STEP: u64 = 256;
+
 /// How large one mesh page's GPU vertex and index buffers are, and how much of the page they hold.
 #[derive(Clone, Copy, Debug, Default)]
 struct PageBuffers {
@@ -5736,8 +5861,8 @@ impl PageBuffers {
 
     /// The bytes that the next upload copies into the arena: the vertices that changed in place, and
     /// the last word of the new indices, which can need padding.
-    fn pending_bytes(&self, page: &Page) -> usize {
-        let held = if self.outgrown(page) {
+    fn pending_bytes(&self, page: &Page, remade: bool) -> usize {
+        let held = if remade {
             PageBuffers::default()
         } else {
             *self
@@ -5758,6 +5883,8 @@ pub(crate) struct MeshBuffers {
     frame: Option<u32>,
     /// True when the last upload wrote from the pages' own memory.
     lent: bool,
+    /// The bytes that the buffers may take, `u64::MAX` for no limit.
+    room: u64,
 }
 
 impl MeshBuffers {
@@ -5767,7 +5894,23 @@ impl MeshBuffers {
             pages: Vec::new(),
             frame: None,
             lent: false,
+            room: u64::MAX,
         }
+    }
+
+    /// Says how many bytes the buffers may take, `u64::MAX` for no limit. The next upload makes
+    /// buffers with room to grow only within it, and takes that room from the buffers past it.
+    pub(crate) fn set_room(&mut self, bytes: u64) {
+        self.room = bytes;
+    }
+
+    /// True when the next upload makes the buffers of a page again: they are too small, or `over`
+    /// says that all buffers together pass their room and these hold some to spare.
+    fn remakes(buffers: &PageBuffers, page: &Page, over: bool) -> bool {
+        let (vertices, indices) = page.buffer_bytes();
+        let spare = u64::from(buffers.vertex_bytes) > vertices.next_multiple_of(BUFFER_STEP)
+            || u64::from(buffers.index_bytes) > indices.next_multiple_of(BUFFER_STEP);
+        buffers.outgrown(page) || (over && spare)
     }
 
     /// True when the last upload wrote from the pages' own memory. The still-camera comparison
@@ -5791,12 +5934,13 @@ impl MeshBuffers {
 
     /// The most that the next [`MeshBuffers::upload`] copies into the arena.
     pub(crate) fn pending_bytes(&self, pages: &[Page]) -> usize {
+        let over = self.gpu_bytes() > self.room;
         pages
             .iter()
             .enumerate()
             .map(|(p, page)| {
                 let buffers = self.pages.get(p).copied().unwrap_or_default();
-                buffers.pending_bytes(page)
+                buffers.pending_bytes(page, Self::remakes(&buffers, page, over))
             })
             .sum()
     }
@@ -5825,19 +5969,30 @@ impl MeshBuffers {
             }
         }
         let mut remade = false;
+        let mut total = self.gpu_bytes();
+        let over = total > self.room;
         for (p, page) in pages.iter_mut().enumerate() {
             if self.pages.len() <= p {
                 self.pages.push(PageBuffers::default());
             }
             let (vertex_id, index_id) = self.ids(p as u32);
             let buffers = &mut self.pages[p];
-            if buffers.outgrown(page) {
+            if Self::remakes(buffers, page, over) {
                 let limit = MAX_BUFFER_BYTES as u32;
                 let full = || RecordError::BufferFull { bytes: limit };
-                let (vertex_bytes, index_bytes) = page.buffer_bytes();
+                let (vertices, indices) = page.buffer_bytes();
+                let mut vertex_bytes = grown_size(vertices as u32, limit).ok_or_else(full)?;
+                let mut index_bytes = grown_size(indices as u32, limit).ok_or_else(full)?;
+                total -= u64::from(buffers.vertex_bytes) + u64::from(buffers.index_bytes);
+                if total + u64::from(vertex_bytes) + u64::from(index_bytes) > self.room {
+                    // No room to grow in: the buffers hold the page alone.
+                    let exact = |bytes: u64| bytes.next_multiple_of(BUFFER_STEP) as u32;
+                    (vertex_bytes, index_bytes) = (exact(vertices), exact(indices));
+                }
+                total += u64::from(vertex_bytes) + u64::from(index_bytes);
                 *buffers = PageBuffers {
-                    vertex_bytes: grown_size(vertex_bytes as u32, limit).ok_or_else(full)?,
-                    index_bytes: grown_size(index_bytes as u32, limit).ok_or_else(full)?,
+                    vertex_bytes,
+                    index_bytes,
                     ..PageBuffers::default()
                 };
                 let copied = buffer_usage::COPY_DST;

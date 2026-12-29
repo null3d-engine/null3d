@@ -33,6 +33,7 @@ import {
 	LIGHT_VALUE_RANGE,
 	MAP_SLOT_BASE_COLOR,
 	MAP_SLOT_EMISSIVE,
+	MEMORY_COST_GEOMETRY_ROOM,
 } from '../generated/core';
 import { DEV } from '../shared/dev';
 import { helpersAreHosted, onEngineStop } from '../shared/helper-workers';
@@ -970,8 +971,8 @@ const STAGE_RETRY_PAUSE_MS = 1500;
  * answer, so the frames after it pay nothing.
  */
 async function stagePicked(
-	context: GltfContext,
-	prefab: Prefab,
+	context: Pick<GltfContext, 'core'>,
+	prefab: Pick<Prefab, 'live'>,
 	meshes: readonly MeshGeometry[],
 	frames: number,
 	band: number | null,
@@ -1008,20 +1009,27 @@ async function stagePicked(
  * hold would replace a level or refine a tree on screen: false only when the model or its meshes
  * have gone. A stage that the warm-up passes without a pick is not gone for good: the loader stops
  * watching it and looks again after a pause, so a camera that starts far away and comes close later
- * still gets what it then needs.
+ * still gets what it then needs. A stage of `bytes` bytes that would pass the geometry memory limit
+ * waits the same way, as the engine would drop another mesh's finest level to hold it.
+ *
+ * @internal
  */
-async function stageWanted(
-	context: GltfContext,
-	prefab: Prefab,
+export async function stageWanted(
+	context: Pick<GltfContext, 'core'>,
+	prefab: Pick<Prefab, 'live'>,
 	meshes: readonly MeshGeometry[],
 	band: number | null,
+	bytes: number,
 ): Promise<boolean> {
-	if (await stagePicked(context, prefab, meshes, STAGE_WARMUP_FRAMES, band)) return true;
+	const fits = () => context.core.glue.memoryCost(MEMORY_COST_GEOMETRY_ROOM) > bytes;
+	if ((await stagePicked(context, prefab, meshes, STAGE_WARMUP_FRAMES, band)) && fits())
+		return true;
 	for (;;) {
 		if (!prefab.live || !meshes.some((mesh) => mesh.live)) return false;
 		await new Promise((resolve) => setTimeout(resolve, STAGE_RETRY_PAUSE_MS));
 		if (!prefab.live || !meshes.some((mesh) => mesh.live)) return false;
-		if (await stagePicked(context, prefab, meshes, STAGE_RETRY_FRAMES, band)) return true;
+		if ((await stagePicked(context, prefab, meshes, STAGE_RETRY_FRAMES, band)) && fits())
+			return true;
 	}
 }
 
@@ -1053,7 +1061,7 @@ async function loadStages(
 		// The stage after the file's own level always arrives: it is what the file draws until it
 		// does. Each finer stage waits for the level loaded now to be picked, and a stage that the
 		// camera ignores waits again rather than dropping out of the chain.
-		if (index > 0 && !(await stageWanted(context, prefab, node.meshes, null))) return;
+		if (index > 0 && !(await stageWanted(context, prefab, node.meshes, null, stage.bytes))) return;
 		const blob = await context.download(new URL(stage.url, address), call);
 		const bytes = await blob.arrayBuffer();
 		if (!prefab.live) return;
@@ -1128,7 +1136,7 @@ async function loadBands(
 		if (loaded >= maxLevels) return;
 		// Each finer band waits for a view to draw the band that the tree holds now. A band that
 		// the camera ignores waits again rather than dropping out of the chain.
-		if (index > 0 && !(await stageWanted(context, prefab, [mesh], index))) return;
+		if (index > 0 && !(await stageWanted(context, prefab, [mesh], index, band.bytes))) return;
 		const blob = await context.download(new URL(band.url, address), call);
 		const bytes = await blob.arrayBuffer();
 		if (!prefab.live || !mesh.live) return;

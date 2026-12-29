@@ -1787,6 +1787,24 @@ export class Geometry {
 	}
 
 	/**
+	 * @internal The `count` largest meshes that the geometry memory limit cannot make smaller, each
+	 * described by an object that draws it. Only a development build's warning asks.
+	 */
+	largestFixed(count: number): string[] {
+		const { glue } = this.core;
+		const found: string[] = [];
+		for (let rank = 0; found.length < count; rank++) {
+			const id = glue.largestFixedMesh(rank);
+			if (id === 0) break;
+			const mesh = [...this.made].find((each) => each.live && each.id === id);
+			const user = mesh && this.users?.userOf(new Set([mesh]));
+			const vertices = glue.meshVertexCount(id).toLocaleString('en-US');
+			found.push(`${user ? `the mesh of ${user}` : 'a mesh'} (${vertices} vertices)`);
+		}
+		return found;
+	}
+
+	/**
 	 * The triangles from which a mesh made in code plans its levels of detail, the first time the
 	 * scene draws it, unless its options say `levels: false`. A smaller mesh drawn a few times
 	 * costs little at any distance, and each level adds draw work to every pipeline that draws it.

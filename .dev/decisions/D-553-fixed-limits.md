@@ -1,0 +1,88 @@
+# D-553: Low, Medium and High hold fixed limits on memory and pixels
+
+Status: decided by the owner, and built: the four limits, the drops, the figures in `engine.measure()` and in the stats overlay, and the check of the showcases. The texture limits come from [D-12](D-12-memory-budgets.md). The geometry and shadow limits are placeholders until the shipped scenes are measured.
+
+Summary: Low, Medium and High each hold one number for texture memory, geometry memory, shadow map memory and the canvas's pixels, the same in every scene. A page asks for less, never for more, and Ultra has none on desktops. Past a limit the quality drops: coarser mips, coarser levels of detail, smaller shadow maps, a lower pixel ratio.
+
+## Question
+
+A preset set a texture budget that any page could raise, and nothing held the memory of meshes, of shadow maps or of the canvas. So a scene at High could cost far more than another at High, and a preset promised nothing about cost. What does each preset promise, and what happens to a scene that asks for more?
+
+## Rule
+
+The owner's rulings:
+
+- Low, Medium and High are fixed limits. Each is one number for each preset, with no exception for a scene. A page or a scene cannot raise one, and can ask for less.
+- Whoever needs more names Ultra, which has no limits on desktops.
+- Phones and tablets keep their limit of 1,008 MiB of texture memory on every preset, Ultra included.
+- High draws at full resolution.
+- A full limit lowers the quality. Nothing disappears.
+
+## Data
+
+| Limit | Low | Medium | High | Ultra | Where the figure comes from |
+| --- | --- | --- | --- | --- | --- |
+| `textureMemoryMiB` | 256 | 512 | 1,024 | none | D-12, which measured where a tablet's tab dies |
+| `geometryMemoryMiB` | 128 | 256 | 512 | none | not measured: a placeholder |
+| `shadowMemoryMiB` | 16 | 48 | 96 | none | not measured: a placeholder that holds each preset's own shadow settings |
+| `maxPixels` | 3,686,400 | 8,294,400 | 20,358,144 | none | display sizes: 2560 x 1440, 3840 x 2160 and 6016 x 3384 |
+
+The presets' own shadow settings, with every tile in use, come from their sizes: 2 bytes for each texel of the shadow map and 4 for each texel of the atlas.
+
+| Preset | Shadow map | Atlas | Both |
+| --- | --- | --- | --- |
+| Low | 4 MiB | 4 MiB | 8 MiB |
+| Medium | 24 MiB | 8 MiB | 32 MiB |
+| High | 24 MiB | 64 MiB | 88 MiB |
+
+How the data is produced: `bun tools/showcase-limits.ts` opens each showcase at each of the three presets and writes what it takes to `tools/showcase-limits.json`. With `--survey`, it opens every demo and prints the figures.
+
+## Look
+
+A scene within its limits draws as it did. A scene past one draws what the engine's own lighter settings draw: the next mip level, the next level of detail, a shadow map of half the side.
+
+## Decision
+
+**The settings.** Each limit is a quality setting that changes during play. The page's options and `quality.set` take any value above the setting's floor, `Infinity` included. The engine applies the lower of the value and the preset's limit, and a development build warns of a larger value. It keeps the value that was asked, so a switch to a heavier preset gives the page as much of it as that preset allows.
+
+**Textures.** D-69's drops stay. The store used to act 5% past the budget; it now acts at the budget, so textures that can drop never stay over it.
+
+**Geometry.** The limit counts the vertex and index buffers of every mesh, and the morph deltas. Past it, the buffers first give up the room that they keep for growth.
+
+Then a mesh with levels of detail loses its finest triangles. The base mesh takes the triangles of the next level, with only the vertices that the levels left still use. Its id stays, so each object, instance row and shadow that draws it draws the coarser level, and a ray tests the coarser triangles.
+
+The engine keeps what it took out in its own memory, and gives it back once the meshes fit 5% under the limit. A mesh loses at most 3 levels. The mesh that lost the fewest goes first, then the one that frees the most bytes. A later stage of a staged model waits for room before it downloads.
+
+**Shadow maps.** The directional lights' map and the atlas of spot and point lights share one limit. While both pass it, the one that takes more bytes draws at half its side, down to 256 texels. The cascades and the tiles keep their number, so every light keeps its shadow, and the sun's shadows keep their reach.
+
+**Pixels.** The page sizes the drawing buffer. A canvas with more pixels than the limit keeps its shape, and draws at a lower pixel ratio. High's number holds a 6K display, so High draws every display up to that size at full resolution. It is no speed tool: it does not promise a frame rate on a 5K or a 6K display.
+
+**What cannot shrink.** A mesh goes over the limit when it has no levels, has morph targets, draws a cluster tree, or has vertices that the sketch rewrites. So does a texture without a file to load again. It still draws. A development build warns once for each limit, and names the largest three.
+
+**The figures.** `engine.measure()` gives `limits`, with `used`, `limit` and `cut` for each cost. The stats overlay's Memory tab shows the same.
+
+**The showcases.** No showcase page draws in CI. So `tools/showcase-limits.json` records what each one takes at Low, Medium and High, and a unit test judges the record. It fails when a cost passes its limit, when the engine cut something that the test does not list, and when a showcase's files or a limit changed since the figures. It cannot see a change of the engine that makes the same scene take more.
+
+Rejected:
+
+- An error past a limit. The scene would not draw on the preset at all, where a coarser picture costs little.
+- Refusing an object, a light's shadow or a texture past a limit. Something would disappear, against the rule.
+- A page option that raises a limit, as `textureMemoryMiB` did. The preset would then promise nothing.
+- A limit for each scene, or a larger one for the showcases. The owner ruled one number for each preset.
+- Fewer cascades or tiles past the shadow limit. Shadows far away, or whole lights' shadows, would disappear.
+- Choosing a coarser level when each object is drawn, with every level kept on the GPU. It saves work for the GPU and frees no memory.
+- A pixel limit of 3840 x 2160 at High. A 5K or a 6K display would draw below its own resolution, against the ruling that High draws at full resolution.
+
+## How three.js handles it
+
+three.js has no quality presets and sets no limits. Its shadow map takes the size that the light names, up to the largest texture of the device. `renderer.setPixelRatio` caps the pixels where the app asks. An app that wants a limit counts its own geometries and textures, as `renderer.info.memory` gives their number and not their bytes.
+
+## Consequences
+
+- `packages/engine/src/quality/presets.ts` holds the limits, and `holdLimits` applies them. `packages/engine/src/sketch/memory-limits.ts` sends them to the core and warns.
+- `crates/null3d-render/src/meshes/fit.rs` drops and restores levels of detail, and `shadow_memory.rs` fits the shadow maps. `packages/engine/src/page/canvas-watch.ts` fits the canvas.
+- A dropped level stays in the engine's WebAssembly memory. The geometry limit frees GPU memory alone.
+- The geometry limit leaves out the tables of a mesh's cluster tree, which is content that cannot drop.
+- A single shadow atlas above 1 GiB still fails with E1501 on Ultra.
+- A page that raised `textureMemoryMiB` on Low, Medium or High now draws with the preset's own value.
+- The docs are in [Quality presets](../../docs/concepts/quality-presets.md#fixed-limits), and [Examples](../examples.md#the-showcases-and-the-presets-limits) covers the showcases' record.

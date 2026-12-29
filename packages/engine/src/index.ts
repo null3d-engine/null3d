@@ -84,6 +84,8 @@ export type {
 	FrameMetrics,
 	FrameSummary,
 	GpuPassStats,
+	LimitedCost,
+	LimitStats,
 	LoadFigures,
 	MainThreadStats,
 	MaterialTableStats,

@@ -302,6 +302,67 @@ fn a_hero_tile_sizes_every_layer<B: Tiles>(renderer: B) {
     );
 }
 
+/// The shadow memory limit halves the side of the maps that take the most until the sun's cascades
+/// and the atlas fit, on either builder, and every light keeps its tile. Room gives the sides back.
+fn the_shadow_limit_halves_the_largest_maps<B: Tiles>(renderer: B) {
+    const MIB: u64 = 1 << 20;
+    let settings = TileSettings {
+        tiles: 4,
+        size: 512,
+        point_shadows: false,
+    };
+    let mut world = world(renderer, settings);
+    let hero = world.objects[0];
+    let (_, sun) = world.add_sun(2);
+    let table = world.light_table.as_mut().unwrap();
+    table
+        .set_value(sun, value::SHADOW_MAP_SIZE, 2048.0)
+        .unwrap();
+    table.set_hero(sun, hero).unwrap();
+    table.set_value(sun, value::HERO_SIZE, 2048.0).unwrap();
+    world.add_spot([-3.0, 4.0, 0.0], 6.0);
+    let mut mock = MockBackend::default();
+    world.frame = 0;
+    // Without a limit: two cascades of 8 MiB and two layers of 16 MiB.
+    step(&mut world, &mut mock, true);
+    let fit = world.renderer.settings_mut().shadow_fit();
+    assert_eq!((fit.sun, fit.atlas), (2048, 2048));
+    assert_eq!((fit.bytes, fit.wanted), (48 * MIB, 48 * MIB));
+    // The atlas halves to 8 MiB, then the cascades to 4 MiB.
+    world.renderer.settings_mut().set_shadow_limit(20 * MIB);
+    step(&mut world, &mut mock, false);
+    let fit = world.renderer.settings_mut().shadow_fit();
+    assert_eq!((fit.sun, fit.atlas), (1024, 1024));
+    assert_eq!((fit.bytes, fit.wanted), (12 * MIB, 48 * MIB));
+    assert_eq!(
+        world.renderer.tiles().shape(),
+        Some(AtlasShape {
+            layers: 2,
+            size: 1024
+        })
+    );
+    assert_eq!(world.renderer.settings_mut().sun_shadow_cascades(), 2);
+    // The new maps draw every light's tile again.
+    assert_eq!(world.renderer.tiles().drawn(), 2);
+    step(&mut world, &mut mock, false);
+    assert_eq!(world.renderer.tiles().drawn(), 0);
+    // The limit's end gives the sides back.
+    world.renderer.settings_mut().set_shadow_limit(0);
+    step(&mut world, &mut mock, false);
+    assert_eq!(world.renderer.settings_mut().shadow_fit().bytes, 48 * MIB);
+    assert_eq!(world.renderer.tiles().shape().unwrap().size, 2048);
+}
+
+#[test]
+fn webgpu_the_shadow_limit_halves_the_largest_maps() {
+    the_shadow_limit_halves_the_largest_maps(GpuDrivenRenderer::new(Default::default()));
+}
+
+#[test]
+fn webgl2_the_shadow_limit_halves_the_largest_maps() {
+    the_shadow_limit_halves_the_largest_maps(CpuCulledRenderer::new(CpuCulledConfig::default()));
+}
+
 /// A hero tile that makes the atlas larger than the engine allows fails the frame, on either
 /// builder, with the atlas's bytes, rather than asking a device for a texture it cannot hold.
 fn too_large_an_atlas_fails_the_frame<B: Tiles>(renderer: B) {

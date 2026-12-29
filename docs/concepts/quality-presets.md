@@ -336,15 +336,36 @@ Every layer then takes the size of the preset's `heroTileSize`: 1,024 texels on 
 
 The anisotropic filtering cap limits the `anisotropy` option of every texture, so surfaces seen at a slant cost fewer texture reads on the lighter presets. The upload budget sets the texel bytes that one frame sends to the GPU. [Hard limits on each device](#hard-limits-on-each-device) gives its values and the option that changes it. `quality.set({ maxAnisotropy })` changes the cap during play.
 
+### Fixed limits
+
+Low, Medium and High each hold four fixed limits, the same in every scene: the GPU memory of textures, of meshes and of shadow maps, and the pixels of the canvas. A page and a sketch can ask for less, never for more. Ultra has no such limit on desktops, so a scene that needs more names Ultra. [Hard limits on each device](#hard-limits-on-each-device) gives the numbers.
+
+A scene that passes a limit draws at a lower quality, and nothing disappears:
+
+| Limit | Setting | What happens past it |
+| --- | --- | --- |
+| Texture memory | `textureMemoryMiB` | Textures from files lose their largest mip levels, as [Texture memory](#texture-memory) explains |
+| Geometry memory | `geometryMemoryMiB` | Models with levels of detail draw from a coarser level. The mesh that frees the most memory goes first, and a mesh loses at most 3 levels |
+| Shadow map memory | `shadowMemoryMiB` | The shadow map, or the atlas of spot and point lights, draws at half its side or less |
+| Canvas pixels | `maxPixels` | The canvas keeps its shape and size on the page, and draws at a lower pixel ratio |
+
+A finest level that the geometry limit dropped comes back once room returns. A dropped level stays in the engine's own memory meanwhile. So the limit frees GPU memory, and not WebAssembly memory. A finer level that a model [downloads later](../api/assets.md) waits for room first.
+
+Some content cannot shrink. It is a mesh without levels of detail, with morph targets, with a cluster tree or with vertices that the sketch rewrites, and a texture that the sketch made from an image or from data. It goes over the limit and still draws. A development build then warns once for each limit, and names the largest such meshes or textures.
+
+The option of `createEngine` with a setting's name lowers that limit from the start, and `quality.set` lowers it during play. A value above the preset's own counts as the preset's own, and a development build warns. The sketch's value stays, so a switch to a heavier preset gives the sketch as much of it as that preset allows.
+
+[`engine.measure`](../api/stats.md#limits) reports what the scene takes of each limit, and the stats overlay's Memory tab shows the same figures.
+
 ### Texture memory
 
 The texture memory budget caps the GPU memory of the scene's textures. A phone or a tablet closes a tab that uses too much memory, with no warning, so the budget keeps textures well below that point. Each preset's budget stays under half the lowest point that the engine's tab memory test measured on the devices that the preset serves. The budget is in [budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs).
 
-Phones and tablets take at most 1,008 MiB on any preset, and the page can replace that cap and the preset's budget. [Hard limits on each device](#hard-limits-on-each-device) gives the numbers and the option.
+Phones and tablets take at most 1,008 MiB on any preset, Ultra included, and a page cannot raise that cap. [Hard limits on each device](#hard-limits-on-each-device) gives the numbers.
 
 ```mermaid
 flowchart LR
-    over["Textures pass the budget by 5%"] --> pack["Free layers of texture arrays go first"]
+    over["Textures pass the budget"] --> pack["Free layers of texture arrays go first"]
     pack --> drop["Drop the largest mip level of the next texture in order"]
     drop -- "still over the budget, less 5%" --> drop
     room["Textures 5% under the budget"] --> back["Load a dropped level again from its file"]
@@ -360,7 +381,7 @@ A texture loses at most 3 levels, so a texture of 1024 x 1024 texels keeps at le
 
 So do environment maps, the built-in room's among them.
 
-When room returns, 5% under the budget, the engine loads the dropped levels again from the texture's file. The browser's cache usually holds the file. The texture draws with the levels it has until the new ones are on the GPU. The band of 5% on either side keeps the engine from dropping and loading the same levels in turn.
+When room returns, 5% under the budget, the engine loads the dropped levels again from the texture's file. The browser's cache usually holds the file. The texture draws with the levels it has until the new ones are on the GPU. The band of 5% keeps the engine from dropping and loading the same levels in turn.
 
 The sketch reads the memory and the dropped levels in `quality.textureMemory`: [Quality API](../api/quality.md#texture-memory).
 
@@ -454,19 +475,23 @@ It runs beside the depth prepass, which ambient occlusion and screen-space bounc
 
 ## Hard limits on each device
 
-The engine sets these limits. The texture budget, the upload budget and the memory maximum can change; the material table cannot. Read them before you plan a scene's memory and its start.
+The engine sets these limits. A page can lower the first four, and can change the upload budget and the memory maximum. The material table cannot change. Read them before you plan a scene's memory and its start.
 
 | Limit | Low | Medium | High | Ultra |
 | --- | --- | --- | --- | --- |
-| Texture memory | 256 MiB | 512 MiB | 1,024 MiB | 2,048 MiB |
+| Texture memory | 256 MiB | 512 MiB | 1,024 MiB | None |
+| Geometry memory | 128 MiB | 256 MiB | 512 MiB | None |
+| Shadow map memory | 16 MiB | 48 MiB | 96 MiB | None |
+| Canvas pixels | 2560 x 1440 | 3840 x 2160 | 6016 x 3384 | None |
 | Texel bytes that one frame uploads | 2 MiB | 4 MiB | 8 MiB | 16 MiB |
 | Engine memory maximum | 1,024 MiB | 1,024 MiB | 1,024 MiB | 1,024 MiB |
 | Places in the material table | 1,024 | 1,024 | 1,024 | 1,024 |
 
 Phones start at Low, tablets at Medium and desktops at High. A tablet can name High, and a page can name a preset, though compatibility mode caps it at Medium.
 
-- **Texture memory.** The budget caps the GPU memory of the scene's textures. On a phone or a tablet it is at most 1,008 MiB on any preset. That is half the 2,016 MiB at which an iPad Pro's tab closed.
-- **Changing the texture budget.** The `textureMemoryMiB` option of `createEngine` replaces the preset's budget and the cap, and `quality.set({ textureMemoryMiB })` changes it during play. A page that sets a larger value on a phone removes the ceiling that keeps the tab open. Raise it only for a scene that needs it, and measure the page on the phone.
+- **The first four.** They are [fixed limits](#fixed-limits): a scene that passes one draws at a lower quality.
+- **Texture memory on phones and tablets.** It is at most 1,008 MiB on any preset, Ultra included. That is half the 2,016 MiB at which an iPad Pro's tab closed.
+- **Canvas pixels.** The limit counts the pixels of the canvas, whatever its shape. High's holds a 6K display, so High draws at the full resolution of every display up to that size.
 - **Upload bytes a frame.** A frame sends at most this many texel bytes to the GPU, so loading many textures does not make one frame slow. A larger texture goes up over several frames. `quality.set({ uploadBytesPerFrame })` changes the budget during play. After the setup and until the scene first settles, a slow frame may send more: as much as frames at 60 a second would have sent in its time, up to 16 MiB. No more than 32 MiB waits for the GPU then, so a GPU that answers late holds the uploads back. A budget that the sketch sets itself holds for every frame.
 - **Engine memory maximum.** The engine's WebAssembly memory is 1,024 MiB on every preset, and 1,024 MiB is the supported maximum. The `memory` option of `createEngine` takes up to 4,096 MiB, a measurement on each device. A scene that needs more memory than it has stops with [E1109](../errors/E1109.md).
 - **Recovery copies.** On a phone or a tablet the engine keeps a copy of each image and data texture after upload. The texture then draws with its map again after the browser takes the GPU away. The copy costs about the texture's size in engine memory again, and it does not count toward the texture memory budget.

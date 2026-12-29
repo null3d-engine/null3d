@@ -8,6 +8,7 @@
 // chose itself keeps its value when the engine's calibration changes the preset. A sketch's own
 // systems register budgets, whose scale the frame-budget governor lowers with its other steps.
 
+import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import { budgetScale, budgetSteps } from '../quality/budget';
 import type { CalibrationTiming, KnownSwitches, PresetCheck } from '../quality/check';
@@ -15,12 +16,15 @@ import {
 	BUILD_AHEAD,
 	type BuildAhead,
 	capPixels,
-	capTextureMemory,
 	checkSettings,
 	defaultMinPixelRatio,
+	holdLimits,
+	LIMIT_SETTINGS,
 	LIVE_SETTINGS,
+	type LimitSetting,
 	presetArgument,
 	presetIndex,
+	presetLimit,
 	presetSettings,
 	type QualityPreset,
 	type QualitySettingName,
@@ -44,8 +48,8 @@ export interface QualityStart {
 	/** The GPU path's highest preset, which caps the presets that `setPreset` gets. */
 	highest: QualityPreset;
 	/**
-	 * The most texture memory in MiB that a preset gives on this kind of device, unless the page's
-	 * options give the texture memory. Without it, there is no cap.
+	 * The most texture memory in MiB that this kind of device takes, on every preset and whatever the
+	 * page asks for. Without it, there is no cap.
 	 */
 	textureCapMiB?: number;
 	/**
@@ -484,6 +488,28 @@ export class GameBudgets {
 	}
 }
 
+/** True for the name of a setting that is a limit. */
+function isLimit(name: string): name is LimitSetting {
+	return (LIMIT_SETTINGS as readonly string[]).includes(name);
+}
+
+/**
+ * The warning for a page or a sketch that asked for more than a limit of its preset. A limit that
+ * Ultra has too is the device's, so naming Ultra does not help there.
+ */
+function limitCutWarning(
+	call: string,
+	name: LimitSetting,
+	asked: number,
+	limit: number,
+	preset: QualityPreset,
+): string {
+	const cut = `${call} asked for ${name} ${asked}, but the limit is ${limit} on the ${preset} preset`;
+	return presetLimit(name, preset) === limit
+		? `${cut}, the same in every scene. The engine uses ${limit}. Name the 'ultra' preset for a scene that needs more.`
+		: `${cut} of a phone or a tablet. The engine uses ${limit}.`;
+}
+
 /** No change since the frame that last asked. */
 export const NO_CHANGE = 0;
 /** A change of settings that apply during play, which the change handlers hear of. */
@@ -519,6 +545,10 @@ export class SketchQuality implements Quality {
 	/** The preset of the engine's own choice. */
 	private automatic: QualityPreset;
 	private readonly textureCapMiB: number;
+	/** The limits that the sketch asked for, before the preset's own cut them. */
+	private asked: Partial<Record<LimitSetting, number>> = {};
+	/** The limits that a development build has warned of, once each. */
+	private readonly warned = new Set<LimitSetting>();
 	private readonly smallTablet: boolean;
 	/** How many times the sketch asked for a preset, which ends a calibration that runs. */
 	private requests = 0;
@@ -548,6 +578,7 @@ export class SketchQuality implements Quality {
 		this.automatic = start.automatic ?? start.preset;
 		this.textureCapMiB = start.textureCapMiB ?? Number.POSITIVE_INFINITY;
 		this.smallTablet = start.smallTablet ?? false;
+		if (DEV) this.warnOfCuts('createEngine()', start.options, start.preset);
 		const { settings } = this;
 		this.governor = governor ?? {
 			steps: 0,
@@ -608,13 +639,16 @@ export class SketchQuality implements Quality {
 		for (const [name, value] of Object.entries(settings)) {
 			if (value === undefined) continue;
 			this.owned.add(name as QualitySettingName);
+			if (isLimit(name)) this.asked[name] = value as number;
 			if (this.governor.lowest) Object.assign(this.chosenInTier, { [name]: value });
 		}
-		return this.update(this.preset, {
+		if (DEV) this.warnOfCuts('quality.set()', settings, this.preset);
+		const next = {
 			...settings,
 			...(raisesCap && { maxRenderScale: lowest }),
 			...this.pixelFloor(settings.maxPixelRatio),
-		});
+		};
+		return this.update(this.preset, holdLimits(next, this.preset, this.textureCapMiB));
 	}
 
 	/**
@@ -659,6 +693,7 @@ export class SketchQuality implements Quality {
 		this.choice = wanted === 'auto' ? wanted : next;
 		this.requests++;
 		this.owned.clear();
+		this.asked = {};
 		this.chosenInTier = {};
 		return this.update(next, this.presetValues(next, this.options), undefined, this.choice);
 	}
@@ -729,15 +764,30 @@ export class SketchQuality implements Quality {
 	stepSettings(to: QualityPreset): QualitySettings {
 		const kept: Record<string, unknown> = { ...this.options };
 		const current = this.settings as unknown as Record<string, unknown>;
-		for (const name of this.owned) kept[name] = current[name];
+		for (const name of this.owned)
+			kept[name] = (isLimit(name) ? this.asked[name] : undefined) ?? current[name];
 		if (this.owned.has('minRenderScale')) kept.minPixelRatio ??= 0;
 		return this.presetValues(to, kept as Partial<QualitySettings>);
 	}
 
-	/** The settings of `preset`, with `kept`'s values, under the device's memory caps. */
+	/**
+	 * Warns, once for each limit, that `call` asked for more than `preset` allows, which the engine
+	 * cuts to the preset's limit.
+	 */
+	private warnOfCuts(call: string, wanted: Partial<QualitySettings>, preset: QualityPreset): void {
+		for (const name of LIMIT_SETTINGS) {
+			const value = wanted[name];
+			const limit = presetLimit(name, preset, this.textureCapMiB);
+			if (value === undefined || value <= limit || this.warned.has(name)) continue;
+			this.warned.add(name);
+			console.warn(`null3D: ${limitCutWarning(call, name, value, limit, preset)}`);
+		}
+	}
+
+	/** The settings of `preset`, with `kept`'s values, under the preset's and the device's limits. */
 	private presetValues(preset: QualityPreset, kept: Partial<QualitySettings>): QualitySettings {
 		const settings = presetSettings(preset, kept, this.tier);
-		capTextureMemory(settings, kept, this.textureCapMiB);
+		holdLimits(settings, preset, this.textureCapMiB);
 		return capPixels(settings, kept, preset, this.smallTablet);
 	}
 

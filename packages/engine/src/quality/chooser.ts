@@ -55,7 +55,7 @@ export const TABLET_MIN_EDGE = 600;
 /**
  * The most GPU memory in MiB that textures take on phones and tablets, whatever preset runs: half
  * the GPU texture memory at which a tablet's tab died (D-12). A page's own `textureMemoryMiB`
- * option still gives its value.
+ * option can only lower it.
  */
 export { MOBILE_TEXTURE_MEMORY_MIB };
 

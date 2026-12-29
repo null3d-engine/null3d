@@ -8,6 +8,7 @@ import { FORMAT_CANVAS, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
 import { JoinedBuilds } from '../gpu/effect-join';
 import { GpuMemory } from '../gpu/memory';
 import type { EngineCapabilities } from '../page/engine';
+import { limitStats } from '../page/frame-stats';
 import type { HoldScript } from '../page/hold';
 import type { CoreDevice, SceneOutput } from '../page/limits';
 import {
@@ -6382,6 +6383,58 @@ describe('SketchRunner and quality presets', () => {
 		figures.fill(0);
 		for (let k = 0; k < 8; k++) step();
 		expect(figures[MemoryFigure.MapBytes]).toBe(0);
+	});
+
+	it("publishes each limited cost beside the preset's limit, and tells the sketch of a dropped level", async () => {
+		const MIB = 1024 * 1024;
+		let dropped = 0;
+		let changes = 0;
+		const sent = new Map<number, number>();
+		let wanted = 3 * MIB;
+		const { runner, metrics, control, context } = await start(() => ({}), undefined, {
+			answers: {
+				setMemoryLimit: (cost, kib) => {
+					sent.set(cost as number, kib as number);
+					return 0;
+				},
+				memoryCost: (figure) => {
+					if (figure === C.MEMORY_COST_DROPPED_MESH_LEVELS) return dropped;
+					if (figure === C.MEMORY_COST_SHADOWS_WANTED) return wanted;
+					return figure === C.MEMORY_COST_SHADOWS ? 3 * MIB : 0;
+				},
+			},
+		});
+		const medium = presetSettings('medium');
+		expect(sent.get(C.MEMORY_LIMIT_GEOMETRY)).toBe(medium.geometryMemoryMiB * 1024);
+		expect(sent.get(C.MEMORY_LIMIT_SHADOWS)).toBe(medium.shadowMemoryMiB * 1024);
+		context.quality.onChange(() => {
+			changes++;
+		});
+		Atomics.store(control.slots, Slot.CanvasWidth, 1000);
+		Atomics.store(control.slots, Slot.CanvasHeight, 600);
+		sampleFrames(metrics, true);
+		runner.step(16);
+		const limits = {
+			textures: { used: 0, limit: Number.POSITIVE_INFINITY, cut: false },
+			geometry: { used: MESH_BYTES, limit: medium.geometryMemoryMiB * MIB, cut: false },
+			shadows: { used: 3 * MIB, limit: medium.shadowMemoryMiB * MIB, cut: false },
+			pixels: { used: 600_000, limit: medium.maxPixels, cut: false },
+		};
+		expect(limitStats(metrics, false)).toEqual(limits);
+		dropped = 2;
+		wanted = 12 * MIB;
+		for (let k = 2; k <= 9; k++) runner.step(16 * k);
+		expect(limitStats(metrics, true)).toEqual({
+			textures: limits.textures,
+			geometry: { ...limits.geometry, cut: true },
+			shadows: { ...limits.shadows, cut: true },
+			pixels: { ...limits.pixels, cut: true },
+		});
+		expect(changes).toBe(1);
+		// A setting below the preset's limit reaches the core at once.
+		context.quality.set({ geometryMemoryMiB: 20 });
+		runner.step(160);
+		expect(sent.get(C.MEMORY_LIMIT_GEOMETRY)).toBe(20 * 1024);
 	});
 
 	it('calibrates the preset before play, and keeps a preset that holds the target', async () => {

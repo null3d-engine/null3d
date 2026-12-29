@@ -302,7 +302,10 @@ export interface TextureMemoryStats {
 	 * The texture memory budget counts this figure, and `quality.textureMemory.bytes` gives it too.
 	 */
 	residentBytes: number;
-	/** The bytes that textures may take: the quality setting `textureMemoryMiB` in bytes. */
+	/**
+	 * The bytes that textures may take: the quality setting `textureMemoryMiB` in bytes, or
+	 * `Infinity` for no limit.
+	 */
 	budgetBytes: number;
 	/**
 	 * `usedBytes` split by the kind of GPU texture: 2D maps, which images, data, files and light maps
@@ -327,6 +330,77 @@ export interface TextureMemoryStats {
 	 * draws drew no frame during the measurement, which a short one on a slow GPU can see.
 	 */
 	gpuBytes: number | null;
+}
+
+/**
+ * One cost of the scene beside the limit that the quality preset sets, in `FrameMetrics.limits`.
+ *
+ * @category api/stats
+ */
+export interface LimitedCost {
+	/** What the scene takes at the measurement's end. */
+	used: number;
+	/** The most that it may take, or `Infinity` for no limit. */
+	limit: number;
+	/**
+	 * True where the scene draws with less than it asks for, to stay within the limit: textures
+	 * without their largest mip levels, meshes without their finest levels of detail, smaller shadow
+	 * maps, or a canvas at a lower pixel ratio.
+	 */
+	cut: boolean;
+}
+
+/**
+ * The costs that the quality preset limits, each beside its limit, as `engine.measure` gives them.
+ * Low, Medium and High have one number for each cost, the same in every scene. `used` can pass
+ * `limit` only for content that cannot shrink, which a development build names in a warning.
+ *
+ * @category api/stats
+ */
+export interface LimitStats {
+	/** The textures, in GPU bytes, against the setting `textureMemoryMiB`. */
+	textures: LimitedCost;
+	/**
+	 * The meshes' vertices, indices and morph deltas, in GPU bytes, against the setting
+	 * `geometryMemoryMiB`.
+	 */
+	geometry: LimitedCost;
+	/** The shadow maps, in GPU bytes, against the setting `shadowMemoryMiB`. */
+	shadows: LimitedCost;
+	/** The canvas's drawing buffer, in pixels, against the setting `maxPixels`. */
+	pixels: LimitedCost;
+}
+
+/**
+ * The limited costs that the sketch thread published last, for `engine.measure`. `pixelsCut` says
+ * whether the page's canvas draws at a lower ratio to stay within its pixel limit.
+ */
+export function limitStats(metrics: ArrayBufferLike, pixelsCut: boolean): LimitStats {
+	const figures = memoryFigures(metrics);
+	const figure = (at: number) => figures[at] as number;
+	const cost = (used: number, limit: number, cut: boolean): LimitedCost => ({
+		used: figure(used),
+		limit: figure(limit),
+		cut,
+	});
+	return {
+		textures: cost(
+			MemoryFigure.TextureBytes,
+			MemoryFigure.TextureBudgetBytes,
+			figure(MemoryFigure.DroppedLevels) > 0,
+		),
+		geometry: cost(
+			MemoryFigure.MeshBytes,
+			MemoryFigure.MeshLimitBytes,
+			figure(MemoryFigure.DroppedMeshLevels) > 0,
+		),
+		shadows: cost(
+			MemoryFigure.ShadowBytes,
+			MemoryFigure.ShadowLimitBytes,
+			figure(MemoryFigure.ShadowWantedBytes) > figure(MemoryFigure.ShadowBytes),
+		),
+		pixels: cost(MemoryFigure.Pixels, MemoryFigure.PixelLimit, pixelsCut),
+	};
 }
 
 /** The texture memory figures that the engine's threads published last, for `engine.measure`. */
@@ -371,6 +445,11 @@ export interface FrameMetrics extends FrameSummary {
 	 * during the measurement, as in a hidden tab.
 	 */
 	textures: TextureMemoryStats | null;
+	/**
+	 * What the scene takes of each cost that the quality preset limits, beside its limit, or null
+	 * when no frame ran during the measurement.
+	 */
+	limits: LimitStats | null;
 	/** Bytes of the engine's WebAssembly file as the page downloaded it. */
 	downloadBytes: { wasm: number | null };
 	/** Frame records the page read too late; nonzero means some frames are missing from the figures. */

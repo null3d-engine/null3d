@@ -74,6 +74,12 @@ function noFigures(tier: Tier, preset: QualityPreset): FrameStats {
 		meshBytes: 0,
 		gpuTextureBytes: 0,
 		gpuBufferBytes: 0,
+		meshLimitBytes: 0,
+		droppedMeshLevels: 0,
+		shadowBytes: 0,
+		shadowLimitBytes: 0,
+		pixels: 0,
+		pixelLimit: 0,
 		memoryAreas: new Array<number>(MEMORY_AREA_COUNT * MEMORY_AREA_VALUES).fill(0),
 	};
 }

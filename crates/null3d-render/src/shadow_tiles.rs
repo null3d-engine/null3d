@@ -86,6 +86,7 @@ use crate::frame::{FrameInput, NO_MESH, RecordError, UploadArena};
 use crate::frame_data::FrameUniform;
 use crate::meshes::MeshStorage;
 use crate::pipelines::PassTargets;
+use crate::shadow_memory::ShadowMaps;
 use crate::shadows::{HeroShadow, ShadingCamera, camera_world};
 use crate::view::ViewFrame;
 
@@ -101,9 +102,12 @@ pub const MAX_ATLAS_BYTES: u64 = 1 << 30;
 /// A mebibyte, as the atlas's size is counted.
 const MIB: u64 = 1 << 20;
 
-/// The bytes that the atlas of `shape` takes: each layer at 4 bytes a texel.
+/// The bytes of a texel of the atlas: a 32-bit float of depth.
+const TEXEL_BYTES: u32 = 4;
+
+/// The bytes that the atlas of `shape` takes.
 fn atlas_bytes(shape: AtlasShape) -> u64 {
-    u64::from(shape.layers) * u64::from(shape.size) * u64::from(shape.size) * 4
+    u64::from(shape.layers) * u64::from(shape.size) * u64::from(shape.size) * u64::from(TEXEL_BYTES)
 }
 
 /// What the tiles' shadow passes draw into: the atlas's 32-bit float depth, with one sample and no
@@ -404,6 +408,8 @@ struct HeroSlot {
 #[derive(Debug)]
 pub struct ShadowTiles {
     settings: TileSettings,
+    /// The most texels on each side of the atlas's layers, which the shadow memory limit sets.
+    most_side: u32,
     shape: AtlasShape,
     slots: [Slot; MAX_TILES],
     /// The shape of each tile's view in the frame planned last, for the tiles that lights hold.
@@ -452,6 +458,7 @@ impl ShadowTiles {
     pub fn new() -> Self {
         Self {
             settings: TileSettings::default(),
+            most_side: u32::MAX,
             shape: AtlasShape { layers: 0, size: 0 },
             slots: [Slot::default(); MAX_TILES],
             shapes: [TileShape::default(); MAX_TILES],
@@ -504,6 +511,27 @@ impl ShadowTiles {
         self.waiting
     }
 
+    /// The maps that the atlas asks for before the shadow memory limit cuts their side, for the
+    /// lights `shadows` that cast, with `settings` and a hero tile of `hero` texels, if any.
+    pub fn wanted(
+        &self,
+        shadows: &[LightShadow],
+        settings: TileSettings,
+        hero: Option<u32>,
+    ) -> ShadowMaps {
+        let shape = self.shape_for(shadows, settings, hero);
+        ShadowMaps {
+            layers: shape.layers,
+            side: shape.size,
+            texel_bytes: TEXEL_BYTES,
+        }
+    }
+
+    /// Holds the atlas's layers at `side` texels on each side at most, from the next plan on.
+    pub fn set_most_side(&mut self, side: u32) {
+        self.most_side = side.max(1);
+    }
+
     /// The uniform block of the frame planned last.
     pub fn uniform(&self) -> &TileUniform {
         &self.uniform
@@ -543,7 +571,8 @@ impl ShadowTiles {
         self.hero_uniform = HeroUniform::default();
         let shadows = input.shadow_lights;
         let hero = hero.filter(|hero| hero.bounds.half > 0.0 && hero.bounds.away > 0.0);
-        let shape = self.shape_for(shadows, settings, hero.map(|hero| hero.size));
+        let mut shape = self.shape_for(shadows, settings, hero.map(|hero| hero.size));
+        shape.size = shape.size.min(self.most_side);
         let bytes = atlas_bytes(shape);
         if bytes > MAX_ATLAS_BYTES {
             return Err(RecordError::ShadowAtlasTooLarge {

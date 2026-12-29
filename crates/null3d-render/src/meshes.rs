@@ -39,6 +39,9 @@ use crate::morph::{MORPH_LOCATION, MorphError, MorphTargets, with_ranges};
 use crate::piece_check::PieceCheck;
 use crate::pieces::{Piece, PieceError, PieceTable};
 
+mod fit;
+pub use fit::{BAND_PERCENT, Chain, MAX_DROPPED_LEVELS, MIN_DROP_BYTES, Refit};
+
 /// The most vertices one part of a mesh uses, and the most a WebGL2 page holds: what 16-bit
 /// indices reach below 65,535, the index that WebGL2 always reads as a primitive restart.
 pub const MAX_PAGE_VERTICES: u32 = u16::MAX as u32;
@@ -285,6 +288,8 @@ pub struct MeshStorage {
     pieces: PieceTable,
     /// The check of what each mesh's pieces cull, which draws a mesh whole while they do not pay.
     piece_check: PieceCheck,
+    /// The geometry memory limit, and the levels that meshes dropped for it.
+    fit: fit::Fit,
 }
 
 /// Why [`MeshStorage::update_vertices`] refused an update. It changes no vertex then.
@@ -505,6 +510,7 @@ impl MeshStorage {
             updated: Vec::new(),
             pieces: PieceTable::default(),
             piece_check: PieceCheck::default(),
+            fit: fit::Fit::default(),
         }
     }
 
@@ -995,6 +1001,7 @@ impl MeshStorage {
     /// Gives `slot` the lowest id of a removed mesh, or a new one, and returns it. The caller
     /// reserved room in the mesh lists.
     fn take_id(&mut self, slot: MeshSlot) -> u32 {
+        self.fit.stale = true;
         let lowest = (0..self.free.len()).min_by_key(|&k| self.free[k]);
         match lowest.map(|k| self.free.swap_remove(k)) {
             Some(id) => {
@@ -1064,6 +1071,7 @@ impl MeshStorage {
         placed.index_count = indices.len() as u32;
         // The pieces named runs of the old list.
         self.pieces.clear(mesh);
+        self.fit.stale = true;
         Ok(())
     }
 
@@ -1538,6 +1546,7 @@ impl MeshStorage {
     /// the data changed. Other ids are skipped. The removed ids stay taken until
     /// [`MeshStorage::release`] gives them to later meshes.
     pub fn remove(&mut self, ids: &[u32]) -> MeshMoves {
+        self.fit.stale = true;
         let (mut parts, mut spheres, mut reaches, mut texels) = Default::default();
         let mut sources = Gaps::default();
         // A level draws its base's vertices, so it goes with the base rather than outlive them.

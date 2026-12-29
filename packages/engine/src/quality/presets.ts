@@ -91,14 +91,41 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: { min: 1, max: 16, whole: true },
 	},
+	// The four limits (`LIMIT_SETTINGS`). Low, Medium and High hold one number each, the same in
+	// every scene: a page or a sketch asks for less, and a larger value counts as the preset's own.
+	// Ultra has none on desktops (D-553).
+	//
 	// The GPU memory that textures may take. Past it, the engine drops the largest mip levels of
 	// the textures that it can load again, and loads them again once room returns (D-69). Low and
 	// Medium stay under half the GPU texture memory at which a tablet's tab died (D-12), and
-	// phones and tablets cap the heavier presets at that half (chooser.ts).
+	// phones and tablets cap every preset at that half (chooser.ts).
 	textureMemoryMiB: {
-		presets: [256, 512, 1024, 2048],
+		presets: [256, 512, 1024, Number.POSITIVE_INFINITY],
 		changes: 'live',
-		values: { min: 64, max: 16384, whole: true },
+		values: { min: 64, max: Number.POSITIVE_INFINITY, whole: true },
+	},
+	// The GPU memory that meshes may take: their vertices, indices and morph deltas. Past it, models
+	// draw from their coarser levels of detail, and their finest levels come back with the room.
+	geometryMemoryMiB: {
+		presets: [128, 256, 512, Number.POSITIVE_INFINITY],
+		changes: 'live',
+		values: { min: 16, max: Number.POSITIVE_INFINITY, whole: true },
+	},
+	// The GPU memory that shadow maps may take: the sun's cascades, and the atlas of the spot and
+	// point lights with its hero layer. Past it, the maps draw at half their side or less. Each
+	// preset's own shadow settings fit in its limit.
+	shadowMemoryMiB: {
+		presets: [16, 48, 96, Number.POSITIVE_INFINITY],
+		changes: 'live',
+		values: { min: 1, max: Number.POSITIVE_INFINITY, whole: true },
+	},
+	// The pixels that the canvas may hold: those of a 2560 x 1440, a 3840 x 2160 and a 6016 x 3384
+	// display. High's holds the largest display in wide use, so this limit never lowers the
+	// resolution of High on one.
+	maxPixels: {
+		presets: [2560 * 1440, 3840 * 2160, 6016 * 3384, Number.POSITIVE_INFINITY],
+		changes: 'live',
+		values: { min: 65536, max: Number.POSITIVE_INFINITY, whole: true },
 	},
 	// The texel bytes that one frame may upload, so a scene that loads many textures spreads them
 	// over frames.
@@ -520,13 +547,40 @@ export interface QualitySettings {
 	 */
 	maxAnisotropy: number;
 	/**
-	 * The GPU memory in MiB that textures may take: 256, 512, 1,024 or 2,048 from Low to Ultra, and
-	 * at most 1,008 on phones and tablets unless the page's `textureMemoryMiB` option gives a value.
+	 * The GPU memory in MiB that textures may take: 256, 512 or 1,024 on Low, Medium and High, and
+	 * no limit (`Infinity`) on Ultra. On phones and tablets it is at most 1,008 on every preset.
 	 * When the textures take more, the engine drops the largest mip levels of the textures that it
-	 * can load again from their files, and loads those levels again once room returns. It takes a
-	 * whole number from 64 to 16,384, and changes during play.
+	 * can load again from their files, and loads those levels again once room returns. A page or a
+	 * sketch can ask for less than the preset's limit; a larger value counts as the limit. It takes a
+	 * whole number from 64 up, or `Infinity`, and changes during play.
 	 */
 	textureMemoryMiB: number;
+	/**
+	 * The GPU memory in MiB that meshes may take, with their vertices, indices and morph deltas:
+	 * 128, 256 or 512 on Low, Medium and High, and no limit (`Infinity`) on Ultra. When the meshes
+	 * take more, models with levels of detail draw from a coarser level, and get their finest levels
+	 * back once room returns. A mesh with no coarser level stays as it is. A page or a sketch can ask
+	 * for less than the preset's limit; a larger value counts as the limit. It takes a whole number
+	 * from 16 up, or `Infinity`, and changes during play.
+	 */
+	geometryMemoryMiB: number;
+	/**
+	 * The GPU memory in MiB that shadow maps may take, the sun's and those of the spot and point
+	 * lights together: 16, 48 or 96 on Low, Medium and High, and no limit (`Infinity`) on Ultra.
+	 * When the shadow settings ask for more, the engine halves the side of the maps that take the
+	 * most until they fit, and every light keeps its shadow. A page or a sketch can ask for less than
+	 * the preset's limit; a larger value counts as the limit. It takes a whole number from 1 up, or
+	 * `Infinity`, and changes during play.
+	 */
+	shadowMemoryMiB: number;
+	/**
+	 * The most pixels that the canvas holds: 3,686,400 (2560 x 1440), 8,294,400 (3840 x 2160) or
+	 * 20,358,144 (6016 x 3384) on Low, Medium and High, and no limit (`Infinity`) on Ultra. A canvas
+	 * of more device pixels keeps its shape and draws at a lower pixel ratio. A page or a sketch can
+	 * ask for less than the preset's limit; a larger value counts as the limit. It takes a whole
+	 * number from 65,536 up, or `Infinity`, and changes during play.
+	 */
+	maxPixels: number;
 	/**
 	 * The texel bytes that one frame may upload, so that loading many textures does not make one
 	 * frame slow. A larger texture goes up in bands of rows over several frames. Until the scene
@@ -1165,17 +1219,58 @@ export function presetSettings(
 }
 
 /**
- * `settings` with their texture memory at most `capMiB`, the cap of the device's kind, unless
- * `options` give the texture memory: a page's own value stays as it is.
+ * The settings that are limits: one number on each preset, which a page or a sketch can lower and
+ * not raise (D-553).
  */
-export function capTextureMemory(
-	settings: QualitySettings,
-	options: Partial<QualitySettings>,
-	capMiB: number,
-): QualitySettings {
-	if (options.textureMemoryMiB === undefined)
-		settings.textureMemoryMiB = Math.min(settings.textureMemoryMiB, capMiB);
+export const LIMIT_SETTINGS = [
+	'textureMemoryMiB',
+	'geometryMemoryMiB',
+	'shadowMemoryMiB',
+	'maxPixels',
+] as const satisfies readonly QualitySettingName[];
+
+/** The name of a setting that is a limit. */
+export type LimitSetting = (typeof LIMIT_SETTINGS)[number];
+
+/**
+ * The limit of `name` on `preset`. `textureCapMiB` is the most texture memory that the device's kind
+ * takes, on every preset.
+ */
+export function presetLimit(
+	name: LimitSetting,
+	preset: QualityPreset,
+	textureCapMiB = Number.POSITIVE_INFINITY,
+): number {
+	const limit = presetValue(name, preset);
+	return name === 'textureMemoryMiB' ? Math.min(limit, textureCapMiB) : limit;
+}
+
+/** `settings` with each limit at most that of `preset`, whoever chose the larger value. */
+export function holdLimits<T extends Partial<QualitySettings>>(
+	settings: T,
+	preset: QualityPreset,
+	textureCapMiB?: number,
+): T {
+	for (const name of LIMIT_SETTINGS) {
+		const value = settings[name];
+		if (value !== undefined)
+			settings[name] = Math.min(value, presetLimit(name, preset, textureCapMiB));
+	}
 	return settings;
+}
+
+/**
+ * A limit in MiB as the core takes it: whole KiB, with 0 for no limit. A limit past what 32 bits of
+ * KiB hold is past any GPU, so it is none too.
+ */
+export function limitKiB(mib: number): number {
+	const kib = mib * 1024;
+	return kib > 0xffffffff ? 0 : kib;
+}
+
+/** A limit in bytes as the core reports it, where 0 is no limit. */
+export function limitBytes(bytes: number): number {
+	return bytes === 0 ? Number.POSITIVE_INFINITY : bytes;
 }
 
 /**
@@ -1254,7 +1349,7 @@ export function takesValue(values: SettingValues, value: unknown): boolean {
 			typeof value === 'number' &&
 			value >= values.min &&
 			value <= values.max &&
-			(!values.whole || Number.isInteger(value))
+			(!values.whole || Number.isInteger(value) || value === Number.POSITIVE_INFINITY)
 		);
 	return (values as readonly unknown[]).includes(value);
 }

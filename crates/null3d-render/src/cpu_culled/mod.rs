@@ -3435,6 +3435,7 @@ impl FrameBuilder for CpuCulledRenderer {
             input.canvas,
             input.render_scale,
         );
+        self.settings.fit_shadow_memory(input, &mut self.tiles);
         self.shadow = self.settings.shadow_frame(input);
         let camera = self
             .settings
@@ -3878,6 +3879,14 @@ impl FrameBuilder for CpuCulledRenderer {
         if positions {
             self.occluders.stop_blocking(id);
         }
+    }
+
+    fn mesh_bytes_beside(&self) -> u64 {
+        self.skins.morph().delta_bytes()
+    }
+
+    fn set_mesh_room(&mut self, bytes: u64) {
+        self.meshes.set_room(bytes);
     }
 
     fn mesh_gpu_bytes(&self) -> u64 {

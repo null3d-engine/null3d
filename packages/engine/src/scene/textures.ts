@@ -58,7 +58,12 @@ import {
 	TEXTURE_WRAP_MIRROR,
 	TEXTURE_WRAP_REPEAT,
 } from '../generated/core';
-import type { QualitySettingName, QualitySettings } from '../quality/presets';
+import {
+	limitBytes,
+	limitKiB,
+	type QualitySettingName,
+	type QualitySettings,
+} from '../quality/presets';
 import type { GeneratorSource, ImageSender } from '../shared/images';
 import { VIDEO_FOLLOW, type VideoFollowMessage, type VideoFrameMessage } from '../shared/videos';
 import type { CacheStore, DerivedCache } from './derived-cache';
@@ -348,7 +353,9 @@ export interface TextureData extends TextureOptions {
 export interface TextureMemory {
 	/** The GPU bytes that every texture takes now, with the free layers of their texture arrays. */
 	readonly bytes: number;
-	/** The GPU bytes that textures may take: `textureMemoryMiB` in bytes. */
+	/**
+	 * The GPU bytes that textures may take: `textureMemoryMiB` in bytes, or `Infinity` for no limit.
+	 */
 	readonly budgetBytes: number;
 	/** The largest mip levels that the engine dropped, over every texture. */
 	readonly droppedLevels: number;
@@ -971,7 +978,7 @@ export class Textures {
 				return stat(TEXTURE_STAT_MEMORY_BYTES);
 			},
 			get budgetBytes() {
-				return stat(TEXTURE_STAT_MEMORY_BUDGET);
+				return limitBytes(stat(TEXTURE_STAT_MEMORY_BUDGET));
 			},
 			get droppedLevels() {
 				return stat(TEXTURE_STAT_DROPPED_TOTAL);
@@ -2240,6 +2247,23 @@ export class Textures {
 	}
 
 	/**
+	 * @internal The `count` textures that take the most GPU memory now, in words. Only a development
+	 * build's warning asks.
+	 */
+	largest(count: number): string[] {
+		return [...this.made]
+			.filter((texture) => texture.live)
+			.map((texture) => ({ texture, bytes: this.bytesOf(texture) }))
+			.sort((a, b) => b.bytes - a.bytes)
+			.slice(0, count)
+			.map(({ texture }) => {
+				const { width, height, depth, fromFile } = texture;
+				const size = `${width} x ${height}${depth > 1 ? ` x ${depth}` : ''}`;
+				return `a texture of ${size} texels ${fromFile ? 'from a file' : 'made from data'}`;
+			});
+	}
+
+	/**
 	 * The GPU bytes that every texture holds, with the free layers of their texture arrays. It
 	 * counts what the GPU holds already, so it grows as uploads finish.
 	 */
@@ -2319,7 +2343,7 @@ export class Textures {
 		if (names.includes('maxAnisotropy'))
 			glue.setTextureOption(TEXTURE_OPTION_MAX_ANISOTROPY, settings.maxAnisotropy);
 		if (names.includes('textureMemoryMiB'))
-			glue.setTextureOption(TEXTURE_OPTION_MEMORY_BUDGET_KIB, settings.textureMemoryMiB * 1024);
+			glue.setTextureOption(TEXTURE_OPTION_MEMORY_BUDGET_KIB, limitKiB(settings.textureMemoryMiB));
 	}
 }
 

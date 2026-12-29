@@ -2206,6 +2206,7 @@ impl GpuDrivenRenderer {
             self.config.direct_draws &= self.settings.feature_instances().is_empty();
         }
         let parity = input.parity();
+        self.settings.fit_shadow_memory(input, &mut self.tiles);
         let shadow = self.settings.shadow_frame(input);
         let camera = self.settings.view_frame(
             ViewId::CAMERA,
@@ -4948,6 +4949,14 @@ impl FrameBuilder for GpuDrivenRenderer {
 
     fn meshes_updated(&mut self, _id: u32, _positions: bool) {
         self.meshes.updated(self.settings.meshes().updated());
+    }
+
+    fn mesh_bytes_beside(&self) -> u64 {
+        self.skinning.morph().delta_bytes()
+    }
+
+    fn set_mesh_room(&mut self, bytes: u64) {
+        self.meshes.set_room(bytes);
     }
 
     fn mesh_gpu_bytes(&self) -> u64 {

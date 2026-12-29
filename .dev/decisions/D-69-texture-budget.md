@@ -1,8 +1,8 @@
 # D-69: The texture memory budget
 
-Status: decided and built, for the method and for HDR textures. The drop order waits for prototype A6's device runs. The start-time cost waits for the owner's view. Task: M2-A4.
+Status: decided and built, for the method and for HDR textures. [D-553](D-553-fixed-limits.md) makes the budget a hard limit that no page raises, and takes Ultra's away on desktops. The drop order waits for prototype A6's device runs. The start-time cost waits for the owner's view. Task: M2-A4.
 
-Summary: Past each preset's budget, textures from files drop up to 3 mip levels, with a band of 5%, and reload them later. The order is Godot's: more detail than any view needs, then unseen the longest, then the largest. Arrays start at 8 MiB, stop at 128 MiB and shrink, so a 129th texture of 1,024 texels holds 768 MiB for a frame.
+Summary: Past each preset's budget, textures from files drop up to 3 mip levels, down to 5% under it, and reload them later. The order is Godot's: more detail than any view needs, then unseen the longest, then the largest. Arrays start at 8 MiB, stop at 128 MiB and shrink, so a 129th texture of 1,024 texels holds 768 MiB for a frame.
 
 ## Question
 
@@ -17,7 +17,7 @@ How does the engine hold the GPU memory of textures under each preset's budget f
 
 ## Data
 
-**The budget.** The preset row `textureMemoryMiB` keeps D-12's values: 256, 512, 1024 and 2048 MiB. Phones and tablets cap every preset at 1008 MiB, half the 2016 MiB at which the iPad Pro's tab died. A page's own `textureMemoryMiB` option, and `quality.set`, give their value as it is.
+**The budget.** The preset row `textureMemoryMiB` keeps D-12's values on Low, Medium and High: 256, 512 and 1024 MiB. Ultra has none on desktops. Phones and tablets cap every preset at 1008 MiB, half the 2016 MiB at which the iPad Pro's tab died. A page's own `textureMemoryMiB` option, and `quality.set`, can only lower these ([D-553](D-553-fixed-limits.md)).
 
 **Texture arrays before and after (R5-05).** Textures of 1024 x 1024 texels with mip levels take 5,592,404 bytes a layer:
 
@@ -53,7 +53,7 @@ How the data was produced: `NULL3D_PORT=17373 bun run test:images -g texture-bud
 
 ## Decision
 
-**When.** Before each frame culls, the texture store compares the memory that its arrays will hold once the frame has sized them with the budget. Above the budget plus 5%, every array that textures share loses its free layers first. Then the store drops one mip level at a time until the textures fit under the budget less 5%. Below that, it asks for dropped levels again while they fit. At most 8 steps start in a frame, and a texture drops at most one level a frame.
+**When.** Before each frame culls, the texture store compares the memory that its arrays will hold once the frame has sized them with the budget. Above the budget, every array that textures share loses its free layers first. Then the store drops one mip level at a time until the textures fit under the budget less 5%. Below that, it asks for dropped levels again while they fit. At most 8 steps start in a frame, and a texture drops at most one level a frame.
 
 **The order.** Godot's texture streaming module sets it, in its `FitCandidateComparator` (`modules/texture_streaming`). First comes a texture that holds more detail than any view needs, then the texture unseen the longest. Then come the largest, the one with fewer dropped levels, and the lower slot. A texture drops at most 3 levels, as Godot's default `max_lod`. A texture under 64 KiB keeps its levels.
 
@@ -83,7 +83,7 @@ Rejected:
 
 ## How three.js handles it
 
-three.js sets no texture budget. Its `renderer.info.memory.textures` counts the textures that the renderer holds, not their bytes. Its WebGPU renderer counts bytes in `info.memory.texturesSize`, but gives every compressed texture 1 byte. An app learns that it used too much memory when the browser closes the tab. Babylon.js, PlayCanvas and Bevy set no budget either. Godot's texture streaming module is off by default. It drops levels by GPU feedback in the order above, with the same band of 5% and 3 levels at most.
+three.js sets no texture budget. Its `renderer.info.memory.textures` counts the textures that the renderer holds, not their bytes. Its WebGPU renderer counts bytes in `info.memory.texturesSize`, but gives every compressed texture 1 byte. An app learns that it used too much memory when the browser closes the tab. Babylon.js, PlayCanvas and Bevy set no budget either. Godot's texture streaming module is off by default. It drops levels by GPU feedback in the order above, with a band of 5% on both sides of its budget and 3 levels at most.
 
 ## Consequences
 

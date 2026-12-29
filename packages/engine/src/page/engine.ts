@@ -46,9 +46,9 @@ import {
 import { readDeviceHints } from '../quality/device-hints';
 import {
 	capPixels,
-	capTextureMemory,
 	checkedSettings,
 	checkSettings,
+	holdLimits,
 	lowestTierSettings,
 	presetOption,
 	presetValue,
@@ -421,13 +421,39 @@ export interface EngineOptions {
 	 */
 	softwareOcclusion?: boolean;
 	/**
-	 * The GPU memory in MiB that textures may take, a whole number from 64 to 16,384. Past it, the
-	 * engine drops the largest mip levels of textures from files, and loads them again once room
-	 * returns. Without it, the quality preset sets it: 256, 512, 1,024 or 2,048 from Low to Ultra,
-	 * and at most 1,008 on phones and tablets. A sketch can change it during play with
-	 * `quality.set`. Another value fails with E1213.
+	 * The GPU memory in MiB that textures may take, a whole number from 64 up or `Infinity`. Past it,
+	 * the engine drops the largest mip levels of textures from files, and loads them again once room
+	 * returns. Without it, the quality preset sets it: 256, 512 or 1,024 on Low, Medium and High,
+	 * and no limit on Ultra. The option can only lower the preset's limit: a larger value counts as
+	 * the limit, and a development build warns. Phones and tablets take at most 1,008 on every
+	 * preset. A sketch can change it during play with `quality.set`. Another value fails with E1213.
 	 */
 	textureMemoryMiB?: number;
+	/**
+	 * The GPU memory in MiB that meshes may take, a whole number from 16 up or `Infinity`. Past it,
+	 * models with levels of detail draw from a coarser level. Without it, the quality preset sets it:
+	 * 128, 256 or 512 on Low, Medium and High, and no limit on Ultra. The option can only lower the
+	 * preset's limit: a larger value counts as the limit, and a development build warns. A sketch can
+	 * change it during play with `quality.set`. Another value fails with E1213.
+	 */
+	geometryMemoryMiB?: number;
+	/**
+	 * The GPU memory in MiB that shadow maps may take, a whole number from 1 up or `Infinity`. Past
+	 * it, shadow maps draw at half their side or less. Without it, the quality preset sets it: 16, 48
+	 * or 96 on Low, Medium and High, and no limit on Ultra. The option can only lower the preset's
+	 * limit: a larger value counts as the limit, and a development build warns. A sketch can change
+	 * it during play with `quality.set`. Another value fails with E1213.
+	 */
+	shadowMemoryMiB?: number;
+	/**
+	 * The most pixels that the canvas holds, a whole number from 65,536 up or `Infinity`. A larger
+	 * canvas keeps its shape and draws at a lower pixel ratio. Without it, the quality preset sets
+	 * it: 3,686,400, 8,294,400 or 20,358,144 on Low, Medium and High, and no limit on Ultra. The
+	 * option can only lower the preset's limit: a larger value counts as the limit, and a development
+	 * build warns. A sketch can change it during play with `quality.set`. Another value fails with
+	 * E1213.
+	 */
+	maxPixels?: number;
 	/**
 	 * True keeps the engine's copy of each texture's texels after their upload, so a texture that
 	 * maps an image draws with its map again after the browser takes the GPU away. It costs about
@@ -2988,6 +3014,9 @@ async function startEngine(
 		cloudSteps: options.cloudSteps,
 		softwareOcclusion: switches.occlusion ?? options.softwareOcclusion,
 		textureMemoryMiB: options.textureMemoryMiB,
+		geometryMemoryMiB: options.geometryMemoryMiB,
+		shadowMemoryMiB: options.shadowMemoryMiB,
+		maxPixels: options.maxPixels,
 	};
 	checkSettings('createEngine()', pageSettings);
 	const presetRequest: PresetRequest = {
@@ -3499,9 +3528,9 @@ async function startEngine(
 		swapCancelled: (id) => {
 			if (swapWaiter?.id === id) swapWaiter.cancelled();
 		},
-		// The page applies the settings that it owns: the pixel ratio cap sizes the canvas. The
-		// engine's mode reports the preset and the calibration's result, which the page stores for
-		// later starts.
+		// The page applies the settings that it owns: the pixel ratio cap and the pixel limit size
+		// the canvas. The engine's mode reports the preset and the calibration's result, which the
+		// page stores for later starts.
 		quality: (update) => {
 			// Lasting headroom at the stored preset: the next start calibrates again.
 			if (update.room) {
@@ -3512,7 +3541,7 @@ async function startEngine(
 				calibrationStore?.markScale(update.preset, update.settledScale);
 				return;
 			}
-			canvasWatch?.setMaxPixelRatio(update.settings.maxPixelRatio);
+			canvasWatch?.setCaps(update.settings.maxPixelRatio, update.settings.maxPixels);
 			mode.preset = update.preset;
 			// A preset that the sketch asked for is the visitor's own choice, which its next start
 			// runs without the engine measuring again.
@@ -4214,9 +4243,9 @@ async function startEngine(
 		const quality: QualityStart = {
 			preset,
 			settings: capPixels(
-				capTextureMemory(
+				holdLimits(
 					checkedSettings(chosenForSettings, preset, tierSettings, tier),
-					tierSettings,
+					preset,
 					textureCapMiB,
 				),
 				tierSettings,
@@ -4447,6 +4476,7 @@ async function startEngine(
 			options.canvas,
 			control,
 			quality.settings.maxPixelRatio,
+			quality.settings.maxPixels,
 			capabilities.maxCanvasSize,
 			!canvasHold.sized,
 		);
@@ -5135,6 +5165,7 @@ async function startEngine(
 				const {
 					HeapSampler,
 					drawingStartFigures,
+					limitStats,
 					secondRates,
 					slowFrames,
 					summarizeFrames,
@@ -5179,6 +5210,7 @@ async function startEngine(
 					textures: reader.memoryPublished
 						? textureMemoryStats(metrics, reader.gpuMemoryPublished)
 						: null,
+					limits: reader.memoryPublished ? limitStats(metrics, watch.pixelsCut) : null,
 					downloadBytes: { wasm: wasmDownloadBytes() },
 					lostRecords: reader.lost,
 					completionSignal: tier === 'webgl2' ? 'fence' : 'queue',

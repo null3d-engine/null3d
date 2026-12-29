@@ -50,7 +50,7 @@ const engine = await createEngine({
   shadowCascades: 3, shadowMapSize: 2048,  // directional shadows for each light whose shadow options name none: 1 to 4 cascades, 512 to 4096 texels; the preset sets each
   morphTargets: 8,       // WebGL2: the most morph weights drawn per object, 1 to 256; the preset sets it; WebGPU draws every weight
   cloudSteps: 32,        // volumetric cloud steps at start, 0 to 64 (0 draws the flat layer); the preset sets it: 0 on Low and Medium
-  textureMemoryMiB: 512, // GPU memory for textures, 64 to 16,384; past it, the engine drops the largest mips; the preset sets it
+  textureMemoryMiB: 200, geometryMemoryMiB: 100, shadowMemoryMiB: 8, maxPixels: 2_000_000, // lower the preset's fixed limits on textures, meshes, shadow maps and canvas pixels; a larger value counts as the preset's own; Ultra has none on desktops
   momentTransparency: false,  // true blends blended surfaces in the moment transparency layer, with no sort; every preset leaves it off
   gpu: 'auto',           // 'auto' | 'webgpu' | 'webgl2' (testing only)
   powerPreference: 'high-performance',   // the default; 'low-power' saves battery on devices with two GPUs
@@ -843,7 +843,7 @@ quality.set({ governor: true });        // the governor on every device; by defa
 quality.set({ governor: false });       // no governor: maxRenderScale, full budgets, and the shadow settings as set
 quality.settings.shadowCascades;        // cascades of lights that name none; changes only with the preset, as shadowMapSize does
 quality.settings.morphTargets;          // most morph weights per object on WebGL2, the largest; changes only with the preset
-quality.set({ textureMemoryMiB: 512 }); // texture GPU memory budget; past it, textures from files drop mip levels
+quality.set({ textureMemoryMiB: 200 }); // lower the preset's texture limit, never raise it; past it, textures from files drop mip levels; geometryMemoryMiB, shadowMemoryMiB and maxPixels work alike
 quality.textureMemory;                  // { bytes, budgetBytes, droppedLevels, droppedTextures }; onChange runs on drops
 await quality.calibrate();              // a game with a menu: defineSketch(setup, { calibrateOnCall: true }), then this call with the busiest view on screen; true when it found a preset; false at once when a result, the player's pick or a fixed preset exists, and false after 10 s when the scene still loads
 await quality.setPreset('auto');        // a menu's "Automatic": forgets the player's pick and runs the preset that the engine measured or would choose; quality.choice is 'auto' or the pick

@@ -1559,6 +1559,14 @@ impl CascadeDepth {
         }
     }
 
+    /// The bytes of a texel.
+    pub const fn texel_bytes(self) -> u32 {
+        match self {
+            CascadeDepth::Unorm16 => 2,
+            CascadeDepth::Float32 => 4,
+        }
+    }
+
     /// The draw list's depth format.
     pub const fn format(self) -> u32 {
         match self {

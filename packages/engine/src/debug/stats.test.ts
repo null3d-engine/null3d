@@ -326,6 +326,12 @@ describe('the overlay’s figures of a feature’s GPU scope', () => {
 			meshBytes: 0,
 			gpuTextureBytes: 0,
 			gpuBufferBytes: 0,
+			meshLimitBytes: 0,
+			droppedMeshLevels: 0,
+			shadowBytes: 0,
+			shadowLimitBytes: 0,
+			pixels: 0,
+			pixelLimit: 0,
 			memoryAreas: [],
 		};
 	}

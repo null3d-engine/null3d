@@ -687,6 +687,7 @@ export interface EngineOptions {
 	debug?: DebugStartOptions;
 	depthPrepass?: boolean;
 	expectedObjects?: number;
+	geometryMemoryMiB?: number;
 	gpu?: 'auto' | 'webgl2' | 'webgpu';
 	gpuOcclusion?: boolean;
 	hdr?: boolean;
@@ -700,6 +701,7 @@ export interface EngineOptions {
 	maxLabels?: number;
 	maxLabels3d?: number;
 	maxPixelRatio?: number;
+	maxPixels?: number;
 	memory?: {
 		maximumMiB: number;
 	};
@@ -716,6 +718,7 @@ export interface EngineOptions {
 	preset?: 'auto' | QualityPreset;
 	shadowCascades?: number;
 	shadowMapSize?: number;
+	shadowMemoryMiB?: number;
 	shadowTileSize?: number;
 	shadowTiles?: number;
 	signal?: AbortSignal;
@@ -1005,6 +1008,7 @@ export interface FrameMetrics extends FrameSummary {
 		wasm: null | number;
 	};
 	gpuLosses: number;
+	limits: LimitStats | null;
 	load: LoadFigures;
 	lostRecords: number;
 	mainThread: MainThreadStats | null;
@@ -1023,6 +1027,7 @@ export interface FrameStats {
 	readonly cpuMs: number;
 	readonly drawCalls: number;
 	readonly droppedLevels: number;
+	readonly droppedMeshLevels: number;
 	readonly frames: number;
 	readonly gpuBufferBytes: number;
 	readonly gpuMs: null | number;
@@ -1032,11 +1037,16 @@ export interface FrameStats {
 	readonly materials: number;
 	readonly memoryAreas: readonly number[];
 	readonly meshBytes: number;
+	readonly meshLimitBytes: number;
 	readonly objects: number;
+	readonly pixelLimit: number;
+	readonly pixels: number;
 	readonly presentedFps: number;
 	readonly preset: QualityPreset;
 	readonly renderScale: number;
 	readonly seconds: number;
+	readonly shadowBytes: number;
+	readonly shadowLimitBytes: number;
 	readonly textureBudgetBytes: number;
 	readonly textureBytes: number;
 	readonly threads: readonly FrameStatsThread[];
@@ -1572,6 +1582,19 @@ export interface LightingReportMesh {
 	readonly paths: readonly LightPath[];
 	readonly slot: null | number;
 	readonly visible: boolean;
+}
+
+export interface LimitStats {
+	geometry: LimitedCost;
+	pixels: LimitedCost;
+	shadows: LimitedCost;
+	textures: LimitedCost;
+}
+
+export interface LimitedCost {
+	cut: boolean;
+	limit: number;
+	used: number;
 }
 
 declare class LineBatch implements ViewHolder {
@@ -2507,6 +2530,7 @@ export interface QualitySettings {
 	farCascadeInterval: number;
 	fogSlices: 0 | 32 | 64 | 96;
 	followMovingCasters: boolean;
+	geometryMemoryMiB: number;
 	governor: boolean;
 	governorLevels: boolean;
 	gpuOcclusion: boolean;
@@ -2517,6 +2541,7 @@ export interface QualitySettings {
 	lodThreshold: number;
 	maxAnisotropy: number;
 	maxPixelRatio: number;
+	maxPixels: number;
 	maxRenderScale: number;
 	minPixelRatio: number;
 	minRenderScale: number;
@@ -2532,6 +2557,7 @@ export interface QualitySettings {
 	shadowCascades: number;
 	shadowFilter: 1 | 3 | 5;
 	shadowMapSize: number;
+	shadowMemoryMiB: number;
 	shadowTileSize: number;
 	shadowTiles: number;
 	softParticles: boolean;
@@ -4372,6 +4398,7 @@ export interface StatsFigures {
 	readonly gpuMs: null | number;
 	readonly gpuSteps?: readonly StatsGpuStep[];
 	readonly heading: string;
+	readonly limits?: readonly StatsLimit[];
 	readonly mainThread: StatsMainThread | null;
 	readonly memory: StatsMemory;
 	readonly memoryAreas?: readonly StatsMemoryArea[];
@@ -4388,6 +4415,13 @@ export type StatsFrameMode = 'low' | 'one-thread' | 'pipelined' | 'single';
 export interface StatsGpuStep {
 	readonly ms: number;
 	readonly name: string;
+}
+
+export interface StatsLimit {
+	readonly limit: number;
+	readonly name: string;
+	readonly unit: 'bytes' | 'pixels';
+	readonly used: number;
 }
 
 export interface StatsMainThread {

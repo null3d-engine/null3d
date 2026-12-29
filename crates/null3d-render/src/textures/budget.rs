@@ -4,11 +4,11 @@
 //!
 //! # The band
 //!
-//! The store acts outside a band of 5% around the budget, so it does not drop and restore the
-//! same levels in turn. Past the band's top, it first makes every array that textures share as
-//! small as its textures, then drops one level at a time until the textures fit under the band's
-//! bottom. Below the band's bottom, it gives levels back while they fit under it. Each frame takes
-//! at most [`STEPS_PER_FRAME`] steps, so a burst of loads spreads its copies over frames.
+//! The store acts outside the 5% below the budget, so it does not drop and restore the same levels
+//! in turn. Past the budget, it first makes every array that textures share as small as its
+//! textures, then drops one level at a time until the textures fit under the band's bottom. Below
+//! the band's bottom, it gives levels back while they fit under it. Each frame takes at most
+//! [`STEPS_PER_FRAME`] steps, so a burst of loads spreads its copies over frames.
 //!
 //! # The order
 //!
@@ -65,7 +65,7 @@ use crate::materials::MaterialTable;
 
 /// The most mip levels that the budget drops from one texture.
 pub const MAX_DROPPED_LEVELS: u32 = 3;
-/// The band around the budget inside which the store neither drops nor restores, in percent.
+/// The band below the budget inside which the store neither drops nor restores, in percent.
 pub const BAND_PERCENT: u64 = 5;
 /// The GPU bytes under which a texture keeps its levels: dropping them would save little.
 pub const MIN_DROP_BYTES: u64 = 64 * 1024;
@@ -634,7 +634,7 @@ impl TextureStore {
     }
 
     /// Fits the textures to the budget before a frame is recorded: swaps the loads again that
-    /// finished, then drops levels past the band's top or gives levels back below its bottom.
+    /// finished, then drops levels past the budget or gives levels back below its band.
     /// Returns true when a texture moved to another array, which changes the draw tables.
     pub fn fit_memory(&mut self) -> bool {
         let mut changed = self.swap_incoming();
@@ -643,13 +643,12 @@ impl TextureStore {
             return changed;
         }
         let frame = next_frame(self.recorded);
-        let band = limit * BAND_PERCENT / 100;
-        let (top, bottom) = (limit + band, limit - band);
+        let bottom = limit - limit * BAND_PERCENT / 100;
         for array in &mut self.arrays {
             array.compact = false;
         }
         let mut projected = self.projected_bytes();
-        if projected > top {
+        if projected > limit {
             projected = self.compact_arrays();
             let mut steps = 0;
             while projected > bottom && steps < STEPS_PER_FRAME {
@@ -938,6 +937,22 @@ mod tests {
         h.frame();
         assert_eq!(h.store.budget_epoch(), epoch);
         assert_eq!(dropped(&h, &textures), [1, 1, 0, 0]);
+    }
+
+    /// The budget is a limit, not the middle of a band: a byte past it drops a level.
+    #[test]
+    fn textures_a_little_past_the_budget_drop_a_level_and_textures_at_it_keep_theirs() {
+        let mut h = Harness::new();
+        let textures = loaded(&mut h, 4, 256);
+        let taken = h.store.memory_bytes();
+        h.store.set_memory_budget(taken);
+        h.frame();
+        assert_eq!(dropped(&h, &textures), [0, 0, 0, 0]);
+        h.store.set_memory_budget(taken - 1);
+        h.frame();
+        h.frame();
+        assert_eq!(dropped(&h, &textures), [1, 0, 0, 0]);
+        assert!(h.store.memory_bytes() < taken);
     }
 
     #[test]

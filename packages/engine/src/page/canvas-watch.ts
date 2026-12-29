@@ -4,9 +4,9 @@
 // CSS size and the ratio for pointer positions and its viewport. A hidden page that shows again
 // counts as a resume, so the sketch's next step counts no time.
 //
-// The size of the drawing buffer never passes the largest that the GPU path draws into. A larger
-// canvas draws at a lower pixel ratio, which the page writes as the ratio, so the sketch still maps
-// pointer positions to the buffer.
+// The size of the drawing buffer never passes the largest that the GPU path draws into, nor the
+// quality preset's limit on the canvas's pixels. A larger canvas draws at a lower pixel ratio, which
+// the page writes as the ratio, so the sketch still maps pointer positions to the buffer.
 
 import { controlViews, Slot } from '../shared/control';
 
@@ -14,19 +14,21 @@ export interface CanvasWatch {
 	/** Starts or stops watching. Starting writes the canvas's current size. */
 	listen(on: boolean): void;
 	/**
-	 * Caps the device pixel ratio at `ratio` from now on. A new cap writes the size again while
-	 * watching.
+	 * Caps the device pixel ratio at `ratio` and the drawing buffer at `pixels` pixels from now on. A
+	 * new cap writes the size again while watching.
 	 */
-	setMaxPixelRatio(ratio: number): void;
+	setCaps(ratio: number, pixels: number): void;
+	/** True while the pixel limit alone makes the canvas draw at a lower ratio. */
+	readonly pixelsCut: boolean;
 }
 
 type DevicePixels = { width: number; height: number };
 
 /**
  * The drawing buffer's size and pixel ratio for a canvas of `cssWidth` by `cssHeight` CSS pixels, at
- * the page's `pageRatio` capped at `cap`, within `maxSize` on each side. The browser's device-pixel
- * box gives the exact size where the ratio is the page's own, which avoids a rounding step. It must
- * agree with the CSS size times the ratio, within that rounding: Chrome under a test runner's ratio
+ * the page's `pageRatio` capped at `cap`, within `maxSize` on each side and `maxPixels` pixels in
+ * all. The browser's device-pixel box gives the exact size where the ratio is the page's own, which
+ * avoids a rounding step. It must agree with the CSS size times the ratio, within that rounding: Chrome under a test runner's ratio
  * emulation reports the screen's own device pixels, twice the size on a high-density screen, while
  * the page's ratio says 1. Such a box would draw four times the pixels and pass the cap.
  */
@@ -37,6 +39,7 @@ export function canvasPixels(
 	cap: number,
 	devicePixels: DevicePixels | undefined,
 	maxSize: number,
+	maxPixels: number,
 ): { width: number; height: number; ratio: number } {
 	const ratio = Math.min(pageRatio, cap);
 	let width = Math.round(cssWidth * ratio);
@@ -50,10 +53,18 @@ export function canvasPixels(
 		width = devicePixels.width;
 		height = devicePixels.height;
 	}
-	const fit = Math.min(1, maxSize / Math.max(width, height));
+	const area = width * height;
+	const limited = area > maxPixels;
+	const fit = Math.min(
+		1,
+		maxSize / Math.max(width, height),
+		limited ? Math.sqrt(maxPixels / area) : 1,
+	);
+	// A side rounds down where the pixels have a limit, so the two sides never pass it together.
+	const round = limited ? Math.floor : Math.round;
 	return {
-		width: Math.max(1, Math.round(width * fit)),
-		height: Math.max(1, Math.round(height * fit)),
+		width: Math.max(1, round(width * fit)),
+		height: Math.max(1, round(height * fit)),
 		ratio: ratio * fit,
 	};
 }
@@ -90,25 +101,25 @@ export function watchCanvas(
 	canvas: HTMLCanvasElement,
 	control: ArrayBufferLike,
 	maxPixelRatio: number,
+	maxPixels: number,
 	maxSize: number,
 	fixSize = true,
 ): CanvasWatch {
 	const { slots, slotFloats } = controlViews(control);
 	if (fixSize) fixSelfSizedCanvas(canvas);
 	let cap = maxPixelRatio;
+	let pixelCap = maxPixels;
 	/** The sizes of the last write, which a new cap writes again. */
 	let last: { cssWidth: number; cssHeight: number; devicePixels?: DevicePixels } | undefined;
 
+	let cut = false;
 	const writeSize = (cssWidth: number, cssHeight: number, devicePixels?: DevicePixels) => {
 		last = { cssWidth, cssHeight, devicePixels };
-		const pixels = canvasPixels(
-			cssWidth,
-			cssHeight,
-			globalThis.devicePixelRatio ?? 1,
-			cap,
-			devicePixels,
-			maxSize,
-		);
+		const pageRatio = globalThis.devicePixelRatio ?? 1;
+		const within = (limit: number) =>
+			canvasPixels(cssWidth, cssHeight, pageRatio, cap, devicePixels, maxSize, limit);
+		const pixels = within(pixelCap);
+		cut = pixels.ratio < within(Number.POSITIVE_INFINITY).ratio;
 		slotFloats[Slot.CanvasCssWidth] = cssWidth;
 		slotFloats[Slot.CanvasCssHeight] = cssHeight;
 		slotFloats[Slot.PixelRatio] = pixels.ratio;
@@ -149,6 +160,9 @@ export function watchCanvas(
 
 	let listening = false;
 	return {
+		get pixelsCut() {
+			return cut;
+		},
 		listen(on) {
 			if (on === listening) return;
 			listening = on;
@@ -169,9 +183,10 @@ export function watchCanvas(
 				document.removeEventListener('visibilitychange', onVisibility);
 			}
 		},
-		setMaxPixelRatio(ratio) {
-			if (ratio === cap) return;
+		setCaps(ratio, pixels) {
+			if (ratio === cap && pixels === pixelCap) return;
 			cap = ratio;
+			pixelCap = pixels;
 			if (listening && last) writeSize(last.cssWidth, last.cssHeight, last.devicePixels);
 		},
 	};

@@ -613,7 +613,7 @@ A masked caster runs a fragment shader that tests its alpha, where other casters
 
 Each layer of the shadow map takes 2 bytes per texel: 8 MiB at 2,048 texels on each side. That is half of what 32-bit depth takes, and each cascade's pass writes half the bytes. On a phone's GPU, which keeps a pass's depth in its own fast memory and then writes it out, those writes cost bandwidth. Each read of the map fetches half the bytes too.
 
-[Quality presets](quality-presets.md#the-settings-of-each-preset) gives the memory of each preset. Surfaces that receive shadows read the map 4 or 9 times per pixel, as the filter's size says. On WebGL2 they read each texel on its own: 16 or 36 reads. Surfaces in a band between two cascades read both cascades, so twice as many.
+[Quality presets](quality-presets.md#shadow-memory) gives the memory of each preset. A scene that asks for more than the preset's [shadow memory limit](quality-presets.md#fixed-limits) draws its shadow map or its atlas at half the side or less. Surfaces that receive shadows read the map 4 or 9 times per pixel, as the filter's size says. On WebGL2 they read each texel on its own: 16 or 36 reads. Surfaces in a band between two cascades read both cascades, so twice as many.
 
 With `distance: 'auto'`, the engine tests each object that receives shadows against the view on the CPU in every frame. A fixed `distance` skips that test.
 

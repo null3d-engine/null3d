@@ -649,6 +649,14 @@ export const TEXTURE_OPTION_READ_AS_ARRAY = 5;
 export const TEXTURE_OPTION_DEFAULT_UPLOAD_BUDGET = 4194304;
 export const TEXTURE_OPTION_DEFAULT_MAX_ANISOTROPY = 16;
 
+export const MEMORY_LIMIT_GEOMETRY = 0;
+export const MEMORY_LIMIT_SHADOWS = 1;
+
+export const MEMORY_COST_DROPPED_MESH_LEVELS = 0;
+export const MEMORY_COST_SHADOWS = 1;
+export const MEMORY_COST_SHADOWS_WANTED = 2;
+export const MEMORY_COST_GEOMETRY_ROOM = 3;
+
 export const SHAPE_BOX = 0;
 export const SHAPE_SPHERE = 1;
 export const SHAPE_PLANE = 2;
