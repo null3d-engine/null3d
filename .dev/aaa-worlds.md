@@ -6,7 +6,7 @@ These techniques are not optional. Apply every one whose subject the scene conta
 
 null3D has most of the large systems. They include GPU culling, cluster levels, impostors, a spectral ocean, rivers, waterfalls, GPU grass, a solved wind field and cloth. Rocks and walls can blend into the ground.
 
-What it lacks is mostly contact between things. Smoke ignores the light, and boats do not disturb the water.
+What it lacks is mostly contact between things. Smoke ignores the light, and plants move with the wind but not with the body that passes.
 
 The [technique review](technique-review.md) compares the engine's methods with other engines, and the [gaps guide](gaps.md) lists what the docs name as limits. This guide links to them where they already cover a topic:
 
@@ -32,12 +32,9 @@ The order weighs what a viewer sees in a natural scene against the size of the w
 | Rank | What the engine lacks | What it would gain |
 | --- | --- | --- |
 | 1 | Lit and shadowed particles | Mist, spray and smoke glow in sun and darken in shade |
-| 2 | Water that reacts | Boats, falls and fish leave ripples and wakes |
-| 3 | Shore waves and wash in the water add-on | Swell turns, stands up and breaks on every beach. Island's breakers are code of its own |
-| 4 | A helper for boats that float and rock | Moored boats move with the water. The water's `surfaceHeight` gives the height that it needs |
-| 5 | Particles that remember where they landed | Leaves settle, gather and go over a fall |
-| 6 | One picture of what touches the ground | Grass, sand, leaves and water share one answer |
-| 7 | Leaf cover kept in small mips | Far leaves stay thick |
+| 2 | A helper for boats that float and rock | Moored boats move with the water. The water's `surfaceHeight` gives the height that it needs |
+| 3 | One picture of what touches the ground | Grass, sand, leaves and water share one answer |
+| 4 | Leaf cover kept in small mips | Far leaves stay thick |
 
 Four more sit just outside this list: a shared mapping from three sides, a glow in wave crests, foot placement and baked poses for crowds.
 

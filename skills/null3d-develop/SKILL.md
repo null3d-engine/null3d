@@ -9,7 +9,7 @@ metadata:
 
 # Building with null3D
 
-null3D is a high-performance 3D engine for AAA-quality graphics in the browser, with a Rust core compiled to WebAssembly. Sketch code runs in a worker, the engine draws from another worker, and scene data lives in shared typed arrays. The same sketch code renders with WebGPU where the browser has it and with WebGL2 elsewhere. Most mistakes come from writing null3D as if it were three.js.
+null3D is a high-performance 3D engine for AAA-quality graphics in the browser, with a Rust core compiled to WebAssembly. Sketch code runs in a worker, the engine draws from another worker, and scene data lives in shared typed arrays. The same code draws on WebGPU and WebGL2. Most mistakes come from writing null3D as if it were three.js.
 
 ## 1. Find the docs that match the installed engine
 
@@ -93,10 +93,11 @@ export default defineSketch(({ scene, geometry, materials }) => {
 
 The user need not ask. These techniques are not optional.
 
-1. Before you build, list the techniques in `references/aaa-look.md` whose subject the scene contains.
+1. Before you build, list every technique in `references/aaa-look.md` whose subject the scene contains.
 2. Turn all of them on in the first version. "No subject", such as rain in a dry scene, is the only reason to leave one out.
 3. Only the presets and the governor turn one off, at runtime. Never drop one for cost or phones.
-4. Give the list in your summary.
+4. Where the engine lacks one, use the guide's substitute and practices.
+5. Give the list and the substitutes in your summary.
 
 ### A first visit on a phone
 
@@ -226,7 +227,7 @@ Effects:
 | Color grading from a `.cube` or `.3dl` file, and a vignette | `post.set({ lut: await assets.loadLut(url), vignette: { intensity, size } })` | `api/post`, `api/assets` |
 | Color grading made in code, with no file | `post.set({ lut: await assets.lutFromData({ size, data }) })`: three numbers per texel, red fastest, as a `.cube` file | `api/assets` |
 | Outlines around chosen meshes | `post.set({ outline: { color, width } })` and `mesh.setOutlined(true)` | `api/post`, `api/objects` |
-| Ambient occlusion | `post.set({ ao: { radius, intensity } })`, with `quality.set({ aoScale: 0.5 })` on phones and tablets | `api/post`, `concepts/post-processing` |
+| Ambient occlusion | `post.set({ ao: { radius, intensity } })`; it draws on High and Ultra | `api/post`, `concepts/post-processing` |
 | Polished floors and metal that reflect the scene | `post.set({ ssr: { maxDistance, thickness } })` with smooth materials; `ssrScale` 0 on Low; an environment shows where rays miss. A flat mirror: a reflection pass | `api/post`, `concepts/post-processing` |
 | Depth of field, a camera's lens | `camera.setFocalLength(mm)` and `post.set({ dof: { aperture, focusDistance or focusPoint } })`; quality setting `dofSamples`, 0 on Low | `api/post`, `api/cameras`, `concepts/post-processing` |
 | Motion blur | `post.set({ motionBlur })`, `post.cut()` | `api/post` |
@@ -253,7 +254,7 @@ Effects:
 
 ## 7. Custom shaders in brief
 
-Prefer surface functions. You describe the surface; the engine adds lighting, shadows, fog and instancing, on both backends. The material's WGSL goes in one `wgsl` option, tagged so the Vite plugin compiles it, and the material takes every `materials.standard` option. Animate the WGSL from `frame.time`; use a uniform only for requested reduced-motion control.
+Prefer surface functions. You describe the surface; the engine adds lighting, shadows, fog and instancing, on both backends. Its WGSL goes in a tagged `wgsl` option, and the material takes every `materials.standard` option. Animate the WGSL from `frame.time`; use a uniform only for requested reduced-motion control.
 
 ```ts
 const rings = materials.shader({
@@ -280,7 +281,7 @@ Most faults come from a page that is not cross-origin isolated, an object change
 Read when needed:
 
 - `references/api-quickref.md`: the API by area, with the doc for each part, before its first use in a session.
-- `references/aaa-look.md`: every technique for the AAA look, with its setting. Read it before a new scene.
+- `references/aaa-look.md`: every technique for the AAA look, its setting, and substitutes for missing ones. Read it before a new scene.
 - `references/recipes.md`: patterns for common tasks. Cameras, models, pooling, picking, labels, loading screens, UI, physics, video, effects, large worlds and terrain.
 - `references/performance.md`: frame and start gates, measuring, symptom-to-fix tables, phone rules, slow loads, caching and a review order.
 - `references/shaders.md`: the surface-function contract, uniforms, textures, portable WGSL rules, custom effects and passes.
