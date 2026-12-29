@@ -399,6 +399,8 @@ export function placeTufts(options: GrassOptions, shape: number, count: number):
 		x = stepped(x);
 		z = stepped(z);
 		if (mask && !mask(x, z)) continue;
+		// Asked before the slope, which takes five heights: most tries on a narrow patch end here.
+		if (options.where?.(x, z) === false) continue;
 		// A tuft looks once, a random way out. The nearer it stands to the edge, the more often it
 		// sees bare ground and stays low, so a patch ends in a ragged low rim.
 		let grown = (clump ?? LONE).height;
@@ -413,7 +415,7 @@ export function placeTufts(options: GrassOptions, shape: number, count: number):
 		const y = height(x, z);
 		const dx = (height(x + step, z) - height(x - step, z)) / (2 * step);
 		const dz = (height(x, z + step) - height(x, z - step)) / (2 * step);
-		if (Math.hypot(dx, dz) > maxSlope || options.where?.(x, z) === false) continue;
+		if (Math.hypot(dx, dz) > maxSlope) continue;
 		tufts.push({
 			x,
 			y: y - LIFT,
