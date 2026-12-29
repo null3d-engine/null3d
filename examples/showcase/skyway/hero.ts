@@ -56,6 +56,8 @@ const SCALE = 2.2;
 const SEAT = [0, 1.04, -0.28] as const;
 /** The middle of the glass bubble, in the body's own units. */
 const BUBBLE_MIDDLE = [0, 0.92, -0.05] as const;
+/** Where the canopy's hoops stand along the body, in the body's own units. */
+const HOOPS = [0.52, -0.72] as const;
 /** How long the camera takes to fly into the seat or back out behind the car, in seconds. */
 const TRANSITION = 0.9;
 /** How high the camera's path rises over the canopy on its way in or out, in meters. */
@@ -247,6 +249,23 @@ export function createHero(
 		layers: BODY_LAYERS,
 		castShadows: false,
 	});
+	// Two steel hoops hold the glass, which frame the view from the seat. Each follows the bubble's
+	// own outline at its place along the car, and its lower half lies inside the body.
+	const hoop = geometry.torus({ radius: 1, tube: 0.022, radialSegments: 8, tubularSegments: 48 });
+	const steel = materials.standard({ color: '#20262e', roughness: 0.35, metalness: 0.8 });
+	for (const z of HOOPS) {
+		const [halfX, halfY, halfZ] = [1.45 / SCALE, 0.85 / SCALE, 2.45 / SCALE];
+		const share = Math.sqrt(1 - ((z - BUBBLE_MIDDLE[2]) / halfZ) ** 2);
+		scene.createMesh({
+			mesh: hoop,
+			material: steel,
+			position: [0, BUBBLE_MIDDLE[1], z],
+			scale: [halfX * share, halfY * share, 0.6],
+			parent: body,
+			layers: BODY_LAYERS,
+			castShadows: false,
+		});
+	}
 	// The glass carries the weather add-on's drops: beads that slide and leave trails, and a wiper
 	// that clears them now and then. The overlay is a blended surface over the canopy, so the car's
 	// paint and reflections stay under it.

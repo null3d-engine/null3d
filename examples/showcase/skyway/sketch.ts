@@ -12,7 +12,13 @@
 // lights follow the hour, so its windows and street lamps go out by day and light it at night. The
 // HUD's Traffic buttons change how busy the lanes are, and the Quality buttons change the preset.
 // The stats overlay starts collapsed to its frame rate, as every demo's does.
-import { defineSketch, type GradingSettings, vec3 } from '@null3d/engine';
+import {
+	type DirectionalLight,
+	defineSketch,
+	type GradingSettings,
+	type SketchContext,
+	vec3,
+} from '@null3d/engine';
 import { createLensKit } from '../../addons/lens-kit/index';
 import { createRain, createSplashes, createSteam } from '../../addons/weather/index';
 import {
@@ -26,7 +32,7 @@ import { type HudGroup, radioGroup } from '../../lib/controls';
 import { EFFECT_LAYER } from '../../lib/layers';
 import { createShowcaseEffects } from '../../lib/showcase-effects';
 import { enableReflections } from '../../lib/ssr';
-import { createMoods, isMood } from '../../lib/stage';
+import { createMoods, isMood, type Stage, type StageOptions } from '../../lib/stage';
 import { createCity } from './city';
 import { cityTowers } from './drive';
 import { createAirEffects } from './effects';
@@ -46,8 +52,8 @@ export { SHOTS };
 const SHADOW_DISTANCE = 700;
 /** The camera's vertical field of view in degrees. */
 const FOV = 58;
-/** The bearing of the moon and the sky's light about +Y. */
-const HEADING = 2.1;
+/** The path of the sun and the moon: the bearing of the sky's light about +Y. */
+export const SUN_PATH = { heading: 2.1 } as const;
 
 /** The effects that Skyway's HUD offers, which its controls answer. */
 export const SUPPORTED = {
@@ -73,6 +79,34 @@ const CANOPY_REACH = [1.45, 0.85, 2.45] as const;
 const shelter = new Float32Array(4);
 /** The share of the speed blur that the view from the hover car's seat keeps. */
 const INSIDE_BLUR = 0.25;
+/**
+ * Makes the scene's stage of moods, with its air. The scene opens at night, when the city's own
+ * lights carry it. `options` adds to the scene's own, as a measurement does.
+ */
+export function createSkywayStage(
+	ctx: SketchContext,
+	sun: DirectionalLight,
+	sky: Parameters<typeof createMoods>[2],
+	room: Parameters<typeof createMoods>[3],
+	options: Partial<StageOptions> = {},
+): Stage {
+	return createMoods(ctx, sun, sky, room, {
+		...SUN_PATH,
+		fogDensity: FOG_DENSITY,
+		cloudCoverage: 0.45,
+		backdrop: [0.01, 0.012, 0.02],
+		volumetric: FOG_LIT,
+		// The city's own lights carry it: the physical night alone leaves the streets black. The
+		// scales hold at every hour, as the physical model's own exposure already falls by day.
+		exposureScale: 4.5,
+		environmentScale: 2.2,
+		skyScale: 2.6,
+		// The city's glow and the rain hide all but the brightest stars.
+		starScale: 0.12,
+		...options,
+	});
+}
+
 /** The point that the lens focuses on, kept up to date by the route or the driven car. */
 const TARGET: [number, number, number] = [-525, 90, 560];
 
@@ -137,21 +171,10 @@ export default defineSketch(async (ctx) => {
 		shadow: { distance: SHADOW_DISTANCE, cascades: 3, normalBias: 1.5, bias: 1 },
 	});
 	scene.createAmbientLight({ color: '#28324a', intensity: 1.2 });
-	const stage = createMoods(ctx, sun, skyLight, () => assets.builtinEnvironment('room'), {
-		heading: HEADING,
-		fogDensity: FOG_DENSITY,
-		backgroundFog: Number(new URL(import.meta.url).searchParams.get('background-fog')) || 0,
-		cloudCoverage: 0.45,
-		backdrop: [0.01, 0.012, 0.02],
-		volumetric: FOG_LIT,
-		// The city's own lights carry it: the physical night alone leaves the streets black. The
-		// scales hold at every hour, as the physical model's own exposure already falls by day.
-		exposureScale: 4.5,
-		environmentScale: 2.2,
-		skyScale: 2.6,
-		// The city's glow and the rain hide all but the brightest stars.
-		starScale: 0.12,
+	const stage = createSkywayStage(ctx, sun, skyLight, () => assets.builtinEnvironment('room'), {
+		backgroundFog: Number(params.get('background-fog')) || 0,
 	});
+
 	const start = params.get('mood');
 	// A held frame has no buttons, so its address may ask for the storm as well as the hour.
 	const storm = params.has('storm');
@@ -251,6 +274,8 @@ export default defineSketch(async (ctx) => {
 				}),
 			])
 		: [undefined, undefined];
+	// A held frame has no buttons, so its address may ask for the driver's seat.
+	if (params.get('view') === 'cockpit') hero.setView('cockpit');
 	const air = await createAirEffects(ctx, hero.nozzles, sparkingSign(skyline.buildings), WITHOUT);
 
 	const fit = (): void => {
