@@ -51,7 +51,7 @@ Island's golf turf uses a standard material with a tiled `grain` map; it sets `h
 
 ## Decision
 
-Hex tiling is a standard-material option, `hexTiling: true | { strength, scale }`. Its two values sit in parameters 78 and 79 of the row's `light_map_bake` `vec4f`, which spans parameters 76 to 79. `LIGHT_MAP_BAKE_SCALE` is 76 and `OCCLUSION_DIRECT` is 77. The light map scale's own values are parameters 68 and 69 in another `vec4f`.
+Hex tiling is a standard-material option, `hexTiling: true | { strength, scale }`. Its two values sit in parameters 78 and 79 of the row's `light_map_bake` `vec4f`, which spans parameters 76 to 79. `LIGHT_MAP_BAKE_SCALE` is 76 and `OCCLUSION_DIRECT` is 77. The light map scale's own values are parameters 68 and 69 in another `vec4f`. An occlusion map that is a [surface mask](D-540-surface-masks-by-rule.md) reads once, without cells.
 
 The shader places a triangular lattice over each map's coordinates. Each cell takes a hash of its index for a rotation and offset. The pixel takes the three cell centers of its Delaunay triangle, with continuous barycentric weights. Each surface map blends three explicit-gradient reads.
 

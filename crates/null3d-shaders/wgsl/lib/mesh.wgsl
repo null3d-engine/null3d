@@ -4,7 +4,7 @@ enable draw_index;
 #import null3d::fog::{fog_color, fog_factor}
 #import null3d::globals::{Frame, Material, MaterialCoatSheen, MaterialRow, MaterialTransmission, clip_with_jitter}
 #import null3d::lighting::{ambient_irradiance}
-#import null3d::sky_scattering::{aerial_perspective, fog_color_sky}
+#import null3d::sky_scattering::{aerial_perspective, aerial_transmittance, fog_color_sky}
 #import null3d::tonemap
 #import null3d::vertex::{OUTSIDE_CLIP, Transform, to_clip, transform_direction}
 #import null3d::vertex::{transform_normal, transform_point}
@@ -600,8 +600,20 @@ fn material_occlusion_direct(id: u32) -> f32 {
 /// up start, two texels for each.
 const MATERIAL_MAP_UV_TEXEL: u32 = 20u;
 
+/// The packed amounts of material `id`'s surface mask rules: 0 without a mask, and otherwise 1 plus
+/// the amounts of moss, dirt, rust and wear, six bits each from the lowest bits up. The value takes the
+/// spare fourth float of the row that gives u to the occlusion map, whose slot is 3.
+fn material_surface_masks(id: u32) -> u32 {
+#ifdef WEBGL2
+    return u32(textureLoad(materials, vec2u(MATERIAL_MAP_UV_TEXEL + 4u, id), 0).w);
+#else
+    return u32(materials[id].map_uv[4].w);
+#endif
+}
+
 /// The two rows of a 2 x 3 matrix that places a map on the texture coordinates: the row that gives
-/// u, then the row that gives v. Each row's fourth float is a spare.
+/// u, then the row that gives v. Each row's fourth float is a spare, except the one that holds the
+/// amounts of the surface mask rules (`material_surface_masks`).
 struct MapUvRows {
     u: vec4f,
     v: vec4f,
@@ -676,7 +688,18 @@ fn fogged(c: vec3f, relative: vec3f, m: Material) -> vec3f {
     if (factor == 0.0) {
         return hazed;
     }
-    return mix(hazed, fog_color_sky(frame.fog, relative, frame.sun_direction.xyz, frame.sun_color.xyz, frame.aerial), factor);
+    return mix(hazed, fog_color_sky(frame.fog, relative, frame.sun_direction.xyz, frame.sun_color.xyz, frame.aerial, factor), factor);
+}
+
+/// The share of a surface's light that `fogged` lets through the haze and the fog, in each channel,
+/// without the light that the air adds. A decal that changes the light of the surface under it
+/// takes this share, as that surface already holds the air's own light.
+fn clear_share(relative: vec3f, m: Material) -> vec3f {
+    if ((u32(m.strengths.z) & NO_FOG) != 0u) {
+        return vec3f(1.0);
+    }
+    let hazed = aerial_transmittance(frame.aerial, relative, frame.fog.mirror);
+    return hazed * (1.0 - fog_factor(frame.fog, relative));
 }
 
 /// True when a map's layer, as a material's row holds it, draws: its image is on the GPU.

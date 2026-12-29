@@ -24,7 +24,14 @@ the sun's shadows in the haze, on every GPU path, without a new pass, texture or
   `atmosphere` on the Low preset, or with `aerialPerspective: 0`, that is the clear sky's light two
   degrees over the horizon, as the mean of four directions beside the sun, at the background's
   intensity. Over a plain background color it is that color. Over an analytic `sky`, a picture or a
-  cube map it is one pale haze, linear 0.55, 0.63, 0.72.
+  cube map, and in a scene without a background, it is one pale haze, linear 0.55, 0.63, 0.72.
+- The haze over near things holds to the sky's mean light, whatever color it takes. The horizon is
+  the sky's brightest band, up to 12 times the mean toward a low sun, and a thin fog of it would veil
+  a garden at dusk ([D-143](D-143-physical-sky.md#fog-follows-the-mean-sky-light)). The fog's color
+  reaches the sky's own as the fog grows thick: with the share `f` of a surface that the fog hides,
+  the color goes from the held one to the whole one by the fourth power of `f`. So a surface behind
+  half the fog takes a sixteenth of the difference, and the land's far edge meets the sky. The one color of the
+  fallbacks lies over near and far things alike, so the physical sky's holds at every distance.
 - The sky's color is the physical sky model's, split by elevation into the sun's and the moon's
   Rayleigh and Mie scattering integrals and the multiple-scattering and ground term; the phase
   functions use the view direction and the sun and moon directions, so the horizon glow keeps its
@@ -37,8 +44,8 @@ the sun's shadows in the haze, on every GPU path, without a new pass, texture or
 - Under cloud shadows, each fog cell takes the cloud shadow map's value at its world place where
   the map's rays reach, fading to the map's measured mean past its distance. The far haze past the
   fog grid's `distance` takes the cloud shade at the grid's edge, carried in the grid's spare tile.
-- The land shades the fog only inside the sun's shadow cascades. Hills beyond the last cascade do
-  not shade the haze yet: the engine has no far shadow map at this head. A scene without
+- The land shades the fog inside the sun's shadow cascades, and past them through a height map, which
+  a terrain gives by itself ([D-545](D-545-height-map-far-sun-shadows.md)). A scene without
   `setCloudShadows` has no cloud shade to read.
 - No new shader permutation word, texture unit, pass or GPU buffer. The frame's uniform block
   grows by 640 bytes, from 1264 to 1904 bytes.
@@ -55,8 +62,16 @@ degrees, with the sun 40 degrees under the horizon, the blocks differ by at most
 gradient is 22.9 levels. A far unlit wall that takes the surface fog matches the fogged sky in the
 same block to 0.1 levels on all three paths.
 
-The figures were drawn before the rule that a set `color` holds; the shader and the sky's rows are the
-same.
+The figures were drawn before the rule that a set `color` holds, and before the hold over near
+things. Both leave the color of full fog, which these pictures compare, as it was.
+
+The hold, from the sky model at a sun 8 degrees up to 4 degrees under the horizon, as multiples of
+the sky's mean light over the whole sphere. Toward the sun the horizon has 7 to 12 times the mean.
+Where the fog hides 0.3 of a surface, it lays at most 1.25 times the light over it that a fog of
+the mean would, in every direction, and at 0.6 at most 3 times. The Low preset's one color had 1.5
+to 2.7 times the mean at the sun heights that were read, and now holds to the limit. The limit
+itself lies between 0.6 and 1.15 times the mean. The unit test
+`a_fog_in_the_skys_color_never_veils_near_things_at_a_low_sun` holds these bounds.
 
 Rays, `fog-rays.spec.ts` on Chrome on a Mac: a dark unlit plain through lit fog under broken
 clouds, with cloud shadows on and off, and a mean-only control that keeps the cloud shadows'
@@ -132,8 +147,12 @@ the sky away from the sun.
   the base commit passed because the mean path still varied with height.
 - The far haze past the grid takes the cloud shade at the grid's edge, in the spare tile that
   already carried the mean shade; rejected a second ray march for its cost and bindings.
-- Land shadows stay on the sun's shadow cascades; the far shadow map is a separate technique and
-  is not in the engine. This decision states that limit in the docs.
+- The limit is the mean of three rows that the fog's table marches already, between 6 and 45 degrees
+  up, with each light's scattering spread evenly. Rejected: the mean over the sphere, which takes 54
+  marches at each move of the sun; a limit that a scene sets, since every scene at a low sun would
+  need it; a limit at every distance, which would part the far land from the sky behind it.
+- The background and the clouds take the sky's color without the hold. It is their own color, so the fog
+  over them shows nothing.
 
 ## Consequences
 
@@ -147,7 +166,8 @@ the sky away from the sun.
 - `fog_light.wgsl` samples `sun_soft_clouds` per cell under `CLOUD_FOG`; `fog_volume.wgsl` reads the
   local shade from the spare tile as before.
 - The showcases Creek and Island leave the fog's color out, through the stage's `skyFog`. Every other
-  demo keeps its color.
+  demo keeps its color. Their own clouds and spray take the stage's `airColor`, the sky's mean light,
+  which is about the light that the fog over near things holds to.
 - Tests: the Rust test `a_fog_keeps_its_own_color_and_takes_the_skys_only_when_it_has_none` holds the
   rule under each background; `the_fog_sky_coefficients_match_the_sky_the_shaders_draw`,
   `the_fog_sky_coefficients_follow_the_moon_when_the_sun_is_below_the_air` and

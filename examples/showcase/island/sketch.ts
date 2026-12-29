@@ -501,6 +501,11 @@ function valueAt(table: readonly (readonly [number, number])[], hours: number): 
 const BLOOM = { blend: 'mix', intensity: 0.06 } as const;
 
 const params = new URL(import.meta.url).searchParams;
+/**
+ * The effects that the address leaves out, so a cost run can measure each alone by difference:
+ * `ao`, `sky-fog`, `far-shadows`, `shore`, `hex-tiling`, `masks` and `lamp-shadows`.
+ */
+const WITHOUT = new Set((params.get('without') ?? '').split(',').filter(Boolean));
 
 /**
  * The load options of the live page's models: a later residency group, whose textures upload after
@@ -575,7 +580,7 @@ export function createIslandStage(
 		// dusk, and would cover the last light over the sea.
 		// At noon it would gray the blue sky and the clouds that stand in it.
 		haze: { Dawn: 0.7, Midday: 0.35, Golden: 0.35, Dusk: 0.03 },
-		skyFog: true,
+		skyFog: !WITHOUT.has('sky-fog'),
 		volumetric: {
 			// The stage reads this with each write of the look, so it follows the eased hour.
 			get intensity() {
@@ -769,7 +774,7 @@ export default defineSketch(
 				shafts: params.get('shafts') !== 'off',
 				shadows: true,
 				contact: true,
-				ao: true,
+				ao: !WITHOUT.has('ao'),
 				environment: true,
 				bloom: true,
 				dof: false,
@@ -832,7 +837,7 @@ export default defineSketch(
 
 		// The island's one wind field: the trees, the lawns and the pools' water read the same air.
 		const wind = createIslandWind(ctx, camera);
-		const land = createLand(ctx);
+		const land = createLand(ctx, !WITHOUT.has('far-shadows'));
 		// The ground's first blocks start to build for the first view while the rest of the setup
 		// runs, and the page's loading card waits for them.
 		const first = new Float32Array(6);
@@ -840,7 +845,12 @@ export default defineSketch(
 		land.update(first);
 		ctx.engine.settleAfter(land.ready);
 		// `?harbour-state=off` leaves the harbour's state grid out, for a cost run or a look comparison.
-		const sea = createSea(ctx, camera, params.get('harbour-state') !== 'off');
+		const sea = createSea(
+			ctx,
+			camera,
+			params.get('harbour-state') !== 'off',
+			!WITHOUT.has('shore'),
+		);
 		const boatMoorings = harbourBoatMoorings(mooringSpots());
 		const boatPush = {
 			x: 0,
@@ -859,6 +869,7 @@ export default defineSketch(
 			...(pool !== undefined && Number.isFinite(pool) && { lights: Math.max(0, pool) }),
 			...(grownFirst ? {} : { load: LATER, pace }),
 			ground: land.ground(),
+			without: WITHOUT,
 			wind,
 		});
 		// The town's models stand in the kit's place once they land, and its night takes over then.

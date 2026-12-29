@@ -19,10 +19,11 @@ interface Frame {
 
 /**
  * The longest that one page may take to draw its image, for a slow software GPU. The layered sky
- * with its environment map took 95 s on CI at 8 steps, and a slow runner takes over twice that;
- * half this wait stays above it.
+ * with its environment map took 95 s on CI at 8 steps, and a slow runner may take twice that.
  */
-const PAGE_MS = 480_000;
+const PAGE_MS = 240_000;
+/** The same for a page of the physical sky's clouds, whose slowest test took 21 s on CI. */
+const CLOUDS_MS = 120_000;
 /**
  * The cloud steps that the software GPU marches, as the cloud pages that set their own steps there
  * do. Eight steps still draw the clouds that the fog has to color.
@@ -47,8 +48,16 @@ const SKIES = [
 const lighterPath = (path: string) =>
 	SOFTWARE_GPU ? path.replace(/cloudSteps=\d+/, `cloudSteps=${SOFTWARE_STEPS}`) : path;
 
-/** The mean color of each block of a page's sky, with `switches` added to the page of `run`. */
-async function skyBlocks(page: Page, run: ImageRun, switches: string): Promise<number[][]> {
+/**
+ * The mean color of each block of a page's sky, with `switches` added to the page of `run`, after a
+ * wait of at most `wait` milliseconds.
+ */
+async function skyBlocks(
+	page: Page,
+	run: ImageRun,
+	switches: string,
+	wait: number,
+): Promise<number[][]> {
 	const url = lighterPath(run.path).replace(/(mode(?:%3D|=)\w+)/, (mode) =>
 		mode.includes('%3D')
 			? `${mode}${switches.replaceAll('&', '%26').replaceAll('=', '%3D')}`
@@ -56,7 +65,7 @@ async function skyBlocks(page: Page, run: ImageRun, switches: string): Promise<n
 	);
 	expect(url, 'the page takes the fog').toContain('fog');
 	await page.goto(url);
-	const frame = await pageResult<Frame>(page, PAGE_MS);
+	const frame = await pageResult<Frame>(page, wait);
 	expect(frame.error).toBeUndefined();
 	const pixels = new Uint8Array(Buffer.from(frame.pixels, 'base64'));
 	const blocks: number[][] = [];
@@ -79,7 +88,7 @@ for (const { name, test: drawn, switches } of SKIES)
 		test(`${name}: full fog hides the sky's clouds and layers on ${run.tier}`, async ({ page }) => {
 			// One page load, waiting at most PAGE_MS.
 			test.setTimeout(PAGE_MS);
-			const blocks = await skyBlocks(page, run, switches);
+			const blocks = await skyBlocks(page, run, switches, PAGE_MS);
 			const channel = (c: number) => blocks.map((block) => block[c] as number);
 			const low = [0, 1, 2].map((c) => Math.min(...channel(c)));
 			const high = [0, 1, 2].map((c) => Math.max(...channel(c)));
@@ -97,10 +106,10 @@ for (const run of IMAGE_RUNS.filter(
 	(other) => other.test === 'clouds-physical' && other.tier === 'webgl2',
 ))
 	test(`full fog in the sky's color hides the clouds on ${run.tier}`, async ({ page }) => {
-		// Two page loads, waiting at most PAGE_MS each.
-		test.setTimeout(2 * PAGE_MS);
-		const cloudy = await skyBlocks(page, run, '&fog=sky');
-		const clear = await skyBlocks(page, run, '&fog=sky&clear');
+		// Two page loads, waiting at most CLOUDS_MS each.
+		test.setTimeout(2 * CLOUDS_MS);
+		const cloudy = await skyBlocks(page, run, '&fog=sky', CLOUDS_MS);
+		const clear = await skyBlocks(page, run, '&fog=sky&clear', CLOUDS_MS);
 		const worst = Math.max(
 			...cloudy.flatMap((block, at) =>
 				block.map((value, c) => Math.abs(value - ((clear[at] as number[])[c] as number))),

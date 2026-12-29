@@ -450,8 +450,10 @@ export interface Stage {
 	 */
 	readonly lamps: number;
 	/**
-	 * The linear color of the air at the horizon now, which the fog takes: a scene's own haze takes
-	 * it too, so it matches the sky.
+	 * The linear color of the air now: the sky's mean light at the hour. The fog takes it, unless
+	 * the scene sets `skyFog`, whose fog takes the sky's color by direction. That fog holds to about
+	 * the same light over near things, so a cloud or a spray that takes this color stands in the same
+	 * air. Only its hue does not turn with the view.
 	 */
 	readonly airColor: readonly [number, number, number];
 	/**

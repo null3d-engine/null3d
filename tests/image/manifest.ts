@@ -82,6 +82,12 @@ const FAR_OUT_TOLERANCE = { threshold: 0, maxDiffRatio: 0.00005 };
 const LINE_EDGE_TOLERANCE = { maxDiffRatio: 0.0075 };
 
 /**
+ * The tolerance of a wall that casts a soft lamp's shadow against the same wall without shadows. A
+ * wall that shadows itself changes few levels, so the default threshold would not see it.
+ */
+const LAMP_WALL_TOLERANCE = { threshold: 0.02, maxDiffRatio: 0.001 };
+
+/**
  * The switch of tests that compare exact colors with another test's references, such as a scene far
  * out against its image at the origin. Half precision rounds colors differently, by one step in
  * most changed pixels, so these tests keep full precision even when a run turns half precision on
@@ -2491,6 +2497,56 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sameOnEveryTier: true,
 		tolerance: { maxDiffRatio: 0.005 },
 	},
+	// Two unseen plates over a floor under a spot or point light with an angular size: the low plate's
+	// shadow has a sharp edge and the high plate's a wide one.
+	...(['spot', 'point'] as const).map(
+		(lamp): ImageTest => ({
+			name: `lamp-soft-${lamp}`,
+			sketch: `tests/pages/sketches/lamp-soft-sketch.ts?lamp=${lamp}`,
+			hold: 0,
+			size: [480, 270],
+			switches: ['shadowTileSize=1024', 'pointLightShadows'],
+		}),
+	),
+	// A wall lit from its side by a light with soft edges. The wall is the only caster, so it must look
+	// the same whether it casts or not: a search without the receiver's plane finds the wall itself.
+	{
+		name: 'lamp-soft-wall-off',
+		sketch: 'tests/pages/sketches/lamp-soft-receiver-sketch.ts?case=wall&cast=off',
+		hold: 0,
+		size: [480, 270],
+		switches: ['shadowTileSize=1024'],
+	},
+	{
+		name: 'lamp-soft-wall',
+		sketch: 'tests/pages/sketches/lamp-soft-receiver-sketch.ts?case=wall',
+		hold: 0,
+		size: [480, 270],
+		switches: ['shadowTileSize=1024'],
+		tolerance: LAMP_WALL_TOLERANCE,
+		reference: 'lamp-soft-wall-off',
+	},
+	// WebGL2's `standard` depth mode, which no other path has, holds depths the other way round, so
+	// it draws no shadows and keeps the wall lit.
+	{
+		name: 'lamp-soft-wall-standard',
+		sketch: 'tests/pages/sketches/lamp-soft-receiver-sketch.ts?case=wall',
+		hold: 0,
+		size: [480, 270],
+		tiers: ['webgl2'],
+		switches: ['shadowTileSize=1024', 'depth=standard'],
+		tolerance: LAMP_WALL_TOLERANCE,
+		reference: 'lamp-soft-wall-off',
+	},
+	// A post about four texels across in the light's tile. A search whose taps miss it would find no
+	// caster and leave the ground under it fully lit.
+	{
+		name: 'lamp-soft-post',
+		sketch: 'tests/pages/sketches/lamp-soft-receiver-sketch.ts?case=post',
+		hold: 0,
+		size: [480, 270],
+		switches: ['shadowTileSize=1024'],
+	},
 	// Coarse smooth-shaded rings 2 cm from shadowed point lights: one lit through from behind, one
 	// lit from the front. The side that a light shines through is what the light's shadow holds, and
 	// must not shadow itself face by face. The coarse-shadows spec measures it against the scene
@@ -2795,6 +2851,17 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		reference: 'ortho-camera',
 		switches: [FULL_PRECISION, HDR_SCENE_COLOR],
 		tolerance: FAR_OUT_TOLERANCE,
+	},
+	// Moss, dirt, rust and wear by the rules of a surface mask, each beside the surface without the
+	// rules and beside a face that the rule must leave alone. The page also turns the rules off and on
+	// and says what is wrong with the colors.
+	{
+		name: 'surface-masks',
+		page: 'tests/pages/surface-masks.html',
+		size: [512, 288],
+		hold: 0,
+		sameOnEveryTier: true,
+		expect: { failures: [], faults: [] },
 	},
 	// Each depth mode that ?depth= forces on WebGL2 must cut the scene at the same near and far
 	// planes, and draw its image.
@@ -4554,6 +4621,26 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// point light, cracks on a wall, moss that fades up the ball's side, and a batch of mud
 	// splashes that row colors tint and fade. The decals spec compares places with the bare yard.
 	{ name: 'decals', sketch: DECALS_SKETCH, hold: 0, size: [640, 360] },
+	// Decals that change the surface under them, on a checker wall in light fog: a multiply decal, a
+	// gloss decal and a stain, beside bare wall. The film must not add the fog's light once more.
+	{
+		name: 'decal-modes',
+		sketch: 'tests/pages/sketches/decal-modes-sketch.ts',
+		hold: 0,
+		size: [640, 360],
+	},
+	// The shadow of a hill past the last shadow cascade, which only the terrain's height map can cast:
+	// across the valley floor, and through volumetric fog. Each has a view whose cascades end inside
+	// that shadow, where a hidden box shades the same place in the shadow maps. The dark must not
+	// lighten where the cascades hand over to the height map.
+	...['floor', 'floor-band', 'air', 'air-band'].map(
+		(view): ImageTest => ({
+			name: `far-hill-${view}`,
+			sketch: `tests/pages/sketches/far-hill-sketch.ts?view=${view}`,
+			hold: 0,
+			size: [640, 360],
+		}),
+	),
 	// Additive and multiply blending, a batch of blended quads sorted row by row, render order,
 	// a surface without the depth test, and a glow map with straight and premultiplied colors.
 	{

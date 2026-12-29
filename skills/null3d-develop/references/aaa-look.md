@@ -41,7 +41,8 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Light maps | Fixed light on fixed walls, such as an interior | `assets.loadLightMap` (`api/assets#baked-light`) |
 | Reflection probes | Rooms, shaded streets and polished objects | `scene.createReflectionProbe` (`api/environment#reflection-probes`) |
 | Sun shadows | Every sunlit scene | `castShadows: true` on the directional light (`concepts/shadows`) |
-| Shadow edges that soften with distance | Tall objects in sun | `shadow: { angularSize: 0.0093 }` (`concepts/shadows#soft-edges-that-follow-the-distance`) |
+| Shadow edges that soften with distance | Tall objects in sun, street lamps at night | `shadow: { angularSize: 0.0093 }` on the sun, or 0.05 to 0.1 on a spot or point light (`concepts/shadows#soft-edges-that-follow-the-distance`) |
+| Shadows of far hills and mountains | Land past the shadow distance under a low sun, and mountain shade in the evening air | A terrain gives its height map by itself. Other scenes call `scene.setHeightMap` (`concepts/shadows#shadows-from-a-height-map`). The presets set `landShadowSteps` |
 | Ground that casts its own shadow | Ground meshes that are open sheets, over a cellar or under a low sun. Terrain does it by itself | `shadowSide: 'both'` on the ground's material (`concepts/shadows#ground-that-casts-shadows`) |
 | Simple shapes that cast the shadow of detailed ones | Trees and models with many triangles | `colorWrite: false`, `depthWrite: false` and `shadowSide: 'both'` on the simple shape's material (`api/materials#objects-that-only-cast-shadows`) |
 | Contact shadows | Small objects on the ground | On with the sun's shadows. `contactDistance` sets the reach (`concepts/shadows#contact-shadows`) |
@@ -68,6 +69,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Fog in the sky's color | Every outdoor scene with a physical sky and fog: the haze meets the sky in each direction, with the glow around a low sun | Leave `color` out of `scene.setFog` (`api/environment#fog-in-the-skys-color`) |
 | Cloud shade and land shadows in the fog | Wide land and sea under broken clouds with lit fog: rays between clouds and the sun's shadows show in the haze | `scene.setCloudShadows({ distance })` with `volumetric` in the fog; the sun's shadow cascades shade the land inside their reach (`api/environment#volumetric-fog`) |
 | Local fog volumes and uneven mist | Mist in one hollow, doorway or at a waterfall's foot while the rest of the air stays clear | `volumes` in `scene.setFog` (`api/environment#local-fog-volumes`) |
+| Mountain shade in the evening air | Low sun over hills or mountains, with fog | `volumetric` in the fog, which reads the terrain's height map (`api/environment#shadows-from-a-height-map`) |
 | A layer of your own in the sky, such as an aurora | Northern nights | `scene.setSkyLayer`. Copy `examples/addons/aurora` for an aurora |
 
 ## 4. Surfaces
@@ -77,12 +79,14 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Full material maps | Every surface near the camera | `map`, `normalMap`, `metalnessRoughnessMap` (roughness in green, metalness in blue) and `aoMap` (`api/materials#texture-maps`) |
 | Dry plaster, clay and stone | Walls, unglazed tiles, bare rock and dry earth | `roughness` near 0.9 or above, so the surface looks chalky (`api/materials#rough-surfaces`) |
 | Warm corners on pale walls | Plaster, pale stone, sand and snow | Nothing to set beyond the occlusion: an `aoMap` or ambient occlusion (`api/materials#warm-corners`) |
+| Moss, dirt, rust and worn edges | Old stone, timber, plaster, metal and painted wood | `bunx @null3d/cli assets masks <model.glb> <folder>`, then `surfaceMasks: { texture, moss, dirt, rust, wear }` on `materials.standard` (`api/materials#surface-masks`). Turn it off at run time with `material.setSurfaceMasks(false)` |
 | Dark cracks in sunlit stone | Stone, brick, bark, roof tiles and moss with joints or cracks | `aoMapDirectIntensity: 1` with an `aoMap`, or `s.occlusionDirect = 1.0` in your own WGSL. No shadow map can hold cracks this small. Keep the map near white on open faces: one that is dark all over loses sunlight everywhere (`api/materials#cracks-in-direct-light`) |
 | Anisotropic filtering | Ground, walls and roofs that the camera sees at a slant | `anisotropy: 8` when you load a texture or a model (`api/textures#options`) |
 | Relief | Paving, bark and stone close to the camera | `displacementMap` with `parallax: true` (`api/materials#relief`) |
 | Repeats that do not show | Long walls, floors and ground of tiled stone, plaster or earth. Leave it off for wood grain, cloth and cut-out cards | `hexTiling: true` (`api/materials#hiding-a-repeating-map`) |
 | Roughness kept in the distance | Every model with a normal map | `bunx @null3d/cli assets optimize` (`guides/assets-pipeline#the-roughness-bake`) |
 | Decals | Stains, cracks, leaves and signs on walls and floors | `materials.decal` (`api/materials#decals`) |
+| Stains and gloss films | Oil and water stains, damp patches, wet smears and polished sheens | `materials.decal` with `mode: 'stain'`, `'multiply'` or `'gloss'` (`api/materials#decals-that-change-the-surface`) |
 | Clear coat | Car paint, lacquer and glazed tiles | `clearcoat` (`api/material-layers#clear-coat-and-sheen`) |
 | Sheen | Velvet, wool and moss | `sheenColor` |
 | Iridescence | Shells, soap and oil | `iridescence` (`api/material-layers#iridescence-and-anisotropy`) |
@@ -153,6 +157,8 @@ The art of the scene decides two more effects of the lens. Color fringes at the 
 
 Some people get sick from motion on the screen. Turn camera shake and motion blur off when `preferences.reducedMotion` is true (`guides/accessibility#motion`).
 
+Every preset keeps the height-map far shadow on where a terrain has a height map: its trace takes 16 steps on Low, 20 on Medium, 24 on High and 32 on Ultra. Only Medium and above draw it in the volumetric fog.
+
 ## 8. What the engine does not have
 
 These techniques are missing. Some have a substitute.
@@ -160,11 +166,9 @@ These techniques are missing. Some have a substitute.
 | Missing | What to use |
 | --- | --- |
 | Several fog layers | One height fog, with `volumes` for local additions (`api/environment#local-fog-volumes`). There is no second fog layer |
-| Shadows past the last cascade | Raise the shadow `distance` |
 | Light profiles of real lamps (IES) | Draw the profile into a picture, and give it to a spot light as its `map` |
 | Particles that take light and shadow | Color each effect for its place. The leaves of `createLeaves` take both |
 | Trails and ribbons | Lines, or a mesh that you update |
-| Decals that change only roughness or only darkness | A decal with a color close to the wall's |
 | Shared masks for moss, dirt and worn edges | A surface function (`shaders/surface-functions`) with noise and slope |
 | Detail maps on standard materials | A surface function |
 | Hair, eyes and skin detail | Cut-out cards with `anisotropy`, and `subsurfaceRadius` |

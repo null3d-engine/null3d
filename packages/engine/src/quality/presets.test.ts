@@ -136,6 +136,7 @@ describe('the preset table', () => {
 			'shadowMapSize',
 			'shadowFilter',
 			'softShadowSamples',
+			'landShadowSteps',
 			'farCascadeInterval',
 			'followMovingCasters',
 			'farAnimationInterval',
@@ -204,6 +205,7 @@ describe('the preset table', () => {
 			'uploadBytesPerFrame',
 			'shadowFilter',
 			'softShadowSamples',
+			'landShadowSteps',
 			'farCascadeInterval',
 			'followMovingCasters',
 			'farAnimationInterval',
@@ -258,6 +260,7 @@ describe('the preset table', () => {
 			'uploadBytesPerFrame',
 			'shadowFilter',
 			'softShadowSamples',
+			'landShadowSteps',
 			'farCascadeInterval',
 			'followMovingCasters',
 			'farAnimationInterval',
@@ -411,6 +414,7 @@ describe('presetSettings', () => {
 			parallax: false,
 			shadowFilter: 3,
 			softShadowSamples: 0,
+			landShadowSteps: 16,
 			farCascadeInterval: 4,
 			followMovingCasters: true,
 			farAnimationInterval: 4,
@@ -459,6 +463,7 @@ describe('presetSettings', () => {
 			parallax: true,
 			shadowFilter: 5,
 			softShadowSamples: 16,
+			landShadowSteps: 20,
 			farCascadeInterval: 3,
 			followMovingCasters: true,
 			farAnimationInterval: 4,
@@ -507,6 +512,7 @@ describe('presetSettings', () => {
 			parallax: true,
 			shadowFilter: 5,
 			softShadowSamples: 24,
+			landShadowSteps: 24,
 			farCascadeInterval: 2,
 			followMovingCasters: true,
 			farAnimationInterval: 2,
@@ -555,6 +561,7 @@ describe('presetSettings', () => {
 			parallax: true,
 			shadowFilter: 5,
 			softShadowSamples: 32,
+			landShadowSteps: 32,
 			farCascadeInterval: 2,
 			followMovingCasters: true,
 			farAnimationInterval: 1,
@@ -669,7 +676,7 @@ describe('checkSettings', () => {
 		expect(() =>
 			checkSettings('quality.set()', { sunShadows: { cascades: 2 } }, LIVE_SETTINGS),
 		).toThrow(
-			'E1213: quality.set() got "sunShadows", which is not a setting it takes. It takes maxPixelRatio, minPixelRatio, minRenderScale, maxRenderScale, maxAnisotropy, textureMemoryMiB, uploadBytesPerFrame, shadowFilter, softShadowSamples, farCascadeInterval, followMovingCasters, farAnimationInterval, shadowCascadeBlend, castShadows, bloomSize, bloom, aoScale, contactShadowSteps, dofSamples, motionBlurSamples, subsurfaceSamples, ssrScale, ssrSteps, bounceRays, exposureMeter, fogSlices, reflectionScale, probeSize, areaLights, softParticles, lodThreshold, lodShadowThreshold, cardThinning, lodFade, physicalSky, cloudSteps, softwareOcclusion, parallax, governor, governorLevels, depthPrepass or lightFit.',
+			'E1213: quality.set() got "sunShadows", which is not a setting it takes. It takes maxPixelRatio, minPixelRatio, minRenderScale, maxRenderScale, maxAnisotropy, textureMemoryMiB, uploadBytesPerFrame, shadowFilter, softShadowSamples, landShadowSteps, farCascadeInterval, followMovingCasters, farAnimationInterval, shadowCascadeBlend, castShadows, bloomSize, bloom, aoScale, contactShadowSteps, dofSamples, motionBlurSamples, subsurfaceSamples, ssrScale, ssrSteps, bounceRays, exposureMeter, fogSlices, reflectionScale, probeSize, areaLights, softParticles, lodThreshold, lodShadowThreshold, cardThinning, lodFade, physicalSky, cloudSteps, softwareOcclusion, parallax, governor, governorLevels, depthPrepass or lightFit.',
 		);
 		// A setting whose feature is not built yet, and one that is fixed before the engine loads.
 		expect(() => checkSettings('quality.set()', { shadowCascades: 2 }, LIVE_SETTINGS)).toThrow(

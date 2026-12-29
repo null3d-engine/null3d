@@ -97,6 +97,10 @@ export const SETTING_DOCS: {
 		page: 'concepts/shadows.md#soft-edges-that-follow-the-distance',
 		print: (value) => (value === 0 ? 'off' : String(value)),
 	},
+	landShadowSteps: {
+		label: 'Height-map shadow steps',
+		page: 'concepts/shadows.md#shadows-from-a-height-map',
+	},
 	farCascadeInterval: {
 		label: 'Far cascade updates',
 		page: 'concepts/shadows.md#update-rates',

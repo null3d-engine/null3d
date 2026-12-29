@@ -271,8 +271,8 @@ const REFLECT_SCALE = Number(params.get('reflection-scale')) || undefined;
 /**
  * The parts and effects of the scene that the address leaves out, for a bisect or a measure by
  * difference: `plants`, or of them `trees`, `crowns`, `shrubs`, `litter` and `grass` alone; `water`,
- * `leaves`, `rainbow`, `clouds`, `broken-stones`, `cliff`, `relief`, `bounce`, `exposure` and
- * `vignette`. Without clouds, their dome stays, and without crowns, the trees' wood does.
+ * `state`, `leaves`, `rainbow`, `clouds`, `broken-stones`, `cliff`, `relief`, `bounce`, `ao`,
+ * `sky-fog`, `exposure` and `vignette`. `state` is the water's kept state alone. Without clouds, their dome stays, and without crowns, the trees' wood does.
  */
 const WITHOUT = new Set((params.get('without') ?? '').split(',').filter(Boolean));
 /**
@@ -516,7 +516,7 @@ export default defineSketch(async (ctx) => {
 	const vignettes = !WITHOUT.has('vignette');
 	post.set({
 		vignette: vignettes && VIGNETTE,
-		ao: { radius: 0.5 },
+		ao: !WITHOUT.has('ao') && { radius: 0.5 },
 		bloom: tierBloom ? { blend: 'add', intensity: 0.2, threshold: 1 } : false,
 	});
 	const camera = scene.createPerspectiveCamera({
@@ -739,6 +739,7 @@ export default defineSketch(async (ctx) => {
 		Number(params.get('background-fog')) || 0,
 		SHAFTS === 'garden',
 		CLOUD_OPTIONS.clock,
+		!WITHOUT.has('sky-fog'),
 	);
 	/**
 	 * The look the scene shows: two moods and the share of the second. An hour's look blends between
@@ -877,7 +878,7 @@ export default defineSketch(async (ctx) => {
 			shafts: SHAFTS !== 'off',
 			fireflies: true,
 			shadows: tierCastShadows,
-			ao: true,
+			ao: !WITHOUT.has('ao'),
 			environment: true,
 			bloom: tierBloom,
 			dof: false,

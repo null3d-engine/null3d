@@ -962,7 +962,7 @@ export class Pipelines {
 			{
 				binding: 9,
 				visibility: fragment,
-				texture: { sampleType: 'depth', viewDimension: '2d-array' },
+				texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' },
 			},
 			probeGrid,
 			{

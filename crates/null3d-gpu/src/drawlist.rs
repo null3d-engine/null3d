@@ -1129,6 +1129,11 @@ pub mod permutation {
     /// its cell's offset from storage buffers, instead of a copy that the culling shader writes.
     /// Only the test switch for index-only instance data asks for it (decision record D-23).
     pub const INSTANCE_INDEX: u32 = 131072;
+    /// A decal multiplies the lit surface under it by its own base color and map, unlit: a tint
+    /// or stain that keeps the surface's texture, light and relief. It shares [`AREA_LIGHTS`]'s
+    /// value: only the decal templates list it, and area lights shade no decal (decision record
+    /// D-543).
+    pub const DECAL_TINT: u32 = AREA_LIGHTS;
     /// A custom effect reads the scene's depth from a multisampled target, at sample 0.
     pub const DEPTH_MULTISAMPLED: u32 = 262144;
     /// The mesh's vertex record holds its leaf cards' anchors and ranks, and the vertex shader
@@ -1198,9 +1203,14 @@ pub mod permutation {
     /// `-log2(1 - alpha)`, so that two to the power of minus the sum is the share of the scene that
     /// shows through. Both targets blend by adding (decision record D-150).
     pub const WEIGHTED: u32 = 1 << 31;
+    /// A decal adds only its own specular reflection over the surface under it, keeping the
+    /// surface's color and texture and leaving its own diffuse light out: a wet smear or polished
+    /// patch. It shares [`UPSCALE`]'s value: only the decal templates list it, and a decal takes
+    /// no upscale (decision record D-543).
+    pub const DECAL_GLOSS: u32 = UPSCALE;
 
     /// Every bit with its name: the shader def that turns its code on, in bit order.
-    pub const NAMES: [(&str, u32); 38] = [
+    pub const NAMES: [(&str, u32); 40] = [
         ("DRAW_INDEX", DRAW_INDEX),
         ("TONE_MAP", TONE_MAP),
         ("VERTEX_COLOR", VERTEX_COLOR),
@@ -1211,6 +1221,7 @@ pub mod permutation {
         ("MORPH", MORPH),
         ("FXAA", FXAA),
         ("AREA_LIGHTS", AREA_LIGHTS),
+        ("DECAL_TINT", DECAL_TINT),
         ("VERTEX_TANGENT", VERTEX_TANGENT),
         ("DEBUG_VIEW_LOW", DEBUG_VIEW_LOW),
         ("CLOUD_FOG", CLOUD_FOG),
@@ -1219,6 +1230,7 @@ pub mod permutation {
         ("HALF", HALF),
         ("CASTER_OFFSET", CASTER_OFFSET),
         ("UPSCALE", UPSCALE),
+        ("DECAL_GLOSS", DECAL_GLOSS),
         ("BLOOM", BLOOM),
         ("PICK", PICK),
         ("OUTLINE_VISIBLE", OUTLINE_VISIBLE),
@@ -1243,9 +1255,13 @@ pub mod permutation {
 
     /// Pairs of names that share one value, because no template lists both: the shader build
     /// refuses a template that lists two names of one value, and any other shared value.
-    pub const SHARED: [(&str, &str); 6] = [
+    pub const SHARED: [(&str, &str); 10] = [
         ("FXAA", "AREA_LIGHTS"),
+        ("FXAA", "DECAL_TINT"),
+        ("AREA_LIGHTS", "DECAL_TINT"),
         ("CASTER_OFFSET", "UPSCALE"),
+        ("CASTER_OFFSET", "DECAL_GLOSS"),
+        ("UPSCALE", "DECAL_GLOSS"),
         ("BLOOM", "PICK"),
         ("DEBUG_VIEW_LOW", "CLOUD_FOG"),
         ("OUTLINE_VISIBLE", "DEBUG_VIEW_LEVELS"),
@@ -2019,14 +2035,22 @@ pub mod sizes {
     /// Bytes of the uniform block of the sun's hero shadow: its matrix, then its vector of the
     /// texel size, the light's biases and its layer.
     pub const SHADOW_HERO_UNIFORM_BYTES: u32 = 80;
-    /// Bytes of what receivers read of the clouds' shadows: five vectors, and their place after the
-    /// hero's block.
-    pub const SHADOW_CLOUDS_BYTES: u32 = 80;
-    pub const SHADOW_CLOUDS_OFFSET: u32 =
+    /// Bytes of the height map's far sun shadow values: three vectors, after the hero's block.
+    pub const SHADOW_LAND_BYTES: u32 = 48;
+    pub const SHADOW_LAND_OFFSET: u32 =
         SHADOW_UNIFORM_BYTES + SHADOW_TILES_UNIFORM_BYTES + SHADOW_HERO_UNIFORM_BYTES;
-    /// Bytes of the frame's shadow settings: the cascades' block, the tiles' block, the hero's and
-    /// the clouds', one binding of the frame's group (D-146).
-    pub const SHADOW_SETTINGS_BYTES: u32 = SHADOW_CLOUDS_OFFSET + SHADOW_CLOUDS_BYTES;
+    /// Bytes of what receivers read of the clouds' shadows: five vectors, after the height map's
+    /// values.
+    pub const SHADOW_CLOUDS_BYTES: u32 = 80;
+    pub const SHADOW_CLOUDS_OFFSET: u32 = SHADOW_LAND_OFFSET + SHADOW_LAND_BYTES;
+    /// Bytes of the spot and point lights' angular sizes: four values for each of the 24 tiles.
+    pub const SHADOW_ANGULAR_BYTES: u32 = 96;
+    /// Where the lights' angular sizes follow the clouds' block, for the soft-edge join alone.
+    pub const SHADOW_ANGULAR_OFFSET: u32 = SHADOW_CLOUDS_OFFSET + SHADOW_CLOUDS_BYTES;
+    /// Bytes of the frame's shadow settings: the cascades' block, the tiles' block, the hero's, the
+    /// height map's, the clouds' and the soft lamps' angular sizes, one binding of the frame's group
+    /// (D-146).
+    pub const SHADOW_SETTINGS_BYTES: u32 = SHADOW_ANGULAR_OFFSET + SHADOW_ANGULAR_BYTES;
     /// Bytes of the background's uniform block: ten vectors, which the cube map, the sky, a plain
     /// color and a sky layer's sun visibility read (see `null3d_render::background`).
     pub const BACKGROUND_UNIFORM_BYTES: u32 = 160;

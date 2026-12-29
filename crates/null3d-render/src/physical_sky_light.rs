@@ -350,13 +350,37 @@ impl AirModel {
         self.sky_coeffs_along(atmosphere, r, up, heading)
     }
 
+    /// The luminance that the haze over near things may have in a fog that takes the sky's color: the
+    /// mean light of the sky above the horizon, seen from the height `r`, with each light's
+    /// scattering spread evenly over all directions. The rows are [`HOLD_ROWS`] of
+    /// [`sky_coeffs`](Self::sky_coeffs), and the light is about 0.6 to 1.15 times the mean
+    /// of the whole sphere.
+    ///
+    /// At a low sun the light along the horizon is up to 12 times that mean. A thin fog of that light
+    /// lies over the whole view and hides what stands in the shade, while the exposure follows the mean.
+    pub fn haze_limit(rows: [&[[f32; 3]; 5]; 3]) -> f32 {
+        const EVEN: f32 = 0.25 / PI;
+        let light = rows.map(|terms| {
+            luminance(std::array::from_fn(|c| {
+                (terms[0][c] + terms[1][c] + terms[2][c] + terms[3][c]) * EVEN + terms[4][c]
+            }))
+        });
+        light
+            .iter()
+            .zip([0.2, 0.4, 0.4])
+            .map(|(row, share)| row * share)
+            .sum()
+    }
+
     /// One color of the haze over the land, for a fog that takes the sky's color where the shaders
     /// cannot take it by direction: the clear sky's light two degrees over the horizon, from the
     /// ground, as the mean of four directions between the sun, the sides and the sky across from
-    /// it. None of them looks at the sun, whose own glow would whiten the whole fog.
+    /// it. None of them looks at the sun, whose own glow would whiten the whole fog. One color lies
+    /// over near and far things alike, so it holds to [`haze_limit`](Self::haze_limit).
     pub fn haze(&self, atmosphere: &Atmosphere) -> Vec3 {
         const UP: f32 = 0.034_899_5;
-        let terms = self.sky_coeffs(atmosphere, BOTTOM_RADIUS + atmosphere.height_of(0.0), UP);
+        let r = BOTTOM_RADIUS + atmosphere.height_of(0.0);
+        let terms = self.sky_coeffs(atmosphere, r, UP);
         let across = (1.0 - UP * UP).sqrt();
         let lights = [atmosphere.sun(), atmosphere.moon()];
         let sun = lights[0];
@@ -376,7 +400,10 @@ impl AirModel {
                 }
             }
         }
-        haze
+        let rows = HOLD_ROWS.map(|up| self.sky_coeffs(atmosphere, r, up));
+        let limit = Self::haze_limit(rows.each_ref());
+        let held = (limit / luminance(haze).max(1e-9)).min(1.0);
+        haze.map(|c| c * held)
     }
 
     /// The sky's color coefficients marched along the vertical plane whose horizontal bearing is
@@ -779,6 +806,10 @@ fn stand_in_from_light(atmosphere: &Atmosphere, light: (f32, f32)) -> (Sky, f32)
         sun_share,
     )
 }
+
+/// The sines of the elevations whose rows [`AirModel::haze_limit`] reads, which the fog's own table
+/// of rows holds too.
+pub(crate) const HOLD_ROWS: [f32; 3] = [0.104_528_5, 0.309_017, std::f32::consts::FRAC_1_SQRT_2];
 
 /// The luminance of a linear color.
 pub(crate) fn luminance(c: Vec3) -> f32 {
@@ -1263,7 +1294,7 @@ mod tests {
             8,
             "fog marches the eight sky rows once"
         );
-        assert_eq!(with.sky[39][3], 1.0);
+        assert!(with.sky[39][3] > 0.0);
     }
 
     #[test]
@@ -1330,5 +1361,62 @@ mod tests {
             worst < 0.05,
             "the moonlit fog sky stays within 0.05 of the sky: {worst}"
         );
+    }
+
+    /// The factor that the shaders' `fog_color_sky` holds the sky's color to, for a color of
+    /// luminance `light` under the limit `limit`, where the fog hides the share `factor`.
+    fn hold(light: f32, limit: f32, factor: f32) -> f32 {
+        let near = (limit / light.max(1e-9)).min(1.0);
+        near + (1.0 - near) * factor.powi(4)
+    }
+
+    /// At a low sun and after sunset, the fog that takes the sky's color veils a garden no more than
+    /// a fog of the sky's mean light would, in any direction and on every preset, and still meets the
+    /// sky at the horizon.
+    #[test]
+    fn a_fog_in_the_skys_color_never_veils_near_things_at_a_low_sun() {
+        for elevation in [8f32, 5.0, 2.0, 0.0, -2.0, -4.0] {
+            let e = elevation.to_radians();
+            let a = Atmosphere {
+                sun_position: [e.cos(), e.sin(), 0.0],
+                sun_intensity: 3.6,
+                moon_position: [-0.7, 0.6, 0.4],
+                moon_intensity: if elevation < 0.0 { 0.002 } else { 0.0 },
+                ..Atmosphere::default()
+            };
+            let model = AirModel::new(a.air());
+            let r = BOTTOM_RADIUS + a.height_of(0.0);
+            let (by_sun, by_moon) = model.mean_luminance(&a, r);
+            let mean = by_sun + by_moon;
+            let limit =
+                crate::physical_sky::AerialUniform::of(&a, &model, 0.0, 1.0, true).sky[39][3];
+            assert!(
+                limit > 0.4 * mean && limit < 1.15 * mean,
+                "{elevation}: {limit} {mean}"
+            );
+            // The one color of the Low preset.
+            let low = luminance(model.haze(&a));
+            assert!(low <= limit * 1.001, "{elevation}: {low} over {limit}");
+            let mut glow = 0.0f32;
+            for bearing in [0f32, 15.0, 45.0, 90.0, 180.0] {
+                for up in [0.0f32, 0.035, 0.105] {
+                    let across = (1.0 - up * up).sqrt();
+                    let (z, x) = bearing.to_radians().sin_cos();
+                    let light = luminance(model.sky(&a, r, [across * x, up, across * z]));
+                    glow = glow.max(light / mean);
+                    // The light that the fog lays over a thing, against the same fog of mean light.
+                    let veil = |factor: f32| light * hold(light, limit, factor) / mean;
+                    assert!(
+                        veil(0.3) < 1.25,
+                        "{elevation} {bearing} {up}: {}",
+                        veil(0.3)
+                    );
+                    assert!(veil(0.6) < 3.0, "{elevation} {bearing} {up}: {}", veil(0.6));
+                    assert_eq!(veil(1.0), light / mean, "full fog meets the sky");
+                }
+            }
+            // Without the hold the glow toward the sun would lie over the garden at full strength.
+            assert!(glow > 5.0, "{elevation}: {glow}");
+        }
     }
 }

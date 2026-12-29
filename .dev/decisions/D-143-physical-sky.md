@@ -252,7 +252,7 @@ How the figures were produced: `timeOfDay(hour, { model: 'physical' })` from `pa
 
 ## Fog follows the mean sky light
 
-The fog takes the sky's mean light at every hour, and the exposure follows the same mean. The sky's light along the horizon is its brightest band, and at a low sun that band keeps the sunset's glow after the sun has gone. A fog of the horizon's light would reach an exposed luminance of 0.48 at blue hour, against 0.22 at golden hour. It would grow brighter as the sun sets and lay a warm haze over Creek and Night town, with only the fireflies reading. The analytic model's fog takes the sky's mean too.
+The fog of `timeOfDay` takes the sky's mean light at every hour, and the exposure follows the same mean. A fog without a color takes the sky's color by direction instead, and holds to about that mean over near things, for the same reason ([D-541](D-541-fog-sky-color-and-cloud-rays.md)). The sky's light along the horizon is its brightest band, and at a low sun that band keeps the sunset's glow after the sun has gone. A fog of the horizon's light would reach an exposed luminance of 0.48 at blue hour, against 0.22 at golden hour. It would grow brighter as the sun sets and lay a warm haze over Creek and Night town, with only the fireflies reading. The analytic model's fog takes the sky's mean too.
 
 - A unit test holds that the fog's red never exceeds 1.1 times its blue at any hour, which is the mean of a clear sky. The smoothness test holds the values between hours.
 - Measured fog colors, red over blue: dawn 1.03, morning 0.75, midday 0.76, afternoon 0.75, golden hour 1.02, blue hour 1.03, night 0.52.

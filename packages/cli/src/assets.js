@@ -62,6 +62,11 @@ const COMMANDS = {
 		summary: 'Packs occlusion, roughness and metalness maps into one texture',
 		load: () => import('./assets/pack-orm.js'),
 	},
+	masks: {
+		summary:
+			'Bakes the shared surface masks (occlusion, curvature, porosity and lowness) for a model into RGBA8 images',
+		load: () => import('./assets/masks.js'),
+	},
 	'normal-from-bump': {
 		summary: 'Makes a normal map from a height map, such as a bump map',
 		load: () => import('./assets/normal-from-bump.js'),

@@ -108,7 +108,11 @@ enable draw_index;
 // coordinates, as three.js's DecalGeometry gives them, and the frame of the normal map. The
 // material's values then fill the surface as for any mesh, and `shade` lights it. The decal fades
 // where the surface turns away from the box's z axis, and near the box's two ends along it. It
-// writes its color times its alpha, beside the alpha, which blends over the scene's color.
+// writes its color times its alpha, beside the alpha, which blends over the scene's color. The
+// DECAL_TINT builds replace that color with the decal's unlit base color and map, premultiplied by
+// the same alpha, for the multiply blend that darkens or tints the lit surface below it. The
+// DECAL_GLOSS builds keep the surface's color and add only the decal's specular reflection, with
+// an additive blend. A stain draws once with each build (decision record D-543).
 // The normal map's slot may hold a height map instead, as the row's flags say. With BUMP_MAP, it is
 // a bump map: the BUMP builds bend the normal as three.js's bump mapping does, by the height's
 // change from one pixel to the next, against the screen's directions normalized. With HEIGHT_NORMALS, it is the
@@ -232,9 +236,10 @@ fn pick_color(key: u32) -> vec4f {
 #endif
 #import null3d::vertex::{mesh_position, mesh_second_uv, mesh_uv}
 #ifdef MAPS
+#import null3d::noise::{value3}
 #import null3d::mesh::{map_layer, map_ready, map_unit, straight_texel, world_direction}
 #import null3d::mesh::{material_light_map_direction, material_light_map_uv}
-#import null3d::mesh::{MapUvRows, material_map_uv, material_occlusion_direct}
+#import null3d::mesh::{MapUvRows, material_map_uv, material_occlusion_direct, material_surface_masks}
 #import null3d::material_maps::{NORMAL_SLOT, map_change, map_place}
 #ifdef WEBGL2
 #import null3d::material_maps::{unit_texel, unit_0_map, unit_1_map, unit_2_map, unit_3_map}
@@ -258,7 +263,10 @@ fn pick_color(key: u32) -> vec4f {
 #import null3d::mesh::{axis_scales}
 #endif
 #ifdef DECAL
-#import null3d::mesh::{decal_values}
+#import null3d::mesh::{clear_share, decal_values}
+#ifdef TONE_MAP
+#import null3d::tonemap::{encode}
+#endif
 #endif
 #ifdef TRANSMISSION
 #import null3d::globals::{MaterialTransmission}
@@ -914,8 +922,11 @@ fn hex_metal_rough(flags: u32, raw: RawUv) -> vec4f {
     );
 }
 
-fn hex_occlusion(flags: u32, raw: RawUv) -> vec4f {
-    let t = hex_map_taps(flags, 3u, raw);
+/// The occlusion map's texel. `once` reads it without hex cells: a surface mask is baked for one
+/// model's own shape, so a turned copy of it would put its moss and wear in the wrong places.
+fn hex_occlusion(flags: u32, raw: RawUv, once: bool) -> vec4f {
+    let strength = select(0.0, material_row.hex_strength, !once && hex_active(flags));
+    let t = hex_taps(map_uv(flags, 3u, raw), strength, material_row.hex_scale);
     let layer = material_row.maps.w;
     if !t.on {
         return occlusion_texel(layer, t.a.at);
@@ -1673,6 +1684,46 @@ fn base_color_of(raw: RawUv) -> vec4f {
     );
 }
 
+#ifdef MAPS
+/// The weights of the surface mask rules at a point, from the mask texel's channels: red holds
+/// ambient occlusion, green signed curvature (0.5 flat, above convex, below cavity), blue porosity
+/// and alpha lowness from the mesh's top to its bottom. `packed` holds the four rule amounts, six
+/// bits each, above the 1 that marks a mask (`material_surface_masks`). `world` and `normal` are the point and the unit normal in world space, whose up is
+/// +y, so moss gathers on top, dirt low in cavities and rust streaks down porous vertical faces,
+/// while wear follows convex curvature.
+struct SurfaceMaskWeights {
+    moss: f32,
+    dirt: f32,
+    rust: f32,
+    wear: f32,
+}
+
+fn surface_mask_rules(texture: vec4f, packed: u32, world: vec3f, normal: vec3f) -> SurfaceMaskWeights {
+    let bits = packed - 1u;
+    let amount_moss = f32(bits & 63u) / 63.0;
+    let amount_dirt = f32((bits >> 6u) & 63u) / 63.0;
+    let amount_rust = f32((bits >> 12u) & 63u) / 63.0;
+    let amount_wear = f32(bits >> 18u) / 63.0;
+    let curvature = texture.g * 2.0 - 1.0;
+    let convex = smoothstep(0.12, 0.55, curvature);
+    let cavity = smoothstep(0.12, 0.55, -curvature);
+    let porosity = texture.b;
+    let lowness = texture.a;
+    let vertical = 1.0 - abs(normal.y);
+    let broad = value3(world * 0.42 + vec3f(3.1, 7.7, 1.3));
+    let fine = value3(world * 2.7 + vec3f(11.3, 5.2, 9.1));
+    let streak = value3(vec3f(world.x * 1.1 + world.z * 0.35, world.y * 0.16, world.z * 1.0 - world.x * 0.35));
+    let streak_flow = smoothstep(0.38, 0.8, streak * (0.35 + 1.05 * vertical));
+    let top = smoothstep(0.38, 0.82, normal.y * (0.55 + 0.45 * broad) * (1.0 - 0.25 * texture.r));
+    let low = smoothstep(0.38, 0.92, lowness * (0.58 + 0.42 * broad));
+    let moss = amount_moss * top;
+    let dirt = amount_dirt * clamp(low + cavity * smoothstep(0.2, 0.7, lowness + 0.18) * 0.6, 0.0, 1.0);
+    let rust = amount_rust * smoothstep(0.22, 0.75, porosity) * smoothstep(0.25, 0.55, vertical) * streak_flow * (0.65 + 0.35 * fine);
+    let wear = amount_wear * convex * (0.55 + 0.45 * fine);
+    return SurfaceMaskWeights(clamp(moss, 0.0, 1.0), clamp(dirt, 0.0, 1.0), clamp(rust, 0.0, 1.0), clamp(wear, 0.0, 1.0));
+}
+#endif
+
 /// The surface with the material's texture maps: each map that has an image multiplies or
 /// replaces the values that it holds, and the normal map bends the normal last.
 fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
@@ -1694,8 +1745,14 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
         s.roughness *= texel.g;
         s.metalness *= texel.b;
     }
+    // The occlusion map is a surface mask where the material's row says so: red is its occlusion,
+    // and green, blue and alpha hold curvature, porosity and lowness.
+    var masks = 0u;
+    var mask_texel = vec4f(1.0);
     if map_ready(m.maps.w) {
-        let texel = hex_occlusion(flags, raw);
+        masks = material_surface_masks(map_material);
+        let texel = hex_occlusion(flags, raw, masks != 0u);
+        mask_texel = texel;
         s.occlusion = (texel.r - 1.0) * m.strengths.x + 1.0;
         occlusion_direct = material_occlusion_direct(map_material);
     }
@@ -1850,6 +1907,30 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
     }
 #endif
 #endif
+    // The surface mask's rules work in world space before lighting, so all three GPU paths draw the
+    // same layers. A mask whose rules are all off holds 1.
+    if masks > 1u {
+        let world = input.relativePosition + engine_frame.camera_world.xyz;
+        let weights = surface_mask_rules(mask_texel, masks, world, s.normal);
+        let dirt_weight = weights.dirt * 0.82;
+        let rust_weight = weights.rust * 0.85;
+        let moss_weight = weights.moss * 0.86;
+        let wear_weight = weights.wear * 0.7;
+        let dirt_tone = s.baseColor * vec3f(0.52, 0.45, 0.34) + vec3f(0.018, 0.014, 0.009);
+        s.baseColor = mix(s.baseColor, dirt_tone, dirt_weight);
+        let rust_tone = s.baseColor * vec3f(1.45, 0.48, 0.2) + vec3f(0.16, 0.045, 0.012);
+        s.baseColor = mix(s.baseColor, rust_tone, rust_weight);
+        let moss_tone = s.baseColor * vec3f(0.42, 0.72, 0.28) + vec3f(0.028, 0.048, 0.012);
+        s.baseColor = mix(s.baseColor, moss_tone, moss_weight);
+        let wear_tone = min(s.baseColor * 1.35 + vec3f(0.04), vec3f(1.0));
+        s.baseColor = mix(s.baseColor, wear_tone, wear_weight);
+        s.roughness = clamp(mix(s.roughness, 0.96, moss_weight * 0.8), 0.0, 1.0);
+        s.roughness = clamp(max(s.roughness, 0.86 * dirt_weight), 0.0, 1.0);
+        s.roughness = clamp(max(s.roughness, 0.88 * rust_weight), 0.0, 1.0);
+        s.roughness = mix(s.roughness, min(s.roughness, 0.55), wear_weight * 0.45);
+        s.metalness *= 1.0 - max(moss_weight, rust_weight * 0.85);
+        s.occlusion *= 1.0 - 0.25 * max(moss_weight, dirt_weight * 0.6);
+    }
     // A light map that stores its light's direction weights its light by how far the shaded normal
     // turns toward that direction from the mesh's own normal, so a normal map's relief shows in
     // the baked light. A light map without a direction lights the surface evenly. The weight is
@@ -3445,6 +3526,14 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
         pixel.xy,
     );
 #endif
+#else ifdef DECAL_GLOSS
+    // The surface below the film already holds the air's own light, so the film adds its reflection
+    // alone, as far as the haze and the fog let it through.
+    let finished = finish_exposed_material(
+        material_row,
+        layered * clear_share(input.relativePosition, material_row),
+        pixel.xy,
+    );
 #else
     let finished = finish_exposed_material(
         material_row,
@@ -4028,7 +4117,35 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
     input.bitangent = in.to_box_y - normal * dot(in.to_box_y, normal);
     input.frontFacing = true;
     let s = defaultSurface(input);
+#ifdef DECAL_GLOSS
+    // A gloss decal adds only its own specular reflection over the surface below it, which keeps
+    // its color and texture: a black base color and no metalness leave the diffuse and metal light
+    // out, and the dielectric specular reflection of the lights, the environment and the screen is
+    // added over the surface. The material's roughness, normal and specular values and maps shape
+    // that reflection.
+    var gloss = s;
+    gloss.baseColor = vec3f(0.0);
+    gloss.metalness = 0.0;
+    gloss.emissive = vec3f(0.0);
+    return shade(gloss, input, vec4f(in.clip.xy, depth, 1.0));
+#else ifdef DECAL_TINT
+    // A tint decal multiplies the lit surface below it by its color and base color map, unlit, so
+    // the surface keeps its own light, texture, shadows and fog, darkened or tinted. The blend
+    // multiplies by the encoded color on the 8-bit path, where the scene color is display encoded,
+    // and by the linear color on the HDR path, where it is exposed light. The scene color holds the
+    // air's own light too, which a tint on the surface leaves alone, so the tint grows weaker with
+    // the haze and the fog, and a surface that they hide shows none.
+    let shown = saturate(s.alpha) * decal_fade;
+#ifdef TONE_MAP
+    let tint = encode(saturate(s.baseColor), in.clip.xy);
+#else
+    let tint = saturate(s.baseColor);
+#endif
+    let felt = mix(vec3f(1.0), tint, clear_share(center, material_row));
+    return vec4f(felt * shown, shown);
+#else
     return shade(s, input, vec4f(in.clip.xy, depth, 1.0));
+#endif
 }
 #endif
 #endif

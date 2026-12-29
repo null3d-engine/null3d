@@ -242,7 +242,7 @@ Effects:
 | Skin and wax whose light spreads under the surface | `materials.standard({ subsurfaceRadius })`, on High and Ultra | `api/material-layers` |
 | Car paint, varnish, wet stone; velvet and cloth | `materials.standard({ clearcoat: 1, clearcoatRoughness })` or `{ sheenColor, sheenRoughness }`, or a custom material that sets `s.clearcoat` or `s.sheenColor` | `api/material-layers`, `shaders/surface-functions` |
 | Soap bubbles, beetle shells; brushed metal | `materials.standard({ iridescence })` or `{ anisotropy }` | `api/material-layers`, `shaders/surface-functions` |
-| Decals: scorch marks, mud, puddles, paint, moss, cracks | `geometry.box()` with `materials.decal({ map, normalMap, metalnessRoughnessMap, angleFade, edgeFade })`; +z points out of marked surfaces; a batch for many | `api/materials` |
+| Decals: scorch marks, mud, cracks, stains | `geometry.box()` with `materials.decal({ map, normalMap, metalnessRoughnessMap, angleFade, edgeFade })`; `mode: 'stain'`, `'multiply'` or `'gloss'` keeps the texture; +z points out | `api/materials` |
 | Tiled stone, plaster or ground | `materials.standard({ hexTiling: true })`; no height or light map | `api/materials` |
 | Fog, mist or sky | `scene.setFog`, without a `color` for the sky's; `scene.setBackground({ sky })`; a physical sky that hazes distance: `scene.setBackground({ atmosphere })` | `api/environment` |
 | An aurora, a second layer of clouds, or a backdrop of space over the sky | `scene.setSkyLayer(description, { wgsl })` with a feature description at the `'background'` point and WGSL that declares `fn skyLayer(input: SkyLayerInput) -> SkyLayer`; it draws over the core sky on every path, reaches its map, and lights the scene | `api/environment` |

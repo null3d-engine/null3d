@@ -1190,8 +1190,10 @@ export class SketchRunner {
 	private followMovers = true;
 	/** The `shadowCascadeBlend` setting, which the governor's shadow steps keep. */
 	private cascadeBlend = 0;
-	/** The samples of soft shadow edges, and the shadow filter, as the settings give them. */
+	/** The samples of soft shadow edges, the height-map far shadow steps and the shadow filter, as
+	 * the settings give them. */
 	private softShadows = 0;
+	private landShadows = 0;
 	private shadowFilter = 0;
 	/** The settings of the levels of detail, which the governor's detail steps keep. */
 	private lodThreshold = 1;
@@ -1639,6 +1641,7 @@ export class SketchRunner {
 			this.preloads.need('cloud_shadow');
 			this.preloads.needCloudShadows();
 		};
+		scene.needLandShadows = () => this.preloads.needCloudShadows();
 		scene.probeHost = {
 			sendGenerator: (id) => textures.sendProbeGenerator(id),
 			floatTargets: device.occlusionTargets,
@@ -3925,6 +3928,7 @@ export class SketchRunner {
 		this.followMovers = settings.followMovingCasters;
 		this.cascadeBlend = settings.shadowCascadeBlend;
 		this.softShadows = settings.softShadowSamples;
+		this.landShadows = settings.landShadowSteps;
 		this.preloads.setSoftSunUsable(settings.softShadowSamples > 0);
 		this.shadowFilter = settings.shadowFilter;
 		this.lodThreshold = settings.lodThreshold;
@@ -4024,15 +4028,18 @@ export class SketchRunner {
 	 * Gives the core the sizes that only a preset changes: the shadow atlas, the morph targets, and
 	 * the cascades, map size and hero tile size of the directional lights that name none. On WebGL2
 	 * each shadow size keeps within the device's largest texture, so a device whose textures stop
-	 * below Ultra's maps draws them at its largest size.
+	 * below Ultra's maps draws them at its largest size. Standard depth stores shadow maps the
+	 * other way round from the shaders' depths, so it draws no shadows: the sun's are off in
+	 * `applyQualityGates`, and the spot and point lights keep no tiles here.
 	 */
 	private applyPresetSizes(settings: QualitySettings): void {
 		const { glue, device } = this.sketch;
 		const fit = (size: number) => fitTextureSize(size, device.maxTextureSize);
+		const lamps = device.depth !== 'standard';
 		glue.setShadowTiles(
-			settings.shadowTiles,
+			lamps ? settings.shadowTiles : 0,
 			fit(settings.shadowTileSize),
-			settings.pointLightShadows,
+			lamps && settings.pointLightShadows,
 		);
 		glue.setMorphTargets(settings.morphTargets);
 		const values = this.core.callValues();
@@ -4140,6 +4147,7 @@ export class SketchRunner {
 			governor.filter < this.shadowFilter
 				? Math.min(this.softShadows, FEWEST_SOFT_SAMPLES)
 				: this.softShadows,
+			this.landShadows,
 		);
 	}
 

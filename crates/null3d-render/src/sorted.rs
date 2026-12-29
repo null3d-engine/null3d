@@ -46,12 +46,12 @@ use null3d_core::jobs::JobSystem;
 use null3d_core::occlusion::OcclusionBuffer;
 use null3d_core::scene::{SceneStorage, flags};
 use null3d_core::world::SphereArrays;
-use null3d_gpu::drawlist::{state_flags, template};
+use null3d_gpu::drawlist::{permutation, state_flags, template};
 
 use crate::frame::{
     CellOffsets, KeyCounts, RunCells, SceneSettings, bucket_of, collect_bucket_keys, push_runs,
 };
-use crate::materials::feature;
+use crate::materials::{decal_mode, feature};
 use crate::pipelines::{DrawKey, PassTargets, PipelineCache};
 use crate::view::{ViewFrame, ViewId};
 
@@ -82,6 +82,10 @@ pub(crate) struct SortedBucket {
     /// The id of the pipeline that draws its back faces before [`SortedBucket::pipeline`] draws
     /// its front faces, or 0 for a bucket that draws in one draw (see [`SortedBucket::passes`]).
     pub(crate) back: u32,
+    /// The id of the pipeline that draws its rows once more after the bucket's other passes, or 0
+    /// for a bucket that draws them once: a stain decal's gloss pass, after the tint pass of
+    /// [`SortedBucket::pipeline`] (decision record D-543).
+    pub(crate) gloss: u32,
     /// The bind group of its material's map, or 0 for a pipeline that reads none.
     pub(crate) textures: u32,
     /// True when its pipelines draw lines, from each part's edge list.
@@ -219,10 +223,16 @@ impl SortedRows {
         let layered = weighted || bucket.moment != 0;
         let single = bucket.single != 0;
         let left_out = bucket.transmits && self.leaves_out_transmission();
-        let (back, front, layer) = match self {
-            SortedRows::Weighted => (None, None, weighted.then_some(bucket.weighted)),
-            SortedRows::Moment => (None, None, (bucket.moment != 0).then_some(bucket.moment)),
+        let (back, front, gloss, layer) = match self {
+            SortedRows::Weighted => (None, None, None, weighted.then_some(bucket.weighted)),
+            SortedRows::Moment => (
+                None,
+                None,
+                None,
+                (bucket.moment != 0).then_some(bucket.moment),
+            ),
             SortedRows::MomentColour => (
+                None,
                 None,
                 None,
                 (bucket.moment_colour != 0).then_some(bucket.moment_colour),
@@ -231,19 +241,21 @@ impl SortedRows {
                 (bucket.single_back != 0).then_some(bucket.single_back),
                 single.then_some(bucket.single),
                 None,
+                None,
             ),
             SortedRows::Sorted {
                 blended,
                 single: skip,
                 ..
-            } if (blended && layered) || (skip && single) || left_out => (None, None, None),
+            } if (blended && layered) || (skip && single) || left_out => (None, None, None, None),
             _ => (
                 (bucket.back != 0).then_some(bucket.back),
                 Some(bucket.pipeline),
+                (bucket.gloss != 0).then_some(bucket.gloss),
                 None,
             ),
         };
-        back.into_iter().chain(front).chain(layer)
+        back.into_iter().chain(front).chain(gloss).chain(layer)
     }
 }
 
@@ -705,15 +717,6 @@ impl SortedLayout {
             self.weighs |= weighted != 0;
             self.moments |= moment_pass != 0;
             self.singles |= single_front != 0;
-            // A layered bucket draws its runs once more for each layer that draws it.
-            let passes = if back == 0 { 1 } else { 2 }
-                + u32::from(weighted != 0)
-                + u32::from(moment_pass != 0)
-                + u32::from(moment_colour != 0)
-                + u32::from(single_back != 0)
-                + u32::from(single_front != 0);
-            let lines = pipeline.state & state_flags::LINE_LIST != 0;
-            most_parts = most_parts.max(meshes.parts(slot, lines).len() as u32 * passes);
             // A particle system's pipeline reads no draw index, so of the pass's bits it takes
             // only tone mapping.
             let in_pass = if group & PARTICLE_GROUP != 0 && group & SKINNED_GROUP == 0 {
@@ -721,9 +724,36 @@ impl SortedLayout {
             } else {
                 targets
             };
+            // A stain decal draws its gloss pass once more after its tint pass, from the same
+            // bucket and instances (decision record D-543).
+            let gloss = if kind == SortedKind::Decals
+                && settings.materials().decal_mode(material - 1) == decal_mode::STAIN
+            {
+                let gloss = DrawKey {
+                    permutation: (pipeline.permutation
+                        & !(permutation::DECAL_TINT | permutation::DECAL_GLOSS))
+                        | permutation::DECAL_GLOSS,
+                    state: (pipeline.state & !state_flags::BLEND) | state_flags::BLEND_ADDITIVE,
+                    ..pipeline
+                };
+                pipelines.id(gloss.in_pass(in_pass))
+            } else {
+                0
+            };
+            // A layered bucket draws its runs once more for each layer that draws it.
+            let passes = if back == 0 { 1 } else { 2 }
+                + u32::from(gloss != 0)
+                + u32::from(weighted != 0)
+                + u32::from(moment_pass != 0)
+                + u32::from(moment_colour != 0)
+                + u32::from(single_back != 0)
+                + u32::from(single_front != 0);
+            let lines = pipeline.state & state_flags::LINE_LIST != 0;
+            most_parts = most_parts.max(meshes.parts(slot, lines).len() as u32 * passes);
             self.buckets.push(SortedBucket {
                 pipeline: pipelines.id(front.in_pass(in_pass)),
                 back,
+                gloss,
                 textures,
                 lines,
                 mesh,

@@ -37,7 +37,7 @@ use crate::cloud_layers::{CloudLayers, LayersUniform};
 use crate::frame::{
     FrameInput, LINEAR_LEVEL, RecordError, SceneSettings, UploadArena, clamp_sampler,
 };
-use crate::physical_sky_light::AirModel;
+use crate::physical_sky_light::{AirModel, HOLD_ROWS};
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
 /// The planet's radius and the top of its air, in kilometres, as Hillaire's earth.
@@ -312,7 +312,8 @@ pub struct AerialUniform {
     /// The clear sky's color for the fog at eight elevations from the horizon to straight up:
     /// each row's five `vec4f`s hold the sun's Rayleigh coefficient, the sun's Mie coefficient,
     /// the moon's Rayleigh and Mie coefficients, and the multiple-scattering and ground term, in
-    /// RGB. The last term's fourth number is 1 when the sky colors the fog.
+    /// RGB. The last term's fourth number is above 0 when the sky colors the fog: the luminance that
+    /// the haze over near things holds to ([`AirModel::haze_limit`]).
     pub sky: [[f32; 4]; 40],
 }
 
@@ -373,19 +374,20 @@ impl AerialUniform {
                 0.004_363_3,
                 0.013_089_6,
                 0.034_899_5,
-                0.104_528_5,
-                0.309_017,
-                std::f32::consts::FRAC_1_SQRT_2,
+                HOLD_ROWS[0],
+                HOLD_ROWS[1],
+                HOLD_ROWS[2],
                 1.0,
             ];
-            for (row, up) in ROWS.iter().enumerate() {
-                let terms = model.sky_coeffs(a, radius, *up);
+            let terms = ROWS.map(|up| model.sky_coeffs(a, radius, up));
+            for (row, terms) in terms.iter().enumerate() {
                 for (term, value) in terms.iter().enumerate() {
                     let at = row * 5 + term;
                     sky[at] = [value[0] * light, value[1] * light, value[2] * light, 0.0];
                 }
             }
-            sky[39][3] = 1.0;
+            let limit = AirModel::haze_limit([&terms[4], &terms[5], &terms[6]]);
+            sky[39][3] = (limit * light).max(1e-9);
         }
         Self {
             rayleigh: [r[0], r[1], r[2], air.mie[0] * mie_density * path],
@@ -943,7 +945,7 @@ mod tests {
         let atmosphere = Atmosphere::default();
         let model = AirModel::new(atmosphere.air());
         let air = AerialUniform::of(&atmosphere, &model, 0.0, 1.0, true);
-        assert_eq!(air.sky[39][3], 1.0, "the sky colors the fog");
+        assert!(air.sky[39][3] > 0.0, "the sky colors the fog");
         assert!(
             air.sky[4][0] > air.sky[39][0],
             "the sunlit horizon is brighter than the zenith"

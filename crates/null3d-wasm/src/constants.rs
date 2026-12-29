@@ -22,6 +22,7 @@ use null3d_render::feature_instances;
 use null3d_render::frame::{NO_MATERIAL, NO_MESH, pair_light};
 use null3d_render::geometry::Shape;
 use null3d_render::gpu_driven::{MAX_USEFUL_BINDING_BYTES, PORTABLE_MAX_SOURCES};
+use null3d_render::light_tables;
 use null3d_render::materials::{feature, flag, param};
 use null3d_render::meshes::MAX_BUFFER_BYTES;
 use null3d_render::output::{Antialias, ToneMapping};
@@ -951,6 +952,11 @@ pub fn typescript() -> String {
             ],
         ),
         ("LAYERS", &[("DEFAULT", DEFAULT_LAYERS)]),
+        // The layer of the light tables that holds the first reflection probe's map.
+        (
+            "PROBE_MAP",
+            &[("FIRST_LAYER", light_tables::FIRST_IMAGE_LAYER)],
+        ),
         ("CELL", &[("SIZE", CELL_SIZE as u32), ("MAX", MAX_CELLS)]),
         (
             "LIGHT_KIND",
@@ -1423,6 +1429,7 @@ pub fn typescript() -> String {
                 ("OCCLUSION_DIRECT", param::OCCLUSION_DIRECT as u32),
                 ("HEX_TILING_STRENGTH", param::HEX_TILING_STRENGTH as u32),
                 ("HEX_TILING_SCALE", param::HEX_TILING_SCALE as u32),
+                ("SURFACE_MASKS", param::SURFACE_MASKS as u32),
                 ("LIGHT_MAP_INTENSITY", param::LIGHT_MAP_INTENSITY as u32),
                 (
                     "LIGHT_MAP_MIN_RADIANCE",
@@ -1476,6 +1483,7 @@ pub fn typescript() -> String {
                 ("DECAL_FADE_START", param::DECAL_FADE_START as u32),
                 ("DECAL_FADE_END", param::DECAL_FADE_END as u32),
                 ("DECAL_EDGE_FADE", param::DECAL_EDGE_FADE as u32),
+                ("DECAL_MODE", param::DECAL_MODE as u32),
             ],
         ),
         // The custom effects that `setEffect` takes, and the floats of each one's uniforms, which

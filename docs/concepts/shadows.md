@@ -226,6 +226,8 @@ export default defineSketch(({ scene }) => {
 
 `angularSize` is the angle across the light's disc in radians, from 0 to 0.2. The real sun is 0.0093. A larger value gives the wider edges of a hazy sky. Set it for a low sun too: with hard edges, a long shadow's edge on a slope can break into comb teeth, and 0.0093 smooths them. 0.02 is the largest size that looks clean. Above it, the widest edges can show ripples. The default, 0, keeps the fixed [filter](#filtering).
 
+Point and spot lights take the same `angularSize` on their `shadow` option and `setShadow`. Their glowing part is a disc, so its edges soften with the gap to the casters in the same way. A 0.2 m lamp globe 3 m from a surface is about 0.067 rad across from there. A soft lamp's edge stops growing at a gap of 20 m or a width of 0.5 m, whichever comes first, and its disc takes at most half the `softShadowSamples` taps in the tile's texels, so a wider edge uses the tile's full reach. While `softShadowSamples` is above 0, the tile keeps room for the disc beside its casters, which makes its texels about 3% larger than a hard lamp's on a 1,024-texel tile; on Low the tile and its texels match a hard lamp's. The search and the disc compare against the receiver's own plane, so a sloped or two-sided caster such as a wall or a ground sheet does not shadow itself, and the search covers the texel under the receiver so a narrow post keeps its shadow. Volumetric fog light shafts and the debug view's local-shadow view take the same soft edges.
+
 The width of an edge is a length in the world: the gap to the caster times the angle. It stays the same in every cascade. It stops growing at a gap of 100 m or a width of 1 m, whichever comes first. An edge never gets narrower than the blur that hides the map's texels, about 2 texels of the cascade on each side.
 
 A shadow map holds one depth for each texel. So a low thing inside the wide edge of a high thing's shadow, such as a curb below a roof's edge, can show faint light in its own shade. Sizes above 0.02 show it most.
@@ -234,11 +236,21 @@ The `softShadowSamples` quality setting gives the number of samples that blend e
 
 The shader code of soft edges downloads the first time a light asks for them. The first frame waits for it when you set `angularSize` as you create the light. When you set it later, the shadows keep hard edges for a moment while the engine builds the materials' shaders in the background. On WebGL2 without `KHR_parallel_shader_compile`, as in Chrome on some Android phones, the shaders build one before each frame, and the materials in view change first. A scene without an `angularSize` downloads none of it.
 
-The light's [hero shadow](#a-hero-shadow) softens in the same way. Spot and point lights keep the fixed filter.
+The light's [hero shadow](#a-hero-shadow) softens in the same way. A soft lamp uses the same joined code, so a scene with no `angularSize` on its sun or lamps downloads none of it. On Low, `softShadowSamples` is 0 and every light keeps the fixed filter, on tiles of the hard view and size.
 
 ## Shadows of the clouds
 
 The clouds of the sky can shade the scene as they pass, with `scene.setCloudShadows()`. They do not go through the cascades. They reach kilometers, and they fall on everything the sun lights, also where `receiveShadows` is off. [Sky, fog and environment light](../api/environment.md#shadows-of-the-clouds) lists the options.
+
+Past the last cascade, a terrain's height map casts the sun's shadow: see [Shadows from a height map](#shadows-from-a-height-map).
+
+## Shadows from a height map
+
+A terrain casts the sun's shadow past the last cascade from its height map. `createTerrain` gives the scene its height field by itself, with `farShadows: false` to leave the scene's own map alone, and clears it on destroy only while the scene still holds that map. A scene without the terrain add-on calls `scene.setHeightMap` with a square ground centered on the origin, its size, its samples a side and its heights, and clears it with `null`.
+
+The shadow starts past the last cascade, where the cascades fade out, and covers the whole ground, crossfading with the cascades over their last fade band. Each lit surface beyond the cascades traces the height map toward the sun, and the volumetric fog's light step makes the same trace for each of its cells, so a hill's shadow shows in the air as well as on the ground. The light's own `shadow.intensity` weakens this shadow as it does the cascades'. It reaches about 1.6 times the ground's side along the sun's rays. The trace's steps grow evenly, the last four times as long as the first, to cover the ground: 16 steps on Low, 20 on Medium, 24 on High and 32 on Ultra (`landShadowSteps`). A step's edge eases over half a meter, and the trace stops once the ray leaves the map or rises above its highest point.
+
+The shadow needs the sun's shadow cascades. A scene whose directional light casts no shadows, or a surface with `receiveShadows` off, keeps its light. It reaches terrain and water like the clouds' shadows, and it leaves the sky, the reflections, the bounce light and the fog past the volumetric grid's reach as they are. A map of more than 256 samples a side blends down to 256, which keeps half a meter of edge at a ground 1,200 m wide.
 
 ## Bias
 
@@ -642,9 +654,7 @@ Both keep the shadow map as a depth texture array of 16-bit depths, `depth16unor
 
 A tile's view is a perspective view, which spends most of its depth's steps near its light. In 16 bits, one step near a tile's far end would be about 1.5% of the distance from the light: 15 cm at 10 m.
 
-The atlas is read with the GPU's depth comparison, which blends the tests of the four nearest texels, and the filter blends several comparisons. On WebGL2 the shaders read it as a `sampler2DArrayShadow` through a comparison sampler. The directional light's filter reads the depths of the shadow map's texels and compares them itself. WebGPU reads four texels at once.
-
-WebGL2's shading language has no such read, so there it reads each texel on its own. Each comparison on WebGL2 reads the map at its own level, which Apple's GPUs run faster than a read at a set level.
+On WebGPU the shaders gather the depths of four texels at once with `textureGather`, compare them and blend the tests. The filter blends several such reads. WebGL2's shading language has no such read. There the atlas's filter blends four texels with one read through a comparison sampler, and the directional light's filter reads each texel on its own. The code of soft edges needs the depths themselves, so on WebGL2 a scene that uses it fetches each texel of both maps. Each comparison on WebGL2 reads the map at its own level, which Apple's GPUs run faster than a read at a set level.
 
 </details>
 

@@ -93,6 +93,7 @@ import {
 	MATERIAL_PARAM_DECAL_EDGE_FADE,
 	MATERIAL_PARAM_DECAL_FADE_END,
 	MATERIAL_PARAM_DECAL_FADE_START,
+	MATERIAL_PARAM_DECAL_MODE,
 	MATERIAL_PARAM_DIFFUSE_TRANSMISSION,
 	MATERIAL_PARAM_DIFFUSE_TRANSMISSION_COLOR,
 	MATERIAL_PARAM_DISPERSION,
@@ -126,6 +127,7 @@ import {
 	MATERIAL_PARAM_SPECULAR_INTENSITY,
 	MATERIAL_PARAM_SUBSURFACE_COLOR,
 	MATERIAL_PARAM_SUBSURFACE_RADIUS,
+	MATERIAL_PARAM_SURFACE_MASKS,
 	MATERIAL_PARAM_THICKNESS,
 	MATERIAL_PARAM_TRANSMISSION,
 	MATERIAL_PARAM_UV_U,
@@ -2673,11 +2675,50 @@ export interface StandardBaseOptions extends StandardValues, MaterialFeatures, M
 }
 
 /**
+ * The surfaces' shared mask rules: moss on top, dirt low, rust down vertical porous faces and wear
+ * on convex edges. The texture packs the bake's channels in one RGBA8 linear map, stored in the
+ * occlusion map slot: red is ambient occlusion, green signed curvature (0.5 flat, above convex
+ * edges, below cavities), blue porosity and alpha lowness from the top of the mesh to its bottom.
+ * The rules run before lighting on WebGPU, compatibility mode and WebGL2.
+ *
+ * @category api/materials
+ */
+export interface SurfaceMaskAmounts {
+	/** The share of moss on top faces, 0 to 1. It is 0.6 by default. */
+	readonly moss?: number;
+	/** The share of dirt low and in cavities, 0 to 1. It is 0.5 by default. */
+	readonly dirt?: number;
+	/** The share of rust streaks down porous vertical faces, 0 to 1. It is 0.4 by default. */
+	readonly rust?: number;
+	/** The share of pale wear on convex edges, 0 to 1. It is 0.7 by default. */
+	readonly wear?: number;
+}
+
+/**
+ * The mask texture and rule amounts that `materials.standard` takes, which `setSurfaceMasks`
+ * changes at run time. The texture fills the occlusion map slot.
+ *
+ * @category api/materials
+ */
+export interface SurfaceMaskOptions extends SurfaceMaskAmounts {
+	/** The RGBA8 linear mask texture that the asset tool bakes, sampled at the coordinates its uvSet names, as the occlusion map is. */
+	readonly texture: Texture;
+}
+
+/**
  * Options of `materials.standard`.
  *
  * @category api/materials
  */
-export interface StandardOptions extends StandardBaseOptions, StandardMaps {}
+export interface StandardOptions extends StandardBaseOptions, StandardMaps {
+	/**
+	 * The shared surface masks: one RGBA8 map with ambient occlusion in red, signed curvature in
+	 * green, porosity in blue and lowness in alpha, and the amounts of the moss, dirt, rust and wear
+	 * rules. It fills the occlusion map slot, so a material gives either `aoMap` or `surfaceMasks`.
+	 * Without `surfaceMasks` the material draws as before. Throws E1217 for a material that gives both.
+	 */
+	readonly surfaceMasks?: SurfaceMaskOptions;
+}
 
 /**
  * The values of an unlit material, which `set` changes at any time.
@@ -2695,6 +2736,30 @@ export interface UnlitValues extends MaterialOptions {
 	/** The map's own transform, where a file gives it one, as it does each of its textures. */
 	mapUvTransforms?: MapUvTransforms;
 }
+
+/**
+ * How a decal changes the surface under its box instead of drawing its own surface over it.
+ *
+ * - `replace` draws the decal's own lit material over the surface, covering its color as far as
+ *   the decal's alpha says: a painted sign, a patch of mud, a scorch mark.
+ * - `multiply` multiplies the lit surface by the decal's color and color map, unlit. The surface
+ *   keeps its own texture, light, shadows and fog; a dark color is a tint or stain that sinks
+ *   into it. `color`, `map`, `opacity` and the per-instance row color mask the tint.
+ * - `gloss` adds only the decal's specular reflection over the surface, from its `roughness`,
+ *   `metalnessRoughnessMap`, `normalMap`, `specularIntensity`, `specularColor` and `ior` values
+ *   and maps. The surface keeps its color and texture, and its own gloss, with the film's sharp
+ *   reflection added over it: a wet smear or a polished patch. The film is dielectric, so
+ *   `color` and the map's color do not tint it; the map's alpha and `opacity` mask it.
+ * - `stain` darkens the surface as `multiply` does and adds the `gloss` film over it, in two
+ *   draws of the same box: an oil or water stain that sinks in. Give it a dark `color` and a low
+ *   `roughness`.
+ *
+ * On the HDR color path both blends work in exposed linear light. On the 8-bit path the tint
+ * multiplies the display-encoded color and the gloss is tone mapped alone before it adds.
+ *
+ * @category api/materials
+ */
+export type DecalMode = 'replace' | 'multiply' | 'gloss' | 'stain';
 
 /**
  * The values of a decal material, which `set` changes at any time: the standard material's values
@@ -2749,7 +2814,15 @@ export interface DecalValues
 export interface DecalOptions
 	extends DecalValues,
 		Omit<StandardMaps, 'lightMap' | 'transmissionMap' | 'thicknessMap'>,
-		MaterialName {}
+		MaterialName {
+	/**
+	 * How the decal changes the surface under it. The default, `'replace'`, draws its own lit
+	 * material over the surface. `'multiply'`, `'gloss'` and `'stain'` change the surface under
+	 * the decal instead, keeping its own texture: see {@link DecalMode}. The mode is fixed when
+	 * the material is created, and `set` cannot change it.
+	 */
+	mode?: DecalMode;
+}
 
 /**
  * Options of `materials.unlit`.
@@ -3088,6 +3161,29 @@ const RANGED_NAMES: readonly string[] = [
 	'anisotropy',
 	'edgeFade',
 ];
+
+/** The default amounts of the surface-mask rules, from moss to wear. */
+const SURFACE_MASK_DEFAULTS = [0.6, 0.5, 0.4, 0.7] as const;
+
+/**
+ * The row value of the four amounts from 0 to 1: 1, which marks a material with a mask, plus the
+ * amounts at six bits each, from moss in the lowest bits to wear. Throws E1108 for an amount out
+ * of range.
+ */
+function packSurfaceMaskAmounts(masks: SurfaceMaskAmounts, call: string): number {
+	const values = [masks.moss, masks.dirt, masks.rust, masks.wear];
+	let packed = 0;
+	for (let k = 3; k >= 0; k--) {
+		const value = values[k] ?? SURFACE_MASK_DEFAULTS[k]!;
+		if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1)
+			throw new EngineError(
+				'E1108',
+				`${call}() got a surface mask amount ${String(value)}; give a number from 0 to 1.`,
+			);
+		packed = packed * 64 + Math.round(value * 63);
+	}
+	return packed + 1;
+}
 
 /** A map option, with the core's slot that it fills. */
 type MapOption = readonly [
@@ -4267,6 +4363,14 @@ const BLENDINGS: Readonly<Record<Blending, number>> = {
 	weighted: MATERIAL_FEATURE_WEIGHTED,
 };
 
+/** The decal modes, each with the value that the material's row holds for it. */
+const DECAL_MODES: Readonly<Record<DecalMode, number>> = {
+	replace: 0,
+	multiply: 1,
+	gloss: 2,
+	stain: 3,
+};
+
 /**
  * Throws E1217 for an option that fixes the material's pipeline but takes no such value, and, for
  * a number of the depth bias, E1203 for one that is not finite and E1108 for one that becomes
@@ -4956,6 +5060,9 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	 */
 	mapState: MapState | undefined;
 
+	/** @internal The four surface-mask rule amounts, from moss to wear, where the material has masks. */
+	surfaceMaskAmounts: Float64Array | undefined;
+
 	/** @internal The name that the material's create call or its model file gave it, or empty. */
 	givenName = '';
 
@@ -5236,6 +5343,43 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	}
 
 	/**
+	 * Changes the rule amounts of a standard material created with `surfaceMasks`, or turns the
+	 * rules off with `false` while its mask texture still shades occlusion. A field left out keeps
+	 * its amount. Throws E1108 for an amount out of 0 to 1, and a development build throws E1217
+	 * for a material created without `surfaceMasks`. Throws E1101 once the material is destroyed.
+	 */
+	setSurfaceMasks(amounts: SurfaceMaskAmounts | false): void {
+		const call = `${this.call.replace(/\.set$/, '')}.setSurfaceMasks`;
+		const id = this.id;
+		const current = this.surfaceMaskAmounts;
+		if (current === undefined) {
+			if (DEV)
+				throw new EngineError(
+					'E1217',
+					`${call}() changes the rule amounts of a material created with surfaceMasks; create the material with surfaceMasks to use the rules.`,
+				);
+			return;
+		}
+		const next =
+			amounts === false
+				? [0, 0, 0, 0]
+				: [
+						amounts.moss ?? current[0]!,
+						amounts.dirt ?? current[1]!,
+						amounts.rust ?? current[2]!,
+						amounts.wear ?? current[3]!,
+					];
+		const packed = packSurfaceMaskAmounts(
+			{ moss: next[0], dirt: next[1], rust: next[2], wear: next[3] },
+			call,
+		);
+		current.set(next);
+		this.core.callValues()[0] = packed;
+		sendValue(this.core, id, MATERIAL_PARAM_SURFACE_MASKS, call);
+		this.noteLighting();
+	}
+
+	/**
 	 * Changes the maps of a standard material or a decal in place. A texture sets a map, `null`
 	 * takes the map away, and a map left out stays. Every object that uses the material changes with
 	 * it. The material keeps its place in the engine's table of materials, so light maps for many
@@ -5273,11 +5417,18 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 							? `${call}() got ${key}, which stays as the material was created: a height map changes the material's pipeline and its strength. Create a new material with it.`
 							: `${call}() got ${key}, which is no map that it changes. It takes the maps of materials.standard() and lightMapDirection.`,
 					);
+		const masksHold = state.options.surfaceMasks !== undefined;
+		if (DEV && masksHold && changes.aoMap !== undefined)
+			throw new EngineError(
+				'E1217',
+				`${call}() changes aoMap of a material created with surfaceMasks, whose mask texture fills the occlusion map slot. Create the material with the texture it needs.`,
+			);
 		const held = state.options;
 		const next: StandardOptions = { ...held };
 		for (const key of CHANGEABLE_MAPS) {
 			const value = changes[key];
 			if (value === undefined) continue;
+			if (masksHold && key === 'aoMap') continue;
 			const map = value ?? undefined;
 			const refused = refusedChange(key, map, state, call);
 			if (refused !== undefined) {
@@ -5763,6 +5914,15 @@ export class Materials {
 		// Standard materials and decals change their maps in place; the other kinds keep theirs.
 		if (shading === SHADING_LIT && (made.features & MATERIAL_FEATURE_SHADOW_CATCHER) === 0)
 			material.mapState = new MapState({ ...options }, made.features, layered);
+		if (options.surfaceMasks !== undefined) {
+			const masks = options.surfaceMasks;
+			material.surfaceMaskAmounts = new Float64Array([
+				masks.moss ?? SURFACE_MASK_DEFAULTS[0],
+				masks.dirt ?? SURFACE_MASK_DEFAULTS[1],
+				masks.rust ?? SURFACE_MASK_DEFAULTS[2],
+				masks.wear ?? SURFACE_MASK_DEFAULTS[3],
+			]);
+		}
 		material.wholeOnly = wholeOnly;
 		material.facesBoth = facesBoth;
 		if (DEV) material.recordInspector(options as Values, true);
@@ -5812,6 +5972,13 @@ export class Materials {
 			checkValues(options, call);
 			checkFeatures(options, call);
 		}
+		const masks = options.surfaceMasks;
+		if (masks !== undefined && options.aoMap != null)
+			throw new EngineError(
+				'E1217',
+				`${call}() got both aoMap and surfaceMasks; the mask texture's red channel holds the occlusion, so give one texture with both.`,
+			);
+		const packedMasks = masks === undefined ? undefined : packSurfaceMaskAmounts(masks, call);
 		const opacity = options.opacity ?? 1;
 		const features =
 			(featureBits(options) & ~MATERIAL_FEATURE_COAT_SHEEN) |
@@ -5885,6 +6052,13 @@ export class Materials {
 		}
 		const direction = drawnDirection(options, layered);
 		if (direction) putMap(core, id, MAP_SLOT_LIGHT_MAP_DIRECTION, direction, call);
+		// The shared surface masks fill the occlusion map slot: its red channel stays the occlusion
+		// that the material reads, and green, blue and alpha carry curvature, porosity and lowness.
+		if (masks !== undefined) {
+			putMap(core, id, MAP_SLOT_OCCLUSION, masks.texture, call);
+			core.callValues()[0] = packedMasks ?? 0;
+			sendValue(core, id, MATERIAL_PARAM_SURFACE_MASKS, call);
+		}
 		// Blended surfaces and surfaces that let light through draw their base level alone.
 		const wholeOnly = (features & (MATERIAL_FEATURE_BLEND | MATERIAL_FEATURE_TRANSMISSION)) !== 0;
 		const facesBoth = (features & MATERIAL_FEATURE_DOUBLE_SIDED) !== 0;
@@ -5912,18 +6086,34 @@ export class Materials {
 	 * A decal's material: the standard material, projected onto every opaque surface inside the
 	 * box of each object that it draws. Give it to a mesh of `geometry.box()`: the object's
 	 * position, rotation and scale place the box, and the material's maps stretch over the box's x
-	 * and y sides, seen along its z axis. The surfaces inside take its color, roughness, metalness,
-	 * normal map and emissive light, lit by the scene's lights, and blend with them as far as its
-	 * alpha says. A decal draws after the opaque objects, and marks no blended surface. It casts no
-	 * shadow.
+	 * and y sides, seen along its z axis. With the default `mode` of `'replace'`, the surfaces
+	 * inside take its color, roughness, metalness, normal map and emissive light, lit by the
+	 * scene's lights, and blend with them as far as its alpha says. With `mode` `'multiply'`,
+	 * `'gloss'` or `'stain'`, the decal changes the surface under it instead, keeping the
+	 * surface's own texture: see {@link DecalMode}. A decal draws after the opaque objects, and
+	 * marks no blended surface. It casts no shadow.
 	 */
 	decal(options: DecalOptions = {}): Material<DecalValues> {
-		return this.create<DecalValues>(
+		const mode = options.mode ?? 'replace';
+		if (DEV && !Object.hasOwn(DECAL_MODES, mode))
+			throw new EngineError(
+				'E1217',
+				`materials.decal() got the mode ${JSON.stringify(mode)}; it takes 'replace', 'multiply', 'gloss' or 'stain'.`,
+			);
+		const material = this.create<DecalValues>(
 			SHADING_LIT,
 			{ ...options, hexTiling: undefined },
 			'materials.decal',
 			MATERIAL_FEATURE_DECAL,
 		);
+		// The mode picks the decal's pipelines, so it is set once at creation and takes the row's
+		// float that a decal never uses.
+		const value = DECAL_MODES[mode as DecalMode] ?? DECAL_MODES.replace;
+		if (value !== DECAL_MODES.replace) {
+			this.core.callValues()[0] = value;
+			sendValue(this.core, material.id, MATERIAL_PARAM_DECAL_MODE, 'materials.decal');
+		}
+		return material;
 	}
 
 	/**

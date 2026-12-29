@@ -1,16 +1,18 @@
-// Puts the soft edges of the sun's shadow, and the shadows of the sky's clouds, into the shaders of a
-// scene's materials, as text. The thread that draws loads this module, and the shader file that holds
-// the functions, the first time a scene's sun has an angular size or its clouds cast shadows
-// (`sun-join.ts`), so other pages download neither.
+// Puts the soft edges of the sun's and lamps' shadows, and the shadows of the sky's clouds, into the
+// shaders of a scene's materials, as text. The thread that draws loads this module, and the shader
+// file that holds the functions, the first time a scene's sun or a lamp has an angular size or its
+// clouds cast shadows (`sun-join.ts`), so other pages download neither.
 //
 // The shader file is a build of the library's shadow functions in their SUN_JOIN form. A join gives
-// a shader every item there whose name starts with `sun_soft_`, and the functions that `REPLACED` names
-// in place of the shader's own. Those items call the shader's other shadow functions, so a join
-// first checks that the shader has each of them with the same text. It finds every item by its name
-// and refuses a shader that lacks one, so a shader never draws with a part of the join. A joined
-// function may also read a resource variable that the shader does not declare, such as the light
-// tables of the clouds' shadows in a shader that reads none: the join adds its declaration, and a
-// WebGL2 stage also adds the texture and sampler its bind group names.
+// a shader the items there that its own shadow lookups come to need: those whose name `OWN` matches, and
+// the functions that `REPLACED` names in place of the shader's own. A shader that reads no lamp's
+// shadow takes none of the lamps' items, and one that reads a lamp's alone takes none of the sun's.
+// The items call the shader's other shadow functions, so a join first checks that the shader has each
+// of them with the same text. It finds every item by its name and refuses a shader that lacks one, so
+// a shader never draws with a part of the join. A joined function may also read a resource variable
+// that the shader does not declare, such as the light tables of the clouds' shadows in a shader that
+// reads none: the join adds its declaration, and a WebGL2 stage also adds the texture and sampler its
+// bind group names.
 
 import type {
 	GlslStage,
@@ -34,20 +36,26 @@ const CONTACT = /\bcontact(?:_\d+)?\b/g;
 /**
  * The shader's own functions that the join replaces. On WebGL2, the functions that read the sun's
  * shadow map read its texels themselves, because one texture unit cannot serve both ways to read.
+ * `tile_block` does the same for the atlas of the hero's and the lamps' shadows.
  */
-const REPLACED = { wgsl: [ENTRY, MIXED], glsl: ['sun_texels', 'sun_quick', ENTRY, MIXED] } as const;
+const REPLACED = {
+	wgsl: ['tile_block', ENTRY, MIXED, LOCAL],
+	glsl: ['sun_texels', 'sun_quick', 'tile_block', ENTRY, MIXED, LOCAL],
+} as const;
 
 /** The join's copy of the function that `ENTRY` names, which draws while the settings turn soft edges off. */
 const FIXED = 'sun_soft_fixed';
 
-/** The start of the name of each item that only a join has. */
-const OWN = /^sun_soft_|^SunSoft[A-Z]|^SUN_SOFT_/;
+/** The names of the items that only a join has: by how they start, and the two reads of the atlas. */
+const OWN =
+	/^(?:sun|lamp)_soft_|^land_shadow_|^(?:Sun|Lamp)Soft[A-Z]|^SunLand$|^(?:SUN|LAMP)_SOFT_|^tile_(?:stored|lit)$/;
 
 /** The struct of the frame's shadow settings, which the join's build ends with values of its own. */
 const SETTINGS = 'ShadowSettings';
 
-/** The place of the sun's shadow map in the frame's group. */
-const SHADOW_MAP = { group: 0, binding: 4 };
+/** The bindings of the sun's shadow map and of the atlas in the frame's group, which a join reads as floats. */
+const SHADOW_GROUP = 0;
+const SHADOW_BINDINGS: readonly number[] = [4, 9];
 
 /** A function of a built shader. naga starts and ends each one at the start of a line. */
 const FUNCTION = /^(?:fn |(?:highp )?\w+ )(\w+)\([^\n]*\{\n(?:[\s\S]*?\n)?\}$/gm;
@@ -187,16 +195,23 @@ function plain(text: string): string {
 	return text.replace(/\b_e\d+\b/g, '_e').replace(/_\d*\b/g, '');
 }
 
+/** The words of a text that may name an item. */
+function wordsOf(text: string): Set<string> {
+	return new Set(text.match(NAMES));
+}
+
 /** The shader text that joins make for one GPU path, from the build that holds the join's items. */
 export class SunJoiner {
 	private readonly functions: Map<string, Item>;
-	/** The structs and constants that only the join has. */
-	private readonly head: string;
+	/** The words of each function. */
+	private readonly words: Map<string, ReadonlySet<string>>;
+	/** The structs and constants that only the join has, by name. */
+	private readonly own: Map<string, Item>;
 	/** The join's own struct of the shadow settings. */
 	private readonly settings: string;
 	/** Each constant of the shader that the join reads. */
 	private readonly shared: Map<string, string>;
-	/** Each resource variable that the joined functions read. */
+	/** Each resource variable of the join's file. */
 	private readonly resources: readonly Resource[];
 
 	constructor(
@@ -205,48 +220,77 @@ export class SunJoiner {
 		textures: readonly GlslTexture[] = [],
 	) {
 		this.functions = itemsOf(source, FUNCTION);
-		const own = [STRUCT, CONSTANT].flatMap((pattern) =>
-			[...itemsOf(source, pattern)].filter(([name]) => OWN.test(name)),
+		this.words = new Map([...this.functions].map(([name, item]) => [name, wordsOf(item.text)]));
+		this.own = new Map(
+			[STRUCT, CONSTANT].flatMap((pattern) =>
+				[...itemsOf(source, pattern)].filter(([name]) => OWN.test(name)),
+			),
 		);
 		this.settings = itemsOf(source, STRUCT).get(SETTINGS)?.text ?? '';
-		this.head = own.map(([, item]) => `${item.text}\n\n`).join('');
-		const read = new Set<string>();
-		for (const [name, item] of this.functions)
-			if (this.joins(name)) for (const word of item.text.match(NAMES) ?? []) read.add(word);
-		const known = new Set([...this.functions.keys(), ...own.map(([name]) => name)]);
-		for (const name of read)
-			if (OWN.test(name) && !known.has(name))
-				throw new Error(`the file of the soft shadow edges declares no ${name}`);
 		this.shared = new Map(
 			[...itemsOf(source, CONSTANT)]
-				.filter(([name]) => read.has(name) && !OWN.test(name))
+				.filter(([name]) => !OWN.test(name))
 				.map(([name, item]) => [name, item.text]),
 		);
-		this.resources = resourcesOf(source, target, textures).filter((resource) =>
-			read.has(resource.name),
-		);
+		this.resources = resourcesOf(source, target, textures);
+		for (const name of this.reach([MIXED, LOCAL]).words)
+			if (OWN.test(name) && !this.functions.has(name) && !this.own.has(name))
+				throw new Error(`the file of the soft shadow edges declares no ${name}`);
 	}
 
-	/** True for a function that the join gives a shader. */
-	private joins(name: string): boolean {
-		return OWN.test(name) || (REPLACED[this.target] as readonly string[]).includes(name);
+	/**
+	 * What the join gives a shader that holds the functions `held`, from its own shadow lookups on:
+	 * the functions that they come to call, and the words of those functions and of the join's own
+	 * structs and constants that they name.
+	 */
+	private reach(held: readonly string[]): { functions: Set<string>; words: Set<string> } {
+		const functions = new Set([MIXED, ENTRY, LOCAL].filter((name) => held.includes(name)));
+		// A shader with one half of the sun's lookup takes the sun's part, which then refuses it.
+		if (functions.has(ENTRY)) functions.add(MIXED);
+		const words = new Set<string>();
+		for (const name of functions)
+			for (const word of this.words.get(name) ?? []) {
+				words.add(word);
+				if (this.functions.has(word)) functions.add(word);
+			}
+		for (const word of wordsOf(this.settings)) words.add(word);
+		for (const word of words)
+			for (const more of wordsOf(this.own.get(word)?.text ?? '')) words.add(more);
+		return { functions, words };
+	}
+
+	/** The resources that the join's functions read in a shader that holds the functions `held`. */
+	private resourcesFor(held: readonly string[]): Resource[] {
+		const { words } = this.reach(held);
+		return this.resources.filter((resource) => words.has(resource.name));
 	}
 
 	/** `source`, a shader that receives shadows, with the soft edges. Throws when they do not fit it. */
 	join(source: string): string {
 		const host = itemsOf(source, FUNCTION);
+		const reached = this.reach([...host.keys()]);
 		const refuse = (why: string): never => {
 			throw new Error(`the soft shadow edges do not fit a shader: ${why}`);
 		};
-		for (const [name] of [...host, ...itemsOf(source, STRUCT), ...itemsOf(source, CONSTANT)])
-			if (OWN.test(name) && this.owns(name)) refuse(`it already declares ${name}`);
+		if (reached.functions.size === 0) refuse(`it has no function ${ENTRY}`);
+		for (const [name] of host)
+			if (OWN.test(name) && reached.functions.has(name)) refuse(`it already declares ${name}`);
+		// The fog's light reads the height map itself, so it may hold a struct of the join already.
+		const present = new Set<string>();
+		for (const [name, { text }] of [...itemsOf(source, STRUCT), ...itemsOf(source, CONSTANT)]) {
+			const own = this.own.get(name);
+			if (!own || !reached.words.has(name)) continue;
+			if (plain(text) !== plain(own.text)) refuse(`it already declares another ${name}`);
+			present.add(name);
+		}
 		const settings = itemsOf(source, STRUCT).get(SETTINGS);
 		const members = settings?.text.replace(/\n\};?$/, '') ?? '';
 		if (!settings || !this.settings.startsWith(members)) refuse(`its ${SETTINGS} are other ones`);
 		const { text: old, at: start } = settings as Item;
 		const constants = itemsOf(source, CONSTANT);
 		for (const [name, text] of this.shared)
-			if (constants.get(name)?.text !== text) refuse(`its constant ${name} is another one`);
+			if (reached.words.has(name) && constants.get(name)?.text !== text)
+				refuse(`its constant ${name} is another one`);
 		const held = resourcesOf(source, this.target);
 		const byName = new Map(held.map((resource) => [resource.name, resource]));
 		const byPlace = new Map(
@@ -254,6 +298,7 @@ export class SunJoiner {
 		);
 		const missing: Resource[] = [];
 		for (const resource of this.resources) {
+			if (!reached.words.has(resource.name)) continue;
 			const own = byName.get(resource.name);
 			if (own !== undefined) {
 				if (own.shape !== resource.shape) refuse(`its ${resource.name} is another one`);
@@ -267,13 +312,18 @@ export class SunJoiner {
 		const fixed = plain(this.functions.get(FIXED)?.text ?? '').replaceAll(FIXED, ENTRY);
 		const added = [...new Set(missing.map((resource) => resource.declaration))];
 		// GLSL declares a struct before the struct that holds it, so the join's own come first.
+		const head = [...this.own]
+			.filter(([name]) => reached.words.has(name) && !present.has(name))
+			.map(([, item]) => `${item.text}\n\n`)
+			.join('');
 		const declarations = added.length > 0 ? `\n${added.join('\n')}` : '';
-		let joined = `${source.slice(0, start)}${this.head}${this.settings}${declarations}`;
+		let joined = `${source.slice(0, start)}${head}${this.settings}${declarations}`;
 		let copied = start + old.length;
 		// The items that wait for the next function that the join replaces. GLSL declares a function
 		// before its callers, and the join's build keeps that order.
 		let waiting = '';
 		for (const [name, item] of this.functions) {
+			if (!reached.functions.has(name)) continue;
 			if (OWN.test(name)) {
 				waiting += `${item.text}\n\n`;
 				continue;
@@ -281,19 +331,23 @@ export class SunJoiner {
 			const own = host.get(name);
 			if (!own) refuse(`it has no function ${name}`);
 			const { text, at } = own as Item;
-			if (this.joins(name)) {
+			if (this.replaces(name)) {
 				if (name === ENTRY && plain(text) !== fixed) refuse(`its function ${name} is another one`);
 				if (at < copied) refuse(`its function ${name} comes too early`);
 				joined += source.slice(copied, at) + waiting + item.text;
 				copied = at + text.length;
 				waiting = '';
 			} else if (plain(text) !== plain(item.text)) refuse(`its function ${name} is another one`);
-			if (name === MIXED) break;
 		}
 		const result = joined + source.slice(copied);
 		const problems = this.problems(result);
 		if (problems.length > 0) refuse(problems.join('; '));
 		return result;
+	}
+
+	/** True for a function of the shader that the join replaces. */
+	private replaces(name: string): boolean {
+		return (REPLACED[this.target] as readonly string[]).includes(name);
 	}
 
 	/**
@@ -309,7 +363,7 @@ export class SunJoiner {
 			resourcesOf(source, this.target).map((resource) => [resource.name, resource]),
 		);
 		const problems: string[] = [];
-		for (const resource of this.resources) {
+		for (const resource of this.resourcesFor([...itemsOf(source, FUNCTION).keys()])) {
 			const own = held.get(resource.name);
 			if (own === undefined) {
 				problems.push(
@@ -362,26 +416,30 @@ export class SunJoiner {
 		});
 	}
 
-	private owns(name: string): boolean {
-		return this.functions.has(name) || this.head.includes(` ${name}`);
-	}
-
-	/** A fragment shader of WebGL2 with the soft edges, which fetch the shadow map's texels. */
+	/**
+	 * A fragment shader of WebGL2 with the soft edges, which fetch the texels of the shadow maps that
+	 * the joined functions read. A map that only other functions of the shader read keeps its
+	 * comparison sampler, such as the sun's map in the volumetric fog.
+	 */
 	joinStage(stage: GlslStage): GlslStage {
-		const isMap = (texture: { group: number; binding: number }) =>
-			texture.group === SHADOW_MAP.group && texture.binding === SHADOW_MAP.binding;
-		const map = stage.textures.find(isMap);
-		const declared = `uniform highp sampler2DArrayShadow ${map?.name};`;
-		if (!map || !stage.source.includes(declared))
-			throw new Error('the soft shadow edges do not fit a shader: it has no shadow map');
-		const source = this.join(
-			stage.source.replace(declared, `uniform highp sampler2DArray ${map.name};`),
-		);
+		const resources = this.resourcesFor([...itemsOf(stage.source, FUNCTION).keys()]);
+		const fetched = (texture: { group: number; binding: number }) =>
+			texture.group === SHADOW_GROUP &&
+			SHADOW_BINDINGS.includes(texture.binding) &&
+			resources.some((resource) => resource.texture && samePlace(resource, texture));
+		let own = stage.source;
+		for (const { name } of stage.textures.filter(fetched)) {
+			const declared = `uniform highp sampler2DArrayShadow ${name};`;
+			if (!own.includes(declared))
+				throw new Error(`the soft shadow edges do not fit a shader: its ${name} is no shadow map`);
+			own = own.replace(declared, `uniform highp sampler2DArray ${name};`);
+		}
+		const source = this.join(own);
 		const textures = stage.textures.map((texture) =>
-			isMap(texture) ? { ...texture, sampler: null } : texture,
+			fetched(texture) ? { ...texture, sampler: null } : texture,
 		);
 		const added: GlslTexture[] = [];
-		for (const resource of this.resources) {
+		for (const resource of resources) {
 			if (!resource.texture) continue;
 			const held = textures.find((texture) => texture.name === resource.name);
 			if (held === undefined) {
@@ -407,7 +465,7 @@ export class SunJoiner {
 				.map((resource) => [resource.name, resource.block as string]),
 		);
 		const uniformBlocks = [...stage.uniformBlocks];
-		for (const resource of this.resources) {
+		for (const resource of resources) {
 			if (resource.block === undefined) continue;
 			const block = heldBlocks.get(resource.name) ?? resource.block;
 			const entry = uniformBlocks.find((held) => held.name === block);

@@ -495,8 +495,10 @@ export interface DebugStartOptions {
 
 export type DebugView = EngineDebugView;
 export type DebugViewName = (string & {}) | DebugView;
+export type DecalMode = 'gloss' | 'multiply' | 'replace' | 'stain';
 
 export interface DecalOptions extends DecalValues, Omit<StandardMaps, 'lightMap' | 'thicknessMap' | 'transmissionMap'>, MaterialName {
+	mode?: DecalMode;
 }
 
 export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'attenuationColor' | 'attenuationDistance' | 'dispersion' | 'environmentDiffuse' | 'hexTiling' | 'lightMapDecode' | 'lightMapIntensity' | 'lightMapMinRadiance' | 'lightMapOffset' | 'lightMapRepeat' | 'probeReflections' | 'thickness' | 'transmission'> {
@@ -981,7 +983,7 @@ export type FogCurve = 'exp2' | 'exponential' | 'linear';
 
 export interface FogOptions {
 	background?: number;
-	color: ColorInput;
+	color?: ColorInput;
 	curve?: FogCurve;
 	density?: number;
 	far?: number;
@@ -1181,6 +1183,13 @@ export interface GradingSettings {
 declare class Group extends Object3D {
 }
 export type { Group };
+
+export interface HeightMapOptions {
+	heights: Float32Array;
+	intensity?: number;
+	resolution?: number;
+	size: number;
+}
 
 export interface HeldFrame {
 	clusterPatches: boolean | null;
@@ -1523,6 +1532,7 @@ export interface LightProbeGridOptions {
 }
 
 export interface LightShadowOptions {
+	angularSize?: number;
 	bias?: number;
 	intensity?: number;
 	normalBias?: number;
@@ -1737,6 +1747,7 @@ declare class Material<Values extends MaterialOptions = MaterialOptions> {
 	protected readonly oneCall: string;
 	set(options: Values): void;
 	setMaps(changes: MapChanges): void;
+	setSurfaceMasks(amounts: SurfaceMaskAmounts | false): void;
 	setSwaySpeed(flat: number, perScale?: number): void;
 	setUniform<Name extends keyof Values & string>(name: Name, value: NonNullable<Values[Name]>): void;
 }
@@ -2529,6 +2540,7 @@ export interface QualitySettings {
 	governorLevels: boolean;
 	gpuOcclusion: boolean;
 	heroTileSize: number;
+	landShadowSteps: 16 | 20 | 24 | 32;
 	lightFit: boolean;
 	lodFade: boolean;
 	lodShadowThreshold: number;
@@ -2765,6 +2777,7 @@ declare class Scene implements ViewHolder {
 	setDecalLayers(mask: number): void;
 	setEnvironment(environment: Environment | null, options?: EnvironmentOptions): void;
 	setFog(fog: FogOptions | null): void;
+	setHeightMap(options: HeightMapOptions | null): void;
 	setLightProbeGrid(grid: LightProbeGridOptions | null): void;
 	setSkyLayer(description: FeatureDescription, options: SkyLayerOptions): SkyLayer;
 	viewAt(x: number, y: number): SceneView | undefined;
@@ -3110,6 +3123,7 @@ export interface StandardMaps {
 }
 
 export interface StandardOptions extends StandardBaseOptions, StandardMaps {
+	readonly surfaceMasks?: SurfaceMaskOptions;
 }
 
 export interface StandardValues extends MaterialOptions {
@@ -3199,6 +3213,17 @@ export interface StatsOverlayOptions {
 
 export interface StopOptions {
 	fade?: number;
+}
+
+export interface SurfaceMaskAmounts {
+	readonly dirt?: number;
+	readonly moss?: number;
+	readonly rust?: number;
+	readonly wear?: number;
+}
+
+export interface SurfaceMaskOptions extends SurfaceMaskAmounts {
+	readonly texture: Texture;
 }
 
 export type SwapStage = 'dispose' | 'first-frame' | 'prepare' | 'setup' | 'texture-decode' | 'texture-upload';

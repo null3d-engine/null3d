@@ -1,4 +1,5 @@
 import { expect, it } from 'bun:test';
+import { PROBE_MAP_FIRST_LAYER } from '../../generated/core';
 import type { GpuMemory } from '../memory';
 import { type ProbeTexture, probeFilter } from './probes';
 import type { ProgramHost } from './programs';
@@ -53,4 +54,30 @@ it('filters with programs of its own once a lost context came back with a new pr
 	const [fresh, ...built] = run(second);
 	expect(built).toEqual(['second gather', 'second prefilter']);
 	expect(fresh).not.toBe(sampler);
+});
+
+it("draws a probe's map into its own layer, after the light tables' layers", async () => {
+	const probes = texture(64);
+	const drawn: [level: number, layer: number][] = [];
+	const { gl } = contextOf();
+	const watched = new Proxy(gl, {
+		get: (known, name: string) =>
+			name === 'framebufferTextureLayer'
+				? (_target: number, _place: number, to: unknown, level: number, layer: number) => {
+						if (to === probes.texture) drawn.push([level, layer]);
+					}
+				: (known as unknown as Record<string, unknown>)[name],
+	});
+	const filter = probeFilter({} as Parameters<typeof probeFilter>[0]);
+	const host = hostOf(watched, 'probe');
+	await filter.prepare(host);
+	const memory = { addBuffers: () => {} } as unknown as GpuMemory;
+	const faces = Array.from({ length: 6 }, () => texture(64));
+	filter.run(host, probes, texture(128), 2, faces, 0, memory);
+	// The tables hold the clouds' map, two area light tables and the height map.
+	expect(PROBE_MAP_FIRST_LAYER).toBe(4);
+	expect(drawn).toEqual([
+		[0, 6],
+		[1, 6],
+	]);
 });
