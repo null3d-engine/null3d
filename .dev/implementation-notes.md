@@ -1934,8 +1934,8 @@ The cliff's foot must sink into the cloud with no outline. Three rules keep it s
   itself, a deep cleft fades higher up than the crag beside it, and a pale spike stands in the cleft.
 - The thin mist hangs outside the farthest crags, for the same reason.
 
-The measurements run with `NULL3D_CLOUD_COST=1 bun run test:browser -- creek-cloud-grain.spec.ts
---workers=1` on a quiet machine.
+The measurements come from the Creek's cloud grain spec at 1280 x 720 and High on a quiet machine.
+That spec was removed with the showcase picture tests.
 
 ## Creek's wall fade
 
