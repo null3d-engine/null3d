@@ -941,8 +941,9 @@ impl ShadowTiles {
             }
         }
 
-        // The lights that win tiles, in rank order, within the atlas's layers.
-        let mut left = self.shape.layers;
+        // The lights that win tiles, in rank order, within the atlas's layers. The hero's layer is
+        // not theirs.
+        let mut left = self.shape.layers - u32::from(self.hero_on);
         let mut winners = 0;
         for k in 0..self.ranked.len() {
             let light = &shadows[self.ranked[k].1 as usize];

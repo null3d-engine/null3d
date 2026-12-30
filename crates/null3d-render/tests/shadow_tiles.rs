@@ -160,6 +160,35 @@ fn webgpu_tiles_draw_only_when_their_casters_or_lights_move() {
     tiles_draw_only_when_their_casters_or_lights_move(GpuDrivenRenderer::new(Default::default()));
 }
 
+/// The sun's hero keeps the atlas's last tile to itself. With more spot lights than the other tiles
+/// hold, the lights that win a tile rest in it, instead of losing every tile in each frame.
+fn check_a_hero_beside_too_many_lights<B: Tiles>(renderer: B) {
+    let mut world = world(renderer, TWO_TILES);
+    let hero = world.objects[0];
+    let (_, sun) = world.add_sun(1);
+    let table = world.light_table.as_mut().unwrap();
+    table.set_hero(sun, hero).unwrap();
+    table.set_value(sun, value::HERO_SIZE, 256.0).unwrap();
+    for x in [-3.0, 0.0, 3.0] {
+        world.add_spot([x, 4.0, 0.0], 6.0);
+    }
+    let mut mock = MockBackend::default();
+    world.frame = 0;
+    step(&mut world, &mut mock, true);
+    assert_eq!(world.renderer.tiles().shape().unwrap().layers, 3);
+    assert_eq!(world.renderer.tiles().drawn(), 3, "two lights and the hero");
+    for _ in 0..3 {
+        step(&mut world, &mut mock, false);
+        assert_eq!(world.renderer.tiles().drawn(), 0);
+    }
+}
+
+#[test]
+fn a_hero_beside_too_many_lights_leaves_their_tiles_at_rest() {
+    check_a_hero_beside_too_many_lights(GpuDrivenRenderer::new(Default::default()));
+    check_a_hero_beside_too_many_lights(CpuCulledRenderer::new(Default::default()));
+}
+
 #[test]
 fn webgl2_tiles_draw_only_when_their_casters_or_lights_move() {
     for multi_draw in [true, false] {
