@@ -25,6 +25,7 @@ import {
 	handOverMeshes,
 	handOverSwitches,
 	type ImpostorBatch,
+	viewRows,
 } from '@null3d/impostors';
 import { createWind, type Wind } from '@null3d/wind';
 import { type Stand, type SwayLook, standPart, swayingPart } from '../../lib/blender-models';
@@ -287,10 +288,11 @@ function placeEdgeScrub(): TreeSpot[] {
 
 /**
  * The height on the screen at which a plant hands its meshes over to its card: small enough that
- * the card's flatness cannot show. Every plant follows it at every preset, so the swap happens at
- * one size whatever the screen, the render scale or the plant, and one baked card serves them all.
+ * the card's flatness cannot show. It counts the rows that thin the leaf cards, so a dense screen
+ * swaps at the size to the eye of a plain one, and the mesh keeps the same share of its leaves at
+ * the swap. So one baked card serves every preset, screen and render scale.
  */
-const CARD_HAND_OVER_PIXELS = 40;
+export const CARD_HAND_OVER_PIXELS = 40;
 /** The same for a cypress, whose column stands a quarter as wide as it is tall, so it covers as little. */
 const SPIRE_HAND_OVER_PIXELS = 90;
 /**
@@ -1038,29 +1040,28 @@ export function handOverGroups<T>(stands: readonly T[], handOver: number): HandO
 }
 
 /** The median of a plant's stand sizes: the copy that stands for the plant at its hand-over. */
-function typicalSize(stands: readonly Stand[]): number {
+function typicalSize(stands: readonly Pick<Stand, 'size'>[]): number {
 	const sizes = stands.map((stand) => stand.size).sort((a, b) => a - b);
 	return sizes[sizes.length >> 1] as number;
 }
 
 /**
  * The distance at which a plant hands its meshes over to its card: where a copy of the plant's
- * typical size stands {@link CARD_HAND_OVER_PIXELS} pixels tall in the drawn view. The drawn view
- * is the canvas in device pixels at the render scale that draws it.
+ * typical size stands {@link CARD_HAND_OVER_PIXELS} pixels tall, counted as the engine counts leaf
+ * cards.
  */
-function cardHandOver(
-	ctx: SketchContext,
-	camera: PerspectiveCamera,
-	card: PlantCard,
-	stands: readonly Stand[],
+export function cardHandOver(
+	ctx: Parameters<typeof viewRows>[0],
+	camera: Pick<PerspectiveCamera, 'fov'>,
+	card: Pick<PlantCard, 'size'>,
+	stands: readonly Pick<Stand, 'size'>[],
 	pixels: number,
 ): number {
-	const viewport = ctx.engine.viewport;
 	return handOverDistance({
 		height: card.size[1] * typicalSize(stands),
 		pixels,
 		fov: camera.fov,
-		renderHeight: viewport.height * viewport.pixelRatio * ctx.quality.renderScale,
+		renderHeight: viewRows(ctx),
 	});
 }
 

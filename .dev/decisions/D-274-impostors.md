@@ -478,9 +478,11 @@ that darkens itself.
     A lamp keeps the sheet for a card of 40 texels or more. A card beside a lamp can reach past the
     near plane of the lamp's view, where the caster shader clamps each corner onto the plane. The
     clamp bends the depth of that corner's whole triangle, which is half of a quad. On a test page,
-    a quad 4 m from a lamp stored its depth 1 m too far, and the sheet did not. A card that blends, and a painted picture with no depth, stay flat too. The
-    corners stay inside the bounds of the flat picture, so the culling and the hand-over keep their
-    distances. Larger bounds would start the cards after their meshes thin out.
+    a quad 4 m from a lamp stored its depth 1 m too far, and the sheet did not.
+
+    A card that blends, and a painted picture with no depth, stay flat too. The corners stay inside
+    the bounds of the flat picture, so the culling and the hand-over keep their distances. Larger
+    bounds would start the cards after their meshes thin out.
 
 22. A card lets light through its leaves by the engine's own law for thin surfaces. The bake takes each
     part's `diffuseTransmission` and its color, and gives the card one share and one color. Without

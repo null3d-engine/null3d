@@ -68,7 +68,7 @@ The package's [cards.wgsl](https://github.com/null3d-engine/null3d/blob/main/pac
 
 The cards draw both faces, so a card seen from either side draws. A flat card culled from one side would cast no shadow, because the shadow pass draws casters with their front faces culled. 
 
-The near card is a sheet of 128 triangles, with the flat quad of two triangles as its [lower level](../concepts/lod.md#give-a-mesh-its-levels-by-hand). The level's error is a fortieth of the card, so it switches in where that share covers less than the `lodThreshold` setting's pixels. That is under 40 pixels at a threshold of one pixel, and under 80 on Low. The sun's shadow maps draw the flat quad for every card, near ones too, because each sheet lies square to the sun and casts the same shadow. As with every mesh with levels, a card whose bounds cover less than the threshold draws nothing.
+The near card is a sheet of 128 triangles, with the flat quad of two triangles as its [lower level](../concepts/lod.md#give-a-mesh-its-levels-by-hand). The level's error is a fortieth of the card, so it switches in where that share covers less than the `lodThreshold` setting's pixels. That is under 40 pixels at a threshold of one pixel, and under 80 on Low. The sun's shadow maps draw the flat quad for every card, near ones too, because each sheet lies square to the sun and casts the same shadow. A `lodThreshold` or `lodShadowThreshold` of 0 turns levels off, so those maps then draw the sheet. As with every mesh with levels, a card whose bounds cover less than the threshold draws nothing.
 
 A card with no `depth`, and one with `alphaMode: 'blend'`, is one quad at every distance. A painted picture stores no depth, and a blended card writes none.
 
@@ -332,7 +332,7 @@ bunx @null3d/cli assets impostor models/pine.glb --out public/trees \
 First choose what the card shows, because the occlusion holds only for the bake settings that you measured it with. After a change of the views, the texels, `--samples`, `--keep`, `--mip` or the model, measure again.
 
 - `--samples 4` keeps thin leaves at their share of the picture.
-- `--keep` is the share of its leaf cards that the mesh still draws where the card takes over. [Leaf cards](../concepts/lod.md#leaf-cards) gives the rule that sets it. Leave it out for a mesh that does not thin its leaves.
+- `--keep` is the share of its leaf cards that the mesh still draws where the card takes over. [Leaf cards](../concepts/lod.md#leaf-cards) gives the rule that sets it. The share holds on every screen where the hand-over takes its rows from `viewRows`. Leave it out for a mesh that does not thin its leaves.
 - `--mip` is the texture level that the leaves reach there. Each level halves the texture. Take the level at which one texel covers about one pixel.
 
 Then fit the light:
@@ -415,9 +415,11 @@ const surface = textures.fromData({ ...bake.surface, colorSpace: 'linear', wrap:
 
 ## Hand the near meshes over to the cards
 
-`handOverToCards(meshes, cards, switchDistance, start)` sets the distance bands of a batch of near meshes and the batch of their cards. Call it once at setup, after you write the cards' sizes. `handOverDistance({ height, pixels, fov, renderHeight })` gives the distance at which an object of `height` meters covers `pixels` pixels of a view: hand over there, so the swap happens at one screen size whatever the screen, the render scale or the object. A tree keeps its mesh while it stands taller than that. The package's [hand-over.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/hand-over.ts) holds it.
+`handOverToCards(meshes, cards, switchDistance, start)` sets the distance bands of a batch of near meshes and the batch of their cards. Call it once at setup, after you write the cards' sizes. `handOverDistance({ height, pixels, fov, renderHeight })` gives the distance at which an object of `height` meters covers `pixels` pixels of a view: hand over there, so the swap happens at one screen size whatever the object. A tree keeps its mesh while it stands taller than that.
 
-The Island showcase hands every plant over this way: each plant stands 40 pixels tall at its swap, following its own height and the drawn view. One card per species is baked at that size, so the card carries the crown that the mesh shows there on any screen and at any quality preset.
+Give `renderHeight` the rows from `viewRows(ctx)`. They count CSS pixels where the screen has more pixels than that, up to the `cardPixelRatio` [quality setting](../concepts/quality-presets.md). On Medium and High, a dense screen then swaps at the size to the eye of a plain one, and draws its many small far triangles no farther out. Low and Ultra set `cardPixelRatio` to 1, so a dense screen swaps there in drawn pixels. A card that stands taller in drawn pixels than its atlas cell has texels looks softer than its mesh. The engine thins [leaf cards](../concepts/lod.md#leaf-cards) by the same count, so the mesh holds the same share of its leaves at the swap on every screen. For a swap in drawn pixels, give `renderHeight` your own number. The package's [hand-over.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/hand-over.ts) holds it.
+
+The Island showcase hands every plant over this way: each plant stands 40 pixels tall at its swap, following its own height and the rows of the view. One card per species is baked at that size, so the card carries the crown that the mesh shows there on any screen and at any quality preset.
 
 ![Three pines in the hand-over band with full crowns.](../images/api/impostors/impostor-handover.webp)
 
