@@ -1040,7 +1040,11 @@ fn unlit(input: SurfaceInput) -> vec4f {
     // light the scene has. The band sinks with the sun.
     let side = saturate(dot(normalize(dir.xz + vec2f(1e-5)), material.rest.xy) * 0.5 + 0.5);
     let low = exp(-max(dir.y, 0.0) * mix(7.0, 20.0, material.sunk));
-    let warm = AFTERGLOW_SUN * low * side * side * side * material.glow * over;
+    // The glow lies in the air before the far sea too, so it fades out a little farther under the
+    // horizon, where the sea still covers most of the dome. Ending sooner, it would leave the sea's own
+    // dark color under a bright sky, and the change between them would show as a line.
+    let lifted = smoothstep(-0.045, 0.04, dir.y);
+    let warm = AFTERGLOW_SUN * low * side * side * side * material.glow * lifted;
     return vec4f((day * under * (1.0 - layer) + bands * layer) / max(alpha, 1e-3) + warm, alpha);
 }
 `;

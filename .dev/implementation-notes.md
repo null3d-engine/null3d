@@ -1961,6 +1961,8 @@ A low sun behind the sea shows every place where the picture changes at once. Fo
 - The engine's sky changes at once at the horizon. The sky's dome covers all of it there, and lets
   it through little by little above.
 - The far sea melts into the dome. The towers over it stay.
+- Under the horizon the dome has the far sea's own color, which is darker than the sky by a low sun.
+  The sun's glow therefore lies over the far sea too and fades out a little way under the horizon.
 - The near sea stands higher than the far one, and has finer detail. Both fade out over a wide band.
   Over a narrow one, the low sun draws a dark ring round the cliff.
 

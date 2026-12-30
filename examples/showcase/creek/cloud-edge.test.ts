@@ -269,6 +269,40 @@ test("an open sky's blue starts where the sea has melted away, from every height
 	}
 });
 
+test("a low sun's glow lies before the far sea too, so no dark band ends the sea under it", () => {
+	const eye: Vector = [0, 12, 0];
+	const [x, , z] = MORNING.toward;
+	const flat = Math.hypot(x, z);
+	/** The dome's brightness on the sun's side at a slope, with a share of the glow. */
+	const look = (glow: number, slope: number) => {
+		const level = Math.sqrt(1 - slope * slope) / flat;
+		const dome = runWgsl(
+			shader('domeWgsl'),
+			{
+				camera: { position: eye },
+				material: {
+					...shape(256, 0),
+					...OVERCAST,
+					tone: MORNING.tone,
+					warm: MORNING.warm,
+					toward: MORNING.toward,
+					rest: [x / flat, z / flat, 0],
+					glow,
+				},
+			},
+			natives(256),
+		);
+		return luminance(domeAt(dome, [x * level, slope, z * level]));
+	};
+	const added = (slope: number) => look(0.3, slope) / look(0, slope) - 1;
+	// Where the sea has melted away the glow shows, weaker than at the horizon.
+	const melted = -(eye[1] - CLOUD.top) / (0.9 * CLOUD.reach);
+	expect(added(melted)).toBeGreaterThan(0.08);
+	expect(added(melted)).toBeLessThan(added(0));
+	// It is gone where the sea still covers most of the dome.
+	expect(added(-0.045)).toBe(0);
+});
+
 describe('the sheet of the lowest quality tier', () => {
 	/** The sheet's color and opacity toward a direction. */
 	const sheet = (eye: Vector) => {
