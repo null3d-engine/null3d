@@ -2632,6 +2632,8 @@ impl CpuCulledRenderer {
             self.motion
                 .mark(input, &self.layout, &mut self.motion_moving);
             self.motion.upload(list, arena, motion_frame)?;
+        } else {
+            self.motion.skip();
         }
         self.skins.set_morph_cap(self.settings.morph_cap());
         let meshes = self.settings.meshes();

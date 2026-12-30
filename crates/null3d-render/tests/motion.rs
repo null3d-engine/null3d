@@ -11,8 +11,9 @@ use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::debug_view::DebugView;
 use null3d_render::frame::{CanvasOutput, FrameBuilder};
-use null3d_render::gpu_driven::RendererConfig;
-use null3d_render::output::SceneColor;
+use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
+use null3d_render::motion_blur::MotionBlur;
+use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::taa::Taa;
 
 type Commands = [(Op, Vec<u32>)];
@@ -151,4 +152,61 @@ fn the_temporal_resolve_reads_the_motion_of_a_moved_object() {
         ..CpuCulledConfig::default()
     })));
     assert!(webgl2 > 0, "WebGL2 draws the object's motion");
+}
+
+/// True when the frame copies one source into two places: the motion pass then fills both of its
+/// copies of the last frame's data, which it does only where they missed something.
+fn fills(commands: &Commands) -> bool {
+    let mut copies: Vec<(u32, u32)> = commands
+        .iter()
+        .filter_map(|(op, o)| match op {
+            Op::CopyBufferToBuffer => Some((o[0], o[2])),
+            Op::CopyTextureToTexture => Some((o[0], o[5])),
+            _ => None,
+        })
+        .collect();
+    copies.sort_unstable();
+    copies.dedup();
+    copies.windows(2).any(|pair| pair[0].0 == pair[1].0)
+}
+
+/// The motion pass waits for a frame after a change of the canvas's samples. An object that moves in
+/// that frame and then stands still must not keep its old place in the copies, or the blur smears it
+/// for as long as it stands. The WebGL2 builder draws the pass in the frame of the change itself.
+#[test]
+fn webgpu_copies_take_what_moved_while_the_pass_waited() {
+    const HDR: SceneColor = SceneColor::from_format(format::RGBA16_FLOAT);
+    let mut world = World::build(GpuDrivenRenderer::new(RendererConfig {
+        canvas: CanvasOutput {
+            scene_color: HDR,
+            antialias: Antialias::Fxaa,
+            transparent: false,
+        },
+        ..RendererConfig::default()
+    }));
+    let mut mock = MockBackend::with_capabilities(
+        Capabilities::MSAA_FLOAT16.union(Capabilities::RG11B10_RENDERABLE),
+    );
+    world.renderer.allow_motion(true, true);
+    let settings = world.renderer.settings_mut();
+    settings.set_motion_blur(Some(MotionBlur::default()));
+    settings.set_motion_blur_samples(8);
+    let still: Vec<bool> = (0..10)
+        .map(|frame| fills(&world.step(&mut mock, frame == 0)))
+        .collect();
+    assert!(
+        still.contains(&true) && !still[6..].contains(&true),
+        "{still:?}"
+    );
+
+    world.renderer.set_canvas_output(HDR, Antialias::Msaa);
+    let object = world.objects[0];
+    world.scene.set_position(object, [0.3, 0.2, 0.0]).unwrap();
+    let filled: Vec<bool> = (0..10)
+        .map(|frame| fills(&world.step(&mut mock, frame == 0)))
+        .collect();
+    assert!(
+        !filled[0] && filled[1] && !filled[2..].contains(&true),
+        "the frame after the wait fills the copies, and no later one: {filled:?}"
+    );
 }

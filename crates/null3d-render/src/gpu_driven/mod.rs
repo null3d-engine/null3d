@@ -1107,6 +1107,39 @@ impl Default for RendererConfig {
     }
 }
 
+/// The bits of the views that draw only in some frames, in the set of those that must record their
+/// bundles again.
+struct StaleViews;
+
+/// How many views of one kind, from the first, have bundles and groups that are up to date. Views
+/// that leave the frame miss the changes meanwhile, so they record theirs again when they return.
+struct Current(usize);
+
+impl Current {
+    /// Starts a frame that draws `now` views, all of which record again where something `changed`.
+    /// Returns the first view that is not up to date without that.
+    fn next(&mut self, now: usize, changed: bool) -> usize {
+        let was = self.0;
+        self.0 = if changed { now } else { was.max(now) };
+        was
+    }
+}
+
+impl StaleViews {
+    const MOTION: u32 = 1;
+    const OUTLINE: u32 = 2;
+    const TONE: u32 = 4;
+    const SKIN: u32 = 8;
+    const ALL: u32 = Self::MOTION | Self::OUTLINE | Self::TONE | Self::SKIN;
+
+    /// Takes `view` out of `stale`, and says whether it was there.
+    fn take(stale: &mut u32, view: u32) -> bool {
+        let was = *stale & view != 0;
+        *stale &= !view;
+        was
+    }
+}
+
 /// Records one draw list per frame for the GPU-driven WebGPU path.
 pub struct GpuDrivenRenderer {
     config: RendererConfig,
@@ -1130,6 +1163,9 @@ pub struct GpuDrivenRenderer {
     layouts_moving: bool,
     /// True once the motion view's culling buffers exist.
     motion_made: bool,
+    /// The views of [`StaleViews`] whose bundles and groups name something that changed since the
+    /// view last drew.
+    stale_views: u32,
     /// The motion view's objects and the last frame's data.
     motion: motion::Motion,
     /// The layouts' scratch for rebuilds, which they share.
@@ -1231,6 +1267,10 @@ pub struct GpuDrivenRenderer {
     parallax_frames: bool,
     cascades_made: usize,
     tiles_made: usize,
+    /// The camera views, cascades and tiles whose bundles and groups are up to date.
+    views_current: Current,
+    cascades_current: Current,
+    tiles_current: Current,
     /// True when the cascades' uniform block holds cascades, which receivers then read.
     cascades_held: bool,
     created: bool,
@@ -1492,6 +1532,7 @@ impl GpuDrivenRenderer {
             moving: Layout::new(Drawn::Motion, false, fixed),
             layouts_moving: false,
             motion_made: false,
+            stale_views: 0,
             motion: motion::Motion::default(),
             key_counts: KeyCounts::new(),
             layouts_shadowed: CasterPasses::default(),
@@ -1590,6 +1631,9 @@ impl GpuDrivenRenderer {
             parallax_frames: false,
             cascades_made: 0,
             tiles_made: 0,
+            views_current: Current(0),
+            cascades_current: Current(0),
+            tiles_current: Current(0),
             cascades_held: false,
             created: false,
             path_picked: false,
@@ -3151,9 +3195,24 @@ impl GpuDrivenRenderer {
         let motion_on = motion && self.graph.motion_draws();
         if motion_on {
             self.moving.upload_records(list, arena)?;
+        } else {
+            self.motion.skip();
         }
+        // The motion, outline, tone and skin views draw only in some frames. A change of what their
+        // bundles and groups name counts until the view next draws: a change of the canvas's samples
+        // makes new layouts in a frame where a view waits for its pipelines, for example.
+        self.stale_views |= if upload_everything || buffers_remade || shared_recreated {
+            StaleViews::ALL
+        } else if groups_remade {
+            StaleViews::MOTION | StaleViews::SKIN
+        } else if values_remade {
+            StaleViews::MOTION
+        } else {
+            0
+        };
         if motion_on {
             let mut motion_new = false;
+            let changed = StaleViews::take(&mut self.stale_views, StaleViews::MOTION);
             if !self.motion_made {
                 self.culling.add_view(list, ViewId::MOTION)?;
                 self.motion_made = true;
@@ -3165,18 +3224,12 @@ impl GpuDrivenRenderer {
                 &self.layout,
                 &self.skinning,
                 upload_everything,
-                values_remade,
+                values_remade || changed,
             )?;
-            let records =
-                motion_new || stale || upload_everything || buffers_remade || groups_remade;
+            let records = motion_new || stale || changed;
             let last = [ids::last_matrices(1), ids::last_matrices(0)];
-            self.culling.apply_motion(
-                list,
-                &self.moving,
-                records || shared_recreated,
-                binding_bytes,
-                last,
-            )?;
+            self.culling
+                .apply_motion(list, &self.moving, records, binding_bytes, last)?;
             if records {
                 let targets = self.graph.motion_targets();
                 let (moving, meshes) = (&self.moving, &self.meshes);
@@ -3192,11 +3245,8 @@ impl GpuDrivenRenderer {
         // A view's bundle names the buffers, the bind groups and the layout it draws, so each new
         // view, and every view after a new layout, new mesh buffers or new map groups, records its
         // bundle.
-        let first_to_apply = if upload_everything || buffers_remade || groups_remade {
-            0
-        } else {
-            first_new
-        };
+        let changed = upload_everything || buffers_remade || groups_remade;
+        let current = self.views_current.next(views, changed);
         let scene_targets = self.graph.scene_targets();
         // The occluders' pass draws the buckets that held occluders lately, so a change of them
         // records its bundle again.
@@ -3204,7 +3254,7 @@ impl GpuDrivenRenderer {
         for index in 0..views {
             let view = ViewId::from_index(index);
             let pyramid_made = pyramids_made & (1 << index) != 0;
-            let records = index >= first_to_apply;
+            let records = changed || index >= current;
             let occludes = occlusion && self.graph.occludes(view);
             let redepth = occludes && occluders_changed && !self.config.direct_draws;
             if !records && !pyramid_made {
@@ -3214,7 +3264,9 @@ impl GpuDrivenRenderer {
                 continue;
             }
             let (layout, meshes) = (&self.layout, &self.meshes);
-            let recreated = shared_recreated || pyramid_made;
+            // A view that comes back missed what the others took while it was away.
+            let comes = index >= current;
+            let recreated = shared_recreated || pyramid_made || comes;
             if self.config.direct_draws {
                 self.culling
                     .apply_direct(list, view, layout, binding_bytes)?;
@@ -3225,7 +3277,7 @@ impl GpuDrivenRenderer {
                 self.clusters.apply(
                     list,
                     view,
-                    clusters_recreated || culled_made,
+                    clusters_recreated || culled_made || comes,
                     binding_bytes,
                 )?;
             }
@@ -3275,16 +3327,16 @@ impl GpuDrivenRenderer {
                 self.record_occluders(list, view, scene_targets.occluder_depth())?;
             }
         }
-        if outline_drawn && (upload_everything || buffers_remade || new_outline) {
+        if outline_drawn
+            && (StaleViews::take(&mut self.stale_views, StaleViews::OUTLINE) || new_outline)
+        {
             let view = ViewId::OUTLINE;
-            // The outlined layout's tables are new whenever the layouts are.
-            let recreated = shared_recreated || upload_everything;
             if self.config.direct_draws {
                 self.culling
                     .apply_direct(list, view, &self.outlined, binding_bytes)?;
             } else {
                 self.culling
-                    .apply(list, view, &self.outlined, recreated, binding_bytes, false)?;
+                    .apply(list, view, &self.outlined, true, binding_bytes, false)?;
             }
             if !self.config.direct_draws {
                 let targets = self.graph.outline_targets();
@@ -3293,16 +3345,14 @@ impl GpuDrivenRenderer {
                 opaque::record_bundle(list, view, outlined, meshes, targets, kind, 0, &|_| false)?;
             }
         }
-        if tone_drawn && (upload_everything || buffers_remade || new_tone) {
+        if tone_drawn && (StaleViews::take(&mut self.stale_views, StaleViews::TONE) || new_tone) {
             let view = ViewId::TONE;
-            // The tone layout's tables are new whenever the layouts are.
-            let recreated = shared_recreated || upload_everything;
             if self.config.direct_draws {
                 self.culling
                     .apply_direct(list, view, &self.tone, binding_bytes)?;
             } else {
                 self.culling
-                    .apply(list, view, &self.tone, recreated, binding_bytes, false)?;
+                    .apply(list, view, &self.tone, true, binding_bytes, false)?;
             }
             if !self.config.direct_draws {
                 let targets = self.graph.outline_targets();
@@ -3311,21 +3361,14 @@ impl GpuDrivenRenderer {
                 opaque::record_bundle(list, view, tone, meshes, targets, kind, 0, &|_| false)?;
             }
         }
-        if skin_drawn && (upload_everything || buffers_remade || groups_remade || new_skin) {
+        if skin_drawn && (StaleViews::take(&mut self.stale_views, StaleViews::SKIN) || new_skin) {
             let view = ViewId::SUBSURFACE;
             if self.config.direct_draws {
                 self.culling
                     .apply_direct(list, view, &self.scattering, binding_bytes)?;
             } else {
-                let recreated = shared_recreated || upload_everything;
-                self.culling.apply(
-                    list,
-                    view,
-                    &self.scattering,
-                    recreated,
-                    binding_bytes,
-                    false,
-                )?;
+                self.culling
+                    .apply(list, view, &self.scattering, true, binding_bytes, false)?;
                 let targets = self.graph.skin_targets();
                 // The skin pass leaves out what the camera's view leaves out.
                 let hidden_targets = self.settings.hidden_targets(ViewId::CAMERA);
@@ -3336,21 +3379,18 @@ impl GpuDrivenRenderer {
                 opaque::record_bundle(list, view, scattering, meshes, targets, kind, 0, &hidden)?;
             }
         }
-        let first_cascade_to_apply = if upload_everything || buffers_remade {
-            0
-        } else {
-            first_new_cascade
-        };
-        let first_tile_to_apply = if upload_everything || buffers_remade {
-            0
-        } else {
-            first_new_tile
-        };
-        let shadow_views = (first_cascade_to_apply..cascades)
-            .map(ViewId::cascade)
-            .chain((first_tile_to_apply..tiles).map(ViewId::tile));
-        for view in shadow_views {
-            let recreated = shared_recreated || casters_recreated;
+        let changed = upload_everything || buffers_remade;
+        let current_cascades = self.cascades_current.next(cascades, changed);
+        let current_tiles = self.tiles_current.next(tiles, changed);
+        let first = |current: usize| if changed { 0 } else { current };
+        let shadow_views = (first(current_cascades)..cascades)
+            .map(|cascade| (ViewId::cascade(cascade), cascade >= current_cascades))
+            .chain(
+                (first(current_tiles)..tiles)
+                    .map(|tile| (ViewId::tile(tile), tile >= current_tiles)),
+            );
+        for (view, comes) in shadow_views {
+            let recreated = shared_recreated || casters_recreated || comes;
             if self.config.direct_draws {
                 self.culling
                     .apply_direct(list, view, &self.casters, binding_bytes)?;
@@ -3359,8 +3399,12 @@ impl GpuDrivenRenderer {
             let culled_made =
                 self.culling
                     .apply(list, view, &self.casters, recreated, binding_bytes, false)?;
-            self.clusters
-                .apply(list, view, clusters_recreated || culled_made, binding_bytes)?;
+            self.clusters.apply(
+                list,
+                view,
+                clusters_recreated || culled_made || comes,
+                binding_bytes,
+            )?;
             let (casters, meshes) = (&self.casters, &self.meshes);
             let cascade = self.settings.cascade_depth().targets();
             let kept = shadow.is_some_and(|shadow| shadow.settings.kept != 0);
@@ -5094,6 +5138,9 @@ impl FrameBuilder for GpuDrivenRenderer {
         self.prepass_views = 0;
         self.cascades_made = 0;
         self.tiles_made = 0;
+        self.views_current = Current(0);
+        self.cascades_current = Current(0);
+        self.tiles_current = Current(0);
         self.cascades_held = false;
         self.tiles.forget_gpu();
         self.lines.forget_gpu();
