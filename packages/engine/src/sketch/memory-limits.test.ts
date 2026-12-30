@@ -102,7 +102,7 @@ describe('MemoryLimits', () => {
 
 	it('warns once that shadow maps shrank, with what they ask for and take', () => {
 		const { made, costs, printed, frames } = limits();
-		made.apply(presetSettings('high'));
+		made.apply(presetSettings('medium'));
 		costs.set(MEMORY_COST_SHADOWS, 32 * MIB);
 		costs.set(MEMORY_COST_SHADOWS_WANTED, 32 * MIB);
 		frames(3);

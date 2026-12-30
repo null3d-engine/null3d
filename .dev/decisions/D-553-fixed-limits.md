@@ -25,7 +25,7 @@ The owner's rulings:
 | --- | --- | --- | --- | --- | --- |
 | `textureMemoryMiB` | 256 | 512 | 1,024 | none | D-12, which measured where a tablet's tab dies |
 | `geometryMemoryMiB` | 128 | 256 | 512 | none | not measured: a placeholder |
-| `shadowMemoryMiB` | 16 | 72 | 96 | none | not measured: a placeholder from the presets' own shadow settings, below |
+| `shadowMemoryMiB` | 16 | 72 | 256 | none | not measured: placeholders from the shadow settings below. High's waits for a measurement on a Mac |
 | `maxPixels` | 3,686,400 | 8,294,400 | 20,358,144 | none | display sizes: 2560 x 1440, 3840 x 2160 and 6016 x 3384 |
 
 The presets' own shadow settings, with every tile in use, come from their sizes: 2 bytes for each texel of the shadow map and 4 for each texel of the atlas.
@@ -38,7 +38,9 @@ A hero shadow is one more layer, and gives every layer its size.
 | Medium | 24 MiB | 8 MiB | 32 MiB | 72 MiB | 168 MiB |
 | High | 24 MiB | 64 MiB | 88 MiB | 72 MiB | 296 MiB |
 
-So each limit holds the preset's own settings with every tile in use, and a hero shadow at its full size beside two spot lights, or three on High. With more lamps, every tile draws at half its side, and the hero's shadow gets coarser when that lamp starts to cast. With every tile in use, the hero draws at 512 texels on Low and at 1,024 on Medium and High.
+So each limit holds the preset's own settings with every tile in use, and a hero shadow at its full size beside two spot lights, or 13 on High. With more lamps, every tile draws at half its side, and the hero's shadow gets coarser when that lamp starts to cast. With every tile in use, the hero draws at 512 texels on Low and at 1,024 on Medium and High.
+
+High's limit is larger than its own settings need. A light can name a larger map than the preset's, as a scene with a wide view does for fine shadows close by. Four cascades of 4,096 texels take 128 MiB, and with High's own atlas 192 MiB. The first number was 96 MiB, which drew those cascades at 2,048 texels and changed the look of such a scene. A cache of still casters ([D-282](D-282-static-shadow-cache.md)) would take 96 MiB more for the three far cascades. No measurement shows yet what the larger number costs in speed. If it brings no gain, 96 MiB with the preset's own cascades is the other choice.
 
 How the data is produced: `bun tools/showcase-limits.ts` opens each showcase at each of the three presets and writes what it takes to `tools/showcase-limits.json`. With `--survey`, it opens every demo and prints the figures.
 

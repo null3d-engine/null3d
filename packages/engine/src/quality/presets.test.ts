@@ -431,13 +431,13 @@ describe('the fixed limits', () => {
 	});
 
 	it('gives a page the whole of a raised limit, and still cuts a larger setting to it', () => {
-		const caps = { raised: { textureMemoryMiB: 1536, shadowMemoryMiB: 200 } };
+		const caps = { raised: { textureMemoryMiB: 1536, shadowMemoryMiB: 400 } };
 		const high = (options: Partial<QualitySettings>, on = caps) =>
 			checkedSettings('high', 'high', options, 'webgpu', on);
 		expect(high({})).toMatchObject({
 			textureMemoryMiB: 1536,
 			geometryMemoryMiB: 512,
-			shadowMemoryMiB: 200,
+			shadowMemoryMiB: 400,
 			maxPixels: 6016 * 3384,
 		});
 		expect(high({ textureMemoryMiB: 4096 }).textureMemoryMiB).toBe(1536);
@@ -445,7 +445,7 @@ describe('the fixed limits', () => {
 		// Phones and tablets keep their texture memory, and take the others.
 		expect(high({}, { ...caps, textureCapMiB: 1008 } as typeof caps)).toMatchObject({
 			textureMemoryMiB: 1008,
-			shadowMemoryMiB: 200,
+			shadowMemoryMiB: 400,
 		});
 		// Without the raise, no option passes the preset's own number.
 		expect(high({ textureMemoryMiB: 4096 }, {} as typeof caps).textureMemoryMiB).toBe(1024);
@@ -470,6 +470,11 @@ describe('the fixed limits', () => {
 			// A hero shadow gives every layer its size. It fits beside two spot lights.
 			const layers = (1 + 2) * Math.max(heroTileSize, shadowTileSize) ** 2 * 4;
 			expect((cascades + layers) / MIB).toBeLessThanOrEqual(shadowMemoryMiB);
+			// High also holds a light's own four cascades of 4,096 texels, and 13 lamps beside a hero.
+			if (preset !== 'high') continue;
+			expect((4 * 4096 ** 2 * 2 + tiles) / MIB).toBeLessThanOrEqual(shadowMemoryMiB);
+			expect((cascades + (layers / 3) * 14) / MIB).toBeLessThanOrEqual(shadowMemoryMiB);
+			expect((cascades + (layers / 3) * 15) / MIB).toBeGreaterThan(shadowMemoryMiB);
 		}
 	});
 });
@@ -624,7 +629,7 @@ describe('presetSettings', () => {
 			maxAnisotropy: 8,
 			textureMemoryMiB: 1024,
 			geometryMemoryMiB: 512,
-			shadowMemoryMiB: 96,
+			shadowMemoryMiB: 256,
 			maxPixels: 20358144,
 			uploadBytesPerFrame: 8 * MIB,
 			antialias: 'msaa',

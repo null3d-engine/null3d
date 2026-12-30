@@ -444,7 +444,7 @@ export interface EngineOptions {
 	/**
 	 * The GPU memory in MiB that shadow maps may take, a whole number from 1 up or `Infinity`. Past
 	 * it, shadow maps draw at half their side or less. Without it, the quality preset sets it: 16, 72
-	 * or 96 on Low, Medium and High, and no limit on Ultra. The option can only lower the preset's
+	 * or 256 on Low, Medium and High, and no limit on Ultra. The option can only lower the preset's
 	 * limit: a larger value counts as the limit, and a development build warns. `raiseLimits` raises
 	 * that limit. A sketch can change it during play with `quality.set`. Another value fails with
 	 * E1213.

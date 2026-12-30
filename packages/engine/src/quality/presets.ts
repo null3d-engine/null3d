@@ -114,9 +114,10 @@ export const QUALITY_SETTINGS = {
 	// The GPU memory that shadow maps may take: the sun's cascades, and the atlas of the spot and
 	// point lights. Past it, the maps draw at half their side or less. Each preset's own shadow
 	// settings fit with every tile in use, and so does its hero shadow beside two spot lights. A
-	// hero gives its size to every tile, so more lights with it pass the limit.
+	// hero gives its size to every tile, so more lights with it pass the limit. High's also holds four
+	// cascades of 4,096 texels beside the preset's own atlas. It waits for a measurement (D-553).
 	shadowMemoryMiB: {
-		presets: [16, 72, 96, Number.POSITIVE_INFINITY],
+		presets: [16, 72, 256, Number.POSITIVE_INFINITY],
 		changes: 'live',
 		values: { min: 1, max: Number.POSITIVE_INFINITY, whole: true },
 	},
@@ -569,7 +570,7 @@ export interface QualitySettings {
 	geometryMemoryMiB: number;
 	/**
 	 * The GPU memory in MiB that shadow maps may take, the sun's and those of the spot and point
-	 * lights together: 16, 72 or 96 on Low, Medium and High, and no limit (`Infinity`) on Ultra. When
+	 * lights together: 16, 72 or 256 on Low, Medium and High, and no limit (`Infinity`) on Ultra. When
 	 * the shadow settings ask for more, the engine halves the side of the maps that take the most
 	 * until they fit, and every light keeps its shadow. A page or a sketch can ask for less than the
 	 * preset's limit; a larger value counts as the limit, which only the page's `raiseLimits` raises.

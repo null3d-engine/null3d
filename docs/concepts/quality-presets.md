@@ -325,7 +325,7 @@ The shadow settings set the GPU memory that shadows take. The shadow map stores 
 | --- | --- | --- | --- | --- |
 | Low | 4 MiB | 4 MiB | 8 MiB | 16 MiB |
 | Medium | 24 MiB | 8 MiB | 32 MiB | 72 MiB |
-| High | 24 MiB | 64 MiB | 88 MiB | 96 MiB |
+| High | 24 MiB | 64 MiB | 88 MiB | 256 MiB |
 | Ultra | 128 MiB | 96 MiB | 224 MiB | None |
 
 The shadow map takes its memory once the directional light casts shadows. The atlas takes its own once a spot or point light casts. While the sun names a [hero shadow](shadows.md#a-hero-shadow), the atlas has one more layer.
@@ -336,7 +336,7 @@ Every layer then takes the size of the preset's `heroTileSize`: 1,024 texels on 
 | --- | --- | --- |
 | Low | 2 light tiles | 512 texels |
 | Medium | 2 light tiles | 1,024 texels |
-| High | 3 light tiles | 1,024 texels |
+| High | 13 light tiles | 1,024 texels |
 
 On Ultra, an atlas above 1 GiB fails with [E1501](../errors/E1501.md), so a hero leaves room for 15 light tiles at most. [Shadows](shadows.md#what-shadows-cost) gives the cost of each.
 
@@ -519,7 +519,7 @@ The engine sets these limits. A page can lower the first four, or raise them [on
 | --- | --- | --- | --- | --- |
 | Texture memory | 256 MiB | 512 MiB | 1,024 MiB | None |
 | Geometry memory | 128 MiB | 256 MiB | 512 MiB | None |
-| Shadow map memory | 16 MiB | 72 MiB | 96 MiB | None |
+| Shadow map memory | 16 MiB | 72 MiB | 256 MiB | None |
 | Canvas pixels | 2560 x 1440 | 3840 x 2160 | 6016 x 3384 | None |
 | Texel bytes that one frame uploads | 2 MiB | 4 MiB | 8 MiB | 16 MiB |
 | Engine memory maximum | 1,024 MiB | 1,024 MiB | 1,024 MiB | 1,024 MiB |
