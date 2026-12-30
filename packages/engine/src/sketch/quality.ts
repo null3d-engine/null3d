@@ -30,6 +30,7 @@ import {
 	type QualityPreset,
 	type QualitySettingName,
 	type QualitySettings,
+	type RaisedLimits,
 	startValues,
 } from '../quality/presets';
 import type { TextureMemory } from '../scene/textures';
@@ -489,18 +490,19 @@ function isLimit(name: string): name is LimitSetting {
 
 /**
  * The warning for a page or a sketch that asked for more than a limit of its preset. A limit that
- * Ultra has too is the device's, so naming Ultra does not help there.
+ * `ownLimit`, the preset's with the page's raises, passes is the device's, so no preset helps there.
  */
 function limitCutWarning(
 	call: string,
 	name: LimitSetting,
 	asked: number,
 	limit: number,
+	ownLimit: number,
 	preset: QualityPreset,
 ): string {
 	const cut = `${call} asked for ${name} ${asked}, but the limit is ${limit} on the ${preset} preset`;
-	return presetLimit(name, preset) === limit
-		? `${cut}, the same in every scene. The engine uses ${limit}. Name the 'ultra' preset for a scene that needs more.`
+	return ownLimit === limit
+		? `${cut}. The engine uses ${limit}. For a scene that needs more, the page names the 'ultra' preset or raises the limit with its raiseLimits option.`
 		: `${cut} of a phone or a tablet. The engine uses ${limit}.`;
 }
 
@@ -514,6 +516,12 @@ function readOnlyView<T extends object>(values: T): Readonly<T> {
 		Object.defineProperty(view, name, { enumerable: true, get: () => values[name] });
 	return Object.freeze(view) as Readonly<T>;
 }
+
+/**
+ * The method that raises the preset's limits during play. The key is no string, so the sketch's own
+ * `ctx.quality` offers no call that raises one: only a message of the page does.
+ */
+export const RAISE_LIMITS = Symbol('raiseLimits');
 
 /** No change since the frame that last asked. */
 export const NO_CHANGE = 0;
@@ -552,7 +560,7 @@ export class SketchQuality implements Quality {
 	choice: QualityPreset | 'auto';
 	/** The preset of the engine's own choice. */
 	private automatic: QualityPreset;
-	private readonly caps: DeviceCaps;
+	private caps: DeviceCaps;
 	/** The limits that the sketch asked for, before the preset's own cut them. */
 	private asked: Partial<Record<LimitSetting, number>> = {};
 	/** The limits that a development build has warned of, once each. */
@@ -687,6 +695,18 @@ export class SketchQuality implements Quality {
 		return this.update(this.preset, settings);
 	}
 
+	/**
+	 * Raises the limits to `raised` from the next frame on, in place of those that the page raised
+	 * before. Each limit then holds what the sketch or the page asked for under it, or the whole of it.
+	 */
+	[RAISE_LIMITS](raised: RaisedLimits | undefined): void {
+		this.caps = { ...this.caps, raised };
+		const limits: Partial<QualitySettings> = {};
+		for (const name of LIMIT_SETTINGS)
+			limits[name] = this.asked[name] ?? this.options[name] ?? Number.POSITIVE_INFINITY;
+		void this.update(this.running, limits);
+	}
+
 	/** How many times the sketch asked for a preset with `setPreset`. */
 	get presetRequests(): number {
 		return this.requests;
@@ -788,10 +808,11 @@ export class SketchQuality implements Quality {
 	private warnOfCuts(call: string, wanted: Partial<QualitySettings>, preset: QualityPreset): void {
 		for (const name of LIMIT_SETTINGS) {
 			const value = wanted[name];
-			const limit = presetLimit(name, preset, this.caps.textureCapMiB);
+			const limit = presetLimit(name, preset, this.caps);
 			if (value === undefined || value <= limit || this.warned.has(name)) continue;
 			this.warned.add(name);
-			console.warn(`null3D: ${limitCutWarning(call, name, value, limit, preset)}`);
+			const own = presetLimit(name, preset, { raised: this.caps.raised });
+			console.warn(`null3D: ${limitCutWarning(call, name, value, limit, own, preset)}`);
 		}
 	}
 
@@ -802,7 +823,7 @@ export class SketchQuality implements Quality {
 
 	/** A copy of `settings` with each limit at most what `preset` and the device allow. */
 	private held<T extends Partial<QualitySettings>>(settings: T, preset: QualityPreset): T {
-		return holdLimits({ ...settings }, preset, this.caps.textureCapMiB);
+		return holdLimits({ ...settings }, preset, this.caps);
 	}
 
 	/**

@@ -2,7 +2,8 @@
 // change during play, and `engine.measure` gives each cost beside its limit. The unit tests check
 // each part alone. This spec checks the engine that joins them: the page's canvas takes the limits
 // before the sketch runs, the sketch's later limits come back to the page, and the asked pixels are
-// the page's own. A development build says once that the pixel limit cut the canvas.
+// the page's own. A development build says once that the pixel limit cut the canvas. A limit rises only
+// through the page's `raiseLimits`, at the start and during play.
 import { expect, test } from '@playwright/test';
 import type { LimitStats } from '../../packages/engine/src/page/frame-stats.ts';
 import { pageResult } from '../lib/page-result.ts';
@@ -55,6 +56,27 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const)
 		const canvas = warnings.find((text) => text.includes('the quality setting maxPixels:'));
 		expect(canvas).toContain("The page's own maxPixels sets it");
 	});
+
+test('only raiseLimits raises a limit, at the start and during play', async ({ page }) => {
+	test.setTimeout(PAGE_MS + 40_000);
+	const warnings: string[] = [];
+	page.on('console', (message) => {
+		if (message.type() === 'warning') warnings.push(message.text());
+	});
+	await page.goto('fixed-limits.html?gpu=webgpu&limits=raised');
+	const { error, atStart, start, after, later } = await pageResult<Result>(page, PAGE_MS);
+	expect(error).toBeUndefined();
+	expect([atStart, after]).toEqual([WHOLE, WHOLE]);
+	// The page's own option asks for more meshes than the raised limit, which holds.
+	expect(start.pixels).toEqual({ used: WHOLE, asked: WHOLE, limit: 5_000_000, cut: false });
+	expect(start.geometry).toMatchObject({ limit: 200 * MIB, cut: false });
+	// The next raise leaves the pixels at Low's own limit, though the sketch asked for 9,000,000.
+	expect(later.pixels).toEqual({ used: WHOLE, asked: WHOLE, limit: 2560 * 1440, cut: false });
+	expect(later.geometry).toMatchObject({ limit: 300 * MIB, cut: false });
+	const raises = warnings.filter((text) => text.includes('raises fixed limits'));
+	expect(raises).toHaveLength(1);
+	expect(raises[0]).toContain('maxPixels to 5,000,000, geometryMemoryMiB to 200');
+});
 
 test.describe('on a tablet with 4 GB', () => {
 	test.use({

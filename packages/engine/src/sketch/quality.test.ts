@@ -24,6 +24,7 @@ import {
 	type QualityBudgetOptions,
 	type QualityStart,
 	type QualityUpdate,
+	RAISE_LIMITS,
 	RESTART_CHANGE,
 	SketchQuality,
 } from './quality';
@@ -392,7 +393,7 @@ describe('the fixed limits of a preset', () => {
 		expect(printed).toHaveLength(2);
 		expect(printed[0]).toContain('quality.set() asked for geometryMemoryMiB 4096');
 		expect(printed[0]).toContain(`the limit is ${MEDIUM.geometryMemoryMiB} on the medium preset`);
-		expect(printed[0]).toContain("Name the 'ultra' preset");
+		expect(printed[0]).toContain("names the 'ultra' preset or raises the limit");
 		expect(printed[1]).toContain('shadowMemoryMiB 500');
 	});
 
@@ -491,6 +492,103 @@ describe('the fixed limits of a preset', () => {
 		await quality.setPreset('low');
 		expect({ ...settings }).toEqual(fromMedium('low'));
 		expect(structuredClone(settings)).toEqual({ ...settings });
+	});
+
+	it('takes the raised limits of the page at the start, on every preset whose own is lower', async () => {
+		const raised = { geometryMemoryMiB: 400, maxPixels: 30_000_000 };
+		const printed = await warnings(async () => {
+			const settings = checkedSettings('medium', 'medium', {}, 'webgpu', { raised });
+			const { quality } = medium({ raised, settings });
+			const now = () => [quality.settings.geometryMemoryMiB, quality.settings.maxPixels];
+			expect(now()).toEqual([400, 30_000_000]);
+			expect(quality.settings.shadowMemoryMiB).toBe(MEDIUM.shadowMemoryMiB);
+			await quality.setPreset('low');
+			expect(now()).toEqual([400, 30_000_000]);
+			// High's own geometry limit is larger, so it keeps that one.
+			await quality.setPreset('high');
+			expect(now()).toEqual([512, 30_000_000]);
+			await quality.setPreset('ultra');
+			expect(now()).toEqual([Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY]);
+			await quality.step(undefined, 'medium');
+			expect(now()).toEqual([400, 30_000_000]);
+			// A sketch asks for less as before, and a larger value is cut to the raised limit.
+			await quality.set({ geometryMemoryMiB: 100 });
+			expect(now()).toEqual([100, 30_000_000]);
+			await quality.set({ geometryMemoryMiB: 9999 });
+			expect(now()).toEqual([400, 30_000_000]);
+		});
+		expect(printed).toHaveLength(1);
+		expect(printed[0]).toContain('the limit is 400 on the medium preset');
+		expect(printed[0]).toContain('raiseLimits option');
+	});
+
+	it('raises the limits during play for a message of the page alone, and takes them back', async () => {
+		const { quality, applied, changes } = medium({ options: { shadowMemoryMiB: 60 } });
+		await warnings(async () => {
+			await quality.set({ textureMemoryMiB: 2000, geometryMemoryMiB: 100 });
+			applied.length = 0;
+			changes.length = 0;
+			quality[RAISE_LIMITS]({
+				textureMemoryMiB: 1536,
+				geometryMemoryMiB: 900,
+				shadowMemoryMiB: 200,
+				maxPixels: 9e6,
+			});
+		});
+		expect(applied).toHaveLength(1);
+		// The sketch asked for 2,000 MiB of textures and 100 of meshes, and the page's option for 60 of
+		// shadow maps.
+		const { settings } = applied[0] as QualityUpdate;
+		expect(settings.textureMemoryMiB).toBe(1536);
+		expect(settings.shadowMemoryMiB).toBe(60);
+		expect(settings.maxPixels).toBe(9e6);
+		expect(settings.geometryMemoryMiB).toBe(100);
+		expect(quality.takeRestart()).toBe(false);
+		expect(quality.takeChange()).toBe(LIVE_CHANGE);
+		// The next raise replaces the whole of this one.
+		quality[RAISE_LIMITS]({ textureMemoryMiB: 1200 });
+		expect(quality.settings).toMatchObject({
+			textureMemoryMiB: 1200,
+			geometryMemoryMiB: 100,
+			maxPixels: MEDIUM.maxPixels,
+		});
+		quality[RAISE_LIMITS](undefined);
+		expect(quality.settings.textureMemoryMiB).toBe(MEDIUM.textureMemoryMiB);
+		// Nothing changes, so nothing is sent.
+		const sent = applied.length;
+		quality[RAISE_LIMITS](undefined);
+		expect(applied).toHaveLength(sent);
+	});
+
+	it('keeps the texture memory of phones and tablets, and raises their other three limits', () => {
+		const { quality } = medium({ textureCapMiB: 1008 });
+		quality[RAISE_LIMITS]({
+			textureMemoryMiB: 1536,
+			geometryMemoryMiB: 900,
+			shadowMemoryMiB: 200,
+			maxPixels: 9e6,
+		});
+		expect(quality.settings).toMatchObject({
+			textureMemoryMiB: 1008,
+			geometryMemoryMiB: 900,
+			shadowMemoryMiB: 200,
+			maxPixels: 9e6,
+		});
+	});
+
+	it('offers a sketch no name that raises a limit', () => {
+		const { quality } = medium();
+		const names = new Set<string>();
+		for (
+			let at: object | null = quality;
+			at && at !== Object.prototype;
+			at = Object.getPrototypeOf(at)
+		)
+			for (const name of Object.getOwnPropertyNames(at)) names.add(name);
+		expect([...names].filter((name) => /raise/i.test(name))).toEqual([]);
+		expect(() =>
+			quality.set({ raiseLimits: { maxPixels: 9e6 } } as Partial<QualitySettings>),
+		).toThrow('E1213');
 	});
 
 	it('leaves Ultra without a limit', async () => {

@@ -14,6 +14,7 @@ import {
 	presetLimit,
 	type QualityPreset,
 	type QualitySettings,
+	type RaisedLimits,
 } from '../quality/presets';
 import { controlViews, Slot } from '../shared/control';
 import { DEV } from '../shared/dev';
@@ -24,6 +25,8 @@ import { DEV } from '../shared/dev';
 export interface CanvasCaps {
 	readonly preset: QualityPreset;
 	readonly settings: Readonly<Pick<QualitySettings, 'maxPixelRatio' | 'maxPixels'>>;
+	/** The limits that the page raised. */
+	readonly raised?: RaisedLimits;
 }
 
 export interface CanvasWatch {
@@ -126,6 +129,7 @@ export function watchCanvas(
 	let {
 		preset,
 		settings: { maxPixelRatio: cap, maxPixels: pixelCap },
+		raised,
 	} = caps;
 	/** The sizes of the last write, which a new cap writes again. */
 	let last: { cssWidth: number; cssHeight: number; devicePixels?: DevicePixels } | undefined;
@@ -144,9 +148,9 @@ export function watchCanvas(
 			warned = true;
 			// A heavier preset changes nothing where the page itself asked for less.
 			const more =
-				pixelCap < presetLimit('maxPixels', preset)
+				pixelCap < presetLimit('maxPixels', preset, { raised })
 					? "The page's own maxPixels sets it, so a larger value"
-					: 'A heavier preset';
+					: "A heavier preset or the page's raiseLimits option";
 			warn(
 				limitWarning(
 					'maxPixels',
@@ -217,8 +221,9 @@ export function watchCanvas(
 				document.removeEventListener('visibilitychange', onVisibility);
 			}
 		},
-		setCaps({ preset: next, settings: { maxPixelRatio, maxPixels } }) {
-			preset = next;
+		setCaps(next) {
+			const { maxPixelRatio, maxPixels } = next.settings;
+			({ preset, raised } = next);
 			if (maxPixelRatio === cap && maxPixels === pixelCap) return;
 			cap = maxPixelRatio;
 			pixelCap = maxPixels;

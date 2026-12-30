@@ -68,6 +68,7 @@ import {
 	Role,
 	sampleFrames,
 } from '../shared/metrics';
+import { RAISE_LIMITS_MESSAGE } from '../shared/raise-limits';
 import { decodeRecording, type ReplayProgram } from '../shared/recording';
 import {
 	clearJobTasks,
@@ -6507,6 +6508,40 @@ describe('SketchRunner and quality presets', () => {
 		} finally {
 			warn.mockRestore();
 		}
+	});
+
+	it('takes the raised limits from the message of the page, and keeps it from the sketch', async () => {
+		const sent = new Map<number, number>();
+		const heard: string[] = [];
+		const { runner, context } = await start(
+			(ctx) => {
+				ctx.page.onMessage((name) => heard.push(name));
+				return {};
+			},
+			undefined,
+			{
+				answers: {
+					setMemoryLimit: (cost, kib) => {
+						sent.set(cost as number, kib as number);
+						return 0;
+					},
+				},
+			},
+		);
+		runner.step(0);
+		const { settings } = context.quality;
+		runner.receive('app', undefined);
+		runner.receive(RAISE_LIMITS_MESSAGE, { geometryMemoryMiB: 2000, shadowMemoryMiB: 300 });
+		runner.step(16);
+		expect(heard).toEqual(['app']);
+		expect(settings.geometryMemoryMiB).toBe(2000);
+		expect(sent.get(C.MEMORY_LIMIT_GEOMETRY)).toBe(2000 * 1024);
+		expect(sent.get(C.MEMORY_LIMIT_SHADOWS)).toBe(300 * 1024);
+		runner.receive(RAISE_LIMITS_MESSAGE, undefined);
+		runner.step(33);
+		const own = presetSettings(context.quality.preset);
+		expect(sent.get(C.MEMORY_LIMIT_GEOMETRY)).toBe(own.geometryMemoryMiB * 1024);
+		expect(sent.get(C.MEMORY_LIMIT_SHADOWS)).toBe(own.shadowMemoryMiB * 1024);
 	});
 
 	it('says in a development build that the shadow maps shrank to their limit', async () => {

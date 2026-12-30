@@ -1,6 +1,6 @@
 # D-69: The texture memory budget
 
-Status: decided and built, for the method and for HDR textures. [D-553](D-553-fixed-limits.md) makes the budget a hard limit that no page raises, and takes Ultra's away on desktops. The drop order waits for prototype A6's device runs. The start-time cost waits for the owner's view. Task: M2-A4.
+Status: decided and built, for the method and for HDR textures. [D-553](D-553-fixed-limits.md) makes the budget a hard limit that a page raises only with `raiseLimits`, and takes Ultra's away on desktops. The drop order waits for prototype A6's device runs. The start-time cost waits for the owner's view. Task: M2-A4.
 
 Summary: Past each preset's budget, textures from files drop up to 3 mip levels, down to 5% under it, and reload them later. The order is Godot's: more detail than any view needs, then unseen the longest, then the largest. Arrays start at 8 MiB, stop at 128 MiB and shrink, so a 129th texture of 1,024 texels holds 768 MiB for a frame.
 
@@ -17,7 +17,7 @@ How does the engine hold the GPU memory of textures under each preset's budget f
 
 ## Data
 
-**The budget.** The preset row `textureMemoryMiB` keeps D-12's values on Low, Medium and High: 256, 512 and 1024 MiB. Ultra has none on desktops. Phones and tablets cap every preset at 1008 MiB, half the 2016 MiB at which the iPad Pro's tab died. A page's own `textureMemoryMiB` option, and `quality.set`, can only lower these ([D-553](D-553-fixed-limits.md)).
+**The budget.** The preset row `textureMemoryMiB` keeps D-12's values on Low, Medium and High: 256, 512 and 1024 MiB. Ultra has none on desktops. Phones and tablets cap every preset at 1008 MiB, half the 2016 MiB at which the iPad Pro's tab died. A page's own `textureMemoryMiB` option, and `quality.set`, can only lower these, and `raiseLimits` raises them up to the cap of a phone or a tablet ([D-553](D-553-fixed-limits.md)).
 
 **Texture arrays before and after (R5-05).** Textures of 1024 x 1024 texels with mip levels take 5,592,404 bytes a layer:
 

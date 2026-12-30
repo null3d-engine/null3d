@@ -51,6 +51,7 @@ import {
 	presetOption,
 	presetValue,
 	type QualityPreset,
+	type RaisedLimits,
 	targetFpsOption,
 } from '../quality/presets';
 import { maxTargetFps, type TargetFps } from '../quality/target';
@@ -80,6 +81,7 @@ import { memoryBytes } from '../shared/memory-views';
 import { createMetricsBuffer, MetricsReader, threadRoles } from '../shared/metrics';
 import { addMeasurementRelease } from '../shared/page-measurement';
 import { GPU_PATH_EVENT, PERMUTATION_WORD_EVENT } from '../shared/permutation-words';
+import { RAISE_LIMITS_MESSAGE } from '../shared/raise-limits';
 import type { ReplayProgram, ReplayResult } from '../shared/recording';
 import { sketchDataText } from '../shared/sketch-data';
 import {
@@ -202,6 +204,7 @@ import type { PlayNote } from './play-note';
 import { type PointerLockOptions, requestPointerLock } from './pointer-lock';
 import { watchPreferences } from './preferences';
 import { checkedPreset, readPresetChoice, savePresetChoice } from './preset-store';
+import { raisedLimits } from './raised-limits';
 import { ReadinessMarks } from './readiness-marks';
 import {
 	materialFilesFor,
@@ -422,37 +425,51 @@ export interface EngineOptions {
 	/**
 	 * The GPU memory in MiB that textures may take, a whole number from 64 up or `Infinity`. Past it,
 	 * the engine drops the largest mip levels of textures from files, and loads them again once room
-	 * returns. Without it, the quality preset sets it: 256, 512 or 1,024 on Low, Medium and High,
-	 * and no limit on Ultra. The option can only lower the preset's limit: a larger value counts as
-	 * the limit, and a development build warns. Phones and tablets take at most 1,008 on every
-	 * preset. A sketch can change it during play with `quality.set`. Another value fails with E1213.
+	 * returns. Without it, the quality preset sets it: 256, 512 or 1,024 on Low, Medium and High, and
+	 * no limit on Ultra. The option can only lower the preset's limit: a larger value counts as the
+	 * limit, and a development build warns. `raiseLimits` raises that limit. Phones and tablets take
+	 * at most 1,008 on every preset. A sketch can change it during play with `quality.set`. Another
+	 * value fails with E1213.
 	 */
 	textureMemoryMiB?: number;
 	/**
 	 * The GPU memory in MiB that meshes may take, a whole number from 16 up or `Infinity`. Past it,
 	 * models with levels of detail draw from a coarser level. Without it, the quality preset sets it:
 	 * 128, 256 or 512 on Low, Medium and High, and no limit on Ultra. The option can only lower the
-	 * preset's limit: a larger value counts as the limit, and a development build warns. A sketch can
-	 * change it during play with `quality.set`. Another value fails with E1213.
+	 * preset's limit: a larger value counts as the limit, and a development build warns. `raiseLimits`
+	 * raises that limit. A sketch can change it during play with `quality.set`. Another value fails
+	 * with E1213.
 	 */
 	geometryMemoryMiB?: number;
 	/**
 	 * The GPU memory in MiB that shadow maps may take, a whole number from 1 up or `Infinity`. Past
 	 * it, shadow maps draw at half their side or less. Without it, the quality preset sets it: 16, 72
 	 * or 96 on Low, Medium and High, and no limit on Ultra. The option can only lower the preset's
-	 * limit: a larger value counts as the limit, and a development build warns. A sketch can change
-	 * it during play with `quality.set`. Another value fails with E1213.
+	 * limit: a larger value counts as the limit, and a development build warns. `raiseLimits` raises
+	 * that limit. A sketch can change it during play with `quality.set`. Another value fails with
+	 * E1213.
 	 */
 	shadowMemoryMiB?: number;
 	/**
 	 * The most pixels that the canvas holds, a whole number from 65,536 up or `Infinity`. A larger
-	 * canvas keeps its shape and draws at a lower pixel ratio. Without it, the quality preset sets
-	 * it: 3,686,400, 8,294,400 or 20,358,144 on Low, Medium and High, and no limit on Ultra. The
-	 * option can only lower the preset's limit: a larger value counts as the limit, and a development
-	 * build warns. A sketch can change it during play with `quality.set`. Another value fails with
-	 * E1213.
+	 * canvas keeps its shape and draws at a lower pixel ratio. Without it, the quality preset sets it:
+	 * 3,686,400, 8,294,400 or 20,358,144 on Low, Medium and High, and no limit on Ultra. The option
+	 * can only lower the preset's limit: a larger value counts as the limit, and a development build
+	 * warns. `raiseLimits` raises that limit. A sketch can change it during play with `quality.set`.
+	 * Another value fails with E1213.
 	 */
 	maxPixels?: number;
+	/**
+	 * Raises the fixed limits of the quality presets on purpose: the most GPU memory of textures,
+	 * meshes and shadow maps, and the most pixels of the canvas. Without it, no limit rises, whatever
+	 * the other options and `quality.set` ask for. Each number holds on every preset whose own limit
+	 * is lower. A page's or a sketch's lower value of the setting still wins. Phones and tablets keep
+	 * their 1,008 MiB of texture memory, and take the other three. Past the presets' own limits, a
+	 * preset promises no speed and no memory, so measure the scene first. A development build warns
+	 * once for each page. `engine.raiseLimits` changes it during play. Another name or value fails
+	 * with E1213.
+	 */
+	raiseLimits?: RaisedLimits;
 	/**
 	 * True keeps the engine's copy of each texture's texels after their upload, so a texture that
 	 * maps an image draws with its map again after the browser takes the GPU away. It costs about
@@ -1302,6 +1319,14 @@ export interface Engine {
 	 * handler that throws reaches the console, and the other handlers and the engine go on.
 	 */
 	onSketchError(handler: (error: Error) => void): () => void;
+	/**
+	 * Raises the fixed limits of the quality presets from the next frame on, as the `raiseLimits`
+	 * option does at the start. The limits given here replace all that the page raised before, so a
+	 * call without them takes each limit back to the preset's own. Only the page can call it: a
+	 * sketch asks for it with a message of its own. Throws E1213 for a name that is no limit, or a
+	 * value that the limit does not take.
+	 */
+	raiseLimits(limits?: RaisedLimits): void;
 	/**
 	 * Pauses or resumes the sketch's frames. A pause also stops input: the sketch sees every key and
 	 * button that was down come up, and input that comes during the pause never reaches it.
@@ -2998,6 +3023,11 @@ async function startEngine(
 	const debugStart = DEV ? debugStartOf(switches, options.debug) : undefined;
 	const pageSettings = optionSettings(options, switches);
 	checkSettings('createEngine()', pageSettings);
+	const textureCapMiB = textureMemoryCap(kind);
+	/** The preset's limits that the page raised, which `engine.raiseLimits` replaces during play. */
+	let raised = raisedLimits('raiseLimits of createEngine()', options.raiseLimits, {
+		textureCapMiB,
+	});
 	const presetRequest: PresetRequest = {
 		wanted: switches.preset ?? optionPreset,
 		hints,
@@ -3520,7 +3550,7 @@ async function startEngine(
 				calibrationStore?.markScale(update.preset, update.settledScale);
 				return;
 			}
-			canvasWatch?.setCaps(update);
+			canvasWatch?.setCaps({ preset: update.preset, settings: update.settings, raised });
 			mode.preset = update.preset;
 			// A preset that the sketch asked for is the visitor's own choice, which its next start
 			// runs without the engine measuring again.
@@ -4218,7 +4248,7 @@ async function startEngine(
 		const tierSettings = startLowest
 			? { ...optionsAfterTier, ...lowestTierSettings(tier, small, optionsAfterTier) }
 			: optionsAfterTier;
-		const caps = { textureCapMiB: textureMemoryCap(kind), smallTablet: small };
+		const caps = { textureCapMiB, smallTablet: small, raised };
 		const quality: QualityStart = {
 			preset,
 			settings: checkedSettings(chosenForSettings, preset, tierSettings, tier, caps),
@@ -5105,6 +5135,10 @@ async function startEngine(
 			onSketchError(handler) {
 				sketchErrorHandlers.add(handler);
 				return () => sketchErrorHandlers.delete(handler);
+			},
+			raiseLimits(limits) {
+				raised = raisedLimits('engine.raiseLimits()', limits, { textureCapMiB });
+				sendToSketch(RAISE_LIMITS_MESSAGE, raised);
 			},
 			setPaused(paused) {
 				userPaused = paused;

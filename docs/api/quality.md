@@ -48,6 +48,7 @@ console.log(engine.mode.presetCheck); // { from: 'high', targetFps: 60, rounds: 
 | `shadowCascades`, `shadowMapSize`, `shadowTiles`, `shadowTileSize`, `heroTileSize`, `pointLightShadows`, `momentTransparency`, `gpuOcclusion`, `morphTargets` | Replace the preset's values of these settings on every preset. `quality.set` does not take them. [Quality presets](../concepts/quality-presets.md#moment-transparency) explains `momentTransparency` and its `?moments=` switch. |
 | `depthPrepass`, `cloudSteps`, `softwareOcclusion` | Replace the preset's values of these settings. A sketch can change them during play. |
 | `textureMemoryMiB`, `geometryMemoryMiB`, `shadowMemoryMiB`, `maxPixels` | Lower the preset's [fixed limits](../concepts/quality-presets.md#fixed-limits). A larger value counts as the preset's own. A sketch can change them during play. |
+| `raiseLimits: { maxPixels }` and the other three | Raises those fixed limits on purpose, on every preset whose own is lower: [Raising a fixed limit](../concepts/quality-presets.md#raising-a-fixed-limit). `quality.set` does not take it. |
 | `memory: { maximumMiB }` | Replaces the preset's memory maximum: [Page API](engine.md#memory). |
 | `?preset=low` to `?preset=ultra` | Fixes the preset for tests. It wins over the option, skips the calibration and starts outside the lowest tier. A crashed start does not lower it. |
 | `?aa=msaa`, `?aa=fxaa` or `?aa=none` | Sets the anti-aliasing mode. It wins over the `antialias` option. |

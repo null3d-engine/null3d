@@ -616,6 +616,7 @@ export interface Engine {
 	postToSketch(name: string, data?: unknown, transfer?: Transferable[]): void;
 	readonly presetChecked: Promise<void>;
 	readonly quality: EngineQuality;
+	raiseLimits(limits?: RaisedLimits): void;
 	registerVideo(video: HTMLVideoElement, options: VideoOptions): () => void;
 	readonly report: CapabilityReport;
 	requestPointerLock(options?: PointerLockOptions): Promise<void>;
@@ -716,6 +717,7 @@ export interface EngineOptions {
 	powerPreference?: 'high-performance' | 'low-power';
 	preload?: readonly ShaderFeature[];
 	preset?: 'auto' | QualityPreset;
+	raiseLimits?: RaisedLimits;
 	shadowCascades?: number;
 	shadowMapSize?: number;
 	shadowMemoryMiB?: number;
@@ -2582,6 +2584,13 @@ export interface QueryOptions {
 }
 
 export type QueryTarget = InstanceBatch | LineBatch | Object3D | PointBatch | SpriteBatch;
+
+export interface RaisedLimits {
+	geometryMemoryMiB?: number;
+	maxPixels?: number;
+	shadowMemoryMiB?: number;
+	textureMemoryMiB?: number;
+}
 
 export interface Ray {
 	direction: Vec3Like;

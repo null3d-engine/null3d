@@ -122,7 +122,7 @@ export type {
 export type { DeviceHints, DeviceKind } from './quality/chooser';
 export { deviceKind } from './quality/chooser';
 export { readDeviceHints } from './quality/device-hints';
-export type { QualityPreset, QualitySettings } from './quality/presets';
+export type { QualityPreset, QualitySettings, RaisedLimits } from './quality/presets';
 export type {
 	AnimationEvent,
 	AnimationEventHandler,

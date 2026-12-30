@@ -51,6 +51,7 @@ const engine = await createEngine({
   morphTargets: 8,       // WebGL2: the most morph weights drawn per object, 1 to 256; the preset sets it; WebGPU draws every weight
   cloudSteps: 32,        // volumetric cloud steps at start, 0 to 64 (0 draws the flat layer); the preset sets it: 0 on Low and Medium
   textureMemoryMiB: 200, geometryMemoryMiB: 100, shadowMemoryMiB: 8, maxPixels: 2_000_000, // lower the preset's fixed limits on textures, meshes, shadow maps and canvas pixels; a larger value counts as the preset's own; Ultra has none on desktops
+  raiseLimits: { textureMemoryMiB: 1536 }, // raise those limits on purpose, on every preset whose own is lower; the preset's speed no longer holds, so measure first; phones and tablets keep 1,008 MiB of textures
   momentTransparency: false,  // true blends blended surfaces in the moment transparency layer, with no sort; every preset leaves it off
   gpu: 'auto',           // 'auto' | 'webgpu' | 'webgl2' (testing only)
   powerPreference: 'high-performance',   // the default; 'low-power' saves battery on devices with two GPUs
@@ -89,6 +90,7 @@ off();                                   // every on... call returns a function 
 const stopFrames = engine.registerVideo(video, { name: 'intro', maxSize: 512 }); // the sketch follows it with textures.fromVideo('intro'); stopFrames() stops the frames
 engine.detach();                         // single-page apps: canvas off the page, engine paused, scene kept
 engine.attach(container);                // canvas back on the page; the engine resumes with no new start
+engine.raiseLimits({ maxPixels: 30_000_000 }); // replaces the page's raiseLimits; without an argument, each limit is the preset's own again; no ctx.quality call raises one
 engine.setPaused(true);                  // the first step after resuming counts no time
 await engine.swapScene({ sketch, sketchData, onProgress, signal }); // replace the scene in place: workers, core, GPU device and canvas stay; resolves at the new scene's first frame. Stages: prepare, dispose, setup, texture-decode/upload, first-frame. A module that fails or an abort before dispose keeps the old scene; a setup that throws leaves an empty scene (E1427 while paused, checking the preset, in hold/replay/record, or during another swap)
 engine.capabilities;  // { tier: 'webgpu' | 'webgpu-compat' | 'webgl2', threaded, features, limits, hdr, halfPrecision, maxInstances, maxMaterials, maxCanvasSize, depth, directDraws, drawPath }
@@ -843,7 +845,7 @@ quality.set({ governor: true });        // the governor on every device; by defa
 quality.set({ governor: false });       // no governor: maxRenderScale, full budgets, and the shadow settings as set
 quality.settings.shadowCascades;        // cascades of lights that name none; changes only with the preset, as shadowMapSize does
 quality.settings.morphTargets;          // most morph weights per object on WebGL2, the largest; changes only with the preset
-quality.set({ textureMemoryMiB: 200 }); // lower the preset's texture limit, never raise it; past it, textures from files drop mip levels; geometryMemoryMiB, shadowMemoryMiB and maxPixels work alike
+quality.set({ textureMemoryMiB: 200 }); // lower the preset's texture limit; it never raises it (only the page's raiseLimits does); past it, textures from files drop mip levels; geometryMemoryMiB, shadowMemoryMiB and maxPixels work alike
 quality.textureMemory;                  // { bytes, budgetBytes, droppedLevels, droppedTextures }; onChange runs on drops
 await quality.calibrate();              // a game with a menu: defineSketch(setup, { calibrateOnCall: true }), then this call with the busiest view on screen; true when it found a preset; false at once when a result, the player's pick or a fixed preset exists, and false after 10 s when the scene still loads
 await quality.setPreset('auto');        // a menu's "Automatic": forgets the player's pick and runs the preset that the engine measured or would choose; quality.choice is 'auto' or the pick

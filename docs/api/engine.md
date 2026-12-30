@@ -326,6 +326,7 @@ The canvas takes its size from CSS. The engine sizes the canvas's drawing buffer
 | `cloudSteps` | The preset's value | The steps of each ray of the sky's volumetric cloud tier, in place of the preset's value: 0 draws the flat layer, and a number above 0 the volumetric clouds, at that many steps. A page on Low or Medium, or in compatibility mode, which stops at Medium, reaches the tier with this option or with `quality.set`. The tier's noise and shaders load at its first use: [Quality API](quality.md#settings). |
 | `shadowCascades`, `shadowMapSize`, `heroTileSize`, `gpuOcclusion`, `morphTargets`, `softwareOcclusion` | The preset's values | These settings, in place of the preset's values: [Quality API](quality.md#settings). |
 | `textureMemoryMiB`, `geometryMemoryMiB`, `shadowMemoryMiB`, `maxPixels` | The preset's limits | Lower limits on the memory of textures, meshes and shadow maps, and on the canvas's pixels. A value above the preset's own counts as the preset's own: [Fixed limits](../concepts/quality-presets.md#fixed-limits). |
+| `raiseLimits` | None | Raises the fixed limits that it names, such as `{ textureMemoryMiB: 1536 }`, on every preset whose own limit is lower. The preset then no longer promises its speed, so measure first: [Raising a fixed limit](../concepts/quality-presets.md#raising-a-fixed-limit). |
 | `depthPrepass` | `true` on WebGL2 and `false` on WebGPU, on every preset | `true` draws the depth of the opaque objects before they are shaded: [The depth prepass](../concepts/quality-presets.md#the-depth-prepass). The `?prepass=` switch wins over it. |
 | `momentTransparency` | `false` on every preset | `true` blends the camera's blended surfaces in a layer that needs no sort, and draws those surfaces twice: [Moment transparency](materials.md#moment-transparency). It stays fixed while the engine runs. The `?moments=` switch wins over it. |
 | `keepTextureCopies` | `true` on phones and tablets, `false` on desktops | `true` keeps the engine's copy of each texture's texels after their upload, so a texture draws with its map again after the browser takes the GPU away. It costs about one more copy of each image in memory: [When the GPU goes away](../concepts/backends.md#when-the-gpu-goes-away). With it, the engine also gives its GPU back while the page sits in the browser's back-forward cache. |
@@ -437,6 +438,10 @@ These calls are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main
 
 - `setPaused(true)` stops the sketch's frames, and `setPaused(false)` resumes them. The first step after a pause is 0 seconds.
 - `detach()` takes the canvas off the page and pauses the engine, and `attach(container)` puts it back. Use them when a single-page app leaves the view with the canvas and comes back. The engine keeps its threads, its GPU resources and the scene.
+
+### Raise the preset's limits
+
+`raiseLimits(limits)` raises the fixed limits of the quality presets from the next frame on, as the option of the same name does at the start. It replaces all the limits that the page raised before, and `raiseLimits()` takes every raise back. It throws [E1213](../errors/E1213.md) for a name that is no limit, or a value that the limit does not take. A sketch has no such call: [Raising a fixed limit](../concepts/quality-presets.md#raising-a-fixed-limit).
 
 ### Failures and sketch errors
 

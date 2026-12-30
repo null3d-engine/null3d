@@ -401,9 +401,9 @@ describe('the fixed limits', () => {
 				[limit / 2, limit / 2],
 			] as const) {
 				const own = { [name]: asked };
-				const settings = holdLimits(presetSettings('high', own), 'high', Number.POSITIVE_INFINITY);
+				const settings = holdLimits(presetSettings('high', own), 'high');
 				expect(settings[name]).toBe(held);
-				const free = holdLimits(presetSettings('ultra', own), 'ultra', Number.POSITIVE_INFINITY);
+				const free = holdLimits(presetSettings('ultra', own), 'ultra');
 				expect(free[name]).toBe(asked);
 			}
 		}
@@ -411,10 +411,44 @@ describe('the fixed limits', () => {
 
 	it('holds a phone or a tablet to its own texture memory on every preset', () => {
 		const held = (preset: QualityPreset, own: { textureMemoryMiB?: number } = {}) =>
-			holdLimits(presetSettings(preset, own), preset, 1008).textureMemoryMiB;
+			holdLimits(presetSettings(preset, own), preset, { textureCapMiB: 1008 }).textureMemoryMiB;
 		expect(QUALITY_PRESETS.map((preset) => held(preset))).toEqual([256, 512, 1008, 1008]);
 		expect(held('ultra', { textureMemoryMiB: 4096 })).toBe(1008);
 		expect(held('ultra', { textureMemoryMiB: 600 })).toBe(600);
+	});
+
+	it('raises a limit on every preset whose own is lower, and no other limit', () => {
+		const raised = { geometryMemoryMiB: 400 };
+		const own = QUALITY_PRESETS.map((preset) => presetLimit('geometryMemoryMiB', preset));
+		expect(own).toEqual([128, 256, 512, Number.POSITIVE_INFINITY]);
+		expect(
+			QUALITY_PRESETS.map((preset) => presetLimit('geometryMemoryMiB', preset, { raised })),
+		).toEqual([400, 400, 512, Number.POSITIVE_INFINITY]);
+		for (const preset of QUALITY_PRESETS)
+			for (const name of LIMIT_SETTINGS)
+				if (name !== 'geometryMemoryMiB')
+					expect(presetLimit(name, preset, { raised })).toBe(presetLimit(name, preset));
+	});
+
+	it('gives a page the whole of a raised limit, and still cuts a larger setting to it', () => {
+		const caps = { raised: { textureMemoryMiB: 1536, shadowMemoryMiB: 200 } };
+		const high = (options: Partial<QualitySettings>, on = caps) =>
+			checkedSettings('high', 'high', options, 'webgpu', on);
+		expect(high({})).toMatchObject({
+			textureMemoryMiB: 1536,
+			geometryMemoryMiB: 512,
+			shadowMemoryMiB: 200,
+			maxPixels: 6016 * 3384,
+		});
+		expect(high({ textureMemoryMiB: 4096 }).textureMemoryMiB).toBe(1536);
+		expect(high({ textureMemoryMiB: 300 }).textureMemoryMiB).toBe(300);
+		// Phones and tablets keep their texture memory, and take the others.
+		expect(high({}, { ...caps, textureCapMiB: 1008 } as typeof caps)).toMatchObject({
+			textureMemoryMiB: 1008,
+			shadowMemoryMiB: 200,
+		});
+		// Without the raise, no option passes the preset's own number.
+		expect(high({ textureMemoryMiB: 4096 }, {} as typeof caps).textureMemoryMiB).toBe(1024);
 	});
 
 	it('sends no limit to the core as 0, and reads it back', () => {

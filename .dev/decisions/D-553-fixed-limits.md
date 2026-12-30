@@ -2,7 +2,7 @@
 
 Status: decided by the owner, and built: the four limits, the drops, the figures in `engine.measure()` and in the stats overlay, and the check of the showcases. The texture limits come from [D-12](D-12-memory-budgets.md). The geometry and shadow limits are placeholders until the shipped scenes are measured.
 
-Summary: Low, Medium and High each hold one number for texture memory, geometry memory, shadow map memory and the canvas's pixels, the same in every scene. A page asks for less, never for more, and Ultra has none on desktops. Past a limit the quality drops: coarser mips, coarser levels of detail, smaller shadow maps, a lower pixel ratio.
+Summary: Low, Medium and High each hold one number for texture memory, geometry memory, shadow map memory and the canvas's pixels, the same in every scene. A page asks for less, and raises a limit only on purpose, with `raiseLimits`. Ultra has none on desktops. Past a limit the quality drops: coarser mips, coarser levels of detail, smaller shadow maps, a lower pixel ratio.
 
 ## Question
 
@@ -12,8 +12,9 @@ A preset set a texture budget that any page could raise, and nothing held the me
 
 The owner's rulings:
 
-- Low, Medium and High are fixed limits. Each is one number for each preset, with no exception for a scene. A page or a scene cannot raise one, and can ask for less.
-- Whoever needs more names Ultra, which has no limits on desktops.
+- Low, Medium and High are fixed limits. Each is one number for each preset, with no exception for a scene. A page or a scene can ask for less.
+- A page may raise a limit on purpose, with a clear option.
+- Ultra has no limits on desktops.
 - Phones and tablets keep their limit of 1,008 MiB of texture memory on every preset, Ultra included.
 - High draws at full resolution.
 - A full limit lowers the quality. Nothing disappears.
@@ -50,6 +51,17 @@ A scene within its limits draws as it did. A scene past one draws what the engin
 **The settings.** Each limit is a quality setting that changes during play. The page's options and `quality.set` take any value above the setting's floor, `Infinity` included. The engine applies the lower of the value and the preset's limit, and a development build warns of a larger value. It keeps the value that was asked, so a switch to a heavier preset gives the page as much of it as that preset allows.
 
 A sketch reads the settings and the preset through a view that takes no write. The engine keeps the values, and cuts all of them again at each change that it applies, whichever setting the change names. A read allocates nothing.
+
+**Raising a limit.** `createEngine({ raiseLimits: { textureMemoryMiB: 1536 } })` raises the limits that it names, and `engine.raiseLimits(limits)` replaces them during play. The names and the ranges are those of the settings, and another name or value fails with E1213.
+
+- The verb in the name says what it does, and the object holds the raises alone. An existing option that grows a flag, or a value that means "past the limit", would hide a raise among settings that lower. So a larger `textureMemoryMiB`, at the start or in `quality.set`, is still cut.
+- Each number holds on every preset whose own limit is lower: the limit is the larger of the two. So a change of the preset never takes a raise away, and a raise never lowers a heavier preset. A number for one preset alone would vanish when the calibration picks another. The cost is that a weak device on Low gets the raise too, so a page that means strong devices alone reads `engine.mode.preset` and calls the method.
+- A lower value of the setting still wins over a raise, on every preset. A limit that nobody lowered holds the whole raised number.
+- A call during play replaces the whole object, so the page's last call says all that is raised, and a call without limits takes everything back.
+- Phones and tablets keep 1,008 MiB of texture memory, since that number comes from tabs that died. The other three rise there too. No measurement gives a hard number for them, and the page asked on purpose.
+- Only the page has the method. The raise reaches the sketch thread as a message of the engine, which the sketch's handlers never see. The method that takes it has a symbol as its key and stands in no type of the API, so `ctx.quality` offers no call that raises. This stops mistakes, and is no wall against code that sets out to pass it.
+- A development build warns once for each page, with the raised limits and their numbers. A production build holds no such text.
+- No example uses it, and a unit test reads their sources to keep it so. They show what the presets promise.
 
 **Textures.** D-69's drops stay. The store used to act 5% past the budget; it now acts at the budget, so textures that can drop never stay over it. It packs the arrays first, asks again, and drops levels only until the sum fits, so textures that fit keep every level. A level comes back once the textures fit 5% under the budget with it. At most 8 textures drop a level in a frame, so a load can pass the budget for some frames.
 
@@ -89,7 +101,8 @@ Rejected:
 
 - An error past a limit. The scene would not draw on the preset at all, where a coarser picture costs little.
 - Refusing an object, a light's shadow or a texture past a limit. Something would disappear, against the rule.
-- A page option that raises a limit, as `textureMemoryMiB` did. The preset would then promise nothing.
+- A raise through the option that lowers, as `textureMemoryMiB` did. A page would pass a limit without a word that it does.
+- A raise that a sketch can ask for in `ctx.quality`. A scene could then lift the limits of the page that shows it.
 - A limit for each scene, or a larger one for the showcases. The owner ruled one number for each preset.
 - Fewer cascades or tiles past the shadow limit. Shadows far away, or whole lights' shadows, would disappear.
 - Choosing a coarser level when each object is drawn, with every level kept on the GPU. It saves work for the GPU and frees no memory.
@@ -107,5 +120,6 @@ three.js has no quality presets and sets no limits. Its shadow map takes the siz
 - Two engines on one page each get the whole limit.
 - The geometry limit leaves out the tables of a mesh's cluster tree, which is content that cannot drop.
 - A single shadow atlas above 1 GiB still fails with E1501 on Ultra.
-- A page that raised `textureMemoryMiB` on Low, Medium or High now draws with the preset's own value.
+- A larger `textureMemoryMiB` on Low, Medium or High draws with the preset's own value. The page moves the number to `raiseLimits` to keep it.
+- With a raised limit, a preset promises neither its speed nor its memory. The record of the showcases says nothing about such a page.
 - The docs are in [Quality presets](../../docs/concepts/quality-presets.md#fixed-limits), and [Examples](../examples.md#the-showcases-and-the-presets-limits) covers the showcases' record.

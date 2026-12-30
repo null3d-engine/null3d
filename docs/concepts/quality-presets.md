@@ -346,7 +346,7 @@ The anisotropic filtering cap limits the `anisotropy` option of every texture, s
 
 ### Fixed limits
 
-Low, Medium and High each hold four fixed limits, the same in every scene: the GPU memory of textures, of meshes and of shadow maps, and the pixels of the canvas. A page and a sketch can ask for less, never for more. Ultra has no such limit on desktops, so a scene that needs more names Ultra. [Hard limits on each device](#hard-limits-on-each-device) gives the numbers. The limits count for each engine, so two engines on one page each get the whole limit.
+Low, Medium and High each hold four fixed limits, the same in every scene: the GPU memory of textures, of meshes and of shadow maps, and the pixels of the canvas. A page and a sketch can ask for less. Ultra has no such limit on desktops, so a scene that needs more names Ultra. A page can also [raise a limit on purpose](#raising-a-fixed-limit). [Hard limits on each device](#hard-limits-on-each-device) gives the numbers. The limits count for each engine, so two engines on one page each get the whole limit.
 
 A scene that passes a limit draws at a lower quality, and nothing disappears:
 
@@ -367,11 +367,35 @@ The option of `createEngine` with a setting's name lowers that limit from the st
 
 [`engine.measure`](../api/stats.md#limits) reports what the scene takes of each limit, and the stats overlay's Memory tab shows the same figures.
 
+### Raising a fixed limit
+
+The `raiseLimits` option of `createEngine` raises the fixed limits that it names. No other option raises one, and neither does `quality.set`:
+
+```ts
+const engine = await createEngine({
+  canvas,
+  sketch: new URL('./sketch.ts', import.meta.url),
+  raiseLimits: { textureMemoryMiB: 1536, geometryMemoryMiB: 768 },
+});
+```
+
+A raise helps a scene that must keep High's look, and needs more memory or pixels than High gives. First try the cheaper ways: compressed textures, smaller maps, levels of detail and shared meshes. Ultra also has no limits on desktops, and it draws with heavier settings.
+
+A raise costs more than memory. The limits are part of what a preset promises, so with a raised limit the preset no longer promises its speed. On a device with too little GPU memory, frames can slow down, or the browser can take the GPU away. So measure before you raise. [`engine.measure`](../api/stats.md#limits) gives what the scene asks for beside each limit, and the raised number needs to be no larger than that. Then measure the frame rate again on the weakest device that the page serves.
+
+- **Every preset.** Each number holds on every preset whose own limit is lower, and a preset with a larger limit keeps its own. With `geometryMemoryMiB: 400`, Low and Medium hold 400 MiB, High keeps its 512, and Ultra has no limit. So a change of the preset, by the player or by the calibration, never takes the raise away.
+- **Lower values.** The option with the setting's name and `quality.set` still lower a limit, on every preset. A larger value counts as the raised limit.
+- **During play.** `engine.raiseLimits({ textureMemoryMiB: 1536 })` replaces all the limits that the page raised before, and `engine.raiseLimits()` takes every raise back. To raise a limit on strong devices alone, read `engine.mode.preset` first.
+- **The page alone.** A sketch has no call that raises a limit. It can send the page a message, and the page's own code then decides.
+- **Phones and tablets.** Their textures still take at most 1,008 MiB. The other three limits rise there as on a desktop. A phone or a tablet closes a tab that takes too much memory, with no warning, so raise these only after a test on such a device.
+
+A development build warns once for each page, and names the raised limits. A production build says nothing.
+
 ### Texture memory
 
 The texture memory budget caps the GPU memory of the scene's textures. A phone or a tablet closes a tab that uses too much memory, with no warning, so the budget keeps textures well below that point. Each preset's budget stays under half the lowest point that the engine's tab memory test measured on the devices that the preset serves. The budget is in [budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs).
 
-Phones and tablets take at most 1,008 MiB on any preset, Ultra included, and a page cannot raise that cap. [Hard limits on each device](#hard-limits-on-each-device) gives the numbers.
+Phones and tablets take at most 1,008 MiB on any preset, Ultra included, and `raiseLimits` does not raise that cap. [Hard limits on each device](#hard-limits-on-each-device) gives the numbers.
 
 ```mermaid
 flowchart LR
@@ -489,7 +513,7 @@ It runs beside the depth prepass, which ambient occlusion and screen-space bounc
 
 ## Hard limits on each device
 
-The engine sets these limits. A page can lower the first four, and can change the upload budget and the memory maximum. The material table cannot change. Read them before you plan a scene's memory and its start.
+The engine sets these limits. A page can lower the first four, or raise them [on purpose](#raising-a-fixed-limit). It can also change the upload budget and the memory maximum. The material table cannot change. Read them before you plan a scene's memory and its start.
 
 | Limit | Low | Medium | High | Ultra |
 | --- | --- | --- | --- | --- |

@@ -84,6 +84,7 @@ import {
 	type QualityPreset,
 	type QualitySettingName,
 	type QualitySettings,
+	type RaisedLimits,
 	SKETCH_SETTINGS,
 	tierRestoreSettings,
 } from '../quality/presets';
@@ -151,6 +152,7 @@ import {
 	refreshRate,
 	stepSharesDraw,
 } from '../shared/metrics';
+import { RAISE_LIMITS_MESSAGE } from '../shared/raise-limits';
 import type { Recorder, ReplayProgram, ReplayResult } from '../shared/recording';
 import { jobTasks } from '../shared/task-host';
 import {
@@ -184,7 +186,13 @@ import { InputReader } from './input';
 import { InputOffNotes, noteInputReads } from './input-off';
 import { MemoryLimits } from './memory-limits';
 import type { CheckHost } from './preset-check';
-import { type QualityStart, type QualityUpdate, RESTART_CHANGE, SketchQuality } from './quality';
+import {
+	type QualityStart,
+	type QualityUpdate,
+	RAISE_LIMITS,
+	RESTART_CHANGE,
+	SketchQuality,
+} from './quality';
 import { HOLD_SEED, RECORDING_SEED, seedMathRandom } from './random';
 import { type LabelSlotSender, Ui } from './ui';
 import { WaitingUploads } from './waiting-uploads';
@@ -3618,11 +3626,16 @@ export class SketchRunner {
 
 	/**
 	 * Delivers a message the page sent with engine.postToSketch. It arrives between frames. A
-	 * video's frame goes to the texture that follows the video, and never to the sketch's handlers.
+	 * video's frame goes to the texture that follows the video, and the limits that the page raises
+	 * go to the quality settings: neither reaches the sketch's handlers.
 	 */
 	receive(type: string, data: unknown): void {
 		if (type === VIDEO_FRAME) {
 			this.context.textures.receiveVideoFrame(data as VideoFrameMessage);
+			return;
+		}
+		if (type === RAISE_LIMITS_MESSAGE) {
+			this.quality[RAISE_LIMITS](data as RaisedLimits | undefined);
 			return;
 		}
 		if (type === RESIDENT_WAIT) {

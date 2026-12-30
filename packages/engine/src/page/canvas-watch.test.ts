@@ -156,6 +156,12 @@ describe('watchCanvas', () => {
 		expect(told(side, caps(high), caps(low, 'low'))).toContain(heavier);
 		expect(told(side, caps(low, 'low'))).toContain(heavier);
 		expect(told(side, caps(NONE, 'ultra'), caps(low, 'medium'))).toContain(own);
+		// A limit that the page raised is no value of its own, and one below it is.
+		const raised = { maxPixels: high + 1000 };
+		expect(told(10_000, { ...caps(high + 1000), raised })).toContain(heavier);
+		expect(told(10_000, { ...caps(high + 1000), raised })).toContain('raiseLimits option');
+		expect(told(10_000, { ...caps(high + 999), raised })).toContain(own);
+		expect(told(10_000, caps(NONE, 'ultra'), { ...caps(high), raised })).toContain(own);
 	});
 
 	test('says nothing of a canvas within the pixel limit, nor of one that the GPU path makes smaller', () => {
