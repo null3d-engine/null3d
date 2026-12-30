@@ -1844,6 +1844,9 @@ impl FrameGraph {
         self.dof_built = false;
         self.motion_blur_pass = None;
         self.motion_blur_built = false;
+        // The blur's last step reads the depth's samples too.
+        self.subsurface_pass = None;
+        self.subsurface_built = false;
         // The meter and local exposure read HDR color only.
         if !scene_color.is_hdr() {
             self.exposure = None;
