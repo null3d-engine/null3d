@@ -31,6 +31,12 @@ const STILL_SHARE = 0.7;
  * frame; this allows a pixel of rounding where a culling sphere lies on a plane.
  */
 const MAX_DIFF_RATIO = 0.001;
+/**
+ * How far a pixel moves, in levels of 255, when it loses its shadow. Kept maps have texels a
+ * thirty-second part larger, which moves the edge of a shadow by less: 0.001% of the late scene's
+ * pixels pass this on a software GPU, and 0.68% do once its cards cast no shadow.
+ */
+const SHADOW_LEVELS = 40;
 /** The wait for one page of a two-page comparison: a heavy scene on the software GPU. */
 const PAIR_PAGE_MS = 150_000;
 /** The wait for one page of the late scene, which loads three times. */
@@ -188,5 +194,22 @@ testInOwnBrowser(
 			differentShare(columns(direct, from, to), columns(bare, from, to), 0.1);
 		expect(added(0, STILL_SHARE), 'the late grass and cards show').toBeGreaterThan(0.1);
 		expect(added(STILL_SHARE, 1), 'the late particles show').toBeGreaterThan(0.005);
+	},
+);
+
+testInOwnBrowser(
+	'cards that arrive late cast their shadows where the lights keep maps of still casters',
+	async ({ page }) => {
+		test.setTimeout(2 * LATE_PAGE_MS);
+		const kept = await live(page, 'off', `${LATE_SCENE}?kept=1`, LATE_PAGE_MS);
+		const drawn = await live(page, 'off', LATE_SCENE, LATE_PAGE_MS);
+		const share = differentShare(
+			columns(kept, 0, STILL_SHARE),
+			columns(drawn, 0, STILL_SHARE),
+			SHADOW_LEVELS,
+		);
+		expect(share, 'the share of pixels that lost or gained a shadow').toBeLessThanOrEqual(
+			MAX_DIFF_RATIO,
+		);
 	},
 );

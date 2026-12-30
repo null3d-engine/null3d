@@ -2,7 +2,8 @@
 // them: grass whose compute pass writes its instance count, a row of impostor cards and a fountain
 // of particles. The sun casts in two cascades, and a still pond mirrors them all. The page test
 // draws it on the direct draw path and on the path that culls on the GPU, and compares the two
-// frames. `?bare=1` in the sketch's address leaves the late draws out.
+// frames. `?bare=1` in the sketch's address leaves the late draws out. `?kept=1` keeps the maps of
+// still casters, which the late ones must then join.
 import { defineSketch } from '@null3d/engine';
 import { createGrass } from '@null3d/grass';
 import { bakeImpostorAtlas, createImpostors, octahedralAtlas } from '@null3d/impostors';
@@ -11,6 +12,8 @@ import { pineArrays } from '../lib/pines';
 
 /** True when the page shows only the scene that stands before the late draws. */
 const BARE = new URL(import.meta.url).searchParams.has('bare');
+/** True when the lights keep the maps of still casters, as High does. */
+const KEPT = new URL(import.meta.url).searchParams.has('kept');
 /** The height of a baked tree in meters, and how many cards stand in the row. */
 const TREE = 5;
 const CARDS = 7;
@@ -36,8 +39,8 @@ export default defineSketch((ctx) => {
 	const { scene, geometry, materials, textures, render, engine, quality } = ctx;
 	// Only the path that culls on the GPU keeps maps of still casters, and those make a cascade's
 	// texels a thirty-second part larger (D-282). Without them both paths draw the same shadows, so
-	// any other difference is a fault. `shadows-kept-still` compares the kept maps' own picture.
-	quality.set({ keepStillShadows: false });
+	// any other difference is a fault.
+	quality.set({ keepStillShadows: KEPT });
 	scene.setBackground('#a9c7e6');
 	scene.createAmbientLight({ intensity: 0.55, color: '#cfe0ff' });
 	scene.createDirectionalLight({
