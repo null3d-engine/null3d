@@ -27,9 +27,20 @@ fn shader_files() -> Vec<(String, String)> {
     files
 }
 
-/// The functions of a file, each from its name to the start of the next one.
+/// The functions of a file, each from its name to the start of the next one. An attribute may stand
+/// before `fn` on its line.
 fn functions(code: &str) -> impl Iterator<Item = &str> {
-    code.split("\nfn ").skip(1)
+    let mut starts: Vec<usize> = code
+        .match_indices("fn ")
+        .filter(|(at, _)| {
+            let before = &code[..*at];
+            let line = &before[before.rfind('\n').map_or(0, |end| end + 1)..];
+            line.is_empty() || (line.starts_with('@') && line.ends_with([' ', ')']))
+        })
+        .map(|(at, _)| at + "fn ".len())
+        .collect();
+    starts.push(code.len());
+    (1..starts.len()).map(move |k| &code[starts[k - 1]..starts[k]])
 }
 
 /// The row that each read of the material table in `body` indexes: the text between the brackets
@@ -127,7 +138,7 @@ fn a_shader_that_asks_for_the_meshs_side_carries_the_mark() {
 
 /// The names that a function of `code` gives to its arguments and its `var`s, each with the
 /// function's name.
-fn names_in_functions(code: &str) -> Vec<(&str, &str)> {
+fn names_in_functions(code: &str) -> Vec<(&str, String)> {
     let word = |c: char| c.is_alphanumeric() || c == '_';
     let mut names = Vec::new();
     for function in functions(code) {
@@ -145,12 +156,13 @@ fn names_in_functions(code: &str) -> Vec<(&str, &str)> {
         let (arguments, body) = rest.split_at(end.expect("the end of the arguments"));
         for before in arguments.split(':').rev().skip(1) {
             let argument = before.trim_end().rsplit(|c| !word(c)).next().unwrap();
-            names.push((name, argument));
+            names.push((name, argument.to_owned()));
         }
-        // A `var` with a space after it is the function's own. A module's holds an address space, as
-        // `var<private>` does, or a resource after its binding.
-        for rest in body.split("\n}").next().unwrap().split("var ").skip(1) {
-            names.push((name, rest.split(|c| !word(c)).next().unwrap()));
+        // Every `var` before the function's end is its own, with or without its address space.
+        let own = body.split("\n}").next().unwrap();
+        for rest in own.replace("var<function>", "var").split("var ").skip(1) {
+            let variable = rest.trim_start().split(|c| !word(c)).next().unwrap();
+            names.push((name, variable.to_owned()));
         }
     }
     names
