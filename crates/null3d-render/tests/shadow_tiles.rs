@@ -7,7 +7,7 @@ mod common;
 
 use std::collections::{HashMap, HashSet};
 
-use common::{BATCH_ROWS, LENS, World, count};
+use common::{BATCH_ROWS, LENS, Rng, World, count};
 use null3d_core::animation::{Channel, Interpolation, Play, SourceTrack, resample};
 use null3d_core::handle::Handle;
 use null3d_core::lights::{LightTable, kind, value};
@@ -179,15 +179,27 @@ impl TintMap {
                 Op::CreateTexture
                     if o[4] == format::RGBA8_UNORM
                         && o[5] & texture_usage::RENDER_ATTACHMENT != 0
-                        && o[8] == view::D2_ARRAY =>
+                        && o[8] == view::D2_ARRAY
+                        // Another view's targets are as wide as its picture, and a stand-in for a
+                        // texture has one texel.
+                        && o[1] == o[2]
+                        && o[1] > 1 =>
                 {
                     self.texture = o[0];
                     self.made += 1;
                     self.full = vec![false; o[3] as usize];
                     self.targets = HashMap::from([(o[0], 0)]);
                 }
-                Op::CreateTextureView if self.made > 0 && o[1] == self.texture => {
+                Op::CreateTextureView if self.texture > 0 && o[1] == self.texture => {
                     self.targets.insert(o[0], o[3] as usize);
+                }
+                // Another texture may take the id of one that is gone.
+                Op::DestroyTexture if o[0] == self.texture => {
+                    self.texture = 0;
+                    self.targets.clear();
+                }
+                Op::DestroyTexture => {
+                    self.targets.remove(&o[0]);
                 }
                 Op::BeginRenderPass => {
                     if let Some(&layer) = self.targets.get(&o[0]) {
@@ -648,6 +660,209 @@ fn check_tints_after_a_break<B: Tiles>(renderer: B) {
     let first = step(&mut world, &mut mock, true);
     tints.follow(&first);
     assert_eq!((tints.made, &tints.full[..]), (1, &[true; 27][..]));
+}
+
+/// How many scenes the random test of the tints draws, and the frames of each. They take a few
+/// seconds. For a longer search, raise the scenes here. Every pipeline is built at once in these
+/// scenes, so late pipelines have tests of their own.
+const TINT_SCENES: u64 = 16;
+const TINT_FRAMES: u32 = 120;
+
+/// Random scenes, whose lights, tiles, hero, camera, canvas, tints and GPU come and go. In each
+/// frame that shows a tint, every cascade holds the last color, and so does every tile that a light
+/// reads, unless some tiles wait for their turn: then each holds a color at least. Without a tint no
+/// pass draws one.
+fn check_tints_of_random_scenes<B: Tiles>(renderer: impl Fn() -> B, name: &str) {
+    for seed in 0..TINT_SCENES {
+        let mut rng = Rng::new(seed * 7919 + 13);
+        let mut world = world(
+            renderer(),
+            TileSettings {
+                tiles: 24,
+                size: 128,
+                point_shadows: true,
+            },
+        );
+        with_far_turns(&mut world, 1 + (seed % 5) as u32);
+        let mut spots: Vec<Handle> = (0..4 + seed % 18)
+            .map(|k| world.add_spot([(k % 7) as f32 - 3.0, 4.0 + (k / 7) as f32 * 0.1, 0.0], 6.0))
+            .collect();
+        let (sun, light) = world.add_sun(3);
+        if seed % 3 == 0 {
+            world.add_view([2.0, 1.0, 15.0]);
+        }
+        // The thickness colors the shadow only within an attenuation distance.
+        set_caster(&mut world, param::ATTENUATION_DISTANCE, &[1.0]);
+        let hero = world.objects[0];
+        let (mut mock, mut tints) = (MockBackend::default(), TintMap::default());
+        // Which color each layer of the map holds, if any.
+        let mut held: Vec<Option<u32>> = Vec::new();
+        let (mut color, mut tint, mut sun_on, mut camera_on) = (1u32, false, true, true);
+        let mut tiles = 24;
+        world.frame = 0;
+        let mut log = Vec::new();
+        for frame in 0..TINT_FRAMES {
+            world.draws = !rng.chance(0.06);
+            if frame > 0 && rng.chance(0.5) {
+                let change = rng.range(0.0, 15.0) as u32;
+                log.push((frame, change));
+                let table = world.light_table.as_mut().unwrap();
+                match change {
+                    0 | 1 => {
+                        let cascades = 1.0 + rng.range(0.0, 3.99).floor();
+                        table
+                            .set_value(light, value::SHADOW_CASCADES, cascades)
+                            .unwrap();
+                    }
+                    2 => {
+                        let size = if rng.chance(0.5) { 512.0 } else { 1024.0 };
+                        table
+                            .set_value(light, value::SHADOW_MAP_SIZE, size)
+                            .unwrap();
+                    }
+                    3 => {
+                        tiles = if rng.chance(0.5) { 24 } else { 8 };
+                        let settings = TileSettings {
+                            tiles,
+                            size: if rng.chance(0.5) { 128 } else { 256 },
+                            point_shadows: true,
+                        };
+                        world.renderer.settings_mut().set_tile_settings(settings);
+                    }
+                    4 if spots.len() < 22 => {
+                        let x = rng.range(-3.0, 3.0);
+                        spots.push(world.add_spot([x, 4.0, 0.0], 6.0));
+                    }
+                    4 => {}
+                    5 => {
+                        let spot = spots[rng.range(0.0, spots.len() as f32 - 0.01) as usize];
+                        casts(&mut world, spot, rng.chance(0.5));
+                    }
+                    6 => {
+                        let who = if rng.chance(0.5) { hero } else { Handle::NONE };
+                        table.set_hero(light, who).unwrap();
+                        table.set_value(light, value::HERO_SIZE, 256.0).unwrap();
+                    }
+                    7 | 8 => {
+                        tint = !tint;
+                        color += 1;
+                        let through = if tint {
+                            [0.8, 0.1, rng.next()]
+                        } else {
+                            [0.0; 3]
+                        };
+                        set_caster(&mut world, param::SHADOW_TRANSMISSION, &through);
+                    }
+                    9 | 10 => {
+                        color += 1;
+                        set_caster(&mut world, param::THICKNESS, &[0.1 + rng.next()]);
+                    }
+                    11 => {
+                        camera_on = !camera_on;
+                        let camera = if camera_on {
+                            world.camera
+                        } else {
+                            Handle::NONE
+                        };
+                        world.renderer.settings_mut().set_camera(camera, LENS);
+                    }
+                    12 => {
+                        sun_on = !sun_on;
+                        casts(&mut world, sun, sun_on);
+                    }
+                    13 => {
+                        let wide = world.canvas.0 == 640;
+                        world.canvas = if wide { (320, 200) } else { (640, 360) };
+                    }
+                    _ => {
+                        world.renderer.reset_gpu();
+                        (mock, tints) = (MockBackend::default(), TintMap::default());
+                    }
+                }
+                if spots.len() > tiles as usize {
+                    // The hero keeps a tile that the lights would need, so it leaves them all.
+                    let table = world.light_table.as_mut().unwrap();
+                    table.set_hero(light, Handle::NONE).unwrap();
+                }
+            }
+            let structure = world.scene.take_structure_changed() || world.frame == 0;
+            let made = tints.made;
+            let commands = step(&mut world, &mut mock, structure);
+            tints.follow(&commands);
+            if tints.made != made {
+                held = vec![None; tints.full.len()];
+            }
+            // The passes of a frame that only loads do not run.
+            for &layer in tints.drawn.iter().filter(|_| world.draws) {
+                held[layer] = Some(color);
+            }
+            let at = || {
+                let last = &log[log.len().saturating_sub(6)..];
+                format!("{name}, scene {seed}, frame {frame}, changes {last:?}")
+            };
+            if !tint {
+                assert!(tints.drawn.is_empty(), "{}: a pass without a tint", at());
+                continue;
+            }
+            let atlas = world.renderer.tiles();
+            let Some(shape) = atlas.shape() else { continue };
+            if !world.draws || !camera_on || tints.made == 0 {
+                continue;
+            }
+            let layers = shape.layers as usize;
+            assert!(held.len() >= layers, "{}: too few layers", at());
+            let (cascades, lamps) = held.split_at(held.len() - layers);
+            assert!(
+                cascades.iter().all(|&held| held == Some(color)),
+                "{}: cascades {cascades:?}",
+                at()
+            );
+            let lights = &world.shadow_lights;
+            let mut read: Vec<usize> = (lights.iter())
+                .map(|l| atlas.tile_of(l.light, lights) as usize)
+                .filter(|&tile| tile > 0)
+                .map(|tile| tile - 1)
+                .collect();
+            if atlas.hero_uniform().params[3] > 0.0 {
+                read.push(layers - 1);
+            }
+            for tile in read {
+                let fits = match atlas.waiting() {
+                    0 => lamps[tile] == Some(color),
+                    _ => lamps[tile].is_some(),
+                };
+                assert!(fits, "{}: tile {tile} of {lamps:?}, not {color}", at());
+            }
+        }
+    }
+}
+
+/// Makes the light object `light` cast shadows, or not.
+fn casts<B: Tiles>(world: &mut World<B>, light: Handle, on: bool) {
+    let on = if on { flags::CAST_SHADOWS } else { 0 };
+    let change = [Command::set_flags(light, flags::CAST_SHADOWS, on)];
+    world.scene.apply_commands(&change, world.frame).unwrap();
+}
+
+#[test]
+fn tints_of_random_scenes_are_whole_on_webgpu() {
+    for direct_draws in [false, true] {
+        let config = RendererConfig {
+            direct_draws,
+            ..RendererConfig::default()
+        };
+        let name = if direct_draws {
+            "direct draws"
+        } else {
+            "webgpu"
+        };
+        check_tints_of_random_scenes(|| GpuDrivenRenderer::new(config), name);
+    }
+}
+
+#[test]
+fn tints_of_random_scenes_are_whole_on_webgl2() {
+    check_tints_of_random_scenes(|| CpuCulledRenderer::new(Default::default()), "webgl2");
 }
 
 #[test]
