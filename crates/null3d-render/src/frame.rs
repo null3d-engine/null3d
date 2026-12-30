@@ -81,7 +81,7 @@ use crate::shadows::{
 };
 use crate::sky_maps::{MapSky, SkyMaps};
 use crate::ssr::{self, Ssr, TraceFrame};
-use crate::still_shadows::{SLACK, StillMaps, StillShadows};
+use crate::still_shadows::{Picks, StillMaps, StillShadows};
 use crate::subsurface::{self, SubsurfaceFrame};
 use crate::switches::{Builds, ObjectBuilds, ObjectShading, Switches};
 use crate::taa::{self, LastView, Taa, TaaFrame};
@@ -4275,8 +4275,12 @@ impl SceneSettings {
         if layers_changed && self.materials.any_displacement() {
             self.heights_moved = true;
         }
-        if layers_changed {
-            self.still_shadows.note_texels();
+        let new_texels = textures.new_texels();
+        if new_texels.any() {
+            let materials = &self.materials;
+            self.still_shadows
+                .note_texels(|id| materials.shaped_by(id, new_texels));
+            self.textures.forget_new_texels();
         }
         if let Some(ids) = self.materials.take_changed() {
             let rows = self.materials.rows(ids.clone());
@@ -4928,9 +4932,8 @@ impl SceneSettings {
     /// or `None` when the light casts no shadows or the camera has nothing to draw from. Call it
     /// once per frame, as it moves the cascades' update schedule on.
     pub fn shadow_frame(&mut self, input: &FrameInput<'_>) -> Option<ShadowFrame> {
-        for id in self.materials.drain_reshaped() {
-            self.still_shadows.note_material(id);
-        }
+        let still = &mut self.still_shadows;
+        self.materials.drain_reshaped(|id| still.note_material(id));
         // A frame that changes the structure may bring the first displaced caster, which only the
         // layout that it builds later will know.
         let displaced = std::mem::take(&mut self.heights_moved)
@@ -4968,6 +4971,7 @@ impl SceneSettings {
         )?);
         let (camera, lens) = self.views[ViewId::CAMERA.index()].camera()?;
         let slot = scene.resolve(camera).ok()?;
+        let view_lens = lens;
         let (fitter, lens) = self
             .shadow_camera
             .and_then(|(camera, lens)| Some((scene.resolve(camera).ok()?, lens)))
@@ -4999,7 +5003,10 @@ impl SceneSettings {
             distance = held;
         }
         let quality = self.lighting.shadow_quality;
-        let keeps_still = quality.keep_still && self.still_shadows.able();
+        let (keeps_still, switched) = self.still_shadows.switch(quality.keep_still);
+        if switched {
+            self.shadow_schedule.reset();
+        }
         let settings = ShadowSettings {
             cascades: shadow.cascades,
             map_size: shadow.map_size,
@@ -5011,8 +5018,19 @@ impl SceneSettings {
             blend: quality.blend,
             angular_size: shadow.angular_size,
             soft_taps: quality.soft_taps,
-            slack: if keeps_still { SLACK } else { 0.0 },
+            kept: 0,
         };
+        let kept = if keeps_still {
+            self.still_shadows.room(
+                settings.cascade_count(),
+                shadow.map_size,
+                self.cascade_depth.texel_bytes(),
+                quality.still_limit,
+            )
+        } else {
+            0
+        };
+        let settings = ShadowSettings { kept, ..settings };
         let [x, y, z, _] = self.lighting.sun_direction;
         let position = scene.cell_position(slot, parity);
         let absolute = position.absolute();
@@ -5075,19 +5093,25 @@ impl SceneSettings {
         let still = if keeps_still {
             let changes = self.still_shadows.changes();
             moving.still_changes(&casters, input.frame, input.snapshot, changes);
+            let picks = Picks {
+                quality: self.level_quality,
+                canvas,
+                scale: input.render_scale,
+                lens: view_lens,
+            };
             let still = self.still_shadows.plan(
                 &mut cascades,
                 absolute,
                 shadow.map_size,
                 drawn,
-                (self.level_quality, canvas),
+                kept,
+                picks,
                 input.structure_changed,
                 rests,
             );
             self.shadow_schedule.take_boxes(&cascades, drawn);
             still
         } else {
-            self.still_shadows.reset();
             StillMaps::default()
         };
         Some(ShadowFrame {

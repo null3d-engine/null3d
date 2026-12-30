@@ -480,6 +480,17 @@ impl ShadowTiles {
         (self.shape.layers > 0).then_some(self.shape)
     }
 
+    /// The bytes that the atlas takes in a frame of the lights `shadows` with `settings`, where the
+    /// sun's hero object asks for `hero` texels on each side, as [`Self::plan`] will shape it.
+    pub(crate) fn bytes_for(
+        &self,
+        shadows: &[LightShadow],
+        settings: TileSettings,
+        hero: Option<u32>,
+    ) -> u64 {
+        atlas_bytes(self.shape_for(shadows, settings, hero))
+    }
+
     /// A tile's view, when the frame planned last draws it.
     pub fn frame(&self, tile: usize) -> Option<&ViewFrame> {
         self.frames.get(tile)?.as_ref()

@@ -2114,6 +2114,10 @@ impl Layout {
                         regions.is_some()
                             || moves_alone(scene, slot as usize)
                             || meshes.mesh(mesh - 1).is_some_and(|m| m.updates > 0)
+                            // The bucket of a level names the level's own mesh.
+                            || meshes
+                                .mesh(scene.meshes()[slot as usize].wrapping_sub(1))
+                                .is_some_and(|m| m.updates > 0)
                             || settings.feature_instances().id_of(slot).is_some()
                             || settings.caster_moves(pipeline, material)
                     }

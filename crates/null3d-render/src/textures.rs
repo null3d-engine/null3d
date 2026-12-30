@@ -98,6 +98,7 @@
 //! browser replaces the GPU, a texture whose image or data is still there uploads again. A texture
 //! whose texels are gone keeps its layer and draws as without a map until it gets new texels.
 
+use null3d_core::bitset::Bitset;
 use null3d_core::error::CoreError;
 use null3d_core::frames::{FIRST_FRAME, frame_after, next_frame};
 use null3d_core::handle::{Handle, SlotAllocator};
@@ -864,6 +865,9 @@ pub struct TextureStore {
     max_anisotropy: u32,
     /// True when a map became ready or stopped drawing since the last check.
     layers_changed: bool,
+    /// The slots of the textures whose texels changed since [`Self::forget_new_texels`]: new ones
+    /// reached the GPU, or the texture stopped drawing until its next ones do.
+    new_texels: Bitset,
     /// True when the newest state of a pass moved to its target's other layers, so maps of the
     /// target read another layer, while every other texture stays as it was.
     pass_layers_changed: bool,
@@ -905,6 +909,7 @@ impl TextureStore {
             apart: false,
             max_anisotropy: DEFAULT_MAX_ANISOTROPY,
             layers_changed: false,
+            new_texels: Bitset::default(),
             pass_layers_changed: false,
             stats: UploadStats::default(),
             placeholder: Handle::NONE,
@@ -1073,6 +1078,11 @@ impl TextureStore {
             }
             array.pass = Some((view, target));
             self.layers_changed |= held.is_some() != target.is_some();
+            for slot in self.handles.live().iter_ones() {
+                if self.textures[slot as usize].array == index as u32 {
+                    self.new_texels.set(slot);
+                }
+            }
             self.forget_groups_of(index as u32);
         }
     }
@@ -1188,6 +1198,7 @@ impl TextureStore {
         if self.textures.len() <= index {
             self.textures.resize(index + 1, slot);
         }
+        self.new_texels.grow(handle.slot() + 1);
         self.textures[index] = slot;
         Ok(handle)
     }
@@ -1640,6 +1651,7 @@ impl TextureStore {
         self.vacate(&from);
         *self.slot_mut(texture)? = slot;
         self.layers_changed = true;
+        self.new_texels.set(texture.slot());
         Ok(true)
     }
 
@@ -1696,6 +1708,7 @@ impl TextureStore {
             }
         }
         self.layers_changed = true;
+        self.new_texels.set(texture.slot());
         self.textures[index] = slot;
         if self.is_live(slot.incoming) {
             self.read_as_array(slot.incoming)?;
@@ -1723,6 +1736,7 @@ impl TextureStore {
                 }
                 if relayer {
                     self.layers_changed = true;
+                    self.new_texels.set(texture.slot());
                 }
                 self.enqueue(texture);
             }
@@ -1984,6 +1998,7 @@ impl TextureStore {
         let queued = matches!(self.textures[index as usize].state, State::Queued { .. });
         self.begin_full_chain(texture, held);
         self.layers_changed = true;
+        self.new_texels.set(index);
         self.enqueue(hidden);
         if queued {
             self.enqueue(texture);
@@ -2015,6 +2030,7 @@ impl TextureStore {
                     self.release_unused(source);
                 }
                 self.layers_changed = true;
+                self.new_texels.set(texture.slot());
             }
             State::Empty => {}
         }
@@ -2344,6 +2360,18 @@ impl TextureStore {
     /// again.
     pub fn take_layers_changed(&mut self) -> bool {
         std::mem::take(&mut self.layers_changed)
+    }
+
+    /// The slots of the textures whose texels changed since the last [`Self::forget_new_texels`]:
+    /// new ones reached the GPU, or the texture stopped drawing until its next ones do. A pass that
+    /// writes a texture is not among them.
+    pub(crate) fn new_texels(&self) -> &Bitset {
+        &self.new_texels
+    }
+
+    /// Forgets which textures got other texels, once every reader knows.
+    pub(crate) fn forget_new_texels(&mut self) {
+        self.new_texels.clear_all();
     }
 
     /// True once after the newest state of a pass moved to its target's other layers, so the maps
@@ -2879,6 +2907,7 @@ impl TextureStore {
                     });
                 }
                 self.layers_changed = true;
+                self.new_texels.set(index);
                 self.textures[index as usize].shown =
                     Some(self.arrays[slot.array as usize].generation);
                 self.textures[index as usize].uploaded_in = frame;

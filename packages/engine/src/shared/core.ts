@@ -1436,8 +1436,10 @@ export interface CoreGlue extends CoreErrors {
 	 * The shadow filter's texels on each side, 3 or 5, the frames between two draws of a far
 	 * shadow cascade, from 1 to 8, whether a far cascade draws out of turn to follow a moving
 	 * caster, the taps of the disc that blends the soft edges of a light with an angular size, or
-	 * 0 for none, whether the cascades keep their still casters in a map of their own, and, as the first call value, the share of each cascade's length over which it
-	 * blends into the next, from 0 to 0.5, from the next frame on.
+	 * 0 for none, and whether the cascades keep their still casters in a map of their own, from the
+	 * next frame on. The call values give the share of each cascade's length over which it blends
+	 * into the next, from 0 to 0.5, and the MiB that the shadow maps may take together before the
+	 * cascades keep no still casters, or `Infinity` for no limit.
 	 */
 	setShadowQuality(
 		filter: number,

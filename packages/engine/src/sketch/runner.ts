@@ -85,6 +85,7 @@ import {
 	type QualitySettingName,
 	type QualitySettings,
 	SKETCH_SETTINGS,
+	STILL_SHADOW_LIMIT_MIB,
 	tierRestoreSettings,
 } from '../quality/presets';
 import { CALIBRATION_LIMIT_MS, checkTargetFps } from '../quality/target';
@@ -1193,6 +1194,8 @@ export class SketchRunner {
 	private followMovers = true;
 	/** The `keepStillShadows` setting, which the governor's shadow steps keep. */
 	private keepStill = false;
+	/** The MiB that shadow maps may take before the cascades keep no still casters. */
+	private stillLimit = Number.POSITIVE_INFINITY;
 	/** The `shadowCascadeBlend` setting, which the governor's shadow steps keep. */
 	private cascadeBlend = 0;
 	/** The samples of soft shadow edges, and the shadow filter, as the settings give them. */
@@ -3960,6 +3963,7 @@ export class SketchRunner {
 		this.applyRenderRange(settings);
 		this.followMovers = settings.followMovingCasters;
 		this.keepStill = settings.keepStillShadows;
+		this.stillLimit = STILL_SHADOW_LIMIT_MIB[preset];
 		this.cascadeBlend = settings.shadowCascadeBlend;
 		this.softShadows = settings.softShadowSamples;
 		this.preloads.setSoftSunUsable(settings.softShadowSamples > 0);
@@ -4167,12 +4171,14 @@ export class SketchRunner {
 	/**
 	 * Gives the core the shadow filter and the far cascades' interval after the governor's steps,
 	 * whether far cascades follow moving casters, the samples of soft edges, which the governor's
-	 * filter step holds at the fewest, whether the cascades keep their still casters, and the blend
-	 * between cascades. Returns the core's result: 0 when it took them.
+	 * filter step holds at the fewest, whether the cascades keep their still casters and within what
+	 * memory, and the blend between cascades. Returns the core's result: 0 when it took them.
 	 */
 	private setShadowQuality(): number {
 		const { governor } = this;
-		this.core.callValues()[0] = this.cascadeBlend;
+		const values = this.core.callValues();
+		values[0] = this.cascadeBlend;
+		values[1] = this.stillLimit;
 		return this.sketch.glue.setShadowQuality(
 			governor.filter,
 			governor.farInterval,

@@ -59,6 +59,7 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::ops::Range;
 
+use null3d_core::bitset::Bitset;
 use null3d_core::handle::Handle;
 use null3d_gpu::drawlist::{sizes, state_flags, template, vertex};
 
@@ -1360,9 +1361,9 @@ pub struct MaterialTable {
     values_changed: Range<u32>,
     /// True when a map changed since its layer was last written.
     maps_changed: bool,
-    /// The ids whose mask or displacement a call changed since the last [`Self::drain_reshaped`],
-    /// in the order of the calls. A material that changes again right away is listed once.
-    reshaped: Vec<u32>,
+    /// The ids whose mask, displacement or custom values a call changed since the last
+    /// [`Self::drain_reshaped`].
+    reshaped: Bitset,
     /// The live materials whose light the subsurface blur spreads.
     scattering: u32,
     /// The live materials that keep their color as the display shows it.
@@ -1422,7 +1423,7 @@ impl MaterialTable {
             changed: 0..0,
             values_changed: 0..0,
             maps_changed: false,
-            reshaped: Vec::new(),
+            reshaped: Bitset::new(capacity),
             scattering: 0,
             unmapped: 0,
         }
@@ -1723,9 +1724,14 @@ impl MaterialTable {
         }
         let start = id as usize * MATERIAL_FLOATS + at;
         let row = self.values.get_mut(start..start + values.len());
-        row.ok_or(MaterialError::Unknown(id))?
-            .copy_from_slice(values);
+        let row = row.ok_or(MaterialError::Unknown(id))?;
+        // A custom material's WGSL may cut or move its casters by any of its values.
+        let reshapes = row != values;
+        row.copy_from_slice(values);
         self.values_changed = marked(&self.values_changed, id);
+        if reshapes {
+            self.note_reshaped(id);
+        }
         Ok(())
     }
 
@@ -2068,11 +2074,9 @@ impl MaterialTable {
         self.note_reshaped(id);
     }
 
-    /// Lists a material whose mask or displacement changed.
+    /// Lists a material whose mask, displacement or custom values changed.
     fn note_reshaped(&mut self, id: u32) {
-        if self.reshaped.last() != Some(&id) {
-            self.reshaped.push(id);
-        }
+        self.reshaped.insert(id);
     }
 
     /// Puts a material's displacement map in its normal map's slot too, to bend the normals by its
@@ -2411,9 +2415,25 @@ impl MaterialTable {
         }
     }
 
-    /// The ids of the materials whose mask or displacement a call changed since the last call, once.
-    pub(crate) fn drain_reshaped(&mut self) -> impl Iterator<Item = u32> + '_ {
-        self.reshaped.drain(..)
+    /// Gives `note` the id of each material whose mask, displacement or custom values a call changed
+    /// since the last call, once.
+    pub(crate) fn drain_reshaped(&mut self, note: impl FnMut(u32)) {
+        self.reshaped.iter_ones().for_each(note);
+        self.reshaped.clear_all();
+    }
+
+    /// True when a map that gives the material's casters their shape is a texture of `textures`, a
+    /// set of texture slots: the map that its mask reads its alpha from, its displacement map, or
+    /// any map of a custom material, whose WGSL may read them all.
+    pub(crate) fn shaped_by(&self, id: u32, textures: &Bitset) -> bool {
+        let Some(shading) = self.shading.get(id as usize) else {
+            return false;
+        };
+        let holds = |map: Handle| !map.is_none() && textures.get(map.slot());
+        let masks = self.features(id) & feature::ALPHA_MASK != 0;
+        holds(self.displacement_map(id))
+            || masks && holds(self.map(id, MapSlot::BaseColor))
+            || matches!(shading, Shading::Custom(_)) && self.maps(id).into_iter().any(holds)
     }
 
     /// The ids whose rows changed since the last call, once, or `None` when none did.
@@ -3749,6 +3769,32 @@ mod tests {
             .unwrap();
         table.update_map_layers(true, |_| Some(5), |_, _| true, |_| Premultiplied::No);
         assert_eq!(row(&table, id)[param::LIGHT_MAP_DIRECTION], NO_MAP);
+    }
+
+    #[test]
+    fn only_the_maps_that_cut_or_move_a_materials_casters_shape_them() {
+        let mut table = MaterialTable::with_capacity(4);
+        let [mask, normal, height] = [1, 2, 3].map(|slot| Handle::new(slot, 0));
+        let mut mapped = |shading, features| {
+            let id = table.create(shading, features, [1.0; 4]).unwrap();
+            table.set_map(id, MapSlot::BaseColor, mask, false).unwrap();
+            table.set_map(id, MapSlot::Normal, normal, false).unwrap();
+            id
+        };
+        let solid = mapped(Shading::StandardMaps, 0);
+        let masked = mapped(Shading::StandardMaps, feature::ALPHA_MASK);
+        let custom = mapped(CustomShading::standard(64), feature::ALPHA_MASK);
+        let raised = mapped(Shading::StandardMaps, 0);
+        table.set_displacement_map(raised, height, true).unwrap();
+        let shaped = |texture: Handle| {
+            let mut textures = Bitset::default();
+            textures.insert(texture.slot());
+            [solid, masked, custom, raised].map(|id| table.shaped_by(id, &textures))
+        };
+        assert_eq!(shaped(mask), [false, true, true, false]);
+        assert_eq!(shaped(normal), [false, false, true, false]);
+        assert_eq!(shaped(height), [false, false, false, true]);
+        assert!(!table.shaped_by(9, &Bitset::new(4)), "no such material");
     }
 
     #[test]

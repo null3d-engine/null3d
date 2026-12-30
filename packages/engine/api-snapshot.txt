@@ -2512,6 +2512,7 @@ export interface QualitySettings {
 	governorLevels: boolean;
 	gpuOcclusion: boolean;
 	heroTileSize: number;
+	keepStillShadows: boolean;
 	lightFit: boolean;
 	lodFade: boolean;
 	lodShadowThreshold: number;

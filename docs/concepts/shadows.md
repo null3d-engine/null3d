@@ -208,13 +208,26 @@ A caster counts as still when nothing moves it by itself:
 - Its mesh takes no new vertices during play.
 - Its material does not sway it or cut it in WGSL of your own, unless the material sets `castsStill`.
 
-A cascade draws its still casters again when its box no longer holds the view, or when the light turns by a quarter of a texel. It also does so when a still caster in its box moves, appears or disappears, and when an object is created or destroyed. While the camera travels, it draws them again at intervals.
+A cascade draws its still casters again when what they cast may have changed:
+
+- Its box no longer holds the view, or is wider than the view now needs, as after a zoom.
+- The light turns by a quarter of a texel.
+- A still caster in its box moves, appears or disappears, or an object is created or destroyed.
+- A row of a still batch takes another color, other values of its own or another draw range.
+- A material that cuts or moves its casters takes another value, or the map that shapes them takes new texels. Other textures, such as a video on a screen, change nothing.
+- The camera travels, at intervals, and once more when it stops, because draw ranges and levels of detail follow its distance.
 
 Each box is a thirty-second part wider than without the kept map. So a camera that flies leaves it less often, and the shadow texels grow by the same small share.
 
 A light that turns in every frame leaves nothing to keep. The cascades then draw all their casters, as without the kept map. So a sun that moves in steps, with rests between them, costs less than one that never rests.
 
-The `keepStillShadows` quality setting turns the kept map on and off, also during play. The map takes as much GPU memory as the shadow map: `quality.set({ keepStillShadows: false })` gives it back. WebGL2 cannot copy depth, so it keeps no such map and draws every caster.
+A cascade's kept map takes as much GPU memory as the cascade's own map. It only saves time, so it takes no more than the other shadow maps leave of the preset's limit. The limit is 72 MiB on Medium and 96 on High. It counts the cascades, their kept maps and the [shadow atlas](#spot-and-point-light-shadows).
+
+The second cascade gets a kept map first and the nearest one last, since most of what moves is near the camera. When a light needs more of the atlas, the kept maps go first, in that frame. A cascade without one draws every caster, and its shadows look the same.
+
+So larger shadow maps can cost their own kept maps. Four cascades of 2,048 texels take 32 MiB and leave room to keep them all. Four of 4,096 take 128 MiB and keep none on High. Spot and point lights with shadows take room from them too.
+
+The `keepStillShadows` quality setting turns the kept maps on and off, also during play: `quality.set({ keepStillShadows: false })` gives their memory back. WebGL2 cannot copy depth, so it keeps no such map and draws every caster.
 
 When frames run long on a phone or a tablet, the [frame-budget governor](quality-presets.md#the-frame-budget-governor) also lowers shadow settings during play.
 
@@ -640,7 +653,7 @@ Each cascade and tile draws its casters at the level of detail that its own texe
 
 A masked caster runs a fragment shader that tests its alpha, where other casters run none. So cut-out foliage costs more GPU time in each shadow pass than solid shapes. Its shader builds load the first time a masked caster draws, and it casts no shadow until they are ready. To load them before the first frame instead, pass `preload: ['cutout']` to `createEngine`.
 
-Each layer of the shadow map takes 2 bytes per texel: 8 MiB at 2,048 texels on each side. That is half of what 32-bit depth takes, and each cascade's pass writes half the bytes. On a phone's GPU, which keeps a pass's depth in its own fast memory and then writes it out, those writes cost bandwidth. Each read of the map fetches half the bytes too. The [kept map of still casters](#kept-maps-of-still-casters) takes the same memory again where it is on.
+Each layer of the shadow map takes 2 bytes per texel: 8 MiB at 2,048 texels on each side. That is half of what 32-bit depth takes, and each cascade's pass writes half the bytes. On a phone's GPU, which keeps a pass's depth in its own fast memory and then writes it out, those writes cost bandwidth. Each read of the map fetches half the bytes too. The [kept map of a cascade's still casters](#kept-maps-of-still-casters) takes the same memory again where the cascade has one.
 
 [Quality presets](quality-presets.md#the-settings-of-each-preset) gives the memory of each preset. Surfaces that receive shadows read the map 4 or 9 times per pixel, as the filter's size says. On WebGL2 they read each texel on its own: 16 or 36 reads. Surfaces in a band between two cascades read both cascades, so twice as many.
 

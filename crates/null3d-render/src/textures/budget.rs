@@ -476,6 +476,7 @@ impl TextureStore {
             k -= 1;
             self.memory.epoch = self.memory.epoch.wrapping_add(1);
             self.layers_changed = true;
+            self.new_texels.set(index);
             swapped = true;
         }
         swapped
@@ -630,6 +631,7 @@ impl TextureStore {
         self.set_dropped(index as usize, slot.dropped + 1);
         self.memory.epoch = self.memory.epoch.wrapping_add(1);
         self.layers_changed = true;
+        self.new_texels.set(index);
         true
     }
 

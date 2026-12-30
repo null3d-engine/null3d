@@ -2317,6 +2317,20 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		samePicture: 'shadows',
 		tolerance: { maxDiffRatio: 0.005 },
 	},
+	// The same scene with the kept maps of still casters, which the lower presets leave off, and with
+	// every second object dynamic: each cascade copies the depth of the still objects and draws the
+	// dynamic ones over it. The shadows must look as they do without the maps, so the test borrows
+	// the shadows test's reference. The kept maps make each cascade's texels a thirty-second part
+	// larger, which moves the shadows' soft edges by a part of a pixel.
+	{
+		name: 'shadows-kept-still',
+		sketch: 'tests/pages/sketches/shadows-sketch.ts?still',
+		hold: 0,
+		size: [SHADOW_IMAGE.width, SHADOW_IMAGE.height],
+		sameOnEveryTier: true,
+		reference: 'shadows',
+		tolerance: { maxDiffRatio: 0.01 },
+	},
 	// The same scene with every object a row of an instance batch, static or dynamic: batch rows cast
 	// and receive shadows as objects do, so they borrow the shadows test's references.
 	...['', 'dynamic'].map(

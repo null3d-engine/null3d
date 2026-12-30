@@ -37,7 +37,7 @@ use null3d_render::graph::RenderScale;
 use null3d_render::light_grid::{ClusterParams, DEFAULT_GRID, GridView, LightGrid, LightLimits};
 use null3d_render::local_exposure::LocalExposure;
 use null3d_render::materials::Shading;
-use null3d_render::materials::feature;
+use null3d_render::materials::{feature, param};
 use null3d_render::motion_blur::MotionBlur;
 use null3d_render::outline::Outline;
 use null3d_render::output::{Antialias, Output, SceneColor, ToneMapping};
@@ -124,6 +124,73 @@ fn recording_frames_with_shadows_allocates_nothing() {
         let allocated = shadow_allocations(webgl2_world(multi_draw));
         assert_eq!(allocated, 0, "WebGL2, multi-draw {multi_draw}");
     }
+}
+
+/// Records warm-up frames of a world whose cascades keep their still casters, then frames that make
+/// the kept layers stale in every way that lists something: still objects and still batch rows that
+/// move, and values of many materials. Returns what those allocated.
+fn still_shadow_allocations() -> u64 {
+    let mut world = World::new();
+    let casts = [0, 1, 2].map(|k| Command::set_flags(world.objects[k], flags::CAST_SHADOWS, !0));
+    world.scene.apply_commands(&casts, world.frame).unwrap();
+    let mesh = world.scene.meshes()[world.objects[0].slot() as usize];
+    let settings = world.renderer.settings_mut();
+    let materials = settings.materials_mut();
+    let first = materials.create(Shading::Lit, feature::ALPHA_MASK, [1.0; 4]);
+    let first = first.unwrap();
+    for _ in 1..60 {
+        materials.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+    }
+    world.cast_sun_shadows(3);
+    let rows = 300;
+    let batch = (world.batches)
+        .create(rows, false, false, mesh, first + 1, 0.9)
+        .unwrap();
+    let still = world.batches.get_mut(batch).unwrap();
+    still.set_active_count(rows).unwrap();
+    still.set_shadows(flags::CAST_SHADOWS);
+    world.record(true);
+    // The rows' first frame counts each of them as new, so the setting starts after it.
+    let settings = world.renderer.settings_mut();
+    settings.set_shadow_quality(ShadowQuality {
+        keep_still: true,
+        far_interval: 2,
+        ..ShadowQuality::default()
+    });
+    record_until(&mut world, 6, false);
+    record_until(&mut world, 8, true);
+    let lit_box = world.objects[0];
+    CountingAllocator::arm();
+    for frame in 9..200 {
+        world.frame = frame;
+        let step = frame as f32 * 0.01;
+        world.scene.set_position(lit_box, [step, 0.0, 0.0]).unwrap();
+        // More rows each time, up to more than a frame tests one by one.
+        let moved = (frame * 2).min(rows);
+        let batch = world.batches.get_mut(batch).unwrap();
+        for row in batch.positions_mut().as_chunks_mut::<3>().0 {
+            row[1] = step;
+        }
+        batch.mark_dirty(0, moved).unwrap();
+        // A material that cuts its casters changes every layer, and then no frame lists the rows.
+        if frame % 2 == 0 {
+            let materials = world.renderer.settings_mut().materials_mut();
+            for id in first..first + 60 {
+                materials
+                    .set(id, param::OPACITY, &[1.0 - step * 0.1])
+                    .unwrap();
+            }
+        }
+        world.record(false);
+    }
+    CountingAllocator::disarm()
+}
+
+#[test]
+fn recording_frames_that_keep_still_casters_allocates_nothing() {
+    let _only = CountingAllocator::exclusive();
+    CountingAllocator::track_this_thread();
+    assert_eq!(still_shadow_allocations(), 0);
 }
 
 /// Records warm-up frames of `world` with two spot lights and a point light that cast shadows into

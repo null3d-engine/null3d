@@ -2223,7 +2223,13 @@ impl GpuDrivenRenderer {
         let parity = input.parity();
         // The direct path records its draws in each pass, with one set of counts for all of them.
         let able = !self.config.direct_draws;
-        self.settings.still_shadows_mut().set_able(able);
+        let sun = self.settings.sun_shadow();
+        let hero = sun.and_then(|sun| sun.hero.map(|_| sun.hero_size));
+        let (tiles, lights) = (self.settings.tile_settings(), input.shadow_lights);
+        let atlas = self.tiles.bytes_for(lights, tiles, hero);
+        let still = self.settings.still_shadows_mut();
+        still.set_able(able);
+        still.set_atlas(atlas);
         let shadow = self.settings.shadow_frame(input);
         let camera = self.settings.view_frame(
             ViewId::CAMERA,
@@ -2259,7 +2265,7 @@ impl GpuDrivenRenderer {
                 .shape()
                 .is_some()
                 .then_some(shadow_tiles::TARGETS),
-            keeps_still: shadow.is_some_and(|shadow| shadow.keeps_still),
+            keeps_still: shadow.is_some_and(|shadow| shadow.settings.kept != 0),
         };
         let shadows = passes.any();
         let wanted = LayoutWanted {
@@ -3352,7 +3358,7 @@ impl GpuDrivenRenderer {
                 .apply(list, view, clusters_recreated || culled_made, binding_bytes)?;
             let (casters, meshes) = (&self.casters, &self.meshes);
             let cascade = self.settings.cascade_depth().targets();
-            let kept = shadow.is_some_and(|shadow| shadow.keeps_still);
+            let kept = shadow.is_some_and(|shadow| shadow.settings.kept != 0);
             let (targets, kinds): (_, &[Bundle]) = if view.tile_index().is_some() {
                 (shadow_tiles::TARGETS, &[Bundle::Tile])
             } else if kept {
@@ -3948,7 +3954,7 @@ impl GpuDrivenRenderer {
             (view.cascade_index()).is_some_and(|cascade| mask & (1 << cascade) != 0)
         };
         let redraws_still = |view: ViewId| in_mask(still.redrawn, view);
-        let keeps_still = shadow.is_some_and(|shadow| shadow.keeps_still);
+        let keeps_still = shadow.is_some_and(|shadow| shadow.settings.kept != 0);
         // A cascade or a tile that does not draw keeps its depth: its render pass is left out.
         let skips = |role: Role| match role {
             Role::Shadow(view) => !drawn(view),

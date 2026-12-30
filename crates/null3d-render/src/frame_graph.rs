@@ -664,8 +664,12 @@ pub(crate) struct ShadowPasses {
     pub(crate) cascades: u32,
     pub(crate) map_size: u32,
     pub(crate) layers: u32,
-    /// True while the cascades keep their still casters in the still map.
+    /// True while the cascades may keep their still casters in the still map. The shadow map then
+    /// takes copies, also while no cascade has a layer, so the map stays when the layers come and go.
     pub(crate) keeps_still: bool,
+    /// The cascades that have a layer in the still map, one bit each, whose layers follow one another
+    /// there.
+    pub(crate) kept: u32,
     /// The cascades that copy their layer of the still map in this frame, one bit each.
     pub(crate) copied: u32,
 }
@@ -678,8 +682,16 @@ impl ShadowPasses {
             map_size: shadow.settings.map_size,
             layers: shadow.layers,
             keeps_still: shadow.keeps_still,
+            kept: shadow.settings.kept,
             copied: shadow.still.copied,
         }
+    }
+
+    /// The layer of the still map that holds cascade `cascade`'s still casters, or `None` for a
+    /// cascade that keeps none.
+    fn still_layer(&self, cascade: u32) -> Option<u32> {
+        let bit = 1 << cascade;
+        (self.kept & bit != 0).then(|| (self.kept & (bit - 1)).count_ones())
     }
 }
 
@@ -2185,7 +2197,8 @@ impl FrameGraph {
             map_size: s.map_size.max(1),
             ..s
         });
-        let shape = |s: Option<ShadowPasses>| s.map(|s| (s.cascades, s.map_size, s.keeps_still));
+        let shape =
+            |s: Option<ShadowPasses>| s.map(|s| (s.cascades, s.map_size, s.keeps_still, s.kept));
         if shape(shadows) != shape(self.shadows) {
             self.declared = false;
         } else if let Some(shadows) = shadows {
@@ -3899,9 +3912,13 @@ impl FrameGraph {
             };
             if self.shadows.is_some_and(|s| s.keeps_still) {
                 self.graph.keep(SHADOW_MAP, map.copy_target(), size);
-                self.graph.keep(SHADOW_STILL, map.copy_source(), size);
             } else {
                 self.graph.keep(SHADOW_MAP, map, size);
+            }
+            let kept = self.shadows.map_or(0, |s| s.kept.count_ones());
+            if kept > 0 {
+                let still = map.layers(kept).copy_source();
+                self.graph.keep(SHADOW_STILL, still, size);
             }
             let (tiles, size) = self.tiles.map_or((1, 1), |t| (t.tiles, t.size));
             let atlas = Target::depth(shadow_tiles::TARGETS.depth_format)
@@ -5542,7 +5559,7 @@ impl FrameGraph {
     }
 
     /// Declares each cascade's culling pass on WebGPU, its pass over the still map where the
-    /// cascades keep one, and its shadow pass, which draws into the cascade's layer of the shadow
+    /// cascade has a layer there, and its shadow pass, which draws into the cascade's layer of the shadow
     /// map. The culling pass serves both.
     fn declare_shadows(&mut self, shadows: ShadowPasses) {
         let size = Size::Fixed {
@@ -5555,17 +5572,19 @@ impl FrameGraph {
                 .size(size)
                 .layers(shadows.layers)
                 .writes_layer(SHADOW_MAP, cascade as u32);
-            let mut still = Pass::new(STILL_CASCADES[cascade], PassKind::Shadow)
-                .size(size)
-                .layers(shadows.layers)
-                .writes_layer(SHADOW_STILL, cascade as u32);
+            let mut still = shadows.still_layer(cascade as u32).map(|layer| {
+                Pass::new(STILL_CASCADES[cascade], PassKind::Shadow)
+                    .size(size)
+                    .layers(shadows.layers)
+                    .writes_layer(SHADOW_STILL, layer)
+            });
             if self.gpu_culling {
                 let culling = Pass::new(SHADOW_CULLING[cascade], PassKind::Compute)
                     .reads(OBJECTS)
                     .creates_buffer(SHADOW_VISIBLE[cascade]);
                 self.add(culling, Role::Cull(view));
                 pass = pass.reads(SHADOW_VISIBLE[cascade]);
-                still = still.reads(SHADOW_VISIBLE[cascade]);
+                still = still.map(|still| still.reads(SHADOW_VISIBLE[cascade]));
             }
             if self.skins() {
                 pass = pass.reads(SKINNED);
@@ -5574,7 +5593,7 @@ impl FrameGraph {
             // the material's surface, so that pass runs first.
             let sampled = self.drawn_views.casters & self.material_views;
             pass = self.reads_views(pass, sampled);
-            if shadows.keeps_still {
+            if let Some(still) = still {
                 let still = self.reads_views(still, sampled);
                 let still = self.add(still, Role::StillShadow(view));
                 self.shadow_passes.push(still);
@@ -8300,9 +8319,12 @@ impl FrameGraph {
             return Ok(());
         };
         let size = shadows.map_size;
+        let Some(layer) = shadows.still_layer(cascade) else {
+            return Ok(());
+        };
         list.push(
             Op::CopyTextureToTexture,
-            &[from, 0, 0, 0, cascade, to, 0, 0, 0, cascade, size, size, 1],
+            &[from, 0, 0, 0, layer, to, 0, 0, 0, cascade, size, size, 1],
         )?;
         Ok(())
     }
@@ -9789,6 +9811,7 @@ mod tests {
             map_size: 8,
             layers: 1,
             keeps_still: false,
+            kept: 0,
             copied: 0,
         }));
         frames.sync(&[View::default()]);
@@ -9874,6 +9897,7 @@ mod tests {
             map_size: 8,
             layers: 1,
             keeps_still: false,
+            kept: 0,
             copied: 0,
         }));
         frames.set_tiles(Some(TilePasses {
@@ -9905,6 +9929,7 @@ mod tests {
             map_size: 8,
             layers: 1,
             keeps_still: false,
+            kept: 0,
             copied: 0,
         }));
         frames.set_tiles(Some(TilePasses {

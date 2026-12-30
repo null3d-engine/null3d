@@ -85,7 +85,7 @@ use null3d_core::levels::LightLens;
 use null3d_core::math::max_axis_scale;
 use null3d_core::scene::{NO_PARENT, SceneStorage, flags};
 use null3d_core::snapshot::{FrameSnapshot, SCENE_TARGET};
-use null3d_core::world::{HIDDEN_RADIUS, WorldArrays};
+use null3d_core::world::{HIDDEN_RADIUS, ROW_VALUE_FLOATS, WorldArrays};
 use null3d_gpu::drawlist::sizes::{SHADOW_SETTINGS_BYTES, SHADOW_UNIFORM_BYTES};
 use null3d_gpu::drawlist::{DrawList, Op, address, buffer_usage, compare, format};
 
@@ -96,7 +96,7 @@ use crate::frame::{
 use crate::frame_data::FrameUniform;
 use crate::materials::SwaySpeed;
 use crate::pipelines::{DrawKey, PassTargets, PipelineCache};
-use crate::still_shadows::{StillChanges, StillMaps};
+use crate::still_shadows::{SLACK, StillChanges, StillMaps};
 use crate::sun_reach::ShortSearches;
 use crate::view::{ViewFrame, ViewId};
 
@@ -156,10 +156,10 @@ pub struct ShadowSettings {
     /// The taps of the disc that blends a soft edge, or 0 for the fixed filter at any angular
     /// size.
     pub soft_taps: u32,
-    /// How much wider than its slice's sphere each cascade's box is, as a share of the sphere's
-    /// radius: 0, or [`SLACK`](crate::still_shadows::SLACK) while the cascades keep their still
-    /// casters, so a box still holds the view after the camera moved a little.
-    pub slack: f32,
+    /// The cascades that keep their still casters, one bit each, the nearest in bit 0. The box of
+    /// each is wider than its slice's sphere by the share [`SLACK`] of the radius, so it still holds
+    /// the view after the camera moved a little.
+    pub kept: u32,
 }
 
 /// The shadow settings that the quality settings give every light: the filter's size, how often
@@ -183,10 +183,13 @@ pub struct ShadowQuality {
     /// The taps of the disc that blends the soft edges of a light with an angular size
     /// ([`ShadowSettings::soft_taps`]).
     pub soft_taps: u32,
-    /// True when each cascade keeps its still casters in a map of its own
-    /// ([`crate::still_shadows`]), on a frame builder that can. The map takes as much memory as the
-    /// shadow map.
+    /// True when the cascades keep their still casters in a map of their own
+    /// ([`crate::still_shadows`]), on a frame builder that can. Each cascade that does takes as much
+    /// memory again as its layer of the shadow map.
     pub keep_still: bool,
+    /// The bytes that the shadow maps may take together before the cascades keep no still casters,
+    /// or 0 for no limit.
+    pub still_limit: u64,
 }
 
 impl Default for ShadowQuality {
@@ -198,6 +201,7 @@ impl Default for ShadowQuality {
             blend: DEFAULT_BLEND,
             soft_taps: 0,
             keep_still: false,
+            still_limit: 0,
         }
     }
 }
@@ -564,7 +568,12 @@ pub fn fit_cascades(
             end
         };
         let ([x, y, along], radius) = slice_sphere(lens, aspect, from, end);
-        let radius = round_radius(radius * scale * (1.0 + settings.slack));
+        let slack = if settings.kept & (1 << k) != 0 {
+            SLACK
+        } else {
+            0.0
+        };
+        let radius = round_radius(radius * scale * (1.0 + slack));
         let margin = (2.0 * radius).max(settings.distance);
         let texel = f64::from(2.0 * radius / map_size);
         let depth_step = f64::from((2.0 * radius + margin) / DEPTH_STEPS);
@@ -1275,10 +1284,15 @@ impl MovingCasters {
             if batch.frame() != number {
                 continue;
             }
+            // A batch holds one copy of its rows' distance ranges, so a marked row may have a new
+            // one. A part reads the ranges of the batch whose rows it draws.
+            let owner = batch.source().and_then(|id| frame.batches.get(id).ok());
+            let ranged = !owner.unwrap_or(batch).row_ranges().is_empty();
             for range in batch.changed_ranges() {
                 for r in range.start..(range.start + range.count).min(known) {
                     let r = r as usize;
-                    if row_moved(worlds, r) && add(worlds, batch.cells(), r) {
+                    let changed = ranged || row_moved(worlds, r) || row_values_differ(worlds, r);
+                    if changed && add(worlds, batch.cells(), r) {
                         return;
                     }
                 }
@@ -1480,6 +1494,14 @@ fn row_moved(worlds: [&WorldArrays; 2], s: usize) -> bool {
     now.sphere(s) != before.sphere(s) || now.matrix(s) != before.matrix(s)
 }
 
+/// True when the color or the values of row `s` differ between two frames' worlds, which hold none
+/// for a batch without row values. A custom material may cut or move its casters by them.
+fn row_values_differ(worlds: [&WorldArrays; 2], s: usize) -> bool {
+    let row = s * ROW_VALUE_FLOATS..(s + 1) * ROW_VALUE_FLOATS;
+    let [now, before] = worlds.map(|world| world.row_values().get(row.clone()));
+    now != before
+}
+
 /// The most that any point in the bounding sphere of row `s` moved between two frames' worlds: the
 /// way of its center, and the turn and the growth about it. A row that passed into another cell
 /// counts as one that jumped.
@@ -1535,8 +1557,8 @@ pub struct ShadowFrame {
     /// The cascades that draw in this frame, one bit each, the nearest in bit 0. The others keep
     /// what their layers hold.
     pub drawn: u32,
-    /// True while the cascades keep their still casters in a map of their own, and what that map
-    /// does in this frame.
+    /// True while the cascades may keep their still casters in a map of their own, and what that map
+    /// does in this frame. [`ShadowSettings::kept`] tells which cascades have a layer in it.
     pub keeps_still: bool,
     pub still: StillMaps,
     /// How the shadow map stores depth.
@@ -1742,6 +1764,14 @@ impl CascadeDepth {
         }
     }
 
+    /// The bytes of one texel.
+    pub const fn texel_bytes(self) -> u32 {
+        match self {
+            CascadeDepth::Unorm16 => 2,
+            CascadeDepth::Float32 => 4,
+        }
+    }
+
     /// The step between two stored depths, in the cascade's depth from 0 to 1, or 0 for floats.
     /// A float stores the depths near receivers finer than the plane's margin needs.
     pub const fn step(self) -> f32 {
@@ -1773,7 +1803,7 @@ pub struct CasterPasses {
     pub cascades: Option<PassTargets>,
     /// The tiles' targets while a point or spot light casts shadows.
     pub tiles: Option<PassTargets>,
-    /// True while the cascades keep their still casters in a map of their own, so the casters'
+    /// True while a cascade keeps its still casters in a map of their own, so the casters'
     /// layout holds the still ones and the moving ones in buckets of their own.
     pub keeps_still: bool,
 }
@@ -1974,7 +2004,7 @@ mod tests {
         intensity: 1.0,
         angular_size: 0.0,
         soft_taps: 0,
-        slack: 0.0,
+        kept: 0,
     };
 
     /// The cascades of a camera at the world's origin.

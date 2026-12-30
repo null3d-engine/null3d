@@ -5219,8 +5219,9 @@ pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
 /// shadow filter, how many frames pass between two draws of a far cascade, whether a far cascade
 /// draws in every frame while a moving caster touches it, the taps of the disc that blends the soft
 /// edges of a light with an angular size, whether the cascades keep their still casters in a map of
-/// their own, and, as the first call value, the share of each cascade's length over which it blends
-/// into the next. The TypeScript API checks them.
+/// their own, and, as call values, the share of each cascade's length over which it blends into the
+/// next, and the MiB that the shadow maps may take together before the cascades keep no still
+/// casters, or infinity for no limit. The TypeScript API checks them.
 #[wasm_bindgen(js_name = setShadowQuality)]
 pub fn set_shadow_quality(
     filter: u32,
@@ -5230,7 +5231,12 @@ pub fn set_shadow_quality(
     keep_still: bool,
 ) -> u32 {
     with_engine(|e| {
-        let [blend] = e.call_values();
+        let [blend, still_mib] = e.call_values();
+        let still_limit = if still_mib.is_finite() {
+            u64::from(still_mib as u32) << 20
+        } else {
+            0
+        };
         let quality = ShadowQuality {
             filter,
             far_interval,
@@ -5238,6 +5244,7 @@ pub fn set_shadow_quality(
             blend,
             soft_taps,
             keep_still,
+            still_limit,
         };
         e.renderer.settings_mut().set_shadow_quality(quality);
         0

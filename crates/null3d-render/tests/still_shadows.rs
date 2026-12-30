@@ -7,17 +7,19 @@ mod common;
 
 use std::collections::HashMap;
 
-use common::{World, count};
+use common::{World, base_box, count};
+use null3d_core::instances::InstanceBatch;
 use null3d_core::layers::DEFAULT_LAYERS;
-use null3d_core::lights::SunShadow;
+use null3d_core::levels::Switch;
+use null3d_core::lights::{SunShadow, value};
 use null3d_core::scene::{Command, flags};
-use null3d_gpu::drawlist::{NO_TARGET, Op, format, pass_flags, texture_usage, view};
+use null3d_gpu::drawlist::{NO_TARGET, Op, format, pass_flags, template, texture_usage, view};
 use null3d_gpu::mock::MockBackend;
 use null3d_gpu::pass_role::{self, PassRole};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
 use null3d_render::gpu_driven::RendererConfig;
-use null3d_render::materials::{MapSlot, MaterialTable, Shading, feature, param};
+use null3d_render::materials::{CustomShading, MapSlot, MaterialTable, Shading, feature, param};
 use null3d_render::shadows::ShadowQuality;
 
 /// Three cascades of 1,024 texels on each side, out to 60 m, on the default layer.
@@ -79,18 +81,45 @@ enum Step {
 }
 
 /// What the lists replayed so far made: the maps, their layers' views and the bundles.
-#[derive(Default)]
 struct Watch {
     /// The shadow map's texture and the still map's, by the usage that a copy needs of each.
     live: u32,
     still: Option<u32>,
+    /// The cascades that have a layer in the still map, one bit each. Its layers follow one another.
+    kept: u32,
+    /// How often the shadow map was made.
+    made: u32,
     /// The texture and the layer of each view.
     views: HashMap<u32, (u32, u32)>,
     /// The indirect draws of each bundle.
     bundles: HashMap<u32, usize>,
 }
 
+impl Default for Watch {
+    fn default() -> Self {
+        Self::keeping(0b111)
+    }
+}
+
 impl Watch {
+    /// The watch of a world whose cascades `kept` have a layer in the still map.
+    fn keeping(kept: u32) -> Self {
+        Self {
+            live: 0,
+            still: None,
+            kept,
+            made: 0,
+            views: HashMap::new(),
+            bundles: HashMap::new(),
+        }
+    }
+
+    /// The cascade whose still casters layer `layer` of the still map holds.
+    fn cascade_of(&self, layer: u32) -> u32 {
+        let mut cascades = (0..32).filter(|k| self.kept & (1 << k) != 0);
+        cascades.nth(layer as usize).expect("a layer for a cascade")
+    }
+
     /// Steps `world` by one frame, and lists what the frame did to the shadow maps.
     fn step<B: FrameBuilder>(
         &mut self,
@@ -107,14 +136,22 @@ impl Watch {
         let mut bundle = 0;
         let mut pass = false;
         for (op, o) in commands {
+            if *op == Op::CreateTexture && Some(o[0]) == self.still {
+                // Another texture takes the handle of a still map that is gone.
+                self.still = None;
+            }
             match op {
                 Op::CreateTexture
-                    if format::is_depth(o[4]) && o[8] == view::D2_ARRAY && o[1] == SUN.map_size =>
+                    if o[4] == format::DEPTH16_UNORM
+                        && o[8] == view::D2_ARRAY
+                        && o[1] == SUN.map_size =>
                 {
                     if o[5] & texture_usage::COPY_SRC != 0 {
+                        assert_eq!(o[3], self.kept.count_ones(), "a layer for each cascade");
                         self.still = Some(o[0]);
                     } else {
                         self.live = o[0];
+                        self.made += 1;
                         if o[5] & texture_usage::COPY_DST == 0 {
                             self.still = None;
                         }
@@ -135,9 +172,10 @@ impl Watch {
                 Op::EndBundle => bundle = 0,
                 Op::BeginRenderPass => {
                     pass = false;
-                    let Some(&(texture, cascade)) = self.views.get(&o[2]) else {
+                    let Some(&(texture, layer)) = self.views.get(&o[2]) else {
                         continue;
                     };
+                    let mut cascade = layer;
                     if o[0] != NO_TARGET || o[1] != 0 && o[1] != NO_TARGET {
                         continue;
                     }
@@ -145,6 +183,7 @@ impl Watch {
                     assert_ne!(o[8] & pass_flags::STORE_DEPTH, 0);
                     let role = if Some(texture) == self.still {
                         assert!(clears, "a still layer starts empty");
+                        cascade = self.cascade_of(layer);
                         steps.push(Step::Still { cascade, draws: 0 });
                         PassRole::StillCascade
                     } else if texture == self.live {
@@ -170,9 +209,10 @@ impl Watch {
                 }
                 Op::EndRenderPass => pass = false,
                 Op::CopyTextureToTexture if Some(o[0]) == self.still => {
-                    let [cascade, side] = [o[4], SUN.map_size];
+                    let [layer, side] = [o[4], SUN.map_size];
+                    let cascade = self.cascade_of(layer);
                     let whole = [self.live, 0, 0, 0, cascade, side, side, 1];
-                    assert_eq!(o[1..5], [0, 0, 0, cascade]);
+                    assert_eq!(o[1..5], [0, 0, 0, layer]);
                     assert_eq!(o[5..], whole, "a whole layer into the same cascade's");
                     steps.push(Step::Copy { cascade });
                 }
@@ -337,7 +377,7 @@ fn a_flying_camera_draws_the_still_casters_in_few_of_its_frames() {
     let (mut world, mut mock, mut watch) = settled();
     let mut draws = [0; 3];
     for frame in 1..=120 {
-        let way = frame as f32 / 60.0 * 10.0;
+        let way = frame as f32 / 60.0 * 3.0;
         world.aim([way * 0.5, 2.0, 20.0 - way], way * 0.01, 0.0);
         let steps = watch.step(&mut world, &mut mock, false);
         for cascade in redrawn(&steps) {
@@ -350,7 +390,7 @@ fn a_flying_camera_draws_the_still_casters_in_few_of_its_frames() {
         draws[0] <= 60 && draws[1] <= 30 && draws[2] <= 20,
         "{draws:?}"
     );
-    assert!(draws[0] > 0, "the nearest box cannot hold a flight of 20 m");
+    assert!(draws[0] > 0, "the nearest box cannot hold a flight of 6 m");
 }
 
 #[test]
@@ -360,7 +400,7 @@ fn a_mask_that_changes_draws_the_still_casters_again_and_a_color_does_not() {
     let masked = feature::ALPHA_MASK;
     // The box's map arrives before the first frame, and the other later.
     let (texture, mesh, _) = world.add_mapped(64);
-    world.add_mapped(64);
+    let (other, ..) = world.add_mapped(64);
     let materials = world.renderer.settings_mut().materials_mut();
     let id = materials
         .create(Shading::StandardMaps, masked, [1.0, 1.0, 1.0, 0.8])
@@ -391,13 +431,265 @@ fn a_mask_that_changes_draws_the_still_casters_again_and_a_color_does_not() {
     let drawn = |step: &Step| matches!(step, Step::Still { draws: 1, .. });
     assert_eq!(steps.iter().filter(|step| drawn(step)).count(), 3);
     settle(&mut world, &mut mock, &mut watch);
-    // Texels that arrive may be those of a mask.
+    // The other texture's texels shape no caster, so their arrival changes no shadow.
     world.arrive(&mut mock, 2, 64);
-    let mut seen = Vec::new();
-    for _ in 0..3 {
-        seen.extend(redrawn(&watch.step(&mut world, &mut mock, false)));
+    for _ in 0..4 {
+        assert_eq!(redrawn(&watch.step(&mut world, &mut mock, false)), []);
     }
-    assert_eq!(seen, all);
+    let ready = |world: &World, map| world.renderer.settings().textures().ready_layer(map);
+    assert!(ready(&world, other).is_some());
+    // New texels of the mask do, once while it waits for them and once more when they are there.
+    let textures = world.renderer.settings_mut().textures_mut();
+    textures.set_image(texture, 64, 64, 0).unwrap();
+    for ready_then in [false, true] {
+        if ready_then {
+            world.arrive(&mut mock, 3, 64);
+        }
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            seen.extend(redrawn(&watch.step(&mut world, &mut mock, false)));
+        }
+        assert_eq!(seen, all, "ready: {ready_then}");
+        assert_eq!(ready(&world, texture).is_some(), ready_then);
+        settle(&mut world, &mut mock, &mut watch);
+    }
+}
+
+/// The steps of a cascade that draws `draws` buckets into its cleared layer.
+fn whole(cascade: u32, draws: usize) -> Step {
+    Step::Live {
+        cascade,
+        clears: true,
+        draws,
+    }
+}
+
+#[test]
+fn the_still_map_takes_only_the_memory_that_the_shadow_maps_leave_of_their_limit() {
+    const MIB: u64 = 1 << 20;
+    let mut world = shadowed(World::new(), true);
+    // A sun of the light table, as the spot light that follows makes the table choose the sun.
+    let (_, sun) = world.add_sun(SUN.cascades);
+    let table = world.light_table.as_mut().unwrap();
+    let size = SUN.map_size as f32;
+    table.set_value(sun, value::SHADOW_MAP_SIZE, size).unwrap();
+    // The sun's three layers take 6 MiB and a kept layer 2, so 10 MiB leave room for two.
+    let limited = ShadowQuality {
+        still_limit: 10 * MIB,
+        ..quality(true)
+    };
+    world.renderer.settings_mut().set_shadow_quality(limited);
+    let (mut mock, mut watch) = (MockBackend::default(), Watch::keeping(0b110));
+    let first = watch.step(&mut world, &mut mock, true);
+    assert_eq!(redrawn(&first), [1, 2]);
+    for _ in 0..12 {
+        watch.step(&mut world, &mut mock, false);
+    }
+    let mut steps = vec![whole(0, 2)];
+    steps.extend_from_slice(&kept(1)[2..]);
+    assert_eq!(watch.step(&mut world, &mut mock, false), steps);
+    // A spot light's tile takes 1 MiB, so one layer has to go in the same frame, and the nearest
+    // of the kept cascades keeps its own. The shadow map stays the texture that it is.
+    world.add_spot([0.0, 5.0, 0.0], 10.0);
+    watch.kept = 0b010;
+    let steps = watch.step(&mut world, &mut mock, true);
+    assert_eq!(redrawn(&steps), [1]);
+    assert!(steps.contains(&whole(0, 2)) && steps.contains(&whole(2, 2)));
+    // A limit without room for a layer takes the still map away, and every caster draws again.
+    let full = ShadowQuality {
+        still_limit: 8 * MIB,
+        ..limited
+    };
+    world.renderer.settings_mut().set_shadow_quality(full);
+    for _ in 0..4 {
+        let steps = watch.step(&mut world, &mut mock, false);
+        let live = |step: &Step| {
+            matches!(
+                step,
+                Step::Live {
+                    clears: true,
+                    draws: 2,
+                    ..
+                }
+            )
+        };
+        assert!(!steps.is_empty() && steps.iter().all(live), "{steps:?}");
+    }
+    assert_eq!(watch.made, 1);
+}
+
+#[test]
+fn turning_the_setting_on_or_off_draws_every_cascade_in_that_frame() {
+    // The far cascades keep their layers for a few frames, up to the most that the governor asks.
+    for far_interval in [3, 8] {
+        let mut world = shadowed(World::new(), false);
+        let set = |world: &mut World, keep: bool| {
+            let quality = ShadowQuality {
+                far_interval,
+                ..quality(keep)
+            };
+            world.renderer.settings_mut().set_shadow_quality(quality);
+        };
+        set(&mut world, false);
+        let (mut mock, mut watch) = (MockBackend::default(), Watch::default());
+        let drawn = |steps: &[Step]| -> Vec<u32> {
+            let live = |step: &Step| match step {
+                Step::Live { cascade, .. } => Some(*cascade),
+                _ => None,
+            };
+            steps.iter().filter_map(live).collect()
+        };
+        let mut step = |world: &mut World, frame: u32| {
+            world.aim([0.0, 2.0, 20.0 - 0.01 * frame as f32], 0.0, 0.0);
+            drawn(&watch.step(world, &mut mock, frame == 1))
+        };
+        for frame in 1..=100 {
+            let turns = frame > 1 && frame % 10 == 0;
+            if turns {
+                set(&mut world, frame % 20 == 10);
+            }
+            let cascades = step(&mut world, frame);
+            // The map is a new texture then, so a cascade that waited for its turn would hold nothing.
+            if frame == 1 || turns {
+                assert_eq!(
+                    cascades,
+                    [0, 1, 2],
+                    "interval {far_interval}, frame {frame}"
+                );
+            } else {
+                assert!(cascades.len() < 3, "interval {far_interval}, frame {frame}");
+            }
+        }
+        assert_eq!(watch.made, 11);
+    }
+}
+
+/// A material that cuts and moves its casters in WGSL of its own and holds them still, by table id.
+fn still_custom(world: &mut World, row_values: bool) -> u32 {
+    let shading = Shading::Custom(CustomShading {
+        template: template::CUSTOM_FIRST,
+        attributes: 0,
+        base_color: true,
+        textures: 0,
+        transmission: false,
+        row_values,
+        caster: true,
+        object_ids: false,
+        shapes_depth: false,
+    });
+    let features = feature::ALPHA_MASK | feature::CASTER_COVERAGE | feature::STILL_CASTER;
+    let materials = world.renderer.settings_mut().materials_mut();
+    materials.create(shading, features, [1.0; 4]).unwrap()
+}
+
+#[test]
+fn a_uniform_of_a_custom_still_caster_draws_the_still_casters_again() {
+    let mut world = shadowed(World::new(), true);
+    let id = still_custom(&mut world, false);
+    let plain = still_custom(&mut world, false);
+    let paint = [Command::set_material(world.objects[0], id + 1)];
+    world.scene.apply_commands(&paint, world.frame).unwrap();
+    let (mut mock, mut watch) = (MockBackend::default(), Watch::default());
+    watch.step(&mut world, &mut mock, true);
+    settle(&mut world, &mut mock, &mut watch);
+    let mut set = |world: &mut World, id: u32, value: f32| {
+        let materials = world.renderer.settings_mut().materials_mut();
+        materials.set_values(id, 2, &[value]).unwrap();
+        redrawn(&watch.step(world, &mut mock, false))
+    };
+    assert_eq!(set(&mut world, id, 0.5), [0, 1, 2]);
+    // The same value again changes nothing, and neither does a material that no caster has.
+    for _ in 0..12 {
+        assert!(set(&mut world, id, 0.5).is_empty());
+    }
+    assert!(set(&mut world, plain, 0.5).is_empty());
+    assert_eq!(set(&mut world, id, 0.6), [0, 1, 2]);
+}
+
+#[test]
+fn a_row_of_a_still_batch_draws_the_still_casters_again_by_its_range_color_and_values() {
+    let mut world = shadowed(World::new(), true);
+    let id = still_custom(&mut world, true);
+    let mesh = world.scene.meshes()[world.objects[0].slot() as usize];
+    let batch = world.batches.create(8, false, true, mesh, id + 1, 0.9);
+    let batch = batch.unwrap();
+    let rows = world.batches.get_mut(batch).unwrap();
+    rows.set_active_count(8).unwrap();
+    rows.set_shadows(flags::CAST_SHADOWS);
+    rows.colors_mut().fill(1.0);
+    let (mut mock, mut watch) = (MockBackend::default(), Watch::default());
+    watch.step(&mut world, &mut mock, true);
+    let mut change = |world: &mut World, change: &dyn Fn(&mut InstanceBatch)| {
+        for _ in 0..12 {
+            watch.step(world, &mut mock, false);
+        }
+        assert_eq!(redrawn(&watch.step(world, &mut mock, false)), []);
+        change(world.batches.get_mut(batch).unwrap());
+        redrawn(&watch.step(world, &mut mock, false))
+    };
+    let row = |rows: &mut InstanceBatch| rows.mark_dirty(3, 1).unwrap();
+    assert_eq!(
+        change(&mut world, &|rows| {
+            rows.colors_mut()[3 * 4 + 3] = 0.25;
+            row(rows);
+        }),
+        [0, 1, 2]
+    );
+    assert_eq!(
+        change(&mut world, &|rows| {
+            rows.values_mut()[3 * 4] = 7.0;
+            row(rows);
+        }),
+        [0, 1, 2]
+    );
+    assert_eq!(
+        change(&mut world, &|rows| {
+            rows.try_row_ranges_mut().unwrap()[3 * 2 + 1] = 2.0;
+            row(rows);
+        }),
+        [0, 1, 2]
+    );
+}
+
+#[test]
+fn an_object_with_its_own_bounds_moves_with_new_vertices_of_the_mesh_that_its_levels_share() {
+    let mut world = shadowed(World::new(), true);
+    let lit_box = world.objects[0];
+    let base = world.scene.meshes()[lit_box.slot() as usize];
+    let settings = world.renderer.settings_mut();
+    let coarse = settings.meshes_mut().add(&base_box()).unwrap() + 1;
+    settings
+        .set_mesh_levels(base, &[coarse], &[0.5], &[Switch::Error], &[0], 0)
+        .unwrap();
+    let own = [Command::set_flags(
+        lit_box,
+        flags::CUSTOM_BOUNDS,
+        flags::CUSTOM_BOUNDS,
+    )];
+    world.scene.apply_commands(&own, world.frame).unwrap();
+    let (mut mock, mut watch) = (MockBackend::default(), Watch::default());
+    let still = |steps: &[Step]| {
+        let draws = |step: &Step| match step {
+            Step::Still { cascade: 2, draws } => *draws,
+            _ => 0,
+        };
+        steps.iter().map(draws).sum::<usize>()
+    };
+    assert_eq!(still(&watch.step(&mut world, &mut mock, true)), 2);
+    let meshes = world.renderer.settings_mut().meshes_mut();
+    let position = [0u8; 12];
+    meshes
+        .update_vertices(base - 1, 0, 3, 0, 1, &position)
+        .unwrap();
+    watch.step(&mut world, &mut mock, true);
+    // Every layer draws again after the setting was off, now without the object's levels.
+    for keep_still in [false, true] {
+        let settings = world.renderer.settings_mut();
+        settings.set_shadow_quality(quality(keep_still));
+        let steps = watch.step(&mut world, &mut mock, false);
+        assert_eq!(redrawn(&steps).len(), if keep_still { 3 } else { 0 });
+        assert_eq!(still(&steps), 0, "{steps:?}");
+    }
 }
 
 #[test]

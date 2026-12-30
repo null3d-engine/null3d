@@ -143,8 +143,9 @@ export const QUALITY_SETTINGS = {
 		values: 'flag',
 	},
 	// Whether each shadow cascade keeps the casters that never move in a map of their own, which it
-	// copies before it draws the others. The map takes as much memory as the shadow map, so phones
-	// and tablets on the two lower presets keep none. WebGL2 cannot copy depth, so the setting does
+	// copies before it draws the others. A cascade's map takes as much memory as its layer of the
+	// shadow map, so phones and tablets on the two lower presets keep none, and the core keeps only
+	// those that `STILL_SHADOW_LIMIT_MIB` has room for. WebGL2 cannot copy depth, so the setting does
 	// nothing there.
 	keepStillShadows: {
 		presets: [false, false, true, true],
@@ -588,10 +589,12 @@ export interface QualitySettings {
 	/**
 	 * True when each shadow cascade keeps the casters that never move in a map of their own. A
 	 * cascade that draws copies that map and draws only the moving casters over it, so a scene of
-	 * many still casters draws its shadows for less GPU time. The map takes as much GPU memory as
-	 * the shadow map. A cascade draws its still casters again when the light turns, when one of
-	 * them changes, and at intervals while the camera moves. It has no effect on WebGL2. High and
-	 * Ultra turn it on. It changes during play.
+	 * many still casters draws its shadows for less GPU time. Each kept map takes as much GPU memory
+	 * as the cascade's own, and a cascade gets one only while all shadow maps together then take no
+	 * more than 16, 72 or 96 MiB on Low, Medium and High. Without one it draws every caster, and the
+	 * shadows look the same. A cascade draws its still casters again when the light turns, when one of them
+	 * changes, and at intervals while the camera moves. It has no effect on WebGL2. High and Ultra
+	 * turn it on. It changes during play.
 	 */
 	keepStillShadows: boolean;
 	/**
@@ -947,6 +950,18 @@ export const START_SETTINGS: readonly QualitySettingName[] = settingsThatChange(
 /** True when `value` names a quality preset. */
 export const isPreset = (value: unknown): value is QualityPreset =>
 	(QUALITY_PRESETS as readonly unknown[]).includes(value);
+
+/**
+ * The MiB of GPU memory that each preset lets the shadow maps take before the cascades give up the
+ * kept maps of their still casters: the sun's cascades, their kept maps, and the atlas of the spot
+ * and point lights. A kept map only saves time, so it is the first to go.
+ */
+export const STILL_SHADOW_LIMIT_MIB: Readonly<Record<QualityPreset, number>> = {
+	low: 16,
+	medium: 72,
+	high: 96,
+	ultra: Number.POSITIVE_INFINITY,
+};
 
 /** A preset's place in the order, from 0 for Low to 3 for Ultra. */
 export function presetIndex(preset: QualityPreset): number {

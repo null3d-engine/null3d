@@ -9,20 +9,30 @@
 //!
 //! A layer draws again when:
 //!
-//! - its box no longer holds the cascade's part of the view;
+//! - its box no longer holds the cascade's part of the view, or is wider than a new one would be, as
+//!   after a zoom or a shorter shadow distance ([`WIDER`]);
 //! - the light turned by enough to move a shadow by a quarter of a texel;
-//! - a still caster in its box moved, came or went, or the scene's structure changed
-//!   ([`StillChanges`]);
-//! - a material that shapes a still caster changed, or the texels of a map did;
+//! - a still caster in its box moved, came or went, or a row of a still batch got other values or
+//!   another distance range, or the scene's structure changed ([`StillChanges`]);
+//! - a material that shapes a still caster changed, or the texels of a map that shapes it did;
+//! - what casters pick their levels of detail by changed ([`Picks`]);
 //! - the camera travelled a share of the cascade's reach ([`TRAVEL`]), because a caster with a
 //!   distance range, or with a level that follows the camera's distance, draws by that distance;
+//! - the camera stopped anywhere else than where the layer drew ([`STANDS`]), for the same reason:
+//!   no later frame would put such a caster right;
 //! - it grew old ([`MOST_FRAMES`]), as a last resort for a change that no rule above names.
 //!
 //! A layer that goes stale as soon as it is drawn costs more than it saves: the light turns, or a
 //! still caster moves in every frame. Its cascade then draws all its casters into the shadow map
 //! for a few draws, as it does without a still map, before it keeps a layer again.
+//!
+//! The still map is an extra: a scene looks the same without it. So it takes only the memory that
+//! the shadow maps leave of their limit, a layer at a time ([`StillRoom`]). A cascade without a
+//! layer draws every caster, in a box that fits its slice.
 
+use crate::camera::Lens;
 use crate::frame::LevelQuality;
+use crate::graph::RenderScale;
 use crate::shadows::{CascadeBox, Cascades, MAX_CASCADES};
 
 /// How much wider than its slice's sphere a box is fitted while still casters are kept, as a share
@@ -34,8 +44,25 @@ pub const SLACK: f32 = 1.0 / 32.0;
 const EDGE_TEXELS: f32 = 8.0;
 
 /// The camera's way from where a layer drew, as a share of the cascade's reach from the camera, past
-/// which the layer draws again: one part in this many.
-const TRAVEL: f32 = 20.0;
+/// which the layer draws again: one part in this many. It is half of the band over which a caster
+/// fades at the end of its distance range.
+const TRAVEL: f32 = 25.0;
+
+/// How many times wider than the box fitted now a kept box may be. Both follow one rule, so the two
+/// differ by the rounding of their radii alone until the lens or the shadow distance changes.
+const WIDER: f32 = 1.01;
+
+/// The frames in one place after which a camera stands. More than the frame or two that a camera
+/// waits between two steps where the display is faster than the page's updates.
+const STANDS: u32 = 4;
+
+/// The order in which the cascades take the layers that the memory has room for. The nearest comes
+/// last: most of what moves or sways draws near the camera, so its still casters save the least.
+const FIRST_KEPT: [usize; MAX_CASCADES] = [1, 2, 3, 0];
+
+/// The frames for which there must be room for more layers before the cascades take them, so a light
+/// that comes and goes does not make the still map again each time.
+const ROOM_FRAMES: u32 = 120;
 
 /// The frames that a layer is kept at most.
 const MOST_FRAMES: u32 = 64;
@@ -62,9 +89,11 @@ pub struct StillChanges {
 }
 
 impl StillChanges {
-    /// Forgets the last frame's changes.
+    /// Forgets the last frame's changes. The first call makes room for the most that a frame lists,
+    /// so no later frame allocates.
     pub(crate) fn clear(&mut self) {
         self.spheres.clear();
+        self.spheres.reserve(MOST_CHANGES);
         self.everywhere = false;
     }
 
@@ -122,41 +151,101 @@ struct StillLayer {
     uses: u32,
 }
 
+/// Which cascades have a layer in the still map, by the memory that the other shadow maps leave.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct StillRoom {
+    /// The cascades that have a layer, one bit each.
+    keeps: u32,
+    /// The cascade count and the map size that they were picked for, or `None` while the setting is
+    /// off.
+    shape: Option<(usize, u32)>,
+    /// The frames in a row that had room for more layers than the still map has.
+    waited: u32,
+}
+
+impl StillRoom {
+    /// Picks the cascades that have a layer in this frame, of `count` cascades whose layers have
+    /// `map_size` texels on each side at `texel_bytes` a texel, beside other shadow maps of `others`
+    /// bytes, where all may take `limit` bytes, or 0 for no limit. The cascades give up layers in the
+    /// frame that has no room for them, and take more once there was room for a while.
+    fn pick(
+        &mut self,
+        count: usize,
+        map_size: u32,
+        texel_bytes: u32,
+        others: u64,
+        limit: u64,
+    ) -> u32 {
+        let layer = (u64::from(map_size) * u64::from(map_size) * u64::from(texel_bytes)).max(1);
+        let room = if limit == 0 {
+            count
+        } else {
+            let left = limit.saturating_sub(others + layer * count as u64);
+            ((left / layer) as usize).min(count)
+        };
+        let wanted: u32 = FIRST_KEPT
+            .into_iter()
+            .filter(|&k| k < count)
+            .take(room)
+            .fold(0, |mask, k| mask | (1 << k));
+        let shape = Some((count, map_size));
+        let more = wanted.count_ones() > self.keeps.count_ones();
+        self.waited = if more { self.waited + 1 } else { 0 };
+        if shape != self.shape || !more || self.waited > ROOM_FRAMES {
+            *self = Self {
+                keeps: wanted,
+                shape,
+                waited: 0,
+            };
+        }
+        self.keeps
+    }
+}
+
 /// The layers of the still map, and which of them each frame draws again.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StillLayers {
     layers: [Option<StillLayer>; MAX_CASCADES],
     /// The draws left for which each cascade keeps no layer.
     rests: [u32; MAX_CASCADES],
-    /// The cascade count and the map size that the layers hold.
-    shape: (usize, u32),
+    /// The cascade count, the map size and the cascades with a layer that the layers hold.
+    shape: (usize, u32, u32),
     /// The layers that the last planned frame draws again.
     redrawn: u32,
+    /// The camera's place in the last planned frame, and the frames since it came there.
+    stood: ([f64; 3], u32),
 }
 
 impl StillLayers {
-    /// Plans the frame's still map for `cascades`, of which the mask `drawn` draw, seen from a
-    /// camera at `position` from the world's origin, with `map_size` texels on each side of a
-    /// layer. `changes` holds the still casters that changed in the frame. `rests` is true while the
-    /// view stands still, when a layer never grows old: a new draw of the same casters would only
-    /// disturb the picture that the view settles on. A cascade that copies its layer takes the
-    /// layer's box in place of its own.
+    /// Plans the frame's still map for `cascades`, of which the mask `drawn` draw and the mask
+    /// `keeps` have a layer, seen from a camera at `position` from the world's origin, with
+    /// `map_size` texels on each side of a layer. `changes` holds the still casters that changed in
+    /// the frame. `rests` is true while the view stands still, when no layer grows old: a new draw of
+    /// the same casters would only disturb the picture that the view settles on. A cascade that
+    /// copies its layer takes the layer's box in place of its own.
+    #[allow(clippy::too_many_arguments)]
     pub fn plan(
         &mut self,
         cascades: &mut Cascades,
         position: [f64; 3],
         map_size: u32,
         drawn: u32,
+        keeps: u32,
         changes: &StillChanges,
         rests: bool,
     ) -> StillMaps {
-        let shape = (cascades.count, map_size);
+        let shape = (cascades.count, map_size, keeps);
         if shape != self.shape {
             *self = Self {
                 shape,
                 ..Self::default()
             };
         }
+        self.stood = match self.stood {
+            (place, frames) if place == position => (place, frames.saturating_add(1)),
+            _ => (position, 0),
+        };
+        let stands = self.stood.1 >= STANDS;
         let texels = map_size.max(1) as f32;
         // The view's units per meter: a cascade's reach is in the view's units.
         let units = cascades
@@ -168,6 +257,9 @@ impl StillLayers {
             .max(f32::MIN_POSITIVE);
         let mut maps = StillMaps::default();
         for (k, cascade) in cascades.cascades[..cascades.count].iter_mut().enumerate() {
+            if keeps & (1 << k) == 0 {
+                continue;
+            }
             if let Some(layer) = &mut self.layers[k] {
                 layer.age = layer.age.saturating_add(1);
             }
@@ -183,12 +275,17 @@ impl StillLayers {
                     .map(|a| (position[a] - layer.camera[a]).powi(2))
                     .sum::<f64>()
                     .sqrt();
+                let here = way == 0.0;
                 let good = cascade.held_within(&layer.bounds, position, EDGE_TEXELS / texels)
+                    && layer.bounds.radius <= WIDER * cascade.bounds.radius
                     && !cascade.bounds.turned_by(&layer.bounds, texels, 0.25)
                     && way * f64::from(TRAVEL) <= f64::from(cascade.end / units)
                     && (rests || layer.age < MOST_FRAMES + APART * k as u32);
                 if !good {
                     self.drop_layer(k);
+                } else if stands && !here {
+                    // This happens once for each stop, so the cascade needs no rest after it.
+                    self.layers[k] = None;
                 }
             }
             match &mut self.layers[k] {
@@ -240,32 +337,73 @@ impl StillLayers {
     }
 }
 
+/// What the casters pick their levels of detail, their distance ranges and their leaf cards by,
+/// apart from the camera's place.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Picks {
+    pub(crate) quality: LevelQuality,
+    pub(crate) canvas: (u32, u32),
+    pub(crate) scale: RenderScale,
+    /// The camera's lens.
+    pub(crate) lens: Lens,
+}
+
 /// The still map's state between frames: its layers, and what may make them stale.
 #[derive(Debug, Default)]
 pub struct StillShadows {
     layers: StillLayers,
+    room: StillRoom,
+    /// The bytes that the atlas of the other lights' shadows takes in this frame.
+    atlas: u64,
     changes: StillChanges,
     /// True while the frame builder can keep still casters.
     able: bool,
+    /// True while the setting is on and the frame builder can follow it.
+    on: bool,
     /// The still casters' materials whose values or maps shape them, by table id, in order.
     shapes: Vec<u32>,
     /// True when a change outside the scene's rows makes every layer stale in the next frame.
     stale: bool,
-    /// The settings and the canvas that the layers' casters picked their levels by.
-    picked_by: Option<(LevelQuality, (u32, u32))>,
+    /// What the layers' casters picked their levels by.
+    picked_by: Option<Picks>,
     /// The last frame that created a pipeline.
     last_new_pipeline: u32,
 }
 
 impl StillShadows {
-    /// True while the frame builder can keep still casters.
-    pub(crate) fn able(&self) -> bool {
-        self.able
+    /// Turns the kept maps on or off as the setting `wanted` says, where the frame builder can keep
+    /// still casters. Returns whether they are on, and whether that is new: the shadow map is then a
+    /// new texture, as only a map that takes copies has the usage for them, and holds nothing yet.
+    pub(crate) fn switch(&mut self, wanted: bool) -> (bool, bool) {
+        let on = wanted && self.able;
+        if !on {
+            self.layers.reset();
+            self.room = StillRoom::default();
+        }
+        (on, std::mem::replace(&mut self.on, on) != on)
     }
 
     /// Says whether the frame builder can keep still casters.
     pub(crate) fn set_able(&mut self, able: bool) {
         self.able = able;
+    }
+
+    /// Says how many bytes the atlas of the other lights' shadows takes in the next planned frame.
+    pub(crate) fn set_atlas(&mut self, bytes: u64) {
+        self.atlas = bytes;
+    }
+
+    /// The cascades that have a layer in this frame, as [`StillRoom::pick`] tells, for shadow maps
+    /// that may take `limit` bytes together.
+    pub(crate) fn room(
+        &mut self,
+        count: usize,
+        map_size: u32,
+        texel_bytes: u32,
+        limit: u64,
+    ) -> u32 {
+        self.room
+            .pick(count, map_size, texel_bytes, self.atlas, limit)
     }
 
     /// Takes the materials that shape still casters, by table id, from a new layout of the casters.
@@ -284,9 +422,10 @@ impl StillShadows {
         self.stale |= self.shapes.binary_search(&id).is_ok();
     }
 
-    /// Notes that a texture got its texels, or lost them.
-    pub(crate) fn note_texels(&mut self) {
-        self.stale |= !self.shapes.is_empty();
+    /// Notes that textures got their texels, or lost them, where `shaped` tells for the table id of
+    /// a material whether one of them shapes its casters.
+    pub(crate) fn note_texels(&mut self, shaped: impl Fn(u32) -> bool) {
+        self.stale = self.stale || self.shapes.iter().any(|&id| shaped(id));
     }
 
     /// Notes that something moved or cut the shape of casters whose rows stay as they were, as a new
@@ -302,8 +441,8 @@ impl StillShadows {
     }
 
     /// Plans the frame's still map as [`StillLayers::plan`] tells, once [`Self::changes`] holds the
-    /// frame's changed casters. `picks` are the settings and the canvas that casters pick their
-    /// levels by, and `changed` is true for a frame that changed the scene's structure.
+    /// frame's changed casters. `picks` is what casters pick their levels by, and `changed` is true
+    /// for a frame that changed the scene's structure.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn plan(
         &mut self,
@@ -311,7 +450,8 @@ impl StillShadows {
         position: [f64; 3],
         map_size: u32,
         drawn: u32,
-        picks: (LevelQuality, (u32, u32)),
+        keeps: u32,
+        picks: Picks,
         changed: bool,
         rests: bool,
     ) -> StillMaps {
@@ -319,8 +459,9 @@ impl StillShadows {
         if std::mem::take(&mut self.stale) || changed || repicked {
             self.changes.add_everywhere();
         }
+        let changes = &self.changes;
         self.layers
-            .plan(cascades, position, map_size, drawn, &self.changes, rests)
+            .plan(cascades, position, map_size, drawn, keeps, changes, rests)
     }
 
     /// Ends the frame `frame`, which the thread that draws replays later: where a pipeline may still
@@ -363,6 +504,9 @@ mod tests {
 
     const MAP: u32 = 4096;
 
+    /// Every one of the three cascades.
+    const ALL: u32 = 0b111;
+
     const SETTINGS: ShadowSettings = ShadowSettings {
         cascades: 3,
         map_size: MAP,
@@ -374,7 +518,7 @@ mod tests {
         intensity: 1.0,
         angular_size: 0.0,
         soft_taps: 0,
-        slack: SLACK,
+        kept: ALL,
     };
 
     const LENS: Lens = Lens::Perspective(Perspective {
@@ -383,6 +527,20 @@ mod tests {
         far: 1000.0,
         shift: [0.0; 2],
     });
+
+    const PICKS: Picks = Picks {
+        quality: LevelQuality {
+            threshold: 1.0,
+            shadow_threshold: 1.0,
+            card_pixels: 0.0,
+            card_ratio: 1.0,
+            distance_bands: true,
+            governed: false,
+        },
+        canvas: (800, 600),
+        scale: RenderScale::FULL,
+        lens: LENS,
+    };
 
     /// A camera that looks along -z.
     const AHEAD: Affine = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
@@ -393,27 +551,27 @@ mod tests {
         [0.6 * c, -0.8, 0.6 * s]
     }
 
-    fn fit(position: [f64; 3], turn: f32, slack: f32) -> Cascades {
-        let settings = ShadowSettings { slack, ..SETTINGS };
+    fn fit(position: [f64; 3], turn: f32, kept: u32) -> Cascades {
+        let settings = ShadowSettings { kept, ..SETTINGS };
         fit_cascades(&AHEAD, position, &LENS, 1.6, sun(turn), &settings)
     }
 
     /// The frame's still map, with every cascade drawing.
     fn plan(layers: &mut StillLayers, position: [f64; 3], changes: &StillChanges) -> StillMaps {
-        let mut cascades = fit(position, 0.0, SLACK);
-        layers.plan(&mut cascades, position, MAP, 0b111, changes, false)
+        let mut cascades = fit(position, 0.0, ALL);
+        layers.plan(&mut cascades, position, MAP, ALL, ALL, changes, false)
     }
 
     /// The still draws of each cascade over `frames` frames of a flight at `speed` meters a second
-    /// ahead, at 60 frames a second, with boxes `slack` wider than their slices.
-    fn flight(speed: f64, slack: f32, frames: u32) -> [u32; 3] {
+    /// ahead, at 60 frames a second, with the wider boxes of kept maps for the cascades of `kept`.
+    fn flight(speed: f64, kept: u32, frames: u32) -> [u32; 3] {
         let mut layers = StillLayers::default();
         let none = StillChanges::default();
         let mut redraws = [0; 3];
         for frame in 0..frames {
             let position = [0.0, 20.0, -speed * f64::from(frame) / 60.0];
-            let mut cascades = fit(position, 0.0, slack);
-            let maps = layers.plan(&mut cascades, position, MAP, 0b111, &none, false);
+            let mut cascades = fit(position, 0.0, kept);
+            let maps = layers.plan(&mut cascades, position, MAP, ALL, ALL, &none, false);
             // A cascade that rests draws its still casters too.
             for (k, count) in redraws.iter_mut().enumerate() {
                 *count += ((maps.redrawn >> k) & 1) + ((!maps.copied >> k) & 1);
@@ -424,13 +582,13 @@ mod tests {
 
     #[test]
     fn a_kept_layer_serves_many_frames_of_a_flight_and_a_tight_box_serves_none() {
-        let kept = flight(20.0, SLACK, 240);
+        let kept = flight(20.0, ALL, 240);
         // The nearest slice is a few meters across, so its box holds the view for the fewest frames.
         assert!(kept[0] <= 60, "{kept:?}");
         assert!(kept[1] <= 24 && kept[2] <= 12, "{kept:?}");
         // The farthest slice's sphere is as wide as the end of the view, so a box with no slack
         // leaves the view no way to move, and the cascade draws every caster in each frame.
-        let tight = flight(20.0, 0.0, 240);
+        let tight = flight(20.0, 0, 240);
         assert!(tight[2] == 240, "{tight:?}");
     }
 
@@ -448,16 +606,16 @@ mod tests {
         );
         let held = layers.layers[1].unwrap().bounds;
         let near = [100.1, 20.0, -0.1];
-        let mut cascades = fit(near, 0.0, SLACK);
+        let mut cascades = fit(near, 0.0, ALL);
         let own = cascades.cascades[1].view_proj;
-        let maps = layers.plan(&mut cascades, near, MAP, 0b010, &none, false);
+        let maps = layers.plan(&mut cascades, near, MAP, 0b010, ALL, &none, false);
         assert_eq!((maps.redrawn, maps.copied), (0, 0b010));
         // The copied depth and the casters over it take one box, seen from where the camera is now.
         assert_eq!(cascades.cascades[1].bounds, held);
-        let mut placed = fit(near, 0.0, SLACK).cascades[1];
+        let mut placed = fit(near, 0.0, ALL).cascades[1];
         placed.place(&held, near, MAP as f32);
         assert_eq!(cascades.cascades[1].view_proj, placed.view_proj);
-        assert!(own != placed.view_proj || held == fit(near, 0.0, SLACK).cascades[1].bounds);
+        assert!(own != placed.view_proj || held == fit(near, 0.0, ALL).cascades[1].bounds);
         // A camera that jumped sees none of the box, whose layer served enough draws to pay.
         for _ in 0..LEAST_USES {
             plan(&mut layers, start, &none);
@@ -476,9 +634,9 @@ mod tests {
             for _ in 0..3 {
                 plan(&mut layers, at, &none);
             }
-            let mut cascades = fit(at, turn, SLACK);
+            let mut cascades = fit(at, turn, ALL);
             layers
-                .plan(&mut cascades, at, MAP, 0b111, &none, false)
+                .plan(&mut cascades, at, MAP, ALL, ALL, &none, false)
                 .redrawn
         };
         // A turn of t radians about the world's up moves the light's direction by 0.6 t, and a
@@ -537,8 +695,8 @@ mod tests {
             let mut layers = StillLayers::default();
             let mut redraws = Vec::new();
             for frame in 0..MOST_FRAMES + 3 * APART {
-                let mut cascades = fit(at, 0.0, SLACK);
-                let maps = layers.plan(&mut cascades, at, MAP, 0b111, &none, rests);
+                let mut cascades = fit(at, 0.0, ALL);
+                let maps = layers.plan(&mut cascades, at, MAP, ALL, ALL, &none, rests);
                 if frame > 0 && maps.redrawn != 0 {
                     redraws.push((frame, maps.redrawn));
                 }
@@ -555,10 +713,9 @@ mod tests {
         let at = [0.0, 20.0, 0.0];
         let mut still = StillShadows::default();
         let step = |still: &mut StillShadows, frame: u32, created: bool, built: u32| {
-            let mut cascades = fit(at, 0.0, SLACK);
+            let mut cascades = fit(at, 0.0, ALL);
             still.changes().clear();
-            let picks = (LevelQuality::default(), (800, 600));
-            let maps = still.plan(&mut cascades, at, MAP, 0b111, picks, false, false);
+            let maps = still.plan(&mut cascades, at, MAP, ALL, ALL, PICKS, false, false);
             still.finish(frame, created, built);
             maps.redrawn
         };
@@ -572,33 +729,67 @@ mod tests {
     fn only_what_shapes_a_still_caster_makes_the_layers_stale() {
         let at = [0.0, 20.0, 0.0];
         let mut still = StillShadows::default();
-        let picks = (LevelQuality::default(), (800, 600));
-        let step = |still: &mut StillShadows, picks, changed: bool| {
-            let mut cascades = fit(at, 0.0, SLACK);
+        let picks = PICKS;
+        let step = |still: &mut StillShadows, picks: Picks, changed: bool| {
+            let mut cascades = fit(at, 0.0, ALL);
             still.changes().clear();
-            let maps = still.plan(&mut cascades, at, MAP, 0b111, picks, changed, false);
+            let maps = still.plan(&mut cascades, at, MAP, ALL, ALL, picks, changed, false);
             maps.redrawn
         };
         still.set_shapes([7, 3, 7].into_iter());
         // Each change comes after enough copies for its layers to have paid.
-        let mut after = |change: &dyn Fn(&mut StillShadows), picks, changed| {
-            still.reset();
-            for _ in 0..4 {
+        let after =
+            |still: &mut StillShadows, change: &dyn Fn(&mut StillShadows), picks, changed| {
+                still.reset();
+                for _ in 0..4 {
+                    step(still, picks, false);
+                }
+                change(still);
+                step(still, picks, changed)
+            };
+        assert_eq!(after(&mut still, &|_| {}, picks, false), 0);
+        assert_eq!(after(&mut still, &|_| {}, picks, true), 0b111);
+        assert_eq!(after(&mut still, &|s| s.note_material(4), picks, false), 0);
+        assert_eq!(
+            after(&mut still, &|s| s.note_material(3), picks, false),
+            0b111
+        );
+        assert_eq!(
+            after(&mut still, &|s| s.note_texels(|id| id == 7), picks, false),
+            0b111
+        );
+        // Texels that shape no still caster, as those of a color or a video, change no shadow.
+        assert_eq!(
+            after(&mut still, &|s| s.note_texels(|id| id == 4), picks, false),
+            0
+        );
+        // Another canvas, render scale or lens picks other levels of detail.
+        let zoomed = Lens::Perspective(Perspective {
+            fov_degrees: 20.0,
+            near: 0.3,
+            far: 1000.0,
+            shift: [0.0; 2],
+        });
+        for other in [
+            Picks {
+                scale: RenderScale::from_thousandths(500),
+                ..picks
+            },
+            Picks {
+                lens: zoomed,
+                ..picks
+            },
+        ] {
+            assert_eq!(after(&mut still, &|_| {}, other, false), 0);
+            assert_eq!(step(&mut still, picks, false), 0b111);
+            for _ in 0..3 {
                 step(&mut still, picks, false);
             }
-            change(&mut still);
-            step(&mut still, picks, changed)
-        };
-        assert_eq!(after(&|_| {}, picks, false), 0);
-        assert_eq!(after(&|_| {}, picks, true), 0b111);
-        assert_eq!(after(&|s| s.note_material(4), picks, false), 0);
-        assert_eq!(after(&|s| s.note_material(3), picks, false), 0b111);
-        assert_eq!(after(&|s| s.note_texels(), picks, false), 0b111);
-        // Another canvas picks other levels of detail.
-        for _ in 0..3 {
-            step(&mut still, picks, false);
         }
-        let wider = (picks.0, (1600, 600));
+        let wider = Picks {
+            canvas: (1600, 600),
+            ..picks
+        };
         assert_eq!(step(&mut still, wider, false), 0b111);
         assert_eq!(step(&mut still, wider, false), 0);
         for _ in 0..LEAST_USES {
@@ -617,8 +808,205 @@ mod tests {
         // the casters that says so draws them all once.
         still.set_shapes(std::iter::empty());
         assert_eq!(step(&mut still, wider, false), 0b111);
-        still.note_texels();
+        still.note_texels(|_| true);
         assert_eq!(step(&mut still, wider, false), 0);
+    }
+
+    /// The place `way` meters from `from` toward the light, where a cascade's box still holds the
+    /// view: it reaches far toward the light.
+    fn toward_light(from: [f64; 3], way: f64) -> [f64; 3] {
+        let [x, y, z] = sun(0.0).map(f64::from);
+        [from[0] - x * way, from[1] - y * way, from[2] - z * way]
+    }
+
+    #[test]
+    fn a_layer_draws_again_once_the_camera_travelled_a_share_of_the_cascade_s_reach_in_meters() {
+        let none = StillChanges::default();
+        let start = [0.0, 20.0, 0.0];
+        // A camera under a scaled parent has other units along its view, and its layers draw again
+        // after the same way in meters.
+        for scale in [1.0, 4.0] {
+            let camera: Affine = AHEAD.map(|v| v * scale);
+            for k in 1..3 {
+                let fit_at = |at| fit_cascades(&camera, at, &LENS, 1.6, sun(0.0), &SETTINGS);
+                let end = f64::from(fit_at(start).cascades[k].end * scale);
+                // The camera moves in every frame, by a small part of the way that a layer serves.
+                let limit = end / f64::from(TRAVEL);
+                let mut layers = StillLayers::default();
+                let redrawn = (0..60).find(|&step| {
+                    let at = toward_light(start, limit * (f64::from(step) + 0.5) / 19.5);
+                    let bit = 1 << k;
+                    let maps = layers.plan(&mut fit_at(at), at, MAP, bit, bit, &none, false);
+                    step > 0 && maps.redrawn != 0
+                });
+                // Twenty steps from the frame that drew it are a little more than the limit.
+                assert_eq!(redrawn, Some(20), "cascade {k} of {end} m, scale {scale}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_camera_that_stops_draws_each_layer_once_more_from_where_it_stands() {
+        for rests in [false, true] {
+            let none = StillChanges::default();
+            let mut layers = StillLayers::default();
+            let step = |layers: &mut StillLayers, at: [f64; 3], rests: bool| {
+                let mut cascades = fit(at, 0.0, ALL);
+                layers
+                    .plan(&mut cascades, at, MAP, ALL, ALL, &none, rests)
+                    .redrawn
+            };
+            let start = [0.0, 20.0, 0.0];
+            step(&mut layers, start, false);
+            // A step too short for any other rule, and a camera that pauses between two steps.
+            let near = [0.0, 20.02, 0.0];
+            assert_eq!(step(&mut layers, near, false), 0);
+            assert_eq!(step(&mut layers, near, false), 0);
+            let at = [0.0, 20.04, 0.0];
+            let redrawn: Vec<u32> = (0..60).map(|_| step(&mut layers, at, rests)).collect();
+            let mut once = [0; 60];
+            once[STANDS as usize] = 0b111;
+            assert_eq!(redrawn, once);
+            // The view that rests keeps them for good.
+            if rests {
+                assert!((0..2000).all(|_| step(&mut layers, at, true) == 0));
+            }
+        }
+    }
+
+    #[test]
+    fn a_box_that_is_wider_than_a_new_one_would_be_draws_again() {
+        let none = StillChanges::default();
+        let at = [0.0, 20.0, 0.0];
+        let zoomed = |fov_degrees: f32| {
+            Lens::Perspective(Perspective {
+                fov_degrees,
+                near: 0.3,
+                far: 1000.0,
+                shift: [0.0; 2],
+            })
+        };
+        let redrawn = |lens: Lens, distance: f32| {
+            let mut layers = StillLayers::default();
+            for _ in 0..3 {
+                plan(&mut layers, at, &none);
+            }
+            let settings = ShadowSettings {
+                distance,
+                ..SETTINGS
+            };
+            let mut cascades = fit_cascades(&AHEAD, at, &lens, 1.6, sun(0.0), &settings);
+            let fitted = cascades;
+            let maps = layers.plan(&mut cascades, at, MAP, ALL, ALL, &none, true);
+            // Every cascade then has the texels that it would have without a kept map.
+            for (held, new) in cascades.cascades.iter().zip(&fitted.cascades) {
+                assert!(held.texel <= WIDER * new.texel, "{held:?} {new:?}");
+            }
+            maps.redrawn
+        };
+        assert_eq!(redrawn(LENS, 300.0), 0);
+        assert_eq!(redrawn(zoomed(12.0), 300.0), 0b111);
+        assert_eq!(redrawn(zoomed(45.0), 300.0), 0b111);
+        assert_eq!(redrawn(LENS, 60.0), 0b111);
+    }
+
+    #[test]
+    fn a_change_counts_in_the_frames_whose_cascade_does_not_draw() {
+        let mut layers = StillLayers::default();
+        let at = [0.0, 20.0, 0.0];
+        let mut changes = StillChanges::default();
+        for _ in 0..3 {
+            plan(&mut layers, at, &changes);
+        }
+        // The caster moves in a frame that draws the nearest cascade alone.
+        changes.add([0.0, 0.0, -220.0], 1.0);
+        let mut cascades = fit(at, 0.0, ALL);
+        let maps = layers.plan(&mut cascades, at, MAP, 0b001, ALL, &changes, false);
+        assert_eq!(maps.redrawn, 0);
+        changes.clear();
+        assert_eq!(plan(&mut layers, at, &changes).redrawn, 0b100);
+    }
+
+    #[test]
+    fn a_changed_caster_counts_by_its_whole_sphere() {
+        let at = [0.0, 20.0, 0.0];
+        let redrawn = |radius: f32| {
+            let mut layers = StillLayers::default();
+            let mut changes = StillChanges::default();
+            for _ in 0..3 {
+                plan(&mut layers, at, &changes);
+            }
+            // The caster's center stands 40 m past the side of the farthest box, the side that the
+            // nearer boxes are not at.
+            let bounds = layers.layers[2].unwrap().bounds;
+            let nearest = layers.layers[0].unwrap().bounds.center[0];
+            let away = (bounds.center[0] - nearest).signum();
+            let along = bounds.center[0] + away * (f64::from(bounds.radius) + 40.0);
+            let center = std::array::from_fn(|a| {
+                let axis = |k: usize| f64::from(bounds.axes[k][a]);
+                along * axis(0) + bounds.center[1] * axis(1) + bounds.center[2] * axis(2)
+            });
+            changes.add(center, radius);
+            plan(&mut layers, at, &changes).redrawn
+        };
+        assert_eq!(redrawn(30.0), 0);
+        assert_eq!(redrawn(50.0), 0b100);
+    }
+
+    #[test]
+    fn another_map_size_or_another_set_of_layers_draws_every_layer_again() {
+        let none = StillChanges::default();
+        let at = [0.0, 20.0, 0.0];
+        let redrawn = |map: u32, keeps: u32| {
+            let mut layers = StillLayers::default();
+            for _ in 0..3 {
+                plan(&mut layers, at, &none);
+            }
+            let mut cascades = fit(at, 0.0, ALL);
+            let maps = layers.plan(&mut cascades, at, map, ALL, keeps, &none, false);
+            assert_eq!(maps.copied, keeps, "a cascade without a layer copies none");
+            maps.redrawn
+        };
+        assert_eq!(redrawn(MAP, ALL), 0);
+        assert_eq!(redrawn(MAP / 2, ALL), 0b111);
+        assert_eq!(redrawn(MAP, 0b110), 0b110);
+    }
+
+    #[test]
+    fn the_still_map_takes_the_memory_that_the_shadow_maps_leave_and_gives_it_up_first() {
+        const MIB: u64 = 1 << 20;
+        let pick = |count, side, atlas: u64, limit: u64| {
+            StillRoom::default().pick(count, side, 2, atlas * MIB, limit * MIB)
+        };
+        // Two cascades of 2,048 texels take 16 MiB, three 24 and four 32. A layer takes 8.
+        assert_eq!(pick(2, 2048, 0, 96), 0b11);
+        assert_eq!(pick(3, 2048, 0, 96), 0b111);
+        assert_eq!(pick(3, 2048, 64, 96), 0b010);
+        assert_eq!(pick(4, 2048, 16, 96), 0b1111);
+        assert_eq!(pick(4, 2048, 40, 96), 0b1110);
+        assert_eq!(pick(4, 2048, 64, 96), 0);
+        // Four of 4,096 take 128 MiB alone, and no limit keeps every layer.
+        assert_eq!(pick(4, 4096, 0, 96), 0);
+        assert_eq!(pick(4, 4096, 64, 0), 0b1111);
+        // Exactly the limit is within it.
+        assert_eq!(pick(1, 2048, 0, 16), 0b1);
+        assert_eq!(pick(1, 2048, 0, 15), 0);
+        // Lights that come take the memory in the same frame. It comes back after a while without
+        // them, and one frame with them starts that while again.
+        let mut room = StillRoom::default();
+        let mut step = |atlas: u64| room.pick(3, 2048, 2, atlas * MIB, 96 * MIB);
+        assert_eq!(step(0), 0b111);
+        assert_eq!(step(64), 0b010);
+        for _ in 0..ROOM_FRAMES {
+            assert_eq!(step(0), 0b010);
+        }
+        assert_eq!(step(64), 0b010);
+        for _ in 0..ROOM_FRAMES {
+            assert_eq!(step(0), 0b010);
+        }
+        assert_eq!(step(0), 0b111);
+        // Another shape is another map in any case.
+        assert_eq!(room.pick(3, 1024, 2, 64 * MIB, 96 * MIB), 0b111);
     }
 
     #[test]

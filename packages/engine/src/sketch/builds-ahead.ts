@@ -13,6 +13,7 @@ import {
 	QUALITY_PRESETS,
 	type QualityPreset,
 	type QualitySettings,
+	STILL_SHADOW_LIMIT_MIB,
 } from '../quality/presets';
 import { frameReached, nextFrame, Slot } from '../shared/control';
 import type { CoreGlue } from '../shared/core';
@@ -435,7 +436,9 @@ export class BuildsAhead {
 	private apply(settings: QualitySettings, preset: QualityPreset): void {
 		const { host } = this;
 		const { glue } = host;
-		host.prepare(settings, preset)[0] = settings.shadowCascadeBlend;
+		const values = host.prepare(settings, preset);
+		values[0] = settings.shadowCascadeBlend;
+		values[1] = STILL_SHADOW_LIMIT_MIB[preset];
 		const screenLight = host.screenLight();
 		if (
 			glue.setDepthPrepass(settings.depthPrepass) !== 0 ||

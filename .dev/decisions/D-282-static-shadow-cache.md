@@ -232,8 +232,33 @@ the look matters.
   camera that moves leaves the box in the next frame, and the layer never pays. The texels grow by
   the same share.
 - A still caster's level of detail follows the cascade's texels, as above. Its distance bands and its
-  fade range follow the camera. So a layer also goes stale once the camera has travelled a twentieth
-  of the cascade's reach, and after about 64 frames. A view at rest ages no layer.
+  fade range follow the camera. So a layer also goes stale once the camera has travelled a
+  twenty-fifth of the cascade's reach. That is half of the band over which such a caster fades. It
+  goes stale after about 64 frames too.
+- A camera that stops away from where a layer drew makes it draw once more, since no later frame would
+  put such a caster right. A view at rest ages no layer.
+- A layer whose box is wider than a new one would be goes stale, as after a zoom or a shorter shadow
+  distance. So does every layer when the lens, the canvas or the render scale changes.
+- A still batch row counts as changed by its draw range, its color and its values too. A material
+  counts by any value that cuts or moves its casters. Each value of a custom material may do so.
+- New texels count for a mask, for a displacement map and for every map of a custom material. Texels
+  of other maps change no shadow.
+- Turning the setting on or off makes the shadow map again, as only a map that takes copies has the
+  usage for them. So every cascade draws in that frame, whatever its turn.
+- The still map takes only the memory that the shadow maps leave of the preset's limit. The limit is
+  16, 72 and 96 MiB on Low, Medium and High, and Ultra has none. The sun's cascades and the atlas of
+  the other lights count first.
+- The cascades take layers in the order second, third, fourth, nearest. They give layers up in the
+  frame that has no room for them, and take them back after 120 frames with room.
+- A layer keeps the format and the size of the shadow map's, because a copy needs both to be the same.
+
+  | Shadow maps on High | Cascades | Still map | Together |
+  | --- | --- | --- | --- |
+  | 2 cascades of 2,048 texels | 16 MiB | 16 MiB | 32 MiB |
+  | 3 cascades of 2,048 texels | 24 MiB | 24 MiB | 48 MiB |
+  | 3 of 2,048 texels, 64 MiB of atlas | 24 MiB | 8 MiB | 96 MiB |
+  | 4 cascades of 2,048 texels | 32 MiB | 32 MiB | 64 MiB |
+  | 4 cascades of 4,096 texels | 128 MiB | none | 128 MiB |
 - The draws into the still map have a pass role of their own, so a GPU time tells them from the
   cascades' passes.
 

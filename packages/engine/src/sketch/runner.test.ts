@@ -2551,9 +2551,25 @@ describe('SketchRunner', () => {
 			},
 		}));
 		const shadowCalls = () => calls.filter((call) => call[0] === 'setShadowQuality');
-		expect(shadowCalls()).toEqual([['setShadowQuality', 5, 3, true, 16, false, 0.1]]);
+		expect(shadowCalls()).toEqual([['setShadowQuality', 5, 3, true, 16, false, 0.1, 72]]);
 		runner.step(0);
-		expect(shadowCalls().at(-1)).toEqual(['setShadowQuality', 3, 1, false, 32, true, 0.2]);
+		expect(shadowCalls().at(-1)).toEqual(['setShadowQuality', 3, 1, false, 32, true, 0.2, 72]);
+	});
+
+	it('gives the core the memory within which the cascades keep their still casters', async () => {
+		const limits: unknown[] = [];
+		for (const preset of ['low', 'medium', 'high', 'ultra'] as const) {
+			const quality: QualityStart = { ...MEDIUM, preset, settings: presetSettings(preset) };
+			const { calls } = await start(() => ({}), undefined, { quality });
+			const call = calls.findLast((call) => call[0] === 'setShadowQuality');
+			limits.push([call?.[5], call?.at(-1)]);
+		}
+		expect(limits).toEqual([
+			[false, 16],
+			[false, 72],
+			[true, 96],
+			[true, Number.POSITIVE_INFINITY],
+		]);
 	});
 
 	it("gives the core each preset's leaf card size and the pixel ratio that it counts up to", async () => {
