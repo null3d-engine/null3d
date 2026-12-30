@@ -61,6 +61,8 @@ function fakeContext(start: QualityPreset = 'medium', tier = 'webgpu') {
 	const steps: number[] = [];
 	/** The passes that are switched off. */
 	const off = new Set<MadePass>();
+	/** The most passes that live at once, as the engine sets it. */
+	const most = { passes: 31 };
 	/** The textures that `fromPass` gave, one for each pass. */
 	const textures: { destroy(): void }[] = [];
 	let place = 0;
@@ -111,6 +113,8 @@ function fakeContext(start: QualityPreset = 'medium', tier = 'webgpu') {
 				for (const other of passes)
 					if (!removed.includes(other) && (other.name === name || other.writes === writes))
 						throw new Error(`E1220: the pass ${name}, which writes ${writes}, lives already`);
+				if (passes.length - removed.length >= most.passes)
+					throw Object.assign(new Error('E1220: no pass is free'), { code: 'E1220' });
 				const pass = { name, writes, place: ++place, options };
 				passes.push(pass);
 				return pass;
@@ -139,6 +143,7 @@ function fakeContext(start: QualityPreset = 'medium', tier = 'webgpu') {
 	return {
 		ctx,
 		passes,
+		most,
 		removed,
 		off,
 		steps,
@@ -433,6 +438,38 @@ describe('a preset change', () => {
 			expect(gone()).toEqual([0]);
 			wind.destroy();
 			expect(gone()).toEqual([0, 1]);
+		}
+	});
+
+	test('removes the old pass first where the page has no pass free', async () => {
+		for (const between of [false, true]) {
+			const context = fakeContext('high');
+			const wind = windOn(context);
+			// The page's own passes take the other places.
+			context.most.passes = 1;
+			for (const [preset, size] of [
+				['medium', 64],
+				['high', 128],
+			] as const) {
+				const old = wind.field.texture;
+				context.presetTo(preset);
+				if (between) await Promise.resolve();
+				wind.update();
+				expect(wind.field.texture).not.toBe(old);
+				expect(wind.field.size).toBe(128);
+				expect(context.passes.at(-1)?.options.size).toEqual([size, size]);
+				expect(context.removed).toEqual(context.passes.slice(0, -1));
+				expect(context.stats()?.bytes).toBe(size * size * 2 * 8);
+				wind.update();
+			}
+			// With no place at all, the readers get no box, so they read the steady field.
+			context.most.passes = 0;
+			context.presetTo('medium');
+			expect(() => wind.update()).toThrow('E1220');
+			expect(wind.field.size).toBe(0);
+			wind.update();
+			wind.destroy();
+			expect(context.removed).toHaveLength(context.passes.length);
 		}
 	});
 

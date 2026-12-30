@@ -180,7 +180,7 @@ if (wind.field.texture !== texture) {
 }
 ```
 
-- Make this check once in each frame, before or after `wind.update()`. The old texture lives until the next update, so no frame draws without a texture. A frame that finds the same texture allocates nothing.
+- Make this check once in each frame, before or after `wind.update()`. The old texture lives until the next update, so no frame draws without a texture. If your page already has the most render passes that the engine takes, 31, the old grid goes first, and a reader that runs before the wind can miss it for one frame. A frame that finds the same texture allocates nothing.
 - [`setMaps`](materials.md#changing-the-textures-of-a-custom-material) keeps the material's shaders, so nothing compiles again.
 - The grass, the water and the particles of the add-ons make this check themselves, in the call that you make in each frame. The grid of a page's own `grid` option never changes.
 

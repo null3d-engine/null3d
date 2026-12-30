@@ -133,6 +133,37 @@ test("the plants take the field's new texture and box when a preset change makes
 	}
 });
 
+test('a plant made while the grid is briefly another size takes the field’s texture again', () => {
+	const plants: unknown[][] = [];
+	const ctx = {
+		textures: { fromData: () => ({ update() {} }) },
+		quality: { governor: { lowest: false } },
+		materials: {
+			shader({ textures }: { textures: { wind: unknown } }) {
+				const maps = [textures.wind];
+				plants.push(maps);
+				return {
+					setMaps: ({ wind }: { wind: unknown }) => maps.push(wind),
+					setUniform() {},
+					setSwaySpeed() {},
+				};
+			},
+		},
+	} as unknown as SketchContext;
+	const air = { base: [], gust: [], swirl: [], sent: [], surge: [] };
+	const [high, medium] = [{ layer: 1 }, { layer: 2 }];
+	const field = { texture: high, origin: [0, 0], size: 128, air, pace() {} };
+	const sway = createSway(ctx, { wind: { field } as unknown as Wind });
+	sway.material({ sway: 0.1 });
+	// The engine tries another preset between two frames, and goes back.
+	field.texture = medium;
+	sway.material({ sway: 0.2 });
+	field.texture = high;
+	sway.update();
+	sway.update();
+	expect(plants).toEqual([[high], [medium, high]]);
+});
+
 test('the plants tell the engine how fast their tips may move, by the wind of the moment', () => {
 	const speeds: number[][] = [];
 	const ctx = {

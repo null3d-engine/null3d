@@ -668,10 +668,27 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		? readingTexture(ctx.textures, held)
 		: stillTextures(ctx.textures).airSettings;
 	const sway = options.sway ?? 0.04;
-	const materialOptions = (): Omit<ShaderOptions, 'wgsl'> => ({
-		...(options.wind
-			? { textures: { wind: options.wind.texture, airSettings } }
-			: { textures: stillTextures(ctx.textures) }),
+	/** The field's texture that the newest material took. */
+	let taken: Texture | undefined;
+	const takeTextures = () => {
+		taken = options.wind?.texture;
+		return taken ? { wind: taken, airSettings } : stillTextures(ctx.textures);
+	};
+	const takeUniforms = () => ({
+		windOrigin: options.wind?.origin ?? [0, 0],
+		windBox: options.wind?.size ?? 0,
+		windStrength: options.wind ? 1 : 0,
+		windLayer: 0,
+		sway,
+		swayDistance: options.swayDistance ?? 0,
+		cull: options.camera ? 1 : 0,
+		stems: spacingOf(options) ? STEM_TUFTS : 0,
+		fold: options.blade ? Math.tan(radians(options.blade.fold)) : FOLD,
+		keel: options.blade ? Math.tan(radians(options.blade.fold)) : 0,
+		drawDistance,
+		shadowDistance,
+	});
+	const look = {
 		color: options.color ?? '#5f9a2a',
 		// The mesh's colors hold numbers for the vertex offset, not a color.
 		vertexColors: false,
@@ -680,24 +697,11 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		doubleSided: true,
 		contactShadows: false,
 		swayDistance: options.swayDistance ?? 0,
-		uniforms: {
-			windOrigin: options.wind?.origin ?? [0, 0],
-			windBox: options.wind?.size ?? 0,
-			windStrength: options.wind ? 1 : 0,
-			windLayer: 0,
-			sway,
-			swayDistance: options.swayDistance ?? 0,
-			cull: options.camera ? 1 : 0,
-			stems: spacingOf(options) ? STEM_TUFTS : 0,
-			fold: options.blade ? Math.tan(radians(options.blade.fold)) : FOLD,
-			keel: options.blade ? Math.tan(radians(options.blade.fold)) : 0,
-			drawDistance,
-			shadowDistance,
-		},
-	});
+	} satisfies Omit<ShaderOptions, 'wgsl'>;
 	const draws: GrassDraw[] = [];
-	/** The materials of the draws, which take the wind field's texture. */
-	const materials: CustomMaterial<typeof grassShader>[] = [];
+	/** The materials of the draws, each with the field's texture that it reads, for a wind's grass. */
+	const readers: { material: CustomMaterial<typeof grassShader>; texture: Texture | undefined }[] =
+		[];
 	const shares: number[] = [];
 	const capacities: number[] = [];
 	const passes: GradedPass[] = [];
@@ -814,7 +818,15 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 					}),
 				}),
 				{
-					...materialOptions(),
+					...look,
+					// The engine makes the material once the draw's code has arrived. The field's grid may
+					// change until then, so the engine asks for the field's texture and box at that moment.
+					get textures() {
+						return takeTextures();
+					},
+					get uniforms() {
+						return takeUniforms();
+					},
 					shader: grassShader,
 					vertices: tuftMesh(
 						101 + shape,
@@ -860,11 +872,16 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 					values,
 				}),
 			});
-			materials.push(draw.material);
+			readers.push({ material: draw.material, texture: taken });
 			draws.push({ material: draw.material });
 			own.push(draw, texture);
 		} else {
-			const material = ctx.materials.shader({ ...materialOptions(), wgsl: grassShader });
+			const material = ctx.materials.shader({
+				...look,
+				textures: takeTextures(),
+				uniforms: takeUniforms(),
+				wgsl: grassShader,
+			});
 			// The wind bends the blades in the shader, and the field thins by distance itself.
 			const mesh = ctx.geometry.fromArrays({
 				...tuftMesh(101 + shape, blades, segments, options.blade, spacingOf(options) === 0),
@@ -888,7 +905,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 			// The engine then skips whole groups of rows past the limit. Its own fade starts where the
 			// shader has shrunk every tuft away.
 			if (drawDistance > 0) batch.setDrawRange(0, drawDistance * BATCH_REACH);
-			materials.push(material);
+			readers.push({ material, texture: taken });
 			draws.push({ batch, material });
 			own.push(batch, material, mesh);
 		}
@@ -920,20 +937,17 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		});
 	};
 	fit(ctx.quality.preset);
-	/** The field's texture that the blades read, for grass that a wind moves. */
-	let windTexture = options.wind?.texture;
 	const setWindLayer = (field: WindField) => {
 		live('grass.setWindLayer');
 		// A compute pass's draw reads the camera before each frame, and a batch reads it here.
 		if (!compute && shadowDistance > 0 && followed && readCamera(followed))
 			casters.forEach(limitShadows);
 		// A preset change may make the field's grid again, with a new texture, or keep no grid.
-		if (windTexture && field.texture !== windTexture) {
-			windTexture = field.texture;
-			for (const material of materials) {
-				material.setMaps({ wind: windTexture });
-				material.setUniform('windBox', field.size);
-			}
+		for (const reader of readers) {
+			if (!reader.texture || reader.texture === field.texture) continue;
+			reader.texture = field.texture;
+			reader.material.setMaps({ wind: field.texture });
+			reader.material.setUniform('windBox', field.size);
 		}
 		for (const entry of draws) {
 			entry.material.setUniform('windLayer', field.texture.layer);

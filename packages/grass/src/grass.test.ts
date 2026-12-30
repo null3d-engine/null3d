@@ -562,6 +562,69 @@ describe('the grass batches', () => {
 		expect(maps).toHaveLength(6);
 		expect(boxes.slice(4)).toEqual([128, 128]);
 	});
+	test('grass that is made while the grid changes reads the grid that lives', async () => {
+		/** The textures and boxes that each draw's material had, from its first on. */
+		const made: { maps: unknown[]; boxes: unknown[] }[] = [];
+		const arrivals: (() => void)[] = [];
+		const { ctx } = context('high');
+		Object.assign(ctx, {
+			engine: { capabilities: { tier: 'webgpu' } },
+			render: { addPass: () => ({}), setPassUniforms() {} },
+		});
+		Object.assign(ctx.scene, {
+			// As the engine does, the material takes its options once the draw's code has arrived.
+			addComputeInstances: async (_description: unknown, options: Record<string, unknown>) => {
+				await new Promise<void>((resolve) => arrivals.push(resolve));
+				const { textures, uniforms } = { ...options } as {
+					textures: { wind: unknown };
+					uniforms: { windBox: unknown };
+				};
+				const reader = { maps: [textures.wind], boxes: [uniforms.windBox] };
+				made.push(reader);
+				return {
+					counts: {},
+					instances: {},
+					materialIndex: 1,
+					material: {
+						setMaps: ({ wind }: { wind: unknown }) => reader.maps.push(wind),
+						setUniform: (name: string, value: unknown) => {
+							if (name === 'windBox') reader.boxes.push(value);
+						},
+						setSwaySpeed() {},
+					},
+					object: { setCastShadows() {}, setReceiveShadows() {} },
+				};
+			},
+		});
+		const [high, none, medium] = [{ layer: 1 }, { layer: 0 }, { layer: 2 }];
+		const wind = {
+			texture: high,
+			origin: [0, 0],
+			size: 128,
+			air: { base: [], gust: [], swirl: [], sent: [], surge: [] },
+			pace: () => {},
+		};
+		const moving = wind as unknown as WindField;
+		const growing = createGrass(ctx, { ...field, shapes: 2, wind: moving });
+		const arrive = async () => {
+			while (arrivals.length === 0) await Promise.resolve();
+			arrivals.shift()?.();
+		};
+		// The first grid is gone before the first material comes, so no material may ask for it.
+		wind.texture = none;
+		wind.size = 0;
+		await arrive();
+		while (made.length === 0) await Promise.resolve();
+		wind.texture = medium;
+		wind.size = 128;
+		await arrive();
+		const grass = await growing;
+		for (let frame = 0; frame < 3; frame++) grass.setWindLayer(moving);
+		expect(made).toEqual([
+			{ maps: [none, medium], boxes: [0, 128] },
+			{ maps: [medium], boxes: [128] },
+		]);
+	});
 	test('grass that no wind moves keeps its own texture', async () => {
 		const { ctx, maps, boxes } = context('high');
 		const grass = await createGrass(ctx, field);
