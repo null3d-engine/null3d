@@ -117,18 +117,6 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 			'SwiftShader\u2019s WebGL2 rounds the thin settling leaf cards and their light differently from the real GPU (2.59% of pixels), while the leaves, their motion and the ground agree.',
 	},
 	{
-		tests: ['clouds-layers-sea', 'clouds-near-tower'],
-		atMost: 1,
-		reason:
-			'SwiftShader marches these cloud layers with fewer steps on the software GPU, so its paths round the thin cloud edges a little differently (at most 0.65 points past the real GPU), while the clouds and their reflections agree.',
-	},
-	{
-		tests: ['demo-sea-of-cloud'],
-		atMost: 1,
-		reason:
-			'SwiftShader marches the volumetric clouds with fewer steps, so its WebGPU and WebGL2 paths round the cloud edges a little differently (about 0.79 points past the real GPU), while the sea, sky and timelapse agree.',
-	},
-	{
 		tests: ['mirror-clouds-drift', 'mirror-clouds-turn'],
 		atMost: 1.2,
 		reason:
