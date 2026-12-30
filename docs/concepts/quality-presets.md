@@ -361,9 +361,9 @@ A finest level that the geometry limit dropped comes back once room returns. The
 
 Some content cannot shrink. It is a mesh without levels of detail, with morph targets, with a cluster tree or with vertices that the sketch rewrites, and a texture that the sketch made from an image or from data. It goes over the limit and still draws.
 
-A development build warns once at the first cut of each limit, with what the scene asks for and what it draws with. For textures and meshes, the warning waits until no more levels drop, for 600 frames at most. It also warns once of content that cannot shrink and stays over a limit, and names the largest meshes or textures.
+A development build warns once at the first cut of each limit, with what the scene asks for and what it draws with. It warns only while the scene asks for more than the limit. For textures and meshes, the warning waits until no more levels drop, for 600 frames at most. It also warns once of content that cannot shrink and stays over a limit, and names the largest meshes or textures.
 
-The option of `createEngine` with a setting's name lowers that limit from the start, and `quality.set` lowers it during play. A value above the preset's own counts as the preset's own, and a development build warns. The page's value stays, so a heavier preset gives the page as much of it as that preset allows. `quality.setPreset` drops the values that `quality.set` gave.
+The option of `createEngine` with a setting's name lowers that limit from the start, and `quality.set` lowers it during play. A value above the preset's own counts as the preset's own, and a development build warns. The page's value stays, so a heavier preset gives the page as much of it as that preset allows. `quality.setPreset` drops the values that `quality.set` gave. `quality.settings` takes no write, so a sketch cannot raise a limit there.
 
 [`engine.measure`](../api/stats.md#limits) reports what the scene takes of each limit, and the stats overlay's Memory tab shows the same figures.
 
@@ -376,12 +376,14 @@ Phones and tablets take at most 1,008 MiB on any preset, Ultra included, and a p
 ```mermaid
 flowchart LR
     over["Textures pass the budget"] --> pack["Free layers of texture arrays go first"]
-    pack --> drop["Drop the largest mip level of the next texture in order"]
-    drop -- "still over the budget, less 5%" --> drop
+    pack -- "still over the budget" --> drop["Drop the largest mip level of the next texture in order"]
+    drop -- "still over the budget" --> drop
     room["Textures 5% under the budget"] --> back["Load a dropped level again from its file"]
 ```
 
-When the textures pass the budget, the engine drops the largest mip level of one texture at a time. It stops once they fit 5% under the budget. The texture keeps its size, and the GPU samples its next level where it needed the largest. It drops levels from textures in this order:
+When the textures pass the budget, the engine first frees the layers of texture arrays that hold no texture. If they still pass it, the engine drops the largest mip level of one texture at a time, and stops as soon as they fit. So textures that fit in the budget keep every level.
+
+A texture that drops a level keeps its size, and the GPU samples its next level where it needed the largest. The engine drops levels from textures in this order:
 
 1. A texture that holds more detail than any object on screen needs. The engine estimates the need from each object's size on screen.
 2. The texture that the camera has not seen for the longest time.
@@ -391,7 +393,9 @@ A texture loses at most 3 levels, so a texture of 1024 x 1024 texels keeps at le
 
 So do environment maps, the built-in room's among them.
 
-When room returns, 5% under the budget, the engine loads the dropped levels again from the texture's file. The browser's cache usually holds the file. The texture draws with the levels it has until the new ones are on the GPU. The band of 5% keeps the engine from dropping and loading the same levels in turn.
+The target of a render pass does not count, whatever its size. The scene does not load it, and it has no level to drop. The stats overlay's `GPU textures` line counts it.
+
+When room returns, 5% under the budget, the engine loads the dropped levels again from the texture's file. The browser's cache usually holds the file. The texture draws with the levels it has until the new ones are on the GPU. The band of 5% keeps the engine from dropping and loading the same levels in turn. So a level that went for content which left since can stay away while the textures take 95 to 100% of the budget.
 
 The sketch reads the memory and the dropped levels in `quality.textureMemory`: [Quality API](../api/quality.md#texture-memory).
 

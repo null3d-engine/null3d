@@ -9,12 +9,22 @@
 // the page writes as the ratio, so the sketch still maps pointer positions to the buffer. A
 // development build says so at the first canvas that the preset's limit cuts.
 
-import { limitWarning, type QualitySettings } from '../quality/presets';
+import {
+	limitWarning,
+	presetLimit,
+	type QualityPreset,
+	type QualitySettings,
+} from '../quality/presets';
 import { controlViews, Slot } from '../shared/control';
 import { DEV } from '../shared/dev';
 
-/** The quality settings that hold the drawing buffer: its pixel ratio, and its pixels in all. */
-export type CanvasCaps = Pick<QualitySettings, 'maxPixelRatio' | 'maxPixels'>;
+/**
+ * The preset, and its settings that hold the drawing buffer: the pixel ratio, and the pixels in all.
+ */
+export interface CanvasCaps {
+	readonly preset: QualityPreset;
+	readonly settings: Readonly<Pick<QualitySettings, 'maxPixelRatio' | 'maxPixels'>>;
+}
 
 export interface CanvasWatch {
 	/** Starts or stops watching. Starting writes the canvas's current size. */
@@ -113,7 +123,10 @@ export function watchCanvas(
 ): CanvasWatch {
 	const { slots, slotFloats } = controlViews(control);
 	if (fixSize) fixSelfSizedCanvas(canvas);
-	let { maxPixelRatio: cap, maxPixels: pixelCap } = caps;
+	let {
+		preset,
+		settings: { maxPixelRatio: cap, maxPixels: pixelCap },
+	} = caps;
 	/** The sizes of the last write, which a new cap writes again. */
 	let last: { cssWidth: number; cssHeight: number; devicePixels?: DevicePixels } | undefined;
 
@@ -129,10 +142,15 @@ export function watchCanvas(
 		asked = free.width * free.height;
 		if (DEV && !warned && asked > pixelCap) {
 			warned = true;
+			// A heavier preset changes nothing where the page itself asked for less.
+			const more =
+				pixelCap < presetLimit('maxPixels', preset)
+					? "The page's own maxPixels sets it, so a larger value"
+					: 'A heavier preset';
 			warn(
 				limitWarning(
 					'maxPixels',
-					`the canvas asks for ${free.width} x ${free.height} pixels, past the limit of ${pixelCap.toLocaleString('en-US')}, so it draws ${pixels.width} x ${pixels.height} and looks less sharp. A smaller canvas or a heavier preset draws every pixel`,
+					`the canvas asks for ${free.width} x ${free.height} pixels, past the limit of ${pixelCap.toLocaleString('en-US')}, so it draws ${pixels.width} x ${pixels.height} and looks less sharp. ${more} draws more pixels, and a smaller canvas draws all of its own`,
 				),
 			);
 		}
@@ -199,7 +217,8 @@ export function watchCanvas(
 				document.removeEventListener('visibilitychange', onVisibility);
 			}
 		},
-		setCaps({ maxPixelRatio, maxPixels }) {
+		setCaps({ preset: next, settings: { maxPixelRatio, maxPixels } }) {
+			preset = next;
 			if (maxPixelRatio === cap && maxPixels === pixelCap) return;
 			cap = maxPixelRatio;
 			pixelCap = maxPixels;

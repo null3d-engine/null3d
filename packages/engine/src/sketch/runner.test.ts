@@ -6516,7 +6516,9 @@ describe('SketchRunner and quality presets', () => {
 		});
 		try {
 			const { runner } = await start(() => ({}), undefined, {
-				answers: { memoryCost: (figure) => (figure === C.MEMORY_COST_SHADOWS_WANTED ? 2 : 1) },
+				answers: {
+					memoryCost: (figure) => (figure === C.MEMORY_COST_SHADOWS_WANTED ? 2 ** 30 : 1),
+				},
 			});
 			for (let k = 0; k < 3; k++) runner.step(16 * k);
 		} finally {

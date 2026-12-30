@@ -309,7 +309,7 @@ for (const cost of [limits.textures, limits.geometry, limits.shadows, limits.pix
 
 | Cost | What it counts |
 | --- | --- |
-| `textures` | The GPU bytes that `textures.residentBytes` counts |
+| `textures` | The GPU bytes that `textures.residentBytes` counts, without the targets of render passes |
 | `geometry` | The GPU bytes of every mesh: vertices, indices and morph deltas |
 | `shadows` | The GPU bytes of the directional lights' shadow map and of the atlas of spot and point lights |
 | `pixels` | The pixels of the canvas |

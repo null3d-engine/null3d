@@ -51,6 +51,9 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const)
 		const about = (setting: string) =>
 			warnings.filter((text) => text.includes(`the quality setting ${setting}:`)).length;
 		expect(about('maxPixels')).toBe(1);
+		// The page's option set that limit, not the preset, so a heavier preset would not help.
+		const canvas = warnings.find((text) => text.includes('the quality setting maxPixels:'));
+		expect(canvas).toContain("The page's own maxPixels sets it");
 	});
 
 test.describe('on a tablet with 4 GB', () => {

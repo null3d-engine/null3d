@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import {
 	MEMORY_COST_DROPPED_MESH_LEVELS,
 	MEMORY_COST_GEOMETRY_WANTED,
@@ -17,13 +17,19 @@ import { MemoryLimits } from './memory-limits';
 /** The limits over a core whose figures the test sets, with content of set sizes. */
 function limits() {
 	const costs = new Map<number, number>();
+	/** The figures that cost a walk or a text, in the order that something asked for them. */
+	const dear: string[] = [];
 	const sent = new Map<number, number>();
 	const glue = {
 		setMemoryLimit: (cost: number, kib: number) => {
 			sent.set(cost, kib);
 			return 0;
 		},
-		memoryCost: (figure: number) => costs.get(figure) ?? 0,
+		memoryCost: (figure: number) => {
+			if (figure === MEMORY_COST_TEXTURES_WANTED) dear.push('textures asked');
+			if (figure === MEMORY_COST_GEOMETRY_WANTED) dear.push('meshes asked');
+			return costs.get(figure) ?? 0;
+		},
 	} as unknown as CoreGlue;
 	const printed: string[] = [];
 	const held = { textures: 0, budget: 100 * MIB, dropped: 0, pending: 0, geometry: 0, waiting: 0 };
@@ -42,7 +48,10 @@ function limits() {
 		get pendingUploads() {
 			return held.pending;
 		},
-		largest: (count: number) => ['a map', 'a cube', 'a table', 'a mask'].slice(0, count),
+		largest: (count: number) => {
+			dear.push('largest textures');
+			return ['a map', 'a cube', 'a table', 'a mask'].slice(0, count);
+		},
 	} as unknown as Textures;
 	const geometry = {
 		get memoryBytes() {
@@ -51,13 +60,16 @@ function limits() {
 		get waitingBytes() {
 			return held.waiting;
 		},
-		largest: (count: number) => ['the mesh of "Hull"', 'a mesh'].slice(0, count),
+		largest: (count: number) => {
+			dear.push('largest meshes');
+			return ['the mesh of "Hull"', 'a mesh'].slice(0, count);
+		},
 	} as unknown as Geometry;
 	const made = new MemoryLimits(glue, (message) => printed.push(message));
 	const frames = (count: number) => {
 		for (let k = 0; k < count; k++) made.check(textures, geometry);
 	};
-	return { made, costs, sent, printed, held, frames };
+	return { made, costs, sent, printed, held, frames, dear };
 }
 
 describe('MemoryLimits', () => {
@@ -214,6 +226,8 @@ describe('MemoryLimits', () => {
 		held.textures = 90 * MIB;
 		held.pending = 1;
 		held.geometry = 100 * MIB;
+		costs.set(MEMORY_COST_TEXTURES_WANTED, 260 * MIB);
+		costs.set(MEMORY_COST_GEOMETRY_WANTED, 140 * MIB);
 		for (let frame = 1; frame < 600; frame++) {
 			held.dropped = 1 + (frame % 2);
 			costs.set(MEMORY_COST_DROPPED_MESH_LEVELS, 1 + (frame % 2));
@@ -222,6 +236,72 @@ describe('MemoryLimits', () => {
 		expect(printed).toEqual([]);
 		frames(1);
 		expect(printed).toHaveLength(2);
+	});
+
+	it('speaks of a cut only while the content asks for more than the limit', () => {
+		const { made, costs, printed, held, frames, dear } = limits();
+		made.apply(presetSettings('low'));
+		// Levels that went for content which left since, and shadow maps of a lighter preset's frame.
+		held.textures = 97 * MIB;
+		held.dropped = 2;
+		costs.set(MEMORY_COST_TEXTURES_WANTED, held.budget);
+		held.geometry = made.geometryBytes - MIB;
+		costs.set(MEMORY_COST_DROPPED_MESH_LEVELS, 1);
+		costs.set(MEMORY_COST_GEOMETRY_WANTED, made.geometryBytes);
+		costs.set(MEMORY_COST_SHADOWS, MIB);
+		costs.set(MEMORY_COST_SHADOWS_WANTED, made.shadowBytes);
+		frames(600);
+		expect(printed).toEqual([]);
+		// The sums that found so cost a walk, so each question waits for 60 frames.
+		expect(dear.filter((name) => name === 'textures asked')).toHaveLength(10);
+		expect(dear.filter((name) => name === 'meshes asked')).toHaveLength(10);
+		costs.set(MEMORY_COST_TEXTURES_WANTED, held.budget + 1);
+		costs.set(MEMORY_COST_GEOMETRY_WANTED, made.geometryBytes + 1);
+		costs.set(MEMORY_COST_SHADOWS_WANTED, made.shadowBytes + 1);
+		frames(60);
+		expect(printed).toHaveLength(3);
+		// The text never gives the limit itself as what the content asks for.
+		for (const text of printed) {
+			const [, asked, limit] =
+				/ask for ([\d.]+) MiB,.* limit (?:of|is) ([\d.]+) MiB/.exec(text) ?? [];
+			expect(Number(asked)).toBeGreaterThan(Number(limit));
+		}
+	});
+
+	it('reads only its few figures in the frames before and after a warning', () => {
+		const { made, costs, printed, held, frames, dear } = limits();
+		made.apply(presetSettings('low'));
+		held.textures = 90 * MIB;
+		held.dropped = 12;
+		costs.set(MEMORY_COST_TEXTURES_WANTED, 260 * MIB);
+		held.geometry = 100 * MIB;
+		costs.set(MEMORY_COST_DROPPED_MESH_LEVELS, 3);
+		costs.set(MEMORY_COST_GEOMETRY_WANTED, 140 * MIB);
+		frames(59);
+		expect(dear).toEqual([]);
+		const texts = spyOn(Number.prototype, 'toLocaleString');
+		try {
+			frames(1);
+			expect(printed).toHaveLength(2);
+			expect(dear).toEqual(['textures asked', 'meshes asked']);
+			const built = texts.mock.calls.length;
+			expect(built).toBeGreaterThan(0);
+			frames(700);
+			expect(dear).toHaveLength(2);
+			expect(texts.mock.calls).toHaveLength(built);
+			// Content that cannot shrink then builds its own text once.
+			held.textures = held.budget + 1;
+			held.geometry = made.geometryBytes + 1;
+			frames(60);
+			expect(printed).toHaveLength(4);
+			expect(dear.slice(2)).toEqual(['largest textures', 'largest meshes']);
+			const after = texts.mock.calls.length;
+			frames(700);
+			expect(dear).toHaveLength(4);
+			expect(texts.mock.calls).toHaveLength(after);
+		} finally {
+			texts.mockRestore();
+		}
 	});
 
 	it('says nothing of content at its limit, or without one', () => {

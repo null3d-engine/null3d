@@ -49,7 +49,11 @@ A scene within its limits draws as it did. A scene past one draws what the engin
 
 **The settings.** Each limit is a quality setting that changes during play. The page's options and `quality.set` take any value above the setting's floor, `Infinity` included. The engine applies the lower of the value and the preset's limit, and a development build warns of a larger value. It keeps the value that was asked, so a switch to a heavier preset gives the page as much of it as that preset allows.
 
-**Textures.** D-69's drops stay. The store used to act 5% past the budget; it now acts at the budget, so textures that can drop never stay over it. At most 8 textures drop a level in a frame, so a load can pass the budget for some frames.
+A sketch reads the settings and the preset through a view that takes no write. The engine keeps the values, and cuts all of them again at each change that it applies, whichever setting the change names. A read allocates nothing.
+
+**Textures.** D-69's drops stay. The store used to act 5% past the budget; it now acts at the budget, so textures that can drop never stay over it. It packs the arrays first, asks again, and drops levels only until the sum fits, so textures that fit keep every level. A level comes back once the textures fit 5% under the budget with it. At most 8 textures drop a level in a frame, so a load can pass the budget for some frames.
+
+The targets of render passes count nowhere: not toward a drop, nor in `used` or `asked`. The render graph makes them at the size that the sketch names, and a drop of a texture's level for one would lower the picture for memory that no figure shows.
 
 **Geometry.** The limit counts the vertex and index buffers of every mesh, and the morph deltas. Near it, a buffer grows into the room that is left, and past it, the buffers first give up most of the room that they keep for growth. They keep a sixteenth, or each mesh that follows would send its whole page to the GPU again.
 
@@ -75,7 +79,7 @@ The last row was 5.8 and 9.8 ms while the pass searched every parked mesh for ea
 
 **What cannot shrink.** A mesh goes over the limit when it has no levels, has morph targets, draws a cluster tree, or has vertices that the sketch rewrites. So does a texture without a file to load again. It still draws.
 
-**No silent loss.** A development build warns once at the first cut of each limit, with what the scene asks for and what it draws with. Texture and geometry warnings wait for 60 frames in which no more levels drop, and for 600 frames at most, as a scene that streams never settles. Content that stays past a limit gets one more warning, which names the largest three. The warnings have no code: a coded warning belongs to a call that raises and lists it, and these come from a frame, as the engine's other warnings of a full table do.
+**No silent loss.** A development build warns once at the first cut of each limit, with what the scene asks for and what it draws with. It speaks only while the scene asks for more than the limit. A level that went for content which left since is no cut of the scene as it is, and the 5% band can hold it back. Texture and geometry warnings wait for 60 frames in which no more levels drop, and for 600 frames at most, as a scene that streams never settles. Content that stays past a limit gets one more warning, which names the largest three. The sums and the texts are built only for a warning that comes. The canvas's warning names a heavier preset only where the preset's own number cuts, and the page's `maxPixels` where that is lower. The warnings have no code: a coded warning belongs to a call that raises and lists it, and these come from a frame, as the engine's other warnings of a full table do.
 
 **The figures.** `engine.measure()` gives `limits`, with `used`, `asked`, `limit` and `cut` for each cost. The stats overlay's Memory tab shows what is used beside each limit. `asked` counts content alone: no room for growth, no free layer of a texture array, and no texture that the scene let go. So it does not depend on the order of the loads. A finer stage of a model that waits for room counts in `asked` and is a cut. The stages after it do not count, because the model asks for them only once that one draws. So a scene with several stages past the limit can ask for more than the figure says.
 

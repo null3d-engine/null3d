@@ -4,11 +4,11 @@
 //!
 //! # The band
 //!
-//! The store acts outside the 5% below the budget, so it does not drop and restore the same levels
-//! in turn. Past the budget, it first makes every array that textures share as small as its
-//! textures, then drops one level at a time until the textures fit under the band's bottom. Below
-//! the band's bottom, it gives levels back while they fit under it. Each frame takes at most
-//! [`STEPS_PER_FRAME`] steps, so a burst of loads spreads its copies over frames.
+//! Past the budget, the store first makes every array that textures share as small as its textures,
+//! then drops one level at a time while the textures still pass the budget. So textures that fit
+//! keep their levels. It gives levels back only while the textures fit 5% below the budget with
+//! them, so a small change of the scene does not drop and restore the same levels in turn. Each
+//! frame takes at most [`STEPS_PER_FRAME`] steps, so a burst of loads spreads its copies over frames.
 //!
 //! # The order
 //!
@@ -65,7 +65,7 @@ use crate::materials::MaterialTable;
 
 /// The most mip levels that the budget drops from one texture.
 pub const MAX_DROPPED_LEVELS: u32 = 3;
-/// The band below the budget inside which the store neither drops nor restores, in percent.
+/// The band below the budget inside which the store gives no level back, in percent.
 pub const BAND_PERCENT: u64 = 5;
 /// What stands for no budget while levels come back: past any GPU, and low enough that the band
 /// below it and a sum of texture sizes stay within 64 bits.
@@ -363,16 +363,22 @@ impl TextureStore {
         key.layer_bytes() * u64::from(key.depth)
     }
 
+    /// True for a texture that counts as content: no hidden texture, and no render pass's target.
+    fn counts(&self, slot: &TextureSlot) -> bool {
+        slot.owner == Handle::NONE && self.arrays[slot.array as usize].key.kind != Kind::Pass
+    }
+
     /// The GPU bytes that the textures take once the budget has dropped every level that it can:
     /// each texture at the size that the rules of [`may_drop`] stop it at, from its full chain,
     /// in arrays without free layers. A texture that the page cannot load again counts whole,
-    /// and a hidden texture counts in its owner's place, which it takes when it swaps in.
+    /// a hidden texture counts in its owner's place, which it takes when it swaps in, and a render
+    /// pass's target does not count.
     pub fn memory_floor(&self) -> u64 {
         self.handles
             .live()
             .iter_ones()
             .map(|index| &self.textures[index as usize])
-            .filter(|slot| slot.owner == Handle::NONE)
+            .filter(|slot| self.counts(slot))
             .map(|slot| {
                 let mut dropped = 0;
                 while may_drop(slot, self.key_at(slot, dropped), dropped) {
@@ -393,8 +399,7 @@ impl TextureStore {
         let mut bytes = 0;
         for index in self.handles.live().iter_ones() {
             let slot = &self.textures[index as usize];
-            let pass = self.arrays[slot.array as usize].key.kind == Kind::Pass;
-            if slot.owner == Handle::NONE && !pass {
+            if self.counts(slot) {
                 let key = self.key_at(slot, 0);
                 bytes += key.layer_bytes() * u64::from(key.depth);
             }
@@ -403,11 +408,14 @@ impl TextureStore {
     }
 
     /// The GPU bytes that the textures will take once the next recorded frame has sized every
-    /// array, and the loads again under way have swapped.
+    /// array, and the loads again under way have swapped. As in every figure of the budget, the
+    /// targets of render passes do not count: the render graph sizes them, and no level of theirs
+    /// can drop.
     fn projected_bytes(&self) -> u64 {
         let arrays: u64 = self
             .arrays
             .iter()
+            .filter(|array| array.key.kind != Kind::Pass)
             .map(|array| array.bytes(array.target_capacity()))
             .sum();
         let mut bytes = arrays as i64;
@@ -675,7 +683,7 @@ impl TextureStore {
         if projected > limit {
             projected = self.compact_arrays();
             let mut steps = 0;
-            while projected > bottom && steps < STEPS_PER_FRAME {
+            while projected > limit && steps < STEPS_PER_FRAME {
                 let Some((texture, how)) = self.drop_candidate(frame) else {
                     break;
                 };
@@ -929,7 +937,7 @@ mod tests {
         let (commands, _) = h.frame();
         // A moved texture counts once, in its new array, while its old layer waits to go.
         assert_eq!(h.store.used_bytes().maps, 2 * 349_524 + 2 * 87_380);
-        // Two drops bring 1,398,096 bytes under the band's bottom of 950,000.
+        // One drop leaves 1,135,952 bytes of 1,398,096, and two leave 873,808.
         assert_eq!(dropped(&h, &textures), [1, 1, 0, 0], "lowest slots first");
         assert_eq!(h.store.dropped(), (2, 2));
         let copies = ops(&commands, Op::CopyTextureToTexture);
@@ -977,6 +985,60 @@ mod tests {
         h.frame();
         assert_eq!(dropped(&h, &textures), [1, 0, 0, 0]);
         assert!(h.store.memory_bytes() < taken);
+    }
+
+    /// The free layers of the arrays go first, and textures that fit without them keep every level.
+    #[test]
+    fn textures_that_fit_once_their_arrays_are_packed_keep_their_levels() {
+        let mut h = Harness::new();
+        let textures = loaded(&mut h, 3, 256);
+        let asked = h.store.memory_wanted();
+        assert_eq!(asked, 3 * layer_bytes(256, 256));
+        assert!(h.store.memory_bytes() > asked, "the array has a free layer");
+        h.store.set_memory_budget(asked);
+        for _ in 0..3 {
+            h.frame();
+        }
+        assert_eq!(dropped(&h, &textures), [0, 0, 0]);
+        assert_eq!(h.store.memory_bytes(), asked);
+    }
+
+    #[test]
+    fn the_drops_stop_as_soon_as_the_textures_fit() {
+        let mut h = Harness::new();
+        let textures = loaded(&mut h, 4, 256);
+        let fits = 3 * layer_bytes(256, 256) + layer_bytes(128, 128);
+        h.store.set_memory_budget(fits);
+        for _ in 0..3 {
+            h.frame();
+        }
+        assert_eq!(dropped(&h, &textures), [1, 0, 0, 0]);
+        assert_eq!(h.store.memory_bytes(), fits);
+        // The level would fit no more, so nothing asks for it.
+        assert_eq!(h.store.take_reload(), None);
+    }
+
+    /// No figure of the budget counts the target of a render pass, and no texture drops for one.
+    #[test]
+    fn the_target_of_a_render_pass_does_not_count_toward_the_budget() {
+        let mut h = Harness::new();
+        // A first target makes the white texel that stands in for each one, which does count.
+        h.store.create_pass(1, 8, 8, format::RGBA16_FLOAT).unwrap();
+        let textures = loaded(&mut h, 4, 256);
+        h.frame();
+        let taken = h.store.memory_bytes();
+        let (wanted, floor) = (h.store.memory_wanted(), h.store.memory_floor());
+        h.store.set_memory_budget(taken);
+        h.store
+            .create_pass(2, 2048, 2048, format::RGBA16_FLOAT)
+            .unwrap();
+        for _ in 0..3 {
+            h.frame();
+        }
+        assert_eq!(dropped(&h, &textures), [0, 0, 0, 0]);
+        assert_eq!(h.store.memory_bytes(), taken);
+        assert_eq!(h.store.memory_wanted(), wanted);
+        assert_eq!(h.store.memory_floor(), floor);
     }
 
     #[test]

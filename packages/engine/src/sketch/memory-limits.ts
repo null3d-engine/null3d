@@ -36,7 +36,11 @@ const LONGEST_WAIT = 600;
 const NAMED = 3;
 
 /** Bytes as MiB with at most one decimal. */
-const mib = (bytes: number) => `${Number((bytes / MIB).toFixed(1)).toLocaleString('en-US')} MiB`;
+const mib = (bytes: number, round = Math.round) =>
+	`${(round((bytes / MIB) * 10) / 10).toLocaleString('en-US')} MiB`;
+
+/** What content asks for or takes past a limit, rounded up, so the text never gives the limit itself. */
+const past = (bytes: number) => mib(bytes, Math.ceil);
 
 /** What the figures and the overlay show of a cost beside its limit. */
 export class MemoryLimits {
@@ -108,59 +112,83 @@ export class MemoryLimits {
 	 * In a development build, says what each limit does to the scene. The first cut of each limit gets
 	 * one warning, and so does content that cannot shrink and stays past its limit. The engine drops
 	 * levels over several frames, so a warning waits until textures and meshes keep the levels they
-	 * have. The page warns of the limit on the canvas's pixels (`watchCanvas`).
+	 * have. It speaks only while the content asks for more than the limit, and not of levels that went
+	 * for content which left since. The page warns of the limit on the canvas's pixels (`watchCanvas`).
+	 *
+	 * It runs in every frame. So it reads a few figures first, and sums what the content asks for,
+	 * finds the largest and builds a text only for a warning that comes now.
 	 */
 	check(textures: Textures, geometry: Geometry): void {
 		if (!DEV) return;
 		const { warned } = this;
-		if (!warned.has('shadowMemoryMiB')) {
-			const wanted = this.wantedShadowBytes;
-			const drawn = this.shadowMapBytes;
-			if (wanted > drawn)
-				this.tell(
-					'shadowMemoryMiB',
-					`the shadow maps ask for ${mib(wanted)}, past the limit of ${mib(this.shadowBytes)}, so they draw at smaller sizes that take ${mib(drawn)}. Fewer cascades, fewer lights that cast or smaller sizes fit. A hero shadow gives its size to the tiles of every light`,
-				);
+		if (!warned.has('shadowMemoryMiB')) this.checkShadows();
+		if (!warned.has('textureMemoryMiB')) this.checkTextures(textures);
+		if (!warned.has('geometryMemoryMiB')) this.checkGeometry(geometry);
+	}
+
+	private checkShadows(): void {
+		const wanted = this.wantedShadowBytes;
+		const drawn = this.shadowMapBytes;
+		// The figures are the last frame's, which a change of preset may have drawn at another limit.
+		if (wanted <= drawn || wanted <= this.shadowBytes) return;
+		this.tell(
+			'shadowMemoryMiB',
+			`the shadow maps ask for ${past(wanted)}, past the limit of ${mib(this.shadowBytes)}, so they draw at smaller sizes that take ${mib(drawn)}. Fewer cascades, fewer lights that cast or smaller sizes fit. A hero shadow gives its size to the tiles of every light`,
+		);
+	}
+
+	private checkTextures(textures: Textures): void {
+		const { bytes, budgetBytes, droppedLevels } = textures.memory;
+		const over = bytes > budgetBytes;
+		// Without a limit, the levels that an earlier preset's limit took are on their way back.
+		const cut =
+			!over &&
+			droppedLevels > 0 &&
+			Number.isFinite(budgetBytes) &&
+			!this.cut.has('textureMemoryMiB');
+		// Uploads on their way may still bring the smaller levels.
+		const busy = textures.pendingUploads > 0;
+		if (!this.textures.holds(over || cut, over, droppedLevels, busy)) return;
+		if (over) {
+			this.tell(
+				'textureMemoryMiB',
+				`the textures take ${past(bytes)}, past the limit of ${mib(budgetBytes)}, and no texture can drop another level. The largest: ${listed(textures.largest(NAMED))}. Make them smaller, or load them from files with mip levels`,
+			);
+			return;
 		}
-		if (!warned.has('textureMemoryMiB')) {
-			const { bytes, budgetBytes, droppedLevels } = textures.memory;
-			const over = bytes > budgetBytes;
-			// Uploads on their way may still bring the smaller levels. Without a limit, the levels that
-			// an earlier preset's limit took are on their way back.
-			const busy = textures.pendingUploads > 0;
-			const cut = Number.isFinite(budgetBytes) && droppedLevels > 0;
-			if (this.textures.holds(over || cut, over, droppedLevels, busy)) {
-				if (over)
-					this.tell(
-						'textureMemoryMiB',
-						`the textures take ${mib(bytes)}, past the limit of ${mib(budgetBytes)}, and no texture can drop another level. The largest: ${listed(textures.largest(NAMED))}. Make them smaller, or load them from files with mip levels`,
-					);
-				else
-					this.tellCut(
-						'textureMemoryMiB',
-						`the textures ask for ${mib(this.wantedTextureBytes)}, and the limit is ${mib(budgetBytes)}, so they draw without ${droppedLevels} of their largest mip levels and take ${mib(bytes)}. Smaller or compressed textures fit`,
-					);
-			}
+		const asked = this.wantedTextureBytes;
+		if (asked <= budgetBytes) this.textures.restart();
+		else
+			this.tellCut(
+				'textureMemoryMiB',
+				`the textures ask for ${past(asked)}, and the limit is ${mib(budgetBytes)}, so they draw without ${droppedLevels} of their largest mip levels and take ${mib(bytes)}. Smaller or compressed textures fit`,
+			);
+	}
+
+	private checkGeometry(geometry: Geometry): void {
+		const { memoryBytes: bytes, waitingBytes } = geometry;
+		const { geometryBytes: limit, droppedMeshLevels: dropped } = this;
+		const over = bytes > limit;
+		const cut =
+			!over &&
+			dropped + waitingBytes > 0 &&
+			Number.isFinite(limit) &&
+			!this.cut.has('geometryMemoryMiB');
+		if (!this.meshes.holds(over || cut, over, dropped)) return;
+		if (over) {
+			this.tell(
+				'geometryMemoryMiB',
+				`the meshes and their morph targets take ${past(bytes)}, past the limit of ${mib(limit)}, and no mesh can drop another level of detail. The largest: ${listed(geometry.largest(NAMED))}. Give them levels of detail, or fewer triangles`,
+			);
+			return;
 		}
-		if (!warned.has('geometryMemoryMiB')) {
-			const bytes = geometry.memoryBytes;
-			const dropped = this.droppedMeshLevels;
-			const { waitingBytes } = geometry;
-			const over = bytes > this.geometryBytes;
-			const cut = Number.isFinite(this.geometryBytes) && dropped + waitingBytes > 0;
-			if (this.meshes.holds(over || cut, over, dropped)) {
-				if (over)
-					this.tell(
-						'geometryMemoryMiB',
-						`the meshes and their morph targets take ${mib(bytes)}, past the limit of ${mib(this.geometryBytes)}, and no mesh can drop another level of detail. The largest: ${listed(geometry.largest(NAMED))}. Give them levels of detail, or fewer triangles`,
-					);
-				else
-					this.tellCut(
-						'geometryMemoryMiB',
-						`the meshes and their morph targets ask for ${mib(this.wantedGeometryBytes + waitingBytes)}, and the limit is ${mib(this.geometryBytes)}, so some models draw without their finest levels of detail, and the meshes take ${mib(bytes)}. Fewer triangles in the finest levels fit`,
-					);
-			}
-		}
+		const asked = this.wantedGeometryBytes + waitingBytes;
+		if (asked <= limit) this.meshes.restart();
+		else
+			this.tellCut(
+				'geometryMemoryMiB',
+				`the meshes and their morph targets ask for ${past(asked)}, and the limit is ${mib(limit)}, so some models draw without their finest levels of detail, and the meshes take ${mib(bytes)}. Fewer triangles in the finest levels fit`,
+			);
 	}
 
 	/** Warns that content which cannot shrink stays past the limit, or that shadow maps shrank. */
@@ -171,7 +199,6 @@ export class MemoryLimits {
 
 	/** Warns of the first cut of a limit. Content that later stays past it still gets its own warning. */
 	private tellCut(setting: LimitSetting, message: string): void {
-		if (this.cut.has(setting)) return;
 		this.cut.add(setting);
 		this.warn(limitWarning(setting, message));
 	}
@@ -197,6 +224,12 @@ class Settling {
 		this.over = over;
 		this.dropped = dropped;
 		return this.same >= SETTLED_FRAMES || this.cut >= LONGEST_WAIT;
+	}
+
+	/** Counts again from the next frame, so a question that costs a sum waits as long once more. */
+	restart(): void {
+		this.same = 0;
+		this.cut = 0;
 	}
 }
 

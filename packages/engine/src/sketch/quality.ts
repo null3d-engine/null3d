@@ -304,7 +304,7 @@ export interface Quality {
 	readonly choice: QualityPreset | 'auto';
 	/**
 	 * The settings in use: the preset's values, with the values of the page's options and the
-	 * changes that `set` made.
+	 * changes that `set` made. The object always reads the settings in use, and takes no write.
 	 */
 	readonly settings: Readonly<QualitySettings>;
 	/**
@@ -504,6 +504,17 @@ function limitCutWarning(
 		: `${cut} of a phone or a tablet. The engine uses ${limit}.`;
 }
 
+/**
+ * A view of `values` that always reads their present values and takes no write: a write throws, as
+ * on every frozen object. It is made once, so a read of it allocates nothing.
+ */
+function readOnlyView<T extends object>(values: T): Readonly<T> {
+	const view = {};
+	for (const name of Object.keys(values) as (keyof T & string)[])
+		Object.defineProperty(view, name, { enumerable: true, get: () => values[name] });
+	return Object.freeze(view) as Readonly<T>;
+}
+
 /** No change since the frame that last asked. */
 export const NO_CHANGE = 0;
 /** A change of settings that apply during play, which the change handlers hear of. */
@@ -517,9 +528,12 @@ export const RESTART_CHANGE = 2;
  * the render scale.
  */
 export class SketchQuality implements Quality {
-	preset: QualityPreset;
+	/** The preset and the settings in use, which only `update` changes. */
+	private running: QualityPreset;
+	private readonly values: QualitySettings;
 	readonly [BUILD_AHEAD]: BuildAhead = { preset: undefined, hosts: new Set() };
-	readonly settings: QualitySettings;
+	/** What the sketch and the engine read of `values`. A write to it cannot raise a limit. */
+	readonly settings: Readonly<QualitySettings>;
 	readonly handlers = new Set<(quality: Quality) => void>();
 	/** The change that the next frame's handlers hear of. */
 	private change = NO_CHANGE;
@@ -562,10 +576,11 @@ export class SketchQuality implements Quality {
 		governor?: QualityGovernor,
 		readonly textureMemory: TextureMemory = NO_TEXTURE_MEMORY,
 	) {
-		this.preset = start.preset;
+		this.running = start.preset;
 		this.tier = start.tier;
 		this.caps = start;
-		this.settings = this.held(start.settings, start.preset);
+		this.values = this.held(start.settings, start.preset);
+		this.settings = readOnlyView(this.values);
 		this.options = this.withStartValues(start.options);
 		this.highest = start.highest;
 		this.choice = start.choice ?? 'auto';
@@ -599,6 +614,10 @@ export class SketchQuality implements Quality {
 				return false;
 			},
 		};
+	}
+
+	get preset(): QualityPreset {
+		return this.running;
 	}
 
 	/** Runs the calibration of a first run, which the sketch runner gives. */
@@ -786,6 +805,14 @@ export class SketchQuality implements Quality {
 		return holdLimits({ ...settings }, preset, this.caps.textureCapMiB);
 	}
 
+	/**
+	 * What a change gives the engine: a copy of every setting in use, with every limit cut again. So
+	 * no value reaches the engine past its limit, whichever setting the change names.
+	 */
+	private applied(): QualitySettings {
+		return this.held(this.values, this.running);
+	}
+
 	/** The GPU path whose preset values apply, from the start. */
 	private readonly tier?: Tier;
 
@@ -826,7 +853,7 @@ export class SketchQuality implements Quality {
 		this.apply(
 			{
 				preset: this.preset,
-				settings: { ...this.settings },
+				settings: this.applied(),
 				...(check && { check }),
 				checked: true,
 			},
@@ -864,7 +891,7 @@ export class SketchQuality implements Quality {
 		check?: PresetCheck,
 		choice?: QualityPreset | 'auto',
 	): Promise<void> {
-		const current = this.settings as unknown as Record<string, unknown>;
+		const current = this.values as unknown as Record<string, unknown>;
 		const changed: QualitySettingName[] = [];
 		let restart = preset !== this.preset;
 		for (const [name, value] of Object.entries(this.held(settings, preset))) {
@@ -876,16 +903,16 @@ export class SketchQuality implements Quality {
 		if (!restart && changed.length === 0) {
 			// A pick of the preset that already runs changes no setting, but it is still the
 			// visitor's choice, which the page keeps for the next start.
-			if (choice !== undefined) this.apply({ preset, settings: { ...this.settings }, choice }, []);
+			if (choice !== undefined) this.apply({ preset, settings: this.applied(), choice }, []);
 			return Promise.resolve();
 		}
-		this.preset = preset;
+		this.running = preset;
 		this.change = restart ? RESTART_CHANGE : Math.max(this.change, LIVE_CHANGE);
 		if (restart) this.restart = true;
 		this.apply(
 			{
 				preset,
-				settings: { ...this.settings },
+				settings: this.applied(),
 				...(check && { check }),
 				...(choice !== undefined && { choice }),
 			},

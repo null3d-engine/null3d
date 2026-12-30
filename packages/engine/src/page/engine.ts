@@ -3520,7 +3520,7 @@ async function startEngine(
 				calibrationStore?.markScale(update.preset, update.settledScale);
 				return;
 			}
-			canvasWatch?.setCaps(update.settings);
+			canvasWatch?.setCaps(update);
 			mode.preset = update.preset;
 			// A preset that the sketch asked for is the visitor's own choice, which its next start
 			// runs without the engine measuring again.
@@ -4444,7 +4444,7 @@ async function startEngine(
 		const watch = watchCanvas(
 			options.canvas,
 			control,
-			quality.settings,
+			quality,
 			capabilities.maxCanvasSize,
 			!canvasHold.sized,
 		);

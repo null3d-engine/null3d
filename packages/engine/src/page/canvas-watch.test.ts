@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { presetLimit, type QualityPreset } from '../quality/presets';
 import { controlViews, createControlBuffer, Slot } from '../shared/control';
-import { canvasPixels, watchCanvas } from './canvas-watch';
+import { type CanvasCaps, canvasPixels, watchCanvas } from './canvas-watch';
 
 /** No limit on the canvas's pixels. */
 const NONE = Number.POSITIVE_INFINITY;
@@ -97,13 +98,20 @@ describe('watchCanvas', () => {
 		return { canvas, control: createControlBuffer(false) };
 	};
 
+	/** The caps of a page on High that asks for `maxPixels`, at one device pixel per CSS pixel. */
+	const caps = (maxPixels: number, preset: QualityPreset = 'high'): CanvasCaps => ({
+		preset,
+		settings: { maxPixelRatio: 1, maxPixels },
+	});
+
 	test('holds the canvas to the pixel limit from the start and after a change of it', () => {
 		const { canvas, control } = page();
 		const { slots } = controlViews(control);
 		const size = () => [slots[Slot.CanvasWidth], slots[Slot.CanvasHeight]];
-		const caps = { maxPixelRatio: 1, maxPixels: 500_000 };
 		const told: string[] = [];
-		const watch = watchCanvas(canvas, control, caps, 8192, false, (text) => told.push(text));
+		const watch = watchCanvas(canvas, control, caps(500_000), 8192, false, (text) =>
+			told.push(text),
+		);
 		watch.listen(true);
 		expect(size()).toEqual([1000, 500]);
 		expect(watch.askedPixels).toBe(2_000_000);
@@ -111,20 +119,52 @@ describe('watchCanvas', () => {
 		expect(told[0]).toContain('asks for 2000 x 1000 pixels, past the limit of 500,000');
 		expect(told[0]).toContain('draws 1000 x 500');
 		expect(told[0]).toContain('maxPixels');
-		watch.setCaps({ maxPixelRatio: 1, maxPixels: 125_000 });
+		watch.setCaps(caps(125_000));
 		expect(size()).toEqual([500, 250]);
-		watch.setCaps({ maxPixelRatio: 1, maxPixels: NONE });
+		watch.setCaps(caps(NONE, 'ultra'));
 		expect(size()).toEqual([2000, 1000]);
 		expect(watch.askedPixels).toBe(2_000_000);
 		expect(told).toHaveLength(1);
 		watch.listen(false);
 	});
 
+	test("names a heavier preset for the preset's own limit, and the page's value where that cuts", () => {
+		/** The warning for a canvas of `width` CSS pixels a side, after a start on `from` and `to`. */
+		const told = (width: number, from: CanvasCaps, to = from) => {
+			const { control } = page();
+			const canvas = {
+				getBoundingClientRect: () => ({ width, height: width }),
+			} as HTMLCanvasElement;
+			const texts: string[] = [];
+			const watch = watchCanvas(canvas, control, from, 65_536, false, (text) => texts.push(text));
+			watch.listen(true);
+			watch.setCaps(to);
+			expect(texts).toHaveLength(1);
+			return texts[0] as string;
+		};
+		const high = presetLimit('maxPixels', 'high');
+		const own = "The page's own maxPixels sets it";
+		const heavier = 'A heavier preset';
+		expect(told(10_000, caps(high))).toContain(heavier);
+		expect(told(10_000, caps(high))).not.toContain(own);
+		expect(told(10_000, caps(high - 1))).toContain(own);
+		expect(told(10_000, caps(high - 1))).not.toContain(heavier);
+		expect(told(2000, caps(500_000, 'ultra'))).toContain(own);
+		// The preset that a change brings counts, not the one of the start.
+		const low = presetLimit('maxPixels', 'low');
+		const side = Math.ceil(Math.sqrt(low)) + 100;
+		expect(told(side, caps(high), caps(low, 'low'))).toContain(heavier);
+		expect(told(side, caps(low, 'low'))).toContain(heavier);
+		expect(told(side, caps(NONE, 'ultra'), caps(low, 'medium'))).toContain(own);
+	});
+
 	test('says nothing of a canvas within the pixel limit, nor of one that the GPU path makes smaller', () => {
 		const { control, canvas } = page();
 		const told: string[] = [];
-		const caps = { maxPixelRatio: 1, maxPixels: 2_000_000 };
-		watchCanvas(canvas, control, caps, 1500, false, (text) => told.push(text)).listen(true);
+		const watch = watchCanvas(canvas, control, caps(2_000_000), 1500, false, (text) =>
+			told.push(text),
+		);
+		watch.listen(true);
 		const { slots } = controlViews(control);
 		expect(slots[Slot.CanvasWidth]).toBe(1500);
 		expect(told).toEqual([]);

@@ -445,6 +445,54 @@ describe('the fixed limits of a preset', () => {
 		});
 	});
 
+	for (const name of LIMIT_SETTINGS)
+		it(`takes no write to ${name}, and no later change raises it`, async () => {
+			const { quality, applied } = medium();
+			const settings = quality.settings as QualitySettings;
+			const limit = settings[name];
+			expect(() => {
+				settings[name] = Number.POSITIVE_INFINITY;
+			}).toThrow(TypeError);
+			expect(() => Object.assign(settings, { [name]: Number.POSITIVE_INFINITY })).toThrow(
+				TypeError,
+			);
+			expect(Object.isFrozen(settings)).toBe(true);
+			expect(() => Object.defineProperty(settings, name, { value: 1e9 })).toThrow(TypeError);
+			expect(settings[name]).toBe(limit);
+			// Every setting goes to the engine with each change, whichever setting the change names.
+			await quality.set({ shadowFilter: 1 });
+			expect(applied).toHaveLength(1);
+			expect(applied[0]?.settings[name]).toBe(limit);
+			expect(applied[0]?.settings.shadowFilter).toBe(1);
+			// What the engine takes is its own copy, so a write to it changes no later one.
+			(applied[0] as QualityUpdate).settings[name] = Number.POSITIVE_INFINITY;
+			quality.report(undefined);
+			expect(applied[1]?.settings[name]).toBe(limit);
+			expect(settings[name]).toBe(limit);
+		});
+
+	it('takes no write to the preset, which would bring the limits of another', async () => {
+		const { quality, applied } = medium();
+		expect(() => {
+			(quality as { preset: QualityPreset }).preset = 'ultra';
+		}).toThrow(TypeError);
+		await quality.set({ textureMemoryMiB: Number.POSITIVE_INFINITY });
+		await quality.set({ shadowFilter: 1 });
+		expect(applied.at(-1)?.preset).toBe('medium');
+		for (const name of LIMIT_SETTINGS) expect(applied.at(-1)?.settings[name]).toBe(MEDIUM[name]);
+	});
+
+	it('shows each change in the settings that a sketch read before it', async () => {
+		const { quality } = medium();
+		const { settings } = quality;
+		await quality.set({ maxPixels: 100_000 });
+		expect(settings.maxPixels).toBe(100_000);
+		expect(quality.settings).toBe(settings);
+		await quality.setPreset('low');
+		expect({ ...settings }).toEqual(fromMedium('low'));
+		expect(structuredClone(settings)).toEqual({ ...settings });
+	});
+
 	it('leaves Ultra without a limit', async () => {
 		const printed = await warnings(async () => {
 			const { quality } = medium();

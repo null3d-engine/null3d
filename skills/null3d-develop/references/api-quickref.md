@@ -822,7 +822,7 @@ Passes are declarations: the engine checks them, orders them, and shares memory 
 
 ```ts
 quality.preset;                         // 'low' | 'medium' | 'high' | 'ultra': the preset the engine runs
-quality.settings.maxPixelRatio;         // the settings in use
+quality.settings.maxPixelRatio;         // the settings in use; a write throws a TypeError, so change them with set()
 quality.set({ maxPixelRatio: 1.5 });    // from the next frame; E1213 for another setting or value
 quality.renderScale;                    // the part of the canvas's width and height the scene draws at now
 quality.set({ minRenderScale: 0.5, maxRenderScale: 1 });  // the range dynamic resolution moves in; 1 and 1 turn it off
