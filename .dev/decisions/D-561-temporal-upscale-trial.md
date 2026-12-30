@@ -2,7 +2,7 @@
 
 Status: trial. Built and measured on one Mac with an Apple GPU. The owner decides if it becomes an option of a page. Task: none.
 
-Summary: The engine can draw fewer pixels and rebuild the whole canvas over several frames. It saves a fifth to two fifths of the frame time, less than the marks that were set before the first run. At half the pixels it looks close to the full size, with more flicker in one of the two scenes. So no preset turns it on, and only a switch in the page's address does.
+Summary: The engine can draw fewer pixels and rebuild the whole canvas over several frames, but only a switch in the page's address turns it on, and no preset does. In flight it saves a third to two fifths of the frame time at Creek and a fifth to a quarter at the Island, where a held camera gains about 1 ms, and it misses every time mark set before the first run. At half the pixels it looks close to the full size at Creek, and less sharp with more flicker at the Island.
 
 ## Question
 
@@ -18,19 +18,33 @@ Summary: The engine can draw fewer pixels and rebuild the whole canvas over seve
 
 ## Data
 
-High at 3,024 x 1,720 pixels with FXAA, by day. Each ratio is a canvas pixel's side over a drawn pixel's. The marks were set before the first run.
+An M3 Max at High, 3,024 x 1,720 pixels, FXAA, by day, on a display of 60 Hz. `bun bench/route-cost.ts --preset high --query upscale=<ratio>` timed Creek at second 90 of its route and the Island at second 49. The Island ran alone on 311886223, with two flights for each row, and the full size ran before and after. Creek ran on the joined branch of that night, 3464dc4b8. A ratio is the side of a drawn pixel over the side of a canvas pixel. The marks were set before the first run.
 
-| Ratio | Pixels drawn | Mark: least time saved | Saved, first scene | Saved, second scene in flight |
-| --- | --- | --- | --- | --- |
-| 1.41 | 50% | 38% | 33% | 18% |
-| 1.63 | 38% | 48% | 39 to 43%, together with a ratio of 1.73 | 24% |
+| Ratio | Pixels drawn | Mark: time left | Creek held | Creek in flight | Island held | Island in flight |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1, the full size | 100% | - | 49.9 ms | 52.0 ms | 34.4 and 33.9 ms | 49.2 ms |
+| 1.41 | 50% | 62% | 33.3 ms, 67% | 34.7 ms, 67% | 33.3 ms | 40.4 ms, 82% |
+| 1.63 | 38% | 52% | 33.3 ms, 67% | 31.6 ms, 61% | 33.2 ms | 36.8 ms, 75% |
+| 1.73 | 33% | 48% | 33.0 ms, 66% | 29.7 ms, 57% | not measured | not measured |
 
-Look against a reference of many samples: a ratio of 1.41 meets every mark in the first scene. In the second it misses two: it is less sharp under a still camera, 0.78 of the reference against a mark of 0.85, and it flickers more.
+A held camera waits for the display, so its times move in steps of 16.7 ms and are coarse. The upscaler's own passes took 3.3 to 6.2 ms at the Island, against a mark of 2 ms.
+
+## Look
+
+Each figure compares with a picture of four times the size. A figure of 1 is as sharp as that picture.
+
+| Figure | Mark | Creek at 1, 1.41 and 1.73 | Island at 1, 1.41 and 1.73 |
+| --- | --- | --- | --- |
+| Sharp, held | at least 0.85 | 1.06, 0.89, 0.80 | 0.96, 0.78, 0.72 |
+| Sharp, in flight | at least 0.85 | 1.05, 0.91, 0.83 | 0.96, 0.90, 0.84 |
+| Flicker in flight | at most 0.75 of the full size | 2.36, 1.70, 1.54 | 3.03, 3.21, 3.09 |
+
+Nobody measured the look at 1.63.
 
 ## Rejected
 
-- **The upscale at High for every scene.** It misses the marks for time, and two of the marks for the look in one of the two scenes.
-- **A ratio of 1.73.** It draws a third of the pixels, and too much of the fine detail is lost.
+- **The upscale at High for every scene.** It misses the marks for time, and two of the marks for the look at the Island.
+- **A ratio of 1.73.** It misses the marks for sharp detail in both scenes, held and in flight.
 
 ## Limits
 

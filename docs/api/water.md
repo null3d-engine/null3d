@@ -610,7 +610,8 @@ make another.
 The mesh ends at `reach`, and its cells grow with distance. A longer reach makes the cells near the
 camera larger too, so a preset with few `segments` loses its fine waves. Give `horizon` instead: the
 last ring of cells alone then runs on to that distance, for no extra triangles. Use it where a high
-camera sees the sea end before the sky.
+camera sees the sea end before the sky. A light's `'auto'` shadow distance grows with it, so give that
+light a fixed `distance`.
 
 ### The ocean object
 

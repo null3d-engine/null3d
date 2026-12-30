@@ -230,7 +230,7 @@ A cascade's kept map takes as much GPU memory as the cascade's own map. It only 
 
 The second cascade gets a kept map first and the nearest one last, since most of what moves is near the camera. When a light needs more of the atlas, the kept maps go first, in that frame. A cascade without one draws every caster, and its shadows look the same.
 
-So larger shadow maps can cost their own kept maps. On Medium, three cascades of 2,048 texels take 24 MiB and leave room to keep them all. Three of 4,096 would take 96 MiB, more than the limit, so they draw at 2,048. On High, four of 4,096 take 128 MiB, and their kept maps take the other 128. Spot and point lights with shadows take room from them too.
+So larger shadow maps can cost their own kept maps. On Medium, three cascades of 2,048 texels take 24 MiB and leave room to keep them all, if you turn the kept maps on there. Three of 4,096 would take 96 MiB, more than the limit, so they draw at 2,048. On High, four of 4,096 take 128 MiB, and their kept maps take the other 128. Spot and point lights with shadows take room from them too.
 
 The `keepStillShadows` quality setting turns the kept maps on and off, also during play: `quality.set({ keepStillShadows: false })` gives their memory back. WebGL2 cannot copy depth, so it keeps no such map and draws every caster.
 
