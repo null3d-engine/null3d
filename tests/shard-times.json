@@ -6389,9 +6389,15 @@
 				"a page with every file and no result fails at its time limit": 1
 			},
 			"soft-shadow-feet.spec.ts": {
-				"soft-shadows-compat-pipelined: no light streaks into full shade, and no shade into full sun": 156,
-				"soft-shadows-webgl2-pipelined: no light streaks into full shade, and no shade into full sun": 78,
-				"soft-shadows-webgpu-pipelined: no light streaks into full shade, and no shade into full sun": 234
+				"soft-shadows-compat-pipelined, hero's map: no light streaks into full shade, and no shade into full sun": 62,
+				"soft-shadows-compat-pipelined, map of 1024: no light streaks into full shade, and no shade into full sun": 29,
+				"soft-shadows-compat-pipelined, map of 2048: no light streaks into full shade, and no shade into full sun": 65,
+				"soft-shadows-webgl2-pipelined, hero's map: no light streaks into full shade, and no shade into full sun": 31,
+				"soft-shadows-webgl2-pipelined, map of 1024: no light streaks into full shade, and no shade into full sun": 15,
+				"soft-shadows-webgl2-pipelined, map of 2048: no light streaks into full shade, and no shade into full sun": 32,
+				"soft-shadows-webgpu-pipelined, hero's map: no light streaks into full shade, and no shade into full sun": 93,
+				"soft-shadows-webgpu-pipelined, map of 1024: no light streaks into full shade, and no shade into full sun": 43,
+				"soft-shadows-webgpu-pipelined, map of 2048: no light streaks into full shade, and no shade into full sun": 98
 			},
 			"soft-shadows.spec.ts": {
 				"a visit draws the sun's edges that it asks for, whatever the last one stored, on webgl2": 49,
