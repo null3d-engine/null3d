@@ -705,12 +705,16 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	const shares: number[] = [];
 	const capacities: number[] = [];
 	const passes: GradedPass[] = [];
-	/** What the grass made, in that order. The newest goes first, so a draw goes before its parts. */
+	/** What the grass made, oldest first, so each part goes after the parts that were made before it. */
 	const own: { destroy(): void }[] = [];
+	let freed = false;
 	const free = (): void => {
+		if (freed) return;
+		freed = true;
 		// A pass reads its draw's buffers and its tufts' texture, so the passes go first.
 		for (const { pass } of passes) ctx.render.removePass(pass);
-		for (const part of own.reverse()) part.destroy();
+		// Newest first, so a draw goes before the texture and the buffers that it reads.
+		for (let k = own.length - 1; k >= 0; k--) own[k]?.destroy();
 		// The settings of still air belong to every grass that no wind moves.
 		if (held) airSettings.destroy();
 	};
@@ -808,6 +812,9 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		const capacity = rows.length;
 		capacities.push(capacity);
 		if (compute) {
+			// The texture is made before the draw that reads it, so the draw is freed first.
+			const texture = tuftTexture(ctx.textures, rows, place);
+			own.push(texture);
 			const draw = await ctx.scene.addComputeInstances(
 				defineFeature({
 					name: `grass-blades-${shape}`,
@@ -854,8 +861,6 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 				set: (casts) => draw.object.setCastShadows(casts),
 			});
 			draw.object.setReceiveShadows(true);
-			const texture = tuftTexture(ctx.textures, rows, place);
-			own.push(texture);
 			// The pass's values: the camera's place and flag, its right, up and forward with its
 			// lens, then the tufts that the preset draws, the material's index, the data texture's
 			// width and the distance limit.

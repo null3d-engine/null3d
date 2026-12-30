@@ -2185,6 +2185,7 @@ export class Textures {
 				this,
 				texture.fromFile,
 			);
+			target.layout = texture.layout;
 			return { file, level, target, failures: 0 };
 		}
 		return undefined;

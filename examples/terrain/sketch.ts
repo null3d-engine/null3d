@@ -138,7 +138,7 @@ export default defineSketch(async (ctx) => {
 	return {
 		onUpdate(dt) {
 			if (!view.userCamera) circle(time.now);
-			camera.getWorldPosition(eye);
+			camera.getPosition(eye);
 			terrain.update(eye);
 			water.update();
 			view.update(dt);
