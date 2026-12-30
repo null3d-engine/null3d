@@ -1875,6 +1875,7 @@ export interface MeshLevel {
 	distance?: number;
 	error?: number;
 	fade?: boolean;
+	flatToSun?: boolean;
 	material?: Material;
 	mesh: MeshGeometry;
 }

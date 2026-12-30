@@ -283,10 +283,10 @@ export interface MeshLevel {
 	 */
 	measured?: boolean;
 	/**
-	 * @internal True for a level with an `error` whose shape the sun sees as it sees the finer
-	 * levels', as a camera-facing card's quad: the sun's shadow maps then draw this level at every
-	 * distance where the finer levels before it have switched, so give it as the first of its set.
-	 * The views of cameras and lamps still switch by the error.
+	 * True for a level with an `error` whose shape the sun sees as it sees the finer levels', such as
+	 * the flat quad of a card that faces the camera. The sun's shadow maps then draw this level at
+	 * every distance where the finer levels before it have switched, so give it as the first of its
+	 * set. The views of cameras and lamps still switch by the error. It is false by default.
 	 */
 	flatToSun?: boolean;
 	/**
