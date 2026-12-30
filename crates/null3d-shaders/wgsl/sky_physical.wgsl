@@ -90,6 +90,19 @@ fn star_light(d: vec3f, star: vec3f, flux: f32, size: f32, height: f32, clock: f
     return flux * twinkle * exp(-(distance * distance) / (size * size)) / (PI * size * size);
 }
 
+/// The least radius of a star's spot in the pixels of a picture that the render scale makes smaller
+/// than its canvas. The samples of a smaller spot would miss part of its light as it moves between
+/// two pixels.
+const STAR_PIXELS: f32 = 0.5;
+
+/// The radius in radians of a star's spot, for pixels `pixel` radians wide: `share` of a pixel, and
+/// at least `least`. A lower render scale, which leaves out the share `left_out` of the canvas's
+/// pixels, keeps the spot that the whole canvas shows down to `STAR_PIXELS` of its own wider pixels.
+/// Without this, the bright stars grow into dull discs and the faint ones go under the sky's light.
+fn star_size(pixel: f32, share: f32, least: f32, left_out: f32) -> f32 {
+    return max(pixel * max(share * (1.0 - left_out), STAR_PIXELS), least);
+}
+
 #ifdef STAR_MAP
 /// The star map: a layer for each face of a cube that turns with the stars, whose cells hold one
 /// star at most. A texel is the star's place in its cell, its magnitude and its color. A map with a
@@ -147,8 +160,8 @@ fn stars(d: vec3f, pixel: f32, time: f32) -> vec3f {
     let star = cube_direction((cell + texel.xy) / cells * 2.0 - 1.0, place.z);
     let flux = STAR_FIRST * exp2(STAR_STEP * (1.0 - (texel.z * 8.5 - 2.0)));
     let clock = time * (5.0 + 9.0 * texel.y);
-    return glow + star_tint(texel.w)
-        * star_light(sky, star, flux, max(pixel * 0.95, STAR_SIZE), d.y, clock, texel.x * 60.0);
+    let size = star_size(pixel, 0.95, STAR_SIZE, values.cloud_place.w);
+    return glow + star_tint(texel.w) * star_light(sky, star, flux, size, d.y, clock, texel.x * 60.0);
 }
 #else
 /// The three numbers from 0 to 1 of a cell of the sky, from an integer hash of its coordinates,
@@ -174,7 +187,8 @@ fn stars(d: vec3f, pixel: f32, time: f32) -> vec3f {
     let flux = 2.5e-6 * pow(1.0 - rank, 6.0) + 1.5e-7;
     let tint = mix(vec3f(1.0, 0.8, 0.64), vec3f(0.8, 0.88, 1.0), sqrt(fract(h.y * 7.31 + h.z)));
     let clock = time * (5.0 + 9.0 * h.z);
-    return tint * star_light(d, star, flux, max(pixel, 0.0003), d.y, clock, h.y * 60.0);
+    let size = star_size(pixel, 1.0, 0.0003, values.cloud_place.w);
+    return tint * star_light(d, star, flux, size, d.y, clock, h.y * 60.0);
 }
 #endif
 

@@ -37,6 +37,7 @@ use crate::cloud_layers::{CloudLayers, LayersUniform};
 use crate::frame::{
     FrameInput, LINEAR_LEVEL, RecordError, SceneSettings, UploadArena, clamp_sampler,
 };
+use crate::graph::RenderScale;
 use crate::physical_sky_light::{AirModel, HOLD_ROWS};
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
@@ -229,6 +230,8 @@ pub(crate) struct SkyUniform {
     /// brightness, below 0 for those of a star map.
     discs: [f32; 4],
     clouds: [f32; 4],
+    /// The clouds' elevation, time and definition, and the share of the canvas's pixels across that
+    /// the render scale leaves out, for the stars alone.
     cloud_place: [f32; 4],
     /// The star map's turn.
     star_turn: [f32; 4],
@@ -285,6 +288,15 @@ impl SkyUniform {
     fn with_star_map(mut self, map: &StarMap) -> Self {
         self.star_turn = map.turn;
         self.discs[3] = -self.discs[3];
+        self
+    }
+
+    /// The block for a picture at the render scale `scale`, which keeps each star the size that the
+    /// whole canvas gives it. A sky without stars, and one at the full scale, keeps its block.
+    fn at_scale(mut self, scale: RenderScale) -> Self {
+        if self.discs[3] != 0.0 {
+            self.cloud_place[3] = (1000 - scale.thousandths()) as f32 / 1000.0;
+        }
         self
     }
 
@@ -438,7 +450,7 @@ pub(crate) fn record_frame(
             cloud_steps,
             settings.keeps_sky_tiers() || settings.sky_maps().reads_panorama(),
         ),
-        settings.star_map(),
+        (settings.star_map(), input.render_scale),
         |id| input.draws && pipelines.built(id, input.pipelines_built),
     )?;
     if let Some(height) = pass.height() {
@@ -663,9 +675,9 @@ impl PhysicalSkyPass {
     /// with the background's `intensity`, or nothing without a physical sky, which then frees the
     /// tables unless `keep` holds them, as the settings do and as a sky map's fill that still reads
     /// the panorama does. `cloud_steps` is the cloud tier's. `stars` is the scene's star map, which
-    /// [`PhysicalSkyPass::record_stars`] draws. `built` says whether the tables' pipeline draws in
-    /// this frame: while it does not, the tables wait and the frame shows no physical sky,
-    /// so no frame counts a table as drawn that the GPU never drew.
+    /// [`PhysicalSkyPass::record_stars`] draws, and the frame's render scale. `built` says whether
+    /// the tables' pipeline draws in this frame: while it does not, the tables wait and the frame
+    /// shows no physical sky, so no frame counts a table as drawn that the GPU never drew.
     pub(crate) fn record(
         &mut self,
         list: &mut DrawList,
@@ -674,7 +686,7 @@ impl PhysicalSkyPass {
         camera: [f32; 3],
         intensity: f32,
         (cloud_steps, keep): (u32, bool),
-        stars: Option<StarMap>,
+        (stars, scale): (Option<StarMap>, RenderScale),
         built: impl Fn(u32) -> bool,
     ) -> Result<(), RecordError> {
         self.ready = false;
@@ -710,6 +722,7 @@ impl PhysicalSkyPass {
         if let Some(map) = &stars {
             uniform = uniform.with_star_map(map);
         }
+        let uniform = uniform.at_scale(scale);
         if self.written != Some(uniform) {
             let (at, bytes) = arena.push(bytes_of(&uniform))?;
             list.push(Op::WriteBuffer, &[self.ids.buffer, 0, at, bytes])?;
@@ -989,6 +1002,14 @@ mod tests {
         };
         assert_eq!(block(0.7).with_star_map(&map).discs[3], -0.7);
         assert_eq!(block(0.0).with_star_map(&map), block(0.0));
+        // The stars, mapped or scattered, learn how much of the canvas the picture leaves out. The
+        // full scale and a sky without stars change nothing of the block.
+        let half = RenderScale::from_thousandths(500);
+        for stars in [block(0.7), block(0.7).with_star_map(&map)] {
+            assert_eq!(stars.at_scale(half).cloud_place[3], 0.5);
+            assert_eq!(stars.at_scale(RenderScale::FULL), stars);
+        }
+        assert_eq!(block(0.0).at_scale(half), block(0.0));
     }
 
     /// The `const <name>: vec2f = vec2f(<width>.0, <height>.0);` lines of a WGSL source.

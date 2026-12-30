@@ -228,7 +228,7 @@ export default defineSketch(async ({ scene, assets, post, time }) => {
 ```
 
 - **The sun keeps its own path.** It stands toward -Z at noon by default, or toward +Z with `noonSide: 'south'`. The stars rise on the side where the sun rises.
-- **Stars stay points.** A star has the same small size in the sky at every resolution, and never less than a pixel to each side. Its whole light stays the same, so a moving camera does not make it flicker.
+- **Stars stay points.** A star has the same small size in the sky at every resolution. A lower render scale keeps that size too, until the star is about as small as one pixel of the picture. Its whole light stays the same, so a moving camera does not make it flicker.
 - **The first map downloads its shaders**, `'star_map'`. The sky draws without stars until the map and its shaders are ready.
 - **On Low the analytic sky stands in**, which has no stars.
 

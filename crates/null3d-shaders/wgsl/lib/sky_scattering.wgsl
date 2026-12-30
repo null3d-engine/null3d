@@ -69,7 +69,9 @@ struct SkyValues {
     discs: vec4f,
     /// The cloud scale, speed, coverage and density, as the analytic sky takes them.
     clouds: vec4f,
-    /// The cloud elevation, the time in seconds, and two spares.
+    /// The cloud elevation, the time in seconds, the clouds' definition, and the share of the
+    /// canvas's pixels across that a lower render scale leaves out, which only the stars read: 0 at
+    /// the full scale, and 0 without stars.
     cloud_place: vec4f,
     /// The turn of the star map, as the quaternion that takes the sky's equatorial directions into
     /// the scene.
