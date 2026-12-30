@@ -1177,6 +1177,19 @@ export interface GradingSettings {
 	whiteBalance?: WhiteBalanceSettings | false;
 }
 
+declare class GroundCover {
+	destroy(): void;
+	hide(): void;
+	show(finest: number, eye?: Vec3Like, perMeter?: number): void;
+}
+export type { GroundCover };
+
+export interface GroundCoverOptions {
+	readonly cells: number;
+	readonly lows: Float32Array;
+	readonly size: number;
+}
+
 declare class Group extends Object3D {
 }
 export type { Group };
@@ -2122,6 +2135,11 @@ export interface PassReadResult {
 
 export type PassScale = 0.25 | 0.5 | 1;
 
+export interface PassSurface {
+	readonly max: Vec3;
+	readonly min: Vec3;
+}
+
 export interface Percentiles {
 	count: number;
 	max: number;
@@ -2614,6 +2632,7 @@ export interface ReflectionPassOptions {
 	readonly plane: ReflectionPlane;
 	readonly reads?: readonly string[];
 	readonly scale?: PassScale;
+	readonly shownBy?: readonly PassSurface[];
 	readonly writes: string;
 }
 
@@ -2651,6 +2670,7 @@ declare class Render {
 	resetPass(pass: RenderPass): void;
 	setPassEnabled(pass: RenderPass, enabled: boolean): void;
 	setPassEvery(pass: RenderPass, every: number): void;
+	setPassShownBy(pass: RenderPass, boxes?: readonly PassSurface[]): void;
 	setPassSteps(pass: RenderPass, steps: number): void;
 	setPassUniform(pass: RenderPass, name: string, value: UniformValue): void;
 	setPassUniforms(pass: RenderPass, values: readonly number[]): void;
@@ -2710,6 +2730,7 @@ declare class Scene implements ViewHolder {
 	clone<T extends Object3D>(object: T): T;
 	createAmbientLight(options?: AmbientLightOptions): AmbientLight;
 	createDirectionalLight(options?: DirectionalLightOptions): DirectionalLight;
+	createGroundCover(options: GroundCoverOptions): GroundCover;
 	createGroup(options?: NodeOptions): Group;
 	createHemisphereLight(options?: HemisphereLightOptions): HemisphereLight;
 	createInstances(mesh: MeshGeometry, count: number, options: InstanceOptions): InstanceBatch;

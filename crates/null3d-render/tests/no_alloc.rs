@@ -38,6 +38,7 @@ use null3d_render::light_grid::{ClusterParams, DEFAULT_GRID, GridView, LightGrid
 use null3d_render::local_exposure::LocalExposure;
 use null3d_render::materials::Shading;
 use null3d_render::materials::{feature, param};
+use null3d_render::mirror::Mirror;
 use null3d_render::motion_blur::MotionBlur;
 use null3d_render::outline::Outline;
 use null3d_render::output::{Antialias, Output, SceneColor, ToneMapping};
@@ -47,7 +48,8 @@ use null3d_render::physical_sky::Atmosphere;
 use null3d_render::probe_grid::ProbeGrid;
 use null3d_render::shadow_tiles::TileSettings;
 use null3d_render::shadows::ShadowQuality;
-use null3d_render::view::ViewId;
+use null3d_render::sight::{Ground, GroundDetail, SurfaceBox};
+use null3d_render::view::{View, ViewId};
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
@@ -950,6 +952,72 @@ fn record_until<B: FrameBuilder>(world: &mut World<B>, last: u32, structure_chan
     while world.frame < last {
         world.frame += 1;
         world.record(structure_changed);
+    }
+}
+
+/// Frames of a mirror whose water comes into view and goes out again, behind the ground and past the
+/// side of the view, while the ground picks other cells: returns what the frames after warm-up
+/// allocated.
+fn hidden_mirror_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
+    let settings = world.renderer.settings_mut();
+    let water = Mirror::new([0.0, 1.0, 0.0], [0.0, -2.0, 0.0]).unwrap();
+    let view = settings
+        .add_view(View::mirror(water, Some(1), None))
+        .unwrap();
+    let pond = SurfaceBox {
+        min: [-5.0, -2.0, -5.0],
+        max: [5.0, -2.0, 5.0],
+    };
+    settings.set_view_surfaces(view, Some(&[pond; 3])).unwrap();
+    let ridge = |k: usize| {
+        if (20..24).contains(&(k / 32)) {
+            20.0
+        } else {
+            -9.0
+        }
+    };
+    let cells: Vec<f32> = (0..32 * 32).map(ridge).collect();
+    settings.set_ground(Ground::new(64.0, 32, &cells).unwrap());
+    world.show(view);
+    let camera = world.camera;
+    let step = |world: &mut World<B>, frame: u32| {
+        // The camera turns away for some frames, and the ground hides nothing in others.
+        let turn = if frame % 12 < 4 { 1.0 } else { 0.0 };
+        let turn = [turn, 0.0, 0.0, 1.0 - turn];
+        world.scene.set_rotation(camera, turn).unwrap();
+        let ground = world.renderer.settings_mut().ground_mut().unwrap();
+        ground.set_detail((frame % 6 < 3).then_some(GroundDetail {
+            eye: [0.0, 0.0, 20.0 + f64::from(frame % 3)],
+            finest: 1.0,
+            per_meter: 0.01,
+        }));
+        world.frame = frame;
+        world.record(frame == 1);
+        world.renderer.settings().views()[view.index()]
+            .target()
+            .hidden
+    };
+    let mut hidden = 0;
+    for frame in 1..=24 {
+        step(&mut world, frame);
+    }
+    CountingAllocator::arm();
+    for frame in 25..=144 {
+        hidden += u32::from(step(&mut world, frame));
+    }
+    let allocated = CountingAllocator::disarm();
+    assert!((60..100).contains(&hidden), "the mirror rests in {hidden}");
+    allocated
+}
+
+#[test]
+fn recording_frames_whose_mirror_rests_allocates_nothing() {
+    let _only = CountingAllocator::exclusive();
+    CountingAllocator::track_this_thread();
+    assert_eq!(hidden_mirror_allocations(World::new()), 0, "WebGPU");
+    for multi_draw in [true, false] {
+        let allocated = hidden_mirror_allocations(webgl2_world(multi_draw));
+        assert_eq!(allocated, 0, "WebGL2, multi-draw {multi_draw}");
     }
 }
 

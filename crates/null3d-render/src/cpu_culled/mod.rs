@@ -3446,14 +3446,14 @@ impl FrameBuilder for CpuCulledRenderer {
         self.settings.prepare_probe_capture(input.frame);
         // A view's turn moves on before the frame culls it: the objects it draws are the ones its
         // cadence gives this frame, not the turn that the frame before saw.
-        self.settings
-            .pace_views(input.canvas, input.render_scale, input.draws);
         let (scene, parity, canvas, scale) = (
             input.scene,
             input.parity(),
             input.canvas,
             input.render_scale,
         );
+        self.settings
+            .pace_views(scene, parity, canvas, scale, input.draws);
         self.shadow = self.settings.shadow_frame(input);
         let camera = self
             .settings

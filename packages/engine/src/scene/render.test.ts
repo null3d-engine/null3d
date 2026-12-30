@@ -92,6 +92,12 @@ function setup(webgl2 = false) {
 			calls.push(['enabled', place, on]);
 			return 0;
 		},
+		coverStaging: (words: number) => (words > 0 ? 512 : 0),
+		setPassSurfaces(place: number, count: number) {
+			const words = new Float32Array(memory, 512, Math.max(count, 0) * 6);
+			calls.push(['surfaces', place, count, [...words]]);
+			return 0;
+		},
 		setScenePassEvery(place: number, every: number) {
 			calls.push(['every', place, every]);
 			return 0;
@@ -109,6 +115,9 @@ function setup(webgl2 = false) {
 		view: (type: typeof Uint8Array, address: number, length: number) =>
 			new type(memory, address, length),
 		heap: (type: typeof Float32Array | typeof Uint32Array) => new type(memory),
+		f32: (address: number, length: number) => new Float32Array(memory, address, length),
+		checkGrowth: (result: number, call: string, what?: string, isStatus = false): number =>
+			core.check(result, call, what, isStatus),
 		check(result: number, call: string, what?: string, isStatus = false) {
 			if (isStatus ? result !== 0 : result === 0) throw coreFailure(glue, call, what);
 			return result;
@@ -525,6 +534,49 @@ describe('render passes', () => {
 			['enabled', 1, false],
 			['remove', 1],
 		]);
+	});
+
+	it('names the surfaces that show a reflection pass, when it is added and after', () => {
+		const { render, calls } = setup();
+		const plane = { point: [0, 0, 0] } as const;
+		const pond = { min: [1, -0.5, 2], max: [3, 0.5, 4] } as const;
+		const lake = { min: [-9, 0, -9], max: [-1, 0, -1] } as const;
+		const pass = render.addPass({ kind: 'reflection', writes: 'w', plane, shownBy: [pond] });
+		expect(calls.slice(1)).toEqual([['surfaces', 1, 1, [1, -0.5, 2, 3, 0.5, 4]]]);
+		render.setPassShownBy(pass, [lake, pond]);
+		render.setPassShownBy(pass, []);
+		render.setPassShownBy(pass);
+		expect(calls.slice(2)).toEqual([
+			['surfaces', 1, 2, [-9, 0, -9, -1, 0, -1, 1, -0.5, 2, 3, 0.5, 4]],
+			['surfaces', 1, 0, []],
+			['surfaces', 1, -1, []],
+		]);
+		// A pass without boxes draws whatever the cameras see, which is the core's own default.
+		const count = calls.length;
+		const other = render.addPass({ kind: 'reflection', writes: 'x', plane });
+		expect(calls.length).toBe(count + 1);
+		for (const boxes of [
+			pond,
+			[{ min: [0, 0, 0] }],
+			[{ min: [0, 0], max: [1, 1, 1] }],
+			[{ min: [0, 0, 0], max: [1, Number.NaN, 1] }],
+			[{ min: [0, 2, 0], max: [1, 1, 1] }],
+			[null],
+		]) {
+			expect(thrown(() => render.setPassShownBy(other, boxes as never)).code).toBe('E1220');
+			const add = { kind: 'reflection', writes: 'y', plane, shownBy: boxes } as never;
+			expect(thrown(() => render.addPass(add)).code).toBe('E1220');
+		}
+		expect(calls.length).toBe(count + 1);
+		const map = render.addPass({
+			kind: 'scene',
+			camera: camera().camera,
+			writes: 'map',
+			size: [8, 8],
+		});
+		expect(thrown(() => render.setPassShownBy(map, [pond])).code).toBe('E1220');
+		render.removePass(pass);
+		expect(thrown(() => render.setPassShownBy(pass, [pond])).code).toBe('E1101');
 	});
 
 	it('refuses options that a reflection pass does not take', () => {

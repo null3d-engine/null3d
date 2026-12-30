@@ -80,6 +80,7 @@ import {
 	LENS_SHIFT_Y,
 	type Ray,
 } from './frame-cameras';
+import { GroundCover, type GroundCoverOptions } from './ground-cover';
 import {
 	checkFov,
 	checkNearFar,
@@ -4392,6 +4393,8 @@ export class Scene implements ViewHolder {
 		this.setFog(null);
 		this.overrideMaterial = null;
 		this.setDecalLayers(C.LAYERS_DEFAULT);
+		this.groundCover?.destroy();
+		this.groundCover = undefined;
 		this.activeCameraValue = undefined;
 		this.shadowCamera = undefined;
 		this.passCameras.fill(undefined);
@@ -6513,6 +6516,24 @@ export class Scene implements ViewHolder {
 	setDecalLayers(mask: number): void {
 		if (DEV) checkLayers('setDecalLayers', mask);
 		this.core.glue.setDecalLayers(mask >>> 0);
+	}
+
+	/** The ground that hides reflections' surfaces, while there is one. */
+	private groundCover: GroundCover | undefined;
+
+	/**
+	 * Tells the engine about ground that hides what is behind it, such as a terrain drawn from a
+	 * height field, so a reflection pass rests while the ground hides the surfaces of its `shownBy`.
+	 * It draws nothing. The ground is a square about the world's origin, and `options` gives the
+	 * lowest height of each of its cells. It hides nothing until `show` says how the ground draws.
+	 * A scene holds one cover, so a new one ends the one before. The terrain add-on makes it for its
+	 * ground. Throws E1208 for a size, a count of cells or a list of heights that it does not take.
+	 */
+	createGroundCover(options: GroundCoverOptions): GroundCover {
+		const cover = new GroundCover(this.core, options);
+		this.groundCover?.end();
+		this.groundCover = cover;
+		return cover;
 	}
 
 	/** The material that every mesh of the main pass draws with, or null while each uses its own. */

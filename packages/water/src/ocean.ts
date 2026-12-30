@@ -33,6 +33,8 @@ const REACH = 3000;
 const SEGMENTS = 256;
 /** How fast the mesh's cells grow with distance, where one is the even spacing. */
 const GRADE = 2.2;
+/** Half of the width of the box that holds the sea's surface for the reflection, in meters. */
+const WIDE = 1e7;
 
 /**
  * The bands that the sea holds when a page names none: a long swell, a wind sea and the chop on top.
@@ -326,8 +328,13 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	const field = textures.fromPass(bandPass);
 
 	// The mirror of the scene above the water, which the surface bends with its slopes.
+	// The mesh goes where the camera goes, so the box that holds it is as wide as any world. A band's
+	// height is four times the spread of its waves, and no crest stands six spreads over the level.
+	const room = 1.5 * bands.reduce((sum, band) => sum + band.height, 0);
+	const surface = [{ min: [-WIDE, level - room, -WIDE], max: [WIDE, level + room, WIDE] }] as const;
 	const reflection = render.addPass({
 		kind: 'reflection',
+		shownBy: surface,
 		writes: reflections === 0 ? 'oceanMirror' : `oceanMirror${reflections + 1}`,
 		plane: { point: [0, level, 0] },
 		...(options.layers !== undefined && { layers: options.layers }),
@@ -451,6 +458,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		},
 		setSurfaceDrawn(on) {
 			mesh.setVisible(on);
+			render.setPassShownBy(reflection, on ? surface : []);
 		},
 		destroy() {
 			host.destroy();

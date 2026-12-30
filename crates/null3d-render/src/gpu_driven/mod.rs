@@ -2598,8 +2598,13 @@ impl GpuDrivenRenderer {
         }));
         self.graph.set_skinning(self.skinning.dispatches());
         self.settings.prepare_probe_capture(input.frame);
-        self.settings
-            .pace_views(input.canvas, input.render_scale, input.draws);
+        self.settings.pace_views(
+            input.scene,
+            parity,
+            input.canvas,
+            input.render_scale,
+            input.draws,
+        );
         self.settings.mark_shown_views();
         self.graph
             .set_mirror_clouds(self.settings.mirror_cloud_frames(

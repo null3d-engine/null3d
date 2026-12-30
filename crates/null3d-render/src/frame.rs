@@ -17,7 +17,7 @@ use null3d_core::culling::{CULL_CHUNK, CullRun, Frustum, ROW_CELLS};
 use null3d_core::handle::Handle;
 use null3d_core::instances::{BatchTable, InstanceBatch};
 use null3d_core::jobs::JobSystem;
-use null3d_core::layers::ALL_LAYERS;
+use null3d_core::layers::{ALL_LAYERS, DEFAULT_LAYERS};
 use null3d_core::levels::{Card, FADE_BAND, LevelRule, LightLens, MEASURED_FADE_FROM, Switch};
 use null3d_core::lights::{
     AUTO_FALLBACK, FillLight, LightShadow, LightTable, LightView, MAX_FILL_DIRECTIONAL_LIGHTS,
@@ -79,6 +79,7 @@ use crate::shadows::{
     CascadeDepth, CascadeSchedule, CasterFrame, HeroShadow, MovingCasters, ShadingCamera,
     ShadowFrame, ShadowQuality, ShadowSettings, fit_cascades,
 };
+use crate::sight::{Ground, Looker, Sight, SurfaceBox};
 use crate::sky_maps::{MapSky, SkyMaps};
 use crate::ssr::{self, Ssr, TraceFrame};
 use crate::still_shadows::{Picks, StillMaps, StillShadows};
@@ -1502,6 +1503,8 @@ pub struct SceneSettings {
     bounce_measure: Option<(u32, u32)>,
     /// The CPU model of the physical sky's air, once the scene drew a physical sky.
     air: Option<AirModel>,
+    /// The surfaces that show each mirror, and the ground that may hide them.
+    sight: Sight,
     /// True while the quality settings draw the physical sky, else the analytic sky stands in.
     physical_sky: bool,
     /// The steps of each ray of the sky's volumetric cloud tier, which the quality settings set: 0
@@ -1815,6 +1818,7 @@ impl SceneSettings {
             sky_light_slot: 0,
             bounce_measure: None,
             air: None,
+            sight: Sight::default(),
             physical_sky: true,
             cloud_steps: 0,
             keep_sky_tiers: false,
@@ -4464,7 +4468,10 @@ impl SceneSettings {
         self.views[place] = view;
         self.view_names[place] = names;
         self.link_view_reads();
-        Some(ViewId::from_index(place))
+        let view = ViewId::from_index(place);
+        // The surfaces of a view that had the place show nothing of this one.
+        let _ = self.sight.set_surfaces(view, None);
+        Some(view)
     }
 
     /// Removes a view other than the camera's. Its place draws nothing until the next view added
@@ -4562,16 +4569,119 @@ impl SceneSettings {
     /// has its own, and the preset's size unless it has its own, and each view that draws once in
     /// several frames moves its turn on, drawing at once into a texture of a new size for the
     /// frame's canvas `canvas` and render scale `scale`. A frame that does not draw, `draws` false,
-    /// uses up no view's turn. A builder calls it once per frame, before it syncs its graph with
-    /// the views.
-    pub(crate) fn pace_views(&mut self, canvas: (u32, u32), scale: RenderScale, draws: bool) {
+    /// uses up no view's turn, and a mirror whose surfaces no camera sees rests, from the cameras'
+    /// places in `scene` at the frame's `parity`. A builder calls it once per frame, before it
+    /// culls the views and before it syncs its graph with them.
+    pub(crate) fn pace_views(
+        &mut self,
+        scene: &SceneStorage,
+        parity: usize,
+        canvas: (u32, u32),
+        scale: RenderScale,
+        draws: bool,
+    ) {
+        let hidden = self.hidden_mirrors(scene, parity, canvas, scale);
         let camera_layers = self.views[ViewId::CAMERA.index()].layers();
         let halvings = self.mirror_halvings;
-        for view in self.views.iter_mut().skip(1) {
+        for (index, view) in self.views.iter_mut().enumerate().skip(1) {
             view.follow_camera(halvings, camera_layers);
             let made = view.target().graph_size().made(canvas, scale);
-            view.target_mut().pace(made, draws);
+            let hidden = hidden & (1 << index) != 0;
+            view.target_mut().pace(made, draws, hidden);
         }
+    }
+
+    /// The mirrors whose surfaces no camera of the frame sees, as a mask of view places: those that
+    /// name their surfaces, and that no other pass and no effect reads.
+    fn hidden_mirrors(
+        &mut self,
+        scene: &SceneStorage,
+        parity: usize,
+        canvas: (u32, u32),
+        scale: RenderScale,
+    ) -> u32 {
+        let shows = |maps: &EffectMaps| {
+            let views = maps
+                .textures
+                .iter()
+                .map(|&map| self.textures.pass_view(map));
+            views.fold(0, |mask, view| mask | view)
+        };
+        let effects = self.effects.iter();
+        let read = effects.fold(0, |mask, effect| mask | shows(&effect.maps));
+        let views = self.views.iter().filter(|view| !view.is_removed());
+        let read = views.fold(read, |mask, view| {
+            let sampled = view.fullscreen_pass().map_or(0, |pass| shows(&pass.maps))
+                | view.compute_pass().map_or(0, |pass| shows(&pass.maps));
+            mask | view.target().reads | sampled
+        });
+        let mut hidden = self
+            .views
+            .iter()
+            .enumerate()
+            .filter(|(_, view)| !view.is_removed() && view.mirrored().is_some())
+            .fold(0, |mask, (index, _)| mask | (1 << index))
+            & self.sight.named()
+            & !read;
+        for index in 0..self.views.len() {
+            if hidden == 0 {
+                break;
+            }
+            // The camera's view and the views that draw into a rectangle of the canvas show the
+            // mirrors. A pass draws none that it does not read.
+            let view = &self.views[index];
+            let on_canvas = view.canvas_rect().is_some() && !view.is_removed();
+            if index != ViewId::CAMERA.index() && !(on_canvas && view.target().enabled) {
+                continue;
+            }
+            let near = match view.camera() {
+                Some((_, Lens::Perspective(lens))) => f64::from(lens.near),
+                _ => 0.0,
+            };
+            let sees_ground = view.layers() & DEFAULT_LAYERS != 0;
+            let frame = self.view_frame(ViewId::from_index(index), scene, parity, canvas, scale);
+            // A view without a camera draws nothing.
+            let Some(frame) = frame else {
+                continue;
+            };
+            let looker = Looker {
+                eye: frame.camera.absolute(),
+                view_proj: &frame.uniform.view_proj,
+                near,
+            };
+            for place in 1..self.views.len() {
+                if hidden & (1 << place) != 0 && self.sight.sees(place, &looker, sees_ground) {
+                    hidden &= !(1 << place);
+                }
+            }
+        }
+        hidden
+    }
+
+    /// Names the surfaces that show the mirror view `view`, as boxes in the world, from the next
+    /// frame on. The view then draws only in frames whose cameras may see one of them (see
+    /// [`crate::sight`]): in none, for an empty list. For `None`, the view draws whatever the
+    /// cameras see. An object that shows the mirror outside the boxes may show an old image.
+    pub fn set_view_surfaces(
+        &mut self,
+        view: ViewId,
+        surfaces: Option<&[SurfaceBox]>,
+    ) -> Result<(), TryReserveError> {
+        if view == ViewId::CAMERA || view.index() >= self.views.len() {
+            return Ok(());
+        }
+        self.sight.set_surfaces(view, surfaces)
+    }
+
+    /// Sets the ground that hides what is behind it from the cameras that draw the default layers,
+    /// or `None` for a scene without one.
+    pub fn set_ground(&mut self, ground: Option<Ground>) {
+        self.sight.set_ground(ground);
+    }
+
+    /// The ground that hides what is behind it, to set how it draws.
+    pub fn ground_mut(&mut self) -> Option<&mut Ground> {
+        self.sight.ground_mut()
     }
 
     /// Picks the reflection probe that captures in frame `frame`, and switches the capture views
@@ -6557,7 +6667,7 @@ mod tests {
             .unwrap();
         let parity = scene.parity();
         let frame = |settings: &mut SceneSettings| {
-            settings.pace_views(LEVEL_CANVAS, scale, true);
+            settings.pace_views(&scene, parity, LEVEL_CANVAS, scale, true);
             settings.mark_shown_views();
             settings.cloud_frame(&scene, parity, LEVEL_CANVAS, scale, true);
             let [first, second] =
@@ -6697,7 +6807,7 @@ mod tests {
                 sun_visibility: 1.0,
             }));
             let (parity, scale) = (self.scene.parity(), RenderScale::FULL);
-            settings.pace_views(LEVEL_CANVAS, scale, true);
+            settings.pace_views(&self.scene, parity, LEVEL_CANVAS, scale, true);
             settings.mark_shown_views();
             self.sky = settings.cloud_frame(&self.scene, parity, LEVEL_CANVAS, scale, true);
             let [mirror, _] =

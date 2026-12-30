@@ -1057,6 +1057,36 @@ export interface CoreGlue extends CoreErrors {
 	setScenePassEnabled(place: number, enabled: boolean): number;
 	/** Gives the scene pass of a view place a cadence of one frame in `every`, without a compile. */
 	setScenePassEvery(place: number, every: number): number;
+	/**
+	 * Makes room for `words` 32-bit words of the boxes that `setPassSurfaces` reads or the heights
+	 * that `setGroundCover` reads, and returns their address.
+	 */
+	coverStaging(words: number): number;
+	/**
+	 * Names the surfaces that show a reflection pass, as `count` boxes in the staging words: the
+	 * least x, y and z of each as floats, then the greatest. The pass then draws only in frames
+	 * whose cameras may see one of them. Below 0, it draws whatever the cameras see.
+	 */
+	setPassSurfaces(place: number, count: number): number;
+	/**
+	 * Sets the ground that hides what is behind it: a square of `size` meters about the origin with
+	 * `side` cells along each side, whose lowest heights are in the staging words. A `side` of 0
+	 * takes it away.
+	 */
+	setGroundCover(size: number, side: number): number;
+	/**
+	 * Sets how the ground of `setGroundCover` draws: its finest cells are `finest` meters wide, and
+	 * a cell is at most `perMeter` of its distance wide from the place that picked the cells. While
+	 * `drawn` is false, the ground hides nothing.
+	 */
+	setGroundCells(
+		x: number,
+		y: number,
+		z: number,
+		finest: number,
+		perMeter: number,
+		drawn: boolean,
+	): number;
 	/** Creates a texture that shows the target of a scene pass's view place; 0 on failure. */
 	createPassTexture(place: number, width: number, height: number): number;
 	/** The message of the last render graph error, with the passes and resources by name. */
@@ -1832,6 +1862,10 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'removeScenePass',
 	'setScenePassEnabled',
 	'setScenePassEvery',
+	'coverStaging',
+	'setPassSurfaces',
+	'setGroundCover',
+	'setGroundCells',
 	'createPassTexture',
 	'renderGraphMessage',
 	'renderGraphDot',

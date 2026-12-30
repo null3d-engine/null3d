@@ -8692,6 +8692,7 @@ fn role_view_of(role: Role) -> Option<ViewId> {
         | Role::Shadow(view)
         | Role::StillShadow(view)
         | Role::Transparent(view)
+        | Role::ViewCopy(view)
         | Role::Fullscreen(view)
         | Role::Compute(view) => Some(view),
         _ => None,
@@ -9056,7 +9057,7 @@ mod tests {
         (builds, pipelines_built): (BuildsAhead, u32),
     ) -> (usize, Option<f32>) {
         view.target_mut().enabled = on;
-        view.target_mut().pace((64, 48), !builds.ahead);
+        view.target_mut().pace((64, 48), !builds.ahead, false);
         view.compute_pass_mut().unwrap().values[0] = value;
         let views = [View::default(), *view];
         frames.sync(&views);

@@ -544,6 +544,7 @@ Each post effect adds full-screen work, which grows with the pixels drawn:
 - Ambient occlusion adds the depth prepass and three passes at half size. In the engine's ambient occlusion scene on a MacBook Pro, it added 2.42 ms per frame, where three.js's `GTAOPass` added about 5.3 ms. Low and Medium leave it off.
 - Each custom effect that reads other pixels costs a full-screen pass. The engine joins the effects that read only their own pixel, and can fold the last into the final pass ([Custom passes](custom-passes.md#cost)).
 - A scene pass culls and draws the scene again, at the size of its texture. Keep the texture small, and give the pass a cadence with `render.setPassEvery` so it draws in some frames only. A pass that nothing shows costs nothing ([Render to a texture](custom-passes.md#drawing-less-often)).
+- A reflection pass draws the scene again for a surface that may be out of sight. Name the surface with the pass's `shownBy`, and the reflection rests while no camera sees it, or while the ground hides it. The water and terrain add-ons do this for you ([Reflections out of sight](../api/render.md#reflections-out-of-sight)).
 
 The [post effects demo](https://github.com/null3d-engine/null3d/tree/main/examples/post-effects) chains several effects in one neon alley. The [security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) draws a scene pass into a monitor.
 

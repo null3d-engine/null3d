@@ -91,6 +91,7 @@ use null3d_render::probe_grid::ProbeGrid;
 use null3d_render::probes::ProbeSettings;
 use null3d_render::shadow_tiles::TileSettings;
 use null3d_render::shadows::{CascadeDepth, ShadowQuality};
+use null3d_render::sight::{Ground, GroundDetail, SurfaceBox};
 use null3d_render::skinning::{self, SkinningMode};
 use null3d_render::sky_maps::MapSky;
 use null3d_render::ssr::Ssr;
@@ -4680,6 +4681,107 @@ pub fn set_scene_pass_every(place: u32, every: u32) -> u32 {
     with_engine(|e| {
         let view = ViewId::from_place(place as usize);
         e.renderer.settings_mut().set_view_every(view, every.max(1));
+        0
+    })
+}
+
+/// Makes room for `words` 32-bit words of the boxes that `setPassSurfaces` reads or the heights that
+/// `setGroundCover` reads, which TypeScript then writes, and returns their address.
+#[wasm_bindgen(js_name = coverStaging)]
+pub fn cover_staging(words: u32) -> u32 {
+    value_with_engine(|e| reserve_staging(e, words))
+}
+
+/// The first `count` of the staging words as floats, or a failure when TypeScript wrote fewer.
+fn staged_floats(staging: &[u32], count: usize) -> Result<Vec<f32>, u32> {
+    let words = staging
+        .get(..count)
+        .ok_or_else(|| fail(codes::BAD_ARRAYS, [0, 0]))?;
+    let mut floats = Vec::new();
+    floats
+        .try_reserve_exact(count)
+        .map_err(|_| cover_memory(count))?;
+    floats.extend(words.iter().map(|&word| f32::from_bits(word)));
+    Ok(floats)
+}
+
+/// Fails for `count` floats that did not fit in engine memory.
+fn cover_memory(count: usize) -> u32 {
+    core_failure(CoreError::OutOfMemory {
+        bytes: u32::try_from(count.saturating_mul(4)).unwrap_or(u32::MAX),
+    })
+}
+
+/// Names the surfaces that show the reflection pass of view place `place`, from 1, as `count` boxes
+/// in the staging words: the least x, y and z of each, then the greatest. The pass then draws only
+/// in frames whose cameras may see one of them, and in none for a count of 0. Below 0, the pass
+/// draws whatever the cameras see.
+#[wasm_bindgen(js_name = setPassSurfaces)]
+pub fn set_pass_surfaces(place: u32, count: i32) -> u32 {
+    with_engine(|e| {
+        let staging = std::mem::take(&mut e.staging);
+        let view = ViewId::from_place(place as usize);
+        let boxes = usize::try_from(count).ok();
+        let floats = match staged_floats(&staging, boxes.unwrap_or(0).saturating_mul(6)) {
+            Ok(floats) => floats,
+            Err(code) => return code,
+        };
+        drop(staging);
+        let corner = |corner: &[f32]| std::array::from_fn(|k| f64::from(corner[k]));
+        let surfaces: Vec<SurfaceBox> = floats
+            .as_chunks::<6>()
+            .0
+            .iter()
+            .map(|words| SurfaceBox {
+                min: corner(&words[..3]),
+                max: corner(&words[3..]),
+            })
+            .collect();
+        let settings = e.renderer.settings_mut();
+        match settings.set_view_surfaces(view, boxes.map(|_| surfaces.as_slice())) {
+            Ok(()) => 0,
+            Err(_) => cover_memory(floats.len()),
+        }
+    })
+}
+
+/// Sets the ground that hides what is behind it: a square of `size` meters about the world's origin,
+/// with `side` cells along each side, whose lowest heights are in the staging words, row by row from
+/// the least z. It hides nothing before `setGroundCells`. A `side` of 0 takes the ground away.
+#[wasm_bindgen(js_name = setGroundCover)]
+pub fn set_ground_cover(size: f64, side: u32) -> u32 {
+    with_engine(|e| {
+        let staging = std::mem::take(&mut e.staging);
+        if side == 0 {
+            e.renderer.settings_mut().set_ground(None);
+            return 0;
+        }
+        let count = (side as usize).saturating_mul(side as usize);
+        let ground = staged_floats(&staging, count)
+            .and_then(|cells| Ground::new(size, side, &cells).map_err(|_| cover_memory(count)));
+        match ground {
+            Ok(ground) => {
+                e.renderer.settings_mut().set_ground(ground);
+                0
+            }
+            Err(code) => code,
+        }
+    })
+}
+
+/// Sets how the ground of `setGroundCover` draws: its finest cells are `finest` meters wide, and a
+/// cell is at most `per_meter` of its distance wide from the camera's place (`x`, `y`, `z`) that
+/// picked the cells. With `drawn` false, the ground does not draw, and hides nothing.
+#[wasm_bindgen(js_name = setGroundCells)]
+pub fn set_ground_cells(x: f64, y: f64, z: f64, finest: f64, per_meter: f64, drawn: bool) -> u32 {
+    with_engine(|e| {
+        if let Some(ground) = e.renderer.settings_mut().ground_mut() {
+            ground.set_detail(drawn.then_some(GroundDetail {
+                eye: [x, y, z],
+                finest,
+                per_meter,
+            }));
+        }
         0
     })
 }

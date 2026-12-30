@@ -139,6 +139,7 @@ pub mod readback;
 pub mod scope;
 pub mod shadow_tiles;
 pub mod shadows;
+pub mod sight;
 mod single_layer;
 pub mod skinning;
 mod sky_light;
