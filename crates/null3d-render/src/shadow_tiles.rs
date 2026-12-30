@@ -493,6 +493,8 @@ pub struct ShadowTiles {
     batches: Vec<BatchCaster>,
     /// The last frame whose draw list created a pipeline.
     last_new_pipeline: u32,
+    /// True from a new shadow tint map until a frame draws its tiles with every pipeline built.
+    new_tints: bool,
 }
 
 impl Default for ShadowTiles {
@@ -531,6 +533,7 @@ impl ShadowTiles {
             posed: Vec::new(),
             batches: Vec::new(),
             last_new_pipeline: 0,
+            new_tints: false,
         }
     }
 
@@ -862,14 +865,18 @@ impl ShadowTiles {
         }
         if !draws {
             // The passes of a frame that only loads do not run, so its tiles hold nothing.
-            for (slot, planned) in self.slots.iter_mut().zip(&self.frames) {
-                slot.held &= planned.is_none();
-            }
+            self.forget_planned();
             return;
         }
         if !crate::pipelines::built_by(self.last_new_pipeline, pipelines_built) {
+            // A caster draws nothing while its pipeline builds. The tiles of a new tint map may
+            // still have no color, so none of them waits under the redraw cap until they do.
+            if self.new_tints {
+                self.forget_planned();
+            }
             return;
         }
+        self.new_tints = false;
         for (slot, drawn) in self.slots.iter_mut().zip(&self.frames) {
             if drawn.is_some() {
                 slot.clean = true;
@@ -879,6 +886,13 @@ impl ShadowTiles {
             && self.frames[tile as usize].is_some()
         {
             self.hero.clean = true;
+        }
+    }
+
+    /// Counts the tiles that the frame planned last draws as tiles that hold nothing.
+    fn forget_planned(&mut self) {
+        for (slot, planned) in self.slots.iter_mut().zip(&self.frames) {
+            slot.held &= planned.is_none();
         }
     }
 
@@ -943,6 +957,7 @@ impl ShadowTiles {
     /// map came up new: a tile that waited for a later frame would show its light's shadows without
     /// their color.
     pub(crate) fn forget_held(&mut self) {
+        self.new_tints = true;
         self.forget_drawn();
         self.slots.iter_mut().for_each(|slot| slot.held = false);
     }

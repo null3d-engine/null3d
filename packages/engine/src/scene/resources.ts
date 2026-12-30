@@ -4450,6 +4450,10 @@ function linearOrNone(
 	return color === undefined ? undefined : writeLinearColor(out, color, call, 0, most);
 }
 
+/** True when a linear color is not black. */
+const lit = (linear: Float64Array): boolean =>
+	(linear[0] as number) > 0 || (linear[1] as number) > 0 || (linear[2] as number) > 0;
+
 /** A linear RGB color as an sRGB hex string, for the inspector's color fields. */
 function hexOf(linear: ArrayLike<number>): string {
 	let value = 0;
@@ -5473,7 +5477,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 			if (values.shadowTransmission !== undefined) this.refuseTint('set');
 		} else {
 			tint = linearOrNone(values.shadowTransmission, call, SHADOW_TINT);
-			if (values.shadowTransmission !== undefined) this.maker?.shaders.need('shadow_tint');
+			if (tint && lit(tint)) this.maker?.shaders.need('shadow_tint');
 		}
 		if (this.maker) needParts(this.maker.shaders, values);
 		const scatter = linearOrNone(values.subsurfaceColor, call, SCATTER);
@@ -5775,9 +5779,8 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 				this.refuseTint('uniform');
 				return;
 			}
-			this.maker?.shaders.need('shadow_tint');
 		}
-		if (ONE_COLORS.has(name))
+		if (ONE_COLORS.has(name)) {
 			writeOneValue(
 				core,
 				this.id,
@@ -5787,7 +5790,8 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 				this,
 				this.shading,
 			);
-		else sendOneNumber(core, this.id, this.oneCall, numberValue(name, this.oneCall), this);
+			this.needTint(name);
+		} else sendOneNumber(core, this.id, this.oneCall, numberValue(name, this.oneCall), this);
 	}
 
 	/** @internal Writes a value of `setUniform` that is not a number, such as a color, to the value `name`. */
@@ -5797,8 +5801,14 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 			return;
 		}
 		writeOneValue(this.core, this.id, this.oneCall, name, value as ColorInput, this, this.shading);
-		if (name === 'shadowTransmission') this.maker?.shaders.need('shadow_tint');
+		this.needTint(name);
 		this.noteLighting();
+	}
+
+	/** Asks for the colored shadows after a write sent the color `name` to the core, unless it is black. */
+	private needTint(name: string): void {
+		if (name === 'shadowTransmission' && lit(this.core.callValues()))
+			this.maker?.shaders.need('shadow_tint');
 	}
 
 	/**
@@ -5814,7 +5824,6 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 				this.refuseTint('uniform');
 				return;
 			}
-			this.maker?.shaders.need('shadow_tint');
 		}
 		if (typeof value === 'number') {
 			const number = numberValue(name, this.oneCall);
@@ -5823,6 +5832,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 			return;
 		}
 		writeOneValue(core, this.id, this.oneCall, name, value, this, this.shading);
+		this.needTint(name);
 	}
 
 	/**
@@ -6202,7 +6212,7 @@ export class Materials {
 		if (features & MATERIAL_FEATURE_DECAL) this.shaders.need('decals');
 		if (bumps(options)) this.shaders.need('bump');
 		if (options.displacementMap) this.shaders.needDisplacement(options.parallax === true);
-		if (!decal && options.shadowTransmission !== undefined) this.shaders.need('shadow_tint');
+		if (tint && lit(tint)) this.shaders.need('shadow_tint');
 		if (options.surfaceMasks) this.shaders.need('surface_masks');
 		needParts(this.shaders, options);
 		const { constant = 0, slopeScale = 0 } = options.depthBias ?? {};

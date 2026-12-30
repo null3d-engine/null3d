@@ -1917,12 +1917,17 @@ impl MaterialTable {
                 self.tints -= 1;
             }
         }
-        // The shadow's color is the transmission after the volume absorbed its part of the light.
-        let colors_shadow = at == param::SHADOW_TRANSMISSION
-            || matches!(
-                at,
-                param::THICKNESS | param::ATTENUATION_COLOR | param::ATTENUATION_DISTANCE
-            ) && self.tinted(id as usize);
+        // The shadow's color is the transmission after the volume absorbed its part of the light. A
+        // volume with no attenuation distance absorbs none.
+        let colors_shadow = match at {
+            param::SHADOW_TRANSMISSION => true,
+            param::ATTENUATION_DISTANCE => self.tinted(id as usize),
+            param::THICKNESS | param::ATTENUATION_COLOR => {
+                let distance = id as usize * MATERIAL_FLOATS + param::ATTENUATION_DISTANCE;
+                self.tinted(id as usize) && self.rows[distance] > 0.0
+            }
+            _ => false,
+        };
         if colors_shadow && self.rows[start..start + values.len()] != *values {
             self.tint_changed = true;
         }
@@ -3079,17 +3084,32 @@ mod tests {
             .unwrap();
         assert!(table.any_tints());
         assert!(table.take_tint_changed());
+        // Each channel counts on its own.
+        for color in [[0.2, 0.5, 0.1], [0.2, 0.5, 0.3]] {
+            table
+                .set(first, param::SHADOW_TRANSMISSION, &color)
+                .unwrap();
+            assert!(table.take_tint_changed(), "{color:?}");
+        }
         // An equal write keeps the maps.
         table
-            .set(first, param::SHADOW_TRANSMISSION, &[0.2, 0.6, 0.1])
+            .set(first, param::SHADOW_TRANSMISSION, &[0.2, 0.5, 0.3])
             .unwrap();
         assert!(!table.take_tint_changed());
-        // The volume absorbs part of a tinted material's light, so its values change the color too.
-        // Those of a material without a tint do not.
+        // A volume with no attenuation distance absorbs none of the light.
         for (at, values) in [
-            (param::THICKNESS, &[0.5][..]),
+            (param::THICKNESS, &[0.3][..]),
+            (param::ATTENUATION_COLOR, &[0.4, 0.5, 0.6]),
+        ] {
+            table.set(first, at, values).unwrap();
+            assert!(!table.take_tint_changed(), "{at} without a distance");
+        }
+        // One with a distance absorbs part of a tinted material's light, so its values change the
+        // color too. Those of a material without a tint do not.
+        for (at, values) in [
+            (param::ATTENUATION_DISTANCE, &[2.0][..]),
+            (param::THICKNESS, &[0.5]),
             (param::ATTENUATION_COLOR, &[0.5, 0.2, 0.1]),
-            (param::ATTENUATION_DISTANCE, &[2.0]),
         ] {
             table.set(second, at, values).unwrap();
             assert!(!table.take_tint_changed(), "{at} without a tint");

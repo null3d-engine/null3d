@@ -2544,7 +2544,12 @@ describe('materials.decal', () => {
 			const asked: string[] = [];
 			const preloads = new ShaderPreloads((features) => asked.push(...features));
 			const materials = new Materials(fakeCore().core, new ShaderTemplates(), preloads);
-			const glass = materials.standard({ roughness: 0.5 });
+			const glass = materials.standard({ roughness: 0.5, shadowTransmission: '#000000' });
+			// Black casts the ordinary shadow, which needs no code.
+			glass.set({ shadowTransmission: [0, 0, 0] });
+			glass.setUniform('shadowTransmission', 0);
+			glass.setUniform('shadowTransmission', '#000000');
+			glass.writeUniform('shadowTransmission', [0, 0, 0]);
 			expect(asked, name).toEqual([]);
 			tint(glass);
 			expect(asked, name).toEqual(['shadow_tint']);

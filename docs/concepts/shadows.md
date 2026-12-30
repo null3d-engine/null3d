@@ -174,14 +174,14 @@ A kept layer shows each caster where it stood when the layer drew. So on every p
 - A dynamic object, an object under a dynamic one, or a row of a dynamic batch counts by the way that it moved and turned. A car needs a draw in every frame or two. A person who walks far away can often wait for the cascade's turn.
 - A plant that sways counts by the most that its material says it moves in a second. A calm wind costs nothing extra, and a strong gust or a low frame rate makes the cascade draw more often. The [grass](../api/grass.md) and [cloth](../api/cloth.md) add-ons give their speed by themselves. A material of your own with a vertex offset calls [`setSwaySpeed`](../shaders/surface-functions.md#vertex-offsets). If it gives no speed, the cascades that it touches draw in every frame.
 - A dynamic character with a skeleton or morph targets counts by the way that it moved, and as if a limb moved by 3 m/s against its body. The engine does not measure the limbs. A limb that moves faster may leave its shadow behind by more than a texel until the cascade's turn.
-- A caster that appears or disappears makes the cascade draw at once.
+- A caster that appears, disappears or takes another material makes the cascade draw at once.
 - A caster no more than about four texels wide in a cascade does not count. Its shadow there is a faint spot, which moves on at the cascade's next turn.
 
 Far cascades that hold only still or slow casters keep their turns. A town whose cars drive through every cascade, as in S4, draws its far cascades in most frames. A character near the camera keeps the far cascades' saving.
 
 A camera high above a scene can see nothing near enough for the nearest cascade. S4's camera flies 42 m up, and Low's nearest cascade ends 38 m from the camera. So every shadow on screen comes from the far cascade. That is why far cascades follow moving casters on Low too.
 
-The `followMovingCasters` quality setting turns this off. Each far cascade then keeps its turns, even while moving casters touch it, and the frames draw fewer shadow passes. A moving shadow in a far cascade then trails its caster until the cascade's next turn: up to 3 frames at Low's interval of 4. The quality governor then leaves `farCascadeInterval` as you set it, so the trail never grows.
+The `followMovingCasters` quality setting turns this off. Each far cascade then keeps its turns, even while moving casters touch it, and the frames draw fewer shadow passes. A moving shadow in a far cascade then trails its caster until the cascade's next turn: up to 3 frames at Low's interval of 4. A caster that appears, disappears or takes another material, such as one with another [tint](#tinted-shadows), shows the change there at that turn too. The quality governor then leaves `farCascadeInterval` as you set it, so the trail never grows.
 
 The setting changes during play: `quality.set({ followMovingCasters: false })` saves the far cascades' passes for a scene whose moving objects stay far away and small.
 

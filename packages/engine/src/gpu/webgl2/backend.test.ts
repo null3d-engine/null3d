@@ -940,6 +940,42 @@ describe('WebGL2Backend', () => {
 		}
 	});
 
+	it('makes a program that took one part take the next from its first text, not from the joined one', async () => {
+		const { backend, frame, arrive, end } = await steppedSurfaces(2, 0);
+		const drawn = () => {
+			for (let k = 0; frame().building && k < 40; k++);
+			const { programs } = backend as unknown as { programs: Map<string, Program> };
+			// The copies of layers and mip levels have programs too, whose texts name a version.
+			const texts = [...programs.values()].map((p) => p.source.fragment.source);
+			return texts.filter((text) => !text.includes('#version')).sort();
+		};
+		try {
+			arrive();
+			expect(drawn()).toEqual(['soft 0;', 'soft 1;']);
+			const given: string[] = [];
+			const { late } = backend as unknown as { late: { arrived(): boolean; glsl: unknown } };
+			let news = true;
+			late.arrived = () => {
+				const said = news;
+				news = false;
+				return said;
+			};
+			const made = new WeakMap<GlslProgram, GlslProgram>();
+			late.glsl = (program: GlslProgram) => {
+				const { source } = program.fragment;
+				if (source.includes('#version')) return program;
+				given.push(source);
+				const wet = made.get(program) ?? { ...program, fragment: stage(`wet ${source}`) };
+				made.set(program, wet);
+				return wet;
+			};
+			expect(drawn()).toEqual(['wet hard 0;', 'wet hard 1;']);
+			expect(new Set(given)).toEqual(new Set(['hard 0;', 'hard 1;']));
+		} finally {
+			end();
+		}
+	});
+
 	it('compiles a program that a frame lacks before the soft edges of those that it has', async () => {
 		const { frame, arrive, add, end } = await steppedSurfaces(3, 1);
 		try {

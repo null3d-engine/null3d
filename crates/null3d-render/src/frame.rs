@@ -4946,14 +4946,19 @@ impl SceneSettings {
 
     /// Draws every shadow cascade and tile again when the tinted shadows of the frame `input` need
     /// it: after a new color of a tinted shadow, and after a new shape of the shadow tint map,
-    /// which holds the cascades' layers and the tiles' in one texture and comes up empty. Call it
-    /// before [`Self::shadow_frame`] and before `tiles` plans the frame, so a cascade or a tile
-    /// that rests shows no old tint for a frame.
+    /// which holds the cascades' layers and the tiles' in one texture and comes up empty. Without a
+    /// view of the camera the map holds no cascade, so the camera's return changes the shape too.
+    /// Call it before [`Self::shadow_frame`] and before `tiles` plans the frame, so a cascade or a
+    /// tile that rests shows no old tint for a frame.
     #[optimize(size)]
     pub(crate) fn follow_tints(&mut self, input: &FrameInput<'_>, tiles: &mut ShadowTiles) {
         let recolored = self.materials.take_tint_changed();
         let shape = self.materials.any_tints().then(|| {
-            let sun = self.lighting.sun_shadow;
+            let sun = (self.lighting.sun_shadow).filter(|_| {
+                let (canvas, scale) = (input.canvas, input.render_scale);
+                self.view_frame(ViewId::CAMERA, input.scene, input.parity(), canvas, scale)
+                    .is_some()
+            });
             let hero = sun.and_then(|sun| self.sun_hero(input.scene, input.parity(), &sun));
             let cascades = sun.map_or([0; 2], |sun| [sun.cascades, sun.map_size]);
             let tiles = tiles.shape_for(input.shadow_lights, self.tiles, hero.as_ref());

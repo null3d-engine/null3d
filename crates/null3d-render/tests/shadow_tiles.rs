@@ -7,7 +7,7 @@ mod common;
 
 use std::collections::{HashMap, HashSet};
 
-use common::{BATCH_ROWS, World, count};
+use common::{BATCH_ROWS, LENS, World, count};
 use null3d_core::animation::{Channel, Interpolation, Play, SourceTrack, resample};
 use null3d_core::handle::Handle;
 use null3d_core::lights::{LightTable, kind, value};
@@ -18,7 +18,7 @@ use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{FrameBuilder, NO_MESH, RecordError};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::light_grid::LightGrid;
-use null3d_render::materials::param;
+use null3d_render::materials::{Shading, feature, param};
 use null3d_render::shadow_tiles::{AtlasShape, MAX_REDRAWS, ShadowTiles, TileSettings};
 use null3d_render::shadows::{CascadeDepth, ShadowQuality};
 use null3d_render::view::ViewId;
@@ -269,6 +269,10 @@ on_every_builder! {
     a_new_shape_of_the_tint_map_draws_every_layer: check_new_shape_of_the_tint_map;
     without_a_tint_a_new_cascade_count_draws_no_tile: check_new_cascades_without_a_tint;
     a_new_tint_map_waits_for_no_later_frame: check_new_tint_map_under_the_cap;
+    tints_are_whole_when_the_camera_comes_back: check_tints_without_a_camera;
+    no_tile_waits_once_the_first_tint_has_its_pipelines: check_late_tints_of_many_tiles;
+    cascades_wait_for_the_last_late_tint_pipeline: check_later_tint_pipelines;
+    tints_are_whole_after_a_break: check_tints_after_a_break;
     cascades_draw_again_once_late_tint_pipelines_are_built: check_late_tint_pipelines;
 }
 
@@ -454,6 +458,73 @@ fn check_new_tint_map_under_the_cap<B: Tiles>(renderer: B) {
     assert_eq!(world.renderer.tiles().drawn(), 0);
 }
 
+/// Four point lights, whose 24 tiles are more than a frame draws again, and a sun with three
+/// cascades that take turns.
+fn with_many_tiles<B: Tiles>(renderer: B) -> World<B> {
+    let mut world = world(renderer, FOUR_CUBES);
+    with_far_turns(&mut world, 4);
+    for x in [-4.5, -1.5, 1.5, 4.5] {
+        world.add_point([x, 1.5, 0.0], 6.0);
+    }
+    world.add_sun(3);
+    world.frame = 0;
+    world
+}
+
+/// Without a camera the sun has no cascades to draw, so the tint map holds the tiles alone, and the
+/// camera's return makes it again, empty. All of its layers draw in that frame.
+fn check_tints_without_a_camera<B: Tiles>(renderer: B) {
+    let mut world = with_many_tiles(renderer);
+    set_caster(&mut world, param::SHADOW_TRANSMISSION, &[0.8, 0.1, 0.1]);
+    let (mut mock, mut tints) = (MockBackend::default(), TintMap::default());
+    let first = step(&mut world, &mut mock, true);
+    tints.follow(&first);
+    step_tints(&mut world, &mut mock, &mut tints);
+    assert_eq!((tints.made, &tints.full[..]), (1, &[true; 27][..]));
+
+    let camera = world.camera;
+    world.renderer.settings_mut().set_camera(Handle::NONE, LENS);
+    step(&mut world, &mut mock, false);
+    step(&mut world, &mut mock, false);
+    world.renderer.settings_mut().set_camera(camera, LENS);
+    step_tints(&mut world, &mut mock, &mut tints);
+    assert_eq!((tints.made, &tints.full[..]), (2, &[true; 27][..]));
+}
+
+/// The tiles of the first tint draw in every frame until its pipelines are built, as each may still
+/// hold no color. None waits under the cap then, and all of them rest after it.
+fn check_late_tints_of_many_tiles<B: Tiles>(renderer: B) {
+    let mut world = with_many_tiles(renderer);
+    let (mut mock, mut tints) = (MockBackend::default(), TintMap::default());
+    step(&mut world, &mut mock, true);
+    step(&mut world, &mut mock, false);
+    assert_eq!(world.renderer.tiles().drawn(), 0);
+
+    set_caster(&mut world, param::SHADOW_TRANSMISSION, &[0.8, 0.1, 0.1]);
+    let before = world.frame;
+    world.pipelines_built = before;
+    for frame in 0..4 {
+        step_tints(&mut world, &mut mock, &mut tints);
+        assert_eq!(world.renderer.tiles().drawn(), 24, "frame {frame}");
+    }
+    // The next frame hears that the pipelines are built, so its tiles have their colors.
+    world.pipelines_built = world.frame;
+    step_tints(&mut world, &mut mock, &mut tints);
+    assert_eq!(world.renderer.tiles().drawn(), 24);
+    step_tints(&mut world, &mut mock, &mut tints);
+    assert_eq!(world.renderer.tiles().drawn(), 0);
+
+    // A new color keeps the cap, also while a pipeline builds, and the tiles take turns.
+    world.pipelines_built = before;
+    set_caster(&mut world, param::SHADOW_TRANSMISSION, &[0.1, 0.8, 0.1]);
+    tints.forget();
+    for _ in 0..2 {
+        step_tints(&mut world, &mut mock, &mut tints);
+        assert_eq!(world.renderer.tiles().drawn(), MAX_REDRAWS);
+    }
+    assert_eq!(tints.full, [true; 27]);
+}
+
 /// A caster draws nothing while its pipeline builds. Once the tints' pipelines are built, every
 /// cascade draws once more, not only those whose turn it is.
 fn check_late_tint_pipelines<B: Tiles>(renderer: B) {
@@ -481,6 +552,102 @@ fn check_late_tint_pipelines<B: Tiles>(renderer: B) {
     assert_eq!(tints.full, [true; 4]);
     step_tints(&mut world, &mut mock, &mut tints);
     assert!(tints.drawn.len() < 4, "once is enough");
+}
+
+/// A caster whose own pipeline comes later draws its color into every cascade once that pipeline is
+/// built, not when the first one is.
+fn check_later_tint_pipelines<B: Tiles>(renderer: B) {
+    let mut world = world(renderer, TWO_TILES);
+    with_far_turns(&mut world, 8);
+    world.add_sun(4);
+    let (mut mock, mut tints) = (MockBackend::default(), TintMap::default());
+    world.frame = 0;
+    step(&mut world, &mut mock, true);
+    let color = &[0.8, 0.1, 0.1];
+    set_caster(&mut world, param::SHADOW_TRANSMISSION, color);
+    world.pipelines_built = world.frame;
+    step_tints(&mut world, &mut mock, &mut tints);
+    let first = world.frame;
+
+    let materials = world.renderer.settings_mut().materials_mut();
+    let sheet = materials
+        .create(Shading::Lit, feature::DOUBLE_SIDED, [1.0; 4])
+        .unwrap();
+    materials
+        .set(sheet, param::SHADOW_TRANSMISSION, color)
+        .unwrap();
+    let change = [Command::set_material(world.objects[0], sheet + 1)];
+    world.scene.apply_commands(&change, world.frame).unwrap();
+    let commands = step(&mut world, &mut mock, true);
+    tints.follow(&commands);
+    let creates = |(op, _): &(Op, Vec<u32>)| *op == Op::CreateRenderPipeline;
+    assert!(commands.iter().any(creates), "the sheet's own pipeline");
+    let last = world.frame;
+
+    world.pipelines_built = first;
+    for _ in 0..3 {
+        step_tints(&mut world, &mut mock, &mut tints);
+    }
+    assert!(tints.drawn.len() < 4, "the far cascades take turns");
+    world.pipelines_built = last;
+    step_tints(&mut world, &mut mock, &mut tints);
+    tints.forget();
+    step_tints(&mut world, &mut mock, &mut tints);
+    assert_eq!(tints.full, [true; 4]);
+}
+
+/// With more tiles than a frame draws again, the tint map has all of its layers in the first frame
+/// after the tint went and came back with the same shape of the map, after it came back in a frame
+/// that only loaded, and after the GPU was lost. A new color that such a frame took reaches the
+/// tiles under the cap, as any new color does.
+fn check_tints_after_a_break<B: Tiles>(renderer: B) {
+    let mut world = with_many_tiles(renderer);
+    let color = &[0.8, 0.1, 0.1];
+    set_caster(&mut world, param::SHADOW_TRANSMISSION, color);
+    let (mut mock, mut tints) = (MockBackend::default(), TintMap::default());
+    let first = step(&mut world, &mut mock, true);
+    tints.follow(&first);
+    assert_eq!(tints.full, [true; 27]);
+
+    set_caster(&mut world, param::SHADOW_TRANSMISSION, &[0.0; 3]);
+    step(&mut world, &mut mock, false);
+    step(&mut world, &mut mock, false);
+    set_caster(&mut world, param::SHADOW_TRANSMISSION, color);
+    tints.forget();
+    step_tints(&mut world, &mut mock, &mut tints);
+    assert_eq!(tints.full, [true; 27], "the tint came back");
+    step_tints(&mut world, &mut mock, &mut tints);
+    assert_eq!(world.renderer.tiles().drawn(), 0);
+
+    set_caster(&mut world, param::SHADOW_TRANSMISSION, &[0.0; 3]);
+    step(&mut world, &mut mock, false);
+    step(&mut world, &mut mock, false);
+    world.draws = false;
+    set_caster(&mut world, param::SHADOW_TRANSMISSION, color);
+    step(&mut world, &mut mock, false);
+    world.draws = true;
+    tints.forget();
+    step_tints(&mut world, &mut mock, &mut tints);
+    assert_eq!(tints.full, [true; 27], "the tint came back while loading");
+
+    world.draws = false;
+    set_caster(&mut world, param::SHADOW_TRANSMISSION, &[0.1, 0.8, 0.1]);
+    step(&mut world, &mut mock, false);
+    world.draws = true;
+    tints.forget();
+    step_tints(&mut world, &mut mock, &mut tints);
+    assert_eq!(world.renderer.tiles().drawn(), MAX_REDRAWS);
+    step_tints(&mut world, &mut mock, &mut tints);
+    assert_eq!(
+        tints.full, [true; 27],
+        "a new color from a frame of loading"
+    );
+
+    world.renderer.reset_gpu();
+    (mock, tints) = (MockBackend::default(), TintMap::default());
+    let first = step(&mut world, &mut mock, true);
+    tints.follow(&first);
+    assert_eq!((tints.made, &tints.full[..]), (1, &[true; 27][..]));
 }
 
 #[test]

@@ -4,7 +4,7 @@
 // that it writes (`tools/lib/late-code-check.ts`).
 
 import { describe, expect, spyOn, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -519,7 +519,35 @@ const mapped = async (kind: 'wgsl' | 'glsl') => {
 const MAPPED = (await mapped('wgsl')).wgsl as WgslShader;
 const MAPPED_GLSL = (await mapped('glsl')).glsl?.main as GlslProgram;
 
+/** The names of the functions that `source` declares, with those of `only` alone, when it is given. */
+function namesOf(source: string, only?: (body: string) => boolean): string[] {
+	const functions = source.matchAll(/^fn (\w+)\([\s\S]*?(?:^\}|\}$)/gm);
+	return [...functions].filter(([text]) => only?.(text) ?? true).map((match) => match[1] as string);
+}
+
 describe('the parts that few scenes draw', () => {
+	test('replace every function that the shader library holds in a short form', () => {
+		const folder = join(import.meta.dirname, '../../../../crates/null3d-shaders/wgsl');
+		const short = new Set<string>();
+		for (const name of readdirSync(join(folder, 'lib'))) {
+			const source = readFileSync(join(folder, 'lib', name), 'utf8');
+			// A function holds both forms, or each of two functions of one name holds one.
+			for (const one of namesOf(source, (text) => text.includes('#ifdef OBJECT_PARTS')))
+				short.add(one);
+			for (const [, full = '', other = ''] of source.matchAll(
+				/^#ifdef OBJECT_PARTS\n([\s\S]*?)^#else.*\n([\s\S]*?)^#endif/gm,
+			)) {
+				const plain = namesOf(other);
+				for (const one of namesOf(full)) if (plain.includes(one)) short.add(one);
+			}
+		}
+		// The file of the parts declares the reads of maps under the names of the surface shader's own.
+		const own = namesOf(readFileSync(join(folder, 'lit.wgsl'), 'utf8'));
+		for (const one of namesOf(readFileSync(join(folder, 'object_parts.wgsl'), 'utf8')))
+			if (one !== 'vs' && one !== 'fs' && own.includes(one)) short.add(one);
+		expect([...short].sort()).toEqual(Object.values(PART_FUNCTIONS).flat().sort());
+	});
+
 	/** A name that only the code of each part holds. */
 	const SIGNS: Readonly<Record<JoinedPart, RegExp>> = {
 		shadow_tint: /\b(?:sun|light)_tint\(/,
