@@ -106,16 +106,24 @@ const printed = (stdout: string) => stdout.replace(DRAWN_IN, '').split('\n').fil
 test('null3d test passes a project whose images match their references, on each tier', async () => {
 	// The references are drawn with MSAA, which the project's page asks for. A test of a sketch alone
 	// draws with the preset's own mode, FXAA (D-556). Its edges stay within the limit at High, and not
-	// at Medium, where compatibility mode stops.
+	// at Medium, where compatibility mode stops. So that path opens the tool's own page of the sketch
+	// with MSAA in its address.
 	const sketchTiers: Tier[] = ['webgpu', 'webgl2'];
 	const project = projectCopy({
 		tests: [
 			{ name: 'home', page: '/', hold: 1.5 },
 			{ name: 'start', sketch: 'sketch.ts', hold: 1.5, tiers: sketchTiers },
+			{
+				name: 'start-msaa',
+				page: '/@null3d/sketch?sketch=%2Fsketch.ts&size=320x180&aa=msaa',
+				hold: 1.5,
+				tiers: ['compat'],
+			},
 		],
 		references: [
 			...TIERS.map((tier) => ['home', tier] as [string, Tier]),
 			...sketchTiers.map((tier) => ['start', tier] as [string, Tier]),
+			['start-msaa', 'compat'],
 		],
 		typeCheck: true,
 	});
@@ -132,7 +140,8 @@ test('null3d test passes a project whose images match their references, on each 
 		"SKIP  lint: the project's package.json has no lint script",
 		...TIERS.map((tier) => passed(tier, 'home')),
 		...sketchTiers.map((tier) => passed(tier, 'start')),
-		'6 passed, 1 skipped.',
+		passed('compat', 'start-msaa'),
+		'7 passed, 1 skipped.',
 	]);
 });
 
