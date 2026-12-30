@@ -1485,6 +1485,9 @@ pub(crate) struct FrameGraph {
     refill_served: u32,
     /// The views whose pass targets this frame clears, for a page that started the pass again.
     cleared: u32,
+    /// The views whose targets this frame made anew, at their old size or a new one, or gave another
+    /// texture. A new target holds no image until a pass draws one.
+    remade: u32,
     /// The views, as a mask of places, whose compute pass runs in this frame for a turn that came
     /// before its pipeline was built, while its own turn has not come.
     owed_runs: u32,
@@ -1776,6 +1779,7 @@ impl FrameGraph {
             moves: 0,
             refill: 0,
             refill_served: 0,
+            remade: 0,
             cleared: 0,
             owed_runs: 0,
             frame_draws: true,
@@ -5636,6 +5640,7 @@ impl FrameGraph {
             self.canvas = canvas;
         }
         self.refill &= !std::mem::take(&mut self.refill_served);
+        self.remade = 0;
         // The need lasts until the textures are made. A plan that is refused here stays compiled, so
         // the next frame would otherwise draw with textures that no list made.
         self.textures_due |= compiled || resized || rescaled;
@@ -5786,29 +5791,30 @@ impl FrameGraph {
         }
     }
 
-    /// True when the frame writes the target of a view in `wanted`, a mask of view places: a pass
-    /// of the view draws or runs, or the frame clears the target. A pass may write its target and
-    /// leave its readers on the same layer, so [`FrameGraph::apply_compute_layers`] cannot tell. A
-    /// pass whose steps are 0 writes nothing, except into a target that the frame made anew. Valid
-    /// once the frame's [`FrameGraph::prepare`] ran.
-    pub(crate) fn writes_any(&self, wanted: u32) -> bool {
-        if wanted & self.cleared != 0 {
-            return true;
-        }
-        if wanted == 0 || !self.frame_draws {
-            return false;
+    /// The views of `wanted`, a mask of view places, whose targets the frame changes: a pass of the
+    /// view draws or runs, or the frame clears the target or makes it anew, which leaves it empty.
+    /// A pass may write its target and leave its readers on the same layer, so
+    /// [`FrameGraph::apply_compute_layers`] cannot tell. A pass whose steps are 0 writes nothing.
+    /// Valid once the frame's [`FrameGraph::prepare`] ran.
+    pub(crate) fn written(&self, wanted: u32) -> u32 {
+        let mut written = wanted & (self.cleared | self.remade);
+        if wanted == written || !self.frame_draws {
+            return written;
         }
         let Some(plan) = self.graph.plan() else {
-            return false;
+            return written;
         };
-        self.view_passes.iter().any(|&(index, pass)| {
+        for &(index, pass) in &self.view_passes {
             let place = usize::from(index);
-            wanted & (1 << place) != 0
+            if wanted & (1 << place) != 0
                 && self.view_draws(place)
-                && (self.steps(place) || self.refills(place))
+                && self.steps(place)
                 && plan.step_of(pass).is_some()
-                && !self.rests(pass)
-        })
+            {
+                written |= 1 << place;
+            }
+        }
+        written
     }
 
     /// False for a view whose pass keeps its states and takes no step in this frame.
@@ -7524,13 +7530,21 @@ impl FrameGraph {
         while self.made.last() == Some(&None) {
             self.made.pop();
         }
+        let mut held = [NO_SLOT; MAX_VIEWS];
+        for (held, &slot) in held.iter_mut().zip(&self.view_slots) {
+            *held = slot;
+        }
         self.view_slots.clear();
         self.view_slots.resize(views, NO_SLOT);
         for place in 1..views {
             if let Some(resource) = self.view_colors[place]
                 && let Some(Surface::Texture(index)) = plan.texture_of(resource)
             {
-                self.view_slots[place] = self.slots[usize::from(index)];
+                let slot = self.slots[usize::from(index)];
+                if self.slot_new[slot as usize] || held.get(place) != Some(&slot) {
+                    self.remade |= 1 << place;
+                }
+                self.view_slots[place] = slot;
             }
         }
         let changed = list.len() != start || slots_moved;
@@ -9354,12 +9368,16 @@ mod tests {
         );
         // 64 x 48 texels over workgroups of 8 x 8, once along z.
         assert_eq!(operands(&list, Op::Dispatch), vec![vec![8, 6, 1]]);
-        // A pass that nothing shows or reads costs nothing.
+        assert_eq!(frames.written(1 << 1), 1 << 1, "it writes its target");
+        // A pass that nothing shows or reads costs nothing, and writes nothing.
         frames.sync(&[View::default(), compute(false)]);
-        frames
-            .prepare(&mut list, (64, 48), RenderScale::FULL)
-            .unwrap();
-        assert_eq!(step_of(&frames, "Opaque1"), None);
+        for _ in 0..2 {
+            frames
+                .prepare(&mut list, (64, 48), RenderScale::FULL)
+                .unwrap();
+            assert_eq!(step_of(&frames, "Opaque1"), None);
+        }
+        assert_eq!(frames.written(1 << 1), 0, "the graph left it out");
     }
 
     /// The fragment form of a compute pass that keeps history, with `steps` runs a frame: the form
@@ -9991,12 +10009,16 @@ mod tests {
         let pass_step = step_of(&frames, "Opaque1").expect("a texture shows the pass");
         assert!(pass_step < step_of(&frames, "Opaque").unwrap());
         assert!(frames.view_target(ViewId::from_index(1)).is_some());
-        // A pass that nothing shows or reads does not run.
+        assert_eq!(frames.written(1 << 1), 1 << 1, "it writes its target");
+        // A pass that nothing shows or reads does not run, and writes nothing.
         frames.sync(&[View::default(), fullscreen(PassSource::None, false)]);
-        frames
-            .prepare(&mut list, (64, 48), RenderScale::FULL)
-            .unwrap();
-        assert_eq!(step_of(&frames, "Opaque1"), None);
+        for _ in 0..2 {
+            frames
+                .prepare(&mut list, (64, 48), RenderScale::FULL)
+                .unwrap();
+            assert_eq!(step_of(&frames, "Opaque1"), None);
+        }
+        assert_eq!(frames.written(1 << 1), 0, "the graph left it out");
     }
 
     #[test]

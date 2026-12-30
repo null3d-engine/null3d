@@ -77,19 +77,20 @@
 //! share of the cascade's length ([`ShadowSettings::blend`]). Each cascade's slice starts at the
 //! band of the cascade before it, so its box holds the band's receivers too.
 
-use null3d_core::cells::{CELL_SIZE, CellPosition};
+use null3d_core::cells::{CELL_SIZE, CellCoords, CellPosition};
 use null3d_core::culling::Frustum;
 use null3d_core::handle::Handle;
-use null3d_core::instances::BatchTable;
+use null3d_core::instances::{BatchTable, InstanceBatch};
 use null3d_core::levels::LightLens;
 use null3d_core::math::max_axis_scale;
 use null3d_core::scene::{NO_PARENT, SceneStorage, flags};
 use null3d_core::snapshot::{FrameSnapshot, SCENE_TARGET};
-use null3d_core::world::{HIDDEN_RADIUS, ROW_VALUE_FLOATS, WorldArrays};
+use null3d_core::world::{HIDDEN_RADIUS, WorldArrays};
 use null3d_gpu::drawlist::sizes::{SHADOW_SETTINGS_BYTES, SHADOW_UNIFORM_BYTES};
 use null3d_gpu::drawlist::{DrawList, Op, address, buffer_usage, compare, format};
 
 use crate::camera::{Affine, Lens, Mat4, ViewDepth, multiply};
+use crate::caster_shapes::{Reshaped, changed_rows};
 use crate::frame::{
     LINEAR_LEVEL, NEAREST_TEXELS, NO_MATERIAL, RecordError, UploadArena, clamp_sampler,
 };
@@ -1019,7 +1020,7 @@ const LIMB_SPEED: f32 = 3.0;
 
 /// The most rows of a batch whose moves are measured one by one. A larger batch that travels counts
 /// as one that moves by any distance, as the walk would cost more than it saves.
-const MOST_MEASURED: usize = 4096;
+pub(crate) const MOST_MEASURED: usize = 4096;
 
 /// True when the caster at scene slot `slot` moves by itself: the object or one above it is
 /// dynamic, or the object has a skin or morph targets.
@@ -1195,12 +1196,14 @@ impl MovingCasters {
     /// Finds the still casters that changed in frame `number`: the rows that `snapshot` uploads and
     /// that moved, came or went, those whose showing changed, and the rows of still batches. A
     /// caster that moves by itself, or whose material sways it, is no still caster, so its moves do
-    /// not count. Call it after the frame's [`Self::update`].
+    /// not count. `by_values` tells whether a batch's casters take their shape from the rows' colors
+    /// or own values. Call it after the frame's [`Self::update`].
     pub(crate) fn still_changes(
         &self,
         frame: &CasterFrame,
         number: u32,
         snapshot: &FrameSnapshot,
+        by_values: impl Fn(&InstanceBatch) -> bool,
         changes: &mut StillChanges,
     ) {
         changes.clear();
@@ -1243,18 +1246,7 @@ impl MovingCasters {
                 {
                     continue;
                 }
-                // The draw tables sort a caster by how it moved when the structure last changed, as
-                // this list does. One that turned from still to moving, or back, since then counts.
-                let moves = self
-                    .slots
-                    .binary_search_by_key(&slot, |&(slot, _)| slot)
-                    .is_ok_and(|at| {
-                        let mover = &self.slots[at].1;
-                        let skinned = scene.skins()[s] != 0 || scene.morphs()[s] != 0;
-                        mover.material != NO_MATERIAL
-                            || skinned
-                            || mover.travels && travels(scene, s)
-                    });
+                let moves = self.moves(scene, slot);
                 if !moves && add(worlds, scene.cells(), s) {
                     return;
                 }
@@ -1275,32 +1267,110 @@ impl MovingCasters {
                 everywhere = true;
                 break;
             }
-            // New rows of a batch have no place in the frame before, and their row here is new.
-            for r in known as usize..active as usize {
-                if add([worlds[0]; 2], batch.cells(), r) {
-                    return;
+            let table = scene.cell_table();
+            let at = |cell, world: &WorldArrays, r: usize| {
+                let [x, y, z, _] = world.sphere(r);
+                far_place(cell, [x, y, z])
+            };
+            // A new row has no place in the frame before.
+            let mut add = |r: usize, left: &[CellCoords]| {
+                let cell = table.coords(batch.cells()[r]);
+                changes.add(at(cell, worlds[0], r), worlds[0].radii()[r]);
+                for &cell in left {
+                    changes.add(at(cell, worlds[1], r), worlds[1].radii()[r]);
                 }
+                !changes.everywhere()
+            };
+            if !(known as usize..active as usize).all(|r| add(r, &[])) {
+                return;
             }
             if batch.frame() != number {
                 continue;
             }
+            let Some(left) = batch.cells_left() else {
+                // Rows left so many cells that where they stood is not known.
+                everywhere = true;
+                break;
+            };
+            // The batch knows that a row left one of these cells, not which one.
+            let mut changed = |r: usize| {
+                if r >= known as usize {
+                    return true;
+                }
+                if batch.changed_cell(r as u32) {
+                    return add(r, left);
+                }
+                add(r, &[table.coords(batch.cells()[r])])
+            };
             // A batch holds one copy of its rows' distance ranges, so a marked row may have a new
             // one. A part reads the ranges of the batch whose rows it draws.
             let owner = batch.source().and_then(|id| frame.batches.get(id).ok());
-            let ranged = !owner.unwrap_or(batch).row_ranges().is_empty();
-            for range in batch.changed_ranges() {
-                for r in range.start..(range.start + range.count).min(known) {
-                    let r = r as usize;
-                    let changed = ranged || row_moved(worlds, r) || row_values_differ(worlds, r);
-                    if changed && add(worlds, batch.cells(), r) {
-                        return;
+            if owner.unwrap_or(batch).row_ranges().is_empty() {
+                changed_rows(batch, parity, by_values(batch), changed);
+            } else {
+                for range in batch.changed_ranges() {
+                    let mut rows = range.start..(range.start + range.count).min(active);
+                    if !rows.all(|r| changed(r as usize)) {
+                        break;
                     }
                 }
+            }
+            if changes.everywhere() {
+                return;
             }
         }
         if everywhere {
             changes.add_everywhere();
         }
+    }
+
+    /// Adds the still casters whose shapes changed, those of `reshaped`, to what [`Self::still_changes`]
+    /// found. A batch with more rows than are worth a test counts as a change of every box.
+    pub(crate) fn still_reshaped(
+        &self,
+        frame: &CasterFrame,
+        reshaped: &Reshaped,
+        changes: &mut StillChanges,
+    ) {
+        let (scene, parity) = (frame.scene, frame.parity);
+        let world = scene.world(parity);
+        for &slot in &reshaped.still_slots {
+            let s = slot as usize;
+            if scene.layers()[s] & frame.layers != 0 && !self.moves(scene, slot) {
+                changes.add(place(scene, world, scene.cells(), s), world.radii()[s]);
+            }
+        }
+        for &id in &reshaped.still_batches {
+            let Ok(batch) = frame.batches.get(id) else {
+                continue;
+            };
+            if batch.layers() & frame.layers == 0 || batch.is_dynamic() {
+                continue;
+            }
+            let rows = batch.frame_active_count(parity) as usize;
+            if rows > MOST_MEASURED {
+                changes.add_everywhere();
+                return;
+            }
+            let world = batch.world(parity);
+            for r in 0..rows {
+                changes.add(place(scene, world, batch.cells(), r), world.radii()[r]);
+            }
+        }
+    }
+
+    /// True when the object at scene slot `slot` is no still caster, as it moves by itself or its
+    /// material sways it. The draw tables sort a caster by how it moved when the structure last
+    /// changed, as this list does. One that turned from still to moving, or back, since then counts
+    /// as still.
+    fn moves(&self, scene: &SceneStorage, slot: u32) -> bool {
+        let s = slot as usize;
+        let at = self.slots.binary_search_by_key(&slot, |&(slot, _)| slot);
+        at.is_ok_and(|at| {
+            let mover = &self.slots[at].1;
+            let skinned = scene.skins()[s] != 0 || scene.morphs()[s] != 0;
+            mover.material != NO_MATERIAL || skinned || mover.travels && travels(scene, s)
+        })
     }
 
     /// The largest move in the frame of a visible caster of the list that touches `bounds`, a box
@@ -1441,6 +1511,37 @@ impl MovingCasters {
     }
 }
 
+/// True when a caster of `reshaped` draws into `bounds`, a box whose layer has texels of `texel`
+/// meters. A hidden caster and one that shares no layer with the light do not, and one so small that
+/// its whole shadow covers a few texels does not count. A batch with more rows than are worth a test
+/// counts as one that touches the box.
+pub(crate) fn touches_any(
+    frame: &CasterFrame,
+    reshaped: &Reshaped,
+    bounds: &CascadeBox,
+    texel: f32,
+) -> bool {
+    let (scene, parity) = (frame.scene, frame.parity);
+    // A hidden caster has a radius below 0.
+    let touches = |world: &WorldArrays, cells: &[u32], s: usize| {
+        let radius = world.radii()[s];
+        radius > SMALL_CASTER * texel && bounds.touches(place(scene, world, cells, s), radius)
+    };
+    let world = scene.world(parity);
+    let layers = scene.layers();
+    reshaped.slots.iter().any(|&slot| {
+        let s = slot as usize;
+        layers[s] & frame.layers != 0 && touches(world, scene.cells(), s)
+    }) || reshaped.batches.iter().any(|&id| {
+        frame.batches.get(id).is_ok_and(|batch| {
+            let rows = batch.frame_active_count(parity) as usize;
+            batch.layers() & frame.layers != 0
+                && (rows > MOST_MEASURED
+                    || (0..rows).any(|r| touches(batch.world(parity), batch.cells(), r)))
+        })
+    })
+}
+
 /// The move of row `s` of the two frames' `worlds`, whose cells `cells` names, against the box
 /// `bounds` whose texels are `texel` meters: `travels`, the way that it travelled, and `swayed`,
 /// the most that its material's vertex offset moves it, which fades out at `sway` meters from
@@ -1483,7 +1584,11 @@ fn measure(
 fn place(scene: &SceneStorage, world: &WorldArrays, cells: &[u32], s: usize) -> [f64; 3] {
     let spheres = world.spheres();
     let cell = scene.cell_table().coords(cells[s]);
-    let center = [spheres.xs[s], spheres.ys[s], spheres.zs[s]];
+    far_place(cell, [spheres.xs[s], spheres.ys[s], spheres.zs[s]])
+}
+
+/// The place from the world's origin of a point `center` from the center of the cell `cell`.
+fn far_place(cell: CellCoords, center: [f32; 3]) -> [f64; 3] {
     std::array::from_fn(|k| f64::from(cell[k]) * f64::from(CELL_SIZE) + f64::from(center[k]))
 }
 
@@ -1492,14 +1597,6 @@ fn place(scene: &SceneStorage, world: &WorldArrays, cells: &[u32], s: usize) -> 
 fn row_moved(worlds: [&WorldArrays; 2], s: usize) -> bool {
     let [now, before] = worlds;
     now.sphere(s) != before.sphere(s) || now.matrix(s) != before.matrix(s)
-}
-
-/// True when the color or the values of row `s` differ between two frames' worlds, which hold none
-/// for a batch without row values. A custom material may cut or move its casters by them.
-fn row_values_differ(worlds: [&WorldArrays; 2], s: usize) -> bool {
-    let row = s * ROW_VALUE_FLOATS..(s + 1) * ROW_VALUE_FLOATS;
-    let [now, before] = worlds.map(|world| world.row_values().get(row.clone()));
-    now != before
 }
 
 /// The most that any point in the bounding sphere of row `s` moved between two frames' worlds: the

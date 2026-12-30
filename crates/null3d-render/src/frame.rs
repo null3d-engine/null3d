@@ -37,6 +37,7 @@ use crate::background::{Background, BackgroundSource, SkyLayer};
 use crate::bloom::{Bloom, ChainFrame};
 use crate::bounce::{self, Bounce, BounceFrame};
 use crate::camera::{Lens, Mat4, multiply};
+use crate::caster_shapes::{CasterShapes, Reshaped, ReshapedCasters, Shape};
 use crate::cloud_history::{
     CloudFrame, CloudHistoryState, CloudSource, CloudView, HISTORIES, MIRRORS, MirrorClouds,
     MirrorHistory, REFERENCE_FRAMES, REFERENCE_STEPS, SETTLED_FRAMES,
@@ -61,7 +62,7 @@ use crate::light_tables::LightTables;
 use crate::local_exposure::LocalExposure;
 use crate::materials::{
     MAP_SLOTS, MATERIAL_FLOATS, MATERIAL_TEXELS, MapSlot, MaterialError, MaterialTable, NO_UNIT,
-    Shading, blend_state, feature, param,
+    Shading, blend_state, change, feature, param,
 };
 use crate::meshes::{MAX_BUFFER_BYTES, MeshMoves, MeshStorage, Page, UpdateError};
 use crate::motion;
@@ -77,7 +78,7 @@ use crate::probes::{ProbeError, ProbeList, ProbeSettings, Probes};
 use crate::shadow_tiles::{MAX_TILES, TileSettings};
 use crate::shadows::{
     CascadeDepth, CascadeSchedule, CasterFrame, HeroShadow, MovingCasters, ShadingCamera,
-    ShadowFrame, ShadowQuality, ShadowSettings, fit_cascades,
+    ShadowFrame, ShadowQuality, ShadowSettings, fit_cascades, touches_any,
 };
 use crate::sight::{Ground, Looker, Sight, SurfaceBox};
 use crate::sky_maps::{MapSky, SkyMaps};
@@ -1669,16 +1670,8 @@ pub struct SceneSettings {
     /// True when the camera draws the blended surfaces in its moment transparency layer, as the
     /// quality preset says.
     moment_transparency: bool,
-    /// True when a material moved its casters' vertices since the last frame, so every shadow
-    /// cascade and tile draws again.
-    casters_moved: bool,
-    /// True when a displacement map's image or scale changed since the last frame, which counts as a
-    /// move of the casters while a displaced one casts.
-    heights_moved: bool,
-    /// True while a displaced object casts a shadow, as the builder's last casters' layout says.
-    displaced_casters: bool,
-    /// True when the point and spot lights' tiles draw again in this frame, for the same reason.
-    tiles_stale: bool,
+    /// The casters whose shapes changed since the last frame without a move of their own.
+    reshaped: ReshapedCasters,
     /// The camera object and lens that fit the main directional light's cascades in place of the
     /// camera's view, for the debug API's shadow camera.
     shadow_camera: Option<(Handle, Lens)>,
@@ -1905,10 +1898,7 @@ impl SceneSettings {
             parallax_wanted: true,
             other_parallax: Vec::new(),
             moment_transparency: false,
-            casters_moved: false,
-            heights_moved: false,
-            displaced_casters: false,
-            tiles_stale: false,
+            reshaped: ReshapedCasters::default(),
             shadow_camera: None,
             decal_layers: ALL_LAYERS,
             mirror_halvings: 1,
@@ -4268,20 +4258,6 @@ impl SceneSettings {
             |first, second| textures.same_array(first, second),
             |map| textures.premultiplied(map),
         );
-        // A displacement map whose image arrived moves its casters' vertices. A pass's new layer
-        // does not count here, or a simulation would draw every kept shadow again beside any
-        // displacement map: the builders ask the graph which passes write what a caster's shape
-        // reads ([`Self::shape_views`]).
-        if layers_changed && self.materials.any_displacement() {
-            self.heights_moved = true;
-        }
-        let new_texels = textures.new_texels();
-        if new_texels.any() {
-            let materials = &self.materials;
-            self.still_shadows
-                .note_texels(|id| materials.shaped_by(id, new_texels));
-            self.textures.forget_new_texels();
-        }
         if let Some(ids) = self.materials.take_changed() {
             let rows = self.materials.rows(ids.clone());
             let switches = (self.row_switches, &mut self.switched_rows);
@@ -4992,27 +4968,27 @@ impl SceneSettings {
         self.lighting.shadow_quality = quality;
     }
 
-    /// Makes every shadow cascade and tile draw again in the next frame, as after a pass wrote a
-    /// texture that shapes a caster ([`Self::shape_views`]).
-    pub(crate) fn mark_casters_moved(&mut self) {
-        self.casters_moved = true;
+    /// Notes the casters of `shapes`, those of the frame's layout, that take their shape from the
+    /// target of a view in `written`, a mask of view places. The shadow maps that they can land in
+    /// draw again in the next frame.
+    pub(crate) fn follow_written(&mut self, shapes: &CasterShapes, written: u32) {
+        self.reshaped.note_written(shapes, written);
     }
 
-    /// Notes that displaced vertices moved, as after a new displacement scale: every shadow cascade
-    /// and tile draws again in the next frame, unless no displaced object casts a shadow.
-    pub fn mark_heights_moved(&mut self) {
-        self.heights_moved = true;
+    /// Notes the casters of `shapes`, those of the frame's layout, that take their shape from a
+    /// texture which this frame gave other texels, as [`Self::follow_written`] does for a pass. Call
+    /// it once the frame's texture work is recorded. Images that arrive in one frame count once.
+    pub(crate) fn follow_new_texels(&mut self, shapes: &CasterShapes) {
+        self.reshaped
+            .note_texels(shapes, self.textures.new_texels());
+        self.textures.forget_new_texels();
     }
 
-    /// Notes whether a displaced object casts a shadow, as the casters' layout of this frame says.
-    pub(crate) fn set_displaced_casters(&mut self, displaced: bool) {
-        self.displaced_casters = displaced;
-    }
-
-    /// True once after [`Self::shadow_frame`] found that casters moved, when the point and spot
-    /// lights' tiles must draw again.
-    pub fn take_tiles_stale(&mut self) -> bool {
-        std::mem::take(&mut self.tiles_stale)
+    /// The casters whose shapes changed before the frame that [`Self::shadow_frame`] planned last,
+    /// whatever changed them: a pass, an image or a value of their material. Every kept shadow map
+    /// asks this, and [`changed_rows`](crate::caster_shapes::changed_rows) for the rows of a batch.
+    pub(crate) fn reshaped(&self) -> &Reshaped {
+        self.reshaped.found()
     }
 
     /// Forgets what the shadow map's layers hold, so every cascade draws in the next frame with
@@ -5035,20 +5011,25 @@ impl SceneSettings {
 
     /// The main directional light's shadows in the next frame, whose targets have the canvas's
     /// size: its cascades, fitted to the camera's view, with the cascades that draw in this frame,
-    /// or `None` when the light casts no shadows or the camera has nothing to draw from. Call it
-    /// once per frame, as it moves the cascades' update schedule on.
-    pub fn shadow_frame(&mut self, input: &FrameInput<'_>) -> Option<ShadowFrame> {
-        let still = &mut self.still_shadows;
-        self.materials.drain_reshaped(|id| still.note_material(id));
-        // A frame that changes the structure may bring the first displaced caster, which only the
-        // layout that it builds later will know.
-        let displaced = std::mem::take(&mut self.heights_moved)
-            && (self.displaced_casters || input.structure_changed);
-        if std::mem::take(&mut self.casters_moved) || displaced {
-            self.shadow_schedule.reset();
-            self.still_shadows.note_moved();
-            self.tiles_stale = true;
+    /// or `None` when the light casts no shadows or the camera has nothing to draw from. `shapes`
+    /// are the casters' of the last layout. Call it once per frame, as it moves the cascades'
+    /// update schedule on.
+    pub(crate) fn shadow_frame(
+        &mut self,
+        input: &FrameInput<'_>,
+        shapes: &CasterShapes,
+    ) -> Option<ShadowFrame> {
+        for (id, what) in self.materials.drain_value_changes() {
+            let structure = input.structure_changed;
+            self.reshaped.note_values(shapes, id, what, structure);
         }
+        self.reshaped.find(
+            shapes,
+            input.scene,
+            input.batches,
+            &self.levels,
+            input.structure_changed,
+        );
         let frame = self.fit_shadows(input);
         if frame.is_none() {
             self.shadow_schedule.reset();
@@ -5159,10 +5140,12 @@ impl SceneSettings {
             },
         );
         let moving = &self.moving_casters;
-        // A still view has no moving caster for a far cascade to follow, so every cascade draws in
-        // each frame while nothing outside the list changed: the frames of one parity then hold the
-        // same list, and the view settles. A frame that changed draws the schedule's own cascades,
-        // and so does a view of casters that sway, whose picture never settles.
+        // A still view settles once two frames of one parity hold the same list, and those come two
+        // frames apart. So a far cascade draws in every second frame there at the least, whatever its
+        // interval, and one with a shorter interval keeps it. WebGL2 keeps a view's index list only
+        // from one frame to the next, so each cascade draws in every frame there. A frame that
+        // changed draws the schedule's own cascades, and so does a view of casters that sway, whose
+        // picture never settles.
         let casters = CasterFrame {
             scene,
             batches: input.batches,
@@ -5172,7 +5155,12 @@ impl SceneSettings {
             seconds: self.clock[1],
         };
         let rests = settled(input, self.still_enabled()) && !moving.sway(&casters);
-        let interval = if rests { 1 } else { quality.far_interval };
+        let interval = if rests {
+            let longest = if self.still_shadows.able() { 2 } else { 1 };
+            quality.far_interval.min(longest)
+        } else {
+            quality.far_interval
+        };
         // The map of the highest casters follows the cascades in frames with soft edges alone
         // ([`crate::sun_reach`]), so every cascade draws in the first of them.
         let soft = settings.is_soft();
@@ -5185,6 +5173,10 @@ impl SceneSettings {
             shadow.map_size,
             interval,
             |bounds, texel, enough| {
+                // A caster that changed its shape moved by any distance.
+                if touches_any(&casters, self.reshaped.found(), bounds, texel) {
+                    return f32::INFINITY;
+                }
                 if !quality.follow_movers {
                     return 0.0;
                 }
@@ -5197,8 +5189,18 @@ impl SceneSettings {
             },
         );
         let still = if keeps_still {
-            let changes = self.still_shadows.changes();
-            moving.still_changes(&casters, input.frame, input.snapshot, changes);
+            let mut changes = std::mem::take(self.still_shadows.changes());
+            let by_values = |batch: &InstanceBatch| self.casts_by_row_values(batch);
+            moving.still_changes(
+                &casters,
+                input.frame,
+                input.snapshot,
+                by_values,
+                &mut changes,
+            );
+            // The frame's own changes start a new list, so these come after them.
+            moving.still_reshaped(&casters, self.reshaped.found(), &mut changes);
+            *self.still_shadows.changes() = changes;
             let picks = Picks {
                 quality: self.level_quality,
                 canvas,
@@ -5365,33 +5367,113 @@ impl SceneSettings {
         &mut self.still_shadows
     }
 
-    /// The views whose pass targets give a caster its shape, as a mask of view places: the target
-    /// that moves its vertices or cuts its holes. A kept shadow must draw again after a pass writes
-    /// one of them. `caster` and `material` are the caster's, as [`Self::caster_of`] gives it, and
-    /// `sampled` holds the views whose targets its bind group binds.
+    /// Adds to `shapes` what gives a caster its shape: the textures and the material's values that
+    /// move its vertices or cut its holes. A kept shadow must draw again after one of them changes.
+    /// `caster` and `material` are the caster's, as [`Self::caster_of`] gives it, and `group` is the
+    /// bind group of its textures, or 0. `still` is true for a caster that the still map holds.
     ///
     /// A displaced caster keeps its whole shape, so only its displacement map counts and not the
-    /// other maps of its group. A mask of the engine's templates reads the base color map, the only
-    /// one that its caster binds. A custom material's coverage may read any of its textures, so all
-    /// of them count. A custom material that sways follows its own rules already: its tiles draw in
-    /// every frame and its far cascades by its speed. One that declares its casters still keeps its
-    /// shadow.
-    pub(crate) fn shape_views(&self, caster: DrawKey, sampled: u32, material: u32) -> u32 {
-        if sampled == 0 {
-            return 0;
+    /// other maps of its group. A mask of the engine's templates reads the opacity, the cutoff and
+    /// the base color map, the only map that its caster binds. The hash that an alpha hash tests
+    /// takes the cutoff's place. A custom material's coverage may read any of its textures, its
+    /// uniforms and the values of its surface, so all of them count.
+    ///
+    /// A custom material that sways follows its own rules already: its tiles draw in every frame and
+    /// its far cascades by its speed. So neither a pass nor a value counts for it. One that declares
+    /// its casters still keeps its shadow beside a pass, which may write in every frame, but a value
+    /// that the sketch changes counts, as the declaration speaks of the view alone. An image comes
+    /// once, so it counts for both.
+    pub(crate) fn note_shape(
+        &self,
+        shapes: &mut CasterShapes,
+        caster: DrawKey,
+        group: u32,
+        material: u32,
+        still: bool,
+    ) {
+        let custom = caster.template >= template::CUSTOM_FIRST;
+        let masked = caster.permutation & permutation::ALPHA_MASK != 0;
+        if !(custom || masked || caster.displaces()) {
+            return;
         }
-        if caster.template >= template::CUSTOM_FIRST {
-            return if self.sways(material) || self.casts_still(material) {
-                0
-            } else {
-                sampled
-            };
-        }
+        let id = material.wrapping_sub(1);
+        let mut shape = Shape {
+            material: id,
+            views: 0,
+            values: 0,
+            still,
+            textures: [Handle::NONE; MAP_SLOTS],
+        };
         if caster.displaces() {
-            let map = self.materials.displacement_map(material - 1);
-            return self.textures.pass_view(map);
+            let map = self.materials.displacement_map(id);
+            shape.textures[MapSlot::Normal as usize] = map;
+            shape.views = self.textures.pass_view(map);
+            shape.values = change::HEIGHT;
+        } else if !custom {
+            shape.values = change::OPACITY;
+            if caster.permutation & permutation::ALPHA_HASH == 0 {
+                shape.values |= change::CUTOFF;
+            }
+            if group != 0 {
+                let map = self.materials.map(id, MapSlot::BaseColor);
+                shape.textures[MapSlot::BaseColor as usize] = map;
+                shape.views = self.textures.pass_view(map);
+                shape.values |= change::UV;
+            }
+        } else {
+            let (sways, still) = (self.sways(material), self.casts_still(material));
+            if group != 0 {
+                shape.textures = self.materials.maps(id);
+                if !sways && !still {
+                    shape.views = self.textures.group_pass_views(group);
+                }
+            }
+            if !sways || still {
+                shape.values = if self.cuts_its_shadow(material) {
+                    change::CUTS
+                } else {
+                    change::OWN
+                };
+            }
         }
-        sampled
+        shapes.add(shape);
+    }
+
+    /// True when the casters of `batch` may take their shape from their rows' colors or own values,
+    /// at any level: a custom material's caster builds read them. One that sways draws its tiles in
+    /// every frame, whatever its rows hold.
+    pub(crate) fn casts_by_row_values(&self, batch: &InstanceBatch) -> bool {
+        let reads = |material: u32| {
+            (self.casts_its_own_way(material) || self.cuts_its_shadow(material))
+                && (!self.sways(material) || self.casts_still(material))
+        };
+        batch.has_row_values()
+            && (reads(batch.material())
+                || self
+                    .levels
+                    .of(batch.mesh())
+                    .is_some_and(|set| set.materials().any(reads)))
+    }
+
+    /// True when casters with the mesh and the material of these engine ids move their vertices by a
+    /// vertex offset that their shadows follow in every frame, at the mesh itself or at one of its
+    /// levels. A shadow map picks a level by its own texels, so any of them may draw there.
+    pub(crate) fn casters_sway(&self, mesh: u32, material: u32) -> bool {
+        let sways = |material: u32| self.sways(material) && !self.casts_still(material);
+        let named = |set: &LevelSet| set.materials().any(sways);
+        sways(material) || self.levels.of(mesh).is_some_and(named)
+    }
+
+    /// The updates of the vertices of the mesh with engine id `mesh` and of its levels, which a
+    /// shadow map may draw instead: 0 for no mesh, and for vertices that never changed.
+    pub(crate) fn vertex_updates(&self, mesh: u32) -> u32 {
+        let updates = |mesh: u32| {
+            let mesh = mesh.checked_sub(1).and_then(|id| self.meshes.mesh(id));
+            mesh.map_or(0, |mesh| mesh.updates)
+        };
+        let levels = self.levels.of(mesh).into_iter();
+        let levels = levels.flat_map(|set| (1..set.len()).map(|level| set.mesh(level)));
+        levels.fold(updates(mesh), |sum, level| sum.wrapping_add(updates(level)))
     }
 
     /// The pipeline that draws the motion of a pair whose mesh and material draw with `pipeline`,

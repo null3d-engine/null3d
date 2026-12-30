@@ -31,6 +31,7 @@ use null3d_gpu::drawlist::{DrawList, Op, permutation, sizes, state_flags, templa
 use super::data::{TextureRows, write_rows};
 use super::ids;
 use super::skin::Skins;
+use crate::caster_shapes::CasterShapes;
 use crate::debug_view::DebugView;
 use crate::frame::{
     FrameInput, HIDDEN, KeyCounts, NO_MATERIAL, REBUILD_BYTES_PER_SOURCE, RecordError,
@@ -258,11 +259,8 @@ pub(super) struct Layout {
     pub(super) buckets: Vec<Bucket>,
     /// The views whose pass targets the buckets' materials sample, as a mask of view places.
     pub(super) material_views: u32,
-    /// The views whose pass targets give the casters their shapes, as a mask of view places. Only
-    /// the casters' layout holds any.
-    pub(super) shape_views: u32,
-    /// True while a displaced object casts. Only the casters' layout says so.
-    pub(super) displaces: bool,
+    /// What gives the casters their shapes. Only the casters' layout holds any.
+    pub(super) shapes: CasterShapes,
     /// The views whose pass targets the buckets' pick pipelines sample, as a mask of view places.
     pub(super) pick_views: u32,
     /// Every bucket's draws, in bucket order. Buckets are sorted by pipeline and by the vertex page
@@ -378,8 +376,7 @@ impl Layout {
         self.coming.clear();
         self.room = CullRoom::default();
         self.material_views = 0;
-        self.shape_views = 0;
-        self.displaces = false;
+        self.shapes.clear();
         self.pick_views = 0;
     }
 
@@ -910,8 +907,7 @@ impl Layout {
         self.piece_sets.clear();
         self.piece_bounds.clear();
         self.material_views = 0;
-        self.shape_views = 0;
-        self.displaces = false;
+        self.shapes.clear();
         self.pick_views = 0;
         // The buckets of pieces follow every key's pair of buckets, with what each copies of its
         // key's bucket of rows.
@@ -1041,11 +1037,10 @@ impl Layout {
                 if textures != 0 {
                     let sampled = settings.textures().group_pass_views(textures);
                     self.material_views |= sampled;
-                    if drawn == Drawn::Casters {
-                        self.shape_views |= settings.shape_views(key.0, sampled, material);
-                    }
                 }
-                self.displaces |= drawn == Drawn::Casters && key.0.displaces();
+                if drawn == Drawn::Casters {
+                    settings.note_shape(&mut self.shapes, key.0, textures, material, false);
+                }
                 if motion_textures != 0 {
                     self.material_views |= settings.textures().group_pass_views(motion_textures);
                 }

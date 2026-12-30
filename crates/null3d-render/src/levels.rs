@@ -122,6 +122,12 @@ impl LevelSet {
         self.materials[level]
     }
 
+    /// The materials that levels name for themselves.
+    pub fn materials(&self) -> impl Iterator<Item = u32> + '_ {
+        let named = self.materials[..self.len()].iter().copied();
+        named.filter(|&material| material != 0)
+    }
+
     /// True when level `level` hands over in a fading band. A level names a fade for itself. A
     /// measured level switches at once at a small threshold, and `measured` says the governed
     /// threshold has risen far enough that the switch shows; it then fades too. The base level

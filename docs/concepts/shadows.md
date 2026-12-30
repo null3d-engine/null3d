@@ -185,7 +185,11 @@ The `followMovingCasters` quality setting turns this off. Each far cascade then 
 
 The setting changes during play: `quality.set({ followMovingCasters: false })` saves the far cascades' passes for a scene whose moving objects stay far away and small.
 
-A [render pass](../api/render.md) that writes a caster's displacement map or the map of its alpha mask changes the caster's shape without a move. Every cascade then draws in the frame after each frame in which the pass runs, whatever `followMovingCasters` says. A custom material that cuts its shadow counts the same way with any texture that it reads. One with a vertex offset keeps the rule of its sway above. A pass that no caster takes its shape from, such as the water of a pool that casts no shadow, leaves the far cascades to their turns. So let a simulation rest with `render.setPassSteps(pass, 0)` or a cadence when its surface casts and need not move.
+A [render pass](../api/render.md) that writes a caster's displacement map or the map of its alpha mask changes the caster's shape without a move. Each cascade that holds such a caster then draws in the frame after each frame in which the pass runs, whatever `followMovingCasters` says. A custom material that cuts its shadow counts the same way with any texture that it reads, except one that declares `castsStill: true`: its shadow then keeps the shape it was drawn with. One with a vertex offset keeps the rule of its sway above. A pass that no caster takes its shape from, such as the water of a pool that casts no shadow, leaves the far cascades to their turns. So does one whose casters are hidden, share no layer with the light or stand outside the cascade. A paused pass with a target the size of the canvas starts from an empty target after a resize, and the shadows follow that too. So let a simulation rest with `render.setPassSteps(pass, 0)` or a cadence when its surface casts and need not move.
+
+An image that arrives after its caster first drew counts too, because the shadow had no holes or no relief until then. Each cascade and each tile that holds the caster draws once in the frame after the upload, and a caster that declares `castsStill` counts here as well. Images that go up in one frame count once together, and an image that only colors a surface does not count. A caster whose texture waits for its next image draws without one, so a replaced image counts when the old one goes and when the new one is up. A rectangle that `texture.refresh` sends leaves the old texels in place until its last rows are up, and counts once then. The first frame waits for the images of the [first view](../api/engine.md#residency-groups), so this cost falls on later groups and on textures that change during play.
+
+A new value of a material counts in the same way: each cascade and each tile that holds a caster which takes its shape from the value draws in the next frame. That is the opacity of a masked surface, for example, but not its roughness. [When a tile draws](#when-a-tile-draws) lists the values.
 
 A static object that a setter moves does not make its cascade draw. Its far shadow follows it within a few frames.
 
@@ -214,7 +218,7 @@ A cascade draws its still casters again when what they cast may have changed:
 - The light turns by a quarter of a texel.
 - A still caster in its box moves, appears or disappears, or an object is created or destroyed.
 - A row of a still batch takes another color, other values of its own or another draw range.
-- A material that cuts or moves its casters takes another value, or the map that shapes them takes new texels. Other textures, such as a video on a screen, change nothing.
+- A material that cuts or moves its casters takes another value, or the map that shapes them takes new texels, from an image or from a render pass. Only the cascades whose boxes hold such a caster draw it again. Other textures, such as a video on a screen, change nothing.
 - The camera travels, at intervals, and once more when it stops, because draw ranges and levels of detail follow its distance.
 
 Each box is a thirty-second part wider than without the kept map. So a camera that flies leaves it less often, and the shadow texels grow by the same small share.
@@ -496,14 +500,36 @@ A tile keeps its depth from frame to frame. It draws again only when:
 - its light moves or turns, or its range, cone or layers change (a point light's tiles do not change when it turns);
 - a caster in the tile's view moves, turns, scales, shows, hides or changes its layers, or leaves the view;
 - a skinned or morphed caster in the tile's view changes its pose or its weights, even where it stands still;
+- the vertices of a caster in the tile's view, or of one of its [levels of detail](lod.md), change, as after `mesh.updateVertices`;
+- a caster in the tile's view comes into its [draw range](lod.md#distance-bands) or leaves it, as the camera moves or as a batch's row takes a new range;
 - objects are created or destroyed, or their meshes, materials or shadow flags change;
-- a pass writes the texture that moves a caster's vertices or cuts its holes, or a displaced caster's height image or scale changes. This draws every tile.
+- a pass or a new image writes the texture that moves the vertices of a caster in the tile's view or cuts its holes. A pass does not count for a custom material with `castsStill: true`;
+- a material value that shapes a caster in the tile's view changes, as listed below.
+
+The rows of an instance batch are casters too, so a row that moves, turns or scales counts as an object does, and rows out of the light's reach do not count. A row's color or its own values count where the batch's custom material runs its own WGSL in the shadow pass.
+
+These material values shape a caster:
+
+| Caster | Values that count |
+| --- | --- |
+| Standard material with an alpha mask | `opacity`, `alphaCutoff` (not with `alphaMode: 'hash'`), and `uvTransform` when it has a map |
+| Displaced standard material | `displacementScale`, `displacementBias` and the UV transform of the displacement map |
+| Custom material that cuts its shadow | every uniform and every value of the material |
+| Custom material that only moves its vertices, with `castsStill: true` | every uniform |
+
+A caster with a draw range casts only while the camera is within that range. The camera's own moves draw nothing again until a caster in the tile's view crosses an edge of its range. The engine works out when each caster may cross next, so a frame looks at few of them and a camera at rest at none.
+
+Any other value, such as the roughness of a masked surface, draws nothing again. Neither does a value that the material already has, so a sketch may set the same uniform in every frame. A custom material with a vertex offset and without `castsStill` draws its tiles in every frame anyway. A mesh with a far level whose own material has such an offset does too, whichever level the tile shows. `castsStill: true` speaks of an offset that follows the view, so a uniform that you change counts there: set such a uniform only when the shape changes.
+
+The engine cannot tell which part of a custom material's WGSL reads a uniform. So a clock uniform that only colors a surface draws the shadow maps of its casters again in every frame, where the material also cuts its shadow. Read `frame.time` for the color instead, which costs no draw.
+
+The engine does not see that a material's coverage or alpha reads `frame.time` or the camera. A material without a vertex offset then keeps an older cut in its tiles, and in the far cascades until their turn. Give the coverage its time through a uniform that the sketch sets, and the shadow follows.
 
 A caster marks only the tiles whose views it touches. A caster near a point light touches one to three of its six faces, so only those draw again.
 
 A tile whose view does not reach into the camera's view waits. No surface on screen reads it, so it draws when the camera turns toward it.
 
-A tile that holds no depth for its light yet draws at once. Other tiles that must draw again share a cap of 12 per frame. More must draw when many casters move near several point lights. Then the lights whose tiles waited longest draw first, then the largest on screen.
+A tile that holds no depth for its light yet draws at once. Other tiles of spot and point lights that must draw again share a cap of 12 per frame, whatever the reason. The sun's hero tile comes on top. More must draw when many casters move near several point lights, or when a pass writes the shape of a large caster that several lights reach. Then the lights whose tiles waited longest draw first, then the largest on screen.
 
 The others keep their last depth for a frame or two, and their shadows lag for that time. So a burst of movement does not make one long frame.
 

@@ -476,7 +476,6 @@ impl TextureStore {
             k -= 1;
             self.memory.epoch = self.memory.epoch.wrapping_add(1);
             self.layers_changed = true;
-            self.new_texels.set(index);
             swapped = true;
         }
         swapped
@@ -590,13 +589,15 @@ impl TextureStore {
             mips: key.mips - 1,
             ..key
         };
-        let from = (slot.array, slot.layer);
+        let (from, on_gpu) = ((slot.array, slot.layer), slot.on_gpu);
         if self.settle(&mut slot, smaller).is_err() {
             return false;
         }
         if how == Drop::Copy {
             self.arrays[from.0 as usize].leaving += key.depth;
             slot.moving = true;
+            // The copy brings the texels along in the next frame's list.
+            slot.on_gpu = on_gpu;
         } else if let State::Queued {
             source: Source::Data { slot: data },
             ..
@@ -631,7 +632,6 @@ impl TextureStore {
         self.set_dropped(index as usize, slot.dropped + 1);
         self.memory.epoch = self.memory.epoch.wrapping_add(1);
         self.layers_changed = true;
-        self.new_texels.set(index);
         true
     }
 
@@ -1735,6 +1735,28 @@ mod tests {
                 layer_bytes(32, 32),
                 "the full chain after {frames} frames"
             );
+        }
+    }
+
+    #[test]
+    fn a_region_that_waits_as_its_texture_drops_a_level_leaves_the_copy_in_place() {
+        for moves_on in [false, true] {
+            let mut h = Harness::new();
+            let texture = settled(&mut h, 1, 16)[0];
+            assert!(h.store.drop_level(texture, Drop::Copy));
+            if moves_on {
+                // The copy under way goes straight to the array of its own.
+                assert!(h.store.read_as_array(texture).unwrap());
+            }
+            let region = h.store.set_region(texture, 0, 0, 4, 4).unwrap();
+            region.unwrap().fill(1);
+            let layer = h.store.ready_layer(texture);
+            assert_eq!(layer, Some(0), "moves on: {moves_on}");
+            let (commands, _) = h.frame();
+            let copies = ops(&commands, Op::CopyTextureToTexture);
+            assert!(!copies.is_empty(), "moves on: {moves_on}");
+            let layer = h.store.ready_layer(texture);
+            assert_eq!(layer, Some(0), "moves on: {moves_on}");
         }
     }
 

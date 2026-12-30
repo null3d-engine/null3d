@@ -581,7 +581,7 @@ The map moves vertices after skinning and morph targets.
 
 - Without a normal map or a bump map, the displacement map's slope also bends the normals, so the light follows the moved surface.
 - With a normal map, the normal map bends the normals. A normal map made from the same heights already holds their slope.
-- Shadows and the depth prepass follow the moved vertices. A pass that writes the map of an object that casts makes [every shadow map draw again](../concepts/shadows.md#update-rates) while it runs. Culling grows each object's bounds by the farthest that the material has moved a vertex, so no `setBounds` call is needed.
+- Shadows and the depth prepass follow the moved vertices. A pass that writes the map of an object that casts makes [each shadow map that holds the object draw again](../concepts/shadows.md#update-rates) while it runs, and so does a `displacementScale` or `displacementBias` that changes in each frame. An object that casts no shadow, or that no shadow map holds, may change its map or its scale at no cost to the shadows. Culling grows each object's bounds by the farthest that the material has moved a vertex, so no `setBounds` call is needed.
 - Raycasts, outlines and debug views see the mesh before it moves.
 
 `parallax` adds the detail that the vertices cannot hold, such as the joints between bricks or cobbles. Silhouettes and the shadows that the object casts keep the vertices' shape. The relief shades itself where the sun casts shadows and the object receives them. It needs a `displacementMap`, and takes only opaque and masked surfaces. The `blend` alpha mode, `transmission` and `diffuseTransmission` with it throw [E1217](../errors/E1217.md).

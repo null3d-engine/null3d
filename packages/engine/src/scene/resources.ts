@@ -2815,9 +2815,10 @@ export interface ShaderOptions<Wgsl extends string | CompiledWgsl = string | Com
 	 * True when the vertex offset follows the view that draws the object and nothing else moves it,
 	 * as a card that turns toward the camera does. A caster that only shadow passes draw then holds
 	 * the shadow that the light's layer drew until the light turns, so the far shadow cascades stay
-	 * cached. Leave it out for an offset that moves with time, such as wind: the shadow of such a
-	 * caster follows it, and a far cascade draws again in every frame, or as seldom as the speed
-	 * given to `setSwaySpeed` allows.
+	 * cached. A new value of one of the material's uniforms still draws that shadow again. Leave
+	 * it out for an offset that moves with time, such as wind: the shadow of such a caster follows
+	 * it, and a far cascade draws again in every frame, or as seldom as the speed given to
+	 * `setSwaySpeed` allows.
 	 */
 	castsStill?: boolean;
 	/**

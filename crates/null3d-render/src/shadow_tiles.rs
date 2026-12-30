@@ -34,6 +34,8 @@
 //!   view, or leaves it;
 //! - a skinned or morphed caster within the tile's view changes its pose or its weights;
 //! - a caster within the tile's view draws a mesh whose vertices changed;
+//! - a caster within the tile's view comes into its draw range or leaves it, as the camera moves or
+//!   as a row of a batch takes a new range ([`crate::draw_ranges`]);
 //! - the scene's structure changes, as casters may then come or go.
 //!
 //! The frame builder learns which casters moved from the frame's upload list. Moving objects are
@@ -42,8 +44,8 @@
 //! views its sphere touches, before or after its move: one to three of a point light's six faces
 //! for a caster near the light. A pose need not move the sphere, so the module also keeps a stamp
 //! of each skinned or morphed caster's pose, and compares it in each frame while the caster lies
-//! within a shadowed light's range. The stamp also counts the updates of the caster's mesh's
-//! vertices, so a caster whose mesh changed draws its tiles again too. The first update of a mesh
+//! within a shadowed light's range. The stamp also counts the updates of the vertices of
+//! the caster's mesh and its levels, so a caster whose mesh changed draws its tiles again too. The first update of a mesh
 //! changes the scene's structure once, which lists its casters among those that the module
 //! stamps.
 //!
@@ -72,6 +74,7 @@
 use null3d_core::cells::{CELL_SIZE, CellCoords};
 use null3d_core::culling::Frustum;
 use null3d_core::handle::Handle;
+use null3d_core::instances::InstanceBatch;
 use null3d_core::levels::LightLens;
 use null3d_core::lights::{LightShadow, NOT_VISIBLE, VisibleLight, kind};
 use null3d_core::morph::NOT_LINKED;
@@ -82,11 +85,12 @@ use null3d_gpu::drawlist::sizes::{SHADOW_HERO_UNIFORM_BYTES, SHADOW_TILES_UNIFOR
 use null3d_gpu::drawlist::{DrawList, Op, format};
 
 use crate::camera::{Affine, Mat4, ViewDepth, multiply, view_matrix};
+use crate::caster_shapes::{Reshaped, changed_rows};
+use crate::draw_ranges::DrawRanges;
 use crate::frame::{FrameInput, NO_MESH, RecordError, UploadArena};
 use crate::frame_data::FrameUniform;
-use crate::meshes::MeshStorage;
 use crate::pipelines::PassTargets;
-use crate::shadows::{HeroShadow, ShadingCamera, camera_world};
+use crate::shadows::{HeroShadow, MOST_MEASURED, ShadingCamera, camera_world};
 use crate::view::ViewFrame;
 
 /// The most tiles of the shadow atlas.
@@ -377,6 +381,10 @@ struct BatchCaster {
     /// True when the batch's material moves its vertices by a vertex offset, so its shadows may
     /// change in every frame.
     sways: bool,
+    /// True when its rows' colors or own values may shape its casters.
+    by_values: bool,
+    /// The updates of the vertices of its mesh and of the mesh's levels.
+    updates: u32,
 }
 
 /// A light that the frame gives tiles: its place in the shadow list, its first tile, its tiles,
@@ -438,6 +446,9 @@ pub struct ShadowTiles {
     posed: Vec<u32>,
     /// The instance batches that cast shadows, while `casters_known` holds.
     batches: Vec<BatchCaster>,
+    /// The casters that draw within a range of distances from the camera, while `casters_known`
+    /// holds.
+    ranges: DrawRanges,
     /// The last frame whose draw list created a pipeline.
     last_new_pipeline: u32,
 }
@@ -470,6 +481,7 @@ impl ShadowTiles {
             casters_known: false,
             posed: Vec::new(),
             batches: Vec::new(),
+            ranges: DrawRanges::default(),
             last_new_pipeline: 0,
         }
     }
@@ -527,10 +539,13 @@ impl ShadowTiles {
 
     /// Plans the tiles of the frame `input`, with `settings` and the shadow filter's square of
     /// `filter` texels, for the camera's view `camera`, or for no camera: then no tile draws.
-    /// `meshes` says which meshes' vertices changed. `sways` says whether a material, by engine id,
-    /// moves its vertices by a vertex offset, which its casters' shadows follow in every frame; a
-    /// material that holds its casters still leaves its tiles alone. `hero` is the sun's hero
-    /// object, which draws into the atlas's last tile.
+    /// `updates` counts the vertex updates of a mesh, by engine id, and of its levels. `sways` says
+    /// whether the casters with a mesh and a material, by engine id, move their vertices by a vertex
+    /// offset at one of the mesh's levels, which their shadows follow in every frame; a material that
+    /// holds its casters still leaves its tiles alone. `by_values` says whether the colors or the own
+    /// values of a batch's rows may shape its casters. `reshaped` holds the casters whose shapes
+    /// changed without a move. `hero` is the sun's hero object, which draws into the atlas's last
+    /// tile.
     /// Allocates only when more lights cast shadows, or the scene holds more objects, than in any
     /// frame before.
     ///
@@ -544,8 +559,10 @@ impl ShadowTiles {
         settings: TileSettings,
         filter: u32,
         camera: Option<&ViewFrame>,
-        meshes: &MeshStorage,
-        sways: &dyn Fn(u32) -> bool,
+        updates: Updates<'_>,
+        sways: &dyn Fn(u32, u32) -> bool,
+        by_values: &dyn Fn(&InstanceBatch) -> bool,
+        reshaped: &Reshaped,
         hero: Option<HeroShadow>,
     ) -> Result<(), RecordError> {
         self.frames = [None; MAX_TILES];
@@ -582,9 +599,11 @@ impl ShadowTiles {
                 self.shapes[(lit.first + face) as usize] = TileShape::of(light, face, shape.size);
             }
         }
-        self.mark_moved_casters(input, shadows, meshes, sways);
-        self.mark_posed_casters(input, shadows, meshes, sways);
-        self.mark_moved_batches(input, shadows);
+        self.mark_moved_casters(input, shadows, updates, sways, by_values);
+        self.mark_posed_casters(input, shadows, updates, sways);
+        self.mark_moved_batches(input, shadows, updates);
+        self.mark_reshaped(input, shadows, reshaped);
+        self.mark_crossed(input, shadows, camera);
         self.uniform = TileUniform::default();
         let size = shape.size as f32;
         self.uniform.kernel = [size, 1.0 / size, filter as f32, 0.0];
@@ -852,8 +871,8 @@ impl ShadowTiles {
             .try_reserve(slots.saturating_sub(self.posed.len()))
     }
 
-    /// Makes every tile draw again in this frame, as after a material moved its casters' vertices.
-    pub fn forget_drawn(&mut self) {
+    /// Makes every tile draw again in this frame.
+    fn forget_drawn(&mut self) {
         self.slots.iter_mut().for_each(|slot| slot.clean = false);
         self.hero.clean = false;
     }
@@ -1055,14 +1074,15 @@ impl ShadowTiles {
         &mut self,
         input: &FrameInput<'_>,
         shadows: &[LightShadow],
-        meshes: &MeshStorage,
-        sways: &dyn Fn(u32) -> bool,
+        updates: Updates<'_>,
+        sways: &dyn Fn(u32, u32) -> bool,
+        by_values: &dyn Fn(&InstanceBatch) -> bool,
     ) {
         let scene = input.scene;
         let slots = scene.slots().high_water() as usize;
         if self.casters.len() < slots {
             if self.reserve(slots).is_err() {
-                self.slots.iter_mut().for_each(|slot| slot.clean = false);
+                self.forget_drawn();
                 self.casters_known = false;
                 return;
             }
@@ -1072,8 +1092,8 @@ impl ShadowTiles {
             self.posed.clear();
             let materials = scene.materials();
             for (slot, caster) in self.casters[..slots].iter_mut().enumerate().skip(1) {
-                *caster = caster_of(input, slot, meshes);
-                if caster.pose != 0 || sways(materials[slot]) {
+                *caster = caster_of(input, slot, updates);
+                if caster.pose != 0 || sways(scene.meshes()[slot], materials[slot]) {
                     // Room for every slot is reserved above, so this never allocates.
                     self.posed.push(slot as u32);
                 }
@@ -1086,7 +1106,7 @@ impl ShadowTiles {
                     .filter(|(_, batch)| batch.shadows() & flags::CAST_SHADOWS != 0)
             };
             if self.batches.try_reserve(casting().count()).is_err() {
-                self.slots.iter_mut().for_each(|slot| slot.clean = false);
+                self.forget_drawn();
                 return;
             }
             let parity = input.parity();
@@ -1095,10 +1115,12 @@ impl ShadowTiles {
                     id,
                     layers: batch.layers(),
                     active: batch.frame_active_count(parity),
-                    sways: sways(batch.material()),
+                    sways: sways(batch.mesh(), batch.material()),
+                    by_values: by_values(batch),
+                    updates: updates(batch.mesh()),
                 }));
-            self.casters_known = true;
-            self.slots.iter_mut().for_each(|slot| slot.clean = false);
+            self.casters_known = self.ranges.restart(input).is_ok();
+            self.forget_drawn();
             return;
         }
         let (mut moved, mut full) = (0, false);
@@ -1110,9 +1132,13 @@ impl ShadowTiles {
                 if slot >= slots || !casts(scene, slot) {
                     continue;
                 }
-                let now = caster_of(input, slot, meshes);
+                let now = caster_of(input, slot, updates);
                 let before = std::mem::replace(&mut self.casters[slot], now);
-                if full || before == now {
+                if before == now {
+                    continue;
+                }
+                self.ranges.moved_object(slot);
+                if full {
                     continue;
                 }
                 if moved % MARKED_CHECK_ROWS == 0 && self.all_marked() {
@@ -1125,13 +1151,19 @@ impl ShadowTiles {
         }
     }
 
-    /// Marks the tiles whose views a row of a casting batch touches, before or after its move, as
-    /// tiles that must draw, for each row that the batch's update changed in this frame. A batch
-    /// whose active count or layers changed marks every tile, and so does a batch that sways, in
-    /// every frame, as its rows may cast anywhere. The row scan stops once every tile of
+    /// Marks the tiles whose views a row of a casting batch touches, before or after a change, as
+    /// tiles that must draw, for each row whose caster the batch's update changed in this frame
+    /// ([`changed_rows`]). New vertices of the batch's mesh, or of one of its levels, count for every
+    /// row. A batch whose active count or layers changed marks every tile, and so does a batch that
+    /// sways, in every frame, as its rows may cast anywhere. The row scan stops once every tile of
     /// the frame's lights must draw, so a large batch that moves costs little more than one that
-    /// stands still; later batches still record their active count and layers.
-    fn mark_moved_batches(&mut self, input: &FrameInput<'_>, shadows: &[LightShadow]) {
+    /// stands still; later batches still record what they hold.
+    fn mark_moved_batches(
+        &mut self,
+        input: &FrameInput<'_>,
+        shadows: &[LightShadow],
+        updates: Updates<'_>,
+    ) {
         if !self.casters_known {
             return;
         }
@@ -1144,52 +1176,143 @@ impl ShadowTiles {
                 all = true;
                 continue;
             };
-            let (layers, active) = (batch.layers(), batch.frame_active_count(parity));
-            if known.sways {
+            let now = BatchCaster {
+                layers: batch.layers(),
+                active: batch.frame_active_count(parity),
+                updates: updates(batch.mesh()),
+                ..known
+            };
+            self.batches[k] = now;
+            if known.sways || now.layers != known.layers || now.active != known.active {
                 all = true;
                 continue;
             }
-            if layers != known.layers || active != known.active {
-                self.batches[k] = BatchCaster {
-                    layers,
-                    active,
-                    ..known
-                };
-                all = true;
+            if all || full {
                 continue;
             }
-            if all || full || batch.frame() != input.frame {
+            if now.updates != known.updates {
+                self.mark_rows(input, shadows, batch);
+            }
+            if batch.frame() != input.frame {
                 continue;
             }
-            let (now, before) = (batch.world(parity), batch.world(parity ^ 1));
-            let cells = batch.cells();
-            'rows: for range in batch.changed_ranges() {
-                let (start, end) = (
-                    range.start as usize,
-                    (range.start + range.count).min(active),
-                );
-                for (row, &cell) in cells.iter().enumerate().take(end as usize).skip(start) {
-                    if (row - start) % MARKED_CHECK_ROWS == 0 && self.all_marked() {
-                        full = true;
-                        break 'rows;
-                    }
-                    let (before, now) = (before.sphere(row), now.sphere(row));
-                    if before == now {
-                        continue;
-                    }
-                    let caster = |sphere| Caster {
-                        sphere,
-                        cell: table.coords(cell),
-                        layers,
-                        ..Caster::default()
-                    };
-                    self.mark(shadows, &caster(before), &caster(now));
+            let left = batch.cells_left().unwrap_or_else(|| {
+                // Rows left so many cells that where they stood is not known.
+                self.mark_layers(shadows, now.layers);
+                &[]
+            });
+            let (world, before) = (batch.world(parity), batch.world(parity ^ 1));
+            let mut marked = 0;
+            changed_rows(batch, parity, now.by_values, |row| {
+                if marked % MARKED_CHECK_ROWS == 0 && self.all_marked() {
+                    full = true;
+                    return false;
                 }
-            }
+                marked += 1;
+                let cell = table.coords(batch.cells()[row]);
+                let caster = |sphere, cell| Caster {
+                    sphere,
+                    cell,
+                    layers: now.layers,
+                    ..Caster::default()
+                };
+                let now = caster(world.sphere(row), cell);
+                // The batch knows that the row left one of these cells, not which one. A caster
+                // stands at the same place in few of them, so the others seldom cost a draw.
+                let cells = if batch.changed_cell(row as u32) {
+                    left
+                } else {
+                    std::slice::from_ref(&cell)
+                };
+                for &cell in cells {
+                    self.mark(shadows, &caster(before.sphere(row), cell), &now);
+                }
+                true
+            });
         }
         if all {
-            self.slots.iter_mut().for_each(|slot| slot.clean = false);
-            self.hero.clean = false;
+            self.forget_drawn();
+        }
+    }
+
+    /// Marks the tiles that a caster whose shape changed can draw into, as tiles that must draw. A
+    /// hidden caster, one that shares no layer with a light and one out of its reach mark none of
+    /// its tiles.
+    fn mark_reshaped(
+        &mut self,
+        input: &FrameInput<'_>,
+        shadows: &[LightShadow],
+        reshaped: &Reshaped,
+    ) {
+        if !self.casters_known {
+            return;
+        }
+        for (k, &slot) in reshaped.slots.iter().enumerate() {
+            if k % MARKED_CHECK_ROWS == 0 && self.all_marked() {
+                return;
+            }
+            let caster = self.casters[slot as usize];
+            self.mark(shadows, &caster, &caster);
+        }
+        for &id in &reshaped.batches {
+            if let Ok(batch) = input.batches.get(id) {
+                self.mark_rows(input, shadows, batch);
+            }
+        }
+    }
+
+    /// Marks the tiles that a caster can draw into, as tiles that must draw, for each caster that
+    /// came into its draw range or left it since the frame before.
+    fn mark_crossed(
+        &mut self,
+        input: &FrameInput<'_>,
+        shadows: &[LightShadow],
+        camera: &ViewFrame,
+    ) {
+        if !self.casters_known {
+            return;
+        }
+        let mut ranges = std::mem::take(&mut self.ranges);
+        ranges.find(input, camera.camera, |crossing| {
+            let caster = Caster {
+                sphere: crossing.sphere,
+                cell: crossing.cell,
+                layers: crossing.layers,
+                ..Caster::default()
+            };
+            self.mark(shadows, &caster, &caster);
+        });
+        self.ranges = ranges;
+    }
+
+    /// Marks the tiles that the rows of `batch` can draw into where they stand, as tiles that must
+    /// draw. A batch with more rows than are worth a test marks every tile of the lights that share
+    /// a layer with it.
+    fn mark_rows(
+        &mut self,
+        input: &FrameInput<'_>,
+        shadows: &[LightShadow],
+        batch: &InstanceBatch,
+    ) {
+        let parity = input.parity();
+        let table = input.scene.cell_table();
+        let (world, cells) = (batch.world(parity), batch.cells());
+        let rows = batch.frame_active_count(parity) as usize;
+        if rows > MOST_MEASURED {
+            self.mark_layers(shadows, batch.layers());
+            return;
+        }
+        for (row, &cell) in cells.iter().enumerate().take(rows) {
+            if row % MARKED_CHECK_ROWS == 0 && self.all_marked() {
+                return;
+            }
+            let caster = Caster {
+                sphere: world.sphere(row),
+                cell: table.coords(cell),
+                layers: batch.layers(),
+                ..Caster::default()
+            };
+            self.mark(shadows, &caster, &caster);
         }
     }
 
@@ -1202,8 +1325,8 @@ impl ShadowTiles {
         &mut self,
         input: &FrameInput<'_>,
         shadows: &[LightShadow],
-        meshes: &MeshStorage,
-        sways: &dyn Fn(u32) -> bool,
+        updates: Updates<'_>,
+        sways: &dyn Fn(u32, u32) -> bool,
     ) {
         if !self.casters_known {
             return;
@@ -1221,12 +1344,28 @@ impl ShadowTiles {
             if !reached || !casts(input.scene, slot) {
                 continue;
             }
-            let pose = pose_of(input, slot, meshes);
-            if pose != before.pose || sways(input.scene.materials()[slot]) {
+            let pose = pose_of(input, slot, updates);
+            let scene = input.scene;
+            if pose != before.pose || sways(scene.meshes()[slot], scene.materials()[slot]) {
                 let now = Caster { pose, ..before };
                 self.casters[slot] = now;
                 self.mark(shadows, &before, &now);
             }
+        }
+    }
+
+    /// Marks every tile of the lights that share a layer of `layers`.
+    fn mark_layers(&mut self, shadows: &[LightShadow], layers: u32) {
+        for lit in &self.lit {
+            if shadows[lit.shadow as usize].layers & layers != 0 {
+                let tiles = lit.first as usize..(lit.first + lit.faces) as usize;
+                self.slots[tiles]
+                    .iter_mut()
+                    .for_each(|slot| slot.clean = false);
+            }
+        }
+        if self.hero.key.is_some_and(|hero| hero.layers & layers != 0) {
+            self.hero.clean = false;
         }
     }
 
@@ -1276,6 +1415,10 @@ fn faces_of(light: &LightShadow) -> u32 {
     }
 }
 
+/// Counts the updates of the vertices of a mesh, by engine id, and of its levels: 0 for no mesh and
+/// for vertices that never changed.
+type Updates<'a> = &'a dyn Fn(u32) -> u32;
+
 /// True when the object at scene slot `slot` casts shadows. Objects without a mesh, such as the
 /// lights themselves, draw nothing.
 fn casts(scene: &SceneStorage, slot: usize) -> bool {
@@ -1284,7 +1427,7 @@ fn casts(scene: &SceneStorage, slot: usize) -> bool {
 
 /// A scene slot's caster in the frame `input`: its world matrix, bounding sphere, cell and
 /// layers, and its pose.
-fn caster_of(input: &FrameInput<'_>, slot: usize, meshes: &MeshStorage) -> Caster {
+fn caster_of(input: &FrameInput<'_>, slot: usize, updates: Updates<'_>) -> Caster {
     let (scene, parity) = (input.scene, input.parity());
     let world = scene.world(parity);
     Caster {
@@ -1292,25 +1435,20 @@ fn caster_of(input: &FrameInput<'_>, slot: usize, meshes: &MeshStorage) -> Caste
         sphere: world.sphere(slot),
         cell: scene.cell_position(slot as u32, parity).cell,
         layers: scene.layers()[slot],
-        pose: pose_of(input, slot, meshes),
+        pose: pose_of(input, slot, updates),
     }
 }
 
 /// A stamp of the pose that the object at scene slot `slot` draws with in the frame `input`: a
 /// hash of its animated instance's skinning matrices and of its morph weights, with the matrices
-/// of the instance that animates the weights, and of the count of updates of its mesh's vertices
-/// in `meshes`. 0 for an object that is neither skinned nor morphed, and whose mesh's vertices
-/// never changed. Two poses that differ get different stamps, but for a chance of one in 2^64.
-fn pose_of(input: &FrameInput<'_>, slot: usize, meshes: &MeshStorage) -> u64 {
+/// of the instance that animates the weights, and of the vertex updates that `updates` counts for
+/// its mesh. 0 for an object that is neither skinned nor morphed, and whose mesh's vertices never
+/// changed. Two poses that differ get different stamps, but for a chance of one in 2^64.
+fn pose_of(input: &FrameInput<'_>, slot: usize, updates: Updates<'_>) -> u64 {
     let scene = input.scene;
     let skin = scene.skins().get(slot).copied().unwrap_or(0);
     let morph = scene.morphs().get(slot).copied().unwrap_or(0);
-    let updates = scene
-        .meshes()
-        .get(slot)
-        .and_then(|mesh| mesh.checked_sub(1))
-        .and_then(|id| meshes.mesh(id))
-        .map_or(0, |mesh| mesh.updates);
+    let updates = updates(scene.meshes().get(slot).copied().unwrap_or(NO_MESH));
     if skin == 0 && morph == 0 && updates == 0 {
         return 0;
     }

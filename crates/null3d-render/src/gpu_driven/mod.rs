@@ -2048,8 +2048,7 @@ impl GpuDrivenRenderer {
         } else {
             self.casters.clear();
         }
-        let shapes = self.casters.still_shapes.iter().copied();
-        self.settings.still_shadows_mut().set_shapes(shapes);
+        self.settings.still_shadows_mut().note_layout();
         self.skinning.asked();
         self.layouts_shadowed = passes;
         // The outlined layout holds buckets only while outlines are on.
@@ -2230,7 +2229,7 @@ impl GpuDrivenRenderer {
         let still = self.settings.still_shadows_mut();
         still.set_able(able);
         still.set_atlas(atlas);
-        let shadow = self.settings.shadow_frame(input);
+        let shadow = self.settings.shadow_frame(input, &self.casters.shapes);
         let camera = self.settings.view_frame(
             ViewId::CAMERA,
             input.scene,
@@ -2240,18 +2239,16 @@ impl GpuDrivenRenderer {
         );
         let tile_settings = self.settings.tile_settings();
         let filter = self.settings.shadow_quality().filter;
-        if self.settings.take_tiles_stale() {
-            self.tiles.forget_drawn();
-        }
         let settings = &self.settings;
-        let sways = |material| settings.sways(material) && !settings.casts_still(material);
         self.tiles.plan(
             input,
             tile_settings,
             filter,
             camera.as_ref(),
-            settings.meshes(),
-            &sways,
+            &|mesh| settings.vertex_updates(mesh),
+            &|mesh, material| settings.casters_sway(mesh, material),
+            &|batch| settings.casts_by_row_values(batch),
+            settings.reshaped(),
             shadow.and_then(|shadow| shadow.hero),
         )?;
         // Receivers read the shadow maps while the sun or a point or spot light casts shadows, and
@@ -2639,10 +2636,8 @@ impl GpuDrivenRenderer {
             .apply_compute_layers(self.settings.textures_mut());
         // A shadow that a cascade or tile keeps holds the shape that its casters had. A pass that
         // writes what they read their shape from changes it.
-        if self.graph.writes_any(self.casters.shape_views) {
-            self.settings.mark_casters_moved();
-        }
-        self.settings.set_displaced_casters(self.casters.displaces);
+        let written = self.graph.written(self.casters.shapes.views());
+        self.settings.follow_written(&self.casters.shapes, written);
         let pick_frame = self.begin_pick(list, input, pick_drawing)?;
         self.pick.keep = if pick_frame.is_some() {
             crate::pick::KEEP_FRAMES
@@ -2960,6 +2955,7 @@ impl GpuDrivenRenderer {
             &self.physical_sky,
             ids::CLOUD_NOISE,
         )?;
+        self.settings.follow_new_texels(&self.casters.shapes);
         physical_sky::record_stars(
             &mut self.physical_sky,
             &self.settings,

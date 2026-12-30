@@ -88,6 +88,10 @@ pub const ROW_CHUNK: u32 = 1024;
 /// cover the rest, so uploads may include unchanged rows but never miss a changed one.
 pub const MAX_ROW_RANGES: usize = 1024;
 
+/// The cells that an update records as left by its rows (see [`InstanceBatch::cells_left`]). A cell
+/// is a kilometer wide, so the rows that cross in one frame come from few of them.
+const MOST_LEFT_CELLS: usize = 16;
+
 const WORDS_PER_CHUNK: u32 = ROW_CHUNK / 64;
 /// The bits of an object's flags that a batch keeps for every row: its shadows, and its opt-out of
 /// GPU occlusion culling's occluders.
@@ -260,10 +264,15 @@ pub struct InstanceBatch {
     mixed: bool,
     /// True when the next update ends by checking whether the active rows share one cell.
     check_common: bool,
-    /// Rows the update found in a new cell, which its end moves in the cell table.
+    /// Rows the update found in a new cell, which its end moves in the cell table. They stay until
+    /// the next update starts.
     moved: Bitset,
     moved_any: AtomicBool,
     cell_changes: RowRange,
+    /// The cells that rows left in the last update, each once, up to [`MOST_LEFT_CELLS`] of them.
+    left: Vec<CellCoords>,
+    /// True when `left` holds every such cell.
+    left_all: bool,
     /// The cell of the origin that rows are relative to.
     origin_cell: CellCoords,
     /// The origin relative to its cell's center.
@@ -293,6 +302,7 @@ impl InstanceBatch {
             self.changed[1].memory_use(),
             vec_bytes(&self.ranges),
             vec_bytes(&self.cells),
+            vec_bytes(&self.left),
             self.moved.memory_use(),
         ] {
             use_.add(array);
@@ -520,6 +530,8 @@ impl InstanceBatch {
             moved: Bitset::try_new(capacity)?,
             moved_any: AtomicBool::new(false),
             cell_changes: RowRange::default(),
+            left: Vec::with_capacity(rows.min(MOST_LEFT_CELLS)),
+            left_all: true,
             origin_cell: [0; 3],
             origin_local: [0.0; 3],
             version: 0,
@@ -1013,6 +1025,19 @@ impl InstanceBatch {
         self.cell_changes
     }
 
+    /// True when the last update moved row `row` into another cell. The row's matrix and sphere of
+    /// the frame before are relative to the cell that it left, which [`Self::cells_left`] holds. A
+    /// row that moved by whole cells has the same matrix and sphere in both frames.
+    pub fn changed_cell(&self, row: u32) -> bool {
+        self.cell_changes.count > 0 && self.moved.get(row)
+    }
+
+    /// The cells that rows left in the last update, each once, or `None` when they are more than
+    /// the batch keeps a record of.
+    pub fn cells_left(&self) -> Option<&[CellCoords]> {
+        self.left_all.then_some(self.left.as_slice())
+    }
+
     /// Recomputes the rows that need it for frame `frame`, in parallel chunks, and records the
     /// changed ranges. Rows that change cells move in `cells`, the scene's cell table. Allocates
     /// nothing.
@@ -1047,6 +1072,10 @@ impl InstanceBatch {
     /// batch's rows, whose active count and dirty marks it then follows.
     fn prepare(&mut self, frame: u32, cells: &CellTable, rows: &RowSource) -> Option<RowKernel> {
         assert!(frame != 0, "frames start at 1");
+        if self.cell_changes.count > 0 {
+            self.moved.clear_all();
+            self.cell_changes = RowRange::default();
+        }
         if self.source.is_some() {
             if rows.active != self.active {
                 // A source has this part's capacity, and a part without one has no rows.
@@ -1183,7 +1212,8 @@ impl InstanceBatch {
     /// the range of rows that moved. Then, when rows moved or came back, checks whether the active
     /// rows share a cell.
     fn move_cells(&mut self, cells: &mut CellTable, parity: usize, positions: &[f32]) {
-        self.cell_changes = RowRange::default();
+        self.left.clear();
+        self.left_all = true;
         if std::mem::take(self.moved_any.get_mut()) {
             let (mut first, mut end) = (u32::MAX, 0);
             for row in self.moved.iter_ones() {
@@ -1191,11 +1221,18 @@ impl InstanceBatch {
                 let o = self.origin_local;
                 let position = std::array::from_fn(|k| positions[r * 3 + k] + o[k]);
                 let cell = cells::offset_cell(cells::cell_of(position), self.origin_cell);
+                let from = cells.coords(self.cells[r]);
+                if self.left.last() != Some(&from) && !self.left.contains(&from) {
+                    if self.left.len() < self.left.capacity().min(MOST_LEFT_CELLS) {
+                        self.left.push(from);
+                    } else {
+                        self.left_all = false;
+                    }
+                }
                 let world = &mut self.world[parity];
                 self.cells[r] = cells::enter_cell(cells, world, r, cell, self.cells[r]);
                 (first, end) = (first.min(row), end.max(row + 1));
             }
-            self.moved.clear_all();
             self.cell_changes = RowRange {
                 start: first,
                 count: end - first,
@@ -2081,6 +2118,7 @@ impl BatchTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cells::CELL_SIZE;
     use crate::world::HIDDEN_RADIUS;
 
     fn write_row(batch: &mut InstanceBatch, row: usize, x: f32) {
@@ -2543,6 +2581,43 @@ mod tests {
     }
 
     #[test]
+    fn an_update_records_the_rows_that_changed_cells_and_the_cells_that_they_left() {
+        let jobs = JobSystem::new(0);
+        let mut cells = CellTable::new();
+        let rows = 4 * (MOST_LEFT_CELLS as u32 + 1);
+        for dynamic in [false, true] {
+            let mut batch = InstanceBatch::new(rows, dynamic, false, 0, 0, 1.0);
+            batch.update(&jobs, 1, &mut cells);
+            let mut place = |frame: u32, changed: u32, cell_of: &dyn Fn(u32) -> f32| {
+                for row in 0..changed {
+                    // Whole cells apart, so a row has the same matrix in each of them.
+                    write_row(&mut batch, row as usize, CELL_SIZE * cell_of(row));
+                }
+                batch.mark_dirty(0, rows).unwrap();
+                batch.update(&jobs, frame, &mut cells);
+                let crossed = (0..rows).filter(|&row| batch.changed_cell(row)).count();
+                (crossed as u32, batch.cells_left().map(<[_]>::len))
+            };
+            let most = MOST_LEFT_CELLS as u32;
+            // Every row but one leaves the origin's cell for one of a few, and those the next time.
+            let few = |row: u32| 1.0 + (row % most) as f32;
+            assert_eq!(place(2, rows - 1, &few), (rows - 1, Some(1)));
+            assert_eq!(place(3, 0, &few), (0, Some(0)), "they rest");
+            let last = |_| 99.0;
+            assert_eq!(
+                place(4, 1, &last),
+                (1, Some(1)),
+                "no row of an update before"
+            );
+            let all = Some(MOST_LEFT_CELLS);
+            assert_eq!(place(5, rows - 1, &last), (rows - 2, all));
+            let many = |row: u32| 1.0 + (row % (most + 1)) as f32;
+            assert_eq!(place(6, rows, &many), (rows, Some(2)));
+            assert_eq!(place(7, rows, &last), (rows, None));
+        }
+    }
+
+    #[test]
     fn rows_take_the_cell_of_their_position() {
         let jobs = JobSystem::new(0);
         let mut cells = CellTable::new();
@@ -2562,6 +2637,8 @@ mod tests {
             let far = cells.find([98, 0, 0]).unwrap();
             assert_eq!(batch.cells()[..9], [0, 0, far, 0, 0, 0, 0, 0, far]);
             assert_eq!(batch.cell_changes(), RowRange { start: 2, count: 7 });
+            assert_eq!(batch.cells_left(), Some(&[[0; 3]][..]));
+            assert!((0..9).all(|row| batch.changed_cell(row) == (row == 2 || row == 8)));
             assert_eq!(batch.common_cell(), None);
             assert_eq!(cells.count(far), 2);
             // Matrices are relative to their cell's center: 100,000.5 m less 98 cells.
@@ -2572,6 +2649,7 @@ mod tests {
             batch.mark_dirty(0, 9).unwrap();
             batch.update(&jobs, 3, &mut cells);
             assert_eq!(batch.cell_changes().count, 0);
+            assert_eq!(batch.cells_left(), Some(&[][..]));
 
             // With every row out there, the batch has a common cell again.
             for row in 0..9 {

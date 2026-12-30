@@ -238,11 +238,18 @@ the look matters.
 - A camera that stops away from where a layer drew makes it draw once more, since no later frame would
   put such a caster right. A view at rest ages no layer.
 - A layer whose box is wider than a new one would be goes stale, as after a zoom or a shorter shadow
-  distance. So does every layer when the lens, the canvas or the render scale changes.
-- A still batch row counts as changed by its draw range, its color and its values too. A material
-  counts by any value that cuts or moves its casters. Each value of a custom material may do so.
-- New texels count for a mask, for a displacement map and for every map of a custom material. Texels
-  of other maps change no shadow.
+  distance. So does every layer when the lens or the canvas changes, or the render scale
+  that the casters' levels count by.
+- What gives a still caster its shape counts by the rules that the other shadow maps follow
+  ([D-528](D-528-far-shadows-follow-by-a-texel.md)): a material's values, new
+  texels from an image or a render pass, a mesh's vertices, and the matrix, color and values of a
+  batch row. Only the layers whose boxes hold such a caster go stale. A batch of more than 4,096
+  rows counts for every layer.
+- A batch row that takes a new draw range counts too. A row that leaves its cell of the world counts
+  where it stood and where it stands.
+- A caster that comes into its draw range or leaves it because the camera moved does not count by
+  itself. Its layer follows by the camera's travel, as above, while the tiles of the other lights
+  follow in the same frame.
 - Turning the setting on or off makes the shadow map again, as only a map that takes copies has the
   usage for them. So every cascade draws in that frame, whatever its turn.
 - The still map takes only the memory that the shadow maps leave of the preset's limit. The limit is

@@ -8,6 +8,8 @@ mod common;
 use std::collections::HashMap;
 
 use common::{World, base_box, count};
+use null3d_core::cells::CELL_SIZE;
+use null3d_core::handle::Handle;
 use null3d_core::instances::InstanceBatch;
 use null3d_core::layers::DEFAULT_LAYERS;
 use null3d_core::levels::Switch;
@@ -18,7 +20,7 @@ use null3d_gpu::mock::MockBackend;
 use null3d_gpu::pass_role::{self, PassRole};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
-use null3d_render::gpu_driven::RendererConfig;
+use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::graph::RenderScale;
 use null3d_render::materials::{CustomShading, MapSlot, MaterialTable, Shading, feature, param};
 use null3d_render::shadows::ShadowQuality;
@@ -729,4 +731,208 @@ fn layers_drawn_while_a_pipeline_builds_draw_again_once_it_is_built() {
     world.pipelines_built = u32::MAX;
     assert_eq!(redrawn(&watch.step(&mut world, &mut mock, false)), all);
     assert_eq!(redrawn(&watch.step(&mut world, &mut mock, false)), []);
+}
+
+/// A still batch of `rows` rows of the lit box's mesh about the box, with the material `id`.
+fn still_batch(world: &mut World, rows: u32, id: u32) -> Handle {
+    let mesh = world.scene.meshes()[world.objects[0].slot() as usize];
+    let batch = world.batches.create(rows, false, false, mesh, id + 1, 0.9);
+    let batch = batch.unwrap();
+    let held = world.batches.get_mut(batch).unwrap();
+    held.set_active_count(rows).unwrap();
+    held.set_shadows(flags::CAST_SHADOWS);
+    batch
+}
+
+/// The backend and the watch of `world` after its first frames, once every cascade copies.
+fn started(world: &mut World) -> (MockBackend, Watch) {
+    let (mut mock, mut watch) = (MockBackend::default(), Watch::default());
+    watch.step(world, &mut mock, true);
+    for _ in 0..13 {
+        watch.step(world, &mut mock, false);
+    }
+    assert_eq!(redrawn(&watch.step(world, &mut mock, false)), []);
+    (mock, watch)
+}
+
+#[test]
+fn a_value_of_a_still_batch_draws_its_casters_again_however_many_rows_it_has() {
+    // A frame tests up to 4,096 rows one by one.
+    for rows in [8, 5000] {
+        let mut world = shadowed(World::new(), true);
+        let id = still_custom(&mut world, false);
+        still_batch(&mut world, rows, id);
+        let (mut mock, mut watch) = started(&mut world);
+        let materials = world.renderer.settings_mut().materials_mut();
+        materials.set_values(id, 2, &[0.5]).unwrap();
+        let steps = watch.step(&mut world, &mut mock, false);
+        assert_eq!(redrawn(&steps), [0, 1, 2], "{rows} rows");
+        assert_eq!(redrawn(&watch.step(&mut world, &mut mock, false)), []);
+    }
+}
+
+#[test]
+fn a_new_displacement_scale_draws_the_still_casters_again_once() {
+    let mut world = shadowed(World::new(), true);
+    let id = world.add_displaced(64, 0) - 1;
+    let paint = [Command::set_material(world.objects[0], id + 1)];
+    world.scene.apply_commands(&paint, world.frame).unwrap();
+    let mesh = *world
+        .scene
+        .meshes()
+        .iter()
+        .rfind(|&&mesh| mesh != 0)
+        .unwrap();
+    let shape = [Command::set_mesh(world.objects[0], mesh)];
+    world.scene.apply_commands(&shape, world.frame).unwrap();
+    let (mut mock, mut watch) = (MockBackend::default(), Watch::default());
+    world.arrive(&mut mock, 1, 64);
+    watch.step(&mut world, &mut mock, true);
+    for _ in 0..13 {
+        watch.step(&mut world, &mut mock, false);
+    }
+    for (scale, drawn) in [(0.7, vec![0, 1, 2]), (0.7, vec![])] {
+        let materials = world.renderer.settings_mut().materials_mut();
+        materials.set_displacement(id, scale, 0.0).unwrap();
+        let steps = watch.step(&mut world, &mut mock, false);
+        assert_eq!(redrawn(&steps), drawn, "{scale}");
+    }
+}
+
+#[test]
+fn a_still_row_that_jumps_by_whole_cells_takes_its_shadow_along() {
+    let mut world = shadowed(World::new(), true);
+    let id = still_custom(&mut world, false);
+    let batch = still_batch(&mut world, 8, id);
+    let (mut mock, mut watch) = started(&mut world);
+    // Its place in the cell stays the same, there and back.
+    for way in [CELL_SIZE, -CELL_SIZE] {
+        let rows = world.batches.get_mut(batch).unwrap();
+        rows.positions_mut()[3 * 3] += way;
+        rows.mark_dirty(3, 1).unwrap();
+        let steps = watch.step(&mut world, &mut mock, false);
+        assert_eq!(redrawn(&steps), [0, 1, 2], "{way} m");
+        for _ in 0..4 {
+            assert_eq!(redrawn(&watch.step(&mut world, &mut mock, false)), []);
+        }
+    }
+}
+
+#[test]
+fn a_frame_that_draws_nothing_or_a_lost_gpu_leaves_no_kept_layer() {
+    let mut world = shadowed(World::new(), true);
+    let (mut mock, mut watch) = started(&mut world);
+    world.draws = false;
+    watch.step(&mut world, &mut mock, false);
+    world.draws = true;
+    let all = [0, 1, 2];
+    assert_eq!(redrawn(&watch.step(&mut world, &mut mock, false)), all);
+    world.renderer.reset_gpu();
+    let (mut mock, mut watch) = (MockBackend::default(), Watch::default());
+    assert_eq!(redrawn(&watch.step(&mut world, &mut mock, false)), all);
+    // The sun casts nothing for a frame.
+    let settings = world.renderer.settings_mut();
+    settings.set_sun_shadow(None);
+    watch.step(&mut world, &mut mock, false);
+    world.renderer.settings_mut().set_sun_shadow(Some(SUN));
+    assert_eq!(redrawn(&watch.step(&mut world, &mut mock, false)), all);
+}
+
+/// The draws into the still map and the moving casters' draws of a frame in which the lit box has a
+/// far level with the material that `of` makes.
+fn draws_with_a_level(of: impl Fn(&mut MaterialTable) -> u32) -> (usize, usize) {
+    let mut world = shadowed(World::new(), true);
+    let base = world.scene.meshes()[world.objects[0].slot() as usize];
+    let settings = world.renderer.settings_mut();
+    let level = of(settings.materials_mut()) + 1;
+    let coarse = settings.meshes_mut().add(&base_box()).unwrap() + 1;
+    settings
+        .set_mesh_levels(base, &[coarse], &[0.5], &[Switch::Error], &[level], 0)
+        .unwrap();
+    let (mut mock, mut watch) = (MockBackend::default(), Watch::default());
+    let steps = watch.step(&mut world, &mut mock, true);
+    let of = |step: &Step| match *step {
+        Step::Still { cascade: 2, draws } => (draws, 0),
+        Step::Live {
+            cascade: 2, draws, ..
+        } => (0, draws),
+        _ => (0, 0),
+    };
+    let draws = steps.iter().map(of);
+    draws.fold((0, 0), |(a, b), (c, d)| (a + c, b + d))
+}
+
+#[test]
+fn a_far_level_that_sways_draws_among_the_moving_casters() {
+    let lit = |features| {
+        move |materials: &mut MaterialTable| {
+            let shading = Shading::Custom(CustomShading {
+                template: template::CUSTOM_FIRST,
+                attributes: 0,
+                base_color: true,
+                textures: 0,
+                transmission: false,
+                row_values: false,
+                caster: true,
+                object_ids: false,
+                shapes_depth: false,
+            });
+            materials.create(shading, features, [1.0; 4]).unwrap()
+        }
+    };
+    let still = draws_with_a_level(lit(feature::MOVING_VERTICES | feature::STILL_CASTER));
+    let sways = draws_with_a_level(lit(feature::MOVING_VERTICES));
+    assert_eq!(sways, (still.0 - 1, still.1 + 1));
+}
+
+/// The cascades that draw in each of eight frames, with the bucket draws of each, where the memory
+/// limit leaves no room for a kept layer. `rests` lets the view settle.
+fn refused(
+    keep_still: bool,
+    follow_movers: bool,
+    speed: f32,
+    rests: bool,
+) -> Vec<Vec<(u32, usize)>> {
+    let renderer = GpuDrivenRenderer::new(RendererConfig::default());
+    let mut world = shadowed(World::build_still(renderer), keep_still);
+    let limited = ShadowQuality {
+        far_interval: 2,
+        follow_movers,
+        still_limit: 1,
+        ..quality(keep_still)
+    };
+    let settings = world.renderer.settings_mut();
+    settings.set_shadow_quality(limited);
+    settings.set_still_enabled(rests);
+    let (mut mock, mut watch) = (MockBackend::default(), Watch::keeping(0));
+    let frames = (1..=8).map(|frame| {
+        if speed > 0.0 {
+            world.aim([0.0, 2.0, 20.0 - speed * frame as f32], 0.0, 0.0);
+        }
+        let steps = watch.step(&mut world, &mut mock, frame == 1);
+        let live = |step: &Step| match *step {
+            Step::Live { cascade, draws, .. } => Some((cascade, draws)),
+            _ => None,
+        };
+        steps.iter().filter_map(live).collect()
+    });
+    frames.collect()
+}
+
+/// A setting that the memory limit refuses costs what the setting off costs: the far cascades keep
+/// to their turns in flight, in a held view, and in one at rest that nothing sways in.
+#[test]
+fn a_refused_still_map_leaves_the_far_cascades_to_their_turns() {
+    for follow in [true, false] {
+        for (speed, rests) in [(0.0, false), (0.0, true), (0.01, false), (0.1, false)] {
+            let frames = refused(true, follow, speed, rests);
+            let case = format!("follow {follow}, {speed} m a frame, rests {rests}: {frames:?}");
+            println!("{case}");
+            assert_eq!(frames, refused(false, follow, speed, rests), "{case}");
+            for far in [1, 2] {
+                let drawn = |frame: &&Vec<(u32, usize)>| frame.iter().any(|&(k, _)| k == far);
+                assert_eq!(frames[2..].iter().filter(drawn).count(), 3, "{case}");
+            }
+        }
+    }
 }

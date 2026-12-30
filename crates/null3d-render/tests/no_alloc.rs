@@ -162,8 +162,17 @@ fn still_shadow_allocations() -> u64 {
     record_until(&mut world, 6, false);
     record_until(&mut world, 8, true);
     let lit_box = world.objects[0];
+    let fade = |world: &mut World<GpuDrivenRenderer>, opacity: f32| {
+        let materials = world.renderer.settings_mut().materials_mut();
+        for id in first..first + 60 {
+            materials.set(id, param::OPACITY, &[opacity]).unwrap();
+        }
+    };
+    // The first materials that change give the lists of their casters their room.
+    fade(&mut world, 0.95);
+    record_until(&mut world, 10, false);
     CountingAllocator::arm();
-    for frame in 9..200 {
+    for frame in 11..200 {
         world.frame = frame;
         let step = frame as f32 * 0.01;
         world.scene.set_position(lit_box, [step, 0.0, 0.0]).unwrap();
@@ -176,12 +185,7 @@ fn still_shadow_allocations() -> u64 {
         batch.mark_dirty(0, moved).unwrap();
         // A material that cuts its casters changes every layer, and then no frame lists the rows.
         if frame % 2 == 0 {
-            let materials = world.renderer.settings_mut().materials_mut();
-            for id in first..first + 60 {
-                materials
-                    .set(id, param::OPACITY, &[1.0 - step * 0.1])
-                    .unwrap();
-            }
+            fade(&mut world, 1.0 - step * 0.1);
         }
         world.record(false);
     }

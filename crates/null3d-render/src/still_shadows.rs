@@ -14,7 +14,8 @@
 //! - the light turned by enough to move a shadow by a quarter of a texel;
 //! - a still caster in its box moved, came or went, or a row of a still batch got other values or
 //!   another distance range, or the scene's structure changed ([`StillChanges`]);
-//! - a material that shapes a still caster changed, or the texels of a map that shapes it did;
+//! - a value of its material or the texels of a map that give a still caster its shape changed, or a
+//!   pass wrote such a map ([`crate::caster_shapes`]);
 //! - what casters pick their levels of detail by changed ([`Picks`]);
 //! - the camera travelled a share of the cascade's reach ([`TRAVEL`]), because a caster with a
 //!   distance range, or with a level that follows the camera's distance, draws by that distance;
@@ -361,9 +362,7 @@ pub struct StillShadows {
     able: bool,
     /// True while the setting is on and the frame builder can follow it.
     on: bool,
-    /// The still casters' materials whose values or maps shape them, by table id, in order.
-    shapes: Vec<u32>,
-    /// True when a change outside the scene's rows makes every layer stale in the next frame.
+    /// True when a new layout makes every layer stale in the next frame.
     stale: bool,
     /// What the layers' casters picked their levels by.
     picked_by: Option<Picks>,
@@ -382,6 +381,11 @@ impl StillShadows {
             self.room = StillRoom::default();
         }
         (on, std::mem::replace(&mut self.on, on) != on)
+    }
+
+    /// True while the frame builder can keep still casters.
+    pub(crate) fn able(&self) -> bool {
+        self.able
     }
 
     /// Says whether the frame builder can keep still casters.
@@ -407,33 +411,11 @@ impl StillShadows {
             .pick(count, map_size, texel_bytes, self.atlas, limit)
     }
 
-    /// Takes the materials that shape still casters, by table id, from a new layout of the casters.
-    /// The layout may hold a caster that the one before it did not, as one whose map just arrived.
-    /// The frame's plan is made by then, so unless it draws every layer, the next frame does.
-    pub(crate) fn set_shapes(&mut self, shapes: impl Iterator<Item = u32>) {
+    /// Notes a new layout of the casters, which may hold a caster that the one before it did not, as
+    /// one whose map just arrived. The frame's plan is made by then, so unless it draws every layer,
+    /// the next frame does.
+    pub(crate) fn note_layout(&mut self) {
         self.stale |= !self.changes.everywhere();
-        self.shapes.clear();
-        self.shapes.extend(shapes);
-        self.shapes.sort_unstable();
-        self.shapes.dedup();
-    }
-
-    /// Notes that what cuts or moves the shape of the material with table id `id` changed.
-    pub(crate) fn note_material(&mut self, id: u32) {
-        self.stale |= self.shapes.binary_search(&id).is_ok();
-    }
-
-    /// Notes that textures got their texels, or lost them, where `shaped` tells for the table id of
-    /// a material whether one of them shapes its casters.
-    pub(crate) fn note_texels(&mut self, shaped: impl Fn(u32) -> bool) {
-        self.stale = self.stale || self.shapes.iter().any(|&id| shaped(id));
-    }
-
-    /// Notes that something moved or cut the shape of casters whose rows stay as they were, as a new
-    /// height image or a pass that writes a mask. A pass that writes in every frame makes every layer
-    /// stale before it pays, so the cascades then rest from keeping one.
-    pub(crate) fn note_moved(&mut self) {
-        self.stale = true;
     }
 
     /// The frame's changed still casters, for the walk that fills them.
@@ -497,6 +479,7 @@ mod tests {
 
     use super::*;
     use crate::camera::{Affine, Lens, Perspective};
+    use crate::caster_shapes::CasterShapes;
     use crate::debug_lines::LineStore;
     use crate::frame::{FrameBuilder, FrameInput};
     use crate::gpu_driven::{GpuDrivenRenderer, RendererConfig};
@@ -727,7 +710,7 @@ mod tests {
     }
 
     #[test]
-    fn only_what_shapes_a_still_caster_makes_the_layers_stale() {
+    fn another_pick_of_levels_or_a_new_layout_makes_the_layers_stale() {
         let at = [0.0, 20.0, 0.0];
         let mut still = StillShadows::default();
         let picks = PICKS;
@@ -737,7 +720,6 @@ mod tests {
             let maps = still.plan(&mut cascades, at, MAP, ALL, ALL, picks, changed, false);
             maps.redrawn
         };
-        still.set_shapes([7, 3, 7].into_iter());
         // Each change comes after enough copies for its layers to have paid.
         let after =
             |still: &mut StillShadows, change: &dyn Fn(&mut StillShadows), picks, changed| {
@@ -750,20 +732,6 @@ mod tests {
             };
         assert_eq!(after(&mut still, &|_| {}, picks, false), 0);
         assert_eq!(after(&mut still, &|_| {}, picks, true), 0b111);
-        assert_eq!(after(&mut still, &|s| s.note_material(4), picks, false), 0);
-        assert_eq!(
-            after(&mut still, &|s| s.note_material(3), picks, false),
-            0b111
-        );
-        assert_eq!(
-            after(&mut still, &|s| s.note_texels(|id| id == 7), picks, false),
-            0b111
-        );
-        // Texels that shape no still caster, as those of a color or a video, change no shadow.
-        assert_eq!(
-            after(&mut still, &|s| s.note_texels(|id| id == 4), picks, false),
-            0
-        );
         // Another canvas, render scale or lens picks other levels of detail.
         let zoomed = Lens::Perspective(Perspective {
             fov_degrees: 20.0,
@@ -796,20 +764,18 @@ mod tests {
         for _ in 0..LEAST_USES {
             step(&mut still, wider, false);
         }
-        // A pass that shapes a caster in every frame leaves nothing to keep.
+        // Casters that change in every frame leave nothing to keep.
         for frame in 0..4 {
-            still.note_moved();
+            still.note_layout();
             let redrawn = if frame == 0 { 0b111 } else { 0 };
             assert_eq!(step(&mut still, wider, false), redrawn, "frame {frame}");
         }
-        for _ in 0..REST_DRAWS {
+        for _ in 0..REST_DRAWS + LEAST_USES {
             step(&mut still, wider, false);
         }
-        // With no caster that a map shapes, a texture's texels change no shadow. The new layout of
-        // the casters that says so draws them all once.
-        still.set_shapes(std::iter::empty());
+        // The cascades keep layers again, which the next new layout draws once.
+        still.note_layout();
         assert_eq!(step(&mut still, wider, false), 0b111);
-        still.note_texels(|_| true);
         assert_eq!(step(&mut still, wider, false), 0);
     }
 
@@ -1075,7 +1041,9 @@ mod tests {
                 morphs: &morphs,
             };
             let settings = renderer.settings_mut();
-            let shadow = settings.shadow_frame(&input).unwrap();
+            let shadow = settings
+                .shadow_frame(&input, &CasterShapes::default())
+                .unwrap();
             settings.still_shadows_mut().finish(frame, false, frame);
             assert!(shadow.keeps_still);
             served += (shadow.still.copied & !shadow.still.redrawn) >> 2 & 1;

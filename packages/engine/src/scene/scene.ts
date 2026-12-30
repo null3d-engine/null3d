@@ -3344,8 +3344,8 @@ export class InstanceBatch implements ViewHolder {
 	 * The rows' distance ranges, two floats per row: the start distance at `2i` and the end
 	 * distance at `2i + 1`, when the batch was created with `ranges`. A row draws between them,
 	 * with a fade at each edge. `setDrawRange` sets every row's, and a later write to this array
-	 * changes one row. Write it at setup: the engine reads it when it next rebuilds its draw
-	 * tables, which `setDrawRange` and a new object or batch make.
+	 * changes one row. Mark the rows that you change with `markDirty`, and the next frame takes
+	 * their new ranges.
 	 */
 	get ranges(): Float32Array | undefined {
 		return this.views().ranges;
