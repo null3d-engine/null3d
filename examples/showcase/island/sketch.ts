@@ -633,8 +633,10 @@ export default defineSketch(
 				// The sun's true size in the sky: a shadow is sharp at a wall's foot and soft far from its edge.
 				angularSize: 0.0093,
 				// The range covers the whole town, so the near shadows of chairs and railings need a fourth, shorter
-				// cascade and fine texels where the frame has the time for them.
-				...((preset === 'high' || preset === 'ultra') && { cascades: 4, mapSize: 4096 }),
+				// cascade. Ultra also takes finer texels. High keeps its own 2,048, which draws its frames sooner:
+				// only leaf shadows close to the camera get softer, and the thinnest lines fade.
+				...((preset === 'high' || preset === 'ultra') && { cascades: 4 }),
+				...(preset === 'ultra' && { mapSize: 4096 }),
 			},
 		});
 		// Warm light thrown back from the dry ground lifts the shadows' undersides, so they do not read sky blue

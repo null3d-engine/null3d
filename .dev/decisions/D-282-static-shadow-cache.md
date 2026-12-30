@@ -266,10 +266,15 @@ the look matters.
   ([D-553](D-553-fixed-limits.md)), which also counts it. The preset's limit is
   16, 72 and 256 MiB on Low, Medium and High, and Ultra has none. The sun's cascades and the atlas of
   the other lights count first.
-- High's limit was 96 MiB, a first figure that no one had measured. The Island asks for four cascades
+- High's limit was 96 MiB, a first figure that no one had measured. The Island asked for four cascades
   of 4,096 texels at High, 128 MiB, so it kept no layer there. On an M3 Max its frames then gained
-  nothing over the build before. At 256 MiB all four layers fit while no lamp casts. This value waits
-  for a measurement: it stays only if the Island's frames get shorter with it on that machine.
+  nothing over the build before. At 256 MiB all four layers fit while no lamp casts.
+- With its layers kept, the Island drew faster still at 2,048 texels, where the maps and their layers
+  take 64 MiB. On an M3 Max at High, 3,024 x 1,720 pixels, by day, its frames in flight went from 41.7
+  to 39.0 ms, 47.2 to 43.5 ms and 44.5 to 39.3 ms in three views. In the second view the shadow passes
+  got no cheaper, so chance can explain that gain. Leaf shadows close to the camera get softer, and the
+  thinnest lines fade. The owner chose 2,048 from the pictures. The limit stays at 256 MiB, for a page
+  that asks for larger maps or has many lamps.
 - The cascades take layers in the order second, third, fourth, nearest. They give layers up in the
   frame that has no room for them, and take them back after 120 frames with room.
 - A layer keeps the format and the size of the shadow map's, because a copy needs both to be the same.
