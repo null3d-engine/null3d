@@ -457,6 +457,24 @@ describe('textures.fromCanvas and texture.refresh', () => {
 		expect(memoryBytes(memory, DATA_ADDRESS, 4)).toEqual([31, 0, 0, 255]);
 	});
 
+	test('takes the whole canvas again when a lost GPU held the texels beside a rectangle', () => {
+		const { textures, data, regions, memory, lose } = fakeCore();
+		const texture = textures.fromCanvas(canvas(4, 4, place));
+		texture.refresh({ x: 1, y: 1, width: 2, height: 2 });
+		expect(regions).toHaveLength(1);
+		expect(data).toHaveLength(1);
+		lose();
+		const errors: Error[] = [];
+		textures.remakeLost((error) => errors.push(error));
+		expect(errors).toEqual([]);
+		expect(data).toHaveLength(2);
+		expect(memoryBytes(memory, DATA_ADDRESS, 4)).toEqual([31, 0, 0, 255]);
+		texture.destroy();
+		textures.remakeLost((error) => errors.push(error));
+		expect(errors).toEqual([]);
+		expect(data).toHaveLength(2);
+	});
+
 	test('waits with a rectangle that is on its way instead of sending the whole canvas', () => {
 		const { textures, data, regions, clock, setUploading, setRegionReady } = fakeCore();
 		const texture = textures.fromCanvas(canvas(8, 8, place));

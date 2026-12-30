@@ -1210,6 +1210,11 @@ export class Textures {
 			keeper: new ImageData(1, 1),
 		};
 		this.setData(texture, this.canvasRows(context, 0, 0, width, height), call, true);
+		// A rectangle cannot fill the texture once a lost GPU held the rest, but the canvas can. A held
+		// frame starts its GPU objects again too, so it needs this for each rectangle that came before.
+		this.remakesWith(texture, () =>
+			this.setData(texture, this.canvasRows(context, 0, 0, width, height), call, true),
+		);
 		return texture;
 	}
 
