@@ -82,26 +82,30 @@ against 0.50 with no glow. A speck is a pixel at more than twice its brightest
 neighbor plus the mean. There are 138 to 211 in a million, against 233 to 298 with no glow. So the
 screen's steps bring no sparkle to the edges of the blades.
 
-**The tests.** One manifest picture, `grass-backlight`, draws a mown field in front of a low sun, with
-no tone curve and a wall that shades its right half. A unit test holds the option's default, its limits
-and the plain material at 0. A test of the shader library holds that the field reaches only the builds
-that name it. Each fault below was planted on SwiftShader, and the harness's tolerance judged the picture
-against the sound code's. All fail on WebGPU, compatibility mode and WebGL2. A picture passes with at
-most 0.1% of its pixels different and a mean move of one level of 255. The figures are WebGL2's:
+**The tests.** Four manifest pictures of `grass-backlight-sketch.ts` draw a small mown field under one
+low sun, with no tone curve and no ambient light, at 640 x 360 with smoothed edges off:
+`grass-backlight` puts the sun behind the field, `grass-backlight-wall` adds a wall that shades its
+right half, `grass-backlight-front` puts the sun behind the camera, and `grass-backlight-tuft` shows
+one tuft from close by. A unit test holds the option's default, its limits and the plain material at
+0. A test of the shader library holds that the field reaches only the builds that name it. Each fault
+below was planted on a Mac's GPU, and the harness's tolerance judged each picture against the sound
+code's. Every tier gave the same verdict. A picture passes with at most 0.1% of its pixels different
+and a mean move of one level of 255. The figures are `grass-backlight-wall`'s, at WebGPU:
 
-| Planted fault | Pixels that differ | Mean move, levels |
-| --- | --- | --- |
-| No light passes through | 15.2% | 13.2 |
-| A glow that skips the sun's shadow | 33.0% | 31.1 |
-| The leaning normal for the light through the blade | 15.0% | 12.5 |
-| The same share at the root as at the tip | 0% | 2.9 |
-| A base color that does not rise with the share | 0.04% | 4.5 |
-| The yellow tint on a lawn | 0% | 3.7 |
-| The wrong side of the near blades | 0.94% | 1.0 |
-| The camera's side for all light | 5.3% | 3.9 |
+| Planted fault | Pixels that differ | Mean move, levels | `grass-backlight` | `-wall` | `-front` | `-tuft` |
+| --- | --- | --- | --- | --- | --- | --- |
+| No light passes through | 15.2% | 13.20 | fails | fails | holds | fails |
+| A glow that skips the sun's shadow | 42.2% | 60.33 | fails | fails | fails | fails |
+| The leaning normal for the light through the blade | 15.1% | 12.59 | fails | fails | holds | fails |
+| The same share at the root as at the tip | under 0.1% | 2.90 | fails | fails | holds | holds |
+| A base color that does not rise with the share | under 0.1% | 4.55 | fails | fails | fails | holds |
+| The yellow tint on a lawn | under 0.1% | 3.73 | fails | fails | holds | holds |
+| The wrong side of the near blades | 0.95% | 1.01 | fails | fails | fails | fails |
+| The camera's side for all light | 5.3% | 3.97 | fails | fails | fails | fails |
 
-The same field with the sun behind the camera, and one tuft from close by, caught no fault that this
-picture lets pass. So neither is in the manifest.
+The open field and the walled field each catch every fault. The two other pictures show the sun in
+front, which leaves a front-lit field's own light, and one close tuft, whose tips and root the glow
+separates.
 
 **Light with no sun.** A small wild field, drawn on SwiftShader at 480 x 270 with no tone curve, at
 the default and at 0. The figure is the mean linear light of the pixels that move:
@@ -182,9 +186,10 @@ Rejected:
 
 ## Consequences
 
-- `demo-vegetation-wind` and `demo-contact-shadows` change, and so do the docs pictures that show grass
-  against the light. `vegetation-grass`, `vegetation-grass-shadow` and `cloud-shadows-grass` light their
-  hill from the front, and stay within the harness's tolerance on SwiftShader on all three paths.
+- The glow moves the Mac pictures of `demo-vegetation-wind` and `demo-contact-shadows` on all three
+  paths, of `vegetation-grass-shadow` on all three paths, and of `cloud-shadows-grass` on WebGPU and
+  WebGL2. The `preset-mode-demo-` pictures move with their demos. `vegetation-grass` and its two
+  contact pictures hold. The docs pictures that show these scenes move with them.
 - `examples/shader-permutations.txt` needs no new word. It holds the light-through form of each word that
   a surface with no skin and no mask asks for, because the demos' leaves draw with them.
 - A mirrored instance changes nothing here. The grass works out the visible side from the screen's

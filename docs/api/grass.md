@@ -161,13 +161,13 @@ const grass = await createGrass(ctx, {
 });
 ```
 
-`createGrass` reads the option once. To change the glow of grass that is made with a value above 0, set the uniform of each draw's material, to a value from 0 to 1:
+`createGrass` reads the option once. To change the glow of grass that is made with a value above 0, set the uniform on each draw's material. Give it a value from 0 to 1:
 
 ```ts
 for (const draw of grass.draws) draw.material.setUniform('translucency', 0.6);
 ```
 
-Do not set it on grass that is made with 0. That grass draws the plain shaders, so its blades only get brighter toward their tips, with no light from behind them. Create the grass again to give it a glow.
+Do not set it on grass that is made with 0. That grass draws the plain shaders. The call raises no error, and the blades only get brighter toward their tips, with no light from behind them. Create the grass again to give it a glow.
 
 Fill lights, point lights and spot lights shine through the blades as the sun does, and area lights do not. The light that a blade sends back does not change: its upper face takes the sun, the sky and the lamps.
 
