@@ -58,7 +58,7 @@ interface Device {
  * - `invalid`: the browser refuses the pipeline without the compiler's text, as Safari does.
  * - `internal`: the same, as Chrome 159 reports it. The engine then tries once more.
  * - `memory`: the driver runs out of memory, which Chrome reports with the same reason.
- * - `lost`: the first build fails because the GPU is gone, and the page gets a new device.
+ * - `lost`: the builds fail because the GPU is gone, and the page gets a new device.
  * - `never`: the builds never end.
  */
 function refuseBuilds({ reason, always }: { reason: string; always?: string }): void {
@@ -83,6 +83,7 @@ function refuseBuilds({ reason, always }: { reason: string; always?: string }): 
 			},
 		});
 	let lost = false;
+	let gone: Promise<void> | undefined;
 	GPUDevice.prototype.createRenderPipelineAsync = function (this: Device, descriptor) {
 		if (!descriptor.label?.startsWith('mesh ') || lost) return build.call(this, descriptor);
 		globals.building = true;
@@ -100,13 +101,17 @@ function refuseBuilds({ reason, always }: { reason: string; always?: string }): 
 			case 'memory':
 				return refusal('CreateGraphicsPipelines: VK_ERROR_OUT_OF_DEVICE_MEMORY', 'internal');
 			case 'lost':
-				lost = true;
 				// The refusal comes once the other builds have ended, and the browser tells of the loss a
-				// little later, so the engine has to wait for it.
-				return new Promise((resolve) => setTimeout(resolve, 1000)).then(() => {
-					setTimeout(() => lossOf(this).resolve({ reason: 'unknown', message: 'GPU crash' }), 100);
-					return refusal('The pipeline is invalid.');
+				// little later, so the engine has to wait for it. Every build fails until then: a page
+				// whose last visit stored its pipelines builds them early, and builds one that fails
+				// early once more without a word.
+				gone ??= new Promise<void>((resolve) => setTimeout(resolve, 1000)).then(() => {
+					setTimeout(() => {
+						lost = true;
+						lossOf(this).resolve({ reason: 'unknown', message: 'GPU crash' });
+					}, 100);
 				});
+				return gone.then(() => refusal('The pipeline is invalid.'));
 			default:
 				return new Promise(() => {});
 		}
