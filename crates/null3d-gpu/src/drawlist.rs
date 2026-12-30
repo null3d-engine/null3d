@@ -2408,11 +2408,11 @@ pub mod template {
     /// sky's values and tables, of layout
     /// [`CLOUDS_ATMOSPHERE`](super::layout::CLOUDS_ATMOSPHERE).
     pub const BACKGROUND_CLOUDS_ATMOSPHERE: u32 = 103;
-    /// The camera's cloud step for the analytic sky: one triangle over the history target, which
-    /// marches the clouds at each pixel and blends the march into the last frame's history. It
-    /// binds the camera's frame group, the cloud draw's group of layout
-    /// [`CLOUDS`](super::layout::CLOUDS) and the step's own group of layout
-    /// [`CLOUD_HISTORY`](super::layout::CLOUD_HISTORY).
+    /// The camera's cloud step for the analytic sky: one triangle over the history target, or a
+    /// rectangle for each block of pixels that marches in a round of turns, which marches the
+    /// clouds at each pixel and blends the march into the last frame's history. It binds the
+    /// camera's frame group, the cloud draw's group of layout [`CLOUDS`](super::layout::CLOUDS) and
+    /// the step's own group of layout [`CLOUD_HISTORY`](super::layout::CLOUD_HISTORY).
     pub const CLOUD_MARCH: u32 = 110;
     /// [`CLOUD_MARCH`] for the physical sky, whose cloud group has the layout
     /// [`CLOUDS_ATMOSPHERE`](super::layout::CLOUDS_ATMOSPHERE).
@@ -2518,6 +2518,14 @@ pub mod template {
     /// has it.
     pub const SUN_REACH: u32 = 132;
 
+    /// The first draw of the camera's cloud step in a round of turns, for the analytic sky: one
+    /// triangle over the history target, which moves the last frame's history. [`CLOUD_MARCH`] then
+    /// draws over the pixels that march, and both bind the same groups.
+    pub const CLOUD_KEPT: u32 = 133;
+    /// [`CLOUD_KEPT`] for the physical sky.
+    pub const CLOUD_KEPT_ATMOSPHERE: u32 = 134;
+    /// [`CLOUD_KEPT`] for the layered clouds.
+    pub const CLOUD_KEPT_LAYERS: u32 = 135;
     /// The temporal upscale's first step, a trial: one triangle over the render size, which keeps
     /// how each pixel's surface moved, its distance and how much a blended surface changed it. Its
     /// group 0 is [`TAA`](super::layout::TAA). WebGPU only.
@@ -2533,7 +2541,7 @@ pub mod template {
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 132] = [
+    pub const NAMES: [(&str, u32); 135] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2669,6 +2677,9 @@ pub mod template {
         ("BOUNCE_MEASURE", BOUNCE_MEASURE),
         ("BOUNCE_ESTIMATE", BOUNCE_ESTIMATE),
         ("SUN_REACH", SUN_REACH),
+        ("CLOUD_KEPT", CLOUD_KEPT),
+        ("CLOUD_KEPT_ATMOSPHERE", CLOUD_KEPT_ATMOSPHERE),
+        ("CLOUD_KEPT_LAYERS", CLOUD_KEPT_LAYERS),
         ("UPSCALE_CONVERT", UPSCALE_CONVERT),
         ("UPSCALE_TEMPORAL", UPSCALE_TEMPORAL),
         ("CUSTOM_FIRST", CUSTOM_FIRST),
@@ -2919,6 +2930,30 @@ pub mod groups {
         ),
         (
             template::CLOUD_MARCH_LAYERS,
+            &[
+                &[layout::FRAME],
+                &[layout::CLOUDS_ATMOSPHERE],
+                &[layout::CLOUD_HISTORY],
+            ],
+        ),
+        (
+            template::CLOUD_KEPT,
+            &[
+                &[layout::FRAME],
+                &[layout::CLOUDS],
+                &[layout::CLOUD_HISTORY],
+            ],
+        ),
+        (
+            template::CLOUD_KEPT_ATMOSPHERE,
+            &[
+                &[layout::FRAME],
+                &[layout::CLOUDS_ATMOSPHERE],
+                &[layout::CLOUD_HISTORY],
+            ],
+        ),
+        (
+            template::CLOUD_KEPT_LAYERS,
             &[
                 &[layout::FRAME],
                 &[layout::CLOUDS_ATMOSPHERE],

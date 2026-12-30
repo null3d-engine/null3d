@@ -89,7 +89,12 @@ const NATIVE: Record<string, Native> = {
 	],
 	any: (v: boolean[]) => v.some(Boolean),
 	all: (v: boolean[]) => v.every(Boolean),
-	select: (no: Value, yes: Value, when: boolean) => (when ? yes : no),
+	select: (no: Value, yes: Value, when: Value) =>
+		Array.isArray(when) && Array.isArray(no) && Array.isArray(yes)
+			? when.map((yesHere, c) => (yesHere ? yes[c] : no[c]))
+			: when
+				? yes
+				: no,
 };
 
 /** The operators that take two values, from the loosest to the tightest. */
@@ -108,7 +113,7 @@ const BINARY: Record<string, (a: number, b: number) => number | boolean>[] = [
 	},
 	{ '<<': (a, b) => (a << b) >>> 0, '>>': (a, b) => a >>> b },
 	{ '+': (a, b) => a + b, '-': (a, b) => a - b },
-	{ '*': (a, b) => a * b, '/': (a, b) => a / b },
+	{ '*': (a, b) => a * b, '/': (a, b) => a / b, '%': (a, b) => a % b },
 ];
 
 class Parser {

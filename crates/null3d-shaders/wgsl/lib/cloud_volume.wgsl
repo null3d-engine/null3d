@@ -1,5 +1,6 @@
 #define_import_path null3d::cloud_volume
 #import null3d::noise
+#import null3d::fullscreen::{triangle}
 #import null3d::atmosphere::{cloud_body, cloud_horizon_fade, CLOUD_GLOW_INSIDE, CLOUD_GLOW_NEAR}
 
 // The sky's volumetric cloud tier: a ray marched through a slab of cloud noise, lit by the sky's
@@ -25,8 +26,10 @@
 // pixel's direction. The clouds stand at the sky's distance, so a direction alone finds them in the
 // last frame, once their drift is taken back. While the clouds drift or the view moves, each frame
 // marches one block in sixteen, and the pixels that the last frame did not see, and moves the rest
-// of the history. Group 2 holds that history: the step's values, one history target and its
-// sampler. The view's opaque pass then reads the history at its own pixel in place of a march.
+// of the history. It does so in two draws: a small shader moves the history at every pixel, then
+// the march draws over the blocks of its turn alone, so no kept pixel runs in the march's shader.
+// Group 2 holds that history: the step's values, one history target and its sampler. The view's
+// opaque pass then reads the history at its own pixel in place of a march.
 
 @group(1) @binding(6) var cloud_field: texture_3d<f32>;
 @group(1) @binding(7) var cloud_field_sampler: sampler;
@@ -499,6 +502,99 @@ fn cloud_marches(d: vec3f, position: vec2f) -> bool {
     let order = (near.x ^ near.y) | (near.y << 1u) | ((far.x ^ far.y) << 2u) | (far.y << 3u);
     let turn = order ^ null3d::noise::pixel_hash(block >> vec2u(2u));
     return (turn & (min(frame.sequence.y, CLOUD_TURNS) - 1u)) == frame.sequence.z;
+}
+
+/// The blocks along a side of the squares that the turns run through. The step's draw of the march
+/// takes the squares in rows, and in each as many blocks as march in one turn.
+const CLOUD_SQUARE: u32 = 4u;
+
+/// How far inside the history's outer edge the corners of a square stand for the whole square to
+/// count as seen, in texels: a little farther than [`CLOUD_SEEN_INSIDE`], so rounding never counts
+/// a square whose pixel is not seen. A still view reads its outermost pixels at half a texel.
+const CLOUD_SQUARE_INSIDE: f32 = 0.495;
+
+/// True where the square of pixels from `low` to `high`, places on the target, holds a pixel that
+/// marches out of its turn: one that the last frame did not see, or one that [`cloud_nears_light`]
+/// marches by the light toward `sun` or `moon`. The last frame saw a square whole when it saw its
+/// four corners, as its picture is convex, and so it is with the cone about a light. True for some
+/// squares that hold none, which costs time alone.
+fn cloud_square_whole(low: vec2f, high: vec2f, camera: vec4f, sun: vec3f, moon: vec3f) -> bool {
+    let frame = cloud_values();
+    let corner = frame.last.xy;
+    let origin = cloud_corner_origin(corner, frame);
+    let middle = cloud_pixel_direction((low + high) * 0.5, camera);
+    var least = 1.0;
+    var by_sun = 1.0;
+    var by_moon = 1.0;
+    for (var i = 0u; i < 4u; i++) {
+        let side = vec2f(f32(i & 1u), f32(i >> 1u));
+        let at = mix(low + 0.5, high - 0.5, side);
+        let d = cloud_pixel_direction(at, camera);
+        let place = cloud_history_place(d, at, frame);
+        let texel = place.texel - origin;
+        let inside = vec2f(CLOUD_SQUARE_INSIDE);
+        if !place.seen || any(texel < inside) || any(texel > corner - inside) {
+            return true;
+        }
+        let then = normalize(cloud_direction_then(d, frame));
+        least = min(least, dot(d, middle));
+        by_sun = min(by_sun, dot(then, sun));
+        by_moon = min(by_moon, dot(then, moon));
+    }
+    if max(by_sun, by_moon) > CLOUD_GLOW_INSIDE + 1e-4 {
+        return false;
+    }
+    let nearest = max(dot(middle, sun), dot(middle, moon));
+    let reach = acos(CLOUD_GLOW_NEAR) + acos(clamp(least, -1.0, 1.0)) + 1e-3;
+    return acos(clamp(nearest, -1.0, 1.0)) < reach;
+}
+
+/// The clip position of vertex `vertex` of instance `instance` of the step's draw of the march, for
+/// the camera at `camera`, the frame's camera position, and the lights in the unit directions `sun`
+/// and `moon`, zero for a sky whose clouds have no glow. A frame that marches every pixel draws one
+/// triangle over the picture. In a round of turns the draw has six vertices, for a rectangle, and
+/// an instance for each block that marches in each square: the first draws the square whole where
+/// [`cloud_square_whole`] says so, and the others of that square nothing.
+fn cloud_march_corner(vertex: u32, instance: u32, camera: vec4f, sun: vec3f, moon: vec3f) -> vec4f {
+    let frame = cloud_values();
+    if frame.sequence.y <= 1u {
+        return triangle(vertex);
+    }
+    let turns = min(frame.sequence.y, CLOUD_TURNS);
+    let each = CLOUD_TURNS / turns;
+    let square = instance / each;
+    let slot = instance % each;
+    let side = f32(CLOUD_BLOCK * CLOUD_SQUARE);
+    let origin = cloud_corner_origin(frame.size.xy, frame);
+    let columns = u32(ceil(frame.size.x / side));
+    let place = vec2u(origin / side) + vec2u(square % columns, square / columns);
+    let low = max(vec2f(place) * side, origin);
+    let high = min(vec2f(place + 1u) * side, origin + frame.size.xy);
+    var from_corner = low;
+    var to_corner = high;
+    if low.y >= high.y {
+        to_corner = low;
+    } else if cloud_square_whole(low, high, camera, sun, moon) {
+        to_corner = select(low, high, slot == 0u);
+    } else {
+        // The block whose turn it is, from its place in the order that [`cloud_marches`] gives.
+        let order = ((frame.sequence.z ^ null3d::noise::pixel_hash(place)) & (turns - 1u))
+            | (slot * turns);
+        let near = vec2u((order ^ (order >> 1u)) & 1u, (order >> 1u) & 1u);
+        let far = vec2u(((order >> 2u) ^ (order >> 3u)) & 1u, (order >> 3u) & 1u);
+        let block = place * CLOUD_SQUARE + far * 2u + near;
+        from_corner = vec2f(block * CLOUD_BLOCK);
+        to_corner = from_corner + f32(CLOUD_BLOCK);
+    }
+    let right = vertex == 1u || vertex == 4u || vertex == 5u;
+    let up = vertex == 2u || vertex == 3u || vertex == 5u;
+    let at = vec2f(select(from_corner.x, to_corner.x, right), select(from_corner.y, to_corner.y, up));
+    let uv = (at - origin) / frame.size.xy;
+#ifdef WEBGL2
+    return vec4f(uv * 2.0 - 1.0, 0.5, 1.0);
+#else
+    return vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.5, 1.0);
+#endif
 }
 
 /// How far inside the history's outer edge a place still counts as seen, in texels. The outermost

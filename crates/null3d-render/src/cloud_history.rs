@@ -1040,6 +1040,18 @@ pub(crate) struct CloudSteps {
     pub(crate) textures_made: bool,
 }
 
+/// The side in pixels of the squares of blocks that the turns run through, as `cloud_volume.wgsl` has
+/// it.
+const SQUARE: u32 = 32;
+
+/// The instances of the march's draw in a round of turns: for each square of the picture, the
+/// blocks that march in one turn. WebGL2 draws the picture in the last rows of its target, where it
+/// can touch one row of squares more, so there is one more row, which draws nothing elsewhere.
+fn march_instances(frame: CloudFrame) -> u32 {
+    let (width, height) = frame.size;
+    width.div_ceil(SQUARE) * (height.div_ceil(SQUARE) + 1) * (TURNS / frame.turns)
+}
+
 /// The ids of one step's GPU objects.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CloudHistoryIds {
@@ -1072,6 +1084,8 @@ pub(crate) struct CloudHistory {
     ids: CloudHistoryIds,
     /// The step's pipeline for the frame's sky, or 0 while none is wanted.
     pipeline: u32,
+    /// The pipeline that moves the history at every pixel before the march of a round of turns.
+    kept: u32,
     /// True once the GPU has the buffer and the sampler.
     created: bool,
     /// The block in the buffer, once written.
@@ -1090,6 +1104,7 @@ impl CloudHistory {
         Self {
             ids,
             pipeline: 0,
+            kept: 0,
             created: false,
             written: None,
             bound: None,
@@ -1097,19 +1112,25 @@ impl CloudHistory {
         }
     }
 
-    /// Asks `pipelines` for the step's pipeline of the sky that `cloud` draws, the template of the
+    /// Asks `pipelines` for the step's two pipelines of the sky that `cloud` draws, the template of the
     /// sky's cloud draw, or for none with 0.
     #[inline(never)]
     pub(crate) fn request_pipeline(&mut self, pipelines: &mut PipelineCache, cloud: u32) {
-        let template = match cloud {
-            template::BACKGROUND_CLOUDS => template::CLOUD_MARCH,
-            template::BACKGROUND_CLOUDS_ATMOSPHERE => template::CLOUD_MARCH_ATMOSPHERE,
-            template::BACKGROUND_CLOUD_LAYERS => template::CLOUD_MARCH_LAYERS,
-            _ => 0,
+        let templates = match cloud {
+            template::BACKGROUND_CLOUDS => [template::CLOUD_MARCH, template::CLOUD_KEPT],
+            template::BACKGROUND_CLOUDS_ATMOSPHERE => [
+                template::CLOUD_MARCH_ATMOSPHERE,
+                template::CLOUD_KEPT_ATMOSPHERE,
+            ],
+            template::BACKGROUND_CLOUD_LAYERS => {
+                [template::CLOUD_MARCH_LAYERS, template::CLOUD_KEPT_LAYERS]
+            }
+            _ => [0; 2],
         };
-        self.pipeline = if template == 0 {
-            0
-        } else {
+        [self.pipeline, self.kept] = templates.map(|template| {
+            if template == 0 {
+                return 0;
+            }
             pipelines.id(PipelineKey {
                 template,
                 permutation: 0,
@@ -1120,7 +1141,7 @@ impl CloudHistory {
                 state: state_flags::CULL_NONE,
                 bias: DepthBias::NONE,
             })
-        };
+        });
     }
 
     /// Makes what the frame's step binds, when `steps` has a frame, its pipeline is built and the
@@ -1145,7 +1166,11 @@ impl CloudHistory {
         let (Some(frame), Some(histories)) = (frame, histories) else {
             return Ok(());
         };
-        if self.pipeline == 0 || !pipelines.built(self.pipeline, built) {
+        if self.pipeline == 0
+            || ![self.pipeline, self.kept]
+                .into_iter()
+                .all(|pipeline| pipelines.built(pipeline, built))
+        {
             return Ok(());
         }
         let ids = self.ids;
@@ -1226,7 +1251,8 @@ impl CloudHistory {
             .map(|frame| self.ids.first_group + u32::from(frame.parity))
     }
 
-    /// Records the step's draw into the history of the frame's parity: its pipeline, the camera's
+    /// Records the step's draws into the history of the frame's parity: in a round of turns the history
+    /// at every pixel, then the march over the pixels of its turn. Each binds its pipeline, the camera's
     /// frame group `frame_group` at `offsets`, the cloud draw's group `cloud_group`, and the group
     /// of the other history, which the step reads.
     pub(crate) fn record(
@@ -1239,12 +1265,18 @@ impl CloudHistory {
         let Some(frame) = self.frame.filter(|frame| frame.marches) else {
             return Ok(());
         };
-        list.push(Op::SetPipeline, &[self.pipeline])?;
+        let in_turns = frame.turns > 1;
+        let first = if in_turns { self.kept } else { self.pipeline };
+        list.push(Op::SetPipeline, &[first])?;
         crate::frame::bind_frame_group(list, frame_group, offsets)?;
         list.push(Op::SetBindGroup, &[1, cloud_group, 0])?;
         let read = self.ids.first_group + u32::from(frame.parity ^ 1);
         list.push(Op::SetBindGroup, &[2, read, 0])?;
         list.push(Op::Draw, &[3, 1, 0, 0])?;
+        if in_turns {
+            list.push(Op::SetPipeline, &[self.pipeline])?;
+            list.push(Op::Draw, &[6, march_instances(frame), 0, 0])?;
+        }
         Ok(())
     }
 

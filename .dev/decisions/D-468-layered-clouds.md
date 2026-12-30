@@ -298,6 +298,12 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
 - **Low.** Where the analytic sky stands in for the physical sky, the layer that hides the most of
   the sky draws as the analytic sky's flat layer.
 
+- **The clear air between towers.** Over the body a layer's cloud stands in its towers alone, each inside
+  its own cell. The march asks once for each empty stretch how far the ray runs before it can meet a
+  tower, and its steps on that way evaluate no tower. They stand where they stood, so the picture is
+  the same bit for bit. The stretch ends at the cell's side, at the body, or where the
+  ray enters a circle that holds the tower with its crowns and its anvil.
+
 Rejected:
 
 - **A march to the farthest cloud.** A ray toward the horizon crosses up to 320 km of the layers, so
@@ -330,5 +336,4 @@ Rejected:
   checks the sea view from above while it drifts, and the cost test times a sea of cloud from 3 km
   up.
 - Open: the layers cast no shadow and draw no light shafts, and a tower shades no layer beside it
-  ([gaps](../gaps.md)). A still camera whose clouds drift costs about the turning figure, because
-  the kept pixels pay the layered shader's cost ([gaps](../gaps.md)).
+  ([gaps](../gaps.md)).

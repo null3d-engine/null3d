@@ -8970,6 +8970,7 @@ mod tests {
                 layers: 1,
                 steps: 1,
                 reset: 0,
+                added: 0,
             },
             ViewTarget {
                 shown,
@@ -8998,6 +8999,7 @@ mod tests {
                 layers: 1,
                 steps: 1,
                 reset: 0,
+                added: 0,
             },
             ViewTarget {
                 shown: false,
@@ -15197,6 +15199,12 @@ mod tests {
         assert_eq!(frame(View::removed()), (vec![], 0), "once");
         // The same pass finds its old states no more.
         assert_eq!(frame(shown), (vec![], 1));
+        // A pass like the one before it that takes its place between two frames finds none either.
+        let mut next = shown;
+        next.compute_pass_mut().unwrap().added = 1;
+        assert_eq!(frame(next), (states.clone(), 1));
+        assert_eq!(frame(next), (vec![], 0));
+        assert_eq!(frame(shown), (states.clone(), 1));
         // Nor do the states stay when the page cleared them before the pass went.
         let mut cleared = history_compute(false, 1, 1);
         cleared.compute_pass_mut().unwrap().reset = 1;

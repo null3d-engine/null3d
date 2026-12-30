@@ -345,6 +345,10 @@ pub struct Compute {
     /// Counts the page's requests to clear the pass's states. A builder that sees the count rise
     /// clears both states and starts again from the first.
     pub reset: u32,
+    /// The pass's number among those that the builder's settings took, which they set. A pass that
+    /// takes the place of a removed one between two frames has another number, so it starts with
+    /// empty states though everything else of the two passes is the same.
+    pub added: u32,
 }
 
 /// The two buffers of an instance draw that a compute pass writes: the draw's count word and its
@@ -1005,6 +1009,7 @@ mod tests {
             layers: 1,
             steps: 1,
             reset: 0,
+            added: 0,
         }
     }
 

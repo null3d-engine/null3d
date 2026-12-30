@@ -91,6 +91,7 @@ impl Path for GpuDrivenRenderer {
             layers: 1,
             steps: pass.steps,
             reset: 0,
+            added: 0,
         };
         View::compute(compute, target)
     }

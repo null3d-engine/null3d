@@ -259,3 +259,98 @@ test("a cloud's edge shows a step of the coverage about as much as the renderer 
 	expect(most).toBeGreaterThan(counted * 0.6);
 	expect(most).toBeLessThan(counted * 1.1);
 });
+
+/** The renderer's rules for the step, which counts the instances of the march's draw. */
+const RULES = readFileSync(join(REPO_ROOT, 'crates/null3d-render/src/cloud_history.rs'), 'utf8');
+/** The side in pixels of the squares that the march's draw runs through. */
+const SQUARE = Number(RULES.match(/const SQUARE: u32 = (\d+);/)?.[1]);
+
+/** The light's height angles: with its ring over the picture, over the whole picture, and far off. */
+const LIGHTS = { 'a light at the edge': 0.567, 'a light ahead': 0.45, 'no light near': -1.5 };
+test.each(
+	[16, 8, 4].flatMap((turns) =>
+		(Object.keys(LIGHTS) as (keyof typeof LIGHTS)[]).flatMap((light) => [
+			{ turns, light, turn: 0, tilt: 0 },
+			{ turns, light, turn: 5.3, tilt: -2.2 },
+		]),
+	),
+)(
+	'the march draws over every pixel of its turn: $turns turns, $light, a turn of $turn pixels',
+	({ turns, light, turn, tilt }) => {
+		// A drawn corner that is no whole number of squares, and a picture as fine as a large one.
+		const [wide, high] = [150, 101];
+		const pose = (n: number) => cameraAt((n * turn) / FOCAL, 0.4 + (n * tilt) / FOCAL, [0, 0, 0]);
+		const look = (n: number) => {
+			const camera = pose(n);
+			const at = (x: number, y: number) =>
+				camera.direction(x - wide / 2 + WIDTH / 2, y - high / 2 + HEIGHT / 2);
+			const scale = [WIDTH / wide, HEIGHT / high, 1, 1];
+			const clip = camera.clip.map((column) => column.map((v, k) => v * (scale[k] as number)));
+			return { at, clip };
+		};
+		const [sun, moon] = [
+			[0, Math.sin(LIGHTS[light]), Math.cos(LIGHTS[light])],
+			[0, -1, 0],
+		];
+		let [marched, drawn] = [0, 0];
+		for (let n = 1; n <= turns; n++) {
+			const [now, last] = [look(n), look(n - 1)];
+			const frame = {
+				last_view_proj: last.clip,
+				size: [wide, high, 170, 118],
+				last: [wide, high, 0.0004, -0.0003],
+				blend: [1, 0, 0, 0],
+				sequence: [1, turns, n - 1, n],
+			};
+			const run = runWgsl(
+				WGSL,
+				{ CLOUD_GLOW_NEAR: 0.985, CLOUD_GLOW_INSIDE: 0.987 },
+				{
+					cloud_values: () => frame,
+					CloudHistoryPlace: (texel: Value, seen: Value) => ({ texel, seen }),
+					pixel_hash: ([x = 0, y = 0]: number[]) =>
+						(Math.imul(x * 31 + y * 17 + 7, 0x9e3779b1) >>> 0) >>> 9,
+					cloud_pixel_direction: ([x = 0, y = 0]: number[]) => now.at(x, y),
+					mix: (a: number[], b: number[], t: number[]) =>
+						a.map((v, k) => v + ((b[k] as number) - v) * (t[k] as number)),
+					ceil: Math.ceil,
+					acos: Math.acos,
+				},
+			);
+			const over = new Uint8Array(wide * high);
+			const each = 16 / turns;
+			const count = Math.ceil(wide / SQUARE) * (Math.ceil(high / SQUARE) + 1) * each;
+			const place = (value: Value) => {
+				const [x = 0, y = 0] = value as number[];
+				return [((x + 1) / 2) * wide, ((1 - y) / 2) * high] as const;
+			};
+			for (let k = 0; k < count; k++) {
+				// The six vertices are two triangles of one rectangle, from its first corner to its last.
+				const [a, b] = [0, 5].map((v) =>
+					place(run('cloud_march_corner', v, k, [0, 0, 0, 1], sun, moon)),
+				);
+				const [[left, top], [right, bottom]] = [a!, b!];
+				for (let y = Math.max(0, Math.ceil(top - 0.5)); y + 0.5 < Math.min(bottom, high); y++)
+					for (let x = Math.max(0, Math.ceil(left - 0.5)); x + 0.5 < Math.min(right, wide); x++)
+						over[y * wide + x]!++;
+			}
+			for (let y = 0; y < high; y++)
+				for (let x = 0; x < wide; x++) {
+					const [d, at] = [now.at(x + 0.5, y + 0.5), [x + 0.5, y + 0.5]];
+					const marches = run('cloud_marches', d, at) || run('cloud_nears_light', d, sun, moon);
+					const times = over[y * wide + x] as number;
+					if (marches && times !== 1) throw new Error(`pixel ${x}, ${y} is drawn ${times} times`);
+					if (times > 1) throw new Error(`pixel ${x}, ${y} is drawn twice`);
+					if (marches) marched++;
+					if (times) drawn++;
+				}
+		}
+		const pixels = wide * high * turns;
+		expect(marched / pixels).toBeGreaterThan(0.9 / turns);
+		// With no light near, few squares hold a pixel that marches out of its turn.
+		if (light === 'no light near') {
+			expect(marched / pixels).toBeLessThan(1 / turns + 0.08);
+			expect(drawn / pixels).toBeLessThan(0.6);
+		}
+	},
+);

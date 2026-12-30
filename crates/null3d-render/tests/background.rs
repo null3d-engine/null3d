@@ -450,6 +450,80 @@ fn cloud_steps(commands: &[(Op, Vec<u32>)]) -> Vec<u32> {
     steps
 }
 
+/// The step's draws with `pipelines`, in the order of the frame's list: the place of the pipeline
+/// that is set, and the draw's vertices and instances.
+fn step_draws(commands: &[(Op, Vec<u32>)], pipelines: [u32; 2]) -> Vec<(usize, [u32; 2])> {
+    let mut set = None;
+    let mut draws = Vec::new();
+    for (op, o) in commands {
+        match op {
+            Op::SetPipeline => set = pipelines.iter().position(|&pipeline| pipeline == o[0]),
+            Op::EndRenderPass => set = None,
+            Op::Draw => draws.extend(set.map(|place| (place, [o[0], o[1]]))),
+            _ => {}
+        }
+    }
+    draws
+}
+
+/// In a round of turns a small shader moves the history at every pixel, and the march then draws
+/// over the blocks of its turn alone. A frame that marches every pixel draws the march's triangle
+/// and nothing before it.
+fn the_march_of_a_turn_draws_over_the_moved_history<B: FrameBuilder>(mut world: World<B>) {
+    let mut mock = MockBackend::default();
+    world.add_object(&grid(1, 1), Shading::Lit);
+    let settings = world.renderer.settings_mut();
+    settings.set_background_source(Some(background(BackgroundSource::Sky(Sky::default()))));
+    settings.set_cloud_steps(32);
+    let commands = world.step(&mut mock, true);
+    let made = [template::CLOUD_KEPT, template::CLOUD_MARCH].map(|template| {
+        let mut made = commands
+            .iter()
+            .filter(|(op, o)| *op == Op::CreateRenderPipeline && o[1] == template);
+        made.next().expect("the step builds both pipelines").1[0]
+    });
+    assert_eq!(step_draws(&commands, made), [(1, [3, 1])], "every pixel");
+
+    // Squares of 32 pixels over 640 by 360, with one row more, and a block for each turn of 16.
+    let squares = 20 * 13;
+    let mut turns = 0;
+    for n in 1..=12_u8 {
+        let (sin, cos) = (f32::from(n) * 0.001).sin_cos();
+        world
+            .scene
+            .set_rotation(world.camera, [0.0, sin, 0.0, cos])
+            .unwrap();
+        match step_draws(&world.step(&mut mock, false), made)[..] {
+            [(1, [3, 1])] => {}
+            [(0, [3, 1]), (1, [6, instances])] => {
+                assert_eq!(instances % squares, 0, "whole squares: {instances}");
+                assert!([1, 2, 4, 8].contains(&(instances / squares)));
+                turns += 1;
+            }
+            ref other => panic!("the step draws {other:?}"),
+        }
+    }
+    assert!(
+        turns >= 6,
+        "a camera that turns marches in turns: {turns} of 12 frames"
+    );
+}
+
+#[test]
+fn the_march_of_a_turn_draws_over_the_moved_history_on_webgpu() {
+    the_march_of_a_turn_draws_over_the_moved_history(World::new());
+}
+
+#[test]
+fn the_march_of_a_turn_draws_over_the_moved_history_on_webgl2() {
+    the_march_of_a_turn_draws_over_the_moved_history(World::build(CpuCulledRenderer::new(
+        CpuCulledConfig {
+            multi_draw: true,
+            ..CpuCulledConfig::default()
+        },
+    )));
+}
+
 /// A mirror's picture shows the clouds of the sky from a history of its own, which a step before it
 /// marches in turns, as the camera's does. A march in the mirror's own draw would spend the whole
 /// march at every pixel of its sky in every frame.

@@ -1,7 +1,7 @@
 // The far sea of cloud melts into a dome that stands for it past the rays' reach. These tests march
 // that sea with the scene's own shader on the CPU and hold the dome's color to its mean, in the light
-// of four moods and at both sizes of the billow map, so no line shows where the one takes over from
-// the other. The lowest quality tier's sheet has to melt in the same way.
+// of four moods and of the morning, and at both sizes of the billow map, so no line shows where the
+// one takes over from the other. The lowest quality tier's sheet has to melt in the same way.
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { runWgsl, type Value } from '../../lib/run-wgsl';
@@ -28,8 +28,9 @@ const PRESETS = ['low', 'high'].map((preset) => ({
 }));
 
 type Vector = [number, number, number];
+type Mood = { mood: string; tone: Vector; warm: Vector; toward: Vector; lit: number };
 /** The cloud's light in four moods, as the Creek's stage gives it. */
-const MOODS: { mood: string; tone: Vector; warm: Vector; toward: Vector; lit: number }[] = [
+const MOODS: Mood[] = [
 	{
 		mood: 'Midday',
 		tone: [0.167, 0.177, 0.248],
@@ -59,6 +60,15 @@ const MOODS: { mood: string; tone: Vector; warm: Vector; toward: Vector; lit: nu
 		lit: 1,
 	},
 ];
+
+/** The light a quarter of an hour after sunrise, when the sun shines along the sea's tops. */
+const MORNING: Mood = {
+	mood: 'the morning',
+	tone: [0.0266, 0.0175, 0.0177],
+	warm: [1.05, 0.372, 0.0747],
+	toward: [-0.987, 0.057, 0.152],
+	lit: 1,
+};
 
 /** The levels of a square map, the whole one first, as bytes and then their means. */
 const levelsOf = (size: number) => {
@@ -154,9 +164,23 @@ function domeAt(dome: ReturnType<typeof runWgsl>, dir: readonly number[]): numbe
 /** Where the sea has almost melted away: its light from there on is what the dome takes over. */
 const FAR = 1150;
 
+/**
+ * The sea from the widest view in every mood, from low over it and from high over it, with the shares
+ * of its light by which the dome may stand under it and over it. The dome takes the sea's mean from
+ * the widest view's height, so it is a little bright under a sun along the tops and dark from high up.
+ */
+const VIEWS = [
+	...MOODS.map((mood) => ({ ...mood, height: WIDE[1], off: [-0.02, 0.02] })),
+	{ ...MORNING, height: WIDE[1], off: [0, 0.07] },
+	{ ...MORNING, height: 3, off: [0, 0.09] },
+	...MOODS.filter(({ lit }) => lit).map((mood) => ({ ...mood, height: 3, off: [-0.02, 0.02] })),
+	...MOODS.map((mood) => ({ ...mood, height: 100, off: [-0.09, 0] })),
+];
+
 describe.each(PRESETS)("the marched sea's far edge at $preset", ({ size, steps }) => {
-	test.each(MOODS)('has the color of the dome at $mood', ({ tone, warm, toward, lit }) => {
-		const eye: Vector = [...WIDE];
+	test.each(VIEWS)('has the color of the dome at $mood from $height m', (view) => {
+		const { height, off, tone, warm, toward, lit } = view;
+		const eye: Vector = [WIDE[0], height, WIDE[2]];
 		const camera = { position: eye };
 		const dome = runWgsl(
 			shader('domeWgsl'),
@@ -211,7 +235,9 @@ describe.each(PRESETS)("the marched sea's far edge at $preset", ({ size, steps }
 			}
 		}
 		expect(luminance(sea)).toBeGreaterThan(0);
-		expect(Math.abs(luminance(sky) / luminance(sea) - 1)).toBeLessThan(0.02);
+		const share = luminance(sky) / luminance(sea) - 1;
+		expect(share).toBeGreaterThan(off[0] as number);
+		expect(share).toBeLessThan(off[1] as number);
 	});
 });
 

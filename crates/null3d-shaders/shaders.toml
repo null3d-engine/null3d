@@ -1307,6 +1307,7 @@ file = "sky_volume.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 pipelines.accumulate = { vertex = "vs_accumulate", fragment = "fs_accumulate" }
+pipelines.kept = { vertex = "vs_full", fragment = "fs_kept" }
 pipelines.composite = { vertex = "vs", fragment = "fs_composite" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
@@ -1318,6 +1319,7 @@ file = "sky_volume_physical.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 pipelines.accumulate = { vertex = "vs_accumulate", fragment = "fs_accumulate" }
+pipelines.kept = { vertex = "vs_full", fragment = "fs_kept" }
 pipelines.composite = { vertex = "vs", fragment = "fs_composite" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
@@ -1330,6 +1332,7 @@ file = "sky_volume_layers.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 pipelines.accumulate = { vertex = "vs_accumulate", fragment = "fs_accumulate" }
+pipelines.kept = { vertex = "vs_full", fragment = "fs_kept" }
 pipelines.composite = { vertex = "vs", fragment = "fs_composite" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
@@ -1339,7 +1342,7 @@ variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["
 [shaders.cloud_shadow]
 file = "sky_volume_layers.wgsl"
 by_device = true
-pipelines.main = { vertex = "vs_accumulate", fragment = "fs_shadow" }
+pipelines.main = { vertex = "vs_full", fragment = "fs_shadow" }
 variants.webgpu = { defs = ["SHADOW_MAP"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2", "SHADOW_MAP"], targets = ["glsl"] }
 

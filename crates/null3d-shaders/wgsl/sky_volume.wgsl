@@ -20,6 +20,7 @@
 #import null3d::cloud_volume::{CLOUD_OPAQUE, CloudField, CloudLight, cloud_march, cloud_start}
 #import null3d::cloud_volume::{cloud_accumulate, cloud_footprint, cloud_kept, cloud_marches}
 #import null3d::cloud_volume::{cloud_ray, cloud_stored}
+#import null3d::cloud_volume::{cloud_march_corner, cloud_pixel_direction}
 
 @group(1) @binding(0) var<uniform> backdrop: Backdrop;
 
@@ -102,8 +103,24 @@ fn fs(in: CloudOut) -> @location(0) vec4f {
 }
 
 @vertex
-fn vs_accumulate(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f {
+fn vs_full(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f {
     return triangle(vertex);
+}
+
+/// The pixels that the camera's cloud step marches in the frame.
+@vertex
+fn vs_accumulate(
+    @builtin(vertex_index) vertex: u32,
+    @builtin(instance_index) instance: u32,
+) -> @builtin(position) vec4f {
+    return cloud_march_corner(vertex, instance, frame.camera_position, vec3f(0.0), vec3f(0.0));
+}
+
+/// The first draw of the camera's cloud step in a round of turns: the history at every pixel, moved
+/// to where the clouds stand now. The march then draws over the pixels of its turn.
+@fragment
+fn fs_kept(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    return cloud_kept(cloud_pixel_direction(position.xy, frame.camera_position), position.xy);
 }
 
 /// The camera's cloud step: this frame's march at the pixel, with this frame's start, blended into

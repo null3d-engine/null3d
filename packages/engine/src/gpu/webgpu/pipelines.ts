@@ -132,6 +132,9 @@ import {
 	TEMPLATE_BOUNCE_ESTIMATE,
 	TEMPLATE_BOUNCE_MEASURE,
 	TEMPLATE_BOUNCE_TRACE,
+	TEMPLATE_CLOUD_KEPT,
+	TEMPLATE_CLOUD_KEPT_ATMOSPHERE,
+	TEMPLATE_CLOUD_KEPT_LAYERS,
 	TEMPLATE_CLOUD_MARCH,
 	TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
 	TEMPLATE_CLOUD_MARCH_LAYERS,
@@ -1432,9 +1435,10 @@ export class Pipelines {
 			{ binding: 7, visibility: fragment, sampler: {} },
 		]);
 		// The camera's cloud step's group: its block, a cloud history, which the step samples with
-		// the linear sampler and the camera's draw reads with textureLoad, and the sampler.
+		// the linear sampler and the camera's draw reads with textureLoad, and the sampler. The march's
+		// vertices read the block too, to stand on the pixels of its turn.
 		this.defineLayout(LAYOUT_CLOUD_HISTORY, 'cloud history', [
-			{ binding: 0, visibility: fragment, buffer: { type: 'uniform' } },
+			{ binding: 0, visibility: vertex | fragment, buffer: { type: 'uniform' } },
 			{ binding: 1, visibility: fragment, texture: {} },
 			{ binding: 2, visibility: fragment, sampler: {} },
 		]);
@@ -2121,10 +2125,26 @@ export class Pipelines {
 			vertexBuffers: [],
 		});
 		// The camera's cloud step marches each pixel over the history target and blends the march
-		// into its history; the camera's draw over the sky then reads the history in place of a
-		// march. Both bind the cloud draw's groups and the step's own.
+		// into its history; in a round of turns another shader first moves the history at every
+		// pixel. The camera's draw over the sky then reads the history in place of a march. All
+		// bind the cloud draw's groups and the step's own.
 		for (const [id, label, shader, pipeline, clouds] of [
 			[TEMPLATE_CLOUD_MARCH, 'cloud march', shaders.sky_volume, 'accumulate', LAYOUT_CLOUDS],
+			[TEMPLATE_CLOUD_KEPT, 'cloud kept', shaders.sky_volume, 'kept', LAYOUT_CLOUDS],
+			[
+				TEMPLATE_CLOUD_KEPT_ATMOSPHERE,
+				'cloud kept atmosphere',
+				shaders.sky_volume_physical,
+				'kept',
+				LAYOUT_CLOUDS_ATMOSPHERE,
+			],
+			[
+				TEMPLATE_CLOUD_KEPT_LAYERS,
+				'cloud kept layers',
+				shaders.sky_volume_layers,
+				'kept',
+				LAYOUT_CLOUDS_ATMOSPHERE,
+			],
 			[
 				TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
 				'cloud march atmosphere',

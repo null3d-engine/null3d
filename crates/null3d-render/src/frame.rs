@@ -1529,6 +1529,8 @@ pub struct SceneSettings {
     views: Vec<View>,
     /// The names that each view gives the render graph, by view.
     view_names: Vec<ViewNames>,
+    /// The compute passes that the settings took so far, which numbers each.
+    passes_added: u32,
     lighting: Lighting,
     /// Which shadow cascades draw in each frame, and what the shadow map's layers hold.
     shadow_schedule: CascadeSchedule,
@@ -1819,6 +1821,7 @@ impl SceneSettings {
             stand_in_cache: StandInCache::default(),
             views: vec![View::default()],
             view_names: vec![ViewNames::default()],
+            passes_added: 0,
             lighting: Lighting {
                 sun_direction: [0.0, -1.0, 0.0, 0.0],
                 sun_color: [0.0; 4],
@@ -4429,7 +4432,7 @@ impl SceneSettings {
     /// Adds a view that draws the scene into a target of its own, with `names` in the render
     /// graph, in the place of the first removed view or after the last. Returns `None` when the
     /// builder already draws [`MAX_VIEWS`] views.
-    pub fn add_named_view(&mut self, view: View, names: ViewNames) -> Option<ViewId> {
+    pub fn add_named_view(&mut self, mut view: View, names: ViewNames) -> Option<ViewId> {
         let place = match self.views.iter().skip(1).position(View::is_removed) {
             Some(place) => place + 1,
             None if self.views.len() < MAX_VIEWS => {
@@ -4439,6 +4442,10 @@ impl SceneSettings {
             }
             None => return None,
         };
+        if let Some(pass) = view.compute_pass_mut() {
+            self.passes_added = self.passes_added.wrapping_add(1);
+            pass.added = self.passes_added;
+        }
         self.views[place] = view;
         self.view_names[place] = names;
         self.link_view_reads();
@@ -6998,6 +7005,40 @@ mod tests {
             cut,
             "no step was too long for the frames that the mirror waits"
         );
+    }
+
+    #[test]
+    fn a_pass_that_takes_a_removed_ones_place_has_its_own_number() {
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        let pass = View::compute(
+            crate::view::Compute {
+                template: 80,
+                workgroup: [8, 8, 1],
+                dispatch: None,
+                format: null3d_gpu::drawlist::format::RGBA16_FLOAT,
+                after_scene: false,
+                values: [0.0; crate::effects::EFFECT_FLOATS],
+                maps: crate::effects::EffectMaps::NONE,
+                buffers: None,
+                history: true,
+                layers: 1,
+                steps: 1,
+                reset: 0,
+                added: 0,
+            },
+            ViewTarget::default(),
+        );
+        let first = settings.add_view(pass).unwrap();
+        let number = |settings: &SceneSettings, view: ViewId| {
+            settings.views()[view.index()].compute_pass().unwrap().added
+        };
+        let before = number(settings, first);
+        settings.remove_view(first);
+        let second = settings.add_view(pass).unwrap();
+        assert_eq!(second, first, "the same place");
+        assert_ne!(number(settings, second), before);
+        assert_ne!(before, 0);
     }
 
     /// The sky and a mirror that draws in every frame or once in three take as many turns in slow frames

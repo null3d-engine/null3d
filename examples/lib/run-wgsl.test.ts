@@ -144,3 +144,17 @@ fn own() -> f32 {
 	expect(run('own')).toBe(6);
 	expect(globals.met).toBe(3);
 });
+
+test('a remainder and a choice for each part of a vector', () => {
+	const run = runWgsl(
+		`fn left(cell: vec2u) -> vec2f {
+    return vec2f(cell % 3u);
+}
+fn sides(v: vec2f) -> vec2f {
+    return select(vec2f(0.25), vec2f(0.75), v > vec2f(0.0));
+}`,
+		{},
+	);
+	expect(run('left', [7, 9])).toEqual([1, 0]);
+	expect(run('sides', [2, -2])).toEqual([0.75, 0.25]);
+});

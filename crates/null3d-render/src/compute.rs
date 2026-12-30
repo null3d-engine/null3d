@@ -179,7 +179,7 @@ pub(crate) struct ComputePasses {
     reset_seen: [u32; MAX_VIEWS],
     /// The template and history flag that each view's state belongs to, so another pass at the
     /// same place starts from empty.
-    seen: [Option<(u32, bool)>; MAX_VIEWS],
+    seen: [Option<(u32, bool, u32)>; MAX_VIEWS],
 }
 
 impl ComputePasses {
@@ -279,7 +279,7 @@ impl ComputePasses {
             || self.sized[place] != drawn
             || self.layers[place] != pass.layers.max(1)
             || self.code[place] != state_code(pass)
-            || self.seen[place] != Some((pass.template, pass.history))
+            || self.seen[place] != Some((pass.template, pass.history, pass.added))
     }
 
     /// The array layer of the state that a history pass last wrote, or 0 for a pass that keeps no
@@ -551,7 +551,7 @@ impl ComputePasses {
                     self.sized[place] = drawn;
                     self.layers[place] = layers;
                     self.code[place] = code;
-                    self.seen[place] = Some((pass.template, pass.history));
+                    self.seen[place] = Some((pass.template, pass.history, pass.added));
                     self.bound[place] = [None; 2];
                 }
                 self.viewed[place] = target;
@@ -846,6 +846,7 @@ mod tests {
             layers: 1,
             steps: 1,
             reset: 0,
+            added: 0,
         };
         let mut passes = ComputePasses::new(ComputePassIds {
             buffer: 1,
@@ -894,6 +895,7 @@ mod tests {
             layers: 1,
             steps: 3,
             reset: 0,
+            added: 0,
         };
         let ids = ComputePassIds {
             buffer: 1,
@@ -910,7 +912,7 @@ mod tests {
         passes.sized[1] = (16, 16);
         passes.layers[1] = 1;
         passes.code[1] = format::RGBA16_FLOAT;
-        passes.seen[1] = Some((pass.template, pass.history));
+        passes.seen[1] = Some((pass.template, pass.history, pass.added));
         passes.begin_frame(1, &pass, true, (16, 16));
         assert_eq!(
             passes.state[1], 1,
@@ -944,6 +946,7 @@ mod tests {
             layers: 1,
             steps: 3,
             reset: 0,
+            added: 0,
         };
         let ids = ComputePassIds {
             buffer: 1,
@@ -976,6 +979,7 @@ mod tests {
             layers: 4,
             steps: 1,
             reset: 0,
+            added: 0,
         };
         assert_eq!(pass.target_layers(), 8);
         assert_eq!(pass.workgroups((64, 64)), [8, 8, 4]);

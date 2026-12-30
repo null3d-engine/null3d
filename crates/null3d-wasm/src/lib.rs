@@ -4378,6 +4378,7 @@ pub fn add_compute_pass(
                 layers: layers.max(1),
                 steps,
                 reset: 0,
+                added: 0,
             };
             View::compute(content, target)
         },
