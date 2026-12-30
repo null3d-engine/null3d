@@ -441,6 +441,7 @@ The patch is darkest beside the capsule and fades to nothing about 1.5 m from it
 - What it costs: a pixel inside a capsule's box reads the depth copy and the normal once at half size, and does the arithmetic of one capsule. Pixels outside every box cost nothing.
 - Where ambient occlusion, the sun's contact shadows or bounce light draws already, as on High and Ultra, the capsules add only that pass. Elsewhere, as on Low, the first capsule also adds the three half-size steps, and on WebGPU the depth prepass. They leave with the last capsule.
 - The first capsule's pipelines build while the scene keeps drawing without the patch. People who walk out of the sketch's list and back build none again.
+- The pass is screen-space and tests no occluder. A wall in front of a capsule takes no patch, because the wall's face looks away from the capsule. The floor on the camera's side of the wall takes a faint patch when the capsule is within its reach. It measured up to 4 levels of 255 10 cm behind the wall, 2 levels at 0.6 m and 1 level at 0.9 m.
 - Give capsules only for the people near the camera. A patch 60 m away covers a few pixels, and its box still draws.
 
 ## Screen-space reflections

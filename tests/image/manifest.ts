@@ -226,7 +226,10 @@ const CAPSULE_SKETCH = 'tests/pages/sketches/capsule-shadows-sketch.ts';
  *
  * The usual tolerance would pass a picture without the patch, which takes about 9 of 255 levels from
  * the floor. These tests count each pixel that moves by any level, and on other devices by more than
- * five.
+ * five. A wall between the camera and the capsule takes no patch: its face faces the camera, away
+ * from the capsule, and the floor in front takes a faint leak from the capsule's reach behind the
+ * wall. That case allows one level over at most 0.05% of pixels, so a patch on the wall or a wider
+ * change of two levels fails.
  */
 function capsuleShadowTests(): ImageTest[] {
 	const test = (name: string, query: string, reference?: string): ImageTest => ({
@@ -245,6 +248,13 @@ function capsuleShadowTests(): ImageTest[] {
 		test('-ao', '?wall&near=1.35&ao&capsules'),
 		test('-objects', '?objects&capsules'),
 		test('-inside', '?near=2.3&radius=0.5&far=4.5&capsules'),
+		test('-wall-off', '?wall'),
+		{
+			...test('-wall', '?wall&capsules', '-wall-off'),
+			// The floor in front of the wall may take a one-level leak from the capsule behind it;
+			// the wall face takes none, and a wider change of two levels fails.
+			tolerance: { threshold: 0.004, maxDiffRatio: 0.0005 },
+		},
 		test('-past-reach', '?at=2.6&radius=1&capsules', '-off'),
 		test('-sun-off', '?sun'),
 		test('-sun', '?sun&capsules', '-sun-off'),

@@ -200,14 +200,18 @@ const BASE_TREE = `${BASE_DIR}/tree`;
  */
 const COMMITTED_RECORD = 'tools/size-baseline.json';
 /**
- * Brotli budget for each core WebAssembly file of the WebGL2 path, in KB. It is the next whole KB
- * over what the rendering features in progress take (D-510).
+ * Brotli budget for each core WebAssembly file of the WebGL2 path, in KB. It rose from 555 KB to
+ * 558 KB for the code that capsule shadows add to the cores (D-510), by the owner's written
+ * permission recorded there. No trim pays for it: a build for size of the capsule functions grew
+ * the threaded WebGL2 core.
  */
 const WASM_BUDGET_KB = 558;
 /**
  * Brotli budget for each core WebAssembly file of the WebGPU path, in KB, which also holds the
- * GPU-culled renderer's passes (D-499). It is the next whole KB over what the rendering features in
- * progress take (D-510).
+ * GPU-culled renderer's passes (D-499). It rose from 567 KB to 570 KB for the code that capsule
+ * shadows add to the cores (D-510), by the same permission. A build for size of the capsule
+ * functions saved 730 bytes on the threaded WebGPU core but grew the threaded WebGL2 core, so it
+ * was not kept.
  */
 const WEBGPU_WASM_BUDGET_KB = 570;
 /** The Brotli budget of the core WebAssembly file `file`, in KB, by its GPU path. */

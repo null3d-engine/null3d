@@ -10,8 +10,9 @@ A person in shade stands on ground that only ambient occlusion and contact shado
 
 ## Rule
 
-- The patch darkens the ambient and bounce light alone. The shadow map handles the sun's direct light, so a scene in the sun alone draws the same bytes with a capsule and without.
+- The patch darkens the ambient and bounce light alone. The shadow map handles the sun's direct light, so a scene in the sun alone matches the picture without a capsule.
 - The patch is darkest beside the capsule and fades to nothing at its reach, with no hard edge.
+- The pass is screen-space and tests no occluder. A wall's face takes no patch. A capsule behind a wall can faintly darken the floor on the camera's side within its reach.
 - Where ambient occlusion darkens the same surface, the shade counts once: the factor is the smaller of the two, not their product.
 - A person does not darken their own body. The hidden share fades in from nothing over 8 cm from the capsule's surface.
 - A scene without capsules adds no pass, no pipeline and no shader variant. The shader loads on first use.
@@ -29,7 +30,13 @@ The manifest's `capsule-shadows` pictures draw a plain floor in ambient light wi
 | WebGL2, High | 8.0 | 2,238 | 3.0 |
 | WebGL2, Low | 8.3 | 2,266 | 3.0 |
 
-A floor past the reach, and a scene in the sun alone with contact shadows, draw the same bytes as without the capsule.
+A floor past the reach, and a scene in the sun alone with contact shadows, match the picture without the capsule. The manifest compares them at a threshold of zero levels, with at most 0.05% of pixels allowed to differ. It does not compare bytes.
+
+### Through a wall
+
+The pass is screen-space and tests no occluder. It reads only the visible surface's depth and normal. A wall's face faces the camera, away from a capsule behind it, so the wall takes no patch. The floor on the camera's side of the wall, within the capsule's reach, takes a faint patch.
+
+On the wall sketch at 480 x 270, a capsule 0.10 m behind the wall's back face moves the floor by up to 4 levels over 3,893 pixels, 514 of them by 2 levels or more. At 0.60 m behind, up to 2 levels. With the capsule at 0.90 m behind, the sketch's default, the floor moves by up to 1 level over 367 pixels on WebGL2, and 100 pixels move by 2 levels on WebGPU. `capsule-shadows-wall` compares the wall with the capsule behind it against the wall alone, allowing one level over at most 0.05% of pixels. Three pixels differ on WebGPU and none on compatibility mode or WebGL2.
 
 ### The blend
 

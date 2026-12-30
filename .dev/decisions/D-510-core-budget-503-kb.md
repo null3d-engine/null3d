@@ -123,6 +123,8 @@ The limits on memory passed those figures. With them, the joined work measured 5
 
 Capsule shadows add code to every core. Main at 15e32492 measured 579,656 bytes after Brotli on the threaded WebGPU core and 567,635 on the threaded WebGL2 core, and 578,748 and 567,234 on the single-threaded ones. Capsule shadows bring the threaded WebGPU core to 582,443 bytes (+2,787), the single-threaded WebGPU core to 580,936 (+2,188), the threaded WebGL2 core to 569,727 (+2,092) and the single-threaded WebGL2 core to 568,477 (+1,243). Each budget rises by the largest growth among the files it governs to the next whole KB: WebGPU from 567 KB to 570 KB (583,680 bytes), and WebGL2 from 555 KB to 558 KB (571,392 bytes).
 
+The owner's written permission in the coordinator's brief allows engine limits and download budgets to be raised where needed. The raise covers capsule shadows alone and takes no trim. A build for size of the capsule functions saved 730 bytes on the threaded WebGPU core and grew the threaded WebGL2 core by 505 bytes, so it was reverted.
+
 At the end of the Creek and Island work the budget was 528 KB after Brotli for each WebGL2 core WebAssembly file and 535 KB for each WebGPU core file, as measured above. Before that raise, the budget was 503 KB after Brotli for each core WebAssembly file. The owner's written instruction settles it. A 2 KB raise would leave 812 bytes, about two small changes' noise. Two other ways were not taken:
 
 - Drop the look ahead and build the trees in the frame. This leaves stalls of 15 to 29 ms on the island route.

@@ -32,7 +32,8 @@ struct Settings {
     view: mat4x4f,
     /// xy: the scene's drawn corner in pixels, the render size. zw: the drawn corner.
     corners: vec4f,
-    /// xy: the scene depth target's size in pixels. zw: the size of the steps' targets.
+    /// xy: the canvas size in pixels, which the pass does not read. zw: the size of the steps'
+    /// targets in pixels, whose w is the row count that WebGL2 turns rows around by.
     extents: vec4f,
     /// x: the strength, how much of the ambient light a capsule hides at most. y: the reach from the
     /// capsule's surface, in meters, where the patch fades to nothing. zw: spare.
