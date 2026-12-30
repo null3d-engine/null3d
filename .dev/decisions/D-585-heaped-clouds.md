@@ -48,7 +48,8 @@ for a ray on average at 32 steps against 273 before, and 233 at 48 steps against
 The clouds of the flat keys read the noise 46 to 75 times for each pixel in three views at a cover of
 0.4 and 0.5, against 24 to 36 before. The Creek and the Skyway draw these clouds. A still view reuses
 its history, so it does not pay this in every frame. Fewer steps cost less and lose thin lumps: at 24
-steps the reads fall by a fifth, and the grain and the error rise by a half or more.
+steps the reads fall by a fifth, and the grain and the error rise by a half or more. The owner accepts
+some extra GPU time in these demos for the better look, so the march keeps its steps.
 
 Three views at 384 x 216 give the grain of one march, the root mean square against 48 marches with
 other starts:
