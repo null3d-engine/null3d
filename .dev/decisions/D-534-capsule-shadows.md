@@ -40,7 +40,9 @@ A floor past the reach, and a scene in the sun alone with contact shadows, match
 
 The pass is screen-space and tests no occluder. It reads only the visible surface's depth and normal. A wall's face faces the camera, away from a capsule behind it, so the wall takes no patch. The floor on the camera's side of the wall, within the capsule's reach, takes a faint patch.
 
-On the wall sketch at 480 x 270, a capsule 0.10 m behind the wall's back face moves the floor by up to 4 levels over 3,893 pixels, 514 of them by 2 levels or more. At 0.60 m behind, up to 2 levels. With the capsule at 0.90 m behind, the sketch's default, the floor moves by up to 1 level over 367 pixels on WebGL2, and 100 pixels move by 2 levels on WebGPU. `capsule-shadows-wall` compares the wall with the capsule behind it against the wall alone, allowing one level over at most 0.05% of pixels. Three pixels differ on WebGPU and none on compatibility mode or WebGL2.
+A probe on WebGL2 at 480 x 270 counted each pixel of the floor in front of the wall whose largest channel moved, with the capsule's axis behind the wall's back face. At 0.10 m behind, the floor moved by up to 5 levels over 4,385 pixels, 776 of them by 2 levels or more. At 0.15 m behind, up to 4 levels over 3,893 pixels, 514 by 2 levels or more. At 0.30 m behind, up to 2 levels. At 0.60 m behind, up to 1 level. At 0.90 m behind, the sketch's default, up to 1 level over 367 pixels.
+
+`capsule-shadows-wall` compares the wall with the capsule behind it against the wall alone. Its tolerance of 0.004 ignores moves of one level in any number of pixels, and it allows up to 0.05% of pixels (65) to move by two levels or more. On a Mac's GPU at WebGPU High, 3 pixels differ at that tolerance, and none do on compatibility mode or WebGL2.
 
 ### The blend
 

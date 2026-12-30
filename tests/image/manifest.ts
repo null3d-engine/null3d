@@ -228,8 +228,9 @@ const CAPSULE_SKETCH = 'tests/pages/sketches/capsule-shadows-sketch.ts';
  * the floor. These tests count each pixel that moves by any level, and on other devices by more than
  * five. A wall between the camera and the capsule takes no patch: its face faces the camera, away
  * from the capsule, and the floor in front takes a faint leak from the capsule's reach behind the
- * wall. That case allows one level over at most 0.05% of pixels, so a patch on the wall or a wider
- * change of two levels fails. The bounce pair draws a room of coloured walls and the screen-space
+ * wall. That case uses a threshold of 0.004, which ignores moves of one level in any number of
+ * pixels, and allows at most 0.05% of pixels (65) to move by two levels or more; a patch on the wall
+ * fails. The bounce pair draws a room of coloured walls and the screen-space
  * bounce light they send onto the floor, without and with a capsule, so the capsule's patch
  * darkens the bounce light too.
  */
@@ -254,7 +255,8 @@ function capsuleShadowTests(): ImageTest[] {
 		{
 			...test('-wall', '?wall&capsules', '-wall-off'),
 			// The floor in front of the wall may take a one-level leak from the capsule behind it;
-			// the wall face takes none, and a wider change of two levels fails.
+			// the wall face takes none. Threshold 0.004 ignores one-level moves and allows at most
+			// 0.05% of pixels to move by two levels or more.
 			tolerance: { threshold: 0.004, maxDiffRatio: 0.0005 },
 		},
 		test('-bounce-off', '?bounce'),
