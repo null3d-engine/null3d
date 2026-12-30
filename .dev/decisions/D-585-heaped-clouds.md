@@ -93,6 +93,8 @@ eighth deeper at a cover of 0.4, and a tenth to a fifth shallower at 0.5 and 0.6
   long as a pixel is wide at the least, but it keeps the same two limits: on a small picture, one
   step otherwise passes a whole thin sheet. A sheet 80 m deep then draws whole from 16 steps on, where
   the march before it missed part of it even at 48.
+  A setting from 1 to 7 marches as 8 does. At 4, the steps passed over most clouds of a layer 300 m
+  deep seen from above, and at 8 every cloud of that view stands.
 - **The flat keys' march.** Its steps through clear air are short close to a cloud and long far from
   one. Three halvings find the surface. Steps of one length drop thin lumps between two reads, and
   each pixel then drops others. Behind the surface the steps grow. A step that adds little to the

@@ -2450,8 +2450,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 			switches: [`cloudSteps=${steps}`],
 			size: [640, 360],
-			// The 32-step layer is slow on SwiftShader, so it marches fewer steps there; the
-			// other modes finish within 180 s.
+			// The 32-step layer is slow on SwiftShader, so a setting of 4 marches the fewest steps
+			// that the layers take, which must still find every cloud beside the ground. The other
+			// modes finish within 180 s.
 			...(steps === 32 && { swiftShaderSwitches: ['cloudSteps=4'] }),
 			timeoutSeconds: steps === 32 ? 240 : 180,
 		}),

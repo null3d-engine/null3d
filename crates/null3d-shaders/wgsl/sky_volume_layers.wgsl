@@ -114,6 +114,8 @@ const STEP_FACTOR: f32 = 3.0;
 /// the same air for a cost no preset reaches. A long ray through many clouds may take four times as
 /// many, as [`march_layers`] says.
 const MOST_STEPS: u32 = 384;
+/// The fewest, which a setting of 8 gives: longer steps would jump over whole clouds of a thin layer.
+const FEWEST_STEPS: u32 = 24;
 
 /// The farthest that the march reaches along a ray, in kilometres, and the share of that reach
 /// over which it hands the layers over to their planes. Beyond it each layer draws as the plane
@@ -1158,9 +1160,11 @@ fn layered_clouds(d: vec3f, steps: u32, pixel: f32) -> vec4f {
     return front + clouds * (1.0 - front.a);
 }
 
-/// The march's steps for the setting `steps`, up to the count that the finest reference spends.
+/// The march's steps for the setting `steps`, up to the count that the finest reference spends, and 0
+/// for a setting of 0.
 fn layered_steps(steps: u32) -> u32 {
-    return min(u32(f32(steps) * STEP_FACTOR), MOST_STEPS);
+    let count = clamp(u32(f32(steps) * STEP_FACTOR), FEWEST_STEPS, MOST_STEPS);
+    return select(0u, count, steps > 0u);
 }
 
 /// The width of the pixel about the unit direction `d`, in radians. Call it where every pixel of

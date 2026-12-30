@@ -294,7 +294,7 @@ These settings apply to every layer:
 
 The sky's `time` moves the layers, as it moves the five keys' clouds. A timelapse sets `time` faster than the sketch's clock.
 
-Where the preset's `cloudSteps` is above 0, the layers are ray marched. The march takes long steps through open air and short ones at a cloud's surface, so the round lumps there stay sharp. The preset's `cloudSteps` sets the longest step and the most steps that a ray takes. The march reaches 60 km from the camera. The smallest lumps draw only near the camera, where a pixel can show them. They are about 20 m wide in a layer with a `size` of 2,500, and they scale with the `size`.
+Where the preset's `cloudSteps` is above 0, the layers are ray marched. The march takes long steps through open air and short ones at a cloud's surface, so the round lumps there stay sharp. The preset's `cloudSteps` sets the longest step and the most steps that a ray takes. A setting from 1 to 7 draws the layers as 8 does, because fewer steps would miss thin clouds. The march reaches 60 km from the camera. The smallest lumps draw only near the camera, where a pixel can show them. They are about 20 m wide in a layer with a `size` of 2,500, and they scale with the `size`.
 
 Past that reach, each layer draws as a flat plane at the middle of its body. A far cloud spans too few pixels to tell the two apart.
 
