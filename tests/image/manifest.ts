@@ -229,8 +229,9 @@ const CAPSULE_SKETCH = 'tests/pages/sketches/capsule-shadows-sketch.ts';
  * five. A wall between the camera and the capsule takes no patch: its face faces the camera, away
  * from the capsule, and the floor in front takes a faint leak from the capsule's reach behind the
  * wall. That case allows one level over at most 0.05% of pixels, so a patch on the wall or a wider
- * change of two levels fails. The bounce case draws the screen-space bounce light from a red wall
- * and the floor, with the capsule in front of the wall, and its patch darkens both.
+ * change of two levels fails. The bounce pair draws a room of coloured walls and the screen-space
+ * bounce light they send onto the floor, without and with a capsule, so the capsule's patch
+ * darkens the bounce light too.
  */
 function capsuleShadowTests(): ImageTest[] {
 	const test = (name: string, query: string, reference?: string): ImageTest => ({
@@ -256,7 +257,8 @@ function capsuleShadowTests(): ImageTest[] {
 			// the wall face takes none, and a wider change of two levels fails.
 			tolerance: { threshold: 0.004, maxDiffRatio: 0.0005 },
 		},
-		test('-bounce', '?wall&near=1.35&bounce&capsules'),
+		test('-bounce-off', '?bounce'),
+		test('-bounce', '?bounce&capsules'),
 		test('-past-reach', '?at=2.6&radius=1&capsules', '-off'),
 		test('-sun-off', '?sun'),
 		test('-sun', '?sun&capsules', '-sun-off'),

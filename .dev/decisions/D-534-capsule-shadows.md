@@ -34,7 +34,7 @@ A floor past the reach, and a scene in the sun alone with contact shadows, match
 
 ### The bounce light
 
-`capsule-shadows-bounce` draws the red wall, the capsule 0.25 m in front of it and the screen-space bounce light that the wall and the floor send. On that picture at 480 x 270 on a Mac's GPU (WebGPU, High), 3,628 floor pixels with a patch of 3 levels or more take a mean 8.01 levels of bounce light on the red channel. Their patch grows from 5.19 levels without bounce light to 6.87 with it. The pass darkens the bounce light as well as the sky's light, because the opaque pass and the bounce light both read the occlusion channel that it writes.
+`capsule-shadows-bounce-off` and `capsule-shadows-bounce` draw a room of coloured walls around the capsule, in the screen-space bounce light that the walls and the floor send. At 480 x 270 on a Mac's GPU (WebGPU, High), the bounce light moves 83,042 pixels by up to 16 levels. On 1,462 floor pixels with a patch of 3 levels or more on the red channel and at least 2 levels of bounce light, the patch grows from a mean 4.86 levels without bounce light to 5.76 with it, and some pixels move up to 11 levels. The pass darkens the bounce light as well as the sky's light, because the opaque pass and the bounce light both read the occlusion channel that it writes.
 
 ### Through a wall
 

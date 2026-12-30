@@ -5,9 +5,10 @@
 // radius. ?far= sets the camera's far plane, in meters.
 //
 // ?ao turns ambient occlusion on. ?wall stands a wall between the camera and the scene's middle.
-// ?bounce draws the screen-space bounce light from the wall and the floor. ?objects adds a low slab
-// at the capsule's feet, like a person's shoes, and a blended sheet beside it. ?sun lights the
-// scene and the slab with a sun alone and no ambient light, with contact shadows.
+// ?bounce adds coloured walls around the capsule and draws the screen-space bounce light they send
+// onto the floor. ?objects adds a low slab at the capsule's feet, like a person's shoes, and a
+// blended sheet beside it. ?sun lights the scene and the slab with a sun alone and no ambient
+// light, with contact shadows.
 import { defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -59,6 +60,12 @@ export default defineSketch(({ scene, materials, geometry, quality, post }) => {
 		});
 	};
 	box('#c0c0c0', [30, 0.2, 30], [0, -0.1, 0]);
+	if (BOUNCE) {
+		// Lit walls around the capsule, so the bounce light they send shows on the floor.
+		box('#c06040', [4.4, 4, 0.2], [0, 2, -1]);
+		box('#3d9a4a', [0.2, 4, 4], [-2, 2, 0]);
+		box('#c8b060', [0.2, 4, 4], [2, 2, 0]);
+	}
 	if (params.has('wall')) box('#c06040', [6, 4, 0.2], [0, 2, 1]);
 	if (OBJECTS || SUN) box('#a08070', [0.3, 0.08, 0.3], [0, 0.04, 0]);
 	if (OBJECTS)
