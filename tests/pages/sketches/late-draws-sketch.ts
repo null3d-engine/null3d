@@ -33,7 +33,11 @@ fn surface(input: SurfaceInput) -> Surface {
 `;
 
 export default defineSketch((ctx) => {
-	const { scene, geometry, materials, textures, render, engine } = ctx;
+	const { scene, geometry, materials, textures, render, engine, quality } = ctx;
+	// Only the path that culls on the GPU keeps maps of still casters, and those make a cascade's
+	// texels a thirty-second part larger (D-282). Without them both paths draw the same shadows, so
+	// any other difference is a fault. `shadows-kept-still` compares the kept maps' own picture.
+	quality.set({ keepStillShadows: false });
 	scene.setBackground('#a9c7e6');
 	scene.createAmbientLight({ intensity: 0.55, color: '#cfe0ff' });
 	scene.createDirectionalLight({
