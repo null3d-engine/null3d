@@ -5334,6 +5334,7 @@ impl SceneSettings {
         let still = if keeps_still {
             let mut changes = std::mem::take(self.still_shadows.changes());
             let by_values = |batch: &InstanceBatch| self.casts_by_row_values(batch);
+            moving.still_edges(&casters, input.frame, input.structure_changed, &mut changes);
             moving.still_changes(
                 &casters,
                 input.frame,
@@ -5617,6 +5618,25 @@ impl SceneSettings {
         let levels = self.levels.of(mesh).into_iter();
         let levels = levels.flat_map(|set| (1..set.len()).map(|level| set.mesh(level)));
         levels.fold(updates(mesh), |sum, level| sum.wrapping_add(updates(level)))
+    }
+
+    /// True when casters with the mesh and the material of these engine ids may change their
+    /// shadows while their objects stand still, as [`Self::caster_moves`] says.
+    pub(crate) fn pair_casts_anew(&self, mesh: u32, material: u32) -> bool {
+        let pipeline = self.pipeline_of(mesh, material);
+        pipeline.is_some_and(|pipeline| {
+            self.caster_moves(self.caster_of(pipeline, material).0, material)
+        })
+    }
+
+    /// True when the casters of a level of the mesh with engine id `mesh` may change their shadows
+    /// while their objects stand still, by a material that the level names for itself. A shadow map
+    /// picks a level by its own texels, so any level may draw there.
+    pub(crate) fn levels_cast_anew(&self, mesh: u32) -> bool {
+        self.levels.of(mesh).is_some_and(|set| {
+            let anew = |level| self.pair_casts_anew(set.mesh(level), set.material(level));
+            (1..set.len()).any(anew)
+        })
     }
 
     /// The pipeline that draws the motion of a pair whose mesh and material draw with `pipeline`,

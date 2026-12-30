@@ -17,8 +17,9 @@
 //! - a value of its material or the texels of a map that give a still caster its shape changed, or a
 //!   pass wrote such a map ([`crate::caster_shapes`]);
 //! - what casters pick their levels of detail by changed ([`Picks`]);
-//! - the camera travelled a share of the cascade's reach ([`TRAVEL`]), because a caster with a
-//!   distance range, or with a level that follows the camera's distance, draws by that distance;
+//! - the camera travelled a share of the cascade's reach, or of a shorter distance at which a still
+//!   caster in its slice comes or goes ([`TRAVEL`]), because a caster with a distance range, or with
+//!   a level that follows the camera's distance, draws by that distance;
 //! - the camera stopped anywhere else than where the layer drew ([`STANDS`]), for the same reason:
 //!   no later frame would put such a caster right;
 //! - it grew old ([`MOST_FRAMES`]), as a last resort for a change that no rule above names.
@@ -30,6 +31,8 @@
 //! The still map is an extra: a scene looks the same without it. So it takes only the memory that
 //! the shadow maps leave of their limit, a layer at a time ([`StillRoom`]). A cascade without a
 //! layer draws every caster, in a box that fits its slice.
+
+use null3d_core::levels::DrawRange;
 
 use crate::camera::Lens;
 use crate::frame::LevelQuality;
@@ -46,8 +49,19 @@ const EDGE_TEXELS: f32 = 8.0;
 
 /// The camera's way from where a layer drew, as a share of the cascade's reach from the camera, past
 /// which the layer draws again: one part in this many. It is half of the band over which a caster
-/// fades at the end of its distance range.
+/// fades at the end of its distance range, so no caster that ends there stands whole without its
+/// shadow. A caster with a shorter range fades over a shorter band, so the way is then a share of
+/// that range ([`RangeEdges`]).
 const TRAVEL: f32 = 25.0;
+
+/// The nearest edge of a distance range that counts for a cascade, as a share of the distance where
+/// the cascade's slice starts. A caster whose range ends nearer stands in a slice before. A range
+/// measures to the near side of a caster's bounding sphere, so this leaves room for large casters.
+const NEAREST_EDGE: f32 = 0.8;
+
+/// The bands of distances of [`RangeEdges`], four for each doubling, the first from a sixteenth of a
+/// meter.
+const EDGE_BANDS: usize = 64;
 
 /// How many times wider than the box fitted now a kept box may be. Both follow one rule, so the two
 /// differ by the rounding of their radii alone until the lens or the shadow distance changes.
@@ -82,11 +96,55 @@ const REST_DRAWS: u32 = 8;
 /// box.
 const MOST_CHANGES: usize = 256;
 
+/// The distances from the camera at which still casters start or stop to draw, by their distance
+/// ranges: the least in each band of distances.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RangeEdges {
+    least: [f32; EDGE_BANDS],
+}
+
+impl Default for RangeEdges {
+    fn default() -> Self {
+        Self {
+            least: [f32::INFINITY; EDGE_BANDS],
+        }
+    }
+}
+
+impl RangeEdges {
+    fn band(distance: f32) -> usize {
+        // A cast to an integer clamps what lies under 0, and takes 0 for no number.
+        (((distance.log2() + 4.0) * 4.0) as usize).min(EDGE_BANDS - 1)
+    }
+
+    /// Adds the edges of a caster's distance range.
+    pub(crate) fn add(&mut self, range: DrawRange) {
+        for edge in [range.start, range.end] {
+            if edge > 0.0 && edge.is_finite() {
+                let least = &mut self.least[Self::band(edge)];
+                *least = least.min(edge);
+            }
+        }
+    }
+
+    /// A distance no longer than the least edge at `distance` or farther, and no shorter than
+    /// `distance`: infinite for no such edge.
+    fn past(&self, distance: f32) -> f32 {
+        let least = self.least[Self::band(distance)..].iter();
+        let next = least.copied().find(|edge| edge.is_finite());
+        next.map_or(f32::INFINITY, |edge| edge.max(distance))
+    }
+}
+
 /// The still casters that changed in one frame: the places where each one stood before and after.
+/// It keeps the distances at which still casters come and go from frame to frame.
 #[derive(Debug, Default)]
 pub struct StillChanges {
     spheres: Vec<([f64; 3], f32)>,
     everywhere: bool,
+    edges: RangeEdges,
+    /// True once `edges` holds every still caster's.
+    edges_known: bool,
 }
 
 impl StillChanges {
@@ -114,6 +172,16 @@ impl StillChanges {
     /// Counts the frame as a change of every box.
     pub(crate) fn add_everywhere(&mut self) {
         self.everywhere = true;
+    }
+
+    /// The distances at which still casters come and go, for the walk that fills them, and whether
+    /// that walk must read every caster, as for a scene whose structure `changed`.
+    pub(crate) fn edges(&mut self, changed: bool) -> (&mut RangeEdges, bool) {
+        let every = changed || !std::mem::replace(&mut self.edges_known, true);
+        if every {
+            self.edges = RangeEdges::default();
+        }
+        (&mut self.edges, every)
     }
 
     /// True once every box counts as changed, so no caster can add more.
@@ -257,7 +325,11 @@ impl StillLayers {
             .sqrt()
             .max(f32::MIN_POSITIVE);
         let mut maps = StillMaps::default();
+        // Where the slice of each cascade starts to show: the band in which it blends with the one
+        // before it.
+        let mut starts = 0.0;
         for (k, cascade) in cascades.cascades[..cascades.count].iter_mut().enumerate() {
+            let start = std::mem::replace(&mut starts, cascade.band);
             if keeps & (1 << k) == 0 {
                 continue;
             }
@@ -277,10 +349,12 @@ impl StillLayers {
                     .sum::<f64>()
                     .sqrt();
                 let here = way == 0.0;
+                let edge = changes.edges.past(NEAREST_EDGE * start / units);
+                let reach = edge.min(cascade.end / units);
                 let good = cascade.held_within(&layer.bounds, position, EDGE_TEXELS / texels)
                     && layer.bounds.radius <= WIDER * cascade.bounds.radius
                     && !cascade.bounds.turned_by(&layer.bounds, texels, 0.25)
-                    && way * f64::from(TRAVEL) <= f64::from(cascade.end / units)
+                    && way * f64::from(TRAVEL) <= f64::from(reach)
                     && (rests || layer.age < MOST_FRAMES + APART * k as u32);
                 if !good {
                     self.drop_layer(k);
@@ -378,6 +452,7 @@ impl StillShadows {
         let on = wanted && self.able;
         if !on {
             self.layers.reset();
+            self.changes.edges_known = false;
             self.room = StillRoom::default();
         }
         (on, std::mem::replace(&mut self.on, on) != on)
@@ -469,6 +544,7 @@ impl StillShadows {
     /// Forgets every layer.
     pub(crate) fn reset(&mut self) {
         self.layers.reset();
+        self.changes.edges_known = false;
     }
 }
 
@@ -816,6 +892,66 @@ mod tests {
                 assert_eq!(redrawn, Some(20), "cascade {k} of {end} m, scale {scale}");
             }
         }
+    }
+
+    #[test]
+    fn a_layer_draws_again_before_a_caster_with_a_short_range_stands_whole_without_its_shadow() {
+        let start = [0.0, 20.0, 0.0];
+        // A camera under a scaled parent measures the ranges in meters too.
+        for scale in [1.0, 4.0] {
+            let camera: Affine = AHEAD.map(|v| v * scale);
+            let fit_at = |at| fit_cascades(&camera, at, &LENS, 1.6, sun(0.0), &SETTINGS);
+            // The meters after which cascade 2 draws again, where casters have the ranges `ends`.
+            let way = |ends: &[f32]| {
+                let mut changes = StillChanges::default();
+                for &end in ends {
+                    changes.edges(false).0.add(DrawRange::new(0.0, end));
+                }
+                let mut layers = StillLayers::default();
+                let steps = (0..75).map(|step| f64::from(step) * 0.2 * f64::from(scale));
+                let mut drawn = steps.filter(|&way| {
+                    let at = toward_light(start, way);
+                    let maps = layers.plan(&mut fit_at(at), at, MAP, 0b100, 0b100, &changes, false);
+                    maps.redrawn != 0
+                });
+                assert_eq!(drawn.next(), Some(0.0));
+                drawn.next().unwrap() as f32
+            };
+            let cascades = fit_at(start).cascades;
+            let [from, end] = [cascades[1].band, cascades[2].end].map(|at| at * scale);
+            let near = |way: f32, limit: f32| (limit..limit + 0.21 * scale).contains(&way);
+            assert!(near(way(&[]), end / TRAVEL));
+            let short = (from + end) * 0.5;
+            assert!(near(way(&[short]), short / TRAVEL), "{}", way(&[short]));
+            assert!(near(way(&[end * 4.0, short, end * 2.0]), short / TRAVEL));
+            // A caster that is gone before the slice starts casts from the slices nearer by.
+            assert!(near(way(&[from * 0.5]), end / TRAVEL));
+            assert!(near(way(&[from * 0.5, end * 2.0]), end / TRAVEL));
+        }
+    }
+
+    #[test]
+    fn the_edges_of_ranges_give_the_next_one_past_a_distance() {
+        let mut edges = RangeEdges::default();
+        assert_eq!(edges.past(0.0), f32::INFINITY);
+        for (start, end) in [
+            (0.0, 40.0),
+            (12.0, 300.0),
+            (0.0, f32::INFINITY),
+            (0.0, 0.01),
+        ] {
+            edges.add(DrawRange::new(start, end));
+        }
+        for end in [1.0e6, 2.0e6] {
+            edges.add(DrawRange::new(0.0, end));
+        }
+        assert_eq!(edges.past(0.0), 0.01);
+        assert_eq!(edges.past(1.0), 12.0);
+        assert_eq!(edges.past(20.0), 40.0);
+        assert_eq!(edges.past(100.0), 300.0);
+        assert_eq!(edges.past(1_000.0), 1.0e6);
+        // Two edges share a band here, so the answer is the distance itself, which is shorter.
+        assert_eq!(edges.past(1.5e6), 1.5e6);
     }
 
     #[test]

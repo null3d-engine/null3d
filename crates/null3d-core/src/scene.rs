@@ -3325,15 +3325,23 @@ mod tests {
         let jobs = JobSystem::new(0);
         let mut scene = SceneStorage::with_capacity(8);
         let (prop, c1) = object(&mut scene, [3.0, 0.0, -2.0], Handle::NONE, SHOWN);
-        scene.apply_commands(&[c1], 1).unwrap();
+        let (other, c2) = object(&mut scene, [5.0, 0.0, 0.0], Handle::NONE, SHOWN);
+        scene.apply_commands(&[c1, c2], 1).unwrap();
         scene.update_transforms(&jobs);
-        let slot = scene.resolve(prop).unwrap();
-        assert!(!scene.changed_cell(slot));
+        let crossed = |scene: &SceneStorage| {
+            [prop, other].map(|h| scene.changed_cell(scene.resolve(h).unwrap()))
+        };
+        assert_eq!(crossed(&scene), [false; 2]);
         scene.begin_frame(2);
         scene.set_position(prop, [3.0, -1024.0, -2.0]).unwrap();
         scene.update_transforms(&jobs);
         assert_eq!(translation(&scene, prop), [3.0, 0.0, -2.0]);
-        assert!(scene.changed_cell(slot));
+        assert_eq!(crossed(&scene), [true, false]);
+        // The next frame's update forgets the ones before.
+        scene.begin_frame(3);
+        scene.set_position(other, [5.0, 0.0, 2048.0]).unwrap();
+        scene.update_transforms(&jobs);
+        assert_eq!(crossed(&scene), [false, true]);
     }
 
     /// The cell index of an object, and its world translation relative to that cell's center.

@@ -1546,6 +1546,12 @@ impl Layout {
         // While the cascades keep their still casters, each caster that moves takes a bucket for
         // such casters alone.
         let splits = drawn == Drawn::Casters && shadows.keeps_still;
+        // A mesh whose vertices the page writes changes its shadow with each write, and a level may
+        // cast by a material that moves. One such level puts every level with the casters that move,
+        // or a caster would lose its shadow, or cast two, where it changes from one level to
+        // another while the kept map rests.
+        let mesh_moves =
+            |mesh: u32| settings.vertex_updates(mesh) > 0 || settings.levels_cast_anew(mesh);
         let key_of = |pipeline: Option<DrawKey>, mesh, material, bounds, object: u32, skinned| {
             let pipeline = skin(pipeline?, skinned);
             // A decal draws in the decal pass alone: no shadow, depth or outline.
@@ -1628,9 +1634,7 @@ impl Layout {
             }
             let mut bounds = bounds_of(scene, skinning, settings.feature_instances(), slot);
             let mesh = scene.meshes()[slot];
-            // A mesh whose vertices the page writes, or those of a level of it, changes its shadow
-            // with each write.
-            if splits && (moves_alone(scene, slot) || settings.vertex_updates(mesh) > 0) {
+            if splits && (moves_alone(scene, slot) || mesh_moves(mesh)) {
                 bounds = moving_bounds(bounds);
             }
             key_of(
@@ -1672,8 +1676,7 @@ impl Layout {
                     } else {
                         MESH_BOUNDS
                     };
-                    let written = || settings.vertex_updates(batch.mesh()) > 0;
-                    if splits && (batch.is_dynamic() || written()) {
+                    if splits && (batch.is_dynamic() || mesh_moves(batch.mesh())) {
                         bounds = moving_bounds(bounds);
                     }
                     let (material, pipeline) = if drawn.overrides() {
@@ -2128,10 +2131,13 @@ impl Layout {
                     Some(slot) => {
                         regions.is_some()
                             || moves_alone(scene, slot as usize)
-                            // The bucket of a level names the level's own mesh.
-                            || settings.vertex_updates(scene.meshes()[slot as usize]) > 0
+                            // The bucket of a level names the level's own mesh and material.
+                            || mesh_moves(scene.meshes()[slot as usize])
+                            || settings.pair_casts_anew(
+                                scene.meshes()[slot as usize],
+                                scene.materials()[slot as usize],
+                            )
                             || settings.feature_instances().id_of(slot).is_some()
-                            || settings.caster_moves(pipeline, material)
                     }
                     None => !matches!(bounds, MESH_BOUNDS | UNCULLED_BOUNDS),
                 };

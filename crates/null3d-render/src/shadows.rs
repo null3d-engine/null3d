@@ -78,7 +78,7 @@
 //! band of the cascade before it, so its box holds the band's receivers too.
 
 use null3d_core::cells::{CELL_SIZE, CellCoords, CellPosition};
-use null3d_core::culling::Frustum;
+use null3d_core::culling::{Frustum, RowRanges, batch_ranges};
 use null3d_core::handle::Handle;
 use null3d_core::instances::{BatchTable, InstanceBatch};
 use null3d_core::levels::LightLens;
@@ -1193,6 +1193,46 @@ impl MovingCasters {
         })
     }
 
+    /// Notes in `changes` the distances at which still casters start or stop to draw by their
+    /// distance ranges, as of frame `number`. It reads every caster when the scene's structure
+    /// `changed` or `changes` holds none, and else the rows that the frame changed, as only a marked
+    /// row takes a new range without a new structure. Call it after the frame's [`Self::update`].
+    pub(crate) fn still_edges(
+        &self,
+        frame: &CasterFrame,
+        number: u32,
+        changed: bool,
+        changes: &mut StillChanges,
+    ) {
+        let (edges, every) = changes.edges(changed);
+        let still = |mover: &Mover| !mover.travels && mover.material == NO_MATERIAL;
+        if every {
+            let ranges = RowRanges::Rows(frame.scene.draw_ranges());
+            for (slot, _) in self.slots.iter().filter(|(_, mover)| still(mover)) {
+                edges.add(ranges.range(*slot as usize));
+            }
+        }
+        for (id, _) in self.batches.iter().filter(|(_, mover)| still(mover)) {
+            let Ok(batch) = frame.batches.get(*id) else {
+                continue;
+            };
+            let ranges = batch_ranges(frame.batches, batch);
+            match ranges {
+                RowRanges::One(range) if every => edges.add(range),
+                RowRanges::One(_) => {}
+                RowRanges::Rows(_) if every => {
+                    (0..batch.capacity() as usize).for_each(|row| edges.add(ranges.range(row)));
+                }
+                RowRanges::Rows(_) if batch.frame() == number => {
+                    let rows = batch.changed_ranges().iter();
+                    rows.flat_map(|rows| rows.start..rows.start + rows.count)
+                        .for_each(|row| edges.add(ranges.range(row as usize)));
+                }
+                RowRanges::Rows(_) => {}
+            }
+        }
+    }
+
     /// Finds the still casters that changed in frame `number`: the rows that `snapshot` uploads and
     /// that moved, came or went, those whose showing changed, and the rows of still batches. A
     /// caster that moves by itself, or whose material sways it, is no still caster, so its moves do
@@ -1213,14 +1253,14 @@ impl MovingCasters {
         }
         let (scene, parity) = (frame.scene, frame.parity);
         let worlds = [scene.world(parity), scene.world(parity ^ 1)];
-        let mut add = |worlds: [&WorldArrays; 2], cells: &[u32], s: usize| {
-            for world in worlds {
-                changes.add(place(scene, world, cells, s), world.radii()[s]);
-            }
-            // The cell table holds the row's cell of this frame alone, so a row that passed into
-            // another cell has no place in the frame before.
-            let [now, before] = worlds.map(|world| world.sphere(s));
-            if (0..3).any(|k| (now[k] - before[k]).abs() > 0.5 * CELL_SIZE) {
+        let mut add = |worlds: [&WorldArrays; 2], cells: &[u32], s: usize, crossed: bool| {
+            let [now, before] = worlds;
+            changes.add(place(scene, now, cells, s), now.radii()[s]);
+            // A row's cell is known for this frame alone, so a caster that passed into another cell
+            // has no place in the frame before, where its shadow may lie in any layer.
+            if !crossed {
+                changes.add(place(scene, before, cells, s), before.radii()[s]);
+            } else if before.radii()[s] != HIDDEN_RADIUS {
                 changes.add_everywhere();
             }
             changes.everywhere()
@@ -1229,7 +1269,12 @@ impl MovingCasters {
             let (slot, mover) = &self.slots[index as usize];
             if !mover.travels
                 && mover.material == NO_MATERIAL
-                && add(worlds, scene.cells(), *slot as usize)
+                && add(
+                    worlds,
+                    scene.cells(),
+                    *slot as usize,
+                    scene.changed_cell(*slot),
+                )
             {
                 return;
             }
@@ -1240,14 +1285,16 @@ impl MovingCasters {
             }
             for slot in range.start..range.start + range.count {
                 let s = slot as usize;
+                // A caster that moved by whole cells has the same row in both frames.
+                let crossed = scene.changed_cell(slot);
                 if scene.flags()[s] & flags::CAST_SHADOWS == 0
                     || scene.meshes()[s] == 0
-                    || !row_moved(worlds, s)
+                    || !(crossed || row_moved(worlds, s))
                 {
                     continue;
                 }
                 let moves = self.moves(scene, slot);
-                if !moves && add(worlds, scene.cells(), s) {
+                if !moves && add(worlds, scene.cells(), s, crossed) {
                     return;
                 }
             }
@@ -1644,8 +1691,8 @@ fn far_place(cell: CellCoords, center: [f32; 3]) -> [f64; 3] {
     std::array::from_fn(|k| f64::from(cell[k]) * f64::from(CELL_SIZE) + f64::from(center[k]))
 }
 
-/// True when row `s` differs between two frames' worlds: it moved, showed, hid or changed its
-/// bounds.
+/// True when row `s` differs between two frames' worlds: it moved in its cell, showed, hid or
+/// changed its bounds.
 fn row_moved(worlds: [&WorldArrays; 2], s: usize) -> bool {
     let [now, before] = worlds;
     now.sphere(s) != before.sphere(s) || now.matrix(s) != before.matrix(s)

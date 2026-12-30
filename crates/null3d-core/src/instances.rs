@@ -2650,6 +2650,7 @@ mod tests {
             batch.update(&jobs, 3, &mut cells);
             assert_eq!(batch.cell_changes().count, 0);
             assert_eq!(batch.cells_left(), Some(&[][..]));
+            assert!((0..9).all(|row| !batch.changed_cell(row)));
 
             // With every row out there, the batch has a common cell again.
             for row in 0..9 {
@@ -2657,6 +2658,7 @@ mod tests {
             }
             batch.mark_dirty(0, 9).unwrap();
             batch.update(&jobs, 4, &mut cells);
+            assert!((0..9).all(|row| batch.changed_cell(row) == (row != 2 && row != 8)));
             assert_eq!(batch.common_cell(), Some(far));
             assert_eq!(cells.count(far), 9);
             assert_eq!(x_of(&batch, 0, 0), -351.5);

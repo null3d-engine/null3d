@@ -235,6 +235,16 @@ the look matters.
   fade range follow the camera. So a layer also goes stale once the camera has travelled a
   twenty-fifth of the cascade's reach. That is half of the band over which such a caster fades. It
   goes stale after about 64 frames too.
+- A caster with a shorter range fades over a shorter band. So the reach is then the shortest range
+  that ends, or starts, within the cascade's slice or past it. A caster whose range ends before the
+  slice counts for the slices nearer by, where its shadow meets the ground. Only the far end of a
+  long shadow can come late there. A scene whose casters all have long ranges pays nothing.
+- A row that moves by whole cells of 1,024 meters stays the same relative to its cell. The core
+  keeps one bit for each object and row whose cell the last update changed. Such a caster makes
+  every layer stale, because the cell that it left is not known.
+- Each level of a mesh casts from the same map. When one level takes new vertices, or names a
+  material that sways, every level draws with the casters that move. With its levels in two maps, a
+  caster would lose its shadow where it changes from one level to another.
 - A camera that stops away from where a layer drew makes it draw once more, since no later frame would
   put such a caster right. A view at rest ages no layer.
 - A layer whose box is wider than a new one would be goes stale, as after a zoom or a shorter shadow

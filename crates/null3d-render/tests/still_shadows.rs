@@ -592,6 +592,12 @@ fn turning_the_setting_on_or_off_draws_every_cascade_in_that_frame() {
 
 /// A material that cuts and moves its casters in WGSL of its own and holds them still, by table id.
 fn still_custom(world: &mut World, row_values: bool) -> u32 {
+    let features = feature::ALPHA_MASK | feature::CASTER_COVERAGE | feature::STILL_CASTER;
+    custom(world, row_values, features)
+}
+
+/// A material with a caster in WGSL of its own and the features `features`, by table id.
+fn custom(world: &mut World, row_values: bool, features: u32) -> u32 {
     let shading = Shading::Custom(CustomShading {
         template: template::CUSTOM_FIRST,
         attributes: 0,
@@ -603,7 +609,6 @@ fn still_custom(world: &mut World, row_values: bool) -> u32 {
         object_ids: false,
         shapes_depth: false,
     });
-    let features = feature::ALPHA_MASK | feature::CASTER_COVERAGE | feature::STILL_CASTER;
     let materials = world.renderer.settings_mut().materials_mut();
     materials.create(shading, features, [1.0; 4]).unwrap()
 }
@@ -677,44 +682,292 @@ fn a_row_of_a_still_batch_draws_the_still_casters_again_by_its_range_color_and_v
     );
 }
 
+/// Places a kilometer or more away: by whole cells, where a caster's row stays the same relative to
+/// its cell, and across the edge of a cell by a small step.
+const FAR_PLACES: [[f32; 3]; 5] = [
+    [0.0, -1000.0, 0.0],
+    [0.0, -1024.0, 0.0],
+    [1024.0, 0.0, 0.0],
+    [1324.0, 0.0, 0.0],
+    [-10_240.0, 0.0, 2048.0],
+];
+
 #[test]
-fn an_object_with_its_own_bounds_moves_with_new_vertices_of_the_mesh_that_its_levels_share() {
+fn a_still_caster_that_leaves_its_cell_takes_its_shadow_along() {
+    let (mut world, mut mock, mut watch) = settled();
+    let lit_box = world.objects[0];
+    for far in FAR_PLACES {
+        for at in [far, [0.0; 3]] {
+            world.scene.set_position(lit_box, at).unwrap();
+            let steps = watch.step(&mut world, &mut mock, false);
+            assert_eq!(redrawn(&steps), [0, 1, 2], "{far:?} to {at:?}");
+            settle(&mut world, &mut mock, &mut watch);
+        }
+    }
+    // The edge between two cells lies 512 m out, where the camera follows the box.
+    world
+        .scene
+        .set_position(lit_box, [511.9, 0.0, 0.0])
+        .unwrap();
+    world.aim([512.0, 2.0, 20.0], 0.0, 0.0);
+    watch.step(&mut world, &mut mock, false);
+    settle(&mut world, &mut mock, &mut watch);
+    for x in [512.1, 511.9] {
+        world.scene.set_position(lit_box, [x, 0.0, 0.0]).unwrap();
+        let steps = watch.step(&mut world, &mut mock, false);
+        assert_eq!(redrawn(&steps), [0, 1, 2], "{x}");
+        settle(&mut world, &mut mock, &mut watch);
+    }
+}
+
+#[test]
+fn a_hidden_caster_that_changes_cells_draws_no_layer_again() {
+    let (mut world, mut mock, mut watch) = settled();
+    let lit_box = world.objects[0];
+    let hide = [Command::set_visible(lit_box, false)];
+    world.scene.apply_commands(&hide, world.frame).unwrap();
+    watch.step(&mut world, &mut mock, false);
+    settle(&mut world, &mut mock, &mut watch);
+    for far in FAR_PLACES {
+        world.scene.set_position(lit_box, far).unwrap();
+        assert_eq!(watch.step(&mut world, &mut mock, false), kept(1), "{far:?}");
+    }
+}
+
+#[test]
+fn a_caster_that_leaves_its_cell_as_it_hides_or_shows_takes_its_shadow_along() {
+    let (mut world, mut mock, mut watch) = settled();
+    let lit_box = world.objects[0];
+    let mut go = |to: [f32; 3], shown: bool| {
+        world.scene.set_position(lit_box, to).unwrap();
+        let show = [Command::set_visible(lit_box, shown)];
+        world.scene.apply_commands(&show, world.frame).unwrap();
+        let steps = watch.step(&mut world, &mut mock, false);
+        settle(&mut world, &mut mock, &mut watch);
+        redrawn(&steps)
+    };
+    for far in FAR_PLACES {
+        assert_eq!(go(far, false), [0, 1, 2], "it hides on its way to {far:?}");
+        assert_eq!(go([0.0; 3], true), [0, 1, 2], "it shows back from {far:?}");
+        assert_eq!(go([0.0; 3], false), [0, 1, 2]);
+        let none: [u32; 0] = [];
+        assert_eq!(go(far, true), none, "it shows out at {far:?}");
+        assert_eq!(go([0.0; 3], true), [0, 1, 2]);
+    }
+}
+
+/// The frames of a flight toward the light after `change`, where every box holds the view, up to the
+/// one in which the last cascade draws its still casters again. The flight starts from where the
+/// layers drew. `rebuilt` tells that the change made a new structure.
+fn flight(
+    world: &mut World,
+    mock: &mut MockBackend,
+    watch: &mut Watch,
+    change: &dyn Fn(&mut World),
+    rebuilt: bool,
+) -> i32 {
+    let from = [0.0, 2.0, 20.0];
+    world.aim(from, 0.0, 0.0);
+    watch.step(world, mock, false);
+    settle(world, mock, watch);
+    change(world);
+    for frame in 0..60 {
+        let way = frame as f32 * 0.05;
+        world.aim(
+            [from[0] + way, from[1] + 2.0 * way, from[2] + way],
+            0.0,
+            0.0,
+        );
+        let steps = watch.step(world, mock, rebuilt && frame == 0);
+        if frame > 0 && redrawn(&steps).contains(&2) {
+            return frame;
+        }
+    }
+    panic!("the last layer never drew again");
+}
+
+/// The frames that [`flight`] takes where the last cascade, or a caster's shorter range, ends
+/// `reach` meters out: until the camera went a twenty-fifth of that.
+fn after(reach: f32) -> i32 {
+    let step = 0.05 * 6.0_f32.sqrt();
+    (reach / 25.0 / step) as i32 + 1
+}
+
+/// Turns the kept maps, or what they need, on or off.
+type Turn<'a> = &'a dyn Fn(&mut World, bool);
+
+#[test]
+fn a_range_that_changes_while_nothing_is_kept_counts_once_the_layers_are_back() {
+    let keep = |world: &mut World, on: bool| {
+        world
+            .renderer
+            .settings_mut()
+            .set_shadow_quality(quality(on));
+    };
+    let shine = |world: &mut World, on: bool| {
+        let sun = on.then_some(SUN);
+        world.renderer.settings_mut().set_sun_shadow(sun);
+    };
+    let ways: [(&str, Turn); 2] = [("the setting", &keep), ("the sun", &shine)];
+    for (name, turn) in ways {
+        let (mut world, mut mock, mut watch) = settled();
+        let lit_box = world.objects[0];
+        // The last cascade ends 60 m out.
+        for (range, reach) in [(f32::INFINITY, 60.0), (40.0, 40.0), (f32::INFINITY, 60.0)] {
+            turn(&mut world, false);
+            watch.step(&mut world, &mut mock, false);
+            let range = [Command::set_draw_range(lit_box, 0.0, range)];
+            world.scene.apply_commands(&range, world.frame).unwrap();
+            watch.step(&mut world, &mut mock, true);
+            turn(&mut world, true);
+            watch.step(&mut world, &mut mock, false);
+            let frames = flight(&mut world, &mut mock, &mut watch, &|_| {}, false);
+            assert_eq!(frames, after(reach), "{name} went off, reach {reach}");
+        }
+    }
+}
+
+#[test]
+fn a_short_range_of_a_still_caster_draws_the_far_layers_after_a_shorter_way() {
     let mut world = shadowed(World::new(), true);
     let lit_box = world.objects[0];
-    let base = world.scene.meshes()[lit_box.slot() as usize];
-    let settings = world.renderer.settings_mut();
-    let coarse = settings.meshes_mut().add(&base_box()).unwrap() + 1;
-    settings
-        .set_mesh_levels(base, &[coarse], &[0.5], &[Switch::Error], &[0], 0)
-        .unwrap();
-    let own = [Command::set_flags(
-        lit_box,
-        flags::CUSTOM_BOUNDS,
-        flags::CUSTOM_BOUNDS,
-    )];
-    world.scene.apply_commands(&own, world.frame).unwrap();
+    let slot = lit_box.slot() as usize;
+    let (mesh, material) = (world.scene.meshes()[slot], world.scene.materials()[slot]);
+    let batch = world.batches.create(8, false, false, mesh, material, 0.9);
+    let batch = batch.unwrap();
+    let rows = world.batches.get_mut(batch).unwrap();
+    rows.set_active_count(8).unwrap();
+    rows.set_shadows(flags::CAST_SHADOWS);
     let (mut mock, mut watch) = (MockBackend::default(), Watch::default());
-    let still = |steps: &[Step]| {
-        let draws = |step: &Step| match step {
-            Step::Still { cascade: 2, draws } => *draws,
-            _ => 0,
-        };
-        steps.iter().map(draws).sum::<usize>()
-    };
-    assert_eq!(still(&watch.step(&mut world, &mut mock, true)), 2);
-    let meshes = world.renderer.settings_mut().meshes_mut();
-    let position = [0u8; 12];
-    meshes
-        .update_vertices(base - 1, 0, 3, 0, 1, &position)
-        .unwrap();
     watch.step(&mut world, &mut mock, true);
-    // Every layer draws again after the setting was off, now without the object's levels.
-    for keep_still in [false, true] {
-        let settings = world.renderer.settings_mut();
-        settings.set_shadow_quality(quality(keep_still));
+    let mut frames = |world: &mut World, change: &dyn Fn(&mut World), rebuilt: bool| {
+        flight(world, &mut mock, &mut watch, change, rebuilt)
+    };
+    assert_eq!(frames(&mut world, &|_| {}, false), after(60.0));
+    let object = |world: &mut World, end: f32| {
+        let range = [Command::set_draw_range(lit_box, 0.0, end)];
+        world.scene.apply_commands(&range, world.frame).unwrap();
+    };
+    assert_eq!(frames(&mut world, &|w| object(w, 40.0), true), after(40.0));
+    let whole = f32::INFINITY;
+    assert_eq!(frames(&mut world, &|w| object(w, whole), true), after(60.0));
+    let every = |world: &mut World, end: f32| {
+        let rows = world.batches.get_mut(batch).unwrap();
+        rows.set_draw_range(0.0, end);
+    };
+    assert_eq!(frames(&mut world, &|w| every(w, 40.0), true), after(40.0));
+    // A row that the page marks takes a range of its own without a new structure.
+    let ranges = |world: &mut World| {
+        every(world, whole);
+        let rows = world.batches.get_mut(batch).unwrap();
+        rows.try_row_ranges_mut().unwrap();
+    };
+    assert_eq!(frames(&mut world, &ranges, true), after(60.0));
+    let row = |world: &mut World| {
+        let rows = world.batches.get_mut(batch).unwrap();
+        rows.try_row_ranges_mut().unwrap()[3 * 2 + 1] = 40.0;
+        rows.mark_dirty(3, 1).unwrap();
+    };
+    assert_eq!(frames(&mut world, &row, false), after(40.0));
+}
+
+#[test]
+fn a_row_of_a_still_batch_that_leaves_its_cell_takes_its_shadow_along() {
+    let mut world = shadowed(World::new(), true);
+    let slot = world.objects[0].slot() as usize;
+    let (mesh, material) = (world.scene.meshes()[slot], world.scene.materials()[slot]);
+    let batch = world.batches.create(8, false, false, mesh, material, 0.9);
+    let batch = batch.unwrap();
+    let rows = world.batches.get_mut(batch).unwrap();
+    rows.set_active_count(8).unwrap();
+    rows.set_shadows(flags::CAST_SHADOWS);
+    let (mut mock, mut watch) = (MockBackend::default(), Watch::default());
+    watch.step(&mut world, &mut mock, true);
+    settle(&mut world, &mut mock, &mut watch);
+    let mut place = |at: [f32; 3]| {
+        let rows = world.batches.get_mut(batch).unwrap();
+        rows.positions_mut()[3 * 3..][..3].copy_from_slice(&at);
+        rows.mark_dirty(3, 1).unwrap();
         let steps = watch.step(&mut world, &mut mock, false);
-        assert_eq!(redrawn(&steps).len(), if keep_still { 3 } else { 0 });
-        assert_eq!(still(&steps), 0, "{steps:?}");
+        assert_eq!(redrawn(&steps), [0, 1, 2], "{at:?}");
+        settle(&mut world, &mut mock, &mut watch);
+    };
+    for far in FAR_PLACES {
+        place(far);
+        place([0.0; 3]);
+    }
+}
+
+/// What gives a mesh or one of its levels a shadow that changes while its object stands still.
+#[derive(Clone, Copy, Debug)]
+enum Moves {
+    BaseVertices,
+    LevelVertices,
+    BaseMaterial,
+    LevelMaterial,
+}
+
+#[test]
+fn an_object_moves_with_all_its_levels_when_one_of_them_changes_its_shadow() {
+    use Moves::{BaseMaterial, BaseVertices, LevelMaterial, LevelVertices};
+    for moves in [BaseVertices, LevelVertices, BaseMaterial, LevelMaterial] {
+        // An object with bounds of its own draws from buckets of its own.
+        for own_bounds in [false, true] {
+            let mut world = shadowed(World::new(), true);
+            let lit_box = world.objects[0];
+            let base = world.scene.meshes()[lit_box.slot() as usize];
+            let settings = world.renderer.settings_mut();
+            let coarse = settings.meshes_mut().add(&base_box()).unwrap() + 1;
+            let levels = |world: &mut World, material: u32| {
+                let settings = world.renderer.settings_mut();
+                settings
+                    .set_mesh_levels(base, &[coarse], &[0.5], &[Switch::Error], &[material], 0)
+                    .unwrap();
+            };
+            levels(&mut world, 0);
+            let bounds = if own_bounds { flags::CUSTOM_BOUNDS } else { 0 };
+            let own = [Command::set_flags(lit_box, flags::CUSTOM_BOUNDS, bounds)];
+            world.scene.apply_commands(&own, world.frame).unwrap();
+            let (mut mock, mut watch) = (MockBackend::default(), Watch::default());
+            let still = |steps: &[Step]| {
+                let draws = |step: &Step| match step {
+                    Step::Still { cascade: 2, draws } => *draws,
+                    _ => 0,
+                };
+                steps.iter().map(draws).sum::<usize>()
+            };
+            assert_eq!(still(&watch.step(&mut world, &mut mock, true)), 2);
+            let own = world.scene.materials()[lit_box.slot() as usize];
+            let write = |world: &mut World, mesh: u32| {
+                let meshes = world.renderer.settings_mut().meshes_mut();
+                meshes
+                    .update_vertices(mesh - 1, 0, 3, 0, 1, &[0; 12])
+                    .unwrap();
+            };
+            match moves {
+                BaseVertices => write(&mut world, base),
+                LevelVertices => write(&mut world, coarse),
+                BaseMaterial => {
+                    let sways = custom(&mut world, false, feature::MOVING_VERTICES) + 1;
+                    levels(&mut world, own);
+                    let paint = [Command::set_material(lit_box, sways)];
+                    world.scene.apply_commands(&paint, world.frame).unwrap();
+                }
+                LevelMaterial => {
+                    let sways = custom(&mut world, false, feature::MOVING_VERTICES) + 1;
+                    levels(&mut world, sways);
+                }
+            }
+            watch.step(&mut world, &mut mock, true);
+            // Every layer draws again after the setting was off, now without the object's levels.
+            for keep_still in [false, true] {
+                let settings = world.renderer.settings_mut();
+                settings.set_shadow_quality(quality(keep_still));
+                let steps = watch.step(&mut world, &mut mock, false);
+                assert_eq!(redrawn(&steps).len(), if keep_still { 3 } else { 0 });
+                assert_eq!(still(&steps), 0, "{moves:?} {own_bounds}: {steps:?}");
+            }
+        }
     }
 }
 
@@ -863,7 +1116,7 @@ fn draws_with_a_level(of: impl Fn(&mut MaterialTable) -> u32) -> (usize, usize) 
 }
 
 #[test]
-fn a_far_level_that_sways_draws_among_the_moving_casters() {
+fn a_far_level_that_sways_draws_every_level_among_the_moving_casters() {
     let lit = |features| {
         move |materials: &mut MaterialTable| {
             let shading = Shading::Custom(CustomShading {
@@ -882,7 +1135,9 @@ fn a_far_level_that_sways_draws_among_the_moving_casters() {
     };
     let still = draws_with_a_level(lit(feature::MOVING_VERTICES | feature::STILL_CASTER));
     let sways = draws_with_a_level(lit(feature::MOVING_VERTICES));
-    assert_eq!(sways, (still.0 - 1, still.1 + 1));
+    // The mesh's two levels leave the still map together, or the box would lose its shadow where it
+    // changes from one to the other.
+    assert_eq!(sways, (still.0 - 2, still.1 + 2));
 }
 
 /// The cascades that draw in each of eight frames, with the bucket draws of each, where the memory
