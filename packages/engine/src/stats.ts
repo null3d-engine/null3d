@@ -21,6 +21,7 @@ export {
 export {
 	type StatsFigures,
 	type StatsGpuStep,
+	type StatsLimit,
 	type StatsMainThread,
 	type StatsMemory,
 	type StatsMemoryArea,

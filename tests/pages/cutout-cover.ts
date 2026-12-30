@@ -26,6 +26,7 @@ run('cutout-cover', async () => {
 		canvas,
 		sketch: `/tests/pages/sketches/cutout-cover-sketch.ts?a2c=${a2c}`,
 		preset: 'high',
+		antialias: 'msaa',
 		stats: false,
 		maxPixelRatio: 1,
 	});

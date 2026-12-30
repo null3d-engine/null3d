@@ -3,14 +3,16 @@
 // leaf takes the light of the probes around it. The leaves that a sketch lays lie where it wants them,
 // on both of their sides, and only a loose one leaves its place in a gust.
 import { expect, type Page, test } from '@playwright/test';
+import { REFERENCE_ANTIALIAS_SWITCH } from '../../bench/lib/parity.ts';
 import { type Image, imageOf } from '../lib/frame-pixels.ts';
 import { srgbToLinear } from '../lib/splat-cloud.ts';
 
 const SKETCH = './sketches/leaf-look-sketch.ts';
+/** MSAA keeps each thin leaf's own color, which the tests count. FXAA would mix it with the sky's. */
 const image = (page: Page, gpu: string, view: string, hold = 1) =>
 	imageOf(
 		page,
-		`scene.html?gpu=${gpu}&preset=high&hold=${hold}&sketch=${encodeURIComponent(`${SKETCH}?view=${view}`)}`,
+		`scene.html?gpu=${gpu}&preset=high&${REFERENCE_ANTIALIAS_SWITCH}&hold=${hold}&sketch=${encodeURIComponent(`${SKETCH}?view=${view}`)}`,
 	);
 
 type Color = [red: number, green: number, blue: number];
@@ -66,7 +68,9 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 		expect(face, found).toBeGreaterThan(0.2);
 		// Leaves that take the place of others that are gone look the same.
 		expect((await image(page, gpu, 'laid&again=1')).rgb).toEqual(still.rgb);
-		// They tremble in the gust, but none of them leaves its place.
+		// The gust carries loose leaves away, and leaves that are not loose stay in place.
+		const [loose] = leavesOf(await image(page, gpu, 'laid&gust=40&loose=1', 2));
+		expect(loose.length / left.length).toBeLessThan(0.9);
 		const [blown, gone] = leavesOf(await image(page, gpu, 'laid&gust=40', 2));
 		expect(gone.length).toBe(0);
 		expect(Math.abs(blown.length / left.length - 1)).toBeLessThan(0.05);

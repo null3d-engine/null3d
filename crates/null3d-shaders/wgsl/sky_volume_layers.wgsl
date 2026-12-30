@@ -29,6 +29,7 @@
 #import null3d::cloud_volume::{cloud_noise_at, cloud_lost_variance, cloud_values}
 #import null3d::cloud_volume::{cloud_accumulate, cloud_ray, cloud_stored}
 #import null3d::cloud_volume::{cloud_kept, cloud_marches, cloud_nears_light}
+#import null3d::cloud_volume::{cloud_march_corner, cloud_pixel_direction}
 #ifdef SHADOW_MAP
 #import null3d::atmosphere::{cloud_cover}
 #import null3d::cloud_volume::{CloudField, cloud_depth_along}
@@ -217,26 +218,27 @@ fn sphere_hits(origin: vec3f, d: vec3f, radius: f32) -> vec2f {
     return vec2f(-b - root, -b + root);
 }
 
-/// How far the tower of layer `i` raises its top above the body at `across`, a place across the
-/// ground relative to the camera in kilometres, at height `h`: in `x` the tower's height there in
-/// kilometres, 0 outside it, in `y` how far inside its footprint the place stands, from 0 at its
-/// edge to 1 at its middle, and in `z` the life's phase, which the lobes pulse on.
-fn tower_at(i: u32, across: vec2f, h: f32) -> vec3f {
-    let towers = values.cloud_layers[i].shape.w;
-    if towers <= 0.0 {
-        return vec3f(0.0);
-    }
+/// The tower of one cell: its random numbers, its place in the cell, its radius in cells and its height
+/// over the body in kilometres, 0 for a cell without one. `life` runs from 0 to 1 over its life.
+struct Tower {
+    hash: vec3u,
+    more: vec3u,
+    birth: vec3u,
+    center: vec2f,
+    radius: f32,
+    tall: f32,
+    life: f32,
+}
+
+/// The tower of layer `i` in the cell of the whole number `whole`, counted from the camera's cell.
+fn tower_in(i: u32, whole: vec2f) -> Tower {
     let heights = values.cloud_layers[i].heights;
-    let cells = values.cloud_layers[i].cells;
-    let place = across * values.cloud_layers[i].shape.z + cells.zw;
-    let whole = floor(place);
-    let inside = place - whole;
     // The renderer keeps the cells' numbers within a period that is a power of two.
-    let cell = vec2u(vec2i(cells.xy + whole) & vec2i(CELL_PERIOD - 1));
+    let cell = vec2u(vec2i(values.cloud_layers[i].cells.xy + whole) & vec2i(CELL_PERIOD - 1));
     let seed = u32(values.layered.w) * 4u + i;
     let hash = pcg3d(vec3u(cell, seed));
-    if to_unit(hash.x) >= towers {
-        return vec3f(0.0);
+    if to_unit(hash.x) >= values.cloud_layers[i].shape.w {
+        return Tower(hash, hash, hash, vec2f(0.5), 0.0, 0.0, 0.0);
     }
     let more = pcg3d(hash);
     let anvil = values.cloud_layers[i].profile.w;
@@ -277,14 +279,48 @@ fn tower_at(i: u32, across: vec2f, h: f32) -> vec3f {
         grown *
         pull *
         (0.55 + 0.45 * mix(0.5, to_unit(birth.x ^ birth.y), variety));
+    return Tower(hash, more, birth, center, radius, tall, life);
+}
+
+/// How far from its middle a tower holds cloud, as a multiple of its radius and its spread. A crown
+/// stands up to 0.354 of the radius off the middle and is up to 0.7 wide.
+const TOWER_REACH: f32 = 1.06;
+
+/// How many times its radius an anvil spreads a tower at the most, for each unit of the anvil.
+const ANVIL_SPREAD: f32 = 1.5;
+
+/// How far the tower of layer `i` raises its top above the body at `across`, a place across the
+/// ground relative to the camera in kilometres, at height `h`: in `x` the tower's height there in
+/// kilometres, 0 outside it, in `y` how far inside its footprint the place stands, from 0 at its
+/// edge to 1 at its middle, and in `z` the life's phase, which the lobes pulse on.
+fn tower_at(i: u32, across: vec2f, h: f32) -> vec3f {
+    if values.cloud_layers[i].shape.w <= 0.0 {
+        return vec3f(0.0);
+    }
+    let heights = values.cloud_layers[i].heights;
+    let place = across * values.cloud_layers[i].shape.z + values.cloud_layers[i].cells.zw;
+    let whole = floor(place);
+    let inside = place - whole;
+    let tower = tower_in(i, whole);
+    let tall = tower.tall;
     if tall <= 0.0 {
         return vec3f(0.0);
     }
+    let hash = tower.hash;
+    let more = tower.more;
+    let birth = tower.birth;
+    let center = tower.center;
+    let radius = tower.radius;
+    let life = tower.life;
+    let anvil = values.cloud_layers[i].profile.w;
     // An old storm tower's top spreads into an anvil with a flat top.
     let up = clamp((h - heights.y) / tall, 0.0, 1.0);
     let old = smoothstep(0.35, 0.7, life);
-    let spread = 1.0 + 1.5 * anvil * old * smoothstep(0.6, 0.9, up);
+    let spread = 1.0 + ANVIL_SPREAD * anvil * old * smoothstep(0.6, 0.9, up);
     let off = length(inside - center) / (radius * spread);
+    if off >= TOWER_REACH {
+        return vec3f(0.0);
+    }
     let dome = sqrt(max(1.0 - off * off, 0.0));
     // The trunk carries the mass, and three thermals swell its surface into crowns above it, so
     // the crowns grow out of one body instead of floating beside it.
@@ -326,6 +362,75 @@ fn tower_at(i: u32, across: vec2f, h: f32) -> vec3f {
     // and it stays continuous through the life's wrap.
     let born = smoothstep(0.0, 0.22, life) * (1.0 - smoothstep(0.72, 1.0, life));
     return vec3f(tall * top, strength * born, life + to_unit(hash.z));
+}
+
+/// A way along a ray that ends past every cloud, in kilometres.
+const NEVER: f32 = 1e9;
+
+/// How far, in kilometres and in tower cells, a way that holds no cloud ends short of the height or
+/// of the cell's side that bounds it, so that rounding never carries a point past them.
+const CLEAR_RISE: f32 = 0.002;
+const CLEAR_SIDE: f32 = 0.001;
+
+/// How far a ray runs to a height `rise` kilometres above its start, `r` kilometres from the planet's
+/// center, where `slope` is the cosine of its angle from straight up, or [`NEVER`].
+fn way_to_height(rise: f32, r: f32, slope: f32) -> f32 {
+    let way = reach_height(rise * (1.0 + 0.5 * rise / r), r, slope);
+    return select(NEVER, way, way >= 0.0);
+}
+
+/// The kilometres along the unit direction `d`, from `across` relative to the camera and height `h`,
+/// in which layer `i` surely holds no cloud: below its base, over its towers, and over its body
+/// between them. 0 where the point may hold some. `r` and `slope` are those of [`way_to_height`].
+fn clear_way(i: u32, across: vec2f, h: f32, d: vec3f, r: f32, slope: f32) -> f32 {
+    let heights = values.cloud_layers[i].heights;
+    if heights.y <= heights.x || heights.w <= 0.0 {
+        return NEVER;
+    }
+    let shape = values.cloud_layers[i].shape;
+    let base = heights.x - CLEAR_RISE;
+    let body = heights.y + CLEAR_RISE;
+    let top = select(body, heights.z + CLEAR_RISE, shape.w > 0.0);
+    if h < base {
+        return way_to_height(base - h, r, slope);
+    }
+    if h > top {
+        return way_to_height(top - h, r, slope);
+    }
+    if h <= body {
+        return 0.0;
+    }
+    // Over the body, only a tower holds cloud, and it stays in its cell.
+    let down = select(NEVER, way_to_height(body - h, r, slope), slope < 0.0);
+    let place = across * shape.z + values.cloud_layers[i].cells.zw;
+    let whole = floor(place);
+    let inside = place - whole;
+    let v = d.xz * shape.z;
+    let sides = select(vec2f(CLEAR_SIDE), vec2f(1.0 - CLEAR_SIDE), v > vec2f(0.0));
+    let steps = max(abs(v), vec2f(1e-9));
+    let ways = (sides - inside) * sign(v) / steps;
+    let out = min(
+        down,
+        min(select(NEVER, ways.x, abs(v.x) > 1e-9), select(NEVER, ways.y, abs(v.y) > 1e-9)),
+    );
+    let tower = tower_in(i, whole);
+    if tower.tall <= 0.0 || (slope >= 0.0 && h > body + tower.tall) {
+        return max(out, 0.0);
+    }
+    // The ray enters the circle that the tower stays in, passes it, or stands in it.
+    let reach = tower.radius * TOWER_REACH * (1.0 + ANVIL_SPREAD * values.cloud_layers[i].profile.w);
+    let off = inside - tower.center;
+    let apart = dot(off, off) - reach * reach;
+    if apart <= 0.0 {
+        return 0.0;
+    }
+    let along = dot(off, v);
+    let squared = dot(v, v);
+    let meets = along * along - squared * apart;
+    if along >= 0.0 || meets < 0.0 {
+        return max(out, 0.0);
+    }
+    return max(min(out, (-along - sqrt(meets)) / squared), 0.0);
 }
 
 /// The coverage field of layer `i` at `across`, from 0 to 1, read where its texels match
@@ -686,6 +791,20 @@ fn field_along(ray: CloudRay, t: f32) -> FieldSample {
     return at;
 }
 
+/// The distance along `ray`, from `t` kilometres on, up to which no layer holds a cloud.
+fn clear_until(ray: CloudRay, t: f32) -> f32 {
+    let p = ray.d * t;
+    let at = ray.camera + p;
+    let r = length(at);
+    let slope = dot(at, ray.d) / r;
+    let count = u32(values.layered.y);
+    var way = NEVER;
+    for (var i = 0u; i < count && way > 0.0; i++) {
+        way = min(way, clear_way(i, p.xz, r - values.air.ground.w, ray.d, r, slope));
+    }
+    return t + way;
+}
+
 /// The light that the cloud `at`, `t` kilometres along `ray`, scatters to the camera: the stronger
 /// of the sun and the moon through the cloud toward it, and the sky's.
 fn cloud_light(ray: CloudRay, lights: CloudLights, t: f32, at: FieldSample) -> vec3f {
@@ -821,10 +940,19 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
     var here = field_along(ray, t0);
     var entered = false;
     var edges = 0u;
+    var clear = near;
     for (var k = 1u; k <= count_steps && sum.transmittance >= opaque; k++) {
         let u = f32(k) / f32(count_steps);
         let t1 = near + span * mix(u, u * u, bend);
-        let next = field_along(ray, t1);
+        // Most of a sky's rays cross the air between the towers. There a step reads nothing: the field
+        // is 0 at its end, so the picture is the one that a march of every step draws.
+        if here.ramp <= 0.0 && t1 >= clear {
+            clear = clear_until(ray, t0);
+        }
+        var next = FieldSample(0.0, 0.0, 0.0, 0.0);
+        if t1 >= clear {
+            next = field_along(ray, t1);
+        }
         // Once per ray, where the view first enters a body, a coarse step can straddle the whole
         // soft edge. Place the edge by a secant and a few bisections, then walk it in short steps.
         // A low sun lights only the lowest metres of a base, so an edge placed roughly shows there
@@ -1022,11 +1150,27 @@ fn fs(in: CloudOut) -> @location(0) vec4f {
 #endif
 
 @vertex
-fn vs_accumulate(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f {
+fn vs_full(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f {
     return triangle(vertex);
 }
 
 #ifndef SHADOW_MAP
+/// The pixels that the camera's cloud step marches in the frame.
+@vertex
+fn vs_accumulate(
+    @builtin(vertex_index) vertex: u32,
+    @builtin(instance_index) instance: u32,
+) -> @builtin(position) vec4f {
+    return cloud_march_corner(vertex, instance, frame.camera_position, values.sun.xyz, values.moon.xyz);
+}
+
+/// The first draw of the camera's cloud step in a round of turns: the history at every pixel, moved
+/// to where the clouds stand now. The march then draws over the pixels of its turn.
+@fragment
+fn fs_kept(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    return cloud_kept(cloud_pixel_direction(position.xy, frame.camera_position), position.xy);
+}
+
 /// The camera's cloud step: this frame's march at the pixel, blended into the history. Clouds that
 /// come near a light march in every frame. The reference march reads the field's full detail.
 @fragment
@@ -1034,7 +1178,7 @@ fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let ray = cloud_ray(position.xy, frame.camera_position);
     let pixel = pixel_width(ray.center);
     let nears = cloud_nears_light(ray.center, values.sun.xyz, values.moon.xyz);
-    let turn = cloud_marches(vec2u(position.xy));
+    let turn = cloud_marches(ray.center, position.xy);
     if !turn && !nears {
         return cloud_kept(ray.center, position.xy);
     }

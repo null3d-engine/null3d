@@ -3,8 +3,8 @@
 // grid with a still camera (tests/pages/fog-live.ts), and compatibility mode and WebGL2 must draw
 // WebGPU's image. WebGL2 counts rows from the bottom and reads the last frame's grid with code of
 // its own, so a wrong read there shows as a different image. The fog draws on the HDR path alone.
-// Compatibility mode with MSAA starts on the 8-bit path and moves to HDR color for the fog, for the
-// engine's life, so it must draw the fog. A WebGL2 device whose float targets fail keeps the plain
+// Compatibility mode starts on the 8-bit path where the page asks for MSAA, and moves to HDR color
+// for the fog, for the engine's life, so it must draw the fog. A WebGL2 device whose float targets fail keeps the plain
 // fog, and the test skips that comparison with its reason.
 import { expect, type Page, test } from '@playwright/test';
 import { ALONE } from '../lib/alone.ts';
@@ -48,7 +48,8 @@ const LOAD_TIMEOUT_MS = 180_000;
 const NO_FOG_SHARE = 0.01;
 
 async function load(page: Page, gpu: string, fog: 'on' | 'off' = 'on') {
-	await page.goto(`fog-live.html?gpu=${gpu}&fog=${fog}`);
+	// MSAA keeps compatibility mode's start on the 8-bit path, whose move to HDR color this covers.
+	await page.goto(`fog-live.html?gpu=${gpu}&fog=${fog}&aa=msaa`);
 	const result = await pageResult<FogLiveResult>(page, LOAD_TIMEOUT_MS);
 	expect(result.error).toBeUndefined();
 	expect(result.failures).toEqual([]);

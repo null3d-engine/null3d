@@ -32,7 +32,7 @@ import {
 	runComparison,
 } from './gpu-check';
 import type { Build, ComparisonRecord } from './lib/compare';
-import { GPU_CHECK_PAGE } from './lib/gpu-check';
+import { GPU_CHECK_PAGE, gpuCheckSwitches } from './lib/gpu-check';
 import { type PassRun, passChanges, passTable, splitRefusal } from './lib/gpu-passes';
 import { benchPagesFresh, comparePagesDir } from './lib/serve';
 
@@ -190,7 +190,7 @@ function measure(options: GpuPassesOptions): void {
 		'--seconds',
 		String(options.seconds),
 		'--switches',
-		`preset=${SPLIT_PRESET}`,
+		gpuCheckSwitches(SPLIT_PRESET),
 	]);
 	const record = JSON.parse(readFileSync(join(folder, 'runs.json'), 'utf8')) as ComparisonRecord;
 	const report = splitReport(record, options.runs);

@@ -208,7 +208,7 @@ describe('the soak plan', () => {
 	it('loses the GPU in every thread mode first, then soaks S4 on each path from the production build', () => {
 		expect(items).toHaveLength(2 * ENGINE_MODES.length + 2);
 		expect(items[0]?.path).toBe(
-			'/tests/pages/scene.html?gpu=webgpu&preset=medium&lose-gpu&tier=off',
+			'/tests/pages/scene.html?gpu=webgpu&preset=medium&aa=msaa&lose-gpu&tier=off',
 		);
 		const soaks = items.slice(-2);
 		expect(soaks.map((item) => item.id)).toEqual(['soak-s4-webgpu', 'soak-s4-webgl2']);
@@ -315,8 +315,10 @@ describe('the showcase plan', () => {
 		]);
 		expect(items.slice(0, 6)).toEqual(sustained);
 		expect(sustained[0]?.path).toMatch(
-			/^\/__null3d\/load\/warm\/.*\/bench\/pages\/null3d\/s4\.html\?gpu=webgpu&seconds=300$/,
+			/^\/__null3d\/load\/warm\/.*\/bench\/pages\/null3d\/s4\.html\?gpu=webgpu&seconds=300&antialias=preset$/,
 		);
+		// Every run judges the device's own preset, so each draws that preset's mode.
+		for (const { path } of sustained) expect(path).toEndWith('&antialias=preset');
 		expect(sustained[0]?.restSeconds).toBeUndefined();
 		expect(sustained[0]?.timeoutSeconds).toBe(2 * 300 + 60);
 		for (const item of sustained.slice(1)) {

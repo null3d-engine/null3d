@@ -318,7 +318,11 @@ export function createImpostors(ctx: ImpostorContext, options: ImpostorOptions):
 	const relief = readsTexturesInVertex && (options.depth ?? 0) > 0 && options.alphaMode !== 'blend';
 	const flat = ctx.geometry.fromArrays(sheet(2));
 	const near = relief ? ctx.geometry.fromArrays(sheet(RELIEF_CORNERS)) : flat;
-	if (relief) near.setLevels([{ mesh: flat, error: 1 / FLAT_BELOW_PIXELS }], { fade: false });
+	// Every sheet lies square to the sun, so its shadow maps draw the one of fewest triangles.
+	if (relief)
+		near.setLevels([{ mesh: flat, error: 1 / FLAT_BELOW_PIXELS, flatToSun: true }], {
+			fade: false,
+		});
 	const batch = ctx.scene.createInstances(near, count, {
 		material,
 		values: true,

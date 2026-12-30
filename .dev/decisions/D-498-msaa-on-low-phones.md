@@ -1,6 +1,6 @@
 # D-498: Low draws with MSAA on phones that keep the samples in tile memory
 
-Status: decided and built. Open: older and weaker phones, tablets, and MSAA's cost on a phone's WebGL2, which no phone tested could time.
+Status: replaced by [D-556](D-556-fxaa-below-ultra.md), which draws Low, Medium and High with FXAA on every device. The engine's choice of MSAA at Low, and the switch to FXAA in the middle of a run, are gone. One part stays built: the copy of the scene's depth follows the blended objects drawn that read it. The measurements below still hold.
 
 Summary: A phone or tablet with full WebGPU and transient attachments takes MSAA at Low, where other devices take FXAA, while its frames keep the scene in one render pass. On a Galaxy S25, a Pixel 9 and a Pixel 10, MSAA changed a frame's GPU time by -0.3 to +0.6 ms in the phone town. In a scene that is all edges, it added 0.7 to 1.8 ms. It keeps thin lines that FXAA breaks into dots. Once a frame copies its scene in the middle, Low takes FXAA for the rest of the run: on a Pixel 9, MSAA cost the Creek showcase 17 to 20 ms a frame.
 
@@ -96,8 +96,10 @@ Rejected:
 
 ## Consequences
 
-- `packages/engine/src/quality/chooser.ts` makes the choice in `antialiasChoice`, and `packages/engine/src/page/engine.ts` passes it with the page's settings, with `msaaUntilSceneCopy` when the engine chose it.
-- `packages/engine/src/sketch/runner.ts` moves Low to FXAA in `watchSceneCopy`, from the core's `sceneSamplesLeaveTiles` (`FrameGraph::scene_samples_leave_tiles` in `crates/null3d-render/src/frame_graph.rs`).
+[D-556](D-556-fxaa-below-ultra.md) removed the first two parts, which chose MSAA at Low and left it in the middle of a run. The other parts stay.
+
+- Removed: `packages/engine/src/quality/chooser.ts` made the choice in `antialiasChoice`, and `packages/engine/src/page/engine.ts` passed it with the page's settings, with `msaaUntilSceneCopy` when the engine chose it.
+- Removed: `packages/engine/src/sketch/runner.ts` moved Low to FXAA in `watchSceneCopy`, from the core's `sceneSamplesLeaveTiles` (`FrameGraph::scene_samples_leave_tiles` in `crates/null3d-render/src/frame_graph.rs`).
 - The builders turn the copy of the scene's depth on from the blended buckets that read it (`SortedLayout::reads_scene_depth` in `crates/null3d-render/src/sorted.rs`), in place of every live material that reads it. Every such live material still takes the bind groups, whose blank texel a draw before the copy binds.
 - `packages/cli/src/shader-record.js` lists the runs of a recording in `recordSwitches`, which the demos' own list uses too.
 - `tests/image/quality.spec.ts` starts a page as a phone and reads the mode that it draws with.

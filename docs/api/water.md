@@ -146,7 +146,7 @@ the bed at a point, and the current there.
 | `mesh` | `{ step, across, cell, reach }` | 2, 16, 2 and 1.36 | The meters between two cross sections along a river, the sections across it, a lake's grid cell, and how far past a river's half width its mesh reaches as a factor |
 | `bed` | `'scene'` or `'shape'` | `'scene'` | Where the surface reads the depth of the bed: the copy of the scene's depth behind each pixel, or the depth that each shape describes |
 | `material` | The standard material values | None | The surface's material, such as its volume's tint. The surface works its own thickness and transmission out, so it takes no value for those |
-| `camera` | A `Camera` | None | The camera that the reflection follows. While it moves or turns, the reflection draws in every frame, so a moving view shows no mirror of an older one; a still camera keeps the cadence above. While the canvas shows this camera and all of the water lies outside its view, the reflection does not draw. Without one, the cadence holds whatever the view does |
+| `camera` | A `Camera` | None | The camera that the reflection follows. While it moves or turns, the reflection draws in every frame, so a moving view shows no mirror of an older one; a still camera keeps the cadence above. Without one, the cadence holds whatever the view does |
 | `wind` | A wind field's `texture`, `size`, `air` and `steadyAt` | None | The wind that lifts a long, low swell on the surface and shifts its crest. The surface works the air out once for each vertex. A field without `steadyAt` throws an error |
 | `windRipple` | A number from 0 | 0 | The slope that the wind raises in short crests of its own, at a feature of a few tenths of a meter. At 0 the surface's waves run with their clocks alone |
 | `rain` | A number from 0 to 1 | 0 | How hard rain falls on the surface. Each drop rings the surface where it lands. 0 draws no rings and costs nothing |
@@ -607,6 +607,12 @@ leaves that color out and absorbs nothing. The sky and what stands above the sea
 the tint of the material's `color`, so the dark default darkens them too. The color and the distance hold for the life of the sea: to change them, destroy it and
 make another.
 
+The mesh ends at `reach`, and its cells grow with distance. A longer reach makes the cells near the
+camera larger too, so a preset with few `segments` loses its fine waves. Give `horizon` instead: the
+last ring of cells alone then runs on to that distance, for no extra triangles. Use it where a high
+camera sees the sea end before the sky. A light's `'auto'` shadow distance grows with it, so give that
+light a fixed `distance`.
+
 ### The ocean object
 
 `createOcean` returns an object. Call `update()` once in each frame, after the camera moves. It moves the mesh about the camera, and follows it for the reflection's cadence, which draws in every frame while the view moves. [The API reference](reference/water.md#ocean) lists every member.
@@ -633,6 +639,7 @@ near the eye and spends its vertices far away.
   while `'scene'` turns water that hangs over an edge dark.
 - **The reflection.** The pass draws the scene a second time, with the rows in the package's [cadence.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/cadence.ts). It draws every other frame on Low and Medium, and every frame on High and Ultra, and every frame while the camera moves or turns. A moving view never shows a mirror of an older one, and the cadence returns when the view settles.
 - **The reflection's limits.** When frames take too long, the frame-budget governor, where it runs, doubles the wait, up to every 16th frame. While the lowest quality tier applies, a still camera draws the reflection every 16th frame whatever the preset and the governor give; leaving the tier gives the budget back.
+- **Water out of sight.** While no camera sees the water, its reflection does not draw. A camera that turns away hides the water, and so does a hill of the [terrain add-on](terrain.md). The first frame that shows the water again draws the reflection ([Reflections out of sight](render.md#reflections-out-of-sight)).
 - **Things over the water.** A bridge or a branch that hangs over the water can leave a little of its color on the water just behind it. In rough water, it can also leave faint streaks far behind it, up to the far shore. Things that stand in the water leave no color just behind them.
 - **The reflection's cost in the overlay.** The stats overlay shows the cadence as `reflectionEvery`, the pass's GPU time and its share of a frame as the water row's budget, and its memory. The pass costs no pipeline of its own, and its texture goes with `destroy`.
 - **Levels of detail.** The river, lake and ocean meshes take `levels: false`, because the waves

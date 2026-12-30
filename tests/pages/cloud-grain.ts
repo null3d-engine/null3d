@@ -62,7 +62,8 @@ run('cloud-grain', async () => {
 	if (scale) sketch.searchParams.set('scale', scale);
 	const rate = params.get('drift-rate');
 	if (rate) sketch.searchParams.set('drift-rate', rate);
-	const engine = await createEngine({ canvas, sketch, maxPixelRatio: 1 });
+	// FXAA would smooth some of the grain that the checks measure.
+	const engine = await createEngine({ canvas, sketch, maxPixelRatio: 1, antialias: 'msaa' });
 	await engine.firstFrame;
 	await engine.presetChecked;
 	const slots = engineSlots();

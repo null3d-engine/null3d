@@ -98,6 +98,7 @@
 //! browser replaces the GPU, a texture whose image or data is still there uploads again. A texture
 //! whose texels are gone keeps its layer and draws as without a map until it gets new texels.
 
+use null3d_core::bitset::Bitset;
 use null3d_core::error::CoreError;
 use null3d_core::frames::{FIRST_FRAME, frame_after, next_frame};
 use null3d_core::handle::{Handle, SlotAllocator};
@@ -383,12 +384,22 @@ struct TextureSlot {
 }
 
 impl TextureSlot {
+    /// True while the GPU holds the texels that the texture draws with: its own once they are up,
+    /// and also while a rectangle of new ones waits or is part of the way up, because a rectangle
+    /// leaves the rest of the texture as it was.
+    fn draws(&self) -> bool {
+        match self.state {
+            State::Uploaded { .. } => true,
+            State::Queued { source, .. } => self.on_gpu && matches!(source, Source::Region { .. }),
+            State::Empty => false,
+        }
+    }
+
     /// True until the texture's first map is up, for which its hidden texture waits. A texture that
     /// was up and lost its texels with the GPU has none to wait for: its hidden texture brings them.
     fn first_map_due(&self) -> bool {
         match self.state {
-            State::Uploaded { .. } => false,
-            State::Queued { .. } => true,
+            State::Uploaded { .. } | State::Queued { .. } => !self.draws(),
             State::Empty => self.uploaded_in == 0,
         }
     }
@@ -864,6 +875,12 @@ pub struct TextureStore {
     max_anisotropy: u32,
     /// True when a map became ready or stopped drawing since the last check.
     layers_changed: bool,
+    /// The slots of the textures whose texels changed since the last check, as
+    /// [`Self::new_texels`] says.
+    new_texels: Bitset,
+    /// True when the newest state of a pass moved to its target's other layers, so maps of the
+    /// target read another layer, while every other texture stays as it was.
+    pass_layers_changed: bool,
     stats: UploadStats,
     /// A white texture of one texel, which the empty slots of map sets bind, once a map set
     /// needs it.
@@ -902,6 +919,8 @@ impl TextureStore {
             apart: false,
             max_anisotropy: DEFAULT_MAX_ANISOTROPY,
             layers_changed: false,
+            new_texels: Bitset::default(),
+            pass_layers_changed: false,
             stats: UploadStats::default(),
             placeholder: Handle::NONE,
         }
@@ -1080,6 +1099,15 @@ impl TextureStore {
             .filter(|array| array.live > 0)
             .filter_map(|array| array.pass)
             .fold(0, |mask, (view, _)| mask | (1 << view))
+    }
+
+    /// The view whose target a texture shows, as a mask of view places, or 0 for a texture that
+    /// shows none.
+    pub fn pass_view(&self, texture: Handle) -> u32 {
+        self.slot(texture)
+            .ok()
+            .and_then(|slot| self.arrays[slot.array as usize].pass)
+            .map_or(0, |(view, _)| 1 << view)
     }
 
     /// The views whose targets a bind group of the store binds, as a mask of their places, by the
@@ -1659,14 +1687,15 @@ impl TextureStore {
         let on_gpu = slot.on_gpu;
         self.settle(&mut slot, key)?;
         let to = (slot.array, slot.layer);
+        // The texels come along with a copy, so the texture draws them at its new place.
+        slot.on_gpu = on_gpu && old.draws();
         if slot.moving {
             // The copy under way goes straight to the new place, and the place between is free.
             for step in self.moves.iter_mut().filter(|step| step.texture == texture) {
                 step.to = to;
             }
             self.arrays[from.0 as usize].mark(from.1, false);
-        } else if let State::Uploaded { .. } = slot.state {
-            slot.on_gpu = on_gpu;
+        } else if old.draws() {
             slot.moving = true;
             self.arrays[from.0 as usize].leaving += key.depth;
             self.moves.push(Move {
@@ -1710,6 +1739,7 @@ impl TextureStore {
                 }
                 if relayer {
                     self.layers_changed = true;
+                    self.new_texels.insert(texture.slot());
                 }
                 self.enqueue(texture);
             }
@@ -2053,14 +2083,15 @@ impl TextureStore {
         }
     }
 
-    /// The layer that a material samples a texture from, once its texels are on the GPU. A map of
-    /// a pass's target takes the first layer of the state that the pass wrote last.
+    /// The layer that a material samples a texture from, once its texels are on the GPU. A texture
+    /// keeps its layer while a rectangle of it uploads, over however many frames. A map of a pass's
+    /// target takes the first layer of the state that the pass wrote last.
     pub fn ready_layer(&self, texture: Handle) -> Option<u32> {
         let slot = self.slot(texture).ok()?;
         let array = &self.arrays[slot.array as usize];
         let ready = match array.pass {
             Some((_, target)) => target.is_some(),
-            None => matches!(slot.state, State::Uploaded { .. }),
+            None => slot.draws(),
         };
         ready.then_some(slot.layer + array.pass_layer)
     }
@@ -2074,14 +2105,15 @@ impl TextureStore {
             }
             if array.pass_layer != layer {
                 array.pass_layer = layer;
-                self.layers_changed = true;
+                self.pass_layers_changed = true;
             }
         }
     }
 
     /// The GPU array and layer that a shader copies a texture from, once its texels are on the
     /// GPU: a 2D texture's, whose layers a shader samples. A 3D or cube texture has no such array,
-    /// and a texture that still uploads has none either.
+    /// and a texture that still uploads has none either. That includes one of which a rectangle
+    /// uploads, since the copy is made once and must hold the whole rectangle.
     pub fn copy_source(&self, texture: Handle) -> Option<(u32, u32)> {
         let slot = self.slot(texture).ok()?;
         let array = &self.arrays[slot.array as usize];
@@ -2185,6 +2217,16 @@ impl TextureStore {
             .map(|array| array.bytes(array.capacity))
             .sum();
         arrays + self.retired.iter().map(|&(_, bytes)| bytes).sum::<u64>()
+    }
+
+    /// The GPU bytes of the targets that render passes draw into, which [`Self::memory_bytes`] leaves
+    /// out.
+    pub fn pass_bytes(&self) -> u64 {
+        self.arrays
+            .iter()
+            .filter(|array| array.key.kind == Kind::Pass)
+            .map(|array| array.bytes(array.capacity))
+            .sum()
     }
 
     /// The GPU bytes of the layers that hold a texture that stays, in the GPU textures that the
@@ -2331,6 +2373,29 @@ impl TextureStore {
     /// again.
     pub fn take_layers_changed(&mut self) -> bool {
         std::mem::take(&mut self.layers_changed)
+    }
+
+    /// The slots of the textures that read as other texels since
+    /// [`Self::forget_new_texels`]: new ones reached the GPU, or the texture stopped drawing until
+    /// its next ones do, as [`Self::ready_layer`] says. A layer that stays the same hides neither. A
+    /// texture that only moves, or that changes its largest level, comes with new draw tables and
+    /// does not count. A pass's target does not count either: the render graph knows when a pass
+    /// writes it.
+    pub(crate) fn new_texels(&self) -> &Bitset {
+        &self.new_texels
+    }
+
+    /// Forgets which textures got other texels, once every reader knows.
+    pub(crate) fn forget_new_texels(&mut self) {
+        self.new_texels.clear_all();
+    }
+
+    /// True once after the newest state of a pass moved to its target's other layers, so the maps
+    /// of the target read another layer. A pass with an odd count of steps moves it in each frame
+    /// that it runs. An even count writes both states and leaves the newest in the same layers, and
+    /// a pass without history has one state, so this says nothing about whether a pass ran.
+    pub fn take_pass_layers_changed(&mut self) -> bool {
+        std::mem::take(&mut self.pass_layers_changed)
     }
 
     /// Records the frame's texture work: arrays made, grown or shrunk, textures that move to a
@@ -2525,7 +2590,7 @@ impl TextureStore {
             } = self.moves[k];
             if let Ok(slot) = self.slot(texture)
                 && (slot.array, slot.layer) == to
-                && matches!(slot.state, State::Uploaded { .. })
+                && slot.draws()
             {
                 let key = self.arrays[to.0 as usize].key;
                 let source = (self.array_id(from.0), level, from.1);
@@ -2858,6 +2923,7 @@ impl TextureStore {
                     });
                 }
                 self.layers_changed = true;
+                self.new_texels.insert(index);
                 self.textures[index as usize].shown =
                     Some(self.arrays[slot.array as usize].generation);
                 self.textures[index as usize].uploaded_in = frame;
@@ -3058,13 +3124,26 @@ impl TextureStore {
                 // The list that releases the image never ran, so the image is still there.
                 Source::Image { .. } => released_in == 0 || frame_after(released_in, taken),
                 // The store frees data as it records the release.
-                Source::Data { .. } | Source::Region { .. } => released_in == 0,
+                Source::Data { .. } => released_in == 0,
+                // A rectangle cannot fill the rest of a texture whose texels the GPU lost.
+                Source::Region { .. } => false,
                 // The store keeps a generator until the texture no longer uses it.
                 Source::Generated { .. } => true,
                 // The kept levels of a progressive texture belong to its hidden full chain.
                 Source::ReducedData { .. } => false,
             };
             texture.state = match texture.state {
+                State::Queued {
+                    source: source @ Source::Region { .. },
+                    ..
+                } => {
+                    self.releases.push(Release {
+                        source,
+                        after: self.recorded,
+                        texture: Handle::NONE,
+                    });
+                    State::Empty
+                }
                 State::Queued { source, .. } => State::Queued { source, rows: 0 },
                 State::Uploaded {
                     source,
@@ -3078,6 +3157,11 @@ impl TextureStore {
                 State::Uploaded { .. } | State::Empty => State::Empty,
             };
         }
+        let (handles, textures) = (&self.handles, &self.textures);
+        self.queue.retain(|&handle| {
+            let index = handles.resolve(handle);
+            index.is_ok_and(|index| textures[index as usize].state != State::Empty)
+        });
         // The textures that upload again join the queue in slot order: a stable sort in place puts
         // them back in the queue's order of group, first map before full chain, priority and
         // arrival.
@@ -3866,11 +3950,123 @@ mod tests {
         );
         // A rectangle never changes the size, so it never moves the texture.
         assert!(h.store.set_region(texture, 6, 6, 2, 2).unwrap().is_some());
-        // Until the frame that records the rectangle draws its map, the map waits.
-        assert_eq!(h.store.ready_layer(texture), None);
+        // The map keeps drawing its old texels until the frame that records the rectangle.
+        assert_eq!(h.store.ready_layer(texture), Some(0));
         let (commands, _) = h.frame();
         assert_eq!(ops(&commands, Op::WriteTexture).len(), 1);
         assert_eq!(h.store.ready_layer(texture), Some(0));
+    }
+
+    /// A texture of 16 x 16 texels on the GPU whose rectangle of the same size goes up at 4 rows a
+    /// frame, 4 frames in all.
+    fn region_in_bands(h: &mut Harness) -> Handle {
+        let texture = h.texture(16, 16);
+        h.store.set_data(texture, 16, 16).unwrap().0.fill(0);
+        h.frame();
+        h.store.set_budget(16 * 4 * 4);
+        let words = h.store.set_region(texture, 0, 0, 16, 16).unwrap().unwrap();
+        words.fill(1);
+        texture
+    }
+
+    #[test]
+    fn a_texture_keeps_its_layer_while_a_region_uploads_over_several_frames() {
+        let mut h = Harness::new();
+        let texture = region_in_bands(&mut h);
+        for frame in 0..4 {
+            assert!(h.store.pending(texture).unwrap(), "frame {frame}");
+            assert_eq!(h.store.ready_layer(texture), Some(0), "frame {frame}");
+            // A copy is made once, so it waits for the last row.
+            assert_eq!(h.store.copy_source(texture), None, "frame {frame}");
+            let (commands, _) = h.frame();
+            let rows = ops(&commands, Op::WriteTexture);
+            assert_eq!(rows.len(), 1, "frame {frame}");
+            assert_eq!((rows[0][3], rows[0][6]), (frame * 4, 4), "frame {frame}");
+        }
+        assert!(!h.store.pending(texture).unwrap());
+        assert_eq!(h.store.ready_layer(texture), Some(0));
+        assert!(h.store.copy_source(texture).is_some());
+    }
+
+    #[test]
+    fn a_texture_that_moves_while_a_region_uploads_takes_its_texels_along() {
+        let mut h = Harness::new();
+        let texture = region_in_bands(&mut h);
+        let beside = h.texture(16, 16);
+        h.store.set_data(beside, 16, 16).unwrap().0.fill(2);
+        h.frame();
+        let from = h.store.slot(texture).unwrap().array;
+        assert!(h.store.read_as_array(texture).unwrap());
+        let to = h.store.slot(texture).unwrap().array;
+        assert_ne!(from, to);
+        assert_eq!(h.store.ready_layer(texture), Some(0));
+        let (commands, _) = h.frame();
+        // The rows that went up before the move come along, and the next rows follow them.
+        let copies = ops(&commands, Op::CopyTextureToTexture);
+        assert!(!copies.is_empty(), "the texels move with a copy");
+        let id = h.store.array_id(to);
+        let rows = ops(&commands, Op::WriteTexture);
+        assert_eq!((rows[0][0], rows[0][3]), (id, 4), "the second band");
+        assert_eq!(h.store.ready_layer(texture), Some(0));
+    }
+
+    #[test]
+    fn a_region_that_waits_as_its_texture_moves_leaves_the_copy_in_place() {
+        let mut h = Harness::new();
+        let texture = h.texture(16, 16);
+        h.store.set_data(texture, 16, 16).unwrap().0.fill(0);
+        h.frame();
+        assert!(h.store.read_as_array(texture).unwrap());
+        let region = h.store.set_region(texture, 0, 0, 4, 4).unwrap();
+        region.unwrap().fill(1);
+        assert_eq!(h.store.ready_layer(texture), Some(0));
+        let (commands, _) = h.frame();
+        assert!(!ops(&commands, Op::CopyTextureToTexture).is_empty());
+        assert_eq!(h.store.ready_layer(texture), Some(0));
+    }
+
+    #[test]
+    fn a_texture_that_moves_as_new_texels_wait_leaves_its_old_ones_behind() {
+        let mut h = Harness::new();
+        let texture = h.texture(16, 16);
+        h.store.set_data(texture, 16, 16).unwrap().0.fill(0);
+        h.frame();
+        h.store.set_data(texture, 16, 16).unwrap().0.fill(1);
+        assert_eq!(h.store.waiting_in(0), 0, "it holds the old texels");
+        assert!(h.store.read_as_array(texture).unwrap());
+        // Another group counts the textures that wait again.
+        h.store.set_residency(texture, 1).unwrap();
+        assert_eq!(h.store.waiting_in(1), 1, "its new place holds none");
+        let (commands, _) = h.frame();
+        assert!(ops(&commands, Op::CopyTextureToTexture).is_empty());
+        assert_eq!(h.store.waiting_in(1), 0);
+        assert_eq!(h.store.ready_layer(texture), Some(0));
+    }
+
+    #[test]
+    fn a_region_does_not_fill_a_texture_whose_texels_the_gpu_lost() {
+        for frames in [0, 1, 4] {
+            let mut h = Harness::new();
+            let texture = region_in_bands(&mut h);
+            for _ in 0..frames {
+                h.frame();
+            }
+            h.lose_gpu();
+            assert_eq!(h.store.ready_layer(texture), None, "{frames} frames");
+            assert!(h.store.empty(texture).unwrap(), "{frames} frames");
+            let (commands, _) = h.frame();
+            assert!(ops(&commands, Op::WriteTexture).is_empty(), "{frames}");
+            for _ in 0..3 {
+                h.frame();
+            }
+            assert_eq!(data_held(&h.store), 0, "{frames} frames: the data goes");
+            // The page's texels fill it again.
+            h.store.set_data(texture, 16, 16).unwrap().0.fill(3);
+            for _ in 0..8 {
+                h.frame();
+            }
+            assert_eq!(h.store.ready_layer(texture), Some(0), "{frames} frames");
+        }
     }
 
     #[test]

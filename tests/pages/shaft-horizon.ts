@@ -15,7 +15,8 @@ run('shaft-horizon', async () => {
 		const value = asked.get(name);
 		if (value !== null) sketch.searchParams.set(name, value);
 	}
-	const engine = await createEngine({ canvas, sketch, maxPixelRatio: 1 });
+	// The rows that the test reads beside the horizon allow for a multisampled depth.
+	const engine = await createEngine({ canvas, sketch, maxPixelRatio: 1, antialias: 'msaa' });
 	const frame = await engine.captureFrame();
 	await engine.destroy();
 	return {

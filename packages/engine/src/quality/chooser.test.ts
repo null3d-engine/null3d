@@ -3,7 +3,6 @@ import type { Tier } from '../shared/tier';
 import type { PresetCheck } from './check';
 import {
 	afterCrashes,
-	antialiasChoice,
 	CALIBRATION_CEILING,
 	calibrationCeiling,
 	choosePreset,
@@ -125,25 +124,6 @@ describe('gpuOcclusionChoice', () => {
 		expect(gpuOcclusionChoice('tablet', undefined)).toBe(false);
 		expect(gpuOcclusionChoice('phone', true)).toBe(true);
 		expect(gpuOcclusionChoice('desktop', false)).toBe(false);
-	});
-});
-
-describe('antialiasChoice', () => {
-	it('takes MSAA on a phone or tablet whose samples stay in tile memory on WebGPU (D-498)', () => {
-		expect(antialiasChoice('phone', 'webgpu', true, undefined)).toBe('msaa');
-		expect(antialiasChoice('tablet', 'webgpu', true, undefined)).toBe('msaa');
-	});
-
-	it('leaves the mode to the preset on every other device and GPU path', () => {
-		expect(antialiasChoice('desktop', 'webgpu', true, undefined)).toBeUndefined();
-		expect(antialiasChoice('phone', 'webgpu', false, undefined)).toBeUndefined();
-		expect(antialiasChoice('phone', 'webgpu-compat', true, undefined)).toBeUndefined();
-		expect(antialiasChoice('phone', 'webgl2', true, undefined)).toBeUndefined();
-	});
-
-	it("keeps the page's own mode", () => {
-		for (const mode of ['none', 'fxaa', 'msaa'] as const)
-			expect(antialiasChoice('phone', 'webgpu', true, mode)).toBe(mode);
 	});
 });
 

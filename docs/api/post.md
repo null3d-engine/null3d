@@ -460,6 +460,7 @@ export default defineSketch(({ scene, geometry, materials, post }) => {
 - One outline style covers every outlined mesh, and one mask pass draws them all.
 - The exposure, the tone mapping and the vignette do not change the line's colors. The color grading table still applies, and the dither moves them by up to one 8-bit step.
 - The line is as wide as `width` says on every screen and at every render scale. The engine multiplies it by the device's pixel ratio.
+- On Low, Medium and High, the line's edges show small steps. The engine draws the line after FXAA, which these presets use to smooth edges. With `antialias: 'msaa'` on `createEngine`, or on Ultra, the line is smooth.
 - Above about 4 pixels of the canvas, a part of a mesh thinner than the line can leave a gap between itself and its line.
 - The outline covers the mesh's whole shape. It ignores the holes that an alpha cutoff cuts, and the vertices that a custom material moves.
 - A setting that a call leaves out keeps its value, also while outlines are off. `post.set` allocates nothing. So a sketch can change the outline's color or width every frame.

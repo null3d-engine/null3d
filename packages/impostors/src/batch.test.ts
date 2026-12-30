@@ -42,7 +42,7 @@ function fakeContext(
 		sheets: MeshArrays[];
 		drawn?: unknown;
 		wgsl?: unknown;
-		levels?: { mesh: unknown; error: number }[];
+		levels?: { mesh: unknown; error: number; flatToSun?: boolean }[];
 		uniformCells?: readonly number[];
 		uniformOffset?: readonly number[];
 		leafMask?: readonly number[];
@@ -102,7 +102,7 @@ function fakeContext(
 				seen.sheets.push(arrays);
 				return {
 					corners: (arrays.positions as Float32Array).length / 3,
-					setLevels: (levels: { mesh: unknown; error: number }[]) => {
+					setLevels: (levels: NonNullable<typeof seen.levels>) => {
 						seen.levels = levels;
 					},
 					destroy: () => batch.destroyed.push('sheet'),
@@ -270,6 +270,8 @@ describe('createImpostors', () => {
 		expect(seen.levels?.[0]?.mesh).toMatchObject({ corners: 4 });
 		// The error covers one pixel where the card is that many pixels tall.
 		expect(1 / (seen.levels?.[0]?.error as number)).toBeCloseTo(40, 6);
+		// The sun's views draw the quad at every distance, since each sheet lies square to it.
+		expect(seen.levels?.[0]?.flatToSun).toBe(true);
 		// The engine plans no levels for the sheets, since the shader shapes them.
 		expect(seen.sheets.map((sheet) => sheet.levels)).toEqual([false, false]);
 	});

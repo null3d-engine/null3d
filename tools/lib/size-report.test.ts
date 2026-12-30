@@ -715,8 +715,8 @@ describe('budgetProblems', () => {
 
 	it("passes a start and a later part at their budgets, with the owner's Brotli figures", () => {
 		// The owner raised the start's Brotli budget by the growth measured at the end of the work.
-		expect(START_BUDGET.brotli).toBe(273 * 1024);
-		expect(LATER_BUDGET.brotli).toBe(18.5 * 1024);
+		expect(START_BUDGET).toEqual({ raw: 3_840 * 1024, gzip: 500 * 1024, brotli: 300 * 1024 });
+		expect(LATER_BUDGET).toEqual({ raw: 80 * 1024, gzip: 28 * 1024, brotli: 22 * 1024 });
 		expect(budgetProblems(sizes(START_BUDGET, LATER_BUDGET), downloads, later)).toEqual([]);
 	});
 
