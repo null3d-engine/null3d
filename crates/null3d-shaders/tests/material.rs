@@ -886,6 +886,47 @@ fn a_surface_function_reads_the_first_texture_coordinates() {
     assert!(built.base_color);
 }
 
+/// A surface function may import every item of the noise library, as sketches do. An item that the
+/// engine's own shader imported too would have two meanings in the one file that the two share, and
+/// no such material would build.
+#[test]
+fn a_surface_function_imports_every_noise_beside_the_standard_material() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let files = Inputs::read(&root).expect("the repository's shaders").files;
+    // Only some builds hold an import under a condition, so the text shows those of every build.
+    for line in files["lit.wgsl"].lines() {
+        let own = line.trim_start().starts_with("#import") && line.contains("null3d::noise");
+        assert!(
+            !own,
+            "a material could not import what lit.wgsl does: {line}"
+        );
+    }
+    let names: Vec<&str> = files["lib/noise.wgsl"]
+        .lines()
+        .filter_map(|line| line.strip_prefix("fn ").or(line.strip_prefix("const ")))
+        .filter_map(|item| item.split(['(', ':']).next())
+        .collect();
+    assert!(names.contains(&"value3") && names.contains(&"MAX_OCTAVES"));
+    let source = format!(
+        "#import null3d::noise::{{{}}}
+
+fn vertexOffset(input: VertexInput) -> vec3f {{
+    return input.normal * simplex3(input.position) * 0.01;
+}}
+
+fn surface(input: SurfaceInput) -> Surface {{
+    var s = defaultSurface(input);
+    let p = input.relativePosition;
+    s.roughness = value3(p) * 0.25 + fbm3(p, MAX_OCTAVES) * 0.25 + 0.5;
+    return s;
+}}
+",
+        names.join(", ")
+    );
+    let built = compile_with(&source, None, &[0]).expect("the material builds");
+    assert!(built.base_color);
+}
+
 /// A vertex offset that names no texture coordinates of its own.
 const PLAIN_OFFSET: &str = "fn vertexOffset(input: VertexInput) -> vec3f {
     return input.normal * 0.01;
