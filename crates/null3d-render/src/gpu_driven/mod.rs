@@ -1285,9 +1285,6 @@ pub struct GpuDrivenRenderer {
     dfg_pending: bool,
     /// The cube texture that the camera views' frame groups bind: the environment's, or the
     /// blank one.
-    /// The moment store that the camera's moment frame group was made for, or 0 before it was
-    /// made.
-    moment_frame: u32,
     bound_environment: u32,
     /// The 3D texture that the frame groups bind: the grid's, or the blank one.
     bound_probe_grid: u32,
@@ -1647,7 +1644,6 @@ impl GpuDrivenRenderer {
             feature_readiness: 0,
             feature_rows: FeatureRows::default(),
             dfg_pending: false,
-            moment_frame: 0,
             bound_environment: ids::BLANK_ENVIRONMENT,
             bound_probe_grid: ids::BLANK_PROBE_GRID,
             bound_probes: None,
@@ -2780,13 +2776,6 @@ impl GpuDrivenRenderer {
                     probe_array(probes_now),
                 );
                 self.bind_frame(list, view, inputs)?;
-                if view == ViewId::CAMERA
-                    && let Some(store) = self.graph.moment_store()
-                    && (self.moment_frame != store || self.graph.textures_made())
-                {
-                    opaque::bind_moment_frame(list, &inputs, store)?;
-                    self.moment_frame = store;
-                }
             }
         }
         self.views_made = self.views_made.max(views);
@@ -4699,6 +4688,12 @@ impl GpuDrivenRenderer {
     ) -> Result<(), RecordError> {
         opaque::bind_frame(list, view, &inputs, self.layout.parallax_frame())?;
         if view == ViewId::CAMERA {
+            // The moment layer's frame group carries the camera's frame entries too, so it follows
+            // every remake of the camera's group, such as a new probes array that holds the light
+            // tables' new layers.
+            if let Some(store) = self.graph.moment_store() {
+                opaque::bind_moment_frame(list, &inputs, store)?;
+            }
             self.camera_frame = Some(inputs);
             self.decal_frame_stale = true;
         }
