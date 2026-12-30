@@ -8,6 +8,7 @@ import {
 	LEVEL_SWITCH_COVERAGE,
 	LEVEL_SWITCH_DISTANCE,
 	LEVEL_SWITCH_ERROR,
+	LEVEL_SWITCH_ERROR_FLAT_TO_SUN,
 	LEVELS_MAX,
 	MAP_ROW_SLOT_ANISOTROPY,
 	MAP_ROW_SLOT_BUMP,
@@ -281,6 +282,13 @@ export interface MeshLevel {
 	 * fades it once the governed threshold makes its switch show.
 	 */
 	measured?: boolean;
+	/**
+	 * True for a level with an `error` whose shape the sun sees as it sees the finer levels', such as
+	 * the flat quad of a card that faces the camera. The sun's shadow maps then draw this level at
+	 * every distance where the finer levels before it have switched, so give it as the first of its
+	 * set. The views of cameras and lamps still switch by the error. It is false by default.
+	 */
+	flatToSun?: boolean;
 	/**
 	 * The material that the level's surface draws with, where it shades more cheaply than the base
 	 * mesh's. A level without one draws with the material of the level before it, and the base
@@ -1201,14 +1209,16 @@ export class MeshGeometry {
 				);
 			const switchValue =
 				error !== undefined
-					? LEVEL_SWITCH_ERROR
+					? level.flatToSun
+						? LEVEL_SWITCH_ERROR_FLAT_TO_SUN
+						: LEVEL_SWITCH_ERROR
 					: distance !== undefined
 						? LEVEL_SWITCH_DISTANCE
 						: LEVEL_SWITCH_COVERAGE;
 			// The distance at which the level switches on the reference view, which grows from
 			// level to level.
 			const at =
-				switchValue === LEVEL_SWITCH_ERROR
+				error !== undefined
 					? (value * LEVEL_REFERENCE_HEIGHT * p11) / 2
 					: switchValue === LEVEL_SWITCH_DISTANCE
 						? value
@@ -1752,6 +1762,11 @@ export interface MeshArrays {
 export class Geometry {
 	/** @internal The scene, which says which objects use a mesh that a destroy names. */
 	users: ResourceUsers | undefined;
+	/**
+	 * @internal The bytes of the finer stages of models that a view asked for, and that the geometry
+	 * memory limit has no room for now. No mesh holds them, so only this sum tells of them.
+	 */
+	waitingBytes = 0;
 	/** The meshes that this geometry made and that a destroy has not freed. */
 	private readonly made = new Set<MeshGeometry>();
 
@@ -1784,6 +1799,24 @@ export class Geometry {
 	 */
 	get memoryBytes(): number {
 		return this.core.glue.meshMemoryBytes();
+	}
+
+	/**
+	 * @internal The `count` meshes with the most vertices now among those that an object draws, each
+	 * described by that object. Only a development build's warning asks, once no mesh can drop
+	 * another level.
+	 */
+	largest(count: number): string[] {
+		const found: string[] = [];
+		const vertices = (mesh: MeshGeometry) => this.core.glue.meshVertexCount(mesh.id);
+		const live = [...this.made].filter((mesh) => mesh.live);
+		for (const mesh of live.sort((a, b) => vertices(b) - vertices(a))) {
+			if (found.length === count) break;
+			const user = this.users?.userOf(new Set([mesh]));
+			if (user)
+				found.push(`the mesh of ${user} (${vertices(mesh).toLocaleString('en-US')} vertices)`);
+		}
+		return found;
 	}
 
 	/**
@@ -2806,9 +2839,10 @@ export interface ShaderOptions<Wgsl extends string | CompiledWgsl = string | Com
 	 * True when the vertex offset follows the view that draws the object and nothing else moves it,
 	 * as a card that turns toward the camera does. A caster that only shadow passes draw then holds
 	 * the shadow that the light's layer drew until the light turns, so the far shadow cascades stay
-	 * cached. Leave it out for an offset that moves with time, such as wind: the shadow of such a
-	 * caster follows it, and a far cascade draws again in every frame, or as seldom as the speed
-	 * given to `setSwaySpeed` allows.
+	 * cached. A new value of one of the material's uniforms still draws that shadow again. Leave
+	 * it out for an offset that moves with time, such as wind: the shadow of such a caster follows
+	 * it, and a far cascade draws again in every frame, or as seldom as the speed given to
+	 * `setSwaySpeed` allows.
 	 */
 	castsStill?: boolean;
 	/**
@@ -4617,9 +4651,9 @@ function writeUniforms(
  * The texture of each slot that a custom material's or effect's WGSL declares, from its `textures`
  * option, with none where the option gives none. A slot that the WGSL declares as
  * `texture_2d_array<f32>` takes a texture of one or more layers, whose layers the WGSL picks; a
- * slot that it declares as `texture_2d<f32>` takes a texture of one layer. Throws E1216 for a name
- * that the WGSL does not declare, and for a value that is not a texture of the layers that the
- * slot takes.
+ * slot that it declares as `texture_2d<f32>` takes a texture of one layer, or a pass's texture whose
+ * two states have one layer each, and samples the state of the last run. Throws E1216 for a name that
+ * the WGSL does not declare, and for a value that is not a texture of the layers that the slot takes.
  */
 export function textureSlots(
 	declared: readonly { readonly name: string; readonly array?: boolean }[],
@@ -4646,10 +4680,10 @@ export function textureSlots(
 					? `${call}() got ${String(value)} for the texture array ${name}; it takes a texture of several layers, from textures or assets.`
 					: `${call}() got ${String(value)} for the texture ${name}; it takes a texture of one layer, from textures or assets.`,
 			);
-		if (!array && value.depth !== 1)
+		if (!array && value.mapLayers !== 1)
 			throw new EngineError(
 				'E1216',
-				`${call}() got a texture of ${value.depth} layers for the texture ${name}; a texture declared \`var ${name}: texture_2d<f32>;\` takes one layer. Declare \`var ${name}: texture_2d_array<f32>;\`, and pick the layer in the shader.`,
+				`${call}() got a texture of ${value.mapLayers} layers for the texture ${name}; a texture declared \`var ${name}: texture_2d<f32>;\` takes one layer. Declare \`var ${name}: texture_2d_array<f32>;\`, and pick the layer in the shader.`,
 			);
 		if (array && value.depth === 1) value.readAsArray(call);
 		slots[slot] = value;

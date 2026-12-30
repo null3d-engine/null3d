@@ -14,10 +14,8 @@ run('retain', async () => {
 	const second = document.getElementById('second');
 	const canvas = first?.querySelector('canvas');
 	if (!first || !second || !canvas) throw new Error('the page is missing its elements');
-	// The reference is drawn in hold mode at the references' preset, whose edges are multisampled.
-	// A slow device's start-up calibration lowers the preset, and Low smooths edges with FXAA, so
-	// the retained picture then differs from the reference at its edges. Pinning the multisampled
-	// mode keeps the reference's edges whatever preset the check reaches.
+	// The reference is drawn in hold mode with multisampled edges, while the presets below Ultra
+	// draw FXAA. Asking for MSAA keeps the reference's edges, whatever preset the check reaches.
 	const engine = await createEngine({
 		canvas,
 		sketch: new URL('./sketches/boxes-sketch.ts', import.meta.url),

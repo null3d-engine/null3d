@@ -46,7 +46,13 @@ import {
 	Null3dMeshBvh,
 	Null3dOccluder,
 } from './spatial-extensions.js';
-import { encodeTextures, runImages, storedCoverage, TEXTURE_FOLDER } from './textures.js';
+import {
+	encodeTextures,
+	namedCutOuts,
+	runImages,
+	storedCoverage,
+	TEXTURE_FOLDER,
+} from './textures.js';
 
 /** @import { Document } from '@gltf-transform/core' */
 /** @import { EncodedTexture, TextureJob } from './encoder.js' */
@@ -75,6 +81,8 @@ import { encodeTextures, runImages, storedCoverage, TEXTURE_FOLDER } from './tex
  *   takes the averages of the islands nearby. 0 leaves the gutter as it is.
  * @property {boolean} roughnessBake Add the detail of each material's normal map to the roughness
  *   levels of its metal-rough map, which then takes UASTC. The default is true.
+ * @property {'all' | readonly string[]} plainCutOuts The materials, by name, whose cut-out maps keep
+ *   plain mip levels, or `all`. The default is none.
  * @property {boolean} meshopt Compress the model's buffers with meshopt, which the engine decodes
  *   losslessly on load. The default is true.
  * @property {boolean} blockers Give each mesh that encloses space a blocker mesh for software
@@ -101,6 +109,7 @@ export const DEFAULT_OPTIONS = /** @type {const} */ ({
 	textureQuality: 'size',
 	texturePadding: DEFAULT_TEXTURE_PADDING,
 	roughnessBake: true,
+	plainCutOuts: [],
 	meshopt: true,
 	blockers: true,
 	bvh: BVH_MIN_TRIANGLES,
@@ -117,6 +126,8 @@ export const DEFAULT_OPTIONS = /** @type {const} */ ({
  * @property {Map<string, Uint8Array>} stages The stage files of the levels, by their names beside
  *   the model.
  * @property {ModelReport} report
+ * @property {readonly string[]} plainCutOuts The names of the `plainCutOuts` option that a material
+ *   of the model with a cut-out map has.
  */
 
 /** The `generator` that optimized files name. */
@@ -695,12 +706,15 @@ export async function optimizeModel(path, options, encode, images) {
 		blockers: options.blockers,
 		bvhMinTriangles: options.bvh > 0 ? options.bvh : Number.POSITIVE_INFINITY,
 	});
+	const plainCutOuts =
+		options.plainCutOuts === 'all' ? [] : namedCutOuts(doc, options.plainCutOuts);
 	const { files, records, uris, skipped } = await encodeTextures(doc, {
 		encode,
 		maxSide: options.maxTextureSize,
 		quality: options.textureQuality,
 		folder: options.textureFolder,
 		roughnessBake: options.roughnessBake,
+		plainCutOuts: options.plainCutOuts,
 		padding: options.texturePadding,
 		coverage,
 		images,
@@ -756,5 +770,6 @@ export async function optimizeModel(path, options, encode, images) {
 			droppedExtras,
 			...(lightUvs && { lightUvs }),
 		},
+		plainCutOuts,
 	};
 }

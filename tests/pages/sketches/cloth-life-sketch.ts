@@ -1,8 +1,8 @@
 // The cloth of the page cloth-life.html, one part for each message of the page. `ride` moves a flag
 // in every frame and reports where its solved mesh stood and where its free end was drawn, as the
-// shader draws it. `steady` is the same ride with no slow frame and no busy worker on purpose. `churn` makes
-// and removes more pieces than the material table holds, then whole cloth systems. `crowd` stands
-// flags too far away for the solver.
+// shader draws it. `steady` is the same ride with no slow frame and no busy worker on purpose, on a
+// clock that moves by one even step in each frame. `churn` makes and removes more pieces than the
+// material table holds, then whole cloth systems. `crowd` stands flags too far away for the solver.
 import { type Cloth, createCloth } from '@null3d/cloth';
 import { defineSketch, type InstanceBatch, runTask, type Task } from '@null3d/engine';
 
@@ -28,6 +28,13 @@ const SLOW: Record<number, number> = {
 };
 /** The frame of the ride after which other work holds the job workers, and for how many ms. */
 const BUSY = { frame: Math.round((RIDE_FRAMES * 210) / 240), ms: 800 };
+/**
+ * How far the steady ride's clock moves in each frame, in seconds: half a step of the solver, which
+ * runs 30 a second. On the page's own clock a slow frame spans several steps. The time between the
+ * solved shapes then stays at an end of its range, so what hangs moves on answers alone, and a slow
+ * machine draws a sound lantern as it draws a broken one.
+ */
+const EVEN_STEP = 1 / 60;
 const BUSY_TASK: Task = { name: 'busy', script: new URL('./busy-task.ts', import.meta.url) };
 /** The pieces that `churn` makes in a frame, and its frames. */
 const EACH = 60;
@@ -43,6 +50,9 @@ export interface Ride {
 	born: number;
 	/** Where a lantern on a rope that moves too lies from the rope's middle, along the way. */
 	lantern: number[];
+	/** The time between the solved shapes in each frame, in steps, and the answers up to it. */
+	alpha: number[];
+	answers: number[];
 	/** The free end's place from the pole in each frame, in meters along the way, and its time. */
 	end: number[];
 	at: number[];
@@ -61,6 +71,8 @@ export default defineSketch((ctx) => {
 	// What the add-on gives the engine for its solved meshes, which the ride and the touch read.
 	const slots: { batch: InstanceBatch; end: number; rest: number; z: number; at: number[] }[] = [];
 	let alpha = 0;
+	/** How often a solved mesh took an answer of the solver. */
+	let answers = 0;
 	/** Picks the vertex to watch, from its place: the one with the largest number. */
 	let watching: ((x: number, y: number, z: number) => number) | undefined;
 	let lanterns: InstanceBatch | undefined;
@@ -81,6 +93,7 @@ export default defineSketch((ctx) => {
 		const { updateVertices } = mesh;
 		mesh.updateVertices = (name, values, ...rest) => {
 			if (name === 'targets') {
+				answers++;
 				const packed = values[end * 4 + 3] as number;
 				slot.at[0] = values[end * 4] as number;
 				slot.z = back + (values[end * 4 + 2] as number);
@@ -113,11 +126,17 @@ export default defineSketch((ctx) => {
 
 	let cloth: Cloth | undefined;
 	let part: (() => void) | undefined;
-	/** Moves a flag and a rope at an even speed. A `hard` ride has slow frames and busy workers. */
+	/**
+	 * Moves a flag and a rope at an even speed. A `hard` ride runs on the page's clock and has slow
+	 * frames and busy workers. The other one gives the cloth a clock of even steps.
+	 */
 	const ride = (name: string, hard: boolean) => {
+		const even = { now: time.now, dt: EVEN_STEP, held: false };
+		const clock: { readonly now: number } = hard ? time : even;
+		const own: typeof ctx = hard ? ctx : Object.create(ctx, { time: { value: even } });
 		slots.length = 0;
 		watching = (x) => x;
-		cloth = createCloth(ctx, { camera, air: { speed: 4, heading: Math.PI, gust: 0 } });
+		cloth = createCloth(own, { camera, air: { speed: 4, heading: Math.PI, gust: 0 } });
 		const flag = cloth.flag({ at: [0, 3, 0] });
 		watching = undefined;
 		const rope = cloth.rope({
@@ -127,8 +146,17 @@ export default defineSketch((ctx) => {
 			hang: { mesh: lantern, material: ctx.materials.standard({}), count: 1 },
 		});
 		const born = (slots[0] as (typeof slots)[number]).batch.values?.[0] as number;
-		const from = time.now;
-		const rode: Ride = { solved: 0, apart: 0, born, lantern: [], end: [], at: [] };
+		const from = clock.now;
+		const rode: Ride = {
+			solved: 0,
+			apart: 0,
+			born,
+			lantern: [],
+			alpha: [],
+			answers: [],
+			end: [],
+			at: [],
+		};
 		const settle = SETTLE_FRAMES;
 		let frame = 0;
 		let x = 0;
@@ -148,6 +176,8 @@ export default defineSketch((ctx) => {
 			rode.end.push(stands - x + solved.rest + start + alpha * (moved + 0.5 * alpha * curve));
 			rode.at.push(now);
 			rode.lantern.push((lanterns?.positions[0] as number) - x);
+			rode.alpha.push(alpha);
+			rode.answers.push(answers);
 		};
 		return () => {
 			const wall = performance.now();
@@ -169,7 +199,8 @@ export default defineSketch((ctx) => {
 				part = undefined;
 				return;
 			}
-			now = time.now;
+			if (!hard) even.now += EVEN_STEP;
+			now = clock.now;
 			x = SPEED * (now - from);
 			flag.move({ at: [x, 3, 0] });
 			rope.move({ from: [x - 2, 1.5, 0], to: [x + 2, 1.5, 0] });

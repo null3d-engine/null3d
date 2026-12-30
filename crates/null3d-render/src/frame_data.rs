@@ -105,9 +105,11 @@ pub struct FrameUniform {
     /// shaders apply before their tone mapping in the camera's view. Zero elsewhere, which applies
     /// none: on the HDR path the final pass applies the vignette.
     pub vignette: [f32; 4],
-    /// The camera's view-projection, and the size of its render target in pixels with one over
-    /// each, for the camera that a material's surface reads: this view's own camera, and the scene
-    /// camera in the views of lights, whose own `view_proj` and `target_size` belong to the light.
+    /// The camera's view-projection, and the size of its render target in pixels, for the camera
+    /// that a material's surface reads: this view's own camera, and the scene camera in the views of
+    /// lights, whose own `view_proj` and `target_size` belong to the light. The target's last two
+    /// numbers are one over the size in pixels that the levels of detail pick by. It differs from
+    /// the first two only while the temporal upscale rebuilds a larger picture.
     pub camera_view_proj: Mat4,
     pub camera_target: [f32; 4],
     /// The camera's place as a homogeneous point, as `camera_position` holds it in its view, which

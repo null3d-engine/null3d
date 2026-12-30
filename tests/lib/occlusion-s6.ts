@@ -59,6 +59,8 @@ export function occlusionS6Plan({
 			const switches = [
 				'gpu=webgl2',
 				`preset=${preset}`,
+				// The GPU time stands for the preset, so the page draws the preset's own edge smoothing.
+				'antialias=preset',
 				'governor=off',
 				'occlusion-turns',
 				`occlusion-buffer=${buffer}`,

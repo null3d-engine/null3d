@@ -9,6 +9,7 @@ import {
 	handOverMeshes,
 	handOverSwitches,
 	handOverToCards,
+	viewRows,
 } from './hand-over';
 
 /** A stand-in for the engine's instance batch: its sizes, and the draw range it was given. */
@@ -139,5 +140,31 @@ describe('handOverDistance', () => {
 		expect(() => handOverDistance({ ...size, pixels: 0 })).toThrow(RangeError);
 		expect(() => handOverDistance({ ...size, fov: 0 })).toThrow(RangeError);
 		expect(() => handOverDistance({ ...size, renderHeight: 0 })).toThrow(RangeError);
+	});
+});
+
+describe('viewRows', () => {
+	const rows = (pixelRatio: number, renderScale: number, cardPixelRatio: number) =>
+		viewRows({
+			engine: { viewport: { height: 860, pixelRatio } },
+			quality: { renderScale, settings: { cardPixelRatio } },
+		});
+
+	test('counts CSS pixels on a dense screen, and drawn pixels on a plain one', () => {
+		expect(rows(1, 1, 2)).toBe(860);
+		expect(rows(1.5, 1, 2)).toBeCloseTo(860, 9);
+		expect(rows(2, 1, 2)).toBe(860);
+		// A picture of fewer drawn pixels than CSS pixels has only those.
+		expect(rows(1, 0.75, 2)).toBe(645);
+		expect(rows(2, 0.25, 2)).toBe(430);
+	});
+
+	test("stops at the setting's ratio, and counts drawn pixels where it is 1", () => {
+		expect(rows(3, 1, 2)).toBe(1290);
+		expect(rows(2, 1, 1)).toBe(1720);
+	});
+
+	test('keeps the hand-over where it is while the render scale of a dense screen falls', () => {
+		for (const scale of [1, 0.8, 0.5]) expect(rows(2, scale, 2)).toBeCloseTo(860, 9);
 	});
 });

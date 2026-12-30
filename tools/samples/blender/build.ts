@@ -285,6 +285,11 @@ export interface SceneModels {
 	 */
 	readonly leaves?: readonly string[];
 	/**
+	 * The materials, by model, whose shader grows the alpha of a cut-out map with distance itself.
+	 * Their maps keep plain mip levels, since levels that keep their cover would grow it twice.
+	 */
+	readonly plainCutOuts?: Readonly<Record<string, readonly string[]>>;
+	/**
 	 * Stores every part of the models in one set of number types, as `evenTypes` says. The list holds
 	 * the node name prefixes of parts that share a material with parts whose picture repeats.
 	 */
@@ -357,6 +362,7 @@ export async function buildScene(
 		blockers = [],
 		swaying,
 		leaves = [],
+		plainCutOuts = {},
 		evenTypes: repeating,
 		leanNormals = false,
 		layers = {},
@@ -416,6 +422,7 @@ export async function buildScene(
 				optimized,
 				...(blockers.includes(model) ? [] : ['--no-blockers']),
 				...(leaves.includes(model) ? ['--lod'] : []),
+				...(plainCutOuts[model] ? ['--plain-cut-outs', plainCutOuts[model].join(',')] : []),
 			]);
 			if (code !== 0) throw new Error(`The asset tool failed on ${model}.glb`);
 			const packed = await pack(

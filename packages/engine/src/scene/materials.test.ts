@@ -132,6 +132,7 @@ import { BRIGHTEST, type ColorInput } from './color';
 import { withCallValues } from './fake-call-values';
 import { CoreMemory } from './memory';
 import { checkListsRead } from './missing-lists';
+import type { RenderPass } from './render';
 import {
 	type InternalShaderOptions,
 	type MapChanges,
@@ -2347,11 +2348,11 @@ describe('materials.shader', () => {
 		]);
 	});
 
-	test('starts at template 133, above every template id that the engine keeps for itself', () => {
+	test('starts at template 142, above every template id that the engine keeps for itself', () => {
 		const { sent, materials } = fakeCore();
 		materials.shader({ wgsl: compiledMaterial() });
-		expect(sent.map(([template]) => template)).toEqual([133]);
-		expect(TEMPLATE_CUSTOM_FIRST).toBe(133);
+		expect(sent.map(([template]) => template)).toEqual([142]);
+		expect(TEMPLATE_CUSTOM_FIRST).toBe(142);
 	});
 
 	test('marks the shading of WGSL that reads an instance index or an object id', () => {
@@ -2824,6 +2825,30 @@ describe('custom material textures', () => {
 		expect(single.message).toStartWith(
 			'E1216: materials.shader() got a texture of 3 layers for the texture detail; a texture declared `var detail: texture_2d<f32>;` takes one layer. Declare `var detail: texture_2d_array<f32>;`',
 		);
+	});
+
+	test('take the newest state of a pass that keeps history for one texture or an array', () => {
+		const { maps, materials } = fakeCore();
+		/** The texture of a pass that keeps two states of `arrayLayers` layers each. */
+		const kept = (handle: number, arrayLayers: number) => {
+			const pass = { history: true, arrayLayers } as RenderPass;
+			const [size, all] = [4, arrayLayers * 2];
+			const none = undefined as unknown as Textures;
+			return new Texture(handle, size, size, all, 'rgba8unorm', 'linear', 0, none, false, pass);
+		};
+		const one = compiledMaterial([], [{ name: 'field', offset: 31 }]);
+		materials.shader({ wgsl: one, textures: { field: kept(4, 1) } });
+		const many = compiledMaterial([], [{ name: 'field', offset: 31, array: true }]);
+		materials.shader({ wgsl: many, textures: { field: kept(5, 1) } });
+		expect(maps).toEqual([
+			[1, 0, 4, 0],
+			[2, 0, 5, 0],
+		]);
+		const { code, message } = thrown(() =>
+			materials.shader({ wgsl: one, textures: { field: kept(6, 3) } }),
+		);
+		expect(code).toBe('E1216');
+		expect(message).toContain('got a texture of 3 layers for the texture field');
 	});
 
 	test('refuse names that the WGSL does not declare, and values that are not one texture', () => {

@@ -318,6 +318,7 @@ const CRISP: LevelQuality = LevelQuality {
     threshold: 1.0,
     shadow_threshold: 0.0,
     card_pixels: 0.0,
+    card_ratio: 1.0,
     distance_bands: false,
     governed: false,
 };

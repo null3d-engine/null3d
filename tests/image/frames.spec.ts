@@ -1,7 +1,8 @@
 // The frame loop of the thread that draws, in every thread mode. A frame callback that finds no new
 // frame draws nothing, as while the page pauses the engine, and the sketch's first step after a pause
-// counts no time. ?fps= holds the drawing to a fixed rate below the display's. On a GPU that falls
-// behind, at most two frames wait on it, on both GPU paths.
+// counts no time. ?fps= holds the drawing to a fixed rate below the display's, and the page's minimum
+// rate holds nothing back. On a GPU that falls behind, at most two frames wait on it, on both GPU
+// paths.
 import { expect, test } from '@playwright/test';
 import { ALONE } from '../lib/alone.ts';
 import { ENGINE_MODES, type EngineResult } from '../lib/engine-checks.ts';
@@ -72,6 +73,20 @@ for (const mode of ENGINE_MODES) {
 		},
 	);
 }
+
+/** A minimum rate far below what any machine of the tests draws. */
+const LOW_MINIMUM_FPS = 5;
+
+test(
+	`a minimum of ${LOW_MINIMUM_FPS} frames per second does not hold the drawing down to it`,
+	ALONE,
+	async ({ page }) => {
+		await page.goto(`engine.html?gpu=webgpu&seconds=2&target-fps=${LOW_MINIMUM_FPS}`);
+		const result = await pageResult<Result>(page, 30_000);
+		expect(result.error).toBeUndefined();
+		expect(result.stats.presentedFps).toBeGreaterThan(LOW_MINIMUM_FPS * 2);
+	},
+);
 
 /** The engine's limit of frames waiting on the GPU. */
 const FRAMES_LIMIT = 2;

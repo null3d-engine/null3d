@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'bun:test';
 import { HAND_OVER_GROUPS, handOverSwitches } from '@null3d/impostors';
 import { SQUARE } from './plan';
-import { handOverGroups, treesAtShare } from './trees';
+import { CARD_HAND_OVER_PIXELS, cardHandOver, handOverGroups, treesAtShare } from './trees';
 
 /** A stand-in for a tree's stand: only its place in the plan matters to the split. */
 const stands = (count: number): number[] => Array.from({ length: count }, (_, k) => k);
@@ -61,6 +61,38 @@ describe('a plant hands its trees over in groups', () => {
 
 	it('leaves a plant with no stands in no group at all', () => {
 		expect(handOverGroups([], 200)).toEqual([]);
+	});
+});
+
+describe('a plant hands over at a height in the pixels that thin its leaves', () => {
+	/** The distance of the hand-over on a canvas of 860 CSS pixels in height, seen at 50 degrees. */
+	const distance = (pixelRatio: number, renderScale: number, cardPixelRatio: number): number =>
+		cardHandOver(
+			{
+				engine: { viewport: { height: 860, pixelRatio } },
+				quality: { renderScale, settings: { cardPixelRatio } },
+			},
+			{ fov: 50 },
+			{ size: [6, 10] },
+			[{ size: 0.5 }, { size: 1 }, { size: 3 }],
+			CARD_HAND_OVER_PIXELS,
+		);
+	/** The pixels that the plant of middle size covers from `at` meters, in a picture of `rows` rows. */
+	const tall = (at: number, rows: number): number =>
+		(10 * rows) / (2 * Math.tan((25 * Math.PI) / 180) * at);
+
+	it('at one distance on a plain and on a dense screen', () => {
+		expect(tall(distance(1, 1, 2), 860)).toBeCloseTo(CARD_HAND_OVER_PIXELS, 6);
+		expect(distance(2, 1, 2)).toBeCloseTo(distance(1, 1, 2), 6);
+		expect(distance(2, 0.6, 2)).toBeCloseTo(distance(1, 1, 2), 6);
+	});
+
+	it('in drawn pixels where the preset counts one pixel to a CSS pixel', () => {
+		expect(tall(distance(2, 1, 1), 2 * 860)).toBeCloseTo(CARD_HAND_OVER_PIXELS, 6);
+	});
+
+	it('nearer once the picture has fewer pixels than CSS pixels', () => {
+		expect(distance(1, 0.5, 2)).toBeCloseTo(distance(1, 1, 2) / 2, 6);
 	});
 });
 

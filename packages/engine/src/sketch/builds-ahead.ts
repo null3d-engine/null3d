@@ -56,10 +56,10 @@ export interface AheadHost {
 	/** Tells the add-on features which preset a frame builds ahead, or undefined for none. */
 	buildAhead(preset: QualityPreset | undefined): void;
 	/**
-	 * Applies the anti-aliasing mode and the sizes of `preset`'s `settings`, as its switch would,
+	 * Applies the anti-aliasing mode and the sizes of a preset's `settings`, as its switch would,
 	 * and gives the core's call values to fill.
 	 */
-	prepare(settings: QualitySettings, preset: QualityPreset): Float64Array;
+	prepare(settings: QualitySettings): Float64Array;
 	/** Sets the reflection scale of `settings`, and gives the core's answer: 0 when it took it. */
 	setReflectionScale(scale: number): number;
 	/** Sets the levels' fade of `settings`, and gives the core's answer: 0 when it took it. */
@@ -319,7 +319,7 @@ export class BuildsAhead {
 		this.heldFrame = this.host.stalled() ? probe.preset : undefined;
 		this.probePreset = probe.preset;
 		this.host.buildAhead(probe.preset);
-		this.apply(probe.settings, probe.preset);
+		this.apply(probe.settings);
 		return true;
 	}
 
@@ -432,10 +432,12 @@ export class BuildsAhead {
 	 * loads nothing that the scene does not load already. The anti-aliasing mode is the one that
 	 * the preset would draw with at its switch.
 	 */
-	private apply(settings: QualitySettings, preset: QualityPreset): void {
+	private apply(settings: QualitySettings): void {
 		const { host } = this;
 		const { glue } = host;
-		host.prepare(settings, preset)[0] = settings.shadowCascadeBlend;
+		const values = host.prepare(settings);
+		values[0] = settings.shadowCascadeBlend;
+		values[1] = settings.shadowMemoryMiB;
 		const screenLight = host.screenLight();
 		if (
 			glue.setDepthPrepass(settings.depthPrepass) !== 0 ||
@@ -444,6 +446,7 @@ export class BuildsAhead {
 				settings.farCascadeInterval,
 				settings.followMovingCasters,
 				settings.softShadowSamples,
+				settings.keepStillShadows,
 			) !== 0 ||
 			glue.setBloomChain(settings.bloomSize, 0) !== 0 ||
 			glue.setAoScale(Math.round(settings.aoScale * FULL_SCALE)) !== 0 ||

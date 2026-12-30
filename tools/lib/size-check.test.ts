@@ -162,6 +162,25 @@ describe('the growth tables', () => {
 		expect(summary).toContain('grows more than 2% and by 64 bytes or more needs');
 		expect(summary).toContain('| `js/page.js` | 13,709 | 14,203 | +3.6% | explained in a1b2c3d4 |');
 		expect(summary).toContain('| `js/job-worker.js` | 1,596 | 1,600 | +0.3% |  |');
+		expect(summary).not.toContain('more shader files');
+	});
+
+	it('keep the summary under the size that GitHub drops, and lose no file that starts a page', () => {
+		const sizes = (grow: number) =>
+			record({
+				'js/page.js': 13_709,
+				...Object.fromEntries(
+					Array.from({ length: 20_000 }, (_, k) => [
+						`js/shaders-wgsl-combos-${'area-lights-and-displacement-'.repeat(2)}${k}.js`,
+						1000 + (k === 19_999 ? 5 : 1) * grow,
+					]),
+				),
+			});
+		const summary = growthSummary(compareSizes(sizes(0), sizes(100)), new Map(), '`5fefcdbe`');
+		expect(Buffer.byteLength(summary)).toBeLessThan(100_000);
+		expect(summary).toContain('| `js/page.js` |');
+		expect(summary).toContain('displacement-19999.js`');
+		expect(summary).toContain('19,800 more shader files');
 	});
 });
 

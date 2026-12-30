@@ -616,6 +616,7 @@ export interface Engine {
 	postToSketch(name: string, data?: unknown, transfer?: Transferable[]): void;
 	readonly presetChecked: Promise<void>;
 	readonly quality: EngineQuality;
+	raiseLimits(limits?: RaisedLimits): void;
 	registerVideo(video: HTMLVideoElement, options: VideoOptions): () => void;
 	readonly report: CapabilityReport;
 	requestPointerLock(options?: PointerLockOptions): Promise<void>;
@@ -687,6 +688,7 @@ export interface EngineOptions {
 	debug?: DebugStartOptions;
 	depthPrepass?: boolean;
 	expectedObjects?: number;
+	geometryMemoryMiB?: number;
 	gpu?: 'auto' | 'webgl2' | 'webgpu';
 	gpuOcclusion?: boolean;
 	hdr?: boolean;
@@ -700,6 +702,7 @@ export interface EngineOptions {
 	maxLabels?: number;
 	maxLabels3d?: number;
 	maxPixelRatio?: number;
+	maxPixels?: number;
 	memory?: {
 		maximumMiB: number;
 	};
@@ -714,8 +717,10 @@ export interface EngineOptions {
 	powerPreference?: 'high-performance' | 'low-power';
 	preload?: readonly ShaderFeature[];
 	preset?: 'auto' | QualityPreset;
+	raiseLimits?: RaisedLimits;
 	shadowCascades?: number;
 	shadowMapSize?: number;
+	shadowMemoryMiB?: number;
 	shadowTileSize?: number;
 	shadowTiles?: number;
 	signal?: AbortSignal;
@@ -1005,6 +1010,7 @@ export interface FrameMetrics extends FrameSummary {
 		wasm: null | number;
 	};
 	gpuLosses: number;
+	limits: LimitStats | null;
 	load: LoadFigures;
 	lostRecords: number;
 	mainThread: MainThreadStats | null;
@@ -1023,6 +1029,7 @@ export interface FrameStats {
 	readonly cpuMs: number;
 	readonly drawCalls: number;
 	readonly droppedLevels: number;
+	readonly droppedMeshLevels: number;
 	readonly frames: number;
 	readonly gpuBufferBytes: number;
 	readonly gpuMs: null | number;
@@ -1032,11 +1039,16 @@ export interface FrameStats {
 	readonly materials: number;
 	readonly memoryAreas: readonly number[];
 	readonly meshBytes: number;
+	readonly meshLimitBytes: number;
 	readonly objects: number;
+	readonly pixelLimit: number;
+	readonly pixels: number;
 	readonly presentedFps: number;
 	readonly preset: QualityPreset;
 	readonly renderScale: number;
 	readonly seconds: number;
+	readonly shadowBytes: number;
+	readonly shadowLimitBytes: number;
 	readonly textureBudgetBytes: number;
 	readonly textureBytes: number;
 	readonly threads: readonly FrameStatsThread[];
@@ -1175,6 +1187,19 @@ export interface GradingSettings {
 	saturation?: number;
 	splitToning?: SplitToningSettings | false;
 	whiteBalance?: WhiteBalanceSettings | false;
+}
+
+declare class GroundCover {
+	destroy(): void;
+	hide(): void;
+	show(finest: number, eye?: Vec3Like, perMeter?: number): void;
+}
+export type { GroundCover };
+
+export interface GroundCoverOptions {
+	readonly cells: number;
+	readonly lows: Float32Array;
+	readonly size: number;
 }
 
 declare class Group extends Object3D {
@@ -1574,6 +1599,20 @@ export interface LightingReportMesh {
 	readonly visible: boolean;
 }
 
+export interface LimitStats {
+	geometry: LimitedCost;
+	pixels: LimitedCost;
+	shadows: LimitedCost;
+	textures: LimitedCost;
+}
+
+export interface LimitedCost {
+	asked: number;
+	cut: boolean;
+	limit: number;
+	used: number;
+}
+
 declare class LineBatch implements ViewHolder {
 	get colors(): Float32Array;
 	readonly count: number;
@@ -1836,6 +1875,7 @@ export interface MeshLevel {
 	distance?: number;
 	error?: number;
 	fade?: boolean;
+	flatToSun?: boolean;
 	material?: Material;
 	mesh: MeshGeometry;
 }
@@ -2121,6 +2161,11 @@ export interface PassReadResult {
 }
 
 export type PassScale = 0.25 | 0.5 | 1;
+
+export interface PassSurface {
+	readonly max: Vec3;
+	readonly min: Vec3;
+}
 
 export interface Percentiles {
 	count: number;
@@ -2496,6 +2541,7 @@ export interface QualitySettings {
 	bloom: boolean;
 	bloomSize: 128 | 256 | 512 | 64;
 	bounceRays: 0 | 16 | 4 | 8;
+	cardPixelRatio: number;
 	cardThinning: number;
 	castShadows: boolean;
 	cloudSteps: number;
@@ -2507,16 +2553,19 @@ export interface QualitySettings {
 	farCascadeInterval: number;
 	fogSlices: 0 | 32 | 64 | 96;
 	followMovingCasters: boolean;
+	geometryMemoryMiB: number;
 	governor: boolean;
 	governorLevels: boolean;
 	gpuOcclusion: boolean;
 	heroTileSize: number;
+	keepStillShadows: boolean;
 	lightFit: boolean;
 	lodFade: boolean;
 	lodShadowThreshold: number;
 	lodThreshold: number;
 	maxAnisotropy: number;
 	maxPixelRatio: number;
+	maxPixels: number;
 	maxRenderScale: number;
 	minPixelRatio: number;
 	minRenderScale: number;
@@ -2532,6 +2581,7 @@ export interface QualitySettings {
 	shadowCascades: number;
 	shadowFilter: 1 | 3 | 5;
 	shadowMapSize: number;
+	shadowMemoryMiB: number;
 	shadowTileSize: number;
 	shadowTiles: number;
 	softParticles: boolean;
@@ -2555,6 +2605,13 @@ export interface QueryOptions {
 }
 
 export type QueryTarget = InstanceBatch | LineBatch | Object3D | PointBatch | SpriteBatch;
+
+export interface RaisedLimits {
+	geometryMemoryMiB?: number;
+	maxPixels?: number;
+	shadowMemoryMiB?: number;
+	textureMemoryMiB?: number;
+}
 
 export interface Ray {
 	direction: Vec3Like;
@@ -2612,6 +2669,7 @@ export interface ReflectionPassOptions {
 	readonly plane: ReflectionPlane;
 	readonly reads?: readonly string[];
 	readonly scale?: PassScale;
+	readonly shownBy?: readonly PassSurface[];
 	readonly writes: string;
 }
 
@@ -2649,6 +2707,7 @@ declare class Render {
 	resetPass(pass: RenderPass): void;
 	setPassEnabled(pass: RenderPass, enabled: boolean): void;
 	setPassEvery(pass: RenderPass, every: number): void;
+	setPassShownBy(pass: RenderPass, boxes?: readonly PassSurface[]): void;
 	setPassSteps(pass: RenderPass, steps: number): void;
 	setPassUniform(pass: RenderPass, name: string, value: UniformValue): void;
 	setPassUniforms(pass: RenderPass, values: readonly number[]): void;
@@ -2708,6 +2767,7 @@ declare class Scene implements ViewHolder {
 	clone<T extends Object3D>(object: T): T;
 	createAmbientLight(options?: AmbientLightOptions): AmbientLight;
 	createDirectionalLight(options?: DirectionalLightOptions): DirectionalLight;
+	createGroundCover(options: GroundCoverOptions): GroundCover;
 	createGroup(options?: NodeOptions): Group;
 	createHemisphereLight(options?: HemisphereLightOptions): HemisphereLight;
 	createInstances(mesh: MeshGeometry, count: number, options: InstanceOptions): InstanceBatch;
@@ -4374,6 +4434,7 @@ export interface StatsFigures {
 	readonly gpuMs: null | number;
 	readonly gpuSteps?: readonly StatsGpuStep[];
 	readonly heading: string;
+	readonly limits?: readonly StatsLimit[];
 	readonly mainThread: StatsMainThread | null;
 	readonly memory: StatsMemory;
 	readonly memoryAreas?: readonly StatsMemoryArea[];
@@ -4390,6 +4451,13 @@ export type StatsFrameMode = 'low' | 'one-thread' | 'pipelined' | 'single';
 export interface StatsGpuStep {
 	readonly ms: number;
 	readonly name: string;
+}
+
+export interface StatsLimit {
+	readonly limit: number;
+	readonly name: string;
+	readonly unit: 'bytes' | 'pixels';
+	readonly used: number;
 }
 
 export interface StatsMainThread {
@@ -4713,6 +4781,7 @@ declare const SHADER_FEATURES: readonly [
 	"sprites",
 	"star_map",
 	"subsurface",
+	"sun_reach",
 	"taa",
 	"texcoords",
 	"translucency",

@@ -17,7 +17,7 @@ use null3d_core::culling::{CULL_CHUNK, CullRun, Frustum, ROW_CELLS};
 use null3d_core::handle::Handle;
 use null3d_core::instances::{BatchTable, InstanceBatch};
 use null3d_core::jobs::JobSystem;
-use null3d_core::layers::ALL_LAYERS;
+use null3d_core::layers::{ALL_LAYERS, DEFAULT_LAYERS};
 use null3d_core::levels::{Card, FADE_BAND, LevelRule, LightLens, MEASURED_FADE_FROM, Switch};
 use null3d_core::lights::{
     AUTO_FALLBACK, FillLight, LightShadow, LightTable, LightView, MAX_FILL_DIRECTIONAL_LIGHTS,
@@ -38,9 +38,10 @@ use crate::bloom::{Bloom, ChainFrame};
 use crate::bounce::{self, Bounce, BounceFrame};
 use crate::camera::{Lens, Mat4, multiply};
 use crate::capsule::Capsules;
+use crate::caster_shapes::{CasterShapes, Reshaped, ReshapedCasters, Shape};
 use crate::cloud_history::{
-    CloudFrame, CloudHistoryState, CloudSource, CloudView, REFERENCE_FRAMES, REFERENCE_STEPS,
-    SETTLED_FRAMES,
+    CloudFrame, CloudHistoryState, CloudSource, CloudView, HISTORIES, MIRRORS, MirrorClouds,
+    MirrorHistory, REFERENCE_FRAMES, REFERENCE_STEPS, SETTLED_FRAMES,
 };
 use crate::cloud_shadow::CloudShadows;
 use crate::clouded_light::{scattered_in, sky_left, sun_left};
@@ -62,7 +63,7 @@ use crate::light_tables::LightTables;
 use crate::local_exposure::LocalExposure;
 use crate::materials::{
     MAP_SLOTS, MATERIAL_FLOATS, MATERIAL_TEXELS, MapSlot, MaterialError, MaterialTable, NO_UNIT,
-    Shading, blend_state, feature, param,
+    Shading, blend_state, change, feature, param,
 };
 use crate::meshes::{MAX_BUFFER_BYTES, MeshMoves, MeshStorage, Page, UpdateError};
 use crate::motion;
@@ -75,13 +76,16 @@ use crate::physical_sky_light::{AirModel, StandInCache};
 use crate::pipelines::{BuildsAhead, CustomDepth, DepthBias, DrawKey, PipelineCache, PipelineKey};
 use crate::probe_grid::{LiveLight, ProbeGrid, ProbeGridUniform};
 use crate::probes::{ProbeError, ProbeList, ProbeSettings, Probes};
-use crate::shadow_tiles::{MAX_TILES, TileSettings};
+use crate::shadow_memory::{self, ShadowFit, ShadowMaps};
+use crate::shadow_tiles::{MAX_TILES, ShadowTiles, TileSettings};
 use crate::shadows::{
     CascadeDepth, CascadeSchedule, CasterFrame, HeroShadow, MovingCasters, ShadingCamera,
-    ShadowFrame, ShadowQuality, ShadowSettings, fit_cascades,
+    ShadowFrame, ShadowQuality, ShadowSettings, fit_cascades, touches_any,
 };
+use crate::sight::{Ground, Looker, Sight, SurfaceBox};
 use crate::sky_maps::{MapSky, SkyMaps};
 use crate::ssr::{self, Ssr, TraceFrame};
+use crate::still_shadows::{Picks, StillMaps, StillShadows};
 use crate::subsurface::{self, SubsurfaceFrame};
 use crate::switches::{Builds, ObjectBuilds, ObjectShading, Switches};
 use crate::taa::{self, LastView, Taa, TaaFrame};
@@ -457,10 +461,6 @@ pub trait FrameBuilder {
     /// Records the frame's draw list into the list of its parity. Returns true when the frame
     /// rebuilt the draw tables.
     fn record(&mut self, input: &FrameInput<'_>) -> Result<bool, RecordError>;
-    /// True when the last compiled frame stores the camera's multisampled color between render
-    /// passes, as a copy of the scene in the middle of the frame makes it, so MSAA's samples leave
-    /// tile memory.
-    fn scene_samples_leave_tiles(&self) -> bool;
     /// The target and row that a pick's source key names, or `None` for no hit or a key that
     /// names nothing. A scene object gives its slot and `u32::MAX` for no row, and a batch row
     /// gives the batch's id as the core's handles give it, and the row.
@@ -571,13 +571,73 @@ pub trait FrameBuilder {
     /// Removes the live meshes among `ids`, which no object or batch names any more, packs the
     /// storage over their data, and makes the next frame upload the data that moved. The next
     /// frame rebuilds the draw tables, as after any structure change. The removed meshes lose
-    /// their levels of detail, and so do the meshes whose levels name one of them.
-    fn remove_meshes(&mut self, ids: &[u32]) {
+    /// their levels of detail, and so do the meshes whose levels name one of them. Returns the
+    /// meshes that got back the levels that the geometry memory limit took, as
+    /// [`FrameBuilder::fit_meshes`] does.
+    fn remove_meshes(&mut self, ids: &[u32]) -> Vec<u32> {
+        let settled = self.settings_mut().meshes_mut().settle_before_removal(ids);
+        let restored = self.refitted(settled, &MeshMoves::default());
         let moves = self.settings_mut().meshes_mut().remove(ids);
         self.settings_mut().forget_removed_levels();
         self.settings_mut().forget_removed_patches();
         self.meshes_moved(ids, &moves);
+        restored
     }
+
+    /// Keeps the meshes within the geometry memory limit ([`MeshStorage::set_memory_limit`]): past
+    /// it, meshes with levels of detail drop their finest levels, and get them back once room
+    /// returns. Returns the ids of the meshes that now draw other triangles, whose raycast trees and
+    /// draw tables the caller makes again. Call it before each frame that records. It allocates
+    /// nothing while the meshes and the limit stay as they were.
+    fn fit_meshes(&mut self) -> Vec<u32> {
+        let beside = self.mesh_bytes_beside();
+        let limit = self.settings().meshes().memory_limit();
+        self.set_mesh_room(match limit {
+            0 => u64::MAX,
+            limit => limit.saturating_sub(beside),
+        });
+        let settings = self.settings_mut();
+        if !settings.meshes_mut().wants_fit(beside) {
+            return Vec::new();
+        }
+        let chains = settings.level_chains();
+        let refit = settings.meshes_mut().fit(chains);
+        self.refitted(refit.meshes, &refit.moves)
+    }
+
+    /// Gives mesh `id` the levels back that the geometry memory limit took, before a call that names
+    /// the mesh's own vertices or triangles. Returns the meshes that changed, as
+    /// [`FrameBuilder::fit_meshes`] does.
+    fn restore_mesh(&mut self, id: u32) -> Vec<u32> {
+        let restored = self.settings_mut().meshes_mut().restore(id);
+        self.refitted(restored, &MeshMoves::default())
+    }
+
+    /// Makes what the builder keeps follow a pass that changed `meshes`, and returns them.
+    fn refitted(&mut self, meshes: Vec<u32>, moves: &MeshMoves) -> Vec<u32> {
+        if !meshes.is_empty() {
+            self.meshes_moved(&meshes, moves);
+        }
+        meshes
+    }
+
+    /// The bytes of new meshes that fit below the geometry memory limit: 0 while meshes lack levels
+    /// that the limit took, and `None` without a limit.
+    #[optimize(size)]
+    fn mesh_room(&self) -> Option<u64> {
+        let meshes = self.settings().meshes();
+        let taken = meshes.page_bytes() + self.mesh_bytes_beside();
+        match meshes.memory_limit() {
+            0 => None,
+            _ if meshes.dropped_levels() > 0 => Some(0),
+            limit => Some(limit.saturating_sub(taken)),
+        }
+    }
+    /// The mesh bytes on the GPU outside the pages: the texture of morph deltas.
+    fn mesh_bytes_beside(&self) -> u64;
+    /// Says how many bytes the pages' buffers may take, `u64::MAX` for no limit. Buffers past it
+    /// lose their room to grow.
+    fn set_mesh_room(&mut self, bytes: u64);
     /// Makes the GPU copies of the meshes follow a removal: the pages and the delta texels upload
     /// again from where `moves` says they changed, and the removed `ids` lose what the builder
     /// kept for them.
@@ -1505,6 +1565,8 @@ pub struct SceneSettings {
     bounce_measure: Option<(u32, u32)>,
     /// The CPU model of the physical sky's air, once the scene drew a physical sky.
     air: Option<AirModel>,
+    /// The surfaces that show each mirror, and the ground that may hide them.
+    sight: Sight,
     /// True while the quality settings draw the physical sky, else the analytic sky stands in.
     physical_sky: bool,
     /// The steps of each ray of the sky's volumetric cloud tier, which the quality settings set: 0
@@ -1532,13 +1594,19 @@ pub struct SceneSettings {
     views: Vec<View>,
     /// The names that each view gives the render graph, by view.
     view_names: Vec<ViewNames>,
+    /// The compute passes that the settings took so far, which numbers each.
+    passes_added: u32,
     lighting: Lighting,
     /// Which shadow cascades draw in each frame, and what the shadow map's layers hold.
     shadow_schedule: CascadeSchedule,
+    /// True while the last frame with shadows drew soft edges.
+    soft_shadows: bool,
     /// How the cascades' shadow map stores depth.
     cascade_depth: CascadeDepth,
     /// The casters that move in every frame, which keep far cascades drawing.
     moving_casters: MovingCasters,
+    /// The kept maps of the casters that do not.
+    still_shadows: StillShadows,
     canvas: CanvasOutput,
     /// The canvas size and render scale of the last recorded frame, which a region read checks
     /// against.
@@ -1613,6 +1681,11 @@ pub struct SceneSettings {
     taa_exposure: f32,
     /// How much the camera's cloud history holds from frame to frame.
     clouds: CloudHistoryState,
+    /// The clouds of the frame and the frames that a history of them averages, while the camera
+    /// keeps a history: the mirrors show the same clouds.
+    cloud_source: Option<(CloudSource, u32)>,
+    /// How much the mirrors' cloud histories hold from frame to frame.
+    mirror_clouds: [MirrorHistory; MIRRORS],
     /// The color grading table while the sketch sets one.
     lut: Option<Lut>,
     /// The built-in grading table's texture while the sketch sets grading values. A job worker
@@ -1651,6 +1724,10 @@ pub struct SceneSettings {
     pixel_ratio: f32,
     /// How the point and spot lights' shadow atlas is set up.
     tiles: TileSettings,
+    /// The GPU bytes that the shadow maps may take, or 0 for no limit.
+    shadow_limit: u64,
+    /// The sides that the last frame's shadow maps drew at under that limit.
+    shadow_fit: ShadowFit,
     /// The materials' shading, or a debug view in its place.
     debug_view: DebugView,
     /// What the debug switches force in the material rows that the GPU reads.
@@ -1667,11 +1744,8 @@ pub struct SceneSettings {
     /// True when the camera draws the blended surfaces in its moment transparency layer, as the
     /// quality preset says.
     moment_transparency: bool,
-    /// True when a material moved its casters' vertices since the last frame, so every shadow
-    /// cascade and tile draws again.
-    casters_moved: bool,
-    /// True when the point and spot lights' tiles draw again in this frame, for the same reason.
-    tiles_stale: bool,
+    /// The casters whose shapes changed since the last frame without a move of their own.
+    reshaped: ReshapedCasters,
     /// The camera object and lens that fit the main directional light's cascades in place of the
     /// camera's view, for the debug API's shadow camera.
     shadow_camera: Option<(Handle, Lens)>,
@@ -1744,6 +1818,9 @@ pub struct LevelQuality {
     /// cards, in every view, times the quality's own threshold, which the governor's raise leaves
     /// out. 0 keeps every card.
     pub card_pixels: f32,
+    /// The most drawn pixels to a CSS pixel that `card_pixels` counts for: a denser picture starts
+    /// to thin its cards as one of this density does. 1 counts drawn pixels, whatever the screen.
+    pub card_ratio: f32,
     /// True when a source's distance band fades at each edge. A level's own hand-over fades
     /// where the level says so, whatever this setting.
     pub distance_bands: bool,
@@ -1766,6 +1843,7 @@ impl Default for LevelQuality {
             threshold: 1.0,
             shadow_threshold: 1.0,
             card_pixels: 0.0,
+            card_ratio: 1.0,
             distance_bands: true,
             governed: false,
         }
@@ -1803,6 +1881,7 @@ impl SceneSettings {
             sky_light_slot: 0,
             bounce_measure: None,
             air: None,
+            sight: Sight::default(),
             physical_sky: true,
             cloud_steps: 0,
             keep_sky_tiers: false,
@@ -1814,6 +1893,7 @@ impl SceneSettings {
             stand_in_cache: StandInCache::default(),
             views: vec![View::default()],
             view_names: vec![ViewNames::default()],
+            passes_added: 0,
             lighting: Lighting {
                 sun_direction: [0.0, -1.0, 0.0, 0.0],
                 sun_color: [0.0; 4],
@@ -1828,8 +1908,10 @@ impl SceneSettings {
                 fog: None,
             },
             shadow_schedule: CascadeSchedule::default(),
+            soft_shadows: false,
             cascade_depth,
             moving_casters: MovingCasters::default(),
+            still_shadows: StillShadows::default(),
             canvas,
             last_canvas: None,
             output: Output::default(),
@@ -1865,6 +1947,8 @@ impl SceneSettings {
             taa_frames: 0,
             taa_exposure: 1.0,
             clouds: CloudHistoryState::default(),
+            cloud_source: None,
+            mirror_clouds: [MirrorHistory::default(); MIRRORS],
             lut: None,
             grade: None,
             vignette: None,
@@ -1883,6 +1967,8 @@ impl SceneSettings {
             render_scaling: false,
             pixel_ratio: 1.0,
             tiles: TileSettings::default(),
+            shadow_limit: 0,
+            shadow_fit: ShadowFit::default(),
             debug_view: DebugView::Lit,
             row_switches: RowSwitches::default(),
             switched_rows: Vec::new(),
@@ -1890,8 +1976,7 @@ impl SceneSettings {
             parallax_wanted: true,
             other_parallax: Vec::new(),
             moment_transparency: false,
-            casters_moved: false,
-            tiles_stale: false,
+            reshaped: ReshapedCasters::default(),
             shadow_camera: None,
             decal_layers: ALL_LAYERS,
             mirror_halvings: 1,
@@ -1954,7 +2039,7 @@ impl SceneSettings {
     pub fn set_cloud_shadows(&mut self, shadows: Option<CloudShadows>) {
         self.cloud_shadows = shadows;
         if shadows.is_some() {
-            self.light_tables.keep_cloud_map();
+            self.light_tables.keep_maps();
         }
     }
 
@@ -2947,6 +3032,11 @@ impl SceneSettings {
         self.taa.filter(|_| !self.debug_view.is_debug())
     }
 
+    /// The temporal upscale's settings while it takes the resolve's place.
+    pub fn upscale(&self) -> Option<taa::Upscale> {
+        self.taa().and_then(|taa| taa.upscale)
+    }
+
     /// Turns temporal anti-aliasing on with its settings, or off with `None`, from the next
     /// recorded frame on. Its history starts again.
     pub fn set_taa(&mut self, taa: Option<Taa>) {
@@ -2984,8 +3074,12 @@ impl SceneSettings {
         let size = view.draw_size(canvas, scale);
         let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
         let camera = view.transform(scene, parity, aspect)?;
+        let sequence = match settings.upscale {
+            Some(_) => taa::upscale_sequence(canvas.0, size.0),
+            None => taa::SEQUENCE,
+        };
         self.taa_jitter = if settings.jitter {
-            taa::jitter(self.clock[2].to_bits())
+            taa::jitter_of(self.clock[2].to_bits(), sequence)
         } else {
             [0.0; 2]
         };
@@ -2996,7 +3090,9 @@ impl SceneSettings {
         });
         // The resolve reads the history of the other parity, so both must hold a frame before
         // either is trusted.
-        let reset = previous.is_none() || self.taa_frames < 2;
+        let reproject = previous.and_then(|last| taa::reprojection(&camera.view_proj, at, &last));
+        let cut = settings.upscale.is_some() && reproject.as_ref().is_some_and(taa::cuts);
+        let reset = previous.is_none() || self.taa_frames < 2 || cut;
         self.taa_frames = if draws {
             self.taa_frames.saturating_add(1)
         } else {
@@ -3020,12 +3116,11 @@ impl SceneSettings {
             taa: settings,
             size,
             projection: camera.projection,
-            reproject: previous
-                .and_then(|last| taa::reprojection(&camera.view_proj, at, &last))
-                .unwrap_or(identity),
+            reproject: reproject.unwrap_or(identity),
             exposure_ratio,
             reset,
             parity: (self.clock[2].to_bits() & 1) as u8,
+            offset: self.taa_jitter,
         })
     }
 
@@ -3413,6 +3508,49 @@ impl SceneSettings {
         };
     }
 
+    /// Sets the GPU bytes that the shadow maps may take, or 0 for no limit, from the next recorded
+    /// frame on.
+    pub fn set_shadow_limit(&mut self, bytes: u64) {
+        self.shadow_limit = bytes;
+    }
+
+    /// The sides that the last recorded frame's shadow maps drew at, the bytes that they take, and
+    /// those that they ask for.
+    pub fn shadow_fit(&self) -> ShadowFit {
+        self.shadow_fit
+    }
+
+    /// The GPU bytes that the frame's shadow maps take, with the kept maps of still casters, and the
+    /// bytes that they would take without the shadow memory limit. A kept map takes only the room
+    /// that the limit leaves, so it asks for no more than it takes.
+    pub fn shadow_memory(&self) -> (u64, u64) {
+        let kept = self.still_shadows.bytes(self.cascade_depth.texel_bytes());
+        let used = self.shadow_fit.bytes + kept;
+        (used, self.shadow_fit.wanted.max(used))
+    }
+
+    /// Fits the sun's cascades and the atlas `tiles` of the frame `input` to the shadow memory
+    /// limit. Call it in each frame before [`Self::shadow_frame`] and the tiles' plan, which draw
+    /// at the sides that it gives.
+    #[optimize(size)]
+    #[inline(never)]
+    pub fn fit_shadow_memory(&mut self, input: &FrameInput<'_>, tiles: &mut ShadowTiles) {
+        let sun = self.lighting.sun_shadow;
+        let cascades = sun.map_or(ShadowMaps::default(), |shadow| ShadowMaps {
+            layers: shadow.cascades,
+            side: shadow.map_size,
+            texel_bytes: self.cascade_depth.texel_bytes(),
+        });
+        let hero = sun.and_then(|shadow| shadow.hero.map(|_| shadow.hero_size));
+        let atlas = tiles.wanted(input.shadow_lights, self.tiles, hero);
+        self.shadow_fit = shadow_memory::fit(cascades, atlas, self.shadow_limit);
+        tiles.set_most_side(if atlas.layers > 0 {
+            self.shadow_fit.atlas
+        } else {
+            u32::MAX
+        });
+    }
+
     /// The meshes with levels of detail.
     pub fn levels(&self) -> &Levels {
         &self.levels
@@ -3476,6 +3614,7 @@ impl SceneSettings {
                 .expect("a level's material is live");
         }
         remove_level_users(&mut self.materials, &old);
+        self.meshes.levels_changed(base - 1);
         Ok(())
     }
 
@@ -3492,6 +3631,26 @@ impl SceneSettings {
             self.meshes.mesh(mesh)?;
         }
         Some(self.levels.set_card(base, card))
+    }
+
+    /// Each mesh with levels that draws no tree of cluster patches, with its levels, from the
+    /// finest down.
+    #[optimize(size)]
+    pub fn level_chains(&self) -> Vec<Vec<u32>> {
+        let mut chains = Vec::new();
+        for set in self.levels.iter() {
+            let mut chain = Vec::with_capacity(set.len());
+            let mut patches = false;
+            for level in 0..set.len() {
+                let mesh = set.mesh(level);
+                patches |= self.patches.of(mesh).is_some();
+                chain.push(mesh - 1);
+            }
+            if !patches {
+                chains.push(chain);
+            }
+        }
+        chains
     }
 
     /// Takes the levels away from the meshes that are no longer live, and from the meshes whose
@@ -3597,9 +3756,12 @@ impl SceneSettings {
         self.level_quality = quality;
     }
 
-    /// Sets the render scale that the levels of detail pick by: the frame's.
+    /// Sets the render scale that the levels of detail pick by: `scale`, the frame's. The temporal
+    /// upscale rebuilds the whole canvas, so under it every choice by size on the screen follows the
+    /// canvas and not the smaller picture: the levels, the patches, the bounds too small to draw,
+    /// and how far leaf cards and grass thin out.
     pub fn set_level_scale(&mut self, scale: RenderScale) {
-        self.level_scale = scale;
+        self.level_scale = taa::counted_scale(self.upscale(), scale);
     }
 
     /// Says how still the camera's view is: the frames it has accumulated, from 0 while it moves.
@@ -3685,7 +3847,7 @@ impl SceneSettings {
         &self,
         view: ViewId,
         shadow: Option<&crate::shadows::ShadowFrame>,
-        tiles: &crate::shadow_tiles::ShadowTiles,
+        tiles: &ShadowTiles,
         canvas: (u32, u32),
     ) -> Option<LevelRule> {
         match (view.cascade_index(), view.tile_index()) {
@@ -3702,6 +3864,20 @@ impl SceneSettings {
             }
             (None, None) => None,
         }
+    }
+
+    /// The size in drawn pixels of a median leaf card at which `view` starts to thin its cards. A
+    /// picture with more drawn pixels than CSS pixels counts more of them, up to the quality's ratio,
+    /// so a plant looks as full there as on a plain screen, and no step of the render scale thins
+    /// it on a dense one. A target of a fixed size has texels of its own, and counts those.
+    fn card_pixels(&self, view: &View) -> f32 {
+        let quality = &self.level_quality;
+        let density = if view.target().size.is_some() {
+            1.0
+        } else {
+            self.pixel_ratio * self.level_scale.thousandths() as f32 / 1000.0
+        };
+        quality.card_pixels * density.clamp(1.0, quality.card_ratio.max(1.0))
     }
 
     /// The level inputs of a view drawn from `view`'s camera with `threshold` and `band`.
@@ -3722,7 +3898,7 @@ impl SceneSettings {
         let p11 = lens.projection(width as f32 / height.max(1) as f32)[5];
         let orthographic = matches!(lens, Lens::Orthographic(_));
         LevelRule::new(height as f32, p11, orthographic, threshold, band)
-            .with_cards(height as f32, self.level_quality.card_pixels)
+            .with_cards(height as f32, self.card_pixels(view))
     }
 
     pub fn meshes(&self) -> &MeshStorage {
@@ -3895,6 +4071,7 @@ impl SceneSettings {
         scale: RenderScale,
         draws: bool,
     ) -> Option<CloudFrame> {
+        self.cloud_source = None;
         let steps = self.cloud_steps();
         let settled = if self.cloud_reference {
             REFERENCE_FRAMES
@@ -3931,29 +4108,114 @@ impl SceneSettings {
         let source = CloudSource::new(background, steps, sky_height);
         let source = match background.source {
             BackgroundSource::Atmosphere(atmosphere) if atmosphere.clouds.on => {
-                let eye = [camera.eye[0], camera.eye[1], camera.eye[2]];
-                source.at(atmosphere.place_of(eye).map(|km| km as f32))
+                // The camera's place in the scene, from which the march starts too. The view's own
+                // `eye` is relative to the camera, and stands at the origin in every frame.
+                let place = camera.cell.absolute().map(|v| v as f32);
+                source.at(atmosphere.place_of(place).map(|km| km as f32))
             }
             _ => source,
         };
+        self.clouds.set_clock(self.clock[0]);
         let mut frame = if draws {
             self.clouds.advance(seen, source, settled)?
         } else {
             self.clouds.advance_without_drawing(seen, source, settled)?
         };
         frame.reference = self.cloud_reference;
+        self.cloud_source = Some((source, settled));
         Some(frame)
     }
 
-    /// Starts the camera's cloud history again after the frame made the histories' textures
-    /// again, as [`CloudHistoryState::restart`] does for a frame that `draws` or not.
-    pub(crate) fn restart_clouds(&mut self, draws: bool) {
-        self.clouds.restart(draws);
+    /// The mirror views that keep a history of their clouds, with their steps in this frame, with
+    /// the arguments of [`Self::cloud_frame`]. Call it once per recorded frame, after that call and
+    /// once the views' turns and sizes are the frame's. A mirror that waits for its turn keeps its
+    /// history and takes no step.
+    pub(crate) fn mirror_cloud_frames(
+        &mut self,
+        scene: &SceneStorage,
+        parity: usize,
+        canvas: (u32, u32),
+        scale: RenderScale,
+        draws: bool,
+    ) -> [Option<MirrorClouds>; MIRRORS] {
+        let camera = (self.views[ViewId::CAMERA.index()].camera())
+            .and_then(|(camera, lens)| Some((scene.resolve(camera).ok()?, lens)))
+            .filter(|(_, lens)| matches!(lens, Lens::Perspective(_)));
+        let (Some((source, settled)), Some((slot, lens))) = (self.cloud_source, camera) else {
+            self.mirror_clouds = Default::default();
+            return [None; MIRRORS];
+        };
+        let world = *scene.world(parity).matrix(slot as usize);
+        let views = &self.views;
+        let keeps = views.iter().enumerate().filter(|(_, view)| {
+            let target = view.target();
+            view.mirrored().is_some()
+                && !view.is_removed()
+                && view.canvas_rect().is_none()
+                && target.shown
+                && (target.enabled || target.was_on)
+        });
+        let keeps = keeps.map(|(index, _)| ViewId::from_index(index));
+        MirrorHistory::assign(&mut self.mirror_clouds, keeps);
+        let due = self
+            .mirror_clouds
+            .map(|history| history.view.is_some_and(|view| self.view_draws(view)));
+        let (views, reference, now) = (&self.views, self.cloud_reference, self.clock[0]);
+        std::array::from_fn(|place| {
+            let history = &mut self.mirror_clouds[place];
+            history.stepped = false;
+            history.state.set_clock(now);
+            let id = history.view?;
+            let view = &views[id.index()];
+            let pixels = view.target().size.unwrap_or(canvas);
+            let aspect = pixels.0 as f32 / pixels.1.max(1) as f32;
+            let seen = (view.mirrored())
+                .and_then(|mirror| mirror.directions(&world, &lens, aspect))
+                .map(|view_proj| CloudView {
+                    view_proj,
+                    orthographic: false,
+                    size: view.draw_size(canvas, scale),
+                    canvas: view.drawn_size(canvas, scale),
+                });
+            let mut frame = match seen.filter(|_| due[place]) {
+                Some(seen) if draws => {
+                    history.stepped = true;
+                    history.state.advance(seen, source, settled)
+                }
+                Some(seen) => history.state.advance_without_drawing(seen, source, settled),
+                None => None,
+            };
+            if let Some(frame) = &mut frame {
+                frame.reference = reference;
+            }
+            Some(MirrorClouds {
+                view: id,
+                size: view.target().graph_size(),
+                frame,
+            })
+        })
     }
 
-    /// Forgets the camera's cloud history after a frame that drew no cloud step.
-    pub(crate) fn forget_clouds(&mut self) {
-        self.clouds.forget();
+    /// Starts the cloud histories again after the frame made their textures again, as
+    /// [`CloudHistoryState::restart`] does for a frame that `draws` or not.
+    pub(crate) fn restart_clouds(&mut self, draws: bool) {
+        self.clouds.restart(draws);
+        for history in &mut self.mirror_clouds {
+            history.restart(draws);
+        }
+    }
+
+    /// Forgets the cloud histories that a frame blended nothing into, though their views took a
+    /// step: those whose place `drawn` gives false for.
+    pub(crate) fn forget_undrawn_clouds(&mut self, drawn: [bool; HISTORIES]) {
+        if !drawn[0] {
+            self.clouds.forget();
+        }
+        for (history, drawn) in self.mirror_clouds.iter_mut().zip(&drawn[1..]) {
+            if history.stepped && !drawn {
+                history.state.forget();
+            }
+        }
     }
 
     /// Turns each camera view's depth prepass on or off from the next recorded frame on. Ambient
@@ -4148,17 +4410,14 @@ impl SceneSettings {
             noise,
         )?;
         let layers_changed = self.textures.take_layers_changed();
+        let pass_layers_changed = self.textures.take_pass_layers_changed();
         let textures = &self.textures;
         self.materials.update_map_layers(
-            layers_changed,
+            layers_changed || pass_layers_changed,
             |map| textures.ready_layer(map),
             |first, second| textures.same_array(first, second),
             |map| textures.premultiplied(map),
         );
-        // A displacement map whose image arrived moves its casters' vertices.
-        if layers_changed && self.materials.any_displacement() {
-            self.casters_moved = true;
-        }
         if let Some(ids) = self.materials.take_changed() {
             let rows = self.materials.rows(ids.clone());
             let switches = (self.row_switches, &mut self.switched_rows);
@@ -4328,7 +4587,7 @@ impl SceneSettings {
     /// Adds a view that draws the scene into a target of its own, with `names` in the render
     /// graph, in the place of the first removed view or after the last. Returns `None` when the
     /// builder already draws [`MAX_VIEWS`] views.
-    pub fn add_named_view(&mut self, view: View, names: ViewNames) -> Option<ViewId> {
+    pub fn add_named_view(&mut self, mut view: View, names: ViewNames) -> Option<ViewId> {
         let place = match self.views.iter().skip(1).position(View::is_removed) {
             Some(place) => place + 1,
             None if self.views.len() < MAX_VIEWS => {
@@ -4338,10 +4597,17 @@ impl SceneSettings {
             }
             None => return None,
         };
+        if let Some(pass) = view.compute_pass_mut() {
+            self.passes_added = self.passes_added.wrapping_add(1);
+            pass.added = self.passes_added;
+        }
         self.views[place] = view;
         self.view_names[place] = names;
         self.link_view_reads();
-        Some(ViewId::from_index(place))
+        let view = ViewId::from_index(place);
+        // The surfaces of a view that had the place show nothing of this one.
+        self.sight.clear_surfaces(view);
+        Some(view)
     }
 
     /// Removes a view other than the camera's. Its place draws nothing until the next view added
@@ -4439,16 +4705,124 @@ impl SceneSettings {
     /// has its own, and the preset's size unless it has its own, and each view that draws once in
     /// several frames moves its turn on, drawing at once into a texture of a new size for the
     /// frame's canvas `canvas` and render scale `scale`. A frame that does not draw, `draws` false,
-    /// uses up no view's turn. A builder calls it once per frame, before it syncs its graph with
-    /// the views.
-    pub(crate) fn pace_views(&mut self, canvas: (u32, u32), scale: RenderScale, draws: bool) {
+    /// uses up no view's turn, and a mirror whose surfaces no camera sees rests, from the cameras'
+    /// places in `scene` at the frame's `parity`. A builder calls it once per frame, before it
+    /// culls the views and before it syncs its graph with them.
+    pub(crate) fn pace_views(
+        &mut self,
+        scene: &SceneStorage,
+        parity: usize,
+        canvas: (u32, u32),
+        scale: RenderScale,
+        draws: bool,
+    ) {
+        let hidden = self.hidden_mirrors(scene, parity, canvas, scale);
         let camera_layers = self.views[ViewId::CAMERA.index()].layers();
         let halvings = self.mirror_halvings;
-        for view in self.views.iter_mut().skip(1) {
+        for (index, view) in self.views.iter_mut().enumerate().skip(1) {
             view.follow_camera(halvings, camera_layers);
             let made = view.target().graph_size().made(canvas, scale);
-            view.target_mut().pace(made, draws);
+            let hidden = hidden & (1 << index) != 0;
+            view.target_mut().pace(made, draws, hidden);
         }
+    }
+
+    /// The mirrors whose surfaces no camera of the frame sees, as a mask of view places: those that
+    /// name their surfaces, and that no other pass and no effect reads.
+    fn hidden_mirrors(
+        &mut self,
+        scene: &SceneStorage,
+        parity: usize,
+        canvas: (u32, u32),
+        scale: RenderScale,
+    ) -> u32 {
+        let shows = |maps: &EffectMaps| {
+            let views = maps
+                .textures
+                .iter()
+                .map(|&map| self.textures.pass_view(map));
+            views.fold(0, |mask, view| mask | view)
+        };
+        let effects = self.effects.iter();
+        let read = effects.fold(0, |mask, effect| mask | shows(&effect.maps));
+        let views = self.views.iter().filter(|view| !view.is_removed());
+        let read = views.fold(read, |mask, view| {
+            let sampled = view.fullscreen_pass().map_or(0, |pass| shows(&pass.maps))
+                | view.compute_pass().map_or(0, |pass| shows(&pass.maps));
+            mask | view.target().reads | sampled
+        });
+        let mut hidden = self
+            .views
+            .iter()
+            .enumerate()
+            .filter(|(_, view)| !view.is_removed() && view.mirrored().is_some())
+            .fold(0, |mask, (index, _)| mask | (1 << index))
+            & self.sight.named()
+            & !read;
+        for index in 0..self.views.len() {
+            if hidden == 0 {
+                break;
+            }
+            // The camera's view and the views that draw into a rectangle of the canvas show the
+            // mirrors. A pass draws none that it does not read.
+            let view = &self.views[index];
+            let on_canvas = view.canvas_rect().is_some() && !view.is_removed();
+            if index != ViewId::CAMERA.index() && !(on_canvas && view.target().enabled) {
+                continue;
+            }
+            let near = match view.camera() {
+                Some((_, Lens::Perspective(lens))) => f64::from(lens.near),
+                _ => 0.0,
+            };
+            let sees_ground = view.layers() & DEFAULT_LAYERS != 0;
+            let frame = self.view_frame(ViewId::from_index(index), scene, parity, canvas, scale);
+            // A view without a camera draws nothing.
+            let Some(frame) = frame else {
+                continue;
+            };
+            let looker = Looker {
+                eye: frame.camera.absolute(),
+                view_proj: &frame.uniform.view_proj,
+                near,
+            };
+            for place in 1..self.views.len() {
+                if hidden & (1 << place) != 0 && self.sight.sees(place, &looker, sees_ground) {
+                    hidden &= !(1 << place);
+                }
+            }
+        }
+        hidden
+    }
+
+    /// Names the surfaces that show the mirror view `view`, as boxes in the world, from the next
+    /// frame on. The view then draws only in frames whose cameras may see one of them (see
+    /// [`crate::sight`]): in none, for no boxes. An object that shows the mirror outside the boxes
+    /// may show an old image. Allocates only when the views name more boxes than ever before.
+    pub fn set_view_surfaces(
+        &mut self,
+        view: ViewId,
+        surfaces: impl ExactSizeIterator<Item = SurfaceBox>,
+    ) -> Result<(), TryReserveError> {
+        if view == ViewId::CAMERA || view.index() >= self.views.len() {
+            return Ok(());
+        }
+        self.sight.set_surfaces(view, surfaces)
+    }
+
+    /// Lets any surface show the mirror view `view`, which then draws whatever the cameras see.
+    pub fn clear_view_surfaces(&mut self, view: ViewId) {
+        self.sight.clear_surfaces(view);
+    }
+
+    /// Sets the ground that hides what is behind it from the cameras that draw the default layers,
+    /// or `None` for a scene without one.
+    pub fn set_ground(&mut self, ground: Option<Ground>) {
+        self.sight.set_ground(ground);
+    }
+
+    /// The ground that hides what is behind it, to set how it draws.
+    pub fn ground_mut(&mut self) -> Option<&mut Ground> {
+        self.sight.ground_mut()
     }
 
     /// Picks the reflection probe that captures in frame `frame`, and switches the capture views
@@ -4763,22 +5137,34 @@ impl SceneSettings {
         self.lighting.shadow_quality = quality;
     }
 
-    /// Makes every shadow cascade and tile draw again in the next frame, as after a material moved
-    /// its casters' vertices, such as a new displacement scale.
-    pub fn mark_casters_moved(&mut self) {
-        self.casters_moved = true;
+    /// Notes the casters of `shapes`, those of the frame's layout, that take their shape from the
+    /// target of a view in `written`, a mask of view places. The shadow maps that they can land in
+    /// draw again in the next frame.
+    pub(crate) fn follow_written(&mut self, shapes: &CasterShapes, written: u32) {
+        self.reshaped.note_written(shapes, written);
     }
 
-    /// True once after [`Self::shadow_frame`] found that casters moved, when the point and spot
-    /// lights' tiles must draw again.
-    pub fn take_tiles_stale(&mut self) -> bool {
-        std::mem::take(&mut self.tiles_stale)
+    /// Notes the casters of `shapes`, those of the frame's layout, that take their shape from a
+    /// texture which this frame gave other texels, as [`Self::follow_written`] does for a pass. Call
+    /// it once the frame's texture work is recorded. Images that arrive in one frame count once.
+    pub(crate) fn follow_new_texels(&mut self, shapes: &CasterShapes) {
+        self.reshaped
+            .note_texels(shapes, self.textures.new_texels());
+        self.textures.forget_new_texels();
+    }
+
+    /// The casters whose shapes changed before the frame that [`Self::shadow_frame`] planned last,
+    /// whatever changed them: a pass, an image or a value of their material. Every kept shadow map
+    /// asks this, and [`changed_rows`](crate::caster_shapes::changed_rows) for the rows of a batch.
+    pub(crate) fn reshaped(&self) -> &Reshaped {
+        self.reshaped.found()
     }
 
     /// Forgets what the shadow map's layers hold, so every cascade draws in the next frame with
     /// shadows. A builder calls it when it makes its GPU objects again.
     pub fn forget_shadow_maps(&mut self) {
         self.shadow_schedule.reset();
+        self.still_shadows.reset();
         self.object_shading.forget();
     }
 
@@ -4794,28 +5180,45 @@ impl SceneSettings {
 
     /// The main directional light's shadows in the next frame, whose targets have the canvas's
     /// size: its cascades, fitted to the camera's view, with the cascades that draw in this frame,
-    /// or `None` when the light casts no shadows or the camera has nothing to draw from. Call it
-    /// once per frame, as it moves the cascades' update schedule on.
-    pub fn shadow_frame(&mut self, input: &FrameInput<'_>) -> Option<ShadowFrame> {
-        if std::mem::take(&mut self.casters_moved) {
-            self.shadow_schedule.reset();
-            self.tiles_stale = true;
+    /// or `None` when the light casts no shadows or the camera has nothing to draw from. `shapes`
+    /// are the casters' of the last layout. Call it once per frame, as it moves the cascades'
+    /// update schedule on.
+    pub(crate) fn shadow_frame(
+        &mut self,
+        input: &FrameInput<'_>,
+        shapes: &CasterShapes,
+    ) -> Option<ShadowFrame> {
+        for (id, what) in self.materials.drain_value_changes() {
+            let structure = input.structure_changed;
+            self.reshaped.note_values(shapes, id, what, structure);
         }
+        self.reshaped.find(
+            shapes,
+            input.scene,
+            input.batches,
+            &self.levels,
+            input.structure_changed,
+        );
         let frame = self.fit_shadows(input);
         if frame.is_none() {
             self.shadow_schedule.reset();
+            self.still_shadows.release();
             self.moving_casters.forget();
         } else if !input.draws {
             // The cascades that this frame planned draw nothing, so every cascade draws in the next
             // frame that draws.
             self.shadow_schedule.reset();
+            self.still_shadows.reset();
         }
         frame
     }
 
     fn fit_shadows(&mut self, input: &FrameInput<'_>) -> Option<ShadowFrame> {
         let (scene, parity, canvas) = (input.scene, input.parity(), input.canvas);
-        let shadow = self.lighting.sun_shadow?;
+        let mut shadow = self.lighting.sun_shadow?;
+        if self.shadow_fit.sun > 0 {
+            shadow.map_size = shadow.map_size.min(self.shadow_fit.sun);
+        }
         // A masked custom material's caster reads the camera's view and target, since its own
         // belong to the light.
         let shading = ShadingCamera::of(&self.view_frame(
@@ -4827,6 +5230,7 @@ impl SceneSettings {
         )?);
         let (camera, lens) = self.views[ViewId::CAMERA.index()].camera()?;
         let slot = scene.resolve(camera).ok()?;
+        let view_lens = lens;
         let (fitter, lens) = self
             .shadow_camera
             .and_then(|(camera, lens)| Some((scene.resolve(camera).ok()?, lens)))
@@ -4858,6 +5262,10 @@ impl SceneSettings {
             distance = held;
         }
         let quality = self.lighting.shadow_quality;
+        let (keeps_still, switched) = self.still_shadows.switch(quality.keep_still);
+        if switched {
+            self.shadow_schedule.reset();
+        }
         let settings = ShadowSettings {
             cascades: shadow.cascades,
             map_size: shadow.map_size,
@@ -4869,7 +5277,19 @@ impl SceneSettings {
             blend: quality.blend,
             angular_size: shadow.angular_size,
             soft_taps: quality.soft_taps,
+            kept: 0,
         };
+        let kept = if keeps_still {
+            self.still_shadows.room(
+                settings.cascade_count(),
+                shadow.map_size,
+                self.cascade_depth.texel_bytes(),
+                quality.still_limit,
+            )
+        } else {
+            0
+        };
+        let settings = ShadowSettings { kept, ..settings };
         let [x, y, z, _] = self.lighting.sun_direction;
         let position = scene.cell_position(slot, parity);
         let absolute = position.absolute();
@@ -4892,10 +5312,12 @@ impl SceneSettings {
             },
         );
         let moving = &self.moving_casters;
-        // A still view has no moving caster for a far cascade to follow, so every cascade draws in
-        // each frame while nothing outside the list changed: the frames of one parity then hold the
-        // same list, and the view settles. A frame that changed draws the schedule's own cascades,
-        // and so does a view of casters that sway, whose picture never settles.
+        // A still view settles once two frames of one parity hold the same list, and those come two
+        // frames apart. So a far cascade draws in every second frame there at the least, whatever its
+        // interval, and one with a shorter interval keeps it. WebGL2 keeps a view's index list only
+        // from one frame to the next, so each cascade draws in every frame there. A frame that
+        // changed draws the schedule's own cascades, and so does a view of casters that sway, whose
+        // picture never settles.
         let casters = CasterFrame {
             scene,
             batches: input.batches,
@@ -4904,17 +5326,29 @@ impl SceneSettings {
             camera: absolute,
             seconds: self.clock[1],
         };
-        let interval = if settled(input, self.still_enabled()) && !moving.sway(&casters) {
-            1
+        let rests = settled(input, self.still_enabled()) && !moving.sway(&casters);
+        let interval = if rests {
+            let longest = if self.still_shadows.able() { 2 } else { 1 };
+            quality.far_interval.min(longest)
         } else {
             quality.far_interval
         };
+        // The map of the highest casters follows the cascades in frames with soft edges alone
+        // ([`crate::sun_reach`]), so every cascade draws in the first of them.
+        let soft = settings.is_soft();
+        if !std::mem::replace(&mut self.soft_shadows, soft) && soft {
+            self.shadow_schedule.reset();
+        }
         let drawn = self.shadow_schedule.plan(
             &mut cascades,
             absolute,
             shadow.map_size,
             interval,
             |bounds, texel, enough| {
+                // A caster that changed its shape moved by any distance.
+                if touches_any(&casters, self.reshaped.found(), bounds, texel) {
+                    return f32::INFINITY;
+                }
                 if !quality.follow_movers {
                     return 0.0;
                 }
@@ -4926,12 +5360,50 @@ impl SceneSettings {
                 moving.largest_move(&casters, bounds, texel, enough, sway_speed)
             },
         );
+        let still = if keeps_still {
+            let mut changes = std::mem::take(self.still_shadows.changes());
+            let by_values = |batch: &InstanceBatch| self.casts_by_row_values(batch);
+            moving.still_edges(&casters, input.frame, input.structure_changed, &mut changes);
+            moving.still_changes(
+                &casters,
+                input.frame,
+                input.snapshot,
+                by_values,
+                &mut changes,
+            );
+            // The frame's own changes start a new list, so these come after them.
+            moving.still_reshaped(&casters, self.reshaped.found(), &mut changes);
+            *self.still_shadows.changes() = changes;
+            let picks = Picks {
+                quality: self.level_quality,
+                canvas,
+                scale: self.level_scale,
+                card_pixels: self.card_pixels(&self.views[ViewId::CAMERA.index()]),
+                lens: view_lens,
+            };
+            let still = self.still_shadows.plan(
+                &mut cascades,
+                absolute,
+                shadow.map_size,
+                drawn,
+                kept,
+                picks,
+                input.structure_changed,
+                rests,
+            );
+            self.shadow_schedule.take_boxes(&cascades, drawn);
+            still
+        } else {
+            StillMaps::default()
+        };
         Some(ShadowFrame {
             cascades,
             settings,
             camera: position,
             layers: shadow.layers,
             drawn,
+            keeps_still,
+            still,
             depth: self.cascade_depth,
             clock: self.clock,
             shading,
@@ -5052,6 +5524,151 @@ impl SceneSettings {
         (key, group)
     }
 
+    /// True when the caster that draws with `caster` and `material`, as [`Self::caster_of`] gives
+    /// them, may change its shadow while its object stands still: its WGSL moves its vertices or
+    /// cuts it, and the material does not hold its casters still.
+    pub(crate) fn caster_moves(&self, caster: DrawKey, material: u32) -> bool {
+        let cuts = permutation::ALPHA_MASK | permutation::ALPHA_HASH;
+        caster.template >= template::CUSTOM_FIRST
+            && !self.casts_still(material)
+            && (self.sways(material)
+                || caster.permutation & cuts != 0
+                || self.materials.draws_whole_shader(material))
+    }
+
+    /// The kept maps of still casters.
+    pub(crate) fn still_shadows_mut(&mut self) -> &mut StillShadows {
+        &mut self.still_shadows
+    }
+
+    /// Adds to `shapes` what gives a caster its shape: the textures and the material's values that
+    /// move its vertices or cut its holes. A kept shadow must draw again after one of them changes.
+    /// `caster` and `material` are the caster's, as [`Self::caster_of`] gives it, and `group` is the
+    /// bind group of its textures, or 0. `still` is true for a caster that the still map holds.
+    ///
+    /// A displaced caster keeps its whole shape, so only its displacement map counts and not the
+    /// other maps of its group. A mask of the engine's templates reads the opacity, the cutoff and
+    /// the base color map, the only map that its caster binds. The hash that an alpha hash tests
+    /// takes the cutoff's place. A custom material's coverage may read any of its textures, its
+    /// uniforms and the values of its surface, so all of them count.
+    ///
+    /// A custom material that sways follows its own rules already: its tiles draw in every frame and
+    /// its far cascades by its speed. So neither a pass nor a value counts for it. One that declares
+    /// its casters still keeps its shadow beside a pass, which may write in every frame, but a value
+    /// that the sketch changes counts, as the declaration speaks of the view alone. An image comes
+    /// once, so it counts for both.
+    pub(crate) fn note_shape(
+        &self,
+        shapes: &mut CasterShapes,
+        caster: DrawKey,
+        group: u32,
+        material: u32,
+        still: bool,
+    ) {
+        let custom = caster.template >= template::CUSTOM_FIRST;
+        let masked = caster.permutation & permutation::ALPHA_MASK != 0;
+        if !(custom || masked || caster.displaces()) {
+            return;
+        }
+        let id = material.wrapping_sub(1);
+        let mut shape = Shape {
+            material: id,
+            views: 0,
+            values: 0,
+            still,
+            textures: [Handle::NONE; MAP_SLOTS],
+        };
+        if caster.displaces() {
+            let map = self.materials.displacement_map(id);
+            shape.textures[MapSlot::Normal as usize] = map;
+            shape.views = self.textures.pass_view(map);
+            shape.values = change::HEIGHT;
+        } else if !custom {
+            shape.values = change::OPACITY;
+            if caster.permutation & permutation::ALPHA_HASH == 0 {
+                shape.values |= change::CUTOFF;
+            }
+            if group != 0 {
+                let map = self.materials.map(id, MapSlot::BaseColor);
+                shape.textures[MapSlot::BaseColor as usize] = map;
+                shape.views = self.textures.pass_view(map);
+                shape.values |= change::UV;
+            }
+        } else {
+            let (sways, still) = (self.sways(material), self.casts_still(material));
+            if group != 0 {
+                shape.textures = self.materials.maps(id);
+                if !sways && !still {
+                    shape.views = self.textures.group_pass_views(group);
+                }
+            }
+            if !sways || still {
+                shape.values = if self.cuts_its_shadow(material) {
+                    change::CUTS
+                } else {
+                    change::OWN
+                };
+            }
+        }
+        shapes.add(shape);
+    }
+
+    /// True when the casters of `batch` may take their shape from their rows' colors or own values,
+    /// at any level: a custom material's caster builds read them. One that sways draws its tiles in
+    /// every frame, whatever its rows hold.
+    pub(crate) fn casts_by_row_values(&self, batch: &InstanceBatch) -> bool {
+        let reads = |material: u32| {
+            (self.casts_its_own_way(material) || self.cuts_its_shadow(material))
+                && (!self.sways(material) || self.casts_still(material))
+        };
+        batch.has_row_values()
+            && (reads(batch.material())
+                || self
+                    .levels
+                    .of(batch.mesh())
+                    .is_some_and(|set| set.materials().any(reads)))
+    }
+
+    /// True when casters with the mesh and the material of these engine ids move their vertices by a
+    /// vertex offset that their shadows follow in every frame, at the mesh itself or at one of its
+    /// levels. A shadow map picks a level by its own texels, so any of them may draw there.
+    pub(crate) fn casters_sway(&self, mesh: u32, material: u32) -> bool {
+        let sways = |material: u32| self.sways(material) && !self.casts_still(material);
+        let named = |set: &LevelSet| set.materials().any(sways);
+        sways(material) || self.levels.of(mesh).is_some_and(named)
+    }
+
+    /// The updates of the vertices of the mesh with engine id `mesh` and of its levels, which a
+    /// shadow map may draw instead: 0 for no mesh, and for vertices that never changed.
+    pub(crate) fn vertex_updates(&self, mesh: u32) -> u32 {
+        let updates = |mesh: u32| {
+            let mesh = mesh.checked_sub(1).and_then(|id| self.meshes.mesh(id));
+            mesh.map_or(0, |mesh| mesh.updates)
+        };
+        let levels = self.levels.of(mesh).into_iter();
+        let levels = levels.flat_map(|set| (1..set.len()).map(|level| set.mesh(level)));
+        levels.fold(updates(mesh), |sum, level| sum.wrapping_add(updates(level)))
+    }
+
+    /// True when casters with the mesh and the material of these engine ids may change their
+    /// shadows while their objects stand still, as [`Self::caster_moves`] says.
+    pub(crate) fn pair_casts_anew(&self, mesh: u32, material: u32) -> bool {
+        let pipeline = self.pipeline_of(mesh, material);
+        pipeline.is_some_and(|pipeline| {
+            self.caster_moves(self.caster_of(pipeline, material).0, material)
+        })
+    }
+
+    /// True when the casters of a level of the mesh with engine id `mesh` may change their shadows
+    /// while their objects stand still, by a material that the level names for itself. A shadow map
+    /// picks a level by its own texels, so any level may draw there.
+    pub(crate) fn levels_cast_anew(&self, mesh: u32) -> bool {
+        self.levels.of(mesh).is_some_and(|set| {
+            let anew = |level| self.pair_casts_anew(set.mesh(level), set.material(level));
+            (1..set.len()).any(anew)
+        })
+    }
+
     /// The pipeline that draws the motion of a pair whose mesh and material draw with `pipeline`,
     /// and the bind group of the map that it reads, or 0 for none, as [`motion::motion_key`]
     /// picks it: `None` for a pair that draws no motion. A masked material of the engine's mesh
@@ -5082,10 +5699,10 @@ impl SceneSettings {
         Some((key, group))
     }
 
-    /// True while a pass of the frame reads the motion target: motion blur, or in development
-    /// builds the motion debug view.
+    /// True while a pass of the frame reads the motion target: temporal anti-aliasing, motion blur,
+    /// or in development builds the motion debug view.
     pub fn motion_wanted(&self) -> bool {
-        self.motion_shown() || self.motion_blur().is_some()
+        self.motion_shown() || self.taa().is_some() || self.motion_blur().is_some()
     }
 
     /// True while the motion debug view shows.
@@ -5512,7 +6129,11 @@ impl SceneSettings {
             // The camera that a material's surface reads, which is this view's own camera. A
             // light's view carries the scene camera in these fields instead.
             camera_view_proj: view_proj,
-            camera_target: [width, height, 1.0 / width, 1.0 / height],
+            camera_target: {
+                let (wide, high) = view.draw_size(canvas, self.level_scale);
+                let share = |pixels: u32| 1.0 / pixels.max(1) as f32;
+                [width, height, share(wide), share(high)]
+            },
             camera_eye: camera.eye,
             sun_direction: self.lighting.sun_direction,
             sun_color: self.lighting.sun_color,
@@ -5738,6 +6359,9 @@ pub(crate) fn write_lent<'a>(
     Ok(())
 }
 
+/// The step of a mesh buffer's size in bytes.
+const BUFFER_STEP: u64 = 256;
+
 /// How large one mesh page's GPU vertex and index buffers are, and how much of the page they hold.
 #[derive(Clone, Copy, Debug, Default)]
 struct PageBuffers {
@@ -5760,8 +6384,8 @@ impl PageBuffers {
 
     /// The bytes that the next upload copies into the arena: the vertices that changed in place, and
     /// the last word of the new indices, which can need padding.
-    fn pending_bytes(&self, page: &Page) -> usize {
-        let held = if self.outgrown(page) {
+    fn pending_bytes(&self, page: &Page, remade: bool) -> usize {
+        let held = if remade {
             PageBuffers::default()
         } else {
             *self
@@ -5782,6 +6406,8 @@ pub(crate) struct MeshBuffers {
     frame: Option<u32>,
     /// True when the last upload wrote from the pages' own memory.
     lent: bool,
+    /// The bytes that the buffers may take, `u64::MAX` for no limit.
+    room: u64,
 }
 
 impl MeshBuffers {
@@ -5791,7 +6417,87 @@ impl MeshBuffers {
             pages: Vec::new(),
             frame: None,
             lent: false,
+            room: u64::MAX,
         }
+    }
+
+    /// Says how many bytes the buffers may take, `u64::MAX` for no limit. The next upload makes
+    /// buffers with room to grow within it, and trims those with more once they pass it together.
+    pub(crate) fn set_room(&mut self, bytes: u64) {
+        self.room = bytes;
+    }
+
+    /// The bytes that the buffers take after the next upload, with no room to grow in those that it
+    /// makes.
+    #[optimize(size)]
+    #[inline(never)]
+    fn needed(&self, pages: &[Page], trims: Option<fn(u64) -> u64>) -> u64 {
+        let mut needed = 0;
+        for (p, page) in pages.iter().enumerate() {
+            let buffers = self.pages.get(p).copied().unwrap_or_default();
+            let (vertices, indices) = page.buffer_bytes();
+            needed += match Self::remakes(&buffers, page, trims) {
+                true => vertices + indices,
+                false => u64::from(buffers.vertex_bytes) + u64::from(buffers.index_bytes),
+            };
+        }
+        needed
+    }
+
+    /// The spare bytes to which the next upload trims buffers for a page of `held` bytes, or `None`
+    /// while all buffers together stay within their room after it. Where the pages fit, a trimmed
+    /// page keeps none, and the next page to outgrow its buffers gets all the room. Where they do
+    /// not, each keeps a small part, or each mesh that follows would send its whole page again.
+    #[optimize(size)]
+    #[inline(never)]
+    fn trims(&self, pages: &[Page]) -> Option<fn(u64) -> u64> {
+        if self.room == u64::MAX || self.needed(pages, None) <= self.room {
+            return None;
+        }
+        let mut held = 0;
+        for page in pages {
+            let (vertices, indices) = page.buffer_bytes();
+            held += vertices + indices;
+        }
+        Some(if held > self.room {
+            |held| held / 16
+        } else {
+            |_| 0
+        })
+    }
+
+    /// True when the next upload makes the buffers of a page again: they are too small, or hold
+    /// more to spare than `trims` leaves.
+    fn remakes(buffers: &PageBuffers, page: &Page, trims: Option<fn(u64) -> u64>) -> bool {
+        let (vertices, indices) = page.buffer_bytes();
+        let held = vertices + indices;
+        let bytes = u64::from(buffers.vertex_bytes) + u64::from(buffers.index_bytes);
+        buffers.outgrown(page)
+            || trims.is_some_and(|spare| bytes > held + spare(held) + 2 * BUFFER_STEP)
+    }
+
+    /// The sizes of new buffers for `page` with at most `spare` bytes to grow in: half as much
+    /// again as the page where that fits.
+    #[optimize(size)]
+    #[inline(never)]
+    fn sizes(page: &Page, spare: u64) -> Option<(u32, u32)> {
+        let limit = MAX_BUFFER_BYTES as u32;
+        let (vertices, indices) = page.buffer_bytes();
+        let grown = (
+            grown_size(vertices as u32, limit)?,
+            grown_size(indices as u32, limit)?,
+        );
+        let held = vertices + indices;
+        if u64::from(grown.0) + u64::from(grown.1) <= held.saturating_add(spare) {
+            return Some(grown);
+        }
+        // Each buffer takes its share of what there is to spare.
+        let size = |bytes: u64| {
+            let shared = bytes + (spare as f64 * bytes as f64 / held as f64) as u64;
+            let least = bytes.next_multiple_of(BUFFER_STEP);
+            (shared / BUFFER_STEP * BUFFER_STEP).clamp(least, MAX_BUFFER_BYTES) as u32
+        };
+        Some((size(vertices), size(indices)))
     }
 
     /// True when the last upload wrote from the pages' own memory. The still-camera comparison
@@ -5815,12 +6521,13 @@ impl MeshBuffers {
 
     /// The most that the next [`MeshBuffers::upload`] copies into the arena.
     pub(crate) fn pending_bytes(&self, pages: &[Page]) -> usize {
+        let trims = self.trims(pages);
         pages
             .iter()
             .enumerate()
             .map(|(p, page)| {
                 let buffers = self.pages.get(p).copied().unwrap_or_default();
-                buffers.pending_bytes(page)
+                buffers.pending_bytes(page, Self::remakes(&buffers, page, trims))
             })
             .sum()
     }
@@ -5849,19 +6556,34 @@ impl MeshBuffers {
             }
         }
         let mut remade = false;
+        let trims = self.trims(pages);
+        // It counts every page, so a page's room to grow never takes what a page after it needs.
+        let mut total = self.needed(pages, trims);
         for (p, page) in pages.iter_mut().enumerate() {
             if self.pages.len() <= p {
                 self.pages.push(PageBuffers::default());
             }
             let (vertex_id, index_id) = self.ids(p as u32);
             let buffers = &mut self.pages[p];
-            if buffers.outgrown(page) {
-                let limit = MAX_BUFFER_BYTES as u32;
-                let full = || RecordError::BufferFull { bytes: limit };
-                let (vertex_bytes, index_bytes) = page.buffer_bytes();
+            if Self::remakes(buffers, page, trims) {
+                let (vertices, indices) = page.buffer_bytes();
+                let held = vertices + indices;
+                // The first buffers of a page past the room take no part of it to grow.
+                let mut spare = match trims {
+                    Some(spare) if buffers.vertex_bytes > 0 => spare(held),
+                    _ => 0,
+                };
+                if buffers.outgrown(page) {
+                    spare = spare.max(self.room.saturating_sub(total));
+                }
+                let sizes = Self::sizes(page, spare);
+                let (vertex_bytes, index_bytes) = sizes.ok_or(RecordError::BufferFull {
+                    bytes: MAX_BUFFER_BYTES as u32,
+                })?;
+                total += (u64::from(vertex_bytes) + u64::from(index_bytes)).saturating_sub(held);
                 *buffers = PageBuffers {
-                    vertex_bytes: grown_size(vertex_bytes as u32, limit).ok_or_else(full)?,
-                    index_bytes: grown_size(index_bytes as u32, limit).ok_or_else(full)?,
+                    vertex_bytes,
+                    index_bytes,
                     ..PageBuffers::default()
                 };
                 let copied = buffer_usage::COPY_DST;
@@ -6109,6 +6831,7 @@ mod tests {
     use crate::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
     use crate::mirror::Mirror;
     use crate::view::{CanvasRect, Fullscreen, PassSource, ViewTarget};
+    use null3d_core::scene::{Command, flags};
 
     /// The canvas of the level tests, and a lens a quarter turn high, whose `P[1][1]` is 1.
     const LEVEL_CANVAS: (u32, u32) = (800, 400);
@@ -6216,6 +6939,532 @@ mod tests {
         assert_eq!(rows, [400.0, 400.0, 200.0, 100.0, 400.0, 50.0, 400.0]);
         let rows = level_rows(views(), RenderScale::from_thousandths(500));
         assert_eq!(rows, [200.0, 200.0, 100.0, 50.0, 200.0, 50.0, 200.0]);
+    }
+
+    /// The temporal upscale draws a smaller picture and rebuilds the canvas, so the levels, the
+    /// patches, the smallest bounds, the leaf cards and the mirrors count the canvas's rows, and the
+    /// grass reads them in the frame's uniforms. A trial setting counts the smaller picture's.
+    #[test]
+    fn the_upscale_picks_by_the_canvas_and_not_by_the_smaller_picture() {
+        let floor = Mirror::new([0.0, 1.0, 0.0], [0.0; 3]).unwrap();
+        let rows = |upscale: Option<taa::Upscale>, scale: u32| {
+            let mut scene = SceneStorage::with_capacity(1);
+            let camera = scene.reserve().unwrap();
+            let made = Command::create(camera, Handle::NONE, 1, flags::VISIBLE);
+            scene.apply_commands(&[made], 1).unwrap();
+            scene.update_transforms(&JobSystem::new(0));
+            let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+            let settings = renderer.settings_mut();
+            settings.set_level_quality(LevelQuality {
+                threshold: 1.0,
+                card_pixels: 1.0,
+                ..LevelQuality::default()
+            });
+            settings.set_camera(camera, LEVEL_LENS);
+            settings.set_taa(upscale.map(|upscale| Taa {
+                upscale: Some(upscale),
+                ..Taa::default()
+            }));
+            let scale = RenderScale::from_thousandths(scale);
+            settings.set_level_scale(scale);
+            let mirror = View::mirror(floor, None, None).with_target(share(1));
+            let mirror = settings.add_view(mirror).unwrap();
+            let [seen, mirrored] =
+                [ViewId::CAMERA, mirror].map(|view| settings.level_view(view, LEVEL_CANVAS));
+            let light = LightLens::Parallel { texel: 0.1 };
+            let light = settings.shadow_level_view(LEVEL_CANVAS, light);
+            let frame = settings
+                .view_frame(ViewId::CAMERA, &scene, 0, LEVEL_CANVAS, scale)
+                .unwrap();
+            let [_, drawn, _, row] = frame.uniform.camera_target;
+            (
+                [seen.factor, seen.bounds, seen.cards, mirrored.factor].map(|f| (f * 2.0).round()),
+                light,
+                drawn,
+                (1.0 / row).round(),
+            )
+        };
+        let full = rows(None, 1000);
+        let upscaled = rows(Some(taa::Upscale::default()), 500);
+        assert_eq!(full.0, [400.0, 400.0, 400.0, 200.0]);
+        assert_eq!(upscaled.0, full.0);
+        assert_eq!((full.2, full.3), (400.0, 400.0));
+        assert_eq!(
+            (upscaled.2, upscaled.3),
+            (200.0, 400.0),
+            "drawn and counted"
+        );
+        let small = rows(Some(taa::Upscale { small_levels: true }), 500);
+        assert_eq!(small.0, [200.0, 200.0, 200.0, 100.0]);
+        assert_eq!((small.2, small.3), (200.0, 200.0));
+        assert_eq!(upscaled.1, full.1, "the lights' share of the camera's rule");
+    }
+
+    /// A mirror's cloud step marches the directions that the mirror's own frame draws, at the size of
+    /// its picture, and only in the frames that draw the mirror.
+    #[test]
+    fn a_mirrors_cloud_step_sees_what_the_mirror_draws_when_it_draws() {
+        let scale = RenderScale::FULL;
+        let mut scene = SceneStorage::with_capacity(1);
+        let camera = scene.reserve().unwrap();
+        scene.set_position(camera, [3.0, 4.0, 5.0]).unwrap();
+        // Turned a little to the side and down.
+        scene
+            .set_rotation(camera, [-0.149, 0.196, 0.030, 0.9687])
+            .unwrap();
+        let made = Command::create(camera, Handle::NONE, 1, flags::VISIBLE);
+        scene.apply_commands(&[made], 1).unwrap();
+        scene.update_transforms(&JobSystem::new(0));
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        settings.set_camera(camera, LEVEL_LENS);
+        settings.set_background_source(Some(Background {
+            source: BackgroundSource::Sky(crate::background::Sky::default()),
+            intensity: 1.0,
+            blur: 0.0,
+            rotation: [0.0; 3],
+            sun_visibility: 1.0,
+        }));
+        settings.set_cloud_steps(32);
+        let water = Mirror::new([0.0, 1.0, 0.0], [0.0, 1.0, 0.0]).unwrap();
+        let mirror = View::mirror(water, Some(1), None).with_target(ViewTarget {
+            every: 2,
+            ..ViewTarget::default()
+        });
+        let mirror = settings.add_view(mirror).unwrap();
+        let textures = settings.textures_mut();
+        let place = mirror.index() as u32;
+        textures
+            .create_pass(place, 64, 64, null3d_gpu::drawlist::format::RGBA16_FLOAT)
+            .unwrap();
+        let parity = scene.parity();
+        let frame = |settings: &mut SceneSettings| {
+            settings.pace_views(&scene, parity, LEVEL_CANVAS, scale, true);
+            settings.mark_shown_views();
+            settings.cloud_frame(&scene, parity, LEVEL_CANVAS, scale, true);
+            let [first, second] =
+                settings.mirror_cloud_frames(&scene, parity, LEVEL_CANVAS, scale, true);
+            assert_eq!(second, None);
+            first
+        };
+        let clouds = frame(settings).expect("the mirror keeps a history");
+        assert_eq!(clouds.view, mirror);
+        let (to_direction, size) = clouds.frame.expect("the mirror draws").seen();
+        assert_eq!(size, (400, 200), "half of the canvas");
+        let drawn = settings
+            .view_frame(mirror, &scene, parity, LEVEL_CANVAS, scale)
+            .unwrap()
+            .uniform;
+        let apply = |m: &Mat4, v: [f32; 4]| -> [f32; 4] {
+            std::array::from_fn(|row| (0..4).map(|k| m[k * 4 + row] * v[k]).sum())
+        };
+        for ndc in [[0.0, 0.0], [0.7, -0.4], [-0.9, -0.8]] {
+            let [x, y, z, w] = apply(&to_direction, [ndc[0], ndc[1], 0.5, 1.0]);
+            let eye = drawn.camera_position;
+            let far = |v: f32, k: usize| eye[k] + v / w * 1e6;
+            let shown = apply(&drawn.view_proj, [far(x, 0), far(y, 1), far(z, 2), 1.0]);
+            for k in 0..2 {
+                let at = shown[k] / shown[3];
+                assert!((at - ndc[k]).abs() < 1e-3, "{ndc:?} draws at {shown:?}");
+            }
+        }
+
+        // The next frame is not the mirror's turn, and the one after it goes on with its history.
+        let waits = frame(settings).expect("it keeps its history while it waits");
+        assert_eq!(waits.frame, None);
+        let kept = settings.mirror_clouds[0];
+        settings.restart_clouds(true);
+        assert_ne!(
+            settings.mirror_clouds[0], kept,
+            "textures made while it waits hold nothing"
+        );
+        settings.mirror_clouds[0] = kept;
+        let next = frame(settings).unwrap().frame.expect("its turn");
+        assert_ne!(next, clouds.frame.unwrap(), "the average goes on");
+
+        // An orthographic camera looks one way at every pixel, so its mirror keeps no history.
+        let flat = crate::camera::Orthographic {
+            height: 10.0,
+            width: None,
+            center: [0.0; 2],
+            near: 0.1,
+            far: 100.0,
+            shift: [0.0; 2],
+        };
+        settings.set_camera(camera, flat);
+        assert_eq!(frame(settings), None);
+    }
+
+    /// A sea that mirrors a sky of layered clouds once in some frames, under a camera that a test
+    /// places in each frame.
+    struct Sea {
+        scene: SceneStorage,
+        renderer: CpuCulledRenderer,
+        camera: Handle,
+        /// The frames so far, and those of them in which the sky's time ran.
+        frames: u32,
+        drifted: u32,
+        /// The sketch's time, and how long each frame takes, in seconds.
+        time: f32,
+        lasts: f32,
+        /// The camera's own cloud step in the last frame.
+        sky: Option<CloudFrame>,
+    }
+
+    /// The bases of the sea's clouds and the height of their bodies, in metres.
+    const SEA_CLOUDS: (f32, f32) = (1000.0, 500.0);
+
+    impl Sea {
+        /// A sea whose mirror draws once in `every` frames.
+        fn new(every: u32) -> Self {
+            let mut scene = SceneStorage::with_capacity(1);
+            let camera = scene.reserve().unwrap();
+            // Turned a little to the side and down.
+            scene
+                .set_rotation(camera, [-0.149, 0.196, 0.030, 0.9687])
+                .unwrap();
+            let made = Command::create(camera, Handle::NONE, 1, flags::VISIBLE);
+            scene.apply_commands(&[made], 1).unwrap();
+            let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+            let settings = renderer.settings_mut();
+            settings.set_camera(camera, LEVEL_LENS);
+            settings.set_cloud_steps(32);
+            let water = Mirror::new([0.0, 1.0, 0.0], [0.0; 3]).unwrap();
+            let mirror = View::mirror(water, Some(1), None).with_target(ViewTarget {
+                every,
+                ..ViewTarget::default()
+            });
+            let mirror = settings.add_view(mirror).unwrap();
+            settings
+                .textures_mut()
+                .create_pass(
+                    mirror.index() as u32,
+                    64,
+                    64,
+                    null3d_gpu::drawlist::format::RGBA16_FLOAT,
+                )
+                .unwrap();
+            Self {
+                scene,
+                renderer,
+                camera,
+                frames: 0,
+                drifted: 0,
+                time: 0.0,
+                lasts: 1.0 / 60.0,
+                sky: None,
+            }
+        }
+
+        /// The mirror's cloud step in the next frame, with the camera at `place` in metres, or none
+        /// while the mirror waits. The sky's time runs only while the sky `drifts`.
+        fn frame(&mut self, place: [f32; 3], drifts: bool) -> Option<CloudFrame> {
+            self.frames += 1;
+            self.drifted += u32::from(drifts);
+            self.scene.begin_frame(self.frames);
+            self.scene.set_position(self.camera, place).unwrap();
+            self.scene.update_transforms(&JobSystem::new(0));
+            let mut atmosphere = crate::physical_sky::Atmosphere {
+                time: self.drifted as f32 / 60.0,
+                ..Default::default()
+            };
+            atmosphere.clouds.on = true;
+            atmosphere.clouds.count = 1;
+            atmosphere.clouds.wind = 0.0;
+            (
+                atmosphere.clouds.layers[0].base,
+                atmosphere.clouds.layers[0].thickness,
+            ) = SEA_CLOUDS;
+            let settings = self.renderer.settings_mut();
+            settings.set_background_source(Some(Background {
+                source: BackgroundSource::Atmosphere(atmosphere),
+                intensity: 1.0,
+                blur: 0.0,
+                rotation: [0.0; 3],
+                sun_visibility: 1.0,
+            }));
+            let (parity, scale) = (self.scene.parity(), RenderScale::FULL);
+            settings.pace_views(&self.scene, parity, LEVEL_CANVAS, scale, true);
+            settings.mark_shown_views();
+            self.time += self.lasts;
+            settings.set_clock(self.time, self.lasts, self.frames);
+            self.sky = settings.cloud_frame(&self.scene, parity, LEVEL_CANVAS, scale, true);
+            let [mirror, _] =
+                settings.mirror_cloud_frames(&self.scene, parity, LEVEL_CANVAS, scale, true);
+            mirror.expect("the mirror keeps a history").frame
+        }
+
+        /// The mirror's cloud steps over `frames` frames of a flight that starts at `from` and moves
+        /// by `step` metres in each, with the camera's place in each.
+        fn fly(
+            &mut self,
+            from: [f32; 3],
+            step: [f32; 3],
+            frames: u32,
+        ) -> Vec<([f32; 3], CloudFrame)> {
+            (0..frames)
+                .filter_map(|n| {
+                    let place = std::array::from_fn(|k| from[k] + step[k] * n as f32);
+                    Some((place, self.frame(place, true)?))
+                })
+                .collect()
+        }
+    }
+
+    /// A mirror that draws once in three frames finds each cloud where its last picture showed it,
+    /// under a camera that flies and climbs. The mirror's march starts at the camera's own height,
+    /// so a climb lowers the clouds in the mirror's directions as it does in the sky.
+    #[test]
+    fn a_climb_moves_a_mirrors_clouds_to_where_its_last_picture_showed_them() {
+        let mut sea = Sea::new(3);
+        let seen = sea.fly([0.0, 80.0, 0.0], [0.2, 0.5, -0.4], 10);
+        assert_eq!(seen.len(), 4, "one frame in three draws the mirror");
+        let toward = |m: &Mat4, [x, y]: [f32; 2]| -> [f32; 3] {
+            let p: [f32; 4] = std::array::from_fn(|row| {
+                m[row] * x + m[4 + row] * y + m[8 + row] * 0.5 + m[12 + row]
+            });
+            let length = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt() * p[3].signum();
+            [p[0] / length, p[1] / length, p[2] / length]
+        };
+        // The height near the bases that a camera under the clouds sees.
+        let clouds = SEA_CLOUDS.0 + 0.2 * SEA_CLOUDS.1;
+        for pair in seen.windows(2) {
+            let [(before, last), (place, frame)] = pair else {
+                unreachable!()
+            };
+            assert!(frame.pace().0 > 1, "the mirror marches in turns");
+            let mut skies = 0;
+            for ndc in [
+                [0.0, 0.0],
+                [0.7, 0.4],
+                [-0.8, 0.1],
+                [0.4, -0.7],
+                [-0.5, 0.8],
+            ] {
+                let d = toward(&frame.seen().0, ndc);
+                if d[1] < 0.05 {
+                    continue;
+                }
+                skies += 1;
+                let far = (clouds - place[1]) / d[1];
+                let then: [f32; 3] = std::array::from_fn(|k| place[k] + d[k] * far - before[k]);
+                let length = (then[0] * then[0] + then[1] * then[1] + then[2] * then[2]).sqrt();
+                let found = toward(&last.seen().0, frame.found(d));
+                for k in 0..3 {
+                    let expected = then[k] / length;
+                    assert!(
+                        (found[k] - expected).abs() < 1e-5,
+                        "{ndc:?} at {place:?}: {found:?}, not {then:?} / {length}"
+                    );
+                }
+            }
+            assert!(skies > 2, "the mirror shows the sky at {skies} points");
+        }
+    }
+
+    /// The clouds cross three frames' pixels between two pictures of a mirror that draws once in
+    /// three frames, so the mirror bounds its rounds and finds its cuts by those, and not by the
+    /// pixels of one frame.
+    #[test]
+    fn a_mirror_counts_the_pixels_that_clouds_cross_between_its_own_pictures() {
+        // The turns of the first picture of a flight at `step` metres a frame, after a slow second.
+        let turns = |every: u32, step: f32| {
+            let mut sea = Sea::new(every);
+            sea.fly([0.0, 80.0, 0.0], [step / 10.0, 0.0, 0.0], 60);
+            let flight = sea.fly([step * 6.0, 80.0, 0.0], [step, 0.0, 0.0], every + 1);
+            flight.last().unwrap().1.pace().0
+        };
+        let most = turns(1, 0.1);
+        let (mut shorter, mut cut) = (false, false);
+        for step in [0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0] {
+            let (one, third) = (turns(1, step), turns(3, step));
+            assert_eq!(third, turns(1, step * 3.0), "at {step} m a frame");
+            shorter |= third > 1 && third < most && one == most;
+            cut |= third == 1 && one > 1;
+        }
+        assert!(
+            shorter,
+            "no round grew shorter for the frames that the mirror waits"
+        );
+        assert!(
+            cut,
+            "no step was too long for the frames that the mirror waits"
+        );
+    }
+
+    #[test]
+    fn a_pass_that_takes_a_removed_ones_place_has_its_own_number() {
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        let pass = View::compute(
+            crate::view::Compute {
+                template: 80,
+                workgroup: [8, 8, 1],
+                dispatch: None,
+                format: null3d_gpu::drawlist::format::RGBA16_FLOAT,
+                after_scene: false,
+                values: [0.0; crate::effects::EFFECT_FLOATS],
+                maps: crate::effects::EffectMaps::NONE,
+                buffers: None,
+                history: true,
+                layers: 1,
+                steps: 1,
+                reset: 0,
+                added: 0,
+            },
+            ViewTarget::default(),
+        );
+        let first = settings.add_view(pass).unwrap();
+        let number = |settings: &SceneSettings, view: ViewId| {
+            settings.views()[view.index()].compute_pass().unwrap().added
+        };
+        let before = number(settings, first);
+        settings.remove_view(first);
+        let second = settings.add_view(pass).unwrap();
+        assert_eq!(second, first, "the same place");
+        assert_ne!(number(settings, second), before);
+        assert_ne!(before, 0);
+    }
+
+    /// The sky and a mirror that draws in every frame or once in three take as many turns in slow frames
+    /// as in fast ones: a slow march would otherwise ask for a shorter round and stay slow.
+    #[test]
+    fn slow_frames_take_no_turns_from_the_sky_or_a_mirror() {
+        for (every, speed) in [(1, 20.0), (1, 60.0), (3, 20.0)] {
+            let turns = |lasts: f32| {
+                let mut sea = Sea::new(every);
+                sea.lasts = lasts;
+                let flight = sea.fly([0.0, 80.0, 0.0], [speed * lasts, 0.0, 0.0], 70);
+                let sky = sea.sky.expect("the camera keeps a history");
+                [sky.pace().0, flight.last().unwrap().1.pace().0]
+            };
+            let fast = turns(1.0 / 60.0);
+            assert!(fast.iter().all(|&n| n > 1), "{fast:?}");
+            for lasts in [1.0 / 30.0, 0.15] {
+                let slow = turns(lasts);
+                assert_eq!(
+                    slow, fast,
+                    "{speed} m/s, once in {every}, {lasts} s a frame"
+                );
+            }
+        }
+    }
+
+    /// The first picture of a mirror after a cut holds nothing of the sky before it, though the
+    /// camera cut while the mirror waited for its turn, and though the sky's time stands.
+    #[test]
+    fn a_cut_leaves_nothing_of_the_old_sky_in_a_mirror() {
+        for drifts in [true, false] {
+            for away in [0.7e3, 5.0e3] {
+                let mut sea = Sea::new(3);
+                let place = |n: u32| [n as f32 * 0.3, 80.0, 0.0];
+                let mut drawn = 0;
+                for n in 0..62 {
+                    drawn = if sea.frame(place(n), drifts).is_some() {
+                        n
+                    } else {
+                        drawn
+                    };
+                }
+                assert!(drawn > 57 && drawn < 61, "the mirror waits at the cut");
+                let after = |n: u32| {
+                    let [x, y, z] = place(n);
+                    [x + away, y, z]
+                };
+                assert!(
+                    sea.frame(after(62), drifts).is_none(),
+                    "the mirror waits still"
+                );
+                let sky = sea.sky.expect("the camera keeps a history").pace();
+                assert_eq!(sky, (1, 1.0), "the sky, {away} m, drifts: {drifts}");
+                let first = sea.frame(after(63), drifts).expect("the mirror's turn");
+                assert_eq!(first.pace(), (1, 1.0), "{away} m, drifts: {drifts}");
+                assert!(first.marches);
+            }
+        }
+    }
+
+    /// The drawn pixels of a median card at which the camera's view and each of `views` start to thin
+    /// their cards, for a setting of 12 pixels counted up to `most` drawn pixels to a CSS pixel.
+    fn card_starts(ratio: f32, thousandths: u32, most: f32, views: Vec<View>) -> Vec<f32> {
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        settings.set_level_quality(LevelQuality {
+            card_pixels: 12.0,
+            card_ratio: most,
+            ..LevelQuality::default()
+        });
+        settings.set_pixel_ratio(ratio);
+        settings.set_level_scale(RenderScale::from_thousandths(thousandths));
+        settings.set_camera(Handle::NONE, LEVEL_LENS);
+        let mut ids = vec![ViewId::CAMERA];
+        ids.extend(
+            views
+                .into_iter()
+                .map(|view| settings.add_view(view).unwrap()),
+        );
+        ids.into_iter()
+            .map(|id| {
+                let rule = settings.level_view(id, LEVEL_CANVAS);
+                // At a threshold of one pixel, the factor is half of the view's rows.
+                rule.factor / rule.cards
+            })
+            .collect()
+    }
+
+    #[test]
+    fn leaf_cards_count_css_pixels_up_to_the_settings_ratio() {
+        for (ratio, scale, most, pixels) in [
+            // A plain screen, and one of fewer pixels than CSS pixels, count drawn pixels.
+            (1.0, 1000, 2.0, 12.0),
+            (0.5, 1000, 2.0, 12.0),
+            (1.5, 1000, 2.0, 18.0),
+            (2.0, 1000, 2.0, 24.0),
+            (3.0, 1000, 2.0, 24.0),
+            // The render scale takes the density down again, and never under a plain screen's.
+            (2.0, 750, 2.0, 18.0),
+            (2.0, 500, 2.0, 12.0),
+            (2.0, 250, 2.0, 12.0),
+            // A ratio of 1 counts drawn pixels on every screen.
+            (3.0, 1000, 1.0, 12.0),
+        ] {
+            let start = card_starts(ratio, scale, most, vec![])[0];
+            assert!(
+                (start - pixels).abs() < 1e-3,
+                "a ratio of {ratio} at {scale} up to {most}: {start}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_mirror_counts_the_canvass_density_and_a_fixed_target_its_own_texels() {
+        let floor = Mirror::new([0.0, 1.0, 0.0], [0.0; 3]).unwrap();
+        let own = |target| View::new(Handle::NONE, LEVEL_LENS, u32::MAX).with_target(target);
+        let views = vec![
+            View::mirror(floor, None, None).with_target(share(1)),
+            own(share(1)),
+            own(sized(256, 1600)),
+        ];
+        let starts = card_starts(2.0, 1000, 2.0, views);
+        assert_eq!(starts, [24.0, 24.0, 24.0, 12.0]);
+    }
+
+    #[test]
+    fn a_cascade_thins_cards_as_the_dense_camera_does() {
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        settings.set_level_quality(LevelQuality {
+            card_pixels: 12.0,
+            card_ratio: 2.0,
+            ..LevelQuality::default()
+        });
+        settings.set_pixel_ratio(2.0);
+        settings.set_camera(Handle::NONE, LEVEL_LENS);
+        let camera = settings.level_view(ViewId::CAMERA, LEVEL_CANVAS);
+        let lens = LightLens::Parallel { texel: 0.02 };
+        let cascade = settings.shadow_level_view(LEVEL_CANVAS, lens);
+        assert_eq!(cascade.cards, camera.cards);
+        assert_eq!(cascade.cards, 400.0 / (2.0 * 24.0));
     }
 
     /// While the pipelines of measured fades build, a raised threshold holds in a mirror as in the

@@ -176,6 +176,16 @@ export interface OctahedralAtlas {
 	readonly rows: number;
 }
 
+export interface ViewRowsContext {
+	readonly engine: {
+		readonly viewport: Pick<SketchViewport, 'height' | 'pixelRatio'>;
+	};
+	readonly quality: {
+		readonly renderScale: number;
+		readonly settings: Pick<QualitySettings, 'cardPixelRatio'>;
+	};
+}
+
 export declare function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake;
 export declare function checkImpostorVersion(version: unknown, name: string): void;
 export declare function createImpostors(ctx: ImpostorContext, options: ImpostorOptions): ImpostorBatch;
@@ -193,6 +203,7 @@ export declare function mergeFarGeometry(parts: readonly FarPart[]): MeshArrays;
 export declare function nearestFrame(direction: Direction, directions: readonly Direction[]): number;
 export declare function octahedralAtlas(views: number): OctahedralAtlas;
 export declare function octahedralCells(atlas: OctahedralAtlas): number;
+export declare function viewRows({ engine, quality }: ViewRowsContext): number;
 
 // Entry point @null3d/impostors/atlas-file
 

@@ -63,7 +63,7 @@ A scene pass's texture on a material.
 | `clearAlpha` | The alpha that the texture clears to with `clearColor`, from 0 to 1. | 1 |
 
 - A pass runs only while something shows its texture: a texture from `textures.fromPass`, or another running pass that names it in `reads`. A pass that nothing shows costs nothing, not even its texture's memory.
-- Each pass texture has the scene's anti-aliasing: with MSAA the pass draws with the same samples, then resolves.
+- A pass texture has the scene's samples, and no FXAA. With MSAA the pass draws with the same 4 samples, then resolves. With FXAA, which Low, Medium and High use, the texture keeps one sample per pixel and stepped edges, because FXAA smooths the finished canvas alone. To smooth them, give the pass a `size` twice as large each way as it shows on screen, or pass `antialias: 'msaa'` to `createEngine`.
 - A pass never draws an object whose material shows its own texture. So a mirror does not show itself, and a minimap's screen does not appear in the minimap. It also leaves out an object that shows the texture of another scene pass that it does not name in `reads`. To show a mirror in a mirror, add a second pass for it.
 - A texture that is ready before the scene draws needs no name in `reads`. A compute or full-screen pass makes such a texture when neither it nor a pass that it reads draws or reads the scene. So plants that sway with the [wind add-on](wind.md) show in every mirror, scene pass and reflection probe. Grass that a compute pass places, on WebGPU and in compatibility mode, shows in none of them, as [instances from a feature](feature-instances.md#limits) draw in the camera's view and the shadow views alone.
 - A pass with a `scale` fills its whole texture at any render scale, so a material samples it from 0 to 1 across. Its texture follows the render size: when the engine lowers the render scale to keep up, the texture shrinks with it, and the pass costs less too.
@@ -155,6 +155,7 @@ export default defineSketch(({ scene, materials, geometry, textures, render }) =
 | `writes` | The name of the pass's texture, as for a scene pass. | Required |
 | `scale` | The texture's size as a share of the render size each way: `1`, `0.5` or `0.25`. | The quality preset's `reflectionScale` |
 | `every` | The pass draws in one frame of every `every`, from the first, and the texture keeps its last image between. | 1: every frame |
+| `shownBy` | The boxes in the world, `{ min, max }`, that hold the surfaces which show the reflection ([Reflections out of sight](#reflections-out-of-sight)). | None: the pass draws whatever the cameras see |
 | `name` | The pass's name in `render.dumpGraph()` and errors. | `writes` |
 | `layers` | The layers of the objects that the pass draws, as a 32-bit mask. | The camera's layers, which it follows |
 | `reads` | The textures of other scene passes that the objects of this pass may show, as for a scene pass. | None |
@@ -186,13 +187,47 @@ Devices that draw 8-bit color apply the tone curve twice to a reflection, as to 
 
 </details>
 
+### Reflections out of sight
+
+A reflection costs a second drawing of the scene, even while no camera sees the surface that shows it. Name that surface with `shownBy`, and the pass rests while it is out of sight:
+
+```ts
+const water = render.addPass({
+  kind: 'reflection',
+  writes: 'pond',
+  plane: { point: [0, 0, 0] },
+  shownBy: [{ min: [-20, -0.5, -20], max: [20, 0.5, 20] }],
+});
+```
+
+A pass at rest costs no GPU work: the engine skips its culling, its clouds and its draws. The first frame that shows a box draws the pass, whatever its cadence, also after a cut. So the surface never shows an old image.
+
+- Give each box room for the surface's waves. An object outside the boxes that shows the reflection may show an old image.
+- Give a long or bent surface several boxes, at most 64. The engine joins the boxes past that number into the last one.
+- `render.setPassShownBy(pass, boxes)` gives new boxes when the surface moves, as often as once a frame. An empty list says that nothing shows the reflection, and no list ends the test.
+- The camera's view counts, and so does each view that draws into a part of the canvas. A pass whose texture another pass or a post effect reads never rests.
+- The pass draws once before it first rests.
+
+Ground can hide a surface too. [The terrain add-on](terrain.md) tells the engine about its ground, so a lake behind a hill costs no reflection. For ground of your own, call [`scene.createGroundCover`](reference/scene.md#scene). Give it the lowest height of the ground in each cell of a grid, then say how the ground draws with `show`:
+
+```ts
+const cover = scene.createGroundCover({ size: 400, cells: 128, lows });
+cover.show(2);  // the ground's vertices stand 2 meters apart
+```
+
+Call `cover.hide()` while the ground does not draw. The test runs on the CPU before each frame draws, with the matrices of that frame. It does not see that a building or a tree hides a surface. It also stops early where it would take long, as in the middle of a wide bowl of land. The reflection then draws.
+
+[The water add-on](water.md) names the surfaces of its rivers, lakes and seas.
+
 ### Cost of a reflection
 
 A reflection draws the scene a second time. Its cost follows its pixels and the part of the scene that it sees. At half the render size each way it shades a quarter of the pixels. Each quality preset gives it a share of the render size. Low takes a quarter, Medium and High take half, and Ultra takes the whole size. When the engine lowers the render scale to keep up, the reflection's texture shrinks with it, so the reflection costs less too. The reflection draws each object once: it leaves out the [depth prepass](../concepts/quality-presets.md#the-depth-prepass) that the camera's view may have.
 
 The reflection picks its [levels of detail](../concepts/lod.md#how-the-engine-picks-a-level) for its own pixels. At half the render size it draws coarser levels than the camera's view, so it draws fewer triangles too. It leaves out a [small object](../concepts/lod.md#small-objects) only where the camera's view would, so a far lamp keeps its reflection. At the full render size it draws the levels that the camera would.
 
-On High and Ultra, a sky with volumetric clouds marches them again in each reflection that sees the sky. The march's cost follows the reflection's pixels, so a smaller `scale` cuts it.
+On High and Ultra, a sky with volumetric clouds marches them for the reflection too. The first two reflections of a scene keep their clouds from frame to frame, as the camera's view does. Each frame then marches one block of their pixels in sixteen, and the pixels that the last frame did not see. A fast flight, a slow machine, and a reflection that draws once in several frames march more blocks in each picture. After a cut, the reflection's first picture marches every pixel. A camera among the clouds, or a sun near the horizon that moves, makes every picture march every pixel, as in the camera's view. Each of the two reflections also holds two half-float pictures of its own size in GPU memory for this.
+
+A third reflection, and one of an orthographic camera, marches every pixel of its sky in each frame. These costs and the memory follow the reflection's pixels, so a smaller `scale` cuts them.
 
 Take S1, the swarm benchmark, with water under 100,000 boxes. On a MacBook Pro on WebGPU, the reflection added about 0.6 ms of GPU time per frame at half size, and 0.7 ms at full size. On WebGL2 it added 0.2 to 0.4 ms.
 
@@ -533,7 +568,8 @@ Such a pass can join the scene during play without a pause: the frames go on whi
 - `render.setPassEnabled(pass, false)` stops a pass from the next frame on. Its texture keeps the last image that it drew. It keeps it through a change of quality preset too, while the texture's shape and size stay the same. When the change moves between HDR and 8-bit color, a stopped full-screen pass draws once into its new texture, with its values as they stand. A compute pass's stored state survives a change of the edge smoothing, such as from MSAA to FXAA.
 - `render.setPassEvery(pass, every)` makes a pass draw in one frame of every `every`, from the next frame on, and its texture keeps the last image that it drew in between. It compiles nothing, so a sketch may change the cadence whenever the quality preset or the frame budget moves, as often as once a frame. A cadence of 1 draws every frame. In [hold mode](../guides/testing.md#hold-mode) every pass draws in every frame, so a held frame never shows a pass's older picture. The call allocates nothing.
 - Switch a pass when a feature starts or stops, and pace it with `render.setPassEvery`.
-- `render.removePass(pass)` removes a pass and destroys the textures that `textures.fromPass` made of it.
+- `render.setPassShownBy(pass, boxes)` names the surfaces that show a reflection pass, so it rests while no camera sees them ([Reflections out of sight](#reflections-out-of-sight)).
+- `render.removePass(pass)` removes a pass and destroys the textures that `textures.fromPass` made of it. On the WebGPU paths, the next frame also destroys the two state textures of a pass with `history`. A pass that you add later starts with empty states. On WebGL2, the one-layer scratch texture of the fragment form stays until another fallback pass takes its place. A pass that is only switched off keeps its states and their memory.
 - `pass.live` is false after `removePass`, and `pass.enabled` gives the switch.
 
 <details>
@@ -582,7 +618,7 @@ The causes of E1220:
 
 - **Any pass:** a `writes` or `name` that another pass has, or a 32nd pass. Both a `size` and a `scale`.
 - **Scene passes:** a scene pass with neither a `size` nor a `scale`.
-- **Reflection passes:** a plane without a point, a normal of no length, or a `scale` or `every` that it does not take.
+- **Reflection passes:** a plane without a point, a normal of no length, or a `scale` or `every` that it does not take. A box of `shownBy` whose `min` lies above its `max`, or that lacks a corner. A call to `render.setPassShownBy` on a pass of another kind.
 - **Full-screen passes:** an `input` other than `'sceneColor'` or `'outlineMask'`.
 - **Compute passes:** a compute pass on WebGL2 with no fallback, a workgroup size that a device cannot run, or a format that a compute pass does not write. A compute pass with `history` and an instance draw's buffers, `steps` above one without `history`, more than 128 layers with history, or more than 32 layers on WebGL2. A call to `render.setPassSteps` or `render.resetPass` on a pass of another kind, or more than one step of a pass without history.
 - **Compute pass shaders:** a `workgroupSize` other than the shader's `@workgroup_size`, or neither of them. A workgroup past 128 invocations, or past 128 along x or y or 64 along z. A dispatch count outside 1 to 65535, `steps` outside 0 to 65535, or a `history` that is not true or false. More than 32 `values`, a value that does not stay finite as a 32-bit float, or more than 6 `textures`.

@@ -218,7 +218,7 @@ export const SHADING_SPRITE = 4;
 export const SHADING_LINE = 5;
 export const SHADING_LINE_LIT = 7;
 export const SHADING_PARTICLE = 8;
-export const SHADING_CUSTOM_FIRST = 133;
+export const SHADING_CUSTOM_FIRST = 142;
 export const SHADING_CUSTOM_ATTRIBUTE_SHIFT = 16;
 export const SHADING_CUSTOM_BASE_COLOR = 16777216;
 export const SHADING_CUSTOM_TEXTURE_SHIFT = 25;
@@ -653,6 +653,17 @@ export const TEXTURE_OPTION_READ_AS_ARRAY = 5;
 export const TEXTURE_OPTION_DEFAULT_UPLOAD_BUDGET = 4194304;
 export const TEXTURE_OPTION_DEFAULT_MAX_ANISOTROPY = 16;
 
+export const MEMORY_LIMIT_GEOMETRY = 0;
+export const MEMORY_LIMIT_SHADOWS = 1;
+
+export const MEMORY_COST_DROPPED_MESH_LEVELS = 0;
+export const MEMORY_COST_SHADOWS = 1;
+export const MEMORY_COST_SHADOWS_WANTED = 2;
+export const MEMORY_COST_GEOMETRY_ROOM = 3;
+export const MEMORY_COST_GEOMETRY_WANTED = 4;
+export const MEMORY_COST_TEXTURES_WANTED = 5;
+export const MEMORY_COST_PASS_TARGETS = 6;
+
 export const SHAPE_BOX = 0;
 export const SHAPE_SPHERE = 1;
 export const SHAPE_PLANE = 2;
@@ -800,5 +811,6 @@ export const LEVEL_SWITCH_ERROR = 0;
 export const LEVEL_SWITCH_DISTANCE = 1;
 export const LEVEL_SWITCH_COVERAGE = 2;
 export const LEVEL_SWITCH_CARDS = 3;
+export const LEVEL_SWITCH_ERROR_FLAT_TO_SUN = 4;
 
 export const LEVELS_MAX = 16;

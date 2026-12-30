@@ -468,9 +468,21 @@ that darkens itself.
 
     The depth pass, mirrors and probe faces take the same corners as the color pass, since all of them
     draw from a camera. A light's view keeps the flat sheet square to the light, which decision 9's
-    shadow lookup needs. A card that blends, and a painted picture with no depth, stay flat too. The
-    corners stay inside the bounds of the flat picture, so the culling and the hand-over keep their
-    distances. Larger bounds would start the cards after their meshes thin out.
+    shadow lookup needs. The sun sees such a sheet at one depth. So the quad and the sheet cast one
+    shadow there but for single texels at the outlines, and the sun's views draw the quad for every
+    card, whatever its size in texels. The level says so with a switch of its own
+    (`Switch::ErrorFlatToSun`), which reads as an error in the views of cameras and lamps, and as the
+    distance 0 in the sun's. Before, a card of 40 texels or more drew 128 triangles into each shadow
+    map that it reached.
+
+    A lamp keeps the sheet for a card of 40 texels or more. The level promises its shape for the sun's
+    parallel rays alone, so a lamp's view switches by the error, as a camera's does. Both shapes lie
+    in one plane there too, and the GPU clips them at the near plane of the lamp's view. So a card
+    that reaches past that plane keeps its depth with either shape.
+
+    A card that blends, and a painted picture with no depth, stay flat too. The corners stay inside
+    the bounds of the flat picture, so the culling and the hand-over keep their distances. Larger
+    bounds would start the cards after their meshes thin out.
 
 22. A card lets light through its leaves by the engine's own law for thin surfaces. The bake takes each
     part's `diffuseTransmission` and its color, and gives the card one share and one color. Without

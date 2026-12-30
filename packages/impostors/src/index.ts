@@ -21,7 +21,7 @@ export type {
 export { bakeImpostorAtlas } from './bake';
 export type { ImpostorContext, ImpostorOptions } from './batch';
 export { createImpostors, ImpostorBatch } from './batch';
-export type { HandOverSize } from './hand-over';
+export type { HandOverSize, ViewRowsContext } from './hand-over';
 export {
 	EDGE_BAND,
 	HAND_OVER_GROUPS,
@@ -31,6 +31,7 @@ export {
 	handOverMeshes,
 	handOverSwitches,
 	handOverToCards,
+	viewRows,
 } from './hand-over';
 export type { LoadedImpostorAtlas } from './load';
 export { loadImpostorAtlas } from './load';

@@ -360,7 +360,7 @@ describe('the names and budgets that the list names', () => {
 		expect(
 			String(array?.[1])
 				.split(',')
-				.map((v) => Number(v.trim())),
+				.map((v) => (v.trim() === 'Number.POSITIVE_INFINITY' ? Infinity : Number(v.trim()))),
 		).toEqual(PRESET_TEXTURE_MEMORY_MIB);
 	});
 });
