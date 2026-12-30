@@ -796,5 +796,6 @@ export const LEVEL_SWITCH_ERROR = 0;
 export const LEVEL_SWITCH_DISTANCE = 1;
 export const LEVEL_SWITCH_COVERAGE = 2;
 export const LEVEL_SWITCH_CARDS = 3;
+export const LEVEL_SWITCH_ERROR_FLAT_TO_SUN = 4;
 
 export const LEVELS_MAX = 16;

@@ -442,6 +442,8 @@ export async function run(args) {
 	const encode = encodeOnce((job) => pool.encode(job));
 	/** @type {(ModelReport | undefined)[]} */
 	const reports = [];
+	/** @type {Set<string>} */
+	const plainCutOuts = new Set();
 	/** @type {Map<string, number>} */
 	const written = new Map();
 	/** @type {Map<string, string[]>} */
@@ -484,6 +486,7 @@ export async function run(args) {
 					}
 				}
 				reports[k] = model.report;
+				for (const name of model.plainCutOuts) plainCutOuts.add(name);
 				console.log(reportLines(model.report).join('\n'));
 			} catch (error) {
 				console.error(
@@ -525,6 +528,13 @@ export async function run(args) {
 		);
 	}
 	const failed = models.length - done.length;
+	// A model that failed may hold the material, so the names wait until every model is read.
+	if (failed === 0 && options.plainCutOuts !== 'all')
+		for (const name of options.plainCutOuts)
+			if (!plainCutOuts.has(name))
+				console.error(
+					`--plain-cut-outs names "${name}", but no material of that name draws a cut-out map, so the name changes nothing`,
+				);
 	if (failed > 0) console.error(`${counted(failed, 'model')} failed`);
 	return failed > 0 ? 1 : 0;
 }

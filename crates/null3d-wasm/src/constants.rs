@@ -679,6 +679,8 @@ pub mod level_switch {
     /// over the root of the share, which switches where a median card covers the quality's card
     /// size in pixels.
     pub const CARDS: u32 = Switch::Cards as u32;
+    /// An error in a camera's view and a lamp's. The sun's views draw the level at every distance.
+    pub const ERROR_FLAT_TO_SUN: u32 = Switch::ErrorFlatToSun as u32;
 }
 
 /// The arrays of the animation table that `animationArrays` returns.
@@ -2032,6 +2034,7 @@ pub fn typescript() -> String {
                 ("DISTANCE", level_switch::DISTANCE),
                 ("COVERAGE", level_switch::COVERAGE),
                 ("CARDS", level_switch::CARDS),
+                ("ERROR_FLAT_TO_SUN", level_switch::ERROR_FLAT_TO_SUN),
             ],
         ),
         (

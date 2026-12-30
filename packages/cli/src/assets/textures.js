@@ -730,6 +730,23 @@ export function maskCutoffs(doc, plain = []) {
 }
 
 /**
+ * Those of `names` that a material with a cut-out map has: a masked one with a base color map.
+ *
+ * @param {Document} doc
+ * @param {readonly string[]} names
+ */
+export function namedCutOuts(doc, names) {
+	const cut = new Set(
+		doc
+			.getRoot()
+			.listMaterials()
+			.filter((material) => material.getAlphaMode() === 'MASK' && material.getBaseColorTexture())
+			.map((material) => material.getName()),
+	);
+	return names.filter((name) => cut.has(name));
+}
+
+/**
  * The triangles that read each texture, by the sampler that reads them: for each material slot
  * that names the texture, the triangles of every primitive drawn with the material, through the
  * slot's texture coordinate set and texture transform. A texture that no triangle reads has no

@@ -940,6 +940,52 @@ describe('a card must read as its mesh', () => {
 			expect(Math.abs(covered(mip) - full), `mip ${mip}`).toBeLessThan(full * 0.15);
 	});
 
+	test('keeps solid clumps beside loose needles, since each level averages the plain one', () => {
+		// Solid clumps on the left and single texels on the right. A level made from a scaled one
+		// would fill the needles up and lose the clumps, though the cut keeps the same share.
+		const size = 64;
+		const map = new Uint8Array(size * size * 4).fill(255);
+		for (let at = 2; at < map.length; at += 4) map[at] = 0;
+		let seed = 7;
+		const next = () => {
+			seed = (seed * 16807) % 2147483647;
+			return seed / 2147483647;
+		};
+		for (let y = 0; y < size; y += 8)
+			for (let x = 0; x < size / 2; x += 8) {
+				const wide = next() < 0.5 ? 5 : 4;
+				for (let v = y; v < y + wide; v++)
+					for (let u = x; u < x + wide; u++) map[(v * size + u) * 4 + 2] = 255;
+			}
+		for (let y = 0; y < size; y++)
+			for (let x = size / 2; x < size; x++) if (next() < 0.3) map[(y * size + x) * 4 + 2] = 255;
+		const clumps = (mip: number) => {
+			const { surface } = bakeImpostorAtlas({
+				atlas: FRONT,
+				texels: 64,
+				samples: 4,
+				parts: [
+					{
+						positions: SQUARE.positions,
+						normals: SQUARE.normals,
+						uvs: [0, 0, 1, 0, 1, 1, 0, 1],
+						indices: SQUARE.indices,
+						color: { width: size, height: size, data: new Uint8Array(size * size * 4).fill(255) },
+						coverage: { width: size, height: size, data: map },
+						mip,
+					},
+				],
+				...BOUNDS,
+			});
+			let found = 0;
+			for (let at = 3; at < surface.data.length; at += 4)
+				if ((at >> 2) % surface.width < surface.width / 2 && (surface.data[at] as number) >= 128)
+					found++;
+			return found;
+		};
+		expect(clumps(3)).toBeGreaterThan(clumps(0) * 0.7);
+	});
+
 	test('stops at the last level that holds a small leaf, and keeps a solid map solid', () => {
 		const covered = (coverage: Uint8Array, mip: number, alphaCutoff: number) => {
 			const bake = bakeImpostorAtlas({

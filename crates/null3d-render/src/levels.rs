@@ -211,7 +211,7 @@ impl Levels {
         // measures compare at the reference view, which only the caller knows, so each measure
         // keeps its own order here: an error or a distance grows, and a coverage shrinks, as the
         // bounds cover less of the screen farther out.
-        let mut before: [Option<f32>; 4] = [None; 4];
+        let mut before: [Option<f32>; 5] = [None; 5];
         for (&value, &switch) in values.iter().zip(switches) {
             if !(value.is_finite() && value > 0.0) {
                 return Err(LevelError::Errors);
@@ -1065,6 +1065,12 @@ mod tests {
         );
         assert_eq!(
             levels.set(1, &[2], &[0.0], &[Switch::Error], &[0], 0, false),
+            Err(LevelError::Errors)
+        );
+        // Each measure keeps an order of its own, the last one too.
+        let flat = [Switch::ErrorFlatToSun; 2];
+        assert_eq!(
+            levels.set(1, &[2, 3], &[0.2, 0.1], &flat, &[0, 0], 0, false),
             Err(LevelError::Errors)
         );
         assert_eq!(

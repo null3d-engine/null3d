@@ -8,6 +8,7 @@ import {
 	LEVEL_SWITCH_COVERAGE,
 	LEVEL_SWITCH_DISTANCE,
 	LEVEL_SWITCH_ERROR,
+	LEVEL_SWITCH_ERROR_FLAT_TO_SUN,
 	LEVELS_MAX,
 	MAP_ROW_SLOT_ANISOTROPY,
 	MAP_ROW_SLOT_BUMP,
@@ -281,6 +282,12 @@ export interface MeshLevel {
 	 * fades it once the governed threshold makes its switch show.
 	 */
 	measured?: boolean;
+	/**
+	 * @internal True for a level with an `error` whose shape the sun sees as it sees the finer
+	 * levels', as a camera-facing card's quad: the sun's shadow maps then draw this level at every
+	 * distance, and the views of cameras and lamps still switch by the error.
+	 */
+	flatToSun?: boolean;
 	/**
 	 * The material that the level's surface draws with, where it shades more cheaply than the base
 	 * mesh's. A level without one draws with the material of the level before it, and the base
@@ -1201,14 +1208,16 @@ export class MeshGeometry {
 				);
 			const switchValue =
 				error !== undefined
-					? LEVEL_SWITCH_ERROR
+					? level.flatToSun
+						? LEVEL_SWITCH_ERROR_FLAT_TO_SUN
+						: LEVEL_SWITCH_ERROR
 					: distance !== undefined
 						? LEVEL_SWITCH_DISTANCE
 						: LEVEL_SWITCH_COVERAGE;
 			// The distance at which the level switches on the reference view, which grows from
 			// level to level.
 			const at =
-				switchValue === LEVEL_SWITCH_ERROR
+				error !== undefined
 					? (value * LEVEL_REFERENCE_HEIGHT * p11) / 2
 					: switchValue === LEVEL_SWITCH_DISTANCE
 						? value

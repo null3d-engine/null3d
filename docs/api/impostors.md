@@ -68,7 +68,7 @@ The package's [cards.wgsl](https://github.com/null3d-engine/null3d/blob/main/pac
 
 The cards draw both faces, so a card seen from either side draws. A flat card culled from one side would cast no shadow, because the shadow pass draws casters with their front faces culled. 
 
-The near card is a sheet of 128 triangles, with the flat quad of two triangles as its [lower level](../concepts/lod.md#give-a-mesh-its-levels-by-hand). The level's error is a fortieth of the card, so it switches in where that share covers less than the `lodThreshold` setting's pixels. That is under 40 pixels at a threshold of one pixel, and under 80 on Low. As with every mesh with levels, a card whose bounds cover less than the threshold draws nothing.
+The near card is a sheet of 128 triangles, with the flat quad of two triangles as its [lower level](../concepts/lod.md#give-a-mesh-its-levels-by-hand). The level's error is a fortieth of the card, so it switches in where that share covers less than the `lodThreshold` setting's pixels. That is under 40 pixels at a threshold of one pixel, and under 80 on Low. The sun's shadow maps draw the flat quad for every card, near ones too, because each sheet lies square to the sun and casts the same shadow. As with every mesh with levels, a card whose bounds cover less than the threshold draws nothing.
 
 A card with no `depth`, and one with `alphaMode: 'blend'`, is one quad at every distance. A painted picture stores no depth, and a blended card writes none.
 

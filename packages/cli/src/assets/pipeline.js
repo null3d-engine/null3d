@@ -46,7 +46,13 @@ import {
 	Null3dMeshBvh,
 	Null3dOccluder,
 } from './spatial-extensions.js';
-import { encodeTextures, runImages, storedCoverage, TEXTURE_FOLDER } from './textures.js';
+import {
+	encodeTextures,
+	namedCutOuts,
+	runImages,
+	storedCoverage,
+	TEXTURE_FOLDER,
+} from './textures.js';
 
 /** @import { Document } from '@gltf-transform/core' */
 /** @import { EncodedTexture, TextureJob } from './encoder.js' */
@@ -120,6 +126,8 @@ export const DEFAULT_OPTIONS = /** @type {const} */ ({
  * @property {Map<string, Uint8Array>} stages The stage files of the levels, by their names beside
  *   the model.
  * @property {ModelReport} report
+ * @property {readonly string[]} plainCutOuts The names of the `plainCutOuts` option that a material
+ *   of the model with a cut-out map has.
  */
 
 /** The `generator` that optimized files name. */
@@ -698,6 +706,8 @@ export async function optimizeModel(path, options, encode, images) {
 		blockers: options.blockers,
 		bvhMinTriangles: options.bvh > 0 ? options.bvh : Number.POSITIVE_INFINITY,
 	});
+	const plainCutOuts =
+		options.plainCutOuts === 'all' ? [] : namedCutOuts(doc, options.plainCutOuts);
 	const { files, records, uris, skipped } = await encodeTextures(doc, {
 		encode,
 		maxSide: options.maxTextureSize,
@@ -760,5 +770,6 @@ export async function optimizeModel(path, options, encode, images) {
 			droppedExtras,
 			...(lightUvs && { lightUvs }),
 		},
+		plainCutOuts,
 	};
 }

@@ -343,9 +343,9 @@ A map that `--max-texture-size` shrinks keeps the share of its source, at its ne
 
 The command does this for a base color map that masked materials alone read. It leaves out a map that a blended or an opaque material reads as well, and a map that packs values for another slot. The alpha of a material's base color factor counts in the cut, and the alpha of vertex colors does not. When masked materials with different cutoffs read one map, each keeps at least its share.
 
-Each level takes one scale for the whole map. An atlas that holds dense leaves beside thin ones keeps the share of the whole, so its thin leaves still fade first. Give thin twigs a map of their own.
+Each level takes one scale for the whole map. An atlas that holds dense leaves beside thin ones keeps the share of the whole, so its thin leaves still fade first. Give thin twigs a map of their own. A strictly regular pattern, such as a wire fence or lace, averages to one even gray, so its smallest levels show whole or not at all.
 
-Some shaders grow the alpha of a small level themselves. Such a material would grow the leaves twice, so name it: `--plain-cut-outs needles,fern` leaves the maps of these materials with plain levels, and `--plain-cut-outs all` leaves every map. A map that a named material shares with others stays plain too.
+Some shaders grow the alpha of a small level themselves. Such a material would grow the leaves twice, so name it: `--plain-cut-outs needles,fern` leaves the maps of these materials with plain levels, and `--plain-cut-outs all` leaves every map. A map that a named material shares with others stays plain too. The command warns about a name that no material with a cut-out map has.
 
 The file carries the cutoffs in a key-value entry, `null3d.alphaCutoff`, so [assets pad](../cli/null3d.md#assets-pad) makes such levels again when it encodes the file again. A KTX2 image that the model already had keeps its bytes, unless [padding](#padding-between-uv-islands) encodes it again. To give an old model these levels, optimize it from its source images.
 

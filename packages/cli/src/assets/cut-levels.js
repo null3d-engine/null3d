@@ -168,10 +168,12 @@ function scaleFor(level, cutoff, goal, contrast) {
 	const scale = goal - cover(low) < cover(high) - goal ? low : high;
 	// A texture format moves the stored alpha a little. So a level whose cover hangs on that range
 	// moves clear of it: a mostly solid one up, and one that shows too little to save down,
-	// unless its contrast has moved it clear already.
+	// unless its contrast has moved it clear already. A level that meets the goal stays, since even
+	// leaves hang on that range as well, and a step down would clear half of them.
 	const kept = cover(scale);
 	const clear = FORMAT_ERROR / cutoff;
 	if (kept > 0.5 && cover(scale, cutoff + FORMAT_ERROR) < kept * EVEN) return scale * (1 + clear);
-	const brink = contrast === 1 && kept < cover(scale, cutoff - FORMAT_ERROR) * EVEN;
+	const brink =
+		contrast === 1 && kept < goal * EVEN && kept < cover(scale, cutoff - FORMAT_ERROR) * EVEN;
 	return brink ? Math.max(1, scale * (1 - clear)) : scale;
 }

@@ -1,7 +1,11 @@
-import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { Document } from '@gltf-transform/core';
+import { describe, expect, it, setDefaultTimeout, spyOn } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Document, NodeIO } from '@gltf-transform/core';
 import { ktx2Header } from '../../../../tests/lib/basis-transcoder.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
+import { run as assets } from '../assets.js';
 import { encodePng } from '../png.js';
 import { cutCover, cutLevels } from './cut-levels.js';
 import { CUTOFF_KEY, decodeKtx2, encodePixels, encodeTexture, keyValue } from './encoder.js';
@@ -27,19 +31,30 @@ function leaves(side: number, leaf: number, gap: number) {
 	return { width: side, height: side, data };
 }
 
+/** The leaves of a card: how long and wide they are at least, and the texels of the card for each. */
+interface Leaf {
+	readonly long: number;
+	readonly wide: number;
+	readonly texels: number;
+}
+
+const TWIGS: Leaf = { long: 5, wide: 1, texels: 100 };
+const NEEDLES: Leaf = { long: 12, wide: 0.7, texels: 300 };
+
 /** A square card of small solid leaves, each at a place, a turn and a size of its own. */
-function twigs(side: number) {
+function twigs(side: number, leaf = TWIGS) {
 	const card = leaves(side, 0, 1);
 	let seed = 7;
 	const next = () => {
 		seed = (seed * 16807) % 2147483647;
 		return seed / 2147483647;
 	};
-	for (let k = 0; k < (side * side) / 100; k++) {
+	const reach = Math.ceil(leaf.long * 1.8);
+	for (let k = 0; k < Math.floor((side * side) / leaf.texels); k++) {
 		const [cx, cy, turn] = [next() * side, next() * side, next() * Math.PI];
-		const [long, wide] = [5 + next() * 4, 1 + next() * 0.8];
-		for (let y = -9; y <= 9; y++)
-			for (let x = -9; x <= 9; x++) {
+		const [long, wide] = [leaf.long * (1 + next() * 0.8), leaf.wide * (1 + next() * 0.8)];
+		for (let y = -reach; y <= reach; y++)
+			for (let x = -reach; x <= reach; x++) {
 				const along = (x * Math.cos(turn) + y * Math.sin(turn)) / long;
 				const across = (y * Math.cos(turn) - x * Math.sin(turn)) / wide;
 				if (along * along + across * across > 1) continue;
@@ -83,6 +98,36 @@ describe('the levels of a cut map', () => {
 		expect(levels[0]).toBe(card);
 		for (const level of levels.slice(1, 4))
 			expect(Math.abs(cutCover(level, CUTOFF) - goal)).toBeLessThan(goal * 0.04);
+	});
+
+	it('keep the share of even leaves on every level of a large map', () => {
+		// On a small level of such a map every texel holds nearly the same alpha, so one step of the
+		// scale moves half of the leaves past the cutoff.
+		for (const card of [twigs(512), twigs(1024), twigs(1024, NEEDLES)]) {
+			const goal = cutCover(card, CUTOFF);
+			const shares = cutLevels(card, [CUTOFF])
+				.filter((level) => level.width > 8)
+				.map((level) => cutCover(level, CUTOFF) / goal);
+			expect(shares.length).toBe(Math.log2(card.width) - 3);
+			expect(Math.min(...shares)).toBeGreaterThan(0.95);
+			expect(Math.max(...shares)).toBeLessThan(1.05);
+		}
+	});
+
+	it('move the alpha of the smallest levels away from the cutoff, more at each level', () => {
+		// Half of the map lies a little over the cutoff and half a little under, so no level scales.
+		const card = leaves(64, 32, 64);
+		for (let at = 3; at < card.data.length; at += 4) card.data[at] = card.data[at] ? 129 : 126;
+		const levels = cutLevels(card, [CUTOFF]);
+		// Half a step rounds up. The alphas start 1.5 steps from the cutoff, which lies at 127.5.
+		const alphas = (width: number) => {
+			const { data } = levels.find((level) => level.width === width)!;
+			return [data[3], data[(width - 1) * 4 + 3]];
+		};
+		expect(alphas(16)).toEqual([129, 126]);
+		expect(alphas(8)).toEqual([131, 125]);
+		expect(alphas(4)).toEqual([140, 116]);
+		expect(alphas(2)).toEqual([176, 80]);
 	});
 
 	it('never show less than a plain level, where a low cutoff shows more than the full size', () => {
@@ -160,6 +205,31 @@ describe('the encoder on a cut map', () => {
 			expect(Math.abs(share - goal)).toBeLessThan(goal * 0.15);
 		expect(keyValue(cut.ktx2, CUTOFF_KEY)).toBe('0.5');
 		expect(keyValue(plain.ktx2, CUTOFF_KEY)).toBeUndefined();
+	});
+
+	it('spends the bits of ETC1S levels on the colors that the eye sees best', async () => {
+		// Noise of every color is more than ETC1S can hold. The encoder's rule for colors keeps the
+		// green, which carries most of the light. Its rule for data spreads the loss over all three.
+		const card = leaves(64, 5, 16);
+		let seed = 7;
+		for (let at = 0; at < card.data.length; at++)
+			if (at % 4 !== 3) {
+				seed = (seed * 16807) % 2147483647;
+				card.data[at] = seed % 256;
+			}
+		const light = async (cutoffs?: number[]) => {
+			const { data } = await decodeKtx2(
+				await encodePixels(card, 'color', 'etc1s', true, cutoffs),
+				0,
+			);
+			let sum = 0;
+			for (let at = 0; at < data.length; at += 4) {
+				const off = (k: number) => data[at + k]! - card.data[at + k]!;
+				sum += (0.2126 * off(0) + 0.7152 * off(1) + 0.0722 * off(2)) ** 2;
+			}
+			return Math.sqrt(sum / (data.length / 4));
+		};
+		expect(await light([CUTOFF])).toBeLessThan((await light()) * 1.2);
 	});
 
 	it('stores UASTC levels that hold the share', async () => {
@@ -383,6 +453,53 @@ describe('no level loses what a plain level keeps', () => {
 		expect(await third(['cloth'])).toBeGreaterThan(goal * 0.85);
 		expect(await third(['needles'])).toBeLessThan(goal * 0.5);
 		expect(await third('all')).toBeLessThan(goal * 0.5);
+	});
+
+	it('names a material that it was told to leave and did not find', async () => {
+		const scratch = mkdtempSync(join(tmpdir(), 'null3d-cut-outs-'));
+		const log = spyOn(console, 'log').mockImplementation(() => {});
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const doc = new Document();
+			const map = doc
+				.createTexture('map')
+				.setMimeType('image/png')
+				.setImage(encodePng(leaves(16, 3, 16)));
+			for (const [name, mode] of [
+				['needles', 'MASK'],
+				['glass', 'BLEND'],
+			] as const)
+				doc.createMaterial(name).setAlphaMode(mode).setBaseColorTexture(map);
+			const buffer = doc.createBuffer();
+			const place = doc
+				.createAccessor()
+				.setType('VEC3')
+				.setArray(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]))
+				.setBuffer(buffer);
+			const mesh = doc.createMesh();
+			for (const material of doc.getRoot().listMaterials())
+				mesh.addPrimitive(
+					doc.createPrimitive().setAttribute('POSITION', place).setMaterial(material),
+				);
+			doc.createScene().addChild(doc.createNode().setMesh(mesh));
+			const input = join(scratch, 'plant.glb');
+			writeFileSync(input, await new NodeIO().writeBinary(doc));
+			const said = async (...names: string[]) => {
+				error.mockClear();
+				const out = join(scratch, 'out');
+				expect(await assets(['optimize', input, out, '--jobs', '1', ...names])).toBe(0);
+				return error.mock.calls.map(([line]) => String(line));
+			};
+			expect(await said()).toEqual([]);
+			expect(await said('--plain-cut-outs', 'needles')).toEqual([]);
+			expect(await said('--plain-cut-outs', 'all')).toEqual([]);
+			const lines = await said('--plain-cut-outs', 'needels,needles,glass');
+			expect(lines.map((line) => /names "(\w+)"/.exec(line)?.[1])).toEqual(['needels', 'glass']);
+		} finally {
+			rmSync(scratch, { recursive: true, force: true });
+			log.mockRestore();
+			error.mockRestore();
+		}
 	});
 
 	it('leaves out a cutoff of 0, and a material whose factor hides the whole map', () => {

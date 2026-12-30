@@ -157,6 +157,12 @@ pub enum Switch {
     /// positions, which switches as an error does at the camera's card factor, at the camera's
     /// distance in every view ([`Card`]).
     Cards = 3,
+    /// An error in a camera's view and in a lamp's, as [`Switch::Error`] measures it. The sun's
+    /// shadow views draw the level at every distance: its shape there is the finer levels' own, as a
+    /// card's that lies square to the sun, so finer levels would only draw more triangles into the
+    /// same shadow. A lamp's view keeps the finer levels: a caster's corner that reaches past its
+    /// near plane is clamped onto it, which bends the depth of the whole triangle.
+    ErrorFlatToSun = 4,
 }
 
 impl Switch {
@@ -167,6 +173,7 @@ impl Switch {
             1 => Switch::Distance,
             2 => Switch::Coverage,
             3 => Switch::Cards,
+            4 => Switch::ErrorFlatToSun,
             _ => Switch::Error,
         }
     }
@@ -241,7 +248,7 @@ impl Card {
 }
 
 /// The bit of a level's switch word that says that the level takes over at once.
-pub const AT_ONCE: u32 = 4;
+pub const AT_ONCE: u32 = 8;
 
 /// A bucket's level of detail: the level's switch measure, the bucket of the next coarser level,
 /// and the level's fade bucket, each [`NO_LINK`] for none, and how the mesh thins its cards.
@@ -382,7 +389,7 @@ impl Distances {
     #[inline(always)]
     pub fn of(&self, switch: Switch) -> f32 {
         match switch {
-            Switch::Error => self.error,
+            Switch::Error | Switch::ErrorFlatToSun => self.error,
             Switch::Distance | Switch::Coverage => self.camera,
             Switch::Cards => self.level,
         }
@@ -719,7 +726,8 @@ impl LevelRule {
     pub fn switch_distance(&self, link: &LevelLink, scale: f32, radius: f32, bias: f32) -> f32 {
         let bias = if bias > 0.0 { bias } else { 1.0 };
         match link.switch {
-            Switch::Error => link.value * scale * (self.factor / bias),
+            Switch::ErrorFlatToSun if self.measure == Measure::Parallel => 0.0,
+            Switch::Error | Switch::ErrorFlatToSun => link.value * scale * (self.factor / bias),
             Switch::Cards if self.cards > 0.0 => link.value * scale * (self.cards / bias),
             Switch::Cards => f32::INFINITY,
             Switch::Distance => link.value * scale / bias,
@@ -1509,6 +1517,31 @@ mod tests {
         assert_eq!(own.with_light_cards(lens, 0.0).cards, 0.0);
         let off = LevelRule::new(0.0, 1.0, false, 1.0, 0.0);
         assert_eq!(off.with_light_cards(lens, 12.0).cards, 0.0);
+    }
+
+    #[test]
+    fn the_sun_draws_a_level_that_lies_flat_to_it_at_every_distance() {
+        let mut links = links([0.0, 0.01, 0.04, 0.2], true);
+        links[1].switch = Switch::ErrorFlatToSun;
+        assert_eq!(Switch::from_bits(4), Switch::ErrorFlatToSun);
+        // An error of 1 cm covers more than a texel of each view, so a light draws the base level of
+        // a set whose levels are given by their errors alone, and the lamp does so here.
+        let parallel = LightLens::Parallel { texel: 0.001 };
+        let point = LightLens::Point {
+            eye: [0.0, 1.0, 0.0],
+            texel: 0.0001,
+        };
+        for (lens, level) in [(parallel, 1), (point, 0)] {
+            let light = LevelRule::for_light(&camera_rule(), lens, 1.0);
+            for camera in [2.0, 9.0, 40.0] {
+                let at = light.distances([0.0, 0.0, -camera], 0.5);
+                let picked = light.pick(&links, 0, 1.0, 0.5, at, 1.0, DrawRange::NONE);
+                assert_eq!(picked, Picked::One(level), "{lens:?} at {camera} m");
+            }
+        }
+        // A camera reads the same level's error, past 5 m.
+        assert_eq!(pick(&camera_rule(), &links, 4.0), Picked::One(0));
+        assert_eq!(pick(&camera_rule(), &links, 8.0), Picked::One(1));
     }
 
     #[test]

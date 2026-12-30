@@ -55,7 +55,18 @@ The card comparison page drew the plants on a software GPU in WebGL2, on High wi
 | 250 m | 0.87 | 0.91 | 0.84 | 0.92 |
 | 300 m | 0.86 | 0.90 | 0.83 | 0.90 |
 
-Against the full leaves at the same distance, the thinned olive is at most 4 % heavier, and the thinned holm oak at most 10.4 %, at 260 m. There the full holm oak has lost a sixth of its mass, and the thinned one a twelfth. So the thinned crown is the nearer of the two to the crown at 30 m.
+Against the full leaves at the same distance, the thinned olive is at most 4 % heavier, and the thinned holm oak at most 10.4 %, at 260 m. The leaf-card thinning allows 10 %, so the holm oak misses it by 0.4 points there. From 180 m to 300 m its share climbs slowly, so this is no noise. There the full holm oak has lost a sixth of its mass, and the thinned one a twelfth. So the thinned crown is the nearer of the two to the crown at 30 m.
+
+The thinning test also bounds each step of that share by the full leaves' own largest step, with the olive alone. From 250 m to 260 m in WebGL2, the olive's share fell by 0.0332, and the bound was 0.0318. There the full crown rose by 1.1 % and the thinned one fell by 2.2 %, and each is an ordinary step for its crown. WebGPU, compatibility mode, and WebGL2 at a pixel ratio of 2 stayed inside their bounds over 180 m to 300 m. No GPU has drawn the test yet.
+
+Maps made of even leaves test the scale itself. The share of its goal that the lowest level over 8 texels keeps, before and after the encode:
+
+| Map | Before | UASTC | ETC1S |
+| --- | --- | --- | --- |
+| Twigs, 512 px | 1.00 | 0.99 | 0.75 |
+| Twigs, 1,024 px | 1.00 | 0.99 | 0.82 |
+| Needles, 512 px | 1.00 | 0.97 | 0.68 |
+| Needles, 1,024 px | 1.00 | 0.98 | 0.71 |
 
 How the data was produced: `bun tools/samples/cut-levels.ts` on the pinned sample files, a script that read the files' vertices and decoded levels, and `tests/pages/card-pair.html` with its `sweep` option.
 
@@ -65,7 +76,7 @@ The asset tool makes the levels ([cut-levels.js](../../packages/cli/src/assets/c
 
 - **The scale never falls under 1.** A plain level can keep more than the full size does, as a cloth with small holes. A scale under 1 would then bring its alpha down to the cutoff, where rounding clears whole levels. So such a level stays as it is.
 - **Each cut counts with its own cutoff.** The engine cuts the map's alpha times the alpha of the base color factor, so the map itself is cut at the cutoff over that factor. When several materials read a map, each gives a scale and the largest one counts. The others then show a little more, and none shows less.
-- **A level moves clear of the cutoff.** A texture format moves a stored alpha by up to about six steps of 255. A mostly solid level whose cover hangs on that range moves up by it. One that would fill up within it moves down.
+- **A level moves clear of the cutoff.** A texture format moves a stored alpha by up to about six steps of 255. A mostly solid level whose cover hangs on that range moves up by it. One that shows under three quarters of its goal and would fill up within it moves down. A level that meets its goal stays, since every texel of an even map lies in that range, and a step down would clear half of its leaves.
 - **The levels of 8 texels and less gain contrast.** ETC1S spreads its error over blocks of 16 texels, and such a level holds one to four blocks. With alpha near the cutoff, the holm oak's 4-pixel level filled to twice its share, and the olive's went empty. So the alpha moves away from the cutoff, by twice as much at 8 by 8 texels and four times more at each level below. The mix between two texels meets the cutoff in the same place, so the shape stays. The leaves of those levels have harder edges and full alpha. A map with several cutoffs gets no contrast, since it would push alpha past one of them.
 - **A shrunk map keeps its source's share.** `--max-texture-size` averages leaves with gaps too, so the goal comes from the map before it shrinks.
 - **A clear texel keeps the map's color.** It takes the plain average of the colors there. A mix of two texels at a leaf's edge then meets no black.
@@ -83,6 +94,7 @@ Rejected:
 - **A lower cutoff.** It fattens the leaves close up and moves the level where they vanish by one.
 - **Levels made on the GPU.** The engine makes plain levels for maps that load as PNG. The same scale there needs a count of each level's texels at load. Models carry KTX2 files, so the tool covers them.
 - **A scale for each part of an atlas.** The tool cannot tell which texels belong to one leaf. An atlas takes one scale, so thin leaves beside dense ones still fade first.
+- **A rule for strict patterns.** Every texel of a small level of a regular fence or lace holds the same alpha, so it shows whole or not at all.
 - **The alpha of vertex colors in the cutoff.** It changes from vertex to vertex, so no one share holds for it.
 
 ## Consequences

@@ -468,7 +468,17 @@ that darkens itself.
 
     The depth pass, mirrors and probe faces take the same corners as the color pass, since all of them
     draw from a camera. A light's view keeps the flat sheet square to the light, which decision 9's
-    shadow lookup needs. A card that blends, and a painted picture with no depth, stay flat too. The
+    shadow lookup needs. The sun sees such a sheet at one depth. So the quad and the sheet cast one
+    shadow there but for single texels at the outlines, and the sun's views draw the quad for every
+    card, whatever its size in texels. The level says so with a switch of its own
+    (`Switch::ErrorFlatToSun`), which reads as an error in the views of cameras and lamps, and as the
+    distance 0 in the sun's. Before, a card of 40 texels or more drew 128 triangles into each shadow
+    map that it reached.
+
+    A lamp keeps the sheet for a card of 40 texels or more. A card beside a lamp can reach past the
+    near plane of the lamp's view, where the caster shader clamps each corner onto the plane. The
+    clamp bends the depth of that corner's whole triangle, which is half of a quad. On a test page,
+    a quad 4 m from a lamp stored its depth 1 m too far, and the sheet did not. A card that blends, and a painted picture with no depth, stay flat too. The
     corners stay inside the bounds of the flat picture, so the culling and the hand-over keep their
     distances. Larger bounds would start the cards after their meshes thin out.
 
