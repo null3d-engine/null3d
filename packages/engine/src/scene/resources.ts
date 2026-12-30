@@ -4483,6 +4483,14 @@ const STANDARD_VALUES: ReadonlySet<string> = new Set([
 	...RANGED.map(([key]) => key),
 ]);
 
+/** The names of `STANDARD_VALUES` that a custom material never reads, so its `set` refuses them. */
+const UNREAD_VALUES: ReadonlySet<string> = new Set([
+	'anisotropy',
+	'bumpScale',
+	'displacementScale',
+	'displacementBias',
+]);
+
 /**
  * True for a plain number that a uniform of `type` takes on its own: any finite number for a float
  * type, a whole one for an integer type. A type that holds several numbers takes an array, or a
@@ -4522,7 +4530,7 @@ function checkUniform(uniform: CompiledUniform, value: UniformValue, call: strin
 
 /** True for a standard value that `set` writes itself, which the uniform writes skip. */
 function isStandard(name: string, call: string): boolean {
-	return STANDARD_VALUES.has(name) && call.endsWith('.set');
+	return STANDARD_VALUES.has(name) && !UNREAD_VALUES.has(name) && call.endsWith('.set');
 }
 
 /**

@@ -2774,7 +2774,10 @@ describe('uniforms of materials.shader', () => {
 		const film = materials.shader({ wgsl: compiledMaterial(UNIFORMS) });
 		for (const values of [
 			{ normalScale: [1, 1] },
+			{ anisotropy: 0.5 },
 			{ anisotropyRotation: 1 },
+			{ bumpScale: 1 },
+			{ displacementScale: 1 },
 			{ mapUvTransforms: {} },
 		])
 			expect(thrown(() => film.set(values as never)).code).toBe('E1216');
