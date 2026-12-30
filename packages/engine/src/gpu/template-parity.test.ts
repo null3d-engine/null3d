@@ -1,7 +1,7 @@
 // The tables of the engine's templates that are written by hand on more than one side agree: the
 // bind group layouts that Rust's mock backend holds every draw to (`drawlist::groups`) with the
 // layouts of the WebGPU pipelines, and the WebGL2 templates that skip a refused program's draws
-// with the ones that draw objects of the scene on WebGPU. The shaders are stand-ins, so the test
+// with the ones that skip them on WebGPU. The shaders are stand-ins, so the test
 // holds none of the generated set.
 
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
@@ -117,14 +117,15 @@ describe('the hand-written tables of the templates', () => {
 		expect([...table.keys()].sort()).toEqual(TEMPLATES.map(([name]) => name).sort());
 	});
 
-	it('skip a refused program on WebGL2 for each template that draws objects on WebGPU', () => {
+	it('skip a refused program on WebGL2 for each template that skips its draws on WebGPU', () => {
 		const pipelines = pipelinesOf();
 		const webgl2 = engineTemplates(shaders);
 		const both = TEMPLATES.filter(([, id]) => webgl2[id] && pipelines.has(id));
 		const skipping = both.filter(([, id]) => webgl2[id]?.skipsRefused).map(([name]) => name);
-		const objects = both.filter(([, id]) => pipelines.drawsObjects(id)).map(([name]) => name);
-		expect(objects).toContain('SHADOW_DEPTH');
-		expect(skipping).toEqual(objects);
+		const expected = both.filter(([, id]) => pipelines.skipsRefused(id)).map(([name]) => name);
+		expect(expected).toContain('SHADOW_DEPTH');
+		expect(expected).toContain('PARTICLE');
+		expect(skipping).toEqual(expected);
 	});
 
 	it("skip a refused program of a custom material, and not of a pass's shader", () => {

@@ -149,12 +149,15 @@ describe('a waiting frame whose program the driver refuses, without background c
 });
 
 describe('a program of the objects that the driver refuses twice', () => {
-	// Templates that never draw the depth prepass: a caster, a line, a decal and the moment layer.
+	// Templates that never draw the depth prepass: a caster, a line, a decal,
+	// the moment layer and particles.
 	for (const template of [
 		G.TEMPLATE_SHADOW_DEPTH,
 		G.TEMPLATE_LINE,
 		G.TEMPLATE_DECAL,
 		G.TEMPLATE_MOMENT_LIT,
+		G.TEMPLATE_PARTICLE,
+		G.TEMPLATE_PARTICLE_MAP,
 	])
 		it(`is reported and skipped, and the frame ends (template ${template})`, () => {
 			let started = false;

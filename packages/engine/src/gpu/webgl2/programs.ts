@@ -254,9 +254,9 @@ export interface GlslTemplate {
 	 */
 	readonly objects?: boolean;
 	/**
-	 * True for a template that draws objects of the scene, the same ones as `drawsObjects` names on
-	 * WebGPU. When the driver refuses one of its programs twice, its draws draw nothing and the
-	 * frames go on. A refusal in any other template ends the frames.
+	 * True for a template that draws objects of the scene or particles, the same ones as
+	 * `Pipelines.skipsRefused` names on WebGPU. When the driver refuses one of its programs twice,
+	 * its draws draw nothing and the frames go on. A refusal in any other template ends the frames.
 	 */
 	readonly skipsRefused?: boolean;
 	/**
@@ -492,6 +492,7 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		pipeline: 'main',
 		vertices: PARTICLE_RECORDS,
 		objects: true,
+		skipsRefused: true,
 	};
 	templates[TEMPLATE_PARTICLE_MAP] = {
 		shader: shaders.particle_map,
@@ -499,6 +500,7 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		vertices: PARTICLE_RECORDS,
 		objects: true,
 		early: 'start',
+		skipsRefused: true,
 	};
 	// The soft particles' depth copy reads the one-sample copy of the depth that the backend keeps.
 	templates[TEMPLATE_PARTICLE_DEPTH] = { shader: shaders.particle_depth, pipeline: 'main' };
