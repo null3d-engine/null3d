@@ -192,10 +192,10 @@ describe('the hue check of FXAA', () => {
 			expect(placed(pixels).some(({ texel, x, y }) => texel[1] !== picture(x, y)[1])).toBe(true);
 		});
 
-		test(`a block of light below 0 stays dark and finite, in ${name}`, () => {
+		test.each([-0.02, -2])(`a block of light at %p stays dark and finite, in ${name}`, (light) => {
 			// A light map with negative texels gives such a color, here inside a black band.
 			const picture: Picture = (x, y) => {
-				if (x >= 16 && x < 24 && y >= 8 && y < 16) return [-0.02, -0.02, -0.02, 1];
+				if (x >= 16 && x < 24 && y >= 8 && y < 16) return [light, light, light, 1];
 				return y < 4 ? [0.8, 0.8, 0.8, 1] : [0, 0, 0, 1];
 			};
 			const pixels = placed(smoothed(picture, display));

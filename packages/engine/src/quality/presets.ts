@@ -115,7 +115,7 @@ export const QUALITY_SETTINGS = {
 	// point lights. Past it, the maps draw at half their side or less. Each preset's own shadow
 	// settings fit with every tile in use, and so does its hero shadow beside two spot lights. A
 	// hero gives its size to every tile, so more lights with it pass the limit. High's also holds four
-	// cascades of 4,096 texels beside the preset's own atlas. It waits for a measurement (D-553).
+	// cascades of 4,096 texels beside the preset's own atlas, for a page that asks for them (D-553).
 	shadowMemoryMiB: {
 		presets: [16, 72, 256, Number.POSITIVE_INFINITY],
 		changes: 'live',
