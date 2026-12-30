@@ -20,7 +20,10 @@ const FOAM_WIDTH = 9;
 const FOAM_ON_SAND = 9;
 /** The meters of the shore's foam that one copy of its lace covers. */
 const FOAM_TILE = 11;
-/** How far past the camera the ocean's own surface reaches, and the segments it spends, per preset. */
+/**
+ * How far past the camera the ocean's own surface reaches, and the segments it spends, per preset. At
+ * Low the last ring of cells runs on to the horizon, so the few segments go to the water nearby.
+ */
 const OCEAN_DETAIL: Record<QualityPreset, { reach: number; segments: number }> = {
 	low: { reach: 6000, segments: 192 },
 	medium: { reach: SEA_REACH, segments: 256 },
@@ -439,6 +442,7 @@ export function createSea(ctx: SketchContext, camera: PerspectiveCamera): { upda
 		level: SEA_LEVEL,
 		bands: BAY_BANDS,
 		reach: detail.reach,
+		horizon: SEA_REACH,
 		segments: detail.segments,
 		foam: CREST_FOAM,
 		// The water fades over the last couple of meters of depth, so its edge lies against the bed.

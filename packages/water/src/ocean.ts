@@ -89,6 +89,11 @@ export interface OceanOptions {
 	readonly bands?: readonly OceanBand[];
 	/** How far past the camera the mesh reaches, in meters. It is 3000 by default. */
 	readonly reach?: number;
+	/**
+	 * How far past the camera the mesh's last ring of cells runs, in meters, so that the sea meets a
+	 * far horizon while its other cells stay small within `reach`. It ends at `reach` by default.
+	 */
+	readonly horizon?: number;
 	/** The mesh's segments each way. It is 256 by default. */
 	readonly segments?: number;
 	/** The height at which foam breaks on a crest, in meters. It is 1.1 by default. */
@@ -171,8 +176,11 @@ const BODY_DISTANCE = 12;
 /** The passes that the add-on added, so that each reflection names a texture of its own. */
 let reflections = 0;
 
-/** The sea's mesh: a square grid that grows coarser with distance, so the camera keeps fine waves. */
-export function oceanMesh(reach: number, segments: number): MeshArrays {
+/**
+ * The sea's mesh: a square grid that grows coarser with distance, so the camera keeps fine waves. Its
+ * last ring of cells runs on to `horizon`, which adds sea without a triangle more.
+ */
+export function oceanMesh(reach: number, segments: number, horizon = reach): MeshArrays {
 	const count = segments + 1;
 	const positions = new Float32Array(count * count * 3);
 	const normals = new Float32Array(count * count * 3);
@@ -180,13 +188,17 @@ export function oceanMesh(reach: number, segments: number): MeshArrays {
 	const indices = new Uint32Array(segments * segments * 6);
 	// The cell at `share` of the way out covers `share` of the reach, raised to a power so that the
 	// cells near the camera are small and those far away are large.
-	const place = (share: number): number => Math.sign(share) * Math.abs(share) ** GRADE * reach;
+	const place = (line: number): number => {
+		if (line === 0 || line === segments) return line === 0 ? -horizon : horizon;
+		const share = (line / segments) * 2 - 1;
+		return Math.sign(share) * Math.abs(share) ** GRADE * reach;
+	};
 	for (let j = 0; j < count; j++)
 		for (let i = 0; i < count; i++) {
 			const at = j * count + i;
-			positions[at * 3] = place((i / segments) * 2 - 1);
+			positions[at * 3] = place(i);
 			positions[at * 3 + 1] = 0;
-			positions[at * 3 + 2] = place((j / segments) * 2 - 1);
+			positions[at * 3 + 2] = place(j);
 			normals[at * 3 + 1] = 1;
 			uvs[at * 2] = i / segments;
 			uvs[at * 2 + 1] = j / segments;
@@ -253,6 +265,10 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	const softness = options.softness ?? SOFTNESS;
 	const reach = options.reach ?? REACH;
 	const segments = options.segments ?? SEGMENTS;
+	const horizon = options.horizon ?? reach;
+	// A last ring that ends short of the cells inside it would fold the mesh over itself.
+	if (!(horizon >= reach) || !Number.isFinite(horizon))
+		throw new Error("@null3d/water: an ocean's horizon must be a finite number from its reach up");
 
 	// Each band's spectrum, uploaded once as a layer of one texture. The spectrum holds the waves'
 	// amplitudes and phases, and the transform only turns them through time.
@@ -368,7 +384,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		},
 	});
 	// The waves move the grid's vertices in the shader, so the flat grid takes no levels.
-	const grid = geometry.fromArrays({ ...oceanMesh(reach, segments), levels: false });
+	const grid = geometry.fromArrays({ ...oceanMesh(reach, segments, horizon), levels: false });
 	const mesh = scene.createMesh({
 		mesh: grid,
 		material,

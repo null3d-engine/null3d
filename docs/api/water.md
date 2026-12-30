@@ -607,6 +607,11 @@ leaves that color out and absorbs nothing. The sky and what stands above the sea
 the tint of the material's `color`, so the dark default darkens them too. The color and the distance hold for the life of the sea: to change them, destroy it and
 make another.
 
+The mesh ends at `reach`, and its cells grow with distance. A longer reach makes the cells near the
+camera larger too, so a preset with few `segments` loses its fine waves. Give `horizon` instead: the
+last ring of cells alone then runs on to that distance, for no extra triangles. Use it where a high
+camera sees the sea end before the sky.
+
 ### The ocean object
 
 `createOcean` returns an object. Call `update()` once in each frame, after the camera moves. It moves the mesh about the camera, and follows it for the reflection's cadence, which draws in every frame while the view moves. [The API reference](reference/water.md#ocean) lists every member.
