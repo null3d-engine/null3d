@@ -225,8 +225,8 @@ const CAPSULE_SKETCH = 'tests/pages/sketches/capsule-shadows-sketch.ts';
  * capsule.
  *
  * The usual tolerance would pass a picture without the patch, which takes about 9 of 255 levels from
- * the floor. These tests count each pixel that moves by more than one level, and on other devices by
- * more than five.
+ * the floor. These tests count each pixel that moves by any level, and on other devices by more than
+ * five.
  */
 function capsuleShadowTests(): ImageTest[] {
 	const test = (name: string, query: string, reference?: string): ImageTest => ({
@@ -234,7 +234,7 @@ function capsuleShadowTests(): ImageTest[] {
 		sketch: `${CAPSULE_SKETCH}${query}`,
 		hold: 0,
 		size: [480, 270],
-		tolerance: { threshold: 0.004, maxDiffRatio: 0.0005 },
+		tolerance: { threshold: 0, maxDiffRatio: 0.0005 },
 		deviceTolerance: { threshold: 0.02, maxDiffRatio: 0.002 },
 		...(reference !== undefined && { reference: `capsule-shadows${reference}` }),
 	});
