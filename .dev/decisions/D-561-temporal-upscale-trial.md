@@ -22,10 +22,10 @@ An M3 Max at High, 3,024 x 1,720 pixels, FXAA, by day, on a display of 60 Hz. `b
 
 | Ratio | Pixels drawn | Mark: time left | Creek held | Creek in flight | Island held | Island in flight |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1, the full size | 100% | - | 49.9 ms | 52.0 ms | 34.4 and 33.9 ms | 49.2 ms |
+| 1, the full size | 100% | - | 49.9 ms | 52.0 ms | 34.4 and 33.9 ms | 49.1 ms |
 | 1.41 | 50% | 62% | 33.3 ms, 67% | 34.7 ms, 67% | 33.3 ms | 40.4 ms, 82% |
 | 1.63 | 38% | 52% | 33.3 ms, 67% | 31.6 ms, 61% | 33.2 ms | 36.8 ms, 75% |
-| 1.73 | 33% | 48% | 33.0 ms, 66% | 29.7 ms, 57% | not measured | not measured |
+| 1.73 | 33% | 48% | 33.0 ms, 66% | 29.7 ms, 57% | no steady reading | no steady reading |
 
 A held camera waits for the display, so its times move in steps of 16.7 ms and are coarse. The upscaler's own passes took 3.3 to 6.2 ms at the Island, against a mark of 2 ms.
 
