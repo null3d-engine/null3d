@@ -3957,6 +3957,7 @@ impl SceneSettings {
             }
             _ => source,
         };
+        self.clouds.set_clock(self.clock[0]);
         let mut frame = if draws {
             self.clouds.advance(seen, source, settled)?
         } else {
@@ -4001,10 +4002,11 @@ impl SceneSettings {
         let due = self
             .mirror_clouds
             .map(|history| history.view.is_some_and(|view| self.view_draws(view)));
-        let (views, reference) = (&self.views, self.cloud_reference);
+        let (views, reference, now) = (&self.views, self.cloud_reference, self.clock[0]);
         std::array::from_fn(|place| {
             let history = &mut self.mirror_clouds[place];
             history.stepped = false;
+            history.state.set_clock(now);
             let id = history.view?;
             let view = &views[id.index()];
             let pixels = view.target().size.unwrap_or(canvas);
@@ -6810,6 +6812,9 @@ mod tests {
         /// The frames so far, and those of them in which the sky's time ran.
         frames: u32,
         drifted: u32,
+        /// The sketch's time, and how long each frame takes, in seconds.
+        time: f32,
+        lasts: f32,
         /// The camera's own cloud step in the last frame.
         sky: Option<CloudFrame>,
     }
@@ -6853,6 +6858,8 @@ mod tests {
                 camera,
                 frames: 0,
                 drifted: 0,
+                time: 0.0,
+                lasts: 1.0 / 60.0,
                 sky: None,
             }
         }
@@ -6887,6 +6894,8 @@ mod tests {
             let (parity, scale) = (self.scene.parity(), RenderScale::FULL);
             settings.pace_views(&self.scene, parity, LEVEL_CANVAS, scale, true);
             settings.mark_shown_views();
+            self.time += self.lasts;
+            settings.set_clock(self.time, self.lasts, self.frames);
             self.sky = settings.cloud_frame(&self.scene, parity, LEVEL_CANVAS, scale, true);
             let [mirror, _] =
                 settings.mirror_cloud_frames(&self.scene, parity, LEVEL_CANVAS, scale, true);
@@ -6989,6 +6998,30 @@ mod tests {
             cut,
             "no step was too long for the frames that the mirror waits"
         );
+    }
+
+    /// The sky and a mirror that draws in every frame or once in three take as many turns in slow frames
+    /// as in fast ones: a slow march would otherwise ask for a shorter round and stay slow.
+    #[test]
+    fn slow_frames_take_no_turns_from_the_sky_or_a_mirror() {
+        for (every, speed) in [(1, 20.0), (1, 60.0), (3, 20.0)] {
+            let turns = |lasts: f32| {
+                let mut sea = Sea::new(every);
+                sea.lasts = lasts;
+                let flight = sea.fly([0.0, 80.0, 0.0], [speed * lasts, 0.0, 0.0], 70);
+                let sky = sea.sky.expect("the camera keeps a history");
+                [sky.pace().0, flight.last().unwrap().1.pace().0]
+            };
+            let fast = turns(1.0 / 60.0);
+            assert!(fast.iter().all(|&n| n > 1), "{fast:?}");
+            for lasts in [1.0 / 30.0, 0.15] {
+                let slow = turns(lasts);
+                assert_eq!(
+                    slow, fast,
+                    "{speed} m/s, once in {every}, {lasts} s a frame"
+                );
+            }
+        }
     }
 
     /// The first picture of a mirror after a cut holds nothing of the sky before it, though the
