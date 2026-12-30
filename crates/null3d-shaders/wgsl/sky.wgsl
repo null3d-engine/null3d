@@ -56,6 +56,7 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
     let settings = SkySettings(backdrop.sun, backdrop.scattering, clouds, backdrop.cloud_place);
     let direction = normalize(in.direction);
     let pixel = length(fwidth(direction));
+    // A disc of a smaller area is as many times brighter, so its whole light stays the same.
     let disc = backdrop.sun.w * backdrop.layer.x;
     var color = sky_light(direction, whole, settings, disc, pixel);
     // A second sky, of a second sun, adds its light at its weight.

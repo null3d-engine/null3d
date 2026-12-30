@@ -51,7 +51,7 @@ fn clouds_toward(direction: vec3f, steps: u32, start: f32, footprint: f32) -> ve
     // The air's light on a cloud is as strong away from the sun as toward it, so the clouds opposite
     // a low sun stay bright.
     let air = AIR_GATHERED * rayleigh_phase(dot(direction, whole.sun_direction));
-    let clear = clear_sky_of(direction, whole, air, backdrop.scattering.w, 0.0);
+    let clear = clear_sky_of(direction, whole, air, backdrop.scattering.w, vec2f(0.0));
     // The sun's light reaches the clouds dimmed by the air along the view, as the flat layer's
     // light is, and its own brightness scales by how much daylight the sky holds.
     let sun = vec3f(whole.sun.x * 0.0088) * clear.fex * max(whole.sun.z, 0.03);
@@ -74,11 +74,11 @@ fn clouds_toward(direction: vec3f, steps: u32, start: f32, footprint: f32) -> ve
 /// where the sky has one.
 fn sky_behind(direction: vec3f) -> vec3f {
     let whole = sky_whole(backdrop.sun.xyz, backdrop.scattering);
-    var sky = clear_sky(direction, whole, backdrop.scattering.w, 0.0).color;
+    var sky = clear_sky(direction, whole, backdrop.scattering.w, vec2f(0.0)).color;
     let second = backdrop.params.w;
     if second > 0.0 {
         let other = sky_whole(second_sun(backdrop.cloud_place), backdrop.scattering);
-        sky += second * clear_sky(direction, other, backdrop.scattering.w, 0.0).color;
+        sky += second * clear_sky(direction, other, backdrop.scattering.w, vec2f(0.0)).color;
     }
     return sky;
 }

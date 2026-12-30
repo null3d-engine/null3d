@@ -6341,6 +6341,8 @@ fn sky_of(values: &[f32]) -> Sky {
         cloud_elevation: value(at::CLOUD_ELEVATION),
         time: value(at::TIME),
         sun_disc: value(at::SUN_DISC) > 0.0,
+        // A page's own sky keeps the disc of three.js.
+        disc_focus: 1.0,
         second_sun_position: std::array::from_fn(|k| value(at::SECOND_SUN_POSITION + k as u32)),
         second_sky_weight: value(at::SECOND_SKY_WEIGHT),
     }
@@ -7842,6 +7844,11 @@ mod tests {
         let mut one = [1u8, 2, 3, 4];
         turn_rows_bytes(&mut one, 4);
         assert_eq!(one, [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_pages_own_sky_keeps_the_disc_of_three_js() {
+        assert_eq!(sky_of(&[1.0; 64]).disc_focus, 1.0);
     }
 
     #[test]

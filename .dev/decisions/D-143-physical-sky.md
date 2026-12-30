@@ -79,6 +79,8 @@ Rejected: more samples in each pixel. Each sample is still white where it meets 
 
 The coordinator asked that the Low preset keep the analytic sky. The quality setting `physicalSky` is off on Low. There, a physical sky's settings draw the analytic sky: the same sun, moon, air and clouds. The core matches its brightness to the physical sky's mean light, from both CPU models, so the scene's exposure fits either sky. The aerial perspective stays on, since it costs what fog costs.
 
+The disc of three.js's sky is about 1.75 times as wide as the physical sun, so on Low the sun and the moon looked larger and duller than on the other presets. The stand-in divides the disc's area by 3.06, which makes it as wide as the physical sun by area, and within 4 percent of the moon's width. It multiplies the disc's light by the same number, so bloom takes in the same whole light as before. The sky's environment map leaves the disc out and does not change. A page's own `{ sky }` keeps three.js's disc to the last bit. The stand-in draws no stars.
+
 ## Data
 
 The `physical-sky` timing plan ran on a Mac (Apple M5 Max, Chrome 155, 120 Hz) at a load of 3.3 ([devices](../devices.md), [run file](../tested-devices/macbook-pro-chrome/20261012-214141-physical-sky.md)). Its page draws a ground of boxes under a low sun and clouds, with the window at 1512 x 758 points and 2 pixels to a point. Each item times three.js's analytic sky (off) against the physical sky (on), with the haze on the boxes. The figures are each side's median GPU time per frame, from the page's GPU timer.

@@ -117,6 +117,9 @@ pub struct Sky {
     pub time: f32,
     /// True where the sky shows the sun's disc.
     pub sun_disc: bool,
+    /// How many times smaller than three.js's disc the area of the sun's disc is, with as many times
+    /// the brightness, so its whole light stays the same. 1 is three.js's disc.
+    pub disc_focus: f32,
     /// A point toward the sun of a second sky, whose light adds to this sky's at
     /// `second_sky_weight`, with the same air and clouds. A weight of 0 draws no second sky.
     pub second_sun_position: [f32; 3],
@@ -236,6 +239,7 @@ impl Default for Sky {
             cloud_elevation: 0.5,
             time: 0.0,
             sun_disc: true,
+            disc_focus: 1.0,
             second_sun_position: [0.0, 1.0, 0.0],
             second_sky_weight: 0.0,
         }
@@ -293,7 +297,7 @@ impl BackdropUniform {
             }
             BackgroundSource::Sky(sky) => {
                 let [x, y, z] = sky.sun_position;
-                uniform.sun = [x, y, z, if sky.sun_disc { 1.0 } else { 0.0 }];
+                uniform.sun = [x, y, z, if sky.sun_disc { sky.disc_focus } else { 0.0 }];
                 uniform.scattering = [
                     sky.turbidity,
                     sky.rayleigh,
@@ -1101,6 +1105,26 @@ mod tests {
         assert_eq!(volume.layer[1], 32.0, "the block carries the step count");
         assert_eq!(volume.clouds[2], 0.6, "the march reads the same coverage");
         assert_eq!(volume.clouds[3], 0.7, "the march reads the same density");
+    }
+
+    #[test]
+    fn the_disc_reaches_the_block_with_its_focus_and_a_hidden_one_as_0() {
+        let written = |sky| {
+            let uniform = BackdropUniform::of(&background(BackgroundSource::Sky(sky)), 1, 0);
+            uniform.sun[3]
+        };
+        let own = Sky::default();
+        assert_eq!(written(own), 1.0, "a page's sky draws the disc of three.js");
+        let focused = Sky {
+            disc_focus: 3.0,
+            ..own
+        };
+        assert_eq!(written(focused), 3.0);
+        let hidden = Sky {
+            sun_disc: false,
+            ..focused
+        };
+        assert_eq!(written(hidden), 0.0);
     }
 
     #[test]

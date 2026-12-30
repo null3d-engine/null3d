@@ -701,9 +701,13 @@ fn physical_light(atmosphere: &Atmosphere, model: &AirModel) -> (f32, f32) {
     model.mean_luminance(atmosphere, r)
 }
 
+/// How many times smaller than three.js's disc the disc of the stand-in's sun and moon is, which
+/// makes it as wide as the physical sky's sun.
+const STAND_IN_DISC_FOCUS: f32 = 3.06;
+
 /// The analytic sky that stands in for `atmosphere`'s physical sky where the quality settings
 /// turn the physical sky off, and the factor of its light. It takes the same sun, moon, air and
-/// clouds. Its sun stays above 1.2 degrees under the horizon, where the analytic sky keeps its
+/// clouds, and it draws the disc of each at the physical sky's size. Its sun stays above 1.2 degrees under the horizon, where the analytic sky keeps its
 /// sunset's glow, and the moon's sky adds its light as a second sky. The factor and the second
 /// sky's weight match each sky's mean light to the physical sky's, from `model`.
 pub fn analytic_stand_in(atmosphere: &Atmosphere, model: &AirModel) -> (Sky, f32) {
@@ -745,6 +749,7 @@ fn stand_in_from_light(atmosphere: &Atmosphere, light: (f32, f32)) -> (Sky, f32)
         cloud_elevation: flat.elevation,
         time: a.time,
         sun_disc: a.sun_disc,
+        disc_focus: STAND_IN_DISC_FOCUS,
         second_sun_position: a.moon(),
         second_sky_weight: 0.0,
     };
@@ -999,6 +1004,29 @@ mod tests {
     ) -> (Sky, f32) {
         model.set_air(atmosphere.air());
         cache.stand_in(atmosphere, model)
+    }
+
+    #[test]
+    fn every_stand_in_draws_its_disc_at_the_physical_size() {
+        let night = Atmosphere {
+            sun_position: [0.0, -0.8, 0.6],
+            moon_position: [0.0, 0.8, -0.6],
+            moon_intensity: 0.12,
+            ..Atmosphere::default()
+        };
+        let dusk = Atmosphere {
+            sun_position: [0.0, -0.05, 1.0],
+            ..night
+        };
+        for (name, atmosphere) in [
+            ("day", Atmosphere::default()),
+            ("dusk", dusk),
+            ("night", night),
+        ] {
+            let model = AirModel::new(atmosphere.air());
+            let (sky, _) = analytic_stand_in(&atmosphere, &model);
+            assert_eq!(sky.disc_focus, STAND_IN_DISC_FOCUS, "{name}");
+        }
     }
 
     #[test]
