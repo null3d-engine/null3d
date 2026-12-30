@@ -51,9 +51,9 @@ const FASTEST = SOFTWARE_GPU ? 8 : 6;
 /** The least movement of a frame that counts as one, in meters, above what rounding makes. */
 const LEAST_MOVE = 1e-5;
 /**
- * The most frames in which the lantern may stand still, as a share of the steady ride's frames that
- * moved its rope. On a loaded software GPU a sound lantern stood still in at most 1 of 49, and one
- * that moves on solver answers alone in 24 or 25 of them.
+ * The most frames in which the lantern may stand still, as a share: of all of the steady ride's
+ * frames, and of those that moved its rope. On a loaded software GPU a sound lantern stood still in
+ * at most 1 of 49 that moved its rope, and one that moves on solver answers alone in 24 or 25.
  */
 const LANT_STILL = SOFTWARE_GPU ? 0.3 : 0.2;
 /**
@@ -86,7 +86,8 @@ const still = (list: number[]) => list.filter((_, k) => k > 0 && stood(list, k))
  * How the lantern followed its rope. `due` counts the frames in which the rope drew another shape:
  * the time between its solved shapes moved, or an answer came. `between` counts those with no answer,
  * and `stood` the due ones in which the lantern did not move. While an answer is late the rope stays
- * at the end of its last shape, so a lantern that stands still there is right.
+ * at the end of its last shape, so a lantern that stands still there is right. Nothing here limits
+ * how many frames wait, so the test counts every frame in which the lantern stood still too.
  */
 function followed({ lantern, alpha, answers }: Ride) {
 	const frames = lantern.map((_, k) => k).slice(1);
@@ -149,7 +150,12 @@ for (const [path, isolated] of [
 			// A lantern moves in about every frame that moves its rope, and not once for each solver step.
 			const lanterns = followed(steady);
 			const figures = `the lantern stood still in ${lanterns.stood} of ${lanterns.due} frames that moved its rope, ${lanterns.between} of them between answers, of ${steady.lantern.length} frames`;
-			console.log(`CLOTH ${path}: ${figures}`);
+			// Each frame that waits for a late answer is right by itself, but a cloth that waits over a
+			// large part of the ride is a fault. So the limit holds for all of its frames too.
+			const lanternStill = still(steady.lantern);
+			const all = `${lanternStill} of ${steady.lantern.length} lantern frames stood still`;
+			console.log(`CLOTH ${path}: ${all}; ${figures}`);
+			expect(lanternStill, all).toBeLessThan(LANT_STILL * steady.lantern.length);
 			const most = LANT_STILL * lanterns.due;
 			// A lantern that moves on answers alone stands still in every frame between two of them, so
 			// the ride tells it from a sound one only while such frames outnumber the limit.
