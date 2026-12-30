@@ -667,6 +667,8 @@ const FIRST_USE_ALSO: Partial<Record<ShaderFeature, ShaderFeature>> = {
 	star_map: 'physical_sky',
 	// The blur reads how far each surface moved, which the motion pass draws.
 	motion_blur: 'motion',
+	// The resolve follows each surface that moves by itself, which the motion pass draws too.
+	taa: 'motion',
 };
 
 /**
