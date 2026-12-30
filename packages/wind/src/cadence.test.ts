@@ -507,15 +507,56 @@ describe('a preset change', () => {
 				expect(context.removed).toHaveLength(context.passes.length);
 			});
 
-	test('with no place at all, the wind says so once and the readers take the steady air', () => {
+	const noOld = {
+		'31 page passes': (context: ReturnType<typeof fakeContext>) => {
+			context.most.passes = 0;
+		},
+		'the camera, a probe and 25 page passes': (context: ReturnType<typeof fakeContext>) => {
+			context.views.taken = 32;
+		},
+	};
+	for (const [name, fill] of Object.entries(noOld))
+		test(`from Low beside ${name}, a change to a grid keeps the steady air without an error`, async () => {
+			const context = fakeContext('low');
+			const wind = windOn(context);
+			expect(context.passes).toHaveLength(0);
+			fill(context);
+			// The calibration runs the rebuild between frames, with no pass of the wind's to give up.
+			context.presetTo('medium');
+			await Promise.resolve();
+			expect(wind.field.size).toBe(0);
+			expect(context.textures).not.toContain(wind.field.texture);
+			for (let k = 0; k < 3; k++) wind.update();
+			expect(context.passes).toHaveLength(0);
+			expect(wind.field.size).toBe(0);
+			expect(context.stats()?.bytes ?? 0).toBe(0);
+			// Once the page frees a place, a later preset change makes the grid.
+			context.most.passes = 31;
+			context.views.taken = 1;
+			context.presetTo('high');
+			await Promise.resolve();
+			wind.update();
+			expect(wind.field.size).toBe(128);
+			expect(context.passes).toHaveLength(1);
+			wind.destroy();
+			expect(context.removed).toHaveLength(1);
+		});
+
+	test('with no place at all, the wind keeps the steady air and tries again on a later change', async () => {
 		const context = fakeContext('high');
 		const wind = windOn(context);
 		context.most.passes = 0;
 		context.presetTo('medium');
 		wind.update();
-		expect(() => wind.update()).toThrow('E1220');
 		expect(wind.field.size).toBe(0);
 		wind.update();
+		expect(wind.field.size).toBe(0);
+		// Once the page frees a place, a later preset change makes the grid.
+		context.most.passes = 31;
+		context.presetTo('high');
+		await Promise.resolve();
+		wind.update();
+		expect(wind.field.size).toBe(128);
 		wind.destroy();
 		expect(context.removed).toHaveLength(context.passes.length);
 	});

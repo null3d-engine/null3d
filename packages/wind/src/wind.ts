@@ -73,8 +73,10 @@ export interface WindField {
 	 * it differs, give the material both: `material.setMaps({ wind: field.texture })` and
 	 * `material.setUniform('size', field.size)`, by the names that your WGSL declares. The old texture
 	 * lives until the next `wind.update()`, so a reader may do this before or after the update. Where
-	 * the page has as many passes or views as the engine takes, the new grid comes one update later.
-	 * Until then the field gives no grid: `size` is 0, and a reader takes the steady air.
+	 * the page has as many passes or views as the engine takes, the new grid comes one update later,
+	 * after the old pass goes. A page that had no grid before the change, such as one that started at
+	 * Low, has no pass to give up: the field then keeps the steady air, with `size` 0, until a later
+	 * preset change makes the grid again. Until then a reader takes the steady air.
 	 */
 	readonly texture: Texture;
 	/** The box's near corner across the ground, in meters: x and z. */
@@ -583,7 +585,9 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	// A page may have as many passes (E1220) or views (E1501) as the engine takes. The old pass then
 	// has to go first. The field shows no grid until the next update, which removes the old pass and
 	// makes the new one. So each reader takes the steady air for a frame, and none draws with a
-	// removed texture.
+	// removed texture. A page that had no grid before the change has no old pass to give up; the
+	// field keeps the steady air until a later preset change makes the grid again, and no frame
+	// throws out of the calibration.
 	const rebuild = (): void => {
 		gridDirty = false;
 		if (pass) ctx.render.setPassEnabled(pass, false);
@@ -592,8 +596,9 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 			pass = makePass();
 		} catch (error) {
 			const { code } = error as { code?: string };
-			if (grids.length === 0 || (code !== 'E1220' && code !== 'E1501')) throw error;
-			gridDirty = true;
+			if (code !== 'E1220' && code !== 'E1501') throw error;
+			// An old pass that is switched off leaves its place free by the next update, so try then.
+			gridDirty = grids.length > 0;
 		}
 		solved[0] = ctx.time.now - stepSeconds;
 		host.remove('wind');
