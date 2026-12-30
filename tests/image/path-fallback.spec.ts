@@ -11,6 +11,8 @@ import { pageResultWhileProgressing } from '../lib/page-result.ts';
 interface StartResult {
 	mode: { webgpuRefusal: string | null };
 	capabilities: { tier: string };
+	/** A frame read back, as RGBA bytes in base64, where the page's address asks for one. */
+	capture?: { width: number; height: number; pixels: string };
 	error?: string;
 }
 
@@ -167,6 +169,18 @@ const consoleText = async (page: Page, text: string): Promise<string> => {
 
 const WEBGPU = { tier: 'webgpu', refusal: null };
 
+/** The share of the frame's pixels that the lit sketch's object must cover at least. */
+const OBJECT_PIXELS = 0.01;
+
+/** The share of a read frame's pixels whose color is not the one of its first corner. */
+function objectPixels(capture: StartResult['capture']): number {
+	const bytes = Buffer.from(capture?.pixels ?? '', 'base64');
+	let others = 0;
+	for (let i = 0; i < bytes.length; i += 4)
+		if (bytes.compare(bytes, 0, 3, i, i + 3) !== 0) others++;
+	return others / (bytes.length / 4);
+}
+
 /** Opens the page with refused pipelines, and gives back the error that the page publishes. */
 async function failedStart(page: Page, query: string): Promise<string | undefined> {
 	return (await opened(page, query)).error;
@@ -269,6 +283,32 @@ test('a full memory and a lost GPU leave the next start alone', async ({ page })
 	// The engine draws on with a new device, so the page ends without an error.
 	expect((await pageResultWhileProgressing<StartResult>(page, WAIT)).error).toBeUndefined();
 	expect(await kept(page)).toBe('nothing');
+});
+
+test('a GPU lost while it builds the stored pipeline list costs no error', async ({ page }) => {
+	await refusePipelines(page);
+	expect(await start(page)).toEqual(WEBGPU);
+	await page.waitForFunction(() => {
+		const { localStorage } = globalThis as unknown as { localStorage: object };
+		return Object.keys(localStorage).some((key) => key.startsWith('null3d.pipelines:'));
+	});
+
+	const reports: string[] = [];
+	page.on('console', (entry) => {
+		if (entry.text().includes('did not build')) reports.push(entry.text());
+	});
+	const recovered = consoleText(page, 'the engine started a new device');
+	// The page waits until the scene rests, so the news of the loss comes while the engine draws. Then
+	// it reads a frame of the new device back.
+	const { error, capabilities, mode, capture } = await opened(page, '&refuse=lost&settled&capture');
+	expect(error).toBeUndefined();
+	await recovered;
+	expect({ tier: capabilities.tier, refusal: mode.webgpuRefusal }).toEqual(WEBGPU);
+	expect(await page.evaluate(() => (globalThis as unknown as PageGlobals).building)).toBe(true);
+	// The refused build came from the list, since a build that a frame asked for reports its failure.
+	expect(reports).toEqual([]);
+	expect(await kept(page)).toBe('nothing');
+	expect(objectPixels(capture)).toBeGreaterThan(OBJECT_PIXELS);
 });
 
 test('a page that closes during its start leaves the next start alone', async ({ page }) => {
