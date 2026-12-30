@@ -365,7 +365,7 @@ interface BenchReport extends Report {
 	intervalMs: { median: number; p95: number; p99: number };
 	userAgent: string;
 	stats: {
-		drawCalls: { median: number; p99: number };
+		drawCalls: { median: number; max: number };
 		gpuPassMs: { name: string }[] | null;
 		presentedFps?: number;
 		completedFps?: number | null;
@@ -549,7 +549,9 @@ function s4LowPassesTest(): void {
 			expect(result.frames).toBeGreaterThan(0);
 			const { drawCalls, gpuPassMs } = result.stats;
 			expect(drawCalls.median).toBeLessThanOrEqual(S4_LOW_DRAW_CALLS);
-			expect(drawCalls.p99).toBe(S4_LOW_DRAW_CALLS);
+			// The largest count and not a percentile, which lies between two frames' counts when a slow
+			// software GPU draws both cascades in one of its few frames.
+			expect(drawCalls.max).toBe(S4_LOW_DRAW_CALLS);
 			// Where the device has timestamp queries, the GPU timer names each pass of the timed frames.
 			if (gpuPassMs) {
 				const passes = gpuPassMs
