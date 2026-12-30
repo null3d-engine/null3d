@@ -2836,8 +2836,8 @@ describe('custom material textures', () => {
 		const kept = (handle: number, arrayLayers: number) => {
 			const pass = { history: true, arrayLayers } as RenderPass;
 			const [size, all] = [4, arrayLayers * 2];
-			const none = undefined as unknown as Textures;
-			return new Texture(handle, size, size, all, 'rgba8unorm', 'linear', 0, none, false, pass);
+			const owner = { isOf: () => true, readsAsArray() {}, destroy() {} } as unknown as Textures;
+			return new Texture(handle, size, size, all, 'rgba8unorm', 'linear', 0, owner, false, pass);
 		};
 		const one = compiledMaterial([], [{ name: 'field', offset: 31 }]);
 		materials.shader({ wgsl: one, textures: { field: kept(4, 1) } });
