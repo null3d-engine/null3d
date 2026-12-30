@@ -1191,6 +1191,17 @@ const PRESET_MODE_DEMOS: readonly string[] = [
 function presetModeTests(): ImageTest[] {
 	const own = ['antialias=preset'];
 	const lineSize = [LINE_IMAGE.width, LINE_IMAGE.height] as const;
+	// A test's scene in the preset's mode, where the scene blends or has an effect that needs HDR
+	// color. That moves compatibility mode to HDR color with FXAA even when the page asks for MSAA,
+	// so both pages draw one picture there, and the test's own reference holds it.
+	const hdrInCompat = (test: ImageTest): ImageTest[] => {
+		const name = `preset-mode-${test.name}`;
+		const switches = [...(test.switches ?? []), ...own];
+		return [
+			{ ...test, name, switches, tiers: ['webgpu', 'webgl2'] },
+			{ ...test, name: `${name}-compat`, switches, tiers: ['compat'], reference: test.name },
+		];
+	};
 	return [
 		{
 			name: 'preset-mode-edges',
@@ -1225,13 +1236,12 @@ function presetModeTests(): ImageTest[] {
 			switches: own,
 			reference: 'render-scale-75-fxaa',
 		},
-		{
-			name: 'preset-mode-lines',
+		...hdrInCompat({
+			name: 'lines',
 			sketch: 'tests/pages/sketches/lines-sketch.ts',
 			hold: 0,
 			size: lineSize,
-			switches: own,
-		},
+		}),
 		{
 			name: 'preset-mode-lines-basic',
 			sketch: 'tests/pages/sketches/lines-basic-sketch.ts',
@@ -1259,21 +1269,15 @@ function presetModeTests(): ImageTest[] {
 			hold: 0,
 			switches: ['transparent', ...own],
 		},
-		{
-			name: 'preset-mode-transmission',
+		...hdrInCompat({
+			name: 'transmission',
 			sketch: TRANSMISSION_SKETCH,
 			hold: 0,
 			size: [TRANSMISSION_IMAGE.width, TRANSMISSION_IMAGE.height],
-			switches: own,
-		},
-		...DEMOS.filter((demo) => PRESET_MODE_DEMOS.includes(demo.name)).map((demo) => {
-			const test = demoTest(demo);
-			return {
-				...test,
-				name: `preset-mode-${test.name}`,
-				switches: [...(test.switches ?? []), ...own],
-			};
 		}),
+		...DEMOS.filter((demo) => PRESET_MODE_DEMOS.includes(demo.name)).flatMap((demo) =>
+			hdrInCompat(demoTest(demo)),
+		),
 	];
 }
 
