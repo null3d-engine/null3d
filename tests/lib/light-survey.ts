@@ -203,6 +203,14 @@ export const RUNGS = ['cell', 'beside', 'object', 'facing'] as const;
 /** The first rung that guesses. */
 const GUESSED = 2;
 
+/**
+ * True where a pixel on an edge is no mean of the light in it, so its share of leaves would be wrong.
+ * FXAA blends an edge by its contrast. MSAA averages the light in HDR color alone: with `hdr` false
+ * it averages the display's colors.
+ */
+export const bendsEdges = (antialias: 'none' | 'fxaa' | 'msaa', hdr: boolean): boolean =>
+	antialias === 'fxaa' || (antialias === 'msaa' && !hdr);
+
 /** What a picture shows of a surface. */
 export interface Seen {
 	/** The diffuse color. */

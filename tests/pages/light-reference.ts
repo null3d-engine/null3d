@@ -5,6 +5,7 @@
 // sketches/light-reference-sketch.ts does the work, and this page hands it the frames that it asks
 // for. `tools/light-reference.ts` opens this page for Creek and Island.
 import { createEngine } from '@null3d/engine';
+import { bendsEdges } from '../lib/light-survey';
 import { watchEngine } from './lib/engine-watch';
 import type { LightRequest, LightResult } from './lib/light-request';
 import { progress, run, toBase64 } from './lib/result';
@@ -26,15 +27,27 @@ run('light-reference', async () => {
 	const sketch = new URL('./sketches/light-reference-sketch.ts', import.meta.url);
 	sketch.searchParams.set('demo', `${demo}${demo.includes('?') ? '&' : '?'}lang.ts`);
 	sketch.search += '&lang.ts';
-	// FXAA, which Low draws with, blends an edge by its contrast. The survey reads the share of a pixel
-	// that leaves cover, so Low draws with sharp edges here.
-	const antialias = params.get('preset') === 'low' ? 'none' : undefined;
-	const engine = await createEngine({
-		canvas,
-		sketch,
-		maxPixelRatio: 1,
-		...(antialias && { antialias }),
-	});
+	const start = async (on: HTMLCanvasElement, antialias?: 'none') => {
+		const engine = await createEngine({
+			canvas: on,
+			sketch,
+			maxPixelRatio: 1,
+			...(antialias && { antialias }),
+		});
+		await engine.settled;
+		return engine;
+	};
+	// The survey reads the share of a pixel that leaves cover. Low draws with FXAA, which bends that
+	// share, and some devices do at other presets, which only a started engine knows.
+	const low = params.get('preset') === 'low';
+	let engine = await start(canvas, low ? 'none' : undefined);
+	if (bendsEdges(engine.quality.antialias, engine.capabilities.hdr)) {
+		progress('the engine starts again with sharp edges');
+		await engine.destroy();
+		const fresh = canvas.cloneNode() as HTMLCanvasElement;
+		canvas.replaceWith(fresh);
+		engine = await start(fresh, 'none');
+	}
 	const measured = new Promise<LightResult>((resolve, reject) => {
 		engine.onSketchMessage((name, data) => {
 			if (name === 'progress') progress(String(data));
@@ -44,7 +57,6 @@ run('light-reference', async () => {
 				engine.captureFrame().then((frame) => engine.postToSketch('frame', frame), reject);
 		});
 	});
-	await engine.settled;
 	progress('the scene has settled');
 	engine.postToSketch('measure', request);
 	const { picture, ...result } = await measured;
@@ -53,6 +65,7 @@ run('light-reference', async () => {
 	const answer = {
 		tier: engine.capabilities.tier,
 		preset: engine.quality.preset,
+		antialias: engine.quality.antialias,
 		...result,
 		...(picture && {
 			picture: {

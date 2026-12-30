@@ -4,8 +4,8 @@
 // tests/pages/light-reference.ts sends the plan in a 'measure' message and answers each 'capture'
 // message with the frame's pixels.
 //
-// The order of the work: the scene runs until the page sends the plan, and then its updates stop,
-// so the light holds still. The engine draws the view with the cards. Then it draws the scene around
+// The order of the work: the scene runs until the page sends the plan, and then its updates and its
+// time stop, so the light and the plants hold still. The engine draws the view with the cards. Then it draws the scene around
 // the eye under a plain white light and with every light off, and a white ball under the sky alone.
 // From these the tracer knows each surface's color and glow and the sky's light.
 import {
@@ -38,17 +38,22 @@ import type { CardLight, LightPicture, LightRequest, LightResult } from '../lib/
 import { EngineLightScene, newHits, ObjectNumbers, readLights } from '../lib/light-scene';
 import {
 	hideUndrawn,
+	kindsOf,
 	type LeafCounts,
+	meetsAny,
 	type PosePictures,
 	pixelHits,
 	surveyLeaves,
 	surveySolids,
 } from '../lib/light-surfaces';
+import { stillClock } from '../lib/still-clock';
 import { withMembers } from '../lib/with-members';
 
 const path = new URL(import.meta.url).searchParams.get('demo');
 if (!path?.startsWith('/'))
 	throw new Error('Add ?demo= with the path of a sketch module from the server root.');
+/** The engine makes its clock before it runs this sketch, and its class is the same. */
+const holdTime = stillClock();
 const inner = (
 	(await import(/* @vite-ignore */ new URL(path, import.meta.url).href)) as {
 		default: SketchDefinition;
@@ -140,12 +145,19 @@ export default defineSketch(async (context) => {
 			dof: false,
 			...(ao !== undefined && { ao: shaded ? ao : false }),
 		});
-	// No getter of a batch gives the draw range that all its rows share, so this notes each call.
+	// No getter of a batch gives the draw range that all its rows share, or the bounding radius that
+	// it was given, so this notes each call.
 	const ranges = new Map<InstanceBatch, readonly [number, number]>();
 	const setRange = InstanceBatch.prototype.setDrawRange;
 	InstanceBatch.prototype.setDrawRange = function (start: number, end: number) {
 		ranges.set(this, [start, end]);
 		setRange.call(this, start, end);
+	};
+	const radii = new Map<InstanceBatch, number>();
+	const setRadius = InstanceBatch.prototype.setBoundingRadius;
+	InstanceBatch.prototype.setBoundingRadius = function (radius: number) {
+		setRadius.call(this, radius);
+		radii.set(this, radius);
 	};
 	const callbacks =
 		(await inner.setup(withMembers(context, { scene: withMembers(scene, members), post: lens }))) ??
@@ -190,6 +202,10 @@ export default defineSketch(async (context) => {
 		const eye = camera;
 		if (!eye) throw new Error('the sketch set no active camera');
 		const view = poseOf(spot.eye, spot.target, spot.fov);
+		// The survey divides one picture by another, so every picture shows the same moment.
+		holdTime();
+		await pass(FRAMES.change);
+		const moment = context.time.now;
 		const ownLayers = eye.getLayers();
 		const drawn = ownLayers & ~plan.air;
 		const look = (pose: Pose, fov: number, layers: number) => {
@@ -203,7 +219,7 @@ export default defineSketch(async (context) => {
 		// other is out of the rays' way while the cards find their places and from the survey on. The
 		// engine's own light comes from the scene as it is.
 		look(view, spot.fov, drawn);
-		const placing = hideUndrawn(scene, view.eye, ranges);
+		const placing = hideUndrawn(scene, view.eye, ranges, radii);
 		await pass(FRAMES.change);
 		const cards = standCards(plan, spot, view);
 		placing.show();
@@ -229,10 +245,11 @@ export default defineSketch(async (context) => {
 		);
 		const lights = readLights(burning);
 
-		const hidden = hideUndrawn(scene, view.eye, ranges).count;
+		const hidden = hideUndrawn(scene, view.eye, ranges, radii).count;
 		// The sky's light alone, on a white ball far above everything.
 		page.post('progress', 'the engine draws the sky on a ball');
 		quality.set({ bounceRays: 0 });
+		const smoothing = quality.settings.antialias;
 		const lamps = dark([...scene.litLights] as Light[], (light) => !burning.includes(light));
 		lamps.push(...dark(burning, (light) => !isEven(light)));
 		const evens = burning.filter(isEven).map((light) => {
@@ -302,7 +319,12 @@ export default defineSketch(async (context) => {
 			const earlier = poses.slice(0, k);
 			const pictures = await shootAll(drawn);
 			if (k === 0) [colors, glows] = [pictures.lit, pictures.glow];
-			if (plan.leaves === 0) {
+			const { width, height } = pictures.lit;
+			// Most views of a street or a court hold no plants, and then four pictures fewer do.
+			if (
+				plan.leaves === 0 ||
+				!meetsAny(pixelHits(scene, pose, width, height, plan.leaves, plan.reach).hits)
+			) {
 				surveySolids(survey, pose, earlier, pictures);
 				continue;
 			}
@@ -317,6 +339,8 @@ export default defineSketch(async (context) => {
 		const everyCrossed: number[] = [];
 		const everyCovered: number[] = [];
 		for (const [number, { crossed, covered }] of leaves) {
+			// A kind that stands before or behind another in every pixel takes the cover of them all.
+			if (crossed.length === 0) continue;
 			traced.covers.set(number, coverOf(crossed, covered));
 			everyCrossed.push(...crossed);
 			everyCovered.push(...covered);
@@ -327,6 +351,15 @@ export default defineSketch(async (context) => {
 			(c) =>
 				[...leaves.values()].reduce((sum, { color }) => sum + (color[c] as number), 0) / leafArea,
 		) as Rgb;
+
+		if (context.time.now !== moment)
+			throw new Error(
+				'The time went on during the survey, so a moving leaf stands elsewhere in each picture.',
+			);
+		if (quality.settings.antialias !== smoothing)
+			throw new Error(
+				`The engine changed its edge smoothing from ${smoothing} to ${quality.settings.antialias} during the survey, so the pictures do not match.`,
+			);
 
 		// The scene gets its own light back, so the page shows it while the tracer works.
 		for (const undo of [...even, ...evens, ...lamps]) undo();
@@ -378,7 +411,7 @@ export default defineSketch(async (context) => {
 			found,
 			unknown,
 			hidden,
-			...(leaves.size > 0 && { leafCover: traced.cover }),
+			...(leaves.size > 0 && { leafCover: traced.cover, leafKinds: kindsOf(leaves) }),
 			...(leafArea > 0 && { leafColor }),
 			paths,
 		};

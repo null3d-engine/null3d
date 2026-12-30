@@ -13,6 +13,23 @@ const has = (name: string) => params.get(name) !== 'off';
 /** The layer of the leaf cards, as the light reference's plan names it. */
 const LEAVES = 1 << 28;
 
+/**
+ * A leaf card with a round hole that sways along itself in its shader, as the scenes' plants do. The
+ * hole also slides across the card and enters again on its other side, so its share of the card
+ * stays, and two moments hardly ever show the same screen.
+ */
+const SWAYING = /* wgsl */ `
+fn vertexOffset(input: VertexInput) -> vec3f {
+    return vec3f(0.06 * sin(frame.time * 9.0 + object.position.y * 2.1), 0.0, 0.0);
+}
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.alpha = step(0.4, distance(fract(input.uv + frame.time * vec2f(0.7, 1.9)), vec2f(0.5)));
+    return s;
+}
+`;
+
 export default defineSketch(async ({ scene, assets, materials, geometry, textures, quality }) => {
 	quality.set({ minRenderScale: 1, maxRenderScale: 1, contactShadowSteps: 0, bounceRays: 0 });
 	const environment = await assets.builtinEnvironment('room');
@@ -88,17 +105,9 @@ export default defineSketch(async ({ scene, assets, materials, geometry, texture
 		});
 	if (params.has('leaves')) {
 		// Cards with a round hole each, whose cover is one less the hole's share of the card.
-		const size = 64;
-		const texels = new Uint8Array(size * size * 4);
-		for (let y = 0; y < size; y++)
-			for (let x = 0; x < size; x++) {
-				const inHole = Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2) < 0.4 * size;
-				texels.set([255, 255, 255, inHole ? 0 : 255], (y * size + x) * 4);
-			}
-		const map = textures.fromData({ width: size, height: size, data: texels });
 		const leaves = scene.createInstances(geometry.plane({ width: 1, height: 1 }), 9, {
-			material: materials.standard({
-				map,
+			material: materials.shader({
+				wgsl: SWAYING,
 				color: [0.1, 0.3, 0.05],
 				alphaMode: 'mask',
 				alphaCutoff: 0.5,

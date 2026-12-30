@@ -19,6 +19,7 @@ import {
 	type Seen,
 	type SurfaceStore,
 } from '../../lib/light-survey';
+import type { LeafKind } from './light-request';
 import {
 	type EngineLightScene,
 	type Gloss,
@@ -51,6 +52,10 @@ export interface LeafPictures extends PosePictures {
 }
 /** What the pictures show of one kind of leaf card. */
 export interface LeafCount {
+	/** The kind's name, or the engine's words for it. */
+	name: string;
+	/** The pixels that show this kind first and another kind behind it, which say nothing sure. */
+	mixed: number;
 	/** The cards behind each pixel, and the share of the pixel that shows leaves. */
 	crossed: number[];
 	covered: number[];
@@ -59,6 +64,20 @@ export interface LeafCount {
 	area: number;
 }
 export type LeafCounts = Map<number, LeafCount>;
+
+/** What the survey found of each kind of leaf card, for the report. */
+export function kindsOf(counts: LeafCounts): LeafKind[] {
+	return [...counts.values()].map(({ name, mixed, covered, area }) => ({
+		name,
+		read: covered.length,
+		mixed,
+		colored: area > 0,
+	}));
+}
+
+/** True where a ray of the picture met something. */
+export const meetsAny = ({ distances }: Pick<SceneHits, 'distances'>): boolean =>
+	distances.some((distance) => distance >= 0);
 
 /**
  * What the light of a pixel says of its surface: under even light, in an even white surround, and
@@ -153,9 +172,11 @@ export function surveySolids(
 	const { rays, hits } = pixelHits(scene, pose, width, height, plan.solid, plan.reach);
 	const cards = leaves && pixelHits(scene, pose, width, height, plan.leaves, plan.reach).hits;
 	const behindLeaf = (i: number) => {
-		const card = cards ? (cards.distances[i] as number) : -1;
-		if (!leaves || card < 0 || card > (hits.distances[i] as number)) return false;
-		return coveredShare(leaves, i) > CLEAR;
+		if (!leaves || !cards || coveredShare(leaves, i) <= CLEAR) return false;
+		// The wind bends a leaf in its shader, and the rays meet it unbent. So a leaf may show where no
+		// ray meets one, and it may then stand before the surface.
+		const card = cards.distances[i] as number;
+		return card < 0 || card <= (hits.distances[i] as number);
 	};
 	for (let y = 1; y < height - 1; y++)
 		for (let x = 1; x < width - 1; x++) {
@@ -202,16 +223,26 @@ export function surveyLeaves(
 	const { lit, around, glow } = pictures;
 	const { width, height } = lit;
 	const { rays, hits } = pixelHits(scene, pose, width, height, plan.leaves, plan.reach);
-	const { crossed, mixed } = countCards(scene, plan, rays, hits, numbers);
+	const { crossed, mixed, kinds } = countCards(scene, plan, rays, hits, numbers);
+	for (const [number, object] of kinds)
+		if (!counts.has(number))
+			counts.set(number, {
+				name: nameOf(object),
+				mixed: 0,
+				crossed: [],
+				covered: [],
+				color: [0, 0, 0],
+				area: 0,
+			});
 	for (let i = 0; i < width * height; i++) {
 		const object = hits.objects[i];
-		if (!object || mixed[i] === 1) continue;
+		if (!object) continue;
 		const part = hits.parts[i] as number;
 		const number = numbers.of(object, part);
-		let seen = counts.get(number);
-		if (!seen) {
-			seen = { crossed: [], covered: [], color: [0, 0, 0], area: 0 };
-			counts.set(number, seen);
+		const seen = counts.get(number) as LeafCount;
+		if (mixed[i] === 1) {
+			seen.mixed++;
+			continue;
 		}
 		const covered = coveredShare(pictures, i);
 		seen.crossed.push(crossed[i] as number);
@@ -237,17 +268,34 @@ export function surveyLeaves(
 	}
 }
 
-/** Counts the leaf cards along each pixel's ray, and marks the rays that meet several kinds. */
+/** The name that a thing was given, or the engine's words for it. */
+function nameOf(object: object): string {
+	const { name, describe } = object as { name?: string; describe?: () => string };
+	return name || (describe ? describe.call(object) : 'a thing with no name');
+}
+
+/**
+ * Counts the leaf cards along each pixel's ray, marks the rays that meet several kinds, and lists
+ * every kind that a ray meets.
+ */
 function countCards(
 	scene: Survey['scene'],
 	plan: Survey['plan'],
 	rays: Float32Array,
 	hits: SceneHits,
 	numbers: ObjectNumbers,
-): { crossed: Int32Array; mixed: Uint8Array } {
+): {
+	crossed: Int32Array;
+	mixed: Uint8Array;
+	kinds: Map<number, NonNullable<SceneHits['objects'][number]>>;
+} {
+	const kinds = new Map<number, NonNullable<SceneHits['objects'][number]>>();
 	const kindOf = (from: SceneHits, i: number) => {
 		const object = from.objects[i];
-		return object ? numbers.of(object, from.parts[i] as number) : -1;
+		if (!object) return -1;
+		const number = numbers.of(object, from.parts[i] as number);
+		kinds.set(number, object);
+		return number;
 	};
 	const count = hits.distances.length;
 	const crossed = new Int32Array(count);
@@ -277,7 +325,7 @@ function countCards(
 		}
 		on = next;
 	}
-	return { crossed, mixed };
+	return { crossed, mixed, kinds };
 }
 
 /** True where a pixel's neighbors show another surface, so its color mixes the two. */
@@ -295,19 +343,23 @@ function onEdge(hits: SceneHits, i: number, width: number): boolean {
 
 /** The draw range that each batch took from `setDrawRange`, which the engine keeps out of reach. */
 export type BatchRanges = ReadonlyMap<InstanceBatch, readonly [number, number]>;
+/** The radius that each batch took from `setBoundingRadius`, which the engine keeps out of reach too. */
+export type BatchRadii = ReadonlyMap<InstanceBatch, number>;
 
 /**
  * Takes the meshes and rows out of every ray's way that `setDrawRange` hides from the eye. It
- * returns how many, and a call that puts them back. The engine's rays meet a mesh at every distance, so they would meet a tree and its far
- * card at one place. The engine measures a range to the nearest point of the bounding sphere, and
- * so does this. A mesh leaves its layers and a row takes a scale of 0, so no picture changes. A mesh
- * inside the fading edge of its range stays, as a part of it draws. The next frame's rays pass
- * through what is hidden.
+ * returns how many, and a call that puts them back. The engine's rays meet a mesh at every distance,
+ * so they would meet a tree and its far card at one place. The engine measures a range to the
+ * nearest point of the bounding sphere, and so does this. The sphere of a batch may be larger than
+ * its mesh's own: `setBoundingRadius` gives a far card the reach of its picture. A mesh leaves its
+ * layers and a row takes a scale of 0, so no picture changes. A mesh inside the fading edge of its
+ * range stays, as a part of it draws. The next frame's rays pass through what is hidden.
  */
 export function hideUndrawn(
 	scene: Pick<Scene, 'lightingObjects' | 'lightingBatches'>,
 	eye: readonly [number, number, number],
 	ranges: BatchRanges,
+	radii: BatchRadii = new Map(),
 ): { count: number; show: () => void } {
 	let count = 0;
 	const undo: (() => void)[] = [];
@@ -339,6 +391,10 @@ export function hideUndrawn(
 		const mesh = batch.uses.meshes[0];
 		if (!mesh || (!own && (!range || drawsAtAll(range)))) continue;
 		const { positions, rotations, scales } = batch;
+		// The engine keeps the sphere around the mesh's middle, so a radius around the row's origin
+		// grows by the way between the two.
+		const given = radii.get(batch);
+		const reachOut = given === undefined ? mesh.radius : given + Math.hypot(...mesh.center);
 		const before = scales.slice();
 		let changed = false;
 		for (let row = 0; row < batch.activeRows; row++) {
@@ -348,7 +404,7 @@ export function hideUndrawn(
 				y * mesh.center[1],
 				z * mesh.center[2],
 			]).map((v, c) => v + (positions[row * 3 + c] as number)) as Rgb;
-			const radius = mesh.radius * Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
+			const radius = reachOut * Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
 			const reach = own
 				? ([own[row * 2], own[row * 2 + 1]] as [number, number])
 				: (range as readonly [number, number]);

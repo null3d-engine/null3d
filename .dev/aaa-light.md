@@ -101,7 +101,7 @@ White cards stand on the walls and the ground of each spot, so each figure is th
 - A second line gives the three color channels, since a pale wall's bounce changes the color more than the brightness.
 - A third line gives the share of the card's light that met a surface whose color is a guess, and the paths that the limit of 64 surfaces cut. Trust `once`, `twice` and `later` less as that share grows.
 
-The last lines say how the tracer knew the colors of all surfaces that the light met. They also name the color of the leaves, and the share of light that a leaf card stops. The lower the shares in "their own color" and "the place beside them", the more the later bounces are an estimate.
+The last lines say how the tracer knew the colors of all surfaces that the light met. They also name the color of the leaves, and the share of light that a leaf card stops. Then they count the pixels of leaves that say nothing, because another kind of plant stands behind. They name the kinds that take a mean color or cover for that reason. The lower the shares in "their own color" and "the place beside them", the more the later bounces are an estimate.
 
 ## Volumetric lighting
 

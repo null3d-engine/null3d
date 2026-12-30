@@ -45,8 +45,10 @@ const COURT: LightSpot = {
 	},
 };
 
-/** How long one page may take. A test waits this long for each page that it opens. */
+/** The time that a test has for each page that it opens. */
 const PAGE_MS = 120_000;
+/** The longest wait for one page: a little less, so a slow page fails with its last steps. */
+const WAIT_MS = 110_000;
 
 async function measure(page: Page, plan: LightScenePlan, spot: LightSpot, paths: number) {
 	const path = lightPage(plan, spot, {
@@ -54,7 +56,7 @@ async function measure(page: Page, plan: LightScenePlan, spot: LightSpot, paths:
 		size: '240x180',
 		page: { gpu: 'webgl2', preset: 'low' },
 	});
-	const result = await loadResult(page, path, PAGE_MS);
+	const result = await loadResult(page, path, WAIT_MS);
 	expect(result.ok ? [] : [failureText(result)]).toEqual([]);
 	return result as unknown as LightResult;
 }
@@ -181,7 +183,8 @@ test('the tracer and the engine agree on the direct light of a court', async ({ 
 		near(sky[c]!, (FILL.sky[c]! + FILL.ground[c]!) / 2 / 0.282095, 0.03, `the dome, channel ${c}`);
 	// Each card has a hole of 0.4 of its side in radius.
 	near(leafCover as number, 1 - Math.PI * 0.16, 0.08, 'the cover of a leaf card');
-	// The leaves keep their own color, though half of each card shows the white wall behind it.
+	// The leaves keep their own color, though half of each card shows the white wall behind it, and
+	// though they sway: every picture of the survey shows the same moment.
 	for (const [c, own] of [0.1, 0.3, 0.05].entries())
 		near(leafColor![c]!, own, 0.05, `the color of a leaf, ${leafColor}, channel ${c}`);
 	for (const card of cards) {

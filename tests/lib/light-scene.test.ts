@@ -8,7 +8,14 @@ import { describe, expect, it } from 'bun:test';
 import * as C from '../../packages/engine/src/generated/core.ts';
 import { LIGHT_SCENES, lightPage, SCENE_LAYERS } from './light-reference-scenes.ts';
 import { luminance, reportLines, toPixels } from './light-report.ts';
-import { type LinearPicture, poseOf, type Rgb, SurfaceStore } from './light-survey.ts';
+import {
+	type LinearPicture,
+	pixelArea,
+	pixelDirection,
+	poseOf,
+	type Rgb,
+	SurfaceStore,
+} from './light-survey.ts';
 import { partAt } from './light-tracer.ts';
 import type { Surface } from './surface-rules.ts';
 
@@ -17,7 +24,10 @@ const LIGHT_SCENE: string = '../pages/lib/light-scene.ts';
 const { EngineLightScene, mirrorOf, mirrorShare, newHits, ObjectNumbers, readGloss, readLights } =
 	await import(LIGHT_SCENE);
 const LIGHT_SURFACES: string = '../pages/lib/light-surfaces.ts';
-const { hideUndrawn, seenOf, surveyLeaves, surveySolids } = await import(LIGHT_SURFACES);
+const { hideUndrawn, kindsOf, meetsAny, seenOf, surveyLeaves, surveySolids } = await import(
+	LIGHT_SURFACES
+);
+const STILL_CLOCK: string = '../pages/lib/still-clock.ts';
 const LAYERS: string = '../../examples/lib/layers.ts';
 
 const SOLID = { layerMask: 1 };
@@ -296,8 +306,11 @@ describe('the survey of the pictures', () => {
 		};
 		expect(look(0, true)).toMatchObject({ color: [0, 0, 0], glow: [0, 0, 0] });
 		expect(look(0, false)).toMatchObject({ color: [0, 0, 0], glow });
+		// A blue pane has black channels, and is no flame.
+		const pane = seenOf([9, 5, 2.02], [9, 5, 2.02], glow, MATTE, 0.8, true);
+		expect(pane.glow).toEqual(glow);
 		// The darkest things of a scene, such as the glass of a lit window, still send light back.
-		for (const gray of [0.02, 0.25]) {
+		for (const gray of [0.01, 0.02, 0.25]) {
 			const seen = look(gray, true);
 			expect(seen.glow).toEqual(glow);
 			expect(seen.color[0]).toBeCloseTo(gray, 6);
@@ -408,7 +421,7 @@ describe('the survey of the pictures', () => {
 	});
 
 	it('leaves out a pixel whose leaves may be of either of two kinds', () => {
-		const other = { layerMask: 2 };
+		const other = { layerMask: 2, name: 'birch' };
 		const stops: Stop[] = [
 			[1, LEAF],
 			[2, other],
@@ -419,8 +432,177 @@ describe('the survey of the pictures', () => {
 		const none = picture(() => [0, 0, 0]);
 		const counts = new Map();
 		surveyLeaves(survey, pose, [], { lit: all, around: all, glow: none, white: none }, counts);
-		expect(counts.size).toBe(0);
 		expect(store.look(numbers.of(LEAF, -1), [1, 0, 0], [-1, 0, 0], 0)).toBeUndefined();
+		// The report says so: the first kind lost every pixel, and neither kind has a color or a cover.
+		const lost = { read: 0, colored: false };
+		expect(kindsOf(counts)).toEqual([
+			{ name: 'a thing with no name', mixed: width * height, ...lost },
+			{ name: 'birch', mixed: 0, ...lost },
+		]);
+	});
+
+	it('counts one kind on every card of a ray, and finds another kind behind many of them', () => {
+		const dressed = { layerMask: 2, uses: {} };
+		const all = picture(() => [0.3, 0.3, 0.3]);
+		const none = picture(() => [0, 0, 0]);
+		const pictures = { lit: all, around: all, glow: none, white: none };
+		const same = surveyOf([
+			[1, dressed],
+			[2, dressed],
+			[3, dressed],
+		]);
+		const counts = new Map();
+		surveyLeaves(same, pose, [], pictures, counts);
+		expect([...counts.keys()]).toEqual([same.numbers.of(dressed, 0)]);
+		expect(counts.get(same.numbers.of(dressed, 0)).crossed[0]).toBe(3);
+		const late = surveyOf([
+			[1, LEAF],
+			[2, LEAF],
+			[3, dressed],
+			[4, LEAF],
+		]);
+		const others = new Map();
+		surveyLeaves(late, pose, [], pictures, others);
+		expect(kindsOf(others)[0]).toMatchObject({ read: 0, mixed: width * height });
+	});
+
+	it('weighs a leaf by the area that it covers', () => {
+		const survey = surveyOf([[1, LEAF]]);
+		const share = (x: number) => (x < 20 ? 1 : 0.5);
+		const own = (x: number, dark: Rgb, pale: Rgb) =>
+			(x < 20 ? dark : pale).map((v) => v * share(x)) as Rgb;
+		const glow = picture(() => [0, 0, 0]);
+		const lit = picture((x) => own(x, [0.2, 0, 0], [0.6, 0, 0]));
+		const holes = (x: number) => 1 - share(x);
+		const white = picture((x) => [holes(x), holes(x), holes(x)]);
+		surveyLeaves(survey, pose, [], { lit, around: lit, glow, white }, new Map());
+		const seen = survey.store.look(survey.numbers.of(LEAF, -1), [1, 0, 0], [-1, 0, 0], 0)!;
+		// The right half covers half as much, so its 0.6 counts half as much as the left 0.2.
+		const sides = [0, 1].map((side) => {
+			let area = 0;
+			for (let i = 0; i < width * height; i++)
+				if (Number(i % width >= 20) === side) {
+					const way = pixelDirection(pose, i % width, Math.floor(i / width), width, height);
+					area += pixelArea(pose, way, 1, way[0]);
+				}
+			return area;
+		}) as [number, number];
+		expect(seen.color[0]).toBeCloseTo(
+			(0.2 * sides[0] + 0.6 * sides[1] * 0.5) / (sides[0] + sides[1] * 0.5),
+			5,
+		);
+	});
+
+	it('finds the same leaf at any cover', () => {
+		const at = (share: number) => {
+			const survey = surveyOf([[1, LEAF]]);
+			const even = (v: number) => picture(() => [v * share, 0, 0]);
+			const hole = 1 - share;
+			const white = picture(() => [hole + 0.5 * share, hole, hole]);
+			const pictures = { lit: even(0.7), around: even(0.8), glow: even(0.5), white };
+			surveyLeaves(survey, pose, [], pictures, new Map());
+			return survey.store.look(survey.numbers.of(LEAF, -1), [1, 0, 0], [-1, 0, 0], 0)!;
+		};
+		const [whole, half] = [at(1), at(0.55)];
+		expect(whole.glow[0]).toBeCloseTo(0.5, 5);
+		expect(whole.mirror[0]).toBeGreaterThan(0.05);
+		for (const what of ['color', 'glow', 'mirror'] as const)
+			expect(half[what][0]).toBeCloseTo(whole[what][0], 5);
+	});
+
+	it('reads the cover of leaves from all three colors', () => {
+		const survey = surveyOf([[1, LEAF]]);
+		const all = picture(() => [0.4, 0.4, 0.4]);
+		const none = picture(() => [0, 0, 0]);
+		const counts = new Map();
+		const white = picture(() => [0, 0.3, 0.6]);
+		surveyLeaves(survey, pose, [], { lit: all, around: all, glow: none, white }, counts);
+		expect(counts.get(survey.numbers.of(LEAF, -1)).covered[0]).toBeCloseTo(0.7, 5);
+	});
+
+	it('leaves out a wall behind any leaf, also one that the wind bent away from its ray', () => {
+		const wall = (stops: Stop[], covered: number) => {
+			const survey = surveyOf(stops);
+			const gray = picture(() => [0.6, 0.6, 0.6]);
+			const none = picture(() => [0, 0, 0]);
+			const white = picture(() => [1 - covered, 1 - covered, 1 - covered]);
+			const leaves = { lit: none, around: none, glow: none, white };
+			surveySolids(survey, pose, [], { lit: gray, around: gray, glow: none }, leaves);
+			return survey.store.look(survey.numbers.of(SOLID, -1), [2, 0, 0], [-1, 0, 0], 0);
+		};
+		const before: Stop[] = [
+			[1, LEAF],
+			[2, SOLID],
+		];
+		const behind: Stop[] = [
+			[2, SOLID],
+			[3, LEAF],
+		];
+		expect(wall(before, 0)).toBeDefined();
+		expect(wall(before, 0.1)).toBeUndefined();
+		// Leaves behind the wall do not show, though the picture of the leaves alone has them.
+		expect(wall(behind, 1)).toBeDefined();
+		expect(wall([[2, SOLID]], 0)).toBeDefined();
+		expect(wall([[2, SOLID]], 0.5)).toBeUndefined();
+	});
+
+	it('leaves out the pixels on the edge of a surface, where two mix', () => {
+		const other = { layerMask: 1 };
+		/** Two walls side by side that meet at the picture's column `LEFT`. */
+		const pair = (right: object, normal: Rgb) => ({
+			raycastBatchFaces(
+				rays: ArrayLike<number>,
+				_: unknown,
+				hits: ReturnType<typeof newHits>,
+			): number {
+				for (let i = 0; i < rays.length / 6; i++) {
+					const at = i % width >= LEFT;
+					hits.distances[i] = 2;
+					hits.objects[i] = at ? right : SOLID;
+					hits.parts[i] = -1;
+					hits.points.set([2, 0, 0], i * 3);
+					hits.normals.set(at ? normal : [-1, 0, 0], i * 3);
+				}
+				return 0;
+			},
+		});
+		// The pixels beside the seam hold the wrong color, as an edge in a picture does.
+		const seam = (x: number) => x === LEFT || x === LEFT - 1;
+		const lit = picture((x) => (seam(x) ? [1, 1, 1] : [0.2, 0.2, 0.2]));
+		const glow = picture(() => [0, 0, 0]);
+		for (const [right, normal] of [
+			[other, [-1, 0, 0]],
+			[SOLID, [-0.6, 0.8, 0]],
+		] as [object, Rgb][]) {
+			const survey = { ...surveyOf([]), scene: pair(right, normal) };
+			surveySolids(survey, pose, [], { lit, around: lit, glow });
+			for (const [object, way] of [
+				[SOLID, [-1, 0, 0]],
+				[right, normal],
+			] as [object, Rgb][]) {
+				const seen = survey.store.look(survey.numbers.of(object, -1), [2, 0, 0], way, 0)!;
+				expect(seen.color[0]).toBeCloseTo(0.2, 6);
+			}
+		}
+	});
+
+	it('weighs the pixels of a wall by the area that each shows', () => {
+		const survey = surveyOf([[2, SOLID]]);
+		// The pixels near the picture's sides show more of the wall than those in its middle.
+		const color = (x: number) => (x < 5 || x >= width - 5 ? 1 : 0);
+		const lit = picture((x) => [color(x), color(x), color(x)]);
+		surveySolids(survey, pose, [], { lit, around: lit, glow: picture(() => [0, 0, 0]) });
+		let [sum, area] = [0, 0];
+		for (let y = 1; y < height - 1; y++)
+			for (let x = 1; x < width - 1; x++) {
+				const way = pixelDirection(pose, x, y, width, height);
+				const one = pixelArea(pose, way, 2, way[0]);
+				area += one;
+				sum += one * color(x);
+			}
+		const seen = survey.store.look(survey.numbers.of(SOLID, -1), [2, 0, 0], [-1, 0, 0], 0)!;
+		expect(seen.color[0]).toBeCloseTo(sum / area, 5);
+		expect(Math.abs(sum / area - 8 / 38)).toBeGreaterThan(0.005);
 	});
 
 	it('counts no place twice that an earlier pose holds', () => {
@@ -437,6 +619,13 @@ describe('the survey of the pictures', () => {
 			0.2,
 			6,
 		);
+		const leaves = surveyOf([[2, LEAF]]);
+		const counts = new Map();
+		const white = picture(() => [0, 0, 0]);
+		surveyLeaves(leaves, pose, [], { ...all(0.2), white }, counts);
+		surveyLeaves(leaves, pose, [pose], { ...all(0.8), white }, counts);
+		const leaf = leaves.numbers.of(LEAF, -1);
+		expect(leaves.store.look(leaf, [2, 0, 0], [-1, 0, 0], 0)!.color[0]).toBeCloseTo(0.2, 6);
 	});
 });
 
@@ -471,6 +660,12 @@ describe('what the engine hides from the eye', () => {
 		markDirty() {
 			this.marked++;
 		},
+	});
+	/** A tree or a row at `x` whose three axes have scales of their own. */
+	const stretched = (range: [number, number]) => ({
+		...tree(30, range),
+		getWorldMatrix: (out: Float64Array) =>
+			out.set([1, 0, 0, 0, 0, 0, 2, 0, 0, -4, 0, 0, 30, 0, 0, 1]),
 	});
 	const shown = ({ scales }: { scales: Float32Array }) =>
 		Array.from({ length: scales.length / 3 }, (_, row) => scales[row * 3] !== 0);
@@ -508,6 +703,79 @@ describe('what the engine hides from the eye', () => {
 		for (const { scales } of [rows.near, rows.far, own])
 			expect(scales.every((v) => v === 2)).toBe(true);
 		expect([rows.near, rows.far, own, plain].map(({ marked }) => marked)).toEqual([2, 2, 2, 0]);
+	});
+
+	it('takes the largest scale, and leaves alone the rows and batches that are not in use', () => {
+		// The sphere of radius 2 grows by the largest scale to 8, so its nearest point is 22 m off.
+		const eye = [0, 0, 60] as const;
+		const object = stretched([0, 25]);
+		const row = batch([30]);
+		row.scales.set([1, 2, 4]);
+		const unused = { ...batch([10, 900]), activeRows: 1 };
+		const gone = { ...batch([900]), destroyedFrame: 3 };
+		const all = { lightingObjects: [object], lightingBatches: [row, unused, gone] };
+		const range = [0, 25] as const;
+		const ranges = new Map([row, unused, gone].map((one) => [one, range]));
+		expect(hideUndrawn(all, eye, ranges).count).toBe(0);
+		expect(object.layerMask).toBe(1);
+		for (const one of [row, unused, gone]) expect(shown(one)).not.toContain(false);
+	});
+
+	it('takes the radius that a batch was given, as the engine does for a far card', () => {
+		// A card of 5 by 10 m with room around its picture, whose hand-over lies at 60 m. The quad is
+		// one unit large and stands on its origin.
+		const quad = { center: [0, 0.5, 0], radius: Math.SQRT1_2 };
+		const given = 1.3;
+		const cards = {
+			...batch([0, 0, 0]),
+			uses: { meshes: [quad] },
+			rotations: Float32Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]),
+			scales: Float32Array.from([5, 10, 1, 5, 10, 1, 5, 10, 1]),
+		};
+		// The engine adds the way to the quad's middle, so the sphere has a radius of 18 m.
+		cards.positions.set([68, -5, 0, 77.9, -5, 0, 78.1, -5, 0]);
+		const all = { lightingObjects: [], lightingBatches: [cards] };
+		const ranges = new Map([[cards, [60, FAR]]]);
+		const { count, show } = hideUndrawn(all, [0, 0, 0], ranges, new Map([[cards, given]]));
+		expect(count).toBe(2);
+		expect(shown(cards)).toEqual([false, false, true]);
+		show();
+		// By the quad's own sphere, about 11 m smaller, a ray would meet all three.
+		expect(hideUndrawn(all, [0, 0, 0], ranges).count).toBe(0);
+	});
+});
+
+describe('the time of a survey', () => {
+	it('holds still while frames go on, and goes on from there', async () => {
+		const { FrameClock } = await import('../../packages/engine/src/sketch/clock.ts');
+		const own = FrameClock.prototype.advance;
+		try {
+			const { stillClock } = await import(STILL_CLOCK);
+			const clock = new FrameClock();
+			const hold = stillClock();
+			for (const at of [0, 16, 32]) clock.advance(at, 0);
+			const { now, ms } = clock;
+			expect(now).toBeCloseTo(0.032, 9);
+			const release = hold();
+			for (const at of [48, 64, 200]) {
+				clock.advance(at, 0);
+				expect([clock.now, clock.ms, clock.dt]).toEqual([now, ms, 0]);
+			}
+			// The engine waits for its loads by the frames' own time.
+			expect(clock.frameMs).toBeGreaterThanOrEqual(199);
+			release();
+			clock.advance(216, 0);
+			expect(clock.now).toBeCloseTo(now + 0.016, 9);
+		} finally {
+			FrameClock.prototype.advance = own;
+		}
+	});
+});
+
+describe('the pictures of leaves', () => {
+	it('are drawn only where a ray meets a leaf', () => {
+		expect(meetsAny({ distances: Float32Array.from([-1, -1, 0.5]) })).toBe(true);
+		expect(meetsAny({ distances: Float32Array.from([-1, -1]) })).toBe(false);
 	});
 });
 
@@ -563,6 +831,11 @@ describe('the light reference of the showcases', () => {
 			hidden: 12,
 			leafCover: 0.4,
 			leafColor: [0.1, 0.2, 0.05],
+			leafKinds: [
+				{ name: 'ivy', read: 150, mixed: 30, colored: true },
+				{ name: 'birch', read: 0, mixed: 20, colored: false },
+				{ name: 'fern', read: 5, mixed: 0, colored: false },
+			],
 			paths: 64,
 		});
 		const row = (lines[1] as string).trim().split(/\s+/).slice(1).map(Number);
@@ -575,6 +848,12 @@ describe('the light reference of the showcases', () => {
 		expect(text).toContain("5.0% in their object's, 3.0% in that of others, 2.0% unknown");
 		expect(text).toContain('leaf cards stop 40% of the light with a color of 0.100, 0.200, 0.0500');
 		expect(text).toContain('12 things out of their draw range');
+		// What the survey could not tell of the leaves, and which kinds take a mean.
+		expect(text).toContain('155 read, 50 (24.4%) left out');
+		expect(text).toContain(
+			'2 of 3 kinds have no color of their own and take a mean: birch; fern\n',
+		);
+		expect(text).toContain('1 of 3 kinds have no cover of their own and take a mean: birch');
 	});
 
 	it('draws both pictures at one exposure', () => {

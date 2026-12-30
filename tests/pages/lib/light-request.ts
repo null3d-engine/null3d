@@ -39,6 +39,17 @@ export interface LightPicture {
 	reference: Float32Array;
 }
 
+/** What the survey found of one kind of leaf card. */
+export interface LeafKind {
+	name: string;
+	/** The pixels that show this kind alone. */
+	read: number;
+	/** The pixels left out, since another kind stands behind this one there. */
+	mixed: number;
+	/** True where some pixel gave the kind its color, and false where it takes a mean. */
+	colored: boolean;
+}
+
 export interface LightResult {
 	cards: CardLight[];
 	picture?: LightPicture;
@@ -55,5 +66,7 @@ export interface LightResult {
 	/** The share of a leaf card that stops light, and the leaves' mean color, over all that the pictures show. */
 	leafCover?: number;
 	leafColor?: Rgb;
+	/** Each kind of leaf card that a ray of the survey meets. */
+	leafKinds?: LeafKind[];
 	paths: number;
 }

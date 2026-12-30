@@ -104,7 +104,9 @@ try {
 				`The engine left something out, so the figures are wrong: ${figures.lostDraws[0]}`,
 			);
 		}
-		console.log(`\n${scene} ${name}, ${options.mood}, ${result.tier} at ${result.preset}`);
+		console.log(
+			`\n${scene} ${name}, ${options.mood}, ${result.tier} at ${result.preset}, edges by ${result.antialias}`,
+		);
 		for (const line of reportLines(figures as unknown as LightResult)) console.log(line);
 		if (options.out) {
 			const file = join(options.out, `${scene}-${name}-${options.mood}`);
@@ -134,7 +136,14 @@ process.exit(failed ? 1 : 0);
 
 type Answer =
 	| { ok: false; error: string }
-	| ({ ok: true; tier: string; preset: string; cards: CardLight[]; lostDraws?: string[] } & {
+	| ({
+			ok: true;
+			tier: string;
+			preset: string;
+			antialias: string;
+			cards: CardLight[];
+			lostDraws?: string[];
+	  } & {
 			picture?: { width: number; height: number; engine: string; reference: string };
 	  });
 

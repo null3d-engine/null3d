@@ -2,6 +2,7 @@
 // the sky from a lit ball, the holes of leaf cards, where a pixel looks, and the light of a card.
 import { describe, expect, it } from 'bun:test';
 import {
+	bendsEdges,
 	coverOf,
 	cutsOff,
 	fitSky,
@@ -216,6 +217,22 @@ describe('the surface store', () => {
 		// What a later picture shows beside a place counts from then on.
 		store.add(1, [0.6, 0.4, 0], out, 0, seen(0.7, 0), 1);
 		expect(store.look(1, [0.6, 0.1, 0], out, 0)!.color[0]).toBeCloseTo(0.7, 6);
+	});
+
+	it('weighs the places around one by their area', () => {
+		const store = new SurfaceStore();
+		const up = [0, 1, 0];
+		store.add(1, [0.1, 0, 0.1], up, 0, seen(0.2, 0), 3);
+		store.add(1, [0.6, 0, 0.1], up, 0, seen(0.6, 0), 1);
+		expect(store.look(1, [0.3, 0, 0.1], up, 0)!.color[0]).toBeCloseTo(0.3, 6);
+		expect(store.found).toEqual([0, 1, 0, 0]);
+	});
+
+	it('trusts an edge only where a pixel is the mean of the light in it', () => {
+		expect(bendsEdges('fxaa', true)).toBe(true);
+		expect(bendsEdges('msaa', false)).toBe(true);
+		expect(bendsEdges('msaa', true)).toBe(false);
+		for (const hdr of [true, false]) expect(bendsEdges('none', hdr)).toBe(false);
 	});
 
 	it('gives a place its own color, another place its object, and an unseen object its facing', () => {

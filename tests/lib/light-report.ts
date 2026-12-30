@@ -1,5 +1,5 @@
 // The light reference's figures as lines of text, and its pictures as pixels.
-import type { LightResult } from '../pages/lib/light-request.ts';
+import type { LeafKind, LightResult } from '../pages/lib/light-request.ts';
 import { RUNGS } from './light-survey.ts';
 import { BOUNCES, partAt, SOURCES } from './light-tracer.ts';
 
@@ -72,7 +72,34 @@ export function reportLines(result: LightResult): string[] {
 			`${share(object)} in their object's, ${share(facing)} in that of others, ${share(result.unknown)} unknown`,
 		`${result.suns.length} suns, ${result.lamps} lamps, ${cover}${result.hidden} things out of their draw range, ${result.paths} paths a card`,
 	);
+	if (result.leafKinds) lines.push(...leafLines(result.leafKinds));
 	return lines;
+}
+
+/** The most kinds of leaf card that a line names. */
+const MOST_NAMES = 6;
+
+/** What the survey could not tell of the leaf cards, so the tracer takes a mean in its place. */
+function leafLines(kinds: readonly LeafKind[]): string[] {
+	const read = kinds.reduce((sum, kind) => sum + kind.read, 0);
+	const mixed = kinds.reduce((sum, kind) => sum + kind.mixed, 0);
+	const named = (what: string, some: readonly LeafKind[]) => {
+		if (some.length === 0) return [];
+		const names = some.slice(0, MOST_NAMES).map(({ name }) => name);
+		const more = some.length > MOST_NAMES ? ` and ${some.length - MOST_NAMES} more` : '';
+		return [`${some.length} of ${kinds.length} kinds ${what}: ${names.join('; ')}${more}`];
+	};
+	return [
+		`pixels of leaf cards: ${read} read, ${mixed} (${percent(mixed / Math.max(1, read + mixed))}) left out, where another kind stands behind`,
+		...named(
+			'have no color of their own and take a mean',
+			kinds.filter(({ colored }) => !colored),
+		),
+		...named(
+			'have no cover of their own and take a mean',
+			kinds.filter((kind) => kind.read === 0),
+		),
+	];
 }
 
 /** The share of a picture's pixels that its white point lies above. */
