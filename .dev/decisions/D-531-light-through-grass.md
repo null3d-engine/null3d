@@ -190,7 +190,9 @@ Rejected:
   paths, of `vegetation-grass-shadow` on all three paths, and of `cloud-shadows-grass` on WebGPU and
   WebGL2. The `preset-mode-demo-` pictures move with their demos. `vegetation-grass` and its two
   contact pictures hold. The docs pictures that show these scenes move with them.
-- `examples/shader-permutations.txt` needs no new word. It holds the light-through form of each word that
-  a surface with no skin and no mask asks for, because the demos' leaves draw with them.
+- The examples' shader list gains six words: the depth prepass form of a cut-out leaf, of a fading row
+  batch and of light-through blades, which Creek and the Island draw when their depth prepass runs.
+  The list holds them now. Light through the grass blades adds no word of its own: the list already
+  holds the light-through form of every word that a surface with no skin and no mask asks for.
 - A mirrored instance changes nothing here. The grass works out the visible side from the screen's
   steps, and it does not read which way a triangle winds.
