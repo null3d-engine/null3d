@@ -1058,7 +1058,8 @@ export class Render {
 	 * the pass draws whatever the cameras see. A box may be larger than its surface. An object
 	 * outside the boxes that shows the reflection may show an old image. It compiles nothing. Throws
 	 * E1101 for a pass that was removed, and E1220 for a pass of another kind or a box without six
-	 * numbers in order.
+	 * numbers in order. It allocates nothing unless the reflections name more boxes than before, so a
+	 * sketch may call it in each frame that moves its water.
 	 */
 	setPassShownBy(pass: RenderPass, boxes?: readonly PassSurface[]): void {
 		const call = 'render.setPassShownBy';
@@ -1077,12 +1078,14 @@ export class Render {
 	): void {
 		const { core } = this;
 		if (boxes?.length) {
-			const at = core.checkGrowth(core.glue.coverStaging(boxes.length * 6), call);
-			const words = core.f32(at, boxes.length * 6);
-			boxes.forEach(({ min, max }, index) => {
-				words.set(min, index * 6);
-				words.set(max, index * 6 + 3);
-			});
+			const at = core.checkGrowth(core.glue.coverStaging(boxes.length * 6), call) / 4;
+			// The view of the whole memory stays from call to call, so moving water makes none.
+			const words = core.heap(Float32Array);
+			for (let k = 0; k < boxes.length; k++) {
+				const box = boxes[k] as PassSurface;
+				words.set(box.min, at + k * 6);
+				words.set(box.max, at + k * 6 + 3);
+			}
 		}
 		core.check(core.glue.setPassSurfaces(place, boxes?.length ?? -1), call, undefined, true);
 	}
@@ -1313,15 +1316,23 @@ function checkReflection(options: ReflectionPassOptions, call: string): void {
 	if (options.shownBy !== undefined) checkSurfaces(options.shownBy, call);
 }
 
+/** True for a box of two corners of three numbers each, with no part of `min` above `max`. */
+function isSurface(box: Partial<PassSurface> | null | undefined): boolean {
+	const min = box?.min;
+	const max = box?.max;
+	if (!Array.isArray(min) || !Array.isArray(max) || min.length !== 3 || max.length !== 3)
+		return false;
+	for (let axis = 0; axis < 3; axis++) {
+		const low = min[axis];
+		const high = max[axis];
+		if (!Number.isFinite(low) || !Number.isFinite(high) || low > high) return false;
+	}
+	return true;
+}
+
 /** Throws E1220 for boxes of a reflection's surfaces that are not two corners in order. */
 function checkSurfaces(boxes: unknown, call: string): void {
-	const corner = (value: unknown): value is Vec3 =>
-		Array.isArray(value) && value.length === 3 && value.every((v) => Number.isFinite(v));
-	const fits = (box: Partial<PassSurface> | null | undefined) => {
-		const { min, max } = box ?? {};
-		return corner(min) && corner(max) && min.every((low, axis) => low <= (max[axis] as number));
-	};
-	if (!Array.isArray(boxes) || !boxes.every(fits))
+	if (!Array.isArray(boxes) || !boxes.every(isSurface))
 		throw invalid(
 			call,
 			`got the boxes ${JSON.stringify(boxes)}; they take an array of { min: [x, y, z], max: [x, y, z] }, with no part of min above max.`,

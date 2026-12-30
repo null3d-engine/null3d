@@ -16,8 +16,8 @@ function setup() {
 		sceneArrays: (field: number) => field * 256,
 		commandRing: (field: number) => [2048, 64, 4096, 4100][field] as number,
 		coverStaging: () => 8192,
-		setGroundCover(size: number, side: number) {
-			calls.push([size, side, ...new Float32Array(memory.buffer, 8192, side * side)]);
+		setGroundCover(side: number, size: number) {
+			calls.push([side, size, ...new Float32Array(memory.buffer, 8192, side * side)]);
 			return 0;
 		},
 		setFog: () => 0,
@@ -47,10 +47,10 @@ describe('scene.createGroundCover', () => {
 		cover.show(2);
 		cover.destroy();
 		expect(calls).toEqual([
-			[100, 2, 1, 2, 3, 4],
-			[5, 6, 7, 0.5, 0.01, true],
-			[0, 0, 0, 2, 0, true],
-			[0, 0, 0, 0, 0, false],
+			[2, 100, 1, 2, 3, 4],
+			[true, 5, 6, 7, 0.5, 0.01],
+			[true, 0, 0, 0, 2, 0],
+			[false, 0, 0, 0, 0, 0],
 			[0, 0],
 		]);
 	});

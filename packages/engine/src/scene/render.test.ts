@@ -134,6 +134,7 @@ function setup(webgl2 = false) {
 	const sent: number[] = [];
 	const templates = new ShaderTemplates((template) => sent.push(template));
 	return {
+		core,
 		render: new Render(core, scene, shaders, templates, 4096, webgl2),
 		sent,
 		scene: scene as unknown as Scene,
@@ -537,7 +538,7 @@ describe('render passes', () => {
 	});
 
 	it('names the surfaces that show a reflection pass, when it is added and after', () => {
-		const { render, calls } = setup();
+		const { render, calls, core } = setup();
 		const plane = { point: [0, 0, 0] } as const;
 		const pond = { min: [1, -0.5, 2], max: [3, 0.5, 4] } as const;
 		const lake = { min: [-9, 0, -9], max: [-1, 0, -1] } as const;
@@ -551,6 +552,11 @@ describe('render passes', () => {
 			['surfaces', 1, 0, []],
 			['surfaces', 1, -1, []],
 		]);
+		// Water that moves in every frame gives its boxes again, through the one view of the memory.
+		core.f32 = () => {
+			throw new Error('a view for one call');
+		};
+		render.setPassShownBy(pass, [lake]);
 		// A pass without boxes draws whatever the cameras see, which is the core's own default.
 		const count = calls.length;
 		const other = render.addPass({ kind: 'reflection', writes: 'x', plane });

@@ -28,6 +28,8 @@ const READS: Readonly<Record<string, number>> = {
 	setFog: 11,
 	setFogVolume: 4,
 	setReflectionScale: 1,
+	setGroundCover: 1,
+	setGroundCells: 5,
 };
 
 /** Where the call values sit by default: the last bytes of the first page of a test's memory. */

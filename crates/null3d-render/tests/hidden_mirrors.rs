@@ -100,7 +100,12 @@ fn cloudy<B: FrameBuilder>(world: fn() -> World<B>) -> World<B> {
 
 fn name<B: FrameBuilder>(world: &mut World<B>, view: ViewId, surfaces: Option<&[SurfaceBox]>) {
     let settings = world.renderer.settings_mut();
-    settings.set_view_surfaces(view, surfaces).unwrap();
+    match surfaces {
+        Some(boxes) => settings
+            .set_view_surfaces(view, boxes.iter().copied())
+            .unwrap(),
+        None => settings.clear_view_surfaces(view),
+    }
 }
 
 /// Turns the camera `up` radians from its level view down -z.
@@ -317,7 +322,7 @@ fn a_mirror_that_another_pass_reads_never_rests<B: FrameBuilder>(new: fn() -> Wo
     let view = settings
         .add_named_view(View::mirror(water, Some(1), None), names("water", &[]))
         .unwrap();
-    settings.set_view_surfaces(view, Some(&[])).unwrap();
+    settings.set_view_surfaces(view, [].into_iter()).unwrap();
     world.show(view);
     for _ in 0..3 {
         world.step(&mut mock, true);

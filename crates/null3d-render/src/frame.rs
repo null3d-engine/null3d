@@ -4582,7 +4582,7 @@ impl SceneSettings {
         self.link_view_reads();
         let view = ViewId::from_index(place);
         // The surfaces of a view that had the place show nothing of this one.
-        let _ = self.sight.set_surfaces(view, None);
+        self.sight.clear_surfaces(view);
         Some(view)
     }
 
@@ -4772,17 +4772,22 @@ impl SceneSettings {
 
     /// Names the surfaces that show the mirror view `view`, as boxes in the world, from the next
     /// frame on. The view then draws only in frames whose cameras may see one of them (see
-    /// [`crate::sight`]): in none, for an empty list. For `None`, the view draws whatever the
-    /// cameras see. An object that shows the mirror outside the boxes may show an old image.
+    /// [`crate::sight`]): in none, for no boxes. An object that shows the mirror outside the boxes
+    /// may show an old image. Allocates only when the views name more boxes than ever before.
     pub fn set_view_surfaces(
         &mut self,
         view: ViewId,
-        surfaces: Option<&[SurfaceBox]>,
+        surfaces: impl ExactSizeIterator<Item = SurfaceBox>,
     ) -> Result<(), TryReserveError> {
         if view == ViewId::CAMERA || view.index() >= self.views.len() {
             return Ok(());
         }
         self.sight.set_surfaces(view, surfaces)
+    }
+
+    /// Lets any surface show the mirror view `view`, which then draws whatever the cameras see.
+    pub fn clear_view_surfaces(&mut self, view: ViewId) {
+        self.sight.clear_surfaces(view);
     }
 
     /// Sets the ground that hides what is behind it from the cameras that draw the default layers,

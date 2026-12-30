@@ -16,7 +16,8 @@
 //! four cells of the level before. The test cuts the ground round the camera into sectors, and walks
 //! each sector that the view shows outward in rings. The lowest ground of a ring gives a slope under
 //! which every ray of the sector meets the ground. The surfaces stay hidden while their highest
-//! place in each ring lies under that slope, or outside the view's own slopes.
+//! place in each ring lies under that slope, or outside the view's own slopes. The walk stops after
+//! [`MOST_RINGS`] rings, and the mirror then draws, so no view costs the frame more CPU time.
 
 use std::collections::TryReserveError;
 
@@ -33,9 +34,13 @@ const ROOM: f64 = 0.01;
 /// The sectors of the ground round the camera, and the width of one, in radians.
 const SECTORS: usize = 360;
 const SECTOR: f64 = std::f64::consts::TAU / SECTORS as f64;
-/// How far a ring reaches out, as a share of its distance, and at least in meters.
+/// How far a ring reaches out, as a share of its distance, and at least in meters. It is also no
+/// thinner than one of the ground's finest drawn cells, as thinner ones find little more.
 const RING: f64 = 0.03;
 const LEAST_RING: f64 = 1.0;
+/// The rings that one test walks at most, over all its sectors. A view that needs more, as one from
+/// a wide bowl with a far rim, counts as one that sees the surfaces.
+const MOST_RINGS: u32 = 12_288;
 /// The cells each way of a level that one look at the ground reads at most.
 const LOOK: usize = 4;
 /// The coarse cells beside a place that shape its drawn height: a block of the ground moves toward
@@ -180,7 +185,9 @@ pub struct Ground {
     highest: f64,
     /// How the ground draws, or `None` while it does not.
     detail: Option<GroundDetail>,
-    /// The cosine and the sine of each sector's first direction, and of the last one's end.
+    /// Each sector's first direction over the ground, and the last one's end, each a little longer
+    /// than one meter: the line between two of them touches the circle of one meter, so it bounds
+    /// every ray of the sector.
     ways: Vec<[f64; 2]>,
 }
 
@@ -225,7 +232,8 @@ impl Ground {
         }
         ground.ways.extend((0..=SECTORS).map(|k| {
             let (sin, cos) = (k as f64 * SECTOR).sin_cos();
-            [cos, sin]
+            let long = 1.0 / (0.5 * SECTOR).cos();
+            [cos * long, sin * long]
         }));
         Ok(Some(ground))
     }
@@ -286,10 +294,12 @@ impl Ground {
         let high = length(w) / length(y);
         let clip = looker.near.max(0.0) * (1.0 + wide * wide + high * high).sqrt();
         let eye = looker.eye;
-        // From a place under a wave, or so close over one that the near plane reaches it, and from
-        // under the ground, whose lower side does not draw, nothing hides the surface for certain.
-        // A camera just inside a slope of ground whose lower side does not draw looks out of the ground
-        // unhindered, and the test does not know it: that picture is broken with any mirror.
+        // From a place under a wave, or so close over one that the near plane reaches it, nothing
+        // hides the surface for certain. From under the ground neither: the walk takes the ground to
+        // rise from below the eye, and ground of a page's own may draw no lower side, as the terrain
+        // add-on's does. From just inside a slope of such one-sided ground, over the lowest height of
+        // its cell, a camera looks out unhindered, and the test does not know it. That picture shows
+        // the inside of the ground with any mirror.
         let over = eye[1] - clip > surface.max[1];
         if !over || eye[1] <= self.lowest([eye[0], eye[2]], [eye[0], eye[2]]) {
             return false;
@@ -322,6 +332,7 @@ impl Ground {
             before: moved + rise,
         };
         let first = i32::from(*last);
+        let mut rings = MOST_RINGS;
         for step in 0..SECTORS as i32 {
             let side = if step & 1 == 1 {
                 (step + 1) >> 1
@@ -329,7 +340,7 @@ impl Ground {
                 -(step >> 1)
             };
             let sector = (first + side).rem_euclid(SECTORS as i32) as usize;
-            if walk.shows(sector) {
+            if walk.shows(sector, &mut rings) {
                 *last = sector as u16;
                 return false;
             }
@@ -360,11 +371,11 @@ impl Walk<'_> {
     fn slopes(&self, from: [f64; 2], to: [f64; 2]) -> Option<(f64, f64)> {
         let (mut least, mut most) = (f64::NEG_INFINITY, f64::INFINITY);
         for side in &self.sides {
-            // The most that the side's normal gives along the ground, with the bulge between the two
-            // directions.
+            // The most that the side's normal gives along the ground, between the two directions or at
+            // one of them. A side that faces away from both gives up to one part in 26,000 more
+            // than this, which the view's room ([`ROOM`]) holds many times over.
             let along = |way: [f64; 2]| side[0] * way[0] + side[2] * way[1];
-            let bulge = side[0].hypot(side[2]) * SECTOR * SECTOR / 8.0;
-            let ground = along(from).max(along(to)) + bulge;
+            let ground = along(from).max(along(to));
             // The side lets a slope through where its normal and the ray point the same way.
             let up = side[1];
             if up.abs() <= 1e-9 * side[0].hypot(side[2]) {
@@ -380,8 +391,9 @@ impl Walk<'_> {
         (least <= most).then_some((least, most))
     }
 
-    /// True when the surface may show in sector `sector`.
-    fn shows(&self, sector: usize) -> bool {
+    /// True when the surface may show in sector `sector`, or when the walk ends before it can tell:
+    /// `rings` holds the rings that are left to it.
+    fn shows(&self, sector: usize, rings: &mut u32) -> bool {
         let (from, to) = (self.ground.ways[sector], self.ground.ways[sector + 1]);
         let Some((least, most)) = self.slopes(from, to) else {
             return false;
@@ -393,22 +405,24 @@ impl Walk<'_> {
         // A ray that starts under this slope meets the ground.
         let mut stopped = f64::NEG_INFINITY;
         let mut near = 0.0;
+        let least_ring = self.cells.max(LEAST_RING);
         while near <= self.far {
-            let far = near + (near * RING).max(LEAST_RING);
+            let far = near + (near * RING).max(least_ring);
             // Past here the surface stands over the view's upper edge or behind the ground, and
             // further out it only rises toward the eye's own height.
             if bottom > most * near || stopped >= most || top <= stopped * self.far {
                 return false;
             }
+            if *rings == 0 {
+                return true;
+            }
+            *rings -= 1;
             let ends = [near * from[0], far * from[0], near * to[0], far * to[0]];
             let (left, right) = bounds(ends);
             let ends = [near * from[1], far * from[1], near * to[1], far * to[1]];
             let (back, front) = bounds(ends);
-            // The ring's outer edge bulges past the line between its ends.
-            let bulge = far * SECTOR * SECTOR / 8.0;
             let ring = |room: f64| {
                 let [x, _, z] = self.eye;
-                let room = room + bulge;
                 (
                     [x + left - room, z + back - room],
                     [x + right + room, z + front + room],
@@ -458,26 +472,33 @@ pub(crate) struct Sight {
 }
 
 impl Sight {
-    /// Names the surfaces that show `view`: none of them, for an empty list, or any surface at all,
-    /// for `None`, when the view draws whatever the cameras see.
+    /// Names the surfaces that show `view`, or no surface at all, for none. Allocates only when the
+    /// mirrors name more surfaces than ever before.
     pub(crate) fn set_surfaces(
         &mut self,
         view: ViewId,
-        surfaces: Option<&[SurfaceBox]>,
+        surfaces: impl ExactSizeIterator<Item = SurfaceBox>,
     ) -> Result<(), TryReserveError> {
         let place = view.index() as u8;
-        let given = surfaces.unwrap_or_default();
-        self.boxes.try_reserve(given.len().min(MOST_BOXES))?;
         self.boxes.retain(|(of, _)| *of != place);
-        for (k, &surface) in given.iter().enumerate() {
+        // Until all of them are in, the view draws whatever the cameras see.
+        self.named &= !(1 << place);
+        self.boxes.try_reserve(surfaces.len().min(MOST_BOXES))?;
+        for (k, surface) in surfaces.enumerate() {
             match self.boxes.last_mut() {
                 Some((_, last)) if k >= MOST_BOXES => *last = last.with(surface),
                 _ => self.boxes.push((place, surface)),
             }
         }
-        let bit = 1 << place;
-        self.named = self.named & !bit | if surfaces.is_some() { bit } else { 0 };
+        self.named |= 1 << place;
         Ok(())
+    }
+
+    /// Lets any surface show `view`, which then draws whatever the cameras see.
+    pub(crate) fn clear_surfaces(&mut self, view: ViewId) {
+        let place = view.index() as u8;
+        self.boxes.retain(|(of, _)| *of != place);
+        self.named &= !(1 << place);
     }
 
     /// The views that name their surfaces, one bit for each place.
@@ -807,6 +828,98 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_two_ends_of_a_sector_bound_all_its_rays() {
+        let ground = ground(|_, _| 0.0).1;
+        for sector in 0..SECTORS {
+            let [from, to] = [ground.ways[sector], ground.ways[sector + 1]];
+            let middle = (sector as f64 + 0.5) * SECTOR;
+            // How far a place reaches out along the middle of the sector: the line between the two
+            // ends has one distance there.
+            let out = |[x, z]: [f64; 2]| x * middle.cos() + z * middle.sin();
+            assert!((out(from) - out(to)).abs() < 1e-12);
+            for k in 0..=8 {
+                let way = (sector as f64 + f64::from(k) / 8.0) * SECTOR;
+                let ray = [way.cos(), way.sin()];
+                assert!(out(ray) <= out(from) + 1e-12, "sector {sector}, {k}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_sector_shows_every_slope_that_a_ray_inside_it_shows() {
+        let (_, ground) = ground(|_, _| 0.0);
+        let mut numbers = Numbers(17);
+        let mut rays = 0;
+        for _ in 0..40 {
+            let (yaw, pitch) = (numbers.within(-3.1, 3.1), numbers.within(-1.2, 1.2));
+            let view_proj = matrix(&lens(), yaw, pitch);
+            let looker = looker([0.0, 10.0, 0.0], &view_proj);
+            let planes = looker.planes();
+            let walk = Walk {
+                ground: &ground,
+                surface: &SEA,
+                sides: [planes[0], planes[1], planes[2], planes[3]],
+                eye: looker.eye,
+                clip: 0.0,
+                far: 0.0,
+                cells: 1.0,
+                per_meter: 0.0,
+                before: 0.0,
+            };
+            for sector in 0..SECTORS {
+                let whole = walk.slopes(ground.ways[sector], ground.ways[sector + 1]);
+                for k in 0..=4 {
+                    let way = (sector as f64 + f64::from(k) / 4.0) * SECTOR;
+                    let ray = [way.cos(), way.sin()];
+                    let Some((least, most)) = walk.slopes(ray, ray) else {
+                        continue;
+                    };
+                    rays += 1;
+                    let holds = whole.is_some_and(|(low, high)| {
+                        low - 1e-3 * (1.0 + low.abs()) <= least
+                            && high + 1e-3 * (1.0 + high.abs()) >= most
+                    });
+                    assert!(
+                        holds,
+                        "sector {sector}, {k}: {whole:?} of {least} to {most}, turned {yaw}, {pitch}"
+                    );
+                }
+            }
+        }
+        assert!(rays > 1000, "{rays} rays");
+    }
+
+    #[test]
+    fn a_walk_that_takes_too_many_rings_ends_and_shows_the_surface() {
+        // A wide bowl of flat land, and a camera in its middle, whose walk crosses the land up to the
+        // rim in every sector of the view.
+        const WIDE: f64 = 4096.0;
+        let place = |cell: usize| (cell as f64 + 0.5) / 128.0 * WIDE - WIDE / 2.0;
+        let cells: Vec<f32> = (0..128 * 128)
+            .map(|k| {
+                let far = place(k % 128).hypot(place(k / 128));
+                if far > 1200.0 { 60.0 } else { 5.0 }
+            })
+            .collect();
+        let mut bowl = Ground::new(WIDE, 128, &cells).unwrap().unwrap();
+        bowl.set_detail(Some(GroundDetail {
+            finest: 1.0,
+            ..DETAIL
+        }));
+        for (fov_degrees, hidden) in [(5.0, true), (90.0, false)] {
+            let lens = Lens::Perspective(Perspective {
+                fov_degrees,
+                near: 0.1,
+                far: 5000.0,
+                shift: [0.0; 2],
+            });
+            let view_proj = matrix(&lens, 0.0, 0.0);
+            let looker = looker([0.0, 10.0, 0.0], &view_proj);
+            assert_eq!(bowl.hides(&SEA, &looker, &mut 0), hidden, "{fov_degrees}");
+        }
+    }
+
     /// A long ridge across the view of a camera that looks down -z, `high` meters over the sea, with
     /// land of `land` meters before it.
     fn ridge(high: f64, land: f64) -> Ground {
@@ -923,23 +1036,23 @@ mod tests {
             max: [5.0, 0.0, z + 5.0],
         };
         sight
-            .set_surfaces(sea, Some(&[ahead(20.0), ahead(-20.0)]))
+            .set_surfaces(sea, [ahead(20.0), ahead(-20.0)].into_iter())
             .unwrap();
-        sight.set_surfaces(lake, Some(&[ahead(20.0)])).unwrap();
+        sight.set_surfaces(lake, [ahead(20.0)].into_iter()).unwrap();
         assert_eq!(sight.named(), 0b110);
         let view_proj = matrix(&lens(), 0.0, 0.0);
         let looker = looker([0.0, 3.0, 0.0], &view_proj);
         let sees = |sight: &mut Sight| [1, 2].map(|place| sight.sees(place, &looker, true));
         assert_eq!(sees(&mut sight), [true, false]);
-        sight.set_surfaces(sea, Some(&[])).unwrap();
+        sight.set_surfaces(sea, [].into_iter()).unwrap();
         assert_eq!(sees(&mut sight), [false, false]);
         assert_eq!(sight.named(), 0b110, "an empty list names no surface");
-        sight.set_surfaces(sea, None).unwrap();
+        sight.clear_surfaces(sea);
         assert_eq!(sight.named(), 0b100);
         // More boxes than a mirror takes grow the last one.
         let mut many = vec![ahead(20.0); MOST_BOXES + 3];
         many.push(ahead(-20.0));
-        sight.set_surfaces(lake, Some(&many)).unwrap();
+        sight.set_surfaces(lake, many.into_iter()).unwrap();
         assert_eq!(sight.boxes.len(), MOST_BOXES);
         assert_eq!(sees(&mut sight), [false, true]);
     }
@@ -948,7 +1061,7 @@ mod tests {
     fn the_ground_counts_for_a_camera_that_draws_it() {
         let mut sight = Sight::default();
         sight
-            .set_surfaces(ViewId::from_index(1), Some(&[SEA]))
+            .set_surfaces(ViewId::from_index(1), [SEA].into_iter())
             .unwrap();
         let view_proj = matrix(&lens(), 0.0, 0.0);
         let looker = looker([0.0, 10.0, 0.0], &view_proj);

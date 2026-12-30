@@ -52,7 +52,8 @@ export class GroundCover {
 			);
 		const at = core.checkGrowth(core.glue.coverStaging(lows.length), call);
 		core.f32(at, lows.length).set(lows);
-		core.checkGrowth(core.glue.setGroundCover(size, cells), call, undefined, true);
+		core.callValues()[0] = size;
+		core.checkGrowth(core.glue.setGroundCover(cells), call, undefined, true);
 	}
 
 	/**
@@ -75,7 +76,7 @@ export class GroundCover {
 	destroy(): void {
 		if (!this.live) return;
 		this.live = false;
-		this.core.check(this.core.glue.setGroundCover(0, 0), 'cover.destroy', undefined, true);
+		this.core.check(this.core.glue.setGroundCover(0), 'cover.destroy', undefined, true);
 	}
 
 	/** @internal Ends a cover whose place in the core a newer one took: its calls do nothing. */
@@ -86,9 +87,14 @@ export class GroundCover {
 	private send(finest: number, eye: Vec3Like | undefined, perMeter: number, drawn: boolean): void {
 		if (!this.live) return;
 		const { core } = this;
-		const [x, y, z] = [eye?.[0] ?? 0, eye?.[1] ?? 0, eye?.[2] ?? 0];
+		const values = core.callValues();
+		values[0] = eye?.[0] ?? 0;
+		values[1] = eye?.[1] ?? 0;
+		values[2] = eye?.[2] ?? 0;
+		values[3] = finest;
+		values[4] = perMeter;
 		core.check(
-			core.glue.setGroundCells(x, y, z, finest, perMeter, drawn),
+			core.glue.setGroundCells(drawn),
 			drawn ? 'cover.show' : 'cover.hide',
 			undefined,
 			true,

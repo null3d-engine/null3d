@@ -1070,24 +1070,17 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	setPassSurfaces(place: number, count: number): number;
 	/**
-	 * Sets the ground that hides what is behind it: a square of `size` meters about the origin with
-	 * `side` cells along each side, whose lowest heights are in the staging words. A `side` of 0
-	 * takes it away.
+	 * Sets the ground that hides what is behind it: a square about the origin with `side` cells
+	 * along each side, whose lowest heights are in the staging words. The call values hold its width
+	 * in meters. A `side` of 0 takes it away.
 	 */
-	setGroundCover(size: number, side: number): number;
+	setGroundCover(side: number): number;
 	/**
-	 * Sets how the ground of `setGroundCover` draws: its finest cells are `finest` meters wide, and
-	 * a cell is at most `perMeter` of its distance wide from the place that picked the cells. While
-	 * `drawn` is false, the ground hides nothing.
+	 * Sets how the ground of `setGroundCover` draws, from the call values: the x, y and z of the
+	 * place that picked its cells, the width of the finest cells in meters, and the widest cell for
+	 * each meter of its distance from that place. While `drawn` is false, the ground hides nothing.
 	 */
-	setGroundCells(
-		x: number,
-		y: number,
-		z: number,
-		finest: number,
-		perMeter: number,
-		drawn: boolean,
-	): number;
+	setGroundCells(drawn: boolean): number;
 	/** Creates a texture that shows the target of a scene pass's view place; 0 on failure. */
 	createPassTexture(place: number, width: number, height: number): number;
 	/** The message of the last render graph error, with the passes and resources by name. */

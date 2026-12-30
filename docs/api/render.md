@@ -204,7 +204,7 @@ A pass at rest costs no GPU work: the engine skips its culling, its clouds and i
 
 - Give each box room for the surface's waves. An object outside the boxes that shows the reflection may show an old image.
 - Give a long or bent surface several boxes, at most 64. The engine joins the boxes past that number into the last one.
-- `render.setPassShownBy(pass, boxes)` gives new boxes when the surface moves. An empty list says that nothing shows the reflection, and no list ends the test.
+- `render.setPassShownBy(pass, boxes)` gives new boxes when the surface moves, as often as once a frame. An empty list says that nothing shows the reflection, and no list ends the test.
 - The camera's view counts, and so does each view that draws into a part of the canvas. A pass whose texture another pass or a post effect reads never rests.
 - The pass draws once before it first rests.
 
@@ -215,7 +215,7 @@ const cover = scene.createGroundCover({ size: 400, cells: 128, lows });
 cover.show(2);  // the ground's vertices stand 2 meters apart
 ```
 
-Call `cover.hide()` while the ground does not draw. The test runs on the CPU before each frame draws, with the matrices of that frame. It does not see that a building or a tree hides a surface.
+Call `cover.hide()` while the ground does not draw. The test runs on the CPU before each frame draws, with the matrices of that frame. It does not see that a building or a tree hides a surface. It also stops early where it would take long, as in the middle of a wide bowl of land. The reflection then draws.
 
 [The water add-on](water.md) names the surfaces of its rivers, lakes and seas.
 

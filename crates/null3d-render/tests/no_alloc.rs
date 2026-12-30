@@ -960,8 +960,8 @@ fn record_until<B: FrameBuilder>(world: &mut World<B>, last: u32, structure_chan
 }
 
 /// Frames of a mirror whose water comes into view and goes out again, behind the ground and past the
-/// side of the view, while the ground picks other cells: returns what the frames after warm-up
-/// allocated.
+/// side of the view, while the water moves and the ground picks other cells: returns what the frames
+/// after warm-up allocated.
 fn hidden_mirror_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
     let settings = world.renderer.settings_mut();
     let water = Mirror::new([0.0, 1.0, 0.0], [0.0, -2.0, 0.0]).unwrap();
@@ -972,7 +972,6 @@ fn hidden_mirror_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
         min: [-5.0, -2.0, -5.0],
         max: [5.0, -2.0, 5.0],
     };
-    settings.set_view_surfaces(view, Some(&[pond; 3])).unwrap();
     let ridge = |k: usize| {
         if (20..24).contains(&(k / 32)) {
             20.0
@@ -989,7 +988,13 @@ fn hidden_mirror_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
         let turn = if frame % 12 < 4 { 1.0 } else { 0.0 };
         let turn = [turn, 0.0, 0.0, 1.0 - turn];
         world.scene.set_rotation(camera, turn).unwrap();
-        let ground = world.renderer.settings_mut().ground_mut().unwrap();
+        let settings = world.renderer.settings_mut();
+        let ponds = (0..1 + frame % 3).map(|k| SurfaceBox {
+            min: [-5.0 - f64::from(k), -2.0, -5.0],
+            ..pond
+        });
+        settings.set_view_surfaces(view, ponds).unwrap();
+        let ground = settings.ground_mut().unwrap();
         ground.set_detail((frame % 6 < 3).then_some(GroundDetail {
             eye: [0.0, 0.0, 20.0 + f64::from(frame % 3)],
             finest: 1.0,

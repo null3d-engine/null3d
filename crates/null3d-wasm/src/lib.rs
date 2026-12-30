@@ -4781,38 +4781,46 @@ fn cover_memory(count: usize) -> u32 {
 #[wasm_bindgen(js_name = setPassSurfaces)]
 pub fn set_pass_surfaces(place: u32, count: i32) -> u32 {
     with_engine(|e| {
-        let staging = std::mem::take(&mut e.staging);
-        let view = ViewId::from_place(place as usize);
-        let boxes = usize::try_from(count).ok();
-        let floats = match staged_floats(&staging, boxes.unwrap_or(0).saturating_mul(6)) {
-            Ok(floats) => floats,
-            Err(code) => return code,
-        };
-        drop(staging);
-        let corner = |corner: &[f32]| std::array::from_fn(|k| f64::from(corner[k]));
-        let surfaces: Vec<SurfaceBox> = floats
-            .as_chunks::<6>()
-            .0
-            .iter()
-            .map(|words| SurfaceBox {
-                min: corner(&words[..3]),
-                max: corner(&words[3..]),
-            })
-            .collect();
         let settings = e.renderer.settings_mut();
-        match settings.set_view_surfaces(view, boxes.map(|_| surfaces.as_slice())) {
-            Ok(()) => 0,
-            Err(_) => cover_memory(floats.len()),
+        let view = ViewId::from_place(place as usize);
+        let Ok(count) = usize::try_from(count) else {
+            settings.clear_view_surfaces(view);
+            return 0;
+        };
+        // The staging words stay, so a page that moves its water in each frame allocates nothing.
+        match staged_boxes(&e.staging, count) {
+            Some(boxes) => settings
+                .set_view_surfaces(view, boxes)
+                .map_or_else(|_| cover_memory(count.saturating_mul(6)), |()| 0),
+            None => fail(codes::BAD_ARRAYS, [0, 0]),
         }
     })
 }
 
-/// Sets the ground that hides what is behind it: a square of `size` meters about the world's origin,
-/// with `side` cells along each side, whose lowest heights are in the staging words, row by row from
-/// the least z. It hides nothing before `setGroundCells`. A `side` of 0 takes the ground away.
+/// The first `count` boxes in the staging words, six floats each, or `None` when TypeScript wrote
+/// fewer.
+fn staged_boxes(
+    staging: &[u32],
+    count: usize,
+) -> Option<impl ExactSizeIterator<Item = SurfaceBox> + '_> {
+    let boxes = staging.as_chunks::<6>().0.get(..count)?;
+    Some(boxes.iter().map(|words| {
+        let corner = |at: usize| std::array::from_fn(|k| f64::from(f32::from_bits(words[at + k])));
+        SurfaceBox {
+            min: corner(0),
+            max: corner(3),
+        }
+    }))
+}
+
+/// Sets the ground that hides what is behind it: a square about the world's origin, as wide as the
+/// first call value says in meters, with `side` cells along each side, whose lowest heights are in
+/// the staging words, row by row from the least z. It hides nothing before `setGroundCells`. A
+/// `side` of 0 takes the ground away.
 #[wasm_bindgen(js_name = setGroundCover)]
-pub fn set_ground_cover(size: f64, side: u32) -> u32 {
+pub fn set_ground_cover(side: u32) -> u32 {
     with_engine(|e| {
+        let [size, ..] = e.call_values;
         let staging = std::mem::take(&mut e.staging);
         if side == 0 {
             e.renderer.settings_mut().set_ground(None);
@@ -4831,12 +4839,14 @@ pub fn set_ground_cover(size: f64, side: u32) -> u32 {
     })
 }
 
-/// Sets how the ground of `setGroundCover` draws: its finest cells are `finest` meters wide, and a
-/// cell is at most `per_meter` of its distance wide from the camera's place (`x`, `y`, `z`) that
-/// picked the cells. With `drawn` false, the ground does not draw, and hides nothing.
+/// Sets how the ground of `setGroundCover` draws, from the call values: the x, y and z of the
+/// camera's place that picked its cells, the width of its finest cells in meters, and the widest
+/// cell for each meter of its distance from that place. With `drawn` false, the ground does not
+/// draw, and hides nothing.
 #[wasm_bindgen(js_name = setGroundCells)]
-pub fn set_ground_cells(x: f64, y: f64, z: f64, finest: f64, per_meter: f64, drawn: bool) -> u32 {
+pub fn set_ground_cells(drawn: bool) -> u32 {
     with_engine(|e| {
+        let [x, y, z, finest, per_meter, ..] = e.call_values;
         if let Some(ground) = e.renderer.settings_mut().ground_mut() {
             ground.set_detail(drawn.then_some(GroundDetail {
                 eye: [x, y, z],
@@ -7937,6 +7947,20 @@ mod tests {
         let mut one = [1u8, 2, 3, 4];
         turn_rows_bytes(&mut one, 4);
         assert_eq!(one, [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn boxes_come_out_of_the_staging_words_in_order() {
+        let words: Vec<u32> = (0..13).map(|k| (k as f32 * 0.5).to_bits()).collect();
+        let boxes: Vec<SurfaceBox> = staged_boxes(&words, 2).unwrap().collect();
+        let first = SurfaceBox {
+            min: [0.0, 0.5, 1.0],
+            max: [1.5, 2.0, 2.5],
+        };
+        assert_eq!(boxes[0], first);
+        assert_eq!(boxes[1].max, [4.5, 5.0, 5.5]);
+        assert_eq!(staged_boxes(&words, 0).unwrap().len(), 0);
+        assert!(staged_boxes(&words, 3).is_none(), "too few words");
     }
 
     #[test]
