@@ -2576,7 +2576,7 @@ describe('SketchRunner', () => {
 		expect(limits).toEqual([
 			[false, 16],
 			[false, 72],
-			[true, 96],
+			[true, 256],
 			[true, Number.POSITIVE_INFINITY],
 		]);
 	});

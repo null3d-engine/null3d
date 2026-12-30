@@ -599,6 +599,7 @@ type OptimizeOptions = {
 type OptimizedModel = {
 	files: Map<string, Uint8Array>;
 	glb: Uint8Array;
+	plainCutOuts: readonly string[];
 	report: ModelReport;
 	stages: Map<string, Uint8Array>;
 };
