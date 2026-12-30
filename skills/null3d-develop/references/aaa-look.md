@@ -21,7 +21,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 1. Write down the scene's subjects: sky, sun, rooms, rock, plants, water, cloth, people, lamps, fast motion.
 2. Go through each table. Write one line for each technique: on, or "no subject".
 3. "No subject" is the only reason to leave a technique out. Cost and phones are not reasons.
-4. Turn on every technique of the list in the first version. Give the user the list with the result. Some do the same job, so take one of each: one tone curve, the live sky or an HDRI, and MSAA or temporal anti-aliasing. Compare the last two on a moving picture.
+4. Turn on every technique of the list in the first version. Give the user the list with the result. Some do the same job, so take one of each: one tone curve, the live sky or an HDRI, and FXAA, MSAA or temporal anti-aliasing. Compare the last ones on a moving picture.
 5. Spread one technique over many surfaces with shared materials and values, not with a new shader for each. A phone then starts sooner with the same picture (`references/performance.md` section 13).
 6. Leave turning off to the quality presets and the frame-budget governor. Do not write a lighter version for phones.
 7. When the frame rate is too low, first remove cost that nobody sees: triangles too small to notice, or too many lamps with shadows (`references/performance.md`).
@@ -77,6 +77,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Anisotropic filtering | Ground, walls and roofs that the camera sees at a slant | `anisotropy: 8` when you load a texture or a model (`api/textures#options`) |
 | Relief | Paving, bark and stone close to the camera | `displacementMap` with `parallax: true` (`api/materials#relief`) |
 | Roughness kept in the distance | Every model with a normal map | `bunx @null3d/cli assets optimize` (`guides/assets-pipeline#the-roughness-bake`) |
+| Leaves kept in the distance | Every plant with cut-out leaves (`alphaMode: 'MASK'`) | `bunx @null3d/cli assets optimize` from the source images; a PNG or an old KTX2 file loses fine leaves in its small mip levels. Name a material whose own shader grows the alpha with distance in `--plain-cut-outs` (`guides/assets-pipeline#cut-out-maps`) |
 | Decals | Stains, cracks, leaves and signs on walls and floors | `materials.decal` (`api/materials#decals`) |
 | Clear coat | Car paint, lacquer and glazed tiles | `clearcoat` (`api/material-layers#clear-coat-and-sheen`) |
 | Sheen | Velvet, wool and moss | `sheenColor` |
@@ -134,7 +135,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Automatic exposure | Routes between sun and shade | `autoExposure` with narrow `minEv` and `maxEv` (`api/post#automatic-exposure`) |
 | Local exposure | A bright sky over a shaded street. Set `shadows: 1` where black must stay black, and raise `highlights` toward 1 where sunlit white turns gray | `localExposure` (`api/post#local-exposure`) |
 | Bloom | Sun glints, lamps and fire. A white wall must not glow | `bloom` (`api/post#bloom`) |
-| Smooth edges | Every scene | No call. The preset picks MSAA or FXAA (`concepts/quality-presets#anti-aliasing`) |
+| Smooth edges | Every scene | No call: the preset picks FXAA up to High, and MSAA on Ultra. `antialias: 'msaa'` for wires, fences, railings, thin twigs and text in the scene (`concepts/quality-presets#anti-aliasing`) |
 | Temporal anti-aliasing | Leaves and highlights that shimmer, where it looks better than MSAA in motion | `taa: true` (`api/post#temporal-anti-aliasing`) |
 | Sharpening | Every scene. Reduce it when outlines look bright | `sharpen` (`api/post#sharpening`) |
 | Vignette | Every scene, so weak that nobody sees it | `vignette` (`api/post#vignette`) |

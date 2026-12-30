@@ -49,6 +49,9 @@ run('raycast-rows', async () => {
 		canvas,
 		sketch: new URL('./sketches/raycast-rows-sketch.ts', import.meta.url),
 		maxPixelRatio: 1,
+		// FXAA would mix the color of a thin row with what lies beside it, so fewer pixels would show a
+		// row's own color.
+		antialias: 'msaa',
 	});
 	const failures: string[] = [];
 	engine.onFailure((error) => failures.push(`${error.code} ${error.message}`));

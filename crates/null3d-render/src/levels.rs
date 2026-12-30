@@ -122,6 +122,12 @@ impl LevelSet {
         self.materials[level]
     }
 
+    /// The materials that levels name for themselves.
+    pub fn materials(&self) -> impl Iterator<Item = u32> + '_ {
+        let named = self.materials[..self.len()].iter().copied();
+        named.filter(|&material| material != 0)
+    }
+
     /// True when level `level` hands over in a fading band. A level names a fade for itself. A
     /// measured level switches at once at a small threshold, and `measured` says the governed
     /// threshold has risen far enough that the switch shows; it then fades too. The base level
@@ -211,7 +217,7 @@ impl Levels {
         // measures compare at the reference view, which only the caller knows, so each measure
         // keeps its own order here: an error or a distance grows, and a coverage shrinks, as the
         // bounds cover less of the screen farther out.
-        let mut before: [Option<f32>; 4] = [None; 4];
+        let mut before: [Option<f32>; 5] = [None; 5];
         for (&value, &switch) in values.iter().zip(switches) {
             if !(value.is_finite() && value > 0.0) {
                 return Err(LevelError::Errors);
@@ -281,6 +287,11 @@ impl Levels {
     /// The levels of the mesh with engine id `base`, or `None` for a mesh without.
     pub fn of(&self, base: u32) -> Option<&LevelSet> {
         self.sets.get(base as usize).filter(|set| !set.is_empty())
+    }
+
+    /// Every mesh's levels.
+    pub fn iter(&self) -> impl Iterator<Item = &LevelSet> {
+        self.sets.iter().filter(|set| !set.is_empty())
     }
 
     /// True while some mesh has levels.
@@ -1065,6 +1076,12 @@ mod tests {
         );
         assert_eq!(
             levels.set(1, &[2], &[0.0], &[Switch::Error], &[0], 0, false),
+            Err(LevelError::Errors)
+        );
+        // Each measure keeps an order of its own, the last one too.
+        let flat = [Switch::ErrorFlatToSun; 2];
+        assert_eq!(
+            levels.set(1, &[2, 3], &[0.2, 0.1], &flat, &[0, 0], 0, false),
             Err(LevelError::Errors)
         );
         assert_eq!(

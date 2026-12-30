@@ -38,6 +38,20 @@ import {
 	summaryRow,
 	type VisualFigures,
 } from './report.ts';
+import {
+	costliestPasses,
+	judgeRoute,
+	missedSeconds,
+	missingFlights,
+	type RouteDisplay,
+	type RouteFlight,
+	type RouteOptions,
+	type RoutePart,
+	type RouteVerdict,
+	type SpoiledTry,
+	slowestParts,
+	testsTheTool,
+} from './route.ts';
 import { loadSample, type StartupResult } from './startup.ts';
 
 /** The version of the record's layout. A change that moves or renames a field raises it. */
@@ -57,11 +71,12 @@ export const ARCHIVED_KINDS = [
 	'soak',
 	'startup',
 	'gate',
+	'route',
 ] as const;
 export type ArchiveKind = (typeof ARCHIVED_KINDS)[number];
 
 /** The tool that wrote a run folder. */
-export type ArchiveTool = 'device runner' | 'bench:run' | 'gate';
+export type ArchiveTool = 'device runner' | 'bench:run' | 'gate' | 'route check';
 
 /** Significant digits that the archive keeps of a fraction: finer than any timer's step. */
 const SIGNIFICANT_DIGITS = 4;
@@ -565,6 +580,37 @@ export interface ArchiveRecord {
 	runners?: Record<string, ArchivedRunner>;
 	gate?: ArchivedGate;
 	comparison?: ArchivedComparison;
+	route?: ArchivedRoute;
+}
+
+/**
+ * A flight of a route check, with the busiest other processes during it, and the times of the
+ * seconds that it missed.
+ */
+export interface ArchivedFlight extends Omit<RouteFlight, 'otherWork'> {
+	otherWork: ProcessUse[];
+}
+
+/** A try of a flight that the machine spoiled, with what it measured. */
+export interface ArchivedTry extends Omit<SpoiledTry, 'flight'> {
+	flight?: ArchivedFlight;
+}
+
+/** What the archive keeps of a route check. */
+export interface ArchivedRoute {
+	/** The machine that flew the routes, and its browser. */
+	device: string;
+	browser: string;
+	/** The display that the flights were shown on, where the machine names it. */
+	display?: RouteDisplay;
+	options: RouteOptions;
+	verdict: RouteVerdict;
+	/** Each flight with every second's frames, and its slowest parts with their costliest passes. */
+	flights: ArchivedFlight[];
+	/** The tries that the machine spoiled, before the ones in `flights`. */
+	spoiled?: ArchivedTry[];
+	/** The held view's cost with each effect off, by flight, where the run measured it. */
+	effects?: Record<string, Record<string, RoutePart>>;
 }
 
 /** A run folder that holds nothing that the archive keeps. */
@@ -1064,10 +1110,65 @@ function gateRecord(folder: string): Pick<ArchiveRecord, 'gate' | 'commit'> {
 	};
 }
 
+/** The file of a route check's run folder. */
+export interface RouteFile {
+	options: RouteOptions;
+	browser: string;
+	display: RouteDisplay | null;
+	flights: RouteFlight[];
+	spoiled: SpoiledTry[];
+	effects: Record<string, Record<string, RoutePart>>;
+}
+
+/** The parts of each flight that the archive keeps: the slowest ones, in the route's order. */
+const ROUTE_PARTS = 5;
+
 /**
- * The archive record of a run folder: a device runner's run under `target/runs`, a run of the
- * benchmark command under `target/bench`, or a gate run under `target/gate`. `host` names this
- * machine, for the runs that a tool ran here in Playwright. Throws `NoResultsError` for a folder
+ * A route check's record. A run that only tests the tool is no result, and neither is one that
+ * stopped before its last flight: the tool writes the file after every flight.
+ */
+function routeRecord(folder: string, host: Host): Pick<ArchiveRecord, 'route'> {
+	const file = readJson<RouteFile>(join(folder, 'route.json'));
+	if (!file) return {};
+	const run = basename(folder);
+	if (testsTheTool(file.options))
+		throw new NoResultsError(`${run}: no results, as the run only tested the route check`);
+	const missing = missingFlights(file.flights, file.options);
+	if (missing.length > 0)
+		throw new NoResultsError(
+			`${run}: no results, as the run stopped before these flights: ${missing.join('; ')}`,
+		);
+	const slim = (flight: RouteFlight): ArchivedFlight => ({
+		...flight,
+		otherWork: flight.otherWork.during.slice(0, OTHER_PROCESSES),
+		seconds: missedSeconds(flight),
+		parts: slowestParts(flight)
+			.slice(0, ROUTE_PARTS)
+			.sort((a, b) => a.at - b.at)
+			.map((part) => ({ ...part, passes: costliestPasses(part) })),
+	});
+	const spoiled = file.spoiled.map(({ flight, ...attempt }) => ({
+		...attempt,
+		...(flight && { flight: slim(flight) }),
+	}));
+	return {
+		route: {
+			device: host.name,
+			browser: `Chrome ${file.browser}`,
+			display: file.display ?? undefined,
+			options: file.options,
+			verdict: judgeRoute(file.flights, file.options),
+			flights: file.flights.map(slim),
+			spoiled: spoiled.length > 0 ? spoiled : undefined,
+			effects: Object.keys(file.effects).length > 0 ? file.effects : undefined,
+		},
+	};
+}
+
+/**
+ * The archive record of a run folder: a device runner's run or a route check under `target/runs`, a
+ * run of the benchmark command under `target/bench`, or a gate run under `target/gate`. `host` names
+ * this machine, for the runs that a tool ran here in Playwright. Throws `NoResultsError` for a folder
  * that holds no results.
  */
 export function archiveFolder(folder: string, host: Host): ArchiveRecord {
@@ -1080,20 +1181,29 @@ export function archiveFolder(folder: string, host: Host): ArchiveRecord {
 		);
 	const tool: ArchiveTool = existsSync(join(folder, 'gate.json'))
 		? 'gate'
-		: existsSync(join(folder, 'plan.json')) || runnerFolders(folder).length > 0
-			? 'device runner'
-			: 'bench:run';
+		: kind === 'route'
+			? 'route check'
+			: existsSync(join(folder, 'plan.json')) || runnerFolders(folder).length > 0
+				? 'device runner'
+				: 'bench:run';
 	const parts: Partial<ArchiveRecord> =
 		tool === 'gate'
 			? gateRecord(folder)
-			: tool === 'device runner'
-				? runnerRecord(folder, kind)
-				: kind === 'compare'
-					? commandComparison(folder, host)
-					: kind === 'sweep'
-						? commandSweep(folder, host)
-						: commandBench(folder, host);
-	if (!parts.gate && !parts.comparison && Object.keys(parts.runners ?? {}).length === 0)
+			: tool === 'route check'
+				? routeRecord(folder, host)
+				: tool === 'device runner'
+					? runnerRecord(folder, kind)
+					: kind === 'compare'
+						? commandComparison(folder, host)
+						: kind === 'sweep'
+							? commandSweep(folder, host)
+							: commandBench(folder, host);
+	if (
+		!parts.gate &&
+		!parts.comparison &&
+		!parts.route &&
+		Object.keys(parts.runners ?? {}).length === 0
+	)
 		throw new NoResultsError(`${run}: no results`);
 	const reflog = parts.commit ? undefined : reflogOf(folder);
 	const commit = parts.commit ?? (reflog ? commitAt(reflog, parsed.startMs) : null);

@@ -9,24 +9,37 @@ mod common;
 use std::collections::HashMap;
 
 use common::{World, base_sphere};
-use null3d_gpu::drawlist::{Op, format, resource_kind};
+use null3d_gpu::caps::Capabilities;
+use null3d_gpu::drawlist::{Op, format, layout as bind_layout, resource_kind, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{CanvasOutput, FrameBuilder};
+use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::materials::{Shading, feature};
 use null3d_render::output::{Antialias, SceneColor};
 
+const HDR: SceneColor = SceneColor::from_format(format::RGBA16_FLOAT);
+
+/// A canvas of HDR color with `antialias`.
+fn canvas(antialias: Antialias) -> CanvasOutput {
+    CanvasOutput {
+        scene_color: HDR,
+        antialias,
+        transparent: false,
+    }
+}
+
 /// A world of HDR color, where the subsurface blur draws.
 fn scattering() -> World<CpuCulledRenderer> {
-    let mut world = World::build(CpuCulledRenderer::new(CpuCulledConfig {
-        canvas: CanvasOutput {
-            scene_color: SceneColor::from_format(format::RGBA16_FLOAT),
-            antialias: Antialias::None,
-            transparent: false,
-        },
+    with_skin(World::build(CpuCulledRenderer::new(CpuCulledConfig {
+        canvas: canvas(Antialias::None),
         multi_draw: true,
         ..CpuCulledConfig::default()
-    }));
+    })))
+}
+
+/// Gives `world` the blur's quality setting, and an object whose material scatters light.
+fn with_skin<B: FrameBuilder>(mut world: World<B>) -> World<B> {
     world.renderer.settings_mut().set_subsurface_taps(17);
     world.add_object_with(&base_sphere(0.5, [8, 6]), Shading::Lit, feature::SUBSURFACE);
     world
@@ -68,4 +81,86 @@ fn every_bind_group_buffer_range_lies_inside_a_buffer_the_frame_made() {
         }
     }
     assert!(checked > 0, "the frames made no buffer ranges to check");
+}
+
+/// The templates of the blur's down step that the frame draws with, and the layouts of the groups
+/// that it made for that step. The step reads the scene's depth, so both name the depth's samples.
+fn down_steps(
+    world: &mut World<GpuDrivenRenderer>,
+    mock: &mut MockBackend,
+    templates: &mut HashMap<u32, u32>,
+) -> (Vec<u32>, Vec<u32>) {
+    let (mut drawn, mut bound) = (Vec::new(), Vec::new());
+    for (op, operands) in world.step(mock, true) {
+        match op {
+            Op::CreateRenderPipeline => {
+                templates.insert(operands[0], operands[1]);
+            }
+            Op::SetPipeline => drawn.extend(templates.get(&operands[0]).filter(|name| {
+                [
+                    template::SUBSURFACE_COMPOSITE,
+                    template::SUBSURFACE_COMPOSITE_MS,
+                ]
+                .contains(name)
+            })),
+            Op::CreateBindGroup
+                if [
+                    bind_layout::SUBSURFACE_COMPOSITE,
+                    bind_layout::SUBSURFACE_COMPOSITE_MS,
+                ]
+                .contains(&operands[1]) =>
+            {
+                bound.push(operands[1]);
+            }
+            _ => {}
+        }
+    }
+    (drawn, bound)
+}
+
+/// A preset change moves the canvas between MSAA and FXAA while the page runs. The blur's last step
+/// reads the scene's depth, so on WebGPU it needs its other pipeline and its other bind group.
+#[test]
+fn the_blur_follows_a_change_of_the_depth_samples_both_ways() {
+    let mut world = with_skin(World::build(GpuDrivenRenderer::new(RendererConfig {
+        canvas: canvas(Antialias::Fxaa),
+        ..RendererConfig::default()
+    })));
+    let mut mock = MockBackend::with_capabilities(
+        Capabilities::MSAA_FLOAT16.union(Capabilities::RG11B10_RENDERABLE),
+    );
+    let mut templates = HashMap::new();
+    for antialias in [
+        Antialias::Fxaa,
+        Antialias::Msaa,
+        Antialias::Fxaa,
+        Antialias::Msaa,
+    ] {
+        world.renderer.set_canvas_output(HDR, antialias);
+        let (mut drawn, mut bound) = (Vec::new(), Vec::new());
+        for _ in 0..4 {
+            let (steps, groups) = down_steps(&mut world, &mut mock, &mut templates);
+            drawn.extend(steps);
+            bound.extend(groups);
+        }
+        let (step, layout) = if antialias == Antialias::Msaa {
+            (
+                template::SUBSURFACE_COMPOSITE_MS,
+                bind_layout::SUBSURFACE_COMPOSITE_MS,
+            )
+        } else {
+            (
+                template::SUBSURFACE_COMPOSITE,
+                bind_layout::SUBSURFACE_COMPOSITE,
+            )
+        };
+        assert!(
+            !drawn.is_empty() && drawn.iter().all(|&name| name == step),
+            "{antialias:?}: the blur draws with templates {drawn:?}, not {step}"
+        );
+        assert!(
+            !bound.is_empty() && bound.iter().all(|&made| made == layout),
+            "{antialias:?}: the blur's groups have layouts {bound:?}, not {layout}"
+        );
+    }
 }

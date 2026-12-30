@@ -39,6 +39,7 @@ const OPTIONS = /** @type {const} */ ({
 	'texture-quality': { type: 'string', default: DEFAULT_OPTIONS.textureQuality },
 	'texture-padding': { type: 'string', default: String(DEFAULT_OPTIONS.texturePadding) },
 	'no-roughness-bake': { type: 'boolean', default: false },
+	'plain-cut-outs': { type: 'string', default: '' },
 	compression: { type: 'string', default: DEFAULT_OPTIONS.meshopt ? 'meshopt' : 'none' },
 	'no-blockers': { type: 'boolean', default: false },
 	bvh: { type: 'string', default: String(DEFAULT_OPTIONS.bvh) },
@@ -111,6 +112,9 @@ Options:
                                with the rest of the space between islands filled too; 0 leaves
                                that space and every KTX2 input as they are (8)
   --no-roughness-bake          Leave roughness levels as plain averages of the metal-rough map
+  --plain-cut-outs <names>     Leave the mip levels of these materials' cut-out maps as plain
+                               averages, for a shader that grows their alpha itself: names
+                               with commas between them, or all (none)
   --compression <none|meshopt> Compress the file's buffers with meshopt
                                (EXT_meshopt_compression), or leave them as they are (meshopt)
   --no-blockers                Give no mesh a blocker for software occlusion culling
@@ -223,6 +227,10 @@ export function parseOptimizeArgs(args) {
 			textureQuality: quality,
 			texturePadding: padding,
 			roughnessBake: !values['no-roughness-bake'],
+			plainCutOuts:
+				values['plain-cut-outs'] === 'all'
+					? 'all'
+					: values['plain-cut-outs'].split(',').filter((name) => name.length > 0),
 			meshopt: compression === 'meshopt',
 			blockers: !values['no-blockers'],
 			bvh,
@@ -434,6 +442,8 @@ export async function run(args) {
 	const encode = encodeOnce((job) => pool.encode(job));
 	/** @type {(ModelReport | undefined)[]} */
 	const reports = [];
+	/** @type {Set<string>} */
+	const plainCutOuts = new Set();
 	/** @type {Map<string, number>} */
 	const written = new Map();
 	/** @type {Map<string, string[]>} */
@@ -476,6 +486,7 @@ export async function run(args) {
 					}
 				}
 				reports[k] = model.report;
+				for (const name of model.plainCutOuts) plainCutOuts.add(name);
 				console.log(reportLines(model.report).join('\n'));
 			} catch (error) {
 				console.error(
@@ -517,6 +528,13 @@ export async function run(args) {
 		);
 	}
 	const failed = models.length - done.length;
+	// A model that failed may hold the material, so the names wait until every model is read.
+	if (failed === 0 && options.plainCutOuts !== 'all')
+		for (const name of options.plainCutOuts)
+			if (!plainCutOuts.has(name))
+				console.error(
+					`--plain-cut-outs names "${name}", but no material of that name draws a cut-out map, so the name changes nothing`,
+				);
 	if (failed > 0) console.error(`${counted(failed, 'model')} failed`);
 	return failed > 0 ? 1 : 0;
 }

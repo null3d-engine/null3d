@@ -55,10 +55,11 @@ export interface RunOptions {
 	 */
 	shadowCascadeBlend: number | null;
 	/**
-	 * `?antialias=`: how a null3D page smooths edges, `none`, `fxaa` or `msaa`, in place of the
-	 * preset's, to measure what each mode costs, or null for the preset's.
+	 * `?antialias=`: how a null3D page smooths edges, `none`, `fxaa` or `msaa`, to measure what each
+	 * mode costs. `preset` leaves the mode to the quality preset, for a run that measures a preset.
+	 * Null without the switch: the page then draws the four samples that its three.js twin draws.
 	 */
-	antialias: 'none' | 'fxaa' | 'msaa' | null;
+	antialias: 'none' | 'fxaa' | 'msaa' | 'preset' | null;
 	/**
 	 * `?cloudSteps=`: the steps of each ray of the sky's volumetric cloud tier, from 0 to 64, 0 for
 	 * the flat layer, in place of the preset's, or null for the preset's. The image tests pin it to 0
@@ -196,7 +197,7 @@ export function readRunOptions(params: URLSearchParams): RunOptions {
 			'a share from 0 to 0.5',
 		),
 		antialias: params.has('antialias')
-			? readChoice(params, 'antialias', ['none', 'fxaa', 'msaa'] as const)
+			? readChoice(params, 'antialias', ['none', 'fxaa', 'msaa', 'preset'] as const)
 			: null,
 		cloudSteps: readNumber(
 			params,
@@ -229,10 +230,13 @@ export function readRunOptions(params: URLSearchParams): RunOptions {
  * cannot drop one. `maxPixelRatio` is the page's, because a page that fills its window caps a
  * pixel ratio the protocol's canvas does not. The governor and the render scale reach the sketch,
  * which applies them to the engine's quality settings.
+ *
+ * The three.js twins draw four samples per pixel at every preset, while a preset may name FXAA. So
+ * a page asks for MSAA itself, and both engines draw equal work without a switch.
  */
 export function engineOptionsOf(options: RunOptions) {
 	return {
-		...(options.antialias !== null && { antialias: options.antialias }),
+		...(options.antialias !== 'preset' && { antialias: options.antialias ?? 'msaa' }),
 		...(options.cloudSteps !== null && { cloudSteps: options.cloudSteps }),
 		...(options.shadowCascades !== null && { shadowCascades: options.shadowCascades }),
 		...(options.shadowMapSize !== null && { shadowMapSize: options.shadowMapSize }),

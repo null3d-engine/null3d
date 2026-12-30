@@ -27,8 +27,10 @@ export const VIEWS = 25;
  */
 export const MORE_VIEWS: Readonly<Record<string, number>> = { 'stone-pine': 49, olive: 49 };
 /**
- * The texels on each side of one view's cell. A plant's card stands about 40 pixels tall at its
- * hand-over, so this keeps several texels for each of those pixels.
+ * The texels on each side of one view's cell. A plant's card stands 40 of `viewRows`' pixels tall at
+ * its hand-over, and a cypress 90. A screen of two pixels to a CSS pixel draws them 80 and 180 pixels
+ * tall, so there the cypress's card is magnified about 1.4 times at its swap, and looks softer than
+ * its mesh (D-558).
  */
 export const TEXELS = 128;
 /**
@@ -73,8 +75,8 @@ export const OCCLUSION_REACH = 0.5;
 
 /**
  * The screen that the cards are baked for: the island camera's field of view and a 1080-pixel
- * view. The hand-over itself follows the drawn view, so it lands at the same plant size on any
- * screen and the one baked card serves every preset.
+ * view. The hand-over counts the pixels that thin the leaf cards, so it lands at the same share of
+ * them on any screen, and the one baked card serves every preset.
  */
 const DESIGN_FOV = 45;
 const DESIGN_PIXELS = 1080;

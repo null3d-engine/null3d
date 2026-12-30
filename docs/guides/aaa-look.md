@@ -26,7 +26,7 @@ Some techniques do the same job, so a scene takes one of them at a time:
 
 - One tone curve.
 - The live sky or an HDRI as the scene's light.
-- MSAA, which the preset picks, or temporal anti-aliasing. Compare the two on a moving picture: the temporal one calms leaves and softens everything else.
+- Smooth edges: the preset's FXAA, MSAA with `antialias: 'msaa'` where thin lines carry the picture, or temporal anti-aliasing. Compare them on a moving picture. The temporal one calms leaves and softens everything else. MSAA keeps thin lines, and costs more GPU time the more light the scene draws.
 
 A phone needs no list of its own. The same scene, with the same light and colors, runs there at a lower preset. Its first visit is shorter when many surfaces share a material and differ in values alone ([Fewer shader programs, a faster start](start-time.md#fewer-shader-programs-a-faster-start)).
 
@@ -141,6 +141,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Anisotropic filtering | Ground, walls and roofs that the camera sees at a slant | `anisotropy: 8` when you load a texture or a model ([Textures](../api/textures.md#options)) |
 | Relief | Paving, bark and stone close to the camera | `displacementMap` with `parallax: true` ([Relief](../api/materials.md#relief)) |
 | Roughness kept in the distance | Every model with a normal map | `bunx @null3d/cli assets optimize` ([The roughness bake](assets-pipeline.md#the-roughness-bake)) |
+| Leaves kept in the distance | Every plant with cut-out leaves | `bunx @null3d/cli assets optimize` ([Cut-out maps](assets-pipeline.md#cut-out-maps)) |
 | Decals | Stains, cracks, leaves and signs on walls and floors | `materials.decal` ([Decals](../api/materials.md#decals)) |
 | Clear coat | Car paint, lacquer and glazed tiles | `clearcoat` ([Clear coat and sheen](../api/material-layers.md#clear-coat-and-sheen)) |
 | Sheen | Velvet, wool and moss | `sheenColor` |
@@ -198,7 +199,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Automatic exposure | Routes between sun and shade | `autoExposure` with narrow `minEv` and `maxEv` ([Automatic exposure](../api/post.md#automatic-exposure)) |
 | Local exposure | A bright sky over a shaded street. Set `shadows: 1` where black must stay black, and raise `highlights` toward 1 where sunlit white turns gray | `localExposure` ([Local exposure](../api/post.md#local-exposure)) |
 | Bloom | Sun glints, lamps and fire. A white wall must not glow | `bloom` ([Bloom](../api/post.md#bloom)) |
-| Smooth edges | Every scene | No call. The preset picks MSAA or FXAA ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)) |
+| Smooth edges | Every scene | No call: the preset picks FXAA up to High, and MSAA on Ultra. `antialias: 'msaa'` for wires, fences, railings, thin twigs and text in the scene ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)) |
 | Temporal anti-aliasing | Leaves and highlights that shimmer, where it looks better than MSAA in motion | `taa: true` ([Temporal anti-aliasing](../api/post.md#temporal-anti-aliasing)) |
 | Sharpening | Every scene. Reduce it when outlines look bright | `sharpen` ([Sharpening](../api/post.md#sharpening)) |
 | Vignette | Every scene, so weak that nobody sees it | `vignette` ([Vignette](../api/post.md#vignette)) |

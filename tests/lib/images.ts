@@ -22,6 +22,8 @@ import {
 import { join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
+	namesAntialias,
+	REFERENCE_ANTIALIAS_SWITCH,
 	REFERENCE_PRESET_SWITCH,
 	type RgbaImage,
 	TIERS,
@@ -364,8 +366,8 @@ export const DIGEST_SWITCH = 'digest=on';
 const switchValue = (value: string) => encodeURIComponent(value).replaceAll('%2F', '/');
 
 /**
- * The page of one run, with its switches, at the references' preset unless the test names its own. A
- * sketch test's sketch comes last, as the longest switch.
+ * The page of one run, with its switches, at the references' preset and anti-aliasing mode unless
+ * the test names its own. A sketch test's sketch comes last, as the longest switch.
  */
 function pathOf(test: ImageTest, tier: Tier, mode: EngineMode | undefined): string {
 	const [width, height] = sizeOf(test);
@@ -375,6 +377,11 @@ function pathOf(test: ImageTest, tier: Tier, mode: EngineMode | undefined): stri
 		mode?.query,
 		test.hold === undefined ? undefined : `hold=${test.hold}`,
 		ownSwitches.some((entry) => entry.startsWith('preset=')) ? undefined : REFERENCE_PRESET_SWITCH,
+		// The image page draws its sketches with the references' mode of its own accord, and it leaves
+		// a page at Low its preset's mode, as this does.
+		'sketch' in test || ownSwitches.includes('preset=low') || namesAntialias(ownSwitches.join('&'))
+			? undefined
+			: REFERENCE_ANTIALIAS_SWITCH,
 		...ownSwitches,
 		test.wordList === undefined ? undefined : 'permutations=record',
 		DIGEST_SWITCH,

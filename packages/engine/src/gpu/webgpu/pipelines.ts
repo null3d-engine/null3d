@@ -72,6 +72,7 @@ import {
 	LAYOUT_SUBSURFACE_BLUR,
 	LAYOUT_SUBSURFACE_COMPOSITE,
 	LAYOUT_SUBSURFACE_COMPOSITE_MS,
+	LAYOUT_SUN_REACH,
 	LAYOUT_TAA,
 	LAYOUT_TAA_MS,
 	LAYOUT_TEXTURES,
@@ -131,6 +132,9 @@ import {
 	TEMPLATE_BOUNCE_ESTIMATE,
 	TEMPLATE_BOUNCE_MEASURE,
 	TEMPLATE_BOUNCE_TRACE,
+	TEMPLATE_CLOUD_KEPT,
+	TEMPLATE_CLOUD_KEPT_ATMOSPHERE,
+	TEMPLATE_CLOUD_KEPT_LAYERS,
 	TEMPLATE_CLOUD_MARCH,
 	TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
 	TEMPLATE_CLOUD_MARCH_LAYERS,
@@ -230,11 +234,14 @@ import {
 	TEMPLATE_SUBSURFACE_COMPOSITE,
 	TEMPLATE_SUBSURFACE_COMPOSITE_MS,
 	TEMPLATE_SUBSURFACE_MAPS,
+	TEMPLATE_SUN_REACH,
 	TEMPLATE_TAA_COPY,
 	TEMPLATE_TAA_RESOLVE,
 	TEMPLATE_TAA_RESOLVE_MS,
 	TEMPLATE_TONE_MASK,
 	TEMPLATE_TRANSMISSION_COPY,
+	TEMPLATE_UPSCALE_CONVERT,
+	TEMPLATE_UPSCALE_TEMPORAL,
 	TEMPLATE_VIEW_COPY,
 	TEMPLATE_WEIGHTED_COMPOSITE,
 	TEMPLATE_WEIGHTED_DEPTH,
@@ -278,6 +285,7 @@ import {
 	vertexStride,
 } from '../vertex-format';
 import { entryPart } from './entry-part';
+import { atFullSize } from './full-size-maps';
 import { leaveOut } from './leave-out';
 import { overridesOf, readConstants } from './override-reads';
 
@@ -879,6 +887,14 @@ export class Pipelines {
 	private readonly mipPipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
 	private readonly scalePipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
 
+	/**
+	 * A canvas pixel's width over a drawn pixel's, by which the shaders of the scene measure while
+	 * the temporal upscale rebuilds the canvas from a smaller picture: 1 without it.
+	 */
+	pixelShare = 1;
+	/** The builds that measure by the canvas's pixels, by the shader that each comes from. */
+	private readonly canvasShaders = new WeakMap<WgslShader, WgslShader>();
+
 	/** `shaders` are the WGSL builds that the device loaded, with the bits that it fixes. */
 	constructor(
 		private readonly device: GPUDevice,
@@ -1419,11 +1435,23 @@ export class Pipelines {
 			{ binding: 7, visibility: fragment, sampler: {} },
 		]);
 		// The camera's cloud step's group: its block, a cloud history, which the step samples with
-		// the linear sampler and the camera's draw reads with textureLoad, and the sampler.
+		// the linear sampler and the camera's draw reads with textureLoad, and the sampler. The march's
+		// vertices read the block too, to stand on the pixels of its turn.
 		this.defineLayout(LAYOUT_CLOUD_HISTORY, 'cloud history', [
-			{ binding: 0, visibility: fragment, buffer: { type: 'uniform' } },
+			{ binding: 0, visibility: vertex | fragment, buffer: { type: 'uniform' } },
 			{ binding: 1, visibility: fragment, texture: {} },
 			{ binding: 2, visibility: fragment, sampler: {} },
+		]);
+		// The highest casters of the sun's shadow map: the cascades' depths, four texels at a read, and
+		// the planes around the camera's view.
+		this.defineLayout(LAYOUT_SUN_REACH, 'sun reach', [
+			{
+				binding: 0,
+				visibility: fragment,
+				texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' },
+			},
+			{ binding: 1, visibility: fragment, sampler: { type: 'non-filtering' } },
+			{ binding: 2, visibility: fragment, buffer: { type: 'uniform' } },
 		]);
 		// The physical sky's group: its values, its three tables, which it reads with a linear
 		// filter, a sampler that clamps and one that repeats across the width.
@@ -1899,6 +1927,20 @@ export class Pipelines {
 			layouts: [LAYOUT_TAA_MS],
 			vertexBuffers: [],
 		});
+		this.defineTemplate(TEMPLATE_UPSCALE_CONVERT, {
+			label: 'upscale convert',
+			shader: shaders.upscale,
+			pipeline: 'convert',
+			layouts: [LAYOUT_TAA],
+			vertexBuffers: [],
+		});
+		this.defineTemplate(TEMPLATE_UPSCALE_TEMPORAL, {
+			label: 'upscale',
+			shader: shaders.upscale,
+			pipeline: 'upscale',
+			layouts: [LAYOUT_TAA],
+			vertexBuffers: [],
+		});
 		this.defineTemplate(TEMPLATE_TAA_COPY, {
 			label: 'taa copy',
 			shader: shaders.taa_copy,
@@ -2038,6 +2080,13 @@ export class Pipelines {
 			layouts: [LAYOUT_BACKGROUND_LAYER, LAYOUT_CLOUDS_ATMOSPHERE],
 			vertexBuffers: [],
 		});
+		this.defineTemplate(TEMPLATE_SUN_REACH, {
+			label: 'sun reach',
+			shader: shaders.sun_reach,
+			pipeline: 'main',
+			layouts: [LAYOUT_SUN_REACH],
+			vertexBuffers: [],
+		});
 		this.defineTemplate(TEMPLATE_BACKGROUND_ATMOSPHERE, {
 			label: 'background atmosphere',
 			shader: shaders.sky_physical,
@@ -2078,10 +2127,26 @@ export class Pipelines {
 			vertexBuffers: [],
 		});
 		// The camera's cloud step marches each pixel over the history target and blends the march
-		// into its history; the camera's draw over the sky then reads the history in place of a
-		// march. Both bind the cloud draw's groups and the step's own.
+		// into its history; in a round of turns another shader first moves the history at every
+		// pixel. The camera's draw over the sky then reads the history in place of a march. All
+		// bind the cloud draw's groups and the step's own.
 		for (const [id, label, shader, pipeline, clouds] of [
 			[TEMPLATE_CLOUD_MARCH, 'cloud march', shaders.sky_volume, 'accumulate', LAYOUT_CLOUDS],
+			[TEMPLATE_CLOUD_KEPT, 'cloud kept', shaders.sky_volume, 'kept', LAYOUT_CLOUDS],
+			[
+				TEMPLATE_CLOUD_KEPT_ATMOSPHERE,
+				'cloud kept atmosphere',
+				shaders.sky_volume_physical,
+				'kept',
+				LAYOUT_CLOUDS_ATMOSPHERE,
+			],
+			[
+				TEMPLATE_CLOUD_KEPT_LAYERS,
+				'cloud kept layers',
+				shaders.sky_volume_layers,
+				'kept',
+				LAYOUT_CLOUDS_ATMOSPHERE,
+			],
 			[
 				TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
 				'cloud march atmosphere',
@@ -2463,8 +2528,32 @@ export class Pipelines {
 	 * point of its render pipelines, or a whole one for compute.
 	 */
 	prepareModule(label: string, shader: WgslShader): void {
+		// The temporal upscale changes the text by the pipeline that draws with it, not known here.
+		if (this.pixelShare !== 1) return;
 		const entries = Object.values(shader.pipelines).flatMap((each) => [each.vertex, each.fragment]);
 		for (const entry of entries.length > 0 ? entries : ['']) this.part(label, shader, entry);
+	}
+
+	/**
+	 * The build of `shader` that a pipeline of `template` draws the scene with: the shader itself, or
+	 * while the temporal upscale runs, the one that measures by the canvas's pixels. A light's map is
+	 * no part of that picture, so what draws casters into one keeps its own text.
+	 */
+	private atCanvas(template: number, permutation: number, shader: WgslShader): WgslShader {
+		if (
+			this.pixelShare === 1 ||
+			(permutation & PERMUTATION_CASTER) !== 0 ||
+			template === TEMPLATE_SHADOW_CUTOUT ||
+			template === TEMPLATE_SHADOW_CUTOUT_MAP ||
+			!this.drawsObjects(template)
+		)
+			return shader;
+		let made = this.canvasShaders.get(shader);
+		if (!made) {
+			made = { ...shader, source: atFullSize(shader.source, this.pixelShare) };
+			this.canvasShaders.set(shader, made);
+		}
+		return made;
 	}
 
 	/** The ids of the overrides that `shader`'s entry point `entry` reads in the text that compiles. */
@@ -2604,7 +2693,8 @@ export class Pipelines {
 				listedWord(build),
 				`render template ${template}: ${missingVariant(build)}`,
 			);
-		const shader = this.sunJoin?.wgsl(picked, clouds) ?? picked;
+		const joined = this.sunJoin?.wgsl(picked, clouds) ?? picked;
+		const shader = this.atCanvas(template, permutation, joined);
 		// The depth prepass draws into the bounce light's surface term, an `r8unorm` target: the
 		// template's own mask build writes the surface's diffuse share there. A masked custom pair
 		// keeps its coverage build, whose fragment cuts the shape's holes and writes the material

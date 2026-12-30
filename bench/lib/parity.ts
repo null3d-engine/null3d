@@ -949,9 +949,20 @@ export function pagePath(scene: RunScene, kind: BenchPageKind, switches = ''): s
 export const REFERENCE_PRESET_SWITCH = 'preset=high';
 
 /**
- * The dev-server path of the page that draws one scene's hold frame, at the references' preset, with
- * more switches. A three.js twin that copies the preset's settings reads the same switch.
+ * The anti-aliasing switch of every page whose frame is compared with an image from elsewhere, or
+ * with another build's or engine's times. The stored references have multisampled edges, and
+ * three.js draws four samples, while High draws FXAA (D-556). The image page
+ * (tests/pages/image.ts) draws its sketches with the same mode unless its own switches ask for
+ * another. The tests of the presets' own mode ask for `antialias=preset` there.
  */
+export const REFERENCE_ANTIALIAS_SWITCH = 'aa=msaa';
+
+/**
+ * Whether page switches name an anti-aliasing mode, as the engine's `aa` or as the page's own
+ * `antialias`, which `aa` would win over.
+ */
+export const namesAntialias = (switches: string): boolean => /(^|&)(aa|antialias)=/.test(switches);
+
 /**
  * The switch that holds every animated character at every frame. S5 gives a far character a longer
  * update interval by default, which steps its pose and does less work than the three.js twin, which
@@ -965,13 +976,26 @@ export const HOLD_EVERY_FRAME_SWITCH = 'anim=every';
  */
 const SCENE_HOLD_SWITCHES: Partial<Record<BenchScene, string>> = { s5: HOLD_EVERY_FRAME_SWITCH };
 
+/**
+ * The dev-server path of the page that draws one scene's hold frame, at the references' preset and
+ * anti-aliasing mode, with more switches. A three.js twin that copies the preset's settings reads
+ * the same preset switch. A mode that `switches` names takes the place of the references' mode.
+ */
 export function holdPagePath(scene: BenchScene, kind: PageKind, switches = ''): string {
 	// Only the null3D page takes the scene's own switches; the twin ignores them.
 	const sceneSwitch = isNull3dPage(kind) ? SCENE_HOLD_SWITCHES[scene] : undefined;
 	return pagePath(
 		scene,
 		kind,
-		[sceneSwitch, 'hold', REFERENCE_PRESET_SWITCH, switches].filter(Boolean).join('&'),
+		[
+			sceneSwitch,
+			'hold',
+			REFERENCE_PRESET_SWITCH,
+			namesAntialias(switches) ? '' : REFERENCE_ANTIALIAS_SWITCH,
+			switches,
+		]
+			.filter(Boolean)
+			.join('&'),
 	);
 }
 

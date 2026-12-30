@@ -5,6 +5,7 @@ import {
 	parseCpuTime,
 	parseProcessList,
 	processTree,
+	screenSharing,
 } from './other-work';
 
 const LIST = `  408     1  16.1 377:32.99 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
@@ -56,5 +57,20 @@ describe('other work', () => {
 		const list = { atMs: 0, processes: parseProcessList(LIST) };
 		expect(otherWorkProblem(otherWork(list, { ...list, atMs: 5000 }, 900))).toBeUndefined();
 		expect(otherWorkProblem(undefined)).toBeUndefined();
+	});
+
+	test('names the screen sharing programs of every list once', () => {
+		const list = (...names: string[]) => ({
+			atMs: 0,
+			processes: names.map((name, pid) => ({ pid, ppid: 1, cpuPercent: 0, cpuSeconds: 0, name })),
+		});
+		const server =
+			'/System/Library/CoreServices/RemoteManagement/screensharingd.bundle/Contents/MacOS/screensharingd';
+		const app = '/System/Applications/Utilities/Screen Sharing.app/Contents/MacOS/Screen Sharing';
+		expect(screenSharing(list(server, '/usr/bin/bun'), list(server, app))).toEqual([
+			'Screen Sharing',
+			'screensharingd',
+		]);
+		expect(screenSharing(list('/usr/libexec/sharingd', '/usr/sbin/screencaptureui'))).toEqual([]);
 	});
 });

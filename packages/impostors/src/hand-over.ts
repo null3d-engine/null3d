@@ -2,7 +2,7 @@
 // distance, and the two dithered edges never overlap, so no pixel drops out of both. A plant's rows
 // may hand over in groups, whose switches spread a little either side of the plant's distance, so a
 // frame takes the cards of one group rather than every tree in the scene.
-import type { InstanceBatch } from '@null3d/engine';
+import type { InstanceBatch, QualitySettings, SketchViewport } from '@null3d/engine';
 
 /**
  * The share of a draw range's edge distance over which the engine dithers that edge. The dither's
@@ -45,8 +45,43 @@ export interface HandOverSize {
 	readonly pixels: number;
 	/** The view's vertical field of view, in degrees. */
 	readonly fov: number;
-	/** The view's height, in pixels, at the render scale that draws it. */
+	/**
+	 * The view's height, in the pixels that `pixels` counts: `viewRows(ctx)` for a size that looks the
+	 * same on a plain and on a dense screen, or the view's drawn pixels.
+	 */
 	readonly renderHeight: number;
+}
+
+/**
+ * What {@link viewRows} reads: a sketch's context has all of it.
+ *
+ * @category api/impostors
+ */
+export interface ViewRowsContext {
+	/** The engine, for the canvas's height and pixel ratio. */
+	readonly engine: { readonly viewport: Pick<SketchViewport, 'height' | 'pixelRatio'> };
+	/** The quality settings in effect, and the share of the canvas that the scene draws at. */
+	readonly quality: {
+		readonly renderScale: number;
+		readonly settings: Pick<QualitySettings, 'cardPixelRatio'>;
+	};
+}
+
+/**
+ * The height of the canvas in the pixels that a hand-over counts. A dense screen shows a plant at the
+ * same angle through more pixels, so a hand-over in drawn pixels keeps the mesh there to twice the
+ * distance or more. These rows count CSS pixels where the picture has more drawn pixels than that,
+ * up to the `cardPixelRatio` quality setting, as the engine counts them when it thins leaf cards.
+ * So a card takes over at one size to the eye, from a mesh of one share of its leaves. Give the rows
+ * to {@link handOverDistance}, and read them again when the canvas or the quality changes. A page
+ * that wants its hand-over in drawn pixels gives its own height.
+ *
+ * @category api/impostors
+ */
+export function viewRows({ engine, quality }: ViewRowsContext): number {
+	const density = engine.viewport.pixelRatio * quality.renderScale;
+	const most = Math.max(1, quality.settings.cardPixelRatio);
+	return (engine.viewport.height * density) / Math.min(Math.max(density, 1), most);
 }
 
 /**

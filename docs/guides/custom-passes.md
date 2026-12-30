@@ -334,6 +334,8 @@ render.setPassEvery(hall, 4);
 
 `render.setPassEnabled(pass, false)` turns a pass off, and its texture keeps its last image. Use the switch when a feature starts or stops, and the cadence to draw less often. Switching a pass on for the first time compiles the render graph. [Switching and removing passes](../api/render.md#switching-and-removing-passes) gives the full rule.
 
+A reflection pass can also rest while no camera sees the surface that shows it. Name that surface with the pass's `shownBy` option ([Reflections out of sight](../api/render.md#reflections-out-of-sight)).
+
 <details>
 <summary>Technical details: cadence, the switch and the compiled plan</summary>
 

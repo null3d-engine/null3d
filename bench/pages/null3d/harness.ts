@@ -290,8 +290,8 @@ export function runNull3dPage(
 			tier: engine.capabilities.tier,
 			mode: engine.mode,
 			drawPath: engine.capabilities.drawPath,
-			// What a comparison of anti-aliasing modes needs to show which mode drew.
-			antialias: options.antialias,
+			// What a comparison of anti-aliasing modes needs to show which mode the page asked for.
+			antialias: options.antialias ?? 'msaa',
 			hdr: engine.capabilities.hdr,
 			deviceReport: engine.report,
 			n,

@@ -1244,7 +1244,9 @@ describe('the checks plan', () => {
 		expect(images.map((item) => item.id)).toEqual(IMAGE_RUNS.map((run) => `image-${run.id}`));
 		const compat = items.find((item) => item.id === 'image-replay-textures-compat');
 		if (!compat) throw new Error('the plan lacks the texture pages');
-		expect(compat.path).toBe('/tests/pages/replay-textures.html?gpu=compat&preset=high&digest=on');
+		expect(compat.path).toBe(
+			'/tests/pages/replay-textures.html?gpu=compat&preset=high&aa=msaa&digest=on',
+		);
 		expect(judge(compat.check, { ok: false, error: 'no WebGPU adapter' }, NO_WEBGPU)).toBe('skip');
 		const failed = { ok: true, errors: ['a view is invalid'], pixels: '', width: 0, height: 0 };
 		expect(judge(compat.check, failed, NONE_MISSING)).toEqual([
@@ -1822,7 +1824,7 @@ describe('the parity plan', () => {
 		});
 		// Every page draws at the references' preset, which a phone would otherwise not choose.
 		for (const { path } of items)
-			expect(path).toMatch(/^\/bench\/pages\/.+\.html\?.+&hold&preset=high$/);
+			expect(path).toMatch(/^\/bench\/pages\/.+\.html\?.+&hold&preset=high&aa=msaa$/);
 		const pairs = items.flatMap(({ id, check }) =>
 			check.kind === 'parity' ? [`${id} ${check.pair.reference}`] : [],
 		);
@@ -1834,7 +1836,7 @@ describe('the parity plan', () => {
 			]),
 		);
 		expect(item('parity-s2-null3d-webgl2').path).toBe(
-			'/bench/pages/null3d/s2.html?gpu=webgl2&hold&preset=high',
+			'/bench/pages/null3d/s2.html?gpu=webgl2&hold&preset=high&aa=msaa',
 		);
 	});
 
@@ -1980,7 +1982,7 @@ describe('the bench plan', () => {
 		// After the timed runs, each scene's visual check on each GPU path, at the desktop's preset.
 		expect(items.at(-1)).toEqual({
 			id: 'visual-s1-webgl2',
-			path: '/tests/pages/visual.html?gpu=webgl2&scene=%2Fbench%2Fpages%2Fnull3d%2Fs1-sketch.ts%3Fn%3D100000&size=640x360&images&preset=high',
+			path: '/tests/pages/visual.html?gpu=webgl2&scene=%2Fbench%2Fpages%2Fnull3d%2Fs1-sketch.ts%3Fn%3D100000&size=640x360&images&preset=high&aa=msaa',
 			timeoutSeconds: 600,
 			check: { kind: 'visual', tier: 'webgl2', scene: 's1' },
 		});
@@ -2594,7 +2596,7 @@ describe('the depth plan', () => {
 			'image-depth-precision-reversed-webgl2',
 		]);
 		expect(items.find((item) => item.id.endsWith('reversed-gl-webgl2'))?.path).toBe(
-			'/tests/pages/depth-precision.html?gpu=webgl2&hold=0&preset=high&depth=reversed-gl&digest=on',
+			'/tests/pages/depth-precision.html?gpu=webgl2&hold=0&preset=high&aa=msaa&depth=reversed-gl&digest=on',
 		);
 		expect(items.every((item) => item.check.kind === 'image')).toBe(true);
 	});

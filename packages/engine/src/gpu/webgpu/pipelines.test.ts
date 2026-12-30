@@ -393,6 +393,49 @@ describe('the WebGPU pipeline layouts', () => {
 		expect(sources).toEqual(taken);
 	});
 
+	it('reads the maps of the scene by the canvas’s pixels under the temporal upscale, and never a light’s', () => {
+		const drawn = (share: number) => {
+			const device = {
+				...fakeDevice(),
+				createShaderModule: ({ code }: GPUShaderModuleDescriptor) => ({ code }),
+			} as unknown as GPUDevice;
+			const pipelines = new Pipelines(device, deviceShaders());
+			pipelines.pixelShare = share;
+			const template = pipelines.template(G.TEMPLATE_INSTANCED_LIT);
+			if (!template) throw new Error('no mesh template');
+			const id = 200;
+			const build = (permutation: number) => ({
+				permutation,
+				wgsl: {
+					source:
+						'@group(0) @binding(0) var t: texture_2d<f32>;\n@group(0) @binding(1) var s: sampler;\n\n@vertex\nfn vs() -> @builtin(position) vec4<f32> {\n    return vec4(0f);\n}\n\n@fragment\nfn fs(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {\n    return textureSample(t, s, uv);\n}\n',
+					pipelines: { main: { vertex: 'vs', fragment: 'fs' } },
+				},
+				glsl: null,
+			});
+			pipelines.defineTemplate(id, {
+				...template,
+				shader: { plain: build(0), caster: build(G.PERMUTATION_CASTER) },
+			});
+			const fragment = (template: number, permutation: number) => {
+				const module = renderDescriptor(pipelines, template, permutation).fragment?.module;
+				if (!module) throw new Error('no fragment module');
+				return (module as unknown as { code: string }).code;
+			};
+			return {
+				scene: fragment(id, 0),
+				caster: fragment(id, G.PERMUTATION_CASTER),
+				last: fragment(G.TEMPLATE_FINAL, 0),
+			};
+		};
+		const plain = drawn(1);
+		const upscaled = drawn(0.5);
+		expect(plain.scene).toContain('return textureSample(t, s, uv);');
+		expect(upscaled.scene).toContain('return textureSampleBias(t, s, uv, -1.0000);');
+		expect(upscaled.caster).toBe(plain.caster);
+		expect(upscaled.last).toBe(plain.last);
+	});
+
 	it('never reuse one template’s pipeline layout for another template’s build', () => {
 		const pipelines = new Pipelines(fakeDevice(), deviceShaders());
 		// The final pass makes its layout as the engine starts, before any material's build.
@@ -582,6 +625,12 @@ const WEBGPU_ONLY: readonly (readonly [number, string])[] = [
 	[G.TEMPLATE_SUBSURFACE_COMPOSITE_MS, 'WebGL2 reads one sample of the depth through a copy'],
 	[G.TEMPLATE_TAA_RESOLVE_MS, 'WebGL2 reads one sample of the depth through a copy'],
 	[G.TEMPLATE_MOTION_BLUR_SETUP_MS, 'WebGL2 reads one sample of the depth through a copy'],
+	[
+		G.TEMPLATE_SUN_REACH,
+		'WebGL2 searches the sun’s shadow map without a map of its highest casters',
+	],
+	[G.TEMPLATE_UPSCALE_CONVERT, 'only WebGPU draws the temporal upscale'],
+	[G.TEMPLATE_UPSCALE_TEMPORAL, 'only WebGPU draws the temporal upscale'],
 ];
 
 /** The template ids that a backend registers, below the id where custom materials start. */

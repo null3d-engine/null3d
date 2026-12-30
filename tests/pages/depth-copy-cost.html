@@ -7,17 +7,13 @@
 	<body>
 		<pre id="out">running</pre>
 		<script type="module">
-			// What restoring a cached shadow layer costs on this device: a copy of a 2,048-texel depth
-			// layer, whole and in rectangles, and the two passes that a whole-layer rewrite also takes.
-			// It shows each median in ms and publishes them on window.__null3dResult. It needs no engine.
+			// What restoring a cached shadow layer costs on this device: a copy of a whole 2,048-texel depth
+			// layer, and the two passes that a whole-layer rewrite also takes. WebGPU copies a depth layer
+			// whole or not at all, so there is no copy of a part to time. Every timed command buffer is
+			// checked for errors, since a refused one runs nothing and would read as free. The page shows
+			// each median in ms and publishes them on window.__null3dResult. It needs no engine.
 			const SIDE = 2048;
 			const SAMPLES = 32;
-			const RECTS = [
-				{ name: 'whole layer', side: SIDE },
-				{ name: 'half across', side: SIDE / 2 },
-				{ name: 'quarter across', side: SIDE / 4 },
-				{ name: 'eighth across', side: SIDE / 8 },
-			];
 			const out = document.querySelector('#out');
 			const say = (text) => {
 				out.textContent = text;
@@ -95,7 +91,10 @@
 					[source, destination] = make(format);
 				}
 
-				/** Times `draw` `SAMPLES` times in one command buffer, and gives each run's ms. */
+				/**
+				 * Times `run` `SAMPLES` times in one command buffer, and gives each run's ms. It throws when
+				 * the device refuses the commands.
+				 */
 				async function time(name, run) {
 					const queries = device.createQuerySet({ type: 'timestamp', count: SAMPLES * 2 });
 					const resolved = device.createBuffer({
@@ -106,6 +105,7 @@
 						size: SAMPLES * 16,
 						usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
 					});
+					device.pushErrorScope('validation');
 					const encoder = device.createCommandEncoder();
 					// Each run sits between two mark passes, whose timestamps bracket it. The run
 					// and the end mark's dispatch are both inside the interval.
@@ -125,6 +125,8 @@
 					encoder.resolveQuerySet(queries, 0, SAMPLES * 2, resolved, 0);
 					encoder.copyBufferToBuffer(resolved, 0, readback, 0, SAMPLES * 16);
 					device.queue.submit([encoder.finish()]);
+					const refused = await device.popErrorScope();
+					if (refused) throw new Error(`${name}: the device refused it. ${refused.message}`);
 					await readback.mapAsync(GPUMapMode.READ);
 					const stamps = new BigUint64Array(readback.getMappedRange());
 					const times = [];
@@ -140,20 +142,18 @@
 				}
 
 				const figures = { copies: {}, passes: {} };
-				for (const rect of RECTS) {
-					const times = await time(`copy, ${rect.name}`, (encoder) =>
-						encoder.copyTextureToTexture({ texture: source }, { texture: destination }, {
-							width: rect.side,
-							height: rect.side,
-							depthOrArrayLayers: 1,
-						}),
-					);
-					figures.copies[rect.name] = {
-						median: median(times),
-						p5: percentile(times, 0.05),
-						p95: percentile(times, 0.95),
-					};
-				}
+				const copies = await time('copy, whole layer', (encoder) =>
+					encoder.copyTextureToTexture({ texture: source }, { texture: destination }, [
+						SIDE,
+						SIDE,
+						1,
+					]),
+				);
+				figures.copies['whole layer'] = {
+					median: median(copies),
+					p5: percentile(copies, 0.05),
+					p95: percentile(copies, 0.95),
+				};
 				for (const [name, loadOp] of [
 					['clear and store', 'clear'],
 					['load and store', 'load'],

@@ -106,16 +106,16 @@ WebGPU and WebGL2 both run Low, Medium, High and Ultra. Most settings draw the s
 | Setting | On WebGL2 |
 | --- | --- |
 | Bounce light and subsurface blur (`bounceRays`, `subsurfaceSamples`) | They need HDR color. They draw on HDR color with MSAA where the device draws multisampled 16-bit float targets. Where it draws them only at one sample, the engine moves to HDR color with FXAA in place of MSAA, as bloom does. |
-| Anti-aliasing (`antialias`) | On a device that draws 16-bit float targets only at one sample, the frames draw FXAA once that move is made, and `engine.quality.antialias` reports it. The setting keeps the preset's MSAA. Otherwise the preset's mode. |
+| Anti-aliasing (`antialias`) | On a device that draws 16-bit float targets only at one sample, the frames draw FXAA once that move is made, and `engine.quality.antialias` reports it. The setting keeps the MSAA of Ultra or of the page. Otherwise the preset's mode. |
 | Automatic exposure's meter (`exposureMeter`) | The 16 x 16 cells, since WebGL2 has no compute shaders. |
 | GPU occlusion culling (`gpuOcclusion`) | Off, since it needs compute shaders. Every object then draws, and the picture is the same. |
 | Shadow map and hero tile size (`shadowMapSize`, `heroTileSize`) | A device whose textures stop below a size draws the largest power of two that it holds. WebGL2 devices hold at least 2,048. |
 
 Ambient occlusion, contact shadows and every effect that needs HDR color need float render targets on WebGL2. A device without them draws none of these at any preset, so the preset does not change that.
 
-The move to FXAA happens only when the light will really draw. The bounce light draws while the scene sets no light probe grid, which replaces it. The subsurface blur draws while a material has a scatter radius. A scene with a probe grid and no such material keeps MSAA at High and Ultra. The move happens once, during the first frames or later in play when a scattering material arrives, and the engine keeps HDR color for its life. It holds even when the page's `antialias` option asks for MSAA.
+The move to FXAA happens only when the light will really draw. The bounce light draws while the scene sets no light probe grid, which replaces it. The subsurface blur draws while a material has a scatter radius. A scene with a probe grid and no such material keeps MSAA. The move happens once, during the first frames or later in play when a scattering material arrives, and the engine keeps HDR color for its life. It holds even when the page's `antialias` option asks for MSAA.
 
-At Low and Medium nothing moves for this light. WebGL2's Medium gives the bounce light a few rays, which draw only where the device's color is HDR already. A page or a sketch that gives `bounceRays` or `subsurfaceSamples` itself moves the engine at any preset, once the light will draw. That holds in compatibility mode too, which keeps MSAA on 8-bit color: its presets stop at Medium, so this light draws there only where the page or the sketch asks for it.
+At Low and Medium nothing moves for this light. WebGL2's Medium gives the bounce light a few rays, which draw only where the device's color is HDR already. A page or a sketch that gives `bounceRays` or `subsurfaceSamples` itself moves the engine at any preset, once the light will draw. That holds in compatibility mode too, which keeps 8-bit color where the page asks for MSAA. Its presets stop at Medium, so this light draws there only where the page or the sketch asks for it.
 
 ## Starts that crashed the tab
 
@@ -181,20 +181,20 @@ The calibration is in [calibration.ts](https://github.com/null3d-engine/null3d/b
 
 ### The target frame rate
 
-The calibration and the [frame-budget governor](#the-frame-budget-governor) defend one target frame rate. By default it is the display's refresh rate, at most 60 frames per second. The engine still draws at the display's full rate when the GPU allows it. So a 120 Hz display can show 120 frames per second, and the engine lowers the quality only when frames fall below 60.
+The calibration and the [frame-budget governor](#the-frame-budget-governor) defend one target frame rate. The target is a minimum and not a limit: the engine always draws as fast as the display refreshes and the GPU allows. By default the minimum is 60 frames per second, or the display's refresh rate where that is lower. So a 120 Hz display can show 120 frames per second, and the engine lowers the quality only when frames fall below 60.
 
 On desktops the governor is off by default, so only the calibration defends the target there.
 
 A preset that holds 60 plays smoothly on a faster display. A higher target would push 120 Hz tablets and laptops to lighter presets.
 
-A game on a fast display can defend the display's full rate instead. The `targetFps` option of `createEngine` sets the target:
+A game on a fast display can defend the display's full rate instead. The `targetFps` option of `createEngine` sets the minimum:
 
 ```ts
 // 120 on a 120 Hz display, 144 on a 144 Hz one, and 60 on a 60 Hz one.
 const engine = await createEngine({ canvas, sketch, targetFps: 'display' });
 ```
 
-A whole number, such as `targetFps: 90`, caps the target at that rate. The target never goes above the display's rate. A higher target costs quality: the calibration picks a lighter preset where the GPU cannot hold it, and the governor, where it runs, lowers the render scale sooner. The `?target-fps=display` or `?target-fps=90` switch sets the target from the page's address, and wins over the option.
+A whole number, such as `targetFps: 90`, sets the minimum to that rate, or to the display's rate where that is lower. A scene with `targetFps: 30` still draws at 60 or 120 where the device can: the 30 only lets the engine keep a heavier preset on a device that reaches no more. A higher minimum costs quality: the calibration picks a lighter preset where the GPU cannot hold it, and the governor, where it runs, lowers the render scale sooner. The `?target-fps=display` or `?target-fps=90` switch sets the target from the page's address, and wins over the option.
 
 Until the engine has measured the display's rate, the target is 60, or the option's rate when that is lower. The [stats overlay](../api/stats.md#stats-overlay-and-frame-figures) shows the display's rate beside the target.
 
@@ -319,38 +319,97 @@ A cap below the preset's own also [stops the render scale](#a-floor-in-css-pixel
 
 ### Shadow memory
 
-The shadow settings set the GPU memory that shadows take. The shadow map stores 2 bytes per texel. The atlas stores 4: the tiles of spot and point lights, and the sun's hero tile. The table gives the memory with every tile in use.
+The shadow settings set the GPU memory that shadows take. The shadow map stores 2 bytes per texel. The atlas stores 4: the tiles of spot and point lights, and the sun's hero tile. The table gives the memory with every tile in use, and the preset's [limit](#fixed-limits) on both together.
 
-| Preset | Shadow map | Shadow atlas | Both | Atlas with a hero |
+| Preset | Shadow map | Shadow atlas | Both | Limit |
 | --- | --- | --- | --- | --- |
-| Low | 4 MiB | 4 MiB | 8 MiB | 20 MiB |
-| Medium | 24 MiB | 8 MiB | 32 MiB | 144 MiB |
-| High | 24 MiB | 64 MiB | 88 MiB | 272 MiB |
-| Ultra | 128 MiB | 96 MiB | 224 MiB | 1,536 MiB, refused |
+| Low | 4 MiB | 4 MiB | 8 MiB | 16 MiB |
+| Medium | 24 MiB | 8 MiB | 32 MiB | 72 MiB |
+| High | 24 MiB | 64 MiB | 88 MiB | 256 MiB |
+| Ultra | 128 MiB | 96 MiB | 224 MiB | None |
 
 The shadow map takes its memory once the directional light casts shadows. The atlas takes its own once a spot or point light casts. While the sun names a [hero shadow](shadows.md#a-hero-shadow), the atlas has one more layer.
 
-Every layer then takes the size of the preset's `heroTileSize`: 1,024 texels on Low, 2,048 on Medium and High, and 4,096 on Ultra. An atlas above 1 GiB fails with [E1501](../errors/E1501.md). So on Ultra, a hero leaves room for 15 light tiles at most. [Shadows](shadows.md#what-shadows-cost) gives the cost of each.
+Every layer then takes the size of the preset's `heroTileSize`: 1,024 texels on Low, 2,048 on Medium and High, and 4,096 on Ultra. So a hero with several lamps passes the preset's limit, and the engine halves the side of every tile, the hero's included. A spot light takes one tile and a point light six.
+
+| Preset | The hero keeps its size with | Hero tile with every light tile in use |
+| --- | --- | --- |
+| Low | 2 light tiles | 512 texels |
+| Medium | 2 light tiles | 1,024 texels |
+| High | 13 light tiles | 1,024 texels |
+
+On Ultra, an atlas above 1 GiB fails with [E1501](../errors/E1501.md), so a hero leaves room for 15 light tiles at most. [Shadows](shadows.md#what-shadows-cost) gives the cost of each.
 
 ### Texture filtering and uploads
 
 The anisotropic filtering cap limits the `anisotropy` option of every texture, so surfaces seen at a slant cost fewer texture reads on the lighter presets. The upload budget sets the texel bytes that one frame sends to the GPU. [Hard limits on each device](#hard-limits-on-each-device) gives its values and the option that changes it. `quality.set({ maxAnisotropy })` changes the cap during play.
 
+### Fixed limits
+
+Low, Medium and High each hold four fixed limits, the same in every scene: the GPU memory of textures, of meshes and of shadow maps, and the pixels of the canvas. A page and a sketch can ask for less. Ultra has no such limit on desktops, so a scene that needs more names Ultra. A page can also [raise a limit on purpose](#raising-a-fixed-limit). [Hard limits on each device](#hard-limits-on-each-device) gives the numbers. The limits count for each engine, so two engines on one page each get the whole limit.
+
+A scene that passes a limit draws at a lower quality, and nothing disappears:
+
+| Limit | Setting | What happens past it |
+| --- | --- | --- |
+| Texture memory | `textureMemoryMiB` | Textures from files lose their largest mip levels, as [Texture memory](#texture-memory) explains |
+| Geometry memory | `geometryMemoryMiB` | Models with levels of detail draw from a coarser level. The mesh that frees the most memory goes first, and a mesh loses at most 3 levels |
+| Shadow map memory | `shadowMemoryMiB` | The [kept maps of still casters](shadows.md#kept-maps-of-still-casters) go first, and shadows look the same without them. Then the shadow map, or the atlas of spot and point lights, draws at half its side or less |
+| Canvas pixels | `maxPixels` | The canvas keeps its shape and size on the page, and draws at a lower pixel ratio |
+
+A finest level that the geometry limit dropped comes back once room returns. The engine keeps the mesh's whole data in its own memory meanwhile. So the limit frees GPU memory, and not WebAssembly memory. A finer level that a model [downloads later](../api/assets.md) waits for room first.
+
+Some content cannot shrink. It is a mesh without levels of detail, with morph targets, with a cluster tree or with vertices that the sketch rewrites, and a texture that the sketch made from an image or from data. It goes over the limit and still draws.
+
+A scene can also pass the geometry limit for a short time. A mesh drops no level before all its [levels of detail](lod.md) have arrived, and until then it takes the memory of its finest level and of those that arrived. When many models change at once, the drops spread over several frames. The browser can keep a buffer that the engine replaced until the GPU has finished with it, and no figure counts that.
+
+A development build warns once at the first cut of each limit, with what the scene asks for and what it draws with. It warns only while the scene asks for more than the limit. For textures and meshes, the warning waits until no more levels drop, for 600 frames at most. It also warns once of content that cannot shrink and stays over a limit, and names the largest meshes or textures.
+
+The option of `createEngine` with a setting's name lowers that limit from the start, and `quality.set` lowers it during play. A value above the preset's own counts as the preset's own, and a development build warns. The page's value stays, so a heavier preset gives the page as much of it as that preset allows. `quality.setPreset` drops the values that `quality.set` gave. `quality.settings` takes no write, so a sketch cannot raise a limit there.
+
+[`engine.measure`](../api/stats.md#limits) reports what the scene takes of each limit, and the stats overlay's Memory tab shows the same figures.
+
+### Raising a fixed limit
+
+The `raiseLimits` option of `createEngine` raises the fixed limits that it names. No other option raises one, and neither does `quality.set`:
+
+```ts
+const engine = await createEngine({
+  canvas,
+  sketch: new URL('./sketch.ts', import.meta.url),
+  raiseLimits: { textureMemoryMiB: 1536, geometryMemoryMiB: 768 },
+});
+```
+
+A raise helps a scene that must keep High's look, and needs more memory or pixels than High gives. First try the cheaper ways: compressed textures, smaller maps, levels of detail and shared meshes. Ultra also has no limits on desktops, and it draws with heavier settings.
+
+A raise costs more than memory. The limits are part of what a preset promises, so with a raised limit the preset no longer promises its speed. On a device with too little GPU memory, frames can slow down, or the browser can take the GPU away. So measure before you raise. [`engine.measure`](../api/stats.md#limits) gives what the scene asks for beside each limit, and the raised number needs to be no larger than that. Then measure the frame rate again on the weakest device that the page serves.
+
+- **Every preset.** Each number holds on every preset whose own limit is lower, and a preset with a larger limit keeps its own. With `geometryMemoryMiB: 400`, Low and Medium hold 400 MiB, High keeps its 512, and Ultra has no limit. So a change of the preset, by the player or by the calibration, never takes the raise away.
+- **Lower values.** The option with the setting's name and `quality.set` still lower a limit, on every preset. A larger value counts as the raised limit.
+- **During play.** `engine.raiseLimits({ textureMemoryMiB: 1536 })` replaces all the limits that the page raised before, and `engine.raiseLimits()` takes every raise back. To raise a limit on strong devices alone, read `engine.mode.preset` first.
+- **The page alone.** A sketch has no call that raises a limit. It can send the page a message, and the page's own code then decides.
+- **Phones and tablets.** Their textures still take at most 1,008 MiB. The other three limits rise there as on a desktop. A phone or a tablet closes a tab that takes too much memory, with no warning, so raise these only after a test on such a device.
+
+A development build warns once for each page, and names the raised limits. A production build says nothing.
+
 ### Texture memory
 
 The texture memory budget caps the GPU memory of the scene's textures. A phone or a tablet closes a tab that uses too much memory, with no warning, so the budget keeps textures well below that point. Each preset's budget stays under half the lowest point that the engine's tab memory test measured on the devices that the preset serves. The budget is in [budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs).
 
-Phones and tablets take at most 1,008 MiB on any preset, and the page can replace that cap and the preset's budget. [Hard limits on each device](#hard-limits-on-each-device) gives the numbers and the option.
+Phones and tablets take at most 1,008 MiB on any preset, Ultra included, and `raiseLimits` does not raise that cap. [Hard limits on each device](#hard-limits-on-each-device) gives the numbers.
 
 ```mermaid
 flowchart LR
-    over["Textures pass the budget by 5%"] --> pack["Free layers of texture arrays go first"]
-    pack --> drop["Drop the largest mip level of the next texture in order"]
-    drop -- "still over the budget, less 5%" --> drop
+    over["Textures pass the budget"] --> pack["Free layers of texture arrays go first"]
+    pack -- "still over the budget" --> drop["Drop the largest mip level of the next texture in order"]
+    drop -- "still over the budget" --> drop
     room["Textures 5% under the budget"] --> back["Load a dropped level again from its file"]
 ```
 
-When the textures pass the budget, the engine drops the largest mip level of one texture at a time. It stops once they fit 5% under the budget. The texture keeps its size, and the GPU samples its next level where it needed the largest. It drops levels from textures in this order:
+When the textures pass the budget, the engine first frees the layers of texture arrays that hold no texture. If they still pass it, the engine drops the largest mip level of one texture at a time, and stops as soon as they fit. So textures that fit in the budget keep every level.
+
+A texture that drops a level keeps its size, and the GPU samples its next level where it needed the largest. The engine drops levels from textures in this order:
 
 1. A texture that holds more detail than any object on screen needs. The engine estimates the need from each object's size on screen.
 2. The texture that the camera has not seen for the longest time.
@@ -360,27 +419,33 @@ A texture loses at most 3 levels, so a texture of 1024 x 1024 texels keeps at le
 
 So do environment maps, the built-in room's among them.
 
-When room returns, 5% under the budget, the engine loads the dropped levels again from the texture's file. The browser's cache usually holds the file. The texture draws with the levels it has until the new ones are on the GPU. The band of 5% on either side keeps the engine from dropping and loading the same levels in turn.
+The target of a render pass keeps the size that you give it, and no texture drops a level for one. The stats overlay's `GPU textures` line counts it. A development build warns once when the textures and these targets together pass the limit.
+
+When room returns, 5% under the budget, the engine loads the dropped levels again from the texture's file. The browser's cache usually holds the file. The texture draws with the levels it has until the new ones are on the GPU. The band of 5% keeps the engine from dropping and loading the same levels in turn. So a level that went for content which left since can stay away while the textures take 95 to 100% of the budget.
 
 The sketch reads the memory and the dropped levels in `quality.textureMemory`: [Quality API](../api/quality.md#texture-memory).
 
 ### Anti-aliasing
 
-Low smooths edges with FXAA, and the other presets with MSAA. MSAA draws 4 samples per pixel. FXAA draws one sample and smooths edges in the final pass, but it breaks lines thinner than a pixel.
+Low, Medium and High smooth edges with FXAA, on every kind of device, and Ultra smooths them with MSAA. FXAA draws one sample per pixel and smooths edges in the final pass. MSAA draws 4 samples per pixel. It keeps thin lines and the soft edges of cut-out leaves, and it costs more GPU time and memory.
 
-A phone or tablet with full WebGPU and transient attachments draws with MSAA on Low too. The engine lets such a device keep the samples in its GPU's tile memory. On three phones, MSAA at Low cost between 0.3 ms less and 1.8 ms more GPU time per frame than FXAA:
+MSAA multiplies the cost of a scene's light, and does not add a fixed time. In a light scene, it costs almost nothing. In a scene with costly light, such as soft shadows over dense ground, it can add more than half to the opaque pass. So the presets that the engine picks draw with FXAA, and only a page or a player that asks for Ultra pays for MSAA.
 
-| Phone, Chrome 152 | S4, the town, at a pixel ratio of 1: FXAA, MSAA | S4 at Low's cap of 1.5: FXAA, MSAA | S1, 1,280 x 720 pixels full of small boxes: FXAA, MSAA |
-| --- | --- | --- | --- |
-| Galaxy S25 (Adreno 830) | 9.8 ms, 9.5 ms | 15.1 ms, 15.6 ms | 20.8 ms, 22.2 ms |
-| Pixel 9 (Mali-G715) | 5.7 ms, 5.8 ms | 8.5 ms, 8.6 ms | 13.9 ms, 15.7 ms |
-| Pixel 10 (PowerVR D-Series) | 9.6 ms, 9.6 ms | 16.0 ms, 16.5 ms | 27.0 ms, 27.7 ms |
+FXAA cannot restore what its one sample missed. Lines thinner than a pixel break into dots, and the dots crawl while the camera moves. Far leaves look thinner and noisier. Pass `antialias: 'msaa'` to `createEngine` when such parts carry the picture:
 
-Such a device draws Low with FXAA once a frame copies its scene in the middle. That happens while an object that lets light through draws, a blended object whose material reads the scene's depth draws, a decal draws, or particles fade near the surfaces behind them. A material that no object takes changes nothing. The frame then draws the camera's scene in two render passes, and MSAA's samples leave tile memory between them. The engine reads the split from the frame's compiled render graph, which stores the multisampled scene color between the two passes. On a Pixel 9 in Chrome, Creek at Low, whose water and clouds make the copy, took 75 to 79 ms of GPU time per frame with MSAA and 58 to 59 ms with FXAA. The switch holds for the rest of the run, and the presets from Medium up keep MSAA. `engine.quality.antialias` says which mode the frames draw with, and the `antialias` option keeps the mode that the page gives.
+- wires, ropes, fences and railings
+- thin twigs and grass blades seen from far away
+- text that stands in the scene
 
-A phone on WebGL2 or in compatibility mode keeps FXAA on Low. Pass `antialias: 'msaa'` there when the scene has thin lines, and measure the frame rate on the phone. MSAA's samples can take memory on those paths. Pass `antialias: 'fxaa'` when a scene full of edges needs the last milliseconds on a phone.
+A dense screen shows the breaks less, because a line covers more device pixels there.
 
-[GPU tiers and backends](backends.md#color-and-anti-aliasing-on-each-tier) compares the modes, and gives the `antialias` option and the cases that move the mode.
+`?aa=msaa` and `?aa=fxaa` compare the two modes on one page. Compare them while the camera moves, and read the GPU time of both. A change that makes the light cheaper makes MSAA cheaper too.
+
+On phones, MSAA costs next to nothing in scenes with cheap light, and more in a scene that is all edges. It costs far more once a frame copies its scene in the middle, because its samples then leave the GPU's tile memory. Water and glass that let light through, decals, soft particles and materials that read the scene's depth make that copy.
+
+The textures of [scene passes and reflections](../api/render.md#scene-passes), such as a minimap or a flat mirror, get no FXAA. They keep stepped edges on Low, Medium and High. MSAA smooths them, as it smooths the canvas. The line around [outlined objects](../api/post.md#outlines) shows steps on those presets too, because the engine draws it after FXAA.
+
+`engine.quality.antialias` says which mode the frames draw with. [GPU tiers and backends](backends.md#color-and-anti-aliasing-on-each-tier) gives the cases that move the mode.
 
 ### Moment transparency
 
@@ -454,19 +519,23 @@ It runs beside the depth prepass, which ambient occlusion and screen-space bounc
 
 ## Hard limits on each device
 
-The engine sets these limits. The texture budget, the upload budget and the memory maximum can change; the material table cannot. Read them before you plan a scene's memory and its start.
+The engine sets these limits. A page can lower the first four, or raise them [on purpose](#raising-a-fixed-limit). It can also change the upload budget and the memory maximum. The material table cannot change. Read them before you plan a scene's memory and its start.
 
 | Limit | Low | Medium | High | Ultra |
 | --- | --- | --- | --- | --- |
-| Texture memory | 256 MiB | 512 MiB | 1,024 MiB | 2,048 MiB |
+| Texture memory | 256 MiB | 512 MiB | 1,024 MiB | None |
+| Geometry memory | 128 MiB | 256 MiB | 512 MiB | None |
+| Shadow map memory | 16 MiB | 72 MiB | 256 MiB | None |
+| Canvas pixels | 2560 x 1440 | 3840 x 2160 | 6016 x 3384 | None |
 | Texel bytes that one frame uploads | 2 MiB | 4 MiB | 8 MiB | 16 MiB |
 | Engine memory maximum | 1,024 MiB | 1,024 MiB | 1,024 MiB | 1,024 MiB |
 | Places in the material table | 1,024 | 1,024 | 1,024 | 1,024 |
 
 Phones start at Low, tablets at Medium and desktops at High. A tablet can name High, and a page can name a preset, though compatibility mode caps it at Medium.
 
-- **Texture memory.** The budget caps the GPU memory of the scene's textures. On a phone or a tablet it is at most 1,008 MiB on any preset. That is half the 2,016 MiB at which an iPad Pro's tab closed.
-- **Changing the texture budget.** The `textureMemoryMiB` option of `createEngine` replaces the preset's budget and the cap, and `quality.set({ textureMemoryMiB })` changes it during play. A page that sets a larger value on a phone removes the ceiling that keeps the tab open. Raise it only for a scene that needs it, and measure the page on the phone.
+- **The first four.** They are [fixed limits](#fixed-limits): a scene that passes one draws at a lower quality.
+- **Texture memory on phones and tablets.** It is at most 1,008 MiB on any preset, Ultra included. That is half the 2,016 MiB at which an iPad Pro's tab closed.
+- **Canvas pixels.** The limit counts the pixels of the canvas, whatever its shape. High's holds a 6K display, so High draws at the full resolution of every display up to that size.
 - **Upload bytes a frame.** A frame sends at most this many texel bytes to the GPU, so loading many textures does not make one frame slow. A larger texture goes up over several frames. `quality.set({ uploadBytesPerFrame })` changes the budget during play. After the setup and until the scene first settles, a slow frame may send more: as much as frames at 60 a second would have sent in its time, up to 16 MiB. No more than 32 MiB waits for the GPU then, so a GPU that answers late holds the uploads back. A budget that the sketch sets itself holds for every frame.
 - **Engine memory maximum.** The engine's WebAssembly memory is 1,024 MiB on every preset, and 1,024 MiB is the supported maximum. The `memory` option of `createEngine` takes up to 4,096 MiB, a measurement on each device. A scene that needs more memory than it has stops with [E1109](../errors/E1109.md).
 - **Recovery copies.** On a phone or a tablet the engine keeps a copy of each image and data texture after upload. The texture then draws with its map again after the browser takes the GPU away. The copy costs about the texture's size in engine memory again, and it does not count toward the texture memory budget.
@@ -497,7 +566,7 @@ While the governor runs, the engine moves the scale between the `minRenderScale`
 - It watches how often frames reach the screen and how often the GPU finishes one. It also watches how long the GPU takes to finish each frame.
 - A second of frames is over budget when its frame rate, on average, is under 95% of the target rate. At a target of 60, that is under 57 frames per second. After a second over budget, the scale drops by 0.05. The engine then waits a second, so it judges frames at the new scale.
 - After 5 seconds at the target rate on average, with the GPU done with each frame within about one frame, the scale rises by 0.05. The average covers the whole 5 seconds.
-- The target is the [target frame rate](#the-target-frame-rate): the display's refresh rate, at most 60 frames per second unless the page asks for more. The `?fps=` switch caps it at the rate that it holds.
+- The target is the [target frame rate](#the-target-frame-rate): 60 frames per second, or the display's refresh rate where that is lower, unless the page sets another. The `?fps=` switch caps it at the rate that it holds.
 - It takes no step in the first 2 seconds of play, or while textures wait to upload or shaders build. It starts to judge the frames again after a pause.
 
 <details>
@@ -589,7 +658,7 @@ One view at one device pixel per CSS pixel: a third of the render scale with FXA
 Two settings prevent it:
 
 - **`minPixelRatio: 1`** keeps enough pixels for a line that is one CSS pixel wide. Without it, no anti-aliasing brings the line back.
-- **`antialias: 'msaa'`** takes 4 samples for each pixel, so a line thinner than a pixel still covers some of them. FXAA has one sample. It smooths an edge that the picture holds, and it cannot find a line that the sample missed. Phones with full WebGPU and transient attachments use MSAA [at every preset](#anti-aliasing).
+- **`antialias: 'msaa'`** takes 4 samples for each pixel, so a line thinner than a pixel still covers some of them. FXAA has one sample. It smooths an edge that the picture holds, and it cannot find a line that the sample missed. Every preset below Ultra draws with FXAA, so the page must ask for MSAA ([Anti-aliasing](#anti-aliasing)).
 
 A line can also be a part of a texture, such as the boards of a far fence. Its mipmaps then blend it away smoothly at every scale. A [level of detail](lod.md) that leaves out the thinnest parts at a distance does the same for meshes.
 
@@ -653,7 +722,7 @@ Each step follows the rules of dynamic resolution. Frames must stay over budget 
 
 The governor raises the settings in the reverse order, so the render scale comes back last. The far cascades' step needs a directional light that casts shadows, and the filter's step needs any light that casts shadows. A lower render scale picks coarser levels of detail too, as the render height counts in each level's error in pixels. It never changes the preset, nor a setting that is fixed while the preset runs, such as the shadow map's size.
 
-The governor responds to heat as it does to any slow frames: after a second over budget, it lowers the next setting. The target is the [target frame rate](#the-target-frame-rate): by default the display's refresh rate, at most 60 frames per second. When the browser lowers the rate of its frames to save battery, the rate that the engine measures falls.
+The governor responds to heat as it does to any slow frames: after a second over budget, it lowers the next setting. The target is the [target frame rate](#the-target-frame-rate): by default 60 frames per second, or the display's refresh rate where that is lower. When the browser lowers the rate of its frames to save battery, the rate that the engine measures falls.
 
 The target falls with it, as long as the GPU keeps up with the frames.
 

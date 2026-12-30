@@ -147,6 +147,10 @@ pub enum PassRole {
     MotionBlur = 64,
     /// A step of local exposure.
     LocalExposure = 65,
+    /// The highest casters of each part of one shadow cascade, which soft edges read.
+    SunReach = 66,
+    /// The casters that never move of one shadow cascade, into the kept map of such casters.
+    StillCascade = 67,
 }
 
 impl PassRole {
@@ -224,6 +228,8 @@ impl PassRole {
             Self::Clouds => "clouds",
             Self::MotionBlur => "motion blur",
             Self::LocalExposure => "local exposure",
+            Self::SunReach => "shadow reach",
+            Self::StillCascade => "still cascade",
         }
     }
 
@@ -255,7 +261,9 @@ impl PassRole {
             | Self::Bounce
             | Self::Clouds
             | Self::MotionBlur
-            | Self::LocalExposure => Place::Always,
+            | Self::LocalExposure
+            | Self::SunReach
+            | Self::StillCascade => Place::Always,
             _ => Place::Never,
         }
     }
@@ -328,6 +336,8 @@ impl PassRole {
         Self::Clouds,
         Self::MotionBlur,
         Self::LocalExposure,
+        Self::SunReach,
+        Self::StillCascade,
     ];
 }
 

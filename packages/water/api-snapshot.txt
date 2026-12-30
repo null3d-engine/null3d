@@ -92,6 +92,7 @@ export interface OceanOptions {
 	readonly body?: OceanBody;
 	readonly camera: Camera;
 	readonly foam?: number;
+	readonly horizon?: number;
 	readonly layers?: number;
 	readonly level?: number;
 	readonly material?: OceanMaterialOptions;
