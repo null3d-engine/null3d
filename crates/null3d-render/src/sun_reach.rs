@@ -29,16 +29,25 @@
 //! without its part draws the part in the first frame that wants it, and until then the part can be
 //! older than its cascade.
 //!
+//! The pass costs as much as the texels that it reads. A cascade's box holds the whole ball around its
+//! part of the camera's view, so most of a map lies beside the view, above it or below it. In parts of
+//! more than [`WHOLE_SIDE`] squares a side, a square therefore reads its texels only where the view
+//! holds something near its casters ([`Seen`]), and stays 0 elsewhere. What a mirror alone shows there
+//! searches every place, and finds the same edge.
+//!
 //! Only WebGPU has the pass. WebGL2's search reads every place, except in the coarse cascades that
 //! need no search on either path.
 
+use null3d_core::culling::Frustum;
 use null3d_gpu::drawlist::{
-    DrawList, NO_TARGET, Op, format, layout as bind_layout, pass_flags, resource_kind, state_flags,
-    template,
+    DrawList, NO_TARGET, Op, buffer_usage, format, layout as bind_layout, pass_flags,
+    resource_kind, state_flags, template,
 };
 use null3d_gpu::pass_role::{self, PassRole};
 
-use crate::frame::RecordError;
+use crate::bloom::bytes_of;
+use crate::camera::Mat4;
+use crate::frame::{RecordError, UploadArena};
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 use crate::shadows::{Cascade, Cascades, MAX_CASCADES, ShadowFrame, ShadowSettings};
 
@@ -58,6 +67,18 @@ pub(crate) const LAYERS: u32 = 2;
 
 const _: () = assert!(crate::light_tables::TABLE_SIZE <= PART);
 const _: () = assert!(2 * PART <= crate::cloud_shadow::MAP_SIZE);
+const _: () = assert!(std::mem::size_of::<Seen>() == 400);
+
+/// The squares along each side of a part that are few enough to read them all: those of a map of 2,048
+/// texels, whose parts take about half a millisecond each on an M3 Max.
+const WHOLE_SIDE: u32 = 64;
+/// How far a receiver stands from the square whose casters it reads, in squares: the four around the
+/// corner nearest to it lie within 1.42 of their middles, and the rest is for a camera that moves on
+/// while a cascade keeps its layer.
+const SEEN_SQUARES: f32 = 1.5;
+/// How far above and below a few of a square's casters its receivers stand, in meters: the crown of a
+/// tree over its foot. A receiver farther off searches every place.
+const SEEN_SPAN: f32 = 8.0;
 
 /// The largest gap to a caster that widens an edge, in meters: `SUN_SOFT_GAP`.
 const GAP: f32 = 100.0;
@@ -87,6 +108,8 @@ pub(crate) struct ShortSearches {
     pub(crate) receivers: u32,
     /// The cascades whose parts those receivers read.
     pub(crate) parts: u32,
+    /// The nearest cascade whose receivers read each cascade's part.
+    nearest: [usize; MAX_CASCADES],
 }
 
 impl ShortSearches {
@@ -130,10 +153,14 @@ impl ShortSearches {
             }
             short.receivers |= 1 << k;
             // A receiver whose wide search leaves the far cascade's box reads its own part.
-            short.parts |= 1 << k | 1 << holds.unwrap_or(k);
+            let mut parts = 1 << k | 1 << holds.unwrap_or(k);
             if !cannot_shorten(widest + spare, spare, used[far].texel) {
-                short.parts |= 1 << far;
+                parts |= 1 << far;
             }
+            for part in (0..used.len()).filter(|part| parts & !short.parts & (1 << part) != 0) {
+                short.nearest[part] = k;
+            }
+            short.parts |= parts;
         }
         short
     }
@@ -180,9 +207,105 @@ fn left_out(taps: u32, reach: f32, slack: f32, texel: f32, spread: impl Fn(f32) 
         .count() as u32
 }
 
+/// Where the receivers of each cascade's part stand, laid out as the shader's `Seen` structure.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Seen {
+    /// Six planes for each cascade, around the part of the camera's view whose receivers read its
+    /// part. Each takes a square's place in the part, counted in squares, a depth and 1, and gives the
+    /// meters inside it, wider by [`SEEN_SQUARES`].
+    planes: [[[f32; 4]; 6]; MAX_CASCADES],
+    /// [`SEEN_SPAN`] in each cascade's depth.
+    spans: [f32; MAX_CASCADES],
+}
+
+/// Planes that hold everything.
+const EVERYWHERE: [[f32; 4]; 6] = [[0.0, 0.0, 0.0, 1.0]; 6];
+
+impl Seen {
+    /// The planes for `cascades` with maps of `map_size` texels a side, whose parts serve receivers from
+    /// the cascades `nearest` on, behind the camera whose matrix is `view_proj`.
+    fn of(
+        cascades: &Cascades,
+        map_size: u32,
+        nearest: [usize; MAX_CASCADES],
+        view_proj: &Mat4,
+    ) -> Self {
+        let side = map_size / BLOCK;
+        let mut seen = Self {
+            planes: [EVERYWHERE; MAX_CASCADES],
+            spans: [0.0; MAX_CASCADES],
+        };
+        if side <= WHOLE_SIDE {
+            return seen;
+        }
+        let [left, right, bottom, top, ..] = *Frustum::from_view_projection(view_proj).planes();
+        for (k, cascade) in cascades.used().iter().enumerate() {
+            let [near, far] = ends_of_view(cascades, nearest[k], k);
+            let room = SEEN_SQUARES * BLOCK as f32 * cascade.texel;
+            seen.planes[k] = [left, right, bottom, top, near, far]
+                .map(|plane| in_squares(plane, room, cascade, side));
+            seen.spans[k] = SEEN_SPAN * cascade.depth_per_meter;
+        }
+        seen
+    }
+}
+
+/// The planes across the camera's view, in meters relative to the camera, between which receivers pick
+/// a cascade from `nearest` to `last`.
+fn ends_of_view(cascades: &Cascades, nearest: usize, last: usize) -> [[f32; 4]; 2] {
+    let [x, y, z] = cascades.forward;
+    let length = (x * x + y * y + z * z).sqrt().max(f32::MIN_POSITIVE);
+    let from_fitting: f32 = (0..3)
+        .map(|k| cascades.forward[k] * cascades.origin[k])
+        .sum();
+    // A receiver blends into its cascade from the band of the one before.
+    let start = nearest.checked_sub(1).map_or(0.0, |before| {
+        let before = &cascades.cascades[before];
+        // A distance from the camera reaches less far along the view, the least at its corners.
+        let along = |corner: &[f32; 3]| {
+            let seen: [f32; 3] = std::array::from_fn(|k| corner[k] + cascades.origin[k]);
+            let [a, b, c] = seen;
+            (x * a + y * b + z * c) / (length * (a * a + b * b + c * c).sqrt())
+        };
+        let least = match cascades.by_distance {
+            true => before.corners[4..].iter().map(along).fold(1.0, f32::min),
+            false => 1.0,
+        };
+        before.band * least
+    });
+    let end = cascades.cascades[last].end;
+    let plane = |sign: f32, offset: f32| [x * sign, y * sign, z * sign, offset].map(|v| v / length);
+    [
+        plane(1.0, from_fitting - start),
+        plane(-1.0, end - from_fitting),
+    ]
+}
+
+/// `plane`, of unit length over positions relative to the camera, `room` meters wider, over a place in
+/// `cascade`'s part of `side` squares a side and a depth.
+fn in_squares(plane: [f32; 4], room: f32, cascade: &Cascade, side: u32) -> [f32; 4] {
+    let m = &cascade.view_proj;
+    // The box's axes are square to each other, so a step along one moves the position along its row
+    // of the matrix alone.
+    let over_clip: [f32; 3] = std::array::from_fn(|k| {
+        let row = [m[k], m[4 + k], m[8 + k]];
+        let square: f32 = row.iter().map(|v| v * v).sum();
+        let along: f32 = row.iter().zip(&plane).map(|(a, b)| a * b).sum();
+        along / square
+    });
+    let [x, y, depth] = over_clip;
+    let at_middle = plane[3] + room - x * m[12] - y * m[13] - depth * m[14];
+    let step = 2.0 / side as f32;
+    // Clip space runs from -1 to 1 across the part, with y up.
+    [x * step, -y * step, depth, at_middle - x + y]
+}
+
 /// The ids of the pass's GPU objects.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SunReachIds {
+    /// The uniform buffer of where the receivers stand.
+    pub(crate) buffer: u32,
     /// The views of the layers that hold the parts, at this id and the next.
     pub(crate) views: u32,
     /// The bind group of the shadow map.
@@ -203,6 +326,9 @@ pub(crate) struct SunReachPass {
     viewed: Option<(u32, u32)>,
     /// The shadow map that the group binds.
     bound: Option<u32>,
+    /// True once the uniform buffer exists, and what it holds.
+    made: bool,
+    seen: Option<Seen>,
     /// The texels along each side of a part, while the pass draws.
     side: Option<u32>,
     /// The parts that the frame's searches read.
@@ -212,6 +338,9 @@ pub(crate) struct SunReachPass {
 }
 
 impl SunReachPass {
+    /// Bytes a frame may copy into its arena.
+    pub(crate) const UPLOAD_BYTES: usize = std::mem::size_of::<Seen>();
+
     pub(crate) fn new(ids: SunReachIds) -> Self {
         Self {
             ids,
@@ -219,6 +348,8 @@ impl SunReachPass {
             pipeline: None,
             viewed: None,
             bound: None,
+            made: false,
+            seen: None,
             side: None,
             parts: 0,
             old: 0,
@@ -286,13 +417,21 @@ impl SunReachPass {
             }
             self.viewed = Some(array);
         }
+        if !self.made {
+            let usage = buffer_usage::UNIFORM | buffer_usage::COPY_DST;
+            list.push(
+                Op::CreateBuffer,
+                &[ids.buffer, Self::UPLOAD_BYTES as u32, usage],
+            )?;
+            self.made = true;
+        }
         if self.bound != Some(map) {
             list.push(
                 Op::CreateBindGroup,
                 &[
                     ids.group,
                     bind_layout::SUN_REACH,
-                    2,
+                    3,
                     0,
                     resource_kind::TEXTURE,
                     map,
@@ -303,6 +442,11 @@ impl SunReachPass {
                     ids.sampler,
                     0,
                     0,
+                    2,
+                    resource_kind::BUFFER,
+                    ids.buffer,
+                    0,
+                    Self::UPLOAD_BYTES as u32,
                 ],
             )?;
             self.bound = Some(map);
@@ -312,6 +456,28 @@ impl SunReachPass {
         let kept = self.old & self.parts & !shadow.drawn;
         self.old &= !self.parts;
         self.record(list, kept)
+    }
+
+    /// Writes where the receivers of `shadow` stand, in a frame whose pass draws. The queue takes the
+    /// values before the frame's passes, so the parts that [`Self::prepare`] drew read them too.
+    pub(crate) fn upload(
+        &mut self,
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+        shadow: &ShadowFrame,
+    ) -> Result<(), RecordError> {
+        if self.side.is_none() {
+            return Ok(());
+        }
+        let nearest = shadow.short_searches().nearest;
+        let (size, view_proj) = (shadow.settings.map_size, &shadow.shading.view_proj);
+        let seen = Seen::of(&shadow.cascades, size, nearest, view_proj);
+        if self.seen != Some(seen) {
+            let (at, bytes) = arena.push(bytes_of(&seen))?;
+            list.push(Op::WriteBuffer, &[self.ids.buffer, 0, at, bytes])?;
+            self.seen = Some(seen);
+        }
+        Ok(())
     }
 
     /// Records the parts of `cascades`, a bit for each cascade that the passes before drew, that the
@@ -369,7 +535,8 @@ impl SunReachPass {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shadows::{CascadeDepth, DEFAULT_BLEND, ShadowUniform};
+    use crate::camera::{Lens, Perspective, multiply};
+    use crate::shadows::{CascadeDepth, DEFAULT_BLEND, ShadowUniform, fit_cascades};
 
     /// A light without an angular size.
     const HARD: ShadowSettings = ShadowSettings {
@@ -537,6 +704,181 @@ mod tests {
                 }
                 // The band holds the change from one cascade to the next.
                 assert!(picked[1] > 0 && picked[2] > 0, "{picked:?}");
+            }
+        }
+    }
+
+    /// The shader's `may_show`: true where a receiver may stand in the column over the square at `place`
+    /// of cascade `k`'s part, between two depths.
+    fn shows(seen: &Seen, k: usize, place: [f32; 2], top: f32, bottom: f32) -> bool {
+        let (mut enters, mut leaves) = (0f32, 1f32);
+        for [x, y, depth, offset] in seen.planes[k] {
+            let at = |z: f32| x * place[0] + y * place[1] + depth * z + offset;
+            let (above, below) = (at(top), at(bottom));
+            if above < 0.0 && below < 0.0 {
+                return false;
+            }
+            if above < 0.0 {
+                enters = enters.max(above / (above - below));
+            }
+            if below < 0.0 {
+                leaves = leaves.min(above / (above - below));
+            }
+        }
+        enters <= leaves
+    }
+
+    const FOV: f32 = 45.0;
+    const ASPECT: f32 = 1.75;
+
+    /// A camera that looks `down` degrees below the horizon and `yaw` around it, in a scene whose
+    /// shadows reach 600 m: its axes to the right, up and back, its matrix and its cascades.
+    fn flight(
+        down: f32,
+        yaw: f32,
+        light: [f32; 3],
+        map_size: u32,
+    ) -> ([[f32; 3]; 3], Mat4, Cascades, ShadowSettings) {
+        let ((s, c), (sy, cy)) = (down.to_radians().sin_cos(), yaw.to_radians().sin_cos());
+        let axes = [[cy, 0.0, -sy], [-sy * s, c, -cy * s], [sy * c, s, cy * c]];
+        let camera: [f32; 12] =
+            std::array::from_fn(|k| if k % 4 == 3 { 0.0 } else { axes[k % 4][k / 4] });
+        let lens = Lens::Perspective(Perspective {
+            fov_degrees: FOV,
+            near: 0.3,
+            far: 4000.0,
+            shift: [0.0; 2],
+        });
+        let settings = ShadowSettings {
+            cascades: 4,
+            map_size,
+            distance: 600.0,
+            angular_size: 0.0093,
+            soft_taps: 24,
+            ..HARD
+        };
+        let view = std::array::from_fn(|k| match (k / 4, k % 4) {
+            (3, 3) => 1.0,
+            (3, _) | (_, 3) => 0.0,
+            (column, row) => axes[row][column],
+        });
+        let across = 1.0 / (FOV / 2.0).to_radians().tan();
+        let mut projection = [0.0; 16];
+        (projection[0], projection[5]) = (across / ASPECT, across);
+        (projection[11], projection[14]) = (-1.0, 0.3);
+        let cascades = fit_cascades(&camera, [0.0; 3], &lens, ASPECT, light, &settings);
+        (axes, multiply(&projection, &view), cascades, settings)
+    }
+
+    /// The square of a part under a position relative to the camera, not rounded, and its depth.
+    fn square_at(cascade: &Cascade, side: u32, p: [f32; 3]) -> [f32; 3] {
+        let m = &cascade.view_proj;
+        let clip: [f32; 3] =
+            std::array::from_fn(|k| m[k] * p[0] + m[4 + k] * p[1] + m[8 + k] * p[2] + m[12 + k]);
+        let half = side as f32 / 2.0;
+        [(clip[0] + 1.0) * half, (1.0 - clip[1]) * half, clip[2]]
+    }
+
+    const LIGHTS: [[f32; 3]; 3] = [
+        [0.48, -0.64, -0.6],
+        [0.0, -1.0, 0.0],
+        [-0.936, -0.28, 0.2136],
+    ];
+
+    /// A pixel that finds a square of its four at 0 searches every place, so a square that a pixel of
+    /// the view reads must have drawn, wherever its casters stand within the span.
+    #[test]
+    fn the_squares_that_the_view_s_receivers_read_all_draw() {
+        let mut random = 1u32;
+        let mut next = || {
+            random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (random >> 8) as f32 / 16_777_216.0
+        };
+        let mut read = [0; MAX_CASCADES];
+        for light in LIGHTS {
+            for (down, yaw) in [(0.0, 0.0), (35.0, 130.0), (80.0, 250.0)] {
+                let (axes, view_proj, cascades, settings) = flight(down, yaw, light, 4096);
+                let short = ShortSearches::of(&cascades, &settings, false);
+                assert_eq!((short.parts, short.nearest), (0b0111, [0, 0, 2, 0]));
+                let seen = Seen::of(&cascades, 4096, short.nearest, &view_proj);
+                for _ in 0..4000 {
+                    let distance = 220.0 * next().powi(2);
+                    let across = (FOV / 2.0).to_radians().tan();
+                    let (x, y) = ((2.0 * next() - 1.0) * across, (2.0 * next() - 1.0) * across);
+                    let ray = [x * ASPECT, y, -1.0];
+                    let length = ray.iter().map(|v| v * v).sum::<f32>().sqrt();
+                    let p: [f32; 3] = std::array::from_fn(|k| {
+                        (0..3).map(|a| axes[a][k] * ray[a]).sum::<f32>() * distance / length
+                    });
+                    // Its cascade, and the next one in the band.
+                    let own = cascades
+                        .used()
+                        .iter()
+                        .position(|c| distance < c.end)
+                        .unwrap();
+                    let last = own + usize::from(distance > cascades.cascades[own].band);
+                    for k in (own..=last)
+                        .chain((own == 0).then_some(1))
+                        .filter(|&k| k < 3)
+                    {
+                        let cascade = &cascades.cascades[k];
+                        let [column, row, depth] = square_at(cascade, 128, p);
+                        let casters = depth + (2.0 * next() - 1.0) * seen.spans[k];
+                        let (top, bottom) = (casters + seen.spans[k], casters - seen.spans[k]);
+                        for (dx, dy) in [(-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)] {
+                            let place = [column.round() + dx, row.round() + dy];
+                            let drew = shows(&seen, k, place, top.min(1.0), bottom.max(0.0));
+                            assert!(drew, "part {k}, {distance} m, {light:?}, {down}");
+                            read[k] += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(read[..3].iter().all(|&read| read > 10_000), "{read:?}");
+    }
+
+    /// The share of the squares of each part that read their texels, over ground `height` meters below
+    /// a camera.
+    fn share(down: f32, height: f32, light: [f32; 3], map_size: u32) -> [f32; 3] {
+        let (_, view_proj, cascades, settings) = flight(down, 30.0, light, map_size);
+        let short = ShortSearches::of(&cascades, &settings, false);
+        let seen = Seen::of(&cascades, map_size, short.nearest, &view_proj);
+        let side = map_size / BLOCK;
+        std::array::from_fn(|k| {
+            let cascade = &cascades.cascades[k];
+            // The depth of the ground over a square, from three places on the ground.
+            let [a, b, c] = [[0.0, 0.0], [9.0, 0.0], [0.0, 9.0]]
+                .map(|[x, z]| square_at(cascade, side, [x, -height, z]));
+            let (ux, uy, uz) = (b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+            let (vx, vy, vz) = (c[0] - a[0], c[1] - a[1], c[2] - a[2]);
+            let turn = ux * vy - uy * vx;
+            let drawn = (0..side * side).filter(|at| {
+                let place = [(at % side) as f32 + 0.5, (at / side) as f32 + 0.5];
+                let (dx, dy) = (place[0] - a[0], place[1] - a[1]);
+                let (s, t) = ((dx * vy - dy * vx) / turn, (dy * ux - dx * uy) / turn);
+                let ground = a[2] + s * uz + t * vz;
+                // Ground past the box's far face draws no caster into it.
+                let (top, bottom) = match ground > 0.0 {
+                    true => (ground + seen.spans[k], ground - seen.spans[k]),
+                    false => (1.0, 0.0),
+                };
+                shows(&seen, k, place, top.min(1.0), bottom.max(0.0))
+            });
+            drawn.count() as f32 / (side * side) as f32
+        })
+    }
+
+    /// The pass costs as much as the texels that it reads, so most squares of a large map must stay
+    /// out. A map of 2,048 texels draws them all, which serves its mirrors too.
+    #[test]
+    fn a_large_map_draws_few_squares_and_a_smaller_one_all() {
+        for (down, height) in [(5.0, 40.0), (20.0, 90.0), (25.0, 170.0), (2.0, 1.7)] {
+            for light in LIGHTS {
+                let shares = share(down, height, light, 4096);
+                println!("{down} degrees down, {height} m up, {light:?}: {shares:?}");
+                assert!(shares.iter().all(|&share| share < 0.5), "{shares:?}");
+                assert_eq!(share(down, height, light, 2048), [1.0; 3]);
             }
         }
     }

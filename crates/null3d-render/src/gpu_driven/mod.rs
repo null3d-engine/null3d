@@ -401,8 +401,10 @@ mod ids {
         pub PHYSICAL_SKY = SUBSURFACE + 1, 1;
         /// The uniform buffers of the map of the clouds' shadows: its own, then its sky's values.
         pub CLOUD_SHADOW = PHYSICAL_SKY + 1, 2;
+        /// The uniform buffer of the map of the highest casters in the sun's shadow map.
+        pub SUN_REACH = CLOUD_SHADOW + 2, 1;
         /// The uniform buffer of the full-screen passes' blocks.
-        pub FULLSCREEN = CLOUD_SHADOW + 2, 1;
+        pub FULLSCREEN = SUN_REACH + 1, 1;
         /// The uniform buffer of screen-space reflections' steps.
         pub SSR = FULLSCREEN + 1, 1;
         /// The uniform buffer of screen-space bounce light's steps.
@@ -1570,6 +1572,7 @@ impl GpuDrivenRenderer {
                 false,
             ),
             sun_reach: SunReachPass::new(SunReachIds {
+                buffer: ids::SUN_REACH,
                 views: ids::SUN_REACH_VIEWS,
                 group: ids::SUN_REACH_GROUP,
                 sampler: ids::SHADOW_TEXEL_SAMPLER,
@@ -3718,6 +3721,7 @@ impl GpuDrivenRenderer {
         }
         if let Some(shadow) = &shadow {
             shadows::upload(list, arena, ids::SHADOWS, shadow)?;
+            self.sun_reach.upload(list, arena, shadow)?;
             for cascade in (0..cascades).filter(|&cascade| shadow.draws(cascade)) {
                 let view = ViewId::cascade(cascade);
                 let frame = shadow.view_frame(cascade);
@@ -4740,7 +4744,9 @@ impl GpuDrivenRenderer {
             + self.moving.upload_bound();
 
         let lights = self.lights.upload_room() + LightDepths::UPLOAD_BYTES;
-        let shadows = sizes::SHADOW_SETTINGS_BYTES as usize + CloudShadowPass::UPLOAD_BYTES;
+        let shadows = sizes::SHADOW_SETTINGS_BYTES as usize
+            + CloudShadowPass::UPLOAD_BYTES
+            + SunReachPass::UPLOAD_BYTES;
         let sorted = Transparent::upload_bound(&self.sorted, camera_views)
             + Transparent::upload_bound(&self.decal_layout, 1)
             + Transparent::upload_bound(&self.redraw_layout, 1);

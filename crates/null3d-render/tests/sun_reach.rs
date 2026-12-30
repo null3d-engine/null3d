@@ -205,6 +205,36 @@ fn the_cascades_that_draw_draw_their_parts_in_one_pass_after_the_last() {
     assert_eq!(reach.step(false), with_parts(&[0, 1]));
 }
 
+/// The pass reads where the camera's receivers stand from its own block, which the frame writes before
+/// it submits, and again only where it changed.
+#[test]
+fn a_frame_writes_where_the_receivers_stand_before_its_parts_draw() {
+    let mut reach = Reach::new(World::new(), 0.0093);
+    let block = |commands: &[(Op, Vec<u32>)]| {
+        let group = commands
+            .iter()
+            .find(|(op, o)| *op == Op::CreateBindGroup && o[1] == layout::SUN_REACH);
+        group.map(|(_, o)| (o[o.len() - 3], o[o.len() - 1]))
+    };
+    let first = reach.world.step(&mut reach.mock, true);
+    let (buffer, bytes) = block(&first).expect("the first frame binds the pass's block");
+    let writes = |commands: &[(Op, Vec<u32>)]| {
+        let ours = |(op, o): &&(Op, Vec<u32>)| *op == Op::WriteBuffer && o[0] == buffer;
+        commands
+            .iter()
+            .filter(ours)
+            .map(|(_, o)| o[3])
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(writes(&first), [bytes]);
+    let still = reach.world.step(&mut reach.mock, false);
+    assert_eq!(block(&still), None);
+    assert!(
+        writes(&still).is_empty(),
+        "a still camera moves no receiver"
+    );
+}
+
 #[test]
 fn the_fourth_cascade_draws_its_part_in_its_own_layer() {
     let mut reach = Reach::new(World::new(), 0.0093);

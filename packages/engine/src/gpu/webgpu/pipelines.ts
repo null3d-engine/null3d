@@ -1442,7 +1442,8 @@ export class Pipelines {
 			{ binding: 1, visibility: fragment, texture: {} },
 			{ binding: 2, visibility: fragment, sampler: {} },
 		]);
-		// The highest casters of the sun's shadow map: the cascades' depths, four texels at a read.
+		// The highest casters of the sun's shadow map: the cascades' depths, four texels at a read, and
+		// the planes around the camera's view.
 		this.defineLayout(LAYOUT_SUN_REACH, 'sun reach', [
 			{
 				binding: 0,
@@ -1450,6 +1451,7 @@ export class Pipelines {
 				texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' },
 			},
 			{ binding: 1, visibility: fragment, sampler: { type: 'non-filtering' } },
+			{ binding: 2, visibility: fragment, buffer: { type: 'uniform' } },
 		]);
 		// The physical sky's group: its values, its three tables, which it reads with a linear
 		// filter, a sampler that clamps and one that repeats across the width.

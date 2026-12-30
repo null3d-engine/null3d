@@ -941,7 +941,8 @@ pub mod layout {
     /// sampler at 2 and the draw with `textureLoad`.
     pub const CLOUD_HISTORY: u32 = 74;
     /// Group 0 of the map of the highest casters in the sun's shadow map: the cascades' layers as
-    /// unfilterable floats, then a sampler that reads their texels. Only WebGPU has it.
+    /// unfilterable floats, a sampler that reads their texels, then the uniform block of the planes
+    /// around the camera's view. Only WebGPU has it.
     pub const SUN_REACH: u32 = 75;
     /// The final pass with custom effects folded into it: [`FINAL`]'s bindings, then the effects'
     /// uniform buffer at binding 4 and the scene's depth, or a blank texture, at binding 5, as
