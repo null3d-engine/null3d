@@ -59,6 +59,16 @@ The engine keeps a copy of the mesh's whole data in its own memory, and gives th
 
 A frame drops or restores at most 64 levels, and starts no more once those took 4 MiB of copies. The pages close the gaps in a frame of their own: once a quarter of their bytes is out of use, or at the end. So the change of a thousand models spreads over many frames, and the meshes can stay past the limit for that time.
 
+A native test build on a Linux computer that other work kept busy timed one frame's pass. It is no figure for a browser. The scene held 2,000 models of 512 triangles, each with two coarser levels:
+
+| Frame | Shared buffers (WebGPU) | Small pages (WebGL2) |
+| --- | --- | --- |
+| The slowest of 38 frames that drop 2,000 levels | 4.2 ms | 1.7 ms |
+| The slowest of 34 frames that give them back | 6.6 ms | 13.3 ms |
+| A mesh arrives while no mesh can drop more | 0.24 ms | 0.28 ms |
+
+The last row was 5.8 and 9.8 ms while the pass searched every parked mesh for each chain of levels. It now looks each one up by its id. A frame that changes no mesh and no limit runs no pass.
+
 **Shadow maps.** The directional lights' map and the atlas of spot and point lights share one limit. While both pass it, the one that takes more bytes draws at half its side, down to 256 texels. The cascades and the tiles keep their number, so every light keeps its shadow, and the sun's shadows keep their reach.
 
 **Pixels.** The page sizes the drawing buffer. A canvas with more pixels than the limit keeps its shape, and draws at a lower pixel ratio. High's number holds a 6K display, so High draws every display up to that size at full resolution. It is no speed tool: it does not promise a frame rate on a 5K or a 6K display.
