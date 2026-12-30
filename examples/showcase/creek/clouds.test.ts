@@ -162,6 +162,15 @@ test("the cloud, its floor, its sheet and the dome hold the same copy of the clo
 	for (const copy of copies) expect(copy).toBe(copies[0] as string);
 });
 
+test("the sheet and the dome hold the same copy of the far sea's color", () => {
+	const copies = ['./clouds.ts', './cloud-sheet.ts'].map((file) => {
+		const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+		return /\/\/ far sea \{\n([\s\S]*?)\/\/ \} far sea/.exec(source)?.[1];
+	});
+	expect(copies[0]).toContain('fn far_sea');
+	expect(copies[1]).toBe(copies[0]);
+});
+
 test("a warm main light turns the cloud toward its hue, and the twilight's violet takes that away", () => {
 	const air = [0.1, 0.1, 0.1] as const;
 	const white = [1, 1, 1] as const;

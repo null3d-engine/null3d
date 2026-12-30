@@ -980,6 +980,7 @@ fn aerial(tone: vec3f, color: vec3f, distance: f32) -> vec3f {
 }
 // } light
 
+// far sea {
 /// The share of the rays' reach at which the marched cloud has melted into the dome, as its lost_at.
 const MELTED: f32 = 0.9;
 
@@ -993,6 +994,7 @@ fn far_sea(tone: vec3f, dir: vec3f, down: f32) -> vec3f {
     let lit = 0.0065 + 0.613 * height - 0.01 * dot(dir.xz, material.toward.xz);
     return tone * (1.21 - 7.8 * down + 0.115 * height) + material.warm * lit * (1.07 - 2.0 * down);
 }
+// } far sea
 
 /// The twilight's linear colors: overhead, and over the place of the low sun.
 const AFTERGLOW_HIGH: vec3f = vec3f(0.0057, 0.0087, 0.0217);

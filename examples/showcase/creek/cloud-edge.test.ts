@@ -304,15 +304,15 @@ test("a low sun's glow lies before the far sea too, so no dark band ends the sea
 });
 
 describe('the sheet of the lowest quality tier', () => {
-	/** The sheet's color and opacity toward a direction. */
-	const sheet = (eye: Vector) => {
+	/** The sheet's color and opacity toward a direction, in the light of a mood where one is given. */
+	const sheet = (eye: Vector, light: Partial<Mood> & { tower?: number } = {}) => {
 		const run = runWgsl(
 			cloudSheetWgsl.replace('(camera.view * vec4f(dir, 0.0)).z', '(0.0 - 1.0)'),
 			{
 				...MAPS,
 				frame: { time: 30, resolution: [1920, 1080] },
 				camera: { position: eye, projection: [0, [0, 1 / Math.tan(0.4)]] },
-				material: { ...shape(256, 30), rim: RIM_RANGE.low, rims: RIM_RANGE.span },
+				material: { ...shape(256, 30), rim: RIM_RANGE.low, rims: RIM_RANGE.span, ...light },
 			},
 			{ ...natives(256), sceneDistance: () => 0 },
 		);
@@ -333,6 +333,27 @@ describe('the sheet of the lowest quality tier', () => {
 				last = opacity;
 			}
 		}
+	});
+
+	test.each(
+		[...MOODS, MORNING].flatMap((mood) => [3, WIDE[1], 100].map((height) => ({ ...mood, height }))),
+	)('takes the color of the dome before it has melted, at $mood from $height m', (view) => {
+		const { height, tone, warm, toward, lit } = view;
+		const eye: Vector = [WIDE[0], height, WIDE[2]];
+		const light = { tone, warm, toward, lit };
+		const shade = { rest: [0, 0, 0] };
+		// No tower stands before the sea here, so the sheet's own light shows alone.
+		const look = sheet(eye, { ...light, ...shade, tower: -100 });
+		const material = { ...shape(256, 0), ...OVERCAST, ...light, ...shade };
+		const dome = runWgsl(shader('domeWgsl'), { camera: { position: eye }, material }, natives(256));
+		// The share of its light by which the dome differs, where the sheet still covers it by half,
+		// and where it has nearly gone.
+		for (const distance of [900, 1100, 1250])
+			for (let turn = 0; turn < 6; turn += 0.5) {
+				const dir = toSea(turn, eye, distance);
+				const share = luminance(domeAt(dome, dir)) / luminance(look(dir)) - 1;
+				expect(Math.abs(share)).toBeLessThan(0.05);
+			}
 	});
 
 	test('covers the sea near the cliff, and ends before the rays do', () => {

@@ -1963,6 +1963,10 @@ A low sun behind the sea shows every place where the picture changes at once. Fo
 - The far sea melts into the dome. The towers over it stay.
 - Under the horizon the dome has the far sea's own color, which is darker than the sky by a low sun.
   The sun's glow therefore lies over the far sea too and fades out a little way under the horizon.
+- Low's flat sheet of cloud has no shadows of its own, so it is brighter than the marched sea that the
+  dome's color comes from. It turns into the dome's color before it melts. Without that, a bright edge
+  stands on the horizon by day and by moonlight. The sheet holds a copy of the dome's code for that
+  color, and a test keeps the two the same.
 - The near sea stands higher than the far one, and has finer detail. Both fade out over a wide band.
   Over a narrow one, the low sun draws a dark ring round the cliff.
 

@@ -4,7 +4,10 @@
 // same light, so the sea keeps its look. It leaves out the mist's wisps and the spray round the
 // falls' feet, and the rock sinks into it by its height alone.
 
-/** The sheet's WGSL. It keeps the marched cloud's copy of the cloud's light, as the dome does. */
+/**
+ * The sheet's WGSL. It keeps the marched cloud's copy of the cloud's light, as the dome does, and the
+ * dome's copy of the far sea's color.
+ */
 export const cloudSheetWgsl = /* wgsl */ `
 struct Uniforms {
     tone: vec3f,
@@ -53,6 +56,22 @@ fn aerial(tone: vec3f, color: vec3f, distance: f32) -> vec3f {
     return mix(color, tone * 1.75, 0.8 * (1.0 - exp(-far * far)));
 }
 // } light
+
+// far sea {
+/// The share of the rays' reach at which the marched cloud has melted into the dome, as its lost_at.
+const MELTED: f32 = 0.9;
+
+/// The mean color of the far sea before the air's haze, where the marched cloud has melted into the
+/// dome. The higher the main light stands, the more of it the billows send back, and a view away from
+/// the light sees a little more of it. \`down\` is how far under the horizon that place lies, as a
+/// slope: a low camera looks along the bright tops, and a high one also into the hollows. A test
+/// marches that sea and holds these numbers to it.
+fn far_sea(tone: vec3f, dir: vec3f, down: f32) -> vec3f {
+    let height = max(material.toward.y, 0.0);
+    let lit = 0.0065 + 0.613 * height - 0.01 * dot(dir.xz, material.toward.xz);
+    return tone * (1.21 - 7.8 * down + 0.115 * height) + material.warm * lit * (1.07 - 2.0 * down);
+}
+// } far sea
 
 /// The billow map's tile, in meters, as the marched cloud's.
 const TILE: f32 = 160.0;
@@ -172,7 +191,13 @@ fn unlit(input: SurfaceInput) -> vec4f {
     let sunlit = max(dot(normal, sun), 0.0) * (0.5 + 0.5 * cleft);
     // A tower stands before the sheet.
     let whole = tower.w + cover * (1.0 - tower.w);
-    let color = mix(aerial(air, cloud_color(air, form, sunlit), t), tower.rgb, tower.w / whole);
+    // The sheet has no shadows of its own, so it stays brighter than the marched sea that the dome's
+    // color comes from. It turns into that color before it has melted, so the two meet.
+    let down_far = max(eye.y - material.top, 0.0) / (material.reach * MELTED);
+    let melting = smoothstep(0.12, 0.6, t / material.reach);
+    let near = aerial(air, cloud_color(air, form, sunlit), t);
+    let far = aerial(air, far_sea(air, dir, down_far), material.reach * MELTED);
+    let color = mix(mix(near, far, melting), tower.rgb, tower.w / whole);
     return vec4f(color, whole);
 }
 `;
