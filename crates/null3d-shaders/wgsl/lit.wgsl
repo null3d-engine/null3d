@@ -2173,7 +2173,7 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
 #endif
 #ifdef CASTER
     var clip = caster_clip(found, out.relative, normal);
-    clip.z = min(clip.z, clip.w);
+    clip.z = select(clip.z, min(clip.z, clip.w), clip.w == 1.0);
     out.clip = clip;
 #else
     out.clip = clip_of(found, out.relative);

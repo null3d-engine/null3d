@@ -475,10 +475,10 @@ that darkens itself.
     distance 0 in the sun's. Before, a card of 40 texels or more drew 128 triangles into each shadow
     map that it reached.
 
-    A lamp keeps the sheet for a card of 40 texels or more. A card beside a lamp can reach past the
-    near plane of the lamp's view, where the caster shader clamps each corner onto the plane. The
-    clamp bends the depth of that corner's whole triangle, which is half of a quad. On a test page,
-    a quad 4 m from a lamp stored its depth 1 m too far, and the sheet did not.
+    A lamp keeps the sheet for a card of 40 texels or more. The level promises its shape for the sun's
+    parallel rays alone, so a lamp's view switches by the error, as a camera's does. Both shapes lie
+    in one plane there too, and the GPU clips them at the near plane of the lamp's view. So a card
+    that reaches past that plane keeps its depth with either shape.
 
     A card that blends, and a painted picture with no depth, stay flat too. The corners stay inside
     the bounds of the flat picture, so the culling and the hand-over keep their distances. Larger

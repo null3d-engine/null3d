@@ -161,8 +161,8 @@ pub enum Switch {
     /// shadow views draw the level at every distance, once each finer level given before it has
     /// switched: its shape there is the finer levels' own, as a card's that lies square to the sun,
     /// so finer levels would only draw more triangles into the same shadow. A lamp's view keeps the
-    /// finer levels: a caster's corner that reaches past its near plane is clamped onto it, which
-    /// bends the depth of the whole triangle.
+    /// finer levels: its rays spread, and the level promises its shape for the sun's parallel rays
+    /// alone.
     ErrorFlatToSun = 4,
 }
 

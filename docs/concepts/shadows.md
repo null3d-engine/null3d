@@ -480,6 +480,8 @@ scene.createSpotLight({
 
 Casters and receivers take the same flags as in the first example.
 
+A caster very close to a spot or point light casts no shadow from it. The light's view starts at a thousandth of its `range`: 1.5 cm for a range of 15 m, and 50 cm for one of 500 m. Whatever stands nearer is cut away, so the light shines through it. This shows on a lamp housing or a shade around a light with a long range. Give such a light a shorter `range`, or place it further from the housing. A spot light's `angle` and `direction` can also keep the housing out of its cone.
+
 ### Which lights get tiles
 
 The quality preset's `shadowTiles` setting caps the tiles, and `shadowTileSize` sets the texels on each side of each tile. [Quality presets](quality-presets.md) lists their values. The atlas grows to as many tiles as the lights that cast shadows can fill, and one more while the sun names a [hero shadow](#a-hero-shadow).

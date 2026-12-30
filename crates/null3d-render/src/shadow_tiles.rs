@@ -128,7 +128,12 @@ pub const POINT_FACES: usize = 6;
 /// this part only.
 const MAX_HALF_ANGLE: f32 = 85.0 * std::f32::consts::PI / 180.0;
 
-/// The near plane of a tile's view, as a share of its light's range.
+/// The near plane of a tile's view, as a share of its light's range. A caster nearer to the light
+/// than this casts no shadow, as the GPU clips it.
+///
+/// A nearer plane would cost depth steps on WebGL2 without `EXT_clip_control`, which maps depth into
+/// -1 to 1. For a range of 500 m, steps near the far end are 1.5 cm there. With a near plane at
+/// 5 cm they would be 15 cm, more than the bias hides. The other paths would lose nothing.
 const NEAR_SHARE: f32 = 1e-3;
 
 /// The texels that the widest shadow filter, the 5 x 5 square, reads past the point it filters. A
