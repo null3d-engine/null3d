@@ -10,11 +10,12 @@
 // blended sheet beside it. ?sun lights the scene and the slab with a sun alone and no ambient
 // light, with contact shadows.
 import { defineSketch } from '@null3d/engine';
+import { applySketchSwitches } from '../lib/sketch-switches';
 
 const params = new URL(import.meta.url).searchParams;
 const AO = params.has('ao');
 const SUN = params.has('sun');
-const BOUNCE = params.has('bounce');
+const BOUNCE = params.has('bounce') && params.get('bounce') !== 'off';
 const OBJECTS = params.has('objects');
 /** The capsule's radius in meters. */
 const RADIUS = Number(params.get('radius') ?? 0.25);
@@ -30,6 +31,7 @@ export default defineSketch(({ scene, materials, geometry, quality, post }) => {
 		bounceRays: BOUNCE ? 8 : 0,
 		contactShadowSteps: SUN ? 8 : 0,
 	});
+	applySketchSwitches(import.meta.url, quality);
 	if (AO) post.set({ ao: { radius: 0.8, scale: 2 } });
 	scene.setBackground('#000000');
 	scene.setActiveCamera(
