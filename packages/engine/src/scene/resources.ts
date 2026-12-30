@@ -192,7 +192,13 @@ import { checkListsRead, noteListsRead } from './missing-lists';
 import { ShaderPreloads } from './shader-preloads';
 import { type BuildsLoader, ShaderTemplates, type TemplateKeys } from './shader-templates';
 import { Texture } from './textures';
-import type { TextureValues, UniformType, UniformValue, UniformValues } from './wgsl-uniforms';
+import type {
+	TextureValues,
+	UniformType,
+	UniformValue,
+	UniformValues,
+	WgslTextures,
+} from './wgsl-uniforms';
 import { wordLoader } from './word-builds';
 
 /**
@@ -2549,6 +2555,34 @@ export type MapChanges = {
 };
 
 /**
+ * The textures that `setMaps` of a custom material changes, by the names that the WGSL declares. A
+ * texture replaces the slot's texture, `null` takes it away, so the slot samples as white, and a
+ * texture left out stays as it is. A name that the WGSL does not declare fails the type check. WGSL
+ * whose textures TypeScript cannot see takes any name, and the engine checks the names when it runs.
+ *
+ * @category api/materials
+ */
+export type TextureChanges<Wgsl> =
+	string extends WgslTextures<Wgsl>
+		? { readonly [name: string]: Texture | null | undefined }
+		: { readonly [Name in WgslTextures<Wgsl>]?: Texture | null } & {
+				// The names of the standard material's maps, so that a custom material still fits
+				// where a page asks for a `Material`.
+				readonly [Slot in Exclude<keyof MapChanges, WgslTextures<Wgsl>>]?: never;
+			};
+
+/**
+ * A custom material, which `materials.shader` makes from `Wgsl`. Its `setMaps` changes the textures
+ * that the WGSL declares.
+ *
+ * @category api/materials
+ */
+export type CustomMaterial<Wgsl extends string | CompiledWgsl = string | CompiledWgsl> = Material<
+	ShaderValues<Wgsl>,
+	TextureChanges<Wgsl>
+>;
+
+/**
  * The name that a material's create call can give it.
  *
  * @category api/materials
@@ -2786,9 +2820,8 @@ export interface ShaderOptions<Wgsl extends string | CompiledWgsl = string | Com
 	 * `textureSample(name, nameSampler, uv)`, with the sampler of the texture's `wrap` and `filter`
 	 * options, and a texture array as `textureSample(name, nameSampler, uv, layer)`, where it picks
 	 * the layer of a texture of several layers. A texture samples as white until its image is on
-	 * the GPU, and a declared texture without one stays white. The textures are fixed when the
-	 * material is created. When TypeScript can see the WGSL, a name that it does not declare fails
-	 * the type check.
+	 * the GPU, and a declared texture without one stays white. The material's `setMaps` changes them
+	 * later. When TypeScript can see the WGSL, a name that it does not declare fails the type check.
 	 */
 	textures?: NoInfer<TextureValues<Wgsl>>;
 	/**
@@ -4613,24 +4646,35 @@ function writeUniforms(
 	}
 }
 
+/** A texture that a custom material's or effect's WGSL declares. */
+interface DeclaredTexture {
+	readonly name: string;
+	readonly array?: boolean;
+}
+
+/** The slot of the texture `name` that a WGSL declares, or -1. It allocates nothing. */
+function textureSlot(declared: readonly DeclaredTexture[], name: string): number {
+	for (let slot = 0; slot < declared.length; slot++) if (declared[slot]?.name === name) return slot;
+	return -1;
+}
+
 /**
- * The texture of each slot that a custom material's or effect's WGSL declares, from its `textures`
- * option, with none where the option gives none. A slot that the WGSL declares as
- * `texture_2d_array<f32>` takes a texture of one or more layers, whose layers the WGSL picks; a
- * slot that it declares as `texture_2d<f32>` takes a texture of one layer. Throws E1216 for a name
- * that the WGSL does not declare, and for a value that is not a texture of the layers that the
- * slot takes.
+ * Checks each texture that a call gives by name, before the call changes any. Throws E1216 for a
+ * name that the WGSL does not declare, and for a value that is not a texture of the layers that the
+ * slot takes. Throws E1101 for a destroyed texture. A development build throws E1103 for a texture
+ * of another engine. `removes` says that the call takes `null` to take a texture away.
  */
-export function textureSlots(
-	declared: readonly { readonly name: string; readonly array?: boolean }[],
+function checkTextures(
+	declared: readonly DeclaredTexture[],
 	given: Readonly<Record<string, unknown>>,
+	core: CoreMemory,
 	call: string,
-): (Texture | undefined)[] {
-	const slots: (Texture | undefined)[] = declared.map(() => undefined);
+	removes: boolean,
+): void {
 	for (const name in given) {
 		const value = given[name];
 		if (value === undefined) continue;
-		const slot = declared.findIndex((texture) => texture.name === name);
+		const slot = textureSlot(declared, name);
 		if (slot < 0) {
 			const names = declared.map((texture) => texture.name).join(', ') || 'none';
 			throw new EngineError(
@@ -4638,6 +4682,7 @@ export function textureSlots(
 				`${call}() got the texture ${name}, which the WGSL does not declare. Its textures: ${names}.`,
 			);
 		}
+		if (removes && value === null) continue;
 		const array = declared[slot]?.array === true;
 		if (!(value instanceof Texture))
 			throw new EngineError(
@@ -4646,15 +4691,48 @@ export function textureSlots(
 					? `${call}() got ${String(value)} for the texture array ${name}; it takes a texture of several layers, from textures or assets.`
 					: `${call}() got ${String(value)} for the texture ${name}; it takes a texture of one layer, from textures or assets.`,
 			);
+		if (value.layout !== 'layers')
+			throw new EngineError(
+				'E1216',
+				`${call}() got a ${value.layout} texture for the texture ${name}; it takes a 2D texture${array ? ' or an array of them' : ''}, from textures or assets.`,
+			);
 		if (!array && value.depth !== 1)
 			throw new EngineError(
 				'E1216',
 				`${call}() got a texture of ${value.depth} layers for the texture ${name}; a texture declared \`var ${name}: texture_2d<f32>;\` takes one layer. Declare \`var ${name}: texture_2d_array<f32>;\`, and pick the layer in the shader.`,
 			);
-		if (array && value.depth === 1) value.readAsArray(call);
-		slots[slot] = value;
+		if (DEV && !value.isOf(core))
+			throw new EngineError(
+				'E1103',
+				`${call}() got a texture for ${name} that is not from this engine.`,
+			);
+		if (!value.live)
+			throw new EngineError(
+				'E1101',
+				`${call}() got a texture for ${name} that was destroyed. A removed render pass destroys its texture too.`,
+			);
 	}
-	return slots;
+}
+
+/**
+ * The texture of each slot that a custom material's or effect's WGSL declares, from its `textures`
+ * option, with none where the option gives none. A slot that the WGSL declares as
+ * `texture_2d_array<f32>` takes a texture of one or more layers, whose layers the WGSL picks; a
+ * slot that it declares as `texture_2d<f32>` takes a texture of one layer. It checks every texture
+ * first, as `checkTextures` says.
+ */
+export function textureSlots(
+	declared: readonly DeclaredTexture[],
+	given: Readonly<Record<string, unknown>>,
+	core: CoreMemory,
+	call: string,
+): (Texture | undefined)[] {
+	checkTextures(declared, given, core, call, false);
+	return declared.map(({ name, array }) => {
+		const texture = given[name] as Texture | undefined;
+		if (array && texture?.depth === 1) texture.readAsArray(call);
+		return texture;
+	});
 }
 
 /** Each map that `setMaps` changes, in the order that creation puts the maps in place. */
@@ -4750,11 +4828,14 @@ function refusedChange(
 
 /**
  * A material: how the surfaces of the objects that use it look. `Values` are the options that
- * `set` changes.
+ * `set` changes, and `Changes` the textures that `setMaps` changes.
  *
  * @category api/materials
  */
-export class Material<Values extends MaterialOptions = MaterialOptions> {
+export class Material<
+	Values extends MaterialOptions = MaterialOptions,
+	Changes extends MapChanges = MapChanges,
+> {
 	/** The engine core's id, or 0 once the material is destroyed. */
 	private liveId: number;
 	/**
@@ -5124,10 +5205,24 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	 * that a new material with the same options would refuse, and a production build leaves it out.
 	 * A development build also throws E1217 for a map of a layer that the material was created
 	 * without, and for a normal map on a material created with a bump map. A production build keeps
-	 * the old map there. Materials of other kinds keep the textures that they were created with, and
-	 * a development build throws E1217 for them. Throws E1101 once the material is destroyed.
+	 * the old map there. Materials of other kinds, besides custom materials, keep the textures that
+	 * they were created with, and a development build throws E1217 for them. Throws E1101 once the
+	 * material is destroyed.
+	 *
+	 * On a custom material, `setMaps` changes the textures that the WGSL declares, by name. A texture
+	 * replaces the texture of that name, `null` takes it away, so the shader samples white, and a
+	 * texture left out stays. The material keeps its shaders, so nothing compiles again. The textures
+	 * follow the rules of the `textures` option. The call checks every texture before it changes any.
+	 * It throws E1216 for a name that the WGSL does not declare, and for a value that is not a
+	 * texture of the layers that the declaration takes. It throws E1101 for a destroyed texture, and
+	 * a development build throws E1103 for a texture of another engine.
+	 *
+	 * Call it when a texture that the material samples goes away and a new one takes its place, such
+	 * as `wind.field.texture` after a preset change. A call that changes a texture builds the draw
+	 * tables again, so do not change a texture in every frame. On a custom material, a call with the
+	 * textures that it has does nothing.
 	 */
-	setMaps(changes: MapChanges): void {
+	setMaps(changes: Changes): void {
 		const name = this.call.replace(/\.set$/, '');
 		const call = `${name}.setMaps`;
 		const { core } = this;
@@ -5480,8 +5575,13 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	}
 }
 
-/** A custom material, whose `set` changes its uniforms too. */
-class ShaderMaterial extends Material<ShaderValues> {
+/** A custom material, whose `set` changes its uniforms too, and `setMaps` its textures. */
+class ShaderMaterial extends Material<ShaderValues, TextureChanges<CompiledWgsl>> {
+	/** The name of `setMaps` in its errors. */
+	private readonly mapsCall: string;
+	/** The engine core's handle of the texture in each slot, or 0 for none. */
+	private readonly handles: number[];
+
 	constructor(
 		id: number,
 		core: CoreMemory,
@@ -5489,9 +5589,46 @@ class ShaderMaterial extends Material<ShaderValues> {
 		/** The uniforms that the material's WGSL declares, by name. */
 		private readonly uniforms: ReadonlyMap<string, CompiledUniform>,
 		shading: number,
+		/** The textures that the material's WGSL declares, in the order of their slots. */
+		private readonly declared: CompiledMaterial['textures'],
 		maker?: Materials,
 	) {
 		super(id, core, call, shading, undefined, maker);
+		this.mapsCall = `${call.replace(/\.set$/, '')}.setMaps`;
+		this.handles = declared.map(() => 0);
+	}
+
+	/** Gives the declared texture `slot` a texture, or none, and does nothing where it has it. */
+	private putTexture(slot: number, texture: Texture | null, call: string): void {
+		const { core, id, handles } = this;
+		const handle = texture?.handle ?? 0;
+		if (handles[slot] === handle) return;
+		if (texture?.depth === 1 && this.declared[slot]?.array) texture.readAsArray(call);
+		core.checkGrowth(core.glue.setMaterialMap(id, slot, handle, 0), call, undefined, true);
+		handles[slot] = handle;
+	}
+
+	/** @internal Gives the material the textures that it is created with, which are checked. */
+	startTextures(given: Readonly<Record<string, Texture | undefined>>, call: string): void {
+		this.declared.forEach(({ name }, slot) => {
+			this.putTexture(slot, given[name] ?? null, call);
+		});
+	}
+
+	/**
+	 * Changes the textures that it gets, by the names that the WGSL declares, and keeps the others.
+	 * It checks every texture before it changes any. A call that changes nothing allocates nothing
+	 * and sends nothing to the engine core.
+	 */
+	override setMaps(changes: TextureChanges<CompiledWgsl>): void {
+		const { declared, core, mapsCall } = this;
+		// The getter throws E1101 for a destroyed material, also where the call names no texture.
+		void this.id;
+		checkTextures(declared, changes, core, mapsCall, true);
+		for (let slot = 0; slot < declared.length; slot++) {
+			const texture = changes[(declared[slot] as DeclaredTexture).name];
+			if (texture !== undefined) this.putTexture(slot, texture, mapsCall);
+		}
 	}
 
 	/**
@@ -5836,12 +5973,13 @@ export class Materials {
 	 * takes every option of `materials.standard` but the texture maps, the first values of the
 	 * uniforms that its WGSL declares, and the textures that its WGSL samples, a texture of
 	 * several layers among them for a declaration of a texture array. `set` changes the
-	 * standard values and the uniforms. Meshes need texture coordinates to draw with a surface
-	 * function, and the attributes that a full shader reads. Throws E1215 for WGSL that the null3D
+	 * standard values and the uniforms, and `setMaps` the textures. Meshes need texture coordinates
+	 * to draw with a surface function, and the attributes that a full shader reads. Throws E1215 for WGSL that the null3D
 	 * Vite plugin did not compile, and for a whole shader whose `@vertex` entry point takes no
 	 * `InstanceIn`. Throws E1216 for a uniform or a texture that the WGSL does not declare, for a
-	 * value of the wrong kind, and for a uniform named as a standard value, such as `color`. A
-	 * development build throws E1217 for the `hash` alpha mode and for `alphaToCoverage` where the
+	 * value of the wrong kind, and for a uniform named as a standard value, such as `color`. Throws
+	 * E1101 for a destroyed texture. A development build throws E1103 for a texture of another
+	 * engine. It also throws E1217 for the `hash` alpha mode and for `alphaToCoverage` where the
 	 * WGSL never sets or reads the surface's `alpha`: only WGSL that does has the builds that cut
 	 * the material's shape, and its shadow caster and motion build test that alpha. It also throws
 	 * E1217 for `transmission` where the WGSL never sets the surface's `transmission`, and for
@@ -5853,7 +5991,7 @@ export class Materials {
 	 */
 	shader<const Wgsl extends string | CompiledWgsl>(
 		options: ShaderOptions<Wgsl>,
-	): Material<ShaderValues<Wgsl>> {
+	): CustomMaterial<Wgsl> {
 		const call = 'materials.shader';
 		if (DEV && options.blending === 'weighted')
 			throw new EngineError(
@@ -5930,7 +6068,8 @@ export class Materials {
 		const uniformValues = options.uniforms ?? {};
 		checkUniforms(uniforms, uniformValues, call);
 		const declared = compiled.textures;
-		const textures = textureSlots(declared, options.textures ?? {}, call);
+		const textures: Readonly<Record<string, Texture | undefined>> = options.textures ?? {};
+		checkTextures(declared, textures, this.core, call, false);
 		const shading =
 			this.templateOf(compiled) |
 			(compiled.attributes << SHADING_CUSTOM_ATTRIBUTE_SHIFT) |
@@ -5975,7 +6114,15 @@ export class Materials {
 		// The copy of the opaque depth draws with the particle depth shaders, so the file loads
 		// with the material, before its first frame.
 		if (sceneDepth) this.shaders.need('particles');
-		const material = new ShaderMaterial(id, this.core, `${call}.set`, uniforms, shading, this);
+		const material = new ShaderMaterial(
+			id,
+			this.core,
+			`${call}.set`,
+			uniforms,
+			shading,
+			declared,
+			this,
+		);
 		this.made.add(material);
 		if (features & BLENDS_LIGHT || lets(compiled)) this.blending.add(material);
 		material.givenName = nameOf(options, call);
@@ -5987,17 +6134,8 @@ export class Materials {
 		material.lightMapIntensity[0] = lightMapIntensity;
 		material.lightMapMinRadiance[0] = lightMapMinRadiance;
 		if (options.uvTransform !== undefined) material.recordUv(options.uvTransform);
-		const { core } = this;
-		writeUniforms(core, id, uniforms, uniformValues, call);
-		textures.forEach((texture, slot) => {
-			if (!texture) return;
-			core.checkGrowth(
-				core.glue.setMaterialMap(id, slot, texture.handle, 0),
-				call,
-				undefined,
-				true,
-			);
-		});
+		writeUniforms(this.core, id, uniforms, uniformValues, call);
+		material.startTextures(textures, call);
 		return material;
 	}
 

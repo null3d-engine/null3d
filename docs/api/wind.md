@@ -170,7 +170,19 @@ The field's own budget is 0.5, 1.2, 4.9 and 6.25 ms a frame from Low to Ultra.
 - While the governor runs, by default on phones and tablets, it lowers the field's share by a quarter at each of its steps, down to a quarter of the budget. The field still moves at the lowest step: the step interval reaches at most 133 ms, and the pressure count stays above zero.
 - The overlay row reads the field's cost in a frame, which grows when a slow display owes the field more than one cycle in that frame. This example is the Medium row, with an example GPU time: `wind  gpu 0.62 ms  windStepMs 33 · windPressureSteps 16 · windGrid 64 · budget 1.2 of 1.2 ms · memory 0.1 MiB`.
 
-A preset change that changes the grid makes the grid again at the new size. The air starts empty on the new grid. A reader takes `field.texture` again after that, because the texture is a new one.
+A preset change that changes the grid makes the grid again at the new size. The new grid takes the steady field and its gusts in its first cycle, and wakes start again. The texture is a new one, and `field.size` is 0 on Low, which keeps no grid. So a reader of your own gives its material both again:
+
+```ts
+if (wind.field.texture !== texture) {
+  texture = wind.field.texture;
+  leaf.setMaps({ wind: texture });
+  leaf.setUniform('size', wind.field.size);
+}
+```
+
+- Make this check once in each frame, before or after `wind.update()`. The old texture lives until the next update, so no frame draws without a texture. A frame that finds the same texture allocates nothing.
+- [`setMaps`](materials.md#changing-the-textures-of-a-custom-material) keeps the material's shaders, so nothing compiles again.
+- The grass, the water and the particles of the add-ons make this check themselves, in the call that you make in each frame. The grid of a page's own `grid` option never changes.
 
 ## Reading the field in your own WGSL
 
@@ -542,13 +554,14 @@ const leaf = ctx.materials.shader({
     surge: wind.field.air.surge,
   },
 });
+let texture = wind.field.texture; // the texture that the material has
 ```
 
 The first three vectors hold the air's steady settings. They hold the base wind's speed, heading, ground sink and seed, the gust's strength, radius, wave number and speed, and the swirl's shape. A material takes them once, and again after `setBase` or a change to the air. The fourth, `sent`, holds the gust that the page sent last: its place, its strength and the time it was sent. Give it to the material again after each `wind.gust` call. The fifth, `surge`, holds the long gusts: their strength, the time from one to the next, their hold and their turn. Give it to the material again after `setSurges`.
 
 Uniforms hold these numbers in full. A half-float texture rounds the time of a sent gust to a second or more after an hour. A reader that keeps the settings in such a texture should split that time in two. The grass and the water put a multiple of 32 s in `sent`, and the rest in the last number of `swirl`, which the field leaves free. Their shaders add the two.
 
-The pass keeps two states, so the texture is an array. `layer` names the first layer of the newest state, which `field.texture.layer` gives. Give it to the material once and again in each frame, through `setUniform`. That call allocates nothing.
+The pass keeps two states, so the texture is an array. `layer` names the first layer of the newest state, which `field.texture.layer` gives. Give it to the material once and again in each frame, through `setUniform`. That call allocates nothing. After a preset change, `field.texture` can be another texture, so [compare it in each frame](#presets-and-the-governor) and give the new one with `leaf.setMaps({ wind: wind.field.texture })`.
 
 A vertex offset reads the air at the vertex's own place and moves the vertex with it. The material's WGSL declares the field's texture and the uniforms above, then the two sampling blocks, then the offset:
 

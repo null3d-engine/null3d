@@ -36,6 +36,8 @@ function fakeContext(start: QualityPreset = 'medium') {
 	/** The values that each call of a material's `set` gave it. */
 	const uniforms: Record<string, unknown> = {};
 	const materialSets: Record<string, unknown>[] = [];
+	/** The textures that each call of a material's `setMaps` gave it. */
+	const maps: unknown[] = [];
 	const meshes: MeshArrays[] = [];
 	/** The places that the add-on moved an object to. */
 	const moves: number[][] = [];
@@ -127,6 +129,7 @@ function fakeContext(start: QualityPreset = 'medium') {
 					set(values: Record<string, unknown>) {
 						materialSets.push(values);
 					},
+					setMaps: (given: unknown) => maps.push(given),
 					setUniform(name: string, value: unknown) {
 						uniforms[name] = Array.isArray(value) ? [...value] : value;
 					},
@@ -168,6 +171,7 @@ function fakeContext(start: QualityPreset = 'medium') {
 		/** The options of the material, and the arrays of the meshes, that the last water made. */
 		shaderOptions,
 		materialSets,
+		maps,
 		/** The last value of each uniform that the add-on changed by its name. */
 		uniforms,
 		meshes,
@@ -913,6 +917,42 @@ describe('the water at a point', () => {
 		// A layer below zero tells the shader that no field moves the surface.
 		waterOn(context, {}).destroy();
 		expect(context.shaderOptions.at(-1)?.uniforms).toMatchObject({ windLayer: -1 });
+	});
+
+	it('takes the wind’s new texture and box when a preset change makes the grid again', () => {
+		const settings = [0, 0, 0, 0];
+		const wind = {
+			texture: { layer: 1 },
+			origin: [0, 0],
+			size: 128,
+			air: { base: settings, gust: settings, swirl: settings, sent: settings, surge: settings },
+			steadyAt() {},
+		};
+		const context = fakeContext('medium');
+		const water = waterOn(context, { wind: wind as unknown as WaterWind });
+		water.update();
+		// The same grid gives no texture again.
+		expect(context.maps).toEqual([]);
+		const medium = { layer: 2 };
+		wind.texture = medium;
+		water.update();
+		water.update();
+		expect(context.maps).toEqual([{ wind: medium }]);
+		expect(context.uniforms).toMatchObject({ windLayer: 2, windBox: 128 });
+		// The Low preset keeps no grid, so the surface reads the steady field alone.
+		const none = { layer: 0 };
+		wind.texture = none;
+		wind.size = 0;
+		water.update();
+		expect(context.maps).toEqual([{ wind: medium }, { wind: none }]);
+		expect(context.uniforms).toMatchObject({ windLayer: 0, windBox: 0 });
+		// The way back gives the box again.
+		wind.texture = medium;
+		wind.size = 128;
+		water.update();
+		expect(context.maps).toHaveLength(3);
+		expect(context.uniforms).toMatchObject({ windLayer: 2, windBox: 128 });
+		water.destroy();
 	});
 
 	it('keeps the time of a sent gust exact in the half-float texture that the surface reads', () => {

@@ -383,7 +383,7 @@ declare class ComputeInstances<Wgsl extends CompiledWgsl | string = CompiledWgsl
 	readonly counts: FeatureInstanceBuffer;
 	destroy(): void;
 	readonly instances: FeatureInstanceBuffer;
-	readonly material: Material<ShaderValues<Wgsl>>;
+	readonly material: CustomMaterial<Wgsl>;
 	get materialIndex(): number;
 	readonly object: InstanceBatch | Mesh;
 	setCount(count: number): this;
@@ -438,6 +438,8 @@ declare class Cubemap {
 	readonly size: number;
 }
 export type { Cubemap };
+
+export type CustomMaterial<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> = Material<ShaderValues<Wgsl>, TextureChanges<Wgsl>>;
 
 export interface CylinderOptions extends ShapeLevels {
 	height?: number;
@@ -815,7 +817,7 @@ export interface FeatureDescription {
 
 declare class FeatureDraw<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> {
 	destroy(): void;
-	readonly material: Material<ShaderValues<Wgsl>>;
+	readonly material: CustomMaterial<Wgsl>;
 	readonly name: string;
 	readonly object: Mesh;
 	set(values: ShaderValues<Wgsl>): void;
@@ -900,7 +902,7 @@ declare class FeatureInstances<Wgsl extends CompiledWgsl | string = CompiledWgsl
 	readonly batch: InstanceBatch;
 	get count(): number;
 	destroy(): void;
-	readonly material: Material<ShaderValues<Wgsl>>;
+	readonly material: CustomMaterial<Wgsl>;
 	readonly name: string;
 	set(values: ShaderValues<Wgsl>): void;
 	setCount(count: number): void;
@@ -1712,13 +1714,13 @@ export type Mat4Like = {
 	[index: number]: number;
 };
 
-declare class Material<Values extends MaterialOptions = MaterialOptions> {
+declare class Material<Values extends MaterialOptions = MaterialOptions, Changes extends MapChanges = MapChanges> {
 	protected readonly call: string;
 	destroy(): void;
 	get name(): string;
 	protected readonly oneCall: string;
 	set(options: Values): void;
-	setMaps(changes: MapChanges): void;
+	setMaps(changes: Changes): void;
 	setSwaySpeed(flat: number, perScale?: number): void;
 	setUniform<Name extends keyof Values & string>(name: Name, value: NonNullable<Values[Name]>): void;
 }
@@ -1759,7 +1761,7 @@ export interface MaterialTableStats {
 
 declare class Materials {
 	decal(options?: DecalOptions): Material<DecalValues>;
-	shader<const Wgsl extends CompiledWgsl | string>(options: ShaderOptions<Wgsl>): Material<ShaderValues<Wgsl>>;
+	shader<const Wgsl extends CompiledWgsl | string>(options: ShaderOptions<Wgsl>): CustomMaterial<Wgsl>;
 	shadowCatcher(options?: ShadowCatcherOptions): Material<ShadowCatcherValues>;
 	standard(options?: StandardOptions): Material<StandardValues>;
 	unlit(options?: UnlitOptions): Material<UnlitValues>;
@@ -3240,6 +3242,14 @@ declare class Texture {
 }
 export type { Texture };
 
+export type TextureChanges<Wgsl> = string extends WgslTextures<Wgsl> ? {
+	readonly [name: string]: Texture | null | undefined;
+} : {
+	readonly [Name in WgslTextures<Wgsl>]?: Texture | null;
+} & {
+	readonly [Slot in Exclude<keyof MapChanges, WgslTextures<Wgsl>>]?: never;
+};
+
 export type TextureColorSpace = 'linear' | 'srgb';
 
 export interface TextureData extends TextureOptions {
@@ -3471,7 +3481,7 @@ export declare class VertexDraw<Wgsl extends CompiledWgsl | string = CompiledWgs
 	protected constructor();
 	destroy(): void;
 	get instances(): number;
-	readonly material: Material<ShaderValues<Wgsl>>;
+	readonly material: CustomMaterial<Wgsl>;
 	readonly object: Mesh;
 	setBounds(center: Vec3Like, radius: number): this;
 	setCounts(vertices: number, instances: number): this;

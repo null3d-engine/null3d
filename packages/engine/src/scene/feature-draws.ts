@@ -26,6 +26,7 @@
 import type { FeatureDescription } from './features';
 import type {
 	CompiledWgsl,
+	CustomMaterial,
 	Geometry,
 	InternalShaderOptions,
 	Material,
@@ -118,7 +119,7 @@ export class FeatureDraw<Wgsl extends string | CompiledWgsl = string | CompiledW
 		/** The scene object that draws the mesh with the material. */
 		readonly object: Mesh,
 		/** The draw's custom material, whose uniforms the WGSL reads. */
-		readonly material: Material<ShaderValues<Wgsl>>,
+		readonly material: CustomMaterial<Wgsl>,
 		/** @internal The mesh that holds the draw's vertices. */
 		readonly mesh: MeshGeometry,
 	) {}
@@ -186,7 +187,7 @@ export class FeatureInstances<Wgsl extends string | CompiledWgsl = string | Comp
 		/** The batch whose rows place the copies, and whose arrays the add-on writes. */
 		readonly batch: InstanceBatch,
 		/** The draw's custom material, whose uniforms the WGSL reads. */
-		readonly material: Material<ShaderValues<Wgsl>>,
+		readonly material: CustomMaterial<Wgsl>,
 		/** @internal The mesh that holds the one shape. */
 		readonly mesh: MeshGeometry,
 	) {}
@@ -356,7 +357,7 @@ function drawMaterial<Wgsl extends string | CompiledWgsl>(
 	shader: Wgsl,
 	alphaMode: NonNullable<ShaderOptions['alphaMode']>,
 	vertexColors: boolean,
-): Material<ShaderValues<Wgsl>> {
+): CustomMaterial<Wgsl> {
 	const internal: InternalShaderOptions = { singleLayer: description.frame === 'resolve' };
 	return materials.shader({
 		...options,

@@ -66,7 +66,11 @@ export const LONG_WAVES = [
  * @category api/water
  */
 export interface WaterWind {
-	/** The field's texture, whose newest state its layer names. */
+	/**
+	 * The field's texture, whose newest state its layer names. The water reads it again in every
+	 * `update`, so a field may give a new texture, with another `size`, after a preset change. The
+	 * field must keep the old texture until the water has had an `update`.
+	 */
 	readonly texture: Texture;
 	/** The world point of the box's near corner, x and z, which moves with the field's camera. */
 	readonly origin: readonly [number, number];
@@ -643,7 +647,8 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			"@null3d/water: the wind field needs a steadyAt function, as the field of the wind add-on's createWind has",
 		);
 	const calm = stillWind(ctx.textures);
-	const windTexture = wind?.texture ?? calm.wind;
+	/** The texture of the air that the surface reads. */
+	let windTexture = wind?.texture ?? calm.wind;
 	/** The field's settings as the texture holds them, so a change costs one upload. */
 	const held = new Float32Array(READING_TEXELS * 4);
 	if (wind) writeReading(wind.air, held);
@@ -856,7 +861,13 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		update() {
 			// The field keeps two states, so the surface reads the one that this frame's run wrote.
 			if (wind) {
-				material.setUniform('windLayer', wind.texture.layer);
+				// A preset change may make the field's grid again, with a new texture, or keep no grid.
+				if (wind.texture !== windTexture) {
+					windTexture = wind.texture;
+					material.setMaps({ wind: windTexture });
+					material.setUniform('windBox', wind.size);
+				}
+				material.setUniform('windLayer', windTexture.layer);
 				// The box stands about the field's camera, which need not be the one that draws.
 				material.setUniform('windOrigin', wind.origin);
 				// The base wind, the long gusts and a sent gust reach the surface through the settings.

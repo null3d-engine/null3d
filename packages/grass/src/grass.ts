@@ -3,6 +3,7 @@
 // shadows read; WebGL2 builds the same rows as an instance batch. The colour hands over to the
 // terrain through the blades' own colours, and the per-preset share thins the field.
 import {
+	type CustomMaterial,
 	defineFeature,
 	EngineError,
 	type InstanceBatch,
@@ -227,7 +228,8 @@ export interface Grass {
 	setSwayDistance(distance: number): void;
 	/**
 	 * Gives the blades the field's newest state for this frame. Call it once in each frame, before
-	 * the frame draws.
+	 * the frame draws. It also gives the blades the field's new texture and box after a preset change
+	 * that makes the field's grid again.
 	 */
 	setWindLayer(field: WindField): void;
 	/**
@@ -694,6 +696,8 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		},
 	});
 	const draws: GrassDraw[] = [];
+	/** The materials of the draws, which take the wind field's texture. */
+	const materials: CustomMaterial<typeof grassShader>[] = [];
 	const shares: number[] = [];
 	const capacities: number[] = [];
 	const passes: GradedPass[] = [];
@@ -856,6 +860,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 					values,
 				}),
 			});
+			materials.push(draw.material);
 			draws.push({ material: draw.material });
 			own.push(draw, texture);
 		} else {
@@ -883,6 +888,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 			// The engine then skips whole groups of rows past the limit. Its own fade starts where the
 			// shader has shrunk every tuft away.
 			if (drawDistance > 0) batch.setDrawRange(0, drawDistance * BATCH_REACH);
+			materials.push(material);
 			draws.push({ batch, material });
 			own.push(batch, material, mesh);
 		}
@@ -914,11 +920,21 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		});
 	};
 	fit(ctx.quality.preset);
+	/** The field's texture that the blades read, for grass that a wind moves. */
+	let windTexture = options.wind?.texture;
 	const setWindLayer = (field: WindField) => {
 		live('grass.setWindLayer');
 		// A compute pass's draw reads the camera before each frame, and a batch reads it here.
 		if (!compute && shadowDistance > 0 && followed && readCamera(followed))
 			casters.forEach(limitShadows);
+		// A preset change may make the field's grid again, with a new texture, or keep no grid.
+		if (windTexture && field.texture !== windTexture) {
+			windTexture = field.texture;
+			for (const material of materials) {
+				material.setMaps({ wind: windTexture });
+				material.setUniform('windBox', field.size);
+			}
+		}
 		for (const entry of draws) {
 			entry.material.setUniform('windLayer', field.texture.layer);
 			entry.material.setUniform('windOrigin', field.origin);

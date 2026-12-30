@@ -40,7 +40,12 @@ interface MadePass {
 	name: string;
 	writes: string;
 	place: number;
-	options: { size?: readonly number[]; steps?: number };
+	options: {
+		size?: readonly number[];
+		steps?: number;
+		name?: string;
+		description?: { outputs?: object };
+	};
 }
 
 /** A sketch context whose quality the test moves, and which keeps the figures the page was told. */
@@ -54,6 +59,8 @@ function fakeContext(start: QualityPreset = 'medium', tier = 'webgpu') {
 	const removed: MadePass[] = [];
 	/** The runs that each frame set for the pass. */
 	const steps: number[] = [];
+	/** The passes that are switched off. */
+	const off = new Set<MadePass>();
 	/** The textures that `fromPass` gave, one for each pass. */
 	const textures: { destroy(): void }[] = [];
 	let place = 0;
@@ -98,13 +105,23 @@ function fakeContext(start: QualityPreset = 'medium', tier = 'webgpu') {
 		},
 		render: {
 			addPass: (options: MadePass['options']) => {
-				const pass = { name: 'wind-field', writes: 'wind', place: ++place, options };
+				// The engine takes a name, and a texture that a pass writes, once.
+				const name = String(options.name);
+				const writes = Object.keys(options.description?.outputs ?? {}).join();
+				for (const other of passes)
+					if (!removed.includes(other) && (other.name === name || other.writes === writes))
+						throw new Error(`E1220: the pass ${name}, which writes ${writes}, lives already`);
+				const pass = { name, writes, place: ++place, options };
 				passes.push(pass);
 				return pass;
 			},
 			setPassUniforms() {},
 			setPassSteps(_pass: unknown, count: number) {
 				steps.push(count);
+			},
+			setPassEnabled(pass: MadePass, enabled: boolean) {
+				if (enabled) off.delete(pass);
+				else off.add(pass);
 			},
 			removePass(pass: MadePass) {
 				removed.push(pass);
@@ -123,6 +140,7 @@ function fakeContext(start: QualityPreset = 'medium', tier = 'webgpu') {
 		ctx,
 		passes,
 		removed,
+		off,
 		steps,
 		textures,
 		/** The features that the page was told of last, which is none after the wind goes. */
@@ -360,8 +378,14 @@ describe('a preset change', () => {
 		const texture = wind.field.texture;
 		context.presetTo('high');
 		wind.update();
-		// The old pass goes, and the new one takes the row's size. The readers see a new texture.
-		expect(context.removed.length).toBe(1);
+		// The new pass takes the row's size, and the readers see a new texture. The old pass stops,
+		// but it lives for this frame, since a reader may have run before the wind.
+		expect([...context.off]).toEqual([context.passes[0] as MadePass]);
+		expect(context.removed).toEqual([]);
+		// The new grid takes its first cycle in the same frame, so no frame shows still air.
+		expect(context.steps.at(-1)).toBe(26);
+		wind.update();
+		expect(context.removed).toEqual([context.passes[0] as MadePass]);
 		expect(context.passes.at(-1)?.options.size).toEqual([128, 128]);
 		expect(wind.field.texture).not.toBe(texture);
 		// The new grid takes the new preset's pressure count.
@@ -374,11 +398,70 @@ describe('a preset change', () => {
 		const wind = windOn(context);
 		context.presetTo('low');
 		wind.update();
+		expect(context.off.size).toBe(1);
+		wind.update();
 		expect(context.removed.length).toBe(1);
 		// Low keeps no grid, so the field has no width and every reader works out the steady field.
 		expect(context.passes.length).toBe(1);
 		expect(wind.field.size).toBe(0);
 		expect(settingsOf(context)).toMatchObject({ windGrid: 0 });
+		wind.destroy();
+	});
+
+	test('keeps the old texture until every reader has had a frame, whatever their order', async () => {
+		// A change inside an update is over in that frame. A change between two updates, as the
+		// engine's own calibration makes it, may have frames after it that run no update.
+		for (const between of [false, true]) {
+			const context = fakeContext('high');
+			const wind = windOn(context);
+			const gone = () => context.removed.map((pass) => context.passes.indexOf(pass));
+			/** The textures that a reader before the wind and one after it read. */
+			const read = [wind.field.texture, wind.field.texture];
+			const frame = () => {
+				read[0] = wind.field.texture;
+				wind.update();
+				read[1] = wind.field.texture;
+				for (const texture of read)
+					expect(gone(), String(between)).not.toContain(context.textures.indexOf(texture));
+			};
+			frame();
+			context.presetTo('medium');
+			if (between) await Promise.resolve();
+			// A frame that runs no update draws with the texture that the readers have.
+			for (const texture of read) expect(gone()).not.toContain(context.textures.indexOf(texture));
+			for (let k = 0; k < 4; k++) frame();
+			expect(gone()).toEqual([0]);
+			wind.destroy();
+			expect(gone()).toEqual([0, 1]);
+		}
+	});
+
+	test('takes the old pass again when the preset goes back at once', async () => {
+		const context = fakeContext('high');
+		const wind = windOn(context);
+		const texture = wind.field.texture;
+		context.presetTo('medium');
+		await Promise.resolve();
+		expect(context.stats()?.bytes).toBe((128 * 128 + 64 * 64) * 2 * 8);
+		context.presetTo('high');
+		await Promise.resolve();
+		expect(wind.field.texture).toBe(texture);
+		expect([...context.off]).toEqual([context.passes[1] as MadePass]);
+		for (let k = 0; k < 3; k++) wind.update();
+		expect(context.removed).toEqual([context.passes[1] as MadePass]);
+		expect(context.stats()?.bytes).toBe(128 * 128 * 2 * 8);
+		wind.destroy();
+	});
+
+	test('keeps the texture while the preset keeps the grid', () => {
+		const context = fakeContext('low');
+		const wind = windOn(context, { grid: 64 });
+		const texture = wind.field.texture;
+		for (const preset of PRESETS) {
+			context.presetTo(preset);
+			wind.update();
+			expect(wind.field.texture).toBe(texture);
+		}
 		wind.destroy();
 	});
 
@@ -434,7 +517,7 @@ describe('the wind’s figures in the stats overlay', () => {
 		expect(figure?.budgetMs).toBe(1.2);
 		expect(figure?.allowedMs).toBe(1.2);
 		// The figure counts the pass's frame time, which the engine times over the runs of a frame.
-		expect(figure?.scope).toEqual([{ name: 'wind-field', place: 1 }]);
+		expect(figure?.scope).toEqual([{ name: 'wind-field-64', place: 1 }]);
 		expect(figure?.gpuMs).toBeNull();
 		// The grid holds two states of eight bytes a texel.
 		expect(figure?.bytes).toBe(64 * 64 * 2 * 8);

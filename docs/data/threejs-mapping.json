@@ -963,7 +963,7 @@
       "status": "manual",
       "target": "materials.shader({ wgsl, uniforms, textures }) with a WGSL surface function, an unlit function (fn unlit), or a full WGSL shader",
       "notes": "Rewrite in WGSL, in one literal tagged `/* wgsl */`. Prefer a surface function, so lighting, shadows, fog and instancing keep working. A shader that ignores the lights becomes an unlit function, `fn unlit`, which keeps the uniforms, the textures and the fog. Textures are fixed when the material is created. Full shaders take no textures. Declare the uniforms once, as `struct Uniforms`.",
-      "details": "The built-ins that `ShaderMaterial` adds have WGSL names of their own (see the ShaderMaterial built-ins entry). Updates such as `material.uniforms.uSpeed.value = 2` become `material.set({ speed: 2 })`. The type check rejects a name that `struct Uniforms` lacks. A `sampler2D` uniform becomes `var name: texture_2d<f32>;` in the WGSL and an entry of the `textures` option. Sample it with `textureSample(name, nameSampler, uv)`.",
+      "details": "The built-ins that `ShaderMaterial` adds have WGSL names of their own (see the ShaderMaterial built-ins entry). Updates such as `material.uniforms.uSpeed.value = 2` become `material.set({ speed: 2 })`. The type check rejects a name that `struct Uniforms` lacks. A `sampler2D` uniform becomes `var name: texture_2d<f32>;` in the WGSL and an entry of the `textures` option. `material.setMaps({ name: texture })` changes it later. Sample it with `textureSample(name, nameSampler, uv)`.",
       "docs": "shaders/surface-functions",
       "detect": "\\b(Raw)?ShaderMaterial\\b"
     },

@@ -804,6 +804,8 @@ export function createSway(
 	};
 	const made: { material: ReturnType<typeof make>; settings: SwayMaterialOptions }[] = [];
 	const pace: [number, number] = [0, 0];
+	/** The field's texture that the materials read. */
+	let windTexture = wind.field.texture;
 	/** The one wind of the lowest quality tier, read above the air that the ground slows. */
 	const air: [number, number, number] = [0, 0, 0];
 	return {
@@ -816,8 +818,15 @@ export function createSway(
 			const one = ctx.quality.governor.lowest;
 			// The field's own wind stands at its full height too, so the plants lean as far in the tier.
 			if (one) wind.sample(0, FULL_HEIGHT, 0, air);
+			// A preset change may make the field's grid again, with a new texture, or keep no grid.
+			const changed = wind.field.texture !== windTexture;
+			windTexture = wind.field.texture;
 			for (const { material, settings } of made) {
-				material.setUniform('windLayer', wind.field.texture.layer);
+				if (changed) {
+					material.setMaps({ wind: windTexture });
+					material.setUniform('windBox', wind.field.size);
+				}
+				material.setUniform('windLayer', windTexture.layer);
 				material.setUniform('windOrigin', wind.field.origin);
 				material.setUniform('oneWind', one ? 1 : 0);
 				if (one) {

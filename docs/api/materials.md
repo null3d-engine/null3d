@@ -309,7 +309,7 @@ It takes the maps of the Texture maps table and `lightMapDirection`. The bump ma
 - Some maps need a feature that a material gets only at creation. A layer's map needs its layer: a coat, sheen, iridescence or anisotropy. A `transmissionMap` or `thicknessMap` needs `transmission`, and the diffuse transmission maps need `diffuseTransmission`. Create the material with the feature, even as `clearcoat: 0`, to change such a map later.
 - A development build throws [E1217](../errors/E1217.md) for such a map, and for a normal map on a material created with a bump map. It also throws for a map that a new material refuses, such as `lightMapDirection` without a `lightMap`. The call then changes nothing, and a production build keeps the old map.
 - A light map reads its texels as the material's `lightMapDecode` says, as sRGB unless you gave `rgbm`. To swap a plain light map for an RGBM one, also call `set({ lightMapDecode: 'rgbm' })`.
-- An unlit material, a shadow catcher and a custom material keep the maps that they were created with. Their `setMaps` throws E1217 in development builds.
+- An unlit material and a shadow catcher keep the maps that they were created with. Their `setMaps` throws E1217 in development builds. A custom material changes [the textures that its WGSL declares](#changing-the-textures-of-a-custom-material).
 
 A material whose first map comes with `setMaps` draws with the pipeline of a material with maps, as a new one would. Until a map's image reaches the GPU, the material draws as without that map.
 
@@ -709,7 +709,7 @@ The WGSL can declare uniforms as the fields of `struct Uniforms`. The `uniforms`
 
 [Uniforms](../shaders/surface-functions.md#uniforms) gives the packing rules and the 32-number limit.
 
-The WGSL can sample up to 6 textures of its own. It declares each one as `var name: texture_2d<f32>;`, and samples it with the sampler `nameSampler`, which the engine declares. The `textures` option gives the textures by name, and they are fixed when the material is created. [Textures](../shaders/surface-functions.md#textures) gives the texture array, the sampler and the six-texture limit.
+The WGSL can sample up to 6 textures of its own. It declares each one as `var name: texture_2d<f32>;`, and samples it with the sampler `nameSampler`, which the engine declares. The `textures` option gives the textures by name, and [`setMaps`](#changing-the-textures-of-a-custom-material) changes them later. [Textures](../shaders/surface-functions.md#textures) gives the texture array, the sampler and the six-texture limit.
 
 A texture samples as white until its image is on the GPU.
 
@@ -718,6 +718,23 @@ A texture samples as white until its image is on the GPU.
 - A mesh needs texture coordinates to draw with a custom material.
 - WGSL as plain text, which the plugin did not compile, throws [E1215](../errors/E1215.md). So does a whole shader that is not a [full shader](../guides/custom-shaders.md#full-shaders) of a material.
 - A uniform or a texture that the WGSL does not declare, or a value of the wrong kind, throws [E1216](../errors/E1216.md).
+
+### Changing the textures of a custom material
+
+`setMaps(textures)` on a custom material changes the textures that its WGSL declares, by name. A texture replaces the texture of that name, `null` takes it away, so the shader samples white, and a texture that you leave out stays:
+
+```ts
+// sketch.ts, with the `worn` material whose WGSL declares detail and wear
+worn.setMaps({ detail: other });
+```
+
+- Use it when a texture that the material samples goes away and a new one takes its place. An example is the wind's field [after a preset change](wind.md#presets-and-the-governor). The old texture may be destroyed after the call.
+- The material keeps its place and its shaders, so nothing compiles again. Every draw of the material changes with it: the camera's, the shadows', the reflections' and the depth's.
+- A call that changes a texture rebuilds the draw tables once, so do not change a texture in every frame. A call with the textures that the material has does nothing.
+- The call checks every texture before it changes any. A name that the WGSL does not declare throws [E1216](../errors/E1216.md), and fails the type check where TypeScript sees the WGSL. A value that is not a texture throws it too. So do a cube texture, a volume texture, and a texture of several layers for a `texture_2d<f32>`.
+- A destroyed texture and a destroyed material throw [E1101](../errors/E1101.md). A development build throws [E1103](../errors/E1103.md) for a texture of another engine.
+
+A variable can hold the material as `CustomMaterial<typeof wgsl>`, which types both `set` and `setMaps`.
 
 ### The scene behind a surface
 

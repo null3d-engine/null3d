@@ -409,6 +409,9 @@ describe('the grass batches', () => {
 		const layers: number[] = [];
 		const origins: number[][] = [];
 		const paces: number[] = [];
+		/** The textures that each call of a material's `setMaps` gave, and the boxes it was given. */
+		const maps: unknown[] = [];
+		const boxes: number[] = [];
 		const ctx = {
 			materials: {
 				shader: (options: Record<string, unknown>) => {
@@ -418,7 +421,9 @@ describe('the grass batches', () => {
 						setUniform: (name: string, value: number | number[]) => {
 							if (name === 'windLayer') layers.push(value as number);
 							if (name === 'windOrigin') origins.push([...(value as number[])]);
+							if (name === 'windBox') boxes.push(value as number);
 						},
+						setMaps: (given: unknown) => maps.push(given),
 					};
 				},
 			},
@@ -444,7 +449,7 @@ describe('the grass batches', () => {
 			quality: { preset, onChange: () => () => {} },
 			engine: { capabilities: { tier: 'webgl2' } },
 		} as unknown as SketchContext;
-		return { ctx, paces, made, materials, uploads, updates, layers, origins };
+		return { ctx, paces, made, materials, uploads, updates, layers, origins, maps, boxes };
 	}
 
 	test('the High count fills the hill and each preset draws its share', async () => {
@@ -519,6 +524,54 @@ describe('the grass batches', () => {
 		wind.origin[0] = 440;
 		grass.setWindLayer(wind);
 		expect(origins.at(-1)).toEqual([440, -364]);
+	});
+	test('the blades take the field’s new texture and box when a preset change makes the grid again', async () => {
+		const { ctx, maps, boxes, layers, materials } = context('high');
+		const wind = {
+			texture: { layer: 1 },
+			origin: [0, 0],
+			size: 128,
+			air: { base: [], gust: [], swirl: [], sent: [], surge: [] },
+			pace: () => {},
+		};
+		const moving = wind as unknown as WindField;
+		const grass = await createGrass(ctx, { ...field, shapes: 2, wind: moving });
+		expect(materials).toHaveLength(2);
+		grass.setWindLayer(moving);
+		// The same grid gives no texture again.
+		expect(maps).toEqual([]);
+		const medium = { layer: 2 };
+		wind.texture = medium;
+		grass.setWindLayer(moving);
+		grass.setWindLayer(moving);
+		// Each shape draws with a material of its own.
+		expect(maps).toEqual([{ wind: medium }, { wind: medium }]);
+		expect(boxes).toEqual([128, 128]);
+		expect(layers.at(-1)).toBe(2);
+		// The Low preset keeps no grid, so the blades read the steady field alone.
+		const none = { layer: 0 };
+		wind.texture = none;
+		wind.size = 0;
+		grass.setWindLayer(moving);
+		expect(maps.slice(2)).toEqual([{ wind: none }, { wind: none }]);
+		expect(boxes.slice(2)).toEqual([0, 0]);
+		// The way back gives the box again.
+		wind.texture = medium;
+		wind.size = 128;
+		grass.setWindLayer(moving);
+		expect(maps).toHaveLength(6);
+		expect(boxes.slice(4)).toEqual([128, 128]);
+	});
+	test('grass that no wind moves keeps its own texture', async () => {
+		const { ctx, maps, boxes } = context('high');
+		const grass = await createGrass(ctx, field);
+		grass.setWindLayer({
+			texture: { layer: 1 },
+			origin: [0, 0],
+			size: 128,
+		} as unknown as WindField);
+		expect(maps).toEqual([]);
+		expect(boxes).toEqual([]);
 	});
 	test('the steady settings follow a base wind that a page changes', async () => {
 		const { ctx, updates } = context('high');

@@ -78,6 +78,61 @@ test("the plants read the air in the field's own box, wherever the drawing camer
 	expect(set).toMatchObject({ windLayer: 1, windOrigin: [440, -364] });
 });
 
+test("the plants take the field's new texture and box when a preset change makes the grid again", () => {
+	/** What each material was given: the textures of its calls, and its last uniforms. */
+	const plants: { maps: unknown[]; set: Record<string, unknown> }[] = [];
+	const ctx = {
+		textures: { fromData: () => ({ update() {} }) },
+		quality: { governor: { lowest: false } },
+		materials: {
+			shader() {
+				const plant: (typeof plants)[number] = { maps: [], set: {} };
+				plants.push(plant);
+				return {
+					setMaps: (maps: unknown) => plant.maps.push(maps),
+					setUniform: (name: string, value: unknown) => {
+						plant.set[name] = value;
+					},
+					setSwaySpeed() {},
+				};
+			},
+		},
+	} as unknown as SketchContext;
+	const air = { base: [], gust: [], swirl: [], sent: [], surge: [] };
+	const field = { texture: { layer: 1 }, origin: [0, 0], size: 128, air, pace() {} };
+	const sway = createSway(ctx, { wind: { field } as unknown as Wind });
+	sway.material({ sway: 0.1 });
+	sway.material({ sway: 0.2 });
+	sway.update();
+	// The same grid gives no texture again.
+	expect(plants.map(({ maps }) => maps)).toEqual([[], []]);
+	const medium = { layer: 2 };
+	field.texture = medium;
+	sway.update();
+	sway.update();
+	for (const { maps, set } of plants) {
+		expect(maps).toEqual([{ wind: medium }]);
+		expect(set).toMatchObject({ windLayer: 2, windBox: 128 });
+	}
+	// The Low preset keeps no grid, so the plants read the steady field alone.
+	const none = { layer: 0 };
+	field.texture = none;
+	field.size = 0;
+	sway.update();
+	for (const { maps, set } of plants) {
+		expect(maps).toEqual([{ wind: medium }, { wind: none }]);
+		expect(set).toMatchObject({ windLayer: 0, windBox: 0 });
+	}
+	// The way back gives the box again.
+	field.texture = medium;
+	field.size = 128;
+	sway.update();
+	for (const { maps, set } of plants) {
+		expect(maps).toHaveLength(3);
+		expect(set).toMatchObject({ windLayer: 2, windBox: 128 });
+	}
+});
+
 test('the plants tell the engine how fast their tips may move, by the wind of the moment', () => {
 	const speeds: number[][] = [];
 	const ctx = {
