@@ -1,7 +1,7 @@
 // The two rooms of the light reference under an even white sky, seen from above. ?room=white is a
 // white open-top room with all albedos 0.7; ?room=colour has a red left wall and a green right
 // wall, with a white floor and other walls. The sketch bakes a live probe grid over the room and
-// takes its bounce. ?bounce=0 turns the screen-space bounce light off, and ?grid=0 draws no grid
+// takes its bounce, with the light of every bounce, or of one with ?bounces=1. ?bounce=0 turns the screen-space bounce light off, and ?grid=0 draws no grid
 // and leaves the plain environment light.
 import { bakeProbes, defineSketch, type QueryTarget } from '@null3d/engine';
 
@@ -51,6 +51,7 @@ export default defineSketch(
 			samples: 128,
 			distance: 100,
 			liveBounce: true,
+			bounces: params.get('bounces') === '1' ? 1 : undefined,
 			albedo: (object) => (object ? colours.get(object) : undefined),
 		}).finish();
 		scene.setLightProbeGrid({

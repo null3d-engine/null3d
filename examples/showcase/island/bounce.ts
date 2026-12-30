@@ -4,6 +4,7 @@
 import type { SketchContext } from '@null3d/engine';
 import { type BounceGrid, bounceGrid } from '../../lib/bounce-grid';
 import { SOLID_LAYERS } from '../../lib/layers';
+import { LANTERN_REACH, type TownNight } from './town';
 
 /** The harbor front, the square and the lanes behind them, from under the quay to over the roofs. */
 const BOX = { min: [-170, 2, 130], max: [22, 26, 298] } as const;
@@ -18,8 +19,15 @@ const SMALL = [0.32, 0.25, 0.18] as const;
 /** The least that a row's color holds in every channel when it is only a fade. */
 const FADE = 0.75;
 
-/** Lights the town with its baked grid. Call it once the town's models stand. */
-export function createBounce(ctx: SketchContext, params: URLSearchParams): BounceGrid {
+/**
+ * Lights the town with its baked grid. Call it once the town's models stand. `night` gives the town's
+ * lamps and windows, once it is there: their light in the bake, and how much of it burns now.
+ */
+export function createBounce(
+	ctx: SketchContext,
+	params: URLSearchParams,
+	night: () => TownNight | undefined,
+): BounceGrid {
 	const tone: [number, number, number] = [0, 0, 0];
 	return bounceGrid(ctx, params, {
 		file: new URL('./bounce-light.json', import.meta.url),
@@ -37,5 +45,9 @@ export function createBounce(ctx: SketchContext, params: URLSearchParams): Bounc
 			}
 			return (normal[1] as number) > 0.5 ? PAVING : PLASTER;
 		},
+		emissive: (_, _row, material) => night()?.glow(material),
+		lampClearance: LANTERN_REACH,
+		light: () => night()?.lightAll(BOX.min, BOX.max),
+		lamps: () => night()?.burn ?? 0,
 	});
 }

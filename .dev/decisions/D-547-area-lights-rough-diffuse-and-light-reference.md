@@ -77,13 +77,13 @@ How the data was produced: the same run, at 32,768 paths at each point. WebGL2 r
 
 ### What the engine closes
 
-The screen's light adds the later coloured bounce visibly. At the red side it raises red by 0.037, and at the green side it raises green by 0.037. In the white room it adds 0.015 on average, more near the walls than at the middle. The tracer caught that the grid alone stops after one bounce, and that the screen's light reaches only the surfaces the camera sees. The gap between the engine and the reference stays in D-547's figures for the baked-later-bounces work.
+The screen's light adds the later colored bounce visibly. At the red side it raises red by 0.037, and at the green side it raises green by 0.037. In the white room it adds 0.015 on average, more near the walls than at the middle. The tracer caught that the grid alone stops after one bounce, and that the screen's light reaches only the surfaces the camera sees. [D-565](D-565-later-bounces-in-the-probe-bake.md) gives the light of a grid that holds the later bounces.
 
 ### What stays out
 
 - **Creek and Island** are not traced here. Their surfaces use shader-driven materials, terrain layers, water and foliage that the CPU tracer cannot read from scene data. A tracer there needs a per-scene reader for those materials. The two rooms isolate the same later-bounce term with the engine's rules.
 - **The cost on a phone** is not measured.
-- **Later bounces in the baked grid** belong with the probe bake's fixed-block layout (D-542). The grid holds one bounce, and the warm-corner fit assumes so. Adding bounces there needs the warm-corner fit changed in the same step so the light is not counted twice.
+- **Later bounces in the baked grid** have a record of their own, [D-565](D-565-later-bounces-in-the-probe-bake.md). The figures here are those of a grid of one bounce.
 - **A per-pixel reference picture** is not made. The tracer reports floor values and bounce parts, which the test compares with the engine's pixels.
 
 ## Tests and fault probes
@@ -92,7 +92,7 @@ The screen's light adds the later coloured bounce visibly. At the red side it ra
 - The shader library's cases check `rough_diffuse` itself.
 - The Rust source test `area_lights_spread_by_the_rough_model_and_leave_the_shine_out` checks the shader uses `rough_diffuse` and the unreflected share.
 - The manifest's pictures `area-rough-rect-near`, `area-rough-tube-far` and `area-rough-shine` draw the rough floors and the grazing shine on every path.
-- The browser test `light-reference.spec.ts` checks on WebGL2 that the bounce adds the later light and the coloured walls' bounce. It sets only an upper limit on the gap to the reference, so closer light passes.
+- The browser test `light-reference.spec.ts` checks on WebGL2 that the bounce adds the later light and the colored walls' bounce. Its bounds are those of a grid that holds every bounce ([D-565](D-565-later-bounces-in-the-probe-bake.md)).
 - The shader determinism shard, `NULL3D_SHADER_SHARD=determinism cargo nextest run -p null3d-shaders --test build --profile whole-shader-build`, passed its 1 test in 17.1 s.
 - The GPU check against the light without the rule passed: s4 medium 3.21 to 3.21 ms (+0.5%, same, noise 0.5%); s6 medium 7.87 to 8.05 ms (+2.2%, same, noise 2.2%); s4 high 5.16 to 5.19 ms (+1.1%, same, noise 0.4%); s6 high 11.22 to 11.13 ms (-0.3%, same, noise 1.1%). The benchmark scenes s4 and s6 have no area lights, so this check covers the lit shader's shared change and not the cost of four rough diffuse evaluations per area-light pixel.
 - The gated cost spec `tests/image/area-cost.spec.ts` (`NULL3D_AREA_COST=1`) times four area lights on the effect cost page, `effect-cost.html?effect=area&count=4&scale=1`, at 1600 x 900 on WebGPU. Four rectangle lights add 5.887 ms GPU at High (lights off 2.531 to on 8.419 ms; 4 alternate rounds, load 7.3 to 6.1) and 5.842 ms at Medium, in a quiet run. High draws 4x MSAA and Medium draws FXAA. No quiet run timed the tube lights yet; the same spec times them. The figures hold the whole light, not the part that the rough rule adds.

@@ -5,6 +5,8 @@ import {
 	LIGHT_PROBE_VALUE_COUNTS,
 	LIGHT_PROBE_VALUE_ENVIRONMENT_WEIGHT,
 	LIGHT_PROBE_VALUE_INTENSITY,
+	LIGHT_PROBE_VALUE_LAMP_INTENSITY,
+	LIGHT_PROBE_VALUE_LATER_BOUNCES,
 	LIGHT_PROBE_VALUE_LIVE_BOUNCE,
 	LIGHT_PROBE_VALUE_ORIGIN,
 	LIGHT_PROBE_VALUE_SEES_SKY,
@@ -65,6 +67,13 @@ export interface LightProbeGridOptions {
 	 * hour without a new bake.
 	 */
 	environmentWeight?: number;
+	/**
+	 * The factor of the light that the bake took from lamps and glowing surfaces, 0 or more, beside
+	 * `intensity`. The default is 1. Bake the lamps at their full light, then set this factor as
+	 * they burn: 0 by day, where the grid also reads fewer texels, and 1 at night. It needs a grid
+	 * baked with `liveBounce`, which keeps that light apart from the sun's and the sky's.
+	 */
+	lampIntensity?: number;
 }
 
 const CALL = 'setLightProbeGrid';
@@ -94,6 +103,8 @@ export class SceneLightProbeGrid implements ViewHolder {
 		values.fill(0);
 		if (grid) {
 			const { origin, spacing, counts, intensity = 1, environmentWeight = 1 } = grid;
+			values[LIGHT_PROBE_VALUE_LAMP_INTENSITY] = grid.lampIntensity ?? 1;
+			values[LIGHT_PROBE_VALUE_LATER_BOUNCES] = grid.texture.laterBounces ? 1 : 0;
 			for (let k = 0; k < 3; k++) {
 				values[LIGHT_PROBE_VALUE_ORIGIN + k] = origin[k] as number;
 				values[LIGHT_PROBE_VALUE_SPACING + k] = spacing[k] as number;
@@ -172,6 +183,14 @@ function checkGrid(grid: LightProbeGridOptions | null): void {
 		throw new EngineError(
 			'E1108',
 			`${CALL}() got the environmentWeight ${weight}; it takes 0 to 1.`,
+		);
+	const lamps = grid.lampIntensity ?? 1;
+	if (!Number.isFinite(lamps) || lamps < 0)
+		throw new EngineError('E1108', `${CALL}() got the lampIntensity ${lamps}; it takes 0 or more.`);
+	if (lamps !== 1 && !grid.texture.liveBounce)
+		throw new EngineError(
+			'E1108',
+			`${CALL}() got the lampIntensity ${lamps} for a grid whose lamps are mixed with its other light. Bake the grid with liveBounce: true, which keeps them apart.`,
 		);
 }
 

@@ -59,7 +59,7 @@ function multiply(a: Rgb, b: Rgb): Rgb {
 }
 
 /** The intersection of a ray with a room, or null when it leaves through the open top. */
-function hitRoom(room: Room, origin: Vec3, direction: Vec3): Hit | null {
+export function hitRoom(room: Room, origin: Vec3, direction: Vec3): Hit | null {
 	const [hw, hd, h] = [room.width / 2, room.depth / 2, room.height];
 	let best: Hit | null = null;
 	const consider = (surface: number, t: number, x: number, y: number, z: number) => {
@@ -96,7 +96,7 @@ function hitRoom(room: Room, origin: Vec3, direction: Vec3): Hit | null {
 }
 
 /** The inward unit normal and two unit axes across it for a room surface. */
-function surfaceAxes(surface: number): { normal: Vec3; u: Vec3; v: Vec3 } {
+export function surfaceAxes(surface: number): { normal: Vec3; u: Vec3; v: Vec3 } {
 	switch (surface) {
 		case 0:
 			return { normal: [0, 1, 0], u: [1, 0, 0], v: [0, 0, 1] };
@@ -141,7 +141,8 @@ function roomAlbedos(room: Room): readonly Rgb[] {
 }
 
 /**
- * The light that reaches the floor at world position `(x, z)` in `room`, split by bounce count.
+ * The light that reaches the floor at world position `(x, z)` in `room`, split by bounce count, or
+ * the -x wall at height `x` and depth `z` where `from` is 1.
  * The sky's radiance is `sky`, white unless given. `samples` walks around the floor point and
  * `seed` picks the sequence, so a test's figures repeat.
  */
@@ -152,6 +153,7 @@ export function traceRoom(
 	samples = 65_536,
 	seed = 1,
 	sky: Rgb = [1, 1, 1],
+	from: 0 | 1 = 0,
 ): BounceLight {
 	const albedos = roomAlbedos(room);
 	const random = makeRandom(seed);
@@ -163,9 +165,9 @@ export function traceRoom(
 		[0, 0, 0, 0, 0],
 	];
 	for (let sample = 0; sample < samples; sample++) {
-		let weight: Rgb = albedos[0] as Rgb;
-		let point: Vec3 = [x, LIFT, z];
-		let surface = 0;
+		let weight: Rgb = albedos[from] as Rgb;
+		let point: Vec3 = from === 0 ? [x, LIFT, z] : [LIFT - room.width / 2, x, z];
+		let surface: number = from;
 		let bounces = 0;
 		for (let depth = 0; depth <= MAX_BOUNCES; depth++) {
 			const direction = cosineDirection(surfaceAxes(surface).normal, surface, random(), random());
@@ -223,5 +225,22 @@ export const COLOURED_ROOM: Room = {
 		[0.1, 0.8, 0.15],
 		[0.7, 0.7, 0.7],
 		[0.7, 0.7, 0.7],
+	],
+};
+
+/**
+ * A lane of the Island's town: a paved lane 4 m wide between two plaster fronts 8 m high, with the
+ * mean colors that the town's bake gives them. Its ends are black and lie 20 m away.
+ */
+export const PALE_LANE: Room = {
+	width: 4,
+	depth: 40,
+	height: 8,
+	albedos: [
+		[0.21, 0.18, 0.13],
+		[0.62, 0.58, 0.5],
+		[0.62, 0.58, 0.5],
+		[0, 0, 0],
+		[0, 0, 0],
 	],
 };

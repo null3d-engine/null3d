@@ -175,7 +175,8 @@ struct EnvironmentLight {
 /// scene sets none, `origin.w` is 0 and no shader reads it.
 struct ProbeGrid {
     /// The grid's corner of least x, y and z, and 0 while the scene sets no grid,
-    /// 1 for a grid of baked light and 2 for a grid with a live bounce.
+    /// 1 for a grid of baked light and 2 for a grid with a live bounce. A grid that holds the light
+    /// of later bounces adds 2 to either.
     origin: vec4f,
     /// One over the spacing between probes along each axis, 0 for an axis one probe deep. A shader
     /// scales the grid's coordinates by it, and divides by 1 in place of the 0. The last number is
@@ -189,7 +190,8 @@ struct ProbeGrid {
     /// What each unit of a surface normal's x adds to the bounce's factor, in `xyz`, and the factor
     /// of the sky's light.
     bounce_x: vec4f,
-    /// What each unit of a surface normal's z adds to the bounce's factor, in `xyz`, and a spare.
+    /// What each unit of a surface normal's z adds to the bounce's factor, in `xyz`, and the factor
+    /// of the light that a live grid's bake took from lamps and glowing surfaces.
     bounce_z: vec4f,
 }
 

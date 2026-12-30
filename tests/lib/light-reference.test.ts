@@ -1,7 +1,7 @@
 // The room tracer of the tests' light reference: it must split the light by its bounces, keep
 // the light of later bounces, and take each wall's color.
 import { describe, expect, it } from 'bun:test';
-import { COLOURED_ROOM, traceRoom, WHITE_ROOM } from './light-reference.ts';
+import { COLOURED_ROOM, PALE_LANE, traceRoom, WHITE_ROOM } from './light-reference.ts';
 
 describe('the room light reference', () => {
 	it('gives a white floor under an even sky the albedo times the sky radiance alone with no bounce', () => {
@@ -30,5 +30,13 @@ describe('the room light reference', () => {
 		const green = traceRoom(COLOURED_ROOM, 2.4, 0, 32_768, 5).total;
 		expect(red[0]).toBeGreaterThan(red[1] * 1.15);
 		expect(green[1]).toBeGreaterThan(green[0] * 1.15);
+	});
+
+	it('starts at a wall as well as at the floor', () => {
+		// The top edge of the wall sees half of the hemisphere's sky and more, and its foot less.
+		const top = traceRoom(PALE_LANE, 7.9, 0, 4096, 7, [1, 1, 1], 1).direct[0] / 0.62;
+		const foot = traceRoom(PALE_LANE, 0.1, 0, 4096, 7, [1, 1, 1], 1).direct[0] / 0.62;
+		expect(top).toBeCloseTo(0.5, 1);
+		expect(foot).toBeLessThan(0.1);
 	});
 });

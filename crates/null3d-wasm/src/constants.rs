@@ -367,8 +367,12 @@ pub mod light_probe_value {
     /// 1 where the probes see some of the sky, so the environment lights what lies past the grid's
     /// box, and 0 where they see none and the edge probes light it.
     pub const SEES_SKY: u32 = 12;
+    /// The factor of the light that a live grid's bake took from lamps and glowing surfaces.
+    pub const LAMP_INTENSITY: u32 = 13;
+    /// 1 where the probes hold the light of more than one bounce, and 0 where they hold one.
+    pub const LATER_BOUNCES: u32 = 14;
     /// The values in the block.
-    pub const COUNT: u32 = 13;
+    pub const COUNT: u32 = 15;
 }
 
 /// The places of the background's values in the block that `backgroundValues` gives: 32-bit floats
@@ -1631,6 +1635,8 @@ pub fn typescript() -> String {
                 ("ENVIRONMENT_WEIGHT", light_probe_value::ENVIRONMENT_WEIGHT),
                 ("LIVE_BOUNCE", light_probe_value::LIVE_BOUNCE),
                 ("SEES_SKY", light_probe_value::SEES_SKY),
+                ("LAMP_INTENSITY", light_probe_value::LAMP_INTENSITY),
+                ("LATER_BOUNCES", light_probe_value::LATER_BOUNCES),
                 ("COUNT", light_probe_value::COUNT),
             ],
         ),

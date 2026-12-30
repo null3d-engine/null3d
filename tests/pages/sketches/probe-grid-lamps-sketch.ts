@@ -4,7 +4,7 @@
 // while the white-sky bounce is scaled to zero. ?bounce turns the screen's bounce light on. ?later
 // adds a floor outside the grid's box: the grid gives it no light, so only screen-space bounce light
 // from the lit wall can light it. ?instanced draws the wall and window as one two-material prefab
-// batch through createInstances.
+// batch through createInstances. ?dim lets the baked window give a quarter of its light.
 import { bakeProbes, defineSketch, type InstanceBatch, type QueryTarget } from '@null3d/engine';
 import { boxPrimitive, GltfBuilder } from '../lib/gltf-files';
 
@@ -103,6 +103,8 @@ export default defineSketch(
 			spacing: 1,
 			samples: 128,
 			liveBounce: params.has('live'),
+			// One bounce, so the wall takes the window's light alone.
+			bounces: 1,
 			albedo: (object: QueryTarget | null) =>
 				object === wall || object === batch || (floor !== undefined && object === floor)
 					? WALL
@@ -113,6 +115,7 @@ export default defineSketch(
 			origin: grid.origin,
 			spacing: grid.spacing,
 			counts: grid.counts,
+			lampIntensity: params.has('dim') ? 0.25 : 1,
 		});
 		return {};
 	},

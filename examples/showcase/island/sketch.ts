@@ -966,7 +966,7 @@ export default defineSketch(
 					},
 				);
 			void settleTown().then(landed, landed);
-			if (params.get('bounce') !== 'off') bounce = createBounce(ctx, params);
+			if (params.get('bounce') !== 'off') bounce = createBounce(ctx, params, () => night);
 			void settleTraffic().then(() => landed(), landed);
 		};
 		// A step that throws ends the wait as a failure, so the loading card never waits for ever.
@@ -981,7 +981,7 @@ export default defineSketch(
 			// never shows the plainer town that a live page falls back to.
 			const missing = (await townSettled) ?? grown.failure;
 			if (missing !== undefined) throw missing;
-			if (params.get('bounce') !== 'off') bounce = createBounce(ctx, params);
+			if (params.get('bounce') !== 'off') bounce = createBounce(ctx, params, () => night);
 			await bounce?.ready;
 			// The stage writes the light its maps give before the first frame draws.
 			await stage.ready();
@@ -1003,7 +1003,6 @@ export default defineSketch(
 				const t = time.now;
 				stage.update(dt);
 				if (shaded) updateCloudShade();
-				bounce?.update();
 				// The scene's own ambient takes the hour, eased by the same share as the town's lamps.
 				const dawn = dawnShare(stage.hours);
 				const ambientNow = ambientAt(stage.lamps, dawn);
@@ -1022,6 +1021,8 @@ export default defineSketch(
 				// the trees sway with it and the pools' ripples and surface take it next.
 				wind.update();
 				night?.update(eye, Math.max(stage.lamps, LAMPS_AT_DAWN * dawn), stage.hours);
+				// The town's lamps take their hour first, since their bounce burns as they do.
+				bounce?.update();
 				land.update(eye);
 				town.update(t);
 				if (sea.state) {

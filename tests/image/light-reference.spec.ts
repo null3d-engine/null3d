@@ -1,8 +1,8 @@
 // The light reference for later bounces: a path-traced room open at the top under an even sky,
-// compared with the engine's live probe grid and screen-space bounce light. The reference
-// follows light through every bounce and reports the direct light, the first bounce and the
-// later bounces separately (tests/lib/light-reference.ts). The white room measures the total
-// light; the red and green room measures how each wall's colour boxes the other side's floor.
+// compared with the engine's live probe grid of every bounce, alone and with the screen-space bounce
+// light beside it. The reference reports the direct light, the first bounce and the later bounces
+// apart (tests/lib/light-reference.ts). The white room measures the total light; the red and green
+// room measures how each wall's colour reaches the floor beside it.
 import { expect, type Page, test } from '@playwright/test';
 import { COLOURED_ROOM, type Rgb, traceRoom, WHITE_ROOM } from '../lib/light-reference.ts';
 import { loadResult } from '../lib/page-result.ts';
@@ -78,76 +78,58 @@ const WHITE_POINTS = [
 	[0, -2.2],
 	[0, 2.2],
 ] as const;
-const COLOUR_POINTS = [
-	[-2.4, 0],
-	[2.4, 0],
-	[0, 0],
-] as const;
-
 /** Every path draws these rooms alike, and `bounce.spec.ts` covers the bounce light on each. */
 const query = 'gpu=webgl2&preset=high';
 
-test('the white room takes its later bounces toward the reference', async ({ page }) => {
+test("the white room's floor takes the light of every bounce", async ({ page }) => {
 	test.setTimeout(240_000);
-	const first = await draw(page, query, 'white', false);
-	const later = await draw(page, query, 'white', true);
-	let firstMean = 0;
-	let laterMean = 0;
-	let referenceFirst = 0;
-	let referenceTotal = 0;
+	const grid = await draw(page, query, 'white', false);
+	const both = await draw(page, query, 'white', true);
+	const mean = { grid: 0, both: 0, first: 0, total: 0 };
 	for (const [x, z] of WHITE_POINTS) {
 		const ref = traceRoom(WHITE_ROOM, x, z, 32_768, 3, [1, 1, 1]);
-		const plain = lightAt(first, x, z);
-		const all = lightAt(later, x, z);
-		console.log(
-			`white (${x}, ${z}): grid ${plain[0].toFixed(3)}, both ${all[0].toFixed(3)}, ref direct+once ${(ref.direct[0] + ref.once[0]).toFixed(3)}, total ${ref.total[0].toFixed(3)}`,
-		);
-		firstMean += plain[0] / WHITE_POINTS.length;
-		laterMean += all[0] / WHITE_POINTS.length;
-		referenceFirst += (ref.direct[0] + ref.once[0]) / WHITE_POINTS.length;
-		referenceTotal += ref.total[0] / WHITE_POINTS.length;
+		mean.grid += lightAt(grid, x, z)[0] / WHITE_POINTS.length;
+		mean.both += lightAt(both, x, z)[0] / WHITE_POINTS.length;
+		mean.first += (ref.direct[0] + ref.once[0]) / WHITE_POINTS.length;
+		mean.total += ref.total[0] / WHITE_POINTS.length;
 	}
 	console.log(
-		`white means: grid ${firstMean.toFixed(3)} (ref first ${referenceFirst.toFixed(3)}), with bounce ${laterMean.toFixed(3)} (ref total ${referenceTotal.toFixed(3)}), gap ${((1 - laterMean / referenceTotal) * 100).toFixed(1)}%`,
+		`white means: grid ${mean.grid.toFixed(3)}, with the screen's light ${mean.both.toFixed(3)}, exact ${mean.total.toFixed(3)}, of which ${mean.first.toFixed(3)} with one bounce`,
 	);
-	expect(firstMean).toBeGreaterThan(0.2);
-	expect(referenceTotal).toBeGreaterThan(referenceFirst * 1.1);
-	// The screen's light takes some of the later light that the one-bounce grid lacks.
-	expect(laterMean).toBeGreaterThan(firstMean + 0.008);
-	expect(laterMean).toBeLessThan(firstMean + 0.05);
-	const gap = 1 - laterMean / referenceTotal;
-	expect(gap).toBeLessThan(0.27);
+	// The grid gives more than exact light with one bounce holds, and no more than all of it.
+	expect(mean.grid).toBeGreaterThan(mean.first * 1.05);
+	expect(mean.grid / mean.total).toBeGreaterThan(0.88);
+	expect(mean.grid / mean.total).toBeLessThan(1.04);
+	// The screen's light takes the place of the grid's own, so the two do not add up.
+	expect(Math.abs(mean.both - mean.grid)).toBeLessThan(0.03);
 });
 
-test("a red wall and a green wall colour the floor's later bounces", async ({ page }) => {
+test("a red wall and a green wall colour the floor's light through every bounce", async ({
+	page,
+}) => {
 	test.setTimeout(240_000);
-	const first = await draw(page, query, 'colour', false);
-	const later = await draw(page, query, 'colour', true);
-	for (const [x, z] of COLOUR_POINTS) {
-		const ref = traceRoom(COLOURED_ROOM, x, z, 32_768, 5, [1, 1, 1]);
-		const plain = lightAt(first, x, z);
-		const all = lightAt(later, x, z);
+	const grid = await draw(page, query, 'colour', false);
+	const both = await draw(page, query, 'colour', true);
+	for (const [x, own, other] of [
+		[-2.4, 0, 1],
+		[2.4, 1, 0],
+	] as const) {
+		const ref = traceRoom(COLOURED_ROOM, x, 0, 32_768, 5, [1, 1, 1]);
+		const plain = lightAt(grid, x, 0);
+		const all = lightAt(both, x, 0);
+		const shown = (light: Rgb) => light.map((v) => v.toFixed(3)).join(', ');
 		console.log(
-			`colour (${x}, ${z}): grid ${plain.map((v) => v.toFixed(3)).join(',')}, both ${all.map((v) => v.toFixed(3)).join(',')}, ref first ${[ref.direct[0] + ref.once[0], ref.direct[1] + ref.once[1], ref.direct[2] + ref.once[2]].map((v) => v.toFixed(3)).join(',')}, total ${ref.total.map((v) => v.toFixed(3)).join(',')}`,
+			`colour ${x}: grid ${shown(plain)}, with the screen's light ${shown(all)}, exact ${shown(ref.total)}`,
 		);
+		// More of the wall's own color than exact light with one bounce holds, and no more than all.
+		const first = ref.direct[own] + ref.once[own];
+		for (const light of [plain, all]) {
+			expect(light[own]).toBeGreaterThan(first * 1.05);
+			expect(light[own]).toBeLessThan(ref.total[own] * 1.03);
+			expect(light[own]).toBeGreaterThan(light[other] * 1.15);
+		}
+		// The screen sees the wall itself where a probe holds four soft numbers, so the other wall's
+		// color falls.
+		expect(all[other]).toBeLessThan(plain[other] - 0.01);
 	}
-	const redFirst = lightAt(first, -2.4, 0);
-	const greenFirst = lightAt(first, 2.4, 0);
-	const red = lightAt(later, -2.4, 0);
-	const green = lightAt(later, 2.4, 0);
-	const redReference = traceRoom(COLOURED_ROOM, -2.4, 0, 32_768, 5);
-	const greenReference = traceRoom(COLOURED_ROOM, 2.4, 0, 32_768, 5);
-	expect(redReference.total[0] - redReference.direct[0] - redReference.once[0]).toBeGreaterThan(
-		0.05,
-	);
-	expect(
-		greenReference.total[1] - greenReference.direct[1] - greenReference.once[1],
-	).toBeGreaterThan(0.05);
-	// The screen's light adds the red and green walls' later bounce to the floor.
-	expect(red[0]).toBeGreaterThan(redFirst[0] + 0.025);
-	expect(red[0]).toBeLessThan(redFirst[0] + 0.06);
-	expect(green[1]).toBeGreaterThan(greenFirst[1] + 0.025);
-	expect(green[1]).toBeLessThan(greenFirst[1] + 0.06);
-	expect(red[0]).toBeGreaterThan(red[1] * 1.05);
-	expect(green[1]).toBeGreaterThan(green[0] * 1.05);
 });

@@ -176,14 +176,17 @@ export interface BackgroundOptions {
 export type BackgroundSource = AtmosphereBackground | Cubemap | Environment | SkyBackground | Texture;
 
 export interface BakeProbesOptions {
-	albedo?: (object: QueryTarget | null, instance: number, normal: Float32Array) => readonly [number, number, number] | undefined;
+	albedo?: (object: QueryTarget | null, instance: number, normal: Float32Array, fromSky: boolean) => readonly [number, number, number] | undefined;
+	bounces?: number;
 	box: {
 		max: readonly [number, number, number];
 		min: readonly [number, number, number];
 	};
 	distance?: number;
+	emissive?: (object: QueryTarget | null, instance: number, material: Material | undefined) => readonly [number, number, number] | undefined;
 	environment?: Environment | null;
 	environmentOptions?: EnvironmentOptions;
+	lampClearance?: number;
 	layers?: number;
 	liveBounce?: boolean;
 	samples?: number;
@@ -1514,6 +1517,7 @@ export declare class LightProbeGridData {
 	readonly coefficients: Float32Array;
 	readonly counts: [number, number, number];
 	fixedCoefficients: Float32Array | undefined;
+	laterBounces: boolean;
 	readonly liveBounce: boolean;
 	readonly origin: Float32Array;
 	readonly skyVisibility: Float32Array;
@@ -1526,6 +1530,7 @@ export interface LightProbeGridOptions {
 	counts: ArrayLike<number>;
 	environmentWeight?: number;
 	intensity?: number;
+	lampIntensity?: number;
 	origin: ArrayLike<number>;
 	spacing: ArrayLike<number>;
 	texture: Texture;
