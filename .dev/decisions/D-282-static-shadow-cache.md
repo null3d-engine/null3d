@@ -246,8 +246,12 @@ the look matters.
 - Turning the setting on or off makes the shadow map again, as only a map that takes copies has the
   usage for them. So every cascade draws in that frame, whatever its turn.
 - The still map takes only the memory that the shadow maps leave of the preset's limit. The limit is
-  16, 72 and 96 MiB on Low, Medium and High, and Ultra has none. The sun's cascades and the atlas of
+  16, 72 and 256 MiB on Low, Medium and High, and Ultra has none. The sun's cascades and the atlas of
   the other lights count first.
+- High's limit was 96 MiB, a first figure that no one had measured. The Island asks for four cascades
+  of 4,096 texels at High, 128 MiB, so it kept no layer there. On an M3 Max its frames then gained
+  nothing over the build before. At 256 MiB all four layers fit while no lamp casts. This value waits
+  for a measurement: it stays only if the Island's frames get shorter with it on that machine.
 - The cascades take layers in the order second, third, fourth, nearest. They give layers up in the
   frame that has no room for them, and take them back after 120 frames with room.
 - A layer keeps the format and the size of the shadow map's, because a copy needs both to be the same.
@@ -256,9 +260,10 @@ the look matters.
   | --- | --- | --- | --- |
   | 2 cascades of 2,048 texels | 16 MiB | 16 MiB | 32 MiB |
   | 3 cascades of 2,048 texels | 24 MiB | 24 MiB | 48 MiB |
-  | 3 of 2,048 texels, 64 MiB of atlas | 24 MiB | 8 MiB | 96 MiB |
+  | 3 of 2,048 texels, 64 MiB of atlas | 24 MiB | 24 MiB | 112 MiB |
   | 4 cascades of 2,048 texels | 32 MiB | 32 MiB | 64 MiB |
-  | 4 cascades of 4,096 texels | 128 MiB | none | 128 MiB |
+  | 4 cascades of 4,096 texels | 128 MiB | 128 MiB | 256 MiB |
+  | 4 of 4,096 texels, 64 MiB of atlas | 128 MiB | 64 MiB | 256 MiB |
 - The draws into the still map have a pass role of their own, so a GPU time tells them from the
   cascades' passes.
 

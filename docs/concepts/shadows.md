@@ -221,11 +221,11 @@ Each box is a thirty-second part wider than without the kept map. So a camera th
 
 A light that turns in every frame leaves nothing to keep. The cascades then draw all their casters, as without the kept map. So a sun that moves in steps, with rests between them, costs less than one that never rests.
 
-A cascade's kept map takes as much GPU memory as the cascade's own map. It only saves time, so it takes no more than the other shadow maps leave of the preset's limit. The limit is 72 MiB on Medium and 96 on High. It counts the cascades, their kept maps and the [shadow atlas](#spot-and-point-light-shadows).
+A cascade's kept map takes as much GPU memory as the cascade's own map. It only saves time, so it takes no more than the other shadow maps leave of the preset's limit. The limit is 72 MiB on Medium and 256 on High. It counts the cascades, their kept maps and the [shadow atlas](#spot-and-point-light-shadows).
 
 The second cascade gets a kept map first and the nearest one last, since most of what moves is near the camera. When a light needs more of the atlas, the kept maps go first, in that frame. A cascade without one draws every caster, and its shadows look the same.
 
-So larger shadow maps can cost their own kept maps. Four cascades of 2,048 texels take 32 MiB and leave room to keep them all. Four of 4,096 take 128 MiB and keep none on High. Spot and point lights with shadows take room from them too.
+So larger shadow maps can cost their own kept maps. On Medium, three cascades of 2,048 texels take 24 MiB and leave room to keep them all, and three of 4,096 take 96 MiB and keep none. On High, four of 4,096 take 128 MiB, and their kept maps take the other 128. Spot and point lights with shadows take room from them too.
 
 The `keepStillShadows` quality setting turns the kept maps on and off, also during play: `quality.set({ keepStillShadows: false })` gives their memory back. WebGL2 cannot copy depth, so it keeps no such map and draws every caster.
 

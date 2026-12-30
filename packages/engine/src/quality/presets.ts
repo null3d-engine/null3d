@@ -591,7 +591,7 @@ export interface QualitySettings {
 	 * cascade that draws copies that map and draws only the moving casters over it, so a scene of
 	 * many still casters draws its shadows for less GPU time. Each kept map takes as much GPU memory
 	 * as the cascade's own, and a cascade gets one only while all shadow maps together then take no
-	 * more than 16, 72 or 96 MiB on Low, Medium and High. Without one it draws every caster, and the
+	 * more than 16, 72 or 256 MiB on Low, Medium and High. Without one it draws every caster, and the
 	 * shadows look the same. A cascade draws its still casters again when the light turns, when one of them
 	 * changes, and at intervals while the camera moves. It has no effect on WebGL2. High and Ultra
 	 * turn it on. It changes during play.
@@ -954,12 +954,13 @@ export const isPreset = (value: unknown): value is QualityPreset =>
 /**
  * The MiB of GPU memory that each preset lets the shadow maps take before the cascades give up the
  * kept maps of their still casters: the sun's cascades, their kept maps, and the atlas of the spot
- * and point lights. A kept map only saves time, so it is the first to go.
+ * and point lights. A kept map only saves time, so it is the first to go. High has room for four
+ * cascades of 4,096 texels and a kept map for each. That value waits for a measurement (D-282).
  */
 export const STILL_SHADOW_LIMIT_MIB: Readonly<Record<QualityPreset, number>> = {
 	low: 16,
 	medium: 72,
-	high: 96,
+	high: 256,
 	ultra: Number.POSITIVE_INFINITY,
 };
 
