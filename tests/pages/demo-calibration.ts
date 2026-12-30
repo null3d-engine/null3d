@@ -80,6 +80,7 @@ run('demo-calibration', async () => {
 		sketch: demo.sketch,
 		largeWorld: demo.largeWorld,
 		hdr: demo.hdr,
+		antialias: demo.antialias,
 		momentTransparency: demo.momentTransparency,
 		targetFps: demo.targetFps,
 		stats: false,

@@ -177,5 +177,5 @@ for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
 			const means = columnMeans(data, width);
 			const edge = bandMean(means, SEA) - bandMean(means, SKY);
 			console.log(`HORIZON ${tier} sheet ${name}: the sea's edge ${edge.toFixed(2)} levels`);
-			expect(edge, 'the levels by which the sea outshines the sky').toBeLessThan(limit);
+			expect(Math.abs(edge), 'the levels between the sea and the sky').toBeLessThan(limit);
 		});

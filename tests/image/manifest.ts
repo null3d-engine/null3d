@@ -1184,7 +1184,9 @@ const PRESET_MODE_DEMOS: readonly string[] = [
  * other test asks for the references' MSAA. The edges scene draws at each preset, and the others at
  * High. The scenes are those whose looks the mode decides: thin
  * lines, leaves cut out of cards, a see-through canvas, and glass over the copied scene. The demos
- * among them also check the shader words that a visitor's page asks for against the examples' list.
+ * among them also check the shader words of the preset's mode against the examples' list. A visitor's
+ * page asks for the same words, unless the demo names a mode of its own, as the plants and the lines
+ * do.
  * The edges, the room and the scaled boxes draw a scene whose picture in the preset's mode the
  * references hold already, so they fail when the preset's mode changes.
  */
@@ -1840,7 +1842,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// The layered clouds in a planar mirror, behind a tower and a thin post: a flat mirror and rippled
 	// water under a still sky, then with the clouds adrift, and while the camera turns too. The
 	// software GPU marches fewer steps of the same layers. Every frame marches every pixel here, so no
-	// case shows clouds that wait for their turn. The still cases average the two frames that the page
+	// case shows clouds that wait for their turn. Each case averages the last two frames that the page
 	// draws, in the mirror as in the sky.
 	{
 		name: 'mirror-clouds',

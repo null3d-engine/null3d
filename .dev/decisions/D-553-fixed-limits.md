@@ -85,6 +85,8 @@ A large mesh does not wait for that frame. A step writes the new data behind the
 
 The buffers decide what room they keep from the sizes that the upload needs, and not from those before it. A page's room to grow leaves out what the pages after it need.
 
+So one frame can send every page of the meshes again, and no fixed size bounds its work: the 4 MiB only keep a frame from starting another step. That was so before the gaps closed early too. No browser run has timed the frame in which a large mesh changes its level.
+
 The meshes still pass the limit for a short time while content loads. A mesh drops no level before its planned levels have all arrived, one in each frame. Smaller steps can leave up to 4 MiB of old and new data, beside the quarter of the pages. The `fixed-limits.html` test page shows the size, with one sphere of 25.5 MB, a limit of 25.2 MB (24 MiB) and a software GPU. The highest sample of `limits.geometry.used`, of about one a second:
 
 | Build | WebGPU | WebGL2 |
