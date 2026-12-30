@@ -326,8 +326,8 @@ describe('the preset table', () => {
 		]);
 	});
 
-	it('takes FXAA on Low, and MSAA from Medium up', () => {
-		expect(QUALITY_SETTINGS.antialias.presets).toEqual(['fxaa', 'msaa', 'msaa', 'msaa']);
+	it('takes FXAA on each preset that the engine picks, and MSAA on Ultra alone (D-556)', () => {
+		expect(QUALITY_SETTINGS.antialias.presets).toEqual(['fxaa', 'fxaa', 'fxaa', 'msaa']);
 		expect(QUALITY_SETTINGS.antialias.changes).toBe('preset');
 	});
 
@@ -502,7 +502,7 @@ describe('presetSettings', () => {
 			maxAnisotropy: 4,
 			textureMemoryMiB: 512,
 			uploadBytesPerFrame: 4 * MIB,
-			antialias: 'msaa',
+			antialias: 'fxaa',
 			shadowCascades: 3,
 			shadowMapSize: 2048,
 			shadowTiles: 8,
@@ -552,7 +552,7 @@ describe('presetSettings', () => {
 			maxAnisotropy: 8,
 			textureMemoryMiB: 1024,
 			uploadBytesPerFrame: 8 * MIB,
-			antialias: 'msaa',
+			antialias: 'fxaa',
 			shadowCascades: 3,
 			shadowMapSize: 2048,
 			shadowTiles: 16,

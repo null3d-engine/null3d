@@ -109,6 +109,9 @@ run('card-pair', async (): Promise<Record<string, unknown>> => {
 		canvas,
 		sketch: `/tests/pages/sketches/card-pair-sketch.ts?kind=${kind}&mode=${mode}&dist=${sweep[0] ?? dist}&scale=${scale}${roughness ? `&roughness=${roughness}` : ''}${forwarded}`,
 		preset,
+		// The limits of the crown's value, spread and mass were measured with MSAA. FXAA draws thin
+		// leaves thinner than a card shows them.
+		antialias: 'msaa',
 		stats: false,
 		maxPixelRatio: Number(params.get('ratio') ?? 1),
 	});

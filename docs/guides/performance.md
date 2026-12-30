@@ -47,6 +47,7 @@ Run the pass on a development build first, because its console names faults that
 | Too much geometry | `triangles`, against the size of the objects on the screen | Give file meshes levels of detail, and simplify what never fills the view ([Levels of detail](../concepts/lod.md)) |
 | Too many layers of pixels | GPU time that falls with a smaller canvas | Cut out leaves with `alphaMode: 'mask'` instead of blending, keep large see-through surfaces few, and cap the pixel ratio ([See-through objects](#see-through-objects)) |
 | Lights and shadows | GPU time that falls with shadows off | Fewer lights that cast shadows, and shorter light ranges ([Point and spot lights](#point-and-spot-lights), [Shadows](#shadows)) |
+| MSAA in a scene with costly light | GPU time that falls with `?aa=fxaa`, on a page that asks for `antialias: 'msaa'` or draws Ultra | MSAA multiplies the cost of the light. Draw with FXAA, as the presets below Ultra do, or make the light cheaper ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)) |
 | Post effects | GPU time that falls with each effect off | Keep the effects on, and let the [quality presets](../concepts/quality-presets.md) and the governor lower or turn them off ([Post effects](#post-effects-and-scene-passes)) |
 | Memory | The peak, against the device's limit | Smaller compressed textures, indexed meshes, and rays that test only the `layers` they need ([Memory peak](#memory-peak), [Raycasts](../api/raycast.md)) |
 
@@ -241,6 +242,8 @@ The preset sets every quality setting, from the pixel ratio cap to the effects' 
 WebGL2 draws the depth prepass on every preset, and no preset turns on occlusion culling there.
 
 The pixel ratio cap often decides GPU time on a phone, because the GPU shades each device pixel. Low caps the ratio at 1.5, which fills a quarter of the pixels of a phone screen at ratio 3.
+
+Every preset below Ultra smooths edges with FXAA, on every kind of device. MSAA multiplies the cost of a scene's light. It is almost free in a light scene, and can add more than half to the opaque pass of a heavy one. Ask for `antialias: 'msaa'` where thin lines carry the picture, and measure the scene with it. Such lines are wires, fences, railings, thin twigs and text in the scene ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)).
 
 Judge detail by its size to the eye, in CSS pixels. A dense screen shows each leaf and each small triangle through more pixels, so a limit in device pixels draws much more there for a gain that few people see. Dense foliage is the usual case: its many small triangles also cost most with MSAA. Thin it with distance before you drop an effect ([Leaf cards](../concepts/lod.md#leaf-cards)), and compare the pictures at full size.
 

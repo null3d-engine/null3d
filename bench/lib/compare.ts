@@ -7,9 +7,19 @@
 // its busiest thread. It judges GPU time per frame too, on a page whose runs of both builds timed
 // the GPU. CI's Mac machine has no GPU timer, so there it judges CPU time alone. A machine with a
 // real GPU, such as a developer's computer, also catches a change that slows only the GPU.
+import {
+	presetIndex,
+	QUALITY_PRESETS,
+	QUALITY_SETTINGS,
+} from '../../packages/engine/src/quality/presets.ts';
 import type { Shard } from '../../tests/lib/runs.ts';
 import { findAckValues, isBareAck } from '../../tools/hooks/commit-ack.ts';
-import { type BenchScene, REFERENCE_PRESET_SWITCH } from './parity';
+import {
+	type BenchScene,
+	namesAntialias,
+	REFERENCE_ANTIALIAS_SWITCH,
+	REFERENCE_PRESET_SWITCH,
+} from './parity';
 import { type BenchResult, median, ownWorkMs, summarizeRuns } from './report';
 
 /** The two builds of a comparison. */
@@ -47,12 +57,18 @@ export interface DroppedRun {
  * engine otherwise chooses the quality preset itself and checks it with the first frames' rate, and
  * on a busy machine that check lowers it in some runs and not in others. A named preset turns the
  * check and the crash marker off, and the desktop's preset, High within each GPU path's ceiling,
- * keeps the work that a desktop draws. The governor stays off, because a step during the measured
+ * keeps the work that a desktop draws. Both builds draw MSAA, the mode of the picture references
+ * and of three.js's four samples, so a build whose presets name another mode still draws the same
+ * work. The governor stays off, because a step during the measured
  * seconds would change what the rest of the run draws. A scene whose characters would otherwise do
  * less work than its twin's adds a switch of its own, in `SCENE_COMPARISON_SWITCHES`.
  * .dev/benchmarks.md gives the measurements.
  */
-export const COMPARISON_SWITCHES: readonly string[] = [REFERENCE_PRESET_SWITCH, 'governor=off'];
+export const COMPARISON_SWITCHES: readonly string[] = [
+	REFERENCE_PRESET_SWITCH,
+	REFERENCE_ANTIALIAS_SWITCH,
+	'governor=off',
+];
 
 /**
  * The switches that one scene's compared pages need beyond those of every page, so that both builds
@@ -79,10 +95,17 @@ export const ALL_COMPARISON_SWITCHES: readonly string[] = [
  * themselves.
  */
 export function comparisonSwitches(scene: BenchScene, switches: string): string[] {
-	const named = new Set(switches.split('&').map((entry) => entry.split('=')[0]));
-	return [...COMPARISON_SWITCHES, ...(SCENE_COMPARISON_SWITCHES[scene] ?? [])].filter(
-		(entry) => !named.has(entry.split('=')[0]),
-	);
+	const entries = new URLSearchParams(switches);
+	const named = new Set(entries.keys());
+	// The page's own `antialias` names the mode too, and the engine's `aa` would win over it.
+	if (namesAntialias(switches)) named.add('aa');
+	// A command that names a preset measures that preset, with the mode that this build's table gives
+	// it. The switch names the mode, so a baseline whose table gives another draws the same work.
+	const preset = QUALITY_PRESETS.find((name) => name === entries.get('preset'));
+	const own = preset && `aa=${QUALITY_SETTINGS.antialias.presets[presetIndex(preset)]}`;
+	return [...COMPARISON_SWITCHES, ...(SCENE_COMPARISON_SWITCHES[scene] ?? [])]
+		.filter((entry) => !named.has(entry.split('=')[0] ?? ''))
+		.map((entry) => (entry === REFERENCE_ANTIALIAS_SWITCH ? (own ?? entry) : entry));
 }
 
 /**

@@ -49,6 +49,7 @@ const product = (a: Value, b: Value): Value =>
 		: each(a, b, TIMES);
 const TIMES = (a: number, b: number) => a * b;
 const PLUS = (a: number, b: number) => a + b;
+const MINUS = (a: number, b: number) => a - b;
 
 /** Whether the type that `words` write is of whole numbers. */
 const isWhole = (words: string) => /^\s*(?:[iu]32|vec[234](?:[iu]|<[iu]32>))\b/.test(words);
@@ -67,6 +68,7 @@ const NATIVE: Record<string, Native> = {
 	u32: whole,
 	abs: one(Math.abs),
 	floor: one(Math.floor),
+	fract: one((v) => v - Math.floor(v)),
 	sqrt: one(Math.sqrt),
 	log2: one(Math.log2),
 	exp2: one((v) => 2 ** v),
@@ -76,6 +78,8 @@ const NATIVE: Record<string, Native> = {
 	min: two(Math.min),
 	max: two(Math.max),
 	clamp: (v: Value, low: Value, high: Value) => each(each(v, low, Math.max), high, Math.min),
+	mix: (a: Value, b: Value, share: Value) =>
+		each(each(a, each(1, share, MINUS), TIMES), each(b, share, TIMES), PLUS),
 	normalize: (v: number[]) => v.map((c) => c / Math.sqrt(dot(v, v))),
 	dot,
 	cross: ([a = 0, b = 0, c = 0]: number[], [d = 0, e = 0, f = 0]: number[]) => [

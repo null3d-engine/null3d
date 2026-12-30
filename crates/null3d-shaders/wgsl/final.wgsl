@@ -628,6 +628,16 @@ fn luma(c: vec4f) -> f32 {
     return select(sqrt(y), y, display_color());
 }
 
+/// The hue that FXAA compares beside the brightness: how far red and blue lie from green.
+fn hue(c: vec4f) -> vec2f {
+    return c.rb - c.gg;
+}
+
+/// How far a blend's hue may leave the range of the texels around the pixel, as a share of their
+/// highest brightness. It lets through a hue that a smooth gradient or the scene color's own
+/// rounding moves, and no color that shows as another one.
+const HUE_MARGIN: f32 = 0.02;
+
 /// The scene color of the pixel at `position`, smoothed along the edge that crosses it. The taps
 /// stay inside the drawn corner's texels, `first` to `last`: below the whole canvas's scale the
 /// scene drew one corner of the scene color only, and a tap past the corner would read another
@@ -635,11 +645,16 @@ fn luma(c: vec4f) -> f32 {
 fn pixel_color(position: vec2f, first: vec2i, last: vec2i) -> vec4f {
     let pixel = vec2i(position);
     let texel = scene_texel(pixel);
-    let m = luma(squeeze(texel));
-    let nw = luma(texel_at(pixel + vec2i(-1, -1), first, last));
-    let ne = luma(texel_at(pixel + vec2i(1, -1), first, last));
-    let sw = luma(texel_at(pixel + vec2i(-1, 1), first, last));
-    let se = luma(texel_at(pixel + vec2i(1, 1), first, last));
+    let here = squeeze(texel);
+    let nw_texel = texel_at(pixel + vec2i(-1, -1), first, last);
+    let ne_texel = texel_at(pixel + vec2i(1, -1), first, last);
+    let sw_texel = texel_at(pixel + vec2i(-1, 1), first, last);
+    let se_texel = texel_at(pixel + vec2i(1, 1), first, last);
+    let m = luma(here);
+    let nw = luma(nw_texel);
+    let ne = luma(ne_texel);
+    let sw = luma(sw_texel);
+    let se = luma(se_texel);
     let lowest = min(m, min(min(nw, ne), min(sw, se)));
     let highest = max(m, max(max(nw, ne), max(sw, se)));
     if highest - lowest < max(EDGE_THRESHOLD_MIN, highest * EDGE_THRESHOLD) {
@@ -657,7 +672,21 @@ fn pixel_color(position: vec2f, first: vec2i, last: vec2i) -> vec4f {
             * (tap(position - span * 0.5, first, last) + tap(position + span * 0.5, first, last));
     // The wider blend crossed another edge where it leaves the taps' brightness range.
     let outer_luma = luma(outer);
-    return unsqueeze(select(outer, inner, outer_luma < lowest || outer_luma > highest));
+    // A tap along the edge can reach a thing of another color that stands in front of it. The
+    // brightness alone does not show that, so a blend whose hue no texel around the pixel has
+    // steps back to the narrower blend, and that one to the pixel's own color.
+    let h0 = hue(here);
+    let h1 = hue(nw_texel);
+    let h2 = hue(ne_texel);
+    let h3 = hue(sw_texel);
+    let h4 = hue(se_texel);
+    let margin = HUE_MARGIN * highest;
+    let hue_low = min(h0, min(min(h1, h2), min(h3, h4))) - margin;
+    let hue_high = max(h0, max(max(h1, h2), max(h3, h4))) + margin;
+    let outer_strays = any(hue(outer) < hue_low) || any(hue(outer) > hue_high);
+    let inner_strays = any(hue(inner) < hue_low) || any(hue(inner) > hue_high);
+    let narrow = outer_strays || outer_luma < lowest || outer_luma > highest;
+    return unsqueeze(select(select(outer, inner, narrow), here, narrow && inner_strays));
 }
 #else
 /// The scene color of the pixel at `position`, after the folded effects.

@@ -3359,10 +3359,6 @@ impl FrameBuilder for CpuCulledRenderer {
         self.lists.account(register);
     }
 
-    fn scene_samples_leave_tiles(&self) -> bool {
-        self.graph.scene_samples_leave_tiles()
-    }
-
     fn settings(&self) -> &SceneSettings {
         &self.settings
     }

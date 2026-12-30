@@ -3,14 +3,16 @@
 // leaf takes the light of the probes around it. The leaves that a sketch lays lie where it wants them,
 // on both of their sides, and only a loose one leaves its place in a gust.
 import { expect, type Page, test } from '@playwright/test';
+import { REFERENCE_ANTIALIAS_SWITCH } from '../../bench/lib/parity.ts';
 import { type Image, imageOf } from '../lib/frame-pixels.ts';
 import { srgbToLinear } from '../lib/splat-cloud.ts';
 
 const SKETCH = './sketches/leaf-look-sketch.ts';
+/** MSAA keeps each thin leaf's own color, which the tests count. FXAA would mix it with the sky's. */
 const image = (page: Page, gpu: string, view: string, hold = 1) =>
 	imageOf(
 		page,
-		`scene.html?gpu=${gpu}&preset=high&hold=${hold}&sketch=${encodeURIComponent(`${SKETCH}?view=${view}`)}`,
+		`scene.html?gpu=${gpu}&preset=high&${REFERENCE_ANTIALIAS_SWITCH}&hold=${hold}&sketch=${encodeURIComponent(`${SKETCH}?view=${view}`)}`,
 	);
 
 type Color = [red: number, green: number, blue: number];

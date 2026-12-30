@@ -455,10 +455,6 @@ pub trait FrameBuilder {
     /// Records the frame's draw list into the list of its parity. Returns true when the frame
     /// rebuilt the draw tables.
     fn record(&mut self, input: &FrameInput<'_>) -> Result<bool, RecordError>;
-    /// True when the last compiled frame stores the camera's multisampled color between render
-    /// passes, as a copy of the scene in the middle of the frame makes it, so MSAA's samples leave
-    /// tile memory.
-    fn scene_samples_leave_tiles(&self) -> bool;
     /// The target and row that a pick's source key names, or `None` for no hit or a key that
     /// names nothing. A scene object gives its slot and `u32::MAX` for no row, and a batch row
     /// gives the batch's id as the core's handles give it, and the row.

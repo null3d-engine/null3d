@@ -106,16 +106,16 @@ WebGPU and WebGL2 both run Low, Medium, High and Ultra. Most settings draw the s
 | Setting | On WebGL2 |
 | --- | --- |
 | Bounce light and subsurface blur (`bounceRays`, `subsurfaceSamples`) | They need HDR color. They draw on HDR color with MSAA where the device draws multisampled 16-bit float targets. Where it draws them only at one sample, the engine moves to HDR color with FXAA in place of MSAA, as bloom does. |
-| Anti-aliasing (`antialias`) | On a device that draws 16-bit float targets only at one sample, the frames draw FXAA once that move is made, and `engine.quality.antialias` reports it. The setting keeps the preset's MSAA. Otherwise the preset's mode. |
+| Anti-aliasing (`antialias`) | On a device that draws 16-bit float targets only at one sample, the frames draw FXAA once that move is made, and `engine.quality.antialias` reports it. The setting keeps the MSAA of Ultra or of the page. Otherwise the preset's mode. |
 | Automatic exposure's meter (`exposureMeter`) | The 16 x 16 cells, since WebGL2 has no compute shaders. |
 | GPU occlusion culling (`gpuOcclusion`) | Off, since it needs compute shaders. Every object then draws, and the picture is the same. |
 | Shadow map and hero tile size (`shadowMapSize`, `heroTileSize`) | A device whose textures stop below a size draws the largest power of two that it holds. WebGL2 devices hold at least 2,048. |
 
 Ambient occlusion, contact shadows and every effect that needs HDR color need float render targets on WebGL2. A device without them draws none of these at any preset, so the preset does not change that.
 
-The move to FXAA happens only when the light will really draw. The bounce light draws while the scene sets no light probe grid, which replaces it. The subsurface blur draws while a material has a scatter radius. A scene with a probe grid and no such material keeps MSAA at High and Ultra. The move happens once, during the first frames or later in play when a scattering material arrives, and the engine keeps HDR color for its life. It holds even when the page's `antialias` option asks for MSAA.
+The move to FXAA happens only when the light will really draw. The bounce light draws while the scene sets no light probe grid, which replaces it. The subsurface blur draws while a material has a scatter radius. A scene with a probe grid and no such material keeps MSAA. The move happens once, during the first frames or later in play when a scattering material arrives, and the engine keeps HDR color for its life. It holds even when the page's `antialias` option asks for MSAA.
 
-At Low and Medium nothing moves for this light. WebGL2's Medium gives the bounce light a few rays, which draw only where the device's color is HDR already. A page or a sketch that gives `bounceRays` or `subsurfaceSamples` itself moves the engine at any preset, once the light will draw. That holds in compatibility mode too, which keeps MSAA on 8-bit color: its presets stop at Medium, so this light draws there only where the page or the sketch asks for it.
+At Low and Medium nothing moves for this light. WebGL2's Medium gives the bounce light a few rays, which draw only where the device's color is HDR already. A page or a sketch that gives `bounceRays` or `subsurfaceSamples` itself moves the engine at any preset, once the light will draw. That holds in compatibility mode too, which keeps 8-bit color where the page asks for MSAA. Its presets stop at Medium, so this light draws there only where the page or the sketch asks for it.
 
 ## Starts that crashed the tab
 
@@ -366,21 +366,25 @@ The sketch reads the memory and the dropped levels in `quality.textureMemory`: [
 
 ### Anti-aliasing
 
-Low smooths edges with FXAA, and the other presets with MSAA. MSAA draws 4 samples per pixel. FXAA draws one sample and smooths edges in the final pass, but it breaks lines thinner than a pixel.
+Low, Medium and High smooth edges with FXAA, on every kind of device, and Ultra smooths them with MSAA. FXAA draws one sample per pixel and smooths edges in the final pass. MSAA draws 4 samples per pixel. It keeps thin lines and the soft edges of cut-out leaves, and it costs more GPU time and memory.
 
-A phone or tablet with full WebGPU and transient attachments draws with MSAA on Low too. The engine lets such a device keep the samples in its GPU's tile memory. On three phones, MSAA at Low cost between 0.3 ms less and 1.8 ms more GPU time per frame than FXAA:
+MSAA multiplies the cost of a scene's light, and does not add a fixed time. In a light scene, it costs almost nothing. In a scene with costly light, such as soft shadows over dense ground, it can add more than half to the opaque pass. So the presets that the engine picks draw with FXAA, and only a page or a player that asks for Ultra pays for MSAA.
 
-| Phone, Chrome 152 | S4, the town, at a pixel ratio of 1: FXAA, MSAA | S4 at Low's cap of 1.5: FXAA, MSAA | S1, 1,280 x 720 pixels full of small boxes: FXAA, MSAA |
-| --- | --- | --- | --- |
-| Galaxy S25 (Adreno 830) | 9.8 ms, 9.5 ms | 15.1 ms, 15.6 ms | 20.8 ms, 22.2 ms |
-| Pixel 9 (Mali-G715) | 5.7 ms, 5.8 ms | 8.5 ms, 8.6 ms | 13.9 ms, 15.7 ms |
-| Pixel 10 (PowerVR D-Series) | 9.6 ms, 9.6 ms | 16.0 ms, 16.5 ms | 27.0 ms, 27.7 ms |
+FXAA cannot restore what its one sample missed. Lines thinner than a pixel break into dots, and the dots crawl while the camera moves. Far leaves look thinner and noisier. Pass `antialias: 'msaa'` to `createEngine` when such parts carry the picture:
 
-Such a device draws Low with FXAA once a frame copies its scene in the middle. That happens while an object that lets light through draws, a blended object whose material reads the scene's depth draws, a decal draws, or particles fade near the surfaces behind them. A material that no object takes changes nothing. The frame then draws the camera's scene in two render passes, and MSAA's samples leave tile memory between them. The engine reads the split from the frame's compiled render graph, which stores the multisampled scene color between the two passes. On a Pixel 9 in Chrome, Creek at Low, whose water and clouds make the copy, took 75 to 79 ms of GPU time per frame with MSAA and 58 to 59 ms with FXAA. The switch holds for the rest of the run, and the presets from Medium up keep MSAA. `engine.quality.antialias` says which mode the frames draw with, and the `antialias` option keeps the mode that the page gives.
+- wires, ropes, fences and railings
+- thin twigs and grass blades seen from far away
+- text that stands in the scene
 
-A phone on WebGL2 or in compatibility mode keeps FXAA on Low. Pass `antialias: 'msaa'` there when the scene has thin lines, and measure the frame rate on the phone. MSAA's samples can take memory on those paths. Pass `antialias: 'fxaa'` when a scene full of edges needs the last milliseconds on a phone.
+A dense screen shows the breaks less, because a line covers more device pixels there.
 
-[GPU tiers and backends](backends.md#color-and-anti-aliasing-on-each-tier) compares the modes, and gives the `antialias` option and the cases that move the mode.
+`?aa=msaa` and `?aa=fxaa` compare the two modes on one page. Compare them while the camera moves, and read the GPU time of both. A change that makes the light cheaper makes MSAA cheaper too.
+
+On phones, MSAA costs next to nothing in scenes with cheap light, and more in a scene that is all edges. It costs far more once a frame copies its scene in the middle, because its samples then leave the GPU's tile memory. Water and glass that let light through, decals, soft particles and materials that read the scene's depth make that copy.
+
+The textures of [scene passes and reflections](../api/render.md#scene-passes), such as a minimap or a flat mirror, get no FXAA. They keep stepped edges on Low, Medium and High. MSAA smooths them, as it smooths the canvas. The line around [outlined objects](../api/post.md#outlines) shows steps on those presets too, because the engine draws it after FXAA.
+
+`engine.quality.antialias` says which mode the frames draw with. [GPU tiers and backends](backends.md#color-and-anti-aliasing-on-each-tier) gives the cases that move the mode.
 
 ### Moment transparency
 
@@ -589,7 +593,7 @@ One view at one device pixel per CSS pixel: a third of the render scale with FXA
 Two settings prevent it:
 
 - **`minPixelRatio: 1`** keeps enough pixels for a line that is one CSS pixel wide. Without it, no anti-aliasing brings the line back.
-- **`antialias: 'msaa'`** takes 4 samples for each pixel, so a line thinner than a pixel still covers some of them. FXAA has one sample. It smooths an edge that the picture holds, and it cannot find a line that the sample missed. Phones with full WebGPU and transient attachments use MSAA [at every preset](#anti-aliasing).
+- **`antialias: 'msaa'`** takes 4 samples for each pixel, so a line thinner than a pixel still covers some of them. FXAA has one sample. It smooths an edge that the picture holds, and it cannot find a line that the sample missed. Every preset below Ultra draws with FXAA, so the page must ask for MSAA ([Anti-aliasing](#anti-aliasing)).
 
 A line can also be a part of a texture, such as the boards of a far fence. Its mipmaps then blend it away smoothly at every scale. A [level of detail](lod.md) that leaves out the thinnest parts at a distance does the same for meshes.
 

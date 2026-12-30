@@ -25,7 +25,6 @@ import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
 import type { PresetCheck } from '../quality/check';
 import {
 	afterCrashes,
-	antialiasChoice,
 	calibrationCeiling,
 	choosePreset,
 	crashLowest,
@@ -101,7 +100,6 @@ import {
 	type TextureWaitReason,
 } from '../shared/texture-progress';
 import { type GpuPath, pathOfTier } from '../shared/tier';
-import { UPSCALE_PLAIN } from '../shared/upscale-word';
 import {
 	checkEngineVersion,
 	checkWorkerVersions,
@@ -191,6 +189,7 @@ import {
 	takeParkedWorker,
 	takeWhenFree,
 } from './ownership';
+import { pageSettingsOf } from './page-settings';
 import { PathStore, pathConditions, refusedBefore, refusedInPage } from './path-store';
 import { PermutationRecording } from './permutation-recording';
 import { PipelineProgress } from './pipeline-progress';
@@ -329,10 +328,11 @@ export interface EngineOptions {
 	/**
 	 * How the engine smooths the edges of what it draws: `msaa` draws 4 samples per pixel, `fxaa`
 	 * smooths edges in the final pass, and `none` leaves them sharp. Without it, the quality preset
-	 * sets the mode: FXAA on Low, MSAA from Medium up. A phone or tablet with full WebGPU and
-	 * transient attachments takes MSAA on Low too, until a frame copies its scene in the middle, and
-	 * one without them always takes FXAA on WebGPU. A mode that the page gives stays fixed while
-	 * the engine runs. Another value fails with E1213.
+	 * sets the mode: FXAA on Low, Medium and High, and MSAA on Ultra. Ask for `msaa` where the scene
+	 * shows lines thinner than a pixel, such as wires, railings or text, which FXAA breaks into dots.
+	 * A phone or tablet whose GPU would keep MSAA's samples in memory takes FXAA on WebGPU in its
+	 * place. A mode that the page gives stays fixed while the engine runs. Another value fails with
+	 * E1213.
 	 */
 	antialias?: 'msaa' | 'fxaa' | 'none';
 	/**
@@ -970,8 +970,8 @@ export interface EngineQuality {
 	readonly preset: QualityPreset;
 	/**
 	 * The anti-aliasing mode that the frames draw with. It can differ from the mode that the page
-	 * asked for: a phone or tablet that would keep MSAA's targets in memory draws FXAA, and one
-	 * that keeps them in tile memory draws Low with FXAA once a frame copies its scene.
+	 * asked for: a phone or tablet that would keep MSAA's targets in memory draws FXAA on WebGPU,
+	 * and an effect that needs HDR color can move a device that cannot multisample it to FXAA.
 	 */
 	readonly antialias: 'none' | 'fxaa' | 'msaa';
 	/**
@@ -2974,29 +2974,7 @@ async function startEngine(
 	// A new build can change the sketch's address, and a calibration holds for every build.
 	const gameKey = options.storageKey ?? (pageUrl ?? sketchUrl).replace(/[?#].*/, '');
 	const debugStart = DEV ? debugStartOf(switches, options.debug) : undefined;
-	const pageSettings = {
-		maxPixelRatio: options.maxPixelRatio,
-		minPixelRatio: switches.minPixelRatio ?? options.minPixelRatio,
-		// The temporal upscale smooths the edges itself, from one sample for each pixel.
-		antialias: !switches.upscale
-			? (switches.antialias ?? options.antialias)
-			: switches.upscale & UPSCALE_PLAIN
-				? 'fxaa'
-				: 'none',
-		shadowCascades: options.shadowCascades,
-		shadowMapSize: options.shadowMapSize,
-		shadowTiles: options.shadowTiles,
-		shadowTileSize: options.shadowTileSize,
-		heroTileSize: options.heroTileSize,
-		pointLightShadows: options.pointLightShadows,
-		depthPrepass: switches.prepass ?? options.depthPrepass,
-		momentTransparency: switches.moments ?? options.momentTransparency,
-		gpuOcclusion: switches.occlusion ?? options.gpuOcclusion,
-		morphTargets: options.morphTargets,
-		cloudSteps: options.cloudSteps,
-		softwareOcclusion: switches.occlusion ?? options.softwareOcclusion,
-		textureMemoryMiB: options.textureMemoryMiB,
-	};
+	const pageSettings = pageSettingsOf(options, switches);
 	checkSettings('createEngine()', pageSettings);
 	const presetRequest: PresetRequest = {
 		wanted: switches.preset ?? optionPreset,
@@ -4205,15 +4183,8 @@ async function startEngine(
 							replay === undefined &&
 							switches.preset === undefined &&
 							startsUnmeasured(preset, calibrated?.check)))));
-		const antialias = antialiasChoice(
-			kind,
-			tier,
-			report.webgpu.transientAttachments,
-			pageSettings.antialias,
-		);
 		const optionsAfterTier = {
 			...pageSettings,
-			antialias,
 			gpuOcclusion,
 			governor: governorRuns(kind, startLowest),
 		};
@@ -4249,7 +4220,6 @@ async function startEngine(
 			lowestYields: startLowest && !crashed && switches.lowestTier !== 'lowest',
 			lowestAllowed,
 			tier,
-			msaaUntilSceneCopy: pageSettings.antialias === undefined && antialias === 'msaa',
 		};
 		mode = {
 			build,

@@ -55,6 +55,20 @@ fn turned(v: vec2f, by: f32) -> vec2f {
 	expect(() => run('none')).toThrow('no function none');
 });
 
+test('blends numbers and vectors, and takes the part after the point', () => {
+	const run = runWgsl(
+		`fn blend(a: vec2f, b: vec2f, share: f32) -> vec2f {
+    return mix(a, b, share) + mix(a, b, vec2f(0.0, 1.0));
+}
+fn part(v: vec2f) -> vec2f {
+    return fract(v);
+}`,
+		{},
+	);
+	expect(run('blend', [0, 8], [4, 16], 0.25)).toEqual([1, 26]);
+	expect(run('part', [2.25, -0.25])).toEqual([0.25, 0.75]);
+});
+
 test('a division of whole numbers drops its remainder, and one of decimals keeps it', () => {
 	const run = runWgsl(
 		`const SIDE: u32 = 8u;

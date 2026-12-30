@@ -45,7 +45,7 @@ flowchart LR
 1. Before the opaque objects shade, the depth prepass draws depth. Ambient occlusion and screen-space reflections read it.
 2. The scene passes draw linear color with no upper limit into a float target, the scene color. The exposure scales each light and color as it enters, so the scene color holds exposed color. The opaque pass darkens its ambient light with the occlusion and reflects the frame before's colors where the reflections' rays hit. With temporal anti-aliasing on, its resolve blends the frame into the one before, before the HDR effects.
 3. The HDR effects read the scene color in this order: the volumetric fog's light ([Sky, fog and environment light](environment.md#volumetric-fog)), custom effects, depth of field, motion blur, then bloom. The [light shafts demo](https://github.com/null3d-engine/null3d/tree/main/examples/light-shafts) shows that stage at golden hour, with sun rays between the trunks.
-4. In the FXAA mode, which Low uses on most devices, the final pass smooths edges with FXAA. It applies local exposure, adds bloom's glow, darkens the edges with the vignette and applies the tone curve: AgX with a punchy look by default, which keeps the hues of bright colors ([Color management](color-management.md#exposure-and-tone-mapping)). Then it encodes sRGB.
+4. In the FXAA mode, which every preset below Ultra uses, the final pass smooths edges with FXAA. It applies local exposure, adds bloom's glow, darkens the edges with the vignette and applies the tone curve: AgX with a punchy look by default, which keeps the hues of bright colors ([Color management](color-management.md#exposure-and-tone-mapping)). Then it encodes sRGB.
 5. In the same pass, it draws the outline's line, applies the color grading table when the sketch sets one, and dithers last.
 
 Steps 4 and 5 run as one pass only while the render scale cannot drop below the whole canvas. It can drop while the governor runs, as on phones and tablets by default, and then the work splits in two ([Below the whole canvas's render scale](#below-the-whole-canvass-render-scale)).
@@ -506,7 +506,7 @@ An outline, and an outline with a second color where the object is hidden.
 
 [The post-processing API](../api/post.md#outlines) lists the settings.
 
-- The line has no blur, so it ends as sharply as the meshes' own edges. Its width counts pixels of the canvas, so it stays sharp at every pixel ratio and render scale.
+- The line has no blur, so it ends as sharply as the meshes' own edges. FXAA does not smooth it, because the final pass draws the line after FXAA. So its edges show small steps on every preset below Ultra, and MSAA smooths them. Its width counts pixels of the canvas, so it stays sharp at every pixel ratio and render scale.
 - The mask pass culls the outlined meshes with the camera's view on its own, so outlined meshes out of view cost nothing.
 - The mask pass finds the hidden parts from the depth that the scene passes drew, so it draws no other object again.
 - The 8-bit path draws the same line as the HDR path.

@@ -14,7 +14,7 @@ import { defineSketch } from '@null3d/engine';
 export default defineSketch(({ quality, page }) => {
   console.log(quality.preset); // 'low', 'medium', 'high' or 'ultra'
   console.log(quality.settings.maxPixelRatio); // 1.5 on Low, Infinity on Ultra
-  console.log(quality.settings.antialias); // 'msaa' from Medium up; on Low 'fxaa', or 'msaa' on many WebGPU phones
+  console.log(quality.settings.antialias); // 'msaa' on Ultra, 'fxaa' on the presets below it
 
   // A menu on the page asks for a sharper or a faster picture.
   page.onMessage((type, data) => {

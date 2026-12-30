@@ -119,6 +119,8 @@ bun tools/shader-permutations.ts --pages demos
 
 The empty variable builds the full set, so the recording sees every word. The preview serves HTTPS on the port that `NULL3D_PORT` names, or on 5173, because a secure origin makes WebGPU, and so the High and Ultra presets, available. The script writes `examples/shader-permutations.txt`. Its `--page-root` names the address that the pages sit under: `/` for a preview of the built site, or `/examples/` for the repository's own dev server. The island's pages record with its highest walker count, a state that its controls cannot reach.
 
+The held run of a page loads it at Low, High and Ultra on each GPU path. Low and High draw with FXAA and Ultra with MSAA ([D-556](decisions/D-556-fxaa-below-ultra.md)), so the list holds the words of both modes. Record the list again whenever the mode of a preset changes: a desktop at High otherwise asks for words that only another preset had recorded.
+
 A recording shows the words that it has found so far on `__null3dPermutationsHeard`. It puts the answer on `__null3dPermutations` only when the drawing thread answers, and the recorder waits for the answer. Both once shared one global, so the recorder took a held frame's first streamed word for the whole answer.
 
 Each held demo page then recorded one word, and the list kept only what the live pages reached. The island's far tree cards cast their shadow with the word `0x03000010`, which its held frames ask for at every preset. The list lacked it, so the website's island drew those cards without their shadow, and warned about the missing word.

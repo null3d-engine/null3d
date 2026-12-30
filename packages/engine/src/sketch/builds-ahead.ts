@@ -57,10 +57,10 @@ export interface AheadHost {
 	/** Tells the add-on features which preset a frame builds ahead, or undefined for none. */
 	buildAhead(preset: QualityPreset | undefined): void;
 	/**
-	 * Applies the anti-aliasing mode and the sizes of `preset`'s `settings`, as its switch would,
+	 * Applies the anti-aliasing mode and the sizes of a preset's `settings`, as its switch would,
 	 * and gives the core's call values to fill.
 	 */
-	prepare(settings: QualitySettings, preset: QualityPreset): Float64Array;
+	prepare(settings: QualitySettings): Float64Array;
 	/** Sets the reflection scale of `settings`, and gives the core's answer: 0 when it took it. */
 	setReflectionScale(scale: number): number;
 	/** Sets the levels' fade of `settings`, and gives the core's answer: 0 when it took it. */
@@ -436,7 +436,7 @@ export class BuildsAhead {
 	private apply(settings: QualitySettings, preset: QualityPreset): void {
 		const { host } = this;
 		const { glue } = host;
-		const values = host.prepare(settings, preset);
+		const values = host.prepare(settings);
 		values[0] = settings.shadowCascadeBlend;
 		values[1] = STILL_SHADOW_LIMIT_MIB[preset];
 		const screenLight = host.screenLight();

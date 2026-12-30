@@ -1230,10 +1230,6 @@ export class SketchRunner {
 	private canvasSceneColor = FORMAT_CANVAS;
 	/** The code of the anti-aliasing mode that the canvas draws with now. */
 	private canvasAntialias = 0;
-	/** The preset whose anti-aliasing mode the canvas follows. */
-	private antialiasPreset: QualityPreset = 'low';
-	/** True once a frame copied its scene in the middle, where Low then leaves MSAA. */
-	private sceneCopied = false;
 	/**
 	 * True while the newest frame's anti-aliasing may still move for the scene as it stands, as
 	 * `Slot.AntialiasOpen` tells the page.
@@ -2658,8 +2654,8 @@ export class SketchRunner {
 				checkTargetFps(refreshRate(this.metrics) || this.setupRefreshHz, this.sketch.maxTargetFps),
 			stepSettings: (preset) => this.quality.stepSettings(preset),
 			buildAhead: (preset) => this.quality.buildAhead(preset),
-			prepare: (settings, preset) => {
-				this.followAntialias(settings, preset);
+			prepare: (settings) => {
+				this.followAntialias(settings);
 				this.applyPresetSizes(settings);
 				// The code of soft shadow edges changes the lit pipelines, so it arrives with the builds
 				// ahead of the first preset that draws them, and not at the switch. Where builds stall the
@@ -3948,7 +3944,6 @@ export class SketchRunner {
 	 * passes that play draws the range with.
 	 */
 	private applyFrameSettings(settings: QualitySettings, preset: QualityPreset): void {
-		this.antialiasPreset = preset;
 		this.followAntialias(settings);
 		this.applyPresetSizes(settings);
 		const { governor } = this;
@@ -4090,17 +4085,11 @@ export class SketchRunner {
 	/**
 	 * Moves the canvas to the output of the anti-aliasing mode that the preset asks for. The frame's
 	 * passes and pipelines follow the change. An effect that moved an 8-bit start to HDR color keeps
-	 * HDR color in every mode. Where the engine chose MSAA for a phone, Low draws with FXAA once the
-	 * frame has copied its scene in the middle: MSAA's samples then leave tile memory, which costs
-	 * far more than FXAA (D-498).
+	 * HDR color in every mode.
 	 */
-	private followAntialias(settings: QualitySettings, preset = this.antialiasPreset): void {
-		const mode =
-			settings.antialias === 'msaa' && preset === 'low' && this.sceneCopied
-				? 'fxaa'
-				: settings.antialias;
+	private followAntialias(settings: QualitySettings): void {
 		const hdr = this.effectsHdr || this.marchesClouds(settings);
-		this.setOutput(this.sketch.device.outputs[mode], 'quality.setPreset', hdr);
+		this.setOutput(this.sketch.device.outputs[settings.antialias], 'quality.setPreset', hdr);
 	}
 
 	/**
@@ -4111,20 +4100,6 @@ export class SketchRunner {
 	 */
 	private marchesClouds(settings: QualitySettings): boolean {
 		return settings.cloudSteps > 0 && this.context !== undefined && this.context.scene.skyHasClouds;
-	}
-
-	/**
-	 * Notes the first frame whose compiled plan stores the scene's multisampled color between
-	 * render passes, as a copy of the scene in the middle of the frame makes it, where the engine
-	 * chose MSAA for a phone. Low then moves to FXAA before the next frame culls, so its draw tables
-	 * and pipelines take the new mode. The choice stays for the rest of the run, so a scene whose
-	 * copies come and go never builds its pipelines twice over.
-	 */
-	private watchSceneCopy(): void {
-		if (this.sceneCopied || this.sketch.quality.msaaUntilSceneCopy !== true) return;
-		if (!this.sketch.glue.sceneSamplesLeaveTiles()) return;
-		this.sceneCopied = true;
-		this.followAntialias(this.quality.settings);
 	}
 
 	/**
@@ -5263,7 +5238,6 @@ export class SketchRunner {
 		}
 		this.frameOutOfMemory = false;
 		this.frameStopped = 0;
-		this.watchSceneCopy();
 		const culled = glue.cullFrame(frame, width, height, scale, built, loadsOnly ? 0 : 1) === 0;
 		if (!culled) this.reportFrameFailure(glue);
 		this.endPhase(Phase.Cull);

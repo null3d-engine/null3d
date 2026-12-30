@@ -38,7 +38,8 @@ masked build discards the clear bands, which the page's own pictures show: the b
 background's color and the opaque side has none.
 
 The page sets `?prepass=off`, so no side is skipped by a depth already in the target, and
-`?preset=high`, whose antialias mode is MSAA. `?aa=msaa` or `?aa=none` sets the antialiasing at the
+`?preset=high`, whose antialias mode was MSAA before
+[D-556](D-556-fxaa-below-ultra.md). `?aa=msaa` or `?aa=none` sets the antialiasing at the
 engine's start. The masked build's cost is the difference between the two sides at one antialiasing
 mode. The frame holds a culling step, one opaque pass and one final pass, so a full screen of masked
 shading is the whole scene pass.

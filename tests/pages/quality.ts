@@ -184,12 +184,11 @@ run('quality', async () => {
 		picked = await message('picked');
 	}
 	// With ?glass, the sketch adds a box that lets light through, and the page reads the mode that the
-	// frames draw with before it and once the mode moves, or when the wait for it ends. With
-	// ?glass=unused, the sketch makes glass, scene-depth and decal materials that no object takes.
+	// frames draw with before it and once the mode moves, or when the wait for it ends.
 	let glass: unknown;
 	if (params.get('glass') !== null) {
 		const before = engine.quality.antialias;
-		engine.postToSketch('glass', params.get('glass') === 'unused' ? 'unused' : null);
+		engine.postToSketch('glass', null);
 		await message('glass');
 		const start = performance.now();
 		while (engine.quality.antialias === before && performance.now() - start < ANSWER_MS)
@@ -218,7 +217,6 @@ run('quality', async () => {
 		backgroundCompiles: tier !== 'webgl2' || features.includes('KHR_parallel_shader_compile'),
 		builtAhead: control ? Atomics.load(control, Slot.BuildingAhead) !== 0 : null,
 		hints: { coarsePointer, screenMinEdge, deviceMemoryGB },
-		transientAttachments: engine.report.webgpu.transientAttachments,
 		sketch,
 		played,
 		changed,

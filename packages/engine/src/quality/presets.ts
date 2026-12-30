@@ -403,10 +403,11 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: 'flag',
 	},
-	// FXAA on Low, for devices that keep MSAA's samples in memory. The chooser gives MSAA to a phone
-	// or tablet that keeps them in tile memory, which Low keeps until a frame copies its scene.
+	// FXAA on every preset that the engine picks by itself, on every kind of device. MSAA lights a
+	// pixel once for each triangle in it, so it multiplies the cost of a scene's light. Ultra, which
+	// only a page or a player picks, keeps MSAA for the lines that FXAA breaks (D-556).
 	antialias: {
-		presets: ['fxaa', 'msaa', 'msaa', 'msaa'],
+		presets: ['fxaa', 'fxaa', 'fxaa', 'msaa'],
 		changes: 'preset',
 		values: ['none', 'fxaa', 'msaa'],
 	},
@@ -817,11 +818,10 @@ export interface QualitySettings {
 	/**
 	 * How the engine smooths the edges of what it draws: `msaa` draws 4 samples per pixel, `fxaa`
 	 * smooths edges in the final pass, and `none` leaves them sharp. The mode changes with the
-	 * preset, and is `msaa` at each preset on a phone or tablet with full WebGPU and transient
-	 * attachments. There Low draws with `fxaa` from the first frame that copies its scene between
-	 * the opaque objects and the later work, such as for water that lets light through, and
-	 * `engine.quality` reads the mode that the frames draw with. The page's `antialias` option of
-	 * `createEngine` fixes it, and `set` does not take it.
+	 * preset: `fxaa` on Low, Medium and High, and `msaa` on Ultra. FXAA breaks lines thinner than a
+	 * pixel into dots, so a scene of wires, railings or text asks for `msaa`. `engine.quality` reads
+	 * the mode that the frames draw with. The page's `antialias` option of `createEngine` fixes it,
+	 * and `set` does not take it.
 	 */
 	antialias: 'none' | 'fxaa' | 'msaa';
 	/**

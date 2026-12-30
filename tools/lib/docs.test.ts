@@ -330,7 +330,7 @@ describe('the quality preset tables', () => {
 			'| [Pixel ratio cap](quality-presets.md#pixel-ratio-cap) (`maxPixelRatio`) | 1.5 | 2 | 2 | none | during play |',
 		);
 		expect(page).toContain(
-			'| [Anti-aliasing](quality-presets.md#anti-aliasing) (`antialias`) | FXAA | MSAA 4x | MSAA 4x | MSAA 4x | with the preset |',
+			'| [Anti-aliasing](quality-presets.md#anti-aliasing) (`antialias`) | FXAA | FXAA | FXAA | MSAA 4x | with the preset |',
 		);
 		expect(page).toContain(
 			'| [Far cascade updates](shadows.md#update-rates) (`farCascadeInterval`) | every 4th frame | every 3rd frame | every 2nd frame | every 2nd frame | during play |',

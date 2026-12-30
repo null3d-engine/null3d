@@ -683,6 +683,15 @@ const MEDIUM: QualityStart = {
 	highest: 'ultra',
 };
 
+/** The options of a page that asks for MSAA, which every preset below Ultra then draws with. */
+const PAGE_MSAA = { ...GOVERNED, antialias: 'msaa' } as const;
+/** Medium on such a page. Compatibility mode draws MSAA, on its 8-bit path, only there. */
+const MEDIUM_MSAA: QualityStart = {
+	...MEDIUM,
+	settings: presetSettings('medium', PAGE_MSAA),
+	options: PAGE_MSAA,
+};
+
 /**
  * The check's times in these tests: short enough to cover the same rules within a test's budget,
  * while the frames keep their recorded intervals.
@@ -2597,8 +2606,10 @@ describe('SketchRunner', () => {
 		expect((await cards('ultra'))[0]).toEqual([12, 1]);
 	});
 
-	it("moves the canvas to the lower preset's anti-aliasing mode when the calibration lowers the preset", async () => {
-		const { runner, context, calls } = await start(() => ({}));
+	it("moves the canvas to the lower preset's anti-aliasing mode when a check lowers Ultra", async () => {
+		const { runner, context, calls } = await start(() => ({}), undefined, {
+			quality: { ...MEDIUM, preset: 'ultra', settings: presetSettings('ultra', GOVERNED) },
+		});
 		const moves = () => calls.filter((call) => call[0] === 'setCanvasOutput');
 		expect(moves()).toEqual([]);
 		// The check's step is the runner's own, not part of a sketch's quality API.
@@ -2608,49 +2619,27 @@ describe('SketchRunner', () => {
 		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false]]);
 	});
 
-	it('draws Low with FXAA from the first frame that copies its scene, where the engine chose MSAA', async () => {
-		let copies = 0;
-		const msaa = { ...GOVERNED, antialias: 'msaa' as const };
-		const low = (msaaUntilSceneCopy: boolean): QualityStart => ({
-			preset: 'low',
-			settings: presetSettings('low', msaa),
-			options: msaa,
-			highest: 'ultra',
-			msaaUntilSceneCopy,
+	it("moves the canvas to Ultra's MSAA and back when the sketch changes the preset", async () => {
+		const { runner, context, calls } = await start(() => ({}), undefined, {
+			quality: { ...MEDIUM, preset: 'high', settings: presetSettings('high', GOVERNED) },
 		});
-		const moves = (calls: unknown[][]) => calls.filter((call) => call[0] === 'setCanvasOutput');
-		const chosen = await start(() => ({}), undefined, {
-			quality: low(true),
-			answers: { sceneSamplesLeaveTiles: () => copies },
-		});
-		chosen.runner.step(0);
-		expect(moves(chosen.calls)).toEqual([]);
-		copies = 1;
-		chosen.runner.step(1000 / 60);
-		const fxaa = ['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false];
-		expect(moves(chosen.calls)).toEqual([fxaa]);
-		// The choice stays when the copies stop, and a preset that keeps MSAA takes it again.
-		copies = 0;
-		chosen.runner.step(2000 / 60);
-		expect(moves(chosen.calls)).toEqual([fxaa]);
-		const quality = chosen.context.quality as unknown as SketchQuality;
-		await quality.step(undefined, 'medium');
-		chosen.runner.step(3000 / 60);
-		expect(moves(chosen.calls)).toEqual([
-			fxaa,
-			['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_MSAA, false],
-		]);
-		copies = 1;
-		const asked = await start(() => ({}), undefined, {
-			quality: low(false),
-			answers: { sceneSamplesLeaveTiles: () => copies },
-		});
-		asked.runner.step(0);
-		asked.runner.step(1000 / 60);
-		expect(moves(asked.calls)).toEqual([]);
+		const modes = () =>
+			calls.filter((call) => call[0] === 'setCanvasOutput').map(([, , antialias]) => antialias);
+		// The test's device starts with MSAA, which High's own mode replaces.
+		runner.step(0);
+		expect(modes()).toEqual([C.ANTIALIAS_FXAA]);
+		calls.length = 0;
+		await context.quality.setPreset('ultra');
+		expect(context.quality.settings.antialias).toBe('msaa');
+		runner.step(1000 / 60);
+		expect(modes()).toEqual([C.ANTIALIAS_MSAA]);
+		await context.quality.setPreset('high');
+		expect(context.quality.settings.antialias).toBe('fxaa');
+		runner.step(2000 / 60);
+		expect(modes()).toEqual([C.ANTIALIAS_MSAA, C.ANTIALIAS_FXAA]);
 	});
 
-	it("keeps the HDR color that an effect moved an 8-bit start to when the calibration lowers the preset to FXAA's", async () => {
+	it('keeps the HDR color that an effect moved an 8-bit start to when a check lowers Ultra to FXAA', async () => {
 		const { runner, context, calls } = await start(
 			({ quality, materials }) => {
 				quality.set({ subsurfaceSamples: 11 });
@@ -2659,6 +2648,7 @@ describe('SketchRunner', () => {
 			},
 			undefined,
 			{
+				quality: { ...MEDIUM, preset: 'ultra', settings: presetSettings('ultra', GOVERNED) },
 				device: {
 					sceneColor: FORMAT_CANVAS,
 					antialias: C.ANTIALIAS_MSAA,
@@ -2700,7 +2690,8 @@ describe('SketchRunner', () => {
 			const high: QualityStart = {
 				...MEDIUM,
 				preset: 'high',
-				settings: presetSettings('high', {}, tier),
+				settings: presetSettings('high', PAGE_MSAA, tier),
+				options: PAGE_MSAA,
 			};
 			// High's bounce light draws in a scene without a light probe grid.
 			const bounce = await start(() => ({}), undefined, { quality: high, device: eightBit });
@@ -2728,8 +2719,8 @@ describe('SketchRunner', () => {
 	it("keeps WebGL2's Medium bounce light on an 8-bit device's MSAA", async () => {
 		const eightBit = { sceneColor: FORMAT_CANVAS, antialias: C.ANTIALIAS_MSAA };
 		const medium: QualityStart = {
-			...MEDIUM,
-			settings: presetSettings('medium', GOVERNED, 'webgl2'),
+			...MEDIUM_MSAA,
+			settings: presetSettings('medium', PAGE_MSAA, 'webgl2'),
 		};
 		const { runner, context, calls } = await start(() => ({}), undefined, {
 			quality: medium,
@@ -2745,7 +2736,11 @@ describe('SketchRunner', () => {
 		const eightBit = { sceneColor: FORMAT_CANVAS, antialias: C.ANTIALIAS_MSAA };
 		const moves = (calls: unknown[][]) => calls.filter((call) => call[0] === 'setCanvasOutput');
 		const answers = { createMaterial: () => 1 };
-		const chosen = await start(() => ({}), undefined, { device: eightBit, answers });
+		const chosen = await start(() => ({}), undefined, {
+			quality: MEDIUM_MSAA,
+			device: eightBit,
+			answers,
+		});
 		chosen.runner.step(0);
 		chosen.context.quality.set({ subsurfaceSamples: 11 });
 		chosen.runner.step(1000 / 60);
@@ -2765,8 +2760,8 @@ describe('SketchRunner', () => {
 			{
 				quality: {
 					...MEDIUM,
-					settings: { ...MEDIUM.settings, subsurfaceSamples: 17 },
-					options: { subsurfaceSamples: 17 },
+					settings: { ...MEDIUM_MSAA.settings, subsurfaceSamples: 17 },
+					options: { ...PAGE_MSAA, subsurfaceSamples: 17 },
 				},
 				device: eightBit,
 				answers,
@@ -2806,7 +2801,7 @@ describe('SketchRunner', () => {
 					},
 				}),
 				undefined,
-				{ device: eightBit, answers },
+				{ quality: MEDIUM_MSAA, device: eightBit, answers },
 			);
 			runner.step(0);
 			expect([name, moves(calls).length]).toEqual([name, 0]);
@@ -2822,7 +2817,10 @@ describe('SketchRunner', () => {
 
 	it('moves an 8-bit device to HDR color once screen-space reflections draw', async () => {
 		const eightBit = { sceneColor: FORMAT_CANVAS, antialias: C.ANTIALIAS_MSAA };
-		const { runner, context, calls } = await start(() => ({}), undefined, { device: eightBit });
+		const { runner, context, calls } = await start(() => ({}), undefined, {
+			quality: MEDIUM_MSAA,
+			device: eightBit,
+		});
 		const moves = () => calls.filter((call) => call[0] === 'setCanvasOutput');
 		context.quality.set({ ssrScale: 0 });
 		context.post.set({ ssr: {} });
@@ -2835,7 +2833,10 @@ describe('SketchRunner', () => {
 
 	it('moves an 8-bit device to HDR color in the frame whose update sets a sky layer', async () => {
 		const eightBit = { sceneColor: FORMAT_CANVAS, antialias: C.ANTIALIAS_MSAA };
-		const { runner, context, calls } = await start(() => ({}), undefined, { device: eightBit });
+		const { runner, context, calls } = await start(() => ({}), undefined, {
+			quality: MEDIUM_MSAA,
+			device: eightBit,
+		});
 		const moves = () => calls.filter((call) => call[0] === 'setCanvasOutput');
 		runner.step(0);
 		expect(moves()).toEqual([]);
@@ -2867,7 +2868,10 @@ describe('SketchRunner', () => {
 		const compat = { ...msaa, outputs: { ...outputsOf(msaa), msaa } };
 		const moved = ['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false];
 		const begin = async () => {
-			const started = await start(() => ({}), undefined, { device: compat });
+			const started = await start(() => ({}), undefined, {
+				quality: MEDIUM_MSAA,
+				device: compat,
+			});
 			// A light probe grid replaces High's bounce light, so only the clouds can move the output.
 			Object.defineProperty(started.context.scene, 'probeGridOn', { get: () => true });
 			const moves = () => started.calls.filter((call) => call[0] === 'setCanvasOutput');
@@ -2914,7 +2918,11 @@ describe('SketchRunner', () => {
 			effectsAntialias: C.ANTIALIAS_FXAA,
 		};
 		const compat = { ...msaa, outputs: { ...outputsOf(msaa), msaa } };
-		const high: QualityStart = { ...MEDIUM, preset: 'high', settings: presetSettings('high') };
+		const high: QualityStart = {
+			...MEDIUM_MSAA,
+			preset: 'high',
+			settings: presetSettings('high', PAGE_MSAA),
+		};
 		const { runner, context, calls } = await start(() => ({}), undefined, {
 			quality: high,
 			device: compat,
@@ -3194,7 +3202,7 @@ describe('SketchRunner', () => {
 			{ control },
 		);
 		expect(Atomics.load(control.slots, Slot.RenderScale)).toBe(800);
-		expect(Atomics.load(control.slots, Slot.Antialias)).toBe(C.ANTIALIAS_MSAA);
+		expect(Atomics.load(control.slots, Slot.Antialias)).toBe(C.ANTIALIAS_FXAA);
 	});
 
 	it('tells the page what the newest frame drew with', async () => {
@@ -3204,10 +3212,10 @@ describe('SketchRunner', () => {
 		const governor = governorOf(runner);
 		runner.step(0);
 		const drawn = () => [Atomics.load(slots, Slot.Antialias), Atomics.load(slots, Slot.LowestTier)];
-		expect(drawn()).toEqual([C.ANTIALIAS_MSAA, 0]);
+		expect(drawn()).toEqual([C.ANTIALIAS_FXAA, 0]);
 		governor.enterLowest(0);
 		runner.step(1000 / 60);
-		expect(drawn()).toEqual([C.ANTIALIAS_MSAA, 1]);
+		expect(drawn()).toEqual([C.ANTIALIAS_FXAA, 1]);
 	});
 
 	it('turns the depth prepass on and off during play, with no new preset', async () => {
@@ -4332,7 +4340,11 @@ describe('SketchRunner and the settled signal', () => {
 			effectsAntialias: C.ANTIALIAS_FXAA,
 		};
 		const compat = { ...msaa, outputs: { ...outputsOf(msaa), msaa } };
-		const high: QualityStart = { ...MEDIUM, preset: 'high', settings: presetSettings('high') };
+		const high: QualityStart = {
+			...MEDIUM_MSAA,
+			preset: 'high',
+			settings: presetSettings('high', PAGE_MSAA),
+		};
 		// Each call to the core's measure, as its run, or -1 where it forgets the measure.
 		const runs: number[] = [];
 		let values: Float64Array | undefined;
@@ -6959,12 +6971,12 @@ describe('SketchRunner and quality presets', () => {
 		const host = aheadHost.call(runner);
 		const medium = presetSettings('medium');
 		Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
-		host.prepare(medium, 'medium');
+		host.prepare(medium);
 		expect(asked).not.toHaveBeenCalled();
 		Atomics.store(control.slots, Slot.BuildsAheadStall, 0);
-		host.prepare({ ...medium, softShadowSamples: 0 }, 'medium');
+		host.prepare({ ...medium, softShadowSamples: 0 });
 		expect(asked).not.toHaveBeenCalled();
-		host.prepare(medium, 'medium');
+		host.prepare(medium);
 		expect(asked.mock.calls).toEqual([[true]]);
 	});
 
@@ -7367,44 +7379,6 @@ describe('SketchRunner and quality presets', () => {
 			expect(sizes.slice(0, 5)).toEqual(
 				(['high', 'medium', 'high', 'low', 'high'] as const).map(morph),
 			);
-		},
-		scaledBudget(10_000),
-	);
-
-	it(
-		"builds Low ahead with FXAA once the scene was copied, where the engine chose MSAA, as Low's switch draws it",
-		async () => {
-			const control = controlViews(createControlBuffer(false));
-			Atomics.store(control.slots, Slot.WebglParallel, 1);
-			const msaa = { ...GOVERNED, antialias: 'msaa' as const };
-			const { calls, stopDrawing } = await start(() => ({}), undefined, {
-				quality: {
-					...FIRST_RUN,
-					preset: 'medium',
-					settings: presetSettings('medium', msaa),
-					options: msaa,
-					msaaUntilSceneCopy: true,
-				},
-				drawing: { presentedMs: 16, completedMs: 16 },
-				control,
-				answers: { sceneSamplesLeaveTiles: () => 1 },
-			});
-			stopDrawing();
-			const outputs = calls
-				.filter((call) => call[0] === 'setCanvasOutput' || call[0] === 'setMorphTargets')
-				.map((call) => (call[0] === 'setCanvasOutput' ? call[2] : `morph ${call[1]}`))
-				.filter((step, at, all) => step !== all[at - 1]);
-			const low = `morph ${presetSettings('low').morphTargets}`;
-			const back = `morph ${presetSettings('medium').morphTargets}`;
-			// Low's frame built ahead draws with FXAA, and the next frame takes Medium's MSAA back.
-			const at = outputs.indexOf(low);
-			expect(at).toBeGreaterThanOrEqual(1);
-			expect(outputs.slice(at - 1, at + 3)).toEqual([
-				C.ANTIALIAS_FXAA,
-				low,
-				C.ANTIALIAS_MSAA,
-				back,
-			]);
 		},
 		scaledBudget(10_000),
 	);
