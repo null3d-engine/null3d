@@ -626,9 +626,9 @@ variants.webgpu = { defs = ["REDUCE"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2", "REDUCE"], targets = ["glsl"] }
 
 # A page downloads the steps of the screen texture, ambient occlusion's and screen-space
-# reflections', when the sketch first turns either on: reflections draw on ambient occlusion's grid
-# and use its depth step. The frames keep the opaque pass without them until the steps' pipelines
-# are built.
+# reflections', when the sketch first turns either on, or gives the first capsule of capsule
+# shadows: reflections and capsules draw on ambient occlusion's grid and use its depth step. The
+# frames keep the opaque pass without them until the steps' pipelines are built.
 [first_use.ao]
 shaders = ["ao", "ao_ms", "ssr", "ssr_reduce", "bounce"]
 
@@ -646,7 +646,8 @@ pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], targets = ["glsl"] }
 
-# A page downloads capsule shadows' shader when the sketch first gives capsules.
+# A page downloads capsule shadows' shader when the sketch first gives capsules, with the steps of
+# ambient occlusion that it draws on (see [first_use.ao]).
 [first_use.capsules]
 shaders = ["capsule"]
 

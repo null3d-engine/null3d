@@ -20,7 +20,7 @@ A person in shade stands on ground that only ambient occlusion and contact shado
 
 ### The picture
 
-The manifest's `capsule-shadows` pictures draw a plain floor in ambient light with one upright capsule of radius 0.25 m that rests on it, at 480 x 270. The figures compare each picture with the one without the capsule, on Chromium's software GPU. They are levels of 255 in the mean channel, and the floor itself draws at 94.
+The manifest's `capsule-shadows` pictures draw a plain floor in ambient light with one upright capsule of radius 0.25 m that rests on it, at 480 x 270. The figures compare each picture with the one without the capsule, from the committed `chromium-swiftshader` reference pictures. They are levels of 255 in the mean channel, and the floor itself draws at 94.
 
 | Path and preset | Darkest pixel | Pixels darker by more than one level | Largest step between neighbors |
 | --- | --- | --- | --- |
@@ -57,12 +57,12 @@ People walk into reach and out of it. The first capsule asks for the pipelines o
 
 | Core file, after Brotli | Size | Budget |
 | --- | --- | --- |
-| Threaded, WebGPU | 530.8 KB | 535 KB |
-| Threaded, WebGL2 | 523.2 KB | 528 KB |
-| Single-threaded, WebGPU | 529.7 KB | 535 KB |
-| Single-threaded, WebGL2 | 522.0 KB | 528 KB |
+| Threaded, WebGPU | 582,443 bytes (568.8 KB) | 570 KB |
+| Threaded, WebGL2 | 569,727 bytes (556.4 KB) | 558 KB |
+| Single-threaded, WebGPU | 580,936 bytes (567.3 KB) | 570 KB |
+| Single-threaded, WebGL2 | 568,477 bytes (555.2 KB) | 558 KB |
 
-The shader's builds load on first use: 1.8 KB for WebGPU and 2.0 KB for WebGL2.
+The figures are the shipped files of the merged branch, from `bun run build:check-size --base 15e3249265`; [D-510](D-510-core-budget-503-kb.md) holds the growth against main and the budgets. The shader's builds load on first use: 1,826 bytes for WebGPU and 2,060 for WebGL2.
 
 ## Look
 
