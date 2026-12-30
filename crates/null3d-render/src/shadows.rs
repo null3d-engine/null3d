@@ -1681,7 +1681,17 @@ impl ShadowFrame {
 
     /// The uniform block that receivers read.
     pub fn uniform(&self) -> ShadowUniform {
-        ShadowUniform::new(&self.cascades, &self.settings, self.depth)
+        ShadowUniform::new(
+            &self.cascades,
+            &self.settings,
+            self.depth,
+            self.hero.is_some(),
+        )
+    }
+
+    /// The cascades whose receivers read the map of the highest casters, and the parts they read.
+    pub(crate) fn short_searches(&self) -> ShortSearches {
+        ShortSearches::of(&self.cascades, &self.settings, self.hero.is_some())
     }
 }
 
@@ -1876,8 +1886,13 @@ const _: () = assert!(std::mem::size_of::<ShadowUniform>() == SHADOW_UNIFORM_BYT
 
 impl ShadowUniform {
     /// The uniform of a frame's cascades, with the biases and the filter of `settings`, read from
-    /// a shadow map that stores `depth`.
-    pub fn new(cascades: &Cascades, settings: &ShadowSettings, depth: CascadeDepth) -> Self {
+    /// a shadow map that stores `depth`. `hero` says whether the light names a hero shadow.
+    pub fn new(
+        cascades: &Cascades,
+        settings: &ShadowSettings,
+        depth: CascadeDepth,
+        hero: bool,
+    ) -> Self {
         let map_size = settings.map_size.max(1) as f32;
         let mut uniform = ShadowUniform {
             forward: [
@@ -1885,7 +1900,7 @@ impl ShadowUniform {
                 cascades.forward[1],
                 cascades.forward[2],
                 cascades.count as f32
-                    + ShortSearches::of(cascades, settings).receivers as f32 / 16.0,
+                    + ShortSearches::of(cascades, settings, hero).receivers as f32 / 16.0,
             ],
             biases: [
                 settings.bias,
@@ -2164,7 +2179,7 @@ mod tests {
             assert!((a[k] - b[k]).abs() < 1e-4, "{a:?} {b:?}");
         }
         assert_eq!(own.origin, [0.0; 3]);
-        let uniform = ShadowUniform::new(&cascades, &SETTINGS, CascadeDepth::default());
+        let uniform = ShadowUniform::new(&cascades, &SETTINGS, CascadeDepth::default(), false);
         assert_eq!(uniform.origin[..3], cascades.origin);
     }
 
@@ -2360,7 +2375,7 @@ mod tests {
             intensity: 0.25,
             ..SETTINGS
         };
-        let uniform = ShadowUniform::new(&cascades, &settings, CascadeDepth::Unorm16);
+        let uniform = ShadowUniform::new(&cascades, &settings, CascadeDepth::Unorm16, false);
         assert_eq!(uniform.forward[3], 3.0);
         assert_eq!(uniform.as_bytes().len(), SHADOW_UNIFORM_BYTES as usize);
         assert_eq!(uniform.biases, [2.0, 0.5, 1.0, 0.25]);
@@ -2379,7 +2394,7 @@ mod tests {
         assert_eq!(uniform.ends[3], 200.0);
         // The filter's values follow the map size and the kernel, then the depth's step.
         assert_eq!(uniform.kernel, [2048.0, 1.0 / 2048.0, 3.0, 1.0 / 65_535.0]);
-        let floats = ShadowUniform::new(&cascades, &settings, CascadeDepth::Float32);
+        let floats = ShadowUniform::new(&cascades, &settings, CascadeDepth::Float32, false);
         assert_eq!(floats.kernel[3], 0.0);
     }
 
@@ -3006,7 +3021,7 @@ mod tests {
                 );
                 start = cascade.end;
             }
-            let uniform = ShadowUniform::new(&cascades, &settings, CascadeDepth::default());
+            let uniform = ShadowUniform::new(&cascades, &settings, CascadeDepth::default(), false);
             let bands: Vec<f32> = cascades.used().iter().map(|c| c.band).collect();
             assert_eq!(uniform.bands[..3], bands[..]);
             assert_eq!(uniform.bands[3], 200.0);

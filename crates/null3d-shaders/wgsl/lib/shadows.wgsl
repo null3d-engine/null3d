@@ -989,6 +989,10 @@ const SUN_SOFT_RISE: f32 = 0.5;
 /// The other texels decide the edge, and a receiver with none of them lies in the dark. The weight
 /// is more than 0, so a single open texel cannot light a receiver among low casters.
 const SUN_SOFT_LOW_WEIGHT: f32 = 0.1;
+/// The gap in texels under which a caster at the rim of the narrowest edge is low. The disc takes it
+/// from the gap to its casters, which a receiver without a search does not know. This covers a surface
+/// that lies in the map itself, and no leaf or stone that stands clear of the receiver.
+const SUN_SOFT_LOW_RISE: f32 = 0.5;
 /// The turn from one tap of the disc to the next, a golden angle, as its cosine and sine. The taps
 /// then lie evenly over the disc at any count.
 const SUN_SOFT_TURN: vec2f = vec2f(-0.737368878, 0.675490294);
@@ -1068,30 +1072,35 @@ struct SunSoftSearch {
     found: f32,
 }
 
-/// Adds to `found` the casters in the 2 x 2 texels from `first` on, whose weights are `part`, in
-/// cascade `cascade`. The receiver lies at `clip`, and at `at` in the map's texels. A caster at a gap
-/// from the receiver hides light only inside the cone that the light's angular size opens from the
-/// receiver, so it counts only where the cone at its gap holds it, with `slack` meters to spare.
-fn sun_soft_casters(
-    found: SunSoftSearch,
-    cascade: u32,
-    clip: vec4f,
-    plane: ReceiverPlane,
-    at: vec2f,
-    first: vec2f,
-    part: vec4f,
-    slack: f32,
-) -> SunSoftSearch {
-    let size = shadows.cascades.kernel.x;
-    let texel = shadows.cascades.texels[cascade];
-    let gaps = (sun_soft_stored(first, cascade, size) - sun_soft_references(first, clip.z, plane))
-        / sun_soft_depth_per_meter(cascade);
-    // Each texel's distance from the receiver across the light.
+/// The gaps in meters from a receiver at `clip` in cascade `cascade` to what the 2 x 2 texels from
+/// `first` on hold: above 0 for a caster, and 0 or less for a texel that the receiver sees past.
+fn sun_soft_gaps(cascade: u32, clip: vec4f, plane: ReceiverPlane, first: vec2f) -> vec4f {
+    let stored = sun_soft_stored(first, cascade, shadows.cascades.kernel.x);
+    return (stored - sun_soft_references(first, clip.z, plane)) / sun_soft_depth_per_meter(cascade);
+}
+
+/// The distances across the light from a receiver at `at` to the middles of the 2 x 2 texels from
+/// `first` on, in texels.
+fn sun_soft_across(at: vec2f, first: vec2f) -> vec4f {
     let x = first.x + 0.5 - at.x + vec4f(0.0, 1.0, 0.0, 1.0);
     let y = first.y + 0.5 - at.y + vec4f(0.0, 0.0, 1.0, 1.0);
-    let across = sqrt(x * x + y * y) * texel;
+    return sqrt(x * x + y * y);
+}
+
+/// Adds to `found` the casters in 2 x 2 texels of `texel` meters, whose weights are `part`, at `gaps`
+/// (`sun_soft_gaps`) and `across` (`sun_soft_across`). A caster at a gap from the receiver hides light
+/// only inside the cone that the light's angular size opens from the receiver, so it counts only where
+/// the cone at its gap holds it, with `slack` meters to spare.
+fn sun_soft_casters(
+    found: SunSoftSearch,
+    gaps: vec4f,
+    across: vec4f,
+    part: vec4f,
+    texel: f32,
+    slack: f32,
+) -> SunSoftSearch {
     let cone = sun_soft_settings().x * max(gaps, vec4f(0.0)) + slack;
-    let inside = saturate((cone - across) / texel + 0.5);
+    let inside = saturate((cone - across * texel) / texel + 0.5);
     let root = sqrt(max(gaps, vec4f(SUN_SOFT_LEAST_GAP)));
     let casters = part * inside * step(vec4f(1e-6), gaps);
     return SunSoftSearch(
@@ -1115,11 +1124,13 @@ fn sun_soft_probe(
     slack: f32,
 ) -> SunSoftSearch {
     let at = sun_soft_texel_place(clip, shadows.cascades.kernel.x);
-    let block = at + turn * (out / shadows.cascades.texels[cascade]) - 0.5;
+    let texel = shadows.cascades.texels[cascade];
+    let block = at + turn * (out / texel) - 0.5;
     let first = floor(block);
     let s = block - first;
     let part = vec4f((1.0 - s.x) * (1.0 - s.y), s.x * (1.0 - s.y), (1.0 - s.x) * s.y, s.x * s.y);
-    return sun_soft_casters(found, cascade, clip, plane, at, first, part, slack);
+    let gaps = sun_soft_gaps(cascade, clip, plane, first);
+    return sun_soft_casters(found, gaps, sun_soft_across(at, first), part, texel, slack);
 }
 
 /// The first texel of block `k` of the four blocks of 2 x 2 texels around the place `at`, in whole
@@ -1138,31 +1149,47 @@ fn sun_soft_narrow_part(at: vec2f, k: u32) -> vec4f {
     return x.xyxy * y.xxyy / 16.0;
 }
 
+/// The shares of 2 x 2 texels of `texel` meters, whose weights are `part`, that hold no caster, and
+/// that hold none or a low one, in the narrowest edge. A caster is low there when its gap is under a
+/// rise of `SUN_SOFT_LOW_RISE` texels at the edge's rim, and less closer to the receiver.
+fn sun_soft_seen(gaps: vec4f, across: vec4f, part: vec4f, texel: f32) -> vec2f {
+    let rise = SUN_SOFT_LOW_RISE * texel * min(across / SUN_SOFT_LEAST_TEXELS, vec4f(1.0));
+    return vec2f(dot(part, step(gaps, vec4f(0.0))), dot(part, step(gaps, rise)));
+}
+
 /// The light at a receiver at `clip` in cascade `cascade` whose edge is as narrow as the cascade draws
-/// one. It takes four reads.
+/// one. It takes four reads. As in the disc, a texel that holds a low caster takes little weight, so
+/// a surface that lies in the map itself does not draw stripes on itself.
 fn sun_soft_narrow(cascade: u32, clip: vec4f, plane: ReceiverPlane) -> f32 {
-    let size = shadows.cascades.kernel.x;
-    let at = sun_soft_texel_place(clip, size);
-    var open = 0.0;
-    for (var k = 0u; k < 4u; k++) {
+    let texel = shadows.cascades.texels[cascade];
+    let at = sun_soft_texel_place(clip, shadows.cascades.kernel.x);
+    var seen = vec2f(0.0);
+    for (var k = 0u; k < SUN_SOFT_NEAR_TAPS; k++) {
         let first = sun_soft_narrow_first(at, k);
-        let stored = sun_soft_stored(first, cascade, size);
-        open += dot(sun_soft_narrow_part(at, k), step(stored, sun_soft_references(first, clip.z, plane)));
+        let gaps = sun_soft_gaps(cascade, clip, plane, first);
+        seen += sun_soft_seen(gaps, sun_soft_across(at, first), sun_soft_narrow_part(at, k), texel);
     }
-    return open;
+    return seen.x / sun_soft_weight(seen.x, seen.y);
 }
 
 /// The search next to the receiver, from the reads of `sun_soft_narrow`. Its `open` is that function's
 /// light, so a receiver whose edge turns out narrow needs no more reads.
 fn sun_soft_near(cascade: u32, clip: vec4f, plane: ReceiverPlane, slack: f32) -> SunSoftSearch {
+    let texel = shadows.cascades.texels[cascade];
     let at = sun_soft_texel_place(clip, shadows.cascades.kernel.x);
     var found = SunSoftSearch(0.0, 0.0, 0.0, 0.0);
+    var seen = vec2f(0.0);
     for (var k = 0u; k < SUN_SOFT_NEAR_TAPS; k++) {
         let first = sun_soft_narrow_first(at, k);
-        found = sun_soft_casters(found, cascade, clip, plane, at, first, sun_soft_narrow_part(at, k), slack);
+        let gaps = sun_soft_gaps(cascade, clip, plane, first);
+        let across = sun_soft_across(at, first);
+        let part = sun_soft_narrow_part(at, k);
+        found = sun_soft_casters(found, gaps, across, part, texel, slack);
+        seen += sun_soft_seen(gaps, across, part, texel);
     }
+    let light = seen.x / sun_soft_weight(seen.x, seen.y);
     // The shares add up to 1, where the places of the other searches count 1 each.
-    return SunSoftSearch(found.gaps, found.hidden, found.open, found.found * f32(SUN_SOFT_NEAR_TAPS));
+    return SunSoftSearch(found.gaps, found.hidden, light, found.found * f32(SUN_SOFT_NEAR_TAPS));
 }
 
 #ifndef WEBGL2

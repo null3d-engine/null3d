@@ -94,7 +94,9 @@ impl ShortSearches {
     /// the highest caster is the ground itself and a search leaves out the most, and those whose
     /// receivers leave out the whole search under casters of a useful height (`WORTH_GAP`). The
     /// reaches are the shaders' own (`sun_soft_edge` and `sun_soft_only_narrow`).
-    pub(crate) fn of(cascades: &Cascades, settings: &ShadowSettings) -> Self {
+    ///
+    /// With a `hero` shadow, whose finer tile needs the width of each edge, every receiver searches.
+    pub(crate) fn of(cascades: &Cascades, settings: &ShadowSettings, hero: bool) -> Self {
         let used = cascades.used();
         let mut short = Self::default();
         let Some(last) = used.last().filter(|_| settings.is_soft()) else {
@@ -103,7 +105,7 @@ impl ShortSearches {
         let taps = settings.soft_taps;
         let (slope, soft) = widest_edge(settings, last.texel);
         let (middle, wide) = (taps / 3, taps * 2 / 3);
-        let narrows = taps < WHOLE_TAPS;
+        let narrows = taps < WHOLE_TAPS && !hero;
         for (k, cascade) in used.iter().enumerate() {
             if narrows && soft <= COARSE_TEXELS * cascade.texel {
                 continue;
@@ -306,7 +308,7 @@ impl SunReachPass {
             self.bound = Some(map);
         }
         self.side = Some(side);
-        self.parts = ShortSearches::of(&shadow.cascades, &shadow.settings).parts;
+        self.parts = shadow.short_searches().parts;
         let kept = self.old & self.parts & !shadow.drawn;
         self.old &= !self.parts;
         self.record(list, kept)
@@ -396,7 +398,13 @@ mod tests {
             soft_taps,
             ..settings
         };
-        let short = ShortSearches::of(&cascades, &settings);
+        let short = ShortSearches::of(&cascades, &settings, false);
+        (short.receivers, short.parts)
+    }
+
+    fn masks_with_hero(texels: &[f32]) -> (u32, u32) {
+        let (cascades, settings) = soft(texels);
+        let short = ShortSearches::of(&cascades, &settings, true);
         (short.receivers, short.parts)
     }
 
@@ -419,7 +427,7 @@ mod tests {
     #[test]
     fn the_uniform_block_holds_the_choice_beside_the_count() {
         let (cascades, settings) = soft(&[0.02, 0.095, 0.4]);
-        let uniform = ShadowUniform::new(&cascades, &settings, CascadeDepth::default());
+        let uniform = ShadowUniform::new(&cascades, &settings, CascadeDepth::default(), false);
         assert_eq!(uniform.forward[3], 3.0 + 3.0 / 16.0);
     }
 
@@ -445,6 +453,13 @@ mod tests {
         assert_eq!(masks(&[0.022, 0.047, 0.09, 0.245], 32), (0, 0));
     }
 
+    /// A hero shadow makes every receiver search, so a part pays only where a search leaves out enough.
+    #[test]
+    fn a_hero_shadow_asks_for_no_part_that_only_the_narrowest_edge_reads() {
+        assert_eq!(masks_with_hero(&[0.022, 0.047, 0.09, 0.245]), (0, 0));
+        assert_eq!(masks_with_hero(&[0.01, 0.049]), (0b11, 0b11));
+    }
+
     #[test]
     fn a_receiver_s_wide_search_wants_the_part_of_the_cascade_that_it_reads() {
         // The squares of the first cascade are too small to hold a whole search, and those of the
@@ -456,6 +471,15 @@ mod tests {
         // Without the short cut for narrow edges, the second cascade's own searches leave out too few
         // places for a part, but the first one's receivers read it.
         assert_eq!(masks(&[0.02, 0.095, 0.4], 32), (0b001, 0b011));
+    }
+
+    /// The squares of a cascade hold 14 texels on each side of a receiver, and a whole search here
+    /// covers 46.5 cm and 1.7 texels. So from texels of 3.78 cm on, a cascade's own part is enough.
+    /// Below that, its receivers also read the next cascade's. The shaders draw the same line.
+    #[test]
+    fn the_squares_of_a_cascade_hold_14_texels_of_a_search() {
+        assert_eq!(picked(&[0.0379, 0.3]), (0b01, 0b01));
+        assert_eq!(picked(&[0.0377, 0.3]), (0b01, 0b11));
     }
 
     /// An edge passes its least width under a caster of 1.3 m in texels of 3.5 mm, so most receivers
@@ -503,7 +527,8 @@ mod tests {
                         soft_taps,
                         ..settings
                     };
-                    let uniform = ShadowUniform::new(&cascades, &settings, CascadeDepth::default());
+                    let uniform =
+                        ShadowUniform::new(&cascades, &settings, CascadeDepth::default(), false);
                     let (_, radius) = widest_edge(&settings, last);
                     let widest = radius.max(LEAST_TEXELS * first);
                     let far = cascade_of_widest_search(cascades.used(), 0, widest);
@@ -519,7 +544,7 @@ mod tests {
     #[test]
     fn hard_edges_search_nothing() {
         assert_eq!(
-            ShortSearches::of(&soft(&[0.01, 0.049]).0, &HARD),
+            ShortSearches::of(&soft(&[0.01, 0.049]).0, &HARD, false),
             ShortSearches::default()
         );
     }
@@ -556,7 +581,8 @@ mod tests {
             "let held = (0.5 * SUN_SOFT_BLOCK - 2.0) * texel;",
             "if soft.z + least <= held {",
             "soft.z + least > (0.5 * SUN_SOFT_BLOCK - 2.0) * shadows.cascades.texels[k]",
-            "if soft.y >= SUN_SOFT_WHOLE_TAPS",
+            // A receiver searches with the most taps, and with a hero shadow.
+            "if soft.y >= SUN_SOFT_WHOLE_TAPS || shadows.hero.params.w >= 0.5 {",
         ] {
             assert!(shaders.contains(text), "{text}");
         }

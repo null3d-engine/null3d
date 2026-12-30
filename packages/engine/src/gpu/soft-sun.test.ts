@@ -32,6 +32,8 @@ function builtText(): string {
 const SLOPE = Math.tan(0.0093 / 2);
 /** Meters of depth that each cascade's box holds. */
 const DEPTH = 200;
+/** The steps of a depth of 16 bits. */
+const STEPS = 65535;
 /** The texels along each side of a square whose highest caster the reach map holds. */
 const BLOCK = 32;
 /** The first texel and the layer of each cascade's part of the reach map. */
@@ -43,6 +45,8 @@ const PARTS = [
 ] as const;
 
 type Pair = [number, number];
+/** The direction of the light. */
+const UP = [0, 0, 1];
 /** The height of the highest caster over a place, in meters over the ground at 0. */
 type Casters = (x: number, y: number) => number;
 
@@ -57,26 +61,40 @@ interface Scene {
 	hero: boolean;
 	/** The squares of the reach map that never drew, by their column, their row and the cascade. */
 	undrawn: (column: number, row: number, cascade: number) => boolean;
-	place: { cascade: number; band: number; fade: number };
+	/**
+	 * How far the camera sees the receiver, in meters. Each cascade ends 10 m after the last, and blends
+	 * into the next over 2 m. The shadows fade out over the last tenth of the way.
+	 */
+	away: number;
+	/** The place under the middle of each cascade's map. */
+	centers: Pair[];
+	/** The rise of the ground along x, in meters for each meter. The ground lies in the map itself. */
+	rise: number;
+	/** The bias toward the light and the normal bias in meters. */
+	biases: Pair;
+	/** Whether the map stores depths of 16 bits. */
+	rounded: boolean;
 }
 
 let scene: Scene;
 let reads = { map: 0, reach: 0 };
-let layers: (Float32Array | undefined)[] = [];
+let layers: (Float64Array | undefined)[] = [];
 let blocks: Map<string, number> = new Map();
 
-/** The height that a texel of a cascade's map holds. Its middle lies over the world's origin. */
+/** The height that a texel of a cascade's map holds: that of the ground, or of a caster over it. */
 function heightAt(cascade: number, x: number, y: number): number {
-	const { size, texels, casters } = scene;
-	const layer = layers[cascade] ?? new Float32Array(size * size).fill(Number.NaN);
+	const { size, texels, casters, centers, rise, rounded } = scene;
+	const layer = layers[cascade] ?? new Float64Array(size * size).fill(Number.NaN);
 	layers[cascade] = layer;
 	const inside = (v: number) => Math.min(size - 1, Math.max(0, v));
 	const [column, row] = [inside(x), inside(y)];
 	const at = row * size + column;
 	if (Number.isNaN(layer[at] as number)) {
 		const texel = texels[cascade] as number;
-		const place = (v: number) => (v + 0.5 - size / 2) * texel;
-		layer[at] = Math.max(0, casters(place(column), place(row)));
+		const [left, top] = centers[cascade] ?? [0, 0];
+		const x = (column + 0.5 - size / 2) * texel + left;
+		const height = Math.max(rise * x, casters(x, (row + 0.5 - size / 2) * texel + top));
+		layer[at] = rounded ? Math.round((height / DEPTH) * STEPS) * (DEPTH / STEPS) : height;
 	}
 	return layer[at] as number;
 }
@@ -139,6 +157,9 @@ const run = runWgsl(builtText(), globals, {
 	textureDimensions: (() => [256, 256]) as never,
 	SunSoftSearch: part((gaps, hidden, open, found) => ({ gaps, hidden, open, found }) as Value),
 	SunSoftEdge: part((radius, sure, narrow) => ({ radius, sure, narrow }) as Value),
+	SunSoftPlace: part((cascade, band, fade) => ({ cascade, band, fade }) as Value),
+	ReceiverPlane: part((at, depth, slope) => ({ at, depth, slope }) as Value),
+	length: ((v: number[]) => Math.hypot(...v)) as never,
 	step: ((edge: Value, v: Value) => zip(edge, v, (a, b) => (b >= a ? 1 : 0))) as never,
 	pow: part((a, b) => (a as number) ** (b as number)),
 	round: ((v: number[]) => v.map(Math.round)) as never,
@@ -152,15 +173,6 @@ const run = runWgsl(builtText(), globals, {
 		);
 		return at * at * (3 - 2 * at);
 	}),
-	// The parts of the library that place a receiver: flat ground under a light straight above it.
-	sun_soft_place: (() => ({ ...scene.place })) as never,
-	sun_soft_clip: ((cascade: number, receiver: { relative: number[] }) => {
-		const half = (scene.size * (scene.texels[cascade] as number)) / 2;
-		const [x = 0, y = 0, height = 0] = receiver.relative;
-		return [x / half, -y / half, depthOf(height), 1];
-	}) as never,
-	sun_soft_plane: (() => ({ at: [0, 0], depth: -2, slope: [0, 0] })) as never,
-	sun_soft_depth_per_meter: (() => 1 / DEPTH) as never,
 	sun_soft_hero: (() => -1) as never,
 });
 
@@ -176,26 +188,48 @@ function zip(a: Value, b: Value, make: (a: number, b: number) => number): Value 
 /** Sets the scene that the next receivers stand in. */
 function stage(next: Partial<Scene>): void {
 	scene = { ...scene, ...next };
-	if (next.casters || next.texels || next.size) {
+	const drawn: (keyof Scene)[] = ['casters', 'texels', 'size', 'centers', 'rise', 'rounded'];
+	if (drawn.some((name) => name in next)) {
 		layers = [];
 		blocks = new Map();
 	}
 }
 
-/** The share of the light at a place on the ground, from the shader's own functions. */
-function lightAt(x: number, y: number): number {
-	const { texels, size, taps, mask, hero } = scene;
+/** A receiver on the ground, under a light straight above, with the uniforms that it reads. */
+function receiverAt(x: number, y: number): { [name: string]: Value } {
+	const { texels, size, taps, mask, hero, away, centers, rise, biases, rounded } = scene;
 	reads = { map: 0, reach: 0 };
+	const ends = texels.map((_, k) => 10 * (k + 1));
 	globals.shadows = {
 		cascades: {
+			view_proj: texels.map((texel, k) => {
+				const half = (size * texel) / 2;
+				const [left, top] = centers[k] ?? [0, 0];
+				return [
+					[1 / half, 0, 0, 0],
+					[0, -1 / half, 0, 0],
+					[0, 0, 1 / DEPTH, 0],
+					[-left / half, top / half, depthOf(0), 1],
+				];
+			}),
 			texels,
+			ends,
+			bands: ends.map((end, k) => (k + 1 < ends.length ? end - 2 : end)),
 			forward: [0, 0, -1, texels.length + mask / 16],
-			kernel: [size, 1 / size, 5, 0],
-			origin: [0, 0, 0, taps + SLOPE],
+			biases: [...biases, 0, 1],
+			kernel: [size, 1 / size, 5, rounded ? 1 / STEPS : 0],
+			origin: [0, 0, -away - rise * x, taps + SLOPE],
 		},
 		hero: { params: [0.001, 0, 0, hero ? 1 : 0] },
 	};
-	return run('sun_soft_light', { relative: [x, y, 0] }) as number;
+	const slope = Math.hypot(rise, 1);
+	const normal = [-rise / slope, 0, 1 / slope];
+	return { relative: [x, y, rise * x], mesh_normal: normal, face_normal: normal, to_light: UP };
+}
+
+/** The share of the light at a place on the ground, from the shader's own functions. */
+function lightAt(x: number, y: number): number {
+	return run('sun_soft_light', receiverAt(x, y)) as number;
 }
 
 /** Creek's two cascades: texels of 8 mm near the camera, and of 41 mm past it. */
@@ -223,7 +257,7 @@ function leaves(count: number, spread: number, size: number, low: number, high: 
 	return (x, y) => {
 		let found = 0;
 		for (const leaf of all)
-			if (Math.hypot(x - leaf.x, y - leaf.y) < size) found = Math.max(found, leaf.height);
+			if ((x - leaf.x) ** 2 + (y - leaf.y) ** 2 < size * size) found = Math.max(found, leaf.height);
 		return found;
 	};
 }
@@ -253,7 +287,11 @@ beforeEach(() => {
 		mask: 0b11,
 		hero: false,
 		undrawn: () => false,
-		place: { cascade: 1, band: 0, fade: 0 },
+		away: 12,
+		centers: [],
+		rise: 0,
+		biases: [0, 0],
+		rounded: false,
 	};
 	stage(GARDEN);
 });
@@ -268,9 +306,9 @@ describe('a receiver whose edge can only be the narrowest', () => {
 		expect(reads.map).toBeGreaterThanOrEqual(28);
 	});
 
-	it('gets the light that its search would come to', () => {
+	it.each([16, 24])('gets the light that a search with %d taps would come to', (taps) => {
 		// Leaves up to 14 m: an edge passes its least width at 15 m in the far cascade.
-		stage({ casters: leaves(60, 3, 0.09, 0.3, 14) });
+		stage({ taps, casters: leaves(60, 3, 0.09, 0.3, 14) });
 		const far = mostApart(2.5);
 		expect(far.edges).toBeGreaterThan(15);
 		expect(far.skipped).toBe(60);
@@ -289,7 +327,7 @@ describe('a receiver whose edge can only be the narrowest', () => {
 			(height: number): Casters =>
 			(x) =>
 				x > 0.3 ? height : 0;
-		stage({ place: { cascade: 0, band: 0, fade: 0 }, casters: wall(80) });
+		stage({ away: 5, casters: wall(80) });
 		const apart = mostApart(0.2);
 		expect(apart.edges).toBeGreaterThan(5);
 		expect(apart.apart).toBeLessThan(0.02);
@@ -299,8 +337,9 @@ describe('a receiver whose edge can only be the narrowest', () => {
 	});
 
 	it('blends the texels as the filter of 3 texels does', () => {
-		stage({ casters: leaves(60, 3, 0.09, 0.3, 2) });
-		lightAt(0, 0);
+		// The lowest leaves stand 5 cm over the ground, clear of the gap of a low caster.
+		stage({ casters: leaves(60, 3, 0.09, 0.05, 2) });
+		receiverAt(0, 0);
 		const { size } = scene;
 		const plane = { at: [0, 0], depth: -2, slope: [0, 0] };
 		for (let k = 0; k < 20; k++) {
@@ -312,18 +351,66 @@ describe('a receiver whose edge can only be the narrowest', () => {
 		}
 	});
 
+	it('gives a low caster away from the receiver a tenth of the weight', () => {
+		// A receiver on a corner of the texels, with a curb over half of the 16 around it.
+		const beside = (height: number) => {
+			stage({ casters: (x) => (x > 0 ? height : 0) });
+			return lightAt(0, 0);
+		};
+		expect(beside(0.03)).toBeCloseTo(0.5, 6);
+		// At 1.5 cm, the curb is low in all its texels but the two that touch the receiver, which hold
+		// 9 of the 32 parts of the weight.
+		expect(beside(0.015)).toBeCloseTo(0.5 / (1 - 0.9 * (0.5 - 9 / 32)), 6);
+	});
+
 	it('blends into the next cascade over the band between the two', () => {
-		stage({ casters: leaves(60, 3, 0.09, 0.3, 2), place: { cascade: 0, band: 0.4, fade: 0 } });
+		stage({ casters: leaves(60, 3, 0.09, 0.3, 2), away: 8.8 });
 		const { apart, edges } = mostApart(2);
 		expect(edges).toBeGreaterThan(15);
 		expect(apart).toBeLessThan(1e-6);
 		stage({ mask: 0b11 });
 		const both = lightAt(0.31, 0.1);
 		expect(reads.map).toBe(8);
-		stage({ place: { cascade: 0, band: 0, fade: 0 } });
+		stage({ away: 5 });
 		const near = lightAt(0.31, 0.1);
-		stage({ place: { cascade: 1, band: 0, fade: 0 } });
+		stage({ away: 12 });
 		expect(both).toBeCloseTo(near * 0.6 + lightAt(0.31, 0.1) * 0.4, 6);
+	});
+
+	it('asks it too where the squares fall short of the search by the texels that a read blends', () => {
+		// The widest search covers 52 cm, and the squares hold 49 cm for sure.
+		stage({ texels: [0.035, 0.1], away: 5, casters: leaves(40, 3, 0.1, 0.3, 2) });
+		lightAt(0.1, 0.2);
+		expect(reads).toEqual({ map: 4, reach: 2 });
+		// Texels of 2 cm hold 28 cm. The edge of the high wall reaches past that, up to 46 cm.
+		stage({ texels: [0.02, 0.1], casters: (x) => (x > 0.33 ? 99 : 0) });
+		const { apart, edges } = mostApart(0.12);
+		expect(edges).toBeGreaterThan(20);
+		expect(apart).toBeLessThan(0.02);
+	});
+
+	it('trusts the wider cascade for the places that it holds alone', () => {
+		stage({
+			away: 5,
+			casters: (x) => (x > 0.3 ? 80 : 0),
+			centers: [
+				[0, 0],
+				[-60, 0],
+			],
+		});
+		const { apart, edges } = mostApart(0.2);
+		expect(edges).toBeGreaterThan(5);
+		expect(apart).toBeLessThan(1e-6);
+	});
+
+	it('fades out at the end of the shadow distance', () => {
+		stage({ away: 19, casters: leaves(60, 3, 0.09, 0.3, 14) });
+		const { apart, skipped } = mostApart(2.5);
+		expect(skipped).toBe(60);
+		expect(apart).toBeLessThan(1e-6);
+		stage({ casters: () => 5, mask: 0b11 });
+		expect(lightAt(0, 0)).toBeCloseTo(0.5, 6);
+		expect(reads.map).toBe(4);
 	});
 
 	it('does not search a cascade whose texels are wider than any edge', () => {
@@ -332,7 +419,58 @@ describe('a receiver whose edge can only be the narrowest', () => {
 			lightAt(k * 0.7 - 7, 0.3);
 			expect(reads).toEqual({ map: 4, reach: 0 });
 		}
+		// The widest edge covers three texels of this one, which a disc draws.
+		stage({ texels: [0.088, 0.155] });
+		lightAt(0.7, 0.3);
+		expect(reads.map).toBeGreaterThan(8);
 	});
+
+	it('meets such a cascade with no line', () => {
+		// A receiver just before the change searches, and one just past it does not.
+		stage({ ...ISLAND, casters: (x) => (x > 0 ? 95 : 0), mask: 0 });
+		for (let k = 0; k < 12; k++) {
+			stage({ away: 9.9999 });
+			const before = lightAt(k * 0.08 - 0.45, 0.1);
+			expect(reads.map).toBeGreaterThan(8);
+			stage({ away: 10.0001 });
+			expect(Math.abs(lightAt(k * 0.08 - 0.45, 0.1) - before)).toBeLessThan(1e-3);
+		}
+	});
+});
+
+describe('a flat sheet that lies in the map itself, as a material that casts both faces does', () => {
+	// The texels of the default setting's cascades: near the camera, then at High with 200 m.
+	const texels = [0.008, 0.041, 0.066];
+	const angles = [3, 11, 45];
+	const all = texels.flatMap((texel) => angles.map((angle) => [texel, angle] as const));
+
+	it.each(all)(
+		'stays lit at texels of %d m under a light %d degrees off its normal',
+		(texel, angle) => {
+			stage({
+				texels: [texel, 0.3],
+				away: 5,
+				// No caster stands over the sheet.
+				casters: () => -DEPTH,
+				rise: Math.tan((angle * Math.PI) / 180),
+				// The defaults of a light's shadow.
+				biases: [0.01, 0.02],
+				rounded: true,
+			});
+			const next = repeatable();
+			let [searched, plain] = [0, 0];
+			for (let k = 0; k < 40; k++) {
+				const place: Pair = [(next() - 0.5) * 20 * texel, (next() - 0.5) * 20 * texel];
+				stage({ mask: 0 });
+				searched += lightAt(...place) / 40;
+				stage({ mask: 0b11 });
+				plain += lightAt(...place) / 40;
+				expect(reads.map).toBe(4);
+			}
+			expect(plain).toBeGreaterThan(0.9);
+			expect(searched).toBeCloseTo(plain, 6);
+		},
+	);
 });
 
 describe('a receiver whose edge can be wider', () => {
@@ -360,20 +498,46 @@ describe('a receiver whose edge can be wider', () => {
 		// edge of a wall, and unsure of that of a lone leaf of a texel's size.
 		const casters: ((height: number) => Casters)[] = [
 			(height) => (x) => (x > 0 ? height : 0),
-			(height) => (x, y) => (Math.hypot(x, y) < 0.03 ? height : 0),
+			(height) => (x, y) => (x * x + y * y < 0.0009 ? height : 0),
 		];
 		// A small map, since each height makes a new one.
 		stage({ size: 256 });
-		for (const under of casters)
-			for (const place of [-0.08, -0.06, -0.04]) {
-				let last: number | undefined;
-				for (let height = 14; height < 32; height += 0.1) {
-					stage({ casters: under(height) });
-					const light = lightAt(place, 0.03);
-					if (last !== undefined) expect(Math.abs(light - last)).toBeLessThan(0.02);
-					last = light;
-				}
+		for (const under of casters) {
+			let last: number[] | undefined;
+			for (let height = 14; height < 32; height += 0.1) {
+				stage({ casters: under(height) });
+				const lights = [-0.08, -0.06, -0.04].map((place) => lightAt(place, 0.03));
+				for (const [k, light] of lights.entries())
+					expect(Math.abs(light - (last?.[k] ?? light))).toBeLessThan(0.02);
+				last = lights;
 			}
+		}
+	});
+
+	it('fades in where few places of the search meet a caster', () => {
+		stage({ casters: (x) => (x > 0 ? 60 : 0) });
+		const receiver = receiverAt(-0.05, 0);
+		const clip = run('sun_soft_clip', 1, receiver);
+		const light = (sure: number) =>
+			run('sun_soft_disc', 1, clip, receiver, { radius: 0.28, sure, narrow: 1 }, true) as number;
+		expect(light(1)).toBeLessThan(0.7);
+		expect(light(0.5)).toBeCloseTo(0.5 + 0.5 * light(1), 6);
+		expect(light(0)).toBe(1);
+	});
+
+	it('takes the narrowest edge of the cascade that draws it', () => {
+		// An edge of 1.8 texels of the far cascade is too wide for the taps in the near one.
+		stage({ away: 5, casters: (x) => (x > 0 ? 16 : 0) });
+		const receiver = receiverAt(-0.02, 0);
+		const clip = run('sun_soft_clip', 0, receiver);
+		const radius = 1.8 * (GARDEN.texels[1] as number);
+		const light = (narrow: number) =>
+			run('sun_soft_blend', { cascade: 0, band: 0, fade: 0 }, clip, receiver, {
+				radius,
+				sure: 1,
+				narrow,
+			});
+		expect(light(0)).toBe(light(1));
 	});
 
 	it('is as sure of a caster beside it as a search of single places', () => {
@@ -417,7 +581,7 @@ describe('the map of the highest casters', () => {
 		// The parts of the other cascades can be older than their casters.
 		stage({ casters: leaves(40, 3, 0.1, 1, 12) });
 		for (const cascade of [0, 1]) {
-			stage({ place: { cascade, band: 0, fade: 0 }, mask: 0b11 & ~(1 << cascade) });
+			stage({ away: cascade === 0 ? 5 : 12, mask: 0b11 & ~(1 << cascade) });
 			for (let k = 0; k < 10; k++) {
 				lightAt(k * 0.13 - 0.6, 0.2);
 				expect(reads.reach).toBe(0);
@@ -443,7 +607,7 @@ describe('the map of the highest casters', () => {
 		}
 		// A receiver near the camera also asks the next cascade for high casters.
 		stage({ casters: leaves(40, 3, 0.1, 0.3, 2) });
-		stage({ place: { cascade: 0, band: 0, fade: 0 }, undrawn: (_, __, cascade) => cascade === 1 });
+		stage({ away: 5, undrawn: (_, __, cascade) => cascade === 1 });
 		lightAt(0.1, 0.2);
 		expect(reads.map).toBeGreaterThan(4);
 	});

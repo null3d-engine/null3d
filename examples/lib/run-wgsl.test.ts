@@ -1,6 +1,6 @@
 // The small WGSL runner gives the numbers that WGSL's own rules give.
 import { expect, test } from 'bun:test';
-import { runWgsl } from './run-wgsl';
+import { runWgsl, type Value } from './run-wgsl';
 
 test('runs numbers, vectors, branches, loops and the functions of the text', () => {
 	const run = runWgsl(
@@ -22,14 +22,36 @@ fn pick(v: vec4f) -> vec2f {
 }
 fn bits(a: u32) -> u32 {
     return ((a >> 1u) & 3u) | ((a ^ 5u) << 2u);
+}
+fn shares(taps: f32, far: f32) -> array<f32, 6> {
+    var count = u32(taps);
+    let half = count / 2u;
+    let pair = vec2u(5u, 7u);
+    let size = f32(count);
+    let third = count / 3u + u32(select(0.6, 1.8, count == 16u) / 2.0);
+    count /= 2u;
+    return array(third, u32(taps) * 2u / 3u, far / 2, pair.x / 2u, 5 / 2, min(half, count));
+}
+fn turned(v: vec2f, by: f32) -> vec2f {
+    return seen.matrix * (v / by);
 }`,
-		{ seen: { on: true } },
-		{ continue_here: () => undefined },
+		{
+			seen: {
+				on: true,
+				matrix: [
+					[-1, 1],
+					[2, 2],
+				],
+			},
+		},
+		{ continue_here: () => undefined, array: (...of: Value[]) => of },
 	);
 	expect(run('sum', [1, 2, 3], 3)).toEqual([4, 8, 12]);
 	expect(run('pick', [2, 0, 7, 4])).toEqual([-3, -1]);
 	expect(run('pick', [2, 0, 7, 0])).toEqual([7, 7]);
 	expect(run('bits', 6)).toBe(3 | (3 << 2));
+	expect(run('shares', 16, 5)).toEqual([5, 10, 2.5, 2, 2, 8]);
+	expect(run('turned', [3, 4], 1)).toEqual([5, 11]);
 	expect(() => run('none')).toThrow('no function none');
 });
 

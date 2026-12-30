@@ -258,7 +258,7 @@ A lit pixel first searches the shadow map for the casters around it, which takes
 - **Coarse cascades.** Where the widest edge covers at most 2 texels of a cascade, the pixels of that cascade never search.
 - **Low casters.** On WebGPU, a small map holds the height of the highest casters. A caster widens an edge only past a height that grows with the texels. With `angularSize: 0.0093`, that is 3.7 m of gap for each centimeter of a texel. Under lower casters, a pixel does not search.
 
-On WebGPU, the same map also shortens the searches that remain. So soft edges cost the most near the camera, under tall trees and with a low sun. On Ultra, whose 32 samples keep the most detail, every pixel searches.
+On WebGPU, the same map also shortens the searches that remain. So soft edges cost the most near the camera, under tall trees and with a low sun. On Ultra, whose 32 samples keep the most detail, every pixel searches. So does every pixel while the light names a [hero shadow](#a-hero-shadow), because the hero's finer map needs the width of each edge. Soft edges and a hero shadow together therefore cost the most.
 
 The shader code of soft edges downloads the first time a light asks for them. The first frame waits for it when you set `angularSize` as you create the light. When you set it later, the shadows keep hard edges for a moment while the engine builds the materials' shaders in the background. Reflection probes can capture again at that point, so set it with the light in a scene that has them. On WebGL2 without `KHR_parallel_shader_compile`, as in Chrome on some Android phones, the shaders build one before each frame, and the materials in view change first. A scene without an `angularSize` downloads none of it.
 
