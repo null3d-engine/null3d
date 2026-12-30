@@ -133,5 +133,9 @@ eighth deeper at a cover of 0.4, and a tenth to a fifth shallower at 0.5 and 0.6
 
 - Every picture with volumetric clouds changes, in the view and in reflections. The sky's
   environment map changes for the flat keys alone, as the map of the layered clouds draws their planes.
+- The clouds' edges are harder, so a change of the flat keys' coverage shows twice as much there: up to 33
+  times its size, against 16 before. The turns of [D-555](D-555-clouds-in-turns.md) count it 32 times. A
+  weather that moves the coverage by 0.01 in a second therefore marches half of the pixels in each frame,
+  where it marched a quarter.
 - The figures of [D-466](D-466-cloud-grain.md) and [D-468](D-468-layered-clouds.md) for cost and
   grain come from the marches before this one.

@@ -243,7 +243,7 @@ class Parser {
 		return line;
 	}
 
-	/** A declaration, an assignment to a whole name, or a call. */
+	/** A declaration, an assignment to a name or to one part of it, or a call. */
 	private simple(): Run {
 		const start = this.at;
 		const word = this.take();
@@ -256,6 +256,8 @@ class Parser {
 			this.own.set(name, typed ? whole : value.whole === true);
 			return (scope) => void scope.set(name, value(scope));
 		}
+		const part = this.next === '.' ? this.part() : undefined;
+		if (part !== undefined) return this.writePart(word, part);
 		const then = this.take();
 		/** Writes a value where the name lives: in the function, or in the globals. */
 		const set = (scope: Scope, value: Value): undefined => {
@@ -275,6 +277,40 @@ class Parser {
 		this.at = start;
 		const call = this.value();
 		return (scope) => void call(scope);
+	}
+
+	/** The part that a statement writes, such as the `x` of `shade.x = 1.0`; undefined for any other. */
+	private part(): string | undefined {
+		const start = this.at;
+		this.take('.');
+		const name = this.take();
+		if (/^[-+*/]?=$/.test(this.next)) return name;
+		this.at = start;
+		return undefined;
+	}
+
+	/**
+	 * Writes the part `name` of the value `word`. The value is copied first, because a `var` that
+	 * took its value from another name must not change that one.
+	 */
+	private writePart(word: string, name: string): Run {
+		const then = this.take();
+		const given = this.value();
+		const at = (of: Value) => (Array.isArray(of) ? (AXES[name] as number) : name);
+		const whole: Read = (scope) => (scope.has(word) ? scope.get(word) : this.globals[word]);
+		const old: Read = (scope) => {
+			const of = whole(scope);
+			return (of as Record<string | number, Value>)[at(of)];
+		};
+		const made = then === '=' ? given : this.binary(then[0] as string, old, given);
+		return (scope) => {
+			const of = whole(scope);
+			const copy = (Array.isArray(of) ? [...of] : { ...(of as object) }) as Value;
+			(copy as Record<string | number, Value>)[at(of)] = made(scope);
+			if (!scope.has(word) && word in this.globals) this.globals[word] = copy;
+			else scope.set(word, copy);
+			return undefined;
+		};
 	}
 
 	/** The value that the operator `word` makes of two. */

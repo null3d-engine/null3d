@@ -236,6 +236,24 @@ test("a cloud's edge shows a step of the coverage about as much as the renderer 
 					(a as number) + ((b as number) - (a as number)) * (t as number),
 				cloud_horizon_fade: () => 1,
 				cloud_phase: () => 1,
+				length: (v: Value) => Math.hypot(...(v as number[])),
+				CloudWay: (...[d, drift, texels, bottom, thickness, spread, lumps]: Value[]) => ({
+					d,
+					drift,
+					texels,
+					bottom,
+					thickness,
+					spread,
+					lumps,
+				}),
+				CloudPoint: (...[p, height, level, excess, body, amount]: Value[]) => ({
+					p,
+					height,
+					level,
+					excess,
+					body,
+					amount,
+				}),
 			},
 		);
 		const light = {
@@ -244,7 +262,6 @@ test("a cloud's edge shows a step of the coverage about as much as the renderer 
 			sun_light: [1, 1, 1],
 			moon_light: [0, 0, 0],
 			ambient: [1, 1, 1],
-			// The march never stops early: the runner knows no `break`.
 			opaque: 0,
 		};
 		const field = { settings: [2e-4, 2e-5, cover, 0.4], place: [0.5, 0] };

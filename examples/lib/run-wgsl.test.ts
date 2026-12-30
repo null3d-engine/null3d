@@ -133,6 +133,21 @@ test('a continue goes on with the next round of the loop round it', () => {
 	expect(run('odd', 6)).toBe(9);
 });
 
+test('an assignment to a part changes that part alone, and no value that it was copied from', () => {
+	const run = runWgsl(
+		`fn parts(from: vec2f, at: Point) -> vec4f {
+    var to = from;
+    to.x = 5.0;
+    to.y += to.x;
+    var next = at;
+    next.up = 7.0;
+    return vec4f(to, from.x + at.up, next.up);
+}`,
+		{},
+	);
+	expect(run('parts', [1, 2], { up: 3 })).toEqual([5, 7, 4, 7]);
+});
+
 test('a break ends the loop round it alone, and an assignment writes the global of its name', () => {
 	const globals = { met: 0 };
 	const run = runWgsl(
