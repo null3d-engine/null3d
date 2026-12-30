@@ -225,34 +225,42 @@ describe('the render loop', () => {
 		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(0);
 	});
 
-	it("leaves the frame callbacks' own work out of the probe's wait", async () => {
-		const { control, metrics, slots, builds, renderer } = setup();
-		let report: (ms: number) => void = () => {};
-		(renderer as unknown as { timeIdleWork: () => Promise<number> }).timeIdleWork = () =>
-			new Promise((resolve) => {
-				report = resolve;
-			});
-		// Each frame callback copies for a while, as a large texture's upload does.
-		const prepare = renderer.prepare.bind(renderer);
-		renderer.prepare = (frame) => {
-			const until = performance.now() + 60;
-			while (performance.now() < until) {}
-			return prepare(frame);
-		};
-		loop = runRenderLoop(renderer, control, metrics, {});
-		Atomics.store(slots, Slot.StallProbe, 1);
-		builds.left = 10;
-		Atomics.store(slots, Slot.FramesPublished, 1);
-		refresh(DISPLAY_HZ, 3);
-		// The report came within the line once the callbacks' work is left out. The timing starts
-		// within the first callback, after its copy, so the two callbacks after it count.
-		report(PROBE_STALL_MS + 100);
-		await Promise.resolve();
-		await Promise.resolve();
-		expect(Atomics.load(slots, Slot.StallProbe)).toBe(1);
-		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(0);
-		expect(Atomics.load(slots, Slot.StallProbeMs)).toBeLessThanOrEqual(PROBE_STALL_MS - 20);
-	});
+	it.each([
+		['pipelined', false],
+		['direct', true],
+	] as const)(
+		"leaves the frame callbacks' own work out of the probe's wait in the %s loop",
+		async (_, direct) => {
+			const { control, metrics, slots, builds, renderer } = setup();
+			let report: (ms: number) => void = () => {};
+			(renderer as unknown as { timeIdleWork: () => Promise<number> }).timeIdleWork = () =>
+				new Promise((resolve) => {
+					report = resolve;
+				});
+			// Each frame callback copies for a while, as a large texture's upload does.
+			const prepare = renderer.prepare.bind(renderer);
+			renderer.prepare = (frame) => {
+				const until = performance.now() + 60;
+				while (performance.now() < until) {}
+				return prepare(frame);
+			};
+			loop = direct
+				? runDirectLoop(countingSketch(false), renderer, control, metrics, {})
+				: runRenderLoop(renderer, control, metrics, {});
+			Atomics.store(slots, Slot.StallProbe, 1);
+			builds.left = 10;
+			Atomics.store(slots, Slot.FramesPublished, 1);
+			refresh(DISPLAY_HZ, 3);
+			// The report came within the line once the callbacks' work is left out. The timing starts
+			// within the first callback, after its copy, so the two callbacks after it count.
+			report(PROBE_STALL_MS + 100);
+			await Promise.resolve();
+			await Promise.resolve();
+			expect(Atomics.load(slots, Slot.StallProbe)).toBe(1);
+			expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(0);
+			expect(Atomics.load(slots, Slot.StallProbeMs)).toBeLessThanOrEqual(PROBE_STALL_MS - 20);
+		},
+	);
 
 	it('draws nothing at a callback that finds no new frame', () => {
 		const { control, metrics, slots, drawn, renderer } = setup();

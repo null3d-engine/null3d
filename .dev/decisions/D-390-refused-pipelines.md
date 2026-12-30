@@ -99,7 +99,8 @@ Build once more, alone, then draw on without the pipeline.
 - A second refusal leaves the pipeline's slot as one that builds. Its draws draw nothing, as they do
   while a pipeline builds, and the frames stop waiting for it. The renderer reports the first such
   pipeline of each device as E1307, with its name and the pass that its build draws in.
-- WebGL2 does the same with a program of a mesh template whose link the driver refuses. It links new
+- WebGL2 does the same with a program whose link the driver refuses, for each template that draws
+  objects on WebGPU: meshes, casters, lines, decals, sprites, outlines and picking. It links new
   shaders once more, then skips the program's draws and reports E1307.
 - A refusal with the reason `validation` is a descriptor that the engine got wrong. A refused
   full-screen pass, such as the final pass, would leave the frame without its output. Both still

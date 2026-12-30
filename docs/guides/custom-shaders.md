@@ -401,7 +401,7 @@ banded.set({ offset: [0, 1, 2] }); // Type error: a vec2f takes two numbers.
 
 The declarations are written in [declarations.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/declarations.ts), from the uniform packing in [uniforms.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/uniforms.rs).
 
-`set()` takes the standard values too, such as `color` and `roughness`. So a material's uniform cannot have the name of a standard value, and `materials.shader` throws [E1216](../errors/E1216.md) for one. Name a color uniform `tint` or `glow`, never `color`.
+`set()` takes the standard values too, such as `color` and `roughness`. So a material's uniform cannot have the name of a standard value, and `materials.shader` throws [E1216](../errors/E1216.md) for one. Name a color uniform `tint` or `glow`, never `color`. The values of the standard material's maps, such as `normalScale`, and its anisotropy are not among them, because a custom material has neither.
 
 | Uniform type | Value in TypeScript |
 | --- | --- |

@@ -947,6 +947,8 @@ async function start(
 			data,
 			texturesResident: resident,
 			resident: groupResident,
+			groupNamed: () => {},
+			groupLoads: () => {},
 			residentFull: groupResidentFull,
 			built,
 			settled,
@@ -9723,5 +9725,73 @@ describe("SketchRunner and a software start's worker reservation", () => {
 		} finally {
 			clearJobTasks(host);
 		}
+	});
+});
+
+describe('SketchRunner.swap() and the state that the old scene leaves', () => {
+	/** Starts a runner with `options`, swaps its sketch for one with `next`, and stops the frames. */
+	async function swapped(
+		options: SketchOptions | undefined,
+		next: SketchOptions | undefined,
+		more: Parameters<typeof start>[2],
+		before: (running: Awaited<ReturnType<typeof start>>) => void | Promise<void>,
+	) {
+		const running = await start(() => ({}), options, {
+			...more,
+			drawing: { presentedMs: 16, completedMs: 16 },
+		});
+		try {
+			await before(running);
+			let context: SketchContext | undefined;
+			await running.runner.swap(
+				defineSketch((ctx) => {
+					context = ctx;
+					return {};
+				}, next),
+				'http://localhost/swapped.ts',
+				undefined,
+				{ stage: () => {} },
+			);
+			return { ...running, context: context as SketchContext };
+		} finally {
+			running.stopDrawing();
+		}
+	}
+
+	it('grows the job workers of a scene whose old scene paused the growth late in its play', async () => {
+		const jobs = { most: 6, handedMs: 0.1, asked: [] as number[], timing: [] as boolean[] };
+		const { runner } = await swapped(undefined, undefined, { jobs }, ({ runner, control }) => {
+			// A minute of play whose windows hold too little work leave a pause that ends after it.
+			for (let frame = 0; frame < 60 * 60; frame++)
+				Atomics.store(control.slots, Slot.FramesPublished, runner.step(frame * 16));
+		});
+		expect(jobs.asked).toEqual([]);
+		jobs.handedMs = 5;
+		// The first frame's work starts the timing, and a window is 30 frames.
+		for (let frame = 0; frame < 40; frame++) runner.step(frame * 16);
+		expect(jobs.asked).toEqual([2]);
+	});
+
+	it('keeps derived data in the store that the new sketch names', async () => {
+		const puts: string[] = [];
+		const store = (name: string): CacheStore => ({
+			namespace: (producer, version) => ({
+				name: producer,
+				version,
+				get: async () => undefined,
+				put: async () => {
+					puts.push(name);
+				},
+			}),
+			clear: async () => {},
+		});
+		const { context } = await swapped(
+			{ cache: store('old') },
+			{ cache: store('new') },
+			{},
+			({ context }) => context.assets.cache('terrain', 1).put('tile', new Uint8Array(1)),
+		);
+		await context.assets.cache('terrain', 1).put('tile', new Uint8Array(1));
+		expect(puts).toEqual(['old', 'new']);
 	});
 });
