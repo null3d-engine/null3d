@@ -57,6 +57,20 @@ describe('the unit groups', () => {
 		expect(left.filter((file) => !statSync(join(ROOT, file)).isFile())).toEqual([]);
 	});
 
+	it('run no file twice', () => {
+		const twice = UNIT_GROUPS.flatMap((group) =>
+			UNIT_GROUPS.flatMap((other) =>
+				other.paths.filter(
+					(path) =>
+						(group !== other && group.paths.includes(path)) ||
+						(group.paths.some((folder) => path.startsWith(`${folder}/`)) &&
+							!group.without?.includes(path)),
+				),
+			),
+		);
+		expect(twice).toEqual([]);
+	});
+
 	it('leave the dependencies out of the demos, whatever test files they ship', () => {
 		expect(foldersHoldingTests('examples')).not.toContain('node_modules');
 	});
