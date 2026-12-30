@@ -57,7 +57,7 @@ A shadow that trails by less than a texel is the shadow that the map can show. A
 3. **Casters that sway** count by the most that their material moves a vertex in a second. A material gives it with `setSwaySpeed`. The grass and cloth add-ons give their own. One that gives none makes the cascades draw in every frame, so no shadow trails unnoticed.
 4. **Figures with a skeleton or morph targets** count by the way of their body plus a limb that moves at 3 m/s. This bound is a choice. The engine keeps one pose, so it cannot measure the limbs, and keeping a second one costs memory for every figure. A faster limb may trail by more than a texel until the turn.
 5. **Small casters** of up to four texels across do not count. Their shadow in that map is a faint spot.
-6. **A caster that appears or disappears** makes the cascade draw at once.
+6. **A caster that appears or disappears** makes the cascade draw at once. A travelling caster that passes into another cell of 1,024 meters counts as one that jumped, because its two places are relative to two cells, and are the same after a move by whole cells. A batch row counts where it stood in each cell that rows of its batch left. The scene does not keep the cell that an object left, so an object that changes cells draws every far cascade once, wherever it is, unless it is too small there.
 7. **A light that turns** makes a cascade draw once the turn would move a shadow by a texel. Before, a kept layer waited for its turn.
 8. **A view that holds swaying casters is not still**, so its cascades keep their turns.
 

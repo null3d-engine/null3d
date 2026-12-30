@@ -1379,7 +1379,8 @@ impl MovingCasters {
     /// the first move of more than `enough`. Casters beyond the box's face toward the light count,
     /// as they draw into it flattened onto that face. A caster that stood in the box the frame
     /// before counts too, as the layer still holds its shadow, and one that came or went in the
-    /// frame moves by any distance. A skinned or morphed caster that
+    /// frame moves by any distance. So does one that passed into another cell, whose two places are
+    /// relative to two cells and are the same after a move by whole cells. A skinned or morphed caster that
     /// travels counts its limbs too, by a bound ([`LIMB_SPEED`]). One so small that its whole shadow
     /// covers a few texels does not count.
     pub fn largest_move(
@@ -1408,6 +1409,7 @@ impl MovingCasters {
                 scene,
                 worlds,
                 cells,
+                Before::object(scene, *slot),
                 s,
                 f32::INFINITY,
                 0.0,
@@ -1429,6 +1431,8 @@ impl MovingCasters {
             let s = *slot as usize;
             let travelled = if !mover.travels {
                 0.0
+            } else if scene.changed_cell(*slot) {
+                f32::INFINITY
             } else if scene.skins()[s] != 0 || scene.morphs()[s] != 0 {
                 way(worlds, s) + LIMB_SPEED * frame.seconds
             } else {
@@ -1443,6 +1447,7 @@ impl MovingCasters {
                 scene,
                 worlds,
                 cells,
+                Before::object(scene, *slot),
                 s,
                 travelled,
                 swayed,
@@ -1475,11 +1480,17 @@ impl MovingCasters {
                 let in_now = r < rows;
                 let edge = r >= rows.min(known);
                 let row_worlds = if in_now { worlds } else { [worlds[1]; 2] };
+                let crossed = batch.changed_cell(r as u32);
+                let before = match batch.cells_left() {
+                    _ if !crossed => Before::SameCell,
+                    Some(left) => Before::Left(left),
+                    None => Before::Anywhere,
+                };
                 let travelled = if mover.switched || edge {
                     f32::INFINITY
                 } else if !mover.travels {
                     0.0
-                } else if active > MOST_MEASURED {
+                } else if crossed || active > MOST_MEASURED {
                     f32::INFINITY
                 } else {
                     way(worlds, r)
@@ -1488,6 +1499,7 @@ impl MovingCasters {
                     scene,
                     row_worlds,
                     batch.cells(),
+                    before,
                     r,
                     travelled,
                     swayed,
@@ -1542,8 +1554,32 @@ pub(crate) fn touches_any(
     })
 }
 
-/// The move of row `s` of the two frames' `worlds`, whose cells `cells` names, against the box
-/// `bounds` whose texels are `texel` meters: `travels`, the way that it travelled, and `swayed`,
+/// The cells in which a caster may have stood in the frame before, whose world output is relative to
+/// them.
+#[derive(Clone, Copy)]
+enum Before<'a> {
+    /// The cell of this frame.
+    SameCell,
+    /// One of these cells, which the rows of a batch left in the frame.
+    Left(&'a [CellCoords]),
+    /// A cell that nothing keeps, so its shadow may lie in every box.
+    Anywhere,
+}
+
+impl Before<'_> {
+    /// Where the object in `slot` stood. The scene tells that an object changed cells, not which
+    /// cell it left.
+    fn object(scene: &SceneStorage, slot: u32) -> Self {
+        if scene.changed_cell(slot) {
+            Self::Anywhere
+        } else {
+            Self::SameCell
+        }
+    }
+}
+
+/// The move of row `s` of the two frames' `worlds`, whose cells `cells` names and which stood in
+/// `cell_before` the frame before, against the box `bounds` whose texels are `texel` meters: `travels`, the way that it travelled, and `swayed`,
 /// the most that its material's vertex offset moves it, which fades out at `sway` meters from
 /// `camera`. Returns 0 for a caster that touches nothing, one so small that its whole shadow
 /// covers a few texels, or one that moves by no more than `most`, which saves the test of its
@@ -1553,6 +1589,7 @@ fn measure(
     scene: &SceneStorage,
     worlds: [&WorldArrays; 2],
     cells: &[u32],
+    cell_before: Before<'_>,
     s: usize,
     travels: f32,
     swayed: f32,
@@ -1568,8 +1605,18 @@ fn measure(
         return 0.0;
     }
     let at = place(scene, now, cells, s);
-    let touches = bounds.touches(at, radius)
-        || travels > 0.0 && bounds.touches(place(scene, before, cells, s), radius);
+    // A caster that was hidden left no shadow.
+    let stood = || {
+        before.radii()[s] != HIDDEN_RADIUS
+            && match cell_before {
+                Before::SameCell => bounds.touches(place(scene, before, cells, s), radius),
+                Before::Left(left) => left
+                    .iter()
+                    .any(|&cell| bounds.touches(place_in(cell, before, s), radius)),
+                Before::Anywhere => true,
+            }
+    };
+    let touches = bounds.touches(at, radius) || travels > 0.0 && stood();
     if !touches {
         0.0
     } else if beyond_sway(at, radius, sway, camera) {
@@ -1582,8 +1629,13 @@ fn measure(
 /// The place from the world's origin of the bounding sphere of row `s` of `world`, whose cells
 /// `cells` names.
 fn place(scene: &SceneStorage, world: &WorldArrays, cells: &[u32], s: usize) -> [f64; 3] {
+    place_in(scene.cell_table().coords(cells[s]), world, s)
+}
+
+/// The place from the world's origin of the bounding sphere of row `s` of `world`, which is relative
+/// to `cell`.
+fn place_in(cell: CellCoords, world: &WorldArrays, s: usize) -> [f64; 3] {
     let spheres = world.spheres();
-    let cell = scene.cell_table().coords(cells[s]);
     far_place(cell, [spheres.xs[s], spheres.ys[s], spheres.zs[s]])
 }
 
@@ -1600,8 +1652,8 @@ fn row_moved(worlds: [&WorldArrays; 2], s: usize) -> bool {
 }
 
 /// The most that any point in the bounding sphere of row `s` moved between two frames' worlds: the
-/// way of its center, and the turn and the growth about it. A row that passed into another cell
-/// counts as one that jumped.
+/// way of its center, and the turn and the growth about it. Both worlds must hold it relative to one
+/// cell.
 fn way(worlds: [&WorldArrays; 2], s: usize) -> f32 {
     let [now, before] = worlds;
     let (a, b) = (now.matrix(s), before.matrix(s));
@@ -3603,6 +3655,52 @@ mod tests {
         let frame = caster_frame(&scene, &batches, 0.5);
         let moved = casters.largest_move(&frame, &bounds, 0.01, 10.0, unknown);
         assert!((moved - LIMB_SPEED * 0.5).abs() < 1e-4, "{moved}");
+    }
+
+    #[test]
+    fn a_row_that_changes_cells_counts_where_it_stood() {
+        let jobs = JobSystem::new(0);
+        let mut scene = SceneStorage::with_capacity(1);
+        scene.begin_frame(1);
+        let mut batches = BatchTable::with_capacity(1);
+        let rows = 40;
+        let id = batches.create(rows, true, false, 1, 0, 1.0).unwrap();
+        let batch = batches.get_mut(id).unwrap();
+        batch.set_active_count(rows).unwrap();
+        batch.set_shadows(flags::CAST_SHADOWS);
+        let mut casters = MovingCasters::default();
+        let mut frame = 0;
+        // Moves row `row` to the cell `cell(row)` along x, and measures against a box in cell 5.
+        let mut place = |cell: &dyn Fn(u32) -> f32| {
+            frame += 1;
+            scene.begin_frame(frame);
+            let batch = batches.get_mut(id).unwrap();
+            for row in 0..rows {
+                batch.positions_mut()[row as usize * 3] = CELL_SIZE * cell(row);
+            }
+            batch.mark_dirty(0, rows).unwrap();
+            batches.update(&jobs, frame, scene.cell_table_mut());
+            let parity = scene.parity();
+            casters.update(&scene, &batches, frame == 1, parity, DEFAULT_LAYERS, |_| {
+                None
+            });
+            let bounds = box_at([f64::from(CELL_SIZE) * 5.0, 0.0, 0.0], 10.0);
+            let casters_now = frame_with(&scene, &batches, parity);
+            casters.largest_move(&casters_now, &bounds, 0.01, 10.0, |_| SwaySpeed::UNKNOWN)
+        };
+        let first = |to: f32| move |row: u32| if row == 0 { to } else { 0.0 };
+        place(&first(5.0));
+        place(&first(5.0));
+        assert_eq!(place(&first(5.0)), 0.0, "every row rests");
+        assert_eq!(place(&first(7.0)), f32::INFINITY, "it leaves the box");
+        assert_eq!(place(&first(7.0)), 0.0, "it rests out there");
+        assert_eq!(place(&first(9.0)), 0.0, "no row was in the box");
+        assert_eq!(place(&first(5.0)), f32::INFINITY, "it comes into the box");
+        // More cells than the batch keeps, so where the rows stood is not known.
+        let apart = |row: u32| 100.0 + row as f32;
+        assert_eq!(place(&apart), f32::INFINITY);
+        assert_eq!(place(&apart), 0.0);
+        assert_eq!(place(&|_| 99.0), f32::INFINITY);
     }
 
     #[test]

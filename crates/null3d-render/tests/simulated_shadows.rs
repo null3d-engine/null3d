@@ -1393,6 +1393,70 @@ fn kept_tiles_follow_rows_that_move_by_whole_cells() {
     on_both_paths!(whole_cells);
 }
 
+fn far_cascades_and_cells<B: Path>(renderer: impl Fn() -> B, path: &str) {
+    let places = [1024.0, 2048.0, -1024.0, 1030.0, 1324.0];
+    let scene = || {
+        let mut scene = Scene::with(renderer(), CASCADES, FRAMES, true);
+        scene.object(Shading::Lit, 0, false);
+        scene
+    };
+    // Only one far cascade has its turn in a frame, so a frame that draws all follows a caster.
+    let mut one = scene();
+    let object = one.objects[0];
+    one.cast(object, true);
+    let command = |scene: &mut Scene<B>, command: Command| {
+        let world = &mut scene.world;
+        world.scene.apply_commands(&[command], world.frame).unwrap();
+    };
+    command(&mut one, Command::set_dynamic(object, true));
+    one.settle();
+    assert_eq!(one.draws(), RESTS, "{path}: the object rests");
+    for to in places {
+        for x in [to, 0.0] {
+            let path = format!("{path}: the object goes to {x} from {}", to - x);
+            let at = [x, 0.0, 1.0];
+            one.world.scene.set_position(object, at).unwrap();
+            assert_eq!(one.step(false).0, CASCADES, "{path}");
+            assert_eq!(one.draws(), RESTS, "{path}: it rests there");
+        }
+    }
+    for (x, shown) in [(1024.0, false), (0.0, true)] {
+        let at = [x, 0.0, 1.0];
+        one.world.scene.set_position(object, at).unwrap();
+        command(&mut one, Command::set_visible(object, shown));
+        assert_eq!(one.step(false).0, CASCADES, "{path}: shown: {shown}");
+    }
+    // It left no shadow while it was hidden, so it draws nothing where no cascade reaches.
+    command(&mut one, Command::set_visible(object, false));
+    one.draws();
+    let away = [51_200.0, 0.0, 1.0];
+    one.world.scene.set_position(object, away).unwrap();
+    command(&mut one, Command::set_visible(object, true));
+    assert_eq!(one.draws(), RESTS, "{path}: it shows out of reach");
+    let mut rows = scene();
+    let batch = rows.batch(rows.objects[0], 2, true);
+    rows.settle();
+    for to in places {
+        for x in [to, 0.0] {
+            let path = format!("{path}: rows go to {x} from {}", to - x);
+            rows.change(batch, place(x));
+            assert_eq!(rows.step(false).0, CASCADES, "{path}");
+            assert_eq!(rows.draws(), RESTS, "{path}: they rest there");
+        }
+    }
+    rows.change(batch, place(51_200.0));
+    rows.draws();
+    for x in [52_224.0, 53_000.0] {
+        rows.change(batch, place(x));
+        assert_eq!(rows.draws(), RESTS, "{path}: rows out of reach go to {x}");
+    }
+}
+
+#[test]
+fn far_cascades_follow_casters_that_jump_into_another_cell_in_the_same_frame() {
+    on_both_paths!(far_cascades_and_cells);
+}
+
 fn cells_out_of_reach<B: Path>(renderer: impl Fn() -> B, path: &str) {
     for dynamic in [false, true] {
         let mut scene = Scene::new(renderer());
