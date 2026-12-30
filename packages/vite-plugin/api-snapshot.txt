@@ -21,6 +21,7 @@ export interface AssetOptions {
 	lod?: boolean;
 	maxTextureSize?: number;
 	meshopt?: boolean;
+	plainCutOuts?: 'all' | readonly string[];
 	roughnessBake?: boolean;
 	simplify?: number;
 	simplifyError?: number;

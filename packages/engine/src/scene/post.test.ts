@@ -164,7 +164,9 @@ function post(
 				phone: boolean,
 				reactive: number,
 				exposure: boolean,
+				upscale: number,
 			) {
+				expect(upscale).toBe(0);
 				taas.push([feedback, jitter, phone, reactive, exposure]);
 				return 0;
 			},
@@ -668,8 +670,13 @@ describe('post.set', () => {
 	});
 
 	it('keeps each temporal anti-aliasing setting that a call leaves out, and turns it on with the values it had', () => {
-		const { post: output, taas } = post();
+		const { post: output, taas, needs } = post();
+		output.set({ taa: false });
+		expect(needs).toEqual([]);
+		taas.length = 0;
 		output.set({ taa: { feedback: 0.95, phone: true } });
+		// The resolve reads the motion that the motion pass draws, so it needs both shaders.
+		expect(needs).toEqual(['taa', 'motion']);
 		output.set({ taa: { jitter: false, reactive: 'alpha', exposure: false } });
 		output.set({ taa: {} });
 		output.set({ taa: false });

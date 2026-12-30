@@ -32,9 +32,8 @@ run('controls', async () => {
 	// Vite rewrites an address it can read whole, so the query goes on afterwards.
 	const sketch = new URL('./sketches/controls-sketch.ts', import.meta.url);
 	if (map) sketch.searchParams.set('map', '');
-	// The reference is drawn at the preset that the engine starts with, whose edges are
-	// multisampled, so a slow device's calibration must not draw the cheaper edges of a lower
-	// preset: this picture then differs from the reference only by the pose that the drags reach.
+	// The reference's edges are multisampled, while the presets below Ultra draw FXAA, so the page
+	// asks for MSAA: this picture then differs from the reference only by the pose that the drags reach.
 	const engine = await createEngine({
 		canvas,
 		sketch,

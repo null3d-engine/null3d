@@ -489,7 +489,7 @@ fn vertexOffset(input: VertexInput) -> vec3f {
         let tall = length(object.worldMatrix[1].xyz);
         let depth = (engine_frame.camera_view_proj * vec4f(relative, 1.0)).w;
         share *= share_by_size(
-            tall, depth, abs(engine_frame.projection[1].y) * engine_frame.camera_target.y * 0.5,
+            tall, depth, abs(engine_frame.projection[1].y) * 0.5 / engine_frame.camera_target.w,
         );
         if (in_light) {
             let rows = transpose(engine_frame.view_proj);

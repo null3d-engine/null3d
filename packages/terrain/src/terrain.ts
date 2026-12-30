@@ -8,6 +8,7 @@
 // The selection that picks the blocks and the build that writes their vertices run in the add-on's
 // WebAssembly module on the engine's job workers, so a frame only asks for the work.
 import type {
+	GroundCover,
 	Material,
 	Mesh,
 	MeshGeometry,
@@ -18,6 +19,7 @@ import type {
 import { Blocks } from './blocks';
 import { type ChunkShape, chunkShape } from './chunk';
 import { edgeWall } from './edge-wall';
+import { coverCells } from './ground-cover';
 import { type TerrainGround, terrainGround } from './ground-source';
 import { createHeightfield, type Heightfield } from './heightfield';
 import type { TerrainMaps } from './layer-maps';
@@ -236,6 +238,11 @@ export class Terrain {
 	private queuedZ = 0;
 	private queuedScale = 0;
 	private queuedStamp = 0;
+	/** The place and the scale of the selection being built, then of the one that draws. */
+	private readonly buildingView = new Float64Array(4);
+	private readonly drawnView = new Float64Array(4);
+	/** True once a selection draws. */
+	private draws = false;
 	/** The view's scale that the newest selection used, which the morph reads. */
 	private lastSelectionScale = 0;
 	/** The stamp of the selection being built, which the blocks that it keeps carry. */
@@ -307,6 +314,8 @@ export class Terrain {
 	private readonly halfSize: number;
 	/** The wall under the ground's border, where the ground casts shadows and needs one. */
 	private readonly wall: Wall | undefined;
+	/** The ground as the engine reads it to tell which water it hides. */
+	private readonly cover: GroundCover;
 	private stamp = 0;
 	private lastCellX = Number.NaN;
 	private lastCellZ = Number.NaN;
@@ -414,6 +423,21 @@ export class Terrain {
 			throw error;
 		}
 		if (this.cast) this.wall = this.hangWall(chunkQuads);
+		this.cover = context.scene.createGroundCover({ size, ...coverCells(this.field) });
+	}
+
+	/**
+	 * Tells the engine which cells the ground draws, so that a water's reflection rests while the
+	 * ground hides the water. A ground that draws nothing hides nothing.
+	 */
+	private tellCells(): void {
+		if (!this.visible || !this.draws) {
+			this.cover.hide();
+			return;
+		}
+		const view = this.drawnView;
+		// A leaf's cell is no wider than its distance from the eye over the scale, or it is the finest.
+		this.cover.show(this.cellSize / this.shape.quads, view, 1 / (view[3] as number));
 	}
 
 	/**
@@ -708,6 +732,11 @@ export class Terrain {
 		this.busy = true;
 		this.buildingStamp = this.queuedStamp;
 		this.currentStamp = this.buildingStamp;
+		const view = this.buildingView;
+		view[0] = this.queuedX;
+		view[1] = this.queuedY;
+		view[2] = this.queuedZ;
+		view[3] = this.queuedScale;
 		this.builder.select(this.queuedX, this.queuedY, this.queuedZ, this.queuedScale);
 	}
 
@@ -803,6 +832,9 @@ export class Terrain {
 	private finished(): void {
 		if (this.ended) return;
 		this.retire(this.buildingStamp);
+		this.drawnView.set(this.buildingView);
+		this.draws = true;
+		this.tellCells();
 		if (this.firstSelection) {
 			this.firstSelection = false;
 			this.reachReady();
@@ -871,10 +903,12 @@ export class Terrain {
 		this.visible = visible;
 		this.blocks.forEach(this.setBlockVisible);
 		this.wall?.object.setVisible(visible);
+		this.tellCells();
 	}
 
 	/** Destroys the ground: every block's object and mesh, and the material's own textures. */
 	destroy(): void {
+		this.cover.destroy();
 		for (const block of this.blocks.values()) this.endBlock(block);
 		this.blocks.clear();
 		for (let i = 0; i < this.spareCount; i++) this.endBlock(this.spares[i] as Block);

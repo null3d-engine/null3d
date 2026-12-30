@@ -81,6 +81,9 @@ run('visual', async () => {
 			canvas,
 			sketch: new URL(sketch, location.origin),
 			maxPixelRatio: 1,
+			// The checks look for steps in a shadow's edge, inside a surface. MSAA leaves such an edge as
+			// the shader drew it, while the presets' FXAA would smooth the steps that a fault makes.
+			antialias: 'msaa',
 			hold: time,
 			largeWorld,
 		});

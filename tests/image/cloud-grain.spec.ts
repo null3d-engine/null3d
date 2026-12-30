@@ -228,9 +228,9 @@ function frameDifference(a: Image, b: Image): number {
  * The sketch's two kinds of clouds, the flat keys' slab and its layers with `?layered`, with the
  * most that each may differ, in levels: just after a turn from its settled view, and at half the
  * render scale from the reference and, just after a turn, from its own settled view. The layered
- * sky's horizon holds streaks of cirrus a pixel or two tall. One frame's place in the pixel moves a
- * grazing plane far along the view, so the few frames after a turn hold more of that streak's
- * noise, and a picture at half the scale cannot hold the streaks at all. Their difference there
+ * sky's horizon holds streaks of cirrus a pixel or two tall. A pixel just after a turn holds one march
+ * through its middle, which meets a grazing plane at one place far along the view, so it holds more
+ * of that streak's noise, and a picture at half the scale cannot hold the streaks at all. Their difference there
  * has no bias.
  */
 const KINDS = [
@@ -255,9 +255,9 @@ const KINDS = [
 		// march where the flat keys average many starts into their history. Against the reference's
 		// several times finer march it therefore differs by more than the flat keys may, while its
 		// soft edges carry the reference's own fine detail.
-		// The sketch's layered clouds boil, so the history keeps only a few frames of them; which
-		// frames a capture lands on then moves these figures by about half a level between runs.
-		// The bounds sit above that spread, and the edge detail below stays strict, where the
+		// The sketch's layered clouds boil. While they do, each pixel keeps its newest march alone,
+		// and the blocks of a round hold marches of up to sixteen frames. Which frame a capture lands
+		// on may therefore move these figures. The edge detail below stays strict, where the
 		// picture's quality actually shows.
 		settled: 4,
 		// The deterministic march's small residual runs along the horizon, along its steps, where

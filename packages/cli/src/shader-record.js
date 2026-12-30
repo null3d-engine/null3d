@@ -15,16 +15,16 @@ import { recordedWords } from './shader-words.js';
 
 /**
  * The quality presets to hold, so a device that picks one for its own class finds every word it
- * draws. Low draws with FXAA and no fading bands, and the other presets draw with MSAA and the
- * fading bands. These two cover the shader bits that a preset sets, with the run of Low with MSAA
- * that [`recordSwitches`] adds. A live page records at every preset of [`LIVE_PRESETS`] instead,
- * because a page can switch between them while it runs.
+ * draws. They cover the shader bits that a preset sets: Low draws with FXAA and no fading bands,
+ * High with FXAA and the bands, and Ultra with MSAA, which cuts the edges of masked materials with
+ * words of their own. A live page records at every preset of [`LIVE_PRESETS`] instead, because a
+ * page can switch between them while it runs.
  */
-export const RECORD_PRESETS = /** @type {const} */ (['low', 'high']);
+export const RECORD_PRESETS = /** @type {const} */ (['low', 'high', 'ultra']);
 
 /**
  * The quality presets to record live, which are every preset that a page can switch to. A held
- * frame draws one state, so the two bit classes that [`RECORD_PRESETS`] names cover its words. A
+ * frame draws one state, so the bit classes that [`RECORD_PRESETS`] names cover its words. A
  * live page may switch to any preset, and a preset changes the bits that a material asks for.
  * Recording each one keeps a page that switches to Medium or Ultra covered, whatever bits those
  * presets set now or later.
@@ -40,23 +40,14 @@ export const LIVE_PRESETS = /** @type {const} */ (['low', 'medium', 'high', 'ult
 export const RECORD_GPUS = /** @type {const} */ (['webgpu', 'compat', 'webgl2']);
 
 /**
- * The switches of each run of a page: every one of `presets` on each GPU path. Low runs a second
- * time on WebGPU with MSAA, which phones draw there and a desktop does not, so the words of a cut
- * edge at Low reach the list from a desktop's recording.
+ * The switches of each run of a page: every one of `presets` on each GPU path.
  *
  * @template {string} Preset
  * @param {readonly Preset[]} presets
- * @returns {{ gpu: typeof RECORD_GPUS[number], preset: Preset, aa?: 'msaa' }[]}
+ * @returns {{ gpu: typeof RECORD_GPUS[number], preset: Preset }[]}
  */
 export function recordSwitches(presets) {
-	return RECORD_GPUS.flatMap((gpu) =>
-		presets.flatMap((preset) => {
-			const run = { gpu, preset };
-			return gpu === 'webgpu' && preset === 'low'
-				? [run, { ...run, aa: /** @type {const} */ ('msaa') }]
-				: [run];
-		}),
-	);
+	return RECORD_GPUS.flatMap((gpu) => presets.map((preset) => ({ gpu, preset })));
 }
 
 /** How long to wait after a HUD pick before the next one, in ms, so its frames ask for the word. */

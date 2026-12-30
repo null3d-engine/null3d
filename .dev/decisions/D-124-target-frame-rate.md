@@ -1,8 +1,8 @@
 # D-124: The target frame rate on fast displays, in the stats overlay and as an option
 
-Status: decided by the owner, and built. Task: M2-EX2.
+Status: decided by the owner, and built. [D-554](D-554-sixty-is-a-floor.md) says what the target means: a minimum, and never a limit. Task: M2-EX2.
 
-Summary: The engine keeps its target at the display's refresh rate, at most 60 frames per second, and still draws at the display's full rate. The stats overlay shows the display's rate beside the target, with symbols, and a faint mark at the display's interval on each work bar. A page can defend the full rate with `createEngine({ targetFps: 'display' })`, or cap the target at a number. The `?target-fps=` switch wins over the option, and stored preset checks never cross targets.
+Summary: The target is the minimum frame rate that the engine defends: 60 frames per second, or the display's refresh rate where that is lower. The engine draws at the display's full rate in every case. The stats overlay shows the display's rate beside the target, with symbols, and a faint mark at the display's interval on each work bar. A page can defend the full rate with `createEngine({ targetFps: 'display' })`, or set another minimum with a number. The `?target-fps=` switch wins over the option, and stored preset checks never cross targets.
 
 ## Question
 
@@ -41,7 +41,7 @@ The owner ruled for both rates and the second mark in the card, with symbols in 
 - A display symbol follows the thread mode's symbol. It is a button with a tooltip, built as the mode's symbol is: hover or keyboard focus shows it, and a tap toggles it.
 - Where the display refreshes faster than the target, the display's rate follows in a muted color, then the target as a floor: `120 Hz ≥60 fps · 16.7 ms`.
 - Where the target is the display's rate, it shows once: `60 fps · 16.7 ms` on a 60 Hz display, or `120 fps · 8.3 ms` with the opt-in on a 120 Hz display. Before the display's rate is measured, the target shows alone.
-- The tooltip gives the words. It names the display's rate, which the engine draws up to, and the rate that the engine defends. It says what each mark is, and that the `targetFps` option raises the target.
+- The tooltip gives the words. It names the display's rate, which the engine draws up to, and the rate that the engine defends. It says what each mark is, and that the `targetFps` option sets the target.
 
 ### The second mark
 
@@ -49,9 +49,9 @@ Each work bar keeps its dark mark at the target's interval, in its middle. Where
 
 ### The option
 
-- `createEngine({ targetFps })` takes `'display'` or a whole number from 1 up. Without it the target is the display's rate, at most 60. `'display'` lifts the cap. A number caps the target at that rate. Another value fails with E1213. The type `TargetFps` is public.
+- `createEngine({ targetFps })` takes `'display'` or a whole number from 1 up. Without it the minimum is 60. `'display'` makes the display's own rate the minimum. A number sets the minimum to that rate, which may be above or below 60. A display slower than the minimum lowers it to its own rate. Another value fails with E1213. The type `TargetFps` is public.
 - The `?target-fps=display` or `?target-fps=<n>` switch wins over the option, as `?preset=` does. A value that the option would refuse counts as no switch.
-- The target is never above the display's rate, and the `?fps=` cap still holds it down. The engine draws at the display's rate in every case: the option changes what the engine defends, not how fast it draws.
+- The target is never above the display's rate, nor above the `?fps=` cap, since no frames come faster than those. The option changes what the engine defends, and never how fast it draws. `?fps=` alone holds the drawing back.
 - One rule computes the target everywhere (`checkTargetFps` in `quality/check.ts`). The page turns the setting and the `?fps=` cap into the highest target (`maxTargetFps`). It sends that number to the preset check, the governor and the overlay. `'display'` is infinity there.
 - Before the display's rate is measured, the target is 60, or the highest target when that is lower. The preset check raises its target once the meter reads.
 

@@ -134,7 +134,7 @@ export interface RendererOptions {
 	 * `every` for `?gpu-samples=every`, which times every drawn frame rather than one in eleven, so
 	 * a page can read the parts of a single long frame. It costs the draw's own time.
 	 */
-	gpuSamples?: 'every';
+	gpuSamples?: 'every' | 'turns';
 	/**
 	 * True for a page whose `?digest=` test switch asks for the digests of the lists that the
 	 * thread draws. The digests' code then loads with the renderer, and no other page downloads it.

@@ -47,6 +47,9 @@ const FUNCTION = /^(?:fn |(?:highp )?\w+ )(\w+)\([^\n]*\{\n(?:[\s\S]*?\n)?\}$/gm
 const STRUCT = /^struct (\w+) \{\n[\s\S]*?\n\};?$/gm;
 /** A constant of a built shader, whose type follows its name in WGSL and stands before it in GLSL. */
 const CONSTANT = /^const (?:(?:highp )?\w+(?:\[\d+\])* )?(\w+)(?::| =)[^\n]*;$/gm;
+/** A texture, a sampler or a buffer of a built shader. GLSL names a texture by its place in a group. */
+const RESOURCE =
+	/^(?:@group\(\d+\) @binding\(\d+\)\s+var(?:<\w+(?:, \w+)?>)?|uniform highp \w+) (\w+)[:;][^\n]*$/gm;
 /** The names in a text. */
 const NAMES = /\b[A-Za-z_]\w*/g;
 
@@ -81,10 +84,13 @@ export class SunJoiner {
 	private readonly settings: string;
 	/** Each constant of the shader that the join reads. */
 	private readonly shared: Map<string, string>;
+	/** Each texture, sampler and buffer that the join reads, which some shaders do not declare. */
+	private readonly resources: Map<string, string>;
 
 	constructor(
 		private readonly target: 'wgsl' | 'glsl',
 		source: string,
+		private readonly textures: GlslStage['textures'] = [],
 	) {
 		this.functions = itemsOf(source, FUNCTION);
 		const own = [STRUCT, CONSTANT].flatMap((pattern) =>
@@ -99,11 +105,14 @@ export class SunJoiner {
 		for (const name of read)
 			if (OWN.test(name) && !known.has(name))
 				throw new Error(`the file of the soft shadow edges declares no ${name}`);
-		this.shared = new Map(
-			[...itemsOf(source, CONSTANT)]
-				.filter(([name]) => read.has(name) && !OWN.test(name))
-				.map(([name, item]) => [name, item.text]),
-		);
+		const readOf = (pattern: RegExp) =>
+			new Map(
+				[...itemsOf(source, pattern)]
+					.filter(([name]) => read.has(name) && !OWN.test(name))
+					.map(([name, item]) => [name, item.text]),
+			);
+		this.shared = readOf(CONSTANT);
+		this.resources = readOf(RESOURCE);
 	}
 
 	/** True for a function that the join gives a shader. */
@@ -127,8 +136,12 @@ export class SunJoiner {
 		for (const [name, text] of this.shared)
 			if (constants.get(name)?.text !== text) refuse(`its constant ${name} is another one`);
 		const fixed = plain(this.functions.get(FIXED)?.text ?? '').replaceAll(FIXED, ENTRY);
+		// The debug view of the shadows declares no light tables, which hold the map of the clouds' shadows.
+		const declared = itemsOf(source, RESOURCE);
+		const brought = [...this.resources].filter(([name]) => !declared.has(name));
+		const bring = brought.map(([, text]) => `${text}\n`).join('');
 		// GLSL declares a struct before the struct that holds it, so the join's own come first.
-		let joined = `${source.slice(0, start)}${this.head}${this.settings}`;
+		let joined = `${source.slice(0, start)}${bring}${this.head}${this.settings}`;
 		let copied = start + old.length;
 		// The items that wait for the next function that the join replaces. GLSL declares a function
 		// before its callers, and the join's build keeps that order.
@@ -188,14 +201,18 @@ export class SunJoiner {
 		const declared = `uniform highp sampler2DArrayShadow ${map?.name};`;
 		if (!map || !stage.source.includes(declared))
 			throw new Error('the soft shadow edges do not fit a shader: it has no shadow map');
+		const textures = stage.textures.map((texture) =>
+			isMap(texture) ? { ...texture, sampler: null } : texture,
+		);
+		const brought = this.textures.filter(
+			({ name }) => this.resources.has(name) && !textures.some((own) => own.name === name),
+		);
 		return {
 			...stage,
 			source: this.join(
 				stage.source.replace(declared, `uniform highp sampler2DArray ${map.name};`),
 			),
-			textures: stage.textures.map((texture) =>
-				isMap(texture) ? { ...texture, sampler: null } : texture,
-			),
+			textures: [...textures, ...brought],
 		};
 	}
 }
@@ -203,8 +220,8 @@ export class SunJoiner {
 /** The joiner of `target`, from the builds of its shader file. */
 export function sunJoiner(target: 'wgsl' | 'glsl', builds: ShaderVariants): SunJoiner {
 	for (const build of Object.values(builds)) {
-		const source = target === 'wgsl' ? build.wgsl?.source : build.glsl?.main?.fragment.source;
-		if (source) return new SunJoiner(target, source);
+		const stage = target === 'wgsl' ? build.wgsl : build.glsl?.main?.fragment;
+		if (stage) return new SunJoiner(target, stage.source, (stage as Partial<GlslStage>).textures);
 	}
 	throw new Error(`the file of the soft shadow edges has no ${target} build`);
 }

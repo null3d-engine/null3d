@@ -121,7 +121,7 @@ import {
 	shardPages,
 } from './lib/compare';
 import { ensureDesertFiles } from './lib/desert-files';
-import { otherWork, type ProcessList, parseProcessList } from './lib/other-work';
+import { otherWork } from './lib/other-work';
 import {
 	BENCH_PAGE_KINDS,
 	BENCH_SCENES,
@@ -139,6 +139,7 @@ import {
 	readSwitches,
 	SCENE_CODE,
 } from './lib/parity';
+import { listProcesses } from './lib/process-list';
 import {
 	type BenchResult,
 	benchReport,
@@ -444,15 +445,6 @@ async function runPage(
 		await page.close();
 	}
 	return { ...result, machineLoad: { before, after: load() } };
-}
-
-/** Every process now, and when the list was taken. */
-function listProcesses(): ProcessList {
-	const text = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,%cpu=,time=,comm='], {
-		encoding: 'utf8',
-		maxBuffer: 16 * 1024 * 1024,
-	});
-	return { atMs: Date.now(), processes: parseProcessList(text) };
 }
 
 /** Tries of a page in each round of a protocol run, while its result is no figure. */

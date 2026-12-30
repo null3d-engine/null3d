@@ -4,29 +4,49 @@
 // CSS size and the ratio for pointer positions and its viewport. A hidden page that shows again
 // counts as a resume, so the sketch's next step counts no time.
 //
-// The size of the drawing buffer never passes the largest that the GPU path draws into. A larger
-// canvas draws at a lower pixel ratio, which the page writes as the ratio, so the sketch still maps
-// pointer positions to the buffer.
+// The size of the drawing buffer never passes the largest that the GPU path draws into, nor the
+// quality preset's limit on the canvas's pixels. A larger canvas draws at a lower pixel ratio, which
+// the page writes as the ratio, so the sketch still maps pointer positions to the buffer. A
+// development build says so at the first canvas that the preset's limit cuts.
 
+import {
+	limitWarning,
+	presetLimit,
+	type QualityPreset,
+	type QualitySettings,
+	type RaisedLimits,
+} from '../quality/presets';
 import { controlViews, Slot } from '../shared/control';
+import { DEV } from '../shared/dev';
+
+/**
+ * The preset, and its settings that hold the drawing buffer: the pixel ratio, and the pixels in all.
+ */
+export interface CanvasCaps {
+	readonly preset: QualityPreset;
+	readonly settings: Readonly<Pick<QualitySettings, 'maxPixelRatio' | 'maxPixels'>>;
+	/** The limits that the page raised. */
+	readonly raised?: RaisedLimits;
+}
 
 export interface CanvasWatch {
 	/** Starts or stops watching. Starting writes the canvas's current size. */
 	listen(on: boolean): void;
 	/**
-	 * Caps the device pixel ratio at `ratio` from now on. A new cap writes the size again while
-	 * watching.
+	 * Holds the canvas to `caps` from now on. A new cap writes the size again while watching.
 	 */
-	setMaxPixelRatio(ratio: number): void;
+	setCaps(caps: CanvasCaps): void;
+	/** The pixels that the canvas would hold without the limit on its pixels. */
+	readonly askedPixels: number;
 }
 
 type DevicePixels = { width: number; height: number };
 
 /**
  * The drawing buffer's size and pixel ratio for a canvas of `cssWidth` by `cssHeight` CSS pixels, at
- * the page's `pageRatio` capped at `cap`, within `maxSize` on each side. The browser's device-pixel
- * box gives the exact size where the ratio is the page's own, which avoids a rounding step. It must
- * agree with the CSS size times the ratio, within that rounding: Chrome under a test runner's ratio
+ * the page's `pageRatio` capped at `cap`, within `maxSize` on each side and `maxPixels` pixels in
+ * all. The browser's device-pixel box gives the exact size where the ratio is the page's own, which
+ * avoids a rounding step. It must agree with the CSS size times the ratio, within that rounding: Chrome under a test runner's ratio
  * emulation reports the screen's own device pixels, twice the size on a high-density screen, while
  * the page's ratio says 1. Such a box would draw four times the pixels and pass the cap.
  */
@@ -37,6 +57,7 @@ export function canvasPixels(
 	cap: number,
 	devicePixels: DevicePixels | undefined,
 	maxSize: number,
+	maxPixels: number,
 ): { width: number; height: number; ratio: number } {
 	const ratio = Math.min(pageRatio, cap);
 	let width = Math.round(cssWidth * ratio);
@@ -50,10 +71,18 @@ export function canvasPixels(
 		width = devicePixels.width;
 		height = devicePixels.height;
 	}
-	const fit = Math.min(1, maxSize / Math.max(width, height));
+	const area = width * height;
+	const limited = area > maxPixels;
+	const fit = Math.min(
+		1,
+		maxSize / Math.max(width, height),
+		limited ? Math.sqrt(maxPixels / area) : 1,
+	);
+	// A side rounds down where the pixels have a limit, so the two sides never pass it together.
+	const round = limited ? Math.floor : Math.round;
 	return {
-		width: Math.max(1, Math.round(width * fit)),
-		height: Math.max(1, Math.round(height * fit)),
+		width: Math.max(1, round(width * fit)),
+		height: Math.max(1, round(height * fit)),
 		ratio: ratio * fit,
 	};
 }
@@ -84,31 +113,51 @@ function fixSelfSizedCanvas(canvas: HTMLCanvasElement): void {
  * Watches the canvas's size and the page's visibility, and writes them into the control block.
  * `maxSize` is the largest width and height of a drawing buffer that the GPU path draws into. With
  * `fixSize`, it first fixes the CSS size of a canvas that no CSS sizes; only a canvas that no engine
- * has used needs it.
+ * has used needs it. `warn` takes a development build's one warning of a canvas that the pixel limit
+ * cuts.
  */
 export function watchCanvas(
 	canvas: HTMLCanvasElement,
 	control: ArrayBufferLike,
-	maxPixelRatio: number,
+	caps: CanvasCaps,
 	maxSize: number,
 	fixSize = true,
+	warn: (message: string) => void = (message) => console.warn(message),
 ): CanvasWatch {
 	const { slots, slotFloats } = controlViews(control);
 	if (fixSize) fixSelfSizedCanvas(canvas);
-	let cap = maxPixelRatio;
+	let {
+		preset,
+		settings: { maxPixelRatio: cap, maxPixels: pixelCap },
+		raised,
+	} = caps;
 	/** The sizes of the last write, which a new cap writes again. */
 	let last: { cssWidth: number; cssHeight: number; devicePixels?: DevicePixels } | undefined;
 
+	let asked = 0;
+	let warned = false;
 	const writeSize = (cssWidth: number, cssHeight: number, devicePixels?: DevicePixels) => {
 		last = { cssWidth, cssHeight, devicePixels };
-		const pixels = canvasPixels(
-			cssWidth,
-			cssHeight,
-			globalThis.devicePixelRatio ?? 1,
-			cap,
-			devicePixels,
-			maxSize,
-		);
+		const pageRatio = globalThis.devicePixelRatio ?? 1;
+		const within = (limit: number) =>
+			canvasPixels(cssWidth, cssHeight, pageRatio, cap, devicePixels, maxSize, limit);
+		const pixels = within(pixelCap);
+		const free = within(Number.POSITIVE_INFINITY);
+		asked = free.width * free.height;
+		if (DEV && !warned && asked > pixelCap) {
+			warned = true;
+			// A heavier preset changes nothing where the page itself asked for less.
+			const more =
+				pixelCap < presetLimit('maxPixels', preset, { raised })
+					? "The page's own maxPixels sets it, so a larger value"
+					: "A heavier preset or the page's raiseLimits option";
+			warn(
+				limitWarning(
+					'maxPixels',
+					`the canvas asks for ${free.width} x ${free.height} pixels, past the limit of ${pixelCap.toLocaleString('en-US')}, so it draws ${pixels.width} x ${pixels.height} and looks less sharp. ${more} draws more pixels, and a smaller canvas draws all of its own`,
+				),
+			);
+		}
 		slotFloats[Slot.CanvasCssWidth] = cssWidth;
 		slotFloats[Slot.CanvasCssHeight] = cssHeight;
 		slotFloats[Slot.PixelRatio] = pixels.ratio;
@@ -149,6 +198,9 @@ export function watchCanvas(
 
 	let listening = false;
 	return {
+		get askedPixels() {
+			return asked;
+		},
 		listen(on) {
 			if (on === listening) return;
 			listening = on;
@@ -169,9 +221,12 @@ export function watchCanvas(
 				document.removeEventListener('visibilitychange', onVisibility);
 			}
 		},
-		setMaxPixelRatio(ratio) {
-			if (ratio === cap) return;
-			cap = ratio;
+		setCaps(next) {
+			const { maxPixelRatio, maxPixels } = next.settings;
+			({ preset, raised } = next);
+			if (maxPixelRatio === cap && maxPixels === pixelCap) return;
+			cap = maxPixelRatio;
+			pixelCap = maxPixels;
 			if (listening && last) writeSize(last.cssWidth, last.cssHeight, last.devicePixels);
 		},
 	};

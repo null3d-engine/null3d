@@ -346,7 +346,7 @@ export function calibrationTable(): string {
 	const rows = [
 		[
 			'Target frame rate',
-			`The display's refresh rate, at most ${CHECK_MAX_FPS} frames per second unless \`targetFps\` asks for more`,
+			`A minimum of ${CHECK_MAX_FPS} frames per second, or the display's refresh rate where that is lower, unless \`targetFps\` sets another`,
 		],
 		['A preset holds its target', `At ${CHECK_HOLD_SHARE * 100}% of the target or more`],
 		[

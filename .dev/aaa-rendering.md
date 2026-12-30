@@ -85,7 +85,7 @@ A scene uses every row whose subject it contains. The linked guide gives the det
 | Automatic exposure in narrow limits | Routes between sun and shade | [Color](aaa-image.md#tone-exposure-and-color) | Built: `autoExposure` |
 | Local exposure | Bright sky over a shaded street | [Color](aaa-image.md#tone-exposure-and-color) | Built: `localExposure` |
 | Bloom | Sun glints, lamps and fire, never white walls | [Lens](aaa-image.md#lens-and-film-effects) | Built: `bloom` |
-| Smooth edges, then sharpening | Every scene | [Edges](aaa-image.md#clean-edges-upscaling-and-noise) | Built: MSAA from Medium up and FXAA on Low, both from the preset, and `sharpen` |
+| Smooth edges, then sharpening | Every scene | [Edges](aaa-image.md#clean-edges-upscaling-and-noise) | Built: FXAA up to High and MSAA on Ultra, both from the preset, and `sharpen` |
 | Vignette | Every scene, so weak that a viewer does not see it | [Lens](aaa-image.md#lens-and-film-effects) | Built: `vignette` |
 | Film grain | Moody scenes, so weak that a viewer does not see it | [Lens](aaa-image.md#lens-and-film-effects) | Built: copy the [lens kit](../docs/guides/lens-kit.md) |
 | Depth of field | Close shots only. It makes a wide view look like a toy | [Lens](aaa-image.md#lens-and-film-effects) | Built: `dof` |
@@ -147,7 +147,9 @@ A scene must look right without a native-only technique, because the web build a
 8. Check the scene against the technique list. Every technique with a subject in the scene is on.
 9. Measure the frame. Remove cost that nobody sees, and keep the techniques.
 
-A technique stays on at High where a demo misses 60 frames a second. That rate is the target, and the demo's real rate is reported. Calibration and the quality presets lower the settings on slower devices. No device gets a lighter look of its own, and this guide has no lighter form for phones.
+At High, 60 frames a second is a floor ([D-554](decisions/D-554-sixty-is-a-floor.md)). No second of the route of Creek and Island may fall under it, and [the route check](benchmarks.md#the-route-check) counts them. A demo that misses the floor keeps each technique and gets cheaper values: fewer steps, a shorter reach, a smaller map. High always draws at full resolution, and Ultra has no speed target.
+
+Calibration and the quality presets lower the settings on slower devices. No device gets a lighter look of its own, and this guide has no lighter form for phones.
 
 ## How sure the facts are
 

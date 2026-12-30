@@ -78,7 +78,24 @@
 			"sky-map-cost.spec.ts": 1,
 			"terrain-maps-cost.spec.ts": 1,
 			"water-frame-alloc.spec.ts": 1,
-			"wind-field.spec.ts": 2
+			"wind-field.spec.ts": 2,
+			"bloom-switch.spec.ts": 1,
+			"car-paint.spec.ts": 1,
+			"clouds-steps.spec.ts": 2,
+			"css3d-molecules.spec.ts": 1,
+			"css3d-orthographic.spec.ts": 1,
+			"css3d-sandbox.spec.ts": 1,
+			"css3d-youtube.spec.ts": 1,
+			"culled-drop.spec.ts": 1,
+			"lightmap-channels-materials-webgpu.spec.ts": 3,
+			"lightmap-channels-share-webgl2.spec.ts": 1,
+			"lightmap-channels-share-webgpu-compat.spec.ts": 1,
+			"lightmap-swap.spec.ts": 2,
+			"moving-shadow.spec.ts": 2,
+			"sharpen-cost.spec.ts": 1,
+			"upload-frames.spec.ts": 2,
+			"water-foam-amount.spec.ts": 2,
+			"wind-wake.spec.ts": 3
 		},
 		"high-density screen": {
 			"resize.spec.ts": 1
@@ -444,7 +461,7 @@
 			},
 			"cloud-fog.spec.ts": {
 				"clouds-layers: full fog hides the sky's clouds and layers on compat": 72,
-				"clouds-layers: full fog hides the sky's clouds and layers on webgl2": 27,
+				"clouds-layers: full fog hides the sky's clouds and layers on webgl2": 61,
 				"clouds-layers: full fog hides the sky's clouds and layers on webgpu": 80,
 				"clouds-physical: full fog hides the sky's clouds and layers on compat": 4,
 				"clouds-physical: full fog hides the sky's clouds and layers on webgl2": 5,
@@ -502,7 +519,7 @@
 				"a thin sheet between two layers keeps the shade of the upper one on webgpu": 156,
 				"a third layer high above shades the lowest on compat": 75,
 				"a third layer high above shades the lowest on webgl2": 47,
-				"a third layer high above shades the lowest on webgpu": 66,
+				"a third layer high above shades the lowest on webgpu": 144,
 				"the base of a tower ends softly, with no cut line, on compat": 62,
 				"the base of a tower ends softly, with no cut line, on webgl2": 65,
 				"the base of a tower ends softly, with no cut line, on webgpu": 84,
@@ -745,7 +762,13 @@
 				"webgpu: no line crosses the sea toward the horizon: morning": 45,
 				"webgpu: no line crosses the sea toward the horizon: morning at Low": 34,
 				"webgpu: no ring shows round the cliff from above at 17.2 h": 47,
-				"webgpu: no ring shows round the cliff from above at 17.8 h": 24
+				"webgpu: no ring shows round the cliff from above at 17.8 h": 24,
+				"compat: the flat sheet of cloud has no bright edge at the horizon: night": 11,
+				"compat: the flat sheet of cloud has no bright edge at the horizon: noon": 11,
+				"webgl2: the flat sheet of cloud has no bright edge at the horizon: night": 11,
+				"webgl2: the flat sheet of cloud has no bright edge at the horizon: noon": 10,
+				"webgpu: the flat sheet of cloud has no bright edge at the horizon: night": 11,
+				"webgpu: the flat sheet of cloud has no bright edge at the horizon: noon": 12
 			},
 			"creek-mist.spec.ts": {
 				"Creek's mist does not turn on how the GPU clamps between crossed limits on webgl2": 10,
@@ -861,10 +884,10 @@
 				"a demo the page left while its part loaded leaves the next demo's page alone, when the part loads": 4,
 				"a demo whose drawing fails at its first frame shows the failure on its loading card": 6,
 				"a demo whose shaders the GPU refuses on a named path shows why": 5,
-				"a drag takes the instances demo camera from its script with no jump, and the wheel zooms": 45,
+				"a drag takes the instances demo camera from its script with no jump, and the wheel zooms": 102,
 				"a hover leads the math demo lamp, and leaves its camera alone": 48,
 				"a key hands the walk and fly demo to first-person controls, and Space to fly controls": 46,
-				"a key swaps the weighted demo between its two blends, as the HUD does, and the pointer does not": 168,
+				"a key swaps the weighted demo between its two blends, as the HUD does, and the pointer does not": 372,
 				"a page part started on an aborted signal adds nothing to the page": 10,
 				"a page part that does not load fails the demo start, says why, and takes the controls away": 2,
 				"a page part that does not load is the only failure on the page, also after refused shaders": 2,
@@ -910,7 +933,8 @@
 				"a feature-instance draw draws the same frame on both paths": 11,
 				"a feature-instance draw that arrives late draws the same frame on both paths": 8,
 				"grass, cards and particles that arrive late draw the same frame on both paths": 60,
-				"the direct and indirect draw paths draw the same frame": 22
+				"the direct and indirect draw paths draw the same frame": 22,
+				"cards that arrive late cast their shadows where the lights keep maps of still casters": 39
 			},
 			"dof-ramp.spec.ts": {
 				"a sharp edge behind a blurred post draws no light line on compat": 11,
@@ -1175,7 +1199,9 @@
 				"the thread that draws asks for its shaders while the core downloads, pipelined on webgl2": 4,
 				"the thread that draws asks for its shaders while the core downloads, pipelined on webgpu": 6,
 				"the thread that draws asks for its shaders while the core downloads, single-threaded on webgl2": 4,
-				"the thread that draws asks for its shaders while the core downloads, sketch on the main thread on webgl2": 4
+				"the thread that draws asks for its shaders while the core downloads, sketch on the main thread on webgl2": 4,
+				"the first use of sun_reach downloads its shader file once on webgl2": 9,
+				"the first use of sun_reach downloads its shader file once on webgpu": 10
 			},
 			"environment-data.spec.ts": {
 				"an environment from pixels lights a scene as a file of them does, on webgl2, drawing on the main thread": 14,
@@ -1407,7 +1433,8 @@
 				"a pause draws nothing and is not one long step, low latency": 7,
 				"a pause draws nothing and is not one long step, pipelined": 8,
 				"a pause draws nothing and is not one long step, single-threaded": 7,
-				"a pause draws nothing and is not one long step, sketch on the main thread": 8
+				"a pause draws nothing and is not one long step, sketch on the main thread": 8,
+				"a minimum of 5 frames per second does not hold the drawing down to it": 8
 			},
 			"gizmos.spec.ts": {
 				"a drag that holds no handle leaves the block alone": 12,
@@ -3647,7 +3674,55 @@
 				"wind-cards-later on webgl2": 15,
 				"wind-page on compat": 12,
 				"wind-page on webgl2": 14,
-				"wind-page on webgpu": 9
+				"wind-page on webgpu": 9,
+				"preset-mode-alpha-coverage on compat": 4,
+				"preset-mode-alpha-coverage on webgl2": 3,
+				"preset-mode-alpha-coverage on webgpu": 7,
+				"preset-mode-demo-contact-shadows on webgl2": 16,
+				"preset-mode-demo-contact-shadows on webgpu": 35,
+				"preset-mode-demo-contact-shadows-compat on compat": 19,
+				"preset-mode-demo-impostors on webgl2": 25,
+				"preset-mode-demo-impostors on webgpu": 26,
+				"preset-mode-demo-impostors-compat on compat": 14,
+				"preset-mode-demo-sprites-lines on webgl2": 6,
+				"preset-mode-demo-sprites-lines on webgpu": 12,
+				"preset-mode-demo-sprites-lines-compat on compat": 10,
+				"preset-mode-demo-vegetation-wind on webgl2": 140,
+				"preset-mode-demo-vegetation-wind on webgpu": 98,
+				"preset-mode-demo-vegetation-wind-compat on compat": 30,
+				"preset-mode-edges on webgl2": 2,
+				"preset-mode-edges-low on compat": 3,
+				"preset-mode-edges-low on webgl2": 2,
+				"preset-mode-edges-low on webgpu": 3,
+				"preset-mode-edges-medium on compat": 3,
+				"preset-mode-edges-medium on webgl2": 2,
+				"preset-mode-edges-medium on webgpu": 3,
+				"preset-mode-edges-ultra on webgl2": 2,
+				"preset-mode-edges-ultra on webgpu": 4,
+				"preset-mode-lines on webgl2": 2,
+				"preset-mode-lines on webgpu": 8,
+				"preset-mode-lines-basic on compat": 3,
+				"preset-mode-lines-basic on webgl2": 2,
+				"preset-mode-lines-basic on webgpu": 7,
+				"preset-mode-lines-compat on compat": 4,
+				"preset-mode-lod-fade-coverage on compat": 4,
+				"preset-mode-lod-fade-coverage on webgl2": 2,
+				"preset-mode-lod-fade-coverage on webgpu": 7,
+				"preset-mode-render-scale-75 on compat": 4,
+				"preset-mode-render-scale-75 on webgl2": 2,
+				"preset-mode-render-scale-75 on webgpu": 5,
+				"preset-mode-room on compat": 4,
+				"preset-mode-room on webgl2": 3,
+				"preset-mode-room on webgpu": 5,
+				"preset-mode-transmission on webgl2": 3,
+				"preset-mode-transmission on webgpu": 7,
+				"preset-mode-transmission-compat on compat": 5,
+				"preset-mode-transparent on compat": 3,
+				"preset-mode-transparent on webgl2": 2,
+				"preset-mode-transparent on webgpu": 4,
+				"shadows-kept-still on compat": 4,
+				"shadows-kept-still on webgl2": 3,
+				"shadows-kept-still on webgpu": 7
 			},
 			"impostor-cost.spec.ts": {
 				"cards hidden and shown on compat": 0,
@@ -3982,8 +4057,10 @@
 				"light shines through each leaf in its own color, on webgpu": 9
 			},
 			"leaf-thinning.spec.ts": {
-				"thinned leaves keep the full leaves' mass with no step, on WebGL2": 0,
-				"thinned leaves keep the full leaves' mass with no step, on WebGPU": 0
+				"at a pixel ratio of 1 › thinned leaves keep the full leaves' mass with no step, on WebGL2": 0,
+				"at a pixel ratio of 1 › thinned leaves keep the full leaves' mass with no step, on WebGPU": 0,
+				"at a pixel ratio of 2 › thinned leaves keep the full leaves' mass with no step, on WebGL2": 0,
+				"at a pixel ratio of 2 › thinned leaves keep the full leaves' mass with no step, on WebGPU": 0
 			},
 			"leaves-color.spec.ts": {
 				"leaves in the sun are orange from above on compat": 5,
@@ -4173,7 +4250,7 @@
 				"the light-map switches move the lit frame and giving them back restores it on webgpu": 192,
 				"the light-map switches move the lit frame and giving them back restores it on webgpu-compat": 0,
 				"the light-map views mark the zero texels on webgl2": 48,
-				"the light-map views mark the zero texels on webgpu": 44,
+				"the light-map views mark the zero texels on webgpu": 96,
 				"the light-map views mark the zero texels on webgpu-compat": 72
 			},
 			"lightmap-direction.spec.ts": {
@@ -4551,7 +4628,7 @@
 				"a resize of a still scene draws no streaks on webgpu": 35
 			},
 			"motion-blur-weapon.spec.ts": {
-				"a weapon with its origin at the eye stays sharp on compat": 41,
+				"a weapon with its origin at the eye stays sharp on compat": 84,
 				"a weapon with its origin at the eye stays sharp on webgl2": 27,
 				"a weapon with its origin at the eye stays sharp on webgpu": 90
 			},
@@ -4592,7 +4669,7 @@
 				"the sketch follows the user's motion preference, sketch on the main thread": 6
 			},
 			"moving-shadow.spec.ts": {
-				"a moving caster's shadow follows it at high with its own setting on webgpu": 72,
+				"a moving caster's shadow follows it at high with its own setting on webgpu": 192,
 				"a moving caster's shadow follows it at low with its own setting on webgl2": 36,
 				"a moving caster's shadow follows it in a far cascade on webgl2": 32,
 				"a moving caster's shadow follows it in a far cascade on webgpu": 90,
@@ -4924,7 +5001,8 @@
 				"the page reads what the frames draw with, and ?aa= and ?min-ratio= change it on webgl2": 2,
 				"the page reads what the frames draw with, and ?aa= and ?min-ratio= change it on webgpu": 6,
 				"the page's antialias option replaces the preset's mode, which a sketch cannot change": 5,
-				"the preset option names the preset, and compatibility mode still caps it": 12
+				"the preset option names the preset, and compatibility mode still caps it": 12,
+				"on a phone › a page's own MSAA wins over the preset's FXAA, also once a frame copies its scene": 8
 			},
 			"raycast-rows.spec.ts": {
 				"raycasts hit sprites, points and lines as three.js's Raycaster does and as the frame draws them, and clicks reach them, on compat": 6,
@@ -6254,7 +6332,7 @@
 				"sharpening on webgpu at scale 1, timed on and off": 0
 			},
 			"showroom-steady.spec.ts": {
-				"the showroom floor holds still on a still camera": 84
+				"the showroom floor holds still on a still camera": 282
 			},
 			"signed-address.spec.ts": {
 				"the memory past 2 GiB draws and stops on webgl2": 49,
@@ -6325,7 +6403,9 @@
 				"null3d-develop-skill-2-the-model on webgl2 (skills/null3d-develop/SKILL.md:58)": 2,
 				"null3d-develop-skill-2-the-model on webgpu (skills/null3d-develop/SKILL.md:58)": 6,
 				"null3d-port-threejs-skill-6-a-small-example on webgl2 (skills/null3d-port-threejs/SKILL.md:210)": 1,
-				"null3d-port-threejs-skill-6-a-small-example on webgpu (skills/null3d-port-threejs/SKILL.md:210)": 6
+				"null3d-port-threejs-skill-6-a-small-example on webgpu (skills/null3d-port-threejs/SKILL.md:210)": 6,
+				"null3d-develop-references-api-quickref-2-sketch-definesketch-and-the-context-api-sketch on webgl2 (skills/null3d-develop/references/api-quickref.md:124)": 1,
+				"null3d-develop-references-api-quickref-2-sketch-definesketch-and-the-context-api-sketch on webgpu (skills/null3d-develop/references/api-quickref.md:124)": 3
 			},
 			"skin-pass.spec.ts": {
 				"the skinning pass skins every layout of joints and weights, on compat": 3,
@@ -6387,9 +6467,15 @@
 				"a page with every file and no result fails at its time limit": 1
 			},
 			"soft-shadow-feet.spec.ts": {
-				"soft-shadows-compat-pipelined: no light streaks into full shade, and no shade into full sun": 156,
-				"soft-shadows-webgl2-pipelined: no light streaks into full shade, and no shade into full sun": 78,
-				"soft-shadows-webgpu-pipelined: no light streaks into full shade, and no shade into full sun": 234
+				"soft-shadows-compat-pipelined, hero's map: no light streaks into full shade, and no shade into full sun": 62,
+				"soft-shadows-compat-pipelined, map of 1024: no light streaks into full shade, and no shade into full sun": 29,
+				"soft-shadows-compat-pipelined, map of 2048: no light streaks into full shade, and no shade into full sun": 65,
+				"soft-shadows-webgl2-pipelined, hero's map: no light streaks into full shade, and no shade into full sun": 31,
+				"soft-shadows-webgl2-pipelined, map of 1024: no light streaks into full shade, and no shade into full sun": 15,
+				"soft-shadows-webgl2-pipelined, map of 2048: no light streaks into full shade, and no shade into full sun": 32,
+				"soft-shadows-webgpu-pipelined, hero's map: no light streaks into full shade, and no shade into full sun": 93,
+				"soft-shadows-webgpu-pipelined, map of 1024: no light streaks into full shade, and no shade into full sun": 43,
+				"soft-shadows-webgpu-pipelined, map of 2048: no light streaks into full shade, and no shade into full sun": 98
 			},
 			"soft-shadows.spec.ts": {
 				"a visit draws the sun's edges that it asks for, whatever the last one stored, on webgl2": 49,
@@ -6397,7 +6483,7 @@
 				"a visit draws the sun's edges that it asks for, whatever the last one stored, on webgpu-compat": 84,
 				"soft edges turn on and off during play on webgl2": 60,
 				"soft edges turn on and off during play on webgpu": 55,
-				"soft edges turn on and off during play on webgpu-compat": 53
+				"soft edges turn on and off during play on webgpu-compat": 132
 			},
 			"splats-stream.spec.ts": {
 				"a splat stream draws before its whole cloud arrives, and carries no hole": 31
@@ -6998,6 +7084,25 @@
 			},
 			"wind-wake.spec.ts": {
 				"wind-wake: the air behind the body keeps the trail its pushes made": 84
+			},
+			"fixed-limits.spec.ts": {
+				"limits hold the canvas and the meshes from the start and after a change on compat": 37,
+				"limits hold the canvas and the meshes from the start and after a change on webgl2": 39,
+				"limits hold the canvas and the meshes from the start and after a change on webgpu": 39,
+				"on a tablet with 4 GB › the first canvas at Low has one device pixel for each CSS pixel": 7,
+				"only raiseLimits raises a limit, at the start and during play": 11
+			},
+			"fxaa-posts.spec.ts": {
+				"colored posts leave the edges behind them gray on WebGL2": 1,
+				"colored posts leave the edges behind them gray on WebGL2's 8-bit path": 1,
+				"colored posts leave the edges behind them gray on WebGPU": 6,
+				"colored posts leave the edges behind them gray on WebGPU's 8-bit path": 4,
+				"colored posts leave the edges behind them gray on compatibility mode": 3
+			},
+			"wall-beside-lamp.spec.ts": {
+				"a wall of two triangles beside a lamp casts the shadow of a fine one on compat": 10,
+				"a wall of two triangles beside a lamp casts the shadow of a fine one on webgl2": 9,
+				"a wall of two triangles beside a lamp casts the shadow of a fine one on webgpu": 20
 			}
 		},
 		"high-density screen": {
