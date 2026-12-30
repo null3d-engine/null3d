@@ -18,13 +18,22 @@ import { createSway } from '../../../examples/lib/sway';
 const WATER = new URL(import.meta.url).searchParams.get('readers') === 'water';
 /** The frames that the readers get before the sketch answers. */
 const FRAMES = 3;
-/** The x of each reader, in meters: the strip and the grass, and the middle of each half of the lake. */
-const READERS = { plants: [-1.5, 1], water: [-1.8, 1.8] } as const;
-/** The speed of the air in meters a second. The crests grow with it up to 6. */
-const SPEED = WATER ? 3 : 10;
+/**
+ * The x of each reader, in meters: the strip and the grass, and the middle of each half of the
+ * lake. The strip stands near the left edge, so its leaning tip has room to move within the left
+ * half of the picture.
+ */
+const READERS = { plants: [-3, 1], water: [-1.8, 1.8] } as const;
+/**
+ * The speed of the air in meters a second. The plants stand in nearly still air, so their reading
+ * stays steady over a change of preset while a push bends them far. The water's crests grow with
+ * the speed up to 6.
+ */
+const SPEED = WATER ? 3 : 0.25;
 /**
  * The radius of a push, in meters, and how far from a reader it stands, where it is strongest. Its
- * strength speeds the air up there. The grid takes a push in slowly, over more than a second of air.
+ * strength speeds the air up there several meters a second, which the grid takes in slowly, over
+ * more than a second of air.
  */
 const PUSH = { radius: 4, away: 2.8, strength: -60 };
 
@@ -59,7 +68,9 @@ export default defineSketch(async (ctx) => {
 		const sway = createSway(ctx, { wind });
 		scene.createMesh({
 			mesh: geometry.plane({ width: 0.2, height: 2, heightSegments: 8 }),
-			material: sway.material({ sway: 0.06, height: 1, vertexColors: false }),
+			// The sway is larger than a demo's and weighs height evenly, so the bend moves the tip
+			// far enough that a push stands well above the noise.
+			material: sway.material({ sway: 0.4, stiffness: 1, height: 1, vertexColors: false }),
 			position: [READERS.plants[0], 1, 0],
 		});
 		const grass = await createGrass(ctx, {
@@ -68,7 +79,7 @@ export default defineSketch(async (ctx) => {
 			count: 300,
 			seed: 5,
 			wind: wind.field,
-			sway: 0.03,
+			sway: 0.09,
 		});
 		return () => {
 			sway.update();

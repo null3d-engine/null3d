@@ -3,9 +3,9 @@
 // and the page reads pictures until both readings have moved by more than `?still=`. `?readers=`
 // picks the plants or the water.
 //
-// A reading holds two numbers. For the plants, they say where the middles of the strip and of the
-// grass stand across the picture, in pixels. For the water, they say how strong its crests look in
-// the left and the right half of the picture.
+// A reading holds two numbers. For the plants, they say where the leaning tip of the strip and the
+// middle of the grass stand across the picture, in pixels. For the water, they say how strong its
+// crests look in the left and the right half of the picture.
 import { createEngine, type QualityPreset } from '@null3d/engine';
 import { progress, run } from './lib/result';
 
@@ -36,10 +36,18 @@ function middle({ pixels, width, height }: Picture, from: number, to: number): n
 	return sum / count;
 }
 
-/** Where the strip and the grass stand across the picture. */
+/** The furthest column of the lit pixels from column `from` up to `to`, or NaN for none. */
+function furthest({ pixels, width, height }: Picture, from: number, to: number): number {
+	for (let x = to - 1; x >= from; x--)
+		for (let y = 0; y < height; y++)
+			if ((pixels[(y * width + x) * 4 + 1] as number) >= 24) return x;
+	return Number.NaN;
+}
+
+/** Where the strip's leaning tip and the middle of the grass stand across the picture. */
 function plants(picture: Picture): Reading {
 	const half = Math.floor(picture.width / 2);
-	return [middle(picture, 0, half), middle(picture, half, picture.width)];
+	return [furthest(picture, 0, half), middle(picture, half, picture.width)];
 }
 
 /** How far the brightness of each half of the water stands from its mean, in hundredths of it. */
@@ -100,16 +108,36 @@ run('wind-preset', async () => {
 		readings.push(await reading());
 	}
 	// How much air a frame runs differs with the GPU's speed, so the pictures say when the push is in.
-	const still = Number(params.get('still') ?? 2);
+	// It reads frames until both readers have moved further than `pushed` from the first reading.
+	const pushedBy = Number(params.get('pushed') ?? 2);
 	const first = readings[0] as Reading;
 	engine.postToSketch('push', {});
 	const end = performance.now() + PUSH_MS;
 	let pushed: Reading;
 	do pushed = await reading();
 	while (
-		pushed.some((value, k) => Math.abs(value - (first[k] as number)) <= still) &&
+		pushed.some((value, k) => Math.abs(value - (first[k] as number)) <= pushedBy) &&
 		performance.now() < end
 	);
+	// The grid takes the push in over a second or more. Once both readers have moved, let it settle
+	// and then average readings across a few seconds, which covers a full swing of the plants'
+	// sway, so the flutter sets no figure on its own.
+	const isWater = params.get('readers') === 'water';
+	if (!pushed.some((value, k) => Math.abs(value - (first[k] as number)) <= pushedBy)) {
+		if (!isWater) await new Promise((resolve) => setTimeout(resolve, 2500));
+		const until = performance.now() + (isWater ? 1000 : 4000);
+		let [sum0, sum1] = [0, 0];
+		let count = 0;
+		for (;;) {
+			const next = await reading();
+			sum0 += next[0];
+			sum1 += next[1];
+			count++;
+			if (performance.now() >= until) break;
+			await new Promise((resolve) => setTimeout(resolve, 500));
+		}
+		pushed = [sum0 / count, sum1 / count];
+	}
 	const { tier } = engine.capabilities;
 	await engine.destroy();
 	return { tier, readings, changes, pushed };

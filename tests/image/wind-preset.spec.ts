@@ -9,6 +9,14 @@ import { pageResult } from '../lib/page-result.ts';
  * of the water's mean brightness for its crests.
  */
 const STILL = 2;
+/**
+ * The least that a push of the air must move a reading: pixels for the strip's tip and the grass,
+ * and hundredths of the water's mean brightness for its crests. The plants' sway flutters by a
+ * fifth, so the page lets the push settle and averages readings across four seconds. On a Mac the
+ * strip's tip moves 66 to 121 pixels, the grass 20 to 35 and the water 10 to 18, so this sits well
+ * above the change tolerance and the noise.
+ */
+const PUSHED = 4;
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 	// Compatibility mode draws High as Medium, so High to Medium would keep the grid there. Medium has
@@ -22,7 +30,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 	for (const readers of ['plants', 'water'] as const)
 		test(`the ${readers} keep the wind over ${presets.join(', ')} on ${gpu}`, async ({ page }) => {
 			await page.goto(
-				`wind-preset.html?gpu=${gpu}&readers=${readers}&presets=${presets.join()}&still=${STILL}`,
+				`wind-preset.html?gpu=${gpu}&readers=${readers}&presets=${presets.join()}&still=${STILL}&pushed=${PUSHED}`,
 			);
 			const result = await pageResult<{
 				error?: string;
@@ -47,7 +55,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 					).toBeLessThan(STILL);
 			for (const k of [0, 1] as const)
 				expect(Math.abs(result.pushed[k] - first[k]), `reader ${k} in the push`).toBeGreaterThan(
-					STILL,
+					PUSHED,
 				);
 		});
 }
