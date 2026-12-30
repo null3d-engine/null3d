@@ -124,3 +124,53 @@ fn a_shader_that_asks_for_the_meshs_side_carries_the_mark() {
         "the scan found only {carriers} vertex stages"
     );
 }
+
+/// The names that a function of `code` gives to its arguments and its `var`s, each with the
+/// function's name.
+fn names_in_functions(code: &str) -> Vec<(&str, &str)> {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let mut names = Vec::new();
+    for function in functions(code) {
+        let (name, rest) = function.split_once('(').expect("a list of arguments");
+        // The list may hold attributes, such as `@location(0)`, and run over several lines.
+        let mut depth = 1;
+        let end = rest.find(|c| {
+            depth += match c {
+                '(' => 1,
+                ')' => -1,
+                _ => 0,
+            };
+            depth == 0
+        });
+        let (arguments, body) = rest.split_at(end.expect("the end of the arguments"));
+        for before in arguments.split(':').rev().skip(1) {
+            let argument = before.trim_end().rsplit(|c| !word(c)).next().unwrap();
+            names.push((name, argument));
+        }
+        // A `var` with a space after it is the function's own. A module's holds an address space, as
+        // `var<private>` does, or a resource after its binding.
+        for rest in body.split("\n}").next().unwrap().split("var ").skip(1) {
+            names.push((name, rest.split(|c| !word(c)).next().unwrap()));
+        }
+    }
+    names
+}
+
+/// The translator names a function's arguments and its variables before the module's own, and gives
+/// the later of two equal names a number. A custom material reads its uniforms as `material`, so a
+/// library function with an argument of that name would rename them in the built shader.
+#[test]
+fn no_function_takes_the_name_of_a_custom_materials_uniforms() {
+    let mut read = 0;
+    let mut faults = Vec::new();
+    for (path, code) in shader_files() {
+        for (function, name) in names_in_functions(&code) {
+            read += 1;
+            if name == "material" {
+                faults.push(format!("{path}: {function}"));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
+    assert!(read > 2000, "the scan read only {read} names");
+}
