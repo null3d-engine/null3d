@@ -168,6 +168,7 @@ import {
 	type TextureProgressFigures,
 	unnamedGroupWarning,
 } from '../shared/texture-progress';
+import { UPSCALE_PLAIN, UPSCALE_SMALL, upscaleMeasuresCanvas } from '../shared/upscale-word';
 import { VIDEO_FRAME, type VideoFrameMessage } from '../shared/videos';
 import { slotChange, slotChangeOrRecheck } from '../shared/wake';
 import type { WgslUpdate } from '../shared/wgsl-updates';
@@ -1045,6 +1046,8 @@ export class SketchRunner {
 	private replacedPipelines = 0;
 	/** True once the core draws the clouds with the reference march that the page asked for. */
 	private cloudReference = false;
+	/** The render scale of the temporal upscale in thousandths, or 0 while it is off. */
+	private upscale = 0;
 	/** True once the development probe of the two-step pass asked the core for its answers. */
 	private twoStepAsked = false;
 	/**
@@ -1545,7 +1548,7 @@ export class SketchRunner {
 				if (this.governor.lowest || this.tierRestore) this.applyTierSettings();
 			},
 			() => this.settle(true),
-			() => this.renderScale() / FULL_SCALE,
+			() => this.measuredScale() / FULL_SCALE,
 			{
 				get steps() {
 					return governor.steps;
@@ -3795,7 +3798,38 @@ export class SketchRunner {
 		return this.builtBefore;
 	}
 
+	/**
+	 * Starts the temporal upscale, a trial, once the address asks for it on WebGPU: every frame then
+	 * draws at one scale of the canvas, whatever the sketch and the governor ask for.
+	 */
+	private startUpscale(slots: Int32Array, glue: CoreGlue): void {
+		const word = Atomics.load(slots, Slot.Upscale);
+		if (word === 0 || !this.sketch.capabilities.tier.startsWith('webgpu')) return;
+		this.upscale = Math.round((FULL_SCALE * FULL_SCALE) / (word & 0xfff));
+		if (!(word & UPSCALE_PLAIN)) {
+			this.preloads.need('taa');
+			this.preloads.need('motion');
+			glue.setTaa(900, true, false, 3, true, word & UPSCALE_SMALL ? 5 : 1);
+		}
+		this.scales = true;
+		glue.setRenderScaling(true);
+		this.publishQuality(this.upscale);
+	}
+
+	/**
+	 * The render scale that the sketch reads, by which it picks what depends on size on the screen,
+	 * such as where trees hand over to flat cards: the canvas's own while the temporal upscale
+	 * rebuilds the canvas, from the setup on.
+	 */
+	private measuredScale(): number {
+		const word = Atomics.load(this.sketch.control.slots, Slot.Upscale);
+		const canvas =
+			upscaleMeasuresCanvas(word) && this.sketch.capabilities.tier.startsWith('webgpu');
+		return canvas ? FULL_SCALE : this.renderScale();
+	}
+
 	private renderScale(): number {
+		if (this.upscale) return this.upscale;
 		return this.governorLoop ? this.governor.scale : this.heldScale;
 	}
 
@@ -3998,7 +4032,8 @@ export class SketchRunner {
 		);
 		this.heldScale = governor.high;
 		this.publishQuality(this.renderScale());
-		const scales = (settings.governor ? governor.low : governor.high) < FULL_SCALE;
+		const scales =
+			this.upscale !== 0 || (settings.governor ? governor.low : governor.high) < FULL_SCALE;
 		if (scales === this.scales) return;
 		this.scales = scales;
 		if (glue.setRenderScaling(scales) !== 0) this.report(coreFailure(glue, 'quality.set'));
@@ -5202,6 +5237,7 @@ export class SketchRunner {
 			const joinFailed = Atomics.exchange(slots, place, 0);
 			if (joinFailed !== 0) this.post.dropJoin(joinFailed);
 		}
+		if (!this.upscale) this.startUpscale(slots, glue);
 		const scale = this.renderScale();
 		const times = this.frameTimes;
 		if (times) while (times.step()) glue.gpuFrameTime(times.frame, times.busyUs);

@@ -12,6 +12,7 @@ import { StandInCamera } from '../../tests/pages/lib/stand-in-cameras';
 import { flightLine, momentsApart, pictureDifference, runLabel } from '../route-cost';
 import {
 	type Arrival,
+	burstRuns,
 	CHANNEL,
 	FRAME_PERIOD,
 	flightRuns,
@@ -340,6 +341,14 @@ describe('the frames of a run of pictures', () => {
 			expect(parts.every(({ frames, step }) => frames > 0 && step === 1 / fps)).toBe(true);
 		}
 		expect(() => flightRuns(3, 10, 31)).toThrow('30 frames');
+	});
+
+	it('flies a burst on and then stops at each of its last frames', () => {
+		const runs = burstRuns(3, 60, 16);
+		expect(runs[0]?.frames).toBe(164);
+		expect(runs).toHaveLength(17);
+		expect(runs.slice(1).every(({ frames }) => frames === 1)).toBe(true);
+		expect(() => burstRuns(0.1, 60, 6)).toThrow('6 frames');
 	});
 });
 

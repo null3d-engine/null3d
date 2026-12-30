@@ -512,8 +512,9 @@ fn scene_texel(pixel: vec2i) -> vec4f {
 #ifdef EFFECT_CHAIN
     return vec4f(limit_hdr(texel.rgb * eye_factor), texel.a);
 #else ifdef UPSCALE
-    // The first step's display color holds the exposure already, and its format holds its range.
-    return texel;
+    // The first step's display color holds the exposure already, and its format holds its range. The
+    // temporal upscale's picture keeps its own count above 1 in alpha.
+    return vec4f(texel.rgb, min(texel.a, 1.0));
 #else
     return vec4f(limit_hdr(texel.rgb * eye_factor), texel.a);
 #endif

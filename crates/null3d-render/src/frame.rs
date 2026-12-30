@@ -2948,6 +2948,11 @@ impl SceneSettings {
         self.taa.filter(|_| !self.debug_view.is_debug())
     }
 
+    /// The temporal upscale's settings while it takes the resolve's place.
+    pub fn upscale(&self) -> Option<taa::Upscale> {
+        self.taa().and_then(|taa| taa.upscale)
+    }
+
     /// Turns temporal anti-aliasing on with its settings, or off with `None`, from the next
     /// recorded frame on. Its history starts again.
     pub fn set_taa(&mut self, taa: Option<Taa>) {
@@ -2985,8 +2990,12 @@ impl SceneSettings {
         let size = view.draw_size(canvas, scale);
         let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
         let camera = view.transform(scene, parity, aspect)?;
+        let sequence = match settings.upscale {
+            Some(_) => taa::upscale_sequence(canvas.0, size.0),
+            None => taa::SEQUENCE,
+        };
         self.taa_jitter = if settings.jitter {
-            taa::jitter(self.clock[2].to_bits())
+            taa::jitter_of(self.clock[2].to_bits(), sequence)
         } else {
             [0.0; 2]
         };
@@ -2997,7 +3006,9 @@ impl SceneSettings {
         });
         // The resolve reads the history of the other parity, so both must hold a frame before
         // either is trusted.
-        let reset = previous.is_none() || self.taa_frames < 2;
+        let reproject = previous.and_then(|last| taa::reprojection(&camera.view_proj, at, &last));
+        let cut = settings.upscale.is_some() && reproject.as_ref().is_some_and(taa::cuts);
+        let reset = previous.is_none() || self.taa_frames < 2 || cut;
         self.taa_frames = if draws {
             self.taa_frames.saturating_add(1)
         } else {
@@ -3021,12 +3032,11 @@ impl SceneSettings {
             taa: settings,
             size,
             projection: camera.projection,
-            reproject: previous
-                .and_then(|last| taa::reprojection(&camera.view_proj, at, &last))
-                .unwrap_or(identity),
+            reproject: reproject.unwrap_or(identity),
             exposure_ratio,
             reset,
             parity: (self.clock[2].to_bits() & 1) as u8,
+            offset: self.taa_jitter,
         })
     }
 
@@ -3598,9 +3608,12 @@ impl SceneSettings {
         self.level_quality = quality;
     }
 
-    /// Sets the render scale that the levels of detail pick by: the frame's.
+    /// Sets the render scale that the levels of detail pick by: `scale`, the frame's. The temporal
+    /// upscale rebuilds the whole canvas, so under it every choice by size on the screen follows the
+    /// canvas and not the smaller picture: the levels, the patches, the bounds too small to draw,
+    /// and how far leaf cards and grass thin out.
     pub fn set_level_scale(&mut self, scale: RenderScale) {
-        self.level_scale = scale;
+        self.level_scale = taa::counted_scale(self.upscale(), scale);
     }
 
     /// Says how still the camera's view is: the frames it has accumulated, from 0 while it moves.
@@ -5711,7 +5724,11 @@ impl SceneSettings {
             // The camera that a material's surface reads, which is this view's own camera. A
             // light's view carries the scene camera in these fields instead.
             camera_view_proj: view_proj,
-            camera_target: [width, height, 1.0 / width, 1.0 / height],
+            camera_target: {
+                let (wide, high) = view.draw_size(canvas, self.level_scale);
+                let share = |pixels: u32| 1.0 / pixels.max(1) as f32;
+                [width, height, share(wide), share(high)]
+            },
             camera_eye: camera.eye,
             sun_direction: self.lighting.sun_direction,
             sun_color: self.lighting.sun_color,
@@ -6416,6 +6433,65 @@ mod tests {
         assert_eq!(rows, [400.0, 400.0, 200.0, 100.0, 400.0, 50.0, 400.0]);
         let rows = level_rows(views(), RenderScale::from_thousandths(500));
         assert_eq!(rows, [200.0, 200.0, 100.0, 50.0, 200.0, 50.0, 200.0]);
+    }
+
+    /// The temporal upscale draws a smaller picture and rebuilds the canvas, so the levels, the
+    /// patches, the smallest bounds, the leaf cards and the mirrors count the canvas's rows, and the
+    /// grass reads them in the frame's uniforms. A trial setting counts the smaller picture's.
+    #[test]
+    fn the_upscale_picks_by_the_canvas_and_not_by_the_smaller_picture() {
+        let floor = Mirror::new([0.0, 1.0, 0.0], [0.0; 3]).unwrap();
+        let rows = |upscale: Option<taa::Upscale>, scale: u32| {
+            let mut scene = SceneStorage::with_capacity(1);
+            let camera = scene.reserve().unwrap();
+            let made = Command::create(camera, Handle::NONE, 1, flags::VISIBLE);
+            scene.apply_commands(&[made], 1).unwrap();
+            scene.update_transforms(&JobSystem::new(0));
+            let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+            let settings = renderer.settings_mut();
+            settings.set_level_quality(LevelQuality {
+                threshold: 1.0,
+                card_pixels: 1.0,
+                ..LevelQuality::default()
+            });
+            settings.set_camera(camera, LEVEL_LENS);
+            settings.set_taa(upscale.map(|upscale| Taa {
+                upscale: Some(upscale),
+                ..Taa::default()
+            }));
+            let scale = RenderScale::from_thousandths(scale);
+            settings.set_level_scale(scale);
+            let mirror = View::mirror(floor, None, None).with_target(share(1));
+            let mirror = settings.add_view(mirror).unwrap();
+            let [seen, mirrored] =
+                [ViewId::CAMERA, mirror].map(|view| settings.level_view(view, LEVEL_CANVAS));
+            let light = LightLens::Parallel { texel: 0.1 };
+            let light = settings.shadow_level_view(LEVEL_CANVAS, light);
+            let frame = settings
+                .view_frame(ViewId::CAMERA, &scene, 0, LEVEL_CANVAS, scale)
+                .unwrap();
+            let [_, drawn, _, row] = frame.uniform.camera_target;
+            (
+                [seen.factor, seen.bounds, seen.cards, mirrored.factor].map(|f| (f * 2.0).round()),
+                light,
+                drawn,
+                (1.0 / row).round(),
+            )
+        };
+        let full = rows(None, 1000);
+        let upscaled = rows(Some(taa::Upscale::default()), 500);
+        assert_eq!(full.0, [400.0, 400.0, 400.0, 200.0]);
+        assert_eq!(upscaled.0, full.0);
+        assert_eq!((full.2, full.3), (400.0, 400.0));
+        assert_eq!(
+            (upscaled.2, upscaled.3),
+            (200.0, 400.0),
+            "drawn and counted"
+        );
+        let small = rows(Some(taa::Upscale { small_levels: true }), 500);
+        assert_eq!(small.0, [200.0, 200.0, 200.0, 100.0]);
+        assert_eq!((small.2, small.3), (200.0, 200.0));
+        assert_eq!(upscaled.1, full.1, "the lights' share of the camera's rule");
     }
 
     /// A mirror's cloud step marches the directions that the mirror's own frame draws, at the size of

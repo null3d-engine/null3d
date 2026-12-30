@@ -846,10 +846,19 @@ pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { targets = ["wgsl"] }
 variants.webgl2 = { targets = ["glsl"] }
 
+# The temporal upscale's two steps, a trial (see upscale.wgsl): one at the render size and one at the
+# canvas's. Only WebGPU draws them.
+[shaders.upscale]
+file = "upscale.wgsl"
+by_device = true
+pipelines.convert = { vertex = "vs", fragment = "convert" }
+pipelines.upscale = { vertex = "vs", fragment = "upscale" }
+variants.webgpu = { targets = ["wgsl"] }
+
 # A page downloads temporal anti-aliasing's steps when the sketch first turns it on. The frames
 # draw without it until the steps' pipelines are built.
 [first_use.taa]
-shaders = ["taa", "taa_ms", "taa_copy"]
+shaders = ["taa", "taa_ms", "taa_copy", "upscale"]
 
 # A page downloads the copy when the sketch first adds a scene pass. The pass's texture samples as
 # no texture until the copy's pipeline is built.

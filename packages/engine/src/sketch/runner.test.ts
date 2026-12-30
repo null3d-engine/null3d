@@ -74,6 +74,7 @@ import {
 import { taskEnded, taskStarted } from '../shared/task-pending';
 import { RESIDENT_WAIT } from '../shared/texture-progress';
 import type { Tier } from '../shared/tier';
+import { UPSCALE_FINER, UPSCALE_PLAIN, UPSCALE_SMALL } from '../shared/upscale-word';
 import { checkAddonVersion, onAddonChecked, VERSION } from '../shared/version';
 import type { AheadHost } from './builds-ahead';
 import * as aheadModule from './builds-ahead';
@@ -142,6 +143,7 @@ const MESH_BYTES = 4096;
 const KEPT_ARGUMENTS = new Set([
 	'recordFrame',
 	'setRenderScaling',
+	'setTaa',
 	'setDepthPrepass',
 	'setShadowQuality',
 	'setLevelQuality',
@@ -2467,6 +2469,61 @@ describe('SketchRunner', () => {
 		} finally {
 			error.mockRestore();
 		}
+	});
+
+	it("draws the temporal upscale at the address's ratio on WebGPU alone, whatever the sketch asks", async () => {
+		const drawn = async (tier: 'webgpu' | 'webgl2', word: number) => {
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.Upscale, word);
+			let measured = 0;
+			let first = 0;
+			const { runner, calls } = await start(
+				({ quality }) => {
+					void quality.set({ minRenderScale: 1, maxRenderScale: 1 });
+					first = quality.renderScale;
+					return {
+						onUpdate() {
+							measured = quality.renderScale;
+						},
+					};
+				},
+				undefined,
+				{ control, capabilities: { ...CAPABILITIES, tier } },
+			);
+			runner.step(0);
+			runner.step(16);
+			return {
+				taa: calls.filter((call) => call[0] === 'setTaa'),
+				scale: calls.find((call) => call[0] === 'recordFrame')?.[4],
+				scaling: calls.filter((call) => call[0] === 'setRenderScaling').at(-1)?.[1],
+				measured: [first, measured],
+			};
+		};
+		// The sketch measures by the canvas, so its trees keep their distances to the flat cards.
+		expect(await drawn('webgpu', 1630)).toEqual({
+			taa: [['setTaa', 900, true, false, 3, true, 1]],
+			scale: 613,
+			scaling: true,
+			measured: [1, 1],
+		});
+		// Levels for the smaller picture go on to the core, and the sketch then measures by it too.
+		expect((await drawn('webgpu', 1410 + UPSCALE_SMALL)).taa[0]?.[6]).toBe(5);
+		expect((await drawn('webgpu', 1410 + UPSCALE_SMALL)).measured[1]).toBe(0.709);
+		expect((await drawn('webgpu', 1410 + UPSCALE_FINER)).taa[0]?.[6]).toBe(1);
+		expect(await drawn('webgl2', 1630)).toEqual({
+			taa: [],
+			scale: 1000,
+			scaling: false,
+			measured: [1, 1],
+		});
+		// FXAA draws the same smaller picture and keeps no history.
+		expect(await drawn('webgpu', 1630 + UPSCALE_PLAIN)).toEqual({
+			taa: [],
+			scale: 613,
+			scaling: true,
+			measured: [1, 0.613],
+		});
+		expect((await drawn('webgpu', 0)).taa).toEqual([]);
 	});
 
 	it("draws at the range's highest render scale, and lets the core scale while the scale can drop", async () => {

@@ -5695,9 +5695,18 @@ pub fn set_local_exposure(on: bool) -> u32 {
 /// frame on. `feedback` is the history's share in thousandths, `jitter` moves the camera by the
 /// sequence's sub-pixel offsets, `phone` picks the path whose reads cost less per pixel,
 /// `reactive` names the transparency signals that lower the history, as bits, and `exposure`
-/// scales the history by the frame's exposure ratio.
+/// scales the history by the frame's exposure ratio. `upscale` puts the temporal upscale in the
+/// resolve's place, a trial: bit 1 turns it on, and bit 4 picks the levels of detail for the
+/// smaller picture.
 #[wasm_bindgen(js_name = setTaa)]
-pub fn set_taa(feedback: u32, jitter: bool, phone: bool, reactive: u32, exposure: bool) -> u32 {
+pub fn set_taa(
+    feedback: u32,
+    jitter: bool,
+    phone: bool,
+    reactive: u32,
+    exposure: bool,
+    upscale: u32,
+) -> u32 {
     with_engine(|e| {
         let taa = (feedback > 0).then(|| null3d_render::taa::Taa {
             feedback: feedback.min(990) as f32 / 1000.0,
@@ -5705,6 +5714,9 @@ pub fn set_taa(feedback: u32, jitter: bool, phone: bool, reactive: u32, exposure
             phone,
             reactive: null3d_render::taa::Reactive(reactive as u8),
             exposure,
+            upscale: (upscale & 1 != 0).then_some(null3d_render::taa::Upscale {
+                small_levels: upscale & 4 != 0,
+            }),
         });
         e.renderer.settings_mut().set_taa(taa);
         0

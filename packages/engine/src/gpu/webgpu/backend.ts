@@ -546,6 +546,11 @@ export class WebGPUBackend {
 		this.queue.watchOrder(slots);
 	}
 
+	/** Makes the scene's shaders measure by pixels `share` as wide as the drawn ones (`atFullSize`). */
+	measureByPixels(share: number): void {
+		this.pipelines.pixelShare = share;
+	}
+
 	constructor(
 		readonly device: GPUDevice,
 		private readonly context: GPUCanvasContext | undefined,

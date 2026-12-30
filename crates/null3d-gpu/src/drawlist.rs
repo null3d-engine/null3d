@@ -2518,14 +2518,22 @@ pub mod template {
     /// has it.
     pub const SUN_REACH: u32 = 132;
 
+    /// The temporal upscale's first step, a trial: one triangle over the render size, which keeps
+    /// how each pixel's surface moved, its distance and how much a blended surface changed it. Its
+    /// group 0 is [`TAA`](super::layout::TAA). WebGPU only.
+    pub const UPSCALE_CONVERT: u32 = 140;
+    /// The temporal upscale's second step: one triangle over the canvas, which rebuilds the whole
+    /// picture from the smaller one and the history. It binds as the first step does.
+    pub const UPSCALE_TEMPORAL: u32 = 141;
+
     /// The first template of custom materials: each compiled custom material's WGSL has its own
     /// template from here up, which the thread that draws receives from the sketch. The engine's
     /// own templates take ids below it.
-    pub const CUSTOM_FIRST: u32 = 133;
+    pub const CUSTOM_FIRST: u32 = 142;
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 130] = [
+    pub const NAMES: [(&str, u32); 132] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2661,6 +2669,8 @@ pub mod template {
         ("BOUNCE_MEASURE", BOUNCE_MEASURE),
         ("BOUNCE_ESTIMATE", BOUNCE_ESTIMATE),
         ("SUN_REACH", SUN_REACH),
+        ("UPSCALE_CONVERT", UPSCALE_CONVERT),
+        ("UPSCALE_TEMPORAL", UPSCALE_TEMPORAL),
         ("CUSTOM_FIRST", CUSTOM_FIRST),
     ];
 }
@@ -2920,6 +2930,8 @@ pub mod groups {
             &[&[layout::BACKGROUND_LAYER], &[layout::CLOUDS_ATMOSPHERE]],
         ),
         (template::SUN_REACH, &[&[layout::SUN_REACH]]),
+        (template::UPSCALE_CONVERT, own!(layout::TAA)),
+        (template::UPSCALE_TEMPORAL, own!(layout::TAA)),
         (
             template::BACKGROUND_CLOUD_LAYERS_HISTORY,
             &[
@@ -4139,7 +4151,7 @@ mod tests {
 
     #[test]
     fn engine_templates_have_unique_ids_below_the_custom_ones() {
-        assert_eq!(template::CUSTOM_FIRST, 133);
+        assert_eq!(template::CUSTOM_FIRST, 142);
         let mut ids: Vec<u32> = typescript_constants()
             .lines()
             .filter_map(|line| line.strip_prefix("export const TEMPLATE_"))

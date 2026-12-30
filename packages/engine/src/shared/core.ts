@@ -1167,7 +1167,8 @@ export interface CoreGlue extends CoreErrors {
 	/**
 	 * Temporal anti-aliasing, a prototype: the history's share in thousandths, 0 for off, whether
 	 * the camera takes its sub-pixel offsets, whether the cheaper path draws, the bits of the
-	 * transparency signals that lower the history, and whether the history follows the exposure.
+	 * transparency signals that lower the history, whether the history follows the exposure, and
+	 * the bits of the temporal upscale, a trial that takes the resolve's place, or 0 without it.
 	 */
 	setTaa(
 		feedback: number,
@@ -1175,6 +1176,7 @@ export interface CoreGlue extends CoreErrors {
 		phone: boolean,
 		reactive: number,
 		exposure: boolean,
+		upscale: number,
 	): number;
 	/** Turns automatic exposure on with the post-processing values' settings, or off. */
 	setAutoExposure(on: boolean): number;

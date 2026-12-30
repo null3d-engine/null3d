@@ -29,6 +29,9 @@
 //                     one shows the frame in which the camera arrives, and `at-rest` the same view at
 //                     the same time once the picture settled. What those two differ in is what the
 //                     frames before left in the picture.
+//   --burst <n>       also saves n frames in a row that end the flight at the view, and n more once
+//                     the camera holds there while the scene's time runs on. burst-look.ts compares
+//                     such rows of two builds with a finer picture: error, sharpness and flicker.
 //   --step <fps>      the steps of a flight in a second of the scene: 60. A slow computer's flight is
 //                     one of 10, and it draws the same frames on a fast one.
 //   --clock <s>       the time of the scene at which its pictures stand: 120. Two builds take one time.
@@ -57,6 +60,7 @@ import { chromeForTesting } from '../tests/lib/chrome-for-testing.ts';
 import { PREVIEW_PORT, REPO_ROOT, startPreview } from '../tests/lib/server.ts';
 import {
 	type Arrival,
+	burstRuns,
 	CHANNEL,
 	type FlownFrame,
 	FRAME_PERIOD,
@@ -325,6 +329,7 @@ async function main(): Promise<void> {
 			hour: { type: 'string' },
 			pictures: { type: 'string' },
 			flight: { type: 'string', default: '0' },
+			burst: { type: 'string', default: '0' },
 			fly: { type: 'string', default: '0' },
 			step: { type: 'string', default: '60' },
 			clock: { type: 'string', default: '120' },
@@ -340,12 +345,13 @@ async function main(): Promise<void> {
 	const changes = values.try.split(';').filter(Boolean);
 	const [width = 1512, height = 860] = values.size.split('x').map(Number);
 	const flight = Number(values.flight);
+	const burst = Number(values.burst);
 	const fps = Number(values.step);
 	const at = Number(values.at);
 	const fly = Number(values.fly);
 	if (!(fly >= 0)) throw new Error('--fly takes seconds of the route, such as 10');
-	if ((flight > 0 || values.held) && !values.pictures)
-		throw new Error('--flight and --held need a folder in --pictures');
+	if ((flight > 0 || burst > 0 || values.held) && !values.pictures)
+		throw new Error('--flight, --burst and --held need a folder in --pictures');
 	if (values.held && values.hour)
 		throw new Error('--held takes no --hour: name a mood, such as --query mood=Dusk');
 	const folder = values.pictures && resolve(values.pictures);
@@ -460,6 +466,24 @@ async function main(): Promise<void> {
 				}
 				await post('camera', 'Manual');
 				await save(page, 'at-rest', await settle());
+			}
+			if (burst > 0) {
+				const from = Math.max(0, at - FLIGHT_SECONDS);
+				const [way, ...row] = burstRuns(at - from, fps, burst);
+				if (!way) throw new Error('a burst flies some frames first');
+				for (const saved of [false, true]) {
+					await place(from, false);
+					await settle();
+					await runFrames(page, [way]);
+					for (const [n, one] of row.entries()) {
+						const moment = await runFrames(page, [one]);
+						if (saved) await save(page, `flown-${n + 1}`, moment);
+					}
+				}
+				await post('camera', 'Manual');
+				await settle();
+				for (const [n, one] of row.entries())
+					await save(page, `held-${n + 1}`, await runFrames(page, [one]));
 			}
 		}
 		const read = async (name: string) => {

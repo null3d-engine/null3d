@@ -455,6 +455,11 @@ const TAA_COPY_PASSES: [&str; 2] = ["TaaCopy0", "TaaCopy1"];
 const TAA_COLOR: &str = "taaColor";
 /// The kept targets that hold the resolved color of the last frame of each parity.
 const TAA_HISTORIES: [&str; 2] = ["taaHistory0", "taaHistory1"];
+/// The temporal upscale's first step into the target of each parity, what it keeps there, and the
+/// step that rebuilds the canvas.
+const UPSCALE_CONVERT_PASSES: [&str; 2] = ["UpscaleConvert0", "UpscaleConvert1"];
+const UPSCALE_CONVERTED: [&str; 2] = ["upscaleConverted0", "upscaleConverted1"];
+const UPSCALE_PASS: &str = "Upscale";
 /// The cloud step of the camera's view, then of each mirror, into each of its two histories, and
 /// the kept targets that hold the clouds averaged up to the last frame that wrote each.
 const CLOUD_PASSES: [[&str; 2]; HISTORIES] = [
@@ -2793,7 +2798,7 @@ impl FrameGraph {
     /// The resource that holds the scene's lit color: the subsurface blur's copy while its passes
     /// are declared, or else the scene color. The volumetric fog's apply step reads it.
     fn lit_output(&self) -> &'static str {
-        if self.taa_declared {
+        if self.taa_declared && !self.upscales() {
             TAA_COLOR
         } else if self.subsurface_declared {
             SUBSURFACE_TARGETS[subsurface::STEPS - 1]
@@ -2825,9 +2830,13 @@ impl FrameGraph {
     /// the next frames. The passes are declared again only when it starts or stops drawing. The
     /// 8-bit path draws none.
     pub(crate) fn set_taa(&mut self, taa: Option<TaaFrame>) {
-        let was = self.taa_draws();
-        self.taa = taa.filter(|_| self.scene_color.is_hdr());
-        if self.taa_draws() != was {
+        let was = (self.taa_draws(), self.upscales());
+        // The upscale's steps read the scene's one sample for each pixel, on WebGPU.
+        let one_sample = self.gpu_culling && self.samples == 1;
+        self.taa = taa
+            .filter(|_| self.scene_color.is_hdr())
+            .filter(|frame| one_sample || !frame.upscales());
+        if (self.taa_draws(), self.upscales()) != was {
             self.declared = false;
         }
     }
@@ -2920,6 +2929,11 @@ impl FrameGraph {
     /// where the device draws the motion target at the scene's samples.
     pub(crate) fn taa_draws(&self) -> bool {
         self.taa.is_some() && self.taa_built && self.motion_supported()
+    }
+
+    /// True while the temporal upscale takes the resolve's place.
+    fn upscales(&self) -> bool {
+        self.taa.is_some_and(|frame| frame.upscales())
     }
 
     /// Temporal anti-aliasing's steps, made for the scene depth's samples when first asked for.
@@ -4374,7 +4388,11 @@ impl FrameGraph {
         };
         self.taa_declared = self.taa_draws() && self.motion_supported();
         if self.taa_declared {
-            self.declare_taa();
+            if self.upscales() {
+                self.declare_upscale_inputs();
+            } else {
+                self.declare_taa();
+            }
         }
         if self.fog_declared > 0 {
             self.declare_fog(self.fog_declared);
@@ -4422,13 +4440,18 @@ impl FrameGraph {
             [None, None]
         };
         // At the whole canvas's scale the final pass reads the scene's color, and below it the
-        // first step's target.
+        // first step's target, or the canvas that the temporal upscale rebuilt from that target.
+        let upscaled = two_step && self.taa_declared && self.upscales();
+        if upscaled {
+            self.declare_upscale();
+        }
+        let display = if upscaled { TAA_COLOR } else { OUTPUT_COLOR };
         let mut final_pass = Pass::new("Final", PassKind::Fullscreen)
             .size(Size::Canvas)
             .reads(self.color_output())
             .writes(CANVAS);
         if two_step {
-            final_pass = final_pass.reads(OUTPUT_COLOR);
+            final_pass = final_pass.reads(display);
         }
         if self.folded.is_some_and(|first| self.folded_depth(first)) {
             final_pass = final_pass.reads(SCENE_DEPTH);
@@ -4440,7 +4463,7 @@ impl FrameGraph {
         if self.bloom_pass.is_some() {
             let mut final_bloom = self.declare_bloom();
             if two_step {
-                final_bloom = final_bloom.reads(OUTPUT_COLOR);
+                final_bloom = final_bloom.reads(display);
             }
             let final_bloom_outline = with_outline(final_bloom.clone()).named("FinalBloomOutline");
             finals[1] = [
@@ -4967,6 +4990,54 @@ impl FrameGraph {
         self.add(resolve, Role::Taa(taa::RESOLVE_STEP as u8));
         for (index, name) in TAA_HISTORIES.into_iter().enumerate() {
             let copy = Pass::new(TAA_COPY_PASSES[index], PassKind::Fullscreen)
+                .reads(TAA_COLOR)
+                .writes(name);
+            self.add(copy, Role::Taa(taa::COPY_STEPS[index] as u8));
+        }
+    }
+
+    /// Declares the temporal upscale's first step: it reads the lit color, the copy of the opaque
+    /// color, the scene's depth and the motion target, and keeps what it finds for this frame and
+    /// the next in the target of the frame's parity, at the render size.
+    fn declare_upscale_inputs(&mut self) {
+        let input = if self.subsurface_declared {
+            SUBSURFACE_TARGETS[subsurface::STEPS - 1]
+        } else {
+            SCENE_COLOR
+        };
+        let target = Target::color(taa::FORMAT);
+        for (index, name) in UPSCALE_CONVERTED.into_iter().enumerate() {
+            self.graph.keep(name, target, Size::Scaled(0));
+            self.graph.keep(TAA_HISTORIES[index], target, Size::Canvas);
+        }
+        for (index, name) in UPSCALE_CONVERTED.into_iter().enumerate() {
+            let convert = Pass::new(UPSCALE_CONVERT_PASSES[index], PassKind::Fullscreen)
+                .size(Size::Scaled(0))
+                .reads(input)
+                .reads(SCENE_DEPTH)
+                .reads(MOTION_TARGET)
+                .reads(TAA_OPAQUE)
+                .writes(name);
+            self.add(convert, Role::Taa(taa::CONVERT_STEPS[index] as u8));
+        }
+    }
+
+    /// Declares the temporal upscale: it reads the smaller picture's display color, what the first
+    /// step kept of this frame and the last, and both histories, and creates the whole canvas's
+    /// picture, which a copy step for each history then keeps.
+    fn declare_upscale(&mut self) {
+        let upscale = Pass::new(UPSCALE_PASS, PassKind::Fullscreen)
+            .size(Size::Canvas)
+            .reads(OUTPUT_COLOR)
+            .reads(UPSCALE_CONVERTED[0])
+            .reads(UPSCALE_CONVERTED[1])
+            .reads_so_far(TAA_HISTORIES[0])
+            .reads_so_far(TAA_HISTORIES[1])
+            .creates(TAA_COLOR, Target::color(taa::FORMAT));
+        self.add(upscale, Role::Taa(taa::RESOLVE_STEP as u8));
+        for (index, name) in TAA_HISTORIES.into_iter().enumerate() {
+            let copy = Pass::new(TAA_COPY_PASSES[index], PassKind::Fullscreen)
+                .size(Size::Canvas)
                 .reads(TAA_COLOR)
                 .writes(name);
             self.add(copy, Role::Taa(taa::COPY_STEPS[index] as u8));
@@ -5932,9 +6003,10 @@ impl FrameGraph {
                 .get_or_insert_with(|| LocalExposurePass::new(ids, rows_from_bottom))
                 .request_pipelines(pipelines, pipelines_built)
         };
+        let upscales = self.upscales();
         let taa_built = self.taa.is_some() && {
             let steps = self.taa_steps();
-            steps.request_pipelines(pipelines);
+            steps.request_pipelines(pipelines, upscales);
             pipelines.all_built(steps.pipeline_ids(), pipelines_built)
         };
         self.note_built(BuiltGroup::Taa, taa_built, FrameGraph::declare_again);
@@ -6346,10 +6418,14 @@ impl FrameGraph {
         };
         self.output_pass
             .prepare(list, arena, &first, made, two_step)?;
+        // The temporal upscale hands the second step the whole canvas's picture, which it then only
+        // sharpens and grades.
+        let upscaled = self.taa_declared && self.upscales();
         let second = FinalInputs {
             color: self
-                .sampled_id(OUTPUT_COLOR)
+                .sampled_id(if upscaled { TAA_COLOR } else { OUTPUT_COLOR })
                 .expect("the two-step pass reads the first step's target"),
+            render_size: if upscaled { self.canvas } else { render_size },
             bloom: None,
             grading: Grading {
                 vignette: grading.vignette.filter(|_| !hdr),
@@ -6705,7 +6781,9 @@ impl FrameGraph {
         if self.compute_views == 0 {
             return Ok(());
         }
-        let frame = (self.canvas, self.scale);
+        let upscale = self.taa.and_then(|frame| frame.taa.upscale);
+        let counted = taa::counted_scale(upscale, self.scale);
+        let frame = (self.canvas, self.scale, counted);
         let (clock, inverse, made) = (
             self.effect_clock,
             self.inverse_projection,
@@ -6893,6 +6971,10 @@ impl FrameGraph {
         let Some(frame) = self.taa.filter(|_| self.taa_declared) else {
             return Ok(());
         };
+        let upscales = self.upscales();
+        if upscales && !self.two_step_declared {
+            return Ok(());
+        }
         let mut found = self.taa_textures;
         let sources = found.get_or(self.plan_stamp(), || {
             let id = |name: &str| {
@@ -6914,6 +6996,8 @@ impl FrameGraph {
                     .sampled_so_far_id(SCENE_COLOR)
                     .expect("the opaque copy reads the scene color before the blended surfaces"),
                 opaque: id(TAA_OPAQUE),
+                output: if upscales { id(OUTPUT_COLOR) } else { 0 },
+                converted: UPSCALE_CONVERTED.map(|name| if upscales { id(name) } else { 0 }),
             }
         });
         self.taa_textures = found;
@@ -8009,7 +8093,9 @@ impl FrameGraph {
                 .as_ref()
                 .is_some_and(|fog| fog.parity() == usize::from(parity)),
             // A frame draws only the copy into the history of its own parity.
-            (Role::Taa(step @ 2..), _) => self.taa.is_some_and(|f| f.parity + 2 == step),
+            (Role::Taa(step), _) => self
+                .taa
+                .is_some_and(|frame| frame.draws(usize::from(step), self.two_step_runs())),
             // A frame marches into the history that its draw reads, and a settled one marches none.
             (Role::Clouds(step), _) => self.cloud_frames()[usize::from(step / 2)]
                 .is_some_and(|clouds| clouds.marches && clouds.parity == step % 2),
@@ -11699,6 +11785,7 @@ mod tests {
             exposure_ratio: 1.0,
             reset: true,
             parity: 1,
+            offset: [0.0; 2],
         }));
         let list_pipelines = |frames: &mut FrameGraph, pipelines: &mut PipelineCache| {
             frames.request_pipelines(pipelines, 1, 1);
@@ -11766,6 +11853,87 @@ mod tests {
     }
 
     #[test]
+    fn the_temporal_upscale_draws_between_the_two_steps_of_the_final_pass() {
+        let canvas = (1280, 720);
+        let scale = RenderScale::from_thousandths(613);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::None, true, true);
+        frames.set_scaling(true, scale);
+        frames.sync(&[View::default()]);
+        let mut list = DrawList::with_capacity(8192);
+        let mut pipelines = PipelineCache::default();
+        let mut identity = [0.0; 16];
+        for k in 0..4 {
+            identity[k * 5] = 1.0;
+        }
+        frames.set_taa(Some(TaaFrame {
+            taa: taa::Taa {
+                upscale: Some(taa::Upscale::default()),
+                ..taa::Taa::default()
+            },
+            size: (785, 441),
+            projection: identity,
+            reproject: identity,
+            exposure_ratio: 1.0,
+            reset: false,
+            parity: 1,
+            offset: [0.25, -0.125],
+        }));
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        pipelines.create_new(&mut list, 2).unwrap();
+        frames.request_pipelines(&mut pipelines, 2, 2);
+        assert!(frames.taa_draws());
+        frames.sync(&[View::default()]);
+        frames.prepare(&mut list, canvas, scale).unwrap();
+        // The scene's color goes on to the effects and the first step without a resolve.
+        assert_eq!(frames.scene_output(), SCENE_COLOR);
+        let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
+        let place = |name: &str| names.iter().position(|n| n == name).unwrap();
+        for pass in UPSCALE_CONVERT_PASSES {
+            assert!(place(pass) < place(UPSCALE_PASS), "{names:?}");
+        }
+        assert!(place("Output") < place(UPSCALE_PASS), "{names:?}");
+        for copy in TAA_COPY_PASSES {
+            assert!(place(UPSCALE_PASS) < place(copy), "{names:?}");
+        }
+        assert!(place(UPSCALE_PASS) < place("Final"), "{names:?}");
+        assert!(!names.iter().any(|name| name == TAA_RESOLVE_PASS));
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        list.clear();
+        frames
+            .upload(&mut list, &mut arena, Output::default(), Grading::default())
+            .unwrap();
+        // The upscale's group reads the smaller picture and both converted targets, and its first
+        // step's the scene.
+        let id = |name: &str| frames.sampled_id(name).unwrap();
+        let groups = operands(&list, Op::CreateBindGroup);
+        let reads = |id: u32| {
+            groups
+                .iter()
+                .filter(|group| group[1] == bind_layout::TAA)
+                .filter(|group| {
+                    group[3..]
+                        .chunks(5)
+                        .any(|entry| entry[1] == resource_kind::TEXTURE && entry[2] == id)
+                })
+                .count()
+        };
+        for name in [OUTPUT_COLOR, SCENE_DEPTH, MOTION_TARGET, TAA_OPAQUE] {
+            assert_eq!(reads(id(name)), 1, "{name}");
+        }
+        for name in UPSCALE_CONVERTED {
+            assert_eq!(reads(id(name)), 1, "{name}");
+        }
+        assert!(frames.draws(Role::Taa(1)) && frames.draws(Role::Taa(5)));
+        assert!(!frames.draws(Role::Taa(2)) && !frames.draws(Role::Taa(4)));
+        // Several samples for each pixel leave the upscale out.
+        let mut msaa = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, true);
+        let frame = frames.taa.unwrap();
+        msaa.set_taa(Some(frame));
+        assert!(msaa.taa.is_none());
+    }
+
+    #[test]
     fn temporal_anti_aliasing_resolves_before_the_effects_and_keeps_its_history() {
         let canvas = (1280, 720);
         for gpu_culling in [true, false] {
@@ -11793,6 +11961,7 @@ mod tests {
                 exposure_ratio: 1.0,
                 reset: true,
                 parity: 1,
+                offset: [0.0; 2],
             }));
             frames.request_pipelines(&mut pipelines, 1, 1);
             assert!(!frames.taa_draws(), "it waits for its pipelines");

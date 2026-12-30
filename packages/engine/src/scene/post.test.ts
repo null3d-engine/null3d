@@ -164,7 +164,9 @@ function post(
 				phone: boolean,
 				reactive: number,
 				exposure: boolean,
+				upscale: number,
 			) {
+				expect(upscale).toBe(0);
 				taas.push([feedback, jitter, phone, reactive, exposure]);
 				return 0;
 			},

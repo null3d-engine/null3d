@@ -236,6 +236,15 @@ export function flightRuns(seconds: number, fps: number, pictures: number): Run[
 	}));
 }
 
+/** The steps of a flight of `seconds` whose last `pictures` frames each stop for a picture. */
+export function burstRuns(seconds: number, fps: number, pictures: number): Run[] {
+	const frames = Math.round(seconds * fps);
+	if (pictures >= frames)
+		throw new Error(`a flight of ${frames} frames holds no row of ${pictures}`);
+	const one = { frames: 1, step: 1 / fps };
+	return [{ ...one, frames: frames - pictures }, ...Array.from({ length: pictures }, () => one)];
+}
+
 /** A frame of a flight, as a measurement of the engine lists it. */
 export interface FlownFrame {
 	intervalMs: number;

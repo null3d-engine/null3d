@@ -101,6 +101,7 @@ import {
 	type TextureWaitReason,
 } from '../shared/texture-progress';
 import { type GpuPath, pathOfTier } from '../shared/tier';
+import { UPSCALE_PLAIN } from '../shared/upscale-word';
 import {
 	checkEngineVersion,
 	checkWorkerVersions,
@@ -2976,7 +2977,12 @@ async function startEngine(
 	const pageSettings = {
 		maxPixelRatio: options.maxPixelRatio,
 		minPixelRatio: switches.minPixelRatio ?? options.minPixelRatio,
-		antialias: switches.antialias ?? options.antialias,
+		// The temporal upscale smooths the edges itself, from one sample for each pixel.
+		antialias: !switches.upscale
+			? (switches.antialias ?? options.antialias)
+			: switches.upscale & UPSCALE_PLAIN
+				? 'fxaa'
+				: 'none',
 		shadowCascades: options.shadowCascades,
 		shadowMapSize: options.shadowMapSize,
 		shadowTiles: options.shadowTiles,
@@ -3645,9 +3651,11 @@ async function startEngine(
 		options.still === false ||
 		options.hold !== undefined ||
 		switches.hold !== undefined ||
-		switches.replay !== undefined
+		switches.replay !== undefined ||
+		switches.upscale
 	)
 		Atomics.store(slots, Slot.StillOff, 1);
+	if (switches.upscale) Atomics.store(slots, Slot.Upscale, switches.upscale);
 	if (DEV && switches.cloudReference) Atomics.store(slots, Slot.CloudReference, 1);
 	const statsSwitch = new StatsSwitch(() => ({
 		canvas: options.canvas,

@@ -47,6 +47,7 @@ import {
 import type { TargetFps } from '../quality/target';
 import { DEV } from '../shared/dev';
 import { LEFT_OUT_PARTS, type LeftOutPart } from '../shared/left-out';
+import { UPSCALE_FINER, UPSCALE_PLAIN, UPSCALE_SMALL } from '../shared/upscale-word';
 
 export type GpuSwitch = 'auto' | 'webgpu' | 'compat' | 'webgl2';
 /**
@@ -481,6 +482,14 @@ export interface Switches {
 	 * engine's own choice: on for every device, so the first drawn frame holds every map.
 	 */
 	loadFrames: boolean | undefined;
+	/**
+	 * The temporal upscale of ?upscale=, a trial on WebGPU, as the `Upscale` slot holds it, or 0
+	 * without it. The value is the canvas's size over the drawn picture's, each way, from 1 to 3.
+	 * ?upscale-maps=finer reads the materials' maps one level finer, and ?upscale-levels=small picks
+	 * the levels of detail for the smaller picture. ?upscale-by=fxaa draws the same smaller picture
+	 * with FXAA and the engine's own upscale, which keeps no history, to compare with.
+	 */
+	upscale: number;
 }
 
 /** The longest wait that ?replay-delay= gives, in ms: longer would stall the frames for good. */
@@ -562,6 +571,19 @@ function pixelsOf(value: string | null): number | undefined {
 /** `value` when it lies from `min` to `max`, else undefined. */
 function within(value: number | undefined, min: number, max: number): number | undefined {
 	return value !== undefined && value >= min && value <= max ? value : undefined;
+}
+
+/** The `Upscale` slot's value for a canvas `ratio` times as wide as the drawn picture. */
+function upscaleWord(
+	ratio: number | undefined,
+	finer: boolean,
+	small: boolean,
+	plain: boolean,
+): number {
+	if (ratio === undefined) return 0;
+	const settings =
+		(finer ? UPSCALE_FINER : 0) + (small ? UPSCALE_SMALL : 0) + (plain ? UPSCALE_PLAIN : 0);
+	return Math.round(ratio * 1000) + settings;
 }
 
 /** The values of a page address's query, as the switch reader asks for them by name. */
@@ -753,5 +775,11 @@ function readSwitches(params: SwitchValues): Switches {
 		digest: oneOf(params.get('digest'), ['on', 'fault'] as const),
 		bounceCounts: DEV && params.get('bounce-counts') === 'on',
 		loadFrames: onOff(params.get('load-frames')),
+		upscale: upscaleWord(
+			within(positive(params.get('upscale')), 1, 3),
+			params.get('upscale-maps') === 'finer',
+			params.get('upscale-levels') === 'small',
+			params.get('upscale-by') === 'fxaa',
+		),
 	};
 }

@@ -1183,6 +1183,7 @@ export class Post implements ViewHolder {
 				settings.phone,
 				REACTIVE_CODES[settings.reactive],
 				settings.exposure,
+				0,
 			),
 			'post.set',
 			undefined,

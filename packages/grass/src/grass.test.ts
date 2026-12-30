@@ -929,6 +929,19 @@ describe('the memory of grass that goes', () => {
 	});
 });
 
+describe('the size of a tuft in the picture', () => {
+	test('counts the rows that the levels of detail count, not those of a smaller drawn picture', () => {
+		const source = readFileSync(new URL('./grass.wgsl', import.meta.url), 'utf8');
+		// The target's last number is one over the rows that the levels of detail pick by.
+		expect(source).toContain('0.5 / engine_frame.camera_target.w');
+		expect(source).not.toMatch(/camera_target\.[xy]/);
+		// The compute pass that lists the tufts takes the same rows.
+		const blades = readFileSync(new URL('./grass-blades.wgsl', import.meta.url), 'utf8');
+		expect(blades).toContain('block.clock.w * 0.5 / lens.x');
+		expect(blades).not.toContain('block.size');
+	});
+});
+
 describe('the wind blocks of the grass shader', () => {
 	test("hold the wind add-on's own copy of the field, and one tuft share in both shaders", () => {
 		// A shader cannot import another package's shader, so the grass copies the field's steady

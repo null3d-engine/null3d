@@ -418,7 +418,8 @@ impl ComputePasses {
     /// `place` when no earlier command of the frame did, uploads its block
     /// when it changed, and binds it to its target in `target` when the group is new or the frame
     /// made the plan's textures again (`textures_made`). `drawn` is the pass's target size in
-    /// texels, `canvas` the canvas's size and `scale` the render scale, `clock` the sketch time and
+    /// texels, `canvas` the canvas's size, `scale` the render scale and `counted` the one whose rows
+    /// the levels of detail count ([`crate::taa::counted_scale`]), `clock` the sketch time and
     /// the seconds since the frame before, and `inverse_projection` the inverse of the camera's
     /// projection.
     #[allow(clippy::too_many_arguments)]
@@ -428,7 +429,7 @@ impl ComputePasses {
         arena: &mut UploadArena,
         (place, pass, target): (usize, &Compute, u32),
         drawn: (u32, u32),
-        (canvas, scale): ((u32, u32), RenderScale),
+        (canvas, scale, counted): ((u32, u32), RenderScale, RenderScale),
         clock: [f32; 2],
         inverse_projection: Option<Mat4>,
         textures_made: bool,
@@ -455,7 +456,12 @@ impl ComputePasses {
                 canvas.0.max(1) as f32,
                 canvas.1.max(1) as f32,
             ],
-            clock: [clock[0], clock[1], 0.0, 0.0],
+            clock: [
+                clock[0],
+                clock[1],
+                0.0,
+                Size::Full.viewport(canvas, counted).1 as f32,
+            ],
             inverse_projection: inverse_projection.unwrap_or(IDENTITY),
             values: pass.values,
             drawn: [width, height, height, 1.0],
@@ -821,6 +827,56 @@ mod tests {
             pipeline_format(format::R32_FLOAT, false, false, true),
             format::R32_FLOAT | PIPELINE_HISTORY_BIT
         );
+    }
+
+    /// The grass lists its tufts by the rows that the levels of detail count, which are the canvas's
+    /// while the temporal upscale draws fewer.
+    #[test]
+    fn a_pass_reads_the_rows_that_the_levels_of_detail_count() {
+        let pass = Compute {
+            template: 1,
+            workgroup: [8, 8, 1],
+            dispatch: None,
+            format: format::RGBA16_FLOAT,
+            after_scene: false,
+            values: [0.0; crate::effects::EFFECT_FLOATS],
+            maps: crate::effects::EffectMaps::NONE,
+            buffers: None,
+            history: false,
+            layers: 1,
+            steps: 1,
+            reset: 0,
+        };
+        let mut passes = ComputePasses::new(ComputePassIds {
+            buffer: 1,
+            first_group: 10,
+            first_history_group: 20,
+            first_pipeline: 30,
+            first_view: 40,
+            first_state: 60,
+        });
+        let mut list = DrawList::with_capacity(1024);
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        let half = RenderScale::from_thousandths(500);
+        for (counted, rows) in [(half, 200.0), (RenderScale::FULL, 400.0)] {
+            let frame = ((800, 400), half, counted);
+            passes
+                .prepare(
+                    &mut list,
+                    &mut arena,
+                    (1, &pass, 5),
+                    (16, 16),
+                    frame,
+                    [2.0, 0.5],
+                    None,
+                    true,
+                )
+                .unwrap();
+            let block = passes.uploaded[1].unwrap();
+            assert_eq!(block.size, [400.0, 200.0, 800.0, 400.0]);
+            assert_eq!(block.clock, [2.0, 0.5, 0.0, rows]);
+        }
     }
 
     #[test]

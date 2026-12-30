@@ -1615,7 +1615,7 @@ impl ShadingCamera {
             view_proj: multiply(&frame.uniform.projection, &frame.uniform.view),
             view: frame.uniform.view,
             projection: frame.uniform.projection,
-            target: frame.uniform.target_size,
+            target: frame.uniform.camera_target,
             eye: frame.uniform.camera_position,
             range: frame.uniform.camera_range,
             camera: frame.camera,
