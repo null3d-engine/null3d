@@ -224,7 +224,8 @@ const COVER_SHOWS: f32 = 16.0;
 
 /// The farthest in pixels that the nearest face of a layer may run ahead of the history until the
 /// last frame of a round. The history follows one height of the clouds, and a face close to the camera
-/// moves many times faster.
+/// moves many times faster. The pixels are those of the picture that the march draws: clouds drawn at
+/// half the size would run twice as far on the screen, so such a march needs half of this.
 const FACE_PIXELS: f32 = 5.0;
 
 /// The noise field's texels in one unit of the flat layer's pattern at a cloud scale of 1, and
@@ -617,7 +618,8 @@ impl CloudView {
 /// The frames that march every pixel once while the clouds cross `pixels` in a frame, their nearest
 /// face moves faster by the share `lead`, and their light changes by `relit`: the most, halved until a
 /// round stays within its bounds. The clouds alone take no fewer turns than the fewest, however long a
-/// frame lasts, so their step counts for the face up to what such a round allows.
+/// frame lasts, so their step counts for the face up to what such a round allows. Where the clouds cross
+/// more than that in a frame, the face runs farther ahead than its bound.
 fn turns_of_a_round(pixels: f32, lead: f32, relit: f32) -> u32 {
     let mut turns = TURNS;
     while turns > FEWEST_TURNS && turns as f32 * pixels > ROUND_PIXELS {
@@ -2607,6 +2609,30 @@ mod tests {
             });
             assert_eq!(kept, [0.0], "{name}");
         }
+    }
+
+    #[test]
+    fn a_round_ends_before_the_nearest_face_runs_five_pixels_ahead() {
+        // The face runs ahead by the lead's share of the pixels that the clouds cross. A round of n turns
+        // shows a block n - 1 frames after its march.
+        for (turns, longer) in [(16, 15.0), (8, 7.0), (4, 3.0), (2, 1.0)] {
+            let lead = |ahead: f32| ahead / longer / 0.5;
+            assert_eq!(
+                turns_of_a_round(0.5, lead(4.8), 0.0),
+                turns,
+                "{turns} turns"
+            );
+            assert_eq!(
+                turns_of_a_round(0.5, lead(5.2), 0.0),
+                turns / 2,
+                "past {turns} turns"
+            );
+        }
+        // Clouds that cross more than four pixels in a frame count as four, so there the face can
+        // run farther: the turns stay the fewest where the clouds alone ask for them.
+        assert_eq!(turns_of_a_round(4.0, 0.4, 0.0), 4);
+        assert_eq!(turns_of_a_round(10.5, 0.4, 0.0), 4);
+        assert_eq!(turns_of_a_round(10.5, 0.45, 0.0), 2);
     }
 
     #[test]

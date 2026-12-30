@@ -5617,6 +5617,14 @@ impl FrameGraph {
         if self.frame_draws {
             self.compute.note_drawn();
         }
+        // The graph frees a pass's target, and a pass that has gone leaves its two states here. A
+        // pass that is only switched off keeps them.
+        for place in 1..MAX_VIEWS {
+            let pass = (self.declared_views.get(place)).and_then(View::compute_pass);
+            if pass.is_none_or(|pass| !pass.history) {
+                self.compute.free_states(list, place)?;
+            }
+        }
         for place in 1..self.declared_views.len() {
             if self.compute_views & (1 << place) == 0 {
                 self.compute.forget_run(place);
@@ -15014,6 +15022,45 @@ mod tests {
             1,
             "a canvas resize moves a stopped fixed-size pass's readers to its older state"
         );
+    }
+
+    #[test]
+    fn a_history_pass_that_goes_takes_its_states_with_it() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let [first, second] = [2, 3].map(|state| IDS.compute.first_state + state);
+        let views = [2, 3].map(|state| IDS.compute.first_view + state);
+        let shown = history_compute(true, 1, 1);
+        // What a frame of the views destroys of the states, and whether it makes them.
+        let mut frame = |pass: View| {
+            frames.sync(&[View::default(), pass]);
+            let lists = probe_frame(&mut frames, (64, 48));
+            let lists = [lists.0, lists.1, lists.2];
+            let of = |op: Op| lists.iter().flat_map(move |list| operands(list, op));
+            let destroyed: Vec<u32> = of(Op::DestroyTexture)
+                .map(|texture| texture[0])
+                .filter(|id| [first, second].contains(id) || views.contains(id))
+                .collect();
+            let made = of(Op::CreateTexture).filter(|texture| texture[0] == first);
+            (destroyed, made.count())
+        };
+        assert_eq!(frame(shown), (vec![], 1));
+        assert_eq!(frame(shown), (vec![], 0));
+        // A pass that is switched off keeps them, as it may go on.
+        assert_eq!(frame(history_compute(false, 1, 1)), (vec![], 0));
+        assert_eq!(frame(shown), (vec![], 0));
+        let states = vec![views[0], first, views[1], second];
+        assert_eq!(frame(View::removed()), (states.clone(), 0));
+        assert_eq!(frame(View::removed()), (vec![], 0), "once");
+        // The same pass finds its old states no more.
+        assert_eq!(frame(shown), (vec![], 1));
+        // Nor do the states stay when the page cleared them before the pass went.
+        let mut cleared = history_compute(false, 1, 1);
+        cleared.compute_pass_mut().unwrap().reset = 1;
+        assert_eq!(frame(cleared), (vec![], 0));
+        assert_eq!(frame(View::removed()), (states.clone(), 0));
+        assert_eq!(frame(shown), (vec![], 1));
+        // A pass without history that takes the place needs none either.
+        assert_eq!(frame(compute(true)), (states, 0));
     }
 
     #[test]

@@ -980,6 +980,20 @@ fn aerial(tone: vec3f, color: vec3f, distance: f32) -> vec3f {
 }
 // } light
 
+/// The share of the rays' reach at which the marched cloud has melted into the dome, as its lost_at.
+const MELTED: f32 = 0.9;
+
+/// The mean color of the far sea before the air's haze, where the marched cloud has melted into the
+/// dome. The higher the main light stands, the more of it the billows send back, and a view away from
+/// the light sees a little more of it. \`down\` is how far under the horizon that place lies, as a
+/// slope: a low camera looks along the bright tops, and a high one also into the hollows. A test
+/// marches that sea and holds these numbers to it.
+fn far_sea(tone: vec3f, dir: vec3f, down: f32) -> vec3f {
+    let height = max(material.toward.y, 0.0);
+    let lit = 0.0065 + 0.613 * height - 0.01 * dot(dir.xz, material.toward.xz);
+    return tone * (1.21 - 7.8 * down + 0.115 * height) + material.warm * lit * (1.07 - 2.0 * down);
+}
+
 /// The twilight's linear colors: overhead, and over the place of the low sun.
 const AFTERGLOW_HIGH: vec3f = vec3f(0.0057, 0.0087, 0.0217);
 const AFTERGLOW_SUN: vec3f = vec3f(0.12, 0.045, 0.012);
@@ -994,15 +1008,20 @@ fn unlit(input: SurfaceInput) -> vec4f {
     // behind it changes at once there, and a low sun would draw that change as a line.
     let thick = mix(1.0, 0.92, smoothstep(0.0, 0.08, dir.y)) * (1.0 - smoothstep(0.0, 0.22, dir.y));
     let haze = mix(thick, exp(-max(dir.y - 0.03, 0.0) / 0.05), material.clear);
-    // The far sea, where the cloud's rays end: its tops at their brightest, faded by the air.
+    // Under the horizon lies the far sea, which the marched cloud melts into before its rays end. So
+    // the dome shows there what that sea shows on average, faded by the air, and no line stands at its
+    // edge. Over the horizon the overcast takes its place: billows' tops, farther and farther off.
     let air = tone_at(dir);
-    let color = cloud_color(air, 0.8, 0.25 * max(material.toward.y, 0.0));
-    let distance = material.reach * (1.0 + 2.0 * smoothstep(0.0, 0.08, dir.y));
+    let down = max(camera.position.y - material.top, 0.0) / (material.reach * MELTED);
+    let rise = smoothstep(0.0, 0.08, dir.y);
+    let color = mix(far_sea(air, dir, down), cloud_color(air, 0.8, 0.25 * max(material.toward.y, 0.0)), rise);
+    let distance = material.reach * mix(MELTED, 3.0, rise);
     // Above the horizon the overcast is a step darker than the far cloud's lit tops, so the towers
     // stand out against it, and darker again overhead.
     let overhead = mix(1.0, 0.94, smoothstep(0.0, 0.1, dir.y)) - 0.1 * smoothstep(0.1, 1.0, dir.y);
     // An open sky's haze is the air itself, pale and blue, where the overcast's is the cloud's lilac.
-    let open = material.clear * smoothstep(-0.035, -0.005, dir.y);
+    // It starts where the sea has melted away, which lies nearer to the horizon the lower the camera is.
+    let open = material.clear * smoothstep(0.0, 0.03, dir.y + down);
     let blue = mix(vec3f(0.28, 0.72, 1.9), vec3f(0.06, 0.42, 2.0), smoothstep(0.35, 0.8, dir.y));
     let pale = material.bright * mix(vec3f(1.7, 2.3, 3.0), blue, pow(smoothstep(-0.03, 0.34, dir.y), 0.6));
     let day = mix(aerial(air, color, distance) * overhead, pale, open);

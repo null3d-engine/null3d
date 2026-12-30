@@ -74,6 +74,153 @@ describe('the pixels that march in a frame', () => {
 	});
 });
 
+/** The pass's shader over a picture, with a stand-in for what a pixel does when it marches or stays. */
+function picture(width: number, height: number, turns: number, layers = [0, 0, 1, 2]) {
+	const block = {
+		drawn: [width, height, 0, 0],
+		way: [0, 0, 0, 0],
+		march: [48, 512, turns, 0],
+		layers,
+	};
+	const written: { x: number; y: number; group: number; marched: boolean }[] = [];
+	let group = 0;
+	const note =
+		(marched: boolean) =>
+		([x = 0, y = 0]: number[]) => {
+			written.push({ x, y, group, marched });
+			return undefined;
+		};
+	const run = runWgsl(
+		shader(pass, 'seaWgsl'),
+		{ block },
+		{
+			sea_values: () => ({}),
+			pixel_hash: ([x = 0, y = 0]: number[]) => Math.imul(x * 73 + y * 151 + 7, 2654435761) >>> 9,
+			march_pixel: note(true),
+			keep_pixel: note(false),
+		},
+	);
+	const [across, down] = [Math.ceil(width / 8), Math.ceil(height / 8)];
+	return (frame: number) => {
+		block.way[3] = frame % 16;
+		written.length = 0;
+		for (group = 0; group < across * down; group++) {
+			const at = [group % across, Math.floor(group / across), 0] as const;
+			for (let k = 0; k < 64; k++) {
+				const local = [k % 8, k >> 3, 0] as const;
+				run('main', [...at], [...local], [at[0] * 8 + local[0], at[1] * 8 + local[1], 0]);
+			}
+		}
+		return written;
+	};
+}
+
+describe('a run of the pass', () => {
+	// Two whole tiles of 32 pixels, and tiles that the right and the lower edge cut.
+	const [WIDTH, HEIGHT] = [70, 38];
+
+	test.each([1, 4, 16])(
+		'writes every pixel once in a frame, with %d frames in a round',
+		(turns) => {
+			const draw = picture(WIDTH, HEIGHT, turns);
+			const marches = new Uint8Array(WIDTH * HEIGHT);
+			for (let frame = 3; frame < 3 + turns; frame++) {
+				const writes = new Uint8Array(WIDTH * HEIGHT);
+				const inGroup = new Map<number, number>();
+				for (const { x, y, group, marched } of draw(frame)) {
+					if (x >= WIDTH || y >= HEIGHT) throw new Error(`${x}, ${y} lies outside the picture`);
+					writes[y * WIDTH + x] = (writes[y * WIDTH + x] as number) + 1;
+					if (!marched) continue;
+					marches[y * WIDTH + x] = (marches[y * WIDTH + x] as number) + 1;
+					// The groups of the whole tiles march with all their threads or with none.
+					if (x < 64 && y < 32) inGroup.set(group, (inGroup.get(group) ?? 0) + 1);
+				}
+				expect(writes.every((times) => times === 1)).toBe(true);
+				expect(inGroup.size).toBe(32 / turns);
+				for (const threads of inGroup.values()) expect(threads).toBe(64);
+			}
+			expect(marches.every((times) => times === 1)).toBe(true);
+		},
+	);
+
+	test('writes nothing before both maps are on the GPU', () => {
+		expect(picture(32, 32, 1, [0, 0, 1, -1])(0)).toHaveLength(0);
+		expect(picture(32, 32, 1, [0, 0, -1, 2])(0)).toHaveLength(0);
+		expect(picture(32, 32, 1, [0, 0, 0, 0])(0)).toHaveLength(32 * 32);
+	});
+
+	test('reads each map from its own layer', () => {
+		const run = runWgsl(
+			shader(pass, 'seaWgsl'),
+			{
+				billows: 'billows',
+				walls: 'walls',
+				billows_sampler: 'billows',
+				walls_sampler: 'walls',
+				block: { layers: [0, 0, 3, 5] },
+			},
+			{ textureSampleLevel: (...read: Value[]) => read },
+		);
+		expect(run('billow', [0.2, 0.3], 1.5)).toEqual(['billows', 'billows', [0.2, 0.3], 5, 1.5]);
+		expect(run('rim', 0.7)).toEqual(['walls', 'walls', [0.7, 0.5], 3, 0]);
+	});
+});
+
+describe('the filter that reads the last picture', () => {
+	const [WIDTH, HEIGHT] = [24, 20];
+	/** The filter over a picture of one number a pixel, and the same picture's pixels. */
+	const over = (value: (x: number, y: number) => number) => {
+		const at = (x: number, y: number) =>
+			value(Math.min(WIDTH - 1, Math.max(0, x)), Math.min(HEIGHT - 1, Math.max(0, y)));
+		const run = runWgsl(
+			shader(pass, 'seaWgsl'),
+			{ history: 'history', billows_sampler: 'sampler', block: { drawn: [WIDTH, HEIGHT, 0, 0] } },
+			{
+				textureSampleLevel: (_map: string, _sampler: string, [u = 0, v = 0]: number[]) => {
+					const [x, y] = [u * WIDTH - 0.5, v * HEIGHT - 0.5];
+					const [i, j] = [Math.floor(x), Math.floor(y)];
+					const row = (y: number) => at(i, y) + (at(i + 1, y) - at(i, y)) * (x - i);
+					return [row(j) + (row(j + 1) - row(j)) * (y - j)];
+				},
+			},
+		);
+		return {
+			at,
+			read: (x: number, y: number) => (run('kept_sharp', [x, y]) as number[])[0] as number,
+		};
+	};
+	/** The weights of the Catmull-Rom spline for the pixels at -1, 0, 1 and 2. */
+	const weights = (f: number) => [
+		-0.5 * f + f * f - 0.5 * f ** 3,
+		1 - 2.5 * f * f + 1.5 * f ** 3,
+		0.5 * f + 2 * f * f - 1.5 * f ** 3,
+		-0.5 * f * f + 0.5 * f ** 3,
+	];
+
+	test('is the Catmull-Rom spline through the twelve nearest pixels', () => {
+		const { at, read } = over((x, y) => 0.5 + 0.5 * Math.sin(x * 12.9898 + y * 78.233));
+		for (let k = 0; k < 40; k++) {
+			const [x, y] = [4 + ((k * 7.37) % 15), 4 + ((k * 3.91) % 11)];
+			const [i, j] = [Math.floor(x - 0.5), Math.floor(y - 0.5)];
+			const [across, down] = [weights(x - 0.5 - i), weights(y - 0.5 - j)];
+			let [sum, all] = [0, 0];
+			for (const [b, v] of down.entries())
+				for (const [a, u] of across.entries()) {
+					// The four corners of the sixteen pixels count for almost nothing, and cost four reads.
+					if ((a === 0 || a === 3) && (b === 0 || b === 3)) continue;
+					sum += at(i + a - 1, j + b - 1) * u * v;
+					all += u * v;
+				}
+			expect(read(x, y)).toBeCloseTo(sum / all, 9);
+		}
+	});
+
+	test('keeps a curve exactly, where a straight blend of two pixels softens it', () => {
+		const { read } = over((x) => (x + 0.5) ** 2);
+		for (const x of [6.7, 9, 11.35]) expect(read(x, 8.5)).toBeCloseTo(x * x, 9);
+	});
+});
+
 describe('the frames of a round', () => {
 	const still: Change = { travel: 0, height: 20, seconds: 1 / 60, light: 0 };
 
@@ -131,10 +278,11 @@ test('the material sharpens a moving picture alone, and more the longer its roun
 	expect(keenOf(16, 0.25)).toBeCloseTo(keenOf(16, 9) / 2, 6);
 	expect(keenOf(16, 9)).toBeGreaterThan(keenOf(4, 9));
 	expect(keenOf(4, 9)).toBeGreaterThan(0);
+	expect(keenOf(16, 9)).toBeCloseTo(0.3, 6);
 });
 
 /** A stand-in for the engine's passes that notes what the pass is told. */
-function sea(most = 16, held?: number) {
+function sea(most = 16, held?: number, { steps = false, tall = 1000 } = {}) {
 	const told = { on: true, values: [] as number[], sets: 0, removed: 0 };
 	const added = {} as { textures?: readonly unknown[]; history?: boolean; scale?: number };
 	const render = {
@@ -156,7 +304,8 @@ function sea(most = 16, held?: number) {
 	const textures = { fromPass: () => ({}) };
 	const shape = { drift: [0.5, 0.25], falls: [1, 2, 3, 4], top: -10 } as const;
 	const maps = ['billows', 'walls'] as never;
-	const kept = keepSea({ render, textures } as never, maps, shape, most, held);
+	const engine = { held: steps };
+	const kept = keepSea({ render, textures, engine } as never, maps, shape, most, held);
 	const eye = { place: [0, 10, 0], turn: [0, 0, 0, 1] };
 	const camera = {
 		getPosition: (out: number[]) => out.splice(0, 3, ...eye.place),
@@ -165,7 +314,7 @@ function sea(most = 16, held?: number) {
 	let clock = 100;
 	const step = (seconds = 1 / 60, shown = true) => {
 		clock += seconds;
-		return kept.step(camera as never, [0, 1, 0], 1, clock, shown, 1000);
+		return kept.step(camera as never, [0, 1, 0], 1, clock, shown, tall);
 	};
 	kept.fit(48, 512);
 	return { kept, told, added, eye, step };
@@ -272,6 +421,63 @@ describe('the pass', () => {
 		expect(turning).toBeCloseTo(keenOf(16, 9), 3);
 	});
 
+	test('a still camera sharpens nothing, whatever its turn', () => {
+		// The engine gives a turn in 32 bits, so its length is seldom exactly 1.
+		for (let pose = 0; pose < 200; pose++) {
+			const { eye, step } = sea(16, undefined, { tall: 1720 });
+			const [heading, pitch] = [pose * 0.7311, Math.sin(pose) * 0.6];
+			const [s, c, t, u] = [heading / 2, heading / 2, pitch / 2, pitch / 2].map((v, k) =>
+				k % 2 ? Math.cos(v) : Math.sin(v),
+			) as [number, number, number, number];
+			eye.turn = [c * t, s * u, -s * t, c * u].map(Math.fround);
+			for (let k = 0; k < 3; k++) expect(step()).toBe(1);
+			// A turn and its opposite are the same.
+			eye.turn = eye.turn.map((v) => -v);
+			expect(step()).toBe(1);
+		}
+	});
+
+	test('sharpens a taller picture sooner, as it moves by more pixels', () => {
+		const strength = (tall: number) => {
+			const { eye, step } = sea(16, undefined, { tall });
+			let bearing = 0;
+			for (let k = 0; k < 300; k++) {
+				bearing += 0.0002;
+				eye.turn = [0, Math.sin(bearing / 2), 0, Math.cos(bearing / 2)];
+				step();
+			}
+			return step() - 1;
+		};
+		// 0.0002 radians are a fortieth of a pixel for each 100 pixels of the height.
+		const pixels = (tall: number) => (0.0002 * tall) / (2 * Math.tan(Math.PI / 8));
+		for (const tall of [400, 1600]) {
+			const wanted = keenOf(16, pixels(tall));
+			// The last frame stood still, so a sixteenth of the strength went.
+			expect(strength(tall)).toBeCloseTo((wanted * 15) / 16, 4);
+		}
+	});
+
+	test('takes no more frames in a round than the preset gives', () => {
+		const { told, step } = sea(8);
+		for (let k = 0; k < 4; k++) step();
+		expect(told.values[22]).toBe(8);
+	});
+
+	test('marches every pixel and sharpens nothing where the engine steps the scene', () => {
+		for (const held of [undefined, 4]) {
+			const { told, eye, step } = sea(16, held, { steps: true });
+			for (let k = 0; k < 20; k++) {
+				eye.place = [k * 0.1, 10, 0];
+				eye.turn = [0, Math.sin(k * 0.01), 0, Math.cos(k * 0.01)];
+				expect(step()).toBe(1);
+				expect(told.values[22]).toBe(1);
+			}
+			// A second frame at the same time draws the same.
+			expect(step(0)).toBe(1);
+			expect(told.values[22]).toBe(1);
+		}
+	});
+
 	test('a measurement holds every round at its own turns, and a cut still marches every pixel', () => {
 		const { told, eye, step } = sea(16, 4);
 		step();
@@ -296,7 +502,12 @@ describe('the pass', () => {
  * The pass's shader over a level sea of cloud 10 m under the camera, whose tone changes from place to
  * place. The picture of the last frame is what the shader itself keeps of that sea.
  */
-function level(way: number[], now: number[], then: number[]) {
+function level(
+	way: number[],
+	now: number[],
+	then: number[],
+	stand: Parameters<typeof runWgsl>[2] = {},
+) {
 	const [WIDTH, HEIGHT] = [96, 64];
 	const globals: { [name: string]: Value } = {
 		history: 'history',
@@ -356,6 +567,7 @@ function level(way: number[], now: number[], then: number[]) {
 			globals.nearness = near;
 			return [tone, warm, 0, 0.8];
 		},
+		...stand,
 	});
 	const picture = (turn: number[], place: number[]) =>
 		Array.from({ length: WIDTH * HEIGHT }, (_, k) => {
@@ -380,6 +592,9 @@ function level(way: number[], now: number[], then: number[]) {
 			return { stored, marched: marched - before };
 		},
 		wantedAt: (x: number, y: number) => wanted[y * WIDTH + x] as number[],
+		/** The unit direction in the scene of a pixel's ray. */
+		rayOf: (x: number, y: number) =>
+			run('normalize', run('turned', run('ray_of', [x + 0.5, y + 0.5]), now)) as number[],
 		/** What the shader stored last. */
 		last: () => stored,
 	};
@@ -435,6 +650,82 @@ describe('a kept pixel', () => {
 		expect(keep(30, 32).marched).toBe(0);
 	});
 
+	test('marches at the edge where the sea comes into view by a part of a pixel', () => {
+		// A third of a pixel to the right in each frame: the last column's place lies past the middle of
+		// the last frame's outermost pixel, and a read there would repeat that pixel.
+		const { keep, wantedAt } = level([0, 0, 0], looking(0.9, -0.0035), ahead);
+		for (const y of [8, 32, 56]) {
+			const edge = keep(95, y);
+			expect(edge.marched).toBe(1);
+			expect(edge.stored).toEqual(wantedAt(95, y));
+			expect(keep(94, y).marched).toBe(0);
+			expect(keep(0, y).marched).toBe(0);
+		}
+		// A picture that stands still reads its outermost pixels in their middles, and marches none.
+		const { keep: still } = level([0, 0, 0], ahead, ahead);
+		for (const [x, y] of [
+			[0, 0],
+			[95, 0],
+			[0, 63],
+			[95, 63],
+		] as const)
+			expect(still(x, y).marched).toBe(0);
+	});
+
+	test('finds its place by the distance of the cloud there, in two looks', () => {
+		// A camera that comes down fast, so the distance at the place is not the one at the pixel.
+		const way = [0, -0.9, -1.8];
+		const { run, keep, rayOf } = level(way, ahead, ahead, {
+			kept_sharp: (place: number[]) => [...place, 0, 1],
+		});
+		let apart = 0;
+		for (let y = 14; y < 44; y += 3)
+			for (let x = 20; x < 76; x += 5) {
+				const place = keep(x, y).stored.slice(0, 2) as [number, number];
+				const there = run('near_of', (run('kept_at', place) as number[])[3] as number);
+				const again = run('place_then', rayOf(x, y), there) as [number, number];
+				apart = Math.max(apart, Math.hypot(again[0] - place[0], again[1] - place[1]));
+			}
+		// One look leaves a hundredth of a pixel here, and none a quarter of one.
+		expect(apart).toBeLessThan(0.002);
+	});
+
+	test('has no place behind the last camera', () => {
+		const { run } = level([0, 0, 0], ahead, ahead);
+		expect(run('place_then', [0, Math.sin(0.9), Math.cos(0.9)], 0.1)).toEqual([-1, -1]);
+	});
+
+	test('marches with its own width, random start and grain', () => {
+		const top = 4294967295;
+		const cells: number[][] = [];
+		const marches: unknown[][] = [];
+		const { run, last } = level([0, 0, 0], ahead, ahead, {
+			pcg3d: (cell: number[]) => {
+				cells.push(cell);
+				return [top * 0.25, top, 0];
+			},
+			march: (...values: unknown[]) => {
+				marches.push(values);
+				return [1, 0.6, 0, 0.8];
+			},
+		});
+		cells.length = 0;
+		marches.length = 0;
+		run('march_pixel', [40, 20]);
+		// The clock stands at 3 seconds, and each sixtieth of one takes other numbers.
+		expect(cells).toEqual([[40, 20, 180]]);
+		const [, , , width, start] = marches[0] as number[];
+		expect(width).toBeCloseTo((2 * 0.5) / 64, 9);
+		expect(start).toBe(0.25);
+		// Half a step of the eight bits on each number but the opacity.
+		const [tone, warm, opacity, far] = last() as [number, number, number, number];
+		const bare = run('packed', [0.8, 0.48, 0.8, 0]) as number[];
+		expect(tone - (bare[0] as number)).toBeCloseTo(0.5 / 255, 9);
+		expect(warm - (bare[1] as number)).toBeCloseTo(0.5 / 255, 9);
+		expect(opacity).toBe(0.8);
+		expect(far).toBeGreaterThan(0.5 / 255 - 1e-9);
+	});
+
 	test('marches where the last picture holds nothing yet', () => {
 		const { empty, keep, wantedAt } = level([0, 0, 0], ahead, ahead);
 		empty();
@@ -463,7 +754,15 @@ describe('a kept pixel', () => {
 
 describe('the material', () => {
 	/** The cloud's color at a pixel, with rock at a distance along the view, or 0 for none. */
-	const shown = (held: number[], { kept = 1, rock = 0, beside = held } = {}) => {
+	const shown = (
+		held: number[],
+		{
+			kept = 1,
+			rock = 0,
+			beside = held,
+			at = (x: number, y: number) => (x === 32 && y === 32 ? held : beside),
+		} = {},
+	) => {
 		const globals: { [name: string]: Value } = {
 			keptSea: 'keptSea',
 			frame: { resolution: [64, 64], index: 1, time: 0 },
@@ -481,7 +780,7 @@ describe('the material', () => {
 			tone_at: () => [0.25, 0.5, 0],
 			sceneDistance: () => rock,
 			rock_fade: () => [0, 0, 0],
-			textureLoad: (_map: string, [x, y]: number[]) => (x === 32 && y === 32 ? held : beside),
+			textureLoad: (_map: string, [x = 0, y = 0]: number[]) => at(x, y),
 			march: () => 'marched',
 		})('unlit', { fragCoord: [32.5, 32.5, 0, 1], relativePosition: [0, 0, -1] });
 	};
@@ -513,6 +812,20 @@ describe('the material', () => {
 		// A peak stays as high as it is, since nothing beside it is higher.
 		expect(opacity(1.5)).toBe(0.5);
 		expect(opacity(1.5, beside, here)).toBe(0.4);
+	});
+
+	test('shows the kept sea as it is where nothing moves, and reads the four pixels beside it alone', () => {
+		// The pixel in the middle of a slope that gets steeper to the west.
+		const opacity = (kept: number, off: number) => {
+			const step = (x: number, y: number) =>
+				Math.abs(x - 32) + Math.abs(y - 32) > 1 ? off : x < 32 ? 0.9 : x > 32 ? 0.4 : 0.5;
+			return (
+				shown(pixel(1, 1, 0.5), { kept, at: (x, y) => pixel(1, 1, step(x, y)) }) as number[]
+			)[3];
+		};
+		expect(opacity(1, 0.9)).toBe(0.5);
+		// The mean of the four is 0.575, so the pixel goes a share of 0.075 down.
+		for (const off of [0.1, 0.9]) expect(opacity(1.3, off)).toBeCloseTo(0.5 - 0.3 * 0.075, 6);
 	});
 
 	test('steepens an edge between its two sides', () => {

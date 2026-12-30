@@ -365,7 +365,12 @@ describe('the open sea that a pass keeps at High', () => {
 	}
 
 	/** The clouds on a stand-in engine with compute passes, and what they made there. */
-	async function stage(preset: QualityPreset, options: CloudOptions = {}, tier = 'webgpu') {
+	async function stage(
+		preset: QualityPreset,
+		options: CloudOptions = {},
+		tier = 'webgpu',
+		{ held = false, pixelRatio = 2 } = {},
+	) {
 		const seas: MadeMaterial[] = [];
 		const passes: { live: boolean; values: readonly number[]; textures: unknown }[] = [];
 		const log: string[] = [];
@@ -413,7 +418,7 @@ describe('the open sea that a pass keeps at High', () => {
 				},
 			},
 			quality: { governor },
-			engine: { capabilities: { tier }, viewport: { height: 800, pixelRatio: 2 } },
+			engine: { held, capabilities: { tier }, viewport: { height: 800, pixelRatio } },
 			time: { now: 5 },
 			materials: {
 				shader(settings: {
@@ -427,7 +432,7 @@ describe('the open sea that a pass keeps at High', () => {
 					);
 					textureSlots(declared, settings.textures ?? {}, 'materials.shader');
 					const made = {
-						uniforms: { ...settings.uniforms } as Record<string, unknown>,
+						uniforms: structuredClone(settings.uniforms) as Record<string, unknown>,
 						keptSea: settings.textures?.keptSea?.from,
 						maps: [settings.textures?.billows, settings.textures?.walls],
 						live: true,
@@ -446,15 +451,17 @@ describe('the open sea that a pass keeps at High', () => {
 			},
 		};
 		const clouds = await createClouds(context as never, preset, options);
+		const eye = { heading: 0 };
 		const camera = {
 			getPosition: (out: number[]) => out.splice(0, 3, 0, 10, 0),
-			getRotation: (out: number[]) => out.splice(0, 4, 0, 0, 0, 1),
+			getRotation: (out: number[]) =>
+				out.splice(0, 4, 0, Math.sin(eye.heading / 2), 0, Math.cos(eye.heading / 2)),
 		};
 		const step = () => {
 			context.time.now += 1 / 60;
 			clouds.step(camera as never);
 		};
-		return { clouds, step, seas, passes, log, shown, governor };
+		return { clouds, step, eye, seas, passes, log, shown, governor };
 	}
 
 	/** Lets a change of the map's size through, which reaches the GPU as a picture. */
@@ -542,6 +549,48 @@ describe('the open sea that a pass keeps at High', () => {
 		governor.lowest = true;
 		step();
 		expect(seas[0]?.uniforms.kept).toBe(0);
+	});
+
+	test("a new preset's material takes the light of now with it", async () => {
+		const { clouds, seas } = await stage('high');
+		clouds.update([0.4, 0.5, 0.6], { toward: [0, 0.6, 0.8], color: [1, 1, 1] }, [0, 1, 0]);
+		clouds.fit('medium');
+		const [old, now] = seas as [MadeMaterial, MadeMaterial];
+		for (const name of ['tone', 'toward', 'warm', 'rest', 'lit'])
+			expect(now.uniforms[name], name).toEqual(old.uniforms[name]);
+		expect(now.uniforms.lit).toBeGreaterThan(0);
+	});
+
+	test('the pass sharpens by the pixels that the canvas draws', async () => {
+		const strength = async (pixelRatio: number) => {
+			const { step, eye, seas } = await stage('high', {}, 'webgpu', { pixelRatio });
+			for (let k = 0; k < 100; k++) {
+				eye.heading += 0.0001;
+				step();
+			}
+			return (seas[0]?.uniforms.kept as number) - 1;
+		};
+		const [one, two] = [await strength(1), await strength(2)];
+		expect(one).toBeGreaterThan(0.01);
+		expect(two / one).toBeCloseTo(2, 2);
+	});
+
+	test("a clock that the address holds stops the pass's clouds too", async () => {
+		const { step, seas, passes } = await stage('high', { clock: 42 });
+		step();
+		step();
+		expect(passes[0]?.values[11]).toBe(42);
+		expect(seas[0]?.uniforms.clock).toBe(42);
+	});
+
+	test('a held frame marches every pixel, so the frames before it change nothing', async () => {
+		const { step, eye, seas, passes } = await stage('high', {}, 'webgpu', { held: true });
+		for (let k = 0; k < 5; k++) {
+			eye.heading += 0.01;
+			step();
+		}
+		expect(passes[0]?.values[22]).toBe(1);
+		expect(seas[0]?.uniforms.kept).toBe(1);
 	});
 
 	test('the address holds the turns of a round', async () => {

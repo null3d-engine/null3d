@@ -1,6 +1,7 @@
 // Runs functions of a WGSL text on the CPU, so a unit test can check what a shader works out without
 // a GPU. It reads the part of WGSL that the examples' small functions use: numbers, booleans, vectors
-// with their swizzles, a matrix times a vector, `let`, `var`, assignments, `if`, `for` and `return`. A
+// with their swizzles, a matrix times a vector, `let`, `var`, assignments, `if`, `for`, `break` and
+// `return`. An assignment to a name that the function does not hold writes the global of that name. A
 // division of whole numbers drops its remainder: the runner knows them by the types that the text
 // writes, its structs' fields among them. A test gives the globals, the textures' reads and any
 // function that it stands in for. For tests alone: no example loads it.
@@ -14,6 +15,8 @@ type Scope = Map<string, Value>;
 type Read = ((scope: Scope) => Value) & { whole?: boolean };
 /** A statement. It returns an array that holds the function's value once the function returned. */
 type Run = (scope: Scope) => [Value] | undefined;
+/** What a `break` returns: the loop round it ends there. */
+const BREAK: [Value] = [undefined];
 
 const AXES: Record<string, number> = { x: 0, y: 1, z: 2, w: 3, r: 0, g: 1, b: 2, a: 3 };
 const each = (a: Value, b: Value, make: (a: number, b: number) => number | boolean): Value => {
@@ -205,10 +208,15 @@ class Parser {
 			return (scope) => {
 				for (first(scope); test(scope); step(scope)) {
 					const done = body(scope);
+					if (done === BREAK) break;
 					if (done) return done;
 				}
 				return undefined;
 			};
+		}
+		if (this.had('break')) {
+			this.take(';');
+			return () => BREAK;
 		}
 		if (this.had('return')) {
 			const value = this.next === ';' ? () => undefined : this.value();
@@ -234,14 +242,20 @@ class Parser {
 			return (scope) => void scope.set(name, value(scope));
 		}
 		const then = this.take();
-		if (then === '++') return (scope) => void scope.set(word, (scope.get(word) as number) + 1);
+		/** Writes a value where the name lives: in the function, or in the globals. */
+		const set = (scope: Scope, value: Value): undefined => {
+			if (!scope.has(word) && word in this.globals) this.globals[word] = value;
+			else scope.set(word, value);
+			return undefined;
+		};
+		const left: Read = (scope) => (scope.has(word) ? scope.get(word) : this.globals[word]);
+		left.whole = this.own.get(word);
+		if (then === '++') return (scope) => set(scope, (left(scope) as number) + 1);
 		if (then === '=' || /^[-+*/]=$/.test(then)) {
 			const value = this.value();
-			if (then === '=') return (scope) => void scope.set(word, value(scope));
-			const left: Read = (scope) => scope.get(word);
-			left.whole = this.own.get(word);
+			if (then === '=') return (scope) => set(scope, value(scope));
 			const made = this.binary(then[0] as string, left, value);
-			return (scope) => void scope.set(word, made(scope));
+			return (scope) => set(scope, made(scope));
 		}
 		this.at = start;
 		const call = this.value();

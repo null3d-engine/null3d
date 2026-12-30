@@ -101,3 +101,32 @@ test('a matrix turns a vector by its columns', () => {
 	];
 	expect(run('turned', columns, [1, 1, 1, 2])).toEqual([11, 14, 17, 3]);
 });
+
+test('a break ends the loop round it alone, and an assignment writes the global of its name', () => {
+	const globals = { met: 0 };
+	const run = runWgsl(
+		`fn count(rows: i32) -> i32 {
+    var steps = 0;
+    for (var row = 0; row < rows; row++) {
+        for (var k = 0; k < 9; k++) {
+            if k == 2 {
+                break;
+            }
+            steps += 1;
+        }
+        met += 1.0;
+    }
+    return steps;
+}
+fn own() -> f32 {
+    var met = 5.0;
+    met += 1.0;
+    return met;
+}`,
+		globals,
+	);
+	expect(run('count', 3)).toBe(6);
+	expect(globals.met).toBe(3);
+	expect(run('own')).toBe(6);
+	expect(globals.met).toBe(3);
+});

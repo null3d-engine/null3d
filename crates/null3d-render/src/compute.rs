@@ -214,6 +214,29 @@ impl ComputePasses {
         }
     }
 
+    /// Destroys the state textures of the view at `place`, if it has them. The states start empty
+    /// when a pass next takes the place.
+    pub(crate) fn free_states(
+        &mut self,
+        list: &mut DrawList,
+        place: usize,
+    ) -> Result<(), RecordError> {
+        if !self.states[place] {
+            return Ok(());
+        }
+        for state in 0..2u32 {
+            let view = state_view(self.ids, place, state);
+            list.push(Op::DestroyTexture, &[view])?;
+            let texture = state_texture(self.ids, place, state);
+            list.push(Op::DestroyTexture, &[texture])?;
+        }
+        self.states[place] = false;
+        self.sized[place] = (0, 0);
+        self.seen[place] = None;
+        self.bound[place] = [None; 2];
+        Ok(())
+    }
+
     /// Starts the view's frame: the state that its first run writes, and the state that its last
     /// run leaves for readers. A frame of no runs, or of an even number of steps, leaves the state
     /// that the frame before left. A frame whose state textures are stale, because this view's own
@@ -277,8 +300,8 @@ impl ComputePasses {
         self.reset_seen[place] = pass.reset;
         self.state[place] = 0;
         self.newest[place] = 0;
-        // The states start empty, so the next frame makes their textures again.
-        self.states[place] = false;
+        // The states start empty, so the next frame that runs the pass makes their textures again.
+        self.seen[place] = None;
         self.ran[place] = false;
         true
     }
@@ -493,12 +516,7 @@ impl ComputePasses {
                 // canvas resize leaves a pass of a fixed size, and the state it holds, alone.
                 let same = !self.states_stale(place, pass, drawn);
                 if !same {
-                    if self.states[place] {
-                        for state in 0..2u32 {
-                            list.push(Op::DestroyTexture, &[state_view(ids, place, state)])?;
-                            list.push(Op::DestroyTexture, &[state_texture(ids, place, state)])?;
-                        }
-                    }
+                    self.free_states(list, place)?;
                     for state in 0..2u32 {
                         let texture = state_texture(ids, place, state);
                         list.push(

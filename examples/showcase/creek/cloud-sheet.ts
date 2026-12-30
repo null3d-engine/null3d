@@ -113,16 +113,20 @@ fn unlit(input: SurfaceInput) -> vec4f {
     let solid = hit && at >= material.top - FLOOR_UNDER;
     let clock = cloud_clock();
     // The far towers: the largest billows' heights at one distance, as a soft outline over the
-    // horizon.
+    // horizon. Their feet melt into the haze that the far sea melts into.
     let flat_dir = normalize(dir.xz + vec2f(1e-5, 0.0));
-    if !solid && dir.y > -0.02 {
+    let line = eye.y + dir.y / max(length(dir.xz), 1e-3) * 620.0;
+    var tower = vec4f(0.0);
+    if !solid && line > material.top {
         let far = eye.xz + flat_dir * 620.0;
         let big = heaps_at(far + material.drift * clock, clock, 0.0);
         let rise = smoothstep(0.3, 1.0, big);
         let tall = material.top + material.tower * rise * rise * (0.55 + 0.45 * sin(clock * 0.22 + big * 6.2831853));
-        let line = eye.y + dir.y / max(length(dir.xz), 1e-3) * 620.0;
-        let cover = smoothstep(4.0, -4.0, line - tall);
-        return vec4f(aerial(air, cloud_color(air, 0.72, 0.2 * max(material.toward.y, 0.0)), 620.0), cover);
+        let cover = smoothstep(4.0, -4.0, line - tall) * smoothstep(0.0, 14.0, line - material.top);
+        tower = vec4f(aerial(air, cloud_color(air, 0.72, 0.2 * max(material.toward.y, 0.0)), 620.0), cover);
+    }
+    if !solid && dir.y >= 0.0 {
+        return tower;
     }
     // Where the ray meets the sheet: the plane at its middle height first, then a step to the
     // height that the map holds there. Far off a ray runs along the tops, and the plane serves.
@@ -146,9 +150,10 @@ fn unlit(input: SurfaceInput) -> vec4f {
     // and the rest higher up, as mist.
     let over = at - sheet.x;
     let sunk = select(1.0, 1.0 - 0.75 * smoothstep(-1.5, 3.0, over) - 0.25 * smoothstep(-0.5, 5.5, over), solid);
-    let cover = sunk * smoothstep(material.reach, material.reach * 0.7, t);
+    // The far sheet melts into the dome behind it over the same distances as the marched cloud.
+    let cover = sunk * (1.0 - smoothstep(0.25, 0.9, t / material.reach));
     if cover < 0.002 {
-        return vec4f(0.0);
+        return tower;
     }
     // The light of the marched cloud's first billow, with the slope read over a few meters and the
     // height over the billows round it in place of its shadow steps.
@@ -165,6 +170,9 @@ fn unlit(input: SurfaceInput) -> vec4f {
     let sea = 0.1 * normal.y + 0.25 * lambert + 0.45 * open + 0.1 * cleft + 0.2 * lift;
     let form = clamp(sea + 0.4 * (heaps - 0.5), 0.0, 1.0);
     let sunlit = max(dot(normal, sun), 0.0) * (0.5 + 0.5 * cleft);
-    return vec4f(aerial(air, cloud_color(air, form, sunlit), t), cover);
+    // A tower stands before the sheet.
+    let whole = tower.w + cover * (1.0 - tower.w);
+    let color = mix(aerial(air, cloud_color(air, form, sunlit), t), tower.rgb, tower.w / whole);
+    return vec4f(color, whole);
 }
 `;

@@ -535,7 +535,7 @@ Such a pass can join the scene during play without a pause: the frames go on whi
 - `render.setPassEnabled(pass, false)` stops a pass from the next frame on. Its texture keeps the last image that it drew. It keeps it through a change of quality preset too, while the texture's shape and size stay the same. When the change moves between HDR and 8-bit color, a stopped full-screen pass draws once into its new texture, with its values as they stand. A compute pass's stored state survives a change of the edge smoothing, such as from MSAA to FXAA.
 - `render.setPassEvery(pass, every)` makes a pass draw in one frame of every `every`, from the next frame on, and its texture keeps the last image that it drew in between. It compiles nothing, so a sketch may change the cadence whenever the quality preset or the frame budget moves, as often as once a frame. A cadence of 1 draws every frame. In [hold mode](../guides/testing.md#hold-mode) every pass draws in every frame, so a held frame never shows a pass's older picture. The call allocates nothing.
 - Switch a pass when a feature starts or stops, and pace it with `render.setPassEvery`.
-- `render.removePass(pass)` removes a pass and destroys the textures that `textures.fromPass` made of it.
+- `render.removePass(pass)` removes a pass and destroys the textures that `textures.fromPass` made of it. On the WebGPU paths, the next frame also destroys the two state textures of a pass with `history`. A pass that you add later starts with empty states. On WebGL2, the one-layer scratch texture of the fragment form stays until another fallback pass takes its place. A pass that is only switched off keeps its states and their memory.
 - `pass.live` is false after `removePass`, and `pass.enabled` gives the switch.
 
 <details>

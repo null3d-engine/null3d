@@ -12,8 +12,12 @@
 // march every pixel, so no old picture stays. So does a pixel that the last frame did not see.
 //
 // A pixel that moves between two pixels of the last frame is read through a filter, and each reading
-// softens an edge. The material sharpens what it shows by as much. The pass never reads that back, so
-// no edge grows harder from frame to frame.
+// softens an edge. The material makes the edges that it shows stronger again. That brings no lost
+// detail back, so the picture is no nearer to a march of every pixel. The pass never reads the
+// stronger edges, so none grows harder from frame to frame.
+//
+// Hold mode and a replay draw only some of the frames that the scene steps through, and may draw one
+// of them twice. So the pass marches every pixel in each frame there and keeps nothing.
 //
 // The engine keeps a history of the sky's own clouds, but it cannot keep this sea. It moves each cloud
 // as one that stands at the height of its layer, and the tops of this sea stand from a few meters to
@@ -869,7 +873,10 @@ fn keep_pixel(pixel: vec2u) {
     for (var k = 0; k < 2; k++) {
         place = place_then(dir, near_of(kept_at(place).w));
     }
-    let within = all(place >= vec2f(0.0)) && all(place <= block.drawn.xy);
+    // The last frame saw a place only between the middles of its outermost pixels. A read past them
+    // repeats the edge, which would feed on itself where the sea comes into view slowly. The number is
+    // a little under half a pixel, so that a still picture's own rounding marches nothing.
+    let within = all(place >= vec2f(0.49)) && all(place <= block.drawn.xy - 0.49);
     let nearest = textureLoad(history, vec2u(clamp(place, vec2f(0.0), block.drawn.xy - 1.0)), 0, 0);
     if !within || nearest.w <= 0.0 {
         march_pixel(pixel);
@@ -951,10 +958,11 @@ export interface SeaShape {
 /**
  * Makes the pass that keeps the open sea, which reads the `maps` of the billows and of the walls. At
  * most `most` frames share a round. A measurement that gives `held` holds every round at that many
- * frames, and only a cut marches every pixel.
+ * frames, and only a cut marches every pixel. Where the engine steps the scene itself, as in hold
+ * mode, every frame marches every pixel.
  */
 export function keepSea(
-	{ render, textures }: Pick<SketchContext, 'render' | 'textures'>,
+	{ render, textures, engine }: Pick<SketchContext, 'render' | 'textures' | 'engine'>,
 	maps: readonly [Texture, Texture],
 	{ drift, falls, top }: SeaShape,
 	most: number,
@@ -1015,10 +1023,17 @@ export function keepSea(
 				) + Math.abs(lit - (values[19] as number));
 			let turns = known ? turnsOf(most, change) : 1;
 			if (held && turns > 1) turns = held;
-			// How far the camera turned, from the part that its two turns share.
-			let shared = 0;
-			for (let c = 0; c < 4; c++) shared += (values[c] as number) * (turn[c] as number);
-			const turned = 2 * Math.acos(Math.min(1, Math.abs(shared)));
+			if (engine.held) turns = 1;
+			// How far the camera turned, from the length between its two turns, where a turn and its
+			// opposite are the same. Two equal turns give exactly 0. The angle between them would not:
+			// their numbers have 32 bits, and near 0 an angle grows with the root of what they round off.
+			let apart = 0;
+			let against = 0;
+			for (let c = 0; c < 4; c++) {
+				apart += ((turn[c] as number) - (values[c] as number)) ** 2;
+				against += ((turn[c] as number) + (values[c] as number)) ** 2;
+			}
+			const turned = 4 * Math.asin(Math.min(1, Math.sqrt(Math.min(apart, against)) / 2));
 			const moved = own / Math.max(change.height, LEAST_HEIGHT) + turned;
 			// Once the camera stops or starts, the softened pixels go or come over one round.
 			const wanted = keenOf(turns, (moved * tall) / (2 * HALF_VIEW));
