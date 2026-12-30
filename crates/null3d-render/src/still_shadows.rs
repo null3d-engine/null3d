@@ -343,6 +343,7 @@ impl StillLayers {
 pub(crate) struct Picks {
     pub(crate) quality: LevelQuality,
     pub(crate) canvas: (u32, u32),
+    /// The render scale whose pixels they count ([`crate::taa::counted_scale`]).
     pub(crate) scale: RenderScale,
     /// The camera's lens.
     pub(crate) lens: Lens,

@@ -5206,7 +5206,7 @@ impl SceneSettings {
             let picks = Picks {
                 quality: self.level_quality,
                 canvas,
-                scale: input.render_scale,
+                scale: self.level_scale,
                 lens: view_lens,
             };
             let still = self.still_shadows.plan(

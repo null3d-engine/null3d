@@ -19,8 +19,10 @@ use null3d_gpu::pass_role::{self, PassRole};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
 use null3d_render::gpu_driven::RendererConfig;
+use null3d_render::graph::RenderScale;
 use null3d_render::materials::{CustomShading, MapSlot, MaterialTable, Shading, feature, param};
 use null3d_render::shadows::ShadowQuality;
+use null3d_render::taa::{Taa, Upscale};
 
 /// Three cascades of 1,024 texels on each side, out to 60 m, on the default layer.
 const SUN: SunShadow = SunShadow {
@@ -391,6 +393,28 @@ fn a_flying_camera_draws_the_still_casters_in_few_of_its_frames() {
         "{draws:?}"
     );
     assert!(draws[0] > 0, "the nearest box cannot hold a flight of 6 m");
+}
+
+/// The casters pick their levels by the pixels of the frame. The temporal upscale rebuilds the whole
+/// canvas, so its casters pick by the canvas at every render scale, and their layers stay.
+#[test]
+fn a_new_render_scale_draws_the_still_casters_again_but_not_under_the_upscale() {
+    for (upscale, drawn) in [(None, vec![0, 1, 2]), (Some(Upscale::default()), vec![])] {
+        let mut world = shadowed(World::new(), true);
+        let taa = upscale.map(|upscale| Taa {
+            upscale: Some(upscale),
+            ..Taa::default()
+        });
+        world.renderer.settings_mut().set_taa(taa);
+        let (mut mock, mut watch) = (MockBackend::default(), Watch::default());
+        watch.step(&mut world, &mut mock, true);
+        settle(&mut world, &mut mock, &mut watch);
+        let half = RenderScale::from_thousandths(500);
+        world.render_scale = half;
+        world.renderer.settings_mut().set_level_scale(half);
+        let steps = watch.step(&mut world, &mut mock, false);
+        assert_eq!(redrawn(&steps), drawn, "{upscale:?}");
+    }
 }
 
 #[test]
