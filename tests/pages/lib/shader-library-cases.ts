@@ -2772,6 +2772,17 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			);
 		},
 	},
+	// Number 167 holds the place of `bend::bend_waves`, which lands on main first; the merge
+	// with that change replaces this entry and keeps the mirror at 168.
+	{
+		name: 'vertex::transform_mirrored',
+		cases: transformCase,
+		expected: (i) => {
+			const [a, b, c] = rows(i).map(xyz) as [V3, V3, V3];
+			return scalar(dot(a, cross(b, c)) < 0 ? 1 : 0);
+		},
+		tolerance: 0,
+	},
 	{
 		name: 'vertex::transform_mirrored',
 		cases: transformCase,
