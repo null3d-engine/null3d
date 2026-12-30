@@ -532,6 +532,13 @@ const S4_LOW_DRAW_CALLS = 84;
 /** The passes of S4's frames at Low: the culling, the cascades, the scene and the final pass. */
 const S4_LOW_PASSES = ['compute', 'shadow cascade 0', 'shadow cascade 1', 'opaque', 'final'];
 
+/**
+ * The measured seconds of S4's pass test on SwiftShader. A slow CI machine draws 0.4 frames a
+ * second, so the short run's window holds one to three frames. The far cascade may then draw in one
+ * alone, whose GPU times can come back after the window ends. This window holds a dozen frames.
+ */
+const S4_PASSES_SECONDS = 30;
+
 function s4LowPassesTest(): void {
 	testInOwnBrowser(
 		's4 on null3d-webgpu at Low draws both cascades at most and no other pass',
@@ -544,13 +551,12 @@ function s4LowPassesTest(): void {
 				page,
 				's4',
 				'null3d-webgpu',
-				'preset=low&governor=off&gpu-samples=every',
+				`${SWIFTSHADER ? `measure=${S4_PASSES_SECONDS}&` : ''}preset=low&governor=off&gpu-samples=every`,
 			);
 			expect(result.frames).toBeGreaterThan(0);
 			const { drawCalls, gpuPassMs } = result.stats;
 			expect(drawCalls.median).toBeLessThanOrEqual(S4_LOW_DRAW_CALLS);
-			// The largest count and not a percentile, which lies between two frames' counts when a slow
-			// software GPU draws both cascades in one of its few frames.
+			// The largest count and not a percentile, which can lie between two frames' counts.
 			expect(drawCalls.max).toBe(S4_LOW_DRAW_CALLS);
 			// Where the device has timestamp queries, the GPU timer names each pass of the timed frames.
 			if (gpuPassMs) {
