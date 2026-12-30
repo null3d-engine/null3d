@@ -116,10 +116,4 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 		reason:
 			'SwiftShader\u2019s WebGL2 rounds the thin settling leaf cards and their light differently from the real GPU (2.59% of pixels), while the leaves, their motion and the ground agree.',
 	},
-	{
-		tests: ['mirror-clouds-drift', 'mirror-clouds-turn'],
-		atMost: 1.2,
-		reason:
-			'SwiftShader marches the mirrored cloud layers with fewer steps, so its paths round the moving cloud edges a little differently (at most 1.02 points past the real GPU), while the tower, mirror and water agree.',
-	},
 ];
