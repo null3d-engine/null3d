@@ -39,6 +39,7 @@ const OPTIONS = /** @type {const} */ ({
 	'texture-quality': { type: 'string', default: DEFAULT_OPTIONS.textureQuality },
 	'texture-padding': { type: 'string', default: String(DEFAULT_OPTIONS.texturePadding) },
 	'no-roughness-bake': { type: 'boolean', default: false },
+	'plain-cut-outs': { type: 'string', default: '' },
 	compression: { type: 'string', default: DEFAULT_OPTIONS.meshopt ? 'meshopt' : 'none' },
 	'no-blockers': { type: 'boolean', default: false },
 	bvh: { type: 'string', default: String(DEFAULT_OPTIONS.bvh) },
@@ -111,6 +112,9 @@ Options:
                                with the rest of the space between islands filled too; 0 leaves
                                that space and every KTX2 input as they are (8)
   --no-roughness-bake          Leave roughness levels as plain averages of the metal-rough map
+  --plain-cut-outs <names>     Leave the mip levels of these materials' cut-out maps as plain
+                               averages, for a shader that grows their alpha itself: names
+                               with commas between them, or all (none)
   --compression <none|meshopt> Compress the file's buffers with meshopt
                                (EXT_meshopt_compression), or leave them as they are (meshopt)
   --no-blockers                Give no mesh a blocker for software occlusion culling
@@ -223,6 +227,10 @@ export function parseOptimizeArgs(args) {
 			textureQuality: quality,
 			texturePadding: padding,
 			roughnessBake: !values['no-roughness-bake'],
+			plainCutOuts:
+				values['plain-cut-outs'] === 'all'
+					? 'all'
+					: values['plain-cut-outs'].split(',').filter((name) => name.length > 0),
 			meshopt: compression === 'meshopt',
 			blockers: !values['no-blockers'],
 			bvh,

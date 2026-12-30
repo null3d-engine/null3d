@@ -75,6 +75,8 @@ import { encodeTextures, runImages, storedCoverage, TEXTURE_FOLDER } from './tex
  *   takes the averages of the islands nearby. 0 leaves the gutter as it is.
  * @property {boolean} roughnessBake Add the detail of each material's normal map to the roughness
  *   levels of its metal-rough map, which then takes UASTC. The default is true.
+ * @property {'all' | readonly string[]} plainCutOuts The materials, by name, whose cut-out maps keep
+ *   plain mip levels, or `all`. The default is none.
  * @property {boolean} meshopt Compress the model's buffers with meshopt, which the engine decodes
  *   losslessly on load. The default is true.
  * @property {boolean} blockers Give each mesh that encloses space a blocker mesh for software
@@ -101,6 +103,7 @@ export const DEFAULT_OPTIONS = /** @type {const} */ ({
 	textureQuality: 'size',
 	texturePadding: DEFAULT_TEXTURE_PADDING,
 	roughnessBake: true,
+	plainCutOuts: [],
 	meshopt: true,
 	blockers: true,
 	bvh: BVH_MIN_TRIANGLES,
@@ -701,6 +704,7 @@ export async function optimizeModel(path, options, encode, images) {
 		quality: options.textureQuality,
 		folder: options.textureFolder,
 		roughnessBake: options.roughnessBake,
+		plainCutOuts: options.plainCutOuts,
 		padding: options.texturePadding,
 		coverage,
 		images,

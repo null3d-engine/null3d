@@ -78,25 +78,71 @@ describe('the levels of a cut map', () => {
 		const card = twigs(256);
 		const goal = cutCover(card, CUTOFF);
 		expect(cutCover(resizeImage(card, 32, 32, true), CUTOFF)).toBeLessThan(goal * 0.5);
-		const levels = cutLevels(card, CUTOFF);
+		const levels = cutLevels(card, [CUTOFF]);
 		expect(levels.map((level) => level.width)).toEqual([256, 128, 64, 32, 16, 8, 4, 2, 1]);
 		expect(levels[0]).toBe(card);
 		for (const level of levels.slice(1, 4))
-			expect(Math.abs(cutCover(level, CUTOFF) - goal)).toBeLessThan(goal * 0.1);
+			expect(Math.abs(cutCover(level, CUTOFF) - goal)).toBeLessThan(goal * 0.04);
 	});
 
-	it('keep the share of a lower cutoff too, and the colors as they are', () => {
+	it('never show less than a plain level, where a low cutoff shows more than the full size', () => {
 		const card = twigs(256);
-		const goal = cutCover(card, 0.2);
-		const level = cutLevels(card, 0.2)[3]!;
-		expect(Math.abs(cutCover(level, 0.2) - goal)).toBeLessThan(goal * 0.1);
+		const levels = cutLevels(card, [0.2]);
+		for (const [k, level] of levels.entries()) {
+			const plain = resizeImage(card, level.width, level.height, true);
+			for (let at = 3; at < plain.data.length; at += 4)
+				if (plain.data[at]! >= 51 && level.data[at]! < 51)
+					throw new Error(`level ${k} lost a texel`);
+		}
+		// An even level just under the cutoff stays as it is too.
+		const even = cutLevels(leaves(64, 1, 4), [0.26])[2]!;
+		expect(even.data[(5 * 16 + 5) * 4 + 3]).toBe(64);
+		// The plain level already keeps more than the full size, so it stays as it is.
 		const plain = resizeImage(card, 32, 32, true);
-		const colors = (data: Uint8Array) => data.filter((_, k) => k % 4 !== 3);
-		expect(colors(level.data)).toEqual(colors(plain.data));
+		expect(cutCover(plain, 0.2)).toBeGreaterThan(cutCover(card, 0.2));
+		expect(levels[3]!.data.filter((_, k) => k % 4 === 3)).toEqual(
+			plain.data.filter((_, k) => k % 4 === 3),
+		);
+	});
+
+	it('give a clear texel the color of the map there, and the others the mean of the leaves', () => {
+		const card = leaves(64, 4, 16);
+		// Blue ground beside green leaves: a clear texel of a level keeps the blue.
+		for (let at = 0; at < card.data.length; at += 4)
+			if (card.data[at + 3] === 0) card.data.set([20, 30, 200], at);
+		const level = cutLevels(card, [CUTOFF])[1]!;
+		const at = (x: number) => [...level.data.subarray(x * 4, x * 4 + 4)];
+		expect(at(5)).toEqual([20, 30, 200, 0]);
+		expect(at(1)[2]).toBe(60);
+	});
+
+	it('grow no alpha by more than eight times', () => {
+		// Specks on a clear map, twice as many in one corner, whose mean needs 16 times to show.
+		const card = leaves(128, 0, 1);
+		for (let y = 0; y < 128; y += 8)
+			for (let x = 0; x < 128; x += 8) {
+				card.data[(y * 128 + x) * 4 + 3] = 255;
+				if (x < 16 && y < 16) card.data[((y + 4) * 128 + x + 4) * 4 + 3] = 255;
+			}
+		for (const level of cutLevels(card, [CUTOFF]).slice(1)) {
+			const plain = resizeImage(card, level.width, level.height, true);
+			for (let at = 3; at < plain.data.length; at += 4)
+				expect(level.data[at]!).toBeLessThanOrEqual(plain.data[at]! * 8);
+		}
+	});
+
+	it('keep an even level clear of the cutoff, since a texture format moves the alpha', async () => {
+		// Seven solid columns in eight: from the fourth level on, every texel holds the same alpha.
+		const card = leaves(128, 7, 8);
+		const [, , , level] = cutLevels(card, [0.9]);
+		for (let at = 3; at < level!.data.length; at += 4)
+			expect(level!.data[at]!).toBeGreaterThanOrEqual(0.9 * 255 + 2);
+		const ktx2 = await encodePixels(card, 'color', 'etc1s', true, [0.9]);
+		for (const share of (await covers(ktx2, 7, 0.9)).slice(3)) expect(share).toBeGreaterThan(0.9);
 	});
 
 	it('scale a solid map by nothing', () => {
-		for (const level of cutLevels(leaves(32, 16, 16), CUTOFF))
+		for (const level of cutLevels(leaves(32, 16, 16), [CUTOFF]))
 			expect(cutCover(level, CUTOFF)).toBe(1);
 	});
 });
@@ -106,7 +152,7 @@ describe('the encoder on a cut map', () => {
 		const card = twigs(256);
 		const goal = cutCover(card, CUTOFF);
 		const plain = await encodeTexture({ ...job(card), codec: 'etc1s' });
-		const cut = await encodeTexture({ ...job(card), codec: 'etc1s', cutoff: CUTOFF });
+		const cut = await encodeTexture({ ...job(card), codec: 'etc1s', cutoffs: [CUTOFF] });
 		expect(ktx2Header(cut.ktx2)).toEqual(ktx2Header(plain.ktx2));
 		expect(cut.alpha).toBe(true);
 		expect((await covers(plain.ktx2, 4))[3]).toBeLessThan(goal * 0.5);
@@ -119,7 +165,7 @@ describe('the encoder on a cut map', () => {
 	it('stores UASTC levels that hold the share', async () => {
 		const card = twigs(128);
 		const goal = cutCover(card, CUTOFF);
-		const cut = await encodeTexture({ ...job(card), codec: 'uastc', cutoff: CUTOFF });
+		const cut = await encodeTexture({ ...job(card), codec: 'uastc', cutoffs: [CUTOFF] });
 		for (const share of await covers(cut.ktx2, 4))
 			expect(Math.abs(share - goal)).toBeLessThan(goal * 0.15);
 	});
@@ -127,9 +173,9 @@ describe('the encoder on a cut map', () => {
 	it('leaves a map with no clear texel, and one level alone, as they were', async () => {
 		const solid = leaves(32, 16, 16);
 		const plain = await encodeTexture({ ...job(solid), codec: 'etc1s' });
-		const cut = await encodeTexture({ ...job(solid), codec: 'etc1s', cutoff: CUTOFF });
+		const cut = await encodeTexture({ ...job(solid), codec: 'etc1s', cutoffs: [CUTOFF] });
 		expect(cut.ktx2).toEqual(plain.ktx2);
-		const one = await encodePixels(leaves(32, 3, 16), 'color', 'etc1s', false, CUTOFF);
+		const one = await encodePixels(leaves(32, 3, 16), 'color', 'etc1s', false, [CUTOFF]);
 		expect(ktx2Header(one).levels).toBe(1);
 	});
 
@@ -142,10 +188,10 @@ describe('the encoder on a cut map', () => {
 		const image = { ...job(leaves(16, 3, 16)), codec: 'etc1s' as const };
 		await Promise.all([
 			once(image),
-			once({ ...image, cutoff: 0.5 }),
-			once({ ...image, cutoff: 0.2 }),
+			once({ ...image, cutoffs: [0.5] }),
+			once({ ...image, cutoffs: [0.2] }),
 		]);
-		await once({ ...image, cutoff: 0.5 });
+		await once({ ...image, cutoffs: [0.5] });
 		expect(runs).toBe(3);
 	});
 });
@@ -168,9 +214,9 @@ describe('a model of cut maps', () => {
 		return { doc, card, materials };
 	}
 
-	it('gives a map the lowest cutoff of the masked materials that read it', () => {
+	it('gives a map the cutoff of each masked material that reads it', () => {
 		const { doc, card } = model('MASK', 'MASK');
-		expect(maskCutoffs(doc).get(card)).toBeCloseTo(0.4, 6);
+		expect(maskCutoffs(doc).get(card)).toEqual([0.4, 0.5]);
 	});
 
 	it('leaves out a map that a blended or an opaque material reads', () => {
@@ -198,5 +244,161 @@ describe('a model of cut maps', () => {
 		};
 		expect((await covers(await encode('MASK'), 4))[3]).toBeGreaterThan(0.1);
 		expect((await covers(await encode('BLEND'), 4))[3]).toBe(0);
+	});
+});
+
+describe('no level loses what a plain level keeps', () => {
+	/** A cloth: solid, with small holes in about one texel of a hundred. */
+	function cloth(width: number, height = width) {
+		const data = new Uint8Array(width * height * 4).fill(180);
+		for (let y = 0; y < height; y++)
+			for (let x = 0; x < width; x++)
+				data[(y * width + x) * 4 + 3] = x % 20 < 2 && y % 20 < 2 ? 0 : 255;
+		return { width, height, data };
+	}
+
+	/** The encoded map of a model whose materials cut one map, each at a cutoff and with a factor. */
+	async function encoded(
+		image: ReturnType<typeof cloth>,
+		materials: readonly { cutoff: number; factor?: number; name?: string }[],
+		options: Partial<Parameters<typeof encodeTextures>[1]> = {},
+	) {
+		const doc = new Document();
+		const map = doc.createTexture('map').setMimeType('image/png').setImage(encodePng(image));
+		for (const { cutoff, factor = 1, name = 'cloth' } of materials)
+			doc
+				.createMaterial(name)
+				.setAlphaMode('MASK')
+				.setAlphaCutoff(cutoff)
+				.setBaseColorFactor([1, 1, 1, factor])
+				.setBaseColorTexture(map);
+		const { files } = await encodeTextures(doc, {
+			encode: encodeTexture,
+			maxSide: 2048,
+			quality: 'size',
+			folder: 'textures',
+			roughnessBake: true,
+			...options,
+		});
+		return [...files.values()][0]!;
+	}
+
+	for (const cutoff of [0.3, 0.33, 0.5, 0.55, 0.75])
+		it(`a cloth keeps every level at a cutoff of ${cutoff}`, async () => {
+			const ktx2 = await encoded(cloth(256), [{ cutoff }]);
+			for (const share of await covers(ktx2, 9, cutoff)) expect(share).toBeGreaterThan(0.9);
+		});
+
+	it('two cutoffs on one map both keep their share', async () => {
+		const solid = await encoded(cloth(256), [{ cutoff: 0.3 }, { cutoff: 0.6 }]);
+		for (const cutoff of [0.3, 0.6])
+			for (const share of await covers(solid, 9, cutoff)) expect(share).toBeGreaterThan(0.9);
+		const card = twigs(256);
+		const leafy = await encoded(card, [{ cutoff: 0.3 }, { cutoff: 0.6 }]);
+		for (const cutoff of [0.3, 0.6])
+			for (const share of (await covers(leafy, 5, cutoff)).slice(1))
+				expect(share).toBeGreaterThan(cutCover(card, cutoff) * 0.85);
+		// An even veil shows whole at the one and not at all at the other, down to the last level.
+		const veil = leaves(64, 1, 1);
+		for (let at = 3; at < veil.data.length; at += 4) veil.data[at] = 115;
+		for (const level of cutLevels(veil, [0.6, 0.3]))
+			expect([cutCover(level, 0.3), cutCover(level, 0.6)]).toEqual([1, 0]);
+	});
+
+	it("a base color factor's alpha counts in the cut", async () => {
+		// The engine cuts the map's alpha times the factor's, so the map itself is cut at 0.5 / 0.9.
+		const solid = await encoded(cloth(256), [{ cutoff: 0.5, factor: 0.9 }]);
+		for (const share of await covers(solid, 9, 0.5 / 0.9)) expect(share).toBeGreaterThan(0.9);
+		const card = twigs(256);
+		const goal = cutCover(card, 0.8);
+		const leafy = await encoded(card, [{ cutoff: 0.4, factor: 0.5 }]);
+		for (const share of (await covers(leafy, 5, 0.8)).slice(1))
+			expect(Math.abs(share - goal)).toBeLessThan(goal * 0.15);
+	});
+
+	it('a map that the texture limit shrinks keeps the share of its source', async () => {
+		const card = twigs(512);
+		const goal = cutCover(card, CUTOFF);
+		expect(cutCover(resizeImage(card, 64, 64, true), CUTOFF)).toBeLessThan(goal * 0.5);
+		const ktx2 = await encoded(card, [{ cutoff: CUTOFF }], { maxSide: 64, quality: 'high' });
+		expect(ktx2Header(ktx2).width).toBe(64);
+		for (const share of await covers(ktx2, 2))
+			expect(Math.abs(share - goal)).toBeLessThan(goal * 0.15);
+	});
+
+	it('a level of four texels shows one of them', () => {
+		// The leaf fills a seventh of the map, in one quarter of it.
+		const card = leaves(64, 0, 1);
+		for (let y = 4; y < 28; y++) for (let x = 4; x < 28; x++) card.data[(y * 64 + x) * 4 + 3] = 255;
+		const level = cutLevels(card, [CUTOFF]).at(-2)!;
+		expect(cutCover(level, CUTOFF)).toBeGreaterThan(0);
+	});
+
+	it('the smallest levels hold the share, and never fill up', async () => {
+		const card = twigs(256);
+		const goal = cutCover(card, CUTOFF);
+		for (const quality of ['size', 'high'] as const) {
+			const shares = await covers(await encoded(card, [{ cutoff: CUTOFF }], { quality }), 9);
+			for (const share of shares.slice(0, 8)) {
+				expect(share).toBeGreaterThan(goal * 0.6);
+				expect(share).toBeLessThan(goal * 1.5);
+			}
+			// The last level is one texel, which shows whole or not at all.
+			expect(shares[8]).toBe(0);
+		}
+	});
+
+	it('UASTC takes the levels too', async () => {
+		const card = twigs(256);
+		const ktx2 = await encoded(card, [{ cutoff: CUTOFF }], { quality: 'high' });
+		expect((await covers(ktx2, 4))[3]).toBeGreaterThan(cutCover(card, CUTOFF) * 0.85);
+	});
+
+	it('a map that is not square keeps its sizes, its colors and its cover in both formats', async () => {
+		for (const quality of ['size', 'high'] as const)
+			for (const [width, height] of [
+				[256, 32],
+				[32, 256],
+			] as const) {
+				const image = cloth(width, height);
+				for (let at = 0; at < image.data.length; at += 4) image.data.set([40, 120, 60], at);
+				const ktx2 = await encoded(image, [{ cutoff: CUTOFF }], { quality });
+				expect(ktx2Header(ktx2)).toMatchObject({ width, height, levels: 9 });
+				for (let level = 0; level < 9; level++) {
+					const read = await decodeKtx2(ktx2, level);
+					expect(read.srgb).toBe(true);
+					expect(cutCover(read, CUTOFF)).toBeGreaterThan(0.9);
+					for (const [channel, value] of [40, 120, 60].entries())
+						expect(Math.abs(read.data[channel]! - value)).toBeLessThan(12);
+				}
+			}
+	});
+
+	it('leaves the materials that it is told to leave, by name or all', async () => {
+		const card = twigs(256);
+		const needles = [{ cutoff: CUTOFF, name: 'needles' }];
+		const third = async (plainCutOuts: 'all' | string[]) =>
+			(await covers(await encoded(card, needles, { plainCutOuts }), 4))[3]!;
+		const goal = cutCover(card, CUTOFF);
+		expect(await third(['cloth'])).toBeGreaterThan(goal * 0.85);
+		expect(await third(['needles'])).toBeLessThan(goal * 0.5);
+		expect(await third('all')).toBeLessThan(goal * 0.5);
+	});
+
+	it('leaves out a cutoff of 0, and a material whose factor hides the whole map', () => {
+		const doc = new Document();
+		const [open, hidden] = ['open', 'hidden'].map((name) => doc.createTexture(name));
+		const masked = (map: typeof open, cutoff: number, factor: number) =>
+			doc
+				.createMaterial()
+				.setAlphaMode('MASK')
+				.setAlphaCutoff(cutoff)
+				.setBaseColorFactor([1, 1, 1, factor])
+				.setBaseColorTexture(map!);
+		masked(open, 0, 1);
+		masked(hidden, 0.5, 0.4);
+		expect(maskCutoffs(doc).size).toBe(0);
+		masked(hidden, 0.2, 0.4);
+		expect([...maskCutoffs(doc).values()]).toEqual([[0.5]]);
 	});
 });

@@ -286,6 +286,8 @@ const fileName = (bytes) => `${bytesHash(bytes).slice(0, 16)}.ktx2`;
  * @param {string} options.folder The texture folder's address from the model, such as `textures`.
  * @param {TextureQuality} options.quality
  * @param {boolean} options.roughnessBake Bake normal maps' detail into roughness levels.
+ * @param {'all' | readonly string[]} [options.plainCutOuts] The masked materials, by name, whose maps
+ *   keep plain mip levels.
  * @param {number} [options.padding] The texels of ring around each UV island, or 0 for none.
  * @param {Map<Texture, CoverageGroup[]>} [options.coverage] The triangles that read each
  *   texture, as `textureCoverage` gives them.
@@ -297,7 +299,17 @@ const fileName = (bytes) => `${bytesHash(bytes).slice(0, 16)}.ktx2`;
  */
 export async function encodeTextures(
 	doc,
-	{ encode, maxSide, quality, folder, roughnessBake, padding = 0, coverage = new Map(), images },
+	{
+		encode,
+		maxSide,
+		quality,
+		folder,
+		roughnessBake,
+		plainCutOuts = [],
+		padding = 0,
+		coverage = new Map(),
+		images,
+	},
 ) {
 	const kinds = textureKinds(doc, coverage);
 	/** @type {{ bakes: Map<Texture, BakePlan>, skipped: BakeSkip[] }} */
@@ -305,7 +317,7 @@ export async function encodeTextures(
 		? planBakes(doc, kinds, { ktx2: padding > 0, coverage })
 		: { bakes: new Map(), skipped: [] };
 	const encodeImage = encodeOnce(encode);
-	const cutoffs = maskCutoffs(doc);
+	const cutoffs = maskCutoffs(doc, plainCutOuts);
 	const results = await Promise.all(
 		[...kinds].map(async ([texture, kind]) => {
 			const image = texture.getImage();
@@ -358,7 +370,7 @@ export async function encodeTextures(
 				bake,
 				...(plan && { unbakedCodec: inputCodec ?? codecFor(kind, quality) }),
 				...(groups && { padding, coverage: groups }),
-				...(kind === 'color' && cutoffs.has(texture) && { cutoff: cutoffs.get(texture) }),
+				...(kind === 'color' && cutoffs.has(texture) && { cutoffs: cutoffs.get(texture) }),
 				...(images && { imageKey: images.keyOf(image) }),
 			});
 			if (encoded.kept) return kept(encoded.kept);
@@ -684,22 +696,35 @@ export function baseColorAlpha(doc) {
 }
 
 /**
- * The alpha cutoff of each base color map that masked materials alone read, such as a card of
- * leaves. The lowest one counts where they differ, since it shows the most. A map that a blended or
- * an opaque material reads as well has none, since that material shows the alpha or the colors of
- * the mip levels as they are.
+ * The alphas at which materials cut each base color map that masked materials alone read, such as a
+ * card of leaves, from the lowest up. The engine cuts the map's alpha times the base color factor's,
+ * so each is the material's cutoff over its factor's alpha. A map that a blended or an opaque
+ * material reads as well has none, since that material shows the alpha or the colors of the mip
+ * levels as they are. A map that a material of `plain` reads has none either.
  *
  * @param {Document} doc
- * @returns {Map<Texture, number>}
+ * @param {'all' | readonly string[]} [plain] The materials, by name, whose maps keep plain levels.
+ * @returns {Map<Texture, number[]>}
  */
-export function maskCutoffs(doc) {
-	/** @type {Map<Texture, number>} */
+export function maskCutoffs(doc, plain = []) {
+	/** @type {Map<Texture, number[]>} */
 	const cutoffs = new Map();
-	const readers = textureReaders(doc);
-	for (const [texture, rules] of baseColorAlpha(doc)) {
-		if (rules.length !== readers.get(texture)?.length) continue;
-		if (!rules.every((rule) => rule.mode === 'MASK' && rule.cutoff > 0)) continue;
-		cutoffs.set(texture, Math.min(1, ...rules.map((rule) => rule.cutoff)));
+	if (plain === 'all') return cutoffs;
+	for (const [texture, readers] of textureReaders(doc)) {
+		/** @type {Set<number>} */
+		const cuts = new Set();
+		const cut = readers.every(({ slot, material }) => {
+			if (slot !== 'baseColorTexture' || material.getAlphaMode() !== 'MASK') return false;
+			const at = material.getAlphaCutoff() / material.getBaseColorFactor()[3];
+			// A material whose factor holds every texel under its cutoff draws nothing.
+			if (at <= 1) cuts.add(at);
+			return at > 0 && !plain.includes(material.getName());
+		});
+		if (cut && cuts.size > 0)
+			cutoffs.set(
+				texture,
+				[...cuts].sort((a, b) => a - b),
+			);
 	}
 	return cutoffs;
 }

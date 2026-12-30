@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { cutLevels } from './cut-levels.js';
+import { cutCover, cutLevels } from './cut-levels.js';
 import { decodeImage, hasAlpha, resizeImage, resizeIslands, textureSize } from './images.js';
 import { centerMask, gutterShare, islandMasks, padIslands } from './padding.js';
 import { bakeLevels } from './roughness.js';
@@ -57,8 +57,8 @@ export const ENCODER_FILES = {
  *   0, or with no coverage, the gutter keeps its texels.
  * @property {CoverageGroup[]} [coverage] The triangles that read the texture, which mark its UV
  *   islands. A bake's normal map reads the same triangles.
- * @property {number} [cutoff] The alpha cutoff of the masked materials that read a color map. Its
- *   smaller mip levels then keep the share of the map that the cut keeps at the full size.
+ * @property {readonly number[]} [cutoffs] The map's alphas from which the masked materials that read
+ *   a color map show it. Its mip levels then keep the share of the source that each cut keeps.
  * @property {string} [imageKey] A key of the image's content, which images of equal pixels share,
  *   so the encode of one serves the others.
  */
@@ -312,8 +312,13 @@ function paddedPixels(image, job, kind, width, height) {
  */
 function textureFrom(source, job) {
 	const [width, height] = textureSize(source.width, source.height, job.maxSide);
+	const goals =
+		job.kind === 'color' && job.cutoffs && (width < source.width || height < source.height)
+			? job.cutoffs.map((cutoff) => cutCover(source, cutoff))
+			: undefined;
 	return {
 		...paddedPixels(source, job, job.kind, width, height),
+		...(goals && { goals }),
 		sourceWidth: source.width,
 		sourceHeight: source.height,
 	};
@@ -323,7 +328,7 @@ function textureFrom(source, job) {
  * The pixels of a texture: the source image with its gutter filled, at the texture's size.
  *
  * @param {TextureJob} job
- * @returns {Promise<{ pixels: Pixels, sourceWidth: number, sourceHeight: number, gutter: number | null, mask?: Uint8Array }>}
+ * @returns {Promise<{ pixels: Pixels, sourceWidth: number, sourceHeight: number, gutter: number | null, mask?: Uint8Array, goals?: number[] }>}
  */
 export async function texturePixels(job) {
 	return textureFrom(await sourcePixels(job.bytes, job.mimeType), job);
@@ -580,7 +585,7 @@ export async function encodeTexture(job) {
 			kept: prepared,
 		};
 	}
-	const { pixels, sourceWidth, sourceHeight, gutter } = prepared;
+	const { pixels, sourceWidth, sourceHeight, gutter, goals } = prepared;
 	const bake = job.bake;
 	const normal = bake && (await bakeNormal(bake));
 	let ktx2;
@@ -589,8 +594,8 @@ export async function encodeTexture(job) {
 		const normals = paddedPixels(normal, job, 'normal', width, height).pixels;
 		const levels = bakeLevels(pixels, normals, bake.scale, bake.factor);
 		ktx2 = joinLevels(levels.map((level) => encodeImage(basis, level, job.kind, job.codec, true)));
-	} else if (job.cutoff !== undefined && job.kind === 'color' && hasAlpha(pixels))
-		ktx2 = encodeCut(basis, pixels, job.codec, job.cutoff);
+	} else if (job.cutoffs && job.kind === 'color' && hasAlpha(pixels))
+		ktx2 = encodeCut(basis, pixels, job.codec, job.cutoffs, goals);
 	else ktx2 = encodeImage(basis, pixels, job.kind, (bake && job.unbakedCodec) || job.codec, false);
 	const padded = gutter !== null && gutter > 0;
 	if (padded) ktx2 = withKeyValue(ktx2, PADDING_KEY, String(job.padding));
@@ -633,31 +638,33 @@ async function bakeNormal(bake) {
  * @param {TextureKind} kind
  * @param {Codec} codec
  * @param {boolean} [mips] True to make every mip level from the image.
- * @param {number} [cutoff] The alpha cutoff whose share of a color map every mip level keeps.
+ * @param {readonly number[]} [cutoffs] The alpha cutoffs whose shares of a color map every mip level
+ *   keeps.
  */
-export async function encodePixels(pixels, kind, codec, mips = true, cutoff) {
+export async function encodePixels(pixels, kind, codec, mips = true, cutoffs) {
 	const basis = await loadEncoder();
-	if (mips && cutoff !== undefined && kind === 'color' && hasAlpha(pixels))
-		return encodeCut(basis, pixels, codec, cutoff);
+	if (mips && cutoffs && kind === 'color' && hasAlpha(pixels))
+		return encodeCut(basis, pixels, codec, cutoffs);
 	return encodeImage(basis, pixels, kind, codec, false, mips);
 }
 
 /**
- * A color map that a material cuts at `cutoff`, as a KTX2 file whose mip levels each keep the
- * share that the cut keeps at the full size, with the mark that says so.
+ * A color map that materials cut at `cutoffs`, as a KTX2 file whose mip levels each keep the share
+ * that the cuts keep at the full size, or of a larger source, with the mark that says so.
  *
  * @param {any} basis The encoder's module.
  * @param {Pixels} pixels
  * @param {Codec} codec
- * @param {number} cutoff
+ * @param {readonly number[]} cutoffs
+ * @param {readonly number[]} [goals] The share that each cut keeps of the larger source.
  */
-function encodeCut(basis, pixels, codec, cutoff) {
-	const levels = cutLevels(pixels, cutoff);
+function encodeCut(basis, pixels, codec, cutoffs, goals) {
+	const levels = cutLevels(pixels, cutoffs, goals);
 	const ktx2 =
 		codec === 'etc1s'
 			? encodeEtc1sLevels(basis, levels)
 			: joinLevels(levels.map((level) => encodeImage(basis, level, 'color', codec, true)));
-	return withKeyValue(ktx2, CUTOFF_KEY, String(cutoff));
+	return withKeyValue(ktx2, CUTOFF_KEY, cutoffs.join(' '));
 }
 
 /** The bytes of a KTX2 file before its level index: its identifier, header and data index. */
@@ -739,20 +746,21 @@ export const BAKE_KEY = 'null3d.roughnessBake';
 
 /**
  * The key of the KTX2 key-value entry that marks a color map whose mip levels keep the share of
- * the map that an alpha cutoff keeps at the full size: its value is the cutoff. A later encode of
+ * the map that a cut keeps at the full size: its value is the map's alpha at each cut, split by
+ * spaces. A later encode of
  * the file, which starts from its top level, reads it to make such levels again.
  */
 export const CUTOFF_KEY = 'null3d.alphaCutoff';
 
 /**
- * The alpha cutoff that a KTX2 file's levels were made for, or undefined for a file without the
+ * The alpha cutoffs that a KTX2 file's levels were made for, or undefined for a file without the
  * mark or with a value outside 0 to 1.
  *
  * @param {Uint8Array} ktx2
  */
-export function cutoffMark(ktx2) {
-	const value = Number(keyValue(ktx2, CUTOFF_KEY));
-	return value > 0 && value <= 1 ? value : undefined;
+export function cutoffMarks(ktx2) {
+	const values = (keyValue(ktx2, CUTOFF_KEY) ?? '').split(' ').map(Number);
+	return values.every((value) => value > 0 && value <= 1) ? values : undefined;
 }
 
 /**

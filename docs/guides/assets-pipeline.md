@@ -94,7 +94,7 @@ bun add -d @null3d/cli
 
 The first import of a model encodes it. The plugin keeps the result in `node_modules/.cache/null3d-assets`, keyed by the model's files, the tool's version and the options. Later starts and builds take it from there, until one of those changes. A production build writes the files into its assets folder.
 
-The plugin's `assets` option takes the command's options: `lod`, `clusters`, `stages` (the levels and bands as separate downloads, with `lod` or `clusters`), `simplify`, `simplifyError`, `maxTextureSize`, `textureQuality`, `roughnessBake` (false for `--no-roughness-bake`), `meshopt` (false for `--compression none`), `blockers` (false for `--no-blockers`) and `bvh`:
+The plugin's `assets` option takes the command's options: `lod`, `clusters`, `stages` (the levels and bands as separate downloads, with `lod` or `clusters`), `simplify`, `simplifyError`, `maxTextureSize`, `textureQuality`, `roughnessBake` (false for `--no-roughness-bake`), `plainCutOuts` (a list of material names, or `'all'`, for `--plain-cut-outs`), `meshopt` (false for `--compression none`), `blockers` (false for `--no-blockers`) and `bvh`:
 
 ```ts
 // vite.config.ts
@@ -337,11 +337,17 @@ The bake skips a material, and the report says why, when:
 
 A map of leaves cuts its outlines with its alpha: a material with `alphaMode: 'MASK'` draws the texels at or above its `alphaCutoff` ([cut-levels.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/cut-levels.js)). A plain mip level averages the leaves with the gaps around them. Once a texel is wider than a leaf, the average falls under the cutoff, and the cut drops the whole leaf. A tree then loses its crown as it shrinks on the screen.
 
-So the command makes the smaller levels of such a map itself. It scales the alpha of each level until the cut keeps the same share of the map as at the full size. The full size and all the colors stay as they are. The map keeps its format and its size in memory, and the file grows or shrinks by a few percent.
+So the command makes the smaller levels of such a map itself. It scales the alpha of each level up until the cut keeps the same share of the map as at the full size. A texel that a plain level shows always stays, so a fence or a cloth with few holes stays as solid as it was. The full size stays as it is. The color of a smaller level is the mean of the leaves alone, so the ground color between them does not tint them. The map keeps its format and its size in memory, and the file changes by about one percent.
 
-The command does this for a base color map that masked materials alone read. It leaves out a map that a blended or an opaque material reads as well, and a map that packs values for another slot. When masked materials with different cutoffs read one map, the lowest cutoff counts.
+A map that `--max-texture-size` shrinks keeps the share of its source, at its new full size too. The levels of 8 texels and less on a side gain contrast as well, so the texture format cannot blur the few texels that show. The last level is one texel, which shows whole or not at all.
 
-The file carries the cutoff in a key-value entry, `null3d.alphaCutoff`, so [assets pad](../cli/null3d.md#assets-pad) makes such levels again when it encodes the file again. A KTX2 image that the model already had keeps its bytes, unless [padding](#padding-between-uv-islands) encodes it again. To give an old model these levels, optimize it from its source images.
+The command does this for a base color map that masked materials alone read. It leaves out a map that a blended or an opaque material reads as well, and a map that packs values for another slot. The alpha of a material's base color factor counts in the cut, and the alpha of vertex colors does not. When masked materials with different cutoffs read one map, each keeps at least its share.
+
+Each level takes one scale for the whole map. An atlas that holds dense leaves beside thin ones keeps the share of the whole, so its thin leaves still fade first. Give thin twigs a map of their own.
+
+Some shaders grow the alpha of a small level themselves. Such a material would grow the leaves twice, so name it: `--plain-cut-outs needles,fern` leaves the maps of these materials with plain levels, and `--plain-cut-outs all` leaves every map. A map that a named material shares with others stays plain too.
+
+The file carries the cutoffs in a key-value entry, `null3d.alphaCutoff`, so [assets pad](../cli/null3d.md#assets-pad) makes such levels again when it encodes the file again. A KTX2 image that the model already had keeps its bytes, unless [padding](#padding-between-uv-islands) encodes it again. To give an old model these levels, optimize it from its source images.
 
 A texture that the engine loads as a PNG or JPEG gets plain levels, which it makes on the GPU. Fine leaves need the command.
 

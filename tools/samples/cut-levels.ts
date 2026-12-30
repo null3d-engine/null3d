@@ -35,15 +35,18 @@ interface Packed {
 	materials?: {
 		alphaMode?: string;
 		alphaCutoff?: number;
-		pbrMetallicRoughness?: { baseColorTexture?: { index: number } };
+		pbrMetallicRoughness?: {
+			baseColorTexture?: { index: number };
+			baseColorFactor?: readonly number[];
+		};
 	}[];
 	bufferViews?: (Place & { extensions?: { EXT_meshopt_compression?: Place } })[];
 	buffers?: { byteLength: number }[];
 }
 
-/** The lowest alpha cutoff of each image that masked materials alone read as their base color. */
-function cutImages(json: Packed): Map<number, number> {
-	const cutoffs = new Map<number, number>();
+/** The alphas at which masked materials cut each image that they alone read as their base color. */
+function cutImages(json: Packed): Map<number, number[]> {
+	const cutoffs = new Map<number, number[]>();
 	const others = new Set<number>();
 	const visit = (
 		value: unknown,
@@ -56,9 +59,10 @@ function cutImages(json: Packed): Map<number, number> {
 		if (texture) {
 			const image = texture.extensions?.KHR_texture_basisu?.source ?? texture.source;
 			if (image === undefined) return;
-			const cutoff = material.alphaCutoff ?? 0.5;
-			if (key === 'baseColorTexture' && material.alphaMode === 'MASK' && cutoff > 0)
-				cutoffs.set(image, Math.min(cutoffs.get(image) ?? 1, cutoff));
+			const factor = material.pbrMetallicRoughness?.baseColorFactor?.[3] ?? 1;
+			const cutoff = (material.alphaCutoff ?? 0.5) / factor;
+			if (key === 'baseColorTexture' && material.alphaMode === 'MASK' && cutoff > 0 && cutoff <= 1)
+				cutoffs.set(image, [...new Set([...(cutoffs.get(image) ?? []), cutoff])]);
 			else others.add(image);
 		}
 		for (const [name, inner] of Object.entries(value)) visit(inner, name, material);
@@ -89,22 +93,22 @@ export async function cutModel(
 	const cutoffs = cutImages(json);
 	for (const name of names) {
 		const image = (json.images ?? []).findIndex((found) => found.name === name);
-		const cutoff = cutoffs.get(image);
+		const cuts = cutoffs.get(image);
 		const bufferView = json.images?.[image]?.bufferView;
 		const place = bufferView === undefined ? undefined : views[bufferView];
-		if (cutoff === undefined || bufferView === undefined || !place)
+		if (cuts === undefined || bufferView === undefined || !place)
 			throw new Error(`the model holds no image ${name} that masked materials alone read`);
 		const at = place.byteOffset ?? 0;
 		const before = bin.slice(at, at + place.byteLength);
 		const codec = basisCodec(before);
 		if (!codec) throw new Error(`${name} holds no Basis Universal data`);
-		const after = await encodePixels(await decodeKtx2(before), 'color', codec, true, cutoff);
+		const after = await encodePixels(await decodeKtx2(before), 'color', codec, true, cuts);
 		fresh.set(bufferView, after);
 		const levels = Math.log2(Math.max(...ktx2Size(before))) + 1;
 		const covers = async (ktx2: Uint8Array) => {
 			const shares: string[] = [];
 			for (let level = 0; level < levels; level++)
-				shares.push(cutCover(await decodeKtx2(ktx2, level), cutoff).toFixed(3));
+				shares.push(cutCover(await decodeKtx2(ktx2, level), cuts[0] as number).toFixed(3));
 			return shares.join(' ');
 		};
 		lines.push(

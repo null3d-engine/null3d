@@ -84,6 +84,7 @@ export namespace DEFAULT_OPTIONS {
 	export let textureQuality: "size";
 	export { DEFAULT_TEXTURE_PADDING as texturePadding };
 	export let roughnessBake: true;
+	export let plainCutOuts: readonly [];
 	export let meshopt: true;
 	export let blockers: true;
 	export { BVH_MIN_TRIANGLES as bvh };
@@ -250,6 +251,7 @@ null3d assets optimize <arguments>
 	--no-blockers: boolean = false
 	--no-cards: boolean = false
 	--no-roughness-bake: boolean = false
+	--plain-cut-outs: string = ""
 	--report: string
 	--simplify: string
 	--simplify-error: string
@@ -584,6 +586,7 @@ type OptimizeOptions = {
 	lod: boolean;
 	maxTextureSize: number;
 	meshopt: boolean;
+	plainCutOuts: "all" | readonly string[];
 	roughnessBake: boolean;
 	simplify: number;
 	simplifyError: number;
@@ -668,6 +671,7 @@ type TextureJob = {
 	bytes: Uint8Array;
 	codec: Codec;
 	coverage?: CoverageGroup[] | undefined;
+	cutoffs?: readonly number[] | undefined;
 	imageKey?: string | undefined;
 	kind: TextureKind;
 	maxSide: number;

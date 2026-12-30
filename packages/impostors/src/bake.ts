@@ -105,7 +105,7 @@ export interface ImpostorBakePart {
 	 * the mesh's mipmapped maps are filtered. Bake at the level that the mesh's maps reach where
 	 * it hands over to the card, so the card loses the thin leaves and the color detail that the
 	 * small mesh has lost, rather than drawing the full-resolution crown. Each level of the coverage
-	 * map is scaled so that its cut keeps the share that the full map's cut keeps, as the asset tool
+	 * map is scaled up so that its cut keeps the share that the full map's cut keeps, as the asset tool
 	 * scales the levels of a cut-out map; a plain average would lose the leaves.
 	 */
 	readonly mip?: number;
@@ -1313,17 +1313,25 @@ function coverageMip(map: ImpostorBakeMap, level: number, cutoff: number): Impos
 const MOST_GROWTH = 8;
 const HALVINGS = 12;
 
-/** The map with its coverage scaled so that the cut keeps the share of it nearest to `share`. */
+/**
+ * The map with its coverage scaled up so that the cut keeps the share of it nearest to `share`. The
+ * coverage never falls, so an even map that the cut keeps whole stays clear of the cutoff.
+ */
 function withShare(map: ImpostorBakeMap, cutoff: number, share: number): ImpostorBakeMap {
-	let low = 0;
+	let low = 1;
 	let high = MOST_GROWTH;
+	if (keptShare(map, cutoff) >= share) return map;
 	for (let k = 0; k < HALVINGS; k++) {
 		const middle = (low + high) / 2;
-		if (keptShare(map, cutoff, middle) < share) low = middle;
+		if (keptShare(grown(map, middle), cutoff) < share) low = middle;
 		else high = middle;
 	}
-	const under = share - keptShare(map, cutoff, low);
-	const scale = under < keptShare(map, cutoff, high) - share ? low : high;
+	const [under, over] = [grown(map, low), grown(map, high)];
+	return share - keptShare(under, cutoff) < keptShare(over, cutoff) - share ? under : over;
+}
+
+/** The map with its coverage scaled by `scale`, in the whole numbers that a map holds. */
+function grown(map: ImpostorBakeMap, scale: number): ImpostorBakeMap {
 	const data = Uint8Array.from(map.data);
 	for (let at = 2; at < data.length; at += 4)
 		data[at] = Math.min(255, Math.round((data[at] as number) * scale));
@@ -1334,12 +1342,11 @@ function withShare(map: ImpostorBakeMap, cutoff: number, share: number): Imposto
 const SHARE_POINTS = 4;
 
 /**
- * The share of a coverage map that the cut keeps, with its coverage scaled by `scale` first, read
- * between the texels as the bake and a GPU read it.
+ * The share of a coverage map that the cut keeps, read between the texels as the bake and a GPU read
+ * it.
  */
-function keptShare(map: ImpostorBakeMap, cutoff: number, scale = 1): number {
-	const read = (x: number, y: number) =>
-		Math.min(1, ((map.data[mapTexel(map, x, y) + 2] as number) / 255) * scale);
+function keptShare(map: ImpostorBakeMap, cutoff: number): number {
+	const read = (x: number, y: number) => (map.data[mapTexel(map, x, y) + 2] as number) / 255;
 	let kept = 0;
 	for (let y = 0; y < map.height; y++)
 		for (let x = 0; x < map.width; x++) {

@@ -16,7 +16,7 @@ import { decodePngFile } from '../png.js';
 import { imageHeader } from './audit-image.js';
 import {
 	BAKE_KEY,
-	cutoffMark,
+	cutoffMarks,
 	decodeKtx2,
 	encodePixels,
 	keyValue,
@@ -530,7 +530,7 @@ async function padKtx2(job, { pixels, kind, levels, format }) {
 			kind,
 			/** @type {Codec} */ (format),
 			levels !== 1,
-			cutoffMark(job.bytes),
+			cutoffMarks(job.bytes),
 		),
 		PADDING_KEY,
 		String(job.padding),

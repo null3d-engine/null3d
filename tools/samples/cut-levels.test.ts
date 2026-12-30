@@ -50,6 +50,9 @@ test('a packed model gets levels that keep its leaves, and every other byte move
 	const { json, read } = placed(glb);
 	const [first, map, last] = json.bufferViews;
 	expect([...read(first)]).toEqual([1, 2, 3, 4]);
+	// A compressed range, and a KTX2 file, start at a whole number of eight bytes.
+	expect(map.byteOffset % 8).toBe(0);
+	expect(last.extensions.EXT_meshopt_compression.byteOffset % 8).toBe(0);
 	expect([...read(last.extensions.EXT_meshopt_compression)]).toEqual([5, 6, 7, 8, 9]);
 	const old = placed(source);
 	const before = await decodeKtx2(old.read(old.json.bufferViews[1]), 3);

@@ -936,7 +936,49 @@ describe('a card must read as its mesh', () => {
 			return found;
 		};
 		const full = covered(0);
-		for (const mip of [1, 2])
+		for (const mip of [1, 2, 3])
 			expect(Math.abs(covered(mip) - full), `mip ${mip}`).toBeLessThan(full * 0.15);
+	});
+
+	test('stops at the last level that holds a small leaf, and keeps a solid map solid', () => {
+		const covered = (coverage: Uint8Array, mip: number, alphaCutoff: number) => {
+			const bake = bakeImpostorAtlas({
+				atlas: FRONT,
+				texels: 32,
+				samples: 4,
+				parts: [
+					{
+						positions: SQUARE.positions,
+						normals: SQUARE.normals,
+						uvs: [0, 0, 1, 0, 1, 1, 0, 1],
+						indices: SQUARE.indices,
+						color: { width: 64, height: 64, data: new Uint8Array(64 * 64 * 4).fill(255) },
+						coverage: { width: 64, height: 64, data: coverage },
+						alphaCutoff,
+						mip,
+					},
+				],
+				...BOUNDS,
+			});
+			let found = 0;
+			// The surface atlas's alpha holds the distance from the outline, past a half inside it.
+			for (let at = 3; at < bake.surface.data.length; at += 4)
+				if ((bake.surface.data[at] as number) >= 128) found++;
+			return found;
+		};
+		// One leaf of 4 by 4 texels: five levels down, eight times its mean lies under the cutoff.
+		const leaf = new Uint8Array(64 * 64 * 4).fill(255);
+		// A solid map with one clear texel: a scale under 1 would lay its levels on the cutoff.
+		const solid = leaf.slice();
+		solid[2] = 0;
+		for (let at = 2; at < leaf.length; at += 4)
+			if ((at >> 2) % 64 >= 4 || at >> 2 >= 4 * 64) leaf[at] = 0;
+		expect(covered(leaf, 0, 0.5)).toBeGreaterThan(0);
+		expect(covered(leaf, 6, 0.5)).toBeGreaterThan(0);
+		for (const cutoff of [0.33, 0.55])
+			expect(covered(solid, 6, cutoff)).toBeGreaterThan(covered(solid, 0, cutoff) * 0.95);
+		// One solid column in four, cut at a fifth: the level's even quarter shows whole, and stays so.
+		const columns = leaf.map((_, at) => ((at >> 2) % 4 === 0 ? 255 : 0));
+		expect(covered(columns, 2, 0.2)).toBeGreaterThan(covered(columns, 0, 0.2) * 1.5);
 	});
 });
