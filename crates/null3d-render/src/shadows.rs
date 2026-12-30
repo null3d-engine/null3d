@@ -2549,6 +2549,54 @@ mod tests {
         assert!(steps[0] < 0.01 && steps[2] > 0.01, "{steps:?}");
     }
 
+    /// A hero shadow makes every receiver search, so the pass and the receivers must both hear of it:
+    /// a part that one of them leaves out and the other reads would hold old casters.
+    #[test]
+    fn a_frame_s_hero_shadow_reaches_the_receivers_and_the_map_of_the_highest_casters() {
+        let mut cascades = Cascades {
+            count: 4,
+            ..Cascades::default()
+        };
+        for (cascade, texel) in cascades
+            .cascades
+            .iter_mut()
+            .zip([0.022, 0.047, 0.09, 0.245])
+        {
+            cascade.texel = texel;
+        }
+        let mut frame = ShadowFrame {
+            keeps_still: false,
+            still: StillMaps::default(),
+            cascades,
+            settings: ShadowSettings {
+                cascades: 4,
+                angular_size: 0.0093,
+                soft_taps: 24,
+                ..SETTINGS
+            },
+            camera: CellPosition::default(),
+            layers: 1,
+            drawn: 0b1111,
+            depth: CascadeDepth::default(),
+            clock: [0.0; 4],
+            shading: ShadingCamera::default(),
+            hero: None,
+        };
+        let choice = |frame: &ShadowFrame| {
+            let short = frame.short_searches();
+            (short.receivers, short.parts, frame.uniform().forward[3])
+        };
+        assert_eq!(choice(&frame), (0b0111, 0b0111, 4.0 + 7.0 / 16.0));
+        frame.hero = Some(HeroShadow {
+            bounds: HeroBox::fit([0.0, -1.0, 0.0], [0.0; 3], 1.0),
+            size: 1024,
+            layers: 1,
+            bias: 0.01,
+            normal_bias: 0.01,
+        });
+        assert_eq!(choice(&frame), (0, 0, 4.0));
+    }
+
     #[test]
     fn each_cascade_s_pass_sees_the_light_as_its_camera_and_its_layer_as_its_target() {
         let frame = ShadowFrame {

@@ -73,4 +73,6 @@ The taps keep fixed places in the shadow map. So an edge holds no grain and does
 - Any edit of the shadow library must keep the functions that the join replaces. The shader build and a unit test check it.
 - Where a triangle leans away from the sun but its smooth normals face it, the triangle still shades itself. A finer mesh is the remedy.
 - Where a surface lies in the map itself, the low casters dim it a little. A flat double-sided sheet at the default biases, in a box of 100 m with 16-bit depth, keeps 94 to 100% of its light at texels of 0.8 to 9 cm and sun angles of 3 to 79 degrees off its normal. On Ultra, it keeps 97 to 100% at texels of 0.8 cm. At 6.6 cm, it keeps 95% at 3 degrees, 81% at 11 and 72% at 45.
-- A curb of 15 cm at texels of 24.5 cm loses its shade where the shade is narrower than a texel, because the curb is low in every texel. Curbs, steps and boxes at finer texels keep the shade that the disc gives them, to 0.03 m of its width.
+- At texels of 24.5 cm, a curb of 15 cm can lose most of its shade, by where the texels fall, because it is low in most of them. In a model of ten places, the shade is 19 to 245% of its true width with the sun 31 degrees off the ground's normal. The disc's is 78 to 245% there. A step of 30 cm loses part of its shade and falls to about 30% at some places.
+- These widths are measured across the light. On the ground, a low sun draws the same shade wider: 65 cm for that curb.
+- At texels of up to 15 cm, the mean shade of a curb or a step stays within 16 points of the disc's.
