@@ -1,6 +1,6 @@
 # D-554: Creek and Island hold 60 frames a second at High, as a floor and never a limit
 
-Status: decided by the owner. Built: the engine's minimum, the scenes without one of their own, and the route check. No run of the check on the owner's MacBook is in the archive, so nothing here says that the scenes hold the floor.
+Status: decided by the owner. Built: the engine's minimum, the scenes without one of their own, and the route check. No run of the check on a Mac with an Apple GPU is in the archive, so nothing here says that the scenes hold the floor.
 
 Summary: Creek and Island must hold 60 frames a second at High, in every second of the camera route, by day, at a low sun and at night. `targetFps` is a minimum that the engine defends and never a limit, and neither scene lowers it. A stretch of any length may lack one frame, because its border can cut one, so a steady 59 fails.
 
