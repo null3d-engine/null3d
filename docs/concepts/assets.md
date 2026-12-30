@@ -196,7 +196,7 @@ Each frame sends at most the preset's texture upload budget to the GPU: 2 MiB on
 
 Each texture reports its GPU memory in `bytes`, and `textures.memoryBytes` counts every texture. Its `decodedBytes` estimates the bytes of all its levels, and `textures.decodedBytes` adds the estimates up. A texture whose budget dropped no level has equal `bytes` and `decodedBytes`.
 
-The quality preset's texture memory budget holds textures under `textureMemoryMiB`. Past it, the engine drops the largest mip levels of textures from files. It loads them again from the file once room returns, as [Quality presets](quality-presets.md#texture-memory) explains. `geometry.memoryBytes` gives the GPU memory of all meshes.
+The quality preset's texture memory budget holds textures under `textureMemoryMiB`. Past it, the engine drops the largest mip levels of textures from files. It loads them again from the file once room returns, as [Quality presets](quality-presets.md#texture-memory) explains. `geometry.memoryBytes` gives the GPU memory of all meshes. The preset limits that too, and models with levels of detail draw from a coarser level past it ([Fixed limits](quality-presets.md#fixed-limits)).
 
 `prefab.destroy()` frees a model with its meshes, materials, textures, skeleton and clips, and `mesh.destroy()` frees one mesh. The next models and meshes take the memory that they gave back. [Freeing a model](../api/assets.md#freeing-a-model) gives the order of the calls.
 

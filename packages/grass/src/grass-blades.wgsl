@@ -17,6 +17,7 @@
 
 struct ComputeBlock {
     size: vec4f,
+    // w: the rows of the picture that the levels of detail count.
     clock: vec4f,
     inverseProjection: mat4x4f,
     u0: vec4f,
@@ -200,7 +201,7 @@ fn main(@builtin(local_invocation_index) lane: u32) {
         if (culling) {
             let depth = dot(root - eye, forward);
             let share = share_by_limit(length(root - eye), limit)
-                * share_by_size(tall, depth, block.size.y * 0.5 / lens.x);
+                * share_by_size(tall, depth, block.clock.w * 0.5 / lens.x);
             if (tuft_height_kept(root, tuft_density(root, eye), share) <= 0.0) {
                 continue;
             }

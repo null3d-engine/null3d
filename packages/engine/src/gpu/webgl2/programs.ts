@@ -38,6 +38,9 @@ import {
 	TEMPLATE_BOUNCE_ESTIMATE,
 	TEMPLATE_BOUNCE_MEASURE,
 	TEMPLATE_BOUNCE_TRACE,
+	TEMPLATE_CLOUD_KEPT,
+	TEMPLATE_CLOUD_KEPT_ATMOSPHERE,
+	TEMPLATE_CLOUD_KEPT_LAYERS,
 	TEMPLATE_CLOUD_MARCH,
 	TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
 	TEMPLATE_CLOUD_MARCH_LAYERS,
@@ -497,6 +500,12 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		shader: shaders.sky_volume_physical,
 		pipeline: 'accumulate',
 	};
+	templates[TEMPLATE_CLOUD_KEPT] = { shader: shaders.sky_volume, pipeline: 'kept' };
+	templates[TEMPLATE_CLOUD_KEPT_ATMOSPHERE] = {
+		shader: shaders.sky_volume_physical,
+		pipeline: 'kept',
+	};
+	templates[TEMPLATE_CLOUD_KEPT_LAYERS] = { shader: shaders.sky_volume_layers, pipeline: 'kept' };
 	templates[TEMPLATE_BACKGROUND_CLOUDS_HISTORY] = {
 		shader: shaders.sky_volume,
 		pipeline: 'composite',

@@ -49,7 +49,7 @@ The owner ruled on the coordinator's list. "Adjusted" marks a ruling where the c
 13. **Probe detail stays L1** ([D-146](D-146-light-probe-grid.md)). L2 needs seven reads per pixel against three. three.js's L2 `LightProbeGrid` is a look under D-52, so the port maps it and lists the difference.
 14. **Splats in M3** get detail levels, streaming, a splat budget, depth mixing with meshes, and `KHR_gaussian_splatting` and SPZ files. three.js's splats have none of the first four.
 15. **Many lights at a fixed cost** (HypeHype's stochastic tile lighting) do not ship. Their noise needs temporal cleanup, and M3-A11 refused the temporal resolve ([D-206](D-206-temporal-resolve.md)).
-16. **A temporal upscaler that keeps MSAA** is dropped, because M3-A11 refused the temporal resolve. three.js's `TAAUNode` needs MSAA off.
+16. **A temporal upscaler that keeps MSAA** is dropped, because M3-A11 refused the temporal resolve. three.js's `TAAUNode` needs MSAA off. [D-561](D-561-temporal-upscale-trial.md) tries one behind a switch, and no preset turns it on.
 17. **Glints** (Deliot and Belcour, 2023) make M3-B5's car-paint flakes, through hook H4 ([Glints and hook H4](#glints-and-hook-h4)). No web engine checked has them, and the flakes stop shimmering far away.
 18. **Directional light maps and reading `NEEDLE_lightmaps`** come in M3, in the core. Light maps that a glTF file carries are intent.
 19. **The water add-on** gets river and lake water in M3, after splats. Adjusted: the FFT ocean comes in M3 too (M3-F9), about 2 hw. It is H1's first user ([D-418](D-418-public-hooks-and-marketplace.md)).

@@ -11,7 +11,8 @@
 //!   texels: the values of the inverse matrices that fit GGX by linearly transformed cosines, and
 //!   the scale and bias of their Fresnel terms, with two zeros. They load on first use. Until they
 //!   arrive both layers hold zeros, and the core lists no area light
-//!   ([`null3d_core::lights::LightTable::set_area_ready`]).
+//!   ([`null3d_core::lights::LightTable::set_area_ready`]). Past the corner, they hold the highest
+//!   casters of the sun's cascades ([`crate::sun_reach`]) while its shadows have soft edges.
 //! - The reflection probes' maps take the layers from [`FIRST_IMAGE_LAYER`] on, one each.
 //! - Each layer after the probes holds a light's image in linear light, in its corner: the
 //!   picture that a rectangle light shows over its area, the map that a spot light projects
@@ -168,16 +169,18 @@ pub struct LightTables {
     holders: Vec<(u32, usize)>,
     /// The probe layers that the array holds, from the last frame's shape: the images follow them.
     probe_layers: u32,
-    /// True once the scene's clouds cast shadows, whose map takes layer 0.
-    cloud_map: bool,
+    /// True once the frame draws a map of its own into the first layers: the clouds' shadows, or the
+    /// sun's highest casters.
+    maps: bool,
 }
 
 impl LightTables {
-    /// Makes the array wide enough for the map of the clouds' shadows
-    /// ([`crate::cloud_shadow`]), from the next frame on. It keeps that width, so shadows that go
-    /// off and on again do not make the array and the lights' images in it again.
-    pub(crate) fn keep_cloud_map(&mut self) {
-        self.cloud_map = true;
+    /// Makes the array wide enough for the map of the clouds' shadows ([`crate::cloud_shadow`]) and
+    /// for the sun's highest casters ([`crate::sun_reach`]), from the next frame on. It keeps that
+    /// width, so shadows that go off and on again do not make the array and the lights' images in it
+    /// again.
+    pub(crate) fn keep_maps(&mut self) {
+        self.maps = true;
     }
 
     /// The half floats of the two area tables, for the sketch thread to fill. The first call makes
@@ -420,7 +423,7 @@ impl LightTables {
             TABLE_SIZE
         };
         Shape {
-            size: if self.cloud_map {
+            size: if self.maps {
                 size.max(crate::cloud_shadow::MAP_SIZE)
             } else {
                 size

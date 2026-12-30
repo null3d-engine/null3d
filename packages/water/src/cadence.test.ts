@@ -11,8 +11,10 @@ import type {
 	Camera,
 	FeatureStats,
 	MeshArrays,
+	PassSurface,
 	QualityPreset,
 	SketchContext,
+	Vec3,
 } from '@null3d/engine';
 import { activateAddonDebugView, hasAddonDebugView } from '@null3d/engine/internal';
 import { createOcean, type OceanBody } from './ocean';
@@ -42,6 +44,8 @@ function fakeContext(start: QualityPreset = 'medium') {
 	/** The cadence that the add-on gave each pass, and each switch it set: the calls that it made. */
 	const passEvery: [unknown, number][] = [];
 	const passEnabled: [unknown, boolean][] = [];
+	/** The boxes of the surfaces that show the reflection, as each call gave them. */
+	const shownBy: (readonly PassSurface[] | undefined)[] = [];
 	const quality = {
 		preset: start,
 		settings: {},
@@ -137,7 +141,13 @@ function fakeContext(start: QualityPreset = 'medium') {
 			},
 		},
 		render: {
-			addPass: () => ({ name: 'water', writes: 'water', place: 1 }),
+			addPass: (options: { kind: string; shownBy?: readonly PassSurface[] }) => {
+				if (options.kind === 'reflection') shownBy.push(options.shownBy);
+				return { name: 'water', writes: 'water', place: 1 };
+			},
+			setPassShownBy(_pass: unknown, boxes?: readonly PassSurface[]) {
+				shownBy.push(boxes);
+			},
 			setPassEnabled(pass: unknown, on: boolean) {
 				passEnabled.push([pass, on]);
 			},
@@ -168,6 +178,7 @@ function fakeContext(start: QualityPreset = 'medium') {
 		/** The cadence and switch calls that the add-on made. */
 		passEvery,
 		passEnabled,
+		shownBy,
 		/** Moves the governor's steps, as the frame loop does. */
 		step(next: number) {
 			level = next;
@@ -232,11 +243,6 @@ function fakeCamera(): {
 			turn[3] = Math.cos(yaw / 2);
 		},
 	};
-}
-
-/** Makes the canvas show `camera`, as `scene.setActiveCamera` does. */
-function show(context: ReturnType<typeof fakeContext>, camera: unknown): void {
-	(context.ctx.scene as unknown as { activeCamera: unknown }).activeCamera = camera;
 }
 
 /** A number as a half float holds it, for numbers that are not tiny. */
@@ -337,91 +343,56 @@ describe('the reflection cadence', () => {
 		water.destroy();
 	});
 
-	it('draws no reflection while the water lies outside the view, and draws it in the first frame that shows the water', () => {
+	it('names the stretches of water that show the reflection, waves and all', () => {
 		const context = fakeContext('high');
-		const camera = fakeCamera();
-		show(context, camera);
-		const water = waterOn(context, { camera: camera as unknown as Camera });
-		const last = () => context.passEvery.at(-1)?.[1] as number;
-		// The river lies ahead of a camera that looks down minus z from behind it.
-		camera.to(5, 1, 20);
-		water.update();
-		water.update();
-		expect(last()).toBe(1);
-		// Turned away, it is out of view as soon as the turn is over.
-		camera.turnTo(Math.PI);
-		water.update();
-		water.update();
-		expect(last()).toBeGreaterThan(1e6);
-		// A walk that keeps it out of view, and a step of the budget, draw nothing.
-		const calls = context.passEvery.length;
-		camera.to(5, 1, 20.05);
-		water.update();
-		context.step(1);
-		water.update();
-		expect(context.passEvery.length).toBe(calls);
-		// The frame that turns back draws, whatever the wait was.
-		camera.turnTo(0);
-		water.update();
-		expect(context.passEvery.length).toBe(calls + 1);
-		expect(last()).toBe(1);
+		const lake = {
+			kind: 'lake',
+			shore: [
+				[100, 100],
+				[130, 100],
+				[130, 130],
+				[100, 130],
+			],
+		} as const;
+		const water = waterOn(context, { shapes: [RIVER, lake], level: 3, waveAmplitude: 2 });
+		const boxes = context.shownBy.at(-1) as readonly PassSurface[];
+		expect(boxes.length).toBeGreaterThan(8);
+		expect(boxes.length).toBeLessThanOrEqual(64);
+		const holds = (x: number, y: number, z: number) =>
+			boxes.some(({ min, max }) =>
+				[x, y, z].every((v, k) => (min[k] as number) <= v && v <= (max[k] as number)),
+			);
+		for (const { positions, indices } of context.meshes)
+			for (const corner of indices as Uint32Array) {
+				const [x, , z] = (positions as Float32Array).subarray(corner * 3) as unknown as Vec3;
+				expect(holds(x, 0.01, z) && holds(x, 5.99, z)).toBe(true);
+			}
+		// Nothing between the river and the lake shows the water, nor does the river's far end stand in
+		// the box of its near end.
+		expect(holds(50, 3, 50)).toBe(false);
+		for (const { min, max } of boxes) if (max[0] < 50) expect(max[0] - min[0]).toBeLessThan(5);
 		water.destroy();
 	});
 
-	it('draws the reflection some frames before a turn brings the water into view', () => {
+	it('names the whole sea with its highest crests, and none of it while the sea does not draw', () => {
 		const context = fakeContext('high');
-		const camera = fakeCamera();
-		show(context, camera);
-		const water = waterOn(context, { camera: camera as unknown as Camera });
-		camera.to(5, 1, 60);
-		const step = 0.03;
-		// The angle from the middle of the view to its side, and to the river's near end.
-		const side = Math.atan((Math.tan(Math.PI / 8) * 16) / 9);
-		const end = Math.atan(5 / 58);
-		let drawnAt = 0;
-		for (let yaw = Math.PI; yaw > 0 && drawnAt === 0; yaw -= step) {
-			camera.turnTo(yaw);
-			water.update();
-			water.update();
-			camera.turnTo(yaw - step / 2);
-			water.update();
-			if (context.passEvery.at(-1)?.[1] === 1 && yaw < Math.PI - step) drawnAt = yaw - step / 2;
-		}
-		expect(drawnAt).toBeGreaterThan(side + end + step / 2);
-		expect(drawnAt).toBeLessThan(side + end + 0.2);
-		water.destroy();
-	});
-
-	it('keeps drawing the reflection while the canvas shows another camera than the one it follows', () => {
-		const context = fakeContext('high');
-		const camera = fakeCamera();
-		show(context, camera);
-		const water = waterOn(context, { camera: camera as unknown as Camera });
-		const last = () => context.passEvery.at(-1)?.[1] as number;
-		camera.to(5, 1, 20);
-		camera.turnTo(Math.PI);
-		water.update();
-		water.update();
-		expect(last()).toBeGreaterThan(1e6);
-		// The canvas changes to a camera that may well see the water.
-		show(context, fakeCamera());
-		water.update();
-		expect(last()).toBe(1);
-		water.destroy();
-	});
-
-	it('keeps drawing the reflection where it cannot tell what the camera sees', () => {
-		const context = fakeContext('high');
-		const camera = fakeCamera();
-		show(context, camera);
-		camera.setParent({});
-		const water = waterOn(context, { camera: camera as unknown as Camera });
-		camera.to(5, 1, 20);
-		camera.turnTo(Math.PI);
-		water.update();
-		water.update();
-		expect(context.passEvery.at(-1)?.[1]).toBe(1);
-		water.destroy();
+		const ocean = createOcean(context.ctx as unknown as SketchContext, {
+			camera: fakeCamera() as unknown as Camera,
+			level: 2,
+			bands: [
+				{ tile: 64, height: 2, wind: 9, direction: 0, seed: 1 },
+				{ tile: 16, height: 1, wind: 5, direction: 1, seed: 2 },
+			],
+		});
+		const all = context.shownBy.at(-1) as readonly PassSurface[];
+		expect(all.map(({ min, max }) => [min[1], max[1]])).toEqual([[-2.5, 6.5]]);
+		expect(all[0]?.min[0]).toBeLessThan(-1e6);
+		expect(all[0]?.max[2]).toBeGreaterThan(1e6);
+		ocean.setSurfaceDrawn(false);
+		expect(context.shownBy.at(-1)).toEqual([]);
+		ocean.setSurfaceDrawn(true);
+		expect(context.shownBy.at(-1)).toEqual(all);
+		ocean.destroy();
 	});
 
 	it('draws the reflection in every 16th frame in the lowest tier at rest, and a frame while moving', () => {

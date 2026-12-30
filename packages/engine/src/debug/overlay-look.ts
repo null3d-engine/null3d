@@ -39,8 +39,10 @@ import {
 	type FeatureFact,
 	featureFacts,
 	featureGpu,
+	limitText,
 	type StatsFigures,
 	type StatsGpuStep,
+	type StatsLimit,
 	type StatsMemoryArea,
 	type StatsThread,
 } from './stats-text';
@@ -459,6 +461,10 @@ button {
 	text-overflow: ellipsis;
 }
 .gstep .val { font: 500 10px/1 ${MONO}; color: var(--gpu); white-space: nowrap; }
+.limit { display: flex; justify-content: space-between; align-items: center; height: 20px; border-top: 1px solid var(--line-soft); }
+.limit .name { font: 400 10px/1 ${FONT}; color: #b9c3d3; }
+.limit .val { font: 500 10px/1 ${MONO}; color: #d5deea; white-space: nowrap; }
+.limit .val.over { color: var(--bad-text); }
 .areas { display: grid; flex: none; }
 .areas .head, .areas .area { display: grid; grid-template-columns: 1fr 60px 60px 52px; align-items: center; gap: 6px; }
 .areas .head {
@@ -1120,6 +1126,9 @@ export class StatsCard {
 	private readonly memoryAside: Text;
 	private readonly memoryParts: Part[] = [];
 	private readonly memoryRows: MemoryRow[] = [];
+	/** The costs that the preset limits, each with its row's text by the cost's name. */
+	private readonly limitSection: HTMLElement;
+	private readonly limitRows = new Map<string, { element: HTMLElement; text: Text }>();
 	private readonly wholePage: { element: HTMLElement; text: Text };
 	private readonly rate: Text;
 	private readonly draws: Text;
@@ -1223,6 +1232,9 @@ export class StatsCard {
 			this.memoryParts.push(new Part(bar, name, color));
 			this.memoryRows.push(new MemoryRow(legend, name, label, color));
 		}
+		this.limitSection = element('div', 'block', memory);
+		sectionHead(this.limitSection, 'Limits of the preset');
+		this.limitSection.hidden = true;
 		const note = element('p', 'footnote', memory);
 		note.dataset.figure = 'page-memory';
 		element('span', 'live', note);
@@ -1388,6 +1400,22 @@ export class StatsCard {
 			(this.stepRows[k] as { row: HTMLElement }).row.hidden = true;
 	}
 
+	/** The costs that the preset limits, one line each, beside the most that each may take. */
+	private updateLimits(limits: readonly StatsLimit[]): void {
+		this.limitSection.hidden = limits.length === 0;
+		for (const each of limits) {
+			let row = this.limitRows.get(each.name);
+			if (!row) {
+				const line = element('div', 'limit', this.limitSection);
+				element('span', 'name', line).append(each.name);
+				row = figure('span', `limit:${each.name}`, line, 'val');
+				this.limitRows.set(each.name, row);
+			}
+			setText(row.text, limitText(each));
+			row.element.classList.toggle('over', each.used > each.limit);
+		}
+	}
+
 	/**
 	 * The memory register's rows: one line per area with the bytes that it uses, reserves and has
 	 * used at most. The table hides where no page asked for a report.
@@ -1488,6 +1516,7 @@ export class StatsCard {
 		const gpu = (parts[1] > 0 ? parts[1] : 0) + (parts[2] > 0 ? parts[2] : 0);
 		const share = total > 0 ? Math.round((gpu / total) * 100) : 0;
 		setText(this.memoryAside, `${share}%`);
+		this.updateLimits(figures.limits ?? []);
 		const page = memory.page;
 		this.wholePage.element.hidden = page === null;
 		if (!page) return;

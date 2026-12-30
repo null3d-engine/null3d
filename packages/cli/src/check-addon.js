@@ -80,7 +80,7 @@ const VERSION_CALL = /checkAddonVersion\(\s*['"]([^'"]+)['"]\s*,\s*VERSION\s*\)/
  * engine's own figure for the same kind of file, which has room for the glTF worker; an add-on
  * may not take more room than the engine allows it. A test keeps the two figures equal.
  */
-export const ADDON_FILE_BUDGET = { raw: 64 * 1024, gzip: 24 * 1024, brotli: 18.5 * 1024 };
+export const ADDON_FILE_BUDGET = { raw: 80 * 1024, gzip: 28 * 1024, brotli: 22 * 1024 };
 
 /**
  * The budget of each column for a built file that holds compiled shader builds (D-14, D-215). The

@@ -84,6 +84,9 @@ pub struct World<B: FrameBuilder = GpuDrivenRenderer> {
     /// The morph weights of morphed objects.
     pub morphs: MorphWeights,
     pub animation_step: f32,
+    /// True for a world with a compute pass that fills a texture. Its pipeline builds at once, in
+    /// the first frame that runs the pass, so the frame's list creates it after other commands.
+    pub fills_textures: bool,
 }
 
 impl World {
@@ -228,6 +231,7 @@ impl<B: FrameBuilder> World<B> {
             animations: None,
             animation_step: 0.0,
             morphs: MorphWeights::new(),
+            fills_textures: false,
         }
     }
 
@@ -434,6 +438,9 @@ impl<B: FrameBuilder> World<B> {
         let mut other = false;
         for command in decode(self.renderer.list(self.frame).words()) {
             let op = command.unwrap().op;
+            if op == Op::CreateComputePipeline && self.fills_textures {
+                continue;
+            }
             let creates = matches!(op, Op::CreateRenderPipeline | Op::CreateComputePipeline);
             assert!(
                 !(creates && other),

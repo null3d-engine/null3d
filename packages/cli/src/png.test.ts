@@ -37,6 +37,21 @@ describe('decodePngRgba', () => {
 		expect([...read.data]).toEqual([0, 0, 0, 10, 20, 20, 20, 30, 40, 40, 40, 50, 60, 60, 60, 70]);
 	});
 
+	it('refuses an image with a palette, whose bytes are no colors', () => {
+		const png = encode({
+			width: 2,
+			height: 1,
+			data: new Uint8Array([0, 1]),
+			channels: 1,
+			depth: 8,
+			palette: [
+				[255, 0, 0],
+				[0, 0, 255],
+			],
+		});
+		expect(() => decodePngRgba(png, 'the image')).toThrow('the image has a palette');
+	});
+
 	it('returns an RGBA image as it is', () => {
 		const source = image(4);
 		expect([...decodePngRgba(source.png, 'the image').data]).toEqual([...source.data]);

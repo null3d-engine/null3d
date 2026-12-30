@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { UPSCALE_FINER, UPSCALE_PLAIN, UPSCALE_SMALL } from '../shared/upscale-word';
 import {
 	debugStartOf,
 	ignoredSwitchesWarning,
@@ -76,6 +77,7 @@ describe('parseSwitches', () => {
 			digest: undefined,
 			bounceCounts: false,
 			loadFrames: undefined,
+			upscale: 0,
 			leaveOut: undefined,
 		});
 	});
@@ -84,6 +86,17 @@ describe('parseSwitches', () => {
 		expect(parseSwitches('?digest=on').digest).toBe('on');
 		expect(parseSwitches('?digest=fault').digest).toBe('fault');
 		expect(parseSwitches('?digest=off').digest).toBeUndefined();
+	});
+
+	it('reads ?upscale= as a ratio from 1 to 3 in thousandths, with its settings above it', () => {
+		expect(parseSwitches('?upscale=1.63').upscale).toBe(1630);
+		expect(parseSwitches('?upscale=1.63&upscale-maps=finer').upscale).toBe(1630 + UPSCALE_FINER);
+		expect(parseSwitches('?upscale=3&upscale-levels=small').upscale).toBe(3000 + UPSCALE_SMALL);
+		expect(parseSwitches('?upscale=1.41&upscale-by=fxaa').upscale).toBe(1410 + UPSCALE_PLAIN);
+		for (const word of ['', '0.5', '4', 'on'])
+			expect(parseSwitches(`?upscale=${word}`).upscale).toBe(0);
+		// The settings alone turn nothing on.
+		expect(parseSwitches('?upscale-maps=finer&upscale-levels=small').upscale).toBe(0);
 	});
 
 	it('reads ?leave-out= as the kinds of lighting that it names, and drops any other name', () => {

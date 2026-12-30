@@ -11,6 +11,7 @@ import {
 	defineFeature,
 	FeatureHost,
 	type MeshArrays,
+	type PassSurface,
 	type QualityPreset,
 	type ShaderOptions,
 	type SketchContext,
@@ -19,7 +20,6 @@ import {
 } from '@null3d/engine';
 import { absorption } from './absorption';
 import { cadenceRow, REFLECT_EVERY_MAX, REFLECT_MS, reflectionCadence } from './cadence';
-import { BOX, boxesInView } from './in-view';
 import { type Junctions, junctions } from './junction';
 import { startWaterMath, waterMath } from './math-wasm';
 import { bodyMesh, type MeshDetail } from './mesh';
@@ -219,9 +219,8 @@ export interface WaterOptions {
 	/**
 	 * The camera that the reflection follows. While it moves or turns, the reflection draws in every
 	 * frame, so a moving view never shows a mirror of an older one; a still camera keeps the cadence
-	 * that the preset and the frame-budget governor give. While the canvas shows it and all of the
-	 * water lies outside its view, the reflection does not draw. Without a camera the reflection keeps that cadence whether the
-	 * view moves or not.
+	 * that the preset and the frame-budget governor give. Without a camera the reflection keeps that
+	 * cadence whether the view moves or not.
 	 */
 	readonly camera?: Camera;
 	/**
@@ -448,23 +447,36 @@ function meshArrayBytes(arrays: MeshArrays): number {
 	);
 }
 
-/** The boxes that hold each surface with waves up to `room` meters about its level. */
-function surfaceBoxes(surfaces: readonly MeshArrays[], room: number): Float64Array {
-	const boxes = new Float64Array(surfaces.length * BOX);
-	surfaces.forEach((surface, index) => {
-		const positions = surface.positions as Float32Array;
-		const box = boxes.subarray(index * BOX, (index + 1) * BOX);
-		box.fill(Number.POSITIVE_INFINITY, 0, 3).fill(Number.NEGATIVE_INFINITY, 3);
-		for (let at = 0; at < positions.length; at++) {
-			const axis = at % 3;
-			const value = positions[at] as number;
-			box[axis] = Math.min(box[axis] as number, value);
-			box[axis + 3] = Math.max(box[axis + 3] as number, value);
+/** The most boxes that a water names for its surfaces, which the engine takes for one reflection. */
+const MOST_BOXES = 64;
+
+/**
+ * The boxes that hold the surfaces with waves up to `room` meters about their level. Each surface
+ * gives an even share of the boxes, one for each run of its triangles, so a long river's reach
+ * behind the camera does not keep the reflection drawing.
+ */
+export function surfaceBoxes(surfaces: readonly MeshArrays[], room: number): PassSurface[] {
+	const share = Math.max(Math.floor(MOST_BOXES / surfaces.length), 1);
+	return surfaces.flatMap(({ positions, indices }) => {
+		const corners = indices as Uint16Array | Uint32Array;
+		const places = positions as Float32Array;
+		const run = Math.max(Math.ceil(corners.length / 3 / share), 1) * 3;
+		const boxes: PassSurface[] = [];
+		for (let from = 0; from < corners.length; from += run) {
+			const min: [number, number, number] = [1 / 0, 1 / 0, 1 / 0];
+			const max: [number, number, number] = [-1 / 0, -1 / 0, -1 / 0];
+			for (const corner of corners.subarray(from, from + run))
+				for (let axis = 0; axis < 3; axis++) {
+					const value = places[corner * 3 + axis] as number;
+					min[axis] = Math.min(min[axis] as number, value);
+					max[axis] = Math.max(max[axis] as number, value);
+				}
+			min[1] -= room;
+			max[1] += room;
+			boxes.push({ min, max });
 		}
-		box[1] = (box[1] as number) - room;
-		box[4] = (box[4] as number) + room;
+		return boxes;
 	});
-	return boxes;
 }
 
 /** A texture of one black texel, which a water without a foam map samples. */
@@ -613,10 +625,17 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		throw new Error(
 			`@null3d/water: the foam's opacity must be from 0 to 1, and it is ${foamOpacity}`,
 		);
+	const shapes = Array.isArray(options.shapes) ? options.shapes : [options.shapes as WaterShape];
+	const bedFromShape = options.bed === 'shape';
+	const arrays = bodies.map((body, index) => {
+		const shape = shapes[index] as WaterShape;
+		return bodyMesh(shape, body, level, shape.mesh ?? options.mesh ?? {}, index, bedFromShape);
+	});
 	const pass = render.addPass({
 		kind: 'reflection',
 		writes: passes === 0 ? 'water' : `water${passes + 1}`,
 		plane: { point: [0, level, 0] },
+		shownBy: surfaceBoxes(arrays, WAVE_ROOM * waveAmplitude * Math.max(1, ripple)),
 		...(options.layers !== undefined && { layers: options.layers }),
 		...(options.reflectionScale !== undefined && { scale: options.reflectionScale }),
 	});
@@ -624,12 +643,6 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	const mirror = textures.fromPass(pass);
 	const ownFoam = foam === undefined;
 	const foamMap = foam?.texture ?? noFoam(ctx);
-	const shapes = Array.isArray(options.shapes) ? options.shapes : [options.shapes as WaterShape];
-	const bedFromShape = options.bed === 'shape';
-	const arrays = bodies.map((body, index) => {
-		const shape = shapes[index] as WaterShape;
-		return bodyMesh(shape, body, level, shape.mesh ?? options.mesh ?? {}, index, bedFromShape);
-	});
 	// The junction map also gives the vertices near a meeting the river's current there.
 	const junction = junctions(bodies, arrays);
 	const junctionMap = junctionTexture(ctx, junction);
@@ -705,17 +718,8 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	// the frame-budget governor doubles it while frames take too long. The stats overlay reads the
 	// cadence and the pass's share of a frame from the host's figures.
 	let every = 1;
-	// The reflection draws in every frame while the camera that it follows moves or turns, and in none
-	// while every body lies outside that camera's view.
-	const { camera } = options;
-	const seen = camera
-		? boxesInView(
-				camera,
-				ctx,
-				surfaceBoxes(arrays, WAVE_ROOM * waveAmplitude * Math.max(1, ripple)),
-			)
-		: undefined;
-	const cadence = reflectionCadence(camera, (next) => render.setPassEvery(pass, next), seen);
+	// The reflection draws in every frame while the camera that it follows moves or turns.
+	const cadence = reflectionCadence(options.camera, (next) => render.setPassEvery(pass, next));
 	/** True while the `water-bounds` debug view draws. */
 	let debugBounds = false;
 	const host = new FeatureHost({

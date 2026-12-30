@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { type EngineError, setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
+import { LEVEL_SWITCH_ERROR, LEVEL_SWITCH_ERROR_FLAT_TO_SUN } from '../generated/core';
 import type { CoreGlue } from '../shared/core';
 import { CoreMemory } from './memory';
 import { Material, MeshGeometry } from './resources';
@@ -145,6 +146,22 @@ describe('mesh.setLevels', () => {
 		// sphere of radius 1: 1 × 2.1445 / 0.03125 is 68.6 m. The value is a binary fraction, so
 		// the level's stored measure reads back unchanged.
 		expect(sets[0]?.fades).toBe(0b110);
+	});
+
+	test('says that the sun draws a level flat to it at every distance, by its error elsewhere', () => {
+		const { base, a, b, sets } = meshes();
+		base.setLevels([
+			{ mesh: a, error: 0.01 },
+			{ mesh: b, error: 0.04, flatToSun: true },
+		]);
+		expect(sets[0]?.switches).toEqual([LEVEL_SWITCH_ERROR, LEVEL_SWITCH_ERROR_FLAT_TO_SUN]);
+		// The errors of the two still grow from level to level.
+		expect(() =>
+			base.setLevels([
+				{ mesh: a, error: 0.04 },
+				{ mesh: b, error: 0.01, flatToSun: true },
+			]),
+		).toThrow('E1221');
 	});
 
 	test('switches a level at once where it says so, and fades the others', () => {

@@ -8,6 +8,7 @@ import {
 	TEXTURE_FORMAT_LINEAR,
 	TEXTURE_FORMAT_SHARED_EXPONENT,
 	TEXTURE_FORMAT_SRGB,
+	TEXTURE_OPTION_MEMORY_BUDGET_KIB,
 	TEXTURE_PREMULTIPLIED_ALPHA,
 	TEXTURE_STAT_BUDGET_EPOCH,
 	TEXTURE_STAT_EMPTY,
@@ -22,6 +23,7 @@ import {
 	TEXTURE_WRAP_MIRROR,
 	TEXTURE_WRAP_REPEAT,
 } from '../generated/core';
+import type { QualitySettings } from '../quality/presets';
 import type { CoreGlue } from '../shared/core';
 import type { GeneratorSource } from '../shared/images';
 import { VIDEO_FOLLOW } from '../shared/videos';
@@ -453,6 +455,24 @@ describe('textures.fromCanvas and texture.refresh', () => {
 		expect(regions).toEqual([[7, 1, 1, 2, 2]]);
 		expect(data.length).toBe(2);
 		expect(memoryBytes(memory, DATA_ADDRESS, 4)).toEqual([31, 0, 0, 255]);
+	});
+
+	test('takes the whole canvas again when a lost GPU held the texels beside a rectangle', () => {
+		const { textures, data, regions, memory, lose } = fakeCore();
+		const texture = textures.fromCanvas(canvas(4, 4, place));
+		texture.refresh({ x: 1, y: 1, width: 2, height: 2 });
+		expect(regions).toHaveLength(1);
+		expect(data).toHaveLength(1);
+		lose();
+		const errors: Error[] = [];
+		textures.remakeLost((error) => errors.push(error));
+		expect(errors).toEqual([]);
+		expect(data).toHaveLength(2);
+		expect(memoryBytes(memory, DATA_ADDRESS, 4)).toEqual([31, 0, 0, 255]);
+		texture.destroy();
+		textures.remakeLost((error) => errors.push(error));
+		expect(errors).toEqual([]);
+		expect(data).toHaveLength(2);
 	});
 
 	test('waits with a rectangle that is on its way instead of sending the whole canvas', () => {
@@ -1133,4 +1153,25 @@ test('the progressive and priority options are checked in every build', () => {
 	expect(() =>
 		textures.fromData({ width: 2, height: 2, data: texels, progressive: true, holdBackLevels: 2 }),
 	).not.toThrow();
+});
+
+test("a budget that a caller sets below the setting's range never passes the setting", () => {
+	const budgets: number[] = [];
+	const glue = {
+		setTextureOption: (option: number, value: number) => {
+			if (option === TEXTURE_OPTION_MEMORY_BUDGET_KIB) budgets.push(value);
+			return 0;
+		},
+	} as unknown as CoreGlue;
+	const core = new CoreMemory(glue, new WebAssembly.Memory({ initial: 1 }));
+	const textures = new Textures(core, () => {}, { frame: 3, now: 0 }, 0);
+	const setting = (textureMemoryMiB: number) =>
+		textures.applyQuality({ textureMemoryMiB } as QualitySettings, ['textureMemoryMiB']);
+	setting(2);
+	textures.setMemoryBudget(1500);
+	textures.setMemoryBudget(3 * 1024 * 1024);
+	// Ultra has no limit on desktops, so there the caller's value counts as it is.
+	setting(Number.POSITIVE_INFINITY);
+	textures.setMemoryBudget(3 * 1024 * 1024);
+	expect(budgets).toEqual([2048, 2, 2048, 0, 3072]);
 });

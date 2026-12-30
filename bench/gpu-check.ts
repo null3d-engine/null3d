@@ -1,7 +1,7 @@
 // The GPU check: compares this checkout's GPU time per frame with a baseline's, on S4 and S6 on
-// WebGPU at Medium and High, in Chrome on this computer's GPU. CI's benchmark job has no GPU timer,
-// so a pull request that changes shaders or how the engine draws runs this before it merges and
-// records the line it prints in a GPU-Checked trailer (.dev/pull-requests.md). The nightly
+// WebGPU at Medium and High with MSAA, and on S4 at High as it ships, in Chrome on this computer's
+// GPU. CI's benchmark job has no GPU timer, so a pull request that changes shaders or how the
+// engine draws runs this before it merges and records the line it prints in a GPU-Checked trailer (.dev/pull-requests.md). The nightly
 // comparison of main runs it against the night before's build. It needs a computer with a GPU of
 // its own; on a machine without a GPU timer, it reports the check as not measured.
 //
@@ -37,11 +37,11 @@ import { cachedBaseline, prepareBaseline, readPreparedBaseline, run } from './li
 import type { Comparison } from './lib/compare';
 import {
 	GPU_CHECK_PAGE,
-	GPU_CHECK_PRESETS,
-	GPU_CHECK_SCENES,
+	GPU_CHECK_ROWS,
+	type GpuCheckRow,
 	gpuCheckPasses,
 	gpuCheckResult,
-	type PresetComparison,
+	type RowComparison,
 } from './lib/gpu-check';
 import { benchPagesFresh, comparePagesDir, ensureBenchPages } from './lib/serve';
 
@@ -168,11 +168,15 @@ export function runComparison(base: string, args: readonly string[]): string {
 	return join(folder, made[0] as string);
 }
 
-/** Compares the two builds at one preset with the benchmark command, and reads its summary. */
-function comparePreset(base: string, preset: string, options: GpuCheckOptions): PresetComparison {
+/** Compares the two builds for one row with the benchmark command, and reads its summary. */
+function compareRow(
+	base: string,
+	{ name, scenes, switches }: GpuCheckRow,
+	options: GpuCheckOptions,
+): RowComparison {
 	const folder = runComparison(base, [
 		'--scenes',
-		GPU_CHECK_SCENES.join(','),
+		scenes.join(','),
 		'--pages',
 		GPU_CHECK_PAGE,
 		'--runs',
@@ -180,16 +184,17 @@ function comparePreset(base: string, preset: string, options: GpuCheckOptions): 
 		'--seconds',
 		String(options.seconds),
 		'--switches',
-		`preset=${preset}`,
+		switches,
 	]);
 	const summaryFile = join(folder, 'summary.json');
-	if (!existsSync(summaryFile)) throw new Error(`the comparison at ${preset} wrote no summary`);
+	if (!existsSync(summaryFile)) throw new Error(`the comparison at ${name} wrote no summary`);
 	const summary = JSON.parse(readFileSync(summaryFile, 'utf8')) as {
 		comparisons: Comparison[];
 		verdict: { measurementChanges: string[] };
 	};
 	return {
-		preset,
+		name,
+		scenes,
 		comparisons: summary.comparisons,
 		measurementChanges: summary.verdict.measurementChanges,
 	};
@@ -203,7 +208,7 @@ function commitsText(base: string): string {
 	return `${short(baseCommit)}..${short('HEAD')}${dirty ? ' with uncommitted changes' : ''}`;
 }
 
-/** Times both builds at each preset, and writes and prints the trailer line. */
+/** Times both builds for each row, and writes and prints the trailer line. */
 function measure(options: GpuCheckOptions): void {
 	const base = preparedBaseDir(options);
 	if (!benchPagesFresh(REPO_ROOT, comparePagesDir('new')))
@@ -211,8 +216,8 @@ function measure(options: GpuCheckOptions): void {
 			`this checkout's pages are not built from its sources as they are: run ${PREPARE}`,
 		);
 	mkdirSync(CHECK_DIR, { recursive: true });
-	const presets = GPU_CHECK_PRESETS.map((preset) => comparePreset(base, preset, options));
-	const result = gpuCheckResult(presets, commitsText(base));
+	const rows = GPU_CHECK_ROWS.map((row) => compareRow(base, row, options));
+	const result = gpuCheckResult(rows, commitsText(base));
 	writeFileSync(join(CHECK_DIR, 'result.txt'), `${result.line}\n`);
 	console.log(`\n${result.line}`);
 	if (!gpuCheckPasses(result)) process.exitCode = 1;
