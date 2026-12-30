@@ -4,12 +4,21 @@
 // that it writes (`tools/lib/late-code-check.ts`).
 
 import { describe, expect, spyOn, test } from 'bun:test';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+	cpSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
 	joinersOf as allJoinersOf,
 	builtModules,
+	checkAll,
 	checkJoins,
 } from '../../../../tools/lib/late-code-check';
 import {
@@ -310,6 +319,39 @@ describe('the debug views that draw shadows', () => {
 			await expect(checkJoins(folder, 'shaders-clash-wgsl.mjs', every)).rejects.toThrow(
 				'it declares other_table at group 0, binding 3',
 			);
+		} finally {
+			rmSync(folder, { recursive: true, force: true });
+		}
+	});
+
+	test('the shader check reads every module in runs beside each other, and one bad module stops it', async () => {
+		const folder = mkdtempSync(join(tmpdir(), 'late-code-runs-'));
+		const write = (name: string, sources: readonly string[]) => {
+			const builds = sources.map((source) => ({ wgsl: { source }, glsl: null }));
+			writeFileSync(
+				join(folder, `shaders-${name}-wgsl.js`),
+				`export const SHADERS = { debug_view: ${JSON.stringify(builds)} };`,
+			);
+		};
+		try {
+			for (const name of ['sun-join', 'object-parts'])
+				for (const target of ['wgsl', 'glsl'])
+					cpSync(
+						join(FOLDER, `shaders-${name}-${target}.ts`),
+						join(folder, `shaders-${name}-${target}.ts`),
+					);
+			// Builds that share a text all count, and one that takes no code does not.
+			write('a', [wgsl.source, wgsl.source]);
+			write('b', ['fn fs() {\n}\n']);
+			write('c', [`${wgsl.source}\n`]);
+			expect(await checkAll(folder, 1)).toBe(3);
+			expect(await checkAll(folder, 2)).toBe(3);
+			const clash = '@group(0) @binding(3)\nvar other_table: texture_2d_array<f32>;\n';
+			write('d', [wgsl.source, `${wgsl.source}\n${clash}`]);
+			for (const count of [1, 2, 9])
+				await expect(checkAll(folder, count)).rejects.toThrow(
+					'it declares other_table at group 0, binding 3',
+				);
 		} finally {
 			rmSync(folder, { recursive: true, force: true });
 		}

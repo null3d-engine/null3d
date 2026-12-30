@@ -7,10 +7,12 @@
 // build runs this file after it writes the modules, and a unit test runs the same check on one small
 // module of each kind.
 // An imported module stays in memory until its process ends, and the modules hold gigabytes, so the
-// check reads them in runs of its own file, one after another, each with a small share of them.
+// check reads them in runs of its own file, each with a small share of them. As many runs work beside
+// each other as the processors and the free memory hold.
 //   bun tools/lib/late-code-check.ts [folder of the modules] [first module] [count of modules]
-import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { availableParallelism, freemem } from 'node:os';
 import { join } from 'node:path';
 import type {
 	GlslStage,
@@ -38,6 +40,11 @@ export interface Joiners {
 	readonly parts: PartJoiner;
 	/** Every read that a joined shader must declare the name of: the parts' functions and the rest. */
 	readonly reads: ReadonlyMap<string, RegExp>;
+	/**
+	 * Each stage that these joiners have checked, by its text and then its lists of bindings, and true
+	 * for one that takes code. Many builds share a stage, and equal ones have equal faults.
+	 */
+	readonly checked: Map<string, Map<string, boolean>>;
 }
 
 const PARTS = Object.keys(PART_FUNCTIONS) as JoinedPart[];
@@ -89,15 +96,16 @@ function partProblems(
 	reads: ReadonlyMap<string, RegExp>,
 ): string[] {
 	const held = declared(source, target);
-	const functions = [...source.matchAll(FUNCTION)].map((match) => match[1] as string);
-	return [
-		...[...reads]
-			.filter(([name, read]) => !held.has(name) && read.test(source))
-			.map(([name]) => `it reads ${name} and does not declare it`),
-		...functions
-			.filter((name, at) => functions.indexOf(name) !== at)
-			.map((name) => `it declares ${name} twice`),
-	];
+	// Most names are not in the text at all, which a search for the plain name finds fastest.
+	const problems = [...reads]
+		.filter(([name, read]) => !held.has(name) && source.includes(name) && read.test(source))
+		.map(([name]) => `it reads ${name} and does not declare it`);
+	const seen = new Set<string>();
+	for (const [, name = ''] of source.matchAll(FUNCTION)) {
+		if (seen.has(name)) problems.push(`it declares ${name} twice`);
+		seen.add(name);
+	}
+	return problems;
 }
 
 /** The joiners from the modules in `folder`. */
@@ -116,6 +124,7 @@ export async function joinersOf(folder: string): Promise<{ wgsl: Joiners; glsl: 
 			soft: sunJoiner(target, sun_join),
 			parts: partJoiner(target, object_parts),
 			reads: readsOf(text ?? '', target),
+			checked: new Map(),
 		};
 	};
 	return { wgsl: await of('wgsl'), glsl: await of('glsl') };
@@ -129,7 +138,7 @@ function joinBelow(
 	faults: string[],
 ): number {
 	if (!value || typeof value !== 'object') return 0;
-	const { source, textures } = value as Partial<WgslShader & GlslStage>;
+	const { source, textures, uniformBlocks } = value as Partial<WgslShader & GlslStage>;
 	if (typeof source !== 'string') {
 		let joined = 0;
 		for (const [name, part] of Object.entries(value))
@@ -138,11 +147,18 @@ function joinBelow(
 	}
 	const own = !OF_CLOUDS.test(path) && OWN_NAME.exec(source);
 	if (own) faults.push(`${path} ships ${own[0]}, which only the soft edges may hold`);
+	const { parts, checked } = textures ? joiners.glsl : joiners.wgsl;
+	const bindings = JSON.stringify([textures, uniformBlocks]);
+	const known = checked.get(source) ?? new Map<string, boolean>();
+	checked.set(source, known);
+	const before = known.get(bindings);
+	if (before !== undefined) return before ? 1 : 0;
+	const fitting = PARTS.filter((name) => parts.fits(name, source));
+	const takes = READS_SUN.test(source) || fitting.length > 0;
+	known.set(bindings, takes);
+	if (!takes) return 0;
 	// A build that already holds the soft-edge functions (the cloud fog's own build) needs no join.
 	const soft = READS_SUN.test(source) && !HAS_SOFT.test(source);
-	const { parts } = textures ? joiners.glsl : joiners.wgsl;
-	const fitting = PARTS.filter((name) => parts.fits(name, source));
-	if (!READS_SUN.test(source) && fitting.length === 0) return 0;
 	const said = (what: string, join: () => readonly string[]) => {
 		try {
 			for (const problem of join()) faults.push(`${path}: ${what} not fit a shader: ${problem}`);
@@ -196,6 +212,24 @@ export async function checkJoins(
 
 /** The modules that one run reads, which bounds its memory. */
 const MODULES_PER_RUN = 250;
+/** The memory that one run may take, in bytes. */
+const RUN_MEMORY = 2 ** 30;
+
+/** The memory that new programs can take, in bytes. `freemem` leaves out what the system can take back. */
+function availableMemory(): number {
+	if (process.platform === 'linux') {
+		const kilobytes = /^MemAvailable:\s+(\d+) kB$/m.exec(readFileSync('/proc/meminfo', 'utf8'));
+		if (kilobytes) return Number(kilobytes[1]) * 1024;
+	}
+	if (process.platform === 'darwin') {
+		const { stdout } = spawnSync('vm_stat', { encoding: 'utf8' });
+		const page = Number(/page size of (\d+) bytes/.exec(stdout ?? '')?.[1]);
+		const pages = [...(stdout ?? '').matchAll(/^Pages (?:free|inactive|speculative):\s+(\d+)/gm)];
+		const bytes = pages.reduce((sum, [, count]) => sum + Number(count) * page, 0);
+		if (bytes > 0) return bytes;
+	}
+	return freemem();
+}
 
 /** Checks `count` modules of `folder` from the one at `first`, and prints how many builds take code. */
 async function checkRun(folder: string, first: number, count: number): Promise<void> {
@@ -206,19 +240,54 @@ async function checkRun(folder: string, first: number, count: number): Promise<v
 	console.log(joined);
 }
 
-/** Checks every module of `folder` in runs of their own, and returns how many builds take code. */
-function checkAll(folder: string): number {
-	let joined = 0;
-	for (let first = 0; first < builtModules(folder).length; first += MODULES_PER_RUN) {
-		const run = [import.meta.path, folder, String(first), String(MODULES_PER_RUN)];
-		const { status, error, stdout } = spawnSync(process.execPath, run, {
-			encoding: 'utf8',
-			stdio: ['ignore', 'pipe', 'inherit'],
+/** Runs this file for `count` modules of `folder` from the one at `first`, and returns what it prints. */
+function startRun(folder: string, first: number, count: number): Promise<number> {
+	return new Promise((resolve, reject) => {
+		const run = spawn(process.execPath, [import.meta.path, folder, String(first), String(count)], {
+			stdio: ['ignore', 'pipe', 'pipe'],
 		});
-		if (error) throw error;
-		if (status !== 0) process.exit(status ?? 1);
-		joined += Number(stdout);
-	}
+		let [printed, said] = ['', ''];
+		run.stdout.on('data', (text) => {
+			printed += text;
+		});
+		run.stderr.on('data', (text) => {
+			said += text;
+		});
+		run.on('error', reject);
+		run.on('close', (status) => {
+			if (status === 0 && /^\d+\s*$/.test(printed)) resolve(Number(printed));
+			else
+				reject(new Error(`the check of modules ${first} to ${first + count - 1} failed:\n${said}`));
+		});
+	});
+}
+
+/**
+ * Checks every module of `folder` in runs of `count` modules, beside each other, and returns how many
+ * builds take code. It throws when a run fails, once the runs under way have ended.
+ */
+export async function checkAll(folder: string, count = MODULES_PER_RUN): Promise<number> {
+	const modules = builtModules(folder).length;
+	const together = Math.min(
+		availableParallelism(),
+		Math.max(1, Math.floor(availableMemory() / RUN_MEMORY)),
+	);
+	let [next, joined] = [0, 0];
+	const faults: unknown[] = [];
+	const work = async () => {
+		while (next < modules && faults.length === 0) {
+			const first = next;
+			next += count;
+			try {
+				const taken = await startRun(folder, first, count);
+				joined += taken;
+			} catch (error) {
+				faults.push(error);
+			}
+		}
+	};
+	await Promise.all(Array.from({ length: together }, work));
+	if (faults.length > 0) throw faults[0];
 	return joined;
 }
 
@@ -227,7 +296,7 @@ if (import.meta.main) {
 		process.argv.slice(2);
 	if (first !== undefined) await checkRun(folder, Number(first), Number(count));
 	else {
-		const joined = checkAll(folder);
+		const joined = await checkAll(folder);
 		if (joined === 0)
 			throw new Error(
 				'no built shader has the functions that the code on first use joins at, so no scene would ever draw it',
