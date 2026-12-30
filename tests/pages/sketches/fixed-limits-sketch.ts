@@ -10,7 +10,7 @@ export default defineSketch((ctx) => {
 	);
 	scene.createDirectionalLight({ direction: [-1, -2, -2], intensity: 3 });
 	scene.createMesh({
-		mesh: geometry.sphere({ widthSegments: 384, heightSegments: 288, levels: true }),
+		mesh: geometry.sphere({ widthSegments: 768, heightSegments: 576, levels: true }),
 		material: materials.standard({ color: '#c08040' }),
 	});
 	page.onMessage((name, data) => {

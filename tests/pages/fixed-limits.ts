@@ -11,9 +11,9 @@ import { progress, run } from './lib/result';
 
 /** How long the page waits for the engine to act on a limit. A software GPU takes seconds a frame. */
 const WAIT_MS = 60_000;
-/** The limits at the start, and those that the sketch sets later. */
-const START = { maxPixels: 100_000, geometryMemoryMiB: 2 };
-const LATER = { maxPixels: 40_000, geometryMemoryMiB: 1 };
+/** The limits at the start, and those that the sketch sets later, near the least that each takes. */
+const START = { maxPixels: 100_000, geometryMemoryMiB: 24 };
+const LATER = { maxPixels: 70_000, geometryMemoryMiB: 16 };
 const MIB = 1024 * 1024;
 
 run('fixed-limits', async () => {

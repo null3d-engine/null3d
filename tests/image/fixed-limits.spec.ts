@@ -41,13 +41,13 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const)
 		expect(atStart).toBeLessThanOrEqual(100_000);
 		expect(atStart).toBeGreaterThan(98_000);
 		expect(start.pixels).toEqual({ used: atStart, asked: WHOLE, limit: 100_000, cut: true });
-		expect(start.geometry).toMatchObject({ limit: 2 * MIB, cut: true });
-		expect(start.geometry.asked).toBeGreaterThan(2 * MIB);
+		expect(start.geometry).toMatchObject({ limit: 24 * MIB, cut: true });
+		expect(start.geometry.asked).toBeGreaterThan(24 * MIB);
 		// The sketch's lower limits reach the canvas of the page and the core.
-		expect(after).toBeLessThanOrEqual(40_000);
-		expect(after).toBeGreaterThan(39_000);
-		expect(later.pixels).toEqual({ used: after, asked: WHOLE, limit: 40_000, cut: true });
-		expect(later.geometry).toMatchObject({ limit: MIB, cut: true });
+		expect(after).toBeLessThanOrEqual(70_000);
+		expect(after).toBeGreaterThan(68_000);
+		expect(later.pixels).toEqual({ used: after, asked: WHOLE, limit: 70_000, cut: true });
+		expect(later.geometry).toMatchObject({ limit: 16 * MIB, cut: true });
 		// The second cut of the canvas gives no second warning.
 		const about = (setting: string) =>
 			warnings.filter((text) => text.includes(`the quality setting ${setting}:`)).length;
