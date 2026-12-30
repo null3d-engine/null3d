@@ -34,9 +34,12 @@ const MAX_DIFF_RATIO = 0.001;
 /**
  * How far a pixel moves, in levels of 255, when it loses its shadow. Kept maps have texels a
  * thirty-second part larger, which moves the edge of a shadow by less: 0.001% of the late scene's
- * pixels pass this on a software GPU, and 0.68% do once its cards cast no shadow.
+ * pixels pass this on a software GPU, and 0.68% do once its seven cards cast no shadow. The last
+ * card's shadow lies mostly outside the compared part and has the smallest share, 0.045%, so the
+ * limit is less than half of that.
  */
 const SHADOW_LEVELS = 40;
+const MAX_SHADOW_RATIO = 0.0002;
 /** The wait for one page of a two-page comparison: a heavy scene on the software GPU. */
 const PAIR_PAGE_MS = 150_000;
 /** The wait for one page of the late scene, which loads three times. */
@@ -209,7 +212,7 @@ testInOwnBrowser(
 			SHADOW_LEVELS,
 		);
 		expect(share, 'the share of pixels that lost or gained a shadow').toBeLessThanOrEqual(
-			MAX_DIFF_RATIO,
+			MAX_SHADOW_RATIO,
 		);
 	},
 );
