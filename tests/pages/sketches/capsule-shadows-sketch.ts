@@ -5,14 +5,15 @@
 // radius. ?far= sets the camera's far plane, in meters.
 //
 // ?ao turns ambient occlusion on. ?wall stands a wall between the camera and the scene's middle.
-// ?objects adds a low slab at the capsule's feet, like a person's shoes, and a blended sheet
-// beside it. ?sun lights the scene and the slab with a sun alone and no ambient light, with contact
-// shadows.
+// ?bounce draws the screen-space bounce light from the wall and the floor. ?objects adds a low slab
+// at the capsule's feet, like a person's shoes, and a blended sheet beside it. ?sun lights the
+// scene and the slab with a sun alone and no ambient light, with contact shadows.
 import { defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
 const AO = params.has('ao');
 const SUN = params.has('sun');
+const BOUNCE = params.has('bounce');
 const OBJECTS = params.has('objects');
 /** The capsule's radius in meters. */
 const RADIUS = Number(params.get('radius') ?? 0.25);
@@ -25,7 +26,7 @@ export default defineSketch(({ scene, materials, geometry, quality, post }) => {
 	quality.set({
 		governor: false,
 		aoScale: 0.5,
-		bounceRays: 0,
+		bounceRays: BOUNCE ? 8 : 0,
 		contactShadowSteps: SUN ? 8 : 0,
 	});
 	if (AO) post.set({ ao: { radius: 0.8, scale: 2 } });

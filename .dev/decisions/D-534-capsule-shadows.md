@@ -32,6 +32,10 @@ The manifest's `capsule-shadows` pictures draw a plain floor in ambient light wi
 
 A floor past the reach, and a scene in the sun alone with contact shadows, match the picture without the capsule. The manifest compares them at a threshold of zero levels, with at most 0.05% of pixels allowed to differ. It does not compare bytes.
 
+### The bounce light
+
+`capsule-shadows-bounce` draws the red wall, the capsule 0.25 m in front of it and the screen-space bounce light that the wall and the floor send. On that picture at 480 x 270 on a Mac's GPU (WebGPU, High), 3,628 floor pixels with a patch of 3 levels or more take a mean 8.01 levels of bounce light on the red channel. Their patch grows from 5.19 levels without bounce light to 6.87 with it. The pass darkens the bounce light as well as the sky's light, because the opaque pass and the bounce light both read the occlusion channel that it writes.
+
 ### Through a wall
 
 The pass is screen-space and tests no occluder. It reads only the visible surface's depth and normal. A wall's face faces the camera, away from a capsule behind it, so the wall takes no patch. The floor on the camera's side of the wall, within the capsule's reach, takes a faint patch.
