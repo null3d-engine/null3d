@@ -292,6 +292,20 @@ describe('the plan of a new rendering feature', () => {
 		];
 		expect(drawnOn(paint, 'webgpu').sort()).toEqual(['paint', 'paint-plain']);
 	});
+
+	it("adds a test of the preset's own mode and keeps the pictures of the references' mode", () => {
+		const glow: ImageTest[] = [
+			{ name: 'glow', sketch: 'sketches/glow.ts', hold: 1 },
+			{ name: 'glow-clear', sketch: 'sketches/glow.ts?clear', hold: 1, switches: ['alpha'] },
+			{
+				name: 'glow-clear-preset',
+				sketch: 'sketches/glow.ts?clear',
+				hold: 1,
+				switches: ['alpha', 'antialias=preset'],
+			},
+		];
+		expect(drawnOn(glow, 'webgpu').sort()).toEqual(['glow', 'glow-clear', 'glow-clear-preset']);
+	});
 });
 
 describe('GPU occlusion culling on SwiftShader', () => {

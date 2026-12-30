@@ -240,25 +240,26 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   takes 14% and 100 m. The ramp reads the billow channel that the density
   already reads, so the march reads the field no more often than before.
 - **The history.** The march shares the volumetric clouds' history and its step. While the layers
-  draw, the history's source holds the camera's place in kilometers. A move of up to 1 km keeps a
-  quarter of the history, as a turn does, and a longer jump starts it again. A drift moves the
-  history along the place's x and z by the wind at the dominant layer's height, measured from the
-  camera, so the old frames line up with the clouds. A still view keeps four frames while the boil
-  or the towers move, because the history cannot reproject their shape change. Where this frame's
+  draw, the history's source holds the camera's place in kilometers. The wind and the camera's
+  flight move the history as they move the dominant layer at the height that the camera sees of it,
+  so the old frames line up with the clouds. A move that carries them too far across the screen, or
+  farther than 1 km in a sixtieth of a second, starts the history again ([D-555](D-555-clouds-in-turns.md)). While the clouds move, a pixel
+  keeps its newest march alone, because an older one is softer and stands where the clouds were. Where this frame's
   opacity differs from the history's by more than a quarter, the history gives way, so a lobe that
   is born or dies does not trail. The glow of a light behind the clouds stays out of the history,
   since the clouds drift and the light does not, so the draw adds it. The march stops early in a
   thick cloud except near a light. Clouds that drift toward a light therefore take the share of
   light that they let through from the frame's own march, not from the history. The boil counts
   toward a sky map's redraw, so a map does not freeze while only the detail moves. When too much
-  changes in one frame, the history starts again: the sun or the moon turns more than 3 degrees, a
+  changes in one frame, the history starts again: the sun or the moon turns more than 3 degrees
+  in a sixtieth of a second, or in one frame under clouds that stand still, a
   value of the clouds changes by more than a tenth of its full step, or the kind of a visible layer
   changes. Without that, drifting clouds keep three quarters of the old sky and lose it block by
   block. That one frame marches every pixel, as a turning frame does, so the picture is whole. A
   smaller change keeps a share in every frame: a day in half a minute turns the sun by 0.2 degrees
   at 60 frames a second, and a weather that comes in over a second changes a value by a sixtieth. A
   sky that leaps in every frame starts the history at its first leap and again as it comes to rest.
-  The march runs in every frame while the clouds move, at about the turning figure.
+  While the clouds or the camera move, each frame marches some of the pixels in turn.
 - **The planes.** Low and Medium, the sky's maps and the panorama draw each layer as a plane. The
   plane sits at the middle of the layer's body and shows from below or from above. The planes fade
   octaves finer than the pixel's footprint. The footprint's mean width sets the fade, so a grazing
@@ -289,6 +290,12 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   array of structures holds its values at 16 bits on an Adreno 619 driver.
 - **Low.** Where the analytic sky stands in for the physical sky, the layer that hides the most of
   the sky draws as the analytic sky's flat layer.
+
+- **The clear air between towers.** Over the body a layer's cloud stands in its towers alone, each inside
+  its own cell. The march asks once for each empty stretch how far the ray runs before it can meet a
+  tower, and its steps on that way evaluate no tower. They stand where they stood, so the picture is
+  the same bit for bit. The stretch ends at the cell's side, at the body, or where the
+  ray enters a circle that holds the tower with its crowns and its anvil.
 
 Rejected:
 
@@ -322,5 +329,4 @@ Rejected:
   checks the sea view from above while it drifts, and the cost test times a sea of cloud from 3 km
   up.
 - Open: the layers cast no shadow and draw no light shafts, and a tower shades no layer beside it
-  ([gaps](../gaps.md)). A still camera whose clouds drift costs about the turning figure, because
-  the kept pixels pay the layered shader's cost ([gaps](../gaps.md)).
+  ([gaps](../gaps.md)).

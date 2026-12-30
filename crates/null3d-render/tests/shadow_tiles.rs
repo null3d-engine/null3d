@@ -160,6 +160,35 @@ fn webgpu_tiles_draw_only_when_their_casters_or_lights_move() {
     tiles_draw_only_when_their_casters_or_lights_move(GpuDrivenRenderer::new(Default::default()));
 }
 
+/// The sun's hero keeps the atlas's last tile to itself. With more spot lights than the other tiles
+/// hold, the lights that win a tile rest in it, instead of losing every tile in each frame.
+fn check_a_hero_beside_too_many_lights<B: Tiles>(renderer: B) {
+    let mut world = world(renderer, TWO_TILES);
+    let hero = world.objects[0];
+    let (_, sun) = world.add_sun(1);
+    let table = world.light_table.as_mut().unwrap();
+    table.set_hero(sun, hero).unwrap();
+    table.set_value(sun, value::HERO_SIZE, 256.0).unwrap();
+    for x in [-3.0, 0.0, 3.0] {
+        world.add_spot([x, 4.0, 0.0], 6.0);
+    }
+    let mut mock = MockBackend::default();
+    world.frame = 0;
+    step(&mut world, &mut mock, true);
+    assert_eq!(world.renderer.tiles().shape().unwrap().layers, 3);
+    assert_eq!(world.renderer.tiles().drawn(), 3, "two lights and the hero");
+    for _ in 0..3 {
+        step(&mut world, &mut mock, false);
+        assert_eq!(world.renderer.tiles().drawn(), 0);
+    }
+}
+
+#[test]
+fn a_hero_beside_too_many_lights_leaves_their_tiles_at_rest() {
+    check_a_hero_beside_too_many_lights(GpuDrivenRenderer::new(Default::default()));
+    check_a_hero_beside_too_many_lights(CpuCulledRenderer::new(Default::default()));
+}
+
 #[test]
 fn webgl2_tiles_draw_only_when_their_casters_or_lights_move() {
     for multi_draw in [true, false] {
@@ -300,6 +329,67 @@ fn a_hero_tile_sizes_every_layer<B: Tiles>(renderer: B) {
             size: 256
         })
     );
+}
+
+/// The shadow memory limit halves the side of the maps that take the most until the sun's cascades
+/// and the atlas fit, on either builder, and every light keeps its tile. Room gives the sides back.
+fn the_shadow_limit_halves_the_largest_maps<B: Tiles>(renderer: B) {
+    const MIB: u64 = 1 << 20;
+    let settings = TileSettings {
+        tiles: 4,
+        size: 512,
+        point_shadows: false,
+    };
+    let mut world = world(renderer, settings);
+    let hero = world.objects[0];
+    let (_, sun) = world.add_sun(2);
+    let table = world.light_table.as_mut().unwrap();
+    table
+        .set_value(sun, value::SHADOW_MAP_SIZE, 2048.0)
+        .unwrap();
+    table.set_hero(sun, hero).unwrap();
+    table.set_value(sun, value::HERO_SIZE, 2048.0).unwrap();
+    world.add_spot([-3.0, 4.0, 0.0], 6.0);
+    let mut mock = MockBackend::default();
+    world.frame = 0;
+    // Without a limit: two cascades of 8 MiB and two layers of 16 MiB.
+    step(&mut world, &mut mock, true);
+    let fit = world.renderer.settings_mut().shadow_fit();
+    assert_eq!((fit.sun, fit.atlas), (2048, 2048));
+    assert_eq!((fit.bytes, fit.wanted), (48 * MIB, 48 * MIB));
+    // The atlas halves to 8 MiB, then the cascades to 4 MiB.
+    world.renderer.settings_mut().set_shadow_limit(20 * MIB);
+    step(&mut world, &mut mock, false);
+    let fit = world.renderer.settings_mut().shadow_fit();
+    assert_eq!((fit.sun, fit.atlas), (1024, 1024));
+    assert_eq!((fit.bytes, fit.wanted), (12 * MIB, 48 * MIB));
+    assert_eq!(
+        world.renderer.tiles().shape(),
+        Some(AtlasShape {
+            layers: 2,
+            size: 1024
+        })
+    );
+    assert_eq!(world.renderer.settings_mut().sun_shadow_cascades(), 2);
+    // The new maps draw every light's tile again.
+    assert_eq!(world.renderer.tiles().drawn(), 2);
+    step(&mut world, &mut mock, false);
+    assert_eq!(world.renderer.tiles().drawn(), 0);
+    // The limit's end gives the sides back.
+    world.renderer.settings_mut().set_shadow_limit(0);
+    step(&mut world, &mut mock, false);
+    assert_eq!(world.renderer.settings_mut().shadow_fit().bytes, 48 * MIB);
+    assert_eq!(world.renderer.tiles().shape().unwrap().size, 2048);
+}
+
+#[test]
+fn webgpu_the_shadow_limit_halves_the_largest_maps() {
+    the_shadow_limit_halves_the_largest_maps(GpuDrivenRenderer::new(Default::default()));
+}
+
+#[test]
+fn webgl2_the_shadow_limit_halves_the_largest_maps() {
+    the_shadow_limit_halves_the_largest_maps(CpuCulledRenderer::new(CpuCulledConfig::default()));
 }
 
 /// A hero tile that makes the atlas larger than the engine allows fails the frame, on either
@@ -446,8 +536,8 @@ fn a_tile_cull_and_draw_on_webgpu_reads_the_casters_alone() {
 }
 
 /// Checks that a spot light's tile, which keeps its depth while the camera moves, thins its leaf
-/// cards by the tile's own texels rather than the camera's pixels, while its casters pick their
-/// levels in its texels, on either builder.
+/// cards by the tile's own texels rather than the camera's pixels, whatever the screen's density,
+/// while its casters pick their levels in its texels, on either builder.
 fn a_tile_thins_leaf_cards_by_its_own_texels<B: Tiles>(renderer: B) {
     let mut world = world(renderer, TWO_TILES);
     world.add_spot([-3.0, 4.0, 0.0], 6.0);
@@ -456,19 +546,25 @@ fn a_tile_thins_leaf_cards_by_its_own_texels<B: Tiles>(renderer: B) {
         .settings_mut()
         .set_level_quality(null3d_render::frame::LevelQuality {
             card_pixels: 12.0,
+            card_ratio: 2.0,
             ..Default::default()
         });
     let mut mock = MockBackend::default();
     world.frame = 0;
     step(&mut world, &mut mock, true);
     assert_eq!(world.renderer.tiles().drawn(), 1);
-    let rule = world
-        .renderer
-        .settings()
-        .shadow_rule(ViewId::tile(0), None, world.renderer.tiles(), world.canvas)
-        .expect("the tile draws");
-    assert!(rule.on());
-    assert!(rule.cards > 0.0, "{}", rule.cards);
+    let rule = |world: &World<B>| {
+        world
+            .renderer
+            .settings()
+            .shadow_rule(ViewId::tile(0), None, world.renderer.tiles(), world.canvas)
+            .expect("the tile draws")
+    };
+    let plain = rule(&world);
+    assert!(plain.on());
+    assert!(plain.cards > 0.0, "{}", plain.cards);
+    world.renderer.settings_mut().set_pixel_ratio(2.0);
+    assert_eq!(rule(&world).cards, plain.cards);
 }
 
 #[test]

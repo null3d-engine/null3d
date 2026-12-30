@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it } from 'bun:test';
+import { beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
 import type { PresetCheck } from '../quality/check';
 import {
 	BUILD_AHEAD,
 	checkedSettings,
+	LIMIT_SETTINGS,
 	LIVE_SETTINGS,
 	LOWEST_TIER_SCALE,
 	lowered,
@@ -23,6 +24,7 @@ import {
 	type QualityBudgetOptions,
 	type QualityStart,
 	type QualityUpdate,
+	RAISE_LIMITS,
 	RESTART_CHANGE,
 	SketchQuality,
 } from './quality';
@@ -348,7 +350,7 @@ describe('SketchQuality.step', () => {
 });
 
 describe('the texture memory cap of phones and tablets', () => {
-	it("caps each preset's texture memory, but not the page's own value", async () => {
+	it("caps each preset's texture memory, and the page's own value too", async () => {
 		const capped = medium({ textureCapMiB: 1008 });
 		await capped.quality.setPreset('ultra');
 		expect(capped.quality.settings.textureMemoryMiB).toBe(1008);
@@ -358,7 +360,259 @@ describe('the texture memory cap of phones and tablets', () => {
 		expect(capped.quality.settings.textureMemoryMiB).toBe(256);
 		const own = medium({ textureCapMiB: 1008, options: { textureMemoryMiB: 1500 } });
 		await own.quality.setPreset('ultra');
-		expect(own.quality.settings.textureMemoryMiB).toBe(1500);
+		expect(own.quality.settings.textureMemoryMiB).toBe(1008);
+	});
+});
+
+describe('the fixed limits of a preset', () => {
+	/** What the console printed as warnings while `run` ran. */
+	async function warnings(run: () => Promise<void> | void): Promise<string[]> {
+		const printed: string[] = [];
+		const warn = spyOn(console, 'warn').mockImplementation((...parts: unknown[]) => {
+			printed.push(parts.join(' '));
+		});
+		try {
+			await run();
+		} finally {
+			warn.mockRestore();
+		}
+		return printed;
+	}
+
+	it('cuts what a sketch asks for past them, with one warning for each setting', async () => {
+		const printed = await warnings(() => {
+			const { quality } = medium();
+			quality.set({ geometryMemoryMiB: 4096 });
+			expect(quality.settings.geometryMemoryMiB).toBe(MEDIUM.geometryMemoryMiB);
+			quality.set({ geometryMemoryMiB: 8192, shadowMemoryMiB: 500 });
+			expect(quality.settings.geometryMemoryMiB).toBe(MEDIUM.geometryMemoryMiB);
+			expect(quality.settings.shadowMemoryMiB).toBe(MEDIUM.shadowMemoryMiB);
+			quality.set({ geometryMemoryMiB: 20 });
+			expect(quality.settings.geometryMemoryMiB).toBe(20);
+		});
+		expect(printed).toHaveLength(2);
+		expect(printed[0]).toContain('quality.set() asked for geometryMemoryMiB 4096');
+		expect(printed[0]).toContain(`the limit is ${MEDIUM.geometryMemoryMiB} on the medium preset`);
+		expect(printed[0]).toContain("names the 'ultra' preset or raises the limit");
+		expect(printed[1]).toContain('shadowMemoryMiB 500');
+	});
+
+	it("keeps what the page asked for, for a heavier preset's larger limit", async () => {
+		const printed = await warnings(async () => {
+			const { quality } = medium({ options: { textureMemoryMiB: 2048 } });
+			await quality.setPreset('low');
+			expect(quality.settings.textureMemoryMiB).toBe(256);
+			await quality.setPreset('high');
+			expect(quality.settings.textureMemoryMiB).toBe(1024);
+			await quality.setPreset('ultra');
+			expect(quality.settings.textureMemoryMiB).toBe(2048);
+		});
+		expect(printed).toHaveLength(1);
+	});
+
+	it('holds them on every path that brings a value', async () => {
+		const huge = {
+			textureMemoryMiB: 4096,
+			geometryMemoryMiB: 9999,
+			shadowMemoryMiB: 999,
+			maxPixels: Number.POSITIVE_INFINITY,
+		};
+		/** The four limits of `from`. */
+		const limitsOf = (from: QualitySettings) =>
+			Object.fromEntries(LIMIT_SETTINGS.map((name) => [name, from[name]]));
+		const low = limitsOf(presetSettings('low'));
+		await warnings(async () => {
+			// The page's start, whatever it hands over.
+			const { quality } = medium({
+				preset: 'low',
+				settings: { ...presetSettings('low'), ...huge },
+				options: huge,
+				textureCapMiB: 1008,
+			});
+			expect(limitsOf(quality.settings)).toEqual(low);
+			// A change that the governor or the end of the lowest tier makes.
+			await quality.setGoverned(huge);
+			expect(limitsOf(quality.settings)).toEqual(low);
+			// A step of the calibration, there and back.
+			quality.set(huge);
+			await quality.step(undefined, 'medium');
+			expect(limitsOf(quality.settings)).toEqual(limitsOf(MEDIUM));
+			await quality.step(undefined, 'low');
+			expect(limitsOf(quality.settings)).toEqual(low);
+			// Ultra has no limit of its own, but the device keeps its cap on textures.
+			await quality.setPreset('ultra');
+			quality.set(huge);
+			expect(limitsOf(quality.settings)).toEqual({ ...huge, textureMemoryMiB: 1008 });
+		});
+	});
+
+	for (const name of LIMIT_SETTINGS)
+		it(`takes no write to ${name}, and no later change raises it`, async () => {
+			const { quality, applied } = medium();
+			const settings = quality.settings as QualitySettings;
+			const limit = settings[name];
+			expect(() => {
+				settings[name] = Number.POSITIVE_INFINITY;
+			}).toThrow(TypeError);
+			expect(() => Object.assign(settings, { [name]: Number.POSITIVE_INFINITY })).toThrow(
+				TypeError,
+			);
+			expect(Object.isFrozen(settings)).toBe(true);
+			expect(() => Object.defineProperty(settings, name, { value: 1e9 })).toThrow(TypeError);
+			expect(settings[name]).toBe(limit);
+			// Every setting goes to the engine with each change, whichever setting the change names.
+			await quality.set({ shadowFilter: 1 });
+			expect(applied).toHaveLength(1);
+			expect(applied[0]?.settings[name]).toBe(limit);
+			expect(applied[0]?.settings.shadowFilter).toBe(1);
+			// What the engine takes is its own copy, so a write to it changes no later one.
+			(applied[0] as QualityUpdate).settings[name] = Number.POSITIVE_INFINITY;
+			quality.report(undefined);
+			expect(applied[1]?.settings[name]).toBe(limit);
+			expect(settings[name]).toBe(limit);
+		});
+
+	it('cuts every limit again in a change that names none of them', async () => {
+		const { quality, applied } = medium();
+		// No way of the API puts such a value here. The last cut holds even where one gets in.
+		const kept = (quality as unknown as { values: QualitySettings }).values;
+		for (const name of LIMIT_SETTINGS) kept[name] = Number.POSITIVE_INFINITY;
+		await quality.set({ shadowFilter: 1 });
+		quality.report(undefined);
+		expect(applied).toHaveLength(2);
+		for (const { settings } of applied)
+			for (const name of LIMIT_SETTINGS) expect(settings[name]).toBe(MEDIUM[name]);
+	});
+
+	it('takes no write to the preset, which would bring the limits of another', async () => {
+		const { quality, applied } = medium();
+		expect(() => {
+			(quality as { preset: QualityPreset }).preset = 'ultra';
+		}).toThrow(TypeError);
+		await quality.set({ textureMemoryMiB: Number.POSITIVE_INFINITY });
+		await quality.set({ shadowFilter: 1 });
+		expect(applied.at(-1)?.preset).toBe('medium');
+		for (const name of LIMIT_SETTINGS) expect(applied.at(-1)?.settings[name]).toBe(MEDIUM[name]);
+	});
+
+	it('shows each change in the settings that a sketch read before it', async () => {
+		const { quality } = medium();
+		const { settings } = quality;
+		await quality.set({ maxPixels: 100_000 });
+		expect(settings.maxPixels).toBe(100_000);
+		expect(quality.settings).toBe(settings);
+		await quality.setPreset('low');
+		expect({ ...settings }).toEqual(fromMedium('low'));
+		expect(structuredClone(settings)).toEqual({ ...settings });
+	});
+
+	it('takes the raised limits of the page at the start, on every preset whose own is lower', async () => {
+		const raised = { geometryMemoryMiB: 400, maxPixels: 30_000_000 };
+		const printed = await warnings(async () => {
+			const settings = checkedSettings('medium', 'medium', {}, 'webgpu', { raised });
+			const { quality } = medium({ raised, settings });
+			const now = () => [quality.settings.geometryMemoryMiB, quality.settings.maxPixels];
+			expect(now()).toEqual([400, 30_000_000]);
+			expect(quality.settings.shadowMemoryMiB).toBe(MEDIUM.shadowMemoryMiB);
+			await quality.setPreset('low');
+			expect(now()).toEqual([400, 30_000_000]);
+			// High's own geometry limit is larger, so it keeps that one.
+			await quality.setPreset('high');
+			expect(now()).toEqual([512, 30_000_000]);
+			await quality.setPreset('ultra');
+			expect(now()).toEqual([Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY]);
+			await quality.step(undefined, 'medium');
+			expect(now()).toEqual([400, 30_000_000]);
+			// A sketch asks for less as before, and a larger value is cut to the raised limit.
+			await quality.set({ geometryMemoryMiB: 100 });
+			expect(now()).toEqual([100, 30_000_000]);
+			await quality.set({ geometryMemoryMiB: 9999 });
+			expect(now()).toEqual([400, 30_000_000]);
+		});
+		expect(printed).toHaveLength(1);
+		expect(printed[0]).toContain('the limit is 400 on the medium preset');
+		expect(printed[0]).toContain('raiseLimits option');
+	});
+
+	it('raises the limits during play for a message of the page alone, and takes them back', async () => {
+		const { quality, applied, changes } = medium({ options: { shadowMemoryMiB: 60 } });
+		await warnings(async () => {
+			await quality.set({ textureMemoryMiB: 2000, geometryMemoryMiB: 100 });
+			applied.length = 0;
+			changes.length = 0;
+			quality[RAISE_LIMITS]({
+				textureMemoryMiB: 1536,
+				geometryMemoryMiB: 900,
+				shadowMemoryMiB: 200,
+				maxPixels: 9e6,
+			});
+		});
+		expect(applied).toHaveLength(1);
+		// The sketch asked for 2,000 MiB of textures and 100 of meshes, and the page's option for 60 of
+		// shadow maps.
+		const { settings } = applied[0] as QualityUpdate;
+		expect(settings.textureMemoryMiB).toBe(1536);
+		expect(settings.shadowMemoryMiB).toBe(60);
+		expect(settings.maxPixels).toBe(9e6);
+		expect(settings.geometryMemoryMiB).toBe(100);
+		expect(quality.takeRestart()).toBe(false);
+		expect(quality.takeChange()).toBe(LIVE_CHANGE);
+		// The next raise replaces the whole of this one.
+		quality[RAISE_LIMITS]({ textureMemoryMiB: 1200 });
+		expect(quality.settings).toMatchObject({
+			textureMemoryMiB: 1200,
+			geometryMemoryMiB: 100,
+			maxPixels: MEDIUM.maxPixels,
+		});
+		quality[RAISE_LIMITS](undefined);
+		expect(quality.settings.textureMemoryMiB).toBe(MEDIUM.textureMemoryMiB);
+		// Nothing changes, so nothing is sent.
+		const sent = applied.length;
+		quality[RAISE_LIMITS](undefined);
+		expect(applied).toHaveLength(sent);
+	});
+
+	it('keeps the texture memory of phones and tablets, and raises their other three limits', () => {
+		const { quality } = medium({ textureCapMiB: 1008 });
+		quality[RAISE_LIMITS]({
+			textureMemoryMiB: 1536,
+			geometryMemoryMiB: 900,
+			shadowMemoryMiB: 200,
+			maxPixels: 9e6,
+		});
+		expect(quality.settings).toMatchObject({
+			textureMemoryMiB: 1008,
+			geometryMemoryMiB: 900,
+			shadowMemoryMiB: 200,
+			maxPixels: 9e6,
+		});
+	});
+
+	it('offers a sketch no name that raises a limit', () => {
+		const { quality } = medium();
+		const names = new Set<string>();
+		for (
+			let at: object | null = quality;
+			at && at !== Object.prototype;
+			at = Object.getPrototypeOf(at)
+		)
+			for (const name of Object.getOwnPropertyNames(at)) names.add(name);
+		expect([...names].filter((name) => /raise/i.test(name))).toEqual([]);
+		expect(() =>
+			quality.set({ raiseLimits: { maxPixels: 9e6 } } as Partial<QualitySettings>),
+		).toThrow('E1213');
+	});
+
+	it('leaves Ultra without a limit', async () => {
+		const printed = await warnings(async () => {
+			const { quality } = medium();
+			await quality.setPreset('ultra');
+			expect(quality.settings.textureMemoryMiB).toBe(Number.POSITIVE_INFINITY);
+			quality.set({ textureMemoryMiB: 100_000, maxPixels: 100_000_000 });
+			expect(quality.settings.textureMemoryMiB).toBe(100_000);
+			expect(quality.settings.maxPixels).toBe(100_000_000);
+		});
+		expect(printed).toEqual([]);
 	});
 });
 

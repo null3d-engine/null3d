@@ -449,3 +449,8 @@ export const BounceCounts = 117;
 export const BounceHdrCount = 118;
 export const BounceEstimateCount = 119;
 export const BounceCountTexels = 120;
+/**
+ * The `upscale` word of the page's address, a trial, or 0 without it: the canvas's size over the
+ * drawn picture's, each way, in thousandths, with the word's settings in the bits above them.
+ */
+export const Upscale = 121;

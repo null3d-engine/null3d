@@ -39,6 +39,10 @@ Reads of the noise field for each pixel of the layered clouds:
 | The demo at 16:30 | 363 | 341 |
 | The demo at noon | 326 | 323 |
 
+Three of these views, drawn at 960 x 540 on the CPU with and without the step that crosses the clear
+air between towers, take 12 to 31% less time with it. At 480 x 270, fewer than one pixel in 150 changes by
+more than 4 levels, all at the edges of far clouds.
+
 Against a march of 384 steps, the demo at 16:30 is off by a mean of 1.1 levels of 255 at 16 steps,
 0.8 at 32 and at 48, and 0.7 at 64.
 
@@ -87,7 +91,8 @@ eighth deeper at a cover of 0.4, and a tenth to a fifth shallower at 0.5 and 0.6
   settings' own density, so a cloud of the same depth casts the same shadow. A thin marched cloud
   therefore shades less than it hides.
 - **The layered march.** Outside the clouds, a step is as long as the noise takes at the least to
-  reach a cloud. A step that ends inside a cloud is halved five times to find the surface. Behind it,
+  reach a cloud. In the air over the bodies, one step crosses to the next tower, by the towers' places
+  that the march of [D-555](D-555-clouds-in-turns.md) works out. A step that ends inside a cloud is halved five times to find the surface. Behind it,
   each step takes about the same depth of cloud, and later steps take more. No step passes the floor
   or the top of a layer. None climbs through more than a fifth of a body, except where the last steps
   of a ray share out a long way that is left. A step inside a cloud is as

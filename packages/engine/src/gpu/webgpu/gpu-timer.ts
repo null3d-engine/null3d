@@ -47,6 +47,27 @@ const SLOTS = 16;
  */
 let sampleEvery = SAMPLED_EVERY;
 
+/**
+ * True moves the passes that the timer times alone along the frame from one timed frame to the next,
+ * so a measurement of many frames gives each pass of a long frame its own time.
+ */
+let turns = false;
+
+/**
+ * What each timed frame adds to the turn, whose whole is one frame's passes. The golden ratio's
+ * fraction never falls in step with a scene that repeats every few frames, such as shadow maps that
+ * draw in turns, so the timer meets every pass in every one of those frames.
+ */
+const TURN_STEP = (Math.sqrt(5) - 1) / 2;
+
+/** The timed frames after which a frame with more passes, such as a loading one, counts no more. */
+const MOST_FRAMES = 64;
+
+/** Sets whether the passes that the timer times alone move along the frame. */
+export function setPassTurns(on: boolean): void {
+	turns = on;
+}
+
 /** Sets how many drawn frames pass between two timed frames, from 1 for every frame. */
 export function setSampleEvery(every: number): void {
 	sampleEvery = Math.max(1, Math.floor(every));
@@ -142,6 +163,16 @@ export class GpuTimer {
 	private slot = -1;
 	private passes = 0;
 	private renderMask = 0;
+	/** The place in the frame of the first pass that this frame times alone. */
+	private firstTimed = 0;
+	/** How far along the frame the timed passes stand, from 0 to 1. */
+	private turn = 0;
+	/** The most passes of a frame in this stretch of MOST_FRAMES timed frames, and in the last one. */
+	private mostNow = 0;
+	private mostBefore = 0;
+	private mostAge = 0;
+	/** Per slot, that place. */
+	private readonly firsts = new Uint32Array(SLOTS);
 	private next = 0;
 	private drawn = 0;
 	private destroyed = false;
@@ -246,7 +277,8 @@ export class GpuTimer {
 	 */
 	passWrites(render: boolean, label = 0, scope = 0): GPURenderPassTimestampWrites | undefined {
 		if (this.slot < 0) return undefined;
-		const pass = this.passes++;
+		const pass = this.passes++ - this.firstTimed;
+		if (pass < 0) return undefined;
 		if (pass < GPU_TIMED_PASSES) {
 			this.passLabels[this.slot * GPU_TIMED_PASSES + pass] = label;
 			this.scopes[this.slot * GPU_TIMED_PASSES + pass] = scope;
@@ -257,15 +289,39 @@ export class GpuTimer {
 		return pass === GPU_TIMED_PASSES ? later?.[0] : later?.[1];
 	}
 
+	/**
+	 * The most passes of a timed frame lately. The turns share out this many, so each pass gets the
+	 * same part of them where the number of passes changes from frame to frame.
+	 */
+	private mostPasses(): number {
+		this.mostNow = Math.max(this.mostNow, this.passes);
+		const most = Math.max(this.mostNow, this.mostBefore);
+		if (++this.mostAge >= MOST_FRAMES) {
+			this.mostBefore = this.mostNow;
+			this.mostNow = 0;
+			this.mostAge = 0;
+		}
+		return most;
+	}
+
 	/** Ends the frame's timing. Call it before finishing the frame's encoder. */
 	endFrame(): void {
 		const slot = this.slot;
 		if (slot < 0) return;
-		if (this.passes === 0) {
+		const first = this.firstTimed;
+		if (turns) {
+			// Two neighboring places share one pass: the later of them leaves its first pass out, and
+			// counts the others from that pass's end.
+			const step = GPU_TIMED_PASSES - 1;
+			this.turn = (this.turn + TURN_STEP) % 1;
+			this.firstTimed = step * Math.floor(this.turn * Math.ceil((this.mostPasses() - 1) / step));
+		}
+		if (this.passes <= first) {
 			this.slot = -1;
 			return;
 		}
-		this.passCounts[slot] = this.passes;
+		this.passCounts[slot] = this.passes - first;
+		this.firsts[slot] = first;
 		this.renderMasks[slot] = this.renderMask;
 		this.endedAt[slot] = this.now();
 	}
@@ -370,16 +426,27 @@ export class GpuTimer {
 		recorder.begin(this.frames[slot] as number);
 		recorder.gpuPasses(passes, this.renderMasks[slot] as number);
 		recorder.gpuTick(commonStep(times, count));
-		recorder.gpuTime(0, marked ? -markEnd / NS_PER_MS : UNTIMED);
+		const firstTimed = this.firsts[slot] as number;
+		recorder.gpuTime(0, marked && firstTimed === 0 ? -markEnd / NS_PER_MS : UNTIMED);
+		let passed = Number.NEGATIVE_INFINITY;
 		for (let pass = 0; pass < timed; pass++) {
 			const at = FIRST_PASS + 2 * pass;
-			const time = ((times[at + 1] as number) - (times[at] as number)) / NS_PER_MS;
-			recorder.gpuTime(1 + pass, ordered(times, at) ? time : UNTIMED);
+			const end = times[at + 1] as number;
+			let time = (end - (times[at] as number)) / NS_PER_MS;
+			let known = ordered(times, at);
+			if (turns && known) {
+				// What the pass adds to the frame: from the latest end of the passes before it, where
+				// it began while they still ran.
+				time = Math.max(0, end - Math.max(times[at] as number, passed)) / NS_PER_MS;
+				known = pass > 0 || firstTimed === 0;
+				passed = Math.max(passed, end);
+			}
+			recorder.gpuTime(1 + pass, known ? time : UNTIMED);
 			recorder.gpuPassRole(pass, this.passLabels[slot * GPU_TIMED_PASSES + pass] as number);
 			recorder.gpuScope(pass, this.scopes[slot * GPU_TIMED_PASSES + pass] as number);
 		}
 		const laterMs = ((times[LATER_PASS + 1] as number) - (times[LATER_PASS] as number)) / NS_PER_MS;
-		recorder.gpuLater(later && ordered(times, LATER_PASS) ? laterMs : UNTIMED);
+		recorder.gpuLater(later && !turns && ordered(times, LATER_PASS) ? laterMs : UNTIMED);
 		recorder.commit(spanMs);
 	}
 

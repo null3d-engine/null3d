@@ -152,12 +152,38 @@ export function growthLines(
 	];
 }
 
-/** The growth of each file against the base, as Markdown for CI's job summary. */
+/**
+ * How many shader files that load on a feature's first use the job summary lists. A build has
+ * thousands of them, and GitHub drops a whole summary of more than 1 MB.
+ */
+const SUMMARY_FIRST_USE_FILES = 200;
+
+/**
+ * The changes that the job summary lists: every file that a page can load at its start, and the
+ * first-use shader files that changed by the most bytes. `left` counts the files it leaves out.
+ */
+function summaryRows(changes: readonly SizeChange[]): { rows: SizeChange[]; left: number } {
+	const moved = (change: SizeChange) => Math.abs((change.head ?? 0) - (change.base ?? 0));
+	const firstUse = changes.filter((change) => firstUseShaderFile(change.file));
+	const listed = new Set(
+		firstUse.toSorted((a, b) => moved(b) - moved(a)).slice(0, SUMMARY_FIRST_USE_FILES),
+	);
+	return {
+		rows: changes.filter((change) => !firstUseShaderFile(change.file) || listed.has(change)),
+		left: firstUse.length - listed.size,
+	};
+}
+
+/**
+ * The growth of the files against the base, as Markdown for CI's job summary. The log lists every
+ * file, and the summary leaves out the first-use shader files that changed least.
+ */
 export function growthSummary(
 	changes: readonly SizeChange[],
 	explainedBy: ReadonlyMap<string, string>,
 	base: string,
 ): string {
+	const { rows, left } = summaryRows(changes);
 	return [
 		'### Download sizes against the base',
 		'',
@@ -165,11 +191,17 @@ export function growthSummary(
 		'',
 		'| File | Base | This build | Growth | Over the limit |',
 		'| --- | ---: | ---: | ---: | --- |',
-		...changes.map(
+		...rows.map(
 			(change) =>
 				`| \`${change.file}\` | ${bytes(change.base)} | ${bytes(change.head)} | ${growthText(change)} | ${verdict(change, explainedBy)} |`,
 		),
 		'',
+		...(left > 0
+			? [
+					`${left.toLocaleString('en-US')} more shader files load on a feature's first use and changed by less. The job's log lists them.`,
+					'',
+				]
+			: []),
 	].join('\n');
 }
 

@@ -2,6 +2,7 @@
 // falls to a lower preset, or that draws fewer pixels. A lower preset stands fewer plants and draws
 // them less far, and a coarser picture swaps a tree for its card sooner.
 import type { InstanceBatch, QualityPreset, SketchContext } from '@null3d/engine';
+import { viewRows } from '@null3d/impostors';
 import type { Stand } from '../../lib/blender-models';
 import { standing, standsFrom } from './plan';
 
@@ -34,10 +35,10 @@ export function inOrder<T extends Thinned>(stands: readonly T[]): T[] {
 	return [...stands].sort((a, b) => (a.from ?? 0) - (b.from ?? 0));
 }
 
-/** How far the drawn height moves before the trees' switch distances follow it. */
+/** How far the view's rows move before the trees' switch distances follow them. */
 const REFIT_STEP = 1.25;
 
-/** Keeps the plants' rows and distances at what the frame's preset and its drawn height ask for. */
+/** Keeps the plants' rows and distances at what the frame's preset and its picture's rows ask for. */
 export interface PresetFit {
 	/** The preset whose plants the batches hold: the heaviest that the engine may move to in play. */
 	readonly holds: QualityPreset;
@@ -53,11 +54,11 @@ export interface PresetFit {
 	/** Draws the batch as far as each preset does. */
 	reach(batch: InstanceBatch, reach: PerPreset): void;
 	/**
-	 * Calls `apply` now, and again when the drawn height moves by a step, with the drawn height as a
-	 * multiple of the height at the build.
+	 * Calls `apply` now, and again when the view's rows move by a step, with the rows as a multiple of
+	 * those at the build. The rows are the impostors' `viewRows`, in which a plant hands over.
 	 */
 	drawn(apply: (zoom: number) => void): void;
-	/** Follows the preset and the drawn height. Call it in every frame. */
+	/** Follows the preset and the view's rows. Call it in every frame. */
 	update(): void;
 }
 
@@ -79,13 +80,11 @@ export function heaviestPreset(quality: {
 
 /** Makes the fit of one island's plants. */
 export function createPresetFit(ctx: SketchContext): PresetFit {
-	const { engine, quality } = ctx;
+	const { quality } = ctx;
 	const holds = heaviestPreset(quality);
 	const presets: (() => void)[] = [];
 	const heights: ((zoom: number) => void)[] = [];
-	const drawnHeight = () =>
-		engine.viewport.height * engine.viewport.pixelRatio * quality.renderScale;
-	const built = drawnHeight();
+	const built = viewRows(ctx);
 	let preset = quality.preset;
 	let zoom = 1;
 	const each = (value: PerPreset, apply: (value: number) => void) => {
@@ -99,7 +98,7 @@ export function createPresetFit(ctx: SketchContext): PresetFit {
 		});
 	};
 	const update = () => {
-		const now = drawnHeight() / built;
+		const now = viewRows(ctx) / built;
 		const moved = now >= zoom * REFIT_STEP || now <= zoom / REFIT_STEP;
 		const changed = quality.preset !== preset;
 		if (changed) {

@@ -115,11 +115,17 @@ The frame-budget governor does not lower `cloudSteps`. A sketch that asks for th
 
 The camera's volumetric clouds build up over frames, with or without temporal anti-aliasing. Each frame marches from a new start in each pixel and blends the march into the frames before it. A camera that holds still settles on a clean picture in 64 frames. The march then stops, so the clouds of a still view cost almost nothing.
 
-A camera that turns keeps the last few frames, moved to where it now looks, so the clouds stay put on screen without a smear. A change of the clouds' settings, the sun or the steps starts the blend again. Clouds that change in most frames keep the last few frames, as a turn does.
+While the camera turns, each frame marches some of the pixels, one block after another, and moves the blend of the others to where the camera now looks. The clouds stay put on screen, and a turn costs much less than a march of every pixel. Pixels that come into view march at once.
 
-Clouds that drift with a `cloudSpeed` above 0 and a running `time` never settle. Under a still camera, each frame marches a quarter of the pixels, so drifting clouds cost about a third of a turn. The other pixels keep their blend, moved with the drift, and each pixel blends its last 16 marches. Clouds that cross more than a pixel in a frame march every pixel in every frame, as a turn does.
+Some changes start the blend again: a cut to another place, a jump of the sky's `time`, and a sudden change of the clouds' settings, the sun or the steps. That one frame marches every pixel, and so does each cut of several in a row. Clouds whose settings change in most frames march every pixel, and after the first change the flat keys' clouds keep the last few frames.
 
-Other views, such as reflections and a second camera, march every frame without the blend.
+A slow change keeps the blocks only while the sky's `time` runs and moves the clouds. Under the physical sky such a change is a sun or a moon that moves, or a `cloudCoverage` that eases by up to 0.06 in a second. While `time` stands, every such change marches every pixel, also where the camera turns. Only a camera that flies past layered clouds still marches some of them. A light that stands still does not have this cost. A page that sets a cloud setting a few times a second shows a little grain at each step, so ease the value in every frame.
+
+A day that passes in a minute or two can show small steps of light between the blocks on a slow machine, since its blocks grow older before their next turn. Give the day more time, or set fewer `cloudSteps`, which makes the frames shorter.
+
+Clouds that drift with a `cloudSpeed` above 0 and a running `time` never settle. They march in blocks as a turn does, under a still camera and under one that moves, and the other pixels move with the drift. The faster the clouds cross the screen, the more pixels each frame marches. The speed counts by the second, so a slow machine marches as few pixels in a frame as a fast one. Its blocks are then older, so clouds that pass close to a fast camera lag a little more there.
+
+The first two [reflections](render.md#cost-of-a-reflection) of a scene keep a blend of their own, by the same rules. Other views, such as a second camera, march every pixel in every frame without the blend.
 
 The clouds and the flat layer both keep their fine detail only where a pixel can show it. Near the horizon, where a pixel covers a wide patch of cloud, they draw that patch's average instead of grain. There, each cloud's soft edge widens by the detail that the pixel leaves out. Distant clouds so keep the share of the sky that the coverage gives them.
 
@@ -302,13 +308,21 @@ Each point of a cloud takes the sun's light through the air at its own height. T
 
 A deck seen far along a grazing view holds more of the view than its coverage alone gives, because a ray through its gaps passes more cloud behind. The far sea therefore stands solid toward the horizon, where isolated cells would otherwise show the sky through it.
 
-The march builds up over frames as the volumetric clouds' march does. It settles while the camera, the time and the settings hold still. Clouds that drift or grow, or a camera that moves, keep it marching. The march then runs in every frame, which costs about the turning figure. Each pixel's march starts at the same place in its first step in every frame, so a crisp edge holds still instead of shimmering, and the march places a soft edge where the field puts it rather than where a step ends.
+The march builds up over frames as the volumetric clouds' march does. It settles while the camera, the time and the settings hold still. Clouds that drift or grow, or a camera that moves, keep it marching.
+
+Each frame then marches some of the pixels, one block after another, and moves the others with the wind and the camera's flight. A pixel keeps its newest march alone, so the clouds stay as sharp under a still camera as in a flight. While the sun or the moon moves, each frame marches more of the pixels, and all of them near sunrise and sunset, where the light changes fast.
+
+Each pixel's march starts at the same place in its first step in every frame, so a crisp edge holds still instead of shimmering, and the march places a soft edge where the field puts it rather than where a step ends.
 
 Where `cloudSteps` is 0, each layer draws as a flat plane at the middle of its body, seen from below or from above. Low and Medium set it to 0, so compatibility mode, which stops at Medium, draws the planes too unless the page raises it. The sky's environment map draws the layers as planes on every preset.
 
 On Low, the analytic sky stands in for the physical sky. The layer that hides the most of the sky then draws as the analytic sky's flat layer.
 
-The layered clouds shade the ground only after a call to [`setCloudShadows`](#shadows-of-the-clouds). They draw no light shafts. A tower casts no shade on a layer beside it. The march finds each pixel's last value by its direction alone. A camera that flies through a layer therefore sees it smear for a few frames.
+The layered clouds shade the ground only after a call to [`setCloudShadows`](#shadows-of-the-clouds). They draw no light shafts. A tower casts no shade on a layer beside it.
+
+The march finds each pixel's last value by its direction and one height for all the clouds: near their bases from below, and the middle of the layer from above. Clouds far from that height, such as the top of a near tower, lag a little behind a camera that flies past them fast. No one height fits a camera among the clouds: one inside a layer or beside its towers, or one with a layer over it and another under it. While that camera or the clouds move, every pixel marches in every frame. The picture stays right there, and the clouds cost their full march. The towers count up to the layer's `top`, also where no cloud reaches it, so set `top` no higher than the sky needs, or keep the camera over it.
+
+A camera that flies fast close over or under a layer marches more pixels in each frame, since its clouds cross the screen fast. A fast flight close under a layer marches all of them, most of all under a thin layer. Keep farther below the layer, or fly slower there.
 
 The layered clouds' shaders, `'cloud_layers'`, load the first time a sky sets `clouds` on a preset that marches them. A page that never sets `clouds` downloads nothing more and draws as before.
 

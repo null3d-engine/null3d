@@ -347,18 +347,21 @@ export async function startServerAt(root: string, port: number): Promise<DevServ
  * build before shipping it, and waits until it answers at `probe`, a path in the build. It never
  * reuses a server, which could serve another build. The server runs in the copy of the repository
  * at `root`, whose config and built tools serve the files that the build's pages make on request,
- * such as the sample environment maps. It serves plain HTTP by explicit opt-out: the production
- * build is checked over the loopback, which is a secure origin already.
+ * such as the sample environment maps. `config` names another Vite config in the copy than its own.
+ * It serves plain HTTP by explicit opt-out: the production build is checked over the loopback, which
+ * is a secure origin already.
  */
 export async function startPreview(
 	outDir: string,
 	port: number,
 	probe: string,
 	root = REPO_ROOT,
+	config?: string,
 ): Promise<DevServer> {
 	refuseInQuietWindow('The preview server');
 	const url = `http://localhost:${port}`;
 	await refuseTaken(url);
 	const args = ['preview', '--outDir', outDir, '--port', String(port), '--strictPort'];
+	if (config) args.push('--config', config);
 	return spawnServer(root, args, { NULL3D_HTTPS: '0' }, url, url, probe);
 }

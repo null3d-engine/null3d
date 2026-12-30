@@ -60,12 +60,12 @@ null3d({ shaders: { list: 'shader-permutations.txt' } }). A production build the
 shader builds of those words. Without a list, it copies the engine's whole shader set, which is
 thousands of files and gigabytes.
 
-Each page loads with the engine's recording switch. A held page loads in hold mode at the low and
-high quality presets, on WebGPU, in its compatibility mode and on WebGL2. A live page loads at every
-quality preset on each GPU path, because a page can switch between the presets while it runs. Each
-page also loads at Low with MSAA on WebGPU, as many phones draw it. A live page draws until its word
-set stops growing: at least 15 seconds, and until 5 seconds pass with no new word, within 60
-seconds. The recorder presses every button of its controls HUD, when it has one. Without --page or
+Each page loads with the engine's recording switch. A held page loads in hold mode at the low,
+high and ultra quality presets, on WebGPU, in its compatibility mode and on WebGL2. A live page
+loads at every quality preset on each GPU path, because a page can switch between the presets while
+it runs. A page that asks for an anti-aliasing mode of its own records the words of that mode. A
+live page draws until its word set stops growing: at least 15 seconds, and until 5 seconds pass
+with no new word, within 60 seconds. The recorder presses every button of its controls HUD, when it has one. Without --page or
 --live, it records / both ways. The words join those that the list holds already, so each level or
 mode can be recorded in a run of its own.
 

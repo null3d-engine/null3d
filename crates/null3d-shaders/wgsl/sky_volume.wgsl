@@ -4,10 +4,10 @@
 // passes in its place, from the same cloud settings, so a page's settings keep their meaning on
 // every tier.
 //
-// The camera's view draws the clouds in two steps. Before its opaque pass, `fs_accumulate` marches
-// null3d::cloud_volume's field at every pixel in a full-screen step and blends the march into the
-// history of the frames before, and the opaque pass's draw, `fs_composite`, reads that history at
-// its pixel. Every other view that draws the sky, such as a reflection or a probe's capture,
+// The camera's view and the first planar reflections draw the clouds in two steps. Before the view's
+// opaque pass, `fs_accumulate` marches null3d::cloud_volume's field in a full-screen step and blends
+// the march into the history of the frames before, and the opaque pass's draw, `fs_composite`,
+// reads that history at its pixel. Every other view that draws the sky, such as a probe's capture,
 // marches in its own draw, `fs`, with each pixel's start held still from frame to frame.
 //
 // The noise field and the shader load on the tier's first use, so a page that draws the flat layer
@@ -19,7 +19,8 @@
 #import null3d::fullscreen::{triangle}
 #import null3d::cloud_volume::{CLOUD_OPAQUE, CloudField, CloudLight, cloud_march, cloud_start}
 #import null3d::cloud_volume::{cloud_accumulate, cloud_footprint, cloud_gathered, cloud_kept, cloud_marches}
-#import null3d::cloud_volume::{cloud_ray, cloud_stored, ANALYTIC_SKY, ANALYTIC_SUN}
+#import null3d::cloud_volume::{cloud_march_corner, cloud_pixel_direction, cloud_ray, cloud_stored}
+#import null3d::cloud_volume::{ANALYTIC_SKY, ANALYTIC_SUN}
 
 @group(1) @binding(0) var<uniform> backdrop: Backdrop;
 
@@ -102,8 +103,24 @@ fn fs(in: CloudOut) -> @location(0) vec4f {
 }
 
 @vertex
-fn vs_accumulate(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f {
+fn vs_full(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f {
     return triangle(vertex);
+}
+
+/// The pixels that the camera's cloud step marches in the frame.
+@vertex
+fn vs_accumulate(
+    @builtin(vertex_index) vertex: u32,
+    @builtin(instance_index) instance: u32,
+) -> @builtin(position) vec4f {
+    return cloud_march_corner(vertex, instance, frame.camera_position, vec3f(0.0), vec3f(0.0));
+}
+
+/// The first draw of the camera's cloud step in a round of turns: the history at every pixel, moved
+/// to where the clouds stand now. The march then draws over the pixels of its turn.
+@fragment
+fn fs_kept(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    return cloud_kept(cloud_pixel_direction(position.xy, frame.camera_position), position.xy);
 }
 
 /// The camera's cloud step: this frame's march at the pixel, with this frame's start, blended into
@@ -111,7 +128,7 @@ fn vs_accumulate(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f
 @fragment
 fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let ray = cloud_ray(position.xy, frame.camera_position);
-    if !cloud_marches(vec2u(position.xy)) {
+    if !cloud_marches(ray.center, position.xy) {
         return cloud_kept(ray.center, position.xy);
     }
     let start = cloud_start(vec2u(position.xy), null3d::cloud_volume::cloud_values().sequence.x);

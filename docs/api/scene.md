@@ -63,6 +63,7 @@ export default defineSketch(({ scene, geometry, materials }) => {
 | `addFeatureInstances(description, options)` | A draw of many copies of one shape that an add-on's feature description declares, after an `await`: [Add-on feature draws](feature-draws.md#many-copies-of-one-shape) |
 | `addComputeInstances(description, options)` | A draw of instances from the add-on's own GPU buffer, after an `await`: [Add-on instance draws](feature-instances.md) |
 | `createVertexDraw(options)` | A draw of a custom material over a vertex count, with no mesh data: [Draws from a vertex count](vertex-draws.md) |
+| `createGroundCover(options)` | A `GroundCover`: it draws nothing, and tells the engine which water your own ground hides, so the water's reflection rests: [Reflections out of sight](render.md#reflections-out-of-sight) |
 
 Groups, meshes, cameras and lights take the same object options: `name`, `position`, `rotation`, `scale`, `parent`, `dynamic` and `layers`. [Objects and transforms](objects.md) describes them.
 

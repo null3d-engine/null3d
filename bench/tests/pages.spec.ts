@@ -551,7 +551,7 @@ function s4LowPassesTest(): void {
 				page,
 				's4',
 				'null3d-webgpu',
-				`${SWIFTSHADER ? `measure=${S4_PASSES_SECONDS}&` : ''}preset=low&governor=off&gpu-samples=every`,
+				`${SWIFTSHADER ? `measure=${S4_PASSES_SECONDS}&` : ''}preset=low&antialias=preset&governor=off&gpu-samples=every`,
 			);
 			expect(result.frames).toBeGreaterThan(0);
 			const { drawCalls, gpuPassMs } = result.stats;

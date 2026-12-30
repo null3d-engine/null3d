@@ -295,6 +295,7 @@ fn the_pipeline_of_a_pass_that_fills_the_draw_is_among_the_first_commands() {
         layers: 1,
         steps: 1,
         reset: 0,
+        added: 0,
     };
     let target = ViewTarget {
         shown: false,
