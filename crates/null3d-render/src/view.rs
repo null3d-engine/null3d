@@ -150,6 +150,11 @@ pub struct ViewTarget {
     pub wait: u32,
     /// True when the view's turn comes in this frame.
     pub due: bool,
+    /// True while no camera can see a surface that shows the view (see [`crate::sight`]). The view
+    /// then rests, uses up no turn, and draws in the first frame that shows a surface again.
+    pub hidden: bool,
+    /// True once a frame drew the view, whose pipelines were asked for then.
+    pub drawn: bool,
     /// True once the view has been switched on in a frame, which put its passes in the render
     /// plan, whether or not its turn came. The view keeps the mark when it is switched off, so the
     /// graph keeps its passes in the plan and a switch compiles nothing. A view added in the place
@@ -181,6 +186,8 @@ impl Default for ViewTarget {
             every: 1,
             wait: 0,
             due: true,
+            hidden: false,
+            drawn: false,
             was_on: false,
             made: (0, 0),
             shown: false,
@@ -220,23 +227,32 @@ impl CanvasRect {
 }
 
 impl ViewTarget {
-    /// True when the view's turns draw it in this frame: it is switched on and its turn has come.
+    /// True when the view's turns draw it in this frame: it is switched on, its turn has come, and a
+    /// camera may see it.
     /// A view switched off has no turns, so a texture of a new size stays empty until it is
     /// switched on. A texture made anew at its old size is the render graph's to refill (see
     /// `FrameGraph::refill`).
     pub fn draws(&self) -> bool {
-        self.enabled && self.due
+        self.enabled && self.due && !self.hidden
     }
 
     /// Moves the view's turns on to the next frame, in which its texture has the size `made`: a
     /// view that draws once in `every` frames draws in the first, then waits `every - 1` frames
     /// after each frame that it draws. A texture of a new size starts its turns again. A frame that
     /// does not draw (`draws` false) uses up no turn, so a view whose turn came then draws in the
-    /// next frame.
-    pub(crate) fn pace(&mut self, made: (u32, u32), draws: bool) {
+    /// next frame. So does a frame whose cameras see no surface that shows the view (`hidden`),
+    /// which ends the view's wait too: its image is old by the time that a surface shows. A view's
+    /// first image draws in any case, so its pipelines are built before a surface shows it.
+    pub(crate) fn pace(&mut self, made: (u32, u32), draws: bool, hidden: bool) {
         let remade = made != self.made;
         self.made = made;
+        self.hidden = hidden && self.drawn;
+        if self.hidden {
+            self.wait = 0;
+        }
         self.due = remade || self.wait == 0;
+        self.drawn |= draws && self.shown && self.draws();
+        let draws = draws && !self.hidden;
         self.wait = match (self.due, draws) {
             (true, true) => self.every.max(1) - 1,
             (true, false) => 0,
@@ -329,6 +345,10 @@ pub struct Compute {
     /// Counts the page's requests to clear the pass's states. A builder that sees the count rise
     /// clears both states and starts again from the first.
     pub reset: u32,
+    /// The pass's number among those that the builder's settings took, which they set. A pass that
+    /// takes the place of a removed one between two frames has another number, so it starts with
+    /// empty states though everything else of the two passes is the same.
+    pub added: u32,
 }
 
 /// The two buffers of an instance draw that a compute pass writes: the draw's count word and its
@@ -757,13 +777,13 @@ mod tests {
     #[test]
     fn a_view_switched_off_draws_in_no_frame_when_its_texture_is_made_anew() {
         let mut target = ViewTarget::default();
-        target.pace((64, 32), true);
+        target.pace((64, 32), true, false);
         assert!(target.draws());
         assert!(target.was_on, "a frame switched on marks it");
         target.enabled = false;
-        target.pace((64, 32), true);
+        target.pace((64, 32), true, false);
         assert!(!target.draws(), "it rests while its texture stays");
-        target.pace((32, 16), true);
+        target.pace((32, 16), true, false);
         assert!(
             !target.draws(),
             "a texture of a new size does not switch it on"
@@ -775,10 +795,36 @@ mod tests {
             enabled: false,
             ..ViewTarget::default()
         };
-        unused.pace((64, 32), true);
-        unused.pace((32, 16), true);
+        unused.pace((64, 32), true, false);
+        unused.pace((32, 16), true, false);
         assert!(!unused.draws());
         assert!(!unused.was_on);
+    }
+
+    #[test]
+    fn a_view_that_no_camera_sees_rests_after_its_first_image_and_ends_its_wait() {
+        let mut target = ViewTarget::default();
+        // Its first image draws once a texture shows it, in a frame that draws.
+        for (shown, draws) in [(false, true), (true, false), (true, true)] {
+            target.shown = shown;
+            target.pace((64, 32), draws, true);
+            assert!(target.draws(), "{shown} {draws}");
+        }
+        target.every = 8;
+        for _ in 0..3 {
+            target.pace((64, 32), true, true);
+            assert!(!target.draws());
+        }
+        let mut turns = Vec::new();
+        for _ in 0..10 {
+            target.pace((64, 32), true, false);
+            turns.push(target.draws());
+        }
+        assert_eq!(turns.iter().filter(|&&turn| turn).count(), 2);
+        assert!(turns[0] && turns[8], "{turns:?}");
+        // A texture of a new size does not end the rest.
+        target.pace((32, 16), true, true);
+        assert!(!target.draws());
     }
 
     #[test]
@@ -788,13 +834,13 @@ mod tests {
             every: 4,
             ..ViewTarget::default()
         };
-        target.pace((64, 32), true);
+        target.pace((64, 32), true, false);
         target.enabled = true;
-        target.pace((64, 32), true);
+        target.pace((64, 32), true, false);
         assert!(!target.draws(), "its turn has not come");
         assert!(target.was_on, "the frame switched on marks it all the same");
         target.enabled = false;
-        target.pace((64, 32), true);
+        target.pace((64, 32), true, false);
         assert!(target.was_on, "it keeps the mark while it is off");
     }
 
@@ -806,7 +852,7 @@ mod tests {
         };
         let mut due = Vec::new();
         for draws in [false, false, true, true, true, true] {
-            target.pace((64, 32), draws);
+            target.pace((64, 32), draws, false);
             due.push(target.draws());
         }
         assert_eq!(
@@ -815,10 +861,10 @@ mod tests {
             "the turn waits for the first frame that draws"
         );
         // A texture of a new size in a frame that does not draw is filled by the next that does.
-        target.pace((32, 16), false);
-        target.pace((32, 16), true);
+        target.pace((32, 16), false, false);
+        target.pace((32, 16), true, false);
         assert!(target.draws());
-        target.pace((32, 16), true);
+        target.pace((32, 16), true, false);
         assert!(!target.draws(), "then it waits its turn again");
     }
 
@@ -830,21 +876,21 @@ mod tests {
         };
         let mut drawn = Vec::new();
         for _ in 0..7 {
-            target.pace((64, 32), true);
+            target.pace((64, 32), true, false);
             drawn.push(target.draws());
         }
         assert_eq!(drawn, [true, false, false, true, false, false, true]);
         // A texture of a new size, such as at a new render scale, holds no image.
-        target.pace((32, 16), true);
+        target.pace((32, 16), true, false);
         assert!(
             target.draws(),
             "a view draws into a texture of a new size at once"
         );
-        target.pace((32, 16), true);
+        target.pace((32, 16), true, false);
         assert!(!target.draws(), "then it waits its turn again");
         let mut every_frame = ViewTarget::default();
         for _ in 0..3 {
-            every_frame.pace((64, 32), true);
+            every_frame.pace((64, 32), true, false);
             assert!(
                 every_frame.draws(),
                 "a view draws in every frame by default"
@@ -963,6 +1009,7 @@ mod tests {
             layers: 1,
             steps: 1,
             reset: 0,
+            added: 0,
         }
     }
 

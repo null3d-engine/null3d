@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { SketchContext, Texture } from '@null3d/engine';
+import type { GroundCoverOptions, SketchContext, Texture } from '@null3d/engine';
 import ts from 'typescript';
 import { Blocks } from './blocks';
 import { chunkShape } from './chunk';
@@ -75,6 +75,8 @@ function fakeContext() {
 		return made as unknown as Texture;
 	};
 	const quality = { preset: 'high', settings: { lodThreshold: 1, maxRenderScale: 1 } };
+	/** What the ground told the engine about the water that it hides, in order. */
+	const covers: unknown[][] = [];
 	const context = {
 		textures: { fromData: texture },
 		materials: {
@@ -133,6 +135,15 @@ function fakeContext() {
 			},
 		},
 		scene: {
+			createGroundCover: ({ size, cells, lows }: GroundCoverOptions) => {
+				covers.push(['cover', size, cells, ...lows]);
+				return {
+					show: (finest: number, eye: Float64Array, perMeter: number) =>
+						covers.push(['cells', eye[0], eye[1], eye[2], finest, perMeter]),
+					hide: () => covers.push(['none']),
+					destroy: () => covers.push(['clear']),
+				};
+			},
 			createMesh: ({
 				mesh,
 				material,
@@ -194,6 +205,7 @@ function fakeContext() {
 		quality,
 		bothSides,
 		textures,
+		covers,
 		visible,
 		area,
 	};
@@ -225,6 +237,48 @@ async function settle(t: ReturnType<typeof terrain>, x: number, z: number, y = 0
 	t.ground.update([x, y, z]);
 	await t.ground.settled();
 }
+
+describe('the water that the ground hides', () => {
+	test('the engine gets the lowest height of each cell before anything draws', () => {
+		const t = terrain({ size: 8, resolution: 3, height: (x, z) => x + 10 * z });
+		expect(t.covers).toEqual([['cover', 8, 2, -44, -40, -4, 0]]);
+	});
+
+	test('the ground says how it draws once its blocks draw, and not while it is hidden', async () => {
+		const t = terrain({ blocksPerUpdate: 1 });
+		t.covers.length = 0;
+		t.ground.setVisible(true);
+		expect(t.covers).toEqual([['none']]);
+		t.ground.update([10, 5, 20]);
+		expect(t.covers.length).toBe(1);
+		await t.ground.settled();
+		const told = t.covers.at(-1) as number[];
+		expect(told.slice(0, 4)).toEqual(['cells', 10, 5, 20] as never);
+		// The finest cell, and the widest one a meter away, by the scale that the ground's shader has.
+		expect(told[4]).toBe(SIZE / 2 ** 5 / 16);
+		expect(told[5]).toBeCloseTo(1 / (t.selections.at(-1)?.selection[0] as number), 9);
+		t.ground.setVisible(false);
+		expect(t.covers.at(-1)).toEqual(['none']);
+		await settle(t, 300, 300);
+		expect(t.covers.at(-1)).toEqual(['none']);
+		t.ground.setVisible(true);
+		expect((t.covers.at(-1) as unknown[]).slice(0, 4)).toEqual(['cells', 300, 0, 300]);
+		t.ground.destroy();
+		expect(t.covers.at(-1)).toEqual(['clear']);
+	});
+
+	test('a selection that still builds keeps the word of the one that draws', async () => {
+		const t = terrain({ blocksPerUpdate: 1 });
+		await settle(t, 10, 10);
+		const count = t.covers.length;
+		t.ground.update([400, 0, 400]);
+		t.ground.setVisible(true);
+		expect((t.covers.at(-1) as unknown[]).slice(0, 4)).toEqual(['cells', 10, 0, 10]);
+		expect(t.covers.length).toBe(count + 1);
+		await t.ground.settled();
+		expect((t.covers.at(-1) as unknown[]).slice(0, 4)).toEqual(['cells', 400, 0, 400]);
+	});
+});
 
 describe('terrain updates', () => {
 	test('the first update builds its whole selection, which tiles the ground once', async () => {

@@ -28,7 +28,7 @@ Low, the phone's preset, leaves out the costliest work:
 
 - Ambient occlusion draws nothing on Low and Medium, even when the sketch turns it on.
 - Bloom's chain starts from a base of 64 pixels, an eighth of the base on the other presets.
-- FXAA smooths edges in place of MSAA on WebGL2 and in compatibility mode. With full WebGPU, a phone or tablet with transient attachments uses MSAA at every preset, which keeps thin lines, until a frame on Low copies its scene in the middle, as water that lets light through does ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)). One without them uses FXAA at every preset, because the multisampled targets stay in memory and Safari's GPU process has a small budget.
+- FXAA smooths edges, as on every preset below Ultra. It breaks lines thinner than a pixel into dots. Pass `antialias: 'msaa'` where thin lines carry the picture, and measure the frame rate on the phone ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)). A phone or tablet on WebGPU without transient attachments draws FXAA even then. Its multisampled targets would stay in memory, and Safari's GPU process has a small budget.
 - On WebGL2, each object keeps only its 8 largest morph target weights.
 - On WebGL2, the depth prepass draws on every preset. In the S4 benchmark on an iPad, it took Low from 38 to 60 frames per second ([Performance guide](performance.md#the-depth-prepass)).
 
@@ -87,7 +87,7 @@ A phone closes a tab that uses too much memory, with no warning. The engine's ta
 
 No allocation failed first, and no error came. A scene holds its textures, buffers, render targets and WebAssembly memory at once, and a device with less memory gives a tab less.
 
-So the quality preset's texture memory budget ([budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs), [chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts)) keeps textures under 256 MiB on Low and 512 MiB on Medium. On phones and tablets, no preset gives textures more than 1,008 MiB. The iPad's WebGPU path can stop answering at 512 MiB of GPU buffers, though not in every run. Keep a scene's GPU buffers under half the point in the table.
+So the quality preset's texture memory budget ([budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs), [chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts)) keeps textures under 256 MiB on Low and 512 MiB on Medium. On phones and tablets, no preset gives textures more than 1,008 MiB, and no option raises that. The iPad's WebGPU path can stop answering at 512 MiB of GPU buffers, though not in every run. Keep a scene's GPU buffers under half the point in the table.
 
 ### The engine's WebAssembly memory
 

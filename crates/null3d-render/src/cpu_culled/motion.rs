@@ -134,7 +134,7 @@ impl Motion {
             }
             self.groups = Some(rows);
         }
-        self.filling = remade || rebuilt;
+        self.filling = remade || rebuilt || !self.kept;
         if self.filling {
             self.resident.clear();
         }
@@ -298,6 +298,12 @@ impl Motion {
         }
         self.kept = true;
         Ok(())
+    }
+
+    /// Skips a frame in which the motion pass waits for its pipelines: the copies miss what moves in
+    /// it, so the next frame that draws the pass fills them again.
+    pub(super) fn skip(&mut self) {
+        self.kept = false;
     }
 
     /// Stops keeping the last frame's data while no pass reads the motion: the next frame that

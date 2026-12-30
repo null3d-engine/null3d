@@ -1381,10 +1381,16 @@ fn a_card_that_sways_by_less_than_a_texel_leaves_a_far_cascade_to_its_turns() {
 /// The far cascade's passes over a run with a dynamic batch, whose rows stand around [`FAR_CARD`]
 /// with the scale `scale` and whose material gives `speed`. `moves` moves a row in each frame.
 fn far_cascade_draws_around_a_batch(scale: f32, speed: SwaySpeed, moves: bool) -> usize {
+    far_cascade_draws_with(true, scale, speed, moves)
+}
+
+/// As [`far_cascade_draws_around_a_batch`], with far cascades that follow their movers or keep to
+/// their turns.
+fn far_cascade_draws_with(follow_movers: bool, scale: f32, speed: SwaySpeed, moves: bool) -> usize {
     let quality = ShadowQuality {
         filter: 3,
         far_interval: 2,
-        follow_movers: true,
+        follow_movers,
         ..ShadowQuality::default()
     };
     let mut world = shadowed(SUN);
@@ -1414,6 +1420,19 @@ fn far_cascade_draws_around_a_batch(scale: f32, speed: SwaySpeed, moves: bool) -
             batch.positions_mut()[1] = FAR_CARD[1] + frame as f32 * 0.5;
         }
     })
+}
+
+#[test]
+fn far_cascades_that_follow_no_mover_keep_their_turns() {
+    let speed = SwaySpeed {
+        flat: 0.0,
+        scaled: 0.0,
+    };
+    let fixed = far_cascade_draws(0, FAR_CARD, 0.0);
+    assert!(fixed < 8, "the far cascade takes turns: {fixed} of 8");
+    let draws = |follows| far_cascade_draws_with(follows, 1.0, speed, true);
+    assert_eq!(draws(true), 8, "a row that moves is followed");
+    assert_eq!(draws(false), fixed, "and left alone where nothing follows");
 }
 
 #[test]

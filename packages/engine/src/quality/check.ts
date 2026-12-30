@@ -383,8 +383,8 @@ export interface PresetCheck {
 	/** The preset that the engine chose from the device before the calibration. */
 	from: QualityPreset;
 	/**
-	 * The frame rate that each preset had to hold: the display's refresh rate, at most 60 or at
-	 * most the page's `targetFps` option.
+	 * The minimum frame rate that each preset had to hold: 60 or the page's `targetFps` option, or
+	 * the display's refresh rate where that is lower.
 	 */
 	targetFps: number;
 	/**

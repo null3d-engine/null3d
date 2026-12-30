@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { parseSwitches } from '../page/switches';
 import { controlViews, createControlBuffer, frameLoadsOnly, Slot } from '../shared/control';
 import { Counter, createMetricsBuffer, MetricsReader, Role } from '../shared/metrics';
 import { setWakeByMessage } from '../shared/wake';
@@ -101,6 +103,10 @@ function countingSketch(started = true): SketchRunner & { started: boolean } {
 }
 
 const DISPLAY_HZ = 60;
+/** The refresh rate of a display twice as fast as the minimum frame rate that the engine defends. */
+const FAST_DISPLAY_HZ = 120;
+/** What the page hands the thread that draws at a minimum of 60, as the engine's start does. */
+const { targetFps: MINIMUM_FPS, fps: CAP_AT_MINIMUM } = parseSwitches('?target-fps=60');
 /** Callbacks the display makes: two refresh meter samples. */
 const CALLBACKS = 64;
 /** A worker's callbacks in a browser with no frame cap, 0.2 ms apart. */
@@ -303,6 +309,17 @@ describe('the render loop', () => {
 		refresh(DISPLAY_HZ, CALLBACKS, (call) => Atomics.store(slots, Slot.FramesPublished, call + 1));
 		expect(drawn).toHaveLength(CALLBACKS / 2);
 		expect(reader.refreshHz).toBe(DISPLAY_HZ);
+	});
+
+	it('draws at the rate of a display of 120 Hz with a minimum of 60', () => {
+		const { control, metrics, slots, drawn, renderer, reader } = setup();
+		expect(MINIMUM_FPS).toBe(60);
+		loop = runRenderLoop(renderer, control, metrics, { fps: CAP_AT_MINIMUM });
+		refresh(FAST_DISPLAY_HZ, CALLBACKS, (call) =>
+			Atomics.store(slots, Slot.FramesPublished, call + 1),
+		);
+		expect(drawn).toHaveLength(CALLBACKS);
+		expect(reader.refreshHz).toBe(FAST_DISPLAY_HZ);
 	});
 
 	it('takes and draws the first frame only once its pipelines are built', () => {
@@ -794,6 +811,21 @@ describe('the direct loop', () => {
 		refresh(DISPLAY_HZ, CALLBACKS);
 		expect(drawn).toHaveLength(CALLBACKS / 2);
 		expect(reader.refreshHz).toBe(DISPLAY_HZ);
+	});
+
+	it('draws at the rate of a display of 120 Hz with a minimum of 60', () => {
+		const { control, metrics, drawn, renderer, reader } = setup();
+		loop = runDirectLoop(countingSketch(), renderer, control, metrics, { fps: CAP_AT_MINIMUM });
+		refresh(FAST_DISPLAY_HZ, CALLBACKS);
+		expect(drawn).toHaveLength(CALLBACKS);
+		expect(reader.refreshHz).toBe(FAST_DISPLAY_HZ);
+	});
+
+	it('gets no cap from the page but ?fps=, whatever minimum the page asks for', () => {
+		const page = readFileSync(new URL('../page/engine.ts', import.meta.url), 'utf8');
+		expect(page.match(/^\s*fps: .*$/gm)?.map((line) => line.trim())).toEqual([
+			'fps: switches.fps,',
+		]);
 	});
 
 	it('steps nothing before the setup has run, and draws the frames that its warm-ups publish', () => {

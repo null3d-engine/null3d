@@ -2179,7 +2179,7 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
 #endif
 #ifdef CASTER
     var clip = caster_clip(found, out.relative, normal);
-    clip.z = min(clip.z, clip.w);
+    clip.z = select(clip.z, min(clip.z, clip.w), clip.w == 1.0);
     out.clip = clip;
 #else
     out.clip = clip_of(found, out.relative);
@@ -2840,6 +2840,46 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     if (u32(material_row.strengths.z) & SHADOW_CATCHER_FLAG) != 0u {
         return shadow_catcher(s, input, seen_face, pixel);
     }
+    // The tests come after the last derivative, which a dropped fragment still helps compute, and
+    // before the light. The camera's depth prepass leaves out the cut parts of a leaf, so they pass
+    // the depth test in front of all that shows through them, and each would pay for its light. A
+    // dropped fragment runs on as a helper on some GPUs, so it also returns.
+#ifdef ONE_DISCARD
+#ifdef ALPHA_COVERAGE
+    let coverage = alpha_coverage(s.alpha, alpha_width, material_row.emissive.w, material_row.coverage_shift);
+    let dropped = (coverage <= 0.0) | !lod_kept(lod.x, pixel.xy, u32(lod.y));
+#else
+    let dropped = (s.alpha < material_row.emissive.w) | !lod_kept(lod.x, pixel.xy, u32(lod.y));
+#endif
+    drop_where(dropped);
+    if dropped {
+        return vec4f(0.0);
+    }
+#else
+#ifdef ALPHA_HASH
+    if s.alpha < hash_threshold {
+        discard;
+        return vec4f(0.0);
+    }
+#else ifdef ALPHA_COVERAGE
+    let coverage = alpha_coverage(s.alpha, alpha_width, material_row.emissive.w, material_row.coverage_shift);
+    if coverage <= 0.0 {
+        discard;
+        return vec4f(0.0);
+    }
+#else ifdef ALPHA_MASK
+    if s.alpha < material_row.emissive.w {
+        discard;
+        return vec4f(0.0);
+    }
+#endif
+#ifdef LOD_FADE
+    if !lod_kept(lod.x, pixel.xy, u32(lod.y)) {
+        discard;
+        return vec4f(0.0);
+    }
+#endif
+#endif
     // The material's dielectric specular values, times its specular maps in the MAPS builds.
     var specular = material_row.specular;
 #ifdef MAPS
@@ -3076,36 +3116,6 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     // The light that the channel's own build drew: the reflected and transmitted light of the
     // sources its bits carry, without the surface's own emissive light.
     debug_total_light = layered - s.emissive * engine_frame.output.exposure;
-#endif
-    // The test comes last, after every derivative, which a discarded fragment still helps compute.
-#ifdef ONE_DISCARD
-#ifdef ALPHA_COVERAGE
-    let coverage = alpha_coverage(s.alpha, alpha_width, material_row.emissive.w, material_row.coverage_shift);
-    let cut_out = coverage <= 0.0;
-#else
-    let cut_out = s.alpha < material_row.emissive.w;
-#endif
-    drop_where(cut_out | !lod_kept(lod.x, pixel.xy, u32(lod.y)));
-#else
-#ifdef ALPHA_HASH
-    if s.alpha < hash_threshold {
-        discard;
-    }
-#else ifdef ALPHA_COVERAGE
-    let coverage = alpha_coverage(s.alpha, alpha_width, material_row.emissive.w, material_row.coverage_shift);
-    if coverage <= 0.0 {
-        discard;
-    }
-#else ifdef ALPHA_MASK
-    if s.alpha < material_row.emissive.w {
-        discard;
-    }
-#endif
-#ifdef LOD_FADE
-    if !lod_kept(lod.x, pixel.xy, u32(lod.y)) {
-        discard;
-    }
-#endif
 #endif
 #ifdef SUBSURFACE
     // The scene color holds this light as the fog left it, and the blur takes its share of it.

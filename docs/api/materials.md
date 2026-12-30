@@ -393,9 +393,9 @@ leaves.set({ alphaCutoff: 0.2 });
 
 ### Alpha to coverage
 
-A masked surface's cut edges are as smooth as its outer edges, as `alphaToCoverage` is on by default. The alpha fades over about one pixel across `alphaCutoff`. MSAA then draws the surface on that share of each edge pixel's samples. Foliage and fences lose their stair steps, and their objects still draw in any order.
+A masked surface's cut edges are as smooth as its outer edges, as `alphaToCoverage` is on by default. The alpha fades over about one pixel across `alphaCutoff`. With MSAA, the surface then covers that share of each edge pixel's samples. Foliage and fences lose their stair steps, and their objects still draw in any order.
 
-This is the best technique for cut-out shapes, so it is the default, as in Filament. For hard cut edges, give `alphaToCoverage: false`. The option needs MSAA, the default anti-aliasing. With FXAA or no anti-aliasing, as on the Low preset, the mask cuts as without it.
+This is the best technique for cut-out shapes, so it is the default, as in Filament. For hard cut edges, give `alphaToCoverage: false`. The option needs MSAA, which Ultra draws with, or a page that passes `antialias: 'msaa'`. With FXAA, as on the presets below Ultra, or with no anti-aliasing, the mask cuts as without it ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)).
 
 The fade centers on `alphaCutoff` by default, as Bevy, Godot and Filament center it (Ben Golus, "Anti-aliased Alpha Test"): each pixel covers what a cut at the cutoff keeps, on average. A far crown reads several texels of its leaf map in each pixel, so the centered fade keeps the cover that it has near. `alphaToCoverage: 'three'` starts the fade at the cutoff instead, as three.js does; that only takes coverage away, so a far surface thins as it shrinks. Use it for a scene that must match three.js. The setting is a value of the material, so it loads no shader builds of its own.
 
@@ -597,7 +597,7 @@ The map moves vertices after skinning and morph targets.
 
 - Without a normal map or a bump map, the displacement map's slope also bends the normals, so the light follows the moved surface.
 - With a normal map, the normal map bends the normals. A normal map made from the same heights already holds their slope.
-- Shadows and the depth prepass follow the moved vertices. Culling grows each object's bounds by the farthest that the material has moved a vertex, so no `setBounds` call is needed.
+- Shadows and the depth prepass follow the moved vertices. A pass that writes the map of an object that casts makes [each shadow map that holds the object draw again](../concepts/shadows.md#update-rates) while it runs, and so does a `displacementScale` or `displacementBias` that changes in each frame. An object that casts no shadow, or that no shadow map holds, may change its map or its scale at no cost to the shadows. Culling grows each object's bounds by the farthest that the material has moved a vertex, so no `setBounds` call is needed.
 - Raycasts, outlines and debug views see the mesh before it moves.
 
 `parallax` adds the detail that the vertices cannot hold, such as the joints between bricks or cobbles. Silhouettes and the shadows that the object casts keep the vertices' shape. The relief shades itself where the sun casts shadows and the object receives them. It needs a `displacementMap`, and takes only opaque and masked surfaces. The `blend` alpha mode, `transmission` and `diffuseTransmission` with it throw [E1217](../errors/E1217.md).

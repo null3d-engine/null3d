@@ -49,5 +49,7 @@ await buildScene({
 	blockers: ['cave'],
 	swaying: ['trees', 'plants', 'pines', 'garden', 'maples'],
 	leaves: ['trees', 'pines', 'garden', 'maples'],
+	// The needles' material grows their alpha as a tree shrinks on the screen.
+	plainCutOuts: { pines: ['needles'], garden: ['rim-needles'] },
 	options: trunks.length > 0 && !process.argv.includes('--raw') ? { '--raw': pinnedTrunks() } : {},
 });

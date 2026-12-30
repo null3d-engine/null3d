@@ -374,6 +374,11 @@ impl DrawKey {
                 == 0
     }
 
+    /// True for a pair of the engine's own templates that a displacement map moves.
+    pub const fn displaces(self) -> bool {
+        self.template < template::CUSTOM_FIRST && self.permutation & permutation::DISPLACEMENT != 0
+    }
+
     /// True for a pair whose template may place its vertices in a way that the depth template does
     /// not follow: a custom material, whose vertex offset may move them, a displaced standard
     /// material, or a sprite material, whose quads turn to face the camera. The key alone does not

@@ -282,7 +282,8 @@ jobs:
           key: typecheck-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: typecheck-${{ runner.os }}-
       # The unit tests run two groups at a time, each in a process of its own, so they keep about
-      # two of the runner's cores busy. The type check runs its projects on the others, beside them:
+      # two of the runner's cores busy. A third lane holds the engine's tests that wait on real time,
+      # which hardly use a core. The type check runs its projects on the others, beside them:
       # it starts here, and the step after the tests waits for it, prints what it printed and fails
       # with it.
       - name: Start the type check beside the unit tests

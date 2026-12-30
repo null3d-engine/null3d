@@ -3,6 +3,7 @@
 // that the scene supports.
 import { describe, expect, it } from 'bun:test';
 import type { SketchContext } from '@null3d/engine';
+import { readHud } from '../../bench/lib/route';
 import { SUPPORTED as CREEK } from '../showcase/creek/sketch';
 import { SUPPORTED as ISLAND } from '../showcase/island/sketch';
 import { SUPPORTED as SKYWAY } from '../showcase/skyway/sketch';
@@ -51,7 +52,9 @@ function stub(
 			fogSlices: ({ low: 0, medium: 32, high: 64, ultra: 96 } as Record<string, number>)[
 				options.preset ?? 'high'
 			] as number,
+			governor: false,
 		},
+		governor: { steps: 0 },
 		set: (settings: { lodThreshold?: number }) => {
 			if (settings.lodThreshold !== undefined) {
 				quality.settings.lodThreshold = settings.lodThreshold;
@@ -164,6 +167,16 @@ describe('createShowcaseEffects', () => {
 		expect(time?.slider?.live).toBe(false);
 		expect(time?.buttons.map((button) => button.id)).toEqual(['Auto', 'Studio']);
 		expect(time?.buttons.map((button) => button.name)).toEqual(['mood', 'mood']);
+	});
+
+	it('tells the route check the hour and whether the quality governor runs', () => {
+		const { effects, quality, stage } = stub();
+		const read = () => readHud({ at: 0, data: { groups: effects.groups() } });
+		expect(read()).toMatchObject({ hour: 23, governor: { runs: false, steps: 0 } });
+		quality.settings.governor = true;
+		quality.governor.steps = 2;
+		stage.mood = 'Studio';
+		expect(read()).toMatchObject({ hour: null, governor: { runs: true, steps: 2 } });
 	});
 
 	it('draws the hour as a dial in the sky’s colors, which names the studio while it is on', () => {

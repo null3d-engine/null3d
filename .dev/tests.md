@@ -8,7 +8,8 @@ The unit tests run in a few processes, one for each group of them, so what each 
 - That is a group for each package, and one each for the tools, the benchmark's scenes and pages, `tests/lib` and the demos (`tests/unit.ts`).
 - The groups go longest first, by the seconds each took in a whole run, which the list carries. A lane takes the next group as soon as the one it holds ends. Long groups first therefore keep both lanes busy to the end. With them last, one lane empties while the other still works (`tests/lib/unit-groups.ts`).
 - The demos' group names every top-level folder under `examples/` that holds a test file, at any depth. A demo folder that arrives with a test then joins the run without an edit (`tests/lib/unit-groups.ts`).
-- Each group is a `bun test` of its own. One invocation holds everything it finds in one process, so a group's peak is what its files hold together. Two groups run at once, so the run's peak is those two together rather than one group's. The run lasts as long as its groups take, split across the two lanes. The ceiling applies to each group, so a full pair may reach twice it.
+- Each group is a `bun test` of its own. One invocation holds everything it finds in one process, so a group's peak is what its files hold together. Two groups that work run at once, so the run's peak is about those two together rather than one group's. The run lasts as long as its groups take, split across the two lanes. The ceiling applies to each group, so a full pair may reach twice it.
+- The engine's tests that wait on real time run in a third lane from the start of the run (`ENGINE_WAITS` in `tests/lib/unit-groups.ts`). They wait for minutes and hold little memory, so they cost the two working lanes nearly nothing.
 - The generated shader set is the largest thing a test can hold: several gigabytes of JavaScript source on disk. Git does not keep it; the build writes it. A project takes it from the release asset or builds it; `NULL3D_ENGINE_SHADERS` names a folder to use instead, such as a checkout's `packages/engine/src/generated`. CI's package test sets it, and the fresh-project test passes that folder to each of its steps when the caller has not named one. Without the folder it would build the whole set with the single-threaded wasm compiler, which takes longer than any job on a runner.
 - A single file that imports the whole set makes the process large on its own. The same file that reads the set's text costs a fraction of that.
 - A generated set is not the only thing a test holds for good. The WebAssembly texture transcoder's heap grows when a check feeds it hostile files, and it does not shrink, so a check that does that holds every growth it has made. Changed files of a few kilobytes each took a test that fed them to it to 1.7 GB of memory. So the fuzz harness feeds the transcoder in a process of its own, as [Fuzzing](#fuzzing) says.
@@ -51,7 +52,7 @@ Several helper agents that each run such a unit run on one machine push it past 
 | Work | Peak memory | Time |
 | --- | --- | --- |
 | The whole unit run, one group at a time | 2.5 GB | 312 s |
-| The whole unit run, two groups at a time | 4.0 GB | 168 s |
+| The whole unit run, two groups at a time, without the third lane | 4.0 GB | 168 s |
 | `tests/lib/runs.test.ts` | 422 MB | 4 s |
 | `tests/lib/jitter.test.ts` | 291 MB | 9 s |
 | Importing the checks plan alone | 267 MB | 5 s |

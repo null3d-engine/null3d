@@ -91,12 +91,15 @@ function windowClosed(): string | undefined {
 	}
 }
 
+/** The computer stayed busy for a whole wait. A later wait can still find it quiet. */
+export class BusyComputerError extends Error {}
+
 /**
- * Waits until the computer's 1-minute load is under the quiet limit. Throws when it stays above for
- * the whole wait, so the test fails rather than measuring a busy computer or waiting forever. It also
- * throws at once when the job queue has closed the run's timing window: otherwise each test of a
- * spec waits its own ten minutes, and while builds outside the queue keep the load high, one run
- * can hold the window for most of an hour.
+ * Waits until the computer's 1-minute load is under the quiet limit. Throws a `BusyComputerError`
+ * when it stays above for the whole wait, so the test fails rather than measuring a busy computer or
+ * waiting forever. It also throws at once when the job queue has closed the run's timing window:
+ * otherwise each test of a spec waits its own ten minutes, and while builds outside the queue keep
+ * the load high, one run can hold the window for most of an hour.
  */
 export async function waitForQuietLoad(): Promise<void> {
 	if (process.env.NULL3D_COST_TRIAL) return;
@@ -108,7 +111,7 @@ export async function waitForQuietLoad(): Promise<void> {
 		if (closed) throw new Error(`${closed} (load now ${load()})`);
 		if ((loadavg()[0] as number) < QUIET_LOAD) return;
 		if (Date.now() >= end)
-			throw new Error(
+			throw new BusyComputerError(
 				`the 1-minute load stayed at ${QUIET_LOAD} or above for ${LOAD_WAIT_MS / 60_000} minutes (now ${load()})`,
 			);
 		await new Promise((resolve) => setTimeout(resolve, LOAD_CHECK_MS));

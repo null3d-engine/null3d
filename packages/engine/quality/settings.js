@@ -100,7 +100,7 @@ export const SHARED_SETTINGS = {
 /**
  * The most GPU memory in MiB that textures take on phones and tablets, whatever preset runs: half
  * the GPU texture memory at which a tablet's tab died (D-12). A page's own `textureMemoryMiB`
- * option still gives its value.
+ * option can only lower it.
  */
 export const MOBILE_TEXTURE_MEMORY_MIB = 1008;
 

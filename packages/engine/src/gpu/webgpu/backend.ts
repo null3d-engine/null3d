@@ -10,6 +10,7 @@ import { DeviceLossState, deviceLossText, GpuLostError, refusalText } from '../.
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
+import type { MemoryViews } from '../../shared/memory-views';
 import { DROP_COUNTED_LABEL } from '../../shared/metrics';
 import { AheadCreations, AheadWaits } from '../ahead-waits';
 import { BuildQueue, buildsAtOnce, type Turn } from '../build-queue';
@@ -543,6 +544,11 @@ export class WebGPUBackend {
 	/** Measures from the builds' ends how many may run at once, with the answer in the `slots`. */
 	watchBuildOrder(slots: Int32Array): void {
 		this.queue.watchOrder(slots);
+	}
+
+	/** Makes the scene's shaders measure by pixels `share` as wide as the drawn ones (`atFullSize`). */
+	measureByPixels(share: number): void {
+		this.pipelines.pixelShare = share;
 	}
 
 	constructor(
@@ -2386,6 +2392,11 @@ export class WebGPUBackend {
 		};
 	}
 
+	/** Has `views` tell the joined writes when the memory grows, as they keep views of it. */
+	watchMemory(views: MemoryViews): void {
+		this.joined.watchMemory(views);
+	}
+
 	/**
 	 * Replays the draw list in `words[start, end)`. `floats` views the same memory as `words`, for
 	 * float operands; the caller keeps both views and rebuilds them only when engine memory grows.
@@ -3064,6 +3075,7 @@ export class WebGPUBackend {
 		this.endCapture();
 		if (this.ownsImages) this.images.clear();
 		this.staging.destroy();
+		this.joined.destroy();
 		this.indirect.destroy();
 		if (this.copyBuffer) this.destroyBuffer(this.copyBuffer);
 		this.copyBuffer = undefined;
