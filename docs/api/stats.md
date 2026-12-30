@@ -65,7 +65,7 @@ The card's own header keeps these figures in view on every tab: the mode's symbo
 | Tab | What it shows |
 | --- | --- |
 | `Frame` | One work bar per engine thread and one for the GPU, against the target. Below them, the `Held back by` line, which shows while the rate is below the target. Then the frame rate, and the counts of draw calls, triangles and objects per frame. The last line names the GPU path, the quality preset and the render scale |
-| `Memory` | The engine's memory, the GPU's textures and buffers, and the page's JavaScript heap, as one bar with a legend. Under it, the memory of the whole page and its workers, as the browser counts it |
+| `Memory` | The engine's memory, the GPU's textures and buffers, and the page's JavaScript heap, as one bar with a legend. Under it, the memory of the whole page and its workers, as the browser counts it. Then what the scene takes of each [fixed limit](../concepts/quality-presets.md#fixed-limits) of the preset |
 | `Steps` | One row for each add-on feature that reports figures: its name, its GPU time beside it, and under them its settings, its budget and its memory. Then one row for each pass of the frame that the GPU timed, such as `opaque` or `bloom 2`, with its GPU time per frame |
 | `Systems` | Development builds only: one row for each engine table and allocator, with the bytes that it uses, reserves and has used at most. A build that reports none says so |
 
@@ -73,7 +73,7 @@ The overlay updates every tab on each refresh, so a tab shows current figures th
 
 ### The target
 
-The overlay judges each frame against the engine's own [target frame rate](../concepts/quality-presets.md#the-target-frame-rate): the one that the calibration and the quality governor defend. It is the display's refresh rate, at most 60 frames a second, unless the page's `targetFps` option asks for more. The `?fps=` switch caps it too. The engine still draws at the display's full rate when the GPU allows it.
+The overlay judges each frame against the engine's own [target frame rate](../concepts/quality-presets.md#the-target-frame-rate): the one that the calibration and the quality governor defend. It is a minimum of 60 frames a second, or the display's refresh rate where that is lower, unless the page's `targetFps` option sets another. The `?fps=` switch, which limits the frame rate, caps it too. The engine still draws at the display's full rate when the GPU allows it.
 
 So on a 120 Hz display the card reads `120 Hz ≥60 fps · 16.7 ms`: the engine draws up to 120 frames per second and defends 60. With `targetFps: 'display'`, the same card reads `120 fps · 8.3 ms`.
 
@@ -241,7 +241,7 @@ A texture counts every mip level of every layer, as the GPU stores it. A compres
 
 The callback `onToggle` tells the page when it opens or closes, so the page measures its costly figures only while the card is open. [StatsPanel](reference/stats.md#statspanel) lists every call.
 
-The panel judges the figures against the engine's own target: the display's refresh rate, at most 60 frames a second. A page that sets null3D's `targetFps` to a higher rate passes the same highest target as `maxTargetFps`, in `showRate` and in `frame`. A figure that the page does not know is `null`, and the card leaves it out.
+The panel judges the figures against the engine's own target: 60 frames a second, or the display's refresh rate where that is lower. A page that sets null3D's `targetFps` to another rate passes the same highest target as `maxTargetFps`, in `showRate` and in `frame`. A figure that the page does not know is `null`, and the card leaves it out.
 
 ```ts
 import { PageMemorySampler, StatsPanel } from '@null3d/engine/stats';
@@ -294,6 +294,32 @@ for (const part of stats.gpuPassMs ?? []) {
 
 The measured figures are in [frame-stats.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/frame-stats.ts), and the [comparisons' helper](https://github.com/null3d-engine/null3d/blob/main/examples/lib/compare.ts) calls `engine.measure` for the two engines.
 
+### Limits
+
+`limits` gives what the scene takes of each [fixed limit](../concepts/quality-presets.md#fixed-limits) of its quality preset, as the last frame of the measurement left it. It is null when no frame ran during the measurement. A test can check that a scene stays within the limits, and that none of them lowered its quality:
+
+```ts
+const { limits } = await engine.measure(1);
+if (!limits) throw new Error('no frame ran during the measurement');
+for (const cost of [limits.textures, limits.geometry, limits.shadows, limits.pixels]) {
+  expect(cost.used).toBeLessThanOrEqual(cost.limit);
+  expect(cost.cut).toBe(false);
+}
+```
+
+| Cost | What it counts |
+| --- | --- |
+| `textures` | The GPU bytes that `textures.residentBytes` counts, without the targets of render passes |
+| `geometry` | The GPU bytes of every mesh: vertices, indices and morph deltas |
+| `shadows` | The GPU bytes of the directional lights' shadow map and of the atlas of spot and point lights |
+| `pixels` | The pixels of the canvas |
+
+Each cost has four fields. `used` is what the scene takes. `asked` is what it would take without the limit, and `limit` is the most that it may take, or `Infinity` for no limit. `cut` is true while the scene draws with less than it asks for, to stay within the limit.
+
+`asked` counts content alone, and `used` counts everything that is in GPU memory. So `asked` can be the smaller of the two: the buffers of the meshes keep room to grow, texture arrays keep free layers, and a texture that the scene let go stays for some frames.
+
+A model that [downloads finer levels later](assets.md) can wait for room under the geometry limit. `geometry.asked` then counts the level that waits, and `cut` is true. It cannot count the levels after that one, because the model asks for them only once this one draws. The geometry figure leaves out the tables that a mesh's cluster tree adds, which the overlay's GPU buffers count.
+
 ### Texture memory
 
 `textures` gives the GPU memory of the scene's textures, in bytes, as the last frame of the measurement left it. It is null when no frame ran during the measurement, as in a hidden tab, because the figures would then be old. A test can check that a scene stays under its texture budget:
@@ -308,7 +334,7 @@ expect(textures.residentBytes).toBeLessThan(96 * 1024 * 1024);
 | --- | --- |
 | `usedBytes` | Every texture that the scene holds, with each mip level that the GPU holds: images, data, KTX2 files, light maps, environment maps and grading tables |
 | `residentBytes` | `usedBytes`, the free layers of the [texture arrays](textures.md#texture-arrays), and an array's old GPU texture until the next frame frees it. The texture memory budget counts this figure, as `quality.textureMemory.bytes` does |
-| `budgetBytes` | The budget: the quality setting `textureMemoryMiB` in bytes |
+| `budgetBytes` | The budget: the quality setting `textureMemoryMiB` in bytes, or `Infinity` on Ultra on desktops |
 | `kinds.maps` | The 2D maps of `usedBytes`: images, data, KTX2 files and light maps |
 | `kinds.environment` | The cube textures of `usedBytes`: environment maps, cube backgrounds and the sky's light |
 | `kinds.volumes` | The 3D textures of `usedBytes`, such as color grading tables |
@@ -346,6 +372,8 @@ Start Chrome with `--enable-webgpu-developer-features --disable-dawn-features=ti
 | `between passes` | The time from the end of one pass to the start of the next, in a frame of more than one pass where the browser times every pass |
 
 A pass whose role has a place among the passes of that role, such as a shadow cascade, prints it. A role without a place, such as `final`, prints only its name. A pass whose role is the same in each frame keeps its name where the number of passes before it changes.
+
+A pass that skips frames, such as a shadow map that is kept, has figures of the frames where it ran alone. To see what it adds to a frame, multiply its mean by `ms.count / stats.gpuMs.count`, the share of the timed frames where it ran. The timer times the first seven passes of a frame one by one, and gives the rest together as `later passes`.
 
 These figures time the GPU's work only. Work that the browser does outside the passes shows in `gpuLatencyMs` and in the frame rates.
 

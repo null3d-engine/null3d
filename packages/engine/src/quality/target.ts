@@ -9,9 +9,10 @@ import type { PresetCheck, PresetCheckRound } from './check';
 import type { QualityPreset } from './presets';
 
 /**
- * The highest frame rate that the calibration asks a preset to hold, unless the page asks for more. A
- * display that refreshes faster still gets this target, as a preset that holds it plays smoothly
- * there too. It is also the target before the display's rate is measured.
+ * The minimum frame rate that a preset must hold in the calibration, unless the page sets another. A
+ * display that refreshes faster gets this minimum too, as a preset that holds it plays smoothly
+ * there, and the engine still draws up to the display's rate. It is also the minimum before the
+ * display's rate is measured.
  */
 export const CHECK_MAX_FPS = 60;
 /**
@@ -34,17 +35,19 @@ export const WINDOW_MS = 250;
 export const ROOM_PERCENT = 102;
 
 /**
- * The frame rate that the engine defends, as `createEngine`'s `targetFps` option and the
+ * The minimum frame rate that the engine defends, as `createEngine`'s `targetFps` option and the
  * `?target-fps=` switch name it: `display` for the display's full refresh rate, or a whole number
- * of frames per second that caps the target. Without it, the target is at most 60.
+ * of frames per second. Without it, the minimum is 60, or the display's rate where that is lower.
+ * It never limits the frame rate: the engine draws up to the display's rate.
  *
  * @category api/quality
  */
 export type TargetFps = 'display' | number;
 
 /**
- * The highest target that a `targetFps` setting and a frame rate cap such as `?fps=` allow:
- * `CHECK_MAX_FPS` without a setting, and infinity for `display` without a cap.
+ * The minimum frame rate to defend on a display that is fast enough for it, from the `targetFps`
+ * setting: `CHECK_MAX_FPS` without one, and infinity for `display`, which defends the display's own
+ * rate. A frame rate cap such as `?fps=` lowers it, since no frames come faster than the cap.
  */
 export function maxTargetFps(target: TargetFps | undefined, fpsCap: number | undefined): number {
 	const highest = target === 'display' ? Number.POSITIVE_INFINITY : (target ?? CHECK_MAX_FPS);
@@ -52,8 +55,9 @@ export function maxTargetFps(target: TargetFps | undefined, fpsCap: number | und
 }
 
 /**
- * The frame rate that a preset must hold: the display's refresh rate, at most `highest`. A refresh
- * rate of 0, not measured yet, counts as `CHECK_MAX_FPS`, or `highest` when that is lower.
+ * The minimum frame rate that a preset must hold: `highest`, the minimum that `maxTargetFps` gives,
+ * or the display's refresh rate where that is lower. A refresh rate of 0, not measured yet, counts
+ * as `CHECK_MAX_FPS`. It limits no frame rate.
  */
 export function checkTargetFps(refreshHz: number, highest = CHECK_MAX_FPS): number {
 	return Math.min(highest, refreshHz > 0 ? refreshHz : CHECK_MAX_FPS);

@@ -112,7 +112,16 @@ describe('readRunOptions', () => {
 		}
 	});
 
-	test("takes only the engine's modes for antialias", () => {
+	test('draws the four samples of the three.js twins unless a run asks for another mode', () => {
+		// A preset that the address names changes nothing: its twin draws four samples there too.
+		for (const query of ['', '?preset=low', '?preset=high&hold'])
+			expect(engineOptionsOf(read(query))).toEqual({ antialias: 'msaa' });
+		expect(engineOptionsOf(read('?antialias=none'))).toEqual({ antialias: 'none' });
+		// A run that measures a preset leaves the mode to the engine.
+		expect(engineOptionsOf(read('?antialias=preset'))).toEqual({});
+	});
+
+	test("takes only the engine's modes and the preset's own for antialias", () => {
 		expect(() => read('antialias=taa')).toThrow('"taa" is not a valid antialias.');
 	});
 

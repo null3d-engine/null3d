@@ -25,6 +25,7 @@ import {
 	handOverMeshes,
 	handOverSwitches,
 	type ImpostorBatch,
+	viewRows,
 } from '@null3d/impostors';
 import { createWind, type Wind } from '@null3d/wind';
 import { type Stand, type SwayLook, standPart, swayingPart } from '../../lib/blender-models';
@@ -129,6 +130,7 @@ import {
 	TUFT_ERROR,
 	wallFoot,
 } from './weeds';
+import { contextOf, type Part } from './without';
 
 /** The share of the plan's trees that each preset stands on the island. */
 export const TREE_SHARE: Record<QualityPreset, number> = {
@@ -286,10 +288,11 @@ function placeEdgeScrub(): TreeSpot[] {
 
 /**
  * The height on the screen at which a plant hands its meshes over to its card: small enough that
- * the card's flatness cannot show. Every plant follows it at every preset, so the swap happens at
- * one size whatever the screen, the render scale or the plant, and one baked card serves them all.
+ * the card's flatness cannot show. It counts the rows that thin the leaf cards, so a dense screen
+ * swaps at the size to the eye of a plain one, and the mesh keeps the same share of its leaves at
+ * the swap. So one baked card serves every preset, screen and render scale.
  */
-const CARD_HAND_OVER_PIXELS = 40;
+export const CARD_HAND_OVER_PIXELS = 40;
 /** The same for a cypress, whose column stands a quarter as wide as it is tall, so it covers as little. */
 const SPIRE_HAND_OVER_PIXELS = 90;
 /**
@@ -1037,29 +1040,28 @@ export function handOverGroups<T>(stands: readonly T[], handOver: number): HandO
 }
 
 /** The median of a plant's stand sizes: the copy that stands for the plant at its hand-over. */
-function typicalSize(stands: readonly Stand[]): number {
+function typicalSize(stands: readonly Pick<Stand, 'size'>[]): number {
 	const sizes = stands.map((stand) => stand.size).sort((a, b) => a - b);
 	return sizes[sizes.length >> 1] as number;
 }
 
 /**
  * The distance at which a plant hands its meshes over to its card: where a copy of the plant's
- * typical size stands {@link CARD_HAND_OVER_PIXELS} pixels tall in the drawn view. The drawn view
- * is the canvas in device pixels at the render scale that draws it.
+ * typical size stands {@link CARD_HAND_OVER_PIXELS} pixels tall, counted as the engine counts leaf
+ * cards.
  */
-function cardHandOver(
-	ctx: SketchContext,
-	camera: PerspectiveCamera,
-	card: PlantCard,
-	stands: readonly Stand[],
+export function cardHandOver(
+	ctx: Parameters<typeof viewRows>[0],
+	camera: Pick<PerspectiveCamera, 'fov'>,
+	card: Pick<PlantCard, 'size'>,
+	stands: readonly Pick<Stand, 'size'>[],
 	pixels: number,
 ): number {
-	const viewport = ctx.engine.viewport;
 	return handOverDistance({
 		height: card.size[1] * typicalSize(stands),
 		pixels,
 		fov: camera.fov,
-		renderHeight: viewport.height * viewport.pixelRatio * ctx.quality.renderScale,
+		renderHeight: viewRows(ctx),
 	});
 }
 
@@ -1197,13 +1199,21 @@ export interface GrownTrees {
 /**
  * Grows the island's trees for the preset, and returns the call that moves them in the wind. A
  * page that passes its own wind field steps it itself, once for every reader. With `pace`, the trees,
- * the shrubs, the ground's litter and the grass wait for their turns.
+ * the shrubs, the ground's litter and the grass wait for their turns. The parts of `without` stay hidden.
  */
 export async function createTrees(
 	ctx: SketchContext,
 	camera: PerspectiveCamera,
-	{ wind: shared, load, pace = atOnce }: { wind?: Wind; load?: LoadGltfOptions; pace?: Pace } = {},
+	{
+		wind: shared,
+		load,
+		pace = atOnce,
+		without = new Set(),
+	}: { wind?: Wind; load?: LoadGltfOptions; pace?: Pace; without?: ReadonlySet<Part> } = {},
 ): Promise<GrownTrees> {
+	const woods = contextOf(ctx, 'trees', without);
+	const bushes = contextOf(ctx, 'scrub', without);
+	const field = contextOf(ctx, 'grass', without);
 	const fit = createPresetFit(ctx);
 	const { kept, fills } = treeStands(treeShare(fit.holds));
 	const wind = shared ?? createIslandWind(ctx, camera);
@@ -1240,7 +1250,12 @@ export async function createTrees(
 	 * Stands one plant: its wood and leaves as near meshes that sway, and its card for every copy
 	 * past the hand-over distance.
 	 */
-	const plant = (kind: PlantKind, model: Plant, grown: readonly PlantStand[]) => {
+	const plant = (
+		at: SketchContext,
+		kind: PlantKind,
+		model: Plant,
+		grown: readonly PlantStand[],
+	) => {
 		if (grown.length === 0) return;
 		const { wood, leaves, card } = model;
 		// The plants' file carries the wood's errors written by hand, so each of its levels would
@@ -1261,7 +1276,7 @@ export async function createTrees(
 		// group's own wood and leaves draw only to its own switch, so a frame takes one group's
 		// cards rather than every tree of the species at once.
 		const stands = inOrder(grown);
-		const cards = standCards(ctx, kind, card, stands, false).batch;
+		const cards = standCards(at, kind, card, stands, false).batch;
 		crowns.push(cards);
 		fit.rows(cards, stands, treeShare);
 		const pixels = kind === 'cypress' ? SPIRE_HAND_OVER_PIXELS : CARD_HAND_OVER_PIXELS;
@@ -1272,7 +1287,7 @@ export async function createTrees(
 				[wood, woodMaterial],
 				[leaves, leavesMaterial],
 			] as const) {
-				const meshes = markPlant(standPart(ctx, part, own, material, false, true));
+				const meshes = markPlant(standPart(at, part, own, material, false, true));
 				crowns.push(meshes);
 				fit.rows(meshes, own, treeShare);
 				fit.drawn((zoom) => handOverMeshes(meshes, group.switchDistance * zoom));
@@ -1288,12 +1303,12 @@ export async function createTrees(
 			[wood, woodMaterial],
 			[leaves, leavesMaterial],
 		] as const) {
-			const casters = standPart(ctx, part, stands, material, true, true);
+			const casters = standPart(at, part, stands, material, true, true);
 			casters.setLayers(CASTER_LAYER);
 			fit.rows(casters, stands, treeShare);
 			fit.drawn((zoom) => handOverMeshes(casters, reach(zoom) * CASTER_OVERLAP));
 		}
-		const casters = standCards(ctx, kind, card, stands, true).batch;
+		const casters = standCards(at, kind, card, stands, true).batch;
 		casters.setLayers(CASTER_LAYER);
 		fit.rows(casters, stands, treeShare);
 		fit.drawn((zoom) => handOverCards(casters, reach(zoom)));
@@ -1330,16 +1345,19 @@ export async function createTrees(
 			[shadeTree.leaves, OLD_TREE.leaves, true],
 		] as const)
 			crowns.push(
-				markPlant(standPart(ctx, part, stands, swayingPart(sway, part, look, cutout), true, true)),
+				markPlant(
+					standPart(woods, part, stands, swayingPart(sway, part, look, cutout), true, true),
+				),
 			);
 	}
 	// Each kind's kept trees and its far canopy are copies of one model, which hands every copy over
 	// to its card with distance.
-	for (const { kind, species: name } of KINDS) plant(name, species[name], standsOf(kind));
+	for (const { kind, species: name } of KINDS) plant(woods, name, species[name], standsOf(kind));
 	// The cypresses stand as their model at every distance, and as the code spires only while that
 	// model is missing.
 	if (cypressModel) {
 		plant(
+			woods,
 			'cypress',
 			cypressModel,
 			// Some spires grow slimmer than others.
@@ -1348,7 +1366,7 @@ export async function createTrees(
 				width: 1 - SPIRE_SLIMMER * placeShare(stand.x, stand.z, 31),
 			})),
 		);
-	} else placeCypresses(ctx, kept, fills);
+	} else placeCypresses(woods, kept, fills);
 	await pace();
 	const walled = besideRoadWall();
 	const shrubs = fit
@@ -1369,6 +1387,7 @@ export async function createTrees(
 	].map(bushStand);
 	for (const [name, sunk, grows] of SCRUB)
 		plant(
+			bushes,
 			name,
 			species[name],
 			scrub.filter((spot) => grows(placeShare(spot.x, spot.z))).map(cushion(sunk)),
@@ -1376,7 +1395,7 @@ export async function createTrees(
 	const town = townGrowth();
 	if (vines) {
 		const yards = [...shrubs.filter(inTown), ...fit.thin(town.shrubs, treeShare).map(footed)];
-		standVines(ctx, sway, vines, vinePlaces(HOUSE_LOTS, yards, drawnGround), fit, treeShare);
+		standVines(bushes, sway, vines, vinePlaces(HOUSE_LOTS, yards, drawnGround), fit, treeShare);
 	}
 	// The bushes in flower stand where people planted them, by the houses and along the roads.
 	const planted = shrubs.filter((spot) => !spot.wild);
@@ -1385,7 +1404,7 @@ export async function createTrees(
 		hedges
 			.filter((shrub) => shrub.pale === pale)
 			.map(({ scale, ...spot }): Stand => ({ ...spot, size: scale }));
-	plant('oleander', species.oleander, [
+	plant(bushes, 'oleander', species.oleander, [
 		...planted.filter((spot) => !(vines && inTown(spot))).map(bushStand),
 		...hedgeStands(false),
 		...(paleOleander ? [] : hedgeStands(true)),
@@ -1395,8 +1414,8 @@ export async function createTrees(
 		const { wood } = species.oleander;
 		const stem = swayingPart(sway, wood, { ...SWAY.oleander, rustle: 0, roughness: 1 }, false);
 		const leaves = swayingPart(sway, paleOleander, leafLook('oleander'), true);
-		unmirrored(standPart(ctx, wood, hedgeStands(true), stem, true, true));
-		unmirrored(standPart(ctx, paleOleander, hedgeStands(true), leaves, true, true));
+		unmirrored(standPart(bushes, wood, hedgeStands(true), stem, true, true));
+		unmirrored(standPart(bushes, paleOleander, hedgeStands(true), leaves, true, true));
 	}
 	const share: PerPreset = (at) => FLOOR_SHARE[at];
 	const reach: PerPreset = (at) => FLOOR_REACH[at];
@@ -1408,18 +1427,18 @@ export async function createTrees(
 			low.filter((spot) => grows(placeShare(spot.x, spot.z))).map(cushion(sunk)),
 		);
 		const leaves = swayingPart(sway, part, leafLook(name), true);
-		const batch = unmirrored(standPart(ctx, part, stands, leaves, false, true));
+		const batch = unmirrored(standPart(bushes, part, stands, leaves, false, true));
 		fit.rows(batch, stands, share);
 		fit.reach(batch, reach);
 	}
 	await pace();
-	standFloor(ctx, leafLitter(), floorSpots().litter, fit, share, reach, false);
-	standFloor(ctx, needleLitter(), needleBeds(), fit, share, reach, false);
+	standFloor(field, leafLitter(), floorSpots().litter, fit, share, reach, false);
+	standFloor(field, needleLitter(), needleBeds(), fit, share, reach, false);
 	const heaps = leafHeaps(roadEdge);
-	standFloor(ctx, leafDrift(HEAP_LEAVES), heaps.thick, fit, every, reach, false, HEAP_LEVELS);
-	standFloor(ctx, leafDrift(LOOSE_LEAVES), heaps.loose, fit, share, reach, false);
+	standFloor(field, leafDrift(HEAP_LEAVES), heaps.thick, fit, every, reach, false, HEAP_LEVELS);
+	standFloor(field, leafDrift(LOOSE_LEAVES), heaps.loose, fit, share, reach, false);
 	standFloor(
-		ctx,
+		field,
 		dryTuft(),
 		town.tufts.map(footed),
 		fit,
@@ -1430,13 +1449,13 @@ export async function createTrees(
 		STRAW_GLOW,
 	);
 	const plainGrit = [{ mesh: gritPatch(true), error: GRIT_ERROR }];
-	standFloor(ctx, gritPatch(), town.grit, fit, share, reach, false, plainGrit);
-	standFloor(ctx, fieldStone(), town.stones.map(footed), fit, share, reach, true, [
+	standFloor(field, gritPatch(), town.grit, fit, share, reach, false, plainGrit);
+	standFloor(field, fieldStone(), town.stones.map(footed), fit, share, reach, true, [
 		{ mesh: fieldStone(true), error: STONE_ERROR },
 	]);
 	for (const kind of CROP_KINDS)
 		standFloor(
-			ctx,
+			field,
 			crop(kind, 0),
 			town.rows.filter((plant) => plant.crop === kind),
 			fit,
@@ -1460,7 +1479,7 @@ export async function createTrees(
 			mesh: flowerClump(kind, level, part),
 			error,
 		})) as [{ mesh: Build; error: number }, ...{ mesh: Build; error: number }[]];
-		standFloor(ctx, near.mesh, spots.map(footed), fit, some, reach, false, plainer, glow);
+		standFloor(field, near.mesh, spots.map(footed), fit, some, reach, false, plainer, glow);
 	};
 	standFlowers(town.flowers, 'dry', undefined, undefined, share);
 	// The sun shines red through a poppy's petals and not through its stalk, so each has its own batch.
@@ -1471,15 +1490,15 @@ export async function createTrees(
 		['mallow'],
 	] as const)
 		standFlowers(town.blooms[kind], kind, part, glow);
-	standFloor(ctx, leafLitter(), town.leaves, fit, share, reach, false);
+	standFloor(field, leafLitter(), town.leaves, fit, share, reach, false);
 	const wrack = beachWrack();
-	standFloor(ctx, driedWeed(), wrack.weed, fit, share, reach, false);
-	standFloor(ctx, gritPatch(), wrack.shells, fit, share, reach, false, plainGrit);
+	standFloor(field, driedWeed(), wrack.weed, fit, share, reach, false);
+	standFloor(field, gritPatch(), wrack.shells, fit, share, reach, false, plainGrit);
 	await pace();
-	standTurf(ctx, sway, fit);
+	standTurf(field, sway, fit);
 	// The banks' dry grass covers the whole town, so its far tufts thin out and those out of view cost
 	// nothing.
-	const straw = await createGrass(ctx, {
+	const straw = await createGrass(field, {
 		height: (x, z) => held(x, z, drawnGround(x, z)),
 		area: { x: TOWN.x, z: TOWN.z, size: (TOWN.radius + BANK_MARGIN) * 2 },
 		count: BANK_TUFTS,

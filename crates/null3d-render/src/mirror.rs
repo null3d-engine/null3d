@@ -101,6 +101,21 @@ impl Mirror {
         })
     }
 
+    /// The matrix from directions in the world to the clip space of the picture that
+    /// [`Self::view`] draws, for a perspective camera, and `None` for an orthographic one, whose
+    /// lines of sight all run one way. What stands at the sky's distance shows by its direction
+    /// alone, so the matrix leaves out the camera's height, and the plane's place in the depth.
+    pub(crate) fn directions(&self, world: &Affine, lens: &Lens, aspect: f32) -> Option<Mat4> {
+        if matches!(lens, Lens::Orthographic(_)) {
+            return None;
+        }
+        let mut at_origin = *world;
+        (at_origin[3], at_origin[7], at_origin[11]) = (0.0, 0.0, 0.0);
+        let [x, y, z] = self.normal;
+        let view = mirrored_view(&view_matrix(&at_origin), [x, y, z, 0.0]);
+        Some(multiply(&lens.projection(aspect), &view))
+    }
+
     /// The mirror view of a scene's camera, as [`crate::view::View::transform`] gives a camera's
     /// own: the camera object `camera` through `lens`, in the world output of `parity`.
     pub(crate) fn transform(
@@ -323,6 +338,33 @@ mod tests {
         a(0, 0) * (a(1, 1) * a(2, 2) - a(1, 2) * a(2, 1))
             - a(0, 1) * (a(1, 0) * a(2, 2) - a(1, 2) * a(2, 0))
             + a(0, 2) * (a(1, 0) * a(2, 1) - a(1, 1) * a(2, 0))
+    }
+
+    #[test]
+    fn the_directions_of_a_mirrors_picture_stand_where_its_far_points_do() {
+        let (mirror, camera) = water();
+        let world = turned(0.6, -0.3);
+        let view = mirror.view(&world, camera, &perspective(), 1.5).unwrap();
+        let directions = mirror.directions(&world, &perspective(), 1.5).unwrap();
+        // The camera's line of sight over the water, which its mirror image sees bounced up.
+        let seen = [-0.55, 0.32, -0.77];
+        let far = 1e6;
+        let point: [f32; 3] = std::array::from_fn(|k| view.eye[k] + seen[k] * far);
+        let shown = transform(&view.view_proj, point);
+        let clip: [f32; 4] = std::array::from_fn(|row| {
+            (0..3)
+                .map(|k| directions[k * 4 + row] * seen[k])
+                .sum::<f32>()
+        });
+        assert!(clip[3] > 0.0, "the mirror looks that way: {clip:?}");
+        for k in 0..2 {
+            let (a, b) = (shown[k] / shown[3], clip[k] / clip[3]);
+            assert!(
+                a.abs() < 1.0 && (a - b).abs() < 1e-4,
+                "{shown:?} and {clip:?}"
+            );
+        }
+        assert_eq!(mirror.directions(&world, &orthographic(), 1.5), None);
     }
 
     #[test]

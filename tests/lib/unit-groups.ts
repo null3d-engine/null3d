@@ -66,6 +66,10 @@ export function foldersHoldingTests(parent: string): string[] {
 export interface UnitGroup {
 	/** The paths the group runs. */
 	readonly paths: readonly string[];
+	/** Files under the paths that another group runs. */
+	readonly without?: readonly string[];
+	/** True for files that wait on real time, so they run beside the others in a lane of their own. */
+	readonly waits?: true;
 	/**
 	 * The seconds the group took in a whole run on a developer's computer, from the run's own group
 	 * lines. A group the run does not name weighs a second, so it starts with the short work.
@@ -74,7 +78,17 @@ export interface UnitGroup {
 }
 
 /** The seconds each package's folder took in a whole run; a folder not named here weighs nothing. */
-const PACKAGE_SECONDS: Readonly<Record<string, number>> = { cli: 23, engine: 18, 'vite-plugin': 2 };
+const PACKAGE_SECONDS: Readonly<Record<string, number>> = { cli: 23, engine: 80, 'vite-plugin': 2 };
+
+/**
+ * The engine's tests that time a page's start and its calibration on real time. They wait for
+ * minutes and hardly use the processor, so in the engine's own group they held a lane that worked
+ * at nothing.
+ */
+const ENGINE_WAITS = [
+	'packages/engine/src/sketch/calibration.test.ts',
+	'packages/engine/src/sketch/runner.test.ts',
+];
 
 /** The test files directly in `folder`, as paths that the run takes. */
 function testsIn(folder: string): string[] {
@@ -92,6 +106,11 @@ function testsIn(folder: string): string[] {
  * that follow it ([Test memory](../../.dev/tests.md)).
  */
 function packageGroups(name: string): UnitGroup[] {
+	if (name === 'engine')
+		return [
+			{ paths: ['packages/engine'], without: ENGINE_WAITS, seconds: PACKAGE_SECONDS[name] ?? 0 },
+			{ paths: ENGINE_WAITS, waits: true, seconds: 256 },
+		];
 	if (name !== 'cli') return [{ paths: [`packages/${name}`], seconds: PACKAGE_SECONDS[name] ?? 0 }];
 	const assets = testsIn('packages/cli/src/assets');
 	const [heaviest = [], others = []] = [

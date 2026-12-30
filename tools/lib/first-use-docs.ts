@@ -181,6 +181,13 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 		downloads:
 			"with the first `scene.setCloudShadows` call that turns the clouds' shadows on, together with the code of the soft shadow edges",
 	},
+	sun_reach: {
+		group: 'Lights and shadows',
+		downloads:
+			"with the first frame on WebGPU that draws the sun's shadows with soft edges (`angularSize`)",
+		untilBuilt:
+			'The edges draw the same until it is built, from more reads. WebGL2 has no such shader',
+	},
 	physical_sky: {
 		group: 'Sky and background',
 		downloads: 'with the first physical sky background (`atmosphere`)',

@@ -237,6 +237,7 @@ describe('the occlusion-s6 plan', () => {
 		expect(Object.fromEntries(query)).toEqual({
 			gpu: 'webgl2',
 			preset: 'medium',
+			antialias: 'preset',
 			governor: 'off',
 			'occlusion-turns': '',
 			'occlusion-buffer': '384x216',

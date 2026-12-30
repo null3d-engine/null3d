@@ -1,7 +1,7 @@
 // The stats overlay's rules for the colors of the frame rate and the work bars against the target
 // frame rate. The target is the engine's own (`checkTargetFps`): the one that the calibration and
-// the quality governor aim at. It is the display's refresh rate, at most 60 frames a second unless
-// the page's `targetFps` setting allows more, and at most a cap such as `?fps=`.
+// the quality governor defend. It is a minimum: 60 frames a second or the page's `targetFps` setting,
+// or the display's refresh rate or a `?fps=` cap where that is lower. The frames may come faster.
 
 import { CHECK_HOLD_SHARE } from '../quality/check';
 

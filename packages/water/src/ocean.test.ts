@@ -39,6 +39,16 @@ describe('the sea’s mesh', () => {
 		expect(stepAt(centre)).toBeLessThan(stepAt(middle + segments - 1));
 	});
 
+	test('its last ring alone runs on to a horizon', () => {
+		const far = oceanMesh(reach, segments, 8 * reach).positions as Float32Array;
+		const near = mesh.positions as Float32Array;
+		expect(far.length).toBe(near.length);
+		for (let at = 0; at < far.length; at++) {
+			const edge = Math.abs(near[at] as number) === reach;
+			expect(far[at]).toBe((near[at] as number) * (edge ? 8 : 1));
+		}
+	});
+
 	test('every index names a vertex', () => {
 		const indices = mesh.indices as Uint32Array;
 		const count = (segments + 1) ** 2;

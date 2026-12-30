@@ -80,6 +80,7 @@ function vinesPage() {
 		choice: 'auto',
 		highest: 'ultra' as QualityPreset,
 		renderScale: 1,
+		settings: { cardPixelRatio: 2 },
 		onChange: (handler: () => void) => {
 			handlers.push(handler);
 		},

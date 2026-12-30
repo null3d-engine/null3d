@@ -601,6 +601,9 @@ pub struct SceneStorage {
     /// Objects whose cell changed in the current level's loop, and whether there are any.
     moved: Bitset,
     moved_any: AtomicBool,
+    /// Objects whose cell the last update changed, and whether there are any.
+    crossed: Bitset,
+    crossed_any: bool,
     depths: Vec<u32>,
     dirty: Bitset,
     /// Objects with at least one child, rebuilt with the hierarchy order.
@@ -685,6 +688,8 @@ impl SceneStorage {
             table: CellTable::new(),
             moved: Bitset::new(rows as u32),
             moved_any: AtomicBool::new(false),
+            crossed: Bitset::new(rows as u32),
+            crossed_any: false,
             depths: vec![0; rows],
             dirty: Bitset::new(rows as u32),
             branches: Bitset::new(rows as u32),
@@ -765,6 +770,7 @@ impl SceneStorage {
             vec_bytes(&self.layers),
             vec_bytes(&self.cells),
             self.moved.memory_use(),
+            self.crossed.memory_use(),
             vec_bytes(&self.depths),
             self.dirty.memory_use(),
             self.branches.memory_use(),
@@ -821,6 +827,7 @@ impl SceneStorage {
         for bits in [
             &mut self.created,
             &mut self.moved,
+            &mut self.crossed,
             &mut self.dirty,
             &mut self.branches,
             &mut self.tracked,
@@ -884,6 +891,7 @@ impl SceneStorage {
         for bits in [
             &mut self.created,
             &mut self.moved,
+            &mut self.crossed,
             &mut self.dirty,
             &mut self.branches,
             &mut self.tracked,
@@ -1126,6 +1134,13 @@ impl SceneStorage {
     /// Each object's cell, as an index into [`SceneStorage::cell_table`]. Valid after an update.
     pub fn cells(&self) -> &[u32] {
         &self.cells
+    }
+
+    /// True when the frame's updates moved the object in `slot` into another cell. Its matrix and
+    /// sphere of the frame before are relative to the cell that it left, so an object that moved
+    /// by whole cells has the same matrix and sphere in both frames.
+    pub fn changed_cell(&self, slot: u32) -> bool {
+        self.crossed_any && self.crossed.get(slot)
     }
 
     /// The cells in use by scene objects and instance rows.
@@ -1807,6 +1822,9 @@ impl SceneStorage {
         let parity = self.parity();
         let used_words = self.slots.high_water().div_ceil(64) as usize;
         self.rows_changed.words_mut()[..used_words].fill(0);
+        if std::mem::take(&mut self.crossed_any) {
+            self.crossed.words_mut()[..used_words].fill(0);
+        }
         for index in 0..self.level_count {
             let level = self.levels[index];
             let count = level.end - level.start;
@@ -1907,7 +1925,8 @@ impl SceneStorage {
     /// Moves the objects that the last level's loop found in a new cell into that cell: a root into
     /// the cell that holds its position, a child into its parent's. Their world rows already hold
     /// matrices relative to the new cell. A root goes into the origin cell when the table has no
-    /// room for its cell (see [`cells::enter_cell`]). Does nothing when the loop found none.
+    /// room for its cell (see [`cells::enter_cell`]). The loop finds such a root at each update, and
+    /// one that is in the origin cell already did not cross. Does nothing when the loop found none.
     fn move_cells(&mut self, parity: usize) {
         if !std::mem::take(self.moved_any.get_mut()) {
             return;
@@ -1916,6 +1935,7 @@ impl SceneStorage {
         for slot in self.moved.iter_ones() {
             let s = slot as usize;
             let parent = self.parents[s];
+            let left = self.cells[s];
             self.cells[s] = if parent == NO_PARENT {
                 let position = [
                     self.positions[s * 3],
@@ -1932,6 +1952,12 @@ impl SceneStorage {
                 self.table.release(self.cells[s]);
                 cell
             };
+            // A cell that empties here gives its index to a later one alone, so the same index is
+            // the same cell.
+            if self.cells[s] != left {
+                self.crossed.set(slot);
+                self.crossed_any = true;
+            }
         }
         let used_words = self.slots.high_water().div_ceil(64) as usize;
         self.moved.words_mut()[..used_words].fill(0);
@@ -3260,13 +3286,18 @@ mod tests {
         scene.update_transforms(&jobs);
         let (cell, _) = cell_and_translation(&scene, rig);
         assert_eq!(scene.cell_table().coords(cell), [98, 0, 0]);
+        let crossed = |scene: &SceneStorage| {
+            [rig, camera, probe].map(|h| scene.changed_cell(scene.resolve(h).unwrap()))
+        };
 
         // The rig crosses into the next cell in the late update, and the camera below it follows.
         scene.begin_frame(2);
         scene.update_transforms(&jobs);
+        assert_eq!(crossed(&scene), [false; 3]);
         scene.set_position(rig, [100_900.0, 0.0, 0.0]).unwrap();
         scene.set_position(probe, [4.0, 0.0, 0.0]).unwrap();
         scene.update_late_transforms();
+        assert_eq!(crossed(&scene), [true, true, false]);
         let (next, local) = cell_and_translation(&scene, rig);
         assert_eq!(scene.cell_table().coords(next), [99, 0, 0]);
         assert_eq!(local, [-476.0, 0.0, 0.0]);
@@ -3284,6 +3315,33 @@ mod tests {
             cell_and_translation(&scene, probe),
             (ORIGIN_CELL, [4.0, 0.0, 0.0])
         );
+        scene.begin_frame(3);
+        scene.update_transforms(&jobs);
+        assert_eq!(crossed(&scene), [false; 3], "the next frame starts anew");
+    }
+
+    #[test]
+    fn a_move_by_whole_cells_shows_in_the_cell_alone() {
+        let jobs = JobSystem::new(0);
+        let mut scene = SceneStorage::with_capacity(8);
+        let (prop, c1) = object(&mut scene, [3.0, 0.0, -2.0], Handle::NONE, SHOWN);
+        let (other, c2) = object(&mut scene, [5.0, 0.0, 0.0], Handle::NONE, SHOWN);
+        scene.apply_commands(&[c1, c2], 1).unwrap();
+        scene.update_transforms(&jobs);
+        let crossed = |scene: &SceneStorage| {
+            [prop, other].map(|h| scene.changed_cell(scene.resolve(h).unwrap()))
+        };
+        assert_eq!(crossed(&scene), [false; 2]);
+        scene.begin_frame(2);
+        scene.set_position(prop, [3.0, -1024.0, -2.0]).unwrap();
+        scene.update_transforms(&jobs);
+        assert_eq!(translation(&scene, prop), [3.0, 0.0, -2.0]);
+        assert_eq!(crossed(&scene), [true, false]);
+        // The next frame's update forgets the ones before.
+        scene.begin_frame(3);
+        scene.set_position(other, [5.0, 0.0, 2048.0]).unwrap();
+        scene.update_transforms(&jobs);
+        assert_eq!(crossed(&scene), [false, true]);
     }
 
     /// The cell index of an object, and its world translation relative to that cell's center.
@@ -3881,11 +3939,19 @@ mod tests {
         let slot = scene.resolve(h).unwrap() as usize;
         assert_eq!(scene.current_world().sphere(slot)[2], 3_072.0);
         assert_eq!(scene.cell_table().refused(), 1);
+        // A move out there asks for the cell again, and leaves the object in the origin cell.
+        scene.set_position(h, [0.0, 0.0, 3_072.5]).unwrap();
+        scene.begin_frame(2);
+        scene.update_transforms(&jobs);
+        assert_eq!(scene.cell_table().refused(), 2);
+        assert_eq!(scene.current_world().sphere(slot)[2], 3_072.5);
+        assert!(!scene.changed_cell(slot as u32));
         // Once a cell frees up, the next update of the object moves it there.
         scene.cell_table_mut().release(5);
         scene.set_position(h, [0.0, 0.0, 3_073.0]).unwrap();
-        scene.begin_frame(2);
+        scene.begin_frame(3);
         scene.update_transforms(&jobs);
+        assert!(scene.changed_cell(slot as u32));
         let (cell, local) = cell_and_translation(&scene, h);
         assert_eq!(scene.cell_table().coords(cell), [0, 0, 3]);
         assert_eq!(local, [0.0, 0.0, 1.0]);

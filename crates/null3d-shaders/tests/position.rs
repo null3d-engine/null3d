@@ -416,3 +416,28 @@ fn the_comparison_sees_each_kind_of_step_that_differs() {
     );
     assert!(!same_steps(&mut compiler, &raised, &engine, PLAIN));
 }
+
+/// A caster in front of a cascade's box is flattened onto the box's face toward the sun. A corner that
+/// stands behind a lamp must not be: its w is below 0 there, and the depth that the flattening
+/// gives it would bend its whole triangle, so a large wall beside the lamp would lose its shadow.
+/// Only a view with parallel rays has a w of exactly 1 at each vertex.
+#[test]
+fn only_a_parallel_view_flattens_the_casters_in_front_of_it() {
+    let inputs = inputs();
+    let mut found = BTreeMap::new();
+    for (file, source) in &inputs.files {
+        for line in source.lines().map(str::trim) {
+            if line.starts_with("clip.z =") {
+                assert_eq!(
+                    line, "clip.z = select(clip.z, min(clip.z, clip.w), clip.w == 1.0);",
+                    "{file} moves a caster's depth in a lamp's view too"
+                );
+                *found.entry(file.as_str()).or_insert(0) += 1;
+            }
+        }
+    }
+    assert_eq!(
+        found,
+        BTreeMap::from([("lit.wgsl", 1), ("shadow_depth.wgsl", 2)])
+    );
+}

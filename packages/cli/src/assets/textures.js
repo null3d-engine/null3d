@@ -286,6 +286,8 @@ const fileName = (bytes) => `${bytesHash(bytes).slice(0, 16)}.ktx2`;
  * @param {string} options.folder The texture folder's address from the model, such as `textures`.
  * @param {TextureQuality} options.quality
  * @param {boolean} options.roughnessBake Bake normal maps' detail into roughness levels.
+ * @param {'all' | readonly string[]} [options.plainCutOuts] The masked materials, by name, whose maps
+ *   keep plain mip levels.
  * @param {number} [options.padding] The texels of ring around each UV island, or 0 for none.
  * @param {Map<Texture, CoverageGroup[]>} [options.coverage] The triangles that read each
  *   texture, as `textureCoverage` gives them.
@@ -297,7 +299,17 @@ const fileName = (bytes) => `${bytesHash(bytes).slice(0, 16)}.ktx2`;
  */
 export async function encodeTextures(
 	doc,
-	{ encode, maxSide, quality, folder, roughnessBake, padding = 0, coverage = new Map(), images },
+	{
+		encode,
+		maxSide,
+		quality,
+		folder,
+		roughnessBake,
+		plainCutOuts = [],
+		padding = 0,
+		coverage = new Map(),
+		images,
+	},
 ) {
 	const kinds = textureKinds(doc, coverage);
 	/** @type {{ bakes: Map<Texture, BakePlan>, skipped: BakeSkip[] }} */
@@ -305,6 +317,7 @@ export async function encodeTextures(
 		? planBakes(doc, kinds, { ktx2: padding > 0, coverage })
 		: { bakes: new Map(), skipped: [] };
 	const encodeImage = encodeOnce(encode);
+	const cutoffs = maskCutoffs(doc, plainCutOuts);
 	const results = await Promise.all(
 		[...kinds].map(async ([texture, kind]) => {
 			const image = texture.getImage();
@@ -357,6 +370,7 @@ export async function encodeTextures(
 				bake,
 				...(plan && { unbakedCodec: inputCodec ?? codecFor(kind, quality) }),
 				...(groups && { padding, coverage: groups }),
+				...(kind === 'color' && cutoffs.has(texture) && { cutoffs: cutoffs.get(texture) }),
 				...(images && { imageKey: images.keyOf(image) }),
 			});
 			if (encoded.kept) return kept(encoded.kept);
@@ -679,6 +693,57 @@ export function baseColorAlpha(doc) {
 		if (found.length > 0) rules.set(texture, found);
 	}
 	return rules;
+}
+
+/**
+ * The alphas at which materials cut each base color map that masked materials alone read, such as a
+ * card of leaves, from the lowest up. The engine cuts the map's alpha times the base color factor's,
+ * so each is the material's cutoff over its factor's alpha. A map that a blended or an opaque
+ * material reads as well has none, since that material shows the alpha or the colors of the mip
+ * levels as they are. A map that a material of `plain` reads has none either.
+ *
+ * @param {Document} doc
+ * @param {'all' | readonly string[]} [plain] The materials, by name, whose maps keep plain levels.
+ * @returns {Map<Texture, number[]>}
+ */
+export function maskCutoffs(doc, plain = []) {
+	/** @type {Map<Texture, number[]>} */
+	const cutoffs = new Map();
+	if (plain === 'all') return cutoffs;
+	for (const [texture, readers] of textureReaders(doc)) {
+		/** @type {Set<number>} */
+		const cuts = new Set();
+		const cut = readers.every(({ slot, material }) => {
+			if (slot !== 'baseColorTexture' || material.getAlphaMode() !== 'MASK') return false;
+			const at = material.getAlphaCutoff() / material.getBaseColorFactor()[3];
+			// A material whose factor holds every texel under its cutoff draws nothing.
+			if (at <= 1) cuts.add(at);
+			return at > 0 && !plain.includes(material.getName());
+		});
+		if (cut && cuts.size > 0)
+			cutoffs.set(
+				texture,
+				[...cuts].sort((a, b) => a - b),
+			);
+	}
+	return cutoffs;
+}
+
+/**
+ * Those of `names` that a material with a cut-out map has: a masked one with a base color map.
+ *
+ * @param {Document} doc
+ * @param {readonly string[]} names
+ */
+export function namedCutOuts(doc, names) {
+	const cut = new Set(
+		doc
+			.getRoot()
+			.listMaterials()
+			.filter((material) => material.getAlphaMode() === 'MASK' && material.getBaseColorTexture())
+			.map((material) => material.getName()),
+	);
+	return names.filter((name) => cut.has(name));
 }
 
 /**
