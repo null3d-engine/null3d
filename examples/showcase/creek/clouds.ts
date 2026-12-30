@@ -994,6 +994,12 @@ fn far_sea(tone: vec3f, dir: vec3f, down: f32) -> vec3f {
     let lit = 0.0065 + 0.613 * height - 0.01 * dot(dir.xz, material.toward.xz);
     return tone * (1.21 - 7.8 * down + 0.115 * height) + material.warm * lit * (1.07 - 2.0 * down);
 }
+
+/// How far under the horizon the place lies where the sea has melted, as a slope, from a camera at the
+/// height \`eye\`.
+fn melted_down(eye: f32) -> f32 {
+    return max(eye - material.top, 0.0) / (material.reach * MELTED);
+}
 // } far sea
 
 /// The twilight's linear colors: overhead, and over the place of the low sun.
@@ -1014,7 +1020,7 @@ fn unlit(input: SurfaceInput) -> vec4f {
     // the dome shows there what that sea shows on average, faded by the air, and no line stands at its
     // edge. Over the horizon the overcast takes its place: billows' tops, farther and farther off.
     let air = tone_at(dir);
-    let down = max(camera.position.y - material.top, 0.0) / (material.reach * MELTED);
+    let down = melted_down(camera.position.y);
     let rise = smoothstep(0.0, 0.08, dir.y);
     let color = mix(far_sea(air, dir, down), cloud_color(air, 0.8, 0.25 * max(material.toward.y, 0.0)), rise);
     let distance = material.reach * mix(MELTED, 3.0, rise);

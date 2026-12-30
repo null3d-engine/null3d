@@ -1983,3 +1983,7 @@ as most columns of the picture share. A cloud that curves over 12 or more of the
 a line.
 `creek-evening.spec.ts` checks that the sky shows through the evening's violet, and that the glow
 lies on the sun's side.
+
+The flat sheet has a check of its own there. By day and by moonlight the sea is brighter than the sky,
+so the check for lines would find one in a right picture. It compares the first rows of the sea with
+the sky over them instead.

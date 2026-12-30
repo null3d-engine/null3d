@@ -1,7 +1,8 @@
 // Creek's sea of cloud at a low sun, on the three GPU paths. The light shafts, the sea's hidden
 // floor, the far sea and the sky must meet without a line: neither where the floor ends nor at the
 // horizon may the picture's brightness step from one row to the next. Seen from straight above, no
-// ring may show round the cliff, where the near sea's own detail ends.
+// ring may show round the cliff, where the near sea's own detail ends. The flat sheet that the
+// governor's lowest tier draws for the far sea must meet the sky without a bright edge too.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 import { COLUMNS, columnMeans, luminance, strongestLine } from '../lib/row-lines.ts';
@@ -60,6 +61,18 @@ const RINGS = { from: 190, to: 282, wide: 4 };
 /** The most levels by which a ring's mean brightness may differ from the next ring's. */
 const RING_STEP = 2;
 
+/** Rows of sky over the horizon, which lies at row 329, and the first rows of the sea under it. */
+const [SKY, SEA] = [
+	{ from: 312, to: 318 },
+	{ from: 330, to: 342 },
+];
+
+/** The mean brightness of a band of rows, in levels. */
+function bandMean(means: readonly Float64Array[], band: { from: number; to: number }): number {
+	const rows = means.slice(band.from, band.to);
+	return rows.reduce((sum, row) => sum + row.reduce((a, b) => a + b) / COLUMNS, 0) / rows.length;
+}
+
 interface Frame {
 	error?: string;
 	width: number;
@@ -73,10 +86,11 @@ async function draw(
 	tier: string,
 	query: string,
 	preset = 'high',
+	switches = '',
 ): Promise<Frame & { data: Buffer }> {
 	const sketch = encodeURIComponent(SKETCH + query).replaceAll('%2F', '/');
 	await page.goto(
-		`/tests/pages/image.html?gpu=${tier}&hold=0.25&preset=${preset}&size=${WIDTH}x${HEIGHT}&sketch=${sketch}`,
+		`/tests/pages/image.html?gpu=${tier}&hold=0.25&preset=${preset}&size=${WIDTH}x${HEIGHT}${switches}&sketch=${sketch}`,
 	);
 	const frame = await pageResult<Frame>(page, 200_000);
 	expect(frame.error).toBeUndefined();
@@ -146,4 +160,22 @@ for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
 			const { step, at } = largestRing(data, width, height);
 			console.log(`HORIZON ${tier} above ${hour}: largest ring ${step.toFixed(2)} at ${at} pixels`);
 			expect.soft(step, `the step ${at} pixels from the middle`).toBeLessThan(RING_STEP);
+		});
+
+// By day and by moonlight the sea is brighter than the sky, so its first rows must still have the
+// dome's color. A sheet with its own light there stands out by 29 levels at noon and 7 at night.
+for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
+	for (const [name, hour, limit] of [
+		['noon', 12, 20],
+		['night', 22, 3.5],
+	] as const)
+		test(`${tier}: the flat sheet of cloud has no bright edge at the horizon: ${name}`, async ({
+			page,
+		}) => {
+			test.setTimeout(240_000);
+			const { data, width } = await draw(page, tier, `?hour=${hour}`, 'low', '&tier=lowest');
+			const means = columnMeans(data, width);
+			const edge = bandMean(means, SEA) - bandMean(means, SKY);
+			console.log(`HORIZON ${tier} sheet ${name}: the sea's edge ${edge.toFixed(2)} levels`);
+			expect(edge, 'the levels by which the sea outshines the sky').toBeLessThan(limit);
 		});

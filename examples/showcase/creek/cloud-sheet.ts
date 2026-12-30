@@ -71,6 +71,12 @@ fn far_sea(tone: vec3f, dir: vec3f, down: f32) -> vec3f {
     let lit = 0.0065 + 0.613 * height - 0.01 * dot(dir.xz, material.toward.xz);
     return tone * (1.21 - 7.8 * down + 0.115 * height) + material.warm * lit * (1.07 - 2.0 * down);
 }
+
+/// How far under the horizon the place lies where the sea has melted, as a slope, from a camera at the
+/// height \`eye\`.
+fn melted_down(eye: f32) -> f32 {
+    return max(eye - material.top, 0.0) / (material.reach * MELTED);
+}
 // } far sea
 
 /// The billow map's tile, in meters, as the marched cloud's.
@@ -193,10 +199,9 @@ fn unlit(input: SurfaceInput) -> vec4f {
     let whole = tower.w + cover * (1.0 - tower.w);
     // The sheet has no shadows of its own, so it stays brighter than the marched sea that the dome's
     // color comes from. It turns into that color before it has melted, so the two meet.
-    let down_far = max(eye.y - material.top, 0.0) / (material.reach * MELTED);
     let melting = smoothstep(0.12, 0.6, t / material.reach);
     let near = aerial(air, cloud_color(air, form, sunlit), t);
-    let far = aerial(air, far_sea(air, dir, down_far), material.reach * MELTED);
+    let far = aerial(air, far_sea(air, dir, melted_down(eye.y)), material.reach * MELTED);
     let color = mix(mix(near, far, melting), tower.rgb, tower.w / whole);
     return vec4f(color, whole);
 }
