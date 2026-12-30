@@ -13,7 +13,6 @@ import {
 	QUALITY_PRESETS,
 	type QualityPreset,
 	type QualitySettings,
-	STILL_SHADOW_LIMIT_MIB,
 } from '../quality/presets';
 import { frameReached, nextFrame, Slot } from '../shared/control';
 import type { CoreGlue } from '../shared/core';
@@ -320,7 +319,7 @@ export class BuildsAhead {
 		this.heldFrame = this.host.stalled() ? probe.preset : undefined;
 		this.probePreset = probe.preset;
 		this.host.buildAhead(probe.preset);
-		this.apply(probe.settings, probe.preset);
+		this.apply(probe.settings);
 		return true;
 	}
 
@@ -433,12 +432,12 @@ export class BuildsAhead {
 	 * loads nothing that the scene does not load already. The anti-aliasing mode is the one that
 	 * the preset would draw with at its switch.
 	 */
-	private apply(settings: QualitySettings, preset: QualityPreset): void {
+	private apply(settings: QualitySettings): void {
 		const { host } = this;
 		const { glue } = host;
 		const values = host.prepare(settings);
 		values[0] = settings.shadowCascadeBlend;
-		values[1] = STILL_SHADOW_LIMIT_MIB[preset];
+		values[1] = settings.shadowMemoryMiB;
 		const screenLight = host.screenLight();
 		if (
 			glue.setDepthPrepass(settings.depthPrepass) !== 0 ||

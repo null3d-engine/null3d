@@ -471,9 +471,9 @@ Masked and hashed materials need no sort and no second draw, and neither do mate
 
 ## Textures and memory
 
-Textures take most of a scene's GPU memory. Each preset gives textures a memory budget ([budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs)). When the scene's textures pass it, the engine drops the largest mip levels of the largest textures. It loads them again when room comes back.
+Textures take most of a scene's GPU memory. Each preset gives textures a memory budget ([budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs)). When the scene's textures pass it, the engine drops their largest mip levels. It loads them again when room comes back.
 
-`quality.textureMemory` reports the bytes in use, the budget and the levels dropped ([Quality presets](../concepts/quality-presets.md#texture-memory)).
+`quality.textureMemory` reports the bytes in use, the budget and the levels dropped ([Quality presets](../concepts/quality-presets.md#texture-memory)). Meshes, shadow maps and the canvas's pixels have limits too. `engine.measure` reports each beside its limit ([Fixed limits](../concepts/quality-presets.md#fixed-limits)).
 
 - Load large textures from KTX2 files. The GPU keeps them compressed, at a quarter or an eighth of the memory of plain RGBA. `bunx @null3d/cli assets optimize` encodes them ([The asset pipeline](assets-pipeline.md)).
 - The engine keeps each transcoded KTX2 texture in its [cache of derived data](../api/assets.md#the-cache-of-derived-data), so a repeat visit skips the transcoder. On an iPad Pro, a repeat visit to the S6 benchmark's city, with its 120 textures, was ready 50% sooner. On phones in a device cloud it was ready about 6% sooner, because other start work takes most of their time.

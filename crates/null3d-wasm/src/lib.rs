@@ -1319,6 +1319,8 @@ pub fn begin_frame(frame: u32, time_ms: u32, step_us: u32, records: bool) -> u32
         if !e.removed_meshes.is_empty() {
             release_mesh_ids(e);
         }
+        let refitted = e.renderer.fit_meshes();
+        meshes_refitted(e, refitted);
         match applied {
             Ok(()) => 0,
             Err(failure) => {
@@ -2425,6 +2427,7 @@ pub fn create_mesh_from_arrays(
 #[wasm_bindgen(js_name = createLevelMesh)]
 pub fn create_level_mesh(base: u32, indices: u32) -> u32 {
     value_with_engine(|e| {
+        restore_mesh(e, base);
         let staging = std::mem::take(&mut e.staging);
         let words = indices as usize;
         if staging.len() < words {
@@ -2459,6 +2462,7 @@ pub fn create_level_mesh(base: u32, indices: u32) -> u32 {
 pub fn create_split_level(base: u32, count: u32, groups: u32, indices: u32) -> u32 {
     use null3d_render::pieces::{MAX_PIECES, PIECE_WORDS};
     value_with_engine(|e| {
+        restore_mesh(e, base);
         let staging = std::mem::take(&mut e.staging);
         let count = count as usize;
         let first = (count + groups as usize) * PIECE_WORDS;
@@ -2497,6 +2501,7 @@ pub fn create_split_level(base: u32, count: u32, groups: u32, indices: u32) -> u
 #[wasm_bindgen(js_name = meshPlanningPart)]
 pub fn mesh_planning_part(mesh: u32, part: u32) -> u32 {
     value_with_engine(|e| {
+        restore_mesh(e, mesh);
         e.staging.clear();
         let meshes = e.renderer.settings().meshes();
         meshes
@@ -2519,6 +2524,7 @@ pub fn mesh_planning_part(mesh: u32, part: u32) -> u32 {
 #[wasm_bindgen(js_name = replaceMeshIndices)]
 pub fn replace_mesh_indices(mesh: u32, indices: u32) -> u32 {
     value_with_engine(|e| {
+        restore_mesh(e, mesh);
         let staging = std::mem::take(&mut e.staging);
         let words = indices as usize;
         if staging.len() < words {
@@ -2575,6 +2581,7 @@ pub fn set_mesh_piece_list(mesh: u32, count: u32, groups: u32, indices: u32) -> 
 fn give_pieces(mesh: u32, count: u32, groups: u32, indices: u32) -> u32 {
     use null3d_render::pieces::{MAX_PIECES, PIECE_WORDS};
     value_with_engine(|e| {
+        restore_mesh(e, mesh);
         let staging = std::mem::take(&mut e.staging);
         let count = count as usize;
         let words = (count + groups as usize) * PIECE_WORDS;
@@ -2729,6 +2736,7 @@ pub fn set_morph_targets(cap: u32) -> u32 {
 #[wasm_bindgen(js_name = setMeshBvh)]
 pub fn set_mesh_bvh(mesh: u32, bytes: u32) -> u32 {
     value_with_engine(|e| {
+        restore_mesh(e, mesh);
         let staging = std::mem::take(&mut e.staging);
         let data: &[u8] = bytemuck_bytes(&staging);
         let tree = data.get(..bytes as usize).and_then(|data| {
@@ -2862,6 +2870,7 @@ impl StagedPatches {
 #[wasm_bindgen(js_name = setMeshPatches)]
 pub fn set_mesh_patches(mesh: u32, patches: u32, indices: u32, root: u32) -> u32 {
     value_with_engine(|e| {
+        restore_mesh(e, mesh);
         let staging = std::mem::take(&mut e.staging);
         let records = patches as usize;
         let bytes = ((records * 8 + indices as usize) * 4) as u64;
@@ -2931,6 +2940,7 @@ fn patch_failure(error: PatchError) -> u32 {
 #[wasm_bindgen(js_name = appendMeshPatches)]
 pub fn append_mesh_patches(mesh: u32, patches: u32, indices: u32) -> u32 {
     value_with_engine(|e| {
+        restore_mesh(e, mesh);
         let staging = std::mem::take(&mut e.staging);
         let bytes = ((patches as usize * 8 + indices as usize) * 4) as u64;
         let band = match StagedPatches::read(
@@ -3093,7 +3103,8 @@ pub fn destroy_meshes(count: u32) -> u32 {
         for id in &mut ids {
             *id -= 1;
         }
-        e.renderer.remove_meshes(&ids);
+        let restored = e.renderer.remove_meshes(&ids);
+        meshes_refitted(e, restored);
         e.structure_changed = true;
         0
     })
@@ -3113,6 +3124,7 @@ pub fn update_vertices(mesh: u32, location: u32, components: u32, start: u32, co
         let Some(id) = mesh.checked_sub(1) else {
             return render_failure(render_detail::UNKNOWN_MESH, mesh);
         };
+        restore_mesh(e, mesh);
         let words = std::mem::take(&mut e.staging);
         // SAFETY: the words are initialized, and any word holds four valid bytes.
         let bytes =
@@ -3137,6 +3149,71 @@ pub fn update_vertices(mesh: u32, location: u32, components: u32, start: u32, co
             Err(_) => fail(codes::BAD_ARRAYS, [arrays_problem::LENGTH, 0]),
         }
     })
+}
+
+/// Makes the rest of the engine follow the meshes `ids`, which now draw other triangles than they
+/// did: raycasts build their trees again and the draw tables name the new triangles.
+fn meshes_refitted(e: &mut Engine, ids: Vec<u32>) {
+    if ids.is_empty() {
+        return;
+    }
+    for id in ids {
+        e.queries.mesh_changed(id + 1);
+    }
+    e.structure_changed = true;
+}
+
+/// Gives mesh `mesh`, which counts from 1, the levels back that the geometry memory limit took,
+/// before a call that names the mesh's own vertices or triangles. The next frame fits the meshes to
+/// the limit again.
+fn restore_mesh(e: &mut Engine, mesh: u32) {
+    let Some(id) = mesh.checked_sub(1) else {
+        return;
+    };
+    let restored = e.renderer.restore_mesh(id);
+    meshes_refitted(e, restored);
+}
+
+/// Sets the GPU memory in KiB that a cost of `constants::memory_limit` may take, or 0 for no limit,
+/// from the next frame on.
+#[wasm_bindgen(js_name = setMemoryLimit)]
+pub fn set_memory_limit(cost: u32, kib: u32) -> u32 {
+    with_engine(|e| {
+        let bytes = u64::from(kib) * 1024;
+        let settings = e.renderer.settings_mut();
+        match cost {
+            constants::memory_limit::GEOMETRY => settings.meshes_mut().set_memory_limit(bytes),
+            _ => settings.set_shadow_limit(bytes),
+        }
+        0
+    })
+}
+
+/// A figure of `constants::memory_cost`.
+#[wasm_bindgen(js_name = memoryCost)]
+pub fn memory_cost(field: u32) -> f64 {
+    let mut figure = 0.0;
+    with_engine(|e| {
+        let settings = e.renderer.settings();
+        figure = match field {
+            constants::memory_cost::DROPPED_MESH_LEVELS => {
+                f64::from(settings.meshes().dropped_levels())
+            }
+            constants::memory_cost::SHADOWS => settings.shadow_memory().0 as f64,
+            constants::memory_cost::SHADOWS_WANTED => settings.shadow_memory().1 as f64,
+            constants::memory_cost::GEOMETRY_WANTED => {
+                (settings.meshes().wanted_bytes() + e.renderer.mesh_bytes_beside()) as f64
+            }
+            constants::memory_cost::TEXTURES_WANTED => settings.textures().memory_wanted() as f64,
+            constants::memory_cost::PASS_TARGETS => settings.textures().pass_bytes() as f64,
+            _ => match e.renderer.mesh_room() {
+                Some(bytes) => bytes as f64,
+                None => f64::INFINITY,
+            },
+        };
+        0
+    });
+    figure
 }
 
 /// Gives the ids of removed meshes to later meshes, but those that a created object or a live
@@ -5150,6 +5227,7 @@ pub fn has_levels() -> u32 {
 #[wasm_bindgen(js_name = setMeshLevels)]
 pub fn set_mesh_levels(base: u32, count: u32, flags: u32) -> u32 {
     with_engine(|e| {
+        restore_mesh(e, base);
         let count = count as usize;
         if e.staging.len() < 4 * count {
             return render_failure(
@@ -5210,6 +5288,7 @@ pub fn set_mesh_levels(base: u32, count: u32, flags: u32) -> u32 {
 #[wasm_bindgen(js_name = setMeshCards)]
 pub fn set_mesh_cards(base: u32) -> u32 {
     with_engine(|e| {
+        restore_mesh(e, base);
         let [size, floor] = e.call_values();
         if !(size.is_finite() && size >= 0.0 && floor > 0.0 && floor <= 1.0) {
             return render_failure(render_detail::BAD_LEVELS, constants::level_problem::ERRORS);
@@ -7916,5 +7995,130 @@ mod tests {
         assert_eq!(moves(), start + 2);
         enable_overrides(&mut animations).unwrap();
         assert_eq!(moves(), start + 2);
+    }
+
+    /// A call that names a mesh's own vertices, triangles or levels needs them all, so it takes
+    /// back what the geometry limit dropped, also where the call then refuses its arguments.
+    #[test]
+    fn a_frame_drops_the_levels_past_the_limit_and_each_call_that_needs_them_gives_them_back() {
+        // The engine is one for the process, so this test alone starts one.
+        let webgl2 = !cfg!(feature = "webgpu");
+        let started = init_engine(
+            0,
+            100,
+            100,
+            100,
+            1 << 27,
+            webgl2,
+            0,
+            4096,
+            0,
+            false,
+            0,
+            false,
+            false,
+            false,
+            0,
+            false,
+            0,
+            false,
+            false,
+            false,
+            false,
+            32,
+        );
+        // The engine's own hook prints a panic in the page, which this test has not.
+        drop(std::panic::take_hook());
+        assert_eq!(started, 0, "{:?}", LAST_ERROR.with(Cell::get));
+        let mut mesh = 0;
+        with_engine(|e| {
+            let row = 33;
+            let grid = |step: usize| {
+                let mut indices: Vec<u32> = Vec::new();
+                for at in (0..32 * 32).filter(|at| (at % 32 + at / 32 * 32) % step == 0) {
+                    let (x, y) = (at % 32, at / 32);
+                    if y % step == 0 {
+                        let corner = |x: usize, y: usize| (y * row + x) as u32;
+                        let (a, b) = (corner(x, y), corner(x + step, y));
+                        let (c, d) = (corner(x, y + step), corner(x + step, y + step));
+                        indices.extend([a, b, d, a, d, c]);
+                    }
+                }
+                indices
+            };
+            let positions: Vec<f32> = (0..row * row)
+                .flat_map(|at| [(at % row) as f32, (at / row) as f32, 0.0])
+                .collect();
+            let indices = grid(1);
+            let arrays = MeshArrays {
+                positions: (&positions[..]).into(),
+                indices: Some(&indices),
+                compute_normals: true,
+                ..MeshArrays::default()
+            };
+            let geometry = from_arrays(&arrays, &JobSystem::new(0)).unwrap();
+            let settings = e.renderer.settings_mut();
+            let base = settings.meshes_mut().add(&geometry).unwrap();
+            let level = settings.meshes_mut().add_level(base, &grid(2)).unwrap();
+            settings
+                .set_mesh_levels(base + 1, &[level + 1], &[0.01], &[Switch::Error], &[0], 0)
+                .unwrap();
+            mesh = base + 1;
+            0
+        });
+        let dropped = || memory_cost(constants::memory_cost::DROPPED_MESH_LEVELS);
+        assert_eq!(begin_frame(1, 16, 16_000, false), 0);
+        assert_eq!(dropped(), 0.0);
+        // What the scene asks for counts content alone: not the room that buffers keep to grow, nor
+        // the free layers of texture arrays, and a dropped level still counts.
+        let wanted = || memory_cost(constants::memory_cost::GEOMETRY_WANTED);
+        let geometry = wanted();
+        assert!(geometry > 0.0);
+        let maps = || memory_cost(constants::memory_cost::TEXTURES_WANTED);
+        let before = maps();
+        let texture =
+            |_| create_texture(256, 256, 1, format::RGBA8_UNORM, false, 1, 0, 0, 0, 0, 0, 1);
+        let textures: Vec<u32> = (0..5).map(texture).collect();
+        assert_eq!(destroy_texture(textures[4], 1), 0);
+        assert_eq!(maps() - before, 4.0 * 256.0 * 256.0 * 4.0);
+        let calls: [(&str, &dyn Fn(u32) -> u32); 12] = [
+            ("createLevelMesh", &|mesh| create_level_mesh(mesh, 3)),
+            ("createSplitLevel", &|mesh| {
+                create_split_level(mesh, 0, 0, 3)
+            }),
+            ("meshPlanningPart", &|mesh| mesh_planning_part(mesh, 0)),
+            ("replaceMeshIndices", &|mesh| replace_mesh_indices(mesh, 3)),
+            ("setMeshPieces", &|mesh| set_mesh_pieces(mesh, 1, 0)),
+            ("setMeshPieceList", &|mesh| {
+                set_mesh_piece_list(mesh, 1, 0, 3)
+            }),
+            ("setMeshBvh", &|mesh| set_mesh_bvh(mesh, 64)),
+            ("setMeshPatches", &|mesh| set_mesh_patches(mesh, 1, 3, 0)),
+            ("appendMeshPatches", &|mesh| append_mesh_patches(mesh, 1, 3)),
+            ("updateVertices", &|mesh| update_vertices(mesh, 0, 3, 0, 1)),
+            ("setMeshLevels", &|mesh| set_mesh_levels(mesh, 99, 0)),
+            ("setMeshCards", &|mesh| set_mesh_cards(mesh)),
+        ];
+        let mut frame = 2;
+        assert_eq!(begin_frame(frame, 16, 16_000, false), 0);
+        assert_eq!(maps() - before, 4.0 * 256.0 * 256.0 * 4.0);
+        set_memory_limit(constants::memory_limit::GEOMETRY, 1);
+        for (name, call) in calls {
+            // The first frame packs the pages over what the call before left.
+            for _ in 0..2 {
+                frame += 1;
+                assert_eq!(begin_frame(frame, 16, 16_000, false), 0);
+            }
+            assert_eq!(dropped(), 1.0, "the frames before {name}");
+            if name == "createLevelMesh" {
+                assert_eq!(wanted(), geometry, "the level that is gone still counts");
+            }
+            with_engine(|e| {
+                e.staging.clear();
+                0
+            });
+            call(mesh);
+            assert_eq!(dropped(), 0.0, "after {name}");
+        }
     }
 }

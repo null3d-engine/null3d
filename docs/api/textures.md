@@ -371,7 +371,7 @@ The asset tool counts texture bytes with the engine's own rules, which the packa
 
 On the page, `engine.measure()` gives the same counts as `textures`: the bytes that textures use, the bytes that they hold with the free layers, and the budget. It splits the used bytes into 2D maps, cube textures and 3D textures ([Texture memory](stats.md#texture-memory)).
 
-The quality preset's texture memory budget, `textureMemoryMiB`, caps the GPU memory of every texture. Past it, the engine drops the largest mip levels of textures from files, and loads them again when room returns. Each texture's `droppedLevels` gives the levels that it lost, from 0 to 3. A progressive texture's held-back levels are not a drop: `heldBackLevels` gives them, and the budget neither counts nor restores them. Its `width` and `height` keep its own size, and its `bytes` give the memory that it takes now. [Quality presets](../concepts/quality-presets.md#texture-memory) explains the order of the drops.
+The quality preset's texture memory budget, `textureMemoryMiB`, caps the GPU memory of every texture. Ultra has none on desktops. Past it, the engine drops the largest mip levels of textures from files, and loads them again when room returns. Each texture's `droppedLevels` gives the levels that it lost, from 0 to 3. A progressive texture's held-back levels are not a drop: `heldBackLevels` gives them, and the budget neither counts nor restores them. Its `width` and `height` keep its own size, and its `bytes` give the memory that it takes now. [Quality presets](../concepts/quality-presets.md#texture-memory) explains the order of the drops.
 
 ## Both GPU paths
 

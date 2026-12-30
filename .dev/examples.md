@@ -107,6 +107,29 @@ In Auto, the Camera group of the controls shows a slider of the route's time, fr
 
 In hold mode the engine runs no check, and the preset follows the device's kind. The image tests do not use `startDemo`. The manifest draws each demo's sketch through the test pages, so the examples page does not change their images.
 
+## The showcases and the presets' limits
+
+Low, Medium and High give each scene a fixed limit on texture memory, geometry memory, shadow map memory and the canvas's pixels ([Quality presets](../docs/concepts/quality-presets.md#fixed-limits)). No showcase page draws in CI, so `tools/showcase-limits.json` keeps what each showcase takes at each of these presets, and `tools/showcase-limits.test.ts` judges the record without a drawing. The test fails when:
+
+- a showcase takes more than a limit, or the engine cut something of it that the test does not list
+- a showcase or a preset has no figures
+- a file of the showcase changed since its figures, apart from its tests
+- a preset's limit changed since the figures
+
+One command measures again, on a computer with a GPU:
+
+```sh
+bun run examples:build
+bun run examples:preview
+bun tools/showcase-limits.ts --demo island
+```
+
+The record holds what each showcase took (`used`) and what it asked for without the limit (`asked`). `used` also counts the room that the buffers of the meshes keep to grow and the free layers of texture arrays, so set a limit from `asked`. For a model with stages, `asked` counts the next stage that waits for room, and not those after it. The tool reads the page once a second after the scene settled, so it misses a peak while the scene loads.
+
+Only a run of the whole camera route writes the record, so `--seconds` goes with `--survey` alone. An error in the page's console ends a run without a figure, because a part of the scene can then be missing.
+
+The test cannot see a change of the engine, of the code under `examples/lib/` or of the sample files that a showcase loads, that makes the same showcase take more. Measure the showcases again after a change of how the engine stores meshes, textures or shadow maps.
+
 ## The examples' shader list
 
 The repository records the list of its examples with its own script, which runs the same recorder over every demo and over the null3D half of every comparison with three.js. The website ships both from this one list, so a page that the recording skips asks for words that the list lacks. A material whose shading word the list lacks draws nothing, while its shadows, which draw with another word, stay. A material that places its own vertices draws its depth prepass with its shading word too, so the engine's warning may name the prepass build. The comparisons run live at each preset on each GPU path, because a preset changes the bits that a material asks for, such as the shadows that it receives. A demo also runs live at each preset, because a visitor can switch to any preset while the page runs, and a state that is reachable only at another preset would otherwise stay out of the list. The live recorder presses every HUD button, the Lighting tab's Shadows among them: with the sun's shadows off, a material stops receiving them and asks for a word without that bit, which a held frame never draws. `tools/example-record-targets.ts` lists the pages, and its test checks that every demo and every comparison is there.

@@ -330,7 +330,7 @@ The KTX2 loader transcodes each image at the size that its file stores, with eve
 
 A file larger than the device's maximum texture size fails with [E1412](../errors/E1412.md). The [texture memory budget](../concepts/quality-presets.md#texture-memory) can still drop the largest mip levels of a texture from a file ([budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs)). The GPU then samples a smaller size, such as 2048 x 2048 or less for a 4096 x 4096 map.
 
-Low sets that budget to 256 MiB. Keep the scene under it, or raise it with the `textureMemoryMiB` option of `createEngine` or `quality.set({ textureMemoryMiB })` ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts)). Give the test fewer maps and smaller ones, and leave out the maps that its check does not need.
+Low sets that budget to 256 MiB. Keep the scene under it: only the page's `raiseLimits` option raises it, and the page then no longer tests what Low promises ([Fixed limits](../concepts/quality-presets.md#fixed-limits)). Give the test fewer maps and smaller ones, and leave out the maps that its check does not need.
 
 ### Start the loads together
 

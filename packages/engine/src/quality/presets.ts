@@ -91,14 +91,43 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: { min: 1, max: 16, whole: true },
 	},
+	// The four limits (`LIMIT_SETTINGS`). Low, Medium and High hold one number each, the same in
+	// every scene: a page or a sketch asks for less, and a larger value counts as the preset's own.
+	// Only the page's `raiseLimits` raises one. Ultra has none on desktops (D-553).
+	//
 	// The GPU memory that textures may take. Past it, the engine drops the largest mip levels of
 	// the textures that it can load again, and loads them again once room returns (D-69). Low and
 	// Medium stay under half the GPU texture memory at which a tablet's tab died (D-12), and
-	// phones and tablets cap the heavier presets at that half (chooser.ts).
+	// phones and tablets cap every preset at that half (chooser.ts).
 	textureMemoryMiB: {
-		presets: [256, 512, 1024, 2048],
+		presets: [256, 512, 1024, Number.POSITIVE_INFINITY],
 		changes: 'live',
-		values: { min: 64, max: 16384, whole: true },
+		values: { min: 64, max: Number.POSITIVE_INFINITY, whole: true },
+	},
+	// The GPU memory that meshes may take: their vertices, indices and morph deltas. Past it, models
+	// draw from their coarser levels of detail, and their finest levels come back with the room.
+	geometryMemoryMiB: {
+		presets: [128, 256, 512, Number.POSITIVE_INFINITY],
+		changes: 'live',
+		values: { min: 16, max: Number.POSITIVE_INFINITY, whole: true },
+	},
+	// The GPU memory that shadow maps may take: the sun's cascades, and the atlas of the spot and
+	// point lights. Past it, the maps draw at half their side or less. Each preset's own shadow
+	// settings fit with every tile in use, and so does its hero shadow beside two spot lights. A
+	// hero gives its size to every tile, so more lights with it pass the limit. High's also holds four
+	// cascades of 4,096 texels beside the preset's own atlas. It waits for a measurement (D-553).
+	shadowMemoryMiB: {
+		presets: [16, 72, 256, Number.POSITIVE_INFINITY],
+		changes: 'live',
+		values: { min: 1, max: Number.POSITIVE_INFINITY, whole: true },
+	},
+	// The pixels that the canvas may hold: those of a 2560 x 1440, a 3840 x 2160 and a 6016 x 3384
+	// display. High's holds the largest display in wide use, so this limit never lowers the
+	// resolution of High on one.
+	maxPixels: {
+		presets: [2560 * 1440, 3840 * 2160, 6016 * 3384, Number.POSITIVE_INFINITY],
+		changes: 'live',
+		values: { min: 65536, max: Number.POSITIVE_INFINITY, whole: true },
 	},
 	// The texel bytes that one frame may upload, so a scene that loads many textures spreads them
 	// over frames.
@@ -145,8 +174,8 @@ export const QUALITY_SETTINGS = {
 	// Whether each shadow cascade keeps the casters that never move in a map of their own, which it
 	// copies before it draws the others. A cascade's map takes as much memory as its layer of the
 	// shadow map, so phones and tablets on the two lower presets keep none, and the core keeps only
-	// those that `STILL_SHADOW_LIMIT_MIB` has room for. WebGL2 cannot copy depth, so the setting does
-	// nothing there.
+	// those that `shadowMemoryMiB` has room for. WebGL2 cannot copy depth, so the setting does nothing
+	// there.
 	keepStillShadows: {
 		presets: [false, false, true, true],
 		changes: 'live',
@@ -543,13 +572,43 @@ export interface QualitySettings {
 	 */
 	maxAnisotropy: number;
 	/**
-	 * The GPU memory in MiB that textures may take: 256, 512, 1,024 or 2,048 from Low to Ultra, and
-	 * at most 1,008 on phones and tablets unless the page's `textureMemoryMiB` option gives a value.
-	 * When the textures take more, the engine drops the largest mip levels of the textures that it
-	 * can load again from their files, and loads those levels again once room returns. It takes a
-	 * whole number from 64 to 16,384, and changes during play.
+	 * The GPU memory in MiB that textures may take: 256, 512 or 1,024 on Low, Medium and High, and no
+	 * limit (`Infinity`) on Ultra. On phones and tablets it is at most 1,008 on every preset. When the
+	 * textures take more, the engine drops the largest mip levels of the textures that it can load
+	 * again from their files, and loads those levels again once room returns. A page or a sketch can
+	 * ask for less than the preset's limit; a larger value counts as the limit, which only the page's
+	 * `raiseLimits` raises. It takes a whole number from 64 up, or `Infinity`, and changes during
+	 * play.
 	 */
 	textureMemoryMiB: number;
+	/**
+	 * The GPU memory in MiB that meshes may take, with their vertices, indices and morph deltas: 128,
+	 * 256 or 512 on Low, Medium and High, and no limit (`Infinity`) on Ultra. When the meshes take
+	 * more, models with levels of detail draw from a coarser level, and get their finest levels back
+	 * once room returns. A mesh with no coarser level stays as it is. A page or a sketch can ask for
+	 * less than the preset's limit; a larger value counts as the limit, which only the page's
+	 * `raiseLimits` raises. It takes a whole number from 16 up, or `Infinity`, and changes during
+	 * play.
+	 */
+	geometryMemoryMiB: number;
+	/**
+	 * The GPU memory in MiB that shadow maps may take, the sun's and those of the spot and point
+	 * lights together: 16, 72 or 256 on Low, Medium and High, and no limit (`Infinity`) on Ultra. When
+	 * the shadow settings ask for more, the engine halves the side of the maps that take the most
+	 * until they fit, and every light keeps its shadow. A page or a sketch can ask for less than the
+	 * preset's limit; a larger value counts as the limit, which only the page's `raiseLimits` raises.
+	 * It takes a whole number from 1 up, or `Infinity`, and changes during play.
+	 */
+	shadowMemoryMiB: number;
+	/**
+	 * The most pixels that the canvas holds: 3,686,400 (2560 x 1440), 8,294,400 (3840 x 2160) or
+	 * 20,358,144 (6016 x 3384) on Low, Medium and High, and no limit (`Infinity`) on Ultra. A canvas
+	 * of more device pixels keeps its shape and draws at a lower pixel ratio. A page or a sketch can
+	 * ask for less than the preset's limit; a larger value counts as the limit, which only the page's
+	 * `raiseLimits` raises. It takes a whole number from 65,536 up, or `Infinity`, and changes during
+	 * play.
+	 */
+	maxPixels: number;
 	/**
 	 * The texel bytes that one frame may upload, so that loading many textures does not make one
 	 * frame slow. A larger texture goes up in bands of rows over several frames. Until the scene
@@ -591,9 +650,8 @@ export interface QualitySettings {
 	 * True when each shadow cascade keeps the casters that never move in a map of their own. A
 	 * cascade that draws copies that map and draws only the moving casters over it, so a scene of
 	 * many still casters draws its shadows for less GPU time. Each kept map takes as much GPU memory
-	 * as the cascade's own, and a cascade gets one only while all shadow maps together then take no
-	 * more than 16, 72 or 256 MiB on Low, Medium and High. Without one it draws every caster, and the
-	 * shadows look the same. A cascade draws its still casters again when the light turns, when one of them
+	 * as the cascade's own, and a cascade gets one only while all shadow maps together then stay
+	 * within `shadowMemoryMiB`. Without one it draws every caster, and the shadows look the same. A cascade draws its still casters again when the light turns, when one of them
 	 * changes, and at intervals while the camera moves. It has no effect on WebGL2. High and Ultra
 	 * turn it on. It changes during play.
 	 */
@@ -863,7 +921,9 @@ export interface QualitySettings {
 	 * Texels on each side of the tile that holds a directional light's hero shadow, for each light
 	 * whose `shadow` options name no `heroTileSize`: 1,024, 2,048 or 4,096. The tile is a layer of
 	 * the shadow atlas, so every layer takes its size and a larger one takes more memory, 4 bytes
-	 * per texel. The `heroTileSize` option of `createEngine` sets it, and `set` does not take it.
+	 * per texel. Where the
+	 * atlas then passes `shadowMemoryMiB`, every tile draws at half its side, the hero's included. The
+	 * `heroTileSize` option of `createEngine` sets it, and `set` does not take it.
 	 */
 	heroTileSize: number;
 	/**
@@ -950,19 +1010,6 @@ export const START_SETTINGS: readonly QualitySettingName[] = settingsThatChange(
 /** True when `value` names a quality preset. */
 export const isPreset = (value: unknown): value is QualityPreset =>
 	(QUALITY_PRESETS as readonly unknown[]).includes(value);
-
-/**
- * The MiB of GPU memory that each preset lets the shadow maps take before the cascades give up the
- * kept maps of their still casters: the sun's cascades, their kept maps, and the atlas of the spot
- * and point lights. A kept map only saves time, so it is the first to go. High has room for four
- * cascades of 4,096 texels and a kept map for each. That value waits for a measurement (D-282).
- */
-export const STILL_SHADOW_LIMIT_MIB: Readonly<Record<QualityPreset, number>> = {
-	low: 16,
-	medium: 72,
-	high: 256,
-	ultra: Number.POSITIVE_INFINITY,
-};
 
 /** A preset's place in the order, from 0 for Low to 3 for Ultra. */
 export function presetIndex(preset: QualityPreset): number {
@@ -1219,17 +1266,84 @@ export function presetSettings(
 }
 
 /**
- * `settings` with their texture memory at most `capMiB`, the cap of the device's kind, unless
- * `options` give the texture memory: a page's own value stays as it is.
+ * The settings that are limits: one number on each preset, which a page or a sketch can lower. Only
+ * the page raises one, with `raiseLimits` (D-553).
  */
-export function capTextureMemory(
-	settings: QualitySettings,
-	options: Partial<QualitySettings>,
-	capMiB: number,
-): QualitySettings {
-	if (options.textureMemoryMiB === undefined)
-		settings.textureMemoryMiB = Math.min(settings.textureMemoryMiB, capMiB);
+export const LIMIT_SETTINGS = [
+	'textureMemoryMiB',
+	'geometryMemoryMiB',
+	'shadowMemoryMiB',
+	'maxPixels',
+] as const satisfies readonly QualitySettingName[];
+
+/** The name of a setting that is a limit. */
+export type LimitSetting = (typeof LIMIT_SETTINGS)[number];
+
+/**
+ * New numbers for the fixed limits of the quality presets, which only the page that creates the
+ * engine gives: `raiseLimits` of `createEngine`, or `engine.raiseLimits` during play. Each number
+ * holds on every preset whose own limit is lower, and a preset with a larger limit keeps its own. A
+ * limit without a number here stays as each preset has it.
+ *
+ * @category api/engine
+ */
+export interface RaisedLimits {
+	/**
+	 * The GPU memory in MiB that textures may take: a whole number from 64 up, or `Infinity`. Phones
+	 * and tablets take at most 1,008 all the same.
+	 */
+	textureMemoryMiB?: number;
+	/** The GPU memory in MiB that meshes may take: a whole number from 16 up, or `Infinity`. */
+	geometryMemoryMiB?: number;
+	/** The GPU memory in MiB that shadow maps may take: a whole number from 1 up, or `Infinity`. */
+	shadowMemoryMiB?: number;
+	/** The most pixels that the canvas holds: a whole number from 65,536 up, or `Infinity`. */
+	maxPixels?: number;
+}
+
+/**
+ * The limit of `name` on `preset`: the preset's own number, or the page's where that is larger, and
+ * for textures at most what the kind of device takes.
+ */
+export function presetLimit(
+	name: LimitSetting,
+	preset: QualityPreset,
+	{ textureCapMiB = Number.POSITIVE_INFINITY, raised }: DeviceCaps = {},
+): number {
+	const limit = Math.max(presetValue(name, preset), raised?.[name] ?? 0);
+	return name === 'textureMemoryMiB' ? Math.min(limit, textureCapMiB) : limit;
+}
+
+/** The warning that a scene met the limit `name`: `message` says what the limit did to it. */
+export function limitWarning(name: LimitSetting, message: string): string {
+	return `null3D: ${message}. The limit is the quality setting ${name}: each preset has one number, which only the page's raiseLimits option raises. engine.measure() gives each cost beside its limit.`;
+}
+
+/** `settings` with each limit at most that of `preset`, whoever chose the larger value. */
+export function holdLimits<T extends Partial<QualitySettings>>(
+	settings: T,
+	preset: QualityPreset,
+	caps?: DeviceCaps,
+): T {
+	for (const name of LIMIT_SETTINGS) {
+		const value = settings[name];
+		if (value !== undefined) settings[name] = Math.min(value, presetLimit(name, preset, caps));
+	}
 	return settings;
+}
+
+/**
+ * A limit in MiB as the core takes it: whole KiB, with 0 for no limit. A limit past what 32 bits of
+ * KiB hold is past any GPU, so it is none too.
+ */
+export function limitKiB(mib: number): number {
+	const kib = mib * 1024;
+	return kib > 0xffffffff ? 0 : kib;
+}
+
+/** A limit in bytes as the core reports it, where 0 is no limit. */
+export function limitBytes(bytes: number): number {
+	return bytes === 0 ? Number.POSITIVE_INFINITY : bytes;
 }
 
 /**
@@ -1253,6 +1367,31 @@ export function capPixels(
 	return settings;
 }
 
+/** What the kind of device and the page change of the preset's limits. */
+export interface DeviceCaps {
+	/** The most texture memory in MiB, on every preset. Without it, there is no cap. */
+	textureCapMiB?: number;
+	/** True on a tablet with 4 GB or less, where Low draws fewer pixels (`capPixels`). */
+	smallTablet?: boolean;
+	/** The limits that the page raised, for every preset. */
+	raised?: RaisedLimits;
+}
+
+/**
+ * `settings` under the limits of `preset` and the caps of the device. `options` are the settings
+ * that the page or the sketch chose, and a limit that neither chose is the whole of it. The page's
+ * start and every later preset go through it.
+ */
+export function heldSettings(
+	settings: QualitySettings,
+	options: Partial<QualitySettings>,
+	preset: QualityPreset,
+	caps: DeviceCaps,
+): QualitySettings {
+	for (const name of LIMIT_SETTINGS) settings[name] = options[name] ?? Number.POSITIVE_INFINITY;
+	return capPixels(holdLimits(settings, preset, caps), options, preset, caps.smallTablet === true);
+}
+
 /** The settings in `settings` that are fixed when the engine starts, so every preset keeps them. */
 export function startValues(settings: QualitySettings): Partial<QualitySettings> {
 	const values: Record<string, unknown> = {};
@@ -1265,17 +1404,20 @@ export function startValues(settings: QualitySettings): Partial<QualitySettings>
  * The settings of a start on `from` that the calibration moved to `to`: `to`'s values, with
  * `from`'s for the settings fixed at the start, and the values in `options` where the page's
  * options give them. These are the settings that the check's steps leave, so a start that reuses
- * an earlier check runs them from its first frame.
+ * an earlier check runs them from its first frame. The limits of `to` and the device's `caps` hold
+ * them, whatever the options ask for.
  */
 export function checkedSettings(
 	from: QualityPreset,
 	to: QualityPreset,
 	options: Partial<QualitySettings> = {},
 	tier?: Tier,
+	caps: DeviceCaps = {},
 ): QualitySettings {
 	const start = presetSettings(from, options, tier);
-	if (to === from) return start;
-	return presetSettings(to, { ...options, ...startValues(start) }, tier);
+	const settings =
+		to === from ? start : presetSettings(to, { ...options, ...startValues(start) }, tier);
+	return heldSettings(settings, options, to, caps);
 }
 
 /** "a, b or c", for the choices in an error message. */
@@ -1308,7 +1450,7 @@ export function takesValue(values: SettingValues, value: unknown): boolean {
 			typeof value === 'number' &&
 			value >= values.min &&
 			value <= values.max &&
-			(!values.whole || Number.isInteger(value))
+			(!values.whole || Number.isInteger(value) || value === Number.POSITIVE_INFINITY)
 		);
 	return (values as readonly unknown[]).includes(value);
 }
@@ -1344,6 +1486,23 @@ export function checkSettings(
 				`${call} got ${name} ${quoted(value)}, which is not ${describeValues(values)}.`,
 			);
 	}
+}
+
+/**
+ * A copy of the limits that `call` raises, or undefined for none. Throws E1213 for a name that is no
+ * limit, and for a value that the setting does not take.
+ */
+export function checkRaisedLimits(call: string, limits: unknown): RaisedLimits | undefined {
+	if (limits === undefined) return undefined;
+	if (typeof limits === 'object' && limits !== null)
+		for (const name of Object.keys(limits))
+			if (!(LIMIT_SETTINGS as readonly string[]).includes(name))
+				throw new EngineError(
+					'E1213',
+					`${call} got "${name}", which is not a limit. It takes ${listOf(LIMIT_SETTINGS)}.`,
+				);
+	checkSettings(call, limits as object, LIMIT_SETTINGS);
+	return { ...(limits as RaisedLimits) };
 }
 
 /** The names that a page's option and `quality.setPreset` take. */

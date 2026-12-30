@@ -2219,6 +2219,16 @@ impl TextureStore {
         arrays + self.retired.iter().map(|&(_, bytes)| bytes).sum::<u64>()
     }
 
+    /// The GPU bytes of the targets that render passes draw into, which [`Self::memory_bytes`] leaves
+    /// out.
+    pub fn pass_bytes(&self) -> u64 {
+        self.arrays
+            .iter()
+            .filter(|array| array.key.kind == Kind::Pass)
+            .map(|array| array.bytes(array.capacity))
+            .sum()
+    }
+
     /// The GPU bytes of the layers that hold a texture that stays, in the GPU textures that the
     /// arrays hold now. It leaves out what [`Self::memory_bytes`] adds: the free layers, the layers
     /// of textures that move to a smaller array, and the GPU textures that arrays left. A texture

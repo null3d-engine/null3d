@@ -8,30 +8,36 @@
 // chose itself keeps its value when the engine's calibration changes the preset. A sketch's own
 // systems register budgets, whose scale the frame-budget governor lowers with its other steps.
 
+import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import { budgetScale, budgetSteps } from '../quality/budget';
 import type { CalibrationTiming, KnownSwitches, PresetCheck } from '../quality/check';
 import {
 	BUILD_AHEAD,
 	type BuildAhead,
-	capPixels,
-	capTextureMemory,
 	checkSettings,
+	type DeviceCaps,
 	defaultMinPixelRatio,
+	heldSettings,
+	holdLimits,
+	LIMIT_SETTINGS,
 	LIVE_SETTINGS,
+	type LimitSetting,
 	presetArgument,
 	presetIndex,
+	presetLimit,
 	presetSettings,
 	type QualityPreset,
 	type QualitySettingName,
 	type QualitySettings,
+	type RaisedLimits,
 	startValues,
 } from '../quality/presets';
 import type { TextureMemory } from '../scene/textures';
 import type { Tier } from '../shared/tier';
 
 /** The preset and the settings that the page starts a sketch with. */
-export interface QualityStart {
+export interface QualityStart extends DeviceCaps {
 	preset: QualityPreset;
 	settings: QualitySettings;
 	/** The settings that the page's options give, which every preset keeps. */
@@ -44,18 +50,11 @@ export interface QualityStart {
 	/** The GPU path's highest preset, which caps the presets that `setPreset` gets. */
 	highest: QualityPreset;
 	/**
-	 * The most texture memory in MiB that a preset gives on this kind of device, unless the page's
-	 * options give the texture memory. Without it, there is no cap.
-	 */
-	textureCapMiB?: number;
-	/**
 	 * True where the engine alone chose a start in the lowest quality tier, as on a small tablet. A
 	 * sketch that keeps the tier out then starts outside it. A start after crashes, or one that the
 	 * page's switch asked for, stays in the tier.
 	 */
 	lowestYields?: boolean;
-	/** True on a tablet with 4 GB or less, where Low draws fewer pixels (`capPixels`). */
-	smallTablet?: boolean;
 	/**
 	 * True when the engine keeps its copy of each texture's texels after their upload, so a map
 	 * comes back after the GPU is lost, at the cost of one more copy of each image in memory. The
@@ -301,7 +300,7 @@ export interface Quality {
 	readonly choice: QualityPreset | 'auto';
 	/**
 	 * The settings in use: the preset's values, with the values of the page's options and the
-	 * changes that `set` made.
+	 * changes that `set` made. The object always reads the settings in use, and takes no write.
 	 */
 	readonly settings: Readonly<QualitySettings>;
 	/**
@@ -479,6 +478,46 @@ export class GameBudgets {
 	}
 }
 
+/** True for the name of a setting that is a limit. */
+function isLimit(name: string): name is LimitSetting {
+	return (LIMIT_SETTINGS as readonly string[]).includes(name);
+}
+
+/**
+ * The warning for a page or a sketch that asked for more than a limit of its preset. A limit that
+ * `ownLimit`, the preset's with the page's raises, passes is the device's, so no preset helps there.
+ */
+function limitCutWarning(
+	call: string,
+	name: LimitSetting,
+	asked: number,
+	limit: number,
+	ownLimit: number,
+	preset: QualityPreset,
+): string {
+	const cut = `${call} asked for ${name} ${asked}, but the limit is ${limit} on the ${preset} preset`;
+	return ownLimit === limit
+		? `${cut}. The engine uses ${limit}. For a scene that needs more, the page names the 'ultra' preset or raises the limit with its raiseLimits option.`
+		: `${cut} of a phone or a tablet. The engine uses ${limit}.`;
+}
+
+/**
+ * A view of `values` that always reads their present values and takes no write: a write throws, as
+ * on every frozen object. It is made once, so a read of it allocates nothing.
+ */
+function readOnlyView<T extends object>(values: T): Readonly<T> {
+	const view = {};
+	for (const name of Object.keys(values) as (keyof T & string)[])
+		Object.defineProperty(view, name, { enumerable: true, get: () => values[name] });
+	return Object.freeze(view) as Readonly<T>;
+}
+
+/**
+ * The method that raises the preset's limits during play. The key is no string, so the sketch's own
+ * `ctx.quality` offers no call that raises one: only a message of the page does.
+ */
+export const RAISE_LIMITS = Symbol('raiseLimits');
+
 /** No change since the frame that last asked. */
 export const NO_CHANGE = 0;
 /** A change of settings that apply during play, which the change handlers hear of. */
@@ -492,9 +531,12 @@ export const RESTART_CHANGE = 2;
  * the render scale.
  */
 export class SketchQuality implements Quality {
-	preset: QualityPreset;
+	/** The preset and the settings in use, which only `update` changes. */
+	private running: QualityPreset;
+	private readonly values: QualitySettings;
 	readonly [BUILD_AHEAD]: BuildAhead = { preset: undefined, hosts: new Set() };
-	readonly settings: QualitySettings;
+	/** What the sketch and the engine read of `values`. A write to it cannot raise a limit. */
+	readonly settings: Readonly<QualitySettings>;
 	readonly handlers = new Set<(quality: Quality) => void>();
 	/** The change that the next frame's handlers hear of. */
 	private change = NO_CHANGE;
@@ -513,8 +555,11 @@ export class SketchQuality implements Quality {
 	choice: QualityPreset | 'auto';
 	/** The preset of the engine's own choice. */
 	private automatic: QualityPreset;
-	private readonly textureCapMiB: number;
-	private readonly smallTablet: boolean;
+	private caps: DeviceCaps;
+	/** The limits that the sketch asked for, before the preset's own cut them. */
+	private asked: Partial<Record<LimitSetting, number>> = {};
+	/** The limits that a development build has warned of, once each. */
+	private readonly warned = new Set<LimitSetting>();
 	/** How many times the sketch asked for a preset, which ends a calibration that runs. */
 	private requests = 0;
 
@@ -534,15 +579,16 @@ export class SketchQuality implements Quality {
 		governor?: QualityGovernor,
 		readonly textureMemory: TextureMemory = NO_TEXTURE_MEMORY,
 	) {
-		this.preset = start.preset;
+		this.running = start.preset;
 		this.tier = start.tier;
-		this.settings = { ...start.settings };
+		this.caps = start;
+		this.values = this.held(start.settings, start.preset);
+		this.settings = readOnlyView(this.values);
 		this.options = this.withStartValues(start.options);
 		this.highest = start.highest;
 		this.choice = start.choice ?? 'auto';
 		this.automatic = start.automatic ?? start.preset;
-		this.textureCapMiB = start.textureCapMiB ?? Number.POSITIVE_INFINITY;
-		this.smallTablet = start.smallTablet ?? false;
+		if (DEV) this.warnOfCuts('createEngine()', start.options, start.preset);
 		const { settings } = this;
 		this.governor = governor ?? {
 			steps: 0,
@@ -571,6 +617,10 @@ export class SketchQuality implements Quality {
 				return false;
 			},
 		};
+	}
+
+	get preset(): QualityPreset {
+		return this.running;
 	}
 
 	/** Runs the calibration of a first run, which the sketch runner gives. */
@@ -603,13 +653,16 @@ export class SketchQuality implements Quality {
 		for (const [name, value] of Object.entries(settings)) {
 			if (value === undefined) continue;
 			this.owned.add(name as QualitySettingName);
+			if (isLimit(name)) this.asked[name] = value as number;
 			if (this.governor.lowest) Object.assign(this.chosenInTier, { [name]: value });
 		}
-		return this.update(this.preset, {
+		if (DEV) this.warnOfCuts('quality.set()', settings, this.preset);
+		const next = {
 			...settings,
 			...(raisesCap && { maxRenderScale: lowest }),
 			...this.pixelFloor(settings.maxPixelRatio),
-		});
+		};
+		return this.update(this.preset, next);
 	}
 
 	/**
@@ -637,6 +690,18 @@ export class SketchQuality implements Quality {
 		return this.update(this.preset, settings);
 	}
 
+	/**
+	 * Raises the limits to `raised` from the next frame on, in place of those that the page raised
+	 * before. Each limit then holds what the sketch or the page asked for under it, or the whole of it.
+	 */
+	[RAISE_LIMITS](raised: RaisedLimits | undefined): void {
+		this.caps = { ...this.caps, raised };
+		const limits: Partial<QualitySettings> = {};
+		for (const name of LIMIT_SETTINGS)
+			limits[name] = this.asked[name] ?? this.options[name] ?? Number.POSITIVE_INFINITY;
+		void this.update(this.running, limits);
+	}
+
 	/** How many times the sketch asked for a preset with `setPreset`. */
 	get presetRequests(): number {
 		return this.requests;
@@ -654,6 +719,7 @@ export class SketchQuality implements Quality {
 		this.choice = wanted === 'auto' ? wanted : next;
 		this.requests++;
 		this.owned.clear();
+		this.asked = {};
 		this.chosenInTier = {};
 		return this.update(next, this.presetValues(next, this.options), undefined, this.choice);
 	}
@@ -724,16 +790,43 @@ export class SketchQuality implements Quality {
 	stepSettings(to: QualityPreset): QualitySettings {
 		const kept: Record<string, unknown> = { ...this.options };
 		const current = this.settings as unknown as Record<string, unknown>;
-		for (const name of this.owned) kept[name] = current[name];
+		for (const name of this.owned)
+			kept[name] = (isLimit(name) ? this.asked[name] : undefined) ?? current[name];
 		if (this.owned.has('minRenderScale')) kept.minPixelRatio ??= 0;
 		return this.presetValues(to, kept as Partial<QualitySettings>);
 	}
 
-	/** The settings of `preset`, with `kept`'s values, under the device's memory caps. */
+	/**
+	 * Warns, once for each limit, that `call` asked for more than `preset` allows, which the engine
+	 * cuts to the preset's limit.
+	 */
+	private warnOfCuts(call: string, wanted: Partial<QualitySettings>, preset: QualityPreset): void {
+		for (const name of LIMIT_SETTINGS) {
+			const value = wanted[name];
+			const limit = presetLimit(name, preset, this.caps);
+			if (value === undefined || value <= limit || this.warned.has(name)) continue;
+			this.warned.add(name);
+			const own = presetLimit(name, preset, { raised: this.caps.raised });
+			console.warn(`null3D: ${limitCutWarning(call, name, value, limit, own, preset)}`);
+		}
+	}
+
+	/** The settings of `preset`, with `kept`'s values, under the preset's and the device's limits. */
 	private presetValues(preset: QualityPreset, kept: Partial<QualitySettings>): QualitySettings {
-		const settings = presetSettings(preset, kept, this.tier);
-		capTextureMemory(settings, kept, this.textureCapMiB);
-		return capPixels(settings, kept, preset, this.smallTablet);
+		return heldSettings(presetSettings(preset, kept, this.tier), kept, preset, this.caps);
+	}
+
+	/** A copy of `settings` with each limit at most what `preset` and the device allow. */
+	private held<T extends Partial<QualitySettings>>(settings: T, preset: QualityPreset): T {
+		return holdLimits({ ...settings }, preset, this.caps);
+	}
+
+	/**
+	 * What a change gives the engine: a copy of every setting in use, with every limit cut again. So
+	 * no value reaches the engine past its limit, whichever setting the change names.
+	 */
+	private applied(): QualitySettings {
+		return this.held(this.values, this.running);
 	}
 
 	/** The GPU path whose preset values apply, from the start. */
@@ -776,7 +869,7 @@ export class SketchQuality implements Quality {
 		this.apply(
 			{
 				preset: this.preset,
-				settings: { ...this.settings },
+				settings: this.applied(),
 				...(check && { check }),
 				checked: true,
 			},
@@ -804,7 +897,9 @@ export class SketchQuality implements Quality {
 	/**
 	 * Moves to `preset` with the values in `settings`, and applies the settings that change. A new
 	 * preset, or a new value of a setting that is not live, restarts the preset. `check` goes to
-	 * the page with the change.
+	 * the page with the change. Every change after the start comes through here, so here the
+	 * preset's limits cut the values, whoever asks: the sketch, the governor, the lowest tier's end
+	 * or the calibration.
 	 */
 	private update(
 		preset: QualityPreset,
@@ -812,10 +907,10 @@ export class SketchQuality implements Quality {
 		check?: PresetCheck,
 		choice?: QualityPreset | 'auto',
 	): Promise<void> {
-		const current = this.settings as unknown as Record<string, unknown>;
+		const current = this.values as unknown as Record<string, unknown>;
 		const changed: QualitySettingName[] = [];
 		let restart = preset !== this.preset;
-		for (const [name, value] of Object.entries(settings)) {
+		for (const [name, value] of Object.entries(this.held(settings, preset))) {
 			if (value === undefined || current[name] === value) continue;
 			current[name] = value;
 			changed.push(name as QualitySettingName);
@@ -824,16 +919,16 @@ export class SketchQuality implements Quality {
 		if (!restart && changed.length === 0) {
 			// A pick of the preset that already runs changes no setting, but it is still the
 			// visitor's choice, which the page keeps for the next start.
-			if (choice !== undefined) this.apply({ preset, settings: { ...this.settings }, choice }, []);
+			if (choice !== undefined) this.apply({ preset, settings: this.applied(), choice }, []);
 			return Promise.resolve();
 		}
-		this.preset = preset;
+		this.running = preset;
 		this.change = restart ? RESTART_CHANGE : Math.max(this.change, LIVE_CHANGE);
 		if (restart) this.restart = true;
 		this.apply(
 			{
 				preset,
-				settings: { ...this.settings },
+				settings: this.applied(),
 				...(check && { check }),
 				...(choice !== undefined && { choice }),
 			},

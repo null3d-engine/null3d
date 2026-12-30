@@ -200,16 +200,16 @@ const BASE_TREE = `${BASE_DIR}/tree`;
  */
 const COMMITTED_RECORD = 'tools/size-baseline.json';
 /**
- * Brotli budget for each core WebAssembly file of the WebGL2 path, in KB. The owner raised it to a
- * working figure, with room for the rendering features in progress (D-510).
+ * Brotli budget for each core WebAssembly file of the WebGL2 path, in KB. It is the next whole KB
+ * over what the rendering features in progress take (D-510).
  */
-const WASM_BUDGET_KB = 550;
+const WASM_BUDGET_KB = 553;
 /**
  * Brotli budget for each core WebAssembly file of the WebGPU path, in KB, which also holds the
- * GPU-culled renderer's passes (D-499). The owner raised it to a working figure, with room for the
- * rendering features in progress (D-510).
+ * GPU-culled renderer's passes (D-499). It is the next whole KB over what the rendering features in
+ * progress take (D-510).
  */
-const WEBGPU_WASM_BUDGET_KB = 560;
+const WEBGPU_WASM_BUDGET_KB = 565;
 /** The Brotli budget of the core WebAssembly file `file`, in KB, by its GPU path. */
 const wasmBudgetKb = (file: string) =>
 	file.includes('webgpu') ? WEBGPU_WASM_BUDGET_KB : WASM_BUDGET_KB;

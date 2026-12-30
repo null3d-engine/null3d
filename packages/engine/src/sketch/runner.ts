@@ -84,8 +84,8 @@ import {
 	type QualityPreset,
 	type QualitySettingName,
 	type QualitySettings,
+	type RaisedLimits,
 	SKETCH_SETTINGS,
-	STILL_SHADOW_LIMIT_MIB,
 	tierRestoreSettings,
 } from '../quality/presets';
 import { CALIBRATION_LIMIT_MS, checkTargetFps } from '../quality/target';
@@ -152,6 +152,7 @@ import {
 	refreshRate,
 	stepSharesDraw,
 } from '../shared/metrics';
+import { RAISE_LIMITS_MESSAGE } from '../shared/raise-limits';
 import type { Recorder, ReplayProgram, ReplayResult } from '../shared/recording';
 import { jobTasks } from '../shared/task-host';
 import {
@@ -184,8 +185,15 @@ import type {
 } from './define-sketch';
 import { InputReader } from './input';
 import { InputOffNotes, noteInputReads } from './input-off';
+import { MemoryLimits } from './memory-limits';
 import type { CheckHost } from './preset-check';
-import { type QualityStart, type QualityUpdate, RESTART_CHANGE, SketchQuality } from './quality';
+import {
+	type QualityStart,
+	type QualityUpdate,
+	RAISE_LIMITS,
+	RESTART_CHANGE,
+	SketchQuality,
+} from './quality';
 import { HOLD_SEED, RECORDING_SEED, seedMathRandom } from './random';
 import { type LabelSlotSender, Ui } from './ui';
 import { WaitingUploads } from './waiting-uploads';
@@ -886,6 +894,8 @@ export class SketchRunner {
 	private settledReported = false;
 	/** The texel bytes a frame that the core holds, or `SKETCH_BUDGET`. */
 	private uploadBudget = 0;
+	/** The preset's limits on the memory of the meshes and the shadow maps. */
+	private readonly limits: MemoryLimits;
 	/** The time of the last frame that `paceUploads` saw, or below 0 before the first. */
 	private uploadedAt = -1;
 	/** What the frames of the load uploaded that the GPU has not finished. */
@@ -1389,6 +1399,7 @@ export class SketchRunner {
 			(_, k) => new FrameRecorder(metrics, Role.Job + k),
 		);
 		const { glue, device } = sketch;
+		this.limits = new MemoryLimits(glue);
 		const { slots } = sketch.control;
 		this.loadFrames = sketch.loadFrames ?? true;
 		this.canvasSceneColor = device.sceneColor;
@@ -1475,13 +1486,6 @@ export class SketchRunner {
 			post,
 			this.residency,
 		);
-		// The core takes every texture setting of the preset before the setup runs, so a sketch's own
-		// budget wins until the setting changes. The page applies the settings it owns.
-		textures.applyQuality(sketch.quality.settings, SKETCH_SETTINGS);
-		this.uploadBudget = sketch.quality.settings.uploadBytesPerFrame;
-		// The page's own setting, which is not one of the preset's: it keeps the copies that bring
-		// each texture's map back after the GPU is lost.
-		glue.setTextureOption(TEXTURE_OPTION_KEEP_COPIES, sketch.quality.keepCopies === true ? 1 : 0);
 		// A device that draws on the CPU keeps the whole render scale once a step below it failed:
 		// its two-step upscale costs about what the smaller scene saves (D-237).
 		this.governor.setSoftware(device.softwareRenderer);
@@ -1579,6 +1583,13 @@ export class SketchRunner {
 			},
 			textures.memory,
 		);
+		// The core takes every texture setting of the preset before the setup runs, so a sketch's own
+		// budget wins until the setting changes. The page applies the settings it owns.
+		textures.applyQuality(this.quality.settings, SKETCH_SETTINGS);
+		this.uploadBudget = this.quality.settings.uploadBytesPerFrame;
+		// The page's own setting, which is not one of the preset's: it keeps the copies that bring
+		// each texture's map back after the GPU is lost.
+		glue.setTextureOption(TEXTURE_OPTION_KEEP_COPIES, sketch.quality.keepCopies === true ? 1 : 0);
 		this.quality.runCalibration = () => this.calibrate(this.setUp);
 		this.textures = textures;
 		if (sketch.quality.lowest === true) {
@@ -3619,11 +3630,16 @@ export class SketchRunner {
 
 	/**
 	 * Delivers a message the page sent with engine.postToSketch. It arrives between frames. A
-	 * video's frame goes to the texture that follows the video, and never to the sketch's handlers.
+	 * video's frame goes to the texture that follows the video, and the limits that the page raises
+	 * go to the quality settings: neither reaches the sketch's handlers.
 	 */
 	receive(type: string, data: unknown): void {
 		if (type === VIDEO_FRAME) {
 			this.context.textures.receiveVideoFrame(data as VideoFrameMessage);
+			return;
+		}
+		if (type === RAISE_LIMITS_MESSAGE) {
+			this.quality[RAISE_LIMITS](data as RaisedLimits | undefined);
 			return;
 		}
 		if (type === RESIDENT_WAIT) {
@@ -3896,6 +3912,22 @@ export class SketchRunner {
 		record.publishMemory(MemoryFigure.TextureBudgetBytes, textures.budgetBytes);
 		record.publishMemory(MemoryFigure.DroppedLevels, textures.droppedLevels);
 		record.publishMemory(MemoryFigure.MeshBytes, this.context.geometry.memoryBytes);
+		const { limits } = this;
+		record.publishMemory(MemoryFigure.MeshLimitBytes, limits.geometryBytes);
+		record.publishMemory(MemoryFigure.DroppedMeshLevels, limits.droppedMeshLevels);
+		const { waitingBytes } = this.context.geometry;
+		record.publishMemory(MemoryFigure.MeshWaitingBytes, waitingBytes);
+		record.publishMemory(MemoryFigure.MeshWantedBytes, limits.wantedGeometryBytes + waitingBytes);
+		record.publishMemory(MemoryFigure.TextureWantedBytes, limits.wantedTextureBytes);
+		record.publishMemory(MemoryFigure.ShadowBytes, limits.shadowMapBytes);
+		record.publishMemory(MemoryFigure.ShadowLimitBytes, limits.shadowBytes);
+		record.publishMemory(MemoryFigure.ShadowWantedBytes, limits.wantedShadowBytes);
+		const { slots } = this.sketch.control;
+		record.publishMemory(
+			MemoryFigure.Pixels,
+			Atomics.load(slots, Slot.CanvasWidth) * Atomics.load(slots, Slot.CanvasHeight),
+		);
+		record.publishMemory(MemoryFigure.PixelLimit, this.quality.settings.maxPixels);
 		record.publishMemory(MemoryFigure.MapBytes, glue.textureStat(TEXTURE_STAT_USED_MAP_BYTES, 0));
 		record.publishMemory(MemoryFigure.CubeBytes, glue.textureStat(TEXTURE_STAT_USED_CUBE_BYTES, 0));
 		record.publishMemory(
@@ -3946,6 +3978,7 @@ export class SketchRunner {
 	private applyFrameSettings(settings: QualitySettings, preset: QualityPreset): void {
 		this.followAntialias(settings);
 		this.applyPresetSizes(settings);
+		this.limits.apply(settings);
 		const { governor } = this;
 		governor.setOn(settings.governor);
 		this.listFades();
@@ -3958,7 +3991,7 @@ export class SketchRunner {
 		this.applyRenderRange(settings);
 		this.followMovers = settings.followMovingCasters;
 		this.keepStill = settings.keepStillShadows;
-		this.stillLimit = STILL_SHADOW_LIMIT_MIB[preset];
+		this.stillLimit = settings.shadowMemoryMiB;
 		this.cascadeBlend = settings.shadowCascadeBlend;
 		this.softShadows = settings.softShadowSamples;
 		this.preloads.setSoftSunUsable(settings.softShadowSamples > 0);
@@ -5182,6 +5215,9 @@ export class SketchRunner {
 		// The texture memory budget dropped levels or asks for some again: the loads again start
 		// now, and the quality change handlers hear of it in the next frame.
 		if (this.textures.pollBudget()) this.quality.governed();
+		// So did the geometry memory limit with levels of detail, as this frame began.
+		if (this.limits.poll()) this.quality.governed();
+		if (DEV) this.limits.check(this.textures, this.context.geometry);
 		this.textures.pollProgress();
 		this.checkResidency();
 		this.checkFirstSight();

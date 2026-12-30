@@ -2220,6 +2220,7 @@ impl GpuDrivenRenderer {
             self.config.direct_draws &= self.settings.feature_instances().is_empty();
         }
         let parity = input.parity();
+        self.settings.fit_shadow_memory(input, &mut self.tiles);
         // The direct path records its draws in each pass, with one set of counts for all of them.
         let able = !self.config.direct_draws;
         let sun = self.settings.sun_shadow();
@@ -5037,10 +5038,19 @@ impl FrameBuilder for GpuDrivenRenderer {
         self.meshes.updated(self.settings.meshes().updated());
     }
 
+    fn mesh_bytes_beside(&self) -> u64 {
+        self.skinning.morph().delta_bytes()
+    }
+
+    fn set_mesh_room(&mut self, bytes: u64) {
+        self.meshes.set_room(bytes);
+    }
+
     fn mesh_gpu_bytes(&self) -> u64 {
         self.meshes.gpu_bytes() + self.skinning.morph().delta_bytes()
     }
 
+    #[optimize(size)]
     fn reset_gpu(&mut self) {
         self.lists.reset_gpu();
         self.created = false;
@@ -5133,6 +5143,7 @@ impl FrameBuilder for GpuDrivenRenderer {
             .check(self.settings.views(), self.settings.view_names())
     }
 
+    #[optimize(size)]
     fn graph_dot(&mut self) -> String {
         self.settings.prepare_effect_maps();
         self.settings.mark_shown_views();

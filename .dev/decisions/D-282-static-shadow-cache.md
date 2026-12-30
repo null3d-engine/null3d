@@ -252,7 +252,8 @@ the look matters.
   follow in the same frame.
 - Turning the setting on or off makes the shadow map again, as only a map that takes copies has the
   usage for them. So every cascade draws in that frame, whatever its turn.
-- The still map takes only the memory that the shadow maps leave of the preset's limit. The limit is
+- The still map takes only the memory that the shadow maps leave of `shadowMemoryMiB`
+  ([D-553](D-553-fixed-limits.md)), which also counts it. The preset's limit is
   16, 72 and 256 MiB on Low, Medium and High, and Ultra has none. The sun's cascades and the atlas of
   the other lights count first.
 - High's limit was 96 MiB, a first figure that no one had measured. The Island asks for four cascades

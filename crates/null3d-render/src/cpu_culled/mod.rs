@@ -3449,6 +3449,7 @@ impl FrameBuilder for CpuCulledRenderer {
         );
         self.settings
             .pace_views(scene, parity, canvas, scale, input.draws);
+        self.settings.fit_shadow_memory(input, &mut self.tiles);
         self.shadow = self.settings.shadow_frame(input, &self.casters.shapes);
         let camera = self
             .settings
@@ -3894,10 +3895,19 @@ impl FrameBuilder for CpuCulledRenderer {
         }
     }
 
+    fn mesh_bytes_beside(&self) -> u64 {
+        self.skins.morph().delta_bytes()
+    }
+
+    fn set_mesh_room(&mut self, bytes: u64) {
+        self.meshes.set_room(bytes);
+    }
+
     fn mesh_gpu_bytes(&self) -> u64 {
         self.meshes.gpu_bytes() + self.skins.morph().delta_bytes()
     }
 
+    #[optimize(size)]
     fn reset_gpu(&mut self) {
         self.lists.reset_gpu();
         self.created = false;
@@ -3966,6 +3976,7 @@ impl FrameBuilder for CpuCulledRenderer {
             .check(self.settings.views(), self.settings.view_names())
     }
 
+    #[optimize(size)]
     fn graph_dot(&mut self) -> String {
         self.settings.prepare_effect_maps();
         self.settings.mark_shown_views();

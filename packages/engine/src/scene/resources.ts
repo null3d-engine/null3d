@@ -1762,6 +1762,11 @@ export interface MeshArrays {
 export class Geometry {
 	/** @internal The scene, which says which objects use a mesh that a destroy names. */
 	users: ResourceUsers | undefined;
+	/**
+	 * @internal The bytes of the finer stages of models that a view asked for, and that the geometry
+	 * memory limit has no room for now. No mesh holds them, so only this sum tells of them.
+	 */
+	waitingBytes = 0;
 	/** The meshes that this geometry made and that a destroy has not freed. */
 	private readonly made = new Set<MeshGeometry>();
 
@@ -1794,6 +1799,24 @@ export class Geometry {
 	 */
 	get memoryBytes(): number {
 		return this.core.glue.meshMemoryBytes();
+	}
+
+	/**
+	 * @internal The `count` meshes with the most vertices now among those that an object draws, each
+	 * described by that object. Only a development build's warning asks, once no mesh can drop
+	 * another level.
+	 */
+	largest(count: number): string[] {
+		const found: string[] = [];
+		const vertices = (mesh: MeshGeometry) => this.core.glue.meshVertexCount(mesh.id);
+		const live = [...this.made].filter((mesh) => mesh.live);
+		for (const mesh of live.sort((a, b) => vertices(b) - vertices(a))) {
+			if (found.length === count) break;
+			const user = this.users?.userOf(new Set([mesh]));
+			if (user)
+				found.push(`the mesh of ${user} (${vertices(mesh).toLocaleString('en-US')} vertices)`);
+		}
+		return found;
 	}
 
 	/**

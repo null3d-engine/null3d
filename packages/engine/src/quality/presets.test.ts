@@ -6,21 +6,25 @@ import type { Tier } from '../shared/tier';
 import { PLANNED_SETTINGS, SETTING_DOCS, settingRows } from './preset-docs';
 import {
 	capPixels,
-	capTextureMemory,
 	checkedSettings,
 	checkSettings,
 	describeValues,
 	drawsBounceLight,
 	drawsHdrLight,
 	fitTextureSize,
+	holdLimits,
+	LIMIT_SETTINGS,
 	LIVE_SETTINGS,
 	LOWEST_TIER_REFLECTION,
 	LOWEST_TIER_SCALE,
+	limitBytes,
+	limitKiB,
 	lowered,
 	lowestTierCuts,
 	lowestTierSettings,
 	MIB,
 	presetArgument,
+	presetLimit,
 	presetOption,
 	presetSettings,
 	presetValue,
@@ -206,6 +210,9 @@ describe('the preset table', () => {
 			'maxAnisotropy',
 			'uploadBytesPerFrame',
 			'textureMemoryMiB',
+			'geometryMemoryMiB',
+			'shadowMemoryMiB',
+			'maxPixels',
 			'memoryMaximumMiB',
 		]);
 	});
@@ -229,6 +236,9 @@ describe('the preset table', () => {
 			'maxRenderScale',
 			'maxAnisotropy',
 			'textureMemoryMiB',
+			'geometryMemoryMiB',
+			'shadowMemoryMiB',
+			'maxPixels',
 			'uploadBytesPerFrame',
 			'shadowFilter',
 			'softShadowSamples',
@@ -285,6 +295,9 @@ describe('the preset table', () => {
 			'maxRenderScale',
 			'maxAnisotropy',
 			'textureMemoryMiB',
+			'geometryMemoryMiB',
+			'shadowMemoryMiB',
+			'maxPixels',
 			'uploadBytesPerFrame',
 			'shadowFilter',
 			'softShadowSamples',
@@ -390,15 +403,111 @@ describe('capPixels', () => {
 	});
 });
 
-describe('capTextureMemory', () => {
-	it("caps the preset's texture memory on phones and tablets, unless the page gives its own", () => {
-		expect(capTextureMemory(presetSettings('ultra'), {}, 1008).textureMemoryMiB).toBe(1008);
-		expect(capTextureMemory(presetSettings('medium'), {}, 1008).textureMemoryMiB).toBe(512);
-		const own = { textureMemoryMiB: 4096 };
-		expect(capTextureMemory(presetSettings('ultra', own), own, 1008).textureMemoryMiB).toBe(4096);
+describe('the fixed limits', () => {
+	it('gives Low, Medium and High one number for each cost, and Ultra none', () => {
+		expect(LIMIT_SETTINGS).toEqual([
+			'textureMemoryMiB',
+			'geometryMemoryMiB',
+			'shadowMemoryMiB',
+			'maxPixels',
+		]);
+		for (const name of LIMIT_SETTINGS) {
+			const limits = QUALITY_PRESETS.map((preset) => presetLimit(name, preset));
+			expect(limits[3]).toBe(Number.POSITIVE_INFINITY);
+			for (let k = 0; k < 3; k++) {
+				expect(Number.isInteger(limits[k])).toBe(true);
+				expect(limits[k]).toBeLessThan(limits[k + 1] as number);
+			}
+		}
+		const textures = QUALITY_PRESETS.map((preset) => presetLimit('textureMemoryMiB', preset));
+		expect(textures.slice(0, 3)).toEqual([256, 512, 1024]);
+	});
+
+	it("cuts a value past the preset's limit, and keeps one below it", () => {
+		for (const name of LIMIT_SETTINGS) {
+			const limit = presetLimit(name, 'high');
+			for (const [asked, held] of [
+				[limit * 4, limit],
+				[Number.POSITIVE_INFINITY, limit],
+				[limit, limit],
+				[limit / 2, limit / 2],
+			] as const) {
+				const own = { [name]: asked };
+				const settings = holdLimits(presetSettings('high', own), 'high');
+				expect(settings[name]).toBe(held);
+				const free = holdLimits(presetSettings('ultra', own), 'ultra');
+				expect(free[name]).toBe(asked);
+			}
+		}
+	});
+
+	it('holds a phone or a tablet to its own texture memory on every preset', () => {
+		const held = (preset: QualityPreset, own: { textureMemoryMiB?: number } = {}) =>
+			holdLimits(presetSettings(preset, own), preset, { textureCapMiB: 1008 }).textureMemoryMiB;
+		expect(QUALITY_PRESETS.map((preset) => held(preset))).toEqual([256, 512, 1008, 1008]);
+		expect(held('ultra', { textureMemoryMiB: 4096 })).toBe(1008);
+		expect(held('ultra', { textureMemoryMiB: 600 })).toBe(600);
+	});
+
+	it('raises a limit on every preset whose own is lower, and no other limit', () => {
+		const raised = { geometryMemoryMiB: 400 };
+		const own = QUALITY_PRESETS.map((preset) => presetLimit('geometryMemoryMiB', preset));
+		expect(own).toEqual([128, 256, 512, Number.POSITIVE_INFINITY]);
 		expect(
-			capTextureMemory(presetSettings('ultra'), {}, Number.POSITIVE_INFINITY).textureMemoryMiB,
-		).toBe(2048);
+			QUALITY_PRESETS.map((preset) => presetLimit('geometryMemoryMiB', preset, { raised })),
+		).toEqual([400, 400, 512, Number.POSITIVE_INFINITY]);
+		for (const preset of QUALITY_PRESETS)
+			for (const name of LIMIT_SETTINGS)
+				if (name !== 'geometryMemoryMiB')
+					expect(presetLimit(name, preset, { raised })).toBe(presetLimit(name, preset));
+	});
+
+	it('gives a page the whole of a raised limit, and still cuts a larger setting to it', () => {
+		const caps = { raised: { textureMemoryMiB: 1536, shadowMemoryMiB: 400 } };
+		const high = (options: Partial<QualitySettings>, on = caps) =>
+			checkedSettings('high', 'high', options, 'webgpu', on);
+		expect(high({})).toMatchObject({
+			textureMemoryMiB: 1536,
+			geometryMemoryMiB: 512,
+			shadowMemoryMiB: 400,
+			maxPixels: 6016 * 3384,
+		});
+		expect(high({ textureMemoryMiB: 4096 }).textureMemoryMiB).toBe(1536);
+		expect(high({ textureMemoryMiB: 300 }).textureMemoryMiB).toBe(300);
+		// Phones and tablets keep their texture memory, and take the others.
+		expect(high({}, { ...caps, textureCapMiB: 1008 } as typeof caps)).toMatchObject({
+			textureMemoryMiB: 1008,
+			shadowMemoryMiB: 400,
+		});
+		// Without the raise, no option passes the preset's own number.
+		expect(high({ textureMemoryMiB: 4096 }, {} as typeof caps).textureMemoryMiB).toBe(1024);
+	});
+
+	it('sends no limit to the core as 0, and reads it back', () => {
+		expect(limitKiB(Number.POSITIVE_INFINITY)).toBe(0);
+		expect(limitKiB(256)).toBe(256 * 1024);
+		expect(limitBytes(0)).toBe(Number.POSITIVE_INFINITY);
+		expect(limitBytes(1024)).toBe(1024);
+	});
+
+	it("holds each preset's own shadow maps", () => {
+		for (const preset of ['low', 'medium', 'high'] as const) {
+			const { shadowCascades, shadowMapSize, shadowTiles, shadowTileSize, ...rest } =
+				presetSettings(preset);
+			const { heroTileSize, shadowMemoryMiB } = rest;
+			// A cascade stores 16-bit depth, and a tile 32-bit depth.
+			const cascades = shadowCascades * shadowMapSize ** 2 * 2;
+			const tiles = shadowTiles * shadowTileSize ** 2 * 4;
+			expect((cascades + tiles) / MIB).toBeLessThanOrEqual(shadowMemoryMiB);
+			// A hero shadow gives every layer its size. It fits beside two spot lights.
+			const layers = (1 + 2) * Math.max(heroTileSize, shadowTileSize) ** 2 * 4;
+			expect((cascades + layers) / MIB).toBeLessThanOrEqual(shadowMemoryMiB);
+			// High also holds a light's own four cascades of 4,096 texels, and 13 lamps beside a hero.
+			if (preset !== 'high') continue;
+			expect((4 * 4096 ** 2 * 2 + tiles) / MIB).toBeLessThanOrEqual(shadowMemoryMiB);
+			expect((cascades + (layers / 3) * 14) / MIB).toBeLessThanOrEqual(shadowMemoryMiB);
+			expect((cascades + (layers / 3) * 15) / MIB).toBeGreaterThan(shadowMemoryMiB);
+		}
 	});
 });
 
@@ -451,6 +560,9 @@ describe('presetSettings', () => {
 			shadowCascadeBlend: 0.1,
 			maxAnisotropy: 2,
 			textureMemoryMiB: 256,
+			geometryMemoryMiB: 128,
+			shadowMemoryMiB: 16,
+			maxPixels: 3686400,
 			uploadBytesPerFrame: 2 * MIB,
 			antialias: 'fxaa',
 			shadowCascades: 2,
@@ -501,6 +613,9 @@ describe('presetSettings', () => {
 			shadowCascadeBlend: 0.1,
 			maxAnisotropy: 4,
 			textureMemoryMiB: 512,
+			geometryMemoryMiB: 256,
+			shadowMemoryMiB: 72,
+			maxPixels: 8294400,
 			uploadBytesPerFrame: 4 * MIB,
 			antialias: 'fxaa',
 			shadowCascades: 3,
@@ -551,6 +666,9 @@ describe('presetSettings', () => {
 			shadowCascadeBlend: 0.1,
 			maxAnisotropy: 8,
 			textureMemoryMiB: 1024,
+			geometryMemoryMiB: 512,
+			shadowMemoryMiB: 256,
+			maxPixels: 20358144,
 			uploadBytesPerFrame: 8 * MIB,
 			antialias: 'fxaa',
 			shadowCascades: 3,
@@ -600,7 +718,10 @@ describe('presetSettings', () => {
 			farAnimationInterval: 1,
 			shadowCascadeBlend: 0.1,
 			maxAnisotropy: 16,
-			textureMemoryMiB: 2048,
+			textureMemoryMiB: Number.POSITIVE_INFINITY,
+			geometryMemoryMiB: Number.POSITIVE_INFINITY,
+			shadowMemoryMiB: Number.POSITIVE_INFINITY,
+			maxPixels: Number.POSITIVE_INFINITY,
 			uploadBytesPerFrame: 16 * MIB,
 			antialias: 'msaa',
 			shadowCascades: 4,
@@ -709,7 +830,7 @@ describe('checkSettings', () => {
 		expect(() =>
 			checkSettings('quality.set()', { sunShadows: { cascades: 2 } }, LIVE_SETTINGS),
 		).toThrow(
-			'E1213: quality.set() got "sunShadows", which is not a setting it takes. It takes maxPixelRatio, minPixelRatio, minRenderScale, maxRenderScale, maxAnisotropy, textureMemoryMiB, uploadBytesPerFrame, shadowFilter, softShadowSamples, farCascadeInterval, followMovingCasters, keepStillShadows, farAnimationInterval, shadowCascadeBlend, castShadows, bloomSize, bloom, aoScale, contactShadowSteps, dofSamples, motionBlurSamples, subsurfaceSamples, ssrScale, ssrSteps, bounceRays, exposureMeter, fogSlices, reflectionScale, probeSize, areaLights, softParticles, lodThreshold, lodShadowThreshold, cardThinning, cardPixelRatio, lodFade, physicalSky, cloudSteps, softwareOcclusion, parallax, governor, governorLevels, depthPrepass or lightFit.',
+			'E1213: quality.set() got "sunShadows", which is not a setting it takes. It takes maxPixelRatio, minPixelRatio, minRenderScale, maxRenderScale, maxAnisotropy, textureMemoryMiB, geometryMemoryMiB, shadowMemoryMiB, maxPixels, uploadBytesPerFrame, shadowFilter, softShadowSamples, farCascadeInterval, followMovingCasters, keepStillShadows, farAnimationInterval, shadowCascadeBlend, castShadows, bloomSize, bloom, aoScale, contactShadowSteps, dofSamples, motionBlurSamples, subsurfaceSamples, ssrScale, ssrSteps, bounceRays, exposureMeter, fogSlices, reflectionScale, probeSize, areaLights, softParticles, lodThreshold, lodShadowThreshold, cardThinning, cardPixelRatio, lodFade, physicalSky, cloudSteps, softwareOcclusion, parallax, governor, governorLevels, depthPrepass or lightFit.',
 		);
 		// A setting whose feature is not built yet, and one that is fixed before the engine loads.
 		expect(() => checkSettings('quality.set()', { shadowCascades: 2 }, LIVE_SETTINGS)).toThrow(

@@ -289,6 +289,11 @@ impl Levels {
         self.sets.get(base as usize).filter(|set| !set.is_empty())
     }
 
+    /// Every mesh's levels.
+    pub fn iter(&self) -> impl Iterator<Item = &LevelSet> {
+        self.sets.iter().filter(|set| !set.is_empty())
+    }
+
     /// True while some mesh has levels.
     pub fn any(&self) -> bool {
         self.count > 0

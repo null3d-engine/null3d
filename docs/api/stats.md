@@ -65,7 +65,7 @@ The card's own header keeps these figures in view on every tab: the mode's symbo
 | Tab | What it shows |
 | --- | --- |
 | `Frame` | One work bar per engine thread and one for the GPU, against the target. Below them, the `Held back by` line, which shows while the rate is below the target. Then the frame rate, and the counts of draw calls, triangles and objects per frame. The last line names the GPU path, the quality preset and the render scale |
-| `Memory` | The engine's memory, the GPU's textures and buffers, and the page's JavaScript heap, as one bar with a legend. Under it, the memory of the whole page and its workers, as the browser counts it |
+| `Memory` | The engine's memory, the GPU's textures and buffers, and the page's JavaScript heap, as one bar with a legend. Under it, the memory of the whole page and its workers, as the browser counts it. Then what the scene takes of each [fixed limit](../concepts/quality-presets.md#fixed-limits) of the preset |
 | `Steps` | One row for each add-on feature that reports figures: its name, its GPU time beside it, and under them its settings, its budget and its memory. Then one row for each pass of the frame that the GPU timed, such as `opaque` or `bloom 2`, with its GPU time per frame |
 | `Systems` | Development builds only: one row for each engine table and allocator, with the bytes that it uses, reserves and has used at most. A build that reports none says so |
 
@@ -294,6 +294,32 @@ for (const part of stats.gpuPassMs ?? []) {
 
 The measured figures are in [frame-stats.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/frame-stats.ts), and the [comparisons' helper](https://github.com/null3d-engine/null3d/blob/main/examples/lib/compare.ts) calls `engine.measure` for the two engines.
 
+### Limits
+
+`limits` gives what the scene takes of each [fixed limit](../concepts/quality-presets.md#fixed-limits) of its quality preset, as the last frame of the measurement left it. It is null when no frame ran during the measurement. A test can check that a scene stays within the limits, and that none of them lowered its quality:
+
+```ts
+const { limits } = await engine.measure(1);
+if (!limits) throw new Error('no frame ran during the measurement');
+for (const cost of [limits.textures, limits.geometry, limits.shadows, limits.pixels]) {
+  expect(cost.used).toBeLessThanOrEqual(cost.limit);
+  expect(cost.cut).toBe(false);
+}
+```
+
+| Cost | What it counts |
+| --- | --- |
+| `textures` | The GPU bytes that `textures.residentBytes` counts, without the targets of render passes |
+| `geometry` | The GPU bytes of every mesh: vertices, indices and morph deltas |
+| `shadows` | The GPU bytes of the directional lights' shadow map and of the atlas of spot and point lights |
+| `pixels` | The pixels of the canvas |
+
+Each cost has four fields. `used` is what the scene takes. `asked` is what it would take without the limit, and `limit` is the most that it may take, or `Infinity` for no limit. `cut` is true while the scene draws with less than it asks for, to stay within the limit.
+
+`asked` counts content alone, and `used` counts everything that is in GPU memory. So `asked` can be the smaller of the two: the buffers of the meshes keep room to grow, texture arrays keep free layers, and a texture that the scene let go stays for some frames.
+
+A model that [downloads finer levels later](assets.md) can wait for room under the geometry limit. `geometry.asked` then counts the level that waits, and `cut` is true. It cannot count the levels after that one, because the model asks for them only once this one draws. The geometry figure leaves out the tables that a mesh's cluster tree adds, which the overlay's GPU buffers count.
+
 ### Texture memory
 
 `textures` gives the GPU memory of the scene's textures, in bytes, as the last frame of the measurement left it. It is null when no frame ran during the measurement, as in a hidden tab, because the figures would then be old. A test can check that a scene stays under its texture budget:
@@ -308,7 +334,7 @@ expect(textures.residentBytes).toBeLessThan(96 * 1024 * 1024);
 | --- | --- |
 | `usedBytes` | Every texture that the scene holds, with each mip level that the GPU holds: images, data, KTX2 files, light maps, environment maps and grading tables |
 | `residentBytes` | `usedBytes`, the free layers of the [texture arrays](textures.md#texture-arrays), and an array's old GPU texture until the next frame frees it. The texture memory budget counts this figure, as `quality.textureMemory.bytes` does |
-| `budgetBytes` | The budget: the quality setting `textureMemoryMiB` in bytes |
+| `budgetBytes` | The budget: the quality setting `textureMemoryMiB` in bytes, or `Infinity` on Ultra on desktops |
 | `kinds.maps` | The 2D maps of `usedBytes`: images, data, KTX2 files and light maps |
 | `kinds.environment` | The cube textures of `usedBytes`: environment maps, cube backgrounds and the sky's light |
 | `kinds.volumes` | The 3D textures of `usedBytes`, such as color grading tables |

@@ -411,6 +411,12 @@ impl StillShadows {
             .pick(count, map_size, texel_bytes, self.atlas, limit)
     }
 
+    /// The GPU bytes of the layers that [`Self::room`] gave last, at `texel_bytes` a texel.
+    pub(crate) fn bytes(&self, texel_bytes: u32) -> u64 {
+        let side = self.room.shape.map_or(0, |(_, side)| u64::from(side));
+        u64::from(self.room.keeps.count_ones()) * side * side * u64::from(texel_bytes)
+    }
+
     /// Notes a new layout of the casters, which may hold a caster that the one before it did not, as
     /// one whose map just arrived. The frame's plan is made by then, so unless it draws every layer,
     /// the next frame does.

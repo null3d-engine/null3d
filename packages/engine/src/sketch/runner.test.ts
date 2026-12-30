@@ -8,6 +8,7 @@ import { FORMAT_CANVAS, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
 import { JoinedBuilds } from '../gpu/effect-join';
 import { GpuMemory } from '../gpu/memory';
 import type { EngineCapabilities } from '../page/engine';
+import { limitStats } from '../page/frame-stats';
 import type { HoldScript } from '../page/hold';
 import type { CoreDevice, SceneOutput } from '../page/limits';
 import {
@@ -24,7 +25,12 @@ import type {
 	RoomReading,
 } from '../quality/check';
 import type { HeadroomWatch } from '../quality/headroom';
-import { LOWEST_TIER_SCALE, lowestTierSettings, presetSettings } from '../quality/presets';
+import {
+	LIMIT_SETTINGS,
+	LOWEST_TIER_SCALE,
+	lowestTierSettings,
+	presetSettings,
+} from '../quality/presets';
 import { WINDOW_MS } from '../quality/target';
 import { runRenderLoop } from '../render/loop';
 import { FrameReplay } from '../render/scene-renderer';
@@ -62,6 +68,7 @@ import {
 	Role,
 	sampleFrames,
 } from '../shared/metrics';
+import { RAISE_LIMITS_MESSAGE } from '../shared/raise-limits';
 import { decodeRecording, type ReplayProgram } from '../shared/recording';
 import {
 	clearJobTasks,
@@ -6494,6 +6501,177 @@ describe('SketchRunner and quality presets', () => {
 		figures.fill(0);
 		for (let k = 0; k < 8; k++) step();
 		expect(figures[MemoryFigure.MapBytes]).toBe(0);
+	});
+
+	it("publishes each limited cost beside the preset's limit, and tells the sketch of a dropped level", async () => {
+		const MIB = 1024 * 1024;
+		let dropped = 0;
+		let changes = 0;
+		const sent = new Map<number, number>();
+		let wanted = 3 * MIB;
+		const { runner, metrics, control, context } = await start(() => ({}), undefined, {
+			answers: {
+				setMemoryLimit: (cost, kib) => {
+					sent.set(cost as number, kib as number);
+					return 0;
+				},
+				memoryCost: (figure) => {
+					if (figure === C.MEMORY_COST_DROPPED_MESH_LEVELS) return dropped;
+					if (figure === C.MEMORY_COST_SHADOWS_WANTED) return wanted;
+					if (figure === C.MEMORY_COST_GEOMETRY_WANTED) return 7 * MIB;
+					if (figure === C.MEMORY_COST_TEXTURES_WANTED) return 9 * MIB;
+					return figure === C.MEMORY_COST_SHADOWS ? 3 * MIB : 0;
+				},
+			},
+		});
+		const medium = presetSettings('medium');
+		expect(sent.get(C.MEMORY_LIMIT_GEOMETRY)).toBe(medium.geometryMemoryMiB * 1024);
+		expect(sent.get(C.MEMORY_LIMIT_SHADOWS)).toBe(medium.shadowMemoryMiB * 1024);
+		context.quality.onChange(() => {
+			changes++;
+		});
+		Atomics.store(control.slots, Slot.CanvasWidth, 1000);
+		Atomics.store(control.slots, Slot.CanvasHeight, 600);
+		sampleFrames(metrics, true);
+		runner.step(16);
+		const limits = {
+			textures: { used: 0, asked: 9 * MIB, limit: Number.POSITIVE_INFINITY, cut: false },
+			geometry: {
+				used: MESH_BYTES,
+				asked: 7 * MIB,
+				limit: medium.geometryMemoryMiB * MIB,
+				cut: false,
+			},
+			shadows: {
+				used: 3 * MIB,
+				asked: 3 * MIB,
+				limit: medium.shadowMemoryMiB * MIB,
+				cut: false,
+			},
+			pixels: { used: 600_000, asked: 600_000, limit: medium.maxPixels, cut: false },
+		};
+		expect(limitStats(metrics, 600_000)).toEqual(limits);
+		dropped = 2;
+		wanted = 12 * MIB;
+		for (let k = 2; k <= 9; k++) runner.step(16 * k);
+		const asked = medium.maxPixels + 1;
+		expect(limitStats(metrics, asked)).toEqual({
+			textures: limits.textures,
+			geometry: { ...limits.geometry, cut: true },
+			shadows: { ...limits.shadows, asked: 12 * MIB, cut: true },
+			pixels: { ...limits.pixels, asked, cut: true },
+		});
+		expect(changes).toBe(1);
+		// A model's finer stage that waits for room is a cut, though no mesh lacks a level.
+		dropped = 0;
+		context.geometry.waitingBytes = 10 * MIB;
+		for (let k = 10; k <= 18; k++) runner.step(16 * k);
+		expect(limitStats(metrics, asked).geometry).toEqual({
+			...limits.geometry,
+			asked: 17 * MIB,
+			cut: true,
+		});
+		// A setting below the preset's limit reaches the core at once.
+		context.quality.set({ geometryMemoryMiB: 20 });
+		runner.step(16 * 19);
+		expect(sent.get(C.MEMORY_LIMIT_GEOMETRY)).toBe(20 * 1024);
+	});
+
+	it('holds the limits that a sketch asks to pass in the lowest tier, in the tier and after it', async () => {
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		const low = presetSettings('low');
+		const sent = new Map<number, number>();
+		try {
+			const { runner, context } = await start(() => ({}), undefined, {
+				answers: {
+					setMemoryLimit: (cost, kib) => {
+						sent.set(cost as number, kib as number);
+						return 0;
+					},
+				},
+				quality: {
+					...MEDIUM,
+					preset: 'low',
+					settings: { ...low, governor: true },
+				},
+			});
+			const governor = governorOf(runner);
+			governor.enterLowest(0);
+			runner.step(0);
+			const { quality } = context;
+			const held = () => {
+				for (const name of LIMIT_SETTINGS) expect(quality.settings[name]).toBe(low[name]);
+				expect(sent.get(C.MEMORY_LIMIT_GEOMETRY)).toBe(low.geometryMemoryMiB * 1024);
+				expect(sent.get(C.MEMORY_LIMIT_SHADOWS)).toBe(low.shadowMemoryMiB * 1024);
+			};
+			expect(quality.governor.lowest).toBe(true);
+			quality.set({
+				textureMemoryMiB: 4096,
+				geometryMemoryMiB: 9999,
+				shadowMemoryMiB: 999,
+				maxPixels: Number.POSITIVE_INFINITY,
+			});
+			held();
+			// The end of the tier gives the sketch the values that it chose in it.
+			governor.exitLowest(0);
+			runner.step(17);
+			expect(quality.governor.lowest).toBe(false);
+			held();
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it('takes the raised limits from the message of the page, and keeps it from the sketch', async () => {
+		const sent = new Map<number, number>();
+		const heard: string[] = [];
+		const { runner, context } = await start(
+			(ctx) => {
+				ctx.page.onMessage((name) => heard.push(name));
+				return {};
+			},
+			undefined,
+			{
+				answers: {
+					setMemoryLimit: (cost, kib) => {
+						sent.set(cost as number, kib as number);
+						return 0;
+					},
+				},
+			},
+		);
+		runner.step(0);
+		const { settings } = context.quality;
+		runner.receive('app', undefined);
+		runner.receive(RAISE_LIMITS_MESSAGE, { geometryMemoryMiB: 2000, shadowMemoryMiB: 300 });
+		runner.step(16);
+		expect(heard).toEqual(['app']);
+		expect(settings.geometryMemoryMiB).toBe(2000);
+		expect(sent.get(C.MEMORY_LIMIT_GEOMETRY)).toBe(2000 * 1024);
+		expect(sent.get(C.MEMORY_LIMIT_SHADOWS)).toBe(300 * 1024);
+		runner.receive(RAISE_LIMITS_MESSAGE, undefined);
+		runner.step(33);
+		const own = presetSettings(context.quality.preset);
+		expect(sent.get(C.MEMORY_LIMIT_GEOMETRY)).toBe(own.geometryMemoryMiB * 1024);
+		expect(sent.get(C.MEMORY_LIMIT_SHADOWS)).toBe(own.shadowMemoryMiB * 1024);
+	});
+
+	it('says in a development build that the shadow maps shrank to their limit', async () => {
+		const printed: string[] = [];
+		const warn = spyOn(console, 'warn').mockImplementation((...parts: unknown[]) => {
+			printed.push(parts.join(' '));
+		});
+		try {
+			const { runner } = await start(() => ({}), undefined, {
+				answers: {
+					memoryCost: (figure) => (figure === C.MEMORY_COST_SHADOWS_WANTED ? 2 ** 30 : 1),
+				},
+			});
+			for (let k = 0; k < 3; k++) runner.step(16 * k);
+		} finally {
+			warn.mockRestore();
+		}
+		expect(printed.filter((line) => line.includes('shadowMemoryMiB'))).toHaveLength(1);
 	});
 
 	it('calibrates the preset before play, and keeps a preset that holds the target', async () => {

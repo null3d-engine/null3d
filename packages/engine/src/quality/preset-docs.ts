@@ -45,6 +45,9 @@ interface SettingDocs<T> {
 }
 
 const yesNo = (value: boolean) => (value ? 'yes' : 'no');
+/** A limit in MiB as the table prints it. */
+const limitMiB = (value: number) =>
+	value === Number.POSITIVE_INFINITY ? 'none' : `${value.toLocaleString('en-US')} MiB`;
 const ordinals: Record<number, string> = { 2: '2nd', 3: '3rd' };
 /** An update interval in words: "every frame", "every 2nd frame". */
 const everyNth = (frames: number) =>
@@ -318,9 +321,24 @@ export const SETTING_DOCS: {
 		page: 'concepts/lighting.md#clustered-forward-shading',
 	},
 	textureMemoryMiB: {
-		label: 'Texture memory budget',
+		label: 'Texture memory limit',
 		page: 'concepts/quality-presets.md#texture-memory',
-		print: (value) => `${value} MiB`,
+		print: limitMiB,
+	},
+	geometryMemoryMiB: {
+		label: 'Geometry memory limit',
+		page: 'concepts/quality-presets.md#fixed-limits',
+		print: limitMiB,
+	},
+	shadowMemoryMiB: {
+		label: 'Shadow map memory limit',
+		page: 'concepts/quality-presets.md#fixed-limits',
+		print: limitMiB,
+	},
+	maxPixels: {
+		label: 'Canvas pixel limit',
+		page: 'concepts/quality-presets.md#fixed-limits',
+		print: (value) => (value === Number.POSITIVE_INFINITY ? 'none' : value.toLocaleString('en-US')),
 	},
 	memoryMaximumMiB: {
 		label: 'Engine memory maximum',
