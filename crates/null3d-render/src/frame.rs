@@ -6403,14 +6403,31 @@ impl MeshBuffers {
         self.room = bytes;
     }
 
+    /// The bytes that the buffers take after the next upload, with no room to grow in those that it
+    /// makes.
+    #[optimize(size)]
+    #[inline(never)]
+    fn needed(&self, pages: &[Page], trims: Option<fn(u64) -> u64>) -> u64 {
+        let mut needed = 0;
+        for (p, page) in pages.iter().enumerate() {
+            let buffers = self.pages.get(p).copied().unwrap_or_default();
+            let (vertices, indices) = page.buffer_bytes();
+            needed += match Self::remakes(&buffers, page, trims) {
+                true => vertices + indices,
+                false => u64::from(buffers.vertex_bytes) + u64::from(buffers.index_bytes),
+            };
+        }
+        needed
+    }
+
     /// The spare bytes to which the next upload trims buffers for a page of `held` bytes, or `None`
-    /// while all buffers together stay within their room. Where the pages fit, a trimmed page keeps
-    /// none, and the next page to outgrow its buffers gets all the room. Where they do not, each
-    /// keeps a small part, or each mesh that follows would send its whole page again.
+    /// while all buffers together stay within their room after it. Where the pages fit, a trimmed
+    /// page keeps none, and the next page to outgrow its buffers gets all the room. Where they do
+    /// not, each keeps a small part, or each mesh that follows would send its whole page again.
     #[optimize(size)]
     #[inline(never)]
     fn trims(&self, pages: &[Page]) -> Option<fn(u64) -> u64> {
-        if self.gpu_bytes() <= self.room {
+        if self.room == u64::MAX || self.needed(pages, None) <= self.room {
             return None;
         }
         let mut held = 0;
@@ -6515,8 +6532,9 @@ impl MeshBuffers {
             }
         }
         let mut remade = false;
-        let mut total = self.gpu_bytes();
         let trims = self.trims(pages);
+        // It counts every page, so a page's room to grow never takes what a page after it needs.
+        let mut total = self.needed(pages, trims);
         for (p, page) in pages.iter_mut().enumerate() {
             if self.pages.len() <= p {
                 self.pages.push(PageBuffers::default());
@@ -6524,18 +6542,21 @@ impl MeshBuffers {
             let (vertex_id, index_id) = self.ids(p as u32);
             let buffers = &mut self.pages[p];
             if Self::remakes(buffers, page, trims) {
-                total -= u64::from(buffers.vertex_bytes) + u64::from(buffers.index_bytes);
                 let (vertices, indices) = page.buffer_bytes();
                 let held = vertices + indices;
-                let mut spare = trims.map_or(0, |spare| spare(held));
+                // The first buffers of a page past the room take no part of it to grow.
+                let mut spare = match trims {
+                    Some(spare) if buffers.vertex_bytes > 0 => spare(held),
+                    _ => 0,
+                };
                 if buffers.outgrown(page) {
-                    spare = spare.max(self.room.saturating_sub(total + held));
+                    spare = spare.max(self.room.saturating_sub(total));
                 }
                 let sizes = Self::sizes(page, spare);
                 let (vertex_bytes, index_bytes) = sizes.ok_or(RecordError::BufferFull {
                     bytes: MAX_BUFFER_BYTES as u32,
                 })?;
-                total += u64::from(vertex_bytes) + u64::from(index_bytes);
+                total += (u64::from(vertex_bytes) + u64::from(index_bytes)).saturating_sub(held);
                 *buffers = PageBuffers {
                     vertex_bytes,
                     index_bytes,

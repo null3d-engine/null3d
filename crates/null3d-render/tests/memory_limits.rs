@@ -422,6 +422,68 @@ fn sheet(side: u32) -> Geometry {
     from_arrays(&arrays, &JobSystem::new(0)).unwrap()
 }
 
+/// The frame that drops a level of a large mesh, or gives it back, leaves the data that it replaced
+/// out of the GPU's buffers. They held it beside the new data for a frame, at up to twice the bytes.
+fn a_large_mesh_never_has_two_copies_on_the_gpu<B: FrameBuilder>(renderer: B) {
+    const LARGE: u32 = 400;
+    let mut world = World::build(renderer);
+    let mut mock = MockBackend::default();
+    let settings = world.renderer.settings_mut();
+    let base = settings.meshes_mut().add(&sheet(LARGE)).unwrap();
+    // A level that keeps half of the triangles, so its data takes about half of the mesh's.
+    let half = grid_indices(LARGE, 1);
+    let level = settings
+        .meshes_mut()
+        .add_split_level(base, &half[..half.len() / 2], false)
+        .unwrap();
+    settings
+        .set_mesh_levels(base + 1, &[level + 1], &[0.01], &[Switch::Error], &[0], 0)
+        .unwrap();
+    let whole = settings.meshes().page_bytes();
+    // The step of a buffer's size, for each page's two.
+    let slack = 2 * 256 * settings.meshes().pages().len() as u64;
+    let mut frame = |world: &mut World<B>, limit: u64| {
+        let meshes = world.renderer.settings_mut().meshes_mut();
+        meshes.set_memory_limit(limit);
+        let changed = !world.renderer.fit_meshes().is_empty();
+        world.step(&mut mock, true);
+        let dropped = world.renderer.settings().meshes().dropped_levels();
+        (changed, dropped, world.renderer.mesh_gpu_bytes())
+    };
+    // At the limit the buffers hold the mesh, with no room to grow.
+    let (_, dropped, held) = frame(&mut world, whole);
+    assert_eq!(dropped, 0);
+    assert!(held <= whole + slack, "{held} bytes for {whole}");
+    // A byte past it the level goes, and the same frame's buffers fit.
+    let (changed, dropped, held) = frame(&mut world, whole - 1);
+    assert!(changed && dropped == 1);
+    assert!(held < whole, "{held} bytes at a limit of {}", whole - 1);
+    // A call that names the mesh's own data gives the level back between two frames, and the next
+    // frame drops it again before the upload.
+    frame(&mut world, whole - 1);
+    assert!(world.renderer.restore_mesh(base).contains(&base));
+    let (changed, dropped, held) = frame(&mut world, whole - 1);
+    assert!(changed && dropped == 1);
+    assert!(held < whole, "{held} bytes in the frame after a call");
+    // A limit with room for the level gives it back within that limit.
+    let room = whole * 100 / 95 + 1000;
+    let (changed, dropped, held) = frame(&mut world, room);
+    assert!(changed && dropped == 0);
+    assert!(held <= room + slack, "{held} bytes at a limit of {room}");
+}
+
+#[test]
+fn webgpu_a_large_mesh_never_has_two_copies_on_the_gpu() {
+    a_large_mesh_never_has_two_copies_on_the_gpu(GpuDrivenRenderer::new(Default::default()));
+}
+
+#[test]
+fn webgl2_a_large_mesh_never_has_two_copies_on_the_gpu() {
+    a_large_mesh_never_has_two_copies_on_the_gpu(
+        CpuCulledRenderer::new(CpuCulledConfig::default()),
+    );
+}
+
 /// The bytes that the frames of a load upload to the mesh buffers: `count` sheets, one a frame, at
 /// `share` times the bytes that they take in all, or without a limit.
 fn uploaded<B: FrameBuilder>(renderer: B, count: u64, share: Option<f64>) -> (u64, u64) {

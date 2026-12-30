@@ -360,8 +360,9 @@ export interface LimitedCost {
 
 /**
  * The costs that the quality preset limits, each beside its limit, as `engine.measure` gives them.
- * Low, Medium and High have one number for each cost, the same in every scene. `used` can pass
- * `limit` only for content that cannot shrink, which a development build names in a warning.
+ * Low, Medium and High have one number for each cost, the same in every scene. `used` stays
+ * past `limit` only for content that cannot shrink, which a development build names in a warning.
+ * It can pass `limit` for some frames while content loads, until enough levels went.
  *
  * @category api/stats
  */

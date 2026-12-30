@@ -77,6 +77,23 @@ The engine keeps a copy of the mesh's whole data in its own memory, and gives th
 
 A frame drops or restores at most 64 levels, and starts no more once those took 4 MiB of copies. The pages close the gaps in a frame of their own: once a quarter of their bytes is out of use, or at the end. So the change of a thousand models spreads over many frames, and the meshes can stay past the limit for that time.
 
+A large mesh does not wait for that frame. A step writes the new data behind the old, so the GPU would hold both for a frame. The pages close the gaps before the upload in three cases:
+
+- The drops of a frame took 4 MiB of copies, and a quarter of the pages is out of use.
+- Levels come back, and would pass the limit together with the data that they replace.
+- A call named a mesh's own data and got all its levels back, while the meshes are past the limit.
+
+The buffers decide what room they keep from the sizes that the upload needs, and not from those before it. A page's room to grow leaves out what the pages after it need.
+
+The meshes still pass the limit for a short time while content loads. A mesh drops no level before its planned levels have all arrived, one in each frame. Smaller steps can leave up to 4 MiB of old and new data, beside the quarter of the pages. The `fixed-limits.html` test page shows the size, with one sphere of 25.5 MB, a limit of 25.2 MB (24 MiB) and a software GPU. The highest sample of `limits.geometry.used`, of about one a second:
+
+| Build | WebGPU | WebGL2 |
+| --- | --- | --- |
+| Old and new data in one upload | 56.9 MB | not sampled |
+| Gaps closed before the upload | 29.5 MB | 31.4 MB |
+
+The figure counts the buffers that the engine holds. The browser can keep a replaced buffer until the GPU has finished with it, which no figure shows.
+
 A native test build on a Linux computer that other work kept busy timed one frame's pass. It is no figure for a browser. The scene held 2,000 models of 512 triangles, each with two coarser levels:
 
 | Frame | Shared buffers (WebGPU) | Small pages (WebGL2) |

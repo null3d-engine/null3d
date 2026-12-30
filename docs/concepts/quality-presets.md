@@ -361,6 +361,8 @@ A finest level that the geometry limit dropped comes back once room returns. The
 
 Some content cannot shrink. It is a mesh without levels of detail, with morph targets, with a cluster tree or with vertices that the sketch rewrites, and a texture that the sketch made from an image or from data. It goes over the limit and still draws.
 
+A scene can also pass the geometry limit for a short time. A mesh drops no level before all its [levels of detail](lod.md) have arrived, and until then it takes the memory of its finest level and of those that arrived. When many models change at once, the drops spread over several frames. The browser can keep a buffer that the engine replaced until the GPU has finished with it, and no figure counts that.
+
 A development build warns once at the first cut of each limit, with what the scene asks for and what it draws with. It warns only while the scene asks for more than the limit. For textures and meshes, the warning waits until no more levels drop, for 600 frames at most. It also warns once of content that cannot shrink and stays over a limit, and names the largest meshes or textures.
 
 The option of `createEngine` with a setting's name lowers that limit from the start, and `quality.set` lowers it during play. A value above the preset's own counts as the preset's own, and a development build warns. The page's value stays, so a heavier preset gives the page as much of it as that preset allows. `quality.setPreset` drops the values that `quality.set` gave. `quality.settings` takes no write, so a sketch cannot raise a limit there.

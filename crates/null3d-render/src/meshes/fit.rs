@@ -25,6 +25,11 @@
 //! step writes the mesh's new data after the old, which waits in the pages. The pages pack over the
 //! data that waits in a frame of its own: once a quarter of their bytes waits, or once no step is
 //! left. So a change of a thousand meshes moves the pages a few times, and not once for each mesh.
+//! Two kinds of steps pack in their own frame, before its upload, so a large mesh never has its old
+//! data on the GPU beside the new: those that copied [`FRAME_BYTES`] and leave a quarter waiting,
+//! and those that give levels back and would pass the limit with what waits. A call that names a
+//! mesh's own data gives the mesh all its levels back. The next pass then packs first, so it drops
+//! them again before the upload.
 //!
 //! # What stays
 //!
@@ -99,6 +104,8 @@ pub(super) struct Fit {
     refused: Vec<u32>,
     /// True from a pass that found the meshes past the limit until one finds them below the band.
     dropping: bool,
+    /// True when a mesh got all its levels back since the last pass, for a call that names its data.
+    restored: bool,
     /// True when the meshes or the limit changed since the last pass, or a pass left work.
     pub(super) stale: bool,
 }
@@ -198,12 +205,15 @@ impl MeshStorage {
         };
         let bottom = limit - limit / 100 * BAND_PERCENT;
         let held = self.page_bytes();
-        // What waits to go counts while levels come back, so the pages never pass the limit for
-        // them. A drop looks at what stays.
+        // What waits to go counts while levels come back. A drop looks at what stays.
         let mut bytes = held + self.fit.beside;
         let kept = bytes - self.fit.gone_bytes;
         let dropping = kept > if self.fit.dropping { bottom } else { limit };
         self.fit.dropping = dropping;
+        // A frame that only packed here would upload the whole mesh, and drop its levels after.
+        if std::mem::take(&mut self.fit.restored) && dropping {
+            self.take_gone(&mut refit);
+        }
         let (mut steps, mut work) = (0, 0);
         if self.fit.gone_bytes < held / 4 || self.fit.gone.is_empty() {
             let mut places = Vec::new();
@@ -250,9 +260,15 @@ impl MeshStorage {
             }
             self.fit.parked.retain(|parked| parked.dropped > 0);
         }
-        // A frame without a step packs the pages, and the frame after it looks for more room.
+        // The next frame looks for more room, or packs what still waits.
         self.fit.stale = steps > 0 || !self.fit.gone.is_empty();
-        if steps == 0 {
+        // The GPU would hold the old data of these steps beside the new for a frame.
+        let held = self.page_bytes();
+        let packs = match dropping {
+            true => work >= FRAME_BYTES && self.fit.gone_bytes >= held / 4,
+            false => held + self.fit.beside > limit,
+        };
+        if steps == 0 || packs {
             self.take_gone(&mut refit);
         }
         refit
@@ -334,6 +350,7 @@ impl MeshStorage {
             let all = self.fit.parked[at].dropped as isize;
             self.install(at, -all, &mut 0, &mut changed);
             self.fit.parked.retain(|parked| parked.dropped > 0);
+            self.fit.restored = true;
             self.fit.stale = true;
         }
         changed
@@ -715,9 +732,10 @@ impl MeshStorage {
         let gone = std::mem::take(&mut self.fit.gone);
         self.fit.gone_bytes = 0;
         if !gone.is_empty() {
-            refit.moves = self.remove(&gone);
+            // A pass can pack twice, and these meshes have no morph deltas to move.
+            refit.moves.pages.append(&mut self.remove(&gone).pages);
             self.release(&gone);
-            refit.meshes = gone;
+            refit.meshes.extend(gone);
         }
     }
 }
