@@ -318,7 +318,9 @@ On Low, the analytic sky stands in for the physical sky. The layer that hides th
 
 The layered clouds shade the ground only after a call to [`setCloudShadows`](#shadows-of-the-clouds). They draw no light shafts. A tower casts no shade on a layer beside it.
 
-The march finds each pixel's last value by its direction and one height for all the clouds: near their bases from below, and the middle of the layer from above. Clouds far from that height, such as the top of a near tower, lag a little behind a camera that flies past them fast. No one height fits a camera among the clouds: one inside a layer or beside its towers, or one with a layer over it and another under it. While that camera or the clouds move, every pixel marches in every frame. The picture stays right there, and the clouds cost their full march. A camera that flies fast close over or under a layer marches up to a quarter of the pixels in each frame, since its clouds cross the screen fast.
+The march finds each pixel's last value by its direction and one height for all the clouds: near their bases from below, and the middle of the layer from above. Clouds far from that height, such as the top of a near tower, lag a little behind a camera that flies past them fast. No one height fits a camera among the clouds: one inside a layer or beside its towers, or one with a layer over it and another under it. While that camera or the clouds move, every pixel marches in every frame. The picture stays right there, and the clouds cost their full march. The towers count up to the layer's `top`, also where no cloud reaches it, so set `top` no higher than the sky needs, or keep the camera over it.
+
+A camera that flies fast close over or under a layer marches more pixels in each frame, since its clouds cross the screen fast. A fast flight close under a layer marches all of them, most of all under a thin layer. Keep farther below the layer, or fly slower there.
 
 The layered clouds' shaders, `'cloud_layers'`, load the first time a sky sets `clouds` on a preset that marches them. A page that never sets `clouds` downloads nothing more and draws as before.
 

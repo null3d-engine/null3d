@@ -251,7 +251,7 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   draw, the history's source holds the camera's place in kilometers. The wind and the camera's
   flight move the history as they move the dominant layer at the height that the camera sees of it,
   so the old frames line up with the clouds. A move that carries them too far across the screen, or
-  farther than 1 km, starts the history again ([D-555](D-555-clouds-in-turns.md)). While the clouds move, a pixel
+  farther than 1 km in a sixtieth of a second, starts the history again ([D-555](D-555-clouds-in-turns.md)). While the clouds move, a pixel
   keeps its newest march alone, because an older one is softer and stands where the clouds were. Where this frame's
   opacity differs from the history's by more than a quarter, the history gives way, so a lobe that
   is born or dies does not trail. The glow of a light behind the clouds stays out of the history,
@@ -259,7 +259,8 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   thick cloud except near a light. Clouds that drift toward a light therefore take the share of
   light that they let through from the frame's own march, not from the history. The boil counts
   toward a sky map's redraw, so a map does not freeze while only the detail moves. When too much
-  changes in one frame, the history starts again: the sun or the moon turns more than 3 degrees, a
+  changes in one frame, the history starts again: the sun or the moon turns more than 3 degrees
+  in a sixtieth of a second, or in one frame under clouds that stand still, a
   value of the clouds changes by more than a tenth of its full step, or the kind of a visible layer
   changes. Without that, drifting clouds keep three quarters of the old sky and lose it block by
   block. That one frame marches every pixel, as a turning frame does, so the picture is whole. A
