@@ -5178,7 +5178,7 @@ impl SceneSettings {
         let frame = self.fit_shadows(input);
         if frame.is_none() {
             self.shadow_schedule.reset();
-            self.still_shadows.reset();
+            self.still_shadows.release();
             self.moving_casters.forget();
         } else if !input.draws {
             // The cascades that this frame planned draw nothing, so every cascade draws in the next
@@ -5354,6 +5354,7 @@ impl SceneSettings {
                 quality: self.level_quality,
                 canvas,
                 scale: self.level_scale,
+                card_pixels: self.card_pixels(&self.views[ViewId::CAMERA.index()]),
                 lens: view_lens,
             };
             let still = self.still_shadows.plan(

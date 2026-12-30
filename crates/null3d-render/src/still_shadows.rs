@@ -420,6 +420,9 @@ pub(crate) struct Picks {
     pub(crate) canvas: (u32, u32),
     /// The render scale whose pixels they count ([`crate::taa::counted_scale`]).
     pub(crate) scale: RenderScale,
+    /// The size at which the camera's view starts to thin its leaf cards, which counts the canvas's
+    /// device pixels too.
+    pub(crate) card_pixels: f32,
     /// The camera's lens.
     pub(crate) lens: Lens,
 }
@@ -541,6 +544,12 @@ impl StillShadows {
         }
     }
 
+    /// Forgets every layer, and gives its memory back, for a frame whose sun casts no shadows.
+    pub(crate) fn release(&mut self) {
+        self.reset();
+        self.room = StillRoom::default();
+    }
+
     /// Forgets every layer.
     pub(crate) fn reset(&mut self) {
         self.layers.reset();
@@ -605,6 +614,7 @@ mod tests {
         },
         canvas: (800, 600),
         scale: RenderScale::FULL,
+        card_pixels: 0.0,
         lens: LENS,
     };
 

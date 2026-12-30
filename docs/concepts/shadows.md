@@ -219,6 +219,7 @@ A cascade draws its still casters again when what they cast may have changed:
 - A still caster in its box moves, appears or disappears, or an object is created or destroyed.
 - A row of a still batch takes another color, other values of its own or another draw range.
 - A material that cuts or moves its casters takes another value, or the map that shapes them takes new texels, from an image or from a render pass. Only the cascades whose boxes hold such a caster draw it again. Other textures, such as a video on a screen, change nothing.
+- The canvas changes its size, its render scale or its pixels to each CSS pixel, as after a browser zoom, because levels of detail and leaf cards follow them.
 - The camera travels, at intervals, and once more when it stops, because draw ranges and levels of detail follow its distance. The intervals are shorter where casters have a short draw range, so each one gets its shadow while it fades in.
 
 Each box is a thirty-second part wider than without the kept map. So a camera that flies leaves it less often, and the shadow texels grow by the same small share.

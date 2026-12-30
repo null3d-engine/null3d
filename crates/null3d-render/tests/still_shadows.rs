@@ -19,7 +19,7 @@ use null3d_gpu::drawlist::{NO_TARGET, Op, format, pass_flags, template, texture_
 use null3d_gpu::mock::MockBackend;
 use null3d_gpu::pass_role::{self, PassRole};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
-use null3d_render::frame::FrameBuilder;
+use null3d_render::frame::{FrameBuilder, LevelQuality};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::graph::RenderScale;
 use null3d_render::materials::{CustomShading, MapSlot, MaterialTable, Shading, feature, param};
@@ -417,6 +417,48 @@ fn a_new_render_scale_draws_the_still_casters_again_but_not_under_the_upscale() 
         let steps = watch.step(&mut world, &mut mock, false);
         assert_eq!(redrawn(&steps), drawn, "{upscale:?}");
     }
+}
+
+/// The browser's zoom changes the device pixels per CSS pixel alone, and the leaf cards count them.
+#[test]
+fn a_new_pixel_ratio_draws_the_still_casters_again() {
+    let mut world = shadowed(World::new(), true);
+    let settings = world.renderer.settings_mut();
+    settings.set_level_quality(LevelQuality {
+        card_pixels: 12.0,
+        card_ratio: 2.0,
+        ..LevelQuality::default()
+    });
+    let (mut mock, mut watch) = (MockBackend::default(), Watch::default());
+    watch.step(&mut world, &mut mock, true);
+    settle(&mut world, &mut mock, &mut watch);
+    let mut zoom = |ratio: f32| {
+        world.renderer.settings_mut().set_pixel_ratio(ratio);
+        redrawn(&watch.step(&mut world, &mut mock, false))
+    };
+    assert_eq!(zoom(2.0), [0, 1, 2]);
+    // The quality counts no more than two device pixels, so a closer zoom picks the same cards.
+    assert_eq!(zoom(3.0), []);
+}
+
+#[test]
+fn a_sun_without_shadows_keeps_no_shadow_memory() {
+    let (mut world, mut mock, mut watch) = settled();
+    let memory = |world: &World| world.renderer.settings().shadow_memory().0;
+    let kept = memory(&world);
+    assert!(kept > 0);
+    let sun = |world: &mut World, cascades: Option<u32>| match cascades {
+        Some(cascades) => world.cast_sun_shadows(cascades),
+        None => world.renderer.settings_mut().set_sun_shadow(None),
+    };
+    sun(&mut world, None);
+    watch.step(&mut world, &mut mock, false);
+    assert_eq!(memory(&world), 0);
+    // The sun casts again: the cascades keep their layers as before.
+    sun(&mut world, Some(3));
+    watch.step(&mut world, &mut mock, false);
+    settle(&mut world, &mut mock, &mut watch);
+    assert_eq!(memory(&world), kept);
 }
 
 #[test]
