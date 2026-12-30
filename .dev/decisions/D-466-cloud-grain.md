@@ -182,9 +182,10 @@ of 256 steps draws them darker still, so the fixed maps stand nearer the true li
   one of two histories. It finds the last frame's pixel by direction, since the clouds stand at the
   sky's distance. A still view averages its frames evenly and stops marching after 64. A camera
   that turns or flies marches in turns ([D-555](D-555-clouds-in-turns.md)).
-- **A new history.** New clouds after clouds that kept their settings for more than four frames,
-  still or drifting, start the history again. Clouds whose settings change in most frames march
-  every pixel, and after the first change keep three quarters of the history. Drifting clouds never settle. A frame that draws nothing, as a frame that
+- **A new history.** Layered clouds start the history again at every change of their settings. The
+  flat keys do so after clouds that kept their settings for more than four frames, still or
+  drifting. Where their settings change in most frames, they march every pixel, and after the first
+  change keep three quarters of the history. Drifting clouds never settle. A frame that draws nothing, as a frame that
   only loads, leaves the history as it was.
 - **The camera's height.** The physical sky's tables light the clouds as the camera's height sees
   them. The step reads the height that the last frame drew the tables for, since it runs before the

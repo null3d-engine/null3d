@@ -185,12 +185,12 @@ test.each([2, 4, 8, 16])('a round of %d turns marches every block once, evenly a
 });
 
 test('a march that stands alone passes through the middle of its pixel in every frame', () => {
-	const place = (share: number, sequence: number) => {
+	const place = (share: number, sequence: number, turns = 1) => {
 		const run = runWgsl(
 			WGSL,
 			{},
 			{
-				cloud_values: () => ({ blend: [share, 0, 0, 0], sequence: [sequence, 1, 0, sequence] }),
+				cloud_values: () => ({ blend: [share, 0, 0, 0], sequence: [sequence, turns, 0, sequence] }),
 				CloudRay: (direction: Value) => direction,
 				cloud_pixel_direction: (at: Value) => at,
 				cloud_footprint: () => 1,
@@ -200,7 +200,62 @@ test('a march that stands alone passes through the middle of its pixel in every 
 		return run('cloud_ray', [7.5, 3.5], [0, 0, 0, 0]) as number[];
 	};
 	const frames = [1, 2, 3, 4, 5, 6, 7, 8];
-	expect(frames.map((n) => place(1, n))).toEqual(frames.map(() => [7.5, 3.5]));
+	for (const turns of [1, 4, 16])
+		expect(frames.map((n) => place(1, n, turns))).toEqual(frames.map(() => [7.5, 3.5]));
 	// Marches that an average holds spread over the pixel.
 	expect(frames.map((n) => place(0.5, n))).toEqual(frames.map((n) => [7 + n / 16, 3.5]));
+});
+
+test("a cloud's edge shows a step of the coverage about as much as the renderer counts", () => {
+	const rules = readFileSync(join(REPO_ROOT, 'crates/null3d-render/src/cloud_history.rs'), 'utf8');
+	const counted = Number(/COVER_SHOWS: f32 = ([\d.]+)/.exec(rules)?.[1]);
+	const air = readFileSync(
+		join(REPO_ROOT, 'crates/null3d-shaders/wgsl/lib/atmosphere.wgsl'),
+		'utf8',
+	);
+	const edge = [
+		'const CLOUD_EDGE_HALF.*;$',
+		'const EDGE_PER_VARIANCE.*;$',
+		'fn cloud_body[^}]*}',
+	].map((part) => new RegExp(`^${part}`, 'm').exec(air)?.[0] ?? '');
+	const opacity = (height: number, noise: number, cover: number) => {
+		const run = runWgsl(
+			`${edge.join('\n')}\n${WGSL}`,
+			{},
+			{
+				ceil: (v: Value) => Math.ceil(v as number),
+				exp: (v: Value) => Math.exp(v as number),
+				smoothstep: (a: Value, b: Value, v: Value) => {
+					const [low, high] = [a as number, b as number];
+					const t = Math.min(1, Math.max(0, ((v as number) - low) / (high - low)));
+					return t * t * (3 - 2 * t);
+				},
+				cloud_noise_at: () => [noise, noise, 0.5, 0.5],
+				cloud_lost_variance: () => 0,
+				mix: (a: Value, b: Value, t: Value) =>
+					(a as number) + ((b as number) - (a as number)) * (t as number),
+				cloud_horizon_fade: () => 1,
+				cloud_phase: () => 1,
+			},
+		);
+		const light = {
+			sun_direction: [0, 1, 0],
+			moon_direction: [0, -1, 0],
+			sun_light: [1, 1, 1],
+			moon_light: [0, 0, 0],
+			ambient: [1, 1, 1],
+			// The march never stops early: the runner knows no `break`.
+			opaque: 0,
+		};
+		const field = { settings: [2e-4, 2e-5, cover, 0.4], place: [0.5, 0] };
+		const d = [Math.sqrt(1 - height * height), height, 0];
+		return (run('cloud_march', d, light, field, 48, 0.5, 0) as number[])[3] as number;
+	};
+	// Rays from 20 degrees up to the zenith, through every part of the edge.
+	let most = 0;
+	for (const height of [0.34, 0.5, 0.7, 1])
+		for (let noise = 0.55; noise < 1; noise += 0.02)
+			most = Math.max(most, (opacity(height, noise, 0.405) - opacity(height, noise, 0.4)) / 0.005);
+	expect(most).toBeGreaterThan(counted * 0.6);
+	expect(most).toBeLessThan(counted * 1.1);
 });
