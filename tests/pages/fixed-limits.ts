@@ -68,12 +68,16 @@ run('fixed-limits', async () => {
 		await engine.destroy();
 		return { atStart };
 	}
-	const start = await limitsOnce(({ geometry }) => geometry.cut);
+	const start = await limitsOnce(
+		({ geometry }) => geometry.cut && geometry.used <= START.geometryMemoryMiB * MIB,
+	);
 	progress(`limits at the start: ${JSON.stringify(start)}`);
 	engine.postToSketch('set', LATER);
 	const later = await limitsOnce(
 		({ pixels, geometry }) =>
-			pixels.used <= LATER.maxPixels && geometry.limit === LATER.geometryMemoryMiB * MIB,
+			pixels.used <= LATER.maxPixels &&
+			geometry.limit === LATER.geometryMemoryMiB * MIB &&
+			geometry.used <= geometry.limit,
 	);
 	const after = canvasPixels();
 	progress(`limits after quality.set: ${JSON.stringify(later)}`);
