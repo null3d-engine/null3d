@@ -373,6 +373,8 @@ Start Chrome with `--enable-webgpu-developer-features --disable-dawn-features=ti
 
 A pass whose role has a place among the passes of that role, such as a shadow cascade, prints it. A role without a place, such as `final`, prints only its name. A pass whose role is the same in each frame keeps its name where the number of passes before it changes.
 
+A pass that skips frames, such as a shadow map that is kept, has figures of the frames where it ran alone. To see what it adds to a frame, multiply its mean by `ms.count / stats.gpuMs.count`, the share of the timed frames where it ran. The timer times the first seven passes of a frame one by one, and gives the rest together as `later passes`.
+
 These figures time the GPU's work only. Work that the browser does outside the passes shows in `gpuLatencyMs` and in the frame rates.
 
 ## Related pages

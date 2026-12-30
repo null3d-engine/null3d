@@ -53,6 +53,16 @@ let sampleEvery = SAMPLED_EVERY;
  */
 let turns = false;
 
+/**
+ * What each timed frame adds to the turn, whose whole is one frame's passes. The golden ratio's
+ * fraction never falls in step with a scene that repeats every few frames, such as shadow maps that
+ * draw in turns, so the timer meets every pass in every one of those frames.
+ */
+const TURN_STEP = (Math.sqrt(5) - 1) / 2;
+
+/** The timed frames after which a frame with more passes, such as a loading one, counts no more. */
+const MOST_FRAMES = 64;
+
 /** Sets whether the passes that the timer times alone move along the frame. */
 export function setPassTurns(on: boolean): void {
 	turns = on;
@@ -155,6 +165,12 @@ export class GpuTimer {
 	private renderMask = 0;
 	/** The place in the frame of the first pass that this frame times alone. */
 	private firstTimed = 0;
+	/** How far along the frame the timed passes stand, from 0 to 1. */
+	private turn = 0;
+	/** The most passes of a frame in this stretch of MOST_FRAMES timed frames, and in the last one. */
+	private mostNow = 0;
+	private mostBefore = 0;
+	private mostAge = 0;
 	/** Per slot, that place. */
 	private readonly firsts = new Uint32Array(SLOTS);
 	private next = 0;
@@ -273,15 +289,33 @@ export class GpuTimer {
 		return pass === GPU_TIMED_PASSES ? later?.[0] : later?.[1];
 	}
 
+	/**
+	 * The most passes of a timed frame lately. The turns share out this many, so each pass gets the
+	 * same part of them where the number of passes changes from frame to frame.
+	 */
+	private mostPasses(): number {
+		this.mostNow = Math.max(this.mostNow, this.passes);
+		const most = Math.max(this.mostNow, this.mostBefore);
+		if (++this.mostAge >= MOST_FRAMES) {
+			this.mostBefore = this.mostNow;
+			this.mostNow = 0;
+			this.mostAge = 0;
+		}
+		return most;
+	}
+
 	/** Ends the frame's timing. Call it before finishing the frame's encoder. */
 	endFrame(): void {
 		const slot = this.slot;
 		if (slot < 0) return;
 		const first = this.firstTimed;
-		// Two timed frames share one pass: the later of them leaves its first pass out, and counts
-		// the others from that pass's end.
-		if (turns)
-			this.firstTimed = first + GPU_TIMED_PASSES < this.passes ? first + GPU_TIMED_PASSES - 1 : 0;
+		if (turns) {
+			// Two neighboring places share one pass: the later of them leaves its first pass out, and
+			// counts the others from that pass's end.
+			const step = GPU_TIMED_PASSES - 1;
+			this.turn = (this.turn + TURN_STEP) % 1;
+			this.firstTimed = step * Math.floor(this.turn * Math.ceil((this.mostPasses() - 1) / step));
+		}
 		if (this.passes <= first) {
 			this.slot = -1;
 			return;

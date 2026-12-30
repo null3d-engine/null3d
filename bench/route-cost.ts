@@ -295,15 +295,52 @@ const measureFlight = (page: Page, seconds: number) =>
 		[CHANNEL, { id: ++orders, runs: null } satisfies Order, seconds] as const,
 	);
 
+/** What one pass costs: over all frames, and in the frames where it ran. */
+export interface PassCost {
+	name: string;
+	/** Its time spread over all frames, so the passes' figures add up to a frame. */
+	perFrame: number;
+	/** The middle time of the frames where it ran. */
+	whenRun: number;
+	/** Its runs in a frame: 0.5 for a pass of every second frame, 2 for a name that runs twice. */
+	share: number;
+}
+
+/**
+ * The cost of each pass of `figures`, the costliest first, without the gaps between passes. A pass
+ * that skips frames, such as a shadow map that is kept, has readings of the frames where it ran
+ * alone. The timer moves along the frame in turns and gives each pass the same part of them, so a
+ * pass that runs in every frame has a reading in few of them too. The opaque pass runs in every
+ * frame, so each share counts against its readings.
+ */
+export function passCosts(figures: Pick<FrameMetrics, 'gpuPassMs'>): PassCost[] {
+	const passes = (figures.gpuPassMs ?? []).filter(({ name }) => name !== 'between passes');
+	const every = passes.find(({ name }) => name === 'opaque')?.ms.count ?? 0;
+	return passes
+		.map(({ name, ms }) => {
+			const share = every > 0 ? ms.count / every : 1;
+			return { name, perFrame: ms.mean * share, whenRun: ms.median, share };
+		})
+		.sort((a, b) => b.perFrame - a.perFrame);
+}
+
 /** Prints what each pass adds to a frame, the `rows` costliest first. */
 function printPasses(figures: FrameMetrics, rows: number): void {
-	const passes = (figures.gpuPassMs ?? []).filter(({ name }) => name !== 'between passes');
-	const sum = passes.reduce((all, { name, ms }) => all + (name === 'copies' ? 0 : ms.median), 0);
+	const costs = passCosts(figures);
+	const sum = costs.reduce(
+		(all, { name, perFrame }) => all + (name === 'copies' ? 0 : perFrame),
+		0,
+	);
 	console.log(
 		`  what each pass adds to a frame, ${sum.toFixed(1)} ms in all but the copies, which hold the wait for the frame before:`,
 	);
-	for (const { name, ms } of [...passes].sort((a, b) => b.ms.median - a.ms.median).slice(0, rows))
-		console.log(`  ${name.padEnd(28)} ${ms.median.toFixed(2).padStart(7)} ms`);
+	for (const { name, perFrame, whenRun, share } of costs.slice(0, rows)) {
+		const some =
+			share < 0.995
+				? `, ${whenRun.toFixed(2)} in the ${Math.round(share * 100)}% of frames where it ran`
+				: '';
+		console.log(`  ${name.padEnd(28)} ${perFrame.toFixed(2).padStart(7)} ms${some}`);
+	}
 }
 
 /** The frame times of a flight over `seconds` of the route from `at`, in words. */

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import {
 	createMetricsBuffer,
+	GPU_TIMED_PASSES,
 	MetricsReader,
 	type RingRecords,
 	Role,
@@ -302,6 +303,51 @@ describe('the WebGPU GPU timer', () => {
 			expect([...added.keys()].sort((a, b) => a - b)).toEqual(upTo(20));
 			for (const [pass, ms] of added)
 				expect(ms, `pass ${pass}`).toBeCloseTo(pass === 0 ? 1 : pass + 0.5, 4);
+		} finally {
+			setPassTurns(false);
+		}
+	});
+
+	it('gives each pass its part of the turns where the scene repeats every few frames', async () => {
+		// One of the four frames has fewer passes. Twenty passes take four turns, as many as the
+		// frames after which the scene repeats.
+		const counts = [20, 12, 20, 20];
+		/** The timestamps of one frame, and those that the timer times alone. */
+		const alone = 2 + 2 * GPU_TIMED_PASSES;
+		const each = alone + 2;
+		const frames = 256;
+		setPassTurns(true);
+		try {
+			const buffer = createMetricsBuffer(false, 0);
+			const gpu = fakeDevice(1, 1);
+			const timer = GpuTimer.create(gpu.device, buffer, undefined, () => gpu.clock.frame * 1000);
+			sampleGpuTimes(buffer, true, true);
+			const times = counts.map((count) => new Array<number>(count).fill(0));
+			for (let frame = 0; frame < frames; frame++) {
+				const seen = times[frame % counts.length] as number[];
+				gpu.clock.frame = frame;
+				await gpu.settle();
+				timer?.beginFrame(frame);
+				timer?.markStart(gpu.device.createCommandEncoder());
+				const mark = gpu.mark();
+				const writes = seen.map((_, k) => {
+					const given = timer?.passWrites(true, (k << 16) | 3);
+					const begin = given?.beginningOfPassWriteIndex;
+					if (begin !== undefined && begin % each < alone) seen[k] = (seen[k] ?? 0) + 1;
+					return given && { ...given };
+				});
+				timer?.endFrame();
+				gpu.run(mark, writes, { passes: seen.map(() => 1) });
+				timer?.afterSubmit();
+			}
+			timer?.destroy();
+			// Each of the four turns gets a quarter of a frame's 64 readings. Two turns share a pass.
+			for (const seen of times)
+				for (const [k, count] of seen.entries())
+					if (k === 0 || k % 6 !== 0) {
+						expect(count, `pass ${k} of ${seen.length}`).toBeGreaterThanOrEqual(12);
+						expect(count, `pass ${k} of ${seen.length}`).toBeLessThanOrEqual(20);
+					}
 		} finally {
 			setPassTurns(false);
 		}

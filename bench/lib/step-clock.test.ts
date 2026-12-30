@@ -9,7 +9,7 @@ import { createCinematic } from '../../examples/lib/cinematic';
 import { SHOTS } from '../../examples/showcase/creek/route';
 import { FrameClock } from '../../packages/engine/src/sketch/clock';
 import { StandInCamera } from '../../tests/pages/lib/stand-in-cameras';
-import { flightLine, momentsApart, pictureDifference, runLabel } from '../route-cost';
+import { flightLine, momentsApart, passCosts, pictureDifference, runLabel } from '../route-cost';
 import {
 	type Arrival,
 	burstRuns,
@@ -387,5 +387,31 @@ describe('a pair of pictures', () => {
 		expect(momentsApart(from, { ...at, camera: [100, 50, -20, 0, 1e-4, 0, 1] })).toContain(
 			'degrees',
 		);
+	});
+});
+
+describe('the cost of a pass', () => {
+	const ms = (count: number, value: number) => ({
+		count,
+		median: value,
+		p95: value,
+		p99: value,
+		min: value,
+		max: value,
+		mean: value,
+	});
+
+	it('counts a pass that skips frames against the opaque pass, which the timer times in turns', () => {
+		const costs = passCosts({
+			gpuPassMs: [
+				{ name: 'still cascade 1', ms: ms(5, 8) },
+				{ name: 'opaque', ms: ms(100, 10) },
+				{ name: 'between passes', ms: ms(100, 1) },
+			],
+		});
+		expect(costs).toEqual([
+			{ name: 'opaque', perFrame: 10, whenRun: 10, share: 1 },
+			{ name: 'still cascade 1', perFrame: 0.4, whenRun: 8, share: 0.05 },
+		]);
 	});
 });

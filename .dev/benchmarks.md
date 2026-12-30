@@ -743,7 +743,7 @@ A change that costs one of the two scenes time runs this check on a Mac before i
 
 ### What a view costs, and what a change does to the picture
 
-`bench/route-cost.ts` holds the camera at one second of a route and lists what each GPU pass adds to a frame. It reads the view as it stands, then with one setting changed at a time. Its head lists the options.
+`bench/route-cost.ts` holds the camera at one second of a route and lists what each GPU pass adds to a frame. It reads the view as it stands, then with one setting changed at a time. Its head lists the options. A pass that skips frames, such as a kept shadow map, counts with the share of the frames where it ran, and its line also gives its time in those frames. The timer reads the passes in turns, so a share needs many frames: use `--seconds 15` or more to compare two builds, and 45 or more for a pass that runs once in 64 frames.
 
 - `--pictures` saves the view as set and with each change. The scene runs on a clock that the tool steps. The wind, the water, the clouds and the exposure therefore stand at the same moment in every build, however fast the computer is.
 - `--flight` also saves pictures of the flight to the view, with a fixed step for each frame. A step of 10 shows what a slow machine draws, on a fast one.
