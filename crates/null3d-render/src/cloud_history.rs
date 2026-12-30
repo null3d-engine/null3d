@@ -725,6 +725,10 @@ impl CloudHistory {
             canvas,
             textures_made,
         } = steps;
+        // A step whose pipeline still builds binds nothing, and must not keep the old textures.
+        if textures_made {
+            self.bound = None;
+        }
         let (Some(frame), Some(histories)) = (frame, histories) else {
             return Ok(());
         };
@@ -761,7 +765,7 @@ impl CloudHistory {
             list.push(Op::WriteBuffer, &[ids.buffer, 0, at, bytes])?;
             self.written = Some(block);
         }
-        if textures_made || self.bound != Some(histories) {
+        if self.bound != Some(histories) {
             for (place, history) in histories.into_iter().enumerate() {
                 list.push(
                     Op::CreateBindGroup,

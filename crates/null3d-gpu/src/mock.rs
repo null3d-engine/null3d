@@ -70,6 +70,13 @@ pub enum MockError {
         group: u32,
         buffer: u32,
     },
+    /// A bind group used after a texture it binds was made again or destroyed. WebGPU rejects the
+    /// submit, and WebGL2 finds no texture under the id and throws.
+    StaleTexture {
+        op: Op,
+        group: u32,
+        texture: u32,
+    },
 }
 
 /// A texture, as its creation described it.
@@ -155,12 +162,13 @@ struct RenderPipeline {
 }
 
 /// A bind group: the layout it was made with, the buffers and textures it binds, and the
-/// generation that each buffer had when the group was made.
+/// generation that each buffer and texture had when the group was made.
 #[derive(Clone, Debug)]
 struct BindGroup {
     layout: u32,
     resources: Vec<Resource>,
     buffers: Vec<(u32, u32)>,
+    textures: Vec<(u32, u32)>,
 }
 
 /// A render target of a pass: the texture it draws into, and what the pass checks it against.
@@ -482,8 +490,8 @@ impl MockBackend {
         Ok(())
     }
 
-    /// The resources of a bind group that a command uses. Fails when a buffer it binds was made
-    /// again or destroyed after the group.
+    /// The resources of a bind group that a command uses. Fails when a buffer or a texture it binds
+    /// was made again or destroyed after the group.
     fn group_resources(&self, op: Op, id: u32) -> Result<Vec<Resource>, MockError> {
         let group = self
             .bind_groups
@@ -500,6 +508,15 @@ impl MockBackend {
                 op,
                 group: id,
                 buffer,
+            });
+        }
+        if let Some(&(texture, _)) = group.textures.iter().find(|&&(texture, generation)| {
+            self.generations.get(&texture).copied().unwrap_or_default() != generation
+        }) {
+            return Err(MockError::StaleTexture {
+                op,
+                group: id,
+                texture,
             });
         }
         Ok(group.resources.clone())
@@ -775,6 +792,7 @@ impl MockBackend {
                         || matches!(
                             texture.format,
                             format::CANVAS
+                                | format::R8_UNORM
                                 | format::RGBA8_UNORM
                                 | format::RGBA8_UNORM_SRGB
                                 | format::DEPTH24_PLUS
@@ -1172,6 +1190,7 @@ impl MockBackend {
     fn create_bind_group(&mut self, op: Op, o: &[u32]) -> Result<(), MockError> {
         let mut resources = Vec::new();
         let mut buffers = Vec::new();
+        let mut textures = Vec::new();
         // Only the group's own entries: the operands may hold a spare word or more after them.
         let count = o[2] as usize;
         for entry in o[3..3 + 5 * count].chunks(5) {
@@ -1215,6 +1234,8 @@ impl MockBackend {
                         "a bound texture needs TEXTURE_BINDING usage",
                     )?;
                     resources.push(Resource::Texture(base));
+                    let generation = self.generations.get(&base).copied();
+                    textures.push((base, generation.unwrap_or_default()));
                 }
                 resource_kind::SAMPLER => {
                     Self::require(self.samplers.contains(&id), op, "sampler", id)?;
@@ -1228,6 +1249,7 @@ impl MockBackend {
                 layout: o[1],
                 resources,
                 buffers,
+                textures,
             },
         );
         Ok(())
@@ -3084,6 +3106,36 @@ mod tests {
         build(&mut list);
         list.push(Op::Submit, &[]).unwrap();
         MockBackend::default().replay(list.words())
+    }
+
+    #[test]
+    fn a_bind_group_of_a_texture_made_again_is_rejected_until_it_is_made_again_too() {
+        let remake_pattern = |l: &mut DrawList| {
+            let usage = texture_usage::TEXTURE_BINDING | texture_usage::COPY_DST;
+            let size = [8, 8, 2, 1];
+            texture(l, PATTERN, size, format::RGBA8_UNORM, usage, view::D2_ARRAY);
+        };
+        let stale = MockError::StaleTexture {
+            op: Op::SetBindGroup,
+            group: 3,
+            texture: PATTERN,
+        };
+        assert_eq!(
+            run_textures(&|l| {
+                remake_pattern(l);
+                texture_frame(l);
+            }),
+            Err(stale)
+        );
+        assert_eq!(
+            run_textures(&|l| {
+                remake_pattern(l);
+                texture_setup(l);
+                texture_frame(l);
+            }),
+            Ok(()),
+            "the setup makes the group again"
+        );
     }
 
     /// Draws the setup's bucket in a scene pass of its own.

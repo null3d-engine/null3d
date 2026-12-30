@@ -8,15 +8,18 @@ mod common;
 use common::{World, count};
 use null3d_core::scene::{Command, flags};
 use null3d_gpu::drawlist::{
-    Op, buffer_usage as usage_flags, layout as bind_layout, resource_kind, template,
+    Op, buffer_usage as usage_flags, format, layout as bind_layout, resource_kind, template,
 };
 use null3d_gpu::mock::MockBackend;
 use null3d_render::effects::{EFFECT_FLOATS, EffectMaps};
 use null3d_render::feature_instances::{INSTANCE_BYTES, INSTANCE_FLOATS};
-use null3d_render::frame::FrameBuilder;
+use null3d_render::frame::{CanvasOutput, FrameBuilder};
 use null3d_render::gpu_driven::{
-    RendererConfig, feature_buffer_ids, feature_relative_buffer, view_indirect_buffer,
+    GpuDrivenRenderer, RendererConfig, feature_buffer_ids, feature_relative_buffer,
+    view_indirect_buffer,
 };
+use null3d_render::materials::{Shading, feature};
+use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::view::{Compute, ComputeBuffers, View, ViewId, ViewTarget};
 
 /// A world whose first object draws a feature-instance draw of `capacity` instances, with `count`
@@ -661,4 +664,28 @@ fn the_conversion_binds_the_world_rows_its_rows_and_the_count() {
         (3, relative),
         "binding 3 writes the camera-relative rows"
     );
+}
+
+#[test]
+fn a_draw_that_keeps_its_display_color_draws_its_count() {
+    // The tone pass draws such an object in a view of its own, which the GPU's count never
+    // reaches, so the view's indirect draw starts each frame with the page's count.
+    let canvas = CanvasOutput {
+        scene_color: SceneColor::from_format(format::RGBA16_FLOAT),
+        antialias: Antialias::None,
+        ..CanvasOutput::default()
+    };
+    let mut world = World::build(GpuDrivenRenderer::new(RendererConfig {
+        canvas,
+        ..RendererConfig::default()
+    }));
+    let materials = world.renderer.settings_mut().materials_mut();
+    let slot = materials.create(Shading::Lit, feature::NO_TONE_MAP, [1.0; 4]);
+    let handle = world.objects[0];
+    world
+        .scene
+        .apply_commands(&[Command::set_material(handle, slot.unwrap() + 1)], 1)
+        .unwrap();
+    let (world, ..) = feature_draw_on(world, 128, 7, flags::CUSTOM_BOUNDS);
+    assert_eq!(world.renderer.tone_draw_counts(), [7]);
 }

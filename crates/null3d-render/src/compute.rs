@@ -696,12 +696,12 @@ impl ComputePasses {
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
     /// replaced the GPU. The states start empty again, so the first one is next.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
         self.created = false;
         self.pipelines = [None; MAX_VIEWS];
         self.created_in = [Created::default(); MAX_VIEWS];
         self.first_drawn = None;
         self.uploaded = [None; MAX_VIEWS];
-        self.bound = [[None; 2]; MAX_VIEWS];
         self.viewed = [0; MAX_VIEWS];
         self.sized = [(0, 0); MAX_VIEWS];
         self.layers = [0; MAX_VIEWS];
@@ -712,6 +712,12 @@ impl ComputePasses {
         self.newest = [0; MAX_VIEWS];
         self.draw_state = [0; MAX_VIEWS];
         self.seen = [None; MAX_VIEWS];
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
+        self.bound = [[None; 2]; MAX_VIEWS];
     }
 }
 
