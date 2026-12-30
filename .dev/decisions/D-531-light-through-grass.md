@@ -186,7 +186,7 @@ Rejected:
 
 ## Consequences
 
-- The glow moves the Mac pictures of `demo-vegetation-wind` and `demo-contact-shadows` on all three
+- The glow moves the macOS pictures of `demo-vegetation-wind` and `demo-contact-shadows` on all three
   paths, of `vegetation-grass-shadow` on all three paths, and of `cloud-shadows-grass` on WebGPU and
   WebGL2. The `preset-mode-demo-` pictures move with their demos. `vegetation-grass` and its two
   contact pictures hold. The docs pictures that show these scenes move with them.
