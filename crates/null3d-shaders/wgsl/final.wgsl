@@ -584,12 +584,12 @@ const SPAN_MAX: f32 = 8.0;
 const LUMINANCE = vec3f(0.2126, 0.7152, 0.0722);
 
 /// HDR color squeezed below 1: exposed luminance l becomes l / (1 + l). Display color stays as it
-/// is.
+/// is, and so does color of a luminance below 0, as a light map with negative texels gives.
 fn squeeze(texel: vec4f) -> vec4f {
     if display_color() {
         return texel;
     }
-    return vec4f(texel.rgb / (1.0 + dot(texel.rgb, LUMINANCE)), texel.a);
+    return vec4f(texel.rgb / (1.0 + max(dot(texel.rgb, LUMINANCE), 0.0)), texel.a);
 }
 
 /// Undoes `squeeze`.
@@ -597,7 +597,7 @@ fn unsqueeze(c: vec4f) -> vec4f {
     if display_color() {
         return c;
     }
-    let squeezed = min(dot(c.rgb, LUMINANCE), 0.999);
+    let squeezed = clamp(dot(c.rgb, LUMINANCE), 0.0, 0.999);
     return vec4f(c.rgb / (1.0 - squeezed), c.a);
 }
 
@@ -622,10 +622,10 @@ fn tap(point: vec2f, first: vec2i, last: vec2i) -> vec4f {
 }
 
 /// The brightness that FXAA compares, from 0 to 1 as the eye sees it. Squeezed HDR color takes a
-/// square root, near the sRGB curve.
+/// square root, near the sRGB curve. A luminance below 0 counts as black, since its root is no number.
 fn luma(c: vec4f) -> f32 {
     let y = dot(c.rgb, LUMINANCE);
-    return select(sqrt(y), y, display_color());
+    return select(sqrt(max(y, 0.0)), y, display_color());
 }
 
 /// The hue that FXAA compares beside the brightness: how far red and blue lie from green.
