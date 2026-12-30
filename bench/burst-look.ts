@@ -10,9 +10,9 @@
 //   smear     change that the reference has and the picture lacks: something moved and left itself
 // It prints a line for the frames in flight and one for the held view, and with --parts the same for
 // the picture's upper, middle and lower third, since leaves, water and near grass lie apart in them.
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { readPng } from '../packages/cli/src/png.js';
+import { decodePngRgba } from '../packages/cli/src/png.js';
 
 /** A picture's brightness from 0 to 255, row by row. */
 export interface Gray {
@@ -102,16 +102,24 @@ export function rowOf(files: readonly string[], row: string): string[] {
 	return numbered.sort((a, b) => a.n - b.n).map(({ file }) => file);
 }
 
+/**
+ * The brightness of the picture in `file`, blended so that it is `width` pixels wide. Takes a picture
+ * without an alpha channel too, as a browser's screenshot often is.
+ */
+export function pictureOf(file: string, width?: number): Gray {
+	const png = decodePngRgba(readFileSync(file), file);
+	return grayOf(png.width, png.height, png.data, width ? Math.round(png.width / width) : 1);
+}
+
 if (import.meta.main) {
 	const folders = process.argv.slice(2).filter((word) => !word.startsWith('--'));
 	const parts = process.argv.includes('--parts');
 	const [fine, ...others] = folders;
 	if (!fine || others.length === 0) throw new Error('burst-look.ts takes a reference and a folder');
 	const read = (folder: string, row: string, width?: number): Gray[] =>
-		rowOf(readdirSync(resolve(folder)), row).map((file) => {
-			const png = readPng(join(resolve(folder), file));
-			return grayOf(png.width, png.height, png.data, width ? Math.round(png.width / width) : 1);
-		});
+		rowOf(readdirSync(resolve(folder)), row).map((file) =>
+			pictureOf(join(resolve(folder), file), width),
+		);
 	for (const row of ['flown', 'held']) {
 		let reference: Gray[] | undefined;
 		for (const folder of others) {

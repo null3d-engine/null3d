@@ -1,7 +1,11 @@
 // The figures that judge frames in a row: each names one fault, so each test plants one fault and
 // checks that its figure alone moves.
 import { describe, expect, test } from 'bun:test';
-import { type Gray, grayOf, lookOf, rowOf } from '../burst-look';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { deflateSync } from 'node:zlib';
+import { type Gray, grayOf, lookOf, pictureOf, rowOf } from '../burst-look';
 
 const [WIDTH, HEIGHT] = [24, 16];
 /** Stripes 4 pixels wide that moved `shift` pixels to the right, from 100 to 100 + `contrast`. */
@@ -51,6 +55,37 @@ describe('the look of frames in a row', () => {
 		expect([width, height]).toEqual([1, 1]);
 		// Half of the light of white is brighter than the middle of the scale.
 		expect(at[0]).toBeCloseTo(255 * 0.5 ** (1 / 2.2), 2);
+	});
+
+	test('reads a picture without an alpha channel, as a browser saves it', () => {
+		const chunk = (type: string, data: Uint8Array) => {
+			const body = Buffer.concat([Buffer.from(type), data]);
+			const [size, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+			size.writeUInt32BE(data.length);
+			sum.writeUInt32BE(Bun.hash.crc32(body));
+			return Buffer.concat([size, body, sum]);
+		};
+		// Two pixels of RGB, black and white: 8 bits a channel, color type 2.
+		const header = Buffer.from([0, 0, 0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
+		const folder = mkdtempSync(join(tmpdir(), 'burst-look-'));
+		try {
+			const file = join(folder, 'a-flown-1.png');
+			writeFileSync(
+				file,
+				Buffer.concat([
+					Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+					chunk('IHDR', header),
+					chunk('IDAT', deflateSync(Buffer.from([0, 0, 0, 0, 255, 255, 255]))),
+					chunk('IEND', new Uint8Array()),
+				]),
+			);
+			const { width, height, at } = pictureOf(file);
+			expect([width, height]).toEqual([2, 1]);
+			expect(at[0]).toBe(0);
+			expect(at[1]).toBeCloseTo(255, 2);
+		} finally {
+			rmSync(folder, { recursive: true });
+		}
 	});
 
 	test('a row reads its files by their number', () => {
