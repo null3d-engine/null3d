@@ -1752,6 +1752,11 @@ export interface MeshArrays {
 export class Geometry {
 	/** @internal The scene, which says which objects use a mesh that a destroy names. */
 	users: ResourceUsers | undefined;
+	/**
+	 * @internal The bytes of the finer stages of models that a view asked for, and that the geometry
+	 * memory limit has no room for now. No mesh holds them, so only this sum tells of them.
+	 */
+	waitingBytes = 0;
 	/** The meshes that this geometry made and that a destroy has not freed. */
 	private readonly made = new Set<MeshGeometry>();
 

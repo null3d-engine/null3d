@@ -48,6 +48,8 @@ pub const BAND_PERCENT: u64 = 5;
 pub const FRAME_STEPS: usize = 64;
 /// The bytes that the steps of one frame may copy. The step that passes them is the frame's last.
 pub const FRAME_BYTES: u64 = 4 << 20;
+/// The mark of a mesh that no pass tries again, in place of its parked data's place.
+const REFUSED: u32 = u32::MAX;
 
 /// What a pass changed: the ids of the meshes that draw other data, with those that the storage
 /// used for a while, and where the pages changed.
@@ -204,11 +206,13 @@ impl MeshStorage {
         self.fit.dropping = dropping;
         let (mut steps, mut work) = (0, 0);
         if self.fit.gone_bytes < held / 4 || self.fit.gone.is_empty() {
+            let mut places = Vec::new();
             let order = match dropping {
                 true => {
                     bytes = kept;
                     self.keep_droppable(&mut chains);
-                    self.droppable(&chains)
+                    places = self.parked_places();
+                    self.droppable(&chains, &places)
                 }
                 false => self.returnable(),
             };
@@ -223,10 +227,9 @@ impl MeshStorage {
                 }
                 steps += 1;
                 if dropping {
-                    let parked = self.parked_at(base);
-                    let at = match parked {
-                        Some(at) => at,
-                        None => match self.park(&chains[at as usize]) {
+                    let at = match places[base as usize] as usize {
+                        place @ 1.. => place - 1,
+                        0 => match self.park(&chains[at as usize]) {
                             Ok(parked) => {
                                 self.fit.parked.push(parked);
                                 self.fit.parked.len() - 1
@@ -255,19 +258,40 @@ impl MeshStorage {
         refit
     }
 
+    /// For each mesh, the place of its parked data, counting from 1: 0 for a mesh that lacks
+    /// nothing, and [`REFUSED`] for a base mesh that no pass tries again. A pass looks at every
+    /// chain, so a search of the parked data for each would take the square of the models' count.
+    #[optimize(size)]
+    fn parked_places(&self) -> Vec<u32> {
+        let mut places = vec![0; self.meshes.len()];
+        for (at, parked) in self.fit.parked.iter().enumerate() {
+            for &id in &parked.meshes {
+                if let Some(place) = places.get_mut(id as usize) {
+                    *place = at as u32 + 1;
+                }
+            }
+        }
+        for &base in &self.fit.refused {
+            if let Some(place) = places.get_mut(base as usize) {
+                *place = REFUSED;
+            }
+        }
+        places
+    }
+
     /// The chains that can drop a level now, in the order that they go: each one's order and bytes,
     /// its base and its place in `chains`.
     #[optimize(size)]
-    fn droppable(&self, chains: &[Vec<u32>]) -> Vec<Step> {
+    fn droppable(&self, chains: &[Vec<u32>], places: &[u32]) -> Vec<Step> {
         let mut order = Vec::new();
         for (at, chain) in chains.iter().enumerate() {
             let base = chain[0];
-            let dropped = match self.parked_at(base) {
-                Some(at) => self.fit.parked[at].dropped,
-                None => 0,
+            let dropped = match places[base as usize] {
+                REFUSED => continue,
+                0 => 0,
+                place => self.fit.parked[place as usize - 1].dropped,
             };
-            let more = dropped < MAX_DROPPED_LEVELS && chain.len() > dropped + 1;
-            if !more || self.fit.refused.contains(&base) {
+            if dropped >= MAX_DROPPED_LEVELS || chain.len() <= dropped + 1 {
                 continue;
             }
             // Its vertices shrink about as its triangles do.

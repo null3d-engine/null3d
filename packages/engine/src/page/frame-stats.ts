@@ -341,16 +341,19 @@ export interface LimitedCost {
 	/** What the scene takes at the measurement's end. */
 	used: number;
 	/**
-	 * What the scene would take without the limit. The geometry figure leaves out the room that the
-	 * buffers keep to grow, which `used` counts, so it can be the smaller of the two.
+	 * What the scene would take without the limit. It counts content alone, so it can be smaller
+	 * than `used`, which also counts the room that the buffers of the meshes keep to grow, the free
+	 * layers of texture arrays and GPU textures on their way out. The geometry figure counts the
+	 * finer level of a model that a view asked for and that waits for room, and not the levels
+	 * after it.
 	 */
 	asked: number;
 	/** The most that it may take, or `Infinity` for no limit. */
 	limit: number;
 	/**
 	 * True where the scene draws with less than it asks for, to stay within the limit: textures
-	 * without their largest mip levels, meshes without their finest levels of detail, smaller shadow
-	 * maps, or a canvas at a lower pixel ratio.
+	 * without their largest mip levels, meshes without their finest levels of detail, a finer level of
+	 * a model that waits for room, smaller shadow maps, or a canvas at a lower pixel ratio.
 	 */
 	cut: boolean;
 }
@@ -404,7 +407,7 @@ export function limitStats(metrics: ArrayBufferLike, askedPixels: number): Limit
 			used: figure(MemoryFigure.MeshBytes),
 			asked: figure(MemoryFigure.MeshWantedBytes),
 			limit: figure(MemoryFigure.MeshLimitBytes),
-			cut: figure(MemoryFigure.DroppedMeshLevels) > 0,
+			cut: figure(MemoryFigure.DroppedMeshLevels) + figure(MemoryFigure.MeshWaitingBytes) > 0,
 		},
 		shadows: { ...shadows, cut: shadows.asked > shadows.used },
 		pixels: { ...pixels, cut: pixels.asked > pixels.limit },

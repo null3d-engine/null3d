@@ -1,7 +1,7 @@
 // The preset's fixed limits on the memory of the meshes and the shadow maps, as the sketch thread
 // gives them to the core, and what the engine says when content meets a limit. The core keeps the
-// limits: past them, meshes draw a coarser level and shadow maps shrink. A development build names,
-// once for each limit, the content that cannot shrink and so goes over.
+// limits: past them, meshes draw a coarser level and shadow maps shrink. A development build says so
+// at the first cut of each limit, and names once the content that cannot shrink and so goes over.
 
 import {
 	MEMORY_COST_DROPPED_MESH_LEVELS,
@@ -12,15 +12,26 @@ import {
 	MEMORY_LIMIT_GEOMETRY,
 	MEMORY_LIMIT_SHADOWS,
 } from '../generated/core';
-import { limitBytes, limitKiB, type QualitySettings } from '../quality/presets';
+import {
+	type LimitSetting,
+	limitBytes,
+	limitKiB,
+	limitWarning,
+	type QualitySettings,
+} from '../quality/presets';
 import type { Geometry } from '../scene/resources';
 import type { Textures } from '../scene/textures';
 import type { CoreGlue } from '../shared/core';
 import { DEV } from '../shared/dev';
 
 const MIB = 1024 * 1024;
-/** The frames in a row for which content stays past its limit before a development build warns. */
-const OVER_FRAMES = 60;
+/** The frames in a row for which a limit does the same to the scene before a development build warns. */
+const SETTLED_FRAMES = 60;
+/**
+ * The frames in a row under a cut after which the warning waits no longer. A scene that streams all
+ * the time never settles, and its cut must not stay unsaid.
+ */
+const LONGEST_WAIT = 600;
 /** The largest meshes or textures that a warning names. */
 const NAMED = 3;
 
@@ -34,13 +45,12 @@ export class MemoryLimits {
 	/** The setting `shadowMemoryMiB` in bytes, or `Infinity`. */
 	shadowBytes = Number.POSITIVE_INFINITY;
 	private droppedLevels = 0;
-	/** The frames in a row for which textures and meshes were past their limits. */
-	private texturesOver = 0;
-	private geometryOver = 0;
-	/** The dropped levels at the last check. */
-	private checkedLevels = 0;
-	/** The limits that a warning named already. */
-	private readonly warned = new Set<string>();
+	private readonly textures = new Settling();
+	private readonly meshes = new Settling();
+	/** The limits whose last warning came: shadow maps shrank, or content stays past the limit. */
+	private readonly warned = new Set<LimitSetting>();
+	/** The limits whose first cut a warning named. */
+	private readonly cut = new Set<LimitSetting>();
 
 	constructor(
 		private readonly glue: CoreGlue,
@@ -95,9 +105,10 @@ export class MemoryLimits {
 	}
 
 	/**
-	 * In a development build, says once for each limit that shadow maps shrank to fit it, and that
-	 * textures or meshes that cannot shrink stay past it. Textures drop their levels over several
-	 * frames, so only content that stays past its limit counts.
+	 * In a development build, says what each limit does to the scene. The first cut of each limit gets
+	 * one warning, and so does content that cannot shrink and stays past its limit. The engine drops
+	 * levels over several frames, so a warning waits until textures and meshes keep the levels they
+	 * have. The page warns of the limit on the canvas's pixels (`watchCanvas`).
 	 */
 	check(textures: Textures, geometry: Geometry): void {
 		if (!DEV) return;
@@ -112,35 +123,80 @@ export class MemoryLimits {
 				);
 		}
 		if (!warned.has('textureMemoryMiB')) {
-			const { bytes, budgetBytes } = textures.memory;
-			this.texturesOver =
-				bytes > budgetBytes && textures.pendingUploads === 0 ? this.texturesOver + 1 : 0;
-			if (this.texturesOver >= OVER_FRAMES)
-				this.tell(
-					'textureMemoryMiB',
-					`the textures take ${mib(bytes)}, past the limit of ${mib(budgetBytes)}, and no texture can drop another level. The largest: ${listed(textures.largest(NAMED))}. Make them smaller, or load them from files with mip levels`,
-				);
+			const { bytes, budgetBytes, droppedLevels } = textures.memory;
+			const over = bytes > budgetBytes;
+			// Uploads on their way may still bring the smaller levels. Without a limit, the levels that
+			// an earlier preset's limit took are on their way back.
+			const busy = textures.pendingUploads > 0;
+			const cut = Number.isFinite(budgetBytes) && droppedLevels > 0;
+			if (this.textures.holds(over || cut, over, droppedLevels, busy)) {
+				if (over)
+					this.tell(
+						'textureMemoryMiB',
+						`the textures take ${mib(bytes)}, past the limit of ${mib(budgetBytes)}, and no texture can drop another level. The largest: ${listed(textures.largest(NAMED))}. Make them smaller, or load them from files with mip levels`,
+					);
+				else
+					this.tellCut(
+						'textureMemoryMiB',
+						`the textures ask for ${mib(this.wantedTextureBytes)}, and the limit is ${mib(budgetBytes)}, so they draw without ${droppedLevels} of their largest mip levels and take ${mib(bytes)}. Smaller or compressed textures fit`,
+					);
+			}
 		}
 		if (!warned.has('geometryMemoryMiB')) {
 			const bytes = geometry.memoryBytes;
 			const dropped = this.droppedMeshLevels;
-			// The core drops a part of the levels in each frame, so the count stops only at the end.
-			const settled = dropped === this.checkedLevels;
-			this.checkedLevels = dropped;
-			this.geometryOver = bytes > this.geometryBytes && settled ? this.geometryOver + 1 : 0;
-			if (this.geometryOver >= OVER_FRAMES)
-				this.tell(
-					'geometryMemoryMiB',
-					`the meshes and their morph targets take ${mib(bytes)}, past the limit of ${mib(this.geometryBytes)}, and no mesh can drop another level of detail. The largest: ${listed(geometry.largest(NAMED))}. Give them levels of detail, or fewer triangles`,
-				);
+			const { waitingBytes } = geometry;
+			const over = bytes > this.geometryBytes;
+			const cut = Number.isFinite(this.geometryBytes) && dropped + waitingBytes > 0;
+			if (this.meshes.holds(over || cut, over, dropped)) {
+				if (over)
+					this.tell(
+						'geometryMemoryMiB',
+						`the meshes and their morph targets take ${mib(bytes)}, past the limit of ${mib(this.geometryBytes)}, and no mesh can drop another level of detail. The largest: ${listed(geometry.largest(NAMED))}. Give them levels of detail, or fewer triangles`,
+					);
+				else
+					this.tellCut(
+						'geometryMemoryMiB',
+						`the meshes and their morph targets ask for ${mib(this.wantedGeometryBytes + waitingBytes)}, and the limit is ${mib(this.geometryBytes)}, so some models draw without their finest levels of detail, and the meshes take ${mib(bytes)}. Fewer triangles in the finest levels fit`,
+					);
+			}
 		}
 	}
 
-	private tell(setting: string, message: string): void {
+	/** Warns that content which cannot shrink stays past the limit, or that shadow maps shrank. */
+	private tell(setting: LimitSetting, message: string): void {
 		this.warned.add(setting);
-		this.warn(
-			`null3D: ${message}. The limit is the quality setting ${setting}, one number for each preset. engine.measure() gives each cost beside its limit.`,
-		);
+		this.warn(limitWarning(setting, message));
+	}
+
+	/** Warns of the first cut of a limit. Content that later stays past it still gets its own warning. */
+	private tellCut(setting: LimitSetting, message: string): void {
+		if (this.cut.has(setting)) return;
+		this.cut.add(setting);
+		this.warn(limitWarning(setting, message));
+	}
+}
+
+/** Counts the frames in a row for which a limit does the same to the scene. */
+class Settling {
+	/** The frames in a row under a cut, and those in which nothing changed. */
+	private cut = 0;
+	private same = 0;
+	private over = false;
+	private dropped = 0;
+
+	/**
+	 * True once `over` and `dropped` stayed the same for `SETTLED_FRAMES` calls that `met` the limit
+	 * and were not `busy`. A cut that brings the scene within its limit counts after `LONGEST_WAIT`
+	 * calls too, whatever changed.
+	 */
+	holds(met: boolean, over: boolean, dropped: number, busy = false): boolean {
+		const same = over === this.over && dropped === this.dropped;
+		this.cut = met && !over ? this.cut + 1 : 0;
+		this.same = !met || busy ? 0 : same ? this.same + 1 : 1;
+		this.over = over;
+		this.dropped = dropped;
+		return this.same >= SETTLED_FRAMES || this.cut >= LONGEST_WAIT;
 	}
 }
 

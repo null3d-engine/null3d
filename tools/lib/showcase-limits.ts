@@ -26,8 +26,9 @@ export type Cost = (typeof COSTS)[number];
 /**
  * What a page took of each limit in bytes or pixels, what it asked for without the limit, the limit
  * that it ran with, and whether the engine cut something to stay within it. `used` counts the room
- * that the buffers of the meshes keep to grow, which depends on the order of the loads, and `asked`
- * does not. So `asked` says how large a limit must be.
+ * that the buffers of the meshes keep to grow and the free layers of texture arrays, which depend on
+ * the order of the loads, and `asked` does not. So `asked` says how large a limit must be. Of a model
+ * with stages, it counts the next stage that waits for room, and not those after it.
  */
 export type Costs = Record<Cost, { used: number; asked: number; limit: number; cut: boolean }>;
 

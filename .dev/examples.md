@@ -124,7 +124,9 @@ bun run examples:preview
 bun tools/showcase-limits.ts --demo island
 ```
 
-The record holds what each showcase took (`used`) and what it asked for without the limit (`asked`). For the meshes, `used` also counts the room that their buffers keep to grow, so set a limit from `asked`. The tool reads the page once a second after the scene settled, so it misses a peak while the scene loads.
+The record holds what each showcase took (`used`) and what it asked for without the limit (`asked`). `used` also counts the room that the buffers of the meshes keep to grow and the free layers of texture arrays, so set a limit from `asked`. For a model with stages, `asked` counts the next stage that waits for room, and not those after it. The tool reads the page once a second after the scene settled, so it misses a peak while the scene loads.
+
+Only a run of the whole camera route writes the record, so `--seconds` goes with `--survey` alone. An error in the page's console ends a run without a figure, because a part of the scene can then be missing.
 
 The test cannot see a change of the engine, of the code under `examples/lib/` or of the sample files that a showcase loads, that makes the same showcase take more. Measure the showcases again after a change of how the engine stores meshes, textures or shadow maps.
 

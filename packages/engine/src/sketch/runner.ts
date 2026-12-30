@@ -3867,7 +3867,9 @@ export class SketchRunner {
 		const { limits } = this;
 		record.publishMemory(MemoryFigure.MeshLimitBytes, limits.geometryBytes);
 		record.publishMemory(MemoryFigure.DroppedMeshLevels, limits.droppedMeshLevels);
-		record.publishMemory(MemoryFigure.MeshWantedBytes, limits.wantedGeometryBytes);
+		const { waitingBytes } = this.context.geometry;
+		record.publishMemory(MemoryFigure.MeshWaitingBytes, waitingBytes);
+		record.publishMemory(MemoryFigure.MeshWantedBytes, limits.wantedGeometryBytes + waitingBytes);
 		record.publishMemory(MemoryFigure.TextureWantedBytes, limits.wantedTextureBytes);
 		record.publishMemory(MemoryFigure.ShadowBytes, limits.shadowMapBytes);
 		record.publishMemory(MemoryFigure.ShadowLimitBytes, limits.shadowBytes);

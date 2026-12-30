@@ -6,10 +6,12 @@
 //
 // The size of the drawing buffer never passes the largest that the GPU path draws into, nor the
 // quality preset's limit on the canvas's pixels. A larger canvas draws at a lower pixel ratio, which
-// the page writes as the ratio, so the sketch still maps pointer positions to the buffer.
+// the page writes as the ratio, so the sketch still maps pointer positions to the buffer. A
+// development build says so at the first canvas that the preset's limit cuts.
 
-import type { QualitySettings } from '../quality/presets';
+import { limitWarning, type QualitySettings } from '../quality/presets';
 import { controlViews, Slot } from '../shared/control';
+import { DEV } from '../shared/dev';
 
 /** The quality settings that hold the drawing buffer: its pixel ratio, and its pixels in all. */
 export type CanvasCaps = Pick<QualitySettings, 'maxPixelRatio' | 'maxPixels'>;
@@ -98,7 +100,8 @@ function fixSelfSizedCanvas(canvas: HTMLCanvasElement): void {
  * Watches the canvas's size and the page's visibility, and writes them into the control block.
  * `maxSize` is the largest width and height of a drawing buffer that the GPU path draws into. With
  * `fixSize`, it first fixes the CSS size of a canvas that no CSS sizes; only a canvas that no engine
- * has used needs it.
+ * has used needs it. `warn` takes a development build's one warning of a canvas that the pixel limit
+ * cuts.
  */
 export function watchCanvas(
 	canvas: HTMLCanvasElement,
@@ -106,6 +109,7 @@ export function watchCanvas(
 	caps: CanvasCaps,
 	maxSize: number,
 	fixSize = true,
+	warn: (message: string) => void = (message) => console.warn(message),
 ): CanvasWatch {
 	const { slots, slotFloats } = controlViews(control);
 	if (fixSize) fixSelfSizedCanvas(canvas);
@@ -114,6 +118,7 @@ export function watchCanvas(
 	let last: { cssWidth: number; cssHeight: number; devicePixels?: DevicePixels } | undefined;
 
 	let asked = 0;
+	let warned = false;
 	const writeSize = (cssWidth: number, cssHeight: number, devicePixels?: DevicePixels) => {
 		last = { cssWidth, cssHeight, devicePixels };
 		const pageRatio = globalThis.devicePixelRatio ?? 1;
@@ -122,6 +127,15 @@ export function watchCanvas(
 		const pixels = within(pixelCap);
 		const free = within(Number.POSITIVE_INFINITY);
 		asked = free.width * free.height;
+		if (DEV && !warned && asked > pixelCap) {
+			warned = true;
+			warn(
+				limitWarning(
+					'maxPixels',
+					`the canvas asks for ${free.width} x ${free.height} pixels, past the limit of ${pixelCap.toLocaleString('en-US')}, so it draws ${pixels.width} x ${pixels.height} and looks less sharp. A smaller canvas or a heavier preset draws every pixel`,
+				),
+			);
+		}
 		slotFloats[Slot.CanvasCssWidth] = cssWidth;
 		slotFloats[Slot.CanvasCssHeight] = cssHeight;
 		slotFloats[Slot.PixelRatio] = pixels.ratio;

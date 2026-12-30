@@ -1248,6 +1248,11 @@ export function presetLimit(
 	return name === 'textureMemoryMiB' ? Math.min(limit, textureCapMiB) : limit;
 }
 
+/** The warning that a scene met the limit `name`: `message` says what the limit did to it. */
+export function limitWarning(name: LimitSetting, message: string): string {
+	return `null3D: ${message}. The limit is the quality setting ${name}: each preset has one number, and a page can only ask for less. engine.measure() gives each cost beside its limit.`;
+}
+
 /** `settings` with each limit at most that of `preset`, whoever chose the larger value. */
 export function holdLimits<T extends Partial<QualitySettings>>(
 	settings: T,

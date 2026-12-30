@@ -63,11 +63,13 @@ A frame drops or restores at most 64 levels, and starts no more once those took 
 
 **Pixels.** The page sizes the drawing buffer. A canvas with more pixels than the limit keeps its shape, and draws at a lower pixel ratio. High's number holds a 6K display, so High draws every display up to that size at full resolution. It is no speed tool: it does not promise a frame rate on a 5K or a 6K display.
 
-**What cannot shrink.** A mesh goes over the limit when it has no levels, has morph targets, draws a cluster tree, or has vertices that the sketch rewrites. So does a texture without a file to load again. It still draws. A development build warns once for each limit, and names the largest three.
+**What cannot shrink.** A mesh goes over the limit when it has no levels, has morph targets, draws a cluster tree, or has vertices that the sketch rewrites. So does a texture without a file to load again. It still draws.
 
-**The figures.** `engine.measure()` gives `limits`, with `used`, `limit` and `cut` for each cost. The stats overlay's Memory tab shows the same.
+**No silent loss.** A development build warns once at the first cut of each limit, with what the scene asks for and what it draws with. Texture and geometry warnings wait for 60 frames in which no more levels drop, and for 600 frames at most, as a scene that streams never settles. Content that stays past a limit gets one more warning, which names the largest three. The warnings have no code: a coded warning belongs to a call that raises and lists it, and these come from a frame, as the engine's other warnings of a full table do.
 
-**The showcases.** No showcase page draws in CI. So `tools/showcase-limits.json` records what each one takes at Low, Medium and High, and a unit test judges the record. It fails when a cost passes its limit, when the engine cut something that the test does not list, and when a showcase's files or a limit changed since the figures. It cannot see a change of the engine that makes the same scene take more.
+**The figures.** `engine.measure()` gives `limits`, with `used`, `asked`, `limit` and `cut` for each cost. The stats overlay's Memory tab shows what is used beside each limit. `asked` counts content alone: no room for growth, no free layer of a texture array, and no texture that the scene let go. So it does not depend on the order of the loads. A finer stage of a model that waits for room counts in `asked` and is a cut. The stages after it do not count, because the model asks for them only once that one draws. So a scene with several stages past the limit can ask for more than the figure says.
+
+**The showcases.** No showcase page draws in CI. So `tools/showcase-limits.json` records what each one takes at Low, Medium and High, and a unit test judges the record. The tool writes a figure only for a whole camera route without an error in the console. The test fails when a cost passes its limit, when the engine cut something that the test does not list, and when a showcase's files or a limit changed since the figures. It cannot see a change of the engine that makes the same scene take more.
 
 Rejected:
 

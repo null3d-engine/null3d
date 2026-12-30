@@ -1010,7 +1010,9 @@ async function stagePicked(
  * have gone. A stage that the warm-up passes without a pick is not gone for good: the loader stops
  * watching it and looks again after a pause, so a camera that starts far away and comes close later
  * still gets what it then needs. A stage of `bytes` bytes that would pass the geometry memory limit
- * waits the same way, as the engine would drop another mesh's finest level to hold it.
+ * waits the same way, as the engine would drop another mesh's finest level to hold it. From the
+ * first pick that finds no room until its end, the wait counts in `Geometry.waitingBytes`: the scene
+ * draws coarser than it asks, and no mesh lacks a level that would show it.
  *
  * `bytes` is the size of the stage's file, and stands for what the stage takes on the GPU. The
  * model file holds the vertices already, and a stage's file holds plain indices of 2 or 4 bytes
@@ -1020,21 +1022,30 @@ async function stagePicked(
  * @internal
  */
 export async function stageWanted(
-	context: Pick<GltfContext, 'core'>,
+	{ core, geometry }: Pick<GltfContext, 'core' | 'geometry'>,
 	prefab: Pick<Prefab, 'live'>,
 	meshes: readonly MeshGeometry[],
 	band: number | null,
 	bytes: number,
 ): Promise<boolean> {
-	const fits = () => context.core.glue.memoryCost(MEMORY_COST_GEOMETRY_ROOM) > bytes;
-	if ((await stagePicked(context, prefab, meshes, STAGE_WARMUP_FRAMES, band)) && fits())
-		return true;
-	for (;;) {
-		if (!prefab.live || !meshes.some((mesh) => mesh.live)) return false;
-		await new Promise((resolve) => setTimeout(resolve, STAGE_RETRY_PAUSE_MS));
-		if (!prefab.live || !meshes.some((mesh) => mesh.live)) return false;
-		if ((await stagePicked(context, prefab, meshes, STAGE_RETRY_FRAMES, band)) && fits())
-			return true;
+	let waiting = 0;
+	const starts = async (frames: number) => {
+		if (!(await stagePicked({ core }, prefab, meshes, frames, band))) return false;
+		if (core.glue.memoryCost(MEMORY_COST_GEOMETRY_ROOM) > bytes) return true;
+		geometry.waitingBytes += bytes - waiting;
+		waiting = bytes;
+		return false;
+	};
+	try {
+		if (await starts(STAGE_WARMUP_FRAMES)) return true;
+		for (;;) {
+			if (!prefab.live || !meshes.some((mesh) => mesh.live)) return false;
+			await new Promise((resolve) => setTimeout(resolve, STAGE_RETRY_PAUSE_MS));
+			if (!prefab.live || !meshes.some((mesh) => mesh.live)) return false;
+			if (await starts(STAGE_RETRY_FRAMES)) return true;
+		}
+	} finally {
+		geometry.waitingBytes -= waiting;
 	}
 }
 

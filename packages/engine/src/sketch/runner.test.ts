@@ -6449,9 +6449,18 @@ describe('SketchRunner and quality presets', () => {
 			pixels: { ...limits.pixels, asked, cut: true },
 		});
 		expect(changes).toBe(1);
+		// A model's finer stage that waits for room is a cut, though no mesh lacks a level.
+		dropped = 0;
+		context.geometry.waitingBytes = 10 * MIB;
+		for (let k = 10; k <= 18; k++) runner.step(16 * k);
+		expect(limitStats(metrics, asked).geometry).toEqual({
+			...limits.geometry,
+			asked: 17 * MIB,
+			cut: true,
+		});
 		// A setting below the preset's limit reaches the core at once.
 		context.quality.set({ geometryMemoryMiB: 20 });
-		runner.step(160);
+		runner.step(16 * 19);
 		expect(sent.get(C.MEMORY_LIMIT_GEOMETRY)).toBe(20 * 1024);
 	});
 

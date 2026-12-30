@@ -316,7 +316,9 @@ for (const cost of [limits.textures, limits.geometry, limits.shadows, limits.pix
 
 Each cost has four fields. `used` is what the scene takes. `asked` is what it would take without the limit, and `limit` is the most that it may take, or `Infinity` for no limit. `cut` is true while the scene draws with less than it asks for, to stay within the limit.
 
-The buffers of the meshes keep room to grow while a scene loads. `used` counts that room and `asked` does not, so `geometry.asked` can be the smaller of the two. The geometry figure leaves out the tables that a mesh's cluster tree adds, which the overlay's GPU buffers count.
+`asked` counts content alone, and `used` counts everything that is in GPU memory. So `asked` can be the smaller of the two: the buffers of the meshes keep room to grow, texture arrays keep free layers, and a texture that the scene let go stays for some frames.
+
+A model that [downloads finer levels later](assets.md) can wait for room under the geometry limit. `geometry.asked` then counts the level that waits, and `cut` is true. It cannot count the levels after that one, because the model asks for them only once this one draws. The geometry figure leaves out the tables that a mesh's cluster tree adds, which the overlay's GPU buffers count.
 
 ### Texture memory
 

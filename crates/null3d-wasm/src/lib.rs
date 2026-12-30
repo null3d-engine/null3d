@@ -7956,6 +7956,18 @@ mod tests {
         let dropped = || memory_cost(constants::memory_cost::DROPPED_MESH_LEVELS);
         assert_eq!(begin_frame(1, 16, 16_000, false), 0);
         assert_eq!(dropped(), 0.0);
+        // What the scene asks for counts content alone: not the room that buffers keep to grow, nor
+        // the free layers of texture arrays, and a dropped level still counts.
+        let wanted = || memory_cost(constants::memory_cost::GEOMETRY_WANTED);
+        let geometry = wanted();
+        assert!(geometry > 0.0);
+        let maps = || memory_cost(constants::memory_cost::TEXTURES_WANTED);
+        let before = maps();
+        let texture =
+            |_| create_texture(256, 256, 1, format::RGBA8_UNORM, false, 1, 0, 0, 0, 0, 0, 1);
+        let textures: Vec<u32> = (0..5).map(texture).collect();
+        assert_eq!(destroy_texture(textures[4], 1), 0);
+        assert_eq!(maps() - before, 4.0 * 256.0 * 256.0 * 4.0);
         let calls: [(&str, &dyn Fn(u32) -> u32); 12] = [
             ("createLevelMesh", &|mesh| create_level_mesh(mesh, 3)),
             ("createSplitLevel", &|mesh| {
@@ -7974,7 +7986,9 @@ mod tests {
             ("setMeshLevels", &|mesh| set_mesh_levels(mesh, 99, 0)),
             ("setMeshCards", &|mesh| set_mesh_cards(mesh)),
         ];
-        let mut frame = 1;
+        let mut frame = 2;
+        assert_eq!(begin_frame(frame, 16, 16_000, false), 0);
+        assert_eq!(maps() - before, 4.0 * 256.0 * 256.0 * 4.0);
         set_memory_limit(constants::memory_limit::GEOMETRY, 1);
         for (name, call) in calls {
             // The first frame packs the pages over what the call before left.
@@ -7983,6 +7997,9 @@ mod tests {
                 assert_eq!(begin_frame(frame, 16, 16_000, false), 0);
             }
             assert_eq!(dropped(), 1.0, "the frames before {name}");
+            if name == "createLevelMesh" {
+                assert_eq!(wanted(), geometry, "the level that is gone still counts");
+            }
             with_engine(|e| {
                 e.staging.clear();
                 0

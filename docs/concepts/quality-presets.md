@@ -359,9 +359,11 @@ A scene that passes a limit draws at a lower quality, and nothing disappears:
 
 A finest level that the geometry limit dropped comes back once room returns. The engine keeps the mesh's whole data in its own memory meanwhile. So the limit frees GPU memory, and not WebAssembly memory. A finer level that a model [downloads later](../api/assets.md) waits for room first.
 
-Some content cannot shrink. It is a mesh without levels of detail, with morph targets, with a cluster tree or with vertices that the sketch rewrites, and a texture that the sketch made from an image or from data. It goes over the limit and still draws. A development build then warns once for each limit, and names the largest such meshes or textures.
+Some content cannot shrink. It is a mesh without levels of detail, with morph targets, with a cluster tree or with vertices that the sketch rewrites, and a texture that the sketch made from an image or from data. It goes over the limit and still draws.
 
-The option of `createEngine` with a setting's name lowers that limit from the start, and `quality.set` lowers it during play. A value above the preset's own counts as the preset's own, and a development build warns. The sketch's value stays, so a switch to a heavier preset gives the sketch as much of it as that preset allows.
+A development build warns once at the first cut of each limit, with what the scene asks for and what it draws with. For textures and meshes, the warning waits until no more levels drop, for 600 frames at most. It also warns once of content that cannot shrink and stays over a limit, and names the largest meshes or textures.
+
+The option of `createEngine` with a setting's name lowers that limit from the start, and `quality.set` lowers it during play. A value above the preset's own counts as the preset's own, and a development build warns. The page's value stays, so a heavier preset gives the page as much of it as that preset allows. `quality.setPreset` drops the values that `quality.set` gave.
 
 [`engine.measure`](../api/stats.md#limits) reports what the scene takes of each limit, and the stats overlay's Memory tab shows the same figures.
 

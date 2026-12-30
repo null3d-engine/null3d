@@ -67,6 +67,9 @@ use crate::materials::MaterialTable;
 pub const MAX_DROPPED_LEVELS: u32 = 3;
 /// The band below the budget inside which the store neither drops nor restores, in percent.
 pub const BAND_PERCENT: u64 = 5;
+/// What stands for no budget while levels come back: past any GPU, and low enough that the band
+/// below it and a sum of texture sizes stay within 64 bits.
+const NO_BUDGET: u64 = u64::MAX >> 8;
 /// The GPU bytes under which a texture keeps its levels: dropping them would save little.
 pub const MIN_DROP_BYTES: u64 = 64 * 1024;
 /// The drops and loads again that one frame starts, at most.
@@ -381,14 +384,19 @@ impl TextureStore {
             .sum()
     }
 
-    /// The GPU bytes that the textures take with every level that the budget dropped.
+    /// The GPU bytes that the textures ask for: each one with every level of its full chain. As
+    /// with the meshes, only content counts. So the sum leaves out the free layers of the arrays,
+    /// the GPU textures that arrays left, and the hidden textures of loads again, which take their
+    /// owners' places. The same textures give the same sum, whatever the order of their loads.
     #[optimize(size)]
     pub fn memory_wanted(&self) -> u64 {
-        let mut bytes = self.memory_bytes();
+        let mut bytes = 0;
         for index in self.handles.live().iter_ones() {
             let slot = &self.textures[index as usize];
-            if slot.dropped > 0 {
-                bytes += self.bytes_at(slot, 0) - self.bytes_at(slot, slot.dropped);
+            let pass = self.arrays[slot.array as usize].key.kind == Kind::Pass;
+            if slot.owner == Handle::NONE && !pass {
+                let key = self.key_at(slot, 0);
+                bytes += key.layer_bytes() * u64::from(key.depth);
             }
         }
         bytes
@@ -542,7 +550,8 @@ impl TextureStore {
     }
 
     /// The texture whose level comes back next: the one whose views need the most levels it
-    /// lacks, then the one seen last, then the cheapest. Returns it with the bytes it adds.
+    /// lacks, then the one seen last, then the cheapest. Without a budget, a texture gets its levels
+    /// back though no view needs them. Returns it with the bytes it adds.
     fn restore_candidate(&self, frame: u32) -> Option<(Handle, u64)> {
         let mut best: Option<((u32, u32, u64), Handle, u64)> = None;
         for slot in self.handles.live().iter_ones() {
@@ -554,7 +563,7 @@ impl TextureStore {
                 || texture.moving
                 || texture.reload.is_some()
                 || texture.held_back > 0
-                || texture.unneeded >= texture.dropped
+                || (self.memory.limit != 0 && texture.unneeded >= texture.dropped)
             {
                 continue;
             }
@@ -562,7 +571,7 @@ impl TextureStore {
                 .bytes_at(texture, texture.dropped - 1)
                 .saturating_sub(self.bytes_at(texture, texture.dropped));
             let rank = (
-                texture.dropped - texture.unneeded,
+                texture.dropped.saturating_sub(texture.unneeded),
                 u32::MAX - frames_unseen(frame, texture.seen),
                 u64::MAX - cost,
             );
@@ -651,10 +660,12 @@ impl TextureStore {
     /// Returns true when a texture moved to another array, which changes the draw tables.
     pub fn fit_memory(&mut self) -> bool {
         let mut changed = self.swap_incoming();
-        let limit = self.memory.limit;
-        if limit == 0 {
-            return changed;
-        }
+        let limit = match self.memory.limit {
+            0 if self.memory.dropped_levels == 0 => return changed,
+            // Without a budget, the levels that an earlier one took come back.
+            0 => NO_BUDGET,
+            limit => limit,
+        };
         let frame = next_frame(self.recorded);
         let bottom = limit - limit * BAND_PERCENT / 100;
         for array in &mut self.arrays {
@@ -994,6 +1005,68 @@ mod tests {
             h.store.memory_wanted(),
             2 * layer_bytes(1024, 1024) + layer_bytes(64, 64)
         );
+    }
+
+    /// What the textures ask for counts content alone, as the meshes' figure does: no free layer, no
+    /// GPU texture that an array left, no hidden texture of a load again and no pass's target.
+    #[test]
+    fn what_the_textures_ask_for_does_not_depend_on_the_order_of_the_loads() {
+        let asked = 3 * layer_bytes(256, 256);
+        let mut h = Harness::new();
+        let textures = settled(&mut h, 4, 256);
+        h.store.destroy(textures[1], h.frame).unwrap();
+        h.frame();
+        assert!(h.store.memory_bytes() > asked, "the array has a free layer");
+        assert_eq!(h.store.memory_wanted(), asked);
+        h.store
+            .create_pass(1, 512, 512, format::RGBA8_UNORM)
+            .unwrap();
+        let target = h.store.memory_wanted() - asked;
+        assert!(target <= 4, "at most the white texel, not {target} bytes");
+        let asked = asked + target;
+        h.store.set_memory_budget(500_000);
+        let mut retired = false;
+        for _ in 0..12 {
+            h.frame();
+            retired |= !h.store.retired.is_empty();
+            assert_eq!(h.store.memory_wanted(), asked);
+        }
+        assert!(retired, "an array left a GPU texture");
+        assert!(h.store.dropped().0 > 0);
+        h.store.set_memory_budget(1 << 40);
+        h.frame();
+        let texture = h.store.take_reload().unwrap();
+        let (_, hidden) = h.store.reload_of(texture).unwrap();
+        assert!(h.store.is_live(hidden));
+        assert_eq!(h.store.memory_wanted(), asked);
+        h.frame();
+        assert_eq!(h.store.memory_wanted(), asked);
+    }
+
+    /// A change to a preset without a budget gives every level back, needed by a view or not.
+    #[test]
+    fn dropped_levels_come_back_once_there_is_no_budget() {
+        let mut h = Harness::new();
+        let texture = settled(&mut h, 1, 512)[0];
+        h.store.set_memory_budget(1);
+        for _ in 0..16 {
+            h.frame();
+        }
+        assert_eq!(h.store.dropped_levels(texture), Ok(MAX_DROPPED_LEVELS));
+        for slot in &mut h.store.textures {
+            slot.unneeded = MAX_DROPPED_LEVELS;
+        }
+        h.store.set_memory_budget(0);
+        for _ in 0..12 {
+            h.frame();
+            while let Some(texture) = h.store.take_reload() {
+                let (level, hidden) = h.store.reload_of(texture).unwrap();
+                h.image(hidden, 512 >> level, 512 >> level);
+                h.arrive(h.images.len() as u32);
+            }
+        }
+        assert_eq!(h.store.dropped(), (0, 0));
+        assert_eq!(h.store.used_bytes().maps, layer_bytes(512, 512));
     }
 
     #[test]

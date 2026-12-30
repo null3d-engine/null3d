@@ -82,7 +82,8 @@ describe('watchCanvas', () => {
 		Object.assign(globalThis, kept);
 	});
 
-	test('holds the canvas to the pixel limit from the start and after a change of it', () => {
+	/** A page with a canvas of 2,000 x 1,000 CSS pixels. */
+	const page = () => {
 		Object.assign(globalThis, {
 			ResizeObserver: class {
 				observe() {}
@@ -93,19 +94,39 @@ describe('watchCanvas', () => {
 		const canvas = {
 			getBoundingClientRect: () => ({ width: 2000, height: 1000 }),
 		} as HTMLCanvasElement;
-		const control = createControlBuffer(false);
+		return { canvas, control: createControlBuffer(false) };
+	};
+
+	test('holds the canvas to the pixel limit from the start and after a change of it', () => {
+		const { canvas, control } = page();
 		const { slots } = controlViews(control);
 		const size = () => [slots[Slot.CanvasWidth], slots[Slot.CanvasHeight]];
 		const caps = { maxPixelRatio: 1, maxPixels: 500_000 };
-		const watch = watchCanvas(canvas, control, caps, 8192, false);
+		const told: string[] = [];
+		const watch = watchCanvas(canvas, control, caps, 8192, false, (text) => told.push(text));
 		watch.listen(true);
 		expect(size()).toEqual([1000, 500]);
 		expect(watch.askedPixels).toBe(2_000_000);
+		expect(told).toHaveLength(1);
+		expect(told[0]).toContain('asks for 2000 x 1000 pixels, past the limit of 500,000');
+		expect(told[0]).toContain('draws 1000 x 500');
+		expect(told[0]).toContain('maxPixels');
 		watch.setCaps({ maxPixelRatio: 1, maxPixels: 125_000 });
 		expect(size()).toEqual([500, 250]);
 		watch.setCaps({ maxPixelRatio: 1, maxPixels: NONE });
 		expect(size()).toEqual([2000, 1000]);
 		expect(watch.askedPixels).toBe(2_000_000);
+		expect(told).toHaveLength(1);
 		watch.listen(false);
+	});
+
+	test('says nothing of a canvas within the pixel limit, nor of one that the GPU path makes smaller', () => {
+		const { control, canvas } = page();
+		const told: string[] = [];
+		const caps = { maxPixelRatio: 1, maxPixels: 2_000_000 };
+		watchCanvas(canvas, control, caps, 1500, false, (text) => told.push(text)).listen(true);
+		const { slots } = controlViews(control);
+		expect(slots[Slot.CanvasWidth]).toBe(1500);
+		expect(told).toEqual([]);
 	});
 });

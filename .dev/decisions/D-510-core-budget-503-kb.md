@@ -103,9 +103,9 @@ The fixed limits of Low, Medium and High ([D-553](D-553-fixed-limits.md)) add co
 | Core | Main at fc8311ca8 | With the limits | Growth | Budget | Room |
 | --- | --- | --- | --- | --- | --- |
 | Several threads, WebGPU | not measured | 548,898 | not measured | 537 KB, 549,888 | 990 |
-| One thread, WebGPU | 541,609 | 547,497 | 5,888 | 537 KB, 549,888 | 2,391 |
+| One thread, WebGPU | 541,609 | 547,522 | 5,913 | 537 KB, 549,888 | 2,366 |
 | Several threads, WebGL2 | not measured | 539,352 | not measured | 528 KB, 540,672 | 1,320 |
-| One thread, WebGL2 | 531,810 | 538,973 | 7,163 | 528 KB, 540,672 | 1,699 |
+| One thread, WebGL2 | 531,810 | 538,672 | 6,862 | 528 KB, 540,672 | 2,000 |
 
 The first shape of the code took 550,417 bytes on WebGPU and 541,363 on WebGL2 with one thread. Two ways made it 2,920 and 2,390 bytes smaller: less logic for the drops, and a build for size of the functions that run only at a change. The WebGL2 cores then fit their budget. The threaded WebGPU core stays 1,058 bytes over 535 KB. 536 KB is 34 bytes too small for it, so the budget is the next whole KB.
 
