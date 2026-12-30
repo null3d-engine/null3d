@@ -40,7 +40,6 @@ export default defineSketch(async (ctx) => {
 		aoScale: 0,
 		contactShadowSteps: 0,
 		subsurfaceSamples: 0,
-		gpuOcclusion: false,
 		bloom: false,
 	});
 	const camera = WATER

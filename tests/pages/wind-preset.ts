@@ -70,6 +70,7 @@ run('wind-preset', async () => {
 		preset: presets[0],
 		maxPixelRatio: 1,
 		antialias: 'none',
+		gpuOcclusion: false,
 	});
 	await engine.sceneBuilt;
 	const read = params.get('readers') === 'water' ? water : plants;
