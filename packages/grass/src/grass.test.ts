@@ -1046,6 +1046,44 @@ describe('the memory of grass that goes', () => {
 			}
 		});
 
+	for (const tier of ['webgl2', 'webgpu'] as const)
+		test(`on ${tier}, grass whose wind goes while it is made leaves nothing behind`, async () => {
+			const { ctx, live } = counted(tier);
+			// The engine refuses the removed texture when it makes the third shape's material.
+			const { shader } = ctx.materials;
+			const { addComputeInstances } = ctx.scene;
+			let made = 0;
+			const refuse = () => {
+				if (++made === 3) throw new Error('E1101: the texture was destroyed');
+			};
+			Object.assign(ctx.materials, {
+				shader: (options: never) => {
+					refuse();
+					return shader(options);
+				},
+			});
+			Object.assign(ctx.scene, {
+				addComputeInstances: async (description: never, options: never) => {
+					refuse();
+					return addComputeInstances(description, options);
+				},
+			});
+			await expect(createGrass(ctx, { ...field, shapes: 4, wind })).rejects.toThrow('E1101');
+			expect(made).toBe(3);
+			expect(live.size).toBe(0);
+		});
+
+	test('grass whose pass has no place frees the draw that waits for it', async () => {
+		const { ctx, live } = counted('webgpu');
+		Object.assign(ctx.render, {
+			addPass: () => {
+				throw new Error('E1501: no view is free');
+			},
+		});
+		await expect(createGrass(ctx, { ...field, wind })).rejects.toThrow('E1501');
+		expect(live.size).toBe(0);
+	});
+
 	test('a call on grass that was destroyed names the grass', async () => {
 		const { ctx } = counted('webgpu');
 		const grass = await createGrass(ctx, { ...field, wind });

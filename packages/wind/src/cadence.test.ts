@@ -62,7 +62,9 @@ function fakeContext(start: QualityPreset = 'medium', tier = 'webgpu') {
 	/** The passes that are switched off. */
 	const off = new Set<MadePass>();
 	/** The most passes that live at once, as the engine sets it. */
-	const most = { passes: 31 };
+	const most = { passes: 31, views: 32 };
+	/** The views that the page takes beside its passes: the camera's, and any that a test adds. */
+	const views = { taken: 1 };
 	/** The textures that `fromPass` gave, one for each pass. */
 	const textures: { destroy(): void }[] = [];
 	let place = 0;
@@ -115,6 +117,8 @@ function fakeContext(start: QualityPreset = 'medium', tier = 'webgpu') {
 						throw new Error(`E1220: the pass ${name}, which writes ${writes}, lives already`);
 				if (passes.length - removed.length >= most.passes)
 					throw Object.assign(new Error('E1220: no pass is free'), { code: 'E1220' });
+				if (passes.length - removed.length + views.taken >= most.views)
+					throw Object.assign(new Error('E1501: no view is free'), { code: 'E1501' });
 				const pass = { name, writes, place: ++place, options };
 				passes.push(pass);
 				return pass;
@@ -144,6 +148,7 @@ function fakeContext(start: QualityPreset = 'medium', tier = 'webgpu') {
 		ctx,
 		passes,
 		most,
+		views,
 		removed,
 		off,
 		steps,
@@ -441,36 +446,78 @@ describe('a preset change', () => {
 		}
 	});
 
-	test('removes the old pass first where the page has no pass free', async () => {
-		for (const between of [false, true]) {
-			const context = fakeContext('high');
-			const wind = windOn(context);
-			// The page's own passes take the other places.
+	// A page has at most 31 passes (E1220), and 32 views (E1501), which its camera, its reflection
+	// probe with 6 captures and its passes share.
+	const full = {
+		'31 passes': (context: ReturnType<typeof fakeContext>) => {
 			context.most.passes = 1;
-			for (const [preset, size] of [
-				['medium', 64],
-				['high', 128],
-			] as const) {
-				const old = wind.field.texture;
-				context.presetTo(preset);
-				if (between) await Promise.resolve();
-				wind.update();
-				expect(wind.field.texture).not.toBe(old);
-				expect(wind.field.size).toBe(128);
-				expect(context.passes.at(-1)?.options.size).toEqual([size, size]);
-				expect(context.removed).toEqual(context.passes.slice(0, -1));
-				expect(context.stats()?.bytes).toBe(size * size * 2 * 8);
-				wind.update();
-			}
-			// With no place at all, the readers get no box, so they read the steady field.
-			context.most.passes = 0;
-			context.presetTo('medium');
-			expect(() => wind.update()).toThrow('E1220');
-			expect(wind.field.size).toBe(0);
-			wind.update();
-			wind.destroy();
-			expect(context.removed).toHaveLength(context.passes.length);
-		}
+		},
+		'the camera, a probe and 25 passes': (context: ReturnType<typeof fakeContext>) => {
+			context.views.taken = 1 + 6 + 24;
+		},
+	};
+	for (const [name, fill] of Object.entries(full))
+		for (const between of [false, true])
+			test(`beside ${name}, a change ${between ? 'by the calibration' : 'in an update'} makes the new grid once the old one is gone`, async () => {
+				const context = fakeContext('high');
+				const wind = windOn(context);
+				fill(context);
+				const gone = () => context.removed.map((pass) => context.passes.indexOf(pass));
+				const now = () => ({ texture: wind.field.texture, size: wind.field.size });
+				/** What a reader before the wind and one after it have. */
+				const read = [now(), now()];
+				const whole = () => {
+					for (const { texture, size } of read) {
+						const at = context.textures.indexOf(texture);
+						expect(gone()).not.toContain(at);
+						// A box without a grid would read the neutral texture as air.
+						expect(size).toBe(at < 0 ? 0 : 128);
+					}
+				};
+				const frame = () => {
+					read[0] = now();
+					wind.update();
+					read[1] = now();
+					whole();
+				};
+				for (const [preset, size] of [
+					['medium', 64],
+					['high', 128],
+				] as const) {
+					frame();
+					const old = wind.field.texture;
+					context.presetTo(preset);
+					// The calibration's own frames run no update.
+					if (between) await Promise.resolve();
+					whole();
+					frame();
+					if (!between) {
+						expect(wind.field.size).toBe(0);
+						frame();
+					}
+					expect(wind.field.texture).not.toBe(old);
+					expect(wind.field.size).toBe(128);
+					expect(context.passes.at(-1)?.options.size).toEqual([size, size]);
+					expect(context.removed).toEqual(context.passes.slice(0, -1));
+					expect(context.stats()?.bytes).toBe(size * size * 2 * 8);
+					// The new grid takes its first cycle in the same frame.
+					expect(context.steps.at(-1)).toBe(size === 64 ? 18 : 26);
+				}
+				wind.destroy();
+				expect(context.removed).toHaveLength(context.passes.length);
+			});
+
+	test('with no place at all, the wind says so once and the readers take the steady air', () => {
+		const context = fakeContext('high');
+		const wind = windOn(context);
+		context.most.passes = 0;
+		context.presetTo('medium');
+		wind.update();
+		expect(() => wind.update()).toThrow('E1220');
+		expect(wind.field.size).toBe(0);
+		wind.update();
+		wind.destroy();
+		expect(context.removed).toHaveLength(context.passes.length);
 	});
 
 	test('takes the old pass again when the preset goes back at once', async () => {

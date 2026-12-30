@@ -73,7 +73,8 @@ export interface WindField {
 	 * it differs, give the material both: `material.setMaps({ wind: field.texture })` and
 	 * `material.setUniform('size', field.size)`, by the names that your WGSL declares. The old texture
 	 * lives until the next `wind.update()`, so a reader may do this before or after the update. Where
-	 * the page has as many passes as the engine takes, the old one goes at the change itself.
+	 * the page has as many passes or views as the engine takes, the new grid comes one update later.
+	 * Until then the field gives no grid: `size` is 0, and a reader takes the steady air.
 	 */
 	readonly texture: Texture;
 	/** The box's near corner across the ground, in meters: x and z. */
@@ -579,8 +580,10 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	// with a removed texture, whether a reader comes before or after the wind in the frame, and also
 	// where frames without an update follow a change that the engine's calibration makes.
 	//
-	// A page may have as many passes as the engine takes. The old pass then goes first, so that the
-	// wind blows on. A reader that comes before the wind draws that one frame without its texture.
+	// A page may have as many passes (E1220) or views (E1501) as the engine takes. The old pass then
+	// has to go first. The field shows no grid until the next update, which removes the old pass and
+	// makes the new one. So each reader takes the steady air for a frame, and none draws with a
+	// removed texture.
 	const rebuild = (): void => {
 		gridDirty = false;
 		if (pass) ctx.render.setPassEnabled(pass, false);
@@ -588,9 +591,9 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		try {
 			pass = makePass();
 		} catch (error) {
-			if (grids.length === 0 || (error as { code?: string }).code !== 'E1220') throw error;
-			removeLeft();
-			pass = makePass();
+			const { code } = error as { code?: string };
+			if (grids.length === 0 || (code !== 'E1220' && code !== 'E1501')) throw error;
+			gridDirty = true;
 		}
 		solved[0] = ctx.time.now - stepSeconds;
 		host.remove('wind');

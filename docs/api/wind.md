@@ -72,6 +72,8 @@ A `read` in each frame also takes the task's promise, which the engine makes. Un
 
 `createWind(ctx, options)` makes the field and the pass that fills it. `camera` is required, because the box follows its ground place. For a camera under a parent, such as one on a boat, call `update` in `onLateUpdate`, after the boat moves in `onUpdate`. Update what reads the field after it. In `onUpdate` the box follows such a camera one frame behind. The box that the setup makes stands about the world's origin until the first `update` in `onLateUpdate`. The field follows this one camera, also while another camera draws or a split screen shows a second view. Those views see the pushes and the gusts where the box stands, and the steady air beyond it. `box` is the box's width in meters, and `grid` its texels across each way.
 
+By design, a scene has one wind, which every reader shares. A second wind whose grid has the same size as the first one's throws [E1220](../errors/E1220.md), as when one has a `grid` of 64 and the other takes Medium's 64.
+
 `setBase(speed, heading)` sets the steady wind in meters a second, and the heading it blows toward in radians. `gust(at, strength)` sends a gust from a ground place `[x, z]`, whose wave travels along the heading. `push(at, strength)` shoves the air about a place, as a body moving through it does; a negative strength turns the other way. `setSurges({ strength, every, hold, turn })` turns on [long gusts](#long-gusts). `setSurges(null)` turns them off.
 
 `sample(x, y, z, out)` gives the analytic air at a world place, from the add-on's WebAssembly module or the TypeScript form before the module loads, for a level or a test. In the first minutes of a page, the browser makes a few small number objects for each call that passes changing fractions. `update()` places the box about the camera and sends the values. The [API reference](reference/wind.md#wind) lists every member with its type.
@@ -180,7 +182,7 @@ if (wind.field.texture !== texture) {
 }
 ```
 
-- Make this check once in each frame, before or after `wind.update()`. The old texture lives until the next update, so no frame draws without a texture. If your page already has the most render passes that the engine takes, 31, the old grid goes first, and a reader that runs before the wind can miss it for one frame. A frame that finds the same texture allocates nothing.
+- Make this check once in each frame, before or after `wind.update()`. The old texture lives until the next update, so no frame draws without a texture. If your page already has the most [render passes or views](render.md) that the engine takes, the old grid must go first. The new one then comes one update later. Until then `field.size` is 0 with a texture of its own, and the readers take the steady air. A frame that finds the same texture allocates nothing.
 - [`setMaps`](materials.md#changing-the-textures-of-a-custom-material) keeps the material's shaders, so nothing compiles again.
 - The grass, the water and the particles of the add-ons make this check themselves, in the call that you make in each frame. The grid of a page's own `grid` option never changes.
 
