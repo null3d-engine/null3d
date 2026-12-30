@@ -165,11 +165,12 @@ const LONGEST: f32 = 2.5;
 const LEAST_SHARE: f32 = 0.15;
 /// How far inside a layer a step to its floor or its top ends, in kilometres, which is more than the
 /// rounding of a height, and the most of a body's depth that one step outside the clouds climbs.
-const PAST_EDGE: f32 = 0.002;
+const PAST_EDGE: f32 = 0.004;
 const MOST_CLIMB: f32 = 0.2;
-/// The way to a floor or a top, in kilometres, that counts as none: about the finest that a height over a
-/// planet's center resolves, so no ray stands still before an edge.
-const AT_EDGE: f32 = 0.001;
+/// How near in height, in kilometres, a point counts as at an edge. It is more than the rounding of a
+/// height over a planet's center, so no ray stops twice at one edge, and less than [`PAST_EDGE`], so no
+/// step passes over a thin layer.
+const AT_EDGE: f32 = 0.002;
 /// The depth of cloud that the first step behind a surface takes, and how much more each next one.
 const FIRST_DEPTH: f32 = 0.35;
 const DEPTH_GROWTH: f32 = 1.35;
@@ -928,7 +929,7 @@ fn clear_way(ray: CloudRay, t: f32) -> vec2f {
         let edges = vec3f(heights.x + PAST_EDGE, heights.y - PAST_EDGE, heights.z - PAST_EDGE);
         for (var k = 0u; k < 3u; k++) {
             let way = reach_height(edges[k] - h, r, slope);
-            if way > AT_EDGE {
+            if way > 0.0 && abs(edges[k] - h) > AT_EDGE {
                 next = min(next, way);
             }
         }
