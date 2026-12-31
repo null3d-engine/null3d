@@ -248,6 +248,17 @@ describe('the hidden draws of the WebGL2 backend', () => {
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(2);
 	});
 
+	it('draw a mirrored pipeline with the opposite cull face, apart from the unmirrored one', async () => {
+		const { backend, calls, constant } = await started();
+		replay(backend, create(1, { flags: G.STATE_MIRRORED }), false);
+		steps(backend, 1);
+		expect(named(calls, 'cullFace').at(-1)).toEqual(['cullFace', constant('FRONT')]);
+		replay(backend, create(2, { flags: G.STATE_MIRRORED | G.STATE_CULL_FRONT }), false);
+		steps(backend, 1);
+		expect(named(calls, 'cullFace').at(-1)).toEqual(['cullFace', constant('BACK')]);
+		expect(named(calls, 'drawArraysInstanced')).toHaveLength(2);
+	});
+
 	it("bind a blank texture of each sampler's own kind, and a buffer to each uniform block", async () => {
 		const textures = [
 			{ name: 'albedo', group: 2, binding: 0 },

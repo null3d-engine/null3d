@@ -231,6 +231,8 @@ describe('the hidden draws', () => {
 			command({ flags: G.STATE_NO_DEPTH_TEST }),
 			command({ flags: G.STATE_BLEND_MIN }),
 			command({ flags: G.STATE_COLOR_RED_ONLY }),
+			command({ flags: G.STATE_MIRRORED }),
+			command({ flags: G.STATE_MIRRORED | G.STATE_CULL_FRONT }),
 		];
 		variants.push(
 			Uint32Array.of(0, 5, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL, 2, 0),
