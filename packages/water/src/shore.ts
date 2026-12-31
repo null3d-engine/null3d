@@ -504,7 +504,9 @@ function bandMesh(
 			const b = indexOf[j * cols + i + 1] as number;
 			const c = indexOf[(j + 1) * cols + i] as number;
 			const d = indexOf[(j + 1) * cols + i + 1] as number;
-			indices.push(a, b, c, b, d, c);
+			// Each triangle winds so its face looks up, as the sea's own mesh does. A shore mesh wound
+			// the other way lights as its underside and shows the sky's darkness instead of the sun.
+			indices.push(a, c, b, b, c, d);
 		}
 	const normals = new Float32Array(positions.length);
 	for (let at = 0; at < normals.length; at += 3) normals[at + 1] = 1;

@@ -677,7 +677,7 @@ the crest.
 
 The wash follows the same clock. Each swash runs up the sand and drains, and the wet film that it
 leaves dries over `dryTime`. The farthest height that is still wet is the decaying reach of the
-recent swashes, so the dark wet line stays after the water has drained and narrows between waves.
+recent swashes, so the damp wet line stays after the water has drained and narrows between waves.
 The sea draws a finer mesh of its own along the breakers and another for the wash on the sand; the
 sea's own surface hands the shallow band to them and cross-fades where the water deepens past the
 break. The sea draws first at full cover and the surf blends over it, so the two leave one coverage

@@ -1,5 +1,5 @@
 // The wash on the sand: the thin film that each shore wave leaves as its swash runs up the beach
-// and drains, the dark wet line it leaves behind, and the bright foam at the swash's front. The
+// and drains, the damp wet line it leaves behind, and the bright foam at the swash's front. The
 // film dries over the shore's dry time: the farthest height still wet at a point is the greatest
 // reach of the recent swashes, each less than the one before by the drying over one period. The
 // shore wave's clock gives both the reach and its memory, so the wash needs no state and draws the

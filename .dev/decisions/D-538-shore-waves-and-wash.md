@@ -4,9 +4,9 @@ Status: decided and built.
 
 Summary: `createOcean` takes a `shore`: a box and a depth function. The sea bakes a map of depth
 and travel time once at setup, slows its swell in the shallows, stands it up and breaks it into
-foam, and draws a wash that runs up the sand and leaves a dark, wet film that dries over `dryTime`.
-It draws on WebGPU, in compatibility mode and on WebGL2 with no new pass, reads no state in a frame
-and allocates nothing, and the core WebAssembly grows 0 B.
+foam, and draws a wash that runs up the sand and leaves a damp, warm wet film that dries over
+`dryTime`. It draws on WebGPU, in compatibility mode and on WebGL2 with no new pass, reads no
+state in a frame and allocates nothing, and the core WebAssembly grows 0 B.
 
 ## Question
 
@@ -90,9 +90,9 @@ The bake and mesh figures are from the shore's own unit tests and the Island box
 
 The breakers draw as lines of white water that rise and break in the shallows and thin over deep
 water. The wash runs up the sand as blue tongues with a bright line at the swash's front, and its
-film darkens the sand to a wet band that stays after the water drains and narrows as it dries. The
-sea without a shore draws as before. No other technique gives the slowing, the standing up, the
-breaking foam and the drying line together from one baked map.
+film dampens the sand to a warm band a little darker than the dry sand, which stays after the water
+drains and narrows as it dries. The sea without a shore draws as before. No other technique gives
+the slowing, the standing up, the breaking foam and the drying line together from one baked map.
 
 ## Decision
 
@@ -110,8 +110,10 @@ or the lowest tier takes them out.
 
 The wash's wet film is the decaying reach of the recent swashes at their peaks, each less than the
 one before by the drying over its age; the shader works out the eight recent peaks from the same
-clock, so no state grid or pass is needed. The island's own breakers, shore foam and painted wet
-band leave the sketch.
+clock, so no state grid or pass is needed. Its color is a warm damp-sand tone in linear light at a
+coverage of 0.55, so the film carries the wet line and its shine while the sand keeps its warmth
+instead of turning near black. The island's own breakers, shore foam and painted wet band leave
+the sketch.
 
 The alternatives considered were:
 

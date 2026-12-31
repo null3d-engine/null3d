@@ -239,9 +239,10 @@ export interface Ocean {
 
 /** The default meters of depth over which the water's own color takes over from the bed. */
 const BODY_DISTANCE = 12;
-/** The share of the sand that the wet film darkens, and the linear color that it lays over the sand. */
+/** The largest share of a pixel that the wet film covers. */
 const WASH_ALPHA = 0.55;
-const WET_FILM = [0.13, 0.075, 0.035] as const;
+/** The wet film's linear color: a warm damp-sand tone, a little darker than the pale beach sand. */
+const WET_FILM = [0.26, 0.185, 0.105] as const;
 /** The roughness of the wet sand's film. */
 const WASH_ROUGHNESS = 0.5;
 /** The passes that the add-on added, so that each reflection names a texture of its own. */

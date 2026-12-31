@@ -316,13 +316,32 @@ describe('the surf and wash meshes', () => {
 		expect(highest).toBeGreaterThan(0);
 		expect(lowest).toBeLessThanOrEqual(0);
 		expect(highest).toBeLessThan(shape.runUp * 1.3 + 1.8);
-		// Every index names a vertex, and every triangle is whole.
+		// Every index names a vertex, every triangle is whole, and each triangle faces up as the sea's
+		// own mesh does, so the wash lights in the sun rather than as a back face.
 		for (const mesh of [surf, wash]) {
-			const count = (mesh.positions as Float32Array).length / 3;
+			const positions = mesh.positions as Float32Array;
+			const count = positions.length / 3;
 			const indices = mesh.indices as Uint32Array;
 			expect(indices.length % 3).toBe(0);
 			expect(indices.length).toBeGreaterThan(0);
 			for (const index of indices) expect(index).toBeLessThan(count);
+			for (let at = 0; at < indices.length; at += 3) {
+				const [a, b, c] = [
+					(indices[at] as number) * 3,
+					(indices[at + 1] as number) * 3,
+					(indices[at + 2] as number) * 3,
+				] as const;
+				const [ux, uz] = [
+					(positions[b] as number) - (positions[a] as number),
+					(positions[b + 2] as number) - (positions[a + 2] as number),
+				] as const;
+				const [vx, vz] = [
+					(positions[c] as number) - (positions[a] as number),
+					(positions[c + 2] as number) - (positions[a + 2] as number),
+				] as const;
+				// The y part of the cross product of the two edges: above zero, the face looks up.
+				expect(uz * vx - ux * vz).toBeGreaterThan(0);
+			}
 		}
 	});
 
