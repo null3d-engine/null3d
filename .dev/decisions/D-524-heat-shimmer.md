@@ -1,6 +1,6 @@
 # D-524: Heat shimmer as an effect of the particles add-on
 
-Status: decided and built. `createHeatShimmer` draws on WebGPU, compatibility mode and WebGL2, and its frame path allocates nothing. The Island showcase draws it over its town. Its cost on a real GPU is not measured.
+Status: decided and built. `createHeatShimmer` draws on WebGPU, compatibility mode and WebGL2, and its frame path allocates nothing. The Island showcase draws it over its town. On an Apple M3 Max at High, its pass takes 0.56 to 0.91 ms of GPU time a frame over the Island route by day. The phone cost is not measured.
 
 Summary: `createHeatShimmer` of `@null3d/particles` bends the picture behind boxes of hot air. It is a custom effect over the scene's color and depth, so the engine has no code for it. The waves of the bend are the shader library's `null3d::bend`, which the view from under the water uses too.
 
@@ -40,3 +40,4 @@ The docs page of the particles add-on describes the effect, and the skills name 
 - **Garbage.** `tests/image/heat-frame-alloc.spec.ts` finds no allocation in the frame path.
 - **Under the water.** That view draws the same bytes with the shared waves as with waves of its own, on WebGPU, compatibility mode and WebGL2.
 - **The engine.** Every file of the engine that the size report measures, the core and the workers among them, has the same size with and without the waves in the library.
+- **Cost on a device.** On an Apple M3 Max at High, a canvas of 1512 x 860 CSS pixels at a pixel ratio of 2 (3024 x 1720), the shimmer's pass takes 0.56 to 0.91 ms of GPU time a frame on the Island route by day, on the view held at 35 s and over the flight from 35 to 55 s, running in 91 to 97 per cent of frames. The frame takes 68 to 101 ms through the same runs as the GPU's clock state changes, and the frame time with and without `?shimmer=off` overlaps within that spread. No phone was measured.
