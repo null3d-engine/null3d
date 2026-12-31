@@ -3,7 +3,7 @@
 #import null3d::ibl::{environment_irradiance}
 #import null3d::lighting::{ambient_irradiance, distance_attenuation, spot_attenuation}
 #import null3d::probe_grid::{has_probe_grid, probe_grid_light}
-#import null3d::shadows::{shadows, sun_soft_cloud_map, sun_soft_cloud_mean, sun_soft_cloud_open, sun_soft_stored, sun_uv}
+#import null3d::shadows::{shadows, sun_soft_cloud_map, sun_soft_cloud_mean, sun_soft_cloud_open, sun_soft_loaded, sun_uv}
 
 // The scene's light at one place of a particle, for the vertex shader of the particle templates' LIT
 // builds (decision record D-570). A particle is a puff of small drops that scatters light, so it has
@@ -20,7 +20,9 @@
 // across the quad.
 //
 // The LIT builds take the shadow library's SUN_JOIN form, whose shadow map is a plain texture that
-// both GPU paths read in a vertex shader, whether the sun's edges are soft or not.
+// both GPU paths read in a vertex shader, whether the sun's edges are soft or not. The vertex stage
+// loads the four texels around the lookup one by one, because a gather is a fragment shader
+// operation.
 //
 // No loop here reads a uniform array at an index that is the same for the whole draw: some Adreno
 // drivers link no vertex shader that does (AGENTS.md hard rule 21). The cascades and the lamps are
@@ -32,7 +34,8 @@
 const PI: f32 = 3.14159265;
 /// The share of the shadow distance over which the sun's shadows fade out, as surfaces fade theirs.
 const FADE_SHARE: f32 = 0.1;
-/// The nearest that a lamp counts, in meters. Closer in, its light grows without bound.
+/// The nearest that a lamp counts, in meters. Its light falls off with the distance to this clamp,
+/// so a particle at a lamp's place takes at most sixteen times its light at the clamp.
 const NEAREST_LAMP: f32 = 0.25;
 
 /// How a particle scatters: how round it is, from 0 to 1, and the share of light that it sends
@@ -129,7 +132,7 @@ fn sun_open(seen: vec3f) -> f32 {
     let at = sun_uv(clip) * size - 0.5;
     let first = floor(at);
     let blend = at - first;
-    let four = step(sun_soft_stored(first, layer, size), vec4f(clip.z));
+    let four = step(sun_soft_loaded(first, layer, size), vec4f(clip.z));
     let lit = mix(mix(four.x, four.y, blend.x), mix(four.z, four.w, blend.x), blend.y);
     let faded = mix(lit, 1.0, smoothstep(end * (1.0 - FADE_SHARE), end, along));
     // The light may draw a share of its shadow alone.

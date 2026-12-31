@@ -331,11 +331,12 @@ fn receiver_plane(
 }
 
 #ifdef SUN_JOIN
-/// The depths that four texels of layer `layer` of the cascades store: the texel at `first`, in whole
-/// texels from the map's corner, the next along x, the next along y and the next along both.
-/// `size` is the texels on each side of a layer. Texels past the layer's edge read the edge's own.
-fn sun_soft_stored(first: vec2f, layer: u32, size: f32) -> vec4f {
-#ifdef WEBGL2
+/// The depths that four texels of layer `layer` of the cascades store, loaded one by one: the texel
+/// at `first`, in whole texels from the map's corner, the next along x, the next along y and the
+/// next along both. `size` is the texels on each side of a layer. Texels past the layer's edge read
+/// the edge's own. A vertex shader reads the map this way on both GPU paths, because a gather is
+/// a fragment shader operation.
+fn sun_soft_loaded(first: vec2f, layer: u32, size: f32) -> vec4f {
     let last = vec2i(i32(size) - 1);
     let near = clamp(vec2i(first), vec2i(0), last);
     let far = clamp(vec2i(first) + 1, vec2i(0), last);
@@ -345,6 +346,14 @@ fn sun_soft_stored(first: vec2f, layer: u32, size: f32) -> vec4f {
         textureLoad(shadow_map, vec2i(near.x, far.y), layer, 0).r,
         textureLoad(shadow_map, far, layer, 0).r,
     );
+}
+
+/// The depths that four texels of layer `layer` of the cascades store: the texel at `first`, in whole
+/// texels from the map's corner, the next along x, the next along y and the next along both.
+/// `size` is the texels on each side of a layer. Texels past the layer's edge read the edge's own.
+fn sun_soft_stored(first: vec2f, layer: u32, size: f32) -> vec4f {
+#ifdef WEBGL2
+    return sun_soft_loaded(first, layer, size);
 #else
     // One read gives the four texels around the corner that they share: the next along y, the
     // next along both, the next along x, then the first.

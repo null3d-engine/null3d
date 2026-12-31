@@ -37,14 +37,14 @@ A particle is a puff of small drops, not a solid surface. Each light scatters to
 - `E` is the light that arrives. The phase is Henyey and Greenstein's, which the fog uses too, with `scattering` as its share forward. Mist in front of the sun glows.
 - `n` is the normal of a ball that fills the quad. Its part across the view equals the place on the quad, so it is a linear function already. Its part toward the camera takes its mean over the disc, two thirds. `n·l` of a far light is then linear too, so the interpolation between the corners is exact, and the seam between the quad's two triangles does not show. A lamp close by and a shadow's edge are not linear, and they blend across the quad.
 
-  A normal of unit length at the corners tilts by 45 degrees at most, and its lit side is too weak to see.
+  The corner normal is the shared middle plus the corner's side across the quad. The middle is two thirds of the way to the camera. At a corner the side has length √2. There the normal is about 1.56 long and tilts up to about 65 degrees from the way to the camera. Light on that side reaches the corner more strongly than a unit normal would. At the far corner the normal points away from the light, and the fragment shader ends the light at zero there.
 - With `roundness` 0 a particle scatters as the fog does, so it matches the air. With 1 it has a full lit side and a dark side. With an even phase, the mean over all directions is the same for each value, so the setting moves light and adds none.
 
   A phase that sends light forward favors the lights behind the particle, whose dark side the camera sees. There a round particle is darker: at its middle, by the share `2/3 × roundness × scattering`.
 
 The sky, the ambient light and the probe grid give their irradiance at `n`, mixed by `roundness` with the mean of both sides.
 
-The sun's shadow takes one read of four texels, from the first cascade that holds the corner, with no blend between cascades. Clouds that shade the scene take one read more.
+The sun's shadow takes four texels from the first cascade that holds the corner. It blends no two cascades. The vertex stage loads the four texels one by one on both GPU paths, since a gather is a fragment shader operation. The clouds that shade the scene take one read more.
 
 ## Picking the lamps
 
@@ -61,6 +61,8 @@ The corners look better than one color for each particle: the lit side is what m
 - Lamps take no shadow read, so a lamp lights particles behind a wall in its range.
 - Area lights and a spot light's projected image do not reach particles.
 - A shadow edge that crosses one large particle is as soft as the particle is wide. Smaller particles show it more sharply.
+- A particle reads the cascades alone. The hero tile and the blend between two cascades do not reach it.
+- At `roundness` 0 the sky's quadratic spherical-harmonic band still varies with the corner normal, as the probe grid does, because an even average of the two sides keeps them. A quad can then vary a little across its corners. Its two triangles can differ along the diagonal. The sun, fill, ambient and lamp terms are exact there.
 
 ## Consequences
 
