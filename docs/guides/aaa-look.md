@@ -113,6 +113,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Area lights | Windows, signs and long tubes | `scene.createRectAreaLight` and `scene.createTubeLight` ([Area lights](../api/lights.md#area-lights)) |
 | A picture in a lamp's light | Window frames, leaves and patterned lamps | `map` on a spot light ([Spot light maps](../api/lights.md#spot-light-maps)) |
 | Ambient occlusion | Every scene | `post.set({ ao: { radius: 0.5 } })` ([Ambient occlusion](../api/post.md#ambient-occlusion)) |
+| Capsule shadows | People and other upright objects in shade | `scene.setCapsuleShadows(capsules, count)` ([Capsule shadows](../concepts/post-processing.md#capsule-shadows)) |
 
 ## Sky and air
 

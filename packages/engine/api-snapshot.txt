@@ -2804,6 +2804,8 @@ declare class Scene implements ViewHolder {
 	raycastBatch(rays: ArrayLike<number>, options: RaycastOptions | undefined, out: RaycastBatchHits): number;
 	setActiveCamera(camera: Camera): void;
 	setBackground(background: BackgroundSource | ColorInput, options?: BackgroundOptions): void;
+	setCapsuleShadowStrength(strength: number): void;
+	setCapsuleShadows(capsules: ArrayLike<number> | null, count?: number): void;
 	setCloudShadows(options: CloudShadowOptions | null): void;
 	setDecalLayers(mask: number): void;
 	setEnvironment(environment: Environment | null, options?: EnvironmentOptions): void;
@@ -4752,6 +4754,7 @@ declare const SHADER_FEATURES: readonly [
 	"background",
 	"bloom",
 	"bump",
+	"capsules",
 	"cards",
 	"cloud_layers",
 	"cloud_shadow",

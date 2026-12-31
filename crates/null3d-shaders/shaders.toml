@@ -626,11 +626,30 @@ variants.webgpu = { defs = ["REDUCE"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2", "REDUCE"], targets = ["glsl"] }
 
 # A page downloads the steps of the screen texture, ambient occlusion's and screen-space
-# reflections', when the sketch first turns either on: reflections draw on ambient occlusion's grid
-# and use its depth step. The frames keep the opaque pass without them until the steps' pipelines
-# are built.
+# reflections', when the sketch first turns either on, or gives the first capsule of capsule
+# shadows: reflections and capsules draw on ambient occlusion's grid and use its depth step. The
+# frames keep the opaque pass without them until the steps' pipelines are built.
 [first_use.ao]
 shaders = ["ao", "ao_ms", "ssr", "ssr_reduce", "bounce"]
+
+# Capsule shadows (see capsule.wgsl): a box around each capsule's reach, whose fragment rebuilds
+# the surface from the depth copy, takes its normal from the horizon step and writes the share of
+# the ambient light that the capsule hides into the screen texture's first channel, blended with
+# the smallest of the two and only that channel written. Its group 0 has layout CAPSULE. It draws
+# after ambient occlusion's denoise step on ambient occlusion's grid, so it needs that step's depth
+# copy and normals, and runs without ambient occlusion where the target exists. The WebGL2 variant
+# counts rows from the bottom.
+[shaders.capsule]
+file = "capsule.wgsl"
+by_device = true
+pipelines.main = { vertex = "vs", fragment = "fs" }
+variants.webgpu = { targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], targets = ["glsl"] }
+
+# A page downloads capsule shadows' shader when the sketch first gives capsules, with the steps of
+# ambient occlusion that it draws on (see [first_use.ao]).
+[first_use.capsules]
+shaders = ["capsule"]
 
 # Screen-space bounce light's steps on ambient occlusion's grid (see bounce.wgsl): `trace` casts
 # each texel's rays through the depth copy and writes the light that the frame before showed at
