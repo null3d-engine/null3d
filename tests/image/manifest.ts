@@ -2557,6 +2557,11 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// from a point light too, which the presets below High leave off; the switch turns it on so
 	// that compatibility mode, which runs Medium, draws the picture that the others do (its eight
 	// tiles hold one point light).
+	//
+	// On SwiftShader the soft sun's edge and the soft lamps are drawn at Medium without MSAA: at
+	// High with MSAA the software GPU lost its WebGL2 context on both scenes (run 53030001239).
+	// Medium keeps the 16 taps of each soft edge, the point light's tiles, the tint and the clouds,
+	// draws FXAA as the presets below Ultra do (D-556), and takes 512-texel tiles (D-587).
 	...(
 		[
 			['colored-shadows', ''],
@@ -2570,6 +2575,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			name,
 			sketch: `tests/pages/sketches/colored-shadow-casters-sketch.ts${query}`,
 			switches,
+			...(name === 'colored-shadows-soft' || name === 'colored-shadows-lamps'
+				? { swiftShaderSwitches: ['preset=medium', 'antialias=preset'] }
+				: {}),
 			hold: 0,
 			size: [480, 270],
 			sameOnEveryTier: true,

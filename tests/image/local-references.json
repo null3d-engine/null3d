@@ -1,9 +1,33 @@
 {
+	"chromium-swiftshader/compat/demo-terrain.png": {
+		"test": "demo-terrain",
+		"tier": "compat",
+		"date": "2026-12-31",
+		"reason": "D-587 adds SwiftShader switches to this test after CI run 53030001239 lost its WebGL2 context at High; drawn on a Mac's SwiftShader with CI=1 for the lighter scene, and CI's own drawing replaces it if it differs"
+	},
+	"chromium-swiftshader/compat/demo-water.png": {
+		"test": "demo-water",
+		"tier": "compat",
+		"date": "2026-12-31",
+		"reason": "D-587 adds SwiftShader switches to this test after CI run 53030001239 lost its WebGL2 context at High; drawn on a Mac's SwiftShader with CI=1 for the lighter scene, and CI's own drawing replaces it if it differs"
+	},
 	"chromium-swiftshader/compat/water-edge-sea.png": {
 		"test": "water-edge-sea",
 		"tier": "compat",
 		"date": "2026-12-23",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new scene of the water add-on; CI's own drawing replaces it if it differs"
+	},
+	"chromium-swiftshader/webgl2/demo-terrain.png": {
+		"test": "demo-terrain",
+		"tier": "webgl2",
+		"date": "2026-12-31",
+		"reason": "D-587 adds SwiftShader switches to this test after CI run 53030001239 lost its WebGL2 context at High; drawn on a Mac's SwiftShader with CI=1 for the lighter scene, and CI's own drawing replaces it if it differs"
+	},
+	"chromium-swiftshader/webgl2/demo-water.png": {
+		"test": "demo-water",
+		"tier": "webgl2",
+		"date": "2026-12-31",
+		"reason": "D-587 adds SwiftShader switches to this test after CI run 53030001239 lost its WebGL2 context at High; drawn on a Mac's SwiftShader with CI=1 for the lighter scene, and CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/webgl2/gltf-texture-transform.png": {
 		"test": "gltf-texture-transform",
@@ -35,6 +59,18 @@
 		"date": "2026-12-11",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 after the leaf cards' growth point moved; CI's own drawing replaces it if it differs"
 	},
+	"chromium-swiftshader/webgpu/colored-shadows-lamps.png": {
+		"test": "colored-shadows-lamps",
+		"tier": "webgpu",
+		"date": "2026-12-31",
+		"reason": "D-587 adds SwiftShader switches to this test after CI run 53030001239 lost its WebGL2 context at High; drawn on a Mac's SwiftShader with CI=1 for the lighter scene, and CI's own drawing replaces it if it differs"
+	},
+	"chromium-swiftshader/webgpu/colored-shadows-soft.png": {
+		"test": "colored-shadows-soft",
+		"tier": "webgpu",
+		"date": "2026-12-31",
+		"reason": "D-587 adds SwiftShader switches to this test after CI run 53030001239 lost its WebGL2 context at High; drawn on a Mac's SwiftShader with CI=1 for the lighter scene, and CI's own drawing replaces it if it differs"
+	},
 	"chromium-swiftshader/webgpu/custom-cutout-motion.png": {
 		"test": "custom-cutout-motion",
 		"tier": "webgpu",
@@ -46,6 +82,18 @@
 		"tier": "webgpu",
 		"date": "2026-10-27",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch's CI run has not drawn them yet"
+	},
+	"chromium-swiftshader/webgpu/demo-terrain.png": {
+		"test": "demo-terrain",
+		"tier": "webgpu",
+		"date": "2026-12-31",
+		"reason": "D-587 adds SwiftShader switches to this test after CI run 53030001239 lost its WebGL2 context at High; drawn on a Mac's SwiftShader with CI=1 for the lighter scene, and CI's own drawing replaces it if it differs"
+	},
+	"chromium-swiftshader/webgpu/demo-water.png": {
+		"test": "demo-water",
+		"tier": "webgpu",
+		"date": "2026-12-31",
+		"reason": "D-587 adds SwiftShader switches to this test after CI run 53030001239 lost its WebGL2 context at High; drawn on a Mac's SwiftShader with CI=1 for the lighter scene, and CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/webgpu/gltf-clearcoat-car-paint.png": {
 		"test": "gltf-clearcoat-car-paint",
