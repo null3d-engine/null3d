@@ -786,6 +786,23 @@ describe('the grass batches', () => {
 		expect(await switched({ shadowDistance: 30 })).toEqual([false, true]);
 		expect(await switched({})).toEqual([]);
 	});
+	test('the blades let light through by default, and a share of 0 takes the plain material', async () => {
+		const sharesOf = async (options: Partial<Parameters<typeof createGrass>[1]>) => {
+			const { ctx, materials } = context('high');
+			await createGrass(ctx, { ...field, ...options });
+			const { diffuseTransmission, uniforms } = materials[0] as {
+				diffuseTransmission?: number;
+				uniforms: { translucency: number };
+			};
+			return [diffuseTransmission, uniforms.translucency];
+		};
+		expect(await sharesOf({})).toEqual([0.8, 0.8]);
+		expect(await sharesOf({ translucency: 0.35 })).toEqual([0.35, 0.35]);
+		expect(await sharesOf({ translucency: 2 })).toEqual([1, 1]);
+		// The option picks the engine's light-through builds by its presence, so none must reach it.
+		for (const none of [0, -2, Number.NaN])
+			expect(await sharesOf({ translucency: none })).toEqual([undefined, 0]);
+	});
 	test('a mown lawn raises no stem, and a flat blade shows no fold', async () => {
 		const uniformsOf = async (options: Partial<Parameters<typeof createGrass>[1]>) => {
 			const { ctx, materials } = context('high');

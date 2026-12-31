@@ -101,6 +101,7 @@ A `Surface` holds the values that the engine lights. Colors are linear, as the e
 | `thickness` | `f32` | The thickness of the volume under the point, in the mesh's own units, which bends the light that passes through |
 | `diffuseTransmission` | `f32` | How much of the point's diffuse light passes through to the other side, from 0 to 1, in a material that lets light through thin surfaces ([Light through thin surfaces](#light-through-thin-surfaces)) |
 | `diffuseTransmissionColor` | `vec3f` | The linear color that tints the light that passes through to the other side |
+| `diffuseTransmissionNormal` | `vec3f` | The unit normal of the side that the light through the point shows on, in world space: the light that falls on the reverse of it passes through. It starts as the input's normal ([Light through thin surfaces](#light-through-thin-surfaces)) |
 | `clearcoat` | `f32` | How much of a clear coat covers the point, from 0 to 1 ([Clear coat and sheen](#clear-coat-and-sheen)) |
 | `clearcoatRoughness` | `f32` | The coat's perceptual roughness, from 0 to 1 |
 | `clearcoatNormal` | `vec3f` | The coat's unit normal in world space. It starts as the input's normal, before any normal map bends the surface under it |
@@ -110,7 +111,7 @@ A `Surface` holds the values that the engine lights. Colors are linear, as the e
 | `iridescenceIor` | `f32` | The film's index of refraction, 1 or more |
 | `iridescenceThickness` | `f32` | The film's thickness in nanometers |
 
-`defaultSurface(input)` returns the surface that the material's own options make. The base color is `color` times the vertex color, which a row of an instance batch with row values multiplies by the row's color. `metalness`, `roughness` and the emissive light come from the options too. The normal, the diffuse normal and the sky's normal are the input's normal.
+`defaultSurface(input)` returns the surface that the material's own options make. The base color is `color` times the vertex color, which a row of an instance batch with row values multiplies by the row's color. `metalness`, `roughness` and the emissive light come from the options too. The normal, the diffuse normal, the sky's normal and the normal of the light through the point are the input's normal.
 
 The occlusion is 1, and it multiplies screen-space occlusion. The irradiance and the reflection are zero. The transmission, the thickness, the diffuse transmission and its color, and the layers' values are the material's, and the coat's normal is the input's. Start from it, and change only the fields that your look needs:
 
@@ -552,6 +553,14 @@ const grass = materials.shader({
 - Only WGSL that sets or reads the surface's `diffuseTransmission` or `diffuseTransmissionColor` builds the shaders that light the back. The material also needs the `diffuseTransmission` option at creation. Without the WGSL, the option throws [E1217](../errors/E1217.md).
 - The base color does not tint the light from behind. To tint it, set the color from the base color, as above.
 - In an instance batch, the [row's color](../concepts/instances.md#per-row-colors) already tints the `diffuseTransmissionColor` that `defaultSurface` returns. `s.baseColor` holds the row's color too, so do not multiply the two.
+- The light that falls on the reverse of `s.normal` passes through, unless the function names another side with `s.diffuseTransmissionNormal`. Soft grass needs one: its `s.normal` leans up, so that a field lights evenly, and a sun more than a little above the horizon then never counts as behind a blade. Name the side that the camera sees, and the lamps, the gloss and the front light keep `s.normal`:
+
+```wgsl
+s.normal = leaningNormal;
+s.diffuseTransmissionNormal = sideThatTheCameraSees;
+```
+
+- Only WGSL that names `diffuseTransmissionNormal` builds it in. Other materials keep the builds that they had.
 
 ## Clear coat and sheen
 

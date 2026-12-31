@@ -20,6 +20,12 @@
 /// `gather_back_light` sums while the lights light its front.
 var<private> back_irradiance: vec3f;
 
+#ifdef CUSTOM_DIFFUSE_TRANSMISSION_NORMAL
+/// The unit normal of the side that the light from behind shows on, in the builds of a surface that
+/// names one apart from its shading normal. The shader sets it before any light gathers.
+var<private> through_normal: vec3f;
+#endif
+
 /// The normal that a shadow lookup takes for a light in the direction `to_light`: the surface's
 /// unit `normal` where the light falls on its front, and the reverse where it falls on its back, so
 /// the lookup moves the point toward the light either way.
@@ -29,9 +35,13 @@ fn lit_side(normal: vec3f, to_light: vec3f) -> vec3f {
 
 /// Adds one direct light's share of the light that reaches the back of a surface with unit
 /// `normal`. `to_light` points toward the light, and `incoming` is its color after its fall-off
-/// and its shadows.
+/// and its shadows. A surface that names a normal for the light from behind takes that one.
 fn gather_back_light(normal: vec3f, to_light: vec3f, incoming: vec3f) {
+#ifdef CUSTOM_DIFFUSE_TRANSMISSION_NORMAL
+    back_irradiance += saturate(-dot(through_normal, to_light)) * incoming;
+#else
     back_irradiance += saturate(-dot(normal, to_light)) * incoming;
+#endif
 }
 
 /// The light that a thin surface lets through to its front. `indirect` is the ambient,
