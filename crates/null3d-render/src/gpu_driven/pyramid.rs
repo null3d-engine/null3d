@@ -114,6 +114,7 @@ impl Pyramids {
     /// Records the creation of occlusion culling's pipelines, the depth pyramid's and the two
     /// culling phases', in the list of `frame`, unless they exist. Returns true when it recorded
     /// them.
+    #[optimize(size)]
     pub(super) fn create_pipelines(
         &mut self,
         list: &mut DrawList,
@@ -146,6 +147,7 @@ impl Pyramids {
     /// render graph made its textures again (`remade`), which makes the depth target again under
     /// its id. `depth` is the view's depth target. Returns true when it made the pyramid's buffer,
     /// which the view's occlusion group names too.
+    #[optimize(size)]
     pub(super) fn prepare(
         &mut self,
         list: &mut DrawList,

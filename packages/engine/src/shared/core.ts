@@ -658,7 +658,7 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	setMaterialValue(material: number, param: number): number;
 	/** Sets or clears one row flag (`MATERIAL_FLAG_*`) of a material after its creation. */
-	setMaterialFlag(material: number, bit: number, enabled: number): number;
+	setMaterialFlag(material: number, bit: number, on: boolean): number;
 	/**
 	 * Changes `count` custom values of a material, the first call values, from float `at` of its row
 	 * of custom values: a custom material's uniform, as the shader compiler placed it.
@@ -1669,7 +1669,8 @@ export interface CoreGlue extends CoreErrors {
 	updateAnimations(stepUs: number): number;
 }
 
-const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
+/** The core's functions, which a development build looks for as the core loads. */
+export const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'initSync',
 	'engineVersion',
 	'isThreadedBuild',
@@ -2013,6 +2014,14 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setLayerMask',
 	'setClipEvents',
 	'updateAnimations',
+	'cellsRefused',
+	'frameRests',
+	'setStillEnabled',
+	'pipelinesReplaced',
+	'setListsFades',
+	'setCloudReference',
+	'setBatchOrigin',
+	'setMaterialFlag',
 ];
 
 /** Stack size for each engine thread. */

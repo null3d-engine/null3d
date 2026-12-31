@@ -64,7 +64,7 @@ The sketch thread times the parallel loops that it hands out, to decide when to 
 
 In CI's `--middle-tier` step on WebGPU, a build that times every frame's loops reads 7.5 and 10.7 bytes per frame there. The budget is 4.
 
-By the owner's choice, the loops stay untimed until a frame hands out 2,048 or more units of parallel work (`JOB_TIMED_WORK` in `packages/engine/src/sketch/runner.ts`). The core counts the work with no clock, through one loop call that takes it (`JobSystem::parallel_for_work` in `crates/null3d-core/src/jobs.rs`). A loop of fixed-size chunks of rows, objects or words gives its items. A loop whose items differ in size gives the work inside them:
+By the owner's choice, the loops stay untimed until a frame hands out 2,048 or more units of parallel work (`JOB_TIMED_WORK` in `packages/engine/src/sketch/job-growth.ts`). The core counts the work with no clock, through one loop call that takes it (`JobSystem::parallel_for_work` in `crates/null3d-core/src/jobs.rs`). A loop of fixed-size chunks of rows, objects or words gives its items. A loop whose items differ in size gives the work inside them:
 
 | Loop | Unit of work |
 | --- | --- |
