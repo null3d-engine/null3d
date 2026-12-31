@@ -644,7 +644,6 @@ export interface EngineCapabilities {
 	directDraws: boolean;
 	drawPath: DrawPathReason;
 	features: string[];
-	halfPrecision: boolean;
 	hdr: boolean;
 	limits: Record<string, null | number>;
 	maxCanvasSize: number;

@@ -624,8 +624,6 @@ const NULL3D_PAGES = [
 	['null3d-webgl2-low', 'WebGL2 with low latency', 'threejs-webgl'],
 	['null3d-webgpu-cells-off', 'WebGPU without cell culling', 'threejs-webgpu'],
 	['null3d-webgl2-cells-off', 'WebGL2 without cell culling', 'threejs-webgl'],
-	['null3d-webgpu-half', 'WebGPU at half precision', 'threejs-webgpu'],
-	['null3d-webgl2-half', 'WebGL2 at half precision', 'threejs-webgl'],
 	['null3d-webgpu-prepass', 'WebGPU with the depth prepass', 'threejs-webgpu'],
 	['null3d-webgl2-prepass', 'WebGL2 with the depth prepass', 'threejs-webgl'],
 	['null3d-webgpu-index', 'WebGPU with instance data by index', 'threejs-webgpu'],

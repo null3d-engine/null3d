@@ -88,14 +88,6 @@ const LINE_EDGE_TOLERANCE = { maxDiffRatio: 0.0075 };
 const LAMP_WALL_TOLERANCE = { threshold: 0.02, maxDiffRatio: 0.001 };
 
 /**
- * The switch of tests that compare exact colors with another test's references, such as a scene far
- * out against its image at the origin. Half precision rounds colors differently, by one step in
- * most changed pixels, so these tests keep full precision even when a run turns half precision on
- * for every page. Positions keep full precision either way, which is what they test.
- */
-const FULL_PRECISION = 'half=off';
-
-/**
  * The switch that pins the scene color to 16-bit floats, so a page draws one image on every path.
  * The tests that compare pages which must draw a scene's image take it: the packed small float
  * format's dither turns the tiny numeric differences those pages allow into a step on many pixels,
@@ -1464,7 +1456,7 @@ const DEPTH_MODES: readonly DepthMode[] = ['standard', 'reversed-gl', 'reversed'
 /** The sketch of the room scene's tests. */
 const ROOM_SKETCH = 'tests/pages/sketches/room-sketch.ts';
 
-/** The tests of every feature, before the depth prepass and half precision draw some again. */
+/** The tests of every feature, before the depth prepass draws some again. */
 const FEATURE_TESTS: readonly ImageTest[] = [
 	// A clear color, read back through the engine's readback on each GPU interface.
 	{ name: 'clear', page: 'tests/pages/clear.html', size: [64, 64], tiers: ['webgpu', 'webgl2'] },
@@ -2432,7 +2424,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/cells-sketch.ts?x=100000',
 		hold: 1,
 		reference: 'cells',
-		switches: [FULL_PRECISION, HDR_SCENE_COLOR],
+		switches: [HDR_SCENE_COLOR],
 		tolerance: { threshold: 0, maxDiffRatio: 0.0003 },
 	},
 	{
@@ -2440,7 +2432,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: `tests/pages/sketches/cells-sketch.ts?x=${977 * 1024}`,
 		hold: 1,
 		reference: 'cells',
-		switches: [FULL_PRECISION, HDR_SCENE_COLOR],
+		switches: [HDR_SCENE_COLOR],
 		tolerance: FAR_OUT_TOLERANCE,
 	},
 	// The same scene at the Earth's radius, 0.3 m past a whole meter, in large-world mode: root
@@ -2452,7 +2444,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/cells-sketch.ts?x=6378137.3&origin',
 		hold: 1,
 		reference: 'cells',
-		switches: [FULL_PRECISION, 'largeWorld', HDR_SCENE_COLOR],
+		switches: ['largeWorld', HDR_SCENE_COLOR],
 		tolerance: { threshold: 0, maxDiffRatio: 0.0003 },
 	},
 	// Debug drawing: every shape of ctx.debug over a small scene, the axes of a spinning box and the
@@ -2470,7 +2462,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 1,
 		size: [400, 225],
 		modes: ['pipelined', 'single-threaded'],
-		switches: [FULL_PRECISION, HDR_SCENE_COLOR],
+		switches: [HDR_SCENE_COLOR],
 		tolerance: { threshold: 0, maxDiffRatio: 0 },
 		swiftShaderTolerance: { maxDiffRatio: 1 / (400 * 225) },
 		deviceTolerance: LINE_EDGE_TOLERANCE,
@@ -2485,7 +2477,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 1,
 		size: [400, 225],
 		reference: 'debug',
-		switches: [FULL_PRECISION, HDR_SCENE_COLOR],
+		switches: [HDR_SCENE_COLOR],
 		tolerance: FAR_OUT_TOLERANCE,
 		deviceTolerance: LINE_EDGE_TOLERANCE,
 	},
@@ -3128,7 +3120,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		...ORTHO,
 		sketch: `${ORTHO.sketch}?x=${977 * 1024}`,
 		reference: 'ortho-camera',
-		switches: [FULL_PRECISION, HDR_SCENE_COLOR],
+		switches: [HDR_SCENE_COLOR],
 		tolerance: FAR_OUT_TOLERANCE,
 	},
 	// Moss, dirt, rust and wear by the rules of a surface mask, each beside the surface without the
@@ -3193,13 +3185,13 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		name: 'vertex-types-float',
 		...VERTEX_TYPES,
 		sketch: `${VERTEX_TYPES.sketch}?float`,
-		switches: [FULL_PRECISION, HDR_SCENE_COLOR],
+		switches: [HDR_SCENE_COLOR],
 	},
 	{
 		name: 'vertex-types',
 		...VERTEX_TYPES,
 		reference: 'vertex-types-float',
-		switches: [FULL_PRECISION, HDR_SCENE_COLOR],
+		switches: [HDR_SCENE_COLOR],
 		tolerance: ONE_STEP,
 	},
 	// The nine geometry generators, each lit and with its texture coordinates shown as colors.
@@ -5303,24 +5295,6 @@ function prepassCopies(name: string): ImageTest[] {
 }
 
 /**
- * The tests that draw again with the scene shaders' color math at half precision, as `?half=on`
- * asks: the standard material over metalness and roughness, its texture maps, clustered point
- * lights, cascaded shadows, and tone mapping in the final pass and in each scene shader on the
- * 8-bit path. Each copy must draw its test's image. WebGPU draws them in 16-bit floats where the
- * device has `shader-f16`, and at full precision elsewhere, as on CI's software GPU. WebGL2 runs
- * that math at `mediump`.
- */
-const HALF_PRECISION_TESTS = [
-	'standard-grid',
-	'standard-maps',
-	'lights-16',
-	'shadows',
-	toneMappingTest('agx', 0),
-	toneMappingTest('agx-punchy', 0),
-	eightBitTest('aces'),
-];
-
-/**
  * The tests that draw again with vertex shaders that read each culled instance by index from
  * storage buffers, as `?instances=index` asks on core WebGPU (decision record D-23): objects with an
  * instance batch, cells far from the origin, the standard material's maps, cascaded shadows, point
@@ -5360,7 +5334,6 @@ export const IMAGE_TESTS: readonly ImageTest[] = [
 	...FEATURE_TESTS,
 	...PREPASS_SCENES.flatMap(prepassCopies),
 	...GPU_OCCLUSION_SCENES.map(withGpuOcclusion),
-	...HALF_PRECISION_TESTS.map((name) => copyWithSwitch(name, 'half', 'half=on')),
 	...INDEX_INSTANCE_TESTS.map(withIndexInstances),
 ];
 

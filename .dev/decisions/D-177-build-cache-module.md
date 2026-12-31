@@ -121,8 +121,8 @@ pid N`), so a queued build never looks hung.
   holds an extra one or holds one with other bytes than the record is a miss. A restore copies each
   module in place and treats a copy failure as a miss, so a half-written 850 MB set is never handed
   to a checkout as a built set.
-- The build writes one combos table for each target and each value of the half-precision bit, such
-  as `shaders-wgsl-combos-half.ts`, and `shaders.ts` loads both. The module-name test matches every
+- The build writes one combos table for each target and each family of features, such
+  as `shaders-wgsl-combos-bump.ts`, and `shaders.ts` loads them. The module-name test matches every
   combos table, suffixed or not. A completeness check requires every module that `shaders.ts` loads,
   from its imports and the device module names its tables hold. So a set that misses one is never
   fresh, is never restored and is never stored, and `bun tools/shaders.ts` never calls it "up to

@@ -1359,12 +1359,10 @@ mod tests {
             .collect()
     }
 
-    /// The bits of a manifest list, apart from a device's half-precision bit, which changes no
-    /// permutation of a draw.
+    /// The bits of a manifest list.
     fn listed_bits(names: &[String]) -> u32 {
         names
             .iter()
-            .filter(|name| name.as_str() != "HALF")
             .map(|name| permutation::bit(name).expect("a permutation bit"))
             .fold(0, |all, bit| all | bit)
     }

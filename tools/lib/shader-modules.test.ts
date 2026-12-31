@@ -241,9 +241,9 @@ describe('the shader modules', () => {
 		expect(isShaderModule('shaders.ts')).toBe(true);
 		expect(isShaderModule('shaders-glsl-draw-index.js')).toBe(true);
 		expect(isShaderModule('shaders-wgsl-combos.ts')).toBe(true);
-		// Each target's combos table is split by the half-precision bit, and the suffixed files count.
-		expect(isShaderModule('shaders-wgsl-combos-half.ts')).toBe(true);
-		expect(isShaderModule('shaders-glsl-combos-half.ts')).toBe(true);
+		// Each target's combos table is split by family, and the suffixed files count.
+		expect(isShaderModule('shaders-wgsl-combos-bump.ts')).toBe(true);
+		expect(isShaderModule('shaders-glsl-combos-bump.ts')).toBe(true);
 		expect(isShaderModule('shaders-glsl-draw-index.ts')).toBe(false);
 		expect(isShaderModule('shader-features.ts')).toBe(true);
 		expect(isShaderModule('shader-permutations.ts')).toBe(true);
@@ -374,15 +374,15 @@ version = "0.2.0"
 
 	it('are incomplete when the main module loads a module that is missing', () => {
 		const root = repository();
-		// The build's main module loads each target's combos table for the half-precision bit too.
+		// The build's main module loads each target's combos tables too.
 		writeFileSync(
 			join(root, MODULE_DIR, 'shaders.ts'),
-			"const load = () => import('./shaders-wgsl-combos-half');\n",
+			"const load = () => import('./shaders-wgsl-combos-bump');\n",
 		);
 		expect(folderIsComplete(join(root, MODULE_DIR))).toBe(false);
 		expect(moduleHash(root)).toBeNull();
 		writeFileSync(
-			join(root, MODULE_DIR, 'shaders-wgsl-combos-half.ts'),
+			join(root, MODULE_DIR, 'shaders-wgsl-combos-bump.ts'),
 			'export const FILES = {};\n',
 		);
 		expect(folderIsComplete(join(root, MODULE_DIR))).toBe(true);

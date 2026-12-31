@@ -279,29 +279,16 @@ export async function checkGlslPrograms(
 /** How many WGSL modules the page checks between the steps it notes in its trail. */
 const WGSL_PROGRESS_EVERY = 20;
 
-/** True for a WGSL module that does math in 16-bit floats, which needs `shader-f16`. */
-const enablesF16 = (code: string) => /^enable f16;/m.test(code);
-
-/**
- * Compiles WGSL modules, each with its name, when the browser has WebGPU. The modules that use
- * 16-bit floats compile where the adapter offers `shader-f16`, and count as skipped elsewhere, as
- * the engine never loads them there.
- */
+/** Compiles WGSL modules, each with its name, when the browser has WebGPU. */
 export async function checkWgslModules(
 	modules: readonly (readonly [string, string])[],
 	failures: ShaderFailure[],
-): Promise<{ webgpu: boolean; modules: number; skipped: number }> {
+): Promise<{ webgpu: boolean; modules: number }> {
 	const adapter = await navigator.gpu?.requestAdapter();
-	if (!adapter) return { webgpu: false, modules: 0, skipped: 0 };
-	const f16 = adapter.features.has('shader-f16');
-	const device = await adapter.requestDevice({ requiredFeatures: f16 ? ['shader-f16'] : [] });
+	if (!adapter) return { webgpu: false, modules: 0 };
+	const device = await adapter.requestDevice();
 	let checked = 0;
-	let skipped = 0;
 	for (const [name, code] of modules) {
-		if (!f16 && enablesF16(code)) {
-			skipped++;
-			continue;
-		}
 		device.pushErrorScope('validation');
 		const module = device.createShaderModule({ code });
 		const info = await module.getCompilationInfo();
@@ -316,5 +303,5 @@ export async function checkWgslModules(
 		if (checked % WGSL_PROGRESS_EVERY === 0) progress(`WGSL: ${checked} modules checked`);
 	}
 	device.destroy();
-	return { webgpu: true, modules: checked, skipped };
+	return { webgpu: true, modules: checked };
 }

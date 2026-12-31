@@ -1718,7 +1718,6 @@ const softwareAdapter = (adapter: string) => adapter.toLowerCase().includes('swi
 const PAGE_FACTS = [
 	'tier',
 	'hdr',
-	'halfPrecision',
 	'multiDraw',
 	'clusterPatches',
 	'mode',

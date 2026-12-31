@@ -9,11 +9,7 @@
 #import null3d::lighting::brdf_lambert
 #import null3d::object_parts::light_under_surface
 #endif
-#ifdef HALF
-#import null3d::half::{direct_light}
-#else
 #import null3d::lighting::{direct_light}
-#endif
 #import null3d::mesh::{frame}
 #import null3d::tables::{image_of, light_image}
 #ifdef RECEIVE_SHADOWS
