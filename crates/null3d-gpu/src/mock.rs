@@ -3631,7 +3631,9 @@ mod tests {
             .filter(|(_, id)| *id < template::CUSTOM_FIRST)
         {
             let groups = groups::of(id).unwrap_or_else(|| panic!("{name} has no groups"));
-            assert!(!groups.is_empty(), "{name} binds no group");
+            // The towers' shapes come from numbers in their shader alone.
+            let alone = id == template::CLOUD_BUBBLES;
+            assert_eq!(groups.is_empty(), alone, "the groups of {name}");
         }
         assert!(groups::of(template::CUSTOM_FIRST).is_none());
     }

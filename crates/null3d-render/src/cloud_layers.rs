@@ -4,8 +4,8 @@
 //! The camera marches them in kilometres, from its own place and height, so it can stand under a
 //! layer, inside it or over it. The layers drift with the wind, and their fine detail churns apart
 //! from the drift. Towers rise from the layers that hold them: each cell of a grid over the ground
-//! may hold one, a tower whose surface breaks into lobes as it grows, stands, frays and is
-//! replaced on its own clock.
+//! may hold one, a heap of round heads that swell and shrink as the tower grows, stands, frays and
+//! is replaced on its own clock.
 //!
 //! The renderer works out each layer's values for the frame here, in double precision: the noise
 //! field's place under the camera wraps at the field's period, and the grid's cell under the camera
@@ -369,7 +369,69 @@ impl LayersUniform {
     }
 }
 
+/// The most that a slow change of the clouds moves them from one frame to the next: the places in
+/// their patterns in the field's texels, the towers' clock in lifetimes, the camera's height in
+/// kilometres, and the coverage and the extinction as shares.
+const SLOW_TEXELS: f32 = 0.5;
+const SLOW_LIFE: f32 = 0.01;
+const SLOW_CLIMB: f32 = 0.05;
+const SLOW_COVER: f32 = 0.02;
+
+/// True where `a` and `b`, two places in a pattern that repeats over [`FIELD_SIZE`], lie within `most`.
+fn close(a: f32, b: f32, most: f32) -> bool {
+    let period = FIELD_SIZE as f32;
+    let apart = (a - b).rem_euclid(period);
+    apart.min(period - apart) <= most
+}
+
+impl LayersUniform {
+    /// True where the light in the clouds of `other` differs from the light in these by no more than
+    /// the share `share` of a slow change, as the wind, the towers' lives, the weather and a camera on
+    /// its way give from one frame to the next.
+    pub(crate) fn near(&self, other: &Self, share: f32) -> bool {
+        let ([on, count, height, seed], [on2, count2, height2, seed2]) =
+            (self.layered, other.layered);
+        [on, count, seed] == [on2, count2, seed2]
+            && (height - height2).abs() <= SLOW_CLIMB * share
+            && self.motion[3] == other.motion[3]
+            && self
+                .layers
+                .iter()
+                .zip(&other.layers)
+                .all(|(a, b)| a.near(b, share))
+    }
+}
+
 impl LayerUniform {
+    /// The part of one layer in [`LayersUniform::near`]. The detail's rise counts for nothing, as the
+    /// stored light holds no detail.
+    fn near(&self, other: &Self, share: f32) -> bool {
+        let [base, body, top, cover] = self.heights;
+        let [density, texels, cell, towers] = self.shape;
+        let pattern = [
+            self.place[0],
+            self.place[1],
+            self.weather[0],
+            self.weather[1],
+        ];
+        let others = [
+            other.place[0],
+            other.place[1],
+            other.weather[0],
+            other.weather[1],
+        ];
+        [base, body, top] == other.heights[..3]
+            && [texels, cell, towers] == other.shape[1..]
+            && self.profile == other.profile
+            && (cover - other.heights[3]).abs() <= SLOW_COVER * share
+            && (density - other.shape[0]).abs() <= SLOW_COVER * share * density
+            && pattern
+                .iter()
+                .zip(&others)
+                .all(|(a, b)| close(*a, *b, SLOW_TEXELS * share))
+            && (self.weather[3] - other.weather[3]).abs() <= SLOW_LIFE * share
+    }
+
     fn of(
         layer: &CloudLayer,
         layers: &CloudLayers,

@@ -136,9 +136,11 @@ import {
 	TEMPLATE_BOUNCE_MEASURE,
 	TEMPLATE_BOUNCE_TRACE,
 	TEMPLATE_CAPSULE,
+	TEMPLATE_CLOUD_BUBBLES,
 	TEMPLATE_CLOUD_KEPT,
 	TEMPLATE_CLOUD_KEPT_ATMOSPHERE,
 	TEMPLATE_CLOUD_KEPT_LAYERS,
+	TEMPLATE_CLOUD_LIGHT,
 	TEMPLATE_CLOUD_MARCH,
 	TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
 	TEMPLATE_CLOUD_MARCH_LAYERS,
@@ -2115,6 +2117,22 @@ export class Pipelines {
 			shader: shaders.cloud_shadow,
 			pipeline: 'main',
 			layouts: [LAYOUT_BACKGROUND_LAYER, LAYOUT_CLOUDS_ATMOSPHERE],
+			vertexBuffers: [],
+		});
+		// What the layered clouds store: the shapes of their towers, and their light, whose shader
+		// keeps its bindings in group 1 as the clouds' own draw does.
+		this.defineTemplate(TEMPLATE_CLOUD_BUBBLES, {
+			label: 'cloud towers',
+			shader: shaders.cloud_bubbles,
+			pipeline: 'main',
+			layouts: [],
+			vertexBuffers: [],
+		});
+		this.defineTemplate(TEMPLATE_CLOUD_LIGHT, {
+			label: 'cloud light',
+			shader: shaders.cloud_light,
+			pipeline: 'main',
+			layouts: [LAYOUT_CLOUDS_ATMOSPHERE, LAYOUT_CLOUDS_ATMOSPHERE],
 			vertexBuffers: [],
 		});
 		this.defineTemplate(TEMPLATE_SUN_REACH, {

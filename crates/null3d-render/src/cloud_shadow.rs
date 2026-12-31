@@ -152,10 +152,12 @@ pub(crate) struct CloudShadowPass {
     /// True on WebGL2, which counts rows from the bottom.
     rows_from_bottom: bool,
     pipeline: Option<u32>,
-    /// True once the GPU has the buffers, the texels and the group without the noise field, and once
-    /// it has the group with the field.
+    /// True once the GPU has the buffers, the texels and the group without the noise field.
     created: bool,
-    marches: bool,
+    /// The texture of the towers' shapes that the group with the noise field holds, once the GPU has
+    /// that group: 0 for clouds without towers. The fields may go and come back between two maps that
+    /// march, so a map without them forgets the group.
+    marched: Option<u32>,
     /// The array that the view shows a layer of, with its generation.
     viewed: Option<(u32, u32)>,
     /// The values that the map on the GPU was drawn with and the texels along each side that they
@@ -254,7 +256,12 @@ fn casting(settings: &SceneSettings) -> Option<(&CloudShadows, Atmosphere, u32)>
             0,
         ));
     }
-    Some((shadows, sky?, settings.cloud_steps()))
+    // The physical sky draws the shapes of the layers' towers. Where another sky stands in for it, the
+    // layers shade as sheets.
+    let sky = sky?;
+    let marched = !sky.clouds.on || settings.physical_sky().is_some();
+    let steps = if marched { settings.cloud_steps() } else { 0 };
+    Some((shadows, sky, steps))
 }
 
 /// How much of the light that the clouds scatter each layer of `atmosphere` leaves out of the
@@ -383,7 +390,7 @@ impl CloudShadowPass {
             rows_from_bottom,
             pipeline: None,
             created: false,
-            marches: false,
+            marched: None,
             viewed: None,
             drawn: None,
             written: None,
@@ -409,14 +416,16 @@ impl CloudShadowPass {
     }
 
     /// Records the frame's map, when it differs from the one on the GPU, and the receivers' values.
-    /// `built` says whether the map's pipeline draws in this frame: while it does not, the
-    /// receivers see no shadow.
+    /// `bubbles` is the texture of the shapes of the layered clouds' towers, once it holds them.
+    /// `built` says whether the map's pipeline draws in this frame. While it does not, and while
+    /// clouds that march wait for their towers, the receivers see no shadow.
     pub(crate) fn record(
         &mut self,
         list: &mut DrawList,
         arena: &mut UploadArena,
         settings: &SceneSettings,
         camera: [f32; 3],
+        bubbles: Option<u32>,
         built: impl Fn(u32) -> bool,
     ) -> Result<(), RecordError> {
         let array = settings
@@ -424,8 +433,16 @@ impl CloudShadowPass {
             .array()
             .zip(settings.probes().array_size());
         let pipeline = self.pipeline.filter(|&id| built(id));
-        let made = match (casting(settings), array, pipeline) {
-            (Some((shadows, atmosphere, steps)), Some((array, size)), Some(pipeline)) => {
+        let cast = casting(settings).and_then(|(shadows, atmosphere, steps)| {
+            let towers = match (steps > 0, atmosphere.clouds.on) {
+                (false, _) => None,
+                (true, false) => Some(0),
+                (true, true) => Some(bubbles?),
+            };
+            Some((shadows, atmosphere, steps, towers))
+        });
+        let made = match (cast, array, pipeline) {
+            (Some((shadows, atmosphere, steps, towers)), Some((array, size)), Some(pipeline)) => {
                 let [x, y, z, _] = settings.sun_direction();
                 let share = MAP_SIZE as f32 / size as f32;
                 let sun = [-x, -y, -z];
@@ -436,7 +453,7 @@ impl CloudShadowPass {
                 values_of(shadows, &atmosphere, sun, camera, share, steps, anchor).map(
                     |((map, sky), receiver)| {
                         let values = (MapUniform { scattered, ..map }, sky);
-                        (values, receiver, (array, size), pipeline, steps > 0)
+                        (values, receiver, (array, size), pipeline, towers)
                     },
                 )
             }
@@ -446,13 +463,13 @@ impl CloudShadowPass {
             }
         };
         let receiver = made.map_or_else(ReceiverUniform::default, |(_, receiver, ..)| receiver);
-        if let Some((values, _, array, pipeline, marches)) = made {
+        if let Some((values, _, array, pipeline, towers)) = made {
             let side = if receiver.down[3] < 1.0 / LEAST_REACH {
                 MAP_SIZE
             } else {
                 MEAN_SIZE
             };
-            self.draw_map(list, arena, (values, side), array, pipeline, marches)?;
+            self.draw_map(list, arena, (values, side), array, pipeline, towers)?;
         }
         // The buffer starts as zeros, which turn the shadows off, so a scene that never had them
         // writes nothing.
@@ -518,25 +535,29 @@ impl CloudShadowPass {
                 MAP_BYTES,
             ],
         )?;
-        self.create_group(list, 2, [ids.blanks, ids.blank_sampler])?;
+        self.create_group(list, 2, 0, [ids.blanks, ids.blank_sampler])?;
         self.created = true;
         Ok(())
     }
 
-    /// Makes the group at `place` that holds the clouds' values with the noise field `noise`.
+    /// Makes the group at `place` that holds the clouds' values with the noise field `noise` and the
+    /// texture `bubbles` of the towers' shapes, 0 for none.
     fn create_group(
         &self,
         list: &mut DrawList,
         place: u32,
+        bubbles: u32,
         noise: [u32; 2],
     ) -> Result<(), RecordError> {
         let ids = self.ids;
+        let blank = ids.blanks + 1;
+        let bubbles = if bubbles == 0 { blank } else { bubbles };
         list.push(
             Op::CreateBindGroup,
             &cloud_group(
                 ids.groups + place,
                 ids.buffers + 1,
-                [ids.blanks + 1; 3],
+                [blank, bubbles, blank],
                 [ids.blank_sampler; 2],
                 noise,
             ),
@@ -551,15 +572,17 @@ impl CloudShadowPass {
         drawing: (Values, u32),
         (array, size): ((u32, u32), u32),
         pipeline: u32,
-        marches: bool,
+        towers: Option<u32>,
     ) -> Result<(), RecordError> {
         let ids = self.ids;
         if !self.created {
             self.create(list)?;
         }
-        if marches && !self.marches {
-            self.create_group(list, 1, ids.noise)?;
-            self.marches = true;
+        if self.marched != towers {
+            if let Some(bubbles) = towers {
+                self.create_group(list, 1, bubbles, ids.noise)?;
+            }
+            self.marched = towers;
         }
         if self.viewed != Some(array) {
             if self.viewed.is_some() {
@@ -607,7 +630,7 @@ impl CloudShadowPass {
         list.push(Op::SetBindGroup, &[0, ids.groups, 0])?;
         list.push(
             Op::SetBindGroup,
-            &[1, ids.groups + if marches { 1 } else { 2 }, 0],
+            &[1, ids.groups + if towers.is_some() { 1 } else { 2 }, 0],
         )?;
         list.push(Op::Draw, &[3, 1, 0, 0])?;
         list.push(Op::EndRenderPass, &[])?;

@@ -1,7 +1,8 @@
 # D-585: The volumetric clouds are heaps of round lumps with solid bodies
 
 Status: decided and built, for the clouds of the five flat keys and for the layered clouds, on every
-preset that marches them. A Mac measured its GPU time.
+preset that marches them. A Mac measured its GPU time. [D-586](D-586-stored-clouds.md) changes the layered
+clouds' towers and where their light comes from.
 
 Summary: The noise field holds round lumps, and the marches use them to build heads with dark folds
 between them. The bodies are 5 and 4 times as dense to the eye as to their shadows. In six test

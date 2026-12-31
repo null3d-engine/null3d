@@ -34,6 +34,7 @@ use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::bloom::bytes_of;
 use crate::cloud_layers::{CloudLayers, LayersUniform};
+use crate::cloud_stores::CloudStores;
 use crate::frame::{
     FrameInput, LINEAR_LEVEL, RecordError, SceneSettings, UploadArena, clamp_sampler,
 };
@@ -63,6 +64,11 @@ pub(crate) fn table_hold(height: f32) -> f32 {
 
 const SUN_COS_RADIUS: f32 = 0.999_989_1;
 const MOON_COS_RADIUS: f32 = 0.999_989_8;
+/// How far a light turns in a slow change, in radians.
+const SLOW_TURN: f32 = 0.005;
+/// The share of a slow change that no eye sees in the stored light. It moves the light of clouds 2,500
+/// m wide by 6 m, where a cell of the store is at least 190 m wide.
+const UNSEEN: f32 = 0.04;
 /// The lowest camera height above the ground that the tables take, in kilometres, so a camera at
 /// or under the ground still sees a sky.
 const LOWEST_HEIGHT: f32 = 0.001;
@@ -288,6 +294,31 @@ impl SkyUniform {
         self
     }
 
+    /// True where the light in the clouds of `other` looks the same as the light in these: the clouds,
+    /// the camera and the lights moved too little to see.
+    pub(crate) fn clouds_match(&self, other: &Self) -> bool {
+        let kept = |sky: &Self| (sky.air, sky.sun[3], sky.moon[3]);
+        kept(self) == kept(other) && self.clouds_within(other, UNSEEN)
+    }
+
+    /// True where the light in the clouds of `other` differs from the light in these by a slow change
+    /// alone, of the clouds, the camera's place and the lights' directions.
+    pub(crate) fn clouds_near(&self, other: &Self) -> bool {
+        self.clouds_within(other, 1.0)
+    }
+
+    /// True where the light in the clouds of `other` lies within the share `share` of a slow change.
+    fn clouds_within(&self, other: &Self, share: f32) -> bool {
+        let most = SLOW_TURN * share;
+        let turned = |a: [f32; 4], b: [f32; 4]| {
+            let way = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+            way.iter().map(|c| c * c).sum::<f32>() <= most * most
+        };
+        turned(self.sun, other.sun)
+            && turned(self.moon, other.moon)
+            && self.layers.near(&other.layers, share)
+    }
+
     /// The block for the map of the clouds' shadows, which draws no sky: the factor of
     /// the clouds' depth takes the place of the first of the discs' values.
     pub(crate) fn with_cloud_depth(self, factor: f32) -> Self {
@@ -418,6 +449,11 @@ pub(crate) fn record_stars(
     pass.record_stars(list, held)
 }
 
+/// True where the volumetric cloud tier of `cloud_steps` marches the layered clouds of `sky`.
+fn marches_layers(sky: &Atmosphere, cloud_steps: u32) -> bool {
+    sky.clouds.on && cloud_steps > 0
+}
+
 /// The tables' sizes, and the panorama's.
 const TRANSMITTANCE_SIZE: (u32, u32) = (256, 64);
 const MULTISCATTER_SIZE: (u32, u32) = (32, 32);
@@ -493,18 +529,20 @@ pub(crate) struct PhysicalSkyIds {
     /// The clamped sampler, and the one that repeats across the width after it.
     pub samplers: u32,
     /// The bind groups of the transmittance, multiple scattering and sky view steps, then the
-    /// group that the background and the panorama read, then the cloud tier's group and
-    /// the group of the sky with a star map, from this id.
+    /// group that the background and the panorama read, then the cloud tier's group, the group
+    /// of the sky with a star map and that of the light which the layered clouds store, from this id.
     pub groups: u32,
     /// The noise field of the volumetric cloud tier and its sampler.
     pub noise: u32,
     pub noise_sampler: u32,
+    /// The textures that the layered clouds store their shapes and their light in, from this id.
+    pub stores: u32,
 }
 
 /// The pass's ids of textures, samplers and groups that it takes after the first of each.
 pub(crate) const TEXTURES: u32 = 4;
 pub(crate) const SAMPLERS: u32 = 2;
-pub(crate) const GROUPS: u32 = 6;
+pub(crate) const GROUPS: u32 = 7;
 
 /// What a sky view drawn into its table shows: the air, the lights and the camera's height.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -533,6 +571,10 @@ pub(crate) struct PhysicalSkyPass {
     ready: bool,
     /// True once the volumetric cloud tier's bind group is on the GPU.
     cloud_group_made: bool,
+    /// What the layered clouds store, while the tier marches them.
+    stores: CloudStores,
+    /// True while the frame's sky marches layered clouds, which draw from their stores.
+    layered: bool,
     /// The star map's texture that the bind group of the sky with a star map holds, and its GPU id. A
     /// map made after another was destroyed may take the same id, so the id alone does not name it.
     stars_bound: Option<(Handle, u32)>,
@@ -554,6 +596,8 @@ impl PhysicalSkyPass {
             view: None,
             ready: false,
             cloud_group_made: false,
+            stores: CloudStores::new(ids.stores, ids.groups + 6),
+            layered: false,
             stars_bound: None,
             stars_drawn: false,
         }
@@ -566,9 +610,16 @@ impl PhysicalSkyPass {
     }
 
     /// The bind group of the volumetric cloud tier's draw, which adds the noise field to the
-    /// physical sky's values and tables, or none while the tier draws the flat layer.
+    /// physical sky's values and tables, or none while the tier draws the flat layer or the stores
+    /// of the layered clouds wait for their pipelines.
     pub(crate) fn cloud_group(&self) -> Option<u32> {
-        (self.ready && self.cloud_group_made).then_some(self.ids.groups + 4)
+        let stored = !self.layered || self.stores.ready();
+        (self.ready && self.cloud_group_made && stored).then_some(self.ids.groups + 4)
+    }
+
+    /// The texture of the shapes of the layered clouds' towers, once it holds them.
+    pub(crate) fn cloud_bubbles(&self) -> Option<u32> {
+        self.stores.drawn_bubbles()
     }
 
     /// The bind group of the sky with a star map, which adds the map to the physical sky's values
@@ -587,10 +638,18 @@ impl PhysicalSkyPass {
         self.ids.textures + Step::Panorama as u32
     }
 
-    /// Asks `pipelines` for the tables' pipeline while the scene draws a physical sky. A builder
-    /// asks before it records the pipelines that its frame creates.
-    pub(crate) fn request_pipeline(&mut self, pipelines: &mut PipelineCache, drawn: bool) {
-        if drawn && self.pipeline.is_none() {
+    /// Asks `pipelines` for the tables' pipeline while the scene draws a physical sky, and for those
+    /// of the stores while the sky marches layered clouds. A builder asks before it records the
+    /// pipelines that its frame creates.
+    pub(crate) fn request_pipeline(
+        &mut self,
+        pipelines: &mut PipelineCache,
+        settings: &SceneSettings,
+    ) {
+        let sky = settings.physical_sky();
+        let layered = sky.is_some_and(|(sky, _)| marches_layers(sky, settings.cloud_steps()));
+        self.stores.request_pipelines(pipelines, layered);
+        if sky.is_some() && self.pipeline.is_none() {
             self.pipeline = Some(pipelines.id(PipelineKey {
                 template: template::SKY_TABLE,
                 permutation: 0,
@@ -629,6 +688,16 @@ impl PhysicalSkyPass {
         built: impl Fn(u32) -> bool,
     ) -> Result<(), RecordError> {
         self.ready = false;
+        self.layered = atmosphere.is_some_and(|sky| marches_layers(sky, cloud_steps));
+        // The cloud tier's group holds the stores while the layered clouds march, and it is made again
+        // when they come or go.
+        if self.layered {
+            if self.stores.prepare(list)? {
+                self.cloud_group_made = false;
+            }
+        } else if !keep && self.stores.release(list)? {
+            self.cloud_group_made = false;
+        }
         let Some(atmosphere) = atmosphere else {
             return if keep { Ok(()) } else { self.release(list) };
         };
@@ -686,6 +755,9 @@ impl PhysicalSkyPass {
             self.draw(list, pipeline, Step::SkyView)?;
             self.view = Some(key);
         }
+        if self.layered {
+            self.stores.record(list, &uniform, built)?;
+        }
         self.ready = true;
         Ok(())
     }
@@ -701,7 +773,7 @@ impl PhysicalSkyPass {
         if let Some((_, texture)) = map
             && self.stars_bound != map
         {
-            self.create_group(list, 5, [texture, self.ids.samplers])?;
+            self.create_group(list, 5, None, [texture, self.ids.samplers])?;
             self.stars_bound = map;
         }
         self.stars_drawn = map.is_some();
@@ -828,18 +900,28 @@ impl PhysicalSkyPass {
 
     /// Records the bind group of the volumetric cloud tier's draw, which adds the noise field.
     fn create_cloud_group(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
-        self.create_group(list, 4, [self.ids.noise, self.ids.noise_sampler])?;
+        let noise = [self.ids.noise, self.ids.noise_sampler];
+        if self.layered {
+            let stores = &self.stores;
+            let (bubbles, store) = (stores.bubbles_texture(), stores.texture());
+            self.create_group(list, 4, Some(store), noise)?;
+            self.create_group(list, 6, Some(bubbles), noise)?;
+        } else {
+            self.create_group(list, 4, None, noise)?;
+        }
         self.cloud_group_made = true;
         Ok(())
     }
 
     /// Records the pass's bind group `place`, which adds a 3D texture and its sampler, `volume`, to
     /// the values and tables that the background reads, at the bindings that the shared cloud
-    /// module names.
+    /// module names. The layered clouds' `store` takes the place of the multiple scattering table, which
+    /// no cloud shader reads.
     fn create_group(
         &self,
         list: &mut DrawList,
         place: u32,
+        store: Option<u32>,
         volume: [u32; 2],
     ) -> Result<(), RecordError> {
         let ids = self.ids;
@@ -854,7 +936,7 @@ impl PhysicalSkyPass {
             &cloud_group(
                 ids.groups + place,
                 ids.buffer,
-                [t, m, v],
+                [t, store.unwrap_or(m), v],
                 [ids.samplers, ids.samplers + 1],
                 volume,
             ),
@@ -886,6 +968,7 @@ impl PhysicalSkyPass {
         self.view = None;
         self.ready = false;
         self.cloud_group_made = false;
+        self.stores.reset_gpu();
         self.stars_bound = None;
         self.stars_drawn = false;
     }

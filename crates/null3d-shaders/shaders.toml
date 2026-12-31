@@ -1356,8 +1356,25 @@ variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["
 file = "sky_volume_layers.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs_full", fragment = "fs_shadow" }
-variants.webgpu = { defs = ["SHADOW_MAP"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2", "SHADOW_MAP"], targets = ["glsl"] }
+variants.webgpu = { defs = ["SHADOW_MAP", "BUBBLES_ALONE"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "SHADOW_MAP", "BUBBLES_ALONE"], targets = ["glsl"] }
+
+# The light that the layered clouds store round the camera, from the same field (see the LIGHT_MAP
+# parts of sky_volume_layers.wgsl).
+[shaders.cloud_light]
+file = "sky_volume_layers.wgsl"
+by_device = true
+pipelines.main = { vertex = "vs_light", fragment = "fs_light" }
+variants.webgpu = { defs = ["LIGHT_MAP", "BUBBLES_ALONE"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "LIGHT_MAP", "BUBBLES_ALONE"], targets = ["glsl"] }
+
+# The shapes of the layered clouds' towers, which the renderer draws once.
+[shaders.cloud_bubbles]
+file = "cloud_bubbles.wgsl"
+by_device = true
+pipelines.main = { vertex = "vs", fragment = "fs" }
+variants.webgpu = { targets = ["wgsl"] }
+variants.webgl2 = { targets = ["glsl"] }
 
 # The soft edges of the sun's shadow, which the engine joins as text into the shaders of the scene's
 # materials when a light first asks for them. No pipeline draws with these builds.
@@ -1405,7 +1422,7 @@ shaders = ["sky_volume", "sky_volume_physical"]
 
 # A page downloads the layered clouds with the first frame that draws them.
 [first_use.cloud_layers]
-shaders = ["sky_volume_layers"]
+shaders = ["sky_volume_layers", "cloud_light", "cloud_bubbles"]
 
 # A page downloads the map of the clouds' shadows when the sketch first turns the shadows on.
 [first_use.cloud_shadow]
