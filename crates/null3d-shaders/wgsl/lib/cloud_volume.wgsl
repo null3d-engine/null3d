@@ -133,17 +133,35 @@ const ANALYTIC_SUN: f32 = 2.7;
 /// height, up to the most steps a ray takes.
 const DEEP_SLAB_HEIGHT: f32 = 0.342;
 
-/// The most steps of a ray, as a multiple of the setting, which caps the cost of a ray near the
-/// horizon, where the slab it crosses is deepest.
-const MOST_STEPS: u32 = 2u;
+/// The most steps of a ray, which cap the cost of a ray near the horizon, where the slab it crosses is
+/// deepest: a count that finds the small clouds there, up to `x` times the setting for a low one, and
+/// `y` times the setting for a high one.
+const MOST_STEPS: u32 = 128u;
+const MOST_TIMES = vec2u(4u, 2u);
 
 /// The steps of a ray whose unit direction stands `height` up, for a march of `steps`: the setting
 /// at 20 degrees up and above, and toward the horizon as many as keep each step as long as at 20
-/// degrees, up to `MOST_STEPS` times the setting. The slab's depth along a ray grows as one over
-/// its height, so a fixed count would take ever longer steps through the field there.
+/// degrees, up to the cap of [`MOST_STEPS`]. The slab's depth along a ray grows as one over its
+/// height, so a fixed count would take ever longer steps through the field there, and step over the
+/// small far clouds.
 fn cloud_step_count(height: f32, steps: u32) -> u32 {
     let deeper = ceil(f32(steps) * DEEP_SLAB_HEIGHT / max(height, 1e-3));
-    return clamp(u32(min(deeper, 4096.0)), steps, steps * MOST_STEPS);
+    let most = max(min(steps * MOST_TIMES.x, MOST_STEPS), steps * MOST_TIMES.y);
+    return clamp(u32(min(deeper, 4096.0)), steps, most);
+}
+
+/// The length in texels up to which a full step follows the noise, or this share of the setting's own step
+/// where that is longer. The march blurs what a longer step passes beyond it, so near the horizon a march
+/// of few steps, or of small clouds, draws a soft bank in place of a few hits and many misses. At the
+/// default size of the clouds, the steps of High and Ultra blur nothing from 3 degrees up.
+const STEP_FOLLOWS: f32 = 1.0;
+const STEP_OWN: f32 = 0.7;
+
+/// The width in the field's texels to which a march of `steps` blurs the noise, for full steps of
+/// `length` texels in a slab `slab` texels deep.
+fn cloud_step_blur(length: f32, slab: f32, steps: u32) -> f32 {
+    let own = slab / (DEEP_SLAB_HEIGHT * f32(steps));
+    return max(length - max(STEP_OWN * own, STEP_FOLLOWS), 0.0);
 }
 
 /// The levels of the pattern that places the march's start: each level splits a square of pixels
@@ -178,13 +196,13 @@ fn cloud_start(pixel: vec2u, frame: u32) -> f32 {
     return null3d::noise::to_unit(bits + frame * 0x9e3779b9u);
 }
 
-/// How fast the flat layer's place `d.xz / d.y` moves across the screen at the pixel of the unit
-/// direction `d`, in that place's units per pixel along the faster axis: what the field's texels
-/// under one pixel grow from. Call it where every pixel of the draw runs it, as screen-space
-/// derivatives need.
+/// The width of the pixel of the unit direction `d` where its ray meets the flat layer's plane, across
+/// the ray, in units of the plane's height: what the field's texels under one pixel grow from. Near the
+/// horizon, a pixel covers a strip of the plane many times longer than it is wide. The march walks
+/// along that strip, so a footprint of its length would blur the clouds twice, and leave the far ones
+/// too thin. Call it where every pixel of the draw runs it, as screen-space derivatives need.
 fn cloud_footprint(d: vec3f) -> f32 {
-    let place = d.xz / max(d.y, 1e-3);
-    return max(length(dpdx(place)), length(dpdy(place)));
+    return max(length(dpdx(d)), length(dpdy(d))) / max(d.y, 1e-3);
 }
 
 /// The variance of the value that the march compares with the coverage's threshold, among the
@@ -220,8 +238,9 @@ const BODY_SCALE: f32 = 2.0;
 const BODY_LEVELS: f32 = 1.0;
 
 /// The full steps of the march between two reads of the banks, on a ray high enough that it crosses
-/// little of a bank in them, and on a lower one.
-const BANK_STEPS = vec2f(12.0, 8.0);
+/// little of a bank in them, and on a lower one. Longer stretches cut the banks' corners, and lose
+/// small far clouds.
+const BANK_STEPS = vec2f(4.0, 3.0);
 
 /// How far the banks move the coverage: enough at a broken cover to part them by clear sky, and less
 /// toward a full one, which has to close.
@@ -386,18 +405,23 @@ const LEAST_AMOUNT: f32 = 0.002;
 
 /// How far under the threshold the noise lies where a step through clear air has its full length, and
 /// the least and the most of that length that a step takes: short ones close to a cloud, where a thin
-/// lump would fall between two steps, and long ones far from any.
+/// lump would fall between two steps, and long ones far from any. No step passes a stretch of
+/// [`BANK_STEPS`], so a low ray stops at that.
 const CLEAR_STEP: f32 = 0.2;
 const CLEAR_STEPS = vec2f(0.4, 4.0);
 /// How often the march halves the step in which it enters a cloud, and the length of the first step
 /// behind the surface, which grows by its own length at each later one, up to the longest. What lies
 /// deep in a cloud hardly shows.
-const ENTRY_HALVINGS: u32 = 3u;
-const FIRST_STEP: f32 = 0.35;
+const ENTRY_HALVINGS: u32 = 1u;
+const FIRST_STEP: f32 = 0.1;
 const DEEP_STEP: f32 = 3.0;
 /// The least share of a pixel's light that a step must hold to read its own shade. A lesser one takes
 /// the shade of the step before it.
 const LEAST_SHADED: f32 = 0.08;
+/// The most steps that a ray takes, as a multiple of the full steps that its way holds. The short steps
+/// beside the clouds need them. No ray has been seen to take more than half as many, so the limit only
+/// bounds the loop.
+const SHORT_STEPS: u32 = 6u;
 
 /// The coverage that the banks leave on the view ray `way`, `travelled` past where it enters the
 /// slab, for the cover `cover`.
@@ -469,12 +493,15 @@ fn cloud_march(
     // The field's coordinates, in texels.
     let texels = scale * CLOUD_PATTERN_TEXELS;
     let drift = time * speed * CLOUD_DRIFT_TEXELS;
-    // The field's texels under the pixel where a step stands: the footprint in the flat layer's
-    // place, scaled from the plane to the step's own distance along the ray.
-    let spread = footprint * texels / elevation;
     // The slab's depth in the field's texels, and its optical depth where a cloud fills it.
     let slab = SLAB_DEPTH / elevation * texels;
     let thick = density_setting * CLOUD_EXTINCTION * SLAB_DEPTH / elevation;
+    // The field's texels under the pixel where a step stands: the footprint in the flat layer's
+    // place, scaled from the plane to the step's own distance along the ray. A long step blurs more.
+    let spread = max(
+        footprint * texels / elevation,
+        cloud_step_blur(step_length * texels, slab, steps),
+    );
     // The lumps leave a cover that closes the whole sky without holes.
     let solid = 1.0 - smoothstep(0.8, 1.0, cover);
     let horizon = cloud_horizon_fade(d.y, field.place.x);
@@ -496,7 +523,7 @@ fn cloud_march(
     var walked = 0.0;
     // How much of the sun's light and of the moon's reaches the step.
     var shade = vec2f(0.0);
-    let most = count * 2u;
+    let most = count * SHORT_STEPS;
     for (var i = 0u; i < most && t0 < thickness; i++) {
         let clear = here.amount <= LEAST_AMOUNT;
         var share = min(FIRST_STEP * (walked + 1.0), DEEP_STEP);

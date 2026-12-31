@@ -133,23 +133,34 @@ interface Field extends Record<string, number> {
 
 /**
  * Marches the ray of the slope `slope` through one layer, whose clouds `field` gives by the distance.
- * `shape` is the layer's own, and `heights` its floor, the top of its body and its top.
+ * `shape` is the layer's own, and `heights` its floor, the top of its body and its top. `others` are
+ * further layers of the sky, which `field` does not show.
  */
-function marcher(field: (t: number) => Field, slope: number, heights: Numbers, shape: Numbers) {
-	// The runner knows no pointers: a struct passes by reference as it is.
-	const text = WGSL.replaceAll('&sum', 'sum').replace(/^( +)\*distance = /gm, '$1seen = ');
+function marcher(
+	field: (t: number) => Field,
+	slope: number,
+	heights: Numbers,
+	shape: Numbers,
+	others: { heights: Numbers; shape: Numbers }[] = [],
+) {
+	// The runner knows no pointers, so the march and its slabs share one global sum.
+	const text = WGSL.replace(/,\s+sum: ptr<function, CloudSum>/g, '')
+		.replaceAll('(*sum)', 'sum')
+		.replace(/, &?sum\);/g, ');')
+		.replace('var sum = CloudSum(', 'sum = CloudSum(')
+		.replace(/^( +)\*distance = /gm, '$1seen = ');
 	return (clearUntil: (t: number) => number, steps = 32) => {
 		const values = {
 			air: { ground: [0, 0, 0, GROUND] },
-			layered: [1, 1, 0, 7],
+			layered: [1, 1 + others.length, 0, 7],
 			cloud_place: [0, 0, 0.5, 0],
 			sun: [0, 1, 0],
 			moon: [0, -1, 0],
-			cloud_layers: [{ heights: [...heights, 0.5], shape }],
+			cloud_layers: [{ heights: [...heights, 0.5], shape }, ...others],
 		};
-		const [reads, asked, slabs]: [number[], number[], number[]] = [[], [], []];
+		const [reads, asked, shades]: [number[], number[], number[]] = [[], [], []];
 		// No light stands near the ray, so the march ends at its usual opacity.
-		const globals = { values, seen: 0, CLOUD_GLOW_NEAR: 2, SOLID_GLOW_ENDS: 0.001 };
+		const globals = { values, sum: 0, seen: 0, CLOUD_GLOW_NEAR: 2, SOLID_GLOW_ENDS: 0.001 };
 		const run = runWgsl(text, globals, {
 			exp: Math.exp,
 			pow: Math.pow,
@@ -162,11 +173,10 @@ function marcher(field: (t: number) => Field, slope: number, heights: Numbers, s
 			sky_view: () => [1, 1, 1],
 			CloudRay: (d: Value, camera: Value, pixel: Value) => ({ d, camera, pixel }),
 			CloudLights: () => ({}),
-			CloudSum: (scattered: Value, weighted: Value, transmittance: Value) => ({
-				scattered,
-				weighted,
-				transmittance,
-			}),
+			CloudSum: (...of: Value[]) => {
+				const [scattered, weighted, transmittance, waiting, waiting_at] = of;
+				return { scattered, weighted, transmittance, waiting, waiting_at };
+			},
 			FieldSample: (density: Value, up: Value, ramp: Value, light: Value, excess: Value) => ({
 				density,
 				up,
@@ -182,25 +192,14 @@ function marcher(field: (t: number) => Field, slope: number, heights: Numbers, s
 				asked.push(t);
 				return clearUntil(t);
 			},
-			cloud_slab: (
-				_ray: Value,
-				_lights: Value,
-				t0: number,
-				t1: number,
-				a: Field,
-				b: Field,
-				sum: { scattered: Numbers; weighted: number; transmittance: number },
-			) => {
-				slabs.push(0.5 * (t0 + t1));
-				const passed = Math.exp(-0.5 * (a.density + b.density) * Math.max(0, t1 - t0));
-				const share = sum.transmittance * (1 - passed);
-				sum.scattered = sum.scattered.map((light) => light + share * (1 + t0));
-				sum.weighted += t0 * share;
-				sum.transmittance *= passed;
+			// The light that a cloud sends on grows with the distance, so it tells where the march read it.
+			cloud_light: (_ray: Value, _lights: Value, t: number) => {
+				shades.push(t);
+				return [1 + t, 1 + t, 1 + t];
 			},
 		});
 		const drawn = run('march_layers', [Math.sqrt(1 - slope * slope), slope, 0], steps, 0.001, 0);
-		return { drawn: [...(drawn as Numbers), globals.seen], reads, asked, slabs };
+		return { drawn: [...(drawn as Numbers), globals.seen], reads, asked, shades };
 	};
 }
 
@@ -231,7 +230,9 @@ test('the march crosses the clear air alone in one step, and draws the same clou
 	for (const [k, seen] of skipping.drawn.entries()) {
 		expect(Math.abs(seen / every.drawn[k]! - 1)).toBeLessThan(0.002);
 	}
-	expect(skipping.reads.length).toBeLessThan(0.4 * every.reads.length);
+	// Both march alike in the clouds, so the clear air alone tells what the long steps save.
+	const outside = (reads: number[]) => reads.filter((t) => !inside(t)).length;
+	expect(outside(skipping.reads)).toBeLessThan(0.4 * outside(every.reads));
 	// A place in a cloud has no clear way, so the march asks from the clear air alone.
 	for (const { asked } of [every, skipping]) {
 		expect(asked.length).toBeGreaterThan(0);
@@ -253,10 +254,97 @@ test('the march passes over no small cloud far away', () => {
 		return { density: ramp * 0.1, up: 0.5, ramp, light: ramp * 0.1, excess };
 	};
 	for (const steps of [96, 144]) {
-		const { slabs } = marcher(field, 0.05, [1, 3.5, 3.5], [0.1, texels, 0.7, 0])((t) => t, steps);
+		const { shades } = marcher(field, 0.05, [1, 3.5, 3.5], [0.1, texels, 0.7, 0])((t) => t, steps);
 		const missed = Array.from({ length: count }, (_, k) => middle(k)).filter(
-			(at) => !slabs.some((t) => Math.abs(t - at) < 0.1),
+			(at) => !shades.some((t) => Math.abs(t - at) < 0.1),
 		);
 		expect(missed).toEqual([]);
 	}
+});
+
+/** A layer's own density, and the density of a full body in the view, as the shader counts it. */
+const OWN = 12;
+const SOLID = OWN * 5;
+
+test('a thin lump shows as much of itself as its depth gives', () => {
+	// A small lump stands on the soft side of a cloud, and its own sides are far steeper.
+	const [steep, soft] = [10, 1.2];
+	const middle = 1.5;
+	const density = (excess: number) => smoothstep(0.1, 0.35, smoothstep(0, 0.3, excess)) * SOLID;
+	const errors: number[] = [];
+	for (let wide = 0.04; wide < 0.1; wide += 0.0005) {
+		const excess = (t: number) => {
+			const off = Math.abs(t - middle);
+			return Math.max(-0.25, steep * (wide / 2 - off), Math.min(0.04, 0.16 - soft * off));
+		};
+		const field = (t: number) => {
+			const [ramp, solid] = [smoothstep(0, 0.3, excess(t)), density(excess(t))];
+			return { density: solid, up: 0.5, ramp, light: solid, excess: excess(t) };
+		};
+		const { drawn } = marcher(field, 0.05, [0, 3, 3], [OWN, 3.6, 0.2, 0])((t) => t, 64);
+		let depth = 0;
+		for (let t = middle - 0.05; t < middle + 0.05; t += 0.0001)
+			depth += density(excess(t)) * 0.0001;
+		errors.push(drawn[3]! - (1 - Math.exp(-depth)));
+	}
+	expect(errors).toHaveLength(120);
+	expect(Math.max(...errors.map(Math.abs))).toBeLessThan(0.05);
+	// Neighbour pixels meet a lump at depths that differ a little, and a jump there draws a cut line.
+	const jumps = errors.slice(1).map((error, k) => Math.abs(error - errors[k]!));
+	expect(Math.max(...jumps)).toBeLessThan(0.025);
+});
+
+test('the thin slabs of a cloud share a read of the shade, and lose none of its light', () => {
+	const field = (t: number) => {
+		const inside = (t > 1 && t < 1.8) || (t > 3 && t < 3.08);
+		const density = inside ? 2 : 0;
+		return { density, up: 0.5, ramp: inside ? 1 : 0, light: density, excess: inside ? 0.3 : -0.25 };
+	};
+	const { drawn, shades } = marcher(field, 0.05, [0, 3, 3], [OWN, 3.6, 0.2, 0])((t) => t, 64);
+	const [light, , , alpha, seen] = drawn as [number, number, number, number, number];
+	expect(alpha).toBeCloseTo(1 - Math.exp(-2 * 0.88), 1);
+	// Each part of the light tells the distance of its read, so the mean must stand in the cloud.
+	expect(light / alpha - 1).toBeGreaterThan(seen);
+	expect(light / alpha - 1).toBeLessThan(seen + 0.1);
+	// The small cloud behind reads its own shade, however little light it adds.
+	expect(shades.filter((t) => t > 2.9)).toHaveLength(1);
+	// A deep cloud is darker inside, so it reads its shade at several depths.
+	expect(shades.filter((t) => t < 2).length).toBeGreaterThan(4);
+	expect(shades.every((t) => (t > 1 && t < 1.81) || (t > 3 && t < 3.09))).toBe(true);
+});
+
+test('a thin cloud at the end of the march still sends its light', () => {
+	// The ray leaves the layer some 3.3 km away, inside a cloud too thin to fill a share of the light.
+	const field = (t: number) => {
+		const inside = t > 3;
+		const density = inside ? 0.05 : 0;
+		return { density, up: 0.5, ramp: inside ? 1 : 0, light: density, excess: inside ? 0.3 : -0.25 };
+	};
+	const { drawn } = marcher(field, 0.9, [0, 3, 3], [OWN, 3.6, 0.2, 0])((t) => t, 64);
+	const [light, , , alpha] = drawn as [number, number, number, number];
+	expect(alpha).toBeGreaterThan(0.01);
+	expect(alpha).toBeLessThan(0.05);
+	expect(light / alpha - 1).toBeGreaterThan(3);
+	expect(light / alpha - 1).toBeLessThan(3.4);
+});
+
+test('a dense layer at another height does not shorten the steps through a thin one', () => {
+	// A sheet of fog on the ground, whose body is a hundredth as dense as the clouds over it.
+	const own = 0.5;
+	const field = (t: number) => {
+		const inside = t > 1 && t < 6;
+		const density = inside ? own : 0;
+		return { density, up: 0.5, ramp: inside ? 1 : 0, light: density, excess: inside ? 0.3 : -0.25 };
+	};
+	const sheet = { heights: [9, 9, 9, 0.5], shape: [48, 1, 0.1, 0] };
+	const heap = { heights: [2, 3, 3, 0.5], shape: [48, 3.6, 0.2, 0] };
+	const inside = (others: { heights: Numbers; shape: Numbers }[]) => {
+		const march = marcher(field, 0.05, [0, 0.5, 0.5], [own / 5, 1.3, 0.1, 0], others);
+		const { drawn, reads } = march((t) => t, 24);
+		expect(drawn[3]).toBeCloseTo(1 - Math.exp(-own * 5), 1);
+		return reads.filter((t) => t > 1 && t < 6).length;
+	};
+	const alone = inside([]);
+	for (const others of [[sheet], [heap], [sheet, heap]])
+		expect(inside(others)).toBeLessThan(1.5 * alone);
 });

@@ -112,7 +112,7 @@ const CELL_PERIOD: i32 = 4096;
 const STEP_FACTOR: f32 = 3.0;
 
 /// The most even steps that a march counts on, which the finest reference spends: more only repeats
-/// the same air for a cost no preset reaches. A long ray through many clouds may take four times as
+/// the same air for a cost no preset reaches. A long ray through many clouds may take eight times as
 /// many, as [`march_layers`] says.
 const MOST_STEPS: u32 = 384;
 /// The fewest, which a setting of 8 gives: longer steps would jump over whole clouds of a thin layer.
@@ -174,11 +174,15 @@ const MOST_CLIMB: f32 = 0.2;
 /// height over a planet's center, so no ray stops twice at one edge, and less than [`PAST_EDGE`], so no
 /// step passes over a thin layer.
 const AT_EDGE: f32 = 0.002;
-/// The depth of cloud that the first step behind a surface takes, and how much more each next one.
-const FIRST_DEPTH: f32 = 0.35;
+/// The depth of cloud that the first step behind a surface takes, and how much more each next one. A
+/// longer first step passes over the thin rim of a lump, which then ends on a cut line.
+const FIRST_DEPTH: f32 = 0.1;
 const DEPTH_GROWTH: f32 = 1.35;
 /// The share of a body's full density that a step just behind its surface counts on.
-const SURFACE_DENSITY: f32 = 0.35;
+const SURFACE_DENSITY: f32 = 1.0;
+/// The share of a pixel's light that the slabs of one cloud gather before they read their shade, which
+/// costs far more than a read of the field. Thin slabs so share one read.
+const LEAST_SHADED: f32 = 0.1;
 
 /// The share of the light that scatters many times inside a cloud, as a multiple of the light
 /// that scatters once at a sphere's average: a thick cloud's lit side then stands as bright as a
@@ -921,11 +925,15 @@ struct CloudLights {
 }
 
 /// What a march has gathered: the light that its slabs scatter, that light's distance weighted by
-/// its share, and the share of the light behind that still comes through.
+/// its share, and the share of the light behind that still comes through. `waiting` is the share of the
+/// slabs that have yet to read their shade, and `waiting_at` their distance, their height in the body and
+/// the extinction that the light reads, each weighted by its slab's share.
 struct CloudSum {
     scattered: vec3f,
     weighted: f32,
     transmittance: f32,
+    waiting: f32,
+    waiting_at: vec3f,
 }
 
 /// The field at `t` kilometres along `ray`, less what the layers' planes draw there.
@@ -985,9 +993,22 @@ fn cloud_light(ray: CloudRay, lights: CloudLights, t: f32, at: FieldSample) -> v
     return direct + (lights.zenith * mix(SKY_BASE, SKY_TOP, at.up) + lights.under * SKY_BELOW) * open;
 }
 
+/// Adds the light of the slabs that wait in `sum`, from one read of the shade at their middle.
+fn shade_waiting(ray: CloudRay, lights: CloudLights, sum: ptr<function, CloudSum>) {
+    let share = (*sum).waiting;
+    if share <= 0.0 {
+        return;
+    }
+    let middle = (*sum).waiting_at / share;
+    let at = FieldSample(0.0, middle.y, 0.0, middle.z, 0.0);
+    (*sum).scattered += cloud_light(ray, lights, middle.x, at) * share;
+    (*sum).waiting = 0.0;
+    (*sum).waiting_at = vec3f(0.0);
+}
+
 /// One slab of the march, from `t0` to `t1` kilometres along `ray`, with the field `a` and `b` at
-/// its ends: adds the light that the slab scatters to `sum`, weighted at its entry, and dims what
-/// lies behind by the slab's optical depth.
+/// its ends: adds the light that the slab scatters to what waits in `sum`, weighted at its entry, and
+/// dims what lies behind by the slab's optical depth.
 fn cloud_slab(
     ray: CloudRay,
     lights: CloudLights,
@@ -1024,23 +1045,28 @@ fn cloud_slab(
     // never adds more light than its length can hold.
     let absorbed = exp(-extinction * length_km);
     let share = (*sum).transmittance * (1.0 - absorbed);
-    var at = b;
-    at.up = up / max(weight, 1e-6);
-    at.light = light / max(weight, 1e-6);
-    (*sum).scattered += cloud_light(ray, lights, 0.5 * (t0 + t1), at) * share;
+    let each = 1.0 / max(weight, 1e-6);
+    (*sum).waiting += share;
+    (*sum).waiting_at += vec3f(0.5 * (t0 + t1), up * each, light * each) * share;
     (*sum).weighted += t0 * share;
     (*sum).transmittance *= absorbed;
+    if (*sum).waiting > LEAST_SHADED {
+        shade_waiting(ray, lights, sum);
+    }
 }
 
 /// How far a step from `t` kilometres along `ray` may go: in `x` to the next floor or top of a layer,
-/// just inside it, and in `y` through a part of the thinnest body around the point.
-fn step_way(ray: CloudRay, t: f32) -> vec2f {
+/// just inside it, and in `y` through a part of the thinnest body around the point. In `z`, the density
+/// that a step just behind a surface there counts on, where the body has yet to thicken: that of the
+/// densest layer at this height. A denser layer at another height would make the steps far too short.
+fn step_way(ray: CloudRay, t: f32) -> vec3f {
     let p = ray.camera + ray.d * t;
     let r = length(p);
     let h = r - values.air.ground.w;
     let slope = dot(ray.d, p) / r;
     var next = 1e9;
     var climb = 1e9;
+    var density = 1e-3;
     let count = u32(values.layered.y);
     for (var i = 0u; i < count; i++) {
         let heights = values.cloud_layers[i].heights;
@@ -1054,11 +1080,14 @@ fn step_way(ray: CloudRay, t: f32) -> vec2f {
                 next = min(next, way);
             }
         }
+        if h >= heights.x && h <= heights.z {
+            density = max(density, values.cloud_layers[i].shape.x * SOLID * SURFACE_DENSITY);
+        }
         if h >= heights.x && h <= heights.y {
             climb = min(climb, (heights.y - heights.x) * MOST_CLIMB / max(abs(slope), 1e-3));
         }
     }
-    return vec2f(next, climb);
+    return vec3f(next, climb, density);
 }
 
 /// The clouds of every volumetric layer along the unit ray `d`, as light premultiplied by their
@@ -1130,29 +1159,29 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
     // Toward a light the march goes on through a cloud that the light still shines through.
     let toward = max(dot(d, sun), dot(d, moon)) > CLOUD_GLOW_NEAR;
     let opaque = select(0.01, SOLID_GLOW_ENDS, toward);
-    var sum = CloudSum(vec3f(0.0), 0.0, 1.0);
+    var sum = CloudSum(vec3f(0.0), 0.0, 1.0, 0.0, vec3f(0.0));
     // How much the noise can change over a kilometre of the ray, at the most of the layers' sizes.
     var steepest = 0.0;
     // The noise's texels over a kilometre of the layer whose clouds are the smallest.
     var finest = 0.0;
-    // The density that a step just behind a surface counts on, where the body has yet to thicken.
-    var thin = 1e-3;
     for (var i = 0u; i < count; i++) {
         let shape = values.cloud_layers[i].shape;
         let towers = select(0.0, shape.z * TOWER_SLOPE, shape.w > 0.0);
         steepest = max(steepest, shape.y * NOISE_SLOPE + towers);
         finest = max(finest, shape.y);
-        thin = max(thin, shape.x * SOLID * SURFACE_DENSITY);
     }
     var t0 = near;
     var here = field_along(ray, t0);
     var walked = 0u;
-    let most = 2u * count_steps;
+    // The short steps behind the surfaces need the room; only a ray through many clouds takes it all.
+    let most = 4u * count_steps;
     for (var k = 0u; k < most && t0 < far && sum.transmittance >= opaque; k++) {
         // The even share of the way that this step may take, which grows with the distance.
         let u = (t0 - near) / span;
         let even = span / f32(count_steps) * mix(1.0, 2.0 * sqrt(u) + LEAST_SHARE, bend);
         if here.ramp < band.x {
+            // The next cloud may stand far behind the one that the ray leaves, so the two share no read.
+            shade_waiting(ray, lights, &sum);
             // Outside, the step is as long as the noise takes at the least to reach a cloud.
             // The shortest step grows with the distance, as a pixel's footprint does, up to what the
             // smallest clouds allow. The later steps share out the way that is left, so a ray gets to
@@ -1202,13 +1231,14 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
         let way = step_way(ray, t0);
         let short = min(ray.pixel * t0, way.y);
         let long = min(max(even, short), min(way.x, way.y));
-        let t1 = min(t0 + clamp(depth / max(here.density, thin), min(short, long), long), far);
+        let t1 = min(t0 + clamp(depth / max(here.density, way.z), min(short, long), long), far);
         let next = field_along(ray, t1);
         cloud_slab(ray, lights, t0, t1, here, next, &sum);
         walked += 1u;
         t0 = t1;
         here = next;
     }
+    shade_waiting(ray, lights, &sum);
     let alpha = 1.0 - sum.transmittance;
     *distance = select(0.0, sum.weighted / max(alpha, 1e-6), alpha > 0.0);
     return vec4f(sum.scattered, alpha);
