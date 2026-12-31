@@ -201,24 +201,24 @@ const BASE_TREE = `${BASE_DIR}/tree`;
 const COMMITTED_RECORD = 'tools/size-baseline.json';
 /**
  * Brotli budget for each core WebAssembly file of the WebGL2 path, in KB. It is the next whole KB
- * over what the rendering features in progress take (D-510). It rose from 555 KB to 558 KB for the
- * code that capsule shadows add to the cores, by the owner's written permission recorded there. No
- * trim pays for it: a build for size of the capsule functions grew the threaded WebGL2 core.
- * Against main at 492cdbb3, the merged tree with mirrored objects measured 571,344 bytes with
- * threads and 571,180 without, and 569,261 and 568,887 on main; it fits the 558 KB budget by 48
- * bytes on the threaded core.
+ * over what the rendering features in progress take (D-510). It rose from 555 KB to 558 KB for
+ * capsule shadows, by the owner's written permission recorded there, and to 559 KB for the merged
+ * tree with mirrored objects: CI measured 571,344 bytes with threads (48 under 558 KB), but a Mac
+ * measured 571,800. Against main at 636dc6c9, the Mac measured 571,800 and 570,290 bytes with and
+ * without threads, and 569,727 and 568,477 on main. CI run 52901313068 measured 571,344 and
+ * 571,180.
  */
-const WASM_BUDGET_KB = 558;
+const WASM_BUDGET_KB = 559;
 /**
  * Brotli budget for each core WebAssembly file of the WebGPU path, in KB, which also holds the
  * GPU-culled renderer's passes (D-499). It rose from 567 KB to 570 KB for capsule shadows, then to
- * 571 KB for the merged tree with mirrored objects (D-510), by the same permission. A build for
+ * 572 KB for the merged tree with mirrored objects (D-510), by the same permission. A build for
  * size of the capsule functions saved 730 bytes on the threaded WebGPU core but grew the threaded
- * WebGL2 core, so it was not kept. Against main at 492cdbb3, the merged tree measured 584,252 bytes
- * with threads and 583,369 without, and 582,181 and 581,207 on main; the threaded core passed the
- * 570 KB budget by 572 bytes.
+ * WebGL2 core, so it was not kept. Against main at 636dc6c9, a Mac measured 584,643 bytes with
+ * threads and 583,503 without, and 582,443 and 580,936 on main; 571 KB (584,704 bytes) left 61
+ * bytes, inside the 64-byte machine margin. CI run 52901313068 measured 584,252 and 583,369.
  */
-const WEBGPU_WASM_BUDGET_KB = 571;
+const WEBGPU_WASM_BUDGET_KB = 572;
 /** The Brotli budget of the core WebAssembly file `file`, in KB, by its GPU path. */
 const wasmBudgetKb = (file: string) =>
 	file.includes('webgpu') ? WEBGPU_WASM_BUDGET_KB : WASM_BUDGET_KB;

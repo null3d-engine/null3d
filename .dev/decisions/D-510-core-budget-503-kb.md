@@ -2,7 +2,7 @@
 
 Status: decided, the WebGL2 cores' budget raised to 528 KB and the WebGPU cores' to 535 KB at the end of the Creek and Island work, then to working figures of 550 KB and 560 KB, and those to what the limits on memory and the shadow repairs need. The WebGPU cores' budget was first raised to 510 KB by [D-499](D-499-every-preset-on-every-path.md#the-webgpu-cores-budget). Task: the island scene's memory limit and its ray stalls.
 
-Summary: Each WebGL2 core WebAssembly file may take 558 KB after Brotli, 571,392 bytes, and each WebGPU core file 571 KB, 584,704 bytes. The owner first raised the budget from 500 KB to 503 KB in writing, and D-499 raised the WebGPU cores to 510 KB. With the island fix, the scene draws its whole camera route at 320 MB, and no ray stalls a frame. At the end of the Creek and Island work, the owner raised both budgets by the growth measured against main. The owner then raised both again, to working figures for the rendering features in progress.
+Summary: Each WebGL2 core WebAssembly file may take 559 KB after Brotli, 572,416 bytes, and each WebGPU core file 572 KB, 585,728 bytes. The owner first raised the budget from 500 KB to 503 KB in writing, and D-499 raised the WebGPU cores to 510 KB. With the island fix, the scene draws its whole camera route at 320 MB, and no ray stalls a frame. At the end of the Creek and Island work, the owner raised both budgets by the growth measured against main. The owner then raised both again, to working figures for the rendering features in progress.
 
 ## Question
 
@@ -117,7 +117,7 @@ No look changes. This is a download-size gate, and the same bytes draw the same 
 
 ## Decision
 
-The budget is 558 KB after Brotli for each WebGL2 core file and 571 KB for each WebGPU core file. The owner's words: "Don't worry about staying under limits, just raise the limits for now." Two pieces of work in progress passed the former figures. The clouds drawn in turns measured 548,502 bytes on WebGPU, 662 over. The joined rendering features measured 542.8 KB on WebGPU and 530.2 KB on WebGL2. So the owner set working figures of 550 KB and 560 KB, which left room for both.
+The budget is 559 KB after Brotli for each WebGL2 core file and 572 KB for each WebGPU core file. The owner's words: "Don't worry about staying under limits, just raise the limits for now." Two pieces of work in progress passed the former figures. The clouds drawn in turns measured 548,502 bytes on WebGPU, 662 over. The joined rendering features measured 542.8 KB on WebGPU and 530.2 KB on WebGL2. So the owner set working figures of 550 KB and 560 KB, which left room for both.
 
 The limits on memory passed those figures. With them, the joined work measured 577,524 bytes on WebGPU and 566,029 on WebGL2 with threads. The shadow and mirror repairs brought that to 579,626 and 567,637 bytes. Each time, each budget went up to the next whole KB, as the owner allowed for download sizes. When the rendering features have landed, the owner sets each figure again from the measured sizes.
 
@@ -129,9 +129,13 @@ Negative-scale objects also add code to every core. Against main at 15e32492, th
 
 After capsule shadows and negative-scale objects both landed, the merged tree measured against main at `492cdbb320`. The figures come from CI run 52889071153, attempt 2, at commit `49ac34850f`.
 
-The threaded WebGPU core went from 582,181 to 584,252 bytes (+2,071). The single-threaded one went from 581,207 to 583,369 (+2,162). The threaded WebGL2 core went from 569,261 to 571,344 (+2,083), and the single-threaded one from 568,887 to 571,180 (+2,293).
+The threaded WebGPU core went from 582,181 to 584,252 bytes (+2,071). The single-threaded one went from 581,207 to 583,369 (+2,162). The threaded WebGL2 core went from 569,261 to 571,344 (+2,083), and the single-threaded one from 568,887 to 571,180 (+2,293). On that CI build the WebGPU budget of 570 KB (583,680 bytes) failed by 572 bytes. The WebGL2 budget of 558 KB (571,392 bytes) held, by 48 bytes on the threaded core.
 
-The threaded WebGPU core passed the 570 KB budget (583,680 bytes) by 572 bytes. The WebGPU budget therefore rises to the next whole KB, 571 KB (584,704 bytes). The WebGL2 budget of 558 KB (571,392 bytes) holds, by 48 bytes on the threaded core. The coordinator's brief allows engine limits and download-size budgets to be raised where needed.
+Grass backlight then merged, at commit `2234fc2ab1` from main `636dc6c9bd`. CI run 52901313068 at that commit measured 584,252 and 583,369 bytes on WebGPU, and 571,344 and 571,180 on WebGL2, with and without threads. Those fit 571 KB and 558 KB on CI's Linux build.
+
+On a MacBook Pro M3 Max, `bun run build` at `2234fc2ab1` measured 584,643 and 583,503 bytes on WebGPU, with and without threads, and 571,800 and 570,290 on WebGL2. Main at `636dc6c9bd` on the same Mac measured 582,443, 580,936, 569,727 and 568,477 bytes, from its cached base files with `brotli -q 11`. The growth against main is +2,200 and +2,073 bytes on the threaded WebGPU and WebGL2 cores, and +2,567 and +1,813 on the single-threaded ones. The Mac's threaded cores run 391 to 456 bytes larger than CI's Linux ones.
+
+So 571 KB (584,704 bytes) left only 61 bytes on the Mac's threaded WebGPU core, inside the 64-byte machine margin. And 558 KB (571,392 bytes) failed by 408 bytes on the Mac's threaded WebGL2 core. Both budgets rise: WebGPU from 571 KB to 572 KB (585,728 bytes), and WebGL2 from 558 KB to 559 KB (572,416 bytes). The coordinator's brief allows engine limits and download-size budgets to be raised where needed.
 
 At the end of the Creek and Island work the budget was 528 KB after Brotli for each WebGL2 core WebAssembly file and 535 KB for each WebGPU core file, as measured above. Before that raise, the budget was 503 KB after Brotli for each core WebAssembly file. The owner's written instruction settles it. A 2 KB raise would leave 812 bytes, about two small changes' noise. Two other ways were not taken:
 
@@ -140,4 +144,4 @@ At the end of the Creek and Island work the budget was 528 KB after Brotli for e
 
 ## Consequences
 
-The build's budget constants and its messages read 558 KB on WebGL2 and 571 KB on WebGPU. So do the README's download-size line, the benchmark gate's wording, the release checklist and AGENTS.md's budget line. The size-growth rule against main's build is unchanged.
+The build's budget constants and its messages read 559 KB on WebGL2 and 572 KB on WebGPU. So do the README's download-size line, the benchmark gate's wording, the release checklist and AGENTS.md's budget line. The size-growth rule against main's build is unchanged.

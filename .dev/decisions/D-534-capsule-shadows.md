@@ -70,10 +70,10 @@ People walk into reach and out of it. The first capsule asks for the pipelines o
 
 | Core file, after Brotli | Size | Budget |
 | --- | --- | --- |
-| Threaded, WebGPU | 582,443 bytes (568.8 KB) | 571 KB |
-| Threaded, WebGL2 | 569,727 bytes (556.4 KB) | 558 KB |
-| Single-threaded, WebGPU | 580,936 bytes (567.3 KB) | 571 KB |
-| Single-threaded, WebGL2 | 568,477 bytes (555.2 KB) | 558 KB |
+| Threaded, WebGPU | 582,443 bytes (568.8 KB) | 572 KB |
+| Threaded, WebGL2 | 569,727 bytes (556.4 KB) | 559 KB |
+| Single-threaded, WebGPU | 580,936 bytes (567.3 KB) | 572 KB |
+| Single-threaded, WebGL2 | 568,477 bytes (555.2 KB) | 559 KB |
 
 The figures are the shipped files of the merged branch, from `bun run build:check-size --base 15e3249265`; [D-510](D-510-core-budget-503-kb.md) holds the growth against main and the budgets. The shader's builds load on first use: 1,826 bytes for WebGPU and 2,060 for WebGL2.
 
