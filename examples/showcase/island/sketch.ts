@@ -496,11 +496,13 @@ const TWILIGHT = [
 const BLOOM = { blend: 'mix', intensity: 0.06 } as const;
 
 const params = new URL(import.meta.url).searchParams;
+/** The words of `?without=`, or null when the address names none. */
+const omittedWords = params.get('without');
 /** What the scene asks for: `?without=` leaves out effects, so a cost run can measure each alone. */
-const PARTS = partsOf(new Set((params.get('without') ?? '').split(',').filter(Boolean)));
+const PARTS = partsOf(new Set((omittedWords ?? '').split(',').filter(Boolean)));
 
 /** The parts that a cost run leaves out, by `?without=`. A visitor's page names none. */
-const WITHOUT = partsWithout(params.get('without'));
+const OMITTED = partsWithout(omittedWords);
 
 /**
  * The load options of the live page's models: a later residency group, whose textures upload after
@@ -842,7 +844,7 @@ export default defineSketch(
 		land.update(first);
 		ctx.engine.settleAfter(land.ready);
 		// `?harbour-state=off` leaves the harbour's state grid out, for a cost run or a look comparison.
-		const sea = WITHOUT.has('sea')
+		const sea = OMITTED.has('sea')
 			? undefined
 			: createSea(ctx, camera, params.get('harbour-state') !== 'off', PARTS.shore);
 		const boatMoorings = harbourBoatMoorings(mooringSpots());
@@ -859,7 +861,7 @@ export default defineSketch(
 		const pool = askedPool === null ? undefined : Number(askedPool);
 		// The parts that arrive after a live page's first frame stand one after another.
 		const pace = inTurns(scene);
-		const town = createTown(contextOf(ctx, 'town', WITHOUT), {
+		const town = createTown(contextOf(ctx, 'town', OMITTED), {
 			...(pool !== undefined && Number.isFinite(pool) && { lights: Math.max(0, pool) }),
 			...(grownFirst ? {} : { load: LATER, pace }),
 			ground: land.ground(),
@@ -879,7 +881,7 @@ export default defineSketch(
 		// a cost run. Every far pool keeps its quad either way.
 		const poolAsked = params.get('poolwater');
 		const poolwater =
-			poolAsked === 'off' || WITHOUT.has('town')
+			poolAsked === 'off' || OMITTED.has('town')
 				? undefined
 				: createPoolWater(ctx, camera, wind.field);
 		page.post('loading', 'Growing the trees');
@@ -955,8 +957,8 @@ export default defineSketch(
 			ctx.engine.settleAfter(stage.ready());
 		}
 		const loadLater = (): void => {
-			if (!WITHOUT.has('town')) cloth = createIslandCloth(ctx, camera, wind);
-			void createTrees(ctx, camera, { wind, load: LATER, pace, without: WITHOUT })
+			if (!OMITTED.has('town')) cloth = createIslandCloth(ctx, camera, wind);
+			void createTrees(ctx, camera, { wind, load: LATER, pace, without: OMITTED })
 				.then((grown) => {
 					trees = grown;
 					sound.setWind(grown.wind);
@@ -976,8 +978,8 @@ export default defineSketch(
 		// A step that throws ends the wait as a failure, so the loading card never waits for ever.
 		if (!grownFirst) void ctx.engine.firstFrame.then(loadLater).catch(end);
 		if (grownFirst) {
-			if (!WITHOUT.has('town')) cloth = createIslandCloth(ctx, camera, wind);
-			const grown = await createTrees(ctx, camera, { wind, without: WITHOUT });
+			if (!OMITTED.has('town')) cloth = createIslandCloth(ctx, camera, wind);
+			const grown = await createTrees(ctx, camera, { wind, without: OMITTED });
 			trees = grown;
 			sound.setWind(grown.wind);
 			// A held frame waits for the town's models too, so it never catches the code-built
