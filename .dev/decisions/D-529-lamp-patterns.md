@@ -28,8 +28,8 @@ Lamp makers publish how strongly a real lamp shines in each direction as an IES 
 | Both sides of each fold | equal to 5 decimal places | `packages/engine/src/lamps/lamp-file.test.ts` |
 | Picture memory for one pattern place | 174,760 bytes of half floats over 8 mip levels, 128 x 128 down to 1 x 1, four channels | `halves` in `crates/null3d-render/src/light_tables.rs` and `lightImageHalves` in `packages/engine/src/scene/light-images.ts` |
 | Reader data on the page | 262,144 bytes as one Float32Array, 128 x 128 x 4 | `sphere` in `packages/engine/src/lamps/lamp-file.ts` |
-| Core WebAssembly after Brotli at this tip, against its budget | threaded WebGPU 579,940 of 580,608 bytes, threaded WebGL2 567,659 of 568,320, single WebGPU 578,809, single WebGL2 567,432: from 99.7% to 99.9% of its budget | `bun run build`, `target/size-report.json` |
-| Picture code after Brotli, which loads on first use | `js/page-light-images.js` 572 to 913 bytes and `js/sketch-worker-light-images.js` 586 to 904 bytes, 4.1% and 4.0% of their 22 KB budget | the same build |
+| Core WebAssembly after Brotli at this tip, against its budget | threaded WebGPU 581,910 of 583,680 bytes, threaded WebGL2 569,387 of 571,392, single WebGPU 580,713, single WebGL2 568,847: from 99.5% to 99.7% of its budget | `bun run build`, `target/size-report.json` |
+| Picture code after Brotli, which loads on first use | `js/page-light-images.js` 913 bytes and `js/sketch-worker-light-images.js` 900 bytes, 4.1% and 4.0% of their 22 KB budget | the same build |
 
 ## Look
 
