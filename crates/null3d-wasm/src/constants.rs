@@ -968,6 +968,16 @@ pub fn typescript() -> String {
             ],
         ),
         ("LAYERS", &[("DEFAULT", DEFAULT_LAYERS)]),
+        (
+            "CAPSULE",
+            &[
+                (
+                    "DEFAULT_STRENGTH_BITS",
+                    null3d_render::capsule::DEFAULT_STRENGTH.to_bits(),
+                ),
+                ("FLOATS", null3d_render::capsule::FLOATS as u32),
+            ],
+        ),
         ("CELL", &[("SIZE", CELL_SIZE as u32), ("MAX", MAX_CELLS)]),
         (
             "LIGHT_KIND",
@@ -1823,6 +1833,7 @@ pub fn typescript() -> String {
                 ("SINGLE_COMPOSITE", null3d_render::scope::SINGLE_COMPOSITE),
                 ("CLOUDS", null3d_render::scope::CLOUDS),
                 ("MOTION_BLUR", null3d_render::scope::MOTION_BLUR),
+                ("CAPSULE_SHADOWS", null3d_render::scope::CAPSULE_SHADOWS),
             ],
         ),
         // The draw list's codes that `createTexture` takes, so the sketch thread needs no import of

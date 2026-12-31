@@ -24,6 +24,7 @@ use null3d_gpu::drawlist::{Op, decode};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::arrays::{MeshArrays, from_arrays};
 use null3d_render::camera::{Lens, Perspective};
+use null3d_render::capsule::Capsules;
 use null3d_render::debug_lines::LineStore;
 use null3d_render::frame::{FrameBuilder, FrameInput, NO_MESH, RecordError};
 use null3d_render::geometry::{Geometry, box_geometry, sphere_geometry};
@@ -61,6 +62,8 @@ pub struct World<B: FrameBuilder = GpuDrivenRenderer> {
     pub canvas: (u32, u32),
     /// The debug lines of the frame that records next, which it then forgets, as the engine does.
     pub lines: LineStore,
+    /// The capsules of the frames that record next, seven numbers each, as the engine holds them.
+    pub capsules: Vec<f64>,
     /// The point and spot lights that the camera sees, as the core's light table lists them.
     pub lights: Vec<VisibleLight>,
     /// The point and spot lights that cast shadows, as the core's light table lists them.
@@ -221,6 +224,7 @@ impl<B: FrameBuilder> World<B> {
             frame: 1,
             canvas: (640, 360),
             lines: LineStore::default(),
+            capsules: Vec::new(),
             lights: Vec::new(),
             shadow_lights: Vec::new(),
             pipelines_built: u32::MAX,
@@ -412,6 +416,7 @@ impl<B: FrameBuilder> World<B> {
             structure_changed,
             jobs,
             lines: self.lines.lines(),
+            capsules: Capsules::new(&self.capsules),
             lights: &self.lights,
             shadow_lights: &self.shadow_lights,
             light_table: self.light_table.as_ref(),

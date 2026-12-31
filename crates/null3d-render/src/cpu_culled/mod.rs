@@ -115,6 +115,7 @@ use crate::ao::{self, AoIds};
 use crate::background::{BackgroundIds, BackgroundPass, Place};
 use crate::bloom::BloomIds;
 use crate::bounce::{BounceIds, MeasureIds};
+use crate::capsule::CapsuleIds;
 use crate::cells::CellCulling;
 use crate::cloud_history::CloudHistoryIds;
 use crate::cloud_noise;
@@ -207,8 +208,12 @@ mod ids {
         pub BLOOM = OUTPUT_SETTINGS + 1, 1;
         /// The uniform buffer of ambient occlusion's steps.
         pub AO = BLOOM + 1, 1;
+        /// The uniform buffer of capsule shadows' pass.
+        pub CAPSULE = AO + 1, 1;
+        /// The vertices of capsule shadows, one record for each capsule.
+        pub CAPSULE_VERTICES = CAPSULE + 1, 1;
         /// The uniform buffer of the background's values.
-        pub BACKGROUND = AO + 1, 1;
+        pub BACKGROUND = CAPSULE_VERTICES + 1, 1;
         /// The uniform buffer of a sky layer's values.
         pub BACKGROUND_LAYER = BACKGROUND + 1, 1;
         /// The uniform buffer of each view's cloud step, by its history's place.
@@ -504,8 +509,10 @@ mod ids {
         pub BLOOM_GROUPS = PRESENT_GROUP + 1, STEPS as u32;
         /// The bind group of each step of ambient occlusion, after bloom's.
         pub AO_GROUPS = BLOOM_GROUPS + STEPS as u32, AO_STEPS as u32;
-        /// The background's bind group, after ambient occlusion's.
-        pub BACKGROUND_GROUP = AO_GROUPS + AO_STEPS as u32, 1;
+        /// The bind group of capsule shadows' pass, after ambient occlusion's.
+        pub CAPSULE_GROUP = AO_GROUPS + AO_STEPS as u32, 1;
+        /// The background's bind group, after capsule shadows'.
+        pub BACKGROUND_GROUP = CAPSULE_GROUP + 1, 1;
         /// The bind group of a sky layer's values, after the background's.
         pub BACKGROUND_LAYER_GROUP = BACKGROUND_GROUP + 1, 1;
         /// The bind group of the analytic sky's volumetric cloud draw, after the layer's.
@@ -923,6 +930,11 @@ impl CpuCulledRenderer {
                             buffer: ids::AO,
                             first_group: ids::AO_GROUPS,
                             blank: ids::BLANK_AO,
+                        },
+                        capsule: CapsuleIds {
+                            buffer: ids::CAPSULE,
+                            vertices: ids::CAPSULE_VERTICES,
+                            group: ids::CAPSULE_GROUP,
                         },
                         bounce: BounceIds {
                             buffer: ids::BOUNCE,
@@ -2425,7 +2437,13 @@ impl CpuCulledRenderer {
         }
         let rebuilt = self.layout.built_in == input.frame;
         arena.begin_frame()?;
-        let bound = self.upload_bound() + LinesPass::upload_bytes(&input.lines);
+        let bound = self.upload_bound()
+            + LinesPass::upload_bytes(&input.lines)
+            + if self.graph.capsule_draws() {
+                input.capsules.upload_bytes()
+            } else {
+                0
+            };
         self.frame_bound = bound;
         if std::mem::take(&mut self.dfg_pending) {
             dfg::upload(list, arena, ids::MATERIALS, MATERIAL_TEXELS)?;
@@ -2559,10 +2577,14 @@ impl CpuCulledRenderer {
             }
         }
         let copied = f32::from(u8::from(self.graph.transmission_copied()));
+        let eye = self
+            .culling
+            .frame(ViewId::CAMERA)
+            .map(|frame| frame.camera.absolute());
         if let Some(frame) = self.culling.frame_mut(ViewId::CAMERA) {
             frame.uniform.camera_world[3] = copied;
-            let eye = frame.camera.absolute();
-            self.graph.write_screen_values(&mut frame.uniform, eye);
+            self.graph
+                .write_screen_values(&mut frame.uniform, eye.unwrap_or_default());
         }
         if let Some(frame) = self.skin_culling.frame_mut(ViewId::SUBSURFACE) {
             frame.uniform.environment = uniform;
@@ -2573,6 +2595,9 @@ impl CpuCulledRenderer {
             arena,
             self.settings.drawn_output(),
             self.settings.grading(),
+            input.capsules,
+            eye,
+            unbound_buffer_bytes(None),
         )?;
         self.bind_decal_depth(list)?;
         self.background.prepare(
@@ -3499,6 +3524,11 @@ impl FrameBuilder for CpuCulledRenderer {
             settings.camera_projection(canvas),
             settings.screen_scale(),
         );
+        self.graph.set_capsules(
+            settings.capsule_strength(),
+            !input.capsules.is_empty(),
+            camera.as_ref().map(|camera| camera.uniform.view),
+        );
         self.graph
             .set_ssr(settings.ssr_frame(canvas), settings.ssr_scale());
         self.graph
@@ -3778,7 +3808,13 @@ impl FrameBuilder for CpuCulledRenderer {
         self.pipelines
             .set_builds_ahead(self.settings.builds_ahead());
         self.settings.set_still(self.lists.still());
-        let forecast = self.upload_bound() + LinesPass::upload_bytes(&input.lines);
+        let forecast = self.upload_bound()
+            + LinesPass::upload_bytes(&input.lines)
+            + if self.settings.capsule_strength() > 0.0 {
+                input.capsules.upload_bytes()
+            } else {
+                0
+            };
         let active = crate::frame::active_sources(input);
         let mut took = self.lists.take(input.frame);
         if took.is_err()
@@ -3794,7 +3830,13 @@ impl FrameBuilder for CpuCulledRenderer {
         // A failed frame stores the forecast of the state it leaves, which is the state the next
         // frame forecasts from.
         let halted_forecast = if result.is_err() {
-            self.upload_bound() + LinesPass::upload_bytes(&input.lines)
+            self.upload_bound()
+                + LinesPass::upload_bytes(&input.lines)
+                + if self.settings.capsule_strength() > 0.0 {
+                    input.capsules.upload_bytes()
+                } else {
+                    0
+                }
         } else {
             forecast
         };

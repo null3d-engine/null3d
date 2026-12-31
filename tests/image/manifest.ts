@@ -213,6 +213,60 @@ function bloomTests(): ImageTest[] {
 	];
 }
 
+/** The sketch of the capsule shadow tests: a floor in ambient light, and a capsule standing on it. */
+const CAPSULE_SKETCH = 'tests/pages/sketches/capsule-shadows-sketch.ts';
+
+/**
+ * Capsule shadows: the patch on a plain floor in ambient light, and the floor without it. The patch
+ * runs without ambient occlusion on High and on Low, and beside it at a wall's foot. The slab at the
+ * capsule's feet keeps its light, and the sheet beside the capsule blends as in a scene without
+ * one. The camera may stand in the capsule's reach, and its far plane may cut that reach. A floor
+ * past the reach, and a scene in the sun alone with its contact shadows, draw as without the
+ * capsule.
+ *
+ * The usual tolerance would pass a picture without the patch, which takes about 9 of 255 levels from
+ * the floor. These tests count each pixel that moves by any level, and on other devices by more than
+ * five. A wall between the camera and the capsule takes no patch: its face faces the camera, away
+ * from the capsule, and the floor in front takes a faint leak from the capsule's reach behind the
+ * wall. That case uses a threshold of 0.004, which ignores moves of one level in any number of
+ * pixels, and allows at most 0.05% of pixels (65) to move by two levels or more; a patch on the wall
+ * fails. The bounce pair draws a room of coloured walls and the screen-space
+ * bounce light they send onto the floor, without and with a capsule, so the capsule's patch
+ * darkens the bounce light too.
+ */
+function capsuleShadowTests(): ImageTest[] {
+	const test = (name: string, query: string, reference?: string): ImageTest => ({
+		name: `capsule-shadows${name}`,
+		sketch: `${CAPSULE_SKETCH}${query}`,
+		hold: 0,
+		size: [480, 270],
+		tolerance: { threshold: 0, maxDiffRatio: 0.0005 },
+		deviceTolerance: { threshold: 0.02, maxDiffRatio: 0.002 },
+		...(reference !== undefined && { reference: `capsule-shadows${reference}` }),
+	});
+	return [
+		test('', '?capsules'),
+		test('-off', ''),
+		{ ...test('-low', '?capsules'), switches: ['preset=low'] },
+		test('-ao', '?wall&near=1.35&ao&capsules'),
+		test('-objects', '?objects&capsules'),
+		test('-inside', '?near=2.3&radius=0.5&far=4.5&capsules'),
+		test('-wall-off', '?wall'),
+		{
+			...test('-wall', '?wall&capsules', '-wall-off'),
+			// The floor in front of the wall may take a one-level leak from the capsule behind it;
+			// the wall face takes none. Threshold 0.004 ignores one-level moves and allows at most
+			// 0.05% of pixels to move by two levels or more.
+			tolerance: { threshold: 0.004, maxDiffRatio: 0.0005 },
+		},
+		test('-bounce-off', '?bounce'),
+		test('-bounce', '?bounce&capsules'),
+		test('-past-reach', '?at=2.6&radius=1&capsules', '-off'),
+		test('-sun-off', '?sun'),
+		test('-sun', '?sun&capsules', '-sun-off'),
+	];
+}
+
 /** The sketch of the volumetric fog tests: a low sun behind pillars, or street lamps at night. */
 const FOG_VOLUME_SKETCH = 'tests/pages/sketches/fog-volume-sketch.ts';
 
@@ -2467,6 +2521,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [480, 270],
 		tolerance: { maxDiffRatio: 0.005 },
 	},
+	...capsuleShadowTests(),
 	// A shadow-catcher plane: it shows the main directional light's shadow in its color, and draws
 	// nothing where the light reaches it, so the background shows through. The shadow edges take the
 	// tolerance of the other shadow tests. The parity test compares it with three.js's ShadowMaterial.
