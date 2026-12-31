@@ -2725,7 +2725,7 @@ describe('SketchRunner', () => {
 		}
 	});
 
-	it("keeps WebGL2's Medium bounce light on an 8-bit device's MSAA", async () => {
+	it("draws no bounce light at WebGL2's Medium, so an 8-bit device keeps its MSAA", async () => {
 		const eightBit = { sceneColor: FORMAT_CANVAS, antialias: C.ANTIALIAS_MSAA };
 		const medium: QualityStart = {
 			...MEDIUM_MSAA,
@@ -2737,7 +2737,7 @@ describe('SketchRunner', () => {
 		});
 		runner.step(0);
 		runner.step(1000 / 60);
-		expect(context.quality.settings.bounceRays).toBeGreaterThan(0);
+		expect(context.quality.settings.bounceRays).toBe(0);
 		expect(calls.filter((call) => call[0] === 'setCanvasOutput')).toEqual([]);
 	});
 

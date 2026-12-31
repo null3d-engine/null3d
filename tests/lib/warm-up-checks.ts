@@ -49,8 +49,7 @@ export interface WarmUpResult {
  *
  * The six that the preset adds are the bounce light's screen texture: its depth copy, the horizon
  * search, the denoise, the camera's colour copy, and the light's trace and denoise. The preset table
- * turns the light on at High and above, and at WebGL2's Medium, so WebGL2 pays the six from Medium
- * up and WebGPU only from High. Compatibility mode draws the 8-bit path, which the light leaves out
+ * turns the light on at High and above, so WebGPU and WebGL2 pay the six from High up. Compatibility mode draws the 8-bit path, which the light leaves out
  * at every preset.
  *
  * WebGL2 also builds each scene pipeline with a prepass pair, so ten materials give twenty; WebGPU
@@ -79,7 +78,7 @@ const DIRECT_FIRST_FRAME_PIPELINES: Readonly<Record<string, number>> = {
 	ultra: 21,
 };
 const FIRST_FRAME_PIPELINES: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-	webgl2: { low: 21, medium: 27, high: 27, ultra: 27 },
+	webgl2: { low: 21, medium: 21, high: 27, ultra: 27 },
 	webgpu: { low: 12, medium: 12, high: 29, ultra: 29 },
 	'webgpu-compat': { low: 12, medium: 12, high: 12, ultra: 12 },
 };
@@ -89,12 +88,12 @@ const ADDED_PIXELS = 100;
 const highUp = (preset: string): boolean => preset === 'high' || preset === 'ultra';
 /**
  * True where the screen texture reads depth at this path and preset: the bounce light, which the
- * preset table turns on at High and above, and at WebGL2's Medium. Compatibility mode's 8-bit path
+ * preset table turns on at High and above. Compatibility mode's 8-bit path
  * leaves the light out at every preset. The engine draws the depth prepass wherever the screen
  * texture reads depth, whatever the prepass setting says.
  */
 const screenReadsDepth = (tier: string, preset: string): boolean =>
-	tier === 'webgl2' ? preset !== 'low' : tier === 'webgpu' && highUp(preset);
+	tier !== 'webgpu-compat' && highUp(preset);
 
 /**
  * What is wrong with a warm-up page's result on a GPU path; empty when nothing is. The first frame

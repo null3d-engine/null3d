@@ -476,6 +476,7 @@ describe('the GPU check of a pull request', () => {
 			'packages/engine/src/gpu/webgpu/backend.ts',
 			'packages/engine/src/render/loop.ts',
 			'packages/engine/src/quality/presets.ts',
+			'packages/engine/quality/settings.js',
 		];
 		expect(gpuBearingFiles(files)).toEqual(files);
 		expect(
