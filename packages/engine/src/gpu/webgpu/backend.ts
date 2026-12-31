@@ -2209,15 +2209,15 @@ export class WebGPUBackend {
 	}
 
 	/**
-	 * Hears that a render pipeline did not build. A pipeline of the scene's objects that the GPU's
-	 * driver refused waits for its retry, and still counts as building. Any other failure, such as
+	 * Hears that a render pipeline did not build. A pipeline of the scene's objects or of
+	 * particles that the GPU's driver refused waits for its retry, and still counts as building. Any other failure, such as
 	 * a descriptor that the browser's validation refused, is an engine fault, which the next replay
 	 * reports.
 	 */
 	private refusedOnce(build: RefusedBuild, error: unknown): void {
 		// A pipeline destroyed while it built is no loss.
 		if (this.renderPipelines[build.id] !== null) this.builds--;
-		else if (refusedByDriver(error) && this.pipelines.drawsObjects(build.template))
+		else if (refusedByDriver(error) && this.pipelines.skipsRefused(build.template))
 			this.retries.push(build);
 		else {
 			this.pendingRender.delete(build.id);

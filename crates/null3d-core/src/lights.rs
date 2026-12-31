@@ -57,12 +57,13 @@
 use std::f32::consts::FRAC_PI_3;
 
 use crate::cells::CellPosition;
-use crate::culling::Frustum;
+use crate::culling::{Frustum, RowRanges, batch_ranges, farthest_sphere};
 use crate::error::CoreError;
 use crate::handle::Handle;
+use crate::instances::BatchTable;
 use crate::layers::{ALL_LAYERS, shares_layer};
 use crate::scene::{SceneStorage, flags};
-use crate::world::{HIDDEN_RADIUS, UNBOUNDED_RADIUS};
+use crate::world::HIDDEN_RADIUS;
 
 /// Kinds of light. A free row has kind [`kind::NONE`].
 pub mod kind {
@@ -449,46 +450,66 @@ impl SunShadow {
 }
 
 /// The distance from the view's camera to the farthest visible receiver's bounding sphere, plus
-/// its radius, in meters, or 0 when the view sees no receiver. A hidden object, an object that
-/// receives no shadows, and one on another layer are left out. The sphere of each is relative to
-/// its grid cell, so the offset from the camera's cell is added first; a sphere that is not in the
-/// frustum is left out too. The scene object table and the light table hold rows that fit on the
-/// calling thread, so this allocates nothing.
-pub fn farthest_receiver_distance(scene: &SceneStorage, parity: usize, view: &LightView) -> f32 {
+/// its radius, in meters, or 0 when the view sees no receiver. The receivers are the scene's
+/// objects and the active rows of its instance batches. A hidden one, one that receives no shadows,
+/// one on another layer and a row past the end of its draw range are left out. The sphere of each
+/// is relative to its grid cell, so the offset from the camera's cell is added first; a sphere that
+/// is not in the frustum is left out too. The scene object table, the batch table and the light
+/// table hold rows that fit on the calling thread, so this allocates nothing.
+pub fn farthest_receiver_distance(
+    scene: &SceneStorage,
+    batches: &BatchTable,
+    parity: usize,
+    view: &LightView,
+) -> f32 {
     let world = scene.world(parity);
     let object_flags = scene.flags();
     let object_layers = scene.layers();
     let cells = scene.cells();
     let table = scene.cell_table();
-    let rows = world.rows().min(object_flags.len()).min(cells.len());
+    let offset_of = |cell: u32| view.camera.offset_to(table.coords(cell));
+    let rows = world
+        .rows()
+        .min(object_flags.len())
+        .min(object_layers.len())
+        .min(cells.len());
     let wanted = flags::VISIBLE | flags::RECEIVE_SHADOWS;
-    let mut far: f32 = 0.0;
-    for row in 0..rows {
-        let radius = world.radii()[row];
-        // A hidden row carries a negative radius, and an unculled one the unbounded radius that
-        // bounds nothing: neither sets the distance.
-        if !radius.is_finite() || radius < 0.0 || radius == UNBOUNDED_RADIUS {
+    let receives = |row: usize| {
+        object_flags[row] & wanted == wanted && shares_layer(object_layers[row], view.layers)
+    };
+    // An object that does not receive counts at no distance.
+    let end = |row: usize| {
+        if receives(row) {
+            f32::INFINITY
+        } else {
+            f32::NEG_INFINITY
+        }
+    };
+    let offset = |row: usize| offset_of(cells[row]);
+    let mut far = farthest_sphere(&view.frustum, &world.spheres(), rows, offset, end);
+    for (_, batch) in batches.iter() {
+        if batch.shadows() & flags::RECEIVE_SHADOWS == 0
+            || batch.mesh() == 0
+            || !shares_layer(batch.layers(), view.layers)
+        {
             continue;
         }
-        if object_flags[row] & wanted != wanted {
-            continue;
-        }
-        if !shares_layer(object_layers[row], view.layers) {
-            continue;
-        }
-        let offset = view.camera.offset_to(table.coords(cells[row]));
-        let (x, y, z) = (
-            world.xs()[row] + offset[0],
-            world.ys()[row] + offset[1],
-            world.zs()[row] + offset[2],
-        );
-        if !view.frustum.contains_sphere(x, y, z, radius) {
-            continue;
-        }
-        let distance = (x * x + y * y + z * z).sqrt() + radius;
-        if distance > far {
-            far = distance;
-        }
+        let spheres = batch.world(parity).spheres();
+        let cells = batch.cells();
+        let rows = (batch.frame_active_count(parity) as usize).min(cells.len());
+        let ranges = batch_ranges(batches, batch);
+        let shared = batch.common_cell().map(offset_of);
+        let reach = match (ranges, shared) {
+            (RowRanges::One(range), Some(offset)) => {
+                farthest_sphere(&view.frustum, &spheres, rows, |_| offset, |_| range.end)
+            }
+            (ranges, _) => {
+                let offset = |row: usize| offset_of(cells[row]);
+                let end = |row: usize| ranges.range(row).end;
+                farthest_sphere(&view.frustum, &spheres, rows, offset, end)
+            }
+        };
+        far = far.max(reach);
     }
     far
 }

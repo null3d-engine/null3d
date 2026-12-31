@@ -407,16 +407,23 @@ describe('the grass batches', () => {
 		const uploads: Record<string, unknown>[] = [];
 		const updates: Float32Array[] = [];
 		const layers: number[] = [];
+		const origins: number[][] = [];
 		const paces: number[] = [];
+		/** The textures that each call of a material's `setMaps` gave, and the boxes it was given. */
+		const maps: unknown[] = [];
+		const boxes: number[] = [];
 		const ctx = {
 			materials: {
 				shader: (options: Record<string, unknown>) => {
 					materials.push(options);
 					return {
 						setSwaySpeed: (_flat: number, perScale: number) => paces.push(perScale),
-						setUniform: (name: string, value: number) => {
-							if (name === 'windLayer') layers.push(value);
+						setUniform: (name: string, value: number | number[]) => {
+							if (name === 'windLayer') layers.push(value as number);
+							if (name === 'windOrigin') origins.push([...(value as number[])]);
+							if (name === 'windBox') boxes.push(value as number);
 						},
+						setMaps: (given: unknown) => maps.push(given),
 					};
 				},
 			},
@@ -442,7 +449,7 @@ describe('the grass batches', () => {
 			quality: { preset, onChange: () => () => {} },
 			engine: { capabilities: { tier: 'webgl2' } },
 		} as unknown as SketchContext;
-		return { ctx, paces, made, materials, uploads, updates, layers };
+		return { ctx, paces, made, materials, uploads, updates, layers, origins, maps, boxes };
 	}
 
 	test('the High count fills the hill and each preset draws its share', async () => {
@@ -479,7 +486,7 @@ describe('the grass batches', () => {
 		expect(b.active).toBe(125);
 	});
 	test('the grass reads the field it is given, and takes its newest layer', async () => {
-		const { ctx, materials, uploads, layers } = context('high');
+		const { ctx, materials, uploads, layers, origins } = context('high');
 		const air = {
 			base: [2, 0.5, 0.3, 7],
 			gust: [1, 10, 0.4, 8],
@@ -489,18 +496,19 @@ describe('the grass batches', () => {
 		};
 		const wind = {
 			texture: { layer: 3 },
-			origin: [0, 0],
+			origin: [436, -364],
 			size: 128,
 			air,
 			pace: () => {},
 		} as unknown as WindField;
 		const grass = await createGrass(ctx, { ...field, wind });
 		const options = materials[0] as {
-			uniforms: { windStrength: number; windBox: number };
+			uniforms: { windStrength: number; windBox: number; windOrigin: number[] };
 			textures: { wind: unknown };
 		};
 		expect(options.uniforms.windStrength).toBe(1);
 		expect(options.uniforms.windBox).toBe(128);
+		expect(options.uniforms.windOrigin).toEqual([436, -364]);
 		expect(options.textures.wind).toBe(wind.texture);
 		// The air's five vectors, the sent gust and the long gusts among them, travel as the reading
 		// texture the shader samples. The texture holds them as 16-bit floats, so the test rounds the
@@ -512,6 +520,121 @@ describe('the grass batches', () => {
 		]);
 		grass.setWindLayer(wind);
 		expect(layers).toEqual([3]);
+		// The box moves with the field's camera, which need not be the one that draws.
+		wind.origin[0] = 440;
+		grass.setWindLayer(wind);
+		expect(origins.at(-1)).toEqual([440, -364]);
+	});
+	test('the blades take the field’s new texture and box when a preset change makes the grid again', async () => {
+		const { ctx, maps, boxes, layers, materials } = context('high');
+		const wind = {
+			texture: { layer: 1 },
+			origin: [0, 0],
+			size: 128,
+			air: { base: [], gust: [], swirl: [], sent: [], surge: [] },
+			pace: () => {},
+		};
+		const moving = wind as unknown as WindField;
+		const grass = await createGrass(ctx, { ...field, shapes: 2, wind: moving });
+		expect(materials).toHaveLength(2);
+		grass.setWindLayer(moving);
+		// The same grid gives no texture again.
+		expect(maps).toEqual([]);
+		const medium = { layer: 2 };
+		wind.texture = medium;
+		grass.setWindLayer(moving);
+		grass.setWindLayer(moving);
+		// Each shape draws with a material of its own.
+		expect(maps).toEqual([{ wind: medium }, { wind: medium }]);
+		expect(boxes).toEqual([128, 128]);
+		expect(layers.at(-1)).toBe(2);
+		// The Low preset keeps no grid, so the blades read the steady field alone.
+		const none = { layer: 0 };
+		wind.texture = none;
+		wind.size = 0;
+		grass.setWindLayer(moving);
+		expect(maps.slice(2)).toEqual([{ wind: none }, { wind: none }]);
+		expect(boxes.slice(2)).toEqual([0, 0]);
+		// The way back gives the box again.
+		wind.texture = medium;
+		wind.size = 128;
+		grass.setWindLayer(moving);
+		expect(maps).toHaveLength(6);
+		expect(boxes.slice(4)).toEqual([128, 128]);
+	});
+	test('grass that is made while the grid changes reads the grid that lives', async () => {
+		/** The textures and boxes that each draw's material had, from its first on. */
+		const made: { maps: unknown[]; boxes: unknown[] }[] = [];
+		const arrivals: (() => void)[] = [];
+		const { ctx } = context('high');
+		Object.assign(ctx, {
+			engine: { capabilities: { tier: 'webgpu' } },
+			render: { addPass: () => ({}), setPassUniforms() {} },
+		});
+		Object.assign(ctx.scene, {
+			// As the engine does, the material takes its options once the draw's code has arrived.
+			addComputeInstances: async (_description: unknown, options: Record<string, unknown>) => {
+				await new Promise<void>((resolve) => arrivals.push(resolve));
+				const { textures, uniforms } = { ...options } as {
+					textures: { wind: unknown };
+					uniforms: { windBox: unknown };
+				};
+				const reader = { maps: [textures.wind], boxes: [uniforms.windBox] };
+				made.push(reader);
+				return {
+					counts: {},
+					instances: {},
+					materialIndex: 1,
+					material: {
+						setMaps: ({ wind }: { wind: unknown }) => reader.maps.push(wind),
+						setUniform: (name: string, value: unknown) => {
+							if (name === 'windBox') reader.boxes.push(value);
+						},
+						setSwaySpeed() {},
+					},
+					object: { setCastShadows() {}, setReceiveShadows() {} },
+				};
+			},
+		});
+		const [high, none, medium] = [{ layer: 1 }, { layer: 0 }, { layer: 2 }];
+		const wind = {
+			texture: high,
+			origin: [0, 0],
+			size: 128,
+			air: { base: [], gust: [], swirl: [], sent: [], surge: [] },
+			pace: () => {},
+		};
+		const moving = wind as unknown as WindField;
+		const growing = createGrass(ctx, { ...field, shapes: 2, wind: moving });
+		const arrive = async () => {
+			while (arrivals.length === 0) await Promise.resolve();
+			arrivals.shift()?.();
+		};
+		// The first grid is gone before the first material comes, so no material may ask for it.
+		wind.texture = none;
+		wind.size = 0;
+		await arrive();
+		while (made.length === 0) await Promise.resolve();
+		wind.texture = medium;
+		wind.size = 128;
+		await arrive();
+		const grass = await growing;
+		for (let frame = 0; frame < 3; frame++) grass.setWindLayer(moving);
+		expect(made).toEqual([
+			{ maps: [none, medium], boxes: [0, 128] },
+			{ maps: [medium], boxes: [128] },
+		]);
+	});
+	test('grass that no wind moves keeps its own texture', async () => {
+		const { ctx, maps, boxes } = context('high');
+		const grass = await createGrass(ctx, field);
+		grass.setWindLayer({
+			texture: { layer: 1 },
+			origin: [0, 0],
+			size: 128,
+		} as unknown as WindField);
+		expect(maps).toEqual([]);
+		expect(boxes).toEqual([]);
 	});
 	test('the steady settings follow a base wind that a page changes', async () => {
 		const { ctx, updates } = context('high');
@@ -644,7 +767,10 @@ describe('the grass batches', () => {
 	test('a batch leaves the shadow maps while the camera is past the shadow limit', async () => {
 		const place = [0, 2, 0];
 		const camera = {
-			getWorldMatrix: (out: Float64Array) => out.set([...new Array(12).fill(0), ...place, 1]),
+			getParent: () => null,
+			getPosition: (out: number[]) => out.splice(0, 3, ...place),
+			getRotation: (out: number[]) => out.splice(0, 4, 0, 0, 0, 1),
+			getWorldMatrix: (out: Float64Array) => out.fill(0),
 		} as unknown as NonNullable<Parameters<typeof createGrass>[1]['camera']>;
 		const switched = async (options: Partial<Parameters<typeof createGrass>[1]>) => {
 			const { ctx, made } = context('high');
@@ -653,7 +779,7 @@ describe('the grass batches', () => {
 			Object.assign(made[0] as object, { setCastShadows: (on: boolean) => casts.push(on) });
 			for (const x of [0, 900, 901, 0]) {
 				place[0] = x;
-				grass.setWindLayer({ texture: { layer: 0 } } as unknown as WindField);
+				grass.setWindLayer({ texture: { layer: 0 }, origin: [0, 0] } as unknown as WindField);
 			}
 			return casts;
 		};
@@ -704,15 +830,22 @@ describe('the grass batches', () => {
 		}[] = [];
 		const cast: boolean[] = [];
 		const place = [1, 2, 3];
+		let ran = [...new Array<number>(15).fill(0), 1];
+		let boat: object | null = null;
 		let destroyed = false;
 		const camera = {
 			fov: 90,
 			near: 0.5,
 			far: 300,
 			lensShift: [0.25, -0.5],
+			getParent: () => boat,
+			getPosition: (out: number[]) => out.splice(0, 3, ...place),
+			getRotation: (out: number[]) => out.splice(0, 4, 0, 0, 0, 1),
+			// As the engine does, the world matrix holds the frame that last ran, and all zeros before
+			// the first.
 			getWorldMatrix(out: Float64Array) {
 				if (destroyed) throw new EngineError('E1101', 'the camera was destroyed');
-				out.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...place, 1]);
+				out.set(ran);
 			},
 		};
 		const ctx = {
@@ -796,13 +929,20 @@ describe('the grass batches', () => {
 		expect(made[0].description.ready?.()).toBe(true);
 		expect(uniformCalls.length).toBe(sent + 1);
 		expect(values.slice(0, 4)).toEqual([9, 2, 3, 1]);
+		// A camera on a boat has a place that is relative to it, so the world matrix gives its view.
+		boat = {};
+		ran = [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 50, 6, 70, 1];
+		expect(made[0].description.ready?.()).toBe(true);
+		expect(values.slice(0, 7)).toEqual([50, 6, 70, 1, 0, 0, -1]);
+		boat = null;
+		expect(made[0].description.ready?.()).toBe(true);
 		// A camera that the page destroyed leaves the last view in place, with one warning.
 		destroyed = true;
 		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
 		for (let frame = 0; frame < 2; frame++) expect(made[0].description.ready?.()).toBe(true);
 		expect(warn).toHaveBeenCalledTimes(1);
 		warn.mockRestore();
-		expect(uniformCalls.length).toBe(sent + 1);
+		expect(uniformCalls.length).toBe(sent + 3);
 		expect(values.slice(0, 4)).toEqual([9, 2, 3, 1]);
 		// Then the middle of the shifted view, across and up per unit along it.
 		expect(values[20]).toBeCloseTo((2 * 0.25 * 960) / 540, 12);
@@ -923,6 +1063,44 @@ describe('the memory of grass that goes', () => {
 			}
 		});
 
+	for (const tier of ['webgl2', 'webgpu'] as const)
+		test(`on ${tier}, grass whose wind goes while it is made leaves nothing behind`, async () => {
+			const { ctx, live } = counted(tier);
+			// The engine refuses the removed texture when it makes the third shape's material.
+			const { shader } = ctx.materials;
+			const { addComputeInstances } = ctx.scene;
+			let made = 0;
+			const refuse = () => {
+				if (++made === 3) throw new Error('E1101: the texture was destroyed');
+			};
+			Object.assign(ctx.materials, {
+				shader: (options: never) => {
+					refuse();
+					return shader(options);
+				},
+			});
+			Object.assign(ctx.scene, {
+				addComputeInstances: async (description: never, options: never) => {
+					refuse();
+					return addComputeInstances(description, options);
+				},
+			});
+			await expect(createGrass(ctx, { ...field, shapes: 4, wind })).rejects.toThrow('E1101');
+			expect(made).toBe(3);
+			expect(live.size).toBe(0);
+		});
+
+	test('grass whose pass has no place frees the draw that waits for it', async () => {
+		const { ctx, live } = counted('webgpu');
+		Object.assign(ctx.render, {
+			addPass: () => {
+				throw new Error('E1501: no view is free');
+			},
+		});
+		await expect(createGrass(ctx, { ...field, wind })).rejects.toThrow('E1501');
+		expect(live.size).toBe(0);
+	});
+
 	test('a call on grass that was destroyed names the grass', async () => {
 		const { ctx } = counted('webgpu');
 		const grass = await createGrass(ctx, { ...field, wind });
@@ -976,6 +1154,8 @@ describe('the wind blocks of the grass shader', () => {
 			expect(grass.length).toBeGreaterThan(0);
 			expect(grass).toBe(block(field, name));
 		}
+		// The box stands where the field says, and not about the camera that draws.
+		expect(read('./grass.wgsl')).toContain('material.windOrigin,');
 		// The blade list and the draw both thin the far tufts by the same hash and share, so a
 		// change to one copy must reach the other.
 		// The draw reads how well a clump grows from the heights that the placement gives.

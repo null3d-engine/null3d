@@ -120,8 +120,6 @@ const LOOKS: u32 = 5;
 
 /// The height at which the water's surface reads the air, in meters: the wind blows in full there.
 const OVER_WATER: f32 = 100.0;
-/// How long a gust that the page sends blows, in seconds. It wanes from its start.
-const SENT_LIFE: f64 = 8.0;
 
 /// The air at one time: the wind's settings and the gust that the page sent.
 pub struct Air {
@@ -166,18 +164,13 @@ impl Air {
         let ring = std::array::from_fn(|i| {
             let from = SETTINGS_FLOATS + i * SLOT_FLOATS;
             let born = at(from + 3);
-            let age = t - born;
-            let blows = age >= wait && age < SENT_LIFE;
-            Slot {
+            let sent = Slot {
                 x: at(from),
                 z: at(from + 1),
-                strength: if blows {
-                    at(from + 2) * (1.0 - age / SENT_LIFE)
-                } else {
-                    0.0
-                },
+                strength: if t - born >= wait { at(from + 2) } else { 0.0 },
                 born,
-            }
+            };
+            sent.waned(t)
         });
         Self { settings, ring }
     }

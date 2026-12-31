@@ -2741,8 +2741,8 @@ impl Layout {
 
     /// Sets each feature-instance draw's count in the template that a frame's reset uploads, for
     /// the views that the frame's count copy does not reach: the camera's mirrors and probes, and
-    /// the outline, skin and motion views. The camera's own view and every shadow view take the
-    /// add-on's count word instead. The culling shader never visits these buckets, so it keeps the
+    /// the outline, skin, tone and motion views. The camera's own view and every shadow view take
+    /// the add-on's count word instead. The culling shader never visits these buckets, so it keeps the
     /// count as it is. `radii` holds each scene slot's world radius: a hidden object draws
     /// nothing, as its draw would in any other bucket, so its count is 0.
     pub(super) fn set_feature_counts(

@@ -352,6 +352,11 @@ export interface RenderTemplate {
 	 */
 	readonly meshless?: boolean;
 	/**
+	 * True for particles, which are no objects of the scene. When the driver refuses one of their
+	 * pipelines twice, their draws draw nothing and the frames go on, as an object's do.
+	 */
+	readonly skipsRefused?: boolean;
+	/**
 	 * True for a template whose pipelines draw the depth prepass with their own vertex shader: a
 	 * sprite's, or a custom material's, whose vertex offset may move its vertices. The core asks for
 	 * the depth template's pipeline instead where a custom material has no offset. A pipeline
@@ -1635,6 +1640,7 @@ export class Pipelines {
 				pipeline: 'main',
 				layouts: map ? [...layouts, LAYOUT_TEXTURES] : layouts,
 				vertexBuffers: [PARTICLE_RECORDS],
+				skipsRefused: true,
 			});
 		}
 		for (const [id, label, shader, meshLocations, layouts] of [
@@ -2474,12 +2480,20 @@ export class Pipelines {
 
 	/**
 	 * True when the pipelines of a template draw objects of the scene: meshes, or a custom material's
-	 * draw shader. A driver's refusal of such a pipeline is retried, and then its draws skip. A
-	 * missing shader or a failed load skips any pipeline or pass (D-405).
+	 * draw shader.
 	 */
 	drawsObjects(id: number): boolean {
 		const template = this.templates[id];
 		return template?.meshLocations !== undefined || template?.meshless === true;
+	}
+
+	/**
+	 * True when a driver's refusal of a pipeline of the template is retried, and then its draws skip:
+	 * the objects of the scene, and particles. A missing shader or a failed load skips any pipeline
+	 * or pass (D-405).
+	 */
+	skipsRefused(id: number): boolean {
+		return this.drawsObjects(id) || this.templates[id]?.skipsRefused === true;
 	}
 
 	/** True when a template that draws objects of the scene builds its pipelines from `shader`. */

@@ -460,12 +460,18 @@ impl MomentLayer {
     /// replaced the GPU. The pipelines keep their ids, which the cache creates again, but the
     /// tables are textures of that GPU, so the next frame makes them again too.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
+        self.tables_made = false;
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
         self.composite_bound = (0, 0);
         self.depth_bound = 0;
         self.edges_bound = (0, 0);
         self.blend_bound = 0;
         self.resolve_bound = (0, 0);
-        self.tables_made = false;
     }
 }
 

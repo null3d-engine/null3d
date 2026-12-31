@@ -9,15 +9,15 @@ declare const shader: CompiledMaterial<
 		readonly softness: 'f32';
 		readonly viewPath: 'f32';
 		readonly caustics: 'vec3f';
+		readonly foamOpacity: 'f32';
 		readonly foamOrigin: 'vec2f';
 		readonly foamSize: 'vec2f';
-		readonly foamOpacity: 'f32';
 		readonly foamSolid: 'f32';
+		readonly bedFromShape: 'f32';
 		readonly junctionOrigin: 'vec2f';
 		readonly junctionSize: 'vec2f';
-		readonly bedFromShape: 'f32';
+		readonly windOrigin: 'vec2f';
 		readonly windBox: 'f32';
-		readonly windStrength: 'f32';
 		readonly windLayer: 'f32';
 		readonly windRipple: 'f32';
 		readonly rain: 'f32';

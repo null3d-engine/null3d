@@ -1043,7 +1043,7 @@ export default defineSketch((ctx) => {
   return {
     onUpdate() {
       // The ground follows the camera: fine blocks near it, coarse blocks far away.
-      camera.getWorldPosition(eye);
+      camera.getPosition(eye); // under a parent: getWorldPosition, in onLateUpdate
       terrain.update(eye);
     },
   };
@@ -1120,6 +1120,7 @@ export async function swayingTrees(
       swayDistance: SWAY_DISTANCE,
     },
   });
+  let texture = field.texture;
   const model = await ctx.assets.loadGltf(url);
   const mesh = model.find('Tree')?.mesh;
   if (!mesh) throw new Error(`${url} has no node named Tree with a mesh`);
@@ -1130,7 +1131,13 @@ export async function swayingTrees(
     update() {
       // The field steps first, then the material takes its newest layer and the box's place.
       wind.update();
-      sway.setUniform('layer', field.texture.layer);
+      // A preset change can make the grid again, with a new texture, or keep no grid.
+      if (field.texture !== texture) {
+        texture = field.texture;
+        sway.setMaps({ wind: texture });
+        sway.setUniform('size', field.size);
+      }
+      sway.setUniform('layer', texture.layer);
       sway.setUniform('origin', field.origin);
       sway.setUniform('sent', field.air.sent);
     },

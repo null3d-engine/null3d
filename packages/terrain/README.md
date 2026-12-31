@@ -47,7 +47,7 @@ export default defineSketch((ctx) => {
   const at = [0, 0, 0];
   return {
     onUpdate() {
-      camera.getWorldPosition(at);
+      camera.getPosition(at);
       terrain.update(at);
     },
   };

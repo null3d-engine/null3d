@@ -87,20 +87,29 @@ describe('the farthest-point rank', () => {
 		expect([...rankPoints(same, 10)].sort((a, b) => a - b)).toEqual([...Array(10).keys()]);
 	});
 
-	test('ranks a hundred thousand points in well under a second', () => {
+	test('reads only the points near each one that it ranks', () => {
+		// The count of reads is the same on every machine, however busy. Eight thousand points take
+		// about 160 reads each, where a look at every point each step would take 24,000.
+		let reads = 0;
+		const points = new Proxy(scatter(8000, [40, 20, 40]), {
+			get(target, key) {
+				reads++;
+				return Reflect.get(target, key);
+			},
+		});
+		expect(new Set(rankPoints(points, 8000)).size).toBe(8000);
+		expect(reads / 8000).toBeLessThan(200);
+	});
+
+	test('ranks a hundred thousand points without a scan of them all for each', () => {
+		// The rank takes about a second of the processor's time here, and more on a busy machine. A
+		// scan of every point each step takes minutes, so the limit tells the two apart anywhere.
 		const points = scatter(100_000, [40, 20, 40]);
-		// The process's own CPU time stretches less than the clock's on a busy machine. It still
-		// stretches where other work shares the core, and load only ever adds to it. So the least of
-		// three runs is the nearest to what the ranking costs.
-		let least = Infinity;
-		for (let run = 0; run < 3; run++) {
-			const start = process.cpuUsage();
-			const order = rankPoints(points, 100_000);
-			const used = process.cpuUsage(start);
-			expect(new Set(order).size).toBe(100_000);
-			least = Math.min(least, (used.user + used.system) / 1000);
-		}
-		expect(least).toBeLessThan(1000);
+		const start = process.cpuUsage();
+		const order = rankPoints(points, 100_000);
+		const used = process.cpuUsage(start);
+		expect(new Set(order).size).toBe(100_000);
+		expect((used.user + used.system) / 1000).toBeLessThan(10_000);
 	});
 });
 

@@ -1723,7 +1723,7 @@ export class WebGL2Backend implements ViewHolder {
 		const waits = this.queue.background;
 		const program = createProgram(this.gl, glsl, permutation, role, waits, this.sunJoin);
 		program.early = early;
-		if (glsl.meshPrepass) program.objects = { template, permutation, refused: false };
+		if (glsl.skipsRefused) program.objects = { template, permutation, refused: false };
 		if (waits) this.queue.add(program);
 		this.programs.set(key, program);
 	}
@@ -2417,7 +2417,7 @@ export class WebGL2Backend implements ViewHolder {
 				? { template, start: performance.now(), failed: false }
 				: undefined;
 			if (joined) program.joined = joined;
-			if (glsl.meshPrepass) program.objects = { template, permutation, refused: false };
+			if (glsl.skipsRefused) program.objects = { template, permutation, refused: false };
 			if (waits) {
 				// In steps, no frame waits for the program until a prepared frame draws with it.
 				program.background = true;

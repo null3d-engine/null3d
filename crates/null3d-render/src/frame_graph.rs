@@ -5722,6 +5722,9 @@ impl FrameGraph {
         self.textures_due |= compiled || resized || rescaled;
         self.textures_made = self.textures_due && self.make_textures(list)?;
         self.textures_due = false;
+        if self.textures_made {
+            self.forget_sources();
+        }
         // New textures hold no clouds, so the step marches with no history, into the history that
         // the frame draws.
         if self.textures_made
@@ -5742,6 +5745,49 @@ impl FrameGraph {
         };
         self.begin_compute_frame(list)?;
         Ok(())
+    }
+
+    /// Makes every pass forget the textures that its bind groups name, once the frame made the
+    /// plan's textures again. A pass can sit out this frame, and its groups would then outlive the
+    /// textures that they name.
+    fn forget_sources(&mut self) {
+        self.final_pass.forget_sources();
+        self.accumulate.forget_sources();
+        self.still_pass.forget_sources();
+        self.output_pass.forget_sources();
+        self.bounce_measure.forget_sources();
+        self.fullscreen.forget_sources();
+        self.compute.forget_sources();
+        self.transmission.forget_sources();
+        self.motion_step.forget_sources();
+        self.weighted.forget_sources();
+        self.single.forget_sources();
+        self.moment.forget_sources();
+        self.particle_depth.forget_sources();
+        self.material_scene_bound = 0;
+        macro_rules! forget {
+            ($($pass:ident),*) => {
+                $(if let Some(pass) = self.$pass.as_mut() {
+                    pass.forget_sources();
+                })*
+            };
+        }
+        forget!(
+            bloom_pass,
+            ao_pass,
+            capsule_pass,
+            ssr_pass,
+            bounce_pass,
+            effect_pass,
+            dof_pass,
+            motion_blur_pass,
+            subsurface_pass,
+            exposure_pass,
+            local_exposure_pass,
+            fog_pass,
+            taa_pass,
+            view_copies
+        );
     }
 
     /// Starts each compute pass's frame: the state that its first run writes, and the state that
@@ -7301,6 +7347,8 @@ impl FrameGraph {
         let copied = passes
             .iter()
             .any(|&pass| self.roles[pass.index()] == Role::TransmissionCopy);
+        // Bounce light reads the copy's first level alone.
+        let copied = copied && (self.transmission_draws() || self.ssr_draws());
         if let (true, Some((.., target))) = (copied, self.transmission_target.last()) {
             list.push(Op::GenerateMipmaps, &[target, 0])?;
         }
@@ -15463,6 +15511,21 @@ mod tests {
             trace_at < copy_at,
             "the trace reads the copy that the frame before kept"
         );
+
+        // The trace reads the copy's first level alone, so the frame makes the other levels only
+        // while glass draws.
+        let plan = frames.graph().plan().unwrap();
+        let copy = plan.passes(&plan.steps()[copy_at]).to_vec();
+        frames.bind_transmission(&mut list).unwrap();
+        list.clear();
+        frames.make_transmission_levels(&mut list, &copy).unwrap();
+        assert!(operands(&list, Op::GenerateMipmaps).is_empty());
+        frames.set_transmission(true);
+        frames.request_pipelines(&mut pipelines, 3, 3);
+        pipelines.create_new(&mut list, 4).unwrap();
+        frames.request_pipelines(&mut pipelines, 4, 4);
+        frames.make_transmission_levels(&mut list, &copy).unwrap();
+        assert_eq!(operands(&list, Op::GenerateMipmaps).len(), 1);
     }
 
     /// On the 8-bit path the bounce light's measure counts an estimate in the trace's place: after

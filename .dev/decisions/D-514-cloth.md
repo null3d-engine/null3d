@@ -112,6 +112,6 @@ Two other cures were tried. More rounds in each small step cost the same and fai
 ## Consequences
 
 - `docs/api/cloth.md` holds the options, the presets' counts and the vertices of each piece.
-- The cloth reads the wind's steady field and gusts. It does not read the pushes that a page gives to the air.
+- The cloth reads the wind's steady field and gusts. A gust that the page sent wanes over 8 seconds, by the same function as for the fallen leaves (`Slot::waned` in `crates/null3d-wind`). It does not read the pushes that a page gives to the air.
 - The engine reports a mesh without the vertex lists that its material's shader reads, as [E1206](../../docs/errors/E1206.md) in development builds. The far cloth drew nothing without a message before that.
 - The Rooftop demo shows every kind of piece.
