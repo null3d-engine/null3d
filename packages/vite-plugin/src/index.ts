@@ -631,6 +631,8 @@ function exportNamesOf(text: string, file: string): string[] {
 /** The docs on a project's list of permutation words, which the build's report names. */
 const SHADER_LIST_DOCS =
 	'https://github.com/null3d-engine/null3d/blob/generated/docs/guides/shader-builds.md#build-only-the-shader-permutations-you-draw-with';
+/** How to have a build copy fewer shader files, which its report says when it copies the whole set. */
+const COPY_LESS = `To copy only the builds that your pages draw with, run "bunx @null3d/cli shaders record", which writes them to a list, and name the list in the plugin's shaders.list option: ${SHADER_LIST_DOCS}`;
 
 /** One generated shader file that the build copies into its output. */
 interface ShaderCopy {
@@ -1432,11 +1434,11 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			);
 		else if (!shipped.glsl)
 			logger?.info(
-				`${copied}: every build of every permutation word of the WebGPU path. A page downloads only the few that its device needs. Record the words that your pages draw with in a list, and name it in the plugin's shaders.list option, to copy only their builds: ${SHADER_LIST_DOCS}`,
+				`${copied}: every build of every permutation word of the WebGPU path. A page downloads only the few that its device needs. ${COPY_LESS}`,
 			);
 		else
 			logger?.warn(
-				`${copied}: every build of every permutation word in the engine's shader set. A page downloads only the few that its device needs, but the host stores them all. Record the words that your pages draw with in a list, and name it in the plugin's shaders.list option, to copy only their builds: ${SHADER_LIST_DOCS}`,
+				`${copied}: every build of every permutation word in the engine's shader set. A page downloads only the few that its device needs, but the host stores them all. ${COPY_LESS}`,
 			);
 	};
 	/**

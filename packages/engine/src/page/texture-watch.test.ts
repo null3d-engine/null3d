@@ -293,6 +293,7 @@ describe('the warning of a development build', () => {
 describe('the engine texture watch', () => {
 	test('arms the watch when a start begins and stops it when the scene is destroyed', async () => {
 		const realClearTimeout = globalThis.clearTimeout;
+		const realFetch = globalThis.fetch;
 		const isolated = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
 		// The silence timer that each start's watch armed, read from the watch itself: the engine
 		// starts other timers of the same length, such as the one that keeps a stopped core's
@@ -310,6 +311,13 @@ describe('the engine texture watch', () => {
 			if (timer !== undefined) cleared.push(timer);
 			return realClearTimeout(timer);
 		}) as typeof clearTimeout;
+		// The core's download never ends here. A failed start leaves it running, and a core that
+		// arrived later would make its shared memory, and keep it, in the middle of another test.
+		const fetched: string[] = [];
+		globalThis.fetch = ((input: string | URL | Request) => {
+			fetched.push(String(input));
+			return new Promise<Response>(() => {});
+		}) as typeof fetch;
 		// A threaded start loads no sketch module on the page, so the start fails at its GPU probe.
 		Object.defineProperty(globalThis, 'crossOriginIsolated', { value: true, configurable: true });
 		try {
@@ -325,9 +333,12 @@ describe('the engine texture watch', () => {
 			expect(armed).toHaveLength(1);
 			expect(armed[0]).toBeDefined();
 			expect(cleared).toContain(armed[0]);
+			// The start asked for the core through the fetch above, so no core loads behind this test.
+			expect(fetched.some((url) => url.endsWith('.wasm'))).toBe(true);
 		} finally {
 			spy.mockRestore();
 			globalThis.clearTimeout = realClearTimeout;
+			globalThis.fetch = realFetch;
 			if (isolated) Object.defineProperty(globalThis, 'crossOriginIsolated', isolated);
 			else delete (globalThis as { crossOriginIsolated?: unknown }).crossOriginIsolated;
 		}

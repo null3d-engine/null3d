@@ -1610,13 +1610,13 @@ export const FILES = {
 			);
 		});
 
-		it('copies the whole set without a list, and warns with its size and the docs', async () => {
+		it('copies the whole set without a list, and warns with its size, the command that records a list and the docs', async () => {
 			const { out, messages } = await buildListed(listedProject('0x00000000\n'), null);
 			const names = [...assetsOf(out).keys()];
 			expect(names.some((name) => name.startsWith('shaders-skinning-glsl-'))).toBe(true);
 			expect(names.some((name) => name.startsWith('shaders-unlisted'))).toBe(false);
 			expect(messages.join('\n')).toMatch(
-				/copied 4 shader files, 0 MB: every build.*shaders\.list.*shader-builds\.md#build-only-the-shader-permutations-you-draw-with/,
+				/copied 4 shader files, 0 MB: every build.*bunx @null3d\/cli shaders record.*shaders\.list.*shader-builds\.md#build-only-the-shader-permutations-you-draw-with/,
 			);
 		});
 
