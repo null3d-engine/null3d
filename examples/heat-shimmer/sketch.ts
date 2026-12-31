@@ -18,7 +18,7 @@ export default defineSketch(async (ctx) => {
 	scene.setBackground('#8fb9e8');
 	scene.setFog({ color: '#c8dbef', density: 0.006 });
 	scene.createDirectionalLight({
-		direction: [-0.45, -0.72, 0.52],
+		direction: [0.42, -0.78, -0.46],
 		color: '#fff3dc',
 		intensity: 3.4,
 		castShadows: true,
@@ -60,15 +60,15 @@ export default defineSketch(async (ctx) => {
 
 	// The square: checker paving from the camera out to a tiled wall, with three warm roofs before it.
 	const paving = scene.createMesh({
-		mesh: geometry.plane({ width: 16, height: 24 }),
-		material: tiled(64, 24, '#8d7a68', '#d8cdb8'),
-		position: [0, 0, -2],
+		mesh: geometry.plane({ width: 24, height: 30 }),
+		material: tiled(72, 90, '#8d7a68', '#d8cdb8'),
+		position: [0, 0, -3],
 		receiveShadows: true,
 	});
 	paving.setRotationEuler(-Math.PI / 2, 0, 0);
 	scene.createMesh({
-		mesh: geometry.plane({ width: 16, height: 6 }),
-		material: tiled(32, 12, '#4f7ca6', '#f2e6d2'),
+		mesh: geometry.plane({ width: 24, height: 6 }),
+		material: tiled(48, 12, '#4f7ca6', '#f2e6d2'),
 		position: [0, 3, -13],
 		receiveShadows: true,
 	});
