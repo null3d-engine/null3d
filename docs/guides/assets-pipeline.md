@@ -574,7 +574,7 @@ The engine reads the list as it loads the file and downloads those shader files 
 - A hand-set level's own fade always needs the `lod_fade` file, whatever the setting, because its switch would pop without it.
 - The list names `lod_fade` only for levels that fade. A level with a measured error switches at once while the threshold stays small, so a model whose levels the command cut names no fade file.
 - A pipeline that needs a held feature still loads its file on first use. So the fade file downloads once the governor raises the threshold past the point where a measured switch shows.
-- The list names only what the model itself decides. Bits that a device fixes, such as half precision, and bits that the scene decides, such as receiving shadows, are not part of it.
+- The list names only what the model itself decides. Bits that a device fixes, such as tone mapping in the shader, and bits that the scene decides, such as receiving shadows, are not part of it.
 
 </details>
 

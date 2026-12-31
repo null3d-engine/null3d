@@ -46,7 +46,6 @@ const ROLES: readonly StartRole[] = ['page', 'sketch', 'render'];
 const SHADER_BITS = [
 	['draw-index', 1],
 	['tone-map', 2],
-	['half', 8192],
 ] as const;
 
 /**
@@ -54,13 +53,13 @@ const SHADER_BITS = [
  * of the shader set, the feature modules and the modules of combined features return undefined.
  */
 export function deviceShaderOf(module: string): { path: GpuPath; bits: number } | undefined {
-	const match = /^generated\/shaders-(wgsl|glsl)((?:-(?:draw-index|tone-map|half))*)$/.exec(module);
+	const match = /^generated\/shaders-(wgsl|glsl)((?:-(?:draw-index|tone-map))*)$/.exec(module);
 	if (!match || featuresOf(module).length > 0) return undefined;
 	const suffix = match[2] ?? '';
 	return { path: pathOfTarget(match[1]), bits: bitsOf(suffix) };
 }
 
-/** A name of the bits' suffix as the shader modules write it, such as `-draw-index-half`. */
+/** A name of the bits' suffix as the shader modules write it, such as `-draw-index-tone-map`. */
 const bitsOf = (suffix: string): number => {
 	let bits = 0;
 	for (const [name, bit] of SHADER_BITS) if (suffix.includes(`-${name}`)) bits |= bit;
@@ -68,10 +67,10 @@ const bitsOf = (suffix: string): number => {
 };
 
 /** The module that finds the shader files of a group of features. */
-const GROUP_MODULE = /^generated\/shaders-(wgsl|glsl)-combos-([a-z0-9-]+?)(?:-half)?$/;
+const GROUP_MODULE = /^generated\/shaders-(wgsl|glsl)-combos-([a-z0-9-]+)$/;
 /** A module of the shader builds that need features, whose path and bits its name gives. */
 const FEATURE_MODULE =
-	/^generated\/shaders-[a-z0-9-]+?-(wgsl|glsl)((?:-(?:draw-index|tone-map|half))*)$/;
+	/^generated\/shaders-[a-z0-9-]+?-(wgsl|glsl)((?:-(?:draw-index|tone-map))*)$/;
 /** A file of the custom materials' builds, with its path and bits. */
 const MATERIAL_FILE = /(?:^|[/-])material-(wgsl|glsl)-(\d+)-[\da-f]+\.js$/;
 

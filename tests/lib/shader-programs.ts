@@ -192,28 +192,9 @@ export function glslProgramCount(): number {
 /** The generated files that hold builds, apart from the main module and the tables of loaders. */
 const BUILD_MODULE = /^shaders-(?!.*-combos).*\.(js|ts)$/;
 
-/** The tables of loaders for devices without half-precision floats. */
-const COMBINED_TABLE = /^shaders-.*-combos(?!.*-half\.ts$).*\.ts$/;
-
-/** A module that a table of loaders names. */
-const TABLE_MODULE = /new URL\('\.\/shaders-/g;
-
-/**
- * The modules that the parts of the shaders page download between them. A table that has no copy
- * for half-precision floats serves both kinds of device, so the page lists its modules twice, and
- * two parts check them.
- */
+/** The modules that the parts of the shaders page download between them. */
 function modulesOfPage(): number {
-	const files = readdirSync(MODULE_DIR);
-	const names = new Set(files);
-	const shared = files.filter(
-		(name) => COMBINED_TABLE.test(name) && !names.has(name.replace(/\.ts$/, '-half.ts')),
-	);
-	return shared.reduce(
-		(sum, name) =>
-			sum + (readFileSync(join(MODULE_DIR, name), 'utf8').match(TABLE_MODULE)?.length ?? 0),
-		files.filter((name) => BUILD_MODULE.test(name)).length,
-	);
+	return readdirSync(MODULE_DIR).filter((name) => BUILD_MODULE.test(name)).length;
 }
 
 /** What part `part` of `parts` of the shaders page must download and compile, from the files alone. */

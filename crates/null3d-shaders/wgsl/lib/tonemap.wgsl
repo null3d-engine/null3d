@@ -1,11 +1,6 @@
 #define_import_path null3d::tonemap
-#ifdef HALF
-#import null3d::half::{linear_to_srgb, tone_map_aces, tone_map_agx, tone_map_agx_punchy}
-#import null3d::half::{tone_map_neutral}
-#else
 #import null3d::color::{linear_to_srgb, tone_map_aces, tone_map_agx, tone_map_agx_punchy}
 #import null3d::color::{tone_map_neutral}
-#endif
 #import null3d::color::{HDR_LIMIT, limit_hdr}
 #import null3d::noise
 
@@ -15,8 +10,7 @@
 // final pass on the HDR path, and in each fragment shader on the 8-bit path. The tone mapping
 // curves come from the color module, which follows three.js's formulas, so a scene looks as it
 // does in three.js with the same curve and exposure. AgX's punchy look is Filament's, which
-// three.js does not offer. The HALF builds take the curves and the sRGB encoding from the half
-// precision module instead.
+// three.js does not offer.
 //
 // The scene's color is exposed color: the exposure scales each light where it starts, not the
 // scene color at the end. The core multiplies it into the frame's lights, its fog color and its

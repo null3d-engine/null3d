@@ -5,11 +5,7 @@
 #endif
 #import null3d::cubemap::{octahedral_point, octahedral_uv}
 #import null3d::lighting::{PbrMaterial, Reflected, distance_attenuation, spot_attenuation}
-#ifdef HALF
-#import null3d::half::{direct_light}
-#else
 #import null3d::lighting::{direct_light}
-#endif
 #import null3d::mesh::{frame}
 #import null3d::tables::{image_of, light_image}
 #ifdef RECEIVE_SHADOWS

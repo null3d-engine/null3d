@@ -4,7 +4,7 @@ import {
 	LIMIT_PORTABLE_BUFFER_BYTES,
 	LIMIT_PORTABLE_STORAGE_BINDING_BYTES,
 } from '../generated/core';
-import { FORMAT_RG11B10_UFLOAT, PERMUTATION_HALF } from '../generated/gpu';
+import { FORMAT_RG11B10_UFLOAT } from '../generated/gpu';
 import { releaseContext, webgl2Context } from '../gpu/webgl2/context';
 import { A12X_LIMITS } from '../page/a12x-limits';
 import { type CoreDevice, storageBindingBytes } from '../page/limits';
@@ -265,7 +265,6 @@ describe('the WebGPU renderer', () => {
 	});
 
 	for (const [feature, device] of [
-		['shader-f16', { shaderBits: PERMUTATION_HALF }],
 		['rg11b10ufloat-renderable', { shaderBits: 0, effectsSceneColor: FORMAT_RG11B10_UFLOAT }],
 	] as const) {
 		it(`fails with a clear message when the adapter lacks ${feature}, which the engine chose`, async () => {

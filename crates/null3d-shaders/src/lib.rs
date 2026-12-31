@@ -21,7 +21,6 @@ mod effect;
 mod features;
 mod flatten;
 mod glsl;
-mod half;
 mod library;
 mod literals;
 mod manifest;
@@ -855,13 +854,9 @@ impl Compiler {
         host: Option<&HostNames>,
     ) -> Result<Built, Vec<Problem>> {
         let defs = composed_defs(&build.defs, source);
-        // WebGPU has no draw index, so only variants for WebGL2 alone may read `gl_DrawID`. The
-        // WGSL builds of the half precision bit load only where the device has `shader-f16`, so
-        // they alone compose library modules with their 16-bit floats.
+        // WebGPU has no draw index, so only variants for WebGL2 alone may read `gl_DrawID`.
         let capabilities = if variant.targets == [Target::Glsl] {
             WEBGPU_BASELINE.union(Capabilities::DRAW_INDEX)
-        } else if variant.targets == [Target::Wgsl] && build.permutation & permutation::HALF != 0 {
-            WEBGPU_BASELINE.union(Capabilities::SHADER_FLOAT16)
         } else {
             WEBGPU_BASELINE
         };
@@ -919,7 +914,6 @@ impl Compiler {
         fail_on(problems)?;
 
         naga::compact::compact(&mut module, naga::compact::KeepUnused::No);
-        let half_items = self.library.half_items(&module);
         let built_host = match (host, named_defs) {
             (Some(host), Some(defs)) => {
                 let declared = pieces::declared_names(&scan::tokenize(source));
@@ -940,7 +934,6 @@ impl Compiler {
             names::tie_locals_to_functions(&mut module)
                 .map_err(|message| vec![Problem::in_file(path, message)])?;
         }
-        let mediump = half_items.names(&module);
         let info = validate(&module, capabilities)?;
         let wgsl = if variant.has(Target::Wgsl) {
             let flags = naga::back::wgsl::WriterFlags::empty();
@@ -973,7 +966,7 @@ impl Compiler {
                 )]
             })?;
             let programs = pipelines.iter().map(|(name, pipeline)| {
-                glsl::write_program(&module, capabilities, name, pipeline, &mediump)
+                glsl::write_program(&module, capabilities, name, pipeline)
                     .map(|program| (name.clone(), program))
                     .map_err(|message| vec![Problem::in_file(path, message)])
             });

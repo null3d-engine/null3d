@@ -7,7 +7,6 @@ import {
 	buildSets,
 	buildsOfSet,
 	DRAW_INDEX,
-	HALF,
 	MATERIAL_BUILDS,
 	MATERIAL_BUILDS_ADDRESS,
 	MaterialBuilds,
@@ -113,11 +112,10 @@ afterAll(() => {
 
 describe('the sets of a custom material', () => {
 	it("use the engine's permutation bits", () => {
-		expect([DRAW_INDEX, TONE_MAP, SKIN, HALF]).toEqual([
+		expect([DRAW_INDEX, TONE_MAP, SKIN]).toEqual([
 			gpu.PERMUTATION_DRAW_INDEX,
 			gpu.PERMUTATION_TONE_MAP,
 			gpu.PERMUTATION_SKIN,
-			gpu.PERMUTATION_HALF,
 		]);
 	});
 

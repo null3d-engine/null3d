@@ -9,7 +9,7 @@ import { DEV } from '../errors/checks';
 import { EngineError, errorFixesReady, errorOfMessage } from '../errors/engine-error';
 import type { ErrorCode } from '../errors/fixes';
 import { messageOf } from '../errors/message';
-import { FORMAT_CANVAS, PERMUTATION_HALF, SIZE_MAX_MATERIALS } from '../generated/gpu';
+import { FORMAT_CANVAS, SIZE_MAX_MATERIALS } from '../generated/gpu';
 import { SHADER_FEATURES, type ShaderFeature } from '../generated/shader-features';
 import { SHIPPED_GPU_PATHS } from '../generated/shader-permutations';
 import type { PipelineList } from '../gpu/early-builds';
@@ -869,12 +869,6 @@ export interface EngineCapabilities {
 	 * and so do High's and Ultra's bounce light and skin blur once they will draw.
 	 */
 	hdr: boolean;
-	/**
-	 * True when the scene shaders do their color math at half precision: lighting, tone mapping and
-	 * sRGB encoding. On WebGPU it needs the device feature `shader-f16`, and WebGL2 runs that math at
-	 * `mediump`. Positions, depth and shadow lookups keep full precision either way.
-	 */
-	halfPrecision: boolean;
 	/**
 	 * The most objects and instance rows, counted together, that a scene can draw on this device.
 	 * On WebGPU every device draws at least 2,097,152, and a device with larger GPU buffers draws
@@ -4402,7 +4396,6 @@ async function startEngine(
 					: report.webgpu.features,
 			limits: tier === 'webgl2' ? {} : report.webgpu.limits,
 			hdr: device.sceneColor !== FORMAT_CANVAS,
-			halfPrecision: (device.shaderBits & PERMUTATION_HALF) !== 0,
 			maxInstances: maxInstances(device),
 			maxMaterials: SIZE_MAX_MATERIALS,
 			maxCanvasSize: maxCanvasSize(tier, report),

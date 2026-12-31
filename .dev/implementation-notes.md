@@ -1544,7 +1544,8 @@ Two facts organize everything else.
 percent of the set. The other 99 percent already sits in modules that load on first use, so moving
 more shaders into first-use files saves almost nothing ([D-56](decisions/D-56-first-use-shader-files.md)).
 
-**The device permutations multiply what is left.** A device fixes three bits: whether the draw index
+**The device permutations multiply what is left.** This count is from before [D-09](decisions/D-09-half-precision.md)
+removed the half precision builds, which halved it. A device fixes three bits: whether the draw index
 comes from a texture, whether tone mapping runs in the shader, and whether half precision applies.
 GLSL has all three, so the build writes eight targets of about 96 MB each. WGSL has no draw-index
 bit, so it writes four of about 18 MB. No GLSL target is more than two percent larger than any

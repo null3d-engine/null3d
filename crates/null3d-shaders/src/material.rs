@@ -1043,8 +1043,7 @@ impl Compiler {
                     defs.push(AREA_LIGHTS.to_owned());
                 }
                 defs.sort();
-                // Custom materials draw at full precision, so their builds stay half as many. They
-                // keep the SKIN builds on both paths, as the vertex shaders skin by default, and
+                // Custom materials keep the SKIN builds on both paths, as the vertex shaders skin by default, and
                 // skinned objects of one mesh and material then share an instanced draw (decision
                 // record D-20). They have no MORPH builds, which would double their WebGL2 builds
                 // again: on WebGL2 they draw morphed meshes at rest (decision record D-51). They
@@ -1063,7 +1062,7 @@ impl Compiler {
                 // layer: the engine's API refuses the weighted blending for them (decision record
                 // D-150). They always have the area lights' code, so they have no builds without
                 // it.
-                let left_out = ["HALF", "MORPH", "INSTANCE_INDEX", "WEIGHTED", AREA_LIGHTS];
+                let left_out = ["MORPH", "INSTANCE_INDEX", "WEIGHTED", AREA_LIGHTS];
                 let needs_alpha = ["SAMPLE_MASK", "ALPHA_COVERAGE", "ALPHA_HASH"];
                 let permutations = variant
                     .permutations

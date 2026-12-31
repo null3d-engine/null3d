@@ -124,7 +124,6 @@ const CAPABILITIES: EngineCapabilities = {
 	features: ['WEBGL_multi_draw'],
 	limits: {},
 	hdr: true,
-	halfPrecision: false,
 	maxInstances: 2_097_152,
 	maxMaterials: 1024,
 	maxCanvasSize: 4096,

@@ -13,8 +13,8 @@
 //! A tone curve's WGSL declares `fn toneCurve(color: vec3f) -> vec3f`, which the final pass (the
 //! shader that the manifest marks with `custom_tone_curves = true`) calls in place of its own
 //! curves. The build adds the WGSL after the final pass's last line and builds every variant but
-//! the HALF and UPSCALE builds with the shader def CUSTOM_TONE_CURVE: a curve's pipelines take
-//! neither bit, and the two-step pass's second step, the one build with the upscale, draws without
+//! the UPSCALE builds with the shader def CUSTOM_TONE_CURVE: a curve's pipelines do
+//! not take that bit, and the two-step pass's second step, the one build with the upscale, draws without
 //! the curve.
 //!
 //! An effect's WGSL may declare textures, as a custom material's does (see [`crate::textures`]):
@@ -270,7 +270,7 @@ impl PieceWgsl {
 
 impl Compiler {
     /// Builds an effect's WGSL into every variant of the effect template, or a tone curve's into
-    /// every variant of the final pass but its HALF and UPSCALE builds.
+    /// every variant of the final pass but its UPSCALE builds.
     pub fn compile_effect(
         &mut self,
         templates: &PostTemplates,
@@ -418,7 +418,7 @@ impl Compiler {
                 let mut permutations: Vec<String> = variant
                     .permutations
                     .iter()
-                    .filter(|bit| *bit != "HALF" && *bit != "UPSCALE")
+                    .filter(|bit| *bit != "UPSCALE")
                     .cloned()
                     .collect();
                 if function == EFFECT {

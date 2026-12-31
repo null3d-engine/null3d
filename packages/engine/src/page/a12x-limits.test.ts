@@ -24,7 +24,6 @@ const PLAIN: DeviceOptions = {
 	shadowDepthBits: 16,
 	hdr: true,
 	sceneFormat: undefined,
-	half: undefined,
 	antialias: 'msaa',
 	transparent: false,
 	depthPrepass: false,
