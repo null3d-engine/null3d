@@ -89,10 +89,15 @@ The bake and mesh figures are from the shore's own unit tests and the Island box
 ## Look
 
 The breakers draw as lines of white water that rise and break in the shallows and thin over deep
-water. The wash runs up the sand as blue tongues with a bright line at the swash's front, and its
-film dampens the sand to a warm band a little darker than the dry sand, which stays after the water
-drains and narrows as it dries. The sea without a shore draws as before. No other technique gives
-the slowing, the standing up, the breaking foam and the drying line together from one baked map.
+water. The swash runs up the sand as a thin sheet of shallow water, cool tinted, with ripples and
+a sky sheen at grazing view. It deepens toward the waterline. Its foam rides the sheet's leading
+edge as broken patches that trail a little behind it and stop at the water, and the passing sheet
+thins it.
+
+The film dampens the sand to a warm band a little darker than the dry sand. It stays after the
+water drains and narrows as it dries. The sea without a shore draws as before. No other technique
+gives the slowing, the standing up, the breaking foam and the drying line together from one baked
+map.
 
 ## Decision
 
