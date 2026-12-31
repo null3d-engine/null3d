@@ -31,7 +31,7 @@ const CLOTH = [0.9, 0.55, 0.15] as const;
 /** Sways each vertex along x with its height across the pane. */
 const SWAY = /* wgsl */ `
 fn vertexOffset(input: VertexInput) -> vec3f {
-    return vec3f(0.35 * sin(input.localPosition.y * 4.0), 0.0, 0.0);
+    return vec3f(0.35 * sin(input.position.y * 4.0), 0.0, 0.0);
 }
 
 fn surface(input: SurfaceInput) -> Surface {
