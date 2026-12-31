@@ -4087,6 +4087,41 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 300,
 	},
+	// Light through the blades: a low sun stands behind a small field on black ground, so the picture
+	// is the glow and almost nothing else. The blades are one saturated blue, so a glow of another
+	// color shows. A wall between the sun and the field takes the glow from the right half, so light
+	// that skips the sun's shadow shows too. The sun in front leaves the field's light, and one tuft
+	// from close by shows the glow at its tips more than at its roots. The nearest blades shine by
+	// their own side, and the thin far ones by one direction for them all.
+	{
+		name: 'grass-backlight',
+		sketch: 'tests/pages/sketches/grass-backlight-sketch.ts?side=behind',
+		hold: 0.2,
+		size: [640, 360],
+		// Smoothed edges would blend the thin blades with the black behind them.
+		switches: ['aa=none'],
+	},
+	{
+		name: 'grass-backlight-wall',
+		sketch: 'tests/pages/sketches/grass-backlight-sketch.ts?side=behind&wall',
+		hold: 0.2,
+		size: [640, 360],
+		switches: ['aa=none'],
+	},
+	{
+		name: 'grass-backlight-front',
+		sketch: 'tests/pages/sketches/grass-backlight-sketch.ts?side=front',
+		hold: 0.2,
+		size: [640, 360],
+		switches: ['aa=none'],
+	},
+	{
+		name: 'grass-backlight-tuft',
+		sketch: 'tests/pages/sketches/grass-backlight-sketch.ts?side=behind&view=tuft',
+		hold: 0.2,
+		size: [640, 360],
+		switches: ['aa=none'],
+	},
 	// The wind add-on's own page: a field of cards that reads the air at each vertex. A gust
 	// crosses the field between the first hold and the second, so the pairs change where the gust
 	// has reached. The part test draws the same page with the gust and the swirl taken out, from the
