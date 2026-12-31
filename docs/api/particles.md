@@ -371,7 +371,7 @@ export default defineSketch((ctx) => {
 - The boxes stand level, with their sides along x and z. They stay as they were made: a later change of the lists that you passed changes nothing.
 - `shimmer.destroy()` removes it.
 
-The shimmer is one of at most 8 [custom effects](post.md#custom-effects) that a frame can run. It draws one full-screen pass, so its cost follows the size of the picture, whatever stands in the scene. A pixel that the air bends costs more than one that it leaves alone. A lower strength saves nothing until it reaches 0, where the effect leaves the frame and costs nothing. So give a slow device a strength of 0, not a low one. Like every custom effect it needs HDR color, and it stays off on a device without it. It works with MSAA, FXAA and temporal anti-aliasing. The [Island showcase](https://github.com/null3d-engine/null3d/blob/main/examples/showcase/island/shimmer.ts) lowers the strength with the sun, and leaves the shimmer out at the Low preset. The shader is in [heat.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/particles/src/heat.wgsl).
+The shimmer is one of at most 8 [custom effects](post.md#custom-effects) that a frame can run. It draws one full-screen pass, so its cost follows the size of the picture, whatever stands in the scene. A pixel that the air bends costs more than one that it leaves alone. A lower strength saves nothing until it reaches 0, where the effect leaves the frame and costs nothing. So give a slow device a strength of 0, not a low one. Like every custom effect it needs HDR color, and it stays off on a device without it. It works with MSAA, FXAA and temporal anti-aliasing. The [heat shimmer demo](https://github.com/null3d-engine/null3d/tree/main/examples/heat-shimmer) shows it over a sunlit square, with a key that turns it off and on. The [Island showcase](https://github.com/null3d-engine/null3d/blob/main/examples/showcase/island/shimmer.ts) lowers the strength with the sun, and leaves the shimmer out at the Low preset. The shader is in [heat.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/particles/src/heat.wgsl).
 
 ## Limits and errors
 
@@ -402,6 +402,7 @@ The GPU keeps birth times as 32-bit floats. So every 1,024 seconds, a system mov
 - [Materials](materials.md): blending and depth writes.
 - [The three.js mapping](../porting/threejs-mapping.md): particles beside three.js's ways of making them.
 - [Emitters, flipbooks and look](https://github.com/null3d-engine/null3d/tree/main/examples/particles): a campfire glade with flames, embers, smoke, fireflies and leaves that settle.
+- [Heat shimmer](https://github.com/null3d-engine/null3d/tree/main/examples/heat-shimmer): hot air bends the view over a sunlit square.
 - [Wind field shared with plants](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek): the leaves that fall from the trees move in the wind field.
 
 ## API reference
