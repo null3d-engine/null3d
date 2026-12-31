@@ -6734,8 +6734,9 @@ export class Scene implements ViewHolder {
 	}
 
 	/**
-	 * @internal Clears the height map only when it is still `options`, the map a terrain gave, so
-	 * destroying or failing to build a terrain leaves a later custom or terrain map alone.
+	 * Clears the height map only while it is still `options`, the map that a terrain passed to
+	 * `setHeightMap`. The ground calls it when it destroys itself or fails to build, so a later
+	 * custom or terrain map stays. A call with any other map, or with no height map, changes nothing.
 	 */
 	clearHeightMapIf(options: HeightMapOptions): void {
 		if (this.heightMapOwner === options) this.setHeightMap(null);
