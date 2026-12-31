@@ -30,6 +30,7 @@ use null3d_gpu::drawlist::{
 
 use crate::frame::RecordError;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::triangle_pass::{Asked, record, request};
 
 /// The format of the layer on the HDR path: four 16-bit floats, which blend.
 pub(crate) const HDR_FORMAT: u32 = format::RGBA16_FLOAT;
@@ -45,9 +46,6 @@ impl SingleIds {
     /// Bind groups that the layer takes from [`SingleIds::first_group`] on.
     pub(crate) const GROUPS: u32 = 2;
 }
-
-/// A pipeline id with the key it was asked for.
-type Asked = (u32, PipelineKey);
 
 /// The composite and the depth copy, with their pipelines and bind groups.
 #[derive(Debug)]
@@ -184,36 +182,12 @@ impl SingleLayer {
     }
 }
 
-/// The id of the pipeline of `key`, which the cache searches for only when the key changed.
-fn request(asked: &mut Option<Asked>, pipelines: &mut PipelineCache, key: PipelineKey) -> u32 {
-    match *asked {
-        Some((id, had)) if had == key => id,
-        _ => {
-            let id = pipelines.id(key);
-            *asked = Some((id, key));
-            id
-        }
-    }
-}
-
 /// Makes bind group `group` of `layout`, which reads `texture` at binding 0.
 fn bind(list: &mut DrawList, group: u32, layout: u32, texture: u32) -> Result<(), RecordError> {
     list.push(
         Op::CreateBindGroup,
         &[group, layout, 1, 0, resource_kind::TEXTURE, texture, 0, 0],
     )?;
-    Ok(())
-}
-
-/// Records one triangle over the render pass's target with the pipeline of `asked`, and the bind
-/// group `group` at index 0.
-fn record(list: &mut DrawList, asked: Option<Asked>, group: u32) -> Result<(), RecordError> {
-    let Some((pipeline, ..)) = asked else {
-        return Ok(());
-    };
-    list.push(Op::SetPipeline, &[pipeline])?;
-    list.push(Op::SetBindGroup, &[0, group, 0])?;
-    list.push(Op::Draw, &[3, 1, 0, 0])?;
     Ok(())
 }
 

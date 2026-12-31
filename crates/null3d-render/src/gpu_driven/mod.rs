@@ -151,6 +151,7 @@ mod pyramid;
 mod shadow;
 mod skin;
 mod transparent;
+mod view_cull;
 
 use std::collections::TryReserveError;
 
@@ -228,6 +229,7 @@ use opaque::{Bundle, FrameInputs};
 use pyramid::Pyramids;
 use skin::Skinning;
 use transparent::Transparent;
+use view_cull::ViewCull;
 
 /// The most sources the builder can draw, scene slots and instance rows together, on a device whose
 /// largest storage binding is `binding_bytes`. One culling dispatch covers at most 65,535
@@ -3290,13 +3292,16 @@ impl GpuDrivenRenderer {
             // A view that comes back missed what the others took while it was away.
             let comes = index >= current;
             let recreated = shared_recreated || pyramid_made || comes;
-            if self.config.direct_draws {
-                self.culling
-                    .apply_direct(list, view, layout, binding_bytes)?;
-            } else {
-                let culled_made =
-                    self.culling
-                        .apply(list, view, layout, recreated, binding_bytes, occludes)?;
+            let culled_made = self.culling.apply(
+                list,
+                self.config.direct_draws,
+                view,
+                layout,
+                recreated,
+                binding_bytes,
+                occludes,
+            )?;
+            if !self.config.direct_draws {
                 self.clusters.apply(
                     list,
                     view,
@@ -3354,13 +3359,15 @@ impl GpuDrivenRenderer {
             && (StaleViews::take(&mut self.stale_views, StaleViews::OUTLINE) || new_outline)
         {
             let view = ViewId::OUTLINE;
-            if self.config.direct_draws {
-                self.culling
-                    .apply_direct(list, view, &self.outlined, binding_bytes)?;
-            } else {
-                self.culling
-                    .apply(list, view, &self.outlined, true, binding_bytes, false)?;
-            }
+            self.culling.apply(
+                list,
+                self.config.direct_draws,
+                view,
+                &self.outlined,
+                true,
+                binding_bytes,
+                false,
+            )?;
             if !self.config.direct_draws {
                 let targets = self.graph.outline_targets();
                 let (outlined, meshes) = (&self.outlined, &self.meshes);
@@ -3370,13 +3377,15 @@ impl GpuDrivenRenderer {
         }
         if tone_drawn && (StaleViews::take(&mut self.stale_views, StaleViews::TONE) || new_tone) {
             let view = ViewId::TONE;
-            if self.config.direct_draws {
-                self.culling
-                    .apply_direct(list, view, &self.tone, binding_bytes)?;
-            } else {
-                self.culling
-                    .apply(list, view, &self.tone, true, binding_bytes, false)?;
-            }
+            self.culling.apply(
+                list,
+                self.config.direct_draws,
+                view,
+                &self.tone,
+                true,
+                binding_bytes,
+                false,
+            )?;
             if !self.config.direct_draws {
                 let targets = self.graph.outline_targets();
                 let (tone, meshes) = (&self.tone, &self.meshes);
@@ -3386,12 +3395,16 @@ impl GpuDrivenRenderer {
         }
         if skin_drawn && (StaleViews::take(&mut self.stale_views, StaleViews::SKIN) || new_skin) {
             let view = ViewId::SUBSURFACE;
-            if self.config.direct_draws {
-                self.culling
-                    .apply_direct(list, view, &self.scattering, binding_bytes)?;
-            } else {
-                self.culling
-                    .apply(list, view, &self.scattering, true, binding_bytes, false)?;
+            self.culling.apply(
+                list,
+                self.config.direct_draws,
+                view,
+                &self.scattering,
+                true,
+                binding_bytes,
+                false,
+            )?;
+            if !self.config.direct_draws {
                 let targets = self.graph.skin_targets();
                 // The skin pass leaves out what the camera's view leaves out.
                 let hidden_targets = self.settings.hidden_targets(ViewId::CAMERA);
@@ -3414,14 +3427,18 @@ impl GpuDrivenRenderer {
             );
         for (view, comes) in shadow_views {
             let recreated = shared_recreated || casters_recreated || comes;
+            let culled_made = self.culling.apply(
+                list,
+                self.config.direct_draws,
+                view,
+                &self.casters,
+                recreated,
+                binding_bytes,
+                false,
+            )?;
             if self.config.direct_draws {
-                self.culling
-                    .apply_direct(list, view, &self.casters, binding_bytes)?;
                 continue;
             }
-            let culled_made =
-                self.culling
-                    .apply(list, view, &self.casters, recreated, binding_bytes, false)?;
             self.clusters.apply(
                 list,
                 view,
@@ -3522,34 +3539,26 @@ impl GpuDrivenRenderer {
                 };
                 let (layout, cells) = (&self.layout, &self.cells);
                 let detail = self.settings.level_view(view, input.canvas);
-                if self.config.direct_draws {
-                    self.direct.record(
-                        list,
-                        arena,
-                        input.jobs,
-                        view,
-                        frame,
-                        input.scene,
-                        input.batches,
-                        cells,
-                        layout,
-                        layout,
-                        detail,
-                        parity,
-                    )?;
-                } else {
-                    self.culling.upload(
-                        list,
-                        arena,
-                        view,
-                        frame,
-                        layout,
-                        layout,
-                        input.scene,
-                        cells,
-                        levels.as_ref(),
-                        &detail,
-                    )?;
+                let offsets = ViewCull {
+                    view,
+                    frame,
+                    sources: layout,
+                    drawn: layout,
+                    cells,
+                    pyramid: levels.as_ref(),
+                    detail,
+                }
+                .upload(
+                    list,
+                    arena,
+                    input,
+                    self.config.direct_draws,
+                    &mut self.culling,
+                    &mut self.direct,
+                )?;
+                self.skinning
+                    .see(frame, offsets, input.scene, parity, false);
+                if !self.config.direct_draws {
                     let draws_before = if levels.is_some() {
                         Culling::reset_counts(list, arena, view, layout, input.frame, true)?;
                         layout.draws.len() as u32
@@ -3582,13 +3591,6 @@ impl GpuDrivenRenderer {
                         levels.is_some(),
                     )?;
                 }
-                let offsets = if self.config.direct_draws {
-                    self.direct.offsets()
-                } else {
-                    self.culling.offsets()
-                };
-                self.skinning
-                    .see(frame, offsets, input.scene, parity, false);
             }
         }
         if let (true, Some(frame)) = (outline_drawn, self.frames[ViewId::CAMERA.index()]) {
@@ -3596,69 +3598,45 @@ impl GpuDrivenRenderer {
             opaque::upload(list, arena, view, &frame)?;
             let (layout, outlined, cells) = (&self.layout, &self.outlined, &self.cells);
             let detail = self.settings.level_view(view, input.canvas);
-            if self.config.direct_draws {
-                self.direct.record(
-                    list,
-                    arena,
-                    input.jobs,
-                    view,
-                    &frame,
-                    input.scene,
-                    input.batches,
-                    cells,
-                    layout,
-                    outlined,
-                    detail,
-                    parity,
-                )?;
-            } else {
-                self.culling.upload(
-                    list,
-                    arena,
-                    view,
-                    &frame,
-                    layout,
-                    outlined,
-                    input.scene,
-                    cells,
-                    None,
-                    &detail,
-                )?;
+            ViewCull {
+                view,
+                frame: &frame,
+                sources: layout,
+                drawn: outlined,
+                cells,
+                pyramid: None,
+                detail,
             }
+            .upload(
+                list,
+                arena,
+                input,
+                self.config.direct_draws,
+                &mut self.culling,
+                &mut self.direct,
+            )?;
         }
         if let (true, Some(frame)) = (skin_drawn, self.frames[ViewId::CAMERA.index()]) {
             let view = ViewId::SUBSURFACE;
             let (layout, scattering, cells) = (&self.layout, &self.scattering, &self.cells);
             let detail = self.settings.level_view(view, input.canvas);
-            if self.config.direct_draws {
-                self.direct.record(
-                    list,
-                    arena,
-                    input.jobs,
-                    view,
-                    &frame,
-                    input.scene,
-                    input.batches,
-                    cells,
-                    layout,
-                    scattering,
-                    detail,
-                    parity,
-                )?;
-            } else {
-                self.culling.upload(
-                    list,
-                    arena,
-                    view,
-                    &frame,
-                    layout,
-                    scattering,
-                    input.scene,
-                    cells,
-                    None,
-                    &detail,
-                )?;
+            ViewCull {
+                view,
+                frame: &frame,
+                sources: layout,
+                drawn: scattering,
+                cells,
+                pyramid: None,
+                detail,
             }
+            .upload(
+                list,
+                arena,
+                input,
+                self.config.direct_draws,
+                &mut self.culling,
+                &mut self.direct,
+            )?;
         }
         if let (true, Some(frame)) = (tone_drawn, self.frames[ViewId::CAMERA.index()]) {
             let view = ViewId::TONE;
@@ -3667,35 +3645,23 @@ impl GpuDrivenRenderer {
             opaque::upload(list, arena, view, &frame)?;
             let (layout, tone, cells) = (&self.layout, &self.tone, &self.cells);
             let detail = self.settings.level_view(view, input.canvas);
-            if self.config.direct_draws {
-                self.direct.record(
-                    list,
-                    arena,
-                    input.jobs,
-                    view,
-                    &frame,
-                    input.scene,
-                    input.batches,
-                    cells,
-                    layout,
-                    tone,
-                    detail,
-                    parity,
-                )?;
-            } else {
-                self.culling.upload(
-                    list,
-                    arena,
-                    view,
-                    &frame,
-                    layout,
-                    tone,
-                    input.scene,
-                    cells,
-                    None,
-                    &detail,
-                )?;
+            ViewCull {
+                view,
+                frame: &frame,
+                sources: layout,
+                drawn: tone,
+                cells,
+                pyramid: None,
+                detail,
             }
+            .upload(
+                list,
+                arena,
+                input,
+                self.config.direct_draws,
+                &mut self.culling,
+                &mut self.direct,
+            )?;
         }
         if let (true, Some(frame), Some(motion_frame)) = (
             motion_on,
@@ -3741,34 +3707,26 @@ impl GpuDrivenRenderer {
                 .unwrap_or_default();
             opaque::upload(list, arena, view, &frame)?;
             let (layout, casters, cells) = (&self.layout, &self.casters, &self.cells);
-            if self.config.direct_draws {
-                self.direct.record(
-                    list,
-                    arena,
-                    input.jobs,
-                    view,
-                    &frame,
-                    input.scene,
-                    input.batches,
-                    cells,
-                    layout,
-                    casters,
-                    shadow_detail,
-                    parity,
-                )?;
-            } else {
-                self.culling.upload(
-                    list,
-                    arena,
-                    view,
-                    &frame,
-                    layout,
-                    casters,
-                    input.scene,
-                    cells,
-                    None,
-                    &shadow_detail,
-                )?;
+            let offsets = ViewCull {
+                view,
+                frame: &frame,
+                sources: layout,
+                drawn: casters,
+                cells,
+                pyramid: None,
+                detail: shadow_detail,
+            }
+            .upload(
+                list,
+                arena,
+                input,
+                self.config.direct_draws,
+                &mut self.culling,
+                &mut self.direct,
+            )?;
+            self.skinning
+                .see(&frame, offsets, input.scene, parity, true);
+            if !self.config.direct_draws {
                 self.clusters.upload(
                     list,
                     arena,
@@ -3782,13 +3740,6 @@ impl GpuDrivenRenderer {
                     false,
                 )?;
             }
-            let offsets = if self.config.direct_draws {
-                self.direct.offsets()
-            } else {
-                self.culling.offsets()
-            };
-            self.skinning
-                .see(&frame, offsets, input.scene, parity, true);
         }
         if let Some(shadow) = &shadow {
             shadows::upload(list, arena, ids::SHADOWS, shadow)?;
@@ -3801,34 +3752,26 @@ impl GpuDrivenRenderer {
                     .shadow_level_view(input.canvas, shadow.lens(cascade));
                 opaque::upload(list, arena, view, &frame)?;
                 let (layout, casters, cells) = (&self.layout, &self.casters, &self.cells);
-                if self.config.direct_draws {
-                    self.direct.record(
-                        list,
-                        arena,
-                        input.jobs,
-                        view,
-                        &frame,
-                        input.scene,
-                        input.batches,
-                        cells,
-                        layout,
-                        casters,
-                        shadow_detail,
-                        parity,
-                    )?;
-                } else {
-                    self.culling.upload(
-                        list,
-                        arena,
-                        view,
-                        &frame,
-                        layout,
-                        casters,
-                        input.scene,
-                        cells,
-                        None,
-                        &shadow_detail,
-                    )?;
+                let offsets = ViewCull {
+                    view,
+                    frame: &frame,
+                    sources: layout,
+                    drawn: casters,
+                    cells,
+                    pyramid: None,
+                    detail: shadow_detail,
+                }
+                .upload(
+                    list,
+                    arena,
+                    input,
+                    self.config.direct_draws,
+                    &mut self.culling,
+                    &mut self.direct,
+                )?;
+                self.skinning
+                    .see(&frame, offsets, input.scene, parity, true);
+                if !self.config.direct_draws {
                     self.clusters.upload(
                         list,
                         arena,
@@ -3842,13 +3785,6 @@ impl GpuDrivenRenderer {
                         false,
                     )?;
                 }
-                let offsets = if self.config.direct_draws {
-                    self.direct.offsets()
-                } else {
-                    self.culling.offsets()
-                };
-                self.skinning
-                    .see(&frame, offsets, input.scene, parity, true);
                 self.cascade_frames[cascade] = Some(frame);
             }
         }

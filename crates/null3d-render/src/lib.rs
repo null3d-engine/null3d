@@ -159,6 +159,7 @@ pub mod taa;
 pub mod textures;
 pub mod tone_mask;
 mod transmission;
+mod triangle_pass;
 pub mod vertex_draws;
 pub mod view;
 mod view_copy;

@@ -421,16 +421,23 @@ impl Culling {
     /// `occlusion`, the view culls in two phases: it has twice the indirect draws with its history
     /// after them, and a group of the occlusion layout, which binds its pyramid too. Returns true
     /// when the view's compacted instances or indirect draws are new, which other groups that bind
-    /// them must then bind again.
+    /// them must then bind again. With `direct_draws`, the CPU fills the instances and no such group
+    /// exists, so it returns false.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn apply(
         &mut self,
         list: &mut DrawList,
+        direct_draws: bool,
         view: ViewId,
         layout: &Layout,
         shared_recreated: bool,
         binding_bytes: u32,
         occlusion: bool,
     ) -> Result<bool, RecordError> {
+        if direct_draws {
+            self.apply_direct(list, view, layout, binding_bytes)?;
+            return Ok(false);
+        }
         let (recreated, made) = self.size_buffers(
             list,
             view,
@@ -571,7 +578,7 @@ impl Culling {
     /// draw, whose count the GPU writes. The instance buffer also takes uploads, and binds no
     /// group: no culling dispatches read or write it, so only the device's largest buffer bounds
     /// it, not the largest storage binding.
-    pub(super) fn apply_direct(
+    fn apply_direct(
         &mut self,
         list: &mut DrawList,
         view: ViewId,
@@ -867,7 +874,7 @@ mod tests {
                 .add_view(&mut list, view)
                 .expect("the view's buffers");
             culling
-                .apply(&mut list, view, &layout, false, u32::MAX, two_phases)
+                .apply(&mut list, false, view, &layout, false, u32::MAX, two_phases)
                 .expect("the view's culling group");
             assert_eq!(culling.occludes(view), two_phases);
             let made: Vec<u32> = decode(list.words())
