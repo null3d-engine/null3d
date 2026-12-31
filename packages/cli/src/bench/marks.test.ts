@@ -1,9 +1,4 @@
 import { describe, expect, it } from 'bun:test';
-import {
-	OP_CREATE_COMPUTE_PIPELINE,
-	OP_CREATE_RENDER_PIPELINE,
-} from '../../../engine/src/generated/gpu.ts';
-import { operandsAfterId } from '../../../engine/src/gpu/early-builds.ts';
 import { markAttribute, PIPELINES_COUNT_ATTRIBUTE, START_MARKS } from './marks.js';
 import {
 	comparePipelines,
@@ -26,7 +21,7 @@ const engineStore: {
 		sketchUrl: string,
 		conditions: string,
 		storage: Storage,
-	) => { save(list: Uint32Array): void };
+	) => { save(list: unknown): void };
 	pipelineConditions(tier: string, bits: number, preset: string, format: string): string;
 } = await import(PIPELINE_STORE_MODULE);
 
@@ -44,9 +39,6 @@ function memoryStorage(): Storage {
 		clear: () => items.clear(),
 	};
 }
-
-/** A create command of `op`, with its operands. */
-const command = (op: number) => [op, ...Array<number>(operandsAfterId(op)).fill(1)];
 
 describe('the readiness marks that bench start reads', () => {
 	it("are the engine's own marks, in its order, on its attributes", () => {
@@ -108,48 +100,48 @@ describe('the readiness marks that bench start reads', () => {
 });
 
 describe("the engine's stored pipeline list", () => {
-	it("takes the engine's ops and its numbers for each command", () => {
-		const commands: Record<'render' | 'compute', { op: number; words: number }> = PIPELINE_COMMANDS;
-		expect(commands.render).toEqual({
-			op: OP_CREATE_RENDER_PIPELINE,
-			words: 1 + operandsAfterId(OP_CREATE_RENDER_PIPELINE),
-		});
-		expect(commands.compute).toEqual({
-			op: OP_CREATE_COMPUTE_PIPELINE,
-			words: 1 + operandsAfterId(OP_CREATE_COMPUTE_PIPELINE),
-		});
+	it("takes the engine's ops for each create command", () => {
+		const commands: Record<'render' | 'compute', { op: number }> = PIPELINE_COMMANDS;
+		expect(commands.render).toEqual({ op: 7 });
+		expect(commands.compute).toEqual({ op: 8 });
 	});
 
 	it('counts render and compute pipelines, up to a command it does not know', () => {
-		const render = [7, 1, 2, 3, 4, 5, 6, 7, 8, 9];
-		const compute = [8, 1, 2];
-		expect(countPipelines([...render, ...compute, ...render])).toEqual({ render: 2, compute: 1 });
-		expect(countPipelines([...render, 99, ...compute])).toEqual({ render: 1, compute: 0 });
-		expect(countPipelines([...render, 7, 1])).toEqual({ render: 1, compute: 0 });
-		expect(countPipelines([])).toEqual({ render: 0, compute: 0 });
+		const render = { op: 7, template: 1, operands: [] };
+		const compute = { op: 8, template: 1, operands: [] };
+		expect(countPipelines({ commands: [render, compute, render] })).toEqual({
+			render: 2,
+			compute: 1,
+		});
+		expect(countPipelines({ commands: [render, { op: 99 }, compute] })).toEqual({
+			render: 1,
+			compute: 0,
+		});
+		expect(countPipelines({ commands: [] })).toEqual({ render: 0, compute: 0 });
+		expect(countPipelines(null)).toEqual({ render: 0, compute: 0 });
 	});
 
 	it('reads the list that the engine stores, under its key, with its GPU path and preset', () => {
 		const storage = memoryStorage();
 		storage.setItem('other', '1');
 		const conditions = engineStore.pipelineConditions('webgpu', 3, 'low', 'bgra8unorm');
-		new engineStore.PipelineStore('https://x.test/sketch.js', conditions, storage).save(
-			Uint32Array.from([
-				...command(OP_CREATE_RENDER_PIPELINE),
-				...command(OP_CREATE_RENDER_PIPELINE),
-				...command(OP_CREATE_COMPUTE_PIPELINE),
-			]),
-		);
+		new engineStore.PipelineStore('https://x.test/sketch.js', conditions, storage).save({
+			commands: [
+				{ op: 7, template: 1, operands: [0, 1, 2, 1, 0, 3, 0, 0] },
+				{ op: 7, template: 2, operands: [0, 1, 2, 1, 0, 3, 0, 0] },
+				{ op: 8, template: 1, operands: [0] },
+			],
+		});
 		const lists = readStoredLists(storage, PIPELINE_KEY);
 		expect(lists.map(({ key }) => key)).toEqual([`${PIPELINE_KEY}https://x.test/sketch.js`]);
-		expect(countPipelines(lists[0]?.list ?? [])).toEqual({ render: 2, compute: 1 });
+		expect(countPipelines(lists[0]?.list ?? null)).toEqual({ render: 2, compute: 1 });
 		expect(listConditions(lists[0]?.conditions ?? null)).toEqual({ tier: 'webgpu', preset: 'low' });
 		expect(listConditions('not json')).toBeNull();
 		storage.setItem(`${PIPELINE_KEY}broken`, '{');
 		expect(readStoredLists(storage, PIPELINE_KEY)[1]).toEqual({
 			key: `${PIPELINE_KEY}broken`,
 			conditions: null,
-			list: [],
+			list: null,
 		});
 	});
 

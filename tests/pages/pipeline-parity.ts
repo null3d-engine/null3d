@@ -24,10 +24,17 @@ const MAX_RECOVERY_DOUBLINGS = 4;
 /** How long a list that the new device sent has to arrive, once that device draws, in ms. */
 const LATE_SAVE_MS = 1000;
 
+/** A pipeline list's command, as the engine stores it. */
+interface StoredCommand {
+	op: number;
+	template: number | { key: string; place: number };
+	operands: number[];
+}
+
 /** What the engine stores for a sketch: the start's conditions and its pipeline list. */
 interface Stored {
 	conditions: unknown;
-	list: number[];
+	list: { commands: StoredCommand[]; softSun?: true };
 }
 
 /** The stored pipelines of the page's sketch, or null while there are none. */
@@ -39,13 +46,12 @@ function stored(): Stored | null {
 	return null;
 }
 
-/** Each write of a stored pipeline list from now on, as the number of words that it stored. */
+/** Each write of a stored pipeline list from now on, as the number of commands that it stored. */
 function recordWrites(): number[] {
 	const writes: number[] = [];
 	const setItem = Storage.prototype.setItem;
 	Storage.prototype.setItem = function (this: Storage, key: string, value: string) {
-		if (key.startsWith(KEY_PREFIX))
-			writes.push((JSON.parse(value) as { list: number[] }).list.length);
+		if (key.startsWith(KEY_PREFIX)) writes.push((JSON.parse(value) as Stored).list.commands.length);
 		setItem.call(this, key, value);
 	};
 	return writes;

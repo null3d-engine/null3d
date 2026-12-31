@@ -33,6 +33,7 @@ export function runDirectLoop(
 			if (stopped || Atomics.load(slots, Slot.Running) === 0) return;
 			presenter.beginWork();
 			presenter.tick(timestamp);
+			presenter.stepWarm(timestamp);
 			presenter.wakeBeforeNextFrame();
 			presenter.applyResize();
 			if (pending === 0) {

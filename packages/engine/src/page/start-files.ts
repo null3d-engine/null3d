@@ -58,10 +58,20 @@ function ofSketch<T>(
  * build gave the sketch's source. Without one it is the sketch's own address.
  */
 export function sketchKey(sketchUrl: string): string {
+	const name = sketchName(sketchUrl);
 	const manifest = pageManifest();
-	const base = manifest && baseOf(manifest);
-	const name = ofSketch(manifest?.sketches, base, sketchUrl);
-	return name === undefined ? sketchUrl : new URL(name + new URL(sketchUrl).search, base).href;
+	return name === undefined || manifest === undefined
+		? sketchUrl
+		: new URL(name + new URL(sketchUrl).search, baseOf(manifest)).href;
+}
+
+/**
+ * The name that the build gave the source of the sketch at `sketchUrl`, or undefined without one, as
+ * on the dev server. It leaves the sketch's own query out, and stays the same from build to build.
+ */
+export function sketchName(sketchUrl: string): string | undefined {
+	const manifest = pageManifest();
+	return ofSketch(manifest?.sketches, manifest && baseOf(manifest), sketchUrl);
 }
 
 /**

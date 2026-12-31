@@ -9,7 +9,7 @@ import type {
 	ShaderProblem,
 } from './shader-compiler';
 import type { ShaderVariant } from './shader-types';
-import { readAsks, type WordAsk, WordBuilds, type WordReports } from './word-builds';
+import { contentKey, readAsks, type WordAsk, WordBuilds, type WordReports } from './word-builds';
 
 /** The word that the compiler below refuses for WGSL that holds `broken`. */
 const BAD_WORD = 32;
@@ -281,5 +281,20 @@ describe("a page's request for builds", () => {
 		expect(await answer(words, 'GET', '')).toBe('next');
 		for (const word of [-1, 1.5, 2 ** 32, '1'])
 			expect(readAsks(JSON.stringify([{ id: 'a', target: 'wgsl', word }]))).toBeUndefined();
+	});
+});
+
+describe('the content key of a shader', () => {
+	it('follows the text and its shared modules, wherever the modules lie from the root', () => {
+		const wgsl = '#import site::bump::{bump}\n';
+		const bump = (path: string, source = '#define_import_path site::bump\n') => [{ path, source }];
+		// The repository's dev server and the examples build serve one file from two roots.
+		const key = contentKey(wgsl, bump('examples/lib/bump.wgsl'));
+		expect(contentKey(wgsl, bump('lib/bump.wgsl'))).toBe(key);
+		expect(contentKey(`${wgsl}\n`, bump('lib/bump.wgsl'))).not.toBe(key);
+		expect(contentKey(wgsl, bump('lib/bump.wgsl', '#define_import_path site::other\n'))).not.toBe(
+			key,
+		);
+		expect(contentKey(wgsl)).not.toBe(key);
 	});
 });

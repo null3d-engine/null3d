@@ -19,6 +19,7 @@ import {
 	CDN_DEV_ENTRY,
 	CDN_ENTRY,
 	CDN_FOLDERS,
+	CDN_SHARED,
 	cdnSourcesHash,
 	constantsDefined,
 	filesNamingConstants,
@@ -235,6 +236,53 @@ describe('the two entries', () => {
 			"typeof false === 'undefined'",
 		);
 		expect(constantsDefined('x__NULL3D_DEV__', PRODUCTION)).toBe('x__NULL3D_DEV__');
+	});
+
+	it('knows every build constant that the packages in the build name', () => {
+		// The build runs for minutes before it meets a constant that it does not know, so this reads
+		// the sources. Types and comments never reach a built file, so the compiled text counts. The
+		// shared packages ship their JavaScript as it is, outside the folders of code, where the build
+		// takes no constant at all.
+		const packages = join(import.meta.dirname, '../../packages');
+		const transpiler = new Bun.Transpiler({ loader: 'ts' });
+		const named = new Set<string>();
+		const unknown: string[] = [];
+		for (const name of ['engine', ...CDN_ADDONS])
+			for (const path of walkFiles(packages, `${name}/src`, (file) =>
+				/(?<!\.test)\.ts$/.test(file),
+			)) {
+				const source = readFileSync(join(packages, path), 'utf8');
+				if (!source.includes('__NULL3D_')) continue;
+				const code = transpiler.transformSync(source);
+				for (const [constant] of code.matchAll(/__NULL3D_\w+/g)) named.add(constant);
+				if (constantsDefined(code, PRODUCTION).includes('__NULL3D_')) unknown.push(path);
+			}
+		for (const name of CDN_SHARED)
+			for (const path of walkFiles(packages, name, (file) => /\.m?js$/.test(file)))
+				if (readFileSync(join(packages, path), 'utf8').includes('__NULL3D_')) unknown.push(path);
+		expect(unknown).toEqual([]);
+		expect([...named]).toContain('__NULL3D_DEV__');
+		expect([...named]).toContain('__NULL3D_PIPELINE_LISTS__');
+	});
+
+	it('ships no pipeline list in either entry, as a project without one', async () => {
+		const out = build({
+			'lib/page/store.js': [
+				'export const lists = () =>',
+				"	typeof __NULL3D_PIPELINE_LISTS__ === 'undefined' ? 'none' : __NULL3D_PIPELINE_LISTS__;",
+			].join('\n'),
+		});
+		splitEntries(out, PRODUCTION, ENTRIES);
+		expect(filesNamingConstants(out)).toEqual([]);
+		for (const folder of ['lib', 'lib-dev'])
+			expect((await import(join(out, folder, 'page/store.js'))).lists()).toBe('none');
+	});
+
+	it('refuses a constant that it does not know, in both entries', () => {
+		const out = build({ 'lib/page/other.js': 'export const other = __NULL3D_OTHER__;\n' });
+		expect(() => splitEntries(out, PRODUCTION, ENTRIES)).toThrow(
+			'lib-dev/page/other.js, lib/page/other.js still name a build constant',
+		);
 	});
 
 	it('leaves no file of either entry reading an undefined constant', async () => {
