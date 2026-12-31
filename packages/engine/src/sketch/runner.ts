@@ -1881,8 +1881,8 @@ export class SketchRunner {
 			}
 			const lighting = this.prepareLighting(options.lightingCheck);
 			// The setup grows the scene, and a page that stalls here reports the time it spent doing it.
-			this.record.markSetupStart();
 			const growing = performance.now();
+			this.record.markSetupStart(growing);
 			// The development warning watches the setup function's own loads. A setup that fails ends
 			// the start, so the watch needs no end of its own then.
 			if (DEV) this.watchesLoads = live && options.serialLoadWarning !== false;
@@ -2199,8 +2199,8 @@ export class SketchRunner {
 				this.listed = listed.downloads;
 			}
 			const lighting = this.prepareLighting(options.lightingCheck);
-			this.record.markSetupStart();
 			const growing = performance.now();
+			this.record.markSetupStart(growing);
 			if (DEV) this.watchesLoads = options.serialLoadWarning !== false;
 			this.sending = false;
 			this.textures.landed = this.sendTexels;

@@ -678,11 +678,12 @@ export class FrameRecorder {
 
 	/**
 	 * Records, once per engine, when the sketch's setup function started, as epoch milliseconds, so
-	 * the page can time a scene that is still growing.
+	 * the page can time a scene that is still growing. `at` is that moment on this thread's
+	 * `performance.now()` clock.
 	 */
-	markSetupStart(): void {
+	markSetupStart(at = performance.now()): void {
 		const { times } = this.views;
-		if (times[SETUP_START] === 0) times[SETUP_START] = performance.timeOrigin + performance.now();
+		if (times[SETUP_START] === 0) times[SETUP_START] = performance.timeOrigin + at;
 	}
 
 	/**
