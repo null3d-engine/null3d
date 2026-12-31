@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { Camera, SketchContext } from '@null3d/engine';
 import ts from 'typescript';
+import { cameraOnBoat } from '../../../tests/pages/lib/camera-on-boat';
 import { roundToHalf } from './half';
 import { createWind, holdsField, LIVE_FRAME_SECONDS, liveCycles, MAX_AIR_SECONDS } from './wind';
 
@@ -12,6 +13,7 @@ const MEDIUM_STEP = 0.033;
 
 /** A camera that stands at the world's origin. */
 const camera = {
+	getParent: () => null,
 	getPosition(out: number[]): void {
 		out[0] = 0;
 		out[1] = 0;
@@ -133,6 +135,50 @@ describe('the field that a reader samples', () => {
 		expect(steps[1]).toBe(MEDIUM_CYCLE);
 		wind.update();
 		expect(steps[2]).toBe(0);
+		wind.destroy();
+	});
+
+	test('the box follows the world place of a camera that a parent carries', () => {
+		const sent: unknown[] = [];
+		const ctx = context();
+		(ctx.render as { setPassUniforms: unknown }).setPassUniforms = (
+			_pass: unknown,
+			values: number[],
+		) => sent.push([values[28], values[29]]);
+		// The camera stands at the middle of a boat, which sails.
+		const world = [40, 3, -60];
+		const carried = {
+			...camera,
+			getParent: () => ({}),
+			getWorldPosition: (out: number[]) => Object.assign(out, world),
+		} as unknown as Camera;
+		const wind = createWind(ctx, { camera: carried, box: 100, grid: 8 });
+		expect(wind.field.origin).toEqual([-10, -110]);
+		world[0] = 90;
+		wind.update();
+		expect(wind.field.origin).toEqual([40, -110]);
+		expect(sent.at(-1)).toEqual([40, -110]);
+		wind.destroy();
+	});
+
+	test('the box is about a boat’s camera in the same frame from the late update', () => {
+		const { camera, sail, frame } = cameraOnBoat();
+		const wind = createWind(context(), { camera, box: 100, grid: 8 });
+		const update = () => wind.update();
+		// Before the first frame the world getters give the origin.
+		expect(wind.field.origin).toEqual([-50, -50]);
+		frame({ onUpdate: () => sail(40, 0, 0), onLateUpdate: update });
+		expect(wind.field.origin).toEqual([-9, -47]);
+		frame({ onUpdate: () => sail(60, 0, 0), onLateUpdate: update });
+		expect(wind.field.origin).toEqual([11, -47]);
+		// From the update, the box stays at the boat's place of the frame before.
+		frame({
+			onUpdate: () => {
+				sail(80, 0, 0);
+				update();
+			},
+		});
+		expect(wind.field.origin).toEqual([11, -47]);
 		wind.destroy();
 	});
 

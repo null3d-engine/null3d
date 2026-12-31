@@ -552,6 +552,8 @@ export class Texture {
 	private destroyed = false;
 	/** @internal How the texture follows a canvas, for a texture that `textures.fromCanvas` made. */
 	canvas?: CanvasSource;
+	/** @internal What the texture's layers are. A cube's and a volume's are no layers of an array. */
+	layout: 'layers' | 'cube' | 'volume' = 'layers';
 	/** @internal The video that the page sends frames of, for a texture that `textures.fromVideo` made. */
 	video?: VideoSource;
 	/**
@@ -766,6 +768,11 @@ export class Texture {
 	/** @internal True until `destroy` runs. */
 	get live(): boolean {
 		return !this.destroyed;
+	}
+
+	/** @internal True for a texture that the engine of `core` made. */
+	isOf(core: CoreMemory): boolean {
+		return this.textures.isOf(core);
 	}
 
 	/**
@@ -1736,6 +1743,7 @@ export class Textures {
 			call,
 		);
 		const texture = new Texture(handle, width, height, depth, format, 'linear', 0, this);
+		texture.layout = 'volume';
 		this.made.add(texture);
 		try {
 			this.setData(texture, texels, call);
@@ -1763,6 +1771,7 @@ export class Textures {
 			format === 'rgb9e5ufloat' ? TEXTURE_FORMAT_SHARED_EXPONENT : TEXTURE_FORMAT_HALF_FLOAT;
 		const handle = core.checkGrowth(core.glue.createCubeTexture(size, levels, code), call);
 		const texture = new Texture(handle, size, size, 6, format, 'linear', 0, this, true);
+		texture.layout = 'cube';
 		this.made.add(texture);
 		try {
 			this.setTexels(texture, texels, call);
@@ -1786,6 +1795,7 @@ export class Textures {
 			call,
 		);
 		const texture = new Texture(handle, size, size, 6, 'rgba8unorm', 'srgb', 0, this, true);
+		texture.layout = 'cube';
 		this.made.add(texture);
 		try {
 			this.setFaces(texture, faces, call);
@@ -1822,6 +1832,7 @@ export class Textures {
 		const format = TEXTURE_FORMAT_SHARED_EXPONENT;
 		const handle = core.checkGrowth(core.glue.createCubeTexture(size, levels, format), call);
 		const texture = new Texture(handle, size, size, 6, 'rgb9e5ufloat', 'linear', 0, this, true);
+		texture.layout = 'cube';
 		this.made.add(texture);
 		let id: number;
 		try {
@@ -2095,6 +2106,11 @@ export class Textures {
 		);
 	}
 
+	/** @internal True for the textures of the engine of `core`. */
+	isOf(core: CoreMemory): boolean {
+		return this.core === core;
+	}
+
 	/** @internal */
 	layerOf(texture: Texture): number {
 		return this.core.glue.textureLayer(texture.handle);
@@ -2172,6 +2188,7 @@ export class Textures {
 				this,
 				texture.fromFile,
 			);
+			target.layout = texture.layout;
 			return { file, level, target, failures: 0 };
 		}
 		return undefined;

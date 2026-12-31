@@ -148,7 +148,7 @@ export interface Splats {
 	settle(): Promise<void>;
 	/** Caps the splats that draw below the preset's budget, as a device or a test needs. */
 	setBudget(count: number): void;
-	/** Chooses the splats that draw from a camera's position. Call it once in each frame. */
+	/** Chooses the splats that draw from a camera's world position. Call it once in each frame. */
 	update(eye: Vec3Like): void;
 	/** Stops the draw and frees its memory. The glTF reader stays registered. */
 	destroy(): void;
@@ -181,8 +181,9 @@ type Source =
  * index, and the add-on fetches the chunks that the view needs as it needs them. Each chunk of the
  * cloud is an SPZ file, and the index names them.
  *
- * Call `splats.update(eye)` once in each frame, with the camera's position from `getPosition`, and
- * free the cloud with `splats.destroy()`.
+ * Call `splats.update(eye)` once in each frame, with the camera's position from `getPosition`. For a
+ * camera under a parent, take `getWorldPosition` in `onLateUpdate`: it gives the origin in the setup
+ * and in the first `onUpdate`. Free the cloud with `splats.destroy()`.
  *
  * @category api/splats
  */

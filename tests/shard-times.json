@@ -27,6 +27,7 @@
 			"cli.spec.ts": 1,
 			"cloth-frame-alloc.spec.ts": 1,
 			"cloud-fog.spec.ts": 1,
+			"cloud-shadows-terrain.spec.ts": 1,
 			"cloud-thin-layer.spec.ts": 1,
 			"clouds-steps.spec.ts": 2,
 			"cluster-cost.spec.ts": 1,
@@ -42,6 +43,7 @@
 			"css3d-molecules.spec.ts": 1,
 			"css3d-orthographic.spec.ts": 1,
 			"css3d-sandbox.spec.ts": 1,
+			"css3d-sprites.spec.ts": 2,
 			"css3d-youtube.spec.ts": 1,
 			"culled-drop.spec.ts": 1,
 			"custom-cutout.spec.ts": 1,
@@ -96,6 +98,8 @@
 			"sharpen-cost.spec.ts": 1,
 			"showroom-steady.spec.ts": 1,
 			"sky-map-cost.spec.ts": 1,
+			"soft-shadows.spec.ts": 1,
+			"subsurface.spec.ts": 1,
 			"terrain-maps-cost.spec.ts": 1,
 			"texture-progressive.spec.ts": 1,
 			"upload-frames.spec.ts": 2,
@@ -535,7 +539,7 @@
 				"the base of a tower ends softly, with no cut line, on webgpu": 84,
 				"the order of two layers that overlap changes nothing on compat": 96,
 				"the order of two layers that overlap changes nothing on webgl2": 84,
-				"the order of two layers that overlap changes nothing on webgpu": 66
+				"the order of two layers that overlap changes nothing on webgpu": 162
 			},
 			"cloud-shadows-terrain.spec.ts": {
 				"clouds shade the terrain add-on's ground on webgl2": 21,
@@ -769,10 +773,10 @@
 				"webgl2: the flat sheet of cloud has no bright edge at the horizon: noon": 10,
 				"webgpu: no line crosses the sea toward the horizon: dusk": 60,
 				"webgpu: no line crosses the sea toward the horizon: dusk, away from the sun": 60,
-				"webgpu: no line crosses the sea toward the horizon: evening": 35,
+				"webgpu: no line crosses the sea toward the horizon: evening": 72,
 				"webgpu: no line crosses the sea toward the horizon: evening at Low": 36,
 				"webgpu: no line crosses the sea toward the horizon: evening, with half the slices of the shafts": 54,
-				"webgpu: no line crosses the sea toward the horizon: evening, with the shafts of a low view": 34,
+				"webgpu: no line crosses the sea toward the horizon: evening, with the shafts of a low view": 72,
 				"webgpu: no line crosses the sea toward the horizon: morning": 45,
 				"webgpu: no line crosses the sea toward the horizon: morning at Low": 34,
 				"webgpu: no ring shows round the cliff from above at 17.2 h": 47,
@@ -1737,6 +1741,9 @@
 				"hdr-limit-nan-bloom: a NaN draws black and does not spread through bloom": 10,
 				"hdr-limit-nan: a NaN draws black and does not spread through bloom": 10,
 				"hdr-limit: light past the largest 16-bit float draws white on every tier": 9
+			},
+			"heat-frame-alloc.spec.ts": {
+				"the heat shimmer’s frame path allocates nothing": 4
 			},
 			"hero-cost.spec.ts": {
 				"the hero shadow on compat at medium, 2048 texels, moving, timed off and on": 0,
@@ -2705,6 +2712,12 @@
 				"hdr-limit-nan-bloom on compat": 3,
 				"hdr-limit-nan-bloom on webgl2": 3,
 				"hdr-limit-nan-bloom on webgpu": 4,
+				"heat-shimmer on compat": 3,
+				"heat-shimmer on webgl2": 3,
+				"heat-shimmer on webgpu": 6,
+				"heat-shimmer-taa on compat": 4,
+				"heat-shimmer-taa on webgl2": 2,
+				"heat-shimmer-taa on webgpu": 4,
 				"held on compat": 3,
 				"held on webgl2": 8,
 				"held on webgpu": 17,
@@ -3704,6 +3717,9 @@
 				"water-ball on compat": 14,
 				"water-ball on webgl2": 14,
 				"water-ball on webgpu": 16,
+				"water-boat-line on compat": 12,
+				"water-boat-line on webgl2": 14,
+				"water-boat-line on webgpu": 21,
 				"water-bounds on compat": 16,
 				"water-bounds on webgl2": 43,
 				"water-bounds on webgpu": 30,
@@ -4270,7 +4286,7 @@
 				"a light map draws the live light on webgpu-compat": 16,
 				"a rough surface is brighter from the lamp's side than its light map on webgl2": 24,
 				"a rough surface is brighter from the lamp's side than its light map on webgpu": 39,
-				"a rough surface is brighter from the lamp's side than its light map on webgpu-compat": 21
+				"a rough surface is brighter from the lamp's side than its light map on webgpu-compat": 57
 			},
 			"lightmap-cost.spec.ts": {
 				"plain and directional light maps on compat, timed in turns": 0,
@@ -4280,7 +4296,7 @@
 			"lightmap-debug.spec.ts": {
 				"the debug start option draws from the first frame under the address's switch on webgl2 with the sketch on the main thread": 14,
 				"the debug start option draws from the first frame under the address's switch on webgpu with the sketch on the worker thread": 28,
-				"the light-map switches move the lit frame and giving them back restores it on webgl2": 39,
+				"the light-map switches move the lit frame and giving them back restores it on webgl2": 84,
 				"the light-map switches move the lit frame and giving them back restores it on webgpu": 192,
 				"the light-map switches move the lit frame and giving them back restores it on webgpu-compat": 0,
 				"the light-map views mark the zero texels on webgl2": 48,
@@ -4290,7 +4306,7 @@
 			"lightmap-direction.spec.ts": {
 				"a light map's second level weights its light on webgl2": 18,
 				"a light map's second level weights its light on webgpu": 84,
-				"a light map's second level weights its light on webgpu-compat": 23
+				"a light map's second level weights its light on webgpu-compat": 66
 			},
 			"lightmap-inspector.spec.ts": {
 				"the inspector counts the near-black texels after the file's scale": 0,
@@ -4707,7 +4723,7 @@
 				"a moving caster's shadow follows it at low with its own setting on webgl2": 36,
 				"a moving caster's shadow follows it in a far cascade on webgl2": 32,
 				"a moving caster's shadow follows it in a far cascade on webgpu": 90,
-				"a swaying caster's shadow trails it by a texel at most in a far cascade on compat": 102,
+				"a swaying caster's shadow trails it by a texel at most in a far cascade on compat": 239,
 				"a swaying caster's shadow trails it by a texel at most in a far cascade on webgl2": 90,
 				"a swaying caster's shadow trails it by a texel at most in a far cascade on webgpu": 264
 			},
@@ -6512,7 +6528,7 @@
 				"a visit draws the sun's edges that it asks for, whatever the last one stored, on webgpu": 78,
 				"a visit draws the sun's edges that it asks for, whatever the last one stored, on webgpu-compat": 84,
 				"soft edges turn on and off during play on webgl2": 60,
-				"soft edges turn on and off during play on webgpu": 55,
+				"soft edges turn on and off during play on webgpu": 132,
 				"soft edges turn on and off during play on webgpu-compat": 132
 			},
 			"splats-stream.spec.ts": {
@@ -7110,6 +7126,14 @@
 			},
 			"wind-field.spec.ts": {
 				"wind-field: a gust moves the cards, and a frozen field does not": 378
+			},
+			"wind-preset.spec.ts": {
+				"the plants keep the wind over high, medium on webgpu": 34,
+				"the plants keep the wind over high, medium, low, high on webgl2": 30,
+				"the plants keep the wind over medium, low, medium on compat": 21,
+				"the water keep the wind over high, medium on webgpu": 23,
+				"the water keep the wind over high, medium, low, high on webgl2": 26,
+				"the water keep the wind over medium, low, medium on compat": 39
 			},
 			"wind-stress.spec.ts": {
 				"the wind governor under load on webgpu at high": 0,

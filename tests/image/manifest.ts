@@ -1375,6 +1375,9 @@ const ORTHO = {
 	hold: 0,
 };
 
+/** The tolerance of the heat shimmer's pictures: 5 of their 57,600 pixels may change. */
+const HEAT_SHIMMER_TOLERANCE = { maxDiffRatio: 0.0001 };
+
 /** The page of the depth precision tests, and its image's size. */
 const DEPTH_PAGE = { page: 'tests/pages/depth-precision.html', size: PRECISION.size, hold: 0 };
 
@@ -2108,6 +2111,15 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		name: 'water-mirror-line',
 		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=waterline',
 		hold: 1,
+	},
+	// The same view from a camera on a turned boat that rises at 0.5 m/s, which must draw the same
+	// picture. An effect that takes the boat's place of the frame before draws the waterline 32 rows
+	// away, and one that takes the camera's place on the boat draws no water over the lens.
+	{
+		name: 'water-boat-line',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=waterline&boat',
+		hold: 1,
+		reference: 'water-mirror-line',
 	},
 	{
 		name: 'water-mirror-crest',
@@ -3821,6 +3833,29 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		name: 'particles-wind',
 		sketch: 'tests/pages/sketches/particles-sketch.ts?wind=on',
 		hold: 2,
+	},
+	// Hot air over a far road from the particles add-on: the road and the wall bend, while the near
+	// road, the posts before the air, the mirror and the picture's edge keep their pixels. The second
+	// picture looks down on three boxes of hot air from a camera under a turned parent, with a shifted
+	// lens and temporal anti-aliasing, at a time when the ripples have moved on. A lost
+	// fade at the picture's edge moves 30 pixels or more, and a lost check beside the posts 19 or
+	// more, which the default limit of 57 would let pass. One machine draws each picture alike twice.
+	//
+	// In compatibility mode the scene's reflection pass moves the page from MSAA to HDR color with
+	// FXAA. FXAA blends along an edge, and where a square's border meets a post it blends some of the
+	// post's red into the squares. So short pale red lines stand beside the posts there, without hot
+	// air too, and WebGPU draws the same ones with `?aa=fxaa`.
+	{
+		name: 'heat-shimmer',
+		sketch: 'tests/pages/sketches/heat-shimmer-sketch.ts?heat=3',
+		hold: 1,
+		tolerance: HEAT_SHIMMER_TOLERANCE,
+	},
+	{
+		name: 'heat-shimmer-taa',
+		sketch: 'tests/pages/sketches/heat-shimmer-sketch.ts?heat=8&taa=on&view=down',
+		hold: 1.5,
+		tolerance: HEAT_SHIMMER_TOLERANCE,
 	},
 	// Leaves of the particles add-on that settle on a bank, drift down a stream and go over a fall.
 	// The held frame runs every step up to its time, so it shows the leaves where the live scene has

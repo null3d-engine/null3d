@@ -4,6 +4,7 @@ import { describe, expect, it } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SketchContext } from '@null3d/engine';
+import { cameraOnBoat } from '../../../tests/pages/lib/camera-on-boat';
 import { type LeafOutline, leafArch, leafMesh, leafRibs } from './leaf-mesh';
 import {
 	createLeaves,
@@ -157,11 +158,18 @@ function spread(count: number, wide: number): LaidLeaf[] {
 	return Array.from({ length: count }, (_, k) => ({ at: [at(k, 0.7548777), 0, at(k, 0.5698403)] }));
 }
 
-/** A camera at a place that a test moves. */
+/**
+ * A camera with no parent, at a place that a test moves. No frame runs here, so its world getter
+ * gives the origin, as the engine's does until the first frame has run.
+ */
 const camera = (eye: readonly number[]) =>
 	({
-		getWorldPosition(out: { [index: number]: number }) {
+		getParent: () => null,
+		getPosition(out: { [index: number]: number }) {
 			for (const [k, at] of eye.entries()) out[k] = at;
+		},
+		getWorldPosition(out: { [index: number]: number }) {
+			for (let k = 0; k < 3; k++) out[k] = 0;
 		},
 	}) as unknown as NonNullable<LeavesOptions['camera']>;
 
@@ -585,6 +593,37 @@ describe.skipIf(!existsSync(file))('the leaves’ module', () => {
 			leaves.update();
 		}
 		expect(shown()).toEqual(here);
+		leaves.destroy();
+	});
+
+	it('fills the ground maps about the camera in the setup, before any frame has run', () => {
+		const { ctx } = sketch();
+		const eye = [400, 2, 400];
+		let asked = 0;
+		let far = 0;
+		const height = (x: number, z: number) => {
+			asked++;
+			if (Math.hypot(x - 400, z - 400) > 60) far++;
+			return 0;
+		};
+		const laid = spread(16_384, 1_000);
+		const leaves = show(ctx, [], { ground: { height }, laid, camera: camera(eye), wind });
+		expect([asked > 20_000, far]).toEqual([true, 0]);
+		// So no frame has a map left to fill.
+		asked = 0;
+		leaves.update();
+		expect(asked).toBe(0);
+		leaves.destroy();
+	});
+
+	it('shows the leaves about a camera on a boat, from the late update of the same frame', () => {
+		const { ctx, batches } = sketch();
+		const { camera: carried, sail, frame } = cameraOnBoat();
+		const laid = [300, 301].map((x): LaidLeaf => ({ at: [x, 0, 0] }));
+		const leaves = show(ctx, [], { ground: { height: () => 0 }, laid, camera: carried });
+		expect(batches[0]?.active).toBe(0);
+		frame({ onUpdate: () => sail(300, 0, 0), onLateUpdate: () => leaves.update() });
+		expect(batches[0]?.active).toBeGreaterThan(0);
 		leaves.destroy();
 	});
 

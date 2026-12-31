@@ -32,6 +32,7 @@ export default defineSketch((ctx) => {
       swirl: wind.field.air.swirl,
     },
   });
+  let windTexture = wind.field.texture;
 
   let nextGust = 0;
   return {
@@ -42,6 +43,14 @@ export default defineSketch((ctx) => {
         nextGust = ctx.time.now + 4;
       }
       wind.update();
+      // A preset change can make the grid again, with a new texture, or keep no grid.
+      if (wind.field.texture !== windTexture) {
+        windTexture = wind.field.texture;
+        leaf.setMaps({ wind: windTexture });
+        leaf.setUniform('size', wind.field.size);
+      }
+      leaf.setUniform('layer', windTexture.layer);
+      leaf.setUniform('origin', wind.field.origin);
     },
   };
 });

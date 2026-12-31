@@ -16,6 +16,7 @@ import type { FeatureDescription } from './features';
 import type { CoreMemory } from './memory';
 import type {
 	CompiledWgsl,
+	CustomMaterial,
 	Geometry,
 	Material,
 	Materials,
@@ -113,7 +114,7 @@ export class ComputeInstances<Wgsl extends string | CompiledWgsl = string | Comp
 		/** The scene object that places the draw, or the instance batch on the CPU path. */
 		readonly object: Mesh | InstanceBatch,
 		/** The draw's custom material, whose WGSL reads its instances. */
-		readonly material: Material<ShaderValues<Wgsl>>,
+		readonly material: CustomMaterial<Wgsl>,
 		/** The engine's id for the draw's material, which a compute pass writes in each row's ids. */
 		private readonly materialIdValue: number,
 		/** @internal The mesh that holds the draw's one shape. */

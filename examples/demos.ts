@@ -802,6 +802,19 @@ export const DEMOS: readonly Demo[] = [
 		timeoutSeconds: 300,
 	},
 	{
+		name: 'heat-shimmer',
+		group: 'Light, materials and effects',
+		sketch: new URL('./heat-shimmer/sketch.ts', import.meta.url),
+		title: 'Heat shimmer',
+		scene: 'Sunlit square in hot air',
+		summary:
+			'Hot air bends the view over a sunlit square: checker paving, a tiled wall and warm roofs wobble behind two boxes of heat, while red posts before the air keep their straight edges. S turns the shimmer off and on, and the strength choice makes the air gentle or hot.',
+		controls: [{ keys: ['S'], does: 'Heat shimmer on or off' }],
+		choices: [{ name: 'heat', label: 'Strength', options: ['Hot', 'Gentle'] }],
+		hold: 1.5,
+		timeoutSeconds: 60,
+	},
+	{
 		name: 'security-camera',
 		group: 'Light, materials and effects',
 		sketch: new URL('./security-camera/sketch.ts', import.meta.url),

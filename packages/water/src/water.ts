@@ -66,8 +66,14 @@ export const LONG_WAVES = [
  * @category api/water
  */
 export interface WaterWind {
-	/** The field's texture, whose newest state its layer names. */
+	/**
+	 * The field's texture, whose newest state its layer names. The water reads it again in every
+	 * `update`, so a field may give a new texture, with another `size`, after a preset change. The
+	 * field must keep the old texture until the water has had an `update`.
+	 */
 	readonly texture: Texture;
+	/** The world point of the box's near corner, x and z, which moves with the field's camera. */
+	readonly origin: readonly [number, number];
 	/** The field's box across the ground, in meters, or 0 for the steady field everywhere. */
 	readonly size: number;
 	/**
@@ -654,7 +660,8 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			"@null3d/water: the wind field needs a steadyAt function, as the field of the wind add-on's createWind has",
 		);
 	const calm = stillWind(ctx.textures);
-	const windTexture = wind?.texture ?? calm.wind;
+	/** The texture of the air that the surface reads. */
+	let windTexture = wind?.texture ?? calm.wind;
 	/** The field's settings as the texture holds them, so a change costs one upload. */
 	const held = new Float32Array(READING_TEXELS * 4);
 	if (wind) writeReading(wind.air, held);
@@ -692,9 +699,9 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			junctionOrigin: junction ? [junction.origin[0], junction.origin[1]] : [0, 0],
 			junctionSize: junction ? [junction.size[0], junction.size[1]] : [0, 0],
 			bedFromShape: bedFromShape ? 1 : 0,
+			windOrigin: wind?.origin ?? [0, 0],
 			windBox: wind?.size ?? 0,
-			windStrength: wind ? 1 : 0,
-			windLayer: 0,
+			windLayer: wind ? 0 : -1,
 			windRipple: options.windRipple ?? 0,
 			rain,
 			absorption: absorption(attenuationColor, attenuationDistance),
@@ -858,7 +865,15 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		update() {
 			// The field keeps two states, so the surface reads the one that this frame's run wrote.
 			if (wind) {
-				material.setUniform('windLayer', wind.texture.layer);
+				// A preset change may make the field's grid again, with a new texture, or keep no grid.
+				if (wind.texture !== windTexture) {
+					windTexture = wind.texture;
+					material.setMaps({ wind: windTexture });
+					material.setUniform('windBox', wind.size);
+				}
+				material.setUniform('windLayer', windTexture.layer);
+				// The box stands about the field's camera, which need not be the one that draws.
+				material.setUniform('windOrigin', wind.origin);
 				// The base wind, the long gusts and a sent gust reach the surface through the settings.
 				// The texels go up when any of them changes, not once a frame.
 				if (writeReading(wind.air, held)) airSettings.update(held);
