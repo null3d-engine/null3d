@@ -34,7 +34,7 @@ Sample the first-use builds on Safari, as D-147 samples the coat builds. The sha
 
 The first-use set holds the builds of the features that load in a file of their own: the translucency bit on the lit and standard-material templates and the skin blur's four shaders. A build belongs to it by its shader's name or by a bit in its variant. The list is data beside the sets, so a new first-use feature extends the sample with a word.
 
-The sample allows the device's bits with shadows, row values, tone mapping, the draw index and half precision, alone and together. That fits one part of 168 programs. A wider list gave 488 programs, two parts, and the sample is meant to cost one part.
+The sample allows the device's bits with shadows, row values, tone mapping and the draw index, alone and together. That fits one part of 168 programs. A wider list gave 488 programs, two parts, and the sample is meant to cost one part.
 
 ## Consequences
 

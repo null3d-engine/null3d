@@ -142,11 +142,7 @@ enable draw_index;
 // build without maps.
 #import null3d::lighting::{PbrMaterial, dfg_lut, multiscatter_compensation, pbr_material}
 #import null3d::lighting::{crack_light, rough_diffuse, specular_aa_kernel, with_specular}
-#ifdef HALF
-#import null3d::half::{direct_light, indirect_diffuse}
-#else
 #import null3d::lighting::{direct_light, indirect_diffuse}
-#endif
 #import null3d::builtins::{camera, fill_builtins, frame, object}
 #import null3d::color::srgb_to_linear
 #import null3d::globals::{FILL_LIGHT_SLOTS, Material}

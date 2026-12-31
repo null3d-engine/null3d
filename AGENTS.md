@@ -122,7 +122,7 @@ Each piece of work lands through a pull request of its own, and CI's run of that
 8. Indirect draws keep first-instance at 0. Buckets select their data with vertex-buffer offsets.
 9. Dynamic buffer offsets align to 256 bytes.
 10. WGSL uses only the three language features that Chrome, Safari and Firefox all report: `packed_4x8_integer_dot_product`, `pointer_composite_access` and `readonly_and_readwrite_storage_textures`. Any other language feature needs a capability flag and a fallback. Flat interpolation uses `@interpolate(flat, either)`.
-11. Optional WebGPU features are used only after a capability check. They are transient attachments, immediates, subgroups, timestamp queries, `shader-f16`, `rg11b10ufloat-renderable`, `float32-filterable`, `float32-blendable`, and each texture-compression family. A missing limit counts as absent, not as zero.
+11. Optional WebGPU features are used only after a capability check. They are transient attachments, immediates, subgroups, timestamp queries, `rg11b10ufloat-renderable`, `float32-filterable`, `float32-blendable`, and each texture-compression family. A missing limit counts as absent, not as zero.
 12. Float textures that need filtering use 16-bit floats. 32-bit float data textures are read without filtering (`textureLoad`, `texelFetch`).
 13. On WebGL2, request each extension by name with `getExtension()`. Never trust `getSupportedExtensions()`, because Brave shuffles it.
 14. Never code to a GPU or a browser by its name. Firefox and Brave can hide GPU names, and a list of names goes out of date. Choose a path from a measurement of real work on the device. By the owner's ruling, one case adds a detection to that measurement ([Browser faults](.dev/implementation-notes.md#browser-faults)):

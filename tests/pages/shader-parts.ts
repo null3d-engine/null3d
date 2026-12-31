@@ -97,14 +97,10 @@ function picked(variants: Readonly<Record<string, ShaderVariant>>): [string, Sha
 run('shader-parts', async () => {
 	const adapter = await navigator.gpu?.requestAdapter();
 	if (!adapter) return { webgpu: false, programs: 0, modules: 0, whole: [], failures: [] };
-	const f16 = adapter.features.has('shader-f16');
 	const limits: Record<string, number> = {};
 	for (const limit of ['maxStorageBuffersPerShaderStage', 'maxInterStageShaderVariables'] as const)
 		limits[limit] = adapter.limits[limit];
-	const device = await adapter.requestDevice({
-		requiredFeatures: f16 ? ['shader-f16'] : [],
-		requiredLimits: limits,
-	});
+	const device = await adapter.requestDevice({ requiredLimits: limits });
 	let lost: string | undefined;
 	void device.lost.then(({ message }) => {
 		lost = message;
@@ -116,7 +112,7 @@ run('shader-parts', async () => {
 	const programs = new Map<string, () => Promise<void>>();
 	for (const [shader, variants] of Object.entries(shaders))
 		for (const [variant, { wgsl }] of picked(variants)) {
-			if (!wgsl || (!f16 && /^enable f16;/m.test(wgsl.source))) continue;
+			if (!wgsl) continue;
 			for (const [pipeline, entries] of Object.entries(wgsl.pipelines)) {
 				const name = `${shader}.${variant}.${pipeline}`;
 				const [vertex, fragment] = [entries.vertex, entries.fragment].map((entry) => {

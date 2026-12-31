@@ -164,7 +164,7 @@ fn shading_words() -> Vec<u32> {
         .expect("the template that custom materials build with");
     // The compiler drops these bits from every custom material's builds before it expands the
     // rest, so the free bits are the variant's list without them.
-    let left_out = ["HALF", "MORPH", "INSTANCE_INDEX", "WEIGHTED", "AREA_LIGHTS"]
+    let left_out = ["MORPH", "INSTANCE_INDEX", "WEIGHTED", "AREA_LIGHTS"]
         .iter()
         .fold(0, |word, name| {
             word | permutation::bit(name).unwrap_or_else(|| panic!("{name} is a permutation bit"))
@@ -1620,7 +1620,7 @@ fn a_request_for_the_plain_word_makes_it_for_both_targets_with_the_vertex_inputs
 
 #[test]
 fn a_request_for_a_build_that_the_material_lacks_makes_none() {
-    let lacking = compile_one(permutation::HALF, None);
+    let lacking = compile_one(permutation::MORPH, None);
     assert!(lacking.variants.is_empty());
 }
 
@@ -2199,7 +2199,7 @@ fn every_buildable_permutation_of(variant_name: &str) {
         "{variant_name} is the engine's own variant, which no custom material builds"
     );
     // The bits the compiler leaves out of every custom material's builds.
-    let left_out: u32 = ["HALF", "MORPH", "INSTANCE_INDEX", "WEIGHTED", "AREA_LIGHTS"]
+    let left_out: u32 = ["MORPH", "INSTANCE_INDEX", "WEIGHTED", "AREA_LIGHTS"]
         .iter()
         .fold(0, |word, name| word | bit(name));
     // The compiler drops the left-out bits from the variant's list before it expands the rest, so
@@ -2253,7 +2253,7 @@ fn every_buildable_permutation_of(variant_name: &str) {
     // the template offered it: an offered bit tests the compiler's filter, and one the template does
     // not offer tests the template's own exclusion. A bit the compiler starts to keep would appear
     // in a build and fail here.
-    for name in ["HALF", "MORPH", "INSTANCE_INDEX", "WEIGHTED", "AREA_LIGHTS"] {
+    for name in ["MORPH", "INSTANCE_INDEX", "WEIGHTED", "AREA_LIGHTS"] {
         let value = bit(name);
         let offered = template
             .variants

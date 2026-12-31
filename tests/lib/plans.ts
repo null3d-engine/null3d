@@ -630,15 +630,14 @@ const SHADERS_SECONDS_PER_PROGRAM = 1.8;
  * own, with a WebGL2 context of its own that it gives up at its end. Safari on CI's Mac lost the
  * context of a page that compiled every program in one context, after 2,240 programs and 266 s.
  *
- * The relief materials add many builds of the standard material, and the modules that hold them
- * are uneven in size: a part loads every `parts`-th module, and a few large modules can meet in
- * one. At 350 the sampled set's largest part held 629 programs. At 340 the largest part held 557 on
- * the main build's full shader list, but the branch's new shader modules shifted the shares and put
- * two large modules together: 636 programs in the base set and 682 in the sampled set. At 240 the
- * largest part of any set holds 548 programs on that full list (and 492 on the recorded 442-word
- * list), so each page stays near its share ([Test memory](tests.md)).
+ * The modules are uneven in size: a part loads every `parts`-th module, and a few large modules can
+ * meet in one. So a part can hold far more than its share, and new modules move the large ones to
+ * other parts. On the full shader list, the largest part of any set holds 632 programs at 240, 566
+ * at 200 and 537 at 180; with the joined branch's modules the base set holds 652 at 200 and 578 at
+ * 190, so a part takes 190 programs. The limit of `shader-set.test.ts` is 600 ([Test
+ * memory](tests.md)).
  */
-export const SHADER_PROGRAMS_PER_PART = 240;
+export const SHADER_PROGRAMS_PER_PART = 190;
 
 /** The parts of a set of programs: enough that none holds more than that many programs. */
 const partsOf = (set: ShaderSet) => Math.ceil(glslProgramCountOf(set) / SHADER_PROGRAMS_PER_PART);
@@ -2571,7 +2570,6 @@ export function creekCostPlan(): PlanItem<Check>[] {
 		['aa-none', ['antialias=none']],
 		['prepass', ['prepass=on']],
 		['hdr-off', ['hdr=off']],
-		['half-float', ['half=on']],
 		['live', []],
 		['live-settled', ['settle=150', 'windows=2']],
 		['live-prod', ['settle=150', 'windows=2']],

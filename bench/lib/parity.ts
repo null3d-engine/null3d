@@ -255,7 +255,7 @@ export function gpuApiOf(tier: Tier): 'webgpu' | 'webgl2' {
 /**
  * Each kind of benchmark page: its folder, the switches that pick its GPU path and, for the null3D
  * pages that end in -low, the low-latency mode, for those that end in -cells-off, culling with no
- * grid cells skipped, for those that end in -half, color math at half precision, for those that
+ * grid cells skipped, for those that
  * end in -prepass, the depth prepass, for the one that ends in -index, vertex shaders that read
  * instance data by index, for those that end in -one-pass and -two-pass, S2's boxes see-through
  * and double-sided in one draw or in two, for those that end in -hash, S2's boxes with the alpha
@@ -278,8 +278,6 @@ const PAGES = {
 	'null3d-webgl2-low': { folder: 'null3d', switches: 'gpu=webgl2&latency=low', api: 'webgl2' },
 	'null3d-webgpu-cells-off': { folder: 'null3d', switches: 'gpu=webgpu&cells=off', api: 'webgpu' },
 	'null3d-webgl2-cells-off': { folder: 'null3d', switches: 'gpu=webgl2&cells=off', api: 'webgl2' },
-	'null3d-webgpu-half': { folder: 'null3d', switches: 'gpu=webgpu&half=on', api: 'webgpu' },
-	'null3d-webgl2-half': { folder: 'null3d', switches: 'gpu=webgl2&half=on', api: 'webgl2' },
 	'null3d-webgpu-prepass': { folder: 'null3d', switches: 'gpu=webgpu&prepass=on', api: 'webgpu' },
 	'null3d-webgl2-prepass': { folder: 'null3d', switches: 'gpu=webgl2&prepass=on', api: 'webgl2' },
 	'null3d-webgpu-index': {

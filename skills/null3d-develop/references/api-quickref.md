@@ -93,7 +93,7 @@ engine.attach(container);                // canvas back on the page; the engine 
 engine.raiseLimits({ maxPixels: 30_000_000 }); // replaces the page's raiseLimits; without an argument, each limit is the preset's own again; no ctx.quality call raises one
 engine.setPaused(true);                  // the first step after resuming counts no time
 await engine.swapScene({ sketch, sketchData, onProgress, signal }); // replace the scene in place: workers, core, GPU device and canvas stay; resolves at the new scene's first frame. Stages: prepare, dispose, setup, texture-decode/upload, first-frame. A module that fails or an abort before dispose keeps the old scene; a setup that throws leaves an empty scene (E1427 while paused, checking the preset, in hold/replay/record, or during another swap)
-engine.capabilities;  // { tier: 'webgpu' | 'webgpu-compat' | 'webgl2', threaded, features, limits, hdr, halfPrecision, maxInstances, maxMaterials, maxCanvasSize, depth, directDraws, drawPath }
+engine.capabilities;  // { tier: 'webgpu' | 'webgpu-compat' | 'webgl2', threaded, features, limits, hdr, maxInstances, maxMaterials, maxCanvasSize, depth, directDraws, drawPath }
 engine.mode;          // { build, latency, sketchThread, renderThread, jobWorkers, hold, preset, presetCheck, crashedStarts, memoryMaximumMiB, renderFallback, keepTextureCopies }
 engine.quality;       // how the newest frame drew: { preset, antialias, antialiasSettled, pixelRatio, renderScale, lowestTier }; a new snapshot at each read
 const metrics = await engine.measure(5);          // CPU time per thread and phase, GPU time, frame rates, memory, materials.used of materials.capacity, textures.residentBytes of textures.budgetBytes
