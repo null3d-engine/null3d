@@ -9,6 +9,7 @@
 #import null3d::cubemap::{face_direction, pack}
 #import null3d::atmosphere::{PI, SkySettings, SkyWhole, second_sun, sky_light, sky_whole}
 #import null3d::cloud_volume::{CLOUD_OPAQUE, CloudField, CloudLight, cloud_march, cloud_start}
+#import null3d::cloud_volume::{cloud_gathered, ANALYTIC_SKY, ANALYTIC_SUN}
 
 struct Step {
     /// The texels across a side of each face at the level that the draw fills.
@@ -91,10 +92,10 @@ fn fs_sky(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let direction = normalize(face_direction(at.face, center.x, center.y));
     let light = CloudLight(
         whole.sun_direction,
-        sky_light(whole.sun_direction, whole, clear, 0.0, 0.0) * 2.0,
+        sky_light(whole.sun_direction, whole, clear, 0.0, 0.0) * (2.0 * ANALYTIC_SUN),
         -whole.sun_direction,
         vec3f(0.0),
-        base,
+        cloud_gathered(base) * ANALYTIC_SKY,
         CLOUD_OPAQUE,
     );
     let field =

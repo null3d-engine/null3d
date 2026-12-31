@@ -1,7 +1,7 @@
 // Runs functions of a WGSL text on the CPU, so a unit test can check what a shader works out without
 // a GPU. It reads the part of WGSL that the examples' small functions use: numbers, booleans, vectors
-// with their swizzles, a matrix times a vector, `let`, `var`, assignments, `if`, `for`, `break` and
-// `return`. An assignment to a name that the function does not hold writes the global of that name. A
+// with their swizzles, a matrix times a vector, `let`, `var`, assignments, `if`, `for`, `break`,
+// `continue` and `return`. An assignment to a name that the function does not hold writes the global of that name. A
 // division of whole numbers drops its remainder: the runner knows them by the types that the text
 // writes, its structs' fields among them. A test gives the globals, the textures' reads and any
 // function that it stands in for. For tests alone: no example loads it.
@@ -17,6 +17,8 @@ type Read = ((scope: Scope) => Value) & { whole?: boolean };
 type Run = (scope: Scope) => [Value] | undefined;
 /** What a `break` returns: the loop round it ends there. */
 const BREAK: [Value] = [undefined];
+/** What a `continue` returns: the loop goes on with its next round. */
+const CONTINUE: [Value] = [undefined];
 
 const AXES: Record<string, number> = { x: 0, y: 1, z: 2, w: 3, r: 0, g: 1, b: 2, a: 3 };
 const each = (a: Value, b: Value, make: (a: number, b: number) => number | boolean): Value => {
@@ -218,7 +220,7 @@ class Parser {
 				for (first(scope); test(scope); step(scope)) {
 					const done = body(scope);
 					if (done === BREAK) break;
-					if (done) return done;
+					if (done && done !== CONTINUE) return done;
 				}
 				return undefined;
 			};
@@ -226,6 +228,10 @@ class Parser {
 		if (this.had('break')) {
 			this.take(';');
 			return () => BREAK;
+		}
+		if (this.had('continue')) {
+			this.take(';');
+			return () => CONTINUE;
 		}
 		if (this.had('return')) {
 			const value = this.next === ';' ? () => undefined : this.value();
@@ -237,7 +243,7 @@ class Parser {
 		return line;
 	}
 
-	/** A declaration, an assignment to a whole name, or a call. */
+	/** A declaration, an assignment to a name or to one part of it, or a call. */
 	private simple(): Run {
 		const start = this.at;
 		const word = this.take();
@@ -250,6 +256,8 @@ class Parser {
 			this.own.set(name, typed ? whole : value.whole === true);
 			return (scope) => void scope.set(name, value(scope));
 		}
+		const part = this.next === '.' ? this.part() : undefined;
+		if (part !== undefined) return this.writePart(word, part);
 		const then = this.take();
 		/** Writes a value where the name lives: in the function, or in the globals. */
 		const set = (scope: Scope, value: Value): undefined => {
@@ -269,6 +277,40 @@ class Parser {
 		this.at = start;
 		const call = this.value();
 		return (scope) => void call(scope);
+	}
+
+	/** The part that a statement writes, such as the `x` of `shade.x = 1.0`; undefined for any other. */
+	private part(): string | undefined {
+		const start = this.at;
+		this.take('.');
+		const name = this.take();
+		if (/^[-+*/]?=$/.test(this.next)) return name;
+		this.at = start;
+		return undefined;
+	}
+
+	/**
+	 * Writes the part `name` of the value `word`. The value is copied first, because a `var` that
+	 * took its value from another name must not change that one.
+	 */
+	private writePart(word: string, name: string): Run {
+		const then = this.take();
+		const given = this.value();
+		const at = (of: Value) => (Array.isArray(of) ? (AXES[name] as number) : name);
+		const whole: Read = (scope) => (scope.has(word) ? scope.get(word) : this.globals[word]);
+		const old: Read = (scope) => {
+			const of = whole(scope);
+			return (of as Record<string | number, Value>)[at(of)];
+		};
+		const made = then === '=' ? given : this.binary(then[0] as string, old, given);
+		return (scope) => {
+			const of = whole(scope);
+			const copy = (Array.isArray(of) ? [...of] : { ...(of as object) }) as Value;
+			(copy as Record<string | number, Value>)[at(of)] = made(scope);
+			if (!scope.has(word) && word in this.globals) this.globals[word] = copy;
+			else scope.set(word, copy);
+			return undefined;
+		};
 	}
 
 	/** The value that the operator `word` makes of two. */
