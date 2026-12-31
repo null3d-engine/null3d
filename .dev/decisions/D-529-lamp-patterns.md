@@ -15,7 +15,7 @@ Lamp makers publish how strongly a real lamp shines in each direction as an IES 
 - One pattern takes one of the 32 places for light pictures, however many lights show it and however many copies exist.
 - The light summed over the sphere agrees with the file's lumens within 2 percent.
 - The code fits the size budgets of [D-510](D-510-core-budget-503-kb.md) and [D-14](D-14-js-budget.md) as they are.
-- Code that works out a lamp's light on the CPU, as a bake does, reads the same value in every direction as the shaders do.
+- Code that works out a lamp's light on the CPU multiplies it by the share that `patternToward` gives along each direction. That share is the value the shaders read in the same direction, for the same map, axes and filter.
 
 ## Data
 
@@ -58,7 +58,7 @@ The lanterns of Creek and Island show a pattern too (`examples/lib/lantern-light
 - **Copies.** `scene.clone` hands the key on, so a copy shares its source's place, for lamp patterns, spot maps and rectangle pictures alike. A picture is written after its module loads, so a sketch often copies a light before that. Whichever of these lights comes first then writes the picture, and the others share its place. A copy of a light that waits for a new picture waits for it too, and does not hold the old one's place. A texture that is destroyed before that reports E1112.
 - **Shadows.** The shadow tiles of a point light take no direction from its pattern, so a lamp that swings does not draw its six tiles again.
 - **Spot lights.** `lamp.cone(angle)` resamples the same file as a flat picture over the cone, up to 1.4 radians, and takes the existing spot map path.
-- **On the CPU.** `patternToward` in `scene/light-pattern.ts` gives the color share that a pattern throws along any direction, with the shader's map, axes and filter, and `patternOf` gives the pattern that a light shows. The shader's side is `lamp_pattern` in `lib/lights.wgsl`. Light that is worked out on the CPU multiplies the light's color by this share. Without it, `intensity: lamp.peak` reads as that strength in every direction, and a narrow lamp gives far too much light.
+- **On the CPU.** `patternOf` in `scene/light-pattern.ts` gives the pattern that a light shows, or null for one that shines evenly, and `patternToward` gives the color share that the pattern throws along any direction, with the shader's map, axes and filter. The shader's side is `lamp_pattern` in `lib/lights.wgsl`. Both helpers are internal to the engine and are not exported from `@null3d/engine`. Light that is worked out on the CPU multiplies the light's color by this share. Without it, `intensity: lamp.peak` reads as that strength in every direction, and a narrow lamp gives far too much light.
 - **Reader.** `readLampFile` sits in its own entry, `@null3d/engine/lamps`, so only a sketch that imports it downloads it. It accepts every LM-63 edition with photometric type C, and the mirrored angle sets from 0 to 90, 0 to 180 and 90 to 270 degrees. Type A, type B and broken files throw E1452 with the reason.
 
 ## Options ruled out
