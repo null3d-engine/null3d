@@ -133,7 +133,7 @@ On this computer, at a load average of 5, the bounded pass took 2.3 s for the Ty
 ### A new target
 
 - A TypeScript reader gets an entry in `tests/lib/fuzz/targets.ts`: its name, the call, the test of its own refusal, and its changes. A Rust reader gets a test in `crates/null3d-fuzz/tests/targets.rs`.
-- Its seeds go in `tests/fixtures/fuzz/<name>/`: small files that read, a few kilobytes each. A writer of the engine or the tools makes some of them, through `tests/lib/fuzz/seeds.ts` or the Rust target's own list. After a format changes, `bun run fuzz --write-seeds` writes those again, and the seed check says when one no longer reads.
+- Its seeds go in `tests/fixtures/fuzz/<name>/`: small files that read, a few kilobytes each. `lamp/refused-tilts.ies` is the exception, at 360 KB: a reader that reads the rest of the file again for each line passes the hang limit only at that size. A writer of the engine or the tools makes some of them, through `tests/lib/fuzz/seeds.ts` or the Rust target's own list. After a format changes, `bun run fuzz --write-seeds` writes those again, and the seed check says when one no longer reads.
 - The Rust tests read the seed folder, so CI's key of the Rust tests names it.
 
 ### The readers it covers
@@ -147,6 +147,7 @@ On this computer, at a load average of 5, the bounded pass took 2.3 s for the Ty
 | `panorama` | `readPanorama` | Radiance and OpenEXR panoramas, in every compression the engine reads |
 | `image-headers` | `imageSize` | The sizes in PNG, JPEG, WebP and AVIF headers, which the decoders read first |
 | `lut` | `parseLut` | Color grading tables, `.cube` and `.3dl` |
+| `lamp` | `readLampFile` | Lamp makers' photometric files, `.ies` |
 | `baked-light` | `readBakedLight`, `readLightMapPayloads`, `metadataWarnings`, `checkLightMapPayloads` | Probe grids and light maps, a light map's payloads at the sizes its metadata gives, and the load's warnings and report, from seeds with unknown and provenance members |
 | `cache-entries` | `readEntry` | Entries of the cache of derived data, which the browser's storage hands back |
 | `recordings` | `decodeRecording` | Recordings of a sketch's input |

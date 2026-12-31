@@ -849,6 +849,57 @@ fn a_spot_light_s_record_holds_its_map_s_layer_and_the_up_axis_it_reads_with() {
     assert_close(lit.up, [0.0, 1.0, 0.0]);
 }
 
+/// A point light with a pattern holds the pattern's layer and its own axes, whose turn the pattern
+/// follows. One without a pattern holds neither.
+#[test]
+fn a_point_light_s_record_holds_its_pattern_s_layer_and_the_light_s_own_axes() {
+    let mut world = World::new();
+    let (object, lamp) = world.light(kind::POINT, [0.0, 0.0, -5.0], NO_TURN);
+    world.lights.set_value(lamp, value::RANGE, 8.0).unwrap();
+    let turned = turn([0.0, 1.0, 0.0], -FRAC_PI_2);
+    let tipped = turn([1.0, 0.0, 0.0], FRAC_PI_2);
+    for (image, rotation, direction, up) in [
+        (0.0, turned, [0.0; 3], [0.0; 3]),
+        (6.0, NO_TURN, [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]),
+        (6.0, turned, [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]),
+        (6.0, tipped, [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]),
+    ] {
+        world.lights.set_value(lamp, value::IMAGE, image).unwrap();
+        world.scene.set_rotation(object, rotation).unwrap();
+        world.frame(Some(&origin_view()));
+        let [lit] = world.lights.visible() else {
+            panic!("one point light is visible")
+        };
+        assert_eq!(lit.image, image);
+        assert_eq!(lit.cone_cos, POINT_CONE[0]);
+        assert_close(lit.direction, direction);
+        assert_close(lit.up, up);
+    }
+}
+
+/// The shadow tiles draw again when a light's direction changes. A pattern turns with its light,
+/// and the light's cube of shadows does not, so the shadow list names no direction.
+#[test]
+fn a_point_light_s_shadows_name_no_direction_while_its_pattern_turns() {
+    let mut world = World::new();
+    let (object, lamp) = world.light(kind::POINT, [0.0, 0.0, -5.0], NO_TURN);
+    world.lights.set_value(lamp, value::RANGE, 8.0).unwrap();
+    world.lights.set_value(lamp, value::IMAGE, 6.0).unwrap();
+    world.commands.push(Command::set_flags(
+        object,
+        flags::CAST_SHADOWS,
+        flags::CAST_SHADOWS,
+    ));
+    for rotation in [NO_TURN, turn([1.0, 0.0, 0.0], FRAC_PI_2)] {
+        world.scene.set_rotation(object, rotation).unwrap();
+        world.frame(Some(&origin_view()));
+        let [shadow] = world.lights.shadows() else {
+            panic!("one point light casts shadows")
+        };
+        assert_eq!(shadow.direction, [0.0; 3]);
+    }
+}
+
 #[test]
 fn another_view_gathers_the_lights_it_sees_and_leaves_the_camera_s_lists_alone() {
     let mut world = World::new();
