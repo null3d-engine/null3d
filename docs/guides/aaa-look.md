@@ -100,7 +100,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Light from an HDRI | Products, rooms and scenes with a fixed hour | `assets.loadEnvironment` and `scene.setEnvironment` ([Environments](../api/assets.md#environments)) |
 | Bounce light that follows the sun | Every outdoor scene with shade | `liveBounce: true` in `bakeProbes` ([A bounce that follows the sun](../api/environment.md#a-bounce-that-follows-the-sun)) |
 | Reflections that dim in the shade | Wet stone, glass and metal in streets and under trees | It comes with `liveBounce` |
-| Bounce light in screen space | Colored surfaces close to each other | No call. The preset sets `bounceRays` ([Quality presets](../concepts/quality-presets.md#the-settings-of-each-preset)) |
+| Bounce light in screen space | Colored surfaces close to each other | No call. The preset sets `bounceRays` ([Quality presets](../concepts/quality-presets.md#the-settings-of-each-preset)). The engine rests the light while it shows nowhere |
 | Light maps | Fixed light on fixed walls, such as an interior | `assets.loadLightMap` ([Baked light](../api/assets.md#baked-light)) |
 | Reflection probes | Rooms, shaded streets and polished objects | `scene.createReflectionProbe` ([Reflection probes](../api/environment.md#reflection-probes)) |
 | Sun shadows | Every sunlit scene | `castShadows: true` on the directional light ([Shadows](../concepts/shadows.md)) |

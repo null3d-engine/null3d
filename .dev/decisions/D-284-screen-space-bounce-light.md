@@ -368,3 +368,36 @@ the reference, and its edge is uneven near the top of the right wall. The bound 
 texels find the bright wall and others find a dim one, the dim ones carry the mean. Each bound from
 1 to 4 shows it, so its strength is not the cure. A denoise that keeps a bright light which many
 texels share, and bounds only a lone one, may remove it. That form is not tried.
+
+## Addendum: the light rests where it shows nowhere
+
+The owner ruled that the engine turns the light off by itself where it adds nothing. The measured
+cost is the same whether the light shows or not, and D-499's table holds scenes where no pixel
+changes by it.
+
+1. **The measure is D-499's.** It counts the texels where the light can change the picture by 2 sRGB
+   levels or more ([D-499](D-499-every-preset-on-every-path.md#when-the-bounce-light-keeps-compatibility-mode-on-fxaa)).
+   Compatibility mode uses it to choose between MSAA and FXAA, and keeps that use. Live frames in HDR
+   color on the other devices use it to rest the light.
+2. **A look comes every 30 frames.** Four quiet looks in a row, in which fewer than one texel in a
+   thousand counts, start the rest. One look that is not quiet ends it.
+3. **The light fades over 24 frames each way,** so neither change shows as a jump. The trace of a
+   fading light runs whole, and only its strength in the opaque pass changes.
+4. **A rest changes no plan.** The passes stay declared and the textures stay allocated. A resting
+   frame leaves out the recording of the trace, the two denoises and the color copy, unless glass or
+   the reflections draw the copy. So a rest builds no pipeline and makes no GPU object, and the
+   light's return waits for nothing.
+5. **A look draws two frames.** The trace reads the color copy of the frame before, so the first
+   frame draws the copy and the second one counts.
+6. **Held frames and replays do not rest.** Their pictures must not depend on when a count lands.
+7. **A still view ends the rest.** Its frames accumulate, and a look in the middle would start the
+   accumulation again. Without a look, a rest would hide the light of a change made right before the
+   view stopped. The engine stops drawing a still view after 64 samples, so the light costs little.
+
+The rejected way was to have the plan leave the passes out, as `bounceRays: 0` does. It releases
+the textures and builds them again on each return, so a camera that turns from an open field to a
+wall and back would allocate during play.
+
+`bounce.rs` tests the rule's steps and `frame_graph.rs` the recorded passes.
+`tests/image/bounce-rest.spec.ts` plays a white floor on both paths: the rest leaves out four draws
+a frame, and a red wall brings the light back and reddens the floor by about 7 levels of 255.

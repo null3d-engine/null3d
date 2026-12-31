@@ -4344,6 +4344,31 @@ describe('SketchRunner and the settled signal', () => {
 		expect(scene.heard[0]).toBeLessThanOrEqual(quiet + 350);
 	};
 
+	it('has the core rest the bounce light on live HDR frames alone, and gives it each count once', async () => {
+		const runs: number[] = [];
+		let taken = 0;
+		const answers = {
+			measureBounce: (run: number, slot = 0) => {
+				runs.push(slot === Slot.BounceMeasure ? run : -1);
+				return 0;
+			},
+			takeBounceMeasure: () => {
+				taken++;
+				return 0;
+			},
+		};
+		await start(() => ({}), undefined, { holdSeconds: 0, answers });
+		expect(runs).toEqual([]);
+		const scene = await settling(undefined, { answers });
+		expect(runs).toEqual([0xffffffff]);
+		scene.firstFrame();
+		scene.frames(100);
+		expect(taken).toBe(0);
+		Atomics.add(scene.control.slots, Slot.BounceMeasure, 1);
+		scene.frames(100);
+		expect(taken).toBe(1);
+	});
+
 	it('sends compatibility mode back to MSAA where the bounce light adds nothing, and never back and forth', async () => {
 		// Compatibility mode's MSAA keeps the 8-bit path, and its effects draw HDR color with FXAA.
 		const msaa: SceneOutput = {
