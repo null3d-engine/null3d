@@ -96,8 +96,8 @@ The user need not ask. These techniques are not optional.
 1. Before you build, list every technique in `references/aaa-look.md` whose subject the scene contains.
 2. Turn all of them on in the first version. "No subject", such as rain in a dry scene, is the only reason to leave one out.
 3. Only the presets and the governor turn one off, at runtime. Never drop one for cost or phones.
-4. Where the engine lacks one, use the guide's substitute and practices.
-5. Give the list and the substitutes in your summary.
+4. Where one is missing, use the guide's substitute.
+5. Give the list and substitutes in your summary.
 
 ### A first visit on a phone
 
@@ -229,15 +229,18 @@ Effects:
 | Outlines around chosen meshes | `post.set({ outline: { color, width } })` and `mesh.setOutlined(true)` | `api/post`, `api/objects` |
 | Ambient occlusion | `post.set({ ao: { radius, intensity } })`; it draws on High and Ultra | `api/post`, `concepts/post-processing` |
 | Capsule shadows | `scene.setCapsuleShadows(capsules, count)` | `api/scene` |
-| Wet streets, polished floors and metal that reflect the scene | `post.set({ ssr: { maxDistance, thickness } })` with smooth materials; `ssrScale` 0 on Low; an environment shows where rays miss. A flat mirror: a reflection pass | `api/post`, `concepts/post-processing` || Depth of field, a camera's lens | `camera.setFocalLength(mm)` and `post.set({ dof: { aperture, focusDistance or focusPoint } })`; quality setting `dofSamples`, 0 on Low | `api/post`, `api/cameras`, `concepts/post-processing` |
+| Wet streets, polished floors and reflective metal | `post.set({ ssr: { maxDistance, thickness } })` with smooth materials; `ssrScale` 0 on Low; an environment shows where rays miss. A flat mirror: a reflection pass | `api/post`, `concepts/post-processing` |
+| Depth of field, a camera's lens | `camera.setFocalLength(mm)` and `post.set({ dof: { aperture, focusDistance or focusPoint } })`; quality setting `dofSamples`, 0 on Low | `api/post`, `api/cameras`, `concepts/post-processing` |
 | Motion blur | `post.set({ motionBlur })`, `post.cut()` | `api/post` |
 | Automatic exposure | `post.set({ autoExposure: { minEv, maxEv, speedUp, speedDown, compensation } })`, from the camera's `exposure` or `ev100`; quality setting `exposureMeter` | `api/post`, `concepts/post-processing` |
 | Lifted shade, dimmed sky: local exposure | `post.set({ localExposure })` | `api/post` |
 | Crisper edges and detail | `post.set({ sharpen })`, 0 to 1, from 0.5 | `api/post` |
-| A custom full-screen effect, tone curve, or lens look of grain, fringes, a streak and a speed blur | `post.addEffect({ wgsl, uniforms, order })` or `post.set({ toneMapping: wgsl })`; the lens-kit example add-on for a look | `guides/custom-passes`, `guides/lens-kit` || Render to a texture: a minimap, a camera's screen | `render.addPass({ kind: 'scene', camera, writes, size })` and `textures.fromPass(pass)` | `api/render`, `guides/custom-passes` |
-| Mirrors and polished floors that reflect the scene | `render.addPass({ kind: 'reflection', writes, plane: { point } })`, and a custom material that sets `s.reflection` | `api/render`, `shaders/surface-functions`, `guides/custom-passes` |
-| Water waves, noise fields or any texture that a compute shader makes each frame | `render.addPass({ kind: 'compute', description, wgsl, format, values, fallback })` and `textures.fromPass(pass)`; WebGPU only, with the fallback fragment form on WebGL2 | `api/render`, `api/features` |
-| Glass, gems and water that show what lies behind, bent and blurred | `materials.standard({ transmission: 1, thickness, ior, roughness })`, or a custom material that sets `s.transmission` | `api/material-layers`, `shaders/surface-functions` || Leaves and paper lit from behind | `materials.standard({ diffuseTransmission })` | `api/material-layers` |
+| A custom full-screen effect, tone curve, or lens look of grain, fringes, streak, speed blur | `post.addEffect({ wgsl, uniforms, order })` or `post.set({ toneMapping: wgsl })`; the lens-kit example add-on for a look | `guides/custom-passes`, `guides/lens-kit` |
+| Render to a texture: a minimap, a camera's screen | `render.addPass({ kind: 'scene', camera, writes, size })` and `textures.fromPass(pass)` | `api/render`, `guides/custom-passes` |
+| Mirrors and polished floors reflecting the scene | `render.addPass({ kind: 'reflection', writes, plane: { point } })`, and a custom material that sets `s.reflection` | `api/render`, `shaders/surface-functions`, `guides/custom-passes` |
+| Water waves, noise fields or any texture a compute shader makes each frame | `render.addPass({ kind: 'compute', description, wgsl, format, values, fallback })` and `textures.fromPass(pass)`; WebGPU only, with the fallback fragment form on WebGL2 | `api/render`, `api/features` |
+| Glass, gems and water that show what lies behind, bent and blurred | `materials.standard({ transmission: 1, thickness, ior, roughness })`, or a custom material that sets `s.transmission` | `api/material-layers`, `shaders/surface-functions` |
+| Leaves and paper lit from behind | `materials.standard({ diffuseTransmission })` | `api/material-layers` |
 | Skin and wax | `materials.standard({ subsurfaceRadius })`, blur on High/Ultra, lookup on Low/Medium | `api/material-layers` |
 | Car paint, varnish, velvet and cloth | `materials.standard({ clearcoat: 1, clearcoatRoughness })` or `{ sheenColor, sheenRoughness }`, or a custom material that sets `s.clearcoat` or `s.sheenColor` | `api/material-layers`, `shaders/surface-functions` |
 | Rain-wet surfaces and waterlines | `materials.standard({ wetness })`; weather add-on `wet.apply` | `api/materials#wetness-and-waterlines` |

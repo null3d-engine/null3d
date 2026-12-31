@@ -4,7 +4,7 @@ import * as G from '../../generated/gpu';
 import type { DeviceShaders, FirstUseShaders, WgslShader } from '../../generated/shaders';
 import { GpuLostError } from '../../render/loss';
 import { controlViews, createControlBuffer, Slot } from '../../shared/control';
-import { type CustomShader, ImageTable, SUN_JOIN_PRELOAD } from '../../shared/images';
+import { type CustomShader, ImageTable } from '../../shared/images';
 import { MemoryViews, type ViewHolder } from '../../shared/memory-views';
 import { buildsAtOnce } from '../build-queue';
 import type { DeviceShaderSet } from '../device-shaders';
@@ -1240,13 +1240,7 @@ describe('WebGPUBackend', () => {
 			for (let tries = 0; backend.building && tries < 200; tries++) await Bun.sleep(5);
 			expect(backend.building).toBe(false);
 		};
-		return {
-			backend,
-			log,
-			built,
-			wet: () => images.preloads.add('wetness'),
-			soften: () => images.preloads.add(SUN_JOIN_PRELOAD),
-		};
+		return { backend, log, built, wet: () => images.preloads.add('wetness') };
 	};
 
 	// A list from a release that knew no code on first use carries no mark, as one of a start without.
@@ -1260,20 +1254,6 @@ describe('WebGPUBackend', () => {
 			backend.prepare(words, 0, words.length);
 			await built();
 			expect(log).toEqual(asks ? [PLAIN_BUILD, PLAIN_BUILD] : [PLAIN_BUILD]);
-		}
-	});
-
-	// A list from a release that knew no soft edges carries no mark, as a list of hard edges.
-	it('takes the builds of an unmarked list while the edges are hard, and builds anew once a light has asked for soft ones', async () => {
-		for (const soft of [false, true]) {
-			const { backend, log, built, soften } = await receiving();
-			backend.buildEarly(earlyList(G.OP_CREATE_RENDER_PIPELINE, ...RECEIVER));
-			expect(log).toEqual([PLAIN_BUILD]);
-			if (soft) soften();
-			const words = drawList([G.OP_CREATE_RENDER_PIPELINE, 1, ...RECEIVER]);
-			backend.prepare(words, 0, words.length);
-			await built();
-			expect(log).toEqual(soft ? [PLAIN_BUILD, PLAIN_BUILD] : [PLAIN_BUILD]);
 		}
 	});
 

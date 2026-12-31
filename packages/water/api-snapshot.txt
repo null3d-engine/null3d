@@ -397,21 +397,22 @@ declare const shader: CompiledMaterial<{
 // shader, from packages/water/src/water.wgsl.d.ts
 declare const shader: CompiledMaterial<{
 	readonly absorption: 'vec3f';
+	readonly bedFromShape: 'f32';
 	readonly caustics: 'vec3f';
-	readonly flags: 'f32';
 	readonly foamOpacity: 'f32';
 	readonly foamOrigin: 'vec2f';
 	readonly foamSize: 'vec2f';
+	readonly foamSolid: 'f32';
 	readonly junctionOrigin: 'vec2f';
 	readonly junctionSize: 'vec2f';
+	readonly rain: 'f32';
 	readonly ripple: 'f32';
 	readonly softness: 'f32';
 	readonly stateBox: 'vec4f';
+	readonly stateLayer: 'f32';
 	readonly viewPath: 'f32';
 	readonly waveAmplitude: 'f32';
 	readonly windBox: 'f32';
-	readonly stateBox: 'vec4f';
-	readonly stateLayer: 'f32';
 	readonly windLayer: 'f32';
 	readonly windOrigin: 'vec2f';
 	readonly windRipple: 'f32';

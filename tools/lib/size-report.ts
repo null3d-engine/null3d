@@ -392,6 +392,13 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		module: 'errors/engine-error.ts',
 		loadedBy: 'page.js',
 	},
+	{
+		// The scene's light probe grid, which the page's start, the sketch worker and each GPU
+		// path's renderers all load, so the bundler keeps it in a file of their own.
+		name: 'probe-grid.js',
+		module: 'scene/probe-grid.ts',
+		loadedBy: 'page.js',
+	},
 	{ name: 'page-gpu.js', module: 'generated/gpu.ts', loadedBy: 'page.js' },
 	{ name: 'page-control.js', module: 'shared/control.ts', loadedBy: 'page.js' },
 	{ name: 'page-renderer.js', module: 'render/draw.ts', loadedBy: 'page.js' },
@@ -1020,6 +1027,7 @@ const SHARED_START_PARTS: readonly string[] = [
 	'page-control.js',
 	'page-half-float.js',
 	'page-worker-start.js',
+	'probe-grid.js',
 ];
 
 /**

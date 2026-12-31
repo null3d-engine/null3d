@@ -138,7 +138,7 @@ import type { LeftOutPart } from '../../shared/left-out';
 import type { BuildTimes } from '../build-times';
 import { CAPSULE_RECORDS } from '../capsule-records';
 import { debugShader } from '../debug-shaders';
-import { cloudsOnly, type LateCode } from '../late-code';
+import type { LateCode } from '../late-code';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
 import { listedWord, MissingVariantError, missingVariant, variantFor } from '../variants';
@@ -436,16 +436,19 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		shader: shaders.shadow_tint,
 		pipeline: 'main',
 		objects: true,
+		skipsRefused: true,
 	};
 	templates[TEMPLATE_SHADOW_TINT_CUTOUT] = {
 		shader: shaders.shadow_tint_cutout,
 		pipeline: 'main',
 		objects: true,
+		skipsRefused: true,
 	};
 	templates[TEMPLATE_SHADOW_TINT_CUTOUT_MAP] = {
 		shader: shaders.shadow_tint_cutout_map,
 		pipeline: 'main',
 		objects: true,
+		skipsRefused: true,
 	};
 	templates[TEMPLATE_OUTLINE_MASK] = {
 		shader: shaders.outline_mask,

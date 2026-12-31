@@ -1798,7 +1798,9 @@ declare class Material<Values extends MaterialOptions = MaterialOptions, Changes
 	get name(): string;
 	protected readonly oneCall: string;
 	set(options: Values): void;
-	setMaps(changes: Changes): void;	setSwaySpeed(flat: number, perScale?: number): void;
+	setMaps(changes: Changes): void;
+	setSurfaceMasks(amounts: SurfaceMaskAmounts | false): void;
+	setSwaySpeed(flat: number, perScale?: number): void;
 	setUniform<Name extends keyof Values & string>(name: Name, value: NonNullable<Values[Name]>): void;
 }
 export type { Material };
@@ -2601,7 +2603,9 @@ export interface QualitySettings {
 	governorLevels: boolean;
 	gpuOcclusion: boolean;
 	heroTileSize: number;
-	keepStillShadows: boolean;	lightFit: boolean;
+	keepStillShadows: boolean;
+	landShadowSteps: 0 | 16 | 20 | 24 | 32;
+	lightFit: boolean;
 	lodFade: boolean;
 	lodShadowThreshold: number;
 	lodThreshold: number;
@@ -4814,7 +4818,8 @@ declare const LEFT_OUT_PARTS: readonly [
 	"shadow_catcher"
 ];
 
-type MapValues = 'anisotropy' | 'anisotropyRotation' | 'bumpScale' | 'displacementBias' | 'displacementScale' | 'lightMapDecode' | 'lightMapOffset' | 'lightMapRepeat' | 'mapUvTransforms' | 'normalScale' | 'uvTransform';type OpenStruct<Text extends string> = Text extends `${string}struct${Space}${infer Rest}` ? TrimStart<Rest> extends `Uniforms${infer Name}` ? TrimStart<Name> extends `{${infer Body}` ? Body : OpenStruct<Rest> : OpenStruct<Rest> : never;
+type MapValues = 'anisotropy' | 'anisotropyRotation' | 'bumpScale' | 'displacementBias' | 'displacementScale' | 'hexTiling' | 'lightMapDecode' | 'lightMapOffset' | 'lightMapRepeat' | 'mapUvTransforms' | 'normalScale' | 'uvTransform';
+type OpenStruct<Text extends string> = Text extends `${string}struct${Space}${infer Rest}` ? TrimStart<Rest> extends `Uniforms${infer Name}` ? TrimStart<Name> extends `{${infer Body}` ? Body : OpenStruct<Rest> : OpenStruct<Rest> : never;
 
 declare const PHASE_NAMES: readonly [
 	"update",
