@@ -1,9 +1,9 @@
 // The wash on the sand: the thin film that each shore wave leaves as its swash runs up the beach
-// and drains, the damp wet line it leaves behind, and the bright foam at the swash's front. The
-// film dries over the shore's dry time: the farthest height still wet at a point is the greatest
-// reach of the recent swashes, each less than the one before by the drying over one period. The
-// shore wave's clock gives both the reach and its memory, so the wash needs no state and draws the
-// same on every GPU path.
+// and drains, the damp wet line it leaves behind, and the foam that rides the sheet's leading
+// edge. The film dries over the shore's dry time: the farthest height still wet at a point is the
+// greatest reach of the recent swashes, each less than the one before by the drying over one
+// period. The shore wave's clock gives both the reach and its memory, so the wash needs no state
+// and draws the same on every GPU path.
 #import null3d::noise::{value2}
 
 struct Uniforms {
