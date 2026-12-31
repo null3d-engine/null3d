@@ -25,6 +25,8 @@ export const GPU_BEARING_PATTERNS: RegExp[] = [
 	/^crates\/null3d-shaders\/shaders\.toml$/,
 	/^crates\/null3d-render\/src\//,
 	/^packages\/engine\/src\/(gpu|render|quality)\/(?!.*\.test\.ts$)/,
+	// The rows of the preset table that the asset tool reads too.
+	/^packages\/engine\/quality\//,
 ];
 
 export const gpuBearingFiles = (files: readonly string[]) =>
