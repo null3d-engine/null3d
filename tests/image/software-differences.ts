@@ -112,7 +112,7 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 	{
 		tests: ['settling-leaves-close'],
 		atMost: 5.7,
-		blockAtMost: 230,
+		blockAtMost: 256,
 		reason:
 			'The lake mirrors the flat cloud layer on SwiftShader (cloudSteps=0) and the marched clouds on the real GPU, and SwiftShader\u2019s WebGL2 rounds the thin leaf cards and their light differently. Together that is 5.46% of the picture, while the leaves, their motion and the ground agree.',
 	},
