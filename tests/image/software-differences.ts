@@ -116,4 +116,17 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 		reason:
 			'SwiftShader\u2019s WebGL2 rounds the thin settling leaf cards and their light differently from the real GPU (2.59% of pixels), while the leaves, their motion and the ground agree.',
 	},
+	{
+		tests: ['demo-contact-shadows'],
+		atMost: 0.6,
+		reason:
+			'The grass light-through glow adds fine blade detail. SwiftShader\u2019s WebGPU and WebGL2 pictures differ 0.51 points more than the real GPU\u2019s two tiers (1.52% against 1.01%), while the scene, its shadows and its colors agree.',
+	},
+	{
+		tests: ['grass-backlight'],
+		atMost: 5,
+		blockAtMost: 120,
+		reason:
+			'Thin alpha-tested grass blades at single-pixel scale: SwiftShader rasterizes the blade ties differently, so 4.61% of the picture differs from the real GPU\u2019s in single pixels (114 in the worst block), while the blades, their density and the brightness agree.',
+	},
 ];
