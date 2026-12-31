@@ -7,7 +7,9 @@
 // compiles only those words, and the Vite plugin's `shaders.list` option copies only their builds.
 // In the same run it writes the first-frame pipeline lists of the showcases, by their sketch and
 // start conditions, to `examples/pipeline-lists.json`, which the examples build ships for first
-// visits when it is there.
+// visits when it is there. A run of named `--page` or `--live` pages writes a pipeline list only
+// to the file that `--pipelines` names, and joins the lists to the ones that it holds; without
+// `--pipelines` the examples' file stays as it is.
 // Record again after a scene gains a feature that turns on a new bit, or a state that arrives only
 // after a while. The build then lacks the word, and the engine names it the moment a pipeline asks
 // for it.
@@ -45,7 +47,8 @@ import {
 	EXAMPLES_PIPELINE_LIST,
 	EXAMPLES_WORD_LIST,
 	exampleTargets,
-	LISTED_SKETCHES,
+	keepsPipelineList,
+	pipelineListWrite,
 } from './example-record-targets.ts';
 
 const args = process.argv.slice(2);
@@ -69,10 +72,11 @@ if (liveMs !== undefined && (!Number.isFinite(liveMs) || liveMs < 0))
 	throw new Error('--live-ms takes a number of milliseconds from 0, such as 45000.');
 const held = all('--page');
 const live = all('--live');
-const targets =
-	value('--pages') === 'demos' && held.length === 0 && live.length === 0
-		? exampleTargets(pageRoot)
-		: recordTargets({ held, live, scroll: args.includes('--scroll') });
+const demos = value('--pages') === 'demos' && held.length === 0 && live.length === 0;
+const targets = demos
+	? exampleTargets(pageRoot)
+	: recordTargets({ held, live, scroll: args.includes('--scroll') });
+const pipelineWrite = pipelineListWrite(demos, value('--pipelines') !== undefined);
 if (targets.length === 0)
 	throw new Error('name the pages to record: --pages demos, or one --page <path> for each');
 // The real GPU where the machine has one, so both paths draw as a device draws them; the software
@@ -91,7 +95,7 @@ try {
 		extra: readExtraWords(value('--extra') ?? ''),
 		project: { base: pageRoot },
 		onPipeline: (entry) => {
-			if (LISTED_SKETCHES.has(entry.sketch)) pipelines.push(entry);
+			if (keepsPipelineList(entry.sketch, demos)) pipelines.push(entry);
 		},
 	});
 } finally {
@@ -104,7 +108,15 @@ const list = writeWordList(out, words, {
 	writer: 'bun tools/shader-permutations.ts',
 });
 console.log(`wrote ${list.words.length} words to ${out}, ${list.added} of them new`);
-const written = writePipelineLists(pipelinesOut, pipelines, { replace: true });
-console.log(
-	`wrote ${written.commands} pipelines in ${written.lists} lists to ${pipelinesOut}, ${written.added} of them new`,
-);
+if (pipelineWrite === 'none') {
+	console.log(
+		'no pipeline list written: name --pipelines <file> to write the lists that this run recorded',
+	);
+} else {
+	const written = writePipelineLists(pipelinesOut, pipelines, {
+		replace: pipelineWrite === 'replace',
+	});
+	console.log(
+		`wrote ${written.commands} pipelines in ${written.lists} lists to ${pipelinesOut}, ${written.added} of them new`,
+	);
+}

@@ -33,6 +33,27 @@ export const LISTED_SKETCHES: ReadonlySet<string> = new Set(
 );
 
 /**
+ * True when a recorded pipeline list belongs in the output file. A run of the whole demos list
+ * keeps the showcases' lists alone; a run of named pages keeps every page that it recorded.
+ */
+export function keepsPipelineList(sketch: string, demosRun: boolean): boolean {
+	return !demosRun || LISTED_SKETCHES.has(sketch);
+}
+
+/**
+ * How a recording writes its pipeline lists. A run of the whole demos list rewrites the examples'
+ * file with the showcases' lists. A run of named pages writes only when `--pipelines` names a
+ * file, and joins the lists to the ones that the file holds. Otherwise it writes none, so a
+ * recording of a project's own pages leaves the examples' file alone.
+ */
+export function pipelineListWrite(
+	demosRun: boolean,
+	namedOutput: boolean,
+): 'replace' | 'join' | 'none' {
+	return demosRun ? 'replace' : namedOutput ? 'join' : 'none';
+}
+
+/**
  * The address a demo's recorded pages take, for a scene whose state changes what it draws and
  * whose own controls cannot reach that state. The island ships up to 18 skinned walkers, so its
  * recording asks for the highest count: a page that raises the count then asks for no word that

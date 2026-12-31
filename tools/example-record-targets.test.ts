@@ -6,7 +6,9 @@ import { LIVE_PRESETS, RECORD_GPUS, RECORD_PRESETS } from '../packages/cli/src/s
 import {
 	EXAMPLES_PIPELINE_LIST,
 	exampleTargets,
+	keepsPipelineList,
 	LISTED_SKETCHES,
+	pipelineListWrite,
 } from './example-record-targets.ts';
 
 const targets = exampleTargets('/');
@@ -72,4 +74,16 @@ test('each shipped pipeline list belongs to a showcase and to conditions that a 
 		expect(rest).toEqual([]);
 		expect(list.commands.length).toBeGreaterThan(0);
 	}
+});
+
+// A recording of a project's own pages must not empty the examples' tracked file.
+test('a recording of named pages keeps the examples pipeline list unless it names an output', () => {
+	for (const sketch of LISTED_SKETCHES) expect(keepsPipelineList(sketch, true)).toBe(true);
+	const own = sketchNameOf('spinning-cube/sketch.ts');
+	expect(keepsPipelineList(own, true)).toBe(false);
+	expect(keepsPipelineList(own, false)).toBe(true);
+	expect(pipelineListWrite(true, false)).toBe('replace');
+	expect(pipelineListWrite(true, true)).toBe('replace');
+	expect(pipelineListWrite(false, true)).toBe('join');
+	expect(pipelineListWrite(false, false)).toBe('none');
 });
