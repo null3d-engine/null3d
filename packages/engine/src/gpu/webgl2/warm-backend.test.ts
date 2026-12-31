@@ -39,7 +39,11 @@ function fakeContext(samplers: Samplers) {
 		checkFramebufferStatus: () => constant('FRAMEBUFFER_COMPLETE'),
 		getExtension: () => null,
 		getSyncParameter: () => constant(state.signaled ? 'SIGNALED' : 'UNSIGNALED'),
-		clientWaitSync: () => constant(state.signaled ? 'ALREADY_SIGNALED' : 'TIMEOUT_EXPIRED'),
+		clientWaitSync: (_sync, _flags, timeout) => {
+			if ((timeout as number) > 37_000)
+				throw new Error('clientWaitSync: timeout > MAX_CLIENT_WAIT_TIMEOUT_WEBGL');
+			return constant(state.signaled ? 'ALREADY_SIGNALED' : 'TIMEOUT_EXPIRED');
+		},
 		getParameter: (name) => (name === constant('FRAMEBUFFER_BINDING') ? state.framebuffer : 16),
 		getProgramParameter: (_program, name) => {
 			if (name === constant('ACTIVE_UNIFORMS')) return samplers.length;
@@ -184,6 +188,8 @@ describe('the hidden draws of the WebGL2 backend', () => {
 		steps(backend, 2);
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(2);
 		expect(madeForDraws(live)).toContain('createFramebuffer');
+		// The step polls the fence with getSyncParameter; it never calls clientWaitSync.
+		expect(named(calls, 'clientWaitSync')).toEqual([]);
 		backend.takeListing();
 		expect(madeForDraws(live)).toEqual([]);
 		expect(errors).toEqual([]);

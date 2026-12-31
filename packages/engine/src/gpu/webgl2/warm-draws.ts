@@ -1,15 +1,13 @@
 // Hidden draws on WebGL2: a driver finishes a program's shader at its first draw, not when it links,
 // so a start draws one hidden pixel with each program as soon as it can. The draws fill a 1 by 1
 // target of the pipeline's formats and sample count, with the pipeline's blend, masks and vertex
-// layout, so the driver builds the pipeline that the scene's first draws use. A fence follows each
-// draw, and a step waits for it for a short time: a warm driver signals it at once and the step
-// goes on to the next waiting program, while a slow one ends the step and the next step polls the
-// fence. So a warm start draws its programs in a few frames and a cold one keeps one hidden draw on
-// its way at a time. The hidden draws draw only inside the drawing thread's requestAnimationFrame
-// callback: that thread's frame loop steps them once per callback, and a step draws ready waiting
-// programs while its time budget lasts. A command noted outside a callback waits for the next step.
-// The module loads on demand from the WebGL2 backend, stops and frees every GL object once the
-// scene shows, and does nothing on a lost context or where builds ahead stall the page.
+// layout, so the driver builds the pipeline that the scene's first draws use. A fence waits between
+// two draws, so they do not hold up the page: a step draws one waiting program when the last draw's
+// fence has signalled, and polls that fence at each callback until it has. The hidden draws draw
+// only inside the drawing thread's requestAnimationFrame callback: that thread's frame loop steps
+// them once per callback, and a command noted outside a callback waits for the next step. The
+// module loads on demand from the WebGL2 backend, stops and frees every GL object once the scene
+// shows, and does nothing on a lost context or where builds ahead stall the page.
 
 import * as G from '../../generated/gpu';
 import { drawsTwoColors } from '../build-kinds';
@@ -91,19 +89,6 @@ const TWO_DRAW_BUFFERS = [0x8ce0, COLOR_ATTACHMENT1];
 
 /** The least time between two steps, in ms, measured from the frame callback's timestamps. */
 const LOOK_MS = 4;
-/**
- * The most time that a step spends drawing, in ms. Until the first frame draws the frames are held
- * and the loading card is up, so a step draws back to back as the held builds do, yet stays under
- * the wait that the stall watch of the builds ahead counts as a stall.
- */
-const STEP_BUDGET_MS = 100;
-/**
- * The most time that a step waits for a hidden draw's fence before it ends, in ms. A warm driver
- * signals it at once, so the next draw follows; a cold one makes the driver finish the shader,
- * which takes longer, and the step leaves the fence for the next callback to poll. So a warm start
- * draws its programs in a few frames and a cold one keeps one hidden draw on its way at a time.
- */
-const FENCE_WAIT_MS = 8;
 /** The steps between two questions about the background compiles, which are slow on some browsers. */
 const COMPILE_LOOKS = 4;
 /** The least time that the hidden draws get between two pauses, in ms. */
@@ -202,10 +187,8 @@ export class WarmDraws {
 
 	/**
 	 * Takes one step inside the drawing thread's animation frame callback: looks over the compiles,
-	 * waits for the last step's fence, and draws ready waiting programs while `STEP_BUDGET_MS`
-	 * lasts. After each draw it waits up to `FENCE_WAIT_MS` for that draw's fence and leaves the
-	 * rest of the work for later steps when the driver is not done. Steps run at most once in
-	 * `LOOK_MS` of the callback's timestamps. Nothing draws outside a callback.
+	 * waits for the last hidden draw's fence, and draws one waiting program that is ready. Steps run
+	 * at most once in `LOOK_MS` of the callback's timestamps. Nothing draws outside a callback.
 	 */
 	step(timestamp: number): void {
 		if (this.stopped) return;
@@ -223,9 +206,7 @@ export class WarmDraws {
 			this.fence = null;
 		}
 		if (timestamp < this.pausedUntil) return;
-		const until = performance.now() + STEP_BUDGET_MS;
 		for (const [key, command] of this.pending) {
-			if (performance.now() >= until) break;
 			const program = host.program(
 				command[1] as number,
 				command[2] as number,
@@ -239,10 +220,7 @@ export class WarmDraws {
 			} catch {
 				mode = undefined;
 			}
-			if (mode === undefined) {
-				if (host.stopped() || gl.isContextLost()) return;
-				continue;
-			}
+			if (mode === undefined) return;
 			let drew = false;
 			try {
 				drew = this.draw(program, command, mode);
@@ -258,28 +236,10 @@ export class WarmDraws {
 				host.end();
 			}
 			if (drew) {
-				// A fence follows each draw. A warm driver signals it within the wait, and the next
-				// draw of this step follows; a slow one leaves the fence to the next step's poll.
-				if (this.fence) {
-					gl.deleteSync(this.fence);
-					this.fence = null;
-				}
-				const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+				this.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
 				gl.flush();
-				if (fence) {
-					const left = until - performance.now();
-					const waited =
-						left > 0
-							? gl.clientWaitSync(fence, 0, Math.min(left, FENCE_WAIT_MS) * 1e6)
-							: gl.TIMEOUT_EXPIRED;
-					if (waited !== gl.ALREADY_SIGNALED && waited !== gl.CONDITION_SATISFIED) {
-						this.fence = fence;
-						return;
-					}
-					gl.deleteSync(fence);
-				}
-				if (this.looks++ % COMPILE_LOOKS === 0) host.look();
 			}
+			return;
 		}
 	}
 

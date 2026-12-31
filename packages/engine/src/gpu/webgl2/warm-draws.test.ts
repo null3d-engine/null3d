@@ -1,4 +1,4 @@
-import { describe, expect, it, spyOn } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 import * as G from '../../generated/gpu';
 import type { GlslTemplate, Program } from './programs';
 import { WarmDraws, type WarmHost } from './warm-draws';
@@ -30,6 +30,8 @@ function fakeContext() {
 			CONDITION_SATISFIED: 37148,
 			TIMEOUT_EXPIRED: 37147 + 1000,
 			WAIT_FAILED: 37149,
+			// Chrome's limit, in nanoseconds; a longer clientWaitSync timeout is INVALID_OPERATION.
+			MAX_CLIENT_WAIT_TIMEOUT_WEBGL: 37_000,
 			TRIANGLES: 4,
 			LINES: 1,
 			FRAMEBUFFER: 36160,
@@ -53,7 +55,7 @@ function fakeContext() {
 			ACTIVE_UNIFORMS: 35718,
 			COLOR_ATTACHMENT0: 36064,
 		};
-		if (name in values) return values[name];
+		if (name in values) return values[name] as number;
 		values[name] = 1000 + Object.keys(values).length;
 		return values[name] as number;
 	};
@@ -67,7 +69,12 @@ function fakeContext() {
 				if (name === 'getActiveUniform') return () => null;
 				if (name === 'getSyncParameter') return () => (signaled ? constant('SIGNALED') : 0);
 				if (name === 'clientWaitSync')
-					return () => constant(signaled ? 'ALREADY_SIGNALED' : 'TIMEOUT_EXPIRED');
+					return (_sync: unknown, _flags: number, timeout: number) => {
+						if (timeout > constant('MAX_CLIENT_WAIT_TIMEOUT_WEBGL'))
+							throw new Error('clientWaitSync: timeout > MAX_CLIENT_WAIT_TIMEOUT_WEBGL');
+						calls.push('clientWaitSync');
+						return constant(signaled ? 'ALREADY_SIGNALED' : 'TIMEOUT_EXPIRED');
+					};
 				if (name === 'createFramebuffer') return () => make('framebuffer');
 				if (name === 'deleteFramebuffer') return dead('Framebuffer');
 				if (name === 'createRenderbuffer') return () => make('renderbuffer');
@@ -138,19 +145,17 @@ function fakeHost(
 	gl: WebGL2RenderingContext,
 	options: {
 		programs?: Map<string, Program>;
-		look?: () => void;
-		canDraw?: (program: Program) => boolean;
 		onBegin?: (program: Program, value: Uint32Array) => number | undefined;
 	} = {},
 ) {
 	const calls: string[] = [];
 	let stopped = false;
 	const host: WarmHost = {
-		look: () => options.look?.(),
+		look: () => {},
 		program: (template, permutation, role) =>
 			(options.programs ?? new Map()).get(`${template} ${permutation} ${role ?? ''}`),
 		template: () => ({ vertices: undefined }) as unknown as GlslTemplate,
-		canDraw: (program) => options.canDraw?.(program) ?? true,
+		canDraw: () => true,
 		begin: (drawn, value) => {
 			calls.push('begin');
 			return options.onBegin ? options.onBegin(drawn, value) : gl.TRIANGLES;
@@ -223,6 +228,7 @@ describe('the hidden draws', () => {
 		const { gl, calls, finishFence } = fakeContext();
 		const { host } = fakeHost(gl, { programs: new Map([['5 0 ', program()]]) });
 		const draws = new WarmDraws(host, gl);
+		const frame = frameClock();
 		const variants = [
 			command({ flags: G.STATE_CULL_NONE }),
 			command({ flags: G.STATE_CULL_FRONT }),
@@ -237,10 +243,15 @@ describe('the hidden draws', () => {
 		variants.push(
 			Uint32Array.of(0, 5, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL, 2, 0),
 		);
-		for (const one of variants) draws.created(one);
-		finishFence();
-		draws.step(frameClock()());
-		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(variants.length);
+		for (const [k, one] of variants.entries()) {
+			draws.created(one);
+			draws.step(frame());
+			expect(
+				calls.filter((call) => call === 'drawArraysInstanced'),
+				`variant ${k}`,
+			).toHaveLength(k + 1);
+			finishFence();
+		}
 		draws.stop();
 	});
 
@@ -370,76 +381,38 @@ describe('the hidden draws', () => {
 		draws.stop();
 	});
 
-	it('draws waiting programs until its budget ends, and the rest in a later step', () => {
-		const { gl, calls, live, finishFence } = fakeContext();
-		let time = 0;
-		const clock = spyOn(performance, 'now').mockImplementation(() => time);
-		try {
-			finishFence();
-			const { host } = fakeHost(gl, {
-				programs: new Map([['5 0 ', program()]]),
-				onBegin: () => {
-					time += 60;
-					return gl.TRIANGLES;
-				},
-			});
-			const draws = new WarmDraws(host, gl);
-			draws.created(command());
-			draws.created(command({ flags: G.STATE_CULL_NONE }));
-			draws.created(command({ flags: G.STATE_CULL_FRONT }));
-			draws.step(100);
-			expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(2);
-			// The step ran out of budget after the second draw, so its fence waits for a later step.
-			expect([...live].filter((name) => name.startsWith('sync'))).toHaveLength(1);
-			draws.step(116);
-			expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(3);
-			draws.stop();
-		} finally {
-			clock.mockRestore();
-		}
-	});
-
-	it('looks over the compiles as it draws, so a program that becomes ready joins the step', () => {
-		const { gl, calls, finishFence } = fakeContext();
-		finishFence();
-		const late = program();
-		const programs = new Map([['5 0 ', program()]]);
-		for (let k = 0; k < 4; k++) programs.set(`${10 + k} 0 `, program());
-		programs.set('6 0 ', late);
-		let looks = 0;
-		let ready = false;
-		const { host } = fakeHost(gl, {
-			programs,
-			look: () => {
-				if (++looks === 2) ready = true;
-			},
-			canDraw: (program) => program !== late || ready,
-		});
-		const draws = new WarmDraws(host, gl);
-		for (let k = 0; k < 4; k++)
-			draws.created(
-				Uint32Array.of(0, 10 + k, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL, 0, 0),
-			);
-		draws.created(command());
-		draws.step(100);
-		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(5);
-		draws.stop();
-	});
-
-	it('leaves a draw whose fence has not signalled for a later step, and draws the rest once it has', () => {
+	it('waits for the fence of the last draw before a later step draws more', () => {
 		const { gl, calls, finishFence } = fakeContext();
 		const { host } = fakeHost(gl, { programs: new Map([['5 0 ', program()]]) });
 		const draws = new WarmDraws(host, gl);
 		draws.created(command());
 		draws.created(command({ flags: G.STATE_CULL_NONE }));
-		draws.created(command({ flags: G.STATE_CULL_FRONT }));
 		draws.step(100);
 		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(1);
+		draws.created(command({ flags: G.STATE_CULL_FRONT }));
 		draws.step(116);
 		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(1);
 		finishFence();
 		draws.step(132);
-		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(3);
+		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(2);
 		draws.stop();
+	});
+
+	it('never calls clientWaitSync with a timeout past the WebGL limit, and the stand-in refuses one', () => {
+		const { gl, calls, finishFence } = fakeContext();
+		const { host } = fakeHost(gl, { programs: new Map([['5 0 ', program()]]) });
+		const draws = new WarmDraws(host, gl);
+		draws.created(command());
+		draws.step(100);
+		finishFence();
+		draws.step(116);
+		expect(calls.filter((call) => call === 'clientWaitSync')).toEqual([]);
+		draws.stop();
+		const rule = fakeContext();
+		const fence = rule.gl.fenceSync(rule.gl.SYNC_GPU_COMMANDS_COMPLETE, 0) as WebGLSync;
+		expect(() => rule.gl.clientWaitSync(fence, 0, 8 * 1e6)).toThrow(
+			/MAX_CLIENT_WAIT_TIMEOUT_WEBGL/,
+		);
+		expect(rule.gl.clientWaitSync(fence, 0, 0)).toBe(rule.gl.TIMEOUT_EXPIRED);
 	});
 });
