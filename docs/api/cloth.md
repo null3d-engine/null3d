@@ -113,7 +113,7 @@ The limit follows the weight, as the root of `mass` over the default `mass`. Clo
 
 The limit counts the air's speed past the cloth, so a flag on a fast boat meets it in a weaker wind.
 
-The cloth reads the steady field with its gusts, its long gusts and a gust that the page sent. It does not read the pushes that a page gives to the air.
+The cloth reads the steady field with its gusts, its long gusts and a gust that the page sent, which fades over 8 seconds. It does not read the pushes that a page gives to the air.
 
 ## Moving a piece
 

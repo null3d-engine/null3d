@@ -4,7 +4,7 @@
 
 import { describe, expect, it, spyOn } from 'bun:test';
 import * as G from '../../generated/gpu';
-import { loadGlslShaders, type ShaderVariants } from '../../generated/shaders';
+import { type DeviceShaders, loadGlslShaders, type ShaderVariants } from '../../generated/shaders';
 import { WebGL2Backend } from './backend';
 
 /** A WebGL2 context without extensions that lists its calls; every program links. */
@@ -92,8 +92,15 @@ describe('a waiting frame whose program the driver refuses, without background c
 		const reports: [string, string][] = [];
 		backend.refused = (pipeline, why) => reports.push([pipeline, why]);
 		const [a, b] = [G.TEMPLATE_CUSTOM_FIRST, G.TEMPLATE_CUSTOM_FIRST + 1];
-		backend.defineTemplate(a, { shader, pipeline: 'main', meshPrepass: true, objects: true });
-		backend.defineTemplate(b, { shader, pipeline: 'main', meshPrepass: true, objects: true });
+		const template = {
+			shader,
+			pipeline: 'main',
+			meshPrepass: true,
+			objects: true,
+			skipsRefused: true,
+		};
+		backend.defineTemplate(a, template);
+		backend.defineTemplate(b, template);
 		const list = new Uint32Array(
 			frameList(
 				[
@@ -139,4 +146,39 @@ describe('a waiting frame whose program the driver refuses, without background c
 			clock.mockRestore();
 		}
 	});
+});
+
+describe('a program of the objects that the driver refuses twice', () => {
+	// Templates that never draw the depth prepass: a caster, a line, a decal,
+	// the moment layer and particles.
+	for (const template of [
+		G.TEMPLATE_SHADOW_DEPTH,
+		G.TEMPLATE_LINE,
+		G.TEMPLATE_DECAL,
+		G.TEMPLATE_MOMENT_LIT,
+		G.TEMPLATE_PARTICLE,
+		G.TEMPLATE_PARTICLE_MAP,
+	])
+		it(`is reported and skipped, and the frame ends (template ${template})`, () => {
+			let started = false;
+			const { gl } = fakeContext((name) => {
+				if (name === 'getParameter') return 16;
+				if (name === 'getProgramParameter' && started) return false;
+				if (name === 'getProgramInfoLog') return 'L0001 link failed';
+				return undefined;
+			});
+			// Every shader of the engine has the one build above, for each of its pipelines.
+			const build = { vertex: stage, fragment: stage };
+			const every = { permutation: 0, wgsl: null, glsl: new Proxy({}, { get: () => build }) };
+			const shaders = new Proxy({}, { get: () => ({ every }) }) as DeviceShaders;
+			const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+			const backend = new WebGL2Backend(gl, canvas, shaders, true, 'reversed');
+			started = true;
+			const reports: string[] = [];
+			backend.refused = (pipeline) => reports.push(pipeline);
+			const list = new Uint32Array(frameList([[4, template]], [4]));
+			backend.replay(list, new Float32Array(list.buffer), 0, list.length, new ArrayBuffer(64));
+			expect(reports).toEqual([`engine template ${template}`]);
+			expect([backend.counts.skippedDraws, backend.counts.drawCalls]).toEqual([1, 0]);
+		});
 });

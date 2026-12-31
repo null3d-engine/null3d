@@ -112,7 +112,8 @@ The figures are in "Figures", from the cost page and the image test.
 
 1. **The light draws from the frame before's color.** A sample takes the color that the frame
    before showed at its surface. The light is therefore one frame behind, as screen-space
-   reflections are.
+   reflections are. It reads the copy's first level alone, so a frame makes the copy's other
+   levels only while glass or the reflections draw.
 2. **The denoise is spatial.** Its two passes weight the distance from the surface's plane and the
    normal, as ambient occlusion's denoise does, and bound a very bright texel's share. The still-camera accumulation and the temporal resolve are not used.
 3. **The light takes three quarters of its share of the ambient light.** The screen disk gives the

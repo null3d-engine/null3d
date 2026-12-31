@@ -188,6 +188,14 @@ impl LightDepths {
     /// Bytes that one frame may copy into its arena for every view's block counts.
     pub(super) const UPLOAD_BYTES: usize = PARAMS_BYTES as usize * MAX_VIEWS;
 
+    /// Forgets the depth that each view's group names, once the frame made the graph's textures
+    /// again. A frame without a clustered light binds none, and the next light binds the new one.
+    pub(super) fn forget_sources(&mut self) {
+        for fit in &mut self.views {
+            fit.bound_depth = 0;
+        }
+    }
+
     /// Forgets every GPU object, after the thread that draws replaced the GPU: the pipelines, the
     /// reduction, and each view's uniform buffer and group.
     pub(super) fn forget_gpu(&mut self) {

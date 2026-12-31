@@ -68,9 +68,9 @@ The engine finds the farthest surface that receives shadows in the camera's view
 
 A light that names a number keeps it, as a port of a scene with a fixed shadow distance does.
 
-`'auto'` grows with the farthest receiver in view. It measures to the far side of each receiver's bounding sphere. So one large ground mesh sets a long distance, even when the camera sees only a small part of it. Where the ground stretches far, such as a valley seen end to end, the shadows near the camera then turn coarse.
+`'auto'` grows with the farthest receiver in view: an object, or a copy in an instance batch that it draws there. It measures to the far side of each receiver's bounding sphere. So one large ground mesh sets a long distance, even when the camera sees only a small part of it. Where the ground stretches far, such as a valley seen end to end, the shadows near the camera then turn coarse.
 
-Give far scenery that needs no shadows, such as distant hills, `receiveShadows: false`. Split a large ground into tiles, so that only the tiles in view count.
+Give far scenery that needs no shadows, such as distant hills or a batch of far trees, `receiveShadows: false`. Split a large ground into tiles, so that only the tiles in view count.
 
 ### A fixed distance and a camera that zooms
 
@@ -686,7 +686,7 @@ Each layer of the shadow map takes 2 bytes per texel: 8 MiB at 2,048 texels on e
 
 [Quality presets](quality-presets.md#shadow-memory) gives the memory of each preset. A scene that asks for more than the preset's [shadow memory limit](quality-presets.md#fixed-limits) draws its shadow map or its atlas at half the side or less. Surfaces that receive shadows read the map 4 or 9 times per pixel, as the filter's size says. On WebGL2 they read each texel on its own: 16 or 36 reads. Surfaces in a band between two cascades read both cascades, so twice as many.
 
-With `distance: 'auto'`, the engine tests each object that receives shadows against the view on the CPU in every frame. A fixed `distance` skips that test.
+With `distance: 'auto'`, the engine tests each object, and each copy in an instance batch, that receives shadows against the view on the CPU in every frame. A fixed `distance` skips that test.
 
 A tile costs a render pass and its culling, but only in the frames in which it draws. A point light draws the tiles of the faces that a moving caster touches, and at most 12 tiles draw again in a frame. Its culling runs on the GPU on WebGPU, and on the job workers on WebGL2.
 

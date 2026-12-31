@@ -2757,6 +2757,33 @@ describe('uniforms of materials.shader', () => {
 		expect([table[0], custom[0]]).toEqual(before);
 	});
 
+	test('set takes the standard values that a custom material reads', () => {
+		const { table, flags, materials } = fakeCore();
+		const film = materials.shader({ wgsl: compiledMaterial(UNIFORMS) });
+		film.set({ probeReflections: false, environmentDiffuse: false });
+		expect(flags).toEqual([
+			[1, MATERIAL_FLAG_NO_PROBES, 1],
+			[1, MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE, 1],
+		]);
+		const before = JSON.stringify(table[0]);
+		film.set({ iridescenceIor: 1.6, iridescenceThicknessRange: [150, 350] });
+		expect(JSON.stringify(table[0])).not.toBe(before);
+	});
+
+	test('set refuses the standard values that no custom material reads', () => {
+		const { materials } = fakeCore();
+		const film = materials.shader({ wgsl: compiledMaterial(UNIFORMS) });
+		for (const values of [
+			{ normalScale: [1, 1] },
+			{ anisotropy: 0.5 },
+			{ anisotropyRotation: 1 },
+			{ bumpScale: 1 },
+			{ displacementScale: 1 },
+			{ mapUvTransforms: {} },
+		])
+			expect(thrown(() => film.set(values as never)).code).toBe('E1216');
+	});
+
 	test('refuses unknown first values and uniforms named as standard values', () => {
 		const { table, sent, materials } = fakeCore();
 		const unknown = thrown(() =>

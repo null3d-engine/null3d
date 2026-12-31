@@ -2801,6 +2801,10 @@ impl GpuDrivenRenderer {
         }
         // Each depth pyramid of a view that culls in two phases, whose new buffer its culling
         // group binds again.
+        if self.graph.textures_made() {
+            self.pyramids.forget_sources();
+            self.depths.forget_sources();
+        }
         let mut pyramids_made = 0u32;
         if occlusion {
             for index in 0..views {
@@ -3456,6 +3460,9 @@ impl GpuDrivenRenderer {
         if scatters {
             self.scattering.update_skinned(input.scene)?;
         }
+        if tones {
+            self.tone.update_skinned(input.scene)?;
+        }
         if motion_on {
             self.moving.update_skinned(input.scene)?;
         }
@@ -3470,13 +3477,14 @@ impl GpuDrivenRenderer {
             .fold(0u32, |mask, (index, _)| mask | 1 << index);
         // The reset that each view's culling uploads zeroes the indirect counts, so the page's
         // counts go into the templates of the views that the frame's count copy does not reach:
-        // the camera's mirrors and probes, and the outline, skin and motion views. The camera's own
-        // view and every shadow view take the add-on's count word instead.
+        // the camera's mirrors and probes, and the outline, skin, tone and motion views. The
+        // camera's own view and every shadow view take the add-on's count word instead.
         let features = self.settings.feature_instances();
         let radii = input.scene.world(parity).radii();
         self.layout.set_feature_counts(features, radii);
         self.outlined.set_feature_counts(features, radii);
         self.scattering.set_feature_counts(features, radii);
+        self.tone.set_feature_counts(features, radii);
         self.moving.set_feature_counts(features, radii);
         self.light_clusters.upload(
             list,
@@ -4726,6 +4734,10 @@ impl GpuDrivenRenderer {
             }
             self.camera_frame = Some(inputs);
             self.decal_frame_stale = true;
+            // The moment layer's colour pass draws with the same textures, and the moment store.
+            if let Some(store) = self.graph.moment_store() {
+                opaque::bind_moment_frame(list, &inputs, store)?;
+            }
         }
         Ok(())
     }
@@ -4867,6 +4879,16 @@ impl GpuDrivenRenderer {
     #[cfg(feature = "testing")]
     pub fn hold_order_until(&mut self, frame: u32) {
         self.culling.hold_order_until(frame);
+    }
+
+    /// The instance counts that the tone view's indirect draws start each frame with. Only the
+    /// renderer's own tests compile it.
+    #[cfg(feature = "testing")]
+    pub fn tone_draw_counts(&self) -> Vec<u32> {
+        (self.tone.indirect_template)
+            .chunks(sizes::INDIRECT_WORDS as usize)
+            .map(|draw| draw[1])
+            .collect()
     }
 
     /// Forgets what each view's sorted instance buffer holds, so the next recorded frame writes

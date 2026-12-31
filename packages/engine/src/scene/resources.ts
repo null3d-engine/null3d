@@ -2758,20 +2758,31 @@ export interface CompiledWgsl {
 }
 
 /**
- * The values of a custom material, which `set` changes at any time: the standard values but the
- * texture coordinate transform of maps, and the uniforms that its WGSL's `struct Uniforms`
- * declares, by name. `Wgsl` is the type of the material's WGSL, which gives the uniforms' names
- * and types, as `WgslUniforms` says.
+ * The values of a custom material, which `set` changes at any time: the standard values but
+ * those of maps and of anisotropy, and the uniforms that its WGSL's `struct Uniforms` declares, by
+ * name. `Wgsl` is the type of the material's WGSL, which gives the uniforms' names
+ * and types, as `WgslUniforms` says. WGSL whose uniforms TypeScript cannot see takes any name, and
+ * a boolean too, as `probeReflections` takes one.
  *
  * @category api/materials
  */
 export type ShaderValues<Wgsl = string | CompiledWgsl> = [Wgsl] extends [unknown]
-	? Omit<StandardValues, MapValues> & UniformValues<Wgsl>
+	? Omit<StandardValues, MapValues> &
+			(string extends keyof UniformValues<Wgsl>
+				? { readonly [name: string]: UniformValue | boolean | undefined }
+				: UniformValues<Wgsl>)
 	: never;
 
-/** The standard values that only the standard material's maps read. */
+/**
+ * The standard values that a custom material never reads: those of the standard material's maps,
+ * and its anisotropy.
+ */
 type MapValues =
 	| 'uvTransform'
+	| 'mapUvTransforms'
+	| 'normalScale'
+	| 'anisotropy'
+	| 'anisotropyRotation'
 	| 'bumpScale'
 	| 'displacementScale'
 	| 'displacementBias'
@@ -4496,10 +4507,22 @@ const STANDARD_VALUES: ReadonlySet<string> = new Set([
 	'subsurfaceColor',
 	'sheenColor',
 	'clearcoatNormalScale',
+	'iridescenceIor',
+	'iridescenceThicknessRange',
+	'probeReflections',
+	'environmentDiffuse',
 	'bumpScale',
 	'displacementScale',
 	'displacementBias',
 	...RANGED.map(([key]) => key),
+]);
+
+/** The names of `STANDARD_VALUES` that a custom material never reads, so its `set` refuses them. */
+const UNREAD_VALUES: ReadonlySet<string> = new Set([
+	'anisotropy',
+	'bumpScale',
+	'displacementScale',
+	'displacementBias',
 ]);
 
 /**
@@ -4541,7 +4564,7 @@ function checkUniform(uniform: CompiledUniform, value: UniformValue, call: strin
 
 /** True for a standard value that `set` writes itself, which the uniform writes skip. */
 function isStandard(name: string, call: string): boolean {
-	return STANDARD_VALUES.has(name) && call.endsWith('.set');
+	return STANDARD_VALUES.has(name) && !UNREAD_VALUES.has(name) && call.endsWith('.set');
 }
 
 /**
@@ -5535,9 +5558,11 @@ class ShaderMaterial extends Material<ShaderValues> {
 	 */
 	override set(options: ShaderValues): void {
 		const { uniforms, call } = this;
-		checkUniforms(uniforms, options, call);
+		// A boolean is a standard value, or a wrong one that the check below refuses.
+		const values = options as Readonly<Record<string, UniformValue | undefined>>;
+		checkUniforms(uniforms, values, call);
 		super.set(options);
-		writeUniforms(this.core, this.id, uniforms, options, call);
+		writeUniforms(this.core, this.id, uniforms, values, call);
 	}
 
 	/**

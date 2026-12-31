@@ -584,9 +584,15 @@ impl FogVolumePass {
     /// thread that draws replaced the GPU. The pipelines keep their ids, which the cache creates
     /// again.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
         self.created = false;
-        self.bound = None;
         self.history = None;
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
+        self.bound = None;
     }
 
     /// Forgets the last grid, so the next frame that draws the grid reads none: after frames that
