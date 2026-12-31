@@ -146,8 +146,10 @@ The far cases get worse:
   on the untouched blades picture, under a criterion of local contrast. The criterion replaces a
   count of pixels darker than the plain ground by 5 levels, which the new soft shade would count
   too: that count is 20502 against the old 2294.
-- A thick field of tall blades darkens the ground by 0.35, where the old search darkened it by
-  0.42. Both figures lie below the exact shade of a dense field.
+- A thick field of tall blades darkens the ground by 0.273 on the merged look tree, on all three
+  tiers (0.2729 WebGPU, 0.2734 compatibility mode, 0.2733 WebGL2), where the old three.js search's
+  bound on the same scene is 0.347. Before the merge with the look work the figures were 0.35
+  against the old search's 0.42. All lie below the exact shade of a dense field.
 - The large sphere's floor contact darkens by 0.126 to 0.139 with the wide settings, where the
   old search darkened it by 0.093 to 0.098 and three.js's `GTAOPass` darkens by 0.143.
 

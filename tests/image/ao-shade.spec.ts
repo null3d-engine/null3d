@@ -117,8 +117,12 @@ const BLADE_DOT = 5;
  * it by more than `BLADE_DOT`.
  */
 const MOST_BLADE_DOTS = 150;
-/** The share of its light that occlusion takes from the thick field, and how far it may stray. */
-const THICK_SHADE = 0.347;
+/**
+ * The share of its light that occlusion takes from the thick field, and how far it may stray. The
+ * slab search of D-518 darkens a thick field less than the old three.js search whose bound is 0.347:
+ * the merged look tree measures 0.2729, 0.2734 and 0.2733 on WebGPU, compatibility mode and WebGL2.
+ */
+const THICK_SHADE = 0.273;
 const THICK_STRAY = 0.04;
 /** How much darker a pixel is where a dark tap spread over blades, in levels, and the most of them. */
 const BLOT = 60;
