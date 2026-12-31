@@ -172,6 +172,7 @@ pub(super) enum Phase {
 
 /// Records a bind group of `layout` that binds `buffers` in order, then the cell offsets texture,
 /// then `textures`.
+#[optimize(size)]
 fn push_offsets_group(
     list: &mut DrawList,
     group: u32,
@@ -367,6 +368,7 @@ impl Culling {
     }
 
     /// Creates a view's parameter buffer, unless it exists.
+    #[optimize(size)]
     pub(super) fn add_view(
         &mut self,
         list: &mut DrawList,
@@ -424,6 +426,7 @@ impl Culling {
     /// them must then bind again. With `direct_draws`, the CPU fills the instances and no such group
     /// exists, so it returns false.
     #[allow(clippy::too_many_arguments)]
+    #[optimize(size)]
     pub(super) fn apply(
         &mut self,
         list: &mut DrawList,
@@ -477,6 +480,7 @@ impl Culling {
     /// and binds its two culling groups again when a buffer they bind is new, or the last frame's
     /// matrix buffers are (`last_recreated`): one for each frame parity, each with that parity's
     /// copy of the last frame's matrices, `last`, where other views bind their pyramid.
+    #[optimize(size)]
     pub(super) fn apply_motion(
         &mut self,
         list: &mut DrawList,
@@ -523,6 +527,7 @@ impl Culling {
     /// `binding_bytes` each. Returns whether its culling group must be made again, because a
     /// buffer of its own is new, or one that `shared_recreated` names, or its phases changed; and
     /// whether a buffer of its own is new.
+    #[optimize(size)]
     fn size_buffers(
         &mut self,
         list: &mut DrawList,
@@ -578,6 +583,7 @@ impl Culling {
     /// draw, whose count the GPU writes. The instance buffer also takes uploads, and binds no
     /// group: no culling dispatches read or write it, so only the device's largest buffer bounds
     /// it, not the largest storage binding.
+    #[optimize(size)]
     fn apply_direct(
         &mut self,
         list: &mut DrawList,
