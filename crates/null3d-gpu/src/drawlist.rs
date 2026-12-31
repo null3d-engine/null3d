@@ -892,6 +892,10 @@ pub mod layout {
     /// textures that the step reads with `textureLoad`. The third is the target of screen-space
     /// reflections' trace, which only the denoise reads, while they draw.
     pub const AO: u32 = 18;
+    /// Group 0 of capsule shadows' pass: its uniform block, which the vertex shader reads too, then
+    /// the depth copy and the horizon step's target, which the fragment shader reads with
+    /// `textureLoad`.
+    pub const CAPSULE: u32 = 76;
     /// The background's group: its uniform block, then a cube texture and its filtering sampler.
     /// It is group 1 of the cube and sky backgrounds, and group 2 of the texture background,
     /// which reads only the uniform block.
@@ -1449,6 +1453,12 @@ pub mod state_flags {
     /// object's shadow falls on it. The thread that draws makes this shader from the receiving
     /// build's text, so the flag needs no build of its own.
     pub const CLOUD_SHADOWS_ONLY: u32 = 2048;
+    /// Writes only the first color channel, and keeps the others as the target holds them.
+    pub const COLOR_RED_ONLY: u32 = 8192;
+    /// The target channel keeps the smaller of its own value and the fragment's, channel by
+    /// channel, as capsule shadows blend the shade that a capsule hides into the screen texture's
+    /// occlusion without counting the shade twice.
+    pub const BLEND_MIN: u32 = 16384;
     /// Every flag.
     pub const ALL: u32 = CULL_NONE
         | LINE_LIST
@@ -1460,7 +1470,9 @@ pub mod state_flags {
         | NO_COLOR_WRITE
         | ALPHA_TO_COVERAGE
         | DEPTH_OR_EQUAL
-        | CLOUD_SHADOWS_ONLY;
+        | CLOUD_SHADOWS_ONLY
+        | COLOR_RED_ONLY
+        | BLEND_MIN;
 }
 
 /// Vertex formats. Every vertex has a position and a normal. A format adds optional attributes
@@ -2007,6 +2019,9 @@ pub mod sizes {
     /// Bytes of one vertex of the debug lines: its position relative to the camera, three 32-bit
     /// floats, then its sRGB color, four bytes from red to alpha.
     pub const LINE_VERTEX_BYTES: u32 = 16;
+    /// Bytes of one capsule of capsule shadows: the first end of its segment relative to the
+    /// camera, three 32-bit floats and its radius in the fourth, then its other end, three floats.
+    pub const CAPSULE_RECORD_BYTES: u32 = 28;
     /// Bytes of the uniform block of the directional light's shadow cascades: four matrices, then
     /// seven vectors.
     pub const SHADOW_UNIFORM_BYTES: u32 = 368;
@@ -2513,6 +2528,11 @@ pub mod template {
     pub const LOCAL_EXPOSURE_GRID: u32 = 123;
     /// The step that blurs the grid and the brightness into the texture that the final pass reads.
     pub const LOCAL_EXPOSURE_ATLAS: u32 = 124;
+    /// Capsule shadows: a box around each capsule's reach, whose fragment rebuilds the surface from
+    /// the depth copy, takes its normal from the horizon step and writes the share of the ambient
+    /// light that the capsule hides into the screen texture's first channel. Its group 0 has
+    /// layout [`CAPSULE`](super::layout::CAPSULE).
+    pub const CAPSULE: u32 = 136;
 
     /// The highest casters of each part of a cascade of the sun's shadow map (see
     /// `null3d_render::sun_reach`): one triangle, whose first vertex names the cascade. Only WebGPU
@@ -2542,7 +2562,7 @@ pub mod template {
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 135] = [
+    pub const NAMES: [(&str, u32); 136] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2681,6 +2701,7 @@ pub mod template {
         ("CLOUD_KEPT", CLOUD_KEPT),
         ("CLOUD_KEPT_ATMOSPHERE", CLOUD_KEPT_ATMOSPHERE),
         ("CLOUD_KEPT_LAYERS", CLOUD_KEPT_LAYERS),
+        ("CAPSULE", CAPSULE),
         ("UPSCALE_CONVERT", UPSCALE_CONVERT),
         ("UPSCALE_TEMPORAL", UPSCALE_TEMPORAL),
         ("CUSTOM_FIRST", CUSTOM_FIRST),
@@ -2867,6 +2888,7 @@ pub mod groups {
         (template::AO_DEPTH_MS, own!(layout::AO_DEPTH_MS)),
         (template::AO, own!(layout::AO)),
         (template::AO_DENOISE, own!(layout::AO)),
+        (template::CAPSULE, own!(layout::CAPSULE)),
         (template::BOUNCE_TRACE, own!(layout::BOUNCE)),
         (template::BOUNCE_DENOISE, own!(layout::BOUNCE)),
         (template::BOUNCE_MEASURE, own!(layout::BOUNCE)),
@@ -3316,6 +3338,7 @@ const GENERATED_LAYOUTS: &[(&str, u32)] = &[
     ("AO_DEPTH", layout::AO_DEPTH),
     ("AO_DEPTH_MS", layout::AO_DEPTH_MS),
     ("AO", layout::AO),
+    ("CAPSULE", layout::CAPSULE),
     ("BACKGROUND", layout::BACKGROUND),
     ("CLOUDS", layout::CLOUDS),
     ("CLOUDS_ATMOSPHERE", layout::CLOUDS_ATMOSPHERE),
@@ -3522,6 +3545,8 @@ pub fn typescript_constants() -> String {
                 ("ALPHA_TO_COVERAGE", state_flags::ALPHA_TO_COVERAGE),
                 ("DEPTH_OR_EQUAL", state_flags::DEPTH_OR_EQUAL),
                 ("CLOUD_SHADOWS_ONLY", state_flags::CLOUD_SHADOWS_ONLY),
+                ("BLEND_MIN", state_flags::BLEND_MIN),
+                ("COLOR_RED_ONLY", state_flags::COLOR_RED_ONLY),
             ],
         ),
         ("TEMPLATE", &template::NAMES),
@@ -3583,6 +3608,7 @@ pub fn typescript_constants() -> String {
                 ("CULL_OCCLUSION_BYTES", sizes::CULL_OCCLUSION_BYTES),
                 ("CULL_PARAMS_BYTES", sizes::CULL_PARAMS_BYTES),
                 ("LINE_VERTEX_BYTES", sizes::LINE_VERTEX_BYTES),
+                ("CAPSULE_RECORD_BYTES", sizes::CAPSULE_RECORD_BYTES),
                 ("SHADOW_UNIFORM_BYTES", sizes::SHADOW_UNIFORM_BYTES),
                 (
                     "SHADOW_TILES_UNIFORM_BYTES",

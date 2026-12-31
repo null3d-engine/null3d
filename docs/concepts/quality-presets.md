@@ -111,7 +111,7 @@ WebGPU and WebGL2 both run Low, Medium, High and Ultra. Most settings draw the s
 | GPU occlusion culling (`gpuOcclusion`) | Off, since it needs compute shaders. Every object then draws, and the picture is the same. |
 | Shadow map and hero tile size (`shadowMapSize`, `heroTileSize`) | A device whose textures stop below a size draws the largest power of two that it holds. WebGL2 devices hold at least 2,048. |
 
-Ambient occlusion, contact shadows and every effect that needs HDR color need float render targets on WebGL2. A device without them draws none of these at any preset, so the preset does not change that.
+Ambient occlusion, contact shadows, capsule shadows and every effect that needs HDR color need float render targets on WebGL2. A device without them draws none of these at any preset, so the preset does not change that.
 
 The move to FXAA happens only when the light will really draw. The bounce light draws while the scene sets no light probe grid, which replaces it. The subsurface blur draws while a material has a scatter radius. A scene with a probe grid and no such material keeps MSAA. The move happens once, during the first frames or later in play when a scattering material arrives, and the engine keeps HDR color for its life. It holds even when the page's `antialias` option asks for MSAA.
 
@@ -480,7 +480,7 @@ On every GPU path, the cutoff of the standard and basic materials joins the prep
 
 On WebGL2 a masked custom material that reads the scene's depth stays out, as the prepass draws before that depth exists. The prepass keeps only the pixels that the cutoff keeps. Levels of detail of the standard and basic materials join it while they fade, with only the pixels that the fade keeps.
 
-On WebGL2, every preset turns the prepass on, except on the [lowest quality tier](#the-lowest-quality-tier). On WebGPU and in its compatibility mode, every preset leaves it off, and only a tablet with 4 GB of memory or less that starts in that tier draws it. The preset table shows this default. Ambient occlusion, [contact shadows](shadows.md#contact-shadows), screen-space bounce light and screen-space reflections read the prepass's depth.
+On WebGL2, every preset turns the prepass on, except on the [lowest quality tier](#the-lowest-quality-tier). On WebGPU and in its compatibility mode, every preset leaves it off, and only a tablet with 4 GB of memory or less that starts in that tier draws it. The preset table shows this default. Ambient occlusion, [contact shadows](shadows.md#contact-shadows), [capsule shadows](post-processing.md#capsule-shadows), screen-space bounce light and screen-space reflections read the prepass's depth.
 
 So they draw the prepass while they run, whatever the preset or the option says. Bounce light runs on High and Ultra on WebGPU and WebGL2, so those presets draw the prepass there.
 
@@ -515,7 +515,7 @@ High and Ultra turn it on for desktops. Phones and tablets keep it off on every 
 
 The `gpuOcclusion` option of `createEngine` replaces the preset's choice, and `?occlusion=on` or `?occlusion=off` wins over the option, to compare the scene's GPU time. It is fixed while the engine runs. It runs only on WebGPU, so `quality.settings.gpuOcclusion` is false on WebGL2. It does not run on the direct-draw path, even where the setting reads true ([When it is on](culling.md#when-it-is-on)).
 
-It runs beside the depth prepass, which ambient occlusion and screen-space bounce light turn on.
+It runs beside the depth prepass, which ambient occlusion, capsule shadows and screen-space bounce light turn on.
 
 ## Hard limits on each device
 
@@ -712,7 +712,7 @@ The scale can stop at `minRenderScale` while frames still take too long. The gov
 3. The shadow filter blends 3 x 3 texels instead of 5 x 5.
 4. Bloom's chain halves its base, once, while the base has more than 64 texels on the canvas's shorter side. Each level draws into a corner of half its target, so the chain loses its finest level. The glow keeps its size, with a softer core, and no target is made. This step happens only while bloom is on.
 5. Ambient occlusion draws at a quarter of the render size instead of half. This step happens only while ambient occlusion draws at half the size.
-6. Ambient occlusion draws nothing, which removes its passes and the depth prepass that it forces. This step happens only while ambient occlusion draws, and only after the steps above. A device that holds its frame rate never reaches it.
+6. Ambient occlusion draws nothing, which removes its passes. The depth prepass stays while capsule shadows or screen-space bounce light draws. This step happens only while ambient occlusion draws, and only after the steps above. A device that holds its frame rate never reaches it.
 7. Screen-space reflections trace at a quarter of the render size instead of half. This step happens only while reflections trace at half the size.
 8. Contact shadows take 4 steps per ray. This step happens only while the directional light casts shadows and `contactShadowSteps` is above 4.
 9. Far characters update their poses half as often, up to every 4th frame. Each step doubles the interval, so the step happens only while the `farAnimationInterval` setting is below 4. A sketch reads `quality.governor.farAnimationInterval` to give it to its far characters ([Animation](../api/animation.md#crowds)).
@@ -736,7 +736,7 @@ Some devices reach the lowest render scale and still miss the target. Below the 
 
 The tier cuts the render scale's floor to one third of the canvas's width and height, on phones too. At a pixel ratio of 1.5, the scene then has half a device pixel per CSS pixel, and [thin geometry breaks up](#thin-geometry-at-a-low-render-scale). A [`minPixelRatio`](#a-floor-in-css-pixels) stops the scale earlier.
 
-The tier also turns bloom off, and draws reflection passes at a quarter of the render size. WebGL2 draws no depth prepass in the tier.
+The tier also turns bloom off, and draws reflection passes at a quarter of the render size. WebGL2 draws no depth prepass in the tier, unless capsule shadows need one.
 
 The sun's cast shadows stay on, because switching them off and on with the tier read as a flash in the picture. They get cheaper instead. Each pixel reads the shadow map once, with a `shadowFilter` of 1. Far cascades draw every 8th frame, also while something moves in them, so a far shadow can trail its object for a moment. A [hero shadow](shadows.md#a-hero-shadow) falls back to the cascades' own map.
 
