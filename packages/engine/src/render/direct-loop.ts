@@ -32,6 +32,7 @@ export function runDirectLoop(
 		(timestamp) => {
 			if (stopped || Atomics.load(slots, Slot.Running) === 0) return;
 			presenter.tick(timestamp);
+			presenter.stepWarm(timestamp);
 			presenter.wakeBeforeNextFrame();
 			presenter.applyResize();
 			if (pending === 0) {

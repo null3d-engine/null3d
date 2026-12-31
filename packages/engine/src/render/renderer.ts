@@ -74,6 +74,12 @@ export interface Renderer extends CanvasHolder {
 	 */
 	timeIdleWork?(): Promise<number | undefined>;
 	/**
+	 * Lets the hidden draws of a GPU path that has them take one step inside the drawing thread's
+	 * requestAnimationFrame callback, with the callback's timestamp. A command that the backend
+	 * notes outside a callback waits for the next step.
+	 */
+	stepWarm?(timestamp: number): void;
+	/**
 	 * The distinct pipelines that the renderer built up to and including the first frame that it
 	 * drew, which is the count of the list that `listBuilds` hears. 0 before that frame.
 	 */

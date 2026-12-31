@@ -2,9 +2,11 @@
 // so a start draws one hidden pixel with each program as soon as it can. The draws fill a 1 by 1
 // target of the pipeline's formats and sample count, with the pipeline's blend, masks and vertex
 // layout, so the driver builds the pipeline that the scene's first draws use. A fence waits between
-// two draws, so they do not hold up the page. The module loads on demand from the WebGL2 backend,
-// stops and frees every GL object once the scene shows, and does nothing on a lost context or where
-// builds ahead stall the page.
+// two draws, so they do not hold up the page. The hidden draws draw only inside the drawing thread's
+// requestAnimationFrame callback: that thread's frame loop steps them once per callback, and a
+// command noted outside a callback waits for the next step. The module loads on demand from the
+// WebGL2 backend, stops and frees every GL object once the scene shows, and does nothing on a lost
+// context or where builds ahead stall the page.
 
 import * as G from '../../generated/gpu';
 import { drawsTwoColors } from '../build-kinds';
@@ -84,9 +86,9 @@ const NO_DRAW_BUFFERS = [0];
 const COLOR_ATTACHMENT1 = 0x8ce1;
 const TWO_DRAW_BUFFERS = [0x8ce0, COLOR_ATTACHMENT1];
 
-/** How often the hidden draws look for a program that can be drawn and a fence that has finished. */
+/** The least time between two steps, in ms, measured from the frame callback's timestamps. */
 const LOOK_MS = 4;
-/** The looks between two questions about the background compiles, which are slow on some browsers. */
+/** The steps between two questions about the background compiles, which are slow on some browsers. */
 const COMPILE_LOOKS = 4;
 /** The least time that the hidden draws get between two pauses, in ms. */
 const PAUSE_GAP_MS = 100;
@@ -112,9 +114,10 @@ export class WarmDraws {
 	private zero: WebGLBuffer | null = null;
 	private vertices: WebGLBuffer | null = null;
 	private activeVao: WebGLVertexArrayObject | null = null;
-	private timer: ReturnType<typeof setInterval> | undefined;
 	private stopped = false;
-	/** The looks so far, of which each `COMPILE_LOOKS`th asks about the background compiles. */
+	/** The timestamp of the last step that ran, in ms, or -Infinity before the first. */
+	private lastStep = Number.NEGATIVE_INFINITY;
+	/** The steps so far, of which each `COMPILE_LOOKS`th asks about the background compiles. */
 	private looks = 0;
 	/** When the pause ends, in ms: never for a granted one, until `resume`. */
 	private pausedUntil = 0;
@@ -151,7 +154,6 @@ export class WarmDraws {
 		if (this.stopped || key === undefined) return;
 		this.seen.add(key);
 		this.pending.delete(key);
-		this.wake();
 	}
 
 	/**
@@ -180,25 +182,17 @@ export class WarmDraws {
 	private schedule(key: string, words: Uint32Array): void {
 		if (this.stopped || this.seen.has(key) || this.warmed.has(key) || this.pending.has(key)) return;
 		this.pending.set(key, words);
-		this.wake();
-	}
-
-	/** Starts the timer when there is work, or stops it when none is left. */
-	private wake(): void {
-		if (this.pending.size === 0 && this.fence === null) {
-			if (this.timer !== undefined) clearInterval(this.timer);
-			this.timer = undefined;
-			return;
-		}
-		if (this.timer === undefined) this.timer = setInterval(() => this.step(), LOOK_MS);
 	}
 
 	/**
-	 * Takes one step: looks over the compiles, waits for the last hidden draw's fence, and draws
-	 * one waiting program that is ready. The timer calls it, and tests may call it directly.
+	 * Takes one step inside the drawing thread's animation frame callback: looks over the compiles,
+	 * waits for the last hidden draw's fence, and draws one waiting program that is ready. Steps run
+	 * at most once in `LOOK_MS` of the callback's timestamps. Nothing draws outside a callback.
 	 */
-	step(): void {
+	step(timestamp: number): void {
 		if (this.stopped) return;
+		if (timestamp - this.lastStep < LOOK_MS) return;
+		this.lastStep = timestamp;
 		const { gl, host } = this;
 		if (gl.isContextLost() || host.stopped()) {
 			this.stop();
@@ -210,7 +204,7 @@ export class WarmDraws {
 			gl.deleteSync(this.fence);
 			this.fence = null;
 		}
-		if (performance.now() < this.pausedUntil) return;
+		if (timestamp < this.pausedUntil) return;
 		for (const [key, command] of this.pending) {
 			const program = host.program(
 				command[1] as number,
@@ -225,10 +219,7 @@ export class WarmDraws {
 			} catch {
 				mode = undefined;
 			}
-			if (mode === undefined) {
-				this.wake();
-				return;
-			}
+			if (mode === undefined) return;
 			let drew = false;
 			try {
 				drew = this.draw(program, command, mode);
@@ -247,10 +238,8 @@ export class WarmDraws {
 				this.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
 				gl.flush();
 			}
-			this.wake();
 			return;
 		}
-		this.wake();
 	}
 
 	/** The target of a pipeline's formats, with the weighted layer's second color where `two` asks. */
@@ -443,8 +432,6 @@ export class WarmDraws {
 	stop(): void {
 		if (this.stopped) return;
 		this.stopped = true;
-		if (this.timer !== undefined) clearInterval(this.timer);
-		this.timer = undefined;
 		const { gl, host } = this;
 		if (!gl.isContextLost()) {
 			if (this.fence) {

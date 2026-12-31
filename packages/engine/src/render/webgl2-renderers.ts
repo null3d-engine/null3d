@@ -336,6 +336,15 @@ class WebGL2SceneRenderer implements Renderer {
 		}
 	}
 
+	/** Lets the hidden draws take one step inside this thread's animation frame callback. */
+	stepWarm(timestamp: number): void {
+		try {
+			this.backend.stepWarm(timestamp);
+		} catch (error) {
+			this.lostDuring(error);
+		}
+	}
+
 	/**
 	 * Draws a frame, and records what the backend did since the last draw: the frame's work, and
 	 * the pipelines that started to build for it. A frame during which the context is lost draws

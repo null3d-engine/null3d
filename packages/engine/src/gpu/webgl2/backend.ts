@@ -1840,6 +1840,15 @@ export class WebGL2Backend implements ViewHolder {
 		this.warm?.resume();
 	}
 
+	/**
+	 * Lets the hidden draws take one step inside the drawing thread's requestAnimationFrame
+	 * callback, with the callback's timestamp. A command that the backend notes outside a callback
+	 * waits for the next step.
+	 */
+	stepWarm(timestamp: number): void {
+		this.warm?.step(timestamp);
+	}
+
 	/** Stops the hidden draws and frees their GL objects. */
 	private stopWarm(): void {
 		if (this.warmStopped && !this.warm) return;

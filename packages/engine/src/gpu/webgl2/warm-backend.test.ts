@@ -78,9 +78,17 @@ function fakeContext(samplers: Samplers) {
 }
 
 const TEMPLATE = G.TEMPLATE_CUSTOM_FIRST;
-/** The time that a few looks of the hidden draws take, at 4 ms each. */
-const LOOKS_MS = 40;
-const looks = () => new Promise((resolve) => setTimeout(resolve, LOOKS_MS));
+/** The frame callback timestamps for the hidden draws' steps, on the clock that pauses use. */
+let frameAt = performance.now();
+const nextFrame = (ms = 16): number => (frameAt = Math.max(frameAt + ms, performance.now()));
+
+/** Steps the hidden draws as the drawing thread's frame callbacks do. */
+function steps(backend: WebGL2Backend, count = 1, ms = 16): void {
+	for (let k = 0; k < count; k++) backend.stepWarm(nextFrame(ms));
+}
+
+/** Lets the pending dynamic import and its callbacks settle. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** A backend whose hidden draws have loaded, with one custom template of two builds. */
 async function started(
@@ -103,7 +111,7 @@ async function started(
 	backend.startWarm();
 	whileLoading(backend);
 	await import('./warm-draws');
-	await looks();
+	await settle();
 	const stage = { source: '', uniformBlocks: [], textures: [] };
 	const build = (permutation: number) => ({
 		permutation,
@@ -172,7 +180,7 @@ describe('the hidden draws of the WebGL2 backend', () => {
 	it('draw once with each pipeline that a frame creates, and free what they made', async () => {
 		const { backend, calls, live, errors } = await started();
 		replay(backend, [...create(1), ...create(2, { flags: G.STATE_BLEND_NORMAL })], false);
-		await looks();
+		steps(backend, 2);
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(2);
 		expect(madeForDraws(live)).toContain('createFramebuffer');
 		backend.takeListing();
@@ -180,7 +188,7 @@ describe('the hidden draws of the WebGL2 backend', () => {
 		expect(errors).toEqual([]);
 		// A pipeline that comes after the first frame gets none.
 		replay(backend, create(3, { flags: G.STATE_CULL_NONE }), false);
-		await looks();
+		steps(backend, 2);
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(2);
 	});
 
@@ -192,18 +200,18 @@ describe('the hidden draws of the WebGL2 backend', () => {
 			[...create(1), ...create(2, blended), ...setPipeline(1), ...setPipeline(2)],
 			false,
 		);
-		await looks();
+		steps(backend, 2);
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(2);
 		const drawn = await started();
 		replay(drawn.backend, [...create(1), ...create(2, blended), ...setPipeline(1)], true);
-		await looks();
+		steps(drawn.backend, 2);
 		expect(named(drawn.calls, 'drawArraysInstanced')).toHaveLength(1);
 	});
 
 	it('draw into the target of the pipeline: its samples, and both colors of the weighted layer', async () => {
 		const { backend, calls, constant } = await started();
 		replay(backend, create(1, { samples: 4 }), false);
-		await looks();
+		steps(backend, 1);
 		expect(named(calls, 'renderbufferStorageMultisample').map((call) => call[2])).toEqual([4]);
 		calls.length = 0;
 		const weighted = {
@@ -212,7 +220,7 @@ describe('the hidden draws of the WebGL2 backend', () => {
 			flags: G.STATE_BLEND_ADDITIVE,
 		};
 		replay(backend, create(2, weighted), false);
-		await looks();
+		steps(backend, 1);
 		expect(named(calls, 'renderbufferStorage').map((call) => call[2])).toEqual([
 			constant('RGBA16F'),
 			constant('R16F'),
@@ -239,7 +247,7 @@ describe('the hidden draws of the WebGL2 backend', () => {
 			],
 		);
 		replay(backend, create(1), false);
-		await looks();
+		steps(backend, 1);
 		const stores = [...named(calls, 'texStorage2D'), ...named(calls, 'texStorage3D')];
 		expect(new Set(stores.map((call) => call[3]))).toEqual(
 			new Set([constant('RGBA8'), constant('RGBA32UI'), constant('DEPTH_COMPONENT24')]),
@@ -260,12 +268,12 @@ describe('the hidden draws of the WebGL2 backend', () => {
 		const cache = (backend as unknown as { viewport: number[] }).viewport;
 		cache.splice(0, 4, 1, 2, 30, 40);
 		replay(backend, create(1), false);
-		await looks();
+		steps(backend, 1);
 		expect(state.framebuffer).toBe(inside);
 		expect(named(calls, 'viewport').at(-1)).toEqual(['viewport', 1, 2, 30, 40]);
 		cache.fill(-1);
 		replay(backend, create(2, { flags: G.STATE_CULL_NONE }), false);
-		await looks();
+		steps(backend, 1);
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(2);
 		expect(errors).toEqual([]);
 	});
@@ -277,7 +285,7 @@ describe('the hidden draws of the WebGL2 backend', () => {
 		(backend as unknown as { refused: (name: string) => void }).refused = (name) =>
 			refused.push(name);
 		replay(backend, create(1), false);
-		await looks();
+		steps(backend, 2);
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(0);
 		expect(refused).toEqual([]);
 		// The scene's own draw links the program again and takes it.
@@ -292,17 +300,17 @@ describe('the hidden draws of the WebGL2 backend', () => {
 		const { backend, calls, state } = await started();
 		state.signaled = false;
 		replay(backend, [...create(1), ...create(2, { flags: G.STATE_CULL_NONE })], false);
-		await looks();
+		steps(backend, 2);
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(1);
 		// One draw is on its way, so the timing waits, and no other draw starts.
 		expect(backend.pauseWarm()).toBe(false);
 		state.signaled = true;
-		await looks();
+		steps(backend, 1);
 		expect(backend.pauseWarm()).toBe(true);
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(1);
 		backend.resumeWarm();
 		expect(backend.pauseWarm()).toBe(false);
-		await looks();
+		steps(backend, 1);
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(2);
 	});
 
@@ -310,12 +318,12 @@ describe('the hidden draws of the WebGL2 backend', () => {
 		const { backend, calls, state } = await started();
 		state.signaled = false;
 		replay(backend, [...create(1), ...create(2, { flags: G.STATE_CULL_NONE })], false);
-		await looks();
+		steps(backend, 2);
 		expect(backend.pauseWarm()).toBe(false);
 		state.signaled = true;
-		await looks();
+		steps(backend, 1);
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(1);
-		await new Promise((resolve) => setTimeout(resolve, 500));
+		steps(backend, 1, 600);
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(2);
 	});
 
@@ -324,10 +332,10 @@ describe('the hidden draws of the WebGL2 backend', () => {
 			expect(loading.pauseWarm()).toBe(true);
 		});
 		replay(backend, create(1), false);
-		await looks();
+		steps(backend, 1);
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(0);
 		backend.resumeWarm();
-		await looks();
+		steps(backend, 1);
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(1);
 	});
 
@@ -344,22 +352,22 @@ describe('the hidden draws of the WebGL2 backend', () => {
 		const { backend, calls, slots } = await started();
 		Atomics.store(slots, Slot.BuildsAheadStall, 1);
 		replay(backend, [...create(1), ...create(2, { flags: G.STATE_CULL_NONE })], false);
-		await looks();
+		steps(backend, 2);
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(0);
 	});
 
 	it('draw nothing where builds ahead stall the page, or on a lost context', async () => {
 		const stalled = await started({}, [], true);
 		replay(stalled.backend, create(1), false);
-		await looks();
+		steps(stalled.backend, 2);
 		expect(named(stalled.calls, 'drawArraysInstanced')).toHaveLength(0);
 		const { backend, calls, state } = await started();
 		state.signaled = false;
 		replay(backend, [...create(1), ...create(2, { flags: G.STATE_CULL_NONE })], false);
-		await looks();
+		steps(backend, 2);
 		state.lost = true;
 		calls.length = 0;
-		await looks();
+		steps(backend, 1);
 		expect(calls.filter(([name]) => name !== 'isContextLost')).toEqual([]);
 	});
 });
