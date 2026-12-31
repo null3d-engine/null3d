@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import type { PipelineList } from '../gpu/early-builds';
 import { controlViews, createControlBuffer, Slot } from '../shared/control';
 import { createMetricsBuffer } from '../shared/metrics';
 import { captureFrame, startDrawing } from './draw';
@@ -23,6 +24,13 @@ function drawing(replayed: number) {
 	const fake = { capture: (take: (from: typeof renderer) => unknown) => take(renderer) };
 	return { drawing: fake as unknown as Parameters<typeof captureFrame>[0], slots, inputs };
 }
+
+const FIRST_LIST: PipelineList = {
+	commands: [{ op: 7, template: 1, operands: [1, 2, 1, 0, 3, 0, 0, 0] }],
+};
+const SECOND_LIST: PipelineList = {
+	commands: [{ op: 7, template: 2, operands: [1, 2, 1, 0, 3, 0, 0, 0] }],
+};
 
 describe('captureFrame', () => {
 	it('names the frame that the renderer drew, not the one it read before the wait', async () => {
@@ -74,7 +82,7 @@ describe('startDrawing', () => {
 	async function lossyStart() {
 		const made: RendererOptions[] = [];
 		const renderers: ReturnType<typeof lostRenderer>[] = [];
-		const heard: number[][] = [];
+		const heard: PipelineList[] = [];
 		const make = async (_canvas: unknown, options: RendererOptions) => {
 			made.push(options);
 			const renderer = lostRenderer();
@@ -89,7 +97,7 @@ describe('startDrawing', () => {
 				tier: 'webgpu',
 				device: {} as RendererOptions['device'],
 				fail: () => {},
-				listBuilds: (list) => heard.push([...list]),
+				listBuilds: (list) => heard.push(list),
 			},
 			make as Parameters<typeof startDrawing>[1],
 		);
@@ -102,13 +110,13 @@ describe('startDrawing', () => {
 
 	it('gives a renderer after a loss no list listener once the start has its list', async () => {
 		const { made, heard, drawing, lose } = await lossyStart();
-		made[0]?.listBuilds?.(new Uint32Array([7, 1]));
+		made[0]?.listBuilds?.(FIRST_LIST);
 		await lose(0);
 		// The new device draws the scene as it is after the loss, which is not the start's first
 		// frame, so its list would replace the stored one with another scene's.
 		expect(made).toHaveLength(2);
 		expect(made[1]?.listBuilds).toBeUndefined();
-		expect(heard).toEqual([[7, 1]]);
+		expect(heard).toEqual([FIRST_LIST]);
 		await drawing.stop();
 	});
 
@@ -116,11 +124,11 @@ describe('startDrawing', () => {
 		const { made, heard, drawing, lose } = await lossyStart();
 		// The GPU was lost before the first frame drew, so the start has no list yet.
 		await lose(0);
-		made[1]?.listBuilds?.(new Uint32Array([8, 2]));
+		made[1]?.listBuilds?.(SECOND_LIST);
 		await lose(1);
 		expect(made).toHaveLength(3);
 		expect(made[2]?.listBuilds).toBeUndefined();
-		expect(heard).toEqual([[8, 2]]);
+		expect(heard).toEqual([SECOND_LIST]);
 		await drawing.stop();
 	});
 });

@@ -1388,3 +1388,30 @@ describe('BuildStallWatch', () => {
 		expect(stalls(600, undefined, true)).toBe(false);
 	});
 });
+
+describe('the hidden draws of a frame callback', () => {
+	let loop: RenderLoop | undefined;
+	afterEach(() => loop?.stop());
+
+	it('step once in each frame callback of the render loop and the direct loop, with its timestamp', () => {
+		const stamps: { loop: string; at: number }[] = [];
+		const rendererOf = (name: string) => {
+			const run = setup();
+			(run.renderer as { stepWarm?: (timestamp: number) => void }).stepWarm = (at) =>
+				stamps.push({ loop: name, at });
+			return run;
+		};
+		const three = [0, 1, 2].map((call) => (call * 1000) / DISPLAY_HZ);
+		const rendered = rendererOf('render');
+		loop = runRenderLoop(rendered.renderer, rendered.control, rendered.metrics, {});
+		refresh(DISPLAY_HZ, 3);
+		loop.stop();
+		const direct = rendererOf('direct');
+		loop = runDirectLoop(countingSketch(), direct.renderer, direct.control, direct.metrics, {});
+		refresh(DISPLAY_HZ, 3);
+		expect(stamps).toEqual([
+			...three.map((at) => ({ loop: 'render', at })),
+			...three.map((at) => ({ loop: 'direct', at })),
+		]);
+	});
+});

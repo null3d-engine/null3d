@@ -94,7 +94,6 @@ import {
 	PERMUTATION_SKIN,
 	PERMUTATION_VERTEX_COLOR,
 	PERMUTATION_VERTEX_TANGENT,
-	PERMUTATION_WEIGHTED,
 	SIZE_INDEX_STRIDE,
 	SIZE_INSTANCE_STRIDE,
 	SIZE_MAP_SLOTS,
@@ -269,6 +268,7 @@ import type {
 } from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
+import { drawsTwoColors } from '../build-kinds';
 import type { BuildQueue } from '../build-queue';
 import { CAPSULE_RECORDS } from '../capsule-records';
 import { debugShader } from '../debug-shaders';
@@ -677,9 +677,8 @@ const ALL_CHANNELS = 0xf;
 
 /**
  * The color targets of a pipeline of `template` that draws into `colorFormat`. The weighted
- * layer's pipelines draw into a second target too, its coverage sum in one 16-bit float: the
- * builds of the weighted bit, and the depth copy that draws first in the layer's pass, which
- * writes no color. Both targets blend the same way, as compatibility mode requires.
+ * layer's pipelines draw into a second target too, its coverage sum in one 16-bit float
+ * (`drawsTwoColors`). Both targets blend the same way, as compatibility mode requires.
  */
 function colorTargets(
 	colorFormat: GPUTextureFormat,
@@ -692,8 +691,9 @@ function colorTargets(
 	const writeMask =
 		stateFlags & STATE_NO_COLOR_WRITE ? 0 : stateFlags & STATE_COLOR_RED_ONLY ? 1 : ALL_CHANNELS;
 	const first: GPUColorTargetState = { format: colorFormat, blend, writeMask };
-	const two = (permutation & PERMUTATION_WEIGHTED) !== 0 || template === TEMPLATE_WEIGHTED_DEPTH;
-	return two ? [first, { format: 'r16float', blend, writeMask }] : [first];
+	return drawsTwoColors(template, permutation)
+		? [first, { format: 'r16float', blend, writeMask }]
+		: [first];
 }
 
 /**

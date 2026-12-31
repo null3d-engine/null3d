@@ -992,12 +992,19 @@ jobs:
         with:
           run: |
             bash "$RUNNER_TEMP/install.sh"
+            # A base from before --sizes-only built the shader compiler builds its tools first.
+            if ! grep -q SIZES_ONLY_TOOLS tools/build-wasm.ts; then
+              if grep -q -- "'--pages-only'" tools/build-wasm.ts; then bun tools/build-wasm.ts --pages-only; else bun run build; fi
+            fi
             bun tools/build-wasm.ts --sizes-only
       # A base from before the shader caches in CI builds every shader.
       - name: Build the base, which has no shader cache action
         if: steps.kept.outputs.cache-hit != 'true' && hashFiles('.github/actions/shaders/action.yml') == ''
         run: |
           bash "$RUNNER_TEMP/install.sh"
+          if ! grep -q SIZES_ONLY_TOOLS tools/build-wasm.ts; then
+            if grep -q -- "'--pages-only'" tools/build-wasm.ts; then bun tools/build-wasm.ts --pages-only; else bun run build; fi
+          fi
           bun tools/build-wasm.ts --sizes-only
       - name: Keep the base's sizes
         if: steps.kept.outputs.cache-hit != 'true'

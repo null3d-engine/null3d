@@ -51,6 +51,7 @@ export default defineConfig(({ command, isPreview }) => {
 				http2: servesHttp2(),
 				certDir: join(repo, DEV_CERT_DIR),
 				urlSwitches: true,
+				pipelineList: 'pipeline-lists.json',
 				shaders: { modules: ['lib/map-frame.wgsl', 'showcase/creek/ripple-light.wgsl'] },
 			}),
 			samplesServer(repo),

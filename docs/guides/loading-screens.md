@@ -480,7 +480,11 @@ Pipelines take time to build. A custom material's pipelines are among the slowes
 
 ### Repeat visits
 
-On a repeat visit, the engine builds the first frame's pipelines from a stored list as soon as their shaders arrive, which saves the most on a slow tablet ([pipeline-store.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/pipeline-store.ts), [A fast start](start-time.md#pipelines-on-phones)).
+On a repeat visit, the engine builds the first frame's pipelines from a stored list as soon as their shaders arrive, which saves the most on a slow tablet ([pipeline-store.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/pipeline-store.ts), [A fast start](start-time.md#pipelines-on-phones)). The list names each custom template by the content key of its shader and its place in that key's group, so it still matches when custom materials finish loading in another order.
+
+A first visit can use a similar list that ships with the page. `bunx @null3d/cli shaders record --pipelines pipeline-lists.json` records it in the same run as the shader permutation list, and the Vite plugin's `pipelineList` option names it. Each sketch reads its own lists alone. The build takes the file only when it is there, and a stale, broken or missing list never stops the scene ([Ship the first frame's pipelines for a first visit](shader-builds.md#ship-the-first-frames-pipelines-for-a-first-visit)).
+
+On WebGL2, a start also draws one hidden pixel with each program before the first frame, so the driver finishes its shaders during the load. The hidden draws stop and free their GL objects once the scene shows. Where builds ahead stall the page, as Safari on an iPhone can, nothing builds or draws ahead ([A fast start](start-time.md#pipelines-on-phones)).
 
 ## The first frame
 

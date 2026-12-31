@@ -332,6 +332,21 @@ describe("a module's custom materials", () => {
 		expect(keys[2]).not.toBe(keys[0]);
 	});
 
+	it('gives the dev server and a production build one key for one WGSL text when given its content key', () => {
+		const pack = new ShaderPack();
+		const moduleBuilds = new ModuleBuilds();
+		const key = 'the-source-key';
+		const values = [
+			moduleBuilds.value(pack, material({}), undefined, key),
+			moduleBuilds.value(pack, material(builds()), undefined, key),
+		];
+		const run = new Function(
+			`const ${LOAD_BUILDS} = () => undefined;\n${pack.unpacker()}\nreturn [${values.join(', ')}];`,
+		);
+		const keys = (run() as { key?: string }[]).map((shader) => shader.key);
+		expect(keys).toEqual([key, key]);
+	});
+
 	it('key a shader by every text of its builds, and alike after its JSON is read again', () => {
 		const long = (letter: string) => `// ${letter.repeat(4096)}\n`;
 		/** A material whose two builds hold the texts `a` and `b`. */

@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { switchedPath } from './page.js';
+import { recordedPipelineList } from './pipeline-lists.js';
 import { heldWarning, MISSED_GROUP, readLoading, waitForLoads } from './shader-loading.js';
 import { recordedWords } from './shader-words.js';
 
@@ -329,6 +330,8 @@ export async function loadSteps(file) {
  *   maxMs?: number,
  *   scrollDwell?: number,
  *   steps?: (context: { page: Page, log: (line: string) => void, path: string }) => Promise<void> | void,
+ *   onPipeline?: (entry: import('./pipeline-lists.js').ShippedList) => void,
+ *   project?: import('./pipeline-lists.js').ServedProject,
  * }} options
  * @returns {Promise<number[]>}
  */
@@ -336,7 +339,17 @@ async function recordPage(
 	browser,
 	base,
 	target,
-	{ click, log, liveMs = LIVE_MS, settleMs = SETTLE_MS, maxMs = MAX_MS, scrollDwell = 0, steps },
+	{
+		click,
+		log,
+		liveMs = LIVE_MS,
+		settleMs = SETTLE_MS,
+		maxMs = MAX_MS,
+		scrollDwell = 0,
+		steps,
+		onPipeline,
+		project = { base: new URL(base).pathname },
+	},
 ) {
 	// A server of the project may serve a local certificate, which this browser does not trust.
 	const tab = await browser.newPage({ ignoreHTTPSErrors: true });
@@ -381,6 +394,14 @@ async function recordPage(
 			}
 		}
 		const found = await recordedWords(tab);
+		if (onPipeline) {
+			const pipeline = await recordedPipelineList(tab, project);
+			if (!pipeline)
+				throw new Error(
+					'the page published no pipeline list. A page records one only when it draws its first frame.',
+				);
+			onPipeline(pipeline);
+		}
 		if (!target.live) {
 			// A held page names the groups that its loads start in the setup, which the held frame
 			// cannot make resident. The messages reach the page after the held result, so the state
@@ -407,6 +428,10 @@ async function recordPage(
  * list leaves out a page's words. A residency group that the page names and never makes resident
  * fails the run at once, with E1231. Gives every word that a page asked for, with `extra`, in order.
  *
+ * `onPipeline` hears each page's first-frame pipeline list under its sketch's name. `project` says
+ * how a dev server serves the project, which gives its sketches their names: without it, Vite's
+ * root is at the path of `base`.
+ *
  * @param {{
  *   browser: Browser,
  *   base: string,
@@ -419,6 +444,8 @@ async function recordPage(
  *   maxMs?: number,
  *   scrollDwell?: number,
  *   steps?: (context: { page: Page, log: (line: string) => void, path: string }) => Promise<void> | void,
+ *   onPipeline?: (entry: import('./pipeline-lists.js').ShippedList) => void,
+ *   project?: import('./pipeline-lists.js').ServedProject,
  *   log?: (line: string) => void,
  * }} options
  * @returns {Promise<number[]>}
@@ -435,6 +462,8 @@ export async function recordWords({
 	maxMs,
 	scrollDwell,
 	steps,
+	onPipeline,
+	project,
 	log = console.log,
 }) {
 	const words = new Set(extra.map((word) => word >>> 0));
@@ -454,6 +483,8 @@ export async function recordWords({
 					maxMs,
 					scrollDwell,
 					steps,
+					onPipeline,
+					project,
 				});
 			// A page that fails gets a second try, since a page that times out beside others is often
 			// slow rather than broken. A group that never became resident fails the run at once: a
