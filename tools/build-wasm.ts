@@ -202,24 +202,22 @@ const COMMITTED_RECORD = 'tools/size-baseline.json';
 /**
  * Brotli budget for each core WebAssembly file of the WebGL2 path, in KB. It is the next whole KB
  * over what the rendering features in progress take (D-510). It rose from 555 KB to 558 KB for
- * capsule shadows, by the owner's written permission recorded there, and to 559 KB for the merged
- * tree with mirrored objects: CI measured 571,344 bytes with threads (48 under 558 KB), but a
- * MacBook Pro M3 Max measured 571,800. Against main at 636dc6c9, that computer measured 571,800
- * and 570,290 bytes with and without threads, and 569,727 and 568,477 on main. CI run 52901313068
- * measured 571,344 and 571,180.
+ * capsule shadows, by the owner's written permission recorded there, then to 561 KB for the merged
+ * tree with mirrored objects, heat shimmer and the scene repair. A MacBook Pro M3 Max measured
+ * 573,320 bytes with threads and 572,767 without at commit fd41400037 (main 4e9f47f8b2). CI run
+ * 52901313068 at the earlier 2234fc2ab1 measured 571,344 and 571,180.
  */
-const WASM_BUDGET_KB = 559;
+const WASM_BUDGET_KB = 561;
 /**
  * Brotli budget for each core WebAssembly file of the WebGPU path, in KB, which also holds the
  * GPU-culled renderer's passes (D-499). It rose from 567 KB to 570 KB for capsule shadows, then to
- * 572 KB for the merged tree with mirrored objects (D-510), by the same permission. A build for
- * size of the capsule functions saved 730 bytes on the threaded WebGPU core but grew the threaded
- * WebGL2 core, so it was not kept. Against main at 636dc6c9, a MacBook Pro M3 Max measured
- * 584,643 bytes with threads and 583,503 without, and 582,443 and 580,936 on main; 571 KB
- * (584,704 bytes) left 61
- * bytes, inside the 64-byte machine margin. CI run 52901313068 measured 584,252 and 583,369.
+ * 574 KB for the merged tree with mirrored objects, heat shimmer and the scene repair (D-510), by
+ * the same permission. A build for size of the capsule functions saved 730 bytes on the threaded
+ * WebGPU core but grew the threaded WebGL2 core, so it was not kept. A MacBook Pro M3 Max measured
+ * 586,031 bytes with threads and 584,514 without at commit fd41400037 (main 4e9f47f8b2). CI run
+ * 52901313068 at the earlier 2234fc2ab1 measured 584,252 and 583,369.
  */
-const WEBGPU_WASM_BUDGET_KB = 572;
+const WEBGPU_WASM_BUDGET_KB = 574;
 /** The Brotli budget of the core WebAssembly file `file`, in KB, by its GPU path. */
 const wasmBudgetKb = (file: string) =>
 	file.includes('webgpu') ? WEBGPU_WASM_BUDGET_KB : WASM_BUDGET_KB;
