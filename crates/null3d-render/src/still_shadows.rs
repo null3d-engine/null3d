@@ -570,6 +570,7 @@ mod tests {
 
     use super::*;
     use crate::camera::{Affine, Lens, Perspective};
+    use crate::capsule::Capsules;
     use crate::caster_shapes::CasterShapes;
     use crate::debug_lines::LineStore;
     use crate::frame::{FrameBuilder, FrameInput};
@@ -1182,6 +1183,7 @@ mod tests {
                 structure_changed: frame == 1,
                 jobs: &jobs,
                 lines: lines.lines(),
+                capsules: Capsules::NONE,
                 lights: &[],
                 shadow_lights: &[],
                 light_table: None,

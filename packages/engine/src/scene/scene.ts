@@ -4129,6 +4129,11 @@ function propertyPath(
 	);
 }
 
+/** The strength that capsule shadows start with, which the core's default gives, in 32 bits. */
+const CAPSULE_SHADOW_STRENGTH = new Float32Array(
+	new Uint32Array([C.CAPSULE_DEFAULT_STRENGTH_BITS]).buffer,
+)[0] as number;
+
 /**
  * The scene: every object, the active camera, the lights and the background.
  *
@@ -4290,6 +4295,22 @@ export class Scene implements ViewHolder {
 	private vertexDrawMesh: MeshGeometry | undefined;
 	/** The segment mesh of line batches, which every line batch shares, made with the first. */
 	private lineMesh: MeshGeometry | undefined;
+	/** @internal True when the device draws the screen texture's float render targets. */
+	screenTargets = true;
+	/** @internal Asks for the code of capsule shadows. */
+	needCapsules: () => void = () => {};
+	/** The strength that `setCapsuleShadows` last set. */
+	private capsuleStrength = CAPSULE_SHADOW_STRENGTH;
+	/** The capsules the array in the core has room for. */
+	private capsuleCapacity = 0;
+	/** The array of capsules in the core's memory, made again after it grows or moves. */
+	private capsuleView: Float64Array | undefined;
+	/** The memory's generation that `capsuleView` was made in. */
+	private capsuleGeneration = -1;
+	/** True while the core draws capsules that the scene gave. */
+	private capsuleGiven = false;
+	/** True once a development build warned that capsule shadows stay off on this device. */
+	private warnedNoCapsules = false;
 	/** Raycasts and overlap queries, made on the first query. */
 	private sceneQueries: SceneQueries | undefined;
 	/** GPU picking's queries, made on the first pick. */
@@ -4466,6 +4487,18 @@ export class Scene implements ViewHolder {
 		this.particleMesh = undefined;
 		this.vertexDrawMesh = undefined;
 		this.lineMesh = undefined;
+		this.capsuleCapacity = 0;
+		this.capsuleView = undefined;
+		this.capsuleGeneration = -1;
+		if (this.capsuleGiven) {
+			this.capsuleGiven = false;
+			this.core.check(this.core.glue.setCapsules(0), 'destroy', undefined, true);
+		}
+		if (this.capsuleStrength !== CAPSULE_SHADOW_STRENGTH) {
+			this.capsuleStrength = CAPSULE_SHADOW_STRENGTH;
+			this.core.callValues()[0] = CAPSULE_SHADOW_STRENGTH;
+			this.core.check(this.core.glue.setCapsuleStrength(), 'destroy', undefined, true);
+		}
 		this.particleBuffers = 0;
 		this.vertexDraws = 0;
 		this.batchRows = 0;
@@ -4489,6 +4522,8 @@ export class Scene implements ViewHolder {
 		this.currentViews = undefined;
 		this.morphGeneration = -1;
 		this.morphTable = NO_FLOATS;
+		this.capsuleView = undefined;
+		this.capsuleGeneration = -1;
 	}
 
 	/** @internal The cameras of the last frames, for `screenToRay` and `worldToScreen`. */
@@ -6578,6 +6613,125 @@ export class Scene implements ViewHolder {
 	setDecalLayers(mask: number): void {
 		if (DEV) checkLayers('setDecalLayers', mask);
 		this.core.glue.setDecalLayers(mask >>> 0);
+	}
+
+	/**
+	 * Gives the capsules whose soft shadows darken the ambient light on the ground and on walls near
+	 * them, such as one for each person who stands in shade. `capsules` holds seven numbers for each
+	 * one, in meters: the two ends of its segment in world space, `ax, ay, az, bx, by, bz`, then its
+	 * radius. The ends are the centers of the capsule's two end balls. For a standing person, put the
+	 * lower end one radius above the ground, and the upper end one radius below the top of the head.
+	 * `count` gives how many of the array's capsules draw, all of them by default.
+	 *
+	 * Each call replaces the capsules and allocates nothing, so a sketch can fill one typed array and
+	 * pass it in each frame. Null or a count of 0 removes them. The patch fades to nothing about 1.5 m
+	 * from the capsule's surface. It never darkens the sun's direct light. Where ambient occlusion
+	 * darkens the same surface, the darker of the two counts, and `ao.intensity` scales both.
+	 *
+	 * The shadows draw on every quality preset. They stay off on a device without float render targets,
+	 * and on a page whose `leaveOut` names `'screen_light'`, where development builds throw E1449.
+	 * Throws E1213 for a count out of range or an array whose length is not a multiple of seven.
+	 * Development builds also throw E1213 for a radius that is not positive, and E1203 for a number
+	 * that is not finite.
+	 */
+	setCapsuleShadows(capsules: ArrayLike<number> | null, count?: number): void {
+		const call = 'setCapsuleShadows';
+		const { core } = this;
+		let drawn = 0;
+		let most = 0;
+		if (capsules !== null) {
+			const floats = capsules.length;
+			if (floats % C.CAPSULE_FLOATS !== 0)
+				throw new EngineError(
+					'E1213',
+					`${call}() got ${floats} numbers; a capsule takes ${C.CAPSULE_FLOATS}, the two ends of its segment and its radius.`,
+				);
+			most = floats / C.CAPSULE_FLOATS;
+			drawn = count ?? most;
+			if (!Number.isInteger(drawn) || drawn < 0 || drawn > most)
+				throw new EngineError(
+					'E1213',
+					`${call}() got ${String(drawn)} for count; it takes a whole number from 0 to ${most}, the array's capsules.`,
+				);
+			if (DEV) {
+				for (let k = 0; k < drawn; k++) {
+					const at = k * C.CAPSULE_FLOATS;
+					for (let i = 0; i < 6; i++) {
+						const value = capsules[at + i] as number;
+						if (!Number.isFinite(value))
+							throw new EngineError(
+								'E1203',
+								`${call}() got ${String(value)} for a capsule's segment; it takes finite numbers in meters.`,
+							);
+					}
+					const radius = capsules[at + 6] as number;
+					if (!(radius > 0 && Number.isFinite(radius)))
+						throw new EngineError(
+							'E1213',
+							`${call}() got ${String(radius)} for the radius of capsule ${k}; it takes a positive number of meters.`,
+						);
+				}
+			}
+		}
+		if (drawn > 0) core.useLighting('screen_light', call);
+		// Shaders without the screen's light would never read what the pass draws.
+		const available = this.screenTargets && !core.leftOut.includes('screen_light');
+		if (DEV && drawn > 0 && !this.screenTargets && !this.warnedNoCapsules) {
+			this.warnedNoCapsules = true;
+			console.warn(
+				'null3D: capsule shadows stay off on this device: they need float render targets, and the device has none. See the post-processing concepts page.',
+			);
+		}
+		if (capsules === null || drawn === 0 || !available) {
+			if (this.capsuleGiven) {
+				this.capsuleGiven = false;
+				core.check(core.glue.setCapsules(0), call, undefined, true);
+			}
+			return;
+		}
+		// The whole array goes over in one native copy, whatever the count: a view of its first part
+		// would be an object in every frame.
+		if (most > this.capsuleCapacity) {
+			const capacity = Math.max(most, 16, this.capsuleCapacity * 2);
+			core.checkGrowth(core.glue.reserveCapsules(capacity), call, undefined, true);
+			this.capsuleCapacity = capacity;
+			this.capsuleView = undefined;
+		}
+		this.capsuleArray().set(capsules);
+		core.check(core.glue.setCapsules(drawn), call, undefined, true);
+		this.capsuleGiven = true;
+		if (this.capsuleStrength > 0) this.needCapsules();
+	}
+
+	/**
+	 * Sets how much of the ambient light a capsule hides at most, from 0 to 1. It starts at 0.6 and
+	 * stays until another call sets it. At 0 the capsule shadows turn off. Throws E1203 for
+	 * a number that is not finite and E1213 for one outside 0 to 1.
+	 */
+	setCapsuleShadowStrength(strength: number): void {
+		const call = 'setCapsuleShadowStrength';
+		if (!(typeof strength === 'number' && Number.isFinite(strength)))
+			throw new EngineError('E1203', `${call}() got ${String(strength)} for strength.`);
+		if (strength < 0 || strength > 1)
+			throw new EngineError('E1213', `${call}() got ${strength} for strength; it takes 0 to 1.`);
+		this.capsuleStrength = strength;
+		if (strength > 0 && this.capsuleGiven) this.needCapsules();
+		const { core } = this;
+		core.callValues()[0] = strength;
+		core.check(core.glue.setCapsuleStrength(), call, undefined, true);
+	}
+
+	/** The capsules' array in the core's memory, made again after the memory grew or it moved. */
+	private capsuleArray(): Float64Array {
+		const { core } = this;
+		if (this.capsuleView === undefined || this.capsuleGeneration !== core.generation) {
+			this.capsuleView = core.f64(
+				core.glue.capsuleRecords(),
+				this.capsuleCapacity * C.CAPSULE_FLOATS,
+			);
+			this.capsuleGeneration = core.generation;
+		}
+		return this.capsuleView;
 	}
 
 	/** The ground that hides reflections' surfaces, while there is one. */

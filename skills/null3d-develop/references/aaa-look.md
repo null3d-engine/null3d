@@ -50,6 +50,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | A picture in a lamp's light | Window frames and leaves | `map` on a spot light (`api/lights#spot-light-maps`) |
 | Patterns of real lamps | Every wall lamp and street lamp close to a wall or a road | `readLampFile` and `map` on a point light (`api/lights#patterns-of-real-lamps`) |
 | Ambient occlusion | Every scene | `post.set({ ao: { radius: 0.5 } })` (`api/post#ambient-occlusion`) |
+| Capsule shadows | People and other upright objects in shade | `scene.setCapsuleShadows(capsules, count)` (`api/scene#capsule-shadows`) |
 
 ## 3. Sky and air
 

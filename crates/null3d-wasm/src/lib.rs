@@ -50,6 +50,7 @@ use null3d_render::arrays::{ArrayName, ArraysError, Data, MeshArrays, Values, fr
 use null3d_render::background::{Background, BackgroundSource, Sky, SkyLayer};
 use null3d_render::bloom::{self, Blend as BloomBlend, Bloom};
 use null3d_render::camera::{Lens, Orthographic, Perspective};
+use null3d_render::capsule::{self, CapsuleStore};
 use null3d_render::cloud_layers::{CloudKind, CloudLayer, CloudLayers, MOST_LAYERS};
 use null3d_render::cloud_shadow::CloudShadows;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
@@ -263,6 +264,8 @@ struct Engine {
     call_values: [f64; call_value::COUNT as usize],
     /// The debug lines of the next frame, which only development builds of the engine write.
     lines: LineStore,
+    /// The capsules that the scene gives, whose shadows darken the ambient light where they stand.
+    capsules: CapsuleStore,
     /// Skeletons, clips and animated instances, from the first `initAnimations` on.
     animations: Option<Animations>,
     /// Matrix buffers that a growth of the animation table replaced, each with the frame from
@@ -431,6 +434,7 @@ impl Engine {
             structure_changed: self.structure_changed,
             jobs,
             lines: self.lines.lines(),
+            capsules: self.capsules.capsules(),
             lights: self.lights.visible(),
             shadow_lights: self.lights.shadows(),
             light_table: Some(&self.lights),
@@ -866,6 +870,7 @@ pub fn init_engine(
         play_args: [0.0; play_arg::COUNT],
         call_values: [0.0; call_value::COUNT as usize],
         lines: LineStore::default(),
+        capsules: CapsuleStore::default(),
         animations: None,
         retired_matrices: Vec::new(),
         morphs: MorphWeights::new(),
@@ -1713,6 +1718,55 @@ pub fn draw_debug_lines(points: u32) -> u32 {
                 limit: e.lines.capacity(),
             })
         }
+    })
+}
+
+// --- Capsule shadows ---
+//
+// TypeScript writes each capsule as seven 64-bit floats into the array whose address
+// `capsuleRecords` gives, after `reserveCapsules` makes room for them, and `setCapsules` sets how
+// many of them draw, until the sketch replaces or clears them. Making room keeps the capsules
+// written since the last call, but can move the array, so TypeScript then reads its address again.
+
+/// Makes room for capsule shadow capsules.
+#[wasm_bindgen(js_name = reserveCapsules)]
+pub fn reserve_capsules(capsules: u32) -> u32 {
+    with_engine(|e| match e.capsules.reserve(capsules) {
+        Ok(()) => 0,
+        Err(_) => core_failure(CoreError::OutOfMemory {
+            bytes: capsules.saturating_mul((capsule::FLOATS * 8) as u32),
+        }),
+    })
+}
+
+/// The address of the capsules' array, seven 64-bit floats each.
+#[wasm_bindgen(js_name = capsuleRecords)]
+pub fn capsule_records() -> u32 {
+    value_with_engine(|e| Ok(address(e.capsules.records())))
+}
+
+/// Sets how many capsules the scene gives.
+#[wasm_bindgen(js_name = setCapsules)]
+pub fn set_capsules(capsules: u32) -> u32 {
+    with_engine(|e| {
+        if e.capsules.set_count(capsules) {
+            0
+        } else {
+            core_failure(CoreError::OutOfRange {
+                value: capsules,
+                limit: e.capsules.capacity(),
+            })
+        }
+    })
+}
+
+/// Sets capsule shadows' strength from the next frame on. The TypeScript API checks the value.
+#[wasm_bindgen(js_name = setCapsuleStrength)]
+pub fn set_capsule_strength() -> u32 {
+    with_engine(|e| {
+        let [strength] = e.call_values();
+        e.renderer.settings_mut().set_capsule_strength(strength);
+        0
     })
 }
 

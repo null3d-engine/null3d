@@ -114,6 +114,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | A picture in a lamp's light | Window frames and leaves | `map` on a spot light ([Spot light maps](../api/lights.md#spot-light-maps)) |
 | Patterns of real lamps | Every wall lamp and street lamp close to a wall or a road | `readLampFile` and `map` on a point light ([Patterns of real lamps](../api/lights.md#patterns-of-real-lamps)) |
 | Ambient occlusion | Every scene | `post.set({ ao: { radius: 0.5 } })` ([Ambient occlusion](../api/post.md#ambient-occlusion)) |
+| Capsule shadows | People and other upright objects in shade | `scene.setCapsuleShadows(capsules, count)` ([Capsule shadows](../concepts/post-processing.md#capsule-shadows)) |
 
 ## Sky and air
 
