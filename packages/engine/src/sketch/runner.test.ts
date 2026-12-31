@@ -93,19 +93,19 @@ import {
 	type SketchOptions,
 } from './define-sketch';
 import { INPUT_OFF_NOTES } from './input-off';
+import { JOB_TIMED_WORK } from './job-growth';
 import { type CheckHost, PlayReading } from './preset-check';
 import type { QualityStart, QualityUpdate, SketchQuality } from './quality';
 import {
 	FIRST_SIGHT_LIMIT_MS,
 	FRAMES_TO_RECOVER,
-	JOB_TIMED_WORK,
 	type ListedFiles,
 	runPipelined,
 	type SketchCore,
 	SketchRunner,
 	startListedFiles,
-	UPLOAD_STALL_SECONDS,
 } from './runner';
+import { UPLOAD_STALL_SECONDS } from './upload-stall';
 
 /** The core's frame steps, which the tests follow among the sketch's callbacks. */
 const FRAME_STEPS = new Set([
@@ -7151,13 +7151,61 @@ describe('SketchRunner and quality presets', () => {
 		const host = aheadHost.call(runner);
 		const medium = presetSettings('medium');
 		Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
-		host.prepare(medium);
+		host.apply(medium);
 		expect(asked).not.toHaveBeenCalled();
 		Atomics.store(control.slots, Slot.BuildsAheadStall, 0);
-		host.prepare({ ...medium, softShadowSamples: 0 });
+		host.apply({ ...medium, softShadowSamples: 0 });
 		expect(asked).not.toHaveBeenCalled();
-		host.prepare(medium);
+		host.apply(medium);
 		expect(asked.mock.calls).toEqual([[true]]);
+	});
+
+	it('gives the core the same settings for a preset that builds ahead as for a switch to it', async () => {
+		const calls = new Map<string, unknown[]>();
+		const { runner, stopDrawing } = await start(() => ({}));
+		stopDrawing();
+		const inner = runner as unknown as {
+			core: { callValues(): Float64Array };
+			sketch: { glue: Record<string, (...given: unknown[]) => unknown> };
+			aheadHost(): AheadHost;
+			applyFrameSettings(settings: ReturnType<typeof presetSettings>): void;
+		};
+		// Records each setter's last arguments, with the numbers that it takes from the call values.
+		const takesValues: Record<string, number> = {
+			setShadowQuality: 2,
+			setReflectionScale: 1,
+		};
+		inner.sketch.glue = new Proxy(inner.sketch.glue, {
+			get: (target, name: string) =>
+				name.startsWith('set') && name !== 'setLevelQuality'
+					? (...given: unknown[]) => {
+							const values = inner.core.callValues().slice(0, takesValues[name] ?? 0);
+							calls.set(name, [...given, ...values]);
+							return target[name]?.(...given) ?? 0;
+						}
+					: target[name],
+		});
+		for (const preset of ['low', 'medium', 'high', 'ultra'] as const) {
+			const settings = { ...presetSettings(preset), governor: false };
+			calls.clear();
+			inner.applyFrameSettings(settings);
+			const switched = new Map(calls);
+			// The software occlusion makes no pipeline, only play lists the fades, the render scale
+			// stays as it runs, and the switch before this has already moved the canvas.
+			for (const name of [
+				'setSoftwareOcclusion',
+				'setListsFades',
+				'setRenderScaling',
+				'setCanvasOutput',
+			])
+				switched.delete(name);
+			calls.clear();
+			inner.aheadHost().apply(settings);
+			expect([...calls].filter(([name]) => switched.has(name)).sort()).toEqual(
+				[...switched].sort(),
+			);
+			expect(calls.size).toBeGreaterThan(20);
+		}
 	});
 
 	it(

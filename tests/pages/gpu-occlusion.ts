@@ -6,7 +6,9 @@
 // counts the pixels where the two engines' frames differ. A frame read back draws the newest frame
 // again, so it also checks that drawing with an up-to-date history changes nothing. The first turn
 // waits for the spheres' levels of detail, so both engines draw every view at the same levels, and
-// the near spheres hide others at the levels that the frame draws. The engine with culling first
+// the near spheres hide others at the levels that the frame draws. The compared frames draw no
+// screen-space bounce light: it takes its color from the frame before, so the first frame after a
+// turn holds the light of whichever view the engine drew last. The engine with culling first
 // waits until the culling hides objects, and the image tests start the page with
 // ?occlusion-check=off, which runs the culling's passes in every frame, and ?direct=off, which keeps
 // the indirect draws where the culling runs: otherwise its check can turn the passes off, or the
@@ -36,15 +38,18 @@ const WARM_UP_SECONDS = 1;
 /** Seconds that an engine with occlusion culling may take to hide its first object. */
 const CULLING_WAIT_SECONDS = 60;
 
-/** Starts an engine on a new canvas, with or without occlusion culling. */
-async function start(gpuOcclusion: boolean): Promise<Engine> {
+/**
+ * Starts an engine on a new canvas, with or without occlusion culling, and with the preset's
+ * screen-space bounce light or without it.
+ */
+async function start(gpuOcclusion: boolean, bounce: boolean): Promise<Engine> {
 	document.querySelector('canvas')?.remove();
 	const canvas = document.createElement('canvas');
 	canvas.style.width = params.has('seconds') ? '100vw' : '320px';
 	canvas.style.height = params.has('seconds') ? '100vh' : '180px';
 	document.body.prepend(canvas);
 	const sketch = new URL('./sketches/room-sketch.ts', import.meta.url);
-	sketch.search = `?segments=${SEGMENTS}`;
+	sketch.search = `?segments=${SEGMENTS}${bounce ? '' : '&bounce=off'}`;
 	const engine = await createEngine({
 		canvas,
 		sketch,
@@ -97,7 +102,7 @@ async function cullingHides(engine: Engine): Promise<boolean> {
 
 /** The frames that an engine draws in each view, in the scene's order of views. */
 async function framesOf(gpuOcclusion: boolean, failures: string[]) {
-	const engine = await start(gpuOcclusion);
+	const engine = await start(gpuOcclusion, false);
 	engine.onFailure((error) => failures.push(error.code));
 	if (gpuOcclusion && !(await cullingHides(engine)))
 		failures.push(`GPU occlusion culling hid nothing in ${CULLING_WAIT_SECONDS} s`);
@@ -140,7 +145,7 @@ async function cost() {
 	let directDraws = false;
 	for (let round = 0; round < ROUNDS; round++) {
 		for (const side of ['off', 'on'] as const) {
-			const engine = await start(side === 'on');
+			const engine = await start(side === 'on', true);
 			aspect = innerWidth / innerHeight;
 			await new Promise((resolve) => setTimeout(resolve, WARM_UP_SECONDS * 1000));
 			const stats = await engine.measure(SECONDS);

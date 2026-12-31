@@ -145,6 +145,7 @@ impl Clusters {
     }
 
     /// Records the creation of the cluster pass's one pipeline.
+    #[optimize(size)]
     pub(super) fn create_pipeline(list: &mut DrawList) -> Result<(), RecordError> {
         list.push(
             Op::CreateComputePipeline,
@@ -159,6 +160,7 @@ impl Clusters {
     /// records name its own copies and draws of the scene's trees, or `None` while no light casts
     /// shadows. Returns true when either buffer was made again. Only the path that runs the
     /// cluster pass calls this: its group binds each table whole, so the binding alone bounds them.
+    #[optimize(size)]
     pub(super) fn apply_tables(
         &mut self,
         list: &mut DrawList,
@@ -267,6 +269,7 @@ impl Clusters {
     /// [`Clusters::set_need`] noted, and binds its group again when a buffer it binds is new: one
     /// of its own, or one that `bound_recreated` names, of the scene's tables or of the view's
     /// culling, its compacted instances and indirect draws.
+    #[optimize(size)]
     pub(super) fn apply(
         &mut self,
         list: &mut DrawList,

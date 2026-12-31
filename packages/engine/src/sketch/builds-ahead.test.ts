@@ -23,11 +23,7 @@ function ahead(given: { stalled: boolean; mayBuild?: boolean }) {
 		targetFps: () => 60,
 		stepSettings: presetSettings,
 		buildAhead: (preset?: QualityPreset) => built.push(preset),
-		prepare: () => new Float64Array(64),
-		setReflectionScale: () => 0,
-		setLevelQuality: () => 0,
-		refused: () => {},
-		screenLight: () => true,
+		apply: () => {},
 	} as unknown as AheadHost;
 	const builds = new BuildsAhead(host);
 	/** One frame of the sketch's thread, which the thread that draws then takes. */

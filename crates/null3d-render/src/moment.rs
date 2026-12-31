@@ -37,6 +37,7 @@ use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
 
 pub(crate) mod tables;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::triangle_pass::{Asked, record, request};
 
 /// The binding of the moment store in the frame group of the colour builds. It takes the light
 /// probe grid's binding: no moment build reads the grid, so the layer's frame layout leaves that
@@ -73,9 +74,6 @@ impl MomentIds {
     /// depth copy, then the anti-aliasing's three steps.
     pub(crate) const GROUPS: u32 = 5;
 }
-
-/// A pipeline id with the key it was asked for.
-type Asked = (u32, PipelineKey);
 
 /// The layer's steps, with their pipelines and bind groups.
 #[derive(Debug)]
@@ -473,30 +471,6 @@ impl MomentLayer {
         self.blend_bound = 0;
         self.resolve_bound = (0, 0);
     }
-}
-
-/// The id of the pipeline of `key`, which the cache searches for only when the key changed.
-fn request(asked: &mut Option<Asked>, pipelines: &mut PipelineCache, key: PipelineKey) -> u32 {
-    match *asked {
-        Some((id, had)) if had == key => id,
-        _ => {
-            let id = pipelines.id(key);
-            *asked = Some((id, key));
-            id
-        }
-    }
-}
-
-/// Records one triangle over the render pass's target with the pipeline of `asked`, and the bind
-/// group `group` at index 0.
-fn record(list: &mut DrawList, asked: Option<Asked>, group: u32) -> Result<(), RecordError> {
-    let Some((pipeline, ..)) = asked else {
-        return Ok(());
-    };
-    list.push(Op::SetPipeline, &[pipeline])?;
-    list.push(Op::SetBindGroup, &[0, group, 0])?;
-    list.push(Op::Draw, &[3, 1, 0, 0])?;
-    Ok(())
 }
 
 /// Records the creation of a texture of `width` by `height` texels with `texels`, and its upload.

@@ -55,6 +55,7 @@ pub(super) struct LightDepths {
 impl LightDepths {
     /// Records the creation of the pass's pipelines: for a depth target of one sample, and for a
     /// multisampled one. Returns true when it recorded them.
+    #[optimize(size)]
     pub(super) fn create_pipelines(
         &mut self,
         list: &mut DrawList,
@@ -78,6 +79,7 @@ impl LightDepths {
 
     /// Records the reduction's buffer, which the light clusters' groups bind too: two words, the
     /// nearest and the farthest depth. After the frame's pipelines, whose creations come first.
+    #[optimize(size)]
     pub(super) fn create_buffer(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
         if self.buffer {
             return Ok(());

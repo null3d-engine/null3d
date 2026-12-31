@@ -69,8 +69,9 @@ const resolved = BASE.replace('LIMIT = 16', 'LIMIT = 32; // the default');
 describe('KNOWN_MERGES', () => {
 	it('names the merges that the owner let stand, by full ids', () => {
 		// A full id names one commit, so a merge with new work under another id is still refused.
-		// The nine from the 0.2 release work, and the forty-three integration merges the owner admitted (D-359).
-		expect(KNOWN_MERGES.size).toBe(52);
+		// The nine from the 0.2 release work, and the forty-three integration merges (D-359) and
+		// the one of the heaped clouds' branch (D-585) that the owner admitted.
+		expect(KNOWN_MERGES.size).toBe(53);
 		for (const sha of KNOWN_MERGES) expect(sha).toMatch(/^[0-9a-f]{40}$/);
 	});
 

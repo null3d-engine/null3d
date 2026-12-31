@@ -97,7 +97,7 @@ export function lightingScene(capacity = 31) {
 			row(material).set(TRIPLES.has(param) ? [x, y, z] : [x], param);
 			return 0;
 		},
-		setMaterialFlag: (material: number, bit: number, on: number) => {
+		setMaterialFlag: (material: number, bit: number, on: boolean) => {
 			const values = row(material);
 			const flags = values[C.MATERIAL_ROW_FLAGS] as number;
 			values[C.MATERIAL_ROW_FLAGS] = on ? flags | bit : flags & ~bit;
