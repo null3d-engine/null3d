@@ -39,6 +39,7 @@ impl Scene {
                 start,
                 end: (start + CULL_CHUNK).min(ROWS as u32),
                 bucket: 0,
+                bucket_base: 0,
                 base: 0,
                 cell: 0,
             })

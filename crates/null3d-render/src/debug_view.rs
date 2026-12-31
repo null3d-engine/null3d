@@ -181,7 +181,7 @@ impl DebugView {
     /// coordinates takes both bits, so it shows the fallback. Every other pair draws the view's
     /// marker through the template that binds no maps.
     pub const fn draw_key(self, key: DrawKey, light_map: LightMapUse) -> DrawKey {
-        let faces = key.state & state_flags::CULL_NONE;
+        let faces = key.state & (state_flags::CULL_NONE | state_flags::MIRRORED);
         let view = template::DEBUG_VIEW;
         let (template, bits, state) = match self {
             Self::Lit | Self::Motion => return key,
@@ -801,5 +801,26 @@ mod tests {
                 (template::LIGHT_MAP_VIEW_MAPS, *bits)
             );
         }
+    }
+
+    #[test]
+    fn a_mirrored_one_sided_pair_keeps_its_mark_in_a_debug_view() {
+        let mirrored = DrawKey {
+            template: template::INSTANCED_LIT,
+            permutation: 0,
+            vertex_format: 0,
+            state: state_flags::MIRRORED,
+            bias: DepthBias::NONE,
+        };
+        let normals = DebugView::Normals.draw_key(mirrored, LightMapUse::None);
+        assert_eq!(normals.state, state_flags::MIRRORED);
+        let both = DebugView::Normals.draw_key(
+            DrawKey {
+                state: state_flags::CULL_NONE | state_flags::MIRRORED,
+                ..mirrored
+            },
+            LightMapUse::None,
+        );
+        assert_eq!(both.state, state_flags::CULL_NONE | state_flags::MIRRORED);
     }
 }

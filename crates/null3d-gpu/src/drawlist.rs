@@ -153,8 +153,8 @@ pub enum Op {
     /// [source buffer id, source offset, destination buffer id, destination offset, size]
     CopyBufferToBuffer = 48,
     /// [source texture location (5 words), destination texture location (5 words), width, height,
-    /// layer count]: copies texels between two textures of the same format, one sample each. Depth
-    /// textures do not copy, because WebGL2 cannot copy them.
+    /// layer count]: copies texels between two textures of the same format, one sample each. A depth
+    /// texture copies whole layers, and on WebGPU alone, because WebGL2 cannot copy one.
     CopyTextureToTexture = 49,
     /// [texture location (5 words), buffer id, buffer offset, bytes per row, rows per image, width,
     /// height]: copies a box of texels of a texture with `COPY_SRC` usage into a buffer with
@@ -892,6 +892,10 @@ pub mod layout {
     /// textures that the step reads with `textureLoad`. The third is the target of screen-space
     /// reflections' trace, which only the denoise reads, while they draw.
     pub const AO: u32 = 18;
+    /// Group 0 of capsule shadows' pass: its uniform block, which the vertex shader reads too, then
+    /// the depth copy and the horizon step's target, which the fragment shader reads with
+    /// `textureLoad`.
+    pub const CAPSULE: u32 = 76;
     /// The background's group: its uniform block, then a cube texture and its filtering sampler.
     /// It is group 1 of the cube and sky backgrounds, and group 2 of the texture background,
     /// which reads only the uniform block.
@@ -940,6 +944,10 @@ pub mod layout {
     /// block at binding 0, a history of the clouds at 1, which the step reads with the linear
     /// sampler at 2 and the draw with `textureLoad`.
     pub const CLOUD_HISTORY: u32 = 74;
+    /// Group 0 of the map of the highest casters in the sun's shadow map: the cascades' layers as
+    /// unfilterable floats, a sampler that reads their texels, then the uniform block of the planes
+    /// around the camera's view. Only WebGPU has it.
+    pub const SUN_REACH: u32 = 75;
     /// The final pass with custom effects folded into it: [`FINAL`]'s bindings, then the effects'
     /// uniform buffer at binding 4 and the scene's depth, or a blank texture, at binding 5, as
     /// plain floats.
@@ -1469,6 +1477,16 @@ pub mod state_flags {
     /// object's shadow falls on it. The thread that draws makes this shader from the receiving
     /// build's text, so the flag needs no build of its own.
     pub const CLOUD_SHADOWS_ONLY: u32 = 2048;
+    /// Draws a mesh whose transform mirrors it: a negative determinant turns every triangle's
+    /// winding over, so the backend swaps the default back-face cull to front and `CULL_FRONT` to
+    /// back. `CULL_NONE` stays none.
+    pub const MIRRORED: u32 = 4096;
+    /// Writes only the first color channel, and keeps the others as the target holds them.
+    pub const COLOR_RED_ONLY: u32 = 8192;
+    /// The target channel keeps the smaller of its own value and the fragment's, channel by
+    /// channel, as capsule shadows blend the shade that a capsule hides into the screen texture's
+    /// occlusion without counting the shade twice.
+    pub const BLEND_MIN: u32 = 16384;
     /// Every flag.
     pub const ALL: u32 = CULL_NONE
         | LINE_LIST
@@ -1480,7 +1498,10 @@ pub mod state_flags {
         | NO_COLOR_WRITE
         | ALPHA_TO_COVERAGE
         | DEPTH_OR_EQUAL
-        | CLOUD_SHADOWS_ONLY;
+        | CLOUD_SHADOWS_ONLY
+        | MIRRORED
+        | COLOR_RED_ONLY
+        | BLEND_MIN;
 }
 
 /// Vertex formats. Every vertex has a position and a normal. A format adds optional attributes
@@ -2034,6 +2055,9 @@ pub mod sizes {
     /// Bytes of one vertex of the debug lines: its position relative to the camera, three 32-bit
     /// floats, then its sRGB color, four bytes from red to alpha.
     pub const LINE_VERTEX_BYTES: u32 = 16;
+    /// Bytes of one capsule of capsule shadows: the first end of its segment relative to the
+    /// camera, three 32-bit floats and its radius in the fourth, then its other end, three floats.
+    pub const CAPSULE_RECORD_BYTES: u32 = 28;
     /// Bytes of the uniform block of the directional light's shadow cascades: four matrices, then
     /// seven vectors.
     pub const SHADOW_UNIFORM_BYTES: u32 = 368;
@@ -2338,9 +2362,9 @@ pub mod template {
     pub const PICK: u32 = 70;
     /// The color that masked shadow casters transmit, from the depth template's file: each
     /// fragment tests its alpha as the caster's material does, then writes its transmitted color.
-    pub const SHADOW_TINT_CUTOUT: u32 = 132;
+    pub const SHADOW_TINT_CUTOUT: u32 = 137;
     /// [`SHADOW_TINT_CUTOUT`] times the alpha of the material's base color map.
-    pub const SHADOW_TINT_CUTOUT_MAP: u32 = 133;
+    pub const SHADOW_TINT_CUTOUT_MAP: u32 = 138;
     /// GPU picking's resolve: one triangle over the render size that copies the id target, which
     /// the device resolved into one sample per pixel, into a target that a copy reads. It binds
     /// the resolved target at group 0, of [`super::layout::VIEW_COPY`].
@@ -2490,11 +2514,11 @@ pub mod template {
     /// sky's values and tables, of layout
     /// [`CLOUDS_ATMOSPHERE`](super::layout::CLOUDS_ATMOSPHERE).
     pub const BACKGROUND_CLOUDS_ATMOSPHERE: u32 = 103;
-    /// The camera's cloud step for the analytic sky: one triangle over the history target, which
-    /// marches the clouds at each pixel and blends the march into the last frame's history. It
-    /// binds the camera's frame group, the cloud draw's group of layout
-    /// [`CLOUDS`](super::layout::CLOUDS) and the step's own group of layout
-    /// [`CLOUD_HISTORY`](super::layout::CLOUD_HISTORY).
+    /// The camera's cloud step for the analytic sky: one triangle over the history target, or a
+    /// rectangle for each block of pixels that marches in a round of turns, which marches the
+    /// clouds at each pixel and blends the march into the last frame's history. It binds the
+    /// camera's frame group, the cloud draw's group of layout [`CLOUDS`](super::layout::CLOUDS) and
+    /// the step's own group of layout [`CLOUD_HISTORY`](super::layout::CLOUD_HISTORY).
     pub const CLOUD_MARCH: u32 = 110;
     /// [`CLOUD_MARCH`] for the physical sky, whose cloud group has the layout
     /// [`CLOUDS_ATMOSPHERE`](super::layout::CLOUDS_ATMOSPHERE).
@@ -2594,15 +2618,41 @@ pub mod template {
     pub const LOCAL_EXPOSURE_GRID: u32 = 123;
     /// The step that blurs the grid and the brightness into the texture that the final pass reads.
     pub const LOCAL_EXPOSURE_ATLAS: u32 = 124;
+    /// Capsule shadows: a box around each capsule's reach, whose fragment rebuilds the surface from
+    /// the depth copy, takes its normal from the horizon step and writes the share of the ambient
+    /// light that the capsule hides into the screen texture's first channel. Its group 0 has
+    /// layout [`CAPSULE`](super::layout::CAPSULE).
+    pub const CAPSULE: u32 = 136;
+
+    /// The highest casters of each part of a cascade of the sun's shadow map (see
+    /// `null3d_render::sun_reach`): one triangle, whose first vertex names the cascade. Only WebGPU
+    /// has it.
+    pub const SUN_REACH: u32 = 132;
+
+    /// The first draw of the camera's cloud step in a round of turns, for the analytic sky: one
+    /// triangle over the history target, which moves the last frame's history. [`CLOUD_MARCH`] then
+    /// draws over the pixels that march, and both bind the same groups.
+    pub const CLOUD_KEPT: u32 = 133;
+    /// [`CLOUD_KEPT`] for the physical sky.
+    pub const CLOUD_KEPT_ATMOSPHERE: u32 = 134;
+    /// [`CLOUD_KEPT`] for the layered clouds.
+    pub const CLOUD_KEPT_LAYERS: u32 = 135;
+    /// The temporal upscale's first step, a trial: one triangle over the render size, which keeps
+    /// how each pixel's surface moved, its distance and how much a blended surface changed it. Its
+    /// group 0 is [`TAA`](super::layout::TAA). WebGPU only.
+    pub const UPSCALE_CONVERT: u32 = 140;
+    /// The temporal upscale's second step: one triangle over the canvas, which rebuilds the whole
+    /// picture from the smaller one and the history. It binds as the first step does.
+    pub const UPSCALE_TEMPORAL: u32 = 141;
 
     /// The first template of custom materials: each compiled custom material's WGSL has its own
     /// template from here up, which the thread that draws receives from the sketch. The engine's
     /// own templates take ids below it.
-    pub const CUSTOM_FIRST: u32 = 134;
+    pub const CUSTOM_FIRST: u32 = 142;
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 134] = [
+    pub const NAMES: [(&str, u32); 141] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2674,8 +2724,6 @@ pub mod template {
         ("FOG_APPLY_MS", FOG_APPLY_MS),
         ("FOG_BLOCK", FOG_BLOCK),
         ("PICK", PICK),
-        ("SHADOW_TINT_CUTOUT", SHADOW_TINT_CUTOUT),
-        ("SHADOW_TINT_CUTOUT_MAP", SHADOW_TINT_CUTOUT_MAP),
         ("SUBSURFACE", SUBSURFACE),
         ("SUBSURFACE_MAPS", SUBSURFACE_MAPS),
         ("SUBSURFACE_BLUR", SUBSURFACE_BLUR),
@@ -2745,6 +2793,15 @@ pub mod template {
         ("CULL_ORDER_PLACE", CULL_ORDER_PLACE),
         ("BOUNCE_MEASURE", BOUNCE_MEASURE),
         ("BOUNCE_ESTIMATE", BOUNCE_ESTIMATE),
+        ("SUN_REACH", SUN_REACH),
+        ("CLOUD_KEPT", CLOUD_KEPT),
+        ("CLOUD_KEPT_ATMOSPHERE", CLOUD_KEPT_ATMOSPHERE),
+        ("CLOUD_KEPT_LAYERS", CLOUD_KEPT_LAYERS),
+        ("SHADOW_TINT_CUTOUT", SHADOW_TINT_CUTOUT),
+        ("SHADOW_TINT_CUTOUT_MAP", SHADOW_TINT_CUTOUT_MAP),
+        ("CAPSULE", CAPSULE),
+        ("UPSCALE_CONVERT", UPSCALE_CONVERT),
+        ("UPSCALE_TEMPORAL", UPSCALE_TEMPORAL),
         ("CUSTOM_FIRST", CUSTOM_FIRST),
     ];
 }
@@ -2931,6 +2988,7 @@ pub mod groups {
         (template::AO_DEPTH_MS, own!(layout::AO_DEPTH_MS)),
         (template::AO, own!(layout::AO)),
         (template::AO_DENOISE, own!(layout::AO)),
+        (template::CAPSULE, own!(layout::CAPSULE)),
         (template::BOUNCE_TRACE, own!(layout::BOUNCE)),
         (template::BOUNCE_DENOISE, own!(layout::BOUNCE)),
         (template::BOUNCE_MEASURE, own!(layout::BOUNCE)),
@@ -3002,9 +3060,36 @@ pub mod groups {
             ],
         ),
         (
+            template::CLOUD_KEPT,
+            &[
+                &[layout::FRAME],
+                &[layout::CLOUDS],
+                &[layout::CLOUD_HISTORY],
+            ],
+        ),
+        (
+            template::CLOUD_KEPT_ATMOSPHERE,
+            &[
+                &[layout::FRAME],
+                &[layout::CLOUDS_ATMOSPHERE],
+                &[layout::CLOUD_HISTORY],
+            ],
+        ),
+        (
+            template::CLOUD_KEPT_LAYERS,
+            &[
+                &[layout::FRAME],
+                &[layout::CLOUDS_ATMOSPHERE],
+                &[layout::CLOUD_HISTORY],
+            ],
+        ),
+        (
             template::CLOUD_SHADOW_LAYERS,
             &[&[layout::BACKGROUND_LAYER], &[layout::CLOUDS_ATMOSPHERE]],
         ),
+        (template::SUN_REACH, &[&[layout::SUN_REACH]]),
+        (template::UPSCALE_CONVERT, own!(layout::TAA)),
+        (template::UPSCALE_TEMPORAL, own!(layout::TAA)),
         (
             template::BACKGROUND_CLOUD_LAYERS_HISTORY,
             &[
@@ -3356,10 +3441,12 @@ const GENERATED_LAYOUTS: &[(&str, u32)] = &[
     ("AO_DEPTH", layout::AO_DEPTH),
     ("AO_DEPTH_MS", layout::AO_DEPTH_MS),
     ("AO", layout::AO),
+    ("CAPSULE", layout::CAPSULE),
     ("BACKGROUND", layout::BACKGROUND),
     ("CLOUDS", layout::CLOUDS),
     ("CLOUDS_ATMOSPHERE", layout::CLOUDS_ATMOSPHERE),
     ("CLOUD_HISTORY", layout::CLOUD_HISTORY),
+    ("SUN_REACH", layout::SUN_REACH),
     ("INSTANCE_INDEX", layout::INSTANCE_INDEX),
     ("EFFECT", layout::EFFECT),
     ("EFFECT_DEPTH_MS", layout::EFFECT_DEPTH_MS),
@@ -3561,6 +3648,9 @@ pub fn typescript_constants() -> String {
                 ("ALPHA_TO_COVERAGE", state_flags::ALPHA_TO_COVERAGE),
                 ("DEPTH_OR_EQUAL", state_flags::DEPTH_OR_EQUAL),
                 ("CLOUD_SHADOWS_ONLY", state_flags::CLOUD_SHADOWS_ONLY),
+                ("MIRRORED", state_flags::MIRRORED),
+                ("COLOR_RED_ONLY", state_flags::COLOR_RED_ONLY),
+                ("BLEND_MIN", state_flags::BLEND_MIN),
             ],
         ),
         ("TEMPLATE", &template::NAMES),
@@ -3622,6 +3712,7 @@ pub fn typescript_constants() -> String {
                 ("CULL_OCCLUSION_BYTES", sizes::CULL_OCCLUSION_BYTES),
                 ("CULL_PARAMS_BYTES", sizes::CULL_PARAMS_BYTES),
                 ("LINE_VERTEX_BYTES", sizes::LINE_VERTEX_BYTES),
+                ("CAPSULE_RECORD_BYTES", sizes::CAPSULE_RECORD_BYTES),
                 ("SHADOW_UNIFORM_BYTES", sizes::SHADOW_UNIFORM_BYTES),
                 (
                     "SHADOW_TILES_UNIFORM_BYTES",
@@ -4230,7 +4321,7 @@ mod tests {
 
     #[test]
     fn engine_templates_have_unique_ids_below_the_custom_ones() {
-        assert_eq!(template::CUSTOM_FIRST, 134);
+        assert_eq!(template::CUSTOM_FIRST, 142);
         let mut ids: Vec<u32> = typescript_constants()
             .lines()
             .filter_map(|line| line.strip_prefix("export const TEMPLATE_"))

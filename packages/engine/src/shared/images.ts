@@ -120,6 +120,13 @@ export interface CustomShader {
 	readonly variants: ShaderVariants;
 	/** On the dev server, where the project wrote the WGSL, as its hot update key gives it. */
 	readonly label?: string;
+	/**
+	 * The content key of the compiled WGSL that made the template, where it has one. A pipeline list
+	 * names a custom template by its key and place, so the name holds from start to start.
+	 */
+	readonly key?: string;
+	/** The template's place among the templates that its content key owns, from 0. */
+	readonly place?: number;
 	readonly locations: readonly number[];
 	/**
 	 * True for a draw shader, whose vertex stage makes every vertex and every copy from its
@@ -224,6 +231,16 @@ export class ImageTable {
 		this.shaders.set(template, shader);
 		// A hot update's shader brings its builds, so sets of the old shader that still come are dropped.
 		this.sets.delete(template);
+	}
+
+	/**
+	 * The template of the shader whose compiled WGSL has content key `key`, at `place` in the
+	 * templates that the key owns, or undefined until its shader arrives.
+	 */
+	templateOfKey(key: string, place: number): number | undefined {
+		for (const [template, shader] of this.shaders)
+			if (shader.key === key && (shader.place ?? 0) === place) return template;
+		return undefined;
 	}
 
 	/** Asks the sketch thread for a set of the builds of a template that load on first use. */

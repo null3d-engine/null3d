@@ -1,7 +1,7 @@
 ---
 id: concepts/post-processing
 title: The post-processing chain
-summary: "The passes after the scene: ambient occlusion, reflections, custom effects, depth of field, motion blur, bloom, exposure, outlines and the final pass's tone mapping."
+summary: "The passes after the scene: ambient occlusion, capsule shadows, reflections, custom effects, depth of field, motion blur, bloom, exposure, outlines and the final pass's tone mapping."
 ---
 
 # The post-processing chain
@@ -45,7 +45,7 @@ flowchart LR
 1. Before the opaque objects shade, the depth prepass draws depth. Ambient occlusion and screen-space reflections read it.
 2. The scene passes draw linear color with no upper limit into a float target, the scene color. The exposure scales each light and color as it enters, so the scene color holds exposed color. The opaque pass darkens its ambient light with the occlusion and reflects the frame before's colors where the reflections' rays hit. With temporal anti-aliasing on, its resolve blends the frame into the one before, before the HDR effects.
 3. The HDR effects read the scene color in this order: the volumetric fog's light ([Sky, fog and environment light](environment.md#volumetric-fog)), custom effects, depth of field, motion blur, then bloom. The [light shafts demo](https://github.com/null3d-engine/null3d/tree/main/examples/light-shafts) shows that stage at golden hour, with sun rays between the trunks.
-4. In the FXAA mode, which Low uses on most devices, the final pass smooths edges with FXAA. It applies local exposure, adds bloom's glow, darkens the edges with the vignette and applies the tone curve: AgX with a punchy look by default, which keeps the hues of bright colors ([Color management](color-management.md#exposure-and-tone-mapping)). Then it encodes sRGB.
+4. In the FXAA mode, which every preset below Ultra uses, the final pass smooths edges with FXAA. It applies local exposure, adds bloom's glow, darkens the edges with the vignette and applies the tone curve: AgX with a punchy look by default, which keeps the hues of bright colors ([Color management](color-management.md#exposure-and-tone-mapping)). Then it encodes sRGB.
 5. In the same pass, it draws the outline's line, applies the color grading table when the sketch sets one, and dithers last.
 
 Steps 4 and 5 run as one pass only while the render scale cannot drop below the whole canvas. It can drop while the governor runs, as on phones and tablets by default, and then the work splits in two ([Below the whole canvas's render scale](#below-the-whole-canvass-render-scale)).
@@ -412,6 +412,38 @@ The engine's ambient occlusion scene ran on a MacBook Pro in Chrome, at 3,024 x 
 
 - Turning ambient occlusion on or off adds or removes passes. The scene keeps drawing without the new pass until its pipelines are built, so the occlusion shows a few frames later.
 
+## Capsule shadows
+
+Capsule shadows draw a soft dark patch on the ground and on walls near a person, or near another upright object, that the scene gives as a capsule. Without the patch, a person in shade seems to float. The shadow map draws the sun's shadow already, so the patch darkens the sky's light and the bounce light alone.
+
+```ts
+scene.setCapsuleShadows(capsules, count);
+scene.setCapsuleShadowStrength(0.6);
+```
+
+The array holds seven numbers for each capsule: the two ends of its segment, then its radius. One upright capsule with a radius of about 0.25 m is enough for a person some meters away. Two legs and a body read better near the camera. [The Scene API](../api/scene.md#capsule-shadows) describes both calls.
+
+The patch is darkest beside the capsule and fades to nothing about 1.5 m from its surface. A scene that gives no capsules adds no pass, no pipeline and no shader variant. The shader downloads when the sketch first gives capsules, or when it raises the strength above 0.
+
+<details>
+<summary>Technical details: how capsule shadows draw</summary>
+
+1. Ambient occlusion's steps copy the scene's depth at half the render size, rebuild each surface's normal from the depth around it, and blur the occlusion. Capsule shadows draw after the blur, into the first channel of the same target.
+2. Each capsule draws the far sides of one box around its segment, grown by its radius and the reach. They cover each pixel of the box once, also while the camera stands in the box or its far plane cuts it. Each pixel rebuilds the surface's position from the depth copy and takes its normal from the horizon step.
+3. The pixel finds the point of the capsule's segment nearest to the surface, and treats it as the center of a sphere of the capsule's radius. The hidden share of the light is the cosine between the normal and the direction to the center, times the sphere's share of the sky. It fades to nothing at the reach.
+4. The pass blends with the smaller of its value and the target's, and writes only the first channel. Where ambient occlusion already darkened a surface, the darker of the two counts, so one shade is never counted twice. The depth, the reflection length and the contact shadows stay as the blur wrote them.
+5. A surface on or near the capsule's own surface keeps its light, and its normal faces away from the segment, so a person does not darken their own body. The hidden share fades in from nothing over about 8 cm from the capsule's surface, so a capsule that touches a surface leaves no hard ring.
+
+</details>
+
+- It draws on every quality preset, with or without ambient occlusion. Where ambient occlusion is off, its steps still draw the depth copy and the normals at half size, without the search for occlusion.
+- It needs float render targets, as ambient occlusion does. On a WebGL2 device without `EXT_color_buffer_float`, the shadows stay off and development builds warn once in the console. They stay off too on a page whose `leaveOut` names `'screen_light'`, where a development build throws [E1449](../errors/E1449.md).
+- What it costs: a pixel inside a capsule's box reads the depth copy and the normal once at half size, and does the arithmetic of one capsule. Pixels outside every box cost nothing.
+- Where ambient occlusion, the sun's contact shadows or bounce light draws already, as on High and Ultra, the capsules add only that pass. Elsewhere, as on Low, the first capsule also adds the three half-size steps, and on WebGPU the depth prepass. They leave with the last capsule.
+- The first capsule's pipelines build while the scene keeps drawing without the patch. People who walk out of the sketch's list and back build none again.
+- The pass is screen-space and tests no occluder. A wall in front of a capsule takes no patch, because the wall's face looks away from the capsule. The floor on the camera's side of the wall takes a faint patch when the capsule is within its reach. A probe on WebGL2 at 480 x 270 measured up to 5 levels of 255 with the capsule 0.10 m behind the wall, 2 levels at 0.30 m and 1 level at 0.60 m.
+- Give capsules only for the people near the camera. A patch 60 m away covers a few pixels, and its box still draws.
+
 ## Screen-space reflections
 
 Screen-space reflections make shiny opaque surfaces reflect what the screen shows along their mirror direction. A wet street shows the lamps and windows above it, a polished floor the furniture on it, and a metal pipe the wall beside it.
@@ -468,7 +500,7 @@ Screen-space bounce light adds one bounce of the indirect light that the camera'
 
 Bounce light off and on.
 
-Bounce light needs no `post.set` call. The High and Ultra presets draw it, and so does Medium on WebGL2. While it draws, the depth prepass runs too. `quality.set({ bounceRays: 0 })` turns it off.
+Bounce light needs no `post.set` call. The High and Ultra presets draw it on WebGPU and WebGL2. While it draws, the depth prepass runs too. `quality.set({ bounceRays: 0 })` turns it off.
 
 A surface's screen color holds its specular light too: the sky that a metal reflects, or a glossy floor's reflection of the room. The gather takes only the light that a surface sends every way. The depth prepass writes each lit surface's diffuse share into a one-byte target at the render size, in the same pass that writes its depth, so it matches the depth the gather reads. The share is one minus the metalness, times the roughness: a metal sends none of its color as diffuse light, and a smooth surface concentrates its color into a specular reflection. The gather weights each sample by that share and by the sample's Fresnel. A metal's or a glossy floor's reflection is therefore not bounced as diffuse light. A mirror's color holds what it shows this view alone, so the gather still leaves out what lies on the plane of a mirror view: the first two mirrors of a scene, and water's reflection among them.
 
@@ -482,7 +514,7 @@ The light draws on ambient occlusion's grid, at half the render size, and it reu
 quality.set({ bounceRays: 8 });
 ```
 
-- The quality setting `bounceRays` is the number of rays each texel casts: 0 draws none. High sets 4 and Ultra 8. Low and Medium set 0, and WebGL2 sets 4 at Medium. A change takes effect during play and makes no GPU object.
+- The quality setting `bounceRays` is the number of rays each texel casts: 0 draws none. High sets 4 and Ultra 8. Low and Medium set 0. A change takes effect during play and makes no GPU object.
 - The light is one frame behind the scene, as screen-space reflections are. The first frame after it turns on shows none.
 - The light draws nothing on the 8-bit path, whose copy holds display color. Compatibility mode with MSAA draws that path until a feature moves it to HDR color.
 - A scene with a plain [light probe grid](environment.md#light-probe-grid) draws no bounce light. The grid already holds that bounce, with the validity and sky-occlusion terms that the screen cannot supply. Beside a grid with a live bounce, the light draws. It takes the place of the grid's own bounce first, and of the grid's sky light only past that.
@@ -490,7 +522,7 @@ quality.set({ bounceRays: 8 });
 
 ### What screen-space bounce light costs
 
-The light costs three passes at half the render size and a few texture reads in the opaque pass. At 1920 x 1080 on a Mac it added 2.5 ms at High and 1.3 ms at Ultra on WebGPU. It added 0.8 ms at WebGL2's Medium. At half the render scale it adds about a millisecond. Ultra's eight rays measured a little less than High's four. The gap is within the spread between runs, so expect about the same cost on both.
+The light costs three passes at half the render size and a few texture reads in the opaque pass. At 1920 x 1080 on a Mac it added 2.5 ms at High and 1.3 ms at Ultra on WebGPU. At half the render scale it adds about a millisecond. Ultra's eight rays measured a little less than High's four. The gap is within the spread between runs, so expect about the same cost on both.
 
 ## Outlines
 
@@ -506,7 +538,7 @@ An outline, and an outline with a second color where the object is hidden.
 
 [The post-processing API](../api/post.md#outlines) lists the settings.
 
-- The line has no blur, so it ends as sharply as the meshes' own edges. Its width counts pixels of the canvas, so it stays sharp at every pixel ratio and render scale.
+- The line has no blur, so it ends as sharply as the meshes' own edges. FXAA does not smooth it, because the final pass draws the line after FXAA. So its edges show small steps on every preset below Ultra, and MSAA smooths them. Its width counts pixels of the canvas, so it stays sharp at every pixel ratio and render scale.
 - The mask pass culls the outlined meshes with the camera's view on its own, so outlined meshes out of view cost nothing.
 - The mask pass finds the hidden parts from the depth that the scene passes drew, so it draws no other object again.
 - The 8-bit path draws the same line as the HDR path.
@@ -592,7 +624,7 @@ post.set({ taa: { feedback: 0.9 } });
 - Its offsets come from the frame number, not the clock, so a replay, a held frame and a capture draw the same picture on every run.
 - It turns the still-camera accumulation off while it runs. A debug view also turns it off.
 - It trades sharpness for calm. Thin geometry that moves can smear, and a fast camera turn leaves a short trail. A lower `feedback` shortens the trail and smooths less.
-- It spends GPU time on an opaque-only copy, a full-screen resolve and a copy into the history each frame. The phone path, `phone: true`, takes one depth sample from each of nine pixels, the pixel's own and its eight neighbors, and four history taps. Its test measured 1.4 to 2.0 ms on WebGPU in its thin scene, and 5.1 to 5.8 ms at WebGL2's Medium.
+- It spends GPU time on an opaque-only copy, a full-screen resolve and a copy into the history each frame. The phone path, `phone: true`, takes one depth sample from each of nine pixels, the pixel's own and its eight neighbors, and four history taps. Its test measured 1.4 to 2.0 ms on WebGPU in its thin scene, and 5.1 to 5.8 ms at WebGL2's Medium. Those times leave out the motion pass, which draws each surface that moves by itself.
 
 <details>
 <summary>Technical details: TAA on each GPU path</summary>

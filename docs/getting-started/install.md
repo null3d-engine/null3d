@@ -69,6 +69,7 @@ The plugin warns if another setting builds workers in another format.
 | `wgslDeclarations` | On | [TypeScript](../guides/custom-shaders.md#typescript) |
 | `assets` | The asset tool's defaults | [In a Vite project](../guides/assets-pipeline.md#in-a-vite-project) |
 | `precompress` | Off | [Compress the files in the build](hosting.md#compress-the-files-in-the-build) |
+| `pipelineList` | No shipped list | [Ship the first frame's pipelines for a first visit](../guides/shader-builds.md#ship-the-first-frames-pipelines-for-a-first-visit) |
 | `urlSwitches` | Production builds ignore the page's switches | [Switches for tests](../guides/testing.md#switches-for-tests) |
 | `shaders.list` | The full shader set | [Build only the shader permutations you draw with](../guides/shader-builds.md#build-only-the-shader-permutations-you-draw-with) |
 | `shaders.gpuPaths` | Both GPU paths | [Ship a subset of the GPU paths](../guides/shader-builds.md#ship-a-subset-of-the-gpu-paths) |

@@ -24,7 +24,7 @@ import { COUNT_SHADER_TEXT, READ_SHADER_TEXT, sumShaderText } from './shader-tex
  * @property {string} key The storage key, `null3d.pipelines:` and the sketch's address.
  * @property {string | null} conditions The facts that the list depends on, as the engine stores
  *   them: its version, GPU path, fixed shader bits, preset and canvas format.
- * @property {number} words The list's length in numbers.
+ * @property {number} commands The commands that the list names.
  * @property {number} render The render pipelines that it names.
  * @property {number} compute The compute pipelines that it names.
  */
@@ -35,7 +35,7 @@ import { COUNT_SHADER_TEXT, READ_SHADER_TEXT, sumShaderText } from './shader-tex
  * @typedef {object} StoredList
  * @property {string} key
  * @property {string | null} conditions
- * @property {unknown[]} list
+ * @property {{ commands: unknown[] } | null} list
  */
 
 /**
@@ -113,31 +113,32 @@ const SETTLE_QUIET_MS = 250;
 /** The pipeline list's storage key in localStorage, before the sketch's address. */
 export const PIPELINE_KEY = 'null3d.pipelines:';
 
-/** The ops of the commands of a pipeline list, and how many numbers each takes with its op. */
+/** The ops of the create commands of a pipeline list. */
 export const PIPELINE_COMMANDS = /** @type {const} */ ({
-	render: { op: 7, words: 10 },
-	compute: { op: 8, words: 3 },
+	render: { op: 7 },
+	compute: { op: 8 },
 });
 
 /**
  * How many render and compute pipelines a stored list names. A list that holds anything else
  * counts up to that point.
  *
- * @param {readonly unknown[]} list
+ * @param {{ commands?: readonly unknown[] } | null} list
  * @returns {{ render: number, compute: number }}
  */
 export function countPipelines(list) {
 	const counts = { render: 0, compute: 0 };
-	for (let at = 0; at < list.length; ) {
+	const commands = Array.isArray(list?.commands) ? list.commands : [];
+	for (const entry of commands) {
+		const command = /** @type {{ op?: unknown }} */ (entry);
 		const kind =
-			list[at] === PIPELINE_COMMANDS.render.op
+			command?.op === PIPELINE_COMMANDS.render.op
 				? 'render'
-				: list[at] === PIPELINE_COMMANDS.compute.op
+				: command?.op === PIPELINE_COMMANDS.compute.op
 					? 'compute'
 					: undefined;
-		if (!kind || at + PIPELINE_COMMANDS[kind].words > list.length) break;
+		if (!kind) break;
 		counts[kind]++;
-		at += PIPELINE_COMMANDS[kind].words;
 	}
 	return counts;
 }
@@ -157,13 +158,19 @@ export function readStoredLists(storage, prefix) {
 		if (!key?.startsWith(prefix)) continue;
 		try {
 			const stored = JSON.parse(storage.getItem(key) ?? 'null');
+			const list =
+				typeof stored?.list === 'object' &&
+				stored?.list !== null &&
+				Array.isArray(stored.list.commands)
+					? stored.list
+					: null;
 			lists.push({
 				key,
 				conditions: typeof stored?.conditions === 'string' ? stored.conditions : null,
-				list: Array.isArray(stored?.list) ? stored.list : [],
+				list,
 			});
 		} catch {
-			lists.push({ key, conditions: null, list: [] });
+			lists.push({ key, conditions: null, list: null });
 		}
 	}
 	return lists;
@@ -491,7 +498,7 @@ export async function timeStart({ launch, url, profile, timeoutMs, mayReuseShade
 		const pipelineLists = (pageFacts?.lists ?? []).map(({ key, conditions, list }) => ({
 			key,
 			conditions,
-			words: list.length,
+			commands: list?.commands.length ?? 0,
 			...countPipelines(list),
 		}));
 		/** @type {StartRun} */

@@ -16,6 +16,7 @@ import { decodePngFile } from '../png.js';
 import { imageHeader } from './audit-image.js';
 import {
 	BAKE_KEY,
+	cutoffMarks,
 	decodeKtx2,
 	encodePixels,
 	keyValue,
@@ -524,7 +525,13 @@ async function padKtx2(job, { pixels, kind, levels, format }) {
 	const { kept, seam } = fill(pixels, source, masks, job, format, levels, true);
 	if (kept) return keptImage(source, islands, kept, format, seam.share);
 	const bytes = withKeyValue(
-		await encodePixels(pixels, kind, /** @type {Codec} */ (format), levels !== 1),
+		await encodePixels(
+			pixels,
+			kind,
+			/** @type {Codec} */ (format),
+			levels !== 1,
+			cutoffMarks(job.bytes),
+		),
 		PADDING_KEY,
 		String(job.padding),
 	);

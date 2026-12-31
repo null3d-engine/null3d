@@ -5,7 +5,8 @@
 // newest frame again and again while the map is made. The sketch sets the environment and a blue
 // background in the same step, so a capture with the blue background is a frame that uses it.
 //
-// The new lighting can move the anti-aliasing once: in compatibility mode the engine measures the
+// The page asks for MSAA, and the new lighting can then move the anti-aliasing once: in
+// compatibility mode the engine measures the
 // bounce light again before it trades FXAA for MSAA, which changes how edges look. So the page
 // keeps capturing until the engine says its anti-aliasing has settled, and then captures a number
 // of frames after that moment. Each frame after it should match the steady frame at the end. Each
@@ -99,6 +100,7 @@ run('room-light', async () => {
 		canvas,
 		sketch: new URL('./sketches/room-light-sketch.ts', import.meta.url),
 		maxPixelRatio: 1,
+		antialias: 'msaa',
 	});
 	const failures: string[] = [];
 	engine.onFailure((error) => failures.push(error.code));

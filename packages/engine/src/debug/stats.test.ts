@@ -326,6 +326,12 @@ describe('the overlay’s figures of a feature’s GPU scope', () => {
 			meshBytes: 0,
 			gpuTextureBytes: 0,
 			gpuBufferBytes: 0,
+			meshLimitBytes: 0,
+			droppedMeshLevels: 0,
+			shadowBytes: 0,
+			shadowLimitBytes: 0,
+			pixels: 0,
+			pixelLimit: 0,
 			memoryAreas: [],
 		};
 	}
@@ -434,6 +440,31 @@ describe('statsText', () => {
 			'gpu memory  textures 24.0 MiB  buffers 3.5 MiB',
 			'page memory 300.0 MiB (browser 492.0 MiB)',
 			'main thread 5 s  long tasks 2 (120 ms)  input delay 8 ms',
+		]);
+	});
+
+	it("shows each limited cost beside the preset's limit, and none before the engine gives them", () => {
+		const { recorders, window } = setUp();
+		const sketch = recorders[0] as FrameRecorder;
+		for (let frame = 1; frame <= 30; frame++) writeFrame(recorders, frame);
+		window.update();
+		expect(overlayFigures(window.stats, NO_PAGE_FIGURES).limits).toBeUndefined();
+		sketch.publishMemory(MemoryFigure.TextureBytes, 8 * MIB);
+		sketch.publishMemory(MemoryFigure.TextureBudgetBytes, 256 * MIB);
+		sketch.publishMemory(MemoryFigure.MeshBytes, 2.5 * MIB);
+		sketch.publishMemory(MemoryFigure.MeshLimitBytes, Number.POSITIVE_INFINITY);
+		sketch.publishMemory(MemoryFigure.ShadowBytes, 3 * MIB);
+		sketch.publishMemory(MemoryFigure.ShadowLimitBytes, 16 * MIB);
+		sketch.publishMemory(MemoryFigure.Pixels, 640 * 360);
+		sketch.publishMemory(MemoryFigure.PixelLimit, 2560 * 1440);
+		for (let frame = 31; frame <= 60; frame++) writeFrame(recorders, frame);
+		window.update();
+		const lines = statsText(overlayFigures(window.stats, NO_PAGE_FIGURES)).split('\n');
+		expect(lines.filter((line) => line.startsWith('limit'))).toEqual([
+			'limit  textures 8.0 of 256.0 MiB',
+			'limit  geometry 2.5 MiB, no limit',
+			'limit  shadow maps 3.0 of 16.0 MiB',
+			'limit  pixels 230.4 k of 3.69 M',
 		]);
 	});
 

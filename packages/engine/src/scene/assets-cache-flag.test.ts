@@ -93,4 +93,19 @@ describe("the assets loader's glTF cache flag", () => {
 			expect(request.cache).toBe(allowed);
 		});
 	}
+
+	test('comes back to the engine default store after a swap, whatever the first sketch named', async () => {
+		for (const first of [undefined, store('custom'), false] as const) {
+			const made = textures();
+			made.setCacheStore(first);
+			// The loader is made once, so it gives the engine's store in the first scene alone.
+			new Assets(made, BASE, {} as ModelMakers, new GltfExtensions(), downloads());
+			made.setCacheStore(undefined);
+			expect(made.usesDefaultCacheStore).toBe(true);
+			expect((await made.cacheNamespace('ktx2', '1'))?.name).toBe('ktx2');
+			made.setCacheStore(false);
+			expect(made.usesDefaultCacheStore).toBe(false);
+			expect(await made.cacheNamespace('ktx2', '1')).toBeUndefined();
+		}
+	});
 });

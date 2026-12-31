@@ -59,7 +59,7 @@ Where `EngineCapabilities.vertexTextures` is false, as on Adreno's WebGPU driver
 
 The batch draws as any batch does, on WebGPU and WebGL2.
 
-The card cuts out at its outline, which the surface atlas stores as distances. A far card reads the atlases' mipmaps, down to the level where a view is 32 pixels a side. Smaller levels would thin the crown, so a card less than about 32 pixels tall reads several texels a pixel. On a preset with MSAA, the card's material fades that cut with `alphaToCoverage: 'centered'` ([Alpha to coverage](materials.md#alpha-to-coverage)). The fade covers the share of each pixel that the cut keeps, so a card keeps its crown's cover as it shrinks.
+The card cuts out at its outline, which the surface atlas stores as distances. A far card reads the atlases' mipmaps, down to the level where a view is 32 pixels a side. Smaller levels would thin the crown, so a card less than about 32 pixels tall reads several texels a pixel. With MSAA, the card's material fades that cut with `alphaToCoverage: 'centered'` ([Alpha to coverage](materials.md#alpha-to-coverage)). The fade covers the share of each pixel that the cut keeps, so a card keeps its crown's cover as it shrinks.
 
 The package's [cards.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/cards.wgsl) draws them, or [cards-flat.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/cards-flat.wgsl) where the GPU cannot read a texture in its vertex stage. [batch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/batch.ts) makes the batch.
 
@@ -68,7 +68,7 @@ The package's [cards.wgsl](https://github.com/null3d-engine/null3d/blob/main/pac
 
 The cards draw both faces, so a card seen from either side draws. A flat card culled from one side would cast no shadow, because the shadow pass draws casters with their front faces culled. 
 
-The near card is a sheet of 128 triangles, with the flat quad of two triangles as its [lower level](../concepts/lod.md#give-a-mesh-its-levels-by-hand). The level's error is a fortieth of the card, so it switches in where that share covers less than the `lodThreshold` setting's pixels. That is under 40 pixels at a threshold of one pixel, and under 80 on Low. As with every mesh with levels, a card whose bounds cover less than the threshold draws nothing.
+The near card is a sheet of 128 triangles, with the flat quad of two triangles as its [lower level](../concepts/lod.md#give-a-mesh-its-levels-by-hand). The level's error is a fortieth of the card, so it switches in where that share covers less than the `lodThreshold` setting's pixels. That is under 40 pixels at a threshold of one pixel, and under 80 on Low. The sun's shadow maps draw the flat quad for every card, near ones too, because each sheet lies square to the sun and casts the same shadow. A `lodThreshold` or `lodShadowThreshold` of 0 turns levels off, so those maps then draw the sheet. As with every mesh with levels, a card whose bounds cover less than the threshold draws nothing.
 
 A card with no `depth`, and one with `alphaMode: 'blend'`, is one quad at every distance. A painted picture stores no depth, and a blended card writes none.
 
@@ -254,7 +254,7 @@ A solid object keeps most of the wide fall-off. In a browser test, a crown of lo
 
 `keep` thins a part's leaf cards before the bake, from the share of the cards to keep, past 0 and up to 1. A part with `records` draws only the cards that the share keeps: the cards under the share grow about the anchors that the records hold, and the next ones shrink away over the band past it, exactly as the engine thins a leaf-card mesh. Pass the share that the mesh keeps where it hands over to the card, so the picture shows the crown that the hand-over replaces. A part without records draws whole, and the default is 1.
 
-`mip` reads a part's maps at a smaller texture level, from 0 up, the default. The bake filters the color map in linear light and the coverage map in its own values, as the GPU filters the mesh's mipmapped maps. Bake at the level that the mesh's maps reach where it hands over, so the card loses the thin leaves and the color detail that the small mesh has lost. The coverage map stops at the last level whose cut still keeps at least half of what the full map's cut keeps, counted over the whole map. The smallest levels of a leaf map average the leaves with the gaps around them, and a cut by those would drop every leaf.
+`mip` reads a part's maps at a smaller texture level, from 0 up, the default. The bake filters the color map in linear light and the coverage map in its own values, as the GPU filters the mesh's mipmapped maps. Bake at the level that the mesh's maps reach where it hands over, so the card loses the thin leaves and the color detail that the small mesh has lost. Each level of the coverage map is scaled so that its cut keeps the share that the full map's cut keeps, counted over the whole map. The asset tool scales [a cut-out map's mip levels](../guides/assets-pipeline.md#cut-out-maps) in the same way, so the card and the mesh lose no leaves. A plain average of the leaves and the gaps around them would fall under the cutoff. The map stops at the last level that can still hold half of that share.
 
 `occlusion` bakes the crown's own shelter into the color, from 0, the default, to 1. A flat card has no inner crown shading, so its middle reads as light as its rim. The bake casts a fixed spread of rays over the hemisphere above each covered texel's surface, and darkens the texel by the share that the object's own parts block. A cut-out leaf lets a ray through its clear texels, as the mesh's leaves pass the light. `occlusionReach` sets how far a ray reaches, as a share of the radius of the sphere that holds the object; the default is 0.5. Pass about 0.7 for a far crown, and check the card beside its mesh as [Make a card read as its mesh](#make-a-card-read-as-its-mesh) says.
 
@@ -332,7 +332,7 @@ bunx @null3d/cli assets impostor models/pine.glb --out public/trees \
 First choose what the card shows, because the occlusion holds only for the bake settings that you measured it with. After a change of the views, the texels, `--samples`, `--keep`, `--mip` or the model, measure again.
 
 - `--samples 4` keeps thin leaves at their share of the picture.
-- `--keep` is the share of its leaf cards that the mesh still draws where the card takes over. [Leaf cards](../concepts/lod.md#leaf-cards) gives the rule that sets it. Leave it out for a mesh that does not thin its leaves.
+- `--keep` is the share of its leaf cards that the mesh still draws where the card takes over. [Leaf cards](../concepts/lod.md#leaf-cards) gives the rule that sets it. The share holds on every screen where the hand-over takes its rows from `viewRows`. Leave it out for a mesh that does not thin its leaves.
 - `--mip` is the texture level that the leaves reach there. Each level halves the texture. Take the level at which one texel covers about one pixel.
 
 Then fit the light:
@@ -415,9 +415,11 @@ const surface = textures.fromData({ ...bake.surface, colorSpace: 'linear', wrap:
 
 ## Hand the near meshes over to the cards
 
-`handOverToCards(meshes, cards, switchDistance, start)` sets the distance bands of a batch of near meshes and the batch of their cards. Call it once at setup, after you write the cards' sizes. `handOverDistance({ height, pixels, fov, renderHeight })` gives the distance at which an object of `height` meters covers `pixels` pixels of a view: hand over there, so the swap happens at one screen size whatever the screen, the render scale or the object. A tree keeps its mesh while it stands taller than that. The package's [hand-over.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/hand-over.ts) holds it.
+`handOverToCards(meshes, cards, switchDistance, start)` sets the distance bands of a batch of near meshes and the batch of their cards. Call it once at setup, after you write the cards' sizes. `handOverDistance({ height, pixels, fov, renderHeight })` gives the distance at which an object of `height` meters covers `pixels` pixels of a view: hand over there, so the swap happens at one screen size whatever the object. A tree keeps its mesh while it stands taller than that.
 
-The Island showcase hands every plant over this way: each plant stands 40 pixels tall at its swap, following its own height and the drawn view. One card per species is baked at that size, so the card carries the crown that the mesh shows there on any screen and at any quality preset.
+Give `renderHeight` the rows from `viewRows(ctx)`. They count CSS pixels where the screen has more pixels than that, up to the `cardPixelRatio` [quality setting](../concepts/quality-presets.md). On Medium and High, a dense screen then swaps at the size to the eye of a plain one, and draws its many small far triangles no farther out. Low and Ultra set `cardPixelRatio` to 1, so a dense screen swaps there in drawn pixels. A card that stands taller in drawn pixels than its atlas cell has texels looks softer than its mesh. The engine thins [leaf cards](../concepts/lod.md#leaf-cards) by the same count, so the mesh holds the same share of its leaves at the swap on every screen. For a swap in drawn pixels, give `renderHeight` your own number. The package's [hand-over.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/hand-over.ts) holds it.
+
+The Island showcase hands every plant over this way: each plant stands 40 pixels tall at its swap, following its own height and the rows of the view. One card per species is baked at that size, so the card carries the crown that the mesh shows there on any screen and at any quality preset.
 
 ![Three pines in the hand-over band with full crowns.](../images/api/impostors/impostor-handover.webp)
 

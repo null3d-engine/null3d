@@ -135,8 +135,9 @@ struct SurfaceField {
 /// screen-space occlusion by the smaller of the two, how much that occlusion shades direct light, the
 /// place where lamps light the surface, the
 /// fade of a light where the mesh turns away from it, the color of the light that passes through it,
-/// and the share of the sun's light that the surface's own relief lets through.
-const SURFACE_FIELDS: [SurfaceField; 8] = [
+/// the share of the sun's light that the surface's own relief lets through, and the side of a thin
+/// surface that the light from behind it shows on.
+const SURFACE_FIELDS: [SurfaceField; 9] = [
     SurfaceField {
         field: "diffuseNormal",
         def: "CUSTOM_DIFFUSE_NORMAL",
@@ -168,6 +169,10 @@ const SURFACE_FIELDS: [SurfaceField; 8] = [
     SurfaceField {
         field: "sunlight",
         def: "CUSTOM_SUNLIGHT",
+    },
+    SurfaceField {
+        field: "diffuseTransmissionNormal",
+        def: "CUSTOM_DIFFUSE_TRANSMISSION_NORMAL",
     },
 ];
 

@@ -92,6 +92,12 @@ impl Bitset {
         self.words[(i / 64) as usize] |= 1 << (i % 64);
     }
 
+    /// Sets bit `i`, and lengthens the bitset for it when `i` is past the length.
+    pub fn insert(&mut self, i: u32) {
+        self.grow(i + 1);
+        self.set(i);
+    }
+
     /// Clears bit `i`. Bits past the length are ignored.
     #[inline]
     pub fn clear(&mut self, i: u32) {
@@ -132,6 +138,11 @@ impl Bitset {
     /// True when any bit is set.
     pub fn any(&self) -> bool {
         self.words.iter().any(|&w| w != 0)
+    }
+
+    /// True when a bit is set in both bitsets, whose lengths may differ.
+    pub fn intersects(&self, other: &Self) -> bool {
+        self.words.iter().zip(&other.words).any(|(a, b)| a & b != 0)
     }
 
     /// The number of set bits.
@@ -289,6 +300,23 @@ mod tests {
         assert!(!b.get(64));
         b.clear_all();
         assert!(!b.any());
+    }
+
+    #[test]
+    fn insert_lengthens_and_intersects_takes_any_length() {
+        let (mut a, mut b) = (Bitset::default(), Bitset::default());
+        assert!(!a.intersects(&b));
+        a.insert(3);
+        a.insert(130);
+        assert_eq!((a.len(), a.count_ones()), (131, 2));
+        b.insert(130);
+        assert!(a.intersects(&b) && b.intersects(&a));
+        b.clear(130);
+        b.insert(4);
+        assert!(!a.intersects(&b) && !b.intersects(&a));
+        a.insert(4);
+        assert_eq!(a.len(), 131, "a lower bit leaves the length");
+        assert!(a.intersects(&b) && b.intersects(&a));
     }
 
     #[test]

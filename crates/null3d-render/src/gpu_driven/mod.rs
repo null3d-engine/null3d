@@ -152,6 +152,7 @@ mod seen;
 mod shadow;
 mod skin;
 mod transparent;
+mod view_cull;
 
 use std::collections::TryReserveError;
 
@@ -168,6 +169,7 @@ use crate::ao::{self, AoIds};
 use crate::background::{BackgroundIds, BackgroundPass, Place};
 use crate::bloom::BloomIds;
 use crate::bounce::{BounceIds, MeasureIds};
+use crate::capsule::CapsuleIds;
 use crate::cells::CellCulling;
 use crate::cloud_history::CloudHistoryIds;
 use crate::cloud_noise;
@@ -209,7 +211,9 @@ use crate::single_layer::SingleIds;
 use crate::skinning::SkinningMode;
 use crate::sorted::{SkinnedPipeline, SortedLayout, SortedRows};
 use crate::ssr::SsrIds;
+use crate::still_shadows::StillMaps;
 use crate::subsurface::SubsurfaceIds;
+use crate::sun_reach::{SunReachIds, SunReachPass};
 use crate::taa::TaaIds;
 use crate::textures::{TextureIds, TextureStore};
 use crate::transmission::{self, TransmissionIds};
@@ -226,6 +230,7 @@ use opaque::{Bundle, FrameInputs};
 use pyramid::Pyramids;
 use skin::Skinning;
 use transparent::Transparent;
+use view_cull::ViewCull;
 
 /// The most sources the builder can draw, scene slots and instance rows together, on a device whose
 /// largest storage binding is `binding_bytes`. One culling dispatch covers at most 65,535
@@ -280,6 +285,7 @@ fn probe_array(probes: Option<(u32, u32)>) -> u32 {
 mod ids {
     use crate::ao::STEPS as AO_STEPS;
     use crate::bloom::STEPS;
+    use crate::cloud_history::HISTORIES;
     use crate::dof::STEPS as DOF_STEPS;
     use crate::effects::EffectPass;
     use crate::id_table::{FALLBACK_IDS, id_table};
@@ -342,9 +348,13 @@ mod ids {
         pub SKIN_TABLE = SKINNED + super::skin::MAX_SKINNED_BUFFERS, 1;
         /// The uniform buffer of ambient occlusion's steps.
         pub AO = SKIN_TABLE + 1, 1;
+        /// The uniform buffer of capsule shadows' pass.
+        pub CAPSULE = AO + 1, 1;
+        /// The vertices of capsule shadows, one record for each capsule.
+        pub CAPSULE_VERTICES = CAPSULE + 1, 1;
         /// The outlined objects' bucket table and bucket records, which the outline view's culling
         /// reads.
-        pub OUTLINE_BUCKETS = AO + 1, 1;
+        pub OUTLINE_BUCKETS = CAPSULE_VERTICES + 1, 1;
         pub OUTLINE_RECORDS = OUTLINE_BUCKETS + 1, 1;
         /// The motion layout's bucket table and bucket records, which the motion view's culling
         /// reads.
@@ -354,11 +364,11 @@ mod ids {
         pub BACKGROUND = MOTION_RECORDS + 1, 1;
         /// The uniform buffer of a sky layer's values.
         pub BACKGROUND_LAYER = BACKGROUND + 1, 1;
-        /// The uniform buffer of the camera's cloud step.
-        pub CLOUD_STEP = BACKGROUND_LAYER + 1, 1;
+        /// The uniform buffer of each view's cloud step, by its history's place.
+        pub CLOUD_STEP = BACKGROUND_LAYER + 1, HISTORIES as u32;
         /// Each camera view's buffers of occlusion culling: its depth pyramid and the pyramid's
         /// level parameters, two ids from `OCCLUSION + 2 * view`.
-        OCCLUSION = CLOUD_STEP + 1, 2 * MAX_VIEWS as u32;
+        OCCLUSION = CLOUD_STEP + HISTORIES as u32, 2 * MAX_VIEWS as u32;
         /// The placeholder that views without a depth pyramid bind in its place.
         pub NO_PYRAMID = OCCLUSION + 2 * MAX_VIEWS as u32, 1;
         /// The uniform buffer of the custom effects' blocks.
@@ -399,8 +409,10 @@ mod ids {
         pub PHYSICAL_SKY = SUBSURFACE + 1, 1;
         /// The uniform buffers of the map of the clouds' shadows: its own, then its sky's values.
         pub CLOUD_SHADOW = PHYSICAL_SKY + 1, 2;
+        /// The uniform buffer of the map of the highest casters in the sun's shadow map.
+        pub SUN_REACH = CLOUD_SHADOW + 2, 1;
         /// The uniform buffer of the full-screen passes' blocks.
-        pub FULLSCREEN = CLOUD_SHADOW + 2, 1;
+        pub FULLSCREEN = SUN_REACH + 1, 1;
         /// The uniform buffer of screen-space reflections' steps.
         pub SSR = FULLSCREEN + 1, 1;
         /// The uniform buffer of screen-space bounce light's steps.
@@ -616,9 +628,11 @@ mod ids {
         pub CLOUD_SHADOW_VIEW = CLOUD_NOISE + 1, 1;
         /// The texels that the map binds in the place of the noise field and of the sky's tables.
         pub CLOUD_SHADOW_FIELD = CLOUD_SHADOW_VIEW + 1, 2;
+        /// The views of the layers that hold the highest casters of the sun's cascades.
+        pub SUN_REACH_VIEWS = CLOUD_SHADOW_FIELD + 2, crate::sun_reach::LAYERS;
         /// The texel that a full-screen pass without an input image reads, and the one that it
         /// binds in place of the scene's depth when it reads none.
-        pub BLANK_PASS_COLOR = CLOUD_SHADOW_FIELD + 2, 1;
+        pub BLANK_PASS_COLOR = SUN_REACH_VIEWS + crate::sun_reach::LAYERS, 1;
         pub BLANK_PASS_DEPTH = BLANK_PASS_COLOR + 1, 1;
         /// The first joint of the skin of each scene slot that the vertex shaders skin, which the
         /// culling pass copies into the instances of buckets that such objects share.
@@ -713,10 +727,10 @@ mod ids {
         pub MOMENT_SAMPLER = TAA_SAMPLER + 1, 1;
         /// The repeating linear sampler of the volumetric cloud tier's noise field.
         pub CLOUD_SAMPLER = MOMENT_SAMPLER + 1, 1;
-        /// The linear sampler of the camera's cloud history.
-        pub CLOUD_HISTORY_SAMPLER = CLOUD_SAMPLER + 1, 1;
+        /// The linear sampler of each view's cloud history.
+        pub CLOUD_HISTORY_SAMPLER = CLOUD_SAMPLER + 1, HISTORIES as u32;
         /// The sampler of the texel that particle systems without a wind field bind.
-        pub PARTICLE_WIND_SAMPLER = CLOUD_HISTORY_SAMPLER + 1, 1;
+        pub PARTICLE_WIND_SAMPLER = CLOUD_HISTORY_SAMPLER + HISTORIES as u32, 1;
         /// The linear sampler of motion blur's steps.
         pub MOTION_BLUR_SAMPLER = PARTICLE_WIND_SAMPLER + 1, 1;
         /// The sampler of the texels that the map of the clouds' shadows binds in others' places.
@@ -790,16 +804,18 @@ mod ids {
         pub JOINTS_GROUP = SKIN_GROUPS + super::skin::MAX_SEGMENTS, 1;
         /// The bind group of each step of ambient occlusion, after the joint texture's.
         pub AO_GROUPS = JOINTS_GROUP + 1, AO_STEPS as u32;
-        /// The background's bind group, after ambient occlusion's.
-        pub BACKGROUND_GROUP = AO_GROUPS + AO_STEPS as u32, 1;
+        /// The bind group of capsule shadows' pass, after ambient occlusion's.
+        pub CAPSULE_GROUP = AO_GROUPS + AO_STEPS as u32, 1;
+        /// The background's bind group, after capsule shadows'.
+        pub BACKGROUND_GROUP = CAPSULE_GROUP + 1, 1;
         /// The bind group of a sky layer's values, after the background's.
         pub BACKGROUND_LAYER_GROUP = BACKGROUND_GROUP + 1, 1;
         /// The bind group of the analytic sky's volumetric cloud draw, after the layer's.
         pub CLOUD_GROUP = BACKGROUND_LAYER_GROUP + 1, 1;
-        /// The bind groups of the camera's two cloud histories, after the cloud draw's.
-        pub CLOUD_HISTORY_GROUPS = CLOUD_GROUP + 1, 2;
+        /// The bind groups of each view's two cloud histories, after the cloud draw's.
+        pub CLOUD_HISTORY_GROUPS = CLOUD_GROUP + 1, 2 * HISTORIES as u32;
         /// Each camera view's group of its depth pyramid, after the cloud histories'.
-        PYRAMID_GROUPS = CLOUD_HISTORY_GROUPS + 2, MAX_VIEWS as u32;
+        PYRAMID_GROUPS = CLOUD_HISTORY_GROUPS + 2 * HISTORIES as u32, MAX_VIEWS as u32;
         /// The bind group of each custom effect, and of each group of joined effects, after the
         /// depth pyramids'.
         pub EFFECT_GROUPS = PYRAMID_GROUPS + MAX_VIEWS as u32, EffectPass::GROUPS;
@@ -823,8 +839,10 @@ mod ids {
         pub SKY_GROUPS = PARTICLE_DEPTH_COPY_GROUP + 1, crate::physical_sky::GROUPS;
         /// The bind groups of the map of the clouds' shadows.
         pub CLOUD_SHADOW_GROUP = SKY_GROUPS + crate::physical_sky::GROUPS, 3;
+        /// The bind group of the shadow map, for the highest casters of its cascades.
+        pub SUN_REACH_GROUP = CLOUD_SHADOW_GROUP + 3, 1;
         /// The bind group of each full-screen pass, by its view's place, after the physical sky's.
-        pub FULLSCREEN_GROUPS = CLOUD_SHADOW_GROUP + 3, MAX_VIEWS as u32;
+        pub FULLSCREEN_GROUPS = SUN_REACH_GROUP + 1, MAX_VIEWS as u32;
         /// The bind group of each step of screen-space reflections, after the full-screen passes'.
         pub SSR_GROUPS = FULLSCREEN_GROUPS + MAX_VIEWS as u32, crate::ssr::STEPS as u32;
         /// The bind group of each step of screen-space bounce light, after screen-space
@@ -1120,6 +1138,39 @@ impl Default for RendererConfig {
     }
 }
 
+/// The bits of the views that draw only in some frames, in the set of those that must record their
+/// bundles again.
+struct StaleViews;
+
+/// How many views of one kind, from the first, have bundles and groups that are up to date. Views
+/// that leave the frame miss the changes meanwhile, so they record theirs again when they return.
+struct Current(usize);
+
+impl Current {
+    /// Starts a frame that draws `now` views, all of which record again where something `changed`.
+    /// Returns the first view that is not up to date without that.
+    fn next(&mut self, now: usize, changed: bool) -> usize {
+        let was = self.0;
+        self.0 = if changed { now } else { was.max(now) };
+        was
+    }
+}
+
+impl StaleViews {
+    const MOTION: u32 = 1;
+    const OUTLINE: u32 = 2;
+    const TONE: u32 = 4;
+    const SKIN: u32 = 8;
+    const ALL: u32 = Self::MOTION | Self::OUTLINE | Self::TONE | Self::SKIN;
+
+    /// Takes `view` out of `stale`, and says whether it was there.
+    fn take(stale: &mut u32, view: u32) -> bool {
+        let was = *stale & view != 0;
+        *stale &= !view;
+        was
+    }
+}
+
 /// Records one draw list per frame for the GPU-driven WebGPU path.
 pub struct GpuDrivenRenderer {
     config: RendererConfig,
@@ -1143,6 +1194,9 @@ pub struct GpuDrivenRenderer {
     layouts_moving: bool,
     /// True once the motion view's culling buffers exist.
     motion_made: bool,
+    /// The views of [`StaleViews`] whose bundles and groups name something that changed since the
+    /// view last drew.
+    stale_views: u32,
     /// The motion view's objects and the last frame's data.
     motion: motion::Motion,
     /// The layouts' scratch for rebuilds, which they share.
@@ -1217,6 +1271,7 @@ pub struct GpuDrivenRenderer {
     /// The physical sky's tables.
     physical_sky: PhysicalSkyPass,
     cloud_shadow: CloudShadowPass,
+    sun_reach: SunReachPass,
     /// True once the volumetric cloud tier's noise field is on the GPU.
     cloud_noise_made: bool,
     /// The point and spot lights of each camera view.
@@ -1245,6 +1300,10 @@ pub struct GpuDrivenRenderer {
     /// True when the frame keeps the shadow tint map and records its passes.
     shadow_tint_on: bool,
     tiles_made: usize,
+    /// The camera views, cascades and tiles whose bundles and groups are up to date.
+    views_current: Current,
+    cascades_current: Current,
+    tiles_current: Current,
     /// True when the cascades' uniform block holds cascades, which receivers then read.
     cascades_held: bool,
     created: bool,
@@ -1259,9 +1318,6 @@ pub struct GpuDrivenRenderer {
     dfg_pending: bool,
     /// The cube texture that the camera views' frame groups bind: the environment's, or the
     /// blank one.
-    /// The moment store that the camera's moment frame group was made for, or 0 before it was
-    /// made.
-    moment_frame: u32,
     bound_environment: u32,
     /// The 3D texture that the frame groups bind: the grid's, or the blank one.
     bound_probe_grid: u32,
@@ -1381,6 +1437,11 @@ impl GpuDrivenRenderer {
                             buffer: ids::AO,
                             first_group: ids::AO_GROUPS,
                             blank: ids::BLANK_AO,
+                        },
+                        capsule: CapsuleIds {
+                            buffer: ids::CAPSULE,
+                            vertices: ids::CAPSULE_VERTICES,
+                            group: ids::CAPSULE_GROUP,
                         },
                         bounce: BounceIds {
                             buffer: ids::BOUNCE,
@@ -1506,6 +1567,7 @@ impl GpuDrivenRenderer {
             moving: Layout::new(Drawn::Motion, false, fixed),
             layouts_moving: false,
             motion_made: false,
+            stale_views: 0,
             motion: motion::Motion::default(),
             key_counts: KeyCounts::new(),
             layouts_shadowed: CasterPasses::default(),
@@ -1550,11 +1612,11 @@ impl GpuDrivenRenderer {
                 noise: ids::CLOUD_NOISE,
                 noise_sampler: ids::CLOUD_SAMPLER,
                 cloud_group: ids::CLOUD_GROUP,
-                cloud_history: CloudHistoryIds {
-                    buffer: ids::CLOUD_STEP,
-                    sampler: ids::CLOUD_HISTORY_SAMPLER,
-                    first_group: ids::CLOUD_HISTORY_GROUPS,
-                },
+                cloud_history: CloudHistoryIds::each(
+                    ids::CLOUD_STEP,
+                    ids::CLOUD_HISTORY_SAMPLER,
+                    ids::CLOUD_HISTORY_GROUPS,
+                ),
             }),
             particles: ParticlePass::new(ParticleIds {
                 buffers: ids::PARTICLE_BUFFERS,
@@ -1585,6 +1647,12 @@ impl GpuDrivenRenderer {
                 },
                 false,
             ),
+            sun_reach: SunReachPass::new(SunReachIds {
+                buffer: ids::SUN_REACH,
+                views: ids::SUN_REACH_VIEWS,
+                group: ids::SUN_REACH_GROUP,
+                sampler: ids::SHADOW_TEXEL_SAMPLER,
+            }),
             cloud_noise_made: false,
             lights: LightGrids::new(config.light_limits, true),
             lights_made: 0,
@@ -1599,6 +1667,9 @@ impl GpuDrivenRenderer {
             cascades_made: 0,
             shadow_tint_on: false,
             tiles_made: 0,
+            views_current: Current(0),
+            cascades_current: Current(0),
+            tiles_current: Current(0),
             cascades_held: false,
             created: false,
             path_picked: false,
@@ -1612,7 +1683,6 @@ impl GpuDrivenRenderer {
             feature_readiness: 0,
             feature_rows: FeatureRows::default(),
             dfg_pending: false,
-            moment_frame: 0,
             bound_environment: ids::BLANK_ENVIRONMENT,
             bound_probe_grid: ids::BLANK_PROBE_GRID,
             bound_probes: None,
@@ -2098,6 +2168,7 @@ impl GpuDrivenRenderer {
         } else {
             self.casters.clear();
         }
+        self.settings.still_shadows_mut().note_layout();
         self.skinning.asked();
         self.layouts_shadowed = passes;
         // The outlined layout holds buckets only while outlines are on.
@@ -2270,7 +2341,17 @@ impl GpuDrivenRenderer {
         }
         let parity = input.parity();
         self.settings.follow_tints(input, &mut self.tiles);
-        let shadow = self.settings.shadow_frame(input);
+        self.settings.fit_shadow_memory(input, &mut self.tiles);
+        // The direct path records its draws in each pass, with one set of counts for all of them.
+        let able = !self.config.direct_draws;
+        let sun = self.settings.sun_shadow();
+        let hero = sun.and_then(|sun| sun.hero.map(|_| sun.hero_size));
+        let (tiles, lights) = (self.settings.tile_settings(), input.shadow_lights);
+        let atlas = self.tiles.bytes_for(lights, tiles, hero);
+        let still = self.settings.still_shadows_mut();
+        still.set_able(able);
+        still.set_atlas(atlas);
+        let shadow = self.settings.shadow_frame(input, &self.casters.shapes);
         let camera = self.settings.view_frame(
             ViewId::CAMERA,
             input.scene,
@@ -2286,15 +2367,16 @@ impl GpuDrivenRenderer {
             self.tiles.forget_drawn();
         }
         let settings = &self.settings;
-        let sways = |material| settings.sways(material) && !settings.casts_still(material);
         self.tiles.plan(
             input,
             tile_settings,
             filter,
             soft_taps,
             camera.as_ref(),
-            settings.meshes(),
-            &sways,
+            &|mesh| settings.vertex_updates(mesh),
+            &|mesh, material| settings.casters_sway(mesh, material),
+            &|batch| settings.casts_by_row_values(batch),
+            settings.reshaped(),
             shadow.and_then(|shadow| shadow.hero),
         )?;
         // Receivers read the shadow maps while the sun or a point or spot light casts shadows, and
@@ -2313,6 +2395,7 @@ impl GpuDrivenRenderer {
                 .is_some()
                 .then_some(shadow_tiles::TARGETS),
             tint: tint_on.then_some(shadows::TINT_TARGETS),
+            keeps_still: shadow.is_some_and(|shadow| shadow.settings.kept != 0),
         };
         let shadows = passes.any();
         let wanted = LayoutWanted {
@@ -2344,6 +2427,11 @@ impl GpuDrivenRenderer {
             settings.contact(camera.as_ref(), input.canvas),
             settings.camera_projection(input.canvas),
             settings.screen_scale(),
+        );
+        self.graph.set_capsules(
+            settings.capsule_strength(),
+            !input.capsules.is_empty(),
+            camera.as_ref().map(|camera| camera.uniform.view),
         );
         // A tinted shadow frame binds the shadow tint map where screen-space reflections read the
         // opaque copy, as the device has no sampled texture unit for both: the reflections stay
@@ -2616,6 +2704,12 @@ impl GpuDrivenRenderer {
             .request_pipeline(&mut self.pipelines, self.settings.physical_sky().is_some());
         self.cloud_shadow
             .request_pipeline(&mut self.pipelines, self.settings.cloud_shadows().is_some());
+        let soft = shadow
+            .as_ref()
+            .is_some_and(|shadow| shadow.settings.is_soft());
+        if self.sun_reach.request_pipeline(&mut self.pipelines, soft) {
+            self.settings.light_tables_mut().keep_maps();
+        }
         created_pipelines |= self.skinning.create_pipeline(list, input.frame)?;
         // Occlusion culling's shaders load on first use: its pipelines wait for the scene's first
         // marked occluder.
@@ -2647,9 +2741,22 @@ impl GpuDrivenRenderer {
         self.graph.set_shadow_tint(self.shadow_tint_on);
         self.graph.set_skinning(self.skinning.dispatches());
         self.settings.prepare_probe_capture(input.frame);
-        self.settings
-            .pace_views(input.canvas, input.render_scale, input.draws);
+        self.settings.pace_views(
+            input.scene,
+            parity,
+            input.canvas,
+            input.render_scale,
+            input.draws,
+        );
         self.settings.mark_shown_views();
+        self.graph
+            .set_mirror_clouds(self.settings.mirror_cloud_frames(
+                input.scene,
+                parity,
+                input.canvas,
+                input.render_scale,
+                input.draws,
+            ));
         // The shadow, motion and pick passes draw their layouts' materials, so each reads the pass
         // targets those materials sample: a compute pass finds its place before them.
         self.sync_drawn_views();
@@ -2673,6 +2780,10 @@ impl GpuDrivenRenderer {
         }
         self.graph
             .apply_compute_layers(self.settings.textures_mut());
+        // A shadow that a cascade or tile keeps holds the shape that its casters had. A pass that
+        // writes what they read their shape from changes it.
+        let written = self.graph.written(self.casters.shapes.views());
+        self.settings.follow_written(&self.casters.shapes, written);
         let pick_frame = self.begin_pick(list, input, pick_drawing)?;
         self.pick.keep = if pick_frame.is_some() {
             crate::pick::KEEP_FRAMES
@@ -2715,6 +2826,13 @@ impl GpuDrivenRenderer {
         )?;
         // The next frame destroys the old array, so no frame group may still bind it.
         let probes_now = self.settings.probes().array();
+        self.sun_reach.prepare(
+            list,
+            probes_now.zip(self.settings.probes().array_size()),
+            (shadow_map, self.graph.textures_made()),
+            shadow.as_ref(),
+            |id| self.pipelines.built(id, input.pipelines_built),
+        )?;
         let probes_remade = probes_now != self.bound_probes;
         self.bound_probes = probes_now;
         let copy = self.graph.transmission_texture();
@@ -2768,13 +2886,6 @@ impl GpuDrivenRenderer {
                     probe_array(probes_now),
                 );
                 self.bind_frame(list, view, inputs)?;
-                if view == ViewId::CAMERA
-                    && let Some(store) = self.graph.moment_store()
-                    && (self.moment_frame != store || self.graph.textures_made())
-                {
-                    opaque::bind_moment_frame(list, &inputs, store)?;
-                    self.moment_frame = store;
-                }
             }
         }
         self.views_made = self.views_made.max(views);
@@ -2783,6 +2894,10 @@ impl GpuDrivenRenderer {
         }
         // Each depth pyramid of a view that culls in two phases, whose new buffer its culling
         // group binds again.
+        if self.graph.textures_made() {
+            self.pyramids.forget_sources();
+            self.depths.forget_sources();
+        }
         let mut pyramids_made = 0u32;
         if occlusion {
             for index in 0..views {
@@ -2907,7 +3022,12 @@ impl GpuDrivenRenderer {
             .map_or(0, |shadow| shadow.drawn.count_ones()) as usize
             + self.tiles.shape().map_or(0, |shape| shape.layers as usize);
         let bound = self.upload_bound(shadow_views, active_sources(input))
-            + LinesPass::upload_bytes(&input.lines);
+            + LinesPass::upload_bytes(&input.lines)
+            + if self.graph.capsule_draws() {
+                input.capsules.upload_bytes()
+            } else {
+                0
+            };
         self.frame_bound = bound;
         // The camera view's depth reduction names its light grid, so it waits for the grid, and
         // its block counts wait for the arena that this frame's uploads take.
@@ -2991,6 +3111,7 @@ impl GpuDrivenRenderer {
             &self.physical_sky,
             ids::CLOUD_NOISE,
         )?;
+        self.settings.follow_new_texels(&self.casters.shapes);
         physical_sky::record_stars(
             &mut self.physical_sky,
             &self.settings,
@@ -3049,16 +3170,24 @@ impl GpuDrivenRenderer {
             frame.uniform.environment = lit;
             frame.uniform.probe_grid = grid_uniform;
         }
+        let eye = self
+            .frames
+            .get(ViewId::CAMERA.index())
+            .and_then(|frame| frame.as_ref())
+            .map(|frame| frame.camera.absolute());
         if let Some(Some(frame)) = self.frames.get_mut(ViewId::CAMERA.index()) {
             frame.uniform.camera_world[3] = f32::from(u8::from(self.graph.transmission_copied()));
-            let eye = frame.camera.absolute();
-            self.graph.write_screen_values(&mut frame.uniform, eye);
+            self.graph
+                .write_screen_values(&mut frame.uniform, eye.unwrap_or_default());
         }
         self.graph.upload(
             list,
             arena,
             self.settings.drawn_output(),
             self.settings.grading(),
+            input.capsules,
+            eye,
+            unbound_buffer_bytes(Some(self.config.storage_binding_bytes)),
         )?;
         self.bind_decal_groups(list)?;
         self.background.prepare(
@@ -3070,8 +3199,9 @@ impl GpuDrivenRenderer {
             self.graph.cloud_steps(),
         )?;
         // A frame whose cloud step cannot draw blends nothing into the history.
-        if self.graph.clouds_on() && !self.background.clouds_from_history() {
-            self.settings.forget_clouds();
+        if self.graph.clouds_on() {
+            let drawn = std::array::from_fn(|place| self.background.clouds_from_history(place));
+            self.settings.forget_undrawn_clouds(drawn);
         }
         let binding_bytes = self.config.storage_binding_bytes;
         // A frame that keeps its layouts brings each layout's sources up to date first: the
@@ -3183,9 +3313,24 @@ impl GpuDrivenRenderer {
         let motion_on = motion && self.graph.motion_draws();
         if motion_on {
             self.moving.upload_records(list, arena)?;
+        } else {
+            self.motion.skip();
         }
+        // The motion, outline, tone and skin views draw only in some frames. A change of what their
+        // bundles and groups name counts until the view next draws: a change of the canvas's samples
+        // makes new layouts in a frame where a view waits for its pipelines, for example.
+        self.stale_views |= if upload_everything || buffers_remade || shared_recreated {
+            StaleViews::ALL
+        } else if groups_remade {
+            StaleViews::MOTION | StaleViews::SKIN
+        } else if values_remade {
+            StaleViews::MOTION
+        } else {
+            0
+        };
         if motion_on {
             let mut motion_new = false;
+            let changed = StaleViews::take(&mut self.stale_views, StaleViews::MOTION);
             if !self.motion_made {
                 self.culling.add_view(list, ViewId::MOTION)?;
                 self.motion_made = true;
@@ -3197,18 +3342,12 @@ impl GpuDrivenRenderer {
                 &self.layout,
                 &self.skinning,
                 upload_everything,
-                values_remade,
+                values_remade || changed,
             )?;
-            let records =
-                motion_new || stale || upload_everything || buffers_remade || groups_remade;
+            let records = motion_new || stale || changed;
             let last = [ids::last_matrices(1), ids::last_matrices(0)];
-            self.culling.apply_motion(
-                list,
-                &self.moving,
-                records || shared_recreated,
-                binding_bytes,
-                last,
-            )?;
+            self.culling
+                .apply_motion(list, &self.moving, records, binding_bytes, last)?;
             if records {
                 let targets = self.graph.motion_targets();
                 let (moving, meshes) = (&self.moving, &self.meshes);
@@ -3233,11 +3372,8 @@ impl GpuDrivenRenderer {
         // A view's bundle names the buffers, the bind groups and the layout it draws, so each new
         // view, and every view after a new layout, new mesh buffers or new map groups, records its
         // bundle.
-        let first_to_apply = if upload_everything || buffers_remade || groups_remade {
-            0
-        } else {
-            first_new
-        };
+        let changed = upload_everything || buffers_remade || groups_remade;
+        let current = self.views_current.next(views, changed);
         let scene_targets = self.graph.scene_targets();
         // The occluders' pass draws the buckets that held occluders lately, so a change of them
         // records its bundle again.
@@ -3245,7 +3381,7 @@ impl GpuDrivenRenderer {
         for index in 0..views {
             let view = ViewId::from_index(index);
             let pyramid_made = pyramids_made & (1 << index) != 0;
-            let records = index >= first_to_apply;
+            let records = changed || index >= current;
             let occludes = occlusion && self.graph.occludes(view);
             let redepth = occludes && occluders_changed && !self.config.direct_draws;
             // A view that sees other buckets than its bundles hold records them again.
@@ -3262,18 +3398,23 @@ impl GpuDrivenRenderer {
                 continue;
             }
             let layout = &self.layout;
-            let recreated = shared_recreated || pyramid_made;
-            if self.config.direct_draws {
-                self.culling
-                    .apply_direct(list, view, layout, binding_bytes)?;
-            } else {
-                let culled_made =
-                    self.culling
-                        .apply(list, view, layout, recreated, binding_bytes, occludes)?;
+            // A view that comes back missed what the others took while it was away.
+            let comes = index >= current;
+            let recreated = shared_recreated || pyramid_made || comes;
+            let culled_made = self.culling.apply(
+                list,
+                self.config.direct_draws,
+                view,
+                layout,
+                recreated,
+                binding_bytes,
+                occludes,
+            )?;
+            if !self.config.direct_draws {
                 self.clusters.apply(
                     list,
                     view,
-                    clusters_recreated || culled_made,
+                    clusters_recreated || culled_made || comes,
                     binding_bytes,
                 )?;
             }
@@ -3288,17 +3429,19 @@ impl GpuDrivenRenderer {
                 self.record_occluders(list, view, scene_targets.occluder_depth())?;
             }
         }
-        if outline_drawn && (upload_everything || buffers_remade || new_outline) {
+        if outline_drawn
+            && (StaleViews::take(&mut self.stale_views, StaleViews::OUTLINE) || new_outline)
+        {
             let view = ViewId::OUTLINE;
-            // The outlined layout's tables are new whenever the layouts are.
-            let recreated = shared_recreated || upload_everything;
-            if self.config.direct_draws {
-                self.culling
-                    .apply_direct(list, view, &self.outlined, binding_bytes)?;
-            } else {
-                self.culling
-                    .apply(list, view, &self.outlined, recreated, binding_bytes, false)?;
-            }
+            self.culling.apply(
+                list,
+                self.config.direct_draws,
+                view,
+                &self.outlined,
+                true,
+                binding_bytes,
+                false,
+            )?;
             if !self.config.direct_draws {
                 let targets = self.graph.outline_targets();
                 let (outlined, meshes) = (&self.outlined, &self.meshes);
@@ -3317,17 +3460,17 @@ impl GpuDrivenRenderer {
                 )?;
             }
         }
-        if tone_drawn && (upload_everything || buffers_remade || new_tone) {
+        if tone_drawn && (StaleViews::take(&mut self.stale_views, StaleViews::TONE) || new_tone) {
             let view = ViewId::TONE;
-            // The tone layout's tables are new whenever the layouts are.
-            let recreated = shared_recreated || upload_everything;
-            if self.config.direct_draws {
-                self.culling
-                    .apply_direct(list, view, &self.tone, binding_bytes)?;
-            } else {
-                self.culling
-                    .apply(list, view, &self.tone, recreated, binding_bytes, false)?;
-            }
+            self.culling.apply(
+                list,
+                self.config.direct_draws,
+                view,
+                &self.tone,
+                true,
+                binding_bytes,
+                false,
+            )?;
             if !self.config.direct_draws {
                 let targets = self.graph.outline_targets();
                 let (tone, meshes) = (&self.tone, &self.meshes);
@@ -3346,21 +3489,18 @@ impl GpuDrivenRenderer {
                 )?;
             }
         }
-        if skin_drawn && (upload_everything || buffers_remade || groups_remade || new_skin) {
+        if skin_drawn && (StaleViews::take(&mut self.stale_views, StaleViews::SKIN) || new_skin) {
             let view = ViewId::SUBSURFACE;
-            if self.config.direct_draws {
-                self.culling
-                    .apply_direct(list, view, &self.scattering, binding_bytes)?;
-            } else {
-                let recreated = shared_recreated || upload_everything;
-                self.culling.apply(
-                    list,
-                    view,
-                    &self.scattering,
-                    recreated,
-                    binding_bytes,
-                    false,
-                )?;
+            self.culling.apply(
+                list,
+                self.config.direct_draws,
+                view,
+                &self.scattering,
+                true,
+                binding_bytes,
+                false,
+            )?;
+            if !self.config.direct_draws {
                 let targets = self.graph.skin_targets();
                 // The skin pass leaves out what the camera's view leaves out.
                 let hidden_targets = self.settings.hidden_targets(ViewId::CAMERA);
@@ -3382,20 +3522,18 @@ impl GpuDrivenRenderer {
                 )?;
             }
         }
-        let first_cascade_to_apply = if upload_everything || buffers_remade {
-            0
-        } else {
-            first_new_cascade
-        };
-        let first_tile_to_apply = if upload_everything || buffers_remade {
-            0
-        } else {
-            first_new_tile
-        };
+        let changed = upload_everything || buffers_remade;
+        let current_cascades = self.cascades_current.next(cascades, changed);
+        let current_tiles = self.tiles_current.next(tiles, changed);
         let shadow_views = (0..cascades)
-            .map(|cascade| (ViewId::cascade(cascade), cascade >= first_cascade_to_apply))
-            .chain((0..tiles).map(|tile| (ViewId::tile(tile), tile >= first_tile_to_apply)));
-        for (view, applies) in shadow_views {
+            .map(|cascade| {
+                (
+                    ViewId::cascade(cascade),
+                    changed || cascade >= current_cascades,
+                )
+            })
+            .chain((0..tiles).map(|tile| (ViewId::tile(tile), changed || tile >= current_tiles)));
+        for (view, comes) in shadow_views {
             let draws = match (view.cascade_index(), view.tile_index()) {
                 (Some(cascade), _) => shadow.as_ref().is_some_and(|s| s.draws(cascade)),
                 (_, Some(tile)) => self.tiles.frame(tile).is_some(),
@@ -3403,49 +3541,56 @@ impl GpuDrivenRenderer {
             };
             // A view that sees other buckets than its bundle holds records it again.
             let sees_others = !self.config.direct_draws && draws && self.casters.seen.settle(view);
-            if !applies && !sees_others {
+            if !comes && !sees_others {
                 continue;
             }
-            let recreated = shared_recreated || casters_recreated;
-            if self.config.direct_draws {
-                self.culling
-                    .apply_direct(list, view, &self.casters, binding_bytes)?;
-                continue;
-            }
-            if applies {
+            if comes {
+                let recreated = shared_recreated || casters_recreated || comes;
                 let culled_made = self.culling.apply(
                     list,
+                    self.config.direct_draws,
                     view,
                     &self.casters,
                     recreated,
                     binding_bytes,
                     false,
                 )?;
+                if self.config.direct_draws {
+                    continue;
+                }
                 self.clusters.apply(
                     list,
                     view,
-                    clusters_recreated || culled_made,
+                    clusters_recreated || culled_made || comes,
                     binding_bytes,
                 )?;
+            } else if self.config.direct_draws {
+                continue;
             }
             let (casters, meshes) = (&self.casters, &self.meshes);
-            let (targets, kind) = if view.tile_index().is_some() {
-                (shadow_tiles::TARGETS, Bundle::Tile)
+            let cascade = self.settings.cascade_depth().targets();
+            let kept = shadow.is_some_and(|shadow| shadow.settings.kept != 0);
+            let (targets, kinds): (_, &[Bundle]) = if view.tile_index().is_some() {
+                (shadow_tiles::TARGETS, &[Bundle::Tile])
+            } else if kept {
+                (cascade, &[Bundle::StillCasters, Bundle::MovingCasters])
             } else {
-                (self.settings.cascade_depth().targets(), Bundle::Opaque)
+                (cascade, &[Bundle::Opaque])
             };
-            opaque::record_bundle(
-                list,
-                view,
-                casters,
-                meshes,
-                targets,
-                kind,
-                0,
-                &|_| false,
-                self.config.leave_out_unseen,
-                0,
-            )?;
+            for &kind in kinds {
+                opaque::record_bundle(
+                    list,
+                    view,
+                    casters,
+                    meshes,
+                    targets,
+                    kind,
+                    0,
+                    &|_| false,
+                    self.config.leave_out_unseen,
+                    0,
+                )?;
+            }
             if self.shadow_tint_on {
                 opaque::record_bundle(
                     list,
@@ -3479,6 +3624,9 @@ impl GpuDrivenRenderer {
         if scatters {
             self.scattering.update_skinned(input.scene)?;
         }
+        if tones {
+            self.tone.update_skinned(input.scene)?;
+        }
         if motion_on {
             self.moving.update_skinned(input.scene)?;
         }
@@ -3493,13 +3641,14 @@ impl GpuDrivenRenderer {
             .fold(0u32, |mask, (index, _)| mask | 1 << index);
         // The reset that each view's culling uploads zeroes the indirect counts, so the page's
         // counts go into the templates of the views that the frame's count copy does not reach:
-        // the camera's mirrors and probes, and the outline, skin and motion views. The camera's own
-        // view and every shadow view take the add-on's count word instead.
+        // the camera's mirrors and probes, and the outline, skin, tone and motion views. The
+        // camera's own view and every shadow view take the add-on's count word instead.
         let features = self.settings.feature_instances();
         let radii = input.scene.world(parity).radii();
         self.layout.set_feature_counts(features, radii);
         self.outlined.set_feature_counts(features, radii);
         self.scattering.set_feature_counts(features, radii);
+        self.tone.set_feature_counts(features, radii);
         self.moving.set_feature_counts(features, radii);
         self.light_clusters.upload(
             list,
@@ -3537,34 +3686,26 @@ impl GpuDrivenRenderer {
                 };
                 let (layout, cells) = (&self.layout, &self.cells);
                 let detail = self.settings.level_view(view, input.canvas);
-                if self.config.direct_draws {
-                    self.direct.record(
-                        list,
-                        arena,
-                        input.jobs,
-                        view,
-                        frame,
-                        input.scene,
-                        input.batches,
-                        cells,
-                        layout,
-                        layout,
-                        detail,
-                        parity,
-                    )?;
-                } else {
-                    self.culling.upload(
-                        list,
-                        arena,
-                        view,
-                        frame,
-                        layout,
-                        layout,
-                        input.scene,
-                        cells,
-                        levels.as_ref(),
-                        &detail,
-                    )?;
+                let offsets = ViewCull {
+                    view,
+                    frame,
+                    sources: layout,
+                    drawn: layout,
+                    cells,
+                    pyramid: levels.as_ref(),
+                    detail,
+                }
+                .upload(
+                    list,
+                    arena,
+                    input,
+                    self.config.direct_draws,
+                    &mut self.culling,
+                    &mut self.direct,
+                )?;
+                self.skinning
+                    .see(frame, offsets, input.scene, parity, false);
+                if !self.config.direct_draws {
                     let draws_before = if levels.is_some() {
                         Culling::reset_counts(list, arena, view, layout, input.frame, true)?;
                         layout.draws.len() as u32
@@ -3597,13 +3738,6 @@ impl GpuDrivenRenderer {
                         levels.is_some(),
                     )?;
                 }
-                let offsets = if self.config.direct_draws {
-                    self.direct.offsets()
-                } else {
-                    self.culling.offsets()
-                };
-                self.skinning
-                    .see(frame, offsets, input.scene, parity, false);
             }
         }
         if let (true, Some(frame)) = (outline_drawn, self.frames[ViewId::CAMERA.index()]) {
@@ -3611,69 +3745,45 @@ impl GpuDrivenRenderer {
             opaque::upload(list, arena, view, &frame)?;
             let (layout, outlined, cells) = (&self.layout, &self.outlined, &self.cells);
             let detail = self.settings.level_view(view, input.canvas);
-            if self.config.direct_draws {
-                self.direct.record(
-                    list,
-                    arena,
-                    input.jobs,
-                    view,
-                    &frame,
-                    input.scene,
-                    input.batches,
-                    cells,
-                    layout,
-                    outlined,
-                    detail,
-                    parity,
-                )?;
-            } else {
-                self.culling.upload(
-                    list,
-                    arena,
-                    view,
-                    &frame,
-                    layout,
-                    outlined,
-                    input.scene,
-                    cells,
-                    None,
-                    &detail,
-                )?;
+            ViewCull {
+                view,
+                frame: &frame,
+                sources: layout,
+                drawn: outlined,
+                cells,
+                pyramid: None,
+                detail,
             }
+            .upload(
+                list,
+                arena,
+                input,
+                self.config.direct_draws,
+                &mut self.culling,
+                &mut self.direct,
+            )?;
         }
         if let (true, Some(frame)) = (skin_drawn, self.frames[ViewId::CAMERA.index()]) {
             let view = ViewId::SUBSURFACE;
             let (layout, scattering, cells) = (&self.layout, &self.scattering, &self.cells);
             let detail = self.settings.level_view(view, input.canvas);
-            if self.config.direct_draws {
-                self.direct.record(
-                    list,
-                    arena,
-                    input.jobs,
-                    view,
-                    &frame,
-                    input.scene,
-                    input.batches,
-                    cells,
-                    layout,
-                    scattering,
-                    detail,
-                    parity,
-                )?;
-            } else {
-                self.culling.upload(
-                    list,
-                    arena,
-                    view,
-                    &frame,
-                    layout,
-                    scattering,
-                    input.scene,
-                    cells,
-                    None,
-                    &detail,
-                )?;
+            ViewCull {
+                view,
+                frame: &frame,
+                sources: layout,
+                drawn: scattering,
+                cells,
+                pyramid: None,
+                detail,
             }
+            .upload(
+                list,
+                arena,
+                input,
+                self.config.direct_draws,
+                &mut self.culling,
+                &mut self.direct,
+            )?;
         }
         if let (true, Some(frame)) = (tone_drawn, self.frames[ViewId::CAMERA.index()]) {
             let view = ViewId::TONE;
@@ -3682,35 +3792,23 @@ impl GpuDrivenRenderer {
             opaque::upload(list, arena, view, &frame)?;
             let (layout, tone, cells) = (&self.layout, &self.tone, &self.cells);
             let detail = self.settings.level_view(view, input.canvas);
-            if self.config.direct_draws {
-                self.direct.record(
-                    list,
-                    arena,
-                    input.jobs,
-                    view,
-                    &frame,
-                    input.scene,
-                    input.batches,
-                    cells,
-                    layout,
-                    tone,
-                    detail,
-                    parity,
-                )?;
-            } else {
-                self.culling.upload(
-                    list,
-                    arena,
-                    view,
-                    &frame,
-                    layout,
-                    tone,
-                    input.scene,
-                    cells,
-                    None,
-                    &detail,
-                )?;
+            ViewCull {
+                view,
+                frame: &frame,
+                sources: layout,
+                drawn: tone,
+                cells,
+                pyramid: None,
+                detail,
             }
+            .upload(
+                list,
+                arena,
+                input,
+                self.config.direct_draws,
+                &mut self.culling,
+                &mut self.direct,
+            )?;
         }
         if let (true, Some(frame), Some(motion_frame)) = (
             motion_on,
@@ -3756,34 +3854,26 @@ impl GpuDrivenRenderer {
                 .unwrap_or_default();
             opaque::upload(list, arena, view, &frame)?;
             let (layout, casters, cells) = (&self.layout, &self.casters, &self.cells);
-            if self.config.direct_draws {
-                self.direct.record(
-                    list,
-                    arena,
-                    input.jobs,
-                    view,
-                    &frame,
-                    input.scene,
-                    input.batches,
-                    cells,
-                    layout,
-                    casters,
-                    shadow_detail,
-                    parity,
-                )?;
-            } else {
-                self.culling.upload(
-                    list,
-                    arena,
-                    view,
-                    &frame,
-                    layout,
-                    casters,
-                    input.scene,
-                    cells,
-                    None,
-                    &shadow_detail,
-                )?;
+            let offsets = ViewCull {
+                view,
+                frame: &frame,
+                sources: layout,
+                drawn: casters,
+                cells,
+                pyramid: None,
+                detail: shadow_detail,
+            }
+            .upload(
+                list,
+                arena,
+                input,
+                self.config.direct_draws,
+                &mut self.culling,
+                &mut self.direct,
+            )?;
+            self.skinning
+                .see(&frame, offsets, input.scene, parity, true);
+            if !self.config.direct_draws {
                 self.clusters.upload(
                     list,
                     arena,
@@ -3797,16 +3887,10 @@ impl GpuDrivenRenderer {
                     false,
                 )?;
             }
-            let offsets = if self.config.direct_draws {
-                self.direct.offsets()
-            } else {
-                self.culling.offsets()
-            };
-            self.skinning
-                .see(&frame, offsets, input.scene, parity, true);
         }
         if let Some(shadow) = &shadow {
             shadows::upload(list, arena, ids::SHADOWS, shadow)?;
+            self.sun_reach.upload(list, arena, shadow)?;
             for cascade in (0..cascades).filter(|&cascade| shadow.draws(cascade)) {
                 let view = ViewId::cascade(cascade);
                 let frame = shadow.view_frame(cascade);
@@ -3817,34 +3901,26 @@ impl GpuDrivenRenderer {
                 );
                 opaque::upload(list, arena, view, &frame)?;
                 let (layout, casters, cells) = (&self.layout, &self.casters, &self.cells);
-                if self.config.direct_draws {
-                    self.direct.record(
-                        list,
-                        arena,
-                        input.jobs,
-                        view,
-                        &frame,
-                        input.scene,
-                        input.batches,
-                        cells,
-                        layout,
-                        casters,
-                        shadow_detail,
-                        parity,
-                    )?;
-                } else {
-                    self.culling.upload(
-                        list,
-                        arena,
-                        view,
-                        &frame,
-                        layout,
-                        casters,
-                        input.scene,
-                        cells,
-                        None,
-                        &shadow_detail,
-                    )?;
+                let offsets = ViewCull {
+                    view,
+                    frame: &frame,
+                    sources: layout,
+                    drawn: casters,
+                    cells,
+                    pyramid: None,
+                    detail: shadow_detail,
+                }
+                .upload(
+                    list,
+                    arena,
+                    input,
+                    self.config.direct_draws,
+                    &mut self.culling,
+                    &mut self.direct,
+                )?;
+                self.skinning
+                    .see(&frame, offsets, input.scene, parity, true);
+                if !self.config.direct_draws {
                     self.clusters.upload(
                         list,
                         arena,
@@ -3858,13 +3934,6 @@ impl GpuDrivenRenderer {
                         false,
                     )?;
                 }
-                let offsets = if self.config.direct_draws {
-                    self.direct.offsets()
-                } else {
-                    self.culling.offsets()
-                };
-                self.skinning
-                    .see(&frame, offsets, input.scene, parity, true);
                 self.cascade_frames[cascade] = Some(frame);
             }
         }
@@ -4013,6 +4082,7 @@ impl GpuDrivenRenderer {
         // A frame without lights pays nothing for the depth reduction.
         let light_depth_on = self.lights.camera().grid().uniform().grid[2] != 0.0;
         let skinning = &self.skinning;
+        let sun_reach = &self.sun_reach;
         let drawn = |view: ViewId| match (view.cascade_index(), view.tile_index()) {
             (Some(cascade), _) => cascade_frames[cascade].is_some(),
             (_, Some(tile)) => tiles.frame(tile).is_some(),
@@ -4039,12 +4109,21 @@ impl GpuDrivenRenderer {
             view if view.is_camera() => layout,
             _ => casters,
         };
+        let cloud_views = self.graph.cloud_views();
+        let history_of = |view: ViewId| cloud_views.iter().position(|&kept| kept == Some(view));
+        let still = shadow.map_or(StillMaps::default(), |shadow| shadow.still);
+        let in_mask = |mask: u32, view: ViewId| {
+            (view.cascade_index()).is_some_and(|cascade| mask & (1 << cascade) != 0)
+        };
+        let redraws_still = |view: ViewId| in_mask(still.redrawn, view);
+        let keeps_still = shadow.is_some_and(|shadow| shadow.settings.kept != 0);
         // A cascade or a tile that does not draw keeps its depth: its render pass is left out.
         let skips = |role: Role| match role {
             Role::Shadow(view) | Role::ShadowTint(view) => !drawn(view),
+            Role::StillShadow(view) => !redraws_still(view),
             Role::Occluders(_) => !occluding,
             Role::Pick | Role::PickResolve => pick_frame.is_none(),
-            Role::Clouds(_) => !background.clouds_march(),
+            Role::Clouds(step) => !background.clouds_march(usize::from(step / 2)),
             _ => false,
         };
         let (sorted, transparent) = (&self.sorted, &self.transparent);
@@ -4141,38 +4220,24 @@ impl GpuDrivenRenderer {
                 Role::Occluders(view) if drawn(view) => {
                     opaque::record(list, view, Bundle::Occluders)
                 }
-                Role::Opaque(view) if drawn(view) => {
-                    let backdrop = settings.draws_background(view);
-                    if backdrop {
-                        let (group, camera) = (ids::frame_group(view), view == ViewId::CAMERA);
-                        background.record(list, group, &[], Place::First, camera)?;
+                Role::StillShadow(view) if redraws_still(view) => {
+                    opaque::record(list, view, Bundle::StillCasters)
+                }
+                // The copy of the still casters is in the layer already, or this pass draws them.
+                Role::Shadow(view) if keeps_still && view.cascade_index().is_some() => {
+                    if drawn(view) && !in_mask(still.copied, view) {
+                        opaque::record(list, view, Bundle::StillCasters)?;
                     }
-                    if direct_draws {
-                        let kind = if settings.draws_alone(view) {
-                            Bundle::Alone
-                        } else {
-                            Bundle::Opaque
-                        };
-                        let tint_frame = if self.shadow_tint_on {
-                            ids::tint_frame_group(view)
-                        } else {
-                            0
-                        };
-                        record_direct_view(list, view, kind, tint_frame)?;
-                    } else {
-                        opaque::record(list, view, Bundle::Opaque)?;
-                    }
-                    if backdrop {
-                        let (group, camera) = (ids::frame_group(view), view == ViewId::CAMERA);
-                        background.record(list, group, &[], Place::Last, camera)?;
+                    if drawn(view) {
+                        opaque::record(list, view, Bundle::MovingCasters)?;
                     }
                     Ok(())
                 }
-                Role::Shadow(view) if drawn(view) => {
+                Role::Opaque(view) | Role::Shadow(view) if drawn(view) => {
                     let backdrop = settings.draws_background(view);
                     if backdrop {
-                        let (group, camera) = (ids::frame_group(view), view == ViewId::CAMERA);
-                        background.record(list, group, &[], Place::First, camera)?;
+                        let (group, history) = (ids::frame_group(view), history_of(view));
+                        background.record(list, group, &[], Place::First, history)?;
                     }
                     if direct_draws {
                         // A shadow view of the atlas's tiles draws with its tile pipeline, as its
@@ -4184,13 +4249,21 @@ impl GpuDrivenRenderer {
                         } else {
                             Bundle::Opaque
                         };
-                        record_direct_view(list, view, kind, 0)?;
+                        let tint_frame = if self.shadow_tint_on
+                            && view.cascade_index().is_none()
+                            && view.tile_index().is_none()
+                        {
+                            ids::tint_frame_group(view)
+                        } else {
+                            0
+                        };
+                        record_direct_view(list, view, kind, tint_frame)?;
                     } else {
                         opaque::record(list, view, Bundle::Opaque)?;
                     }
                     if backdrop {
-                        let (group, camera) = (ids::frame_group(view), view == ViewId::CAMERA);
-                        background.record(list, group, &[], Place::Last, camera)?;
+                        let (group, history) = (ids::frame_group(view), history_of(view));
+                        background.record(list, group, &[], Place::Last, history)?;
                     }
                     Ok(())
                 }
@@ -4201,6 +4274,7 @@ impl GpuDrivenRenderer {
                         opaque::record(list, view, Bundle::Tint)
                     }
                 }
+                Role::SunReach(cascades) => sun_reach.record(list, cascades),
                 Role::Pyramid(view) if drawn(view) && occluding => pyramids.record(list, view),
                 Role::LateCull(view) if drawn(view) && occluding => {
                     culling.record(list, view, layout, Phase::Late)?;
@@ -4236,8 +4310,10 @@ impl GpuDrivenRenderer {
                 Role::FogLight(_) | Role::WeightedComposite | Role::MomentComposite => {
                     bind_frame_group(list, ids::frame_group(ViewId::CAMERA), &[])
                 }
-                Role::Clouds(_) => {
-                    background.record_cloud_step(list, ids::frame_group(ViewId::CAMERA), &[])
+                Role::Clouds(step) => {
+                    let place = usize::from(step / 2);
+                    let view = cloud_views[place].unwrap_or(ViewId::CAMERA);
+                    background.record_cloud_step(list, place, ids::frame_group(view), &[])
                 }
                 Role::Transparent(view) => {
                     let rows = SortedRows::transparent(view, blended_layer, single_layer, copied);
@@ -4450,6 +4526,11 @@ impl GpuDrivenRenderer {
             created_pipelines,
             input.pipelines_built,
             input.draws,
+        );
+        self.settings.still_shadows_mut().finish(
+            input.frame,
+            created_pipelines,
+            input.pipelines_built,
         );
         Ok(upload_everything)
     }
@@ -4818,8 +4899,18 @@ impl GpuDrivenRenderer {
     ) -> Result<(), RecordError> {
         opaque::bind_frame(list, view, &inputs, self.layout.parallax_frame())?;
         if view == ViewId::CAMERA {
+            // The moment layer's frame group carries the camera's frame entries too, so it follows
+            // every remake of the camera's group, such as a new probes array that holds the light
+            // tables' new layers.
+            if let Some(store) = self.graph.moment_store() {
+                opaque::bind_moment_frame(list, &inputs, store)?;
+            }
             self.camera_frame = Some(inputs);
             self.decal_frame_stale = true;
+            // The moment layer's colour pass draws with the same textures, and the moment store.
+            if let Some(store) = self.graph.moment_store() {
+                opaque::bind_moment_frame(list, &inputs, store)?;
+            }
         }
         Ok(())
     }
@@ -4907,7 +4998,9 @@ impl GpuDrivenRenderer {
             + self.moving.upload_bound();
 
         let lights = self.lights.upload_room() + LightDepths::UPLOAD_BYTES;
-        let shadows = sizes::SHADOW_SETTINGS_BYTES as usize + CloudShadowPass::UPLOAD_BYTES;
+        let shadows = sizes::SHADOW_SETTINGS_BYTES as usize
+            + CloudShadowPass::UPLOAD_BYTES
+            + SunReachPass::UPLOAD_BYTES;
         let sorted = Transparent::upload_bound(&self.sorted, camera_views)
             + Transparent::upload_bound(&self.decal_layout, 1)
             + Transparent::upload_bound(&self.redraw_layout, 1);
@@ -4961,6 +5054,16 @@ impl GpuDrivenRenderer {
         self.culling.hold_order_until(frame);
     }
 
+    /// The instance counts that the tone view's indirect draws start each frame with. Only the
+    /// renderer's own tests compile it.
+    #[cfg(feature = "testing")]
+    pub fn tone_draw_counts(&self) -> Vec<u32> {
+        (self.tone.indirect_template)
+            .chunks(sizes::INDIRECT_WORDS as usize)
+            .map(|draw| draw[1])
+            .collect()
+    }
+
     /// Forgets what each view's sorted instance buffer holds, so the next recorded frame writes
     /// every row again. A test that measures a skipped frame against a full write asks for it.
     #[doc(hidden)]
@@ -4985,6 +5088,11 @@ impl GpuDrivenRenderer {
     fn forecast_bound(&self, input: &FrameInput<'_>) -> usize {
         self.upload_bound(self.most_shadow_views(input), active_sources(input))
             + LinesPass::upload_bytes(&input.lines)
+            + if self.settings.capsule_strength() > 0.0 {
+                input.capsules.upload_bytes()
+            } else {
+                0
+            }
     }
 
     /// The most shadow views that the current settings and lights can draw: the sun's cascades,
@@ -5037,10 +5145,6 @@ impl FrameBuilder for GpuDrivenRenderer {
         );
         register.add(null3d_core::memory::area::CELLS, self.cells.memory_use());
         self.lists.account(register);
-    }
-
-    fn scene_samples_leave_tiles(&self) -> bool {
-        self.graph.scene_samples_leave_tiles()
     }
 
     fn settings(&self) -> &SceneSettings {
@@ -5209,10 +5313,19 @@ impl FrameBuilder for GpuDrivenRenderer {
         self.meshes.updated(self.settings.meshes().updated());
     }
 
+    fn mesh_bytes_beside(&self) -> u64 {
+        self.skinning.morph().delta_bytes()
+    }
+
+    fn set_mesh_room(&mut self, bytes: u64) {
+        self.meshes.set_room(bytes);
+    }
+
     fn mesh_gpu_bytes(&self) -> u64 {
         self.meshes.gpu_bytes() + self.skinning.morph().delta_bytes()
     }
 
+    #[optimize(size)]
     fn reset_gpu(&mut self) {
         self.lists.reset_gpu();
         self.created = false;
@@ -5226,6 +5339,7 @@ impl FrameBuilder for GpuDrivenRenderer {
         self.particles.reset_gpu();
         self.physical_sky.reset_gpu();
         self.cloud_shadow.reset_gpu();
+        self.sun_reach.reset_gpu();
         self.cloud_noise_made = false;
         self.graph.reset_gpu();
         self.settings.forget_shadow_maps();
@@ -5249,6 +5363,9 @@ impl FrameBuilder for GpuDrivenRenderer {
         self.prepass_views = 0;
         self.cascades_made = 0;
         self.tiles_made = 0;
+        self.views_current = Current(0);
+        self.cascades_current = Current(0);
+        self.tiles_current = Current(0);
         self.cascades_held = false;
         self.tiles.forget_gpu();
         self.lines.forget_gpu();
@@ -5305,6 +5422,7 @@ impl FrameBuilder for GpuDrivenRenderer {
             .check(self.settings.views(), self.settings.view_names())
     }
 
+    #[optimize(size)]
     fn graph_dot(&mut self) -> String {
         self.settings.prepare_effect_maps();
         self.settings.mark_shown_views();

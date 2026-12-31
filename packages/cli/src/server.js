@@ -16,6 +16,8 @@ import { shaderFiles } from './shader-files.js';
 /**
  * @typedef {object} DevServer
  * @property {string} url The server's address, such as `http://localhost:51234/`.
+ * @property {string} [root] The folder that a dev server serves, as Vite's `root` names it.
+ * @property {string} [base] The path that a dev server serves that folder at, as Vite's `base` names it.
  * @property {string[]} errors The errors that the server logged, oldest first.
  * @property {(path: string) => boolean} hasFile Whether the server serves a file at a path from
  *   its root, from the project's folder or from its folder of public files.
@@ -93,10 +95,12 @@ export async function startDevServer({ plugins = [] } = {}) {
 		await server.listen();
 		const url = server.resolvedUrls?.local[0];
 		if (!url) throw new Error('the dev server listens on no local address');
-		const { root, publicDir } = server.config;
+		const { root, base, publicDir } = server.config;
 		const folders = publicDir ? [root, publicDir] : [root];
 		return {
 			url,
+			root,
+			base,
 			errors,
 			hasFile: (path) => folders.some((folder) => existsSync(join(folder, path))),
 			close: () => server.close(),

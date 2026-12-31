@@ -697,6 +697,12 @@ describe('the command', () => {
 		expect(parseOptimizeArgs(['a', 'b']).options).toMatchObject({ blockers: true, bvh: 20_000 });
 		expect(parseOptimizeArgs(['a', 'b']).options.roughnessBake).toBe(true);
 		expect(parseOptimizeArgs(['a', 'b', '--no-roughness-bake']).options.roughnessBake).toBe(false);
+		const plain = (names?: string) =>
+			parseOptimizeArgs(['a', 'b', ...(names ? ['--plain-cut-outs', names] : [])]).options
+				.plainCutOuts;
+		expect(plain()).toEqual([]);
+		expect(plain('needles,fern')).toEqual(['needles', 'fern']);
+		expect(plain('all')).toBe('all');
 		expect(parseOptimizeArgs(['a', 'b', '--no-blockers', '--bvh', '5000']).options).toMatchObject({
 			blockers: false,
 			bvh: 5000,

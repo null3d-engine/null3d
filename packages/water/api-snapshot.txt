@@ -96,6 +96,7 @@ export interface OceanOptions {
 	readonly body?: OceanBody;
 	readonly camera: Camera;
 	readonly foam?: number;
+	readonly horizon?: number;
 	readonly layers?: number;
 	readonly level?: number;
 	readonly material?: OceanMaterialOptions;
@@ -291,6 +292,7 @@ export interface WaterWind {
 		readonly surge: readonly number[];
 		readonly swirl: readonly number[];
 	};
+	readonly origin: readonly [number, number];
 	readonly size: number;
 	steadyAt(place: ArrayLike<number>, out: {
 		[index: number]: number;
@@ -408,5 +410,9 @@ declare const shader: CompiledMaterial<{
 	readonly viewPath: 'f32';
 	readonly waveAmplitude: 'f32';
 	readonly windBox: 'f32';
-	readonly windRain: 'f32';
+	readonly stateBox: 'vec4f';
+	readonly stateLayer: 'f32';
+	readonly windLayer: 'f32';
+	readonly windOrigin: 'vec2f';
+	readonly windRipple: 'f32';
 }, 'airSettings' | 'foamMap' | 'junctionMap' | 'mirror' | 'surfaceState' | 'wind'>;

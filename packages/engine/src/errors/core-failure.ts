@@ -56,7 +56,7 @@ const RENDER_LIMITS: Record<number, string | ((value: string) => string)> = {
 	14: (views) =>
 		`the frame draws ${views} views, the camera's included, which is the most it draws`,
 	16: (lights) =>
-		`all ${lights} places for light pictures are taken, and spot light maps and rectangle light pictures share them`,
+		`all ${lights} places for light pictures are taken, and spot light maps, rectangle light pictures and lamp patterns share them`,
 	// The ceiling is `MAX_ATLAS_BYTES` in crates/null3d-render/src/shadow_tiles.rs.
 	18: (megabytes) =>
 		`the shadow atlas would need ${megabytes} MB, more than the 1,024 MB it may take; name a smaller heroTileSize or fewer shadowTiles`,

@@ -184,7 +184,7 @@ post.addEffect({ wgsl: split, uniforms: { shift: 3 } });
 
 This effect tints the view from under flat water at a height `level`. The water takes the light only along the part of each line of sight under its surface. So the banks and the sky above stay clear.
 
-Each frame, the sketch passes the camera's position as `eye`, and its turned axes as `right`, `up` and `back`. Read the position with `camera.getPosition` and the turn with `camera.getRotation`, then turn the axes with `vec3.transformQuat`. `lens` is `Math.tan((camera.fov * Math.PI) / 360)`, and `near` is `camera.near`:
+Each frame, the sketch passes the camera's position as `eye`, and its turned axes as `right`, `up` and `back`. Read the position with `camera.getPosition` and the turn with `camera.getRotation`, then turn the axes with `vec3.transformQuat`. For a camera under a parent, read `camera.getWorldPosition` and `camera.getWorldQuaternion` instead, in `onLateUpdate`. They give the origin and no turn in the setup and in the first `onUpdate`, and the frame before in each later `onUpdate`. Every parent of the camera has a scale of 1, because `effectDistance` counts in the camera's own units. `lens` is `Math.tan((camera.fov * Math.PI) / 360)`, and `near` is `camera.near`:
 
 ```ts
 const underwater = post.addEffect({ wgsl: underwaterWgsl, uniforms: { near: camera.near } });
@@ -333,6 +333,8 @@ render.setPassEvery(hall, 4);
 `setPassEvery` compiles nothing, so a sketch may change the cadence as often as once a frame, for example when the quality preset or the frame budget moves. In a frame that the pass skips, a material that samples its texture shows the last image that it drew.
 
 `render.setPassEnabled(pass, false)` turns a pass off, and its texture keeps its last image. Use the switch when a feature starts or stops, and the cadence to draw less often. Switching a pass on for the first time compiles the render graph. [Switching and removing passes](../api/render.md#switching-and-removing-passes) gives the full rule.
+
+A reflection pass can also rest while no camera sees the surface that shows it. Name that surface with the pass's `shownBy` option ([Reflections out of sight](../api/render.md#reflections-out-of-sight)).
 
 <details>
 <summary>Technical details: cadence, the switch and the compiled plan</summary>

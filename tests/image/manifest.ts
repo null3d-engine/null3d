@@ -219,6 +219,60 @@ function bloomTests(): ImageTest[] {
 	];
 }
 
+/** The sketch of the capsule shadow tests: a floor in ambient light, and a capsule standing on it. */
+const CAPSULE_SKETCH = 'tests/pages/sketches/capsule-shadows-sketch.ts';
+
+/**
+ * Capsule shadows: the patch on a plain floor in ambient light, and the floor without it. The patch
+ * runs without ambient occlusion on High and on Low, and beside it at a wall's foot. The slab at the
+ * capsule's feet keeps its light, and the sheet beside the capsule blends as in a scene without
+ * one. The camera may stand in the capsule's reach, and its far plane may cut that reach. A floor
+ * past the reach, and a scene in the sun alone with its contact shadows, draw as without the
+ * capsule.
+ *
+ * The usual tolerance would pass a picture without the patch, which takes about 9 of 255 levels from
+ * the floor. These tests count each pixel that moves by any level, and on other devices by more than
+ * five. A wall between the camera and the capsule takes no patch: its face faces the camera, away
+ * from the capsule, and the floor in front takes a faint leak from the capsule's reach behind the
+ * wall. That case uses a threshold of 0.004, which ignores moves of one level in any number of
+ * pixels, and allows at most 0.05% of pixels (65) to move by two levels or more; a patch on the wall
+ * fails. The bounce pair draws a room of coloured walls and the screen-space
+ * bounce light they send onto the floor, without and with a capsule, so the capsule's patch
+ * darkens the bounce light too.
+ */
+function capsuleShadowTests(): ImageTest[] {
+	const test = (name: string, query: string, reference?: string): ImageTest => ({
+		name: `capsule-shadows${name}`,
+		sketch: `${CAPSULE_SKETCH}${query}`,
+		hold: 0,
+		size: [480, 270],
+		tolerance: { threshold: 0, maxDiffRatio: 0.0005 },
+		deviceTolerance: { threshold: 0.02, maxDiffRatio: 0.002 },
+		...(reference !== undefined && { reference: `capsule-shadows${reference}` }),
+	});
+	return [
+		test('', '?capsules'),
+		test('-off', ''),
+		{ ...test('-low', '?capsules'), switches: ['preset=low'] },
+		test('-ao', '?wall&near=1.35&ao&capsules'),
+		test('-objects', '?objects&capsules'),
+		test('-inside', '?near=2.3&radius=0.5&far=4.5&capsules'),
+		test('-wall-off', '?wall'),
+		{
+			...test('-wall', '?wall&capsules', '-wall-off'),
+			// The floor in front of the wall may take a one-level leak from the capsule behind it;
+			// the wall face takes none. Threshold 0.004 ignores one-level moves and allows at most
+			// 0.05% of pixels to move by two levels or more.
+			tolerance: { threshold: 0.004, maxDiffRatio: 0.0005 },
+		},
+		test('-bounce-off', '?bounce'),
+		test('-bounce', '?bounce&capsules'),
+		test('-past-reach', '?at=2.6&radius=1&capsules', '-off'),
+		test('-sun-off', '?sun'),
+		test('-sun', '?sun&capsules', '-sun-off'),
+	];
+}
+
 /** The sketch of the volumetric fog tests: a low sun behind pillars, or street lamps at night. */
 const FOG_VOLUME_SKETCH = 'tests/pages/sketches/fog-volume-sketch.ts';
 
@@ -1122,6 +1176,173 @@ function antialiasTests(): ImageTest[] {
 	];
 }
 
+/** The picture test of one demo, held at the demo's time. */
+function demoTest(demo: (typeof DEMOS)[number]): ImageTest {
+	const switches = [
+		...(demo.largeWorld ? ['largeWorld'] : []),
+		// A demo with a backdrop draws over a page, so the image page starts the engine on the
+		// see-through canvas that the demo's own start asks for.
+		...(demo.backdrop ? ['transparent'] : []),
+		// The engine reads the page's switch, but not the demo's option, which a sketch test has no
+		// page to pass. Both take the 8-bit path that the demo's own start takes.
+		...(demo.hdr === false ? ['hdr=off'] : []),
+		...(demo.momentTransparency ? ['moments=on'] : []),
+		...(demo.leaveOut ? [`leave-out=${demo.leaveOut.join(',')}`] : []),
+	];
+	return {
+		name: `demo-${demo.name}`,
+		sketch: `examples/${sketchPath(demo)}`,
+		hold: demo.hold,
+		// The website ships every demo with the examples' list, so each word that the held frame
+		// asks for must be in it.
+		wordList: EXAMPLES_WORD_LIST,
+		...(switches.length > 0 && { switches }),
+		...(demo.hdr === false && { expect: { hdr: false } }),
+		...(demo.timeoutSeconds !== undefined && { timeoutSeconds: demo.timeoutSeconds }),
+		// The screens draw their readings into a 2D canvas, and each browser rasterises that
+		// text its own way. The readings, the bars, the chart and the layout match
+		// everywhere, while the glyphs of the digits differ. Firefox drew 2.615 per cent of
+		// the pixels differently from a Mac's picture, and 2.342 from the one CI's
+		// software GPU drew, while those two pictures agreed within 0.760. Its 1,506
+		// differing pixels fall in 30 regions, the largest 527 pixels at the left reading's
+		// glyphs, and the four largest hold 81 per cent of them. Every region lies inside a
+		// reading or a small label. The limit sits a third above the highest figure, and it
+		// applies only where a browser or a device compares with a Mac's pictures.
+		...(demo.name === 'canvas-screen' && {
+			deviceTolerance: { threshold: 0.1, maxDiffRatio: 0.035 },
+		}),
+		...(demo.swiftShaderSwitches && { swiftShaderSwitches: demo.swiftShaderSwitches }),
+		// The hero shadow is fine detail on one object, so its demo draws larger than the
+		// other demos, where the tile size's difference shows.
+		...(demo.name === 'hero-shadow' && { size: HERO_SIZE }),
+		// A projected picture's detail is fine, so its demo draws larger too, where the fine
+		// lines of the stained glass and the window's bars show at their own size.
+		// The hall is dark, so a shadow on its floor moves a pixel by 10 to 30 levels, which the
+		// default threshold does not count: pictures with no shadow at all passed at 0.039 to
+		// 0.051 per cent. This threshold counts them at about 0.9 per cent, while the software GPU
+		// and a Mac's GPU draw today's picture within 0.010 per cent of each other.
+		...(demo.name === 'spot-cookies' && {
+			size: [640, 360] as const,
+			tolerance: { threshold: 0.05 },
+		}),
+		// The window bars' shadows in the baked sun are a few texels of the light map wide, so the
+		// baked light demo draws at that size too.
+		...(demo.name === 'baked-light' && { size: [640, 360] as const }),
+	};
+}
+
+/** The demos whose pictures also show the preset's own anti-aliasing. */
+const PRESET_MODE_DEMOS: readonly string[] = [
+	'vegetation-wind',
+	'contact-shadows',
+	'impostors',
+	'sprites-lines',
+];
+
+/**
+ * The pictures of the mode that a page gets when it names none: FXAA below Ultra (D-556), where every
+ * other test asks for the references' MSAA. The edges scene draws at each preset, and the others at
+ * High. The scenes are those whose looks the mode decides: thin
+ * lines, leaves cut out of cards, a see-through canvas, and glass over the copied scene. The demos
+ * among them also check the shader words of the preset's mode against the examples' list. A visitor's
+ * page asks for the same words, unless the demo names a mode of its own, as the plants and the lines
+ * do.
+ * The edges, the room and the scaled boxes draw a scene whose picture in the preset's mode the
+ * references hold already, so they fail when the preset's mode changes.
+ */
+function presetModeTests(): ImageTest[] {
+	const own = ['antialias=preset'];
+	const lineSize = [LINE_IMAGE.width, LINE_IMAGE.height] as const;
+	// A test's scene in the preset's mode, where the scene blends or has an effect that needs HDR
+	// color. That moves compatibility mode to HDR color with FXAA even when the page asks for MSAA,
+	// so both pages draw one picture there, and the test's own reference holds it.
+	const hdrInCompat = (test: ImageTest): ImageTest[] => {
+		const name = `preset-mode-${test.name}`;
+		const switches = [...(test.switches ?? []), ...own];
+		return [
+			{ ...test, name, switches, tiers: ['webgpu', 'webgl2'] },
+			{ ...test, name: `${name}-compat`, switches, tiers: ['compat'], reference: test.name },
+		];
+	};
+	return [
+		{
+			name: 'preset-mode-edges',
+			sketch: EDGES_SKETCH,
+			hold: 0,
+			switches: own,
+			reference: 'antialias-fxaa',
+		},
+		...(['low', 'medium', 'ultra'] as const).map(
+			(preset): ImageTest => ({
+				name: `preset-mode-edges-${preset}`,
+				sketch: EDGES_SKETCH,
+				hold: 0,
+				// Compatibility mode stops at Medium, so it draws no Ultra.
+				...(preset === 'ultra' && { tiers: ['webgpu', 'webgl2'] }),
+				switches: [`preset=${preset}`, ...own],
+				reference: preset === 'ultra' ? 'antialias-msaa' : 'antialias-fxaa',
+			}),
+		),
+		{
+			name: 'preset-mode-room',
+			sketch: ROOM_SKETCH,
+			hold: 0,
+			size: [ROOM_IMAGE.width, ROOM_IMAGE.height],
+			switches: ['occlusion=off', ...own],
+			reference: 'room-fxaa',
+		},
+		{
+			name: 'preset-mode-render-scale-75',
+			sketch: 'tests/pages/sketches/boxes-sketch.ts?scale=0.75&edge',
+			hold: 0,
+			switches: own,
+			reference: 'render-scale-75-fxaa',
+		},
+		...hdrInCompat({
+			name: 'lines',
+			sketch: 'tests/pages/sketches/lines-sketch.ts',
+			hold: 0,
+			size: lineSize,
+		}),
+		{
+			name: 'preset-mode-lines-basic',
+			sketch: 'tests/pages/sketches/lines-basic-sketch.ts',
+			hold: 0,
+			size: lineSize,
+			switches: own,
+		},
+		{
+			name: 'preset-mode-alpha-coverage',
+			sketch: 'tests/pages/sketches/alpha-mask-sketch.ts?mode=coverage',
+			hold: 0,
+			size: [MASK_IMAGE.width, MASK_IMAGE.height],
+			switches: own,
+		},
+		{
+			name: 'preset-mode-lod-fade-coverage',
+			sketch: 'tests/pages/sketches/lod-sketch.ts?mask',
+			hold: 0,
+			size: [480, 270],
+			switches: own,
+		},
+		{
+			name: 'preset-mode-transparent',
+			sketch: `${BRIGHT_SKETCH}?background=none`,
+			hold: 0,
+			switches: ['transparent', ...own],
+		},
+		...hdrInCompat({
+			name: 'transmission',
+			sketch: TRANSMISSION_SKETCH,
+			hold: 0,
+			size: [TRANSMISSION_IMAGE.width, TRANSMISSION_IMAGE.height],
+		}),
+		...DEMOS.filter((demo) => PRESET_MODE_DEMOS.includes(demo.name)).flatMap((demo) =>
+			hdrInCompat(demoTest(demo)),
+		),
+	];
+}
+
 /** The vertex formats sketch, and how its tests draw it. */
 const VERTEX_FORMATS = {
 	sketch: 'tests/pages/sketches/vertex-formats-sketch.ts',
@@ -1159,6 +1380,9 @@ const ORTHO = {
 	size: [ORTHO_IMAGE.width, ORTHO_IMAGE.height] as const,
 	hold: 0,
 };
+
+/** The tolerance of the heat shimmer's pictures: 5 of their 57,600 pixels may change. */
+const HEAT_SHIMMER_TOLERANCE = { maxDiffRatio: 0.0001 };
 
 /** The page of the depth precision tests, and its image's size. */
 const DEPTH_PAGE = { page: 'tests/pages/depth-precision.html', size: PRECISION.size, hold: 0 };
@@ -1680,7 +1904,10 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	},
 	// The layered clouds in a planar mirror, behind a tower and a thin post: a flat mirror and rippled
 	// water under a still sky, then with the clouds adrift, and while the camera turns too. The
-	// software GPU marches fewer steps of the same layers.
+	// software GPU marches fewer steps of the same layers. Every frame marches every pixel here, so no
+	// case shows clouds that wait for their turn. On core WebGPU and WebGL2 at High, the bounce light
+	// makes the page draw a second frame at the same time, and each case averages the two, in the
+	// mirror as in the sky. Compatibility mode draws one.
 	{
 		name: 'mirror-clouds',
 		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts',
@@ -1702,7 +1929,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts?water&drift',
 		hold: 1,
 		switches: ['cloudSteps=32'],
-		swiftShaderSwitches: ['cloudSteps=4'],
+		swiftShaderSwitches: ['cloudSteps=8'],
 		timeoutSeconds: 240,
 	},
 	{
@@ -1710,7 +1937,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts?turn=6',
 		hold: 1,
 		switches: ['cloudSteps=32'],
-		swiftShaderSwitches: ['cloudSteps=4'],
+		swiftShaderSwitches: ['cloudSteps=8'],
 		timeoutSeconds: 240,
 	},
 	// The sky of a report of grain at the soft edges of distant clouds, low toward a sun just below
@@ -1974,6 +2201,15 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=waterline',
 		hold: 1,
 	},
+	// The same view from a camera on a turned boat that rises at 0.5 m/s, which must draw the same
+	// picture. An effect that takes the boat's place of the frame before draws the waterline 32 rows
+	// away, and one that takes the camera's place on the boat draws no water over the lens.
+	{
+		name: 'water-boat-line',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=waterline&boat',
+		hold: 1,
+		reference: 'water-mirror-line',
+	},
 	{
 		name: 'water-mirror-crest',
 		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=crest',
@@ -2108,6 +2344,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		expect: { hdr: false },
 	},
 	...antialiasTests(),
+	...presetModeTests(),
 	// The edges scene in a live engine with the still-camera accumulation on, captured once the
 	// view has blended its frames and rests (tests/pages/still.ts). Its edges come out smoother
 	// than any single frame's.
@@ -2119,7 +2356,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		// ?target-fps=1 keeps the frame-budget governor from lowering the render scale meanwhile: a
 		// lower scale resets the accumulation and draws the converged picture upscaled, so its
 		// edges no longer match the reference. It also keeps the preset at the references' one.
-		switches: ['still-camera=on', 'image', 'target-fps=1'],
+		// The page draws no anti-aliasing of its own, since the blended frames smooth the edges, and
+		// the switch keeps the references' mode from taking its place.
+		switches: ['still-camera=on', 'image', 'target-fps=1', 'aa=none'],
 		expect: { rested: true },
 		timeoutSeconds: 120,
 	},
@@ -2415,6 +2654,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [480, 270],
 		tolerance: { maxDiffRatio: 0.005 },
 	},
+	...capsuleShadowTests(),
 	// A shadow-catcher plane: it shows the main directional light's shadow in its color, and draws
 	// nothing where the light reaches it, so the background shows through. The shadow edges take the
 	// tolerance of the other shadow tests. The parity test compares it with three.js's ShadowMaterial.
@@ -2436,6 +2676,20 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sameOnEveryTier: true,
 		samePicture: 'shadows',
 		tolerance: { maxDiffRatio: 0.005 },
+	},
+	// The same scene with the kept maps of still casters, which the lower presets leave off, and with
+	// every second object dynamic: each cascade copies the depth of the still objects and draws the
+	// dynamic ones over it. The shadows must look as they do without the maps, so the test borrows
+	// the shadows test's reference. The kept maps make each cascade's texels a thirty-second part
+	// larger, which moves the shadows' soft edges by a part of a pixel.
+	{
+		name: 'shadows-kept-still',
+		sketch: 'tests/pages/sketches/shadows-sketch.ts?still',
+		hold: 0,
+		size: [SHADOW_IMAGE.width, SHADOW_IMAGE.height],
+		sameOnEveryTier: true,
+		reference: 'shadows',
+		tolerance: { maxDiffRatio: 0.01 },
 	},
 	// The same scene with every object a row of an instance batch, static or dynamic: batch rows cast
 	// and receive shadows as objects do, so they borrow the shadows test's references.
@@ -3278,6 +3532,19 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		tolerance: { maxDiffRatio: 0.005 },
 		reference: 'spot-map-probe',
 	},
+	// Point lights that throw the patterns of lamp files on a floor, a wall and a ceiling, one of
+	// them turned, two of them with one pattern, and a spot light with a lamp file's flat picture. A
+	// wrong axis turns or mirrors a pattern, and a wrong edge of its map draws a line through it. Such
+	// faults move soft light by a few levels, which the default threshold passes. At this one, a
+	// pattern that ends half a texel past its folds moves 0.7% of the pixels, one read two levels too
+	// coarse 2.7%, and a mirrored one 20%.
+	{
+		name: 'lamp-pattern',
+		sketch: 'tests/pages/sketches/lamp-pattern-sketch.ts',
+		hold: 0,
+		size: [480, 270],
+		tolerance: { threshold: 0.03, maxDiffRatio: 0.003 },
+	},
 	// The hemisphere light as two halves, one turned upside down with its colors swapped, which take
 	// their intensities and colors in every frame. The frame sums them to the single light, so the
 	// test borrows its references.
@@ -3316,8 +3583,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	},
 	// Custom materials with cut-out features: a batch of masked leaf cards whose own WGSL cuts each
 	// leaf, sways it from the mesh's vertex colors and its rows' values, casts leaf-shaped shadows
-	// that sway with it, and fades between levels and at the far edge of a distance band. High, the
-	// references' preset, draws them with MSAA, so alpha to coverage smooths the cut edges.
+	// that sway with it, and fades between levels and at the far edge of a distance band. The image
+	// page asks for the references' MSAA, so alpha to coverage smooths the cut edges.
 	{
 		name: 'custom-cutout',
 		sketch: 'tests/pages/sketches/custom-cutout-sketch.ts',
@@ -3732,7 +3999,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [MASK_IMAGE.width, MASK_IMAGE.height],
 	},
-	// Alpha to coverage without MSAA, as the Low preset draws: a plain alpha test.
+	// Alpha to coverage without MSAA, as every preset but Ultra draws: a plain alpha test.
 	{
 		name: 'alpha-coverage-no-msaa',
 		sketch: 'tests/pages/sketches/alpha-mask-sketch.ts?mode=coverage',
@@ -3820,6 +4087,29 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		name: 'particles-wind',
 		sketch: 'tests/pages/sketches/particles-sketch.ts?wind=on',
 		hold: 2,
+	},
+	// Hot air over a far road from the particles add-on: the road and the wall bend, while the near
+	// road, the posts before the air, the mirror and the picture's edge keep their pixels. The second
+	// picture looks down on three boxes of hot air from a camera under a turned parent, with a shifted
+	// lens and temporal anti-aliasing, at a time when the ripples have moved on. A lost
+	// fade at the picture's edge moves 30 pixels or more, and a lost check beside the posts 19 or
+	// more, which the default limit of 57 would let pass. One machine draws each picture alike twice.
+	//
+	// In compatibility mode the scene's reflection pass moves the page from MSAA to HDR color with
+	// FXAA. FXAA blends along an edge, and where a square's border meets a post it blends some of the
+	// post's red into the squares. So short pale red lines stand beside the posts there, without hot
+	// air too, and WebGPU draws the same ones with `?aa=fxaa`.
+	{
+		name: 'heat-shimmer',
+		sketch: 'tests/pages/sketches/heat-shimmer-sketch.ts?heat=3',
+		hold: 1,
+		tolerance: HEAT_SHIMMER_TOLERANCE,
+	},
+	{
+		name: 'heat-shimmer-taa',
+		sketch: 'tests/pages/sketches/heat-shimmer-sketch.ts?heat=8&taa=on&view=down',
+		hold: 1.5,
+		tolerance: HEAT_SHIMMER_TOLERANCE,
 	},
 	// Leaves of the particles add-on that settle on a bank, drift down a stream and go over a fall.
 	// The held frame runs every step up to its time, so it shows the leaves where the live scene has
@@ -4099,6 +4389,41 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [1280, 720],
 		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 300,
+	},
+	// Light through the blades: a low sun stands behind a small field on black ground, so the picture
+	// is the glow and almost nothing else. The blades are one saturated blue, so a glow of another
+	// color shows. A wall between the sun and the field takes the glow from the right half, so light
+	// that skips the sun's shadow shows too. The sun in front leaves the field's light, and one tuft
+	// from close by shows the glow at its tips more than at its roots. The nearest blades shine by
+	// their own side, and the thin far ones by one direction for them all.
+	{
+		name: 'grass-backlight',
+		sketch: 'tests/pages/sketches/grass-backlight-sketch.ts?side=behind',
+		hold: 0.2,
+		size: [640, 360],
+		// Smoothed edges would blend the thin blades with the black behind them.
+		switches: ['aa=none'],
+	},
+	{
+		name: 'grass-backlight-wall',
+		sketch: 'tests/pages/sketches/grass-backlight-sketch.ts?side=behind&wall',
+		hold: 0.2,
+		size: [640, 360],
+		switches: ['aa=none'],
+	},
+	{
+		name: 'grass-backlight-front',
+		sketch: 'tests/pages/sketches/grass-backlight-sketch.ts?side=front',
+		hold: 0.2,
+		size: [640, 360],
+		switches: ['aa=none'],
+	},
+	{
+		name: 'grass-backlight-tuft',
+		sketch: 'tests/pages/sketches/grass-backlight-sketch.ts?side=behind&view=tuft',
+		hold: 0.2,
+		size: [640, 360],
+		switches: ['aa=none'],
 	},
 	// The wind add-on's own page: a field of cards that reads the air at each vertex. A gust
 	// crosses the field between the first hold and the second, so the pairs change where the gust
@@ -4459,6 +4784,17 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/transmission-in-front-sketch.ts',
 		hold: 0,
 	},
+	// Objects at scale -1 beside the same surfaces with their vertices mirrored at scale 1: sheets,
+	// a normal map, a mask, a custom material, spheres, batches of both signs, blended boxes, a
+	// shadow and a mirror. The two of each pair look the same, and a lost mirror darkens the left
+	// one, shows its inside or hides it.
+	{
+		name: 'negative-scale',
+		sketch: 'tests/pages/sketches/negative-scale-sketch.ts',
+		hold: 0,
+		size: [640, 360],
+		timeoutSeconds: 60,
+	},
 	// Four panels with a low sun behind them let 0, 1/3, 2/3 and all of their diffuse light through
 	// to the camera's side (glTF's diffuse transmission). A box's shadow shows through the last
 	// panel, and an orange lamp lights the second from behind. The translucency spec measures each.
@@ -4756,59 +5092,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// Each demo in examples/, held at the demo's time. The showcase demos (Creek, Island and
 	// Skyway) have no picture test: the owner ruled them out of the tests on 29 Dec, since their
 	// scenes are too heavy and the smaller demos cover the engine's features.
-	...DEMOS.filter((demo) => demo.group !== 'Showcase').map((demo): ImageTest => {
-		const switches = [
-			...(demo.largeWorld ? ['largeWorld'] : []),
-			// A demo with a backdrop draws over a page, so the image page starts the engine on the
-			// see-through canvas that the demo's own start asks for.
-			...(demo.backdrop ? ['transparent'] : []),
-			// The engine reads the page's switch, but not the demo's option, which a sketch test has no
-			// page to pass. Both take the 8-bit path that the demo's own start takes.
-			...(demo.hdr === false ? ['hdr=off'] : []),
-			...(demo.momentTransparency ? ['moments=on'] : []),
-			...(demo.leaveOut ? [`leave-out=${demo.leaveOut.join(',')}`] : []),
-		];
-		return {
-			name: `demo-${demo.name}`,
-			sketch: `examples/${sketchPath(demo)}`,
-			hold: demo.hold,
-			// The website ships every demo with the examples' list, so each word that the held frame
-			// asks for must be in it.
-			wordList: EXAMPLES_WORD_LIST,
-			...(switches.length > 0 && { switches }),
-			...(demo.hdr === false && { expect: { hdr: false } }),
-			...(demo.timeoutSeconds !== undefined && { timeoutSeconds: demo.timeoutSeconds }),
-			// The screens draw their readings into a 2D canvas, and each browser rasterises that
-			// text its own way. The readings, the bars, the chart and the layout match
-			// everywhere, while the glyphs of the digits differ. Firefox drew 2.615 per cent of
-			// the pixels differently from a Mac's picture, and 2.342 from the one CI's
-			// software GPU drew, while those two pictures agreed within 0.760. Its 1,506
-			// differing pixels fall in 30 regions, the largest 527 pixels at the left reading's
-			// glyphs, and the four largest hold 81 per cent of them. Every region lies inside a
-			// reading or a small label. The limit sits a third above the highest figure, and it
-			// applies only where a browser or a device compares with a Mac's pictures.
-			...(demo.name === 'canvas-screen' && {
-				deviceTolerance: { threshold: 0.1, maxDiffRatio: 0.035 },
-			}),
-			...(demo.swiftShaderSwitches && { swiftShaderSwitches: demo.swiftShaderSwitches }),
-			// The hero shadow is fine detail on one object, so its demo draws larger than the
-			// other demos, where the tile size's difference shows.
-			...(demo.name === 'hero-shadow' && { size: HERO_SIZE }),
-			// A projected picture's detail is fine, so its demo draws larger too, where the fine
-			// lines of the stained glass and the window's bars show at their own size.
-			// The hall is dark, so a shadow on its floor moves a pixel by 10 to 30 levels, which the
-			// default threshold does not count: pictures with no shadow at all passed at 0.039 to
-			// 0.051 per cent. This threshold counts them at about 0.9 per cent, while the software GPU
-			// and a Mac's GPU draw today's picture within 0.010 per cent of each other.
-			...(demo.name === 'spot-cookies' && {
-				size: [640, 360] as const,
-				tolerance: { threshold: 0.05 },
-			}),
-			// The window bars' shadows in the baked sun are a few texels of the light map wide, so the
-			// baked light demo draws at that size too.
-			...(demo.name === 'baked-light' && { size: [640, 360] as const }),
-		};
-	}),
+	...DEMOS.filter((demo) => demo.group !== 'Showcase').map(demoTest),
 	// The hero demo at both tile sizes. The car stands in the same place and its shadow falls the
 	// same way; the larger tile draws its edge sharper, which shows that the detail the preset pays
 	// for is kept, not smeared. The demo's own test, `demo-hero-shadow`, draws High at the default

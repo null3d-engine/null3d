@@ -312,6 +312,14 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
 		{ name: `${prefix}-part-joiner.js`, module: 'gpu/part-joiner.ts', loadedBy: webgpu },
 		// How both of them read a shader's text.
 		{ name: `${prefix}-shader-text.js`, module: 'gpu/shader-text.ts', loadedBy: webgpu },
+		// The WebGL2 hidden draws. The WebGL2 backend asks for them as it starts, before the first
+		// frame, so each WebGL2 start counts them (`GPU_PATHS`). They are a file of their own because
+		// a start loads none once earlier starts found that builds ahead stall the page (D-551).
+		{
+			name: `${prefix}-warm-draws.js`,
+			module: 'gpu/webgl2/warm-draws.ts',
+			loadedBy: `${prefix}-webgl2.js`,
+		},
 		// The digests of the drawn lists load with the renderer only for a page whose test switch
 		// asks for them.
 		{
@@ -1014,16 +1022,21 @@ const SHARED_START_PARTS: readonly string[] = [
 	'page-worker-start.js',
 ];
 
-/** The GPU paths: the name of each path's drawing parts, and the start of its shader parts' names. */
+/**
+ * The GPU paths: the name of each path's drawing parts, and the start of its shader parts' names.
+ * `parts` names the path's renderers and each file that they ask for on every start before the first
+ * frame, which no file imports at once.
+ */
 const GPU_PATHS = [
-	{ name: 'WebGPU', part: 'webgpu', shaders: 'shaders-wgsl' },
-	{ name: 'WebGL2', part: 'webgl2', shaders: 'shaders-glsl' },
+	{ name: 'WebGPU', parts: ['webgpu'], shaders: 'shaders-wgsl' },
+	{ name: 'WebGL2', parts: ['webgl2', 'warm-draws'], shaders: 'shaders-glsl' },
 ] as const;
 
 /**
  * The parts that a page downloads in each thread mode on each GPU path. The thread that draws loads
  * the renderers of its own path only, with the code that both paths share, and its path's shader
- * file.
+ * file. On WebGL2 it also loads the hidden draws, unless earlier starts found that builds ahead stall
+ * the page. A sketch's first start always loads them.
  */
 export const DOWNLOADS: readonly Download[] = THREAD_MODES.flatMap(({ mode, parts, drawing }) =>
 	GPU_PATHS.map((path) => ({
@@ -1032,7 +1045,7 @@ export const DOWNLOADS: readonly Download[] = THREAD_MODES.flatMap(({ mode, part
 		parts: [
 			...parts,
 			...SHARED_START_PARTS,
-			`${drawing}-${path.part}.js`,
+			...path.parts.map((part) => `${drawing}-${part}.js`),
 			`${drawing}-gpu-shared.js`,
 		],
 		shared: SHARED_START_PARTS,

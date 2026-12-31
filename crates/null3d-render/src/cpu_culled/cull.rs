@@ -217,6 +217,7 @@ fn push_view_runs(
                 order.run(cell),
                 BY_ROW,
                 0,
+                0,
                 RunCells::One(cell),
             )?;
         }
@@ -224,7 +225,7 @@ fn push_view_runs(
             rows: order.sources(),
             cells: scene.cells(),
         };
-        push_runs(runs, MOVING_SET, order.run(MOVING), BY_ROW, 0, moving)?;
+        push_runs(runs, MOVING_SET, order.run(MOVING), BY_ROW, 0, 0, moving)?;
     } else {
         // Slots past the highest one ever used hold no object.
         let scene_cells = if scene.cell_table().origin_only() {
@@ -233,7 +234,7 @@ fn push_view_runs(
             RunCells::Rows(scene.cells())
         };
         let slots = 0..scene.slots().high_water();
-        push_runs(runs, SCENE_SET, slots, BY_ROW, 0, scene_cells)?;
+        push_runs(runs, SCENE_SET, slots, BY_ROW, 0, 0, scene_cells)?;
     }
     let first_cluster_set = FIRST_BATCH_SET + layout.batches.len() as u32;
     for (k, slot) in layout.batches.iter().enumerate() {
@@ -246,7 +247,7 @@ fn push_view_runs(
                 if visible.contains(run.cell) {
                     let (range, bucket) = (run.start..run.end, slot.bucket + 1);
                     let cell = RunCells::One(run.cell);
-                    push_runs(runs, set, range, bucket, slot.first_cluster, cell)?;
+                    push_runs(runs, set, range, bucket, slot.first_cluster, 0, cell)?;
                 }
             }
             continue;
@@ -260,7 +261,11 @@ fn push_view_runs(
             .common_cell()
             .map_or(RunCells::Rows(batch.cells()), RunCells::One);
         let set = FIRST_BATCH_SET + k as u32;
-        push_runs(runs, set, rows, slot.bucket, slot.base, cells)?;
+        if slot.mixed {
+            push_runs(runs, set, rows, BY_ROW, slot.base, slot.bucket_base, cells)?;
+        } else {
+            push_runs(runs, set, rows, slot.bucket, slot.base, 0, cells)?;
+        }
     }
     Ok(())
 }
@@ -1006,7 +1011,7 @@ impl Culling {
         self.clustered.clear();
         for slot in &layout.batches {
             let mut clustered = false;
-            if slot.clustered() && slot.bucket != NO_BUCKET {
+            if !slot.dynamic {
                 let batch = input
                     .batches
                     .get(slot.id)
@@ -1017,21 +1022,25 @@ impl Culling {
                 let at_rest = batch.frame() == input.frame
                     && batch.changed_ranges().is_empty()
                     && batch.frame_active_count(parity ^ 1) == active;
-                let cells = match batch.common_cell() {
-                    Some(cell) => Some(RowCells::One(cell)),
-                    None if in_cells => Some(RowCells::Each(batch.cells())),
-                    None => None,
-                };
-                let spheres = batch.world(parity).spheres();
-                clustered = clusters
-                    .refresh(
-                        slot,
-                        at_rest && cells.is_some(),
-                        spheres,
-                        active,
-                        cells.unwrap_or(RowCells::One(ORIGIN_CELL)),
-                    )
-                    .is_some();
+                if slot.clustered() {
+                    let cells = match batch.common_cell() {
+                        Some(cell) => Some(RowCells::One(cell)),
+                        None if in_cells => Some(RowCells::Each(batch.cells())),
+                        None => None,
+                    };
+                    let spheres = batch.world(parity).spheres();
+                    clustered = clusters
+                        .refresh(
+                            slot,
+                            at_rest && cells.is_some(),
+                            spheres,
+                            active,
+                            cells.unwrap_or(RowCells::One(ORIGIN_CELL)),
+                        )
+                        .is_some();
+                } else if !at_rest {
+                    clusters.leave(slot);
+                }
             }
             self.clustered.push(clustered);
         }

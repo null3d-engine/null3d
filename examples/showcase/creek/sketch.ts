@@ -326,14 +326,24 @@ const VIEW = fixedView(params.get('view'));
 /**
  * How the clouds draw for a measurement of their grain: `cloud-clock` holds them and the sky's own
  * clouds at a sketch time, `cloud-reference` marches the reference that a page averages over frames,
- * and `without=clouds` leaves them out and keeps their dome.
+ * and `without=clouds` leaves them out and keeps their dome. `cloud-turns` sets the frames that share a
+ * round of the sea at High: 2, 4, 8 or 16 whatever the speed, or 1 to march every pixel in every frame.
  */
 const CLOUD_OPTIONS = {
 	clock: params.has('cloud-clock') ? Number(params.get('cloud-clock')) : undefined,
 	reference: params.has('cloud-reference'),
 	hidden: !PARTS.clouds,
+	turns: seaTurns(params.get('cloud-turns')),
 	shafts: shaftsOf(SHAFTS === 'garden').distance,
 };
+
+/** The turns of a `cloud-turns` address, or undefined, with a warning, for another number. */
+function seaTurns(text: string | null): number | undefined {
+	if (text === null) return undefined;
+	if (['1', '2', '4', '8', '16'].includes(text)) return Number(text);
+	console.warn(`creek: cloud-turns= takes 1, 2, 4, 8 or 16; got ${text}`);
+	return undefined;
+}
 
 /** The six numbers of a `view` address, or undefined, with a warning, when it is not six numbers. */
 function fixedView(text: string | null): readonly number[] | undefined {
@@ -1073,7 +1083,7 @@ export default defineSketch(async (ctx) => {
 			flora.update();
 			leaves?.update();
 			air.update();
-			clouds.step();
+			clouds.step(camera);
 			for (const fall of falls) fall.update();
 			// Under the surface, only the creek is heard, so the sound needs to know where the eye is.
 			camera.getPosition(here);

@@ -39,18 +39,18 @@ The tagged literal has three traps:
 
 ## 2. Surface functions
 
-The engine calls your function once per pixel and lights the result.
+The engine calls your function once per pixel and lights the result. `frontFacing` is true on the mesh's outside, also on an object with a negative scale, where the GPU's own front face is the inside.
 
 ```wgsl
 // Declared by the engine (do not declare these yourself):
 struct SurfaceInput {
   relativePosition: vec3f, // position relative to the camera; always precise
   worldPosition: vec3f,    // absolute world position; fewer digits far from the origin
-  normal: vec3f,           // unit normal, or the face's with flatShading; faces the camera on double-sided back faces
+  normal: vec3f,           // unit normal, or the face's with flatShading; faces the camera on the side away from the mesh's normals
   viewDirection: vec3f,    // unit direction from the surface toward the camera
   vertexColor: vec4f,      // vertex color with vertexColors on a mesh that has colors, else (1, 1, 1, 1)
   uv: vec2f,               // first UV set; meshes need UVs to draw with a custom material
-  frontFacing: bool,
+  frontFacing: bool,       // true on the mesh's outside, the side its vertex normals face
 };
 struct Surface {
   baseColor: vec3f,        // linear RGB
@@ -76,6 +76,7 @@ struct Surface {
   thickness: f32,          // depth of the volume under the point, in the mesh's own units
   diffuseTransmission: f32,      // share of the diffuse light that passes to the other side; WGSL that names it builds the shaders that light the back
   diffuseTransmissionColor: vec3f,  // linear tint of that light; the base color does not tint it. Holds the row's color already
+  diffuseTransmissionNormal: vec3f, // the side that light shows on, where normal leans away from it, as on soft grass; starts as the mesh's normal, and only WGSL that names it pays
   clearcoat: f32,          // clear coat, 0 to 1; WGSL that names a layer field builds the layered shaders
   clearcoatRoughness: f32, // the coat's roughness
   clearcoatNormal: vec3f,  // the coat's normal, world space; starts as the mesh's normal
@@ -366,7 +367,7 @@ post.removeEffect(vignette);
 - Effects need HDR color, as bloom does. In compatibility mode with MSAA, the first effect moves the engine to HDR with FXAA. On a WebGL2 device with no float target they stay off, with a warning in development builds.
 - Return premultiplied color: keep `input.color.a`, and multiply colors you mix in by it, as `mix(c.rgb, fogColor * c.a, t)` does.
 - A new effect starts to draw a few frames after `addEffect`, once its pipeline builds. An effect that must show at a moment, such as when the camera dips under water, is added a little before. For example, add it when the camera comes within 0.6 m of the water, and remove it once the camera is 1 m above.
-- An effect that depends on where the camera is, such as under water, decides per pixel. Find where the pixel's line of sight leaves the near plane, from the camera's position, axes, `fov` and `near` passed as uniforms, and test that point. A test of the camera's own height leaves a strip at the waterline without the effect. The full example: `guides/custom-passes`, "Example: under the water".
+- An effect that depends on where the camera is, such as under water, decides per pixel. Find where the pixel's line of sight leaves the near plane, from the camera's position, axes, `fov` and `near` passed as uniforms, and test that point. For a camera under a parent, read the position and the turn with `getWorldPosition` and `getWorldQuaternion` in `onLateUpdate`; in the setup and the first `onUpdate` they give the origin and no turn. Its parents keep a scale of 1. A test of the camera's own height leaves a strip at the waterline without the effect. The full example: `guides/custom-passes`, "Example: under the water".
 
 ### A lens look: grain, fringes, a streak and a speed blur
 
@@ -414,7 +415,7 @@ const map = render.addPass({ kind: 'scene', camera: mapCamera, writes: 'minimap'
 const screen = materials.unlit({ map: textures.fromPass(map) });   // or a custom material's texture
 ```
 
-- The texture holds linear color after the exposure, upright with v = 0 at its bottom row.
+- The texture holds linear color after the exposure, upright with v = 0 at its bottom row. Below Ultra it has no edge smoothing: FXAA smooths the canvas alone. This holds for reflection passes too. Where steps show, ask for `antialias: 'msaa'`, or give a scene pass a `size` twice as large each way as it shows on screen.
 - A pass runs only while a texture shows it. It never draws objects that show its own texture, or the texture of another scene pass that it does not name in `reads`. A texture made before the scene draws, such as the wind's, needs no name: plants that read it show in every mirror.
 - The graph checks every change at once: a missing `reads` name throws E1502, and a pass that reads its own texture E1504. `render.dumpGraph()` prints the compiled graph as Graphviz DOT text.
 - A full-screen pass runs an effect's WGSL (`fn effect`) over a texture of its own: `render.addPass({ kind: 'fullscreen', wgsl, writes, size or scale, input, textures, uniforms })`. `input.uv`, `pixel` and `size` are the pass's own. `input: 'sceneColor'` or `'outlineMask'` gives `input.color`, `effectColor` and `effectPixel` an image, and places the pass after the camera's passes; a pass with no input runs before them, so name the image on every pass of a chain that a scene image starts. `effectInputSize()` gives that image's size. `render.setPassUniform` changes a uniform. Use a pass for blur steps, mask edges and GPU-painted textures that materials or effects read. Docs: `api/render`, `guides/custom-passes`.
@@ -443,7 +444,7 @@ Water that shows its bed: give the custom material `transmission: 1`, `thickness
 
 Depth behind a blended sheet: declare `sceneInputs: ['sceneDepth']` and read `sceneDistance(uv)` or `sceneDepth(uv)` in the surface function, with `uv = input.fragCoord.xy / frame.resolution`. The water's depth is the gap between the sheet and the surface behind it: convert `input.fragCoord.z` with `engine_frame.camera_range` and subtract it from `sceneDistance(uv)`. Fade `s.alpha` over a band at the end of that gap, with foam where it closes, so the shore ends softly instead of on the sheet's edge. A sheet in the opaque pass, or in a scene or reflection pass, reads 0, the far plane. The material takes up to six textures of its own, also when it reads the depth, so a foam map or a mirror joins it. Docs: `api/materials` (The scene behind a surface), `shaders/surface-functions` (The scene's depth).
 
-Water that the camera can go under: give the material `doubleSided: true`, or the surface does not draw from below. Branch on `input.frontFacing`. On the back face, turn a ripple normal that the function built so it faces down. Set `s.reflection` to zero, since a reflection pass holds the world above. Use a thin `s.thickness`, such as 0.05, with `s.transmission` near 1. A custom effect gives the view under the water its tint (section 6). Docs: `shaders/surface-functions` (Water seen from below), `guides/custom-passes` (Example: under the water).
+Water that the camera can go under: give the material `doubleSided: true`, or the surface does not draw from below. Branch on `input.frontFacing`, which is false on the side away from the mesh's outside. There, turn a ripple normal that the function built so it faces down. Set `s.reflection` to zero, since a reflection pass holds the world above. Use a thin `s.thickness`, such as 0.05, with `s.transmission` near 1. A custom effect gives the view under the water its tint (section 6). Docs: `shaders/surface-functions` (Water seen from below), `guides/custom-passes` (Example: under the water).
 
 ## 8. Portable WGSL rules
 
@@ -454,7 +455,7 @@ These rules come from the capabilities browsers report; `shaders/wgsl-rules` lis
 3. Stay within these limits unless you check capabilities first. Vertex shaders: 16 attributes, built-ins included in compatibility mode, and no storage buffers. Fragment shaders: 4 storage buffers. Each stage: 16 sampled textures and 16 samplers, and 15 values passed between stages. Uniform data: 16 KB per binding. Compute: workgroups of at most 128 invocations, and 16 KB of workgroup memory. Textures: up to 4096 pixels.
 4. Do not use `f16`. The build rejects it, as it rejects every optional WebGPU feature, such as `enable subgroups;`. Write the math in `f32`.
 5. Do not read 32-bit float textures with filtering. Filtering them is an optional GPU feature, and some devices, such as iPads, lack it. Use `textureLoad`, or 16-bit float textures.
-6. Keep `textureSample` in uniform control flow, or use `textureSampleLevel` inside branches that differ between pixels. Chrome rejects the shader otherwise. `dpdy` has the opposite sign on WebGPU and WebGL2, so multiply a normal map's frame that you build from `dpdx` and `dpdy` by `sign(dot(cross(dpdx(relativePosition), dpdy(relativePosition)), normal))`, or the light falls on the wrong side of each bump. On a two-sided material, also multiply the frame by `select(-1.0, 1.0, input.frontFacing)`: a bump on the front is a hollow on the back.
+6. Keep `textureSample` in uniform control flow, or use `textureSampleLevel` inside branches that differ between pixels. Chrome rejects the shader otherwise. `dpdy` has the opposite sign on WebGPU and WebGL2, so multiply a normal map's frame that you build from `dpdx` and `dpdy` by `sign(dot(cross(dpdx(relativePosition), dpdy(relativePosition)), normal))`, or the light falls on the wrong side of each bump. On a two-sided material, also multiply the frame by `select(-1.0, 1.0, input.frontFacing)`: a bump on the mesh's outside is a hollow on its inside.
 7. WGSL's `%` on floats keeps the sign of the left operand, like C, so `-1.5 % 1.0` is `-0.5`, on both backends. For GLSL-style `mod`, write `x - y * floor(x / y)`. On integers, keep both values zero or more, or use `u32`: WebGL2 leaves `%` undefined for negative values.
 8. No storage buffers or storage textures in vertex shaders: per-instance data arrives as vertex attributes.
 9. Do not copy an array out of a uniform buffer: no `let` or by-value argument of an array, or of a struct that holds one. Some phone GPUs leave the copy's arrays empty on WebGL2. Read one element at a time, such as `params.weights[i]`.
@@ -479,6 +480,7 @@ The build resolves imports before translating, and adds only the functions the s
 - `null3d::depth`: `linear_depth` and the view-z conversions for the engine's reversed depth, which hold on both GPU paths. `toward_camera` gives the direction from a view-space position to the camera, for a perspective or an orthographic camera.
 - `null3d::relief`: parallax through a height texture that your own loop reads, for deep joints in flat stone. `var m = relief_start(uv, dx, dy, normal, viewDirection, dpdx(relativePosition), dpdy(relativePosition), depth); while m.steps > 0u { relief_step(&m, <height at relief_at(m)>); }`, then read the maps at `relief_uv(m)`. For the joints' shade, do the same with `relief_shadow_start(m, to_sun())`, `relief_shadow_at` and `relief_shadow_step`, and set `s.sunlight = relief_light(shade)`. Heights run from 0 to 1, depth is in world units, and the relief flattens and stops its reads by itself where it is finer than a pixel. Read with `textureSampleGrad`. `shaders/surface-functions` has the full example.
 - `null3d::sdf`: signed distances of shapes, and ways to combine them.
+- `null3d::bend`: `bend_waves(place, time)`, the slow waves that bend a picture seen through water or hot air. An effect adds them, times a small strength, to the place that it reads the picture at.
 
 A full shader also imports `null3d::builtins` and `null3d::mesh`; section 5 gives their calls.
 

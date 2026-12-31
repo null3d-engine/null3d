@@ -114,6 +114,7 @@ impl Pyramids {
     /// Records the creation of occlusion culling's pipelines, the depth pyramid's and the two
     /// culling phases', in the list of `frame`, unless they exist. Returns true when it recorded
     /// them.
+    #[optimize(size)]
     pub(super) fn create_pipelines(
         &mut self,
         list: &mut DrawList,
@@ -146,6 +147,7 @@ impl Pyramids {
     /// render graph made its textures again (`remade`), which makes the depth target again under
     /// its id. `depth` is the view's depth target. Returns true when it made the pyramid's buffer,
     /// which the view's occlusion group names too.
+    #[optimize(size)]
     pub(super) fn prepare(
         &mut self,
         list: &mut DrawList,
@@ -255,6 +257,14 @@ impl Pyramids {
     /// Bytes that one frame may copy into its arena for a view's batches and its count of
     /// occluders.
     pub(super) const UPLOAD_BYTES: usize = MAX_BATCHES * BATCH_BYTES as usize + 4;
+
+    /// Forgets the depth that each view's group names, once the frame made the graph's textures
+    /// again. A view whose occlusion rests in that frame binds the new one when it culls again.
+    pub(super) fn forget_sources(&mut self) {
+        for pyramid in self.views.iter_mut().flatten() {
+            pyramid.bound_depth = 0;
+        }
+    }
 
     /// Forgets every pyramid and the pipelines, so the next frames make them again, after the
     /// thread that draws replaced the GPU.

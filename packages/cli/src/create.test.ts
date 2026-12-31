@@ -120,6 +120,10 @@ describe('createProject', () => {
 				['@null3d/engine', ...packages].sort(),
 			);
 			for (const version of Object.values(manifest.dependencies)) expect(version).toBe('0.3.0');
+			expect(manifest.scripts, template).toMatchObject({
+				'shaders:record': 'null3d shaders record',
+				'shaders:verify': 'null3d shaders verify',
+			});
 			const sketch = readFileSync(join(target, 'src/sketch.ts'), 'utf8');
 			for (const name of packages) expect(sketch, template).toContain(`from '${name}'`);
 			for (const file of [

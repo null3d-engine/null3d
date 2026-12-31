@@ -11,10 +11,13 @@ import type {
 	Camera,
 	FeatureStats,
 	MeshArrays,
+	PassSurface,
 	QualityPreset,
 	SketchContext,
+	Vec3,
 } from '@null3d/engine';
 import { activateAddonDebugView, hasAddonDebugView } from '@null3d/engine/internal';
+import { cameraOnBoat } from '../../../tests/pages/lib/camera-on-boat';
 import { createOcean, type OceanBody } from './ocean';
 import { createWater, type Water, type WaterOptions, type WaterWind } from './water';
 
@@ -33,8 +36,13 @@ function fakeContext(start: QualityPreset = 'medium') {
 	/** The options that each material was made with, and the arrays of each mesh. */
 	const shaderOptions: Record<string, unknown>[] = [];
 	/** The values that each call of a material's `set` gave it. */
+	const uniforms: Record<string, unknown> = {};
 	const materialSets: Record<string, unknown>[] = [];
+	/** The textures that each call of a material's `setMaps` gave it. */
+	const maps: unknown[] = [];
 	const meshes: MeshArrays[] = [];
+	/** The places that the add-on moved an object to. */
+	const moves: number[][] = [];
 	/** The meshes that the add-on made and has not destroyed, and how many objects draw each. */
 	const held = new Map<unknown, number>();
 	/** The textures that the add-on made and has not destroyed. */
@@ -47,6 +55,8 @@ function fakeContext(start: QualityPreset = 'medium') {
 	const shown: { mesh: unknown; visible: boolean }[] = [];
 	/** The uniform calls that the materials got. */
 	const uniformSets: Record<string, unknown>[] = [];
+	/** The boxes of the surfaces that show the reflection, as each call gave them. */
+	const shownBy: (readonly PassSurface[] | undefined)[] = [];
 	const quality = {
 		preset: start,
 		settings: {},
@@ -101,7 +111,7 @@ function fakeContext(start: QualityPreset = 'medium') {
 				// The sea moves its mesh about the camera, changes its shape and hides it on request.
 				return {
 					destroy: () => held.set(mesh, (held.get(mesh) as number) - 1),
-					setPosition() {},
+					setPosition: (...place: number[]) => void moves.push(place),
 					setRenderOrder: (order: number) => orders.push({ mesh, order }),
 					setVisible: (visible: boolean) => shown.push({ mesh, visible }),
 					setMesh: (next: unknown) => {
@@ -134,7 +144,9 @@ function fakeContext(start: QualityPreset = 'medium') {
 					set(values: Record<string, unknown>) {
 						materialSets.push(values);
 					},
+					setMaps: (given: unknown) => maps.push(given),
 					setUniform(name: string, value: unknown) {
+						uniforms[name] = Array.isArray(value) ? [...value] : value;
 						uniformSets.push({ [name]: value });
 					},
 					destroy() {},
@@ -150,7 +162,13 @@ function fakeContext(start: QualityPreset = 'medium') {
 			},
 		},
 		render: {
-			addPass: () => ({ name: 'water', writes: 'water', place: 1 }),
+			addPass: (options: { kind: string; shownBy?: readonly PassSurface[] }) => {
+				if (options.kind === 'reflection') shownBy.push(options.shownBy);
+				return { name: 'water', writes: 'water', place: 1 };
+			},
+			setPassShownBy(_pass: unknown, boxes?: readonly PassSurface[]) {
+				shownBy.push(boxes);
+			},
 			setPassEnabled(pass: unknown, on: boolean) {
 				passEnabled.push([pass, on]);
 			},
@@ -175,7 +193,11 @@ function fakeContext(start: QualityPreset = 'medium') {
 		/** The options of the material, and the arrays of the meshes, that the last water made. */
 		shaderOptions,
 		materialSets,
+		maps,
+		/** The last value of each uniform that the add-on changed by its name. */
+		uniforms,
 		meshes,
+		moves,
 		held,
 		textures,
 		/** The cadence and switch calls that the add-on made. */
@@ -184,6 +206,7 @@ function fakeContext(start: QualityPreset = 'medium') {
 		orders,
 		shown,
 		uniformSets,
+		shownBy,
 		/** Moves the governor's steps, as the frame loop does. */
 		step(next: number) {
 			level = next;
@@ -207,7 +230,7 @@ function fakeContext(start: QualityPreset = 'medium') {
 	};
 }
 
-/** A camera at a place and a turn, which a test moves and turns. */
+/** A camera at a place and a turn, which a test moves and turns, and a boat may carry. */
 function fakeCamera(): {
 	readonly isOrthographic: boolean;
 	setParent(next: unknown): void;
@@ -216,11 +239,15 @@ function fakeCamera(): {
 	readonly fov: number;
 	getPosition(out: { [index: number]: number }): void;
 	getRotation(out: { [index: number]: number }): void;
+	getWorldPosition(out: { [index: number]: number }): void;
+	getWorldQuaternion(out: { [index: number]: number }): void;
+	carry(x: number, y: number, z: number, yaw: number): void;
 	to(x: number, y: number, z: number): void;
 	turnTo(yaw: number): void;
 } {
 	const place = [0, 1, 0];
 	const turn = [0, 0, 0, 1];
+	const world = { place: [0, 1, 0], turn: [0, 0, 0, 1] };
 	let parent: unknown = null;
 	return {
 		setParent(next: unknown) {
@@ -236,6 +263,14 @@ function fakeCamera(): {
 		getRotation(out) {
 			for (let k = 0; k < 4; k++) out[k] = turn[k] as number;
 		},
+		getWorldPosition: (out) => void Object.assign(out, world.place),
+		getWorldQuaternion: (out) => void Object.assign(out, world.turn),
+		/** Moves and turns the boat, and so the camera's place in the world alone. */
+		carry(x, y, z, yaw) {
+			parent = {};
+			world.place = [x, y, z];
+			world.turn = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
+		},
 		to(x, y, z) {
 			place[0] = x;
 			place[1] = y;
@@ -248,11 +283,6 @@ function fakeCamera(): {
 			turn[3] = Math.cos(yaw / 2);
 		},
 	};
-}
-
-/** Makes the canvas show `camera`, as `scene.setActiveCamera` does. */
-function show(context: ReturnType<typeof fakeContext>, camera: unknown): void {
-	(context.ctx.scene as unknown as { activeCamera: unknown }).activeCamera = camera;
 }
 
 /** A number as a half float holds it, for numbers that are not tiny. */
@@ -353,91 +383,56 @@ describe('the reflection cadence', () => {
 		water.destroy();
 	});
 
-	it('draws no reflection while the water lies outside the view, and draws it in the first frame that shows the water', () => {
+	it('names the stretches of water that show the reflection, waves and all', () => {
 		const context = fakeContext('high');
-		const camera = fakeCamera();
-		show(context, camera);
-		const water = waterOn(context, { camera: camera as unknown as Camera });
-		const last = () => context.passEvery.at(-1)?.[1] as number;
-		// The river lies ahead of a camera that looks down minus z from behind it.
-		camera.to(5, 1, 20);
-		water.update();
-		water.update();
-		expect(last()).toBe(1);
-		// Turned away, it is out of view as soon as the turn is over.
-		camera.turnTo(Math.PI);
-		water.update();
-		water.update();
-		expect(last()).toBeGreaterThan(1e6);
-		// A walk that keeps it out of view, and a step of the budget, draw nothing.
-		const calls = context.passEvery.length;
-		camera.to(5, 1, 20.05);
-		water.update();
-		context.step(1);
-		water.update();
-		expect(context.passEvery.length).toBe(calls);
-		// The frame that turns back draws, whatever the wait was.
-		camera.turnTo(0);
-		water.update();
-		expect(context.passEvery.length).toBe(calls + 1);
-		expect(last()).toBe(1);
+		const lake = {
+			kind: 'lake',
+			shore: [
+				[100, 100],
+				[130, 100],
+				[130, 130],
+				[100, 130],
+			],
+		} as const;
+		const water = waterOn(context, { shapes: [RIVER, lake], level: 3, waveAmplitude: 2 });
+		const boxes = context.shownBy.at(-1) as readonly PassSurface[];
+		expect(boxes.length).toBeGreaterThan(8);
+		expect(boxes.length).toBeLessThanOrEqual(64);
+		const holds = (x: number, y: number, z: number) =>
+			boxes.some(({ min, max }) =>
+				[x, y, z].every((v, k) => (min[k] as number) <= v && v <= (max[k] as number)),
+			);
+		for (const { positions, indices } of context.meshes)
+			for (const corner of indices as Uint32Array) {
+				const [x, , z] = (positions as Float32Array).subarray(corner * 3) as unknown as Vec3;
+				expect(holds(x, 0.01, z) && holds(x, 5.99, z)).toBe(true);
+			}
+		// Nothing between the river and the lake shows the water, nor does the river's far end stand in
+		// the box of its near end.
+		expect(holds(50, 3, 50)).toBe(false);
+		for (const { min, max } of boxes) if (max[0] < 50) expect(max[0] - min[0]).toBeLessThan(5);
 		water.destroy();
 	});
 
-	it('draws the reflection some frames before a turn brings the water into view', () => {
+	it('names the whole sea with its highest crests, and none of it while the sea does not draw', () => {
 		const context = fakeContext('high');
-		const camera = fakeCamera();
-		show(context, camera);
-		const water = waterOn(context, { camera: camera as unknown as Camera });
-		camera.to(5, 1, 60);
-		const step = 0.03;
-		// The angle from the middle of the view to its side, and to the river's near end.
-		const side = Math.atan((Math.tan(Math.PI / 8) * 16) / 9);
-		const end = Math.atan(5 / 58);
-		let drawnAt = 0;
-		for (let yaw = Math.PI; yaw > 0 && drawnAt === 0; yaw -= step) {
-			camera.turnTo(yaw);
-			water.update();
-			water.update();
-			camera.turnTo(yaw - step / 2);
-			water.update();
-			if (context.passEvery.at(-1)?.[1] === 1 && yaw < Math.PI - step) drawnAt = yaw - step / 2;
-		}
-		expect(drawnAt).toBeGreaterThan(side + end + step / 2);
-		expect(drawnAt).toBeLessThan(side + end + 0.2);
-		water.destroy();
-	});
-
-	it('keeps drawing the reflection while the canvas shows another camera than the one it follows', () => {
-		const context = fakeContext('high');
-		const camera = fakeCamera();
-		show(context, camera);
-		const water = waterOn(context, { camera: camera as unknown as Camera });
-		const last = () => context.passEvery.at(-1)?.[1] as number;
-		camera.to(5, 1, 20);
-		camera.turnTo(Math.PI);
-		water.update();
-		water.update();
-		expect(last()).toBeGreaterThan(1e6);
-		// The canvas changes to a camera that may well see the water.
-		show(context, fakeCamera());
-		water.update();
-		expect(last()).toBe(1);
-		water.destroy();
-	});
-
-	it('keeps drawing the reflection where it cannot tell what the camera sees', () => {
-		const context = fakeContext('high');
-		const camera = fakeCamera();
-		show(context, camera);
-		camera.setParent({});
-		const water = waterOn(context, { camera: camera as unknown as Camera });
-		camera.to(5, 1, 20);
-		camera.turnTo(Math.PI);
-		water.update();
-		water.update();
-		expect(context.passEvery.at(-1)?.[1]).toBe(1);
-		water.destroy();
+		const ocean = createOcean(context.ctx as unknown as SketchContext, {
+			camera: fakeCamera() as unknown as Camera,
+			level: 2,
+			bands: [
+				{ tile: 64, height: 2, wind: 9, direction: 0, seed: 1 },
+				{ tile: 16, height: 1, wind: 5, direction: 1, seed: 2 },
+			],
+		});
+		const all = context.shownBy.at(-1) as readonly PassSurface[];
+		expect(all.map(({ min, max }) => [min[1], max[1]])).toEqual([[-2.5, 6.5]]);
+		expect(all[0]?.min[0]).toBeLessThan(-1e6);
+		expect(all[0]?.max[2]).toBeGreaterThan(1e6);
+		ocean.setSurfaceDrawn(false);
+		expect(context.shownBy.at(-1)).toEqual([]);
+		ocean.setSurfaceDrawn(true);
+		expect(context.shownBy.at(-1)).toEqual(all);
+		ocean.destroy();
 	});
 
 	it('draws the reflection in every 16th frame in the lowest tier at rest, and a frame while moving', () => {
@@ -507,6 +502,81 @@ describe('the reflection cadence', () => {
 		context.step(1);
 		ocean.update();
 		expect(context.passEvery.at(-1)?.[1]).toBe(4);
+		ocean.destroy();
+	});
+
+	it('draws the reflection in every frame while a boat carries or turns the camera', () => {
+		const context = fakeContext('low');
+		const camera = fakeCamera();
+		camera.carry(5, 1, 20, 0);
+		const options = { camera: camera as unknown as Camera };
+		const last = () => context.passEvery.at(-1)?.[1];
+		for (const water of [
+			waterOn(context, options),
+			createOcean(context.ctx as unknown as SketchContext, options),
+		]) {
+			water.update();
+			water.update();
+			expect(last()).toBe(2);
+			// The camera stands still on its boat, and the boat moves, then turns, then rests.
+			camera.carry(6, 1, 20, 0);
+			water.update();
+			expect(last()).toBe(1);
+			camera.carry(6, 1, 20, 0.3);
+			water.update();
+			expect(last()).toBe(1);
+			water.update();
+			expect(last()).toBe(2);
+			water.destroy();
+		}
+	});
+
+	it('keeps the sea’s mesh about a camera that a boat carries', () => {
+		const context = fakeContext();
+		const camera = fakeCamera();
+		const ocean = createOcean(context.ctx as unknown as SketchContext, {
+			camera: camera as unknown as Camera,
+			level: 2,
+		});
+		camera.to(3, 5, 4);
+		ocean.update();
+		expect(context.moves.at(-1)).toEqual([3, 2, 4]);
+		camera.carry(9000, 5, -7000, 0);
+		ocean.update();
+		expect(context.moves.at(-1)).toEqual([9000, 2, -7000]);
+		ocean.destroy();
+	});
+
+	it('follows a boat’s camera in the same frame from the late update, and a frame behind from the update', () => {
+		const { camera, sail, frame } = cameraOnBoat();
+		const context = fakeContext('low');
+		const ocean = createOcean(context.ctx as unknown as SketchContext, { camera });
+		const update = () => ocean.update();
+		const last = () => [context.moves.at(-1)?.[0], context.passEvery.at(-1)?.[1]];
+		// Before the first frame the world getters give the origin.
+		frame({
+			onUpdate: () => {
+				sail(10, 0, 0);
+				update();
+			},
+		});
+		expect(last()[0]).toBe(0);
+		frame({ onLateUpdate: update });
+		frame({ onLateUpdate: update });
+		expect(last()).toEqual([11, 2]);
+		// The frame that moves the boat moves the sea and draws its mirror.
+		frame({ onUpdate: () => sail(20, 0, 0), onLateUpdate: update });
+		expect(last()).toEqual([21, 1]);
+		frame({ onLateUpdate: update });
+		expect(last()).toEqual([21, 2]);
+		// An update before the engine moves the camera still sees it at rest at the old place.
+		frame({
+			onUpdate: () => {
+				sail(30, 0, 0);
+				update();
+			},
+		});
+		expect(last()).toEqual([21, 2]);
 		ocean.destroy();
 	});
 
@@ -582,10 +652,10 @@ describe('the bed that the water reads', () => {
 		const water = waterOn(context, { shapes: BEDDED, bed: 'shape' } as Partial<WaterOptions>);
 		const options = context.shaderOptions.at(-1) as {
 			vertexColors?: boolean;
-			uniforms: { flags: number };
+			uniforms: { bedFromShape: number };
 		};
 		expect(options.vertexColors).toBe(true);
-		expect(options.uniforms.flags & 512).toBe(512);
+		expect(options.uniforms.bedFromShape).toBe(1);
 		const colors = context.meshes.at(-1)?.colors as Float32Array;
 		expect(colors).toBeDefined();
 		// The first vertex stands at the river's start, where the bed is 0.4 m deep.
@@ -613,10 +683,10 @@ describe('the bed that the water reads', () => {
 		const water = waterOn(context, { shapes: BEDDED } as Partial<WaterOptions>);
 		const options = context.shaderOptions.at(-1) as {
 			vertexColors?: boolean;
-			uniforms: { flags: number };
+			uniforms: { bedFromShape: number };
 		};
 		expect(options.vertexColors).toBeUndefined();
-		expect(options.uniforms.flags & 512).toBe(0);
+		expect(options.uniforms.bedFromShape).toBe(0);
 		expect(context.meshes.at(-1)?.colors).toBeUndefined();
 		water.destroy();
 	});
@@ -695,13 +765,9 @@ describe('the water’s color along a low view', () => {
 });
 
 describe('the rain on the surface', () => {
-	/** The rain that the surface's uniforms start with, from the whole part of its packed value. */
-	const startingRain = (context: ReturnType<typeof fakeContext>) => {
-		const packed =
-			(context.shaderOptions.at(-1) as { uniforms?: { windRain?: number } }).uniforms?.windRain ??
-			0;
-		return Math.floor(packed / 4096) / 2048;
-	};
+	/** The rain that the surface's uniforms start with. */
+	const startingRain = (context: ReturnType<typeof fakeContext>) =>
+		(context.shaderOptions.at(-1) as { uniforms?: { rain?: number } }).uniforms?.rain;
 
 	it('is off by default', () => {
 		const context = fakeContext();
@@ -713,12 +779,12 @@ describe('the rain on the surface', () => {
 	it('starts at the amount that the page asks for, and follows setRain', () => {
 		const context = fakeContext();
 		const water = waterOn(context, { rain: 0.4 });
-		expect(startingRain(context)).toBeCloseTo(0.4, 3);
+		expect(startingRain(context)).toBe(0.4);
 		water.setRain(1);
 		// An unchanged amount, as a storm sets it every frame, sends nothing.
 		water.setRain(1);
 		water.setRain(0);
-		expect(context.materialSets).toEqual([{ windRain: 4096 * 2048 }, { windRain: 0 }]);
+		expect(context.materialSets).toEqual([{ rain: 1 }, { rain: 0 }]);
 		water.destroy();
 	});
 
@@ -812,6 +878,66 @@ describe('the water at a point', () => {
 		expect(sample[3] as number).toBeCloseTo(0.2 * 0.5, 9);
 		expect(sample[4] as number).toBeCloseTo(height, 9);
 		expect(sample[5] as number).toBeCloseTo(phase, 9);
+		water.destroy();
+	});
+
+	it('reads the wind’s box where the field stands, for each camera that draws', () => {
+		const settings = [0, 0, 0, 0];
+		const wind = {
+			texture: { layer: 1 },
+			origin: [436, -364] as [number, number],
+			size: 128,
+			air: { base: settings, gust: settings, swirl: settings, sent: settings, surge: settings },
+			steadyAt() {},
+		} as unknown as WaterWind;
+		const context = fakeContext('medium');
+		const water = waterOn(context, { wind });
+		expect(context.shaderOptions.at(-1)?.uniforms).toMatchObject({
+			windOrigin: [436, -364],
+			windBox: 128,
+		});
+		(wind.origin as [number, number])[0] = 440;
+		water.update();
+		expect(context.uniforms).toMatchObject({ windLayer: 1, windOrigin: [440, -364] });
+		water.destroy();
+		// A layer below zero tells the shader that no field moves the surface.
+		waterOn(context, {}).destroy();
+		expect(context.shaderOptions.at(-1)?.uniforms).toMatchObject({ windLayer: -1 });
+	});
+
+	it('takes the wind’s new texture and box when a preset change makes the grid again', () => {
+		const settings = [0, 0, 0, 0];
+		const wind = {
+			texture: { layer: 1 },
+			origin: [0, 0],
+			size: 128,
+			air: { base: settings, gust: settings, swirl: settings, sent: settings, surge: settings },
+			steadyAt() {},
+		};
+		const context = fakeContext('medium');
+		const water = waterOn(context, { wind: wind as unknown as WaterWind });
+		water.update();
+		// The same grid gives no texture again.
+		expect(context.maps).toEqual([]);
+		const medium = { layer: 2 };
+		wind.texture = medium;
+		water.update();
+		water.update();
+		expect(context.maps).toEqual([{ wind: medium }]);
+		expect(context.uniforms).toMatchObject({ windLayer: 2, windBox: 128 });
+		// The Low preset keeps no grid, so the surface reads the steady field alone.
+		const none = { layer: 0 };
+		wind.texture = none;
+		wind.size = 0;
+		water.update();
+		expect(context.maps).toEqual([{ wind: medium }, { wind: none }]);
+		expect(context.uniforms).toMatchObject({ windLayer: 0, windBox: 0 });
+		// The way back gives the box again.
+		wind.texture = medium;
+		wind.size = 128;
+		water.update();
+		expect(context.maps).toHaveLength(3);
+		expect(context.uniforms).toMatchObject({ windLayer: 2, windBox: 128 });
 		water.destroy();
 	});
 
@@ -1050,7 +1176,7 @@ describe('the shore feature and the sea’s cross-fade', () => {
 });
 
 describe('the ripple that the wind raises', () => {
-	it('refuses a slope outside 0 to 3.99, which would run into the rain that shares its number', () => {
+	it('refuses a slope outside 0 to 3.99', () => {
 		for (const windRipple of [-0.1, 4, Number.NaN])
 			expect(() => waterOn(fakeContext(), { windRipple })).toThrow(/windRipple must be from 0/);
 		const water = waterOn(fakeContext(), { windRipple: 3.99 });

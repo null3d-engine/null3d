@@ -1123,6 +1123,33 @@ describe('the test switches in the address', () => {
 	});
 });
 
+describe('the shipped pipeline list', () => {
+	const define = (options: Parameters<typeof null3d>[0], root: string, command = 'build') =>
+		(enginePlugin(options).config as (c: object, e: object) => UserConfig)(
+			{ root },
+			{ mode: 'production', command },
+		).define;
+
+	it('defines the text of pipelineList in a build when the file is there', () => {
+		const text = JSON.stringify({ version: 1, lists: [] });
+		const root = fixture({ 'package.json': '{}', 'pipeline-lists.json': text });
+		expect(define({ pipelineList: 'pipeline-lists.json' }, root)).toEqual({
+			__NULL3D_DEV__: 'false',
+			__NULL3D_PIPELINE_LISTS__: JSON.stringify(text),
+		});
+		expect(define({ pipelineList: 'pipeline-lists.json' }, root, 'serve')).toEqual({
+			__NULL3D_DEV__: 'false',
+		});
+	});
+
+	it('defines nothing when the file is missing', () => {
+		const root = fixture({ 'package.json': '{}' });
+		expect(define({ pipelineList: 'pipeline-lists.json' }, root)).toEqual({
+			__NULL3D_DEV__: 'false',
+		});
+	});
+});
+
 describe('the shader list on the dev server', () => {
 	/** A listener of Vite's channel, with the page that sent the event. */
 	type Listener = (data: unknown, client: { send: (event: string, data: unknown) => void }) => void;

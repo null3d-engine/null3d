@@ -1359,6 +1359,9 @@ fn usage_of(target: Target, drawn: bool, sampled: bool, storage: bool) -> u32 {
     if target.copy_source && (drawn || storage) {
         usage |= texture_usage::COPY_SRC;
     }
+    if target.copy_target {
+        usage |= texture_usage::COPY_DST;
+    }
     usage
 }
 

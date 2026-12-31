@@ -47,6 +47,7 @@ import { controlViews, createControlBuffer, Slot } from '../../shared/control';
 import { type CustomShader, ImageTable } from '../../shared/images';
 import { createMetricsBuffer } from '../../shared/metrics';
 import { DeviceShaderSet } from '../device-shaders';
+import type { ListedCommand, PipelineList } from '../early-builds';
 import type { WebGL2Backend } from './backend';
 import { type ProgramRole, programKey } from './programs';
 
@@ -54,6 +55,19 @@ import { type ProgramRole, programKey } from './programs';
 const COMPLETION = 0x91b1;
 /** The interval in ms at which the renderer checks the fence after the first drawn frame. */
 const FENCE_CHECK_MS = 1;
+/** A pipeline list from flat create commands: each op, then its operands after its id. */
+function earlyList(...words: number[]): PipelineList {
+	const commands: ListedCommand[] = [];
+	for (let i = 0; i < words.length; ) {
+		const op = words[i] as number;
+		const count = op === G.OP_CREATE_RENDER_PIPELINE ? 9 : 2;
+		const template = words[i + 1] as number;
+		commands.push({ op, template, operands: words.slice(i + 2, i + 1 + count) });
+		i += 1 + count;
+	}
+	return { commands };
+}
+
 /** How long a slow and a quick compile take, in ms, as on a Mali phone. */
 const SLOW_MS = 400;
 const QUICK_MS = 2;
@@ -325,7 +339,7 @@ async function runSequence(
 
 	// A stored list of the pipelines that the last visit's first frame built: some that this visit
 	// draws with, some that it does not.
-	let stored: Uint32Array | undefined;
+	let stored: PipelineList | undefined;
 	if (next() < 0.5) {
 		const words: number[] = [];
 		const count = 2 + Math.floor(next() * 8);
@@ -336,7 +350,7 @@ async function runSequence(
 				...createOperands(0, template, kindOf(template) === 'mask' ? 'mask' : undefined).slice(1),
 			);
 		}
-		stored = Uint32Array.from(words);
+		stored = earlyList(...words);
 		log.push('stored list');
 	}
 

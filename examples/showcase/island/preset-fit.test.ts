@@ -17,6 +17,7 @@ function page(preset: QualityPreset, choice = 'auto') {
 		choice,
 		highest: 'ultra' as QualityPreset,
 		renderScale: 1,
+		settings: { cardPixelRatio: 1 },
 		onChange: (handler: () => void) => handlers.push(handler),
 	};
 	const viewport = { height: 900, pixelRatio: 2 };
@@ -79,7 +80,7 @@ describe('the plants follow the preset', () => {
 	});
 });
 
-describe('the switch to cards follows the drawn height', () => {
+describe("the switch to cards follows the picture's rows", () => {
 	const zooms = (scales: readonly number[]) => {
 		const { ctx, quality } = page('low');
 		const fit = createPresetFit(ctx);
@@ -94,6 +95,19 @@ describe('the switch to cards follows the drawn height', () => {
 
 	it('in steps, and stays put while the scale moves by less', () => {
 		expect(zooms([0.9, 0.7, 0.6, 0.7, 0.6, 0.5])).toEqual([1, 0.7, 0.5]);
+	});
+
+	it('not at all while a dense screen still draws a pixel to each CSS pixel', () => {
+		const { ctx, quality } = page('high');
+		quality.settings.cardPixelRatio = 2;
+		const fit = createPresetFit(ctx);
+		const seen: number[] = [];
+		fit.drawn((zoom) => seen.push(zoom));
+		for (const scale of [0.7, 0.5, 0.25]) {
+			quality.renderScale = scale;
+			fit.update();
+		}
+		expect(seen).toEqual([1, 0.5]);
 	});
 
 	it('back up as the scale rises', () => {

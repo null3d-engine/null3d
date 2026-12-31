@@ -21,16 +21,25 @@
 // turns clear values and viewport depth ranges around for standard depth.
 
 import { messageOf } from '../../errors/message';
+import { SHADING_CUSTOM_FIRST } from '../../generated/core';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders, FirstUseShaders, ShaderVariants } from '../../generated/shaders';
 import type { DepthMode } from '../../page/switches';
+import { Slot } from '../../shared/control';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import type { MemoryViews, ViewHolder } from '../../shared/memory-views';
 import { AheadCreations, AheadWaits } from '../ahead-waits';
 import { newBuildTimes, newBuildVersions } from '../build-times';
 import { type DeviceShaderSet, NEW_WGSL_REFUSED } from '../device-shaders';
-import { EarlyBuilds, type ListedPipelines, lateCodeOf, PipelineListing } from '../early-builds';
+import {
+	EarlyBuilds,
+	type ListedPipelines,
+	type ListedTemplate,
+	lateCodeOf,
+	type PipelineList,
+	PipelineListing,
+} from '../early-builds';
 import { JOINED_SHADER, JoinedBuilds } from '../effect-join';
 import {
 	CLOUD_FIELD_WORD,
@@ -54,7 +63,6 @@ import {
 import {
 	forEachFallbackAttribute,
 	forEachVertexAttribute,
-	isNormalized,
 	takesJoints,
 	type VertexAttribute,
 	vertexStride,
@@ -90,6 +98,9 @@ import {
 	UPLOAD_UNIT,
 } from './programs';
 import { TextureRewrites } from './texture-rewrites';
+import { glAttribute, pointAttribute } from './vertex-gl';
+import type { WarmCommand, WarmDraws, WarmHost } from './warm-draws';
+import { warmKeyOf } from './warm-key';
 
 /** The unit that the mip level shader samples: its source texture's group 0, binding 0. */
 const MIP_UNIT = 0;
@@ -277,47 +288,6 @@ interface LayoutArray {
 	layout: GPUVertexBufferLayout;
 }
 
-/** GL's size, type and normalization of a WebGPU vertex format that the backend reads. */
-function glAttribute(
-	gl: WebGL2RenderingContext,
-	format: GPUVertexFormat,
-): [number, number, boolean] {
-	switch (format) {
-		case 'uint32':
-			return [1, gl.UNSIGNED_INT, false];
-		case 'float32x2':
-			return [2, gl.FLOAT, false];
-		case 'float32x3':
-			return [3, gl.FLOAT, false];
-		case 'float32x4':
-			return [4, gl.FLOAT, false];
-		case 'unorm8x4':
-			return [4, gl.UNSIGNED_BYTE, true];
-		default:
-			throw new Error(`the WebGL2 backend reads no vertex format ${format}`);
-	}
-}
-
-/** GL's types of vertex attribute values. */
-const GL_FLOAT = 0x1406;
-const GL_BYTE = 0x1400;
-const GL_UNSIGNED_BYTE = 0x1401;
-const GL_SHORT = 0x1402;
-const GL_UNSIGNED_SHORT = 0x1403;
-
-/** GL's type of each vertex attribute type's values, by code. */
-const GL_VERTEX_TYPES: Readonly<Record<number, number>> = {
-	[G.VERTEX_TYPE_F32]: GL_FLOAT,
-	[G.VERTEX_TYPE_UNORM8]: GL_UNSIGNED_BYTE,
-	[G.VERTEX_TYPE_SNORM8]: GL_BYTE,
-	[G.VERTEX_TYPE_UNORM16]: GL_UNSIGNED_SHORT,
-	[G.VERTEX_TYPE_SNORM16]: GL_SHORT,
-	[G.VERTEX_TYPE_UINT8]: GL_UNSIGNED_BYTE,
-	[G.VERTEX_TYPE_SINT8]: GL_BYTE,
-	[G.VERTEX_TYPE_UINT16]: GL_UNSIGNED_SHORT,
-	[G.VERTEX_TYPE_SINT16]: GL_SHORT,
-};
-
 /** The provoking vertex extension, which the DOM types may lack. */
 interface ProvokingVertex {
 	readonly FIRST_VERTEX_CONVENTION_WEBGL: number;
@@ -335,18 +305,6 @@ interface ProvokingVertex {
 export function useFirstProvokingVertex(gl: WebGL2RenderingContext): void {
 	const provoking = gl.getExtension('WEBGL_provoking_vertex') as ProvokingVertex | null;
 	provoking?.provokingVertexWEBGL(provoking.FIRST_VERTEX_CONVENTION_WEBGL);
-}
-
-/**
- * Points a vertex array's location at a mesh attribute. Attributes that shaders read as whole
- * numbers take the integer pointer. The others take the float pointer, which reads normalized
- * integers as fractions and plain integers as whole values, as glTF reads them.
- */
-function pointAttribute(gl: WebGL2RenderingContext, stride: number, a: VertexAttribute): void {
-	const type = GL_VERTEX_TYPES[a.type] as number;
-	gl.enableVertexAttribArray(a.location);
-	if (a.integer) gl.vertexAttribIPointer(a.location, a.size, type, stride, a.offset);
-	else gl.vertexAttribPointer(a.location, a.size, type, isNormalized(a), stride, a.offset);
 }
 
 /**
@@ -689,6 +647,8 @@ export class WebGL2Backend implements ViewHolder {
 	 * compiles once a list that does not build ahead draws with it, as at a switch to its preset.
 	 */
 	holdAhead = false;
+	/** The control block's slots, where an earlier start's note says builds ahead stalled the page. */
+	private stallSlots: Int32Array | undefined;
 	/**
 	 * The pipelines that the last list building ahead under `holdAhead` creates or draws with that
 	 * are not built: what the switch to its preset builds, whichever list first asked for each.
@@ -707,6 +667,27 @@ export class WebGL2Backend implements ViewHolder {
 	private readonly listing = new PipelineListing();
 	/** The compiles of the programs that the last start's first frame built, until this first frame. */
 	private early: EarlyBuilds<never> | undefined;
+	/** The hidden draws that run before the first frame, loaded on demand. */
+	private warm: WarmDraws | undefined;
+	/** True once `startWarm` was asked to start the hidden draws. */
+	private warmStarted = false;
+	/** True while the hidden draws' module loads and its commands wait to be passed on. */
+	private warmLoading = false;
+	/** True once the hidden draws stopped, after the first frame showed or the backend stopped. */
+	private warmStopped = false;
+	/** True while the renderer times the GPU's queue, which a module that loads meanwhile must know. */
+	private warmPaused = false;
+	/** The commands that arrived before the hidden draws' module loaded. */
+	private warmQueue: WarmCommand[] | undefined;
+	/** The GL state that a running hidden draw saves and restores. */
+	private warmSaved:
+		| {
+				readonly framebuffer: WebGLFramebuffer | null;
+				readonly viewport: [number, number, number, number];
+				readonly scissorTest: boolean;
+				readonly vertexArray: WebGLVertexArrayObject | null;
+		  }
+		| undefined;
 	/**
 	 * The programs that take the place of others, each under the key of the one it replaces once it
 	 * has linked: with soft shadow edges, or in development builds with a custom material's edited
@@ -844,7 +825,8 @@ export class WebGL2Backend implements ViewHolder {
 	private depthMask = true;
 	/** GL's depth function, which starts as the depth mode's own. */
 	private depthFunc: number;
-	private colorMask = true;
+	/** The color channels that draws write, as a mask from red's bit up. */
+	private colorMask = 0xf;
 	private blend = 0;
 	private alphaToCoverage = false;
 	private offsetFactor = 0;
@@ -1686,30 +1668,258 @@ export class WebGL2Backend implements ViewHolder {
 		this.forPlay.length = 0;
 	}
 
+	/** Keeps the control block's slots, so this backend builds nothing ahead where builds ahead stalled the page. */
+	watchStall(slots: Int32Array): void {
+		this.stallSlots = slots;
+	}
+
+	/**
+	 * Starts the hidden draws, which load on demand and draw one hidden pixel with each program
+	 * before the first frame. Nothing loads where the context is not a WebGL2 rendering context, or
+	 * where builds ahead stall the page.
+	 */
+	startWarm(): void {
+		if (this.warmStarted || this.warmStopped) return;
+		this.warmStarted = true;
+		if (
+			typeof WebGL2RenderingContext === 'undefined' ||
+			!(this.gl instanceof WebGL2RenderingContext)
+		)
+			return;
+		if (this.gl.isContextLost() || this.over?.aborted || this.stalled() || this.firstDrawn) return;
+		this.warmLoading = true;
+		void import('./warm-draws').then(
+			({ WarmDraws: Draws }) => {
+				if (!this.warmLoading) return;
+				this.warmLoading = false;
+				if (
+					this.warmStopped ||
+					this.firstDrawn ||
+					this.gl.isContextLost() ||
+					this.over?.aborted ||
+					this.stalled()
+				) {
+					this.warmQueue = undefined;
+					return;
+				}
+				this.warm = new Draws(this.warmHost(), this.gl, this.warmQueue ?? []);
+				this.warmQueue = undefined;
+				if (this.warmPaused) this.warm.pause();
+			},
+			() => {
+				this.warmLoading = false;
+				this.warmQueue = undefined;
+			},
+		);
+	}
+
+	/** The backend's side of the hidden draws: GL state, program lookup and object cleanup. */
+	private warmHost(): WarmHost {
+		const gl = this.gl;
+		return {
+			look: () => this.queue.look(),
+			program: (template, permutation, role) =>
+				this.programs.get(programKey(template, permutation, role)),
+			template: (template) => this.templates[template],
+			canDraw: (program) =>
+				!program.waiting &&
+				!this.queue.has(program) &&
+				program.joined?.failed !== true &&
+				program.objects?.refused !== true,
+			begin: (program, command) => this.beginWarm(program, command),
+			end: () => this.endWarm(),
+			stopped: () =>
+				this.warmStopped ||
+				this.firstDrawn ||
+				this.gl.isContextLost() ||
+				this.over?.aborted === true ||
+				this.stalled(),
+			maxSamples: this.maxSamples,
+			format: (code) => {
+				const format = this.formats[code];
+				return format && { internal: format.internal, attachment: format.attachment };
+			},
+			bindBlock: (slot, buffer) => {
+				gl.bindBufferRange(gl.UNIFORM_BUFFER, slot, buffer, 0, 65536);
+				this.blockBuffers[slot] = undefined;
+			},
+			bindTexture: (unit, target, texture) => this.bindTexture(unit, target, texture),
+			bindSampler: (unit, sampler) => this.bindUnitSampler(unit, sampler),
+			bindVertexArray: (vao) => this.useVertexArray(vao),
+			forgetTextureUnit: (unit) => {
+				this.unitTextures[unit] = undefined;
+			},
+		};
+	}
+
+	/** Binds the program and pipeline state of a hidden draw, saving the state that `endWarm` restores. */
+	private beginWarm(program: Program, command: Uint32Array): number | undefined {
+		if (this.warmStopped || this.gl.isContextLost() || this.stalled()) return undefined;
+		try {
+			this.useProgram(program);
+		} catch {
+			// The scene may never draw with this program. If it does, its own draw links it once more
+			// and reports the refusal.
+			this.program = null;
+			return undefined;
+		}
+		const gl = this.gl;
+		const template = command[1] as number;
+		const flags = command[6] as number;
+		const depth = command[4] !== G.FORMAT_NONE;
+		const sign = this.depth.standard ? -1 : 1;
+		const pipeline: Pipeline = {
+			program,
+			cull: this.cullOf(flags),
+			depth,
+			depthWrite: depth && (flags & (G.STATE_NO_DEPTH_WRITE | G.STATE_NO_DEPTH_TEST)) === 0,
+			depthFunc: this.depthFuncOf(flags),
+			colorWrite: flags & G.STATE_NO_COLOR_WRITE ? 0 : flags & G.STATE_COLOR_RED_ONLY ? 1 : 0xf,
+			blend: flags & G.STATE_BLEND_MIN ? G.STATE_BLEND_MIN : flags & G.STATE_BLEND,
+			alphaToCoverage: (flags & G.STATE_ALPHA_TO_COVERAGE) !== 0,
+			offsetUnits: sign * ((command[8] as number) | 0),
+			offsetFactor: sign * floatOfBits(command[9] as number),
+			vertexFormat: command[7] as number,
+			mode: flags & G.STATE_LINE_LIST ? gl.LINES : gl.TRIANGLES,
+			vertices: this.templates[template]?.vertices,
+		};
+		this.warmSaved = {
+			framebuffer: gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null,
+			viewport: [
+				this.viewport[0] as number,
+				this.viewport[1] as number,
+				this.viewport[2] as number,
+				this.viewport[3] as number,
+			],
+			scissorTest: this.scissorTest,
+			vertexArray: this.vertexArray,
+		};
+		this.applyPipeline(pipeline);
+		this.setScissorTest(false);
+		this.setGlViewport(0, 0, 1, 1);
+		return pipeline.mode;
+	}
+
+	/** Ends a hidden draw: restores the framebuffer, viewport, scissor and vertex array, and rebinds units. */
+	private endWarm(): void {
+		const saved = this.warmSaved;
+		this.warmSaved = undefined;
+		if (saved && !this.gl.isContextLost()) {
+			this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, saved.framebuffer);
+			// A generator leaves the viewport unknown, and the next pass then sets its own.
+			if (saved.viewport[2] >= 0)
+				this.setGlViewport(
+					saved.viewport[0],
+					saved.viewport[1],
+					saved.viewport[2],
+					saved.viewport[3],
+				);
+			this.setScissorTest(saved.scissorTest);
+			this.useVertexArray(saved.vertexArray);
+		}
+		this.unitsChanged = true;
+	}
+
+	/** Tells the hidden draws about a render pipeline that a frame created or a list named. */
+	private noteWarm(kind: 'created' | 'listed', command: Uint32Array): void {
+		if (this.warmStopped || this.firstDrawn || this.stalled()) return;
+		if (this.warm) {
+			const copy = command.slice();
+			if (kind === 'created') this.warm.created(copy);
+			else this.warm.listed(copy);
+		} else if (this.warmLoading) {
+			const queue = this.warmQueue ?? [];
+			queue.push({ kind, words: command.slice() });
+			this.warmQueue = queue;
+		}
+	}
+
+	/**
+	 * Holds the hidden draws back while the renderer times the GPU's queue, and says whether the
+	 * queue holds none, so the timing can start.
+	 */
+	pauseWarm(): boolean {
+		this.warmPaused = this.warm?.pause() ?? true;
+		return this.warmPaused;
+	}
+
+	/** Ends a pause of the hidden draws. */
+	resumeWarm(): void {
+		this.warmPaused = false;
+		this.warm?.resume();
+	}
+
+	/**
+	 * Lets the hidden draws take one step inside the drawing thread's requestAnimationFrame
+	 * callback, with the callback's timestamp. A command that the backend notes outside a callback
+	 * waits for the next step.
+	 */
+	stepWarm(timestamp: number): void {
+		this.warm?.step(timestamp);
+	}
+
+	/** Stops the hidden draws and frees their GL objects. */
+	private stopWarm(): void {
+		if (this.warmStopped && !this.warm) return;
+		this.warmStopped = true;
+		this.warmLoading = false;
+		this.warmQueue = undefined;
+		this.warm?.stop();
+		this.warm = undefined;
+	}
+
+	/** True where an earlier start's note or a stall of this start says to build nothing ahead. */
+	private stalled(): boolean {
+		return (
+			this.holdAhead ||
+			(this.stallSlots !== undefined && Atomics.load(this.stallSlots, Slot.BuildsAheadStall) !== 0)
+		);
+	}
+
+	/**
+	 * Names `template` in a pipeline list: an engine template keeps its number, and a custom
+	 * template takes its compiled shader's content key and place.
+	 */
+	private listedTemplateOf(template: number): ListedTemplate | undefined {
+		if (template < SHADING_CUSTOM_FIRST) return template;
+		const shader = this.images.shaders.get(template);
+		if (!shader || shader.key === undefined) return template;
+		return { key: shader.key, place: shader.place ?? 0 };
+	}
+
 	/**
 	 * Starts to compile the programs of `list`, a pipeline list of the pipelines that the first frame
 	 * of the sketch's last start built (`gpu/early-builds.ts`). Each compile starts once its shader
 	 * is there, and a pipeline of the same template and permutation takes the program. No frame
 	 * waits for a program that no pipeline takes. A joined shader's program compiles when its
 	 * pipeline comes, as its failure sends the effects back to a pass each. Without background
-	 * compiles, a program of the scene's objects waits for its pipeline and the queue.
+	 * compiles, a program of the scene's objects waits for its pipeline and the queue. Where builds
+	 * ahead stall the page, nothing starts ahead.
 	 */
-	buildEarly(list: Uint32Array): void {
+	buildEarly(list: PipelineList): void {
 		this.early?.stop();
 		this.late.want(lateCodeOf(list));
-		this.early = new EarlyBuilds<never>(list, (op, operands) => {
-			const template = operands[1] as number;
-			const permutation = operands[2] as number;
-			if (op !== G.OP_CREATE_RENDER_PIPELINE || this.joins.joined(template)) return null;
-			const role = programRole(operands, 0);
-			if (!this.templateReady(template, permutation, role)) return undefined;
-			const glsl = this.need(this.templates, template, 'render pipeline template');
-			// Without background compiles, a program of the scene's objects waits in the queue, as
-			// on a first visit: here its compile would hold the first frame.
-			if (!this.queue.background && glsl.objects === true) return null;
-			this.compileEarly(template, permutation, 'listed', role);
-			return null;
-		});
+		this.early = undefined;
+		if (this.stalled()) return;
+		this.early = new EarlyBuilds<never>(
+			list,
+			(op, operands) => {
+				if (this.stalled()) return null;
+				const template = operands[1] as number;
+				const permutation = operands[2] as number;
+				if (op !== G.OP_CREATE_RENDER_PIPELINE || this.joins.joined(template)) return null;
+				const role = programRole(operands, 0);
+				if (!this.templateReady(template, permutation, role)) return undefined;
+				const glsl = this.need(this.templates, template, 'render pipeline template');
+				// Without background compiles, a program of the scene's objects waits in the queue, as
+				// on a first visit: here its compile would hold the first frame.
+				if (!this.queue.background && glsl.objects === true) return null;
+				this.compileEarly(template, permutation, 'listed', role);
+				this.noteWarm('listed', operands);
+				return null;
+			},
+			(name) => this.images.templateOfKey(name.key, name.place),
+		);
 	}
 
 	/**
@@ -1730,7 +1940,7 @@ export class WebGL2Backend implements ViewHolder {
 		const waits = this.queue.background;
 		const program = createProgram(this.gl, glsl, permutation, role, waits, this.late);
 		program.early = early;
-		if (glsl.meshPrepass) program.objects = { template, permutation, refused: false };
+		if (glsl.skipsRefused) program.objects = { template, permutation, refused: false };
 		if (waits) this.queue.add(program);
 		this.programs.set(key, program);
 	}
@@ -1741,12 +1951,13 @@ export class WebGL2Backend implements ViewHolder {
 	 * stop.
 	 */
 	takeListing(): ListedPipelines | undefined {
+		this.stopWarm();
 		this.early?.stop();
 		this.early = undefined;
 		this.firstDrawn = true;
 		for (const program of this.programs.values())
 			if (program.early === 'listed' && program.waiting) this.deleteProgram(program);
-		return this.listing.take(this.late.asked);
+		return this.listing.take(this.late.asked, (template) => this.listedTemplateOf(template));
 	}
 
 	/**
@@ -1867,16 +2078,18 @@ export class WebGL2Backend implements ViewHolder {
 			depth,
 			depthWrite: depth && (flags & (G.STATE_NO_DEPTH_WRITE | G.STATE_NO_DEPTH_TEST)) === 0,
 			depthFunc: this.depthFuncOf(flags),
-			colorWrite: (flags & G.STATE_NO_COLOR_WRITE) === 0,
-			blend: flags & G.STATE_BLEND,
+			colorWrite: flags & G.STATE_NO_COLOR_WRITE ? 0 : flags & G.STATE_COLOR_RED_ONLY ? 1 : 0xf,
+			blend: flags & G.STATE_BLEND_MIN ? G.STATE_BLEND_MIN : flags & G.STATE_BLEND,
 			alphaToCoverage: (flags & G.STATE_ALPHA_TO_COVERAGE) !== 0,
 			offsetUnits: sign * ((words[a + 8] as number) | 0),
 			offsetFactor: sign * floatOfBits(words[a + 9] as number),
 			vertexFormat: words[a + 7] as number,
 			mode: flags & G.STATE_LINE_LIST ? this.gl.LINES : this.gl.TRIANGLES,
 			vertices: this.templates[template]?.vertices,
+			...(this.firstDrawn ? {} : { warmKey: warmKeyOf(words, a) }),
 		};
 		this.counts.pipelines++;
+		if (!this.firstDrawn) this.noteWarm('created', words.slice(a, a + 10));
 		if (program.objects?.refused && !this.joins.joined(template))
 			this.lostBuilds.push(words[a] as number);
 	}
@@ -2157,7 +2370,7 @@ export class WebGL2Backend implements ViewHolder {
 					const id = words[a] as number;
 					// A pipeline that waits for its custom material's shader draws nothing.
 					if (this.parked.has(id)) this.skipDraws = true;
-					else this.setPipeline(this.need(this.pipelines, id, 'render pipeline'));
+					else this.setPipeline(this.need(this.pipelines, id, 'render pipeline'), draws);
 					break;
 				}
 				case G.OP_SET_BIND_GROUP:
@@ -2424,7 +2637,7 @@ export class WebGL2Backend implements ViewHolder {
 				? { template, start: performance.now(), failed: false }
 				: undefined;
 			if (joined) program.joined = joined;
-			if (glsl.meshPrepass) program.objects = { template, permutation, refused: false };
+			if (glsl.skipsRefused) program.objects = { template, permutation, refused: false };
 			if (waits) {
 				// In steps, no frame waits for the program until a prepared frame draws with it.
 				program.background = true;
@@ -2744,7 +2957,7 @@ export class WebGL2Backend implements ViewHolder {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.clearFramebuffer);
 		const scissor = gl.isEnabled(gl.SCISSOR_TEST);
 		gl.disable(gl.SCISSOR_TEST);
-		gl.colorMask(true, true, true, true);
+		this.setColorMask(0xf);
 		for (let layer = 0; layer < count; layer++) {
 			gl.framebufferTextureLayer(
 				gl.FRAMEBUFFER,
@@ -3151,7 +3364,7 @@ export class WebGL2Backend implements ViewHolder {
 		this.setScissorTest(false);
 		this.setDepthTest(false);
 		this.setCullFace(0);
-		this.setColorMask(true);
+		this.setColorMask(0xf);
 		if (this.blend) this.setBlend(0);
 		this.setAlphaToCoverage(false);
 		this.useVertexArray(null);
@@ -3203,7 +3416,7 @@ export class WebGL2Backend implements ViewHolder {
 		this.setScissorTest(false);
 		this.setDepthTest(false);
 		this.setCullFace(0);
-		this.setColorMask(true);
+		this.setColorMask(0xf);
 		if (this.blend) this.setBlend(0);
 		this.setAlphaToCoverage(false);
 		this.editTexture(MIP_UNIT, gl.TEXTURE_2D_ARRAY, source.texture);
@@ -3707,7 +3920,7 @@ export class WebGL2Backend implements ViewHolder {
 		this.indexBuffer = 0;
 		let clear = 0;
 		if (flags & G.PASS_CLEAR_COLOR && color !== G.NO_TARGET) {
-			this.setColorMask(true);
+			this.setColorMask(0xf);
 			const clearColor = this.clearColor;
 			if (
 				clearColor[0] !== floats[a + 3] ||
@@ -3769,7 +3982,7 @@ export class WebGL2Backend implements ViewHolder {
 					: this.soloFramebuffer(this.need(this.textures, this.passResolve, 'texture'));
 			gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
 			gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, into);
-			this.setColorMask(true);
+			this.setColorMask(0xf);
 			const width = this.passWidth;
 			const height = this.passHeight;
 			gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
@@ -3838,7 +4051,9 @@ export class WebGL2Backend implements ViewHolder {
 	/** The faces that a pipeline's state flags cull: GL's `BACK` or `FRONT`, or 0 for none. */
 	private cullOf(flags: number): number {
 		if (flags & G.STATE_CULL_NONE) return 0;
-		return flags & G.STATE_CULL_FRONT ? this.gl.FRONT : this.gl.BACK;
+		const cullFront = (flags & G.STATE_CULL_FRONT) !== 0;
+		const mirrored = (flags & G.STATE_MIRRORED) !== 0;
+		return cullFront !== mirrored ? this.gl.FRONT : this.gl.BACK;
 	}
 
 	/** Culls `face`, GL's `BACK` or `FRONT`, or nothing for 0. */
@@ -3885,7 +4100,11 @@ export class WebGL2Backend implements ViewHolder {
 		scissor[3] = height;
 	}
 
-	private setPipeline(p: Pipeline): void {
+	/**
+	 * Puts a pipeline in use. `draws` is false in a frame that only uploads, which leaves the
+	 * pipeline's hidden draw to come.
+	 */
+	private setPipeline(p: Pipeline, draws: boolean): void {
 		const program = p.program;
 		program.setIn = this.replays;
 		if (program.waiting && this.waitForPrograms) this.compileNow(program);
@@ -3908,9 +4127,15 @@ export class WebGL2Backend implements ViewHolder {
 				return;
 			}
 		} else this.useProgram(program);
+		if (draws) this.warm?.used(p.warmKey);
 		if (this.current?.program !== program && program.textureUnits.length > 0)
 			this.unitsChanged = true;
 		this.current = p;
+		this.applyPipeline(p);
+	}
+
+	/** Sets the GL state that a pipeline's draws use, updating the state cache with each call. */
+	private applyPipeline(p: Pipeline): void {
 		this.setCullFace(p.cull);
 		this.setDepthTest(p.depth);
 		if (p.depthWrite !== this.depthMask) {
@@ -3946,11 +4171,11 @@ export class WebGL2Backend implements ViewHolder {
 		return flags & G.STATE_DEPTH_EQUAL ? gl.EQUAL : this.nearerPasses();
 	}
 
-	/** Lets draws write color, or keeps the color targets as they are. */
-	private setColorMask(on: boolean): void {
-		if (on === this.colorMask) return;
-		this.gl.colorMask(on, on, on, on);
-		this.colorMask = on;
+	/** Lets draws write the color channels of `mask`, from red's bit up. */
+	private setColorMask(mask: number): void {
+		if (mask === this.colorMask) return;
+		this.gl.colorMask((mask & 1) !== 0, (mask & 2) !== 0, (mask & 4) !== 0, (mask & 8) !== 0);
+		this.colorMask = mask;
 	}
 
 	/**
@@ -3959,13 +4184,22 @@ export class WebGL2Backend implements ViewHolder {
 	 */
 	private setBlend(mode: number): void {
 		const gl = this.gl;
+		// The smallest mode sets GL's equation, which every later blend would keep: restore it
+		// when leaving that mode, including for a pipeline that turns blending off.
+		if (this.blend === G.STATE_BLEND_MIN && mode !== G.STATE_BLEND_MIN)
+			gl.blendEquationSeparate(gl.FUNC_ADD, gl.FUNC_ADD);
 		if (!mode) gl.disable(gl.BLEND);
 		else {
 			if (!this.blend) gl.enable(gl.BLEND);
-			if (mode === G.STATE_BLEND_ADDITIVE) gl.blendFunc(gl.ONE, gl.ONE);
-			else if (mode === G.STATE_BLEND_MULTIPLY)
-				gl.blendFuncSeparate(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
-			else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+			if (mode === G.STATE_BLEND_MIN) {
+				gl.blendEquationSeparate(gl.MIN, gl.FUNC_ADD);
+				gl.blendFunc(gl.ONE, gl.ONE);
+			} else {
+				if (mode === G.STATE_BLEND_ADDITIVE) gl.blendFunc(gl.ONE, gl.ONE);
+				else if (mode === G.STATE_BLEND_MULTIPLY)
+					gl.blendFuncSeparate(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+				else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+			}
 		}
 		this.blend = mode;
 	}
@@ -4292,6 +4526,7 @@ export class WebGL2Backend implements ViewHolder {
 
 	/** Stops the builds that wait or run in the background. */
 	private stopBuilds(): void {
+		this.stopWarm();
 		this.early?.stop();
 		this.early = undefined;
 		this.queue.clear();

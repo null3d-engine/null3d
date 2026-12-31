@@ -645,6 +645,11 @@ export class Presenter {
 		this.probe.beginWork();
 	}
 
+	/** Lets the hidden draws take one step in this frame callback, with its timestamp. */
+	stepWarm(timestamp: number): void {
+		this.renderer.stepWarm?.(timestamp);
+	}
+
 	/** Counts the frame callback since its start as the thread's own work for the stall probe. */
 	worked(): void {
 		this.probe.endWork();
@@ -837,6 +842,7 @@ export class HoldLoop implements RenderLoop {
 			const attempt = (timestamp: number) => {
 				called = true;
 				this.presenter.beginWork();
+				this.presenter.stepWarm(timestamp);
 				const published = Atomics.load(this.slots, Slot.FramesPublished);
 				const from = Atomics.load(this.slots, Slot.HeldFrom);
 				const frame = drawn > 0 ? drawn + 1 : from > 0 && from <= published ? from : published;
@@ -919,6 +925,7 @@ export function runRenderLoop(
 			if (stopped || Atomics.load(slots, Slot.Running) === 0) return;
 			presenter.beginWork();
 			presenter.tick(timestamp);
+			presenter.stepWarm(timestamp);
 			presenter.wakeBeforeNextFrame();
 			presenter.applyResize();
 			const published = Atomics.load(slots, Slot.FramesPublished);

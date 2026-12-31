@@ -58,6 +58,7 @@ impl FeatureRows {
     /// Records the conversion's pipeline when the frame first holds a feature-instance draw. It is
     /// one of the frame's first commands, so the thread that draws builds it before it replays the
     /// rest. Returns true when the frame created it.
+    #[optimize(size)]
     pub(super) fn request_pipeline(
         &mut self,
         list: &mut DrawList,

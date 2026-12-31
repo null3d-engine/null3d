@@ -275,7 +275,7 @@ An `AbortSignal` in `signal` cancels a start in progress. Then `createEngine` st
 | [E1407](../errors/E1407.md) | The `hold` option or the `?hold=` switch gives a time that is not a number of seconds from 0 to 600. |
 | [E1415](../errors/E1415.md) | The sketch would run on the page's main thread, where another engine still runs its sketch. |
 | [E1419](../errors/E1419.md) | The canvas belongs to another engine that has not stopped, or its worker drew for an engine with other thread options. |
-| [E1213](../errors/E1213.md) | An option is out of its range: `preset`, `targetFps`, `maxPixelRatio`, `minPixelRatio`, `antialias` or a shadow option. It can also be `depthPrepass`, `momentTransparency`, `gpuOcclusion`, `softwareOcclusion`, `morphTargets`, `cloudSteps` or `textureMemoryMiB`. It can also be `expectedObjects`, `maxLabels` or `maxLabels3d`. The options table gives each range. `sketchData` that is not plain JSON data, or that takes more than 64 KiB as JSON, also fails with it, and so does a `debug` field of the wrong kind. |
+| [E1213](../errors/E1213.md) | An option is out of its range: `preset`, `targetFps`, `maxPixelRatio`, `minPixelRatio`, `antialias` or a shadow option. It can also be `depthPrepass`, `momentTransparency`, `gpuOcclusion`, `softwareOcclusion`, `morphTargets`, `cloudSteps`, `textureMemoryMiB`, `geometryMemoryMiB`, `shadowMemoryMiB` or `maxPixels`. It can also be `expectedObjects`, `maxLabels` or `maxLabels3d`. The options table gives each range. `sketchData` that is not plain JSON data, or that takes more than 64 KiB as JSON, also fails with it, and so does a `debug` field of the wrong kind. |
 | [E1409](../errors/E1409.md) | The `memory` option asks for a maximum that is not a whole number of MiB from 256 to 4096. |
 | [E1303](../errors/E1303.md) | The browser runs WebAssembly without SIMD. |
 | [E1306](../errors/E1306.md) | The browser runs the WebKit engine of a Safari before 18: Safari 17 or older, or any browser on iOS or iPadOS 17 or older. |
@@ -310,21 +310,23 @@ The engine reads these switches only in development builds; [Switches for tests]
 The canvas takes its size from CSS. The engine sizes the canvas's drawing buffer to that size times the screen's pixel ratio, up to the cap that `maxPixelRatio` or the preset sets.
 
 - A canvas that no CSS sizes shows its drawing buffer at one CSS pixel per buffer pixel, so each new buffer would make it larger. The engine sets the CSS width and height that the canvas shows when the engine starts.
-- The drawing buffer is never wider or taller than `engine.capabilities.maxCanvasSize`. That is 8,192 pixels on WebGPU and 4,096 in its compatibility mode. On WebGL2 it is the smallest of the device's texture, renderbuffer and viewport limits. A larger canvas draws at a lower pixel ratio, which `engine.viewport.pixelRatio` in the sketch reports.
+- The drawing buffer is never wider or taller than `engine.capabilities.maxCanvasSize`. That is 8,192 pixels on WebGPU and 4,096 in its compatibility mode. On WebGL2 it is the smallest of the device's texture, renderbuffer and viewport limits. A larger canvas draws at a lower pixel ratio, which `engine.viewport.pixelRatio` in the sketch reports. So does a canvas with more pixels than the preset's [`maxPixels`](../concepts/quality-presets.md#fixed-limits).
 
 | Option | Default | What it does |
 | --- | --- | --- |
 | `preset` | `'auto'` | The quality preset, which the engine chooses for the device unless the page names one: [Quality presets](../concepts/quality-presets.md). The `?preset=` switch wins over it. |
 | `calibrationScreen` | `true` | `false` turns off the engine's own card during the calibration of a first run, for a game that shows its own screen, or for a page's background scene behind a still picture: [The calibration screen](../concepts/quality-presets.md#the-calibration-screen) |
 | `storageKey` | The page's address without its query and fragment | The name under which the browser keeps the player's preset and the result of the first run's calibration. A new build can change the sketch's address, and a page that picks its game from its query shares one address. Give a fixed name, such as `'my-game'`, to keep both at every address, and one name for each game of a gallery |
-| `targetFps` | The display's rate, at most 60 | The frame rate that the engine defends. `'display'` defends the display's full rate, such as 120 or 144 for a game. A whole number caps the target at that rate: [Quality presets](../concepts/quality-presets.md#the-target-frame-rate). The `?target-fps=` switch wins over it. |
+| `targetFps` | 60, or the display's rate where that is lower | The minimum frame rate that the engine defends, which never limits the frame rate. `'display'` defends the display's full rate, such as 120 or 144 for a game. A whole number sets the minimum to that rate: [Quality presets](../concepts/quality-presets.md#the-target-frame-rate). The `?target-fps=` switch wins over it. |
 | `maxPixelRatio` | The preset's cap | Caps the screen's pixel ratio that the engine draws at, in place of the preset's cap |
 | `minPixelRatio` | 1 where `maxPixelRatio` is below the preset's cap, and no floor otherwise | The fewest device pixels per CSS pixel that the scene draws at, from 0 up. The render scale stops there: [A floor in CSS pixels](../concepts/quality-presets.md#a-floor-in-css-pixels). The `?min-ratio=` switch wins over it. |
-| `antialias` | The preset's mode | `'msaa'`, `'fxaa'` or `'none'`, in place of the preset's anti-aliasing mode: [GPU tiers and backends](../concepts/backends.md#color-and-anti-aliasing-on-each-tier). The `?aa=` switch wins over it. |
+| `antialias` | The preset's mode | `'msaa'`, `'fxaa'` or `'none'`, in place of the preset's anti-aliasing mode, which is MSAA on Ultra and FXAA below it. Ask for `'msaa'` where thin lines carry the picture, such as wires, fences or text: [GPU tiers and backends](../concepts/backends.md#color-and-anti-aliasing-on-each-tier). The `?aa=` switch wins over it. |
 | `hdr` | The device's path | `false` draws the scene into 8-bit color, where each material's shader applies the output transform, instead of HDR color, which the final pass tone maps. Both paths honor a material's `toneMapped: false`, and the 8-bit path also honors it on a blended surface: [Materials that keep their display color](../concepts/color-management.md#materials-that-keep-their-display-color). The `?hdr=off` switch takes that path too. |
 | `shadowTiles`, `shadowTileSize`, `pointLightShadows` | The preset's values | The shadows of spot and point lights, in place of the preset's settings: [Shadows](../concepts/shadows.md#settings). Each is fixed while the engine runs. |
 | `cloudSteps` | The preset's value | The steps of each ray of the sky's volumetric cloud tier, in place of the preset's value: 0 draws the flat layer, and a number above 0 the volumetric clouds, at that many steps. A page on Low or Medium, or in compatibility mode, which stops at Medium, reaches the tier with this option or with `quality.set`. The tier's noise and shaders load at its first use: [Quality API](quality.md#settings). |
-| `shadowCascades`, `shadowMapSize`, `heroTileSize`, `gpuOcclusion`, `morphTargets`, `softwareOcclusion`, `textureMemoryMiB` | The preset's values | These settings, in place of the preset's values: [Quality API](quality.md#settings). |
+| `shadowCascades`, `shadowMapSize`, `heroTileSize`, `gpuOcclusion`, `morphTargets`, `softwareOcclusion` | The preset's values | These settings, in place of the preset's values: [Quality API](quality.md#settings). |
+| `textureMemoryMiB`, `geometryMemoryMiB`, `shadowMemoryMiB`, `maxPixels` | The preset's limits | Lower limits on the memory of textures, meshes and shadow maps, and on the canvas's pixels. A value above the preset's own counts as the preset's own: [Fixed limits](../concepts/quality-presets.md#fixed-limits). |
+| `raiseLimits` | None | Raises the fixed limits that it names, such as `{ textureMemoryMiB: 1536 }`, on every preset whose own limit is lower. The preset then no longer promises its speed, so measure first: [Raising a fixed limit](../concepts/quality-presets.md#raising-a-fixed-limit). |
 | `depthPrepass` | `true` on WebGL2 and `false` on WebGPU, on every preset | `true` draws the depth of the opaque objects before they are shaded: [The depth prepass](../concepts/quality-presets.md#the-depth-prepass). The `?prepass=` switch wins over it. |
 | `momentTransparency` | `false` on every preset | `true` blends the camera's blended surfaces in a layer that needs no sort, and draws those surfaces twice: [Moment transparency](materials.md#moment-transparency). It stays fixed while the engine runs. The `?moments=` switch wins over it. |
 | `keepTextureCopies` | `true` on phones and tablets, `false` on desktops | `true` keeps the engine's copy of each texture's texels after their upload, so a texture draws with its map again after the browser takes the GPU away. It costs about one more copy of each image in memory: [When the GPU goes away](../concepts/backends.md#when-the-gpu-goes-away). With it, the engine also gives its GPU back while the page sits in the browser's back-forward cache. |
@@ -422,7 +424,7 @@ const scenePixelRatio = pixelRatio * renderScale;
 console.log(preset, antialias, scenePixelRatio, lowestTier); // 'low', 'fxaa', 0.75, false
 ```
 
-The mode in `antialias` is the one that draws. It can differ from the option, as on a phone that [would keep MSAA's targets in memory](../concepts/backends.md#color-and-anti-aliasing-on-each-tier).
+The mode in `antialias` is the one that draws. It can differ from the option, as on a phone that is asked for MSAA and [would keep its targets in memory](../concepts/backends.md#color-and-anti-aliasing-on-each-tier).
 
 In compatibility mode, the mode can also change during play. The engine measures whether the screen-space bounce light shows before it trades FXAA for MSAA, and it measures again after the lighting, the scene or the view changes as a whole. `antialiasSettled` is false until that measure answers for the scene as it stands. A test that compares frames across a change of lighting waits for it, because edges look different under each mode.
 
@@ -436,6 +438,10 @@ These calls are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main
 
 - `setPaused(true)` stops the sketch's frames, and `setPaused(false)` resumes them. The first step after a pause is 0 seconds.
 - `detach()` takes the canvas off the page and pauses the engine, and `attach(container)` puts it back. Use them when a single-page app leaves the view with the canvas and comes back. The engine keeps its threads, its GPU resources and the scene.
+
+### Raise the preset's limits
+
+`raiseLimits(limits)` raises the fixed limits of the quality presets from the next frame on, as the option of the same name does at the start. It replaces all the limits that the page raised before, and `raiseLimits()` takes every raise back. It throws [E1213](../errors/E1213.md) for a name that is no limit, or a value that the limit does not take. A sketch has no such call: [Raising a fixed limit](../concepts/quality-presets.md#raising-a-fixed-limit).
 
 ### Failures and sketch errors
 
@@ -459,7 +465,7 @@ These calls are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main
 | [E1405](../errors/E1405.md) | A job worker did not start. The engine draws on without that worker's share of the work. |
 | [E1304](../errors/E1304.md) | The GPU ran out of memory. The engine draws on without the objects that failed. |
 | [E1305](../errors/E1305.md) | The GPU rejected the engine's work. The engine draws on without the objects that failed. |
-| [E1307](../errors/E1307.md) | The GPU's driver refused a pipeline of the scene's objects twice. The engine draws on without the objects that failed. |
+| [E1307](../errors/E1307.md) | The GPU's driver refused a pipeline of the scene's objects or particles twice. The engine draws on without those that failed. |
 
 ### Measure and capture
 

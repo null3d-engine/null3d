@@ -2,7 +2,7 @@
 //! between the bend and itself.
 
 use crate::layout::*;
-use crate::{cloth_block, cloth_run};
+use crate::{RATE, cloth_block, cloth_run};
 
 /// How a test's piece of cloth is made and where it hangs.
 struct Case {
@@ -254,6 +254,25 @@ fn a_stronger_wind_lifts_the_cloth_higher() {
         "{still:?} {light:?} {strong:?}"
     );
     assert!(strong[1] > light[1]);
+}
+
+#[test]
+fn a_gust_that_the_page_sent_moves_the_cloth_and_wanes_away() {
+    // A gust with no speed of its own stays where the page sent it, so its age alone ends it.
+    let gust = H_AIR + 17 + 12;
+    let hung = |strength: f32, step: usize| {
+        let mut b = block(&Case::default());
+        b[gust..gust + 4].copy_from_slice(&[3.0, 0.0, strength, 0.0]);
+        run(&mut b, step, 60);
+        drawn(&b, HEM).map(f32::to_bits)
+    };
+    assert_ne!(hung(9.0, 0), hung(0.0, 0), "the gust blows as it is sent");
+    let late = 8 * RATE as usize;
+    assert_eq!(
+        hung(9.0, late),
+        hung(0.0, late),
+        "8 seconds later it is gone"
+    );
 }
 
 #[test]

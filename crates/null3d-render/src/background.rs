@@ -57,7 +57,7 @@ use null3d_gpu::drawlist::{
 };
 
 use crate::bloom::bytes_of;
-use crate::cloud_history::{CloudHistory, CloudHistoryIds, CloudSteps};
+use crate::cloud_history::{CloudHistory, CloudHistoryIds, CloudSteps, HISTORIES};
 use crate::environment::inverse_rotation;
 use crate::frame::{RecordError, SceneSettings, UploadArena, bind_frame_group};
 use crate::physical_sky::Atmosphere;
@@ -401,8 +401,8 @@ pub(crate) struct BackgroundIds {
     pub noise: u32,
     pub noise_sampler: u32,
     pub cloud_group: u32,
-    /// The objects of the camera's cloud step.
-    pub(crate) cloud_history: CloudHistoryIds,
+    /// The objects of each view's cloud step: the camera's, then the mirrors'.
+    pub(crate) cloud_history: [CloudHistoryIds; HISTORIES],
 }
 
 /// The index at which the texture background binds the background's own values, after the frame's
@@ -509,10 +509,10 @@ pub(crate) struct BackgroundPass {
     cloud_pipeline: u32,
     /// The pipeline of the physical sky with a star map, 0 without a map.
     star_pipeline: u32,
-    /// The camera's draw of the clouds from the cloud step's history, 0 without one.
+    /// The draw of a view's clouds from its cloud step's history, 0 without one.
     composite_pipeline: u32,
-    /// The camera's cloud step.
-    history: CloudHistory,
+    /// Each view's cloud step: the camera's, then the mirrors'.
+    histories: [CloudHistory; HISTORIES],
     /// Where the cloud tier's draw goes, as the background's place.
     cloud_place: Place,
     /// The frame's cloud draw: its bind group, which the analytic sky's background makes or the
@@ -531,10 +531,10 @@ struct CloudDraw {
 }
 
 impl BackgroundPass {
-    /// Bytes a frame may copy into its arena: both uniform blocks, and the cloud step's.
+    /// Bytes a frame may copy into its arena: both uniform blocks, and the cloud steps'.
     pub(crate) const UPLOAD_BYTES: usize = sizes::BACKGROUND_UNIFORM_BYTES as usize
         + sizes::BACKGROUND_LAYER_UNIFORM_BYTES as usize
-        + CloudHistory::UPLOAD_BYTES;
+        + HISTORIES * CloudHistory::UPLOAD_BYTES;
 
     pub(crate) fn new(ids: BackgroundIds) -> Self {
         Self {
@@ -553,7 +553,7 @@ impl BackgroundPass {
             cloud_pipeline: 0,
             star_pipeline: 0,
             composite_pipeline: 0,
-            history: CloudHistory::new(ids.cloud_history),
+            histories: ids.cloud_history.map(CloudHistory::new),
             cloud_place: Place::Last,
             cloud: None,
             cloud_group_made: false,
@@ -563,8 +563,8 @@ impl BackgroundPass {
     /// Asks `pipelines` for the pipeline of the scene's background, which draws into the scene's
     /// `targets` in `place`, while its texture lives or it reads none. A builder asks before it
     /// records the pipelines that its frame creates, so the list creates this one with the others,
-    /// at its start. While the frame graph keeps the camera's cloud histories, `history`, it also
-    /// asks for the cloud step's pipeline and the camera's draw of its history.
+    /// at its start. While the frame graph keeps cloud histories, `history`, it also asks for the
+    /// cloud steps' pipeline and the draw of a history.
     pub(crate) fn request_pipeline(
         &mut self,
         settings: &SceneSettings,
@@ -661,9 +661,11 @@ impl BackgroundPass {
         };
         if history && composite != 0 {
             self.composite_pipeline = draw(composite, pipelines);
-            self.history.request_pipeline(pipelines, cloud);
-        } else {
-            self.history.request_pipeline(pipelines, 0);
+        }
+        // Every view's step draws with one pipeline.
+        let stepped = if history && composite != 0 { cloud } else { 0 };
+        for history in &mut self.histories {
+            history.request_pipeline(pipelines, stepped);
         }
     }
 
@@ -672,8 +674,8 @@ impl BackgroundPass {
     /// the cube texture it binds changed. A texture or cube map draws once its texels are on the
     /// GPU, and the physical sky once its pass gives the bind group of its tables, the first of
     /// `sky_groups`. The next two are its clouds' group and the group of its star map.
-    /// The camera draws its clouds from the cloud step's history, the `clouds` of the frame graph's
-    /// `histories`, once the step and the camera's draw can draw.
+    /// The camera and the mirrors draw their clouds from the histories of their steps, `clouds`, once
+    /// the step and the draw of a history can draw.
     pub(crate) fn prepare(
         &mut self,
         list: &mut DrawList,
@@ -681,17 +683,20 @@ impl BackgroundPass {
         settings: &SceneSettings,
         sky_groups: [Option<u32>; 3],
         pipelines: (&PipelineCache, u32),
-        clouds: CloudSteps,
+        clouds: [CloudSteps; HISTORIES],
     ) -> Result<(), RecordError> {
         self.prepare_draws(list, arena, settings, sky_groups, pipelines)?;
         let drawn = self.cloud.is_some()
             && self.composite_pipeline != 0
             && pipelines.0.built(self.composite_pipeline, pipelines.1);
-        let clouds = CloudSteps {
-            frame: clouds.frame.filter(|_| drawn),
-            ..clouds
-        };
-        self.history.prepare(list, arena, clouds, pipelines)
+        for (history, clouds) in self.histories.iter_mut().zip(clouds) {
+            let clouds = CloudSteps {
+                frame: clouds.frame.filter(|_| drawn),
+                ..clouds
+            };
+            history.prepare(list, arena, clouds, pipelines)?;
+        }
+        Ok(())
     }
 
     /// True when the thread that draws built the pipeline of the sky with a star map by the frame
@@ -700,26 +705,27 @@ impl BackgroundPass {
         self.star_pipeline != 0 && pipelines.built(self.star_pipeline, pipelines_built)
     }
 
-    /// True when the camera draws its clouds from the cloud step's history in this frame.
-    pub(crate) fn clouds_from_history(&self) -> bool {
-        self.history.ready()
+    /// True when the view of history `place` draws its clouds from it in this frame.
+    pub(crate) fn clouds_from_history(&self, place: usize) -> bool {
+        self.histories[place].ready()
     }
 
-    /// True when the frame records the camera's cloud step.
-    pub(crate) fn clouds_march(&self) -> bool {
-        self.history.marches()
+    /// True when the frame records the cloud step into history `place`.
+    pub(crate) fn clouds_march(&self, place: usize) -> bool {
+        self.histories[place].marches()
     }
 
-    /// Records the camera's cloud step into its history, inside the step's render pass, with the
-    /// camera's frame group `frame_group` bound at the dynamic offsets `offsets`.
+    /// Records the cloud step into history `place`, inside the step's render pass, with the frame
+    /// group `frame_group` of the history's view bound at the dynamic offsets `offsets`.
     pub(crate) fn record_cloud_step(
         &self,
         list: &mut DrawList,
+        place: usize,
         frame_group: u32,
         offsets: &[u32],
     ) -> Result<(), RecordError> {
         match self.cloud {
-            Some(cloud) => self.history.record(list, frame_group, offsets, cloud.group),
+            Some(cloud) => self.histories[place].record(list, frame_group, offsets, cloud.group),
             None => Ok(()),
         }
     }
@@ -953,15 +959,15 @@ impl BackgroundPass {
     /// `offsets` as the opaque pass binds it. It records nothing without a background whose texels
     /// are on the GPU, or when the background draws in the other place. It sets every binding it
     /// reads, so it can follow a render bundle, which clears them. A sky layer draws right after
-    /// the background that it lies over. The `camera` view draws its clouds from the cloud step's
-    /// history while the frame keeps one; every other view marches them in its draw.
+    /// the background that it lies over. A view with a `history`, by its place, draws its clouds
+    /// from it while the frame steps it; every other view marches them in its draw.
     pub(crate) fn record(
         &self,
         list: &mut DrawList,
         frame_group: u32,
         offsets: &[u32],
         place: Place,
-        camera: bool,
+        history: Option<usize>,
     ) -> Result<(), RecordError> {
         let Some(draw) = self.draw.filter(|draw| draw.place == place) else {
             return Ok(());
@@ -986,7 +992,7 @@ impl BackgroundPass {
         // The volumetric clouds blend over the sky in the same place and depth state, before an
         // add-on's sky layer draws over them.
         if let Some(cloud) = self.cloud.filter(|cloud| cloud.place == place) {
-            let history = self.history.drawn_group().filter(|_| camera);
+            let history = history.and_then(|place| self.histories[place].drawn_group());
             let pipeline = match history {
                 Some(_) => self.composite_pipeline,
                 None => self.cloud_pipeline,
@@ -1024,7 +1030,9 @@ impl BackgroundPass {
         self.layer_ready = false;
         self.cloud = None;
         self.cloud_group_made = false;
-        self.history.reset_gpu();
+        for history in &mut self.histories {
+            history.reset_gpu();
+        }
     }
 }
 

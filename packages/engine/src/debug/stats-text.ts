@@ -64,6 +64,22 @@ export interface StatsMemory {
 }
 
 /**
+ * One cost of the scene beside the limit that the quality preset sets, in `StatsFigures.limits`.
+ *
+ * @category api/stats
+ */
+export interface StatsLimit {
+	/** The cost's name, such as `textures`. */
+	readonly name: string;
+	/** What the scene takes now: bytes, or pixels where `unit` says so. */
+	readonly used: number;
+	/** The most that it may take, or `Infinity` for no limit. */
+	readonly limit: number;
+	/** What the two figures count. */
+	readonly unit: 'bytes' | 'pixels';
+}
+
+/**
  * One area of the memory register, in `StatsFigures.memoryAreas`.
  *
  * @category api/stats
@@ -137,6 +153,11 @@ export interface StatsFigures {
 	 * and has used at most. A page that shows no development figures leaves it out.
 	 */
 	readonly memoryAreas?: readonly StatsMemoryArea[];
+	/**
+	 * The costs that the quality preset limits, each beside its limit. A page that knows none leaves
+	 * it out.
+	 */
+	readonly limits?: readonly StatsLimit[];
 	/** The page's own thread, or null where the browser does not report long tasks. */
 	readonly mainThread: StatsMainThread | null;
 	/**
@@ -164,6 +185,13 @@ export function count(value: number | null): string {
 	if (value < 10_000) return `${Math.round(value)}`;
 	if (value < 1_000_000) return `${(value / 1000).toFixed(1)} k`;
 	return `${(value / 1_000_000).toFixed(2)} M`;
+}
+
+/** A limited cost beside its limit, such as `812.4 of 1024.0 MiB`, or the cost alone without one. */
+export function limitText({ used, limit, unit }: StatsLimit): string {
+	const words = unit === 'bytes' ? mib : count;
+	if (limit === Number.POSITIVE_INFINITY) return `${words(used)}, no limit`;
+	return `${unit === 'bytes' ? (used / MIB).toFixed(1) : count(used)} of ${words(limit)}`;
 }
 
 /** The page memory line: the measured figure, with the browser's own where the two differ. */
@@ -230,6 +258,7 @@ export function statsText(figures: StatsFigures): string {
 	}
 	lines.push(
 		`gpu memory  textures ${mib(memory.gpuTextureBytes)}  buffers ${mib(memory.gpuBufferBytes)}`,
+		...(figures.limits ?? []).map((each) => `limit  ${each.name} ${limitText(each)}`),
 		pageLine(memory.page),
 		mainThreadLine(mainThread),
 	);

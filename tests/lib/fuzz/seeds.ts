@@ -237,6 +237,19 @@ f 1/1/1 2/2/1 3/3/1
 f 1/1/1 3/3/1 4/4/1
 `;
 
+/** A photometric file of a lamp with `around` as its horizontal angles, after its `tilt` lines. */
+const lamp = (tilt: string, around: readonly number[]): string =>
+	[
+		'IESNA:LM-63-2002',
+		'[MANUFAC] none',
+		tilt,
+		`1 -1 1 4 ${around.length} 1 2 0 0 0`,
+		'1 1 20',
+		'0 30 60 90',
+		around.join(' '),
+		...around.map((h) => `100 ${80 + h / 10} 40 0`),
+	].join('\n');
+
 /** A `.cube` table of 2 texels a side, with a title and a domain. */
 const CUBE = `TITLE "seed"
 LUT_3D_SIZE 2
@@ -650,6 +663,10 @@ export async function writeSeeds(): Promise<string[]> {
 		'image-headers/header.jpg': jpegHeader(320, 200),
 		'image-headers/header.webp': webpHeader(128, 64),
 		'image-headers/header.avif': avifHeader(256, 128),
+		'lamp/round.ies': lamp('TILT=NONE', [0]),
+		'lamp/street.ies': lamp('TILT=INCLUDE\n1\n3\n0 45 90\n1 0.9 0.8', [0, 90, 180, 270]),
+		// One line for each word: a reader that reads the rest of the file again for each hangs.
+		'lamp/refused-tilts.ies': 'TILT=\n'.repeat(60_000),
 		'lut/table.cube': CUBE,
 		'lut/table.3dl': THREE_DL,
 		'cache-entries/entry.bin': cacheEntry(),

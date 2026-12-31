@@ -5,6 +5,7 @@ import type { DebugStartOptions } from '../debug/debug';
 import type { StatsRequest } from '../debug/stats-options';
 import type { ErrorCode } from '../errors/fixes';
 import { messageOf } from '../errors/message';
+import type { PipelineList } from '../gpu/early-builds';
 import { receiveMissingVariants } from '../gpu/variants';
 import type { PowerPreference } from '../page/capabilities';
 import type { EngineCapabilities } from '../page/engine';
@@ -84,7 +85,7 @@ export interface RendererSetup extends FramePacing {
 	/** How ?gl-timing asks the WebGL2 path to time each WebGL call for a benchmark page. */
 	glTiming?: GlTimingMode;
 	/** `every` for ?gpu-samples, which times every drawn frame rather than one in eleven. */
-	gpuSamples?: 'every';
+	gpuSamples?: 'every' | 'turns';
 	/** True when the ?digest= test switch asks for the digests of the drawn lists. */
 	digests?: boolean;
 	/** The features whose shader files load before the first frame, as `createEngine` lists them. */
@@ -103,7 +104,7 @@ export interface RendererSetup extends FramePacing {
 	 * The pipeline list of the first frame of the sketch's last start, whose pipelines the thread
 	 * starts to build at once (`gpu/early-builds.ts`).
 	 */
-	earlyBuilds?: Uint32Array;
+	earlyBuilds?: PipelineList;
 	/**
 	 * True when the page stores pipeline lists: the thread sends the list of its first frame's
 	 * pipelines once that frame has drawn.
@@ -285,7 +286,7 @@ export type WorkerReply =
 	 */
 	| { type: 'progress'; role: 'sketch' | 'render' | 'job'; step: string }
 	/** The pipeline list of the pipelines that the first frame built, which the page stores. */
-	| { type: 'pipeline-list'; list: Uint32Array }
+	| { type: 'pipeline-list'; list: PipelineList }
 	/** The browser took the GPU away from the worker that draws, which stopped drawing. */
 	| { type: 'lost'; role: 'sketch' | 'render'; reason: string; facts: LossFacts }
 	/** The GPU went away from the worker that draws, or that worker drew its first frame after that. */
@@ -487,8 +488,8 @@ export function relayMissingVariants(role: 'sketch' | 'render'): void {
 }
 
 /** Sends the page the pipeline list of the first frame, which the page stores for the next start. */
-export function sendPipelineList(list: Uint32Array): void {
-	replyToPage({ type: 'pipeline-list', list }, [list.buffer]);
+export function sendPipelineList(list: PipelineList): void {
+	replyToPage({ type: 'pipeline-list', list });
 }
 
 /**

@@ -226,3 +226,11 @@ the grass of Ghost of Tsushima. The rest was judged on pictures of the creek's s
   change the choice from frame to frame as the camera moves.
 - The fold and the ribs of a blade are shaded, not built, and they fade out where a pixel is too wide
   to hold them.
+
+**Light through the blades.** A low sun behind the grass lights its tips in the blades' own color,
+through the engine's diffuse transmission. The option `translucency` runs from 0 to 1, and its default
+is 0.8. The light that a blade sends back keeps its leaning normal, and the light from behind shows on the
+side that the camera sees. The sun's shadow falls on the glow. A mown lawn keeps the color that
+it is given, and wild grass turns a little yellower. Four manifest pictures, `grass-backlight`,
+`grass-backlight-wall`, `grass-backlight-front` and `grass-backlight-tuft`, guard the glow.
+[D-531](D-531-light-through-grass.md) gives the reasons, the figures and the tests.

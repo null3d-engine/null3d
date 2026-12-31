@@ -38,7 +38,9 @@
 //
 // A bucket of a mesh with levels of detail links to the bucket of its next coarser level, and each
 // level's bucket holds the level's switch measure: its error in the units of the base mesh, a
-// distance in meters at scale 1, or a share of the render's height that the bounds cover. An
+// distance in meters at scale 1, or a share of the render's height that the bounds cover. A level
+// that lies flat to the sun switches by its error in the views of cameras and lamps, and the sun's
+// views draw it at every distance. An
 // instance's entry names its base level's bucket. The thread walks the links while the next
 // level's switch distance stays under its distance from the main camera: for a level given by its
 // error, to the center of its bounding sphere less half its radius, but no more than twice the
@@ -328,10 +330,13 @@ const SWITCH_COVERAGE: u32 = 2u;
 /// A leading share of a leaf-card mesh's cards: a size in the mesh's units, which switches at the
 /// camera's card factor and level distance in every view.
 const SWITCH_CARDS: u32 = 3u;
+/// An error in a camera's view and a lamp's. The sun's views draw the level at every distance, since
+/// its shape there is the finer levels' own.
+const SWITCH_ERROR_FLAT_TO_SUN: u32 = 4u;
 /// The bits that name the measure, and the bit of a level that takes over from the one before it at
 /// once. Such a level may still have a fade bucket, for the edges of a distance range.
-const SWITCH_MEASURE: u32 = 3u;
-const SWITCH_AT_ONCE: u32 = 4u;
+const SWITCH_MEASURE: u32 = 7u;
+const SWITCH_AT_ONCE: u32 = 8u;
 
 /// The first joint of each source that a bucket of skinned objects shares: texel x of row y holds
 /// source y << INDEX_ROW_SHIFT | x's.
@@ -499,6 +504,9 @@ fn switch_distance(bucket: Bucket, scale: f32, radius: f32, factor: f32, bias: f
         }
         return bucket.value * scale * cards / bias;
     }
+    if measure_of(bucket) == SWITCH_ERROR_FLAT_TO_SUN && params.measure.w == 1.0 {
+        return 0.0;
+    }
     return bucket.value * scale * factor;
 }
 
@@ -593,7 +601,8 @@ fn distance_for(bucket: Bucket, camera: f32, error: f32, cards: f32) -> f32 {
     if measure_of(bucket) == SWITCH_CARDS {
         return cards;
     }
-    return select(camera, error, measure_of(bucket) == SWITCH_ERROR);
+    let by_error = measure_of(bucket) == SWITCH_ERROR || measure_of(bucket) == SWITCH_ERROR_FLAT_TO_SUN;
+    return select(camera, error, by_error);
 }
 
 /// The level of detail that an instance in view draws, its base level where the view picks none.

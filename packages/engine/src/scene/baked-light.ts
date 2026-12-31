@@ -654,7 +654,7 @@ export function metadataWarnings(
 			mapWarning(
 				'W1445',
 				address,
-				`${passes.join('; ')}. The load also makes up to ${amount(memory.hostBytes)} of arrays on the page's JavaScript heap: the downloaded files, the padding's copies and working arrays, the levels' buffer, and the checks' masks for a load that measures its payloads. Use a smaller map or the rgb8 encoding, destroy the light maps and data textures that the scene no longer draws, or raise the limit after a measurement on the device`,
+				`${passes.join('; ')}. The load also makes up to ${amount(memory.hostBytes)} of arrays on the page's JavaScript heap: the downloaded files, the padding's copies and working arrays, the levels' buffer, and the checks' masks for a load that measures its payloads. Use a smaller map or the rgb8 encoding, destroy the light maps and data textures that the scene no longer draws. On a desktop, the Ultra preset has no limit`,
 			),
 		);
 	return warnings;

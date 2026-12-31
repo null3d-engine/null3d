@@ -486,14 +486,16 @@ export function decodePng(bytes, name) {
 
 /**
  * Decodes a PNG file's bytes as 8-bit RGBA pixels, widening a grey, grey-alpha or RGB image. A
- * browser's screenshot is often RGB, which `decodePng` refuses. Throws for any deeper image.
+ * browser's screenshot is often RGB, which `decodePng` refuses. Throws for any deeper image, and for
+ * one whose pixels are places in a palette.
  *
  * @param {Uint8Array} bytes
  * @param {string} name The file's name, for the error.
  * @returns {RgbaImage}
  */
 export function decodePngRgba(bytes, name) {
-	const { width, height, data, channels, depth } = decodePngFile(bytes);
+	const { width, height, data, channels, depth, palette } = decodePngFile(bytes);
+	if (palette) throw new Error(`${name} has a palette, which this reader does not take`);
 	if (depth !== 8 || !(data instanceof Uint8Array) || channels < 1 || channels > 4)
 		throw new Error(`${name} is not an 8-bit image`);
 	if (channels === 4) return { width, height, data };

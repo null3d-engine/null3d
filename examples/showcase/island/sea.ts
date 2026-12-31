@@ -15,7 +15,15 @@ import { groundHeight } from './plan';
 export const SEA_REACH = 40000;
 /** The light that the deep water scatters back, as a linear color. */
 const SEA_BODY = [0.014, 0.06, 0.105] as const;
-/** How far past the camera the ocean's own surface reaches, and the segments it spends, per preset. */
+/** How far out over the water the shore's foam reaches at most, and how far back on the sand it starts, in meters. */
+const FOAM_WIDTH = 9;
+const FOAM_ON_SAND = 9;
+/** The meters of the shore's foam that one copy of its lace covers. */
+const FOAM_TILE = 11;
+/**
+ * How far past the camera the ocean's own surface reaches, and the segments it spends, per preset. At
+ * Low the last ring of cells runs on to the horizon, so the few segments go to the water nearby.
+ */
 const OCEAN_DETAIL: Record<QualityPreset, { reach: number; segments: number }> = {
 	low: { reach: 6000, segments: 192 },
 	medium: { reach: SEA_REACH, segments: 256 },
@@ -65,6 +73,7 @@ export function createSea(
 		level: SEA_LEVEL,
 		bands: BAY_BANDS,
 		reach: detail.reach,
+		horizon: SEA_REACH,
 		segments: detail.segments,
 		foam: 0.3,
 		// The water fades over the last couple of meters of depth, so its edge lies against the bed.

@@ -572,6 +572,34 @@ pub mod prepass_color {
     pub const NONE: u32 = 2;
 }
 
+/// The costs that `setMemoryLimit` limits.
+pub mod memory_limit {
+    /// The meshes' vertices, indices and morph deltas.
+    pub const GEOMETRY: u32 = 0;
+    /// The sun's shadow cascades, and the shadow atlas of the spot and point lights.
+    pub const SHADOWS: u32 = 1;
+}
+
+/// The figures that `memoryCost` gives.
+pub mod memory_cost {
+    /// The levels of detail that the geometry limit dropped, over every mesh.
+    pub const DROPPED_MESH_LEVELS: u32 = 0;
+    /// The GPU bytes that the shadow maps of the last recorded frame take.
+    pub const SHADOWS: u32 = 1;
+    /// The GPU bytes that they would take without the shadow limit.
+    pub const SHADOWS_WANTED: u32 = 2;
+    /// The bytes of new meshes that fit below the geometry limit before a level drops: 0 while
+    /// levels are dropped, and infinite without a limit.
+    pub const GEOMETRY_ROOM: u32 = 3;
+    /// The GPU bytes that the meshes would take without the geometry limit, without the room that
+    /// their buffers keep to grow.
+    pub const GEOMETRY_WANTED: u32 = 4;
+    /// The GPU bytes that the textures would take without the texture limit.
+    pub const TEXTURES_WANTED: u32 = 5;
+    /// The bytes that the targets of render passes take, which no limit shrinks.
+    pub const PASS_TARGETS: u32 = 6;
+}
+
 /// The settings that `setTextureOption` changes.
 pub mod texture_option {
     /// The texel bytes that one frame may upload.
@@ -581,7 +609,7 @@ pub mod texture_option {
     /// Any value makes the next recorded frame upload every image that arrived, whatever its
     /// budget, as a held frame must.
     pub const UPLOAD_ALL: u32 = 2;
-    /// The GPU memory that the textures may take, in KiB, or 0 for no budget.
+    /// The GPU memory that the textures may take, in KiB, or 0 for no limit.
     pub const MEMORY_BUDGET_KIB: u32 = 3;
     /// Any value makes the store keep each texture's texels after its upload, so that a new GPU
     /// device uploads them again; 0 frees them once the upload is done (D-164).
@@ -697,6 +725,8 @@ pub mod level_switch {
     /// over the root of the share, which switches where a median card covers the quality's card
     /// size in pixels.
     pub const CARDS: u32 = Switch::Cards as u32;
+    /// An error in a camera's view and a lamp's. The sun's views draw the level at every distance.
+    pub const ERROR_FLAT_TO_SUN: u32 = Switch::ErrorFlatToSun as u32;
 }
 
 /// The arrays of the animation table that `animationArrays` returns.
@@ -960,6 +990,16 @@ pub fn typescript() -> String {
         (
             "PROBE_MAP",
             &[("FIRST_LAYER", light_tables::FIRST_IMAGE_LAYER)],
+        ),
+        (
+            "CAPSULE",
+            &[
+                (
+                    "DEFAULT_STRENGTH_BITS",
+                    null3d_render::capsule::DEFAULT_STRENGTH.to_bits(),
+                ),
+                ("FLOATS", null3d_render::capsule::FLOATS as u32),
+            ],
         ),
         ("CELL", &[("SIZE", CELL_SIZE as u32), ("MAX", MAX_CELLS)]),
         (
@@ -1833,6 +1873,7 @@ pub fn typescript() -> String {
                 ("SINGLE_COMPOSITE", null3d_render::scope::SINGLE_COMPOSITE),
                 ("CLOUDS", null3d_render::scope::CLOUDS),
                 ("MOTION_BLUR", null3d_render::scope::MOTION_BLUR),
+                ("CAPSULE_SHADOWS", null3d_render::scope::CAPSULE_SHADOWS),
             ],
         ),
         // The draw list's codes that `createTexture` takes, so the sketch thread needs no import of
@@ -1875,6 +1916,25 @@ pub fn typescript() -> String {
                 ("READ_AS_ARRAY", texture_option::READ_AS_ARRAY),
                 ("DEFAULT_UPLOAD_BUDGET", DEFAULT_UPLOAD_BUDGET),
                 ("DEFAULT_MAX_ANISOTROPY", DEFAULT_MAX_ANISOTROPY),
+            ],
+        ),
+        (
+            "MEMORY_LIMIT",
+            &[
+                ("GEOMETRY", memory_limit::GEOMETRY),
+                ("SHADOWS", memory_limit::SHADOWS),
+            ],
+        ),
+        (
+            "MEMORY_COST",
+            &[
+                ("DROPPED_MESH_LEVELS", memory_cost::DROPPED_MESH_LEVELS),
+                ("SHADOWS", memory_cost::SHADOWS),
+                ("SHADOWS_WANTED", memory_cost::SHADOWS_WANTED),
+                ("GEOMETRY_ROOM", memory_cost::GEOMETRY_ROOM),
+                ("GEOMETRY_WANTED", memory_cost::GEOMETRY_WANTED),
+                ("TEXTURES_WANTED", memory_cost::TEXTURES_WANTED),
+                ("PASS_TARGETS", memory_cost::PASS_TARGETS),
             ],
         ),
         (
@@ -2072,6 +2132,7 @@ pub fn typescript() -> String {
                 ("DISTANCE", level_switch::DISTANCE),
                 ("COVERAGE", level_switch::COVERAGE),
                 ("CARDS", level_switch::CARDS),
+                ("ERROR_FLAT_TO_SUN", level_switch::ERROR_FLAT_TO_SUN),
             ],
         ),
         (

@@ -406,6 +406,10 @@ fn a_batch_that_memory_cannot_hold_stops_frames_with_an_error_at_every_size_of_m
         };
         let instances = world.batches.get_mut(batch).unwrap();
         instances.set_active_count(rows).unwrap();
+        // Every other step mirrors every other row, so the layout keeps a bucket for each row.
+        if step % 2 == 1 {
+            (instances.scales_mut().chunks_mut(6)).for_each(|pair| pair[0] = -1.0);
+        }
         let mut failed = false;
         for k in 0..4 {
             world.frame += 1;

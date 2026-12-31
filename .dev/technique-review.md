@@ -46,7 +46,7 @@ Terms on this page:
 ### Output and post-processing
 
 - FXAA's edge search. null3D's FXAA is the FXAA 3.11 console path, which takes two or four taps along an edge. It has no edge search, so long and shallow edges stay rough. three.js searches in 6 steps. The search is worth having if prototype P3 shows that it costs under 0.1 ms more on the cloud phones.
-- MSAA on Low. Medium and up take MSAA 4x, and Low takes FXAA. Prototype P3 decides Low: MSAA if it costs under 0.5 ms more than FXAA.
+- MSAA below Ultra. Every preset below Ultra takes FXAA, on every device, because MSAA multiplies the cost of light in a heavy scene ([D-556](decisions/D-556-fxaa-below-ultra.md)).
 - HDR output to the display. The engine draws SDR, and has no option for HDR screens. Chrome 129 and Safari 26 ship WebGPU's `rgba16float` canvas with extended tone mapping. No browser ships an HDR WebGL2 canvas (S-08).
 
 ### Shadows and ambient occlusion
@@ -252,11 +252,11 @@ three.js has basic versions of most screen effects, so a basic version does not 
 
 | three.js feature | Where | What it does and lacks | null3D's answer |
 | --- | --- | --- | --- |
-| `SSGINode` | r187 branch, display nodes | Bounce light from what is on screen, with visibility bitmasks. Needs TRAA or a denoiser, and loses all light whose source is off screen | Screen-space bounce light at half size on High and above, and on Medium on WebGL2 ([D-284](decisions/D-284-screen-space-bounce-light.md)); the probe volume of D-179 ruling 12 gives bounce light from off screen, for the environment's light only |
+| `SSGINode` | r187 branch, display nodes | Bounce light from what is on screen, with visibility bitmasks. Needs TRAA or a denoiser, and loses all light whose source is off screen | Screen-space bounce light at half size on High and above ([D-284](decisions/D-284-screen-space-bounce-light.md)); the probe volume of D-179 ruling 12 gives bounce light from off screen, for the environment's light only |
 | `VXGINode` | Example only, WebGPU only | Voxel cone tracing in one 64³ volume, diffuse only | No equivalent; too heavy for phones |
 | `LightProbeGrid` | Add-on, WebGPU and WebGL | A baked L2 probe grid with several bounces. No validity mask, no sky term, so light leaks through walls | The L1 probe grid ([D-146](decisions/D-146-light-probe-grid.md)), with a validity mask and a sky term per probe |
 | `TAAUNode` | r187 branch, display nodes | A temporal upscaler: Halton jitter, variance clipping, a hand-tuned lock. Needs MSAA off | No equivalent: no preset turns on the temporal resolve, so the upscaler is dropped ([D-206](decisions/D-206-temporal-resolve.md); D-179 rulings 16 and 24) |
-| `TRAANode`, `FSR1Node` | Display nodes | Temporal anti-aliasing; FSR 1's spatial upscale and RCAS sharpening | MSAA from Medium up; below render scale 1, the two-step output with GSR 1 ([D-167](decisions/D-167-two-step-output.md)) |
+| `TRAANode`, `FSR1Node` | Display nodes | Temporal anti-aliasing; FSR 1's spatial upscale and RCAS sharpening | FXAA up to High and MSAA on Ultra; below render scale 1, the two-step output with GSR 1 ([D-167](decisions/D-167-two-step-output.md)) |
 | `SSRNode` | Display nodes | Reflections from what is on screen, with a denoiser example | Screen-space reflections ([D-134](decisions/D-134-screen-space-reflections.md)) |
 | `OITPassNode` | Display nodes | Weighted blended transparency, for plain blended materials only | The `weighted` blending ([D-150](decisions/D-150-weighted-blended-transparency.md)) |
 | `SSSNode` | Display nodes | Screen-space shadows of the main directional light, about 1 m long | Contact shadows ([D-135](decisions/D-135-contact-shadows.md)) |

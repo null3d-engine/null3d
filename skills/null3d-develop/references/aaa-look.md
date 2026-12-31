@@ -64,7 +64,9 @@ The same standard applies to every device: there is no lighter phone look. A pre
 | Tinted shadows | The shadow of colored glass or thin cloth takes the color of the light that it lets through | Stained glass, colored filters and thin cloth in sun or lamplight | `shadowTransmission` on the material that casts the shadow (`concepts/shadows#tinted-shadows`). While a material has such a color, the whole frame draws without screen-space reflections, so choose one of the two for a scene |
 | Many lamps | Any number of point and spot lights reach nearby surfaces, with no setting for each light | Streets, towns and halls | `scene.createPointLight` and `scene.createSpotLight` (`api/lights`) |
 | Area lights | Window, sign and tube lights light a surface softly, with a highlight that follows the light's shape | Windows, signs and long tubes | `scene.createRectAreaLight` and `scene.createTubeLight` (`api/lights#area-lights`). Rough surfaces take the sun's rough diffuse rule (`api/materials#rough-surfaces`) |
-| A picture in a lamp's light | A spot light throws a chosen picture, such as a window frame or a leaf pattern | Window frames, leaves and patterned lamps | `map` on a spot light (`api/lights#spot-light-maps`) |
+| A picture in a lamp's light | A spot light throws a chosen picture, such as a window frame or a leaf pattern | Window frames and leaves | `map` on a spot light (`api/lights#spot-light-maps`) |
+| Patterns of real lamps | A point light throws the pattern of a real lamp maker's file in every direction | Every wall lamp and street lamp close to a wall or a road | `readLampFile` and `map` on a point light (`api/lights#patterns-of-real-lamps`) |
+| Capsule shadows | A soft dark patch under a person or an upright object in shade | People and other upright objects in shade | `scene.setCapsuleShadows(capsules, count)` (`api/scene#capsule-shadows`) |
 | Ambient occlusion | Crevices, corners and contacts darken the ambient light. The shade behind thin posts and leaves stays clean | Every scene | `post.set({ ao: { radius: 0.5 } })` (`api/post#ambient-occlusion`) |
 | Occlusion in color and on highlights | Occlusion darkens the ambient light in the surface's color, and leaves the sharp highlight separate | Every surface with an `aoMap`, and ambient occlusion everywhere | Nothing to set beyond the `aoMap` (`api/materials#warm-corners`) |
 
@@ -110,6 +112,7 @@ The same standard applies to every device: there is no lighter phone look. A pre
 | Shadows inside relief | Relief stones shade each other as the sun drops | Relief seen at a low sun | It comes with `parallax: true` (`api/materials#relief`) |
 | Real geometry for near relief | Actual bricks, stones and tiles show their edges and cast real shadows | Close objects where a flat edge would show | Geometry with instances and levels of detail (`concepts/lod`) |
 | Roughness kept in the distance | Normal detail goes into the roughness mip levels, so sparkle does not break up far away | Every model with a normal map | `bunx @null3d/cli assets optimize` (`guides/assets-pipeline#the-roughness-bake`) |
+| Leaves kept in the distance | Cut-out leaves keep their shape far away | Every plant with cut-out leaves (`alphaMode: 'MASK'`) | `bunx @null3d/cli assets optimize` from the source images; a PNG or an image pair keeps its shape in the mip levels (`guides/assets-pipeline#cut-out-maps`) |
 | Decals | Stains, cracks, leaves and signs project onto walls and floors and take the scene's light | Stains, cracks, leaves and signs on walls and floors | `materials.decal` (`api/materials#decals`) |
 | Stains and gloss films | A mark tints, wets or polishes the surface under it, and the surface keeps its texture | Oil and water stains, damp patches, wet smears and polished sheens | `materials.decal` with `mode: 'stain'`, `'multiply'` or `'gloss'` (`api/materials#decals-that-change-the-surface`) |
 | Mesh decals | A blended mesh with a depth offset marks the surface under it | Marks that a projected decal cannot hold | A blended material on a mesh just over the surface |
@@ -118,7 +121,7 @@ The same standard applies to every device: there is no lighter phone look. A pre
 | Iridescence | A thin film shifts color with the view, as on shells, soap and oil | Shells, soap and oil | `iridescence` (`api/material-layers#iridescence-and-anisotropy`) |
 | Stretched highlights | Highlights stretch along the brush or fiber direction | Brushed metal, hair and polished wood | `anisotropy` on the material (`api/material-layers#iridescence-and-anisotropy`) |
 | Glass, ice and gems | Light passes through, bends, tints and disperses | Anything that bends the light behind it | `transmission`, `ior`, `thickness` and `dispersion` (`api/material-layers#transmission`) |
-| Light through leaves and cloth | Thin surfaces glow where light comes from behind them | Plants, sails, curtains and paper | `diffuseTransmission` (`api/material-layers#light-through-thin-surfaces`) |
+| Light through leaves and cloth | Thin surfaces glow where light comes from behind them. Grass blades glow through from behind too | Plants, sails, curtains, paper and grass fields | `diffuseTransmission` (`api/material-layers#light-through-thin-surfaces`), and `translucency` in `createGrass` (`api/grass`) |
 | Light under the surface | Light spreads inside skin, wax and marble, with a blur on High and Ultra and a soft lookup on Low, Medium and phones | Skin, wax and marble | `subsurfaceRadius` (`api/material-layers#light-under-the-surface`) |
 | Glints in paint | Small bright flecks sparkle in metallic car paint | Metallic car paint | Copy `guides/car-paint` |
 | Rooms behind windows | A window shows a room behind it with depth and parallax | Towns and towers | Copy `examples/addons/facades` |
@@ -164,6 +167,7 @@ The same standard applies to every device: there is no lighter phone look. A pre
 | Particles with soft edges and flipbooks | Spray, smoke, dust, sparks and falling leaves draw with soft intersections and animated sheets | Spray, smoke, dust, sparks and falling leaves | `createParticles`, with `softness` and `flipbook` (`api/particles`) |
 | Dust and pollen in light | Fine motes show in sunbeams. Particles are unlit, so set their color by hand to stand in for the light | Sunlit woods, windows and still air | `createParticles` with small sizes, colored by hand to stand in for the light at their place (`api/particles`) |
 | Leaves that settle | Leaves fall, land on ground and water, gather, float, go over a fall and blow away again | Ground under trees, gardens, streams and yards | `createLeaves`, with `from` for the crowns that drop leaves and `laid` for leaves that you place (`api/particles#leaves-that-settle`) |
+| Heat shimmer: air wobbles over hot things | Hot air bends the view behind it | Sunny paving, roofs, sand and fire | `createHeatShimmer` (`api/particles#heat-shimmer`) |
 | See-through surfaces with no sort | Overlapping blended surfaces draw in any order with no sorting faults | Smoke, glass and leaves that cross each other | `alphaMode: 'blend'` with `blending: 'weighted'` (`api/materials#weighted-blending`) |
 | Gaussian splats | Captured places and objects draw as soft splats | Places and objects captured from photographs | `api/splats` |
 
@@ -177,7 +181,7 @@ The same standard applies to every device: there is no lighter phone look. A pre
 | Automatic exposure | The exposure follows the scene's brightness within narrow limits, without pumping | Routes between sun and shade | `autoExposure` with narrow `minEv` and `maxEv` (`api/post#automatic-exposure`) |
 | Local exposure | A bright sky and a shaded street both keep detail in one frame | A bright sky over a shaded street. Set `shadows: 1` where black must stay black, and raise `highlights` toward 1 where sunlit white turns gray | `localExposure` (`api/post#local-exposure`) |
 | Bloom | Sun glints, lamps and fire glow with a soft halo | Sun glints, lamps and fire. A white wall must not glow | `bloom` (`api/post#bloom`) |
-| Smooth edges | Edges are anti-aliased, and the preset picks MSAA 4x or FXAA | Every scene | No call. The preset picks MSAA or FXAA (`concepts/quality-presets#anti-aliasing`) |
+| Smooth edges | Edges are anti-aliased: FXAA up to High, MSAA on Ultra, or the page's choice | Every scene. `antialias: 'msaa'` for wires, fences, railings, thin twigs and text in the scene | No call: the preset picks FXAA up to High, and MSAA on Ultra (`concepts/quality-presets#anti-aliasing`) |
 | Temporal anti-aliasing | Jittered history calms shimmer on leaves and highlights at some softness | Leaves and highlights that shimmer, where it looks better than MSAA in motion | `taa: true` (`api/post#temporal-anti-aliasing`) |
 | Sharpening | A light unsharp mask restores crispness lost to anti-aliasing and upscaling | Every scene. Reduce it when outlines look bright | `sharpen` (`api/post#sharpening`) |
 | Vignette | The frame corners darken a little, drawing the eye inward | Every scene, so weak that nobody sees it | `vignette` (`api/post#vignette`) |
@@ -276,9 +280,7 @@ These techniques are not in the engine. Each row says what works today instead. 
 | --- | --- |
 | A cached far shadow map for the sun | Far sun cascades redraw at the preset's interval. The sun keeps no cache |
 | Hills that shade the sky and the clouds | Far hills shade the land and the lit fog. The sky and the marched clouds take no shade from them |
-| Soft shade under people (capsule shadows) | Contact shadows and ambient occlusion darken the ground at the feet |
 | Hair shadows from strands | Cut-out hair cards cast shadows from the shadow maps |
-| Light profiles of real lamps (IES) | Draw the profile into a picture, and give it to a spot light as its `map` |
 | Reflections that follow the hour, and probes lit again by traced rays | `probe.capture()` draws the scene into the probe again. The bounce follows the sun and sky from one bake |
 | Nested probe grids, and a second coarse level | One light probe grid serves the place that the camera visits most |
 | Shaped light beyond a spot light's still picture, and a moving light mask | A spot light takes a still picture as its `map`. The sun takes none |
@@ -329,13 +331,11 @@ These techniques are not in the engine. Each row says what works today instead. 
 | River rapids and their standing waves | `createWater` with `current` or `speed`, `foamMap` and waterfalls |
 | Light scattered inside waves (glowing wave crests) | Nothing |
 | Things that float and rock | Read `surfaceHeight` at a few hull points and move the boat in the sketch |
-| Light through grass blades | Leaves use `diffuseTransmission`. Grass blades have no backlight of their own |
 | Plants that move when a body passes | `wind.push` moves the air, and only the three newest pushes last |
 | Lit and shadowed particles | Give each effect the color of the light at its place. `createLeaves` leaves take the scene's lights, shadows and light probes |
 | Six-way lit smoke | `flipbook` plays smoke in one light |
 | Sorting inside a particle system | `weighted` blending needs no sort for other surfaces |
 | Flipbooks blended by motion vectors | `flipbook` cross-fades the frames |
-| Heat shimmer | A custom effect can bend the picture |
 | Trails and ribbons as particles | Wide lines, or a mesh that you update |
 | Particles as meshes, lights or decals | An instance batch for debris, and point lights for a few sparks |
 | Baked cloth in textures | A vertex offset can read a texture that another tool baked |

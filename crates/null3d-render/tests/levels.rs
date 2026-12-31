@@ -1650,7 +1650,7 @@ struct ShaderBucket {
 impl ShaderBucket {
     /// The shader's `measure_of`.
     fn measure(&self) -> u32 {
-        self.switch & 3
+        self.switch & 7
     }
 }
 
@@ -1753,11 +1753,14 @@ fn shader_pick(
                 bucket.value * scale * cards / bias
             };
         }
+        if bucket.measure() == 4 && measure[3] == 1.0 {
+            return 0.0;
+        }
         bucket.value * scale * factor
     };
     let distance_for = |bucket: &ShaderBucket| -> f32 {
         match bucket.measure() {
-            0 => error,
+            0 | 4 => error,
             3 => card_distance,
             _ => distance,
         }
@@ -1821,7 +1824,7 @@ fn shader_pick(
         }
     }
     let word = buckets[level as usize].switch;
-    let at_once = word & 4 != 0 || word & 3 == 3;
+    let at_once = word & 8 != 0 || word & 7 == 3;
     if level != home && band > 0.0 && new_fade != 0 && old_fade != 0 && !at_once {
         let t = past / band;
         if t < 1.0 {
@@ -1834,7 +1837,7 @@ fn shader_pick(
     }
     if hidden {
         let next = buckets[level as usize].next;
-        let fades = word & 4 == 0 || (next != 0 && buckets[next as usize - 1].switch & 4 == 0);
+        let fades = word & 8 == 0 || (next != 0 && buckets[next as usize - 1].switch & 8 == 0);
         if band > 0.0 && new_fade != 0 && fades && hide_past < band {
             return ShaderPick::FadeOut {
                 bucket: new_fade - 1,
@@ -1964,14 +1967,15 @@ fn the_culling_shader_picks_the_levels_that_the_core_picks() {
             card_width_floor: card.width_floor,
         });
         for k in 1..=levels {
-            let switch = match rng.word() % 4 {
+            let switch = match rng.word() % 5 {
                 0 => Switch::Error,
                 1 => Switch::Distance,
                 2 => Switch::Coverage,
-                _ => Switch::Cards,
+                3 => Switch::Cards,
+                _ => Switch::ErrorFlatToSun,
             };
             let value = match switch {
-                Switch::Error => rng.range(0.001, 1.0),
+                Switch::Error | Switch::ErrorFlatToSun => rng.range(0.001, 1.0),
                 Switch::Distance => rng.range(0.5, 200.0),
                 Switch::Coverage => rng.range(0.0001, 1.0),
                 Switch::Cards => rng.range(0.01, 10.0),
@@ -2120,8 +2124,11 @@ fn the_culling_shader_repeats_the_core_level_rule() {
         "const SWITCH_DISTANCE: u32 = 1u;",
         "const SWITCH_COVERAGE: u32 = 2u;",
         "const SWITCH_CARDS: u32 = 3u;",
-        "const SWITCH_MEASURE: u32 = 3u;",
-        "const SWITCH_AT_ONCE: u32 = 4u;",
+        "const SWITCH_ERROR_FLAT_TO_SUN: u32 = 4u;",
+        "const SWITCH_MEASURE: u32 = 7u;",
+        "const SWITCH_AT_ONCE: u32 = 8u;",
+        "if measure_of(bucket) == SWITCH_ERROR_FLAT_TO_SUN && params.measure.w == 1.0 {\n        return 0.0;",
+        "let by_error = measure_of(bucket) == SWITCH_ERROR || measure_of(bucket) == SWITCH_ERROR_FLAT_TO_SUN;",
         "return bucket.level_switch & SWITCH_MEASURE;",
         "let at_once = (switch_word & SWITCH_AT_ONCE) != 0u || (switch_word & SWITCH_MEASURE) == SWITCH_CARDS;",
         "let fades = (switch_word & SWITCH_AT_ONCE) == 0u || (next != 0u && (buckets[next - 1u].level_switch & SWITCH_AT_ONCE) == 0u);",
@@ -2175,9 +2182,10 @@ fn the_culling_shader_repeats_the_core_level_rule() {
             Switch::Error as u32,
             Switch::Distance as u32,
             Switch::Coverage as u32,
-            Switch::Cards as u32
+            Switch::Cards as u32,
+            Switch::ErrorFlatToSun as u32
         ),
-        (0, 1, 2, 3)
+        (0, 1, 2, 3, 4)
     );
 }
 

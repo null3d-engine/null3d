@@ -37,7 +37,10 @@ import { NAMESPACE } from './namespace';
  * @category api/wind
  */
 export interface WindOptions {
-	/** The camera whose ground place the box follows. The field is centered on it in every frame. */
+	/**
+	 * The camera whose ground place the box follows. The field is centered on it in every frame. It
+	 * follows a camera under a parent, such as one on a boat, when `update` runs in `onLateUpdate`.
+	 */
 	camera: Camera;
 	/**
 	 * The box's width across the ground, in meters. Zero keeps no grid, so every reader works the
@@ -63,8 +66,17 @@ export interface WindField {
 	 * The texture. A reader declares it as `var wind: texture_2d_array<f32>;` and samples it
 	 * through the sampling function, which gives the air back: the wind across the ground, the
 	 * wind's rise, which is zero while the field is flat, and how fast the air moves. The grid keeps its state
-	 * in the texture's own numbers, so a reader does not decode them itself. A preset change that
-	 * changes the grid makes a new texture, so read this again after one.
+	 * in the texture's own numbers, so a reader does not decode them itself.
+	 *
+	 * A preset change that changes the grid makes a new texture, and `size` is 0 on a preset that
+	 * keeps no grid. So compare this with the texture that the material has, once in each frame. When
+	 * it differs, give the material both: `material.setMaps({ wind: field.texture })` and
+	 * `material.setUniform('size', field.size)`, by the names that your WGSL declares. The old texture
+	 * lives until the next `wind.update()`, so a reader may do this before or after the update. Where
+	 * the page has as many passes or views as the engine takes, the new grid comes one update later,
+	 * after the old pass goes. A page that had no grid before the change, such as one that started at
+	 * Low, has no pass to give up: the field then keeps the steady air, with `size` 0, until a later
+	 * preset change makes the grid again. Until then a reader takes the steady air.
 	 */
 	readonly texture: Texture;
 	/** The box's near corner across the ground, in meters: x and z. */
@@ -193,7 +205,8 @@ export interface Wind {
 	read(points: Float32Array, out: Float32Array): void;
 	/**
 	 * Places the box about the camera, runs the steps that the sketch time owes and sends the
-	 * values to the GPU. Call once in each frame.
+	 * values to the GPU. Call once in each frame. For a camera under a parent, call it in
+	 * `onLateUpdate`: in `onUpdate` the box follows such a camera one frame behind.
 	 */
 	update(): void;
 	/** Removes the pass and its texture. */
@@ -366,6 +379,15 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	// inline the call.
 	const askNumbers = new Float64Array(ASK_NUMBERS);
 	const place: number[] = [0, 0, 0];
+	/**
+	 * Reads where the camera stands in the world. A camera on a boat has a position that is relative
+	 * to the boat. The world getter gives this frame's place in `onLateUpdate`, and the frame before's
+	 * in `onUpdate`. So a camera with no parent, whose own position is the world's, gives that one.
+	 */
+	const readCamera = (): void => {
+		if (camera.getParent()) camera.getWorldPosition(place);
+		else camera.getPosition(place);
+	};
 	const write = (): void => {
 		// The first vector holds the solver's step, then the air's settings.
 		values[0] = stepSeconds;
@@ -384,7 +406,7 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		values[9] = air.swirlScale;
 		values[10] = air.swirlDrift;
 		values[11] = air.seed;
-		camera.getPosition(place);
+		readCamera();
 		values[28] = (place[0] as number) - box / 2;
 		values[29] = (place[2] as number) - box / 2;
 		values[30] = box;
@@ -441,19 +463,31 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	type Pass = ReturnType<typeof ctx.render.addPass>;
 	/** The texture of the grid that the readers sample now. */
 	let gridTexture: Texture | undefined;
+	/**
+	 * The passes that live, by their grids' sizes. Beside the one that runs, a size that a preset
+	 * change left stays, switched off, until every reader has had a frame to take the new texture.
+	 */
+	const grids: { readonly size: number; readonly pass: Pass; readonly texture: Texture }[] = [];
 
 	// Makes the grid's pass at the setting's size, or keeps no grid. The pass keeps two states, so a
-	// reader samples the one that the last run wrote.
+	// reader samples the one that the last run wrote. Two passes may live for a frame, and the graph
+	// takes each name once, so the size is part of the names.
 	const makePass = (): Pass | undefined => {
 		gridTexture = undefined;
 		if (!holds || grid <= 0) return undefined;
+		const held = grids.find((one) => one.size === grid);
+		if (held) {
+			ctx.render.setPassEnabled(held.pass, true);
+			gridTexture = held.texture;
+			return held.pass;
+		}
 		const created = ctx.render.addPass({
 			kind: 'compute',
 			description: defineFeature({
 				name: 'wind',
 				frame: 'background',
 				kind: 'compute',
-				outputs: { wind: { default: 'black' } },
+				outputs: { [`wind-${grid}`]: { default: 'black' } },
 			}),
 			wgsl: gridShader,
 			fallback: { wgsl: fallbackShader },
@@ -462,9 +496,10 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 			history: true,
 			steps: cycleSteps(),
 			values,
-			name: 'wind-field',
+			name: `wind-field-${grid}`,
 		});
 		gridTexture = ctx.textures.fromPass(created);
+		grids.push({ size: grid, pass: created, texture: gridTexture });
 		return created;
 	};
 	let pass = makePass();
@@ -475,7 +510,7 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		},
 		origin: [0, 0],
 		get size(): number {
-			return holds && grid > 0 ? box : 0;
+			return gridTexture ? box : 0;
 		},
 		air: createReading(air),
 		steadyAt(place, out) {
@@ -527,7 +562,7 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 				},
 			},
 			budget: { presets: BUDGET_MS, min: BUDGET_MIN },
-			memory: () => (pass ? grid * grid * 2 * 8 : 0),
+			memory: () => grids.reduce((sum, { size }) => sum + size * size * 2 * 8, 0),
 			quality: (_preset, _settings, own) => applySettings(own.settings),
 		});
 	const host = new FeatureHost({
@@ -538,26 +573,61 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	});
 	let feature = host.add(describe());
 
-	// A preset that changes the grid makes the pass again at the new size. The state starts empty,
-	// so the new grid fills from the analytic field over its first cycles.
+	// A preset that changes the grid makes the pass again at the new size. The state starts empty, and
+	// its first cycle takes the analytic field whole. The new grid owes that cycle at once, so no
+	// frame shows still air.
+	//
+	// The readers sample the old texture until they read `field.texture` again, which they do once in
+	// each frame. The old pass therefore stays, switched off, until the next update. So no frame draws
+	// with a removed texture, whether a reader comes before or after the wind in the frame, and also
+	// where frames without an update follow a change that the engine's calibration makes.
+	//
+	// A page may have as many passes (E1220) or views (E1501) as the engine takes. The old pass then
+	// has to go first. The field shows no grid until the next update, which removes the old pass and
+	// makes the new one. So each reader takes the steady air for a frame, and none draws with a
+	// removed texture. A page that had no grid before the change has no old pass to give up; the
+	// field keeps the steady air until a later preset change makes the grid again, and no frame
+	// throws out of the calibration.
 	const rebuild = (): void => {
 		gridDirty = false;
-		const old = pass;
-		if (old) ctx.render.removePass(old);
-		pass = makePass();
-		solved[0] = ctx.time.now;
+		if (pass) ctx.render.setPassEnabled(pass, false);
+		pass = undefined;
+		try {
+			pass = makePass();
+		} catch (error) {
+			const { code } = error as { code?: string };
+			if (code !== 'E1220' && code !== 'E1501') throw error;
+			// An old pass that is switched off leaves its place free by the next update, so try then.
+			gridDirty = grids.length > 0;
+		}
+		solved[0] = ctx.time.now - stepSeconds;
 		host.remove('wind');
 		feature = host.add(describe());
 		feature.refresh();
 	};
 
+	/** Removes the passes that no reader samples any more. */
+	const removeLeft = (): void => {
+		for (let k = grids.length - 1; k >= 0; k--) {
+			const { pass: left } = grids[k] as (typeof grids)[number];
+			if (left === pass) continue;
+			ctx.render.removePass(left);
+			grids.splice(k, 1);
+		}
+	};
+
 	// The box follows the camera and the pushes fade, so the values go up in every frame.
 	const apply = (): void => {
+		if (grids.length > (pass ? 1 : 0)) {
+			removeLeft();
+			// The page's figures count the memory of every pass that lives.
+			feature.refresh();
+		}
 		if (gridDirty) rebuild();
 		const math = windMath();
 		if (math) {
 			if (wasmDirty) syncWasm(math);
-			camera.getPosition(place);
+			readCamera();
 			const { input } = math;
 			input[0] = stepSeconds;
 			input[1] = pressureSteps;
@@ -705,7 +775,7 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 			stopped = true;
 			probes.stop();
 			host.destroy();
-			if (pass) ctx.render.removePass(pass);
+			for (const one of grids) ctx.render.removePass(one.pass);
 			neutral.destroy();
 		},
 	};

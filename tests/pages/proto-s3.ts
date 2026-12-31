@@ -17,8 +17,8 @@
 // and each figure is the median of its rounds. A setup's cost is its time less the baseline's,
 // which draws the lit pass alone.
 //
-// Switches: ?gpu=webgpu|webgl2, ?preset=low|medium|high|ultra (the pixel ratio cap and MSAA of
-// that preset), ?scale= (render scale), ?aoscale= (AO size as a share of the render size),
+// Switches: ?gpu=webgpu|webgl2, ?preset=low|medium|high|ultra (that preset's pixel ratio cap, and
+// MSAA from medium up, as its picture references have), ?scale= (render scale), ?aoscale= (AO size as a share of the render size),
 // ?inputs=, ?aos=, ?ups= (comma lists), ?contact=0, ?steps=0, ?rounds=, ?target= (milliseconds
 // per batch), ?images=1 with ?imagesize=WxH, ?measure=0 for pictures alone, ?picture= (one named
 // picture, in the shape that an image test reads), ?size=WxH (a fixed render size),
@@ -50,7 +50,7 @@ const preset = (PRESETS as readonly string[]).includes(params.get('preset') ?? '
 	? (params.get('preset') as (typeof PRESETS)[number])
 	: 'high';
 const presetIndex = PRESETS.indexOf(preset);
-/** The engine's preset rows: the pixel ratio cap, and MSAA from Medium up. */
+/** The presets' pixel ratio caps, and the samples that the page's picture references have. */
 const maxPixelRatio = [1.5, 2, 2, Number.POSITIVE_INFINITY][presetIndex] as number;
 const samples = presetIndex === 0 ? 1 : 4;
 const scale = Number(params.get('scale') ?? 1);

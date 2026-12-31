@@ -180,7 +180,7 @@ impl Layout {
     }
 
     /// Calls `visit` with each source that has a home bucket, in ascending order, shown or hidden,
-    /// and that bucket.
+    /// and that bucket. A batch whose rows draw from buckets of their own gives each row's bucket.
     fn each_home(&self, mut visit: impl FnMut(u32, u32)) {
         for source in 0..self.scene_rows {
             let home = self.home_buckets[source as usize];
@@ -197,8 +197,17 @@ impl Layout {
                 .batch_bases
                 .get(index + 1)
                 .map_or(self.sources, |&(_, next)| next);
-            for source in base..end {
-                visit(source, home);
+            if home == null3d_core::culling::BY_ROW {
+                for source in base..end {
+                    let bucket = self.cull_buckets[source as usize];
+                    if bucket != null3d_core::culling::NO_BUCKET {
+                        visit(source, bucket);
+                    }
+                }
+            } else {
+                for source in base..end {
+                    visit(source, home);
+                }
             }
         }
     }

@@ -21,6 +21,7 @@ import { type GroundMaps, type GroundPicture, groundPicture } from '@null3d/engi
 import type { TerrainGround } from '@null3d/terrain';
 import type { Wind } from '@null3d/wind';
 import { maskedPart, type Part, standPart } from '../../lib/blender-models';
+import { lanternLight } from '../../lib/lantern-light';
 import { INTERIOR_LAYER, markPlant } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
 import { createSway, type Sway } from '../../lib/sway';
@@ -5236,10 +5237,10 @@ export function windowsLit(lit: boolean, hours: number): number {
 	return h > NOON && h < BEDTIME ? EVENING_WINDOWS : LATE_WINDOWS;
 }
 
-/** The point lights that follow the view, the range of each in meters, and the light of one. */
+/** The point lights that follow the view, the range of each in meters, and one's candela at most. */
 const POOL_COUNT = 32;
 const POOL_RANGE = 12;
-const POOL_LUMEN = 45;
+const POOL_CANDELA = 45;
 /** How high a lamp's light stands over its foot, in meters. */
 const LAMP_HEIGHT = 3.8;
 /**
@@ -5361,12 +5362,15 @@ function createTownNight(
 	const heads: InstanceBatch[] = [];
 	let panes: WindowGlass | undefined;
 	const places: { x: number; y: number; z: number; share: number }[] = [];
+	// The lamps share one pattern, so the whole pool takes one of the engine's places for them.
+	const { pattern } = lanternLight();
 	const lights = Array.from({ length: pool }, () =>
 		scene.createPointLight({
 			color: [...LAMP_GLOW],
 			intensity: 0,
 			range: POOL_RANGE,
 			castShadows: false,
+			map: pattern,
 		}),
 	);
 	// A preset can change after the start, so the lamps stand for the most that any preset draws.
@@ -5443,7 +5447,7 @@ function createTownNight(
 				// A shadowed lamp's point fill keeps the rest of the lamp's light after its
 				// spot's share, so the pair lights the street as one lamp did.
 				const fill = i < casting ? 1 / (1 + SHADOWED_SPOT_RATIO) : 1;
-				light.setIntensity(POOL_LUMEN * lamps * place.share * fill);
+				light.setIntensity(POOL_CANDELA * lamps * place.share * fill);
 			}
 			for (let i = 0; i < shadowed.length; i++) {
 				const light = shadowed[i] as SpotLight;
@@ -5455,7 +5459,7 @@ function createTownNight(
 				light.setVisible(true);
 				light.setPosition(place.x, place.y + LAMP_HEIGHT, place.z);
 				light.setIntensity(
-					(POOL_LUMEN * lamps * place.share * SHADOWED_SPOT_RATIO) / (1 + SHADOWED_SPOT_RATIO),
+					(POOL_CANDELA * lamps * place.share * SHADOWED_SPOT_RATIO) / (1 + SHADOWED_SPOT_RATIO),
 				);
 			}
 		},
@@ -5476,7 +5480,7 @@ function createTownNight(
 				scene.createPointLight({
 					position,
 					color: [...LAMP_GLOW],
-					intensity: POOL_LUMEN * share,
+					intensity: POOL_CANDELA * share,
 					range: POOL_RANGE,
 					castShadows: false,
 				});

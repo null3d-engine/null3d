@@ -333,6 +333,10 @@ pub(super) enum Bundle {
     /// The tone view's objects into the blue channel of the outline mask: each bucket with the
     /// mask pipeline, which tests the scene's depth.
     Tone,
+    /// The casters that never move into a cascade's layer of the still map.
+    StillCasters,
+    /// The casters that move into a cascade's layer of the shadow map, over the still ones.
+    MovingCasters,
     /// The casters' depth into a tile of the shadow atlas, each bucket with its pipeline for the
     /// tiles, whose depth format may differ from the cascades'.
     Tile,
@@ -355,9 +359,11 @@ impl Bundle {
             | Self::Outline
             | Self::Tone
             | Self::Tile
+            | Self::MovingCasters
             | Self::Subsurface => ids::bundle(view),
             Self::Tint => ids::tint_bundle(view),
-            Self::Prepass => ids::prepass_bundle(view),
+            // A cascade has no depth prepass, so its second bundle takes the place of one.
+            Self::Prepass | Self::StillCasters => ids::prepass_bundle(view),
             Self::Occluders => ids::occluders_bundle(view),
             Self::Motion(parity) => ids::motion_bundle(parity),
         }
@@ -678,6 +684,13 @@ impl<'a> Draws<'a> {
                 |b| b.group,
                 |_| true,
             ),
+            Bundle::StillCasters | Bundle::MovingCasters => {
+                let takes: fn(&Bucket) -> bool = match kind {
+                    Bundle::StillCasters => |b| !b.moving_casters,
+                    _ => |b| b.moving_casters,
+                };
+                self.record(list, |b| b.pipeline, |_| true, |b| b.group, takes)
+            }
             Bundle::Tile => self.record(list, |b| b.prepass, |_| true, |b| b.group, |_| true),
             Bundle::Tint => self.record(list, |b| b.tint, |_| true, |b| b.group, |_| true),
             Bundle::Motion(_) => {

@@ -6,7 +6,7 @@ mod common;
 
 use std::f32::consts::FRAC_PI_2;
 
-use common::World;
+use common::{World, base_sphere};
 use null3d_core::handle::Handle;
 use null3d_core::lights::{LightTable, color, kind, value};
 use null3d_core::scene::{Command, flags};
@@ -19,6 +19,7 @@ use null3d_render::frame_data::FrameUniform;
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::graph::RenderScale;
 use null3d_render::light_tables::{FIRST_IMAGE_LAYER, IMAGE_SIZE, LightTables};
+use null3d_render::materials::{Shading, feature};
 use null3d_render::mirror::Mirror;
 use null3d_render::output::{Output, ToneMapping};
 use null3d_render::probes;
@@ -501,11 +502,11 @@ fn shared_array(commands: &[(Op, Vec<u32>)], layers: u32) -> u32 {
     array
 }
 
-/// The array that each camera view's frame group binds.
-fn bound_arrays(commands: &[(Op, Vec<u32>)]) -> Vec<u32> {
+/// The array that each group of `layout` binds.
+fn bound_array_of(commands: &[(Op, Vec<u32>)], group_layout: u32) -> Vec<u32> {
     operands(commands, Op::CreateBindGroup)
         .into_iter()
-        .filter(|o| o[1] == layout::FRAME)
+        .filter(|o| o[1] == group_layout)
         .map(|o| {
             o[3..]
                 .chunks(5)
@@ -516,6 +517,16 @@ fn bound_arrays(commands: &[(Op, Vec<u32>)]) -> Vec<u32> {
                 )
         })
         .collect()
+}
+
+/// The array that each camera view's frame group binds.
+fn bound_arrays(commands: &[(Op, Vec<u32>)]) -> Vec<u32> {
+    bound_array_of(commands, layout::FRAME)
+}
+
+/// The array that the camera's moment layer frame group binds.
+fn bound_moment_arrays(commands: &[(Op, Vec<u32>)]) -> Vec<u32> {
+    bound_array_of(commands, layout::MOMENT_FRAME)
 }
 
 /// Records a frame and returns its commands, without replaying them on the mock. The frame that
@@ -536,8 +547,17 @@ fn record_commands<B: FrameBuilder>(
 fn a_light_image_makes_the_array_again_and_the_frame_groups_bind_it<B: FrameBuilder>(
     mut world: World<B>,
 ) {
+    // A blended surface draws in the moment layer, whose frame group carries the same array.
+    world.add_object_with(&base_sphere(0.5, [8, 8]), Shading::Lit, feature::BLEND);
+    world.renderer.settings_mut().set_moment_transparency(true);
     let first = record_commands(&mut world, true);
     let old = shared_array(&first, FIRST_IMAGE_LAYER);
+    assert!(
+        bound_moment_arrays(&first)
+            .iter()
+            .all(|&array| array == old),
+        "the moment frame group binds the old array first"
+    );
 
     // One image gives the array room for four, and the mip levels that the images need.
     let probe_layers = world.renderer.settings().probes().probe_layers();
@@ -556,6 +576,15 @@ fn a_light_image_makes_the_array_again_and_the_frame_groups_bind_it<B: FrameBuil
         bound.iter().all(|&array| array == new),
         "every frame group binds the new array, not {old}: {bound:?}"
     );
+    let moment = bound_moment_arrays(&second);
+    assert!(
+        !moment.is_empty(),
+        "the moment frame group binds the array again"
+    );
+    assert!(
+        moment.iter().all(|&array| array == new),
+        "the moment frame group binds the new array, not {old}: {moment:?}"
+    );
 
     // The old array goes only after the frame that bound the new one drew.
     let third = record_commands(&mut world, false);
@@ -566,6 +595,12 @@ fn a_light_image_makes_the_array_again_and_the_frame_groups_bind_it<B: FrameBuil
     assert!(
         bound_arrays(&third).iter().all(|&array| array != old),
         "no frame group binds the old array"
+    );
+    assert!(
+        bound_moment_arrays(&third)
+            .iter()
+            .all(|&array| array != old),
+        "no moment frame group binds the old array"
     );
 }
 

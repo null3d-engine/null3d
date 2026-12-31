@@ -158,7 +158,10 @@ export interface FrameStats {
 	 * texture arrays: `quality.textureMemory.bytes`.
 	 */
 	readonly textureBytes: number;
-	/** The GPU bytes that textures may take: the quality setting `textureMemoryMiB` in bytes. */
+	/**
+	 * The GPU bytes that textures may take: the quality setting `textureMemoryMiB` in bytes, or
+	 * `Infinity` for no limit.
+	 */
 	readonly textureBudgetBytes: number;
 	/** The largest mip levels that the texture memory budget dropped, over every texture. */
 	readonly droppedLevels: number;
@@ -180,6 +183,27 @@ export interface FrameStats {
 	 * readbacks of the GPU's timings. 0 until the thread that draws first publishes it.
 	 */
 	readonly gpuBufferBytes: number;
+	/**
+	 * The GPU bytes that meshes may take: the quality setting `geometryMemoryMiB` in bytes, or
+	 * `Infinity` for no limit.
+	 */
+	readonly meshLimitBytes: number;
+	/** The levels of detail that the geometry memory limit dropped, over every mesh. */
+	readonly droppedMeshLevels: number;
+	/**
+	 * The GPU bytes that the shadow maps take at the window's end: the sun's cascades, and the atlas
+	 * of the spot lights, the point lights and the hero object.
+	 */
+	readonly shadowBytes: number;
+	/**
+	 * The GPU bytes that shadow maps may take: the quality setting `shadowMemoryMiB` in bytes, or
+	 * `Infinity` for no limit.
+	 */
+	readonly shadowLimitBytes: number;
+	/** The pixels of the canvas's drawing buffer: its width times its height. */
+	readonly pixels: number;
+	/** The most pixels that it may have: the quality setting `maxPixels`, or `Infinity`. */
+	readonly pixelLimit: number;
 	/**
 	 * The memory register's figures at the window's end: three numbers per area, in the order of
 	 * `MEMORY_AREA_NAMES`, the bytes that each reserves, uses and has used at most. All zero in a
@@ -225,6 +249,12 @@ const FIGURES = [
 	'meshBytes',
 	'gpuTextureBytes',
 	'gpuBufferBytes',
+	'meshLimitBytes',
+	'droppedMeshLevels',
+	'shadowBytes',
+	'shadowLimitBytes',
+	'pixels',
+	'pixelLimit',
 	'updateErrors',
 ] as const;
 const FRAMES = 0;

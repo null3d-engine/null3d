@@ -480,6 +480,7 @@ mod tests {
             start,
             end,
             bucket: 0,
+            bucket_base: 0,
             base: 0,
             cell: 0,
         }

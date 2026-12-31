@@ -542,6 +542,11 @@ test('the stats overlay shows one tab at a time, and each tab keeps its figures'
 	await expect(pane(page, 'frame')).toBeHidden();
 	await expect(memory).toBeVisible();
 	await expect(memory).toHaveText(/^\d+\.\d MiB$/);
+	// Each cost that the preset limits shows beside its limit.
+	for (const name of ['textures', 'geometry', 'shadow maps'])
+		await expect(page.locator(`${OVERLAY} [data-figure="limit:${name}"]`)).toHaveText(
+			/^\d+\.\d of \d+\.\d MiB$/,
+		);
 	// The frame tab's figures keep their values while another tab shows.
 	await expect(gpu).toBeHidden();
 	// The systems tab holds the register, or the note that says this build reports none.

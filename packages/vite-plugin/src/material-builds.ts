@@ -151,11 +151,12 @@ function isBuildKind(kind: string): kind is BuildKind {
 const contentKeys = new WeakMap<CompiledWgsl, string>();
 
 /**
- * The key of a compiled shader's content: a hash of its records and every build's text. WGSL that
- * compiles to the same shader gets the same key, on the dev server and in a production build
- * alike, and the engine shares templates by it. It hashes each shader once. A material's builds
- * hold tens of megabytes, mostly the same few texts again and again, so the hash takes each text
- * as it is, without joining them, and each long text once.
+ * A key of a compiled shader's content: a hash of its records and every build's text, for a
+ * caller that holds no WGSL source. The plugin keys the shaders it emits by the key of their
+ * source and shared modules (`contentKey` in word-builds.ts), so the dev server and a production
+ * build give one text one key and the engine shares its templates by it. This hash takes each
+ * shader once. A material's builds hold tens of megabytes, mostly the same few texts again and
+ * again, so it takes each text as it is, without joining them, and each long text once.
  */
 export function shaderKey(shader: CompiledWgsl): string {
 	let key = contentKeys.get(shader);
@@ -225,12 +226,14 @@ export class ModuleBuilds {
 
 	/**
 	 * The JavaScript expression of `shader` in a module that `pack` packs, as `ShaderPack.value`
-	 * gives it, with the key of its content. The value of a shader whose builds load on first use
+	 * gives it, with the key of its content. `content` is that key when the caller knows the WGSL
+	 * source and its shared modules, which gives the dev server and a build one key for one text;
+	 * otherwise it hashes the compiled shader. The value of a shader whose builds load on first use
 	 * keeps none: it gets a function that imports a set.
 	 */
-	value(pack: ShaderPack, shader: CompiledWgsl, hot?: string): string {
+	value(pack: ShaderPack, shader: CompiledWgsl, hot?: string, content?: string): string {
 		const kept = this.glsl ? shader : withoutGlsl(shader);
-		const key = shaderKey(kept);
+		const key = content ?? shaderKey(kept);
 		const kind = kept.kind;
 		const variants = isBuildKind(kind)
 			? (kept as { readonly variants?: Builds }).variants

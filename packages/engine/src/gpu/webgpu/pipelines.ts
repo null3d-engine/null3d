@@ -16,6 +16,7 @@ import {
 	LAYOUT_BACKGROUND_LAYER,
 	LAYOUT_BLOOM,
 	LAYOUT_BOUNCE,
+	LAYOUT_CAPSULE,
 	LAYOUT_CLOUD_HISTORY,
 	LAYOUT_CLOUDS,
 	LAYOUT_CLOUDS_ATMOSPHERE,
@@ -72,6 +73,7 @@ import {
 	LAYOUT_SUBSURFACE_BLUR,
 	LAYOUT_SUBSURFACE_COMPOSITE,
 	LAYOUT_SUBSURFACE_COMPOSITE_MS,
+	LAYOUT_SUN_REACH,
 	LAYOUT_TAA,
 	LAYOUT_TAA_MS,
 	LAYOUT_TEXTURES,
@@ -92,7 +94,6 @@ import {
 	PERMUTATION_SKIN,
 	PERMUTATION_VERTEX_COLOR,
 	PERMUTATION_VERTEX_TANGENT,
-	PERMUTATION_WEIGHTED,
 	SIZE_INDEX_STRIDE,
 	SIZE_INSTANCE_STRIDE,
 	SIZE_MAP_SLOTS,
@@ -100,13 +101,16 @@ import {
 	STATE_ALPHA_TO_COVERAGE,
 	STATE_BLEND,
 	STATE_BLEND_ADDITIVE,
+	STATE_BLEND_MIN,
 	STATE_BLEND_MULTIPLY,
 	STATE_BLEND_NORMAL,
+	STATE_COLOR_RED_ONLY,
 	STATE_CULL_FRONT,
 	STATE_CULL_NONE,
 	STATE_DEPTH_EQUAL,
 	STATE_DEPTH_OR_EQUAL,
 	STATE_LINE_LIST,
+	STATE_MIRRORED,
 	STATE_NO_COLOR_WRITE,
 	STATE_NO_DEPTH_TEST,
 	STATE_NO_DEPTH_WRITE,
@@ -131,6 +135,10 @@ import {
 	TEMPLATE_BOUNCE_ESTIMATE,
 	TEMPLATE_BOUNCE_MEASURE,
 	TEMPLATE_BOUNCE_TRACE,
+	TEMPLATE_CAPSULE,
+	TEMPLATE_CLOUD_KEPT,
+	TEMPLATE_CLOUD_KEPT_ATMOSPHERE,
+	TEMPLATE_CLOUD_KEPT_LAYERS,
 	TEMPLATE_CLOUD_MARCH,
 	TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
 	TEMPLATE_CLOUD_MARCH_LAYERS,
@@ -235,11 +243,14 @@ import {
 	TEMPLATE_SUBSURFACE_COMPOSITE,
 	TEMPLATE_SUBSURFACE_COMPOSITE_MS,
 	TEMPLATE_SUBSURFACE_MAPS,
+	TEMPLATE_SUN_REACH,
 	TEMPLATE_TAA_COPY,
 	TEMPLATE_TAA_RESOLVE,
 	TEMPLATE_TAA_RESOLVE_MS,
 	TEMPLATE_TONE_MASK,
 	TEMPLATE_TRANSMISSION_COPY,
+	TEMPLATE_UPSCALE_CONVERT,
+	TEMPLATE_UPSCALE_TEMPORAL,
 	TEMPLATE_VIEW_COPY,
 	TEMPLATE_WEIGHTED_COMPOSITE,
 	TEMPLATE_WEIGHTED_DEPTH,
@@ -262,7 +273,9 @@ import type {
 } from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
+import { drawsTwoColors } from '../build-kinds';
 import type { BuildQueue } from '../build-queue';
+import { CAPSULE_RECORDS } from '../capsule-records';
 import { debugShader } from '../debug-shaders';
 import { cloudsOnly, type LateCode } from '../late-code';
 import { LINE_VERTICES } from '../line-vertices';
@@ -283,6 +296,7 @@ import {
 	vertexStride,
 } from '../vertex-format';
 import { entryPart } from './entry-part';
+import { atFullSize } from './full-size-maps';
 import { leaveOut } from './leave-out';
 import { overridesOf, readConstants } from './override-reads';
 
@@ -344,6 +358,11 @@ export interface RenderTemplate {
 	 * objects of the scene, as a mesh template's are, though it reads no mesh.
 	 */
 	readonly meshless?: boolean;
+	/**
+	 * True for particles, which are no objects of the scene. When the driver refuses one of their
+	 * pipelines twice, their draws draw nothing and the frames go on, as an object's do.
+	 */
+	readonly skipsRefused?: boolean;
 	/**
 	 * True for a template whose pipelines draw the depth prepass with their own vertex shader: a
 	 * sprite's, or a custom material's, whose vertex offset may move its vertices. The core asks for
@@ -653,6 +672,10 @@ const BLENDS: Readonly<Record<number, GPUBlendState>> = {
 		color: { srcFactor: 'dst', dstFactor: 'one-minus-src-alpha' },
 		alpha: { srcFactor: 'zero', dstFactor: 'one' },
 	},
+	[STATE_BLEND_MIN]: {
+		color: { srcFactor: 'one', dstFactor: 'one', operation: 'min' },
+		alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'min' },
+	},
 };
 
 /** The formats whose mip levels the GPU makes: 8-bit color, as the draw list allows. */
@@ -663,9 +686,8 @@ const ALL_CHANNELS = 0xf;
 
 /**
  * The color targets of a pipeline of `template` that draws into `colorFormat`. The weighted
- * layer's pipelines draw into a second target too, its coverage sum in one 16-bit float: the
- * builds of the weighted bit, and the depth copy that draws first in the layer's pass, which
- * writes no color. Both targets blend the same way, as compatibility mode requires.
+ * layer's pipelines draw into a second target too, its coverage sum in one 16-bit float
+ * (`drawsTwoColors`). Both targets blend the same way, as compatibility mode requires.
  */
 function colorTargets(
 	colorFormat: GPUTextureFormat,
@@ -673,11 +695,14 @@ function colorTargets(
 	permutation: number,
 	stateFlags: number,
 ): GPUColorTargetState[] {
-	const blend = BLENDS[stateFlags & STATE_BLEND];
-	const writeMask = stateFlags & STATE_NO_COLOR_WRITE ? 0 : ALL_CHANNELS;
+	const blend =
+		stateFlags & STATE_BLEND_MIN ? BLENDS[STATE_BLEND_MIN] : BLENDS[stateFlags & STATE_BLEND];
+	const writeMask =
+		stateFlags & STATE_NO_COLOR_WRITE ? 0 : stateFlags & STATE_COLOR_RED_ONLY ? 1 : ALL_CHANNELS;
 	const first: GPUColorTargetState = { format: colorFormat, blend, writeMask };
-	const two = (permutation & PERMUTATION_WEIGHTED) !== 0 || template === TEMPLATE_WEIGHTED_DEPTH;
-	return two ? [first, { format: 'r16float', blend, writeMask }] : [first];
+	return drawsTwoColors(template, permutation)
+		? [first, { format: 'r16float', blend, writeMask }]
+		: [first];
 }
 
 /**
@@ -887,6 +912,14 @@ export class Pipelines {
 	/** The pipelines that make mip levels, by the format they draw. */
 	private readonly mipPipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
 	private readonly scalePipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
+
+	/**
+	 * A canvas pixel's width over a drawn pixel's, by which the shaders of the scene measure while
+	 * the temporal upscale rebuilds the canvas from a smaller picture: 1 without it.
+	 */
+	pixelShare = 1;
+	/** The builds that measure by the canvas's pixels, by the shader that each comes from. */
+	private readonly canvasShaders = new WeakMap<WgslShader, WgslShader>();
 
 	/** `shaders` are the WGSL builds that the device loaded, with the bits that it fixes. */
 	constructor(
@@ -1369,6 +1402,17 @@ export class Pipelines {
 				texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' },
 			},
 		]);
+		// Capsule shadows read their settings in the vertex shader too, which sizes each capsule's
+		// box and places it, then the depth copy and the horizon step's target in the fragment.
+		this.defineLayout(LAYOUT_CAPSULE, 'capsule shadows', [
+			{
+				binding: 0,
+				visibility: GPUShaderStage.VERTEX | fragment,
+				buffer: { type: 'uniform' },
+			},
+			unfiltered(1),
+			unfiltered(2),
+		]);
 		// Screen-space reflections' steps read every texture with textureLoad too: a level of the
 		// depth pyramid reads the level below it, and the trace ambient occlusion's depth copy and
 		// the pyramid's six levels above it.
@@ -1428,11 +1472,23 @@ export class Pipelines {
 			{ binding: 7, visibility: fragment, sampler: {} },
 		]);
 		// The camera's cloud step's group: its block, a cloud history, which the step samples with
-		// the linear sampler and the camera's draw reads with textureLoad, and the sampler.
+		// the linear sampler and the camera's draw reads with textureLoad, and the sampler. The march's
+		// vertices read the block too, to stand on the pixels of its turn.
 		this.defineLayout(LAYOUT_CLOUD_HISTORY, 'cloud history', [
-			{ binding: 0, visibility: fragment, buffer: { type: 'uniform' } },
+			{ binding: 0, visibility: vertex | fragment, buffer: { type: 'uniform' } },
 			{ binding: 1, visibility: fragment, texture: {} },
 			{ binding: 2, visibility: fragment, sampler: {} },
+		]);
+		// The highest casters of the sun's shadow map: the cascades' depths, four texels at a read, and
+		// the planes around the camera's view.
+		this.defineLayout(LAYOUT_SUN_REACH, 'sun reach', [
+			{
+				binding: 0,
+				visibility: fragment,
+				texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' },
+			},
+			{ binding: 1, visibility: fragment, sampler: { type: 'non-filtering' } },
+			{ binding: 2, visibility: fragment, buffer: { type: 'uniform' } },
 		]);
 		// The physical sky's group: its values, its three tables, which it reads with a linear
 		// filter, a sampler that clamps and one that repeats across the width.
@@ -1593,6 +1649,7 @@ export class Pipelines {
 				pipeline: 'main',
 				layouts: map ? [...layouts, LAYOUT_TEXTURES] : layouts,
 				vertexBuffers: [PARTICLE_RECORDS],
+				skipsRefused: true,
 			});
 		}
 		for (const [id, label, shader, meshLocations, layouts] of [
@@ -1901,6 +1958,14 @@ export class Pipelines {
 		] as const) {
 			this.defineTemplate(id, { label, shader, pipeline, layouts: [layout], vertexBuffers: [] });
 		}
+		// Capsule shadows draw one box around each capsule's reach, from the capsule's own record.
+		this.defineTemplate(TEMPLATE_CAPSULE, {
+			label: 'capsule shadows',
+			shader: shaders.capsule,
+			pipeline: 'main',
+			layouts: [LAYOUT_CAPSULE],
+			vertexBuffers: [CAPSULE_RECORDS],
+		});
 		// The volumetric fog's light step reads the camera's frame group, as the background does,
 		// then its own settings, the last frame's grid and a sampler, as a step of bloom does.
 		this.defineTemplate(TEMPLATE_FOG_LIGHT, {
@@ -1931,6 +1996,20 @@ export class Pipelines {
 			shader: shaders.taa_ms,
 			pipeline: 'resolve',
 			layouts: [LAYOUT_TAA_MS],
+			vertexBuffers: [],
+		});
+		this.defineTemplate(TEMPLATE_UPSCALE_CONVERT, {
+			label: 'upscale convert',
+			shader: shaders.upscale,
+			pipeline: 'convert',
+			layouts: [LAYOUT_TAA],
+			vertexBuffers: [],
+		});
+		this.defineTemplate(TEMPLATE_UPSCALE_TEMPORAL, {
+			label: 'upscale',
+			shader: shaders.upscale,
+			pipeline: 'upscale',
+			layouts: [LAYOUT_TAA],
 			vertexBuffers: [],
 		});
 		this.defineTemplate(TEMPLATE_TAA_COPY, {
@@ -2072,6 +2151,13 @@ export class Pipelines {
 			layouts: [LAYOUT_BACKGROUND_LAYER, LAYOUT_CLOUDS_ATMOSPHERE],
 			vertexBuffers: [],
 		});
+		this.defineTemplate(TEMPLATE_SUN_REACH, {
+			label: 'sun reach',
+			shader: shaders.sun_reach,
+			pipeline: 'main',
+			layouts: [LAYOUT_SUN_REACH],
+			vertexBuffers: [],
+		});
 		this.defineTemplate(TEMPLATE_BACKGROUND_ATMOSPHERE, {
 			label: 'background atmosphere',
 			shader: shaders.sky_physical,
@@ -2112,10 +2198,26 @@ export class Pipelines {
 			vertexBuffers: [],
 		});
 		// The camera's cloud step marches each pixel over the history target and blends the march
-		// into its history; the camera's draw over the sky then reads the history in place of a
-		// march. Both bind the cloud draw's groups and the step's own.
+		// into its history; in a round of turns another shader first moves the history at every
+		// pixel. The camera's draw over the sky then reads the history in place of a march. All
+		// bind the cloud draw's groups and the step's own.
 		for (const [id, label, shader, pipeline, clouds] of [
 			[TEMPLATE_CLOUD_MARCH, 'cloud march', shaders.sky_volume, 'accumulate', LAYOUT_CLOUDS],
+			[TEMPLATE_CLOUD_KEPT, 'cloud kept', shaders.sky_volume, 'kept', LAYOUT_CLOUDS],
+			[
+				TEMPLATE_CLOUD_KEPT_ATMOSPHERE,
+				'cloud kept atmosphere',
+				shaders.sky_volume_physical,
+				'kept',
+				LAYOUT_CLOUDS_ATMOSPHERE,
+			],
+			[
+				TEMPLATE_CLOUD_KEPT_LAYERS,
+				'cloud kept layers',
+				shaders.sky_volume_layers,
+				'kept',
+				LAYOUT_CLOUDS_ATMOSPHERE,
+			],
 			[
 				TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
 				'cloud march atmosphere',
@@ -2412,12 +2514,20 @@ export class Pipelines {
 
 	/**
 	 * True when the pipelines of a template draw objects of the scene: meshes, or a custom material's
-	 * draw shader. A driver's refusal of such a pipeline is retried, and then its draws skip. A
-	 * missing shader or a failed load skips any pipeline or pass (D-405).
+	 * draw shader.
 	 */
 	drawsObjects(id: number): boolean {
 		const template = this.templates[id];
 		return template?.meshLocations !== undefined || template?.meshless === true;
+	}
+
+	/**
+	 * True when a driver's refusal of a pipeline of the template is retried, and then its draws skip:
+	 * the objects of the scene, and particles. A missing shader or a failed load skips any pipeline
+	 * or pass (D-405).
+	 */
+	skipsRefused(id: number): boolean {
+		return this.drawsObjects(id) || this.templates[id]?.skipsRefused === true;
 	}
 
 	/** True when a template that draws objects of the scene builds its pipelines from `shader`. */
@@ -2497,8 +2607,32 @@ export class Pipelines {
 	 * point of its render pipelines, or a whole one for compute.
 	 */
 	prepareModule(label: string, shader: WgslShader): void {
+		// The temporal upscale changes the text by the pipeline that draws with it, not known here.
+		if (this.pixelShare !== 1) return;
 		const entries = Object.values(shader.pipelines).flatMap((each) => [each.vertex, each.fragment]);
 		for (const entry of entries.length > 0 ? entries : ['']) this.part(label, shader, entry);
+	}
+
+	/**
+	 * The build of `shader` that a pipeline of `template` draws the scene with: the shader itself, or
+	 * while the temporal upscale runs, the one that measures by the canvas's pixels. A light's map is
+	 * no part of that picture, so what draws casters into one keeps its own text.
+	 */
+	private atCanvas(template: number, permutation: number, shader: WgslShader): WgslShader {
+		if (
+			this.pixelShare === 1 ||
+			(permutation & PERMUTATION_CASTER) !== 0 ||
+			template === TEMPLATE_SHADOW_CUTOUT ||
+			template === TEMPLATE_SHADOW_CUTOUT_MAP ||
+			!this.drawsObjects(template)
+		)
+			return shader;
+		let made = this.canvasShaders.get(shader);
+		if (!made) {
+			made = { ...shader, source: atFullSize(shader.source, this.pixelShare) };
+			this.canvasShaders.set(shader, made);
+		}
+		return made;
 	}
 
 	/** The ids of the overrides that `shader`'s entry point `entry` reads in the text that compiles. */
@@ -2623,7 +2757,11 @@ export class Pipelines {
 				listedWord(build),
 				`render template ${template}: ${missingVariant(build)}`,
 			);
-		return this.late?.wgsl(picked, { clouds, scatters: t.scatters }) ?? picked;
+		return this.atCanvas(
+			template,
+			permutation,
+			this.late?.wgsl(picked, { clouds, scatters: t.scatters }) ?? picked,
+		);
 	}
 
 	/**
@@ -2748,7 +2886,11 @@ export class Pipelines {
 			primitive: {
 				topology: stateFlags & STATE_LINE_LIST ? 'line-list' : 'triangle-list',
 				cullMode:
-					stateFlags & STATE_CULL_NONE ? 'none' : stateFlags & STATE_CULL_FRONT ? 'front' : 'back',
+					stateFlags & STATE_CULL_NONE
+						? 'none'
+						: ((stateFlags & STATE_CULL_FRONT) !== 0) !== ((stateFlags & STATE_MIRRORED) !== 0)
+							? 'front'
+							: 'back',
 				frontFace: 'ccw',
 			},
 			// Reversed depth: 1 at the near plane, 0 at the far plane. Without the depth test a surface

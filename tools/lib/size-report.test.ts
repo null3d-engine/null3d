@@ -616,6 +616,11 @@ describe('DOWNLOADS', () => {
 		expect(pipelined[0]?.parts).toContain('render-worker-webgpu.js');
 		expect(pipelined[0]?.parts).not.toContain('render-worker-webgl2.js');
 		expect(pipelined[1]?.parts).toContain('render-worker-webgl2.js');
+		// Every WebGL2 start asks for the hidden draws before its first frame, and no WebGPU start.
+		for (const { mode, parts } of DOWNLOADS)
+			expect(parts.filter((part) => part.endsWith('-warm-draws.js'))).toHaveLength(
+				mode.endsWith(', WebGL2') ? 1 : 0,
+			);
 		for (const { parts } of DOWNLOADS) {
 			const shared = parts.filter((part) => part.endsWith('-gpu-shared.js'));
 			expect(shared).toHaveLength(1);

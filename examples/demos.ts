@@ -130,9 +130,14 @@ export interface Demo {
 	 */
 	momentTransparency?: boolean;
 	/**
-	 * The frame rate that the demo's page asks the engine to defend, as the `targetFps` option of
-	 * `createEngine`: a cinematic scene asks for 30, so the calibration and the governor choose the
-	 * richest picture that holds 30 frames a second.
+	 * The anti-aliasing mode that the demo asks for on every preset. A demo asks for `msaa` where
+	 * lines thinner than a pixel, small lights or small text carry its picture. FXAA breaks them.
+	 */
+	antialias?: 'msaa';
+	/**
+	 * The minimum frame rate that the engine picks the demo's preset for, as the `targetFps` option
+	 * of `createEngine`. It never limits the rate. Without it the minimum is 60, which the showcase
+	 * scenes keep.
 	 */
 	targetFps?: number;
 	/**
@@ -209,7 +214,6 @@ export const DEMOS: readonly Demo[] = [
 		sound: true,
 		hold: 0.5,
 		cinematic: true,
-		targetFps: 30,
 		// Its water mirrors the sky in a pass of its own. Every control and preset keeps to the sun, the
 		// sky's light, the environment, the lanterns' lamps, a grid of light probes and the light that
 		// the screen shows.
@@ -231,7 +235,6 @@ export const DEMOS: readonly Demo[] = [
 		assets:
 			'Shows how thousands of trees load from optimized glTF models built by script in Blender, with levels of detail and far cards, and how the loops of the sea, the surf, the wind, the leaves, the cars and the bus load once the speaker button starts the sound.',
 		momentTransparency: true,
-		targetFps: 30,
 		controls: SHOWCASE_CONTROLS,
 		sound: true,
 		hold: 0.5,
@@ -274,6 +277,7 @@ export const DEMOS: readonly Demo[] = [
 		summary:
 			'A new car under softbox area lights on a mirror floor in a dark studio, with a tablet beside it. A tap on the tablet changes the paint, the wheels, the trim or the lights, and the car takes the change at once. The car turns on the spot, then drives out through the opening into a short wet street, where the lamps and the neon signs streak down the asphalt and the lit fog catches their light.',
 		controls: [{ keys: ['Click'], does: 'change the car on the tablet' }],
+		antialias: 'msaa',
 		hold: 1,
 		cinematic: true,
 		timeoutSeconds: 300,
@@ -768,6 +772,7 @@ export const DEMOS: readonly Demo[] = [
 		scene: 'Spark fountain',
 		summary:
 			'A fountain of 2,000 glowing sparks in one sprite batch at nightfall, a neon helix of wide lines in world units, and dashes that run around the rim of a pool that reflects them all.',
+		antialias: 'msaa',
 		hold: 2,
 		timeoutSeconds: 60,
 	},
@@ -795,6 +800,19 @@ export const DEMOS: readonly Demo[] = [
 		// Runs 52091367284 and 52129157875 timed out at 60 s after 242 presented frames
 		// on SwiftShader, so the particles demo takes 5 minutes there.
 		timeoutSeconds: 300,
+	},
+	{
+		name: 'heat-shimmer',
+		group: 'Light, materials and effects',
+		sketch: new URL('./heat-shimmer/sketch.ts', import.meta.url),
+		title: 'Heat shimmer',
+		scene: 'Sunlit square in hot air',
+		summary:
+			'Hot air bends the view over a sunlit square: checker paving, a tiled wall and warm roofs wobble behind two boxes of heat, while red posts before the air keep their straight edges. S turns the shimmer off and on, and the strength choice makes the air gentle or hot.',
+		controls: [{ keys: ['S'], does: 'Heat shimmer on or off' }],
+		choices: [{ name: 'heat', label: 'Strength', options: ['Hot', 'Gentle'] }],
+		hold: 1.5,
+		timeoutSeconds: 60,
 	},
 	{
 		name: 'security-camera',
@@ -1046,6 +1064,7 @@ export const DEMOS: readonly Demo[] = [
 		scene: '100,000 columns',
 		summary:
 			'100,000 columns in one batch at golden hour, and 10,000 on phones, with 30,000 to 100,000 hover cars streaming along the sky lanes above them. The sketch writes the height of every column, and the traffic-lanes add-on moves the cars in the vertex shader, so a frame costs no work per car.',
+		antialias: 'msaa',
 		hold: 2,
 		timeoutSeconds: 180,
 	},
@@ -1059,6 +1078,7 @@ export const DEMOS: readonly Demo[] = [
 		summary:
 			"A grove of oaks, birches and firs, with bushes, ferns and grass at its feet, all made in code and swaying in the wind add-on's field. Each plant's material reads the air at its root, so trunks stay firm while crowns, fronds and blades bend and flutter. In Gusts, long gusts blow hard for a few seconds, each from its own direction: the grove leans with them and springs back past rest as they calm. Sway gives a breeze that rises and falls while it turns. Set the wind's strength and its bearing on the sliders. The Hold button stops the air, so a still frame can be compared with a moving one.",
 		controls: [],
+		antialias: 'msaa',
 		hold: 2,
 		// The grove's crowns and grass take CI's software GPU between two minutes and a little over five
 		// to draw and capture on WebGL2, by the machine, so the wait takes the 600 s ceiling that the

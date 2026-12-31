@@ -47,6 +47,7 @@ Run the pass on a development build first, because its console names faults that
 | Too much geometry | `triangles`, against the size of the objects on the screen | Give file meshes levels of detail, and simplify what never fills the view ([Levels of detail](../concepts/lod.md)) |
 | Too many layers of pixels | GPU time that falls with a smaller canvas | Cut out leaves with `alphaMode: 'mask'` instead of blending, keep large see-through surfaces few, and cap the pixel ratio ([See-through objects](#see-through-objects)) |
 | Lights and shadows | GPU time that falls with shadows off | Fewer lights that cast shadows, and shorter light ranges ([Point and spot lights](#point-and-spot-lights), [Shadows](#shadows)) |
+| MSAA in a scene with costly light | GPU time that falls with `?aa=fxaa`, on a page that asks for `antialias: 'msaa'` or draws Ultra | MSAA multiplies the cost of the light. Draw with FXAA, as the presets below Ultra do, or make the light cheaper ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)) |
 | Post effects | GPU time that falls with each effect off | Keep the effects on, and let the [quality presets](../concepts/quality-presets.md) and the governor lower or turn them off ([Post effects](#post-effects-and-scene-passes)) |
 | Memory | The peak, against the device's limit | Smaller compressed textures, indexed meshes, and rays that test only the `layers` they need ([Memory peak](#memory-peak), [Raycasts](../api/raycast.md)) |
 
@@ -241,6 +242,10 @@ The preset sets every quality setting, from the pixel ratio cap to the effects' 
 WebGL2 draws the depth prepass on every preset, and no preset turns on occlusion culling there.
 
 The pixel ratio cap often decides GPU time on a phone, because the GPU shades each device pixel. Low caps the ratio at 1.5, which fills a quarter of the pixels of a phone screen at ratio 3.
+
+Every preset below Ultra smooths edges with FXAA, on every kind of device. MSAA multiplies the cost of a scene's light. It is almost free in a light scene, and can add more than half to the opaque pass of a heavy one. Ask for `antialias: 'msaa'` where thin lines carry the picture, and measure the scene with it. Such lines are wires, fences, railings, thin twigs and text in the scene ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)).
+
+Judge detail by its size to the eye, in CSS pixels. A dense screen shows each leaf and each small triangle through more pixels, so a limit in device pixels draws much more there for a gain that few people see. Dense foliage is the usual case: its many small triangles also cost most with MSAA. Thin it with distance before you drop an effect ([Leaf cards](../concepts/lod.md#leaf-cards)), hand it over to flat cards at a height in CSS pixels ([viewRows](../api/impostors.md#hand-the-near-meshes-over-to-the-cards)), and compare the pictures at full size. The GPU shades blocks of two by two pixels for each triangle, so a triangle of a few pixels pays for its light two or three times, also behind a depth prepass.
 
 Measure at the presets that your users get. `engine.mode.preset` names the preset that runs, and the `?preset=low` switch fixes one for a test.
 
@@ -468,9 +473,9 @@ Masked and hashed materials need no sort and no second draw, and neither do mate
 
 ## Textures and memory
 
-Textures take most of a scene's GPU memory. Each preset gives textures a memory budget ([budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs)). When the scene's textures pass it, the engine drops the largest mip levels of the largest textures. It loads them again when room comes back.
+Textures take most of a scene's GPU memory. Each preset gives textures a memory budget ([budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs)). When the scene's textures pass it, the engine drops their largest mip levels. It loads them again when room comes back.
 
-`quality.textureMemory` reports the bytes in use, the budget and the levels dropped ([Quality presets](../concepts/quality-presets.md#texture-memory)).
+`quality.textureMemory` reports the bytes in use, the budget and the levels dropped ([Quality presets](../concepts/quality-presets.md#texture-memory)). Meshes, shadow maps and the canvas's pixels have limits too. `engine.measure` reports each beside its limit ([Fixed limits](../concepts/quality-presets.md#fixed-limits)).
 
 - Load large textures from KTX2 files. The GPU keeps them compressed, at a quarter or an eighth of the memory of plain RGBA. `bunx @null3d/cli assets optimize` encodes them ([The asset pipeline](assets-pipeline.md)).
 - The engine keeps each transcoded KTX2 texture in its [cache of derived data](../api/assets.md#the-cache-of-derived-data), so a repeat visit skips the transcoder. On an iPad Pro, a repeat visit to the S6 benchmark's city, with its 120 textures, was ready 50% sooner. On phones in a device cloud it was ready about 6% sooner, because other start work takes most of their time.
@@ -531,6 +536,7 @@ Each shadow cascade that draws in a frame costs a pass over its casters, and its
 
 - Mark only the objects whose shadows matter as casters, with `castShadows`.
 - Use fewer cascades, a shorter shadow distance, or a higher `farCascadeInterval`, so the far cascades draw less often.
+- With [soft edges](../concepts/shadows.md#soft-edges-that-follow-the-distance) (`angularSize`), lower `softShadowSamples`, or use a coarser shadow map. The pixels under tall casters and a low sun cost the most.
 - Give shadows only to the spot and point lights that need them, and keep their ranges short. A moving caster near a point light draws the tiles of the cube faces that it touches, one to three of six.
 
 Where the governor runs, by default on phones and tablets, it lowers the far cascades' rate and the shadow filter when frames run long, after the render scale ([The frame-budget governor](../concepts/quality-presets.md#the-frame-budget-governor)).
@@ -543,6 +549,7 @@ Each post effect adds full-screen work, which grows with the pixels drawn:
 - Ambient occlusion adds the depth prepass and three passes at half size. In the engine's ambient occlusion scene at 3,024 x 1,518 pixels on a MacBook Pro, the earlier three.js-style search added 2.42 ms per frame, where three.js's `GTAOPass` added about 5.3 ms. On the S6 benchmark page at High, the bitmask search raises the frame's GPU time by about 1.4 ms over that search, from 11.00 to 12.37 ms. Low and Medium leave it off.
 - Each custom effect that reads other pixels costs a full-screen pass. The engine joins the effects that read only their own pixel, and can fold the last into the final pass ([Custom passes](custom-passes.md#cost)).
 - A scene pass culls and draws the scene again, at the size of its texture. Keep the texture small, and give the pass a cadence with `render.setPassEvery` so it draws in some frames only. A pass that nothing shows costs nothing ([Render to a texture](custom-passes.md#drawing-less-often)).
+- A reflection pass draws the scene again for a surface that may be out of sight. Name the surface with the pass's `shownBy`, and the reflection rests while no camera sees it, or while the ground hides it. The water and terrain add-ons do this for you ([Reflections out of sight](../api/render.md#reflections-out-of-sight)).
 
 The [post effects demo](https://github.com/null3d-engine/null3d/tree/main/examples/post-effects) chains several effects in one neon alley. The [security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) draws a scene pass into a monitor.
 

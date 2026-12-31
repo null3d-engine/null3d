@@ -117,21 +117,16 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 			'SwiftShader\u2019s WebGL2 rounds the thin settling leaf cards and their light differently from the real GPU (2.59% of pixels), while the leaves, their motion and the ground agree.',
 	},
 	{
-		tests: ['clouds-layers-sea', 'clouds-near-tower'],
-		atMost: 1,
+		tests: ['demo-contact-shadows'],
+		atMost: 0.6,
 		reason:
-			'SwiftShader marches these cloud layers with fewer steps on the software GPU, so its paths round the thin cloud edges a little differently (at most 0.65 points past the real GPU), while the clouds and their reflections agree.',
+			'The grass light-through glow adds fine blade detail. SwiftShader\u2019s WebGPU and WebGL2 pictures differ 0.51 points more than the real GPU\u2019s two tiers (1.52% against 1.01%), while the scene, its shadows and its colors agree.',
 	},
 	{
-		tests: ['demo-sea-of-cloud'],
-		atMost: 1,
+		tests: ['grass-backlight'],
+		atMost: 5,
+		blockAtMost: 120,
 		reason:
-			'SwiftShader marches the volumetric clouds with fewer steps, so its WebGPU and WebGL2 paths round the cloud edges a little differently (about 0.79 points past the real GPU), while the sea, sky and timelapse agree.',
-	},
-	{
-		tests: ['mirror-clouds-drift', 'mirror-clouds-turn'],
-		atMost: 1.2,
-		reason:
-			'SwiftShader marches the mirrored cloud layers with fewer steps, so its paths round the moving cloud edges a little differently (at most 1.02 points past the real GPU), while the tower, mirror and water agree.',
+			'Thin alpha-tested grass blades at single-pixel scale: SwiftShader rasterizes the blade ties differently, so 4.61% of the picture differs from the real GPU\u2019s in single pixels (114 in the worst block), while the blades, their density and the brightness agree.',
 	},
 ];

@@ -107,6 +107,29 @@ In Auto, the Camera group of the controls shows a slider of the route's time, fr
 
 In hold mode the engine runs no check, and the preset follows the device's kind. The image tests do not use `startDemo`. The manifest draws each demo's sketch through the test pages, so the examples page does not change their images.
 
+## The showcases and the presets' limits
+
+Low, Medium and High give each scene a fixed limit on texture memory, geometry memory, shadow map memory and the canvas's pixels ([Quality presets](../docs/concepts/quality-presets.md#fixed-limits)). No showcase page draws in CI, so `tools/showcase-limits.json` keeps what each showcase takes at each of these presets, and `tools/showcase-limits.test.ts` judges the record without a drawing. The test fails when:
+
+- a showcase takes more than a limit, or the engine cut something of it that the test does not list
+- a showcase or a preset has no figures
+- a file of the showcase changed since its figures, apart from its tests
+- a preset's limit changed since the figures
+
+One command measures again, on a computer with a GPU:
+
+```sh
+bun run examples:build
+bun run examples:preview
+bun tools/showcase-limits.ts --demo island
+```
+
+The record holds what each showcase took (`used`) and what it asked for without the limit (`asked`). `used` also counts the room that the buffers of the meshes keep to grow and the free layers of texture arrays, so set a limit from `asked`. For a model with stages, `asked` counts the next stage that waits for room, and not those after it. The tool reads the page once a second after the scene settled, so it misses a peak while the scene loads.
+
+Only a run of the whole camera route writes the record, so `--seconds` goes with `--survey` alone. An error in the page's console ends a run without a figure, because a part of the scene can then be missing.
+
+The test cannot see a change of the engine, of the code under `examples/lib/` or of the sample files that a showcase loads, that makes the same showcase take more. Measure the showcases again after a change of how the engine stores meshes, textures or shadow maps.
+
 ## The examples' shader list
 
 The repository records the list of its examples with its own script, which runs the same recorder over every demo and over the null3D half of every comparison with three.js. The website ships both from this one list, so a page that the recording skips asks for words that the list lacks. A material whose shading word the list lacks draws nothing, while its shadows, which draw with another word, stay. A material that places its own vertices draws its depth prepass with its shading word too, so the engine's warning may name the prepass build. The comparisons run live at each preset on each GPU path, because a preset changes the bits that a material asks for, such as the shadows that it receives. A demo also runs live at each preset, because a visitor can switch to any preset while the page runs, and a state that is reachable only at another preset would otherwise stay out of the list. The live recorder presses every HUD button, the Lighting tab's Shadows among them: with the sun's shadows off, a material stops receiving them and asks for a word without that bit, which a held frame never draws. `tools/example-record-targets.ts` lists the pages, and its test checks that every demo and every comparison is there.
@@ -117,7 +140,11 @@ bun run examples:preview
 bun tools/shader-permutations.ts --pages demos
 ```
 
+The script also writes `examples/pipeline-lists.json`: the pipelines that the first frame of each showcase builds, by the showcase, the GPU path, the device's fixed shader bits and the preset. The examples build ships that file when it is there, so a first visit builds a showcase's pipelines during the load. Without it, a first visit builds each pipeline when its command comes. A run of named `--page` or `--live` pages writes a pipeline list only to the file that `--pipelines` names, and joins the lists to the ones that the file holds; without `--pipelines` the examples' file stays as it is. The recording needs the sample content and a computer with a GPU of its own: a page whose models are missing never draws its first frame. Every page of the build downloads the whole file, so the script leaves out the small demos and the comparisons (`LISTED_SKETCHES` in `tools/example-record-targets.ts`). A custom material's entry holds the hash of its WGSL and of the shared modules that it reaches. After a change to those, its entries match nothing until the next recording ([D-551](decisions/D-551-webgl2-hidden-draws.md)).
+
 The empty variable builds the full set, so the recording sees every word. The preview serves HTTPS on the port that `NULL3D_PORT` names, or on 5173, because a secure origin makes WebGPU, and so the High and Ultra presets, available. The script writes `examples/shader-permutations.txt`. Its `--page-root` names the address that the pages sit under: `/` for a preview of the built site, or `/examples/` for the repository's own dev server. The island's pages record with its highest walker count, a state that its controls cannot reach.
+
+The held run of a page loads it at Low, High and Ultra on each GPU path. Low and High draw with FXAA and Ultra with MSAA ([D-556](decisions/D-556-fxaa-below-ultra.md)), so the list holds the words of both modes. Record the list again whenever the mode of a preset changes: a desktop at High otherwise asks for words that only another preset had recorded.
 
 A recording shows the words that it has found so far on `__null3dPermutationsHeard`. It puts the answer on `__null3dPermutations` only when the drawing thread answers, and the recorder waits for the answer. Both once shared one global, so the recorder took a held frame's first streamed word for the whole answer.
 
@@ -1161,6 +1188,7 @@ Creek is a garden on the flat top of a round cliff that stands in a sea of cloud
 | Land (`land.ts`) | The cliff's top: the creek's bed and its pool, the gravel and its moss islands, the hill and the terrace. The hill's front and right side stand in rock shelves of different heights, which run out into the slope in places. Moss covers the rest in patches between shelves of bare rock, and it runs down the creek's banks to the water. Everything that stands on the ground asks this module for its height |
 | Walls (`cliff.ts`) | Gray-green volcanic rock that hangs from the rim into the cloud, in steep pillars with deep cracks. It is one mesh, and its top row lies on the land's rim, so the two meet with no seam. The broad faces stand near upright, because a face that leans back catches the blue of the sky |
 | Clouds (`clouds.ts`) | The sea of cloud, a field of heights from a map of billows made in code. One sphere round the camera follows each view ray into the field, so the billows have soft edges and the walls sink into them with no line. A far dome carries the overcast and the far sea. In the evening and at dawn it also lays a thin violet layer over the sky, and the glow of the low sun over the sun's own bearing. Both follow the sun's height, and the sky's clouds, the stars and the moon show through the layer |
+| Kept clouds (`cloud-turns.ts`) | At High on WebGPU, a compute pass marches some pixels of the open sea of cloud in each frame, and carries the others along with the camera and the clouds' drift. The sea keeps the picture's full resolution. A round takes half a second at most, so a frame marches one pixel in 16 at 60 frames a second, one in 8 at 30, and one in 4 at 10 to 15. A fast camera or light takes fewer frames too, and a cut marches every pixel. Reading a moved pixel softens its edge, so the material makes the edges that it shows stronger again, which brings no lost detail back. A pixel that comes into view marches in that frame. In hold mode and in a replay, every frame marches every pixel. Where rock ends a view ray, the cloud's material marches as before. The pass keeps 16 bytes for each pixel, and leaves with the preset High. Low and Medium go without it, and Ultra marches every pixel. `cloud-turns` in the address holds the turns of a round, and 1 marches every pixel |
 | Garden (`garden.ts`, `steps.ts`) | The statue on its slab, the roofed gate with its dragons, the lanterns, the boulders, from seven model files with their own lower levels. Rough rocks made in code stand in broken runs in the edges and faces of the hill's shelves. Each model sits on the lowest ground under its footprint. `steps.ts` lays the flights of stone steps from the creek to the terrace |
 | Plants (`plants.ts`, `valley.ts`, `foliage.ts`) | Pines, maples, garden ground plants, ferns and sedges from four model files. `foliage.ts` draws the pictures that the shrubs, the sedges and the small conifers wear, in code: two leaves and a blade with veins and relief, and the needles. The trees stand by hand where the concept has them, and rules place the ground cover from one seed. On the cliff's wall, plants hang in groups of three or four, only where the rock beside the root carries them. Each takes less light the more rock stands out round it, and lets little of it through, or it would glow in the shade. Each kind draws as one instance batch for each part, through the shared wind material (`examples/lib/sway.ts`) |
 | Stones (`stones.ts`) | Mossy rocks in and along the creek, as instance batches with shadows. The rocks in the current copy the garden's boulder models. The banks and the gravel's islands wear dark stones cut by flat faces, made in code as the cliff's edge stones are. Along the banks they stand in groups of three sizes that touch, sunk by a third or more, with half of each large one in the water. A row of them ends the gravel at the hill's foot. Pebbles lie on the bed and cast no shadow |
@@ -1223,7 +1251,7 @@ The demos' groups are the owner's ruling. In the sidebar's order, they are Showc
 | --- | --- |
 | Showcase | creek, island, skyway |
 | Building scenes | generators, mesh-arrays, extra-shapes, vertex-updates, objects, layers, vegetation-wind, rooftop |
-| Light, materials and effects | showroom, environment, aurora, canvas-screen, coat-and-sheen, iridescence-and-anisotropy, property-animation, translucency, subsurface, reflection-probes, shader-inputs, water, ocean, weighted-transparency, relief, multiple-views, time-of-day, decals, atmosphere, sea-of-cloud, contact-shadows, hero-shadow, camera-lens, motion-blur, wet-street, bounce-light, auto-exposure, depth-only, tone-mapped, light-shafts, gltf-model, post-effects, sprites-lines, rain, particles, security-camera, area-lights, spot-cookies |
+| Light, materials and effects | showroom, environment, aurora, canvas-screen, coat-and-sheen, iridescence-and-anisotropy, property-animation, translucency, subsurface, reflection-probes, shader-inputs, water, ocean, weighted-transparency, relief, multiple-views, time-of-day, decals, atmosphere, sea-of-cloud, contact-shadows, hero-shadow, camera-lens, motion-blur, wet-street, bounce-light, auto-exposure, depth-only, tone-mapped, light-shafts, gltf-model, post-effects, sprites-lines, rain, particles, heat-shimmer, security-camera, area-lights, spot-cookies |
 | Motion and interaction | character, look-at, input, walk-and-fly, morph-flowers, css3d-labels, picking, gizmos, sound, math, replay |
 | Scale | terrain, splats, galaxy, instances, forest, impostors, far-from-origin, large-world |
 | Testing and tools | hold-mode |

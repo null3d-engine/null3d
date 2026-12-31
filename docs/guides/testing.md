@@ -330,7 +330,7 @@ The KTX2 loader transcodes each image at the size that its file stores, with eve
 
 A file larger than the device's maximum texture size fails with [E1412](../errors/E1412.md). The [texture memory budget](../concepts/quality-presets.md#texture-memory) can still drop the largest mip levels of a texture from a file ([budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs)). The GPU then samples a smaller size, such as 2048 x 2048 or less for a 4096 x 4096 map.
 
-Low sets that budget to 256 MiB. Keep the scene under it, or raise it with the `textureMemoryMiB` option of `createEngine` or `quality.set({ textureMemoryMiB })` ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts)). Give the test fewer maps and smaller ones, and leave out the maps that its check does not need.
+Low sets that budget to 256 MiB. Keep the scene under it: only the page's `raiseLimits` option raises it, and the page then no longer tests what Low promises ([Fixed limits](../concepts/quality-presets.md#fixed-limits)). Give the test fewer maps and smaller ones, and leave out the maps that its check does not need.
 
 ### Start the loads together
 
@@ -454,7 +454,7 @@ When the path that you ship matters, test it once on a machine with a GPU. There
 | `?preset=low`, `?preset=medium`, `?preset=high`, `?preset=ultra` | Fix the quality preset, within the GPU path's highest, and it wins over the crash marker: a crashed start does not lower it |
 | `?aa=msaa`, `?aa=fxaa`, `?aa=none` | Set the anti-aliasing mode, in place of the `antialias` option. A phone or tablet without transient attachments still draws FXAA for `msaa` on WebGPU ([Anti-aliasing](../concepts/backends.md#color-and-anti-aliasing-on-each-tier)) |
 | `?min-ratio=1`, `?min-ratio=0` | Set the fewest device pixels per CSS pixel that the scene draws at, in place of the `minPixelRatio` option, or take that floor away ([A floor in CSS pixels](../concepts/quality-presets.md#a-floor-in-css-pixels)) |
-| `?target-fps=display`, `?target-fps=90` | Set the frame rate that the calibration and the governor defend, in place of the `targetFps` option: the display's full rate, or at most that many frames per second ([The target frame rate](../concepts/quality-presets.md#the-target-frame-rate)) |
+| `?target-fps=display`, `?target-fps=90` | Set the minimum frame rate that the calibration and the governor defend, in place of the `targetFps` option: the display's full rate, or that many frames per second. It does not limit the frame rate, as `?fps=` does ([The target frame rate](../concepts/quality-presets.md#the-target-frame-rate)) |
 | `?check=fresh` | Measure the quality preset again, as on a first visit, instead of taking the stored result of an earlier [calibration](../concepts/quality-presets.md#after-the-calibration) |
 | `?builds=fresh` | Start each pipeline build when the first frame asks for it, as on a first visit, instead of building the [stored list](loading-screens.md#repeat-visits) of an earlier start's first frame ahead of it |
 | `?shaders=fresh` | Compile every shader again, as on a first visit, instead of reusing what the browser compiled before |

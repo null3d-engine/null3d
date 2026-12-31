@@ -2747,6 +2747,12 @@ impl ParticleDepthCopy {
     /// Forgets the bind group, so the next frame makes it again, after the thread that draws
     /// replaced the GPU.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
         self.bound = 0;
     }
 }

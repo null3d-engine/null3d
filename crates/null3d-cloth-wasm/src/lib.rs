@@ -30,7 +30,7 @@ use drawn::{Drawn, Shapes};
 use grid::Grid;
 use layout::*;
 use math::*;
-use null3d_wind::{RING_SLOTS, SETTINGS_FLOATS, SLOT_FLOATS, Settings, Slot, velocity};
+use null3d_wind::{GUST_SLOT, RING_SLOTS, SETTINGS_FLOATS, SLOT_FLOATS, Settings, Slot, velocity};
 use solve::{Air, FASTEST, Rope};
 
 /// The steps that a piece takes to pass between its bend and the solver.
@@ -160,7 +160,8 @@ fn run(room: &mut Room) {
     let count = |i: usize| fixed[i] as usize;
     let (steps, pieces, slots) = (count(H_STEPS), count(H_PIECES), count(H_SLOTS));
     let first_step = fixed[H_STEP];
-    let (mut settings, ring) = read_air(fixed);
+    let (mut settings, sent) = read_air(fixed);
+    let mut ring = sent;
     let patterns = count(H_PATTERN_AT);
     let pattern = |k: f32| &fixed[patterns + k as usize * PATTERN..][..PATTERN];
     let (piece_at, slot_at) = (count(H_PIECE_AT) - live, count(H_SLOT_AT) - live);
@@ -228,6 +229,7 @@ fn run(room: &mut Room) {
             }
         }
         settings.time = f64::from(step) / f64::from(RATE);
+        ring[GUST_SLOT] = sent[GUST_SLOT].waned(settings.time);
         for p in 0..pieces {
             let from = piece_at + p * PIECE;
             if moving[from + C_ALIVE] == 0.0 {

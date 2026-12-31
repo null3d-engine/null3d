@@ -4,6 +4,7 @@
 // each further measurement is twice as long as the one before, or repeats as it is while the
 // engine draws nothing at all.
 import type { Engine, FrameMetrics } from '@null3d/engine';
+import { windowIsWhole } from './whole-window';
 
 /**
  * Measures the engine for `seconds`, then again for twice as long each time, until `enough` returns
@@ -41,8 +42,9 @@ export async function framesDrawn(engine: Engine, seconds = 0.5, windows = 10): 
  * Measures the engine for `seconds`, then again for twice as long each time while the measurement
  * holds no frame: a software GPU on a busy machine can take longer than one window for a frame, and
  * a window without one says nothing about the work the engine does. A repeat of the same window
- * never holds a frame that does not fit, so each further window doubles. The last measurement comes
- * back after `windows` measurements, whatever it holds.
+ * never holds a frame that does not fit, so each further window doubles. A window that misses the
+ * GPU time of its only timed frame repeats too (`windowIsWhole`). The last measurement comes back
+ * after `windows` measurements, whatever it holds.
  */
 export async function measureDrawing(
 	engine: Engine,
@@ -50,6 +52,7 @@ export async function measureDrawing(
 	windows = 4,
 ): Promise<FrameMetrics> {
 	let stats: FrameMetrics | undefined;
+	const timer = engine.capabilities.features.includes('timestamp-query');
 	await measureUntil(
 		engine,
 		seconds,
@@ -57,7 +60,7 @@ export async function measureDrawing(
 		(more) => {
 			stats = more;
 		},
-		() => (stats?.frames ?? 0) > 0,
+		() => stats !== undefined && windowIsWhole(stats, timer),
 	);
 	if (!stats) throw new Error('the page took no measurement');
 	return stats;

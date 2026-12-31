@@ -1,4 +1,6 @@
 import { describe, expect, it, spyOn } from 'bun:test';
+import { OP_CREATE_RENDER_PIPELINE } from '../generated/gpu';
+import type { PipelineList } from '../gpu/early-builds';
 import { JoinedBuilds } from '../gpu/effect-join';
 import { GpuMemory } from '../gpu/memory';
 import {
@@ -32,6 +34,11 @@ import {
  * three, so a list that the sketch records again after a prepare moves its draw section. It lists
  * where each list it prepared starts, whether that list built ahead, and where each replay started.
  */
+/** A pipeline list that the fake backend lists. */
+const LISTED: PipelineList = {
+	commands: [{ op: OP_CREATE_RENDER_PIPELINE, template: 1, operands: [0, 1, 2, 1, 0, 3, 0, 0] }],
+};
+
 function fakeBackend() {
 	return {
 		building: false,
@@ -92,15 +99,15 @@ function fakeBackend() {
 		gpuMemory: new GpuMemory(),
 		joins: new JoinedBuilds(new Map()),
 		readSink: undefined,
-		early: [] as Uint32Array[],
+		early: [] as PipelineList[],
 		lostBuilds: [] as number[],
 		listings: 0,
-		buildEarly(list: Uint32Array) {
+		buildEarly(list: PipelineList) {
 			this.early.push(list);
 		},
 		takeListing() {
 			this.listings++;
-			return this.listings === 1 ? { pipelines: 1, list: Uint32Array.of(1) } : undefined;
+			return this.listings === 1 ? { pipelines: 1, list: LISTED } : undefined;
 		},
 	};
 }
@@ -115,6 +122,23 @@ function setup() {
 }
 
 describe('FrameReplay', () => {
+	it('tells the backend of an earlier stall before it asks for the hidden draws', () => {
+		const control = createControlBuffer(false);
+		Atomics.store(controlViews(control).slots, Slot.BuildsAheadStall, 1);
+		const heard: string[] = [];
+		const backend = {
+			...fakeBackend(),
+			watchStall: (slots: Int32Array) => {
+				heard.push(`stall ${Atomics.load(slots, Slot.BuildsAheadStall)}`);
+			},
+			startWarm: () => {
+				heard.push('hidden draws');
+			},
+		};
+		new FrameReplay(backend, new WebAssembly.Memory({ initial: 1 }), control);
+		expect(heard).toEqual(['stall 1', 'hidden draws']);
+	});
+
 	it('gives the sketch thread every joined shader that failed in one step, in a place of its own', () => {
 		const { slots, backend, replay } = setup();
 		const places = () => slots.subarray(Slot.JoinFailed0, Slot.JoinFailed7 + 1);
@@ -286,11 +310,15 @@ describe('FrameReplay', () => {
 		const control = createControlBuffer(false);
 		const backend = fakeBackend();
 		const memory = new WebAssembly.Memory({ initial: 1 });
-		const heard: number[][] = [];
-		const early = Uint32Array.of(7, 1, 2);
+		const heard: PipelineList[] = [];
+		const early: PipelineList = {
+			commands: [
+				{ op: OP_CREATE_RENDER_PIPELINE, template: 7, operands: [1, 0, 0, 1, 0, 0, 0, 0] },
+			],
+		};
 		const replay = new FrameReplay(backend, memory, control, {
 			earlyBuilds: early,
-			listBuilds: (list) => heard.push(Array.from(list)),
+			listBuilds: (list) => heard.push(list),
 		});
 		expect(backend.early).toEqual([early]);
 		replay.prepare(1);
@@ -298,7 +326,7 @@ describe('FrameReplay', () => {
 		replay.replay(1);
 		replay.prepare(2);
 		replay.replay(2);
-		expect(heard).toEqual([[1]]);
+		expect(heard).toEqual([LISTED]);
 		expect(backend.listings).toBe(1);
 	});
 
@@ -306,9 +334,9 @@ describe('FrameReplay', () => {
 		const control = createControlBuffer(false);
 		const backend = fakeBackend();
 		const memory = new WebAssembly.Memory({ initial: 1 });
-		const heard: number[][] = [];
+		const heard: PipelineList[] = [];
 		const replay = new FrameReplay(backend, memory, control, {
-			listBuilds: (list) => heard.push(Array.from(list)),
+			listBuilds: (list) => heard.push(list),
 		});
 		replay.prepare(1);
 		replay.replay(1, false);
@@ -320,7 +348,7 @@ describe('FrameReplay', () => {
 		replay.prepare(3);
 		replay.replay(3);
 		expect(backend.listings).toBe(1);
-		expect(heard).toEqual([[1]]);
+		expect(heard).toEqual([LISTED]);
 		expect(replay.firstFramePipelines).toBe(1);
 		replay.replay(4);
 		expect(backend.listings).toBe(1);

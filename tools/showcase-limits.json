@@ -1,0 +1,251 @@
+{
+	"creek": {
+		"files": "41ac81bc68b7d2d4",
+		"presets": {
+			"low": {
+				"textures": {
+					"used": 66335124,
+					"asked": 52916212,
+					"limit": 268435456,
+					"cut": false
+				},
+				"geometry": {
+					"used": 48589568,
+					"asked": 32416856,
+					"limit": 134217728,
+					"cut": false
+				},
+				"shadows": {
+					"used": 4194304,
+					"asked": 4194304,
+					"limit": 16777216,
+					"cut": false
+				},
+				"pixels": {
+					"used": 3686400,
+					"asked": 3686400,
+					"limit": 3686400,
+					"cut": false
+				}
+			},
+			"medium": {
+				"textures": {
+					"used": 69484944,
+					"asked": 54345716,
+					"limit": 536870912,
+					"cut": false
+				},
+				"geometry": {
+					"used": 55123968,
+					"asked": 36773328,
+					"limit": 268435456,
+					"cut": false
+				},
+				"shadows": {
+					"used": 16777216,
+					"asked": 16777216,
+					"limit": 75497472,
+					"cut": false
+				},
+				"pixels": {
+					"used": 8294400,
+					"asked": 8294400,
+					"limit": 8294400,
+					"cut": false
+				}
+			},
+			"high": {
+				"textures": {
+					"used": 66343312,
+					"asked": 57389044,
+					"limit": 1073741824,
+					"cut": false
+				},
+				"geometry": {
+					"used": 56951808,
+					"asked": 39181512,
+					"limit": 536870912,
+					"cut": false
+				},
+				"shadows": {
+					"used": 33554432,
+					"asked": 33554432,
+					"limit": 268435456,
+					"cut": false
+				},
+				"pixels": {
+					"used": 20358144,
+					"asked": 20358144,
+					"limit": 20358144,
+					"cut": false
+				}
+			}
+		}
+	},
+	"island": {
+		"files": "c938fcf3228197a2",
+		"presets": {
+			"low": {
+				"textures": {
+					"used": 157677636,
+					"asked": 146578116,
+					"limit": 268435456,
+					"cut": false
+				},
+				"geometry": {
+					"used": 134099968,
+					"asked": 106834848,
+					"limit": 134217728,
+					"cut": false
+				},
+				"shadows": {
+					"used": 4194304,
+					"asked": 4194304,
+					"limit": 16777216,
+					"cut": false
+				},
+				"pixels": {
+					"used": 3686400,
+					"asked": 3686400,
+					"limit": 3686400,
+					"cut": false
+				}
+			},
+			"medium": {
+				"textures": {
+					"used": 165367196,
+					"asked": 156714344,
+					"limit": 536870912,
+					"cut": false
+				},
+				"geometry": {
+					"used": 183861760,
+					"asked": 126439312,
+					"limit": 268435456,
+					"cut": false
+				},
+				"shadows": {
+					"used": 25165824,
+					"asked": 25165824,
+					"limit": 75497472,
+					"cut": false
+				},
+				"pixels": {
+					"used": 8294400,
+					"asked": 8294400,
+					"limit": 8294400,
+					"cut": false
+				}
+			},
+			"high": {
+				"textures": {
+					"used": 162483640,
+					"asked": 159161028,
+					"limit": 1073741824,
+					"cut": false
+				},
+				"geometry": {
+					"used": 223448320,
+					"asked": 160308208,
+					"limit": 536870912,
+					"cut": false
+				},
+				"shadows": {
+					"used": 67108864,
+					"asked": 67108864,
+					"limit": 268435456,
+					"cut": false
+				},
+				"pixels": {
+					"used": 20358144,
+					"asked": 20358144,
+					"limit": 20358144,
+					"cut": false
+				}
+			}
+		}
+	},
+	"skyway": {
+		"files": "fc89ba6fbc01d170",
+		"presets": {
+			"low": {
+				"textures": {
+					"used": 23591136,
+					"asked": 12754572,
+					"limit": 268435456,
+					"cut": false
+				},
+				"geometry": {
+					"used": 2113536,
+					"asked": 1408460,
+					"limit": 134217728,
+					"cut": false
+				},
+				"shadows": {
+					"used": 0,
+					"asked": 0,
+					"limit": 16777216,
+					"cut": false
+				},
+				"pixels": {
+					"used": 3686400,
+					"asked": 3686400,
+					"limit": 3686400,
+					"cut": false
+				}
+			},
+			"medium": {
+				"textures": {
+					"used": 23591136,
+					"asked": 12754572,
+					"limit": 536870912,
+					"cut": false
+				},
+				"geometry": {
+					"used": 2123264,
+					"asked": 1414764,
+					"limit": 268435456,
+					"cut": false
+				},
+				"shadows": {
+					"used": 0,
+					"asked": 0,
+					"limit": 75497472,
+					"cut": false
+				},
+				"pixels": {
+					"used": 8294400,
+					"asked": 8294400,
+					"limit": 8294400,
+					"cut": false
+				}
+			},
+			"high": {
+				"textures": {
+					"used": 23591136,
+					"asked": 12754572,
+					"limit": 1073741824,
+					"cut": false
+				},
+				"geometry": {
+					"used": 2123264,
+					"asked": 1414764,
+					"limit": 536870912,
+					"cut": false
+				},
+				"shadows": {
+					"used": 0,
+					"asked": 0,
+					"limit": 268435456,
+					"cut": false
+				},
+				"pixels": {
+					"used": 20358144,
+					"asked": 20358144,
+					"limit": 20358144,
+					"cut": false
+				}
+			}
+		}
+	}
+}

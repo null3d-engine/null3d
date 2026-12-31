@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { switchedPath } from './page.js';
+import { recordedPipelineList } from './pipeline-lists.js';
 import { heldWarning, MISSED_GROUP, readLoading, waitForLoads } from './shader-loading.js';
 import { recordedWords } from './shader-words.js';
 
@@ -14,16 +15,16 @@ import { recordedWords } from './shader-words.js';
 
 /**
  * The quality presets to hold, so a device that picks one for its own class finds every word it
- * draws. Low draws with FXAA and no fading bands, and the other presets draw with MSAA and the
- * fading bands. These two cover the shader bits that a preset sets, with the run of Low with MSAA
- * that [`recordSwitches`] adds. A live page records at every preset of [`LIVE_PRESETS`] instead,
- * because a page can switch between them while it runs.
+ * draws. They cover the shader bits that a preset sets: Low draws with FXAA and no fading bands,
+ * High with FXAA and the bands, and Ultra with MSAA, which cuts the edges of masked materials with
+ * words of their own. A live page records at every preset of [`LIVE_PRESETS`] instead, because a
+ * page can switch between them while it runs.
  */
-export const RECORD_PRESETS = /** @type {const} */ (['low', 'high']);
+export const RECORD_PRESETS = /** @type {const} */ (['low', 'high', 'ultra']);
 
 /**
  * The quality presets to record live, which are every preset that a page can switch to. A held
- * frame draws one state, so the two bit classes that [`RECORD_PRESETS`] names cover its words. A
+ * frame draws one state, so the bit classes that [`RECORD_PRESETS`] names cover its words. A
  * live page may switch to any preset, and a preset changes the bits that a material asks for.
  * Recording each one keeps a page that switches to Medium or Ultra covered, whatever bits those
  * presets set now or later.
@@ -39,23 +40,14 @@ export const LIVE_PRESETS = /** @type {const} */ (['low', 'medium', 'high', 'ult
 export const RECORD_GPUS = /** @type {const} */ (['webgpu', 'compat', 'webgl2']);
 
 /**
- * The switches of each run of a page: every one of `presets` on each GPU path. Low runs a second
- * time on WebGPU with MSAA, which phones draw there and a desktop does not, so the words of a cut
- * edge at Low reach the list from a desktop's recording.
+ * The switches of each run of a page: every one of `presets` on each GPU path.
  *
  * @template {string} Preset
  * @param {readonly Preset[]} presets
- * @returns {{ gpu: typeof RECORD_GPUS[number], preset: Preset, aa?: 'msaa' }[]}
+ * @returns {{ gpu: typeof RECORD_GPUS[number], preset: Preset }[]}
  */
 export function recordSwitches(presets) {
-	return RECORD_GPUS.flatMap((gpu) =>
-		presets.flatMap((preset) => {
-			const run = { gpu, preset };
-			return gpu === 'webgpu' && preset === 'low'
-				? [run, { ...run, aa: /** @type {const} */ ('msaa') }]
-				: [run];
-		}),
-	);
+	return RECORD_GPUS.flatMap((gpu) => presets.map((preset) => ({ gpu, preset })));
 }
 
 /** How long to wait after a HUD pick before the next one, in ms, so its frames ask for the word. */
@@ -338,6 +330,8 @@ export async function loadSteps(file) {
  *   maxMs?: number,
  *   scrollDwell?: number,
  *   steps?: (context: { page: Page, log: (line: string) => void, path: string }) => Promise<void> | void,
+ *   onPipeline?: (entry: import('./pipeline-lists.js').ShippedList) => void,
+ *   project?: import('./pipeline-lists.js').ServedProject,
  * }} options
  * @returns {Promise<number[]>}
  */
@@ -345,7 +339,17 @@ async function recordPage(
 	browser,
 	base,
 	target,
-	{ click, log, liveMs = LIVE_MS, settleMs = SETTLE_MS, maxMs = MAX_MS, scrollDwell = 0, steps },
+	{
+		click,
+		log,
+		liveMs = LIVE_MS,
+		settleMs = SETTLE_MS,
+		maxMs = MAX_MS,
+		scrollDwell = 0,
+		steps,
+		onPipeline,
+		project = { base: new URL(base).pathname },
+	},
 ) {
 	// A server of the project may serve a local certificate, which this browser does not trust.
 	const tab = await browser.newPage({ ignoreHTTPSErrors: true });
@@ -390,6 +394,14 @@ async function recordPage(
 			}
 		}
 		const found = await recordedWords(tab);
+		if (onPipeline) {
+			const pipeline = await recordedPipelineList(tab, project);
+			if (!pipeline)
+				throw new Error(
+					'the page published no pipeline list. A page records one only when it draws its first frame.',
+				);
+			onPipeline(pipeline);
+		}
 		if (!target.live) {
 			// A held page names the groups that its loads start in the setup, which the held frame
 			// cannot make resident. The messages reach the page after the held result, so the state
@@ -416,6 +428,10 @@ async function recordPage(
  * list leaves out a page's words. A residency group that the page names and never makes resident
  * fails the run at once, with E1231. Gives every word that a page asked for, with `extra`, in order.
  *
+ * `onPipeline` hears each page's first-frame pipeline list under its sketch's name. `project` says
+ * how a dev server serves the project, which gives its sketches their names: without it, Vite's
+ * root is at the path of `base`.
+ *
  * @param {{
  *   browser: Browser,
  *   base: string,
@@ -428,6 +444,8 @@ async function recordPage(
  *   maxMs?: number,
  *   scrollDwell?: number,
  *   steps?: (context: { page: Page, log: (line: string) => void, path: string }) => Promise<void> | void,
+ *   onPipeline?: (entry: import('./pipeline-lists.js').ShippedList) => void,
+ *   project?: import('./pipeline-lists.js').ServedProject,
  *   log?: (line: string) => void,
  * }} options
  * @returns {Promise<number[]>}
@@ -444,6 +462,8 @@ export async function recordWords({
 	maxMs,
 	scrollDwell,
 	steps,
+	onPipeline,
+	project,
 	log = console.log,
 }) {
 	const words = new Set(extra.map((word) => word >>> 0));
@@ -463,6 +483,8 @@ export async function recordWords({
 					maxMs,
 					scrollDwell,
 					steps,
+					onPipeline,
+					project,
 				});
 			// A page that fails gets a second try, since a page that times out beside others is often
 			// slow rather than broken. A group that never became resident fails the run at once: a

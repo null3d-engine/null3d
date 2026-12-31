@@ -31,7 +31,9 @@ export function runDirectLoop(
 	const frame = guardFrame(
 		(timestamp) => {
 			if (stopped || Atomics.load(slots, Slot.Running) === 0) return;
+			presenter.beginWork();
 			presenter.tick(timestamp);
+			presenter.stepWarm(timestamp);
 			presenter.wakeBeforeNextFrame();
 			presenter.applyResize();
 			if (pending === 0) {
@@ -55,6 +57,7 @@ export function runDirectLoop(
 				presenter.draw(pending, timestamp);
 				pending = 0;
 			}
+			presenter.worked();
 			requestAnimationFrame(frame);
 		},
 		fault,
