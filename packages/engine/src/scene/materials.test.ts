@@ -293,9 +293,9 @@ function fakeCore() {
 			change(material, () => {
 				displacements.push([material, scale, bias]);
 			}),
-		setMaterialFlag: (material: number, bit: number, on: number) =>
+		setMaterialFlag: (material: number, bit: number, on: boolean) =>
 			change(material, () => {
-				flags.push([material, bit, on]);
+				flags.push([material, bit, on ? 1 : 0]);
 			}),
 		setMaterialValues: (material: number, at: number, count: number, ...xyzw: number[]) => {
 			custom[material - 1]?.splice(at, count, ...xyzw.slice(0, count));

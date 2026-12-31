@@ -3890,7 +3890,7 @@ function sendValue(core: CoreMemory, id: number, param: number, call: string): v
 
 /** Sets or clears the bit `flag` of material `id`'s row flags. */
 function sendFlag(core: CoreMemory, id: number, flag: number, on: boolean, call: string): void {
-	core.check(core.glue.setMaterialFlag(id, flag, on ? 1 : 0), call, undefined, true);
+	core.check(core.glue.setMaterialFlag(id, flag, on), call, undefined, true);
 }
 
 /**
