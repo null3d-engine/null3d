@@ -10,7 +10,7 @@
 // stand instead of sliding along the face, and the turn returns once the way is clear.
 //
 // All of it is plain numbers, apart from the scene, so the unit test drives it frame by frame.
-import { type NearestTable, nearestTable } from '../../addons/weather/roofs';
+import { type NearestTable, nearestTable } from '../../addons/weather/index';
 import { type Building, cityBuildings, HALF, PITCH } from './layout';
 import { BRIDGE, type Bridge, bridgeRoofs } from './skyline';
 

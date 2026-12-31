@@ -28,7 +28,7 @@ import {
 import shieldShader from './shield.wgsl';
 
 export { createRain, type Rain, type RainOptions } from './rain';
-export type { Roof } from './roofs';
+export { type NearestTable, nearestTable, type Roof } from './roofs';
 
 import wetShader from './wet.wgsl';
 

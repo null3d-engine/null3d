@@ -1009,12 +1009,14 @@ and a hero car with two screens.
 - **No ring of mountains.** The air starts clear, so the opening view reaches the horizon. Four rings
   of slim towers past the streets carry the city on for 600 m on each side, and the ground plane
   reaches 2.1 km. A ring of mountains would stand behind them and add nothing.
-- **The sun's shadows start on.** They reach 700 m in three cascades with hard edges, and the towers'
-  walls are pale by day and dark at night.
+- **The sun's shadows start on.** They reach 700 m in three cascades, with edges that soften with
+  distance from the sun's angular size, and the towers' walls are pale by day and dark at night.
 - **Light brighter than white.** On an HDR screen the lamps, the neon and the trails shine brighter
   than white (`hdrDisplay` in `examples/demos.ts`, [D-573](decisions/D-573-light-brighter-than-white.md)).
-- **Post starts on.** Bloom, the vignette and ambient occlusion start on. A night city of neon and
-  lit windows reads flat without the glow of its lights. The owner has not reviewed the look yet.
+- **Post starts on.** Bloom, the vignette, ambient occlusion, motion blur and local exposure start
+  on. A night city of neon and lit windows reads flat without the glow of its lights, the traffic
+  smears along its lanes, and the canyon's shade and the signs above it share one picture. The
+  owner has not reviewed the look yet.
 - **Time of day.** The scene takes its full time of day from the shared stage, as the other
   showcases do. It offers the same hour dial, with Auto and Studio, over the whole day. The physical
   sky draws the real sun by day and the moon at night, and Auto moves them across the sky. The scene

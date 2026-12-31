@@ -1,9 +1,10 @@
 // The places that a roof keeps dry. A scene lists its roofs as flat rectangles, each with the height
 // of its top, and everything below a roof is dry down to the ground. The four roofs nearest the
-// square under the camera go to the shader, since the rain falls only near the camera, so a city of roofs costs a
-// pixel no more than four do. A table made at the start holds the four roofs of each square of the
-// ground, so a frame looks them up and never walks the list. The shader compares each roof's edges with the pixel's own place, so
-// the dry ground has a sharp edge at any size.
+// middle of the 32 m square under the camera go to the shader, since the rain falls only near the
+// camera, so a city of roofs costs a pixel no more than four do. A table made at the start holds the
+// four roofs of each square of the ground, so a frame looks them up and never walks the list. The
+// shader compares each roof's edges with the pixel's own place, so the dry ground has a sharp edge
+// at any size.
 
 /** A roof that keeps the rain off what is under it: a rectangle along the world's x and z axes. */
 export interface Roof {
@@ -58,8 +59,11 @@ export interface NearestTable {
  * past the table takes the square at its edge. The work runs once, and a lookup costs no loop.
  */
 export function nearestTable(rectangles: readonly Rectangle[]): NearestTable {
-	const reach = (at: 'x' | 'z', side: 'width' | 'depth', way: 1 | -1) =>
-		way * Math.max(0, ...rectangles.map((r) => way * r[at] + r[side] / 2 + MARGIN));
+	const reach = (at: 'x' | 'z', side: 'width' | 'depth', way: 1 | -1) => {
+		let far = 0;
+		for (const r of rectangles) far = Math.max(far, way * r[at] + r[side] / 2 + MARGIN);
+		return way * far;
+	};
 	const [west, east] = [reach('x', 'width', -1), reach('x', 'width', 1)];
 	const [north, south] = [reach('z', 'depth', -1), reach('z', 'depth', 1)];
 	const across = Math.max(1, Math.ceil((east - west) / SQUARE));
@@ -95,7 +99,7 @@ export function nearestTable(rectangles: readonly Rectangle[]): NearestTable {
 /** The top of a place without a roof: below every drop, so no drop is under it. */
 const NO_ROOF = -1e9;
 
-/** Keeps the four roofs nearest the camera in the uniforms of a material. */
+/** Keeps the four roofs nearest the middle of the camera's square in the uniforms of a material. */
 export function createDryPlaces(roofs: readonly Roof[]): DryPlaces {
 	const zeros = (): Four => [0, 0, 0, 0];
 	const [west, east, north, south] = [zeros(), zeros(), zeros(), zeros()];

@@ -45,6 +45,7 @@ import { SHOTS } from './route';
 import { bridgeRoofs, planSkyline } from './skyline';
 import { createSkywaySound } from './sound';
 import { CAR_LOOK, CARS, createTraffic } from './traffic';
+import { partsWithout } from './without';
 
 export { SHOTS };
 
@@ -152,7 +153,7 @@ export default defineSketch(async (ctx) => {
 	const params = new URL(import.meta.url).searchParams;
 	// The parts of the scene that a measurement leaves out, so it can time one cost on its own. A
 	// visitor's address names none of them.
-	const WITHOUT = new Set((params.get('without') ?? '').split(',').filter(Boolean));
+	const WITHOUT = partsWithout(params.get('without'));
 	page.post('loading', 'Opening the skyway');
 	// The sky, the sun, the fog and the exposure follow the shared stage, which eases between hours
 	// and lights the scene from the sky. The scene gives the stage its lit fog, so the lamps and the
@@ -164,11 +165,18 @@ export default defineSketch(async (ctx) => {
 		direction: [-0.32, -0.62, 0.42],
 		color: '#a8c0ee',
 		intensity: 0.6,
-		// The towers shade the streets and one another, down the whole of a canyon. The edges stay
-		// hard: a soft edge searches the shadow map for every pixel, and the towers' own edges are
-		// far from the walls that they shade.
+		// The towers shade the streets and one another, down the whole of a canyon. The sun's own
+		// angular size softens an edge with the distance to its caster: a wall's foot is sharp and a
+		// shadow far up a tower is soft. The preset's soft shadow samples set the cost, and the
+		// quality control lowers them when the frame rate needs it.
 		castShadows: !WITHOUT.has('shadows'),
-		shadow: { distance: SHADOW_DISTANCE, cascades: 3, normalBias: 1.5, bias: 1 },
+		shadow: {
+			distance: SHADOW_DISTANCE,
+			cascades: 3,
+			normalBias: 1.5,
+			bias: 1,
+			angularSize: 0.0093,
+		},
 	});
 	scene.createAmbientLight({ color: '#28324a', intensity: 1.2 });
 	const stage = createSkywayStage(ctx, sun, skyLight, () => assets.builtinEnvironment('room'), {
@@ -199,6 +207,9 @@ export default defineSketch(async (ctx) => {
 		ssr: reflections ? { maxDistance: 260, thickness: 2, maxRoughness: 0.4, intensity: 1 } : false,
 		bloom: { intensity: 0.55, threshold: 1 },
 		ao: { radius: 1.4 },
+		// The lanes and the hovering camera move fast, so the traffic smears along its path. The
+		// preset's motion blur samples set the cost.
+		motionBlur: { shutter: 0.5 },
 	});
 	// The governor settles the render scale while it runs, so a measurement that must compare one
 	// drawing with another fixes the scale and stops the governor's steps.
@@ -295,6 +306,14 @@ export default defineSketch(async (ctx) => {
 
 	/** The share of the city's own lights already in the scene, so a settled hour writes none again. */
 	let lit = Number.NaN;
+	/** The local exposure's values, kept and written in place, so a settled hour allocates nothing. */
+	const local = { shadows: 0.85, highlights: 1 };
+	/** Keeps the canyon's shade and the signs' light together, and dims the bright places by night. */
+	const showExposure = (share: number): void => {
+		local.shadows = 0.85 - 0.15 * share;
+		local.highlights = 1 - 0.15 * share;
+		post.set({ localExposure: local });
+	};
 	/** Turns the city's windows, signs and street lamps to the share that the hour gives them. */
 	const showLights = (share: number): void => {
 		// The stage eases its lamps in small steps through dusk and dawn. Below a step nothing
@@ -303,6 +322,7 @@ export default defineSketch(async (ctx) => {
 		lit = share;
 		facades.power(share);
 		city.power(share);
+		showExposure(share);
 	};
 	// The held frame runs no update, so the city already holds the hour's light.
 	showLights(stage.lamps);

@@ -6,7 +6,7 @@ These techniques are not optional. Apply every one whose subject the scene conta
 
 null3D has most of the large systems. They include GPU culling, cluster levels, impostors, a spectral ocean, rivers, waterfalls, GPU grass, a solved wind field and cloth. Rocks and walls can blend into the ground.
 
-What it lacks is mostly contact between things. Smoke ignores the light, and boats do not disturb the water.
+What it lacks is mostly contact between things. Boats do not disturb the water.
 
 The [technique review](technique-review.md) compares the engine's methods with other engines, and the [gaps guide](gaps.md) lists what the docs name as limits. This guide links to them where they already cover a topic:
 

@@ -32,13 +32,15 @@ A car that the user drives climbs over a bridge or sinks under it on a ramp of 2
 
 A wall seen along its length packed its windows into a flat beige sheet, because its pattern faded on both axes at once. The facade add-on now fades each axis on its own, so such a wall keeps bands of lit floors. The bands hold the same light as the average.
 
-## Shadows
+## Shadows and finish
 
-The sun casts shadows out to 700 m in three cascades, and the walls take a paler color by day. Before, no shadow fell, and the walls kept their night color all day. The shadow edges are hard, because the search for a soft edge is one of the largest costs on a real GPU. `?without=shadows` leaves the shadows out.
+The sun casts shadows out to 700 m in three cascades, and the walls take a paler color by day. The sun's angular size is 0.0093 radians, so an edge is sharp at a wall's foot and soft far from its caster. The preset's soft shadow samples set the cost, and the quality control lowers them while the scene runs when the frame rate needs it. `?without=shadows` leaves the shadows out.
+
+Motion blur runs with a shutter of 0.5 sixtieths of a second, so the traffic smears along its path; the preset's motion blur samples set the cost. Local exposure keeps a canyon's shade and the signs above it in one picture: the dark places keep 0.85 of their distance from middle gray by day and 0.7 by night, and the bright places keep 1 by day and 0.85 by night, moving with the city's lamp share. It has no quality setting and runs on every preset.
 
 ## Cost
 
-Not measured on a real GPU. Every part draws on every preset, since a preset that dropped one would change the skyline that the route shows. The switches above time each part.
+Not measured on a real GPU. Every part draws on every preset, since a preset that dropped one would change the skyline that the route shows; the presets scale the soft shadow samples and the motion blur samples alone. The switches above time each part.
 
 ## Checked by
 

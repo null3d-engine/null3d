@@ -46,9 +46,16 @@ const rain = createRain(ctx, {
 
 Each roof is a rectangle along the world's x and z axes. Everything below its `top` is dry, down to
 the ground, and rain still falls above it. A roof that stands at another angle needs a few
-rectangles. `follow` takes the four roofs nearest the 32 m square of ground under the camera, from a table that the start makes, so a
-scene can list as many as it has. Read `follow`'s place late enough that the camera has moved. The roofs do not move, and the
-wet ground and the splashes under a roof stay as the scene sets them.
+rectangles. `follow` takes the four roofs nearest the middle of the 32 m square of ground under the
+camera, from a table that the start makes, so a scene can list as many as it has. Read `follow`'s
+place late enough that the camera has moved. The roofs do not move, and the wet ground and the
+splashes under a roof stay as the scene sets them.
+
+`nearestTable(rectangles)` makes that table of the four nearest rectangles for each square, with
+`NearestTable` as its type. A scene that checks its own objects against the roofs, as Skyway's hover
+car does at the bridges, looks up the rectangles near a place with `at(x, z)` and reads their
+indexes from `indexes`. The four are the nearest to the middle of the square, so a rectangle that
+reaches a camera off the square's middle can be the fifth.
 
 The splashes and the steam come from `@null3d/particles`, which this add-on wraps in two small
 calls. The rain demo draws its streaks another way, with the core's draw from a vertex count
