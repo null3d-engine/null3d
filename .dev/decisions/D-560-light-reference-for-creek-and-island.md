@@ -77,7 +77,39 @@ No page draws differently. The reference only measures.
 
 ## Data
 
-This record holds no figure for Creek or Island. `tests/lib/light-reference-scenes.ts` names the spots and their cards, and `bun tools/light-reference.ts` measures them on a machine with a GPU.
+`tests/lib/light-reference-scenes.ts` names four spots in Creek and four in Island, with white cards at each spot. `bun tools/light-reference.ts` measures them on a machine with a GPU. The figures here are from one Mac's GPU, at Morning, on WebGPU at High, with 65,536 paths at each card and no edge smoothing.
+
+The table gives the ratio of the engine's light to the traced light at each card. The earlier bake is the baked grid of one bounce. The later-bounce bake is the baked grid that includes the later bounces. A ratio above one means that the engine draws more light than the tracer finds.
+
+| Scene, spot | Card | Earlier bake | Later-bounce bake |
+| --- | --- | --- | --- |
+| Creek bank | ground | 1.017 | 1.017 |
+| Creek bank | rock | 0.980 | 0.979 |
+| Creek gate | ground | 1.010 | 1.012 |
+| Creek gate | left post | 1.022 | 1.024 |
+| Creek gate | right post | 1.072 | 1.076 |
+| Creek lantern | ground | 1.472 | 1.443 |
+| Creek lantern | stone | 0.935 | 0.921 |
+| Creek ridge | ground | 1.130 | 1.144 |
+| Creek ridge | rock | 1.621 | 1.814 |
+| Island lane | ground | 0.972 | 0.969 |
+| Island lane | house | 1.587 | 1.533 |
+| Island lane | west wall | 0.992 | 1.000 |
+| Island side street | ground | 1.046 | 1.032 |
+| Island side street | north | 2.382 | 2.416 |
+| Island side street | south | 1.525 | 1.528 |
+| Island quay | far wall | 0.649 | 0.747 |
+| Island quay | ground | 0.986 | 0.977 |
+| Island quay | near wall | 1.008 | 1.041 |
+| Island church | front | 1.715 | 1.664 |
+| Island church | ground | 0.936 | 0.908 |
+| Island church | side | 0.872 | 0.911 |
+
+Across all cards, the earlier bake gives ratios from 0.649 to 2.382. The later-bounce bake gives ratios from 0.747 to 2.416. It lifts the shaded quay far wall from 0.649 to 0.747 and the church side from 0.872 to 0.911. Most other cards move by less than 5% of their ratio; Creek ridge's rock moves from 1.621 to 1.814.
+
+The tracer's standard error is at most 0.0026 for the lantern's stone card and under 0.0012 for every other card. No card cut a path at the 64-surface limit.
+
+At most Creek cards, guessed colors hold no more than 1.4% of the light; Creek ridge reaches 8.8%. In Island they reach 44% at the quay far wall, 15% at the lane house and 14% at the side street north card. Read those ratios with the limits in mind.
 
 Its report gives, for each card, the engine's light, the traced light and the tracer's standard error. It also gives the share of the light that met a guessed color, and the paths that the surface limit cut. [Light, shadow, sky and air](../aaa-light.md#measure-the-light-against-a-reference) describes the report.
 
