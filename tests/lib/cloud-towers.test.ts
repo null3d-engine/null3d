@@ -348,3 +348,107 @@ test('a dense layer at another height does not shorten the steps through a thin 
 	for (const others of [[sheet], [heap], [sheet, heap]])
 		expect(inside(others)).toBeLessThan(1.5 * alone);
 });
+
+/** The shader's functions for a sky of one sheet, or of one body where `body` is true, with their helpers. */
+function plane(body: boolean, read: (d: Numbers, pixel: number) => Numbers) {
+	const values = {
+		air: { ground: [0, 0, 0, GROUND] },
+		layered: [1, 1, 0, 0],
+		sun: [0, 0.02, 0.9998, 1],
+		moon: [0, -1, 0, 0],
+		cloud_layers: [{ heights: [9, body ? 10 : 9, 9, 0.4] }],
+	};
+	const dot = (a: Numbers, b: Numbers) => a.reduce((sum, v, k) => sum + v * b[k]!, 0);
+	return runWgsl(
+		WGSL,
+		{ values, CLOUD_GLOW_NEAR: 0.985, SOLID_GLOW_ENDS: 1e-7, PI: Math.PI },
+		{
+			ceil: Math.ceil,
+			log: Math.log,
+			dot,
+			smoothstep,
+			normalize: (v: Numbers) => v.map((c) => c / Math.hypot(...v)),
+			cloud_plane: (...of: Value[]) => read(of[3] as Numbers, of[4] as number),
+			cloud_glow_left: (opacity: number, solid: number) =>
+				Math.max(1 - opacity, 1e-7) ** (1 / solid),
+			cloud_glow_kept: () => 1,
+			cloud_glow: () => 1,
+			cloud_slant: () => 1,
+			cloud_phase: () => 1,
+			light_at: () => [1, 1, 1],
+		},
+	);
+}
+
+/** A unit direction `degrees` above the horizon, toward the sun of [`plane`]. */
+const upward = (degrees: number): Numbers => {
+	const at = (degrees * Math.PI) / 180;
+	return [0, Math.sin(at), Math.cos(at)];
+};
+
+test('a pixel near the horizon shows the mean of the streaks of a sheet that it covers', () => {
+	const pixel = 0.002;
+	// Streaks half a pixel tall, which one read would find or miss.
+	const seen: Numbers[] = [];
+	const streaks = (d: Numbers) => {
+		seen.push(d);
+		const row = Math.floor(Math.asin(d[1]!) / (pixel / 2) + 0.25);
+		return [100, row % 2 === 0 ? 0.8 : 0, 0.5, 0];
+	};
+	const run = plane(false, streaks);
+	for (let k = 0; k < 20; k++) {
+		const [far, share, thick] = run(
+			'plane_of',
+			0,
+			0,
+			GROUND,
+			upward(3 + k * 0.03),
+			pixel,
+			0,
+		) as Numbers;
+		expect(share).toBeCloseTo(0.4, 5);
+		expect(far).toBeCloseTo(100, 5);
+		expect(thick).toBeCloseTo(0.5, 5);
+	}
+	expect(seen.length).toBe(80);
+	// The reads stay inside the pixel, and share its footprint between them.
+	seen.length = 0;
+	run('plane_of', 0, 0, GROUND, upward(3), pixel, 0);
+	const heights = seen.map((d) => Math.asin(d[1]!) - (3 * Math.PI) / 180);
+	expect(Math.max(...heights.map(Math.abs))).toBeLessThan(pixel / 2);
+});
+
+test('a sheet overhead and a body take one read through the middle of the pixel', () => {
+	const seen: [Numbers, number][] = [];
+	const read = (d: Numbers, pixel: number) => {
+		seen.push([d, pixel]);
+		return [10, 0.6, 0.3, 0];
+	};
+	for (const [body, degrees] of [
+		[false, 40],
+		[true, 3],
+	] as const) {
+		seen.length = 0;
+		const one = plane(body, read)('plane_of', 0, 0, GROUND, upward(degrees), 0.002, 0) as Numbers;
+		expect(one.slice(0, 3).map((v) => Math.round(v * 1e6) / 1e6)).toEqual([10, 0.6, 0.3]);
+		expect(seen.length).toBe(1);
+		expect(seen[0]![0].map((v, k) => Math.abs(v - upward(degrees)[k]!) < 1e-9)).toEqual([
+			true,
+			true,
+			true,
+		]);
+		expect(seen[0]![1]).toBeCloseTo(0.002, 9);
+	}
+	// A sheet that hides nothing has no distance to divide by.
+	expect(plane(false, () => [0, 0, 0, 0])('plane_of', 0, 0, GROUND, upward(3), 0.002, 0)).toEqual([
+		0, 0, 0, 0,
+	]);
+});
+
+test('a plane that hides all of the light behind it glows with a finite light', () => {
+	const run = plane(false, () => [100, 1, 1, 0]);
+	const clouds = Object.assign([0.4, 0.3, 0.2, 1], { a: 1, rgb: [0.4, 0.3, 0.2] });
+	const lit = run('with_glow', clouds, upward(1.2), 0.002) as Numbers;
+	expect(lit.every(Number.isFinite)).toBe(true);
+	expect(lit[0]).toBeCloseTo(0.4, 5);
+});

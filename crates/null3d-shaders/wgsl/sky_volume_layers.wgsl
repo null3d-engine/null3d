@@ -1250,6 +1250,30 @@ fn handover_at(t: f32) -> f32 {
     return smoothstep(MARCH_FARTHEST * (1.0 - MARCH_HANDOVER), MARCH_FARTHEST, t);
 }
 
+/// The most reads of a sheet over the height of a pixel, and the height of a ray's unit direction
+/// under which a pixel takes a second one.
+const SHEET_READS: f32 = 4.0;
+const SHEET_GRAZED: f32 = 0.25;
+
+/// The plane of layer `i` along the unit ray `d`, as [`cloud_plane`] gives it, for a pixel `pixel`
+/// radians wide. Near the horizon a pixel covers a strip of a sheet many times longer than it is wide,
+/// and one read finds one streak of it. The sheet therefore takes the mean of reads spread over the
+/// pixel's height, so its streaks hold still while each pixel keeps its newest march alone.
+fn plane_of(i: u32, height: f32, bottom: f32, d: vec3f, pixel: f32, seed: u32) -> vec4f {
+    let heights = values.cloud_layers[i].heights;
+    let grazed = clamp(ceil(SHEET_GRAZED / max(abs(d.y), 1e-3)), 1.0, SHEET_READS);
+    let reads = select(grazed, 1.0, heights.y > heights.x);
+    let rise = normalize(vec3f(0.0, 1.0, 0.0) - d * d.y) * pixel;
+    var sum = vec4f(0.0);
+    for (var k = 0.5; k < reads; k += 1.0) {
+        let at = normalize(d + rise * (k / reads - 0.5));
+        let one = cloud_plane(values.cloud_layers[i], height, bottom, at, pixel / sqrt(reads), seed);
+        sum += vec4f(one.xz * one.y, one.y, 0.0);
+    }
+    let share = max(sum.z, 1e-6);
+    return vec4f(sum.x / share, sum.z / reads, sum.y / share, 0.0);
+}
+
 /// The planes along the unit ray `d`, as premultiplied light and opacity after the air's haze,
 /// through a pixel `pixel` radians wide: each sheet, a layer of no thickness, and each volumetric
 /// layer past the march's reach, as the plane that the tiers without a march draw, lit by the
@@ -1271,7 +1295,7 @@ fn plane_layers(d: vec3f, pixel: f32, marched: f32, behind: ptr<function, vec4f>
         let heights = values.cloud_layers[i].heights;
         let body = heights.y > heights.x;
         // The pixel's footprint, as the march reads it.
-        let plane = cloud_plane(values.cloud_layers[i], height, bottom, d, pixel, seed + i);
+        let plane = plane_of(i, height, bottom, d, pixel, seed + i);
         let opacity = plane.y * select(1.0, handover_at(plane.x), body);
         if opacity <= 0.0 {
             continue;
@@ -1343,8 +1367,7 @@ fn planes_left(d: vec3f, pixel: f32) -> f32 {
     var left = 1.0;
     for (var i = 0u; i < count; i++) {
         let heights = values.cloud_layers[i].heights;
-        let plane = cloud_plane(
-            values.cloud_layers[i], values.layered.z, values.air.ground.w, d, pixel, seed + i);
+        let plane = plane_of(i, values.layered.z, values.air.ground.w, d, pixel, seed + i);
         left *= 1.0 - plane.y * select(1.0, handover_at(plane.x), heights.y > heights.x);
     }
     return left;
@@ -1367,7 +1390,8 @@ fn with_glow(clouds: vec4f, d: vec3f, pixel: f32) -> vec4f {
     let planes = planes_left(d, pixel);
     let marched = clamp(1.0 - (1.0 - clouds.a) / max(planes, 1e-6), 0.0, 1.0);
     let left = planes * cloud_glow_left(marched, SOLID);
-    let once = -left * log(left);
+    // A plane can hide all of the light, whose logarithm has no value.
+    let once = -left * log(max(left, SOLID_GLOW_ENDS));
     let sun_wide = cloud_phase(sun_cos) * once;
     let moon_wide = cloud_phase(moon_cos) * once;
     let sun_glow =

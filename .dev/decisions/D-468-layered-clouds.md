@@ -263,7 +263,8 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
 - **The planes.** Low and Medium, the sky's maps and the panorama draw each layer as a plane. The
   plane sits at the middle of the layer's body and shows from below or from above. The planes fade
   octaves finer than the pixel's footprint. The footprint's mean width sets the fade, so a grazing
-  view keeps its detail across. The scene's light from the sky reads the planes too.
+  view keeps its detail across. The scene's light from the sky reads the planes too. In the
+  march's draw, a sheet near the horizon takes up to four reads in a pixel ([D-585](D-585-heaped-clouds.md)).
 - **The extinction.** A layer's body takes 12 of a kilometer at a density of 1. The view
   marches five times that ([D-585](D-585-heaped-clouds.md)), and the shadows and the planes take it as
   it is. A body hundreds of meters deep stands opaque.

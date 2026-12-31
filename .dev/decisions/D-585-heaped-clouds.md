@@ -223,6 +223,18 @@ eighth deeper at a cover of 0.4, and a tenth to a fifth shallower at 0.5 and 0.6
 - **The demo.** The day's grade of Sea of Cloud keeps a low floor and most of the color. A high floor
   washes out the light and shade of the clouds.
 
+- **The sheets near the horizon.** A pixel there covers a strip of a cirrus sheet many times longer than
+  it is wide, and one read finds or misses a streak. While the clouds or the camera move, a pixel holds one
+  march, so the picture changed when it settled. The draw now takes up to four reads over the pixel's height,
+  from about 14 degrees down. In a CPU model of the grain test at half scale, the error of the sheet alone
+  falls from 3.8 to 2.3 levels, and of a sea of cloud from 5.5 to 2.0 with the fix below. On WebGL2's software
+  GPU the test's turn at half scale falls from 6.05 to 5.41. More reads gain nothing.
+- **Soft outlines for clouds a few pixels tall.** Rejected. An outline that fades over a pixel lowers that error by
+  a tenth at most, and moves the far clouds 7 to 25 levels away from a fine picture, where they stand at 4.
+- **A plane that hides all of the light.** The glow near the sun takes a logarithm of the light that is left. A
+  far deck can leave none, which gave no number and could draw black dashes under the horizon. The light is
+  now held over zero there.
+
 ## Consequences
 
 - Every picture with volumetric clouds changes, in the view and in reflections. The sky's
