@@ -46,7 +46,7 @@ Before the fix, the left object of each pair drew dark, showed its inside or dre
 
 A planted fault shows the failure on the real GPU. Dropping the mirrored cull mark from the WebGPU cull mode fails `negative-scale on webgpu`. The new picture differs from the reference at 2.847% of its pixels, and green moves 2.65 levels on average.
 
-The command was `NULL3D_PRODUCTION_PAGES=skip bun run test:images -g "negative-scale on webgpu"`. It ran in this Mac's headless Chrome 156 at commit `0229220889`. The fault was restored afterwards.
+The command was `NULL3D_PRODUCTION_PAGES=skip bun run test:images -g "negative-scale on webgpu"`. It ran in headless Chrome 156 on a Mac with an Apple GPU at commit `0229220889`. The fault was restored afterwards.
 
 The sign's cost on the processor comes from the core's benchmarks. The command was `cargo test -p null3d-core --release --test bench -- --ignored --nocapture --test-threads=1`. It ran on a 4-core x86 cloud machine, with two runs of each build alternating. The load was not recorded.
 
