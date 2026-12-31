@@ -158,10 +158,12 @@ const TOWER_SLOPE: f32 = 9.0;
 /// The noise above the threshold at a cloud's surface.
 const EDGE_EXCESS: f32 = 0.06;
 /// The shortest step outside the clouds: its length at the camera in kilometres, and what it gains
-/// with the distance as a share of that. Then the longest one and the share of the first steps, as
-/// shares of an even step.
+/// with the distance as a share of that. It is never longer than the way over `SHORTEST_TEXELS` of the
+/// noise of the smallest layer, or it passes over whole clouds far away. Then the longest one and the
+/// share of the first steps, as shares of an even step.
 const SHORTEST: f32 = 0.01;
 const SHORTEST_SHARE: f32 = 0.008;
+const SHORTEST_TEXELS: f32 = 0.5;
 const LONGEST: f32 = 2.5;
 const LEAST_SHARE: f32 = 0.15;
 /// How far inside a layer a step to its floor or its top ends, in kilometres, which is more than the
@@ -1131,12 +1133,15 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
     var sum = CloudSum(vec3f(0.0), 0.0, 1.0);
     // How much the noise can change over a kilometre of the ray, at the most of the layers' sizes.
     var steepest = 0.0;
+    // The noise's texels over a kilometre of the layer whose clouds are the smallest.
+    var finest = 0.0;
     // The density that a step just behind a surface counts on, where the body has yet to thicken.
     var thin = 1e-3;
     for (var i = 0u; i < count; i++) {
         let shape = values.cloud_layers[i].shape;
         let towers = select(0.0, shape.z * TOWER_SLOPE, shape.w > 0.0);
         steepest = max(steepest, shape.y * NOISE_SLOPE + towers);
+        finest = max(finest, shape.y);
         thin = max(thin, shape.x * SOLID * SURFACE_DENSITY);
     }
     var t0 = near;
@@ -1149,12 +1154,13 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
         let even = span / f32(count_steps) * mix(1.0, 2.0 * sqrt(u) + LEAST_SHARE, bend);
         if here.ramp < band.x {
             // Outside, the step is as long as the noise takes at the least to reach a cloud.
-            // The shortest step grows with the distance, as a pixel's footprint does, and the last
-            // steps share out the way that is left, so every ray gets to the end of its way.
+            // The shortest step grows with the distance, as a pixel's footprint does, up to what the
+            // smallest clouds allow. The later steps share out the way that is left, so a ray gets to
+            // the end of its way. Only at a low setting do a few rays stop short of it.
             // No step jumps over the floor or the top of a layer, nor climbs through much of a body.
             let clear = -(here.excess - EDGE_EXCESS) / steepest;
-            let left = (far - t0) / f32(most - k) * smoothstep(0.5, 1.0, f32(k) / f32(most));
-            let shortest = t0 * SHORTEST_SHARE + SHORTEST;
+            let left = (far - t0) / f32(most - k) * smoothstep(0.25, 0.75, f32(k) / f32(most));
+            let shortest = min(t0 * SHORTEST_SHARE + SHORTEST, SHORTEST_TEXELS / finest);
             let way = step_way(ray, t0);
             var long = min(clamp(clear, shortest, max(even * LONGEST, shortest)), way.y);
             if here.excess <= FAR_OUT {

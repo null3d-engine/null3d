@@ -233,8 +233,8 @@ const CLOUD_LEAP: f32 = 0.1;
 /// alone.
 const COVER_STEP: f32 = 0.001;
 
-/// About the most that a cloud's opacity changes for each unit of the coverage, at its thin edge. Only
-/// edges near the horizon change more, and the rest of a cloud hardly changes. A coverage that moves
+/// About how much a cloud's opacity changes for each unit of the coverage, at its thin edge. The
+/// thinnest edges and those near the horizon change more, and the rest of a cloud hardly changes. A coverage that moves
 /// counts by it as light that changes does, so it bounds a round in the same way.
 const COVER_SHOWS: f32 = 32.0;
 

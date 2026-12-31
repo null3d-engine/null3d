@@ -292,9 +292,9 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   the sky draws as the analytic sky's flat layer.
 
 - **The clear air between towers.** Over the body a layer's cloud stands in its towers alone, each inside
-  its own cell. The march asks once for each empty stretch how far the ray runs before it can meet a
-  tower, and its steps on that way evaluate no tower. They stand where they stood, so the picture is
-  the same bit for bit. The stretch ends at the cell's side, at the body, or where the
+  its own cell. The march asks how far the ray runs before it can meet a tower, and one step crosses
+  that way. The steps behind it then stand elsewhere, which moves a few specks at the edges of far clouds
+  ([D-585](D-585-heaped-clouds.md)). The way ends at the cell's side, at the body, or where the
   ray enters a circle that holds the tower with its crowns and its anvil.
 
 Rejected:

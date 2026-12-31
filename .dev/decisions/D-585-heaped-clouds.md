@@ -5,7 +5,7 @@ preset that marches them. The GPU time on real hardware is not measured yet.
 
 Summary: The noise field holds round lumps, and the marches use them to build heads with dark folds
 between them. The bodies are 5 and 4 times as dense to the eye as to their shadows. In six test
-views, the layered march reads the noise 1 to 35% less often than the even march before it. The
+views, the layered march reads the noise 1 to 34% less often than the even march before it. The
 march of the flat keys reads it about twice as often, because it also marches toward the light and
 reads two sizes of lumps.
 
@@ -32,22 +32,36 @@ Reads of the noise field for each pixel of the layered clouds:
 
 | View | Even march | This march |
 | --- | --- | --- |
-| Near a tower | 145 | 106 |
-| Over a deck from 3 km up | 381 | 249 |
-| From the ground | 133 | 106 |
-| The Sea of Cloud demo at sunset | 434 | 373 |
-| The demo at 16:30 | 363 | 341 |
-| The demo at noon | 326 | 323 |
+| Near a tower | 145 | 105 |
+| Over a deck from 3 km up | 381 | 252 |
+| From the ground | 133 | 99 |
+| The Sea of Cloud demo at sunset | 434 | 372 |
+| The demo at 16:30 | 363 | 339 |
+| The demo at noon | 326 | 322 |
 
 Three of these views, drawn at 960 x 540 on the CPU with and without the step that crosses the clear
-air between towers, take 12 to 31% less time with it. At 480 x 270, fewer than one pixel in 150 changes by
+air between towers, take 16 to 43% less time with it. At 480 x 270, fewer than one pixel in 150 changes by
 more than 4 levels, all at the edges of far clouds.
 
-Against a march of 384 steps, the demo at 16:30 is off by a mean of 1.1 levels of 255 at 16 steps,
-0.8 at 32 and at 48, and 0.7 at 64.
+Against a march of 384 steps, the demo at 16:30 is off by a mean of 1.0 levels of 255 at 16 steps,
+and 0.7 at 32, 48 and 64.
 
-The Island's own layer, from the ground, at seven heights of the view from 1 to 64 degrees: 219 reads
-for a ray on average at 32 steps against 273 before, and 233 at 48 steps against 380.
+Far from the camera a march can step over a whole cloud, and a march of more steps with the same
+shortest step cannot show it. So 6,000 random rays near the horizon were compared with a sum of the
+field at every 20 m of the ray. A ray misses its cloud where it draws more than half of the light behind
+too much. The first number is the reads for a ray, the second the rays that miss:
+
+| Clouds | Even march, 32 steps | This march, 32 steps | Even march, 48 steps | This march, 48 steps |
+| --- | --- | --- | --- | --- |
+| Sea of Cloud demo | 305, 30 | 445, 8 | 435, 7 | 448, 8 |
+| Cumulus of size 700, 500 m deep | 460, 4 | 554, 5 | 647, 0 | 559, 5 |
+| Default cumulus | 552, 0 | 464, 12 | 742, 0 | 518, 9 |
+| Cumulus of size 900 | 598, 22 | 751, 21 | 822, 3 | 774, 8 |
+
+The shortest step of this march first grew with the distance alone. It then missed 42, 402, 28 and 319 of
+these rays at 32 steps, and in a picture of the size of 700 it left 5% of the clouded pixels open. The
+bound by the size of the clouds leaves 0.1% open. It adds 3 to 4% to the time of the demo's views and of
+the tower's on the CPU.
 
 The clouds of the flat keys read the noise 46 to 75 times for each pixel in three views at a cover of
 0.4 and 0.5, against 24 to 36 before. The Creek and the Skyway draw these clouds. A still view reuses
@@ -91,7 +105,8 @@ eighth deeper at a cover of 0.4, and a tenth to a fifth shallower at 0.5 and 0.6
   settings' own density, so a cloud of the same depth casts the same shadow. A thin marched cloud
   therefore shades less than it hides.
 - **The layered march.** Outside the clouds, a step is as long as the noise takes at the least to
-  reach a cloud. In the air over the bodies, one step crosses to the next tower, by the towers' places
+  reach a cloud. The shortest step grows with the distance, but it never passes more than half a texel of
+  the noise of the smallest clouds. In the air over the bodies, one step crosses to the next tower, by the towers' places
   that the march of [D-555](D-555-clouds-in-turns.md) works out. A step that ends inside a cloud is halved five times to find the surface. Behind it,
   each step takes about the same depth of cloud, and later steps take more. No step passes the floor
   or the top of a layer. None climbs through more than a fifth of a body, except where the last steps
@@ -133,8 +148,9 @@ eighth deeper at a cover of 0.4, and a tenth to a fifth shallower at 0.5 and 0.6
 
 - Every picture with volumetric clouds changes, in the view and in reflections. The sky's
   environment map changes for the flat keys alone, as the map of the layered clouds draws their planes.
-- The clouds' edges are harder, so a change of the flat keys' coverage shows twice as much there: up to 33
-  times its size, against 16 before. The turns of [D-555](D-555-clouds-in-turns.md) count it 32 times. A
+- The clouds' edges are harder, so a change of the flat keys' coverage shows about twice as much there. The scan of the
+  unit test finds 33 times its size at a density of 0.4, against 16 before. A scan ten times as fine
+  finds 43 against 21, and 64 against 27 at a density of 1, all at the thinnest edges. The turns of [D-555](D-555-clouds-in-turns.md) count it 32 times. A
   weather that moves the coverage by 0.01 in a second therefore marches half of the pixels in each frame,
   where it marched a quarter.
 - The figures of [D-466](D-466-cloud-grain.md) and [D-468](D-468-layered-clouds.md) for cost and
