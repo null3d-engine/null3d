@@ -168,10 +168,11 @@ pub struct QueryHit {
     pub point: [f64; 3],
     /// The unit normal of the triangle in the world, on the side that faces the ray's origin.
     pub normal: [f32; 3],
-    /// True when the ray met the back of the triangle: the triangle's own normal points along the
+    /// True when the ray met the back of the triangle: the mesh's outward normal points along the
     /// ray, so the ray's origin lies behind the surface. A query that tests both faces of every
     /// triangle reports this for geometry that encloses the ray's origin, as a light probe inside
-    /// a wall is enclosed.
+    /// a wall is enclosed. A mesh whose transform mirrors it keeps its outside its own: the
+    /// outward normal turns by the matrix's determinant's sign, as the mesh's vertex normals do.
     pub back_facing: bool,
     /// The first texture coordinates at the hit, blended across the hit triangle's three corners,
     /// or `None` for a hit on a mesh with no first texture coordinate set, and for a hit on a
@@ -393,15 +394,18 @@ fn local_box(m: &Affine, b: &Aabb) -> Option<Aabb> {
 
 /// The unit normal in the world of a triangle that `m` moves, on the side that faces against
 /// `direction`, and whether the ray met the triangle's back. The normal moves by the inverse
-/// transpose of the matrix, which is the matrix of its cofactors up to a scale; the scale's sign
-/// does not matter, because the normal then turns to face the ray.
+/// transpose of the matrix, which is the matrix of its cofactors up to a scale; a negative
+/// determinant turns that normal toward the mesh's inside, so its sign restores the outside. The
+/// normal then turns to face the ray.
 fn world_normal(m: &Affine, v: &[[f32; 3]; 3], direction: [f32; 3]) -> ([f32; 3], bool) {
     let p = v.map(|q| q.map(f64::from));
     let n = cross(sub(p[1], p[0]), sub(p[2], p[0]));
     let column = |k: usize| [m[k], m[4 + k], m[8 + k]].map(f64::from);
     let (a0, a1, a2) = (column(0), column(1), column(2));
     let (c0, c1, c2) = (cross(a1, a2), cross(a2, a0), cross(a0, a1));
-    let mut w: [f64; 3] = std::array::from_fn(|k| c0[k] * n[0] + c1[k] * n[1] + c2[k] * n[2]);
+    let facing = if dot(a0, c0) < 0.0 { -1.0 } else { 1.0 };
+    let mut w: [f64; 3] =
+        std::array::from_fn(|k| (c0[k] * n[0] + c1[k] * n[1] + c2[k] * n[2]) * facing);
     let back_facing = dot(w, direction.map(f64::from)) > 0.0;
     if back_facing {
         w = w.map(|x| -x);
@@ -438,8 +442,10 @@ fn blend_normal(m: &Affine, corners: [[f32; 3]; 3], weights: [f32; 2]) -> [f32; 
     let column = |k: usize| [m[k], m[4 + k], m[8 + k]].map(f64::from);
     let (a0, a1, a2) = (column(0), column(1), column(2));
     let (c0, c1, c2) = (cross(a1, a2), cross(a2, a0), cross(a0, a1));
-    let w: [f64; 3] =
-        std::array::from_fn(|k| c0[k] * blended[0] + c1[k] * blended[1] + c2[k] * blended[2]);
+    let facing = if dot(a0, c0) < 0.0 { -1.0 } else { 1.0 };
+    let w: [f64; 3] = std::array::from_fn(|k| {
+        (c0[k] * blended[0] + c1[k] * blended[1] + c2[k] * blended[2]) * facing
+    });
     let len = dot(w, w).sqrt();
     if len > 0.0 {
         w.map(|x| (x / len) as f32)
@@ -1374,12 +1380,15 @@ mod tests {
         ];
         let (front, front_back) = world_normal(&m, &tri, [0.0, 0.0, -1.0]);
         assert_eq!(front, [0.0, 0.0, 1.0]);
-        // The mirror turns the winding over, so the triangle's own normal is -z and a ray from +z
-        // meets its back.
-        assert!(front_back);
+        // The mirror keeps the mesh's outside its own, as transform_normal does: a ray from +z
+        // meets the outside, and one from -z meets the back.
+        assert!(!front_back);
         let (back, back_facing) = world_normal(&m, &tri, [0.0, 0.0, 1.0]);
         assert_eq!(back, [0.0, 0.0, -1.0]);
-        assert!(!back_facing);
+        assert!(back_facing);
+        // The blended vertex normals keep the mesh's outside under the mirror too.
+        let corners = [[0.0, 0.0, 1.0]; 3];
+        assert_eq!(blend_normal(&m, corners, [0.25, 0.25]), [0.0, 0.0, 1.0]);
         // Sheared: the normal stays at right angles to the moved triangle.
         let shear = [
             1.0, 0.0, 1.0, 0.0, //

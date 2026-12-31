@@ -49,7 +49,8 @@ use null3d_core::world::SphereArrays;
 use null3d_gpu::drawlist::{state_flags, template};
 
 use crate::frame::{
-    CellOffsets, KeyCounts, RunCells, SceneSettings, bucket_of, collect_bucket_keys, push_runs,
+    BatchBucketKeys, CellOffsets, KeyCounts, RowMirror, RunCells, SceneSettings, batch_row_mirror,
+    bucket_of, collect_bucket_keys, mark_mirrored, push_runs,
 };
 use crate::materials::feature;
 use crate::pipelines::{DrawKey, PassTargets, PipelineCache};
@@ -150,6 +151,11 @@ pub(crate) enum SkinnedPipeline {
 struct SortedBatch {
     id: Handle,
     bucket: u32,
+    /// True when the batch holds rows of both signs and its buckets differ by row.
+    mixed: bool,
+    /// The place in `batch_buckets` of the batch's first row's bucket, or `u32::MAX` when its
+    /// rows share `bucket`.
+    table_base: u32,
     base: u32,
     version: u32,
 }
@@ -319,6 +325,8 @@ pub(crate) struct SortedLayout {
     scene_slots: Vec<u32>,
     scene_buckets: Vec<u32>,
     batches: Vec<SortedBatch>,
+    /// The bucket of each row of a batch that mixes mirrored and unmirrored rows, by batch and row.
+    batch_buckets: Vec<u32>,
     /// The pipelines of the skinned objects that the layout leaves out until they are built.
     waiting: Vec<u32>,
     /// The rows that can draw: blended scene objects, and blended batches' capacities.
@@ -570,11 +578,24 @@ impl SortedLayout {
             Some((pipeline, textures, page, mesh, material, group))
         };
         // A skinned object draws from a bucket of its own, with the pipeline that `skin` gives.
+        let material_single_pass = |material: u32| {
+            material != 0 && settings.materials().features(material - 1) & feature::SINGLE_PASS != 0
+        };
+        // The mirrored mark is kept only where the pipeline culls faces, or where a double-sided
+        // blended pair draws its back and front faces in two passes.
+        let keeps_mirror = |key: &SortedKey| {
+            key.0.culls_faces() || (key.0.blends_both_faces() && !material_single_pass(key.4))
+        };
         let pair_key = |slot: usize| {
             let mesh = scene.meshes()[slot];
             let material = settings.drawn_material(scene.materials()[slot]);
-            let pipeline = settings.pipeline_of(mesh, material);
-            key_of(pipeline, mesh, material, resident, scene.flags()[slot])
+            let mirrored = scene.mirrored().get(slot as u32);
+            let pipeline = (settings.pipeline_of(mesh, material))
+                .map(|pipeline| pipeline.with_mirror(mirrored));
+            key_of(pipeline, mesh, material, resident, scene.flags()[slot]).map(|key| {
+                let keeps = keeps_mirror(&key);
+                mark_mirrored(key, mirrored && keeps)
+            })
         };
         // A particle system's object draws from a bucket of its own, with its system's records,
         // and an object with the particle shading but no system draws nothing.
@@ -605,17 +626,23 @@ impl SortedLayout {
             }
         };
         // Instance batches receive shadows as their shadow bits say.
-        let batch_key = |index: usize, batch: &InstanceBatch| {
+        let batch_keys = |index: usize, batch: &InstanceBatch| -> Option<BatchBucketKeys> {
             let (material, pipeline) = settings.drawn_batch_pipeline_of(batch);
-            key_of(
+            let mirror = batch_row_mirror(batch);
+            let pipeline = pipeline.map(|pipeline| pipeline.with_mirror(mirror == RowMirror::All));
+            let key = key_of(
                 pipeline,
                 batch.mesh(),
                 material,
                 place(index, batch).1,
                 batch.shadows(),
-            )
+            )?;
+            let keeps = keeps_mirror(&key);
+            Some(BatchBucketKeys::new(key, mirror, keeps))
         };
-        collect_bucket_keys(key_counts, scene, batches, scene_key, batch_key);
+        collect_bucket_keys(key_counts, scene, batches, scene_key, |index, batch| {
+            batch_keys(index, batch)
+        });
 
         // A double-sided material that blends draws its back faces, then its front faces.
         let faces = |pipeline: DrawKey, material: u32| {
@@ -759,14 +786,37 @@ impl SortedLayout {
             }
         }
         self.batches.clear();
+        self.batch_buckets.clear();
         let mut runs = (self.scene_slots.len() as u32).div_ceil(CULL_CHUNK);
         for (index, (id, batch)) in batches.iter().enumerate() {
-            let bucket = bucket_of(batch_key(index, batch));
+            let keys = batch_keys(index, batch);
+            let bucket = keys.map_or(NOT_SORTED, |keys| bucket_of(Some(keys.plain)));
             if bucket != NOT_SORTED {
+                let mirror_bucket = keys
+                    .and_then(|keys| keys.mirrored)
+                    .map_or(NOT_SORTED, |key| bucket_of(Some(key)));
+                let mixed = mirror_bucket != NOT_SORTED;
+                let table_base = if mixed {
+                    self.batch_buckets.try_reserve(batch.capacity() as usize)?;
+                    let base = self.batch_buckets.len() as u32;
+                    for row in 0..batch.capacity() {
+                        let chosen = if batch.row_mirrored(row) {
+                            mirror_bucket
+                        } else {
+                            bucket
+                        };
+                        self.batch_buckets.push(chosen);
+                    }
+                    base
+                } else {
+                    u32::MAX
+                };
                 self.batches.try_reserve(1)?;
                 self.batches.push(SortedBatch {
                     id,
                     bucket,
+                    mixed,
+                    table_base,
                     base: place(index, batch).0,
                     version: batch.version(),
                 });
@@ -872,7 +922,7 @@ impl SortedLayout {
         };
         // A gather that stops part way reports a change.
         self.instances_changed = true;
-        push_runs(&mut self.runs, 0, 0..objects, BY_ROW, 0, scene_cells)?;
+        push_runs(&mut self.runs, 0, 0..objects, BY_ROW, 0, 0, scene_cells)?;
         for (k, sorted) in self.batches.iter_mut().enumerate() {
             let batch = batches
                 .get(sorted.id)
@@ -887,12 +937,14 @@ impl SortedLayout {
                 .common_cell()
                 .map_or(RunCells::Rows(batch.cells()), RunCells::One);
             let set = k as u32 + 1;
+            let bucket = if sorted.mixed { BY_ROW } else { sorted.bucket };
             push_runs(
                 &mut self.runs,
                 set,
                 0..active,
-                sorted.bucket,
+                bucket,
                 sorted.base,
+                0,
                 cells,
             )?;
         }
@@ -994,10 +1046,16 @@ impl SortedLayout {
 
     /// The bucket of a sorted item.
     fn bucket_of_item(&self, item: u32) -> u32 {
-        let (run, offset) = split_item(item);
-        let run = &self.runs[run];
+        let (run_index, offset) = split_item(item);
+        let run = &self.runs[run_index];
         if run.bucket == BY_ROW {
-            self.scene_buckets[(run.start + offset) as usize]
+            let row = (run.start + offset) as usize;
+            if run.set == 0 {
+                self.scene_buckets[row]
+            } else {
+                let batch = self.batches[run.set as usize - 1];
+                self.batch_buckets[batch.table_base as usize + row]
+            }
         } else {
             run.bucket
         }
@@ -1028,8 +1086,13 @@ impl SortedLayout {
         } else {
             run.cell
         };
+        let bucket = if run.bucket == BY_ROW {
+            self.batch_buckets[batch.table_base as usize + row as usize]
+        } else {
+            batch.bucket
+        };
         SortedRow {
-            bucket: batch.bucket,
+            bucket,
             source: SortedSource::Batch(batch.id, row),
             cell,
             place: batch.base + row,

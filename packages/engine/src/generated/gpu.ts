@@ -270,8 +270,9 @@ export const STATE_NO_COLOR_WRITE = 256;
 export const STATE_ALPHA_TO_COVERAGE = 512;
 export const STATE_DEPTH_OR_EQUAL = 1024;
 export const STATE_CLOUD_SHADOWS_ONLY = 2048;
-export const STATE_BLEND_MIN = 16384;
+export const STATE_MIRRORED = 4096;
 export const STATE_COLOR_RED_ONLY = 8192;
+export const STATE_BLEND_MIN = 16384;
 
 export const TEMPLATE_INSTANCED_LIT = 1;
 export const TEMPLATE_INSTANCED_UNLIT = 2;

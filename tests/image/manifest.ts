@@ -4530,6 +4530,17 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/transmission-in-front-sketch.ts',
 		hold: 0,
 	},
+	// Objects at scale -1 beside the same surfaces with their vertices mirrored at scale 1: sheets,
+	// a normal map, a mask, a custom material, spheres, batches of both signs, blended boxes, a
+	// shadow and a mirror. The two of each pair look the same, and a lost mirror darkens the left
+	// one, shows its inside or hides it.
+	{
+		name: 'negative-scale',
+		sketch: 'tests/pages/sketches/negative-scale-sketch.ts',
+		hold: 0,
+		size: [640, 360],
+		timeoutSeconds: 60,
+	},
 	// Four panels with a low sun behind them let 0, 1/3, 2/3 and all of their diffuse light through
 	// to the camera's side (glTF's diffuse transmission). A box's shadow shows through the last
 	// panel, and an orange lamp lights the second from behind. The translucency spec measures each.

@@ -3831,7 +3831,9 @@ export class WebGL2Backend implements ViewHolder {
 	/** The faces that a pipeline's state flags cull: GL's `BACK` or `FRONT`, or 0 for none. */
 	private cullOf(flags: number): number {
 		if (flags & G.STATE_CULL_NONE) return 0;
-		return flags & G.STATE_CULL_FRONT ? this.gl.FRONT : this.gl.BACK;
+		const cullFront = (flags & G.STATE_CULL_FRONT) !== 0;
+		const mirrored = (flags & G.STATE_MIRRORED) !== 0;
+		return cullFront !== mirrored ? this.gl.FRONT : this.gl.BACK;
 	}
 
 	/** Culls `face`, GL's `BACK` or `FRONT`, or nothing for 0. */

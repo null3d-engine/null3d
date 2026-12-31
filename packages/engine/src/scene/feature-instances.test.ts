@@ -344,6 +344,10 @@ describe('createComputeInstances', () => {
 		expect(qy).toBeCloseTo(0, 6);
 		expect(Math.abs(qz)).toBeCloseTo(Math.SQRT1_2, 6);
 		expect(Math.abs(qw)).toBeCloseTo(Math.SQRT1_2, 6);
+		// A row that mirrors along x keeps its mirror in the scale's sign, beside a plain rotation.
+		draw.setInstances(new Float32Array([-3, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]), 1);
+		expect(Array.from(scales.slice(0, 3))).toEqual([-3, 1, 1]);
+		expect(Array.from(rotations.slice(0, 4), Math.abs)).toEqual([0, 0, 0, 1]);
 		draw.destroy();
 		expect(calls.slice(-3)).toEqual(['batch.destroy', 'material.destroy', 'mesh.destroy']);
 	});

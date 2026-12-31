@@ -184,7 +184,8 @@ pub(crate) fn motion_key(pipeline: DrawKey, masked: bool, sways: bool) -> Option
     if !mesh || pipeline.sorts() || !pipeline.writes_depth() {
         return None;
     }
-    let faces = pipeline.state & (state_flags::CULL_NONE | state_flags::CULL_FRONT);
+    let faces =
+        pipeline.state & (state_flags::CULL_NONE | state_flags::CULL_FRONT | state_flags::MIRRORED);
     let state = faces | state_flags::NO_DEPTH_WRITE | state_flags::DEPTH_OR_EQUAL;
     let deforms = pipeline.permutation & (permutation::SKIN | permutation::MORPH);
     if sways && pipeline.template >= template::CUSTOM_FIRST && deforms == 0 {
@@ -652,6 +653,13 @@ mod tests {
         );
         assert_eq!(masked.vertex_format, 7);
         assert_eq!(motion_key(lit, false, false).unwrap().permutation, 0);
+        let mirrored = DrawKey {
+            template: template::INSTANCED_STANDARD_MAPS,
+            state: state_flags::MIRRORED,
+            ..lit
+        };
+        let motion = motion_key(mirrored, false, false).unwrap();
+        assert_eq!(motion.state & state_flags::MIRRORED, state_flags::MIRRORED);
         let skinned = DrawKey {
             permutation: permutation::SKIN,
             state: 0,
