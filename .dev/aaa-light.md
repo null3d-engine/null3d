@@ -82,26 +82,31 @@ A shipped game confirms that baking is enough at this frame rate. Assassin's Cre
 
 ### Measure the light against a reference
 
-A slow tracer follows light through every bounce in Creek and Island, and shows how much of it the engine draws ([D-560](decisions/D-560-light-reference-for-creek-and-island.md)). Use it before and after a change to the probe grid, a bake or the screen's bounce light. It needs `bun run build`, `bun run samples:fetch` and the dev server. A computer with no GPU can run it with `--software --preset low`, and takes about 20 minutes for one spot.
+A slow tracer follows light through every bounce in Creek and Island, and shows how much of it the engine draws ([D-560](decisions/D-560-light-reference-for-creek-and-island.md)). Use it before and after a change to the probe grid, a bake or the screen's bounce light. It needs `bun run build`, `bun run samples:fetch` and the dev server.
+
+A computer with no GPU can run it with `--software --preset low`. Its software renderer draws every step slowly, so one spot takes many minutes.
 
 ```sh
 bun tools/light-reference.ts --list
 bun tools/light-reference.ts island lane --mood Morning --out target/light-reference
 ```
 
-`--out` keeps the figures as JSON. With `--picture 64` it also keeps two small pictures of the view: the engine's, and one whose light comes from the tracer. The head of [light-reference.ts](../tools/light-reference.ts) lists every option.
+`--out` keeps the figures as JSON. With `--picture 64` it also keeps two small pictures of the view: the engine's, and one whose light comes from the tracer. The engine's picture shows the white cards as bright squares. The head of [light-reference.ts](../tools/light-reference.ts) lists every option.
 
 White cards stand on the walls and the ground of each spot, so each figure is the light itself and not a color. Read a row like this:
 
 - `engine` is the card in the engine's picture, and `traced` is the light that reaches it through every bounce. `ratio` is the first over the second.
-- `noise` is the standard error of the tracer's paths. A difference of less than three times that figure says nothing. More `--paths` make it smaller. A larger difference can still come from the tracer. The causes are guessed colors, which a line under the card counts, and the limits that the decision record names.
+- `noise` is the standard error of the tracer's paths. A difference of less than three times that figure says nothing. More `--paths` make it smaller.
+- A larger difference can still come from the tracer. The causes are guessed colors, which a line under the card counts, and the limits that the decision record names.
 - `direct`, `once`, `twice` and `later` split the traced light by the surfaces that it met on its way. The probe grid holds one bounce, so `twice` and `later` show what it cannot give.
 - `sky`, `sun`, `lamps` and `glow` split the same light by its source. `sun` is the moon at night. `glow` is every surface that gives off light, such as a lit window. A lamp's own flame counts with the lamp.
 - At night a ratio above 1 can come from a lamp with no shadows. The engine lets its light through walls, and the tracer does not.
 - A second line gives the three color channels, since a pale wall's bounce changes the color more than the brightness.
-- A third line gives the share of the card's light that met a surface whose color is a guess, and the paths that the limit of 64 surfaces cut. Trust `once`, `twice` and `later` less as that share grows.
+- A third line gives the share of the card's light that met a surface whose color is a guess. It also gives the paths that the limit of 64 surfaces cut. Trust `once`, `twice` and `later` less as that share grows.
 
-The last lines say how the tracer knew the colors of all surfaces that the light met. They also name the color of the leaves, and the share of light that a leaf card stops. Then they count the pixels of leaves that say nothing, because another kind of plant stands behind. They name the kinds that take a mean color or cover for that reason. The lower the shares in "their own color" and "the place beside them", the more the later bounces are an estimate.
+The last lines say how the tracer knew the colors of all surfaces that the light met. They also name the color of the leaves, and the share of light that a leaf card stops.
+
+Then they count the pixels of leaves that say nothing, because another kind of plant stands behind. They name the kinds that take a mean color or cover for that reason. The lower the shares in "their own color" and "the place beside them", the more the later bounces are an estimate.
 
 ## Volumetric lighting
 

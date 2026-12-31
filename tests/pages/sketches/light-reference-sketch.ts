@@ -170,6 +170,8 @@ export default defineSketch(async (context) => {
 	const pass = (count: number) =>
 		new Promise<void>((go) => waiting.push({ until: frames + count, go }));
 	const answers: ((data: { pixels: Uint8Array; width: number; height: number }) => void)[] = [];
+	/** The size of the first frame that the page captures, which every later frame must match. */
+	let frameSize: { width: number; height: number } | undefined;
 
 	/**
 	 * The frame's linear light, from captures at falling exposures. It stops at the first capture
@@ -193,6 +195,11 @@ export default defineSketch(async (context) => {
 			);
 			captures.push({ exposure, pixels: frame.pixels });
 			size = { width: frame.width, height: frame.height };
+			if (!frameSize) frameSize = { width: frame.width, height: frame.height };
+			else if (frame.width !== frameSize.width || frame.height !== frameSize.height)
+				throw new Error(
+					`The engine changed the picture size from ${frameSize.width} x ${frameSize.height} to ${frame.width} x ${frame.height}, so the pictures do not match.`,
+				);
 			if (!cutsOff(frame.pixels)) break;
 		}
 		return joinExposures(captures, size.width, size.height);

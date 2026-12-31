@@ -11,6 +11,9 @@
 //   light is a sum over its face.
 //
 // The tracer works in the sketch and reads only colors from the GPU, so WebGL2 alone shows its faults.
+// The shader rules of the tracer's surfaces hold on every path through the shader library's cases and
+// `light-tracer.test.ts`, and `bounce.spec.ts` draws the screen-space bounce light on WebGPU,
+// compatibility mode and WebGL2.
 import { expect, type Page, test } from '@playwright/test';
 import { COLOURED_ROOM, traceRoom } from '../lib/light-reference.ts';
 import { type LightScenePlan, type LightSpot, lightPage } from '../lib/light-reference-scenes.ts';
@@ -19,6 +22,12 @@ import { loadResult } from '../lib/page-result.ts';
 import { failureText } from '../lib/runs.ts';
 import type { LightResult } from '../pages/lib/light-request.ts';
 
+/**
+ * A card's side in meters. The survey, the captures and the card reads scale with the canvas's
+ * pixels, so the test draws the smaller canvas that `SIZE` names. A 0.6 m card's middle half then
+ * covers the same pixels at 160 x 120 that a 0.4 m card's did at 240 x 180.
+ */
+const CARD = 0.6;
 const PLAN: LightScenePlan = {
 	sketch: '/tests/pages/sketches/room-bounce-sketch.ts',
 	switches: {},
@@ -28,7 +37,7 @@ const PLAN: LightScenePlan = {
 	reach: 100,
 	lampBody: 0,
 	flames: false,
-	card: 0.4,
+	card: CARD,
 	spots: {},
 };
 
@@ -49,11 +58,13 @@ const COURT: LightSpot = {
 const PAGE_MS = 120_000;
 /** The longest wait for one page: a little less, so a slow page fails with its last steps. */
 const WAIT_MS = 110_000;
+/** The canvas in pixels: 44% of the 240 x 180 that D-547's rooms used, so the survey does less work. */
+const SIZE = '160x120';
 
 async function measure(page: Page, plan: LightScenePlan, spot: LightSpot, paths: number) {
 	const path = lightPage(plan, spot, {
 		paths,
-		size: '240x180',
+		size: SIZE,
 		page: { gpu: 'webgl2', preset: 'low' },
 	});
 	const result = await loadResult(page, path, WAIT_MS);
@@ -106,11 +117,14 @@ test('the survey finds the colors of a red and green room for every bounce', asy
 		fov: 105,
 		cards: { red: down(-2.3), middle: down(0), green: down(2.3) },
 	};
+	// At 160 x 120 the 0.6 m card's middle half covers about 18 pixels, and its mean lies within
+	// 0.6% of the light at the card's centre. 8,192 paths give a standard error of about 0.5% of
+	// the card's light, against the 3% tolerance.
 	const { cards, sky, found, unknown } = await measure(
 		page,
 		{ ...PLAN, switches: { room: 'colour', grid: '0', bounce: '0' } },
 		spot,
-		32_768,
+		8_192,
 	);
 	// An even white sky holds light in its first harmonic alone.
 	near(sky[0] as number, 1 / 0.282095, 0.02, 'the sky');
@@ -127,7 +141,11 @@ test('the survey finds the colors of a red and green room for every bounce', asy
 	expect(cell + beside).toBeGreaterThan(3 * (object + facing));
 });
 
-/** The light on a card of the court's red wall, with every wall under the map that `mapped` names. */
+/**
+ * The light on a card of the court's red wall, with every wall under the map that `mapped` names.
+ * 8,192 paths halve the tracer's work. Its standard error stays near 0.4% of the card's light,
+ * well under the 3% tolerance that the two mapped walls are compared with.
+ */
 async function redWall(page: Page, mapped?: 'stone' | 'metal') {
 	const { cards } = await measure(
 		page,
@@ -137,7 +155,7 @@ async function redWall(page: Page, mapped?: 'stone' | 'metal') {
 			switches: mapped ? { mapped } : {},
 		},
 		{ ...COURT, cards: { 'red wall': COURT.cards['red wall'] as never } },
-		16_384,
+		8_192,
 	);
 	return cards[0]!;
 }
@@ -172,6 +190,8 @@ test('the tracer and the engine agree on the direct light of a court', async ({ 
 		},
 		// The green wall's shadow ends on the last card, right of its middle.
 		{ ...COURT, cards: { ...COURT.cards, 'shadow edge': [0.5009, -0.2573, 1] } },
+		// The panel's direct glow on a card has a 0.004 tolerance against a standard error of about
+		// 0.0011 at this count, so the court's cards keep 16,384 paths.
 		16_384,
 	);
 	// The engine draws neither roof this near, so the sun reaches every card in both figures.

@@ -110,21 +110,37 @@ test('the white room takes its later bounces toward the reference', async ({ pag
 	console.log(
 		`white means: grid ${firstMean.toFixed(3)} (ref first ${referenceFirst.toFixed(3)}), with bounce ${laterMean.toFixed(3)} (ref total ${referenceTotal.toFixed(3)}), gap ${((1 - laterMean / referenceTotal) * 100).toFixed(1)}%`,
 	);
-	expect(firstMean).toBeGreaterThan(0.2);
+	// The grid alone stands for direct light and the first bounce (D-547: 0.358 against 0.399).
+	// A room without a grid shows the floor's albedo, 0.70, under this even sky, and a grid too
+	// bright overshoots the same way. A grid slightly too dim fails the gap below.
+	expect(firstMean).toBeGreaterThan(referenceFirst * 0.75);
+	expect(firstMean).toBeLessThan(referenceFirst * 1.05);
 	expect(referenceTotal).toBeGreaterThan(referenceFirst * 1.1);
-	// The screen's light takes some of the later light that the one-bounce grid lacks.
+	// The screen's light takes some of the later light that the one-bounce grid lacks. Closer light
+	// passes the gap's upper limit and the total's upper bound. The increments cap a much stronger
+	// screen bounce, so a change that grows it moves those limits with its reason.
 	expect(laterMean).toBeGreaterThan(firstMean + 0.008);
 	expect(laterMean).toBeLessThan(firstMean + 0.05);
 	const gap = 1 - laterMean / referenceTotal;
 	expect(gap).toBeLessThan(0.27);
+	expect(laterMean).toBeLessThan(referenceTotal * 1.05);
 });
 
 test("a red wall and a green wall colour the floor's later bounces", async ({ page }) => {
 	test.setTimeout(240_000);
 	const first = await draw(page, query, 'colour', false);
 	const later = await draw(page, query, 'colour', true);
+	const references = new Map<number, ReturnType<typeof traceRoom>>();
+	const referenceAt = (x: number) => {
+		let ref = references.get(x);
+		if (!ref) {
+			ref = traceRoom(COLOURED_ROOM, x, 0, 32_768, 5);
+			references.set(x, ref);
+		}
+		return ref;
+	};
 	for (const [x, z] of COLOUR_POINTS) {
-		const ref = traceRoom(COLOURED_ROOM, x, z, 32_768, 5, [1, 1, 1]);
+		const ref = referenceAt(x);
 		const plain = lightAt(first, x, z);
 		const all = lightAt(later, x, z);
 		console.log(
@@ -135,14 +151,28 @@ test("a red wall and a green wall colour the floor's later bounces", async ({ pa
 	const greenFirst = lightAt(first, 2.4, 0);
 	const red = lightAt(later, -2.4, 0);
 	const green = lightAt(later, 2.4, 0);
-	const redReference = traceRoom(COLOURED_ROOM, -2.4, 0, 32_768, 5);
-	const greenReference = traceRoom(COLOURED_ROOM, 2.4, 0, 32_768, 5);
+	const redReference = referenceAt(-2.4);
+	const greenReference = referenceAt(2.4);
 	expect(redReference.total[0] - redReference.direct[0] - redReference.once[0]).toBeGreaterThan(
 		0.05,
 	);
 	expect(
 		greenReference.total[1] - greenReference.direct[1] - greenReference.once[1],
 	).toBeGreaterThan(0.05);
+	for (const [plain, all, ref] of [
+		[redFirst, red, redReference],
+		[greenFirst, green, greenReference],
+	] as const) {
+		for (let c = 0; c < 3; c++) {
+			// The grid alone stands for direct light and the first bounce (D-547: 9% to 14% low).
+			// A missing grid shows the floor's albedo, 0.70, and a grid too bright overshoots.
+			const gridOnly = (ref.direct[c] as number) + (ref.once[c] as number);
+			expect(plain[c]).toBeGreaterThan(gridOnly * 0.75);
+			expect(plain[c]).toBeLessThan(gridOnly * 1.05);
+			// Closer light passes; a combined figure above the exact total does not.
+			expect(all[c]).toBeLessThan((ref.total[c] as number) * 1.05);
+		}
+	}
 	// The screen's light adds the red and green walls' later bounce to the floor.
 	expect(red[0]).toBeGreaterThan(redFirst[0] + 0.025);
 	expect(red[0]).toBeLessThan(redFirst[0] + 0.06);

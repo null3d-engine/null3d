@@ -108,7 +108,10 @@ try {
 			`\n${scene} ${name}, ${options.mood}, ${result.tier} at ${result.preset}, edges by ${result.antialias}`,
 		);
 		for (const line of reportLines(figures as unknown as LightResult)) console.log(line);
-		if (options.out) {
+		// A figure from a draw that left something out is wrong, so it is not saved.
+		if (options.out && figures.lostDraws) {
+			console.error(`nothing saved to ${options.out}: the figures are wrong`);
+		} else if (options.out) {
 			const file = join(options.out, `${scene}-${name}-${options.mood}`);
 			writeFileSync(`${file}.json`, `${JSON.stringify(figures, null, '\t')}\n`);
 			if (drawn) {
