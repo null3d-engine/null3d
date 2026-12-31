@@ -175,6 +175,8 @@ draw.setCount(liveCount);
 
 On WebGL2, each row's matrix is split into a position, a rotation and a scale that the batch's rows carry. A matrix with shear does not split, so keep the rotation and the scale apart.
 
+A row may mirror the shape, with a negative determinant. On WebGPU the count and the rows live on the GPU, so one draw shows them all and culls the same faces of each. Give the material `doubleSided: true` when some rows mirror the shape, or those rows show their inside.
+
 `draw.setCount(n)` works on both paths. On WebGPU it is the count of a frame that the add-on's compute has not written yet. The compute's word replaces it in the same frame. The camera's view and every shadow view draw the word's count. An instance that the GPU counts therefore casts its shadow by that same count.
 
 ## Rules

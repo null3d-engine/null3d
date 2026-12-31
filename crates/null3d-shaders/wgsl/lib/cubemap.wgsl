@@ -3,7 +3,7 @@
 // Directions on the sphere as the engine's maps of light store them: the faces of a cube map, in
 // the table that every GPU path shares, and octahedral maps, which fold the whole sphere into one
 // square. The filters that make environment maps and reflection probes read and write them, and
-// the lit shaders read reflection probes' octahedral maps.
+// the lit shaders read reflection probes' octahedral maps and the patterns of lamps.
 
 /// The direction through a face at the face coordinates `sc` and `tc`, each from -1 to 1, in the
 /// cube map table that every GPU path shares: faces +X, -X, +Y, -Y, +Z, -Z from 0. The direction

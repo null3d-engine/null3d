@@ -80,7 +80,10 @@ pub(crate) const fn skin_key(pipeline: DrawKey) -> Option<DrawKey> {
     if pipeline.sorts() || pipeline.permutation & permutation::INSTANCE_INDEX != 0 {
         return None;
     }
-    let kept = state_flags::CULL_NONE | state_flags::CULL_FRONT | state_flags::CLOUD_SHADOWS_ONLY;
+    let kept = state_flags::CULL_NONE
+        | state_flags::CULL_FRONT
+        | state_flags::CLOUD_SHADOWS_ONLY
+        | state_flags::MIRRORED;
     Some(DrawKey {
         template,
         permutation: pipeline.permutation & SKIN_BITS,
@@ -368,8 +371,14 @@ impl SubsurfacePass {
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
     /// replaced the GPU. The pipelines keep their ids, which the cache creates again.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
         self.created = false;
         self.staged_for = None;
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
         self.bound = None;
     }
 }

@@ -41,6 +41,7 @@ import { BIRD_COUNT, createBirds, ROOST_LAMPS } from './birds';
 import { createBounce } from './bounce';
 import { createIslandCloth } from './cloth';
 import { wrongFiles } from './files';
+import { valueAt } from './hours';
 import { GOLF, SEA_LEVEL } from './island';
 import { createLand } from './land';
 import { LIFE_MODEL, loadLifeModels, plantFiles } from './models';
@@ -50,6 +51,7 @@ import { createPoolWater } from './poolwater';
 import { type RoadPoint, SPINE } from './routes';
 import { createSea } from './sea';
 import { SHADOW_DISTANCE, SHADOW_REACH } from './shadow';
+import { createIslandShimmer } from './shimmer';
 import { createIslandSound } from './sound';
 import { createTown, TOWN_FILES, type TownNight } from './town';
 import { createPlaceholderModels, createTraffic, type TrafficOptions } from './traffic';
@@ -487,15 +489,6 @@ const TWILIGHT = [
 	[20, 0.45],
 	[22, 0],
 ] as const;
-
-/** A table's value at an hour, on the straight line between the two rows that the hour lies between. */
-function valueAt(table: readonly (readonly [number, number])[], hours: number): number {
-	const after = table.findIndex(([hour]) => hour > hours);
-	if (after < 0) return (table[table.length - 1] as readonly [number, number])[1];
-	const [to, high] = table[after] as readonly [number, number];
-	const [from, low] = table[after - 1] ?? [to - 1, high];
-	return low + ((high - low) * (hours - from)) / (to - from);
-}
 
 /** The glow around the sun's glints on the sea, the white walls in full sun and the lamps at night. */
 const BLOOM = { blend: 'mix', intensity: 0.06 } as const;
@@ -992,6 +985,9 @@ export default defineSketch(
 			cloudShade.time = time.now;
 			scene.setCloudShadows(cloudShade);
 		};
+		// The air over the town's paving and roofs wobbles in the sun, and never in the studio.
+		// `?shimmer=off` starts without it, for a cost run or a pair of pictures.
+		const shimmer = params.get('shimmer') === 'off' ? undefined : createIslandShimmer(ctx, camera);
 		const eye: [number, number, number] = [0, 0, 0];
 		return {
 			onUpdate(dt) {
@@ -1027,6 +1023,7 @@ export default defineSketch(
 				poolwater?.update();
 			},
 			onLateUpdate(dt) {
+				shimmer?.update(dt, stage.mood === 'Studio' ? undefined : stage.hours);
 				sound.update(dt);
 			},
 		};

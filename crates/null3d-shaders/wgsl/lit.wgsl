@@ -173,7 +173,7 @@ enable draw_index;
 #import null3d::mesh::{Morphed, morph_vertex}
 #endif
 #import null3d::mesh::{Instance, InstanceIn, clip_of, find_instance, finish, finish_exposed_material, finish_material, fogged, fragment_color}
-#import null3d::mesh::{BLEND_FLAG, NO_PROBES_FLAG, ambient_light, custom_value, frame as engine_frame, keeps_display_color, material_of}
+#import null3d::mesh::{BLEND_FLAG, NO_PROBES_FLAG, ambient_light, custom_value, frame as engine_frame, instance_material, keeps_display_color, material_of, mesh_handedness, mesh_outside}
 #import null3d::mesh::{relative_position, world_normal}
 #ifdef CARDS
 #import null3d::mesh::{thinned}
@@ -1123,7 +1123,8 @@ struct SurfaceInput {
     worldPosition: vec3f,
 #endif
     /// The unit normal of the mesh, or of the triangle's face with flat shading, turned toward the
-    /// camera on the back faces of double-sided materials.
+    /// camera on the side of the mesh that the pixel shows when the mesh's normals face away from
+    /// it, as on the back of a double-sided surface.
     normal: vec3f,
     /// The unit direction from the surface toward the camera.
     viewDirection: vec3f,
@@ -1148,7 +1149,9 @@ struct SurfaceInput {
     tangent: vec3f,
     bitangent: vec3f,
 #endif
-    /// True on the front face of a triangle.
+    /// True when the pixel shows the outside of the mesh: the side its vertex normals face. A
+    /// double-sided material's other side reads false, and on a mesh whose transform mirrors it the
+    /// GPU's front face is the mesh's inside, so this turns with the mesh's own side.
     frontFacing: bool,
 #ifdef CUSTOM
     /// The pixel's position: x and y in pixels from the target's top left corner, at the pixel's
@@ -1678,10 +1681,11 @@ fn normal_frame(input: SurfaceInput) -> mat3x3f {
 
 #ifdef CUSTOM
 /// The surface input of a pixel whose point relative to the camera is `relative`, whose mesh
-/// normal is `normal`, and whose triangle faces the camera when `front` is true: the values that a
-/// mask's test reads, without its texture coordinates, its vertex color or its pixel position. The
-/// masked builds of a custom material's shadow and motion call it.
-fn surface_place(relative: vec3f, normal: vec3f, front: bool) -> SurfaceInput {
+/// normal is `normal`, whose material value is `carried`, and whose triangle faces the camera
+/// when `front` is true: the values that a mask's test reads, without its texture coordinates, its
+/// vertex color or its pixel position. The masked builds of a custom material's shadow and motion
+/// call it.
+fn surface_place(relative: vec3f, normal: vec3f, carried: u32, front: bool) -> SurfaceInput {
     var input: SurfaceInput;
     input.relativePosition = relative;
     // Toward the camera: from the point for a perspective camera, and one direction for an
@@ -1695,11 +1699,12 @@ fn surface_place(relative: vec3f, normal: vec3f, front: bool) -> SurfaceInput {
     let face = normalize(cross(dpdx(relative), dpdy(relative)));
     let face_normal = select(-face, face, dot(face, input.viewDirection) >= 0.0);
     // Back faces draw only for double-sided materials, and light as front faces do.
-    let smooth_normal = normalize(normal) * select(-1.0, 1.0, front);
+    let outside = mesh_outside(carried, front);
+    let smooth_normal = normalize(normal) * select(-1.0, 1.0, outside);
     let flat_shading = (u32(material_row.strengths.z) & FLAT_SHADING) != 0u;
     input.normal = select(smooth_normal, face_normal, flat_shading);
     input.vertexColor = vec4f(1.0);
-    input.frontFacing = front;
+    input.frontFacing = outside;
     return input;
 }
 #endif
@@ -2003,7 +2008,7 @@ fn vs(v: VertexIn, i: InstanceIn, l: LastIn) -> MotionOut {
     out.still = places.still;
     out.last = places.last;
 #ifdef ALPHA_MASK
-    out.material = found.material;
+    out.material = instance_material(found);
     out.relative = now;
     // The surface function reads a normal in the world's space, as it does where it shades.
     out.normal = world_normal(found, v.normal);
@@ -2074,10 +2079,11 @@ fn fs(in: MotionOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     let face = normalize(cross(dpdx(in.relative), dpdy(in.relative)));
     let face_normal = select(-face, face, dot(face, input.viewDirection) >= 0.0);
     // Back faces draw only for double-sided materials, and light as front faces do.
-    let smooth_normal = normalize(in.normal) * select(-1.0, 1.0, front);
+    let outside = mesh_outside(in.material, front);
+    let smooth_normal = normalize(in.normal) * select(-1.0, 1.0, outside);
     let flat_shading = (u32(material_row.strengths.z) & FLAT_SHADING) != 0u;
     input.normal = select(smooth_normal, face_normal, flat_shading);
-    input.frontFacing = front;
+    input.frontFacing = outside;
     input.vertexColor = vec4f(1.0);
 #ifdef VERTEX_COLOR
     input.vertexColor = in.vertex_color;
@@ -2193,7 +2199,7 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
     out.clip = clip_of(found, out.relative);
 #endif
     out.normal = world_normal(found, normal);
-    out.material = found.material;
+    out.material = instance_material(found);
     out.row_color = row.color;
     out.vertex_color = vec4f(1.0);
 #ifdef VERTEX_COLOR
@@ -2211,8 +2217,10 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
     out.uv = mesh_uv(v.uv0);
 #endif
 #ifdef VERTEX_TANGENT
-    // As three.js does: the tangent through the world matrix, and the bitangent at right angles
-    // to the normal and the tangent, on the side that the tangent's w gives.
+    // The tangent through the world matrix, and the bitangent at right angles to the normal and the
+    // tangent, on the side that the tangent's w gives. A mirror turns that side over with the
+    // mesh, so its maps keep their relief; three.js leaves the sign out, which turns the slopes along
+    // v over.
 #ifdef SKIN
     let mesh_tangent = skinned_direction(skin, rest_tangent);
 #else
@@ -2220,7 +2228,7 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
 #endif
     let tangent = normalize(world_direction(found, mesh_tangent));
     out.tangent = tangent;
-    out.bitangent = normalize(cross(out.normal, tangent) * v.tangent.w);
+    out.bitangent = normalize(cross(out.normal, tangent) * v.tangent.w * mesh_handedness(out.material));
 #endif
 #ifdef ALPHA_HASH
     out.mesh_place = mesh_position(v.position);
@@ -3302,7 +3310,8 @@ fn surface_input(in: VertexOut, front: bool) -> SurfaceInput {
     let face = normalize(cross(dpdx(in.relative), dpdy(in.relative)));
     let face_normal = select(-face, face, dot(face, input.viewDirection) >= 0.0);
     // Back faces draw only for double-sided materials, and light as front faces do.
-    let smooth_normal = normalize(in.normal) * select(-1.0, 1.0, front);
+    let outside = mesh_outside(in.material, front);
+    let smooth_normal = normalize(in.normal) * select(-1.0, 1.0, outside);
     let flat_shading = (u32(material_row.strengths.z) & FLAT_SHADING) != 0u;
     input.normal = select(smooth_normal, face_normal, flat_shading);
     input.vertexColor = colors_of(in.vertex_color, in.row_color);
@@ -3322,7 +3331,7 @@ fn surface_input(in: VertexOut, front: bool) -> SurfaceInput {
     input.tangent = in.tangent;
     input.bitangent = in.bitangent;
 #endif
-    input.frontFacing = front;
+    input.frontFacing = outside;
 #ifdef CUSTOM
     // Pixel rows count upward on WebGL2, so its rows turn to count from the top, as on WebGPU.
     // The target keeps the canvas's height at every render scale, while the frame's render size
@@ -3394,7 +3403,7 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) {
 #ifdef ALPHA_HASH
     hash_place = in.mesh_place;
 #endif
-    var input = surface_place(in.relative, in.normal, front);
+    var input = surface_place(in.relative, in.normal, in.material, front);
     input.vertexColor = colors_of(in.vertex_color, in.row_color);
     input.worldPosition = in.relative + engine_frame.camera_world.xyz;
 #ifdef CUSTOM_UV1
@@ -3636,7 +3645,7 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
     // runs away from the direction toward it.
     let eye = engine_frame.camera_position;
     out.distance = select(dot(out.relative, -eye.xyz), out.clip.w, eye.w > 0.5);
-    out.material = found.material;
+    out.material = instance_material(found);
     out.origin = relative_position(found, vec3f(0.0));
     let x = world_direction(found, vec3f(1.0, 0.0, 0.0));
     let y = world_direction(found, vec3f(0.0, 1.0, 0.0));

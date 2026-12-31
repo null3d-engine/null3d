@@ -516,6 +516,7 @@ fn push_view_runs(
                 order.run(cell),
                 BY_ROW,
                 0,
+                0,
                 RunCells::One(cell),
             )?;
         }
@@ -523,7 +524,7 @@ fn push_view_runs(
             rows: order.sources(),
             cells: scene.cells(),
         };
-        push_runs(runs, MOVING_SET, order.run(MOVING), BY_ROW, 0, moving)?;
+        push_runs(runs, MOVING_SET, order.run(MOVING), BY_ROW, 0, 0, moving)?;
     } else {
         // Slots past the highest one ever used hold no object.
         let scene_cells = if scene.cell_table().origin_only() {
@@ -536,6 +537,7 @@ fn push_view_runs(
             SCENE_SET,
             0..scene.slots().high_water(),
             BY_ROW,
+            0,
             0,
             scene_cells,
         )?;
@@ -553,7 +555,9 @@ fn push_view_runs(
             .map_or(RunCells::Rows(batch.cells()), RunCells::One);
         let set = FIRST_BATCH_SET + k as u32;
         let rows = 0..batch.frame_active_count(parity);
-        push_runs(runs, set, rows, bucket, drawn.batch_base(k), cells)?;
+        let base = drawn.batch_base(k);
+        let bucket_base = if bucket == BY_ROW { base } else { 0 };
+        push_runs(runs, set, rows, bucket, base, bucket_base, cells)?;
     }
     Ok(())
 }

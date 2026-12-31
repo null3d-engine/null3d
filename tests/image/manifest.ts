@@ -1375,6 +1375,9 @@ const ORTHO = {
 	hold: 0,
 };
 
+/** The tolerance of the heat shimmer's pictures: 5 of their 57,600 pixels may change. */
+const HEAT_SHIMMER_TOLERANCE = { maxDiffRatio: 0.0001 };
+
 /** The page of the depth precision tests, and its image's size. */
 const DEPTH_PAGE = { page: 'tests/pages/depth-precision.html', size: PRECISION.size, hold: 0 };
 
@@ -2108,6 +2111,15 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		name: 'water-mirror-line',
 		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=waterline',
 		hold: 1,
+	},
+	// The same view from a camera on a turned boat that rises at 0.5 m/s, which must draw the same
+	// picture. An effect that takes the boat's place of the frame before draws the waterline 32 rows
+	// away, and one that takes the camera's place on the boat draws no water over the lens.
+	{
+		name: 'water-boat-line',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=waterline&boat',
+		hold: 1,
+		reference: 'water-mirror-line',
 	},
 	{
 		name: 'water-mirror-crest',
@@ -3265,6 +3277,19 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		tolerance: { maxDiffRatio: 0.005 },
 		reference: 'spot-map-probe',
 	},
+	// Point lights that throw the patterns of lamp files on a floor, a wall and a ceiling, one of
+	// them turned, two of them with one pattern, and a spot light with a lamp file's flat picture. A
+	// wrong axis turns or mirrors a pattern, and a wrong edge of its map draws a line through it. Such
+	// faults move soft light by a few levels, which the default threshold passes. At this one, a
+	// pattern that ends half a texel past its folds moves 0.7% of the pixels, one read two levels too
+	// coarse 2.7%, and a mirrored one 20%.
+	{
+		name: 'lamp-pattern',
+		sketch: 'tests/pages/sketches/lamp-pattern-sketch.ts',
+		hold: 0,
+		size: [480, 270],
+		tolerance: { threshold: 0.03, maxDiffRatio: 0.003 },
+	},
 	// The hemisphere light as two halves, one turned upside down with its colors swapped, which take
 	// their intensities and colors in every frame. The frame sums them to the single light, so the
 	// test borrows its references.
@@ -3807,6 +3832,29 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		name: 'particles-wind',
 		sketch: 'tests/pages/sketches/particles-sketch.ts?wind=on',
 		hold: 2,
+	},
+	// Hot air over a far road from the particles add-on: the road and the wall bend, while the near
+	// road, the posts before the air, the mirror and the picture's edge keep their pixels. The second
+	// picture looks down on three boxes of hot air from a camera under a turned parent, with a shifted
+	// lens and temporal anti-aliasing, at a time when the ripples have moved on. A lost
+	// fade at the picture's edge moves 30 pixels or more, and a lost check beside the posts 19 or
+	// more, which the default limit of 57 would let pass. One machine draws each picture alike twice.
+	//
+	// In compatibility mode the scene's reflection pass moves the page from MSAA to HDR color with
+	// FXAA. FXAA blends along an edge, and where a square's border meets a post it blends some of the
+	// post's red into the squares. So short pale red lines stand beside the posts there, without hot
+	// air too, and WebGPU draws the same ones with `?aa=fxaa`.
+	{
+		name: 'heat-shimmer',
+		sketch: 'tests/pages/sketches/heat-shimmer-sketch.ts?heat=3',
+		hold: 1,
+		tolerance: HEAT_SHIMMER_TOLERANCE,
+	},
+	{
+		name: 'heat-shimmer-taa',
+		sketch: 'tests/pages/sketches/heat-shimmer-sketch.ts?heat=8&taa=on&view=down',
+		hold: 1.5,
+		tolerance: HEAT_SHIMMER_TOLERANCE,
 	},
 	// Leaves of the particles add-on that settle on a bank, drift down a stream and go over a fall.
 	// The held frame runs every step up to its time, so it shows the leaves where the live scene has
@@ -4480,6 +4528,17 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		name: 'transmission-in-front',
 		sketch: 'tests/pages/sketches/transmission-in-front-sketch.ts',
 		hold: 0,
+	},
+	// Objects at scale -1 beside the same surfaces with their vertices mirrored at scale 1: sheets,
+	// a normal map, a mask, a custom material, spheres, batches of both signs, blended boxes, a
+	// shadow and a mirror. The two of each pair look the same, and a lost mirror darkens the left
+	// one, shows its inside or hides it.
+	{
+		name: 'negative-scale',
+		sketch: 'tests/pages/sketches/negative-scale-sketch.ts',
+		hold: 0,
+		size: [640, 360],
+		timeoutSeconds: 60,
 	},
 	// Four panels with a low sun behind them let 0, 1/3, 2/3 and all of their diffuse light through
 	// to the camera's side (glTF's diffuse transmission). A box's shadow shows through the last

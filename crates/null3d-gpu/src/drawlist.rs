@@ -1453,6 +1453,10 @@ pub mod state_flags {
     /// object's shadow falls on it. The thread that draws makes this shader from the receiving
     /// build's text, so the flag needs no build of its own.
     pub const CLOUD_SHADOWS_ONLY: u32 = 2048;
+    /// Draws a mesh whose transform mirrors it: a negative determinant turns every triangle's
+    /// winding over, so the backend swaps the default back-face cull to front and `CULL_FRONT` to
+    /// back. `CULL_NONE` stays none.
+    pub const MIRRORED: u32 = 4096;
     /// Writes only the first color channel, and keeps the others as the target holds them.
     pub const COLOR_RED_ONLY: u32 = 8192;
     /// The target channel keeps the smaller of its own value and the fragment's, channel by
@@ -1471,6 +1475,7 @@ pub mod state_flags {
         | ALPHA_TO_COVERAGE
         | DEPTH_OR_EQUAL
         | CLOUD_SHADOWS_ONLY
+        | MIRRORED
         | COLOR_RED_ONLY
         | BLEND_MIN;
 }
@@ -3545,8 +3550,9 @@ pub fn typescript_constants() -> String {
                 ("ALPHA_TO_COVERAGE", state_flags::ALPHA_TO_COVERAGE),
                 ("DEPTH_OR_EQUAL", state_flags::DEPTH_OR_EQUAL),
                 ("CLOUD_SHADOWS_ONLY", state_flags::CLOUD_SHADOWS_ONLY),
-                ("BLEND_MIN", state_flags::BLEND_MIN),
+                ("MIRRORED", state_flags::MIRRORED),
                 ("COLOR_RED_ONLY", state_flags::COLOR_RED_ONLY),
+                ("BLEND_MIN", state_flags::BLEND_MIN),
             ],
         ),
         ("TEMPLATE", &template::NAMES),

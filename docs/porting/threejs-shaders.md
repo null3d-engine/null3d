@@ -67,7 +67,7 @@ A surface function keeps instancing, skinning, shadows, fog and both GPU paths. 
 | `c ? a : b` | `select(b, a, c)`, with the false value first and the condition last |
 | `v.xy = w;` | `v = vec3f(w, v.z);`. The null3D build rejects an assignment to a swizzle ([WGSL rules](../shaders/wgsl-rules.md#language-features)). |
 | `discard;` | `discard;`, written once, after a test that holds all the reasons |
-| `gl_FrontFacing` | `input.frontFacing` |
+| `gl_FrontFacing` | `input.frontFacing`: true on the mesh's outside, also under a negative scale, as three.js has it |
 | `gl_FragCoord` | `input.fragCoord`, from the top left (see [Conventions](#conventions)) |
 | `gl_InstanceID` | `input.instance`, the row in its batch |
 | `gl_VertexID` | `@builtin(vertex_index)` in a full shader |

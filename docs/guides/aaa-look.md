@@ -111,7 +111,8 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | One finer shadow for the main subject | A statue, a car or a character close to the camera | `sun.setShadow({ hero: mesh })` ([A hero shadow](../concepts/shadows.md#a-hero-shadow)) |
 | Many lamps | Streets, towns and halls | `scene.createPointLight` and `scene.createSpotLight` ([Lights](../api/lights.md)) |
 | Area lights | Windows, signs and long tubes | `scene.createRectAreaLight` and `scene.createTubeLight` ([Area lights](../api/lights.md#area-lights)) |
-| A picture in a lamp's light | Window frames, leaves and patterned lamps | `map` on a spot light ([Spot light maps](../api/lights.md#spot-light-maps)) |
+| A picture in a lamp's light | Window frames and leaves | `map` on a spot light ([Spot light maps](../api/lights.md#spot-light-maps)) |
+| Patterns of real lamps | Every wall lamp and street lamp close to a wall or a road | `readLampFile` and `map` on a point light ([Patterns of real lamps](../api/lights.md#patterns-of-real-lamps)) |
 | Ambient occlusion | Every scene | `post.set({ ao: { radius: 0.5 } })` ([Ambient occlusion](../api/post.md#ambient-occlusion)) |
 | Capsule shadows | People and other upright objects in shade | `scene.setCapsuleShadows(capsules, count)` ([Capsule shadows](../concepts/post-processing.md#capsule-shadows)) |
 
@@ -186,6 +187,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | True mirrors | Still pools and mirrors | A pass of kind `'reflection'` ([Reflection passes](../api/render.md#reflection-passes)) |
 | Particles with soft edges and flipbooks | Spray, smoke, dust, sparks and falling leaves | `createParticles`, with `softness` and `flipbook` ([Particles](../api/particles.md)) |
 | Leaves that settle | Ground under trees, gardens, streams and yards | `createLeaves`, with `from` for the crowns that drop leaves and `laid` for leaves that you place ([Leaves that settle](../api/particles.md#leaves-that-settle)) |
+| Heat shimmer: air wobbles over hot things | Sunny paving, roofs, sand and fire | `createHeatShimmer` ([Heat shimmer](../api/particles.md#heat-shimmer)) |
 | See-through surfaces with no sort | Smoke, glass and leaves that cross each other | `alphaMode: 'blend'` with `blending: 'weighted'` ([Weighted blending](../api/materials.md#weighted-blending)) |
 | Gaussian splats | Places and objects captured from photographs | [Gaussian splats](../api/splats.md) |
 
@@ -234,7 +236,6 @@ These techniques are missing. Some have a substitute.
 | --- | --- |
 | Rays between the clouds in the fog | Nothing. The fog takes one mean shade of the clouds for the whole view |
 | Shadows past the last cascade | Raise the shadow `distance` |
-| Light profiles of real lamps (IES) | Draw the profile into a picture, and give it to a spot light as its `map` |
 | Several fog layers, and mist in one place | Soft particles for the mist |
 | Particles that take light and shadow | Color each effect for its place. The leaves of `createLeaves` take both |
 | Trails and ribbons | Lines, or a mesh that you update |

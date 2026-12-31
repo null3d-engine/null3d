@@ -2,6 +2,7 @@
 // draws the scene a second time, and how often it draws is a feature setting of the quality preset
 // and of the frame-budget governor.
 import type { Camera, QualityPreset } from '@null3d/engine';
+import { cameraPlace, cameraTurn } from './camera-world';
 
 /** The presets in the order that a setting's row gives them. */
 export const PRESETS = ['low', 'medium', 'high', 'ultra'] as const;
@@ -56,7 +57,10 @@ export function reflectionCadence(
 	 * while the camera is still, whatever the preset and the governor give.
 	 */
 	lowest(on: boolean): void;
-	/** Follows the camera for this frame: a move or a turn draws the reflection in every frame. */
+	/**
+	 * Follows the camera for this frame: a move or a turn draws the reflection in every frame. In
+	 * `onUpdate` it follows a camera under a parent one frame behind, and in `onLateUpdate` at once.
+	 */
 	follow(): void;
 } {
 	let every = 1;
@@ -82,8 +86,8 @@ export function reflectionCadence(
 		},
 		follow() {
 			if (!camera) return;
-			camera.getPosition(pose);
-			camera.getRotation(turn);
+			cameraPlace(camera, pose);
+			cameraTurn(camera, turn);
 			let still = true;
 			if (posed) {
 				for (let k = 0; k < 3; k++)

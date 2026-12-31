@@ -189,7 +189,10 @@ describe.skipIf(!built)('the synchronous wind WebAssembly', () => {
 describe.skipIf(!built)('the add-on through the loaded wind module', () => {
 	test('samples and updates through the module as the TypeScript field does', () => {
 		const math = mathOf();
+		let boat: object | null = null;
 		const camera = {
+			getParent: () => boat,
+			getWorldPosition: (out: number[]) => Object.assign(out, [40, 3, -60]),
 			getPosition(out: number[]): void {
 				out[0] = 1.5;
 				out[1] = 2;
@@ -247,6 +250,10 @@ describe.skipIf(!built)('the add-on through the loaded wind module', () => {
 			const solved = math.solved[0];
 			wind.sample(2, 1, -3, out);
 			expect(math.solved[0]).toBe(solved);
+			// A boat that carries the camera takes the box with it.
+			boat = {};
+			wind.update();
+			expect(wind.field.origin).toEqual([40 - 64, -60 - 64]);
 			wind.destroy();
 		} finally {
 			useWindMath(undefined);

@@ -258,8 +258,10 @@ function checkUniform(uniform: EffectUniform, value: UniformValue, call: string)
 		return;
 	}
 	if (!Array.isArray(value) || value.length !== count) throw wrongValue(uniform, value, call);
-	for (const n of value)
+	for (let at = 0; at < value.length; at++) {
+		const n = value[at] as unknown;
 		if (typeof n !== 'number' || !fitsF32(n)) throw wrongValue(uniform, value, call);
+	}
 }
 
 /**
@@ -348,7 +350,7 @@ export class EffectChain {
 			if (value !== undefined)
 				writeUniform(effect.values, uniformOf(effect, name, call), value, call);
 		}
-		writeTextures(compiled, options.textures, effect.values, effect.textures, call);
+		writeTextures(compiled, options.textures, effect.values, effect.textures, this.core, call);
 		this.added++;
 		let place = this.chain.length;
 		while (place > 0 && (this.chain[place - 1] as Effect).order > order) place--;
@@ -580,10 +582,11 @@ export function writeTextures(
 	given: Readonly<Record<string, Texture | undefined>> | undefined,
 	values: Float32Array,
 	handles: Uint32Array,
+	core: CoreMemory,
 	call: string,
 ): void {
 	const declared = compiled.textures;
-	textureSlots(declared, given ?? {}, call).forEach((texture, slot) => {
+	textureSlots(declared, given ?? {}, core, call).forEach((texture, slot) => {
 		handles[slot] = texture?.handle ?? 0;
 		if (!texture) values[(declared[slot] as { offset: number }).offset] = -1;
 	});

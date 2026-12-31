@@ -4730,6 +4730,8 @@ async function startEngine(
 						group,
 					) => events.assetProgress?.(phase, done, total, figures, group),
 					resident: (group) => events.resident?.(group),
+					groupNamed: (group, id) => events.groupNamed?.(group, id),
+					groupLoads: (loading) => events.groupLoads?.(loading),
 					residentFull: (group) => events.residentFull?.(group),
 					texturesResident: () => events.texturesResident?.(),
 					built: () => events.built?.(),

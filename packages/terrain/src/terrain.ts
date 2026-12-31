@@ -632,8 +632,10 @@ export class Terrain {
 	 * `blocksPerUpdate` blocks in one task, the first selection builds every block it needs, and
 	 * the ground draws the selection it had until the new one is built. A block that the new
 	 * selection needs takes the mesh of one that it left out. Call it in `onUpdate` with the
-	 * camera's own position, in an array you keep: an array crosses the call as it is, where two
-	 * fractions make the browser box each of them into an object.
+	 * camera's position from `getPosition`. For a camera under a parent, call it in `onLateUpdate`
+	 * with `getWorldPosition`, which gives the origin in the setup and in the first `onUpdate`. Give
+	 * the place in an array you keep: an array crosses the call as it is, where two fractions make
+	 * the browser box each of them into an object.
 	 */
 	update(eye: Vec3Like): void {
 		const x = eye[0] as number;

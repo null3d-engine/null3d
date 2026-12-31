@@ -39,9 +39,10 @@ use crate::cells::{CellCulling, CellMask, CellOrder, MOVING};
 use crate::data_texture::{self, DataTexture, TextureRows, write_row_values};
 use crate::debug_view::DebugView;
 use crate::frame::{
-    FrameInput, HIDDEN, KeyCounts, REBUILD_BYTES_PER_SOURCE, RecordError, SceneSettings,
-    UPLOAD_BLOCK, UploadArena, bucket_of, collect_bucket_keys, drawn_rows, floats_as_bytes,
-    grown_size, joined_rows, words_as_bytes, write_lent,
+    BatchBucketKeys, FrameInput, HIDDEN, KeyCounts, REBUILD_BYTES_PER_SOURCE, RecordError,
+    RowMirror, SceneSettings, UPLOAD_BLOCK, UploadArena, batch_row_mirror, bucket_of,
+    collect_bucket_keys, drawn_rows, floats_as_bytes, grown_size, joined_rows, mark_mirrored,
+    words_as_bytes, write_lent,
 };
 use crate::levels::{
     BucketKey, KeyLinks, bucket_place, drop_lost_fades, expand_level_keys, is_fade_key, key_level,
@@ -667,6 +668,8 @@ impl<'a, T: PartialEq> TableWriter<'a, T> {
 struct BatchRows {
     id: u32,
     bucket: u32,
+    /// The bucket of the batch's mirrored rows, or `HIDDEN` when all its rows share `bucket`.
+    mirror_bucket: u32,
     active: u32,
     layers: u32,
     /// True while the batch keeps every row, which its culling reads without a rebuild.
@@ -1071,9 +1074,15 @@ impl Layout {
         self.batch_rows[index].id
     }
 
-    /// The bucket of batch `index`'s rows, or `NO_BUCKET` for a batch that draws nowhere.
+    /// The bucket of batch `index`'s rows, `BY_ROW` when its rows draw from a bucket of their
+    /// own, or `NO_BUCKET` for a batch that draws nowhere.
     pub(super) fn batch_bucket(&self, index: usize) -> u32 {
-        self.batch_rows[index].bucket
+        let rows = self.batch_rows[index];
+        if rows.mirror_bucket != HIDDEN {
+            null3d_core::culling::BY_ROW
+        } else {
+            rows.bucket
+        }
     }
 
     /// The first source of batch `index`'s rows.
@@ -1243,16 +1252,25 @@ impl Layout {
             }
         }
         for (index, &(_, base)) in self.batch_bases.iter().enumerate() {
-            let list = match self.batch_rows.get(index).map(|rows| mark(rows.bucket)) {
-                Some(COUNTED) => &mut self.level_sources,
-                Some(FIXED) => &mut self.fixed_sources,
-                _ => continue,
+            let Some(rows) = self.batch_rows.get(index) else {
+                continue;
             };
+            let marks = [mark(rows.bucket), mark(rows.mirror_bucket)];
+            let counted = marks.contains(&COUNTED);
+            let fixed = marks.contains(&FIXED);
+            if !counted && !fixed {
+                continue;
+            }
             let end = self
                 .batch_bases
                 .get(index + 1)
                 .map_or(self.sources, |&(_, next)| next);
-            list.extend(base..end);
+            if counted {
+                self.level_sources.extend(base..end);
+            }
+            if fixed {
+                self.fixed_sources.extend(base..end);
+            }
         }
     }
 
@@ -1384,7 +1402,7 @@ impl Layout {
                 casters
                     .batch_rows
                     .get(k)
-                    .is_some_and(|r| r.bucket != HIDDEN)
+                    .is_some_and(|r| r.bucket != HIDDEN || r.mirror_bucket != HIDDEN)
             };
             self.order.build(&|visit| {
                 cells.visit_scene(scene, visit);
@@ -1637,14 +1655,21 @@ impl Layout {
             if splits && (moves_alone(scene, slot) || mesh_moves(mesh)) {
                 bounds = moving_bounds(bounds);
             }
+            let mirrored = scene.mirrored().get(slot as u32);
+            let pipeline = (settings.pipeline_of(mesh, material))
+                .map(|pipeline| pipeline.with_mirror(mirrored));
             key_of(
-                settings.pipeline_of(mesh, material),
+                pipeline,
                 mesh,
                 material,
                 bounds,
                 object,
                 skinning.object(slot as u32),
             )
+            .map(|key| {
+                // A pipeline that culls no faces draws both sides, so it takes no mark.
+                mark_mirrored(key, mirrored && settings.tells_mirror(&key, mesh, 0))
+            })
         };
         let scene_key = |slot: usize| {
             if skinning.hides(slot as u32) {
@@ -1666,32 +1691,34 @@ impl Layout {
         // Instance batches cast and receive shadows as their shadow bits say, and take no
         // outlines. Sprites sized in pixels of the screen have no bounds in the world, so culling
         // keeps them; sprites cast no shadows.
-        let batch_key = |batch: &InstanceBatch| {
+        let batch_keys = |batch: &InstanceBatch| -> Option<BatchBucketKeys> {
             let bits = batch.shadows();
             match drawn {
-                Drawn::Casters if bits & flags::CAST_SHADOWS == 0 => None,
-                Drawn::Scene | Drawn::Casters | Drawn::Motion => {
-                    let mut bounds = if batch.unculled() {
-                        UNCULLED_BOUNDS
-                    } else {
-                        MESH_BOUNDS
-                    };
-                    if splits && (batch.is_dynamic() || mesh_moves(batch.mesh())) {
-                        bounds = moving_bounds(bounds);
-                    }
-                    let (material, pipeline) = if drawn.overrides() {
-                        settings.drawn_batch_pipeline_of(batch)
-                    } else {
-                        (batch.material(), settings.batch_pipeline_of(batch))
-                    };
-                    key_of(pipeline, batch.mesh(), material, bounds, bits, None)
-                }
-                Drawn::Outlined | Drawn::Subsurface | Drawn::Tone => None,
+                Drawn::Casters if bits & flags::CAST_SHADOWS == 0 => return None,
+                Drawn::Scene | Drawn::Casters | Drawn::Motion => {}
+                Drawn::Outlined | Drawn::Subsurface | Drawn::Tone => return None,
             }
+            let mut bounds = if batch.unculled() {
+                UNCULLED_BOUNDS
+            } else {
+                MESH_BOUNDS
+            };
+            if splits && (batch.is_dynamic() || mesh_moves(batch.mesh())) {
+                bounds = moving_bounds(bounds);
+            }
+            let (material, pipeline) = if drawn.overrides() {
+                settings.drawn_batch_pipeline_of(batch)
+            } else {
+                (batch.material(), settings.batch_pipeline_of(batch))
+            };
+            let mirror = batch_row_mirror(batch);
+            let pipeline = pipeline.map(|pipeline| pipeline.with_mirror(mirror == RowMirror::All));
+            let key = key_of(pipeline, batch.mesh(), material, bounds, bits, None)?;
+            let marks = mirror != RowMirror::None && settings.tells_mirror(&key, batch.mesh(), 0);
+            Some(BatchBucketKeys::new(key, mirror, marks))
         };
-
         collect_bucket_keys(key_counts, scene, batches, scene_key, |_, batch| {
-            batch_key(batch)
+            batch_keys(batch)
         });
         // A morphed object draws its base level: a level carries no morph targets. A skinned
         // object may pick one when every level of its set draws the base mesh's own vertices, which
@@ -1827,8 +1854,12 @@ impl Layout {
                 None,
             )?;
             // The level draws the vertices that its base key's skin moves, so it keeps the
-            // skin and morph bits that the scene gave that key.
+            // skin and morph bits that the scene gave that key. It also keeps the mirrored mark,
+            // where it or a level after it needs one.
             bucket.0.permutation |= key.0.permutation & (permutation::SKIN | permutation::MORPH);
+            let mirrored = key.0.state & state_flags::MIRRORED != 0;
+            let marks = mirrored && settings.tells_mirror(&bucket, base, level);
+            bucket = mark_mirrored(bucket, marks);
             bucket.3 = level_key(base, level);
             Some(bucket)
         };
@@ -1858,8 +1889,13 @@ impl Layout {
                 }
             }
             for (_, batch) in batches.iter() {
-                if !batch_ranges(batches, batch).is_none() {
-                    ranged_keys.extend(batch_key(batch).map(|key| (key, 0)));
+                if !batch_ranges(batches, batch).is_none()
+                    && let Some(keys) = batch_keys(batch)
+                {
+                    ranged_keys.push((keys.plain, 0));
+                    if let Some(mirrored) = keys.mirrored {
+                        ranged_keys.push((mirrored, 0));
+                    }
                 }
             }
             sort_by_bucket(&mut ranged_keys);
@@ -2390,18 +2426,26 @@ impl Layout {
             widen(&mut self.home_ranges, home, s as u32, s as u32 + 1);
         }
         for (id, batch) in batches.iter() {
-            let bucket = bucket_of(batch_key(batch));
+            let keys = batch_keys(batch);
+            let bucket = keys
+                .as_ref()
+                .map_or(HIDDEN, |keys| bucket_of(Some(keys.plain)));
+            let mirror_bucket = keys
+                .and_then(|keys| keys.mirrored)
+                .map_or(HIDDEN, |key| bucket_of(Some(key)));
             let (active, layers) = (batch.frame_active_count(parity), batch.layers());
-            let rows_occlude = occludes(bucket);
             let unculled = batch.unculled();
             self.batch_rows.push(BatchRows {
                 id: id.raw(),
                 bucket,
+                mirror_bucket,
                 active,
                 layers,
                 unculled,
             });
-            if rows_occlude && !batch.not_occluder() {
+            if (occludes(bucket) || (mirror_bucket != HIDDEN && occludes(mirror_bucket)))
+                && !batch.not_occluder()
+            {
                 self.occluders += 1;
             }
             let first = entries.written().len() as u32;
@@ -2411,8 +2455,21 @@ impl Layout {
                 first,
                 first + batch.capacity(),
             );
+            if mirror_bucket != HIDDEN {
+                widen(
+                    &mut self.home_ranges,
+                    mirror_bucket,
+                    first,
+                    first + batch.capacity(),
+                );
+            }
             for row in 0..batch.capacity() {
-                entries.push(row_entry(bucket, batch, row, active, rows_occlude));
+                let chosen = if mirror_bucket != HIDDEN && batch.row_mirrored(row) {
+                    mirror_bucket
+                } else {
+                    bucket
+                };
+                entries.push(row_entry(chosen, batch, row, active, occludes(chosen)));
             }
             if owns_sources {
                 for _ in 0..batch.capacity() {
@@ -2684,8 +2741,8 @@ impl Layout {
 
     /// Sets each feature-instance draw's count in the template that a frame's reset uploads, for
     /// the views that the frame's count copy does not reach: the camera's mirrors and probes, and
-    /// the outline, skin and motion views. The camera's own view and every shadow view take the
-    /// add-on's count word instead. The culling shader never visits these buckets, so it keeps the
+    /// the outline, skin, tone and motion views. The camera's own view and every shadow view take
+    /// the add-on's count word instead. The culling shader never visits these buckets, so it keeps the
     /// count as it is. `radii` holds each scene slot's world radius: a hidden object draws
     /// nothing, as its draw would in any other bucket, so its count is 0.
     pub(super) fn set_feature_counts(
@@ -3062,6 +3119,7 @@ impl Layout {
         for (index, (_, batch)) in input.batches.iter().enumerate() {
             let BatchRows {
                 bucket,
+                mirror_bucket,
                 active: was,
                 layers: had,
                 ..
@@ -3105,10 +3163,18 @@ impl Layout {
             let Some((low, high)) = rows else {
                 continue;
             };
-            let rows_occlude = self.bucket_occludes(bucket);
+            let plain_occludes = self.bucket_occludes(bucket);
+            let mirror_occludes = mirror_bucket != HIDDEN && self.bucket_occludes(mirror_bucket);
             for row in low..high {
+                let mirrored = mirror_bucket != HIDDEN && batch.row_mirrored(row);
+                let chosen = if mirrored { mirror_bucket } else { bucket };
+                let rows_occlude = if mirrored {
+                    mirror_occludes
+                } else {
+                    plain_occludes
+                };
                 self.instance_buckets[(base + row) as usize] =
-                    row_entry(bucket, batch, row, now, rows_occlude);
+                    row_entry(chosen, batch, row, now, rows_occlude);
             }
             self.batch_rows[index].active = now;
             let rows = base + low..base + high;

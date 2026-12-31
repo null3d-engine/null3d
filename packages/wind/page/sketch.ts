@@ -461,6 +461,8 @@ export default defineSketch((ctx: SketchContext) => {
 			layer: wind.field.texture.layer,
 		},
 	});
+	/** The field's texture that the cards read. */
+	let cardTexture = wind.field.texture;
 	const cards = scene.createInstances(
 		geometry.plane({ width: 0.3, height: 1.1, heightSegments: 4 }),
 		CARDS,
@@ -519,6 +521,12 @@ export default defineSketch((ctx: SketchContext) => {
 			cardValues.origin[0] = wind.field.origin[0];
 			cardValues.origin[1] = wind.field.origin[1];
 			cardMaterial.set(cardValues);
+			// A preset change may make the field's grid again, with a new texture, or keep no grid.
+			if (wind.field.texture !== cardTexture) {
+				cardTexture = wind.field.texture;
+				cardMaterial.setMaps({ wind: cardTexture });
+				cardMaterial.setUniform('size', wind.field.size);
+			}
 			// The pass keeps two states, and the newest one moves between them as the cycles run.
 			cardMaterial.setUniform('layer', wind.field.texture.layer);
 			// The camera circles slowly, so the cost gate measures frames that change.

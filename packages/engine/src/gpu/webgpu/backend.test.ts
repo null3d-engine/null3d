@@ -2235,6 +2235,24 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 		]);
 	});
 
+	it('skips particles whose pipeline it refused twice, and keeps a refused pass an error', async () => {
+		for (const [template, skipped] of [
+			[G.TEMPLATE_PARTICLE, true],
+			[G.TEMPLATE_PARTICLE_MAP, true],
+			[G.TEMPLATE_PARTICLE_DEPTH, false],
+		] as const) {
+			const { backend, built, words, from } = await refusingBackend(2, 'internal', template);
+			await settle();
+			expect(backend.building).toBe(skipped);
+			await settle();
+			expect(built.count).toBe(skipped ? 2 : 1);
+			if (skipped) {
+				replayFrom(backend, words, from);
+				expect(backend.counts.skippedDraws).toBe(1);
+			} else expect(() => replayFrom(backend, words, from)).toThrow('refused a shader');
+		}
+	});
+
 	it("names a shader of the engine that the driver's compiler refused twice", async () => {
 		const { backend, built, reports } = await refusingBackend(
 			2,

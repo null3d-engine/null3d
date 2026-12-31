@@ -552,6 +552,8 @@ export class Texture {
 	private destroyed = false;
 	/** @internal How the texture follows a canvas, for a texture that `textures.fromCanvas` made. */
 	canvas?: CanvasSource;
+	/** @internal What the texture's layers are. A cube's and a volume's are no layers of an array. */
+	layout: 'layers' | 'cube' | 'volume' = 'layers';
 	/** @internal The video that the page sends frames of, for a texture that `textures.fromVideo` made. */
 	video?: VideoSource;
 	/**
@@ -768,6 +770,11 @@ export class Texture {
 		return !this.destroyed;
 	}
 
+	/** @internal True for a texture that the engine of `core` made. */
+	isOf(core: CoreMemory): boolean {
+		return this.textures.isOf(core);
+	}
+
 	/**
 	 * @internal Gives back a model's hold on the texture: a texture that models share frees with
 	 * the last model that holds it, and any other frees at once.
@@ -937,6 +944,8 @@ export class Textures {
 	 * none, or the store that a sketch passed to `defineSketch`.
 	 */
 	private cacheStore: CacheStore | false | undefined;
+	/** The engine's own store, once the assets loader gave it, for a later sketch that names none. */
+	private defaultCacheStore: CacheStore | undefined;
 	/** True when the store is the engine's own, which the glTF worker may use too. */
 	private usingDefaultCache = false;
 	/** The textures that this made and that a destroy has not freed. */
@@ -1001,11 +1010,11 @@ export class Textures {
 
 	/**
 	 * @internal Sets where loads keep derived data: a store, false for none, or undefined for the
-	 * engine's own store.
+	 * engine's own store. The loader gives that store once, so a scene swap finds it here again.
 	 */
 	setCacheStore(store: CacheStore | false | undefined): void {
-		this.cacheStore = store;
-		this.usingDefaultCache = false;
+		this.cacheStore = store ?? this.defaultCacheStore;
+		this.usingDefaultCache = store === undefined && this.defaultCacheStore !== undefined;
 	}
 
 	/**
@@ -1023,6 +1032,7 @@ export class Textures {
 	 * file downloads none of the cache's code.
 	 */
 	useDefaultCacheStore(store: CacheStore): void {
+		this.defaultCacheStore = store;
 		if (this.cacheStore === undefined) {
 			this.cacheStore = store;
 			this.usingDefaultCache = true;
@@ -1733,6 +1743,7 @@ export class Textures {
 			call,
 		);
 		const texture = new Texture(handle, width, height, depth, format, 'linear', 0, this);
+		texture.layout = 'volume';
 		this.made.add(texture);
 		try {
 			this.setData(texture, texels, call);
@@ -1760,6 +1771,7 @@ export class Textures {
 			format === 'rgb9e5ufloat' ? TEXTURE_FORMAT_SHARED_EXPONENT : TEXTURE_FORMAT_HALF_FLOAT;
 		const handle = core.checkGrowth(core.glue.createCubeTexture(size, levels, code), call);
 		const texture = new Texture(handle, size, size, 6, format, 'linear', 0, this, true);
+		texture.layout = 'cube';
 		this.made.add(texture);
 		try {
 			this.setTexels(texture, texels, call);
@@ -1783,6 +1795,7 @@ export class Textures {
 			call,
 		);
 		const texture = new Texture(handle, size, size, 6, 'rgba8unorm', 'srgb', 0, this, true);
+		texture.layout = 'cube';
 		this.made.add(texture);
 		try {
 			this.setFaces(texture, faces, call);
@@ -1819,6 +1832,7 @@ export class Textures {
 		const format = TEXTURE_FORMAT_SHARED_EXPONENT;
 		const handle = core.checkGrowth(core.glue.createCubeTexture(size, levels, format), call);
 		const texture = new Texture(handle, size, size, 6, 'rgb9e5ufloat', 'linear', 0, this, true);
+		texture.layout = 'cube';
 		this.made.add(texture);
 		let id: number;
 		try {
@@ -2092,6 +2106,11 @@ export class Textures {
 		);
 	}
 
+	/** @internal True for the textures of the engine of `core`. */
+	isOf(core: CoreMemory): boolean {
+		return this.core === core;
+	}
+
 	/** @internal */
 	layerOf(texture: Texture): number {
 		return this.core.glue.textureLayer(texture.handle);
@@ -2169,6 +2188,7 @@ export class Textures {
 				this,
 				texture.fromFile,
 			);
+			target.layout = texture.layout;
 			return { file, level, target, failures: 0 };
 		}
 		return undefined;

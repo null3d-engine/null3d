@@ -242,7 +242,7 @@ export {
 	levelDistances,
 	levelSwitchDistance,
 } from './scene/level-rule';
-export type { LightImagePixels } from './scene/light-images';
+export type { LightImagePixels, LightPattern } from './scene/light-images';
 export type { BakeProbesOptions, LightProbeGridOptions } from './scene/light-probes';
 export { bakeProbes, LightProbeGridData, ProbeBake } from './scene/light-probes';
 export type {
@@ -361,6 +361,7 @@ export type {
 	CircleOptions,
 	CompiledWgsl,
 	ConeOptions,
+	CustomMaterial,
 	CylinderOptions,
 	DecalOptions,
 	DecalValues,
@@ -393,6 +394,7 @@ export type {
 	StandardMaps,
 	StandardOptions,
 	StandardValues,
+	TextureChanges,
 	TorusOptions,
 	UnlitOptions,
 	UnlitValues,

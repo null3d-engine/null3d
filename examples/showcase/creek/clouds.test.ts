@@ -32,9 +32,9 @@ import { CLOUD_TOP, FALL, LIPS, rimRadius, streamSlope, streamZ, WATER } from '.
 
 /** A texture of the engine with `depth` layers, of a pass where one is given. */
 function texture(depth: number, pass?: Pick<RenderPass, 'history' | 'arrayLayers'>): Texture {
-	const none = undefined as unknown as Textures;
+	const owner = { isOf: () => true, readsAsArray() {}, destroy() {} } as unknown as Textures;
 	const of = pass as RenderPass | undefined;
-	return new Texture(1, 0, 0, depth, 'rgba8unorm', 'linear', 0, none, false, of);
+	return new Texture(1, 0, 0, depth, 'rgba8unorm', 'linear', 0, owner, false, of);
 }
 
 /** A small map, quick to build, with the same domes as the real ones. */
@@ -439,7 +439,7 @@ describe('the open sea that a pass keeps at High', () => {
 					const declared = [...settings.wgsl.matchAll(/^var (\w+): (texture_2d\w*)<f32>;/gm)].map(
 						([, name = '', type]) => ({ name, array: type === 'texture_2d_array' }),
 					);
-					textureSlots(declared, settings.textures ?? {}, 'materials.shader');
+					textureSlots(declared, settings.textures ?? {}, {} as never, 'materials.shader');
 					const made = {
 						uniforms: structuredClone(settings.uniforms) as Record<string, unknown>,
 						keptSea: settings.textures?.keptSea?.from,

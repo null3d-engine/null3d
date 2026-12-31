@@ -563,12 +563,23 @@ impl FullscreenPasses {
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
     /// replaced the GPU. The pipelines keep their ids, which the cache creates again.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
         self.created = false;
         self.uploaded = [None; MAX_VIEWS];
-        self.bound = [None; MAX_VIEWS];
         self.fallback = [None; MAX_VIEWS];
-        self.bound_layers = [[None; MAX_FALLBACK_LAYERS as usize]; MAX_VIEWS];
         self.layers_created = false;
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
+        self.bound = [None; MAX_VIEWS];
+        self.bound_layers = [[None; MAX_FALLBACK_LAYERS as usize]; MAX_VIEWS];
+        // The views of a fallback pass's target are of the old texture too. No target has the id 0,
+        // so the pass makes them again, and destroys the old ones.
+        for made in self.fallback.iter_mut().flatten() {
+            made.target = 0;
+        }
     }
 }
 

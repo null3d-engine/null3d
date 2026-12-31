@@ -57,12 +57,13 @@
 use std::f32::consts::FRAC_PI_3;
 
 use crate::cells::CellPosition;
-use crate::culling::Frustum;
+use crate::culling::{Frustum, RowRanges, batch_ranges, farthest_sphere};
 use crate::error::CoreError;
 use crate::handle::Handle;
+use crate::instances::BatchTable;
 use crate::layers::{ALL_LAYERS, shares_layer};
 use crate::scene::{SceneStorage, flags};
-use crate::world::{HIDDEN_RADIUS, UNBOUNDED_RADIUS};
+use crate::world::HIDDEN_RADIUS;
 
 /// Kinds of light. A free row has kind [`kind::NONE`].
 pub mod kind {
@@ -214,7 +215,9 @@ pub struct VisibleLight {
     pub color: [f32; 3],
     /// How fast its light fades with distance.
     pub decay: f32,
-    /// The direction a spot light's light travels, of length 1; zero for a point light.
+    /// The direction a spot light's light travels, of length 1. For a point light with a pattern,
+    /// the light's own -Y axis, which the pattern's straight down lies along, and zero for one
+    /// without.
     pub direction: [f32; 3],
     /// The cosine of a spot light's cone angle, where its light ends ([`POINT_CONE`] for a point
     /// light).
@@ -229,13 +232,15 @@ pub struct VisibleLight {
     /// The light's first tile in the frame builder's shadow atlas plus one, as a float, or 0 when
     /// the light has no tile. The core writes 0, and the frame builder the tile.
     pub shadow: f32,
-    /// The up axis that a spot light's projected map reads with, of length 1, or zero for another
-    /// light: the `+Y` axis of a camera that looks along the light with the world's up as near its
-    /// own as it can be, as three.js turns a spot light's shadow camera.
+    /// The up axis that a light's picture reads with, of length 1, or zero for a light without one.
+    /// For a point light's pattern it is the light's own -Z axis, where the pattern's horizontal
+    /// angles start. For a spot light's projected map it is the `+Y` axis of a camera that looks
+    /// along the light with the world's up as near its own as it can be, as three.js turns a spot
+    /// light's shadow camera.
     pub up: [f32; 3],
     /// The layer of the light's image in the frame builder's light tables plus one, or 0 when the
-    /// light shows none: a spot light projects it over its cone, and a rectangle light shows it
-    /// over its area.
+    /// light shows none: a spot light projects it over its cone, a point light throws it in every
+    /// direction, and a rectangle light shows it over its area.
     pub image: f32,
 }
 
@@ -288,7 +293,8 @@ pub struct LightShadow {
     pub visible: u32,
     /// Where the light stands: its cell, and its position in the cell.
     pub at: CellPosition,
-    /// The direction a spot light's light travels, of length 1; zero for a point light.
+    /// The direction a spot light's light travels, of length 1; zero for a point light, also for
+    /// one with a pattern.
     pub direction: [f32; 3],
     /// A spot light's cone angle in radians; 0 for a point light.
     pub angle: f32,
@@ -444,46 +450,66 @@ impl SunShadow {
 }
 
 /// The distance from the view's camera to the farthest visible receiver's bounding sphere, plus
-/// its radius, in meters, or 0 when the view sees no receiver. A hidden object, an object that
-/// receives no shadows, and one on another layer are left out. The sphere of each is relative to
-/// its grid cell, so the offset from the camera's cell is added first; a sphere that is not in the
-/// frustum is left out too. The scene object table and the light table hold rows that fit on the
-/// calling thread, so this allocates nothing.
-pub fn farthest_receiver_distance(scene: &SceneStorage, parity: usize, view: &LightView) -> f32 {
+/// its radius, in meters, or 0 when the view sees no receiver. The receivers are the scene's
+/// objects and the active rows of its instance batches. A hidden one, one that receives no shadows,
+/// one on another layer and a row past the end of its draw range are left out. The sphere of each
+/// is relative to its grid cell, so the offset from the camera's cell is added first; a sphere that
+/// is not in the frustum is left out too. The scene object table, the batch table and the light
+/// table hold rows that fit on the calling thread, so this allocates nothing.
+pub fn farthest_receiver_distance(
+    scene: &SceneStorage,
+    batches: &BatchTable,
+    parity: usize,
+    view: &LightView,
+) -> f32 {
     let world = scene.world(parity);
     let object_flags = scene.flags();
     let object_layers = scene.layers();
     let cells = scene.cells();
     let table = scene.cell_table();
-    let rows = world.rows().min(object_flags.len()).min(cells.len());
+    let offset_of = |cell: u32| view.camera.offset_to(table.coords(cell));
+    let rows = world
+        .rows()
+        .min(object_flags.len())
+        .min(object_layers.len())
+        .min(cells.len());
     let wanted = flags::VISIBLE | flags::RECEIVE_SHADOWS;
-    let mut far: f32 = 0.0;
-    for row in 0..rows {
-        let radius = world.radii()[row];
-        // A hidden row carries a negative radius, and an unculled one the unbounded radius that
-        // bounds nothing: neither sets the distance.
-        if !radius.is_finite() || radius < 0.0 || radius == UNBOUNDED_RADIUS {
+    let receives = |row: usize| {
+        object_flags[row] & wanted == wanted && shares_layer(object_layers[row], view.layers)
+    };
+    // An object that does not receive counts at no distance.
+    let end = |row: usize| {
+        if receives(row) {
+            f32::INFINITY
+        } else {
+            f32::NEG_INFINITY
+        }
+    };
+    let offset = |row: usize| offset_of(cells[row]);
+    let mut far = farthest_sphere(&view.frustum, &world.spheres(), rows, offset, end);
+    for (_, batch) in batches.iter() {
+        if batch.shadows() & flags::RECEIVE_SHADOWS == 0
+            || batch.mesh() == 0
+            || !shares_layer(batch.layers(), view.layers)
+        {
             continue;
         }
-        if object_flags[row] & wanted != wanted {
-            continue;
-        }
-        if !shares_layer(object_layers[row], view.layers) {
-            continue;
-        }
-        let offset = view.camera.offset_to(table.coords(cells[row]));
-        let (x, y, z) = (
-            world.xs()[row] + offset[0],
-            world.ys()[row] + offset[1],
-            world.zs()[row] + offset[2],
-        );
-        if !view.frustum.contains_sphere(x, y, z, radius) {
-            continue;
-        }
-        let distance = (x * x + y * y + z * z).sqrt() + radius;
-        if distance > far {
-            far = distance;
-        }
+        let spheres = batch.world(parity).spheres();
+        let cells = batch.cells();
+        let rows = (batch.frame_active_count(parity) as usize).min(cells.len());
+        let ranges = batch_ranges(batches, batch);
+        let shared = batch.common_cell().map(offset_of);
+        let reach = match (ranges, shared) {
+            (RowRanges::One(range), Some(offset)) => {
+                farthest_sphere(&view.frustum, &spheres, rows, |_| offset, |_| range.end)
+            }
+            (ranges, _) => {
+                let offset = |row: usize| offset_of(cells[row]);
+                let end = |row: usize| ranges.range(row).end;
+                farthest_sphere(&view.frustum, &spheres, rows, offset, end)
+            }
+        };
+        far = far.max(reach);
     }
     far
 }
@@ -708,8 +734,8 @@ impl LightTable {
 
     /// Adds a light for the scene object `object` with the kind, colors and numbers of `light`, and
     /// returns its row. It counts as created now, as for [`LightTable::create`]. The copy names no
-    /// image ([`value::IMAGE`] is 0): the image's place belongs to `light`, and the engine places
-    /// the copy's own. Fails with [`CoreError::InvalidHandle`] for a row that holds no light.
+    /// image ([`value::IMAGE`] is 0): the engine lets the copy share the place of `light`'s, and
+    /// writes its record then. Fails with [`CoreError::InvalidHandle`] for a row that holds no light.
     pub fn duplicate(&mut self, light: u32, object: Handle) -> Result<u32, CoreError> {
         let source = *self.row(light)?;
         let row = self.create(object, source.kind)?;
@@ -955,7 +981,13 @@ impl LightTable {
                                 NOT_VISIBLE
                             },
                             at: placed.at,
-                            direction: placed.direction,
+                            // A point light's cube faces all ways, so its shadows need no draw
+                            // when its pattern turns.
+                            direction: if row.kind == kind::SPOT {
+                                placed.direction
+                            } else {
+                                [0.0; 3]
+                            },
                             angle: if row.kind == kind::SPOT { angle } else { 0.0 },
                             range,
                             bias,
@@ -1133,6 +1165,9 @@ impl Placed {
         let (direction, up) = if row.kind == kind::SPOT {
             let direction = forward(scene.world(parity).matrix(slot as usize));
             (direction, map_up(direction))
+        } else if row.values[value::IMAGE as usize] > 0.0 {
+            let matrix = scene.world(parity).matrix(slot as usize);
+            (up(matrix).map(|v| -v), forward(matrix))
         } else {
             ([0.0; 3], [0.0; 3])
         };
@@ -1148,14 +1183,10 @@ impl Placed {
     /// The light's record in a visible list, with colors times `exposure` and no shadow tile.
     fn record(&self, row: &Row, light: u32, exposure: f32) -> VisibleLight {
         let [intensity, range, decay, angle, penumbra, ..] = row.values;
-        let (cone_cos, penumbra_cos, image) = if row.kind == kind::SPOT {
-            (
-                cosine(angle),
-                cosine(angle * (1.0 - penumbra)),
-                row.values[value::IMAGE as usize],
-            )
+        let [cone_cos, penumbra_cos] = if row.kind == kind::SPOT {
+            [cosine(angle), cosine(angle * (1.0 - penumbra))]
         } else {
-            (POINT_CONE[0], POINT_CONE[1], 0.0)
+            POINT_CONE
         };
         VisibleLight {
             position: self.relative,
@@ -1169,7 +1200,7 @@ impl Placed {
             light,
             shadow: 0.0,
             up: self.up,
-            image,
+            image: row.values[value::IMAGE as usize],
         }
     }
 
