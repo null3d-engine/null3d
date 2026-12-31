@@ -21,25 +21,26 @@ struct Uniforms {
     viewPath: f32,
     // The light that the ripples focus on the bed, a linear color whose brightness is its strength.
     caustics: vec3f,
+    // How much of the water a full fleck of foam or white water covers, from 0 to 1.
+    foamOpacity: f32,
     // The world point and the size in meters that the foam map covers.
     foamOrigin: vec2f,
     foamSize: vec2f,
-    // How much of the water a full fleck of foam or white water covers, from 0 to 1.
-    foamOpacity: f32,
     // 1 when the foam map's other values turn the flecks into white water, and 0 when the map holds one
     // value alone.
     foamSolid: f32,
-    // The world point and the size in meters that the junction map covers, and no size without one.
-    junctionOrigin: vec2f,
-    junctionSize: vec2f,
     // 1 when the bed comes from the shapes' own depth, in each vertex's color, and 0 when it comes
     // from the copy of the scene's depth behind the pixel.
     bedFromShape: f32,
+    // The world point and the size in meters that the junction map covers, and no size without one.
+    junctionOrigin: vec2f,
+    junctionSize: vec2f,
+    // The world point of the wind field's near corner, x and z.
+    windOrigin: vec2f,
     // The wind field's box across the ground in meters, and 0 without a field.
     windBox: f32,
-    // The wind's strength: 0 for a water surface that names no field, and 1 for one that does.
-    windStrength: f32,
-    // The layer of the field's texture that holds the newest state.
+    // The layer of the field's texture that holds the newest state, or -1 for a surface that names no
+    // field. The uniforms fill all the numbers that a material with five textures has.
     windLayer: f32,
     // The slope that a gust raises in a short ripple of its own, or 0 for water that shows none.
     windRipple: f32,
@@ -907,7 +908,7 @@ fn air_reading() -> WindAir {
 fn air_here(world: vec3f) -> vec4f {
     return wind_sample(
         world,
-        camera.position.xz - vec2f(material.windBox * 0.5),
+        material.windOrigin,
         material.windBox,
         i32(material.windLayer),
         air_reading(),
@@ -922,7 +923,7 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     // The vertex stage has no screen-space derivative to fade by, and a displaced vertex is
     // geometry rather than a pixel, so the fine ripples keep their full detail here.
     var lift = waves(input.position.xz, frame.time, current, false, 0.0).x * (1.0 - flatness);
-    if (material.windStrength > 0.0) {
+    if (material.windLayer >= 0.0) {
         // The steady air over the surface: its speed lifts a long wave, and its direction sets where
         // the crest stands. The page works out the same air, so the height that it reads and the view
         // from under the water follow the surface that is drawn. The grid's own wakes stay out of it.
@@ -1468,7 +1469,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // A gust raises short crests of its own, so a surface that asks shows the air that the trees and
     // the lawns read. The waves run with the air and take its speed, at a feature a small basin can
     // show, so a pool's reflection moves with the wind rather than only with the clock.
-    if (material.windRipple > 0.0 && material.windStrength > 0.0) {
+    if (material.windRipple > 0.0 && material.windLayer >= 0.0) {
         let air = air_here(input.worldPosition);
         let gust = clamp(air.a / 6.0, 0.0, 1.0);
         let heading = normalize(air.xz + vec2f(1e-4, 0.0));

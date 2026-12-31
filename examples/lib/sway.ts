@@ -49,6 +49,8 @@ const BARK_CONTRAST: f32 = 1.3;
 const BARK_DEPTH: f32 = 0.012;
 
 struct Uniforms {
+    // The world point of the box's near corner, x and z, which the update sets each frame.
+    windOrigin: vec2f,
     // The field's box across the ground, in meters, and 0 without a field.
     windBox: f32,
     // 0 for a material that names no field, and 1 for one that reads it.
@@ -451,7 +453,7 @@ fn air_at(root: vec3f) -> vec2f {
     );
     let air = wind_sample(
         vec3f(root.x, 2.0, root.z),
-        camera.position.xz - vec2f(material.windBox * 0.5),
+        material.windOrigin,
         material.windBox,
         i32(material.windLayer),
         reading,
@@ -745,7 +747,7 @@ export function createSway(
 		data: held,
 	});
 	let white: Texture | undefined;
-	const make = (settings: SwayMaterialOptions) => {
+	const make = (settings: SwayMaterialOptions, windTexture: Texture) => {
 		white ??= textures.fromData({ width: 1, height: 1, data: new Uint8Array(4).fill(255) });
 		return materials.shader({
 			wgsl: swayShader,
@@ -772,10 +774,11 @@ export function createSway(
 				normalMap: settings.normalMap ?? white,
 				ormMap: settings.ormMap ?? white,
 				barkMap: settings.bark ?? white,
-				wind: wind.field.texture,
+				wind: windTexture,
 				airSettings,
 			},
 			uniforms: {
+				windOrigin: wind.field.origin,
 				windBox: wind.field.size,
 				windStrength: 1,
 				windLayer: 0,
@@ -799,22 +802,37 @@ export function createSway(
 			},
 		});
 	};
-	const made: { material: ReturnType<typeof make>; settings: SwayMaterialOptions }[] = [];
+	/** The materials, each with the field's texture that it reads. */
+	const made: {
+		material: ReturnType<typeof make>;
+		settings: SwayMaterialOptions;
+		windTexture: Texture;
+	}[] = [];
 	const pace: [number, number] = [0, 0];
 	/** The one wind of the lowest quality tier, read above the air that the ground slows. */
 	const air: [number, number, number] = [0, 0, 0];
 	return {
 		material(settings) {
-			const material = make(settings);
-			made.push({ material, settings });
+			const windTexture = wind.field.texture;
+			const material = make(settings, windTexture);
+			made.push({ material, settings, windTexture });
 			return material;
 		},
 		update() {
 			const one = ctx.quality.governor.lowest;
 			// The field's own wind stands at its full height too, so the plants lean as far in the tier.
 			if (one) wind.sample(0, FULL_HEIGHT, 0, air);
-			for (const { material, settings } of made) {
-				material.setUniform('windLayer', wind.field.texture.layer);
+			const windTexture = wind.field.texture;
+			for (const plant of made) {
+				const { material, settings } = plant;
+				// A preset change may make the field's grid again, with a new texture, or keep no grid.
+				if (plant.windTexture !== windTexture) {
+					plant.windTexture = windTexture;
+					material.setMaps({ wind: windTexture });
+					material.setUniform('windBox', wind.field.size);
+				}
+				material.setUniform('windLayer', windTexture.layer);
+				material.setUniform('windOrigin', wind.field.origin);
 				material.setUniform('oneWind', one ? 1 : 0);
 				if (one) {
 					material.setUniform('oneWindX', air[0]);

@@ -827,7 +827,7 @@ export class Render {
 				writeUniform(state.values, passUniform(state, name, call), value, call);
 		}
 		const given = options.textures as Readonly<Record<string, Texture | undefined>> | undefined;
-		writeTextures(compiled, given, state.values, state.textures, call);
+		writeTextures(compiled, given, state.values, state.textures, this.core, call);
 		const template = effectTemplate(this.templates, compiled);
 		const [width, height] = options.size ?? [0, 0];
 		const source =

@@ -620,7 +620,12 @@ describe('render passes', () => {
 
 	it('adds a full-screen pass with its template, size, input, uniforms and textures', () => {
 		const { render, calls, sent } = setup();
-		const texture = Object.assign(Object.create(Texture.prototype), { handle: 77, depth: 1 });
+		const texture = Object.assign(Object.create(Texture.prototype), {
+			handle: 77,
+			depth: 1,
+			layout: 'layers',
+			textures: { isOf: () => true },
+		});
 		const wgsl = {
 			kind: 'effect',
 			uniforms: [{ name: 'spread', type: 'vec2f', offset: 0 }],

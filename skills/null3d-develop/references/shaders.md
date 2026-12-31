@@ -367,7 +367,7 @@ post.removeEffect(vignette);
 - Effects need HDR color, as bloom does. In compatibility mode with MSAA, the first effect moves the engine to HDR with FXAA. On a WebGL2 device with no float target they stay off, with a warning in development builds.
 - Return premultiplied color: keep `input.color.a`, and multiply colors you mix in by it, as `mix(c.rgb, fogColor * c.a, t)` does.
 - A new effect starts to draw a few frames after `addEffect`, once its pipeline builds. An effect that must show at a moment, such as when the camera dips under water, is added a little before. For example, add it when the camera comes within 0.6 m of the water, and remove it once the camera is 1 m above.
-- An effect that depends on where the camera is, such as under water, decides per pixel. Find where the pixel's line of sight leaves the near plane, from the camera's position, axes, `fov` and `near` passed as uniforms, and test that point. A test of the camera's own height leaves a strip at the waterline without the effect. The full example: `guides/custom-passes`, "Example: under the water".
+- An effect that depends on where the camera is, such as under water, decides per pixel. Find where the pixel's line of sight leaves the near plane, from the camera's position, axes, `fov` and `near` passed as uniforms, and test that point. For a camera under a parent, read the position and the turn with `getWorldPosition` and `getWorldQuaternion` in `onLateUpdate`; in the setup and the first `onUpdate` they give the origin and no turn. Its parents keep a scale of 1. A test of the camera's own height leaves a strip at the waterline without the effect. The full example: `guides/custom-passes`, "Example: under the water".
 
 ### A lens look: grain, fringes, a streak and a speed blur
 
@@ -480,6 +480,7 @@ The build resolves imports before translating, and adds only the functions the s
 - `null3d::depth`: `linear_depth` and the view-z conversions for the engine's reversed depth, which hold on both GPU paths. `toward_camera` gives the direction from a view-space position to the camera, for a perspective or an orthographic camera.
 - `null3d::relief`: parallax through a height texture that your own loop reads, for deep joints in flat stone. `var m = relief_start(uv, dx, dy, normal, viewDirection, dpdx(relativePosition), dpdy(relativePosition), depth); while m.steps > 0u { relief_step(&m, <height at relief_at(m)>); }`, then read the maps at `relief_uv(m)`. For the joints' shade, do the same with `relief_shadow_start(m, to_sun())`, `relief_shadow_at` and `relief_shadow_step`, and set `s.sunlight = relief_light(shade)`. Heights run from 0 to 1, depth is in world units, and the relief flattens and stops its reads by itself where it is finer than a pixel. Read with `textureSampleGrad`. `shaders/surface-functions` has the full example.
 - `null3d::sdf`: signed distances of shapes, and ways to combine them.
+- `null3d::bend`: `bend_waves(place, time)`, the slow waves that bend a picture seen through water or hot air. An effect adds them, times a small strength, to the place that it reads the picture at.
 
 A full shader also imports `null3d::builtins` and `null3d::mesh`; section 5 gives their calls.
 

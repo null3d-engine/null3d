@@ -10,7 +10,7 @@ import { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
 import type { Vec3Like } from '../math/types';
 import type { CoreMemory } from './memory';
-import type { CompiledWgsl, Material, ShaderOptions, ShaderValues } from './resources';
+import type { CompiledWgsl, CustomMaterial, ShaderOptions } from './resources';
 import type { Mesh, Quat, Vec3 } from './scene';
 
 /**
@@ -74,7 +74,7 @@ export class VertexDraw<Wgsl extends string | CompiledWgsl = string | CompiledWg
 		/** The scene object that gives the draw its place, its layers and its culling sphere. */
 		readonly object: Mesh,
 		/** The draw's custom material. */
-		readonly material: Material<ShaderValues<Wgsl>>,
+		readonly material: CustomMaterial<Wgsl>,
 		private readonly call: string,
 		private vertexTotal: number,
 		private instanceTotal: number,
