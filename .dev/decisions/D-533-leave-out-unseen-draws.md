@@ -157,5 +157,8 @@ the sources.
   bundle against the buckets its view sees with the switch on and off, and checks the direct
   path's draw list for both switch values.
 - The memory accounting counts the per-view bitsets.
+- S4's frames at Low draw between 72 and 84 draws under the default list, where the layout holds 84:
+  the opaque pass leaves out two of its 63 draws most of the time as the camera turns. The benchmark
+  pages' S4 Low draw test pins `?unseen=off` so that its exact figure guards the layout alone.
 - `docs/guides/performance.md`, `docs/concepts/culling.md` and `docs/guides/testing.md` describe
   the rule and the switch.
