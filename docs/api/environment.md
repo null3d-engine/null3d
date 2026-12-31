@@ -107,9 +107,11 @@ The [volumetric clouds demo](https://github.com/null3d-engine/null3d/tree/main/e
 
 The quality preset's [`cloudSteps`](../concepts/quality-preset-tables.md#settings-of-each-preset) chooses which layer draws: Low and Medium draw the flat layer, and High and Ultra draw volumetric clouds, ray marched through a noise volume. Both read the same settings above, so a setting keeps its meaning when the preset changes. A `cloudSteps` of 0 draws the flat layer.
 
+The volumetric clouds are heaped clouds. They gather in banks as wide as the flat layer's, on flat bases, and round lumps of two sizes stand on their surface. A short march toward the sun and the moon shades each cloud by the cloud in front of it, so a cloud has a lit side and a dark one.
+
 WebGPU and WebGL2 draw the tier on High and Ultra. Compatibility mode stops at Medium. A page on Low or Medium, or in compatibility mode, draws the flat layer unless it sets `cloudSteps` above 0, with `quality.set({ cloudSteps: 32 })` or the `cloudSteps` option of `createEngine`. The tier's noise and shaders load at its first use, and a page on the flat presets downloads neither.
 
-The frame-budget governor does not lower `cloudSteps`. A sketch that asks for the march on every preset, phones included, can register a budget with [`quality.setBudget`](quality.md#budgets-for-the-sketchs-own-systems), and set fewer steps as the budget's scale falls. The budget takes steps only while the governor runs, by default on phones and tablets. The volumetric clouds demo does this, and takes its steps from the preset that runs.
+The frame-budget governor does not lower `cloudSteps`. A sketch that asks for the march on every preset, phones included, can register a budget with [`quality.setBudget`](quality.md#budgets-for-the-sketchs-own-systems), and set fewer steps as the budget's scale falls. The budget takes steps only while the governor runs, by default on phones and tablets.
 
 The camera's volumetric clouds build up over frames, with or without temporal anti-aliasing. Each frame marches from a new start in each pixel and blends the march into the frames before it. A camera that holds still settles on a clean picture in 64 frames. The march then stops, so the clouds of a still view cost almost nothing.
 
@@ -277,7 +279,7 @@ Each layer takes these settings. A setting left out takes its kind's default:
 | `base` | 0 to 15,000 m | Stratus 400, stratocumulus 1,000, cumulus and cumulonimbus 1,200, altocumulus 4,500, cirrus 9,000 | The height of the layer's base above the ground |
 | `thickness` | 0 to 3,000 m | Stratus 300, stratocumulus 500, cumulus 700, cumulonimbus 1,000, altocumulus 600, cirrus 0 | The depth of the layer's body. 0 makes a sheet |
 | `coverage` | 0 to 1 | 0.5 | The share of the sky that the layer covers. 0 removes the layer. 1 closes the sky |
-| `density` | 0 to 4 | 1 | The factor of the cloud's density. At 1, light falls to a third in each 80 m of cloud |
+| `density` | 0 to 4 | 1 | The factor of the cloud's density. At 1, the view into a cloud's core fades to a third in each 20 m, and the cloud's shadow counts a third for each 90 m |
 | `size` | 200 to 50,000 m | Stratus 6,000, stratocumulus 1,500, cumulus 2,500, cumulonimbus 15,000, altocumulus 800, cirrus 6,000 | The width of the layer's main shapes |
 | `towers` | 0 to 1 | Cumulus 0.3, cumulonimbus 1, the others 0 | The share of the layer's tower cells that hold a tower, whose surface breaks into lobes |
 | `top` | 0 to 15,000 m | Cumulus 4,500, cumulonimbus 11,000, the others the body's top | The height of the tallest towers. A storm tower's top spreads into an anvil |
@@ -298,7 +300,7 @@ These settings apply to every layer:
 
 The sky's `time` moves the layers, as it moves the five keys' clouds. A timelapse sets `time` faster than the sketch's clock.
 
-Where the preset's `cloudSteps` is above 0, the layers are ray marched. The march takes three times as many steps as the volumetric clouds take, up to a cap, and more for a long path through the layers. It reaches 60 km from the camera.
+Where the preset's `cloudSteps` is above 0, the layers are ray marched. The march takes long steps through open air and short ones at a cloud's surface, so the round lumps there stay sharp. The preset's `cloudSteps` sets the longest step and the most steps that a ray takes. A setting from 1 to 7 draws the layers as 8 does, because fewer steps would miss thin clouds. The march reaches 60 km from the camera. The smallest lumps draw only near the camera, where a pixel can show them. They are about 20 m wide in a layer with a `size` of 2,500, and they scale with the `size`.
 
 Past that reach, each layer draws as a flat plane at the middle of its body. A far cloud spans too few pixels to tell the two apart.
 
@@ -351,7 +353,7 @@ export default defineSketch(({ scene, time }) => {
 
 | Option | Range | Default | What it sets |
 | --- | --- | --- | --- |
-| `intensity` | 0 to 2 | 1 | How much of the clouds' shade the scene draws. 1 matches how opaque each cloud looks. Above 1, the shade counts the clouds as so many times deeper |
+| `intensity` | 0 to 2 | 1 | How much of the clouds' shade the scene draws. 1 is the full shade. Above 1, the shade counts the clouds as so many times deeper |
 | `distance` | 1 to 1,000,000 units | 4,000 | How far from the camera the shadows reach, in every direction, up and down too. Over the last quarter they fade into one even shade |
 | `height` | 1 to 50,000 m | 1,500 | The height of clouds that come from `cloudCoverage`, which has no height of its own |
 | `clouds` | [Layered clouds](#layered-clouds) | none | Layers that cast the shadows in place of the sky's |
@@ -359,17 +361,19 @@ export default defineSketch(({ scene, time }) => {
 
 Cloud shadows fall on everything the sun lights, also where `receiveShadows` is off. The sun is the main directional light, which needs no `castShadows` for this. Custom materials, terrain and water take the shade too, and so does the sun's glint on the water. Unlit materials keep their color, and lamps keep their strength. The sky's light and the bounce light [dim as the clouds close](#the-skys-light-under-clouds).
 
-The strength of each shadow follows from how opaque the cloud looks from below. With the sun 55 degrees high, and without the [sky's own light](#the-skys-light-under-clouds):
+The strength of each shadow follows from the depth of the cloud over the ground. With the sun 55 degrees high, and without the [sky's own light](#the-skys-light-under-clouds), this part of the direct sunlight is left on the ground:
 
-| Blue sky that the cloud hides | Direct sunlight left on the ground |
-| --- | --- |
-| 10% | 93% |
-| 50% | 65% |
-| 90% | 33% |
-| 95% | 28% |
-| 99% | 20% |
+| Blue sky that the cloud hides | Drawn flat | Marched layers | Marched clouds of the five keys |
+| --- | --- | --- | --- |
+| 10% | 93% | 99% | 98% |
+| 50% | 65% | 91% | 89% |
+| 90% | 33% | 74% | 69% |
+| 95% | 28% | 68% | 63% |
+| 99% | 20% | 57% | 51% |
 
-The sky draws its clouds thinner than real ones, so that their soft edges show. The map therefore counts more depth than the sky draws, by the same factor for every `kind`. Cirrus then shades more than real cirrus does. A sky with cirrus alone looks right with a lower `intensity`, such as 0.3.
+Clouds draw flat where `cloudSteps` is 0, and a sheet such as `cirrus` draws flat on every preset. A marched cloud looks denser to the eye than its shadow counts, so that its surface shows. A veil of marched cloud therefore leaves most of the light. A cloud 500 m deep at a `density` of 1 leaves 16% on either path.
+
+The map counts more depth than a flat cloud shows, by the same factor for every `kind`. Cirrus then shades more than real cirrus does. A sky with cirrus alone looks right with a lower `intensity`, such as 0.3.
 
 Clear patches need clouds with solid middles and open sky between them. A good start is a cumulus layer with a `thickness` of 500 m, a `density` of 2, a `coverage` of 0.45 and a `size` of 500. In a mountain valley under these clouds, the slope below a big cloud keeps about 40% of the sun's direct light, and the ground in the gaps keeps all of it. Shallow, broken clouds are mostly soft edges, and their patches look pale.
 

@@ -22,8 +22,8 @@
 #import null3d::cloud_blend::{cloud_over_sky, frame}
 #import null3d::noise::{pcg3d, to_unit}
 #import null3d::backdrop::box_corner
-#import null3d::atmosphere::{cloud_body, cloud_glow, cloud_slant, hg_phase}
-#import null3d::atmosphere::{CLOUD_GLOW_ENDS, CLOUD_GLOW_NEAR}
+#import null3d::atmosphere::{cloud_body, cloud_glow, cloud_glow_kept, cloud_glow_left, cloud_slant, hg_phase}
+#import null3d::atmosphere::{CLOUD_GLOW_NEAR, SOLID_GLOW_ENDS}
 #import null3d::sky_scattering::{SkyValues, medium_at, sky_view_uv, transmittance_uv, PI}
 #import null3d::fullscreen::{triangle}
 #import null3d::cloud_volume::{cloud_noise_at, cloud_lost_variance, cloud_values}
@@ -55,18 +55,68 @@
 const DETAIL_SCALE: f32 = 6.0;
 const DETAIL_LEVELS: f32 = 2.585;
 
+/// The scale of the finest lumps against the detail's, which is a whole number so they wrap where
+/// the detail does, and the levels that it moves a read by.
+const FINE_SCALE: f32 = 5.0;
+const FINE_LEVELS: f32 = 2.322;
+
+/// The levels of the field's mip chain over which the finest lumps fade out as a pixel grows wider
+/// than they are. The march reads them no more past the second, which spares most far samples a read.
+const FINE_FADES: f32 = 0.5;
+const FINE_GONE: f32 = 2.5;
+
+/// The means of the field's small lumps and of its billows, as the renderer's `cloud_noise` module
+/// makes them. The lumps move a cloud's edge out and in about these, so its cover holds.
+const DETAIL_MEAN: f32 = 0.5;
+const BILLOW_MEAN: f32 = 0.668;
+
+/// How far each size of lump moves a cloud's edge at the full erosion of its kind, in the noise's units:
+/// the heaps, the billows on them, the small lumps on those, and the finest.
+const HEAPS: f32 = 0.95;
+const BILLOWS: f32 = 0.62;
+const LUMPS: f32 = 0.3;
+const FINE: f32 = 0.32;
+
+/// How far the noise falls at the side of a tower, how far inside the footprint it stops falling, and
+/// the height over the body, in kilometres, at which it falls in full. Without it the side would be
+/// a smooth wall that no lump can move.
+const SIDE_THINS: f32 = 0.4;
+const SIDE_WIDE: f32 = 0.7;
+const SIDE_RISE: f32 = 0.5;
+
+/// How far the detail eats into a cloud's edge on the whole, as a share of its erosion.
+const EATEN: f32 = 0.18;
+
+/// How far under the coverage's threshold the body's noise lies where no heap swells out any more.
+const LOOSE: f32 = -0.12;
+
+/// The share of its lumps that a cloud keeps at its base, which is calmer than its heaped top.
+const CALM_BASE: f32 = 0.65;
+
+/// How much denser than its layer's setting a cloud's body stands in the march, so that its lit and
+/// its shaded sides part within a few tens of metres and its edge reads as a surface. The planes and
+/// the map of the clouds' shadows count the setting's own depth, which they were fitted to.
+#ifdef SHADOW_MAP
+const SOLID: f32 = 1.0;
+#else
+const SOLID: f32 = 5.0;
+#endif
+
 /// The tower cells across a side of the grid that their pattern repeats over, as the renderer's
 /// `cloud_layers` module wraps them.
 const CELL_PERIOD: i32 = 4096;
 
 /// The march's steps against the setting's. A layered sky spans more air than the flat keys' slab,
-/// and its steps alone must find the thin sheets and the lit gaps between lobes that a per-frame
-/// start used to average in, so it takes twice the flat keys' share.
+/// and its steps alone must find the thin sheets and the lit gaps between lobes, as no start moves
+/// from frame to frame. So it takes three times the flat keys' share.
 const STEP_FACTOR: f32 = 3.0;
 
-/// The most steps that a march takes, which the finest reference spends: more only repeats the
-/// same air for a cost no preset reaches.
+/// The most even steps that a march counts on, which the finest reference spends: more only repeats
+/// the same air for a cost no preset reaches. A long ray through many clouds may take eight times as
+/// many, as [`march_layers`] says.
 const MOST_STEPS: u32 = 384;
+/// The fewest, which a setting of 8 gives: longer steps would jump over whole clouds of a thin layer.
+const FEWEST_STEPS: u32 = 24;
 
 /// The farthest that the march reaches along a ray, in kilometres, and the share of that reach
 /// over which it hands the layers over to their planes. Beyond it each layer draws as the plane
@@ -82,7 +132,13 @@ const LUMINANCE = vec3f(0.2126, 0.7152, 0.0722);
 /// point near the camera and for a far one, whose light takes half of the steps.
 const LIGHT_STEPS: u32 = 6u;
 const LIGHT_REACH: f32 = 5.04;
+/// The reads of the light march nearest to the point, which see the heaps on a cloud's surface.
+const LIGHT_LUMPS: u32 = 3u;
+/// How far the light march looks for the shade of the smallest lumps, in kilometres.
+const LUMP_SHADE: f32 = 0.05;
 const LIGHT_REACH_FAR: f32 = 0.56;
+/// How far along the view, in kilometres, a point counts as a far one.
+const LIGHT_FAR: f32 = 40.0;
 /// The length in kilometres of an even step up to which all steps stay even, and how much longer
 /// each step is than the one before it where the march spans its whole reach. Steps that grow
 /// faster end in one that is longer than a tower is wide, and one read cannot stand for it.
@@ -90,18 +146,48 @@ const LIGHT_EVEN: f32 = 0.08;
 const LIGHT_GROWTH: f32 = 1.6;
 /// The optical depth at which the light march stops, and the most that it counts: past it, almost no
 /// light survives, also of the light that scatters many times.
-const LIGHT_DEPTH_LIMIT: f32 = 12.0;
+const LIGHT_DEPTH_LIMIT: f32 = 60.0;
 
-/// How often the march halves the step in which a view ray enters a cloud, to find the entry.
-const ENTRY_HALVINGS: u32 = 8u;
-/// The pieces in which a slab in a body's soft edge goes, and the most such slabs along a ray.
-const EDGE_PIECES: u32 = 4u;
-const EDGE_SLABS: u32 = 12u;
+/// How often the march halves the step in which a view ray enters a cloud, to find its surface.
+const ENTRY_HALVINGS: u32 = 5u;
+/// The most that the noise changes over one of its texels, as the march's steps outside the clouds
+/// count on. The steepest folds change faster, and the shortest step bounds what they hide.
+const NOISE_SLOPE: f32 = 0.35;
+/// The same for the side of a tower, over the width of its cell.
+const TOWER_SLOPE: f32 = 9.0;
+/// The noise above the threshold at a cloud's surface.
+const EDGE_EXCESS: f32 = 0.06;
+/// The shortest step outside the clouds: its length at the camera in kilometres, and what it gains
+/// with the distance as a share of that. It is never longer than the way over `SHORTEST_TEXELS` of the
+/// noise of the smallest layer, or it passes over whole clouds far away. Then the longest one and the
+/// share of the first steps, as shares of an even step.
+const SHORTEST: f32 = 0.01;
+const SHORTEST_SHARE: f32 = 0.008;
+const SHORTEST_TEXELS: f32 = 0.5;
+const LONGEST: f32 = 2.5;
+const LEAST_SHARE: f32 = 0.15;
+/// How far inside a layer a step to its floor or its top ends, in kilometres, which is more than the
+/// rounding of a height, and the most of a body's depth that one step outside the clouds climbs.
+const PAST_EDGE: f32 = 0.004;
+const MOST_CLIMB: f32 = 0.2;
+/// How near in height, in kilometres, a point counts as at an edge. It is more than the rounding of a
+/// height over a planet's center, so no ray stops twice at one edge, and less than [`PAST_EDGE`], so no
+/// step passes over a thin layer.
+const AT_EDGE: f32 = 0.002;
+/// The depth of cloud that the first step behind a surface takes, and how much more each next one. A
+/// longer first step passes over the thin rim of a lump, which then ends on a cut line.
+const FIRST_DEPTH: f32 = 0.1;
+const DEPTH_GROWTH: f32 = 1.35;
+/// The share of a body's full density that a step just behind its surface counts on.
+const SURFACE_DENSITY: f32 = 1.0;
+/// The share of a pixel's light that the slabs of one cloud gather before they read their shade, which
+/// costs far more than a read of the field. Thin slabs so share one read.
+const LEAST_SHADED: f32 = 0.1;
 
 /// The share of the light that scatters many times inside a cloud, as a multiple of the light
 /// that scatters once at a sphere's average: a thick cloud's lit side then stands as bright as a
 /// white surface in the same light.
-const MANY_SCATTERING: f32 = 4.0;
+const MANY_SCATTERING: f32 = 6.0;
 
 /// The share of the sky's light straight up that a cloud sends on, at the base of its body and at
 /// its top, as the flat layer lights its shaded and its lit sides, and the share of the light from
@@ -110,13 +196,14 @@ const SKY_BASE: f32 = 0.8;
 const SKY_TOP: f32 = 1.4;
 const SKY_BELOW: f32 = 0.3;
 
+/// How far over a point the cloud that hides the sky from it is read, in kilometres, and the share of
+/// the sky's light that a point keeps under a thick one.
+const SKY_REACH: f32 = 0.09;
+const SKY_HIDDEN: f32 = 0.35;
+
 /// How full a tower holds its column at its middle, as a coverage: the noise still erodes it, so
 /// its sides and top billow.
 const TOWER_COVER: f32 = 0.6;
-
-/// The light that a tower's body adds to its own, as a share of a layer's density, for the heads
-/// that are too small for the march to draw.
-const HEAD_LIGHT: f32 = 0.0432;
 
 /// How far the coverage field slides along its vertical axis in one tower lifetime.
 const WEATHER_AGE: f32 = 8.0;
@@ -445,44 +532,68 @@ fn weather_at(i: u32, across: vec2f, footprint: f32) -> f32 {
     return cloud_noise_at(q, max(log2(max(footprint * texels, 1e-6)), 0.0)).a;
 }
 
-/// One place's field: its density, its height in the body, its place in the body's edge, and the
-/// extinction that the light reads.
+/// One place's field: its density, its height in the body, its place in the body's edge, the
+/// extinction that the light reads, and how far the noise stands above the coverage's threshold there,
+/// below 0 outside a cloud. The march takes the last as how near the next cloud is.
 struct FieldSample {
     density: f32,
     up: f32,
     ramp: f32,
     light: f32,
+    excess: f32,
 }
+
+/// The core of a body near full cover: the cover from which it starts to grow, how far above the
+/// threshold its middle stands, how far it falls over the whole depth of the body, and the share of
+/// that depth at which its middle lies.
+const CLOSES_FROM: f32 = 0.85;
+const CORE_DEPTH: f32 = 0.35;
+const CORE_FALLS: f32 = 2.0;
+const CORE_HEIGHT: f32 = 0.4;
+/// Where the core stands before it starts to grow, too far under the threshold to show.
+const CORE_GONE: f32 = -1.0;
+
+/// What a place outside every layer's reach has for its noise above the threshold, far under what the
+/// clear air within a layer can have, so the march can tell the two apart.
+const FAR_OUT: f32 = -100.0;
+/// The same for a place over a layer's body at the height of its towers. One may stand close by, and
+/// nothing in the noise tells how close.
+const NEAR_TOWER: f32 = -0.3;
 
 /// The density of layer `i`, its extinction per kilometre, at `ground` relative to the camera and
 /// height `h` above the ground, where a pixel spans `footprint` kilometres: the field reads
 /// the level whose texels match it. `distance` is how far along the view the point stands, which
-/// widens the coverage of a deck seen at a grazing angle. `detailed` adds the detail that erodes
-/// the edge, which the light march leaves out.
+/// widens the coverage of a deck seen at a grazing angle. `detail` is how much of the lumps on the
+/// surface to read: 0 for none, 1 for the heaps alone and 2 for every size.
 fn layer_density(
     i: u32,
     ground: vec2f,
     h: f32,
     footprint: f32,
     distance: f32,
-    detailed: bool,
+    detail: u32,
 ) -> FieldSample {
     let heights = values.cloud_layers[i].heights;
     if h < heights.x || h > heights.z || heights.y <= heights.x || heights.w <= 0.0 {
-        return FieldSample(0.0, 0.0, 0.0, 0.0);
+        return FieldSample(0.0, 0.0, 0.0, 0.0, FAR_OUT);
     }
     // How solid the clouds look: 0 keeps a soft, spraying edge, 1 a crisp one.
     let definition = clamp(values.cloud_place.z, 0.0, 1.0);
     let tower = tower_at(i, ground, h);
     let top = heights.y + tower.x;
     if h > top {
-        return FieldSample(0.0, 0.0, 0.0, 0.0);
+        return FieldSample(0.0, 0.0, 0.0, 0.0, NEAR_TOWER);
     }
     let shape = values.cloud_layers[i].shape;
     let place = values.cloud_layers[i].place;
     let profile = values.cloud_layers[i].profile;
     let up = (h - heights.x) / max(top - heights.x, 1e-3);
-    let fill = smoothstep(0.0, profile.x, up) * (1.0 - smoothstep(profile.y, 1.0, up));
+    // At its side a tower takes over from the body bit by bit, so the body's own round top goes on
+    // into the slope.
+    let side = smoothstep(0.0, SIDE_WIDE, tower.y);
+    let own = min((h - heights.x) / (heights.y - heights.x), 1.0);
+    let ends = mix(smoothstep(profile.y, 1.0, own), smoothstep(profile.y, 1.0, up), side);
+    let fill = smoothstep(0.0, profile.x, up) * (1.0 - ends);
     let texels = shape.y;
     let footprint_level = log2(max(footprint * texels, 1e-6));
     let level = max(footprint_level, 0.0);
@@ -502,37 +613,61 @@ fn layer_density(
         max(clamp(heights.w + (weather - 0.5) * 0.7, 0.0, 1.0), tower.y * TOWER_COVER * lobes),
         min(heights.w * (1.0 + GRAZE_COVER * graze), 1.0),
     );
-    var excess = n.r * 0.65 + n.g * 0.35 + n.b * 0.12 - (1.0 - cover) - (1.0 - fill) * 0.6;
+    var excess = n.r * 0.65 + n.g * 0.35 + n.b * 0.12 - (1.0 - cover) - (1.0 - fill) * 0.6
+        - smoothstep(0.0, SIDE_RISE, h - heights.y) * (1.0 - side) * SIDE_THINS;
     var lost = cloud_lost_variance(level);
-    if detailed && excess > -0.35 {
+    if detail > 0u && excess > -0.3 {
+        // Round lumps of falling size stand on the body, each on the one before it, so the surface
+        // swells into heads with dark folds between them. They grow with the height in the body.
+        let erosion = profile.z * mix(CALM_BASE, 1.0, smoothstep(0.0, 0.45, up));
         let detail_level = max(footprint_level + DETAIL_LEVELS, 0.0);
         let rise = values.cloud_layers[i].weather.z;
         let qd = vec3f(q.x * DETAIL_SCALE, q.y * DETAIL_SCALE + rise, q.z * DETAIL_SCALE);
-        let e = cloud_noise_at(qd, detail_level);
-        let erosion = profile.z * mix(0.6, 1.0, up);
-        excess -= (e.g * 0.7 + (1.0 - e.b) * 0.3 - 0.35) * erosion * mix(1.0, 0.6, definition);
-        // Heaps of a middle size carve the body once more.
-        let heap = cloud_noise_at(qd * 0.5, detail_level - 1.0);
-        excess -= (heap.b - 0.5) * 0.6 * erosion;
+        let heap = cloud_noise_at(qd * 0.5, max(detail_level - 1.0, 0.0));
+        // A heap swells out only from the body itself, so none floats loose beside it.
+        let held = smoothstep(LOOSE, 0.0, excess);
+        let swell = (heap.b - BILLOW_MEAN) * HEAPS;
+        excess += (swell * select(1.0, held, swell > 0.0) - EATEN * (2.0 - held)) * erosion;
         // The base frays where the deck meets the dry air beneath it.
         excess -= profile.z * 0.25 * (1.0 - smoothstep(0.0, 0.3, up));
+        if detail > 1u && abs(excess - 0.15) < 0.45 {
+            let e = cloud_noise_at(qd, detail_level);
+            excess += ((e.b - BILLOW_MEAN) * BILLOWS + (e.g - DETAIL_MEAN) * LUMPS) * erosion;
+            let fine_level = max(footprint_level + DETAIL_LEVELS + FINE_LEVELS, 0.0);
+            if fine_level < FINE_GONE {
+                // The heap's own lumps push the place of the finest ones about, so their pattern
+                // does not repeat in rows.
+                let qf = qd * FINE_SCALE + (e.rgb - vec3f(0.5)) * 6.0;
+                let f = cloud_noise_at(qf, fine_level);
+                let near = 1.0 - smoothstep(FINE_FADES, FINE_GONE, fine_level);
+                excess += (f.b * 0.65 + f.g * 0.35 - 0.61) * FINE * near * erosion;
+            }
+        }
         lost += erosion * erosion * cloud_lost_variance(detail_level);
     }
+    // Near full cover a core that no lump can cut runs through the body, so a cover of 1 closes the sky
+    // and leaves no sunny patch on the ground.
+    let closed = smoothstep(CLOSES_FROM, 1.0, heights.w);
+    excess = max(excess, mix(CORE_GONE, CORE_DEPTH - CORE_FALLS * abs(own - CORE_HEIGHT), closed));
     let ramp = cloud_body(excess, lost);
     let band = edge_ramp(definition);
     let density = smoothstep(band.x, band.y, ramp)
-        * shape.x
+        * shape.x * SOLID
         * mix(0.5, 1.0, smoothstep(0.0, 0.3, excess))
         * base_share(h - heights.x, heights.y - heights.x, n.b);
-    let in_tower = smoothstep(0.0, 0.2, tower.x) * smoothstep(heights.y, heights.y + 0.15, h);
-    let heads = select(0.0, HEAD_LIGHT * shape.x * in_tower, detailed && excess > -0.35);
-    return FieldSample(density, up, ramp, density + heads);
+    return FieldSample(density, up, ramp, density, excess);
 }
 
 /// The share of a layer's depth over which a base grows to its full density, the most kilometres
 /// that it takes, and the share of that height by which the billows lift the base.
+#ifdef SHADOW_MAP
 const BASE_SOFT: f32 = 0.14;
 const BASE_SOFTEST: f32 = 0.1;
+#else
+// The denser body of the view hides what lies behind it sooner, so its base grows over a longer way.
+const BASE_SOFT: f32 = 0.24;
+const BASE_SOFTEST: f32 = 0.17;
+#endif
 const BASE_UNEVEN: f32 = 0.35;
 
 /// The share of its density that a body keeps `rise` kilometres above the floor of a layer `depth`
@@ -550,15 +685,16 @@ fn edge_ramp(definition: f32) -> vec2f {
 
 /// The field of every volumetric layer at a point, as [`layer_density`] gives them. The density
 /// and the light's extinction sum, and the edge takes the strongest layer.
-fn density_at(across: vec2f, h: f32, footprint: f32, distance: f32, detailed: bool) -> FieldSample {
-    var sum = FieldSample(0.0, 0.0, 0.0, 0.0);
+fn density_at(across: vec2f, h: f32, footprint: f32, distance: f32, detail: u32) -> FieldSample {
+    var sum = FieldSample(0.0, 0.0, 0.0, 0.0, FAR_OUT);
     let count = u32(values.layered.y);
     for (var i = 0u; i < count; i++) {
-        let one = layer_density(i, across, h, footprint, distance, detailed);
+        let one = layer_density(i, across, h, footprint, distance, detail);
         sum.density += one.density;
         sum.up = select(sum.up, one.up, one.density > 0.0);
         sum.ramp = max(sum.ramp, one.ramp);
         sum.light += one.light;
+        sum.excess = max(sum.excess, one.excess);
     }
     return sum;
 }
@@ -689,7 +825,7 @@ fn depth_through(part: vec2f, p: vec3f, toward: vec3f, camera: vec3f, footprint:
     }
     let at = p + toward * (part.x + 0.5 * part.y);
     let h = length(at) - values.air.ground.w;
-    return density_at((at - camera).xz, h, max(footprint, part.y), part.x, false).density * part.y;
+    return density_at((at - camera).xz, h, max(footprint, part.y), part.x, 0u).density * part.y;
 }
 
 /// The optical depth from `p`, relative to the planet's center, toward the unit direction
@@ -699,8 +835,15 @@ fn depth_through(part: vec2f, p: vec3f, toward: vec3f, camera: vec3f, footprint:
 /// points and hit it from others, which draws hard edges on its base. A march that stops early
 /// counts no more than one that goes on, so no edge shows between the two. A near march gives each
 /// group of layers above one of its reads. `camera` is the camera's place relative to the planet's
-/// center, which the field's places count from.
-fn depth_toward(p: vec3f, toward: vec3f, camera: vec3f, footprint: f32, steps: u32) -> f32 {
+/// center, which the field's places count from. `lumps` is the share of the lumps' shade to count.
+fn depth_toward(
+    p: vec3f,
+    toward: vec3f,
+    camera: vec3f,
+    footprint: f32,
+    steps: u32,
+    lumps: f32,
+) -> f32 {
     let bottom = values.air.ground.w;
     let r = length(p);
     var way = light_way(r - bottom, r, dot(p, toward) / r);
@@ -720,11 +863,20 @@ fn depth_toward(p: vec3f, toward: vec3f, camera: vec3f, footprint: f32, steps: u
     var depth = 0.0;
     var travelled = way.own.x;
     var stride = reach / sum;
+    if near && lumps > 0.0 && travelled <= 0.0 {
+        // One read close by sees every size of lump, so each lump shades the fold beside it. It adds to
+        // the first stride over the same way, which makes the folds stand out.
+        let at = p + toward * (LUMP_SHADE * 0.5);
+        let close = density_at((at - camera).xz, length(at) - bottom, footprint, 0.0, 2u);
+        depth += close.density * min(LUMP_SHADE, reach) * lumps;
+    }
     for (var k = 0u; k < reads; k++) {
         let at = p + toward * (travelled + stride * 0.5);
         let h = length(at) - bottom;
+        // The nearest reads see the heaps, so each one shades the folds behind it.
+        let detail = select(0u, 1u, near && k < LIGHT_LUMPS);
         depth +=
-            density_at((at - camera).xz, h, max(footprint, stride * 0.25), travelled, false).density *
+            density_at((at - camera).xz, h, max(footprint, stride * 0.25), travelled, detail).density *
             stride;
         if depth >= LIGHT_DEPTH_LIMIT {
             return LIGHT_DEPTH_LIMIT;
@@ -773,18 +925,22 @@ struct CloudLights {
 }
 
 /// What a march has gathered: the light that its slabs scatter, that light's distance weighted by
-/// its share, and the share of the light behind that still comes through.
+/// its share, and the share of the light behind that still comes through. `waiting` is the share of the
+/// slabs that have yet to read their shade, and `waiting_at` their distance, their height in the body and
+/// the extinction that the light reads, each weighted by its slab's share.
 struct CloudSum {
     scattered: vec3f,
     weighted: f32,
     transmittance: f32,
+    waiting: f32,
+    waiting_at: vec3f,
 }
 
 /// The field at `t` kilometres along `ray`, less what the layers' planes draw there.
 fn field_along(ray: CloudRay, t: f32) -> FieldSample {
     let p = ray.d * t;
     let h = length(ray.camera + p) - values.air.ground.w;
-    var at = density_at(p.xz, h, ray.pixel * t, t, true);
+    var at = density_at(p.xz, h, ray.pixel * t, t, 2u);
     let kept = 1.0 - handover_at(t);
     at.density *= kept;
     at.light *= kept;
@@ -811,28 +967,48 @@ fn cloud_light(ray: CloudRay, lights: CloudLights, t: f32, at: FieldSample) -> v
     let p = ray.camera + ray.d * t;
     let r = length(p);
     let up = p / r;
-    let light_steps = select(LIGHT_STEPS, LIGHT_STEPS / 2u, t > 40.0);
+    let light_steps = select(LIGHT_STEPS, LIGHT_STEPS / 2u, t > LIGHT_FAR);
+    // The lumps' shade fades before the far march drops it, so no line shows where that one starts.
+    let lumps = 1.0 - smoothstep(LIGHT_FAR * 0.75, LIGHT_FAR, t);
     let sun_light = light_at(lights.sun, values.sun.w, r, up);
     let moon_light = light_at(lights.moon, values.moon.w, r, up);
     // One march toward the light that lights the cloud more shades both: the sun is down before the
     // moon's light counts, so the weaker one adds next to nothing.
     let sunlit = dot(sun_light - moon_light, LUMINANCE) >= 0.0;
     let toward = select(lights.moon, lights.sun, sunlit);
-    let depth = depth_toward(p, toward, ray.camera, ray.pixel * t, light_steps);
+    let depth = depth_toward(p, toward, ray.camera, ray.pixel * t, light_steps, lumps);
     // Light scattered once, through the cloud toward the light, and light scattered many times,
     // which the cloud lets through more readily and spreads evenly. Little of the light scattered
     // many times leaves the thin edge that faces the light.
     let once = exp(-depth);
-    let powder = 1.0 - exp(-at.light * 0.06);
-    let many = exp(-depth * 0.25) * powder * (MANY_SCATTERING / (4.0 * PI));
+    let powder = 1.0 - exp(-at.light * 0.04);
+    let many = (0.8 * exp(-depth * 0.18) + 0.2 * exp(-depth * 0.03)) * powder * (MANY_SCATTERING / (4.0 * PI));
     let direct = sun_light * (lights.sun_phase * once + many)
         + moon_light * (lights.moon_phase * once + many);
-    return direct + lights.zenith * mix(SKY_BASE, SKY_TOP, at.up) + lights.under * SKY_BELOW;
+    // The cloud over the point hides the sky from it, so the folds and the undersides stand darker.
+    let above = p + up * SKY_REACH - ray.camera;
+    let h = r + SKY_REACH - values.air.ground.w;
+    let over = density_at(above.xz, h, max(ray.pixel * t, SKY_REACH * 0.5), t, 1u);
+    let open = mix(SKY_HIDDEN, 1.0, exp(-over.density * SKY_REACH));
+    return direct + (lights.zenith * mix(SKY_BASE, SKY_TOP, at.up) + lights.under * SKY_BELOW) * open;
+}
+
+/// Adds the light of the slabs that wait in `sum`, from one read of the shade at their middle.
+fn shade_waiting(ray: CloudRay, lights: CloudLights, sum: ptr<function, CloudSum>) {
+    let share = (*sum).waiting;
+    if share <= 0.0 {
+        return;
+    }
+    let middle = (*sum).waiting_at / share;
+    let at = FieldSample(0.0, middle.y, 0.0, middle.z, 0.0);
+    (*sum).scattered += cloud_light(ray, lights, middle.x, at) * share;
+    (*sum).waiting = 0.0;
+    (*sum).waiting_at = vec3f(0.0);
 }
 
 /// One slab of the march, from `t0` to `t1` kilometres along `ray`, with the field `a` and `b` at
-/// its ends: adds the light that the slab scatters to `sum`, weighted at its entry, and dims what
-/// lies behind by the slab's optical depth.
+/// its ends: adds the light that the slab scatters to what waits in `sum`, weighted at its entry, and
+/// dims what lies behind by the slab's optical depth.
 fn cloud_slab(
     ray: CloudRay,
     lights: CloudLights,
@@ -847,12 +1023,20 @@ fn cloud_slab(
         return;
     }
     var extinction = 0.5 * (a.density + b.density);
+    // Each read stands for the slab by the cloud that it holds, as one of them can lie outside it. A
+    // choice of the densest alone would flip from one pixel to the next and draw a line there.
+    var weight = a.density + b.density;
+    var up = a.up * a.density + b.up * b.density;
+    var light = a.light * a.density + b.light * b.density;
     // A long slab reads its middle too, where a cloud can be thicker or thinner than at both ends.
     // The three reads give the slab's optical depth by Simpson's rule, which is fourth-order in the
     // slab's length.
     if length_km > 0.25 {
         let middle = field_along(ray, 0.5 * (t0 + t1));
         extinction = (a.density + 4.0 * middle.density + b.density) / 6.0;
+        weight += 4.0 * middle.density;
+        up += 4.0 * middle.up * middle.density;
+        light += 4.0 * middle.light * middle.density;
     }
     if extinction <= 1e-5 {
         return;
@@ -861,9 +1045,49 @@ fn cloud_slab(
     // never adds more light than its length can hold.
     let absorbed = exp(-extinction * length_km);
     let share = (*sum).transmittance * (1.0 - absorbed);
-    (*sum).scattered += cloud_light(ray, lights, t0, a) * share;
+    let each = 1.0 / max(weight, 1e-6);
+    (*sum).waiting += share;
+    (*sum).waiting_at += vec3f(0.5 * (t0 + t1), up * each, light * each) * share;
     (*sum).weighted += t0 * share;
     (*sum).transmittance *= absorbed;
+    if (*sum).waiting > LEAST_SHADED {
+        shade_waiting(ray, lights, sum);
+    }
+}
+
+/// How far a step from `t` kilometres along `ray` may go: in `x` to the next floor or top of a layer,
+/// just inside it, and in `y` through a part of the thinnest body around the point. In `z`, the density
+/// that a step just behind a surface there counts on, where the body has yet to thicken: that of the
+/// densest layer at this height. A denser layer at another height would make the steps far too short.
+fn step_way(ray: CloudRay, t: f32) -> vec3f {
+    let p = ray.camera + ray.d * t;
+    let r = length(p);
+    let h = r - values.air.ground.w;
+    let slope = dot(ray.d, p) / r;
+    var next = 1e9;
+    var climb = 1e9;
+    var density = 1e-3;
+    let count = u32(values.layered.y);
+    for (var i = 0u; i < count; i++) {
+        let heights = values.cloud_layers[i].heights;
+        if heights.y <= heights.x || heights.w <= 0.0 {
+            continue;
+        }
+        let edges = vec3f(heights.x + PAST_EDGE, heights.y - PAST_EDGE, heights.z - PAST_EDGE);
+        for (var k = 0u; k < 3u; k++) {
+            let way = reach_height(edges[k] - h, r, slope);
+            if way > 0.0 && abs(edges[k] - h) > AT_EDGE {
+                next = min(next, way);
+            }
+        }
+        if h >= heights.x && h <= heights.z {
+            density = max(density, values.cloud_layers[i].shape.x * SOLID * SURFACE_DENSITY);
+        }
+        if h >= heights.x && h <= heights.y {
+            climb = min(climb, (heights.y - heights.x) * MOST_CLIMB / max(abs(slope), 1e-3));
+        }
+    }
+    return vec3f(next, climb, density);
 }
 
 /// The clouds of every volumetric layer along the unit ray `d`, as light premultiplied by their
@@ -934,83 +1158,87 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
     let band = edge_ramp(clamp(values.cloud_place.z, 0.0, 1.0));
     // Toward a light the march goes on through a cloud that the light still shines through.
     let toward = max(dot(d, sun), dot(d, moon)) > CLOUD_GLOW_NEAR;
-    let opaque = select(0.01, CLOUD_GLOW_ENDS, toward);
-    var sum = CloudSum(vec3f(0.0), 0.0, 1.0);
+    let opaque = select(0.01, SOLID_GLOW_ENDS, toward);
+    var sum = CloudSum(vec3f(0.0), 0.0, 1.0, 0.0, vec3f(0.0));
+    // How much the noise can change over a kilometre of the ray, at the most of the layers' sizes.
+    var steepest = 0.0;
+    // The noise's texels over a kilometre of the layer whose clouds are the smallest.
+    var finest = 0.0;
+    for (var i = 0u; i < count; i++) {
+        let shape = values.cloud_layers[i].shape;
+        let towers = select(0.0, shape.z * TOWER_SLOPE, shape.w > 0.0);
+        steepest = max(steepest, shape.y * NOISE_SLOPE + towers);
+        finest = max(finest, shape.y);
+    }
     var t0 = near;
     var here = field_along(ray, t0);
-    var entered = false;
-    var edges = 0u;
-    var clear = near;
-    for (var k = 1u; k <= count_steps && sum.transmittance >= opaque; k++) {
-        let u = f32(k) / f32(count_steps);
-        let t1 = near + span * mix(u, u * u, bend);
-        // Most of a sky's rays cross the air between the towers. There a step reads nothing: the field
-        // is 0 at its end, so the picture is the one that a march of every step draws.
-        if here.ramp <= 0.0 && t1 >= clear {
-            clear = clear_until(ray, t0);
-        }
-        var next = FieldSample(0.0, 0.0, 0.0, 0.0);
-        if t1 >= clear {
-            next = field_along(ray, t1);
-        }
-        // Once per ray, where the view first enters a body, a coarse step can straddle the whole
-        // soft edge. Place the edge by a secant and a few bisections, then walk it in short steps.
-        // A low sun lights only the lowest metres of a base, so an edge placed roughly shows there
-        // as ragged specks of light.
-        if !entered && here.ramp < band.x && next.ramp >= band.x {
-            entered = true;
+    var walked = 0u;
+    // The short steps behind the surfaces need the room; only a ray through many clouds takes it all.
+    let most = 4u * count_steps;
+    for (var k = 0u; k < most && t0 < far && sum.transmittance >= opaque; k++) {
+        // The even share of the way that this step may take, which grows with the distance.
+        let u = (t0 - near) / span;
+        let even = span / f32(count_steps) * mix(1.0, 2.0 * sqrt(u) + LEAST_SHARE, bend);
+        if here.ramp < band.x {
+            // The next cloud may stand far behind the one that the ray leaves, so the two share no read.
+            shade_waiting(ray, lights, &sum);
+            // Outside, the step is as long as the noise takes at the least to reach a cloud.
+            // The shortest step grows with the distance, as a pixel's footprint does, up to what the
+            // smallest clouds allow. The later steps share out the way that is left, so a ray gets to
+            // the end of its way. Only at a low setting do a few rays stop short of it.
+            // No step jumps over the floor or the top of a layer, nor climbs through much of a body.
+            let clear = -(here.excess - EDGE_EXCESS) / steepest;
+            let left = (far - t0) / f32(most - k) * smoothstep(0.25, 0.75, f32(k) / f32(most));
+            let shortest = min(t0 * SHORTEST_SHARE + SHORTEST, SHORTEST_TEXELS / finest);
+            let way = step_way(ray, t0);
+            var long = min(clamp(clear, shortest, max(even * LONGEST, shortest)), way.y);
+            if here.excess <= FAR_OUT {
+                long = way.x;
+            }
+            var next_t = t0 + min(max(long, left), way.x);
+            if here.excess <= NEAR_TOWER {
+                // The air between the towers and over them holds no cloud, so one step crosses it.
+                next_t = max(next_t, clear_until(ray, t0));
+            }
+            let t1 = min(next_t, far);
+            let next = field_along(ray, t1);
+            if next.ramp < band.x {
+                t0 = t1;
+                here = next;
+                continue;
+            }
+            // The step went into a cloud, so its surface lies inside the step.
             var outside = t0;
             var inside = t1;
-            let rise = max(next.ramp - here.ramp, 1e-6);
-            var hit = clamp(t0 + (band.x - here.ramp) * (t1 - t0) / rise, t0, t1);
+            here = next;
             for (var b = 0u; b < ENTRY_HALVINGS; b++) {
-                if field_along(ray, hit).ramp >= band.x {
+                let hit = 0.5 * (outside + inside);
+                let at = field_along(ray, hit);
+                if at.ramp >= band.x {
                     inside = hit;
+                    here = at;
                 } else {
                     outside = hit;
                 }
-                hit = 0.5 * (outside + inside);
             }
-            var fine = field_along(ray, hit);
-            cloud_slab(ray, lights, t0, hit, here, fine, &sum);
-            // The edge's own reach: how far the ramp takes to climb its width at the local slope.
-            let slope = max(abs(next.ramp - here.ramp) / max(t1 - t0, 1e-4), 1e-4);
-            let ends = min(hit + max((band.y - band.x) / slope, 1e-4), t1);
-            let short = max((ends - hit) * 0.5, 1e-3);
-            // The coarse steps go on from where the short ones end.
-            t0 = hit;
-            for (var j = 0u; j < 4u && t0 < ends && sum.transmittance >= 0.3; j++) {
-                let t_fine = min(t0 + short, ends);
-                let at = field_along(ray, t_fine);
-                cloud_slab(ray, lights, t0, t_fine, fine, at, &sum);
-                t0 = t_fine;
-                fine = at;
-            }
-            here = fine;
+            t0 = inside;
+            walked = 0u;
         }
-        // A slab in a body's soft edge is cloud seen nearly edge-on: its light changes across its
-        // own length, so it goes in shorter pieces, or the view bands along the step boundaries.
-        // Sheets wholly inside a body keep their coarse slab. The budget bounds the work.
-        let thickest = max(here.density, next.density);
-        let depth = 0.5 * (here.density + next.density) * (t1 - t0);
-        let in_edge = min(here.ramp, next.ramp) < band.y;
-        if edges < EDGE_SLABS && in_edge && exp(-depth) > 0.3 && thickest > 1e-4 {
-            edges += 1u;
-            let step = (t1 - t0) / f32(EDGE_PIECES);
-            for (var j = 1u; j < EDGE_PIECES; j++) {
-                let t_fine = t0 + step;
-                let at = field_along(ray, t_fine);
-                cloud_slab(ray, lights, t0, t_fine, here, at, &sum);
-                t0 = t_fine;
-                here = at;
-            }
-            cloud_slab(ray, lights, t0, t1, here, next, &sum);
-        } else if here.density + next.density > 2e-5 {
-            cloud_slab(ray, lights, t0, t1, here, next, &sum);
-        }
+        // Inside, each step takes about the same depth of cloud, and later ones more. A step is at the
+        // least as long as the pixel is wide, but it never passes the end of a layer, nor much of a
+        // thin one, whose whole depth may be less than that.
+        let depth = FIRST_DEPTH * pow(DEPTH_GROWTH, f32(min(walked, 8u)));
+        let way = step_way(ray, t0);
+        let short = min(ray.pixel * t0, way.y);
+        let long = min(max(even, short), min(way.x, way.y));
+        let t1 = min(t0 + clamp(depth / max(here.density, way.z), min(short, long), long), far);
+        let next = field_along(ray, t1);
+        cloud_slab(ray, lights, t0, t1, here, next, &sum);
+        walked += 1u;
         t0 = t1;
         here = next;
     }
+    shade_waiting(ray, lights, &sum);
     let alpha = 1.0 - sum.transmittance;
     *distance = select(0.0, sum.weighted / max(alpha, 1e-6), alpha > 0.0);
     return vec4f(sum.scattered, alpha);
@@ -1020,6 +1248,30 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
 /// inside the march's reach to 1 past it.
 fn handover_at(t: f32) -> f32 {
     return smoothstep(MARCH_FARTHEST * (1.0 - MARCH_HANDOVER), MARCH_FARTHEST, t);
+}
+
+/// The most reads of a sheet over the height of a pixel, and the height of a ray's unit direction
+/// under which a pixel takes a second one.
+const SHEET_READS: f32 = 4.0;
+const SHEET_GRAZED: f32 = 0.25;
+
+/// The plane of layer `i` along the unit ray `d`, as [`cloud_plane`] gives it, for a pixel `pixel`
+/// radians wide. Near the horizon a pixel covers a strip of a sheet many times longer than it is wide,
+/// and one read finds one streak of it. The sheet therefore takes the mean of reads spread over the
+/// pixel's height, so its streaks hold still while each pixel keeps its newest march alone.
+fn plane_of(i: u32, height: f32, bottom: f32, d: vec3f, pixel: f32, seed: u32) -> vec4f {
+    let heights = values.cloud_layers[i].heights;
+    let grazed = clamp(ceil(SHEET_GRAZED / max(abs(d.y), 1e-3)), 1.0, SHEET_READS);
+    let reads = select(grazed, 1.0, heights.y > heights.x);
+    let rise = normalize(vec3f(0.0, 1.0, 0.0) - d * d.y) * pixel;
+    var sum = vec4f(0.0);
+    for (var k = 0.5; k < reads; k += 1.0) {
+        let at = normalize(d + rise * (k / reads - 0.5));
+        let one = cloud_plane(values.cloud_layers[i], height, bottom, at, pixel / sqrt(reads), seed);
+        sum += vec4f(one.xz * one.y, one.y, 0.0);
+    }
+    let share = max(sum.z, 1e-6);
+    return vec4f(sum.x / share, sum.z / reads, sum.y / share, 0.0);
 }
 
 /// The planes along the unit ray `d`, as premultiplied light and opacity after the air's haze,
@@ -1043,7 +1295,7 @@ fn plane_layers(d: vec3f, pixel: f32, marched: f32, behind: ptr<function, vec4f>
         let heights = values.cloud_layers[i].heights;
         let body = heights.y > heights.x;
         // The pixel's footprint, as the march reads it.
-        let plane = cloud_plane(values.cloud_layers[i], height, bottom, d, pixel, seed + i);
+        let plane = plane_of(i, height, bottom, d, pixel, seed + i);
         let opacity = plane.y * select(1.0, handover_at(plane.x), body);
         if opacity <= 0.0 {
             continue;
@@ -1093,9 +1345,11 @@ fn layered_clouds(d: vec3f, steps: u32, pixel: f32) -> vec4f {
     return front + clouds * (1.0 - front.a);
 }
 
-/// The march's steps for the setting `steps`, up to the count that the finest reference spends.
+/// The march's steps for the setting `steps`, up to the count that the finest reference spends, and 0
+/// for a setting of 0.
 fn layered_steps(steps: u32) -> u32 {
-    return min(u32(f32(steps) * STEP_FACTOR), MOST_STEPS);
+    let count = clamp(u32(f32(steps) * STEP_FACTOR), FEWEST_STEPS, MOST_STEPS);
+    return select(0u, count, steps > 0u);
 }
 
 /// The width of the pixel about the unit direction `d`, in radians. Call it where every pixel of
@@ -1105,12 +1359,26 @@ fn pixel_width(d: vec3f) -> f32 {
 }
 
 #ifndef SHADOW_MAP
+/// The share of the light behind that the planes of [`plane_layers`] let through along the unit ray `d`,
+/// through a pixel `pixel` radians wide.
+fn planes_left(d: vec3f, pixel: f32) -> f32 {
+    let count = u32(values.layered.y);
+    let seed = u32(values.layered.w) * 4u;
+    var left = 1.0;
+    for (var i = 0u; i < count; i++) {
+        let heights = values.cloud_layers[i].heights;
+        let plane = plane_of(i, values.layered.z, values.air.ground.w, d, pixel, seed + i);
+        left *= 1.0 - plane.y * select(1.0, handover_at(plane.x), heights.y > heights.x);
+    }
+    return left;
+}
+
 /// `clouds` as [`layered_clouds`] gives them toward the unit direction `d`, with the glow of the sun
 /// and the moon behind them. The glow stays with its light while the clouds drift, so the draw adds
 /// it, and the history holds the clouds alone. The clouds' own light already holds the wide light that
 /// one turn in a drop sends to the camera. The glow stays under the share of that light that the
-/// cloud lets through, so it is gone in a thick one.
-fn with_glow(clouds: vec4f, d: vec3f) -> vec4f {
+/// cloud lets through, so it is gone in a thick one. `pixel` is the pixel's width in radians.
+fn with_glow(clouds: vec4f, d: vec3f, pixel: f32) -> vec4f {
     let sun_cos = dot(d, values.sun.xyz);
     let moon_cos = dot(d, values.moon.xyz);
     if max(sun_cos, moon_cos) <= CLOUD_GLOW_NEAR {
@@ -1118,17 +1386,21 @@ fn with_glow(clouds: vec4f, d: vec3f) -> vec4f {
     }
     let up = vec3f(0.0, 1.0, 0.0);
     let r = values.air.ground.w + values.layered.z;
-    let left = 1.0 - clouds.a;
-    let once = -left * log(max(left, CLOUD_GLOW_ENDS));
+    // The planes hide the light by the settings' own density, and the march's bodies by a denser one.
+    let planes = planes_left(d, pixel);
+    let marched = clamp(1.0 - (1.0 - clouds.a) / max(planes, 1e-6), 0.0, 1.0);
+    let left = planes * cloud_glow_left(marched, SOLID);
+    // A plane can hide all of the light, whose logarithm has no value.
+    let once = -left * log(max(left, SOLID_GLOW_ENDS));
     let sun_wide = cloud_phase(sun_cos) * once;
     let moon_wide = cloud_phase(moon_cos) * once;
     let sun_glow =
-        min(cloud_glow(sun_cos, clouds.a, sun_wide, cloud_slant(d.y, values.sun.y)), sun_wide);
+        min(cloud_glow(sun_cos, 1.0 - left, sun_wide, cloud_slant(d.y, values.sun.y)), sun_wide);
     let moon_glow =
-        min(cloud_glow(moon_cos, clouds.a, moon_wide, cloud_slant(d.y, values.moon.y)), moon_wide);
+        min(cloud_glow(moon_cos, 1.0 - left, moon_wide, cloud_slant(d.y, values.moon.y)), moon_wide);
     let through = light_at(values.sun.xyz, values.sun.w, r, up) * sun_glow
         + light_at(values.moon.xyz, values.moon.w, r, up) * moon_glow;
-    return vec4f(clouds.rgb + through, clouds.a);
+    return vec4f(clouds.rgb + through * cloud_glow_kept(marched), clouds.a);
 }
 
 /// The color that the draw blends over the sky at fragment position `position` for `clouds`, as
@@ -1145,7 +1417,7 @@ fn fs(in: CloudOut) -> @location(0) vec4f {
     let direction = normalize(in.direction);
     let pixel = pixel_width(direction);
     let clouds = layered_clouds(direction, layered_steps(in.steps), pixel);
-    return blended(with_glow(clouds, direction), direction, in.clip.xy);
+    return blended(with_glow(clouds, direction, pixel), direction, in.clip.xy);
 }
 #endif
 
@@ -1192,7 +1464,9 @@ fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
 @fragment
 fn fs_composite(in: CloudOut) -> @location(0) vec4f {
     let direction = normalize(in.direction);
-    return blended(with_glow(cloud_stored(in.clip.xy), direction), direction, in.clip.xy);
+    let pixel = pixel_width(direction);
+    let clouds = with_glow(cloud_stored(in.clip.xy), direction, pixel);
+    return blended(clouds, direction, in.clip.xy);
 }
 #else
 /// The values of the map of the clouds' shadows, as the renderer's `cloud_shadow` module writes them.
@@ -1283,7 +1557,7 @@ fn layer_shade(i: u32, ground: vec2f) -> f32 {
     for (var k = 0.5; k < steps; k += 1.0) {
         let h = heights.x + k * climb;
         let across = ground + slope * (h - shadow_map.corner.w);
-        depth += layer_density(i, across, h, footprint, 0.0, true).density;
+        depth += layer_density(i, across, h, footprint, 0.0, 2u).density;
     }
     return depth * climb;
 }
@@ -1372,8 +1646,8 @@ fn layer_light(i: u32, position: vec2f) -> f32 {
 }
 
 /// The map of the clouds' shadows: the light that each layer lets through, in a channel of its own.
-/// The sky draws its clouds thinner than real ones, so the map's own copy of the sky's values holds
-/// a factor of their depth in the place of the first of the discs' values.
+/// The settings give clouds less depth than real ones have, so the map's own copy of the sky's values
+/// holds a factor of their depth in the place of the first of the discs' values.
 @fragment
 fn fs_shadow(@builtin(position) position: vec4f) -> @location(0) vec4f {
     return vec4f(

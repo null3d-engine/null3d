@@ -3,7 +3,9 @@
 Status: decided and built. The physical sky takes an opt-in `clouds` option of up to four layers.
 
 High and Ultra march the layers out to 60 km and draw each layer past that as a plane. Low and
-Medium draw every layer as a plane. A scene that does not set `clouds` draws as before.
+Medium draw every layer as a plane. A scene that does not set `clouds` draws the clouds of the five
+flat keys. [D-585](D-585-heaped-clouds.md) sets the clouds' surface, their light and the march's
+steps, so the cost and grain figures here come from the march before it.
 
 Summary: The layered clouds settle within 1.7 levels of a 256-frame reference on WebGPU and WebGL2.
 Their fine detail at soft edges tracks the reference within 1% on both paths.
@@ -24,8 +26,8 @@ WebGL2. A scene that does not ask for them must draw and cost as before.
 
 The owner set four rules:
 
-- The layers are opt-in. A scene that does not set them keeps today's clouds and keys. Its pictures
-  do not move and its cost does not change.
+- The layers are opt-in. A scene that does not set them keeps the five flat keys. The two kinds of
+  cloud share one noise field, and one technique for their surface.
 - Medium keeps the flat layer. No light volumetric tier draws on Medium. Low and Medium draw each
   layer as a flat plane at its height.
 - The layers may cost more GPU time on High than today's clouds. The design estimated 3 to 5 ms. The
@@ -45,7 +47,8 @@ own heights and change shape, so the history cannot reproject them exactly.
 These are the layered clouds' figures; the flat keys measure 0.515 and 0.328 against their
 two-level bound. The table and the edge figures below it predate the single blend of
 [D-506](D-506-cloud-light-over-the-sky.md). With it, the settled difference is 1.57 levels on WebGPU
-and 1.53 on WebGL2.
+and 1.53 on WebGL2. [D-585](D-585-heaped-clouds.md) raised the two limits in motion at half the scale
+from 5 and 4.5 levels, for its harder outlines.
 
 | Measure | WebGPU | WebGL2 | Limit |
 | --- | --- | --- | --- |
@@ -53,8 +56,8 @@ and 1.53 on WebGL2.
 | Just after the camera turns and stops | 1.805 | 1.896 | 4 levels |
 | Just after the clouds drift and stop | 1.804 | 1.353 | 3.5 levels |
 | At half the render scale, from the reference | 7.851 | 7.712 | 9 levels |
-| At half the render scale, just after a turn | 2.235 | 4.445 | 5 levels |
-| At half the render scale, just after a drift | 3.612 | 3.661 | 4.5 levels |
+| At half the render scale, just after a turn | 2.235 | 4.445 | 6 levels |
+| At half the render scale, just after a drift | 3.612 | 3.661 | 6.5 levels |
 | Fine detail at soft edges over open sky | 2.785x (reference 2.677x) | 3.178x (reference 3.137x) | at most 10% above the reference's ratio |
 
 The reference keeps the noise's full detail at every ray offset while the tier filters it to the
@@ -109,10 +112,9 @@ fade is tighter and the density's ramp firmer, so the crowns and their shadowed 
 reference's scale. One extra hash per density sample carries the cluster, and the demo shows the
 value as a Variety control.
 
-The density's edge reads the field once more, at half the detail's frequency, and subtracts that
-from the density. The detailed march only takes this read, so the surface breaks into rounded heaps
-about the reference's lobe size while the light march keeps its smooth edge and soft shadows. The
-read costs about half a millisecond over open sky.
+The density's edge reads the field once more, at half the detail's frequency, so the surface breaks
+into rounded heaps. The nearest three reads of the light march take these heaps too, and the far ones
+keep a smooth edge and soft shadows.
 
 The coverage field slides along its own vertical axis as the towers' clock runs, so the banks and
 the dark band are born, thicken and thin over a clip instead of only drifting. The detail texture
@@ -122,15 +124,11 @@ body. A local updraft and a height shear were tried and removed: at the demo's s
 texture offsets across the field and smeared the detail into diagonal bands. The finer light march
 was removed too: it deepened the crevices only slightly and added cost to every lit sample.
 
-The march itself no longer dithers its starts. Each step reads the density at both of its ends
-and, where the step is long, in its middle, so a thin sheet that lies wholly inside a step is
-integrated by Simpson's rule instead of lost. Where a ray first enters a body a secant and eight
-bisections place the start of the density's ramp before a few short steps integrate the soft edge.
-A slab that the clouds leave translucent is read in four shorter pieces, within a per-ray budget,
-because a ray that grazes a surface stays in the edge for many steps; the light of each piece is
-read at its entry. The noise takes the pixel's full footprint. The layered march takes three steps
-per setting, up to a cap of the finest reference's count, because a fixed grid must find the thin
-sheets and the gaps between lobes that a per-frame start used to average in. The history keeps as
+The march does not dither its starts. Each step reads the density at both of its ends
+and, where the step is long, in its middle. Where a ray enters a body, five halvings place its
+surface. No step passes the floor or the top of a layer, so a thin sheet is never jumped over. The
+noise takes the pixel's full footprint. The layered march takes up to twelve steps per setting on a
+long ray, because it must find the thin sheets and the gaps between lobes. The history keeps as
 few frames while the clouds evolve as a turn keeps, since a long average trails a changing lobe.
 Against the reference's several times finer march the layered sky differs by up to three levels,
 which its edge detail matches, where the flat keys keep their two. The small residual that remains
@@ -161,9 +159,6 @@ dithers, and the layered march shows its steps only as streaks at the edges of f
 body's base grows from nothing over a short height above the floor, which the billows make uneven,
 so a low cloud ends softly and the base stays flat.
 
-A scene that does not set `clouds` draws its clouds as before. Its pictures and its cost do not
-move.
-
 The picture tests `clouds-layers`, `clouds-layers-sea`, `clouds-layers-planes` and
 `clouds-layers-planes-ground` keep the new clouds' pictures. The `demo-sea-of-cloud` picture changes
 with the demo's camera, grade, layers and tower model, so its reference is redrawn with theirs.
@@ -188,7 +183,7 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   change places with the sun 1.3 to 3.3 degrees down, later the higher the point. Each then gives
   about a thousandth of the sun's light at sunset, so the change does not show. A march toward the
   sun alone reads the cloud below a point at night, and moonlight then shines through the thickest
-  cloud. The light march stops at an optical depth of 12 and counts no more than that. A lower stop
+  cloud. The light march stops at an optical depth of 60 and counts no more than that. A lower stop
   shows as a hard line inside a cloud: the light that scatters many times is still bright at a depth
   of 4, and a march that stops there counts less cloud than its neighbor that goes one long step
   further. The march spreads its six reads, three past 40 km, over the light's way through the layer
@@ -215,19 +210,18 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   side instead, which lights it at night. The glow of the sunset's side stays out. Its red light
   reaches only the lowest air by then, and it turns dark clouds red a second time. The march holds
   every pixel's start still, so no frame-to-frame pattern shows, and it places each soft edge where
-  the field puts it: a refined crossing of the density's ramp, then short lit steps across the edge.
-  The crossing takes a secant and eight halvings. With two halvings the edge lies tens of metres
-  off, and a low sun that lights only the lowest metres of a base draws ragged specks there. Finer
-  steps of the light march and a more exact height of each point were tried too, and the specks
-  stayed. A step that stays translucent is subdivided, so a ray that grazes a surface does not band.
-  `tests/image/cloud-light.spec.ts` counts the jumps between places six pixels apart. It finds 24
-  on WebGPU, 44 in compatibility mode and 29 on WebGL2 on the noon deck, over 220 with the lower
-  stop and over 1,800 with the fixed lengths. It finds at most 235 under a sun on the horizon, and
-  over 4,000 with two halvings. The order of two layers that overlap may change the shade by less
+  the field puts it: a refined crossing of the density's ramp. The crossing takes five halvings of a
+  short step. With two halvings the edge lies tens of metres off, and a low sun that lights only the
+  lowest metres of a base draws ragged specks there. Finer steps of the light march and a more exact
+  height of each point were tried too, and the specks stayed.
+  `tests/image/cloud-light.spec.ts` counts the jumps between places six pixels apart, on a noon deck
+  and under a sun on the horizon. On the march that this record measured, the lower stop raised the
+  deck's count from at most 44 to over 220, the fixed lengths raised it to over 1,800, and two
+  halvings raised the horizon's count from at most 235 to over 4,000. The order of two layers that overlap may change the shade by less
   than 1 level, and a third layer must darken the lowest by a fifth, also with a thin sheet between
-  them. A close view of the towers' bases counts the places that fall by 16 levels or more across
-  two rows of pixels. It finds 57 on WebGPU, 104 in compatibility mode and 53 on WebGL2, against a
-  limit of 150, and 344, 420 and 326 with a trial ramp 12 cm high, which fails on every path. These
+  them. A close view of the towers' bases takes the share of places that change by 8 levels or more
+  over a ninetieth of the picture's height. It finds 1.0 to 1.6%, against a limit of 3.5%, and 7.3%
+  with a base that ends on a cut line. These
   tests run at Medium in compatibility mode, the ceiling that path takes
   ([D-499](D-499-every-preset-on-every-path.md)), so its counts differ from the other paths.
 - **The reach.** The march stops 60 km from the camera, and hands each layer over to its plane over
@@ -238,14 +232,13 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   frays over the last 20%. Each life brings a new tower to the cell, with its own place, width and
   height, so a dead tower is replaced instead of regrowing in place, and its footprint fades in at
   birth and out at death. Its surface breaks into lobes from the field's billow channel, and the
-  life pulses that carve three times, so the lobes swell and fray over a few seconds. Heads that
-  are too small for the march to draw add a small, even share to the extinction that a tower's
-  light reads. The noise erodes the column, so its sides and top billow. An old storm tower's top
+  life pulses that carve three times, so the lobes swell and fray over a few seconds. The noise erodes the column, so its sides and top billow. An old storm tower's top
   spreads into an anvil whose spread stays inside its cell.
 - **The base.** A body's density grows from nothing over a short height above the floor of its
   layer, so a tower's column or a full deck ends softly instead of on a cut line and the base
-  stays flat. That height is 14% of the layer's depth, at most 100 m, and the billows lift the
-  start of the ramp by up to 35% of it. The ramp reads the billow channel that the density
+  stays flat. That height is 24% of the layer's depth, at most 170 m, and the billows lift the
+  start of the ramp by up to 35% of it. The map of the clouds' shadows, whose bodies are thinner,
+  takes 14% and 100 m. The ramp reads the billow channel that the density
   already reads, so the march reads the field no more often than before.
 - **The history.** The march shares the volumetric clouds' history and its step. While the layers
   draw, the history's source holds the camera's place in kilometers. The wind and the camera's
@@ -271,10 +264,11 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
 - **The planes.** Low and Medium, the sky's maps and the panorama draw each layer as a plane. The
   plane sits at the middle of the layer's body and shows from below or from above. The planes fade
   octaves finer than the pixel's footprint. The footprint's mean width sets the fade, so a grazing
-  view keeps its detail across. The scene's light from the sky reads the planes too.
-- **The extinction.** A layer's body takes 12 of a kilometer at a density of 1. A body hundreds of
-  meters deep stands opaque, while the march's steps of a few hundred meters still find its thin
-  edges.
+  view keeps its detail across. The scene's light from the sky reads the planes too. In the
+  march's draw, a sheet near the horizon takes up to four reads in a pixel ([D-585](D-585-heaped-clouds.md)).
+- **The extinction.** A layer's body takes 12 of a kilometer at a density of 1. The view
+  marches five times that ([D-585](D-585-heaped-clouds.md)), and the shadows and the planes take it as
+  it is. A body hundreds of meters deep stands opaque.
 - **The grain test's bounds.** The layered kind allows a turn of 2.5 levels, a drift of 1.5 levels,
   a half-scale difference of 6.5 levels, a half-scale turn of 3 levels and a half-scale drift of 2
   levels. The flat keys keep their tighter bounds. The reason is the streaks of cirrus at the
@@ -300,9 +294,9 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   the sky draws as the analytic sky's flat layer.
 
 - **The clear air between towers.** Over the body a layer's cloud stands in its towers alone, each inside
-  its own cell. The march asks once for each empty stretch how far the ray runs before it can meet a
-  tower, and its steps on that way evaluate no tower. They stand where they stood, so the picture is
-  the same bit for bit. The stretch ends at the cell's side, at the body, or where the
+  its own cell. The march asks how far the ray runs before it can meet a tower, and one step crosses
+  that way. The steps behind it then stand elsewhere, which moves a few specks at the edges of far clouds
+  ([D-585](D-585-heaped-clouds.md)). The way ends at the cell's side, at the body, or where the
   ray enters a circle that holds the tower with its crowns and its anvil.
 
 Rejected:

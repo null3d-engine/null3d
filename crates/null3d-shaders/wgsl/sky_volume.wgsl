@@ -18,9 +18,9 @@
 #import null3d::atmosphere::{clear_sky, clear_sky_of, rayleigh_phase, second_sun, sky_whole}
 #import null3d::fullscreen::{triangle}
 #import null3d::cloud_volume::{CLOUD_OPAQUE, CloudField, CloudLight, cloud_march, cloud_start}
-#import null3d::cloud_volume::{cloud_accumulate, cloud_footprint, cloud_kept, cloud_marches}
-#import null3d::cloud_volume::{cloud_ray, cloud_stored}
-#import null3d::cloud_volume::{cloud_march_corner, cloud_pixel_direction}
+#import null3d::cloud_volume::{cloud_accumulate, cloud_footprint, cloud_gathered, cloud_kept, cloud_marches}
+#import null3d::cloud_volume::{cloud_march_corner, cloud_pixel_direction, cloud_ray, cloud_stored}
+#import null3d::cloud_volume::{ANALYTIC_SKY, ANALYTIC_SUN}
 
 @group(1) @binding(0) var<uniform> backdrop: Backdrop;
 
@@ -55,13 +55,13 @@ fn clouds_toward(direction: vec3f, steps: u32, start: f32, footprint: f32) -> ve
     let clear = clear_sky_of(direction, whole, air, backdrop.scattering.w, 0.0);
     // The sun's light reaches the clouds dimmed by the air along the view, as the flat layer's
     // light is, and its own brightness scales by how much daylight the sky holds.
-    let sun = vec3f(whole.sun.x * 0.0088) * clear.fex * max(whole.sun.z, 0.03);
+    let sun = vec3f(whole.sun.x * (0.0088 * ANALYTIC_SUN)) * clear.fex * max(whole.sun.z, 0.03);
     let light = CloudLight(
         whole.sun_direction,
         sun,
         -whole.sun_direction,
         vec3f(0.0),
-        clear.color * max(whole.sun.z, 0.03),
+        cloud_gathered(clear.color) * (ANALYTIC_SKY * max(whole.sun.z, 0.03)),
         CLOUD_OPAQUE,
     );
     let field = CloudField(

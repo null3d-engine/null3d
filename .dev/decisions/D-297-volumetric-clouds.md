@@ -63,8 +63,9 @@ that never draws them from paying?
 | Ultra | 48 | The march, 48 steps along each ray |
 
 The noise field is 64 x 64 x 64 RGBA8 texels, 1 MiB, made on the CPU in the browser at the tier's
-first frame and uploaded once. It holds a cloud's shape, its detail, its billows and the coverage
-across the sky, each a tiling noise, so the march wraps it without a seam.
+first frame and uploaded once. It holds a cloud's shape, two sizes of round lumps and the coverage
+across the sky, each a tiling noise, so the march wraps it without a seam
+([D-585](D-585-heaped-clouds.md)).
 
 The march jitters its first step by a hash of the pixel, so the steps do not band; the seed does not
 move between frames, so the jitter adds no temporal noise.
@@ -74,15 +75,15 @@ move between frames, so the jitter adds no temporal noise.
 The volumetric tier looks better than the flat layer, so the presets above Medium draw it (hard rule
 40). The flat layer is one plane of two-dimensional noise. Every part of a cloud carries the same
 light, and its edge is a cut line. The march gives the deck a height. A cloud's top catches the
-light, its base stays in shade, and its edge breaks into billows. A light behind it rims that edge.
-The same settings put the cloud in the same place on both tiers. They give it the same size too, so
-the choice moves the look and not the scene.
+light, its base stays in shade, and round lumps stand on its surface. A light behind it rims that
+edge. The same settings put the banks of clouds in the same place on both tiers, at the same size.
+The march breaks each bank into heaped clouds half as wide.
 
 A cloud on either tier carries the same light. Over the top two-fifths of the physical clouds scene
-the march draws 1.03 of the flat layer's brightness on a Mac's WebGPU, with the blend of
-[D-506](D-506-cloud-light-over-the-sky.md). Without the reciprocal of the march's reflectance it
-draws 0.34. `tests/image/physical-cloud-brightness.spec.ts` draws both
-and measures the ratio. A light that leaves the physical clouds dark then fails before any reference
+the march draws 0.90 of the flat layer's brightness on the software GPU, with the blend of
+[D-506](D-506-cloud-light-over-the-sky.md) and the round lumps of [D-585](D-585-heaped-clouds.md).
+Without the reciprocal of the march's reflectance it draws far darker.
+`tests/image/physical-cloud-brightness.spec.ts` draws both and measures the ratio. A light that leaves the physical clouds dark then fails before any reference
 picture can record it.
 
 The tier's own cost is inside the High preset's budget on the devices measured. No effect is
@@ -97,8 +98,8 @@ light over the sky's. The environment maps take the tier in their own step shade
 other steps pack their texels.
 
 The march sits in a slab along each ray whose height follows the elevation setting, and it samples
-the same pattern that the flat layer samples, so a cloud of the same setting stands in the same place
-on both tiers and at the same size.
+the same pattern that the flat layer samples, so a bank of clouds of the same setting stands in the
+same place on both tiers and at the same size.
 
 The sky's uniform block keeps the page's coverage, because the march reads it. A sky shader
 therefore leaves its flat layer out from the block's step count, not from a zeroed coverage: the
