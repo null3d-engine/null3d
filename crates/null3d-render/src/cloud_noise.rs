@@ -135,6 +135,7 @@ pub(crate) fn prepare(
 
 /// The next mip level of the voxels `texels` of a cube `side` voxels across: each voxel of the
 /// cube half as wide averages the eight voxels under it, rounded to the nearest byte.
+#[optimize(size)]
 fn halve(texels: &[u8], side: u32) -> Vec<u8> {
     let half = (side / 2) as usize;
     let side = side as usize;
@@ -192,6 +193,7 @@ const BILLOWS: Heads = Heads {
 };
 
 /// Fills `texels` with the field's four noises, in the layout of the texture's rows.
+#[optimize(size)]
 pub(crate) fn fill(texels: &mut [u8]) {
     for z in 0..SIZE {
         for y in 0..SIZE {
@@ -230,6 +232,7 @@ pub(crate) fn fill(texels: &mut [u8]) {
 /// repeats. Each ball writes the voxels it covers, which costs far less than a search for the
 /// nearest balls at every voxel.
 #[inline(never)]
+#[optimize(size)]
 fn lumps(heights: &mut [f32], balls: u32, seed: u32) {
     let cell = SIZE as f32 / balls as f32;
     let last = SIZE as i32 - 1;
@@ -241,13 +244,14 @@ fn lumps(heights: &mut [f32], balls: u32, seed: u32) {
             index / (balls * balls),
         ]
         .map(|k| k as i32);
-        let random = |salt: u32| hash(at[0], at[1], at[2], seed ^ salt);
+        let [x, y, z, size] = [0, 0x5bd1_e995, 0x1b87_3593, 0xe654_6b64]
+            .map(|salt| hash(at[0], at[1], at[2], seed ^ salt));
         let middle = [
-            (at[0] as f32 + random(0)) * cell,
-            (at[1] as f32 + random(0x5bd1_e995)) * cell,
-            (at[2] as f32 + random(0x1b87_3593)) * cell,
+            (at[0] as f32 + x) * cell,
+            (at[1] as f32 + y) * cell,
+            (at[2] as f32 + z) * cell,
         ];
-        let radius = (0.85 + 0.4 * random(0xe654_6b64)) * cell;
+        let radius = (0.85 + 0.4 * size) * cell;
         let from = middle.map(|m| (m - radius).ceil() as i32);
         let to = middle.map(|m| (m + radius).floor() as i32);
         let square = |k: i32, axis: usize| (k as f32 - middle[axis]) * (k as f32 - middle[axis]);
@@ -258,7 +262,9 @@ fn lumps(heights: &mut [f32], balls: u32, seed: u32) {
                 for x in from[0]..=to[0] {
                     let height = 1.0 - (off + square(x, 0)) / (radius * radius);
                     let voxel = &mut heights[(row + (x & last)) as usize];
-                    *voxel = voxel.max(height);
+                    if height > *voxel {
+                        *voxel = height;
+                    }
                 }
             }
         }
@@ -276,6 +282,7 @@ pub(crate) fn cover_at(p: [f32; 3]) -> f32 {
 /// The field fills once, on the first frame that draws the tier, so the core keeps one copy of
 /// this function rather than a copy inlined at each of its call sites.
 #[inline(never)]
+#[optimize(size)]
 fn value(p: [f32; 3], period: f32, seed: u32) -> f32 {
     let cells = [
         p[0] * period / SIZE as f32,
