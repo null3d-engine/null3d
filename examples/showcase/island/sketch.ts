@@ -41,6 +41,7 @@ import { BIRD_COUNT, createBirds, ROOST_LAMPS } from './birds';
 import { createBounce } from './bounce';
 import { createIslandCloth } from './cloth';
 import { wrongFiles } from './files';
+import { valueAt } from './hours';
 import { GOLF, SEA_LEVEL } from './island';
 import { createLand } from './land';
 import { LIFE_MODEL, loadLifeModels, plantFiles } from './models';
@@ -50,10 +51,12 @@ import { createPoolWater } from './poolwater';
 import { type RoadPoint, SPINE } from './routes';
 import { createSea } from './sea';
 import { SHADOW_DISTANCE, SHADOW_REACH } from './shadow';
+import { createIslandShimmer } from './shimmer';
 import { createIslandSound } from './sound';
 import { createTown, TOWN_FILES, type TownNight } from './town';
 import { createPlaceholderModels, createTraffic, type TrafficOptions } from './traffic';
 import { CASTER_LAYER, createIslandWind, createTrees } from './trees';
+import { contextOf, partsWithout } from './without';
 
 /** The camera's vertical field of view in degrees, and the DSLR lens's focal length in millimetres. */
 const FOV = 45;
@@ -84,7 +87,7 @@ export const SUN_PATH = {
 } as const;
 
 /** The hour that the scene starts at. */
-const MORNING = 10;
+export const MORNING = 10;
 
 /**
  * Where the Manual camera may go: far enough back to see the whole island, and down to any place on
@@ -487,19 +490,13 @@ const TWILIGHT = [
 	[22, 0],
 ] as const;
 
-/** A table's value at an hour, on the straight line between the two rows that the hour lies between. */
-function valueAt(table: readonly (readonly [number, number])[], hours: number): number {
-	const after = table.findIndex(([hour]) => hour > hours);
-	if (after < 0) return (table[table.length - 1] as readonly [number, number])[1];
-	const [to, high] = table[after] as readonly [number, number];
-	const [from, low] = table[after - 1] ?? [to - 1, high];
-	return low + ((high - low) * (hours - from)) / (to - from);
-}
-
 /** The glow around the sun's glints on the sea, the white walls in full sun and the lamps at night. */
 const BLOOM = { blend: 'mix', intensity: 0.06 } as const;
 
 const params = new URL(import.meta.url).searchParams;
+
+/** The parts that a cost run leaves out, by `?without=`. A visitor's page names none. */
+const WITHOUT = partsWithout(params.get('without'));
 
 /**
  * The load options of the live page's models: a later residency group, whose textures upload after
@@ -629,8 +626,10 @@ export default defineSketch(
 				// The sun's true size in the sky: a shadow is sharp at a wall's foot and soft far from its edge.
 				angularSize: 0.0093,
 				// The range covers the whole town, so the near shadows of chairs and railings need a fourth, shorter
-				// cascade and fine texels where the frame has the time for them.
-				...((preset === 'high' || preset === 'ultra') && { cascades: 4, mapSize: 4096 }),
+				// cascade. Ultra also takes finer texels. High keeps its own 2,048, which draws its frames sooner:
+				// only leaf shadows close to the camera get softer, and the thinnest lines fade.
+				...((preset === 'high' || preset === 'ultra') && { cascades: 4 }),
+				...(preset === 'ultra' && { mapSize: 4096 }),
 			},
 		});
 		// Warm light thrown back from the dry ground lifts the shadows' undersides, so they do not read sky blue
@@ -664,10 +663,10 @@ export default defineSketch(
 		// views, so it keeps the physical sky on every preset.
 		// The island draws no screen-space bounce light on any preset: its open daylight gains little from
 		// it, and the frame keeps the time.
-		// The scene runs below the engine's frame target, so above Low the quality governor would trade
-		// resolution for frames while the route moves, and the flythrough would soften. Those presets keep
-		// the full render scale instead: the picture stays sharp, and the frame rate is what it is. Low
-		// keeps its own range, as its devices need the smaller picture to play at all.
+		// Above Low, a quality governor that runs would trade resolution for frames while the route moves,
+		// and the flythrough would soften. Those presets keep the full render scale instead. So the scene's
+		// own content and settings have to hold the frame rate that High needs (D-554). Low keeps its own
+		// range, as its devices need the smaller picture to play at all.
 		ctx.quality.set({
 			physicalSky: true,
 			bounceRays: 0,
@@ -838,14 +837,14 @@ export default defineSketch(
 		routePosition(routeTimeline(ROUTE), routeStart(params), first);
 		land.update(first);
 		ctx.engine.settleAfter(land.ready);
-		const sea = createSea(ctx, camera);
+		const sea = WITHOUT.has('sea') ? undefined : createSea(ctx, camera);
 		let night: TownNight | undefined;
 		// `?pool=N` sets how many lights follow the view, so a cost run compares counts.
 		const askedPool = params.get('pool');
 		const pool = askedPool === null ? undefined : Number(askedPool);
 		// The parts that arrive after a live page's first frame stand one after another.
 		const pace = inTurns(scene);
-		const town = createTown(ctx, {
+		const town = createTown(contextOf(ctx, 'town', WITHOUT), {
 			...(pool !== undefined && Number.isFinite(pool) && { lights: Math.max(0, pool) }),
 			...(grownFirst ? {} : { load: LATER, pace }),
 			ground: land.ground(),
@@ -863,7 +862,10 @@ export default defineSketch(
 		// camera draw with the water add-on, and the switch leaves them as the gardens' flat quads for
 		// a cost run. Every far pool keeps its quad either way.
 		const poolAsked = params.get('poolwater');
-		const poolwater = poolAsked === 'off' ? undefined : createPoolWater(ctx, camera, wind.field);
+		const poolwater =
+			poolAsked === 'off' || WITHOUT.has('town')
+				? undefined
+				: createPoolWater(ctx, camera, wind.field);
 		page.post('loading', 'Growing the trees');
 		// The people and the vehicles move by one motion system, as models or as placeholders. A held frame waits for them, so it never catches a placeholder, and
 		// it fails with a file that is missing.
@@ -937,8 +939,8 @@ export default defineSketch(
 			ctx.engine.settleAfter(stage.ready());
 		}
 		const loadLater = (): void => {
-			cloth = createIslandCloth(ctx, camera, wind);
-			void createTrees(ctx, camera, { wind, load: LATER, pace })
+			if (!WITHOUT.has('town')) cloth = createIslandCloth(ctx, camera, wind);
+			void createTrees(ctx, camera, { wind, load: LATER, pace, without: WITHOUT })
 				.then((grown) => {
 					trees = grown;
 					sound.setWind(grown.wind);
@@ -958,8 +960,8 @@ export default defineSketch(
 		// A step that throws ends the wait as a failure, so the loading card never waits for ever.
 		if (!grownFirst) void ctx.engine.firstFrame.then(loadLater).catch(end);
 		if (grownFirst) {
-			cloth = createIslandCloth(ctx, camera, wind);
-			const grown = await createTrees(ctx, camera, { wind });
+			if (!WITHOUT.has('town')) cloth = createIslandCloth(ctx, camera, wind);
+			const grown = await createTrees(ctx, camera, { wind, without: WITHOUT });
 			trees = grown;
 			sound.setWind(grown.wind);
 			// A held frame waits for the town's models too, so it never catches the code-built
@@ -983,6 +985,9 @@ export default defineSketch(
 			cloudShade.time = time.now;
 			scene.setCloudShadows(cloudShade);
 		};
+		// The air over the town's paving and roofs wobbles in the sun, and never in the studio.
+		// `?shimmer=off` starts without it, for a cost run or a pair of pictures.
+		const shimmer = params.get('shimmer') === 'off' ? undefined : createIslandShimmer(ctx, camera);
 		const eye: [number, number, number] = [0, 0, 0];
 		return {
 			onUpdate(dt) {
@@ -1010,7 +1015,7 @@ export default defineSketch(
 				night?.update(eye, Math.max(stage.lamps, LAMPS_AT_DAWN * dawn), stage.hours);
 				land.update(eye);
 				town.update(t);
-				sea.update();
+				sea?.update();
 				traffic?.update(film.clock);
 				birds.update();
 				trees?.update();
@@ -1018,6 +1023,7 @@ export default defineSketch(
 				poolwater?.update();
 			},
 			onLateUpdate(dt) {
+				shimmer?.update(dt, stage.mood === 'Studio' ? undefined : stage.hours);
 				sound.update(dt);
 			},
 		};

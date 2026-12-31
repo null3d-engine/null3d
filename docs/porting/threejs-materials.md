@@ -20,7 +20,7 @@ This page goes through each three.js material, then the texture settings, then f
 | `map` | `map` | Load it in the sRGB color space (`colorSpace: 'srgb'`). Its alpha multiplies `opacity`. |
 | `roughness`, `metalness` | `roughness`, `metalness` | The same meaning and the same defaults. |
 | `roughnessMap`, `metalnessMap` | `metalnessRoughnessMap` | One texture, with roughness in green and metalness in blue, as glTF packs them. Pack two textures into one with `bunx @null3d/cli assets pack-orm`. |
-| `normalMap`, `normalScale` | `normalMap`, `normalScale: [x, y]` | Tangent space only. The frame comes from the mesh's tangents, or from the pixels around it, as in three.js. |
+| `normalMap`, `normalScale` | `normalMap`, `normalScale: [x, y]` | Tangent space only. The frame comes from the mesh's tangents, or from the pixels around it, as in three.js. A mesh with tangents and a negative scale keeps its relief, where three.js turns the slopes along v over. |
 | `normalMapType: ObjectSpaceNormalMap` | No equivalent | Convert the map to tangent space offline. |
 | `aoMap`, `aoMapIntensity` | `aoMap`, `aoMapIntensity` | Both engines read occlusion from the red channel. In null3D the shade of a pale surface is [lighter and warmer](../api/materials.md#warm-corners). `aoMapDirectIntensity` has no counterpart in three.js: it also keeps [direct light out of cracks](../api/materials.md#cracks-in-direct-light), and is 0 by default. |
 | `lightMap`, `lightMapIntensity` | `lightMap`, `lightMapIntensity` | Usually on the second texture coordinates: give the texture `uvSet: 1`. The texture's `offset` and `repeat` become `lightMapOffset` and `lightMapRepeat`. |

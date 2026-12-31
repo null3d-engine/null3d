@@ -11,12 +11,13 @@ import { WebGPUBackend } from '../gpu/webgpu/backend';
 import { canvasSettings } from '../gpu/webgpu/extended-canvas';
 import { deviceFinished } from '../gpu/webgpu/finished';
 import { FirstPass } from '../gpu/webgpu/first-pass';
-import { GpuTimer, setSampleEvery } from '../gpu/webgpu/gpu-timer';
+import { GpuTimer, setPassTurns, setSampleEvery } from '../gpu/webgpu/gpu-timer';
 import { RenderPassSetup, submitOne } from '../gpu/webgpu/reusable';
-import { frameLoadsOnly } from '../shared/control';
+import { frameLoadsOnly, Slot } from '../shared/control';
 import { DEV } from '../shared/dev';
 import type { ImageTable } from '../shared/images';
 import { Counter, type FrameRecorder, Phase } from '../shared/metrics';
+import { upscalePixelShare } from '../shared/upscale-word';
 import type { CapturedFrame } from '../workers/protocol';
 import {
 	DeviceLossState,
@@ -47,7 +48,8 @@ export function webgpuRenderer(
 	shaders: DeviceShaderSet | undefined,
 ): Renderer {
 	const { scene, metrics } = options;
-	if (options.gpuSamples === 'every') setSampleEvery(1);
+	if (options.gpuSamples) setSampleEvery(1);
+	if (options.gpuSamples === 'turns') setPassTurns(true);
 	if (!scene || !shaders)
 		return new WebGPURenderer(gpu.tier, gpu.device, canvas, metrics, options.gpuError);
 	return new WebGPUSceneRenderer(
@@ -259,6 +261,7 @@ class WebGPUSceneRenderer implements Renderer {
 			lists.device?.leaveOut,
 		);
 		this.backend.watchBuildOrder(this.slots);
+		this.backend.measureByPixels(upscalePixelShare(Atomics.load(this.slots, Slot.Upscale)));
 		this.backend.moreShaders = shaders;
 		this.backend.refused = (message, shader) =>
 			this.errors.hear(shader ? 'shader' : 'pipeline', message);

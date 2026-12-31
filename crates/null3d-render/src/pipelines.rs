@@ -315,7 +315,7 @@ impl DrawKey {
         {
             return None;
         }
-        let faces = state_flags::CULL_NONE | state_flags::CULL_FRONT;
+        let faces = state_flags::CULL_NONE | state_flags::CULL_FRONT | state_flags::MIRRORED;
         let kept = permutation::SKIN | permutation::INSTANCE_INDEX | permutation::CARDS;
         Some(DrawKey {
             template: template::SHADOW_DEPTH,
@@ -374,6 +374,11 @@ impl DrawKey {
                 == 0
     }
 
+    /// True for a pair of the engine's own templates that a displacement map moves.
+    pub const fn displaces(self) -> bool {
+        self.template < template::CUSTOM_FIRST && self.permutation & permutation::DISPLACEMENT != 0
+    }
+
     /// True for a pair whose template may place its vertices in a way that the depth template does
     /// not follow: a custom material, whose vertex offset may move them, a displaced standard
     /// material, or a sprite material, whose quads turn to face the camera. The key alone does not
@@ -405,6 +410,26 @@ impl DrawKey {
                             | permutation::CARDS
                             | permutation::ALPHA_MASK)
                         == 0)
+    }
+
+    /// True for a pipeline that drops the faces of one side, so a mesh that its transform mirrors
+    /// needs the mark of [`DrawKey::with_mirror`]. Lines have no faces.
+    pub const fn culls_faces(self) -> bool {
+        self.state & (state_flags::CULL_NONE | state_flags::LINE_LIST) == 0
+    }
+
+    /// The same key with the mark of a mesh whose transform mirrors it on or off: with it, the
+    /// backend swaps which faces the cull mode keeps.
+    pub const fn with_mirror(self, mirrored: bool) -> DrawKey {
+        let plain = self.state & !state_flags::MIRRORED;
+        DrawKey {
+            state: if mirrored {
+                plain | state_flags::MIRRORED
+            } else {
+                plain
+            },
+            ..self
+        }
     }
 
     /// True for a pair that blends and culls no faces, whose transparent draws can show its back
@@ -1076,7 +1101,8 @@ impl PipelineCache {
             let faces = key.state
                 & (state_flags::CULL_NONE
                     | state_flags::CULL_FRONT
-                    | state_flags::CLOUD_SHADOWS_ONLY);
+                    | state_flags::CLOUD_SHADOWS_ONLY
+                    | state_flags::MIRRORED);
             let depth = own(faces | state_flags::NO_COLOR_WRITE);
             // An engine template's prepass runs the shading build's own cut, so a cut that keeps
             // a fragment whole or not at all finds the same pixels in both passes. A custom
@@ -2687,6 +2713,54 @@ mod tests {
                 .1,
             0
         );
+    }
+
+    #[test]
+    fn a_mirrored_pair_keeps_its_mark_and_turns_its_back_faces_over_with_it() {
+        let base = DrawKey {
+            template: template::INSTANCED_STANDARD_MAPS,
+            permutation: 0,
+            vertex_format: 0,
+            state: state_flags::MIRRORED,
+            bias: DepthBias::NONE,
+        };
+        let prepass = base
+            .prepass()
+            .expect("a mirrored lit pair takes the depth template");
+        assert_eq!(
+            prepass.state,
+            state_flags::MIRRORED | state_flags::NO_COLOR_WRITE
+        );
+        let glass = DrawKey {
+            state: state_flags::CULL_NONE | state_flags::MIRRORED | state_flags::BLEND_NORMAL,
+            ..base
+        };
+        assert_eq!(
+            glass.faces(false).state,
+            state_flags::CULL_FRONT | state_flags::MIRRORED | state_flags::BLEND_NORMAL
+        );
+        assert_eq!(
+            glass.faces(true).state,
+            state_flags::MIRRORED | state_flags::BLEND_NORMAL
+        );
+        assert_eq!(
+            base.after_prepass().state & state_flags::MIRRORED,
+            state_flags::MIRRORED
+        );
+        assert_eq!(
+            base.shadowed(true, false).state & state_flags::MIRRORED,
+            state_flags::MIRRORED
+        );
+        assert_eq!(
+            base.weighted().state & state_flags::MIRRORED,
+            state_flags::MIRRORED
+        );
+        assert_eq!(
+            base.moment().state & state_flags::MIRRORED,
+            state_flags::MIRRORED
+        );
+        assert_eq!(base.with_mirror(true), base);
+        assert_eq!(base.with_mirror(false).state, 0);
     }
 
     #[test]

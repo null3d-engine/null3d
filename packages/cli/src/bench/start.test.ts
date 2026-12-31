@@ -88,7 +88,7 @@ function started(first: number, overrides: Partial<StartRun> = {}): StartRun {
 			{
 				key: 'null3d.pipelines:https://x.test/sketch.js',
 				conditions: '["webgpu",3,"low","bgra8unorm"]',
-				words: 236,
+				commands: 236,
 				render: 23,
 				compute: 2,
 			},

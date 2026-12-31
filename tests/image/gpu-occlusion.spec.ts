@@ -40,7 +40,7 @@ for (const { tier, query } of TIERS)
 		// compatibility tier published nothing in 120 on two runs. The waits allow a run twice as
 		// slow as the webgpu tier's, and the test's limit clears them.
 		test.setTimeout(270_000);
-		await page.goto(`gpu-occlusion.html?${query}${softwareGpu() ? '&antialias=none' : ''}`);
+		await page.goto(`gpu-occlusion.html?${query}&antialias=${softwareGpu() ? 'none' : 'msaa'}`);
 		const result = await pageResult<OcclusionResult>(page, 240_000);
 		console.log(`occlusion on ${tier}: ${JSON.stringify(result)}`);
 		expect(result.error).toBeUndefined();

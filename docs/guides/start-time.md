@@ -413,7 +413,13 @@ A light that comes while they still build lights nothing until they are built. A
 
 The engine keeps a list of the pipelines that a sketch's first frame needed, in the page's `localStorage` ([pipeline-store.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/pipeline-store.ts)). On the next start, the thread that draws builds each of those pipelines as soon as its shader arrives, while the engine downloads and the setup runs ([early-builds.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/early-builds.ts)). Hold mode, replays and recordings neither read nor store the list, and `?builds=fresh` turns it off ([Repeat visits](loading-screens.md#repeat-visits)).
 
+A custom template in the list is named by the content key of its shader and its place in that key's group, not by its template number. The number follows the order in which the custom materials finish loading, so it can move between starts. The key holds the same from start to start, even when two materials load in another order.
+
 The list holds each pipeline that the GPU built up to and including the first frame that draws. That includes the pipelines of the frames before it, which only upload the setup's textures. `load.firstFramePipelines` and the `first-frame` progress report count the same pipelines, and the list holds up to 512 of them. A start stores one list. After a lost GPU device, or when the page comes back from the browser's back and forward cache, the engine draws again and keeps the list that the start stored. A GPU lost before the first frame leaves the list to the new device.
+
+A first visit has no stored list. A project can ship one with its page: record a pipeline list with `bunx @null3d/cli shaders record --pipelines pipeline-lists.json`, and name it in the Vite plugin's `pipelineList` option ([Ship the first frame's pipelines for a first visit](shader-builds.md#ship-the-first-frames-pipelines-for-a-first-visit)). The file holds a list for each sketch, GPU path, set of fixed shader bits and preset, and the build ships it only when the file is there. A sketch without a list of its own builds each pipeline when its command comes, and never takes another sketch's. A stale, broken or missing list does no harm: the engine skips unknown entries without a message in production, and builds a missing pipeline when its command comes.
+
+On WebGL2, a start also draws one hidden pixel with each program before its first frame, so the driver finishes each shader during the load instead of in the first frames. The hidden draw uses the pipeline's target formats, sample count, blend and write masks, depth and vertex layout. A fence waits between two hidden draws: a frame draws one waiting program, and the next frame waits until that draw's fence has finished before it draws another. Its code is a file of its own, about 2.3 KB after Brotli, which a WebGL2 start downloads after its renderer. It frees its GL objects and stops once the first frame shows. Builds ahead can stall the page, as in Safari on an iPhone. A visit that finds a stall stops them. Once the visits have found that builds ahead stall the page, later visits build and draw nothing ahead, and they download no hidden-draw code. Now and then one visit tries again. WebGPU and its compatibility mode draw no hidden pixels. `?builds=fresh` still draws them, since they warm shaders alone and build no pipeline ahead.
 
 ### Fewer shader programs, a faster start
 
@@ -525,7 +531,7 @@ const engine = await createEngine({
 | `'area_lights'` | Rectangular area lights and tube lights |
 | `'environment'` | The environment's light |
 | `'probes'` | Reflection probes and light probe grids |
-| `'screen_light'` | Ambient occlusion, contact shadows and bounce light |
+| `'screen_light'` | Ambient occlusion, contact shadows, capsule shadows and bounce light |
 | `'screen_reflections'` | Screen-space reflections |
 | `'shadow_catcher'` | The shadow catcher material |
 

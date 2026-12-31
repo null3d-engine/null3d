@@ -42,7 +42,7 @@ Intel's method tests each pixel at its center. Say a blocker covers a pixel's ce
 - Its triangles cover the pixels whose centers they hold. Neighbouring triangles share edges, so the blocker's surface has no cracks.
 - Then the band clears every pixel whose square an outline edge touches. The outline runs where a drawn triangle meets an undrawn one, and where two triangles fold onto one side of their edge. Open edges belong to it, and so do the lines where the near plane cuts the blocker. A pixel whose center lies inside and whose square no outline crosses lies wholly inside the blocker.
 - Each subtile's depth is the farthest depth, over the subtile, of each triangle that touches it, but no farther than the triangle's own farthest corner.
-- A closed mesh draws only the triangles that face the camera. Their union is the whole shape's outline, and the far side never sets a depth. An open mesh draws the faces that its material draws: front faces, or both for a double-sided material. Faces follow the GPU's rule, the sign of the triangle's homogeneous determinant, so a mirrored object blocks with the faces that the GPU draws.
+- A closed mesh draws only the triangles that face the camera. Their union is the whole shape's outline, and the far side never sets a depth. An open mesh draws the faces that its material draws: front faces, or both for a double-sided material. Faces follow the GPU's rule, the sign of the triangle's homogeneous determinant. A mirrored object turns that sign over, as its draw swaps the faces that it culls ([D-530](D-530-mirrored-objects.md)), so it blocks with the faces that the GPU draws.
 - Rounding moves every depth away from the camera, and every object's depth toward it.
 
 Two cheaper rules are rejected:

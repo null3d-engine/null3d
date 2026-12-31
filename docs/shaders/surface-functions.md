@@ -58,11 +58,13 @@ The engine fills a `SurfaceInput` for each pixel. Positions and directions are i
 | `vertexColor` | `vec4f` | The mesh's vertex color when the material has `vertexColors` and the mesh has colors, else white. It is multiplied by the row's color for a row of an instance batch with row values |
 | `uv` | `vec2f` | The mesh's first texture coordinates |
 | `uv1` | `vec2f` | The mesh's second texture coordinates, or its first on a mesh with one set |
-| `frontFacing` | `bool` | True on the front face of a triangle |
+| `frontFacing` | `bool` | True when the pixel shows the outside of the mesh: the side its vertex normals face. On the other side of a double-sided material it is false |
 | `fragCoord` | `vec3f` | The pixel's position: `x` and `y` in pixels from the top left corner of the target, at the pixel's center, and `z` its depth, 1 at the near plane and 0 at the far plane |
 | `instance` | `u32` | The instance's row in its batch, from 0. It is 0 for an object of the scene |
 
 `fragCoord` counts from the top left on every GPU path, in the pixels of `frame.resolution`. GLSL's `gl_FragCoord` counts from the bottom left, so a port that reads `gl_FragCoord.y` reads `frame.resolution.y - input.fragCoord.y`.
+
+`frontFacing` names the mesh's outside, not the GPU's front face. The two differ on a mesh with a negative scale, such as `scale: [-1, 1, 1]`: the GPU calls its outside the back, and `frontFacing` stays true there. `input.normal` follows the same side ([Mirrored objects](../api/materials.md#mirrored-objects-and-negative-scales)).
 
 The plugin gives a material the inputs that cost something only where its WGSL reads them: `uv1`, `colors`, `instance`, `vertexRecord`, `tangent`, and the object's matrices and id. [Built-in shader inputs](builtins.md#what-the-inputs-cost) lists their costs.
 
@@ -101,6 +103,7 @@ A `Surface` holds the values that the engine lights. Colors are linear, as the e
 | `thickness` | `f32` | The thickness of the volume under the point, in the mesh's own units, which bends the light that passes through |
 | `diffuseTransmission` | `f32` | How much of the point's diffuse light passes through to the other side, from 0 to 1, in a material that lets light through thin surfaces ([Light through thin surfaces](#light-through-thin-surfaces)) |
 | `diffuseTransmissionColor` | `vec3f` | The linear color that tints the light that passes through to the other side |
+| `diffuseTransmissionNormal` | `vec3f` | The unit normal of the side that the light through the point shows on, in world space: the light that falls on the reverse of it passes through. It starts as the input's normal ([Light through thin surfaces](#light-through-thin-surfaces)) |
 | `clearcoat` | `f32` | How much of a clear coat covers the point, from 0 to 1 ([Clear coat and sheen](#clear-coat-and-sheen)) |
 | `clearcoatRoughness` | `f32` | The coat's perceptual roughness, from 0 to 1 |
 | `clearcoatNormal` | `vec3f` | The coat's unit normal in world space. It starts as the input's normal, before any normal map bends the surface under it |
@@ -110,7 +113,7 @@ A `Surface` holds the values that the engine lights. Colors are linear, as the e
 | `iridescenceIor` | `f32` | The film's index of refraction, 1 or more |
 | `iridescenceThickness` | `f32` | The film's thickness in nanometers |
 
-`defaultSurface(input)` returns the surface that the material's own options make. The base color is `color` times the vertex color, which a row of an instance batch with row values multiplies by the row's color. `metalness`, `roughness` and the emissive light come from the options too. The normal, the diffuse normal and the sky's normal are the input's normal.
+`defaultSurface(input)` returns the surface that the material's own options make. The base color is `color` times the vertex color, which a row of an instance batch with row values multiplies by the row's color. `metalness`, `roughness` and the emissive light come from the options too. The normal, the diffuse normal, the sky's normal and the normal of the light through the point are the input's normal.
 
 The occlusion is 1, and it multiplies screen-space occlusion. The irradiance and the reflection are zero. The transmission, the thickness, the diffuse transmission and its color, and the layers' values are the material's, and the coat's normal is the input's. Start from it, and change only the fields that your look needs:
 
@@ -202,7 +205,7 @@ const metal = materials.shader({ wgsl: worn, color: '#b0b4b8', textures: { detai
 - Each texture's sampler takes the `wrap` and `filter` options of the texture. The `colorSpace` option says whether sampling turns sRGB colors into linear ones, as for the maps of a standard material.
 - Until a texture's image is on the GPU, sampling it gives white: `vec4f(1.0)`. So does a texture that the WGSL declares and the `textures` option does not give. Multiply by a texture, and the material draws with its own values until the image arrives.
 - A material samples up to 6 textures. Each texture takes one of the 32 numbers of the uniforms, so a material with 2 textures has 30 numbers for its uniforms. On WebGL2, a material whose textures and maps together pass the shader stage's texture units is refused with [E1209](../errors/E1209.md).
-- The textures are fixed when the material is created. Make a second material for another set of textures.
+- [`setMaps`](../api/materials.md#changing-the-textures-of-a-custom-material) changes the textures of a material by name, with no new shader. Make a second material where two objects need different textures at the same time.
 - A texture is 2D, with one layer: an image, a KTX2 file or data with a depth of 1. A texture array comes from `textures.fromData` with a `depth`, or from a KTX2 file that holds layers, and its layers all have the texture's size. Data textures of `rgba16float` sample with filtering too.
 - In TypeScript, the `textures` option takes only the names that the WGSL declares. A wrong name fails the type check.
 
@@ -525,7 +528,7 @@ fn surface(input: SurfaceInput) -> Surface {
 }
 ```
 
-- Turn around a normal that the function builds, as above. On a back face, `input.normal` already faces the camera, but a normal made from the ripples points up.
+- Turn around a normal that the function builds, as above. On the side that faces away from the mesh's normals, `input.normal` already faces the camera, but a normal made from the ripples points up.
 - Use a thin `thickness` from below. A thick volume bends the view of the world above too far.
 - Leave out the [reflection](#reflections) from below. A reflection pass mirrors the world above the water, which a camera under the water does not see in its surface. A function that reads such a pass sets `s.reflection` back to zero on the back face.
 - A [custom effect](../guides/custom-passes.md#example-under-the-water) gives the view under the water its color, its wobble and its caustics.
@@ -552,6 +555,14 @@ const grass = materials.shader({
 - Only WGSL that sets or reads the surface's `diffuseTransmission` or `diffuseTransmissionColor` builds the shaders that light the back. The material also needs the `diffuseTransmission` option at creation. Without the WGSL, the option throws [E1217](../errors/E1217.md).
 - The base color does not tint the light from behind. To tint it, set the color from the base color, as above.
 - In an instance batch, the [row's color](../concepts/instances.md#per-row-colors) already tints the `diffuseTransmissionColor` that `defaultSurface` returns. `s.baseColor` holds the row's color too, so do not multiply the two.
+- The light that falls on the reverse of `s.normal` passes through, unless the function names another side with `s.diffuseTransmissionNormal`. Soft grass needs one: its `s.normal` leans up, so that a field lights evenly, and a sun more than a little above the horizon then never counts as behind a blade. Name the side that the camera sees, and the lamps, the gloss and the front light keep `s.normal`:
+
+```wgsl
+s.normal = leaningNormal;
+s.diffuseTransmissionNormal = sideThatTheCameraSees;
+```
+
+- Only WGSL that names `diffuseTransmissionNormal` builds it in. Other materials keep the builds that they had.
 
 ## Clear coat and sheen
 
@@ -627,7 +638,7 @@ The [shader inputs demo](https://github.com/null3d-engine/null3d/tree/main/examp
 - One WGSL can hold a vertex offset and a surface function. They share the uniforms, and functions of your own that both call.
 - The engine keeps the mesh's normals, so a moved surface lights as the unmoved one did. Give the material `flatShading: true` to light each face by its moved position, or bend `s.normal` in a surface function.
 - Culling tests the mesh's bounding sphere. Vertices that move out of it can make the object vanish at the edge of the view. Give the object a sphere that holds them with `setBounds(center, radius)`, at setup, as [Objects and transforms](../api/objects.md) describes.
-- Shadows follow the moved vertices. The material's shadow casters run the vertex offset too, with the same `frame`, `object` and `material` values, so a swaying surface casts a swaying shadow. Such casters draw again in every frame until the material gives their speed (below). A material whose offset follows only the view that draws the object declares `castsStill: true`: its casters hold their shadow while the light stands still, so the far shadow cascades stay cached.
+- Shadows follow the moved vertices. The material's shadow casters run the vertex offset too, with the same `frame`, `object` and `material` values, so a swaying surface casts a swaying shadow. Such casters draw again in every frame until the material gives their speed (below). A material whose offset follows only the view that draws the object declares `castsStill: true`: its casters hold their shadow while the light stands still, so the far shadow cascades stay cached. A new value of one of its uniforms still draws the shadow maps that hold it once.
 - An offset that fades out with distance, such as wind, declares `swayDistance`: the distance from the camera out to which it moves. Fade the offset to nothing by that distance in the WGSL, and the engine stops counting the material's casters as moving once they stand beyond it. A far shadow cascade that only the sway reached then keeps the layer it holds. The [forest demo](https://github.com/null3d-engine/null3d/tree/main/examples/forest)'s tree material, from the shared [sway material](https://github.com/null3d-engine/null3d/blob/main/examples/lib/sway.ts), does both from one value.
 - An offset that sways in place tells the engine the most that it moves any vertex in a second, in meters: `material.setSwaySpeed(flat, perScale)`. `flat` counts for every copy, and `perScale` adds that much for each unit of a copy's own scale. The far shadow cascades then keep their turns until a shadow may have moved by a texel of their map ([Update rates](../concepts/shadows.md#update-rates)). Work it out from the formula of your offset: a sine of reach `a` meters and rate `w` radians a second moves by at most `a * w`. Give a number that is never too small, and call it again when the motion speeds up or slows down. A wind add-on's `field.pace` gives the air's own numbers for this.
 
@@ -683,6 +694,7 @@ const card = materials.shader({
 });
 ```
 
+- A shadow map that rests does not see a coverage that changes with `frame.time` or the camera. Read a uniform that the sketch sets instead ([When a tile draws](../concepts/shadows.md#when-a-tile-draws)).
 - The caster reads the coverage in the light's view, so a card that turns toward the light cuts its shadow from the side that the light sees.
 - WGSL that declares a coverage function gets the caster builds, with a fragment stage on both GPU paths. A material that declares neither a vertex offset, a coverage function nor a surface alpha casts its whole shape through the engine's own depth template.
 - A caster of flat geometry draws both faces. The shadow pass culls the front faces of single-sided geometry, so a flat single-sided caster is culled whole and casts nothing; such a material sets `doubleSided: true`.
@@ -756,7 +768,7 @@ Your WGSL shares one file with the engine's standard material, so a few rules ap
 - The WGSL cannot hold directives such as `enable`.
 - Do not declare a name that ends in `Sampler` after a texture's name, such as `detailSampler` beside `detail`. The engine declares it.
 - Call `dpdx`, `dpdy`, `fwidth` and `textureSample` in uniform control flow, outside branches that differ between pixels. Chrome rejects the shader otherwise.
-- Pixel rows count down on WebGPU and up on WebGL2, so `dpdy` has the opposite sign on the two. A direction that you build from `dpdx` and `dpdy`, such as the frame of a normal map, needs the sign of the turn between them: `sign(dot(cross(dpdx(input.relativePosition), dpdy(input.relativePosition)), input.normal))`. Without that sign, the light falls on the wrong side of each bump. On a two-sided material, also multiply the frame by `select(-1.0, 1.0, input.frontFacing)`, because a bump on the front is a hollow on the back. The standard material's normal map does this for you.
+- Pixel rows count down on WebGPU and up on WebGL2, so `dpdy` has the opposite sign on the two. A direction that you build from `dpdx` and `dpdy`, such as the frame of a normal map, needs the sign of the turn between them: `sign(dot(cross(dpdx(input.relativePosition), dpdy(input.relativePosition)), input.normal))`. Without that sign, the light falls on the wrong side of each bump. On a two-sided material, also multiply the frame by `select(-1.0, 1.0, input.frontFacing)`, because a bump on the mesh's outside is a hollow on its inside. The standard material's normal map does this for you.
 
 <details>
 <summary>Technical details: the names that the engine declares</summary>

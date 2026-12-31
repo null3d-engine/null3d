@@ -133,7 +133,7 @@ before the first render step, as it already did for the camera. A cascade and a 
 of the casters' indirect buffer, so the copy reaches one of them per drawn view. The casters'
 indirect template stays at the reset's zero: a shadow view that the copy does not reach draws
 nothing rather than a stale page count. The page's count still fills the templates of the views the
-copy does not reach: the camera's mirrors, probes and canvas views, and the outline, skin and motion
+copy does not reach: the camera's mirrors, probes and canvas views, and the outline, skin, tone and motion
 views.
 
 The render test `a_shadow_view_draws_the_count_that_the_gpu_writes` checks that each cascade's

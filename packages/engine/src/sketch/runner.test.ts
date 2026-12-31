@@ -8,6 +8,7 @@ import { FORMAT_CANVAS, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
 import { JoinedBuilds } from '../gpu/effect-join';
 import { GpuMemory } from '../gpu/memory';
 import type { EngineCapabilities } from '../page/engine';
+import { limitStats } from '../page/frame-stats';
 import type { HoldScript } from '../page/hold';
 import type { CoreDevice, SceneOutput } from '../page/limits';
 import {
@@ -24,7 +25,12 @@ import type {
 	RoomReading,
 } from '../quality/check';
 import type { HeadroomWatch } from '../quality/headroom';
-import { LOWEST_TIER_SCALE, lowestTierSettings, presetSettings } from '../quality/presets';
+import {
+	LIMIT_SETTINGS,
+	LOWEST_TIER_SCALE,
+	lowestTierSettings,
+	presetSettings,
+} from '../quality/presets';
 import { WINDOW_MS } from '../quality/target';
 import { runRenderLoop } from '../render/loop';
 import { FrameReplay } from '../render/scene-renderer';
@@ -62,6 +68,7 @@ import {
 	Role,
 	sampleFrames,
 } from '../shared/metrics';
+import { RAISE_LIMITS_MESSAGE } from '../shared/raise-limits';
 import { decodeRecording, type ReplayProgram } from '../shared/recording';
 import {
 	clearJobTasks,
@@ -74,6 +81,7 @@ import {
 import { taskEnded, taskStarted } from '../shared/task-pending';
 import { RESIDENT_WAIT } from '../shared/texture-progress';
 import type { Tier } from '../shared/tier';
+import { UPSCALE_FINER, UPSCALE_PLAIN, UPSCALE_SMALL } from '../shared/upscale-word';
 import { checkAddonVersion, onAddonChecked, VERSION } from '../shared/version';
 import type { AheadHost } from './builds-ahead';
 import * as aheadModule from './builds-ahead';
@@ -85,19 +93,19 @@ import {
 	type SketchOptions,
 } from './define-sketch';
 import { INPUT_OFF_NOTES } from './input-off';
+import { JOB_TIMED_WORK } from './job-growth';
 import { type CheckHost, PlayReading } from './preset-check';
 import type { QualityStart, QualityUpdate, SketchQuality } from './quality';
 import {
 	FIRST_SIGHT_LIMIT_MS,
 	FRAMES_TO_RECOVER,
-	JOB_TIMED_WORK,
 	type ListedFiles,
 	runPipelined,
 	type SketchCore,
 	SketchRunner,
 	startListedFiles,
-	UPLOAD_STALL_SECONDS,
 } from './runner';
+import { UPLOAD_STALL_SECONDS } from './upload-stall';
 
 /** The core's frame steps, which the tests follow among the sketch's callbacks. */
 const FRAME_STEPS = new Set([
@@ -143,8 +151,10 @@ const MESH_BYTES = 4096;
 const KEPT_ARGUMENTS = new Set([
 	'recordFrame',
 	'setRenderScaling',
+	'setTaa',
 	'setDepthPrepass',
 	'setShadowQuality',
+	'setLevelQuality',
 	'setLightDefault',
 	'setMorphTargets',
 	'setCanvasOutput',
@@ -681,6 +691,15 @@ const MEDIUM: QualityStart = {
 	highest: 'ultra',
 };
 
+/** The options of a page that asks for MSAA, which every preset below Ultra then draws with. */
+const PAGE_MSAA = { ...GOVERNED, antialias: 'msaa' } as const;
+/** Medium on such a page. Compatibility mode draws MSAA, on its 8-bit path, only there. */
+const MEDIUM_MSAA: QualityStart = {
+	...MEDIUM,
+	settings: presetSettings('medium', PAGE_MSAA),
+	options: PAGE_MSAA,
+};
+
 /**
  * The check's times in these tests: short enough to cover the same rules within a test's budget,
  * while the frames keep their recorded intervals.
@@ -949,6 +968,8 @@ async function start(
 			data,
 			texturesResident: resident,
 			resident: groupResident,
+			groupNamed: () => {},
+			groupLoads: () => {},
 			residentFull: groupResidentFull,
 			built,
 			settled,
@@ -2470,6 +2491,61 @@ describe('SketchRunner', () => {
 		}
 	});
 
+	it("draws the temporal upscale at the address's ratio on WebGPU alone, whatever the sketch asks", async () => {
+		const drawn = async (tier: 'webgpu' | 'webgl2', word: number) => {
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.Upscale, word);
+			let measured = 0;
+			let first = 0;
+			const { runner, calls } = await start(
+				({ quality }) => {
+					void quality.set({ minRenderScale: 1, maxRenderScale: 1 });
+					first = quality.renderScale;
+					return {
+						onUpdate() {
+							measured = quality.renderScale;
+						},
+					};
+				},
+				undefined,
+				{ control, capabilities: { ...CAPABILITIES, tier } },
+			);
+			runner.step(0);
+			runner.step(16);
+			return {
+				taa: calls.filter((call) => call[0] === 'setTaa'),
+				scale: calls.find((call) => call[0] === 'recordFrame')?.[4],
+				scaling: calls.filter((call) => call[0] === 'setRenderScaling').at(-1)?.[1],
+				measured: [first, measured],
+			};
+		};
+		// The sketch measures by the canvas, so its trees keep their distances to the flat cards.
+		expect(await drawn('webgpu', 1630)).toEqual({
+			taa: [['setTaa', 900, true, false, 3, true, 1]],
+			scale: 613,
+			scaling: true,
+			measured: [1, 1],
+		});
+		// Levels for the smaller picture go on to the core, and the sketch then measures by it too.
+		expect((await drawn('webgpu', 1410 + UPSCALE_SMALL)).taa[0]?.[6]).toBe(5);
+		expect((await drawn('webgpu', 1410 + UPSCALE_SMALL)).measured[1]).toBe(0.709);
+		expect((await drawn('webgpu', 1410 + UPSCALE_FINER)).taa[0]?.[6]).toBe(1);
+		expect(await drawn('webgl2', 1630)).toEqual({
+			taa: [],
+			scale: 1000,
+			scaling: false,
+			measured: [1, 1],
+		});
+		// FXAA draws the same smaller picture and keeps no history.
+		expect(await drawn('webgpu', 1630 + UPSCALE_PLAIN)).toEqual({
+			taa: [],
+			scale: 613,
+			scaling: true,
+			measured: [1, 0.613],
+		});
+		expect((await drawn('webgpu', 0)).taa).toEqual([]);
+	});
+
 	it("draws at the range's highest render scale, and lets the core scale while the scale can drop", async () => {
 		const { runner, calls } = await start(() => ({}));
 		runner.step(0);
@@ -2481,7 +2557,7 @@ describe('SketchRunner', () => {
 		expect(record?.[4]).toBe(1000);
 	});
 
-	it("gives the core the preset's shadow filter, far cascade interval, moving casters, soft samples and cascade blend, and each change", async () => {
+	it("gives the core the preset's shadow filter, far cascade interval, moving casters, soft samples, kept still casters and cascade blend, and each change", async () => {
 		const { runner, calls } = await start(({ quality }) => ({
 			onUpdate: () => {
 				quality.set({
@@ -2489,18 +2565,62 @@ describe('SketchRunner', () => {
 					farCascadeInterval: 1,
 					followMovingCasters: false,
 					softShadowSamples: 32,
+					keepStillShadows: true,
 					shadowCascadeBlend: 0.2,
 				});
 			},
 		}));
 		const shadowCalls = () => calls.filter((call) => call[0] === 'setShadowQuality');
-		expect(shadowCalls()).toEqual([['setShadowQuality', 5, 3, true, 16, 0.1]]);
+		expect(shadowCalls()).toEqual([['setShadowQuality', 5, 3, true, 16, false, 0.1, 72]]);
 		runner.step(0);
-		expect(shadowCalls().at(-1)).toEqual(['setShadowQuality', 3, 1, false, 32, 0.2]);
+		expect(shadowCalls().at(-1)).toEqual(['setShadowQuality', 3, 1, false, 32, true, 0.2, 72]);
 	});
 
-	it("moves the canvas to the lower preset's anti-aliasing mode when the calibration lowers the preset", async () => {
-		const { runner, context, calls } = await start(() => ({}));
+	it('gives the core the memory within which the cascades keep their still casters', async () => {
+		const limits: unknown[] = [];
+		for (const preset of ['low', 'medium', 'high', 'ultra'] as const) {
+			const quality: QualityStart = { ...MEDIUM, preset, settings: presetSettings(preset) };
+			const { calls } = await start(() => ({}), undefined, { quality });
+			const call = calls.findLast((call) => call[0] === 'setShadowQuality');
+			limits.push([call?.[5], call?.at(-1)]);
+		}
+		expect(limits).toEqual([
+			[false, 16],
+			[false, 72],
+			[true, 256],
+			[true, Number.POSITIVE_INFINITY],
+		]);
+	});
+
+	it("gives the core each preset's leaf card size and the pixel ratio that it counts up to", async () => {
+		const cards = async (preset: 'low' | 'medium' | 'high' | 'ultra') => {
+			const quality: QualityStart = { ...MEDIUM, preset, settings: presetSettings(preset) };
+			const { calls, context, runner } = await start(() => ({}), undefined, { quality });
+			const last = () => calls.findLast((call) => call[0] === 'setLevelQuality')?.slice(-2);
+			const first = last();
+			await context.quality.set({ cardPixelRatio: 1.5 });
+			runner.step(0);
+			return [first, last()];
+		};
+		expect(await cards('low')).toEqual([
+			[24, 1],
+			[24, 1.5],
+		]);
+		for (const preset of ['medium', 'high'] as const)
+			expect([preset, await cards(preset)]).toEqual([
+				preset,
+				[
+					[12, 2],
+					[12, 1.5],
+				],
+			]);
+		expect((await cards('ultra'))[0]).toEqual([12, 1]);
+	});
+
+	it("moves the canvas to the lower preset's anti-aliasing mode when a check lowers Ultra", async () => {
+		const { runner, context, calls } = await start(() => ({}), undefined, {
+			quality: { ...MEDIUM, preset: 'ultra', settings: presetSettings('ultra', GOVERNED) },
+		});
 		const moves = () => calls.filter((call) => call[0] === 'setCanvasOutput');
 		expect(moves()).toEqual([]);
 		// The check's step is the runner's own, not part of a sketch's quality API.
@@ -2510,49 +2630,27 @@ describe('SketchRunner', () => {
 		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false]]);
 	});
 
-	it('draws Low with FXAA from the first frame that copies its scene, where the engine chose MSAA', async () => {
-		let copies = 0;
-		const msaa = { ...GOVERNED, antialias: 'msaa' as const };
-		const low = (msaaUntilSceneCopy: boolean): QualityStart => ({
-			preset: 'low',
-			settings: presetSettings('low', msaa),
-			options: msaa,
-			highest: 'ultra',
-			msaaUntilSceneCopy,
+	it("moves the canvas to Ultra's MSAA and back when the sketch changes the preset", async () => {
+		const { runner, context, calls } = await start(() => ({}), undefined, {
+			quality: { ...MEDIUM, preset: 'high', settings: presetSettings('high', GOVERNED) },
 		});
-		const moves = (calls: unknown[][]) => calls.filter((call) => call[0] === 'setCanvasOutput');
-		const chosen = await start(() => ({}), undefined, {
-			quality: low(true),
-			answers: { sceneSamplesLeaveTiles: () => copies },
-		});
-		chosen.runner.step(0);
-		expect(moves(chosen.calls)).toEqual([]);
-		copies = 1;
-		chosen.runner.step(1000 / 60);
-		const fxaa = ['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false];
-		expect(moves(chosen.calls)).toEqual([fxaa]);
-		// The choice stays when the copies stop, and a preset that keeps MSAA takes it again.
-		copies = 0;
-		chosen.runner.step(2000 / 60);
-		expect(moves(chosen.calls)).toEqual([fxaa]);
-		const quality = chosen.context.quality as unknown as SketchQuality;
-		await quality.step(undefined, 'medium');
-		chosen.runner.step(3000 / 60);
-		expect(moves(chosen.calls)).toEqual([
-			fxaa,
-			['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_MSAA, false],
-		]);
-		copies = 1;
-		const asked = await start(() => ({}), undefined, {
-			quality: low(false),
-			answers: { sceneSamplesLeaveTiles: () => copies },
-		});
-		asked.runner.step(0);
-		asked.runner.step(1000 / 60);
-		expect(moves(asked.calls)).toEqual([]);
+		const modes = () =>
+			calls.filter((call) => call[0] === 'setCanvasOutput').map(([, , antialias]) => antialias);
+		// The test's device starts with MSAA, which High's own mode replaces.
+		runner.step(0);
+		expect(modes()).toEqual([C.ANTIALIAS_FXAA]);
+		calls.length = 0;
+		await context.quality.setPreset('ultra');
+		expect(context.quality.settings.antialias).toBe('msaa');
+		runner.step(1000 / 60);
+		expect(modes()).toEqual([C.ANTIALIAS_MSAA]);
+		await context.quality.setPreset('high');
+		expect(context.quality.settings.antialias).toBe('fxaa');
+		runner.step(2000 / 60);
+		expect(modes()).toEqual([C.ANTIALIAS_MSAA, C.ANTIALIAS_FXAA]);
 	});
 
-	it("keeps the HDR color that an effect moved an 8-bit start to when the calibration lowers the preset to FXAA's", async () => {
+	it('keeps the HDR color that an effect moved an 8-bit start to when a check lowers Ultra to FXAA', async () => {
 		const { runner, context, calls } = await start(
 			({ quality, materials }) => {
 				quality.set({ subsurfaceSamples: 11 });
@@ -2561,6 +2659,7 @@ describe('SketchRunner', () => {
 			},
 			undefined,
 			{
+				quality: { ...MEDIUM, preset: 'ultra', settings: presetSettings('ultra', GOVERNED) },
 				device: {
 					sceneColor: FORMAT_CANVAS,
 					antialias: C.ANTIALIAS_MSAA,
@@ -2602,7 +2701,8 @@ describe('SketchRunner', () => {
 			const high: QualityStart = {
 				...MEDIUM,
 				preset: 'high',
-				settings: presetSettings('high', {}, tier),
+				settings: presetSettings('high', PAGE_MSAA, tier),
+				options: PAGE_MSAA,
 			};
 			// High's bounce light draws in a scene without a light probe grid.
 			const bounce = await start(() => ({}), undefined, { quality: high, device: eightBit });
@@ -2627,11 +2727,11 @@ describe('SketchRunner', () => {
 		}
 	});
 
-	it("keeps WebGL2's Medium bounce light on an 8-bit device's MSAA", async () => {
+	it("draws no bounce light at WebGL2's Medium, so an 8-bit device keeps its MSAA", async () => {
 		const eightBit = { sceneColor: FORMAT_CANVAS, antialias: C.ANTIALIAS_MSAA };
 		const medium: QualityStart = {
-			...MEDIUM,
-			settings: presetSettings('medium', GOVERNED, 'webgl2'),
+			...MEDIUM_MSAA,
+			settings: presetSettings('medium', PAGE_MSAA, 'webgl2'),
 		};
 		const { runner, context, calls } = await start(() => ({}), undefined, {
 			quality: medium,
@@ -2639,7 +2739,7 @@ describe('SketchRunner', () => {
 		});
 		runner.step(0);
 		runner.step(1000 / 60);
-		expect(context.quality.settings.bounceRays).toBeGreaterThan(0);
+		expect(context.quality.settings.bounceRays).toBe(0);
 		expect(calls.filter((call) => call[0] === 'setCanvasOutput')).toEqual([]);
 	});
 
@@ -2647,7 +2747,11 @@ describe('SketchRunner', () => {
 		const eightBit = { sceneColor: FORMAT_CANVAS, antialias: C.ANTIALIAS_MSAA };
 		const moves = (calls: unknown[][]) => calls.filter((call) => call[0] === 'setCanvasOutput');
 		const answers = { createMaterial: () => 1 };
-		const chosen = await start(() => ({}), undefined, { device: eightBit, answers });
+		const chosen = await start(() => ({}), undefined, {
+			quality: MEDIUM_MSAA,
+			device: eightBit,
+			answers,
+		});
 		chosen.runner.step(0);
 		chosen.context.quality.set({ subsurfaceSamples: 11 });
 		chosen.runner.step(1000 / 60);
@@ -2667,8 +2771,8 @@ describe('SketchRunner', () => {
 			{
 				quality: {
 					...MEDIUM,
-					settings: { ...MEDIUM.settings, subsurfaceSamples: 17 },
-					options: { subsurfaceSamples: 17 },
+					settings: { ...MEDIUM_MSAA.settings, subsurfaceSamples: 17 },
+					options: { ...PAGE_MSAA, subsurfaceSamples: 17 },
 				},
 				device: eightBit,
 				answers,
@@ -2708,7 +2812,7 @@ describe('SketchRunner', () => {
 					},
 				}),
 				undefined,
-				{ device: eightBit, answers },
+				{ quality: MEDIUM_MSAA, device: eightBit, answers },
 			);
 			runner.step(0);
 			expect([name, moves(calls).length]).toEqual([name, 0]);
@@ -2724,7 +2828,10 @@ describe('SketchRunner', () => {
 
 	it('moves an 8-bit device to HDR color once screen-space reflections draw', async () => {
 		const eightBit = { sceneColor: FORMAT_CANVAS, antialias: C.ANTIALIAS_MSAA };
-		const { runner, context, calls } = await start(() => ({}), undefined, { device: eightBit });
+		const { runner, context, calls } = await start(() => ({}), undefined, {
+			quality: MEDIUM_MSAA,
+			device: eightBit,
+		});
 		const moves = () => calls.filter((call) => call[0] === 'setCanvasOutput');
 		context.quality.set({ ssrScale: 0 });
 		context.post.set({ ssr: {} });
@@ -2737,7 +2844,10 @@ describe('SketchRunner', () => {
 
 	it('moves an 8-bit device to HDR color in the frame whose update sets a sky layer', async () => {
 		const eightBit = { sceneColor: FORMAT_CANVAS, antialias: C.ANTIALIAS_MSAA };
-		const { runner, context, calls } = await start(() => ({}), undefined, { device: eightBit });
+		const { runner, context, calls } = await start(() => ({}), undefined, {
+			quality: MEDIUM_MSAA,
+			device: eightBit,
+		});
 		const moves = () => calls.filter((call) => call[0] === 'setCanvasOutput');
 		runner.step(0);
 		expect(moves()).toEqual([]);
@@ -2769,7 +2879,10 @@ describe('SketchRunner', () => {
 		const compat = { ...msaa, outputs: { ...outputsOf(msaa), msaa } };
 		const moved = ['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false];
 		const begin = async () => {
-			const started = await start(() => ({}), undefined, { device: compat });
+			const started = await start(() => ({}), undefined, {
+				quality: MEDIUM_MSAA,
+				device: compat,
+			});
 			// A light probe grid replaces High's bounce light, so only the clouds can move the output.
 			Object.defineProperty(started.context.scene, 'probeGridOn', { get: () => true });
 			const moves = () => started.calls.filter((call) => call[0] === 'setCanvasOutput');
@@ -2816,7 +2929,11 @@ describe('SketchRunner', () => {
 			effectsAntialias: C.ANTIALIAS_FXAA,
 		};
 		const compat = { ...msaa, outputs: { ...outputsOf(msaa), msaa } };
-		const high: QualityStart = { ...MEDIUM, preset: 'high', settings: presetSettings('high') };
+		const high: QualityStart = {
+			...MEDIUM_MSAA,
+			preset: 'high',
+			settings: presetSettings('high', PAGE_MSAA),
+		};
 		const { runner, context, calls } = await start(() => ({}), undefined, {
 			quality: high,
 			device: compat,
@@ -3096,7 +3213,7 @@ describe('SketchRunner', () => {
 			{ control },
 		);
 		expect(Atomics.load(control.slots, Slot.RenderScale)).toBe(800);
-		expect(Atomics.load(control.slots, Slot.Antialias)).toBe(C.ANTIALIAS_MSAA);
+		expect(Atomics.load(control.slots, Slot.Antialias)).toBe(C.ANTIALIAS_FXAA);
 	});
 
 	it('tells the page what the newest frame drew with', async () => {
@@ -3106,10 +3223,10 @@ describe('SketchRunner', () => {
 		const governor = governorOf(runner);
 		runner.step(0);
 		const drawn = () => [Atomics.load(slots, Slot.Antialias), Atomics.load(slots, Slot.LowestTier)];
-		expect(drawn()).toEqual([C.ANTIALIAS_MSAA, 0]);
+		expect(drawn()).toEqual([C.ANTIALIAS_FXAA, 0]);
 		governor.enterLowest(0);
 		runner.step(1000 / 60);
-		expect(drawn()).toEqual([C.ANTIALIAS_MSAA, 1]);
+		expect(drawn()).toEqual([C.ANTIALIAS_FXAA, 1]);
 	});
 
 	it('turns the depth prepass on and off during play, with no new preset', async () => {
@@ -4234,7 +4351,11 @@ describe('SketchRunner and the settled signal', () => {
 			effectsAntialias: C.ANTIALIAS_FXAA,
 		};
 		const compat = { ...msaa, outputs: { ...outputsOf(msaa), msaa } };
-		const high: QualityStart = { ...MEDIUM, preset: 'high', settings: presetSettings('high') };
+		const high: QualityStart = {
+			...MEDIUM_MSAA,
+			preset: 'high',
+			settings: presetSettings('high', PAGE_MSAA),
+		};
 		// Each call to the core's measure, as its run, or -1 where it forgets the measure.
 		const runs: number[] = [];
 		let values: Float64Array | undefined;
@@ -6386,6 +6507,177 @@ describe('SketchRunner and quality presets', () => {
 		expect(figures[MemoryFigure.MapBytes]).toBe(0);
 	});
 
+	it("publishes each limited cost beside the preset's limit, and tells the sketch of a dropped level", async () => {
+		const MIB = 1024 * 1024;
+		let dropped = 0;
+		let changes = 0;
+		const sent = new Map<number, number>();
+		let wanted = 3 * MIB;
+		const { runner, metrics, control, context } = await start(() => ({}), undefined, {
+			answers: {
+				setMemoryLimit: (cost, kib) => {
+					sent.set(cost as number, kib as number);
+					return 0;
+				},
+				memoryCost: (figure) => {
+					if (figure === C.MEMORY_COST_DROPPED_MESH_LEVELS) return dropped;
+					if (figure === C.MEMORY_COST_SHADOWS_WANTED) return wanted;
+					if (figure === C.MEMORY_COST_GEOMETRY_WANTED) return 7 * MIB;
+					if (figure === C.MEMORY_COST_TEXTURES_WANTED) return 9 * MIB;
+					return figure === C.MEMORY_COST_SHADOWS ? 3 * MIB : 0;
+				},
+			},
+		});
+		const medium = presetSettings('medium');
+		expect(sent.get(C.MEMORY_LIMIT_GEOMETRY)).toBe(medium.geometryMemoryMiB * 1024);
+		expect(sent.get(C.MEMORY_LIMIT_SHADOWS)).toBe(medium.shadowMemoryMiB * 1024);
+		context.quality.onChange(() => {
+			changes++;
+		});
+		Atomics.store(control.slots, Slot.CanvasWidth, 1000);
+		Atomics.store(control.slots, Slot.CanvasHeight, 600);
+		sampleFrames(metrics, true);
+		runner.step(16);
+		const limits = {
+			textures: { used: 0, asked: 9 * MIB, limit: Number.POSITIVE_INFINITY, cut: false },
+			geometry: {
+				used: MESH_BYTES,
+				asked: 7 * MIB,
+				limit: medium.geometryMemoryMiB * MIB,
+				cut: false,
+			},
+			shadows: {
+				used: 3 * MIB,
+				asked: 3 * MIB,
+				limit: medium.shadowMemoryMiB * MIB,
+				cut: false,
+			},
+			pixels: { used: 600_000, asked: 600_000, limit: medium.maxPixels, cut: false },
+		};
+		expect(limitStats(metrics, 600_000)).toEqual(limits);
+		dropped = 2;
+		wanted = 12 * MIB;
+		for (let k = 2; k <= 9; k++) runner.step(16 * k);
+		const asked = medium.maxPixels + 1;
+		expect(limitStats(metrics, asked)).toEqual({
+			textures: limits.textures,
+			geometry: { ...limits.geometry, cut: true },
+			shadows: { ...limits.shadows, asked: 12 * MIB, cut: true },
+			pixels: { ...limits.pixels, asked, cut: true },
+		});
+		expect(changes).toBe(1);
+		// A model's finer stage that waits for room is a cut, though no mesh lacks a level.
+		dropped = 0;
+		context.geometry.waitingBytes = 10 * MIB;
+		for (let k = 10; k <= 18; k++) runner.step(16 * k);
+		expect(limitStats(metrics, asked).geometry).toEqual({
+			...limits.geometry,
+			asked: 17 * MIB,
+			cut: true,
+		});
+		// A setting below the preset's limit reaches the core at once.
+		context.quality.set({ geometryMemoryMiB: 20 });
+		runner.step(16 * 19);
+		expect(sent.get(C.MEMORY_LIMIT_GEOMETRY)).toBe(20 * 1024);
+	});
+
+	it('holds the limits that a sketch asks to pass in the lowest tier, in the tier and after it', async () => {
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		const low = presetSettings('low');
+		const sent = new Map<number, number>();
+		try {
+			const { runner, context } = await start(() => ({}), undefined, {
+				answers: {
+					setMemoryLimit: (cost, kib) => {
+						sent.set(cost as number, kib as number);
+						return 0;
+					},
+				},
+				quality: {
+					...MEDIUM,
+					preset: 'low',
+					settings: { ...low, governor: true },
+				},
+			});
+			const governor = governorOf(runner);
+			governor.enterLowest(0);
+			runner.step(0);
+			const { quality } = context;
+			const held = () => {
+				for (const name of LIMIT_SETTINGS) expect(quality.settings[name]).toBe(low[name]);
+				expect(sent.get(C.MEMORY_LIMIT_GEOMETRY)).toBe(low.geometryMemoryMiB * 1024);
+				expect(sent.get(C.MEMORY_LIMIT_SHADOWS)).toBe(low.shadowMemoryMiB * 1024);
+			};
+			expect(quality.governor.lowest).toBe(true);
+			quality.set({
+				textureMemoryMiB: 4096,
+				geometryMemoryMiB: 9999,
+				shadowMemoryMiB: 999,
+				maxPixels: Number.POSITIVE_INFINITY,
+			});
+			held();
+			// The end of the tier gives the sketch the values that it chose in it.
+			governor.exitLowest(0);
+			runner.step(17);
+			expect(quality.governor.lowest).toBe(false);
+			held();
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it('takes the raised limits from the message of the page, and keeps it from the sketch', async () => {
+		const sent = new Map<number, number>();
+		const heard: string[] = [];
+		const { runner, context } = await start(
+			(ctx) => {
+				ctx.page.onMessage((name) => heard.push(name));
+				return {};
+			},
+			undefined,
+			{
+				answers: {
+					setMemoryLimit: (cost, kib) => {
+						sent.set(cost as number, kib as number);
+						return 0;
+					},
+				},
+			},
+		);
+		runner.step(0);
+		const { settings } = context.quality;
+		runner.receive('app', undefined);
+		runner.receive(RAISE_LIMITS_MESSAGE, { geometryMemoryMiB: 2000, shadowMemoryMiB: 300 });
+		runner.step(16);
+		expect(heard).toEqual(['app']);
+		expect(settings.geometryMemoryMiB).toBe(2000);
+		expect(sent.get(C.MEMORY_LIMIT_GEOMETRY)).toBe(2000 * 1024);
+		expect(sent.get(C.MEMORY_LIMIT_SHADOWS)).toBe(300 * 1024);
+		runner.receive(RAISE_LIMITS_MESSAGE, undefined);
+		runner.step(33);
+		const own = presetSettings(context.quality.preset);
+		expect(sent.get(C.MEMORY_LIMIT_GEOMETRY)).toBe(own.geometryMemoryMiB * 1024);
+		expect(sent.get(C.MEMORY_LIMIT_SHADOWS)).toBe(own.shadowMemoryMiB * 1024);
+	});
+
+	it('says in a development build that the shadow maps shrank to their limit', async () => {
+		const printed: string[] = [];
+		const warn = spyOn(console, 'warn').mockImplementation((...parts: unknown[]) => {
+			printed.push(parts.join(' '));
+		});
+		try {
+			const { runner } = await start(() => ({}), undefined, {
+				answers: {
+					memoryCost: (figure) => (figure === C.MEMORY_COST_SHADOWS_WANTED ? 2 ** 30 : 1),
+				},
+			});
+			for (let k = 0; k < 3; k++) runner.step(16 * k);
+		} finally {
+			warn.mockRestore();
+		}
+		expect(printed.filter((line) => line.includes('shadowMemoryMiB'))).toHaveLength(1);
+	});
+
 	it('calibrates the preset before play, and keeps a preset that holds the target', async () => {
 		const { context, updates, log, stopDrawing } = await start(
 			(_, log) => ({ onUpdate: () => log.push('update') }),
@@ -6861,13 +7153,61 @@ describe('SketchRunner and quality presets', () => {
 		const host = aheadHost.call(runner);
 		const medium = presetSettings('medium');
 		Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
-		host.prepare(medium, 'medium');
+		host.apply(medium);
 		expect(asked).not.toHaveBeenCalled();
 		Atomics.store(control.slots, Slot.BuildsAheadStall, 0);
-		host.prepare({ ...medium, softShadowSamples: 0 }, 'medium');
+		host.apply({ ...medium, softShadowSamples: 0 });
 		expect(asked).not.toHaveBeenCalled();
-		host.prepare(medium, 'medium');
+		host.apply(medium);
 		expect(asked.mock.calls).toEqual([[true]]);
+	});
+
+	it('gives the core the same settings for a preset that builds ahead as for a switch to it', async () => {
+		const calls = new Map<string, unknown[]>();
+		const { runner, stopDrawing } = await start(() => ({}));
+		stopDrawing();
+		const inner = runner as unknown as {
+			core: { callValues(): Float64Array };
+			sketch: { glue: Record<string, (...given: unknown[]) => unknown> };
+			aheadHost(): AheadHost;
+			applyFrameSettings(settings: ReturnType<typeof presetSettings>): void;
+		};
+		// Records each setter's last arguments, with the numbers that it takes from the call values.
+		const takesValues: Record<string, number> = {
+			setShadowQuality: 2,
+			setReflectionScale: 1,
+		};
+		inner.sketch.glue = new Proxy(inner.sketch.glue, {
+			get: (target, name: string) =>
+				name.startsWith('set') && name !== 'setLevelQuality'
+					? (...given: unknown[]) => {
+							const values = inner.core.callValues().slice(0, takesValues[name] ?? 0);
+							calls.set(name, [...given, ...values]);
+							return target[name]?.(...given) ?? 0;
+						}
+					: target[name],
+		});
+		for (const preset of ['low', 'medium', 'high', 'ultra'] as const) {
+			const settings = { ...presetSettings(preset), governor: false };
+			calls.clear();
+			inner.applyFrameSettings(settings);
+			const switched = new Map(calls);
+			// The software occlusion makes no pipeline, only play lists the fades, the render scale
+			// stays as it runs, and the switch before this has already moved the canvas.
+			for (const name of [
+				'setSoftwareOcclusion',
+				'setListsFades',
+				'setRenderScaling',
+				'setCanvasOutput',
+			])
+				switched.delete(name);
+			calls.clear();
+			inner.aheadHost().apply(settings);
+			expect([...calls].filter(([name]) => switched.has(name)).sort()).toEqual(
+				[...switched].sort(),
+			);
+			expect(calls.size).toBeGreaterThan(20);
+		}
 	});
 
 	it(
@@ -7269,44 +7609,6 @@ describe('SketchRunner and quality presets', () => {
 			expect(sizes.slice(0, 5)).toEqual(
 				(['high', 'medium', 'high', 'low', 'high'] as const).map(morph),
 			);
-		},
-		scaledBudget(10_000),
-	);
-
-	it(
-		"builds Low ahead with FXAA once the scene was copied, where the engine chose MSAA, as Low's switch draws it",
-		async () => {
-			const control = controlViews(createControlBuffer(false));
-			Atomics.store(control.slots, Slot.WebglParallel, 1);
-			const msaa = { ...GOVERNED, antialias: 'msaa' as const };
-			const { calls, stopDrawing } = await start(() => ({}), undefined, {
-				quality: {
-					...FIRST_RUN,
-					preset: 'medium',
-					settings: presetSettings('medium', msaa),
-					options: msaa,
-					msaaUntilSceneCopy: true,
-				},
-				drawing: { presentedMs: 16, completedMs: 16 },
-				control,
-				answers: { sceneSamplesLeaveTiles: () => 1 },
-			});
-			stopDrawing();
-			const outputs = calls
-				.filter((call) => call[0] === 'setCanvasOutput' || call[0] === 'setMorphTargets')
-				.map((call) => (call[0] === 'setCanvasOutput' ? call[2] : `morph ${call[1]}`))
-				.filter((step, at, all) => step !== all[at - 1]);
-			const low = `morph ${presetSettings('low').morphTargets}`;
-			const back = `morph ${presetSettings('medium').morphTargets}`;
-			// Low's frame built ahead draws with FXAA, and the next frame takes Medium's MSAA back.
-			const at = outputs.indexOf(low);
-			expect(at).toBeGreaterThanOrEqual(1);
-			expect(outputs.slice(at - 1, at + 3)).toEqual([
-				C.ANTIALIAS_FXAA,
-				low,
-				C.ANTIALIAS_MSAA,
-				back,
-			]);
 		},
 		scaledBudget(10_000),
 	);
@@ -9725,5 +10027,73 @@ describe("SketchRunner and a software start's worker reservation", () => {
 		} finally {
 			clearJobTasks(host);
 		}
+	});
+});
+
+describe('SketchRunner.swap() and the state that the old scene leaves', () => {
+	/** Starts a runner with `options`, swaps its sketch for one with `next`, and stops the frames. */
+	async function swapped(
+		options: SketchOptions | undefined,
+		next: SketchOptions | undefined,
+		more: Parameters<typeof start>[2],
+		before: (running: Awaited<ReturnType<typeof start>>) => void | Promise<void>,
+	) {
+		const running = await start(() => ({}), options, {
+			...more,
+			drawing: { presentedMs: 16, completedMs: 16 },
+		});
+		try {
+			await before(running);
+			let context: SketchContext | undefined;
+			await running.runner.swap(
+				defineSketch((ctx) => {
+					context = ctx;
+					return {};
+				}, next),
+				'http://localhost/swapped.ts',
+				undefined,
+				{ stage: () => {} },
+			);
+			return { ...running, context: context as SketchContext };
+		} finally {
+			running.stopDrawing();
+		}
+	}
+
+	it('grows the job workers of a scene whose old scene paused the growth late in its play', async () => {
+		const jobs = { most: 6, handedMs: 0.1, asked: [] as number[], timing: [] as boolean[] };
+		const { runner } = await swapped(undefined, undefined, { jobs }, ({ runner, control }) => {
+			// A minute of play whose windows hold too little work leave a pause that ends after it.
+			for (let frame = 0; frame < 60 * 60; frame++)
+				Atomics.store(control.slots, Slot.FramesPublished, runner.step(frame * 16));
+		});
+		expect(jobs.asked).toEqual([]);
+		jobs.handedMs = 5;
+		// The first frame's work starts the timing, and a window is 30 frames.
+		for (let frame = 0; frame < 40; frame++) runner.step(frame * 16);
+		expect(jobs.asked).toEqual([2]);
+	});
+
+	it('keeps derived data in the store that the new sketch names', async () => {
+		const puts: string[] = [];
+		const store = (name: string): CacheStore => ({
+			namespace: (producer, version) => ({
+				name: producer,
+				version,
+				get: async () => undefined,
+				put: async () => {
+					puts.push(name);
+				},
+			}),
+			clear: async () => {},
+		});
+		const { context } = await swapped(
+			{ cache: store('old') },
+			{ cache: store('new') },
+			{},
+			({ context }) => context.assets.cache('terrain', 1).put('tile', new Uint8Array(1)),
+		);
+		await context.assets.cache('terrain', 1).put('tile', new Uint8Array(1));
+		expect(puts).toEqual(['old', 'new']);
 	});
 });

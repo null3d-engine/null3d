@@ -80,6 +80,7 @@ import {
 	LENS_SHIFT_Y,
 	type Ray,
 } from './frame-cameras';
+import { GroundCover, type GroundCoverOptions } from './ground-cover';
 import {
 	checkFov,
 	checkNearFar,
@@ -94,7 +95,7 @@ import {
 	orthographicView,
 	setViewHeight,
 } from './lens';
-import type { LightImagePixels } from './light-images';
+import type { LightImagePixels, LightPattern } from './light-images';
 import { type LightProbeGridOptions, SceneLightProbeGrid } from './light-probes';
 import type { LightingCheck, LightingHost, LightingReport, SceneLighting } from './lighting';
 import {
@@ -838,6 +839,12 @@ export interface PointLightOptions extends LightOptions {
 	castShadows?: boolean;
 	/** How the light's shadows draw, like `setShadow`. Each setting has a default. */
 	shadow?: LightShadowOptions;
+	/**
+	 * The pattern that the light throws in every direction, as `setMap` takes it: the `pattern` of a
+	 * lamp file that `readLampFile` of `@null3d/engine/lamps` read. The color and intensity scale
+	 * it. Without it, the light is the same in every direction.
+	 */
+	map?: LightPattern;
 }
 
 /**
@@ -877,7 +884,7 @@ export interface LightShadowOptions {
  *
  * @category api/lights
  */
-export interface SpotLightOptions extends PointLightOptions {
+export interface SpotLightOptions extends Omit<PointLightOptions, 'map'> {
 	/**
 	 * The direction the light travels, relative to the parent. The default, (0, -1, 0), points
 	 * straight down. It sets the light's rotation, so it wins over `rotation`.
@@ -2529,7 +2536,15 @@ export class Light extends Object3D {
 	 * a task that writes it can tell whether a later call has replaced it, and a copy of the light
 	 * can write it too.
 	 */
-	pendingImage: LightImagePixels | null = null;
+	pendingImage: LightPicture | null = null;
+	/** @internal The key of `pendingImage`, which the light keeps in `shownKey` once it is written. */
+	pendingKey: PictureKey | null = null;
+	/**
+	 * @internal Names the picture that the light shows, or null for none. Lights with one key show
+	 * one picture from one place: a lamp's pattern is its own key, and any other picture gets a new
+	 * key with each call that sets it, which copies of the light carry on.
+	 */
+	shownKey: PictureKey | null = null;
 
 	protected override get looksDownMinusZ(): boolean {
 		return true;
@@ -2599,23 +2614,25 @@ export class Light extends Object3D {
 	}
 
 	/**
-	 * @internal Gives `twin`, a copy of this light, the picture that this light shows: the engine
-	 * core copies a picture from pixels into a place of its own, and a picture that is not written
-	 * yet goes to the copy by the same path as this light's. A copy that finds no free place keeps
-	 * its color, and the next frame reports why, as for a new picture.
+	 * @internal Gives `twin`, a copy of this light, the picture that this light shows, from the same
+	 * place. For a picture that is not written yet, whichever of the two comes first writes it, and
+	 * the other shares its place.
 	 */
-	protected copyImageTo(twin: Light): void {
-		const { scene } = this;
-		const { core } = scene;
-		const status = core.glue.copyLightImage(this.id, twin.id);
-		core.refresh();
-		// The error is built now, while the core still holds the call's code, and reported later.
-		if (status !== 0) scene.queueImage(Promise.reject(core.failure('clone', this.label)));
-		const image = this.pendingImage;
-		if (image) {
-			twin.pendingImage = image;
-			writeLightImage(twin, image, 'clone');
-		}
+	protected shareImageWith(twin: Light): void {
+		const { scene, pendingImage, pendingKey, shownKey } = this;
+		// A copy that also shared the picture that this light is about to leave would hold its place,
+		// and the next picture would need one more. Where the next picture then fails, this light keeps
+		// its old one and the copy has none, and the next frame reports why.
+		if (pendingImage && pendingKey) writeLightPicture(twin, pendingImage, pendingKey, 'clone');
+		else if (shownKey && scene.sharePlace(this, twin)) scene.noteShown(twin, shownKey);
+	}
+
+	/** @internal Forgets the light's picture, and frees its place when no other light shows it. */
+	dropImage(): void {
+		this.pendingImage = null;
+		this.pendingKey = null;
+		this.scene.noteShown(this, null);
+		if (this.id !== 0) this.scene.core.glue.removeLightImage(this.id);
 	}
 
 	/** Sets the color. It allocates nothing, so a sketch can change the color in every frame. */
@@ -2884,6 +2901,32 @@ export class PointLight extends Light {
 	setShadow(shadow: LightShadowOptions): void {
 		this.shadow('setShadow', shadow);
 	}
+
+	/**
+	 * Throws a real lamp's pattern in every direction, or `null` to go back to even light. The
+	 * pattern comes from a lamp maker's file, which `readLampFile` of `@null3d/engine/lamps` reads.
+	 * It is 1 where the lamp is brightest, so an intensity in candela is the light's strength there.
+	 * The pattern's straight down lies along the light's own -Y axis, and its horizontal angles
+	 * start at the light's -Z axis, so the light's rotation turns it. Lights that show the same
+	 * pattern object share one of the 32 places for pictures, so keep the pattern as it is while a
+	 * light shows it. Set it at setup or now and then, not in every frame.
+	 */
+	setMap(map: LightPattern | null): void {
+		setLightPicture(this, map, 'setMap', true, false);
+	}
+
+	/** @internal A copy shows the same pattern. */
+	override twin(handle: number): Object3D {
+		const twin = super.twin(handle) as PointLight;
+		this.shareImageWith(twin);
+		return twin;
+	}
+
+	/** Removes the light at the next frame, and its hold on its pattern's place. */
+	override destroy(): void {
+		this.dropImage();
+		super.destroy();
+	}
 }
 
 /**
@@ -2893,12 +2936,6 @@ export class PointLight extends Light {
  * @category api/lights
  */
 export class SpotLight extends Light {
-	/**
-	 * @internal The texture that the light's picture comes from, as `setMap` gave it, or null: a
-	 * later picture cancels its copy, and a copy of the light asks for it again.
-	 */
-	mapTexture: Texture | null = null;
-
 	/** Sets the distance in meters where the light ends, above 0. */
 	setRange(range: number): void {
 		this.rangeIn[0] = range;
@@ -2934,53 +2971,26 @@ export class SpotLight extends Light {
 	 * sRGB pixels, or a texture that the engine copies once: a texture larger than 512 texels a
 	 * side is reduced, and one that changes every frame, such as a video's or a render pass's,
 	 * throws E1112, because the copy would show a single frame. The picture blurs where its detail
-	 * is finer than the screen's pixels, as on a surface far from the camera. Up to 32 lights show
-	 * pictures at once, and rectangle and spot lights share those places. A new picture takes up to
-	 * a few tens of milliseconds, so set it at setup or now and then, not in every frame.
+	 * is finer than the screen's pixels, as on a surface far from the camera. Up to 32 pictures
+	 * show at once, and every kind of light shares those places. A copy that `scene.clone` makes
+	 * shares its light's place, and every other light that you give a map takes a place of its own. A
+	 * new picture takes up to a few tens of milliseconds, so set it at setup or now and then, not in
+	 * every frame.
 	 */
 	setMap(map: LightImagePixels | Texture | null): void {
-		const call = 'setMap';
-		if (DEV) checkLive(call, this);
-		if (map instanceof Texture) {
-			checkMapTexture(call, map, this);
-			this.pendingImage = null;
-			this.mapTexture = map;
-			writeLightTexture(this, map, call);
-			return;
-		}
-		this.mapTexture = null;
-		if (map !== null && DEV) checkLightImage(call, map, this);
-		this.pendingImage = map;
-		writeLightImage(this, map, call);
+		setLightPicture(this, map, 'setMap', false, true);
 	}
 
-	/**
-	 * @internal A copy shows the same picture. A picture from a texture comes from the texture
-	 * again, so a destroyed texture leaves the copy with its color alone, and the next frame
-	 * reports E1112.
-	 */
+	/** @internal A copy shows the same picture. */
 	override twin(handle: number): Object3D {
 		const twin = super.twin(handle) as SpotLight;
-		this.copyImageTo(twin);
-		const texture = this.mapTexture;
-		if (texture?.live) {
-			twin.mapTexture = texture;
-			writeLightTexture(twin, texture, 'clone');
-		} else if (texture) {
-			const error = new EngineError(
-				'E1112',
-				`clone() copied ${this.describe()}, whose map comes from a texture that texture.destroy() destroyed, so the copy shows no picture. Give the copy a map with setMap.`,
-			);
-			this.scene.queueImage(Promise.reject(error));
-		}
+		this.shareImageWith(twin);
 		return twin;
 	}
 
 	/** Removes the light at the next frame, and frees its picture's place. */
 	override destroy(): void {
-		this.pendingImage = null;
-		this.mapTexture = null;
-		if (this.id !== 0) this.scene.core.glue.removeLightImage(this.id);
+		this.dropImage();
 		super.destroy();
 	}
 
@@ -3080,86 +3090,108 @@ export class RectAreaLight extends Light {
 	 * picture's average color, so a mostly dark picture lights little around it. The picture's top
 	 * row lies along the light's +Y axis, and it reads the right way round from the lit side. The
 	 * engine keeps the picture's detail up to 512 texels a side, so shiny surfaces show it sharp
-	 * and rough ones blurred. Up to 32 lights show pictures at once. A new picture allocates and
-	 * takes up to a few tens of milliseconds, so set it at setup or now and then, not in every
-	 * frame.
+	 * and rough ones blurred. Up to 32 pictures show at once, and every kind of light shares those
+	 * places. A copy shares its light's place. A new picture allocates and takes up to a few tens
+	 * of milliseconds, so set it at setup or now and then, not in every frame.
 	 */
 	setImage(image: LightImagePixels | null): void {
-		const call = 'setImage';
-		if (DEV) checkLive(call, this);
-		if (image !== null && DEV) checkLightImage(call, image, this);
-		this.pendingImage = image;
-		writeLightImage(this, image, call);
+		setLightPicture(this, image, 'setImage', false, false);
 	}
 
 	/** @internal A copy shows the same picture. */
 	override twin(handle: number): Object3D {
 		const twin = super.twin(handle) as RectAreaLight;
-		this.copyImageTo(twin);
+		this.shareImageWith(twin);
 		return twin;
 	}
 
 	/** Removes the light at the next frame, and frees its picture's place. */
 	override destroy(): void {
-		this.pendingImage = null;
-		if (this.id !== 0) this.scene.core.glue.removeLightImage(this.id);
+		this.dropImage();
 		super.destroy();
 	}
 }
 
+/** What a light's picture comes from: pixels, a lamp's pattern, or a texture. */
+export type LightPicture = LightImagePixels | Texture;
+
+/** Names one picture of the lights that show it: a lamp's pattern itself, or a new object. */
+export type PictureKey = LightPattern | Readonly<Record<string, never>>;
+
 /**
- * Writes `image` into the light tables for `light`, or frees its place for `null`. The resampler
- * loads on first use, so a page that sets no picture downloads none of it. The light keeps the
- * pixels until a task writes them, which `imagesSettled` waits for.
+ * Shows `picture` on `light` in place of the one it shows, or frees its place for `null`.
+ * `everyDirection` says whether the light takes a picture of every direction, as a lamp's pattern
+ * is, or a flat one. `takesTexture` says whether the light accepts a still texture as its picture.
  */
-function writeLightImage(light: Light, image: LightImagePixels | null, call: string): void {
-	const { scene } = light;
-	const { core } = scene;
-	if (image === null) {
-		core.check(core.glue.removeLightImage(light.id), call, light.label, true);
+function setLightPicture(
+	light: Light,
+	picture: LightPicture | null,
+	call: string,
+	everyDirection: boolean,
+	takesTexture: boolean,
+): void {
+	if (DEV) checkLive(call, light);
+	if (picture === null) {
+		light.dropImage();
 		return;
 	}
-	const id = light.id;
-	scene.queueImage(
-		import('./light-images').then(({ lightImageSize, lightImageHalves, prepareLightImage }) => {
-			if (light.id !== id || light.pendingImage !== image) return;
-			const size = lightImageSize(image.width, image.height);
-			const at = core.checkGrowth(core.glue.lightImage(id, size), call, light.label);
-			prepareLightImage(image, core.view(Uint16Array, at, lightImageHalves(size)), size);
-			core.check(core.glue.finishLightImage(id), call, light.label, true);
-			// The core holds the picture now, and copies it for a copy of the light.
-			light.pendingImage = null;
+	if (picture instanceof Texture) {
+		if (DEV && !takesTexture)
+			throw new EngineError(
+				'E1108',
+				`${call}() got a texture on ${light.describe()}, which takes a picture of pixels. Give the picture's pixels instead.`,
+			);
+		if (takesTexture) checkMapTexture(call, picture, light);
+	} else if (DEV) checkLightImage(call, picture, light, everyDirection);
+	const key = everyDirection ? (picture as LightPattern) : {};
+	writeLightPicture(light, picture, key, call);
+}
+
+/**
+ * Asks for `picture`, which `key` names, on `light`. The module that writes it loads on first use,
+ * so a page that sets no picture downloads none of it. The light keeps the picture until a task
+ * writes it, which `imagesSettled` waits for.
+ */
+function writeLightPicture(
+	light: Light,
+	picture: LightPicture,
+	key: PictureKey,
+	call: string,
+): void {
+	light.pendingImage = picture;
+	light.pendingKey = key;
+	const { id } = light;
+	light.scene.queueImage(
+		import('./light-images').then(({ writeLightImage }) => {
+			if (light.id === id && light.pendingKey === key) writeLightImage(light, picture, key, call);
 		}),
 	);
 }
 
-/** Throws E1108 for pixels whose size or data a light's image cannot take. */
-function checkLightImage(call: string, image: LightImagePixels, light: Light): void {
+/**
+ * Throws E1108 for pixels whose size or data a light's image cannot take, and for a picture of the
+ * other kind: one of every direction for a light that takes a flat one, or the other way round.
+ */
+function checkLightImage(
+	call: string,
+	image: LightImagePixels,
+	light: Light,
+	everyDirection: boolean,
+): void {
 	const { width, height, data } = image;
 	const whole = (n: number) => Number.isInteger(n) && n > 0;
 	if (!whole(width) || !whole(height) || !data || data.length < width * height * 4)
 		throw new EngineError(
 			'E1108',
-			`${call}() got an image of ${width} x ${height} pixels with ${data?.length ?? 0} bytes on ${light.describe()}, which needs a whole width and height above 0 and 4 bytes per pixel.`,
+			`${call}() got an image of ${width} x ${height} pixels with ${data?.length ?? 0} numbers on ${light.describe()}, which needs a whole width and height above 0 and 4 numbers per pixel.`,
 		);
-}
-
-/**
- * Gives `light` a picture whose texels come from `texture`: the resampler picks the image's size
- * from the texture's, and a task asks the frame builder for the copy, which `imagesSettled` waits
- * for. The frame builder copies once, when the texture's texels reach the GPU.
- */
-function writeLightTexture(light: SpotLight, texture: Texture, call: string): void {
-	const { scene } = light;
-	const { core } = scene;
-	const id = light.id;
-	scene.queueImage(
-		import('./light-images').then(({ lightImageSize }) => {
-			if (light.id !== id || light.mapTexture !== texture || !texture.live) return;
-			const size = lightImageSize(texture.width, texture.height);
-			core.check(core.glue.setLightMapTexture(id, texture.handle, size), call, light.label, true);
-		}),
-	);
+	if ('everyDirection' in image !== everyDirection)
+		throw new EngineError(
+			'E1108',
+			everyDirection
+				? `${call}() got a flat picture on ${light.describe()}, which shines in every direction. Give the pattern of a lamp file that readLampFile read, or use a spot light.`
+				: `${call}() got a pattern of every direction on ${light.describe()}, which takes a flat picture. Give a point light the pattern, or a spot light the picture that the lamp file's cone() makes.`,
+		);
 }
 
 /** Throws E1112 for a texture that a spot light's map cannot copy into its image. */
@@ -3349,8 +3381,8 @@ export class InstanceBatch implements ViewHolder {
 	 * The rows' distance ranges, two floats per row: the start distance at `2i` and the end
 	 * distance at `2i + 1`, when the batch was created with `ranges`. A row draws between them,
 	 * with a fade at each edge. `setDrawRange` sets every row's, and a later write to this array
-	 * changes one row. Write it at setup: the engine reads it when it next rebuilds its draw
-	 * tables, which `setDrawRange` and a new object or batch make.
+	 * changes one row. Mark the rows that you change with `markDirty`, and the next frame takes
+	 * their new ranges.
 	 */
 	get ranges(): Float32Array | undefined {
 		return this.views().ranges;
@@ -4103,6 +4135,11 @@ function propertyPath(
 	);
 }
 
+/** The strength that capsule shadows start with, which the core's default gives, in 32 bits. */
+const CAPSULE_SHADOW_STRENGTH = new Float32Array(
+	new Uint32Array([C.CAPSULE_DEFAULT_STRENGTH_BITS]).buffer,
+)[0] as number;
+
 /**
  * The scene: every object, the active camera, the lights and the background.
  *
@@ -4126,8 +4163,10 @@ export class Scene implements ViewHolder {
 	private areaTablesLoad: Promise<AreaLightTables> | undefined;
 	/** @internal The area lights' tables' failure before the code arrived, once: the frame loop reports it. */
 	private areaTablesFailure: EngineError | undefined;
-	/** @internal The tasks that write the pictures that `RectAreaLight.setImage` and `SpotLight.setMap` set. */
+	/** @internal The tasks that write the pictures that the lights' `setImage` and `setMap` set. */
 	private readonly imageTasks = new Set<Promise<void>>();
+	/** The lights that show each picture, by its key, so another light can show it from their place. */
+	private readonly shownBy = new WeakMap<PictureKey, Set<Light>>();
 	/** @internal The picture that failed to write, once: the frame loop reports it. */
 	private imageFailure: unknown;
 	/** @internal The draws that answer each frame whether their feature is ready. */
@@ -4179,6 +4218,33 @@ export class Scene implements ViewHolder {
 		});
 		this.imageTasks.add(settled);
 		void settled.finally(() => this.imageTasks.delete(settled));
+	}
+
+	/** @internal Notes that `light` shows the picture that `key` names, or none for `null`. */
+	noteShown(light: Light, key: PictureKey | null): void {
+		const { shownBy } = this;
+		if (light.shownKey) shownBy.get(light.shownKey)?.delete(light);
+		light.shownKey = key;
+		if (key === null) return;
+		const lights = shownBy.get(key);
+		if (lights) lights.add(light);
+		else shownBy.set(key, new Set([light]));
+	}
+
+	/**
+	 * @internal Lets `to` show the picture of `from` from the same place, and returns whether `from`
+	 * has one. The core's list of lights with pictures may grow its memory.
+	 */
+	sharePlace(from: Light, to: Light): boolean {
+		const { core } = this;
+		const shared = core.glue.shareLightImage(from.id, to.id) !== 0;
+		core.refresh();
+		return shared;
+	}
+
+	/** @internal A light that shows the picture that `key` names now, or undefined. */
+	lightShowing(key: PictureKey): Light | undefined {
+		return this.shownBy.get(key)?.values().next().value;
 	}
 
 	/** @internal The picture that failed to write, once: the frame loop reports it. */
@@ -4235,6 +4301,22 @@ export class Scene implements ViewHolder {
 	private vertexDrawMesh: MeshGeometry | undefined;
 	/** The segment mesh of line batches, which every line batch shares, made with the first. */
 	private lineMesh: MeshGeometry | undefined;
+	/** @internal True when the device draws the screen texture's float render targets. */
+	screenTargets = true;
+	/** @internal Asks for the code of capsule shadows. */
+	needCapsules: () => void = () => {};
+	/** The strength that `setCapsuleShadows` last set. */
+	private capsuleStrength = CAPSULE_SHADOW_STRENGTH;
+	/** The capsules the array in the core has room for. */
+	private capsuleCapacity = 0;
+	/** The array of capsules in the core's memory, made again after it grows or moves. */
+	private capsuleView: Float64Array | undefined;
+	/** The memory's generation that `capsuleView` was made in. */
+	private capsuleGeneration = -1;
+	/** True while the core draws capsules that the scene gave. */
+	private capsuleGiven = false;
+	/** True once a development build warned that capsule shadows stay off on this device. */
+	private warnedNoCapsules = false;
 	/** Raycasts and overlap queries, made on the first query. */
 	private sceneQueries: SceneQueries | undefined;
 	/** GPU picking's queries, made on the first pick. */
@@ -4398,6 +4480,8 @@ export class Scene implements ViewHolder {
 		this.setFog(null);
 		this.overrideMaterial = null;
 		this.setDecalLayers(C.LAYERS_DEFAULT);
+		this.groundCover?.destroy();
+		this.groundCover = undefined;
 		this.activeCameraValue = undefined;
 		this.shadowCamera = undefined;
 		this.passCameras.fill(undefined);
@@ -4409,6 +4493,18 @@ export class Scene implements ViewHolder {
 		this.particleMesh = undefined;
 		this.vertexDrawMesh = undefined;
 		this.lineMesh = undefined;
+		this.capsuleCapacity = 0;
+		this.capsuleView = undefined;
+		this.capsuleGeneration = -1;
+		if (this.capsuleGiven) {
+			this.capsuleGiven = false;
+			this.core.check(this.core.glue.setCapsules(0), 'destroy', undefined, true);
+		}
+		if (this.capsuleStrength !== CAPSULE_SHADOW_STRENGTH) {
+			this.capsuleStrength = CAPSULE_SHADOW_STRENGTH;
+			this.core.callValues()[0] = CAPSULE_SHADOW_STRENGTH;
+			this.core.check(this.core.glue.setCapsuleStrength(), 'destroy', undefined, true);
+		}
 		this.particleBuffers = 0;
 		this.vertexDraws = 0;
 		this.batchRows = 0;
@@ -4432,6 +4528,8 @@ export class Scene implements ViewHolder {
 		this.currentViews = undefined;
 		this.morphGeneration = -1;
 		this.morphTable = NO_FLOATS;
+		this.capsuleView = undefined;
+		this.capsuleGeneration = -1;
 	}
 
 	/** @internal The cameras of the last frames, for `screenToRay` and `worldToScreen`. */
@@ -6334,7 +6432,9 @@ export class Scene implements ViewHolder {
 
 	/** Light from a point in every direction, out to `range` meters, which it needs. */
 	createPointLight(options: PointLightOptions): PointLight {
-		return this.createLight(PointLight, C.LIGHT_KIND_POINT, options, 'createPointLight');
+		const light = this.createLight(PointLight, C.LIGHT_KIND_POINT, options, 'createPointLight');
+		if (options.map) light.setMap(options.map);
+		return light;
 	}
 
 	/** Light from a point in a cone, out to `range` meters, which it needs. */
@@ -6530,6 +6630,143 @@ export class Scene implements ViewHolder {
 	setDecalLayers(mask: number): void {
 		if (DEV) checkLayers('setDecalLayers', mask);
 		this.core.glue.setDecalLayers(mask >>> 0);
+	}
+
+	/**
+	 * Gives the capsules whose soft shadows darken the ambient light on the ground and on walls near
+	 * them, such as one for each person who stands in shade. `capsules` holds seven numbers for each
+	 * one, in meters: the two ends of its segment in world space, `ax, ay, az, bx, by, bz`, then its
+	 * radius. The ends are the centers of the capsule's two end balls. For a standing person, put the
+	 * lower end one radius above the ground, and the upper end one radius below the top of the head.
+	 * `count` gives how many of the array's capsules draw, all of them by default.
+	 *
+	 * Each call replaces the capsules and allocates nothing, so a sketch can fill one typed array and
+	 * pass it in each frame. Null or a count of 0 removes them. The patch fades to nothing about 1.5 m
+	 * from the capsule's surface. It never darkens the sun's direct light. Where ambient occlusion
+	 * darkens the same surface, the darker of the two counts, and `ao.intensity` scales both.
+	 *
+	 * The shadows draw on every quality preset. They stay off on a device without float render targets,
+	 * and on a page whose `leaveOut` names `'screen_light'`, where development builds throw E1449.
+	 * Throws E1213 for a count out of range or an array whose length is not a multiple of seven.
+	 * Development builds also throw E1213 for a radius that is not positive, and E1203 for a number
+	 * that is not finite.
+	 */
+	setCapsuleShadows(capsules: ArrayLike<number> | null, count?: number): void {
+		const call = 'setCapsuleShadows';
+		const { core } = this;
+		let drawn = 0;
+		let most = 0;
+		if (capsules !== null) {
+			const floats = capsules.length;
+			if (floats % C.CAPSULE_FLOATS !== 0)
+				throw new EngineError(
+					'E1213',
+					`${call}() got ${floats} numbers; a capsule takes ${C.CAPSULE_FLOATS}, the two ends of its segment and its radius.`,
+				);
+			most = floats / C.CAPSULE_FLOATS;
+			drawn = count ?? most;
+			if (!Number.isInteger(drawn) || drawn < 0 || drawn > most)
+				throw new EngineError(
+					'E1213',
+					`${call}() got ${String(drawn)} for count; it takes a whole number from 0 to ${most}, the array's capsules.`,
+				);
+			if (DEV) {
+				for (let k = 0; k < drawn; k++) {
+					const at = k * C.CAPSULE_FLOATS;
+					for (let i = 0; i < 6; i++) {
+						const value = capsules[at + i] as number;
+						if (!Number.isFinite(value))
+							throw new EngineError(
+								'E1203',
+								`${call}() got ${String(value)} for a capsule's segment; it takes finite numbers in meters.`,
+							);
+					}
+					const radius = capsules[at + 6] as number;
+					if (!(radius > 0 && Number.isFinite(radius)))
+						throw new EngineError(
+							'E1213',
+							`${call}() got ${String(radius)} for the radius of capsule ${k}; it takes a positive number of meters.`,
+						);
+				}
+			}
+		}
+		if (drawn > 0) core.useLighting('screen_light', call);
+		// Shaders without the screen's light would never read what the pass draws.
+		const available = this.screenTargets && !core.leftOut.includes('screen_light');
+		if (DEV && drawn > 0 && !this.screenTargets && !this.warnedNoCapsules) {
+			this.warnedNoCapsules = true;
+			console.warn(
+				'null3D: capsule shadows stay off on this device: they need float render targets, and the device has none. See the post-processing concepts page.',
+			);
+		}
+		if (capsules === null || drawn === 0 || !available) {
+			if (this.capsuleGiven) {
+				this.capsuleGiven = false;
+				core.check(core.glue.setCapsules(0), call, undefined, true);
+			}
+			return;
+		}
+		// The whole array goes over in one native copy, whatever the count: a view of its first part
+		// would be an object in every frame.
+		if (most > this.capsuleCapacity) {
+			const capacity = Math.max(most, 16, this.capsuleCapacity * 2);
+			core.checkGrowth(core.glue.reserveCapsules(capacity), call, undefined, true);
+			this.capsuleCapacity = capacity;
+			this.capsuleView = undefined;
+		}
+		this.capsuleArray().set(capsules);
+		core.check(core.glue.setCapsules(drawn), call, undefined, true);
+		this.capsuleGiven = true;
+		if (this.capsuleStrength > 0) this.needCapsules();
+	}
+
+	/**
+	 * Sets how much of the ambient light a capsule hides at most, from 0 to 1. It starts at 0.6 and
+	 * stays until another call sets it. At 0 the capsule shadows turn off. Throws E1203 for
+	 * a number that is not finite and E1213 for one outside 0 to 1.
+	 */
+	setCapsuleShadowStrength(strength: number): void {
+		const call = 'setCapsuleShadowStrength';
+		if (!(typeof strength === 'number' && Number.isFinite(strength)))
+			throw new EngineError('E1203', `${call}() got ${String(strength)} for strength.`);
+		if (strength < 0 || strength > 1)
+			throw new EngineError('E1213', `${call}() got ${strength} for strength; it takes 0 to 1.`);
+		this.capsuleStrength = strength;
+		if (strength > 0 && this.capsuleGiven) this.needCapsules();
+		const { core } = this;
+		core.callValues()[0] = strength;
+		core.check(core.glue.setCapsuleStrength(), call, undefined, true);
+	}
+
+	/** The capsules' array in the core's memory, made again after the memory grew or it moved. */
+	private capsuleArray(): Float64Array {
+		const { core } = this;
+		if (this.capsuleView === undefined || this.capsuleGeneration !== core.generation) {
+			this.capsuleView = core.f64(
+				core.glue.capsuleRecords(),
+				this.capsuleCapacity * C.CAPSULE_FLOATS,
+			);
+			this.capsuleGeneration = core.generation;
+		}
+		return this.capsuleView;
+	}
+
+	/** The ground that hides reflections' surfaces, while there is one. */
+	private groundCover: GroundCover | undefined;
+
+	/**
+	 * Tells the engine about ground that hides what is behind it, such as a terrain drawn from a
+	 * height field, so a reflection pass rests while the ground hides the surfaces of its `shownBy`.
+	 * It draws nothing. The ground is a square about the world's origin, and `options` gives the
+	 * lowest height of each of its cells. It hides nothing until `show` says how the ground draws.
+	 * A scene holds one cover, so a new one ends the one before. The terrain add-on makes it for its
+	 * ground. Throws E1208 for a size, a count of cells or a list of heights that it does not take.
+	 */
+	createGroundCover(options: GroundCoverOptions): GroundCover {
+		const cover = new GroundCover(this.core, options);
+		this.groundCover?.end();
+		this.groundCover = cover;
+		return cover;
 	}
 
 	/** The material that every mesh of the main pass draws with, or null while each uses its own. */

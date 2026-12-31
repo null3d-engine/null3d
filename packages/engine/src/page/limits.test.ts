@@ -8,6 +8,7 @@ import {
 	PERMUTATION_HALF,
 	PERMUTATION_TONE_MAP,
 } from '../generated/gpu';
+import { presetSettings, QUALITY_PRESETS } from '../quality/presets';
 import type { Tier } from '../render/renderer';
 import {
 	type AntialiasMode,
@@ -274,6 +275,39 @@ describe('sceneColorFormat', () => {
 			C.CAPABILITY_TRANSIENT_ATTACHMENTS | F16,
 		);
 		expect(coreDevice('webgpu', report({}), PLAIN).capabilities).toBe(F16);
+	});
+
+	it('draws FXAA on every preset but Ultra on each kind of device and GPU path, unless the page asks (D-556)', () => {
+		const withThem = report({});
+		withThem.webgpu.transientAttachments = true;
+		const codes = {
+			none: C.ANTIALIAS_NONE,
+			fxaa: C.ANTIALIAS_FXAA,
+			msaa: C.ANTIALIAS_MSAA,
+		} as const;
+		for (const tier of ['webgpu', 'webgpu-compat', 'webgl2'] as const)
+			for (const given of [report({}), withThem])
+				for (const kind of ['phone', 'tablet', 'desktop'] as const) {
+					const mobile = kind !== 'desktop';
+					// A phone or tablet that would keep MSAA's samples in memory draws FXAA on WebGPU (D-450).
+					const keepsSamples = mobile && tier !== 'webgl2' && !given.webgpu.transientAttachments;
+					const ultra = keepsSamples ? codes.fxaa : codes.msaa;
+					for (const page of [undefined, 'none', 'fxaa', 'msaa'] as const) {
+						const drawn = QUALITY_PRESETS.map((preset) => {
+							const { antialias } = presetSettings(preset, { antialias: page }, tier);
+							return coreDevice(tier, given, { ...PLAIN, mobile, antialias }).antialias;
+						});
+						const asked = page === 'msaa' ? ultra : page && codes[page];
+						expect([tier, kind, page, ...drawn]).toEqual([
+							tier,
+							kind,
+							page,
+							...(asked === undefined
+								? [codes.fxaa, codes.fxaa, codes.fxaa, ultra]
+								: [asked, asked, asked, asked]),
+						]);
+					}
+				}
 	});
 
 	it('smooths with FXAA on a phone or tablet whose device keeps multisampled targets', () => {

@@ -1,6 +1,8 @@
 # D-282: A cache of still casters in a directional light's cascades
 
-Status: decided for a build after 1.0, for the WebGPU path. Nothing is built yet. Task: M3-R11.
+Status: built for the WebGPU path (`crates/null3d-render/src/still_shadows.rs`), behind the
+`keepStillShadows` quality setting. [As built](#as-built) names where the build differs. The gain of
+the build is not measured yet. Task: M3-R11.
 
 Summary: In Creek at Medium, the two cascade draws cost 0.74 to 0.84 ms a frame. Of that, 0.65 to
 0.74 ms draws casters that stand still. A whole 2,048-texel layer copies in 0.0108 ms. With a
@@ -149,23 +151,19 @@ and 228 MiB, so the second atlas stays under it at every preset.
 ### The restore
 
 A kept frame must put the static depth back into the live layer. The probe times a copy of one
-2,048-texel `depth16unorm` layer, whole and in rectangles, and the clear-and-store and load-and-store
+2,048-texel `depth16unorm` layer, and the clear-and-store and load-and-store
 passes that D-16 measured. It brackets each run with two one-invocation mark passes, whose cost the
 figures include. It ran in a quiet window of its own, with a 1-minute load under 8.
 
 | Restore form | Median, ms | Fifth to ninety-fifth, ms |
 | --- | --- | --- |
 | copy, whole layer | 0.0108 | -0.0023 to 0.0956 |
-| copy, half across | 0 | 0 to 0 |
-| copy, quarter across | 0 | 0 to 0 |
-| copy, eighth across | 0 | 0 to 0 |
 | clear and store | 0.0070 | -0.0114 to 0.0879 |
 | load and store | 0.0072 | -0.0175 to 0.1080 |
 
-The timer resolved only the whole-layer copy. A half, quarter or eighth of the layer read zero: its
-copy is shorter than one step of the timer. A dirty-rectangle restore therefore costs at most the
-whole-layer copy, and likely less. The negative fifth percentiles are marks whose timestamps came
-back out of order.
+A restore copies the whole layer. WebGPU refuses to copy a part of a depth texture, and Chromium 159
+says so: "The entire subresource must be copied" for the layer's level. The negative fifth
+percentiles are marks whose timestamps came back out of order.
 
 The probe never drew casters into its source layer, so that layer may copy faster than a live
 cascade layer whose depth varies. An uncompressed copy of the same 8 MiB at this machine's memory
@@ -190,7 +188,7 @@ the look matters.
   saving is 0.576 ms, or 7.0% of the 8.19 ms frame. That is 2.3 times the rule's bar. The cache
   fails only when the restore costs more than 0.204 ms a layer.
 - The cache holds each cascade's still casters in a second depth atlas. A kept frame restores the
-  layer, by a copy or by dirty rectangles around the movers, and draws the movers over it. A stale
+  layer with a whole copy and draws the movers over it. A stale
   frame redraws every caster into the cache.
 - Six things make a layer stale. The sun turns more than the step. The box no longer holds the fresh
   slice. A still caster moves, turns, scales, shows, hides, or changes its layers, material or mesh.
@@ -219,12 +217,82 @@ the look matters.
 - **A sway distance on the grass.** It would rest the far cascade for free, but the far grass's
   shadow would stop swinging. The cache keeps the picture. A scene that does not need the movement
   may take the fade instead.
+- **Restoring only rectangles around the movers.** WebGPU copies a depth layer whole or not at all.
 - **A second map that each lookup reads twice.** D-16 rejected it for doubling the filter's reads.
 - **A cache layer with fewer texels.** It would soften the static casters' shadows.
 
+## As built
+
+- The cache serves every cascade that draws, not only one that a mover touches: a flight draws each
+  cascade again at its turns with no mover in it.
+- The sun does not step. A layer goes stale when the light turns by a quarter of its texel, which is
+  finer than a quarter of a degree in a wide map. Under a sun that turns in every frame, a cascade
+  whose layer served fewer than two draws keeps none for its next eight, and draws all its casters.
+- Each cascade's box is a thirty-second part wider than its slice's sphere. Without that slack a
+  camera that moves leaves the box in the next frame, and the layer never pays. The texels grow by
+  the same share.
+- A still caster's level of detail follows the cascade's texels, as above. Its distance bands and its
+  fade range follow the camera. So a layer also goes stale once the camera has travelled a
+  twenty-fifth of the cascade's reach. That is half of the band over which such a caster fades. It
+  goes stale after about 64 frames too.
+- A caster with a shorter range fades over a shorter band. So the reach is then the shortest range
+  that ends, or starts, within the cascade's slice or past it. A caster whose range ends before the
+  slice counts for the slices nearer by, where its shadow meets the ground. Only the far end of a
+  long shadow can come late there. A scene whose casters all have long ranges pays nothing.
+- A row that moves by whole cells of 1,024 meters stays the same relative to its cell. The core
+  keeps one bit for each object and row whose cell the last update changed. Such a caster makes
+  every layer stale, because the cell that it left is not known.
+- Each level of a mesh casts from the same map. When one level takes new vertices, or names a
+  material that sways, every level draws with the casters that move. With its levels in two maps, a
+  caster would lose its shadow where it changes from one level to another.
+- A camera that stops away from where a layer drew makes it draw once more, since no later frame would
+  put such a caster right. A view at rest ages no layer.
+- A layer whose box is wider than a new one would be goes stale, as after a zoom or a shorter shadow
+  distance. So does every layer when the lens or the canvas changes, or the render scale
+  that the casters' levels count by.
+- What gives a still caster its shape counts by the rules that the other shadow maps follow
+  ([D-528](D-528-far-shadows-follow-by-a-texel.md)): a material's values, new
+  texels from an image or a render pass, a mesh's vertices, and the matrix, color and values of a
+  batch row. Only the layers whose boxes hold such a caster go stale. A batch of more than 4,096
+  rows counts for every layer.
+- A batch row that takes a new draw range counts too. A row that leaves its cell of the world counts
+  where it stood and where it stands.
+- A caster that comes into its draw range or leaves it because the camera moved does not count by
+  itself. Its layer follows by the camera's travel, as above, while the tiles of the other lights
+  follow in the same frame.
+- Turning the setting on or off makes the shadow map again, as only a map that takes copies has the
+  usage for them. So every cascade draws in that frame, whatever its turn.
+- The still map takes only the memory that the shadow maps leave of `shadowMemoryMiB`
+  ([D-553](D-553-fixed-limits.md)), which also counts it. The preset's limit is
+  16, 72 and 256 MiB on Low, Medium and High, and Ultra has none. The sun's cascades and the atlas of
+  the other lights count first.
+- High's limit was 96 MiB, a first figure that no one had measured. The Island asked for four cascades
+  of 4,096 texels at High, 128 MiB, so it kept no layer there. On an M3 Max its frames then gained
+  nothing over the build before. At 256 MiB all four layers fit while no lamp casts.
+- With its layers kept, the Island drew faster still at 2,048 texels, where the maps and their layers
+  take 64 MiB. On an M3 Max at High, 3,024 x 1,720 pixels, by day, its frames in flight went from 41.7
+  to 39.0 ms, 47.2 to 43.5 ms and 44.5 to 39.3 ms in three views. In the second view the shadow passes
+  got no cheaper, so chance can explain that gain. Leaf shadows close to the camera get softer, and the
+  thinnest lines fade. The owner chose 2,048 from the pictures. The limit stays at 256 MiB, for a page
+  that asks for larger maps or has many lamps.
+- The cascades take layers in the order second, third, fourth, nearest. They give layers up in the
+  frame that has no room for them, and take them back after 120 frames with room.
+- A layer keeps the format and the size of the shadow map's, because a copy needs both to be the same.
+
+  | Shadow maps on High | Cascades | Still map | Together |
+  | --- | --- | --- | --- |
+  | 2 cascades of 2,048 texels | 16 MiB | 16 MiB | 32 MiB |
+  | 3 cascades of 2,048 texels | 24 MiB | 24 MiB | 48 MiB |
+  | 3 of 2,048 texels, 64 MiB of atlas | 24 MiB | 24 MiB | 112 MiB |
+  | 4 cascades of 2,048 texels | 32 MiB | 32 MiB | 64 MiB |
+  | 4 cascades of 4,096 texels | 128 MiB | 128 MiB | 256 MiB |
+  | 4 of 4,096 texels, 64 MiB of atlas | 128 MiB | 64 MiB | 256 MiB |
+- The draws into the still map have a pass role of their own, so a GPU time tells them from the
+  cascades' passes.
+
 ## Consequences
 
-- The engine gains a second cascade atlas, a sun-step setting, the cache's staleness tests and the
+- The engine gains a second cascade atlas, the cache's staleness tests and the
   layer restores. The frame graph gains the copies, and the presets gain the memory.
 - The shadows page describes the update under a stepped sun. D-16's still-caster cache is weighed
   again here, with a scene that the engine ships.

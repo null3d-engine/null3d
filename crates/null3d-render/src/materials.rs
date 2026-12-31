@@ -1172,6 +1172,25 @@ pub mod height {
     pub const PIXEL_LAYER: usize = 11;
 }
 
+/// What a call changed of a material's own values, one bit for each kind of value that a caster's
+/// shape may depend on ([`MaterialTable::drain_value_changes`]).
+pub(crate) mod change {
+    /// The opacity.
+    pub const OPACITY: u8 = 1;
+    /// The alpha below which a mask draws nothing.
+    pub const CUTOFF: u8 = 2;
+    /// The transform of the base color map's texture coordinates.
+    pub const UV: u8 = 4;
+    /// What places a displacement map and scales it.
+    pub const HEIGHT: u8 = 8;
+    /// Any other value of the row, such as the base color or the roughness.
+    pub const ROW: u8 = 16;
+    /// A custom value: a uniform that a custom material's WGSL declares.
+    pub const OWN: u8 = 32;
+    /// Every value that the WGSL of a custom material may cut its shape by.
+    pub const CUTS: u8 = OPACITY | CUTOFF | UV | ROW | OWN;
+}
+
 /// The custom values of a material that is not custom: the displacement map's values, with no map,
 /// three.js's default scale of 1 and bias of 0, and the identity texture coordinate transform.
 const DEFAULT_HEIGHT_VALUES: [f32; 12] = [
@@ -1381,6 +1400,10 @@ pub struct MaterialTable {
     changed: Range<u32>,
     /// The ids whose custom values changed since the last upload; empty when none did.
     values_changed: Range<u32>,
+    /// The kinds of values ([`change`]) that calls changed in each material since the last
+    /// [`Self::drain_value_changes`], and the ids of the materials with any.
+    value_changes: Vec<u8>,
+    changed_values: Vec<u32>,
     /// True when a map changed since its layer was last written.
     maps_changed: bool,
     /// The live materials whose light the subsurface blur spreads.
@@ -1441,6 +1464,8 @@ impl MaterialTable {
             capacity,
             changed: 0..0,
             values_changed: 0..0,
+            value_changes: Vec::with_capacity(capacity as usize),
+            changed_values: Vec::with_capacity(capacity as usize),
             maps_changed: false,
             scattering: 0,
             unmapped: 0,
@@ -1477,6 +1502,7 @@ impl MaterialTable {
                 self.single_layer.push(false);
                 self.states.push(State::Live);
                 self.users.push(0);
+                self.value_changes.push(0);
                 self.len() - 1
             }
             None => {
@@ -1742,9 +1768,13 @@ impl MaterialTable {
         }
         let start = id as usize * MATERIAL_FLOATS + at;
         let row = self.values.get_mut(start..start + values.len());
-        row.ok_or(MaterialError::Unknown(id))?
-            .copy_from_slice(values);
+        let row = row.ok_or(MaterialError::Unknown(id))?;
+        let differs = *row != *values;
+        row.copy_from_slice(values);
         self.values_changed = marked(&self.values_changed, id);
+        if differs {
+            self.note_change(id, change::OWN);
+        }
         Ok(())
     }
 
@@ -1845,12 +1875,23 @@ impl MaterialTable {
         }
         let start = id as usize * MATERIAL_FLOATS + at;
         let row = self.rows.get_mut(start..start + values.len());
-        row.ok_or(MaterialError::Unknown(id))?
-            .copy_from_slice(values);
+        let row = row.ok_or(MaterialError::Unknown(id))?;
+        let differs = *row != *values;
+        row.copy_from_slice(values);
         self.mark_row(id);
         // The displacement map holds the normal map's slot, and its vertex stage reads that map's
         // transform from a copy in the custom values, which both stages read on both GPU paths.
         let normal = param::map_uv(MapSlot::Normal as usize);
+        if differs {
+            let what = match at {
+                param::OPACITY => change::OPACITY,
+                param::ALPHA_CUTOFF => change::CUTOFF,
+                param::UV_U | param::UV_V => change::UV,
+                _ if (at == normal || at == normal + 4) && self.has_heights(id) => change::HEIGHT,
+                _ => change::ROW,
+            };
+            self.note_change(id, what);
+        }
         let copy = match at {
             at if at == normal => Some(height::UV_U),
             at if at == normal + 4 => Some(height::UV_V),
@@ -1864,6 +1905,29 @@ impl MaterialTable {
             self.values_changed = marked(&self.values_changed, id);
         }
         Ok(())
+    }
+
+    /// Notes that a call gave a material another value of the kind `what` ([`change`]).
+    fn note_change(&mut self, id: u32, what: u8) {
+        let held = &mut self.value_changes[id as usize];
+        if *held == 0 {
+            self.changed_values.push(id);
+        }
+        *held |= what;
+    }
+
+    /// Each material whose values calls changed since the last call of this, once, with the kinds
+    /// of values that changed ([`change`]). A call that gives a value that the material already has
+    /// changes nothing.
+    pub(crate) fn drain_value_changes(&mut self) -> impl Iterator<Item = (u32, u8)> + '_ {
+        let changes = &mut self.value_changes;
+        let changed = self.changed_values.drain(..);
+        changed.map(|id| (id, std::mem::take(&mut changes[id as usize])))
+    }
+
+    /// True for a material with a displacement map.
+    fn has_heights(&self, id: u32) -> bool {
+        !self.heights[id as usize].is_none()
     }
 
     /// Adds a row to the range that the next frame uploads.
@@ -1950,20 +2014,19 @@ impl MaterialTable {
         if !self.is_live(id) || matches!(self.shading[id as usize], Shading::Custom(_)) {
             return Err(MaterialError::Unknown(id));
         }
-        let start = id as usize * MATERIAL_FLOATS;
-        self.values[start + height::SCALE] = scale;
-        self.values[start + height::BIAS] = bias;
+        let values = &mut self.values[id as usize * MATERIAL_FLOATS..][..MATERIAL_FLOATS];
+        let differs = (values[height::SCALE], values[height::BIAS]) != (scale, bias);
+        values[height::SCALE] = scale;
+        values[height::BIAS] = bias;
         self.values_changed = marked(&self.values_changed, id);
+        if differs && self.has_heights(id) {
+            self.note_change(id, change::HEIGHT);
+        }
         let farthest = bias.abs().max((scale + bias).abs());
         let margin = &mut self.margins[id as usize];
         let grew = farthest > *margin;
         *margin = margin.max(farthest);
         Ok(grew && !self.heights[id as usize].is_none())
-    }
-
-    /// True when any material has a displacement map.
-    pub fn any_displacement(&self) -> bool {
-        self.heights.iter().any(|map| !map.is_none())
     }
 
     /// A material's displacement map, or `Handle::NONE`.
@@ -2430,7 +2493,7 @@ mod tests {
     fn templates_from_64_to_the_first_custom_one_belong_to_the_engine() {
         let mut table = MaterialTable::with_capacity(1);
         let first = template::CUSTOM_FIRST;
-        assert_eq!(first, 136);
+        assert_eq!(first, 143);
         let id = table
             .create(CustomShading::standard(first), 0, [1.0; 4])
             .unwrap();

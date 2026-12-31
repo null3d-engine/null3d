@@ -667,11 +667,30 @@ variants.webgpu = { defs = ["REDUCE"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2", "REDUCE"], targets = ["glsl"] }
 
 # A page downloads the steps of the screen texture, ambient occlusion's and screen-space
-# reflections', when the sketch first turns either on: reflections draw on ambient occlusion's grid
-# and use its depth step. The frames keep the opaque pass without them until the steps' pipelines
-# are built.
+# reflections', when the sketch first turns either on, or gives the first capsule of capsule
+# shadows: reflections and capsules draw on ambient occlusion's grid and use its depth step. The
+# frames keep the opaque pass without them until the steps' pipelines are built.
 [first_use.ao]
 shaders = ["ao", "ao_ms", "ssr", "ssr_reduce", "bounce"]
+
+# Capsule shadows (see capsule.wgsl): a box around each capsule's reach, whose fragment rebuilds
+# the surface from the depth copy, takes its normal from the horizon step and writes the share of
+# the ambient light that the capsule hides into the screen texture's first channel, blended with
+# the smallest of the two and only that channel written. Its group 0 has layout CAPSULE. It draws
+# after ambient occlusion's denoise step on ambient occlusion's grid, so it needs that step's depth
+# copy and normals, and runs without ambient occlusion where the target exists. The WebGL2 variant
+# counts rows from the bottom.
+[shaders.capsule]
+file = "capsule.wgsl"
+by_device = true
+pipelines.main = { vertex = "vs", fragment = "fs" }
+variants.webgpu = { targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], targets = ["glsl"] }
+
+# A page downloads capsule shadows' shader when the sketch first gives capsules, with the steps of
+# ambient occlusion that it draws on (see [first_use.ao]).
+[first_use.capsules]
+shaders = ["capsule"]
 
 # Screen-space bounce light's steps on ambient occlusion's grid (see bounce.wgsl): `trace` casts
 # each texel's rays through the depth copy and writes the light that the frame before showed at
@@ -887,10 +906,19 @@ pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { targets = ["wgsl"] }
 variants.webgl2 = { targets = ["glsl"] }
 
+# The temporal upscale's two steps, a trial (see upscale.wgsl): one at the render size and one at the
+# canvas's. Only WebGPU draws them.
+[shaders.upscale]
+file = "upscale.wgsl"
+by_device = true
+pipelines.convert = { vertex = "vs", fragment = "convert" }
+pipelines.upscale = { vertex = "vs", fragment = "upscale" }
+variants.webgpu = { targets = ["wgsl"] }
+
 # A page downloads temporal anti-aliasing's steps when the sketch first turns it on. The frames
 # draw without it until the steps' pipelines are built.
 [first_use.taa]
-shaders = ["taa", "taa_ms", "taa_copy"]
+shaders = ["taa", "taa_ms", "taa_copy", "upscale"]
 
 # A page downloads the copy when the sketch first adds a scene pass. The pass's texture samples as
 # no texture until the copy's pipeline is built.
@@ -1339,6 +1367,7 @@ file = "sky_volume.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 pipelines.accumulate = { vertex = "vs_accumulate", fragment = "fs_accumulate" }
+pipelines.kept = { vertex = "vs_full", fragment = "fs_kept" }
 pipelines.composite = { vertex = "vs", fragment = "fs_composite" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
@@ -1350,6 +1379,7 @@ file = "sky_volume_physical.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 pipelines.accumulate = { vertex = "vs_accumulate", fragment = "fs_accumulate" }
+pipelines.kept = { vertex = "vs_full", fragment = "fs_kept" }
 pipelines.composite = { vertex = "vs", fragment = "fs_composite" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
@@ -1362,6 +1392,7 @@ file = "sky_volume_layers.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 pipelines.accumulate = { vertex = "vs_accumulate", fragment = "fs_accumulate" }
+pipelines.kept = { vertex = "vs_full", fragment = "fs_kept" }
 pipelines.composite = { vertex = "vs", fragment = "fs_composite" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
@@ -1371,7 +1402,7 @@ variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["
 [shaders.cloud_shadow]
 file = "sky_volume_layers.wgsl"
 by_device = true
-pipelines.main = { vertex = "vs_accumulate", fragment = "fs_shadow" }
+pipelines.main = { vertex = "vs_full", fragment = "fs_shadow" }
 variants.webgpu = { defs = ["SHADOW_MAP"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2", "SHADOW_MAP"], targets = ["glsl"] }
 
@@ -1383,6 +1414,18 @@ first_use = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { defs = ["SUN_JOIN"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["SUN_JOIN", "WEBGL2"], targets = ["glsl"] }
+
+# The highest casters of each part of the sun's shadow map, which the soft edges read before their
+# search (see sun_reach.wgsl). WebGL2 has no such shader, and its search reads every place.
+[shaders.sun_reach]
+file = "sun_reach.wgsl"
+by_device = true
+pipelines.main = { vertex = "vs", fragment = "fs" }
+variants.webgpu = { targets = ["wgsl"] }
+
+# A page downloads it with the first frame that draws soft edges.
+[first_use.sun_reach]
+shaders = ["sun_reach"]
 
 # The analytic sky map's cloud tier: the environment generator's sky step, which draws the clear sky
 # and the volumetric clouds over it, packed as the other steps pack their texels.
@@ -1485,6 +1528,8 @@ first_use = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.atmosphere = { defs = ["ATMOSPHERE"], targets = ["wgsl"] }
 variants.atmosphere_glsl = { defs = ["ATMOSPHERE"], targets = ["glsl"] }
+variants.bend = { defs = ["BEND"], targets = ["wgsl"] }
+variants.bend_glsl = { defs = ["BEND"], targets = ["glsl"] }
 variants.color = { defs = ["COLOR"], targets = ["wgsl"] }
 variants.color_glsl = { defs = ["COLOR"], targets = ["glsl"] }
 variants.depth = { defs = ["DEPTH"], targets = ["wgsl"] }

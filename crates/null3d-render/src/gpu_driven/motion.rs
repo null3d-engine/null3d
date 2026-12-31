@@ -61,6 +61,7 @@ pub(super) struct Motion {
 impl Motion {
     /// Records the creation of the motion view's culling pipeline, the first time the motion pass
     /// draws. Returns true when it recorded it. Pipelines come first in a frame's list.
+    #[optimize(size)]
     pub(super) fn create_pipeline(
         &mut self,
         list: &mut DrawList,
@@ -165,7 +166,7 @@ impl Motion {
             }
             self.groups = Some(self.joint_rows);
         }
-        self.filling = remade || rebuilt;
+        self.filling = remade || rebuilt || !self.kept;
         if self.filling {
             self.matrices.clear();
         }
@@ -286,6 +287,12 @@ impl Motion {
         Ok(())
     }
 
+    /// Skips a frame in which the motion pass waits for its pipelines: the copies miss what moves in
+    /// it, so the next frame that draws the pass fills them again.
+    pub(super) fn skip(&mut self) {
+        self.kept = false;
+    }
+
     /// Stops keeping the last frame's data while no pass reads the motion: the next frame that
     /// draws it starts again from its own.
     pub(super) fn stop(&mut self) {
@@ -296,6 +303,7 @@ impl Motion {
 
     /// Records the creation of the motion view's frame buffer, the motion block, and the blank
     /// map, with its sampler and group, which buckets without a map bind.
+    #[optimize(size)]
     fn create_objects(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
         opaque::create_frame_buffer(list, ViewId::MOTION)?;
         list.push(
@@ -377,6 +385,7 @@ impl Motion {
     /// group's bindings, the motion block, and the copy of the last frame's joints that the
     /// parity reads, the other parity's, or a blank texel before the scene skins, and the table of
     /// object ranges.
+    #[optimize(size)]
     fn bind_frame(&self, list: &mut DrawList, parity: usize) -> Result<(), RecordError> {
         let joints = if self.joint_rows > 0 {
             ids::last_joints(1 - parity)

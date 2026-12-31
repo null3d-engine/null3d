@@ -220,6 +220,11 @@ describe('particle buffers', () => {
 		expect([values[148], values[149], values[150]]).toEqual([3, 4, 64]);
 		expect(particles.frame[4]).toBe(12);
 		expect(marks.at(-1)).toEqual([-1]);
+		// A preset change makes the field's grid again, with a new texture, or keeps no grid. The next
+		// frame's call gives both.
+		const changed = { texture: { layer: 2, handle: 13 }, origin: [3, 4], size: 0, air: field.air };
+		particles.setWind(changed as unknown as ParticleWindField, 1.5);
+		expect([values[144], values[150], particles.frame[4]]).toEqual([2, 0, 13]);
 		particles.setWind(undefined, 1.5);
 		expect(values[145]).toBe(0);
 		expect([...values.slice(44, 48)]).toEqual([0, 0, 0, 0]);

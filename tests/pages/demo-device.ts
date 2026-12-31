@@ -241,7 +241,7 @@ run('demo-device', async () => {
 				targetFps: runDemo.targetFps,
 				stats: false,
 				keepTextureCopies: false,
-				antialias: antialias ?? undefined,
+				antialias: antialias ?? runDemo.antialias,
 			});
 	const engine = await Promise.race([
 		started,

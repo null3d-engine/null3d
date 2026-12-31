@@ -17,12 +17,14 @@ import {
 	holdPagePath,
 	isNull3dPage,
 	JOBS_PAGES,
+	namesAntialias,
 	PARITY_SCENES,
 	TIERS as PARITY_TIERS,
 	type PagePair,
 	pagePath,
 	parityFiles,
 	passesWithBaseline,
+	REFERENCE_ANTIALIAS_SWITCH,
 	REFERENCE_PRESET_SWITCH,
 	SCENE_CODE,
 	type StoredBaselines,
@@ -500,6 +502,12 @@ export function benchItem(
 	{ seconds, n, jobs, capture, reflection, variant, stored, headroom }: BenchSwitches = {},
 	scene: BenchScene = 's1',
 ): PlanItem<Check> {
+	// A null3D page draws the four samples of its three.js twin by itself. A run at a preset that it
+	// names, or that it starts from, measures the preset, so it draws the preset's own mode.
+	const measuresPreset =
+		page.startsWith('null3d') &&
+		(stored !== undefined || /(^|&)preset=/.test(variant ?? '')) &&
+		!namesAntialias(variant ?? '');
 	const switches = [
 		...Object.entries({ seconds, n, jobs, reflection }).flatMap(([name, value]) =>
 			value === undefined ? [] : [`${name}=${value}`],
@@ -507,6 +515,7 @@ export function benchItem(
 		...(capture ? ['capture'] : []),
 		...(stored ? [`stored-preset=${stored}`] : []),
 		...(variant ? [variant] : []),
+		...(measuresPreset ? ['antialias=preset'] : []),
 	];
 	const tier = gpuApiOfPage(page);
 	return {
@@ -1166,13 +1175,13 @@ const VISUAL_TIMEOUT_SECONDS = 600;
 
 /**
  * The visual check of a benchmark scene on one GPU path: the visual page at the scene's count or
- * `count`, with the frames it captures. It draws the desktop's preset, as the image tests do, so
+ * `count`, with the frames it captures. It draws the desktop's preset with MSAA, as the image tests do, so
  * every device measures the shadow settings that the figures' limits come from.
  */
 function visualItem(scene: BenchScene, tier: Tier, count?: number): PlanItem<Check> {
 	return {
 		id: `visual-${scene}-${tier}`,
-		path: `${visualPagePath(scene, tier, { n: count, images: true })}&${REFERENCE_PRESET_SWITCH}`,
+		path: `${visualPagePath(scene, tier, { n: count, images: true })}&${REFERENCE_PRESET_SWITCH}&${REFERENCE_ANTIALIAS_SWITCH}`,
 		timeoutSeconds: VISUAL_TIMEOUT_SECONDS,
 		check: { kind: 'visual', tier, scene },
 	};
@@ -1263,7 +1272,13 @@ export function showcasePlan({
 }: PlanSettings = {}): PlanItem<Check>[] {
 	const sustained = scenes.flatMap((scene) =>
 		TIERS.map((tier, k): PlanItem<Check> => {
-			const item = benchItem(`sustained-${scene}-${tier}`, `null3d-${tier}`, { seconds }, scene);
+			// The run judges the preset that the engine chooses, so it draws that preset's own mode.
+			const item = benchItem(
+				`sustained-${scene}-${tier}`,
+				`null3d-${tier}`,
+				{ seconds, variant: 'antialias=preset' },
+				scene,
+			);
 			const first = scene === scenes[0] && k === 0;
 			return {
 				...item,
@@ -2536,10 +2551,10 @@ export function webgpuStallPlan(): PlanItem<Check>[] {
  * The parts of Creek's frame on one device: Creek at a preset on a GPU path, on its still route with
  * the garden grown, once whole and once without each part or with each setting in turn, so the
  * differences name the part that costs the most there. The `rule` and `msaa` loads take turns: the
- * engine's own anti-aliasing choice against MSAA forced on. The `live` loads stand the garden after
+ * preset's own anti-aliasing against MSAA forced on. The `live` loads stand the garden after
  * the first frame, as a visitor sees it; a `prod` load fetches the production build cold, and a
  * `trail` load reads 40 windows and every slow frame, for a start that stops drawing. The phone
- * town at Low checks that the engine's choice keeps MSAA where the frame copies no scene.
+ * town at Low gives the same choice on a scene whose frame copies no scene.
  */
 export function creekCostPlan(): PlanItem<Check>[] {
 	const variants: [string, string[]][] = [
@@ -2616,8 +2631,7 @@ export function creekCostPlan(): PlanItem<Check>[] {
 						},
 					),
 				);
-	// The phone town at Low in the mode that the engine chooses, which keeps MSAA on a phone that
-	// keeps its samples in tile memory, as the town copies no scene in the middle of its frames.
+	// The phone town at Low in the preset's own mode. It copies no scene in the middle of its frames.
 	items.push(
 		benchItem(
 			'creek-cost-town-low-webgpu',
@@ -3480,6 +3494,63 @@ export function antialiasPlan(): PlanItem<Check>[] {
 	).flat();
 }
 
+/** The presets of the anti-aliasing presets plan: those that a tablet and a desktop get. */
+const ANTIALIAS_PRESETS = ['medium', 'high'] as const;
+/** The anti-aliasing presets plan's rounds. */
+const ANTIALIAS_PRESET_ROUNDS = 3;
+
+/**
+ * What MSAA costs against FXAA at Medium and High, on each of null3D's GPU paths: S4, the phone
+ * town, which copies no scene in the middle of its frames, and Creek, whose water copies it and
+ * whose plants overlap many times. A copy ends the pass, so a phone that keeps MSAA's samples in
+ * tile memory must store and load them there. Creek stands still with its garden grown. The modes
+ * take turns within a round and swap their order in every second round, as in the plan at Low.
+ */
+export function antialiasPresetsPlan(): PlanItem<Check>[] {
+	const items: PlanItem<Check>[] = [
+		pageItem(CAPABILITIES, 'capabilities', { kind: 'capabilities' }),
+	];
+	for (let round = 1; round <= ANTIALIAS_PRESET_ROUNDS; round++)
+		for (const tier of ['webgpu', 'webgl2'] as const)
+			for (const preset of ANTIALIAS_PRESETS)
+				for (const mode of round % 2 === 1 ? ANTIALIAS_MODES : ANTIALIAS_MODES.toReversed()) {
+					const id = (scene: string) =>
+						`antialias-presets-${scene}-${preset}-${tier}-${mode}-${round}`;
+					items.push(
+						benchItem(
+							id('s4'),
+							`null3d-${tier}`,
+							{
+								seconds: ANTIALIAS_SECONDS,
+								capture: round === 1,
+								variant: `preset=${preset}&governor=off&antialias=${mode}`,
+							},
+							's4',
+						),
+						pageItem(
+							id('creek'),
+							'demo-device',
+							{ kind: 'probe', tier },
+							{
+								switches: [
+									`gpu=${tier}`,
+									'demo=creek',
+									`preset=${preset}`,
+									'target-fps=1',
+									'seconds=8',
+									'gpu-samples=every',
+									'still-route=on',
+									...grownFirst('creek'),
+									`antialias=${mode}`,
+								],
+								timeoutSeconds: 300,
+							},
+						),
+					);
+				}
+	return items;
+}
+
 /** The environments that the load plan asks for: the built-in room, and HDR files of each kind. */
 const LOAD_SOURCES = [
 	['room', undefined],
@@ -3743,7 +3814,14 @@ export function soakPlan({
 					},
 					{
 						// A loss in the first minute starts at the lowest quality tier, whose picture differs.
-						switches: [`gpu=${tier}`, 'preset=medium', mode.query, 'lose-gpu', 'tier=off'],
+						switches: [
+							`gpu=${tier}`,
+							'preset=medium',
+							REFERENCE_ANTIALIAS_SWITCH,
+							mode.query,
+							'lose-gpu',
+							'tier=off',
+						],
 						timeoutSeconds: 60,
 					},
 				),
@@ -3752,7 +3830,11 @@ export function soakPlan({
 		...scenes.flatMap((scene) =>
 			TIERS.map((tier) => ({
 				id: `soak-${scene}-${tier}`,
-				path: loadPath(BENCH_BUILD, pagePath(scene, `null3d-${tier}`, `soak=${minutes}`).slice(1)),
+				// The soak watches how the device's preset holds, so it draws the preset's own mode.
+				path: loadPath(
+					BENCH_BUILD,
+					pagePath(scene, `null3d-${tier}`, `soak=${minutes}&antialias=preset`).slice(1),
+				),
 				timeoutSeconds: minutes * SOAK_SAMPLE_SECONDS + SOAK_START_SECONDS,
 				check: { kind: 'soak' as const, tier, scene, minutes },
 			})),
@@ -4055,6 +4137,7 @@ export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanIte
 	'creek-cost': creekCostPlan,
 	reflection: reflectionPlan,
 	antialias: antialiasPlan,
+	'antialias-presets': antialiasPresetsPlan,
 	occlusion: occlusionPlan,
 	'gpu-occlusion': gpuOcclusionPlan,
 	'occlusion-s6': occlusionS6Plan,

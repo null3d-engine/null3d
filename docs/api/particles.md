@@ -1,12 +1,12 @@
 ---
 id: api/particles
 title: "Particles (@null3d/particles)"
-summary: "createParticles: emitters, bursts and sub-emitters; closed-form GPU motion; soft particles; flipbooks made in code. createLeaves: leaves that settle, float and blow away."
+summary: "createParticles: emitters, bursts and sub-emitters; closed-form GPU motion; soft particles; flipbooks made in code. createLeaves: leaves that settle, float and blow away. createHeatShimmer: air that wobbles over hot ground, roofs and fire."
 ---
 
 # Particles (@null3d/particles)
 
-The `@null3d/particles` package makes particle systems: sparks, fire, smoke, dust, rain, falling leaves, fireflies and magic. A system is an emitter and a buffer of particles. [Leaves that settle](#leaves-that-settle) are a kind of their own. The emitter decides where and when particles are born. The GPU moves each particle, turns it and changes its color and size over its life.
+The `@null3d/particles` package makes particle systems: sparks, fire, smoke, dust, rain, falling leaves, fireflies and magic. A system is an emitter and a buffer of particles. [Leaves that settle](#leaves-that-settle) are a kind of their own, and [heat shimmer](#heat-shimmer) bends the picture behind hot air. The emitter decides where and when particles are born. The GPU moves each particle, turns it and changes its color and size over its life.
 
 <details>
 <summary>Technical details: Particles at a glance</summary>
@@ -403,6 +403,7 @@ const olive = await createLeaves(ctx, {
 - `ground.height` tells where a leaf that a gust carried off comes down. A leaf that leaves the map around its place, 4 m past the last leaf there, is lost.
 - The leaves can lie anywhere in a wide scene. Those within 8 m of each other form one place, and only places that the `camera` can see leaves at take part in the frame. When the camera comes back to a place, its leaves lie as you laid them.
 - The wind lifts leaves in the 32 places nearest to the camera. Each of those has its own map of the ground. On open ground full of leaves they reach about 30 m from the camera. Farther out, leaves lie and tremble. After a jump of the camera to another spot, every leaf there shows at once, and its places can lose leaves to a gust once their maps are ready, one after another. That takes a few seconds at 60 frames a second.
+- For a camera under a parent, such as one on a car, call `leaves.update()` in `onLateUpdate`. The engine knows such a camera's place in the world from the first frame on, so the setup fills the maps about the world's origin, and those near the camera follow in the first seconds.
 - The leaves call `ground.height` while the sketch runs, for these maps: about 500 times in a frame, and not at all once the maps near the camera are ready. So keep it quick.
 - A place shows up to 150, 350, 1,000 and 16,384 of its leaves from Low to Ultra, spread evenly over the place.
 
@@ -420,11 +421,60 @@ A leaf at rest costs almost no processor time and no upload, only its triangles.
 
 A maple leaf of six centimeters has 105 triangles from close by, 17 from about two and a half meters away, 6 from about five, and 2 from about fourteen. The other shapes have 39 to 97 from close by. The shadow maps and the leaves in motion start at 17. `detail` moves these distances, and `castShadows: false` takes the leaves out of the shadow maps. A planar reflection draws the leaves once more. Give `layers` a layer that the reflection leaves out, and give that layer to the camera and the light as well. Leaves of a `mesh` of your own keep the levels that you give it.
 
+## Heat shimmer
+
+Hot air bends light, so what lies behind it wobbles. `createHeatShimmer` draws that over sunny paving, roofs, sand and fire. You place boxes of hot air in the world. Each pixel follows its line of sight, and bends more the more hot air it crosses. A far road therefore shimmers, and the ground at your feet stays still.
+
+```ts
+// sketch.ts: a hot road that starts to shimmer 20 m away.
+import { defineSketch } from '@null3d/engine';
+import { createHeatShimmer } from '@null3d/particles';
+
+export default defineSketch((ctx) => {
+  const { scene, geometry, materials } = ctx;
+  const camera = scene.createPerspectiveCamera({ position: [0, 1.7, 0], target: [0, 1.5, -20] });
+  scene.setActiveCamera(camera);
+  scene.createMesh({
+    mesh: geometry.box({ width: 200, height: 0.1, depth: 200 }),
+    material: materials.unlit({ color: '#8a8378' }),
+  });
+  const shimmer = createHeatShimmer(ctx, camera, {
+    air: [{ position: [0, 0, -60], size: [80, 2, 100] }],
+    start: 20,
+  });
+  const sun = 0.8; // The sun's strength, from your own time of day.
+  return {
+    onLateUpdate() {
+      shimmer.update(sun);
+    },
+  };
+});
+```
+
+| Option | What it sets | Default |
+| --- | --- | --- |
+| `air` | One to three boxes of hot air. `position` is the middle of the box's floor, where the air is hottest. `size` is its width, height and depth in meters. The air cools to nothing at the top. | None: give one or more |
+| `air[].size` | The bend grows with the share of the box that a line of sight crosses. So a small fire bends the picture as much as a wide road. Past 200 m, a wider box counts as 200 m wide. | None: give one |
+| `air[].strength` | How strongly this box bends the picture, next to the others. | 1 |
+| `start` | The distance from the camera, in meters, under which no air bends the picture. | 0 |
+| `ripple` | The length of a ripple in meters, for hot air near the camera. | 0.1 |
+
+- Call `shimmer.update(strength)` once in each frame, after the camera moves. Without a call the air keeps the camera's last place. For a camera under a parent, such as one on a car, call it in `onLateUpdate`, after the car moves in `onUpdate`. In `onUpdate` the air follows such a camera one frame behind, and in the first frame it takes the world's origin. Every parent of the camera has a scale of 1, because the boxes are in meters. The strength scales every box: 1 is a hot day. Lower it as the sun sinks or a cloud passes.
+- Give paving one wide, low box, 1 to 3 m high. Give a roof a box that starts at its ridge or its flat top. Give a fire a narrow box, about twice as high as its flames, and a strength of 2 to 4.
+- A camera that walks through the hot air needs a `start` of about 20, so nothing close by moves.
+- What stands in front of the hot air keeps its place and its edge, if it writes depth. The tip of a thing one pixel wide can still bend. Particles, sprites and glass with `depthWrite: false` bend with the picture behind them. A see-through thing that writes depth hides the shimmer behind it. The bend also fades out at the picture's edge.
+- The ripples follow the sketch's time, so a paused sketch holds them. They belong to directions in the world, so they do not stick to the screen when the camera turns.
+- Mirrors and reflection probes show no shimmer. A [second view](../guides/multiple-views.md) on the canvas is part of the picture that the effect bends, so it can wobble with the main camera's air.
+- The boxes stand level, with their sides along x and z. They stay as they were made: a later change of the lists that you passed changes nothing.
+- `shimmer.destroy()` removes it.
+
+The shimmer is one of at most 8 [custom effects](post.md#custom-effects) that a frame can run. It draws one full-screen pass, so its cost follows the size of the picture, whatever stands in the scene. A pixel that the air bends costs more than one that it leaves alone. A lower strength saves nothing until it reaches 0, where the effect leaves the frame and costs nothing. So give a slow device a strength of 0, not a low one. Like every custom effect it needs HDR color, and it stays off on a device without it. It works with MSAA, FXAA and temporal anti-aliasing. The [heat shimmer demo](https://github.com/null3d-engine/null3d/tree/main/examples/heat-shimmer) shows it over a sunlit square, with a key that turns it off and on. The [Island showcase](https://github.com/null3d-engine/null3d/blob/main/examples/showcase/island/shimmer.ts) lowers the strength with the sun, and leaves the shimmer out at the Low preset. The shader is in [heat.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/particles/src/heat.wgsl).
+
 ## Limits and errors
 
 `createParticles` throws [E1108](../errors/E1108.md) for a capacity or a system that the scene cannot take. The [particle buffer's limits](../concepts/particle-buffer.md#limits) give the capacity range and the systems a scene holds, sub-emitter systems included. It throws [E1406](../errors/E1406.md) when the particle code does not download.
 
-`createLeaves` throws the add-on's own error 2700 for an option that it cannot use, and 2701 for an `update` after `destroy`. A leaf stays where it lies when the ground, the water or a stone moves.
+`createLeaves` throws the add-on's own error 2700 for an option that it cannot use, and 2701 for an `update` after `destroy`. A leaf stays where it lies when the ground, the water or a stone moves. `createHeatShimmer` throws the same two.
 
 ## Speed
 
@@ -449,6 +499,7 @@ The GPU keeps birth times as 32-bit floats. So every 1,024 seconds, a system mov
 - [Materials](materials.md): blending and depth writes.
 - [The three.js mapping](../porting/threejs-mapping.md): particles beside three.js's ways of making them.
 - [Emitters, flipbooks and look](https://github.com/null3d-engine/null3d/tree/main/examples/particles): a campfire glade with flames, embers, smoke, fireflies and leaves that settle.
+- [Heat shimmer](https://github.com/null3d-engine/null3d/tree/main/examples/heat-shimmer): hot air bends the view over a sunlit square.
 - [Wind field shared with plants](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek): the leaves that fall from the trees move in the wind field.
 
 ## API reference

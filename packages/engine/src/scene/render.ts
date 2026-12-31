@@ -131,6 +131,19 @@ export interface ReflectionPlane {
 }
 
 /**
+ * A box in the world that holds a surface which shows a reflection pass, such as a stretch of
+ * water with its waves.
+ *
+ * @category api/render
+ */
+export interface PassSurface {
+	/** The box's least x, y and z, in meters. */
+	readonly min: Vec3;
+	/** The box's greatest x, y and z, in meters. */
+	readonly max: Vec3;
+}
+
+/**
  * Options of `render.addPass` for a reflection pass, which draws the camera's view mirrored across
  * a plane into a texture of the render size or a part of it. A custom material reads it where its
  * surface shows on the screen, with `reflection_uv` from `null3d::reflection`, and lights it as
@@ -159,6 +172,12 @@ export interface ReflectionPassOptions {
 	 * the frames between, so a larger value suits a camera that moves slowly.
 	 */
 	readonly every?: number;
+	/**
+	 * The boxes in the world that hold the surfaces which show the reflection. The pass draws only
+	 * in frames whose cameras may see one of them, and an empty list draws none. By default the pass
+	 * draws whatever the cameras see. `render.setPassShownBy` changes the boxes.
+	 */
+	readonly shownBy?: readonly PassSurface[];
 	/** The pass's name in `render.dumpGraph()` and errors. It is `writes` by default. */
 	readonly name?: string;
 	/**
@@ -789,6 +808,7 @@ export class Render {
 			layers,
 		);
 		if (scene) this.scene.setPassCamera(place, scene.camera, layers);
+		if (reflection?.shownBy) this.sendSurfaces(place, reflection.shownBy, call);
 		return pass;
 	}
 
@@ -807,7 +827,7 @@ export class Render {
 				writeUniform(state.values, passUniform(state, name, call), value, call);
 		}
 		const given = options.textures as Readonly<Record<string, Texture | undefined>> | undefined;
-		writeTextures(compiled, given, state.values, state.textures, call);
+		writeTextures(compiled, given, state.values, state.textures, this.core, call);
 		const template = effectTemplate(this.templates, compiled);
 		const [width, height] = options.size ?? [0, 0];
 		const source =
@@ -1031,6 +1051,45 @@ export class Render {
 		this.sendEvery(pass, call);
 	}
 
+	/**
+	 * Names the surfaces that show a reflection pass, as boxes in the world, from the next frame on.
+	 * The pass then draws only in frames whose cameras may see one of them, and in none for an empty
+	 * list. The first frame that shows a surface draws the pass, whatever its cadence. Without boxes,
+	 * the pass draws whatever the cameras see. A box may be larger than its surface. An object
+	 * outside the boxes that shows the reflection may show an old image. It compiles nothing. Throws
+	 * E1101 for a pass that was removed, and E1220 for a pass of another kind or a box without six
+	 * numbers in order. It allocates nothing unless the reflections name more boxes than before, so a
+	 * sketch may call it in each frame that moves its water.
+	 */
+	setPassShownBy(pass: RenderPass, boxes?: readonly PassSurface[]): void {
+		const call = 'render.setPassShownBy';
+		checkPass(pass, call);
+		if (pass.kind !== 'reflection')
+			throw invalid(call, `got the pass "${pass.name}", which is not a reflection pass.`);
+		if (boxes !== undefined) checkSurfaces(boxes, call);
+		this.sendSurfaces(pass.place, boxes, call);
+	}
+
+	/** Gives the core the boxes of the surfaces that show a reflection pass, or none to test. */
+	private sendSurfaces(
+		place: number,
+		boxes: readonly PassSurface[] | undefined,
+		call: string,
+	): void {
+		const { core } = this;
+		if (boxes?.length) {
+			const at = core.checkGrowth(core.glue.coverStaging(boxes.length * 6), call) / 4;
+			// The view of the whole memory stays from call to call, so moving water makes none.
+			const words = core.heap(Float32Array);
+			for (let k = 0; k < boxes.length; k++) {
+				const box = boxes[k] as PassSurface;
+				words.set(box.min, at + k * 6);
+				words.set(box.max, at + k * 6 + 3);
+			}
+		}
+		core.check(core.glue.setPassSurfaces(place, boxes?.length ?? -1), call, undefined, true);
+	}
+
 	/** Gives the core a pass's cadence: its own, or every frame while hold mode steps. */
 	private sendEvery(pass: RenderPass, call: string): void {
 		const every = this.holding ? 1 : pass.every;
@@ -1117,7 +1176,7 @@ function checkOptions(options: RenderPassOptions, call: string, maxSize: number)
 		kind === 'scene'
 			? ['camera', 'size', 'scale', 'layers', 'reads', 'clearColor', 'clearAlpha']
 			: kind === 'reflection'
-				? ['plane', 'scale', 'layers', 'reads', 'clearColor', 'clearAlpha']
+				? ['plane', 'shownBy', 'scale', 'layers', 'reads', 'clearColor', 'clearAlpha']
 				: kind === 'compute'
 					? [
 							'description',
@@ -1254,6 +1313,30 @@ function checkReflection(options: ReflectionPassOptions, call: string): void {
 			`got the plane's normal ${JSON.stringify(normal)}; it takes [x, y, z] with a length above 0, toward the side that the reflection shows.`,
 		);
 	checkScale(scale, call);
+	if (options.shownBy !== undefined) checkSurfaces(options.shownBy, call);
+}
+
+/** True for a box of two corners of three numbers each, with no part of `min` above `max`. */
+function isSurface(box: Partial<PassSurface> | null | undefined): boolean {
+	const min = box?.min;
+	const max = box?.max;
+	if (!Array.isArray(min) || !Array.isArray(max) || min.length !== 3 || max.length !== 3)
+		return false;
+	for (let axis = 0; axis < 3; axis++) {
+		const low = min[axis];
+		const high = max[axis];
+		if (!Number.isFinite(low) || !Number.isFinite(high) || low > high) return false;
+	}
+	return true;
+}
+
+/** Throws E1220 for boxes of a reflection's surfaces that are not two corners in order. */
+function checkSurfaces(boxes: unknown, call: string): void {
+	if (!Array.isArray(boxes) || !boxes.every(isSurface))
+		throw invalid(
+			call,
+			`got the boxes ${JSON.stringify(boxes)}; they take an array of { min: [x, y, z], max: [x, y, z] }, with no part of min above max.`,
+		);
 }
 
 /** Throws E1220 for a share of the render size other than 1, 0.5 or 0.25. */

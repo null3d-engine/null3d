@@ -119,10 +119,13 @@ pub const BOUNCE: u32 = 52;
 pub const SINGLE: u32 = 53;
 /// Blends the one-sample layer over the scene color.
 pub const SINGLE_COMPOSITE: u32 = 54;
-/// The camera's cloud step into one of its two histories.
+/// The cloud step of the camera's view or of a mirror into one of its two histories: twice the
+/// view's place among them, plus the history.
 pub const CLOUDS: u32 = 55;
 /// A step of motion blur.
 pub const MOTION_BLUR: u32 = 56;
+/// Draws the capsule shadows over the camera's ambient occlusion.
+pub const CAPSULE_SHADOWS: u32 = 57;
 
 /// A scope of `kind` for a step by its place, such as the fourth step of bloom's chain.
 pub fn of(kind: u32, index: u32) -> u32 {

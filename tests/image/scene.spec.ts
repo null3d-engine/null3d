@@ -1,6 +1,7 @@
 // A live engine drawing the small static scene of the image test manifest's scene test: its frames,
 // and the scene drawn again after a loss of the GPU, which must match that test's references.
 import { expect, type Page, test } from '@playwright/test';
+import { REFERENCE_ANTIALIAS_SWITCH } from '../../bench/lib/parity.ts';
 import { ALONE } from '../lib/alone.ts';
 import { borrowedRun, environmentNamed, imageProblems } from '../lib/images.ts';
 import { type ModeCell, modeCells } from '../lib/matrix.ts';
@@ -45,10 +46,9 @@ function expectFrames(result: SceneResult, tier: 'webgpu' | 'webgl2'): void {
 	if (!stats) throw new Error('the live page measured no frames');
 	// Four buckets draw: the red box, the red sphere, the unlit blue box, and the green floor batch.
 	// WebGPU draws them from one bundle; WebGL2 in multi-draw calls, or one draw each, and again in
-	// the depth prepass that its presets draw. WebGL2's Medium also draws the bounce light, whose
-	// steps add seven draws, and WebGPU's Medium leaves that light off. Where the scene draws HDR
-	// color, the final pass adds one triangle over the canvas.
-	const opaqueDraws = tier === 'webgl2' ? 15 : 4;
+	// the depth prepass that its presets draw. Where the scene draws HDR color, the final pass adds
+	// one triangle over the canvas.
+	const opaqueDraws = tier === 'webgl2' ? 8 : 4;
 	expect(stats.drawCalls.median).toBe(opaqueDraws + (result.capabilities.hdr ? 1 : 0));
 	// On WebGL2 the list of visible objects has the three meshes and one entry for the floor batch,
 	// whose 25 rows form one group once they stop changing. The GPU culls on WebGPU.
@@ -102,9 +102,9 @@ for (const tier of ['webgpu', 'webgl2'] as const)
 const sceneSwitches = ({ tier, mode }: ModeCell) =>
 	// The reference is drawn in hold mode, which keeps the preset that the engine chose for the
 	// device and skips the start-up calibration. A live engine on a slow device, CI's software
-	// GPU among them, lowers the preset, and Low smooths edges with FXAA where the reference has
-	// MSAA. Medium fixes the reference's look and the frame that the test's own figures count.
-	`gpu=${tier}&preset=medium&${mode.query}`;
+	// GPU among them, lowers the preset. Medium with the references' MSAA fixes the reference's look
+	// and the frame that the test's own figures count.
+	`gpu=${tier}&preset=medium&${REFERENCE_ANTIALIAS_SWITCH}&${mode.query}`;
 
 for (const cell of modeCells({ compat: false }))
 	test(`a scene draws through the engine on ${cell.tier}, ${cell.mode.name}`, async ({ page }) => {

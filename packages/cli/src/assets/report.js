@@ -120,10 +120,10 @@ const MIB = 1024 * 1024;
 
 /**
  * The GPU memory in MiB that each preset gives textures, from Low to Ultra: the engine's
- * `textureMemoryMiB` setting (`packages/engine/src/quality/presets.ts`). A test keeps the two
- * equal.
+ * `textureMemoryMiB` setting (`packages/engine/src/quality/presets.ts`). Ultra has no limit. A test
+ * keeps the two equal.
  */
-export const PRESET_TEXTURE_MEMORY_MIB = [256, 512, 1024, 2048];
+export const PRESET_TEXTURE_MEMORY_MIB = [256, 512, 1024, Number.POSITIVE_INFINITY];
 
 /**
  * True when a texture's sides are whole blocks, which the engine needs to keep it compressed.

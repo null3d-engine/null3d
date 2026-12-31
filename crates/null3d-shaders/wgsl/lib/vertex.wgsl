@@ -105,6 +105,12 @@ fn transform_normal(t: Transform, n: vec3f) -> vec3f {
     return normalize(vec3f(dot(bc, n), dot(ca, n), dot(ab, n)) * facing);
 }
 
+/// True when the transform mirrors the mesh: the determinant of its 3 x 3 part is negative, so an
+/// odd number of its axes turn about and every triangle's winding on the screen reverses.
+fn transform_mirrored(t: Transform) -> bool {
+    return dot(t.x.xyz, cross(t.y.xyz, t.z.xyz)) < 0.0;
+}
+
 /// The 4 x 4 matrix of a 3 x 4 affine transform whose rows that give x, y and z are `x`, `y` and
 /// `z`, with its translation in their w components.
 fn affine_matrix(x: vec4f, y: vec4f, z: vec4f) -> mat4x4f {

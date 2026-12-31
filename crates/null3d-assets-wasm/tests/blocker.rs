@@ -687,6 +687,7 @@ fn blockers_never_hide_a_sphere_that_their_shapes_show() {
                 mesh: shape as u32,
                 clip: clip_matrix(&view_proj, &world, [0.0; 3]),
                 double_sided: false,
+                mirrored: false,
             })
             .collect();
         let mut buffer = OcclusionBuffer::new();

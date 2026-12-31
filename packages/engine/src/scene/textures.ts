@@ -58,7 +58,12 @@ import {
 	TEXTURE_WRAP_MIRROR,
 	TEXTURE_WRAP_REPEAT,
 } from '../generated/core';
-import type { QualitySettingName, QualitySettings } from '../quality/presets';
+import {
+	limitBytes,
+	limitKiB,
+	type QualitySettingName,
+	type QualitySettings,
+} from '../quality/presets';
 import type { GeneratorSource, ImageSender } from '../shared/images';
 import { VIDEO_FOLLOW, type VideoFollowMessage, type VideoFrameMessage } from '../shared/videos';
 import type { CacheStore, DerivedCache } from './derived-cache';
@@ -348,7 +353,9 @@ export interface TextureData extends TextureOptions {
 export interface TextureMemory {
 	/** The GPU bytes that every texture takes now, with the free layers of their texture arrays. */
 	readonly bytes: number;
-	/** The GPU bytes that textures may take: `textureMemoryMiB` in bytes. */
+	/**
+	 * The GPU bytes that textures may take: `textureMemoryMiB` in bytes, or `Infinity` for no limit.
+	 */
 	readonly budgetBytes: number;
 	/** The largest mip levels that the engine dropped, over every texture. */
 	readonly droppedLevels: number;
@@ -545,6 +552,8 @@ export class Texture {
 	private destroyed = false;
 	/** @internal How the texture follows a canvas, for a texture that `textures.fromCanvas` made. */
 	canvas?: CanvasSource;
+	/** @internal What the texture's layers are. A cube's and a volume's are no layers of an array. */
+	layout: 'layers' | 'cube' | 'volume' = 'layers';
 	/** @internal The video that the page sends frames of, for a texture that `textures.fromVideo` made. */
 	video?: VideoSource;
 	/**
@@ -670,6 +679,14 @@ export class Texture {
 		return this.textures.layerOf(this);
 	}
 
+	/**
+	 * @internal The layers that a map picks from: a pass that keeps two states gives a map the state
+	 * that its last run wrote, so that state's layers alone count.
+	 */
+	get mapLayers(): number {
+		return this.pass?.history ? this.pass.arrayLayers : this.depth;
+	}
+
 	/** @internal Gives the texture storage of its own, for a shader that names its layer. */
 	readAsArray(call: string): void {
 		this.textures.readsAsArray(this, call);
@@ -751,6 +768,11 @@ export class Texture {
 	/** @internal True until `destroy` runs. */
 	get live(): boolean {
 		return !this.destroyed;
+	}
+
+	/** @internal True for a texture that the engine of `core` made. */
+	isOf(core: CoreMemory): boolean {
+		return this.textures.isOf(core);
 	}
 
 	/**
@@ -899,6 +921,8 @@ interface Reload {
  * @category api/textures
  */
 export class Textures {
+	/** The setting `textureMemoryMiB` in KiB, or 0 for no limit. */
+	private memoryKiB = 0;
 	/** The function that loads each texture from a file again, by the texture's handle. */
 	private readonly reloaders = new Map<number, TextureFile>();
 	/** How each texture that can make its texels again does so after a GPU loss. */
@@ -920,6 +944,8 @@ export class Textures {
 	 * none, or the store that a sketch passed to `defineSketch`.
 	 */
 	private cacheStore: CacheStore | false | undefined;
+	/** The engine's own store, once the assets loader gave it, for a later sketch that names none. */
+	private defaultCacheStore: CacheStore | undefined;
 	/** True when the store is the engine's own, which the glTF worker may use too. */
 	private usingDefaultCache = false;
 	/** The textures that this made and that a destroy has not freed. */
@@ -971,7 +997,7 @@ export class Textures {
 				return stat(TEXTURE_STAT_MEMORY_BYTES);
 			},
 			get budgetBytes() {
-				return stat(TEXTURE_STAT_MEMORY_BUDGET);
+				return limitBytes(stat(TEXTURE_STAT_MEMORY_BUDGET));
 			},
 			get droppedLevels() {
 				return stat(TEXTURE_STAT_DROPPED_TOTAL);
@@ -984,11 +1010,11 @@ export class Textures {
 
 	/**
 	 * @internal Sets where loads keep derived data: a store, false for none, or undefined for the
-	 * engine's own store.
+	 * engine's own store. The loader gives that store once, so a scene swap finds it here again.
 	 */
 	setCacheStore(store: CacheStore | false | undefined): void {
-		this.cacheStore = store;
-		this.usingDefaultCache = false;
+		this.cacheStore = store ?? this.defaultCacheStore;
+		this.usingDefaultCache = store === undefined && this.defaultCacheStore !== undefined;
 	}
 
 	/**
@@ -1006,6 +1032,7 @@ export class Textures {
 	 * file downloads none of the cache's code.
 	 */
 	useDefaultCacheStore(store: CacheStore): void {
+		this.defaultCacheStore = store;
 		if (this.cacheStore === undefined) {
 			this.cacheStore = store;
 			this.usingDefaultCache = true;
@@ -1193,6 +1220,11 @@ export class Textures {
 			keeper: new ImageData(1, 1),
 		};
 		this.setData(texture, this.canvasRows(context, 0, 0, width, height), call, true);
+		// A rectangle cannot fill the texture once a lost GPU held the rest, but the canvas can. A held
+		// frame starts its GPU objects again too, so it needs this for each rectangle that came before.
+		this.remakesWith(texture, () =>
+			this.setData(texture, this.canvasRows(context, 0, 0, width, height), call, true),
+		);
 		return texture;
 	}
 
@@ -1711,6 +1743,7 @@ export class Textures {
 			call,
 		);
 		const texture = new Texture(handle, width, height, depth, format, 'linear', 0, this);
+		texture.layout = 'volume';
 		this.made.add(texture);
 		try {
 			this.setData(texture, texels, call);
@@ -1738,6 +1771,7 @@ export class Textures {
 			format === 'rgb9e5ufloat' ? TEXTURE_FORMAT_SHARED_EXPONENT : TEXTURE_FORMAT_HALF_FLOAT;
 		const handle = core.checkGrowth(core.glue.createCubeTexture(size, levels, code), call);
 		const texture = new Texture(handle, size, size, 6, format, 'linear', 0, this, true);
+		texture.layout = 'cube';
 		this.made.add(texture);
 		try {
 			this.setTexels(texture, texels, call);
@@ -1761,6 +1795,7 @@ export class Textures {
 			call,
 		);
 		const texture = new Texture(handle, size, size, 6, 'rgba8unorm', 'srgb', 0, this, true);
+		texture.layout = 'cube';
 		this.made.add(texture);
 		try {
 			this.setFaces(texture, faces, call);
@@ -1797,6 +1832,7 @@ export class Textures {
 		const format = TEXTURE_FORMAT_SHARED_EXPONENT;
 		const handle = core.checkGrowth(core.glue.createCubeTexture(size, levels, format), call);
 		const texture = new Texture(handle, size, size, 6, 'rgb9e5ufloat', 'linear', 0, this, true);
+		texture.layout = 'cube';
 		this.made.add(texture);
 		let id: number;
 		try {
@@ -2070,6 +2106,11 @@ export class Textures {
 		);
 	}
 
+	/** @internal True for the textures of the engine of `core`. */
+	isOf(core: CoreMemory): boolean {
+		return this.core === core;
+	}
+
 	/** @internal */
 	layerOf(texture: Texture): number {
 		return this.core.glue.textureLayer(texture.handle);
@@ -2147,6 +2188,7 @@ export class Textures {
 				this,
 				texture.fromFile,
 			);
+			target.layout = texture.layout;
 			return { file, level, target, failures: 0 };
 		}
 		return undefined;
@@ -2240,6 +2282,23 @@ export class Textures {
 	}
 
 	/**
+	 * @internal The `count` textures that take the most GPU memory now, in words. Only a development
+	 * build's warning asks.
+	 */
+	largest(count: number): string[] {
+		return [...this.made]
+			.filter((texture) => texture.live)
+			.map((texture) => ({ texture, bytes: this.bytesOf(texture) }))
+			.sort((a, b) => b.bytes - a.bytes)
+			.slice(0, count)
+			.map(({ texture }) => {
+				const { width, height, depth, fromFile } = texture;
+				const size = `${width} x ${height}${depth > 1 ? ` x ${depth}` : ''}`;
+				return `a texture of ${size} texels ${fromFile ? 'from a file' : 'made from data'}`;
+			});
+	}
+
+	/**
 	 * The GPU bytes that every texture holds, with the free layers of their texture arrays. It
 	 * counts what the GPU holds already, so it grows as uploads finish.
 	 */
@@ -2291,10 +2350,14 @@ export class Textures {
 	/**
 	 * @internal Sets the GPU bytes that textures may take, rounded up to whole KiB, in place of the
 	 * quality setting's value until the sketch changes the setting or the preset. Tests take budgets
-	 * below the setting's range.
+	 * below the setting's range. A value above the setting's counts as the setting's.
 	 */
 	setMemoryBudget(bytes: number): void {
-		this.core.glue.setTextureOption(TEXTURE_OPTION_MEMORY_BUDGET_KIB, Math.ceil(bytes / 1024));
+		const kib = Math.max(1, Math.ceil(bytes / 1024));
+		this.core.glue.setTextureOption(
+			TEXTURE_OPTION_MEMORY_BUDGET_KIB,
+			this.memoryKiB === 0 ? kib : Math.min(kib, this.memoryKiB),
+		);
 		this.ownMemory();
 	}
 
@@ -2318,8 +2381,10 @@ export class Textures {
 			glue.setTextureOption(TEXTURE_OPTION_UPLOAD_BUDGET, settings.uploadBytesPerFrame);
 		if (names.includes('maxAnisotropy'))
 			glue.setTextureOption(TEXTURE_OPTION_MAX_ANISOTROPY, settings.maxAnisotropy);
-		if (names.includes('textureMemoryMiB'))
-			glue.setTextureOption(TEXTURE_OPTION_MEMORY_BUDGET_KIB, settings.textureMemoryMiB * 1024);
+		if (names.includes('textureMemoryMiB')) {
+			this.memoryKiB = limitKiB(settings.textureMemoryMiB);
+			glue.setTextureOption(TEXTURE_OPTION_MEMORY_BUDGET_KIB, this.memoryKiB);
+		}
 	}
 }
 

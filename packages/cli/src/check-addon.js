@@ -80,7 +80,7 @@ const VERSION_CALL = /checkAddonVersion\(\s*['"]([^'"]+)['"]\s*,\s*VERSION\s*\)/
  * engine's own figure for the same kind of file, which has room for the glTF worker; an add-on
  * may not take more room than the engine allows it. A test keeps the two figures equal.
  */
-export const ADDON_FILE_BUDGET = { raw: 64 * 1024, gzip: 24 * 1024, brotli: 18.5 * 1024 };
+export const ADDON_FILE_BUDGET = { raw: 80 * 1024, gzip: 28 * 1024, brotli: 22 * 1024 };
 
 /**
  * The budget of each column for a built file that holds compiled shader builds (D-14, D-215). The
@@ -116,8 +116,9 @@ export const HELP = `Usage: bunx @null3d/cli check-addon [folder] [options]
 
 Runs the engine's gates on one add-on package, in \`folder\` (the current folder without one):
   public API   the shipped code reaches the engine only through @null3d/engine,
-               @null3d/engine/version, @null3d/engine/stats, @null3d/engine/ground and
-               @null3d/engine/math with its sub-paths; another package that it names loads on its own
+               @null3d/engine/version, @null3d/engine/stats, @null3d/engine/ground,
+               @null3d/engine/lamps and @null3d/engine/math with its sub-paths; another package
+               that it names loads on its own
   interface    the entry declares the plugin interface that it works with, or, for a null3D
                package, pins the engine version
   shaders      a build compiles the add-on's WGSL for WebGPU and WebGL2

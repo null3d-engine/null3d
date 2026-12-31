@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { presetSettings } from '../../engine/src/quality/presets.ts';
 import { parseShaderList } from '../../vite-plugin/src/shader-list.ts';
 import {
 	LIVE_MS,
@@ -16,10 +17,16 @@ import { listText, WRITER } from './shader-words.js';
 import { parseRecordArgs } from './shaders/record.js';
 
 describe('recordSwitches', () => {
-	it('runs each preset on each GPU path, and Low with MSAA too on WebGPU, as phones draw it', () => {
+	it('runs each preset on each GPU path, with a preset of each anti-aliasing mode among them', () => {
 		const runs = recordSwitches(['low', 'high']);
-		expect(runs.length).toBe(RECORD_GPUS.length * 2 + 1);
-		expect(runs.filter((run) => run.aa)).toEqual([{ gpu: 'webgpu', preset: 'low', aa: 'msaa' }]);
+		expect(runs).toEqual(
+			RECORD_GPUS.flatMap((gpu) => [
+				{ gpu, preset: 'low' },
+				{ gpu, preset: 'high' },
+			]),
+		);
+		const modes = RECORD_PRESETS.map((preset) => presetSettings(preset).antialias);
+		expect(modes).toEqual(['fxaa', 'fxaa', 'msaa']);
 	});
 });
 

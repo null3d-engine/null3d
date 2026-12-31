@@ -50,6 +50,7 @@ use null3d_render::arrays::{ArrayName, ArraysError, Data, MeshArrays, Values, fr
 use null3d_render::background::{Background, BackgroundSource, Sky, SkyLayer};
 use null3d_render::bloom::{self, Blend as BloomBlend, Bloom};
 use null3d_render::camera::{Lens, Orthographic, Perspective};
+use null3d_render::capsule::{self, CapsuleStore};
 use null3d_render::cloud_layers::{CloudKind, CloudLayer, CloudLayers, MOST_LAYERS};
 use null3d_render::cloud_shadow::CloudShadows;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
@@ -91,6 +92,7 @@ use null3d_render::probe_grid::ProbeGrid;
 use null3d_render::probes::ProbeSettings;
 use null3d_render::shadow_tiles::TileSettings;
 use null3d_render::shadows::{CascadeDepth, ShadowQuality};
+use null3d_render::sight::{Ground, GroundDetail, SurfaceBox};
 use null3d_render::skinning::{self, SkinningMode};
 use null3d_render::sky_maps::MapSky;
 use null3d_render::ssr::Ssr;
@@ -264,6 +266,8 @@ struct Engine {
     call_values: [f64; call_value::COUNT as usize],
     /// The debug lines of the next frame, which only development builds of the engine write.
     lines: LineStore,
+    /// The capsules that the scene gives, whose shadows darken the ambient light where they stand.
+    capsules: CapsuleStore,
     /// Skeletons, clips and animated instances, from the first `initAnimations` on.
     animations: Option<Animations>,
     /// Matrix buffers that a growth of the animation table replaced, each with the frame from
@@ -432,6 +436,7 @@ impl Engine {
             structure_changed: self.structure_changed,
             jobs,
             lines: self.lines.lines(),
+            capsules: self.capsules.capsules(),
             lights: self.lights.visible(),
             shadow_lights: self.lights.shadows(),
             light_table: Some(&self.lights),
@@ -871,6 +876,7 @@ pub fn init_engine(
         play_args: [0.0; play_arg::COUNT],
         call_values: [0.0; call_value::COUNT as usize],
         lines: LineStore::default(),
+        capsules: CapsuleStore::default(),
         animations: None,
         retired_matrices: Vec::new(),
         morphs: MorphWeights::new(),
@@ -1324,6 +1330,8 @@ pub fn begin_frame(frame: u32, time_ms: u32, step_us: u32, records: bool) -> u32
         if !e.removed_meshes.is_empty() {
             release_mesh_ids(e);
         }
+        let refitted = e.renderer.fit_meshes();
+        meshes_refitted(e, refitted);
         match applied {
             Ok(()) => 0,
             Err(failure) => {
@@ -1351,6 +1359,7 @@ pub fn update_transforms() -> u32 {
     };
     with_engine(|e| {
         e.scene.update_transforms(jobs);
+        e.structure_changed |= e.scene.take_mirror_changed();
         0
     })
 }
@@ -1361,6 +1370,7 @@ pub fn update_transforms() -> u32 {
 pub fn update_late_transforms() -> u32 {
     with_engine(|e| {
         e.scene.update_late_transforms();
+        e.structure_changed |= e.scene.take_mirror_changed();
         0
     })
 }
@@ -1380,6 +1390,7 @@ pub fn update_batches(frame: u32) -> u32 {
     };
     with_engine(|e| {
         e.batches.update(jobs, frame, e.scene.cell_table_mut());
+        e.structure_changed |= e.batches.take_mirror_changed();
         0
     })
 }
@@ -1539,18 +1550,6 @@ pub fn patch_ranges(frame: u32) -> u32 {
             .patch_ranges(frame)
             .unwrap_or(constants::NOT_COUNTED))
     })
-}
-
-/// True when the last compiled frame stores the camera's multisampled color between render passes,
-/// as a copy of the scene in the middle of the frame makes it, so MSAA's samples leave tile memory.
-#[wasm_bindgen(js_name = sceneSamplesLeaveTiles)]
-pub fn scene_samples_leave_tiles() -> bool {
-    let mut leave = false;
-    with_engine(|e| {
-        leave = e.renderer.scene_samples_leave_tiles();
-        0
-    });
-    leave
 }
 
 /// True when the last recorded frame rebuilt its draw tables after a structure change.
@@ -1728,6 +1727,55 @@ pub fn draw_debug_lines(points: u32) -> u32 {
                 limit: e.lines.capacity(),
             })
         }
+    })
+}
+
+// --- Capsule shadows ---
+//
+// TypeScript writes each capsule as seven 64-bit floats into the array whose address
+// `capsuleRecords` gives, after `reserveCapsules` makes room for them, and `setCapsules` sets how
+// many of them draw, until the sketch replaces or clears them. Making room keeps the capsules
+// written since the last call, but can move the array, so TypeScript then reads its address again.
+
+/// Makes room for capsule shadow capsules.
+#[wasm_bindgen(js_name = reserveCapsules)]
+pub fn reserve_capsules(capsules: u32) -> u32 {
+    with_engine(|e| match e.capsules.reserve(capsules) {
+        Ok(()) => 0,
+        Err(_) => core_failure(CoreError::OutOfMemory {
+            bytes: capsules.saturating_mul((capsule::FLOATS * 8) as u32),
+        }),
+    })
+}
+
+/// The address of the capsules' array, seven 64-bit floats each.
+#[wasm_bindgen(js_name = capsuleRecords)]
+pub fn capsule_records() -> u32 {
+    value_with_engine(|e| Ok(address(e.capsules.records())))
+}
+
+/// Sets how many capsules the scene gives.
+#[wasm_bindgen(js_name = setCapsules)]
+pub fn set_capsules(capsules: u32) -> u32 {
+    with_engine(|e| {
+        if e.capsules.set_count(capsules) {
+            0
+        } else {
+            core_failure(CoreError::OutOfRange {
+                value: capsules,
+                limit: e.capsules.capacity(),
+            })
+        }
+    })
+}
+
+/// Sets capsule shadows' strength from the next frame on. The TypeScript API checks the value.
+#[wasm_bindgen(js_name = setCapsuleStrength)]
+pub fn set_capsule_strength() -> u32 {
+    with_engine(|e| {
+        let [strength] = e.call_values();
+        e.renderer.settings_mut().set_capsule_strength(strength);
+        0
     })
 }
 
@@ -2442,6 +2490,7 @@ pub fn create_mesh_from_arrays(
 #[wasm_bindgen(js_name = createLevelMesh)]
 pub fn create_level_mesh(base: u32, indices: u32) -> u32 {
     value_with_engine(|e| {
+        restore_mesh(e, base);
         let staging = std::mem::take(&mut e.staging);
         let words = indices as usize;
         if staging.len() < words {
@@ -2476,6 +2525,7 @@ pub fn create_level_mesh(base: u32, indices: u32) -> u32 {
 pub fn create_split_level(base: u32, count: u32, groups: u32, indices: u32) -> u32 {
     use null3d_render::pieces::{MAX_PIECES, PIECE_WORDS};
     value_with_engine(|e| {
+        restore_mesh(e, base);
         let staging = std::mem::take(&mut e.staging);
         let count = count as usize;
         let first = (count + groups as usize) * PIECE_WORDS;
@@ -2514,6 +2564,7 @@ pub fn create_split_level(base: u32, count: u32, groups: u32, indices: u32) -> u
 #[wasm_bindgen(js_name = meshPlanningPart)]
 pub fn mesh_planning_part(mesh: u32, part: u32) -> u32 {
     value_with_engine(|e| {
+        restore_mesh(e, mesh);
         e.staging.clear();
         let meshes = e.renderer.settings().meshes();
         meshes
@@ -2536,6 +2587,7 @@ pub fn mesh_planning_part(mesh: u32, part: u32) -> u32 {
 #[wasm_bindgen(js_name = replaceMeshIndices)]
 pub fn replace_mesh_indices(mesh: u32, indices: u32) -> u32 {
     value_with_engine(|e| {
+        restore_mesh(e, mesh);
         let staging = std::mem::take(&mut e.staging);
         let words = indices as usize;
         if staging.len() < words {
@@ -2592,6 +2644,7 @@ pub fn set_mesh_piece_list(mesh: u32, count: u32, groups: u32, indices: u32) -> 
 fn give_pieces(mesh: u32, count: u32, groups: u32, indices: u32) -> u32 {
     use null3d_render::pieces::{MAX_PIECES, PIECE_WORDS};
     value_with_engine(|e| {
+        restore_mesh(e, mesh);
         let staging = std::mem::take(&mut e.staging);
         let count = count as usize;
         let words = (count + groups as usize) * PIECE_WORDS;
@@ -2746,6 +2799,7 @@ pub fn set_morph_targets(cap: u32) -> u32 {
 #[wasm_bindgen(js_name = setMeshBvh)]
 pub fn set_mesh_bvh(mesh: u32, bytes: u32) -> u32 {
     value_with_engine(|e| {
+        restore_mesh(e, mesh);
         let staging = std::mem::take(&mut e.staging);
         let data: &[u8] = bytemuck_bytes(&staging);
         let tree = data.get(..bytes as usize).and_then(|data| {
@@ -2879,6 +2933,7 @@ impl StagedPatches {
 #[wasm_bindgen(js_name = setMeshPatches)]
 pub fn set_mesh_patches(mesh: u32, patches: u32, indices: u32, root: u32) -> u32 {
     value_with_engine(|e| {
+        restore_mesh(e, mesh);
         let staging = std::mem::take(&mut e.staging);
         let records = patches as usize;
         let bytes = ((records * 8 + indices as usize) * 4) as u64;
@@ -2948,6 +3003,7 @@ fn patch_failure(error: PatchError) -> u32 {
 #[wasm_bindgen(js_name = appendMeshPatches)]
 pub fn append_mesh_patches(mesh: u32, patches: u32, indices: u32) -> u32 {
     value_with_engine(|e| {
+        restore_mesh(e, mesh);
         let staging = std::mem::take(&mut e.staging);
         let bytes = ((patches as usize * 8 + indices as usize) * 4) as u64;
         let band = match StagedPatches::read(
@@ -3110,7 +3166,8 @@ pub fn destroy_meshes(count: u32) -> u32 {
         for id in &mut ids {
             *id -= 1;
         }
-        e.renderer.remove_meshes(&ids);
+        let restored = e.renderer.remove_meshes(&ids);
+        meshes_refitted(e, restored);
         e.structure_changed = true;
         0
     })
@@ -3130,6 +3187,7 @@ pub fn update_vertices(mesh: u32, location: u32, components: u32, start: u32, co
         let Some(id) = mesh.checked_sub(1) else {
             return render_failure(render_detail::UNKNOWN_MESH, mesh);
         };
+        restore_mesh(e, mesh);
         let words = std::mem::take(&mut e.staging);
         // SAFETY: the words are initialized, and any word holds four valid bytes.
         let bytes =
@@ -3154,6 +3212,71 @@ pub fn update_vertices(mesh: u32, location: u32, components: u32, start: u32, co
             Err(_) => fail(codes::BAD_ARRAYS, [arrays_problem::LENGTH, 0]),
         }
     })
+}
+
+/// Makes the rest of the engine follow the meshes `ids`, which now draw other triangles than they
+/// did: raycasts build their trees again and the draw tables name the new triangles.
+fn meshes_refitted(e: &mut Engine, ids: Vec<u32>) {
+    if ids.is_empty() {
+        return;
+    }
+    for id in ids {
+        e.queries.mesh_changed(id + 1);
+    }
+    e.structure_changed = true;
+}
+
+/// Gives mesh `mesh`, which counts from 1, the levels back that the geometry memory limit took,
+/// before a call that names the mesh's own vertices or triangles. The next frame fits the meshes to
+/// the limit again.
+fn restore_mesh(e: &mut Engine, mesh: u32) {
+    let Some(id) = mesh.checked_sub(1) else {
+        return;
+    };
+    let restored = e.renderer.restore_mesh(id);
+    meshes_refitted(e, restored);
+}
+
+/// Sets the GPU memory in KiB that a cost of `constants::memory_limit` may take, or 0 for no limit,
+/// from the next frame on.
+#[wasm_bindgen(js_name = setMemoryLimit)]
+pub fn set_memory_limit(cost: u32, kib: u32) -> u32 {
+    with_engine(|e| {
+        let bytes = u64::from(kib) * 1024;
+        let settings = e.renderer.settings_mut();
+        match cost {
+            constants::memory_limit::GEOMETRY => settings.meshes_mut().set_memory_limit(bytes),
+            _ => settings.set_shadow_limit(bytes),
+        }
+        0
+    })
+}
+
+/// A figure of `constants::memory_cost`.
+#[wasm_bindgen(js_name = memoryCost)]
+pub fn memory_cost(field: u32) -> f64 {
+    let mut figure = 0.0;
+    with_engine(|e| {
+        let settings = e.renderer.settings();
+        figure = match field {
+            constants::memory_cost::DROPPED_MESH_LEVELS => {
+                f64::from(settings.meshes().dropped_levels())
+            }
+            constants::memory_cost::SHADOWS => settings.shadow_memory().0 as f64,
+            constants::memory_cost::SHADOWS_WANTED => settings.shadow_memory().1 as f64,
+            constants::memory_cost::GEOMETRY_WANTED => {
+                (settings.meshes().wanted_bytes() + e.renderer.mesh_bytes_beside()) as f64
+            }
+            constants::memory_cost::TEXTURES_WANTED => settings.textures().memory_wanted() as f64,
+            constants::memory_cost::PASS_TARGETS => settings.textures().pass_bytes() as f64,
+            _ => match e.renderer.mesh_room() {
+                Some(bytes) => bytes as f64,
+                None => f64::INFINITY,
+            },
+        };
+        0
+    });
+    figure
 }
 
 /// Gives the ids of removed meshes to later meshes, but those that a created object or a live
@@ -3631,10 +3754,6 @@ pub fn set_material_displacement(material: u32, scale: f32, bias: f32) -> u32 {
         let id = material.wrapping_sub(1);
         match settings.materials_mut().set_displacement(id, scale, bias) {
             Ok(grew) => {
-                // Kept shadows hold the vertices where the old values put them.
-                if !settings.materials().displacement_map(id).is_none() {
-                    settings.mark_casters_moved();
-                }
                 if grew {
                     grow_bounds(e, |own, _| own == material);
                 }
@@ -4402,6 +4521,7 @@ pub fn add_compute_pass(
                 layers: layers.max(1),
                 steps,
                 reset: 0,
+                added: 0,
             };
             View::compute(content, target)
         },
@@ -4693,6 +4813,117 @@ pub fn set_scene_pass_every(place: u32, every: u32) -> u32 {
     })
 }
 
+/// Makes room for `words` 32-bit words of the boxes that `setPassSurfaces` reads or the heights that
+/// `setGroundCover` reads, which TypeScript then writes, and returns their address.
+#[wasm_bindgen(js_name = coverStaging)]
+pub fn cover_staging(words: u32) -> u32 {
+    value_with_engine(|e| reserve_staging(e, words))
+}
+
+/// The first `count` of the staging words as floats, or a failure when TypeScript wrote fewer.
+fn staged_floats(staging: &[u32], count: usize) -> Result<Vec<f32>, u32> {
+    let words = staging
+        .get(..count)
+        .ok_or_else(|| fail(codes::BAD_ARRAYS, [0, 0]))?;
+    let mut floats = Vec::new();
+    floats
+        .try_reserve_exact(count)
+        .map_err(|_| cover_memory(count))?;
+    floats.extend(words.iter().map(|&word| f32::from_bits(word)));
+    Ok(floats)
+}
+
+/// Fails for `count` floats that did not fit in engine memory.
+fn cover_memory(count: usize) -> u32 {
+    core_failure(CoreError::OutOfMemory {
+        bytes: u32::try_from(count.saturating_mul(4)).unwrap_or(u32::MAX),
+    })
+}
+
+/// Names the surfaces that show the reflection pass of view place `place`, from 1, as `count` boxes
+/// in the staging words: the least x, y and z of each, then the greatest. The pass then draws only
+/// in frames whose cameras may see one of them, and in none for a count of 0. Below 0, the pass
+/// draws whatever the cameras see.
+#[wasm_bindgen(js_name = setPassSurfaces)]
+pub fn set_pass_surfaces(place: u32, count: i32) -> u32 {
+    with_engine(|e| {
+        let settings = e.renderer.settings_mut();
+        let view = ViewId::from_place(place as usize);
+        let Ok(count) = usize::try_from(count) else {
+            settings.clear_view_surfaces(view);
+            return 0;
+        };
+        // The staging words stay, so a page that moves its water in each frame allocates nothing.
+        match staged_boxes(&e.staging, count) {
+            Some(boxes) => settings
+                .set_view_surfaces(view, boxes)
+                .map_or_else(|_| cover_memory(count.saturating_mul(6)), |()| 0),
+            None => fail(codes::BAD_ARRAYS, [0, 0]),
+        }
+    })
+}
+
+/// The first `count` boxes in the staging words, six floats each, or `None` when TypeScript wrote
+/// fewer.
+fn staged_boxes(
+    staging: &[u32],
+    count: usize,
+) -> Option<impl ExactSizeIterator<Item = SurfaceBox> + '_> {
+    let boxes = staging.as_chunks::<6>().0.get(..count)?;
+    Some(boxes.iter().map(|words| {
+        let corner = |at: usize| std::array::from_fn(|k| f64::from(f32::from_bits(words[at + k])));
+        SurfaceBox {
+            min: corner(0),
+            max: corner(3),
+        }
+    }))
+}
+
+/// Sets the ground that hides what is behind it: a square about the world's origin, as wide as the
+/// first call value says in meters, with `side` cells along each side, whose lowest heights are in
+/// the staging words, row by row from the least z. It hides nothing before `setGroundCells`. A
+/// `side` of 0 takes the ground away.
+#[wasm_bindgen(js_name = setGroundCover)]
+pub fn set_ground_cover(side: u32) -> u32 {
+    with_engine(|e| {
+        let [size, ..] = e.call_values;
+        let staging = std::mem::take(&mut e.staging);
+        if side == 0 {
+            e.renderer.settings_mut().set_ground(None);
+            return 0;
+        }
+        let count = (side as usize).saturating_mul(side as usize);
+        let ground = staged_floats(&staging, count)
+            .and_then(|cells| Ground::new(size, side, &cells).map_err(|_| cover_memory(count)));
+        match ground {
+            Ok(ground) => {
+                e.renderer.settings_mut().set_ground(ground);
+                0
+            }
+            Err(code) => code,
+        }
+    })
+}
+
+/// Sets how the ground of `setGroundCover` draws, from the call values: the x, y and z of the
+/// camera's place that picked its cells, the width of its finest cells in meters, and the widest
+/// cell for each meter of its distance from that place. With `drawn` false, the ground does not
+/// draw, and hides nothing.
+#[wasm_bindgen(js_name = setGroundCells)]
+pub fn set_ground_cells(drawn: bool) -> u32 {
+    with_engine(|e| {
+        let [x, y, z, finest, per_meter, ..] = e.call_values;
+        if let Some(ground) = e.renderer.settings_mut().ground_mut() {
+            ground.set_detail(drawn.then_some(GroundDetail {
+                eye: [x, y, z],
+                finest,
+                per_meter,
+            }));
+        }
+        0
+    })
+}
+
 /// Creates a texture that shows the target of the scene pass of view place `place`, from 1, and
 /// returns its handle. It holds the pass's `width` x `height` texels, or for a reflection pass,
 /// whose target follows the render size, 0 x 0, and samples as no texture until the pass first
@@ -4960,25 +5191,15 @@ pub fn finish_light_image(light: u32) -> u32 {
     })
 }
 
-/// Gives light `to` a copy of light `from`'s picture from pixels, in a place of its own, which the
-/// next frame shows: the picture of a light that `scene.clone` copies. A light without such a
-/// picture gives nothing, and a picture from a texture is not copied here, since the copy's light
-/// asks for the texture again. Fails with E1501 when every place for an image is taken.
-#[wasm_bindgen(js_name = copyLightImage)]
-pub fn copy_light_image(from: u32, to: u32) -> u32 {
-    with_engine(|e| {
-        if let Err(error) = e.lights.object(to) {
-            return core_failure(error);
-        }
+/// Lets light `to` show light `from`'s picture, in the same place, from the next frame on. Returns
+/// 1, or 0 when light `from` has none or the call fails, such as for a light `to` that is gone. An
+/// error's code would read as a shared place.
+#[wasm_bindgen(js_name = shareLightImage)]
+pub fn share_light_image(from: u32, to: u32) -> u32 {
+    value_with_engine(|e| {
+        e.lights.object(to).map_err(core_failure)?;
         let tables = e.renderer.settings_mut().light_tables_mut();
-        match tables.copy_image(from, to) {
-            Ok(_) => 0,
-            Err(light_tables::ImageCopyError::Full) => render_failure(
-                render_detail::LIGHT_IMAGES_FULL,
-                light_tables::MAX_IMAGES as u32,
-            ),
-            Err(light_tables::ImageCopyError::OutOfMemory(bytes)) => out_of_memory(bytes),
-        }
+        Ok(u32::from(tables.share_image(from, to)))
     })
 }
 
@@ -5072,6 +5293,7 @@ pub fn has_levels() -> u32 {
 #[wasm_bindgen(js_name = setMeshLevels)]
 pub fn set_mesh_levels(base: u32, count: u32, flags: u32) -> u32 {
     with_engine(|e| {
+        restore_mesh(e, base);
         let count = count as usize;
         if e.staging.len() < 4 * count {
             return render_failure(
@@ -5132,6 +5354,7 @@ pub fn set_mesh_levels(base: u32, count: u32, flags: u32) -> u32 {
 #[wasm_bindgen(js_name = setMeshCards)]
 pub fn set_mesh_cards(base: u32) -> u32 {
     with_engine(|e| {
+        restore_mesh(e, base);
         let [size, floor] = e.call_values();
         if !(size.is_finite() && size >= 0.0 && floor > 0.0 && floor <= 1.0) {
             return render_failure(render_detail::BAD_LEVELS, constants::level_problem::ERRORS);
@@ -5200,20 +5423,22 @@ pub fn stage_frames(mesh: u32) -> u32 {
 
 /// How objects and batches pick their meshes' levels of detail, from the next frame on. The call
 /// values give the error in pixels under which a coarser level draws, 0 for none, the error in
-/// texels of a shadow map under which a caster draws a coarser level there, 0 for none, and the
-/// size in pixels of a median leaf card at which leaf cards start to thin, times the quality's own
-/// threshold before the governor's raise, 0 for none.
+/// texels of a shadow map under which a caster draws a coarser level there, 0 for none, the size in
+/// pixels of a median leaf card at which leaf cards start to thin, times the quality's own
+/// threshold before the governor's raise, 0 for none, and the most drawn pixels to a CSS pixel that
+/// this size counts for.
 /// `bands` says whether a source's distance band fades at each edge, and `governed` whether the
 /// frame-time governor raised the thresholds above the quality settings' own.
 /// Bands and measured levels start to fade once the pipelines for it are built.
 #[wasm_bindgen(js_name = setLevelQuality)]
 pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
     with_engine(|e| {
-        let [threshold, shadow_threshold, card_pixels] = e.call_values();
+        let [threshold, shadow_threshold, card_pixels, card_ratio] = e.call_values();
         let quality = LevelQuality {
             threshold,
             shadow_threshold,
             card_pixels,
+            card_ratio,
             distance_bands: bands,
             governed,
         };
@@ -5225,23 +5450,33 @@ pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
 /// The shadow settings that the quality settings give every light: the texels on each side of the
 /// shadow filter, how many frames pass between two draws of a far cascade, whether a far cascade
 /// draws in every frame while a moving caster touches it, the taps of the disc that blends the soft
-/// edges of a light with an angular size, and, as the first call value, the share of each
-/// cascade's length over which it blends into the next. The TypeScript API checks them.
+/// edges of a light with an angular size, whether the cascades keep their still casters in a map of
+/// their own, and, as call values, the share of each cascade's length over which it blends into the
+/// next, and the MiB that the shadow maps may take together before the cascades keep no still
+/// casters, or infinity for no limit. The TypeScript API checks them.
 #[wasm_bindgen(js_name = setShadowQuality)]
 pub fn set_shadow_quality(
     filter: u32,
     far_interval: u32,
     follow_movers: bool,
     soft_taps: u32,
+    keep_still: bool,
 ) -> u32 {
     with_engine(|e| {
-        let [blend] = e.call_values();
+        let [blend, still_mib] = e.call_values();
+        let still_limit = if still_mib.is_finite() {
+            u64::from(still_mib as u32) << 20
+        } else {
+            0
+        };
         let quality = ShadowQuality {
             filter,
             far_interval,
             follow_movers,
             blend,
             soft_taps,
+            keep_still,
+            still_limit,
         };
         e.renderer.settings_mut().set_shadow_quality(quality);
         0
@@ -5726,9 +5961,18 @@ pub fn set_local_exposure(on: bool) -> u32 {
 /// frame on. `feedback` is the history's share in thousandths, `jitter` moves the camera by the
 /// sequence's sub-pixel offsets, `phone` picks the path whose reads cost less per pixel,
 /// `reactive` names the transparency signals that lower the history, as bits, and `exposure`
-/// scales the history by the frame's exposure ratio.
+/// scales the history by the frame's exposure ratio. `upscale` puts the temporal upscale in the
+/// resolve's place, a trial: bit 1 turns it on, and bit 4 picks the levels of detail for the
+/// smaller picture.
 #[wasm_bindgen(js_name = setTaa)]
-pub fn set_taa(feedback: u32, jitter: bool, phone: bool, reactive: u32, exposure: bool) -> u32 {
+pub fn set_taa(
+    feedback: u32,
+    jitter: bool,
+    phone: bool,
+    reactive: u32,
+    exposure: bool,
+    upscale: u32,
+) -> u32 {
     with_engine(|e| {
         let taa = (feedback > 0).then(|| null3d_render::taa::Taa {
             feedback: feedback.min(990) as f32 / 1000.0,
@@ -5736,6 +5980,9 @@ pub fn set_taa(feedback: u32, jitter: bool, phone: bool, reactive: u32, exposure
             phone,
             reactive: null3d_render::taa::Reactive(reactive as u8),
             exposure,
+            upscale: (upscale & 1 != 0).then_some(null3d_render::taa::Upscale {
+                small_levels: upscale & 4 != 0,
+            }),
         });
         e.renderer.settings_mut().set_taa(taa);
         0
@@ -6073,8 +6320,9 @@ pub fn allow_motion(one_sample: bool, multisampled: bool) -> u32 {
     })
 }
 
-/// 1 when the frame's passes read the motion since the frame before, as motion blur and the motion
-/// debug view do, so that hold mode draws the frame before the held one first, else 0.
+/// 1 when the frame's passes read the motion since the frame before, as temporal anti-aliasing,
+/// motion blur and the motion debug view do, so that hold mode draws the frame before the held one
+/// first, else 0.
 #[wasm_bindgen(js_name = holdsFrameBefore)]
 pub fn holds_frame_before() -> u32 {
     value_with_engine(|e| Ok(u32::from(e.renderer.settings().motion_wanted())))
@@ -7787,6 +8035,26 @@ mod tests {
     }
 
     #[test]
+    fn a_share_of_a_light_s_picture_that_fails_reads_as_no_share() {
+        // No engine runs here, so the call fails. Its error code must not pass for a shared place.
+        assert_eq!(share_light_image(1, 2), 0);
+    }
+
+    #[test]
+    fn boxes_come_out_of_the_staging_words_in_order() {
+        let words: Vec<u32> = (0..13).map(|k| (k as f32 * 0.5).to_bits()).collect();
+        let boxes: Vec<SurfaceBox> = staged_boxes(&words, 2).unwrap().collect();
+        let first = SurfaceBox {
+            min: [0.0, 0.5, 1.0],
+            max: [1.5, 2.0, 2.5],
+        };
+        assert_eq!(boxes[0], first);
+        assert_eq!(boxes[1].max, [4.5, 5.0, 5.5]);
+        assert_eq!(staged_boxes(&words, 0).unwrap().len(), 0);
+        assert!(staged_boxes(&words, 3).is_none(), "too few words");
+    }
+
+    #[test]
     fn a_reflections_share_of_the_render_size_becomes_halvings() {
         assert_eq!(halvings_of(1.0), 0);
         assert_eq!(halvings_of(0.5), 1);
@@ -7842,5 +8110,131 @@ mod tests {
         assert_eq!(moves(), start + 2);
         enable_overrides(&mut animations).unwrap();
         assert_eq!(moves(), start + 2);
+    }
+
+    /// A call that names a mesh's own vertices, triangles or levels needs them all, so it takes
+    /// back what the geometry limit dropped, also where the call then refuses its arguments.
+    #[test]
+    fn a_frame_drops_the_levels_past_the_limit_and_each_call_that_needs_them_gives_them_back() {
+        // The engine is one for the process, so this test alone starts one.
+        let webgl2 = !cfg!(feature = "webgpu");
+        let started = init_engine(
+            0,
+            100,
+            100,
+            100,
+            1 << 27,
+            webgl2,
+            0,
+            4096,
+            0,
+            false,
+            0,
+            false,
+            false,
+            false,
+            0,
+            false,
+            0,
+            false,
+            false,
+            false,
+            false,
+            32,
+            0.0,
+        );
+        // The engine's own hook prints a panic in the page, which this test has not.
+        drop(std::panic::take_hook());
+        assert_eq!(started, 0, "{:?}", LAST_ERROR.with(Cell::get));
+        let mut mesh = 0;
+        with_engine(|e| {
+            let row = 33;
+            let grid = |step: usize| {
+                let mut indices: Vec<u32> = Vec::new();
+                for at in (0..32 * 32).filter(|at| (at % 32 + at / 32 * 32) % step == 0) {
+                    let (x, y) = (at % 32, at / 32);
+                    if y % step == 0 {
+                        let corner = |x: usize, y: usize| (y * row + x) as u32;
+                        let (a, b) = (corner(x, y), corner(x + step, y));
+                        let (c, d) = (corner(x, y + step), corner(x + step, y + step));
+                        indices.extend([a, b, d, a, d, c]);
+                    }
+                }
+                indices
+            };
+            let positions: Vec<f32> = (0..row * row)
+                .flat_map(|at| [(at % row) as f32, (at / row) as f32, 0.0])
+                .collect();
+            let indices = grid(1);
+            let arrays = MeshArrays {
+                positions: (&positions[..]).into(),
+                indices: Some(&indices),
+                compute_normals: true,
+                ..MeshArrays::default()
+            };
+            let geometry = from_arrays(&arrays, &JobSystem::new(0)).unwrap();
+            let settings = e.renderer.settings_mut();
+            let base = settings.meshes_mut().add(&geometry).unwrap();
+            let level = settings.meshes_mut().add_level(base, &grid(2)).unwrap();
+            settings
+                .set_mesh_levels(base + 1, &[level + 1], &[0.01], &[Switch::Error], &[0], 0)
+                .unwrap();
+            mesh = base + 1;
+            0
+        });
+        let dropped = || memory_cost(constants::memory_cost::DROPPED_MESH_LEVELS);
+        assert_eq!(begin_frame(1, 16, 16_000, false), 0);
+        assert_eq!(dropped(), 0.0);
+        // What the scene asks for counts content alone: not the room that buffers keep to grow, nor
+        // the free layers of texture arrays, and a dropped level still counts.
+        let wanted = || memory_cost(constants::memory_cost::GEOMETRY_WANTED);
+        let geometry = wanted();
+        assert!(geometry > 0.0);
+        let maps = || memory_cost(constants::memory_cost::TEXTURES_WANTED);
+        let before = maps();
+        let texture =
+            |_| create_texture(256, 256, 1, format::RGBA8_UNORM, false, 1, 0, 0, 0, 0, 0, 1);
+        let textures: Vec<u32> = (0..5).map(texture).collect();
+        assert_eq!(destroy_texture(textures[4], 1), 0);
+        assert_eq!(maps() - before, 4.0 * 256.0 * 256.0 * 4.0);
+        let calls: [(&str, &dyn Fn(u32) -> u32); 12] = [
+            ("createLevelMesh", &|mesh| create_level_mesh(mesh, 3)),
+            ("createSplitLevel", &|mesh| {
+                create_split_level(mesh, 0, 0, 3)
+            }),
+            ("meshPlanningPart", &|mesh| mesh_planning_part(mesh, 0)),
+            ("replaceMeshIndices", &|mesh| replace_mesh_indices(mesh, 3)),
+            ("setMeshPieces", &|mesh| set_mesh_pieces(mesh, 1, 0)),
+            ("setMeshPieceList", &|mesh| {
+                set_mesh_piece_list(mesh, 1, 0, 3)
+            }),
+            ("setMeshBvh", &|mesh| set_mesh_bvh(mesh, 64)),
+            ("setMeshPatches", &|mesh| set_mesh_patches(mesh, 1, 3, 0)),
+            ("appendMeshPatches", &|mesh| append_mesh_patches(mesh, 1, 3)),
+            ("updateVertices", &|mesh| update_vertices(mesh, 0, 3, 0, 1)),
+            ("setMeshLevels", &|mesh| set_mesh_levels(mesh, 99, 0)),
+            ("setMeshCards", &|mesh| set_mesh_cards(mesh)),
+        ];
+        let mut frame = 2;
+        assert_eq!(begin_frame(frame, 16, 16_000, false), 0);
+        assert_eq!(maps() - before, 4.0 * 256.0 * 256.0 * 4.0);
+        set_memory_limit(constants::memory_limit::GEOMETRY, 1);
+        for (name, call) in calls {
+            // The first frame packs the pages over what the call before left.
+            for _ in 0..2 {
+                frame += 1;
+                assert_eq!(begin_frame(frame, 16, 16_000, false), 0);
+            }
+            assert_eq!(dropped(), 1.0, "the frames before {name}");
+            if name == "createLevelMesh" {
+                assert_eq!(wanted(), geometry, "the level that is gone still counts");
+            }
+            with_engine(|e| {
+                e.staging.clear();
+                0
+            });
+            call(mesh);
+            assert_eq!(dropped(), 0.0, "after {name}");
+        }
     }
 }

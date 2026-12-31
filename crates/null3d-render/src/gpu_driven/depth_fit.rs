@@ -55,6 +55,7 @@ pub(super) struct LightDepths {
 impl LightDepths {
     /// Records the creation of the pass's pipelines: for a depth target of one sample, and for a
     /// multisampled one. Returns true when it recorded them.
+    #[optimize(size)]
     pub(super) fn create_pipelines(
         &mut self,
         list: &mut DrawList,
@@ -78,6 +79,7 @@ impl LightDepths {
 
     /// Records the reduction's buffer, which the light clusters' groups bind too: two words, the
     /// nearest and the farthest depth. After the frame's pipelines, whose creations come first.
+    #[optimize(size)]
     pub(super) fn create_buffer(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
         if self.buffer {
             return Ok(());
@@ -187,6 +189,14 @@ impl LightDepths {
 
     /// Bytes that one frame may copy into its arena for every view's block counts.
     pub(super) const UPLOAD_BYTES: usize = PARAMS_BYTES as usize * MAX_VIEWS;
+
+    /// Forgets the depth that each view's group names, once the frame made the graph's textures
+    /// again. A frame without a clustered light binds none, and the next light binds the new one.
+    pub(super) fn forget_sources(&mut self) {
+        for fit in &mut self.views {
+            fit.bound_depth = 0;
+        }
+    }
 
     /// Forgets every GPU object, after the thread that draws replaced the GPU: the pipelines, the
     /// reduction, and each view's uniform buffer and group.

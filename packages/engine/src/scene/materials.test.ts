@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { type EngineError, setErrorFixes } from '../errors/engine-error';
-import { ERROR_FIXES } from '../errors/fixes';
+import { ERROR_FIXES, type ErrorCode } from '../errors/fixes';
 import {
 	MAP_ROW_SLOT_COAT,
 	MAP_ROW_SLOT_SHEEN_COLOR,
@@ -132,6 +132,7 @@ import { BRIGHTEST, type ColorInput } from './color';
 import { withCallValues } from './fake-call-values';
 import { CoreMemory } from './memory';
 import { checkListsRead } from './missing-lists';
+import type { RenderPass } from './render';
 import {
 	type InternalShaderOptions,
 	type MapChanges,
@@ -292,9 +293,9 @@ function fakeCore() {
 			change(material, () => {
 				displacements.push([material, scale, bias]);
 			}),
-		setMaterialFlag: (material: number, bit: number, on: number) =>
+		setMaterialFlag: (material: number, bit: number, on: boolean) =>
 			change(material, () => {
-				flags.push([material, bit, on]);
+				flags.push([material, bit, on ? 1 : 0]);
 			}),
 		setMaterialValues: (material: number, at: number, count: number, ...xyzw: number[]) => {
 			custom[material - 1]?.splice(at, count, ...xyzw.slice(0, count));
@@ -2157,11 +2158,7 @@ describe('Material.setMaps', () => {
 		const { materials, maps } = fakeCore();
 		materials.decal({ map: texture(3) }).setMaps({ map: texture(4) });
 		expect(maps.at(-1)).toEqual([1, MAP_SLOT_BASE_COLOR, 4, 0]);
-		const others = [
-			materials.unlit({ map: texture(3) }),
-			materials.shadowCatcher(),
-			materials.shader({ wgsl: compiledMaterial() }),
-		];
+		const others = [materials.unlit({ map: texture(3) }), materials.shadowCatcher()];
 		for (const material of others) {
 			const error = thrown(() => material.setMaps({ map: texture(4) }));
 			expect(error.code).toBe('E1217');
@@ -2347,11 +2344,11 @@ describe('materials.shader', () => {
 		]);
 	});
 
-	test('starts at template 136, above every template id that the engine keeps for itself', () => {
+	test('starts at template 143, above every template id that the engine keeps for itself', () => {
 		const { sent, materials } = fakeCore();
 		materials.shader({ wgsl: compiledMaterial() });
-		expect(sent.map(([template]) => template)).toEqual([136]);
-		expect(TEMPLATE_CUSTOM_FIRST).toBe(136);
+		expect(sent.map(([template]) => template)).toEqual([143]);
+		expect(TEMPLATE_CUSTOM_FIRST).toBe(143);
 	});
 
 	test('marks the shading of WGSL that reads an instance index or an object id', () => {
@@ -2756,6 +2753,33 @@ describe('uniforms of materials.shader', () => {
 		expect([table[0], custom[0]]).toEqual(before);
 	});
 
+	test('set takes the standard values that a custom material reads', () => {
+		const { table, flags, materials } = fakeCore();
+		const film = materials.shader({ wgsl: compiledMaterial(UNIFORMS) });
+		film.set({ probeReflections: false, environmentDiffuse: false });
+		expect(flags).toEqual([
+			[1, MATERIAL_FLAG_NO_PROBES, 1],
+			[1, MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE, 1],
+		]);
+		const before = JSON.stringify(table[0]);
+		film.set({ iridescenceIor: 1.6, iridescenceThicknessRange: [150, 350] });
+		expect(JSON.stringify(table[0])).not.toBe(before);
+	});
+
+	test('set refuses the standard values that no custom material reads', () => {
+		const { materials } = fakeCore();
+		const film = materials.shader({ wgsl: compiledMaterial(UNIFORMS) });
+		for (const values of [
+			{ normalScale: [1, 1] },
+			{ anisotropy: 0.5 },
+			{ anisotropyRotation: 1 },
+			{ bumpScale: 1 },
+			{ displacementScale: 1 },
+			{ mapUvTransforms: {} },
+		])
+			expect(thrown(() => film.set(values as never)).code).toBe('E1216');
+	});
+
 	test('refuses unknown first values and uniforms named as standard values', () => {
 		const { table, sent, materials } = fakeCore();
 		const unknown = thrown(() =>
@@ -2773,9 +2797,16 @@ describe('uniforms of materials.shader', () => {
 	});
 });
 
-/** A texture of the engine core's handle `handle`, with `depth` layers. */
-const layered = (handle: number, depth = 1) =>
-	new Texture(handle, 4, 4, depth, 'rgba8unorm', 'srgb', 0, undefined as unknown as Textures);
+/**
+ * A texture of the engine core's handle `handle`, with `depth` layers. `arrays` gets the handle of
+ * each texture that a material reads as an array, and `made` says whether this engine made it.
+ */
+const layered = (handle: number, depth = 1, arrays: number[] = [], made = true) =>
+	new Texture(handle, 4, 4, depth, 'rgba8unorm', 'srgb', 0, {
+		isOf: () => made,
+		readsAsArray: (texture: Texture) => arrays.push(texture.handle),
+		destroy() {},
+	} as unknown as Textures);
 
 describe('custom material textures', () => {
 	const TEXTURES = [
@@ -2826,6 +2857,30 @@ describe('custom material textures', () => {
 		);
 	});
 
+	test('take the newest state of a pass that keeps history for one texture or an array', () => {
+		const { maps, materials } = fakeCore();
+		/** The texture of a pass that keeps two states of `arrayLayers` layers each. */
+		const kept = (handle: number, arrayLayers: number) => {
+			const pass = { history: true, arrayLayers } as RenderPass;
+			const [size, all] = [4, arrayLayers * 2];
+			const owner = { isOf: () => true, readsAsArray() {}, destroy() {} } as unknown as Textures;
+			return new Texture(handle, size, size, all, 'rgba8unorm', 'linear', 0, owner, false, pass);
+		};
+		const one = compiledMaterial([], [{ name: 'field', offset: 31 }]);
+		materials.shader({ wgsl: one, textures: { field: kept(4, 1) } });
+		const many = compiledMaterial([], [{ name: 'field', offset: 31, array: true }]);
+		materials.shader({ wgsl: many, textures: { field: kept(5, 1) } });
+		expect(maps).toEqual([
+			[1, 0, 4, 0],
+			[2, 0, 5, 0],
+		]);
+		const { code, message } = thrown(() =>
+			materials.shader({ wgsl: one, textures: { field: kept(6, 3) } }),
+		);
+		expect(code).toBe('E1216');
+		expect(message).toContain('got a texture of 3 layers for the texture field');
+	});
+
 	test('refuse names that the WGSL does not declare, and values that are not one texture', () => {
 		const { table, materials } = fakeCore();
 		const wgsl = compiledMaterial([], TEXTURES);
@@ -2849,6 +2904,125 @@ describe('custom material textures', () => {
 		);
 		expect(none.message).toContain('Its textures: none.');
 		expect(table).toHaveLength(0);
+	});
+
+	test('refuse a cube, a volume, a destroyed texture and a texture of another engine', () => {
+		const { table, materials } = fakeCore();
+		const wgsl = compiledMaterial([], [{ name: 'facades', offset: 31, array: true }]);
+		for (const [facades, code, message] of refusals()) {
+			const error = thrown(() => materials.shader({ wgsl, textures: { facades } }));
+			expect(error.code).toBe(code);
+			expect(error.message).toStartWith(`${code}: materials.shader() ${message}`);
+		}
+		expect(table).toHaveLength(0);
+	});
+});
+
+/** The textures that a texture array takes of no engine, each with its error. */
+function refusals(): [Texture, ErrorCode, string][] {
+	const cube = layered(4, 6);
+	cube.layout = 'cube';
+	const volume = layered(5, 8);
+	volume.layout = 'volume';
+	const gone = layered(6, 2);
+	gone.destroy();
+	return [
+		[cube, 'E1216', 'got a cube texture for the texture facades'],
+		[volume, 'E1216', 'got a volume texture for the texture facades'],
+		[gone, 'E1101', 'got a texture for facades that was destroyed'],
+		[layered(7, 2, [], false), 'E1103', 'got a texture for facades that is not from this engine'],
+	];
+}
+
+describe('setMaps of a custom material', () => {
+	const TEXTURES = [
+		{ name: 'detail', offset: 31 },
+		{ name: 'wind', offset: 30, array: true },
+	];
+
+	/** A custom material with both textures, on a core that starts its list of maps again. */
+	function custom(arrays: number[] = []) {
+		const core = fakeCore();
+		const material = core.materials.shader({
+			wgsl: compiledMaterial(UNIFORMS, TEXTURES),
+			textures: { detail: layered(5), wind: layered(6, 2) },
+		});
+		core.maps.length = 0;
+		arrays.length = 0;
+		return { ...core, material };
+	}
+
+	test('changes the textures it gets by name, and keeps the others', () => {
+		const { material, maps, table } = custom();
+		material.setMaps({ wind: layered(8, 2) });
+		expect(maps).toEqual([[1, 1, 8, 0]]);
+		material.setMaps({ wind: undefined, detail: layered(9) });
+		expect(maps.slice(1)).toEqual([[1, 0, 9, 0]]);
+		// The material keeps its place and its pipelines.
+		expect(table).toHaveLength(1);
+	});
+
+	test('takes a texture away with null', () => {
+		const { material, maps } = custom();
+		material.setMaps({ detail: null });
+		expect(maps).toEqual([[1, 0, 0, 0]]);
+		material.setMaps({ detail: null });
+		expect(maps).toHaveLength(1);
+	});
+
+	test('sends nothing for the textures that the material has', () => {
+		const arrays: number[] = [];
+		const { material, maps } = custom(arrays);
+		const next = layered(8, 1, arrays);
+		material.setMaps({ detail: layered(5), wind: next });
+		// A texture of one layer takes an array of its own, once.
+		expect(maps).toEqual([[1, 1, 8, 0]]);
+		expect(arrays).toEqual([8]);
+		for (let k = 0; k < 3; k++) material.setMaps({ wind: next });
+		material.setMaps({});
+		expect(maps).toHaveLength(1);
+		expect(arrays).toEqual([8]);
+	});
+
+	test('checks every texture before it changes any', () => {
+		const arrays: number[] = [];
+		const { material, maps } = custom(arrays);
+		const wind = layered(8, 1, arrays);
+		const gone = layered(9);
+		gone.destroy();
+		for (const [wrong, code, message] of [
+			[{ wnid: wind }, 'E1216', 'got the texture wnid, which the WGSL does not declare'],
+			[{ map: wind }, 'E1216', 'got the texture map, which the WGSL does not declare'],
+			[{ detail: 5 }, 'E1216', 'got 5 for the texture detail; it takes a texture of one layer'],
+			[{ detail: layered(5, 4) }, 'E1216', 'got a texture of 4 layers for the texture detail'],
+			[{ detail: gone }, 'E1101', 'got a texture for detail that was destroyed'],
+		] as const) {
+			const error = thrown(() => material.setMaps({ wind, ...wrong } as never));
+			expect(error.code).toBe(code);
+			expect(error.message).toStartWith(`${code}: materials.shader.setMaps() ${message}`);
+		}
+		expect(maps).toEqual([]);
+		expect(arrays).toEqual([]);
+	});
+
+	test('refuses a cube, a volume, a destroyed texture and a texture of another engine', () => {
+		const { materials, maps } = fakeCore();
+		const wgsl = compiledMaterial([], [{ name: 'facades', offset: 31, array: true }]);
+		const material = materials.shader({ wgsl });
+		for (const [facades, code, message] of refusals()) {
+			const error = thrown(() => material.setMaps({ facades }));
+			expect(error.code).toBe(code);
+			expect(error.message).toStartWith(`${code}: materials.shader.setMaps() ${message}`);
+		}
+		expect(maps).toEqual([]);
+	});
+
+	test('throws E1101 once the material is destroyed', () => {
+		const { material, maps } = custom();
+		material.destroy();
+		expect(thrown(() => material.setMaps({ detail: layered(8) })).code).toBe('E1101');
+		expect(thrown(() => material.setMaps({})).code).toBe('E1101');
+		expect(maps).toEqual([]);
 	});
 });
 

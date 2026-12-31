@@ -84,6 +84,8 @@ export type {
 	FrameMetrics,
 	FrameSummary,
 	GpuPassStats,
+	LimitedCost,
+	LimitStats,
 	LoadFigures,
 	MainThreadStats,
 	MaterialTableStats,
@@ -121,7 +123,7 @@ export type {
 export type { DeviceHints, DeviceKind } from './quality/chooser';
 export { deviceKind } from './quality/chooser';
 export { readDeviceHints } from './quality/device-hints';
-export type { QualityPreset, QualitySettings } from './quality/presets';
+export type { QualityPreset, QualitySettings, RaisedLimits } from './quality/presets';
 export type {
 	AnimationEvent,
 	AnimationEventHandler,
@@ -227,6 +229,7 @@ export { defineFeature, FeatureRegistry } from './scene/features';
 export type { FogCurve, FogOptions, FogVolumeOptions } from './scene/fog';
 export type { Ray } from './scene/frame-cameras';
 export { registerGltfExtension } from './scene/gltf-extensions';
+export type { GroundCover, GroundCoverOptions } from './scene/ground-cover';
 export type { IndexedDbCacheOptions } from './scene/indexed-db-cache';
 export type {
 	LevelBounds,
@@ -240,7 +243,7 @@ export {
 	levelDistances,
 	levelSwitchDistance,
 } from './scene/level-rule';
-export type { LightImagePixels } from './scene/light-images';
+export type { LightImagePixels, LightPattern } from './scene/light-images';
 export type { BakeProbesOptions, LightProbeGridOptions } from './scene/light-probes';
 export { bakeProbes, LightProbeGridData, ProbeBake } from './scene/light-probes';
 export type {
@@ -341,6 +344,7 @@ export type {
 	PassReadRegion,
 	PassReadResult,
 	PassScale,
+	PassSurface,
 	ReflectionPassOptions,
 	ReflectionPlane,
 	Render,
@@ -358,6 +362,7 @@ export type {
 	CircleOptions,
 	CompiledWgsl,
 	ConeOptions,
+	CustomMaterial,
 	CylinderOptions,
 	DecalOptions,
 	DecalValues,
@@ -390,6 +395,7 @@ export type {
 	StandardMaps,
 	StandardOptions,
 	StandardValues,
+	TextureChanges,
 	TorusOptions,
 	UnlitOptions,
 	UnlitValues,

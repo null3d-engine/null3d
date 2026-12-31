@@ -1181,13 +1181,13 @@ describe('a scene', () => {
 
 	it("counts each pass's distinct keys on each API, and the shadows of the casters alone", async () => {
 		const result = await report();
-		// At Medium, WebGPU draws no prepass here; WebGL2 draws its own, and its bounce light.
+		// At Medium, WebGPU draws no prepass here; WebGL2 draws its own. Neither draws bounce light.
 		// Medium runs no occlusion culling, so the occluders' keys are listed apart.
 		expect(result.apis).toEqual({
 			webgpu: { prepass: 'depth-template', causes: [], occlusion: false },
 			webgl2: {
 				prepass: 'own-vertex-shader',
-				causes: ["the preset's own prepass", 'bounce light'],
+				causes: ["the preset's own prepass"],
 				occlusion: false,
 			},
 		});
@@ -1201,7 +1201,7 @@ describe('a scene', () => {
 		expect(result.models[0]?.pipelines.webgl2).toEqual({
 			main: ['instanced_standard_maps 0x00000020 0x00000088 1'],
 			shadow: ['shadow_depth 0x00004000 0x00000004 1'],
-			prepass: ['instanced_standard_maps 0x00001020 0x00000000 1'],
+			prepass: ['instanced_standard_maps 0x00001020 0x00000100 1'],
 			occluders: [],
 		});
 		const lines = budgetLines(result);
@@ -1209,9 +1209,7 @@ describe('a scene', () => {
 			'    pipelines: WebGPU 3 (2 main, 1 shadow, 1 prepass, 1 occluder); WebGL2 5 (2 main, 1 shadow, 2 prepass)',
 		);
 		expect(lines).toContain('  WebGPU Medium: no depth prepass, no occlusion culling');
-		expect(lines).toContain(
-			"  WebGL2 Medium: a depth prepass for the preset's own prepass, bounce light",
-		);
+		expect(lines).toContain("  WebGL2 Medium: a depth prepass for the preset's own prepass");
 	});
 
 	it("takes the preset of the command over the scene file's, and counts its prepass", async () => {

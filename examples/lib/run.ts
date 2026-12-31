@@ -73,7 +73,7 @@ export interface StartOptions {
 	 * development build.
 	 */
 	preset?: QualityPreset;
-	/** The anti-aliasing mode that the page asks for, instead of the preset's own. */
+	/** The anti-aliasing mode that the page asks for, instead of the demo's or the preset's own. */
 	antialias?: 'msaa' | 'fxaa' | 'none';
 	/**
 	 * Settings that the page fixes at the engine's start, such as a measurement's shadow shape. They
@@ -317,7 +317,7 @@ export async function startDemo({
 			// A demo whose page takes the input itself keeps the engine from listening.
 			...(demo.pagePart ? { input: false } : {}),
 			preset,
-			antialias,
+			antialias: antialias ?? demo.antialias,
 			// The examples page shows every demo at one address, so each demo keeps its calibration and
 			// its visitor's pick under its own name.
 			storageKey: `null3d-demo:${demo.name}`,

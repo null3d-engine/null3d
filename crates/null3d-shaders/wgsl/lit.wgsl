@@ -173,7 +173,7 @@ enable draw_index;
 #import null3d::mesh::{Morphed, morph_vertex}
 #endif
 #import null3d::mesh::{Instance, InstanceIn, clip_of, find_instance, finish, finish_exposed_material, finish_material, fogged, fragment_color}
-#import null3d::mesh::{BLEND_FLAG, NO_PROBES_FLAG, ambient_light, custom_value, frame as engine_frame, keeps_display_color, material_of}
+#import null3d::mesh::{BLEND_FLAG, NO_PROBES_FLAG, ambient_light, custom_value, frame as engine_frame, instance_material, keeps_display_color, material_of, mesh_handedness, mesh_outside}
 #import null3d::mesh::{relative_position, world_normal}
 #ifdef CARDS
 #import null3d::mesh::{thinned}
@@ -274,6 +274,9 @@ fn pick_color(key: u32) -> vec4f {
 #import null3d::lighting::{multiscattering}
 #import null3d::mesh::{material_translucency, material_transmission}
 #import null3d::translucency::{gather_back_light, lit_side, transmitted_diffuse}
+#ifdef CUSTOM_DIFFUSE_TRANSMISSION_NORMAL
+#import null3d::translucency::{through_normal}
+#endif
 #endif
 #ifdef SUBSURFACE
 #import null3d::fog::{fog_factor}
@@ -1120,7 +1123,8 @@ struct SurfaceInput {
     worldPosition: vec3f,
 #endif
     /// The unit normal of the mesh, or of the triangle's face with flat shading, turned toward the
-    /// camera on the back faces of double-sided materials.
+    /// camera on the side of the mesh that the pixel shows when the mesh's normals face away from
+    /// it, as on the back of a double-sided surface.
     normal: vec3f,
     /// The unit direction from the surface toward the camera.
     viewDirection: vec3f,
@@ -1145,7 +1149,9 @@ struct SurfaceInput {
     tangent: vec3f,
     bitangent: vec3f,
 #endif
-    /// True on the front face of a triangle.
+    /// True when the pixel shows the outside of the mesh: the side its vertex normals face. A
+    /// double-sided material's other side reads false, and on a mesh whose transform mirrors it the
+    /// GPU's front face is the mesh's inside, so this turns with the mesh's own side.
     frontFacing: bool,
 #ifdef CUSTOM
     /// The pixel's position: x and y in pixels from the target's top left corner, at the pixel's
@@ -1254,6 +1260,13 @@ struct Surface {
     diffuseTransmission: f32,
     /// The linear color that tints the light that passes through to the other side.
     diffuseTransmissionColor: vec3f,
+#ifdef CUSTOM_DIFFUSE_TRANSMISSION_NORMAL
+    /// The unit normal of the side that the light through the surface shows on, in world space: the
+    /// light that falls on the reverse of it passes through. It is the mesh's normal unless the
+    /// function sets it. A blade whose `normal` leans up, so that a field lights softly, names the
+    /// side that the camera sees, and a low sun behind the blade then shines through it.
+    diffuseTransmissionNormal: vec3f,
+#endif
 #else ifdef TRANSMISSION
     transmission: f32,
     thickness: f32,
@@ -1668,10 +1681,11 @@ fn normal_frame(input: SurfaceInput) -> mat3x3f {
 
 #ifdef CUSTOM
 /// The surface input of a pixel whose point relative to the camera is `relative`, whose mesh
-/// normal is `normal`, and whose triangle faces the camera when `front` is true: the values that a
-/// mask's test reads, without its texture coordinates, its vertex color or its pixel position. The
-/// masked builds of a custom material's shadow and motion call it.
-fn surface_place(relative: vec3f, normal: vec3f, front: bool) -> SurfaceInput {
+/// normal is `normal`, whose material value is `carried`, and whose triangle faces the camera
+/// when `front` is true: the values that a mask's test reads, without its texture coordinates, its
+/// vertex color or its pixel position. The masked builds of a custom material's shadow and motion
+/// call it.
+fn surface_place(relative: vec3f, normal: vec3f, carried: u32, front: bool) -> SurfaceInput {
     var input: SurfaceInput;
     input.relativePosition = relative;
     // Toward the camera: from the point for a perspective camera, and one direction for an
@@ -1685,11 +1699,12 @@ fn surface_place(relative: vec3f, normal: vec3f, front: bool) -> SurfaceInput {
     let face = normalize(cross(dpdx(relative), dpdy(relative)));
     let face_normal = select(-face, face, dot(face, input.viewDirection) >= 0.0);
     // Back faces draw only for double-sided materials, and light as front faces do.
-    let smooth_normal = normalize(normal) * select(-1.0, 1.0, front);
+    let outside = mesh_outside(carried, front);
+    let smooth_normal = normalize(normal) * select(-1.0, 1.0, outside);
     let flat_shading = (u32(material_row.strengths.z) & FLAT_SHADING) != 0u;
     input.normal = select(smooth_normal, face_normal, flat_shading);
     input.vertexColor = vec4f(1.0);
-    input.frontFacing = front;
+    input.frontFacing = outside;
     return input;
 }
 #endif
@@ -1784,6 +1799,10 @@ fn defaultSurface(input: SurfaceInput) -> Surface {
 #else ifdef CUSTOM
     s.diffuseTransmission = 0.0;
     s.diffuseTransmissionColor = vec3f(1.0);
+#endif
+#ifdef CUSTOM_DIFFUSE_TRANSMISSION_NORMAL
+    // The light through the point shows on the mesh's own side unless the function names another.
+    s.diffuseTransmissionNormal = input.normal;
 #endif
 #ifdef COAT_SHEEN
     s.clearcoat = coat_sheen_row.coat.x;
@@ -1989,7 +2008,7 @@ fn vs(v: VertexIn, i: InstanceIn, l: LastIn) -> MotionOut {
     out.still = places.still;
     out.last = places.last;
 #ifdef ALPHA_MASK
-    out.material = found.material;
+    out.material = instance_material(found);
     out.relative = now;
     // The surface function reads a normal in the world's space, as it does where it shades.
     out.normal = world_normal(found, v.normal);
@@ -2060,10 +2079,11 @@ fn fs(in: MotionOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     let face = normalize(cross(dpdx(in.relative), dpdy(in.relative)));
     let face_normal = select(-face, face, dot(face, input.viewDirection) >= 0.0);
     // Back faces draw only for double-sided materials, and light as front faces do.
-    let smooth_normal = normalize(in.normal) * select(-1.0, 1.0, front);
+    let outside = mesh_outside(in.material, front);
+    let smooth_normal = normalize(in.normal) * select(-1.0, 1.0, outside);
     let flat_shading = (u32(material_row.strengths.z) & FLAT_SHADING) != 0u;
     input.normal = select(smooth_normal, face_normal, flat_shading);
-    input.frontFacing = front;
+    input.frontFacing = outside;
     input.vertexColor = vec4f(1.0);
 #ifdef VERTEX_COLOR
     input.vertexColor = in.vertex_color;
@@ -2173,13 +2193,13 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
 #endif
 #ifdef CASTER
     var clip = caster_clip(found, out.relative, normal);
-    clip.z = min(clip.z, clip.w);
+    clip.z = select(clip.z, min(clip.z, clip.w), clip.w == 1.0);
     out.clip = clip;
 #else
     out.clip = clip_of(found, out.relative);
 #endif
     out.normal = world_normal(found, normal);
-    out.material = found.material;
+    out.material = instance_material(found);
     out.row_color = row.color;
     out.vertex_color = vec4f(1.0);
 #ifdef VERTEX_COLOR
@@ -2197,8 +2217,10 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
     out.uv = mesh_uv(v.uv0);
 #endif
 #ifdef VERTEX_TANGENT
-    // As three.js does: the tangent through the world matrix, and the bitangent at right angles
-    // to the normal and the tangent, on the side that the tangent's w gives.
+    // The tangent through the world matrix, and the bitangent at right angles to the normal and the
+    // tangent, on the side that the tangent's w gives. A mirror turns that side over with the
+    // mesh, so its maps keep their relief; three.js leaves the sign out, which turns the slopes along
+    // v over.
 #ifdef SKIN
     let mesh_tangent = skinned_direction(skin, rest_tangent);
 #else
@@ -2206,7 +2228,7 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
 #endif
     let tangent = normalize(world_direction(found, mesh_tangent));
     out.tangent = tangent;
-    out.bitangent = normalize(cross(out.normal, tangent) * v.tangent.w);
+    out.bitangent = normalize(cross(out.normal, tangent) * v.tangent.w * mesh_handedness(out.material));
 #endif
 #ifdef ALPHA_HASH
     out.mesh_place = mesh_position(v.position);
@@ -2289,8 +2311,12 @@ fn probe_surrounding(
     var sky_share = 1.0;
 #ifdef TRANSLUCENCY
     // The light through the point keeps the surface's own normal, whatever normal the sky's light
-    // takes.
+    // takes, unless the surface names a normal for that light alone.
+#ifdef CUSTOM_DIFFUSE_TRANSMISSION_NORMAL
+    let back = -through_normal;
+#else
     let back = -radiance_normal;
+#endif
     var behind = vec3f(0.0);
     if has_environment(env) {
         behind = environment_irradiance(env, back);
@@ -2442,7 +2468,8 @@ fn clustered_lobed_light(
 /// `diffuse_normal` lights the sun's diffuse light and the ambient and hemisphere lights. In the
 /// builds of a surface that names a normal for the sky's light, `ambient_normal` lights the
 /// ambient and hemisphere lights in its place, and the environment's, the probes' and the probe
-/// grid's irradiance too. The specular light and the light from behind keep `normal`.
+/// grid's irradiance too. The specular light and the light from behind keep `normal`, and the light
+/// from behind takes `through_normal` in the builds of a surface that names one.
 fn light_surface(
     m: PbrMaterial,
     relative: vec3f,
@@ -2579,7 +2606,11 @@ fn light_surface(
     }
 #ifdef TRANSLUCENCY
     gather_back_light(normal, to_sun, sun_color);
+#ifdef CUSTOM_DIFFUSE_TRANSMISSION_NORMAL
+    back_indirect = ambient_light(-through_normal) * occlusion;
+#else
     back_indirect = ambient_light(-normal) * occlusion;
+#endif
 #endif
 #ifdef CUSTOM_LAMP_OFFSET
     // The mesh's triangle does not lie at a moved point, so the shadow lookup there takes the
@@ -2689,7 +2720,11 @@ fn light_surface(
             let grid_light = probe_grid_light(engine_frame.probe_grid, world, sky_normal, reflected, vertex_normal.y, environment, bounce_share, m.roughness);
             irradiance = mix(irradiance, grid_light.irradiance, grid_light.weight);
 #ifdef TRANSLUCENCY
+#ifdef CUSTOM_DIFFUSE_TRANSMISSION_NORMAL
+            let grid_behind = probe_grid_behind(engine_frame.probe_grid, world, -through_normal, environment_irradiance(env, -through_normal));
+#else
             let grid_behind = probe_grid_behind(engine_frame.probe_grid, world, -normal, environment_irradiance(env, -normal));
+#endif
             behind = mix(behind, grid_behind, grid_light.weight);
 #endif
             // Where the sky is closed off, the light of the surroundings takes the place of its
@@ -2798,6 +2833,13 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     // both: a bent normal toward the open sky shades a crown's inside without bending the sun.
     let ambient_normal = normalize(s.ambientNormal);
 #endif
+#ifdef CUSTOM_DIFFUSE_TRANSMISSION_NORMAL
+#ifdef TRANSLUCENCY
+    // The side that the light from behind shows on, which a surface function names apart from the
+    // others: a blade of grass that lights as a soft field, and still glows with the sun behind it.
+    through_normal = normalize(s.diffuseTransmissionNormal);
+#endif
+#endif
     // Where the mesh's normal changes fast between pixels, highlights widen, so they flicker less
     // as the surface moves. As in Filament, the normal is the mesh's own, before a map or a surface
     // function bends it.
@@ -2832,6 +2874,46 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     if (u32(material_row.strengths.z) & SHADOW_CATCHER_FLAG) != 0u {
         return shadow_catcher(s, input, seen_face, pixel);
     }
+    // The tests come after the last derivative, which a dropped fragment still helps compute, and
+    // before the light. The camera's depth prepass leaves out the cut parts of a leaf, so they pass
+    // the depth test in front of all that shows through them, and each would pay for its light. A
+    // dropped fragment runs on as a helper on some GPUs, so it also returns.
+#ifdef ONE_DISCARD
+#ifdef ALPHA_COVERAGE
+    let coverage = alpha_coverage(s.alpha, alpha_width, material_row.emissive.w, material_row.coverage_shift);
+    let dropped = (coverage <= 0.0) | !lod_kept(lod.x, pixel.xy, u32(lod.y));
+#else
+    let dropped = (s.alpha < material_row.emissive.w) | !lod_kept(lod.x, pixel.xy, u32(lod.y));
+#endif
+    drop_where(dropped);
+    if dropped {
+        return vec4f(0.0);
+    }
+#else
+#ifdef ALPHA_HASH
+    if s.alpha < hash_threshold {
+        discard;
+        return vec4f(0.0);
+    }
+#else ifdef ALPHA_COVERAGE
+    let coverage = alpha_coverage(s.alpha, alpha_width, material_row.emissive.w, material_row.coverage_shift);
+    if coverage <= 0.0 {
+        discard;
+        return vec4f(0.0);
+    }
+#else ifdef ALPHA_MASK
+    if s.alpha < material_row.emissive.w {
+        discard;
+        return vec4f(0.0);
+    }
+#endif
+#ifdef LOD_FADE
+    if !lod_kept(lod.x, pixel.xy, u32(lod.y)) {
+        discard;
+        return vec4f(0.0);
+    }
+#endif
+#endif
     // The material's dielectric specular values, times its specular maps in the MAPS builds.
     var specular = material_row.specular;
 #ifdef MAPS
@@ -3069,36 +3151,6 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     // sources its bits carry, without the surface's own emissive light.
     debug_total_light = layered - s.emissive * engine_frame.output.exposure;
 #endif
-    // The test comes last, after every derivative, which a discarded fragment still helps compute.
-#ifdef ONE_DISCARD
-#ifdef ALPHA_COVERAGE
-    let coverage = alpha_coverage(s.alpha, alpha_width, material_row.emissive.w, material_row.coverage_shift);
-    let cut_out = coverage <= 0.0;
-#else
-    let cut_out = s.alpha < material_row.emissive.w;
-#endif
-    drop_where(cut_out | !lod_kept(lod.x, pixel.xy, u32(lod.y)));
-#else
-#ifdef ALPHA_HASH
-    if s.alpha < hash_threshold {
-        discard;
-    }
-#else ifdef ALPHA_COVERAGE
-    let coverage = alpha_coverage(s.alpha, alpha_width, material_row.emissive.w, material_row.coverage_shift);
-    if coverage <= 0.0 {
-        discard;
-    }
-#else ifdef ALPHA_MASK
-    if s.alpha < material_row.emissive.w {
-        discard;
-    }
-#endif
-#ifdef LOD_FADE
-    if !lod_kept(lod.x, pixel.xy, u32(lod.y)) {
-        discard;
-    }
-#endif
-#endif
 #ifdef SUBSURFACE
     // The scene color holds this light as the fog left it, and the blur takes its share of it.
 #ifdef TRANSLUCENCY
@@ -3258,7 +3310,8 @@ fn surface_input(in: VertexOut, front: bool) -> SurfaceInput {
     let face = normalize(cross(dpdx(in.relative), dpdy(in.relative)));
     let face_normal = select(-face, face, dot(face, input.viewDirection) >= 0.0);
     // Back faces draw only for double-sided materials, and light as front faces do.
-    let smooth_normal = normalize(in.normal) * select(-1.0, 1.0, front);
+    let outside = mesh_outside(in.material, front);
+    let smooth_normal = normalize(in.normal) * select(-1.0, 1.0, outside);
     let flat_shading = (u32(material_row.strengths.z) & FLAT_SHADING) != 0u;
     input.normal = select(smooth_normal, face_normal, flat_shading);
     input.vertexColor = colors_of(in.vertex_color, in.row_color);
@@ -3278,7 +3331,7 @@ fn surface_input(in: VertexOut, front: bool) -> SurfaceInput {
     input.tangent = in.tangent;
     input.bitangent = in.bitangent;
 #endif
-    input.frontFacing = front;
+    input.frontFacing = outside;
 #ifdef CUSTOM
     // Pixel rows count upward on WebGL2, so its rows turn to count from the top, as on WebGPU.
     // The target keeps the canvas's height at every render scale, while the frame's render size
@@ -3350,7 +3403,7 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) {
 #ifdef ALPHA_HASH
     hash_place = in.mesh_place;
 #endif
-    var input = surface_place(in.relative, in.normal, front);
+    var input = surface_place(in.relative, in.normal, in.material, front);
     input.vertexColor = colors_of(in.vertex_color, in.row_color);
     input.worldPosition = in.relative + engine_frame.camera_world.xyz;
 #ifdef CUSTOM_UV1
@@ -3592,7 +3645,7 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
     // runs away from the direction toward it.
     let eye = engine_frame.camera_position;
     out.distance = select(dot(out.relative, -eye.xyz), out.clip.w, eye.w > 0.5);
-    out.material = found.material;
+    out.material = instance_material(found);
     out.origin = relative_position(found, vec3f(0.0));
     let x = world_direction(found, vec3f(1.0, 0.0, 0.0));
     let y = world_direction(found, vec3f(0.0, 1.0, 0.0));

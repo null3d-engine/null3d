@@ -324,11 +324,25 @@ class WebGL2SceneRenderer implements Renderer {
 	/**
 	 * Times idle work only where programs compile in the background. Where they compile in the
 	 * frame, nothing builds behind the frames, and a timing would measure the frame's own compiles.
+	 * A hidden draw holds the GPU's queue while the driver finishes its shader, which is no stall of
+	 * the builds, so a timing waits until none is on its way and holds the next ones back.
 	 */
-	timeIdleWork(): Promise<number | undefined> {
-		return this.backend.parallelCompile
-			? timeFence(this.gl, this.hold.over)
-			: Promise.resolve(undefined);
+	async timeIdleWork(): Promise<number | undefined> {
+		if (!this.backend.parallelCompile || !this.backend.pauseWarm()) return undefined;
+		try {
+			return await timeFence(this.gl, this.hold.over);
+		} finally {
+			this.backend.resumeWarm();
+		}
+	}
+
+	/** Lets the hidden draws take one step inside this thread's animation frame callback. */
+	stepWarm(timestamp: number): void {
+		try {
+			this.backend.stepWarm(timestamp);
+		} catch (error) {
+			this.lostDuring(error);
+		}
 	}
 
 	/**

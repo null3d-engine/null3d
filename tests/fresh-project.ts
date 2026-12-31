@@ -11,7 +11,8 @@
 // address holds. Last, the project's service worker caches the build on a first visit, and the page
 // must start the threaded engine again with the server stopped, on both GPU paths. The tool then
 // records the permutation words that the page draws with, and a build with that list must copy only
-// those words' shader builds, and start on both GPU paths. A build of the list with the WebGPU path
+// those words' shader builds, and start on both GPU paths. The same recording writes the pipelines
+// of the page's first frames, and a first visit to that build must build them ahead. A build of the list with the WebGPU path
 // alone must copy no WebGL2 shader file, start on WebGPU with the sketch's own effect, which comes
 // from a shader file of the project, and stop a page that forces WebGL2 with the engine's message
 // that names the plugin's option. A build with a shorter list must start,
@@ -589,12 +590,13 @@ const SITE_PAGE = {
 };
 
 /** The Vite config of a build of the project with a list of permutation words, into `outDir`. */
-function listedConfig(list: string, outDir: string): string {
+function listedConfig(list: string, outDir: string, pipelineList?: string): string {
+	const pipelines = pipelineList === undefined ? '' : `, pipelineList: '${pipelineList}'`;
 	return [
 		"import null3d from '@null3d/vite-plugin';",
 		"import { defineConfig } from 'vite';",
 		'',
-		`export default defineConfig({ plugins: [null3d({ shaders: { list: '${list}' } })], build: { outDir: '${outDir}' } });`,
+		`export default defineConfig({ plugins: [null3d({ shaders: { list: '${list}' }${pipelines} })], build: { outDir: '${outDir}' } });`,
 		'',
 	].join('\n');
 }
@@ -648,6 +650,67 @@ function copiedShaderFiles(dist: string): CopiedShaders {
 	return copied;
 }
 
+/** A pipeline list's commands, as the engine sends and stores them. */
+type ListedTemplates = readonly { readonly template: number | { readonly key: string } }[];
+
+/**
+ * Runs in the page before its scripts: it keeps the commands of the pipeline list that the engine
+ * hands to a worker for its builds ahead, on `__earlyCommands`.
+ */
+function watchEarlyBuilds(): void {
+	const post = Worker.prototype.postMessage;
+	const find = (value: unknown, depth: number): void => {
+		if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value) || depth > 4)
+			return;
+		for (const [key, inner] of Object.entries(value))
+			if (key === 'earlyBuilds' && inner)
+				(globalThis as { __earlyCommands?: unknown }).__earlyCommands = inner.commands;
+			else find(inner, depth + 1);
+	};
+	Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+		find(args[0], 0);
+		return (post as (...args: unknown[]) => void).apply(this, args);
+	} as typeof post;
+}
+
+/**
+ * Fails unless the page's first visit took the shipped pipeline list of its sketch. The recording
+ * ran on the dev server, so this shows that the recorder and the build name the sketch alike. The
+ * list that the start then stored must name the same custom shaders as the shipped one, which shows
+ * that the dev server and the build key a shader alike.
+ */
+async function takesShippedPipelines(page: Page, path: string): Promise<void> {
+	const stored = await page
+		.waitForFunction(
+			() => {
+				const key = Object.keys(localStorage).find((name) => name.startsWith('null3d.pipelines:'));
+				return key === undefined ? undefined : localStorage.getItem(key);
+			},
+			undefined,
+			{ timeout: PAGE_LIMIT_MS },
+		)
+		.then((handle) => handle.jsonValue());
+	const shipped = await page.evaluate(
+		() => (globalThis as { __earlyCommands?: unknown }).__earlyCommands,
+	);
+	const keysOf = (commands: ListedTemplates) =>
+		new Set(commands.flatMap(({ template }) => (typeof template === 'number' ? [] : template.key)));
+	if (!Array.isArray(shipped) || shipped.length === 0)
+		throw new Error(`the first visit on ${path} built no pipeline of the shipped list ahead`);
+	const keys = keysOf(shipped);
+	const drawn = keysOf(
+		(JSON.parse(String(stored)) as { list: { commands: ListedTemplates } }).list.commands,
+	);
+	const missing = [...drawn].filter((key) => !keys.has(key));
+	console.log(
+		`  ${path}: ${shipped.length} shipped pipelines, ${drawn.size} custom shaders drawn, ${missing.length} of them not in the shipped list`,
+	);
+	if (drawn.size === 0 || missing.length > 0)
+		throw new Error(
+			`the shipped list on ${path} names ${[...keys].join(', ')}, and the page drew ${[...drawn].join(', ')}`,
+		);
+}
+
 /**
  * Records the words that the project's page draws with, with the installed command's
  * `shaders record`, then builds the project with that list. The build must copy only the builds of
@@ -663,11 +726,13 @@ async function narrowsShaders(project: string, cli: string): Promise<void> {
 		'/',
 		'--live',
 		'/',
+		'--pipelines',
+		'pipeline-lists.json',
 	]);
 	const list = ShaderList.read(join(project, 'shader-permutations.txt'));
 	writeFileSync(
 		join(project, 'vite.listed.config.ts'),
-		listedConfig('shader-permutations.txt', 'dist-listed'),
+		listedConfig('shader-permutations.txt', 'dist-listed', 'pipeline-lists.json'),
 	);
 	const vite = join(project, 'node_modules/.bin/vite');
 	step('Build with the list', project, vite, ['build', '--config', 'vite.listed.config.ts']);
@@ -690,12 +755,14 @@ async function narrowsShaders(project: string, cli: string): Promise<void> {
 		for (const path of ['webgpu', 'webgl2']) {
 			const page = await browser.newPage();
 			const errors = pageErrors(page);
+			await page.addInitScript(watchEarlyBuilds);
 			await page.goto(`${server.url.href}?path=${path}`);
 			const { start, tier } = await startOf(page, `with the list on ${path}`, errors);
 			if (start !== 'threaded' || !tier?.startsWith(path === 'webgpu' ? 'webgpu' : 'webgl2'))
 				throw new Error(
 					`the build with the list did not start on ${path}: start ${start}, tier ${tier}, page errors ${JSON.stringify(errors)}`,
 				);
+			await takesShippedPipelines(page, path);
 			await page.close();
 		}
 	});

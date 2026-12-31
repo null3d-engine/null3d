@@ -307,6 +307,14 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
 		// The code that puts the soft edges of the sun's shadow into the shaders, for either path. It
 		// loads with the first light that casts shadows and has an angular size.
 		{ name: `${prefix}-sun-joiner.js`, module: 'gpu/sun-joiner.ts', loadedBy: webgpu },
+		// The WebGL2 hidden draws. The WebGL2 backend asks for them as it starts, before the first
+		// frame, so each WebGL2 start counts them (`GPU_PATHS`). They are a file of their own because
+		// a start loads none once earlier starts found that builds ahead stall the page (D-551).
+		{
+			name: `${prefix}-warm-draws.js`,
+			module: 'gpu/webgl2/warm-draws.ts',
+			loadedBy: `${prefix}-webgl2.js`,
+		},
 		// The digests of the drawn lists load with the renderer only for a page whose test switch
 		// asks for them.
 		{
@@ -1016,16 +1024,21 @@ const SHARED_START_PARTS: readonly string[] = [
 	'page-worker-start.js',
 ];
 
-/** The GPU paths: the name of each path's drawing parts, and the start of its shader parts' names. */
+/**
+ * The GPU paths: the name of each path's drawing parts, and the start of its shader parts' names.
+ * `parts` names the path's renderers and each file that they ask for on every start before the first
+ * frame, which no file imports at once.
+ */
 const GPU_PATHS = [
-	{ name: 'WebGPU', part: 'webgpu', shaders: 'shaders-wgsl' },
-	{ name: 'WebGL2', part: 'webgl2', shaders: 'shaders-glsl' },
+	{ name: 'WebGPU', parts: ['webgpu'], shaders: 'shaders-wgsl' },
+	{ name: 'WebGL2', parts: ['webgl2', 'warm-draws'], shaders: 'shaders-glsl' },
 ] as const;
 
 /**
  * The parts that a page downloads in each thread mode on each GPU path. The thread that draws loads
  * the renderers of its own path only, with the code that both paths share, and its path's shader
- * file.
+ * file. On WebGL2 it also loads the hidden draws, unless earlier starts found that builds ahead stall
+ * the page. A sketch's first start always loads them.
  */
 export const DOWNLOADS: readonly Download[] = THREAD_MODES.flatMap(({ mode, parts, drawing }) =>
 	GPU_PATHS.map((path) => ({
@@ -1034,7 +1047,7 @@ export const DOWNLOADS: readonly Download[] = THREAD_MODES.flatMap(({ mode, part
 		parts: [
 			...parts,
 			...SHARED_START_PARTS,
-			`${drawing}-${path.part}.js`,
+			...path.parts.map((part) => `${drawing}-${part}.js`),
 			`${drawing}-gpu-shared.js`,
 		],
 		shared: SHARED_START_PARTS,
@@ -1342,8 +1355,9 @@ export function checkStartFiles(
  * and leaves 3,075 bytes of room (D-14). At the end of the Creek and Island work the owner ruled
  * that the figure may rise by the growth measured against main's build: pipelined WebGPU, the
  * largest start, measured 269,448 bytes, 12,912 more than main's 256,536, so 260 KB rose to 273 KB,
- * which leaves 10,104 bytes of room (D-14). The figure is not a target, and the first trim that
- * wins bytes back takes them.
+ * which left 10,104 bytes of room. The owner then raised all three columns to working figures, with
+ * room for the rendering features in progress (D-14). The figure is not a target, and the first
+ * trim that wins bytes back takes them.
  *
  * The frame figures behind `measure()` and the error-fix table load on their first use, which
  * keeps them out of the start. This trim still pays the line back:
@@ -1354,23 +1368,24 @@ export function checkStartFiles(
  * The gzip figure holds the probe grid's sampling, which every lit build carries, the scene
  * colour's dither, the shadow lookups' move off a receiver's own face, and the texture load's
  * progress by residency group with its pipeline count: the pipelined WebGL2 start measures 469,407
- * bytes, so 460 KB leaves about 1.6 KB of room for another machine's build. The owner's standing
+ * bytes, so 460 KB left about 1.6 KB of room before the raise to 500 KB. The owner's standing
  * ruling lets this figure rise without waiting (D-460).
  */
-export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 460 * 1024, brotli: 273 * 1024 };
+export const START_BUDGET: Budget = { raw: 3_840 * 1024, gzip: 500 * 1024, brotli: 300 * 1024 };
 
 /**
  * The budget for each part that loads after the start. The Brotli figure is the cap of every file
- * that loads after the start, and only the glTF worker is near it. The worker draws the thin film's
- * and the stretched lobe's options, their map slots and their loader notes, which add 2,095 bytes
- * after Brotli (D-215). Mapping the glTF texture-transform pointers that three.js moves takes it
- * about 57 bytes past 17 KB. The only way under 17 KB is to drop the loader's checks for a
+ * that loads after the start, and the glTF worker is the largest of them. The worker holds the thin
+ * film's and the stretched lobe's options, their map slots and their loader notes, which add 2,095
+ * bytes after Brotli (D-215). Mapping the glTF texture-transform pointers that three.js moves takes
+ * it about 57 bytes past 17 KB. The only way under 17 KB is to drop the loader's checks for a
  * malformed transform and for a material that moves two of them, which is a worse trade than the
- * kilobyte. The figure is 18.5 KB because the parser's notes on the extensions and the light map
- * entries that it leaves out take the worker to 18,442 bytes. Only the owner raises this figure.
- * It is headroom, not a target: the first trim that wins bytes back takes them.
+ * kilobyte. The parser's notes on the extensions and the light map entries that it leaves out take
+ * the worker to 18,442 bytes. The figure is 22 KB, a working figure with room for the rendering
+ * features in progress (D-14). Only the owner raises this figure. It is headroom, not a target: the
+ * first trim that wins bytes back takes them.
  */
-export const LATER_BUDGET: Budget = { raw: 64 * 1024, gzip: 24 * 1024, brotli: 18.5 * 1024 };
+export const LATER_BUDGET: Budget = { raw: 80 * 1024, gzip: 28 * 1024, brotli: 22 * 1024 };
 
 /**
  * The budget for a generated combination table, whose name holds `-combos`: the list of module
@@ -1378,8 +1393,7 @@ export const LATER_BUDGET: Budget = { raw: 64 * 1024, gzip: 24 * 1024, brotli: 1
  * combination that a feature's bits can form, so its uncompressed size grows with the engine's
  * features while its compressed figure, which is what a page downloads, stays small. The owner
  * approved this figure for the four tables that the translucency builds grow past 64 KB. The
- * compressed figures do not follow the Brotli figure of [`LATER_BUDGET`], whose extra room only the
- * glTF worker needs.
+ * compressed figures do not follow those of [`LATER_BUDGET`], whose room is for the glTF worker.
  */
 export const COMBOS_BUDGET: Budget = { raw: 96 * 1024, gzip: 24 * 1024, brotli: 16 * 1024 };
 

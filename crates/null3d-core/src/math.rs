@@ -312,6 +312,21 @@ pub(crate) fn compose4(position: [f32x4; 3], rotation: [f32x4; 4], scale: [f32x4
     ]
 }
 
+/// True when the affine transform `m` mirrors its mesh: the determinant of its 3 x 3 part is
+/// negative, so an odd number of its axes turn about and each triangle's winding reverses. The
+/// vertex shaders test the same determinant in the same precision and order
+/// (`transform_mirrored`), so the faces that a draw culls match the side that its light takes.
+#[inline(always)]
+pub(crate) fn affine_mirrored(m: &Affine) -> bool {
+    let (a, b, c) = ([m[0], m[1], m[2]], [m[4], m[5], m[6]], [m[8], m[9], m[10]]);
+    let bc = [
+        b[1] * c[2] - b[2] * c[1],
+        b[2] * c[0] - b[0] * c[2],
+        b[0] * c[1] - b[1] * c[0],
+    ];
+    a[0] * bc[0] + a[1] * bc[1] + a[2] * bc[2] < 0.0
+}
+
 /// Four [`mul`] results `m × b` at once, one per lane of `m`, with the same `b` for every lane.
 /// Each element takes the same operations in the same order as [`mul`], so the results match it
 /// bit for bit.

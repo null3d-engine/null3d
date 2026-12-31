@@ -333,7 +333,7 @@ export function gateSteps({ commit, quick }: GateOptions): GateStep[] {
 			// nothing. It is also the budget step, so its figures are the ones the gate records.
 			id: 'budgets',
 			item: '4',
-			what: "Each core WebAssembly build within 535 KB after Brotli on WebGPU and 528 KB on WebGL2, and the engine's JavaScript per thread mode within its budget",
+			what: "Each core WebAssembly build within 574 KB after Brotli on WebGPU and 561 KB on WebGL2, and the engine's JavaScript per thread mode within its budget",
 			command: ['bun', 'run', 'build'],
 			timed: false,
 			read: (out) => ({ figure: budgetLines(out.output), verdict: byExit(out) }),

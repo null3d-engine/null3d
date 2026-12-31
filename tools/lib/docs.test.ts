@@ -330,7 +330,7 @@ describe('the quality preset tables', () => {
 			'| [Pixel ratio cap](quality-presets.md#pixel-ratio-cap) (`maxPixelRatio`) | 1.5 | 2 | 2 | none | during play |',
 		);
 		expect(page).toContain(
-			'| [Anti-aliasing](quality-presets.md#anti-aliasing) (`antialias`) | FXAA | MSAA 4x | MSAA 4x | MSAA 4x | with the preset |',
+			'| [Anti-aliasing](quality-presets.md#anti-aliasing) (`antialias`) | FXAA | FXAA | FXAA | MSAA 4x | with the preset |',
 		);
 		expect(page).toContain(
 			'| [Far cascade updates](shadows.md#update-rates) (`farCascadeInterval`) | every 4th frame | every 3rd frame | every 2nd frame | every 2nd frame | during play |',
@@ -341,7 +341,7 @@ describe('the quality preset tables', () => {
 		expect(page).toContain('| 4 rays per texel | 8 rays per texel | during play |');
 		expect(page).toContain('Each setting below links to the page that explains it.');
 		expect(page).toContain(
-			"| Target frame rate | The display's refresh rate, at most 60 frames per second unless `targetFps` asks for more |",
+			"| Target frame rate | A minimum of 60 frames per second, or the display's refresh rate where that is lower, unless `targetFps` sets another |",
 		);
 		expect(page).toContain('## Rules of the calibration');
 		expect(page).toContain('| Measurement of each preset | 750 ms |');

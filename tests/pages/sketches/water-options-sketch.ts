@@ -19,6 +19,9 @@
 // post, so a test can tell what each one adds. `bare` leaves out the row's balls and posts and the
 // bank, `eye` sets the camera's height in meters, `solid` the share of white water in the foam, and
 // `reflection` sets the reflection's share of the render size.
+//
+// `boat` puts the camera on a turned boat that rises at `RISE`. At `BOAT_HOLD` seconds the boat brings
+// the camera to the view's own place, so the picture must match the one without a boat.
 import { defineSketch } from '@null3d/engine';
 import {
 	createOcean,
@@ -131,6 +134,13 @@ const BALLS: readonly Ball[] = [
 	[-30, -90, 8, '#ffffff'],
 ];
 
+/** How fast the boat rises, in meters a second, and when it brings the camera to the view's place. */
+const RISE = 0.5;
+const BOAT_HOLD = 1;
+/** The boat's turn about +y, in radians, and the camera's place on it. */
+const BOAT_TURN = 0.6;
+const ON_BOAT: Point = [0, 0.3, 2];
+
 export default defineSketch(async (ctx) => {
 	const { scene, geometry, materials } = ctx;
 	scene.setBackground({ sky: { sunPosition: [-0.3, 0.35, -0.9], cloudCoverage: 0 } });
@@ -145,6 +155,20 @@ export default defineSketch(async (ctx) => {
 		target: view.target,
 	});
 	scene.setActiveCamera(camera);
+	const boat = switches.has('boat') ? scene.createGroup() : undefined;
+	/** Puts the boat where its place at the hold puts the level view's camera at the view's eye. */
+	const sail = () =>
+		boat?.setPosition(
+			x - ON_BOAT[2] * Math.sin(BOAT_TURN),
+			height - ON_BOAT[1] + RISE * (ctx.time.now - BOAT_HOLD),
+			z - ON_BOAT[2] * Math.cos(BOAT_TURN),
+		);
+	if (boat) {
+		boat.setRotationEuler(0, BOAT_TURN, 0);
+		camera.setParent(boat);
+		camera.setPosition(...ON_BOAT);
+		camera.setRotationEuler(0, -BOAT_TURN, 0);
+	}
 
 	const positions: number[] = [];
 	const indices: number[] = [];
@@ -238,10 +262,10 @@ export default defineSketch(async (ctx) => {
 			...(switches.has('plain') && { mirror: 0 }),
 			...(switches.has('dim') && { bedCaustics: 0 }),
 		});
-	return {
-		onUpdate() {
-			under?.update([0.72, 0.84, 1], [0.55, 0.5, 0.38]);
-			water.update();
-		},
+	const update = () => {
+		under?.update([0.72, 0.84, 1], [0.55, 0.5, 0.38]);
+		water.update();
 	};
+	// The boat moves first, and the water reads the camera's place after the engine moved it.
+	return boat ? { onUpdate: sail, onLateUpdate: update } : { onUpdate: update };
 });

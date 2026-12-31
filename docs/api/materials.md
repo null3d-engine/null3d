@@ -309,7 +309,7 @@ It takes the maps of the Texture maps table and `lightMapDirection`. The bump ma
 - Some maps need a feature that a material gets only at creation. A layer's map needs its layer: a coat, sheen, iridescence or anisotropy. A `transmissionMap` or `thicknessMap` needs `transmission`, and the diffuse transmission maps need `diffuseTransmission`. Create the material with the feature, even as `clearcoat: 0`, to change such a map later.
 - A development build throws [E1217](../errors/E1217.md) for such a map, and for a normal map on a material created with a bump map. It also throws for a map that a new material refuses, such as `lightMapDirection` without a `lightMap`. The call then changes nothing, and a production build keeps the old map.
 - A light map reads its texels as the material's `lightMapDecode` says, as sRGB unless you gave `rgbm`. To swap a plain light map for an RGBM one, also call `set({ lightMapDecode: 'rgbm' })`.
-- An unlit material, a shadow catcher and a custom material keep the maps that they were created with. Their `setMaps` throws E1217 in development builds.
+- An unlit material and a shadow catcher keep the maps that they were created with. Their `setMaps` throws E1217 in development builds. A custom material changes [the textures that its WGSL declares](#changing-the-textures-of-a-custom-material).
 
 A material whose first map comes with `setMaps` draws with the pipeline of a material with maps, as a new one would. Until a map's image reaches the GPU, the material draws as without that map.
 
@@ -393,9 +393,9 @@ leaves.set({ alphaCutoff: 0.2 });
 
 ### Alpha to coverage
 
-A masked surface's cut edges are as smooth as its outer edges, as `alphaToCoverage` is on by default. The alpha fades over about one pixel across `alphaCutoff`. MSAA then draws the surface on that share of each edge pixel's samples. Foliage and fences lose their stair steps, and their objects still draw in any order.
+A masked surface's cut edges are as smooth as its outer edges, as `alphaToCoverage` is on by default. The alpha fades over about one pixel across `alphaCutoff`. With MSAA, the surface then covers that share of each edge pixel's samples. Foliage and fences lose their stair steps, and their objects still draw in any order.
 
-This is the best technique for cut-out shapes, so it is the default, as in Filament. For hard cut edges, give `alphaToCoverage: false`. The option needs MSAA, the default anti-aliasing. With FXAA or no anti-aliasing, as on the Low preset, the mask cuts as without it.
+This is the best technique for cut-out shapes, so it is the default, as in Filament. For hard cut edges, give `alphaToCoverage: false`. The option needs MSAA, which Ultra draws with, or a page that passes `antialias: 'msaa'`. With FXAA, as on the presets below Ultra, or with no anti-aliasing, the mask cuts as without it ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)).
 
 The fade centers on `alphaCutoff` by default, as Bevy, Godot and Filament center it (Ben Golus, "Anti-aliased Alpha Test"): each pixel covers what a cut at the cutoff keeps, on average. A far crown reads several texels of its leaf map in each pixel, so the centered fade keeps the cover that it has near. `alphaToCoverage: 'three'` starts the fade at the cutoff instead, as three.js does; that only takes coverage away, so a far surface thins as it shrinks. Use it for a scene that must match three.js. The setting is a value of the material, so it loads no shader builds of its own.
 
@@ -436,6 +436,26 @@ Give an opaque material `colorWrite: false`, `depthWrite: false` and `shadowSide
 const caster = materials.unlit({ colorWrite: false, depthWrite: false, shadowSide: 'both' });
 scene.createMesh({ mesh: geometry.box(), material: caster, castShadows: true });
 ```
+
+## Mirrored objects and negative scales
+
+An object with an odd number of negative scale axes, such as `scale: [-1, 1, 1]`, mirrors its mesh. It draws as the same mesh with its vertices mirrored and its triangles wound back, so one model serves for a left and a right door. A parent's scale counts too, and so does the scale of each row of an instance batch.
+
+- The outside of the mesh keeps its light, its bump and displacement maps, and the relief of its normal map. three.js turns the slopes along v over when the mesh has tangents and a negative scale.
+- A one-sided material shows the outside of the mesh and leaves the inside out, and the object's shadow follows.
+- A blended two-sided material draws the mesh's back faces first, then its front faces.
+- A custom material's `input.frontFacing` is true on the outside of the mesh.
+- A light probe inside a mirrored closed mesh counts as inside a solid, as it does in any closed mesh.
+
+One batch may hold rows of both signs. It then draws in two parts, one for each sign, where its material is one-sided, or is blended and two-sided without `forceSinglePass`. A level of detail with a one-sided material of its own counts too.
+
+Other batches keep one draw. A batch with room for more rows than it draws counts as one of both signs once a row of it mirrors. A static batch of both signs also culls each row on its own on WebGL2, not in groups of near rows. Give a very large static batch rows of one sign.
+
+Rows of `scene.addComputeInstances` that mirror a shape get the right light and `input.frontFacing`. On WebGPU, one draw keeps one cull state for all its rows, so a one-sided material shows the inside of the mirrored rows. Give that material `doubleSided: true`, or draw the rows with `scene.createInstances`, which tells their signs apart. See [instances counted on the GPU](feature-instances.md#the-count-and-the-instances-without-compute).
+
+You may change the sign of a scale at any time, and the next frame follows it. That frame builds the engine's draw tables again, as adding an object does, so do not change signs in every frame in a scene of many objects. The first mirrored object of a one-sided material may need a new GPU pipeline, and draws nothing until it is built. Make one in the setup when a scene mirrors objects later, as [Loading screens and warm-up](../guides/loading-screens.md) describes.
+
+The sign comes from the object, the row and their parents. A skeleton with a mirrored bone does not turn the faces of a skinned mesh around.
 
 ## Double-sided blended surfaces
 
@@ -581,7 +601,7 @@ The map moves vertices after skinning and morph targets.
 
 - Without a normal map or a bump map, the displacement map's slope also bends the normals, so the light follows the moved surface.
 - With a normal map, the normal map bends the normals. A normal map made from the same heights already holds their slope.
-- Shadows and the depth prepass follow the moved vertices. Culling grows each object's bounds by the farthest that the material has moved a vertex, so no `setBounds` call is needed.
+- Shadows and the depth prepass follow the moved vertices. A pass that writes the map of an object that casts makes [each shadow map that holds the object draw again](../concepts/shadows.md#update-rates) while it runs, and so does a `displacementScale` or `displacementBias` that changes in each frame. An object that casts no shadow, or that no shadow map holds, may change its map or its scale at no cost to the shadows. Culling grows each object's bounds by the farthest that the material has moved a vertex, so no `setBounds` call is needed.
 - Raycasts, outlines and debug views see the mesh before it moves.
 
 `parallax` adds the detail that the vertices cannot hold, such as the joints between bricks or cobbles. Silhouettes and the shadows that the object casts keep the vertices' shape. The relief shades itself where the sun casts shadows and the object receives them. It needs a `displacementMap`, and takes only opaque and masked surfaces. The `blend` alpha mode, `transmission` and `diffuseTransmission` with it throw [E1217](../errors/E1217.md).
@@ -709,7 +729,7 @@ The WGSL can declare uniforms as the fields of `struct Uniforms`. The `uniforms`
 
 [Uniforms](../shaders/surface-functions.md#uniforms) gives the packing rules and the 32-number limit.
 
-The WGSL can sample up to 6 textures of its own. It declares each one as `var name: texture_2d<f32>;`, and samples it with the sampler `nameSampler`, which the engine declares. The `textures` option gives the textures by name, and they are fixed when the material is created. [Textures](../shaders/surface-functions.md#textures) gives the texture array, the sampler and the six-texture limit.
+The WGSL can sample up to 6 textures of its own. It declares each one as `var name: texture_2d<f32>;`, and samples it with the sampler `nameSampler`, which the engine declares. The `textures` option gives the textures by name, and [`setMaps`](#changing-the-textures-of-a-custom-material) changes them later. [Textures](../shaders/surface-functions.md#textures) gives the texture array, the sampler and the six-texture limit.
 
 A texture samples as white until its image is on the GPU.
 
@@ -718,6 +738,23 @@ A texture samples as white until its image is on the GPU.
 - A mesh needs texture coordinates to draw with a custom material.
 - WGSL as plain text, which the plugin did not compile, throws [E1215](../errors/E1215.md). So does a whole shader that is not a [full shader](../guides/custom-shaders.md#full-shaders) of a material.
 - A uniform or a texture that the WGSL does not declare, or a value of the wrong kind, throws [E1216](../errors/E1216.md).
+
+### Changing the textures of a custom material
+
+`setMaps(textures)` on a custom material changes the textures that its WGSL declares, by name. A texture replaces the texture of that name, `null` takes it away, so the shader samples white, and a texture that you leave out stays:
+
+```ts
+// sketch.ts, with the `worn` material whose WGSL declares detail and wear
+worn.setMaps({ detail: other });
+```
+
+- Use it when a texture that the material samples goes away and a new one takes its place. An example is the wind's field [after a preset change](wind.md#presets-and-the-governor). The old texture may be destroyed after the call.
+- The material keeps its place and its shaders, so nothing compiles again. Every draw of the material changes with it: the camera's, the shadows', the reflections' and the depth's.
+- A call that changes a texture rebuilds the draw tables once, so do not change a texture in every frame. A call with the textures that the material has does nothing.
+- The call checks every texture before it changes any. A name that the WGSL does not declare throws [E1216](../errors/E1216.md), and fails the type check where TypeScript sees the WGSL. A value that is not a texture throws it too. So do a cube texture, a volume texture, and a texture of several layers for a `texture_2d<f32>`.
+- A destroyed texture and a destroyed material throw [E1101](../errors/E1101.md). A development build throws [E1103](../errors/E1103.md) for a texture of another engine.
+
+A variable can hold the material as `CustomMaterial<typeof wgsl>`, which types both `set` and `setMaps`.
 
 ### The scene behind a surface
 

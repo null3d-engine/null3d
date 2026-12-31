@@ -204,7 +204,8 @@ pub fn targets(depth_format: u32, samples: u32, permutation: u32) -> PassTargets
 /// way.
 pub fn key_of(shading: DrawKey, custom_sways: bool, webgl2: bool) -> Option<(DrawKey, bool)> {
     // The faces match the shading pass, so the same pixels pass the depth test.
-    let faces = shading.state & (state_flags::CULL_NONE | state_flags::CULL_FRONT);
+    let faces =
+        shading.state & (state_flags::CULL_NONE | state_flags::CULL_FRONT | state_flags::MIRRORED);
     // WebGL2 draws where the fragment is nearer by the bias; WebGPU keeps only the pixels whose
     // depth is exactly the scene's.
     let (state, bias) = if webgl2 {
@@ -432,5 +433,13 @@ mod tests {
         assert_eq!(pixel_of(&request, 2.0, half, (20, 20)), (10, 4));
         let outside = PickRequest { x: -1.0, ..request };
         assert_eq!(pixel_of(&outside, 2.0, scale, (40, 40)), (0, 9));
+    }
+
+    #[test]
+    fn a_mirrored_pair_keeps_its_mark_in_the_pick_pass() {
+        let mirrored = shading(template::INSTANCED_LIT, state_flags::MIRRORED, 0);
+        let (key, _) = key_of(mirrored, false, false).expect("a mirrored mesh picks");
+        assert_eq!(key.state & state_flags::MIRRORED, state_flags::MIRRORED);
+        assert_eq!(key.state & state_flags::CULL_NONE, 0);
     }
 }

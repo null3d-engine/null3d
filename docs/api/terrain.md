@@ -60,12 +60,12 @@ export default defineSketch(async (ctx) => {
   // Made once, outside onUpdate, so a frame allocates nothing.
   const at = [0, 0, 0];
   // The first view's blocks build before the first frame, so it never draws without its ground.
-  camera.getWorldPosition(at);
+  camera.getPosition(at);
   terrain.update(at);
   await terrain.ready;
   return {
     onUpdate() {
-      camera.getWorldPosition(at);
+      camera.getPosition(at);
       terrain.update(at);
     },
   };
@@ -77,6 +77,8 @@ export default defineSketch(async (ctx) => {
 The blocks build on the engine's job workers, in the frames after `update` asks for them. A setup that returns without them draws its first frames with no ground, and the background shows where it should be. So call `update` once in the setup with the first view's camera position, and await `terrain.ready`, which resolves once the ground's first selection is built and draws. A camera that moves while the first selection builds never cuts it short: the ground builds the newest view after it. A page with a loading screen that should not hold its first frame passes `terrain.ready` to `ctx.engine.settleAfter` instead, so the screen stays until the ground is in.
 
 Options out of range throw an `Error` at `createTerrain`, which carries no engine code; [`TerrainOptions`](reference/terrain.md#terrainoptions) gives each range.
+
+For a camera under a parent, such as one on a car, read `camera.getWorldPosition` and call `update` in `onLateUpdate`, after the car moves in `onUpdate`. The world getters give `[0, 0, 0]` in the setup and in the first `onUpdate`, so give the setup's `update` a place that you know.
 
 ## How it works
 
@@ -101,6 +103,8 @@ Each block morphs toward its parent block's surface as the camera pulls away. A 
 The quadtree is the ground's levels of detail, so each block mesh takes `levels: false`, and the engine plans no levels of its own for it.
 
 A skirt hangs from the edge of each block to close the seam between blocks of different detail. On a very steep seam a thin sliver of skirt can still show.
+
+The ground also hides water from the engine's reflection passes. While a hill stands between the camera and all of a lake, the lake's reflection rests ([Reflections out of sight](render.md#reflections-out-of-sight)). `terrain.setVisible(false)` ends this with the ground.
 
 The ground draws both of its sides, and both cast shadows. Its hills shadow the land behind them, and a cellar, a tunnel or a cave below it stays dark. Where the ground's border rises above its lowest point, a wall that only the shadow maps show hangs from the border. It keeps a low sun from shining in under a hill that ends there. The terrain sets [`shadowSide: 'both'`](../concepts/shadows.md#ground-that-casts-shadows) on its material for this, and so can a ground mesh of your own. Rays from below hit the ground too, and pass through the wall. From under the ground, a thin line of sunlight can show where a skirt meets the ground above it. Give a room its own ceiling to hide the skirts.
 
@@ -164,7 +168,7 @@ export default defineSketch(async (ctx) => {
   await terrain.ready;
   return {
     onUpdate() {
-      camera.getWorldPosition(eye);
+      camera.getPosition(eye);
       terrain.update(eye);
     },
   };

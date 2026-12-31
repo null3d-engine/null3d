@@ -5,6 +5,9 @@ ground's height, and skip steep ground and the ground that a mask refuses. They 
 from integer hashes. One seed therefore places the same grass on every device. The blades bend in the
 air of the wind add-on's field, so the grass answers the same gusts as the rest of the scene.
 
+A low sun behind the grass shines through the blades, most at the tips and in their own color. The
+option `translucency` sets how much.
+
 On WebGPU a compute pass builds the blade list each frame. It culls the list to the view, thins the
 far tufts and widens their blades, so the ground stays covered. The near shadow cascades draw from
 the count that it writes. WebGL2 draws the same rows as an instance batch. Each quality preset draws

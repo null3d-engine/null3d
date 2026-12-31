@@ -29,6 +29,13 @@ const SHARED_TIERS: readonly Tier[] = ['webgpu', 'compat'];
  */
 const WITHOUT_EFFECT: readonly string[] = ['half=on'];
 
+/**
+ * The switch of the tests that draw the anti-aliasing mode of the preset itself (D-556). Such a test
+ * repeats another test's scene and options in another mode, so it joins that test's picture and
+ * never takes its place.
+ */
+const PRESET_MODE_SWITCH = 'antialias=preset';
+
 const nameOf = (option: string) => option.split('=')[0] as string;
 
 /** True for a test whose switches set the same switch as `entry`, to any value. */
@@ -71,7 +78,8 @@ function absencesIn(tests: readonly ImageTest[]): (test: ImageTest) => string[] 
  * The tests of one scene that a shared tier draws. The tests that must draw there come first. Then
  * the test that shows the most new option values joins them until every value shows, and the test
  * that shows the most new absences until every absence does. The first of equals in the manifest
- * wins, so one manifest always gives one plan.
+ * wins, so one manifest always gives one plan. The tests of the preset's own mode join last, for the
+ * values that the others leave.
  */
 function sharedTierTests(scene: readonly ImageTest[], tier: Tier): ImageTest[] {
 	const here = scene.filter(
@@ -95,18 +103,20 @@ function sharedTierTests(scene: readonly ImageTest[], tier: Tier): ImageTest[] {
 		for (const entry of [...optionsOf(test), ...absences(test)]) shown.add(entry);
 	};
 	drawn.forEach(show);
-	for (const entriesOf of [optionsOf, absences])
-		while (true) {
-			const added = (test: ImageTest) =>
-				entriesOf(test).filter((entry) => !shown.has(entry)).length;
-			const best = here.reduce<ImageTest | undefined>(
-				(most, test) => (added(test) > (most ? added(most) : 0) ? test : most),
-				undefined,
-			);
-			if (!best) break;
-			drawn.push(best);
-			show(best);
-		}
+	const others = here.filter((test) => !optionsOf(test).includes(PRESET_MODE_SWITCH));
+	for (const candidates of [others, here])
+		for (const entriesOf of [optionsOf, absences])
+			while (true) {
+				const added = (test: ImageTest) =>
+					entriesOf(test).filter((entry) => !shown.has(entry)).length;
+				const best = candidates.reduce<ImageTest | undefined>(
+					(most, test) => (added(test) > (most ? added(most) : 0) ? test : most),
+					undefined,
+				);
+				if (!best) break;
+				drawn.push(best);
+				show(best);
+			}
 	// A scene whose tests name no option has nothing to pick by, so its first test draws.
 	return drawn.length > 0 ? drawn : here.slice(0, 1);
 }

@@ -616,6 +616,11 @@ describe('DOWNLOADS', () => {
 		expect(pipelined[0]?.parts).toContain('render-worker-webgpu.js');
 		expect(pipelined[0]?.parts).not.toContain('render-worker-webgl2.js');
 		expect(pipelined[1]?.parts).toContain('render-worker-webgl2.js');
+		// Every WebGL2 start asks for the hidden draws before its first frame, and no WebGPU start.
+		for (const { mode, parts } of DOWNLOADS)
+			expect(parts.filter((part) => part.endsWith('-warm-draws.js'))).toHaveLength(
+				mode.endsWith(', WebGL2') ? 1 : 0,
+			);
 		for (const { parts } of DOWNLOADS) {
 			const shared = parts.filter((part) => part.endsWith('-gpu-shared.js'));
 			expect(shared).toHaveLength(1);
@@ -715,8 +720,8 @@ describe('budgetProblems', () => {
 
 	it("passes a start and a later part at their budgets, with the owner's Brotli figures", () => {
 		// The owner raised the start's Brotli budget by the growth measured at the end of the work.
-		expect(START_BUDGET.brotli).toBe(273 * 1024);
-		expect(LATER_BUDGET.brotli).toBe(18.5 * 1024);
+		expect(START_BUDGET).toEqual({ raw: 3_840 * 1024, gzip: 500 * 1024, brotli: 300 * 1024 });
+		expect(LATER_BUDGET).toEqual({ raw: 80 * 1024, gzip: 28 * 1024, brotli: 22 * 1024 });
 		expect(budgetProblems(sizes(START_BUDGET, LATER_BUDGET), downloads, later)).toEqual([]);
 	});
 

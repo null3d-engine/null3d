@@ -17,6 +17,7 @@ import { absorption } from './absorption';
 import bandsFallbackShader from './bands.fallback.wgsl';
 import bandsShader from './bands.wgsl';
 import { cadenceRow, REFLECT_EVERY_MAX, REFLECT_MS, reflectionCadence } from './cadence';
+import { cameraPlace } from './camera-world';
 import fftFallbackShader from './fft.fallback.wgsl';
 import fftShader from './fft.wgsl';
 import oceanShader from './ocean.wgsl';
@@ -33,6 +34,8 @@ const REACH = 3000;
 const SEGMENTS = 256;
 /** How fast the mesh's cells grow with distance, where one is the even spacing. */
 const GRADE = 2.2;
+/** Half of the width of the box that holds the sea's surface for the reflection, in meters. */
+const WIDE = 1e7;
 
 /**
  * The bands that the sea holds when a page names none: a long swell, a wind sea and the chop on top.
@@ -87,6 +90,11 @@ export interface OceanOptions {
 	readonly bands?: readonly OceanBand[];
 	/** How far past the camera the mesh reaches, in meters. It is 3000 by default. */
 	readonly reach?: number;
+	/**
+	 * How far past the camera the mesh's last ring of cells runs, in meters, so that the sea meets a
+	 * far horizon while its other cells stay small within `reach`. It ends at `reach` by default.
+	 */
+	readonly horizon?: number;
 	/** The mesh's segments each way. It is 256 by default. */
 	readonly segments?: number;
 	/** The height at which foam breaks on a crest, in meters. It is 1.1 by default. */
@@ -141,6 +149,8 @@ export interface Ocean {
 	 * Moves the sea's mesh about the camera, and draws the reflection in every frame while that
 	 * camera moves or turns. While a page reads `heightAt`, it also works out one band's next
 	 * heights ahead. Call once in each frame, after the camera moves and before the engine draws.
+	 * For a camera under a parent, such as one on a boat, call it in `onLateUpdate`: in `onUpdate` it
+	 * follows such a camera one frame behind.
 	 */
 	update(): void;
 	/**
@@ -169,8 +179,11 @@ const BODY_DISTANCE = 12;
 /** The passes that the add-on added, so that each reflection names a texture of its own. */
 let reflections = 0;
 
-/** The sea's mesh: a square grid that grows coarser with distance, so the camera keeps fine waves. */
-export function oceanMesh(reach: number, segments: number): MeshArrays {
+/**
+ * The sea's mesh: a square grid that grows coarser with distance, so the camera keeps fine waves. Its
+ * last ring of cells runs on to `horizon`, which adds sea without a triangle more.
+ */
+export function oceanMesh(reach: number, segments: number, horizon = reach): MeshArrays {
 	const count = segments + 1;
 	const positions = new Float32Array(count * count * 3);
 	const normals = new Float32Array(count * count * 3);
@@ -178,13 +191,17 @@ export function oceanMesh(reach: number, segments: number): MeshArrays {
 	const indices = new Uint32Array(segments * segments * 6);
 	// The cell at `share` of the way out covers `share` of the reach, raised to a power so that the
 	// cells near the camera are small and those far away are large.
-	const place = (share: number): number => Math.sign(share) * Math.abs(share) ** GRADE * reach;
+	const place = (line: number): number => {
+		if (line === 0 || line === segments) return line === 0 ? -horizon : horizon;
+		const share = (line / segments) * 2 - 1;
+		return Math.sign(share) * Math.abs(share) ** GRADE * reach;
+	};
 	for (let j = 0; j < count; j++)
 		for (let i = 0; i < count; i++) {
 			const at = j * count + i;
-			positions[at * 3] = place((i / segments) * 2 - 1);
+			positions[at * 3] = place(i);
 			positions[at * 3 + 1] = 0;
-			positions[at * 3 + 2] = place((j / segments) * 2 - 1);
+			positions[at * 3 + 2] = place(j);
 			normals[at * 3 + 1] = 1;
 			uvs[at * 2] = i / segments;
 			uvs[at * 2 + 1] = j / segments;
@@ -251,6 +268,10 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	const softness = options.softness ?? SOFTNESS;
 	const reach = options.reach ?? REACH;
 	const segments = options.segments ?? SEGMENTS;
+	const horizon = options.horizon ?? reach;
+	// A last ring that ends short of the cells inside it would fold the mesh over itself.
+	if (!(horizon >= reach) || !Number.isFinite(horizon))
+		throw new Error("@null3d/water: an ocean's horizon must be a finite number from its reach up");
 
 	// Each band's spectrum, uploaded once as a layer of one texture. The spectrum holds the waves'
 	// amplitudes and phases, and the transform only turns them through time.
@@ -326,8 +347,13 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	const field = textures.fromPass(bandPass);
 
 	// The mirror of the scene above the water, which the surface bends with its slopes.
+	// The mesh goes where the camera goes, so the box that holds it is as wide as any world. A band's
+	// height is four times the spread of its waves, and no crest stands six spreads over the level.
+	const room = 1.5 * bands.reduce((sum, band) => sum + band.height, 0);
+	const surface = [{ min: [-WIDE, level - room, -WIDE], max: [WIDE, level + room, WIDE] }] as const;
 	const reflection = render.addPass({
 		kind: 'reflection',
+		shownBy: surface,
 		writes: reflections === 0 ? 'oceanMirror' : `oceanMirror${reflections + 1}`,
 		plane: { point: [0, level, 0] },
 		...(options.layers !== undefined && { layers: options.layers }),
@@ -361,7 +387,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		},
 	});
 	// The waves move the grid's vertices in the shader, so the flat grid takes no levels.
-	const grid = geometry.fromArrays({ ...oceanMesh(reach, segments), levels: false });
+	const grid = geometry.fromArrays({ ...oceanMesh(reach, segments, horizon), levels: false });
 	const mesh = scene.createMesh({
 		mesh: grid,
 		material,
@@ -424,7 +450,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		update() {
 			now[0] = ctx.time.now;
 			heights?.prepare(now);
-			camera.getPosition(eye);
+			cameraPlace(camera, eye);
 			mesh.setPosition(eye[0], level, eye[2]);
 			// The lowest quality tier draws the reflection in every 16th frame at rest, and gives the
 			// budget back when it leaves. The host calls a feature only when a setting changes, so the
@@ -451,6 +477,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		},
 		setSurfaceDrawn(on) {
 			mesh.setVisible(on);
+			render.setPassShownBy(reflection, on ? surface : []);
 		},
 		destroy() {
 			host.destroy();

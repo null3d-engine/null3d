@@ -5,10 +5,8 @@
 // and a page that never calibrates downloads none of it. Its imports are types and the start's own
 // shared modules, so no part of the runner's file moves into the start with it.
 
-import { FULL_SCALE } from '../quality/budget';
 import type { RoomReading } from '../quality/check';
 import {
-	EXPOSURE_METERS,
 	presetIndex,
 	QUALITY_PRESETS,
 	type QualityPreset,
@@ -56,18 +54,10 @@ export interface AheadHost {
 	/** Tells the add-on features which preset a frame builds ahead, or undefined for none. */
 	buildAhead(preset: QualityPreset | undefined): void;
 	/**
-	 * Applies the anti-aliasing mode and the sizes of `preset`'s `settings`, as its switch would,
-	 * and gives the core's call values to fill.
+	 * Gives the core, for one frame, the `settings` of another preset that decide which targets and
+	 * pipelines a frame makes, as its switch would.
 	 */
-	prepare(settings: QualitySettings, preset: QualityPreset): Float64Array;
-	/** Sets the reflection scale of `settings`, and gives the core's answer: 0 when it took it. */
-	setReflectionScale(scale: number): number;
-	/** Sets the levels' fade of `settings`, and gives the core's answer: 0 when it took it. */
-	setLevelQuality(lodFade: QualitySettings['lodFade']): number;
-	/** Reports that the core refused a setting of a frame that builds ahead. */
-	refused(): void;
-	/** True unless the page left the screen's light out of its shaders. */
-	screenLight(): boolean;
+	apply(settings: QualitySettings): void;
 }
 
 /** One frame that builds a preset ahead, with the settings that it records with. */
@@ -319,7 +309,7 @@ export class BuildsAhead {
 		this.heldFrame = this.host.stalled() ? probe.preset : undefined;
 		this.probePreset = probe.preset;
 		this.host.buildAhead(probe.preset);
-		this.apply(probe.settings, probe.preset);
+		this.host.apply(probe.settings);
 		return true;
 	}
 
@@ -423,50 +413,5 @@ export class BuildsAhead {
 		if (this.aheadFrames.has(preset) || !this.host.stalled() || !this.host.mayBuild()) return false;
 		this.queuePass([preset]);
 		return true;
-	}
-
-	/**
-	 * Gives the core, for one frame, the settings of another preset that decide which targets and
-	 * pipelines a frame makes, as a calibration's switch with the governor off applies them. The
-	 * render scale, the levels' thresholds and the texture settings stay as they run, so the frame
-	 * loads nothing that the scene does not load already. The anti-aliasing mode is the one that
-	 * the preset would draw with at its switch.
-	 */
-	private apply(settings: QualitySettings, preset: QualityPreset): void {
-		const { host } = this;
-		const { glue } = host;
-		host.prepare(settings, preset)[0] = settings.shadowCascadeBlend;
-		const screenLight = host.screenLight();
-		if (
-			glue.setDepthPrepass(settings.depthPrepass) !== 0 ||
-			glue.setShadowQuality(
-				settings.shadowFilter,
-				settings.farCascadeInterval,
-				settings.followMovingCasters,
-				settings.softShadowSamples,
-			) !== 0 ||
-			glue.setBloomChain(settings.bloomSize, 0) !== 0 ||
-			glue.setAoScale(Math.round(settings.aoScale * FULL_SCALE)) !== 0 ||
-			glue.setSsrQuality(Math.round(settings.ssrScale * FULL_SCALE), settings.ssrSteps) !== 0 ||
-			glue.setBounceRays(screenLight ? settings.bounceRays : 0) !== 0 ||
-			glue.setContactSteps(screenLight ? settings.contactShadowSteps : 0) !== 0 ||
-			glue.setDofTaps(settings.dofSamples) !== 0 ||
-			glue.setMotionBlurSamples(settings.motionBlurSamples) !== 0 ||
-			glue.setSubsurfaceTaps(settings.subsurfaceSamples) !== 0 ||
-			glue.setExposureMeter(EXPOSURE_METERS[settings.exposureMeter]) !== 0 ||
-			glue.setFogSlices(settings.fogSlices) !== 0 ||
-			glue.setFogHalvings(0) !== 0 ||
-			host.setReflectionScale(settings.reflectionScale) !== 0 ||
-			glue.setProbeSize(settings.probeSize) !== 0 ||
-			glue.setAreaLightCap(settings.areaLights) !== 0 ||
-			glue.setLightFit(settings.lightFit ? 1 : 0) !== 0 ||
-			host.setLevelQuality(settings.lodFade) !== 0 ||
-			glue.setPhysicalSky(settings.physicalSky) !== 0 ||
-			glue.setCloudSteps(settings.cloudSteps) !== 0 ||
-			glue.setParallax(settings.parallax) !== 0 ||
-			glue.setMomentTransparency(settings.momentTransparency) !== 0 ||
-			glue.setSoftParticles(settings.softParticles) !== 0
-		)
-			host.refused();
 	}
 }

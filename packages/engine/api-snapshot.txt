@@ -13,6 +13,7 @@
 //   @null3d/engine/cards-planner
 //   @null3d/engine/early-core
 //   @null3d/engine/ground
+//   @null3d/engine/lamps
 //   @null3d/engine/levels-planner
 //   @null3d/engine/light-map-placement
 //   @null3d/engine/light-map-stats
@@ -383,7 +384,7 @@ declare class ComputeInstances<Wgsl extends CompiledWgsl | string = CompiledWgsl
 	readonly counts: FeatureInstanceBuffer;
 	destroy(): void;
 	readonly instances: FeatureInstanceBuffer;
-	readonly material: Material<ShaderValues<Wgsl>>;
+	readonly material: CustomMaterial<Wgsl>;
 	get materialIndex(): number;
 	readonly object: InstanceBatch | Mesh;
 	setCount(count: number): this;
@@ -438,6 +439,8 @@ declare class Cubemap {
 	readonly size: number;
 }
 export type { Cubemap };
+
+export type CustomMaterial<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> = Material<ShaderValues<Wgsl>, TextureChanges<Wgsl>>;
 
 export interface CylinderOptions extends ShapeLevels {
 	height?: number;
@@ -616,6 +619,7 @@ export interface Engine {
 	postToSketch(name: string, data?: unknown, transfer?: Transferable[]): void;
 	readonly presetChecked: Promise<void>;
 	readonly quality: EngineQuality;
+	raiseLimits(limits?: RaisedLimits): void;
 	registerVideo(video: HTMLVideoElement, options: VideoOptions): () => void;
 	readonly report: CapabilityReport;
 	requestPointerLock(options?: PointerLockOptions): Promise<void>;
@@ -688,6 +692,7 @@ export interface EngineOptions {
 	debug?: DebugStartOptions;
 	depthPrepass?: boolean;
 	expectedObjects?: number;
+	geometryMemoryMiB?: number;
 	gpu?: 'auto' | 'webgl2' | 'webgpu';
 	gpuOcclusion?: boolean;
 	hdr?: boolean;
@@ -702,6 +707,7 @@ export interface EngineOptions {
 	maxLabels?: number;
 	maxLabels3d?: number;
 	maxPixelRatio?: number;
+	maxPixels?: number;
 	memory?: {
 		maximumMiB: number;
 	};
@@ -716,8 +722,10 @@ export interface EngineOptions {
 	powerPreference?: 'high-performance' | 'low-power';
 	preload?: readonly ShaderFeature[];
 	preset?: 'auto' | QualityPreset;
+	raiseLimits?: RaisedLimits;
 	shadowCascades?: number;
 	shadowMapSize?: number;
+	shadowMemoryMiB?: number;
 	shadowTileSize?: number;
 	shadowTiles?: number;
 	signal?: AbortSignal;
@@ -817,7 +825,7 @@ export interface FeatureDescription {
 
 declare class FeatureDraw<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> {
 	destroy(): void;
-	readonly material: Material<ShaderValues<Wgsl>>;
+	readonly material: CustomMaterial<Wgsl>;
 	readonly name: string;
 	readonly object: Mesh;
 	set(values: ShaderValues<Wgsl>): void;
@@ -902,7 +910,7 @@ declare class FeatureInstances<Wgsl extends CompiledWgsl | string = CompiledWgsl
 	readonly batch: InstanceBatch;
 	get count(): number;
 	destroy(): void;
-	readonly material: Material<ShaderValues<Wgsl>>;
+	readonly material: CustomMaterial<Wgsl>;
 	readonly name: string;
 	set(values: ShaderValues<Wgsl>): void;
 	setCount(count: number): void;
@@ -1007,6 +1015,7 @@ export interface FrameMetrics extends FrameSummary {
 		wasm: null | number;
 	};
 	gpuLosses: number;
+	limits: LimitStats | null;
 	load: LoadFigures;
 	lostRecords: number;
 	mainThread: MainThreadStats | null;
@@ -1025,6 +1034,7 @@ export interface FrameStats {
 	readonly cpuMs: number;
 	readonly drawCalls: number;
 	readonly droppedLevels: number;
+	readonly droppedMeshLevels: number;
 	readonly frames: number;
 	readonly gpuBufferBytes: number;
 	readonly gpuMs: null | number;
@@ -1034,11 +1044,16 @@ export interface FrameStats {
 	readonly materials: number;
 	readonly memoryAreas: readonly number[];
 	readonly meshBytes: number;
+	readonly meshLimitBytes: number;
 	readonly objects: number;
+	readonly pixelLimit: number;
+	readonly pixels: number;
 	readonly presentedFps: number;
 	readonly preset: QualityPreset;
 	readonly renderScale: number;
 	readonly seconds: number;
+	readonly shadowBytes: number;
+	readonly shadowLimitBytes: number;
 	readonly textureBudgetBytes: number;
 	readonly textureBytes: number;
 	readonly threads: readonly FrameStatsThread[];
@@ -1177,6 +1192,19 @@ export interface GradingSettings {
 	saturation?: number;
 	splitToning?: SplitToningSettings | false;
 	whiteBalance?: WhiteBalanceSettings | false;
+}
+
+declare class GroundCover {
+	destroy(): void;
+	hide(): void;
+	show(finest: number, eye?: Vec3Like, perMeter?: number): void;
+}
+export type { GroundCover };
+
+export interface GroundCoverOptions {
+	readonly cells: number;
+	readonly lows: Float32Array;
+	readonly size: number;
 }
 
 declare class Group extends Object3D {
@@ -1407,7 +1435,7 @@ declare class Light extends Object3D {
 export type { Light };
 
 export interface LightImagePixels {
-	data: Uint8Array | Uint8ClampedArray;
+	data: Float32Array | Uint8Array | Uint8ClampedArray;
 	height: number;
 	width: number;
 }
@@ -1500,6 +1528,11 @@ export interface LightOptions extends NodeOptions {
 
 export type LightPath = 'custom' | 'directLights' | 'emissive' | 'environment' | 'lightMap' | 'probeGrid' | 'reflectionProbe' | 'transmission' | 'unlit';
 
+export interface LightPattern extends LightImagePixels {
+	data: Float32Array;
+	readonly everyDirection: true;
+}
+
 export declare class LightProbeGridData {
 	constructor(origin: Float32Array, spacing: Float32Array, counts: [number, number, number], coefficients: Float32Array, validity: Float32Array, skyVisibility: Float32Array, liveBounce?: boolean);
 	readonly coefficients: Float32Array;
@@ -1578,6 +1611,20 @@ export interface LightingReportMesh {
 	readonly paths: readonly LightPath[];
 	readonly slot: null | number;
 	readonly visible: boolean;
+}
+
+export interface LimitStats {
+	geometry: LimitedCost;
+	pixels: LimitedCost;
+	shadows: LimitedCost;
+	textures: LimitedCost;
+}
+
+export interface LimitedCost {
+	asked: number;
+	cut: boolean;
+	limit: number;
+	used: number;
 }
 
 declare class LineBatch implements ViewHolder {
@@ -1718,13 +1765,13 @@ export type Mat4Like = {
 	[index: number]: number;
 };
 
-declare class Material<Values extends MaterialOptions = MaterialOptions> {
+declare class Material<Values extends MaterialOptions = MaterialOptions, Changes extends MapChanges = MapChanges> {
 	protected readonly call: string;
 	destroy(): void;
 	get name(): string;
 	protected readonly oneCall: string;
 	set(options: Values): void;
-	setMaps(changes: MapChanges): void;
+	setMaps(changes: Changes): void;
 	setSwaySpeed(flat: number, perScale?: number): void;
 	setUniform<Name extends keyof Values & string>(name: Name, value: NonNullable<Values[Name]>): void;
 }
@@ -1765,7 +1812,7 @@ export interface MaterialTableStats {
 
 declare class Materials {
 	decal(options?: DecalOptions): Material<DecalValues>;
-	shader<const Wgsl extends CompiledWgsl | string>(options: ShaderOptions<Wgsl>): Material<ShaderValues<Wgsl>>;
+	shader<const Wgsl extends CompiledWgsl | string>(options: ShaderOptions<Wgsl>): CustomMaterial<Wgsl>;
 	shadowCatcher(options?: ShadowCatcherOptions): Material<ShadowCatcherValues>;
 	standard(options?: StandardOptions): Material<StandardValues>;
 	unlit(options?: UnlitOptions): Material<UnlitValues>;
@@ -1842,6 +1889,7 @@ export interface MeshLevel {
 	distance?: number;
 	error?: number;
 	fade?: boolean;
+	flatToSun?: boolean;
 	material?: Material;
 	mesh: MeshGeometry;
 }
@@ -2135,6 +2183,11 @@ export interface PassReadResult {
 
 export type PassScale = 0.25 | 0.5 | 1;
 
+export interface PassSurface {
+	readonly max: Vec3;
+	readonly min: Vec3;
+}
+
 export interface Percentiles {
 	count: number;
 	max: number;
@@ -2248,8 +2301,10 @@ declare class PointBatch {
 export type { PointBatch };
 
 declare class PointLight extends Light {
+	destroy(): void;
 	setCastShadows(cast: boolean): void;
 	setDecay(decay: number): void;
+	setMap(map: LightPattern | null): void;
 	setRange(range: number): void;
 	setShadow(shadow: LightShadowOptions): void;
 }
@@ -2259,6 +2314,7 @@ export interface PointLightOptions extends LightOptions {
 	castShadows?: boolean;
 	decay?: number;
 	intensityUnit?: 'lumen';
+	map?: LightPattern;
 	range: number;
 	shadow?: LightShadowOptions;
 }
@@ -2509,6 +2565,7 @@ export interface QualitySettings {
 	bloom: boolean;
 	bloomSize: 128 | 256 | 512 | 64;
 	bounceRays: 0 | 16 | 4 | 8;
+	cardPixelRatio: number;
 	cardThinning: number;
 	castShadows: boolean;
 	cloudSteps: number;
@@ -2520,16 +2577,19 @@ export interface QualitySettings {
 	farCascadeInterval: number;
 	fogSlices: 0 | 32 | 64 | 96;
 	followMovingCasters: boolean;
+	geometryMemoryMiB: number;
 	governor: boolean;
 	governorLevels: boolean;
 	gpuOcclusion: boolean;
 	heroTileSize: number;
+	keepStillShadows: boolean;
 	lightFit: boolean;
 	lodFade: boolean;
 	lodShadowThreshold: number;
 	lodThreshold: number;
 	maxAnisotropy: number;
 	maxPixelRatio: number;
+	maxPixels: number;
 	maxRenderScale: number;
 	minPixelRatio: number;
 	minRenderScale: number;
@@ -2545,6 +2605,7 @@ export interface QualitySettings {
 	shadowCascades: number;
 	shadowFilter: 1 | 3 | 5;
 	shadowMapSize: number;
+	shadowMemoryMiB: number;
 	shadowTileSize: number;
 	shadowTiles: number;
 	softParticles: boolean;
@@ -2568,6 +2629,13 @@ export interface QueryOptions {
 }
 
 export type QueryTarget = InstanceBatch | LineBatch | Object3D | PointBatch | SpriteBatch;
+
+export interface RaisedLimits {
+	geometryMemoryMiB?: number;
+	maxPixels?: number;
+	shadowMemoryMiB?: number;
+	textureMemoryMiB?: number;
+}
 
 export interface Ray {
 	direction: Vec3Like;
@@ -2625,6 +2693,7 @@ export interface ReflectionPassOptions {
 	readonly plane: ReflectionPlane;
 	readonly reads?: readonly string[];
 	readonly scale?: PassScale;
+	readonly shownBy?: readonly PassSurface[];
 	readonly writes: string;
 }
 
@@ -2662,6 +2731,7 @@ declare class Render {
 	resetPass(pass: RenderPass): void;
 	setPassEnabled(pass: RenderPass, enabled: boolean): void;
 	setPassEvery(pass: RenderPass, every: number): void;
+	setPassShownBy(pass: RenderPass, boxes?: readonly PassSurface[]): void;
 	setPassSteps(pass: RenderPass, steps: number): void;
 	setPassUniform(pass: RenderPass, name: string, value: UniformValue): void;
 	setPassUniforms(pass: RenderPass, values: readonly number[]): void;
@@ -2721,6 +2791,7 @@ declare class Scene implements ViewHolder {
 	clone<T extends Object3D>(object: T): T;
 	createAmbientLight(options?: AmbientLightOptions): AmbientLight;
 	createDirectionalLight(options?: DirectionalLightOptions): DirectionalLight;
+	createGroundCover(options: GroundCoverOptions): GroundCover;
 	createGroup(options?: NodeOptions): Group;
 	createHemisphereLight(options?: HemisphereLightOptions): HemisphereLight;
 	createInstances(mesh: MeshGeometry, count: number, options: InstanceOptions): InstanceBatch;
@@ -2755,6 +2826,8 @@ declare class Scene implements ViewHolder {
 	raycastBatch(rays: ArrayLike<number>, options: RaycastOptions | undefined, out: RaycastBatchHits): number;
 	setActiveCamera(camera: Camera): void;
 	setBackground(background: BackgroundSource | ColorInput, options?: BackgroundOptions): void;
+	setCapsuleShadowStrength(strength: number): void;
+	setCapsuleShadows(capsules: ArrayLike<number> | null, count?: number): void;
 	setCloudShadows(options: CloudShadowOptions | null): void;
 	setDecalLayers(mask: number): void;
 	setEnvironment(environment: Environment | null, options?: EnvironmentOptions): void;
@@ -2832,7 +2905,9 @@ export interface ShaderOptions<Wgsl extends CompiledWgsl | string = CompiledWgsl
 	wgsl: Wgsl;
 }
 
-export type ShaderValues<Wgsl = CompiledWgsl | string> = [Wgsl] extends [unknown] ? Omit<StandardValues, MapValues> & UniformValues<Wgsl> : never;
+export type ShaderValues<Wgsl = CompiledWgsl | string> = [Wgsl] extends [unknown] ? Omit<StandardValues, MapValues> & (string extends keyof UniformValues<Wgsl> ? {
+	readonly [name: string]: UniformValue | boolean | undefined;
+} : UniformValues<Wgsl>) : never;
 
 export interface ShadowCatcherOptions extends ShadowCatcherValues, MaterialName {
 	depthWrite?: boolean;
@@ -3015,7 +3090,7 @@ declare class SpotLight extends Light {
 }
 export type { SpotLight };
 
-export interface SpotLightOptions extends PointLightOptions {
+export interface SpotLightOptions extends Omit<PointLightOptions, 'map'> {
 	angle?: number;
 	castShadows?: boolean;
 	direction?: Vec3;
@@ -3253,6 +3328,14 @@ declare class Texture {
 }
 export type { Texture };
 
+export type TextureChanges<Wgsl> = string extends WgslTextures<Wgsl> ? {
+	readonly [name: string]: Texture | null | undefined;
+} : {
+	readonly [Name in WgslTextures<Wgsl>]?: Texture | null;
+} & {
+	readonly [Slot in Exclude<keyof MapChanges, WgslTextures<Wgsl>>]?: never;
+};
+
 export type TextureColorSpace = 'linear' | 'srgb';
 
 export interface TextureData extends TextureOptions {
@@ -3484,7 +3567,7 @@ export declare class VertexDraw<Wgsl extends CompiledWgsl | string = CompiledWgs
 	protected constructor();
 	destroy(): void;
 	get instances(): number;
-	readonly material: Material<ShaderValues<Wgsl>>;
+	readonly material: CustomMaterial<Wgsl>;
 	readonly object: Mesh;
 	setBounds(center: Vec3Like, radius: number): this;
 	setCounts(vertices: number, instances: number): this;
@@ -3829,6 +3912,17 @@ export interface GroundedMaterialOptions {
 
 export declare function groundPicture({ textures }: Pick<SketchContext, 'textures'>, options: GroundPictureOptions): GroundPicture;
 export declare function groundedMaterial({ materials }: Pick<SketchContext, 'materials'>, options: GroundedMaterialOptions): Material;
+
+// Entry point @null3d/engine/lamps
+
+export interface LampFile {
+	cone(angle: number): LightImagePixels;
+	readonly lumens: number;
+	readonly pattern: LightPattern;
+	readonly peak: number;
+}
+
+export declare function readLampFile(file: ArrayBuffer | Uint8Array | string): LampFile;
 
 // Entry point @null3d/engine/levels-planner
 
@@ -4306,9 +4400,7 @@ export declare const SHARED_SETTINGS: SharedSettings;
 
 export interface SharedSettings {
 	readonly aoScale: ListRow<readonly [0, 0.25, 0.5]>;
-	readonly bounceRays: ListRow<readonly [0, 4, 8, 16]> & {
-		readonly webgl2: OnPresets<0 | 16 | 4 | 8>;
-	};
+	readonly bounceRays: ListRow<readonly [0, 4, 8, 16]>;
 	readonly contactShadowSteps: ListRow<readonly [0, 4, 8, 16]> & {
 		readonly webgl2: OnPresets<0 | 16 | 4 | 8>;
 	};
@@ -4387,6 +4479,7 @@ export interface StatsFigures {
 	readonly gpuMs: null | number;
 	readonly gpuSteps?: readonly StatsGpuStep[];
 	readonly heading: string;
+	readonly limits?: readonly StatsLimit[];
 	readonly mainThread: StatsMainThread | null;
 	readonly memory: StatsMemory;
 	readonly memoryAreas?: readonly StatsMemoryArea[];
@@ -4403,6 +4496,13 @@ export type StatsFrameMode = 'low' | 'one-thread' | 'pipelined' | 'single';
 export interface StatsGpuStep {
 	readonly ms: number;
 	readonly name: string;
+}
+
+export interface StatsLimit {
+	readonly limit: number;
+	readonly name: string;
+	readonly unit: 'bytes' | 'pixels';
+	readonly used: number;
 }
 
 export interface StatsMainThread {
@@ -4641,6 +4741,7 @@ declare const ERROR_FIXES: {
 	E1448: string;
 	E1449: string;
 	E1451: string;
+	E1452: string;
 	E1501: string;
 	E1502: string;
 	E1503: string;
@@ -4669,7 +4770,7 @@ declare const LEFT_OUT_PARTS: readonly [
 	"shadow_catcher"
 ];
 
-type MapValues = 'bumpScale' | 'displacementBias' | 'displacementScale' | 'lightMapDecode' | 'lightMapOffset' | 'lightMapRepeat' | 'uvTransform';
+type MapValues = 'anisotropy' | 'anisotropyRotation' | 'bumpScale' | 'displacementBias' | 'displacementScale' | 'lightMapDecode' | 'lightMapOffset' | 'lightMapRepeat' | 'mapUvTransforms' | 'normalScale' | 'uvTransform';
 type OpenStruct<Text extends string> = Text extends `${string}struct${Space}${infer Rest}` ? TrimStart<Rest> extends `Uniforms${infer Name}` ? TrimStart<Name> extends `{${infer Body}` ? Body : OpenStruct<Rest> : OpenStruct<Rest> : never;
 
 declare const PHASE_NAMES: readonly [
@@ -4689,6 +4790,7 @@ declare const SHADER_FEATURES: readonly [
 	"background",
 	"bloom",
 	"bump",
+	"capsules",
 	"cards",
 	"cloud_layers",
 	"cloud_shadow",
@@ -4727,6 +4829,7 @@ declare const SHADER_FEATURES: readonly [
 	"sprites",
 	"star_map",
 	"subsurface",
+	"sun_reach",
 	"taa",
 	"texcoords",
 	"translucency",

@@ -8,22 +8,12 @@
 // that loads large textured boxes after the first frame, and with ?calibrate=never, work that never
 // ends. With ?addon=wind, it makes the wind add-on, whose grid pass exists only from Medium up.
 // When the page sends 'glass', it adds a box that lets light through, which makes each frame copy
-// its scene, and answers 'glass'. With the message's data 'unused', it makes a glass material, a
-// material that reads the scene's depth and a decal material, which no object takes, so no frame
-// copies its scene. With ?scene=grid, the sketch asks for High's bounce light, and a light probe
+// its scene, and answers 'glass'. With ?scene=grid, the sketch asks for High's bounce light, and a light probe
 // grid lights the scene, which takes the place of that light. With ?scene=scatter, the sketch asks
 // for High's subsurface blur, a box has a material that scatters, and the bounce light is off.
 import { bakeProbes, defineSketch } from '@null3d/engine';
 import { createWind, type Wind } from '@null3d/wind';
 
-/** A surface function that fades with the scene's depth behind it. */
-const DEPTH_WGSL = /* wgsl */ `
-fn surface(input: SurfaceInput) -> Surface {
-    var s = defaultSurface(input);
-    s.alpha = 1.0 - sceneDepth(input.fragCoord.xy / frame.resolution);
-    return s;
-}
-`;
 const own = new URL(import.meta.url).searchParams;
 const calibrate = own.get('calibrate');
 const lightScene = own.get('scene');
@@ -107,17 +97,7 @@ export default defineSketch(
 			if (name === 'now') page.post('now', state());
 			if (name === 'glass') {
 				const material = materials.standard({ transmission: 1 });
-				if (data === 'unused') {
-					materials.shader({
-						wgsl: DEPTH_WGSL,
-						sceneInputs: ['sceneDepth'],
-						alphaMode: 'blend',
-						depthWrite: false,
-					});
-					materials.decal({ color: '#b05a28' });
-				} else {
-					scene.createMesh({ mesh: geometry.box(), material });
-				}
+				scene.createMesh({ mesh: geometry.box(), material });
 				page.post('glass', null);
 			}
 			if (name === 'pick')

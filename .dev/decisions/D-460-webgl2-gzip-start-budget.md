@@ -1,6 +1,6 @@
 # D-460: The WebGL2 start's gzip figure rises to 454 KB
 
-Status: decided. Task: the baked-light diagnostics branch.
+Status: decided. [D-14](D-14-js-budget.md#decision) holds the later figure, 500 KB. Task: the baked-light diagnostics branch.
 
 Summary: The probe grid's sampling in every lit build and the scene color's dither push the two
 WebGL2 starts past the 448 KB gzip figure. They measure 462,905 and 461,909 bytes. The owner
