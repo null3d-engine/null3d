@@ -670,6 +670,32 @@ describe('the parts that few scenes draw', () => {
 		).toThrow('it has no variable material_row');
 	});
 
+	test("read a resource that the shader holds at the part's binding under another name", () => {
+		// A custom material's build imports the built-in frame beside the mesh module's frame
+		// uniform, so the build renames the uniform with its module path.
+		const renamed = MAPPED.source.replace(/\bframe\b/g, 'frame_null3d_mesh');
+		expect(renamed).toContain('var<uniform> frame_null3d_mesh: Frame;');
+		for (const part of PARTS) {
+			const { source, added } = parts.wgsl.join(part, renamed);
+			expect(source).not.toMatch(/\bframe\./);
+			expect(source.split('var<uniform> frame_null3d_mesh: Frame;')).toHaveLength(2);
+			// The part reads the frame through the shader's name and adds no copy of it.
+			expect(added.some((resource) => resource.group === 0 && resource.binding === 0)).toBe(false);
+			if (part === 'wetness' || part === 'surface_masks') {
+				expect(source).toContain('frame_null3d_mesh.camera_world');
+				expect(added).toEqual([]);
+			}
+		}
+		// Another type at the binding is another resource, which the join refuses.
+		const otherType = renamed.replace(
+			'var<uniform> frame_null3d_mesh: Frame;',
+			'var<uniform> frame_null3d_mesh: Other;',
+		);
+		expect(() => parts.wgsl.join('wetness', otherType)).toThrow(
+			'its frame_null3d_mesh is another one',
+		);
+	});
+
 	test('go into the shaders of a scene that asks for them, and into no other', async () => {
 		const preloads = new Set<string>();
 		let loads = 0;

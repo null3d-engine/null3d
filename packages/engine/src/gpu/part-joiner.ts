@@ -9,8 +9,10 @@
 // adds what it calls and the shader lacks: functions, structs, constants and variables. A called
 // function that the shader has stays the shader's own. Where a part's function builds on the one
 // that it replaces, it calls that one by its name with `_once` after it, and the join keeps the
-// shader's own function under that name. The join refuses a shader that does not fit, so a shader
-// never draws with half of a part.
+// shader's own function under that name. A resource that the shader holds at the binding the part
+// names, with the same type under another name (as a build renames a clashing item), is that
+// resource: the part then reads the shader's name for it. The join refuses a shader that does not
+// fit, so a shader never draws with half of a part.
 
 import type { GlslStage, GlslTexture, ShaderVariants } from '../generated/shaders';
 import {
@@ -86,6 +88,17 @@ function variablesOf(source: string): Map<string, string> {
 	);
 }
 
+/** Every word of a text. */
+const WORDS = /\b[A-Za-z_]\w*\b/g;
+
+/**
+ * `resource`'s declaration with its name left out, so that two resources at one binding that name
+ * the same type compare equal when a shader's build gave one of them another name.
+ */
+function typeShape(resource: Resource): string {
+	return resource.shape.replace(new RegExp(`\\b${resource.name}\\b`), '*');
+}
+
 /** The parts' functions for one GPU path, from the one build of their shader file. */
 export class PartJoiner {
 	private readonly functions: ReadonlyMap<string, string>;
@@ -155,13 +168,20 @@ export class PartJoiner {
 		for (const one of FROM_SHADER)
 			if (words.has(one) && !held.has(one)) refuse(`it has no variable ${one}`);
 		const reads = this.resources.filter((resource) => words.has(resource.name));
-		const more = this.lacks(reads, source, refuse);
+		const renamed = new Map<string, string>();
+		const more = this.lacks(reads, source, refuse, renamed);
+		// The part's own functions read a resource of the shader that its build renamed by the
+		// shader's name for it.
+		const rename = (text: string): string =>
+			renamed.size === 0 ? text : text.replace(WORDS, (word) => renamed.get(word) ?? word);
 		const declared = new Set(more.map((resource) => resource.declaration));
 		// The shader's own functions that the part builds on go to the end, under their other names.
 		const once = kept.map((one) => own(one).replace(` ${one}(`, ` ${one}${ONCE}(`));
 		// GLSL declares a function before its callers. The shader may hold one that the part calls
 		// after the place where the part calls it, so each gets a declaration without a body first.
-		const bodies = [...this.functions].filter(([one]) => added.has(one)).map(([, text]) => text);
+		const bodies = [...this.functions]
+			.filter(([one]) => added.has(one))
+			.map(([, text]) => rename(text));
 		const called = [...words].filter((word) => host.has(word) && !replaced.includes(word)).map(own);
 		const heads =
 			this.target === 'glsl'
@@ -175,7 +195,8 @@ export class PartJoiner {
 		let copied = 0;
 		for (const place of [...host.keys()].filter((one) => replaced.includes(one))) {
 			const { text, at } = host.get(place) as Item;
-			joined += `${source.slice(copied, at)}${copied === 0 ? head : ''}${this.functions.get(place)}`;
+			const body = rename(this.functions.get(place) as string);
+			joined += `${source.slice(copied, at)}${copied === 0 ? head : ''}${body}`;
 			copied = at + text.length;
 		}
 		joined += source.slice(copied);
@@ -228,19 +249,33 @@ export class PartJoiner {
 		return { words, added, kept };
 	}
 
-	/** The resources of `reads` that the shader `source` lacks. */
+	/**
+	 * The resources of `reads` that the shader `source` lacks. A shader resource at the binding a
+	 * part resource names, with the same type, is that resource under the shader's name for it:
+	 * `renamed` takes the part's name and gives the shader's. A different type at the binding is
+	 * another resource, which the join refuses.
+	 */
 	private lacks(
 		reads: readonly Resource[],
 		source: string,
 		refuse: (why: string) => never,
+		renamed: Map<string, string>,
 	): Resource[] {
 		const held = resourcesOf(source, this.target);
 		return reads.filter((resource) => {
 			const { name, group, binding } = resource;
 			const own = held.find((one) => one.name === name);
-			const there = own ?? held.find((one) => one.group === group && one.binding === binding);
-			if (there && there.shape !== resource.shape) refuse(`its ${there.name} is another one`);
-			return !own;
+			if (own) {
+				if (own.shape !== resource.shape) refuse(`its ${name} is another one`);
+				return false;
+			}
+			const there = held.find((one) => one.group === group && one.binding === binding);
+			if (there === undefined) return true;
+			// A build renames an item whose name another module takes, as a custom material's
+			// build renames the mesh module's frame beside the built-in one.
+			if (typeShape(there) !== typeShape(resource)) refuse(`its ${there.name} is another one`);
+			renamed.set(name, there.name);
+			return false;
 		});
 	}
 
