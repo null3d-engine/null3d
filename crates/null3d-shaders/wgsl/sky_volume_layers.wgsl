@@ -1392,9 +1392,12 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
         here = next;
     }
     shade_waiting(ray, lights, &sum);
-    let alpha = 1.0 - sum.transmittance;
-    *distance = select(0.0, sum.weighted / max(alpha, 1e-6), alpha > 0.0);
-    return vec4f(sum.scattered, alpha);
+    // A march that stops has not counted the last of the light behind, up to the share `opaque`. The
+    // clouds hide it whole: through a dark tower, even that share of a bright sea of cloud shows its edge.
+    let hidden = max(1.0 - sum.transmittance, 1e-6);
+    let alpha = 1.0 - sum.transmittance * smoothstep(opaque, 2.0 * opaque, sum.transmittance);
+    *distance = sum.weighted / hidden;
+    return vec4f(sum.scattered * (alpha / hidden), alpha);
 }
 
 /// The share of a volumetric layer that its plane draws at `t` kilometres along a ray, from 0

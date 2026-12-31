@@ -441,6 +441,25 @@ test('a thin cloud at the end of the march still sends its light', () => {
 	expect(light / alpha - 1).toBeLessThan(3.4);
 });
 
+test('a cloud that ends the march hides all of the light behind it', () => {
+	// The march stops with a little light left, which a bright cloud far behind must not add to.
+	const drawnOf = (density: number) => {
+		const field = (t: number) => {
+			const inside = t > 1 && t < 3;
+			return {
+				density: inside ? density : 0,
+				ramp: inside ? 1 : 0,
+				light: inside ? density : 0,
+				body: inside ? 0 : toBody(-0.25, 3.6),
+				tower: NEVER,
+			};
+		};
+		return marcher(field, 0.9, [0, 3, 3], [OWN, 3.6, 0.2, 0])(64).drawn as Numbers;
+	};
+	expect(drawnOf(10)[3]).toBe(1);
+	expect(drawnOf(0.05)[3]).toBeLessThan(0.5);
+});
+
 test('a dense layer at another height does not shorten the steps through a thin one', () => {
 	// A sheet of fog on the ground, whose body is a hundredth as dense as the clouds over it.
 	const own = 0.5;

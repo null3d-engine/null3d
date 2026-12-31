@@ -70,7 +70,10 @@ way now allows for that. In three views, at most 2 pixels in 10,000 change by mo
   The cells grow with the distance from the camera. The slices stand in the layers alone.
   Each body and its towers take slices by the square root of their depth. With even shares, a hard
   line showed at the foot of a tower.
-- **The light close by.** A cell is too coarse for the folds of a cloud. The march therefore still reads the
+- **The end of the march.** The march stops when a cloud lets less than a hundredth of the light behind
+  it through. That cloud then counts as solid. With the rest let through, the bright sea of cloud far
+  behind a dark tower drew a faint level line across its foot.
+- **The light close by. A cell is too coarse for the folds of a cloud. The march therefore still reads the
   first 250 m toward the light itself, or 0.7 of a cell where that is longer, in two reads and one
   for the smallest lumps. The store gives the rest, up to 5 km.
 - **When it draws.** A jump of the clouds, the light or the camera's height draws all of the light in that
