@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import { OP_CREATE_COMPUTE_PIPELINE, OP_CREATE_RENDER_PIPELINE } from '../generated/gpu';
+import {
+	OP_CREATE_COMPUTE_PIPELINE,
+	OP_CREATE_RENDER_PIPELINE,
+	TEMPLATE_CUSTOM_FIRST,
+} from '../generated/gpu';
 import {
 	EarlyBuilds,
 	isPipelineList,
@@ -55,9 +59,9 @@ describe('the pipeline listing', () => {
 	it('names custom templates by their content key and place, and engine templates by number', () => {
 		const listing = new PipelineListing();
 		listing.add(RENDER, command(1, 3, ...renderOperands(5)), 0);
-		listing.add(COMPUTE, command(2, 132, 6), 0);
+		listing.add(COMPUTE, command(2, TEMPLATE_CUSTOM_FIRST, 6), 0);
 		const listed = listing.take(false, (template) =>
-			template === 132 ? { key: 'material-key', place: 1 } : template,
+			template === TEMPLATE_CUSTOM_FIRST ? { key: 'material-key', place: 1 } : template,
 		);
 		expect(listed?.list).toEqual(
 			pipelineList(render(3, 5), compute({ key: 'material-key', place: 1 }, 6)),
@@ -112,9 +116,10 @@ describe('the pipeline listing', () => {
 	it('leaves out a custom command whose template cannot be named', () => {
 		const listing = new PipelineListing();
 		listing.add(RENDER, command(1, 3, ...renderOperands(5)), 0);
-		listing.add(COMPUTE, command(2, 132, 6), 0);
+		listing.add(COMPUTE, command(2, TEMPLATE_CUSTOM_FIRST, 6), 0);
 		expect(
-			listing.take(false, (template) => (template === 132 ? undefined : template))?.list,
+			listing.take(false, (template) => (template === TEMPLATE_CUSTOM_FIRST ? undefined : template))
+				?.list,
 		).toEqual(pipelineList(render(3, 5)));
 	});
 });
@@ -245,30 +250,30 @@ describe('the early builds', () => {
 			(name) => templates.get(`${name.key}/${name.place}`),
 		);
 		expect(starts).toEqual([]);
-		// The menu's material finishes loading, and its shader takes template 132.
-		templates.set('a/0', 132);
+		// The menu's material finishes loading, and its shader takes the first custom template.
+		templates.set('a/0', TEMPLATE_CUSTOM_FIRST);
 		await new Promise((resolve) => setTimeout(resolve, 60));
-		expect(starts).toEqual([132]);
+		expect(starts).toEqual([TEMPLATE_CUSTOM_FIRST]);
 		await settle();
-		const taken = builds.take(RENDER, command(1, 132, ...renderOperands(5)), 0);
-		expect(taken?.pipeline).toBe(`${RENDER} 132`);
+		const taken = builds.take(RENDER, command(1, TEMPLATE_CUSTOM_FIRST, ...renderOperands(5)), 0);
+		expect(taken?.pipeline).toBe(`${RENDER} ${TEMPLATE_CUSTOM_FIRST}`);
 		// Its second template is still waiting.
-		templates.set('a/1', 133);
+		templates.set('a/1', TEMPLATE_CUSTOM_FIRST + 1);
 		await new Promise((resolve) => setTimeout(resolve, 60));
-		expect(starts).toEqual([132, 133]);
+		expect(starts).toEqual([TEMPLATE_CUSTOM_FIRST, TEMPLATE_CUSTOM_FIRST + 1]);
 		builds.stop();
 	});
 
 	it('matches a keyed list when two materials load in the other order, where numbers would not', async () => {
-		// Start one gave material a template 132 and material b template 133.
+		// Start one gave material a the first custom template and material b the next.
 		const first = new Map([
-			['a', 132],
-			['b', 133],
+			['a', TEMPLATE_CUSTOM_FIRST],
+			['b', TEMPLATE_CUSTOM_FIRST + 1],
 		]);
-		// Start two loads b first, so b takes 132 and a takes 133.
+		// Start two loads b first, so b takes the first and a the next.
 		const second = new Map([
-			['b', 132],
-			['a', 133],
+			['b', TEMPLATE_CUSTOM_FIRST],
+			['a', TEMPLATE_CUSTOM_FIRST + 1],
 		]);
 		const keyed = pipelineList(
 			render({ key: 'a', place: 0 }, 5),
@@ -292,10 +297,13 @@ describe('the early builds', () => {
 			command(2, second.get('b') as number, ...renderOperands(6)),
 			0,
 		);
-		expect([a?.pipeline, b?.pipeline]).toEqual([`${RENDER} 133`, `${RENDER} 132`]);
+		expect([a?.pipeline, b?.pipeline]).toEqual([
+			`${RENDER} ${TEMPLATE_CUSTOM_FIRST + 1}`,
+			`${RENDER} ${TEMPLATE_CUSTOM_FIRST}`,
+		]);
 		keyedSecond.stop();
-		// A list of the first start's numbers names 132 for a and 133 for b. In the swapped start
-		// neither command takes its build, so both would build again.
+		// A list of the first start's numbers names the next template for a and the first for b. In
+		// the swapped start neither command takes its build, so both would build again.
 		const numbered = pipelineList(
 			render(first.get('a') as number, 5),
 			render(first.get('b') as number, 6),
@@ -338,7 +346,9 @@ describe('the early builds', () => {
 		);
 		await new Promise((resolve) => setTimeout(resolve, 60));
 		expect(starts).toBe(0);
-		expect(builds.take(RENDER, command(1, 132, ...renderOperands(5)), 0)).toBeUndefined();
+		expect(
+			builds.take(RENDER, command(1, TEMPLATE_CUSTOM_FIRST, ...renderOperands(5)), 0),
+		).toBeUndefined();
 		builds.stop();
 	});
 });

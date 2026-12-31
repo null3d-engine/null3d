@@ -833,10 +833,12 @@ describe('WebGL2Backend', () => {
 				},
 			],
 		};
+		const first = G.TEMPLATE_CUSTOM_FIRST;
+		const next = first + 1;
 		const numericList: PipelineList = {
 			commands: [
-				{ op: G.OP_CREATE_RENDER_PIPELINE, template: 132, operands: operands(2) },
-				{ op: G.OP_CREATE_RENDER_PIPELINE, template: 133, operands: operands(4) },
+				{ op: G.OP_CREATE_RENDER_PIPELINE, template: first, operands: operands(2) },
+				{ op: G.OP_CREATE_RENDER_PIPELINE, template: next, operands: operands(4) },
 			],
 		};
 		const start = async (order: readonly (readonly [string, number, number])[]) => {
@@ -879,19 +881,19 @@ describe('WebGL2Backend', () => {
 				links: () => calls.filter((name) => name === 'linkProgram').length - base,
 			};
 		};
-		// The first start gave a template 132 and b template 133. The second loads b first.
+		// The first start gave a the first custom template and b the next. The second loads b first.
 		const swapped = [
-			['b', 132, 4],
-			['a', 133, 2],
+			['b', first, 4],
+			['a', next, 2],
 		] as const;
 		const words = Uint32Array.of(
 			G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
 			1,
-			132,
+			first,
 			...operands(4),
 			G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
 			2,
-			133,
+			next,
 			...operands(2),
 		);
 		const keyed = await start(swapped);
