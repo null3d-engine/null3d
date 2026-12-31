@@ -252,7 +252,7 @@ three.js has basic versions of most screen effects, so a basic version does not 
 
 | three.js feature | Where | What it does and lacks | null3D's answer |
 | --- | --- | --- | --- |
-| `SSGINode` | r187 branch, display nodes | Bounce light from what is on screen, with visibility bitmasks. Needs TRAA or a denoiser, and loses all light whose source is off screen | Screen-space bounce light at half size on High and above, and on Medium on WebGL2 ([D-284](decisions/D-284-screen-space-bounce-light.md)); the probe volume of D-179 ruling 12 gives bounce light from off screen, for the environment's light only |
+| `SSGINode` | r187 branch, display nodes | Bounce light from what is on screen, with visibility bitmasks. Needs TRAA or a denoiser, and loses all light whose source is off screen | Screen-space bounce light at half size on High and above ([D-284](decisions/D-284-screen-space-bounce-light.md)); the probe volume of D-179 ruling 12 gives bounce light from off screen, for the environment's light only |
 | `VXGINode` | Example only, WebGPU only | Voxel cone tracing in one 64³ volume, diffuse only | No equivalent; too heavy for phones |
 | `LightProbeGrid` | Add-on, WebGPU and WebGL | A baked L2 probe grid with several bounces. No validity mask, no sky term, so light leaks through walls | The L1 probe grid ([D-146](decisions/D-146-light-probe-grid.md)), with a validity mask and a sky term per probe |
 | `TAAUNode` | r187 branch, display nodes | A temporal upscaler: Halton jitter, variance clipping, a hand-tuned lock. Needs MSAA off | No equivalent: no preset turns on the temporal resolve, so the upscaler is dropped ([D-206](decisions/D-206-temporal-resolve.md); D-179 rulings 16 and 24) |

@@ -84,6 +84,20 @@ it. The docs pages are in `node_modules/@null3d/engine/docs/`.
    `bunx @null3d/cli bench start --url <address> --profile desktop` (`getting-started/hosting`).
 6. Time a first and a repeat visit on a real iPhone and a real Android phone. If you cannot, say so.
 
+## Before you deploy
+
+A production build without a shader list copies every shader of the engine, which takes gigabytes.
+A page downloads only the few that it needs, but the host stores them all.
+
+1. If the app loads content that nobody knows at build time, such as models that users upload, use
+   no list. Such content can need a shader that no recording saw (`guides/shader-builds`).
+2. Run `bun run shaders:record`. It opens `/` and writes `shader-permutations.txt`. If the app
+   has more pages, name every one: `bun run shaders:record --live / --live /level-2.html`.
+3. Name the file in `vite.config.ts`: `null3d({ shaders: { list: 'shader-permutations.txt' } })`.
+4. Run `bun run shaders:verify`. It builds the project and fails when the list lacks a shader.
+5. Repeat steps 2 and 4 after you add a feature, a material or a level, and after you update the
+   engine.
+
 ## Rules
 
 1. Read the docs page before you call an API. Use only the calls that the page shows.

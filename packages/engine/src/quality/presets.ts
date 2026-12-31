@@ -1053,8 +1053,7 @@ export interface HdrLightFacts {
 /**
  * True when the frame draws light that only HDR color holds: the screen-space bounce light while
  * it draws (`drawsBounceLight`), and the subsurface blur while a material scatters. A preset gives
- * that light where its WebGPU values draw it, as High and Ultra do; WebGL2's Medium bounce light
- * draws only where the device's color is HDR already. A page or a sketch that gives the
+ * that light where its values draw it, as High and Ultra do. A page or a sketch that gives the
  * setting itself asks for it at any preset. On a device that keeps to the 8-bit path for MSAA
  * alone, such as compatibility mode, which cannot multisample float targets, this light moves the
  * engine to HDR color with FXAA, as bloom does.

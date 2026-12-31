@@ -124,7 +124,7 @@ describe('the preset table', () => {
 
 	it('draws the depth prepass on WebGL2 at every preset, and on no other GPU path (D-43)', () => {
 		const rows = ROWS.filter((row) => row.setting.webgl2).map((row) => row.name);
-		expect(rows).toEqual(['contactShadowSteps', 'bounceRays', 'depthPrepass']);
+		expect(rows).toEqual(['contactShadowSteps', 'depthPrepass']);
 		for (const preset of QUALITY_PRESETS) {
 			expect(presetValue('depthPrepass', preset, 'webgl2')).toBe(true);
 			for (const tier of ['webgpu', 'webgpu-compat', undefined] as const)
@@ -1018,11 +1018,12 @@ describe('drawsHdrLight', () => {
 				expect([tier, preset, drawsHdrLight(facts(preset, tier))]).toEqual([tier, preset, true]);
 	});
 
-	it('is false at Low and Medium, whose WebGL2 bounce light draws only where the color is HDR already', () => {
+	it('is false at Low and Medium, which draw no bounce light on any GPU path (D-284)', () => {
 		for (const tier of ['webgpu', 'webgpu-compat', 'webgl2'] as const)
-			for (const preset of ['low', 'medium'] as const)
+			for (const preset of ['low', 'medium'] as const) {
 				expect([tier, preset, drawsHdrLight(facts(preset, tier))]).toEqual([tier, preset, false]);
-		expect(presetSettings('medium', {}, 'webgl2').bounceRays).toBeGreaterThan(0);
+				expect(presetSettings(preset, {}, tier).bounceRays).toBe(0);
+			}
 	});
 
 	it("is false where the light would draw nothing: a light probe grid replaces the bounce light, or the page left out the screen's light, and no material scatters", () => {

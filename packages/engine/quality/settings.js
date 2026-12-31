@@ -54,13 +54,12 @@ export const SHARED_SETTINGS = {
 	},
 	// The rays that each texel of screen-space bounce light casts over its hemisphere, which draws
 	// one bounce of the indirect light that the camera's view showed. 0 draws none: Low and Medium
-	// keep the environment's light alone, and High and Ultra draw 4 and 8 rays. The light draws on
-	// ambient occlusion's grid at half the render size, so its cost follows the render scale. At
-	// 1920 x 1080 on a Mac's M5 Max it added 2.5 ms at High and 1.3 ms at Ultra on WebGPU, and
-	// 0.8 ms at WebGL2's Medium. D-284 gives the figures.
+	// keep the environment's light alone, and High and Ultra draw 4 and 8 rays, on every GPU path.
+	// The light draws on ambient occlusion's grid at half the render size, so its cost follows the
+	// render scale. At 1920 x 1080 on a Mac's M5 Max it added 2.5 ms at High and 1.3 ms at Ultra on
+	// WebGPU. D-284 gives the figures.
 	bounceRays: {
 		presets: [0, 0, 4, 8],
-		webgl2: [0, 4, 4, 8],
 		changes: 'live',
 		values: [0, 4, 8, 16],
 	},

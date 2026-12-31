@@ -51,8 +51,9 @@ describe('warmUpProblems', () => {
 	it('follows the preset the first frame drew at, not the one the page ends on', () => {
 		// At Medium the WebGPU path draws no bounce, so it builds no screen work.
 		expect(warmUpProblems(result(false, 12, 'medium'), 'webgpu')).toEqual([]);
-		// WebGL2 pays the six from Medium up, and only 21 at Low.
-		expect(warmUpProblems(result(false, 27, 'medium', 'webgl2'), 'webgl2')).toEqual([]);
+		// WebGL2 pays the six from High up too, and only 21 at Low and Medium.
+		expect(warmUpProblems(result(false, 27, 'high', 'webgl2'), 'webgl2')).toEqual([]);
+		expect(warmUpProblems(result(false, 21, 'medium', 'webgl2'), 'webgl2')).toEqual([]);
 		expect(warmUpProblems(result(false, 21, 'low', 'webgl2'), 'webgl2')).toEqual([]);
 		// Compatibility mode draws the 8-bit path, which has no bounce at any preset.
 		expect(warmUpProblems(result(false, 12, 'high', 'webgpu-compat'), 'webgpu')).toEqual([]);
@@ -75,18 +76,20 @@ describe('warmUpProblems', () => {
 		expect(
 			warmUpProblems({ ...result(false, 29), depthPrepass: false, addedPipelines: 1 }, 'webgpu'),
 		).toEqual(["the added object built 1 pipelines at 'high', not 3"]);
-		// The lowest tier turns WebGL2's setting off. At Low nothing else reads depth, so the quad
-		// builds its opaque pipeline alone.
-		const lowest = { ...result(false, 21, 'low', 'webgl2'), depthPrepass: false };
-		expect(warmUpProblems({ ...lowest, addedPipelines: 1 }, 'webgl2')).toEqual([]);
-		expect(warmUpProblems(lowest, 'webgl2')).toEqual([
-			"the added object built 2 pipelines at 'low', not 1",
-		]);
-		// From WebGL2's Medium up, the bounce light still draws the prepass in the lowest tier.
-		const lit = { ...result(false, 27, 'medium', 'webgl2'), depthPrepass: false };
+		// The lowest tier turns WebGL2's setting off. At Low and Medium nothing else reads depth, so
+		// the quad builds its opaque pipeline alone.
+		for (const preset of ['low', 'medium']) {
+			const lowest = { ...result(false, 21, preset, 'webgl2'), depthPrepass: false };
+			expect(warmUpProblems({ ...lowest, addedPipelines: 1 }, 'webgl2')).toEqual([]);
+			expect(warmUpProblems(lowest, 'webgl2')).toEqual([
+				`the added object built 2 pipelines at '${preset}', not 1`,
+			]);
+		}
+		// From High up, the bounce light still draws the prepass in the lowest tier.
+		const lit = { ...result(false, 27, 'high', 'webgl2'), depthPrepass: false };
 		expect(warmUpProblems(lit, 'webgl2')).toEqual([]);
 		expect(warmUpProblems({ ...lit, addedPipelines: 1 }, 'webgl2')).toEqual([
-			"the added object built 1 pipelines at 'medium', not 2",
+			"the added object built 1 pipelines at 'high', not 2",
 		]);
 	});
 
