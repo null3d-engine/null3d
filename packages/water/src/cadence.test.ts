@@ -24,6 +24,38 @@ import { createWater, type Water, type WaterOptions, type WaterWind } from './wa
 /** A scale that the governor gives a budget. */
 type OnScale = (scale: number) => void;
 
+/** The surface's uniform values. */
+type SurfaceUniforms = Record<string, unknown>;
+
+/** The layer of the wind field's texture in the packed flags. */
+const windLayerOf = (uniforms: SurfaceUniforms | undefined): number =>
+	((uniforms?.flags as number) ?? 0) & 255;
+
+/** 1 when the surface has a wind field, and 0 when it has none. */
+const windFieldOf = (uniforms: SurfaceUniforms | undefined): number =>
+	(((uniforms?.flags as number) ?? 0) >> 18) & 1;
+
+/** 1 when the bed comes from the shapes' own depth, and 0 when it comes from the scene's depth. */
+const bedFromShapeOf = (uniforms: SurfaceUniforms | undefined): number =>
+	(((uniforms?.flags as number) ?? 0) >> 9) & 1;
+
+/** One half of a packed pair of half floats: the first in the low half, the second in the high one. */
+function halfOf(value: unknown, second: boolean): number {
+	const buffer = new ArrayBuffer(4);
+	const view = new DataView(buffer);
+	view.setFloat32(0, value as number, true);
+	const bits = view.getUint16(second ? 2 : 0, true);
+	const sign = bits & 0x8000 ? -1 : 1;
+	const exponent = (bits >> 10) & 0x1f;
+	const mantissa = bits & 0x3ff;
+	if (exponent === 0) return sign * mantissa * 2 ** -24;
+	return sign * (1 + mantissa / 1024) * 2 ** (exponent - 15);
+}
+
+/** The rain amount in the packed wind ripple and rain. */
+const rainOf = (uniforms: SurfaceUniforms | undefined): number =>
+	Math.floor(((uniforms?.windRain as number) ?? 0) / 4096) / 2048;
+
 /** A sketch context whose quality the test moves, and which keeps what the page was told. */
 function fakeContext(start: QualityPreset = 'medium') {
 	const handlers = new Set<() => void>();
@@ -652,10 +684,10 @@ describe('the bed that the water reads', () => {
 		const water = waterOn(context, { shapes: BEDDED, bed: 'shape' } as Partial<WaterOptions>);
 		const options = context.shaderOptions.at(-1) as {
 			vertexColors?: boolean;
-			uniforms: { bedFromShape: number };
+			uniforms: SurfaceUniforms;
 		};
 		expect(options.vertexColors).toBe(true);
-		expect(options.uniforms.bedFromShape).toBe(1);
+		expect(bedFromShapeOf(options.uniforms)).toBe(1);
 		const colors = context.meshes.at(-1)?.colors as Float32Array;
 		expect(colors).toBeDefined();
 		// The first vertex stands at the river's start, where the bed is 0.4 m deep.
@@ -683,10 +715,10 @@ describe('the bed that the water reads', () => {
 		const water = waterOn(context, { shapes: BEDDED } as Partial<WaterOptions>);
 		const options = context.shaderOptions.at(-1) as {
 			vertexColors?: boolean;
-			uniforms: { bedFromShape: number };
+			uniforms: SurfaceUniforms;
 		};
 		expect(options.vertexColors).toBeUndefined();
-		expect(options.uniforms.bedFromShape).toBe(0);
+		expect(bedFromShapeOf(options.uniforms)).toBe(0);
 		expect(context.meshes.at(-1)?.colors).toBeUndefined();
 		water.destroy();
 	});
@@ -746,17 +778,17 @@ describe('a held frame', () => {
 
 describe('the water’s color along a low view', () => {
 	/** The share that the surface’s uniforms give the view’s path through the water. */
-	function viewPath(options: Partial<WaterOptions> = {}): unknown {
+	function viewPath(options: Partial<WaterOptions> = {}): number {
 		const context = fakeContext();
 		const water = waterOn(context, options);
-		const material = context.shaderOptions.at(-1) as { uniforms?: { viewPath?: number } };
-		const share = material.uniforms?.viewPath;
+		const material = context.shaderOptions.at(-1) as { uniforms?: SurfaceUniforms };
+		const share = halfOf(material.uniforms?.viewFoam, false);
 		water.destroy();
 		return share;
 	}
 
 	it('gives the surface the share that the page asks for', () => {
-		expect(viewPath({ colorAlongView: 0.22 })).toBe(0.22);
+		expect(viewPath({ colorAlongView: 0.22 })).toBeCloseTo(0.22, 3);
 	});
 
 	it('reads the depth alone unless the page asks otherwise', () => {
@@ -767,7 +799,7 @@ describe('the water’s color along a low view', () => {
 describe('the rain on the surface', () => {
 	/** The rain that the surface's uniforms start with. */
 	const startingRain = (context: ReturnType<typeof fakeContext>) =>
-		(context.shaderOptions.at(-1) as { uniforms?: { rain?: number } }).uniforms?.rain;
+		rainOf((context.shaderOptions.at(-1) as { uniforms?: SurfaceUniforms }).uniforms);
 
 	it('is off by default', () => {
 		const context = fakeContext();
@@ -779,12 +811,12 @@ describe('the rain on the surface', () => {
 	it('starts at the amount that the page asks for, and follows setRain', () => {
 		const context = fakeContext();
 		const water = waterOn(context, { rain: 0.4 });
-		expect(startingRain(context)).toBe(0.4);
+		expect(startingRain(context)).toBeCloseTo(0.4, 3);
 		water.setRain(1);
 		// An unchanged amount, as a storm sets it every frame, sends nothing.
 		water.setRain(1);
 		water.setRain(0);
-		expect(context.materialSets).toEqual([{ rain: 1 }, { rain: 0 }]);
+		expect(context.materialSets).toEqual([{ windRain: 4096 * 2048 }, { windRain: 0 }]);
 		water.destroy();
 	});
 
@@ -892,17 +924,19 @@ describe('the water at a point', () => {
 		} as unknown as WaterWind;
 		const context = fakeContext('medium');
 		const water = waterOn(context, { wind });
-		expect(context.shaderOptions.at(-1)?.uniforms).toMatchObject({
-			windOrigin: [436, -364],
-			windBox: 128,
-		});
+		const made = context.shaderOptions.at(-1)?.uniforms as SurfaceUniforms;
+		expect(made).toMatchObject({ windOrigin: [436, -364] });
+		expect(halfOf(made.softBox, true)).toBe(128);
 		(wind.origin as [number, number])[0] = 440;
 		water.update();
-		expect(context.uniforms).toMatchObject({ windLayer: 1, windOrigin: [440, -364] });
+		expect(context.uniforms).toMatchObject({ windOrigin: [440, -364] });
+		expect(windLayerOf(context.uniforms)).toBe(1);
 		water.destroy();
-		// A layer below zero tells the shader that no field moves the surface.
+		// The flags without the field's mark tell the shader that no field moves the surface.
 		waterOn(context, {}).destroy();
-		expect(context.shaderOptions.at(-1)?.uniforms).toMatchObject({ windLayer: -1 });
+		const noField = context.shaderOptions.at(-1)?.uniforms as SurfaceUniforms;
+		expect(windFieldOf(noField)).toBe(0);
+		expect(windLayerOf(noField)).toBe(0);
 	});
 
 	it('takes the wind’s new texture and box when a preset change makes the grid again', () => {
@@ -924,20 +958,23 @@ describe('the water at a point', () => {
 		water.update();
 		water.update();
 		expect(context.maps).toEqual([{ wind: medium }]);
-		expect(context.uniforms).toMatchObject({ windLayer: 2, windBox: 128 });
+		expect(windLayerOf(context.uniforms)).toBe(2);
+		expect(halfOf(context.uniforms.softBox, true)).toBe(128);
 		// The Low preset keeps no grid, so the surface reads the steady field alone.
 		const none = { layer: 0 };
 		wind.texture = none;
 		wind.size = 0;
 		water.update();
 		expect(context.maps).toEqual([{ wind: medium }, { wind: none }]);
-		expect(context.uniforms).toMatchObject({ windLayer: 0, windBox: 0 });
+		expect(windLayerOf(context.uniforms)).toBe(0);
+		expect(halfOf(context.uniforms.softBox, true)).toBe(0);
 		// The way back gives the box again.
 		wind.texture = medium;
 		wind.size = 128;
 		water.update();
 		expect(context.maps).toHaveLength(3);
-		expect(context.uniforms).toMatchObject({ windLayer: 2, windBox: 128 });
+		expect(windLayerOf(context.uniforms)).toBe(2);
+		expect(halfOf(context.uniforms.softBox, true)).toBe(128);
 		water.destroy();
 	});
 

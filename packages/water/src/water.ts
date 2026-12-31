@@ -51,6 +51,67 @@ const WAVE_AMPLITUDE = 1;
 /** The meters of the gap to the bed over which the water fades to nothing at a shore. */
 const SOFTNESS = 0.12;
 
+/** Scratch views for packing two numbers as half floats in one 32-bit value. */
+const floatBits = new Float32Array(1);
+const floatInts = new Int32Array(floatBits.buffer);
+const halfBuffer = new ArrayBuffer(4);
+const halfData = new DataView(halfBuffer);
+const halfFloat = new Float32Array(halfBuffer);
+
+/** A number as a half float's 16 bits, rounded to the nearest. */
+function halfBits(value: number): number {
+	floatBits[0] = value;
+	const bits = floatInts[0] as number;
+	const sign = (bits >>> 16) & 0x8000;
+	let exponent = ((bits >>> 23) & 0xff) - 112;
+	let mantissa = bits & 0x7fffff;
+	if (exponent <= 0) {
+		if (exponent < -10) return sign;
+		mantissa = (mantissa | 0x800000) >> (1 - exponent);
+		return sign | ((mantissa + 0x1000) >> 13);
+	}
+	if (exponent >= 31) return sign | 0x7c00;
+	mantissa += 0x1000;
+	if (mantissa > 0x7fffff) {
+		mantissa = 0;
+		if (++exponent >= 31) return sign | 0x7c00;
+	}
+	return sign | (exponent << 10) | (mantissa >> 13);
+}
+
+/** Two numbers as two half floats in one value, the first in the low half. */
+function packHalves(first: number, second: number): number {
+	halfData.setUint16(0, halfBits(first), true);
+	halfData.setUint16(2, halfBits(second), true);
+	return halfFloat[0] as number;
+}
+
+/**
+ * The packed uniform flags: the wind field's texture layer in the low 8 bits, then 1 for a foam
+ * map that marks white water, then 1 for a bed that the shapes describe, then the state grid's
+ * texture layer in the next 8 bits, then 1 for a surface that has a wind field.
+ */
+function packedFlags(
+	windLayer: number,
+	foamSolid: boolean,
+	bedFromShape: boolean,
+	stateLayer: number,
+	windField: boolean,
+): number {
+	return (
+		(windLayer & 255) +
+		(foamSolid ? 256 : 0) +
+		(bedFromShape ? 512 : 0) +
+		(stateLayer & 255) * 1024 +
+		(windField ? 1 << 18 : 0)
+	);
+}
+
+/** A short wind ripple's slope and the rain amount as whole numbers in one value. */
+function packedWindRain(windRipple: number, rain: number): number {
+	return Math.round(windRipple * 1024) + 4096 * Math.round(rain * 2048);
+}
+
 /** The height, in meters, by which the waves of a storm may lift or sink the surface at base height. */
 const WAVE_ROOM = 1.5;
 
@@ -711,8 +772,16 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	const airSettings = wind ? readingTexture(ctx.textures, held) : calm.airSettings;
 	const { attenuationColor = '#93b59a', attenuationDistance = 0.9 } = options.material ?? {};
 	const windRipple = rippleSlope(options.windRipple ?? 0);
+	const softness = options.softness ?? SOFTNESS;
 	let stateLayer = state?.texture.layer ?? 0;
 	let stateTexture = state?.texture ?? calm.wind;
+	let flags = packedFlags(
+		wind ? windTexture.layer : 0,
+		foam?.solid === true,
+		bedFromShape,
+		stateLayer,
+		wind !== undefined,
+	);
 	const stateBox: readonly [number, number, number, number] = state
 		? [state.origin[0], state.origin[1], state.size[0], state.size[1]]
 		: [0, 0, 0, 0];
@@ -743,26 +812,20 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			surfaceState: stateTexture,
 		},
 		uniforms: {
+			stateBox,
+			caustics: [0, 0, 0],
+			flags,
+			absorption: absorption(attenuationColor, attenuationDistance),
 			ripple,
 			waveAmplitude,
-			softness: options.softness ?? SOFTNESS,
-			viewPath: options.colorAlongView ?? 0,
-			caustics: [0, 0, 0],
+			softBox: packHalves(softness, wind?.size ?? 0),
+			viewFoam: packHalves(options.colorAlongView ?? 0, foamOpacity),
+			windRain: packedWindRain(windRipple, rain),
 			foamOrigin: [foamOrigin[0], foamOrigin[1]],
 			foamSize: [foamSize[0], foamSize[1]],
-			foamOpacity,
-			foamSolid: foam?.solid ? 1 : 0,
 			junctionOrigin: junction ? [junction.origin[0], junction.origin[1]] : [0, 0],
 			junctionSize: junction ? [junction.size[0], junction.size[1]] : [0, 0],
-			bedFromShape: bedFromShape ? 1 : 0,
 			windOrigin: wind?.origin ?? [0, 0],
-			windBox: wind?.size ?? 0,
-			windLayer: wind ? 0 : -1,
-			windRipple,
-			rain,
-			absorption: absorption(attenuationColor, attenuationDistance),
-			stateBox,
-			stateLayer,
 		},
 	});
 	let meshBytes = 0;
@@ -939,7 +1002,14 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 				state.update();
 				if (state.texture.layer !== stateLayer) {
 					stateLayer = state.texture.layer;
-					material.setUniform('stateLayer', stateLayer);
+					flags = packedFlags(
+						wind ? windTexture.layer : 0,
+						foam?.solid === true,
+						bedFromShape,
+						stateLayer,
+						wind !== undefined,
+					);
+					material.setUniform('flags', flags);
 				}
 			}
 			// The field keeps two states, so the surface reads the one that this frame's run wrote.
@@ -948,9 +1018,17 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 				if (wind.texture !== windTexture) {
 					windTexture = wind.texture;
 					material.setMaps({ wind: windTexture });
-					material.setUniform('windBox', wind.size);
+					material.setUniform('softBox', packHalves(softness, wind.size));
 				}
-				material.setUniform('windLayer', windTexture.layer);
+				// The layer of the field's texture holds the newest state, and the flags carry it.
+				flags = packedFlags(
+					windTexture.layer,
+					foam?.solid === true,
+					bedFromShape,
+					stateLayer,
+					true,
+				);
+				material.setUniform('flags', flags);
 				// The box stands about the field's camera, which need not be the one that draws.
 				material.setUniform('windOrigin', wind.origin);
 				// The base wind, the long gusts and a sent gust reach the surface through the settings.
@@ -1006,7 +1084,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			// A storm may set the rain every frame, so an unchanged amount costs nothing.
 			if (amount === rain) return;
 			rain = rainAmount(amount);
-			material.set({ rain });
+			material.set({ windRain: packedWindRain(windRipple, rain) });
 		},
 		destroy() {
 			host.destroy();

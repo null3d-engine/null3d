@@ -134,12 +134,12 @@ describe('the water’s waves', () => {
 	it('reads the foam map’s other channels only where the map says that they hold white water', () => {
 		// A gray picture carries the same value in each channel, so its green must not close the foam.
 		const surface = wgslFunction(read('water.wgsl'), 'surface');
-		const [before, after] = surface.split('if material.foamSolid > 0.0 {');
+		const [before, after] = surface.split('if foam_solid() > 0.0 {');
 		expect(before).not.toMatch(/marks\.[gb]/);
 		// The default share needs a current, and a share that the page gives does not.
 		expect(after).toContain('comes = mix(runs, 1.0, marks.g / max(marked, 1e-4));');
 		expect(after).toMatch(/let runs = smoothstep\([^)]*current\.z \* share\);/);
-		expect(read('water.ts')).toContain('foamSolid: foam?.solid ? 1 : 0,');
+		expect(read('water.ts')).toContain('foam?.solid === true,');
 	});
 
 	it('hands the mirror the slope that a pixel cannot resolve, so the image scatters by it', () => {
@@ -405,7 +405,7 @@ describe('the water’s wind', () => {
 
 	it('reads the air only for a surface that names a field', () => {
 		const shader = read('water.wgsl');
-		expect(shader).toContain('material.windLayer >= 0.0');
+		expect(shader).toContain('wind_field() > 0.5');
 		expect(shader).toContain('wind_sample(');
 		// The box stands where the field says, and not about the camera that draws.
 		expect(shader).toContain('material.windOrigin,');
@@ -416,14 +416,14 @@ describe('the water’s wind ripple', () => {
 	it('stays off unless a surface asks for it', () => {
 		// The default is none, so a surface that names no ripple keeps the waves that it had.
 		expect(read('water.ts')).toContain('const windRipple = rippleSlope(options.windRipple ?? 0)');
-		expect(read('water.wgsl')).toContain('windRipple: f32');
+		expect(read('water.wgsl')).toContain('windRain: f32');
 	});
 
 	it('turns the surface’s slope with the air when a surface asks for it', () => {
 		const surface = wgslFunction(read('water.wgsl'), 'surface');
 		// The crests join the waves' slope, so the reflection and the shading follow them.
-		expect(surface).toContain('material.windRipple > 0.0');
-		expect(surface).toContain('material.windLayer >= 0.0');
+		expect(surface).toContain('wind_ripple() > 0.0');
+		expect(surface).toContain('wind_field() > 0.5');
 		expect(surface).toContain('slope += (heading * cos(along)');
 	});
 });
@@ -436,7 +436,29 @@ describe('the water’s color along a low view', () => {
 				.find((line) => line.startsWith('let colored =')) ?? '';
 		// Both the depth and the way belong to the place that the bent view shows.
 		expect(way).toContain('mix(shown, shown / max(fall, 1e-3),');
-		expect(way).toContain('material.viewPath');
+		expect(way).toContain('view_path()');
+	});
+});
+
+describe('the surface’s uniforms', () => {
+	it('fit the 26 numbers that the material’s six textures leave', () => {
+		const source = read('water.wgsl');
+		const body = /struct Uniforms \{([\s\S]*?)\n\}/.exec(source)?.[1] ?? '';
+		expect(body).not.toBe('');
+		const textures = [...source.matchAll(/^var\s+\w+\s*:\s*texture_/gm)].length;
+		expect(textures).toBe(6);
+		const room = 32 - textures;
+		let cursor = 0;
+		let count = 0;
+		for (const field of body.matchAll(/^\s*(\w+): (f32|i32|u32|vec2f|vec3f|vec4f),/gm)) {
+			const type = field[2] as string;
+			const floats = type === 'vec4f' ? 4 : type === 'vec3f' ? 3 : type === 'vec2f' ? 2 : 1;
+			const align = floats === 1 ? 1 : floats === 2 ? 2 : 4;
+			cursor = Math.ceil(cursor / align) * align + floats;
+			count++;
+		}
+		expect(count).toBeGreaterThan(0);
+		expect(cursor).toBeLessThanOrEqual(room);
 	});
 });
 
@@ -449,7 +471,7 @@ describe('the water’s tint', () => {
 		expect(start).toBeGreaterThanOrEqual(0);
 		const depth = surface.slice(start, surface.indexOf(');', start));
 		expect(depth).toContain('input.vertexColor.a');
-		expect(depth).toContain('material.bedFromShape');
+		expect(depth).toContain('bed_from_shape()');
 		expect(surface).toContain('s.transmissionColor = s.baseColor * exp(-material.absorption');
 		expect(surface).toContain('s.transmission = 1.0 - 0.9 * foam;');
 	});
