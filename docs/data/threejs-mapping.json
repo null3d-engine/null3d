@@ -566,8 +566,8 @@
       "category": "Lights and shadows",
       "three": "PointLight(color, intensity, distance, decay)",
       "status": "direct",
-      "target": "scene.createPointLight({ position, color, intensity, range, decay, castShadows, shadow, intensityUnit })",
-      "notes": "`distance` becomes `range`, which every point light needs; 0 is refused. `intensity` stays in candela, and `light.power` in lumens becomes `intensity` with `intensityUnit: 'lumen'`. `castShadow` becomes `castShadows`; `shadow` takes `bias` and `normalBias` in meters, and `shadow.camera` has no equivalent.",
+      "target": "scene.createPointLight({ position, color, intensity, range, decay, map, castShadows, shadow, intensityUnit })",
+      "notes": "`distance` becomes `range`, which every point light needs; 0 is refused. `intensity` stays in candela, and `light.power` in lumens becomes `intensity` with `intensityUnit: 'lumen'`. `castShadow` becomes `castShadows`; `shadow` takes `bias` and `normalBias` in meters, and `shadow.camera` has no equivalent. three.js has no light pattern: `map` takes the pattern of a real lamp from `readLampFile` of `@null3d/engine/lamps`, and lights that show one pattern object share one place.",
       "details": "`intensityUnit: 'lumen'` divides by 4π as `power` does, and `setIntensity` then takes lumens. The quality preset sets the tile size in place of `shadow.mapSize`.",
       "docs": "api/lights",
       "detect": "\\bPointLight\\b"
@@ -578,7 +578,7 @@
       "three": "SpotLight(color, intensity, distance, angle, penumbra, decay)",
       "status": "direct",
       "target": "scene.createSpotLight({ position, direction | target, angle, penumbra, range, decay, intensity, map, castShadows, shadow, intensityUnit })",
-      "notes": "`distance` becomes `range`, which every spot light needs, and `intensity` stays in candela. `light.power` in lumens becomes `intensity` with `intensityUnit: 'lumen'`, and `target` is a point. `shadow.camera` has no equivalent: call `light.lookAt(x, y, z)` when the target moves. The quality preset sets the tile size in place of `shadow.mapSize`. A texture that changes every frame, a `VideoTexture` included, throws E1112. The engine keeps the picture's detail up to 512 texels a side, and reduces a larger texture to that. Up to 32 lights show a map at once.",
+      "notes": "`distance` becomes `range`, which every spot light needs, and `intensity` stays in candela. `light.power` in lumens becomes `intensity` with `intensityUnit: 'lumen'`, and `target` is a point. `shadow.camera` has no equivalent: call `light.lookAt(x, y, z)` when the target moves. The quality preset sets the tile size in place of `shadow.mapSize`. A texture that changes every frame, a `VideoTexture` included, throws E1112. The engine keeps the picture's detail up to 512 texels a side, and reduces a larger texture to that. Up to 32 pictures show at once, and copies that `scene.clone` makes share their light's place. Each `setMap` call takes a place of its own, so give more spot lights one picture by copying the first light.",
       "details": "`intensityUnit: 'lumen'` divides by π at any cone angle, as `power` does. `castShadow` becomes `castShadows`, and `shadow` takes `bias` and `normalBias` in world units, taken as meters. `light.map` becomes `map`: sRGB pixels as `{ width, height, data }`, or an engine texture. `setMap` takes the same. The light projects it over its cone as three.js projects it. Its top row follows the world's up, as three.js aims its map's camera. So a light rolled about its axis shows the same map. The engine copies a texture into its own light image once. three.js samples the texture itself.",
       "docs": "api/lights",
       "detect": "\\bSpotLight\\b"
