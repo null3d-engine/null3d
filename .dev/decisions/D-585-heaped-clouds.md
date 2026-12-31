@@ -260,7 +260,8 @@ eighth deeper at a cover of 0.4, and a tenth to a fifth shallower at 0.5 and 0.6
 - **Wider limits for software pictures.** On WebGL2 the software GPU draws the flat cloud layer in most tests, and the new
   clouds differ more from it. The owner raised four bounds in `tests/image/software-differences.ts`: 16% to 21% for
   `physical-sky-afternoon`, 5.3% to 11.2% for `cloth-near`, 2.7% to 5.7% for `settling-leaves-close`, and 0.5 to 0.6
-  points for `mirror-clouds-turn`.
+  points for `mirror-clouds-turn`. A cloud's mirror image fills a whole block of the lake in `settling-leaves-close`, so
+  its bound for one block went from 230 pixels to all 256.
 
 ## Consequences
 
