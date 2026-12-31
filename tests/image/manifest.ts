@@ -3132,13 +3132,13 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		tolerance: FAR_OUT_TOLERANCE,
 	},
 	// Moss, dirt, rust and wear by the rules of a surface mask, each beside the surface without the
-	// rules and beside a face that the rule must leave alone. The page also turns the rules off and on
-	// and says what is wrong with the colors.
+	// rules and beside a face that the rule must leave alone. The page also turns the rules off and
+	// on while it runs and says what is wrong with the colors, so it is not held: a held page
+	// returns the held frame to every capture, which would show the rules on in the off state.
 	{
 		name: 'surface-masks',
 		page: 'tests/pages/surface-masks.html',
 		size: [512, 288],
-		hold: 0,
 		sameOnEveryTier: true,
 		expect: { failures: [], faults: [] },
 	},
