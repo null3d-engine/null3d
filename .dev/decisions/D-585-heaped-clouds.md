@@ -254,6 +254,13 @@ eighth deeper at a cover of 0.4, and a tenth to a fifth shallower at 0.5 and 0.6
 - **A plane that hides all of the light.** The glow near the sun takes a logarithm of the light that is left. A
   far deck can leave none, which gave no number and could draw black dashes under the horizon. The light is
   now held over zero there.
+- **The branch's merge of #946.** The owner admitted merge `156e13c4c`, which holds 299 words of new work beside
+  its conflict resolutions. `KNOWN_MERGES` in `tools/hooks/check-merges.ts` names it. `main` takes the branch as one
+  commit, so the merge does not reach it.
+- **Wider limits for software pictures.** On WebGL2 the software GPU draws the flat cloud layer in most tests, and the new
+  clouds differ more from it. The owner raised four bounds in `tests/image/software-differences.ts`: 16% to 21% for
+  `physical-sky-afternoon`, 5.3% to 11.2% for `cloth-near`, 2.7% to 5.7% for `settling-leaves-close`, and 0.5 to 0.6
+  points for `mirror-clouds-turn`.
 
 ## Consequences
 
