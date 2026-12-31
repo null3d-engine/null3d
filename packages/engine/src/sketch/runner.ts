@@ -236,6 +236,9 @@ const PLAN_SETTLE_LIMIT_MS = 300_000;
 /** How often a held frame that waits for level plans says which meshes still plan. */
 const PLAN_PROGRESS_MS = 10_000;
 const COMMAND_CAPACITY = 1 << 16;
+/** The run of the bounce light's measure that has the core rest the light while it shows nowhere. */
+const REST_RUN = 0xffffffff;
+
 /** Microseconds in a second, to turn the display's period into its rate. */
 const MICROSECONDS_PER_SECOND = 1_000_000;
 /** A wait for a residency group, from `ctx.engine.resident`. */
@@ -1223,6 +1226,9 @@ export class SketchRunner {
 	private bounce: BounceFollower | undefined;
 	/** The load of the verdict's code, which starts with the runner on such a device. */
 	private readonly verdictCode: Promise<typeof import('../quality/bounce-verdict')> | undefined;
+	/** True while the core rests the bounce light by its counts, and the count's last slot value. */
+	private readonly restsBounce: boolean;
+	private bounceLooks = 0;
 	/**
 	 * The newest frame that recorded after a restart, until the thread that draws reports that
 	 * frame drawn with every pipeline built; 0 for none. Until then each frame counts every pipeline
@@ -1418,6 +1424,10 @@ export class SketchRunner {
 		// Hold mode and a replay draw every frame with every pipeline built, so their first frame
 		// creates the ones that a live start builds behind its first.
 		if (this.holdsFrames) glue.setFixedFrames(true);
+		// A live HDR frame leaves the bounce light's steps out while the light shows nowhere. Held and
+		// replayed frames always draw it, so they come out the same each time.
+		this.restsBounce = !this.holdsFrames && !this.verdictCode;
+		if (this.restsBounce) glue.measureBounce(REST_RUN, Slot.BounceMeasure);
 		if (device.recordsShaders) glue.setListsFades(true);
 		this.frameTimes = device.gpuOcclusion ? new RingFrames(metrics, Role.Completion) : undefined;
 		if (sketch.jobWorkers > 0) {
@@ -4477,6 +4487,11 @@ export class SketchRunner {
 		this.resumed = this.resumes >= 0 && resumes !== this.resumes;
 		this.resumes = resumes;
 		this.clock.advance(timestamp, resumes);
+		if (this.restsBounce) {
+			const looks = Atomics.load(this.sketch.control.slots, Slot.BounceMeasure);
+			if (looks !== this.bounceLooks) this.sketch.glue.takeBounceMeasure();
+			this.bounceLooks = looks;
+		}
 		this.frameMs = Math.floor(timestamp);
 		return this.frame();
 	}
