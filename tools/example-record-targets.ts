@@ -54,6 +54,19 @@ export function pipelineListWrite(
 }
 
 /**
+ * The message that stops a demos run from replacing the examples' pipeline list when it recorded
+ * no showcase list, or undefined when the write may go ahead.
+ */
+export function pipelineListRefusal(
+	write: 'replace' | 'join' | 'none',
+	recorded: number,
+	out: string,
+): string | undefined {
+	if (write !== 'replace' || recorded > 0) return undefined;
+	return `the demos run recorded no pipeline list of a listed showcase, so ${out} is left as it is. Run the recording again where the showcases draw their first frame.`;
+}
+
+/**
  * The address a demo's recorded pages take, for a scene whose state changes what it draws and
  * whose own controls cannot reach that state. The island ships up to 18 skinned walkers, so its
  * recording asks for the highest count: a page that raises the count then asks for no word that

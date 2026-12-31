@@ -8,6 +8,7 @@ import {
 	exampleTargets,
 	keepsPipelineList,
 	LISTED_SKETCHES,
+	pipelineListRefusal,
 	pipelineListWrite,
 } from './example-record-targets.ts';
 
@@ -86,4 +87,11 @@ test('a recording of named pages keeps the examples pipeline list unless it name
 	expect(pipelineListWrite(true, true)).toBe('replace');
 	expect(pipelineListWrite(false, true)).toBe('join');
 	expect(pipelineListWrite(false, false)).toBe('none');
+	// A demos run that recorded no showcase list refuses to empty the examples' file.
+	expect(pipelineListRefusal('replace', 0, 'examples/pipeline-lists.json')).toContain(
+		'left as it is',
+	);
+	expect(pipelineListRefusal('replace', 1, 'examples/pipeline-lists.json')).toBeUndefined();
+	expect(pipelineListRefusal('join', 0, 'out.json')).toBeUndefined();
+	expect(pipelineListRefusal('none', 0, 'out.json')).toBeUndefined();
 });

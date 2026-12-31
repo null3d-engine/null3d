@@ -37,8 +37,13 @@
 // engine starts on a click, such as a game page with a Play button. The pages must be served with a
 // development build of the engine, or one built with the plugin's `urlSwitches`: a production build
 // ignores `?gpu`, `?preset` and `?permutations`, so it records nothing.
+import { existsSync } from 'node:fs';
 import { defaultEnvironment } from '../packages/cli/src/browser.js';
-import { type ShippedList, writePipelineLists } from '../packages/cli/src/pipeline-lists.js';
+import {
+	readPipelineListFile,
+	type ShippedList,
+	writePipelineLists,
+} from '../packages/cli/src/pipeline-lists.js';
 import { readExtraWords, recordTargets, recordWords } from '../packages/cli/src/shader-record.js';
 import { writeWordList } from '../packages/cli/src/shader-words.js';
 import { launchRepoBrowser } from '../tests/lib/chrome-for-testing.ts';
@@ -48,6 +53,7 @@ import {
 	EXAMPLES_WORD_LIST,
 	exampleTargets,
 	keepsPipelineList,
+	pipelineListRefusal,
 	pipelineListWrite,
 } from './example-record-targets.ts';
 
@@ -108,15 +114,32 @@ const list = writeWordList(out, words, {
 	writer: 'bun tools/shader-permutations.ts',
 });
 console.log(`wrote ${list.words.length} words to ${out}, ${list.added} of them new`);
-if (pipelineWrite === 'none') {
+if (pipelineWrite === 'none' || (pipelineWrite === 'join' && pipelines.length === 0)) {
 	console.log(
-		'no pipeline list written: name --pipelines <file> to write the lists that this run recorded',
+		pipelineWrite === 'none'
+			? `no pipeline list written: name --pipelines <file> to write the lists that this run recorded; ${pipelinesOut} is left as it is`
+			: `no pipeline list recorded, so ${pipelinesOut} is left as it is`,
 	);
 } else {
+	const refusal = pipelineListRefusal(pipelineWrite, pipelines.length, pipelinesOut);
+	if (refusal !== undefined) throw new Error(refusal);
+	const before = (() => {
+		try {
+			return existsSync(pipelinesOut) ? readPipelineListFile(pipelinesOut).lists : [];
+		} catch {
+			return [];
+		}
+	})();
+	const beforeText = `${before.length} lists, ${before.reduce((sum, { list }) => sum + list.commands.length, 0)} pipelines`;
 	const written = writePipelineLists(pipelinesOut, pipelines, {
 		replace: pipelineWrite === 'replace',
 	});
+	const from = demos
+		? `the demos run (sketches ${[...new Set(pipelines.map(({ sketch }) => sketch))].join(', ')})`
+		: `the named pages (${held.length} held, ${live.length} live): ${[...held, ...live].join(', ')}`;
 	console.log(
-		`wrote ${written.commands} pipelines in ${written.lists} lists to ${pipelinesOut}, ${written.added} of them new`,
+		pipelineWrite === 'replace'
+			? `replaced ${pipelinesOut}: ${beforeText} from the previous recording, now ${written.lists} lists, ${written.commands} pipelines from ${from}`
+			: `joined ${pipelines.length} recorded lists into ${pipelinesOut}: ${beforeText}, now ${written.lists} lists, ${written.commands} pipelines (${written.added} new) from ${from}`,
 	);
 }
