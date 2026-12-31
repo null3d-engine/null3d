@@ -66,7 +66,9 @@ Each commit's production build ran three rounds that alternated the builds, with
 | S6, High | 10.55 to 10.58 | same | 1.5% |
 | S4, High as shipped | 5.46 to 3.73 | same | 22.3% |
 
-These are the figures of the `GPU-Checked:` line on commit `4f8c00b139`. Every page is judged the same, and the largest noise is 22.3% on S4 at High as shipped. Neither S4 nor S6 holds a mirrored object, so the line shows no regression on their GPU work. The feature's own GPU cost is not measured separately.
+These are the figures of the `GPU-Checked:` line on commit `4f8c00b139`. Every page is judged the same, and the largest noise is 22.3% on S4 at High as shipped.
+
+S4 holds no mirrored object. S6 holds two in its kit, the detail-tank `k3-0` and the dumpster `k64-2`, each at scale `[-1, 1, 1]`, and its page draws them. So the S6 rows cover the mirrored drawing and read the same, and the S4 rows show no regression on unmirrored GPU work. The feature's own GPU cost is not measured separately.
 
 ## Decision
 
