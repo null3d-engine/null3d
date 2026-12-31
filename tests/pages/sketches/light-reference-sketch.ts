@@ -349,8 +349,10 @@ export default defineSketch(async (context) => {
 			// A kind that stands before or behind another in every pixel takes the cover of them all.
 			if (crossed.length === 0) continue;
 			traced.covers.set(number, coverOf(crossed, covered));
-			everyCrossed.push(...crossed);
-			everyCovered.push(...covered);
+			// A scene's leaf pixels can number in the hundreds of thousands, more than one call's
+			// arguments hold.
+			for (const value of crossed) everyCrossed.push(value);
+			for (const value of covered) everyCovered.push(value);
 		}
 		if (everyCrossed.length > 0) traced.cover = coverOf(everyCrossed, everyCovered);
 		const leafArea = [...leaves.values()].reduce((sum, { area }) => sum + area, 0);

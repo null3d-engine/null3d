@@ -121,10 +121,10 @@ export const LIGHT_SCENES: Readonly<Record<string, LightScenePlan>> = {
 				cards: { ground: [0.15, -0.5, 1], rock: [0.15, -0.1, 1] },
 			},
 			lantern: {
-				eye: [9, 2.4, 23.5],
-				target: [11.9, 1.2, 20.8],
+				eye: [11.9, 2.2, 25.2],
+				target: [11.9, 1.6, 20.8],
 				fov: 70,
-				cards: { ground: [-0.2, -0.4, 1], stone: [0, 0.1, 1] },
+				cards: { ground: [0, -0.5, 1], stone: [0, -0.05, 1] },
 			},
 		},
 	},
