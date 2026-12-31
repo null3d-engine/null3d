@@ -94,7 +94,7 @@ White cards stand on the walls and the ground of each spot, so each figure is th
 - `engine` is the card in the engine's picture, and `traced` is the light that reaches it through every bounce. `ratio` is the first over the second.
 - `noise` is the standard error of the tracer's paths. A difference of less than three times that figure says nothing. More `--paths` make it smaller.
 - A larger difference can still come from the tracer. The causes are guessed colors, which a line under the card counts, and the limits that the decision record names.
-- `direct`, `once`, `twice` and `later` split the traced light by the surfaces that it met on its way. The probe grid holds one bounce, so `twice` and `later` show what it cannot give.
+- `direct`, `once`, `twice` and `later` split the traced light by the surfaces that it met on its way. An older baked grid holds one bounce, so there `twice` and `later` show what it cannot give.
 - `sky`, `sun`, `lamps` and `glow` split the same light by its source. `sun` is the moon at night. `glow` is every surface that gives off light, such as a lit window. A lamp's own flame counts with the lamp.
 - At night a ratio above 1 can come from a lamp with no shadows. The engine lets its light through walls, and the tracer does not.
 - A second line gives the three color channels, since a pale wall's bounce changes the color more than the brightness.
