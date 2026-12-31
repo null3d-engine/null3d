@@ -3,6 +3,7 @@
 // turn up. Each is worked
 // out here from the hour's look, so a test can hold it.
 import type { SketchContext } from '@null3d/engine';
+import { lanternLight } from '../../lib/lantern-light';
 import { type MoodMix, moodShare } from '../../lib/stage';
 
 /**
@@ -99,6 +100,8 @@ export function createLanternFire(
 	const { color, range, radius } = LANTERN_FIRE;
 	const glow = materials.standard({ color: '#000000', emissive: color, emissiveIntensity: 0 });
 	const flame = geometry.sphere({ radius, widthSegments: 12, heightSegments: 8 });
+	// The lanterns share one pattern, so they take one of the engine's places for light pictures.
+	const { pattern } = lanternLight();
 	const lights = flames.map((position) => {
 		scene.createMesh({
 			mesh: flame,
@@ -107,7 +110,7 @@ export function createLanternFire(
 			castShadows: false,
 			receiveShadows: false,
 		});
-		return scene.createPointLight({ position, color, intensity: 0, range });
+		return scene.createPointLight({ position, color, intensity: 0, range, map: pattern });
 	});
 	return {
 		setLook: (look) => {

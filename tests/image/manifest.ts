@@ -3277,6 +3277,19 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		tolerance: { maxDiffRatio: 0.005 },
 		reference: 'spot-map-probe',
 	},
+	// Point lights that throw the patterns of lamp files on a floor, a wall and a ceiling, one of
+	// them turned, two of them with one pattern, and a spot light with a lamp file's flat picture. A
+	// wrong axis turns or mirrors a pattern, and a wrong edge of its map draws a line through it. Such
+	// faults move soft light by a few levels, which the default threshold passes. At this one, a
+	// pattern that ends half a texel past its folds moves 0.7% of the pixels, one read two levels too
+	// coarse 2.7%, and a mirrored one 20%.
+	{
+		name: 'lamp-pattern',
+		sketch: 'tests/pages/sketches/lamp-pattern-sketch.ts',
+		hold: 0,
+		size: [480, 270],
+		tolerance: { threshold: 0.03, maxDiffRatio: 0.003 },
+	},
 	// The hemisphere light as two halves, one turned upside down with its colors swapped, which take
 	// their intensities and colors in every frame. The frame sums them to the single light, so the
 	// test borrows its references.
