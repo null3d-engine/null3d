@@ -61,9 +61,11 @@ age on WebGPU, compatibility mode and WebGL2. The readback follows the runs the 
 
 Look and surface drive, from the picture tests' sketch `water-state-surface-sketch.ts` at 480 by 270:
 an empty grid draws the same picture as water without a grid (0.000 per cent of pixels differ on
-every path). On the lake a grid with a steady push differs from the empty grid in 13.01 per cent of
-pixels on WebGPU, 6.23 per cent in compatibility mode and 13.23 per cent on WebGL2; on the sea the
-shares are 17.04, 9.21 and 17.37 per cent. A held frame runs the second of pushes that its hold owes.
+every path). On the lake a grid with a light steady push, radius 4 m, strength 0.3 m/s² and foam
+0.8, of the scale that the showcases' stones and boats give, differs from the empty grid in 1.07
+per cent of pixels on WebGPU, 0.68 per cent in compatibility mode and 1.22 per cent on WebGL2; on
+the sea the shares are 1.15, 0.49 and 1.28 per cent. A held frame runs the second of pushes that
+its hold owes.
 The tests `water-state-lake-grid` and `water-state-sea-grid` hold the empty grid to the picture
 without a grid, and `-push` holds the pushed surface to a picture of its own.
 
@@ -89,8 +91,8 @@ so their areas are 1/16 and 9/16 of that figure.
 
 The surface reads the grid's height gradient as short ripples in its normal and its foam as foam
 broken by the same flecks that break the stone foam, with its age thinning it. In the held picture
-the empty grid is byte-identical, and a steady push leaves a visible patch of ripples and foam on
-the lake.
+the empty grid is byte-identical, and a light steady push leaves a soft patch of ripples and foam
+on the lake without the deep ring and bright rim that an oversized push gave it.
 
 On the harbour, 32 of the 33 moored boats lie in the basin box and push the grid with foam 0.85 and
 radius 5 m; the one far anchorage at (150, 490) stays outside. The ocean's memory-foam band is 0.2

@@ -1,7 +1,7 @@
 // A small lake with and without the water state grid, for a held picture. `state=off` makes the
-// water with no grid, `state=grid` makes a grid that no push feeds, and `state=push` gives the grid a
-// steady push at the lake's middle. The off and grid pictures match, and the push picture differs
-// where the state grid tilts the surface and lays foam.
+// water with no grid, `state=grid` makes a grid that no push feeds, and `state=push` gives the grid
+// the light steady push of a stone or a moored boat at the middle. The off and grid pictures match,
+// and the push picture differs where the state grid tilts the surface and lays foam.
 import { defineSketch } from '@null3d/engine';
 import { createOcean, createWater } from '@null3d/water';
 
@@ -10,6 +10,8 @@ const mode = switches.get('state') ?? 'off';
 const oceanMode = switches.get('ocean') === '1';
 const SIDES = 64;
 const LAKE = 24;
+/** A small steady push at the middle, much like the breaking stones and moored boats of the showcases. */
+const RIPPLE = { x: 0, z: 0, radius: 4, strength: 0.3, foam: 0.8 } as const;
 
 const shore: [number, number][] = Array.from({ length: SIDES }, (_, k) => {
 	const angle = (k / SIDES) * Math.PI * 2;
@@ -53,7 +55,7 @@ export default defineSketch((ctx) => {
 		});
 		return {
 			onUpdate() {
-				if (mode === 'push') ocean.state?.push({ x: 0, z: 0, radius: 6, strength: 12, foam: 0.9 });
+				if (mode === 'push') ocean.state?.push(RIPPLE);
 				ocean.update();
 			},
 		};
@@ -75,7 +77,7 @@ export default defineSketch((ctx) => {
 	water.setCaustics([0.4, 0.36, 0.28]);
 	return {
 		onUpdate() {
-			if (mode === 'push') water.state?.push({ x: 0, z: 0, radius: 5, strength: 12, foam: 0.9 });
+			if (mode === 'push') water.state?.push(RIPPLE);
 			water.update();
 		},
 	};

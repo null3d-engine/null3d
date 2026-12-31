@@ -2158,8 +2158,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 2,
 		size: [480, 270] as const,
 	})),
-	// A lake and a sea with a state grid that a steady push feeds, whose ripples and foam lie about
-	// the middle. A grid that nothing pushes draws the water without one.
+	// A lake and a sea with a state grid that a small steady push feeds, whose ripples and foam lie
+	// about the middle. A grid that nothing pushes draws the water without one.
 	...(['lake', 'sea'] as const).flatMap((body): ImageTest[] => {
 		const test = (state: string): ImageTest => ({
 			name: `water-state-${body}-${state}`,
