@@ -201,6 +201,7 @@ describe.skipIf(!built)('the add-on through the loaded water module', () => {
 				fov: 50,
 				near: 0.1,
 				lensShift: [0, 0],
+				getParent: () => null,
 				getPosition(out: number[]) {
 					out[0] = 0;
 					out[1] = 0.4;

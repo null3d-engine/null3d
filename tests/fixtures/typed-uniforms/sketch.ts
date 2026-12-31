@@ -3,7 +3,7 @@
 // each form that TypeScript sees: a `.wgsl` file with the declaration that the null3D Vite plugin
 // writes beside it, a tagged template literal in a constant, one inline in the call, and WGSL whose
 // uniforms TypeScript cannot see, which takes any name.
-import { defineSketch, type Texture } from '@null3d/engine';
+import { type CustomMaterial, defineSketch, type Material, type Texture } from '@null3d/engine';
 import waves from './waves.wgsl';
 
 const rings = /* wgsl */ `
@@ -133,10 +133,27 @@ fn surface(input: SurfaceInput) -> Surface { return defaultSurface(input); }
 	// @ts-expect-error: waves.wgsl declares no texture.
 	materials.shader({ wgsl: waves, textures: { detail: image } });
 
+	// setMaps changes the textures that the WGSL declares, and null takes one away.
+	const mapped: CustomMaterial<typeof sampled> = materials.shader({ wgsl: sampled });
+	mapped.setMaps({ detail: image });
+	mapped.setMaps({ detail: null, noise: image });
+	// @ts-expect-error: detial is not a texture of the WGSL; detail is.
+	mapped.setMaps({ detial: image });
+	// @ts-expect-error: map is a standard material's map, which the WGSL does not declare.
+	mapped.setMaps({ map: image });
+	// @ts-expect-error: a texture takes a Texture.
+	mapped.setMaps({ detail: 'detail.png' });
+	// @ts-expect-error: the WGSL declares no texture.
+	bare.setMaps({ detail: image });
+	// A custom material goes wherever a page takes a material.
+	const drawn: Material[] = [mapped, bare, wavy];
+	drawn[0]?.setMaps({ map: image });
+
 	// WGSL whose uniforms TypeScript cannot see takes any name, as JavaScript does. The engine
 	// checks each name when the call runs.
 	materials.shader({ wgsl: unseen, textures: { anything: image } });
 	const loose = materials.shader({ wgsl: unseen, uniforms: { anything: [1, 2, 3, 4, 5] } });
 	loose.set({ probeReflections: false, iridescenceIor: 1.4 });
 	loose.set({ whatever: 1, roughness: 0.5 });
+	loose.setMaps({ anything: image, another: null });
 });

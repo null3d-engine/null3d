@@ -22,6 +22,7 @@ var airSettings: texture_2d<f32>;
 struct Uniforms {
     amount: f32,
     speed: f32,
+    windOrigin: vec2f,
     windBox: f32,
     windStrength: f32,
     windLayer: f32,
@@ -373,7 +374,7 @@ fn vertexOffset(input: VertexInput) -> vec3f {
         );
         let air = wind_sample(
             place,
-            camera.position.xz - vec2f(material.windBox * 0.5),
+            material.windOrigin,
             material.windBox,
             i32(material.windLayer),
             reading,
@@ -429,6 +430,7 @@ export default defineSketch((ctx: SketchContext) => {
 			uniforms: {
 				amount: 0.28,
 				speed: 4.2,
+				windOrigin: wind.field.origin,
 				windBox: wind.field.size,
 				windStrength: READS ? 1 : 0,
 				windLayer: 0,
@@ -447,6 +449,7 @@ export default defineSketch((ctx: SketchContext) => {
 		update = () => {
 			wind.update();
 			material.setUniform('windLayer', wind.field.texture.layer);
+			material.setUniform('windOrigin', wind.field.origin);
 		};
 	} else {
 		let water: Water | undefined;

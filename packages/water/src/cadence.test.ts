@@ -17,6 +17,7 @@ import type {
 	Vec3,
 } from '@null3d/engine';
 import { activateAddonDebugView, hasAddonDebugView } from '@null3d/engine/internal';
+import { cameraOnBoat } from '../../../tests/pages/lib/camera-on-boat';
 import { createOcean, type OceanBody } from './ocean';
 import { createWater, type Water, type WaterOptions, type WaterWind } from './water';
 
@@ -35,8 +36,13 @@ function fakeContext(start: QualityPreset = 'medium') {
 	/** The options that each material was made with, and the arrays of each mesh. */
 	const shaderOptions: Record<string, unknown>[] = [];
 	/** The values that each call of a material's `set` gave it. */
+	const uniforms: Record<string, unknown> = {};
 	const materialSets: Record<string, unknown>[] = [];
+	/** The textures that each call of a material's `setMaps` gave it. */
+	const maps: unknown[] = [];
 	const meshes: MeshArrays[] = [];
+	/** The places that the add-on moved an object to. */
+	const moves: number[][] = [];
 	/** The meshes that the add-on made and has not destroyed, and how many objects draw each. */
 	const held = new Map<unknown, number>();
 	/** The textures that the add-on made and has not destroyed. */
@@ -100,7 +106,7 @@ function fakeContext(start: QualityPreset = 'medium') {
 				// The sea moves its mesh about the camera, and hides it on request.
 				return {
 					destroy: () => held.set(mesh, (held.get(mesh) as number) - 1),
-					setPosition() {},
+					setPosition: (...place: number[]) => void moves.push(place),
 					setRenderOrder() {},
 					setVisible() {},
 				};
@@ -127,7 +133,10 @@ function fakeContext(start: QualityPreset = 'medium') {
 					set(values: Record<string, unknown>) {
 						materialSets.push(values);
 					},
-					setUniform() {},
+					setMaps: (given: unknown) => maps.push(given),
+					setUniform(name: string, value: unknown) {
+						uniforms[name] = Array.isArray(value) ? [...value] : value;
+					},
 					destroy() {},
 				};
 			},
@@ -172,7 +181,11 @@ function fakeContext(start: QualityPreset = 'medium') {
 		/** The options of the material, and the arrays of the meshes, that the last water made. */
 		shaderOptions,
 		materialSets,
+		maps,
+		/** The last value of each uniform that the add-on changed by its name. */
+		uniforms,
 		meshes,
+		moves,
 		held,
 		textures,
 		/** The cadence and switch calls that the add-on made. */
@@ -202,7 +215,7 @@ function fakeContext(start: QualityPreset = 'medium') {
 	};
 }
 
-/** A camera at a place and a turn, which a test moves and turns. */
+/** A camera at a place and a turn, which a test moves and turns, and a boat may carry. */
 function fakeCamera(): {
 	readonly isOrthographic: boolean;
 	setParent(next: unknown): void;
@@ -211,11 +224,15 @@ function fakeCamera(): {
 	readonly fov: number;
 	getPosition(out: { [index: number]: number }): void;
 	getRotation(out: { [index: number]: number }): void;
+	getWorldPosition(out: { [index: number]: number }): void;
+	getWorldQuaternion(out: { [index: number]: number }): void;
+	carry(x: number, y: number, z: number, yaw: number): void;
 	to(x: number, y: number, z: number): void;
 	turnTo(yaw: number): void;
 } {
 	const place = [0, 1, 0];
 	const turn = [0, 0, 0, 1];
+	const world = { place: [0, 1, 0], turn: [0, 0, 0, 1] };
 	let parent: unknown = null;
 	return {
 		setParent(next: unknown) {
@@ -230,6 +247,14 @@ function fakeCamera(): {
 		},
 		getRotation(out) {
 			for (let k = 0; k < 4; k++) out[k] = turn[k] as number;
+		},
+		getWorldPosition: (out) => void Object.assign(out, world.place),
+		getWorldQuaternion: (out) => void Object.assign(out, world.turn),
+		/** Moves and turns the boat, and so the camera's place in the world alone. */
+		carry(x, y, z, yaw) {
+			parent = {};
+			world.place = [x, y, z];
+			world.turn = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
 		},
 		to(x, y, z) {
 			place[0] = x;
@@ -462,6 +487,81 @@ describe('the reflection cadence', () => {
 		context.step(1);
 		ocean.update();
 		expect(context.passEvery.at(-1)?.[1]).toBe(4);
+		ocean.destroy();
+	});
+
+	it('draws the reflection in every frame while a boat carries or turns the camera', () => {
+		const context = fakeContext('low');
+		const camera = fakeCamera();
+		camera.carry(5, 1, 20, 0);
+		const options = { camera: camera as unknown as Camera };
+		const last = () => context.passEvery.at(-1)?.[1];
+		for (const water of [
+			waterOn(context, options),
+			createOcean(context.ctx as unknown as SketchContext, options),
+		]) {
+			water.update();
+			water.update();
+			expect(last()).toBe(2);
+			// The camera stands still on its boat, and the boat moves, then turns, then rests.
+			camera.carry(6, 1, 20, 0);
+			water.update();
+			expect(last()).toBe(1);
+			camera.carry(6, 1, 20, 0.3);
+			water.update();
+			expect(last()).toBe(1);
+			water.update();
+			expect(last()).toBe(2);
+			water.destroy();
+		}
+	});
+
+	it('keeps the sea’s mesh about a camera that a boat carries', () => {
+		const context = fakeContext();
+		const camera = fakeCamera();
+		const ocean = createOcean(context.ctx as unknown as SketchContext, {
+			camera: camera as unknown as Camera,
+			level: 2,
+		});
+		camera.to(3, 5, 4);
+		ocean.update();
+		expect(context.moves.at(-1)).toEqual([3, 2, 4]);
+		camera.carry(9000, 5, -7000, 0);
+		ocean.update();
+		expect(context.moves.at(-1)).toEqual([9000, 2, -7000]);
+		ocean.destroy();
+	});
+
+	it('follows a boat’s camera in the same frame from the late update, and a frame behind from the update', () => {
+		const { camera, sail, frame } = cameraOnBoat();
+		const context = fakeContext('low');
+		const ocean = createOcean(context.ctx as unknown as SketchContext, { camera });
+		const update = () => ocean.update();
+		const last = () => [context.moves.at(-1)?.[0], context.passEvery.at(-1)?.[1]];
+		// Before the first frame the world getters give the origin.
+		frame({
+			onUpdate: () => {
+				sail(10, 0, 0);
+				update();
+			},
+		});
+		expect(last()[0]).toBe(0);
+		frame({ onLateUpdate: update });
+		frame({ onLateUpdate: update });
+		expect(last()).toEqual([11, 2]);
+		// The frame that moves the boat moves the sea and draws its mirror.
+		frame({ onUpdate: () => sail(20, 0, 0), onLateUpdate: update });
+		expect(last()).toEqual([21, 1]);
+		frame({ onLateUpdate: update });
+		expect(last()).toEqual([21, 2]);
+		// An update before the engine moves the camera still sees it at rest at the old place.
+		frame({
+			onUpdate: () => {
+				sail(30, 0, 0);
+				update();
+			},
+		});
+		expect(last()).toEqual([21, 2]);
 		ocean.destroy();
 	});
 
@@ -763,6 +863,66 @@ describe('the water at a point', () => {
 		expect(sample[3] as number).toBeCloseTo(0.2 * 0.5, 9);
 		expect(sample[4] as number).toBeCloseTo(height, 9);
 		expect(sample[5] as number).toBeCloseTo(phase, 9);
+		water.destroy();
+	});
+
+	it('reads the wind’s box where the field stands, for each camera that draws', () => {
+		const settings = [0, 0, 0, 0];
+		const wind = {
+			texture: { layer: 1 },
+			origin: [436, -364] as [number, number],
+			size: 128,
+			air: { base: settings, gust: settings, swirl: settings, sent: settings, surge: settings },
+			steadyAt() {},
+		} as unknown as WaterWind;
+		const context = fakeContext('medium');
+		const water = waterOn(context, { wind });
+		expect(context.shaderOptions.at(-1)?.uniforms).toMatchObject({
+			windOrigin: [436, -364],
+			windBox: 128,
+		});
+		(wind.origin as [number, number])[0] = 440;
+		water.update();
+		expect(context.uniforms).toMatchObject({ windLayer: 1, windOrigin: [440, -364] });
+		water.destroy();
+		// A layer below zero tells the shader that no field moves the surface.
+		waterOn(context, {}).destroy();
+		expect(context.shaderOptions.at(-1)?.uniforms).toMatchObject({ windLayer: -1 });
+	});
+
+	it('takes the wind’s new texture and box when a preset change makes the grid again', () => {
+		const settings = [0, 0, 0, 0];
+		const wind = {
+			texture: { layer: 1 },
+			origin: [0, 0],
+			size: 128,
+			air: { base: settings, gust: settings, swirl: settings, sent: settings, surge: settings },
+			steadyAt() {},
+		};
+		const context = fakeContext('medium');
+		const water = waterOn(context, { wind: wind as unknown as WaterWind });
+		water.update();
+		// The same grid gives no texture again.
+		expect(context.maps).toEqual([]);
+		const medium = { layer: 2 };
+		wind.texture = medium;
+		water.update();
+		water.update();
+		expect(context.maps).toEqual([{ wind: medium }]);
+		expect(context.uniforms).toMatchObject({ windLayer: 2, windBox: 128 });
+		// The Low preset keeps no grid, so the surface reads the steady field alone.
+		const none = { layer: 0 };
+		wind.texture = none;
+		wind.size = 0;
+		water.update();
+		expect(context.maps).toEqual([{ wind: medium }, { wind: none }]);
+		expect(context.uniforms).toMatchObject({ windLayer: 0, windBox: 0 });
+		// The way back gives the box again.
+		wind.texture = medium;
+		wind.size = 128;
+		water.update();
+		expect(context.maps).toHaveLength(3);
+		expect(context.uniforms).toMatchObject({ windLayer: 2, windBox: 128 });
 		water.destroy();
 	});
 
