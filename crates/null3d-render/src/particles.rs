@@ -3003,6 +3003,7 @@ impl ParticlePass {
                     ..Made::default()
                 };
             }
+            let lit_changed = made.lit != lit;
             made.lit = lit;
             made.joined = system.joined();
             let (block, written) = view_block(lit);
@@ -3042,7 +3043,7 @@ impl ParticlePass {
                 made.values = true;
                 group_changed = true;
             }
-            if (made.views as usize) < views {
+            if (made.views as usize) < views || lit_changed {
                 list.push(
                     Op::CreateBuffer,
                     &[
