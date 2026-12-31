@@ -118,13 +118,14 @@ test('the survey finds the colors of a red and green room for every bounce', asy
 		cards: { red: down(-2.3), middle: down(0), green: down(2.3) },
 	};
 	// At 160 x 120 the 0.6 m card's middle half covers about 18 pixels, and its mean lies within
-	// 0.6% of the light at the card's centre. 8,192 paths give a standard error of about 0.5% of
-	// the card's light, against the 3% tolerance.
+	// 0.6% of the light at the card's centre. The page tracer's standard error at 8,192 paths is
+	// 0.7% to 1.1% of the card's light, with a worst fixed-seed deviation of 1.58% against the
+	// 3% tolerance. 16,384 paths halve the standard error.
 	const { cards, sky, found, unknown } = await measure(
 		page,
 		{ ...PLAN, switches: { room: 'colour', grid: '0', bounce: '0' } },
 		spot,
-		8_192,
+		16_384,
 	);
 	// An even white sky holds light in its first harmonic alone.
 	near(sky[0] as number, 1 / 0.282095, 0.02, 'the sky');
@@ -143,8 +144,8 @@ test('the survey finds the colors of a red and green room for every bounce', asy
 
 /**
  * The light on a card of the court's red wall, with every wall under the map that `mapped` names.
- * 8,192 paths halve the tracer's work. Its standard error stays near 0.4% of the card's light,
- * well under the 3% tolerance that the two mapped walls are compared with.
+ * 8,192 paths halve the tracer's work. The mapped walls are compared within 3%, and the page's
+ * fixed seeds pass at that count.
  */
 async function redWall(page: Page, mapped?: 'stone' | 'metal') {
 	const { cards } = await measure(
