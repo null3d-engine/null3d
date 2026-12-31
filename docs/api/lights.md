@@ -364,7 +364,7 @@ The reader takes every edition of the format, ANSI/IES LM-63, with angles of pho
 | Code | Cause |
 | --- | --- |
 | [E1101](../errors/E1101.md) | A call on a light that was destroyed. Development builds throw it. |
-| [E1108](../errors/E1108.md) | A value out of its range, such as a range of 0 or below, an angle past π/2, a penumbra outside 0 to 1, a shadow intensity outside 0 to 1, a direction of (0, 0, 0), or a picture that the light cannot show. Development builds throw it. |
+| [E1108](../errors/E1108.md) | A value out of its range, such as a range of 0 or below, an angle past π/2, a penumbra outside 0 to 1, a shadow intensity outside 0 to 1, a direction of (0, 0, 0), or a picture that the light cannot show. Development builds throw it. `lamp.cone(angle)` throws it in every build for an angle of 0 or below, or above 1.4 radians. |
 | [E1112](../errors/E1112.md) | A spot light's map from a texture that cannot serve as one. |
 | [E1203](../errors/E1203.md) | A number that is not finite. Development builds throw it. |
 | [E1204](../errors/E1204.md) | A color that the call cannot read. |

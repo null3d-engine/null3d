@@ -90,7 +90,7 @@ const DOCS = {
 	E1108: {
 		title: 'Value out of range',
 		cause:
-			"A call received a number outside the range it takes. Examples are a row past the capacity of an instance batch, an opacity above 1, a negative radius, and a camera's far plane that does not lie beyond its near plane.",
+			"A call received a number outside the range it takes. Examples are a row past the capacity of an instance batch, an opacity above 1, a negative radius, and a camera's far plane that does not lie beyond its near plane. `lamp.cone()` throws it in every build for an angle of 0 or below, or above 1.4 radians. Development builds also throw it for a light picture of the wrong kind, such as a flat picture on a point light's `map`.",
 		example: 'E1108: setActiveCount() got 1200, above the limit of 1000.',
 	},
 	E1109: {
@@ -701,6 +701,7 @@ const DOCS = {
 			"`readLampFile` got a file that is not a whole photometric file after ANSI/IES LM-63, or whose angles are of photometric type A or B, which some floodlights and car lamps use. The message names the reason. The reader refuses a missing TILT line, a word where a number belongs, more or fewer numbers than the file's counts give, angles that do not rise, negative or infinite values, and a lamp that gives no light.",
 		example:
 			'E1452: readLampFile() could not read the lamp file: it goes on after the last value that its counts of angles give: 3 too many.',
+		see: ['api/lights'],
 	},
 	E1501: {
 		title: 'Render space full',
