@@ -54,19 +54,19 @@ The tests were `bench_s2_propagation` (5,096 objects, one thread) and `bench_s1_
 
 Each figure is the benchmark's median. For the objects, 99 to 101 µs came with the sign and 90 to 92 µs without it. For the rows, 573 to 575 µs came with it and 555 to 589 µs without it.
 
-The GPU's cost was timed by `bun run bench:gpu-check`, prepared and then measured with `NULL3D_PORT=6193`. It ran on a MacBook Pro M3 Max in Chrome 156.0.8078.80 on macOS, at commit `90e08849b8` against main `4f22d03a4a`. The system load average was 3.5 at the start and 2.3 to 2.7 through the runs, with no other work running. Every page refreshed at 60 Hz, and no run was dropped.
+The GPU's cost was timed by `bun run bench:gpu-check`, prepared and then measured with `NULL3D_PORT=6193`. It ran on a MacBook Pro M3 Max in Chrome 156.0.8078.80 on macOS, at commit `722e0bb6f5` against main `4e9f47f8b2`. The system load average was 4.1 falling to 2.4 and 2.0 through the runs, with no other work running. Every page refreshed at 60 Hz, and no run was dropped.
 
 Each commit's production build ran three rounds that alternated the builds, with 4 s of warm-up and 4 s measured. The check times S4 and S6 on WebGPU at Medium and at High with MSAA. It also times S4 at High with FXAA, as a page ships it.
 
 | Page | GPU time, ms | Change | Verdict | Noise |
 | --- | --- | --- | --- | --- |
-| S4, Medium | 3.12 to 3.24 | +3.0% | same | 5.0% |
-| S6, Medium | 8.05 to 8.18 | -2.7% | same | 2.5% |
-| S4, High | 6.06 to 6.21 | +7.1% | same | 0.8% |
-| S6, High | 10.70 to 10.57 | -0.9% | same | 1.6% |
-| S4, High as shipped | 6.06 to 6.01 | -0.9% | same | 4.1% |
+| S4, Medium | 3.12 to 3.08 | -0.4% | same | 4.7% |
+| S6, Medium | 8.46 to 7.97 | -4.1% | same | 1.9% |
+| S4, High | 3.60 to 4.64 | +29.1% | same | 23.7% |
+| S6, High | 10.34 to 10.35 | +1.2% | same | 2.5% |
+| S4, High as shipped | 3.23 to 3.61 | +27.8% | same | 55.8% |
 
-These are the figures of the `GPU-Checked:` line on commit `84ff57b771`. Every page is judged the same, and the largest noise is 5.0% on S4 at Medium.
+These are the figures of the `GPU-Checked:` line on commit `31120f0fcf`. Every page is judged the same by the check's rule, which allows a change within twice its noise; the noise on the two S4 High rows is 23.7% and 55.8%.
 
 S4 holds no mirrored object. S6 holds two in its kit, the detail-tank `k3-0` and the dumpster `k64-2`, each at scale `[-1, 1, 1]`, and its page draws them. So the S6 rows cover the mirrored drawing and read the same, and the S4 rows show no regression on unmirrored GPU work. The feature's own GPU cost is not measured separately.
 
