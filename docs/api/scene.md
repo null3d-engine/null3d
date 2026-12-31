@@ -1,7 +1,7 @@
 ---
 id: api/scene
 title: Scene
-summary: "Creating objects; models and copies; find; multiple views of one scene; the active camera; the material override; the lighting report and check; warmUp."
+summary: "Creating objects; models and copies; find; multiple views of one scene; the active camera; the material override; capsule shadows; the lighting report and check; warmUp."
 ---
 
 # Scene
@@ -178,6 +178,24 @@ Each light is an object, so a scene can hold many, and each call creates another
 ## Decals
 
 A decal is a mesh of `geometry.box()` with a `materials.decal` material, which projects its look onto the opaque surfaces in the box ([Decals](materials.md#decals)). `scene.setDecalLayers(mask)` sets the layers whose objects decals mark, as [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) holds it. An object that is also on a layer outside the mask shows no decals ([Objects that show no decals](materials.md#objects-that-show-no-decals)). The default is every layer.
+
+## Capsule shadows
+
+`scene.setCapsuleShadows(capsules, count)` gives the scene capsules whose soft shadows darken the ambient light on the ground and on walls near them. A person who stands in shade then has a dark patch at the feet ([Capsule shadows](../concepts/post-processing.md#capsule-shadows)).
+
+`capsules` holds seven numbers for each capsule, in meters: the two ends of its segment in world space, `ax, ay, az, bx, by, bz`, then its radius. The ends are the centers of the capsule's two end balls. For a standing person, put the lower end one radius above the ground, so the ball rests on the ground around the feet. Put the upper end one radius below the top of the head.
+
+`count` is how many of the array's capsules draw, all of them by default. Each call replaces the capsules. So a sketch fills one typed array of its own in each frame, and the call allocates nothing. Null or a count of 0 removes them. Leave out people far from the camera, whose patch covers a few pixels.
+
+```ts
+const capsules = new Float32Array(18 * 7);
+// Each frame: write the two ends and the radius of each person's capsule.
+scene.setCapsuleShadows(capsules, people);
+```
+
+`scene.setCapsuleShadowStrength(strength)` sets how much of the ambient light a capsule hides at most, from 0 to 1. It starts at 0.6 and stays until another call sets it. At 0 the shadows turn off. While ambient occlusion is on, its `ao.intensity` scales the patch as well.
+
+The shadows draw on every quality preset, with or without ambient occlusion. They stay off on a device without float render targets. They also stay off where the page's [`leaveOut`](../guides/start-time.md) names `'screen_light'`, and a development build then throws [E1449](../errors/E1449.md).
 
 ## Drawing every mesh with one material
 

@@ -1654,6 +1654,12 @@ export class SketchRunner {
 			this.preloads.need('cloud_shadow');
 			this.preloads.needCloudShadows();
 		};
+		// The capsules' pass reads what ambient occlusion's steps leave, so it needs their file too.
+		scene.needCapsules = () => {
+			this.preloads.need('ao');
+			this.preloads.need('capsules');
+		};
+		scene.screenTargets = device.occlusionTargets;
 		scene.probeHost = {
 			sendGenerator: (id) => textures.sendProbeGenerator(id),
 			floatTargets: device.occlusionTargets,

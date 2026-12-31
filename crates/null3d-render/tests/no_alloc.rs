@@ -9,7 +9,7 @@
 //! workers and the calling thread assign moving lights to the light grid without allocating, and a
 //! scene pass's grid takes a moving lamp without allocating either. Neither do frames that draw an
 //! optional feature: decals turning, a weighted layer rising, particles, the exposure meter, the
-//! physical sky, the volumetric fog, bloom, depth of field and the probe grid.
+//! physical sky, the volumetric fog, bloom, depth of field, the probe grid and capsule shadows.
 #![allow(clippy::disallowed_methods)] // Native job workers are threads.
 
 mod common;
@@ -1063,6 +1063,47 @@ fn debug_line_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
     CountingAllocator::arm();
     run(&mut world, 200);
     CountingAllocator::disarm()
+}
+
+/// Records warm-up frames of `world` with the capsules of 18 people, then frames in which they walk
+/// and all but one of them leave and come back, and returns what those allocated. The frame that the
+/// first capsule comes in, or the last one leaves in, declares the passes again, as a change of any
+/// effect does.
+fn capsule_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
+    let people = |world: &mut World<B>, count: u32| {
+        let z = f64::from(world.frame) * 0.01;
+        world.capsules.clear();
+        for x in 0..count {
+            let x = f64::from(x);
+            world.capsules.extend([x, 0.25, z, x, 1.35, z, 0.25]);
+        }
+    };
+    world.capsules.reserve(18 * 7);
+    people(&mut world, 18);
+    world.record(true);
+    for frame in 2..=8 {
+        world.frame = frame;
+        people(&mut world, 18);
+        world.record(false);
+    }
+    CountingAllocator::arm();
+    for frame in 9..=200 {
+        world.frame = frame;
+        people(&mut world, if frame % 16 < 8 { 1 } else { 18 });
+        world.record(false);
+    }
+    CountingAllocator::disarm()
+}
+
+#[test]
+fn frames_whose_capsules_move_allocate_nothing() {
+    let _only = CountingAllocator::exclusive();
+    CountingAllocator::track_this_thread();
+    assert_eq!(capsule_allocations(World::new()), 0);
+    for multi_draw in [true, false] {
+        let allocated = capsule_allocations(webgl2_world(multi_draw));
+        assert_eq!(allocated, 0, "WebGL2, multi-draw {multi_draw}");
+    }
 }
 
 #[test]
