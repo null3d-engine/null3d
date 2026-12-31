@@ -1773,10 +1773,10 @@ fn colors_of(blended: vec4f, row: vec4f) -> vec4f {
     return select(blended, vec4f(1.0), white) * row;
 }
 
-/// The surface `state` of the material `material` with the material's wetness (`wet_look`).
-fn with_wetness(state: Surface, material: u32, relative: vec3f) -> Surface {
+/// The surface `state` of the material `materialId` with the material's wetness (`wet_look`).
+fn with_wetness(state: Surface, materialId: u32, relative: vec3f) -> Surface {
     var s = state;
-    let look = wet_look(material, relative, s.baseColor, s.roughness, s.metalness);
+    let look = wet_look(materialId, relative, s.baseColor, s.roughness, s.metalness);
     s.baseColor = look.xyz;
     s.roughness = look.w;
     return s;
@@ -2860,7 +2860,7 @@ fn shadow_catcher(s: Surface, input: SurfaceInput, face_normal: vec3f, pixel: ve
 /// the frame's screen texture. Its ambient occlusion darkens the indirect light, with the surface's
 /// own occlusion, and its contact shadows darken the sun's light where the surface receives
 /// shadows. A shadow-catcher material draws only the sun's shadows instead (`shadow_catcher`).
-fn shade(s: Surface, input: SurfaceInput, pixel: vec4f, material: u32) -> vec4f {
+fn shade(s: Surface, input: SurfaceInput, pixel: vec4f, materialId: u32) -> vec4f {
     let normal = normalize(s.normal);
     // The normal that lights the diffuse and ambient light, which a surface function may name apart
     // from the surface's own: a crown of leaves lights as a volume, and each leaf keeps its own
@@ -2920,7 +2920,7 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f, material: u32) -> vec4f 
 #ifndef CUSTOM
 #ifndef DECAL
     note_scatter(
-        material, u32(material_row.strengths.z), normal_dx, normal_dy, position_dx, position_dy,
+        materialId, u32(material_row.strengths.z), normal_dx, normal_dy, position_dx, position_dy,
     );
 #endif
 #endif
@@ -3283,10 +3283,10 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f, material: u32) -> vec4f 
 /// direction weight over two, the environment's share of the surface's light from zero to one, or
 /// the shading normal as 0.5 + 0.5 n. Each is written as a display value, which the output's
 /// encoding then puts on the canvas.
-fn debug_channel(s: Surface, input: SurfaceInput, pixel: vec4f, material: u32) -> vec4f {
+fn debug_channel(s: Surface, input: SurfaceInput, pixel: vec4f, materialId: u32) -> vec4f {
     // The surface's shading takes the screen's derivatives, which must run in control flow that
     // every pixel shares. Draw it before the channel decides what to show.
-    _ = shade(s, input, pixel, material);
+    _ = shade(s, input, pixel, materialId);
     let channel = engine_frame.clock.w;
     if channel == 1.0 {
         // A material without a directional light map has no weight to show.
