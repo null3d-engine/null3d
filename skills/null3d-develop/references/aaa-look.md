@@ -36,7 +36,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Light from an HDRI | Products, rooms and scenes with a fixed hour | `assets.loadEnvironment` and `scene.setEnvironment` (`api/assets#environments`) |
 | Bounce light that follows the sun | Every outdoor scene with shade | `liveBounce: true` in `bakeProbes` (`api/environment#a-bounce-that-follows-the-sun`) |
 | Reflections that dim in the shade | Wet stone, glass and metal in streets and under trees | It comes with `liveBounce` |
-| Bounce light in screen space | Colored surfaces close to each other | No call. The preset sets `bounceRays` (`concepts/quality-presets#the-settings-of-each-preset`) |
+| Bounce light in screen space | Colored surfaces close to each other | No call. The preset sets `bounceRays` (`concepts/quality-presets#the-settings-of-each-preset`). The engine rests the light while it shows nowhere |
 | Light maps | Fixed light on fixed walls, such as an interior | `assets.loadLightMap` (`api/assets#baked-light`) |
 | Reflection probes | Rooms, shaded streets and polished objects | `scene.createReflectionProbe` (`api/environment#reflection-probes`) |
 | Sun shadows | Every sunlit scene | `castShadows: true` on the directional light (`concepts/shadows`) |
