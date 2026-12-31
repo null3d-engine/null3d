@@ -17,6 +17,8 @@ const STILL = 2;
  * above the change tolerance and the noise.
  */
 const PUSHED = 4;
+/** The longest that a page may take to give its result. On CI's software GPU the six take 21 to 39 s. */
+const PAGE_MS = 50_000;
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 	// Compatibility mode draws High as Medium, so High to Medium would keep the grid there. Medium has
@@ -29,6 +31,8 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 	}[gpu];
 	for (const readers of ['plants', 'water'] as const)
 		test(`the ${readers} keep the wind over ${presets.join(', ')} on ${gpu}`, async ({ page }) => {
+			// The page wait and as long again for its frames and the browser's own work.
+			test.setTimeout(PAGE_MS * 2);
 			await page.goto(
 				`wind-preset.html?gpu=${gpu}&readers=${readers}&presets=${presets.join()}&still=${STILL}&pushed=${PUSHED}`,
 			);
@@ -37,7 +41,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 				readings: [number, number][];
 				changes: { preset: string; newTexture: boolean; box: number }[];
 				pushed: [number, number];
-			}>(page, 50_000);
+			}>(page, PAGE_MS);
 			expect(result.error).toBeUndefined();
 			expect(result.changes).toEqual(
 				presets.slice(1).map((preset) => ({
