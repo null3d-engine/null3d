@@ -937,8 +937,8 @@ export interface QualitySettings {
 	 * shades each pixel once, for its nearest surface. Every preset turns it on for WebGL2 and off
 	 * for WebGPU. A tablet with 4 GB of memory or less that starts in the lowest quality tier turns
 	 * it on. The page's `depthPrepass` option of `createEngine` gives its first value. It
-	 * changes during play, and ambient occlusion, contact shadows, the bounce light and
-	 * screen-space reflections still draw the prepass while they run, as they read its depth.
+	 * changes during play, and ambient occlusion, contact shadows, capsule shadows, the bounce light
+	 * and screen-space reflections still draw the prepass while they run, as they read its depth.
 	 */
 	depthPrepass: boolean;
 	/**

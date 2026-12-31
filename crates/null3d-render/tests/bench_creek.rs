@@ -143,6 +143,7 @@ fn record_frame<B: FrameBuilder>(
         structure_changed,
         jobs,
         lines: world.lines.lines(),
+        capsules: null3d_render::capsule::Capsules::NONE,
         lights: &world.lights,
         shadow_lights: &world.shadow_lights,
         light_table: world.light_table.as_ref(),
