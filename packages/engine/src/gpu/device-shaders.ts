@@ -27,10 +27,9 @@ import { variantFor } from './variants';
 
 /**
  * The permutation bits that stay as the device fixed them for the whole run: the draw index. Every
- * mesh pipeline of a device with the draw index holds it. A full-screen
- * pass's word lacks it, as its shader has no build with it, yet a feature's module that holds
- * both kinds of build is the one of the device's bits. Tone mapping is the one fixed bit that a
- * pipeline's word can change.
+ * mesh pipeline of a device with the draw index holds it. A full-screen pass's word lacks it, as its
+ * shader has no build with it, yet a feature's module that holds both kinds of build is the one of
+ * the device's bits. Tone mapping is the one fixed bit that a pipeline's word can change.
  */
 const RUN_BITS = PERMUTATION_DRAW_INDEX;
 
