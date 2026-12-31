@@ -52,7 +52,21 @@ The sign's cost on the processor comes from the core's benchmarks. The command w
 
 The tests were `bench_s2_propagation` (5,096 objects, one thread) and `bench_s1_batch_update` (100,000 rows, one thread). They compare the landing branch's base from main (`fc8311ca8a`, without the sign) with its first commit with the sign (`b8e102eab0`). Later commits leave that transform-update code unchanged.
 
-Each figure is the benchmark's median. For the objects, 99 to 101 µs came with the sign and 90 to 92 µs without it. For the rows, 573 to 575 µs came with it and 555 to 589 µs without it. The GPU's cost is not measured on a real GPU.
+Each figure is the benchmark's median. For the objects, 99 to 101 µs came with the sign and 90 to 92 µs without it. For the rows, 573 to 575 µs came with it and 555 to 589 µs without it.
+
+The GPU's cost was timed by `bun run bench:gpu-check`, prepared and then measured with `NULL3D_PORT=6193`. It ran on a MacBook Pro M3 Max in Chrome 156.0.8078.80 on macOS, at commit `2e249dbe20` against main `15e3249265`. The system load average was 3.2 falling to 2.4, with no other work running.
+
+Each commit's production build ran three rounds that alternated the builds, with 4 s of warm-up and 4 s measured. The check times S4 and S6 on WebGPU at Medium and at High with MSAA. It also times S4 at High with FXAA, as a page ships it.
+
+| Page | GPU time, ms | Verdict | Noise |
+| --- | --- | --- | --- |
+| S4, Medium | 3.19 to 3.16 | same | 0.7% |
+| S6, Medium | 8.44 to 8.12 | same | 1.1% |
+| S4, High | 5.85 to 5.62 | same | 8.7% |
+| S6, High | 10.55 to 10.58 | same | 1.5% |
+| S4, High as shipped | 5.46 to 3.73 | same | 22.3% |
+
+These are the figures of the `GPU-Checked:` line on commit `4f8c00b139`. Every page is judged the same, and the largest noise is 22.3% on S4 at High as shipped. Neither S4 nor S6 holds a mirrored object, so the line shows no regression on their GPU work. The feature's own GPU cost is not measured separately.
 
 ## Decision
 
