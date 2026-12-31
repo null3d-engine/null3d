@@ -44,7 +44,13 @@ export default defineSketch(({ scene, materials, geometry, textures }) => {
 		data: hexMapData('finish'),
 		colorSpace: 'linear',
 	});
-	const aoMap = textures.fromData({ ...look, data: hexMapData('occlusion'), colorSpace: 'linear' });
+	// The occlusion test darkens the cracks so the shade that the map gives direct light shows the
+	// turn, where the shared map's narrow range sits near the top of the shade ramp.
+	const aoMap = textures.fromData({
+		...look,
+		data: hexMapData('occlusion', MAPS === 'ao'),
+		colorSpace: 'linear',
+	});
 	const anisotropyMap = textures.fromData({
 		...look,
 		data: hexMapData('anisotropy'),
@@ -85,6 +91,7 @@ export default defineSketch(({ scene, materials, geometry, textures }) => {
 				mesh: plane,
 				material: materials.standard({ ...common, ...maps }),
 				position: [...place(at), 0],
+				receiveShadows: true,
 			});
 		const [x, y] = place(sets.length);
 		const cut = textures.fromData({ ...look, data: hexMapData('cut'), colorSpace: 'srgb' });
@@ -92,6 +99,7 @@ export default defineSketch(({ scene, materials, geometry, textures }) => {
 			mesh: plane,
 			material: materials.standard({ color: '#a8a8a8' }),
 			position: [x, y, 0],
+			receiveShadows: true,
 		});
 		// The card draws both faces, so the light finds it from either side.
 		scene.createMesh({

@@ -2124,6 +2124,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			// One map alone, so a shader that turns only the color map fails.
 			['hex-tiling-normal', '?maps=normal'],
 			['hex-tiling-roughness', '?maps=roughness'],
+			// The occlusion map's cracks are darkened, so the shade it gives direct light shows the turn.
 			['hex-tiling-occlusion', '?maps=ao'],
 			// One direction everywhere, which turns in each cell and back before the blend.
 			['hex-tiling-anisotropy', '?maps=anisotropy'],

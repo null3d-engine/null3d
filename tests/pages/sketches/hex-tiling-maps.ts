@@ -16,8 +16,12 @@ function height(u: number, v: number): number {
 	);
 }
 
-/** The four texels at (x, y) of the tile, in the maps' own units. */
-function texels(x: number, y: number): Record<HexMap, readonly number[]> {
+/**
+ * The four texels at (x, y) of the tile, in the maps' own units. With `darkOcclusion`, the
+ * occlusion map's cracks fall to about 0.31 and its highs rise to about 0.94, spanning the range
+ * that the direct shade's ramp reads; without it, the map stays from 0.58 to 0.92.
+ */
+function texels(x: number, y: number, darkOcclusion = false): Record<HexMap, readonly number[]> {
 	const u = (x + 0.5) / HEX_SIZE;
 	const v = (y + 0.5) / HEX_SIZE;
 	// Broad light and dark bands with finer mottling, all periodic over the tile.
@@ -56,7 +60,9 @@ function texels(x: number, y: number): Record<HexMap, readonly number[]> {
 	const roughness = Math.round(255 * (0.35 + 0.5 * mottle));
 	const metal = Math.round(255 * (0.05 + 0.6 * fleck));
 	const finish = [Math.round(255 * (0.75 + 0.2 * light)), roughness, metal, 255];
-	const ao = Math.round(255 * (0.55 + 0.4 * (height(u, v) * 0.5 + 0.5)));
+	const ao = darkOcclusion
+		? Math.round(255 * (0.25 + 0.75 * (height(u, v) * 0.5 + 0.5)))
+		: Math.round(255 * (0.55 + 0.4 * (height(u, v) * 0.5 + 0.5)));
 	const occlusion = [ao, ao, ao, 255];
 	// One constant anisotropy direction, pointing along +u, at full map strength.
 	const anisotropy = [255, 128, 255, 255];
@@ -64,9 +70,10 @@ function texels(x: number, y: number): Record<HexMap, readonly number[]> {
 }
 
 /** One map's texels, `HEX_SIZE` by `HEX_SIZE`, four bytes each. */
-export function hexMapData(map: HexMap): Uint8Array {
+export function hexMapData(map: HexMap, darkOcclusion = false): Uint8Array {
 	const data = new Uint8Array(HEX_SIZE * HEX_SIZE * 4);
 	for (let y = 0; y < HEX_SIZE; y++)
-		for (let x = 0; x < HEX_SIZE; x++) data.set(texels(x, y)[map], (y * HEX_SIZE + x) * 4);
+		for (let x = 0; x < HEX_SIZE; x++)
+			data.set(texels(x, y, darkOcclusion)[map], (y * HEX_SIZE + x) * 4);
 	return data;
 }
