@@ -7,7 +7,8 @@
 // three.js's default. ?filter=<n> sets the shadow filter, 3 or 5 texels; 3 by default, so every
 // GPU tier draws the same image whatever preset it runs. ?batches draws the objects as rows of
 // instance batches, one for each mesh, material and pair of shadow options, which must cast and
-// receive as the objects do; ?batches=dynamic makes them dynamic batches.
+// receive as the objects do; ?batches=dynamic makes them dynamic batches. ?still keeps the still
+// casters of each cascade in a map of their own, and makes every second object dynamic.
 import { defineSketch, type Material, type MeshGeometry } from '@null3d/engine';
 import {
 	AMBIENT,
@@ -29,6 +30,8 @@ const CUSTOM = params.has('custom');
 const FILTER = params.get('filter') === '5' ? 5 : 3;
 /** Whether the objects draw as instance rows, from the sketch module's ?batches switch. */
 const BATCHES = params.get('batches');
+/** True when the sketch module's ?still switch turns the kept maps of still casters on. */
+const STILL = params.has('still');
 
 /** A surface function that keeps the material's own look. */
 const plain = /* wgsl */ `
@@ -39,6 +42,7 @@ fn surface(input: SurfaceInput) -> Surface {
 
 export default defineSketch(({ scene, materials, geometry, post, quality }) => {
 	quality.set({ shadowFilter: FILTER });
+	if (STILL) quality.set({ keepStillShadows: true });
 	if (params.get('tone') === 'none') post.set({ toneMapping: 'none' });
 	scene.setBackground(BACKGROUND);
 	const { fov, position, target, near, far } = SHADOW_CAMERA;
@@ -70,7 +74,7 @@ export default defineSketch(({ scene, materials, geometry, post, quality }) => {
 	const meshes = new Map<ShadowMeshName, MeshGeometry>();
 	const colors = new Map<string, Material>();
 	const rows = new Map<string, (typeof SHADOW_OBJECTS)[number][]>();
-	for (const object of SHADOW_OBJECTS) {
+	for (const [index, object] of SHADOW_OBJECTS.entries()) {
 		const mesh = meshes.get(object.mesh) ?? meshOf(object.mesh);
 		meshes.set(object.mesh, mesh);
 		const key = `${object.color} ${object.lit}`;
@@ -83,6 +87,7 @@ export default defineSketch(({ scene, materials, geometry, post, quality }) => {
 				position: object.position,
 				castShadows: object.cast,
 				receiveShadows: object.receive,
+				dynamic: STILL && index % 2 === 1,
 			});
 			continue;
 		}

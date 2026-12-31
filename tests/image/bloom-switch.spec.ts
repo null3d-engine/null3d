@@ -1,5 +1,5 @@
-// Bloom turned on during play, on every GPU tier. In compatibility mode the engine started on the
-// 8-bit path for MSAA, and moves to HDR color with FXAA: the frames after the change make bloom's
+// Bloom turned on during play, on every GPU tier. In compatibility mode a page that asks for MSAA starts
+// on the 8-bit path, and moves to HDR color with FXAA: the frames after the change make bloom's
 // targets and pipelines and raise no error, and the frames after it make no GPU object. No frame
 // skips a draw meanwhile: the frames keep the final pass without bloom until bloom's shader file has
 // loaded and its pipelines are built, and the page downloads that file once. The image tests check
@@ -26,7 +26,7 @@ interface BloomSwitchResult {
 
 const TIERS = [
 	{ tier: 'webgpu', query: 'gpu=webgpu', startedHdr: true },
-	{ tier: 'webgpu-compat', query: 'gpu=compat', startedHdr: false },
+	{ tier: 'webgpu-compat', query: 'gpu=compat&aa=msaa', startedHdr: false },
 	{ tier: 'webgl2', query: 'gpu=webgl2', startedHdr: true },
 ] as const;
 

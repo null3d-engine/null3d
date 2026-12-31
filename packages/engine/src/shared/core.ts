@@ -201,12 +201,6 @@ export interface CoreGlue extends CoreErrors {
 	patchRanges(frame: number): number;
 	/** True when the last recorded frame rebuilt its draw tables after a structure change. */
 	drawTablesRebuilt(): boolean;
-	/**
-	 * True when the last compiled frame stores the camera's multisampled color between render
-	 * passes, as a copy of the scene in the middle of the frame makes it, so MSAA's samples leave
-	 * tile memory.
-	 */
-	sceneSamplesLeaveTiles(): boolean;
 	/** True when the last recorded frame's still view has accumulated enough frames to rest. */
 	frameRests(): boolean;
 	/**
@@ -620,6 +614,13 @@ export interface CoreGlue extends CoreErrors {
 	unwatchStageLevels(base: number): number;
 	/** The GPU bytes of every mesh: the mesh pages' buffers and the texture of morph deltas. */
 	meshMemoryBytes(): number;
+	/**
+	 * Sets the GPU memory in KiB that the meshes (`MEMORY_LIMIT_GEOMETRY`) or the shadow maps
+	 * (`MEMORY_LIMIT_SHADOWS`) may take, or 0 for no limit, from the next frame on.
+	 */
+	setMemoryLimit(cost: number, kib: number): number;
+	/** A figure of the memory that has a limit: one of the `MEMORY_COST_*` codes. */
+	memoryCost(figure: number): number;
 	/**
 	 * A material with a linear color and opacity. `shading` is one of the `SHADING_*` codes, and
 	 * `features` holds `MATERIAL_FEATURE_*` bits, fixed from then on, as is the depth bias: three.js's
@@ -1057,6 +1058,29 @@ export interface CoreGlue extends CoreErrors {
 	setScenePassEnabled(place: number, enabled: boolean): number;
 	/** Gives the scene pass of a view place a cadence of one frame in `every`, without a compile. */
 	setScenePassEvery(place: number, every: number): number;
+	/**
+	 * Makes room for `words` 32-bit words of the boxes that `setPassSurfaces` reads or the heights
+	 * that `setGroundCover` reads, and returns their address.
+	 */
+	coverStaging(words: number): number;
+	/**
+	 * Names the surfaces that show a reflection pass, as `count` boxes in the staging words: the
+	 * least x, y and z of each as floats, then the greatest. The pass then draws only in frames
+	 * whose cameras may see one of them. Below 0, it draws whatever the cameras see.
+	 */
+	setPassSurfaces(place: number, count: number): number;
+	/**
+	 * Sets the ground that hides what is behind it: a square about the origin with `side` cells
+	 * along each side, whose lowest heights are in the staging words. The call values hold its width
+	 * in meters. A `side` of 0 takes it away.
+	 */
+	setGroundCover(side: number): number;
+	/**
+	 * Sets how the ground of `setGroundCover` draws, from the call values: the x, y and z of the
+	 * place that picked its cells, the width of the finest cells in meters, and the widest cell for
+	 * each meter of its distance from that place. While `drawn` is false, the ground hides nothing.
+	 */
+	setGroundCells(drawn: boolean): number;
 	/** Creates a texture that shows the target of a scene pass's view place; 0 on failure. */
 	createPassTexture(place: number, width: number, height: number): number;
 	/** The message of the last render graph error, with the passes and resources by name. */
@@ -1167,7 +1191,8 @@ export interface CoreGlue extends CoreErrors {
 	/**
 	 * Temporal anti-aliasing, a prototype: the history's share in thousandths, 0 for off, whether
 	 * the camera takes its sub-pixel offsets, whether the cheaper path draws, the bits of the
-	 * transparency signals that lower the history, and whether the history follows the exposure.
+	 * transparency signals that lower the history, whether the history follows the exposure, and
+	 * the bits of the temporal upscale, a trial that takes the resolve's place, or 0 without it.
 	 */
 	setTaa(
 		feedback: number,
@@ -1175,6 +1200,7 @@ export interface CoreGlue extends CoreErrors {
 		phone: boolean,
 		reactive: number,
 		exposure: boolean,
+		upscale: number,
 	): number;
 	/** Turns automatic exposure on with the post-processing values' settings, or off. */
 	setAutoExposure(on: boolean): number;
@@ -1434,14 +1460,17 @@ export interface CoreGlue extends CoreErrors {
 	 * The shadow filter's texels on each side, 3 or 5, the frames between two draws of a far
 	 * shadow cascade, from 1 to 8, whether a far cascade draws out of turn to follow a moving
 	 * caster, the taps of the disc that blends the soft edges of a light with an angular size, or
-	 * 0 for none, and, as the first call value, the share of each cascade's length over which it
-	 * blends into the next, from 0 to 0.5, from the next frame on.
+	 * 0 for none, and whether the cascades keep their still casters in a map of their own, from the
+	 * next frame on. The call values give the share of each cascade's length over which it blends
+	 * into the next, from 0 to 0.5, and the MiB that the shadow maps may take together before the
+	 * cascades keep no still casters, or `Infinity` for no limit.
 	 */
 	setShadowQuality(
 		filter: number,
 		farInterval: number,
 		followMovers: boolean,
 		softTaps: number,
+		keepStill: boolean,
 	): number;
 	/**
 	 * How objects and batches pick their meshes' levels of detail, from the next frame on. The call
@@ -1671,7 +1700,6 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'occludedEntries',
 	'patchRanges',
 	'drawTablesRebuilt',
-	'sceneSamplesLeaveTiles',
 	'resetGpu',
 	'drawListAddress',
 	'drawListWords',
@@ -1750,6 +1778,8 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'stageFrames',
 	'unwatchStageLevels',
 	'meshMemoryBytes',
+	'setMemoryLimit',
+	'memoryCost',
 	'createMaterial',
 	'setMaterialValue',
 	'setMaterialValues',
@@ -1827,6 +1857,10 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'removeScenePass',
 	'setScenePassEnabled',
 	'setScenePassEvery',
+	'coverStaging',
+	'setPassSurfaces',
+	'setGroundCover',
+	'setGroundCells',
 	'createPassTexture',
 	'renderGraphMessage',
 	'renderGraphDot',

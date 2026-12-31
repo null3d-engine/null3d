@@ -220,6 +220,8 @@ run('lightmap-regression', async () => {
 		canvas,
 		sketch: new URL('./sketches/lightmap-regression-sketch.ts', import.meta.url),
 		maxPixelRatio: 1,
+		// The preset's FXAA blends lit texels into blocks of four texels, whose own light the test reads.
+		antialias: 'msaa',
 		onSketchMessage(name, data) {
 			if (name === 'ready') ready = data;
 			if (name === 'settled') settled++;

@@ -84,6 +84,7 @@ import {
 	type QualityPreset,
 	type QualitySettingName,
 	type QualitySettings,
+	type RaisedLimits,
 	SKETCH_SETTINGS,
 	tierRestoreSettings,
 } from '../quality/presets';
@@ -151,6 +152,7 @@ import {
 	refreshRate,
 	stepSharesDraw,
 } from '../shared/metrics';
+import { RAISE_LIMITS_MESSAGE } from '../shared/raise-limits';
 import type { Recorder, ReplayProgram, ReplayResult } from '../shared/recording';
 import { jobTasks } from '../shared/task-host';
 import {
@@ -168,6 +170,7 @@ import {
 	type TextureProgressFigures,
 	unnamedGroupWarning,
 } from '../shared/texture-progress';
+import { UPSCALE_PLAIN, UPSCALE_SMALL, upscaleMeasuresCanvas } from '../shared/upscale-word';
 import { VIDEO_FRAME, type VideoFrameMessage } from '../shared/videos';
 import { slotChange, slotChangeOrRecheck } from '../shared/wake';
 import type { WgslUpdate } from '../shared/wgsl-updates';
@@ -182,8 +185,15 @@ import type {
 } from './define-sketch';
 import { InputReader } from './input';
 import { InputOffNotes, noteInputReads } from './input-off';
+import { MemoryLimits } from './memory-limits';
 import type { CheckHost } from './preset-check';
-import { type QualityStart, type QualityUpdate, RESTART_CHANGE, SketchQuality } from './quality';
+import {
+	type QualityStart,
+	type QualityUpdate,
+	RAISE_LIMITS,
+	RESTART_CHANGE,
+	SketchQuality,
+} from './quality';
 import { HOLD_SEED, RECORDING_SEED, seedMathRandom } from './random';
 import { type LabelSlotSender, Ui } from './ui';
 import { WaitingUploads } from './waiting-uploads';
@@ -884,6 +894,8 @@ export class SketchRunner {
 	private settledReported = false;
 	/** The texel bytes a frame that the core holds, or `SKETCH_BUDGET`. */
 	private uploadBudget = 0;
+	/** The preset's limits on the memory of the meshes and the shadow maps. */
+	private readonly limits: MemoryLimits;
 	/** The time of the last frame that `paceUploads` saw, or below 0 before the first. */
 	private uploadedAt = -1;
 	/** What the frames of the load uploaded that the GPU has not finished. */
@@ -1045,6 +1057,8 @@ export class SketchRunner {
 	private replacedPipelines = 0;
 	/** True once the core draws the clouds with the reference march that the page asked for. */
 	private cloudReference = false;
+	/** The render scale of the temporal upscale in thousandths, or 0 while it is off. */
+	private upscale = 0;
 	/** True once the development probe of the two-step pass asked the core for its answers. */
 	private twoStepAsked = false;
 	/**
@@ -1188,6 +1202,10 @@ export class SketchRunner {
 	private bloomSetting = 0;
 	/** The `followMovingCasters` setting, which the governor's shadow steps keep. */
 	private followMovers = true;
+	/** The `keepStillShadows` setting, which the governor's shadow steps keep. */
+	private keepStill = false;
+	/** The MiB that shadow maps may take before the cascades keep no still casters. */
+	private stillLimit = Number.POSITIVE_INFINITY;
 	/** The `shadowCascadeBlend` setting, which the governor's shadow steps keep. */
 	private cascadeBlend = 0;
 	/** The samples of soft shadow edges, and the shadow filter, as the settings give them. */
@@ -1197,6 +1215,7 @@ export class SketchRunner {
 	private lodThreshold = 1;
 	private lodShadowThreshold = 1;
 	private cardThinning = 0;
+	private cardPixelRatio = 1;
 	private lodFade = true;
 	/** Asks the thread that draws for the shader files that the sketch will use. */
 	private readonly preloads: ShaderPreloads;
@@ -1221,10 +1240,6 @@ export class SketchRunner {
 	private canvasSceneColor = FORMAT_CANVAS;
 	/** The code of the anti-aliasing mode that the canvas draws with now. */
 	private canvasAntialias = 0;
-	/** The preset whose anti-aliasing mode the canvas follows. */
-	private antialiasPreset: QualityPreset = 'low';
-	/** True once a frame copied its scene in the middle, where Low then leaves MSAA. */
-	private sceneCopied = false;
 	/**
 	 * True while the newest frame's anti-aliasing may still move for the scene as it stands, as
 	 * `Slot.AntialiasOpen` tells the page.
@@ -1384,6 +1399,7 @@ export class SketchRunner {
 			(_, k) => new FrameRecorder(metrics, Role.Job + k),
 		);
 		const { glue, device } = sketch;
+		this.limits = new MemoryLimits(glue);
 		const { slots } = sketch.control;
 		this.loadFrames = sketch.loadFrames ?? true;
 		this.canvasSceneColor = device.sceneColor;
@@ -1470,13 +1486,6 @@ export class SketchRunner {
 			post,
 			this.residency,
 		);
-		// The core takes every texture setting of the preset before the setup runs, so a sketch's own
-		// budget wins until the setting changes. The page applies the settings it owns.
-		textures.applyQuality(sketch.quality.settings, SKETCH_SETTINGS);
-		this.uploadBudget = sketch.quality.settings.uploadBytesPerFrame;
-		// The page's own setting, which is not one of the preset's: it keeps the copies that bring
-		// each texture's map back after the GPU is lost.
-		glue.setTextureOption(TEXTURE_OPTION_KEEP_COPIES, sketch.quality.keepCopies === true ? 1 : 0);
 		// A device that draws on the CPU keeps the whole render scale once a step below it failed:
 		// its two-step upscale costs about what the smaller scene saves (D-237).
 		this.governor.setSoftware(device.softwareRenderer);
@@ -1542,7 +1551,7 @@ export class SketchRunner {
 				if (this.governor.lowest || this.tierRestore) this.applyTierSettings();
 			},
 			() => this.settle(true),
-			() => this.renderScale() / FULL_SCALE,
+			() => this.measuredScale() / FULL_SCALE,
 			{
 				get steps() {
 					return governor.steps;
@@ -1574,6 +1583,13 @@ export class SketchRunner {
 			},
 			textures.memory,
 		);
+		// The core takes every texture setting of the preset before the setup runs, so a sketch's own
+		// budget wins until the setting changes. The page applies the settings it owns.
+		textures.applyQuality(this.quality.settings, SKETCH_SETTINGS);
+		this.uploadBudget = this.quality.settings.uploadBytesPerFrame;
+		// The page's own setting, which is not one of the preset's: it keeps the copies that bring
+		// each texture's map back after the GPU is lost.
+		glue.setTextureOption(TEXTURE_OPTION_KEEP_COPIES, sketch.quality.keepCopies === true ? 1 : 0);
 		this.quality.runCalibration = () => this.calibrate(this.setUp);
 		this.textures = textures;
 		if (sketch.quality.lowest === true) {
@@ -2654,8 +2670,8 @@ export class SketchRunner {
 				checkTargetFps(refreshRate(this.metrics) || this.setupRefreshHz, this.sketch.maxTargetFps),
 			stepSettings: (preset) => this.quality.stepSettings(preset),
 			buildAhead: (preset) => this.quality.buildAhead(preset),
-			prepare: (settings, preset) => {
-				this.followAntialias(settings, preset);
+			prepare: (settings) => {
+				this.followAntialias(settings);
 				this.applyPresetSizes(settings);
 				// The code of soft shadow edges changes the lit pipelines, so it arrives with the builds
 				// ahead of the first preset that draws them, and not at the switch. Where builds stall the
@@ -3619,11 +3635,16 @@ export class SketchRunner {
 
 	/**
 	 * Delivers a message the page sent with engine.postToSketch. It arrives between frames. A
-	 * video's frame goes to the texture that follows the video, and never to the sketch's handlers.
+	 * video's frame goes to the texture that follows the video, and the limits that the page raises
+	 * go to the quality settings: neither reaches the sketch's handlers.
 	 */
 	receive(type: string, data: unknown): void {
 		if (type === VIDEO_FRAME) {
 			this.context.textures.receiveVideoFrame(data as VideoFrameMessage);
+			return;
+		}
+		if (type === RAISE_LIMITS_MESSAGE) {
+			this.quality[RAISE_LIMITS](data as RaisedLimits | undefined);
 			return;
 		}
 		if (type === RESIDENT_WAIT) {
@@ -3797,7 +3818,38 @@ export class SketchRunner {
 		return this.builtBefore;
 	}
 
+	/**
+	 * Starts the temporal upscale, a trial, once the address asks for it on WebGPU: every frame then
+	 * draws at one scale of the canvas, whatever the sketch and the governor ask for.
+	 */
+	private startUpscale(slots: Int32Array, glue: CoreGlue): void {
+		const word = Atomics.load(slots, Slot.Upscale);
+		if (word === 0 || !this.sketch.capabilities.tier.startsWith('webgpu')) return;
+		this.upscale = Math.round((FULL_SCALE * FULL_SCALE) / (word & 0xfff));
+		if (!(word & UPSCALE_PLAIN)) {
+			this.preloads.need('taa');
+			this.preloads.need('motion');
+			glue.setTaa(900, true, false, 3, true, word & UPSCALE_SMALL ? 5 : 1);
+		}
+		this.scales = true;
+		glue.setRenderScaling(true);
+		this.publishQuality(this.upscale);
+	}
+
+	/**
+	 * The render scale that the sketch reads, by which it picks what depends on size on the screen,
+	 * such as where trees hand over to flat cards: the canvas's own while the temporal upscale
+	 * rebuilds the canvas, from the setup on.
+	 */
+	private measuredScale(): number {
+		const word = Atomics.load(this.sketch.control.slots, Slot.Upscale);
+		const canvas =
+			upscaleMeasuresCanvas(word) && this.sketch.capabilities.tier.startsWith('webgpu');
+		return canvas ? FULL_SCALE : this.renderScale();
+	}
+
 	private renderScale(): number {
+		if (this.upscale) return this.upscale;
 		return this.governorLoop ? this.governor.scale : this.heldScale;
 	}
 
@@ -3865,6 +3917,22 @@ export class SketchRunner {
 		record.publishMemory(MemoryFigure.TextureBudgetBytes, textures.budgetBytes);
 		record.publishMemory(MemoryFigure.DroppedLevels, textures.droppedLevels);
 		record.publishMemory(MemoryFigure.MeshBytes, this.context.geometry.memoryBytes);
+		const { limits } = this;
+		record.publishMemory(MemoryFigure.MeshLimitBytes, limits.geometryBytes);
+		record.publishMemory(MemoryFigure.DroppedMeshLevels, limits.droppedMeshLevels);
+		const { waitingBytes } = this.context.geometry;
+		record.publishMemory(MemoryFigure.MeshWaitingBytes, waitingBytes);
+		record.publishMemory(MemoryFigure.MeshWantedBytes, limits.wantedGeometryBytes + waitingBytes);
+		record.publishMemory(MemoryFigure.TextureWantedBytes, limits.wantedTextureBytes);
+		record.publishMemory(MemoryFigure.ShadowBytes, limits.shadowMapBytes);
+		record.publishMemory(MemoryFigure.ShadowLimitBytes, limits.shadowBytes);
+		record.publishMemory(MemoryFigure.ShadowWantedBytes, limits.wantedShadowBytes);
+		const { slots } = this.sketch.control;
+		record.publishMemory(
+			MemoryFigure.Pixels,
+			Atomics.load(slots, Slot.CanvasWidth) * Atomics.load(slots, Slot.CanvasHeight),
+		);
+		record.publishMemory(MemoryFigure.PixelLimit, this.quality.settings.maxPixels);
 		record.publishMemory(MemoryFigure.MapBytes, glue.textureStat(TEXTURE_STAT_USED_MAP_BYTES, 0));
 		record.publishMemory(MemoryFigure.CubeBytes, glue.textureStat(TEXTURE_STAT_USED_CUBE_BYTES, 0));
 		record.publishMemory(
@@ -3913,9 +3981,9 @@ export class SketchRunner {
 	 * passes that play draws the range with.
 	 */
 	private applyFrameSettings(settings: QualitySettings, preset: QualityPreset): void {
-		this.antialiasPreset = preset;
 		this.followAntialias(settings);
 		this.applyPresetSizes(settings);
+		this.limits.apply(settings);
 		const { governor } = this;
 		governor.setOn(settings.governor);
 		this.listFades();
@@ -3927,6 +3995,8 @@ export class SketchRunner {
 		);
 		this.applyRenderRange(settings);
 		this.followMovers = settings.followMovingCasters;
+		this.keepStill = settings.keepStillShadows;
+		this.stillLimit = settings.shadowMemoryMiB;
 		this.cascadeBlend = settings.shadowCascadeBlend;
 		this.softShadows = settings.softShadowSamples;
 		this.preloads.setSoftSunUsable(settings.softShadowSamples > 0);
@@ -3934,6 +4004,7 @@ export class SketchRunner {
 		this.lodThreshold = settings.lodThreshold;
 		this.lodShadowThreshold = settings.lodShadowThreshold;
 		this.cardThinning = settings.cardThinning;
+		this.cardPixelRatio = settings.cardPixelRatio;
 		this.lodFade = settings.lodFade;
 		this.preloads.setUsable('lod_fade', settings.lodFade);
 		this.preloads.setUsable('parallax', settings.parallax);
@@ -3998,7 +4069,8 @@ export class SketchRunner {
 		);
 		this.heldScale = governor.high;
 		this.publishQuality(this.renderScale());
-		const scales = (settings.governor ? governor.low : governor.high) < FULL_SCALE;
+		const scales =
+			this.upscale !== 0 || (settings.governor ? governor.low : governor.high) < FULL_SCALE;
 		if (scales === this.scales) return;
 		this.scales = scales;
 		if (glue.setRenderScaling(scales) !== 0) this.report(coreFailure(glue, 'quality.set'));
@@ -4051,17 +4123,11 @@ export class SketchRunner {
 	/**
 	 * Moves the canvas to the output of the anti-aliasing mode that the preset asks for. The frame's
 	 * passes and pipelines follow the change. An effect that moved an 8-bit start to HDR color keeps
-	 * HDR color in every mode. Where the engine chose MSAA for a phone, Low draws with FXAA once the
-	 * frame has copied its scene in the middle: MSAA's samples then leave tile memory, which costs
-	 * far more than FXAA (D-498).
+	 * HDR color in every mode.
 	 */
-	private followAntialias(settings: QualitySettings, preset = this.antialiasPreset): void {
-		const mode =
-			settings.antialias === 'msaa' && preset === 'low' && this.sceneCopied
-				? 'fxaa'
-				: settings.antialias;
+	private followAntialias(settings: QualitySettings): void {
 		const hdr = this.effectsHdr || this.marchesClouds(settings);
-		this.setOutput(this.sketch.device.outputs[mode], 'quality.setPreset', hdr);
+		this.setOutput(this.sketch.device.outputs[settings.antialias], 'quality.setPreset', hdr);
 	}
 
 	/**
@@ -4072,20 +4138,6 @@ export class SketchRunner {
 	 */
 	private marchesClouds(settings: QualitySettings): boolean {
 		return settings.cloudSteps > 0 && this.context !== undefined && this.context.scene.skyHasClouds;
-	}
-
-	/**
-	 * Notes the first frame whose compiled plan stores the scene's multisampled color between
-	 * render passes, as a copy of the scene in the middle of the frame makes it, where the engine
-	 * chose MSAA for a phone. Low then moves to FXAA before the next frame culls, so its draw tables
-	 * and pipelines take the new mode. The choice stays for the rest of the run, so a scene whose
-	 * copies come and go never builds its pipelines twice over.
-	 */
-	private watchSceneCopy(): void {
-		if (this.sceneCopied || this.sketch.quality.msaaUntilSceneCopy !== true) return;
-		if (!this.sketch.glue.sceneSamplesLeaveTiles()) return;
-		this.sceneCopied = true;
-		this.followAntialias(this.quality.settings);
 	}
 
 	/**
@@ -4111,14 +4163,15 @@ export class SketchRunner {
 	 * Gives the core how the levels of detail are picked: the threshold in pixels and the shadow
 	 * maps' threshold in texels, both after the governor's detail steps, the size in pixels at
 	 * which leaf cards start to thin, times the threshold before those steps, so that a step of the
-	 * governor never thins every plant's cards at once, and the fading bands. Returns the core's
-	 * result: 0 when it took them.
+	 * governor never thins every plant's cards at once, the pixel ratio that this size counts up to,
+	 * and the fading bands. Returns the core's result: 0 when it took them.
 	 */
 	private setLevelQuality(lodFade = this.lodFade): number {
 		const values = this.core.callValues();
 		values[0] = this.lodThreshold * this.governor.detailFactor;
 		values[1] = this.lodShadowThreshold * this.governor.detailFactor;
 		values[2] = this.cardThinning * this.lodThreshold;
+		values[3] = this.cardPixelRatio;
 		return this.sketch.glue.setLevelQuality(lodFade, this.governor.detailFactor > 1);
 	}
 
@@ -4131,12 +4184,14 @@ export class SketchRunner {
 	/**
 	 * Gives the core the shadow filter and the far cascades' interval after the governor's steps,
 	 * whether far cascades follow moving casters, the samples of soft edges, which the governor's
-	 * filter step holds at the fewest, and the blend between cascades. Returns the
-	 * core's result: 0 when it took them.
+	 * filter step holds at the fewest, whether the cascades keep their still casters and within what
+	 * memory, and the blend between cascades. Returns the core's result: 0 when it took them.
 	 */
 	private setShadowQuality(): number {
 		const { governor } = this;
-		this.core.callValues()[0] = this.cascadeBlend;
+		const values = this.core.callValues();
+		values[0] = this.cascadeBlend;
+		values[1] = this.stillLimit;
 		return this.sketch.glue.setShadowQuality(
 			governor.filter,
 			governor.farInterval,
@@ -4144,6 +4199,7 @@ export class SketchRunner {
 			governor.filter < this.shadowFilter
 				? Math.min(this.softShadows, FEWEST_SOFT_SAMPLES)
 				: this.softShadows,
+			this.keepStill,
 		);
 	}
 
@@ -5164,6 +5220,9 @@ export class SketchRunner {
 		// The texture memory budget dropped levels or asks for some again: the loads again start
 		// now, and the quality change handlers hear of it in the next frame.
 		if (this.textures.pollBudget()) this.quality.governed();
+		// So did the geometry memory limit with levels of detail, as this frame began.
+		if (this.limits.poll()) this.quality.governed();
+		if (DEV) this.limits.check(this.textures, this.context.geometry);
 		this.textures.pollProgress();
 		this.checkResidency();
 		this.checkFirstSight();
@@ -5200,6 +5259,7 @@ export class SketchRunner {
 			const joinFailed = Atomics.exchange(slots, place, 0);
 			if (joinFailed !== 0) this.post.dropJoin(joinFailed);
 		}
+		if (!this.upscale) this.startUpscale(slots, glue);
 		const scale = this.renderScale();
 		const times = this.frameTimes;
 		if (times) while (times.step()) glue.gpuFrameTime(times.frame, times.busyUs);
@@ -5219,7 +5279,6 @@ export class SketchRunner {
 		}
 		this.frameOutOfMemory = false;
 		this.frameStopped = 0;
-		this.watchSceneCopy();
 		const culled = glue.cullFrame(frame, width, height, scale, built, loadsOnly ? 0 : 1) === 0;
 		if (!culled) this.reportFrameFailure(glue);
 		this.endPhase(Phase.Cull);

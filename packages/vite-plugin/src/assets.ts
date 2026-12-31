@@ -57,6 +57,12 @@ export interface AssetOptions {
 	 * which then takes UASTC, so distant bumpy surfaces do not flicker. The default is true.
 	 */
 	roughnessBake?: boolean;
+	/**
+	 * The materials, by name, whose cut-out maps keep plain mip levels, or `'all'`. Name a material
+	 * whose own shader grows the map's alpha with distance: with the scaled levels it would grow
+	 * twice. The default is none.
+	 */
+	plainCutOuts?: 'all' | readonly string[];
 	/** Compress the model's buffers with meshopt, which the engine decodes on load. Default: true. */
 	meshopt?: boolean;
 	/**

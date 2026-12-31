@@ -12,7 +12,7 @@ import {
 	PERMUTATION_RECEIVE_SHADOWS,
 	STATE_CLOUD_SHADOWS_ONLY,
 } from '../generated/gpu';
-import type { GlslProgram, ShaderVariants, WgslShader } from '../generated/shaders';
+import type { GlslProgram, GlslStage, ShaderVariants, WgslShader } from '../generated/shaders';
 import { SHADERS as WGSL_JOIN } from '../generated/shaders-sun-join-wgsl';
 import { SUN_JOIN_PRELOAD } from '../shared/images';
 import { cloudsOnly, readsSun, SunJoin, type SunJoinLoader } from './sun-join';
@@ -79,6 +79,39 @@ describe('the soft edges in the built shaders', () => {
 		const after = LIT.source.slice(LIT.source.indexOf(own) + own.length);
 		expect(joined.endsWith(after)).toBe(true);
 		expect(functionOf(joined, 'sun_shadow')).toContain('sun_soft_clouds(');
+	});
+
+	test('bring the light tables to the debug view of the shadows, which declares none', async () => {
+		const [wgsl, glsl] = ['shaders-debug-view-wgsl.ts', 'shaders-debug-view-glsl.ts'];
+		for (const name of [wgsl, glsl] as string[])
+			expect(await checkSunJoin(FOLDER, name, joiners)).toBeGreaterThan(0);
+
+		const view = (await buildsOf(wgsl as string))
+			.map((build) => build.wgsl?.source ?? '')
+			.find((source) => source.includes('fn sun_shadow_unmixed(')) as string;
+		expect(view).not.toContain('light_tables');
+		expect(joiners.wgsl.join(view).split('var light_tables:').length).toBe(2);
+		// A shader that declares them keeps its own declaration alone.
+		expect(LIT.source).toContain('var light_tables:');
+		expect(joiners.wgsl.join(LIT.source).split('var light_tables:').length).toBe(2);
+
+		const stage = (await buildsOf(glsl as string))
+			.map((build) => build.glsl?.main?.fragment)
+			.find((fragment) => fragment?.source.includes(' sun_shadow_unmixed(')) as GlslStage;
+		const isTables = ({ group, binding }: { group: number; binding: number }) =>
+			group === 0 && binding === 3;
+		expect(stage.textures.some(isTables)).toBe(false);
+		expect(joiners.glsl.joinStage(stage).textures.filter(isTables)).toHaveLength(1);
+		expect(joiners.glsl.joinStage(LIT_GLSL.fragment).textures.filter(isTables)).toHaveLength(1);
+	});
+
+	test('are refused by the build where a joined shader reads what nothing declares', async () => {
+		const lost = /@group\(0\) @binding\(3\)\s+var light_tables[^\n]*\n/;
+		const wgsl = { join: (source: string) => joiners.wgsl.join(source).replace(lost, '') };
+		const without = { ...joiners, wgsl: wgsl as typeof joiners.wgsl };
+		await expect(checkSunJoin(FOLDER, 'shaders-debug-view-wgsl.ts', without)).rejects.toThrow(
+			'with the soft edges it reads light_tables, which it does not declare',
+		);
 	});
 
 	test('refuse a shader without the lookup, with another one, or with a name of theirs', () => {

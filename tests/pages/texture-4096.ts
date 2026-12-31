@@ -27,6 +27,8 @@ run('texture-4096', async () => {
 		preset: 'medium',
 		sketch: new URL('./sketches/texture-4096-sketch.ts', import.meta.url),
 		maxPixelRatio: 1,
+		// FXAA would soften the step between two cells, which are two pixels wide.
+		antialias: 'msaa',
 	});
 	const ready = await new Promise<Ready>((resolve) =>
 		engine.onSketchMessage((name, data) => {

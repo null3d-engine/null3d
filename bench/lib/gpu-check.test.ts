@@ -1,7 +1,38 @@
 import { describe, expect, test } from 'bun:test';
 import { parseGpuCheckArgs } from '../gpu-check';
-import type { Comparison } from './compare';
-import { gpuCheckPasses, gpuCheckResult, type PresetComparison } from './gpu-check';
+import { type Comparison, comparisonSwitches } from './compare';
+import {
+	GPU_CHECK_PRESETS,
+	GPU_CHECK_ROWS,
+	GPU_CHECK_SCENES,
+	gpuCheckPasses,
+	gpuCheckResult,
+	gpuCheckSwitches,
+	type RowComparison,
+} from './gpu-check';
+
+test('the check and its split by pass draw both builds with four samples at each preset', () => {
+	for (const preset of GPU_CHECK_PRESETS) {
+		const switches = gpuCheckSwitches(preset);
+		expect(new URLSearchParams(switches).get('aa')).toBe('msaa');
+		// The comparison adds no mode of its own, such as that of the preset.
+		expect(comparisonSwitches('s4', switches)).toEqual(['governor=off']);
+	}
+});
+
+test('the check runs each preset with four samples, and S4 at High in the mode that High ships', () => {
+	expect(GPU_CHECK_ROWS.map(({ name, scenes }) => [name, ...scenes])).toEqual([
+		['medium', 's4', 's6'],
+		['high', 's4', 's6'],
+		['high as shipped', 's4'],
+	]);
+	expect(GPU_CHECK_ROWS.map(({ switches }) => comparisonSwitches('s4', switches))).toEqual([
+		['governor=off'],
+		['governor=off'],
+		// The switch names the mode, so a baseline whose High draws another does the same work.
+		['aa=fxaa', 'governor=off'],
+	]);
+});
 
 /** A GPU time comparison of one page, with each build's median and the comparison's result. */
 function gpu(
@@ -32,7 +63,8 @@ const preset = (
 	name: string,
 	comparisons: Comparison[],
 	measurementChanges: string[] = [],
-): PresetComparison => ({ preset: name, comparisons, measurementChanges });
+	scenes: RowComparison['scenes'] = GPU_CHECK_SCENES,
+): RowComparison => ({ name, scenes, comparisons, measurementChanges });
 
 describe('the GPU check', () => {
 	test('passes, and gives each page its GPU times in the trailer line', () => {
@@ -61,6 +93,18 @@ describe('the GPU check', () => {
 		);
 		expect(result.line).toContain('s4 medium 2.00 to 2.02 ms (+1.0%, same, noise 1.0%)');
 		expect(result.line).toContain('s6 medium 4.00 to 3.80 ms (-5.0%, faster, noise 0.5%)');
+	});
+
+	test('judges a row by its own scenes, and names the row in the line', () => {
+		const shipped = (comparisons: Comparison[]) =>
+			gpuCheckResult([preset('high as shipped', comparisons, [], ['s4'])], 'a..b');
+		const passed = shipped([gpu('s4', 1.8, 1.82)]);
+		expect(passed.status).toBe('passed');
+		expect(passed.line).toBe(
+			'GPU-Checked: a..b passed: s4 high as shipped 1.80 to 1.82 ms (+1.1%, same, noise 0.0%)',
+		);
+		expect(shipped([gpu('s4', 1.8, 3, 'slower')]).status).toBe('failed');
+		expect(shipped([]).line).toEndWith('from both builds on s4 high as shipped');
 	});
 
 	test("fails on a page whose GPU time is slower than the rule allows, as #389's map switch was", () => {

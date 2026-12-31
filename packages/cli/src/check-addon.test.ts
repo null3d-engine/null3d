@@ -441,17 +441,17 @@ describe('sizeProblems', () => {
 
 	it('accepts a file at its budget in every column', () => {
 		expect(
-			sizeProblems([{ name: 'addon.js', raw: 64 * KB, gzip: 24 * KB, brotli: 18.5 * KB }]),
+			sizeProblems([{ name: 'addon.js', raw: 80 * KB, gzip: 28 * KB, brotli: 22 * KB }]),
 		).toEqual([]);
 	});
 
 	it('names each column of a file over its budget', () => {
 		expect(
-			sizeProblems([{ name: 'addon.js', raw: 65 * KB, gzip: 25 * KB, brotli: 19 * KB }]),
+			sizeProblems([{ name: 'addon.js', raw: 81 * KB, gzip: 29 * KB, brotli: 23 * KB }]),
 		).toEqual([
-			'addon.js is 65.0 KB raw, over its 64.0 KB budget',
-			'addon.js is 25.0 KB gzip, over its 24.0 KB budget',
-			'addon.js is 19.0 KB brotli, over its 18.5 KB budget',
+			'addon.js is 81.0 KB raw, over its 80.0 KB budget',
+			'addon.js is 29.0 KB gzip, over its 28.0 KB budget',
+			'addon.js is 23.0 KB brotli, over its 22.0 KB budget',
 		]);
 	});
 
@@ -459,9 +459,9 @@ describe('sizeProblems', () => {
 		expect(
 			sizeProblems([
 				{ name: 'small.js', raw: KB, gzip: KB, brotli: KB },
-				{ name: 'large.js', raw: 65 * KB, gzip: KB, brotli: KB },
+				{ name: 'large.js', raw: 81 * KB, gzip: KB, brotli: KB },
 			]),
-		).toEqual(['large.js is 65.0 KB raw, over its 64.0 KB budget']);
+		).toEqual(['large.js is 81.0 KB raw, over its 80.0 KB budget']);
 	});
 
 	it('holds a file of shader builds to the first-use shader budget', () => {
@@ -489,8 +489,8 @@ describe('sizeProblems', () => {
 	});
 
 	it('names the code of a file that holds compiled WGSL', () => {
-		expect(sizeProblems([split(65 * KB, 75 * KB)])).toEqual([
-			'addon.js is 65.0 KB raw of code, over its 64.0 KB budget',
+		expect(sizeProblems([split(81 * KB, 75 * KB)])).toEqual([
+			'addon.js is 81.0 KB raw of code, over its 80.0 KB budget',
 		]);
 	});
 
@@ -502,8 +502,8 @@ describe('sizeProblems', () => {
 	});
 
 	it('names a file that the shader data did not change by its whole size', () => {
-		expect(sizeProblems([split(65 * KB, 0)])).toEqual([
-			'addon.js is 65.0 KB raw, over its 64.0 KB budget',
+		expect(sizeProblems([split(81 * KB, 0)])).toEqual([
+			'addon.js is 81.0 KB raw, over its 80.0 KB budget',
 		]);
 	});
 });
@@ -837,7 +837,7 @@ function overBudgetAddon(source: readonly string[] = []): string {
 		'src/index.ts': [
 			...source,
 			"checkPluginInterface('@acme/heavy', { min: 1, max: 1 });",
-			`export const data = ${JSON.stringify('a'.repeat(70 * 1024))};`,
+			`export const data = ${JSON.stringify('a'.repeat(90 * 1024))};`,
 			'',
 		].join('\n'),
 	});
@@ -894,7 +894,7 @@ describe('run', () => {
 		expect(printed()).toContain(
 			'WARN  sizes: 1 file load more than the budget for a file after the start',
 		);
-		expect(printed()).toContain('over its 64.0 KB budget');
+		expect(printed()).toContain('over its 80.0 KB budget');
 		// The exit status follows the FAIL lines, so a warning leaves the run passing.
 		expect(printed()).not.toContain('FAIL');
 		expect(printed()).toContain('1 warning');

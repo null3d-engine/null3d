@@ -178,6 +178,7 @@ mod ids {
     use super::data::{GROUPS_PER_VIEW, RING};
     use crate::ao::STEPS as AO_STEPS;
     use crate::bloom::STEPS;
+    use crate::cloud_history::HISTORIES;
     use crate::dof::STEPS as DOF_STEPS;
     use crate::effects::EffectPass;
     use crate::id_table::{FALLBACK_IDS, id_table};
@@ -210,10 +211,10 @@ mod ids {
         pub BACKGROUND = AO + 1, 1;
         /// The uniform buffer of a sky layer's values.
         pub BACKGROUND_LAYER = BACKGROUND + 1, 1;
-        /// The uniform buffer of the camera's cloud step.
-        pub CLOUD_STEP = BACKGROUND_LAYER + 1, 1;
+        /// The uniform buffer of each view's cloud step, by its history's place.
+        pub CLOUD_STEP = BACKGROUND_LAYER + 1, HISTORIES as u32;
         /// The uniform buffer of the custom effects' blocks.
-        pub EFFECTS = CLOUD_STEP + 1, 1;
+        pub EFFECTS = CLOUD_STEP + HISTORIES as u32, 1;
         /// The uniform buffer of depth of field's steps.
         pub DOF = EFFECTS + 1, 1;
         /// The uniform buffer of the motion debug view's step.
@@ -473,10 +474,10 @@ mod ids {
         pub MOMENT_SAMPLER = TAA_SAMPLER + 1, 1;
         /// The repeating linear sampler of the volumetric cloud tier's noise field.
         pub CLOUD_SAMPLER = MOMENT_SAMPLER + 1, 1;
-        /// The linear sampler of the camera's cloud history.
-        pub CLOUD_HISTORY_SAMPLER = CLOUD_SAMPLER + 1, 1;
+        /// The linear sampler of each view's cloud history.
+        pub CLOUD_HISTORY_SAMPLER = CLOUD_SAMPLER + 1, HISTORIES as u32;
         /// The sampler of the texel that particle systems without a wind field bind.
-        pub PARTICLE_WIND_SAMPLER = CLOUD_HISTORY_SAMPLER + 1, 1;
+        pub PARTICLE_WIND_SAMPLER = CLOUD_HISTORY_SAMPLER + HISTORIES as u32, 1;
         /// The linear sampler of motion blur's steps.
         pub MOTION_BLUR_SAMPLER = PARTICLE_WIND_SAMPLER + 1, 1;
         /// The sampler of the texels that the map of the clouds' shadows binds in others' places.
@@ -509,11 +510,11 @@ mod ids {
         pub BACKGROUND_LAYER_GROUP = BACKGROUND_GROUP + 1, 1;
         /// The bind group of the analytic sky's volumetric cloud draw, after the layer's.
         pub CLOUD_GROUP = BACKGROUND_LAYER_GROUP + 1, 1;
-        /// The bind groups of the camera's two cloud histories, after the cloud draw's.
-        pub CLOUD_HISTORY_GROUPS = CLOUD_GROUP + 1, 2;
+        /// The bind groups of each view's two cloud histories, after the cloud draw's.
+        pub CLOUD_HISTORY_GROUPS = CLOUD_GROUP + 1, 2 * HISTORIES as u32;
         /// The bind group of each custom effect, and of each group of joined effects, after the
         /// cloud histories'.
-        pub EFFECT_GROUPS = CLOUD_HISTORY_GROUPS + 2, EffectPass::GROUPS;
+        pub EFFECT_GROUPS = CLOUD_HISTORY_GROUPS + 2 * HISTORIES as u32, EffectPass::GROUPS;
         /// The bind group of each step of depth of field, after the effects'.
         pub DOF_GROUPS = EFFECT_GROUPS + EffectPass::GROUPS, DOF_STEPS as u32;
         /// The bind group of the copy of the camera's opaque color, after depth of field's.
@@ -1095,11 +1096,11 @@ impl CpuCulledRenderer {
                 noise: ids::CLOUD_NOISE,
                 noise_sampler: ids::CLOUD_SAMPLER,
                 cloud_group: ids::CLOUD_GROUP,
-                cloud_history: CloudHistoryIds {
-                    buffer: ids::CLOUD_STEP,
-                    sampler: ids::CLOUD_HISTORY_SAMPLER,
-                    first_group: ids::CLOUD_HISTORY_GROUPS,
-                },
+                cloud_history: CloudHistoryIds::each(
+                    ids::CLOUD_STEP,
+                    ids::CLOUD_HISTORY_SAMPLER,
+                    ids::CLOUD_HISTORY_GROUPS,
+                ),
             }),
             particles: ParticlePass::new(ParticleIds {
                 buffers: ids::PARTICLE_BUFFERS,
@@ -2261,6 +2262,14 @@ impl CpuCulledRenderer {
             hero: self.tiles.hero_tile(),
         }));
         self.settings.mark_shown_views();
+        self.graph
+            .set_mirror_clouds(self.settings.mirror_cloud_frames(
+                input.scene,
+                input.parity(),
+                input.canvas,
+                input.render_scale,
+                input.draws,
+            ));
         // The shadow, motion and pick passes draw their layouts' materials, so each reads the pass
         // targets those materials sample: a compute pass finds its place before them.
         self.sync_drawn_views();
@@ -2280,6 +2289,10 @@ impl CpuCulledRenderer {
         }
         self.graph
             .apply_compute_layers(self.settings.textures_mut());
+        // A shadow that a cascade or tile keeps holds the shape that its casters had. A pass that
+        // writes what they read their shape from changes it.
+        let written = self.graph.written(self.casters.shapes.views());
+        self.settings.follow_written(&self.casters.shapes, written);
         let pick_frame = self.begin_pick(list, input, pick_drawing)?;
         self.pick.keep = if pick_frame.is_some() {
             crate::pick::KEEP_FRAMES
@@ -2473,6 +2486,7 @@ impl CpuCulledRenderer {
             &self.physical_sky,
             ids::CLOUD_NOISE,
         )?;
+        self.settings.follow_new_texels(&self.casters.shapes);
         physical_sky::record_stars(
             &mut self.physical_sky,
             &self.settings,
@@ -2576,8 +2590,9 @@ impl CpuCulledRenderer {
             self.graph.cloud_steps(),
         )?;
         // A frame whose cloud step cannot draw blends nothing into the history.
-        if self.graph.clouds_on() && !self.background.clouds_from_history() {
-            self.settings.forget_clouds();
+        if self.graph.clouds_on() {
+            let drawn = std::array::from_fn(|place| self.background.clouds_from_history(place));
+            self.settings.forget_undrawn_clouds(drawn);
         }
         let culling = &self.culling;
         self.particles.prepare(
@@ -2623,6 +2638,8 @@ impl CpuCulledRenderer {
             self.motion
                 .mark(input, &self.layout, &mut self.motion_moving);
             self.motion.upload(list, arena, motion_frame)?;
+        } else {
+            self.motion.skip();
         }
         self.skins.set_morph_cap(self.settings.morph_cap());
         let meshes = self.settings.meshes();
@@ -2805,12 +2822,14 @@ impl CpuCulledRenderer {
         for (index, group) in scene_groups.iter_mut().enumerate() {
             *group = self.graph.material_scene_group(ViewId::from_index(index));
         }
+        let cloud_views = self.graph.cloud_views();
+        let history_of = |view: ViewId| cloud_views.iter().position(|&kept| kept == Some(view));
         // A cascade or a tile that does not draw keeps its depth: its render pass is left out.
         let skips = |role: Role| match role {
             Role::Shadow(view) if view.tile_index().is_some() => tile_culling.frame(view).is_none(),
             Role::Shadow(view) => cascade_culling.frame(view).is_none(),
             Role::Pick | Role::PickResolve => pick_frame.is_none(),
-            Role::Clouds(_) => !background.clouds_march(),
+            Role::Clouds(step) => !background.clouds_march(usize::from(step / 2)),
             _ => false,
         };
         let pick_pipeline = self.pick.resolve.map_or(0, |(id, _)| id);
@@ -2827,8 +2846,8 @@ impl CpuCulledRenderer {
                     let light_slot = light_textures.slot(view);
                     let group = ids::frame_group(view) + light_slot;
                     if backdrop {
-                        let camera = view == ViewId::CAMERA;
-                        background.record(list, group, &[slot, slot], Place::First, camera)?;
+                        let history = history_of(view);
+                        background.record(list, group, &[slot, slot], Place::First, history)?;
                     }
                     let starts = culling.culled(frame, view).bucket_starts();
                     let shading = if settings.draws_alone(view) {
@@ -2852,8 +2871,8 @@ impl CpuCulledRenderer {
                         scene_blank,
                     )?;
                     if backdrop {
-                        let camera = view == ViewId::CAMERA;
-                        background.record(list, group, &[slot, slot], Place::Last, camera)?;
+                        let history = history_of(view);
+                        background.record(list, group, &[slot, slot], Place::Last, history)?;
                     }
                     Ok(())
                 }
@@ -3152,11 +3171,12 @@ impl CpuCulledRenderer {
                         ids::frame_group(ViewId::CAMERA) + light_textures.slot(ViewId::CAMERA);
                     bind_frame_group(list, group, &[slot, slot])
                 }
-                Role::Clouds(_) => {
-                    let slot = opaque.frame_slot(ViewId::CAMERA);
-                    let group =
-                        ids::frame_group(ViewId::CAMERA) + light_textures.slot(ViewId::CAMERA);
-                    background.record_cloud_step(list, group, &[slot, slot])
+                Role::Clouds(step) => {
+                    let place = usize::from(step / 2);
+                    let view = cloud_views[place].unwrap_or(ViewId::CAMERA);
+                    let slot = opaque.frame_slot(view);
+                    let group = ids::frame_group(view) + light_textures.slot(view);
+                    background.record_cloud_step(list, place, group, &[slot, slot])
                 }
                 _ => Ok(()),
             },
@@ -3346,10 +3366,6 @@ impl FrameBuilder for CpuCulledRenderer {
         self.lists.account(register);
     }
 
-    fn scene_samples_leave_tiles(&self) -> bool {
-        self.graph.scene_samples_leave_tiles()
-    }
-
     fn settings(&self) -> &SceneSettings {
         &self.settings
     }
@@ -3433,32 +3449,31 @@ impl FrameBuilder for CpuCulledRenderer {
         self.settings.prepare_probe_capture(input.frame);
         // A view's turn moves on before the frame culls it: the objects it draws are the ones its
         // cadence gives this frame, not the turn that the frame before saw.
-        self.settings
-            .pace_views(input.canvas, input.render_scale, input.draws);
         let (scene, parity, canvas, scale) = (
             input.scene,
             input.parity(),
             input.canvas,
             input.render_scale,
         );
-        self.shadow = self.settings.shadow_frame(input);
+        self.settings
+            .pace_views(scene, parity, canvas, scale, input.draws);
+        self.settings.fit_shadow_memory(input, &mut self.tiles);
+        self.shadow = self.settings.shadow_frame(input, &self.casters.shapes);
         let camera = self
             .settings
             .view_frame(ViewId::CAMERA, scene, parity, canvas, scale);
         let tile_settings = self.settings.tile_settings();
         let filter = self.settings.shadow_quality().filter;
-        if self.settings.take_tiles_stale() {
-            self.tiles.forget_drawn();
-        }
         let settings = &self.settings;
-        let sways = |material| settings.sways(material) && !settings.casts_still(material);
         self.tiles.plan(
             input,
             tile_settings,
             filter,
             camera.as_ref(),
-            settings.meshes(),
-            &sways,
+            &|mesh| settings.vertex_updates(mesh),
+            &|mesh, material| settings.casters_sway(mesh, material),
+            &|batch| settings.casts_by_row_values(batch),
+            settings.reshaped(),
             self.shadow.and_then(|shadow| shadow.hero),
         )?;
         // Receivers read the shadow maps while the sun or a point or spot light casts shadows, and
@@ -3471,6 +3486,8 @@ impl FrameBuilder for CpuCulledRenderer {
                 .then(|| self.with_draw_index(cascades)),
             tiles: (self.tiles.shape().is_some())
                 .then(|| self.with_draw_index(shadow_tiles::TARGETS)),
+            // WebGL2 cannot copy the still casters' depth into the shadow map.
+            keeps_still: false,
         };
         let outlines = self.settings.outline().is_some();
         let scatters = self.settings.holds_scattering();
@@ -3886,10 +3903,19 @@ impl FrameBuilder for CpuCulledRenderer {
         }
     }
 
+    fn mesh_bytes_beside(&self) -> u64 {
+        self.skins.morph().delta_bytes()
+    }
+
+    fn set_mesh_room(&mut self, bytes: u64) {
+        self.meshes.set_room(bytes);
+    }
+
     fn mesh_gpu_bytes(&self) -> u64 {
         self.meshes.gpu_bytes() + self.skins.morph().delta_bytes()
     }
 
+    #[optimize(size)]
     fn reset_gpu(&mut self) {
         self.lists.reset_gpu();
         self.created = false;
@@ -3958,6 +3984,7 @@ impl FrameBuilder for CpuCulledRenderer {
             .check(self.settings.views(), self.settings.view_names())
     }
 
+    #[optimize(size)]
     fn graph_dot(&mut self) -> String {
         self.settings.prepare_effect_maps();
         self.settings.mark_shown_views();

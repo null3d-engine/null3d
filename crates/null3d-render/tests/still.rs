@@ -8,7 +8,7 @@ mod common;
 use std::collections::HashMap;
 
 use common::World;
-use null3d_core::scene::flags;
+use null3d_core::scene::{Command, flags};
 use null3d_gpu::caps::Capabilities;
 use null3d_gpu::drawlist::{Op, format, permutation, template};
 use null3d_gpu::mock::MockBackend;
@@ -19,6 +19,7 @@ use null3d_render::graph::RenderScale;
 use null3d_render::motion_blur::MotionBlur;
 use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::shadow_tiles::TileSettings;
+use null3d_render::shadows::ShadowQuality;
 use null3d_render::still::MAX_SAMPLES;
 
 /// The seconds between frames.
@@ -221,6 +222,32 @@ fn accumulates_rests_and_draws_a_change_at_once<B: FrameBuilder>(mut world: Worl
     assert!(!world.renderer.still().rests());
     rest(&mut world, &mut device);
     holds(&mut world, &mut device, 8);
+}
+
+fn rests_under_a_sun<B: FrameBuilder>(mut world: World<B>, far_interval: u32) {
+    let mut device = device();
+    let casts = flags::CAST_SHADOWS;
+    let commands: Vec<Command> = (world.objects.iter())
+        .map(|&object| Command::set_flags(object, casts, casts))
+        .collect();
+    world.scene.apply_commands(&commands, world.frame).unwrap();
+    world.cast_sun_shadows(3);
+    let quality = ShadowQuality {
+        far_interval,
+        ..ShadowQuality::default()
+    };
+    world.renderer.settings_mut().set_shadow_quality(quality);
+    rest(&mut world, &mut device);
+    holds(&mut world, &mut device, 8);
+}
+
+#[test]
+fn a_still_view_rests_whatever_the_far_cascades_interval_is() {
+    for far_interval in 1..=8 {
+        let (webgpu, webgl2) = worlds(Antialias::Msaa);
+        rests_under_a_sun(webgpu, far_interval);
+        rests_under_a_sun(webgl2, far_interval);
+    }
 }
 
 fn a_replaced_pipeline_starts_again<B: FrameBuilder>(mut world: World<B>) {

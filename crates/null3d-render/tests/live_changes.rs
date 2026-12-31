@@ -8,7 +8,7 @@ mod common;
 
 use common::{World, base_sphere};
 use null3d_core::handle::Handle;
-use null3d_core::lights::{POINT_CONE, VisibleLight, kind};
+use null3d_core::lights::{POINT_CONE, SunShadow, VisibleLight, kind};
 use null3d_core::scene::{Command, flags};
 use null3d_gpu::caps::Capabilities;
 use null3d_gpu::drawlist::{format, template};
@@ -27,19 +27,21 @@ use null3d_render::frame::{CanvasOutput, FrameBuilder, SceneSettings};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::local_exposure::LocalExposure;
 use null3d_render::materials::{Shading, feature};
+use null3d_render::mirror::Mirror;
 use null3d_render::motion_blur::MotionBlur;
 use null3d_render::outline::Outline;
 use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::physical_sky::Atmosphere;
 use null3d_render::probe_grid::ProbeGrid;
+use null3d_render::shadows::ShadowQuality;
 use null3d_render::ssr::Ssr;
-use null3d_render::taa::Taa;
+use null3d_render::taa::{Taa, Upscale};
 use null3d_render::view::{Fullscreen, PassSource, View, ViewNames, ViewTarget};
 
 type Switch = fn(&mut SceneSettings, bool);
 
 /// The features that draw with bind groups of their own, and the switch of each.
-const FEATURES: [(&str, Switch); 16] = [
+const FEATURES: [(&str, Switch); 18] = [
     ("nothing", |_, _| {}),
     ("the skin's blur", |s, on| {
         s.set_subsurface_taps(if on { 17 } else { 0 });
@@ -65,6 +67,25 @@ const FEATURES: [(&str, Switch); 16] = [
     }),
     ("temporal anti-aliasing", |s, on| {
         s.set_taa(on.then(Taa::default));
+    }),
+    ("the temporal upscale", |s, on| {
+        // A page that upscales always draws at a scale that can drop.
+        s.set_render_scaling(on);
+        s.set_taa(on.then(|| Taa {
+            upscale: Some(Upscale::default()),
+            ..Taa::default()
+        }));
+    }),
+    ("soft sun shadows", |s, on| {
+        s.set_shadow_quality(ShadowQuality {
+            soft_taps: if on { 24 } else { 0 },
+            ..ShadowQuality::default()
+        });
+        s.set_sun([0.0, -1.0, 0.0], [3.0; 3]);
+        s.set_sun_shadow(Some(SunShadow {
+            angular_size: if on { 0.05 } else { 0.0 },
+            ..common::sun_shadow(3)
+        }));
     }),
     ("automatic exposure", |s, on| {
         s.set_auto_exposure(on.then(AutoExposure::default));
@@ -345,6 +366,7 @@ fn motion_view<B: FrameBuilder>(world: World<B>) {
 }
 
 /// Turns to a sky with layered clouds, whose pipelines still build while the canvas's size changes.
+/// The camera and a mirror keep a history of the clouds each, and the mirror rests over a later change.
 fn clouds<B: FrameBuilder>(world: World<B>) {
     let sky = |source| {
         Some(Background {
@@ -356,6 +378,10 @@ fn clouds<B: FrameBuilder>(world: World<B>) {
         })
     };
     let mut play = Play::bare(world);
+    let water = Mirror::new([0.0, 1.0, 0.0], [0.0, -2.0, 0.0]).unwrap();
+    let settings = play.world.renderer.settings_mut();
+    let mirror = (settings.add_view(View::mirror(water, Some(1), None))).unwrap();
+    play.world.show(mirror);
     let settings = play.world.renderer.settings_mut();
     settings.set_physical_sky(true);
     settings.set_cloud_steps(16);
@@ -373,6 +399,12 @@ fn clouds<B: FrameBuilder>(world: World<B>) {
     play.frames(false).unwrap();
     play.world.pipelines_built = u32::MAX;
     play.frames(false).unwrap();
+    for (canvas, shown) in [((640, 360), false), ((640, 360), true)] {
+        play.world.canvas = canvas;
+        let settings = play.world.renderer.settings_mut();
+        settings.set_view_enabled(mirror, shown);
+        play.frames(false).unwrap();
+    }
 }
 
 fn rests<B: FrameBuilder>(world: impl Fn(CanvasOutput) -> World<B>) {

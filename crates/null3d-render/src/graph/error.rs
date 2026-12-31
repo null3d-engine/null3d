@@ -158,6 +158,7 @@ impl std::error::Error for GraphError {}
 impl RenderGraph {
     /// The error's message as the engine prints it: its code, then what went wrong, with the
     /// passes and resources by name.
+    #[optimize(size)]
     pub fn explain(&self, error: GraphError) -> String {
         let pass = |id: PassId| Quoted(self.pass_name(id));
         let resource = |id: ResourceId| Quoted(self.resource_name(id));

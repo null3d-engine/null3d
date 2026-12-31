@@ -691,7 +691,7 @@ It checks the add-on in the folder that you name, or in the current folder witho
 | cost | the page's cost per frame, measured on each quality preset |
 | allocation | the bytes per frame that the add-on's own code allocates, on each quality preset |
 
-A file of the add-on's own code holds to 64 KiB as it is, 24 KiB after gzip and 18.5 KiB after Brotli. A built file of its compiled shaders holds to 8 MiB as it is. It holds to 1.5 MiB after gzip and 128 KiB after Brotli.
+A file of the add-on's own code holds to 80 KiB as it is, 28 KiB after gzip and 22 KiB after Brotli. A built file of its compiled shaders holds to 8 MiB as it is. It holds to 1.5 MiB after gzip and 128 KiB after Brotli.
 
 The shader and size gates build the add-on with the Vite and the null3D plugin that it installs. The page gates take the page of the first test in `null3d.json`, or the page that `--page` names. The page gates are skipped when there is no page.
 
@@ -765,6 +765,7 @@ bunx @null3d/cli assets optimize models/ public/models/ --lod --max-texture-size
 | `--texture-quality <size\|high>` | `high` encodes color and data maps in UASTC instead of ETC1S | `size` |
 | `--texture-padding <texels>` | The ring of texels around each UV island that copies the island's edge. The rest of the space between islands is filled too, so distant surfaces show no dark seams. 0 leaves that space and every KTX2 input as they are. It pads only the models that this run writes | 8 |
 | `--no-roughness-bake` | Leaves the roughness levels of metal-rough maps as plain averages, with no detail from the normal maps | The roughness levels of each metal-rough map whose material has a normal map take the normal map's detail, in UASTC |
+| `--plain-cut-outs <names>` | Leaves plain mip levels in the cut-out maps of these materials, for a shader that grows their alpha itself. Give the names with commas between them, or `all` | Every [cut-out map](../guides/assets-pipeline.md#cut-out-maps) keeps its cover at each level |
 | `--compression <none\|meshopt>` | `none` leaves the buffers uncompressed, without `EXT_meshopt_compression` | `meshopt` |
 | `--no-blockers` | Gives no mesh a blocker for software occlusion culling | Blockers for meshes that enclose space |
 | `--bvh <triangles>` | Stores the tree that raycasts walk for each mesh part of at least this many triangles, or for none with 0 | 20000 |
@@ -887,6 +888,7 @@ An atlas holds at most 4,096 texels on a side. It exits with 1 when the model ca
 - A mesh and its levels of detail store each set in one form. The engine draws a level only when its vertices take the base mesh's forms.
 - Without simplification, a mesh keeps its vertex and index counts. The tool still reorders its vertices for the GPU's vertex cache, so it rewrites the index arrays. A tool that maps coordinates across the step must match vertices by 3D position, never by index.
 - Texture padding writes only the texels between UV islands. The texels inside each island keep their colors, up to the loss of the KTX2 encoding and the resize that `--max-texture-size` asks for.
+- A base color map that a material cuts by its alpha keeps its full size's alpha. The tool scales the alpha of each smaller level up, so the cut keeps the same share of the map there. [Cut-out maps](../guides/assets-pipeline.md#cut-out-maps) says when.
 - Material factors stay as the file gives them. Equal materials merge into one, which has the factors of each copy.
 - A level of detail draws fewer triangles over the base mesh's vertices, with the base mesh's texture coordinates. A simplified triangle can join corners that lie on one line in the light map, so a level may hold collapsed light map triangles.
 - An extension that the tool does not understand is dropped, and the report names it. The extras of the scene, asset, nodes, meshes, materials, textures and images that the output holds stay. A texture entry whose extras the output has no entry for is named in the report.
