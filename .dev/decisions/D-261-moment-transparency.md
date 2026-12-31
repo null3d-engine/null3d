@@ -314,3 +314,11 @@ It also holds that an unused layer declares and records nothing.
    than half of them away, and it needs a store of 32-bit floats where the surfaces sit close
    together. That store costs twice the moment traffic a frame and needs a device feature that is
    not on every GPU.
+
+## Addendum: the moment layer's frame group follows a new light table array
+
+The camera's frame group holds the shared array of the reflection probes' maps and the light tables' layers. The moment layer draws with a frame group of its own. It has the same entries without the light probe grid and the copy of the opaque color, beside the moment store.
+
+The GPU-driven builder made that group again only when the graph's textures changed or its store changed. A light image that widens the shared array moves it to another texture. The moment group stayed on the old array, which the next frame destroyed. A blended surface that drew in the moment layer then reported E1404: a bound texture that the frame destroyed no longer exists.
+
+The GPU-driven builder now makes the moment frame group again wherever it makes the camera's frame group again. A new array thus reaches it in the same frame. The test `a_light_image_makes_the_array_again_and_the_frame_groups_bind_it` in `crates/null3d-render/tests/lights.rs` turns moment transparency on and holds the moment frame group to the new array. It fails when the remake is left out.

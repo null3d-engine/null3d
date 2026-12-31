@@ -107,6 +107,7 @@ function fakeCore() {
 			rows[light] = { live: true, intensity: 1, color: [1, 1, 1] };
 			return light;
 		},
+		removeLightImage: () => 0,
 		destroyLight: (light: number) => {
 			const found = row(light);
 			if (!found) return fail(INVALID_HANDLE);

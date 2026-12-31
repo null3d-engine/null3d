@@ -13,8 +13,9 @@ import { fromHex } from '../math/color';
 import { lightingState } from '../quality/bounce-verdict';
 import type { CoreGlue } from '../shared/core';
 import { withCallValues } from './fake-call-values';
+import type { LightImagePixels, LightPattern } from './light-images';
 import { CoreMemory } from './memory';
-import { type Light, Scene } from './scene';
+import { type Light, type PointLight, Scene } from './scene';
 import { Texture, type Textures } from './textures';
 
 beforeEach(() => setErrorFixes(ERROR_FIXES));
@@ -22,20 +23,32 @@ beforeEach(() => setErrorFixes(ERROR_FIXES));
 /** Scene slots of the fake core, and records of its command ring. */
 const CAPACITY = 31;
 const RING = 256;
-/**
- * Where the fake core keeps its arrays in memory: each scene field, then the ring, then the
- * handles that a reserve of many objects gives, then images.
- */
-const AT = { fields: 0, records: 8192, write: 12288, read: 12292, handles: 12800, images: 16384 };
 /** The frame that the fake scene says it runs. */
 const FRAME = 3;
 /** The layer in the light tables that the fake core gives the first image, plus one. */
 const IMAGE_LAYER = 5;
 
-/** A core that hands out slots and light rows, keeps the command ring, and records light calls. */
-function fakeCore() {
+/**
+ * A core that hands out slots and light rows, keeps the command ring, and records light calls.
+ * `capacity` is the number of scene slots that it holds; the default is what the other tests use.
+ */
+function fakeCore(capacity = CAPACITY) {
 	// Enough memory for a light's image, which holds every mip level of the largest picture.
 	const memory = new WebAssembly.Memory({ initial: 64 });
+	/**
+	 * Where the fake core keeps its arrays in memory: each of the seven scene fields, then the
+	 * ring, then the handles that a reserve of many objects gives, then images. A field holds the
+	 * rotations of every slot.
+	 */
+	const stride = Math.max(512, (capacity + 1) * 16);
+	const AT = {
+		fields: 0,
+		records: 7 * stride,
+		write: 7 * stride + 8192,
+		read: 7 * stride + 8196,
+		handles: 7 * stride + 9216,
+		images: 7 * stride + 16384,
+	};
 	let slot = 0;
 	let row = 0;
 	/** Each light row's kind, object, colors by code and numbers by code. */
@@ -54,15 +67,55 @@ function fakeCore() {
 	const images: number[] = [];
 	/** The texels across a side that the scene asked for each of those images. */
 	const sizes: number[] = [];
-	/** Each light row that the scene asked the core to copy a picture from, with the copy's row. */
-	const imageCopies: number[][] = [];
+	/** Each light row whose picture another light was asked to share, with that light's row. */
+	const shares: number[][] = [];
 	/** Each light row given a picture from a texture, with the texture's handle and the size. */
 	const textureMaps: number[][] = [];
-	/** What the next picture copy answers, and the error that it leaves for the scene to read. */
-	const failure = { copy: 0, code: 0, details: [0, 0] };
+	/** The places that the light tables hold for pictures. */
+	const PLACES = 32;
+	/** The place that each light row with a picture holds, and the light rows of each place. */
+	const placeOf = new Map<number, number>();
+	const places = new Map<number, Set<number>>();
+	/** The code and the two details of the core's last failure. */
+	let failure: { code: number; a: number; b: number } | undefined;
+	/**
+	 * Puts light row `light` in a place: its own when it holds one alone, else the lowest free one.
+	 * Returns false, and keeps the place it had, when all 32 are taken.
+	 */
+	const hold = (light: number): boolean => {
+		const own = placeOf.get(light);
+		if (own !== undefined && places.get(own)?.size === 1) return true;
+		let free = 0;
+		for (let place = 1; place <= PLACES; place++) {
+			if (!places.has(place)) {
+				free = place;
+				break;
+			}
+		}
+		if (free === 0) return false;
+		if (own !== undefined) {
+			const users = places.get(own) as Set<number>;
+			users.delete(light);
+			if (users.size === 0) places.delete(own);
+		}
+		places.set(free, new Set([light]));
+		placeOf.set(light, free);
+		return true;
+	};
+	/** Takes light row `light` out of its place, if it holds one. */
+	const release = (light: number): void => {
+		const own = placeOf.get(light);
+		if (own === undefined) return;
+		const users = places.get(own) as Set<number>;
+		users.delete(light);
+		if (users.size === 0) places.delete(own);
+		placeOf.delete(light);
+	};
 	const glue = {
-		sceneCapacity: () => CAPACITY,
-		sceneArrays: (field: number) => AT.fields + field * 512,
+		lastErrorCode: () => failure?.code ?? 0,
+		lastErrorDetail: (index: number) => (index === 0 ? failure?.a : failure?.b) ?? 0,
+		sceneCapacity: () => capacity,
+		sceneArrays: (field: number) => AT.fields + field * stride,
 		commandRing: (field: number) => [AT.records, RING, AT.write, AT.read][field] as number,
 		reserveObject: () => ++slot,
 		reserveObjects: (count: number) => {
@@ -82,12 +135,23 @@ function fakeCore() {
 			rows.set(++row, { ...source, handle, colors: [...source.colors], values, live: true });
 			return row;
 		},
-		copyLightImage: (from: number, to: number) => {
-			imageCopies.push([from, to]);
-			return failure.copy;
+		shareLightImage: (from: number, to: number) => {
+			const image = rows.get(from)?.values[C.LIGHT_VALUE_IMAGE];
+			if (!image) return 0;
+			const place = placeOf.get(from);
+			if (place === undefined) return 0;
+			shares.push([from, to]);
+			(rows.get(to) as { values: (number | undefined)[] }).values[C.LIGHT_VALUE_IMAGE] = image;
+			release(to);
+			(places.get(place) as Set<number>).add(to);
+			placeOf.set(to, place);
+			return 1;
 		},
 		setLightMapTexture: (light: number, texture: number, size: number) => {
 			textureMaps.push([light, texture, size]);
+			(rows.get(light) as { values: (number | undefined)[] }).values[C.LIGHT_VALUE_IMAGE] =
+				IMAGE_LAYER;
+			hold(light);
 			return 0;
 		},
 		destroyLight: (light: number) => {
@@ -110,6 +174,11 @@ function fakeCore() {
 		},
 		lightImage: (light: number, size: number) => {
 			if (!rows.has(light)) return 0;
+			if (!hold(light)) {
+				failure = { code: 1501, a: 16, b: PLACES };
+				return 0;
+			}
+			failure = undefined;
 			images.push(light);
 			sizes.push(size);
 			return AT.images;
@@ -121,10 +190,9 @@ function fakeCore() {
 		},
 		removeLightImage: (light: number) => {
 			(rows.get(light) as { values: (number | undefined)[] }).values[C.LIGHT_VALUE_IMAGE] = 0;
+			release(light);
 			return 0;
 		},
-		lastErrorCode: () => failure.code,
-		lastErrorDetail: (index: number) => failure.details[index] ?? 0,
 	};
 	const core = new CoreMemory(withCallValues(glue, memory) as unknown as CoreGlue, memory);
 	const scene = new Scene(core, { frame: FRAME }, false);
@@ -140,7 +208,7 @@ function fakeCore() {
 	const rotation = (light: Light) => [
 		...new Float32Array(
 			memory.buffer,
-			AT.fields + C.SCENE_FIELD_ROTATIONS * 512 + light.slot * 16,
+			AT.fields + C.SCENE_FIELD_ROTATIONS * stride + light.slot * 16,
 			4,
 		),
 	];
@@ -157,9 +225,8 @@ function fakeCore() {
 		pointing,
 		images,
 		sizes,
-		imageCopies,
+		shares,
 		textureMaps,
-		failure,
 	};
 }
 
@@ -707,87 +774,236 @@ describe('copies of lights with pictures', () => {
 			destroy: () => undefined,
 		} as unknown as Textures);
 
-	test('a copy shows the picture that its light shows, which the core copies', async () => {
-		const { scene, images, imageCopies } = fakeCore();
+	test("a copy shows its light's picture from the same place", async () => {
+		const { scene, images, shares } = fakeCore();
 		const spot = scene.createSpotLight({ range: 6, map: picture() });
 		const panel = scene.createRectAreaLight({ range: 4, image: picture() });
 		await scene.imagesSettled();
-		expect(images).toEqual([spot.id, panel.id]);
 		const spotCopy = scene.clone(spot);
 		const panelCopy = scene.clone(panel);
 		await scene.imagesSettled();
-		// The core holds both pictures, so each copy takes its own copy of the texels, and the
-		// sketch thread writes no picture again.
-		expect(imageCopies).toEqual([
+		expect(shares).toEqual([
 			[spot.id, spotCopy.id],
 			[panel.id, panelCopy.id],
 		]);
+		// The sketch thread writes no picture again.
 		expect(images).toEqual([spot.id, panel.id]);
 		expect(scene.takeImageFailure()).toBeUndefined();
 	});
 
-	test('a picture that is not written yet goes to the copy too', async () => {
-		const { scene, images, imageCopies, tableRow } = fakeCore();
+	test('copies made before the picture is written share its place too', async () => {
+		const { scene, images, shares, tableRow } = fakeCore();
+		// More copies than there are places, in the same task as their light.
 		const spot = scene.createSpotLight({ range: 6, map: picture() });
-		const copy = scene.clone(spot);
+		const copies = Array.from({ length: 40 }, () => scene.clone(spot));
 		await scene.imagesSettled();
-		expect(images).toEqual([spot.id, copy.id]);
-		expect(tableRow(copy).values[C.LIGHT_VALUE_IMAGE]).toBe(IMAGE_LAYER);
-		// Once written, the picture copies in the core alone.
-		const third = scene.clone(copy);
-		await scene.imagesSettled();
-		expect(images).toEqual([spot.id, copy.id]);
-		expect(imageCopies.at(-1)).toEqual([copy.id, third.id]);
+		expect(images).toEqual([spot.id]);
+		expect(shares).toEqual(copies.map((copy) => [spot.id, copy.id]));
+		for (const copy of copies) expect(tableRow(copy).values[C.LIGHT_VALUE_IMAGE]).toBe(IMAGE_LAYER);
 	});
 
-	test("a copy of a map from a texture asks for the texture's picture again", async () => {
-		const { scene, textureMaps } = fakeCore();
-		const spot = scene.createSpotLight({ range: 6, map: texture(9) });
+	test('a copy writes the picture itself when its light goes first', async () => {
+		const { scene, images, shares } = fakeCore();
+		const spot = scene.createSpotLight({ range: 6, map: picture() });
+		const [first, second] = [scene.clone(spot), scene.clone(spot)];
+		spot.destroy();
 		await scene.imagesSettled();
-		const copy = scene.clone(spot);
+		expect(images).toEqual([first.id]);
+		expect(shares).toEqual([[first.id, second.id]]);
+	});
+
+	test('a copy waits for the picture that its light waits for, and holds no other', async () => {
+		const { scene, images, shares } = fakeCore();
+		const spot = scene.createSpotLight({ range: 6, map: picture() });
 		await scene.imagesSettled();
-		expect(textureMaps).toEqual([
-			[spot.id, 9, 128],
-			[copy.id, 9, 128],
-		]);
-		// A map from pixels later leaves the texture behind, so a copy then takes the pixels.
 		spot.setMap(picture());
+		const copy = scene.clone(spot);
+		// A share of the old picture would leave its place taken while the new one needs another.
+		expect(shares).toEqual([]);
 		await scene.imagesSettled();
-		scene.clone(spot);
-		await scene.imagesSettled();
-		expect(textureMaps).toHaveLength(2);
+		expect(images).toEqual([spot.id, spot.id]);
+		expect(shares).toEqual([[spot.id, copy.id]]);
 	});
 
-	test('a copy whose texture was destroyed keeps its color, and the next frame reports E1112', async () => {
+	test('a picture set twice is written twice, since the sketch may have changed its pixels', async () => {
+		const { scene, images, shares } = fakeCore();
+		const map = picture();
+		const spot = scene.createSpotLight({ range: 6, map });
+		await scene.imagesSettled();
+		spot.setMap(map);
+		const other = scene.createSpotLight({ range: 6, map });
+		await scene.imagesSettled();
+		expect(images).toEqual([spot.id, spot.id, other.id]);
+		expect(shares).toEqual([]);
+	});
+
+	test('a copy of a map from a texture shares it, also once the texture is destroyed', async () => {
+		const { scene, textureMaps, tableRow } = fakeCore();
+		const map = texture(9);
+		const spot = scene.createSpotLight({ range: 6, map });
+		const early = scene.clone(spot);
+		await scene.imagesSettled();
+		expect(textureMaps).toEqual([[spot.id, 9, 128]]);
+		map.destroy();
+		const late = scene.clone(spot);
+		await scene.imagesSettled();
+		expect(textureMaps).toHaveLength(1);
+		for (const copy of [early, late])
+			expect(tableRow(copy).values[C.LIGHT_VALUE_IMAGE]).toBe(IMAGE_LAYER);
+		expect(scene.takeImageFailure()).toBeUndefined();
+	});
+
+	test('a texture destroyed before its light copied it is reported as E1112', async () => {
 		const { scene, textureMaps } = fakeCore();
 		const map = texture(9);
-		const spot = scene.createSpotLight({ name: 'Lamp', range: 6, map });
-		await scene.imagesSettled();
+		scene.createSpotLight({ name: 'Lamp', range: 6, map });
 		map.destroy();
-		const copy = scene.clone(spot);
 		await scene.imagesSettled();
-		expect(textureMaps.map(([light]) => light)).toEqual([spot.id]);
+		expect(textureMaps).toHaveLength(0);
 		const error = scene.takeImageFailure() as EngineError;
-		expect(error.message).toStartWith(
-			`E1112: clone() copied "Lamp" (slot ${spot.slot}), whose map comes from a texture that texture.destroy() destroyed, so the copy shows no picture.`,
-		);
-		expect(copy.id).not.toBe(0);
+		expect(error.code).toBe('E1112');
+		expect(error.message).toContain('"Lamp"');
+	});
+});
+
+describe("lamps' patterns on point lights", () => {
+	/** A pattern of 2 x 2 pixels. */
+	const pattern = (): LightPattern => ({
+		width: 2,
+		height: 2,
+		data: new Float32Array(16).fill(0.5),
+		everyDirection: true,
 	});
 
-	test('a copy past the places that pictures share keeps its color, and the next frame reports E1501', async () => {
-		const { scene, failure } = fakeCore();
-		const spot = scene.createSpotLight({ name: 'Lamp', range: 6, map: picture() });
+	test('lights with one pattern share one place, whichever of them stays', async () => {
+		const { scene, images, shares, tableRow } = fakeCore();
+		const map = pattern();
+		const lamps = [1, 2, 3].map(() => scene.createPointLight({ range: 6, map }));
 		await scene.imagesSettled();
-		Object.assign(failure, { copy: 1, code: 1501, details: [16, 32] });
-		const copy = scene.clone(spot);
+		const [first, second, third] = lamps as [PointLight, PointLight, PointLight];
+		expect(images).toEqual([first.id]);
+		expect(shares).toEqual([
+			[first.id, second.id],
+			[first.id, third.id],
+		]);
+		expect(tableRow(third).values[C.LIGHT_VALUE_IMAGE]).toBe(IMAGE_LAYER);
+		// A light that goes, or takes another pattern, leaves the others to share from.
+		first.destroy();
+		second.setMap(pattern());
+		await scene.imagesSettled();
+		expect(images).toHaveLength(2);
+		const late = scene.createPointLight({ range: 6, map });
+		await scene.imagesSettled();
+		expect(images).toHaveLength(2);
+		expect(shares.at(-1)).toEqual([third.id, late.id]);
+		// Once no light shows the pattern, a new light writes it again.
+		third.setMap(null);
+		late.destroy();
+		const again = scene.createPointLight({ range: 6, map });
+		await scene.imagesSettled();
+		expect(images.at(-1)).toBe(again.id);
+	});
+
+	test('a copy counts among the lights that show the pattern', async () => {
+		const { scene, images, shares } = fakeCore();
+		const map = pattern();
+		const lamp = scene.createPointLight({ range: 6, map });
+		await scene.imagesSettled();
+		const copy = scene.clone(lamp);
+		lamp.destroy();
+		const next = scene.createPointLight({ range: 6, map });
+		await scene.imagesSettled();
+		expect(images).toHaveLength(1);
+		expect(shares.at(-1)).toEqual([copy.id, next.id]);
+	});
+
+	test('a light takes no picture of the other kind', () => {
+		const { scene } = fakeCore();
+		const flat = { width: 2, height: 2, data: new Uint8Array(16) };
+		const calls = [
+			() => scene.createPointLight({ range: 4, map: flat as unknown as LightPattern }),
+			() => scene.createSpotLight({ range: 4, map: pattern() }),
+			() => scene.createRectAreaLight({ range: 4, image: pattern() }),
+		];
+		for (const call of calls) expect(thrown(call).code).toBe('E1108');
+	});
+
+	test('40 lights with one pattern take one place, and the last light frees it', async () => {
+		const { scene, images, shares, tableRow } = fakeCore(63);
+		const map = pattern();
+		const lamps = Array.from({ length: 40 }, () => scene.createPointLight({ range: 6, map }));
+		await scene.imagesSettled();
+		expect(images).toHaveLength(1);
+		expect(shares).toHaveLength(39);
+		for (const lamp of lamps) expect(tableRow(lamp).values[C.LIGHT_VALUE_IMAGE]).toBe(IMAGE_LAYER);
+		expect(scene.takeImageFailure()).toBeUndefined();
+		for (const lamp of lamps) lamp.destroy();
+		// No light shows the pattern now, so a new light writes it again.
+		const again = scene.createPointLight({ range: 6, map });
+		await scene.imagesSettled();
+		expect(images).toHaveLength(2);
+		expect(images[1]).toBe(again.id);
+	});
+
+	test('32 lights with different pictures fill the places, and a 33rd fails with E1501', async () => {
+		const { scene, images, tableRow } = fakeCore(63);
+		// One picture held by two lights takes one place, beside 31 more pictures of their own.
+		const shared = pattern();
+		const first = scene.createPointLight({ range: 6, map: shared });
+		const mate = scene.createPointLight({ range: 6, map: shared });
+		Array.from({ length: 31 }, () => scene.createPointLight({ range: 6, map: pattern() }));
+		await scene.imagesSettled();
+		expect(images).toHaveLength(32);
+		expect(scene.takeImageFailure()).toBeUndefined();
+
+		// A 33rd picture fails with E1501, and its light shows no picture.
+		const extra = scene.createPointLight({ name: 'Extra', range: 6, map: pattern() });
 		await scene.imagesSettled();
 		const error = scene.takeImageFailure() as EngineError;
+		expect(error.code).toBe('E1501');
 		expect(error.message).toStartWith(
-			'E1501: clone() failed: all 32 places for light pictures are taken, and spot light maps and rectangle light pictures share them.',
+			'E1501: setMap() failed: all 32 places for light pictures are taken, and spot light maps, rectangle light pictures and lamp patterns share them.',
 		);
-		// The copy stays: only its picture is missing.
-		expect(scene.find('Lamp')).toBe(spot);
-		expect(copy.id).not.toBe(0);
+		expect(tableRow(extra).values[C.LIGHT_VALUE_IMAGE]).toBeUndefined();
+		expect(scene.takeImageFailure()).toBeUndefined();
+
+		// A light that shares its place and asks for another picture fails the same way, and keeps the
+		// picture it had.
+		mate.setMap(pattern());
+		await scene.imagesSettled();
+		const moved = scene.takeImageFailure() as EngineError;
+		expect(moved.code).toBe('E1501');
+		expect(tableRow(mate).values[C.LIGHT_VALUE_IMAGE]).toBe(IMAGE_LAYER);
+
+		// When every light of a shared picture goes, its place is free for another picture.
+		first.destroy();
+		mate.destroy();
+		extra.setMap(pattern());
+		await scene.imagesSettled();
+		expect(scene.takeImageFailure()).toBeUndefined();
+		expect(tableRow(extra).values[C.LIGHT_VALUE_IMAGE]).toBe(IMAGE_LAYER);
+		expect(images).toHaveLength(33);
+	});
+
+	test('a light that takes pixels refuses a texture', () => {
+		const { scene } = fakeCore();
+		const texture = new Texture(9, 4, 4, 1, 'rgba8unorm', 'srgb', 0, {
+			droppedLevelsOf: () => 0,
+			destroy: () => undefined,
+		} as unknown as Textures);
+		const calls = [
+			() => scene.createPointLight({ range: 4, map: texture as unknown as LightPattern }),
+			() =>
+				scene.createRectAreaLight({
+					range: 4,
+					image: texture as unknown as LightImagePixels,
+				}),
+		];
+		for (const call of calls) {
+			const error = thrown(call);
+			expect(error.code).toBe('E1108');
+			expect(error.message).toContain('takes a picture of pixels');
+		}
 	});
 });
 
