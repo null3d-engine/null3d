@@ -68,7 +68,10 @@ function calls(parts: readonly LeftOutPart[]) {
 			() => scene.createReflectionProbe({} as never),
 			() => scene.setLightProbeGrid({} as never),
 		],
-		screen_light: [() => post.setAo?.({}, values)],
+		screen_light: [
+			() => post.setAo?.({}, values),
+			() => scene.setCapsuleShadows([0, 0.25, 0, 0, 1.35, 0, 0.25]),
+		],
 		screen_reflections: [() => post.setSsr?.({}, values)],
 		shadow_catcher: [() => on(Materials.prototype).shadowCatcher()],
 	} satisfies Record<LeftOutPart, (() => unknown)[]>;
@@ -112,24 +115,26 @@ describe('lighting that a release build left out', () => {
 	it('reports the first use of each kind once in the console, and keeps its pass off', () => {
 		const memory = JSON.stringify(`${import.meta.dirname}/memory.ts`);
 		const post = JSON.stringify(`${import.meta.dirname}/post.ts`);
+		const scene = JSON.stringify(`${import.meta.dirname}/scene.ts`);
 		const code = `
 			const { CoreMemory } = await import(${memory});
 			const { Post } = await import(${post});
+			const { Scene } = await import(${scene});
 			const passes = [];
-			const glue = { setAo: (on) => (passes.push(['ao', on]), 0), setSsr: (on) => (passes.push(['ssr', on]), 0) };
-			const core = new CoreMemory(glue, new WebAssembly.Memory({ initial: 1 }));
-			core.leftOut = ['screen_light', 'screen_reflections'];
+			const glue = { setAo: (on) => (passes.push(['ao', on]), 0), setSsr: (on) => (passes.push(['ssr', on]), 0), setCapsules: (count) => (passes.push(['capsules', count]), 0) };
+			const coreOf = () => Object.assign(new CoreMemory(glue, new WebAssembly.Memory({ initial: 1 })), { leftOut: ['screen_light', 'screen_reflections'] });
 			const errors = [];
-			console.error = (error) => errors.push(error.code);
-			const post = Object.assign(Object.create(Post.prototype), { core, occlusionTargets: true, shaders: { need: () => {} } });
+			console.error = (error) => errors.push(error.code + ' ' + /(\\w+)\\(\\) needs/.exec(error.message)?.[1]);
+			const post = Object.assign(Object.create(Post.prototype), { core: coreOf(), occlusionTargets: true, shaders: { need: () => {} } });
 			const values = new Float32Array(256);
-			for (let k = 0; k < 2; k++) { post.setAo({}, values); post.setSsr({}, values); }
+			const scene = Object.assign(Object.create(Scene.prototype), { core: coreOf(), screenTargets: true });
+			for (let k = 0; k < 2; k++) { scene.setCapsuleShadows([0, 0.25, 0, 0, 1.35, 0, 0.25]); post.setAo({}, values); post.setSsr({}, values); }
 			process.stdout.write(JSON.stringify({ errors, passes, ao: post.ao, ssr: post.ssr }));
 		`;
 		const run = Bun.spawnSync([process.execPath, '--define', '__NULL3D_DEV__=false', '-e', code]);
 		if (run.exitCode !== 0) throw new Error(run.stderr.toString());
 		expect(JSON.parse(run.stdout.toString())).toEqual({
-			errors: ['E1449', 'E1449'],
+			errors: ['E1449 setCapsuleShadows', 'E1449 set', 'E1449 set'],
 			passes: [
 				['ao', false],
 				['ssr', false],

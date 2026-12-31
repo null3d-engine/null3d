@@ -531,7 +531,7 @@ const engine = await createEngine({
 | `'area_lights'` | Rectangular area lights and tube lights |
 | `'environment'` | The environment's light |
 | `'probes'` | Reflection probes and light probe grids |
-| `'screen_light'` | Ambient occlusion, contact shadows and bounce light |
+| `'screen_light'` | Ambient occlusion, contact shadows, capsule shadows and bounce light |
 | `'screen_reflections'` | Screen-space reflections |
 | `'shadow_catcher'` | The shadow catcher material |
 

@@ -37,6 +37,7 @@ import {
 	TEMPLATE_BOUNCE_ESTIMATE,
 	TEMPLATE_BOUNCE_MEASURE,
 	TEMPLATE_BOUNCE_TRACE,
+	TEMPLATE_CAPSULE,
 	TEMPLATE_CLOUD_KEPT,
 	TEMPLATE_CLOUD_KEPT_ATMOSPHERE,
 	TEMPLATE_CLOUD_KEPT_LAYERS,
@@ -130,6 +131,7 @@ import {
 import type { CustomShader } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
 import type { BuildTimes } from '../build-times';
+import { CAPSULE_RECORDS } from '../capsule-records';
 import { debugShader } from '../debug-shaders';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
@@ -333,8 +335,8 @@ export interface Pipeline {
 	readonly depthWrite: boolean;
 	/** GL's depth function for its depth test, in the backend's depth mode. */
 	readonly depthFunc: number;
-	/** True when it writes color. */
-	readonly colorWrite: boolean;
+	/** The color channels it writes, as a mask from red's bit up. */
+	readonly colorWrite: number;
 	/** The blend mode: a `STATE_BLEND_*` flag, or 0 for none. */
 	readonly blend: number;
 	/** True when the fragment's alpha decides which of the pixel's samples it covers. */
@@ -513,6 +515,12 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	templates[TEMPLATE_AO_DEPTH] = { shader: shaders.ao, pipeline: 'depth' };
 	templates[TEMPLATE_AO] = { shader: shaders.ao, pipeline: 'horizon' };
 	templates[TEMPLATE_AO_DENOISE] = { shader: shaders.ao, pipeline: 'denoise' };
+	// Capsule shadows read one capsule's record for each instance.
+	templates[TEMPLATE_CAPSULE] = {
+		shader: shaders.capsule,
+		pipeline: 'main',
+		vertices: CAPSULE_RECORDS,
+	};
 	// Depth of field's steps read the same one-sample copy of the depth.
 	templates[TEMPLATE_DOF_SETUP] = { shader: shaders.dof, pipeline: 'setup' };
 	templates[TEMPLATE_DOF_BLUR] = { shader: shaders.dof, pipeline: 'gather' };

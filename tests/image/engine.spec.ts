@@ -607,6 +607,7 @@ const FIRST_USE_SKETCHES: Partial<Record<ShaderFeature, string>> = {
 	// The moment layer draws the sketch's blended panes once the page's switch turns it on, and its
 	// steps and the panes' moment builds load with them.
 	moment: 'tests/pages/sketches/moment-sketch.ts?mode=moment',
+	capsules: 'tests/pages/sketches/capsule-shadows-sketch.ts?capsules',
 };
 
 /** Page switches that a feature needs besides its sketch: the test switches that turn it on. */
@@ -678,6 +679,8 @@ const FIRST_USE_ALSO: Partial<Record<ShaderFeature, ShaderFeature>> = {
 	motion_blur: 'motion',
 	// The resolve follows each surface that moves by itself, which the motion pass draws too.
 	taa: 'motion',
+	// The capsules darken what ambient occlusion's steps leave, so those steps draw with them.
+	capsules: 'ao',
 };
 
 /**

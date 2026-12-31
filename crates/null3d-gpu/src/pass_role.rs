@@ -151,6 +151,8 @@ pub enum PassRole {
     SunReach = 66,
     /// The casters that never move of one shadow cascade, into the kept map of such casters.
     StillCascade = 67,
+    /// The capsule shadows over the camera's ambient occlusion.
+    Capsule = 68,
 }
 
 impl PassRole {
@@ -230,6 +232,7 @@ impl PassRole {
             Self::LocalExposure => "local exposure",
             Self::SunReach => "shadow reach",
             Self::StillCascade => "still cascade",
+            Self::Capsule => "capsule shadows",
         }
     }
 
@@ -338,6 +341,7 @@ impl PassRole {
         Self::LocalExposure,
         Self::SunReach,
         Self::StillCascade,
+        Self::Capsule,
     ];
 }
 

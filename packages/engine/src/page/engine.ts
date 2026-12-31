@@ -678,8 +678,8 @@ export interface EngineOptions {
 	 * they compile sooner on a visitor's first visit: `'local_lights'` for point and spot lights,
 	 * glTF files' among them, `'area_lights'` for rectangle and tube lights, `'environment'` for
 	 * the environment's light, `'probes'` for reflection probes and light probe grids,
-	 * `'screen_light'` for ambient occlusion, contact shadows and screen-space bounce light,
-	 * `'screen_reflections'` for screen-space reflections, and `'shadow_catcher'` for
+	 * `'screen_light'` for ambient occlusion, contact shadows, capsule shadows and screen-space
+	 * bounce light, `'screen_reflections'` for screen-space reflections, and `'shadow_catcher'` for
 	 * `materials.shadowCatcher`. It holds for the engine's whole life, on every GPU path, so no
 	 * shader builds again while the scene plays. The preset then draws no contact shadows and no
 	 * bounce light of its own when it lists `'screen_light'`. Development builds throw E1449 where
