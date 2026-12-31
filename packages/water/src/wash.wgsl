@@ -125,21 +125,37 @@ fn surface(input: SurfaceInput) -> Surface {
     let envelope = wash_envelope(p, frame.time, period, runUp, dry);
     // The map's border fades the wash so a box's edge never shows.
     let edge = shore_edge(p, material.shoreBox.xy, material.shoreBox.zw);
-    // The film that the recent swashes left, the thin sheet of the swash now, and the bright line
-    // at the front of the swash.
+    // The film that the recent swashes left, and the thin sheet of the swash now.
     let film = (1.0 - smoothstep(envelope - 0.08, envelope + 0.08, h)) * edge;
     let sheet = (1.0 - smoothstep(now - 0.05, now + 0.025, h)) * edge * smoothstep(0.02, 0.1, now);
-    let front = (1.0 - smoothstep(0.0, 0.09, abs(h - now))) * edge * smoothstep(0.02, 0.1, now);
+    // The foam that rides the sheet's leading edge trails a little behind it and stops at the water,
+    // so it never draws a line on dry sand.
+    let across = h - now;
+    let front = smoothstep(-0.22, -0.02, across)
+        * (1.0 - smoothstep(-0.02, 0.035, across)) * edge * smoothstep(0.02, 0.1, now);
     let flecks = 0.55 * value2(p * 0.9 + vec2f(frame.time * 0.12, 0.0))
         + 0.45 * value2(p * 2.3 - vec2f(0.0, frame.time * 0.09));
-    let foam = clamp(front * (0.5 + 0.5 * flecks) + sheet * 0.35 * smoothstep(0.55, 0.85, flecks), 0.0, 1.0);
-    let cover = clamp(film * material.wash.y + sheet * 0.15 + foam * 0.9, 0.0, 1.0);
+    // A slower noise groups the flecks into patches, so the foam breaks along the front.
+    let clumps = value2(p * 0.33 + vec2f(frame.time * 0.05, 1.7));
+    let lace = smoothstep(0.42, 0.78, flecks) * smoothstep(0.3, 0.7, clumps);
+    let foam = clamp(front * lace * 0.72 + sheet * 0.08 * smoothstep(0.72, 0.95, flecks), 0.0, 1.0);
+    // The swash sheet is thinnest at its front and deepens toward the waterline.
+    let deep = sheet * (0.3 + 0.7 * (1.0 - smoothstep(now - 0.35, now, h)));
+    let cover = clamp(film * material.wash.y + deep * 0.1 + foam * 0.8, 0.0, 1.0);
     if (cover <= 0.001) {
         s.alpha = 0.0;
         return s;
     }
-    s.baseColor = mix(material.film.rgb, vec3f(0.82), foam);
-    s.roughness = mix(material.film.w, 0.55, foam);
+    // The sheet is shallow clear water over the sand: a cool tint that gains a sky sheen at grazing
+    // view, with the film's warm tone showing where the swash has drawn back or is thin.
+    let shallow = vec3f(0.22, 0.42, 0.52);
+    let sky = vec3f(0.5, 0.66, 0.78);
+    let grazing = 1.0 - clamp(abs(input.viewDirection.y), 0.0, 1.0);
+    let base = mix(material.film.rgb, shallow, deep * 0.45);
+    let ripple = 0.72 + 0.56 * value2(p * 0.47 + vec2f(frame.time * 0.21, 3.1));
+    let sheen = mix(base, sky, clamp(deep * (0.4 + 0.4 * grazing * grazing) * ripple, 0.0, 1.0));
+    s.baseColor = mix(sheen, vec3f(0.8), foam);
+    s.roughness = mix(mix(material.film.w, 0.14, deep), 0.55, foam);
     s.alpha = cover;
     return s;
 }
