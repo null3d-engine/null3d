@@ -437,6 +437,26 @@ const caster = materials.unlit({ colorWrite: false, depthWrite: false, shadowSid
 scene.createMesh({ mesh: geometry.box(), material: caster, castShadows: true });
 ```
 
+## Mirrored objects and negative scales
+
+An object with an odd number of negative scale axes, such as `scale: [-1, 1, 1]`, mirrors its mesh. It draws as the same mesh with its vertices mirrored and its triangles wound back, so one model serves for a left and a right door. A parent's scale counts too, and so does the scale of each row of an instance batch.
+
+- The outside of the mesh keeps its light, its bump and displacement maps, and the relief of its normal map. three.js turns the slopes along v over when the mesh has tangents and a negative scale.
+- A one-sided material shows the outside of the mesh and leaves the inside out, and the object's shadow follows.
+- A blended two-sided material draws the mesh's back faces first, then its front faces.
+- A custom material's `input.frontFacing` is true on the outside of the mesh.
+- A light probe inside a mirrored closed mesh counts as inside a solid, as it does in any closed mesh.
+
+One batch may hold rows of both signs. It then draws in two parts, one for each sign, where its material is one-sided, or is blended and two-sided without `forceSinglePass`. A level of detail with a one-sided material of its own counts too.
+
+Other batches keep one draw. A batch with room for more rows than it draws counts as one of both signs once a row of it mirrors. A static batch of both signs also culls each row on its own on WebGL2, not in groups of near rows. Give a very large static batch rows of one sign.
+
+Rows of `scene.addComputeInstances` that mirror a shape get the right light and `input.frontFacing`. On WebGPU, one draw keeps one cull state for all its rows, so a one-sided material shows the inside of the mirrored rows. Give that material `doubleSided: true`, or draw the rows with `scene.createInstances`, which tells their signs apart. See [instances counted on the GPU](feature-instances.md#the-count-and-the-instances-without-compute).
+
+You may change the sign of a scale at any time, and the next frame follows it. That frame builds the engine's draw tables again, as adding an object does, so do not change signs in every frame in a scene of many objects. The first mirrored object of a one-sided material may need a new GPU pipeline, and draws nothing until it is built. Make one in the setup when a scene mirrors objects later, as [Loading screens and warm-up](../guides/loading-screens.md) describes.
+
+The sign comes from the object, the row and their parents. A skeleton with a mirrored bone does not turn the faces of a skinned mesh around.
+
 ## Double-sided blended surfaces
 
 A blended surface with `doubleSided: true` draws in two draws. Its back faces draw first, then its front faces. So the near side of a glass box or a sphere always covers its far side, whatever the order of the mesh's triangles. Neighbors that share the mesh and the material draw together: all their back faces, then all their front faces.

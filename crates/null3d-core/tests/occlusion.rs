@@ -158,6 +158,13 @@ fn world_matrix(rot: [[f32; 3]; 3], scale: [f32; 3], at: [f32; 3]) -> [f32; 12] 
     m
 }
 
+/// True when the matrix mirrors what it places: its 3 x 3 part has a negative determinant.
+fn mirrors(m: &[f32; 12]) -> bool {
+    m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8])
+        + m[2] * (m[4] * m[9] - m[5] * m[8])
+        < 0.0
+}
+
 fn apply(m: &[f32; 12], p: [f32; 3]) -> [f32; 3] {
     std::array::from_fn(|r| {
         m[r * 4] * p[0] + m[r * 4 + 1] * p[1] + m[r * 4 + 2] * p[2] + m[r * 4 + 3]
@@ -200,6 +207,8 @@ fn reference(
             let det = v[0][0] * (v[1][1] * v[2][3] - v[1][3] * v[2][1])
                 - v[0][1] * (v[1][0] * v[2][3] - v[1][3] * v[2][0])
                 + v[0][3] * (v[1][0] * v[2][1] - v[1][1] * v[2][0]);
+            // A mirrored copy's outside turns clockwise, and its draw keeps that side.
+            let det = if mirrors(&item.world) { -det } else { det };
             if det <= 0.0 && !item.double_sided {
                 continue;
             }
@@ -465,6 +474,7 @@ fn random_scene(rng: &mut Rng) -> Scene {
             mesh: p.shape as u32,
             clip: clip_matrix(&view_proj, &p.world, [0.0; 3]),
             double_sided: p.double_sided,
+            mirrored: mirrors(&p.world),
         })
         .collect();
     let spheres = (0..400)
@@ -588,6 +598,7 @@ fn a_wall_hides_what_stands_behind_it_and_nothing_in_front() {
         mesh: 0,
         clip: clip_matrix(&view_proj, &wall, [0.0; 3]),
         double_sided: false,
+        mirrored: false,
     };
     buffer.draw(&jobs, &view_proj, &[mesh], &[blocker]).unwrap();
     assert!(buffer.is_active());
@@ -622,11 +633,32 @@ fn a_wall_hides_what_stands_behind_it_and_nothing_in_front() {
             mesh: 0,
             clip: clip_matrix(&view_proj, &plane, [0.0; 3]),
             double_sided,
+            mirrored: false,
         };
         buffer
             .draw(&jobs, &view_proj, std::slice::from_ref(&sheet), &[blocker])
             .unwrap();
         assert_eq!(buffer.hides([0.0, 0.0, 30.0], 1.0), hides);
+    }
+    // A mirrored wall of one face keeps its own outside: a mirror across its height leaves the
+    // same side away from the camera, so it blocks nothing, and one across its depth turns the
+    // outside toward the camera, so it blocks.
+    for (scale, hides) in [([-10.0, 10.0, 1.0], false), ([10.0, 10.0, -1.0], true)] {
+        let plane = world_matrix(rotation([0.0, 0.0, 0.0, 1.0]), scale, [0.0, -5.0, 10.0]);
+        let blocker = Blocker {
+            mesh: 0,
+            clip: clip_matrix(&view_proj, &plane, [0.0; 3]),
+            double_sided: false,
+            mirrored: true,
+        };
+        buffer
+            .draw(&jobs, &view_proj, std::slice::from_ref(&sheet), &[blocker])
+            .unwrap();
+        assert_eq!(
+            buffer.hides([0.0, 0.0, 30.0], 1.0),
+            hides,
+            "scale {scale:?}"
+        );
     }
 }
 
@@ -657,6 +689,7 @@ fn the_blockers_hand_out_each_triangle_as_8_rows() {
                 mesh: 0,
                 clip: clip_matrix(&view_proj, &wall, [0.0; 3]),
                 double_sided: false,
+                mirrored: false,
             }
         })
         .collect();

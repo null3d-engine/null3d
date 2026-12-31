@@ -296,6 +296,7 @@ fn frame(world: &mut World, jobs: &JobSystem, frame: u32, rng: &mut Rng) {
                 start,
                 end,
                 bucket,
+                bucket_base: 0,
                 base,
                 cell,
             });
@@ -797,6 +798,7 @@ fn drawing_blockers_and_testing_spheres_allocates_nothing() {
                 mesh: 0,
                 clip: clip_matrix(&view_proj, world, [0.0; 3]),
                 double_sided: false,
+                mirrored: false,
             });
         }
         buffer

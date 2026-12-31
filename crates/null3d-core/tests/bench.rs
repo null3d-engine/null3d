@@ -1005,6 +1005,7 @@ fn bench_software_occlusion() {
                             mesh: 0,
                             clip: clip_matrix(view_proj, world, offset),
                             double_sided: false,
+                            mirrored: false,
                         });
                     }
                     buffer

@@ -39,18 +39,18 @@ The tagged literal has three traps:
 
 ## 2. Surface functions
 
-The engine calls your function once per pixel and lights the result.
+The engine calls your function once per pixel and lights the result. `frontFacing` is true on the mesh's outside, also on an object with a negative scale, where the GPU's own front face is the inside.
 
 ```wgsl
 // Declared by the engine (do not declare these yourself):
 struct SurfaceInput {
   relativePosition: vec3f, // position relative to the camera; always precise
   worldPosition: vec3f,    // absolute world position; fewer digits far from the origin
-  normal: vec3f,           // unit normal, or the face's with flatShading; faces the camera on double-sided back faces
+  normal: vec3f,           // unit normal, or the face's with flatShading; faces the camera on the side away from the mesh's normals
   viewDirection: vec3f,    // unit direction from the surface toward the camera
   vertexColor: vec4f,      // vertex color with vertexColors on a mesh that has colors, else (1, 1, 1, 1)
   uv: vec2f,               // first UV set; meshes need UVs to draw with a custom material
-  frontFacing: bool,
+  frontFacing: bool,       // true on the mesh's outside, the side its vertex normals face
 };
 struct Surface {
   baseColor: vec3f,        // linear RGB
@@ -444,7 +444,7 @@ Water that shows its bed: give the custom material `transmission: 1`, `thickness
 
 Depth behind a blended sheet: declare `sceneInputs: ['sceneDepth']` and read `sceneDistance(uv)` or `sceneDepth(uv)` in the surface function, with `uv = input.fragCoord.xy / frame.resolution`. The water's depth is the gap between the sheet and the surface behind it: convert `input.fragCoord.z` with `engine_frame.camera_range` and subtract it from `sceneDistance(uv)`. Fade `s.alpha` over a band at the end of that gap, with foam where it closes, so the shore ends softly instead of on the sheet's edge. A sheet in the opaque pass, or in a scene or reflection pass, reads 0, the far plane. The material takes up to six textures of its own, also when it reads the depth, so a foam map or a mirror joins it. Docs: `api/materials` (The scene behind a surface), `shaders/surface-functions` (The scene's depth).
 
-Water that the camera can go under: give the material `doubleSided: true`, or the surface does not draw from below. Branch on `input.frontFacing`. On the back face, turn a ripple normal that the function built so it faces down. Set `s.reflection` to zero, since a reflection pass holds the world above. Use a thin `s.thickness`, such as 0.05, with `s.transmission` near 1. A custom effect gives the view under the water its tint (section 6). Docs: `shaders/surface-functions` (Water seen from below), `guides/custom-passes` (Example: under the water).
+Water that the camera can go under: give the material `doubleSided: true`, or the surface does not draw from below. Branch on `input.frontFacing`, which is false on the side away from the mesh's outside. There, turn a ripple normal that the function built so it faces down. Set `s.reflection` to zero, since a reflection pass holds the world above. Use a thin `s.thickness`, such as 0.05, with `s.transmission` near 1. A custom effect gives the view under the water its tint (section 6). Docs: `shaders/surface-functions` (Water seen from below), `guides/custom-passes` (Example: under the water).
 
 ## 8. Portable WGSL rules
 
@@ -455,7 +455,7 @@ These rules come from the capabilities browsers report; `shaders/wgsl-rules` lis
 3. Stay within these limits unless you check capabilities first. Vertex shaders: 16 attributes, built-ins included in compatibility mode, and no storage buffers. Fragment shaders: 4 storage buffers. Each stage: 16 sampled textures and 16 samplers, and 15 values passed between stages. Uniform data: 16 KB per binding. Compute: workgroups of at most 128 invocations, and 16 KB of workgroup memory. Textures: up to 4096 pixels.
 4. Do not use `f16`. The build rejects it, as it rejects every optional WebGPU feature, such as `enable subgroups;`. Write the math in `f32`.
 5. Do not read 32-bit float textures with filtering. Filtering them is an optional GPU feature, and some devices, such as iPads, lack it. Use `textureLoad`, or 16-bit float textures.
-6. Keep `textureSample` in uniform control flow, or use `textureSampleLevel` inside branches that differ between pixels. Chrome rejects the shader otherwise. `dpdy` has the opposite sign on WebGPU and WebGL2, so multiply a normal map's frame that you build from `dpdx` and `dpdy` by `sign(dot(cross(dpdx(relativePosition), dpdy(relativePosition)), normal))`, or the light falls on the wrong side of each bump. On a two-sided material, also multiply the frame by `select(-1.0, 1.0, input.frontFacing)`: a bump on the front is a hollow on the back.
+6. Keep `textureSample` in uniform control flow, or use `textureSampleLevel` inside branches that differ between pixels. Chrome rejects the shader otherwise. `dpdy` has the opposite sign on WebGPU and WebGL2, so multiply a normal map's frame that you build from `dpdx` and `dpdy` by `sign(dot(cross(dpdx(relativePosition), dpdy(relativePosition)), normal))`, or the light falls on the wrong side of each bump. On a two-sided material, also multiply the frame by `select(-1.0, 1.0, input.frontFacing)`: a bump on the mesh's outside is a hollow on its inside.
 7. WGSL's `%` on floats keeps the sign of the left operand, like C, so `-1.5 % 1.0` is `-0.5`, on both backends. For GLSL-style `mod`, write `x - y * floor(x / y)`. On integers, keep both values zero or more, or use `u32`: WebGL2 leaves `%` undefined for negative values.
 8. No storage buffers or storage textures in vertex shaders: per-instance data arrives as vertex attributes.
 9. Do not copy an array out of a uniform buffer: no `let` or by-value argument of an array, or of a struct that holds one. Some phone GPUs leave the copy's arrays empty on WebGL2. Read one element at a time, such as `params.weights[i]`.

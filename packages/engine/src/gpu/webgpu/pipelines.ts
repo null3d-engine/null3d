@@ -111,6 +111,7 @@ import {
 	STATE_DEPTH_EQUAL,
 	STATE_DEPTH_OR_EQUAL,
 	STATE_LINE_LIST,
+	STATE_MIRRORED,
 	STATE_NO_COLOR_WRITE,
 	STATE_NO_DEPTH_TEST,
 	STATE_NO_DEPTH_WRITE,
@@ -2838,7 +2839,11 @@ export class Pipelines {
 			primitive: {
 				topology: stateFlags & STATE_LINE_LIST ? 'line-list' : 'triangle-list',
 				cullMode:
-					stateFlags & STATE_CULL_NONE ? 'none' : stateFlags & STATE_CULL_FRONT ? 'front' : 'back',
+					stateFlags & STATE_CULL_NONE
+						? 'none'
+						: ((stateFlags & STATE_CULL_FRONT) !== 0) !== ((stateFlags & STATE_MIRRORED) !== 0)
+							? 'front'
+							: 'back',
 				frontFace: 'ccw',
 			},
 			// Reversed depth: 1 at the near plane, 0 at the far plane. Without the depth test a surface

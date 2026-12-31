@@ -362,8 +362,8 @@ fn edges_of(triangles: &[[u32; 3]]) -> (Vec<Edge>, bool) {
 }
 
 /// One blocker of a frame: the place of its mesh in the list that [`OcclusionBuffer::draw`]
-/// takes, the matrix from the mesh's space to clip space, and whether its material draws both
-/// faces of each triangle.
+/// takes, the matrix from the mesh's space to clip space, whether its material draws both faces of
+/// each triangle, and whether its transform mirrors it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Blocker {
     /// The mesh's index in the list of blocker meshes.
@@ -372,6 +372,9 @@ pub struct Blocker {
     pub clip: [f32; 16],
     /// True when the material draws both faces of each triangle.
     pub double_sided: bool,
+    /// True when the object's world matrix mirrors its mesh. The mesh's outside then turns
+    /// clockwise on the screen, and its draw culls the counterclockwise triangles.
+    pub mirrored: bool,
 }
 
 /// The matrix from an object's space to clip space: a view-projection matrix for positions
@@ -925,7 +928,7 @@ fn prepare(
     let mut near = f64::NEG_INFINITY;
     for (t, tri) in mesh.triangles.iter().enumerate() {
         let [a, b, c] = tri.map(corner);
-        codes[t] = facing(a, b, c, front_only);
+        codes[t] = facing(a, b, c, front_only, blocker.mirrored);
         if codes[t] == 0 {
             continue;
         }
@@ -1032,14 +1035,16 @@ fn transform(mesh: &BlockerMesh, m: &[f32; 16], out: &mut [[f32; 4]]) {
 
 /// How a triangle in clip space faces the camera: 1 for counterclockwise on the screen, the
 /// front face, -1 for the back face, and 0 when it does not draw: edge-on, or a back face of a
-/// blocker that draws front faces alone. The sign is that of the triangle's homogeneous
-/// determinant, which holds for the part in front of the camera even when a corner lies behind it.
+/// blocker that draws front faces alone. The front face of a `mirrored` blocker turns clockwise.
+/// The sign is that of the triangle's homogeneous determinant, which holds for the part in front of
+/// the camera even when a corner lies behind it.
 #[inline(always)]
-fn facing(a: [f64; 4], b: [f64; 4], c: [f64; 4], front_only: bool) -> i8 {
-    let det = a[0] * (b[1] * c[3] - b[3] * c[1]) - a[1] * (b[0] * c[3] - b[3] * c[0])
+fn facing(a: [f64; 4], b: [f64; 4], c: [f64; 4], front_only: bool, mirrored: bool) -> i8 {
+    let turn = a[0] * (b[1] * c[3] - b[3] * c[1]) - a[1] * (b[0] * c[3] - b[3] * c[0])
         + a[3] * (b[0] * c[1] - b[1] * c[0]);
     let length = |p: [f64; 4]| (p[0] * p[0] + p[1] * p[1] + p[3] * p[3]).sqrt();
     let scale = length(a) * length(b) * length(c);
+    let det = if mirrored { -turn } else { turn };
     if det > EDGE_ON * scale {
         1
     } else if det < -EDGE_ON * scale && !front_only {

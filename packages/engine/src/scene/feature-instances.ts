@@ -403,7 +403,10 @@ function writeRows(batch: InstanceBatch, values: Float32Array, count: number): v
 		// that axis's scale and its direction is the rotation's basis vector. The length is worked
 		// out here rather than with Math.hypot, which keeps its arguments in an array that a frame
 		// would allocate.
-		const sx = Math.sqrt(m00 * m00 + m10 * m10 + m20 * m20) || 1;
+		// A matrix that mirrors holds no rotation, so its first axis takes the sign.
+		const turn =
+			m00 * (m11 * m22 - m12 * m21) - m01 * (m10 * m22 - m12 * m20) + m02 * (m10 * m21 - m11 * m20);
+		const sx = (Math.sqrt(m00 * m00 + m10 * m10 + m20 * m20) || 1) * (turn < 0 ? -1 : 1);
 		const sy = Math.sqrt(m01 * m01 + m11 * m11 + m21 * m21) || 1;
 		const sz = Math.sqrt(m02 * m02 + m12 * m12 + m22 * m22) || 1;
 		scales[row * 3] = sx;

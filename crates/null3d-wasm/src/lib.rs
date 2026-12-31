@@ -1353,6 +1353,7 @@ pub fn update_transforms() -> u32 {
     };
     with_engine(|e| {
         e.scene.update_transforms(jobs);
+        e.structure_changed |= e.scene.take_mirror_changed();
         0
     })
 }
@@ -1363,6 +1364,7 @@ pub fn update_transforms() -> u32 {
 pub fn update_late_transforms() -> u32 {
     with_engine(|e| {
         e.scene.update_late_transforms();
+        e.structure_changed |= e.scene.take_mirror_changed();
         0
     })
 }
@@ -1382,6 +1384,7 @@ pub fn update_batches(frame: u32) -> u32 {
     };
     with_engine(|e| {
         e.batches.update(jobs, frame, e.scene.cell_table_mut());
+        e.structure_changed |= e.batches.take_mirror_changed();
         0
     })
 }
