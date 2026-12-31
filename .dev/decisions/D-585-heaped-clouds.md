@@ -1,7 +1,7 @@
 # D-585: The volumetric clouds are heaps of round lumps with solid bodies
 
 Status: decided and built, for the clouds of the five flat keys and for the layered clouds, on every
-preset that marches them. The GPU times are of an earlier build of this march.
+preset that marches them. A Mac measured its GPU time.
 
 Summary: The noise field holds round lumps, and the marches use them to build heads with dark folds
 between them. The bodies are 5 and 4 times as dense to the eye as to their shadows. In six test
@@ -129,17 +129,31 @@ root mean square error of the opacity at a cover of 0.42, from 1.4 to 3 degrees 
 A blur that began at half a texel made the sky's environment maps worse, which march 16 steps at most.
 It wiped out the lumps, whose reads stand for far wider parts of the noise.
 
-On an Apple GPU, the clouds and the sky of an earlier build of this march took these times in each frame
-on High, the middle of three rounds:
+On an Apple M5 Max, the clouds and the sky took these times in each frame on High. Each figure is the middle
+of three rounds, with the finished march against `main` before it:
 
-| Demo | Camera | Before, ms | That build, ms |
+| Demo | Camera | Before, ms | Now, ms |
 | --- | --- | --- | --- |
-| Creek, flat keys | still | 0.54 | 1.11 |
-| Creek, flat keys | flying | 0.57 | 1.23 |
-| Island, layered | still | 11.38 | 7.72 |
-| Island, layered | flying | 10.12 | 4.99 |
+| Creek, flat keys | still | 0.31 | 0.91 |
+| Creek, flat keys | flying | 0.32 | 0.71 |
+| Island, layered | still | 7.69 | 8.77 |
+| Island, layered | flying | 6.01 | 6.57 |
 
-That build had neither the 128 steps near the horizon nor the short first steps.
+The whole frame of the Creek went from 25.0 to 26.0 ms with a still camera and from 22.9 to 23.2 ms in flight.
+The Island went from 32.6 to 33.5 ms, and from 29.7 to 29.4 ms. In flight, the Island's rounds on `main` lie
+between 6.01 and 8.85 ms, so its small change there says nothing. An earlier build, without the last reads near
+the horizon, drew the Island in less time than the `main` of its day.
+
+The grain test on the same GPU gives these levels of 255, on WebGPU and WebGL2. The first two rows are over
+their limits on both builds, and nearer to them now ([gaps](../gaps.md)):
+
+| Layered clouds | Limit | Before | Now |
+| --- | --- | --- | --- |
+| Drifting sea, from its settled view | 2 | 4.000, 3.977 | 2.088, 2.082 |
+| Pattern of the grain along the horizon, a correlation | 0.15 | 0.400, 0.412 | 0.221, 0.224 |
+| Settled view, from the reference | 4 | 1.555, 1.540 | 3.396, 3.353 |
+| Half scale, just after a turn | 6 | 4.162, 4.328 | 5.567, 5.468 |
+| Half scale, just after a drift | 6.5 | 4.497, 4.377 | 5.632, 5.718 |
 
 Three views at 384 x 216 give the grain of one march, the root mean square against 48 marches with
 other starts:
@@ -233,7 +247,7 @@ eighth deeper at a cover of 0.4, and a tenth to a fifth shallower at 0.5 and 0.6
   a tenth at most, and moves the far clouds 7 to 25 levels away from a fine picture, where they stand at 4.
 - **Wider limits in motion at half the render scale.** The owner accepted this for the sharper look. The
   layered case of the grain test allows 6 levels just after a turn, where it allowed 5, and 6.5 just after a
-  drift, where it allowed 4.5. The software GPU reads 5.41 and 5.75 on WebGL2. The rest of the error lies on the
+  drift, where it allowed 4.5. The software GPU reads 5.41 and 5.75 on WebGL2, and an Apple GPU 5.47 and 5.72. The rest of the error lies on the
   outlines: a pixel in motion holds one march, so a hard outline has steps until the view settles. The clouds stand
   in the same places and leave no trail. More marches at the outlines would smooth them, for more GPU time in
   every frame of motion. Nobody has measured that cost.
