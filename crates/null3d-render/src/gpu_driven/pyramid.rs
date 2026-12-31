@@ -256,6 +256,14 @@ impl Pyramids {
     /// occluders.
     pub(super) const UPLOAD_BYTES: usize = MAX_BATCHES * BATCH_BYTES as usize + 4;
 
+    /// Forgets the depth that each view's group names, once the frame made the graph's textures
+    /// again. A view whose occlusion rests in that frame binds the new one when it culls again.
+    pub(super) fn forget_sources(&mut self) {
+        for pyramid in self.views.iter_mut().flatten() {
+            pyramid.bound_depth = 0;
+        }
+    }
+
     /// Forgets every pyramid and the pipelines, so the next frames make them again, after the
     /// thread that draws replaced the GPU.
     pub(super) fn forget_gpu(&mut self) {

@@ -259,6 +259,12 @@ export interface GlslTemplate {
 	 */
 	readonly objects?: boolean;
 	/**
+	 * True for a template that draws objects of the scene or particles, the same ones as
+	 * `Pipelines.skipsRefused` names on WebGPU. When the driver refuses one of its programs twice,
+	 * its draws draw nothing and the frames go on. A refusal in any other template ends the frames.
+	 */
+	readonly skipsRefused?: boolean;
+	/**
 	 * For a template whose builds compile ahead of the pipelines that take them, once a preload has
 	 * brought their file: when they start.
 	 *
@@ -343,9 +349,9 @@ export interface Program {
 	/** In development builds, when a program of the queue started to compile. */
 	startedAt?: number;
 	/**
-	 * For a program of a template that draws the scene's meshes: its template and permutation, which
-	 * name it, and whether the driver refused to link it twice, which leaves its draws drawing
-	 * nothing while the frames go on.
+	 * For a program of a template that skips a refused program's draws (`skipsRefused`): its template
+	 * and permutation, which name it, and whether the driver refused to link it twice, which leaves
+	 * its draws drawing nothing while the frames go on.
 	 */
 	objects?: { readonly template: number; readonly permutation: number; refused: boolean };
 }
@@ -385,7 +391,13 @@ export interface Pipeline {
  */
 export function customTemplate(shader: CustomShader): GlslTemplate {
 	return shader.kind === undefined
-		? { shader: shader.variants, pipeline: 'main', meshPrepass: true, objects: true }
+		? {
+				shader: shader.variants,
+				pipeline: 'main',
+				meshPrepass: true,
+				objects: true,
+				skipsRefused: true,
+			}
 		: { shader: shader.variants, pipeline: 'main' };
 }
 
@@ -397,6 +409,7 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		pipeline: 'main',
 		meshPrepass: true,
 		objects: true,
+		skipsRefused: true,
 	});
 	templates[TEMPLATE_INSTANCED_LIT] = mesh(shaders.lit);
 	templates[TEMPLATE_INSTANCED_UNLIT] = mesh(shaders.unlit);
@@ -412,30 +425,54 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		shader: shaders.shadow_depth,
 		pipeline: 'main',
 		objects: true,
+		skipsRefused: true,
 	};
 	templates[TEMPLATE_SHADOW_CUTOUT] = {
 		shader: shaders.shadow_cutout,
 		pipeline: 'main',
 		objects: true,
+		skipsRefused: true,
 	};
 	templates[TEMPLATE_SHADOW_CUTOUT_MAP] = {
 		shader: shaders.shadow_cutout_map,
 		pipeline: 'main',
 		objects: true,
+		skipsRefused: true,
 	};
 	templates[TEMPLATE_OUTLINE_MASK] = {
 		shader: shaders.outline_mask,
 		pipeline: 'main',
 		objects: true,
+		skipsRefused: true,
 	};
-	templates[TEMPLATE_TONE_MASK] = { shader: shaders.tone_mask, pipeline: 'main' };
-	templates[TEMPLATE_MOTION] = { shader: shaders.motion, pipeline: 'main', objects: true };
-	templates[TEMPLATE_PICK] = { shader: shaders.pick, pipeline: 'main', objects: true };
-	templates[TEMPLATE_PICK_MAPS] = { shader: shaders.pick_maps, pipeline: 'main', objects: true };
+	templates[TEMPLATE_TONE_MASK] = {
+		shader: shaders.tone_mask,
+		pipeline: 'main',
+		skipsRefused: true,
+	};
+	templates[TEMPLATE_MOTION] = {
+		shader: shaders.motion,
+		pipeline: 'main',
+		objects: true,
+		skipsRefused: true,
+	};
+	templates[TEMPLATE_PICK] = {
+		shader: shaders.pick,
+		pipeline: 'main',
+		objects: true,
+		skipsRefused: true,
+	};
+	templates[TEMPLATE_PICK_MAPS] = {
+		shader: shaders.pick_maps,
+		pipeline: 'main',
+		objects: true,
+		skipsRefused: true,
+	};
 	templates[TEMPLATE_PICK_TEXTURE_MAPS] = {
 		shader: shaders.pick_texture_maps,
 		pipeline: 'main',
 		objects: true,
+		skipsRefused: true,
 	};
 	templates[TEMPLATE_PICK_RESOLVE] = { shader: shaders.pick_resolve, pipeline: 'main' };
 	// Sprites turn their quads to face the camera, so their prepass draws with their own vertex
@@ -445,12 +482,14 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		pipeline: 'main',
 		meshPrepass: true,
 		early: 'play',
+		skipsRefused: true,
 	};
 	templates[TEMPLATE_SPRITE_MAP] = {
 		shader: shaders.sprite_map,
 		pipeline: 'main',
 		meshPrepass: true,
 		early: 'play',
+		skipsRefused: true,
 	};
 	// Particles read their system's records, one for each instance.
 	templates[TEMPLATE_PARTICLE] = {
@@ -458,6 +497,7 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		pipeline: 'main',
 		vertices: PARTICLE_RECORDS,
 		objects: true,
+		skipsRefused: true,
 	};
 	templates[TEMPLATE_PARTICLE_MAP] = {
 		shader: shaders.particle_map,
@@ -465,11 +505,22 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		vertices: PARTICLE_RECORDS,
 		objects: true,
 		early: 'start',
+		skipsRefused: true,
 	};
 	// The soft particles' depth copy reads the one-sample copy of the depth that the backend keeps.
 	templates[TEMPLATE_PARTICLE_DEPTH] = { shader: shaders.particle_depth, pipeline: 'main' };
-	templates[TEMPLATE_LINE] = { shader: shaders.line, pipeline: 'main', early: 'play' };
-	templates[TEMPLATE_LINE_LIT] = { shader: shaders.line_lit, pipeline: 'main', early: 'play' };
+	templates[TEMPLATE_LINE] = {
+		shader: shaders.line,
+		pipeline: 'main',
+		early: 'play',
+		skipsRefused: true,
+	};
+	templates[TEMPLATE_LINE_LIT] = {
+		shader: shaders.line_lit,
+		pipeline: 'main',
+		early: 'play',
+		skipsRefused: true,
+	};
 	templates[TEMPLATE_BACKGROUND] = {
 		shader: shaders.background,
 		pipeline: 'main',
@@ -587,21 +638,48 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		shader: shaders.moment_smaa_resolve,
 		pipeline: 'main',
 	};
-	templates[TEMPLATE_MOMENT_LIT] = { shader: shaders.moment_lit, pipeline: 'main' };
+	templates[TEMPLATE_MOMENT_LIT] = {
+		shader: shaders.moment_lit,
+		pipeline: 'main',
+		skipsRefused: true,
+	};
 	templates[TEMPLATE_MOMENT_STANDARD_MAPS] = {
 		shader: shaders.moment_standard_maps,
 		pipeline: 'main',
+		skipsRefused: true,
 	};
-	templates[TEMPLATE_MOMENT_UNLIT] = { shader: shaders.moment_unlit, pipeline: 'main' };
-	templates[TEMPLATE_MOMENT_UNLIT_MAP] = { shader: shaders.moment_unlit_map, pipeline: 'main' };
-	templates[TEMPLATE_MOMENT_SPRITE] = { shader: shaders.moment_sprite, pipeline: 'main' };
-	templates[TEMPLATE_MOMENT_SPRITE_MAP] = { shader: shaders.moment_sprite_map, pipeline: 'main' };
+	templates[TEMPLATE_MOMENT_UNLIT] = {
+		shader: shaders.moment_unlit,
+		pipeline: 'main',
+		skipsRefused: true,
+	};
+	templates[TEMPLATE_MOMENT_UNLIT_MAP] = {
+		shader: shaders.moment_unlit_map,
+		pipeline: 'main',
+		skipsRefused: true,
+	};
+	templates[TEMPLATE_MOMENT_SPRITE] = {
+		shader: shaders.moment_sprite,
+		pipeline: 'main',
+		skipsRefused: true,
+	};
+	templates[TEMPLATE_MOMENT_SPRITE_MAP] = {
+		shader: shaders.moment_sprite_map,
+		pipeline: 'main',
+		skipsRefused: true,
+	};
 	// Decals draw in a pass of their own, never in the depth prepass.
-	templates[TEMPLATE_DECAL] = { shader: shaders.decal, pipeline: 'main', early: 'play' };
+	templates[TEMPLATE_DECAL] = {
+		shader: shaders.decal,
+		pipeline: 'main',
+		early: 'play',
+		skipsRefused: true,
+	};
 	templates[TEMPLATE_DECAL_MAPS] = {
 		shader: shaders.decal_maps,
 		pipeline: 'main',
 		early: 'play',
+		skipsRefused: true,
 	};
 	// The automatic exposure meters with its downsample on WebGL2, which has no compute shaders.
 	templates[TEMPLATE_EXPOSURE_LUMINANCE] = { shader: shaders.exposure, pipeline: 'downsample' };

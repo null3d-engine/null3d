@@ -20,6 +20,7 @@
 
 use std::collections::TryReserveError;
 use std::ops::Range;
+use std::simd::StdFloat;
 use std::simd::prelude::*;
 
 use crate::alloc::renew_room;
@@ -125,6 +126,60 @@ impl Frustum {
             .iter()
             .all(|p| x * p[0] + y * p[1] + z * p[2] + p[3] >= limit)
     }
+}
+
+/// The distance from the camera to the far side of the farthest sphere of `rows` in `frustum`, or 0
+/// without one. `offset` gives what to add to a row's center to place it relative to the camera,
+/// and `end` the distance past which the row does not count: it counts while its nearest point lies
+/// within that distance. A hidden sphere, whose radius is negative, and an unbounded one never
+/// count.
+#[inline(always)]
+pub(crate) fn farthest_sphere(
+    frustum: &Frustum,
+    spheres: &SphereArrays<'_>,
+    rows: usize,
+    offset: impl Fn(usize) -> [f32; 3],
+    end: impl Fn(usize) -> f32,
+) -> f32 {
+    let planes = frustum.planes.map(|p| p.map(f32x4::splat));
+    let rows = rows.min(shortest(spheres));
+    let mut far = f32x4::splat(0.0);
+    let mut first = 0;
+    while first < rows {
+        // The lanes past the last row repeat it.
+        let row = |lane: usize| (first + lane).min(rows - 1);
+        let ends = f32x4::from_array([0, 1, 2, 3].map(|lane| end(row(lane))));
+        if ends.simd_lt(f32x4::splat(0.0)).all() {
+            first += 4;
+            continue;
+        }
+        let read = |values: &[f32]| {
+            values[first..].first_chunk().map_or_else(
+                || f32x4::from_array([0, 1, 2, 3].map(|k| values[row(k)])),
+                |&v| f32x4::from_array(v),
+            )
+        };
+        let offsets = [0, 1, 2, 3].map(|lane| offset(row(lane)));
+        let place = |values: &[f32], axis: usize| {
+            read(values) + f32x4::from_array(offsets.map(|offset| offset[axis]))
+        };
+        let (x, y, z) = (
+            place(spheres.xs, 0),
+            place(spheres.ys, 1),
+            place(spheres.zs, 2),
+        );
+        let radius = read(spheres.radii);
+        let center = (x * x + y * y + z * z).sqrt();
+        let mut counts = radius.simd_ge(f32x4::splat(0.0))
+            & radius.simd_lt(f32x4::splat(UNBOUNDED_RADIUS))
+            & (center - radius).simd_le(ends);
+        for p in &planes {
+            counts &= (x * p[0] + y * p[1] + z * p[2] + p[3]).simd_ge(-radius);
+        }
+        far = far.simd_max(counts.select(center + radius, f32x4::splat(0.0)));
+        first += 4;
+    }
+    far.reduce_max()
 }
 
 /// Scales a plane to a unit normal, or returns a plane that keeps everything when the normal

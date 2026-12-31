@@ -5249,7 +5249,7 @@ impl SceneSettings {
                 frustum: Frustum::from_view_projection(&lens.view_projection(world, aspect)),
                 layers: self.views[ViewId::CAMERA.index()].layers(),
             };
-            let raw = farthest_receiver_distance(scene, parity, &view);
+            let raw = farthest_receiver_distance(scene, input.batches, parity, &view);
             let previous = self.lighting.auto_shadow_distance;
             let held = if raw > 0.0 {
                 ladder_distance(previous, raw)

@@ -64,6 +64,12 @@ export default defineSketch(({ materials }) => {
 	materials.shader({ wgsl: waves, uniforms: { height: '0.2' } });
 	// @ts-expect-error: uvTransform is not a value of a custom material.
 	wavy.set({ uvTransform: { offset: [0, 0] } });
+	wavy.set({ probeReflections: false, environmentDiffuse: false });
+	wavy.set({ iridescenceIor: 1.4, iridescenceThicknessRange: [150, 350] });
+	// @ts-expect-error: a custom material takes no standard maps, so normalScale is not one of its values.
+	wavy.set({ normalScale: [1, 1] });
+	// @ts-expect-error: a custom material's light has no anisotropy.
+	wavy.set({ anisotropyRotation: 1 });
 
 	// setUniform takes one value at a time, by name, as the value itself.
 	wavy.setUniform('height', 0.4);
@@ -131,5 +137,6 @@ fn surface(input: SurfaceInput) -> Surface { return defaultSurface(input); }
 	// checks each name when the call runs.
 	materials.shader({ wgsl: unseen, textures: { anything: image } });
 	const loose = materials.shader({ wgsl: unseen, uniforms: { anything: [1, 2, 3, 4, 5] } });
+	loose.set({ probeReflections: false, iridescenceIor: 1.4 });
 	loose.set({ whatever: 1, roughness: 0.5 });
 });
