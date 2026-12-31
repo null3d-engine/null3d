@@ -1,8 +1,7 @@
 // Compiles every variant of the generated shader modules in this browser. Each GLSL program must
 // compile and link in WebGL2, and every uniform block and texture that the reflection names must
 // be declared in its source. The ones that the driver removed, because the program never reads
-// them, are listed apart. Each WGSL module must compile in WebGPU when the browser has it,
-// with the device feature `shader-f16` for the modules at half precision where the adapter has it.
+// them, are listed apart. Each WGSL module must compile in WebGPU when the browser has it.
 // Failures carry the browser's info logs. Programs that link at the second try after Safari's random
 // Metal fault are listed apart. The result gives the time the GLSL programs took.
 // With `?part=k&parts=n`, the page downloads and checks only part k of n of the shader builds, so
@@ -109,7 +108,6 @@ run('shaders', async () => {
 		renderer: glsl.renderer,
 		webgpu: wgsl.webgpu,
 		wgslModules: wgsl.modules,
-		wgslSkipped: wgsl.skipped,
 		// What the part's share holds, so a part whose modules all need 16-bit floats reads as
 		// checked on a GPU that has none rather than as one that drew nothing.
 		wgslExpected: checked.wgsl.length,

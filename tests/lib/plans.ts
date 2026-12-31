@@ -2571,7 +2571,6 @@ export function creekCostPlan(): PlanItem<Check>[] {
 		['aa-none', ['antialias=none']],
 		['prepass', ['prepass=on']],
 		['hdr-off', ['hdr=off']],
-		['half-float', ['half=on']],
 		['live', []],
 		['live-settled', ['settle=150', 'windows=2']],
 		['live-prod', ['settle=150', 'windows=2']],

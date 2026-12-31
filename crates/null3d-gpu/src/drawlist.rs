@@ -1105,10 +1105,6 @@ pub mod permutation {
     /// it marks a mesh template's pipeline, which the backend draws with the vertex shader of the
     /// template's build without the bit and a fragment shader that writes nothing.
     pub const PREPASS: u32 = 4096;
-    /// The fragment shader does its color math at half precision: lighting, tone mapping and
-    /// sRGB encoding. WebGPU builds use 16-bit floats, which need the device feature
-    /// `shader-f16`, and WebGL2 builds run that math at `mediump`.
-    pub const HALF: u32 = 8192;
     /// The shadow depth template moves the back faces of a caster that draws only those toward
     /// the light, by up to a texel of the map it draws into. A back face that lies on a receiver,
     /// such as a box's bottom on the ground, then stays in front of it. Without it, a caster's
@@ -1208,7 +1204,7 @@ pub mod permutation {
     pub const WEIGHTED: u32 = 1 << 31;
 
     /// Every bit with its name: the shader def that turns its code on, in bit order.
-    pub const NAMES: [(&str, u32); 38] = [
+    pub const NAMES: [(&str, u32); 37] = [
         ("DRAW_INDEX", DRAW_INDEX),
         ("TONE_MAP", TONE_MAP),
         ("VERTEX_COLOR", VERTEX_COLOR),
@@ -1224,7 +1220,6 @@ pub mod permutation {
         ("CLOUD_FOG", CLOUD_FOG),
         ("DEBUG_VIEW_HIGH", DEBUG_VIEW_HIGH),
         ("PREPASS", PREPASS),
-        ("HALF", HALF),
         ("CASTER_OFFSET", CASTER_OFFSET),
         ("UPSCALE", UPSCALE),
         ("BLOOM", BLOOM),
@@ -1261,11 +1256,11 @@ pub mod permutation {
     ];
 
     /// The bits that a device fixes when the engine starts, the same in every pipeline it builds:
-    /// the draw index where WebGL2 has multi-draw, tone mapping in the shader where the device
-    /// draws scene color in 8 bits, and half precision where the device draws with it. The shader
+    /// the draw index where WebGL2 has multi-draw, and tone mapping in the shader where the
+    /// device draws scene color in 8 bits. The shader
     /// build writes the engine's variants into one module for each GPU path and each value of
     /// these bits, and a page loads only its own.
-    pub const DEVICE: u32 = DRAW_INDEX | TONE_MAP | HALF;
+    pub const DEVICE: u32 = DRAW_INDEX | TONE_MAP;
 
     /// Bits that only make sense beside another bit, as (bit, the bit it needs). The shader build
     /// writes no build that has the first without the second, and no pipeline asks for one.

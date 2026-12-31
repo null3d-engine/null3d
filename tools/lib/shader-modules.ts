@@ -152,9 +152,8 @@ export function isShaderModule(name: string): boolean {
 		name === 'shader-features.ts' ||
 		name === 'shader-permutations.ts' ||
 		/^shaders-[a-z0-9-]+-(wgsl|glsl)\.ts$/.test(name) ||
-		// A target's table of builds that need several features, one file for each family and each
-		// value of the half-precision bit: `shaders-wgsl-combos-bump` and
-		// `shaders-wgsl-combos-bump-half`, and the same for GLSL. The family names the key's first
+		// A target's table of builds that need several features, one file for each family, such as
+		// `shaders-wgsl-combos-bump`, and the same for GLSL. The family names the key's first
 		// features, and a later feature adds another file.
 		/^shaders-(wgsl|glsl)-combos(-[a-z0-9-]+)*\.ts$/.test(name) ||
 		/^shader-paragraphs-(wgsl|glsl)(-[a-z0-9-]+)*\.js$/.test(name) ||

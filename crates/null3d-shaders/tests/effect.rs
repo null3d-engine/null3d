@@ -103,12 +103,11 @@ fn an_effect_that_reads_depth_has_a_multisampled_webgpu_build() {
 }
 
 #[test]
-fn a_tone_curve_builds_into_every_variant_of_the_final_pass_but_half() {
+fn a_tone_curve_builds_into_every_variant_of_the_final_pass() {
     let built = compile(REINHARD).expect("the curve builds");
     assert_eq!(built.function, "toneCurve");
     assert!(built.uniforms.is_empty());
     assert_eq!(built.variants.len(), 8, "{:?}", built.variants.keys());
-    assert!(built.variants.keys().all(|name| !name.contains("half")));
     assert!(built.variants.contains_key("webgl2_fxaa_bloom"));
     let wgsl = &built.variants["webgpu_bloom"].wgsl.as_ref().unwrap().source;
     assert!(wgsl.contains("toneCurve"), "{wgsl}");

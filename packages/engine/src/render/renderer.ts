@@ -3,7 +3,7 @@
 // Each GPU path's renderers load on demand, in a file of their own, so a thread downloads only the
 // renderers of the path that it draws with.
 
-import { FORMAT_RG11B10_UFLOAT, PERMUTATION_HALF } from '../generated/gpu';
+import { FORMAT_RG11B10_UFLOAT } from '../generated/gpu';
 import {
 	type DeviceShaders,
 	type FirstUseShaders,
@@ -461,7 +461,7 @@ interface GpuDevice {
  * ask for the same device.
  */
 function requestKey({ forceCompat, powerPreference, timestamps, device }: DeviceRequest): string {
-	const { capabilities, sceneColor, effectsSceneColor, shaderBits, storageBindingBytes } = device;
+	const { capabilities, sceneColor, effectsSceneColor, storageBindingBytes } = device;
 	return [
 		forceCompat === true,
 		powerPreference,
@@ -469,7 +469,6 @@ function requestKey({ forceCompat, powerPreference, timestamps, device }: Device
 		capabilities,
 		sceneColor,
 		effectsSceneColor,
-		shaderBits & PERMUTATION_HALF,
 		storageBindingBytes,
 	].join();
 }
@@ -559,9 +558,6 @@ async function requestDevice(request: DeviceRequest, steps?: DrawingSteps): Prom
 	const { sceneColor, effectsSceneColor } = request.device;
 	if (sceneColor === FORMAT_RG11B10_UFLOAT || effectsSceneColor === FORMAT_RG11B10_UFLOAT)
 		requiredFeatures.push(adapterFeature(adapter, 'rg11b10ufloat-renderable', 'its HDR color'));
-	// The device chose half precision only where the adapter offers 16-bit floats.
-	if (request.device.shaderBits & PERMUTATION_HALF)
-		requiredFeatures.push(adapterFeature(adapter, 'shader-f16', 'its half precision shaders'));
 	const binding = request.device.storageBindingBytes;
 	const device = await adapter.requestDevice({
 		requiredFeatures,

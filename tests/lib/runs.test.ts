@@ -1377,7 +1377,7 @@ describe('the checks plan', () => {
 		expect(sample).toBeLessThanOrEqual(400);
 		expect(firstUseSample).toBeGreaterThan(0);
 		expect(firstUseSample).toBeLessThanOrEqual(400);
-		// The coat sample pairs the coat with shadows, row values and half precision, alone and together.
+		// The coat sample pairs the coat with shadows, row values and tone mapping, alone and together.
 		const sampledBuilds = [...glslProgramsByVariant()].filter(
 			([build, programs]) => programs > 0 && variantInShaderSet(build, 'coat-sample'),
 		);
@@ -1385,16 +1385,16 @@ describe('the checks plan', () => {
 			builds.some(([name]) =>
 				bits.every((bit) => `_${name.replaceAll('.', '_')}_`.includes(`_${bit}_`)),
 			);
-		for (const bit of ['receive_shadows', 'row_values', 'half', 'alpha_mask', 'vertex_tangent'])
+		for (const bit of ['receive_shadows', 'row_values', 'tone_map', 'alpha_mask', 'vertex_tangent'])
 			expect(pairs(sampledBuilds, [bit]), bit).toBe(true);
-		expect(pairs(sampledBuilds, ['receive_shadows', 'row_values', 'half'])).toBe(true);
+		expect(pairs(sampledBuilds, ['receive_shadows', 'row_values', 'tone_map'])).toBe(true);
 		// The first-use sample pairs the translucency builds with the same bits.
 		const sampledFirstUse = [...glslProgramsByName()].filter(
 			([name, programs]) => programs > 0 && inShaderSet(name, 'first-use-sample'),
 		);
-		for (const bit of ['translucency', 'receive_shadows', 'row_values', 'half'])
+		for (const bit of ['translucency', 'receive_shadows', 'row_values', 'tone_map'])
 			expect(pairs(sampledFirstUse, [bit]), bit).toBe(true);
-		expect(pairs(sampledFirstUse, ['translucency', 'receive_shadows', 'half'])).toBe(true);
+		expect(pairs(sampledFirstUse, ['translucency', 'receive_shadows', 'tone_map'])).toBe(true);
 		const partsOf = (plan: PlanItem<Check>[], set: string) =>
 			plan.filter((item) => item.check.kind === 'shaders' && item.path.endsWith(`set=${set}`));
 		const sampled = checksPlan({ shaders: 'sampled' });
@@ -2523,15 +2523,17 @@ describe('parseArgs', () => {
 
 	it('gives every page of the plan the switches of --switches', () => {
 		const plain = planItems(parseArgs(['--plan', 'depth'])) ?? [];
-		const half = planItems(parseArgs(['--plan', 'depth', '--switches', 'half=on'])) ?? [];
-		expect(half.map((item) => item.path)).toEqual(plain.map((item) => `${item.path}&half=on`));
-		const bench = parseArgs(['--plan', 'bench', '--switches', 'half=on&preset=ultra']);
-		expect(planItems(bench)?.every((item) => item.path.endsWith('&half=on&preset=ultra'))).toBe(
+		const switched = planItems(parseArgs(['--plan', 'depth', '--switches', 'prepass=on'])) ?? [];
+		expect(switched.map((item) => item.path)).toEqual(
+			plain.map((item) => `${item.path}&prepass=on`),
+		);
+		const bench = parseArgs(['--plan', 'bench', '--switches', 'prepass=on&preset=ultra']);
+		expect(planItems(bench)?.every((item) => item.path.endsWith('&prepass=on&preset=ultra'))).toBe(
 			true,
 		);
 		const checks = parseArgs(['--plan', 'governor', '--switches', 'render=main&display-check=off']);
 		expect(checks.switches).toBe('render=main&display-check=off');
-		expect(() => parseArgs(['--switches', '?half=on'])).toThrow(
+		expect(() => parseArgs(['--switches', '?prepass=on'])).toThrow(
 			'--switches: give page switches without the ?',
 		);
 	});

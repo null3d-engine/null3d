@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { coverModules, coverOf, coverPartsOf } from '../pages/lib/shader-list.ts';
 
 /** Permutation bits, two of which hold another's name. */
-const BITS = ['draw_index', 'skin', 'half', 'alpha_mask', 'alpha_mask_edge', 'fxaa', 'morph'];
+const BITS = ['draw_index', 'skin', 'tone_map', 'alpha_mask', 'alpha_mask_edge', 'fxaa', 'morph'];
 
 /** Every build of `bits` over the variant `base`, but those that `never` refuses. */
 const buildsOf = (
@@ -48,7 +48,7 @@ describe('the cover of the shader builds', () => {
 		...buildsOf('webgl2', BITS, (on) => on.includes('fxaa') && on.includes('morph')).flatMap(
 			(variant) => [`lit.${variant}.main`, `lit.${variant}.mask`],
 		),
-		...buildsOf('webgl2', ['skin', 'half']).map((variant) => `shadow.${variant}.main`),
+		...buildsOf('webgl2', ['skin', 'tone_map']).map((variant) => `shadow.${variant}.main`),
 	];
 	const cover = coverOf(programs, BITS);
 
@@ -82,7 +82,9 @@ describe('the cover of the shader builds', () => {
 	it('covers a new bit, a new variant and a new shader by their names alone', () => {
 		const grown = [
 			...programs,
-			...buildsOf('webgl2', ['skin', 'half', 'new_bit']).map((variant) => `lit.${variant}.main`),
+			...buildsOf('webgl2', ['skin', 'tone_map', 'new_bit']).map(
+				(variant) => `lit.${variant}.main`,
+			),
 			...buildsOf('webgl2_caster', ['skin']).map((variant) => `lit.${variant}.main`),
 			'fresh.webgl2.main',
 		];
@@ -90,7 +92,7 @@ describe('the cover of the shader builds', () => {
 		expect(cover).toContain('fresh.webgl2.main');
 		expect(cover).toContain('lit.webgl2_caster.main');
 		expect(cover).toContain('lit.webgl2_caster_skin.main');
-		expect(cover.some((name) => name.includes('skin_half_new_bit'))).toBe(true);
+		expect(cover.some((name) => name.includes('skin_tone_map_new_bit'))).toBe(true);
 		expect(cover.some((name) => name.includes('webgl2_new_bit'))).toBe(true);
 	});
 

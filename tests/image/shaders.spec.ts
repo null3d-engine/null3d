@@ -17,7 +17,6 @@ interface ShaderResult {
 	renderer: string;
 	webgpu: boolean;
 	wgslModules: number;
-	wgslSkipped: number;
 	wgslExpected: number;
 	failures: { shader: string; stage: string; log: string }[];
 	relinked: { shader: string; stage: string; log: string }[];
@@ -83,15 +82,11 @@ for (let part = 1; part <= PARTS; part++)
 		expect(files.size).toBe(share.modules);
 		expect(result.glslPrograms + result.skipped.length).toBe(share.programsOf(files));
 		expect(result.glslPrograms + result.wgslExpected).toBeGreaterThan(0);
-		// A share may hold only modules that need 16-bit floats, which a GPU without them skips. The
-		// check then holds what the share holds: every module compiled or was skipped for that.
-		expect(result.wgslModules + result.wgslSkipped).toBe(result.wgslExpected);
+		expect(result.wgslModules).toBe(result.wgslExpected);
 		// Only programs that read the draw index may be skipped, and only without WEBGL_multi_draw,
 		// which Chrome on a real GPU always has.
 		if (result.multiDraw) expect(result.skipped).toEqual([]);
 		if (realGpu) {
-			// Chrome on a Mac's GPU offers 16-bit floats, so it compiles the half precision modules too.
-			expect(result.wgslSkipped).toBe(0);
 			expect(result.multiDraw).toBe(true);
 			expect(result.renderer.toLowerCase()).not.toContain('swiftshader');
 		}

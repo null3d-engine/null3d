@@ -62,7 +62,7 @@ Every other finding of the review is fixed or settled. The table names the code,
 | R6-02 | Mali array lowering in custom-material GLSL | `.dev/implementation-notes.md`, `crates/null3d-shaders/tests/material.rs` |
 | R6-03 | duplicate GLSL sources | `crates/null3d-shaders/src/typescript.rs` |
 | R7-01 | (see its fix group) | `crates/null3d-shaders/wgsl/lib/color.wgsl`, `crates/null3d-shaders/wgsl/lib/tonemap.wgsl` |
-| R7-02 | HALF roughness floor 0.089 | `crates/null3d-shaders/wgsl/lib/half.wgsl`, `crates/null3d-shaders/tests/build.rs` |
+| R7-02 | roughness floor of the half precision builds | Settled: the engine has no such builds, [D-09](decisions/D-09-half-precision.md) |
 | R7-03 | joint texture within 2,048 texels | `crates/null3d-render/src/skinning.rs`, `crates/null3d-shaders/wgsl/skin.wgsl` |
 | R8-01 | CSP-safe start | `packages/engine/src/shared/wasm.ts`, `packages/vite-plugin/src/index.ts` |
 | R8-02 | (see its fix group) | `tools/lib/size-report.ts` |

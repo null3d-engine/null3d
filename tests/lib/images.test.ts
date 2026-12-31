@@ -1018,7 +1018,6 @@ describe('comparing an image with its reference', () => {
 			ok: true,
 			tier: 'webgpu',
 			hdr: true,
-			halfPrecision: true,
 			multiDraw: false,
 			mode: { build: 'threaded', pipelined: true },
 			depth: 'reversed',
@@ -1033,7 +1032,6 @@ describe('comparing an image with its reference', () => {
 			page: {
 				tier: 'webgpu',
 				hdr: true,
-				halfPrecision: true,
 				multiDraw: false,
 				mode: { build: 'threaded', pipelined: true },
 				depth: 'reversed',
