@@ -351,12 +351,12 @@ export interface SketchCore extends SketchAddresses {
 	 * Tells the page that a load or a texture first named a residency group, with the id that the
 	 * group took, so a tool can name the groups a page's live loading state holds.
 	 */
-	groupNamed?(group: string, id: number): void;
+	groupNamed(group: string, id: number): void;
 	/**
 	 * Tells the page the groups whose loads run, with bit `n` for group `n`: the page's live loading
 	 * state reports it, so a tool waits for a load that starts after its group's textures arrived.
 	 */
-	groupLoads?(loading: number): void;
+	groupLoads(loading: number): void;
 	/**
 	 * Tells the page that every texture of a residency group holds its full chain on the GPU: no
 	 * load of the group runs, and no texture of it still draws a reduced first map. It reports
@@ -2203,6 +2203,10 @@ export class SketchRunner {
 		// The old scene's quiet time was read on the clock that restarts.
 		this.quietSince = -1;
 		this.builtQuietSince = -1;
+		// So was the pause of its job workers' growth, and its window holds that scene's work.
+		this.jobPauseUntil = -1;
+		this.jobWindowUs = 0;
+		this.jobWindowFrames = 0;
 		this.setupFrames = Promise.resolve(this.recorded.frame);
 		this.setUp = false;
 		this.frameOutOfMemory = false;
@@ -2213,14 +2217,15 @@ export class SketchRunner {
 
 	/**
 	 * Runs the new sketch's setup over the managers that the old scene used, without the preset
-	 * check, a hold or a replay. Its options' fixed step, lowest tier and download list apply as a
-	 * start's do.
+	 * check, a hold or a replay. Its options' cache, fixed step, lowest tier and download list apply
+	 * as a start's do.
 	 */
 	private async runSwapSetup(sketch: SketchDefinition): Promise<void> {
 		const { options } = sketch;
 		this.beginLoads();
 		this.beginResidency();
 		try {
+			this.textures.setCacheStore(this.sketch.device.derivedCache ? options.cache : false);
 			this.fixed = new FixedClock(options.fixedRate, options.maxFixedSteps);
 			if (options.lowestTier === false) this.keepOutOfTier();
 			else this.allowTier();
@@ -3120,7 +3125,7 @@ export class SketchRunner {
 
 	/** Moves the waits for a group that a load or a texture first named to the group's id. */
 	private groupNamed(name: string, id: number): void {
-		this.sketch.groupNamed?.(name, id);
+		this.sketch.groupNamed(name, id);
 		const wait = this.unnamedWaits.get(name);
 		if (wait) {
 			this.unnamedWaits.delete(name);
@@ -3161,7 +3166,7 @@ export class SketchRunner {
 		const loads = groups.loads;
 		if (loads !== this.reportedLoads) {
 			this.reportedLoads = loads;
-			this.sketch.groupLoads?.(loads);
+			this.sketch.groupLoads(loads);
 		}
 		if (
 			DEV &&

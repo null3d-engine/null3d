@@ -465,7 +465,7 @@ These calls are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main
 | [E1405](../errors/E1405.md) | A job worker did not start. The engine draws on without that worker's share of the work. |
 | [E1304](../errors/E1304.md) | The GPU ran out of memory. The engine draws on without the objects that failed. |
 | [E1305](../errors/E1305.md) | The GPU rejected the engine's work. The engine draws on without the objects that failed. |
-| [E1307](../errors/E1307.md) | The GPU's driver refused a pipeline of the scene's objects twice. The engine draws on without the objects that failed. |
+| [E1307](../errors/E1307.md) | The GPU's driver refused a pipeline of the scene's objects or particles twice. The engine draws on without those that failed. |
 
 ### Measure and capture
 

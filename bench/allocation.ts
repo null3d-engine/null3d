@@ -326,10 +326,10 @@ const WORKERS = ['sketch-worker', 'render-worker'] as const;
  *   With a mouse move about every third frame, S5 and S6 took 2 to 11 bytes per frame there.
  * - the frame's pending reads, which the render worker maps after it submits: each read makes a
  *   promise with its reactions, about 18 bytes, and S1 reads once a frame, so it took 18.2 bytes
- *   per frame, up to 20.4;
- * - the mip levels that a frame makes again, each with the browser's encoder for its pass. A chain
- *   of 11 levels, the most a texture of 2,048 pixels across needs, took 133.7 to 171 bytes a frame
- *   on a Mac's GPU. The budget allows one encoder of 32 bytes for each level.
+ *   per frame, up to 20.4.
+ *
+ * No scene makes a texture's mip levels in each frame without a switch, so they have no place here:
+ * `--transmission` and `--ssr` add theirs.
  */
 export const BUDGETS: Record<(typeof WORKERS)[number], Record<string, number>> = {
 	'sketch-worker': {
@@ -361,8 +361,6 @@ export const BUDGETS: Record<(typeof WORKERS)[number], Record<string, number>> =
 		'finish gpu/completion.ts': 40,
 		'unfinished gpu/completion.ts': 16,
 		'giveUpStalled gpu/completion.ts': 16,
-		// One encoder for each level of an 11-level chain, as the doc block says.
-		'generateMipmaps webgpu/backend.ts': 11 * 32,
 	},
 };
 /**

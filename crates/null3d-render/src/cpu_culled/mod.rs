@@ -2530,32 +2530,34 @@ impl CpuCulledRenderer {
             .set_post_values(self.settings.effects(), self.settings.views());
         // The environment's map may have finished its upload, or gone, with this frame's texture
         // work, so the views read it from here on.
-        // So may the reflection probes' array, which the probes' work makes again.
+        // So may the reflection probes' array, which the probes' work makes again, and the light
+        // probe grid's.
         let (environment, uniform) = self.settings.environment_map(ids::BLANK_ENVIRONMENT);
         let probes = self.settings.probes().array();
-        if environment != self.bound_environment || probes != self.bound_probes {
-            self.bound_environment = environment;
-            self.bound_probes = probes;
-            lit.environment = environment;
-            lit.probes = probes.map_or(ids::BLANK_PROBES, |(array, _)| array);
-            for index in 0..self.opaque.views() {
-                let view = ViewId::from_index(index);
-                Opaque::bind_frame(list, view, Some(lit_for(lit, view)))?;
-            }
-            if skin_views > 0 {
-                let camera = lit_for(lit, ViewId::CAMERA);
-                Opaque::bind_frame(list, ViewId::SUBSURFACE, Some(camera))?;
-            }
-        }
         let (probe_grid, grid_uniform) = self
             .settings
             .probe_grid_map(ids::BLANK_PROBE_GRID, &uniform);
-        if probe_grid != self.bound_probe_grid {
+        if environment != self.bound_environment
+            || probes != self.bound_probes
+            || probe_grid != self.bound_probe_grid
+        {
+            self.bound_environment = environment;
+            self.bound_probes = probes;
             self.bound_probe_grid = probe_grid;
+            lit.environment = environment;
+            lit.probes = probes.map_or(ids::BLANK_PROBES, |(array, _)| array);
             lit.probe_grid = probe_grid;
             for index in 0..self.opaque.views() {
                 let view = ViewId::from_index(index);
                 Opaque::bind_frame(list, view, Some(lit_for(lit, view)))?;
+            }
+            // The moment layer's colour pass and the skin's pass draw with the camera's textures.
+            let camera = lit_for(lit, ViewId::CAMERA);
+            if let Some(store) = moment_store {
+                Opaque::bind_moment_frame(list, ViewId::CAMERA, camera, store)?;
+            }
+            if skin_views > 0 {
+                Opaque::bind_frame(list, ViewId::SUBSURFACE, Some(camera))?;
             }
         }
         let any_probes = self.settings.probes().any();
@@ -2586,9 +2588,13 @@ impl CpuCulledRenderer {
             self.graph
                 .write_screen_values(&mut frame.uniform, eye.unwrap_or_default());
         }
-        if let Some(frame) = self.skin_culling.frame_mut(ViewId::SUBSURFACE) {
-            frame.uniform.environment = uniform;
-            frame.uniform.camera_world[3] = copied;
+        // The skin's pass lights its objects as the camera's view does, so it takes that view's
+        // finished values, as WebGPU's pass reads that view's buffer.
+        let camera = (self.culling.frame(ViewId::CAMERA)).map(|frame| frame.uniform);
+        if let Some(camera) = camera
+            && let Some(frame) = self.skin_culling.frame_mut(ViewId::SUBSURFACE)
+        {
+            frame.uniform = camera;
         }
         self.graph.upload(
             list,

@@ -466,11 +466,13 @@ describe('the GPU check of a pull request', () => {
 	const check = 'GPU-Checked: 061177262..a0a7c1777 passed: s4 medium 1.86 to 1.90 ms (+2.2%)';
 	const commit = (sha: string, message: string, files: string[] = []) => ({ sha, message, files });
 
-	it('covers shaders, their compiler, the GPU backends, the render loop and the presets', () => {
+	it("covers shaders, their compiler, the core's renderer, the GPU backends, the render loop and the presets", () => {
 		const files = [
 			shader,
 			'crates/null3d-shaders/src/glsl.rs',
 			'crates/null3d-shaders/shaders.toml',
+			'crates/null3d-render/src/frame.rs',
+			'crates/null3d-render/src/moment/mod.rs',
 			'packages/engine/src/gpu/webgpu/backend.ts',
 			'packages/engine/src/render/loop.ts',
 			'packages/engine/src/quality/presets.ts',
@@ -479,6 +481,7 @@ describe('the GPU check of a pull request', () => {
 		expect(
 			gpuBearingFiles([
 				'crates/null3d-shaders/tests/build.rs',
+				'crates/null3d-render/tests/frame.rs',
 				'packages/engine/src/gpu/readback.test.ts',
 				'packages/engine/src/scene/objects.ts',
 				'bench/run.ts',

@@ -366,6 +366,7 @@ fn destroying_a_texture_with_a_kept_copy_releases_it() {
         .textures_mut()
         .destroy(texture, world.frame)
         .unwrap();
-    let commands = world.step(&mut mock, false);
+    // The object that maps it draws with its colors alone, which changes the draw tables.
+    let commands = world.step(&mut mock, true);
     assert_eq!(count(&commands, Op::ReleaseImage), 1, "the kept copy goes");
 }

@@ -598,11 +598,17 @@ impl ExposurePass {
     /// replaced the GPU. The render pipelines keep their ids, which the cache creates again; the
     /// compute pipelines are made again.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
         self.created = false;
-        self.bound = None;
         self.metered = None;
         self.current = None;
         self.compute_created = Created::default();
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
+        self.bound = None;
     }
 }
 

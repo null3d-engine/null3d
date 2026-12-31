@@ -365,8 +365,14 @@ impl CapsulePass {
         self.created = false;
         self.vertices_bytes = 0;
         self.uploaded = None;
-        self.bound = [0; 2];
+        self.forget_sources();
         self.count = 0;
+    }
+
+    /// Forgets the textures that the bind group names, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
+        self.bound = [0; 2];
     }
 }
 

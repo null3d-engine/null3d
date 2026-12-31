@@ -403,6 +403,8 @@ The declarations are written in [declarations.ts](https://github.com/null3d-engi
 
 `set()` takes the standard values too, such as `color` and `roughness`. So a material's uniform cannot have the name of a standard value, and `materials.shader` throws [E1216](../errors/E1216.md) for one. Name a color uniform `tint` or `glow`, never `color`.
 
+`set()` refuses the values of the standard material's maps, such as `normalScale`, and its anisotropy, because a custom material has neither. The names `anisotropy`, `bumpScale`, `displacementScale` and `displacementBias` stay reserved.
+
 | Uniform type | Value in TypeScript |
 | --- | --- |
 | `f32` | A number |
