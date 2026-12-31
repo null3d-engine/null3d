@@ -730,6 +730,31 @@ describe('the parts that few scenes draw', () => {
 		expect(functionOf(source, 'sun_tint_sky')).toContain('sun_soft_sky(');
 	});
 
+	test('reads the preloads once until they grow, so a frame asks for no code with a new object', () => {
+		const asked = new Set<string>();
+		let reads = 0;
+		const preloads = {
+			get size() {
+				return asked.size;
+			},
+			has(name: string) {
+				reads++;
+				return asked.has(name);
+			},
+		} as unknown as ReadonlySet<string>;
+		const late = new LateCode('wgsl', preloads, LOAD);
+		expect(late.asked).toBe(0);
+		const first = reads;
+		for (let k = 0; k < 100; k++) {
+			expect(late.arrived()).toBe(false);
+			expect(late.asked).toBe(0);
+		}
+		expect(reads).toBe(first);
+		asked.add('shadow_tint');
+		expect(late.asked).toBe(2);
+		expect(reads).toBeGreaterThan(first);
+	});
+
 	test('name the code of a start in bits, which bring it back at the next start', async () => {
 		const every = new LateCode('wgsl', new Set([SUN_JOIN_PRELOAD, ...SHADER_PARTS]), LOAD);
 		expect(every.asked).toBe(2 ** (SHADER_PARTS.length + 1) - 1);

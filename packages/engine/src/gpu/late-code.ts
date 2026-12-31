@@ -113,6 +113,11 @@ export class LateCode {
 	private readonly settled = { soft: false, parts: false };
 	/** The bits of the code that the sketch's last start drew with (`asked`). */
 	private last = 0;
+	/** The preload bits last read, and the number of preloads they were read from. */
+	private askedBits = 0;
+	private askedSize = -1;
+	/** The preload bits that `look` has taken the parts of. */
+	private looked = 0;
 	private told = false;
 	/** True from the arrival of some code until `arrived` has said so. */
 	private news = false;
@@ -130,10 +135,14 @@ export class LateCode {
 
 	/** The code that the scene of this start has asked for, as bits: the soft edges, then each part. */
 	get asked(): number {
-		return SHADER_PARTS.reduce(
-			(bits, name, k) => (this.preloads.has(name) ? bits | (FIRST_PART << k) : bits),
-			this.preloads.has(SUN_JOIN_PRELOAD) ? 1 : 0,
-		);
+		const size = this.preloads.size;
+		if (size === this.askedSize) return this.askedBits;
+		this.askedSize = size;
+		let bits = this.preloads.has(SUN_JOIN_PRELOAD) ? 1 : 0;
+		for (let k = 0; k < SHADER_PARTS.length; k++)
+			if (this.preloads.has(SHADER_PARTS[k] as string)) bits |= FIRST_PART << k;
+		this.askedBits = bits;
+		return bits;
 	}
 
 	/** Loads the code that the sketch's last start drew with, whose bits are `asked`. */
@@ -148,8 +157,10 @@ export class LateCode {
 	 */
 	waits(permutation: number): boolean {
 		this.look();
-		const waits = (code: 'soft' | 'parts') => this.loading[code] && !this.settled[code];
-		return (readsSun(permutation) && waits('soft')) || (drawsColor(permutation) && waits('parts'));
+		return (
+			(readsSun(permutation) && this.loading.soft && !this.settled.soft) ||
+			(drawsColor(permutation) && this.loading.parts && !this.settled.parts)
+		);
 	}
 
 	/** True once the parts have loaded, or never will. The first call starts the load. */
@@ -218,20 +229,25 @@ export class LateCode {
 	/** Starts to load what the scene has asked for since, and takes the parts that are here. */
 	private look(): void {
 		const asked = this.last | this.asked;
-		if (asked & 1 && !this.loading.soft) {
-			this.loading.soft = true;
-			void this.fetch('soft', async () => {
-				const [{ sunJoiner }, { SHADERS }] = await this.load.soft();
-				this.soft = sunJoiner(this.target, SHADERS.sun_join);
-			});
-		}
+		if (asked & 1 && !this.loading.soft) this.fetchSoft();
 		if (asked < FIRST_PART) return;
 		this.fetchParts();
-		if (!this.parts) return;
-		SHADER_PARTS.forEach((name, k) => {
-			if (!(asked & (FIRST_PART << k)) || this.held.includes(name)) return;
+		if (!this.parts || asked === this.looked) return;
+		this.looked = asked;
+		for (let k = 0; k < SHADER_PARTS.length; k++) {
+			const name = SHADER_PARTS[k];
+			if (name === undefined || !(asked & (FIRST_PART << k)) || this.held.includes(name)) continue;
 			this.held.push(name);
 			this.renew();
+		}
+	}
+
+	/** Starts to load the soft edges' code, once. */
+	private fetchSoft(): void {
+		this.loading.soft = true;
+		void this.fetch('soft', async () => {
+			const [{ sunJoiner }, { SHADERS }] = await this.load.soft();
+			this.soft = sunJoiner(this.target, SHADERS.sun_join);
 		});
 	}
 
