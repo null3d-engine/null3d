@@ -4385,9 +4385,7 @@ export declare const SHARED_SETTINGS: SharedSettings;
 
 export interface SharedSettings {
 	readonly aoScale: ListRow<readonly [0, 0.25, 0.5]>;
-	readonly bounceRays: ListRow<readonly [0, 4, 8, 16]> & {
-		readonly webgl2: OnPresets<0 | 16 | 4 | 8>;
-	};
+	readonly bounceRays: ListRow<readonly [0, 4, 8, 16]>;
 	readonly contactShadowSteps: ListRow<readonly [0, 4, 8, 16]> & {
 		readonly webgl2: OnPresets<0 | 16 | 4 | 8>;
 	};

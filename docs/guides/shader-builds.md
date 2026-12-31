@@ -36,6 +36,8 @@ An app whose content is all in the build can ship a list. Keep the list complete
 bunx @null3d/cli shaders record --page / --live /
 ```
 
+A project that [`bunx @null3d/cli create`](../cli/null3d.md#create) made has two scripts for this in its `package.json`: `bun run shaders:record` and `bun run shaders:verify`. Both open `/`. For more pages, name every one at the end: `bun run shaders:record --live / --live /level-2.html`.
+
 A held page (`--page`) loads in hold mode at the low, high and ultra quality presets, on WebGPU, in its compatibility mode and on WebGL2. Ultra adds the shaders of MSAA, which the presets below it do not draw with ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)). A preset turns on a few bits, and each GPU path lists bits of its own. WebGL2 has the morph targets, and WebGPU has the instance index. A device without full WebGPU draws in compatibility mode, which lacks some of WebGPU's features, so its builds ask for words of their own.
 
 A live page (`--live`) loads at every quality preset on each GPU path, because a page can switch between the presets while it runs, and draws until its word set stops growing. It draws at least fifteen seconds, then until five seconds pass with no new word, and at most sixty seconds. `--live-ms`, `--settle-ms` and `--max-ms` set those times. The recorder presses every button of the page's controls HUD, when it has one, so the words of those states reach the list.

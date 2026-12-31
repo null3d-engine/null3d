@@ -23,7 +23,7 @@ test.use(TIMING_BROWSER);
 const CASES = [
 	['webgpu', 'high'],
 	['webgpu', 'ultra'],
-	['webgl2', 'medium'],
+	['webgl2', 'high'],
 ] as const;
 
 for (const [gpu, preset] of CASES)
