@@ -4,7 +4,7 @@ import * as G from '../../generated/gpu';
 import type { DeviceShaders, FirstUseShaders, WgslShader } from '../../generated/shaders';
 import { GpuLostError } from '../../render/loss';
 import { controlViews, createControlBuffer, Slot } from '../../shared/control';
-import { type CustomShader, ImageTable } from '../../shared/images';
+import { type CustomShader, ImageTable, SUN_JOIN_PRELOAD } from '../../shared/images';
 import { MemoryViews, type ViewHolder } from '../../shared/memory-views';
 import { buildsAtOnce } from '../build-queue';
 import type { DeviceShaderSet } from '../device-shaders';
@@ -13,6 +13,7 @@ import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
 import { STUCK_BUILD_MS } from '../running-builds';
 import { ShaderLoadError } from '../shader-load-error';
+import { SunJoiner } from '../sun-joiner';
 import {
 	MissingVariantError,
 	receiveMissingVariants,
@@ -1220,6 +1221,9 @@ describe('WebGPUBackend', () => {
 }
 `;
 
+	/** A function of a surface shader that reads the sun's shadow, which takes the soft edges. */
+	const READS_SHADOWS = 'fn sun_reads() -> f32 { return sun_shadow_unmixed(); }\n';
+
 	/** A backend whose shaders all draw surfaces, and the way for a material to ask for wetness. */
 	const receiving = async () => {
 		const { device, log } = fakeDevice();
@@ -1229,7 +1233,7 @@ describe('WebGPUBackend', () => {
 			main: {
 				...SHADER.main,
 				permutation: G.PERMUTATION_RECEIVE_SHADOWS,
-				wgsl: wgsl && { ...wgsl, source: `${wgsl.source}\n${DRY}` },
+				wgsl: wgsl && { ...wgsl, source: `${wgsl.source}\n${DRY}\n${READS_SHADOWS}` },
 			},
 		};
 		const shaders = new Proxy({}, { get: () => shader }) as unknown as DeviceShaders;
@@ -1240,7 +1244,13 @@ describe('WebGPUBackend', () => {
 			for (let tries = 0; backend.building && tries < 200; tries++) await Bun.sleep(5);
 			expect(backend.building).toBe(false);
 		};
-		return { backend, log, built, wet: () => images.preloads.add('wetness') };
+		return {
+			backend,
+			log,
+			built,
+			wet: () => images.preloads.add('wetness'),
+			soften: () => images.preloads.add(SUN_JOIN_PRELOAD),
+		};
 	};
 
 	// A list from a release that knew no code on first use carries no mark, as one of a start without.
@@ -1254,6 +1264,27 @@ describe('WebGPUBackend', () => {
 			backend.prepare(words, 0, words.length);
 			await built();
 			expect(log).toEqual(asks ? [PLAIN_BUILD, PLAIN_BUILD] : [PLAIN_BUILD]);
+		}
+	});
+
+	// A list from a release that knew no code on first use carries no mark, as one of a start without.
+	it('takes the builds of an unmarked list while the edges are hard, and builds anew once a light has asked for soft ones', async () => {
+		const joins = spyOn(SunJoiner.prototype, 'join').mockImplementation(
+			(source: string) => `${source}\n// soft edges`,
+		);
+		try {
+			for (const soft of [false, true]) {
+				const { backend, log, built, soften } = await receiving();
+				backend.buildEarly(earlyList(G.OP_CREATE_RENDER_PIPELINE, ...RECEIVER));
+				expect(log).toEqual([PLAIN_BUILD]);
+				if (soft) soften();
+				const words = drawList([G.OP_CREATE_RENDER_PIPELINE, 1, ...RECEIVER]);
+				backend.prepare(words, 0, words.length);
+				await built();
+				expect(log).toEqual(soft ? [PLAIN_BUILD, PLAIN_BUILD] : [PLAIN_BUILD]);
+			}
+		} finally {
+			joins.mockRestore();
 		}
 	});
 

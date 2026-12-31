@@ -7958,7 +7958,7 @@ impl FrameGraph {
                 match self.roles[pass.index()] {
                     // The still casters of the next cascade draw between two cascades.
                     Role::StillShadow(_) => true,
-                    Role::Shadow(view) => view.cascade_index().is_some(),
+                    Role::Shadow(view) | Role::ShadowTint(view) => view.cascade_index().is_some(),
                     _ => false,
                 }
             });

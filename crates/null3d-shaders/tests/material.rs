@@ -448,12 +448,13 @@ fn a_vertex_offset_moves_the_vertex_in_every_variant_and_reads_the_uniforms() {
     // 16 WebGPU builds and 32 WebGL2 builds, each with a twin that reads row values, one that
     // skins and, where it does not skin, one that fades its level of detail. Then the shadow
     // caster's builds: with and without the caster offset, each plain, with row values or skinned,
-    // and on WebGL2 with and without the draw index. Then the motion builds, with and without row
-    // values: one on WebGPU, and on WebGL2 with and without the draw index. Then the pick builds,
-    // each plain, with row values or skinned, and on WebGL2 with and without the draw index. This
-    // shader never names alpha, so it has no build that thins leaf cards: an opaque material draws
-    // every card whole.
-    assert_eq!(built.variants.len(), 273);
+    // and on WebGL2 with and without the draw index. Then a tint build of every caster build, which
+    // draws the material into the shadow tint map: six on WebGPU and twelve on WebGL2. Then the
+    // motion builds, with and without row values: one on WebGPU, and on WebGL2 with and without the
+    // draw index. Then the pick builds, each plain, with row values or skinned, and on WebGL2 with
+    // and without the draw index. This shader never names alpha, so it has no build that thins leaf
+    // cards: an opaque material draws every card whole.
+    assert_eq!(built.variants.len(), 291);
     // A pick build moves each vertex by the offset, finds the instance's ids and writes them.
     let pick = &built.variants["webgpu_pick_pick"]
         .wgsl
@@ -1243,7 +1244,7 @@ fn surface(input: SurfaceInput) -> Surface {
         "the call takes the coordinates and the shader's own layer, and no layer of the engine: {arguments}"
     );
     assert!(
-        wgsl.contains("material.layer"),
+        names_material_layer(wgsl),
         "the layer that the shader names comes from its uniform: {wgsl}"
     );
     assert!(wgsl.contains("custom_texture_layers[0]"), "{wgsl}");
@@ -2470,6 +2471,30 @@ fn shading_sources(built: &MaterialOutput) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Whether `source` reads the material row's layer, which a build may name `material` or, when
+/// another name holds it, `material_` with digits.
+fn names_material_layer(source: &str) -> bool {
+    if source.contains("material.layer") {
+        return true;
+    }
+    source.match_indices("material_").any(|(at, _)| {
+        let rest = &source[at + "material_".len()..];
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        digits > 0 && rest[digits..].starts_with(".layer")
+    })
+}
+
+/// Whether `source` names `word` as a whole identifier. A call or declaration counts; a longer
+/// identifier that ends with the word, such as `surface_light` for `face_light`, does not.
+fn names_word(source: &str, word: &str) -> bool {
+    let is_ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    source.match_indices(word).any(|(at, _)| {
+        let before = source[..at].chars().next_back();
+        let after = source[at + word.len()..].chars().next();
+        !before.is_some_and(is_ident) && !after.is_some_and(is_ident)
+    })
+}
+
 /// The names of a material's builds, each with its permutation word.
 fn build_words(built: &MaterialOutput) -> Vec<(String, u32)> {
     built
@@ -2590,7 +2615,7 @@ fn the_face_shade_reaches_only_the_builds_that_name_it() {
     assert!(!sources.is_empty());
     for (name, source) in &sources {
         assert_eq!(
-            source.contains("face_light"),
+            names_word(source, "face_light"),
             name.contains("receive_shadows"),
             "{name}"
         );
@@ -2598,8 +2623,8 @@ fn the_face_shade_reaches_only_the_builds_that_name_it() {
     let plain = compile_with(STRIPES, None, &words).expect("the plain surface builds");
     assert_eq!(build_words(&named), build_words(&plain));
     for (name, source) in shading_sources(&plain) {
-        assert!(!source.contains("face_light"), "{name}");
-        assert!(!source.contains("face_shade"), "{name}");
+        assert!(!names_word(&source, "face_light"), "{name}");
+        assert!(!names_word(&source, "face_shade"), "{name}");
     }
 }
 

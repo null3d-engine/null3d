@@ -707,8 +707,9 @@ const STAND_IN_DISC_FOCUS: f32 = 3.06;
 
 /// The analytic sky that stands in for `atmosphere`'s physical sky where the quality settings
 /// turn the physical sky off, and the factor of its light. It takes the same sun, moon, air and
-/// clouds, and it draws the disc of each at the physical sky's size. Its sun stays above 1.2 degrees under the horizon, where the analytic sky keeps its
-/// sunset's glow, and the moon's sky adds its light as a second sky. The factor and the second
+/// clouds, and it draws the disc of each at the physical sky's size. Its sun stays above 1.2
+/// degrees under the horizon, where the analytic sky keeps its sunset's glow, and the moon's sky
+/// adds its light as a second sky. The factor and the second
 /// sky's weight match each sky's mean light to the physical sky's, from `model`.
 pub fn analytic_stand_in(atmosphere: &Atmosphere, model: &AirModel) -> (Sky, f32) {
     stand_in_from_light(atmosphere, physical_light(atmosphere, model))

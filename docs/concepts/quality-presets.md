@@ -106,7 +106,8 @@ WebGPU and WebGL2 both run Low, Medium, High and Ultra. Most settings draw the s
 | Setting | On WebGL2 |
 | --- | --- |
 | Bounce light and subsurface blur (`bounceRays`, `subsurfaceSamples`) | They need HDR color. They draw on HDR color with MSAA where the device draws multisampled 16-bit float targets. Where it draws them only at one sample, the engine moves to HDR color with FXAA in place of MSAA, as bloom does. The subsurface lookup draws on either path. |
-| Anti-aliasing (`antialias`) | On a device that draws 16-bit float targets only at one sample, the frames draw FXAA once that move is made, and `engine.quality.antialias` reports it. The setting keeps the MSAA of Ultra or of the page. Otherwise the preset's mode. || Automatic exposure's meter (`exposureMeter`) | The 16 x 16 cells, since WebGL2 has no compute shaders. |
+| Anti-aliasing (`antialias`) | On a device that draws 16-bit float targets only at one sample, the frames draw FXAA once that move is made, and `engine.quality.antialias` reports it. The setting keeps the MSAA of Ultra or of the page. Otherwise the preset's mode. |
+| Automatic exposure's meter (`exposureMeter`) | The 16 x 16 cells, since WebGL2 has no compute shaders. |
 | GPU occlusion culling (`gpuOcclusion`) | Off, since it needs compute shaders. Every object then draws, and the picture is the same. |
 | Shadow map and hero tile size (`shadowMapSize`, `heroTileSize`) | A device whose textures stop below a size draws the largest power of two that it holds. WebGL2 devices hold at least 2,048. |
 

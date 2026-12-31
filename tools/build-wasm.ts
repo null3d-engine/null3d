@@ -220,7 +220,8 @@ const WASM_BUDGET_KB = 563;
  * at commit fd41400037 (main 4e9f47f8b2), and 591,113 and 590,114 on the merged #931 tree. CI run
  * 52901313068 at the earlier 2234fc2ab1 measured 584,252 and 583,369.
  */
-const WEBGPU_WASM_BUDGET_KB = 578; /** The Brotli budget of the core WebAssembly file `file`, in KB, by its GPU path. */
+const WEBGPU_WASM_BUDGET_KB = 578;
+/** The Brotli budget of the core WebAssembly file `file`, in KB, by its GPU path. */
 const wasmBudgetKb = (file: string) =>
 	file.includes('webgpu') ? WEBGPU_WASM_BUDGET_KB : WASM_BUDGET_KB;
 /** Where the size report builds the engine test page, apart from the build the browser tests serve. */

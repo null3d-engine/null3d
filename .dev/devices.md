@@ -397,7 +397,8 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
   `?harbour-state=off` for its water's kept state.
 - The Island takes `?without=` with any of `trees`, `scrub`, `grass`, `town` and `sea`. A part that
   is left out still loads and builds, and its meshes stay hidden, so the GPU's time is what changes.
-  Without the sea, nothing of it is made, so its mirror goes too. The land and the sky always draw.- `?settle=<seconds>` draws the demo for that long after its first frame, so a route can complete
+  Without the sea, nothing of it is made, so its mirror goes too. The land and the sky always draw.
+- `?settle=<seconds>` draws the demo for that long after its first frame, so a route can complete
   its circuit before the measure. `?windows=<n>` measures n windows of `?seconds=`, one after
   another, and reports each window's rate as its frames divided by its seconds. A settled page
   gives the demo's own frame time; three windows show whether the rate holds while the device

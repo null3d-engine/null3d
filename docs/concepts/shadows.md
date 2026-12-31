@@ -174,7 +174,8 @@ A kept layer shows each caster where it stood when the layer drew. So on every p
 - A dynamic object, an object under a dynamic one, or a row of a dynamic batch counts by the way that it moved and turned. A car needs a draw in every frame or two. A person who walks far away can often wait for the cascade's turn.
 - A plant that sways counts by the most that its material says it moves in a second. A calm wind costs nothing extra, and a strong gust or a low frame rate makes the cascade draw more often. The [grass](../api/grass.md) and [cloth](../api/cloth.md) add-ons give their speed by themselves. A material of your own with a vertex offset calls [`setSwaySpeed`](../shaders/surface-functions.md#vertex-offsets). If it gives no speed, the cascades that it touches draw in every frame.
 - A dynamic character with a skeleton or morph targets counts by the way that it moved, and as if a limb moved by 3 m/s against its body. The engine does not measure the limbs. A limb that moves faster may leave its shadow behind by more than a texel until the cascade's turn.
-- A caster that appears or disappears makes the cascade draw at once. So does a caster of these kinds that jumps out of the cascade or into it, however far it goes.- A caster no more than about four texels wide in a cascade does not count. Its shadow there is a faint spot, which moves on at the cascade's next turn.
+- A caster that appears or disappears makes the cascade draw at once. So does a caster of these kinds that jumps out of the cascade or into it, however far it goes.
+- A caster no more than about four texels wide in a cascade does not count. Its shadow there is a faint spot, which moves on at the cascade's next turn.
 
 Far cascades that hold only still or slow casters keep their turns. A town whose cars drive through every cascade, as in S4, draws its far cascades in most frames. A character near the camera keeps the far cascades' saving.
 

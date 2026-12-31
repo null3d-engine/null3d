@@ -132,7 +132,8 @@ With `k` the share that a copy keeps and `r` a card's place in the rank, from 0 
 
 - `k = clamp((median card's size in pixels / (cardThinning × lodThreshold × d))², floor, 1)`, measured at the nearest point of the copy's bounds, or by the camera's zoom for an orthographic camera.
 - `d = clamp(pixel ratio × render scale, 1, cardPixelRatio)` is the density of the drawn picture. A view that draws into a texture of a fixed size takes 1, and so does a spot or point light's shadow, which counts its map's texels. A mirror takes the canvas's density. On a dense screen, a lower render scale thins no plant until the picture has one drawn pixel to a CSS pixel.
-- A far cascade of the sun's shadows or a mirror keeps the camera's grown card width in its own texels or pixels and allows it to grow by about one outline unit more: `sqrt(2) / 0.6` units of card width, which moves a card's outer edge by one texel or pixel. It takes the share that growth gives, no more than the camera's and no less than the crown's width floor.- A card ranked past `k` shrinks over a band, to nothing at `k / 0.7`.
+- A far cascade of the sun's shadows or a mirror keeps the camera's grown card width in its own texels or pixels and allows it to grow by about one outline unit more: `sqrt(2) / 0.6` units of card width, which moves a card's outer edge by one texel or pixel. It takes the share that growth gives, no more than the camera's and no less than the crown's width floor.
+- A card ranked past `k` shrinks over a band, to nothing at `k / 0.7`.
 - Every card that still draws grows by the square root of the cover that the share drops, so the cards together cover the same area.
 - A level that keeps the share `s` of the cards switches in once `k` falls under `0.7 s / 1.03²`. The camera keeps its floor; a far cascade or a mirror may pick a lower level, down to the crown's width floor.
 
