@@ -231,6 +231,12 @@ eighth deeper at a cover of 0.4, and a tenth to a fifth shallower at 0.5 and 0.6
   GPU the test's turn at half scale falls from 6.05 to 5.41. More reads gain nothing.
 - **Soft outlines for clouds a few pixels tall.** Rejected. An outline that fades over a pixel lowers that error by
   a tenth at most, and moves the far clouds 7 to 25 levels away from a fine picture, where they stand at 4.
+- **Wider limits in motion at half the render scale.** The owner accepted this for the sharper look. The
+  layered case of the grain test allows 6 levels just after a turn, where it allowed 5, and 6.5 just after a
+  drift, where it allowed 4.5. The software GPU reads 5.41 and 5.75 on WebGL2. The rest of the error lies on the
+  outlines: a pixel in motion holds one march, so a hard outline has steps until the view settles. The clouds stand
+  in the same places and leave no trail. More marches at the outlines would smooth them, for more GPU time in
+  every frame of motion. Nobody has measured that cost.
 - **A plane that hides all of the light.** The glow near the sun takes a logarithm of the light that is left. A
   far deck can leave none, which gave no number and could draw black dashes under the horizon. The light is
   now held over zero there.

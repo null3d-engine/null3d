@@ -47,7 +47,8 @@ own heights and change shape, so the history cannot reproject them exactly.
 These are the layered clouds' figures; the flat keys measure 0.515 and 0.328 against their
 two-level bound. The table and the edge figures below it predate the single blend of
 [D-506](D-506-cloud-light-over-the-sky.md). With it, the settled difference is 1.57 levels on WebGPU
-and 1.53 on WebGL2.
+and 1.53 on WebGL2. [D-585](D-585-heaped-clouds.md) raised the two limits in motion at half the scale
+from 5 and 4.5 levels, for its harder outlines.
 
 | Measure | WebGPU | WebGL2 | Limit |
 | --- | --- | --- | --- |
@@ -55,8 +56,8 @@ and 1.53 on WebGL2.
 | Just after the camera turns and stops | 1.805 | 1.896 | 4 levels |
 | Just after the clouds drift and stop | 1.804 | 1.353 | 3.5 levels |
 | At half the render scale, from the reference | 7.851 | 7.712 | 9 levels |
-| At half the render scale, just after a turn | 2.235 | 4.445 | 5 levels |
-| At half the render scale, just after a drift | 3.612 | 3.661 | 4.5 levels |
+| At half the render scale, just after a turn | 2.235 | 4.445 | 6 levels |
+| At half the render scale, just after a drift | 3.612 | 3.661 | 6.5 levels |
 | Fine detail at soft edges over open sky | 2.785x (reference 2.677x) | 3.178x (reference 3.137x) | at most 10% above the reference's ratio |
 
 The reference keeps the noise's full detail at every ray offset while the tier filters it to the
