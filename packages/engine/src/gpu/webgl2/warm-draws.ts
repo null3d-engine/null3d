@@ -1,12 +1,15 @@
 // Hidden draws on WebGL2: a driver finishes a program's shader at its first draw, not when it links,
 // so a start draws one hidden pixel with each program as soon as it can. The draws fill a 1 by 1
 // target of the pipeline's formats and sample count, with the pipeline's blend, masks and vertex
-// layout, so the driver builds the pipeline that the scene's first draws use. A fence waits between
-// two draws, so they do not hold up the page. The hidden draws draw only inside the drawing thread's
-// requestAnimationFrame callback: that thread's frame loop steps them once per callback, and a
-// command noted outside a callback waits for the next step. The module loads on demand from the
-// WebGL2 backend, stops and frees every GL object once the scene shows, and does nothing on a lost
-// context or where builds ahead stall the page.
+// layout, so the driver builds the pipeline that the scene's first draws use. A fence follows each
+// draw, and a step waits for the last step's fence before it draws again, so the draws of one step
+// do not pile up behind a slow driver. The hidden draws draw only inside the drawing thread's
+// requestAnimationFrame callback: that thread's frame loop steps them once per callback, and a step
+// draws ready waiting programs back to back while its time budget lasts, so a warm driver finishes
+// the start's draws in a few frames and a slow draw ends the step. A command noted outside a
+// callback waits for the next step. The module loads on demand from the WebGL2 backend, stops and
+// frees every GL object once the scene shows, and does nothing on a lost context or where builds
+// ahead stall the page.
 
 import * as G from '../../generated/gpu';
 import { drawsTwoColors } from '../build-kinds';
@@ -88,6 +91,12 @@ const TWO_DRAW_BUFFERS = [0x8ce0, COLOR_ATTACHMENT1];
 
 /** The least time between two steps, in ms, measured from the frame callback's timestamps. */
 const LOOK_MS = 4;
+/**
+ * The most time that a step spends drawing, in ms. Until the first frame draws the frames are held
+ * and the loading card is up, so a step draws back to back as the held builds do, yet stays under
+ * the wait that the stall watch of the builds ahead counts as a stall.
+ */
+const STEP_BUDGET_MS = 100;
 /** The steps between two questions about the background compiles, which are slow on some browsers. */
 const COMPILE_LOOKS = 4;
 /** The least time that the hidden draws get between two pauses, in ms. */
@@ -186,8 +195,9 @@ export class WarmDraws {
 
 	/**
 	 * Takes one step inside the drawing thread's animation frame callback: looks over the compiles,
-	 * waits for the last hidden draw's fence, and draws one waiting program that is ready. Steps run
-	 * at most once in `LOOK_MS` of the callback's timestamps. Nothing draws outside a callback.
+	 * waits for the last step's fence, and draws ready waiting programs while `STEP_BUDGET_MS`
+	 * lasts, with a fence after each draw. Steps run at most once in `LOOK_MS` of the callback's
+	 * timestamps. Nothing draws outside a callback.
 	 */
 	step(timestamp: number): void {
 		if (this.stopped) return;
@@ -205,7 +215,9 @@ export class WarmDraws {
 			this.fence = null;
 		}
 		if (timestamp < this.pausedUntil) return;
+		const until = performance.now() + STEP_BUDGET_MS;
 		for (const [key, command] of this.pending) {
+			if (performance.now() >= until) break;
 			const program = host.program(
 				command[1] as number,
 				command[2] as number,
@@ -219,7 +231,10 @@ export class WarmDraws {
 			} catch {
 				mode = undefined;
 			}
-			if (mode === undefined) return;
+			if (mode === undefined) {
+				if (host.stopped() || gl.isContextLost()) return;
+				continue;
+			}
 			let drew = false;
 			try {
 				drew = this.draw(program, command, mode);
@@ -235,10 +250,13 @@ export class WarmDraws {
 				host.end();
 			}
 			if (drew) {
+				// The last fence stands for every hidden draw on its way, since the GPU finishes
+				// them in the order they came.
+				if (this.fence) gl.deleteSync(this.fence);
 				this.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
 				gl.flush();
+				if (this.looks++ % COMPILE_LOOKS === 0) host.look();
 			}
-			return;
 		}
 	}
 

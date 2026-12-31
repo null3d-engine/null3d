@@ -314,10 +314,13 @@ describe('the hidden draws of the WebGL2 backend', () => {
 	it("wait while the renderer times the GPU's queue, and keep time between two timings", async () => {
 		const { backend, calls, state } = await started();
 		state.signaled = false;
-		replay(backend, [...create(1), ...create(2, { flags: G.STATE_CULL_NONE })], false);
-		steps(backend, 2);
+		replay(backend, create(1), false);
+		steps(backend, 1);
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(1);
-		// One draw is on its way, so the timing waits, and no other draw starts.
+		// One draw is on its way, so no other draw starts, and the timing waits.
+		replay(backend, create(2, { flags: G.STATE_CULL_NONE }), false);
+		steps(backend, 1);
+		expect(named(calls, 'drawArraysInstanced')).toHaveLength(1);
 		expect(backend.pauseWarm()).toBe(false);
 		state.signaled = true;
 		steps(backend, 1);
@@ -332,10 +335,12 @@ describe('the hidden draws of the WebGL2 backend', () => {
 	it('go on after a refused pause that nobody asks for again', async () => {
 		const { backend, calls, state } = await started();
 		state.signaled = false;
-		replay(backend, [...create(1), ...create(2, { flags: G.STATE_CULL_NONE })], false);
-		steps(backend, 2);
+		replay(backend, create(1), false);
+		steps(backend, 1);
+		expect(named(calls, 'drawArraysInstanced')).toHaveLength(1);
 		expect(backend.pauseWarm()).toBe(false);
 		state.signaled = true;
+		replay(backend, create(2, { flags: G.STATE_CULL_NONE }), false);
 		steps(backend, 1);
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(1);
 		steps(backend, 1, 600);

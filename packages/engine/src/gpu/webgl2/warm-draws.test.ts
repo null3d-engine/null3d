@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import * as G from '../../generated/gpu';
 import type { GlslTemplate, Program } from './programs';
 import { WarmDraws, type WarmHost } from './warm-draws';
@@ -132,17 +132,19 @@ function fakeHost(
 	gl: WebGL2RenderingContext,
 	options: {
 		programs?: Map<string, Program>;
+		look?: () => void;
+		canDraw?: (program: Program) => boolean;
 		onBegin?: (program: Program, value: Uint32Array) => number | undefined;
 	} = {},
 ) {
 	const calls: string[] = [];
 	let stopped = false;
 	const host: WarmHost = {
-		look: () => {},
+		look: () => options.look?.(),
 		program: (template, permutation, role) =>
 			(options.programs ?? new Map()).get(`${template} ${permutation} ${role ?? ''}`),
 		template: () => ({ vertices: undefined }) as unknown as GlslTemplate,
-		canDraw: () => true,
+		canDraw: (program) => options.canDraw?.(program) ?? true,
 		begin: (drawn, value) => {
 			calls.push('begin');
 			return options.onBegin ? options.onBegin(drawn, value) : gl.TRIANGLES;
@@ -179,7 +181,7 @@ function frameClock(start = 1000): () => number {
 }
 
 describe('the hidden draws', () => {
-	it('draws one hidden pixel per program, waits on a fence between draws, and ignores a used pipeline', () => {
+	it('draws one hidden pixel per program, waits on a fence before another step draws, and ignores a used pipeline', () => {
 		const { gl, calls, finishFence, startFence } = fakeContext();
 		const programs = new Map([['5 0 ', program()]]);
 		const { host, calls: hostCalls } = fakeHost(gl, { programs });
@@ -195,7 +197,7 @@ describe('the hidden draws', () => {
 		draws.step(frame());
 		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(1);
 		draws.created(command({ flags: G.STATE_BLEND_NORMAL }));
-		// The fence has not signalled, so the next draw waits.
+		// The fence has not signalled, so a later step draws nothing.
 		draws.step(frame());
 		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(1);
 		finishFence();
@@ -214,7 +216,6 @@ describe('the hidden draws', () => {
 	it('draws a pipeline with other cull, depth or offset state instead of sharing its key', () => {
 		const { gl, calls, finishFence } = fakeContext();
 		const { host } = fakeHost(gl, { programs: new Map([['5 0 ', program()]]) });
-		const frame = frameClock();
 		const draws = new WarmDraws(host, gl);
 		const variants = [
 			command({ flags: G.STATE_CULL_NONE }),
@@ -229,14 +230,9 @@ describe('the hidden draws', () => {
 			Uint32Array.of(0, 5, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL, 2, 0),
 		);
 		for (const one of variants) draws.created(one);
-		for (const [k] of variants.entries()) {
-			draws.step(frame());
-			expect(
-				calls.filter((call) => call === 'drawArraysInstanced'),
-				`variant ${k}`,
-			).toHaveLength(k + 1);
-			finishFence();
-		}
+		finishFence();
+		draws.step(frameClock()());
+		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(variants.length);
 		draws.stop();
 	});
 
@@ -353,16 +349,89 @@ describe('the hidden draws', () => {
 		const { gl, calls, finishFence } = fakeContext();
 		const { host } = fakeHost(gl, { programs: new Map([['5 0 ', program()]]) });
 		const draws = new WarmDraws(host, gl);
-		draws.created(command());
-		draws.created(command({ flags: G.STATE_CULL_NONE }));
 		finishFence();
+		draws.created(command());
 		draws.step(100);
 		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(1);
+		draws.created(command({ flags: G.STATE_CULL_NONE }));
 		// A step within the least spacing does nothing, though the fence has signalled.
 		draws.step(102);
 		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(1);
 		draws.step(104);
 		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(2);
+		draws.stop();
+	});
+
+	it('draws waiting programs until its budget ends, and the rest in a later step', () => {
+		const { gl, calls, live, finishFence } = fakeContext();
+		let time = 0;
+		const clock = spyOn(performance, 'now').mockImplementation(() => time);
+		try {
+			finishFence();
+			const { host } = fakeHost(gl, {
+				programs: new Map([['5 0 ', program()]]),
+				onBegin: () => {
+					time += 60;
+					return gl.TRIANGLES;
+				},
+			});
+			const draws = new WarmDraws(host, gl);
+			draws.created(command());
+			draws.created(command({ flags: G.STATE_CULL_NONE }));
+			draws.created(command({ flags: G.STATE_CULL_FRONT }));
+			draws.step(100);
+			expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(2);
+			// The newer fence stands for both draws, so one sync object lives.
+			expect([...live].filter((name) => name.startsWith('sync'))).toHaveLength(1);
+			draws.step(116);
+			expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(3);
+			draws.stop();
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it('looks over the compiles as it draws, so a program that becomes ready joins the step', () => {
+		const { gl, calls, finishFence } = fakeContext();
+		finishFence();
+		const late = program();
+		const programs = new Map([['5 0 ', program()]]);
+		for (let k = 0; k < 4; k++) programs.set(`${10 + k} 0 `, program());
+		programs.set('6 0 ', late);
+		let looks = 0;
+		let ready = false;
+		const { host } = fakeHost(gl, {
+			programs,
+			look: () => {
+				if (++looks === 2) ready = true;
+			},
+			canDraw: (program) => program !== late || ready,
+		});
+		const draws = new WarmDraws(host, gl);
+		for (let k = 0; k < 4; k++)
+			draws.created(
+				Uint32Array.of(0, 10 + k, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL, 0, 0),
+			);
+		draws.created(command());
+		draws.step(100);
+		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(5);
+		draws.stop();
+	});
+
+	it('waits for the fence of the last draw before a later step draws more', () => {
+		const { gl, calls, finishFence } = fakeContext();
+		const { host } = fakeHost(gl, { programs: new Map([['5 0 ', program()]]) });
+		const draws = new WarmDraws(host, gl);
+		draws.created(command());
+		draws.created(command({ flags: G.STATE_CULL_NONE }));
+		draws.step(100);
+		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(2);
+		draws.created(command({ flags: G.STATE_CULL_FRONT }));
+		draws.step(116);
+		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(2);
+		finishFence();
+		draws.step(132);
+		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(3);
 		draws.stop();
 	});
 });
