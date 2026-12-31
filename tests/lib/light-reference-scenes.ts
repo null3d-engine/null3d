@@ -75,13 +75,13 @@ export const LIGHT_SCENES: Readonly<Record<string, LightScenePlan>> = {
 				eye: [-21.8, 8.4, 203.9],
 				target: [-12.5, 8.3, 207.6],
 				fov: 70,
-				cards: { ground: [0, -0.5, 1], north: [-0.78, 0.1, 1], south: [0.85, 0.1, 1] },
+				cards: { ground: [0, -0.5, 1], north: [-0.78, 0.1, 1], south: [0.55, 0.01, 1] },
 			},
 			quay: {
 				eye: [-88.6, 4.2, 274.9],
 				target: [-78.6, 4.2, 275.5],
 				fov: 70,
-				cards: { ground: [0, -0.5, 1], 'near wall': [-0.9, 0.1, 1], 'far wall': [-0.6, 0.1, 1] },
+				cards: { ground: [0, -0.5, 1], 'near wall': [-0.9, 0.1, 1], 'far wall': [-0.55, 0.05, 1] },
 			},
 			church: {
 				eye: [-97, 7.8, 207],
