@@ -2552,12 +2552,15 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// Tinted shadows: panes of glass, cloth and other kinds of casters each color the shadow that
 	// they cast, and an opaque and a black one cast a gray shadow. The lamps' spot light and the soft
 	// sun blur the edges, clouds shade the tinted light as the floor around it, and the far view
-	// takes the shadows from a far cascade and from the hero's tile.
+	// takes the shadows from a far cascade and from the hero's tile. The lamps scene casts shadows
+	// from a point light too, which the presets below High leave off; the switch turns it on so
+	// that compatibility mode, which runs Medium, draws the picture that the others do (its eight
+	// tiles hold one point light).
 	...(
 		[
 			['colored-shadows', ''],
 			['colored-shadows-low', '', 'preset=low'],
-			['colored-shadows-lamps', '?light=lamps'],
+			['colored-shadows-lamps', '?light=lamps', 'pointLightShadows'],
 			['colored-shadows-soft', '?soft'],
 			['colored-shadows-far', '?far'],
 		] as const
@@ -3325,7 +3328,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// A lit window behind the camera lights a white wall through the probe grid alone. A live grid
 	// keeps this light in a block of its own, which the hour does not change, so it draws the plain
 	// grid's picture. The window and the wall as two parts of one batch light it through the
-	// batch's own materials.
+	// batch's own materials, and that batch draws the plain grid's picture too.
 	...(['plain', 'live', 'instanced'] as const).map(
 		(variant): ImageTest => ({
 			name: `probe-grid-lamps-${variant}`,
@@ -3333,7 +3336,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 			size: [480, 270],
 			timeoutSeconds: 90,
-			...(variant === 'live' && { reference: 'probe-grid-lamps-plain' }),
+			...(variant !== 'plain' && { reference: 'probe-grid-lamps-plain' }),
 		}),
 	),
 	// The same live grid with its lamps at a quarter of their baked light (D-565).

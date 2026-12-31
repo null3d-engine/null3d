@@ -42,7 +42,8 @@ export default defineSketch(({ scene, geometry, materials, quality, post }) => {
 						color: params.has('tint') ? '#ff6040' : '#ffffff',
 						softness: SOFTNESS,
 						noise: NOISE,
-						noiseScale: 0.2,
+						// Coarse features, so the box's 16 m depth averages the field less.
+						noiseScale: 0.06,
 						drift: [0.5, 0.1, 0],
 					},
 				]
@@ -76,6 +77,7 @@ export default defineSketch(({ scene, geometry, materials, quality, post }) => {
 			mesh: geometry.box({ width: 10, height: 40, depth: 2 }),
 			material: materials.unlit({ color: '#000000' }),
 			position: [3.5, 13.5, -60],
+			castShadows: true,
 		});
 	}
 });
