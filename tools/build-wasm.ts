@@ -205,9 +205,10 @@ const COMMITTED_RECORD = 'tools/size-baseline.json';
  * capsule shadows, by the owner's written permission recorded there, then to 561 KB for the merged
  * tree with mirrored objects, heat shimmer and the scene repair. A MacBook Pro M3 Max measured
  * 573,320 bytes with threads and 572,767 without at commit fd41400037 (main 4e9f47f8b2). CI run
- * 52901313068 at the earlier 2234fc2ab1 measured 571,344 and 571,180.
+ * 52901313068 at the earlier 2234fc2ab1 measured 571,344 and 571,180. It rose to 563 KB for the
+ * stored clouds (D-586), whose cores measured 575,348 and 575,182 bytes on Linux.
  */
-const WASM_BUDGET_KB = 561;
+const WASM_BUDGET_KB = 563;
 /**
  * Brotli budget for each core WebAssembly file of the WebGPU path, in KB, which also holds the
  * GPU-culled renderer's passes (D-499). It rose from 567 KB to 570 KB for capsule shadows, then to
@@ -215,9 +216,10 @@ const WASM_BUDGET_KB = 561;
  * the same permission. A build for size of the capsule functions saved 730 bytes on the threaded
  * WebGPU core but grew the threaded WebGL2 core, so it was not kept. A MacBook Pro M3 Max measured
  * 586,031 bytes with threads and 584,514 without at commit fd41400037 (main 4e9f47f8b2). CI run
- * 52901313068 at the earlier 2234fc2ab1 measured 584,252 and 583,369.
+ * 52901313068 at the earlier 2234fc2ab1 measured 584,252 and 583,369. It rose to 575 KB for the
+ * stored clouds (D-586), whose cores measured 587,313 and 586,761 bytes on Linux.
  */
-const WEBGPU_WASM_BUDGET_KB = 574;
+const WEBGPU_WASM_BUDGET_KB = 575;
 /** The Brotli budget of the core WebAssembly file `file`, in KB, by its GPU path. */
 const wasmBudgetKb = (file: string) =>
 	file.includes('webgpu') ? WEBGPU_WASM_BUDGET_KB : WASM_BUDGET_KB;

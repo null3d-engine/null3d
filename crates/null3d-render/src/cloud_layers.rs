@@ -12,6 +12,8 @@
 //! is a whole number, so a camera far from the origin, or a long drift, loses no precision on the
 //! GPU. The physical sky's uniform block carries the values ([`LayersUniform`]).
 
+use crate::bloom::bytes_of;
+
 /// The most layers.
 pub const MOST_LAYERS: usize = 4;
 
@@ -369,69 +371,49 @@ impl LayersUniform {
     }
 }
 
-/// The most that a slow change of the clouds moves them from one frame to the next: the places in
-/// their patterns in the field's texels, the towers' clock in lifetimes, the camera's height in
-/// kilometres, and the coverage and the extinction as shares.
+/// How far two places of a pattern lie apart in a slow change, in the field's texels. A place wraps at
+/// [`FIELD_SIZE`], so [`within`] measures the shorter way round for each value with this bound.
 const SLOW_TEXELS: f32 = 0.5;
-const SLOW_LIFE: f32 = 0.01;
-const SLOW_CLIMB: f32 = 0.05;
-const SLOW_COVER: f32 = 0.02;
+/// The bound of a value that the stored light does not read.
+const ANY: f32 = f32::INFINITY;
+/// The most by which each value of a layer moves from one frame to the next in a slow change, as the
+/// wind, the towers' lives, the weather and a camera on its way give.
+const SLOW_LAYER: LayerUniform = LayerUniform {
+    heights: [0.0, 0.0, 0.0, 0.02],
+    shape: [0.2, 0.0, 0.0, 0.0],
+    place: [SLOW_TEXELS, SLOW_TEXELS, ANY, ANY],
+    cells: [ANY; 4],
+    profile: [0.0; 4],
+    weather: [SLOW_TEXELS, SLOW_TEXELS, ANY, 0.01],
+};
+/// The same for the values of all layers.
+pub(crate) const SLOW_LAYERS: LayersUniform = LayersUniform {
+    layered: [0.0, 0.0, 0.05, 0.0],
+    motion: [ANY, ANY, ANY, 0.0],
+    layers: [SLOW_LAYER; MOST_LAYERS],
+};
 
-/// True where `a` and `b`, two places in a pattern that repeats over [`FIELD_SIZE`], lie within `most`.
-fn close(a: f32, b: f32, most: f32) -> bool {
-    let period = FIELD_SIZE as f32;
-    let apart = (a - b).rem_euclid(period);
-    apart.min(period - apart) <= most
-}
-
-impl LayersUniform {
-    /// True where the light in the clouds of `other` differs from the light in these by no more than
-    /// the share `share` of a slow change, as the wind, the towers' lives, the weather and a camera on
-    /// its way give from one frame to the next.
-    pub(crate) fn near(&self, other: &Self, share: f32) -> bool {
-        let ([on, count, height, seed], [on2, count2, height2, seed2]) =
-            (self.layered, other.layered);
-        [on, count, seed] == [on2, count2, seed2]
-            && (height - height2).abs() <= SLOW_CLIMB * share
-            && self.motion[3] == other.motion[3]
-            && self
-                .layers
-                .iter()
-                .zip(&other.layers)
-                .all(|(a, b)| a.near(b, share))
-    }
+/// True where each 4-byte float of the block `a` lies within the share `share` of its bound in `most`
+/// from the one in `b`.
+pub(crate) fn within<T: Copy>(a: &T, b: &T, most: &T, share: f32) -> bool {
+    let floats = |block| {
+        bytes_of::<T>(block)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_ne_bytes(*b))
+    };
+    floats(a)
+        .zip(floats(b))
+        .zip(floats(most))
+        .all(|((a, b), most)| {
+            let apart = (a - b).abs();
+            apart <= most * share
+                || most == SLOW_TEXELS && FIELD_SIZE as f32 - apart <= most * share
+        })
 }
 
 impl LayerUniform {
-    /// The part of one layer in [`LayersUniform::near`]. The detail's rise counts for nothing, as the
-    /// stored light holds no detail.
-    fn near(&self, other: &Self, share: f32) -> bool {
-        let [base, body, top, cover] = self.heights;
-        let [density, texels, cell, towers] = self.shape;
-        let pattern = [
-            self.place[0],
-            self.place[1],
-            self.weather[0],
-            self.weather[1],
-        ];
-        let others = [
-            other.place[0],
-            other.place[1],
-            other.weather[0],
-            other.weather[1],
-        ];
-        [base, body, top] == other.heights[..3]
-            && [texels, cell, towers] == other.shape[1..]
-            && self.profile == other.profile
-            && (cover - other.heights[3]).abs() <= SLOW_COVER * share
-            && (density - other.shape[0]).abs() <= SLOW_COVER * share * density
-            && pattern
-                .iter()
-                .zip(&others)
-                .all(|(a, b)| close(*a, *b, SLOW_TEXELS * share))
-            && (self.weather[3] - other.weather[3]).abs() <= SLOW_LIFE * share
-    }
-
     fn of(
         layer: &CloudLayer,
         layers: &CloudLayers,

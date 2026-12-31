@@ -117,10 +117,10 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 			'The lake mirrors the flat cloud layer on SwiftShader (cloudSteps=0) and the marched clouds on the real GPU, and SwiftShader\u2019s WebGL2 rounds the thin leaf cards and their light differently. Together that is 5.46% of the picture, while the leaves, their motion and the ground agree.',
 	},
 	{
-		tests: ['mirror-clouds-turn'],
+		tests: ['clouds-near-tower'],
 		atMost: 0.6,
 		reason:
-			'The clouds and their mirror image have hard edges thinner than a pixel, and SwiftShader\u2019s tiers round them apart in 0.56 points more of the picture than the real GPU\u2019s do (5.87% against 5.31%). The clouds, their places and their colors agree.',
+			'The towers fill more of the picture than in the real GPU\u2019s, and SwiftShader\u2019s compatibility mode rounds their thin edges apart from WebGL2 in 0.57 points more of the picture (3.08% against 2.51%). The towers, their places, their light and their shadows agree.',
 	},
 	{
 		tests: ['grass-backlight'],

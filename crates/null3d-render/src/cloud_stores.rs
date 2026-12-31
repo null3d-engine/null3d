@@ -36,6 +36,10 @@ const FORMAT: u32 = format::RGBA16_FLOAT;
 /// The textures and groups that the stores take after the first of each.
 pub(crate) const TEXTURES: u32 = 2;
 
+/// The share of a slow change that no eye sees in the stored light. It moves the light of clouds 2,500
+/// m wide by 6 m, where a cell of the store is at least 190 m wide.
+const UNSEEN: f32 = 0.04;
+
 /// The places of the pass's draws among the sky's passes, after the sky's tables and the map of the
 /// clouds' shadows.
 const BUBBLES_PLACE: u32 = 5;
@@ -198,18 +202,17 @@ impl CloudStores {
     /// notes them as drawn: every row where one was never drawn or holds light that is far from
     /// `values`, the next old one where the change is slow, and none where no eye sees a change.
     fn rows(&mut self, values: &SkyUniform) -> (u32, u32) {
-        let near = self
-            .light
-            .iter()
-            .all(|held| held.is_some_and(|held| held.clouds_near(values)));
-        if !near {
+        let far = |held: &Option<SkyUniform>, share| {
+            held.is_none_or(|held| !held.clouds_within(values, share))
+        };
+        if self.light.iter().any(|held| far(held, 1.0)) {
             self.light = [Some(*values); LIGHT_ROWS as usize];
             self.next = 0;
             return (0, LIGHT_ROWS);
         }
         let old = (0..LIGHT_ROWS)
             .map(|k| (self.next + k) % LIGHT_ROWS)
-            .find(|&row| self.light[row as usize].is_none_or(|held| !held.clouds_match(values)));
+            .find(|&row| far(&self.light[row as usize], UNSEEN));
         let Some(row) = old else {
             return (0, 0);
         };

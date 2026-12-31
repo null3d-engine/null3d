@@ -97,6 +97,8 @@ way now allows for that. In three views, at most 2 pixels in 10,000 change by mo
 
 - Every picture with marched layered clouds changes where it holds towers. The towers are wider and stand
   as whole heaps, where they were eroded columns.
+- Each core file grows by 0.8 to 2.4 KB after Brotli, so both download budgets rose
+  ([D-510](D-510-core-budget-503-kb.md#decision)).
 - The store takes 12 MB of GPU memory while layered clouds march, and none otherwise.
 - A tower shades the clouds beside it, up to 5 km away. The clouds still draw no light shafts
   ([gaps](../gaps.md)).

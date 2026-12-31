@@ -33,7 +33,7 @@ use null3d_gpu::drawlist::{
 use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::bloom::bytes_of;
-use crate::cloud_layers::{CloudLayers, LayersUniform};
+use crate::cloud_layers::{CloudLayers, LayersUniform, SLOW_LAYERS, within};
 use crate::cloud_stores::CloudStores;
 use crate::frame::{
     FrameInput, LINEAR_LEVEL, RecordError, SceneSettings, UploadArena, clamp_sampler,
@@ -64,11 +64,8 @@ pub(crate) fn table_hold(height: f32) -> f32 {
 
 const SUN_COS_RADIUS: f32 = 0.999_989_1;
 const MOON_COS_RADIUS: f32 = 0.999_989_8;
-/// How far a light turns in a slow change, in radians.
-const SLOW_TURN: f32 = 0.005;
-/// The share of a slow change that no eye sees in the stored light. It moves the light of clouds 2,500
-/// m wide by 6 m, where a cell of the store is at least 190 m wide.
-const UNSEEN: f32 = 0.04;
+/// The most by which a slow change moves a light: its direction, in radians, and its strength.
+const SLOW_LIGHT: [f32; 4] = [0.003, 0.003, 0.003, 0.05];
 /// The lowest camera height above the ground that the tables take, in kilometres, so a camera at
 /// or under the ground still sees a sky.
 const LOWEST_HEIGHT: f32 = 0.001;
@@ -294,29 +291,14 @@ impl SkyUniform {
         self
     }
 
-    /// True where the light in the clouds of `other` looks the same as the light in these: the clouds,
-    /// the camera and the lights moved too little to see.
-    pub(crate) fn clouds_match(&self, other: &Self) -> bool {
-        let kept = |sky: &Self| (sky.air, sky.sun[3], sky.moon[3]);
-        kept(self) == kept(other) && self.clouds_within(other, UNSEEN)
-    }
-
-    /// True where the light in the clouds of `other` differs from the light in these by a slow change
-    /// alone, of the clouds, the camera's place and the lights' directions.
-    pub(crate) fn clouds_near(&self, other: &Self) -> bool {
-        self.clouds_within(other, 1.0)
-    }
-
-    /// True where the light in the clouds of `other` lies within the share `share` of a slow change.
-    fn clouds_within(&self, other: &Self, share: f32) -> bool {
-        let most = SLOW_TURN * share;
-        let turned = |a: [f32; 4], b: [f32; 4]| {
-            let way = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-            way.iter().map(|c| c * c).sum::<f32>() <= most * most
-        };
-        turned(self.sun, other.sun)
-            && turned(self.moon, other.moon)
-            && self.layers.near(&other.layers, share)
+    /// True where the light in the clouds of `other` differs from the light in these by no more than
+    /// the share `share` of a slow change of the clouds, the camera's place and the lights. The air
+    /// decides at dusk which light is the stronger, so a share below 1 allows no change of it.
+    pub(crate) fn clouds_within(&self, other: &Self, share: f32) -> bool {
+        (share >= 1.0 || self.air == other.air)
+            && within(&self.sun, &other.sun, &SLOW_LIGHT, share)
+            && within(&self.moon, &other.moon, &SLOW_LIGHT, share)
+            && within(&self.layers, &other.layers, &SLOW_LAYERS, share)
     }
 
     /// The block for the map of the clouds' shadows, which draws no sky: the factor of
