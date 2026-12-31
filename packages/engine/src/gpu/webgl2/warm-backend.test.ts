@@ -39,6 +39,7 @@ function fakeContext(samplers: Samplers) {
 		checkFramebufferStatus: () => constant('FRAMEBUFFER_COMPLETE'),
 		getExtension: () => null,
 		getSyncParameter: () => constant(state.signaled ? 'SIGNALED' : 'UNSIGNALED'),
+		clientWaitSync: () => constant(state.signaled ? 'ALREADY_SIGNALED' : 'TIMEOUT_EXPIRED'),
 		getParameter: (name) => (name === constant('FRAMEBUFFER_BINDING') ? state.framebuffer : 16),
 		getProgramParameter: (_program, name) => {
 			if (name === constant('ACTIVE_UNIFORMS')) return samplers.length;

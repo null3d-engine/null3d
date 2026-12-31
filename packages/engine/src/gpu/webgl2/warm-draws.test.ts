@@ -26,6 +26,10 @@ function fakeContext() {
 		const values: Record<string, number> = {
 			FRAMEBUFFER_COMPLETE: 36053,
 			SIGNALED: 37147,
+			ALREADY_SIGNALED: 37146,
+			CONDITION_SATISFIED: 37148,
+			TIMEOUT_EXPIRED: 37147 + 1000,
+			WAIT_FAILED: 37149,
 			TRIANGLES: 4,
 			LINES: 1,
 			FRAMEBUFFER: 36160,
@@ -62,6 +66,8 @@ function fakeContext() {
 				if (name === 'getProgramParameter') return () => 0;
 				if (name === 'getActiveUniform') return () => null;
 				if (name === 'getSyncParameter') return () => (signaled ? constant('SIGNALED') : 0);
+				if (name === 'clientWaitSync')
+					return () => constant(signaled ? 'ALREADY_SIGNALED' : 'TIMEOUT_EXPIRED');
 				if (name === 'createFramebuffer') return () => make('framebuffer');
 				if (name === 'deleteFramebuffer') return dead('Framebuffer');
 				if (name === 'createRenderbuffer') return () => make('renderbuffer');
@@ -381,7 +387,7 @@ describe('the hidden draws', () => {
 			draws.created(command({ flags: G.STATE_CULL_FRONT }));
 			draws.step(100);
 			expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(2);
-			// The newer fence stands for both draws, so one sync object lives.
+			// The step ran out of budget after the second draw, so its fence waits for a later step.
 			expect([...live].filter((name) => name.startsWith('sync'))).toHaveLength(1);
 			draws.step(116);
 			expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(3);
@@ -418,17 +424,17 @@ describe('the hidden draws', () => {
 		draws.stop();
 	});
 
-	it('waits for the fence of the last draw before a later step draws more', () => {
+	it('leaves a draw whose fence has not signalled for a later step, and draws the rest once it has', () => {
 		const { gl, calls, finishFence } = fakeContext();
 		const { host } = fakeHost(gl, { programs: new Map([['5 0 ', program()]]) });
 		const draws = new WarmDraws(host, gl);
 		draws.created(command());
 		draws.created(command({ flags: G.STATE_CULL_NONE }));
-		draws.step(100);
-		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(2);
 		draws.created(command({ flags: G.STATE_CULL_FRONT }));
+		draws.step(100);
+		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(1);
 		draws.step(116);
-		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(2);
+		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(1);
 		finishFence();
 		draws.step(132);
 		expect(calls.filter((call) => call === 'drawArraysInstanced')).toHaveLength(3);
