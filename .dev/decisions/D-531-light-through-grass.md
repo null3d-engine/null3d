@@ -1,6 +1,7 @@
 # D-531: Light through the grass blades
 
-Status: decided and built. The cost on a real GPU is not measured.
+Status: decided and built. The frame time is measured at High on a Mac's GPU; the Low preset on a
+phone is not measured.
 
 Summary: `@null3d/grass` lets a low sun shine through its blades, strongest at the tips and in the
 blades' own color. The glow uses the engine's diffuse transmission, so the sun's shadow falls on it.
@@ -143,10 +144,21 @@ share of 0 draws. In the packed add-on, after Brotli, the sets grow so:
 | WebGPU | 33.0 to 37.0 KB | 36.8 to 42.1 KB |
 | WebGL2 | 33.7 to 39.1 KB | 37.4 to 44.0 KB |
 
-**Frame time.** Not measured on a real GPU, neither on a Mac nor on a phone. What the glow adds to each
-pixel of grass is known: one product for each light, one more reading of the ambient light and of the
-environment, and the sun's shadow lookup on blades that face away from the sun. There is no new pass
-and no new draw.
+**Frame time.** Measured at High in Creek, on its held route view at 12 s, and in the Island, at 49 s.
+The machine was a Mac's GPU (Apple M3 Max) in Chrome for Testing 156.0.8078.80. The canvas was
+1512 x 860 CSS pixels at a ratio of 2, with FXAA and full render scale. No governor step ran. The
+camera holds still, and the scene's clock reaches the same time in every run. The glow's default of 0.8
+against 0, which makes the plain builds, ran in turns. Creek took 49.5 to 51.0 ms between frames with
+the glow and 49.7 to 50.5 ms without it. Four paired runs gave from 0.5 ms faster to 0.6 ms slower, a
+median of 0.2 ms slower. The Island took 49.2 to 49.6 ms with the glow and 49.3 to 49.5 ms without it.
+Three pairs gave from 0.1 ms faster to 0.1 ms slower, a median of 0.1 ms slower. Some Creek runs on
+both sides took 66 to 68 ms in another GPU clock state, so the paired differences judge the glow. At
+High the glow therefore costs less than 1% of a frame in both scenes. The Low preset on a phone is not
+measured.
+
+What the glow adds to each pixel of grass is known. It adds one product for each light and one more
+reading of the ambient light and of the environment. It also reads the sun's shadow on blades that
+face away from the sun. There is no new pass and no new draw.
 
 ## Look
 
