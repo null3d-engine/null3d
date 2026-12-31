@@ -25,6 +25,8 @@ import { readUfbx } from '../../../packages/cli/src/assets/fbx.js';
 import { decodeTga, readHeights } from '../../../packages/cli/src/assets/image-files.js';
 import { readPlyData } from '../../../packages/cli/src/assets/ply.js';
 import { readStl, weldSolid } from '../../../packages/cli/src/assets/stl.js';
+import { EngineError } from '../../../packages/engine/src/errors/engine-error.ts';
+import { readLampFile } from '../../../packages/engine/src/lamps/lamp-file.ts';
 import {
 	directionLevelSize,
 	type LightMapChecks,
@@ -514,6 +516,15 @@ export const TARGETS: readonly Target[] = [
 		mutators: TEXT,
 		read: (bytes) => parseLut(text(bytes)),
 		refuses: (error) => error instanceof LutFileError,
+	},
+	{
+		name: 'lamp',
+		reads: "lamp makers' photometric files, `.ies` (`readLampFile`)",
+		mutators: TEXT,
+		// Each file that reads makes a picture of the whole sphere, which takes milliseconds.
+		weight: 0.05,
+		read: (bytes) => readLampFile(bytes),
+		refuses: (error) => error instanceof EngineError && error.code === 'E1452',
 	},
 	{
 		name: 'baked-light',

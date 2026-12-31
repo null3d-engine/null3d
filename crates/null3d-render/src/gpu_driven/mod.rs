@@ -4726,6 +4726,12 @@ impl GpuDrivenRenderer {
     ) -> Result<(), RecordError> {
         opaque::bind_frame(list, view, &inputs, self.layout.parallax_frame())?;
         if view == ViewId::CAMERA {
+            // The moment layer's frame group carries the camera's frame entries too, so it follows
+            // every remake of the camera's group, such as a new probes array that holds the light
+            // tables' new layers.
+            if let Some(store) = self.graph.moment_store() {
+                opaque::bind_moment_frame(list, &inputs, store)?;
+            }
             self.camera_frame = Some(inputs);
             self.decal_frame_stale = true;
             // The moment layer's colour pass draws with the same textures, and the moment store.
