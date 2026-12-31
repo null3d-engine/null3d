@@ -62,7 +62,6 @@ const PATHS = {
 	'webgpu, Ultra': 'gpu=webgpu&preset=ultra',
 	'compat, High': 'gpu=compat&preset=high',
 	'webgl2, High': 'gpu=webgl2&preset=high',
-	'webgl2, Medium': 'gpu=webgl2&preset=medium',
 };
 
 for (const [name, query] of Object.entries(PATHS)) {

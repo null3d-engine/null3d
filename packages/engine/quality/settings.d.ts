@@ -29,9 +29,7 @@ export interface SharedSettings {
 	/** The size of screen-space reflections' grid, as a share of the render size; 0 draws none. */
 	readonly ssrScale: ListRow<readonly [0, 0.25, 0.5]>;
 	/** The rays of each texel of screen-space bounce light; 0 draws none. */
-	readonly bounceRays: ListRow<readonly [0, 4, 8, 16]> & {
-		readonly webgl2: OnPresets<0 | 4 | 8 | 16>;
-	};
+	readonly bounceRays: ListRow<readonly [0, 4, 8, 16]>;
 	/** True where each view draws a depth prepass whatever else draws. */
 	readonly depthPrepass: {
 		readonly presets: OnPresets<boolean>;

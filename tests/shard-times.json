@@ -314,8 +314,8 @@
 				"bloom turned on during play draws on webgpu-compat": 11
 			},
 			"bounce-cost.spec.ts": {
-				"bounce light on webgl2, medium at scale 0.5, timed on and off": 0,
-				"bounce light on webgl2, medium at scale 1, timed on and off": 0,
+				"bounce light on webgl2, high at scale 0.5, timed on and off": 0,
+				"bounce light on webgl2, high at scale 1, timed on and off": 0,
 				"bounce light on webgpu, high at scale 0.5, timed on and off": 0,
 				"bounce light on webgpu, high at scale 1, timed on and off": 0,
 				"bounce light on webgpu, ultra at scale 0.5, timed on and off": 0,
@@ -4917,7 +4917,6 @@
 				"a live grid takes no light from a face that turns away from a bright panel, webgpu, High": 35,
 				"the screen's bounce light keeps a wall's foot as bright as a live grid makes it, compat, High": 32,
 				"the screen's bounce light keeps a wall's foot as bright as a live grid makes it, webgl2, High": 14,
-				"the screen's bounce light keeps a wall's foot as bright as a live grid makes it, webgl2, Medium": 16,
 				"the screen's bounce light keeps a wall's foot as bright as a live grid makes it, webgpu, High": 28,
 				"the screen's bounce light keeps a wall's foot as bright as a live grid makes it, webgpu, Ultra": 21
 			},

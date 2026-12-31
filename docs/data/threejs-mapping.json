@@ -1710,7 +1710,7 @@
       "three": "SSGINode / ssgi() (bounce light from the screen) / VXGINode",
       "status": "changed",
       "target": "A light probe grid for bounce light (scene.setLightProbeGrid), with ambient occlusion (post.set({ ao }))",
-      "notes": "null3D draws bounce light from the screen on its own from the High preset up, or from Medium on WebGL2, and has no voxel cone tracing. A plain probe grid turns the screen's bounce light off, and one with `liveBounce` keeps it. The probe grid gives colored bounce light everywhere, from objects off the screen too, at a fixed cost per pixel. Light from moving objects reaches it only when the sketch bakes it again.",
+      "notes": "null3D draws bounce light from the screen on its own from the High preset up, and has no voxel cone tracing. A plain probe grid turns the screen's bounce light off, and one with `liveBounce` keeps it. The probe grid gives colored bounce light everywhere, from objects off the screen too, at a fixed cost per pixel. Light from moving objects reaches it only when the sketch bakes it again.",
       "docs": "api/environment",
       "detect": "\\b(SSGI|VXGI)Node\\b|\\bssgi\\s*\\("
     },

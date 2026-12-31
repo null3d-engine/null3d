@@ -2,7 +2,7 @@
 
 Status: decided by task M3-F12. The owner amended the Done-when's third clause
 to the picture tolerance that the technique can meet, and the test holds that clause. The feature
-draws on High and Ultra on WebGPU and WebGL2, and on WebGL2's Medium. It takes one bounce of the indirect light that the camera's
+draws on High and Ultra on WebGPU and WebGL2. It takes one bounce of the indirect light that the camera's
 view showed in the frame before. It draws at half the render size, and a spatial filter denoises
 it.
 It feeds the opaque pass's indirect light, in place of the environment's diffuse light, before the
@@ -33,7 +33,7 @@ An add-on pass could only tint the final color. Only the core can feed what surf
   each surface samples it, rather than a ray marched through the depth.
 - It draws at half the render size on ambient occlusion's grid, so it follows the render scale.
 - It is off on Low and Medium, because the cost is not worth the look there. High draws 4 rays a
-  texel, and Ultra draws 8. WebGL2's Medium draws 4 too.
+  texel, and Ultra draws 8, on every GPU path.
 - It adds to the ambient and hemisphere lights. It replaces the environment's diffuse light by
   its share, as the light probe grid does ([D-146](D-146-light-probe-grid.md)). The environment
   keeps the light of the directions whose rays left the screen. The two do not count the same
@@ -123,13 +123,13 @@ The figures are in "Figures", from the cost page and the image test.
 4. **The light adds to the ambient light and replaces the environment's diffuse light by its
    share.** A ray that hit nothing or left the screen leaves the environment's light. The double
    counting of the environment with an added term is avoided.
-5. **The preset table turns it on at High and above, and at WebGL2's Medium.** The row is
-   `bounceRays`: 0, 0, 4, 8 on the presets, and 0, 4, 4, 8 on WebGL2.
+5. **The preset table turns it on at High and above.** The row is
+   `bounceRays`: 0, 0, 4, 8 on the presets. WebGL2's Medium drew 4 rays until the owner ruled it
+   off ([the addendum](#addendum-webgl2s-medium-draws-none)).
 6. **The 8-bit path draws none.** The copy there holds display color. Compatibility mode keeps
    that path for MSAA, and its presets stop at Medium, which gives no rays. When a page or a
    sketch gives rays and the light will draw, the engine moves it to HDR color with FXAA, as
-   bloom does, and the light draws there too. WebGL2's Medium rays draw only
-   where the device's color is HDR already ([D-499](D-499-every-preset-on-every-path.md)).
+   bloom does, and the light draws there too ([D-499](D-499-every-preset-on-every-path.md)).
 7. **The light is off while a plain light probe grid is set.** The addendum on live grids says what
    a grid with a live bounce does. The grid is the engine's global
    illumination ([D-179](D-179-technique-rulings.md) ruling 12). Its bake already holds one bounce,
@@ -153,7 +153,7 @@ The figures are in "Figures", from the cost page and the image test.
 The effect cost page's bounce scene, at 1920 x 1080, with the light off and on in turns. Each side
 took three rounds of two seconds, and the figures are the medians of GPU time per frame. Chrome 156
 on a Mac's M5 Max ran them, and the load stayed under 8 through the run. The light used the
-preset's own samples: 4 on High, 8 on Ultra, and 4 on WebGL2's Medium.
+preset's own samples: 4 on High, 8 on Ultra, and the 4 that WebGL2's Medium had then.
 
 | Preset | GPU path | Render scale | Off, ms | On, ms | Added, ms |
 | --- | --- | --- | --- | --- | --- |
@@ -226,6 +226,17 @@ metal floor and a red glowing panel on the back wall that the floor mirrors, wit
 no albedo from the panel or the floor. The bake's box stays neutral at 0.06 and 0.02 levels of
 red-minus-green on WebGPU and WebGL2, where the build before the term read 11.57 and 10.12 on the
 box; with the term it reads 0.11 and 0.06. The four-level match and the moved share hold.
+
+## Addendum: WebGL2's Medium draws none
+
+WebGL2's Medium drew 4 rays while WebGPU's Medium drew none. That dates from when Medium was the
+heaviest preset of WebGL2. Since [D-499](D-499-every-preset-on-every-path.md) WebGL2 runs High and
+Ultra too, which draw the light. The slower path therefore did more work than the faster one at the
+same preset, against this record's rule that the light is not worth its cost at Medium.
+
+The cost there was 0.8 ms in the light's own test scene, about 2.3 ms in the same scene with the
+surface term, and about 4 ms in S4 ([D-288](D-288-m4-showcase-audit.md)). The owner ruled it off. A
+page that wants the light at Medium calls `quality.set({ bounceRays: 4 })`.
 
 ## Addendum: a grid with a live bounce keeps the light
 

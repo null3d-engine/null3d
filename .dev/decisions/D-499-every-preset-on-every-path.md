@@ -36,7 +36,7 @@ Ambient occlusion, contact shadows and the effects that need HDR color need floa
 
 The move to FXAA follows the light that will really draw, as the core decides it. The bounce light draws while the scene sets no light probe grid, and the skin blur while a live material has a scatter radius. A scene with a probe grid and no scattering material therefore keeps MSAA at High and Ultra, since FXAA would lose edge quality and gain no light there. Since [D-556](D-556-fxaa-below-ultra.md), only a page that asks for MSAA starts on that path, because the presets that compatibility mode draws name FXAA. The move comes in the first frames, or later in play when a scattering material arrives, and the engine keeps HDR color for its life, as after bloom.
 
-Low and Medium make no move for this light. WebGL2's Medium has 4 bounce rays, which draw only where the device's color is HDR already, as before this change: a WebGL2 device without multisampled 16-bit floats keeps MSAA at Medium. A page or a sketch that gives `bounceRays` or `subsurfaceSamples` itself moves the engine at any preset, once the light will draw.
+Low and Medium make no move for this light. Neither preset draws it: WebGL2's Medium cast 4 bounce rays until the owner ruled them off ([D-284](D-284-screen-space-bounce-light.md#addendum-webgl2s-medium-draws-none)). A page or a sketch that gives `bounceRays` or `subsurfaceSamples` itself moves the engine at any preset, once the light will draw.
 
 Every stored calibration result starts over once, because the stored name now holds the GPU path for WebGPU too. Each device then calibrates again on its next first run.
 
@@ -308,7 +308,7 @@ Rejected:
 - **Step a light's position by the size of the whole scene.** A lamp in one room of a large level would cross a step only after it moved past several rooms, and in a small scene a short move would cross one. A local light's range is the part of the scene that its move changes.
 - **Sum the lights' numbers into the key.** A sum ignores which light holds which value, so two lights that trade intensities, or one that brightens as another dims by as much, would read as the state before and reuse its verdict.
 - **Key a light by its kind and values, not by the light.** A muzzle flash made new each shot would then return to a measured state, but two lamps alike in two rooms would share a verdict. The hold keeps a short flash from measuring, and the gap keeps the rest apart.
-- **Move for WebGL2's Medium bounce light too.** That would change Medium on WebGL2 devices without multisampled 16-bit floats, which the ruling does not ask for.
+- **Move for WebGL2's Medium bounce light too.** That would change Medium on WebGL2 devices without multisampled 16-bit floats, which the ruling does not ask for. A later ruling turned that light off ([D-284](D-284-screen-space-bounce-light.md#addendum-webgl2s-medium-draws-none)).
 - **Slopes from each pixel's own triangle, from the triangle number.** They remove the states, but the shading stage would rebuild each triangle's corners per pixel, close to three more runs of the vertex shader, with new bindings for the index and vertex data. Safari lacks the triangle number, so its players keep today's slopes anyway, the cost lands on every player who has the feature, and no player ever sees two states side by side. The owner ruled against it.
 - **Start a WebGL2 desktop at Medium.** The preset check measures the scene and lowers High where it misses, so a lighter start would only hide High from a desktop that holds it.
 

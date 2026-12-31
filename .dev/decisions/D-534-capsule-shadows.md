@@ -55,7 +55,7 @@ No timing of the pass exists. What it adds follows from the passes that the fram
 | Preset | Passes that a scene with capsules adds |
 | --- | --- |
 | Ultra and High | One half-size pass. The sun's contact shadows, bounce light and ambient occlusion need the depth prepass, the depth copy and the normals already |
-| Medium | On WebGL2, one half-size pass, beside contact shadows and bounce light. On WebGPU and in compatibility mode, what Low adds |
+| Medium | On WebGL2, one half-size pass, beside contact shadows. On WebGPU and in compatibility mode, what Low adds |
 | Low | The half-size pass, the three half-size steps before it without their search for occlusion, and on WebGPU the depth prepass |
 
 A pixel of the pass reads two textures and works out one capsule. A box draws only its far sides, so each of its pixels runs once, also while the camera stands in it. The sides past the camera's far plane stand on that plane, so a surface just before it keeps its patch. Drawing every side runs them twice.
