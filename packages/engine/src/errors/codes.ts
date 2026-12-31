@@ -365,7 +365,7 @@ const DOCS = {
 	E1307: {
 		title: 'Pipeline not built',
 		cause:
-			"After the start, the GPU's driver could not build one pipeline that draws objects of the scene. The objects that draw with it are missing from the pass that the message names, and the engine draws on.",
+			"After the start, the GPU's driver could not build one pipeline that draws objects or particles of the scene. What draws with it is missing from the pass that the message names, and the engine draws on.",
 		example:
 			"E1307: the render worker's GPU driver could not build the pipeline of custom material 135, so the objects that draw with it are missing. It failed twice, the second time alone: CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN.",
 		details:

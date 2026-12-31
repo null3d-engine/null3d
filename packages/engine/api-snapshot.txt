@@ -2892,7 +2892,9 @@ export interface ShaderOptions<Wgsl extends CompiledWgsl | string = CompiledWgsl
 	wgsl: Wgsl;
 }
 
-export type ShaderValues<Wgsl = CompiledWgsl | string> = [Wgsl] extends [unknown] ? Omit<StandardValues, MapValues> & UniformValues<Wgsl> : never;
+export type ShaderValues<Wgsl = CompiledWgsl | string> = [Wgsl] extends [unknown] ? Omit<StandardValues, MapValues> & (string extends keyof UniformValues<Wgsl> ? {
+	readonly [name: string]: UniformValue | boolean | undefined;
+} : UniformValues<Wgsl>) : never;
 
 export interface ShadowCatcherOptions extends ShadowCatcherValues, MaterialName {
 	depthWrite?: boolean;
@@ -4755,7 +4757,7 @@ declare const LEFT_OUT_PARTS: readonly [
 	"shadow_catcher"
 ];
 
-type MapValues = 'bumpScale' | 'displacementBias' | 'displacementScale' | 'lightMapDecode' | 'lightMapOffset' | 'lightMapRepeat' | 'uvTransform';
+type MapValues = 'anisotropy' | 'anisotropyRotation' | 'bumpScale' | 'displacementBias' | 'displacementScale' | 'lightMapDecode' | 'lightMapOffset' | 'lightMapRepeat' | 'mapUvTransforms' | 'normalScale' | 'uvTransform';
 type OpenStruct<Text extends string> = Text extends `${string}struct${Space}${infer Rest}` ? TrimStart<Rest> extends `Uniforms${infer Name}` ? TrimStart<Name> extends `{${infer Body}` ? Body : OpenStruct<Rest> : OpenStruct<Rest> : never;
 
 declare const PHASE_NAMES: readonly [

@@ -22,6 +22,10 @@ pub const GUST_SLOT: usize = 3;
 /// How long a push lasts before it has faded away, in seconds.
 pub const PUSH_LIFE: f64 = 3.0;
 
+/// How long a gust that a page sends keeps blowing where the wind's steady field is read, in
+/// seconds. It wanes from its start, as `WIND_SENT_LIFE` in the shader library's particle module.
+pub const SENT_LIFE: f64 = 8.0;
+
 /// The height over which the air slows to the ground, in meters.
 pub const GROUND_HEIGHT: f64 = 2.0;
 
@@ -91,6 +95,23 @@ pub struct Slot {
     pub strength: f64,
     /// The sketch time when the page sent the push or the gust.
     pub born: f64,
+}
+
+impl Slot {
+    /// The slot of a sent gust as the steady field holds it at a time: weaker as it ages, and gone
+    /// before the gust is sent and after [`SENT_LIFE`].
+    pub fn waned(self, time: f64) -> Self {
+        let age = time - self.born;
+        let share = if (0.0..SENT_LIFE).contains(&age) {
+            1.0 - age / SENT_LIFE
+        } else {
+            0.0
+        };
+        Self {
+            strength: self.strength * share,
+            ..self
+        }
+    }
 }
 
 /// The first value of the engine's `pcg3d` hash as a signed whole number, which value noise reads.

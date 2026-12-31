@@ -92,17 +92,21 @@ user is on.
 Build once more, alone, then draw on without the pipeline.
 
 - A refusal with the reason `internal` waits in a queue when its template draws objects of the
-  scene. Such a template is a mesh template, or a custom material, a draw shader among them. It still counts as
+  scene or particles. A template of the scene's objects is a mesh template, or a custom material, a
+  draw shader among them. It still counts as
   building, so a capture and `pipelines_built` wait for it. Once no build runs, the backend builds
   it again with the same descriptor. A driver that ran short of memory among many compiles then has
   the most room that it can get.
 - A second refusal leaves the pipeline's slot as one that builds. Its draws draw nothing, as they do
   while a pipeline builds, and the frames stop waiting for it. The renderer reports the first such
   pipeline of each device as E1307, with its name and the pass that its build draws in.
-- WebGL2 does the same with a program of a mesh template whose link the driver refuses. It links new
+- WebGL2 does the same with a program whose link the driver refuses, for each template that draws
+  objects or particles on WebGPU: meshes, casters, lines, decals, sprites, outlines, picking and
+  particles. It links new
   shaders once more, then skips the program's draws and reports E1307.
 - A refusal with the reason `validation` is a descriptor that the engine got wrong. A refused
-  full-screen pass, such as the final pass, would leave the frame without its output. Both still
+  full-screen pass, such as the final pass or the depth copy that soft particles read, would leave
+  the frame without its output. Both still
   stop the replays as E1404.
 
 Give the GPU back from the back/forward cache.
