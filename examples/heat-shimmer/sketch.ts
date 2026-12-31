@@ -13,7 +13,7 @@ const AIR = [
 /** The strength of each choice. */
 const HEAT: Record<string, number> = { Hot: 1, Gentle: 0.4 };
 
-export default defineSketch(async (ctx) => {
+export default defineSketch<{ heat?: string }>(async (ctx) => {
 	const { scene, geometry, materials, textures, input, page } = ctx;
 	scene.setBackground('#8fb9e8');
 	scene.setFog({ color: '#c8dbef', density: 0.006 });
@@ -52,7 +52,11 @@ export default defineSketch(async (ctx) => {
 		});
 	};
 	const tiled = (cols: number, rows: number, dark: string, light: string) =>
-		materials.standard({ map: checker(cols, rows, dark, light), roughness: 0.85 });
+		materials.standard({
+			map: checker(cols, rows, dark, light),
+			roughness: 0.85,
+			doubleSided: true,
+		});
 	const solid = (color: string, roughness = 0.8) => materials.standard({ color, roughness });
 	const mesh = geometry.box();
 	const part = (material: MeshOptions['material'], position: Vec3, scale: Vec3) =>
@@ -85,6 +89,7 @@ export default defineSketch(async (ctx) => {
 	const shimmer = createHeatShimmer(ctx, camera, { air: AIR, start: 4, ripple: 0.12 });
 	let on = new URL(import.meta.url).searchParams.get('shimmer') !== 'off';
 	let chosen = HEAT.Hot as number;
+	if (ctx.data?.heat !== undefined) chosen = HEAT[String(ctx.data.heat)] ?? 1;
 	page.onMessage((name, value) => {
 		if (name === 'heat') chosen = HEAT[String(value)] ?? 1;
 	});
