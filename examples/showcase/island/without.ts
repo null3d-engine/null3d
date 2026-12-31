@@ -56,9 +56,9 @@ const leaveOut = (drawn: Mesh | InstanceBatch): void => {
 export function contextOf(
 	ctx: SketchContext,
 	part: Part,
-	without: ReadonlySet<Part>,
+	omitted: ReadonlySet<Part>,
 ): SketchContext {
-	if (!without.has(part)) return ctx;
+	if (!omitted.has(part)) return ctx;
 	const scene = new Proxy(ctx.scene, {
 		get(own, key) {
 			const value = Reflect.get(own, key, own);
