@@ -356,6 +356,24 @@ fn measure_twice<B: FrameBuilder>(world: World<B>) {
     }
 }
 
+/// Draws the soft shadow of a person who leaves, comes back after a new canvas size, and stands
+/// through another one.
+fn capsules<B: FrameBuilder>(world: World<B>) {
+    let mut play = Play::new(world, false);
+    let person = vec![0.0, 0.3, -2.0, 0.0, 1.5, -2.0, 0.3];
+    for (canvas, there) in [
+        ((640, 360), true),
+        ((640, 360), false),
+        ((800, 450), false),
+        ((800, 450), true),
+        ((640, 360), true),
+    ] {
+        play.world.canvas = canvas;
+        play.world.capsules = if there { person.clone() } else { Vec::new() };
+        play.frames(false).unwrap();
+    }
+}
+
 /// Draws the motion debug view across a new canvas size.
 fn motion_view<B: FrameBuilder>(world: World<B>) {
     let mut play = Play::new(world, false);
@@ -418,6 +436,7 @@ fn rests<B: FrameBuilder>(world: impl Fn(CanvasOutput) -> World<B>) {
         resting_pass(world(canvas), source, true);
     }
     measure_twice(world(canvas));
+    capsules(world(canvas));
     motion_view(world(canvas));
     clouds(world(canvas));
 }

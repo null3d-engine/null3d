@@ -10,6 +10,7 @@ use common::perspective;
 use null3d_core::cells::{self, CellPosition};
 use null3d_core::culling::Frustum;
 use null3d_core::handle::Handle;
+use null3d_core::instances::BatchTable;
 use null3d_core::jobs::JobSystem;
 use null3d_core::layers::DEFAULT_LAYERS;
 use null3d_core::lights::{
@@ -655,7 +656,8 @@ fn a_light_without_a_named_distance_follows_the_farthest_visible_receiver() {
     world.scene.set_local_radius(far, 5.0).unwrap();
     world.frame(Some(&origin_view()));
     let view = origin_view();
-    let raw = farthest_receiver_distance(&world.scene, world.scene.parity(), &view);
+    let batches = BatchTable::with_capacity(1);
+    let raw = farthest_receiver_distance(&world.scene, &batches, world.scene.parity(), &view);
     assert!((raw - 35.0).abs() < 0.5, "the farthest receiver, got {raw}");
     let held = ladder_distance(0.0, raw);
     assert!(
@@ -674,6 +676,94 @@ fn a_light_without_a_named_distance_follows_the_farthest_visible_receiver() {
     let shadow = world.frame(Some(&view)).sun_shadow.unwrap();
     assert!(!shadow.auto);
     assert_eq!(shadow.distance, 80.0);
+}
+
+#[test]
+fn the_farthest_receiver_may_be_a_row_of_an_instance_batch() {
+    const RADIUS: f32 = 2.0;
+    let mut world = World::new();
+    let receiving = flags::VISIBLE | flags::RECEIVE_SHADOWS;
+    let floor = world.object([0.0, 0.0, -10.0], NO_TURN, Handle::NONE, receiving);
+    world.scene.set_local_radius(floor, 5.0).unwrap();
+    world.frame(None);
+    // Ahead of the camera, near and far.
+    let places = [
+        [0.0, 0.0, -100.0],
+        [30.0, 0.0, -300.0],
+        // Behind the camera, and past the active rows.
+        [0.0, 0.0, 400.0],
+        [0.0, 0.0, -450.0],
+    ];
+    let mut batches = BatchTable::with_capacity(1);
+    let id = batches.create(4, false, false, 1, 1, RADIUS).unwrap();
+    let batch = batches.get_mut(id).unwrap();
+    for (row, place) in places.iter().enumerate() {
+        batch.positions_mut()[3 * row..][..3].copy_from_slice(place);
+        batch.rotations_mut()[4 * row..][..4].copy_from_slice(&NO_TURN);
+        batch.scales_mut()[3 * row..][..3].fill(1.0);
+    }
+    batch.set_active_count(3).unwrap();
+    let mut farthest = |set: &dyn Fn(&mut null3d_core::instances::InstanceBatch)| {
+        let batch = batches.get_mut(id).unwrap();
+        set(batch);
+        batch.mark_dirty(0, 4).unwrap();
+        let (jobs, frame) = (&world.jobs, world.frame);
+        batches.update(jobs, frame, world.scene.cell_table_mut());
+        farthest_receiver_distance(&world.scene, &batches, world.scene.parity(), &origin_view())
+    };
+    let far_row = (30.0f32 * 30.0 + 300.0 * 300.0).sqrt() + RADIUS;
+    let near = |got: f32, want: f32| assert!((got - want).abs() < 0.01, "{got} is not {want}");
+    near(farthest(&|_| {}), 15.0);
+    near(
+        farthest(&|batch| batch.set_shadows(flags::RECEIVE_SHADOWS)),
+        far_row,
+    );
+    // A row past its draw range is not drawn, so it sets no distance.
+    near(farthest(&|batch| batch.set_draw_range(0.0, 150.0)), 102.0);
+    near(
+        farthest(&|batch| batch.set_draw_range(0.0, f32::INFINITY)),
+        far_row,
+    );
+    // Each row may have a range of its own.
+    near(
+        farthest(&|batch| batch.try_row_ranges_mut().unwrap()[3] = 150.0),
+        102.0,
+    );
+    near(
+        farthest(&|batch| batch.set_draw_range(0.0, f32::INFINITY)),
+        far_row,
+    );
+    // Rows may lie in different grid cells: the edge of the first lies 512 m out.
+    near(
+        farthest(&|batch| batch.positions_mut()[3..6].copy_from_slice(&[0.0, 0.0, -520.0])),
+        102.0,
+    );
+    near(
+        farthest(&|batch| batch.positions_mut()[3..6].copy_from_slice(&[0.0, 0.0, -499.0])),
+        501.0,
+    );
+    let far_row = 501.0;
+    near(
+        farthest(&|batch| batch.positions_mut()[..3].copy_from_slice(&[0.0, 0.0, -513.0])),
+        far_row,
+    );
+    near(farthest(&|batch| batch.set_local_radius(20.0)), 533.0);
+    near(
+        farthest(&|batch| {
+            batch.set_local_radius(RADIUS);
+            batch.positions_mut()[..3].copy_from_slice(&[0.0, 0.0, -100.0]);
+        }),
+        far_row,
+    );
+    // The view does not see another layer, and rows that only cast receive nothing.
+    near(farthest(&|batch| batch.set_layers(0b10)), 15.0);
+    near(
+        farthest(&|batch| {
+            batch.set_layers(DEFAULT_LAYERS);
+            batch.set_shadows(flags::CAST_SHADOWS);
+        }),
+        15.0,
+    );
 }
 
 #[test]

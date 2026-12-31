@@ -5775,6 +5775,7 @@ impl FrameGraph {
         forget!(
             bloom_pass,
             ao_pass,
+            capsule_pass,
             ssr_pass,
             bounce_pass,
             effect_pass,

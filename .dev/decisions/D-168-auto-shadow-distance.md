@@ -21,6 +21,8 @@ sees, without the shadows flickering as it moves?
   that receives shadows, lies in the camera's view, and is measured to its sphere's far side.
 - Round that distance up to the next step of a ladder of 1.25 times per step, from 1 m.
 - Hold the held distance for one step, so a raw distance that moves across a step does not flicker.
+- The receivers are the scene's objects and the active rows of its instance batches. A row past the
+  end of its draw range does not draw, so it sets no distance.
 - A light that names a distance keeps it, on every preset.
 - Compute the distance on the CPU from the scene's world spheres. Both GPU paths then agree, and
   no readback is needed. Use the camera that places the cascades, which follows a debug shadow
@@ -80,6 +82,24 @@ A unit test swings the raw distance just above and just below a step's boundary 
 distance must never change after the first rise. The ladder's other test checks an immediate rise, a
 hold one step down, and a fall once the raw distance is a whole step lower.
 
+## The rows of instance batches
+
+A small floor near the camera and a batch of houses 100 m away both receive shadows. The distance
+must follow the houses, or their shadows stop at the floor's edge. So the test walks the rows of
+each batch that receives, as it walks the objects.
+
+The walk tests four spheres at a time (`farthest_sphere` in `crates/null3d-core/src/culling.rs`). On
+the 4-core Linux machine that built it, in a release build, one call took:
+
+| What it tests | One sphere at a time | Four at a time |
+| --- | --- | --- |
+| 100,000 batch rows that receive | 0.60 ms | 0.27 ms |
+| 50,000 objects that receive | 1.03 ms | 0.28 ms |
+| 50,000 objects that receive nothing | 0.13 ms | 0.03 ms |
+
+The stability check of prototype S2 has no batch that receives, and it has not run on one. The
+ladder and its hold treat a row's distance as they treat an object's.
+
 ## Decision
 
 - Adopt the automatic distance as the default. A directional light that names no distance follows
@@ -98,7 +118,8 @@ hold one step down, and a fall once the raw distance is a whole step lower.
 ## Consequences
 
 - `crates/null3d-core/src/lights.rs` holds the ladder (`ladder_distance`, `AUTO_LADDER`,
-  `AUTO_MIN_DISTANCE`, `AUTO_FALLBACK`) and `farthest_receiver_distance`. `SunShadow` carries `auto`.
+  `AUTO_MIN_DISTANCE`, `AUTO_FALLBACK`) and `farthest_receiver_distance`, which reads the objects and
+  the batches. `SunShadow` carries `auto`.
   `crates/null3d-render/src/frame.rs` resolves the distance and keeps the held value.
 - The API is `shadow: { distance: 'auto' }`, the default. A number fixes it.
 - [Shadows](../../docs/concepts/shadows.md#settings) and [Lights](../../docs/api/lights.md#shadows)
