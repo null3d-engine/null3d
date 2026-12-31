@@ -233,10 +233,10 @@ const CLOUD_LEAP: f32 = 0.1;
 /// alone.
 const COVER_STEP: f32 = 0.001;
 
-/// About the most that a cloud's opacity changes for each unit of the coverage, at its soft edge. Only
-/// thin edges near the horizon change more, and most of a cloud changes by a tenth of it. A coverage
-/// that moves counts by it as light that changes does, so it bounds a round in the same way.
-const COVER_SHOWS: f32 = 16.0;
+/// About how much a cloud's opacity changes for each unit of the coverage, at its thin edge. The
+/// thinnest edges and those near the horizon change more, and the rest of a cloud hardly changes. A coverage that moves
+/// counts by it as light that changes does, so it bounds a round in the same way.
+const COVER_SHOWS: f32 = 32.0;
 
 /// The noise field's texels in one unit of the flat layer's pattern at a cloud scale of 1, and
 /// those that the clouds drift across in a second at a cloud speed of 1: `cloud_volume.wgsl`'s
@@ -2844,7 +2844,7 @@ mod tests {
                     if let BackgroundSource::Atmosphere(atmosphere) = &mut clouds.background.source
                     {
                         atmosphere.time = t;
-                        atmosphere.cloud_coverage = 0.2 + 0.01 * t;
+                        atmosphere.cloud_coverage = 0.2 + 0.005 * t;
                     }
                     clouds
                 },
@@ -3333,11 +3333,17 @@ mod tests {
             }
             (marched / 100.0, most)
         };
-        for (step, share) in [(5e-5, 0.13), (2e-4, 0.27), (4.5e-4, 0.55), (9e-4, 1.0)] {
+        for (step, share) in [
+            (2.5e-5, 0.13),
+            (1e-4, 0.27),
+            (2.25e-4, 0.55),
+            (4.5e-4, 1.0),
+            (9e-4, 1.0),
+        ] {
             let (marched, most) = ease(step);
             assert!(marched <= share, "{step}: {marched} of the pixels march");
             assert!(
-                most * 16.0 <= ROUND_LIGHT.max(step * 16.0) * 1.5,
+                most * COVER_SHOWS <= ROUND_LIGHT.max(step * COVER_SHOWS) * 1.5,
                 "{step}: a block holds {most} of the coverage before it"
             );
         }

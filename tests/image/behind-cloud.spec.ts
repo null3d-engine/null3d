@@ -48,6 +48,12 @@ const LIGHTS = [
 	['sun', 12, 0.3, 0.6, 0.2],
 	['moon', 22, 1, 0.3, 1],
 ] as const;
+/**
+ * The thin sheet: its opacity, the share of the hour's exposure, and the least share of the flat clouds'
+ * glow that the march's draw may show. It shows 0.59 to 0.67, and at most 0.52 when it counts the sheet as
+ * a solid body.
+ */
+const SHEET = { opacity: 0.08, open: 0.3, least: 0.55 };
 /** The steps of an hour across a rise or a setting, from the horizon up into the sky or back. */
 const STEPS = Array.from({ length: 10 }, (_, k) => k / 10);
 /** Each clear-sky run: its title, its light, and the hours whose discs must show as the light rises or sets. */
@@ -242,6 +248,19 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 			).toBeLessThan(FADED);
 		});
 	}
+
+for (const gpu of ['webgpu', 'compat', 'webgl2'])
+	test(`a thin sheet glows before the sun by its own density with a march on ${gpu}`, async ({
+		page,
+	}) => {
+		test.setTimeout(LAYER_PAGE_MS + PAGE_MS);
+		const sheet = `cloud=sheet&light=sun&hour=12&density=${SHEET.opacity}&open=${SHEET.open}`;
+		const flat = await seen(page, gpu, sheet, 0, NEAR);
+		const marched = await seen(page, gpu, sheet, 32, NEAR, CLOUDED, LAYER_PAGE_MS);
+		console.log(`SHEETGLOW ${gpu}: flat ${flat.toFixed(1)}, marched ${marched.toFixed(1)}`);
+		expect(flat, 'the glow without a march').toBeGreaterThan(SHOWN);
+		expect(marched, 'the glow with a march').toBeGreaterThan(flat * SHEET.least);
+	});
 
 for (const [light, hour, open] of [
 	['sun', 12, 1],

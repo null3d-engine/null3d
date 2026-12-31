@@ -1063,6 +1063,10 @@ describe('SketchRunner', () => {
 
 	it('keeps when the setup’s decodes, the first frame’s uploads and residency ended, once', async () => {
 		let waiting = 2;
+		// Each reading of this clock is a millisecond after the one before, so a moment that two
+		// readings give shows as two times.
+		let clock = performance.now();
+		using _clock = spyOn(performance, 'now').mockImplementation(() => ++clock);
 		const { runner, metrics } = await start(() => ({}), undefined, {
 			answers: { textureStat: waitingTextures(() => waiting) },
 		});

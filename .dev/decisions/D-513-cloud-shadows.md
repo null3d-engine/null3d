@@ -48,7 +48,9 @@ The light that a cloud leaves on the ground under a sun 55 degrees high, by how 
 | 95% | 43% | 28% |
 | 99% | 32% | 20% |
 
-The sky and the map agree. On High, the cloud along 25 rays toward the sky was read from the picture and turned into its shade by the rule below. The light on the ground at the foot of each ray was then read too. For a cumulus layer, the two differ by 0.008 of the sun's light on average and 0.046 at most. For the clouds of the five flat keys they differ by 0.009 and 0.036.
+The table holds for clouds that draw flat, on Low and Medium. The marched clouds of High and Ultra are denser to the eye than to the map ([D-585](D-585-heaped-clouds.md)): 5 times for the layers and 4 times for the flat keys. A marched cloud that hides 90% of the blue leaves 74% or 69% of the light. A sheet, such as cirrus, draws at the map's own density on every preset, so the table holds for it.
+
+The map and the sky place the same clouds. This was measured while both had one density. On High, the cloud along 25 rays toward the sky was read from the picture and turned into its shade by the rule below. The light on the ground at the foot of each ray was then read too. For a cumulus layer, the two differ by 0.008 of the sun's light on average and 0.046 at most. For the clouds of the five flat keys they differ by 0.009 and 0.036.
 
 ## Decision
 

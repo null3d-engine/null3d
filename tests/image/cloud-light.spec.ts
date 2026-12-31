@@ -4,7 +4,7 @@
 // clouds that a sun on the horizon lights from below. The spec counts how often the picture jumps
 // from one place to the next, so it needs no reference picture. Every layer above a cloud shades it,
 // in whatever order the layers stand in the list. A tower's base thins out over a short height, where a
-// cut at the layer's floor would draw a sharp line.
+// cut at the layer's floor would draw flat patches of light and shade with sharp lines between them.
 import { expect, type Page, test } from '@playwright/test';
 import { SOFTWARE_GPU } from '../lib/matrix.ts';
 import { testInOwnBrowser } from '../lib/own-browser.ts';
@@ -31,6 +31,12 @@ const PAGE_MS = 140_000;
  */
 const PAGE_MARGIN_MS = 10_000;
 const TEST_MS = PAGE_MS + PAGE_MARGIN_MS;
+
+/**
+ * The most of a tower's base that may change by 8 levels of 255 within a ninetieth of the picture's
+ * height. A soft base has at most 1.6% of such places, and one that the layer's floor cuts has 7.3%.
+ */
+const MOST_BASE_STEPS = 0.035;
 
 interface Picture {
 	reds: Uint8Array;
@@ -79,18 +85,16 @@ async function jumps(page: Page, gpu: string, scene: string, share: number, leve
 }
 
 for (const gpu of ['webgpu', 'compat', 'webgl2']) {
-	const areaOf = (scene: string) => {
-		const [width, height] = SIZE;
-		return (width * height) / (FULL_WIDTH * FULL_HEIGHT);
-	};
+	/** The picture's share of the full picture's places. */
+	const area = (SIZE[0] * SIZE[1]) / (FULL_WIDTH * FULL_HEIGHT);
 
 	testInOwnBrowser(
 		`a gray deck at noon has no patches with hard edges on ${gpu}`,
 		async ({ page }) => {
 			test.setTimeout(TEST_MS);
-			expect(await jumps(page, gpu, 'deck', 300 / 360, 8)).toBeLessThan(
-				Math.round(100 * areaOf('deck')),
-			);
+			// Lower down the view passes under real gaps in the far deck, where the sun shines through.
+			// A light march that jumps over the deck gives over ten times the limit.
+			expect(await jumps(page, gpu, 'deck', 240 / 360, 4)).toBeLessThan(Math.round(100 * area));
 		},
 	);
 
@@ -99,7 +103,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 		async ({ page }) => {
 			test.setTimeout(TEST_MS);
 			expect(await jumps(page, gpu, 'horizon', 200 / 360, 24)).toBeLessThan(
-				Math.round(1000 * areaOf('horizon')),
+				Math.round(1000 * area),
 			);
 		},
 	);
@@ -108,15 +112,22 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 		`the base of a tower ends softly, with no cut line, on ${gpu}`,
 		async ({ page }) => {
 			test.setTimeout(TEST_MS);
-			const picture = await reds(page, gpu, 'base');
-			// The two rows keep their share of the picture's height, and a cut line's count scales
-			// with the picture's width.
-			const under = Math.max(1, Math.round((2 * picture.height) / FULL_HEIGHT)) * picture.width;
-			let cuts = 0;
-			for (let at = 0; at + under < picture.reds.length; at++)
-				if ((picture.reds[at] as number) - (picture.reds[at + under] as number) >= 16) cuts++;
-			console.log(`CLOUDLIGHT base ${gpu}: ${cuts} cuts`);
-			expect(cuts).toBeLessThan(Math.round(150 * (picture.width / FULL_WIDTH)));
+			const { reds: picture, width, height } = await reds(page, gpu, 'base');
+			// The first half of the rows and of the columns holds the gray base over the camera, away
+			// from the sunlit edges, which are sharp as they should be.
+			const under = Math.round((4 * height) / FULL_HEIGHT);
+			let steps = 0;
+			let places = 0;
+			for (let y = 0; y + under < height / 2; y++)
+				for (let x = 0; x < width / 2; x++) {
+					const at = y * width + x;
+					const step = (picture[at + under * width] as number) - (picture[at] as number);
+					if (Math.abs(step) >= 8) steps++;
+					places++;
+				}
+			const share = steps / places;
+			console.log(`CLOUDLIGHT base ${gpu}: ${(100 * share).toFixed(2)}% steps`);
+			expect(share).toBeLessThan(MOST_BASE_STEPS);
 		},
 	);
 

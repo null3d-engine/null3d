@@ -3,8 +3,8 @@
 // the clouds, on every GPU path, for layers and for the clouds of the flat keys, marched and flat. Each
 // needs no reference picture. A cover below full must still leave open sky, or the check sees nothing.
 //
-// The flat planes close by a rule of their own, which these checks prove. A march adds up the noise of a
-// cloud's whole depth and closes without one, so its checks only guard that.
+// The flat planes and both marches each close by a rule of their own, which these checks prove. The map of
+// the shadows takes the march's rule too.
 import { expect, type Page, test } from '@playwright/test';
 import { SOFTWARE_GPU } from '../lib/matrix.ts';
 import { testInOwnBrowser } from '../lib/own-browser.ts';
@@ -26,13 +26,13 @@ const CLOUDS = [
 ] as const;
 /**
  * How the clouds draw: the march's steps, 0 for flat planes, and the rest of the scene. The marched ones
- * are guards.
+ * close by a core in each layer's body, and by a lift of the cover for the flat keys.
  */
 const WAYS = [
 	['a flat layer', 0, ''],
 	['the flat keys', 0, '&flat'],
-	['a marched layer, as a guard', 32, '&thickness=300'],
-	['the marched flat keys, as a guard', 32, '&flat'],
+	['a marched layer', 32, '&thickness=300'],
+	['the marched flat keys', 32, '&flat'],
 ] as const;
 /** The least blue over red, in linear light, of a pixel that shows open sky. */
 const OPEN = 2.6;
@@ -79,7 +79,8 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		const sky = (page: Page, query: string) =>
 			pixels(page, gpu, steps, query + keys, (red, _, blue) => blue / Math.max(red, 1e-3));
 		// The software GPU checks the first cloud of the four on each scene, with fewer steps.
-		const clouds = SOFTWARE_GPU ? CLOUDS.slice(0, 1) : CLOUDS;
+		// The software GPU has time for one. The third leaves the most gaps when a rule is missing.
+		const clouds = SOFTWARE_GPU ? CLOUDS.slice(2, 3) : CLOUDS;
 		testInOwnBrowser(
 			`a cover of 1 leaves no gap in the sky of ${way} on ${gpu}`,
 			async ({ page }) => {
