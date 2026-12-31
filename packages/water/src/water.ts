@@ -775,13 +775,15 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	const softness = options.softness ?? SOFTNESS;
 	let stateLayer = state?.texture.layer ?? 0;
 	let stateTexture = state?.texture ?? calm.wind;
-	let flags = packedFlags(
-		wind ? windTexture.layer : 0,
-		foam?.solid === true,
-		bedFromShape,
-		stateLayer,
-		wind !== undefined,
-	);
+	/** The packed flags for the layers that the surface reads now. */
+	const currentFlags = (): number =>
+		packedFlags(
+			wind ? windTexture.layer : 0,
+			foam?.solid === true,
+			bedFromShape,
+			stateLayer,
+			wind !== undefined,
+		);
 	const stateBox: readonly [number, number, number, number] = state
 		? [state.origin[0], state.origin[1], state.size[0], state.size[1]]
 		: [0, 0, 0, 0];
@@ -814,7 +816,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		uniforms: {
 			stateBox,
 			caustics: [0, 0, 0],
-			flags,
+			flags: currentFlags(),
 			absorption: absorption(attenuationColor, attenuationDistance),
 			ripple,
 			waveAmplitude,
@@ -990,6 +992,9 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 				stateTexture = state.texture;
 				stateLayer = stateTexture.layer;
 				material.setMaps({ surfaceState: stateTexture });
+				// A new grid's texture starts on its first layer, which the shader reads in the
+				// frame that runs it.
+				material.setUniform('flags', currentFlags());
 				material.setUniform('stateBox', [
 					state.origin[0],
 					state.origin[1],
@@ -1002,14 +1007,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 				state.update();
 				if (state.texture.layer !== stateLayer) {
 					stateLayer = state.texture.layer;
-					flags = packedFlags(
-						wind ? windTexture.layer : 0,
-						foam?.solid === true,
-						bedFromShape,
-						stateLayer,
-						wind !== undefined,
-					);
-					material.setUniform('flags', flags);
+					material.setUniform('flags', currentFlags());
 				}
 			}
 			// The field keeps two states, so the surface reads the one that this frame's run wrote.
@@ -1021,14 +1019,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 					material.setUniform('softBox', packHalves(softness, wind.size));
 				}
 				// The layer of the field's texture holds the newest state, and the flags carry it.
-				flags = packedFlags(
-					windTexture.layer,
-					foam?.solid === true,
-					bedFromShape,
-					stateLayer,
-					true,
-				);
-				material.setUniform('flags', flags);
+				material.setUniform('flags', currentFlags());
 				// The box stands about the field's camera, which need not be the one that draws.
 				material.setUniform('windOrigin', wind.origin);
 				// The base wind, the long gusts and a sent gust reach the surface through the settings.

@@ -39,6 +39,14 @@ const windFieldOf = (uniforms: SurfaceUniforms | undefined): number =>
 const bedFromShapeOf = (uniforms: SurfaceUniforms | undefined): number =>
 	(((uniforms?.flags as number) ?? 0) >> 9) & 1;
 
+/** The layer of the state grid's texture in the packed flags. */
+const stateLayerOf = (uniforms: SurfaceUniforms | undefined): number =>
+	(((uniforms?.flags as number) ?? 0) >> 10) & 255;
+
+/** 1 when the foam map's other values mark white water, and 0 when it holds one value alone. */
+const foamSolidOf = (uniforms: SurfaceUniforms | undefined): number =>
+	(((uniforms?.flags as number) ?? 0) >> 8) & 1;
+
 /** One half of a packed pair of half floats: the first in the low half, the second in the high one. */
 function halfOf(value: unknown, second: boolean): number {
 	const buffer = new ArrayBuffer(4);
@@ -793,6 +801,63 @@ describe('the water’s color along a low view', () => {
 
 	it('reads the depth alone unless the page asks otherwise', () => {
 		expect(viewPath()).toBe(0);
+	});
+});
+
+describe('a water surface with a state grid', () => {
+	/** A shared grid whose texture swaps, as a preset change makes it again. */
+	function fakeState(layer: number) {
+		return {
+			texture: { layer } as { layer: number },
+			pass: {},
+			origin: [0, 0] as const,
+			size: [32, 32] as const,
+			width: 32,
+			height: 32,
+			cell: [1, 1] as const,
+			runs: 0,
+			push() {},
+			clearPushes() {},
+			setSteps() {},
+			setEnabled() {},
+			update() {},
+			destroy() {},
+		};
+	}
+
+	it('rewrites the packed state layer when a new grid texture arrives without a wind field', () => {
+		const context = fakeContext();
+		const state = fakeState(1);
+		const foam = {
+			texture: { bytes: 4, destroy() {} },
+			solid: true,
+			origin: [0, 0],
+			size: [1, 1],
+		} as unknown as NonNullable<WaterOptions['foam']>;
+		const water = waterOn(context, {
+			state: state as unknown as NonNullable<WaterOptions['state']>,
+			foam,
+		});
+		const made = (context.shaderOptions.at(-1) as { uniforms: SurfaceUniforms }).uniforms;
+		expect(made.flags).toBe(256 + 1024);
+		expect(stateLayerOf(made)).toBe(1);
+		expect(foamSolidOf(made)).toBe(1);
+		expect(windFieldOf(made)).toBe(0);
+		water.update();
+		// A rebuilt grid starts on its first layer, and the surface reads that layer that frame.
+		const fresh = { layer: 0 };
+		state.texture = fresh;
+		water.update();
+		expect(context.maps.at(-1)).toEqual({ surfaceState: fresh });
+		expect(context.uniforms.flags).toBe(256);
+		expect(stateLayerOf(context.uniforms)).toBe(0);
+		expect(foamSolidOf(context.uniforms)).toBe(1);
+		// The grid's run then writes its other layer, which the flags follow.
+		fresh.layer = 1;
+		water.update();
+		expect(context.uniforms.flags).toBe(256 + 1024);
+		expect(stateLayerOf(context.uniforms)).toBe(1);
+		water.destroy();
 	});
 });
 
