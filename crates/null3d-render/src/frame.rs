@@ -2765,7 +2765,9 @@ impl SceneSettings {
         let (bounce, estimate) = match self.bounce() {
             Some(bounce) => (bounce, None),
             None => {
-                let counts = self.bounce_measure.is_some_and(|(run, _)| run != 0);
+                let counts = self
+                    .bounce_measure
+                    .is_some_and(|(run, _)| run != 0 && run != bounce::REST_RUN);
                 let bounce = self.bounce_asked().filter(|_| counts)?;
                 let curve = self.tone_curve().is_none();
                 let estimate = bounce::Estimate::new(
@@ -2795,7 +2797,8 @@ impl SceneSettings {
     /// Readies the bounce light's measure while control slot `slot` is not 0, so its pipeline
     /// builds behind the first frame that draws the light, and has it count in run `run`, from 1,
     /// raising the slot when a count lands. A run of 0 counts nothing. Slot 0, the frame counter,
-    /// never takes a count, and forgets the measure.
+    /// never takes a count, and forgets the measure. The run [`bounce::REST_RUN`] has the light
+    /// rest on the HDR path while it shows nowhere, by a count every few frames.
     pub fn measure_bounce(&mut self, run: u32, slot: u32) {
         self.bounce_measure = (slot > 0).then_some((run, slot));
     }

@@ -6415,7 +6415,8 @@ pub fn set_fixed_frames(fixed: bool) -> u32 {
 
 /// Readies the bounce light's measure while control slot `slot` is not 0, and has it count in run
 /// `run`, from 1, each count raising the slot once it is in engine memory. A run of 0 counts
-/// nothing, and a slot of 0 forgets the measure.
+/// nothing, and a slot of 0 forgets the measure. The highest run has the light rest while it shows
+/// nowhere, and the page then only takes each count.
 #[wasm_bindgen(js_name = measureBounce)]
 pub fn measure_bounce(run: u32, slot: u32) -> u32 {
     with_engine(|e| {

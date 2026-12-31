@@ -1357,7 +1357,8 @@ export interface CoreGlue extends CoreErrors {
 	/**
 	 * Readies the bounce light's measure while control slot `slot` is not 0, and has it count in
 	 * run `run`, from 1, each count raising the slot once it is in engine memory. A run of 0 counts
-	 * nothing, and a slot of 0 forgets the measure.
+	 * nothing, and a slot of 0 forgets the measure. The highest run, `0xffffffff`, has the light
+	 * rest while it shows nowhere, and the page then only takes each count.
 	 */
 	measureBounce(run: number, slot: number): number;
 	/**

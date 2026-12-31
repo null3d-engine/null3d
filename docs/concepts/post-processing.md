@@ -516,6 +516,7 @@ quality.set({ bounceRays: 8 });
 
 - The quality setting `bounceRays` is the number of rays each texel casts: 0 draws none. High sets 4 and Ultra 8. Low and Medium set 0. A change takes effect during play and makes no GPU object.
 - The light is one frame behind the scene, as screen-space reflections are. The first frame after it turns on shows none.
+- The light rests while it shows nowhere, as over an open floor or in a scene of gray objects that stand far apart. After about 150 frames in which it changes almost no pixel, it fades out over 24 frames, and the engine then draws none of its passes. Every 30 frames, the engine looks at the light again for two frames. When it shows, it fades in over 24 frames, so at 60 frames a second a new red wall lights the floor within a second. The settings and the shaders stay as they are, and a rest makes no GPU object. A view in which nothing moves draws the light too, until the engine stops drawing it. Held frames and replays never rest, so a test picture always holds the light.
 - The light draws nothing on the 8-bit path, whose copy holds display color. Compatibility mode with MSAA draws that path until a feature moves it to HDR color.
 - A scene with a plain [light probe grid](environment.md#light-probe-grid) draws no bounce light. The grid already holds that bounce, with the validity and sky-occlusion terms that the screen cannot supply. Beside a grid with a live bounce, the light draws. It takes the place of the grid's own bounce first, and of the grid's sky light only past that.
 - The cost follows the render scale, because the grid does. On WebGL2 the surface term's one-byte target adds a resolve at the canvas size, which the render scale does not shrink. The light is part of the preset table, so a page pays only where the preset asks for it.
@@ -523,6 +524,8 @@ quality.set({ bounceRays: 8 });
 ### What screen-space bounce light costs
 
 The light costs three passes at half the render size and a few texture reads in the opaque pass. At 1920 x 1080 on a Mac it added 2.5 ms at High and 1.3 ms at Ultra on WebGPU. At half the render scale it adds about a millisecond. Ultra's eight rays measured a little less than High's four. The gap is within the spread between runs, so expect about the same cost on both.
+
+A scene where the light shows nowhere pays this for the first few seconds alone. While the light rests, its passes and the color copy that it reads cost nothing, except in the two frames of 30 that look at it. The copy stays while glass or screen-space reflections draw. The depth prepass and ambient occlusion's depth and normals stay too.
 
 ## Outlines
 
