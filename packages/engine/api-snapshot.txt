@@ -2809,6 +2809,7 @@ declare class Scene implements ViewHolder {
 	addFeatureDraw<const Wgsl extends CompiledWgsl | string>(description: FeatureDescription, options: FeatureDrawOptions<Wgsl>): Promise<FeatureDraw<Wgsl>>;
 	addFeatureInstances<const Wgsl extends CompiledWgsl | string>(description: FeatureDescription, options: FeatureInstancesOptions<Wgsl>): Promise<FeatureInstances<Wgsl>>;
 	animateProperty(target: Camera | Light | Material | Object3D, path: string, keyframes: PropertyKeyframes): PropertyAnimation;
+	clearHeightMapIf(options: HeightMapOptions): void;
 	clearSkyLayer(): void;
 	clone<T extends Object3D>(object: T): T;
 	createAmbientLight(options?: AmbientLightOptions): AmbientLight;
