@@ -66,7 +66,9 @@ run('capture', async () => {
 		sketch: new URL('./sketches/boxes-sketch.ts', import.meta.url),
 		maxPixelRatio: 1,
 	});
-	if (engine.mode.hold === null) await engine.firstFrame;
+	// The first run's calibration can end with a switch of the preset, and bounce light is one frame
+	// behind, so only a settled scene draws two frames alike.
+	if (engine.mode.hold === null) await engine.settled;
 	const asked = new URLSearchParams(location.search);
 	if (asked.has('away')) {
 		const away = await framesWhileAway(engine);

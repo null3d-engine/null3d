@@ -185,6 +185,7 @@ import type {
 } from './define-sketch';
 import { InputReader } from './input';
 import { InputOffNotes, noteInputReads } from './input-off';
+import { JobGrowth } from './job-growth';
 import { MemoryLimits } from './memory-limits';
 import type { CheckHost } from './preset-check';
 import {
@@ -196,6 +197,7 @@ import {
 } from './quality';
 import { HOLD_SEED, RECORDING_SEED, seedMathRandom } from './random';
 import { type LabelSlotSender, Ui } from './ui';
+import { UPLOAD_STALL_SECONDS, UploadStall } from './upload-stall';
 import { WaitingUploads } from './waiting-uploads';
 
 export type PagePoster = (type: string, data: unknown, transfer?: Transferable[]) => void;
@@ -250,6 +252,30 @@ const MAIN_BUTTON = 1;
  * and drawing the new scene's first frame.
  */
 export type SceneSwapStage = 'dispose' | 'setup' | 'first-frame';
+
+/**
+ * The settings of a frame that the governor steps, as the core takes them. The preset that runs
+ * and a preset that builds ahead each fill every field, so the compiler finds one that lacks a
+ * setting.
+ */
+interface SteppedSettings {
+	lodFade: QualitySettings['lodFade'];
+	shadowFilter: number;
+	farInterval: number;
+	followMovers: boolean;
+	softSamples: number;
+	keepStill: boolean;
+	stillLimit: number;
+	cascadeBlend: number;
+	bloomSize: number;
+	bloomHalvings: number;
+	/** The scales are in thousandths. */
+	aoScale: number;
+	ssrScale: number;
+	ssrSteps: number;
+	contactSteps: number;
+	fogHalvings: number;
+}
 
 /**
  * How the calibration switches presets: it builds the new preset's pipelines while `building` says
@@ -627,46 +653,6 @@ const MEMORY_EVERY = 8;
  */
 export const FRAMES_TO_RECOVER = 30;
 /**
- * Seconds of the scene's own time that a texture may wait to upload while every frame fails for
- * engine memory before the runner reports the stall. A stalled scene would otherwise keep drawing
- * with no textures and say nothing.
- */
-export const UPLOAD_STALL_SECONDS = 10;
-/** Frames over which the sketch thread averages its parallel work before it asks for job workers. */
-const JOB_WINDOW = 30;
-/**
- * The longest a window waits for its frames, in whole milliseconds of the sketch's own time, and
- * the fewest frames it judges: a software GPU draws so few frames a second that a window of frames
- * alone would never end inside a page's run, so the deadline ends the window once it holds the
- * fewest frames. The runner reads no clock for this and allocates nothing per frame: its own step
- * time carries the deadline, and a step is capped at a quarter second, so the deadline takes as few
- * as eight frames. The mean over the frames it has then decides as it does for a full window.
- */
-const JOB_WINDOW_MS = 2000;
-/** The fewest frames a window needs before the deadline may end it. */
-const JOB_WINDOW_MIN_FRAMES = 2;
-/**
- * The mean time per frame that the sketch thread spends in loops it hands out, in microseconds,
- * from which it asks for more job workers: twice as many, and at least 2.
- */
-const JOB_GROW_US = 200;
-/**
- * Whole milliseconds of sketch time that the sketch thread leaves its parallel loops untimed after
- * a window with too little work, before it times them again. Each timing reads the browser's clock,
- * which allocates a number. It is a time, so a slow frame rate holds the job workers back no longer
- * than a fast one does. The check keeps whole milliseconds in its fields, because a fraction there
- * allocates a number object at each store on some browsers.
- */
-const JOB_PAUSE_MS = 4500;
-/**
- * The least work that a frame hands out to parallel loops, in the loops' base units such as rows,
- * keys or triangles, for the sketch thread to start timing its loops: it reads the loops' time
- * only once a frame hands out enough work for the timing to matter. Counting the work reads no
- * clock, so a scene whose frames hand out less reads none.
- */
-export const JOB_TIMED_WORK = 2048;
-
-/**
  * The assets API, whose loader loads with the first call that reads a file: a sketch that loads no
  * file downloads none of it. Every call waits for the loader first. The two calls that answer with
  * a function of their own answer at once: the extension handlers live beside the runner, so a
@@ -970,15 +956,7 @@ export class SketchRunner {
 	private frameStopped = 0;
 	/** The message of the error that stopped a frame last. */
 	private stopCause = '';
-	/**
-	 * The scene time in seconds at which the current upload stall began, or -1 while no frame has
-	 * failed for memory with a texture waiting.
-	 */
-	private uploadStallSince = -1;
-	/** How many textures waited to upload when the runner last checked the stall. */
-	private uploadStallWaiting = 0;
-	/** True once the current stall reached the page, so it reports once. */
-	private uploadStallReported = false;
+	private readonly uploadStall = new UploadStall();
 	/** True once the setup function has returned. */
 	private get setUp(): boolean {
 		return this.recorded.setUp;
@@ -1071,18 +1049,7 @@ export class SketchRunner {
 	private readonly record: FrameRecorder;
 	/** One recorder per job worker, for the busy time the core reports for it each frame. */
 	private readonly jobRecords: FrameRecorder[];
-	/**
-	 * The parallel work of the frames in the current window, in whole microseconds, and the
-	 * window's frames.
-	 */
-	private jobWindowUs = 0;
-	private jobWindowFrames = 0;
-	/** The sketch time at which the window's first frame arrived, in seconds. */
-	private jobWindowStart = 0;
-	/** The sketch time at which the sketch thread times its parallel loops again, while they pause. */
-	private jobPauseUntil = -1;
-	/** Whether the core times the parallel loops that the sketch thread hands out. It starts untimed. */
-	private timingHanded = false;
+	private readonly jobGrowth: JobGrowth;
 	private readonly core: CoreMemory;
 	private readonly reported = new Set<string>();
 	/** The frame steps' failures since the frames last recovered, which report once each. */
@@ -1400,6 +1367,7 @@ export class SketchRunner {
 		);
 		const { glue, device } = sketch;
 		this.limits = new MemoryLimits(glue);
+		this.jobGrowth = new JobGrowth(glue, sketch.jobWorkers);
 		const { slots } = sketch.control;
 		this.loadFrames = sketch.loadFrames ?? true;
 		this.canvasSceneColor = device.sceneColor;
@@ -1537,7 +1505,7 @@ export class SketchRunner {
 		this.quality = new SketchQuality(
 			sketch.quality,
 			(update, changed) => {
-				this.applyFrameSettings(update.settings, update.preset);
+				this.applyFrameSettings(update.settings);
 				this.applyQualityGates(update.settings);
 				textures.applyQuality(update.settings, changed);
 				if (changed.includes('uploadBytesPerFrame'))
@@ -1608,7 +1576,7 @@ export class SketchRunner {
 			);
 			this.tierChanges = this.governor.tierChanges;
 		}
-		this.applyFrameSettings(this.quality.settings, this.quality.preset);
+		this.applyFrameSettings(this.quality.settings);
 		this.readViewport();
 		const host: DebugHost = {
 			showStats: sketch.showStats,
@@ -2203,16 +2171,11 @@ export class SketchRunner {
 		// The old scene's quiet time was read on the clock that restarts.
 		this.quietSince = -1;
 		this.builtQuietSince = -1;
-		// So was the pause of its job workers' growth, and its window holds that scene's work.
-		this.jobPauseUntil = -1;
-		this.jobWindowUs = 0;
-		this.jobWindowFrames = 0;
+		this.jobGrowth.beginScene();
+		this.uploadStall.beginScene();
 		this.setupFrames = Promise.resolve(this.recorded.frame);
 		this.setUp = false;
 		this.frameOutOfMemory = false;
-		this.uploadStallSince = -1;
-		this.uploadStallWaiting = 0;
-		this.uploadStallReported = false;
 	}
 
 	/**
@@ -2662,7 +2625,6 @@ export class SketchRunner {
 			},
 			mayBuild: () => this.mayBuildAhead(),
 			stalled: () => this.aheadStalled(),
-			screenLight: () => this.screenLight(),
 			addonPasses: () => this.quality[BUILD_AHEAD].hosts.size > 0,
 			grown: () =>
 				!this.calibrating &&
@@ -2676,20 +2638,7 @@ export class SketchRunner {
 				checkTargetFps(refreshRate(this.metrics) || this.setupRefreshHz, this.sketch.maxTargetFps),
 			stepSettings: (preset) => this.quality.stepSettings(preset),
 			buildAhead: (preset) => this.quality.buildAhead(preset),
-			prepare: (settings) => {
-				this.followAntialias(settings);
-				this.applyPresetSizes(settings);
-				// The code of soft shadow edges changes the lit pipelines, so it arrives with the builds
-				// ahead of the first preset that draws them, and not at the switch. Where builds stall the
-				// frames, a frame of another preset only counts its pipelines, and the code would build
-				// every lit pipeline again behind the preset that runs, so it waits for the switch.
-				if (settings.softShadowSamples > 0 && !this.aheadStalled())
-					this.preloads.setSoftSunUsable(true);
-				return this.core.callValues();
-			},
-			setReflectionScale: (scale) => this.setReflectionScale(scale),
-			setLevelQuality: (lodFade) => this.setLevelQuality(lodFade),
-			refused: () => this.report(coreFailure(glue, 'the calibration')),
+			apply: (settings) => this.applyAhead(settings),
 		};
 	}
 
@@ -3740,33 +3689,12 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Reports a texture upload stall once: textures wait to upload while every frame fails for engine
-	 * memory for `UPLOAD_STALL_SECONDS` of the scene's time. A frame that records, a change in the
-	 * count of waiting textures, or no waiting texture ends the stall, and the next one reports
-	 * again. The engine keeps running, so the uploads resume when memory frees. The page hears of
-	 * the stall at once, and its settled signal fails as `failSettled` says. After a stop, nothing
-	 * reports: the stop fails the signals that still wait.
+	 * Reports a stall of the texture uploads that `UploadStall` found. The engine keeps running, so
+	 * the uploads resume when memory frees. The page hears of the stall at once, and its settled
+	 * signal fails as `failSettled` says. After a stop, nothing reports: the stop fails the signals
+	 * that still wait.
 	 */
-	private checkUploadStall(now: number, waiting: number, recorded: boolean): void {
-		if (recorded || !this.frameOutOfMemory || waiting === 0) {
-			this.uploadStallSince = -1;
-			this.uploadStallWaiting = waiting;
-			this.uploadStallReported = false;
-			return;
-		}
-		// Upload progress, or new loads that join the queue, starts the stall's clock again.
-		if (waiting !== this.uploadStallWaiting) {
-			this.uploadStallSince = now;
-			this.uploadStallWaiting = waiting;
-			this.uploadStallReported = false;
-			return;
-		}
-		if (this.uploadStallSince < 0) {
-			this.uploadStallSince = now;
-			return;
-		}
-		if (this.uploadStallReported || now - this.uploadStallSince < UPLOAD_STALL_SECONDS) return;
-		this.uploadStallReported = true;
+	private reportUploadStall(waiting: number): void {
 		const error = new EngineError(
 			'E1109',
 			`texture upload stalled: ${waiting} ${waiting === 1 ? 'texture waits' : 'textures wait'} to upload while every frame failed for engine memory for ${UPLOAD_STALL_SECONDS} seconds.`,
@@ -3860,57 +3788,6 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Adds a frame's parallel work to the window, and at the window's end asks the page for twice
-	 * the `asked` job workers, and at least 2, when the frames handed out enough work to share.
-	 * The window ends at its frame count, or at its deadline once it holds enough frames, so a
-	 * slow GPU asks as a fast one does. The loops stay untimed until a frame hands out
-	 * `JOB_TIMED_WORK` or more work, so a scene with less reads no clock. From the next frame on,
-	 * every frame is timed and the window runs, so it judges the same frames, all timed, whatever
-	 * the work of each. After a window with too little work, the loops go untimed for a while, then
-	 * wait for such a frame again; once every job worker has been asked for, for good.
-	 */
-	private growJobs(glue: CoreGlue, asked: number): void {
-		if (asked >= this.jobRecords.length) {
-			this.timeHandedLoops(glue, false);
-			return;
-		}
-		// Read in every frame, so that the count covers one frame.
-		const enoughWork = glue.takeHandedWork() >= JOB_TIMED_WORK;
-		if (this.jobPauseUntil >= 0) {
-			if (this.clock.ms < this.jobPauseUntil) return;
-			this.jobPauseUntil = -1;
-		}
-		if (!this.timingHanded) {
-			if (enoughWork) this.timeHandedLoops(glue, true);
-			return;
-		}
-		if (this.jobWindowFrames === 0) this.jobWindowStart = this.clock.ms;
-		this.jobWindowUs += glue.takeHandedUs();
-		this.jobWindowFrames++;
-		const byFrames = this.jobWindowFrames >= JOB_WINDOW;
-		const byDeadline =
-			this.jobWindowFrames >= JOB_WINDOW_MIN_FRAMES &&
-			this.clock.ms - this.jobWindowStart >= JOB_WINDOW_MS;
-		if (!byFrames && !byDeadline) return;
-		const enough = this.jobWindowUs >= JOB_GROW_US * this.jobWindowFrames;
-		this.jobWindowUs = 0;
-		this.jobWindowFrames = 0;
-		if (enough) {
-			this.sketch.wantJobs(Math.max(2, asked * 2));
-		} else {
-			this.jobPauseUntil = this.clock.ms + JOB_PAUSE_MS;
-			this.timeHandedLoops(glue, false);
-		}
-	}
-
-	/** Starts or stops the core's timing of the parallel loops that this thread hands out. */
-	private timeHandedLoops(glue: CoreGlue, on: boolean): void {
-		if (this.timingHanded === on) return;
-		this.timingHanded = on;
-		glue.timeHandedLoops(on);
-	}
-
-	/**
 	 * Publishes the textures' and meshes' GPU memory for the frame figures on every thread and for
 	 * `engine.measure`. A development build also publishes the memory register's areas while a
 	 * reader shows the frame figures, which alone show them.
@@ -3986,7 +3863,7 @@ export class SketchRunner {
 	 * holds the highest scale alone. Hold mode draws at the highest scale of the range, with the
 	 * passes that play draws the range with.
 	 */
-	private applyFrameSettings(settings: QualitySettings, preset: QualityPreset): void {
+	private applyFrameSettings(settings: QualitySettings): void {
 		this.followAntialias(settings);
 		this.applyPresetSizes(settings);
 		this.limits.apply(settings);
@@ -4032,32 +3909,123 @@ export class SketchRunner {
 		this.stepChanges = governor.stepChanges;
 		const { glue } = this.sketch;
 		if (
-			glue.setDepthPrepass(settings.depthPrepass) !== 0 ||
-			this.setShadowQuality() !== 0 ||
-			glue.setBloomChain(this.bloomSetting, governor.bloomHalvings) !== 0 ||
-			glue.setAoScale(governor.aoScale) !== 0 ||
-			glue.setSsrQuality(governor.ssrScale, this.ssrStepSetting) !== 0 ||
-			glue.setBounceRays(screenLight ? settings.bounceRays : 0) !== 0 ||
-			glue.setContactSteps(governor.contactSteps) !== 0 ||
-			glue.setDofTaps(settings.dofSamples) !== 0 ||
-			glue.setMotionBlurSamples(settings.motionBlurSamples) !== 0 ||
-			glue.setSubsurfaceTaps(settings.subsurfaceSamples) !== 0 ||
-			glue.setExposureMeter(EXPOSURE_METERS[settings.exposureMeter]) !== 0 ||
-			glue.setFogSlices(settings.fogSlices) !== 0 ||
-			glue.setFogHalvings(governor.fogHalvings) !== 0 ||
-			this.setReflectionScale(settings.reflectionScale) !== 0 ||
-			glue.setProbeSize(settings.probeSize) !== 0 ||
-			glue.setAreaLightCap(settings.areaLights) !== 0 ||
-			glue.setLightFit(settings.lightFit ? 1 : 0) !== 0 ||
-			this.setLevelQuality() !== 0 ||
-			glue.setPhysicalSky(settings.physicalSky) !== 0 ||
-			glue.setCloudSteps(settings.cloudSteps) !== 0 ||
-			glue.setSoftwareOcclusion(settings.softwareOcclusion) !== 0 ||
-			glue.setParallax(settings.parallax) !== 0 ||
-			glue.setMomentTransparency(settings.momentTransparency) !== 0 ||
-			glue.setSoftParticles(settings.softParticles) !== 0
+			!this.sendFrameSettings(settings, this.governedSettings()) ||
+			glue.setSoftwareOcclusion(settings.softwareOcclusion) !== 0
 		)
 			this.report(coreFailure(glue, 'quality.set'));
+	}
+
+	/**
+	 * Gives the core each setting that decides the targets and pipelines that a frame makes: those
+	 * that the governor steps from `steps`, and the rest from `settings`. The preset that runs and
+	 * the frames that build another preset ahead both send this list, so a switch finds its
+	 * pipelines built. Returns true when the core took them all.
+	 */
+	private sendFrameSettings(settings: QualitySettings, steps: SteppedSettings): boolean {
+		const { glue } = this.sketch;
+		return (
+			this.sendSteppedSettings(steps) &&
+			glue.setDepthPrepass(settings.depthPrepass) === 0 &&
+			glue.setBounceRays(this.screenLight() ? settings.bounceRays : 0) === 0 &&
+			glue.setDofTaps(settings.dofSamples) === 0 &&
+			glue.setMotionBlurSamples(settings.motionBlurSamples) === 0 &&
+			glue.setSubsurfaceTaps(settings.subsurfaceSamples) === 0 &&
+			glue.setExposureMeter(EXPOSURE_METERS[settings.exposureMeter]) === 0 &&
+			glue.setFogSlices(settings.fogSlices) === 0 &&
+			this.setReflectionScale(settings.reflectionScale) === 0 &&
+			glue.setProbeSize(settings.probeSize) === 0 &&
+			glue.setAreaLightCap(settings.areaLights) === 0 &&
+			glue.setLightFit(settings.lightFit ? 1 : 0) === 0 &&
+			glue.setPhysicalSky(settings.physicalSky) === 0 &&
+			glue.setCloudSteps(settings.cloudSteps) === 0 &&
+			glue.setParallax(settings.parallax) === 0 &&
+			glue.setMomentTransparency(settings.momentTransparency) === 0 &&
+			glue.setSoftParticles(settings.softParticles) === 0
+		);
+	}
+
+	/**
+	 * Gives the core the settings that the governor steps: the levels of detail, the shadows, bloom,
+	 * ambient occlusion, reflections, contact shadows and fog. Returns true when it took them all.
+	 */
+	private sendSteppedSettings(steps: SteppedSettings): boolean {
+		const { glue } = this.sketch;
+		return (
+			this.setLevelQuality(steps.lodFade) === 0 &&
+			this.setShadowQuality(steps) === 0 &&
+			glue.setBloomChain(steps.bloomSize, steps.bloomHalvings) === 0 &&
+			glue.setAoScale(steps.aoScale) === 0 &&
+			glue.setSsrQuality(steps.ssrScale, steps.ssrSteps) === 0 &&
+			glue.setContactSteps(steps.contactSteps) === 0 &&
+			glue.setFogHalvings(steps.fogHalvings) === 0
+		);
+	}
+
+	/** The stepped settings that run, after the governor's steps. */
+	private governedSettings(): SteppedSettings {
+		const { governor } = this;
+		return {
+			lodFade: this.lodFade,
+			shadowFilter: governor.filter,
+			farInterval: governor.farInterval,
+			followMovers: this.followMovers,
+			softSamples:
+				governor.filter < this.shadowFilter
+					? Math.min(this.softShadows, FEWEST_SOFT_SAMPLES)
+					: this.softShadows,
+			keepStill: this.keepStill,
+			stillLimit: this.stillLimit,
+			cascadeBlend: this.cascadeBlend,
+			bloomSize: this.bloomSetting,
+			bloomHalvings: governor.bloomHalvings,
+			aoScale: governor.aoScale,
+			ssrScale: governor.ssrScale,
+			ssrSteps: this.ssrStepSetting,
+			contactSteps: governor.contactSteps,
+			fogHalvings: governor.fogHalvings,
+		};
+	}
+
+	/** The stepped settings of a preset's `settings` before any step of the governor. */
+	private unsteppedSettings(settings: QualitySettings): SteppedSettings {
+		return {
+			lodFade: settings.lodFade,
+			shadowFilter: settings.shadowFilter,
+			farInterval: settings.farCascadeInterval,
+			followMovers: settings.followMovingCasters,
+			softSamples: settings.softShadowSamples,
+			keepStill: settings.keepStillShadows,
+			stillLimit: settings.shadowMemoryMiB,
+			cascadeBlend: settings.shadowCascadeBlend,
+			bloomSize: settings.bloomSize,
+			bloomHalvings: 0,
+			aoScale: Math.round(settings.aoScale * FULL_SCALE),
+			ssrScale: Math.round(settings.ssrScale * FULL_SCALE),
+			ssrSteps: settings.ssrSteps,
+			contactSteps: this.screenLight() ? settings.contactShadowSteps : 0,
+			fogHalvings: 0,
+		};
+	}
+
+	/**
+	 * Gives the core, for one frame, the settings of another preset that decide which targets and
+	 * pipelines a frame makes, as a calibration's switch with the governor off applies them. The
+	 * render scale, the levels' thresholds and the texture settings stay as they run, so the frame
+	 * loads nothing that the scene does not load already. The anti-aliasing mode is the one that
+	 * the preset would draw with at its switch.
+	 */
+	private applyAhead(settings: QualitySettings): void {
+		this.followAntialias(settings);
+		this.applyPresetSizes(settings);
+		// The code of soft shadow edges changes the lit pipelines, so it arrives with the builds
+		// ahead of the first preset that draws them, and not at the switch. Where builds stall the
+		// frames, a frame of another preset only counts its pipelines, and the code would build
+		// every lit pipeline again behind the preset that runs, so it waits for the switch.
+		if (settings.softShadowSamples > 0 && !this.aheadStalled())
+			this.preloads.setSoftSunUsable(true);
+		// The software occlusion makes no pipeline, so it stays as it runs.
+		if (!this.sendFrameSettings(settings, this.unsteppedSettings(settings)))
+			this.report(coreFailure(this.sketch.glue, 'the calibration'));
 	}
 
 	/**
@@ -4188,24 +4156,21 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Gives the core the shadow filter and the far cascades' interval after the governor's steps,
-	 * whether far cascades follow moving casters, the samples of soft edges, which the governor's
-	 * filter step holds at the fewest, whether the cascades keep their still casters and within what
-	 * memory, and the blend between cascades. Returns the core's result: 0 when it took them.
+	 * Gives the core the shadow filter and the far cascades' interval, whether far cascades follow
+	 * moving casters, the samples of soft edges, which the governor's filter step holds at the
+	 * fewest, whether the cascades keep their still casters and within what memory, and the blend
+	 * between cascades. Returns the core's result: 0 when it took them.
 	 */
-	private setShadowQuality(): number {
-		const { governor } = this;
+	private setShadowQuality(steps: SteppedSettings): number {
 		const values = this.core.callValues();
-		values[0] = this.cascadeBlend;
-		values[1] = this.stillLimit;
+		values[0] = steps.cascadeBlend;
+		values[1] = steps.stillLimit;
 		return this.sketch.glue.setShadowQuality(
-			governor.filter,
-			governor.farInterval,
-			this.followMovers,
-			governor.filter < this.shadowFilter
-				? Math.min(this.softShadows, FEWEST_SOFT_SAMPLES)
-				: this.softShadows,
-			this.keepStill,
+			steps.shadowFilter,
+			steps.farInterval,
+			steps.followMovers,
+			steps.softSamples,
+			steps.keepStill,
 		);
 	}
 
@@ -4219,15 +4184,7 @@ export class SketchRunner {
 		const { glue } = this.sketch;
 		this.applyTierSettings();
 		this.stepChanges = governor.stepChanges;
-		if (
-			this.setLevelQuality() !== 0 ||
-			this.setShadowQuality() !== 0 ||
-			glue.setBloomChain(this.bloomSetting, governor.bloomHalvings) !== 0 ||
-			glue.setAoScale(governor.aoScale) !== 0 ||
-			glue.setSsrQuality(governor.ssrScale, this.ssrStepSetting) !== 0 ||
-			glue.setContactSteps(governor.contactSteps) !== 0 ||
-			glue.setFogHalvings(governor.fogHalvings) !== 0
-		)
+		if (!this.sendSteppedSettings(this.governedSettings()))
 			this.report(coreFailure(glue, 'the quality governor'));
 		this.quality.governed();
 	}
@@ -5301,7 +5258,7 @@ export class SketchRunner {
 		// The frame after a frame that builds ahead records with the settings that run.
 		if (probe) {
 			const last = this.ahead?.recorded(frame);
-			this.applyFrameSettings(this.quality.settings, this.quality.preset);
+			this.applyFrameSettings(this.quality.settings);
 			// The add-on features take the preset that runs again once no frame builds ahead.
 			if (last) this.quality.buildAhead(undefined);
 		}
@@ -5310,7 +5267,9 @@ export class SketchRunner {
 			if (culled) this.frameRecorded();
 			this.noteUploads(frame);
 		}
-		this.checkUploadStall(this.time.now, this.textures.pendingUploads, recorded);
+		const waiting = this.textures.pendingUploads;
+		if (this.uploadStall.check(this.time, waiting, !recorded && this.frameOutOfMemory))
+			this.reportUploadStall(waiting);
 		if (this.sketch.twoStepProbe) this.reportTwoStep();
 		this.publishQuality(scale);
 		// Input names frames in the engine's count, so each frame of the setup and of the preset
@@ -5365,7 +5324,8 @@ export class SketchRunner {
 			jobRecord.begin(frame);
 			jobRecord.commitMicros(glue.takeJobBusyUs(k));
 		}
-		this.growJobs(glue, asked);
+		const jobs = this.jobGrowth.step(this.clock, asked);
+		if (jobs > 0) this.sketch.wantJobs(jobs);
 		// A pick whose read landed answers now, before the next frame's update, and so does a read
 		// of a compute pass's region.
 		this.context.scene.pollPicks(this.sketch.control.slots);
