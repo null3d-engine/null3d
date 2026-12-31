@@ -28,13 +28,15 @@ export default defineSketch(({ scene, materials, geometry, quality, debug }) => 
 					wind: 0,
 					boil: 0,
 					growth: 0,
+					// The cloud size keeps patches in the shadow map's view of this floor on every
+					// preset, Medium's sheet clouds included (D-468, D-513).
 					layers: [
 						{
 							kind: 'cumulus',
 							base: 500,
 							thickness: 300,
 							coverage: 0.45,
-							size: 700,
+							size: 300,
 							towers: 0,
 							density: 2,
 						},

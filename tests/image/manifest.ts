@@ -2500,6 +2500,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// The shadows view of a sun of angular size under still clouds: its shadow edges soften with the
 	// gap to the caster, and the clouds' shade shows. The joined soft edges read tables that the
 	// view's own shader does not name, and a refused join would keep hard edges with only a warning.
+	// Compatibility mode runs Medium, whose clouds draw as sheets and whose shadow map takes them as
+	// sheets (D-513, D-468); its layer's size keeps cloud patches over this small floor there too.
 	{
 		name: 'debug-view-shadows-soft',
 		sketch: 'tests/pages/sketches/debug-view-sketch.ts?view=shadows&soft',
