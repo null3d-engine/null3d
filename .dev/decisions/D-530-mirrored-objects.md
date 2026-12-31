@@ -10,33 +10,49 @@ A scale with an odd number of negative axes, such as `[-1, 1, 1]`, reverses each
 
 ## Rule
 
-- A mirror looks like a mesh whose vertices are mirrored and whose triangles are wound back, on every GPU path.
+- A mirror looks like a mesh whose vertices are mirrored and whose triangles are wound back, on every GPU path. The exception is a draw of `scene.addComputeInstances` rows that live on the GPU, which keeps one cull state for all its rows on WebGPU (see Consequences).
 - The sign is that of the determinant of the world transform. It costs no new value between the shader stages: WebGL2 has one flat output left and no spare location.
 - An object draws as often as it does at a positive scale. A batch that mixes signs draws in two parts only where its pipeline treats them differently.
 - A change of sign takes effect in the frame of the change. A pipeline that the frame needs for the first time still builds in the background, as for any object.
 
 ## Data
 
-The scene `tests/pages/sketches/negative-scale-sketch.ts` draws twelve pairs: a mesh at scale -1 beside its mirror image at scale 1. The figures compare the two halves of each pair on SwiftShader at 640 by 360: the mean difference of the largest channel in steps of 255, and the share of pixels that differ by more than 8 steps. Each cell holds the largest of the three GPU paths.
+The scene `tests/pages/sketches/negative-scale-sketch.ts` draws twelve pairs. The left object of each pair has scale `[-1, 1, 1]`. The right one is the same mesh at scale `[1, 1, 1]`, with its vertices mirrored and its triangles wound back.
 
-| Pair | Without the sign | With it |
+The figures below come from three committed SwiftShader pictures. They are `chromium-swiftshader/{webgpu,compat,webgl2}/negative-scale.png`. CI run 52856172500 drew them on PR #950, and commit `54f2ac6086` added them. The test that draws a picture is `bun run test:images -g "negative-scale on <tier>"`.
+
+Each picture is 640 by 360. A figure compares the 80-pixel column centered on the pair's left object with the same column 80 pixels to its right. That column lies inside the pair's row of the picture (rows 0 to 119, 120 to 219 and 220 to 359).
+
+The mean is the largest channel's difference in steps of 255. The share counts pixels whose largest channel differs by more than 8 steps. Each cell gives the larger figure of the three GPU paths.
+
+| Pair | Mean | Share over 8 |
 | --- | --- | --- |
-| Two-sided sheet | 69.2, 63.0% | 1.2, 0.0% |
-| Two-sided sheet with a normal map and tangents | 16.4, 63.0% | 1.0, 0.0% |
-| Masked two-sided sheet | 52.7, 48.4% | 1.0, 0.0% |
-| Custom material, seen from inside | 116.3, 63.0% | 0.9, 0.0% |
-| Two-sided sphere | 50.0, 49.0% | 1.3, 0.4% |
-| One-sided sphere | 35.1, 42.0% | 1.0, 0.0% |
-| Batch of both signs, two-sided | 50.0, 49.0% | 1.3, 1.0% |
-| Batch of both signs, one-sided | 35.1, 42.0% | 1.2, 0.0% |
-| Blended two-sided box | 32.8, 27.9% | 0.8, 0.0% |
-| Blended batch of both signs | 32.8, 27.9% | 0.8, 0.1% |
-| One-sided sphere with a shadow | 25.5, 31.1% | 3.4, 3.7% |
-| Two-sided sheet and its reflection | 68.2, 63.6% | 1.1, 0.1% |
+| Two-sided sheet | 1.0 | 0.0% |
+| Two-sided sheet with a normal map and tangents | 0.9 | 0.0% |
+| Masked two-sided sheet | 0.9 | 0.0% |
+| Custom material, seen from inside | 0.9 | 0.0% |
+| Two-sided sphere | 1.2 | 0.3% |
+| One-sided sphere | 1.0 | 0.0% |
+| Batch of both signs, two-sided | 1.3 | 0.9% |
+| Batch of both signs, one-sided | 1.2 | 0.0% |
+| Blended two-sided box | 0.8 | 0.0% |
+| Blended batch of both signs | 0.8 | 0.1% |
+| One-sided sphere with a shadow | 3.1 | 3.5% |
+| Two-sided sheet and its reflection | 1.0 | 0.1% |
 
 The shadow pair keeps a difference, because the shadow of the right sphere falls into the left sphere's half of the picture.
 
-The sign's cost on the processor comes from the core's benchmarks in a native release build on a 4-core x86 cloud machine, two runs of each build in turns. An update of 5,096 objects on one thread takes a median of 99 to 101 µs with the sign and 90 to 92 µs without it. An update of 100,000 batch rows on one thread takes 573 to 575 µs with it and 555 to 589 µs without it. The GPU's cost is not measured on a real GPU.
+Before the fix, the left object of each pair drew dark, showed its inside or drew nothing. The first revision of this record gave figures for that drawing. Its pictures and log were not kept, so those figures are not repeated here.
+
+A planted fault shows the failure on the real GPU. Dropping the mirrored cull mark from the WebGPU cull mode fails `negative-scale on webgpu`. The new picture differs from the reference at 2.847% of its pixels, and green moves 2.65 levels on average.
+
+The command was `NULL3D_PRODUCTION_PAGES=skip bun run test:images -g "negative-scale on webgpu"`. It ran in this Mac's headless Chrome 156 at commit `0229220889`. The fault was restored afterwards.
+
+The sign's cost on the processor comes from the core's benchmarks. The command was `cargo test -p null3d-core --release --test bench -- --ignored --nocapture --test-threads=1`. It ran on a 4-core x86 cloud machine, with two runs of each build alternating. The load was not recorded.
+
+The tests were `bench_s2_propagation` (5,096 objects, one thread) and `bench_s1_batch_update` (100,000 rows, one thread). They compare the landing branch's base from main (`fc8311ca8a`, without the sign) with its first commit with the sign (`b8e102eab0`). Later commits leave that transform-update code unchanged.
+
+Each figure is the benchmark's median. For the objects, 99 to 101 µs came with the sign and 90 to 92 µs without it. For the rows, 573 to 575 µs came with it and 555 to 589 µs without it. The GPU's cost is not measured on a real GPU.
 
 ## Decision
 
@@ -64,5 +80,5 @@ Rejected:
 - A skeleton with a mirrored bone does not turn faces around: the sign is the object's own. three.js does the same.
 - A scale that changes sign costs a rebuild of the draw tables, as a new object does.
 - The vertex shaders do one more cross product and dot product for each vertex of a lit mesh. A batch of one sign gets no extra draw.
-- A draw of `scene.addComputeInstances` on WebGPU shows all its rows with one cull state, since the rows live on the GPU. A one-sided material shows the inside of rows that mirror the shape. On WebGL2 the rows go into a batch, which tells the signs apart.
+- A draw of `scene.addComputeInstances` on WebGPU shows all its rows with one cull state, since the rows live on the GPU. A one-sided material shows the inside of rows that mirror the shape; give it `doubleSided: true` for such rows. On WebGL2 the rows go into a batch, which tells the signs apart.
 - A batch with room for more rows than it draws counts its spare rows as not mirrored, so a mirrored one keeps a second bucket that draws nothing.
