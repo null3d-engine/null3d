@@ -232,6 +232,21 @@ describe('the hidden draws of the WebGL2 backend', () => {
 		expect(named(calls, 'drawArraysInstanced')).toHaveLength(1);
 	});
 
+	it('draw with the red-only write mask and the smallest blend mode of the pipeline', async () => {
+		const { backend, calls, constant } = await started();
+		replay(backend, create(1, { flags: G.STATE_COLOR_RED_ONLY }), false);
+		steps(backend, 1);
+		expect(named(calls, 'colorMask').at(-1)).toEqual(['colorMask', true, false, false, false]);
+		replay(backend, create(2, { flags: G.STATE_BLEND_MIN }), false);
+		steps(backend, 1);
+		expect(named(calls, 'blendEquationSeparate').at(-1)).toEqual([
+			'blendEquationSeparate',
+			constant('MIN'),
+			constant('FUNC_ADD'),
+		]);
+		expect(named(calls, 'drawArraysInstanced')).toHaveLength(2);
+	});
+
 	it("bind a blank texture of each sampler's own kind, and a buffer to each uniform block", async () => {
 		const textures = [
 			{ name: 'albedo', group: 2, binding: 0 },

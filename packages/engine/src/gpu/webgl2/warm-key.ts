@@ -8,7 +8,9 @@ import { type ProgramRole, programKey, programRole } from './program-bindings';
 /** The flags of a pipeline that change the GL state that a driver builds for it. */
 const BUILT_FLAGS =
 	G.STATE_BLEND |
+	G.STATE_BLEND_MIN |
 	G.STATE_NO_COLOR_WRITE |
+	G.STATE_COLOR_RED_ONLY |
 	G.STATE_ALPHA_TO_COVERAGE |
 	G.STATE_LINE_LIST |
 	G.STATE_CULL_NONE |
