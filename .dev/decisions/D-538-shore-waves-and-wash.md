@@ -112,8 +112,10 @@ The wash's wet film is the decaying reach of the recent swashes at their peaks, 
 one before by the drying over its age; the shader works out the eight recent peaks from the same
 clock, so no state grid or pass is needed. Its color is a warm damp-sand tone in linear light at a
 coverage of 0.55, so the film carries the wet line and its shine while the sand keeps its warmth
-instead of turning near black. The island's own breakers, shore foam and painted wet band leave
-the sketch.
+instead of turning near black. The surf and wash meshes wind each triangle face up, so the engine
+lights them as front faces. Wound face down, the double-sided materials lit the film and foam as
+back faces with dim ambient light. The shallow surf took the underside path of the water shader.
+The island's own breakers, shore foam and painted wet band leave the sketch.
 
 The alternatives considered were:
 
