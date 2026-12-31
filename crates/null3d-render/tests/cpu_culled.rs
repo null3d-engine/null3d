@@ -291,6 +291,7 @@ fn a_view_added_after_the_frame_culled_draws_from_the_next_frame() {
         structure_changed: false,
         jobs: &world.jobs,
         lines: DebugLines::NONE,
+        capsules: null3d_render::capsule::Capsules::NONE,
         lights: &[],
         shadow_lights: &[],
         light_table: None,

@@ -49,6 +49,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Area lights | Windows, signs and long tubes | `scene.createRectAreaLight` and `scene.createTubeLight` (`api/lights#area-lights`) |
 | A picture in a lamp's light | Window frames, leaves and patterned lamps | `map` on a spot light (`api/lights#spot-light-maps`) |
 | Ambient occlusion | Every scene | `post.set({ ao: { radius: 0.5 } })` (`api/post#ambient-occlusion`) |
+| Capsule shadows | People and other upright objects in shade | `scene.setCapsuleShadows(capsules, count)` (`api/scene#capsule-shadows`) |
 
 ## 3. Sky and air
 

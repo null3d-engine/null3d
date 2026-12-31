@@ -259,6 +259,17 @@ export interface CoreGlue extends CoreErrors {
 	/** Draws the first `points` points of the debug line arrays in the next recorded frame. */
 	drawDebugLines(points: number): number;
 	/**
+	 * Makes room for `capsules` capsules of capsule shadows, keeping those written. The array can
+	 * move, so its address must be read again.
+	 */
+	reserveCapsules(capsules: number): number;
+	/** The address of the capsules' array, seven 64-bit floats for each capsule. */
+	capsuleRecords(): number;
+	/** Sets how many capsules the scene gives, from the next recorded frame on. */
+	setCapsules(capsules: number): number;
+	/** Sets capsule shadows' strength from the call values block, from the next frame on. */
+	setCapsuleStrength(): number;
+	/**
 	 * Creates an instance batch. With `rowValues`, each row has a color and four values of its
 	 * own, which shaders read.
 	 */
@@ -1711,6 +1722,10 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'reserveDebugLines',
 	'debugLineArrays',
 	'drawDebugLines',
+	'reserveCapsules',
+	'capsuleRecords',
+	'setCapsules',
+	'setCapsuleStrength',
 	'createBatch',
 	'createBatchPart',
 	'createSpriteBatch',
