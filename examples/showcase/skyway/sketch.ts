@@ -21,7 +21,14 @@ import {
 	vec3,
 } from '@null3d/engine';
 import { createLensKit } from '../../addons/lens-kit/index';
-import { createRain, createSplashes, createSteam } from '../../addons/weather/index';
+import {
+	createRain,
+	createSplashes,
+	createSteam,
+	type Rain,
+	type Splashes,
+	type Steam,
+} from '../../addons/weather/index';
 import {
 	type CameraBounds,
 	type Cinematic,
@@ -36,7 +43,7 @@ import { enableReflections } from '../../lib/ssr';
 import { createMoods, isMood, type Stage, type StageOptions } from '../../lib/stage';
 import { createCity } from './city';
 import { cityTowers, flightBridges } from './drive';
-import { createAirEffects } from './effects';
+import { type AirEffects, createAirEffects } from './effects';
 import { createFacades } from './facades';
 import { createHero, DRIVE_KEYS, type View } from './hero';
 import { HALF } from './layout';
@@ -54,8 +61,16 @@ export { SHOTS };
 
 /** How far from the camera the towers cast shadows, in meters. */
 const SHADOW_DISTANCE = 700;
+/** The sun's shadow cascades on the four presets. */
+const SHADOW_CASCADES = 3;
 /** How far the sun's shadows reach in the lowest tier, in meters: near the camera alone. */
 export const LOWEST_SHADOW_DISTANCE = 260;
+/** The sun's shadow cascades in the lowest tier: its single near cascade alone. */
+export const LOWEST_SHADOW_CASCADES = 1;
+/** The screen-space reflections' look, which the four presets draw and the tier leaves out. */
+const SSR_LOOK = { maxDistance: 260, thickness: 2, maxRoughness: 0.4, intensity: 1 };
+/** The lens marks that the four presets draw, which the lowest tier leaves out. */
+const LENS_MARKS = { aberration: 0.8, streak: 0.45, grain: 0.035 };
 /** The sun's angular size, which softens a shadow as its distance from its caster grows. */
 export const SUN_ANGULAR_SIZE = 0.0093;
 /** The camera's vertical field of view in degrees. */
@@ -248,7 +263,7 @@ export default defineSketch(async (ctx) => {
 		castShadows: !WITHOUT.has('shadows'),
 		shadow: {
 			distance: tier ? LOWEST_SHADOW_DISTANCE : SHADOW_DISTANCE,
-			cascades: 3,
+			cascades: tier ? LOWEST_SHADOW_CASCADES : SHADOW_CASCADES,
 			normalBias: 1.5,
 			bias: 1,
 			// Hard edges in the lowest tier, and soft ones with the sun's size above it.
@@ -290,7 +305,8 @@ export default defineSketch(async (ctx) => {
 	if (reflections) enableReflections(ctx);
 	post.set({
 		toneMapping: 'agx-punchy',
-		ssr: reflections ? { maxDistance: 260, thickness: 2, maxRoughness: 0.4, intensity: 1 } : false,
+		// The lowest tier leaves the screen-space reflections out, with their passes and depth read.
+		ssr: reflections && !tier ? SSR_LOOK : false,
 		bloom: { intensity: 0.55, threshold: 1 },
 		ao: { radius: 1.4 },
 		// The lanes and the hovering camera move fast, so the traffic smears along its path. The
@@ -312,10 +328,10 @@ export default defineSketch(async (ctx) => {
 		sharpen: 0.35,
 		vignette: VIGNETTE,
 		grading: NIGHT_GRADE,
-		aberration: lensOff ? 0 : 0.8,
-		streak: lensOff ? 0 : 0.45,
+		aberration: lensOff || tier ? 0 : LENS_MARKS.aberration,
+		streak: lensOff || tier ? 0 : LENS_MARKS.streak,
 		bloomLevel: 2,
-		grain: lensOff ? 0 : 0.035,
+		grain: lensOff || tier ? 0 : LENS_MARKS.grain,
 		// The speed blur follows the camera's own travel, below, so a held frame has none.
 		speedBlur: 0,
 	});
@@ -326,7 +342,7 @@ export default defineSketch(async (ctx) => {
 	// The rain's water on the ground, whose wetness the city's walls, roofs, steel and car follow.
 	// The lowest tier starts dry and turns the wetness off while it draws.
 	const wet = createSkywayWet(ctx, tier ? 0 : wetRain);
-	const facades = createFacades(ctx, WITHOUT, skyline, wet.apply);
+	const facades = createFacades(ctx, WITHOUT, skyline, wet.apply, tier);
 	// The hero car's own reflection, which the wet road reads under it. A tier start leaves the
 	// pass unmade until the road is wet and the tier leaves.
 	const reflection = createReflection(ctx, camera, !tier);
@@ -335,13 +351,6 @@ export default defineSketch(async (ctx) => {
 	const traffic = WITHOUT.has('traffic') ? undefined : createTraffic(ctx);
 	// The roaming cars turn, change height and stop at the kerb, among the lanes' straight flow.
 	const roamers = WITHOUT.has('roamers') ? undefined : createRoamers(ctx, CAR_LOOK, bridges);
-	// The rain fills the air, so it draws on the effect layer.
-	const rain = WITHOUT.has('rain')
-		? undefined
-		: createRain(ctx, {
-				layers: EFFECT_LAYER,
-				...(!WITHOUT.has('bridges') && { roofs: bridgeRoofs(skyline.bridges) }),
-			});
 	/** The camera's place, which the real lights follow. */
 	const eye = vec3.create();
 	/** The camera's place, which the lens's speed blur follows. */
@@ -355,11 +364,42 @@ export default defineSketch(async (ctx) => {
 		bridges,
 		wet.apply,
 	);
-	// The rain's splashes on the car's roof and body, and the vapour from its engine nozzles, both
-	// through the particles add-on, made together. The hero group is not scaled, so these sizes are
-	// meters.
-	const [spray, vapour] = rain
-		? await Promise.all([
+	// A held frame has no buttons, so its address may ask for the driver's seat.
+	if (params.get('view') === 'cockpit') hero.setView('cockpit');
+
+	// The scene's controls and the lowest tier's cuts, declared before the lazy makers below so
+	// they read the current state when they run.
+	let controls!: ShowcaseEffects;
+	let cuts: TierCuts | undefined;
+	/** The rain, its splashes and the vapour, which a tier start leaves unmade. */
+	let rain: Rain | undefined;
+	let spray: Splashes | undefined;
+	let vapour: Steam | undefined;
+	let weatherMade: Promise<void> | undefined;
+	/** The hero's trails and the broken sign's sparks, which a tier start leaves unmade. */
+	let air: AirEffects | undefined;
+	let airMade: Promise<void> | undefined;
+
+	/** Shows or hides the rain, its splashes and vapour, and the car's own drops. */
+	const setRainVisible = (on: boolean): void => {
+		rain?.setVisible(on);
+		spray?.setVisible(on);
+		vapour?.setVisible(on);
+		hero.setRain(on ? 1 : 0);
+	};
+
+	/** Makes the rain, the splashes and the vapour once, when the weather first draws. */
+	const makeWeather = (): Promise<void> => {
+		if (WITHOUT.has('rain')) return Promise.resolve();
+		if (weatherMade) return weatherMade;
+		weatherMade = (async () => {
+			const madeRain = createRain(ctx, {
+				layers: EFFECT_LAYER,
+				...(!WITHOUT.has('bridges') && { roofs: bridgeRoofs(skyline.bridges) }),
+			});
+			// The splashes land on the car's roof and body, and the vapour leaves its engine nozzles.
+			// The hero group is not scaled, so these sizes are meters.
+			const [madeSpray, madeVapour] = await Promise.all([
 				createSplashes(ctx, {
 					parent: hero.group,
 					position: [0, 2.45, 0],
@@ -375,23 +415,46 @@ export default defineSketch(async (ctx) => {
 					wind: [0, 0.5, -1.2],
 					lit: !WITHOUT.has('lit'),
 				}),
-			])
-		: [undefined, undefined];
-	// A held frame has no buttons, so its address may ask for the driver's seat.
-	if (params.get('view') === 'cockpit') hero.setView('cockpit');
-	const air = await createAirEffects(
-		ctx,
-		hero.nozzles,
-		WITHOUT.has('neon') ? undefined : skyline.sparking,
-		WITHOUT,
-	);
+			]);
+			rain = madeRain;
+			spray = madeSpray;
+			vapour = madeVapour;
+			setRainVisible(controls?.on.rain !== false);
+			madeRain.setStrength(controls?.on.storm ? STORM_RAIN : 1);
+		})();
+		return weatherMade;
+	};
+
+	/** Shows or hides the weather, starting its particles when the tier allows them. */
+	const showRain = (on: boolean): void => {
+		setRainVisible(on);
+		if (on && !cuts?.lowest) void makeWeather();
+	};
+
+	/** Makes the hero's trails and the broken sign's sparks once, when the tier allows them. */
+	const makeAir = (): Promise<void> => {
+		if (airMade) return airMade;
+		airMade = createAirEffects(
+			ctx,
+			hero.nozzles,
+			WITHOUT.has('neon') ? undefined : skyline.sparking,
+			WITHOUT,
+		).then((made) => {
+			air = made;
+			air.setVisible(!cuts?.lowest);
+		});
+		return airMade;
+	};
+
+	// A tier start leaves the particles unmade, so it asks for no particle shaders or pipelines.
+	if (!tier) await Promise.all([makeWeather(), makeAir()]);
 
 	const fit = (lowest: boolean): void => {
 		facades.fit(quality.preset, lowest);
 		city.fit(quality.preset, lowest);
 		traffic?.fit(quality.preset, lowest);
 		roamers?.fit(quality.preset);
-		air.setVisible(!lowest);
+		air?.setVisible(!lowest);
 	};
 	fit(tier);
 
@@ -426,9 +489,6 @@ export default defineSketch(async (ctx) => {
 
 	// The scene's controls: the same time of day dial, Auto and Studio as the other showcase scenes,
 	// and its own rain, storm, traffic and ambient occlusion.
-	let controls!: ShowcaseEffects;
-	/** The lowest tier's cuts and the visitor's saved fog and shaft wishes. */
-	let cuts: TierCuts | undefined;
 	controls = createShowcaseEffects(ctx, {
 		camera,
 		sun,
@@ -465,10 +525,8 @@ export default defineSketch(async (ctx) => {
 					else stage.setShafts(on);
 					break;
 				case 'rain':
-					rain?.setVisible(on);
-					spray?.setVisible(on);
-					vapour?.setVisible(on);
-					hero.setRain(on ? 1 : 0);
+					if (cuts) cuts.rain(on);
+					else showRain(on);
 					break;
 				case 'storm':
 					stage.setWeather(on ? STORM_WEATHER : CLEAR_WEATHER);
@@ -502,7 +560,7 @@ export default defineSketch(async (ctx) => {
 		],
 	});
 	// The lowest tier's cuts reach the parts that do not read the HUD, and give back the visitor's
-	// fog and shaft wishes when the tier leaves. The held frame's storm then reaches its switch.
+	// fog, shaft and rain wishes when the tier leaves. The held frame's storm then reaches its switch.
 	cuts = new TierCuts(
 		{
 			stage,
@@ -515,12 +573,22 @@ export default defineSketch(async (ctx) => {
 			sunAngularSize: SUN_ANGULAR_SIZE,
 			shadowDistance: SHADOW_DISTANCE,
 			lowestShadowDistance: LOWEST_SHADOW_DISTANCE,
+			shadowCascades: SHADOW_CASCADES,
+			lowestShadowCascades: LOWEST_SHADOW_CASCADES,
+			rain: showRain,
 			mist: () => skywayMist(WITHOUT),
 			post: (lowest) => {
-				if (lowest) post.set({ motionBlur: false, localExposure: false });
-				else {
-					post.set({ motionBlur: { shutter: 0.5 } });
+				if (lowest) {
+					post.set({ motionBlur: false, localExposure: false, ssr: false });
+					lensKit.set({ aberration: 0, streak: 0, grain: 0, speedBlur: 0 });
+				} else {
+					post.set({ motionBlur: { shutter: 0.5 }, ssr: reflections ? SSR_LOOK : false });
 					showExposure(lit);
+					lensKit.set({
+						aberration: lensOff ? 0 : LENS_MARKS.aberration,
+						streak: lensOff ? 0 : LENS_MARKS.streak,
+						grain: lensOff ? 0 : LENS_MARKS.grain,
+					});
 				}
 			},
 			refresh: () => film?.refresh(),
@@ -535,6 +603,7 @@ export default defineSketch(async (ctx) => {
 		const low = quality.governor.lowest;
 		if (cuts && low !== cuts.lowest) cuts.apply(low, wetRain);
 		fit(low);
+		if (!low) void makeAir();
 	});
 	// The View and Traffic buttons are the scene's own, so they answer here; the shared controls own
 	// the rest.
@@ -612,7 +681,9 @@ export default defineSketch(async (ctx) => {
 				smear + (travel / Math.max(dt, 1e-3) / 900 - smear) * Math.min(1, dt * 6),
 			);
 			// From the seat the dashboard travels with the camera, so the smear stays light there.
-			lensKit.set({ speedBlur: hero.view === 'cockpit' ? smear * INSIDE_BLUR : smear });
+			// The lowest tier leaves the lens marks out, so it keeps no smear.
+			if (!cuts?.lowest)
+				lensKit.set({ speedBlur: hero.view === 'cockpit' ? smear * INSIDE_BLUR : smear });
 			film.update(dt);
 			city.update(t);
 			hero.update(dt, t, film.mode === 'auto');
@@ -632,7 +703,7 @@ export default defineSketch(async (ctx) => {
 			// The particles move in the late update, where every object's world place is this frame's.
 			spray?.update();
 			vapour?.update();
-			air.update();
+			air?.update();
 			sound.update(time.now, controls.on.rain === true, controls.on.storm === true);
 		},
 	};

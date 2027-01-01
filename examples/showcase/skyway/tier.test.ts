@@ -255,9 +255,30 @@ describe('the lowest quality tier of the skyline', () => {
 		expect(towers.receives).toBe(true);
 		expect(steel.active).toBe(steel.count);
 	});
+
+	it('leaves the roof detail unmade at a tier start and makes it when the tier leaves', () => {
+		const { context, batches } = world();
+		const skyline = planSkyline();
+		const facades = createFacades(
+			context as never,
+			partsWithout('neon,bridges'),
+			skyline,
+			undefined,
+			true,
+		);
+		// Only the towers, the masts and the beacons are made; the roof steel waits for the tier exit.
+		expect(batches.length).toBe(3);
+		facades.fit('low', false);
+		expect(batches.length).toBe(4);
+		const steel = batches[3] as RecordedBatch;
+		expect(steel.count).toBeGreaterThan(0);
+		expect(steel.active).toBe(steel.count);
+	});
 });
 
-function tierRig(options: { fog?: boolean; shafts?: boolean; passMade?: boolean } = {}) {
+function tierRig(
+	options: { fog?: boolean; shafts?: boolean; rain?: boolean; passMade?: boolean } = {},
+) {
 	const calls: string[] = [];
 	const state = {
 		passMade: options.passMade ?? false,
@@ -278,8 +299,16 @@ function tierRig(options: { fog?: boolean; shafts?: boolean; passMade?: boolean 
 		},
 	};
 	const sun = {
-		setShadow({ angularSize, distance }: { angularSize?: number; distance?: number }) {
-			calls.push(`shadow:${angularSize}:${distance}`);
+		setShadow({
+			angularSize,
+			distance,
+			cascades,
+		}: {
+			angularSize?: number;
+			distance?: number;
+			cascades?: number;
+		}) {
+			calls.push(`shadow:${angularSize}:${distance}:${cascades}`);
 		},
 	};
 	const wet = {
@@ -303,13 +332,18 @@ function tierRig(options: { fog?: boolean; shafts?: boolean; passMade?: boolean 
 		},
 	};
 	const hud = {
-		on: { fog: options.fog ?? true, shafts: options.shafts ?? true } as Record<string, boolean>,
+		on: {
+			fog: options.fog ?? true,
+			shafts: options.shafts ?? true,
+			rain: options.rain ?? true,
+		} as Record<string, boolean>,
 		set(id: string, on: boolean) {
 			calls.push(`hud:${id}:${on}`);
 			hud.on[id] = on;
 			if (cuts) {
 				if (id === 'fog') cuts.fog(on);
 				else if (id === 'shafts') cuts.shafts(on);
+				else if (id === 'rain') cuts.rain(on);
 			}
 		},
 	};
@@ -326,6 +360,9 @@ function tierRig(options: { fog?: boolean; shafts?: boolean; passMade?: boolean 
 			sunAngularSize: 0.0093,
 			shadowDistance: 700,
 			lowestShadowDistance: 260,
+			shadowCascades: 3,
+			lowestShadowCascades: 1,
+			rain: (on: boolean) => calls.push(`visible:${on}`),
 			mist: () => [{ center: [0, 0, 0], size: [1, 1, 1] }] as never,
 			post: (lowest) => calls.push(`post:${lowest}`),
 			refresh: () => calls.push('refresh'),
@@ -339,30 +376,32 @@ describe('the lowest quality tier controller', () => {
 	it('switches the cuts with the tier, saves the visitor wishes and refreshes the HUD', () => {
 		const { cuts, calls, hud } = tierRig();
 		cuts.apply(true, 0.85);
-		expect(hud.on).toEqual({ fog: false, shafts: false });
+		expect(hud.on).toEqual({ fog: false, shafts: false, rain: false });
 		expect(calls).toContain('show:fog:false');
 		expect(calls).toContain('shafts:false');
 		expect(calls).toContain('aerial:0');
 		expect(calls).toContain('volumes:0');
-		expect(calls).toContain('shadow:0:260');
+		expect(calls).toContain('shadow:0:260:1');
 		expect(calls).toContain('post:true');
 		expect(calls).toContain('rain:0');
 		expect(calls).toContain('mirror:false');
+		expect(calls).toContain('visible:false');
 		expect(calls.at(-1)).toBe('refresh');
 		expect(calls).not.toContain('show:fog:true');
 
 		calls.length = 0;
 		cuts.apply(false, 0.85);
-		expect(hud.on).toEqual({ fog: true, shafts: true });
+		expect(hud.on).toEqual({ fog: true, shafts: true, rain: true });
 		expect(calls).toContain('aerial:2');
 		expect(calls).toContain('volumes:1');
-		expect(calls).toContain('shadow:0.0093:700');
+		expect(calls).toContain('shadow:0.0093:700:3');
 		expect(calls).toContain('post:false');
 		expect(calls).toContain('mirror:true');
 		expect(calls).toContain('bind:true');
 		expect(calls).toContain('rain:0.85');
 		expect(calls).toContain('show:fog:true');
 		expect(calls).toContain('shafts:true');
+		expect(calls).toContain('visible:true');
 		expect(calls.at(-1)).toBe('refresh');
 	});
 
@@ -370,7 +409,7 @@ describe('the lowest quality tier controller', () => {
 		const { cuts, calls, hud } = tierRig({ fog: false, shafts: true });
 		cuts.apply(true, 0.85);
 		cuts.apply(false, 0.85);
-		expect(hud.on).toEqual({ fog: false, shafts: true });
+		expect(hud.on).toEqual({ fog: false, shafts: true, rain: true });
 		expect(calls).not.toContain('hud:fog:true');
 		expect(calls).not.toContain('show:fog:true');
 		expect(calls).toContain('shafts:true');
@@ -386,12 +425,16 @@ describe('the lowest quality tier controller', () => {
 		cuts.shafts(true);
 		expect(hud.on.shafts).toBe(false);
 		expect(calls).not.toContain('shafts:true');
+		cuts.rain(true);
+		expect(hud.on.rain).toBe(false);
+		expect(calls).toContain('visible:false');
+		expect(calls).not.toContain('visible:true');
 	});
 
 	it('brings the fog back with the shafts outside the tier', () => {
 		const { calls, hud } = tierRig({ fog: false, shafts: false });
 		hud.set('shafts', true);
-		expect(hud.on).toEqual({ fog: true, shafts: true });
+		expect(hud.on).toEqual({ fog: true, shafts: true, rain: true });
 		expect(calls).toContain('show:fog:true');
 		expect(calls).toContain('shafts:true');
 	});
@@ -399,10 +442,10 @@ describe('the lowest quality tier controller', () => {
 
 describe('the lowest quality tier of the traffic', () => {
 	it('caps the lanes cars in the tier while the stronger presets keep their counts', () => {
-		expect(TIER_CARS).toBe(1500);
+		expect(TIER_CARS).toBe(600);
 		expect(trafficCount(6000, true)).toBe(TIER_CARS);
 		expect(trafficCount(6000, false)).toBe(6000);
 		expect(trafficCount(9000, false)).toBe(9000);
-		expect(trafficCount(800, true)).toBe(800);
+		expect(trafficCount(400, true)).toBe(400);
 	});
 });

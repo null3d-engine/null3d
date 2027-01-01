@@ -31,13 +31,15 @@ export interface Facades {
 
 /**
  * Builds the towers from the city plan. `without` names the parts that a measurement leaves out, so
- * it can time one cost of the scene on its own; a visitor's address names none.
+ * it can time one cost of the scene on its own; a visitor's address names none. While `lowest` is
+ * true at the start the roof detail stays unmade, so a tier start spends nothing on it.
  */
 export function createFacades(
 	ctx: SketchContext,
 	without: ReadonlySet<string>,
 	skyline: Skyline = planSkyline(),
 	wet?: WetApply,
+	lowest = false,
 ): Facades {
 	const { scene, geometry, materials } = ctx;
 	// The plan is made once, and every building keeps its place in the batch, so a preset only
@@ -133,7 +135,7 @@ fn surface(input: SurfaceInput) -> Surface {
 	mastBatch.markDirty(0, masts.length);
 	beaconBatch.markDirty(0, masts.length);
 
-	const rooftops = createRooftops(ctx, skyline, parts, without, wet);
+	const rooftops = createRooftops(ctx, skyline, parts, without, wet, lowest);
 
 	// The city lights up as the scene starts: the wave runs out from its middle.
 	facades.start(0);

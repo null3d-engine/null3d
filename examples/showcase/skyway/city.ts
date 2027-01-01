@@ -579,8 +579,9 @@ fn surface(input: SurfaceInput) -> Surface {
 			applyPower();
 		},
 		update(t) {
-			// The water's rings move with the clock, and its values reach the ground's material.
-			surface.update(groundMaterial, t);
+			// The water's rings move with the clock, and its values reach the ground's material. The dry
+			// tier ground reads none of them, so its material takes no write.
+			if (!lowestNow) surface.update(groundMaterial, t);
 			for (let k = 0; k < spots.length; k++) {
 				const beam = beams[k] as (typeof beams)[number];
 				const turn = beam.turn + t * beam.speed;

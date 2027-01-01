@@ -184,7 +184,8 @@ function paintWords(ctx: SketchContext): Texture {
 
 /**
  * Builds the roofs, the lights and the bridges of the towers. `without` names the parts that a
- * measurement leaves out; a visitor's address names none.
+ * measurement leaves out; a visitor's address names none. While `lowestStart` is true the detail
+ * stays unmade until the tier leaves, so a tier start spends nothing on it.
  */
 export function createRooftops(
 	ctx: SketchContext,
@@ -192,127 +193,141 @@ export function createRooftops(
 	{ steel, neon }: Fittings,
 	without: ReadonlySet<string>,
 	wet?: WetApply,
+	lowestStart = false,
 ): Rooftops {
 	const { scene, geometry, materials } = ctx;
 	const box = geometry.box();
 	const shades = !without.has('shadows');
-	/** Draws `boxes` as one batch, with the four values that `values` gives each of them. */
 	/** Every batch of detail, which the lowest tier leaves out. */
 	const detailBatches: { batch: InstanceBatch; count: number }[] = [];
-	const draw = (
-		boxes: readonly Box[],
-		material: ReturnType<typeof materials.shader>,
-		values?: (index: number) => readonly number[],
-		layers?: number,
-	): InstanceBatch | undefined => {
-		if (boxes.length === 0) return undefined;
-		const batch = scene.createInstances(box, boxes.length, {
-			material,
-			castShadows: shades && layers === undefined,
-			receiveShadows: shades && layers === undefined,
-			...(values && { values: true }),
-			...(layers !== undefined && { layers }),
-		});
-		boxes.forEach((part, k) => {
-			batch.positions.set([part.x, part.y, part.z], k * 3);
-			batch.scales.set([part.width, part.height, part.depth], k * 3);
-			if (values) (batch.values as Float32Array).set(values(k), k * 4);
-		});
-		batch.markDirty(0, boxes.length);
-		detailBatches.push({ batch, count: boxes.length });
-		return batch;
-	};
-	const metal = materials.shader({ wgsl: steelWgsl, contactShadows: false });
-	// The roofs' steel and the bridges' casings stand in the rain, so water darkens them and gives
-	// their faces a gloss. The neon tubes and the blade signs are light sources and stay dry.
-	wet?.(metal, WET_TARGETS.roofSteel);
 	const lights: ReturnType<typeof materials.shader>[] = [];
-	const light = (
-		wgsl: string,
-		textures?: Record<string, Texture>,
-		wetOptions?: WetStandardOptions,
-	) => {
-		const material = materials.shader({
-			wgsl,
-			uniforms: { power: 1 },
-			...(textures && { textures }),
-			contactShadows: false,
-		});
-		if (wetOptions) wet?.(material, wetOptions);
-		lights.push(material);
-		return material;
-	};
-	if (!without.has('roofs')) draw(steel, metal);
-	if (!without.has('neon')) {
-		const tubes = light(neonWgsl);
-		draw(neon, tubes, (k) => [(neon[k]?.color ?? 0) % NEON_COLOURS, 0, 0, 0], EFFECT_LAYER);
-		draw(signs, light(bladeWgsl, { words: paintWords(ctx) }), (k) => {
-			const blade = signs[k] as Blade;
-			return [
-				blade.word,
-				blade.color,
-				blade.alongZ ? 1 : 0,
-				blade === sparking ? 2 : (k * 0.37) % 1,
-			];
-		});
-	}
-	if (!without.has('bridges')) {
-		// Two lift towers carry each hall and reach over it, and glow like it behind their glass.
-		const lifts: Box[] = [];
-		const plates: Box[] = [];
-		const halls = bridges.map(({ x, y, z, alongX }): Box => {
-			const { length, width, height, tower, rise } = BRIDGE;
-			const tall = y + height / 2 + rise;
-			for (const side of [-1, 1]) {
-				const out = side * (length / 2 - tower / 2);
-				lifts.push({
-					x: alongX ? x + out : x,
-					y: tall / 2,
-					z: alongX ? z : z + out,
-					width: alongX ? tower : width * 0.62,
-					height: tall,
-					depth: alongX ? width * 0.62 : tower,
-				});
-			}
-			// The roof's plate hangs over the glass on both sides.
-			plates.push({
-				x,
-				y: y + height / 2,
-				z,
-				width: alongX ? length + 1 : width + 1.2,
-				height: 0.5,
-				depth: alongX ? width + 1.2 : length + 1,
+	/** The share of the lights that burns, which the detail materials take when made. */
+	let shareNow = 1;
+	/** True once the detail materials, the signs' words and the batches are made. */
+	let built = false;
+	/** Makes the roofs, the lights and the bridges, once. A tier start leaves them unmade. */
+	const build = (): void => {
+		if (built) return;
+		built = true;
+		/** Draws `boxes` as one batch, with the four values that `values` gives each of them. */
+		const draw = (
+			boxes: readonly Box[],
+			material: ReturnType<typeof materials.shader>,
+			values?: (index: number) => readonly number[],
+			layers?: number,
+		): InstanceBatch | undefined => {
+			if (boxes.length === 0) return undefined;
+			const batch = scene.createInstances(box, boxes.length, {
+				material,
+				castShadows: shades && layers === undefined,
+				receiveShadows: shades && layers === undefined,
+				...(values && { values: true }),
+				...(layers !== undefined && { layers }),
 			});
-			return {
-				x,
-				y,
-				z,
-				// The hall ends inside the lift towers, so no two faces share a plane.
-				width: alongX ? length - 1 : width,
-				height,
-				depth: alongX ? width : length - 1,
-			};
-		});
-		draw(plates, metal);
-		draw(lifts, light(liftWgsl, undefined, WET_TARGETS.bridgeCasings), (k) => [
-			(k * 0.618) % 1,
-			0,
-			0,
-			0,
-		]);
-		draw(halls, light(hallWgsl, undefined, WET_TARGETS.bridgeCasings), (k) => [
-			bridges[k]?.alongX ? 1 : 0,
-			(k * 0.618) % 1,
-			0,
-			0,
-		]);
-	}
+			boxes.forEach((part, k) => {
+				batch.positions.set([part.x, part.y, part.z], k * 3);
+				batch.scales.set([part.width, part.height, part.depth], k * 3);
+				if (values) (batch.values as Float32Array).set(values(k), k * 4);
+			});
+			batch.markDirty(0, boxes.length);
+			detailBatches.push({ batch, count: boxes.length });
+			return batch;
+		};
+		const metal = materials.shader({ wgsl: steelWgsl, contactShadows: false });
+		// The roofs' steel and the bridges' casings stand in the rain, so water darkens them and gives
+		// their faces a gloss. The neon tubes and the blade signs are light sources and stay dry.
+		wet?.(metal, WET_TARGETS.roofSteel);
+		const light = (
+			wgsl: string,
+			textures?: Record<string, Texture>,
+			wetOptions?: WetStandardOptions,
+		) => {
+			const material = materials.shader({
+				wgsl,
+				uniforms: { power: 1 },
+				...(textures && { textures }),
+				contactShadows: false,
+			});
+			if (wetOptions) wet?.(material, wetOptions);
+			lights.push(material);
+			return material;
+		};
+		if (!without.has('roofs')) draw(steel, metal);
+		if (!without.has('neon')) {
+			const tubes = light(neonWgsl);
+			draw(neon, tubes, (k) => [(neon[k]?.color ?? 0) % NEON_COLOURS, 0, 0, 0], EFFECT_LAYER);
+			draw(signs, light(bladeWgsl, { words: paintWords(ctx) }), (k) => {
+				const blade = signs[k] as Blade;
+				return [
+					blade.word,
+					blade.color,
+					blade.alongZ ? 1 : 0,
+					blade === sparking ? 2 : (k * 0.37) % 1,
+				];
+			});
+		}
+		if (!without.has('bridges')) {
+			// Two lift towers carry each hall and reach over it, and glow like it behind their glass.
+			const lifts: Box[] = [];
+			const plates: Box[] = [];
+			const halls = bridges.map(({ x, y, z, alongX }): Box => {
+				const { length, width, height, tower, rise } = BRIDGE;
+				const tall = y + height / 2 + rise;
+				for (const side of [-1, 1]) {
+					const out = side * (length / 2 - tower / 2);
+					lifts.push({
+						x: alongX ? x + out : x,
+						y: tall / 2,
+						z: alongX ? z : z + out,
+						width: alongX ? tower : width * 0.62,
+						height: tall,
+						depth: alongX ? width * 0.62 : tower,
+					});
+				}
+				// The roof's plate hangs over the glass on both sides.
+				plates.push({
+					x,
+					y: y + height / 2,
+					z,
+					width: alongX ? length + 1 : width + 1.2,
+					height: 0.5,
+					depth: alongX ? width + 1.2 : length + 1,
+				});
+				return {
+					x,
+					y,
+					z,
+					// The hall ends inside the lift towers, so no two faces share a plane.
+					width: alongX ? length - 1 : width,
+					height,
+					depth: alongX ? width : length - 1,
+				};
+			});
+			draw(plates, metal);
+			draw(lifts, light(liftWgsl, undefined, WET_TARGETS.bridgeCasings), (k) => [
+				(k * 0.618) % 1,
+				0,
+				0,
+				0,
+			]);
+			draw(halls, light(hallWgsl, undefined, WET_TARGETS.bridgeCasings), (k) => [
+				bridges[k]?.alongX ? 1 : 0,
+				(k * 0.618) % 1,
+				0,
+				0,
+			]);
+		}
+		// The signs keep some of their light by day, as the shop signs do.
+		for (const material of lights) material.setUniform('power', 0.3 + 0.7 * shareNow);
+	};
+	if (!lowestStart) build();
 	return {
 		power(share) {
-			// The signs keep some of their light by day, as the shop signs do.
+			shareNow = share;
 			for (const material of lights) material.setUniform('power', 0.3 + 0.7 * share);
 		},
 		setLowest(lowest) {
+			if (!lowest) build();
 			for (const { batch, count } of detailBatches) batch.setActiveCount(lowest ? 0 : count);
 		},
 	};

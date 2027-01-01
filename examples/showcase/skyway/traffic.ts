@@ -28,7 +28,7 @@ export const CARS: Record<QualityPreset, number> = {
  * on the weakest devices, so the tier thins them to this count while its own traffic control shows
  * the count that the preset and the visitor asked for.
  */
-export const TIER_CARS = 1_500;
+export const TIER_CARS = 600;
 
 /** The vehicles that draw for `full` asked for: capped at [`TIER_CARS`] in the lowest tier. */
 export function trafficCount(full: number, lowest: boolean): number {
