@@ -47,6 +47,27 @@ Motion blur runs with a shutter of 0.5 sixtieths of a second, so the traffic sme
 - **Stains on the roads.** Two instance batches of decal boxes lay 21 stains on the road along the route: dark oil with a sheen and bluer rain water in the dips. Each is a `'stain'` decal with a blotch map made in code, so it darkens the road and lays its gloss film over it without covering the paint. They mark the opaque ground and towers alone, since no car flies low enough to enter their boxes.
 - **Surface masks on the steel.** The lamp posts and arms take a 32-texel surface mask made in code: open faces, flat curvature, patchy porosity and full lowness, with rust 0.55, dirt 0.45, wear 0.3 and moss 0.05. It fills the occlusion map slot and adds no texture unit.
 
+## The lowest quality tier
+
+A tablet with 4 GB of memory starts at Low in the lowest quality tier, and D-550 rule 6 says the scenes lighten there. Skyway did not: the small-tablet plan on a Galaxy Tab A9 Plus measured 8.0 fps and 129.8 MiB on WebGPU and 7.45 fps on WebGL2, against the plan's 10 fps and 128 MiB limits. D-550 recorded Skyway at 13.6 fps and 83 MiB on WebGPU and 17.2 fps and 90 MiB on WebGL2 before the second pass. The tier now cuts what the second pass added, and the four presets keep their look:
+
+- **The air goes clear and dry.** The fog is off, so its sky colour, haze and shafts stop; the aerial perspective is 0; and the four boxes of local mist are left out. The scene keeps the visitor's fog and shaft wishes, shows those switches off in the HUD while the tier lasts, and gives them back when it leaves.
+- **The wet surfaces go dry.** The rain on the wet look is 0, so the ground's surface function returns before its water noise, rain rings and car-mirror read. The walls, roof steel, bridge casings, lamp steel and hero car take a wetness of 0, and the hero car's mirror pass is switched off while the road reflects nothing.
+- **The soft lamps stop casting.** The twelve shadowed spot lights cast no shadow and give no light, and their point lights keep the whole lamp's strength. No shadow tile atlas is made for them. The street-lamp posts and arms cast no sun shadow either.
+- **The road stains, the steel mask rules and the dark edges go.** The two stain batches draw no rows, the lamp steel's mask rules are off while its mask still gives occlusion, and the sun's angular size is 0, so its shadows have hard edges. The sun's shadows stay on, as D-550 rule 4 and D-472 require.
+- **The skyline draws the city's own towers alone.** The far towers and the roofs' steel leave the scene, so the city's own towers still shade the canyons and hide the edge the route flies past.
+
+The cuts switch on and off with `quality.governor.lowest`, through `quality.onChange`, so a page that enters or leaves the tier during play follows them. The switches follow the shared stage's new `setAerialPerspective` and `setVolumes` calls and the scene's own fit methods.
+
+| Skyway on the Galaxy Tab A9 Plus | WebGPU | WebGL2 |
+| --- | --- | --- |
+| Before the tier cuts: frames a second | 8.0 | 7.45 |
+| Before the tier cuts: GPU memory | 129.8 MiB | 123.7 MiB |
+| D-550's figure before the second pass | 13.6 fps, 83 MiB | 17.2 fps, 90 MiB |
+| Plan limits | 10 fps, 128 MiB | 10 fps, 128 MiB |
+
+The Mac runner retests the small-tablet plan on the tablet; this record takes the after figures when it does. The plan's limits and D-550's figures stay as they are.
+
 ## Techniques left out of Skyway, and why
 
 - **Tinted shadows.** A live `shadowTransmission` color stops screen-space reflections in every frame that draws a shadow (D-548), because the tint map shares their binding. Skyway's wet road reads the screen throughout the whole route, and its signs, windows and neon are emissive tubes rather than glass that lets light through. A tinted pane would trade the city's main reflection for a small mark on one wall, so Skyway sets no tint.
@@ -55,7 +76,7 @@ Motion blur runs with a shutter of 0.5 sixtieths of a second, so the traffic sme
 
 ## Cost
 
-Not measured on a real GPU. Every part draws on every preset, since a preset that dropped one would change the skyline that the route shows; the presets scale the soft shadow samples, the motion blur samples and the shadow tiles alone. The switches above time each part, and the route check measures the whole scene.
+Not measured on a real GPU. Every part draws on every preset outside the lowest quality tier, since a preset that dropped one would change the skyline that the route shows; the presets scale the soft shadow samples, the motion blur samples and the shadow tiles alone, and the lowest tier cuts the second pass's parts as above. The switches above time each part, and the route check measures the whole scene.
 
 ## Checked by
 

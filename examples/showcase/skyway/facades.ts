@@ -20,8 +20,11 @@ const NIGHT_WALL = [0.0232, 0.0284, 0.0423] as const;
 
 /** The city's towers. */
 export interface Facades {
-	/** Draws the city's towers. */
-	fit(preset: QualityPreset): void;
+	/**
+	 * Draws the city's towers. While `lowest` is true the city draws its own towers alone, with no
+	 * towers beyond them and no roof steel.
+	 */
+	fit(preset: QualityPreset, lowest?: boolean): void;
 	/** Sets the share of the city's own lights that burn, from 0 by day to 1 at night. */
 	power(share: number): void;
 }
@@ -42,8 +45,13 @@ export function createFacades(
 	const { buildings: planned, outer } = skyline;
 	const upper = without.has('roofs') ? [] : skyline.upper;
 	const parts = fittings(planned, upper);
-	const buildings = [...planned, ...upper, ...(without.has('outer') ? [] : outer)];
-	buildings.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z) || b.height - a.height);
+	const byDistance = (a: { x: number; z: number; height: number }, b: typeof a): number =>
+		Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z) || b.height - a.height;
+	// The city's own towers come first, so the lowest tier draws them alone and leaves the far
+	// towers out.
+	const near = [...planned, ...upper].sort(byDistance);
+	const far = without.has('outer') ? [] : [...outer].sort(byDistance);
+	const buildings = [...near, ...far];
 	// A bay holds a window of a fixed size in world units, with the frame around it and the pier
 	// between two windows, so one window is the same size on every tower.
 	const facades = createFacade(ctx, {
@@ -132,13 +140,13 @@ fn surface(input: SurfaceInput) -> Surface {
 	/** The walls' color now, kept in one array so a change of hour makes none. */
 	const wall: [number, number, number] = [...NIGHT_WALL];
 	return {
-		fit(_preset) {
-			// Every tower draws at every preset. A row here is a box of twelve triangles, and the
-			// cost is in the windows that a pixel shades: a preset that thinned the skyline would
-			// open a hole at the edge of the city that the route flies past.
-			batch.setActiveCount(without.has('towers') ? 0 : buildings.length);
+		fit(_preset, lowest = false) {
+			// Every tower draws at every preset. The lowest tier draws the city's own towers alone,
+			// since its far towers cost a draw and shadow pass for a skyline seen through haze.
+			batch.setActiveCount(without.has('towers') ? 0 : lowest ? near.length : buildings.length);
 			mastBatch.setActiveCount(masts.length);
 			beaconBatch.setActiveCount(masts.length);
+			rooftops.setLowest(lowest);
 		},
 		power(share) {
 			facades.setPower(share);

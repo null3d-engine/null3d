@@ -31,7 +31,7 @@ import {
 } from '../../lib/cinematic';
 import { type HudGroup, radioGroup } from '../../lib/controls';
 import { EFFECT_LAYER } from '../../lib/layers';
-import { createShowcaseEffects } from '../../lib/showcase-effects';
+import { createShowcaseEffects, type ShowcaseEffects } from '../../lib/showcase-effects';
 import { enableReflections } from '../../lib/ssr';
 import { createMoods, isMood, type Stage, type StageOptions } from '../../lib/stage';
 import { createCity } from './city';
@@ -53,6 +53,8 @@ export { SHOTS };
 
 /** How far from the camera the towers cast shadows, in meters. */
 const SHADOW_DISTANCE = 700;
+/** The sun's angular size, which softens a shadow as its distance from its caster grows. */
+export const SUN_ANGULAR_SIZE = 0.0093;
 /** The camera's vertical field of view in degrees. */
 const FOV = 58;
 /** The path of the sun and the moon: the bearing of the sky's light about +Y. */
@@ -123,9 +125,12 @@ export const MIST_VOLUMES: readonly LocalFogVolumeOptions[] = [
 /** How much denser the storm's fog is, and how much heavier its rain. */
 const STORM_FOG = 2.4;
 const STORM_RAIN = 1.8;
-/** The boxes of local mist that the scene sets, or none when the address leaves mist out. */
-export function skywayMist(without: ReadonlySet<string>): readonly LocalFogVolumeOptions[] {
-	return without.has('mist') ? [] : MIST_VOLUMES;
+/** The boxes of local mist that the scene sets, or none when the address leaves mist out or the lowest tier draws dry air. */
+export function skywayMist(
+	without: ReadonlySet<string>,
+	lowest = false,
+): readonly LocalFogVolumeOptions[] {
+	return lowest || without.has('mist') ? [] : MIST_VOLUMES;
 }
 
 /** The storm's weather over the hour: full cloud, thick fog, and a sky and light cut by cloud. */
@@ -220,6 +225,8 @@ export default defineSketch(async (ctx) => {
 	// The parts of the scene that a measurement leaves out, so it can time one cost on its own. A
 	// visitor's address names none of them.
 	const WITHOUT = partsWithout(params.get('without'));
+	/** True while the lowest quality tier draws the scene's plainer form. */
+	let tier = quality.governor.lowest;
 	page.post('loading', 'Opening the skyway');
 	// The sky, the sun, the fog and the exposure follow the shared stage, which eases between hours
 	// and lights the scene from the sky. The scene gives the stage its lit fog, so the lamps and the
@@ -241,18 +248,21 @@ export default defineSketch(async (ctx) => {
 			cascades: 3,
 			normalBias: 1.5,
 			bias: 1,
-			angularSize: 0.0093,
+			// Hard edges in the lowest tier, and soft ones with the sun's size above it.
+			angularSize: tier ? 0 : SUN_ANGULAR_SIZE,
 		},
 	});
 	scene.createAmbientLight({ color: '#28324a', intensity: 1.2 });
 	const stage = createSkywayStage(ctx, sun, skyLight, () => assets.builtinEnvironment('room'), {
 		backgroundFog: Number(params.get('background-fog')) || 0,
-		volumes: skywayMist(WITHOUT),
+		volumes: skywayMist(WITHOUT, tier),
 	});
 
 	const start = params.get('mood');
 	// A held frame has no buttons, so its address may ask for the storm as well as the hour.
 	const storm = params.has('storm');
+	/** The rain's strength on the wet surfaces, before the lowest tier draws them dry. */
+	let wetRain = storm ? WET_RAIN.storm : WET_RAIN.clear;
 	stage.set(isMood(start) ? start : 'Night');
 	const lensOff = params.get('lens') === 'off';
 	// A measurement of a preset turns the governor off, so every frame draws the same way, and may
@@ -305,11 +315,13 @@ export default defineSketch(async (ctx) => {
 	const skyline = planSkyline();
 	const bridges = flightBridges(WITHOUT.has('bridges') ? [] : skyline.bridges);
 	// The rain's water on the ground, whose wetness the city's walls, roofs, steel and car follow.
-	const wet = createSkywayWet(ctx);
+	// The lowest tier starts dry and turns the wetness off while it draws.
+	const wet = createSkywayWet(ctx, tier ? 0 : wetRain);
 	const facades = createFacades(ctx, WITHOUT, skyline, wet.apply);
 	// The hero car's own reflection, which the wet road reads under it.
 	const reflection = createReflection(ctx, camera);
-	const city = createCity(ctx, reflection.mirror, WITHOUT, wet);
+	if (tier) reflection.setEnabled(false);
+	const city = createCity(ctx, reflection.mirror, WITHOUT, wet, tier);
 	page.post('loading', 'Streaming the lanes');
 	const traffic = WITHOUT.has('traffic') ? undefined : createTraffic(ctx);
 	// The roaming cars turn, change height and stop at the kerb, among the lanes' straight flow.
@@ -366,13 +378,12 @@ export default defineSketch(async (ctx) => {
 	);
 
 	const fit = (): void => {
-		facades.fit(quality.preset);
-		city.fit(quality.preset);
+		facades.fit(quality.preset, tier);
+		city.fit(quality.preset, tier);
 		traffic?.fit(quality.preset);
 		roamers?.fit(quality.preset);
 	};
 	fit();
-	quality.onChange(fit);
 
 	/** The share of the city's own lights already in the scene, so a settled hour writes none again. */
 	let lit = Number.NaN;
@@ -405,7 +416,10 @@ export default defineSketch(async (ctx) => {
 
 	// The scene's controls: the same time of day dial, Auto and Studio as the other showcase scenes,
 	// and its own rain, storm, traffic and ambient occlusion.
-	const controls = createShowcaseEffects(ctx, {
+	let controls!: ShowcaseEffects;
+	/** True while the lowest tier gives back the visitor's fog and shaft wishes. */
+	let restoring = false;
+	controls = createShowcaseEffects(ctx, {
 		camera,
 		sun,
 		stage,
@@ -427,10 +441,28 @@ export default defineSketch(async (ctx) => {
 		},
 		supported: SUPPORTED,
 		// The lens kit owns the vignette, and the scene's own lens owns the depth of field, so their
-		// switches answer here rather than through the shared post cases.
-		own: ['dof', 'vignette'],
+		// switches answer here rather than through the shared post cases. The fog and shafts answer
+		// here too, so the lowest tier can keep them off and the HUD returns to the off state.
+		own: ['dof', 'vignette', 'fog', 'shafts'],
 		apply(id, on) {
 			switch (id) {
+				case 'fog':
+					if (tier) {
+						stage.show('fog', false);
+						if (on) controls?.set('fog', false);
+					} else stage.show('fog', on);
+					break;
+				case 'shafts':
+					if (tier) {
+						stage.setShafts(false);
+						if (on) controls?.set('shafts', false);
+					} else {
+						// A press that turns the shafts on brings the fog back with them, as the shared
+						// switch does. A tier exit gives back the visitor's own state instead.
+						if (on && !restoring && controls?.on.fog === false) controls.set('fog', true);
+						stage.setShafts(on);
+					}
+					break;
 				case 'rain':
 					rain?.setVisible(on);
 					spray?.setVisible(on);
@@ -440,7 +472,8 @@ export default defineSketch(async (ctx) => {
 				case 'storm':
 					stage.setWeather(on ? STORM_WEATHER : CLEAR_WEATHER);
 					rain?.setStrength(on ? STORM_RAIN : 1);
-					wet.setRain(on ? WET_RAIN.storm : WET_RAIN.clear);
+					wetRain = on ? WET_RAIN.storm : WET_RAIN.clear;
+					if (!tier) wet.setRain(wetRain);
 					break;
 				case 'ao':
 					post.set({ ao: on ? { radius: 1.4 } : false });
@@ -469,6 +502,57 @@ export default defineSketch(async (ctx) => {
 	});
 	// The held frame's storm, which the address asked for, reaches the same switch that the HUD posts.
 	if (storm) controls.set('storm', true);
+
+	/** The fog and shafts the HUD last asked for, which the lowest tier remembers to give back. */
+	let savedFog = true;
+	let savedShafts = true;
+
+	/**
+	 * Lightens the scene in the lowest quality tier without touching the four presets: the air goes
+	 * dry and clear, the wet surfaces dry, the soft lamp spots stop casting shadows and give their
+	 * light to the point lights, the roads lose their stains, the steel its mask rules and the lamp
+	 * posts their shadows, the sun's shadows harden, and the far towers and roof steel leave the
+	 * skyline. The tier's own cuts in the engine stay as they are.
+	 */
+	const applyTier = (): void => {
+		if (tier) {
+			savedFog = controls.on.fog === true;
+			savedShafts = controls.on.shafts === true;
+			if (savedFog) controls.set('fog', false);
+			if (savedShafts) controls.set('shafts', false);
+			stage.show('fog', false);
+			stage.setShafts(false);
+			stage.setAerialPerspective(0);
+			stage.setVolumes([]);
+			sun.setShadow({ angularSize: 0 });
+			wet.setRain(0);
+			reflection.setEnabled(false);
+		} else {
+			stage.setAerialPerspective(AERIAL_PERSPECTIVE);
+			stage.setVolumes(skywayMist(WITHOUT));
+			sun.setShadow({ angularSize: SUN_ANGULAR_SIZE });
+			wet.setRain(wetRain);
+			reflection.setEnabled(true);
+			restoring = true;
+			try {
+				if (savedFog) controls.set('fog', true);
+				if (savedShafts) controls.set('shafts', true);
+			} finally {
+				restoring = false;
+			}
+		}
+	};
+	if (tier) applyTier();
+	// The tier's cuts reach the scene while the page plays, and a new preset fits its lamps and
+	// hulls. The engine holds the last frame until the pipelines that a switch asks for are built.
+	quality.onChange(() => {
+		const low = quality.governor.lowest;
+		if (low !== tier) {
+			tier = low;
+			applyTier();
+		}
+		fit();
+	});
 	// The View and Traffic buttons are the scene's own, so they answer here; the shared controls own
 	// the rest.
 	// The driving pad of a touch screen sends its stick and buttons as three numbers, and its View

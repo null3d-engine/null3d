@@ -1,7 +1,7 @@
 // Draws the plan of `skyline.ts`: the steel of the roofs, the neon, the blade signs and the bridges.
 // Every kind is one batch of boxes, so the whole skyline's detail costs a few draws, and the engine
 // skips the parts that the camera does not see.
-import type { SketchContext, Texture } from '@null3d/engine';
+import type { InstanceBatch, SketchContext, Texture } from '@null3d/engine';
 import type { WetStandardOptions } from '../../addons/weather/index';
 import { EFFECT_LAYER } from '../../lib/layers';
 import {
@@ -19,6 +19,8 @@ import { WET_TARGETS, type WetApply } from './wet';
 export interface Rooftops {
 	/** Sets the share of the lights that burn, from 0 by day to 1 at night. */
 	power(share: number): void;
+	/** Draws the roofs' steel, or leaves it out in the lowest quality tier. */
+	setLowest(lowest: boolean): void;
 }
 
 const steelWgsl = /* wgsl */ `
@@ -200,8 +202,8 @@ export function createRooftops(
 		material: ReturnType<typeof materials.shader>,
 		values?: (index: number) => readonly number[],
 		layers?: number,
-	): void => {
-		if (boxes.length === 0) return;
+	): InstanceBatch | undefined => {
+		if (boxes.length === 0) return undefined;
 		const batch = scene.createInstances(box, boxes.length, {
 			material,
 			castShadows: shades && layers === undefined,
@@ -215,6 +217,7 @@ export function createRooftops(
 			if (values) (batch.values as Float32Array).set(values(k), k * 4);
 		});
 		batch.markDirty(0, boxes.length);
+		return batch;
 	};
 	const metal = materials.shader({ wgsl: steelWgsl, contactShadows: false });
 	// The roofs' steel and the bridges' casings stand in the rain, so water darkens them and gives
@@ -236,7 +239,7 @@ export function createRooftops(
 		lights.push(material);
 		return material;
 	};
-	if (!without.has('roofs')) draw(steel, metal);
+	const steelBatch = without.has('roofs') ? undefined : draw(steel, metal);
 	if (!without.has('neon')) {
 		const tubes = light(neonWgsl);
 		draw(neon, tubes, (k) => [(neon[k]?.color ?? 0) % NEON_COLOURS, 0, 0, 0], EFFECT_LAYER);
@@ -305,6 +308,9 @@ export function createRooftops(
 		power(share) {
 			// The signs keep some of their light by day, as the shop signs do.
 			for (const material of lights) material.setUniform('power', 0.3 + 0.7 * share);
+		},
+		setLowest(lowest) {
+			steelBatch?.setActiveCount(lowest ? 0 : steel.length);
 		},
 	};
 }

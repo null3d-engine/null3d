@@ -491,6 +491,16 @@ export interface Stage {
 	 * the fog stays as the hour sets it, and a scene without lit fog keeps no shafts.
 	 */
 	setShafts(on: boolean): void;
+	/**
+	 * Changes the factor of the air's own scattering on far objects, such as 0 for a scene that
+	 * lightens in the lowest quality tier. It stays so in every later mood and frame.
+	 */
+	setAerialPerspective(factor: number): void;
+	/**
+	 * Replaces the boxes of local mist that the stage passes to the scene with every fog it writes.
+	 * An empty list draws none. It stays so in every later mood and frame.
+	 */
+	setVolumes(volumes: readonly LocalFogVolumeOptions[]): void;
 }
 
 /** True for a mood name. */
@@ -1126,6 +1136,19 @@ export function createMoods(
 		setShafts(on) {
 			shafts = on && options.volumetric !== undefined;
 			// The frame writes the fog every time the look moves, so ask for it now.
+			needsLook = true;
+			still = false;
+			if (mood === 'Studio') toStudio();
+			else apply();
+		},
+		setAerialPerspective(factor) {
+			// The sky keeps its own call in every frame, so the new factor reaches it at once.
+			(look.background.atmosphere as { aerialPerspective?: number }).aerialPerspective = factor;
+			if (mood === 'Studio') toStudio();
+			else apply();
+		},
+		setVolumes(volumes) {
+			(look.fog as { volumes?: readonly LocalFogVolumeOptions[] }).volumes = volumes;
 			needsLook = true;
 			still = false;
 			if (mood === 'Studio') toStudio();

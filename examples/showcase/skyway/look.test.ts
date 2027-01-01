@@ -126,3 +126,25 @@ test('the rain wets every material it is given, and the storm wets them again', 
 		Object.values(WET_TARGETS).map((options) => ({ amount: 1, ...options })),
 	);
 });
+
+test('the lowest tier starts the wet surfaces dry, and the rain returns', () => {
+	const context = {
+		textures: { fromData: () => ({}) },
+		quality: { preset: 'low', onChange() {} },
+		render: {},
+	};
+	const wet = createSkywayWet(context as never, 0);
+	expect(wet.surface.uniforms.wet2[1]).toBe(0);
+	const seen: Record<string, unknown>[] = [];
+	const material = {
+		set(values: { wetness: Record<string, unknown> }) {
+			seen.push(values.wetness);
+		},
+	};
+	for (const options of Object.values(WET_TARGETS)) wet.apply(material as never, options);
+	expect(seen).toEqual(Object.values(WET_TARGETS).map((options) => ({ amount: 0, ...options })));
+	wet.setRain(WET_RAIN.clear);
+	expect(seen.slice(-Object.keys(WET_TARGETS).length)).toEqual(
+		Object.values(WET_TARGETS).map((options) => ({ amount: WET_RAIN.clear, ...options })),
+	);
+});

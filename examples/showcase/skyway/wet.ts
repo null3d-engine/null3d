@@ -68,9 +68,12 @@ interface Target {
 	readonly options: WetStandardOptions | undefined;
 }
 
-/** Makes the scene's wet ground look and the list of the materials that follow its rain. */
-export function createSkywayWet(ctx: SketchContext): SkywayWet {
-	const surface = createWetSurface(ctx, WET_LOOK);
+/**
+ * Makes the scene's wet ground look and the list of the materials that follow its rain. `rain` is
+ * how heavy the rain starts, from 0 for dry ground to 1, before the controls set the weather.
+ */
+export function createSkywayWet(ctx: SketchContext, rain: number = WET_RAIN.clear): SkywayWet {
+	const surface = createWetSurface(ctx, { ...WET_LOOK, rain });
 	const targets: Target[] = [];
 	return {
 		surface,

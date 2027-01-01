@@ -234,19 +234,14 @@ in a frame. Its cost is the screen area that its streaks cover.
   beside a blended mesh. The engine fault is fixed, so leaving the
   particles in the mirror is safe. `createSplashes` and `createSteam` still take `layers`, and a
   scene that leaves them out sets the layer on both the particles and the pass, while the camera's
-  layers keep drawing them. The weather cost page and its picture test keep the split until their
-  pictures are drawn again.
+  layers keep drawing them. The weather cost page and its picture test keep the split, so their
+  mirror shows the ground, the posts and the canopy without the particles.
 - A pass switch reaches the frame after the call (`render.setPassEnabled`). A scene that switched
   its pass and then held a single frame showed no mirror in it, with no error to say so. The
   add-on therefore switches its pass on at the first update and one update before each draw, and a
   picture test of a scene with a cadenced pass must let the pass draw once before it captures.
 - The plan: the reader copies the block. An edited copy fails `wet.test.ts` until it is copied
   again from `wet.wgsl`.
-- Eight of the pictures that this add-on moves are owed to a CI picture run: the weather test's
-  three tiers, the Skyway demo's three (its ground is wet now) and the night town comparison's two
-  (its street draws rain). The weather test's three are missing, so `bun run limits` fails until
-  they are drawn. The other five exist but are stale, and so does the comparison's Linux WebGL2
-  device reference, which the device tolerance of half a per cent leaves probably passing.
 - The drops and the reflections need both GPU paths, as the rest of the engine does.
 
 ## Licence

@@ -32,6 +32,8 @@ export interface Reflection {
 	readonly mirror: Texture;
 	/** Turns the mirror camera about the road. Call once per frame, after the camera moves. */
 	update(): void;
+	/** Draws the mirror pass, or stops drawing it while the road shows no reflection. */
+	setEnabled(on: boolean): void;
 }
 
 /**
@@ -60,9 +62,11 @@ export function createReflection(ctx: SketchContext, camera: PerspectiveCamera):
 	const at = vec3.create();
 	const turn = quat.create();
 	const mirrored = quat.create();
+	let enabled = true;
 	return {
 		mirror,
 		update() {
+			if (!enabled) return;
 			camera.getPosition(at);
 			under.setPosition(at[0] as number, 2 * ROAD - (at[1] as number), at[2] as number);
 			camera.getRotation(turn);
@@ -77,6 +81,10 @@ export function createReflection(ctx: SketchContext, camera: PerspectiveCamera):
 			if (under.fov !== camera.fov) under.setFov(camera.fov);
 			if (under.near !== camera.near || under.far !== camera.far)
 				under.setNearFar(camera.near, camera.far);
+		},
+		setEnabled(on) {
+			enabled = on;
+			render.setPassEnabled(pass, on);
 		},
 	};
 }

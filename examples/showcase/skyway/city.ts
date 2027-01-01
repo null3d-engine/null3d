@@ -41,6 +41,8 @@ const SOFT_LAMP_INDICES = new Set([1, 4, 7]);
 /** Texels on each side of the stain map, and of the steel mask page. */
 const STAIN_TEXELS = 64;
 const MASK_TEXELS = 32;
+/** The steel's surface mask rules: moss, dirt, rust and wear. */
+const STEEL_MASKS = { moss: 0.05, dirt: 0.45, rust: 0.55, wear: 0.3 } as const;
 /**
  * A lamp post: how far from the street's centre line it stands, on the kerb, how far its arm
  * reaches over the road, and the thickness of its pole and its arm, in meters.
@@ -189,6 +191,10 @@ fn surface(input: SurfaceInput) -> Surface {
     s.metalness = 0.0;
     // The kerb catches a little of the city's light.
     s.emissive = kerb * vec3f(0.012, 0.013, 0.016);
+    // Dry ground keeps its paint and grain, and reads no water, noise or car mirror.
+    if (material.wet2.y <= 0.0) {
+        return s;
+    }
     // Water covers the road and leaves the pavement mostly dry.
     let depth = wet_noise_depth(p, 16.0) * (1.0 - pave);
 
@@ -232,8 +238,11 @@ fn surface(input: SurfaceInput) -> Surface {
 
 /** The city around the lanes. */
 export interface City {
-	/** Draws the lights and signs of a preset. */
-	fit(preset: QualityPreset): void;
+	/**
+	 * Draws the lights and signs of a preset. While `lowest` is true the city draws its driest,
+	 * plainest form: no stains, no soft-shadowed lamp spots, no mask rules and no lamp-post shadows.
+	 */
+	fit(preset: QualityPreset, lowest?: boolean): void;
 	/** Sets the share of the street lights and signs that burn, from 0 by day to 1 at night. */
 	power(share: number): void;
 	/** Sweeps the searchlights. Call once per frame with the sketch time. */
@@ -290,9 +299,14 @@ export function createCity(
 	carMirror: Texture,
 	without: ReadonlySet<string>,
 	wet: SkywayWet,
+	lowest = false,
 ): City {
 	const { scene, geometry, materials, textures } = ctx;
 	math.seed(5);
+	/** True while the lowest quality tier draws the city's plain form. */
+	let lowestNow = lowest;
+	/** The city's own light share, kept so a tier change keeps the hour's light. */
+	let powerShare = 1;
 
 	// The ground: the city's plan and paint in the surface function, and the weather add-on's water
 	// over them. The screen-space reflections draw the mirror here, so the block reads no planar
@@ -322,6 +336,8 @@ export function createCity(
 	// Stains on the road: oil and rain water that sink into the ground and add their own sheen,
 	// drawn as two instance batches of decal boxes that project down onto what lies inside them.
 	const stains = roadStains(without);
+	/** The stain rows and their batches, which the lowest tier leaves inactive. */
+	const stainBatches: { batch: ReturnType<typeof scene.createInstances>; count: number }[] = [];
 	if (stains.length > 0) {
 		const map = textures.fromData({
 			width: STAIN_TEXELS,
@@ -346,6 +362,8 @@ export function createCity(
 				batch.scales.set([width, depth, 0.6], k * 3);
 			});
 			batch.markDirty(0, rows.length);
+			batch.setActiveCount(lowest ? 0 : rows.length);
+			stainBatches.push({ batch, count: rows.length });
 		}
 	}
 
@@ -363,11 +381,13 @@ export function createCity(
 			head.colour[2] as number,
 		];
 		const share = head.soft ? LAMP_POINT_SHARE : 1;
+		// The lowest tier gives a soft lamp's whole light to its point light, with no shadowed spot.
+		const point = lowest && head.soft ? 1 : share;
 		streetLights.push(
 			scene.createPointLight({
 				position: [head.x, head.y, head.z],
 				color: colour,
-				intensity: LAMP_INTENSITY * share,
+				intensity: LAMP_INTENSITY * point,
 				range: LAMP_RANGE[ctx.quality.preset],
 			}),
 		);
@@ -378,10 +398,10 @@ export function createCity(
 					position: [head.x, head.y, head.z],
 					direction: [0, -1, 0],
 					color: colour,
-					intensity: LAMP_INTENSITY * (1 - LAMP_POINT_SHARE),
+					intensity: lowest ? 0 : LAMP_INTENSITY * (1 - LAMP_POINT_SHARE),
 					range: LAMP_RANGE[ctx.quality.preset],
 					...SOFT_SPOT,
-					castShadows: true,
+					castShadows: !lowest,
 					shadow: { angularSize: SOFT_LAMP_ANGLE },
 				}),
 			);
@@ -421,15 +441,14 @@ fn surface(input: SurfaceInput) -> Surface {
 		color: '#1c2026',
 		roughness: 0.45,
 		metalness: 0.8,
-		...(masks && {
-			surfaceMasks: { texture: masks, moss: 0.05, dirt: 0.45, rust: 0.55, wear: 0.3 },
-		}),
+		...(masks && { surfaceMasks: { texture: masks, ...STEEL_MASKS } }),
 	});
+	if (masks && lowest) steel.setSurfaceMasks(false);
 	wet.apply(steel, WET_TARGETS.lampSteel);
 	const shadowCasters = !without.has('shadows');
 	const poleBatch = scene.createInstances(geometry.box(), poles.length, {
 		material: steel,
-		castShadows: shadowCasters,
+		castShadows: shadowCasters && !lowest,
 	});
 	for (let k = 0; k < poles.length; k++) {
 		const pole = poles[k] as (typeof poles)[number];
@@ -439,7 +458,7 @@ fn surface(input: SurfaceInput) -> Surface {
 	poleBatch.markDirty(0, poles.length);
 	const armBatch = scene.createInstances(geometry.box(), arms.length, {
 		material: steel,
-		castShadows: shadowCasters,
+		castShadows: shadowCasters && !lowest,
 	});
 	for (let k = 0; k < arms.length; k++) {
 		const arm = arms[k] as (typeof arms)[number];
@@ -506,22 +525,44 @@ fn surface(input: SurfaceInput) -> Surface {
 		});
 	}
 
+	/** Writes the hour's light share into the lamps, signs and beams for the tier now. */
+	const applyPower = (): void => {
+		const share = powerShare;
+		headGlow.setUniform('power', share);
+		// A lit sign reads by day too, so it keeps nearly half its light while the city sleeps.
+		for (const sign of signMaterials) sign.setUniform('power', 0.45 + 0.55 * share);
+		for (let k = 0; k < streetLights.length; k++) {
+			const soft = (softShares[k] as number) < 1;
+			const point = lowestNow && soft ? 1 : (softShares[k] as number);
+			(streetLights[k] as (typeof streetLights)[number]).setIntensity(
+				LAMP_INTENSITY * point * share,
+			);
+		}
+		for (const light of softLights)
+			light.setIntensity(lowestNow ? 0 : LAMP_INTENSITY * (1 - LAMP_POINT_SHARE) * share);
+		for (const spot of spots) spot.setIntensity(BEAM_INTENSITY * share);
+	};
+
 	return {
-		fit(preset) {
+		fit(preset, lowest = false) {
+			lowestNow = lowest;
+			// The tier draws no stains, casts no soft lamp shadows and lays no mask rules on the
+			// steel, and its lamp posts cast no shadow.
+			for (const { batch, count } of stainBatches) batch.setActiveCount(lowest ? 0 : count);
 			for (const light of streetLights) light.setRange(LAMP_RANGE[preset]);
-			for (const light of softLights) light.setRange(LAMP_RANGE[preset]);
+			for (const light of softLights) {
+				light.setRange(LAMP_RANGE[preset]);
+				light.setCastShadows(!lowest);
+			}
+			if (masks) steel.setSurfaceMasks(lowest ? false : STEEL_MASKS);
+			const casts = shadowCasters && !lowest;
+			poleBatch.setCastShadows(casts);
+			armBatch.setCastShadows(casts);
+			applyPower();
 		},
 		power(share) {
-			headGlow.setUniform('power', share);
-			// A lit sign reads by day too, so it keeps nearly half its light while the city sleeps.
-			for (const sign of signMaterials) sign.setUniform('power', 0.45 + 0.55 * share);
-			for (let k = 0; k < streetLights.length; k++)
-				(streetLights[k] as (typeof streetLights)[number]).setIntensity(
-					LAMP_INTENSITY * (softShares[k] as number) * share,
-				);
-			for (const light of softLights)
-				light.setIntensity(LAMP_INTENSITY * (1 - LAMP_POINT_SHARE) * share);
-			for (const spot of spots) spot.setIntensity(BEAM_INTENSITY * share);
+			powerShare = share;
+			applyPower();
 		},
 		update(t) {
 			// The water's rings move with the clock, and its values reach the ground's material.

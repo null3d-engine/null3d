@@ -70,6 +70,9 @@ describe('the parts that drop out', () => {
 		expect(skywayMist(partsWithout(null))).toEqual(MIST_VOLUMES);
 		expect(MIST_VOLUMES.length).toBe(4);
 		expect(skywayMist(partsWithout('mist'))).toEqual([]);
+		// The lowest quality tier draws no local mist.
+		expect(skywayMist(partsWithout(null), true)).toEqual([]);
+		expect(skywayMist(partsWithout(null), false)).toEqual(MIST_VOLUMES);
 		const rows = (without: ReadonlySet<Part>) =>
 			roadStains(without).reduce((sum, stain) => sum + stain.rows.length, 0);
 		expect(rows(partsWithout(null))).toBe(21);
