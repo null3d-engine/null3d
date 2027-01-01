@@ -178,15 +178,19 @@ use crate::camera::Mat4;
 use crate::capsule::{CapsuleIds, CapsulePass, CapsuleShadow, Capsules};
 use crate::cloud_history::{self, CloudFrame, CloudSteps, HISTORIES, MIRRORS, MirrorClouds};
 use crate::compute::{ComputePassIds, ComputePasses};
-use crate::dof::{self, DofFrame, DofIds, DofPass, DofSources};
+use crate::dof::DOF_COLOR;
 use crate::effects::{
     self, Effect, EffectBloom, EffectIds, EffectJoins, EffectMaps, EffectPass, MAX_EFFECTS, Unit,
 };
 use crate::exposure::{ExposureFrame, ExposureIds, ExposurePass};
 use crate::final_pass::{BloomInputs, FinalIds, FinalInputs, FinalPass, FoldInputs, OutlineInputs};
-use crate::fog_volume::{self, FogVolumeFrame, FogVolumeIds, FogVolumePass, FogVolumeSources};
-use crate::frame::{CanvasOutput, RecordError, UploadArena};
+use crate::fog_volume::FOG_COLOR;
+use crate::frame::{CanvasOutput, RecordError, SceneSettings, UploadArena};
 use crate::frame_data::FrameUniform;
+use crate::frame_step::{
+    CompileCache, FrameStep, PlanStamp, StepDevice, StepId, StepIds, StepInput, StepSlot, StepView,
+    Steps,
+};
 use crate::fullscreen::{FullscreenIds, FullscreenPasses, PassInputs};
 use crate::grading::Grading;
 use crate::graph::{
@@ -256,11 +260,11 @@ pub(crate) struct GraphIds {
     pub(crate) fullscreen: FullscreenIds,
     /// The GPU objects of the compute passes.
     pub(crate) compute: ComputePassIds,
-    pub(crate) dof: DofIds,
     pub(crate) motion_blur: MotionBlurIds,
     pub(crate) exposure: ExposureIds,
     pub(crate) local_exposure: LocalExposureIds,
-    pub(crate) fog: FogVolumeIds,
+    /// The objects of each feature that the graph records through [`FrameStep`].
+    pub(crate) steps: StepIds,
     /// Temporal anti-aliasing's objects (a prototype).
     pub(crate) taa: TaaIds,
     /// The copies of views' images into their targets, which only WebGPU makes.
@@ -306,11 +310,10 @@ impl GraphIds {
             effects: EffectIds::take(ids),
             fullscreen: FullscreenIds::take(ids),
             compute: ComputePassIds::take(ids),
-            dof: DofIds::take(ids),
             motion_blur: MotionBlurIds::take(ids),
             exposure: ExposureIds::take(ids),
             local_exposure: LocalExposureIds::take(ids),
-            fog: FogVolumeIds::take(ids),
+            steps: StepIds::take(ids),
             taa: TaaIds::take(ids),
             view_copy: ViewCopyIds::take(ids),
             transmission: TransmissionIds::take(ids),
@@ -343,7 +346,7 @@ const SCENE_COLOR: &str = "sceneColor";
 /// which the second step scales up to the canvas.
 const OUTPUT_COLOR: &str = "outputColor";
 /// The camera's depth target.
-const SCENE_DEPTH: &str = "sceneDepth";
+pub(crate) const SCENE_DEPTH: &str = "sceneDepth";
 /// The still-camera accumulation's history: the mean of a still view's frames, kept from frame to
 /// frame, which the final pass's still build draws while the view is still.
 const ACCUM_HISTORY: &str = "accumHistory";
@@ -455,11 +458,6 @@ const EFFECT_TARGETS: [&str; MAX_EFFECTS] = [
     "effectColor6",
     "effectColor7",
 ];
-/// Depth of field's steps and the targets they create: the setup, the gather and the tent at half
-/// the render size, then the composite at the render size, whose target bloom and the final pass
-/// read.
-const DOF_PASSES: [&str; dof::STEPS] = ["DofSetup", "DofGather", "DofTent", "DofComposite"];
-const DOF_TARGETS: [&str; dof::STEPS] = ["dofHalf0", "dofHalf1", "dofHalf2", "dofColor"];
 
 /// Motion blur's passes and their targets, in order.
 const MOTION_BLUR_PASSES: [&str; motion_blur::STEPS] = [
@@ -476,18 +474,6 @@ const MOTION_BLUR_TARGETS: [&str; motion_blur::STEPS] = [
     "motionBlurSpread",
     "motionBlurColor",
 ];
-/// The volumetric fog's light steps, one for each of the two light textures that they write and
-/// take turns with, the light textures, the block step and its target, the sum and its target, and
-/// the apply step and its target, which the custom effects, depth of field, bloom and the final
-/// pass read.
-const FOG_LIGHT_PASSES: [&str; 2] = ["FogLight0", "FogLight1"];
-const FOG_LIGHT: [&str; 2] = ["fogLight0", "fogLight1"];
-const FOG_BLOCK_PASS: &str = "FogBlock";
-const FOG_BLOCKS: &str = "fogBlocks";
-const FOG_SUM_PASS: &str = "FogSum";
-const FOG_SUMMED: &str = "fogSummed";
-const FOG_APPLY_PASS: &str = "FogApply";
-const FOG_COLOR: &str = "fogColor";
 /// The copy of the scene's color after the opaque pass, which the resolve compares with the
 /// composited color to find where a blended surface drew.
 const TAA_OPAQUE_PASS: &str = "TaaOpaque";
@@ -842,20 +828,11 @@ pub(crate) enum Role {
     /// A pass of the custom effects, a lone effect or a group, by its place among the effects'
     /// passes. The graph records it itself.
     Effect(u8),
-    /// A step of depth of field, by its place. The graph records it itself.
-    Dof(u8),
+    /// A pass of a feature that the graph records through [`FrameStep`], by its place. The builder
+    /// records the binding of the camera's frame group for the passes that read it.
+    Step(StepId, u8),
     /// Draws step `0` of motion blur.
     MotionBlur(u8),
-    /// The volumetric fog's light step into one of its two light textures, by the texture. The
-    /// graph records it, apart from the binding of the camera's frame group, which the builder
-    /// records. A frame draws the step of one texture and leaves out the other.
-    FogLight(u8),
-    /// The volumetric fog's block step, which the graph records itself.
-    FogBlock,
-    /// The volumetric fog's sum, which the graph records itself.
-    FogSum,
-    /// The volumetric fog's apply step, which the graph records itself.
-    FogApply,
     /// A step of temporal anti-aliasing, by its place. The graph records it itself.
     Taa(u8),
     /// A view's cloud step into one of its two histories: twice the place of the view among those
@@ -968,51 +945,6 @@ fn numbered(name: &str, number: usize) -> Cow<'static, str> {
     Cow::Owned(text)
 }
 
-/// A value that a frame finds in the compiled plan, once for each [`PlanStamp`]: the stamp it was
-/// found at, and the value. A frame whose graph compiled since, or whose textures moved since,
-/// finds it again, and so does one after [`CompileCache::clear`]. The stamp lives here for every
-/// such value, so no finder carries a comparison of its own.
-#[derive(Clone, Copy, Debug)]
-struct CompileCache<T> {
-    found: Option<(PlanStamp, T)>,
-}
-
-/// The compile of the graph and the make of its textures that a value found in the plan holds
-/// for. A texture's id follows the slot that holds it, and a make can move a texture to another
-/// slot without a compile, as a new canvas size does, or after the compile that a value was found
-/// in, as an early compile allows.
-type PlanStamp = (u32, u32);
-
-impl<T> Default for CompileCache<T> {
-    fn default() -> Self {
-        Self { found: None }
-    }
-}
-
-impl<T: Copy> CompileCache<T> {
-    /// The value, from `find` when it was not found at this stamp yet.
-    fn get_or(&mut self, stamp: PlanStamp, find: impl FnOnce() -> T) -> T {
-        if let Some((at, value)) = self.found
-            && at == stamp
-        {
-            return value;
-        }
-        let value = find();
-        self.found = Some((stamp, value));
-        value
-    }
-
-    /// Forgets the value, as when the textures that it names are gone.
-    fn clear(&mut self) {
-        self.found = None;
-    }
-
-    /// The value that the last compile found, or `None` before one did.
-    fn last(&self) -> Option<T> {
-        self.found.map(|(_, value)| value)
-    }
-}
-
 /// The textures that the moment layer's steps read, found for each compile of the graph: the
 /// moment store and the colour sum, the scene depth that the depth copy reads or 0, the scene color
 /// that the anti-aliasing reads, and the edge marks and the blending weights it writes.
@@ -1032,9 +964,7 @@ struct MomentTextures {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BuiltGroup {
     Bloom,
-    Dof,
     MotionBlur,
-    Fog,
     Screen,
     Subsurface,
     Transmission,
@@ -1252,16 +1182,8 @@ pub(crate) struct FrameGraph {
     /// The inverse of the camera's projection, which effects that read depth use, or `None`
     /// without a camera.
     inverse_projection: Option<Mat4>,
-    /// Depth of field's steps and their GPU objects, once the sketch first turns it on.
-    dof_pass: Option<DofPass>,
-    /// The GPU objects that depth of field's steps take.
-    dof_ids: DofIds,
-    /// What depth of field draws with in the frame, while the sketch turns it on.
-    dof: Option<DofFrame>,
-    /// True once depth of field's pipelines draw: built, after the frame whose list created them.
-    dof_built: bool,
-    /// True when the declared passes hold depth of field's steps.
-    dof_declared: bool,
+    /// The features that the graph records through [`FrameStep`].
+    steps: Steps,
     /// The subsurface blur's steps and their GPU objects, once the blur is first wanted.
     subsurface_pass: Option<SubsurfacePass>,
     /// The GPU objects that the blur's steps take.
@@ -1277,8 +1199,6 @@ pub(crate) struct FrameGraph {
     subsurface_declared: bool,
     /// The textures that the blur's steps read, found once for each compile of the graph.
     subsurface_textures: CompileCache<SubsurfaceSources>,
-    /// The textures that depth of field's steps read, found once for each compile of the graph.
-    dof_textures: CompileCache<DofSources>,
     /// Motion blur's steps, once a frame asked for them.
     motion_blur_pass: Option<MotionBlurPass>,
     motion_blur_ids: MotionBlurIds,
@@ -1307,20 +1227,6 @@ pub(crate) struct FrameGraph {
     local_exposure: Option<LocalExposure>,
     /// True once local exposure's pipelines are built.
     local_exposure_built: bool,
-    /// The volumetric fog's steps and their GPU objects, once the sketch first turns it on.
-    fog_pass: Option<FogVolumePass>,
-    /// The GPU objects that the volumetric fog's steps take.
-    fog_ids: FogVolumeIds,
-    /// What the volumetric fog draws with in the frame, while the sketch turns it on.
-    fog: Option<FogVolumeFrame>,
-    /// True once the volumetric fog's pipelines draw: built, after the frame whose list created
-    /// them.
-    fog_built: bool,
-    /// The slices of the grid's textures that the declared passes hold, or 0 when they hold no
-    /// volumetric fog.
-    fog_declared: u32,
-    /// The textures that the volumetric fog's steps read, found once for each compile of the graph.
-    fog_textures: CompileCache<FogVolumeSources>,
     /// Temporal anti-aliasing's steps and their GPU objects, once the sketch first turns it on.
     taa_pass: Option<TaaPass>,
     /// The GPU objects that temporal anti-aliasing's steps take.
@@ -1720,12 +1626,7 @@ impl FrameGraph {
             effect_textures: CompileCache::default(),
             effect_clock: [0.0; 2],
             inverse_projection: None,
-            dof_pass: None,
-            dof_ids: ids.dof,
-            dof: None,
-            dof_built: false,
-            dof_declared: false,
-            dof_textures: CompileCache::default(),
+            steps: Steps::new(ids.steps),
             motion_blur_pass: None,
             motion_blur_ids: ids.motion_blur,
             motion_blur: None,
@@ -1751,12 +1652,6 @@ impl FrameGraph {
             local_exposure_built: false,
             exposure: None,
             exposure_built: false,
-            fog_pass: None,
-            fog_ids: ids.fog,
-            fog: None,
-            fog_built: false,
-            fog_declared: 0,
-            fog_textures: CompileCache::default(),
             taa_pass: None,
             taa_ids: ids.taa,
             taa: None,
@@ -1918,8 +1813,7 @@ impl FrameGraph {
         // The depth step reads the depth's samples, which the new mode may change, as depth of
         // field's steps do.
         self.ao_pass = None;
-        self.dof_pass = None;
-        self.dof_built = false;
+        self.steps.restart();
         self.motion_blur_pass = None;
         self.motion_blur_built = false;
         // The blur's last step reads the depth's samples too.
@@ -1930,8 +1824,6 @@ impl FrameGraph {
             self.exposure = None;
             self.local_exposure = None;
         }
-        self.fog_pass = None;
-        self.fog_built = false;
         self.taa_pass = None;
         self.taa_built = false;
         // The copy's target takes the scene color's format, which its pipeline draws into, and the
@@ -2565,11 +2457,6 @@ impl FrameGraph {
         } else {
             0
         };
-        let dof = if self.dof.is_some() {
-            DofPass::UPLOAD_BYTES
-        } else {
-            0
-        };
         let motion_blur = if self.motion_blur.is_some() {
             MotionBlurPass::UPLOAD_BYTES
         } else {
@@ -2582,11 +2469,6 @@ impl FrameGraph {
         };
         let motion = if self.motion_view {
             motion::VIEW_UPLOAD_BYTES
-        } else {
-            0
-        };
-        let fog = if self.fog.is_some() {
-            FogVolumePass::UPLOAD_BYTES
         } else {
             0
         };
@@ -2639,11 +2521,10 @@ impl FrameGraph {
             + ssr
             + bounce
             + effects
-            + dof
+            + self.steps.upload_bound()
             + motion_blur
             + subsurface
             + motion
-            + fog
             + fullscreen
             + compute
             + exposure
@@ -2993,7 +2874,7 @@ impl FrameGraph {
     /// The resource that holds the scene's color before the custom effects: the volumetric fog's
     /// target while its steps are declared, or else the lit color. The custom effects read it.
     fn scene_output(&self) -> &'static str {
-        if self.fog_declared > 0 {
+        if self.steps.fog.declared() {
             FOG_COLOR
         } else {
             self.lit_output()
@@ -3144,20 +3025,19 @@ impl FrameGraph {
     /// The resource that holds the scene's color as the lens leaves it: depth of field's target
     /// while its steps are declared, or else the custom effects' output.
     fn focused_output(&self) -> &'static str {
-        if self.dof_declared {
-            DOF_TARGETS[dof::STEPS - 1]
+        if self.steps.dof.declared() {
+            DOF_COLOR
         } else {
             self.effects_output()
         }
     }
 
-    /// Turns depth of field on with what the frame draws it with, or off with `None`, for the next
-    /// frames. The passes are declared again only when it starts or stops drawing, so a moving
-    /// focus or a new lens changes only the steps' blocks. The 8-bit path draws no depth of field.
-    pub(crate) fn set_dof(&mut self, dof: Option<DofFrame>) {
-        let was = self.dof_draws();
-        self.dof = dof.filter(|_| self.scene_color.is_hdr());
-        if self.dof_draws() != was {
+    /// Sets what each feature of [`Steps`] draws with in the next frame, from the scene's settings.
+    /// The 8-bit path draws none of them.
+    #[optimize(size)]
+    pub(crate) fn set_steps(&mut self, settings: &SceneSettings, view: &StepView<'_>) {
+        let hdr = self.scene_color.is_hdr();
+        if self.steps.set_frames(settings, view, hdr) {
             self.declared = false;
         }
     }
@@ -3243,59 +3123,58 @@ impl FrameGraph {
         meter.create_compute_pipelines(list, frame, builds, pipelines_built)
     }
 
-    /// True while depth of field draws: the sketch turned it on on the HDR path, and its pipelines
-    /// are built. Until then the frames draw without it.
-    pub(crate) fn dof_draws(&self) -> bool {
-        self.dof.is_some() && self.dof_built
+    /// What the features' pipelines follow while the scene's targets stand.
+    fn step_device(&self) -> StepDevice {
+        StepDevice {
+            samples: if self.gpu_culling { self.samples } else { 1 },
+            rows_from_bottom: !self.gpu_culling,
+        }
     }
 
-    /// Turns the volumetric fog on with what the frame draws it with, or off with `None`, for the
-    /// next frames. The passes are declared again only when it starts or stops drawing, or its
-    /// grid's textures change size, so a moving camera changes only the steps' block. The 8-bit
-    /// path draws no volumetric fog.
-    pub(crate) fn set_fog_volume(&mut self, fog: Option<FogVolumeFrame>) {
-        let was = self.fog_draws();
-        self.fog = fog.filter(|_| self.scene_color.is_hdr());
-        let slices = self.fog.map_or(0, |fog| fog.slices);
-        if self.fog_draws() != was || (self.fog_declared > 0 && slices != self.fog_declared) {
+    /// Asks for the pipelines of the feature that `of` gives.
+    fn request_step<T: FrameStep>(
+        &mut self,
+        of: impl Fn(&mut Steps) -> &mut StepSlot<T>,
+        pipelines: &mut PipelineCache,
+        pipelines_built: u32,
+    ) {
+        let device = self.step_device();
+        if of(&mut self.steps).request_pipelines(device, pipelines, pipelines_built) {
             self.declared = false;
         }
-        if !self.fog_draws()
-            && let Some(pass) = self.fog_pass.as_mut()
-        {
-            pass.forget_history();
+    }
+
+    /// Declares the passes of the feature that `of` gives, while it draws.
+    fn declare_step<T: FrameStep>(&mut self, of: impl Fn(&mut Steps) -> &mut StepSlot<T>) {
+        if let Some(frame) = of(&mut self.steps).declare() {
+            let mut declare = Declare {
+                graph: self,
+                step: T::ID,
+                passes: 0,
+            };
+            T::declare(&frame, &mut declare);
         }
     }
 
-    /// True while the volumetric fog draws: the sketch turned it on on the HDR path, and its
-    /// pipelines are built. Until then the frames draw the fog with its sun glow.
-    pub(crate) fn fog_draws(&self) -> bool {
-        self.fog.is_some() && self.fog_built
-    }
-
-    /// The volumetric fog's steps, made for the scene depth's samples when first asked for, as
-    /// depth of field's are.
-    fn fog_steps(&mut self) -> &mut FogVolumePass {
-        let samples = if self.gpu_culling { self.samples } else { 1 };
-        let rows_from_bottom = !self.gpu_culling;
-        self.fog_pass
-            .get_or_insert_with(|| FogVolumePass::new(self.fog_ids, samples, rows_from_bottom))
-    }
-
-    /// The volumetric fog's steps, which exist while their passes are declared.
-    fn fog_steps_ref(&self) -> &FogVolumePass {
-        self.fog_pass
-            .as_ref()
-            .expect("the volumetric fog's steps run once they are declared")
-    }
-
-    /// Depth of field's steps, made for the scene depth's samples when first asked for. WebGL2 has
-    /// no multisampled textures: its backend gives the steps a copy of one sample.
-    fn dof_steps(&mut self) -> &mut DofPass {
-        let samples = if self.gpu_culling { self.samples } else { 1 };
-        let rows_from_bottom = !self.gpu_culling;
-        self.dof_pass
-            .get_or_insert_with(|| DofPass::new(self.dof_ids, samples, rows_from_bottom))
+    /// Uploads the blocks of the feature that `of` gives, and binds its passes to the textures that
+    /// they read, while the graph holds its passes.
+    fn upload_step<T: FrameStep>(
+        &mut self,
+        of: impl Fn(&mut Steps) -> &mut StepSlot<T>,
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+    ) -> Result<(), RecordError> {
+        let Some((frame, mut found)) = of(&mut self.steps).upload_of() else {
+            return Ok(());
+        };
+        let sources = found.get_or(self.plan_stamp(), || T::sources(&Planned { graph: self }));
+        let input = StepInput {
+            canvas: self.canvas,
+            scale: self.scale,
+            textures_made: self.textures_made,
+            draws: self.frame_draws,
+        };
+        of(&mut self.steps).upload(list, arena, input, &frame, (found, sources))
     }
 
     /// Turns the subsurface blur on with what the frame draws it with, or off with `None`, for the
@@ -3379,7 +3258,7 @@ impl FrameGraph {
     /// the picture after the effects, so they draw before its steps and do not fold.
     fn may_fold(&self) -> bool {
         !self.bloom_wanted()
-            && self.dof.is_none()
+            && !self.steps.dof.wanted()
             && self.motion_blur.is_none()
             && self.local_exposure.is_none()
             && !self.final_pass.fxaa()
@@ -4021,6 +3900,8 @@ impl FrameGraph {
         self.skinning && self.gpu_culling
     }
 
+    /// Adds a pass and its role. It stays one function, as [`Pass`] says of its uses.
+    #[inline(never)]
     fn add(&mut self, pass: Pass, role: Role) -> PassId {
         self.roles.push(role);
         self.graph.add_pass(pass)
@@ -4553,11 +4434,6 @@ impl FrameGraph {
         if self.subsurface_declared {
             self.declare_subsurface(views, &named);
         }
-        self.fog_declared = if self.fog_draws() {
-            self.fog.map_or(0, |fog| fog.slices)
-        } else {
-            0
-        };
         self.taa_declared = self.taa_draws() && self.motion_supported();
         if self.taa_declared {
             if self.upscales() {
@@ -4566,14 +4442,9 @@ impl FrameGraph {
                 self.declare_taa();
             }
         }
-        if self.fog_declared > 0 {
-            self.declare_fog(self.fog_declared);
-        }
+        self.declare_step(|steps| &mut steps.fog);
         self.declare_effects();
-        self.dof_declared = self.dof_draws();
-        if self.dof_declared {
-            self.declare_dof();
-        }
+        self.declare_step(|steps| &mut steps.dof);
         self.motion_blur_declared = match self.motion_blur {
             Some(frame) if self.motion_blur_draws() && !views.is_empty() => {
                 self.declare_motion_blur(frame.halvings);
@@ -5038,55 +4909,6 @@ impl FrameGraph {
         }
     }
 
-    /// Declares the volumetric fog's steps for a grid of `slices` slices: the two light steps, each
-    /// into a kept light texture that it reads the other one of, then the block step, which reads
-    /// both, the sum, which reads the block step's target, and the apply step, which reads the
-    /// lit color and the scene's depth as every pass leaves them and the sum's target. The light
-    /// steps bind the camera's frame group, so they read what its opaque pass reads of the lights
-    /// and the shadows. The first light step reads the second's texture as the frame starts, before
-    /// the second step writes it.
-    fn declare_fog(&mut self, slices: u32) {
-        let size = fog_volume::grid_size(slices);
-        let grid = Target::color(fog_volume::GRID_FORMAT);
-        for name in FOG_LIGHT {
-            self.graph.keep(name, grid, size);
-        }
-        for (parity, name) in FOG_LIGHT_PASSES.into_iter().enumerate() {
-            let mut pass = Pass::new(name, PassKind::Fullscreen)
-                .size(size)
-                .writes(FOG_LIGHT[parity]);
-            pass = if parity == 0 {
-                pass.reads_so_far(FOG_LIGHT[1])
-            } else {
-                pass.reads(FOG_LIGHT[0])
-            };
-            if self.gpu_culling {
-                pass = pass.reads(LIGHT_GRID);
-            }
-            if self.shadow_map {
-                pass = pass.reads(SHADOW_MAP).reads(SHADOW_ATLAS);
-            }
-            self.add(pass, Role::FogLight(parity as u8));
-        }
-        let block = Pass::new(FOG_BLOCK_PASS, PassKind::Fullscreen)
-            .size(size)
-            .reads(FOG_LIGHT[0])
-            .reads(FOG_LIGHT[1])
-            .creates(FOG_BLOCKS, grid);
-        self.add(block, Role::FogBlock);
-        let sum = Pass::new(FOG_SUM_PASS, PassKind::Fullscreen)
-            .size(size)
-            .reads(FOG_BLOCKS)
-            .creates(FOG_SUMMED, grid);
-        self.add(sum, Role::FogSum);
-        let apply = Pass::new(FOG_APPLY_PASS, PassKind::Fullscreen)
-            .reads(self.lit_output())
-            .reads(SCENE_DEPTH)
-            .reads(FOG_SUMMED)
-            .creates(FOG_COLOR, Target::color(fog_volume::FORMAT));
-        self.add(apply, Role::FogApply);
-    }
-
     /// Declares the cloud step of the camera's view and of each mirror that keeps a history: a pass
     /// into each of its two kept histories, which reads the other as the last frame left it. Each
     /// frame records at most the pass of its parity (see [`FrameGraph::draws`]), and the view's
@@ -5213,34 +5035,6 @@ impl FrameGraph {
                 .reads(TAA_COLOR)
                 .writes(name);
             self.add(copy, Role::Taa(taa::COPY_STEPS[index] as u8));
-        }
-    }
-
-    /// Declares depth of field's steps: the setup reads the custom effects' output and the scene
-    /// depth as every pass leaves them, the gather and the tent each read the target before them,
-    /// and the composite reads the setup's inputs and the tent's target.
-    fn declare_dof(&mut self) {
-        let input = self.effects_output();
-        let half = Target::color(dof::HALF_FORMAT);
-        for step in 0..dof::STEPS {
-            let pass = Pass::new(DOF_PASSES[step], PassKind::Fullscreen);
-            let pass = match step {
-                0 => pass
-                    .size(dof::HALF)
-                    .reads(input)
-                    .reads(SCENE_DEPTH)
-                    .creates(DOF_TARGETS[0], half),
-                1 | 2 => pass
-                    .size(dof::HALF)
-                    .reads(DOF_TARGETS[step - 1])
-                    .creates(DOF_TARGETS[step], half),
-                _ => pass
-                    .reads(input)
-                    .reads(SCENE_DEPTH)
-                    .reads(DOF_TARGETS[2])
-                    .creates(DOF_TARGETS[3], Target::color(dof::FORMAT)),
-            };
-            self.add(pass, Role::Dof(step as u8));
         }
     }
 
@@ -5653,7 +5447,7 @@ impl FrameGraph {
             && self.folded.is_none()
             && self.exposure.is_none()
             && self.local_exposure.is_none()
-            && self.fog_declared == 0
+            && !self.steps.fog.declared()
             && self.ssr.is_none()
     }
 
@@ -5922,6 +5716,7 @@ impl FrameGraph {
         self.single.forget_sources();
         self.moment.forget_sources();
         self.particle_depth.forget_sources();
+        self.steps.forget_sources();
         self.material_scene_bound = 0;
         macro_rules! forget {
             ($($pass:ident),*) => {
@@ -5937,12 +5732,10 @@ impl FrameGraph {
             ssr_pass,
             bounce_pass,
             effect_pass,
-            dof_pass,
             motion_blur_pass,
             subsurface_pass,
             exposure_pass,
             local_exposure_pass,
-            fog_pass,
             taa_pass,
             view_copies
         );
@@ -6109,9 +5902,7 @@ impl FrameGraph {
     fn built(&self, group: BuiltGroup) -> bool {
         match group {
             BuiltGroup::Bloom => self.bloom_built,
-            BuiltGroup::Dof => self.dof_built,
             BuiltGroup::MotionBlur => self.motion_blur_built,
-            BuiltGroup::Fog => self.fog_built,
             BuiltGroup::Screen => self.ao_built,
             BuiltGroup::Subsurface => self.subsurface_built,
             BuiltGroup::Transmission => self.transmission_built,
@@ -6127,9 +5918,7 @@ impl FrameGraph {
     fn built_draws(&self, group: BuiltGroup) -> bool {
         match group {
             BuiltGroup::Bloom => self.bloom_draws(),
-            BuiltGroup::Dof => self.dof_draws(),
             BuiltGroup::MotionBlur => self.motion_blur_draws(),
-            BuiltGroup::Fog => self.fog_draws(),
             BuiltGroup::Screen => self.screen_draws(),
             BuiltGroup::Subsurface => self.subsurface_draws(),
             BuiltGroup::Transmission => self.transmission_draws(),
@@ -6156,9 +5945,7 @@ impl FrameGraph {
         let drew = self.built_draws(group);
         match group {
             BuiltGroup::Bloom => self.bloom_built = built,
-            BuiltGroup::Dof => self.dof_built = built,
             BuiltGroup::MotionBlur => self.motion_blur_built = built,
-            BuiltGroup::Fog => self.fog_built = built,
             BuiltGroup::Screen => self.ao_built = built,
             BuiltGroup::Subsurface => self.subsurface_built = built,
             BuiltGroup::Transmission => self.transmission_built = built,
@@ -6182,6 +5969,7 @@ impl FrameGraph {
     /// them: a pass whose pipeline still builds, or waits for its shader file, draws nothing, and a
     /// final pass that draws nothing leaves the canvas without its frame. The joined effects go by
     /// `joins_built` instead (see [`crate::frame::FrameInput::joins_built`]).
+    #[optimize(size)]
     pub(crate) fn request_pipelines(
         &mut self,
         pipelines: &mut PipelineCache,
@@ -6236,12 +6024,7 @@ impl FrameGraph {
             }
             _ => false,
         };
-        let dof_built = self.dof.is_some() && {
-            let steps = self.dof_steps();
-            steps.request_pipelines(pipelines);
-            pipelines.all_built(steps.pipeline_ids(), pipelines_built)
-        };
-        self.note_built(BuiltGroup::Dof, dof_built, FrameGraph::declare_again);
+        self.request_step(|steps| &mut steps.dof, pipelines, pipelines_built);
         let blur_built = self.motion_blur.is_some() && {
             let steps = self.motion_blur_steps();
             steps.request_pipelines(pipelines);
@@ -6282,11 +6065,7 @@ impl FrameGraph {
             pipelines.all_built(steps.pipeline_ids(), pipelines_built)
         };
         self.note_built(BuiltGroup::Taa, taa_built, FrameGraph::declare_again);
-        let fog_built = self.fog.is_some_and(|fog| {
-            self.fog_steps()
-                .request_pipelines(pipelines, fog.clouds, pipelines_built)
-        });
-        self.note_built(BuiltGroup::Fog, fog_built, FrameGraph::declare_again);
+        self.request_step(|steps| &mut steps.fog, pipelines, pipelines_built);
         let steps_built = (self.screen_steps() || self.ssr.is_some() || self.estimate.is_some())
             && {
                 let steps = self.ao_steps();
@@ -6558,13 +6337,13 @@ impl FrameGraph {
         self.upload_effects(list, arena)?;
         self.upload_fullscreen(list, arena)?;
         self.upload_compute(list, arena)?;
-        self.upload_dof(list, arena)?;
+        self.upload_step(|steps| &mut steps.dof, list, arena)?;
         self.upload_motion_blur(list, arena)?;
         self.upload_taa(list, arena)?;
         self.upload_accumulate(list, arena)?;
         let exposure = self.upload_exposure(list, arena)?;
         let local = self.upload_local_exposure(list, arena, exposure)?;
-        self.upload_fog(list, arena)?;
+        self.upload_step(|steps| &mut steps.fog, list, arena)?;
         self.bind_view_copies(list)?;
         self.bind_transmission(list)?;
         self.prepare_motion_view(list, arena)?;
@@ -7156,34 +6935,6 @@ impl FrameGraph {
         textures
     }
 
-    /// Records depth of field's objects and blocks while its steps are declared, and binds each step
-    /// to the textures it reads, found by name once for each compile of the graph.
-    fn upload_dof(
-        &mut self,
-        list: &mut DrawList,
-        arena: &mut UploadArena,
-    ) -> Result<(), RecordError> {
-        let Some(frame) = self.dof.filter(|_| self.dof_declared) else {
-            return Ok(());
-        };
-        let mut found = self.dof_textures;
-        let sources = found.get_or(self.plan_stamp(), || {
-            let id = |name: &str| {
-                self.sampled_id(name)
-                    .expect("each step of depth of field reads a planned texture")
-            };
-            DofSources {
-                color: id(self.effects_output()),
-                depth: id(SCENE_DEPTH),
-                halves: std::array::from_fn(|k| id(DOF_TARGETS[k])),
-            }
-        });
-        self.dof_textures = found;
-        let (frame_size, made) = ((self.canvas, self.scale), self.textures_made);
-        self.dof_steps()
-            .prepare(list, arena, frame_size, frame, sources, made)
-    }
-
     /// Records motion blur's objects and blocks while its steps are declared, and binds each step to
     /// the textures it reads, found by name once for each compile of the graph.
     fn upload_motion_blur(
@@ -7290,42 +7041,6 @@ impl FrameGraph {
         let (frame_size, made) = ((self.canvas, self.scale), self.textures_made);
         self.taa_steps()
             .prepare(list, arena, frame_size, frame, sources, made)
-    }
-
-    /// Records the volumetric fog's objects and block while its steps are declared, and binds the
-    /// steps to the textures they read, found by name once for each compile of the graph.
-    fn upload_fog(
-        &mut self,
-        list: &mut DrawList,
-        arena: &mut UploadArena,
-    ) -> Result<(), RecordError> {
-        let Some(frame) = self.fog.filter(|_| self.fog_declared > 0) else {
-            return Ok(());
-        };
-        let mut found = self.fog_textures;
-        let sources = found.get_or(self.plan_stamp(), || {
-            let id = |name: &str| {
-                self.sampled_id(name)
-                    .expect("each step of the volumetric fog reads a planned texture")
-            };
-            FogVolumeSources {
-                lit: FOG_LIGHT.map(id),
-                blocks: id(FOG_BLOCKS),
-                summed: id(FOG_SUMMED),
-                color: id(self.lit_output()),
-                depth: id(SCENE_DEPTH),
-            }
-        });
-        self.fog_textures = found;
-        let (frame_size, made) = ((self.canvas, self.scale), self.textures_made);
-        let draws = self.frame_draws;
-        let steps = self.fog_steps();
-        steps.prepare(list, arena, frame_size, &frame, sources, made)?;
-        // A frame that loads only fills no grid, so the next frame reads no last grid.
-        if !draws {
-            steps.forget_history();
-        }
-        Ok(())
     }
 
     /// Binds the copy of the camera's opaque color to the scene color and depth that it reads
@@ -8301,11 +8016,11 @@ impl FrameGraph {
                                         &self.effects[usize::from(unit.first)].maps,
                                     )?;
                             }
-                            Role::Dof(step) => self
-                                .dof_pass
-                                .as_ref()
-                                .expect("depth of field's steps run once they are declared")
-                                .record(list, usize::from(step))?,
+                            Role::Step(step, pass) => {
+                                let role = Role::Step(step, pass);
+                                self.steps
+                                    .record(list, (step, pass), &mut |list| record(list, role))?;
+                            }
                             Role::MotionBlur(step) => self
                                 .motion_blur_pass
                                 .as_ref()
@@ -8321,15 +8036,6 @@ impl FrameGraph {
                                 .as_ref()
                                 .expect("the subsurface blur's steps run once they are declared")
                                 .record(list, usize::from(step))?,
-                            Role::FogLight(parity) => {
-                                let fog = self.fog_steps_ref();
-                                fog.begin_light(list)?;
-                                record(list, Role::FogLight(parity))?;
-                                fog.draw(list)?;
-                            }
-                            Role::FogBlock => self.fog_steps_ref().record(list, 1)?,
-                            Role::FogSum => self.fog_steps_ref().record(list, 2)?,
-                            Role::FogApply => self.fog_steps_ref().record(list, 3)?,
                             Role::Taa(step) => self
                                 .taa_pass
                                 .as_ref()
@@ -8442,10 +8148,7 @@ impl FrameGraph {
             (Role::Final | Role::FinalBloom, _) => !self.accumulate_on || self.two_step_runs(),
             (Role::FinalStill, _) => self.accumulate_on && !self.two_step_runs(),
             (Role::Accumulate, _) => self.accumulate_on,
-            (Role::FogLight(parity), _) => self
-                .fog_pass
-                .as_ref()
-                .is_some_and(|fog| fog.parity() == usize::from(parity)),
+            (Role::Step(step, pass), _) => self.steps.draws(step, pass),
             // A frame draws only the copy into the history of its own parity.
             (Role::Taa(step), _) => self
                 .taa
@@ -8511,12 +8214,8 @@ impl FrameGraph {
             Role::Bounce(step) => (P::Bounce, u32::from(step)),
             Role::Capsule => (P::Capsule, 0),
             Role::Effect(step) => (P::Effect, u32::from(step)),
-            Role::Dof(step) => (P::Dof, u32::from(step)),
+            Role::Step(step, pass) => step.label(pass),
             Role::MotionBlur(step) => (P::MotionBlur, u32::from(step)),
-            Role::FogLight(parity) => (P::FogLight, u32::from(parity)),
-            Role::FogBlock => (P::FogBlock, 0),
-            Role::FogSum => (P::FogSum, 0),
-            Role::FogApply => (P::FogApply, 0),
             Role::Taa(step) => (P::Taa, u32::from(step)),
             Role::Clouds(step) => (P::Clouds, u32::from(step)),
             Role::ViewCopy(view_id) => (P::ViewCopy, view(view_id)),
@@ -8880,9 +8579,7 @@ impl FrameGraph {
         if let Some(effects) = self.effect_pass.as_mut() {
             effects.reset_gpu();
         }
-        if let Some(dof) = self.dof_pass.as_mut() {
-            dof.reset_gpu();
-        }
+        self.steps.reset_gpu();
         if let Some(blur) = self.motion_blur_pass.as_mut() {
             blur.reset_gpu();
         }
@@ -8894,9 +8591,6 @@ impl FrameGraph {
         }
         if let Some(steps) = self.local_exposure_pass.as_mut() {
             steps.reset_gpu();
-        }
-        if let Some(fog) = self.fog_pass.as_mut() {
-            fog.reset_gpu();
         }
         if let Some(taa) = self.taa_pass.as_mut() {
             taa.reset_gpu();
@@ -8914,6 +8608,74 @@ impl FrameGraph {
         self.material_scene_has_blank = false;
         self.material_scene_bound = 0;
         self.material_scene_ready = false;
+    }
+}
+
+/// The graph as a feature declares its passes in it (see [`FrameStep::declare`]).
+pub(crate) struct Declare<'a> {
+    graph: &'a mut FrameGraph,
+    step: StepId,
+    /// The passes that the feature added so far.
+    passes: u8,
+}
+
+impl Declare<'_> {
+    /// Adds the feature's next pass.
+    pub(crate) fn add(&mut self, pass: Pass) {
+        self.graph.add(pass, Role::Step(self.step, self.passes));
+        self.passes += 1;
+    }
+
+    /// Keeps the target `name` of `size` from frame to frame.
+    pub(crate) fn keep(&mut self, name: &'static str, target: Target, size: Size) {
+        self.graph.graph.keep(name, target, size);
+    }
+
+    /// The scene's lit color, before the volumetric fog and the custom effects.
+    pub(crate) fn lit_color(&self) -> &'static str {
+        self.graph.lit_output()
+    }
+
+    /// The scene's color after the custom effects.
+    pub(crate) fn effects_color(&self) -> &'static str {
+        self.graph.effects_output()
+    }
+
+    /// The pass, which reads what the camera's opaque pass reads of the lights and the shadows, as
+    /// the camera's frame group binds them.
+    pub(crate) fn reads_lights(&self, mut pass: Pass) -> Pass {
+        if self.graph.gpu_culling {
+            pass = pass.reads(LIGHT_GRID);
+        }
+        if self.graph.shadow_map {
+            pass = pass.reads(SHADOW_MAP).reads(SHADOW_ATLAS);
+        }
+        pass
+    }
+}
+
+/// The compiled graph as a feature finds the textures that its passes read in it (see
+/// [`FrameStep::sources`]).
+pub(crate) struct Planned<'a> {
+    graph: &'a FrameGraph,
+}
+
+impl Planned<'_> {
+    /// The id of the texture that the declared passes sample for the resource `name`.
+    pub(crate) fn id(&self, name: &str) -> u32 {
+        self.graph
+            .sampled_id(name)
+            .expect("each pass of a feature reads a planned texture")
+    }
+
+    /// The texture of [`Declare::lit_color`].
+    pub(crate) fn lit_color(&self) -> u32 {
+        self.id(self.graph.lit_output())
+    }
+
+    /// The texture of [`Declare::effects_color`].
+    pub(crate) fn effects_color(&self) -> u32 {
+        self.id(self.graph.effects_output())
     }
 }
 
@@ -9099,12 +8861,8 @@ fn role_scope(role: Role) -> u32 {
         Role::Bounce(step) => scope::of(scope::BOUNCE, u32::from(step)),
         Role::Capsule => scope::CAPSULE_SHADOWS,
         Role::Effect(step) => scope::of(scope::EFFECT, u32::from(step)),
-        Role::Dof(step) => scope::of(scope::DOF, u32::from(step)),
+        Role::Step(step, pass) => step.scope(pass),
         Role::MotionBlur(step) => scope::of(scope::MOTION_BLUR, u32::from(step)),
-        Role::FogLight(step) => scope::of(scope::FOG_LIGHT, u32::from(step)),
-        Role::FogBlock => scope::FOG_BLOCK,
-        Role::FogSum => scope::FOG_SUM,
-        Role::FogApply => scope::FOG_APPLY,
         Role::Taa(step) => scope::of(scope::TAA, u32::from(step)),
         Role::Clouds(step) => scope::of(scope::CLOUDS, u32::from(step)),
         Role::ViewCopy(view) => scope::of(scope::VIEW_COPY, view.index() as u32),
@@ -9212,6 +8970,8 @@ fn create_texture(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
+    use crate::dof;
     use crate::view::{ComputeBuffers, ViewTarget};
 
     /// A view other than the camera's whose target a texture shows, so the camera's passes read
@@ -11615,14 +11375,21 @@ mod tests {
 
     /// What a frame draws depth of field with: the default lens, its camera's planes, and no
     /// inverse projection, which the graph does not read.
-    fn dof_frame() -> DofFrame {
-        DofFrame {
+    fn dof_frame() -> dof::DofFrame {
+        dof::DofFrame {
             dof: dof::Dof::default(),
             lens: dof::Lens::new(50.0, 2.8, 10.0),
             near: 0.1,
             far: 100.0,
             inverse_projection: [0.0; 16],
             taps: 22,
+        }
+    }
+
+    /// Turns depth of field on with `frame`, or off, as the scene's settings do on the HDR path.
+    fn set_dof(frames: &mut FrameGraph, frame: Option<dof::DofFrame>) {
+        if frames.steps.dof.set(frame) {
+            frames.declared = false;
         }
     }
 
@@ -11644,7 +11411,7 @@ mod tests {
         let bound = frames.upload_bound();
 
         // Off, the frame declares, asks for and uploads nothing of depth of field.
-        frames.set_dof(None);
+        set_dof(&mut frames, None);
         frames.request_pipelines(&mut pipelines, 1, 1);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
@@ -11662,30 +11429,30 @@ mod tests {
         };
         frames.set_effects(&[effect], &EffectJoins::default(), [0.0; 2], None);
         frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
-        frames.set_dof(Some(dof_frame()));
+        set_dof(&mut frames, Some(dof_frame()));
         frames.sync(&[View::default()]);
         frames.request_pipelines(&mut pipelines, 1, 1);
         assert!(
-            !frames.dof_draws(),
+            !frames.steps.dof.draws(),
             "depth of field waits for its pipelines"
         );
         pipelines.create_new(&mut list, 2).unwrap();
         frames.request_pipelines(&mut pipelines, 2, 2);
-        assert!(frames.dof_draws());
+        assert!(frames.steps.dof.draws());
         frames.sync(&[View::default()]);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
         let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
         let place = |name: &str| names.iter().position(|n| n == name).unwrap();
-        assert!(place("Effect0") < place(DOF_PASSES[0]));
+        assert!(place("Effect0") < place(dof::PASSES[0]));
         for step in 1..dof::STEPS {
-            assert!(place(DOF_PASSES[step - 1]) < place(DOF_PASSES[step]));
+            assert!(place(dof::PASSES[step - 1]) < place(dof::PASSES[step]));
         }
-        assert!(place(DOF_PASSES[3]) < place(BLOOM_DOWN[0]));
+        assert!(place(dof::PASSES[3]) < place(BLOOM_DOWN[0]));
         // Bloom and the final pass read the composite's target. The three half-size targets live
         // one after another, so the steps add at most three textures.
-        assert_eq!(frames.color_output(), DOF_TARGETS[3]);
+        assert_eq!(frames.color_output(), DOF_COLOR);
         assert_eq!(frames.effects_output(), EFFECT_TARGETS[0]);
         let graph = frames.graph();
         let with_bloom = textures + LEVELS + 1;
@@ -11709,7 +11476,8 @@ mod tests {
         let layouts: Vec<u32> = operands(&list, Op::CreateBindGroup)
             .iter()
             .filter(|group| {
-                (IDS.dof.first_group..IDS.dof.first_group + dof::STEPS as u32).contains(&group[0])
+                (IDS.steps.dof.first_group..IDS.steps.dof.first_group + dof::STEPS as u32)
+                    .contains(&group[0])
             })
             .map(|group| group[1])
             .collect();
@@ -11726,7 +11494,7 @@ mod tests {
         let compiles = frames.graph().compiles();
         let mut moved = dof_frame();
         moved.lens = dof::Lens::new(50.0, 2.8, 3.0);
-        frames.set_dof(Some(moved));
+        set_dof(&mut frames, Some(moved));
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
@@ -11735,7 +11503,7 @@ mod tests {
         // Off again, the plan loses every step and target.
         frames.set_effects(&[], &EffectJoins::default(), [0.0; 2], None);
         frames.set_bloom(None, ChainFrame::default());
-        frames.set_dof(None);
+        set_dof(&mut frames, None);
         frames.sync(&[View::default()]);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
@@ -11765,7 +11533,7 @@ mod tests {
         for (gpu_culling, draws_motion) in [(true, true), (false, true), (false, false)] {
             let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, gpu_culling, false);
             frames.allow_motion(draws_motion, draws_motion);
-            frames.set_dof(Some(dof_frame()));
+            set_dof(&mut frames, Some(dof_frame()));
             frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
             frames.sync(&[View::default()]);
             let mut list = DrawList::with_capacity(8192);
@@ -11792,10 +11560,10 @@ mod tests {
             for step in 1..motion_blur::STEPS {
                 assert!(place(MOTION_BLUR_PASSES[step - 1]) < place(MOTION_BLUR_PASSES[step]));
             }
-            assert!(place(DOF_PASSES[3]) < place(MOTION_BLUR_PASSES[0]));
+            assert!(place(dof::PASSES[3]) < place(MOTION_BLUR_PASSES[0]));
             assert!(place(MOTION_BLUR_PASSES[4]) < place(BLOOM_DOWN[0]));
             assert_eq!(frames.color_output(), MOTION_BLUR_TARGETS[4]);
-            assert_eq!(frames.focused_output(), DOF_TARGETS[3]);
+            assert_eq!(frames.focused_output(), DOF_COLOR);
             // A device that draws no motion target blurs the camera's motion alone.
             assert_eq!(frames.motion_draws(), draws_motion);
             assert_eq!(names.iter().any(|name| name == MOTION_PASS), draws_motion);
@@ -12107,12 +11875,38 @@ mod tests {
 
     #[test]
     fn the_8_bit_path_draws_no_depth_of_field() {
+        use crate::frame::FrameBuilder;
+        use null3d_core::handle::Handle;
+        use null3d_core::jobs::JobSystem;
+        use null3d_core::scene::{Command, SceneStorage, flags};
+
         let mut frames = frame_graph(format::CANVAS, Antialias::Msaa, false, false);
         frames.sync(&[View::default()]);
-        frames.set_dof(Some(dof_frame()));
+        let mut scene = SceneStorage::with_capacity(1);
+        let camera = scene.reserve().unwrap();
+        let made = Command::create(camera, Handle::NONE, 1, flags::VISIBLE);
+        scene.apply_commands(&[made], 1).unwrap();
+        scene.update_transforms(&JobSystem::new(0));
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        let lens = crate::camera::Perspective {
+            fov_degrees: 60.0,
+            near: 0.1,
+            far: 100.0,
+            shift: [0.0; 2],
+        };
+        settings.set_camera(camera, lens);
+        settings.set_dof(Some(dof::Dof::default()));
+        let view = StepView {
+            scene: &scene,
+            parity: 0,
+            canvas: (320, 180),
+        };
+        assert!(dof::DofPass::frame(settings, &view).is_some());
+        frames.set_steps(settings, &view);
         let mut pipelines = PipelineCache::default();
         frames.request_pipelines(&mut pipelines, 0, 0);
-        assert!(!frames.dof_draws());
+        assert!(!frames.steps.dof.draws());
         assert!(
             pipelines
                 .keys()
@@ -14728,7 +14522,7 @@ mod tests {
         frames.sync(&[View::default(), shown()]);
         frames.set_transparent(true);
         frames.set_moment(true);
-        frames.set_dof(Some(dof_frame()));
+        set_dof(&mut frames, Some(dof_frame()));
         let mut list = DrawList::with_capacity(65536);
         let mut pipelines = PipelineCache::default();
         frames.request_pipelines(&mut pipelines, 1, 1);
@@ -14739,9 +14533,9 @@ mod tests {
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
         assert!(frames.moment_draws());
-        assert!(frames.dof_draws());
+        assert!(frames.steps.dof.draws());
         let read = frames.moment_textures_value().scene;
-        let last = frames.sampled_id(DOF_TARGETS[dof::STEPS - 1]).unwrap();
+        let last = frames.sampled_id(DOF_COLOR).unwrap();
         assert_eq!(read, last);
     }
 

@@ -30,15 +30,15 @@
 //! a group, is a [`Unit`].
 
 use null3d_gpu::drawlist::{
-    DrawList, Op, address, buffer_usage as usage, compare, format, layout as bind_layout,
-    permutation, resource_kind, state_flags, texture_usage, view,
+    DrawList, Op, format, layout as bind_layout, permutation, resource_kind, state_flags,
+    texture_usage, view,
 };
 
 use null3d_core::handle::Handle;
 
 use crate::bloom::bytes_of;
 use crate::camera::Mat4;
-use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
+use crate::frame::{RecordError, UploadArena, create_shared_objects};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, KeptPipeline, PipelineCache, PipelineKey};
@@ -548,32 +548,9 @@ pub(crate) fn plan_units(
 /// Records the creation of the uniform buffer, the linear sampler, which clamps at the edges, and
 /// the blank depth texture of one texel.
 fn create_objects(list: &mut DrawList, ids: EffectIds) -> Result<(), RecordError> {
-    create_shared_objects(list, (ids.buffer, BUFFER_BYTES), ids.sampler)?;
+    create_shared_objects(list, (ids.buffer, BUFFER_BYTES as u32), ids.sampler)?;
     create_texel(list, ids.blank_depth, format::R32_FLOAT)?;
     create_texel(list, ids.blank_bloom, format::RGBA16_FLOAT)
-}
-
-/// Records the creation of a uniform buffer of `bytes` under `buffer`, and of the linear sampler,
-/// which clamps at the edges, under `sampler`: the objects that effects and full-screen passes
-/// read their blocks and their input images through.
-pub(crate) fn create_shared_objects(
-    list: &mut DrawList,
-    (buffer, bytes): (u32, usize),
-    sampler: u32,
-) -> Result<(), RecordError> {
-    list.push(
-        Op::CreateBuffer,
-        &[buffer, bytes as u32, usage::UNIFORM | usage::COPY_DST],
-    )?;
-    clamp_sampler(
-        list,
-        sampler,
-        address::CLAMP_TO_EDGE,
-        LINEAR_LEVEL,
-        0.0,
-        compare::NONE,
-    )?;
-    Ok(())
 }
 
 /// Records the creation of a sampled texture of one texel in `texel_format` under `texture`, which

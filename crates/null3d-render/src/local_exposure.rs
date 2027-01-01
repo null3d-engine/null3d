@@ -18,13 +18,13 @@
 //! [`crate::frame_graph`]). While local exposure is off, nothing of it is made or recorded.
 
 use null3d_gpu::drawlist::{
-    DrawList, NO_TARGET, Op, address, buffer_usage as usage, compare, format,
-    layout as bind_layout, pass_flags, resource_kind, state_flags, template, texture_usage, view,
+    DrawList, NO_TARGET, Op, format, layout as bind_layout, pass_flags, resource_kind, state_flags,
+    template, texture_usage, view,
 };
 use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::bloom::{Area, CornerMap, bytes_of};
-use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
+use crate::frame::{RecordError, UploadArena, create_shared_objects};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
@@ -277,27 +277,14 @@ impl LocalExposurePass {
     }
 
     /// Records the creation of the uniform buffer and the sampler.
+    #[optimize(size)]
     fn create_objects(&self, list: &mut DrawList) -> Result<(), RecordError> {
-        list.push(
-            Op::CreateBuffer,
-            &[
-                self.ids.buffer,
-                BLOCK_BYTES,
-                usage::UNIFORM | usage::COPY_DST,
-            ],
-        )?;
-        clamp_sampler(
-            list,
-            self.ids.sampler,
-            address::CLAMP_TO_EDGE,
-            LINEAR_LEVEL,
-            0.0,
-            compare::NONE,
-        )?;
+        create_shared_objects(list, (self.ids.buffer, BLOCK_BYTES), self.ids.sampler)?;
         Ok(())
     }
 
     /// Records the creation of the steps' targets for a picture that is `wide`.
+    #[optimize(size)]
     fn create_textures(&self, list: &mut DrawList, wide: bool) -> Result<(), RecordError> {
         for (id, (width, height)) in (self.ids.first_texture..).zip(sizes_of(wide)) {
             list.push(
@@ -322,6 +309,7 @@ impl LocalExposurePass {
     /// texel while it runs. The second reads the brightness image, and the third that image and the
     /// grid. A step with nothing to read in the second place binds the atlas, which it does not
     /// read.
+    #[optimize(size)]
     fn bind(&self, list: &mut DrawList, source: LocalExposureSource) -> Result<(), RecordError> {
         let ids = self.ids;
         let [light, grid, atlas] = self.textures();

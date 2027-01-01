@@ -29,8 +29,8 @@ use null3d_core::morph::MorphWeights;
 use null3d_core::scene::SceneStorage;
 use null3d_core::snapshot::FrameSnapshot;
 use null3d_gpu::drawlist::{
-    DrawList, DrawListError, Op, address, buffer_usage, filter, permutation, state_flags, template,
-    vertex,
+    DrawList, DrawListError, Op, address, buffer_usage, compare, filter, permutation, state_flags,
+    template, vertex,
 };
 
 use crate::ao::{self, Ao, Contact};
@@ -902,6 +902,35 @@ pub(crate) fn clamp_sampler(
             1,
         ],
     )?)
+}
+
+/// Records the creation of a uniform buffer of `bytes` under `buffer`, and of the linear sampler,
+/// which clamps at the edges, under `sampler`: the objects that most passes read their blocks and
+/// their input images through. A pass makes them once, so they stay one small function.
+#[inline(never)]
+#[optimize(size)]
+pub(crate) fn create_shared_objects(
+    list: &mut DrawList,
+    (buffer, bytes): (u32, u32),
+    sampler: u32,
+) -> Result<(), RecordError> {
+    list.push(
+        Op::CreateBuffer,
+        &[
+            buffer,
+            bytes,
+            buffer_usage::UNIFORM | buffer_usage::COPY_DST,
+        ],
+    )?;
+    clamp_sampler(
+        list,
+        sampler,
+        address::CLAMP_TO_EDGE,
+        LINEAR_LEVEL,
+        0.0,
+        compare::NONE,
+    )?;
+    Ok(())
 }
 
 /// Rows that are about to join the scene.

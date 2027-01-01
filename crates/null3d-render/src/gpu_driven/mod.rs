@@ -179,6 +179,7 @@ use crate::frame::{
     active_sources, bind_frame_group, floats_as_bytes, out_of_memory, unbound_buffer_bytes,
 };
 use crate::frame_graph::{DrawnViews, FrameGraph, Role, ShadowPasses, TilePasses};
+use crate::frame_step::StepView;
 use crate::graph::{GraphError, RenderGraph, RenderScale};
 use crate::light_grid::{LightGrid, LightGrids, LightLimits};
 use crate::materials::{MATERIAL_FLOATS, MATERIAL_TEXELS};
@@ -2066,8 +2067,12 @@ impl GpuDrivenRenderer {
             self.settings.clock_seconds(),
             self.settings.camera_projection(input.canvas),
         );
-        self.graph
-            .set_dof(self.settings.dof_frame(input.scene, parity, input.canvas));
+        let view = StepView {
+            scene: input.scene,
+            parity,
+            canvas: input.canvas,
+        };
+        self.graph.set_steps(&self.settings, &view);
         self.graph.set_motion_blur(self.settings.motion_blur_frame(
             input.scene,
             parity,
@@ -2082,11 +2087,6 @@ impl GpuDrivenRenderer {
             builds,
             input.pipelines_built,
         )?;
-        self.graph.set_fog_volume(self.settings.fog_volume_frame(
-            input.scene,
-            parity,
-            input.canvas,
-        ));
         self.graph.set_taa(self.settings.taa_frame(
             input.scene,
             parity,
@@ -3780,9 +3780,9 @@ impl GpuDrivenRenderer {
                     }
                 }
                 Role::DebugLines => lines.record(list, ids::frame_group(ViewId::CAMERA), &[]),
-                // The fog's light step and the transparency layers' composites read the camera's
+                // A feature's pass that reads the scene's lights, and the transparency layers' composites read the camera's
                 // frame values.
-                Role::FogLight(_) | Role::WeightedComposite | Role::MomentComposite => {
+                Role::Step(..) | Role::WeightedComposite | Role::MomentComposite => {
                     bind_frame_group(list, ids::frame_group(ViewId::CAMERA), &[])
                 }
                 Role::Clouds(step) => {
