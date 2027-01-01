@@ -16,6 +16,7 @@ use null3d_core::scene::SceneStorage;
 use null3d_gpu::drawlist::DrawList;
 use null3d_gpu::pass_role::PassRole;
 
+use crate::bloom::{BloomIds, BloomPass};
 use crate::depth_copy::{DepthCopy, DepthCopyIds};
 use crate::dof::{DofIds, DofPass};
 use crate::exposure::{ExposureIds, ExposurePass};
@@ -325,13 +326,15 @@ impl<T: Feature> StepSlot<T> {
         }
     }
 
-    /// Asks for the pipelines of the frame while the feature is on. Returns true when the feature
-    /// starts or stops drawing, so that the graph must declare its passes again.
+    /// Asks for the pipelines of the frame while the feature is on. It draws once they are built and
+    /// the passes that read its targets can draw too, as `readers_built` says. Returns true when the feature starts or stops
+    /// drawing, so that the graph must declare its passes again.
     pub(crate) fn request_pipelines(
         &mut self,
         device: StepDevice,
         pipelines: &mut PipelineCache,
         pipelines_built: u32,
+        readers_built: bool,
     ) -> bool {
         let drew = self.draws();
         let ids = self.ids;
@@ -339,7 +342,7 @@ impl<T: Feature> StepSlot<T> {
             self.pass
                 .get_or_insert_with(|| T::new(ids, device))
                 .request_pipelines(frame, pipelines, pipelines_built)
-        });
+        }) && readers_built;
         self.draws() != drew
     }
 
@@ -613,6 +616,8 @@ frame_steps! {
     passes {
         /// Depth of field (see [`crate::dof`]).
         dof: Dof(DofPass, DofIds);
+        /// Bloom (see [`crate::bloom`]).
+        bloom: Bloom(BloomPass, BloomIds);
         /// The volumetric fog (see [`crate::fog_volume`]).
         fog: Fog(FogVolumePass, FogVolumeIds);
         /// The copy of the camera's opaque depth (see [`crate::depth_copy`]).

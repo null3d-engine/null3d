@@ -1592,8 +1592,6 @@ impl CpuCulledRenderer {
             &mut self.pipelines,
             self.graph.scene_targets(),
         );
-        self.graph
-            .set_bloom(self.settings.bloom(), self.settings.bloom_chain());
         let view = StepView {
             scene: input.scene,
             parity: input.parity(),

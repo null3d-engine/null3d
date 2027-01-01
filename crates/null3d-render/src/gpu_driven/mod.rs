@@ -2045,8 +2045,6 @@ impl GpuDrivenRenderer {
             &mut self.pipelines,
             self.graph.scene_targets(),
         );
-        self.graph
-            .set_bloom(self.settings.bloom(), self.settings.bloom_chain());
         self.settings.prepare_effect_maps();
         self.graph.set_effects(
             self.settings.effects(),

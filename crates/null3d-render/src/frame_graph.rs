@@ -81,11 +81,11 @@
 //! On the HDR path, bloom's passes come between the transparent passes and the final pass (see
 //! [`crate::bloom`]): a step down into each level of its mip chain, the first from the scene
 //! color, then a step up into each level but the last, which blends the level below into it. The
-//! final pass then runs in its bloom build, which reads the base level too. They are declared with
-//! the other passes and switched on only while the sketch turns bloom on, so a frame without bloom
-//! has none of their targets. The governor's step leaves the plan as it is: the recording skips
-//! the render passes of the levels that the frame drops. The 8-bit path has no bloom: its scene color holds display color, which no
-//! longer knows how bright a pixel was.
+//! final pass then runs in its bloom build, which reads the base level too. They are declared only
+//! while bloom draws, so a frame without bloom has none of their targets. The governor's step
+//! leaves the plan as it is: the recording skips the render passes of the levels that the frame
+//! drops. The 8-bit path has no bloom: its scene color holds display color, which no longer knows
+//! how bright a pixel was.
 //!
 //! While the sketch turns outlines on and some object is outlined, the outline passes come after
 //! the transparent passes (see [`crate::outline`]). On WebGPU a culling pass culls the outlined
@@ -170,7 +170,7 @@ use null3d_gpu::drawlist::{
 use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::accumulate::{self, AccumulateIds, AccumulatePass};
-use crate::bloom::{self, Bloom, BloomIds, BloomPass, ChainFrame, LEVELS, STEPS};
+use crate::bloom::{BLOOM_LEVELS, BloomFrame, declared_levels};
 use crate::camera::Mat4;
 use crate::capsule::Capsules;
 use crate::cloud_history::{self, CloudFrame, CloudSteps, HISTORIES, MIRRORS, MirrorClouds};
@@ -180,7 +180,7 @@ use crate::dof::DOF_COLOR;
 use crate::effects::{
     self, Effect, EffectBloom, EffectIds, EffectJoins, EffectMaps, EffectPass, MAX_EFFECTS, Unit,
 };
-use crate::final_pass::{BloomInputs, FinalIds, FinalInputs, FinalPass, FoldInputs, OutlineInputs};
+use crate::final_pass::{FinalIds, FinalInputs, FinalPass, FoldInputs, OutlineInputs};
 use crate::fog_volume::FOG_COLOR;
 use crate::frame::{CanvasOutput, RecordError, SceneSettings, UploadArena};
 use crate::frame_data::FrameUniform;
@@ -247,7 +247,6 @@ pub(crate) struct GraphIds {
     /// The bind group of the second step of the two-step pass, which the final pass draws: it reads
     /// the first step's target.
     pub(crate) present_group: u32,
-    pub(crate) bloom: BloomIds,
     /// The objects of the features that share the screen texture.
     pub(crate) screen: ScreenIds,
     pub(crate) effects: EffectIds,
@@ -285,7 +284,6 @@ impl GraphIds {
             still_pass: FinalIds::take(ids),
             output_pass: FinalIds::take(ids),
             present_group: ids.groups(1),
-            bloom: BloomIds::take(ids),
             screen: ScreenIds::take(ids),
             effects: EffectIds::take(ids),
             fullscreen: FullscreenIds::take(ids),
@@ -384,36 +382,6 @@ const STILL_CASCADES: [&str; MAX_CASCADES] = [
     "StillCascade1",
     "StillCascade2",
     "StillCascade3",
-];
-/// Bloom's steps down, each creating its level's target, its steps up, each blending the level
-/// below into its level's target, and the levels' targets. The final pass reads the first level.
-const BLOOM_DOWN: [&str; LEVELS] = [
-    "BloomDown0",
-    "BloomDown1",
-    "BloomDown2",
-    "BloomDown3",
-    "BloomDown4",
-    "BloomDown5",
-    "BloomDown6",
-    "BloomDown7",
-    "BloomDown8",
-    "BloomDown9",
-];
-const BLOOM_UP: [&str; LEVELS] = [
-    "BloomUp0", "BloomUp1", "BloomUp2", "BloomUp3", "BloomUp4", "BloomUp5", "BloomUp6", "BloomUp7",
-    "BloomUp8", "BloomUp9",
-];
-const BLOOM_LEVELS: [&str; LEVELS] = [
-    "bloomLevel0",
-    "bloomLevel1",
-    "bloomLevel2",
-    "bloomLevel3",
-    "bloomLevel4",
-    "bloomLevel5",
-    "bloomLevel6",
-    "bloomLevel7",
-    "bloomLevel8",
-    "bloomLevel9",
 ];
 /// Each custom effect's pass, and the target it creates, which the next effect, bloom and the
 /// final pass read.
@@ -701,8 +669,6 @@ pub(crate) enum Role {
     /// Resolves the scene color into the canvas on the 8-bit path. It records nothing: the color
     /// attachment of its render pass resolves.
     Resolve,
-    /// A step of bloom's chain, by its place in the chain. The graph records it itself.
-    Bloom(u8),
     /// Draws the outlined objects into the outline mask, from the outline view, and the objects
     /// whose material keeps its display color into its blue channel, from the tone view.
     OutlineMask,
@@ -764,16 +730,15 @@ pub(crate) enum Role {
 }
 
 /// The passes that can take the scene color to the canvas: the resolve pass, and the final pass's
-/// declarations by whether they read bloom's levels and then the outline mask. Only the HDR path
-/// declares the ones with bloom.
+/// declarations by whether they read the outline mask.
 #[derive(Clone, Copy, Debug)]
 struct Outputs {
     resolve: PassId,
-    finals: [[Option<PassId>; 2]; 2],
-    /// The first step of the two-step pass, by whether bloom draws: it draws the scene's display
+    finals: [PassId; 2],
+    /// The first step of the two-step pass while it is declared: it draws the scene's display
     /// color at the render size into [`OUTPUT_COLOR`]. The plain final pass is then the second
     /// step, which scales that up to the canvas with the grading and the outline.
-    output: [Option<PassId>; 2],
+    output: Option<PassId>,
 }
 
 /// A name for a view's pass or resource: `camera` for the camera's view, and `other` followed by
@@ -821,7 +786,6 @@ impl Role {
 /// declares the frame's passes again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BuiltGroup {
-    Bloom,
     MotionBlur,
     Subsurface,
     Taa,
@@ -933,21 +897,6 @@ pub(crate) struct FrameGraph {
     two_step_report: [u32; 5],
     /// The passes that can take the scene color to the canvas, once declared.
     outputs: Option<Outputs>,
-    /// Bloom's steps and their GPU objects, on the HDR path.
-    bloom_pass: Option<BloomPass>,
-    /// The GPU objects that bloom's steps take, once the scene color holds HDR color.
-    bloom_ids: BloomIds,
-    /// Bloom's passes, once declared, by their place in the chain.
-    bloom_passes: Vec<PassId>,
-    /// Bloom's settings while the sketch turns it on.
-    bloom: Option<Bloom>,
-    /// True once bloom's pipelines draw: built, after the frame whose list created them.
-    bloom_built: bool,
-    /// The size of bloom's base and the governor's halvings of it.
-    bloom_chain: ChainFrame,
-    /// The texture that each of bloom's steps reads, and the base level's, found once for each
-    /// compile of the graph.
-    bloom_textures: CompileCache<([u32; STEPS], u32)>,
     /// The still-camera accumulation's steps' GPU objects.
     accumulate: AccumulatePass,
     /// The final pass's still build, which draws a still view's accumulated color.
@@ -1285,15 +1234,6 @@ impl FrameGraph {
             scale: RenderScale::FULL,
             two_step_report: [0; 5],
             outputs: None,
-            bloom_pass: scene_color
-                .is_hdr()
-                .then(|| BloomPass::new(ids.bloom, bloom::MAX_SIZE, !gpu_culling)),
-            bloom_passes: Vec::new(),
-            bloom_ids: ids.bloom,
-            bloom: None,
-            bloom_built: false,
-            bloom_chain: ChainFrame::default(),
-            bloom_textures: CompileCache::default(),
             accumulate: AccumulatePass::new(ids.accumulate),
             still_pass: FinalPass::new(ids.still_pass, scene_color, still_antialias(antialias)),
             still_enabled: true,
@@ -1422,8 +1362,7 @@ impl FrameGraph {
 
     /// Draws the scene into a target of `canvas`'s scene color, with the samples of its
     /// anti-aliasing mode, from the next frame on. The passes are declared again, and the plan's
-    /// targets made again where they changed. The final pass takes the new mode, and bloom's steps
-    /// exist only for HDR color.
+    /// targets made again where they changed. The final pass takes the new mode.
     pub(crate) fn set_canvas(&mut self, canvas: CanvasOutput) {
         let CanvasOutput {
             scene_color,
@@ -1438,7 +1377,6 @@ impl FrameGraph {
         self.output_pass.set_mode(scene_color, antialias);
         self.still_pass
             .set_mode(scene_color, still_antialias(antialias));
-        self.make_bloom_pass();
         // Effects run on HDR color only, and read the depth's samples, which the new mode may
         // change.
         self.effect_pass = scene_color
@@ -1887,11 +1825,6 @@ impl FrameGraph {
     /// Bytes that one frame may copy into its arena for the graph's own passes. The final pass can
     /// start to run in any frame, once the render scale can drop.
     pub(crate) fn upload_bound(&self) -> usize {
-        let bloom = if self.bloom_pass.is_some() {
-            BloomPass::UPLOAD_BYTES
-        } else {
-            0
-        };
         let effects = if self.effect_count > 0 {
             EffectPass::UPLOAD_BYTES
         } else {
@@ -1939,7 +1872,6 @@ impl FrameGraph {
             } else {
                 0
             }
-            + bloom
             + self.screen.upload_bound(self.screen_frame())
             + effects
             + self.steps.upload_bound()
@@ -2065,12 +1997,10 @@ impl FrameGraph {
         }
     }
 
-    /// Switches on the pass that takes the scene color to the canvas, and off the others, with
-    /// bloom's passes while bloom draws and the mask's while it draws.
+    /// Switches on the pass that takes the scene color to the canvas, and off the others, with the
+    /// mask's passes while the mask draws.
     fn enable_outputs(&mut self) {
-        let blooms = self.bloom_draws();
         let masks = self.mask_draws();
-        let two_step = self.two_step_declared;
         if let Some(Outputs {
             resolve,
             finals,
@@ -2079,26 +2009,16 @@ impl FrameGraph {
         {
             let final_runs = self.final_runs();
             self.graph.set_enabled(resolve, !final_runs);
-            for (bloom, passes) in finals.into_iter().enumerate() {
-                for (mask, pass) in passes.into_iter().enumerate() {
-                    if let Some(pass) = pass {
-                        // At the whole canvas's scale the final pass draws as it does without the
-                        // two-step pass. Below it the same pass draws the second step.
-                        let on = final_runs && blooms == (bloom == 1) && masks == (mask == 1);
-                        self.graph.set_enabled(pass, on);
-                    }
-                }
+            // At the whole canvas's scale the final pass draws as it does without the two-step
+            // pass. Below it the same pass draws the second step.
+            for (mask, pass) in finals.into_iter().enumerate() {
+                self.graph
+                    .set_enabled(pass, final_runs && masks == (mask == 1));
             }
-            // The first step draws the scene's display color at the render size, with the bloom.
-            for (bloom, pass) in output.into_iter().enumerate() {
-                if let Some(pass) = pass {
-                    self.graph
-                        .set_enabled(pass, final_runs && two_step && blooms == (bloom == 1));
-                }
+            // The first step draws the scene's display color at the render size.
+            if let Some(pass) = output {
+                self.graph.set_enabled(pass, final_runs);
             }
-        }
-        for &pass in &self.bloom_passes {
-            self.graph.set_enabled(pass, blooms);
         }
         for &pass in &self.outline_passes {
             self.graph.set_enabled(pass, masks);
@@ -2161,35 +2081,6 @@ impl FrameGraph {
     /// True when the scene color holds HDR color, so the final pass applies the tone curve.
     pub(crate) fn hdr_color(&self) -> bool {
         self.scene_color.is_hdr()
-    }
-
-    /// Turns bloom on with its settings, or off with `None`, for the next frames, with the chain's
-    /// base size and the governor's halvings from `chain`. The graph compiles again only when
-    /// bloom turns on or off, or its base size changes, which declares the passes again with new
-    /// targets. The governor's halvings change only what the frames draw. The 8-bit path draws no
-    /// bloom.
-    pub(crate) fn set_bloom(&mut self, bloom: Option<Bloom>, chain: ChainFrame) {
-        let resized = chain.size != self.bloom_chain.size;
-        self.bloom_chain = chain;
-        if resized && self.bloom_pass.is_some() {
-            self.make_bloom_pass();
-            self.declared = false;
-        }
-        let was = self.bloom_draws();
-        self.bloom = bloom;
-        if self.bloom_draws() != was {
-            self.bloom_switched();
-        }
-    }
-
-    /// Switches the passes for bloom starting or stopping to draw. An effect that reads a level of
-    /// bloom's chain declares that read only while the chain draws, so its passes are declared
-    /// again.
-    fn bloom_switched(&mut self) {
-        self.enable_outputs();
-        if self.effect_blooms.iter().any(|&level| level != 0) {
-            self.declared = false;
-        }
     }
 
     /// Sets the custom effects that run, in order, from the next frame on, joined by `joins`, with
@@ -2536,7 +2427,7 @@ impl FrameGraph {
         pipelines_built: u32,
     ) {
         let device = self.step_device();
-        if of(&mut self.steps).request_pipelines(device, pipelines, pipelines_built) {
+        if of(&mut self.steps).request_pipelines(device, pipelines, pipelines_built, true) {
             self.declared = false;
         }
     }
@@ -2742,7 +2633,7 @@ impl FrameGraph {
     /// declared and the plan does not change when the frame's scale does. Local exposure measures
     /// the picture after the effects, so they draw before its steps and do not fold.
     fn may_fold(&self) -> bool {
-        !self.bloom_wanted()
+        !self.steps.bloom.wanted()
             && !self.steps.dof.wanted()
             && self.motion_blur.is_none()
             && !self.steps.local_exposure.wanted()
@@ -2756,28 +2647,6 @@ impl FrameGraph {
         self.effects[first..self.effect_count]
             .iter()
             .any(|effect| effect.depth)
-    }
-
-    /// Makes bloom's steps for the chain's base size on the HDR path. Its GPU objects keep their
-    /// ids, so the new steps make them again over the old ones.
-    fn make_bloom_pass(&mut self) {
-        let rows_from_bottom = !self.gpu_culling;
-        self.bloom_pass = self
-            .scene_color
-            .is_hdr()
-            .then(|| BloomPass::new(self.bloom_ids, self.bloom_chain.size, rows_from_bottom));
-        self.bloom_textures.clear();
-    }
-
-    /// True while bloom draws: the sketch turned it on, the scene color holds HDR color, and
-    /// bloom's pipelines are built.
-    pub(crate) fn bloom_draws(&self) -> bool {
-        self.bloom_wanted() && self.bloom_built
-    }
-
-    /// True while the sketch turns bloom on and the scene color holds HDR color.
-    fn bloom_wanted(&self) -> bool {
-        self.bloom.is_some() && self.bloom_pass.is_some()
     }
 
     /// Declares the passes again when the views or their names changed in a way that changes the
@@ -3229,7 +3098,6 @@ impl FrameGraph {
         self.resting.clear();
         self.transparent.clear();
         self.shadow_passes.clear();
-        self.bloom_passes.clear();
         self.outline_passes.clear();
         let prepass = self.depth_prepass();
         let color = Target::color(self.scene_color.format()).samples(self.samples);
@@ -3749,20 +3617,15 @@ impl FrameGraph {
             .reads(SCENE_COLOR)
             .writes(CANVAS);
         let resolve = self.add(resolve, Role::Resolve);
+        self.declare_step(|steps| &mut steps.bloom, scene);
+        let blooms = self.steps.bloom.declared();
         // Below the whole canvas's render scale the final pass draws in two steps: the first step
         // draws the scene's display color at the render size into OUTPUT_COLOR, and the plain final
         // pass then scales that up to the canvas. A sketch that sharpens draws the same two steps
         // at the whole canvas's scale, where the second step sharpens the display color.
         self.two_step_declared = self.two_step_wanted();
         let two_step = self.two_step_declared;
-        let output = if two_step {
-            [
-                Some(self.declare_output(false)),
-                self.bloom_pass.is_some().then(|| self.declare_output(true)),
-            ]
-        } else {
-            [None, None]
-        };
+        let output = two_step.then(|| self.declare_output());
         // At the whole canvas's scale the final pass reads the scene's color, and below it the
         // first step's target, or the canvas that the temporal upscale rebuilt from that target.
         let upscaled = two_step && self.taa_declared && self.upscales();
@@ -3770,8 +3633,13 @@ impl FrameGraph {
             self.declare_upscale();
         }
         let display = if upscaled { TAA_COLOR } else { OUTPUT_COLOR };
-        let mut final_pass = Pass::new("Final", PassKind::Fullscreen)
-            .size(Size::Canvas)
+        let (name, outlined, role) = if blooms {
+            ("FinalBloom", "FinalBloomOutline", Role::FinalBloom)
+        } else {
+            ("Final", "FinalOutline", Role::Final)
+        };
+        let mut final_pass = self
+            .reads_bloom(Pass::new(name, PassKind::Fullscreen).size(Size::Canvas))
             .reads(self.color_output())
             .writes(CANVAS);
         if two_step {
@@ -3780,21 +3648,8 @@ impl FrameGraph {
         if self.folded.is_some_and(|first| self.folded_depth(first)) {
             final_pass = final_pass.reads(SCENE_DEPTH);
         }
-        let final_outline = with_outline(final_pass.clone()).named("FinalOutline");
-        let final_pass = self.add(final_pass, Role::Final);
-        let final_outline = self.add(final_outline, Role::Final);
-        let mut finals = [[Some(final_pass), Some(final_outline)], [None, None]];
-        if self.bloom_pass.is_some() {
-            let mut final_bloom = self.declare_bloom();
-            if two_step {
-                final_bloom = final_bloom.reads(display);
-            }
-            let final_bloom_outline = with_outline(final_bloom.clone()).named("FinalBloomOutline");
-            finals[1] = [
-                Some(self.add(final_bloom, Role::FinalBloom)),
-                Some(self.add(final_bloom_outline, Role::FinalBloom)),
-            ];
-        }
+        let final_outline = with_outline(final_pass.clone()).named(outlined);
+        let finals = [self.add(final_pass, role), self.add(final_outline, role)];
         self.outputs = Some(Outputs {
             resolve,
             finals,
@@ -4170,13 +4025,13 @@ impl FrameGraph {
             // levels nearest to its own, which the render scale moves towards the base, so it
             // declares a read of each up to its own. While the frame draws no bloom, nothing writes
             // them: the effect then reads the blank texture that its sources bind.
-            if self.bloom_draws()
+            if let Some(bloom) = self.steps.bloom.drawn()
                 && let Some(widest) = self.effects[unit.places()]
                     .iter()
                     .filter_map(|effect| effect.bloom)
                     .max()
             {
-                let declared = self.bloom_pass.as_ref().map_or(0, BloomPass::levels);
+                let declared = declared_levels(bloom.chain.size);
                 for name in BLOOM_LEVELS.iter().take(declared.min(widest as usize + 1)) {
                     pass = pass.reads(*name);
                 }
@@ -4344,36 +4199,37 @@ impl FrameGraph {
         }
     }
 
+    /// The pass, which also reads bloom's base level while the graph holds bloom's passes.
+    fn reads_bloom(&self, pass: Pass) -> Pass {
+        if self.steps.bloom.declared() {
+            pass.reads(BLOOM_LEVELS[0])
+        } else {
+            pass
+        }
+    }
+
     /// Declares the first step of the two-step pass: one triangle over the render size, which draws
-    /// the scene's display color into [`OUTPUT_COLOR`], with bloom's base level added when `bloom`.
-    /// It draws at [`Size::Full`], so it fills the render size and its `whole` test holds. The
-    /// pass without bloom creates the target; the pass with bloom writes it.
-    fn declare_output(&mut self, bloom: bool) -> PassId {
-        let mut pass = Pass::new(
-            if bloom { "OutputBloom" } else { "Output" },
-            PassKind::Fullscreen,
-        )
-        .optional()
-        .size(Size::Full)
-        .reads(self.color_output());
+    /// the scene's display color into [`OUTPUT_COLOR`], with bloom's base level added while bloom
+    /// draws. It draws at [`Size::Full`], so it fills the render size and its `whole` test holds.
+    fn declare_output(&mut self) -> PassId {
+        let (name, role) = if self.steps.bloom.declared() {
+            ("OutputBloom", Role::OutputBloom)
+        } else {
+            ("Output", Role::Output)
+        };
+        let mut pass = Pass::new(name, PassKind::Fullscreen)
+            .optional()
+            .size(Size::Full)
+            .reads(self.color_output());
         // The first step applies the tone curve, so it reads the mask that says which surfaces
         // skip it, while the mask draws.
         if self.mask_draws() {
             pass = pass.reads(OUTLINE_MASK);
         }
-        if bloom {
-            pass = pass.reads(BLOOM_LEVELS[0]).writes(OUTPUT_COLOR);
-        } else {
-            pass = pass.creates(OUTPUT_COLOR, Target::color(format::CANVAS));
-        }
-        self.add(
-            pass,
-            if bloom {
-                Role::OutputBloom
-            } else {
-                Role::Output
-            },
-        )
+        let pass = self
+            .reads_bloom(pass)
+            .creates(OUTPUT_COLOR, Target::color(format::CANVAS));
+        self.add(pass, role)
     }
 
     /// Keeps the still-camera accumulation's history and declares its blend and the final pass's
@@ -4421,7 +4277,7 @@ impl FrameGraph {
             && !self.canvas_alpha
             && self.final_runs()
             && self.sharpen.is_none()
-            && !self.bloom_draws()
+            && !self.steps.bloom.declared()
             && !self.outline_draws()
             && !self.tone_mask_draws()
             && self.folded.is_none()
@@ -4460,42 +4316,6 @@ impl FrameGraph {
         } else {
             self.color_output()
         }
-    }
-
-    /// Declares bloom's steps: a step down into each level, the first from the scene color and
-    /// each later one from the level above as the steps before it leave it, then a step up into
-    /// each level but the last, which reads the level below and blends into its own. Returns the
-    /// declaration of the final pass with bloom, which reads the base level.
-    fn declare_bloom(&mut self) -> Pass {
-        let target = Target::color(bloom::FORMAT);
-        let size = self.bloom_chain.size;
-        let levels = self.bloom_pass.as_ref().map_or(LEVELS, BloomPass::levels);
-        let source = self.bloom_source();
-        for level in 0..levels {
-            let pass = Pass::new(BLOOM_DOWN[level], PassKind::Fullscreen)
-                .size(bloom::level_size(size, level))
-                .creates(BLOOM_LEVELS[level], target);
-            let pass = match level {
-                0 => pass.reads(source),
-                _ => pass.reads_so_far(BLOOM_LEVELS[level - 1]),
-            };
-            let pass = self.add(pass, Role::Bloom(level as u8));
-            self.bloom_passes.push(pass);
-        }
-        for level in (0..levels - 1).rev() {
-            let step = 2 * levels - 2 - level;
-            let pass = Pass::new(BLOOM_UP[level], PassKind::Fullscreen)
-                .size(bloom::level_size(size, level))
-                .reads(BLOOM_LEVELS[level + 1])
-                .writes(BLOOM_LEVELS[level]);
-            let pass = self.add(pass, Role::Bloom(step as u8));
-            self.bloom_passes.push(pass);
-        }
-        Pass::new("FinalBloom", PassKind::Fullscreen)
-            .size(Size::Canvas)
-            .reads(self.color_output())
-            .reads(BLOOM_LEVELS[0])
-            .writes(CANVAS)
     }
 
     /// Declares each cascade's culling pass on WebGPU, its pass over the still map where the
@@ -4702,7 +4522,6 @@ impl FrameGraph {
             };
         }
         forget!(
-            bloom_pass,
             effect_pass,
             motion_blur_pass,
             subsurface_pass,
@@ -4871,7 +4690,6 @@ impl FrameGraph {
     /// True when `group`'s pipelines are built, as the last frame found them.
     fn built(&self, group: BuiltGroup) -> bool {
         match group {
-            BuiltGroup::Bloom => self.bloom_built,
             BuiltGroup::MotionBlur => self.motion_blur_built,
             BuiltGroup::Subsurface => self.subsurface_built,
             BuiltGroup::Taa => self.taa_built,
@@ -4881,7 +4699,6 @@ impl FrameGraph {
     /// True when `group` draws with the built state as it stands.
     fn built_draws(&self, group: BuiltGroup) -> bool {
         match group {
-            BuiltGroup::Bloom => self.bloom_draws(),
             BuiltGroup::MotionBlur => self.motion_blur_draws(),
             BuiltGroup::Subsurface => self.subsurface_draws(),
             BuiltGroup::Taa => self.taa_draws(),
@@ -4902,7 +4719,6 @@ impl FrameGraph {
         }
         let drew = self.built_draws(group);
         match group {
-            BuiltGroup::Bloom => self.bloom_built = built,
             BuiltGroup::MotionBlur => self.motion_blur_built = built,
             BuiltGroup::Subsurface => self.subsurface_built = built,
             BuiltGroup::Taa => self.taa_built = built,
@@ -4928,7 +4744,7 @@ impl FrameGraph {
         pipelines_built: u32,
         joins_built: u32,
     ) {
-        let wanted = self.bloom_wanted();
+        let wanted = self.steps.bloom.wanted();
         let final_bloom = self.final_pass.request_pipeline(pipelines, wanted);
         // While a view may accumulate, its passes ask for their pipelines once the first frame has
         // drawn, so the first frame never waits for them, and a view that becomes still later finds
@@ -4967,15 +4783,16 @@ impl FrameGraph {
             );
         }
         self.request_effect_joins(pipelines, joins_built);
-        let built = match (wanted, final_bloom, self.bloom_pass.as_mut()) {
-            (true, Some(final_bloom), Some(bloom)) => {
-                let (down, up) = bloom.request_pipelines(pipelines);
-                pipelines.built(down, pipelines_built)
-                    && pipelines.built(up, pipelines_built)
-                    && pipelines.built(final_bloom, pipelines_built)
-            }
-            _ => false,
-        };
+        // The final pass must not draw nothing, so bloom waits for the build that reads its glow.
+        let final_built = final_bloom.is_some_and(|id| pipelines.built(id, pipelines_built));
+        let device = self.step_device();
+        if self
+            .steps
+            .bloom
+            .request_pipelines(device, pipelines, pipelines_built, final_built)
+        {
+            self.declared = false;
+        }
         self.request_step(|steps| &mut steps.dof, pipelines, pipelines_built);
         let blur_built = self.motion_blur.is_some() && {
             let steps = self.motion_blur_steps();
@@ -5000,10 +4817,10 @@ impl FrameGraph {
         let device = self.step_device();
         self.steps
             .exposure
-            .request_pipelines(device, pipelines, pipelines_built);
+            .request_pipelines(device, pipelines, pipelines_built, true);
         self.steps
             .local_exposure
-            .request_pipelines(device, pipelines, pipelines_built);
+            .request_pipelines(device, pipelines, pipelines_built, true);
         let upscales = self.upscales();
         let taa_built = self.taa.is_some() && {
             let steps = self.taa_steps();
@@ -5012,7 +4829,6 @@ impl FrameGraph {
         };
         self.note_built(BuiltGroup::Taa, taa_built, FrameGraph::declare_again);
         self.request_step(|steps| &mut steps.fog, pipelines, pipelines_built);
-        self.note_built(BuiltGroup::Bloom, built, FrameGraph::bloom_switched);
         let permutation = self.scene_color.permutation();
         let copy_built = self.copy_wanted() && {
             // WebGL2 has no multisampled textures: its backend gives the copy a copy of one sample.
@@ -5190,25 +5006,9 @@ impl FrameGraph {
             .sampled_id(self.color_output())
             .expect("the final pass samples the scene color");
         let render_size = Size::Full.viewport(self.canvas, self.scale);
-        let bloom = if self.bloom_draws() {
-            let (sources, base) = self.bloom_textures();
-            let (canvas, scale, chain, made) = (
-                self.canvas,
-                self.scale,
-                self.bloom_chain,
-                self.textures_made,
-            );
-            match (self.bloom, self.bloom_pass.as_mut()) {
-                (Some(settings), Some(pass)) => {
-                    let bloom = (settings, output.exposure);
-                    pass.prepare(list, arena, canvas, scale, chain, bloom, &sources, made)?;
-                    Some(BloomInputs::new(pass.ids(), base))
-                }
-                _ => None,
-            }
-        } else {
-            None
-        };
+        self.upload_step(|steps| &mut steps.bloom, list, arena)?;
+        let bloom = &self.steps.bloom;
+        let bloom = bloom.declared().then(|| bloom.pass().final_inputs());
         let outline = if self.mask_draws() {
             Some(OutlineInputs {
                 mask: self
@@ -5381,33 +5181,6 @@ impl FrameGraph {
         Ok(())
     }
 
-    /// The texture that each of bloom's declared steps reads, and the base level's, found by name
-    /// once for each compile of the graph.
-    fn bloom_textures(&mut self) -> ([u32; STEPS], u32) {
-        let mut found = self.bloom_textures;
-        let (sources, base) = found.get_or(self.plan_stamp(), || {
-            let levels = self.bloom_pass.as_ref().map_or(1, BloomPass::levels);
-            let id = |name: &str| {
-                self.sampled_id(name)
-                    .expect("each step of bloom reads a planned texture")
-            };
-            let sources = std::array::from_fn(|step| {
-                if step >= 2 * levels - 1 {
-                    0
-                } else if step == 0 {
-                    id(self.bloom_source())
-                } else if step < levels {
-                    id(BLOOM_LEVELS[step - 1])
-                } else {
-                    id(BLOOM_LEVELS[2 * levels - 1 - step])
-                }
-            });
-            (sources, id(BLOOM_LEVELS[0]))
-        });
-        self.bloom_textures = found;
-        (sources, base)
-    }
-
     /// Records the custom effects' objects and blocks while effects run, and binds each effect to
     /// the textures it reads.
     #[inline(never)]
@@ -5451,16 +5224,13 @@ impl FrameGraph {
     /// or no texture while the frame does not draw them.
     fn effect_blooms(&mut self) -> [EffectBloom; MAX_EFFECTS] {
         let mut found = [EffectBloom::default(); MAX_EFFECTS];
-        let (Some(bloom), Some(pass)) = (self.bloom, self.bloom_pass.as_ref()) else {
+        let Some((BloomFrame { bloom, chain }, _)) = self.steps.bloom.declared_for() else {
             return found;
         };
-        if !self.bloom_draws() {
-            return found;
-        }
-        let rows_from_bottom = pass.rows_from_bottom();
+        let rows_from_bottom = !self.gpu_culling;
         for (level, found) in self.effect_blooms.into_iter().zip(&mut found) {
             let Some(read) = level.checked_sub(1).and_then(|level| {
-                self.bloom_chain.level_read(
+                chain.level_read(
                     level as usize,
                     &bloom,
                     self.canvas,
@@ -6418,11 +6188,6 @@ impl FrameGraph {
                             Role::Accumulate => self.accumulate.record(list)?,
                             Role::Output => self.output_pass.record(list, false)?,
                             Role::OutputBloom => self.output_pass.record(list, true)?,
-                            Role::Bloom(step) => self
-                                .bloom_pass
-                                .as_ref()
-                                .expect("bloom's passes run only on the HDR path")
-                                .record(list, usize::from(step))?,
                             Role::Screen(step) => {
                                 self.screen.record(list, step, self.screen_frame())?
                             }
@@ -6512,9 +6277,8 @@ impl FrameGraph {
         Ok(())
     }
 
-    /// False for a step of bloom that the frame drops, as the governor's step drops the last
-    /// level, and for the passes that a still view's frame draws in place of others, or others in
-    /// place of them. Every other pass draws.
+    /// False for a feature's pass that the frame drops, and for the passes that a still view's frame
+    /// draws in place of others, or others in place of them. Every other pass draws.
     fn draws(&self, role: Role) -> bool {
         // A view records its work only in a frame that is its turn: a cadence waits out the frames
         // between its turns, and the graph keeps its passes in the plan throughout.
@@ -6523,28 +6287,27 @@ impl FrameGraph {
         {
             return false;
         }
-        match (role, &self.bloom_pass) {
-            (Role::Bloom(step), Some(bloom)) => bloom.draws(usize::from(step)),
+        match role {
             // The first step runs below the whole canvas's scale, and at it while the sketch
             // sharpens, which reads the display color that the step draws.
             // A still view draws its accumulated color in place of the final pass: in one step at
             // the whole canvas's render scale, and below it in the first of the two steps, which
             // the second step scales up.
-            (Role::Output | Role::OutputBloom, _) => self.two_step_runs(),
-            (Role::Final | Role::FinalBloom, _) => !self.accumulate_on || self.two_step_runs(),
-            (Role::FinalStill, _) => self.accumulate_on && !self.two_step_runs(),
-            (Role::Accumulate, _) => self.accumulate_on,
-            (Role::Step(step, pass), _) => self.steps.draws(step, pass),
+            Role::Output | Role::OutputBloom => self.two_step_runs(),
+            Role::Final | Role::FinalBloom => !self.accumulate_on || self.two_step_runs(),
+            Role::FinalStill => self.accumulate_on && !self.two_step_runs(),
+            Role::Accumulate => self.accumulate_on,
+            Role::Step(step, pass) => self.steps.draws(step, pass),
             // A frame draws only the copy into the history of its own parity.
-            (Role::Taa(step), _) => self
+            Role::Taa(step) => self
                 .taa
                 .is_some_and(|frame| frame.draws(usize::from(step), self.two_step_runs())),
             // A frame marches into the history that its draw reads, and a settled one marches none.
-            (Role::Clouds(step), _) => self.cloud_frames()[usize::from(step / 2)]
+            Role::Clouds(step) => self.cloud_frames()[usize::from(step / 2)]
                 .is_some_and(|clouds| clouds.marches && clouds.parity == step % 2),
-            (Role::Screen(step), _) => self.screen.draws(step, self.screen_frame()),
+            Role::Screen(step) => self.screen.draws(step, self.screen_frame()),
             // A resting bounce light needs no copy of its own.
-            (Role::TransmissionCopy, _) => {
+            Role::TransmissionCopy => {
                 self.screen.bounce_runs() || self.transmission.draws() || self.screen_plan().ssr
             }
             _ => true,
@@ -6590,7 +6353,6 @@ impl FrameGraph {
             Role::Pick => (P::Pick, 0),
             Role::PickResolve => (P::PickResolve, 0),
             Role::Resolve => (P::Resolve, 0),
-            Role::Bloom(step) => (P::Bloom, u32::from(step)),
             Role::OutlineMask => (P::OutlineMask, 0),
             Role::SkinLight => (P::SkinLight, 0),
             Role::Subsurface(step) => (P::Subsurface, u32::from(step)),
@@ -6921,9 +6683,6 @@ impl FrameGraph {
         self.accumulate.reset_gpu();
         self.still_pass.reset_gpu();
         self.output_pass.reset_gpu();
-        if let Some(bloom) = self.bloom_pass.as_mut() {
-            bloom.reset_gpu();
-        }
         self.screen.reset_gpu();
         self.fullscreen.reset_gpu();
         self.compute.reset_gpu();
@@ -7049,6 +6808,11 @@ impl Declare<'_> {
         self.graph.effects_output()
     }
 
+    /// The color that bloom's first step reads.
+    pub(crate) fn glow_color(&self) -> &'static str {
+        self.graph.bloom_source()
+    }
+
     /// The pass, which reads what the camera's opaque pass reads of the lights and the shadows, as
     /// the camera's frame group binds them.
     pub(crate) fn reads_lights(&self, mut pass: Pass) -> Pass {
@@ -7099,6 +6863,11 @@ impl Planned<'_> {
     /// The texture of [`Declare::effects_color`].
     pub(crate) fn effects_color(&self) -> u32 {
         self.id(self.graph.effects_output())
+    }
+
+    /// The texture of [`Declare::glow_color`].
+    pub(crate) fn glow_color(&self) -> u32 {
+        self.id(self.graph.bloom_source())
     }
 
     /// The texture that the final pass reads the scene's color from.
@@ -7285,7 +7054,6 @@ fn role_scope(role: Role) -> u32 {
         Role::Pick => scope::PICK,
         Role::PickResolve => scope::PICK_RESOLVE,
         Role::Resolve => scope::RESOLVE,
-        Role::Bloom(step) => scope::of(scope::BLOOM, u32::from(step)),
         Role::OutlineMask => scope::OUTLINE_MASK,
         Role::SkinLight => scope::SKIN_LIGHT,
         Role::Subsurface(step) => scope::of(scope::SUBSURFACE, u32::from(step)),
@@ -7390,6 +7158,9 @@ fn create_texture(
 mod tests {
     use super::*;
     use crate::ao::{self, Ao, AoPass, Contact};
+    use crate::bloom::{
+        BLOOM_DOWN, BLOOM_UP, Bloom, BloomPass, BloomSources, ChainFrame, LEVELS, STEPS, level_size,
+    };
     use crate::bounce::{self, BounceFrame, MeasureFrame};
     use crate::capsule::CapsulePass;
     use crate::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
@@ -8788,7 +8559,10 @@ mod tests {
             role_scope(Role::Transparent(ViewId::from_index(3))),
             scope::of(scope::TRANSPARENT, 3)
         );
-        assert_eq!(role_scope(Role::Bloom(2)), scope::of(scope::BLOOM, 2));
+        assert_eq!(
+            role_scope(Role::Step(StepId::Bloom, 2)),
+            scope::of(scope::BLOOM, 2)
+        );
         assert_eq!(role_scope(Role::Final), scope::FINAL);
         // Two steps never share a kind, so a scope names one step of the frame.
         let kinds = [
@@ -9000,7 +8774,7 @@ mod tests {
         let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
         frames.sync(&[View::default()]);
         frames.set_scaling(true, RenderScale::from_thousandths(500));
-        frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
+        set_bloom(&mut frames, Some(ChainFrame::default()));
         frames.set_tone_curve(Some(CUSTOM));
         let mut pipelines = PipelineCache::default();
         frames.request_pipelines(&mut pipelines, 0, 0);
@@ -9062,10 +8836,7 @@ mod tests {
             assert_eq!(plan.steps().len(), 2);
             // This graph draws as a moving view's does, so the accumulation's blocks are not in
             // the bound.
-            assert_eq!(
-                frames.upload_bound(),
-                FinalPass::UPLOAD_BYTES + BloomPass::UPLOAD_BYTES
-            );
+            assert_eq!(frames.upload_bound(), FinalPass::UPLOAD_BYTES);
         }
     }
 
@@ -9131,14 +8902,9 @@ mod tests {
                 for step in plan.steps() {
                     assert!(plan.attachments(step).iter().all(|a| a.resolve.is_none()));
                 }
-                let bloom = if scene_color == format::CANVAS {
-                    0
-                } else {
-                    BloomPass::UPLOAD_BYTES
-                };
                 assert_eq!(
                     frames.upload_bound(),
-                    FinalPass::UPLOAD_BYTES + bloom,
+                    FinalPass::UPLOAD_BYTES,
                     "a moving view's frames"
                 );
             }
@@ -9546,8 +9312,9 @@ mod tests {
         assert_eq!(steps(&frames).last().unwrap(), &["Final"]);
 
         let chain = ChainFrame::default();
-        frames.set_bloom(Some(Bloom::default()), chain);
+        set_bloom(&mut frames, Some(chain));
         frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
+        frames.sync(&[View::default()]);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
@@ -9569,10 +9336,7 @@ mod tests {
             let Some(Surface::Texture(index)) = texture(name) else {
                 panic!("bloom draws into textures")
             };
-            assert_eq!(
-                textures[usize::from(index)].size,
-                bloom::level_size(512, level)
-            );
+            assert_eq!(textures[usize::from(index)].size, level_size(512, level));
         }
 
         // A new render scale and the governor's step make no GPU object: the frame only uploads
@@ -9665,12 +9429,12 @@ mod tests {
 
         // The governor's halving draws each level into a corner of half the size, and drops the
         // last level's two steps.
-        frames.set_bloom(
-            Some(Bloom::default()),
-            ChainFrame {
+        set_bloom(
+            &mut frames,
+            Some(ChainFrame {
                 halvings: 1,
                 ..chain
-            },
+            }),
         );
         only_uploads(&mut frames, &mut list, &mut arena);
         let (halved, viewports) = record(&mut frames, &mut list);
@@ -9679,12 +9443,12 @@ mod tests {
         assert_eq!(viewports[7][2..4], [4, 3]);
 
         // A smaller base declares the chain again with one level fewer.
-        frames.set_bloom(
-            Some(Bloom::default()),
-            ChainFrame {
+        set_bloom(
+            &mut frames,
+            Some(ChainFrame {
                 size: 256,
                 halvings: 0,
-            },
+            }),
         );
         frames.sync(&[View::default()]);
         frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
@@ -9698,7 +9462,7 @@ mod tests {
         assert!(frames.graph().find_pass(BLOOM_DOWN[LEVELS - 1]).is_none());
 
         // Off again, the steps and their targets are gone.
-        frames.set_bloom(None, chain);
+        set_bloom(&mut frames, None);
         frames.sync(&[View::default()]);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
@@ -9730,13 +9494,14 @@ mod tests {
             effect(CUSTOM + 2, false),
         ];
         frames.set_effects(&chain, &EffectJoins::default(), [0.0; 2], None);
-        frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
+        set_bloom(&mut frames, Some(ChainFrame::default()));
         frames.sync(&[View::default()]);
         let mut pipelines = PipelineCache::default();
         // Bloom draws once a frame drew with its pipelines built.
         frames.request_pipelines(&mut pipelines, 0, 0);
         pipelines.create_new(&mut list, 1).unwrap();
         frames.request_pipelines(&mut pipelines, 1, 1);
+        frames.sync(&[View::default()]);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
@@ -9767,8 +9532,12 @@ mod tests {
         // No effect reads the chain, so its first step reads the color that the effects leave.
         let out = frames.color_output();
         let left = frames.sampled_id(out).unwrap();
-        let (sources, _) = frames.bloom_textures();
-        assert_eq!(sources[0], left, "the chain reads the effects' output");
+        let sources = bloom_sources(&mut frames);
+        assert_eq!(
+            sources.of(0, LEVELS),
+            left,
+            "the chain reads the effects' output"
+        );
         let mut arena = UploadArena::default();
         arena.begin_frame().unwrap();
         list.clear();
@@ -9802,7 +9571,7 @@ mod tests {
 
         // Fewer effects declare the chain again; none leave the plan as it was.
         frames.set_effects(&[], &EffectJoins::default(), [0.0; 2], None);
-        frames.set_bloom(None, ChainFrame::default());
+        set_bloom(&mut frames, None);
         frames.sync(&[View::default()]);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
@@ -9833,6 +9602,24 @@ mod tests {
         if of(&mut frames.steps).set_declared(frame) {
             frames.declared = false;
         }
+    }
+
+    /// Turns bloom on with its default settings and a base of `chain`, or off, as the scene's settings
+    /// do on the HDR path.
+    fn set_bloom(frames: &mut FrameGraph, chain: Option<ChainFrame>) {
+        let frame = chain.map(|chain| BloomFrame {
+            bloom: Bloom::default(),
+            chain,
+        });
+        set_step(frames, |steps| &mut steps.bloom, frame);
+    }
+
+    /// The textures that bloom's steps read.
+    fn bloom_sources(frames: &mut FrameGraph) -> BloomSources {
+        fn bloom(steps: &mut Steps) -> &mut StepSlot<BloomPass> {
+            &mut steps.bloom
+        }
+        frames.step_sources(bloom)
     }
 
     /// Turns depth of field on with `frame`, or off, as the scene's settings do on the HDR path.
@@ -9875,7 +9662,7 @@ mod tests {
             maps: EffectMaps::NONE,
         };
         frames.set_effects(&[effect], &EffectJoins::default(), [0.0; 2], None);
-        frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
+        set_bloom(&mut frames, Some(ChainFrame::default()));
         set_dof(&mut frames, Some(dof_frame()));
         frames.sync(&[View::default()]);
         frames.request_pipelines(&mut pipelines, 1, 1);
@@ -9949,7 +9736,7 @@ mod tests {
 
         // Off again, the plan loses every step and target.
         frames.set_effects(&[], &EffectJoins::default(), [0.0; 2], None);
-        frames.set_bloom(None, ChainFrame::default());
+        set_bloom(&mut frames, None);
         set_dof(&mut frames, None);
         frames.sync(&[View::default()]);
         frames
@@ -9981,7 +9768,7 @@ mod tests {
             let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, gpu_culling, false);
             frames.allow_motion(draws_motion, draws_motion);
             set_dof(&mut frames, Some(dof_frame()));
-            frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
+            set_bloom(&mut frames, Some(ChainFrame::default()));
             frames.sync(&[View::default()]);
             let mut list = DrawList::with_capacity(8192);
             let mut pipelines = PipelineCache::default();
@@ -10700,7 +10487,7 @@ mod tests {
         };
         let chain = [effect(CUSTOM, None), effect(CUSTOM + 1, Some(2))];
         frames.set_effects(&chain, &EffectJoins::default(), [0.0; 2], None);
-        frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
+        set_bloom(&mut frames, Some(ChainFrame::default()));
         frames.sync(&[View::default()]);
         let mut pipelines = PipelineCache::default();
         frames.request_pipelines(&mut pipelines, 0, 0);
@@ -10741,7 +10528,7 @@ mod tests {
             maps: EffectMaps::NONE,
         };
         frames.set_effects(&[effect], &EffectJoins::default(), [0.0; 2], None);
-        frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
+        set_bloom(&mut frames, Some(ChainFrame::default()));
         frames.sync(&[View::default()]);
         let mut pipelines = PipelineCache::default();
         frames.request_pipelines(&mut pipelines, 0, 0);
@@ -10751,7 +10538,7 @@ mod tests {
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
-        assert!(frames.bloom_draws());
+        assert!(frames.steps.bloom.draws());
         let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
         let place = |name: &str| names.iter().position(|n| n == name).unwrap();
         // The chain fills every level before the one effect that reads them draws, and the final
@@ -10765,9 +10552,10 @@ mod tests {
         let out = frames.color_output();
         let effect_target = frames.sampled_id(out).unwrap();
         assert_ne!(scene, effect_target);
-        let (sources, _) = frames.bloom_textures();
+        let sources = bloom_sources(&mut frames);
         assert_eq!(
-            sources[0], scene,
+            sources.of(0, LEVELS),
+            scene,
             "the chain reads the scene, not the effect"
         );
     }
@@ -10786,7 +10574,7 @@ mod tests {
             maps: EffectMaps::NONE,
         };
         frames.set_effects(&[effect], &EffectJoins::default(), [0.0; 2], None);
-        frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
+        set_bloom(&mut frames, Some(ChainFrame::default()));
         frames.sync(&[View::default()]);
         let mut pipelines = PipelineCache::default();
         frames.request_pipelines(&mut pipelines, 0, 0);
@@ -10796,9 +10584,9 @@ mod tests {
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
-        assert!(frames.bloom_draws());
+        assert!(frames.steps.bloom.draws());
         // Bloom turns off under the effect: the frame still draws, and the effect reads blank.
-        frames.set_bloom(None, ChainFrame::default());
+        set_bloom(&mut frames, None);
         frames.request_pipelines(&mut pipelines, 1, 1);
         frames.sync(&[View::default()]);
         frames
@@ -10809,7 +10597,7 @@ mod tests {
         assert!(!names.iter().any(|name| name == BLOOM_DOWN[0]), "{names:?}");
         assert_eq!(frames.effect_blooms()[0].textures, (0, 0));
         // Bloom turns on again: the effect waits for the chain and reads its level.
-        frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
+        set_bloom(&mut frames, Some(ChainFrame::default()));
         frames.request_pipelines(&mut pipelines, 1, 1);
         frames.sync(&[View::default()]);
         frames
@@ -10971,7 +10759,7 @@ mod tests {
 
         // Bloom reads the effects' image, so nothing folds while it is on, and a new fold builds
         // nothing until bloom is off.
-        frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
+        set_bloom(&mut frames, Some(ChainFrame::default()));
         let names = frame(&mut frames, &mut pipelines, &joins, 10, &mut list);
         assert_eq!(effect_passes(&names), 2);
         joins.fold = Some((1, CUSTOM + 12));
@@ -10984,7 +10772,7 @@ mod tests {
                 .any(|key| key.template == CUSTOM + 12)
         };
         assert!(!asked(&pipelines), "a fold beside bloom builds nothing");
-        frames.set_bloom(None, ChainFrame::default());
+        set_bloom(&mut frames, None);
         let names = frame(&mut frames, &mut pipelines, &joins, 12, &mut list);
         assert_eq!(effect_passes(&names), 2, "the fold waits for its pipeline");
         assert!(asked(&pipelines));
@@ -11071,31 +10859,44 @@ mod tests {
         frames.request_pipelines(&mut pipelines, 0, 0);
         pipelines.create_new(&mut list, 1).unwrap();
         // The sketch turns bloom on in frame 5, after the thread that draws drew frame 3.
-        frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
+        set_bloom(&mut frames, Some(ChainFrame::default()));
         frames.request_pipelines(&mut pipelines, 3, 3);
         pipelines.create_new(&mut list, 5).unwrap();
-        assert!(!frames.bloom_draws(), "bloom waits for its pipelines");
+        assert!(!frames.steps.bloom.draws(), "bloom waits for its pipelines");
         frames
             .prepare(&mut list, (320, 180), RenderScale::FULL)
             .unwrap();
         assert_eq!(steps(&frames).last().unwrap(), &["Final"]);
         frames.request_pipelines(&mut pipelines, 4, 4);
-        assert!(!frames.bloom_draws());
+        assert!(!frames.steps.bloom.draws());
         frames.request_pipelines(&mut pipelines, 5, 5);
         assert!(
-            frames.bloom_draws(),
+            frames.steps.bloom.draws(),
             "bloom draws once a frame drew them built"
         );
+        // As a frame does, the passes are declared after the pipelines are asked for.
+        frames.sync(&[View::default()]);
         frames
             .prepare(&mut list, (320, 180), RenderScale::FULL)
             .unwrap();
         assert_eq!(steps(&frames).last().unwrap(), &["FinalBloom"]);
-        frames.set_bloom(None, ChainFrame::default());
+        set_bloom(&mut frames, None);
         frames.request_pipelines(&mut pipelines, 6, 6);
-        assert!(!frames.bloom_draws());
-        frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
+        assert!(!frames.steps.bloom.draws());
+        set_bloom(&mut frames, Some(ChainFrame::default()));
         frames.request_pipelines(&mut pipelines, 6, 6);
-        assert!(frames.bloom_draws(), "built pipelines draw at once");
+        assert!(frames.steps.bloom.draws(), "built pipelines draw at once");
+        // A new tone curve has a final build of its own, which bloom waits for too: a final pass
+        // that draws nothing would leave the canvas without its frame.
+        frames.set_tone_curve(Some(CUSTOM));
+        frames.request_pipelines(&mut pipelines, 6, 6);
+        assert!(
+            !frames.steps.bloom.draws(),
+            "the curve's build is not built"
+        );
+        pipelines.create_new(&mut list, 7).unwrap();
+        frames.request_pipelines(&mut pipelines, 7, 7);
+        assert!(frames.steps.bloom.draws());
     }
 
     #[test]
@@ -13819,8 +13620,11 @@ mod tests {
     fn the_8_bit_path_draws_no_bloom() {
         let mut frames = frame_graph(format::CANVAS, Antialias::Msaa, false, false);
         frames.sync(&[View::default()]);
-        frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
-        assert!(!frames.bloom_draws());
+        set_steps_with(&mut frames, |settings| {
+            settings.set_bloom(Some(Bloom::default()));
+        });
+        frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
+        assert!(!frames.steps.bloom.draws());
         let mut list = DrawList::with_capacity(1024);
         frames
             .prepare(&mut list, (64, 64), RenderScale::FULL)
@@ -14408,16 +14212,16 @@ mod tests {
         let names = [ViewNames::default(), ViewNames::default()];
         let mut pipelines = PipelineCache::default();
         let mut list = DrawList::with_capacity(65536);
-        frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
+        set_bloom(&mut frames, Some(ChainFrame::default()));
         for frame in 0..3 {
             frames.request_pipelines(&mut pipelines, frame, frame);
             frames.sync(&views);
             pipelines.create_new(&mut list, frame + 1).unwrap();
             probe_frame(&mut frames, (64, 48));
         }
-        assert!(frames.bloom_draws(), "bloom draws");
+        assert!(frames.steps.bloom.draws(), "bloom draws");
         // The texture that each step's group binds, as the frames bound it last.
-        let first_group = frames.bloom_pass.as_ref().unwrap().ids().first_group;
+        let first_group = IDS.steps.bloom.first_group;
         let mut bound = [0; STEPS];
         let mut bind = |lists: &[&DrawList]| {
             for list in lists {
@@ -14438,20 +14242,19 @@ mod tests {
             frames.sync(&views);
             frames.check(&views, &names).unwrap();
             // A reader finds bloom's textures between the early compile and the frame's make.
-            frames.bloom_textures();
+            bloom_sources(&mut frames);
             let (prepared, uploaded, recorded) = probe_frame(&mut frames, canvas);
-            let found = frames.bloom_textures();
-            frames.bloom_textures.clear();
-            let (sources, base) = frames.bloom_textures();
+            let found = bloom_sources(&mut frames);
+            frames.steps.bloom.keep_sources(CompileCache::default());
+            let sources = bloom_sources(&mut frames);
             assert_eq!(
-                found,
-                (sources, base),
+                found, sources,
                 "step {step}: bloom reads its textures where they are now"
             );
-            let steps = frames.bloom_pass.as_ref().unwrap().steps();
+            let bound = bind(&[&prepared, &uploaded, &recorded]);
             assert_eq!(
-                bind(&[&prepared, &uploaded, &recorded])[..steps],
-                sources[..steps],
+                bound,
+                std::array::from_fn(|step| sources.of(step, LEVELS)),
                 "step {step}: each bloom step binds the texture that it reads"
             );
         }
