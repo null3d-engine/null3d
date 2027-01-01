@@ -12,6 +12,9 @@
 // capitals selects, and the page draws each variant over the rows of its module's cases. The
 // whole library in one shader is about four times the largest engine shader, and the PowerVR
 // driver of the Pixel 11 could not build a pipeline from it.
+#ifdef AIR
+#import null3d::air
+#endif
 #ifdef ATMOSPHERE
 #import null3d::atmosphere
 #endif
@@ -109,6 +112,26 @@ fn whole(v: vec4u) -> Results {
 #ifdef VERTEX
 fn transform(r: array<vec4f, 8>) -> null3d::vertex::Transform {
     return null3d::vertex::Transform(r[0], r[1], r[2]);
+}
+#endif
+
+#ifdef AIR
+/// The air's settings from the first five texels, as a reader holds them. The swirl leaves its last
+/// value free, which holds the time.
+fn test_air(r: array<vec4f, 8>) -> null3d::air::WindAir {
+    return null3d::air::wind_reading(r[0], r[1], r[2], r[3], r[4], r[2].w);
+}
+
+/// Every value of the air's settings: the five groups of four, the last two in one texel, where the
+/// long gusts' values stand in reverse so that two swapped values show.
+fn air_values(held: null3d::air::WindAir) -> Results {
+    return floats(
+        vec4f(held.time, held.speed, held.heading, held.ground),
+        vec4f(held.gustStrength, held.gustRadius, held.gustWave, held.gustSpeed),
+        vec4f(held.swirl, held.swirlScale, held.swirlDrift, held.seed),
+        vec4f(held.sentX, held.sentZ, held.sentStrength, held.sentBorn)
+            + 2.0 * vec4f(held.surgeTurn, held.surgeHold, held.surgeEvery, held.surgeStrength),
+    );
 }
 #endif
 
@@ -556,6 +579,30 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
         case 168u: {
             return scalar(select(0.0, 1.0, null3d::vertex::transform_mirrored(transform(f))));
         }
+#endif
+#ifdef AIR
+        case 169u: { return air_values(null3d::air::wind_air(f[0], f[1], f[2])); }
+        case 170u: {
+            return air_values(null3d::air::wind_reading(f[0], f[1], f[2], f[3], f[4], f[5].x));
+        }
+        case 171u: { return scalar(null3d::air::wind_profile(test_air(f), f[5].y)); }
+        case 172u: { return scalar(null3d::air::wind_stream(test_air(f), f[5].xyz)); }
+        case 173u: {
+            return triple(null3d::air::wind_gust_wave(
+                test_air(f), f[6].xy, f[6].z, f[5].xyz, f[6].w));
+        }
+        case 174u: { return scalar(null3d::air::wind_surge_longest(test_air(f))); }
+        case 175u: { return scalar(null3d::air::wind_surge_cycle(test_air(f))); }
+        case 176u: {
+            let surge = null3d::air::wind_surge_of(test_air(f), f[5].x, i32(f[5].y));
+            return triple(vec3f(surge.start, surge.hold, surge.heading));
+        }
+        case 177u: { return scalar(null3d::air::wind_surge_level(f[0].x, f[0].y)); }
+        case 178u: { return scalar(null3d::air::wind_surge_flicker(test_air(f))); }
+        case 179u: { return pair(null3d::air::wind_surge(test_air(f))); }
+        case 180u: { return scalar(null3d::air::wind_spring_kick(f[0].x, f[0].y, f[0].z)); }
+        case 181u: { return pair(null3d::air::wind_surge_spring(test_air(f), f[5].x, f[5].y)); }
+        case 182u: { return triple(null3d::air::wind_steady(test_air(f), f[5].xyz)); }
 #endif
         // Any other number gives back its first input texel. The page's probe draws such a row,
         // so whole numbers take the same way to the target as the library's results.

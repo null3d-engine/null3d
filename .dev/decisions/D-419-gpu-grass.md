@@ -44,8 +44,8 @@ M3-V8's first slice builds the CPU half of the plan's two paths: `createGrass` p
 height function by integer hash and draws the hill in one instance batch for each tuft shape. A
 preset draws its share: 0.35, 0.6, 1 or 1.25. The engine culls each batch's rows in groups. The
 blades read the wind add-on's field at their roots, so one field moves the grass and the plants
-together. The field's steady-air and sampling blocks are copied verbatim from the wind add-on's
-`field.wgsl`, and a test fails when one copy is edited alone. The material takes the field's newest
+together. The steady air comes from `null3d::air`. The sampling function is copied verbatim from the wind
+add-on's `field.wgsl`, and a test fails when one copy is edited alone. The material takes the field's newest
 layer each frame through `grass.setWindLayer`, which the page calls in its update.
 
 **The far band's first build thinned, and a look review rejected it.** That build placed a quarter of
