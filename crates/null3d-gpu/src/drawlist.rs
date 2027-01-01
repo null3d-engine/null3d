@@ -26,6 +26,52 @@
 //! WebGL2 keeps the rows of whatever a render pass draws in GL's order, bottom row first, so a
 //! shader that samples a rendered target by texture coordinates flips them on that path.
 
+/// Declares constants, and lists each beside its name in `NAMES`, in the order of the source. The
+/// generated TypeScript constants come from these lists, so a new constant takes one line. The lines
+/// inside a call keep the indentation that they have outside one.
+macro_rules! named {
+    ($($(#[$doc:meta])* pub const $name:ident: u32 = $value:expr;)*) => {
+        $($(#[$doc])* pub const $name: u32 = $value;)*
+        /// Every constant above, beside its name.
+        pub(crate) const NAMES: &[(&str, u32)] = &[$((stringify!($name), $name)),*];
+    };
+}
+
+/// Declares an enum whose variants are numbers, with the list of its variants and their names.
+macro_rules! named_enum {
+    ($(#[$meta:meta])* pub enum $name:ident { $($(#[$doc:meta])* $variant:ident = $code:literal,)* }) => {
+        $(#[$meta])*
+        pub enum $name {
+            $($(#[$doc])* $variant = $code,)*
+        }
+
+        impl $name {
+            /// Every variant, in the order of the source.
+            pub const ALL: &[$name] = &[$($name::$variant),*];
+
+            /// The variant's name as the generated TypeScript constants write it.
+            pub(crate) fn name(self) -> String {
+                crate::drawlist::constant_name(match self {
+                    $($name::$variant => stringify!($variant),)*
+                })
+            }
+        }
+    };
+}
+
+/// A variant's name as a constant's: `BeginRenderPass` gives `BEGIN_RENDER_PASS`.
+fn constant_name(variant: &str) -> String {
+    let mut out = String::new();
+    for (k, letter) in variant.char_indices() {
+        if k > 0 && letter.is_ascii_uppercase() {
+            out.push('_');
+        }
+        out.push(letter.to_ascii_uppercase());
+    }
+    out
+}
+
+named_enum! {
 /// Command opcodes. The TypeScript replay loop uses the generated constants in
 /// `packages/engine/src/generated/gpu.ts`, which a test keeps equal to these values. Numbers group
 /// by kind: resources from 1, render pass commands from 16, bundles from 32, compute from 40,
@@ -259,112 +305,11 @@ pub enum Op {
     /// []: submits everything recorded since the previous submit.
     Submit = 63,
 }
+}
 
 impl Op {
-    pub const ALL: [Op; 47] = [
-        Op::CreateBuffer,
-        Op::WriteBuffer,
-        Op::DestroyBuffer,
-        Op::CreateTexture,
-        Op::DestroyTexture,
-        Op::ResizeCanvas,
-        Op::CreateRenderPipeline,
-        Op::CreateComputePipeline,
-        Op::CreateBindGroup,
-        Op::ClearBuffer,
-        Op::WriteTexture,
-        Op::CreateSampler,
-        Op::CreateTextureView,
-        Op::UploadImage,
-        Op::GenerateMipmaps,
-        Op::BeginRenderPass,
-        Op::SetPipeline,
-        Op::SetBindGroup,
-        Op::SetVertexBuffer,
-        Op::SetIndexBuffer,
-        Op::Draw,
-        Op::DrawIndexed,
-        Op::DrawIndexedIndirect,
-        Op::ExecuteBundles,
-        Op::EndRenderPass,
-        Op::MultiDrawIndexed,
-        Op::SetViewport,
-        Op::SetScissor,
-        Op::BeginBundle,
-        Op::EndBundle,
-        Op::BeginComputePass,
-        Op::SetComputePipeline,
-        Op::Dispatch,
-        Op::EndComputePass,
-        Op::CopyBufferToBuffer,
-        Op::CopyTextureToTexture,
-        Op::CopyTextureToBuffer,
-        Op::ReleaseImage,
-        Op::DestroyPipeline,
-        Op::ReadBuffer,
-        Op::GenerateTexture,
-        Op::SkyMapStep,
-        Op::ProbeFilter,
-        Op::CreateBindView,
-        Op::ClearTexture,
-        Op::CopyIntoImage,
-        Op::Submit,
-    ];
-
     pub fn from_u8(value: u8) -> Option<Op> {
         Self::ALL.iter().copied().find(|op| *op as u8 == value)
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Op::CreateBuffer => "CREATE_BUFFER",
-            Op::WriteBuffer => "WRITE_BUFFER",
-            Op::DestroyBuffer => "DESTROY_BUFFER",
-            Op::CreateTexture => "CREATE_TEXTURE",
-            Op::DestroyTexture => "DESTROY_TEXTURE",
-            Op::ResizeCanvas => "RESIZE_CANVAS",
-            Op::CreateRenderPipeline => "CREATE_RENDER_PIPELINE",
-            Op::CreateComputePipeline => "CREATE_COMPUTE_PIPELINE",
-            Op::CreateBindGroup => "CREATE_BIND_GROUP",
-            Op::ClearBuffer => "CLEAR_BUFFER",
-            Op::WriteTexture => "WRITE_TEXTURE",
-            Op::CreateSampler => "CREATE_SAMPLER",
-            Op::CreateTextureView => "CREATE_TEXTURE_VIEW",
-            Op::UploadImage => "UPLOAD_IMAGE",
-            Op::GenerateMipmaps => "GENERATE_MIPMAPS",
-            Op::BeginRenderPass => "BEGIN_RENDER_PASS",
-            Op::SetPipeline => "SET_PIPELINE",
-            Op::SetBindGroup => "SET_BIND_GROUP",
-            Op::SetVertexBuffer => "SET_VERTEX_BUFFER",
-            Op::SetIndexBuffer => "SET_INDEX_BUFFER",
-            Op::Draw => "DRAW",
-            Op::DrawIndexed => "DRAW_INDEXED",
-            Op::DrawIndexedIndirect => "DRAW_INDEXED_INDIRECT",
-            Op::ExecuteBundles => "EXECUTE_BUNDLES",
-            Op::EndRenderPass => "END_RENDER_PASS",
-            Op::MultiDrawIndexed => "MULTI_DRAW_INDEXED",
-            Op::SetViewport => "SET_VIEWPORT",
-            Op::SetScissor => "SET_SCISSOR",
-            Op::BeginBundle => "BEGIN_BUNDLE",
-            Op::EndBundle => "END_BUNDLE",
-            Op::BeginComputePass => "BEGIN_COMPUTE_PASS",
-            Op::SetComputePipeline => "SET_COMPUTE_PIPELINE",
-            Op::Dispatch => "DISPATCH",
-            Op::EndComputePass => "END_COMPUTE_PASS",
-            Op::CopyBufferToBuffer => "COPY_BUFFER_TO_BUFFER",
-            Op::CopyTextureToTexture => "COPY_TEXTURE_TO_TEXTURE",
-            Op::CopyTextureToBuffer => "COPY_TEXTURE_TO_BUFFER",
-            Op::ReleaseImage => "RELEASE_IMAGE",
-            Op::DestroyPipeline => "DESTROY_PIPELINE",
-            Op::ReadBuffer => "READ_BUFFER",
-            Op::GenerateTexture => "GENERATE_TEXTURE",
-            Op::SkyMapStep => "SKY_MAP_STEP",
-            Op::ProbeFilter => "PROBE_FILTER",
-            Op::CreateBindView => "CREATE_BIND_VIEW",
-            Op::ClearTexture => "CLEAR_TEXTURE",
-            Op::CopyIntoImage => "COPY_INTO_IMAGE",
-            Op::Submit => "SUBMIT",
-        }
     }
 }
 
@@ -383,6 +328,7 @@ pub const NO_TARGET: u32 = u32::MAX;
 
 /// Buffer usage flags, with WebGPU's values.
 pub mod buffer_usage {
+    named! {
     pub const MAP_READ: u32 = 0x0001;
     pub const COPY_SRC: u32 = 0x0004;
     pub const COPY_DST: u32 = 0x0008;
@@ -394,10 +340,12 @@ pub mod buffer_usage {
     /// No GPU usage: marks a buffer of culled draws, whose last word counts the copies that the
     /// culling shader dropped. The backend reads it back while the page samples.
     pub const DROP_COUNTED: u32 = 0x0001_0000;
+    }
 }
 
 /// Texture usage flags, with WebGPU's values.
 pub mod texture_usage {
+    named! {
     pub const COPY_SRC: u32 = 0x01;
     pub const COPY_DST: u32 = 0x02;
     pub const TEXTURE_BINDING: u32 = 0x04;
@@ -406,6 +354,7 @@ pub mod texture_usage {
     pub const RENDER_ATTACHMENT: u32 = 0x10;
     /// Only after checking `Capabilities::TRANSIENT_ATTACHMENTS`.
     pub const TRANSIENT_ATTACHMENT: u32 = 0x20;
+    }
 }
 
 /// Texture formats, by engine code. The replay loop maps each code to the browser's format name;
@@ -416,6 +365,7 @@ pub mod texture_usage {
 pub mod format {
     use crate::caps::Capabilities;
 
+    named! {
     pub const NONE: u32 = 0;
     pub const CANVAS: u32 = 1;
     pub const RGBA8_UNORM: u32 = 2;
@@ -475,46 +425,16 @@ pub mod format {
     /// One 8-bit unsigned normalized number per texel, from 0 to 1: a surface's diffuse share,
     /// which the depth prepass writes for the bounce light's gather. WebGL2 calls it `R8`.
     pub const R8_UNORM: u32 = 26;
-
-    /// Every format.
-    pub const ALL: [u32; 27] = [
-        NONE,
-        CANVAS,
-        RGBA8_UNORM,
-        BGRA8_UNORM,
-        RGBA16_FLOAT,
-        DEPTH24_PLUS,
-        DEPTH32_FLOAT,
-        RGBA32_FLOAT,
-        R32_UINT,
-        RGBA8_UNORM_SRGB,
-        RG11B10_UFLOAT,
-        ASTC_4X4_UNORM,
-        ASTC_4X4_UNORM_SRGB,
-        BC7_RGBA_UNORM,
-        BC7_RGBA_UNORM_SRGB,
-        ETC2_RGB8_UNORM,
-        ETC2_RGB8_UNORM_SRGB,
-        ETC2_RGBA8_UNORM,
-        ETC2_RGBA8_UNORM_SRGB,
-        RGB9E5_UFLOAT,
-        R32_FLOAT,
-        BC6H_RGB_UFLOAT,
-        DEPTH16_UNORM,
-        RGBA32_UINT,
-        RG16_FLOAT,
-        R16_FLOAT,
-        R8_UNORM,
-    ];
+    }
 
     /// One past the highest format code, the length of the tables that the replay loop indexes by
     /// code.
     pub const CODES: u32 = {
         let mut highest = 0;
         let mut k = 0;
-        while k < ALL.len() {
-            if ALL[k] > highest {
-                highest = ALL[k];
+        while k < NAMES.len() {
+            if NAMES[k].1 > highest {
+                highest = NAMES[k].1;
             }
             k += 1;
         }
@@ -524,8 +444,8 @@ pub mod format {
     /// True for a code that names a format.
     pub const fn is_known(format: u32) -> bool {
         let mut k = 0;
-        while k < ALL.len() {
-            if ALL[k] == format {
+        while k < NAMES.len() {
+            if NAMES[k].1 == format {
                 return true;
             }
             k += 1;
@@ -694,20 +614,25 @@ pub mod view {
 
 /// Address modes of samplers: what a coordinate outside 0 to 1 reads.
 pub mod address {
+    named! {
     pub const CLAMP_TO_EDGE: u32 = 0;
     pub const REPEAT: u32 = 1;
     pub const MIRROR_REPEAT: u32 = 2;
+    }
 }
 
 /// Filters of samplers.
 pub mod filter {
+    named! {
     pub const NEAREST: u32 = 0;
     pub const LINEAR: u32 = 1;
+    }
 }
 
 /// Compare functions of samplers, in WebGL's order. A comparison sampler passes where the
 /// reference value compares as the function says with the texel.
 pub mod compare {
+    named! {
     /// The sampler reads texels and compares nothing.
     pub const NONE: u32 = 0;
     pub const NEVER: u32 = 1;
@@ -718,25 +643,31 @@ pub mod compare {
     pub const NOT_EQUAL: u32 = 6;
     pub const GREATER_EQUAL: u32 = 7;
     pub const ALWAYS: u32 = 8;
+    }
 }
 
 /// Flags of `UploadImage`.
 pub mod upload_flags {
+    named! {
     /// Stores color multiplied by alpha. The image must hold premultiplied values too, because
     /// WebGL2 copies an image as it is.
     pub const PREMULTIPLIED_ALPHA: u32 = 1;
     /// Closes the image after the copy, and frees its id.
     pub const RELEASE: u32 = 2;
+    }
 }
 
 /// Index formats for `SetIndexBuffer`.
 pub mod index_format {
+    named! {
     pub const UINT16: u32 = 0;
     pub const UINT32: u32 = 1;
+    }
 }
 
 /// Flags of `BeginRenderPass`.
 pub mod pass_flags {
+    named! {
     /// Clear the color target instead of loading it.
     pub const CLEAR_COLOR: u32 = 1;
     /// Clear the depth target instead of loading it.
@@ -746,18 +677,22 @@ pub mod pass_flags {
     pub const STORE_COLOR: u32 = 4;
     /// Store the depth target; without it the depth is discarded, which tile-based GPUs need.
     pub const STORE_DEPTH: u32 = 8;
+    }
 }
 
 /// Resource kinds in `CreateBindGroup` entries.
 pub mod resource_kind {
+    named! {
     pub const BUFFER: u32 = 0;
     pub const TEXTURE: u32 = 1;
     pub const SAMPLER: u32 = 2;
+    }
 }
 
 /// Standard bind group layouts. Every pipeline shares them, so switching pipelines never forces a
 /// rebind of the per-frame group.
 pub mod layout {
+    named! {
     /// Group 0 of render pipelines: per-frame constants and the material table.
     pub const FRAME: u32 = 0;
     /// Group 0 of the culling compute pipelines, plain and of the two occlusion phases: the
@@ -1047,6 +982,7 @@ pub mod layout {
     /// Group 0 of screen-space bounce light's steps: the steps' uniform block, the depth copy, the
     /// horizon step's target, which holds the normal, and the color copy or the traced light.
     pub const BOUNCE: u32 = 71;
+    }
 }
 
 /// Bits of a render pipeline's permutation word, which pick a shader variant. A feature that
@@ -1436,6 +1372,7 @@ pub mod permutation {
 
 /// Bits of a render pipeline's state flags.
 pub mod state_flags {
+    named! {
     /// Draws both faces of each triangle.
     pub const CULL_NONE: u32 = 1;
     /// Draws each pair of vertices as a line one pixel wide, instead of each three as a triangle.
@@ -1482,6 +1419,8 @@ pub mod state_flags {
     /// channel, as capsule shadows blend the shade that a capsule hides into the screen texture's
     /// occlusion without counting the shade twice.
     pub const BLEND_MIN: u32 = 16384;
+    }
+
     /// Every flag.
     pub const ALL: u32 = CULL_NONE
         | LINE_LIST
@@ -1512,6 +1451,7 @@ pub mod state_flags {
 /// read each attribute's whole slot, padding included, and shaders take the components they
 /// declare. Each attribute has a fixed vertex shader location: its place in that order.
 pub mod vertex {
+    named! {
     /// The first texture coordinates: two values.
     pub const UV0: u32 = 1;
     /// The second texture coordinates: two values.
@@ -1540,6 +1480,8 @@ pub mod vertex {
     /// The first vertex shader location of the per-instance attributes, after every location
     /// that a vertex attribute can take.
     pub const INSTANCE_LOCATION: u32 = 9;
+    }
+
     /// The location of the position.
     pub const POSITION: usize = 0;
     /// The location of the normal.
@@ -1549,6 +1491,7 @@ pub mod vertex {
     /// The location of the vertex record: morph data, a generated mesh's record, or leaf cards.
     pub const RECORD_LOCATION: usize = 8;
 
+    named_enum! {
     /// How an attribute's values sit in a vertex. The codes are the TypeScript constants'.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     #[repr(u32)]
@@ -1563,21 +1506,9 @@ pub mod vertex {
         Uint16 = 7,
         Sint16 = 8,
     }
+    }
 
     impl Type {
-        /// Every type, by code.
-        pub const ALL: [Type; 9] = [
-            Type::F32,
-            Type::Unorm8,
-            Type::Snorm8,
-            Type::Unorm16,
-            Type::Snorm16,
-            Type::Uint8,
-            Type::Sint8,
-            Type::Uint16,
-            Type::Sint16,
-        ];
-
         /// Bytes of one value.
         pub const fn bytes(self) -> u32 {
             match self {
@@ -1631,7 +1562,7 @@ pub mod vertex {
 
     /// The types of positions and texture coordinates, by code: floats, and 8-bit and 16-bit
     /// integers, normalized or plain.
-    const ANY: &[Type] = &Type::ALL;
+    const ANY: &[Type] = Type::ALL;
     /// The types of normals and tangents: floats, and normalized signed integers.
     const DIRECTION: &[Type] = &[Type::F32, Type::Snorm8, Type::Snorm16];
     /// The types of colors and joint weights: floats, and normalized unsigned integers.
@@ -3393,140 +3324,24 @@ pub fn decode(words: &[u32]) -> impl Iterator<Item = Result<Command<'_>, DecodeE
     })
 }
 
-/// The bind group layouts that the generated table lists, by name. Each id names one layout: two
-/// layouts at one id make the render worker refuse to start.
-const GENERATED_LAYOUTS: &[(&str, u32)] = &[
-    ("FRAME", layout::FRAME),
-    ("CULL", layout::CULL),
-    ("DRAWS", layout::DRAWS),
-    ("INSTANCES", layout::INSTANCES),
-    ("FINAL", layout::FINAL),
-    ("TEXTURES", layout::TEXTURES),
-    ("MATERIAL_MAPS", layout::MATERIAL_MAPS),
-    ("MATERIAL_MAPS_PARALLAX", layout::MATERIAL_MAPS_PARALLAX),
-    ("MATERIAL_MAPS_SCENE", layout::MATERIAL_MAPS_SCENE),
-    ("FRAME_PARALLAX", layout::FRAME_PARALLAX),
-    ("DEPTH", layout::DEPTH),
-    ("LIGHT_CLUSTERS", layout::LIGHT_CLUSTERS),
-    ("LIGHT_DEPTH", layout::LIGHT_DEPTH),
-    ("LIGHT_DEPTH_MS", layout::LIGHT_DEPTH_MS),
-    ("BLOOM", layout::BLOOM),
-    ("FINAL_BLOOM", layout::FINAL_BLOOM),
-    ("JOINTS", layout::JOINTS),
-    ("SKIN", layout::SKIN),
-    ("COMPUTE_RGBA16_FLOAT", layout::COMPUTE_RGBA16_FLOAT),
-    ("COMPUTE_R32_FLOAT", layout::COMPUTE_R32_FLOAT),
-    ("COMPUTE_RGBA8_UNORM", layout::COMPUTE_RGBA8_UNORM),
-    ("COMPUTE_INSTANCE_BUFFERS", layout::COMPUTE_INSTANCE_BUFFERS),
-    (
-        "COMPUTE_HISTORY_RGBA16_FLOAT",
-        layout::COMPUTE_HISTORY_RGBA16_FLOAT,
-    ),
-    (
-        "COMPUTE_HISTORY_R32_FLOAT",
-        layout::COMPUTE_HISTORY_R32_FLOAT,
-    ),
-    (
-        "COMPUTE_HISTORY_RGBA8_UNORM",
-        layout::COMPUTE_HISTORY_RGBA8_UNORM,
-    ),
-    ("FULLSCREEN_HISTORY", layout::FULLSCREEN_HISTORY),
-    ("FEATURE_ROWS", layout::FEATURE_ROWS),
-    ("DEPTH_PYRAMID", layout::DEPTH_PYRAMID),
-    ("AO_DEPTH", layout::AO_DEPTH),
-    ("AO_DEPTH_MS", layout::AO_DEPTH_MS),
-    ("AO", layout::AO),
-    ("CAPSULE", layout::CAPSULE),
-    ("BACKGROUND", layout::BACKGROUND),
-    ("CLOUDS", layout::CLOUDS),
-    ("CLOUDS_ATMOSPHERE", layout::CLOUDS_ATMOSPHERE),
-    ("CLOUD_HISTORY", layout::CLOUD_HISTORY),
-    ("SUN_REACH", layout::SUN_REACH),
-    ("INSTANCE_INDEX", layout::INSTANCE_INDEX),
-    ("EFFECT", layout::EFFECT),
-    ("EFFECT_DEPTH_MS", layout::EFFECT_DEPTH_MS),
-    ("EFFECT_BLOOM", layout::EFFECT_BLOOM),
-    ("EFFECT_BLOOM_DEPTH_MS", layout::EFFECT_BLOOM_DEPTH_MS),
-    ("BACKGROUND_LAYER", layout::BACKGROUND_LAYER),
-    ("FINAL_EFFECTS", layout::FINAL_EFFECTS),
-    ("FINAL_EFFECTS_DEPTH_MS", layout::FINAL_EFFECTS_DEPTH_MS),
-    ("VIEW_COPY", layout::VIEW_COPY),
-    ("ACCUMULATE", layout::ACCUMULATE),
-    ("DOF_COMPOSITE", layout::DOF_COMPOSITE),
-    ("DOF_COMPOSITE_MS", layout::DOF_COMPOSITE_MS),
-    ("MOTION_FRAME", layout::MOTION_FRAME),
-    ("SSR_REDUCE", layout::SSR_REDUCE),
-    ("SSR_TRACE", layout::SSR_TRACE),
-    ("BOUNCE", layout::BOUNCE),
-    ("WEIGHTED_COMPOSITE", layout::WEIGHTED_COMPOSITE),
-    ("WEIGHTED_DEPTH_MS", layout::WEIGHTED_DEPTH_MS),
-    ("TRANSMISSION_COPY_MS", layout::TRANSMISSION_COPY_MS),
-    ("CLUSTER_CULL", layout::CLUSTER_CULL),
-    ("TAA", layout::TAA),
-    ("TAA_MS", layout::TAA_MS),
-    ("SUBSURFACE_BLUR", layout::SUBSURFACE_BLUR),
-    ("SUBSURFACE_COMPOSITE", layout::SUBSURFACE_COMPOSITE),
-    ("SUBSURFACE_COMPOSITE_MS", layout::SUBSURFACE_COMPOSITE_MS),
-    ("DECAL_DEPTH", layout::DECAL_DEPTH),
-    ("DECAL_DEPTH_MS", layout::DECAL_DEPTH_MS),
-    ("DECAL_FRAME", layout::DECAL_FRAME),
-    ("MATERIAL_SCENE", layout::MATERIAL_SCENE),
-    ("PARTICLE", layout::PARTICLE),
-    ("PARTICLE_SCENE_DEPTH", layout::PARTICLE_SCENE_DEPTH),
-    ("PARTICLE_DEPTH_MS", layout::PARTICLE_DEPTH_MS),
-    ("ATMOSPHERE", layout::ATMOSPHERE),
-    ("EXPOSURE", layout::EXPOSURE),
-    ("MOMENT_COMPOSITE", layout::MOMENT_COMPOSITE),
-    ("MOMENT_DEPTH_MS", layout::MOMENT_DEPTH_MS),
-    ("MOMENT_FRAME", layout::MOMENT_FRAME),
-    ("MOMENT_SMAA_EDGES", layout::MOMENT_SMAA_EDGES),
-    ("MOMENT_SMAA_BLEND", layout::MOMENT_SMAA_BLEND),
-    ("MOMENT_SMAA_RESOLVE", layout::MOMENT_SMAA_RESOLVE),
-];
-
 /// The TypeScript constants for the replay loop, generated from the definitions above.
 pub fn typescript_constants() -> String {
     let mut out = String::from(
         "// Generated by `cargo test -p null3d-gpu` from crates/null3d-gpu/src/drawlist.rs.\n\
          // Do not edit: set NULL3D_UPDATE_GENERATED=1 and run that command to rewrite it.\n\n",
     );
-    for op in Op::ALL {
+    for &op in Op::ALL {
         out.push_str(&format!("export const OP_{} = {};\n", op.name(), op as u8));
     }
     out.push_str(&format!("\nexport const NO_TARGET = {NO_TARGET};\n\n"));
+    let type_names: Vec<String> = vertex::Type::ALL.iter().map(|ty| ty.name()).collect();
+    let vertex_types: Vec<(&str, u32)> = type_names
+        .iter()
+        .zip(vertex::Type::ALL)
+        .map(|(name, &ty)| (name.as_str(), ty as u32))
+        .collect();
     let groups: &[(&str, &[(&str, u32)])] = &[
-        (
-            "FORMAT",
-            &[
-                ("NONE", format::NONE),
-                ("CANVAS", format::CANVAS),
-                ("RGBA8_UNORM", format::RGBA8_UNORM),
-                ("BGRA8_UNORM", format::BGRA8_UNORM),
-                ("RGBA16_FLOAT", format::RGBA16_FLOAT),
-                ("DEPTH24_PLUS", format::DEPTH24_PLUS),
-                ("DEPTH32_FLOAT", format::DEPTH32_FLOAT),
-                ("RGBA32_FLOAT", format::RGBA32_FLOAT),
-                ("R32_UINT", format::R32_UINT),
-                ("RGBA8_UNORM_SRGB", format::RGBA8_UNORM_SRGB),
-                ("RG11B10_UFLOAT", format::RG11B10_UFLOAT),
-                ("ASTC_4X4_UNORM", format::ASTC_4X4_UNORM),
-                ("ASTC_4X4_UNORM_SRGB", format::ASTC_4X4_UNORM_SRGB),
-                ("BC7_RGBA_UNORM", format::BC7_RGBA_UNORM),
-                ("BC7_RGBA_UNORM_SRGB", format::BC7_RGBA_UNORM_SRGB),
-                ("ETC2_RGB8_UNORM", format::ETC2_RGB8_UNORM),
-                ("ETC2_RGB8_UNORM_SRGB", format::ETC2_RGB8_UNORM_SRGB),
-                ("ETC2_RGBA8_UNORM", format::ETC2_RGBA8_UNORM),
-                ("ETC2_RGBA8_UNORM_SRGB", format::ETC2_RGBA8_UNORM_SRGB),
-                ("RGB9E5_UFLOAT", format::RGB9E5_UFLOAT),
-                ("R32_FLOAT", format::R32_FLOAT),
-                ("BC6H_RGB_UFLOAT", format::BC6H_RGB_UFLOAT),
-                ("DEPTH16_UNORM", format::DEPTH16_UNORM),
-                ("RGBA32_UINT", format::RGBA32_UINT),
-                ("RG16_FLOAT", format::RG16_FLOAT),
-                ("R16_FLOAT", format::R16_FLOAT),
-                ("R8_UNORM", format::R8_UNORM),
-            ],
-        ),
+        ("FORMAT", format::NAMES),
         (
             "VIEW",
             &[
@@ -3537,143 +3352,21 @@ pub fn typescript_constants() -> String {
                 ("CUBE_FACES", view::CUBE_FACES),
             ],
         ),
-        (
-            "ADDRESS",
-            &[
-                ("CLAMP_TO_EDGE", address::CLAMP_TO_EDGE),
-                ("REPEAT", address::REPEAT),
-                ("MIRROR_REPEAT", address::MIRROR_REPEAT),
-            ],
-        ),
-        (
-            "FILTER",
-            &[("NEAREST", filter::NEAREST), ("LINEAR", filter::LINEAR)],
-        ),
-        (
-            "COMPARE",
-            &[
-                ("NONE", compare::NONE),
-                ("NEVER", compare::NEVER),
-                ("LESS", compare::LESS),
-                ("EQUAL", compare::EQUAL),
-                ("LESS_EQUAL", compare::LESS_EQUAL),
-                ("GREATER", compare::GREATER),
-                ("NOT_EQUAL", compare::NOT_EQUAL),
-                ("GREATER_EQUAL", compare::GREATER_EQUAL),
-                ("ALWAYS", compare::ALWAYS),
-            ],
-        ),
-        (
-            "UPLOAD",
-            &[
-                ("PREMULTIPLIED_ALPHA", upload_flags::PREMULTIPLIED_ALPHA),
-                ("RELEASE", upload_flags::RELEASE),
-            ],
-        ),
-        (
-            "INDEX_FORMAT",
-            &[
-                ("UINT16", index_format::UINT16),
-                ("UINT32", index_format::UINT32),
-            ],
-        ),
-        (
-            "PASS",
-            &[
-                ("CLEAR_COLOR", pass_flags::CLEAR_COLOR),
-                ("CLEAR_DEPTH", pass_flags::CLEAR_DEPTH),
-                ("STORE_COLOR", pass_flags::STORE_COLOR),
-                ("STORE_DEPTH", pass_flags::STORE_DEPTH),
-            ],
-        ),
-        (
-            "RESOURCE",
-            &[
-                ("BUFFER", resource_kind::BUFFER),
-                ("TEXTURE", resource_kind::TEXTURE),
-                ("SAMPLER", resource_kind::SAMPLER),
-            ],
-        ),
-        ("LAYOUT", GENERATED_LAYOUTS),
+        ("ADDRESS", address::NAMES),
+        ("FILTER", filter::NAMES),
+        ("COMPARE", compare::NAMES),
+        ("UPLOAD", upload_flags::NAMES),
+        ("INDEX_FORMAT", index_format::NAMES),
+        ("PASS", pass_flags::NAMES),
+        ("RESOURCE", resource_kind::NAMES),
+        ("LAYOUT", layout::NAMES),
         ("PERMUTATION", &permutation::NAMES),
-        (
-            "VERTEX",
-            &[
-                ("UV0", vertex::UV0),
-                ("UV1", vertex::UV1),
-                ("TANGENT", vertex::TANGENT),
-                ("COLOR", vertex::COLOR),
-                ("JOINTS", vertex::JOINTS),
-                ("WEIGHTS", vertex::WEIGHTS),
-                ("MORPH", vertex::MORPH),
-                ("ALL", vertex::ALL),
-                ("CARDS", vertex::CARDS),
-                ("CARD_RANK_SCALE", vertex::CARD_RANK_SCALE),
-                ("INSTANCE_LOCATION", vertex::INSTANCE_LOCATION),
-            ],
-        ),
-        (
-            "VERTEX_TYPE",
-            &[
-                ("F32", vertex::Type::F32 as u32),
-                ("UNORM8", vertex::Type::Unorm8 as u32),
-                ("SNORM8", vertex::Type::Snorm8 as u32),
-                ("UNORM16", vertex::Type::Unorm16 as u32),
-                ("SNORM16", vertex::Type::Snorm16 as u32),
-                ("UINT8", vertex::Type::Uint8 as u32),
-                ("SINT8", vertex::Type::Sint8 as u32),
-                ("UINT16", vertex::Type::Uint16 as u32),
-                ("SINT16", vertex::Type::Sint16 as u32),
-            ],
-        ),
-        (
-            "STATE",
-            &[
-                ("CULL_NONE", state_flags::CULL_NONE),
-                ("LINE_LIST", state_flags::LINE_LIST),
-                ("CULL_FRONT", state_flags::CULL_FRONT),
-                ("NO_DEPTH_WRITE", state_flags::NO_DEPTH_WRITE),
-                ("NO_DEPTH_TEST", state_flags::NO_DEPTH_TEST),
-                ("BLEND", state_flags::BLEND),
-                ("BLEND_NORMAL", state_flags::BLEND_NORMAL),
-                ("BLEND_ADDITIVE", state_flags::BLEND_ADDITIVE),
-                ("BLEND_MULTIPLY", state_flags::BLEND_MULTIPLY),
-                ("DEPTH_EQUAL", state_flags::DEPTH_EQUAL),
-                ("NO_COLOR_WRITE", state_flags::NO_COLOR_WRITE),
-                ("ALPHA_TO_COVERAGE", state_flags::ALPHA_TO_COVERAGE),
-                ("DEPTH_OR_EQUAL", state_flags::DEPTH_OR_EQUAL),
-                ("CLOUD_SHADOWS_ONLY", state_flags::CLOUD_SHADOWS_ONLY),
-                ("MIRRORED", state_flags::MIRRORED),
-                ("COLOR_RED_ONLY", state_flags::COLOR_RED_ONLY),
-                ("BLEND_MIN", state_flags::BLEND_MIN),
-            ],
-        ),
+        ("VERTEX", vertex::NAMES),
+        ("VERTEX_TYPE", &vertex_types),
+        ("STATE", state_flags::NAMES),
         ("TEMPLATE", &template::NAMES),
-        (
-            "BUFFER_USAGE",
-            &[
-                ("MAP_READ", buffer_usage::MAP_READ),
-                ("COPY_SRC", buffer_usage::COPY_SRC),
-                ("COPY_DST", buffer_usage::COPY_DST),
-                ("INDEX", buffer_usage::INDEX),
-                ("VERTEX", buffer_usage::VERTEX),
-                ("UNIFORM", buffer_usage::UNIFORM),
-                ("STORAGE", buffer_usage::STORAGE),
-                ("INDIRECT", buffer_usage::INDIRECT),
-                ("DROP_COUNTED", buffer_usage::DROP_COUNTED),
-            ],
-        ),
-        (
-            "TEXTURE_USAGE",
-            &[
-                ("COPY_SRC", texture_usage::COPY_SRC),
-                ("COPY_DST", texture_usage::COPY_DST),
-                ("TEXTURE_BINDING", texture_usage::TEXTURE_BINDING),
-                ("STORAGE_BINDING", texture_usage::STORAGE_BINDING),
-                ("RENDER_ATTACHMENT", texture_usage::RENDER_ATTACHMENT),
-                ("TRANSIENT_ATTACHMENT", texture_usage::TRANSIENT_ATTACHMENT),
-            ],
-        ),
+        ("BUFFER_USAGE", buffer_usage::NAMES),
+        ("TEXTURE_USAGE", texture_usage::NAMES),
         (
             "SIZE",
             &[
@@ -4354,10 +4047,12 @@ mod tests {
 
     #[test]
     fn every_format_code_is_unique_and_has_a_block_size() {
-        for (k, &code) in format::ALL.iter().enumerate() {
+        for (k, &(name, code)) in format::NAMES.iter().enumerate() {
             assert!(
-                !format::ALL[k + 1..].contains(&code),
-                "format {code} is listed twice"
+                format::NAMES[k + 1..]
+                    .iter()
+                    .all(|&(_, other)| other != code),
+                "format {name} shares the code {code}"
             );
             assert!(code < format::CODES);
             assert!(format::is_known(code));
@@ -4510,7 +4205,7 @@ mod tests {
     #[test]
     fn generated_layout_ids_are_unique() {
         let mut ids = std::collections::BTreeMap::new();
-        for &(name, id) in GENERATED_LAYOUTS {
+        for &(name, id) in layout::NAMES {
             if let Some(first) = ids.insert(id, name) {
                 panic!("{name} and {first} both take layout {id}");
             }
