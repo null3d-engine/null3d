@@ -6,12 +6,14 @@ import { createCity, groundWgsl } from './city';
 import { createFacades } from './facades';
 import { planSkyline } from './skyline';
 import { TierCuts } from './tier';
+import { TIER_CARS, trafficCount } from './traffic';
 import { partsWithout } from './without';
 
 interface RecordedBatch {
 	count: number;
 	active: number;
 	casts: boolean | undefined;
+	receives: boolean;
 	positions: { set(values: readonly number[], at: number): void };
 	rotations: { set(values: readonly number[], at: number): void };
 	scales: { set(values: readonly number[], at: number): void };
@@ -19,6 +21,7 @@ interface RecordedBatch {
 	markDirty(): void;
 	setActiveCount(count: number): void;
 	setCastShadows(cast: boolean): void;
+	setReceiveShadows(receive: boolean): void;
 }
 
 interface RecordedLight {
@@ -27,9 +30,11 @@ interface RecordedLight {
 	intensity: number;
 	range: number;
 	casts: boolean;
+	visible: boolean;
 	setIntensity(value: number): void;
 	setRange(value: number): void;
 	setCastShadows(cast: boolean): void;
+	setVisible(on: boolean): void;
 	setDirection(): void;
 }
 
@@ -76,6 +81,7 @@ function world() {
 			count,
 			active: count,
 			casts: options.castShadows as boolean | undefined,
+			receives: options.receiveShadows === true,
 			positions: { set() {} },
 			rotations: { set() {} },
 			scales: { set() {} },
@@ -86,6 +92,9 @@ function world() {
 			},
 			setCastShadows(cast) {
 				batch.casts = cast;
+			},
+			setReceiveShadows(receive) {
+				batch.receives = receive;
 			},
 		};
 		batches.push(batch);
@@ -98,6 +107,7 @@ function world() {
 			intensity: Number(options.intensity ?? 0),
 			range: Number(options.range ?? 0),
 			casts: options.castShadows === true,
+			visible: true,
 			setIntensity(value) {
 				light.intensity = value;
 			},
@@ -106,6 +116,9 @@ function world() {
 			},
 			setCastShadows(cast) {
 				light.casts = cast;
+			},
+			setVisible(on) {
+				light.visible = on;
 			},
 			setDirection() {},
 		};
@@ -169,7 +182,9 @@ describe('the lowest quality tier of the city', () => {
 		// Each soft lamp keeps its point light at full strength and draws no shadowed spot.
 		const soft = lights.filter((light) => light.options.angle === 1.5);
 		expect(soft.length).toBe(12);
-		expect(soft.every((light) => !light.casts && light.intensity === 0)).toBe(true);
+		expect(soft.every((light) => !light.casts && !light.visible && light.intensity === 0)).toBe(
+			true,
+		);
 		const points = lights.filter((light) => light.kind === 'point');
 		expect(points.length).toBe(162);
 		expect(points.every((light) => light.intensity > 0)).toBe(true);
@@ -190,7 +205,7 @@ describe('the lowest quality tier of the city', () => {
 		expect(stains.map((batch) => batch.count)).toEqual([10, 11]);
 		expect(stains.every((batch) => batch.active === batch.count)).toBe(true);
 		expect(posts.every((batch) => batch.casts === true)).toBe(true);
-		expect(soft.every((light) => light.casts && light.intensity > 0)).toBe(true);
+		expect(soft.every((light) => light.casts && light.visible && light.intensity > 0)).toBe(true);
 		expect(steel?.masked).toBe(true);
 		const half = points.filter((light) => Math.abs(light.intensity - 2200 * 0.74) < 1e-6);
 		expect(half.length).toBe(12);
@@ -198,7 +213,9 @@ describe('the lowest quality tier of the city', () => {
 		// Entering the tier again cuts them again, and leaving does not make the stains twice.
 		city.fit('low', true);
 		expect(stains.every((batch) => batch.active === 0)).toBe(true);
-		expect(soft.every((light) => !light.casts && light.intensity === 0)).toBe(true);
+		expect(soft.every((light) => !light.casts && !light.visible && light.intensity === 0)).toBe(
+			true,
+		);
 		expect(steel?.masked).toBe(false);
 		city.fit('low', false);
 		expect(counters.decals).toBe(2);
@@ -222,16 +239,20 @@ describe('the lowest quality tier of the skyline', () => {
 		const facades = createFacades(context as never, partsWithout('neon,bridges'), skyline);
 		const towers = batches[0] as RecordedBatch;
 		const steel = batches[3] as RecordedBatch;
-		const near = skyline.buildings.length + skyline.upper.length;
-		expect(towers.count).toBe(near + skyline.outer.length);
+		const near = skyline.buildings.length;
+		expect(towers.count).toBe(
+			skyline.buildings.length + skyline.upper.length + skyline.outer.length,
+		);
 		expect(steel.count).toBeGreaterThan(0);
 
 		facades.fit('low', true);
 		expect(towers.active).toBe(near);
+		expect(towers.receives).toBe(false);
 		expect(steel.active).toBe(0);
 
 		facades.fit('low', false);
 		expect(towers.active).toBe(towers.count);
+		expect(towers.receives).toBe(true);
 		expect(steel.active).toBe(steel.count);
 	});
 });
@@ -257,8 +278,8 @@ function tierRig(options: { fog?: boolean; shafts?: boolean; passMade?: boolean 
 		},
 	};
 	const sun = {
-		setShadow({ angularSize }: { angularSize?: number }) {
-			calls.push(`shadow:${angularSize}`);
+		setShadow({ angularSize, distance }: { angularSize?: number; distance?: number }) {
+			calls.push(`shadow:${angularSize}:${distance}`);
 		},
 	};
 	const wet = {
@@ -303,7 +324,10 @@ function tierRig(options: { fog?: boolean; shafts?: boolean; passMade?: boolean 
 			hud,
 			aerialPerspective: 2,
 			sunAngularSize: 0.0093,
+			shadowDistance: 700,
+			lowestShadowDistance: 260,
 			mist: () => [{ center: [0, 0, 0], size: [1, 1, 1] }] as never,
+			post: (lowest) => calls.push(`post:${lowest}`),
 			refresh: () => calls.push('refresh'),
 		},
 		false,
@@ -320,7 +344,8 @@ describe('the lowest quality tier controller', () => {
 		expect(calls).toContain('shafts:false');
 		expect(calls).toContain('aerial:0');
 		expect(calls).toContain('volumes:0');
-		expect(calls).toContain('shadow:0');
+		expect(calls).toContain('shadow:0:260');
+		expect(calls).toContain('post:true');
 		expect(calls).toContain('rain:0');
 		expect(calls).toContain('mirror:false');
 		expect(calls.at(-1)).toBe('refresh');
@@ -331,7 +356,8 @@ describe('the lowest quality tier controller', () => {
 		expect(hud.on).toEqual({ fog: true, shafts: true });
 		expect(calls).toContain('aerial:2');
 		expect(calls).toContain('volumes:1');
-		expect(calls).toContain('shadow:0.0093');
+		expect(calls).toContain('shadow:0.0093:700');
+		expect(calls).toContain('post:false');
 		expect(calls).toContain('mirror:true');
 		expect(calls).toContain('bind:true');
 		expect(calls).toContain('rain:0.85');
@@ -368,5 +394,15 @@ describe('the lowest quality tier controller', () => {
 		expect(hud.on).toEqual({ fog: true, shafts: true });
 		expect(calls).toContain('show:fog:true');
 		expect(calls).toContain('shafts:true');
+	});
+});
+
+describe('the lowest quality tier of the traffic', () => {
+	it('caps the lanes cars in the tier while the stronger presets keep their counts', () => {
+		expect(TIER_CARS).toBe(1500);
+		expect(trafficCount(6000, true)).toBe(TIER_CARS);
+		expect(trafficCount(6000, false)).toBe(6000);
+		expect(trafficCount(9000, false)).toBe(9000);
+		expect(trafficCount(800, true)).toBe(800);
 	});
 });

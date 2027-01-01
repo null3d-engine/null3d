@@ -55,6 +55,7 @@ describe('createAirEffects', () => {
 		const nozzles = [{} as Object3D, {} as Object3D];
 		const air = await createAirEffects(unused, nozzles, sign, partsWithout('trails,sparks'));
 		expect(() => air.update()).not.toThrow();
+		expect(() => air.setVisible(false)).not.toThrow();
 	});
 
 	it('still builds the trails when only the sparks are left out', async () => {

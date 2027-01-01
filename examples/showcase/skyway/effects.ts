@@ -11,6 +11,8 @@ import type { Blade } from './skyline';
 export interface AirEffects {
 	/** Moves the particles. Call once per frame, in the late update. */
 	update(): void;
+	/** Shows or hides the trails and the sparks, such as when the lowest quality tier leaves them out. */
+	setVisible(on: boolean): void;
 }
 
 /**
@@ -75,6 +77,9 @@ export async function createAirEffects(
 	return {
 		update() {
 			for (const system of systems) system.update();
+		},
+		setVisible(on) {
+			for (const system of systems) system.object.setVisible(on);
 		},
 	};
 }

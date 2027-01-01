@@ -47,11 +47,12 @@ export function createFacades(
 	const parts = fittings(planned, upper);
 	const byDistance = (a: { x: number; z: number; height: number }, b: typeof a): number =>
 		Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z) || b.height - a.height;
-	// The city's own towers come first, so the lowest tier draws them alone and leaves the far
-	// towers out.
-	const near = [...planned, ...upper].sort(byDistance);
+	// The city's own towers come first, then their setbacks and the far towers, so the lowest tier
+	// draws the city's own towers alone and leaves the setbacks and far towers out.
+	const near = [...planned].sort(byDistance);
+	const setbacks = [...upper].sort(byDistance);
 	const far = without.has('outer') ? [] : [...outer].sort(byDistance);
-	const buildings = [...near, ...far];
+	const buildings = [...near, ...setbacks, ...far];
 	// A bay holds a window of a fixed size in world units, with the frame around it and the pier
 	// between two windows, so one window is the same size on every tower.
 	const facades = createFacade(ctx, {
@@ -142,8 +143,12 @@ fn surface(input: SurfaceInput) -> Surface {
 	return {
 		fit(_preset, lowest = false) {
 			// Every tower draws at every preset. The lowest tier draws the city's own towers alone,
-			// since its far towers cost a draw and shadow pass for a skyline seen through haze.
+			// since its setbacks and far towers cost draws and shadow casters for a skyline seen
+			// through haze.
 			batch.setActiveCount(without.has('towers') ? 0 : lowest ? near.length : buildings.length);
+			// The tier's walls take no sun shadow: its shadow lookup is the largest cost of the
+			// wall's pixels, and its shadows still fall on the streets and the car.
+			batch.setReceiveShadows(!lowest && !without.has('shadows'));
 			mastBatch.setActiveCount(masts.length);
 			beaconBatch.setActiveCount(masts.length);
 			rooftops.setLowest(lowest);

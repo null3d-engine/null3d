@@ -26,8 +26,14 @@ export interface TierTargets {
 	readonly aerialPerspective: number;
 	/** The sun's angular size that the four presets use, which softens their shadow edges. */
 	readonly sunAngularSize: number;
+	/** How far the sun's shadows reach on the four presets, in meters. */
+	readonly shadowDistance: number;
+	/** How far the sun's shadows reach in the tier, in meters. */
+	readonly lowestShadowDistance: number;
 	/** The local mist boxes that the four presets draw. */
 	mist(): readonly LocalFogVolumeOptions[];
+	/** Turns the scene's own post effects on or off with the tier. */
+	post?(lowest: boolean): void;
 	/** Re-posts the HUD after a tier change, so its fog and shaft buttons match the scene. */
 	refresh?(): void;
 }
@@ -68,13 +74,17 @@ export class TierCuts {
 			stage.setShafts(false);
 			stage.setAerialPerspective(0);
 			stage.setVolumes([]);
-			sun.setShadow({ angularSize: 0 });
+			sun.setShadow({ angularSize: 0, distance: this.targets.lowestShadowDistance });
 			wet.setRain(0);
 			reflection.setEnabled(false);
+			this.targets.post?.(true);
 		} else {
 			stage.setAerialPerspective(this.targets.aerialPerspective);
 			stage.setVolumes(this.targets.mist());
-			sun.setShadow({ angularSize: this.targets.sunAngularSize });
+			sun.setShadow({
+				angularSize: this.targets.sunAngularSize,
+				distance: this.targets.shadowDistance,
+			});
 			const mirror: Texture | undefined = reflection.setEnabled(true);
 			if (mirror) city.setCarMirror(mirror);
 			wet.setRain(rain);
@@ -85,6 +95,7 @@ export class TierCuts {
 			} finally {
 				this.restoring = false;
 			}
+			this.targets.post?.(false);
 		}
 		this.targets.refresh?.();
 	}

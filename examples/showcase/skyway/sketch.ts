@@ -54,6 +54,8 @@ export { SHOTS };
 
 /** How far from the camera the towers cast shadows, in meters. */
 const SHADOW_DISTANCE = 700;
+/** How far the sun's shadows reach in the lowest tier, in meters: near the camera alone. */
+export const LOWEST_SHADOW_DISTANCE = 260;
 /** The sun's angular size, which softens a shadow as its distance from its caster grows. */
 export const SUN_ANGULAR_SIZE = 0.0093;
 /** The camera's vertical field of view in degrees. */
@@ -245,7 +247,7 @@ export default defineSketch(async (ctx) => {
 		// quality control lowers them when the frame rate needs it.
 		castShadows: !WITHOUT.has('shadows'),
 		shadow: {
-			distance: SHADOW_DISTANCE,
+			distance: tier ? LOWEST_SHADOW_DISTANCE : SHADOW_DISTANCE,
 			cascades: 3,
 			normalBias: 1.5,
 			bias: 1,
@@ -292,8 +294,8 @@ export default defineSketch(async (ctx) => {
 		bloom: { intensity: 0.55, threshold: 1 },
 		ao: { radius: 1.4 },
 		// The lanes and the hovering camera move fast, so the traffic smears along its path. The
-		// preset's motion blur samples set the cost.
-		motionBlur: { shutter: 0.5 },
+		// preset's motion blur samples set the cost; the lowest tier leaves the blur out.
+		...(tier ? {} : { motionBlur: { shutter: 0.5 } }),
 	});
 	// The governor settles the render scale while it runs, so a measurement that must compare one
 	// drawing with another fixes the scale and stops the governor's steps.
@@ -387,8 +389,9 @@ export default defineSketch(async (ctx) => {
 	const fit = (lowest: boolean): void => {
 		facades.fit(quality.preset, lowest);
 		city.fit(quality.preset, lowest);
-		traffic?.fit(quality.preset);
+		traffic?.fit(quality.preset, lowest);
 		roamers?.fit(quality.preset);
+		air.setVisible(!lowest);
 	};
 	fit(tier);
 
@@ -410,7 +413,7 @@ export default defineSketch(async (ctx) => {
 		lit = share;
 		facades.power(share);
 		city.power(share);
-		showExposure(share);
+		if (!quality.governor.lowest) showExposure(share);
 	};
 	// The held frame runs no update, so the city already holds the hour's light.
 	showLights(stage.lamps);
@@ -495,7 +498,7 @@ export default defineSketch(async (ctx) => {
 		focus: TARGET,
 		extra: (): readonly HudGroup[] => [
 			radioGroup('view', 'View', VIEW_OPTIONS, hero.view),
-			radioGroup('traffic', 'Traffic', TRAFFIC_OPTIONS, String(traffic?.count ?? CARS.low)),
+			radioGroup('traffic', 'Traffic', TRAFFIC_OPTIONS, String(traffic?.picked ?? CARS.low)),
 		],
 	});
 	// The lowest tier's cuts reach the parts that do not read the HUD, and give back the visitor's
@@ -510,7 +513,16 @@ export default defineSketch(async (ctx) => {
 			hud: controls,
 			aerialPerspective: AERIAL_PERSPECTIVE,
 			sunAngularSize: SUN_ANGULAR_SIZE,
+			shadowDistance: SHADOW_DISTANCE,
+			lowestShadowDistance: LOWEST_SHADOW_DISTANCE,
 			mist: () => skywayMist(WITHOUT),
+			post: (lowest) => {
+				if (lowest) post.set({ motionBlur: false, localExposure: false });
+				else {
+					post.set({ motionBlur: { shutter: 0.5 } });
+					showExposure(lit);
+				}
+			},
 			refresh: () => film?.refresh(),
 		},
 		tier,

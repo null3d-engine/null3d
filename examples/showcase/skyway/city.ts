@@ -402,19 +402,20 @@ export function createCity(
 			}),
 		);
 		softShares.push(share);
-		if (head.soft)
-			softLights.push(
-				scene.createSpotLight({
-					position: [head.x, head.y, head.z],
-					direction: [0, -1, 0],
-					color: colour,
-					intensity: lowest ? 0 : LAMP_INTENSITY * (1 - LAMP_POINT_SHARE),
-					range: LAMP_RANGE[ctx.quality.preset],
-					...SOFT_SPOT,
-					castShadows: !lowest,
-					shadow: { angularSize: SOFT_LAMP_ANGLE },
-				}),
-			);
+		if (head.soft) {
+			const spot = scene.createSpotLight({
+				position: [head.x, head.y, head.z],
+				direction: [0, -1, 0],
+				color: colour,
+				intensity: lowest ? 0 : LAMP_INTENSITY * (1 - LAMP_POINT_SHARE),
+				range: LAMP_RANGE[ctx.quality.preset],
+				...SOFT_SPOT,
+				castShadows: !lowest,
+				shadow: { angularSize: SOFT_LAMP_ANGLE },
+			});
+			if (lowest) spot.setVisible(false);
+			softLights.push(spot);
+		}
 	}
 	const headGlow = materials.shader({
 		wgsl: /* wgsl */ `
@@ -565,6 +566,7 @@ fn surface(input: SurfaceInput) -> Surface {
 			for (const light of softLights) {
 				light.setRange(LAMP_RANGE[preset]);
 				light.setCastShadows(!lowest);
+				light.setVisible(!lowest);
 			}
 			if (masks) steel.setSurfaceMasks(lowest ? false : STEEL_MASKS);
 			const casts = shadowCasters && !lowest;

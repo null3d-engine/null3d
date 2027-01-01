@@ -197,6 +197,8 @@ export function createRooftops(
 	const box = geometry.box();
 	const shades = !without.has('shadows');
 	/** Draws `boxes` as one batch, with the four values that `values` gives each of them. */
+	/** Every batch of detail, which the lowest tier leaves out. */
+	const detailBatches: { batch: InstanceBatch; count: number }[] = [];
 	const draw = (
 		boxes: readonly Box[],
 		material: ReturnType<typeof materials.shader>,
@@ -217,6 +219,7 @@ export function createRooftops(
 			if (values) (batch.values as Float32Array).set(values(k), k * 4);
 		});
 		batch.markDirty(0, boxes.length);
+		detailBatches.push({ batch, count: boxes.length });
 		return batch;
 	};
 	const metal = materials.shader({ wgsl: steelWgsl, contactShadows: false });
@@ -239,7 +242,7 @@ export function createRooftops(
 		lights.push(material);
 		return material;
 	};
-	const steelBatch = without.has('roofs') ? undefined : draw(steel, metal);
+	if (!without.has('roofs')) draw(steel, metal);
 	if (!without.has('neon')) {
 		const tubes = light(neonWgsl);
 		draw(neon, tubes, (k) => [(neon[k]?.color ?? 0) % NEON_COLOURS, 0, 0, 0], EFFECT_LAYER);
@@ -310,7 +313,7 @@ export function createRooftops(
 			for (const material of lights) material.setUniform('power', 0.3 + 0.7 * share);
 		},
 		setLowest(lowest) {
-			steelBatch?.setActiveCount(lowest ? 0 : steel.length);
+			for (const { batch, count } of detailBatches) batch.setActiveCount(lowest ? 0 : count);
 		},
 	};
 }
