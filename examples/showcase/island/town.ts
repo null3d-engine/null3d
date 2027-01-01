@@ -2951,6 +2951,19 @@ fn surface(input: SurfaceInput) -> Surface {
 `;
 
 /**
+ * The options of the plain material that the tier draws a stone with: its own color and colors, and
+ * no alpha mask. The masked shader cuts the harbor rubble at the waterline by a per-copy alpha, and
+ * the plain material would cut whole stones by it instead.
+ */
+export function plainWetStoneOptions(part: Pick<Part, 'maps'>) {
+	return {
+		vertexColors: true as const,
+		roughness: 1,
+		...(part.maps.map !== undefined && { map: part.maps.map }),
+	};
+}
+
+/**
  * A stone material of the model's own maps, with the sea's wet band and the weed under it. What lies
  * under the lowest height, in meters, does not draw.
  */
@@ -2962,14 +2975,7 @@ function wetStone(
 ) {
 	// The tier's coast stones draw with the engine's plain lit material over their own maps and
 	// colors, without the sea's wet band and weed shader.
-	if (scans.plain)
-		return materials.standard({
-			vertexColors: true,
-			roughness: 1,
-			alphaMode: 'mask',
-			alphaCutoff: 0.5,
-			...(part.maps.map !== undefined && { map: part.maps.map }),
-		});
+	if (scans.plain) return materials.standard(plainWetStoneOptions(part));
 	const white = () => textures.fromData({ width: 1, height: 1, data: new Uint8Array(4).fill(255) });
 	return materials.shader({
 		wgsl: WET_STONE,
@@ -6153,7 +6159,11 @@ async function settleLandmarks(
 						return undefined;
 					}),
 	]);
-	const scans = loaded && { ...loaded, ...(ground && { ground: townGround(ctx, ground) }) };
+	// A plain tier start loads no scan arrays, and nothing it draws reads the ground picture.
+	const scans = loaded && {
+		...loaded,
+		...(ground && !loaded.plain && { ground: townGround(ctx, ground) }),
+	};
 	if (scans)
 		for (const [dressed, name, look] of waiting) {
 			dressed.setMaterial(townSurface(ctx, scans, name, look));

@@ -89,3 +89,44 @@ export function islandTierCuts(tier: boolean): IslandTierCuts {
 		bounce: !tier,
 	};
 }
+
+/** The live quality settings that the Island's tier writes, and the ones it gives back. */
+export type IslandTierSettings = {
+	readonly physicalSky: boolean;
+	readonly farCascadeInterval: number;
+	readonly maxAnisotropy: number;
+	readonly landShadowSteps: 0 | 16 | 20 | 24 | 32;
+};
+
+/** The Island's own look above the tier, which the tier replaces and gives back. */
+export const ISLAND_OWN: Readonly<
+	Pick<IslandTierSettings, 'physicalSky' | 'farCascadeInterval' | 'maxAnisotropy'>
+> = {
+	physicalSky: true,
+	farCascadeInterval: 2,
+	maxAnisotropy: 16,
+};
+
+/**
+ * The live settings that the Island's tier writes: the analytic sky, the far shadow cadence, the
+ * anisotropic filtering and no far sun shadow steps.
+ */
+export function islandTierValues(cuts: IslandTierCuts): IslandTierSettings {
+	return {
+		physicalSky: cuts.physicalSky,
+		farCascadeInterval: cuts.farCascadeInterval,
+		maxAnisotropy: cuts.maxAnisotropy,
+		landShadowSteps: cuts.landShadowSteps ?? 0,
+	};
+}
+
+/**
+ * The live settings that the Island gives back when the tier ends: its own sky, far shadow cadence
+ * and anisotropic filtering, and the current preset's far sun shadow steps, which the preset owns
+ * and the tier does not.
+ */
+export function islandOwnValues(
+	presetLandShadowSteps: IslandTierSettings['landShadowSteps'],
+): IslandTierSettings {
+	return { ...ISLAND_OWN, landShadowSteps: presetLandShadowSteps };
+}

@@ -1514,27 +1514,28 @@ export function createLand(
 	// The tier's weak GPUs draw the ground with the engine's plain lit material over its own vertex
 	// colors, without the scan layers, their borders and their noise.
 	const plain = scans.plain || quality.governor.lowest;
-	const material = plain
-		? materials.standard({ vertexColors: true, roughness: 1 })
-		: materials.shader({
-				wgsl: groundWgsl,
-				vertexColors: true,
-				roughness: 1,
-				uniforms: {
-					gravel: [...RAKED],
-					spacing: RAKE.spacing,
-					box: [RAKE_BOX.x, RAKE_BOX.z, RAKE_BOX.size, RAKE_BOX.size],
-					water: WATER,
-					ripples: 0,
-					bedLight: 1,
-					relief: 0,
-				},
-				textures: {
-					scanColor: scans.color,
-					scanDetail: scans.detail,
-					rake: rakeMap(textures),
-				},
-			});
+	const material =
+		scans.plain || quality.governor.lowest
+			? materials.standard({ vertexColors: true, roughness: 1 })
+			: materials.shader({
+					wgsl: groundWgsl,
+					vertexColors: true,
+					roughness: 1,
+					uniforms: {
+						gravel: [...RAKED],
+						spacing: RAKE.spacing,
+						box: [RAKE_BOX.x, RAKE_BOX.z, RAKE_BOX.size, RAKE_BOX.size],
+						water: WATER,
+						ripples: 0,
+						bedLight: 1,
+						relief: 0,
+					},
+					textures: {
+						scanColor: scans.color,
+						scanDetail: scans.detail,
+						rake: rakeMap(textures),
+					},
+				});
 	const ground = scene.createMesh({
 		mesh: geometry.fromArrays(arrays),
 		material,

@@ -48,7 +48,7 @@ import { GOLF, SEA_LEVEL } from './island';
 import { createLand } from './land';
 import { LIFE_MODEL, loadLifeModels, plantFiles } from './models';
 import { inTurns } from './pace';
-import { islandTierCuts, partsOf } from './parts';
+import { ISLAND_OWN, islandOwnValues, islandTierCuts, islandTierValues, partsOf } from './parts';
 import { groundHeight, ROADS } from './plan';
 import { createPoolWater } from './poolwater';
 import { type RoadPoint, SPINE } from './routes';
@@ -604,23 +604,11 @@ export default defineSketch(
 		let tier = ctx.quality.governor.lowest;
 		/** The island's cuts in the lowest quality tier, or its fuller look above it. */
 		const cuts = islandTierCuts(tier);
-		/** The preset's far shadow steps, which the tier sets to none and restores on exit. */
-		const savedLandShadowSteps = ctx.quality.settings.landShadowSteps;
-		/** The live settings that Island chose above the tier, which the tier replaces and gives back. */
-		type TierOwnSettings = Pick<
-			typeof ctx.quality.settings,
-			'physicalSky' | 'farCascadeInterval' | 'maxAnisotropy' | 'landShadowSteps'
-		>;
-		const islandOwn: TierOwnSettings = {
-			physicalSky: true,
-			farCascadeInterval: 2,
-			maxAnisotropy: 16,
-			landShadowSteps: savedLandShadowSteps,
-		};
-		/** The settings the tier replaced, captured as it began. */
-		let tierReplaced: TierOwnSettings | undefined;
-		/** True until the page's first tier setup runs, when the tier's own values were in place. */
-		let tierStarting = true;
+		/**
+		 * The current preset's far sun shadow steps, which the tier sets to none and gives back. The
+		 * preset owns the setting, so every preset change writes its own value and the sketch reads it.
+		 */
+		let presetLandShadowSteps = ctx.quality.settings.landShadowSteps;
 		// A phone's range stands still. The stretchable range follows the town as the camera draws back,
 		// which on a phone would grow the shadow maps again over the far hills.
 		const stretchable = preset !== 'low';
@@ -636,15 +624,18 @@ export default defineSketch(
 		// The tier draws no moving people or vehicles: their models, skills and shaders cost the
 		// weakest GPUs more than the life they add. Held pictures keep them.
 		const skipTraffic = tier && !forceGrown;
-		// Older sample files draw an older town. A picture must never show one, and a visitor still gets
-		// the scene, with the error in the page's log.
+		// Older sample files draw an older town. A picture or a page that waits for the finished scene
+		// must never show one, and a live visitor still gets the scene, with the error in the log.
 		const wrong = wrongFiles();
-		if (wrong && grownFirst) throw wrong;
+		if (wrong && forceGrown) throw wrong;
 		if (wrong) console.error(wrong);
 		// A first frame that waits for every model starts every download now, beside the build, and
-		// each load below takes its bytes from memory. A file that fails is reported by its load.
+		// each load below takes its bytes from memory. A file that fails is reported by its load. The
+		// tier makes no people or vehicles, so their model is not fetched.
 		if (grownFirst)
-			void assets.preload([...TOWN_FILES, ...plantFiles(), LIFE_MODEL]).catch(() => {});
+			void assets
+				.preload([...TOWN_FILES, ...plantFiles(), ...(skipTraffic ? [] : [LIFE_MODEL])])
+				.catch(() => {});
 		// The sky's light map builds on the GPU, and on a software GPU that takes minutes. Nothing that
 		// the visitor's controls need depends on it, so it builds beside the scene's own build and the
 		// stage takes it when it arrives. The room lights the studio alone, so the stage makes its map
@@ -706,9 +697,10 @@ export default defineSketch(
 		// own content and settings have to hold the frame rate that High needs (D-554). Low keeps its own
 		// range, as its devices need the smaller picture to play at all.
 		ctx.quality.set({
-			// The lowest tier draws the analytic sky, which is lighter than the physical one, and keeps
-			// the tier's own far shadow cadence.
-			physicalSky: cuts.physicalSky,
+			// The Island draws its physical sky, its far shadow cadence and full anisotropic filtering on
+			// every preset. The tier replaces the sky, the cadence and the anisotropy while it draws, and
+			// gives these back when it ends.
+			physicalSky: ISLAND_OWN.physicalSky,
 			bounceRays: 0,
 			...(preset !== 'low' && { minRenderScale: 1, maxRenderScale: 1 }),
 			// The governor may lower the render scale and the effects on a phone at Low, and leaves the
@@ -717,8 +709,8 @@ export default defineSketch(
 			// battlements.
 			governorLevels: false,
 			// The walls, the roads and the crowns are seen across the ground at a glancing angle, where a
-			// texture without anisotropy blurs into its own average. The lowest tier keeps Low's own.
-			maxAnisotropy: cuts.maxAnisotropy,
+			// texture without anisotropy blurs into its own average.
+			maxAnisotropy: ISLAND_OWN.maxAnisotropy,
 			// The sun's disk blurs a shadow's edge over more than a texel or two of its map, so a caster may
 			// change by that much unseen. The town's shutters and tiles then cast from their plain levels.
 			lodShadowThreshold: 2,
@@ -726,8 +718,7 @@ export default defineSketch(
 			// then lags behind its caster by up to a frame, and more shows on a slow device. The nearest map
 			// draws in each frame.
 			followMovingCasters: false,
-			farCascadeInterval: cuts.farCascadeInterval,
-			landShadowSteps: cuts.landShadowSteps ?? savedLandShadowSteps,
+			farCascadeInterval: ISLAND_OWN.farCascadeInterval,
 		});
 		// The engine's first check can still settle on another preset after this start, with the scale as
 		// the sketch left it. Low then takes a range whose floor is the lowest quality tier's, since a
@@ -1084,49 +1075,39 @@ export default defineSketch(
 				bounce ??= makeBounce();
 				bounce?.update();
 			} else bounce?.clear();
+			// A preset picked while the tier draws clears the sketch's own settings and writes its
+			// own, and the cuts are written again over them; the tier's end gives back the sketch's
+			// own sky, cadence and anisotropy and the current preset's far sun shadow steps.
 			if (tier) {
-				// A preset chosen while the tier draws clears the sketch's own settings, so the cuts
-				// are written again on every change; the replaced values are kept from the tier's
-				// start alone.
-				tierReplaced ??= tierStarting
-					? islandOwn
-					: {
-							physicalSky: ctx.quality.settings.physicalSky,
-							farCascadeInterval: ctx.quality.settings.farCascadeInterval,
-							maxAnisotropy: ctx.quality.settings.maxAnisotropy,
-							landShadowSteps: ctx.quality.settings.landShadowSteps,
-						};
 				wishes.enter();
 				if (cloudShadeAsked) scene.setCloudShadows(null);
-				void ctx.quality.set({
-					physicalSky: next.physicalSky,
-					farCascadeInterval: next.farCascadeInterval,
-					maxAnisotropy: next.maxAnisotropy,
-					landShadowSteps: next.landShadowSteps ?? savedLandShadowSteps,
-				});
+				void ctx.quality.set(islandTierValues(next));
 			} else {
 				wishes.leave();
 				if (shaded) updateCloudShade();
-				const back = tierReplaced ?? islandOwn;
-				tierReplaced = undefined;
-				void ctx.quality.set(back);
+				void ctx.quality.set(islandOwnValues(presetLandShadowSteps));
 			}
 		};
 		if (tier) {
 			applyTier();
 			film.refresh();
 		}
-		tierStarting = false;
 		/** The preset the scene last saw, so a change chosen in the tier writes its cuts again. */
 		let lastPreset = ctx.quality.preset;
 		ctx.quality.onChange(() => {
 			const low = ctx.quality.governor.lowest;
+			const presetNow = ctx.quality.preset;
+			const presetChanged = presetNow !== lastPreset;
+			if (presetChanged) {
+				lastPreset = presetNow;
+				// A preset writes its own far sun shadow steps, which the tier then sets to none again.
+				presetLandShadowSteps = ctx.quality.settings.landShadowSteps;
+			}
 			if (low !== tier) {
 				tier = low;
 				applyTier();
 				film.refresh();
-			} else if (tier && ctx.quality.preset !== lastPreset) applyTier();
-			lastPreset = ctx.quality.preset;
+			} else if (tier && presetChanged) applyTier();
 		});
 		const eye: [number, number, number] = [0, 0, 0];
 		return {

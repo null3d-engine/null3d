@@ -17,18 +17,26 @@ import { rock } from '../../lib/procedural';
 import { sampleUrl } from '../../lib/samples';
 import { CASTER_LAYER, groundCover, groundTint, RIM, sameHeight, WATER } from './land';
 
-/** The two arrays of the scanned surfaces. */
-export interface Scans {
+/** The two arrays of the scanned surfaces and the ground's picture. */
+export interface FullScans {
 	readonly color: Texture;
 	readonly detail: Texture;
 	/** The garden's ground from above, which the foot of each rock and lantern wears. */
 	readonly ground: GroundPicture;
-	/**
-	 * True when the lowest quality tier applies as the page starts. The tier's weak GPUs draw the
-	 * rocks and the ground with the engine's plain lit material instead of the scan shaders.
-	 */
-	readonly plain: boolean;
+	/** False: the full scan shaders draw the garden. True marks a plain tier start. */
+	readonly plain: false;
 }
+
+/**
+ * The garden's surfaces as a page that starts in the lowest quality tier draws them: with the
+ * engine's plain lit material, and neither scan array nor the ground picture loaded.
+ */
+export interface PlainScans {
+	readonly plain: true;
+}
+
+/** The garden's scanned surfaces, full or plain. */
+export type Scans = FullScans | PlainScans;
 
 /** The samples along each side of the ground's picture. */
 const GROUND_SAMPLES = 192;
@@ -39,6 +47,10 @@ export async function loadScans({
 	textures,
 	quality,
 }: Pick<SketchContext, 'assets' | 'textures' | 'quality'>): Promise<Scans> {
+	// A page that starts in the lowest quality tier draws the ground, rocks and lantern with the
+	// engine's plain lit material, which reads none of the scans, so it loads neither array nor the
+	// ground's picture.
+	if (quality.governor.lowest) return { plain: true };
 	const tiled = {
 		wrap: 'repeat',
 		anisotropy: 8,
@@ -60,7 +72,23 @@ export async function loadScans({
 			tint: groundTint,
 		},
 	);
-	return { color, detail, ground, plain: quality.governor.lowest };
+	return { color, detail, ground, plain: false };
+}
+
+/**
+ * The options of the plain material that the tier draws a lantern with: its own maps and colors,
+ * without the ground picture that blends the foot into the moss.
+ */
+export function plainLanternOptions(maps: {
+	readonly map?: Texture;
+	readonly normalMap?: Texture;
+}) {
+	return {
+		vertexColors: true as const,
+		roughness: 0.92,
+		...(maps.map !== undefined && { map: maps.map }),
+		...(maps.normalMap !== undefined && { normalMap: maps.normalMap }),
+	};
 }
 
 /**

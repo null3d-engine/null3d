@@ -725,7 +725,9 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			const paused = lowest && ownState && state !== undefined;
 			if ((state || stateOptions) && lowest !== statePaused) {
 				statePaused = lowest;
-				if (state) state.setEnabled(!paused);
+				// Only a grid the sea owns is paused; a shared grid is the page's own, which the sea
+				// leaves as it found it.
+				if (state && ownState) state.setEnabled(!paused);
 				const box = stateBoxNow();
 				material.setUniform('stateBox', [...box]);
 				surfMaterial?.setUniform('stateBox', [...box]);

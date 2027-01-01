@@ -40,6 +40,7 @@ import {
 	boulderRock,
 	castInside,
 	mossyRock,
+	plainLanternOptions,
 	type Scans,
 	standRock,
 } from './surfaces';
@@ -693,15 +694,20 @@ export function createGarden(
 	standPart(ctx, models.statue, [places.statue], bronze(materials, models.statue));
 	standPart(ctx, models.gate, [places.gate], models.gate.material);
 	standPart(ctx, models.dragon, places.dragons, models.dragon.material);
-	// The ground's moss climbs each lantern's foot.
-	const { map, normalMap } = models.lantern.maps;
-	const lantern = groundedMaterial(ctx, {
-		ground: scans.ground,
-		...(map && { map }),
-		...(normalMap && { normalMap }),
-		roughness: 0.92,
-		height: 0.1,
-	});
+	// The ground's moss climbs each lantern's foot. A plain tier start draws the lantern with its own
+	// maps and colors, since the tier loads no ground picture.
+	const lantern = scans.plain
+		? materials.standard(plainLanternOptions(models.lantern.maps))
+		: (() => {
+				const { map, normalMap } = models.lantern.maps;
+				return groundedMaterial(ctx, {
+					ground: scans.ground,
+					...(map && { map }),
+					...(normalMap && { normalMap }),
+					roughness: 0.92,
+					height: 0.1,
+				});
+			})();
 	standPart(ctx, models.lantern, places.lanterns, lantern);
 	const boulders = boulderRock(materials, scans);
 	const caster = boulderCaster(materials, scans);

@@ -1906,6 +1906,66 @@ fn scene_view_buffers(commands: &[(Op, Vec<u32>)]) -> Vec<u32> {
 }
 
 #[test]
+fn a_view_that_stops_drawing_keeps_its_culling_buffers_and_draws_with_them_again() {
+    let mut world = World::new();
+    let side = world.add_view([5.0, 0.0, 6.0]);
+    world.record(true);
+    MockBackend::default()
+        .replay(world.renderer.list(world.frame).words())
+        .unwrap();
+    let first = world.commands();
+    let drawn = views_of(&first);
+    assert_eq!(
+        drawn.len(),
+        2,
+        "the camera and the second view cull and draw"
+    );
+    let kept = drawn[1].culling[4..6].to_vec();
+    // The culling group that binds the second view's compacted instances.
+    let group = first
+        .iter()
+        .find(|(op, o)| {
+            *op == Op::CreateBindGroup && o[1] == layout::CULL && o[5 + 5 * 4] == kept[0]
+        })
+        .map(|(_, o)| o[0])
+        .expect("a culling group binds the second view's instances");
+    world.frame += 1;
+    // A view switched off draws no scene frame, and keeps the buffers it has.
+    world.renderer.settings_mut().set_view_enabled(side, false);
+    world.record(true);
+    let hidden = world.commands();
+    assert!(
+        scene_view_buffers(&hidden).is_empty(),
+        "a view that rests makes no culling buffers"
+    );
+    assert!(
+        hidden
+            .iter()
+            .all(|(op, o)| *op != Op::DestroyBuffer || !kept.contains(&o[0])),
+        "a view that rests keeps the buffers it has: {kept:?}"
+    );
+    world.frame += 1;
+    // Shown again, it culls with the group and buffers it kept, without making new ones.
+    world.renderer.settings_mut().set_view_enabled(side, true);
+    world.record(true);
+    let shown = world.commands();
+    assert!(
+        scene_view_buffers(&shown).is_empty(),
+        "a view shown again makes no new culling buffers"
+    );
+    let mut bound = 0;
+    let mut culled = false;
+    for (op, o) in &shown {
+        match op {
+            Op::SetBindGroup => bound = o[1],
+            Op::Dispatch if bound == group => culled = true,
+            _ => {}
+        }
+    }
+    assert!(culled, "the second view culls with the group it kept");
+}
+
+#[test]
 fn a_full_screen_view_takes_no_culling_buffers_of_its_own() {
     let mut world = World::new();
     world.record(true);

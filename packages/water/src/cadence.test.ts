@@ -1541,9 +1541,11 @@ describe('the sea’s state grid in the lowest tier', () => {
 		ocean.update();
 		expect(state.runs).toBe(runs + 1);
 		expect(state.enabled).toBe(true);
+		expect(state.enabledCalls).toEqual([]);
 		context.lowestTo(false);
 		ocean.update();
 		expect(state.runs).toBe(runs + 2);
+		expect(state.enabledCalls).toEqual([]);
 		expect(ocean.state as unknown).toBe(state);
 		expect(context.uniforms.stateBox).toEqual([0, 0, 32, 32]);
 		ocean.destroy();

@@ -10,21 +10,36 @@ import type { LoadTextureOptions, Material, SketchContext, Texture } from '@null
 import type { GroundPicture } from '@null3d/engine/ground';
 import { sampleUrl } from '../../lib/samples';
 
-/** The arrays of the town's scanned surfaces. */
-export interface TownScans {
-	readonly color: Texture;
-	readonly normal: Texture;
-	readonly rough: Texture;
+/** The arrays of the town's scanned surfaces, which a plain tier start never loads. */
+interface TownScansShared {
 	/** Whether stones stand out of their joints, which the quality setting for relief decides. */
 	readonly deep: boolean;
 	/** The ground that the walls stand in, for the surfaces whose foot blends into it. */
 	readonly ground?: GroundPicture;
-	/**
-	 * True when the lowest quality tier applies as the page starts: the tier's weak GPUs draw the
-	 * town's surfaces with the engine's plain lit material instead of the scan shader.
-	 */
-	readonly plain: boolean;
 }
+
+/** The town's scanned surfaces: the three arrays and the ground picture. */
+export interface FullTownScans extends TownScansShared {
+	/**
+	 * False: the full scan shader draws the town's surfaces, with the arrays. True marks a plain
+	 * tier start, which loads none of them.
+	 */
+	readonly plain: false;
+	readonly color: Texture;
+	readonly normal: Texture;
+	readonly rough: Texture;
+}
+
+/**
+ * The town's surfaces as a page that starts in the lowest quality tier draws them: with the
+ * engine's plain lit material, and no scan arrays or ground picture loaded.
+ */
+export interface PlainTownScans extends TownScansShared {
+	readonly plain: true;
+}
+
+/** The town's scanned surfaces, full or plain. */
+export type TownScans = FullTownScans | PlainTownScans;
 
 /** The files of the arrays. */
 export const SCAN_FILES = [
@@ -47,6 +62,9 @@ export async function loadTownScans(
 	{ assets, quality }: Pick<SketchContext, 'assets' | 'quality'>,
 	load?: Pick<LoadTextureOptions, 'group'>,
 ): Promise<TownScans> {
+	// A page that starts in the lowest quality tier draws the town's surfaces with the engine's plain
+	// lit material, so it loads none of the arrays.
+	if (quality.governor.lowest) return { deep: quality.settings.parallax, plain: true };
 	// An array of layers arrives whole, so it takes the load's group and not its reduced first map.
 	const tiled = { group: load?.group, wrap: 'repeat', anisotropy: 8 } as const;
 	const [color, normal, rough] = await Promise.all([
@@ -54,7 +72,7 @@ export async function loadTownScans(
 		assets.loadTexture(SCAN_FILES[1], tiled),
 		assets.loadTexture(SCAN_FILES[2], tiled),
 	]);
-	return { color, normal, rough, deep: quality.settings.parallax, plain: quality.governor.lowest };
+	return { color, normal, rough, deep: quality.settings.parallax, plain: false };
 }
 
 /**

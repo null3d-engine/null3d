@@ -115,15 +115,12 @@ async function loadLayers(
 	const plain = quality.governor.lowest;
 	const made = new Map<string, Material>();
 	if (plain) {
-		for (const part of OBJECT_LAYERS)
-			made.set(
-				part,
-				materials.standard({
-					vertexColors: true,
-					roughness: 1,
-					...(CUT_OUT.has(part) && { alphaMode: 'mask' as const, doubleSided: true }),
-				}),
-			);
+		// The cut-out leaf cards keep their leaves' shape by the color array's alpha, which the plain
+		// tier does not load; the tier leaves those parts out rather than draw solid atlas quads.
+		for (const part of OBJECT_LAYERS) {
+			if (CUT_OUT.has(part)) continue;
+			made.set(part, materials.standard({ vertexColors: true, roughness: 1 }));
+		}
 		return (part) => made.get(part);
 	}
 	// An array of layers arrives whole, so it takes the load's group and not its reduced first map.
@@ -148,17 +145,27 @@ async function loadLayers(
 	return (part) => made.get(part);
 }
 
+/**
+ * The parts of `form` that the plain tier draws: all of them, less the cut-out leaf cards, whose
+ * leaves need the color arrays' alpha that the tier does not load.
+ */
+export function objectParts(form: ObjectForm, plain: boolean): readonly string[] {
+	const parts: readonly string[] = FORMS[form];
+	return plain ? parts.filter((p) => !CUT_OUT.has(`${form}-${p}` as LayeredPart)) : parts;
+}
+
 /** Loads every form from the file. */
 export async function loadObjects(ctx: SketchContext, load?: LoadGltfOptions): Promise<Objects> {
+	const plain = ctx.quality.governor.lowest;
 	const [prefab, layered] = await Promise.all([
 		ctx.assets.loadGltf(OBJECTS_MODEL, load),
 		loadLayers(ctx, load),
 	]);
 	const part = partsOf(prefab);
 	return Object.fromEntries(
-		Object.entries(FORMS).map(([form, parts]) => [
+		Object.keys(FORMS).map((form) => [
 			form,
-			parts.map((p) => {
+			objectParts(form as ObjectForm, plain).map((p) => {
 				const name = `${form}-${p}`;
 				const found = part(name);
 				return { ...found, material: layered(name) ?? found.material };

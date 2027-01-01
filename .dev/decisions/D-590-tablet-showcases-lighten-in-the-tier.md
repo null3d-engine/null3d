@@ -35,11 +35,13 @@ lighter surface is 4.05% larger than the WGSL that built at `3f2ddf2ed9`, and it
 fragment is 3.1% smaller; the tablet runs are what confirm that the lighter pipeline builds. The
 Creek also clears its air, loses its far haze, hardens its sun shadows, hides its litter decals,
 drops its probe grid and draws its ground and rocks with the engine's plain lit material over
-their vertex colors. The Island also clears its haze, uses the analytic sky, stops
+their vertex colors; at a tier start it loads neither of its two scan arrays nor its ground picture,
+and draws its lanterns with their own maps. The Island also clears its haze, uses the analytic sky, stops
 its far sun shadows and its cloud shade, thins its far shadow cascades, pauses its sea's state
 grid, lowers its anisotropic filtering, draws its town, cliffs, lawn, objects and coast stones with
-the plain lit material, draws no people or vehicles and keeps its pools as flat quads at a tier
-start. Both scenes keep the engine's depth prepass choice in the tier. The engine's GPU-driven builder gives no scene
+the plain lit material, makes no people or vehicles on a live page and keeps its pools as flat
+quads at a tier start; at a tier start it loads no town scan arrays or ground picture, its coast
+stones drop the waterline mask and its cut-out leaf cards are left out. Both scenes keep the engine's depth prepass choice in the tier. The engine's GPU-driven builder gives no scene
 culling buffers to a view that draws no scene, such as a full-screen pass's view. The four presets
 keep their look.
 
@@ -82,6 +84,7 @@ BrowserStack Automate, running the `small-tablet` plan. The record files are in
 | `c08ea58c16` (Island tier loads before its first frame on WebGPU) | no E1307, 4.72 fps, scene settled, 151.6 MiB, opaque 118 ms | no E1307, 4.35 fps, scene settled, 154.9 MiB | no E1307, 2.83 fps, scene settled 10.1 s after its first frame, 658.4 MiB (188 textures, 470 buffers) | no E1307, 0.57 fps, GPU lost once, scene not settled (growth 2/2 at 146.4 s), 418.9 MiB |
 | `207ab4f6d2` (tier coarser meshes, leaf cards and shadow casters) | no E1307, 3.77 fps, scene settled, 151.2 MiB (88.0 textures, 63.2 buffers, 45.3 meshes) | no E1307, 4.57 fps, scene settled, 155.6 MiB | no E1307, 2.74 fps, scene settled 17.4 s after its first frame, 645.5 MiB (184.3 textures, 461.1 buffers, 105.8 meshes) | no E1307, 2.33 fps, GPU lost once, scene not settled (growth 2/2 at 135.2 s), 418.6 MiB |
 | `4312317f02` (no scene buffers for views that draw no scene, Island loads first on both paths) | no E1307, 4.20 fps, scene settled, 148.5 MiB (88.0 textures, 60.5 buffers, 45.7 meshes) | no E1307, 4.50 fps, scene settled, 154.8 MiB | no E1307, 2.31 fps, scene settled 4.7 s after its first frame, 391.3 MiB (188.4 textures, 202.9 buffers, 102.7 meshes) | no E1307, 2.66 fps, scene settled 37.2 s after its first frame, 418.6 MiB (224.8 textures, 193.7 buffers, 106.7 meshes) |
+| `f39465275f` (candidate detail cuts 16, 64 and 8, reverted after; Island prepass restored) | no E1307, 6.37 fps, scene settled, 151.6 MiB, 476k triangles | no E1307, 5.25 fps, scene settled, 154.9 MiB | no E1307, 3.36 fps, scene settled, 389.8 MiB, 188 pipelines, first frame 163.7 s | no E1307, 2.63 fps, scene settled, 418.5 MiB |
 
 The `f17592adbd` and `fa249e0323` WebGL2 pages ran after the WebGPU refusals in the same browser
 session, and the session lost the GPU once, so their rates do not stand as clean measurements.
@@ -89,9 +92,11 @@ session, and the session lost the GPU once, so their rates do not stand as clean
 Four diagnostic Creek WebGPU pages on `00770dee13`, before the plain tier materials, left one part
 out each (`without=`): the opaque pass cost 712 ms at 1.17M triangles and 327 draws, 466 ms at 654k
 and 244 without water, state and clouds, 417 ms at 780k and 261 without cliff and broken stones,
-338 ms at 519k and 316 without plants, and 284 ms at 182k and 104 without all of those. The cost
-per thousand triangles drawn was about 0.6 ms in every row, against 0.05 ms in the whole known-good
-frame at `3f2ddf2ed9`, so the AAA look's opaque shading itself was slow all over, not one part. At
+338 ms at 519k and 316 without plants, and 284 ms at 182k and 104 without all of those (runs
+20270101-135955, -140147, -140349 and -140601). The cost per thousand triangles drawn was 0.61,
+0.71, 0.53 and 0.65 ms in the first four rows and 1.56 ms in the last, against 0.04 ms in the whole
+known-good frame at `3f2ddf2ed9` (66 ms over 1.57M triangles), so the AAA look's opaque shading
+itself was slow all over, not one part. At
 `fef9ff5f6c` the plain tier materials cut the opaque pass to 121 ms over 1.01M triangles at 95k
 pixels: the remaining cost is the engine's lit material (its always-on rough light, environment and
 clustered light terms) over every pixel, with the plain plants' overdraw. The Creek also reported 43
@@ -143,9 +148,11 @@ growing. Its settled scene draws 684 draws and 2.36M triangles on a desktop. The
 pipelines in all and only 35 to 43 at its first frame (the Creek builds 60 in all and 30 to 31 at
 its first frame), so about 90 pipelines build after the first frame during the Island's growth,
 across the paced batches (trees, town, people and vehicles). At `fef9ff5f6c` the tier makes no
-people or vehicles, so two batches remain; its growth mark reached 2 of 2 at 118.3 seconds after
-the first frame, so the scene had not settled when the 120-second wait ended, and the plain town
-surfaces cut few pipelines. The Island WebGL2 page held 453.2 MiB at `ef854a534e`, over its 440
+people or vehicles on a live page, so two batches remain. That build's growth mark counted the
+skipped traffic as a batch (the fault fixed at `c08ea58c16`; at `cfbc0f3da6` run 152149 it read 2
+of 2 on WebGPU and 3 of 2 on WebGL2), and read 2 of 2 at 118.3 seconds after the first frame, so
+one real batch had not landed when the 120-second wait ended. The plain town surfaces cut few
+pipelines. The Island WebGL2 page held 453.2 MiB at `ef854a534e`, over its 440
 limit: 235 MiB of textures and 218 MiB of buffers, against 272 and 113 MiB at `3f2ddf2ed9`. At
 `fef9ff5f6c` the WebGL2 page held 401.4 MiB, within the limit, but the WebGPU page held 587.0 MiB:
 182 MiB of textures and 405 MiB of buffers, against 229 MiB of buffers at `ef854a534e`. The page
@@ -258,9 +265,10 @@ and the refusal is not the memory-short refusal in [Driver bug reports](../drive
 Island held 414.4 MiB at the refusal in its own session at `f17592adbd`, more than the 348.4 MiB it
 held when the pipeline built at `3f2ddf2ed9`.
 
-How the data was produced: the ten builds ran the `small-tablet` plan through BrowserStack
-Automate on the tablet (eleven runs), and three Creek WebGPU diagnostic pages ran on the same
-tablet at `94507f0285`. The shader sizes come from `compileMaterial` of the Vite shader
+How the data was produced: the eleven builds ran the `small-tablet` plan through BrowserStack
+Automate on the tablet (twelve runs, the last at `f39465275f`, run 20270101-182716), and eight
+diagnostic pages ran on the same tablet: four Creek WebGPU cost pages at `00770dee13`, three at
+`94507f0285` and the Island prepass page `20270101-181247` at `f39465275f`. The shader sizes come from `compileMaterial` of the Vite shader
 compiler on this computer. The buffer capture and the prepass and pipeline measurements on a
 desktop came from headless Chrome for Testing 156 on this computer, through
 `tests/pages/demo-frames.html` at 900x600 with `?tier=lowest`.
@@ -306,10 +314,15 @@ unchanged.
    grid is not loaded, the sea's state grid is deferred or paused, the terrain's wet band and the
    hills' far height map are left out when the terrain is made, the town, cliffs, lawn, objects and
    coast stones draw with the engine's plain lit material (`examples/showcase/island/surfaces.ts`,
-   `cliffs.ts`, `lawn.ts`, `objects.ts`, `town.ts`), the plants draw without their bark, normal
-   and occlusion maps, translucency or thickening (`examples/lib/sway.ts`), the grass draws
-   without the light through its tips (`packages/grass/src/grass.ts`), no people or vehicles are
-   made, and the pools keep their flat quads instead of a water body. The tier loads its trees and
+   `cliffs.ts`, `lawn.ts`, `objects.ts`, `town.ts`). A tier start loads none of the town's three
+   scan arrays (`loadTownScans`) or its ground picture (`townGround`), which only the plain-bypassed
+   scanners read, drops the coast stones' waterline mask (the plain material would cut whole stones
+   by their per-copy bed alpha) and leaves out the three cut-out leaf parts of the potted plants
+   (their shape needs the color array's alpha, which the tier does not load). The plants draw
+   without their bark, normal and occlusion maps, translucency or thickening
+   (`examples/lib/sway.ts`), the grass draws without the light through its tips
+   (`packages/grass/src/grass.ts`), no live page makes people or vehicles (held pictures and
+   `?grown` keep them), and the pools keep their flat quads instead of a water body. The tier loads its trees and
    town before the first frame on either GPU path, so their models, pipelines and uploads stand
    before it instead of across paced batches that can outlast the settle wait. The existing
    planting and water cuts stay.
@@ -319,14 +332,19 @@ unchanged.
    entry and shown at once on exit), the Creek's litter decals, the Island's far sun shadow steps
    and anisotropic filtering and the engine's own tier settings. The cuts set only when the page starts in the tier are: the Island's terrain wet
    band and far height map; the plain ground, rock, town, cliff, lawn, object and coast-stone
-   materials that choose their shader when the meshes are made; the plants' plain sway materials;
-   the Island's omitted people and vehicles and its pools that keep their flat quads. A runtime tier entry
+   materials that choose their shader when the meshes are made, with the town scans and ground
+   picture not loaded, the coast stones' mask dropped and the cut-out leaf cards left out; the
+   Creek's scans and ground picture not loaded and its plain lanterns; the plants' plain sway
+   materials; the Island's omitted people and vehicles and its pools that keep their flat quads. A runtime tier entry
    keeps the fuller materials and traffic; a tier start keeps them off after the tier ends, and its
-   probe grid is made when the tier ends, with the bake file loaded then. The Island captures the
-   live settings the tier replaces (physical sky, far cascade interval, anisotropy, far shadow
-   steps) as the tier begins and gives those back when it ends, and both scenes write their tier
-   cuts again when a preset is chosen while the tier draws, since that clears the sketch's own
-   settings. Both scenes refresh the HUD's switches after a tier change. Grass keeps its
+   probe grid is made when the tier ends, with the bake file loaded then. The Island writes the
+   tier's four live settings (analytic sky, far cascade interval 8, anisotropic filtering 2, far
+   sun shadow steps 0) and gives back its own sky, cadence and anisotropy (true, 2 and 16) and the
+   current preset's far sun shadow steps when the tier ends. It never reads the values that the
+   engine's own tier cuts wrote, so a runtime tier entry keeps its cadence after the exit, and it
+   tracks the preset's far sun shadow steps across a preset picked while the tier draws, so the
+   new preset's steps come back instead of the old one's. Both scenes write their tier cuts again
+   when a preset is chosen while the tier draws, since that clears the sketch's own settings. Both scenes refresh the HUD's switches after a tier change. Grass keeps its
    translucency where a page names its own share. The Island's far height
    map draws nothing under Low's own zero far shadow steps at a Low start; at a higher preset a
    runtime tier entry keeps the map and the live far shadow steps stop its reads. The shared stage
@@ -392,13 +410,17 @@ Rejected:
   `cliffs.ts`, `lawn.ts`, `objects.ts`, `town.ts`, `sketch.ts`).
 - `crates/null3d-render/src/gpu_driven/cull.rs` and `mod.rs` (a view that draws no scene takes no
   scene culling buffers), `crates/null3d-render/tests/gpu_driven.rs` (a new test that a full-screen
-  view makes none and a second camera view does) and `crates/null3d-render/tests/snapshots/frames-webgpu.txt`
+  view makes none and a second camera view does, and a view switched off keeps its buffers and
+  culls with them when shown again) and `crates/null3d-render/tests/snapshots/frames-webgpu.txt`
   (the three full-screen-pass frame records).
 - Tests: `packages/water/src/water.test.ts`, `packages/water/src/cadence.test.ts` (shared state
   grids keep stepping in the tier and owned sea grids stop their solver), `packages/grass/src/grass.test.ts`,
   `examples/lib/tier-wishes.test.ts`, `examples/lib/showcase-effects.test.ts`,
-  `examples/lib/bounce-grid.test.ts`, `examples/showcase/creek/tier.test.ts`,
-  `examples/showcase/island/tier.test.ts`, `examples/lib/stage.test.ts` and
+  `examples/lib/bounce-grid.test.ts`, `examples/lib/sway.test.ts`,
+  `examples/showcase/creek/tier.test.ts` and `plain.test.ts` (the Creek's plain tier loads no scans
+  or ground picture, and the lantern options), `examples/showcase/island/tier.test.ts` (the tier's
+  live values and the values it gives back) and `plain.test.ts` (the plain coast stone's options,
+  the omitted cut-out leaf parts and the town scans not loaded), `examples/lib/stage.test.ts` and
   `tests/lib/device-checks.test.ts`. The sketches' handlers for the live cuts, the creation-time
   cuts and the start ask are not covered by unit tests; the browser smoke and the device run cover
   them.
@@ -407,7 +429,11 @@ Rejected:
 - The wasm size check after the merge of main `e2cc352657` passes with its raised budgets: the
   threaded WebGPU core is 582.7 KB Brotli of 584 KB, the threaded WebGL2 core 568.5 of 569, the
   single WebGPU core 582.1 of 584 and the single WebGL2 core 567.8 of 569.
-- Still owed: the `small-tablet` plan passes on the Galaxy Tab A9 Plus. The Island now settles on
-  both paths and holds 391.3 and 418.6 MiB within their limit. The rates still miss their floors.
-  At `4312317f02` the Creek drew 4.20 fps on WebGPU and 4.50 on WebGL2, short of 8, and the Island
-  2.31 and 2.66, short of 5. With the detail cut reverted and the Creek's prepass kept (the engine's choice), the rate is unmeasured on the tablet; the last plan run with the candidates (`f39465275f`, run 20270101-182716) drew the Creek at 6.37 and 5.25 fps and the Island at 3.36 and 2.63, and the Creek's WebGPU diagnostic pages at those values drew 7.98 fps with the prepass (10.33 with grass hidden). The five Part 12 must-fix items remain owed: Island capture and restore, `grownFirst`, the plain wet stone mask, the leaf cut-out and the unused town scans.
+- Still owed: the `small-tablet` plan passes on the Galaxy Tab A9 Plus. The Island settles on both
+  paths and holds 389.8 to 418.6 MiB within its limit. The rates still miss their floors. At
+  `4312317f02` the Creek drew 4.20 fps on WebGPU and 4.50 on WebGL2, short of 8, and the Island
+  2.31 and 2.66, short of 5. The last plan run with the candidate detail cuts, `f39465275f` (run
+  20270101-182716), drew the Creek at 6.37 and 5.25 fps and the Island at 3.36 and 2.63. The
+  candidate cuts are reverted, so the rates at this tip are unmeasured on the tablet; the next run
+  measures the tier with its earlier cuts, the Creek's prepass kept, the plain-material fixes and
+  the memory savings of the scans no longer loaded.

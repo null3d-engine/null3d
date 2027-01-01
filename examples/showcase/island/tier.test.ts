@@ -4,7 +4,13 @@
 // saved wishes, the cloud shade and the probe grid have their own tests; the sea add-on pauses its
 // state grid in the tier on its own.
 import { describe, expect, it } from 'bun:test';
-import { islandTierCuts, SUN_ANGULAR_SIZE } from './parts';
+import {
+	ISLAND_OWN,
+	islandOwnValues,
+	islandTierCuts,
+	islandTierValues,
+	SUN_ANGULAR_SIZE,
+} from './parts';
 
 describe('the lowest quality tier of the Island', () => {
 	it('clears the air, hardens the sun, lightens the sky and drops the optional work', () => {
@@ -33,5 +39,22 @@ describe('the lowest quality tier of the Island', () => {
 			landShadowSteps: null,
 			bounce: true,
 		});
+	});
+
+	it('writes the tier’s live values and gives back the sketch’s own and the current preset’s steps', () => {
+		expect(islandTierValues(islandTierCuts(true))).toEqual({
+			physicalSky: false,
+			farCascadeInterval: 8,
+			maxAnisotropy: 2,
+			landShadowSteps: 0,
+		});
+		expect(islandOwnValues(24)).toEqual({
+			...ISLAND_OWN,
+			physicalSky: true,
+			farCascadeInterval: 2,
+			maxAnisotropy: 16,
+			landShadowSteps: 24,
+		});
+		expect(ISLAND_OWN).toEqual({ physicalSky: true, farCascadeInterval: 2, maxAnisotropy: 16 });
 	});
 });
