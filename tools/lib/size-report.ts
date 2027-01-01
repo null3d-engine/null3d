@@ -307,6 +307,11 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
 		// The code that puts the soft edges of the sun's shadow into the shaders, for either path. It
 		// loads with the first light that casts shadows and has an angular size.
 		{ name: `${prefix}-sun-joiner.js`, module: 'gpu/sun-joiner.ts', loadedBy: webgpu },
+		// The code that puts the parts that few scenes draw into the shaders, such as wetness. It
+		// loads with the first material or fog that draws one.
+		{ name: `${prefix}-part-joiner.js`, module: 'gpu/part-joiner.ts', loadedBy: webgpu },
+		// How both of them read a shader's text.
+		{ name: `${prefix}-shader-text.js`, module: 'gpu/shader-text.ts', loadedBy: webgpu },
 		// The WebGL2 hidden draws. The WebGL2 backend asks for them as it starts, before the first
 		// frame, so each WebGL2 start counts them (`GPU_PATHS`). They are a file of their own because
 		// a start loads none once earlier starts found that builds ahead stall the page (D-551).
@@ -385,6 +390,13 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		// bundler keeps it in a file of its own that every page loads.
 		name: 'engine-error.js',
 		module: 'errors/engine-error.ts',
+		loadedBy: 'page.js',
+	},
+	{
+		// The scene's light probe grid, which the page's start, the sketch worker and each GPU
+		// path's renderers all load, so the bundler keeps it in a file of their own.
+		name: 'probe-grid.js',
+		module: 'scene/probe-grid.ts',
 		loadedBy: 'page.js',
 	},
 	{ name: 'page-gpu.js', module: 'generated/gpu.ts', loadedBy: 'page.js' },
@@ -1009,6 +1021,7 @@ const SHARED_START_PARTS: readonly string[] = [
 	'page-control.js',
 	'page-half-float.js',
 	'page-worker-start.js',
+	'probe-grid.js',
 ];
 
 /**

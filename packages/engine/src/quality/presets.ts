@@ -155,6 +155,15 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: [0, 16, 24, 32],
 	},
+	// The most trace steps of each height-map far sun shadow ray, which reaches the ground past the
+	// last shadow cascade. More steps find narrower hills and cost more in the pixels beyond the
+	// cascades and in the volumetric fog's cells. 0 draws no such shadow and loads no code for it,
+	// as phones on Low draw (D-545).
+	landShadowSteps: {
+		presets: [0, 20, 24, 32],
+		changes: 'live',
+		values: [0, 16, 20, 24, 32],
+	},
 	// The frames between two draws of each far shadow cascade. The nearest cascade draws in every
 	// frame, and a far cascade keeps its layer of the shadow map in between.
 	farCascadeInterval: {
@@ -251,9 +260,9 @@ export const QUALITY_SETTINGS = {
 	// The taps of each step of the subsurface blur, which spreads skin's light under its surface:
 	// across, then down, each over a line of taps around the pixel. High and Ultra blur; Low and
 	// Medium, where phones, tablets, WebGL2 and compatibility mode draw, are 0, which draws no skin
-	// pass and no blur even where materials have a scatter radius. The taps live in a uniform
-	// block, so a change makes no GPU object; a change to or from 0 adds or removes the blur's
-	// passes (D-153).
+	// pass and no blur even where materials have a scatter radius. At 0 the pre-integrated lookup
+	// form draws in the main material shaders instead (D-549). The taps live in a uniform block, so
+	// a change makes no GPU object; a change to or from 0 adds or removes the blur's passes.
 	subsurfaceSamples: {
 		presets: [0, 0, 17, 25],
 		changes: 'live',
@@ -623,12 +632,21 @@ export interface QualitySettings {
 	 */
 	shadowFilter: 1 | 3 | 5;
 	/**
-	 * The samples that blend each soft shadow edge of a directional light with an `angularSize`: 0,
-	 * 16, 24 or 32. More samples keep more detail in a wide edge and cost more in the pixels near
-	 * edges. 0 draws every edge with the fixed square of `shadowFilter`. It changes nothing for
-	 * a light with no angular size. It changes during play.
+	 * The samples that blend each soft shadow edge of a light with an `angularSize`: 0, 16, 24 or
+	 * 32. More samples keep more detail in a wide edge and cost more in the pixels near edges. 0
+	 * draws every edge with the fixed square of `shadowFilter`. It changes nothing for a light with
+	 * no angular size. It changes during play.
 	 */
 	softShadowSamples: 0 | 16 | 24 | 32;
+	/**
+	 * The most trace steps of each height-map far sun shadow ray: 0, 16, 20, 24 or 32. The presets
+	 * give 0, 20, 24 and 32 from Low to Ultra. 0 draws no such shadow. The terrain's height map ([`scene.setHeightMap`]) casts the sun's
+	 * shadow past the last shadow cascade, on lit surfaces and in the volumetric fog's air. More
+	 * steps find narrower hills, and a ray over open ground takes few of them. The trace runs
+	 * only beyond the last cascade, so near pixels and scenes without a height map pay nothing. It
+	 * changes during play.
+	 */
+	landShadowSteps: 0 | 16 | 20 | 24 | 32;
 	/**
 	 * How often each far shadow cascade draws: once in this many frames, a whole number from 1 to
 	 * 8. The nearest cascade draws in every frame, and the far ones take turns. A far cascade
@@ -720,11 +738,12 @@ export interface QualitySettings {
 	motionBlurSamples: 0 | 6 | 10 | 16 | 24;
 	/**
 	 * The taps of each step of the subsurface blur, which spreads the light under the surface of
-	 * materials with a `subsurfaceRadius`, such as skin: 11, 17 or 25, or 0, which draws no blur.
-	 * More taps spread a wide blur more smoothly and cost more. High takes 17 and Ultra 25; Low and
-	 * Medium take 0. The blur needs HDR color: a value above 0 that the page or the sketch gives
-	 * moves compatibility mode from its 8-bit path to HDR color, as bloom does. It changes during
-	 * play.
+	 * materials with a `subsurfaceRadius`, such as skin: 11, 17 or 25, or 0, which draws no blur and
+	 * lets the pre-integrated lookup draw in the main material shaders instead. More taps spread a
+	 * wide blur more smoothly and cost more. High takes 17 and Ultra 25; Low and Medium take 0.
+	 * The blur needs HDR color: a value above 0 that the page or the sketch gives moves
+	 * compatibility mode from its 8-bit path to HDR color, as bloom does. The lookup draws on both
+	 * paths. It changes during play.
 	 */
 	subsurfaceSamples: 0 | 11 | 17 | 25;
 	/**

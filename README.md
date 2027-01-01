@@ -205,7 +205,7 @@ flowchart LR
 2. **The Rust core works in parallel.** Job workers update transforms, sample animation and cull objects over flat arrays, with SIMD instructions that work on several numbers at once. Then they record binary draw lists.
 3. **One worker owns the GPU.** The render worker replays the draw lists and runs no sketch code, so a garbage-collection pause in your code does not hold up the GPU.
 
-On WebGPU, the GPU then culls the objects and counts the draws itself. The core's WebAssembly file stays under 575 KB after Brotli compression on WebGPU and under 563 KB on WebGL2, and the build fails a larger one. [Architecture: threads and the frame](https://null3d.dev/docs/concepts/architecture/) explains each part.
+On WebGPU, the GPU then culls the objects and counts the draws itself. The core's WebAssembly file stays under 578 KB after Brotli compression on WebGPU and under 564 KB on WebGL2, and the build fails a larger one. [Architecture: threads and the frame](https://null3d.dev/docs/concepts/architecture/) explains each part.
 
 ## Where it runs
 
@@ -250,8 +250,8 @@ Every demo runs live in your browser at [null3d.dev/demos](https://null3d.dev/de
 
 ## Features
 
-- **Materials.** [Physically based materials](https://null3d.dev/docs/api/materials/), with [layers](https://null3d.dev/docs/api/material-layers/) for clear coat, sheen, transmission, iridescence, anisotropy and light under the surface. [Decals](https://null3d.dev/docs/api/materials/#decals) project onto any surface, and the engine works in [linear color](https://null3d.dev/docs/concepts/color-management/). [Ground blending](https://null3d.dev/docs/api/ground/) lets grass and moss climb the foot of rocks, walls and roots.
-- **Lights and shadows.** Point, spot, area and hemisphere [lights](https://null3d.dev/docs/api/lights/), with light patterns from photometric lamp files, and [shadows](https://null3d.dev/docs/concepts/shadows/) that blend between cascades. [Sky, fog and environment light](https://null3d.dev/docs/api/environment/), with layered clouds, reflection probes, a light probe grid and one setting for the time of day. The engine also loads [baked light maps and probe grids](https://null3d.dev/docs/guides/baked-light-data/).
+- **Materials.** [Physically based materials](https://null3d.dev/docs/api/materials/), with [layers](https://null3d.dev/docs/api/material-layers/) for clear coat, sheen, transmission, iridescence, anisotropy and light under the surface. [Decals](https://null3d.dev/docs/api/materials/#decals) project onto any surface, and can tint it or add a gloss film while keeping its own texture. The engine works in [linear color](https://null3d.dev/docs/concepts/color-management/). [Ground blending](https://null3d.dev/docs/api/ground/) lets grass and moss climb the foot of rocks, walls and roots.
+- **Lights and shadows.** Point, spot, area and hemisphere [lights](https://null3d.dev/docs/api/lights/), with light patterns from photometric lamp files, and [shadows](https://null3d.dev/docs/concepts/shadows/) that blend between cascades, cast far hills' shade from a terrain's height map, and take a tint from colored glass or thin cloth. [Sky, fog and environment light](https://null3d.dev/docs/api/environment/), with layered clouds, reflection probes, a light probe grid and one setting for the time of day. The engine also loads [baked light maps and probe grids](https://null3d.dev/docs/guides/baked-light-data/).
 - **Post effects.** [Bloom, ambient occlusion, screen-space reflections](https://null3d.dev/docs/api/post/), depth of field, automatic and local exposure, outlines and color grading. The [lens kit](https://null3d.dev/docs/guides/lens-kit/) example adds film grain, color fringes and an anamorphic streak.
 - **Custom shaders and passes.** You write [WGSL](https://null3d.dev/docs/guides/custom-shaders/) once, and the build translates it for WebGL2. A surface function changes a material's look and keeps the engine's lighting. [Custom passes](https://null3d.dev/docs/guides/custom-passes/) add full-screen effects, compute work, reflections and drawing into textures.
 - **Models and animation.** [glTF models](https://null3d.dev/docs/api/assets/) with [skinned and morph animation](https://null3d.dev/docs/api/animation/), blending and layers. [KTX2 textures](https://null3d.dev/docs/api/textures/) stay compressed on the GPU.
@@ -276,7 +276,7 @@ Add-on packages add more to the world:
 | [`@null3d/controls`](packages/controls) | Orbit, map, fly and first-person camera controls, and gizmos that move, turn and scale objects |
 | [`@null3d/geometry`](packages/geometry) | Shape generators: torus knots, polyhedra, lathes, extrusions and tubes |
 | [`@null3d/water`](packages/water) | Rivers and lakes with waves, ripples, caustics, foam and a view from under the surface |
-| [`@null3d/terrain`](packages/terrain) | Terrain from a height field, with up to four layers of full material maps, hidden repeats, variation and wet ground |
+| [`@null3d/terrain`](packages/terrain) | Terrain from a height field, with up to four layers of full material maps, hidden repeats, variation, wet ground and far sun shadows from its height map |
 | [`@null3d/grass`](packages/grass) | Grass that the GPU builds, sways in the wind and lets light through its blades |
 | [`@null3d/wind`](packages/wind) | One field of air that plants, flags, smoke and water read |
 | [`@null3d/cloth`](packages/cloth) | Flags, awnings, laundry, sails, bunting and ropes that move in the wind |

@@ -108,6 +108,8 @@ The ground also hides water from the engine's reflection passes. While a hill st
 
 The ground draws both of its sides, and both cast shadows. Its hills shadow the land behind them, and a cellar, a tunnel or a cave below it stays dark. Where the ground's border rises above its lowest point, a wall that only the shadow maps show hangs from the border. It keeps a low sun from shining in under a hill that ends there. The terrain sets [`shadowSide: 'both'`](../concepts/shadows.md#ground-that-casts-shadows) on its material for this, and so can a ground mesh of your own. Rays from below hit the ground too, and pass through the wall. From under the ground, a thin line of sunlight can show where a skirt meets the ground above it. Give a room its own ceiling to hide the skirts.
 
+The ground gives the scene its height field for the sun's shadow past the last cascade, so far hills and mountains shade the land beyond the shadow distance and show in the volumetric fog's air. Medium and above draw this shadow. `farShadows: false` leaves the scene's own height map alone. [Shadows from a height map](../concepts/shadows.md#shadows-from-a-height-map) gives the rule and its limits.
+
 A bank or a ditch that is narrow beside the spacing of the height samples can show dark triangles in a low sun. Raise `resolution` until a few samples cross the narrow part.
 
 <details>
@@ -211,7 +213,7 @@ The splat map's weights need not add up to 1. The ground takes each as a share o
 
 `wetness` soaks the ground near water. Wet ground turns darker and smoother and keeps its hue, and its relief flattens under the film of water. Give `height`, the water's level, and `band`, the meters over which the ground dries above it. Or give `at`, a function of x and z from 0 to 1, for a stream bed or the splash of a waterfall. With both, the wetter one counts. The terrain calls `at` once for each height sample when it is made, so it costs nothing in a frame.
 
-Low texels get wet first, so the edge of the wet ground follows the stones. The add-on draws no water itself; [`@null3d/water`](water.md) does.
+Low texels get wet first, so the edge of the wet ground follows the stones. The add-on draws no water itself; [`@null3d/water`](water.md) does. Standard materials draw the same albedo and roughness wet law on walls, rocks, hulls and posts with their own `wetness` option ([Wetness and waterlines](materials.md#wetness-and-waterlines)).
 
 <details>
 <summary>Technical details: how the maps are packed and read</summary>

@@ -75,7 +75,56 @@ pub const GROUPS: u32 = 6;
 const FARTHEST: f32 = 1e7;
 
 /// Bytes of the uniform buffer, a multiple of the offset alignment that bind groups need.
-const BUFFER_BYTES: usize = 512;
+const BUFFER_BYTES: usize = 768;
+
+/// The most local fog volumes a scene may set.
+pub const MAX_LOCAL_FOG: usize = 8;
+
+/// A box of mist that adds density and tinted scattering to the volumetric fog inside it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LocalFog {
+    /// The box's center in world units.
+    pub center: [f32; 3],
+    /// Half the box's size along x, y and z, in world units.
+    pub half: [f32; 3],
+    /// The extra density inside the box, in the fog's density units.
+    pub density: f32,
+    /// The linear color of the light the volume scatters, red to blue; white scatters as much as
+    /// it dims.
+    pub color: [f32; 3],
+    /// The width in world units over which the density falls to zero at the box's faces.
+    pub softness: f32,
+    /// How uneven the density is, from 0 to 1: 0 is even, and 1 varies from 0.2 to 1.8
+    /// times the density on the noise field.
+    pub noise: f32,
+    /// The noise field's features per world unit, above 0.
+    pub noise_scale: f32,
+    /// How fast the noise field moves through the box, in world units per second.
+    pub drift: [f32; 3],
+}
+
+/// The scene's local fog volumes, in order.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LocalFogSet {
+    pub count: u8,
+    pub volumes: [LocalFog; MAX_LOCAL_FOG],
+}
+
+impl Default for LocalFogSet {
+    fn default() -> Self {
+        Self {
+            count: 0,
+            volumes: [LocalFog::default(); MAX_LOCAL_FOG],
+        }
+    }
+}
+
+impl LocalFogSet {
+    /// The volumes that a scene set.
+    pub fn active(&self) -> &[LocalFog] {
+        &self.volumes[..usize::from(self.count).min(MAX_LOCAL_FOG)]
+    }
+}
 
 /// How volumetric fog looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -148,8 +197,13 @@ pub struct FogVolumeFrame {
     /// The direction that the sun's light travels, and its exposed color.
     pub sun_direction: [f32; 3],
     pub sun_color: [f32; 3],
-    /// True while the sky's clouds shade the scene, whose mean shade then dims the sun in the fog.
+    /// True while the sky's clouds shade the scene: each step then dims the sun by the cloud
+    /// shadow map at its cell, and the spare tile carries the shade at the grid's edge.
     pub clouds: bool,
+    /// The scene's local fog volumes, in world coordinates.
+    pub volumes: LocalFogSet,
+    /// The scene's clock time in seconds, which moves the volumes' noise.
+    pub time: f32,
 }
 
 /// The steps' block, as `null3d::fog_volume` lays out its `FogStep` struct.
@@ -168,6 +222,20 @@ struct Block {
     medium: [f32; 4],
     history_view_proj: Mat4,
     history_row: [f32; 4],
+    /// The local volume count in `x`, the scene's clock time in `y`.
+    local: [f32; 4],
+    /// The local fog volumes, centered relative to the camera.
+    volumes: [PackedFog; MAX_LOCAL_FOG],
+}
+
+/// One local fog volume as the shaders read it: four vectors of four.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct PackedFog {
+    center: [f32; 4],
+    half: [f32; 4],
+    color: [f32; 4],
+    drift: [f32; 4],
 }
 
 const _: () = assert!(std::mem::size_of::<Block>() <= BUFFER_BYTES);
@@ -467,6 +535,33 @@ impl FogVolumePass {
             None => (0.0, [0.0; 16], [0.0; 4]),
         };
         let intensity = frame.volumetric.intensity.max(0.0);
+        let volumes = frame.volumes;
+        let count = volumes.active().len();
+        let mut packed = [PackedFog::default(); MAX_LOCAL_FOG];
+        for (slot, volume) in packed.iter_mut().zip(volumes.active()) {
+            let offset = |axis: usize| (volume.center[axis] as f64 - frame.camera[axis]) as f32;
+            *slot = PackedFog {
+                center: [offset(0), offset(1), offset(2), volume.density.max(0.0)],
+                half: [
+                    volume.half[0],
+                    volume.half[1],
+                    volume.half[2],
+                    volume.softness,
+                ],
+                color: [
+                    volume.color[0],
+                    volume.color[1],
+                    volume.color[2],
+                    volume.noise.clamp(0.0, 1.0),
+                ],
+                drift: [
+                    volume.drift[0],
+                    volume.drift[1],
+                    volume.drift[2],
+                    volume.noise_scale.max(1e-6),
+                ],
+            };
+        }
         Block {
             cells: [tile.0 as f32, tile.1 as f32, drawn_slices as f32, distance],
             texel: [
@@ -495,6 +590,8 @@ impl FogVolumePass {
             medium: [frame.density.max(0.0), frame.falloff, weight, NEAREST_LAMP],
             history_view_proj,
             history_row,
+            local: [count as f32, frame.time, 0.0, 0.0],
+            volumes: packed,
         }
     }
 
@@ -631,6 +728,8 @@ mod tests {
             sun_direction: [0.0, -1.0, 0.0],
             sun_color: [1.0; 3],
             clouds: false,
+            volumes: LocalFogSet::default(),
+            time: 0.0,
         }
     }
 
@@ -649,6 +748,8 @@ mod tests {
             "medium: vec4f,",
             "history_view_proj: mat4x4f,",
             "history_row: vec4f,",
+            "local: vec4f,",
+            "volumes: array<LocalFog, MAX_LOCAL_FOG>,",
         ];
         let mut at = 0;
         for field in fields {
@@ -656,7 +757,7 @@ mod tests {
             assert!(found.is_some(), "FogStep lacks {field} in this order");
             at += found.unwrap_or(0);
         }
-        assert_eq!(std::mem::size_of::<Block>(), 11 * 16 + 64);
+        assert_eq!(std::mem::size_of::<Block>(), 768);
         assert!(library.contains(&format!("SLICES_PER_ROW: u32 = {SLICES_PER_ROW}u;")));
     }
 
@@ -847,5 +948,287 @@ mod tests {
         let mut pipelines = PipelineCache::default();
         first.request_pipelines(&mut pipelines, true, 0);
         assert_eq!(slices(&first, 64), 63.0);
+    }
+
+    fn pcg3d(mut p: [u32; 3]) -> [u32; 3] {
+        let mul = |v: u32| v.wrapping_mul(1664525).wrapping_add(1013904223);
+        p = p.map(mul);
+        p[0] = p[0].wrapping_add(p[1].wrapping_mul(p[2]));
+        p[1] = p[1].wrapping_add(p[2].wrapping_mul(p[0]));
+        p[2] = p[2].wrapping_add(p[0].wrapping_mul(p[1]));
+        p = p.map(|v| v ^ (v >> 16));
+        p[0] = p[0].wrapping_add(p[1].wrapping_mul(p[2]));
+        p[1] = p[1].wrapping_add(p[2].wrapping_mul(p[0]));
+        p[2] = p[2].wrapping_add(p[0].wrapping_mul(p[1]));
+        p
+    }
+
+    fn to_unit(h: u32) -> f32 {
+        (h >> 8) as f32 / 16_777_216.0
+    }
+
+    fn fade(t: f32) -> f32 {
+        t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+    }
+
+    fn mix(a: f32, b: f32, t: f32) -> f32 {
+        a + (b - a) * t
+    }
+
+    fn value3(p: [f32; 3]) -> f32 {
+        let i = p.map(|v| v.floor() as i32);
+        let u = p.map(|v| fade(v - v.floor()));
+        let at = |x: i32, y: i32, z: i32| to_unit(pcg3d([x as u32, y as u32, z as u32])[0]);
+        let x00 = mix(at(i[0], i[1], i[2]), at(i[0] + 1, i[1], i[2]), u[0]);
+        let x10 = mix(at(i[0], i[1] + 1, i[2]), at(i[0] + 1, i[1] + 1, i[2]), u[0]);
+        let x01 = mix(at(i[0], i[1], i[2] + 1), at(i[0] + 1, i[1], i[2] + 1), u[0]);
+        let x11 = mix(
+            at(i[0], i[1] + 1, i[2] + 1),
+            at(i[0] + 1, i[1] + 1, i[2] + 1),
+            u[0],
+        );
+        mix(mix(x00, x10, u[1]), mix(x01, x11, u[1]), u[2])
+    }
+
+    fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+        let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    /// The CPU mirror of null3d::local_fog::local_fog_density, for the bounds, soft edges and
+    /// integration tests.
+    fn local_density(volume: &LocalFog, relative: [f32; 3], time: f32) -> [f32; 4] {
+        let offset: [f32; 3] = std::array::from_fn(|k| relative[k] - volume.center[k]);
+        let inside: [f32; 3] = std::array::from_fn(|k| volume.half[k] - offset[k].abs());
+        let depth = inside[0].min(inside[1]).min(inside[2]);
+        if depth <= 0.0 || volume.density <= 0.0 {
+            return [0.0; 4];
+        }
+        let fall = smoothstep(0.0, volume.softness.max(1e-4), depth);
+        let mut density = volume.density * fall;
+        if volume.noise > 0.0 {
+            let phase = [0.37, 0.71, 0.53];
+            let place = std::array::from_fn(|k| {
+                (offset[k] - volume.drift[k] * time) * volume.noise_scale + phase[k]
+            });
+            density *= mix(1.0, 0.2 + 1.6 * value3(place), volume.noise);
+        }
+        [
+            volume.color[0] * density,
+            volume.color[1] * density,
+            volume.color[2] * density,
+            density,
+        ]
+    }
+
+    fn box_volume() -> LocalFog {
+        LocalFog {
+            center: [0.0, 0.0, 0.0],
+            half: [10.0, 5.0, 4.0],
+            density: 0.2,
+            color: [1.0, 0.5, 0.25],
+            softness: 2.0,
+            noise: 0.0,
+            noise_scale: 0.05,
+            drift: [0.0, 0.0, 0.0],
+        }
+    }
+
+    #[test]
+    fn a_local_fog_volume_has_its_density_inside_and_soft_edges_at_its_faces() {
+        let volume = box_volume();
+        assert_eq!(local_density(&volume, [10.1, 0.0, 0.0], 0.0), [0.0; 4]);
+        assert_eq!(local_density(&volume, [0.0, 5.01, 0.0], 0.0), [0.0; 4]);
+        assert_eq!(local_density(&volume, [0.0, 0.0, -4.1], 0.0), [0.0; 4]);
+        // The center has the full density, and scatter is density times the linear color.
+        let full = local_density(&volume, [0.0, 0.0, 0.0], 0.0);
+        assert!((full[3] - 0.2).abs() < 1e-6);
+        for (c, value) in full[..3].iter().enumerate() {
+            let expected = 0.2 * [1.0, 0.5, 0.25][c];
+            assert!((value - expected).abs() < 1e-6);
+        }
+        // One unit inside a softness-two face gives smoothstep(0.5) = 0.5; a quarter gives 0.15625.
+        let half = local_density(&volume, [9.0, 0.0, 0.0], 0.0)[3];
+        assert!((half - 0.1).abs() < 1e-5, "half edge {half}");
+        let quarter = local_density(&volume, [9.5, 0.0, 0.0], 0.0)[3];
+        assert!((quarter - 0.2 * 0.15625).abs() < 1e-5, "quarter {quarter}");
+        // The tightest axis bounds the box too.
+        assert!(local_density(&volume, [0.0, 0.0, 3.0], 0.0)[3] < 0.2);
+        assert_eq!(local_density(&volume, [0.0, 0.0, 0.0], 0.0)[3], full[3]);
+    }
+
+    #[test]
+    fn local_fog_volumes_sum_and_their_noise_stays_inside_its_range() {
+        let one = box_volume();
+        let mut two = box_volume();
+        two.center = [1.0, 0.0, 0.0];
+        let mut volumes = [LocalFog::default(); MAX_LOCAL_FOG];
+        volumes[0] = one;
+        volumes[1] = two;
+        let set = LocalFogSet { count: 2, volumes };
+        assert_eq!(set.active().len(), 2);
+        let a = local_density(&set.volumes[0], [0.0, 0.0, 0.0], 0.0);
+        let b = local_density(&set.volumes[1], [0.0, 0.0, 0.0], 0.0);
+        let sum: [f32; 4] = std::array::from_fn(|k| a[k] + b[k]);
+        assert!(
+            sum[3] > a[3] && sum[3] > b[3],
+            "overlapping volumes add density"
+        );
+        // A noisy volume at its center stays from 0.2 to 1.8 times its even density, and drifts.
+        let mut noisy = box_volume();
+        noisy.noise = 1.0;
+        noisy.noise_scale = 0.5;
+        noisy.drift = [3.0, 1.0, -2.0];
+        let mut low = f32::INFINITY;
+        let mut high = 0.0f32;
+        let mut moved = 0.0f32;
+        for i in 0..16 {
+            for j in 0..16 {
+                for k in 0..16 {
+                    let p = [
+                        -8.0 + i as f32,
+                        -4.0 + 0.5 * j as f32,
+                        -3.0 + 0.4 * k as f32,
+                    ];
+                    let d = local_density(&noisy, p, 0.0)[3];
+                    if p[0].abs() < 4.0 && p[1].abs() < 1.0 && p[2].abs() < 1.0 {
+                        low = low.min(d);
+                        high = high.max(d);
+                    }
+                    let later = local_density(&noisy, p, 4.0)[3];
+                    moved = moved.max((later - d).abs());
+                }
+            }
+        }
+        assert!(low >= 0.2 * 0.2 - 1e-4, "noise stays above a fifth: {low}");
+        assert!(
+            high <= 1.8 * 0.2 + 1e-4,
+            "noise stays below 1.8 times: {high}"
+        );
+        assert!(
+            high > low * 1.4,
+            "the noise field varies the density: {low}..{high}"
+        );
+        assert!(moved > 0.001, "the drift moves the noise field: {moved}");
+    }
+
+    #[test]
+    fn positive_drift_moves_the_noise_along_its_vector() {
+        let mut volume = box_volume();
+        volume.center = [0.0, 0.0, 0.0];
+        volume.noise = 1.0;
+        volume.noise_scale = 0.5;
+        volume.drift = [2.0, -1.0, 0.5];
+        let point = [1.2, 0.7, -0.5];
+        let time = 1.5;
+        let here = local_density(&volume, point, 0.0)[3];
+        let moved = std::array::from_fn(|k| point[k] + volume.drift[k] * time);
+        let there = local_density(&volume, moved, time)[3];
+        assert!(
+            (here - there).abs() < 1e-5,
+            "the noise feature travels along its drift: {here} at 0 and {there} at {time}"
+        );
+        let against = std::array::from_fn(|k| point[k] - volume.drift[k] * time);
+        assert!(
+            (local_density(&volume, against, time)[3] - here).abs() > 1e-4,
+            "the feature moves in the drift's direction, not against it"
+        );
+    }
+
+    #[test]
+    fn local_fog_noise_stays_with_the_box_when_the_camera_moves() {
+        let mut volume = box_volume();
+        volume.center = [5.0, 2.0, -3.0];
+        volume.noise = 1.0;
+        volume.noise_scale = 0.5;
+        let point = [6.5, 2.5, -2.0];
+        let still = local_density(&volume, point, 0.0);
+        // Moving the camera shifts the point and the box's packed center by the same offset.
+        let shift = [12.0, -4.0, 7.0];
+        let mut moved = volume;
+        moved.center = std::array::from_fn(|k| volume.center[k] + shift[k]);
+        let relative = std::array::from_fn(|k| point[k] + shift[k]);
+        assert!((local_density(&moved, relative, 0.0)[3] - still[3]).abs() < 1e-6);
+        assert!(
+            (still[3] - volume.density).abs() > 1e-4,
+            "the noise varies at the point"
+        );
+    }
+
+    #[test]
+    fn a_line_through_a_local_volume_integrates_to_its_density_times_its_soft_length() {
+        let volume = box_volume();
+        // The soft edges shorten the box's two half extents by half the softness each, so the
+        // optical depth is density times (2 * halfExtent - softness).
+        let expected = volume.density * (2.0 * volume.half[0] - volume.softness);
+        let step = 0.005;
+        let mut sum = 0.0f32;
+        let mut x = -volume.half[0] - 1.0;
+        while x <= volume.half[0] + 1.0 {
+            sum += local_density(&volume, [x, 0.0, 0.0], 0.0)[3] * step;
+            x += step;
+        }
+        assert!(
+            (sum - expected).abs() < expected * 0.005,
+            "optical depth {sum} matched {expected}"
+        );
+    }
+
+    #[test]
+    fn local_fog_volumes_pack_centers_relative_to_the_camera_and_clamp_to_the_block() {
+        let ids = FogVolumeIds {
+            buffer: 1,
+            sampler: 2,
+            first_group: 3,
+        };
+        let pass = FogVolumePass::new(ids, 1, false);
+        let mut volume = box_volume();
+        volume.center = [102.0, 25.0, -43.0];
+        volume.half = [10.0, 5.0, 4.0];
+        volume.density = 0.3;
+        volume.color = [0.9, 0.8, 0.7];
+        volume.softness = 1.5;
+        volume.noise = 0.4;
+        volume.noise_scale = 0.2;
+        volume.drift = [1.0, 2.0, 3.0];
+        let mut volumes = [LocalFog::default(); MAX_LOCAL_FOG];
+        volumes[0] = volume;
+        volumes[5] = volume;
+        let set = LocalFogSet { count: 1, volumes };
+        let fogged = FogVolumeFrame {
+            camera: [100.0, 20.0, -50.0],
+            time: 3.5,
+            volumes: set,
+            ..frame()
+        };
+        let block = pass.block((1920, 1080), RenderScale::FULL, &fogged);
+        assert_eq!(block.local[0], 1.0);
+        assert_eq!(block.local[1], 3.5);
+        let packed = block.volumes[0];
+        assert_eq!(packed.center, [2.0, 5.0, 7.0, 0.3]);
+        assert_eq!(packed.half, [10.0, 5.0, 4.0, 1.5]);
+        assert_eq!(packed.color, [0.9, 0.8, 0.7, 0.4]);
+        assert_eq!(packed.drift, [1.0, 2.0, 3.0, 0.2]);
+        assert_eq!(block.volumes[1], PackedFog::default());
+        assert_eq!(block.volumes[5], PackedFog::default());
+        // A count past the maximum clamps to the slots that exist.
+        let mut over = set;
+        over.count = 200;
+        let block = pass.block(
+            (1920, 1080),
+            RenderScale::FULL,
+            &FogVolumeFrame {
+                camera: [100.0, 20.0, -50.0],
+                volumes: over,
+                ..frame()
+            },
+        );
+        assert_eq!(block.local[0], MAX_LOCAL_FOG as f32);
+        assert_eq!(block.volumes[0], packed);
+        assert_eq!(block.volumes[5], packed);
+        assert_eq!(
+            block.volumes[6].center[3], 0.0,
+            "an unset slot has no density"
+        );
     }
 }

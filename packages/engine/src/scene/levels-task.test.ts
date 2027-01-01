@@ -125,6 +125,7 @@ describe('the level planner on a job worker', () => {
 		const { levels, cards } = await taskLevels(crown, true, 7);
 		expect(cards?.size).toBe(plan.size);
 		expect(cards?.floor).toBe(plan.floor);
+		expect(cards?.widthFloor).toBe(plan.widthFloor);
 		expect(Array.from(cards?.record ?? [])).toEqual(Array.from(plan.record));
 		expect(levels.map((level) => level.cards)).toEqual(plan.levels.map((level) => level.share));
 		// Each level holds the triangles that lead the rank order, in an order of its own.

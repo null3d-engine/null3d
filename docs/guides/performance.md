@@ -309,7 +309,7 @@ Decimal numbers are a special case. Until the browser optimizes a function, the 
 
 ## Objects during play
 
-The engine keeps each scene's draw tables and every object's matrix on the GPU, and on WebGPU a draw bundle too. A draw bundle is a recorded list of a frame's draws, and a bucket is a group of objects that one draw call draws ([What does the engine batch by itself?](#what-does-the-engine-batch-by-itself)). Some calls change the tables, and a frame with such a change rebuilds them. On WebGL2 it uploads every matrix: 4.8 MB in one frame at 100,000 instances. On WebGPU it records the bundle again. It uploads the matrices of the scene's objects and of each batch that is new or that got another place in the tables.
+The engine keeps each scene's draw tables and every object's matrix on the GPU, and on WebGPU a draw bundle too. A draw bundle is a recorded list of a frame's draws, and a bucket is a group of objects that one draw call draws ([What does the engine batch by itself?](#what-does-the-engine-batch-by-itself)). Some calls change the tables, and a frame with such a change rebuilds them. On WebGL2 it uploads every matrix: 4.8 MB in one frame at 100,000 instances. On WebGPU it records the bundle again, and so does a view in the frame where the buckets it sees change. It uploads the matrices of the scene's objects and of each batch that is new or that got another place in the tables.
 
 Other calls upload only what they changed. `measure` counts the rebuilding frames in `rebuilds`, which stays at zero in steady play.
 
@@ -321,7 +321,7 @@ Other calls upload only what they changed. `measure` counts the rebuilding frame
 | `setLayers` | No rebuild: each view tests the new mask from the next frame |
 | `setOccluder` | On a mesh, no rebuild: the camera's blockers change from the next frame. On an instance batch, a rebuild |
 | `setRenderOrder` | Nothing |
-| `material.set` | The material's row of 608 bytes, and a custom material's row of the same 608 bytes. Changes to several materials in one frame upload every row from the first to the last |
+| `material.set` | The material's row of 640 bytes, and a custom material's row of the same 640 bytes. Changes to several materials in one frame upload every row from the first to the last |
 | Creating or destroying an instance batch, or an object of any kind, lights included | A rebuild, and engine memory can grow in the next frame |
 | `setMaterial`, `setMesh`, `setParent`, `setDynamic`, `setBounds` and `setFrustumCulled`, on a mesh | A rebuild |
 | A batch's `setFrustumCulled` | The bound of every row, and no rebuild |
@@ -379,6 +379,8 @@ The engine's own passes build for the first frame only what it draws with. Their
 
 Every object and instance row with the same shading model, mesh and material goes into one bucket, which one draw call draws. Separate objects from `createMesh` batch the same way as the rows of an instance batch.
 
+On WebGPU, a view's draw bundle leaves out the buckets whose copies lie outside its view, so the view replays only draws that may show. A feature-instance bucket, and a bucket of more than 64 sources whose copies the frame does not count, stays in every view's bundle. A bucket whose copies the frame counts stays in the views where a copy lands. A view records its bundle again in the frame where the buckets it sees change.
+
 <details>
 <summary>Technical details: direct and indirect draws</summary>
 
@@ -398,7 +400,7 @@ On WebGPU the draw is indirect ([direct.rs](https://github.com/null3d-engine/nul
 - The transparent pass.
 - The final tone-map pass on the HDR path.
 
-On WebGPU, a culling pass on the GPU tests each object and row against the view, and the opaque pass replays a draw bundle. The engine records the bundle again only when the scene's structure changes. On a device that draws the direct path, the job workers cull on the CPU as they do on WebGL2. On WebGL2 the job workers cull on the CPU, and the opaque pass draws the objects in view.
+On WebGPU, a culling pass on the GPU tests each object and row against the view, and the opaque pass replays a draw bundle. The engine records the bundle again when the scene's structure changes or the buckets that a view sees change. On a device that draws the direct path, the job workers cull on the CPU as on WebGL2, and an empty bucket draws nothing. On WebGL2 the job workers cull on the CPU, and the opaque pass draws the objects in view.
 
 On both paths, culling first skips the still objects of grid cells out of view: [Large worlds](#large-worlds). [Architecture](../concepts/architecture.md#the-passes-of-a-frame) lists every pass.
 
@@ -544,7 +546,7 @@ Where the governor runs, by default on phones and tablets, it lowers the far cas
 Each post effect adds full-screen work, which grows with the pixels drawn:
 
 - Bloom draws a chain of small passes. In the engine's effect cost test, it added about 0.8 ms of GPU time per frame at 1920 x 1080 on a MacBook Pro. A smaller base, as on Low, costs less, and saves the most on phones ([The post-processing chain](../concepts/post-processing.md#what-bloom-costs)).
-- Ambient occlusion adds the depth prepass and three passes at half size. In the engine's ambient occlusion scene on a MacBook Pro, it added 2.42 ms per frame, where three.js's `GTAOPass` added about 5.3 ms. Low and Medium leave it off.
+- Ambient occlusion adds the depth prepass and three passes at half size. In the engine's ambient occlusion scene at 3,024 x 1,518 pixels on a MacBook Pro, the earlier three.js-style search added 2.42 ms per frame, where three.js's `GTAOPass` added about 5.3 ms. On the S6 benchmark page at High, the bitmask search raises the frame's GPU time by about 1.4 ms over that search, from 11.00 to 12.37 ms. Low and Medium leave it off.
 - Each custom effect that reads other pixels costs a full-screen pass. The engine joins the effects that read only their own pixel, and can fold the last into the final pass ([Custom passes](custom-passes.md#cost)).
 - A scene pass culls and draws the scene again, at the size of its texture. Keep the texture small, and give the pass a cadence with `render.setPassEvery` so it draws in some frames only. A pass that nothing shows costs nothing ([Render to a texture](custom-passes.md#drawing-less-often)).
 - A reflection pass draws the scene again for a surface that may be out of sight. Name the surface with the pass's `shownBy`, and the reflection rests while no camera sees it, or while the ground hides it. The water and terrain add-ons do this for you ([Reflections out of sight](../api/render.md#reflections-out-of-sight)).

@@ -204,13 +204,13 @@ The coefficients are four RGB values. The first mask is the probe's validity: 1 
 
 </details>
 
-A scene with a plain grid draws no [screen-space bounce light](post-processing.md#screen-space-bounce-light). The grid already holds one bounce, with the occlusion the screen cannot supply, and the two would count the same light twice. A grid with a live bounce keeps the screen's light, which takes the place of the grid's own bounce first, and of its sky light only past that.
+A scene with a plain grid draws no [screen-space bounce light](post-processing.md#screen-space-bounce-light). The grid already holds that bounce, with the occlusion the screen cannot supply, and the two would count the same light twice. A grid with a live bounce keeps the screen's light, which takes the place of the grid's own bounce first, and of its sky light only past that.
 
 `bakeProbes` bakes a grid in the browser. Each probe casts directions with `scene.raycastBatch`, which tests both faces of every triangle here. A direction that reaches the sky counts toward the probe's sky visibility. A ray that meets a surface's back adds nothing to the probe.
 
-A probe that more than half of its rays leave through back faces stands inside geometry. The bake gives it no validity, and fills it from the probes around it. A direction that hits a surface's front takes that surface's color once, as a matte bounce.
+A probe that more than half of its rays leave through back faces stands inside geometry. The bake gives it no validity, and fills it from the probes around it. A direction that hits a surface's front takes that surface's color, as a matte bounce. The bake then casts the same rays again for each later bounce, and lights what they hit with the light of the bounce before, as [Light that bounces on](../api/environment.md#light-that-bounces-on) describes.
 
-The bake counts no lamps, so the grid holds one colored bounce, the occlusion of the sky and which probes lie inside geometry. `step` bakes a few probes a frame, so a loading screen can show progress. `finish` bakes the rest at once.
+The bake also counts the constant emissive radiance of standard materials, each hit part's material in a multi-part batch, and the direct light of the scene's visible point, spot, rectangle and tube lights on the bake's layers, with a visibility ray for every local light, one center ray for an area light, and occlusion of glowing surfaces by the probe's own rays, as [Lamps and lit windows](../api/environment.md#lamps-and-lit-windows) describes. The grid holds that light, the colored bounces from `albedo`, the occlusion of the sky and which probes lie inside geometry. `step` bakes a few probes a frame, so a loading screen can show progress. `finish` bakes the rest at once.
 
 The sky itself never bakes. Each probe stores how much of the sky it sees, but not where, so the shader guesses that the hidden part lies below. Beside a wall that guess is wrong, and [a bake with `liveBounce`](#bounce-light-from-the-sun-and-the-moon) does not need it. The shader weights each probe's sky visibility by how much the surface faces the sky above the horizon, multiplies that by the environment's live light, and adds it to the baked bounce. A time of day that moves the sky, or an environment that turns or changes its intensity, then lights the grid again with no new bake. Only the bounce keeps the environment that the bake read.
 
@@ -276,7 +276,9 @@ Real mist lies low and thins with height. With a `heightFalloff`, the fog's dens
 
 With a `sunGlow`, the fog toward the main directional light takes some of that light's color, as haze around a low sun does. The glow follows the light and its intensity. Shadows do not block it.
 
-The engine mixes the fog into each pixel's color as it shades the pixel, after lighting and before the tone mapping. Fog therefore needs no pass and no texture. It costs about 15 arithmetic operations and one or two exponentials per pixel, and nothing in a scene without fog. The mix happens in linear color.
+A fog that a scene gives no color takes the sky's. While the physical sky draws, that is the clear sky's color in each direction of the view, from the same air that hazes far land. So the haze keeps the sky's gradient, and its glow around a low sun. Over near things the haze holds to about the sky's mean light, so the bright horizon of a sunset veils nothing in the foreground. The core works out how the sky scatters the sun's and the moon's light at eight heights over the horizon. The shader then turns the glow toward the lights for each pixel. [Fog in the sky's color](../api/environment.md#fog-in-the-skys-color) lists what other backgrounds give.
+
+The engine mixes the fog into each pixel's color as it shades the pixel, after lighting and before the tone mapping. Fog therefore needs no pass and no texture. It costs about 15 arithmetic operations and one or two exponentials per pixel, and nothing in a scene without fog. Fog in the sky's color adds a few dozen operations and no read. The mix happens in linear color.
 
 The sky and the background can take the same fog as a surface at the camera's far plane. They do so at the share that the fog's `background` option sets, above 0; the default is 0. The haze over the land can then continue over the sky it meets. A material created with `fog: false` keeps its color at every distance.
 
@@ -306,7 +308,7 @@ The engine lights a grid of cells that follow the camera's view, a technique cal
 
 The grid's columns and rows cover the view, and its slices run away from the camera, thin near it and thicker far away. Each frame runs three stages:
 
-1. The light step lights each cell once. It finds how dense the fog is there, from the fog's `density` and `heightFalloff`. It adds the sun's light where the sun's shadow map sees the cell, and the light of each point and spot light of the cell's cluster, through its shadow. A phase function sets how much of each light the fog sends toward the camera. It sends most when the camera looks into the light, as `anisotropy` sets.
+1. The light step lights each cell once. It finds how dense the fog is there, from the fog's `density` and `heightFalloff`. It adds the sun's light where the sun's shadow cascades see the cell, dimmed by the cloud shadow map at the cell's own place when `setCloudShadows` is on, and the light of each point and spot light of the cell's cluster, through its shadow. A phase function sets how much of each light the fog sends toward the camera. It sends most when the camera looks into the light, as `anisotropy` sets.
 2. The sum adds up, for each cell, the light of the cells in front of it, dimmed by the fog between them. It runs in two steps: the first sums each block of 8 slices, and the second joins the blocks. So its cost grows with the slices, not with their square.
 3. The apply step adds the summed light at each pixel's depth to the scene's color, after the transparent objects and before the custom effects. It reads the grid through a smooth cubic filter over the 16 nearest cells, so the cells' edges never show, even on Medium's coarse grid.
 
@@ -314,9 +316,11 @@ Each frame moves the cells' sample points a little, and blends each cell's light
 
 </details>
 
-The fog of the section above stays as it is: it dims each surface and mixes in the fog's color. The grid only adds the light that the sun and the lamps scatter toward the camera, and while it draws it replaces the sun glow. Past the grid's `distance`, the fog scatters the sun's light without shadows, in a closed formula, so no edge shows where the grid ends.
+The fog of the section above stays as it is: it dims each surface and mixes in the fog's color. The grid only adds the light that the sun and the lamps scatter toward the camera, and while it draws it replaces the sun glow. Past the grid's `distance`, the fog scatters the sun's light without land shadows, in a closed formula, under the cloud shade carried from the grid's edge, so no edge shows where the grid ends. The land shades the fog only inside the sun's shadow cascades; hills beyond the last cascade do not shade the haze yet.
 
 The sky and the background take that far light too, at the share of the fog that `background` gives them. At 1 they take it at the horizon as a surface at the camera's far plane does, so the far edge of a sea and the sky behind it meet on one light. The light fades within some degrees over the horizon, so the sky above keeps its color. At 0, the default, they take only the light inside the grid, and a bright line can show at the horizon of a wide, hazy sea.
+
+Local fog volumes are boxes that add density and their own color to the grid inside them. Their light comes from the same sun, shadow cascades, cloud shade and lamps as the fog around them. Their faces fade smoothly to zero, so coarse slices show no hard edge, and noise can make the mist uneven and drift. The apply step dims the color behind a box by the light that the box lets through. The scene's own fog has dimmed that color already, so its share is divided out first. Volumes draw only while the grid draws, within its `distance`. [Local fog volumes](../api/environment.md#local-fog-volumes) lists their options and cost.
 
 The grid lights the camera's view. Scene passes and reflection passes draw the fog with its sun glow and no rays.
 
@@ -515,7 +519,7 @@ The volume is 64 texels on each side, with four bytes a texel, so it takes 1 MB 
 
 `timeOfDay` works out the settings that change together through a day, from one value: an hour from 0 to 24, or a preset. The [`time-of-day.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/time-of-day.ts) module holds the tables behind it. They are the sky's sun and air, the main light, the fog's color and glow, an ambient light, the sky's intensity and the exposure. Each comes from the same sky model as the sky background.
 
-With the analytic sky, the fog takes the color of the sky's horizon by day and fades to the sky's average color at dusk. With the physical sky, the fog takes the sky's mean light by day and through dusk. That is the light that the exposure follows, so the fog stays as dim as the sky around it. A fog of the horizon's color would carry the sky's brightest band over the whole scene.
+With the analytic sky, the fog takes the color of the sky's horizon by day and fades to the sky's average color at dusk. With the physical sky, the fog takes the sky's mean light by day and through dusk. That is the light that the exposure follows, so the fog stays as dim as the sky around it. A fog of the horizon's color would carry the sky's brightest band over the whole scene. These are for a fog of one color. A fog without a color takes the physical sky's color by itself.
 
 ```ts
 import { defineSketch, timeOfDay } from '@null3d/engine';

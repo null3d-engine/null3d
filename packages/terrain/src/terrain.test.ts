@@ -10,7 +10,11 @@ import { packBytes } from './maps-material';
 import type { TerrainLayer } from './material';
 import { ReferenceTerrainBuilder } from './reference-builder';
 import { Terrain, type TerrainOptions } from './terrain';
-import { type TerrainBuilderOptions, WasmTerrainBuilder } from './terrain-builder';
+import {
+	type TerrainBuilderListener,
+	type TerrainBuilderOptions,
+	WasmTerrainBuilder,
+} from './terrain-builder';
 import type { TerrainBuildAnswer, TerrainSelectAnswer } from './terrain-task';
 
 /** A block's mesh as the fake geometry keeps it: the ground it holds, and its life. */
@@ -57,6 +61,9 @@ function fakeContext() {
 	/** The objects that only cast shadows: the wall under the border. */
 	const walls: { visible: boolean; destroyed: boolean; casts: boolean }[] = [];
 	const wallMaterial = { destroy: () => {} };
+	/** Each height map that the ground gave the scene, or null when it cleared it. */
+	const heightMaps: unknown[] = [];
+	let currentMap: unknown = null;
 	/** Each write of a mapped ground's own values, which a change of preset makes. */
 	const grounds: number[][] = [];
 	/** Whether each material draws and casts both sides of its faces. */
@@ -135,6 +142,15 @@ function fakeContext() {
 			},
 		},
 		scene: {
+			setHeightMap: (options: unknown) => {
+				currentMap = options;
+				heightMaps.push(options);
+			},
+			clearHeightMapIf: (options: unknown) => {
+				if (currentMap !== options) return;
+				currentMap = null;
+				heightMaps.push(null);
+			},
 			createGroundCover: ({ size, cells, lows }: GroundCoverOptions) => {
 				covers.push(['cover', size, cells, ...lows]);
 				return {
@@ -196,6 +212,7 @@ function fakeContext() {
 	const area = () => visible().reduce((sum, b) => sum + b.mesh.side * b.mesh.side, 0);
 	return {
 		context,
+		heightMaps,
 		blocks,
 		walls,
 		selections,
@@ -418,6 +435,76 @@ describe('terrain updates', () => {
 		t.ground.update([0, 0, 0]);
 		await t.ground.settled();
 		expect(t.blocks.every((b) => b.destroyed)).toBe(true);
+	});
+
+	test('the ground gives the scene its height map by default, and takes it away when destroyed', () => {
+		const { context, heightMaps } = fakeContext();
+		const builder = (built: TerrainBuilderOptions, listener: TerrainBuilderListener) =>
+			new ReferenceTerrainBuilder(built, listener);
+		const ground = new Terrain(
+			context,
+			{
+				size: 200,
+				resolution: 16,
+				height: (x, z) => x * 0.01 + z * 0.02,
+				layers: [{ map: {} as Texture, tile: 4 }],
+			},
+			builder,
+		);
+		expect(heightMaps).toHaveLength(1);
+		const map = heightMaps[0] as {
+			size: number;
+			resolution: number;
+			heights: Float32Array;
+		};
+		expect([map.size, map.resolution, map.heights.length]).toEqual([200, 16, 256]);
+		expect(map.heights).toBe(ground.heightfield.heights);
+		ground.destroy();
+		expect(heightMaps.at(-1)).toBeNull();
+		// A later custom map survives the terrain's destroy, and so does another terrain's map.
+		const replacement = fakeContext();
+		const first = new Terrain(
+			replacement.context,
+			{ size: 200, resolution: 16, height: () => 0, layers: [{ map: {} as Texture, tile: 4 }] },
+			builder,
+		);
+		const custom = { size: 50, resolution: 2, heights: new Float32Array(4) };
+		(replacement.context.scene as unknown as { setHeightMap(o: unknown): void }).setHeightMap(
+			custom,
+		);
+		first.destroy();
+		expect(replacement.heightMaps.at(-1)).toBe(custom);
+		const layered = fakeContext();
+		const lower = new Terrain(
+			layered.context,
+			{ size: 200, resolution: 16, height: () => 0, layers: [{ map: {} as Texture, tile: 4 }] },
+			builder,
+		);
+		const upper = new Terrain(
+			layered.context,
+			{ size: 200, resolution: 16, height: () => 0, layers: [{ map: {} as Texture, tile: 4 }] },
+			builder,
+		);
+		lower.destroy();
+		expect(layered.heightMaps.at(-1)).toBe(layered.heightMaps[1]);
+		expect(layered.heightMaps.filter((map) => map === null)).toHaveLength(0);
+		upper.destroy();
+		expect(layered.heightMaps.at(-1)).toBeNull();
+		const off = fakeContext();
+		const quiet = new Terrain(
+			off.context,
+			{
+				size: 200,
+				resolution: 16,
+				height: () => 0,
+				layers: [{ map: {} as Texture, tile: 4 }],
+				farShadows: false,
+			},
+			builder,
+		);
+		expect(off.heightMaps).toEqual([]);
+		quiet.destroy();
+		expect(off.heightMaps).toEqual([]);
 	});
 
 	test('createTerrain refuses an error or blocksPerUpdate out of range', () => {

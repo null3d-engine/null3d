@@ -5,12 +5,49 @@
 // shows the layers. The floor starts in front of the camera: SwiftShader, CI's software GPU, takes
 // a line's direction from its projected ends before it clips the line. An end behind the camera
 // reverses it, and the line fills no pixels, so the wireframe would lose the floor's edges.
+// ?soft gives the sun an angular size and still clouds with shadows. The soft edges join the built
+// shaders as text, and read tables that the view's own shader does not name. A join that lacks one
+// is refused with a warning, and the view keeps hard edges.
 import { type DebugView, defineSketch } from '@null3d/engine';
 
-const view = (new URL(import.meta.url).searchParams.get('view') ?? 'normals') as DebugView;
+const params = new URL(import.meta.url).searchParams;
+const view = (params.get('view') ?? 'normals') as DebugView;
+const soft = params.has('soft');
 
-export default defineSketch(({ scene, materials, geometry, debug }) => {
-	scene.setBackground('#3a5f8a');
+/** The direction toward the sun, which the light and the clouds share. */
+const SUN: [number, number, number] = [1, 2, 1];
+
+export default defineSketch(({ scene, materials, geometry, quality, debug }) => {
+	if (soft) {
+		quality.set({ softShadowSamples: 24 });
+		scene.setBackground({
+			atmosphere: {
+				sunPosition: SUN,
+				metersPerUnit: 50,
+				clouds: {
+					wind: 0,
+					boil: 0,
+					growth: 0,
+					// The cloud size keeps patches in the shadow map's view of this floor on every
+					// preset, Medium's sheet clouds included (D-468, D-513).
+					layers: [
+						{
+							kind: 'cumulus',
+							base: 500,
+							thickness: 300,
+							coverage: 0.45,
+							size: 300,
+							towers: 0,
+							density: 2,
+						},
+					],
+				},
+			},
+		});
+		scene.setCloudShadows({ distance: 60, height: 600 });
+	} else {
+		scene.setBackground('#3a5f8a');
+	}
 	scene.setActiveCamera(
 		scene.createPerspectiveCamera({
 			fov: 50,
@@ -21,10 +58,10 @@ export default defineSketch(({ scene, materials, geometry, debug }) => {
 		}),
 	);
 	scene.createDirectionalLight({
-		direction: [-1, -2, -1],
+		direction: [-SUN[0], -SUN[1], -SUN[2]],
 		intensity: 3,
 		castShadows: view === 'shadows',
-		shadow: { distance: 40 },
+		shadow: soft ? { distance: 40, angularSize: 0.05 } : { distance: 40 },
 	});
 	const shadows = { castShadows: true, receiveShadows: true };
 	scene.createAmbientLight({ intensity: 0.3 });

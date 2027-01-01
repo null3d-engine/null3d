@@ -10,6 +10,7 @@
 
 use std::collections::TryReserveError;
 use std::ops::Range;
+use std::sync::Mutex;
 
 use null3d_core::animation::Animations;
 use null3d_core::cells::{CellPosition, MAX_CELLS, ORIGIN_CELL};
@@ -53,17 +54,18 @@ use crate::environment::{Environment, EnvironmentUniform};
 use crate::exposure::{AutoExposure, ExposureFrame, Meter};
 use crate::feature_instances::FeatureInstanceTable;
 use crate::fog::{self, Fog};
-use crate::fog_volume::{self, FogVolumeFrame, Volumetric};
+use crate::fog_volume::{self, FogVolumeFrame, LocalFogSet, Volumetric};
 use crate::frame_data::{FrameUniform, normalized_direction};
 use crate::grading::{Grading, Lut, Vignette};
 use crate::graph::{GraphError, RenderScale};
+use crate::land_shadow::{HeightMap, LandShadow};
 use crate::levels::{LevelError, LevelSet, Levels};
 use crate::light_grid::DEFAULT_AREA_LIGHT_CAP;
 use crate::light_tables::LightTables;
 use crate::local_exposure::LocalExposure;
 use crate::materials::{
     MAP_SLOTS, MATERIAL_FLOATS, MATERIAL_TEXELS, MapSlot, MaterialError, MaterialTable, NO_UNIT,
-    Shading, blend_state, change, feature, param,
+    Shading, blend_state, change, decal_mode, feature, param,
 };
 use crate::meshes::{MAX_BUFFER_BYTES, MeshMoves, MeshStorage, Page, UpdateError};
 use crate::motion;
@@ -77,7 +79,7 @@ use crate::pipelines::{BuildsAhead, CustomDepth, DepthBias, DrawKey, PipelineCac
 use crate::probe_grid::{LiveLight, ProbeGrid, ProbeGridUniform};
 use crate::probes::{ProbeError, ProbeList, ProbeSettings, Probes};
 use crate::shadow_memory::{self, ShadowFit, ShadowMaps};
-use crate::shadow_tiles::{MAX_TILES, ShadowTiles, TileSettings};
+use crate::shadow_tiles::{AtlasShape, MAX_TILES, ShadowTiles, TileSettings};
 use crate::shadows::{
     CascadeDepth, CascadeSchedule, CasterFrame, HeroShadow, MovingCasters, ShadingCamera,
     ShadowFrame, ShadowQuality, ShadowSettings, fit_cascades, touches_any,
@@ -1541,6 +1543,35 @@ pub(crate) struct LayoutWanted {
     pub motion: bool,
 }
 
+/// What identifies one computation of the aerial perspective's values: the sky's generation, the
+/// camera's height and the view's light, and whether the sky colors the fog. The values stay
+/// cached while all of these hold, across frames and views.
+#[derive(Clone, Copy, PartialEq)]
+struct AerialKey {
+    sky: u32,
+    y: u32,
+    light: u32,
+    fog: bool,
+}
+
+/// One cached computation and the key it answers.
+#[derive(Clone, Copy)]
+struct AerialEntry {
+    key: AerialKey,
+    value: AerialUniform,
+}
+
+/// The last few computations of the aerial perspective's values. A frame asks many times for the
+/// same camera view, and its mirror and probe views add other heights; a small set keeps them all
+/// without allocating.
+const AERIAL_CACHE_SLOTS: usize = 4;
+
+#[derive(Default)]
+struct AerialCache {
+    entries: [Option<AerialEntry>; AERIAL_CACHE_SLOTS],
+    next: usize,
+}
+
 /// What the sketch sets and changes rarely: meshes, materials, textures, the views, the lights, the
 /// fog and the output settings.
 pub struct SceneSettings {
@@ -1593,6 +1624,14 @@ pub struct SceneSettings {
     stand_in: Option<(crate::background::Sky, f32)>,
     /// The last analytic stand-in, kept so repeated sky values skip the physical sky's light march.
     stand_in_cache: StandInCache,
+    /// The aerial perspective's values for the last few heights and lights, so a frame's views
+    /// share their sky marches.
+    aerial_cache: Mutex<AerialCache>,
+    /// Counts the changes to the sky that alter the aerial perspective's values.
+    sky_generation: u32,
+    /// The physical sky's one haze color, before the background's intensity, and the sky's
+    /// generation that it belongs to, for a fog that takes the sky's color.
+    haze: Option<([f32; 3], u32)>,
     /// The views, the camera's first.
     views: Vec<View>,
     /// The names that each view gives the render graph, by view.
@@ -1667,6 +1706,8 @@ pub struct SceneSettings {
     local_exposure: Option<LocalExposure>,
     /// The volumetric fog's settings while the sketch turns it on.
     fog_volume: Option<Volumetric>,
+    /// The scene's local fog volumes, which the volumetric fog reads inside them.
+    fog_local_volumes: LocalFogSet,
     /// The slices of the volumetric fog's grid, which the quality settings set: 0 draws none.
     fog_slices: u32,
     /// The governor's halvings of the slices that a frame draws.
@@ -1747,6 +1788,16 @@ pub struct SceneSettings {
     /// True when the camera draws the blended surfaces in its moment transparency layer, as the
     /// quality preset says.
     moment_transparency: bool,
+    /// True when a material moved its casters' vertices since the last frame, so every shadow
+    /// cascade and tile draws again.
+    casters_moved: bool,
+    /// True when the point and spot lights' tiles draw again in this frame, for the same reason.
+    tiles_stale: bool,
+    /// The cascades' count and size and the tiles' shape that the shadow tint map holds, while a
+    /// material casts a tinted shadow.
+    tint_shape: Option<([u32; 2], AtlasShape)>,
+    /// The frame that last created pipelines in a scene with tinted shadows, until they are built.
+    tint_pipelines: Option<u32>,
     /// The casters whose shapes changed since the last frame without a move of their own.
     reshaped: ReshapedCasters,
     /// The camera object and lens that fit the main directional light's cascades in place of the
@@ -1759,6 +1810,8 @@ pub struct SceneSettings {
     light_tables: LightTables,
     /// How the sky's clouds shade the scene, or none while they cast no shadows.
     cloud_shadows: Option<CloudShadows>,
+    /// The height map of the terrain's far sun shadow.
+    land_shadow: LandShadow,
     /// The builds that the opaque objects draw with, and the ones that the settings want.
     switches: Switches,
     /// The builds that the objects draw with under the frame's lights and sky.
@@ -1894,6 +1947,9 @@ impl SceneSettings {
             mirror_prepass: false,
             stand_in: None,
             stand_in_cache: StandInCache::default(),
+            aerial_cache: Mutex::new(AerialCache::default()),
+            sky_generation: 0,
+            haze: None,
             views: vec![View::default()],
             view_names: vec![ViewNames::default()],
             passes_added: 0,
@@ -1942,6 +1998,7 @@ impl SceneSettings {
             exposure_meter: Meter::default(),
             local_exposure: None,
             fog_volume: None,
+            fog_local_volumes: LocalFogSet::default(),
             fog_slices: fog_volume::SLICE_COUNTS[1],
             fog_halvings: 0,
             taa: None,
@@ -1979,12 +2036,17 @@ impl SceneSettings {
             parallax_wanted: true,
             other_parallax: Vec::new(),
             moment_transparency: false,
+            casters_moved: false,
+            tiles_stale: false,
+            tint_shape: None,
+            tint_pipelines: None,
             reshaped: ReshapedCasters::default(),
             shadow_camera: None,
             decal_layers: ALL_LAYERS,
             mirror_halvings: 1,
             light_tables: LightTables::default(),
             cloud_shadows: None,
+            land_shadow: LandShadow::default(),
             switches: Switches::default(),
             object_shading: ObjectShading::default(),
             area_light_cap: DEFAULT_AREA_LIGHT_CAP,
@@ -2044,6 +2106,47 @@ impl SceneSettings {
         if shadows.is_some() {
             self.light_tables.keep_maps();
         }
+    }
+
+    /// Sets the height map of the terrain's far sun shadow from `heights`, row by row from the
+    /// ground's low z corner, or clears it with `None`. Returns false for a map that does not fit
+    /// the height layer.
+    pub fn set_height_map(&mut self, map: Option<HeightMap>, heights: &[f32]) -> bool {
+        match map {
+            Some(map) => {
+                if !self.light_tables.set_height(map.resolution, heights) {
+                    return false;
+                }
+                let max = heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+                self.land_shadow.set(Some(map), max)
+            }
+            None => {
+                self.light_tables.set_height(0, &[]);
+                self.land_shadow.set(None, 0.0)
+            }
+        }
+    }
+
+    /// Sets the trace steps of each height-map far shadow ray.
+    pub fn set_land_shadow_steps(&mut self, steps: u32) {
+        self.land_shadow.set_steps(steps);
+    }
+
+    /// Records the frame's height-map far shadow values into the shadow settings buffer `buffer`.
+    #[optimize(size)]
+    pub(crate) fn record_land_shadow(
+        &mut self,
+        list: &mut null3d_gpu::drawlist::DrawList,
+        arena: &mut UploadArena,
+        buffer: u32,
+        camera: [f32; 3],
+    ) -> Result<(), RecordError> {
+        self.land_shadow.record(list, arena, buffer, camera)
+    }
+
+    /// Forgets the height-map far shadow values after the GPU is replaced.
+    pub fn reset_land_shadow_gpu(&mut self) {
+        self.land_shadow.reset_gpu();
     }
 
     /// Takes the builds that this frame's lights, sky and preset want for the scene's objects, where
@@ -2922,6 +3025,12 @@ impl SceneSettings {
         self.fog_volume = volumetric;
     }
 
+    /// Sets the scene's local fog volumes, which add density and tinted scattering to the
+    /// volumetric fog inside their boxes, from the next recorded frame on.
+    pub fn set_fog_local_volumes(&mut self, volumes: LocalFogSet) {
+        self.fog_local_volumes = volumes;
+    }
+
     /// Sets the slices of the volumetric fog's grid, one of [`fog_volume::SLICE_COUNTS`] or 0,
     /// which draws none, from the next recorded frame on. A new count makes the grid's textures
     /// again.
@@ -2983,6 +3092,8 @@ impl SceneSettings {
             sun_direction: [x, y, z],
             sun_color: [r, g, b],
             clouds: self.cloud_shadows.is_some(),
+            volumes: self.fog_local_volumes,
+            time: self.clock[0],
         })
     }
 
@@ -3825,10 +3936,11 @@ impl SceneSettings {
     /// A view with a camera of its own picks by its own projection and draw height. Every other view
     /// picks by the main camera, as its positions are relative to it. The outline view matches the
     /// camera's picture. A mirror measures in its own pixels, but never finer than the camera's
-    /// view, and hides the small bounds that the camera's view hides. It takes the threshold in
-    /// force for the camera too, so a held raise holds in both. An eye and an object on the same
-    /// side of a mirror are never farther apart than the mirrored eye and the object, so the
-    /// camera's distance errs only toward more detail. A probe's capture view keeps the camera's
+    /// view, and hides the small bounds that the camera's view hides. It may also keep fewer cards
+    /// than a mesh's fixed floor, down to the share its own pixels ask for and the crown's width
+    /// allows. It takes the threshold in force for the camera too, so a held raise holds in both.
+    /// An eye and an object on the same side of a mirror are never farther apart than the mirrored
+    /// eye and the object, so the camera's distance errs only toward more detail. A probe's capture view keeps the camera's
     /// measure, as it gathers light through faces of few pixels: a level of so few pixels is smaller
     /// than its mesh, and would dim a small lamp. Off while no mesh has levels, or without a camera.
     pub(crate) fn level_view(&self, view: ViewId, canvas: (u32, u32)) -> LevelRule {
@@ -3844,25 +3956,38 @@ impl SceneSettings {
         };
         let rows = |view: &View| view.draw_size(canvas, self.level_scale).1.max(1) as f32;
         rule.at_share((rows(mirror) / rows(camera)).min(1.0))
+            .below_floor()
     }
 
     /// The level inputs of a shadow map's view through `lens`: a caster draws the coarsest level, and
     /// the coarsest patches, whose error covers fewer texels of the map than the shadow threshold,
     /// whatever the camera's distance. A cached shadow map then stays valid while the camera
     /// moves. Distance bands, and levels given by a distance or by coverage, keep the camera's
-    /// measures, and the view draws no fading band ([`LevelRule::for_light`]).
-    pub(crate) fn shadow_level_view(&self, canvas: (u32, u32), lens: LightLens) -> LevelRule {
+    /// measures, and the view draws no fading band ([`LevelRule::for_light`]). A far cascade also
+    /// thins leaf cards by its own texels, below the camera's floor where they allow.
+    pub(crate) fn shadow_level_view(
+        &self,
+        canvas: (u32, u32),
+        lens: LightLens,
+        far: bool,
+    ) -> LevelRule {
         let quality = self.level_quality();
         let camera = self.level_view_of(self.views.first(), canvas, quality.threshold, 0.0);
-        LevelRule::for_light(&camera, lens, quality.shadow_threshold)
+        let rule = LevelRule::for_light(&camera, lens, quality.shadow_threshold);
+        if far {
+            rule.with_far_cards(lens, quality.card_pixels)
+        } else {
+            rule
+        }
     }
 
     /// The rule by which shadow view `view` picks its casters' levels and patches in its own texels:
     /// a cascade of `shadow`'s, or a tile of `tiles`'. `None` for a view that is neither, or a
-    /// tile that does not draw in the frame. A cascade keeps the camera's share, so its cached
-    /// depth thins as the leaves the camera sees do. A tile keeps its depth while the camera moves,
-    /// so its casters thin by the tile's own texels: a share that follows the camera would go stale
-    /// there.
+    /// tile that does not draw in the frame. The near cascade keeps the camera's share, so its
+    /// cached depth thins as the leaves the camera sees do. A far cascade thins by its own texels,
+    /// never keeping more cards than the camera's share, and may go below the mesh's fixed floor.
+    /// A tile keeps its depth while the camera moves, so its casters thin by the tile's own texels:
+    /// a share that follows the camera would go stale there.
     pub fn shadow_rule(
         &self,
         view: ViewId,
@@ -3873,12 +3998,12 @@ impl SceneSettings {
         match (view.cascade_index(), view.tile_index()) {
             (Some(cascade), _) => {
                 let shadow = shadow.filter(|shadow| cascade < shadow.cascades.count)?;
-                Some(self.shadow_level_view(canvas, shadow.lens(cascade)))
+                Some(self.shadow_level_view(canvas, shadow.lens(cascade), cascade > 0))
             }
             (None, Some(tile)) => {
                 let lens = tiles.lens(tile)?;
                 Some(
-                    self.shadow_level_view(canvas, lens)
+                    self.shadow_level_view(canvas, lens, false)
                         .with_light_cards(lens, self.level_quality.card_pixels),
                 )
             }
@@ -4318,6 +4443,12 @@ impl SceneSettings {
     /// Brings the sky maps, the air's model and the analytic stand-in in line with the background
     /// and the quality settings.
     fn update_sky(&mut self) {
+        self.sky_generation = self.sky_generation.wrapping_add(1);
+        self.update_sky_tables();
+        self.update_haze();
+    }
+
+    fn update_sky_tables(&mut self) {
         self.stand_in = None;
         let Some(background) = self.background else {
             return;
@@ -4352,12 +4483,87 @@ impl SceneSettings {
         }
     }
 
+    /// Works out the physical sky's one haze color once for each change of the sky, while the scene's
+    /// fog takes the sky's color.
+    fn update_haze(&mut self) {
+        if !self.lighting.fog.is_some_and(|fog| fog.from_sky)
+            || self
+                .haze
+                .is_some_and(|(_, generation)| generation == self.sky_generation)
+        {
+            return;
+        }
+        self.haze = match (self.atmosphere(), &self.air) {
+            (Some(atmosphere), Some(model)) => Some((model.haze(atmosphere), self.sky_generation)),
+            _ => None,
+        };
+    }
+
+    /// The scene's fog with the color that a frame's uniform takes. A fog whose scene gave it no
+    /// color takes one color of the background: the physical sky's haze, the background color, or a
+    /// pale haze over any other. The shaders take the sky's color by direction instead while
+    /// [`aerial`](Self::aerial) gives it to them.
+    fn drawn_fog(&self) -> Option<Fog> {
+        let fog = self.lighting.fog?;
+        if !fog.from_sky {
+            return Some(fog);
+        }
+        let color = match (self.background, self.haze) {
+            (
+                Some(Background {
+                    source: BackgroundSource::Atmosphere(_),
+                    intensity,
+                    ..
+                }),
+                Some((haze, _)),
+            ) => haze.map(|c| c * intensity),
+            (None, _) => self.lighting.background.unwrap_or(fog::PLAIN_HAZE),
+            _ => fog::PLAIN_HAZE,
+        };
+        Some(Fog { color, ..fog })
+    }
+
     /// The aerial perspective's values for a camera at height `y` in the world, in a frame whose
-    /// exposure is `exposure`: all zero without a physical sky.
+    /// exposure is `exposure`: all zero without an atmosphere background that draws, or with no
+    /// aerial perspective. The sky's direction color rows for the fog are computed only while
+    /// the scene's fog takes the sky's color and the physical sky itself draws; the values are kept across frames and
+    /// views for up to four height-and-light planes while the sky and fog flag stay the same.
     fn aerial(&self, y: f32, exposure: f32) -> AerialUniform {
         match (self.atmosphere(), &self.air, self.background) {
             (Some(atmosphere), Some(model), Some(background)) if !self.debug_view.is_debug() => {
-                AerialUniform::of(atmosphere, model, y, background.intensity * exposure)
+                if atmosphere.aerial_perspective <= 0.0 {
+                    return AerialUniform::default();
+                }
+                let light = background.intensity * exposure;
+                let fog = self.lighting.fog.is_some_and(|fog| fog.from_sky)
+                    && self.physical_sky().is_some();
+                let key = AerialKey {
+                    sky: self.sky_generation,
+                    y: y.to_bits(),
+                    light: light.to_bits(),
+                    fog,
+                };
+                if let Some(cached) = self
+                    .aerial_cache
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .entries
+                    .iter()
+                    .flatten()
+                    .find(|entry| entry.key == key)
+                    .map(|entry| entry.value)
+                {
+                    return cached;
+                }
+                let value = AerialUniform::of(atmosphere, model, y, light, fog);
+                let mut cache = self
+                    .aerial_cache
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                let at = cache.next;
+                cache.entries[at] = Some(AerialEntry { key, value });
+                cache.next = (at + 1) % AERIAL_CACHE_SLOTS;
+                value
             }
             _ => AerialUniform::default(),
         }
@@ -5164,6 +5370,79 @@ impl SceneSettings {
         self.reshaped.note_written(shapes, written);
     }
 
+    /// Draws every shadow cascade and tile again in the next frame, as after a material moved its
+    /// casters' vertices or a tinted shadow changed.
+    pub fn mark_casters_moved(&mut self) {
+        self.casters_moved = true;
+    }
+
+    /// Draws every shadow cascade and tile again when the tinted shadows of the frame `input` need
+    /// it: after a new color of a tinted shadow, and after a new shape of the shadow tint map,
+    /// which holds the cascades' layers and the tiles' in one texture and comes up empty. Without a
+    /// view of the camera the map holds no cascade, so the camera's return changes the shape too.
+    /// Call it before [`Self::shadow_frame`] and before `tiles` plans the frame, so a cascade or a
+    /// tile that rests shows no old tint for a frame.
+    #[optimize(size)]
+    pub(crate) fn follow_tints(&mut self, input: &FrameInput<'_>, tiles: &mut ShadowTiles) {
+        let recolored = self.materials.take_tint_changed();
+        let shape = self.materials.any_tints().then(|| {
+            let sun = (self.lighting.sun_shadow).filter(|_| {
+                let (canvas, scale) = (input.canvas, input.render_scale);
+                self.view_frame(ViewId::CAMERA, input.scene, input.parity(), canvas, scale)
+                    .is_some()
+            });
+            let hero = sun.and_then(|sun| self.sun_hero(input.scene, input.parity(), &sun));
+            let cascades = sun.map_or([0; 2], |sun| [sun.cascades, sun.map_size]);
+            let tiles =
+                tiles.shape_for(input.shadow_lights, self.tiles, hero.map(|hero| hero.size));
+            (cascades, tiles)
+        });
+        let empty = shape.is_some() && shape != self.tint_shape;
+        self.tint_shape = shape;
+        if empty {
+            tiles.forget_held();
+        }
+        if empty || recolored {
+            self.mark_casters_moved();
+        }
+    }
+
+    /// Draws every cascade once more after the pipelines that a scene with tinted shadows made are
+    /// built. A caster draws nothing while its pipeline builds, so a far cascade could rest without
+    /// its color until its next turn. Call it at the end of the frame `input`, whose list created
+    /// pipelines when `created`. The tiles follow the same rule in [`ShadowTiles::finish`].
+    pub(crate) fn settle_tints(&mut self, input: &FrameInput<'_>, created: bool) {
+        let built = |frame| crate::pipelines::built_by(frame, input.pipelines_built);
+        if self.tint_pipelines.is_some_and(built) {
+            self.tint_pipelines = None;
+            self.shadow_schedule.reset();
+        }
+        if created && self.materials.any_tints() && !built(input.frame) {
+            self.tint_pipelines = Some(input.frame);
+        }
+    }
+
+    /// The hero object of the shadows `sun`, if they name one that the scene draws.
+    fn sun_hero(&self, scene: &SceneStorage, parity: usize, sun: &SunShadow) -> Option<HeroShadow> {
+        let [x, y, z, _] = self.lighting.sun_direction;
+        HeroShadow::of(
+            scene,
+            parity,
+            sun.hero?,
+            [x, y, z],
+            sun.hero_size,
+            sun.layers,
+            sun.bias,
+            sun.normal_bias,
+        )
+    }
+
+    /// True once after [`Self::shadow_frame`] found that casters moved, when the point and spot
+    /// lights' tiles must draw again.
+    pub fn take_tiles_stale(&mut self) -> bool {
+        std::mem::take(&mut self.tiles_stale)
+    }
+
     /// Notes the casters of `shapes`, those of the frame's layout, that take their shape from a
     /// texture which this frame gave other texels, as [`Self::follow_written`] does for a pass. Call
     /// it once the frame's texture work is recorded. Images that arrive in one frame count once.
@@ -5198,6 +5477,31 @@ impl SceneSettings {
         }
     }
 
+    /// The key that a pair draws with in the scene's passes, from its shading key: the build with
+    /// the pre-integrated lookup for light under the surface while the blur has no taps, a
+    /// scattering material draws, and the surface takes it. Other surfaces and frames keep the
+    /// ordinary build, which carries no lookup code.
+    pub fn lookup_key(&self, pipeline: DrawKey, material: u32) -> DrawKey {
+        let draws = lookup_allowed(
+            self.subsurface_taps(),
+            self.debug_view.is_debug(),
+            self.materials.any_scatters(),
+            self.scatters(material),
+            pipeline.permutation,
+            pipeline.state,
+        );
+        if !draws {
+            return pipeline;
+        }
+        match template::lookup_of(pipeline.template) {
+            Some(template) => DrawKey {
+                template,
+                ..pipeline
+            },
+            None => pipeline,
+        }
+    }
+
     /// The main directional light's shadows in the next frame, whose targets have the canvas's
     /// size: its cascades, fitted to the camera's view, with the cascades that draw in this frame,
     /// or `None` when the light casts no shadows or the camera has nothing to draw from. `shapes`
@@ -5208,6 +5512,10 @@ impl SceneSettings {
         input: &FrameInput<'_>,
         shapes: &CasterShapes,
     ) -> Option<ShadowFrame> {
+        if std::mem::take(&mut self.casters_moved) {
+            self.shadow_schedule.reset();
+            self.tiles_stale = true;
+        }
         for (id, what) in self.materials.drain_value_changes() {
             let structure = input.structure_changed;
             self.reshaped.note_values(shapes, id, what, structure);
@@ -5427,18 +5735,7 @@ impl SceneSettings {
             depth: self.cascade_depth,
             clock: self.clock,
             shading,
-            hero: shadow.hero.and_then(|row| {
-                HeroShadow::of(
-                    scene,
-                    parity,
-                    row,
-                    [x, y, z],
-                    shadow.hero_size,
-                    shadow.layers,
-                    shadow.bias,
-                    shadow.normal_bias,
-                )
-            }),
+            hero: self.sun_hero(scene, parity, &shadow),
         })
     }
 
@@ -5509,7 +5806,7 @@ impl SceneSettings {
         // as its view does. A light-map debug view keeps the displacement bit of a material with
         // parallax but moves no vertex, so its pair casts its mesh's shape.
         if pipeline.permutation & permutation::DISPLACEMENT != 0
-            && pipeline.template == template::INSTANCED_STANDARD_MAPS
+            && template::is_standard_maps(pipeline.template)
         {
             let moved = permutation::DISPLACEMENT | permutation::PARALLAX | permutation::SKIN;
             let key = DrawKey {
@@ -5803,6 +6100,7 @@ impl SceneSettings {
     /// background takes none.
     pub fn set_fog(&mut self, fog: Option<Fog>) {
         self.lighting.fog = fog;
+        self.update_haze();
     }
 
     /// The color that a view's target clears to: for a probe's capture view, the background as
@@ -5914,6 +6212,8 @@ impl SceneSettings {
             key.template,
             template::INSTANCED_LIT
                 | template::INSTANCED_STANDARD_MAPS
+                | template::INSTANCED_LIT_LOOKUP
+                | template::INSTANCED_STANDARD_MAPS_LOOKUP
                 | template::SUBSURFACE
                 | template::SUBSURFACE_MAPS
         );
@@ -6051,7 +6351,10 @@ impl SceneSettings {
     /// What a decal's pair asks of its pipeline: the decal template of its shading, with maps where
     /// the material has a live one, whatever texture coordinates the mesh has, since the box gives
     /// them. Each decal draws the back faces of its box with no depth test, so it draws with the
-    /// camera inside the box too, and blends its premultiplied color over the scene's.
+    /// camera inside the box too. A replace decal draws its own lit surface with the normal blend;
+    /// a multiply decal tints the lit surface below it with the multiply blend and the unlit tint
+    /// build; a gloss decal adds only its specular reflection with the additive blend and the gloss
+    /// build; a stain draws both, its gloss pass from the same bucket (decision record D-543).
     fn decal_key(
         &self,
         id: u32,
@@ -6064,18 +6367,25 @@ impl SceneSettings {
         } else {
             shading
         };
+        let (bits, blend) = match self.materials.decal_mode(id) {
+            decal_mode::MULTIPLY => (permutation::DECAL_TINT, state_flags::BLEND_MULTIPLY),
+            decal_mode::GLOSS => (permutation::DECAL_GLOSS, state_flags::BLEND_ADDITIVE),
+            decal_mode::STAIN => (permutation::DECAL_TINT, state_flags::BLEND_MULTIPLY),
+            _ => (0, state_flags::BLEND_NORMAL),
+        };
         Some(DrawKey {
             template: shading.decal_template()?,
-            permutation: if row_values {
-                permutation::ROW_VALUES
-            } else {
-                0
-            },
+            permutation: bits
+                | if row_values {
+                    permutation::ROW_VALUES
+                } else {
+                    0
+                },
             vertex_format: format,
             state: state_flags::CULL_FRONT
                 | state_flags::NO_DEPTH_TEST
                 | state_flags::NO_DEPTH_WRITE
-                | state_flags::BLEND_NORMAL,
+                | blend,
             bias: DepthBias::NONE,
         })
     }
@@ -6144,8 +6454,16 @@ impl SceneSettings {
         if view.captured_face().is_some() && self.canvas.scene_color.encodes_captures() {
             output_uniform.tone_mapping = OutputUniform::CAPTURE_RADIANCE;
         }
+        // The lookup form of light under the surface draws in the camera's main pass where the
+        // blur is off: no taps, no debug view, and a live material with a scatter radius.
+        let subsurface_lookup = view_id == ViewId::CAMERA
+            && self.subsurface_taps() == 0
+            && !self.debug_view.is_debug()
+            && self.materials.any_scatters();
         let uniform = FrameUniform {
             view_proj,
+            // The spare of the frame before's drawn corner carries the lookup form's flag.
+            reflection_corner: [0.0, 0.0, 0.0, if subsurface_lookup { 1.0 } else { 0.0 }],
             view: camera.view,
             projection: camera.projection,
             camera_position: camera.eye,
@@ -6166,7 +6484,7 @@ impl SceneSettings {
             hemisphere: self.lighting.hemisphere,
             output: output_uniform,
             fog: {
-                let mut fog = fog::uniform_of(self.lighting.fog.as_ref(), y, output.exposure);
+                let mut fog = fog::uniform_of(self.drawn_fog().as_ref(), y, output.exposure);
                 if let Some(mirror) = view.mirrored() {
                     fog.mirror = mirror.image_of(camera.cell.absolute());
                 }
@@ -6259,6 +6577,25 @@ fn write_layers(textures: &TextureStore, maps: &EffectMaps, values: &mut [f32]) 
                 .map_or(-1.0, |layer| layer as f32);
         }
     }
+}
+
+/// True when a scene pass routes a surface to the lookup builds: the blur has no taps, no debug
+/// view draws, the frame holds a scattering material that draws this surface, and the surface is
+/// not one the lookup leaves to the ordinary shader (transmission, row values or a blend).
+const fn lookup_allowed(
+    taps: u32,
+    debug: bool,
+    any_scatters: bool,
+    material_scatters: bool,
+    permutation: u32,
+    state: u32,
+) -> bool {
+    taps == 0
+        && !debug
+        && any_scatters
+        && material_scatters
+        && permutation & (permutation::TRANSMISSION | permutation::ROW_VALUES) == 0
+        && state & state_flags::BLEND == 0
 }
 
 /// True when the material of `materials` with engine id `material` moves its vertices by a vertex
@@ -6769,7 +7106,7 @@ impl MeshBuffers {
 /// they switch from, so a textured mesh keeps them while a probe lights it) and custom
 /// materials' own templates.
 pub(crate) const fn reads_material_maps(template: u32) -> bool {
-    template == template::INSTANCED_STANDARD_MAPS
+    template::is_standard_maps(template)
         || template == template::DECAL_MAPS
         || template == template::LIGHT_MAP_VIEW_MAPS
         || template == template::DEBUG_LIT_CHANNEL_MAPS
@@ -6783,6 +7120,8 @@ const fn cuts_shadows(template: u32) -> bool {
         template,
         template::INSTANCED_LIT
             | template::INSTANCED_STANDARD_MAPS
+            | template::INSTANCED_LIT_LOOKUP
+            | template::INSTANCED_STANDARD_MAPS_LOOKUP
             | template::INSTANCED_UNLIT
             | template::INSTANCED_UNLIT_MAP
     )
@@ -7021,6 +7360,189 @@ mod tests {
         assert_eq!(rows, [200.0, 200.0, 100.0, 50.0, 200.0, 50.0, 200.0]);
     }
 
+    #[test]
+    fn the_aerial_values_skip_without_fog_or_air_and_follow_sky_fog_height_and_light() {
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        let background = |atmosphere: Atmosphere| {
+            Some(Background {
+                source: BackgroundSource::Atmosphere(atmosphere),
+                intensity: 1.0,
+                blur: 0.0,
+                rotation: [0.0; 3],
+                sun_visibility: 1.0,
+            })
+        };
+        let fog = Fog {
+            color: [0.5; 3],
+            curve: fog::Curve::Exponential { density: 0.01 },
+            height: 0.0,
+            height_falloff: 0.0,
+            sun_glow: 0.0,
+            sun_exponent: 1.0,
+            background: 0.0,
+            from_sky: true,
+        };
+        let before = crate::physical_sky_light::sky_coeff_marches();
+        // The marches of the fog's rows. Each change of the sky while the fog takes its color also
+        // marches the sky's one haze color and the three rows that it holds to, which `hazes` counts.
+        let marched = |before: usize, hazes: usize| {
+            crate::physical_sky_light::sky_coeff_marches() - before - 4 * hazes
+        };
+        // No aerial perspective and no fog: the default values and no sky march.
+        let clear = Atmosphere {
+            aerial_perspective: 0.0,
+            ..Atmosphere::default()
+        };
+        settings.set_background_source(background(clear));
+        assert_eq!(settings.aerial(0.0, 1.0), AerialUniform::default());
+        assert_eq!(marched(before, 0), 0);
+        // No aerial perspective with fog on marches the sky's one haze color and no rows.
+        settings.set_fog(Some(fog));
+        assert_eq!(settings.aerial(0.0, 1.0), AerialUniform::default());
+        assert_eq!(marched(before, 1), 0);
+        // Aerial perspective without fog needs the air's values, not the fog's rows.
+        settings.set_fog(None);
+        settings.set_background_source(background(Atmosphere::default()));
+        let air = settings.aerial(0.0, 1.0);
+        assert_eq!(air.sky[39][3], 0.0);
+        assert!(air.rayleigh[0] > 0.0);
+        assert_eq!(marched(before, 1), 0);
+        // The Low preset draws the analytic stand-in sky, so the fog keeps no rows there either.
+        settings.set_fog(Some(fog));
+        settings.set_physical_sky(false);
+        let low = settings.aerial(0.0, 1.0);
+        assert_eq!(low.sky[39][3], 0.0);
+        assert_eq!(marched(before, 3), 0, "the Low preset marches no sky rows");
+        settings.set_physical_sky(true);
+        // Nor under the analytic sky, which has no air.
+        settings.set_background_source(Some(Background {
+            source: BackgroundSource::Sky(crate::background::Sky::default()),
+            ..background(Atmosphere::default()).expect("a background")
+        }));
+        assert_eq!(settings.aerial(0.0, 1.0), AerialUniform::default());
+        settings.set_background_source(background(Atmosphere::default()));
+        // Fog with the physical sky marches the eight rows once and keeps them across frames and views.
+        assert!(settings.aerial(0.0, 1.0).sky[39][3] > 0.0);
+        assert_eq!(marched(before, 5), 8);
+        settings.set_clock(0.0, 0.016, 1);
+        let _ = settings.aerial(0.0, 1.0);
+        assert_eq!(
+            marched(before, 5),
+            8,
+            "another frame with nothing changed reuses the rows"
+        );
+        let _ = settings.aerial(0.0, 1.0);
+        assert_eq!(marched(before, 5), 8, "another view reuses the rows");
+        // A mirror view at another height marches once and is kept beside the camera's.
+        let _ = settings.aerial(5.0, 1.0);
+        assert_eq!(marched(before, 5), 16, "another height marches once");
+        let _ = settings.aerial(0.0, 1.0);
+        assert_eq!(marched(before, 5), 16, "the first height stays cached");
+        // A changed sky or sun invalidates the cached planes.
+        let moved = Atmosphere {
+            sun_position: [0.0, 0.5, -0.866_025_4],
+            ..Atmosphere::default()
+        };
+        settings.set_background_source(background(moved));
+        assert!(settings.aerial(0.0, 1.0).sky[39][3] > 0.0);
+        assert_eq!(marched(before, 6), 24);
+        // A changed exposure or height invalidates it.
+        let _ = settings.aerial(0.0, 2.0);
+        assert_eq!(marched(before, 6), 32);
+        let _ = settings.aerial(7.0, 2.0);
+        assert_eq!(marched(before, 6), 40);
+        // Turning the fog off drops the rows again.
+        settings.set_fog(None);
+        assert_eq!(settings.aerial(0.0, 2.0).sky[39][3], 0.0);
+        assert_eq!(marched(before, 6), 40);
+        // Turning it back on reuses the plane that was already cached beside the fogless one.
+        settings.set_fog(Some(fog));
+        assert!(settings.aerial(0.0, 2.0).sky[39][3] > 0.0);
+        assert_eq!(marched(before, 6), 40);
+    }
+
+    /// A fog with a color of its own keeps it, and its glow, under every sky. A fog without one
+    /// takes the sky's color by direction from the physical sky, and one color of the background
+    /// where the shaders have no sky to read.
+    #[test]
+    fn a_fog_keeps_its_own_color_and_takes_the_skys_only_when_it_has_none() {
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        let over = |source: BackgroundSource, intensity: f32| {
+            Some(Background {
+                source,
+                intensity,
+                blur: 0.0,
+                rotation: [0.0; 3],
+                sun_visibility: 1.0,
+            })
+        };
+        let own = Fog {
+            color: [0.5, 0.25, 0.125],
+            curve: fog::Curve::Exponential { density: 0.01 },
+            height: 0.0,
+            height_falloff: 0.0,
+            sun_glow: 0.25,
+            sun_exponent: 8.0,
+            background: 0.0,
+            from_sky: false,
+        };
+        let bare = Fog {
+            color: [0.0; 3],
+            from_sky: true,
+            ..own
+        };
+        let physical = BackgroundSource::Atmosphere(Atmosphere::default());
+        let sources = [
+            physical,
+            BackgroundSource::Atmosphere(Atmosphere {
+                aerial_perspective: 0.0,
+                ..Atmosphere::default()
+            }),
+            BackgroundSource::Sky(crate::background::Sky::default()),
+        ];
+        settings.set_fog(Some(own));
+        for source in sources {
+            settings.set_background_source(over(source, 1.0));
+            assert_eq!(settings.drawn_fog(), Some(own));
+            assert_eq!(settings.aerial(0.0, 1.0).sky[39][3], 0.0);
+        }
+        settings.set_fog(Some(bare));
+        let mut fogs = [[0.0; 3]; 3];
+        for (color, source) in fogs.iter_mut().zip(sources) {
+            settings.set_background_source(over(source, 1.0));
+            *color = settings.drawn_fog().expect("the fog draws").color;
+        }
+        // The physical sky colors the fog by direction, with its haze for every other reader.
+        settings.set_background_source(over(physical, 1.0));
+        assert!(settings.aerial(0.0, 1.0).sky[39][3] > 0.0);
+        let [sky, still, analytic] = fogs;
+        assert_eq!(sky, still, "both skies have the same air");
+        assert!(sky.iter().all(|c| *c > 0.0 && *c < 1.0), "{sky:?}");
+        assert!(sky[2] > sky[0], "a clear day's haze is blue: {sky:?}");
+        assert_eq!(analytic, fog::PLAIN_HAZE);
+        // The Low preset's stand-in sky takes the same haze, at the background's intensity.
+        settings.set_physical_sky(false);
+        settings.set_background_source(over(physical, 2.0));
+        assert_eq!(settings.aerial(0.0, 1.0).sky[39][3], 0.0);
+        assert_eq!(
+            settings.drawn_fog().expect("the fog draws").color,
+            sky.map(|c| c * 2.0)
+        );
+        // Without a sky, the fog takes the background color.
+        settings.set_background_source(None);
+        assert_eq!(
+            settings.drawn_fog().expect("the fog draws").color,
+            fog::PLAIN_HAZE
+        );
+        settings.set_background([0.1, 0.2, 0.3]);
+        assert_eq!(
+            settings.drawn_fog().expect("the fog draws").color,
+            [0.1, 0.2, 0.3]
+        );
+    }
+
     /// The temporal upscale draws a smaller picture and rebuilds the canvas, so the levels, the
     /// patches, the smallest bounds, the leaf cards and the mirrors count the canvas's rows, and the
     /// grass reads them in the frame's uniforms. A trial setting counts the smaller picture's.
@@ -7052,7 +7574,7 @@ mod tests {
             let [seen, mirrored] =
                 [ViewId::CAMERA, mirror].map(|view| settings.level_view(view, LEVEL_CANVAS));
             let light = LightLens::Parallel { texel: 0.1 };
-            let light = settings.shadow_level_view(LEVEL_CANVAS, light);
+            let light = settings.shadow_level_view(LEVEL_CANVAS, light, false);
             let frame = settings
                 .view_frame(ViewId::CAMERA, &scene, 0, LEVEL_CANVAS, scale)
                 .unwrap();
@@ -7542,7 +8064,7 @@ mod tests {
         settings.set_camera(Handle::NONE, LEVEL_LENS);
         let camera = settings.level_view(ViewId::CAMERA, LEVEL_CANVAS);
         let lens = LightLens::Parallel { texel: 0.02 };
-        let cascade = settings.shadow_level_view(LEVEL_CANVAS, lens);
+        let cascade = settings.shadow_level_view(LEVEL_CANVAS, lens, false);
         assert_eq!(cascade.cards, camera.cards);
         assert_eq!(cascade.cards, 400.0 / (2.0 * 24.0));
     }
@@ -8191,5 +8713,50 @@ mod tests {
                 1,
             ]
         );
+    }
+    #[test]
+    fn the_lookup_routes_only_while_the_blur_has_no_taps_and_the_surface_scatters() {
+        assert!(lookup_allowed(0, false, true, true, 0, 0));
+        assert!(
+            !lookup_allowed(17, false, true, true, 0, 0),
+            "blur taps keep the ordinary build"
+        );
+        assert!(
+            !lookup_allowed(25, false, true, true, 0, 0),
+            "Ultra taps keep the ordinary build"
+        );
+        assert!(!lookup_allowed(0, true, true, true, 0, 0), "debug views");
+        assert!(
+            !lookup_allowed(0, false, false, true, 0, 0),
+            "a frame with no scattering material"
+        );
+        assert!(
+            !lookup_allowed(0, false, true, false, 0, 0),
+            "a surface that does not scatter"
+        );
+        assert!(!lookup_allowed(
+            0,
+            false,
+            true,
+            true,
+            permutation::TRANSMISSION,
+            0
+        ));
+        assert!(!lookup_allowed(
+            0,
+            false,
+            true,
+            true,
+            permutation::ROW_VALUES,
+            0
+        ));
+        assert!(!lookup_allowed(
+            0,
+            false,
+            true,
+            true,
+            0,
+            state_flags::BLEND_NORMAL
+        ));
     }
 }

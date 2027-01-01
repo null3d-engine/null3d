@@ -23,6 +23,7 @@
 // by the background's intensity, as the sky around it does: one sky then shows one color where it is
 // drawn and where a map of it is reflected.
 #import null3d::fog
+#import null3d::sky_scattering::fogged_background_sky
 #import null3d::globals::Frame
 #import null3d::sky_layer::{SkyLayer, SkyLayerInput, SkyLayerValues}
 #import null3d::tonemap
@@ -54,13 +55,14 @@ fn fs(in: LayerOut) -> @location(0) vec4f {
     }
     // The layer lies at the far plane as the sky does, so its color takes the fog that the sky
     // behind it takes, and a layer that the fog hides shows the fog's color.
-    let color = null3d::fog::fogged_background(
+    let color = fogged_background_sky(
         frame.fog,
         drawn.color * (layer.view.w * frame.output.exposure),
         in.direction,
         frame.camera_range.y,
         frame.sun_direction.xyz,
         frame.sun_color.xyz,
+        frame.aerial,
     );
     let finished = null3d::tonemap::finish(
         color,

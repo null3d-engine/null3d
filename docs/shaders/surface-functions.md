@@ -114,7 +114,6 @@ A `Surface` holds the values that the engine lights. Colors are linear, as the e
 | `iridescenceThickness` | `f32` | The film's thickness in nanometers |
 
 `defaultSurface(input)` returns the surface that the material's own options make. The base color is `color` times the vertex color, which a row of an instance batch with row values multiplies by the row's color. `metalness`, `roughness` and the emissive light come from the options too. The normal, the diffuse normal, the sky's normal and the normal of the light through the point are the input's normal.
-
 The occlusion is 1, and it multiplies screen-space occlusion. The irradiance and the reflection are zero. The transmission, the thickness, the diffuse transmission and its color, and the layers' values are the material's, and the coat's normal is the input's. Start from it, and change only the fields that your look needs:
 
 ```wgsl
@@ -775,7 +774,7 @@ Your WGSL shares one file with the engine's standard material, so a few rules ap
 
 Always declared: `SurfaceInput`, `Surface`, `VertexInput`, `surface_place`, `surface_input`, `LobeInput`, `defaultSurface`, `shade`, `light_surface`, `frame`, `camera`, `object`, `material`, `FrameValues`, `CameraValues`, `ObjectValues`, `fill_builtins`, `engine_frame`, `material_row`, `load_material_uniforms`, `custom_value`, `custom_texture_layers`, `load_custom_texture_layers`, `VertexIn`, `VertexOut`, `vs`, `fs`, `FLAT_SHADING`, `sceneDepth`, `sceneDistance`, `scene_depth_copy`, `scene_depth_texel`.
 
-Library items that the standard material imports: `Material`, `Instance`, `InstanceIn`, `find_instance`, `clip_of`, `relative_position`, `world_normal`, `finish_material`, `finish_exposed_material`, `fogged`, `fragment_color`, `material_of`, `PbrMaterial`, `pbr_material`, `with_specular`, `dfg_lut`, `direct_light`, `indirect_diffuse`, `multiscatter_compensation`, `clustered_light`, `sun_shadow`.
+Library items that the standard material imports: `Material`, `Instance`, `InstanceIn`, `find_instance`, `clip_of`, `relative_position`, `world_normal`, `finish_material`, `finish_exposed_material`, `fogged`, `fragment_color`, `material_of`, `PbrMaterial`, `pbr_material`, `with_specular`, `dfg_lut`, `direct_light`, `indirect_diffuse`, `multiscatter_compensation`, `clustered_light`, `sun_shadow`, `srgb_to_linear`, `rough_diffuse`, `crack_light`, `bounced_occlusion`, `horizon_occlusion`, `indirect_specular`, `specular_occlusion`, `specular_aa_kernel`, `mesh_position`, `mesh_uv`, `mesh_second_uv`. In some builds also `brdf_lambert`, `f_schlick`, `multiscattering`, `rotate_2d`, `transform_point`, `fog_factor`, `linear_depth`, `orthographic_depth_to_view_z`. To use one of them, import its module and call it by its full path, such as `null3d::color::srgb_to_linear(c)`.
 
 Added when the WGSL reads `instance` or `object.id`: `object_ids`. Added when the WGSL reads the object's matrices: `affine_matrix`, `affine_normal_matrix`.
 

@@ -654,6 +654,8 @@ fn set_bounce(world: &mut World, ground: f32) {
         intensity: 1.0,
         environment_weight: 1.0,
         live_bounce: true,
+        lamp_intensity: 1.0,
+        later_bounces: false,
         sees_sky: true,
     }));
 }

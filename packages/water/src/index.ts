@@ -13,7 +13,13 @@ export type { FoamMapOptions, FoamObstacle } from './foam';
 export { foamMap } from './foam';
 export type { LipPoint, WaterLip } from './lip';
 export type { MeshDetail } from './mesh';
-export type { Ocean, OceanBody, OceanMaterialOptions, OceanOptions } from './ocean';
+export type {
+	Ocean,
+	OceanBody,
+	OceanMaterialOptions,
+	OceanOptions,
+	OceanShoreState,
+} from './ocean';
 export { createOcean, OCEAN_BANDS } from './ocean';
 export type {
 	BedDepth,
@@ -28,7 +34,28 @@ export type {
 	WaterShape,
 } from './shape';
 export { waterBody } from './shape';
+export type { OceanShore, ShoreMap, ShoreShape } from './shore';
+export {
+	bakeShoreMap,
+	shoreBreakAt,
+	shoreEdge,
+	shoreShape,
+	shoreTurn,
+	shoreWaveAt,
+	shoreWobble,
+	surfMesh,
+	washEnvelope,
+	washMesh,
+	washNow,
+} from './shore';
 export type { OceanBand } from './spectrum';
+export type {
+	WaterPush,
+	WaterState,
+	WaterStateFlow,
+	WaterStateOptions,
+} from './state';
+export { createWaterState, MAX_PUSHES } from './state';
 export type { Underwater, UnderwaterOptions } from './underwater';
 export { createUnderwater } from './underwater';
 export type { FoamMap, Water, WaterMaterialOptions, WaterOptions, WaterWind } from './water';

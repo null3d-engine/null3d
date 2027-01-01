@@ -131,7 +131,7 @@ impl Pipeline {
 }
 
 /// One variant of an entry shader: a build for each combination of its permutation bits.
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Variant {
     /// Shader defs that are true in every build of the variant.

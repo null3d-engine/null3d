@@ -23,7 +23,8 @@
 // motes, smoke and rain move with the same gusts as the plants around them.
 #import null3d::globals::{Frame, screen_axis}
 #import null3d::tonemap
-#import null3d::fog::{fog_color, fog_factor}
+#import null3d::fog::fog_factor
+#import null3d::sky_scattering::fog_color_sky
 #import null3d::noise::{lattice, pcg, simplex3, to_unit, value3}
 #import null3d::depth::{linear_depth, orthographic_depth_to_view_z}
 
@@ -826,7 +827,7 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
         if params.flags.z > 0.5 {
             light *= 1.0 - factor;
         } else {
-            light = mix(light, fog_color(frame.fog, in.relative, frame.sun_direction.xyz, frame.sun_color.xyz), factor);
+            light = mix(light, fog_color_sky(frame.fog, in.relative, frame.sun_direction.xyz, frame.sun_color.xyz, frame.aerial, factor), factor);
         }
     }
     let out = null3d::tonemap::finish(

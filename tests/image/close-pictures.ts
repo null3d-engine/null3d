@@ -50,6 +50,12 @@ export const CLOSE_PICTURES: readonly ClosePictures[] = [
 		reason:
 			'A still view, averaged over frames, has converged by 32 steps: 48 moves the sky by at most 2 levels, over 20 to 25% of its pixels.',
 	},
+	{
+		tests: ['colored-shadows', 'colored-shadows-low'],
+		tiers: WEBGPU,
+		reason:
+			'Low draws the same tinted shadows with 1,024-texel cascades and FXAA where the other presets draw 2,048 texels and MSAA, so only a two-pixel line along each shadow edge moves: px>=4 4.8%, by up to 50 levels, and the mean moves 0.5 levels.',
+	},
 	...closePairs(
 		[
 			['contact-shadows', 'contact-shadows-ao'],
@@ -141,6 +147,11 @@ export const CLOSE_PICTURES: readonly ClosePictures[] = [
 		tiers: WEBGPU,
 		reason:
 			'Half intensity moves the shadow only in the cone\u2019s dim fringe: px>=4 4.4%, by up to 129 levels.',
+	},
+	{
+		tests: ['local-fog-mist', 'local-fog-noise'],
+		reason:
+			'Noise moves only the mist inside the box, about a ninth of the frame: the field varies the density from 0.2 to 1.8 times, which the box\u2019s 16 m depth averages, so px>=4 is 6.6 to 7.2% by up to 14 levels, and the mean moves 0.63 levels, under the 1-level limit. The shifted box separates from the unshifted one at 1.1% of pixels past the pixelmatch threshold.',
 	},
 	{
 		tests: ['local-exposure-on', 'local-exposure-dof'],

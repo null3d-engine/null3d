@@ -126,6 +126,9 @@ pub(super) struct Draw {
     /// that the prepass leaves out. In the casters' layout, the pipeline that draws into the
     /// shadow atlas's tiles, or 0 while the tiles are off.
     pub(super) prepass: u32,
+    /// The id of the render pipeline that draws into the shadow tint map, or 0 while no material
+    /// casts a tinted shadow.
+    pub(super) tint: u32,
     /// The bind group of its material's map, or 0 for a pipeline that reads none.
     pub(super) textures: u32,
     /// While the motion pass draws, the id of the render pipeline that draws its motion, or 0 for
@@ -560,13 +563,15 @@ impl Layout {
             let page = meshes.parts(meshes.mesh(mesh - 1)?, false).first()?.page;
             match drawn {
                 Drawn::Casters => {
-                    // A masked caster tests its material's alpha; the others draw with none.
+                    // A masked caster tests its material's alpha, and a caster whose frame draws
+                    // the tint map reads its material's transmitted color; the others draw with none.
                     let (caster, textures) = settings.caster_of(pipeline, material);
-                    let material = if caster.template == template::SHADOW_DEPTH {
-                        CASTER_MATERIAL
-                    } else {
-                        material
-                    };
+                    let material =
+                        if caster.template == template::SHADOW_DEPTH && shadows.tint.is_none() {
+                            CASTER_MATERIAL
+                        } else {
+                            material
+                        };
                     let caster = match skinned {
                         Some(slot) => skins.caster_key(slot, caster, pipeline),
                         None => caster,
@@ -603,6 +608,7 @@ impl Layout {
                 Drawn::Subsurface => skin_key(skin(pipeline, skinned))?,
                 _ => skin(pipeline, skinned),
             };
+            let pipeline = settings.lookup_key(pipeline, material);
             Some((pipeline, textures, page, mesh, material, group))
         };
         let group_of = |batch: &InstanceBatch| {
@@ -840,24 +846,33 @@ impl Layout {
                                  key: DrawKey,
                                  material: u32,
                                  targets: PassTargets,
-                                 prepass: Prepass| match drawn {
-            Drawn::Casters => shadows.pipelines(pipelines, key),
-            // The camera's passes never draw a surface that only casts shadows.
-            Drawn::Scene if settings.only_casts(material) => (0, 0),
-            Drawn::Scene => {
-                let custom = CustomDepth {
-                    cuts_mask: key.cuts_in_prepass(names_mask(material)),
-                    ..CustomDepth::default()
-                };
-                // The masked build runs the material's own surface function, so it also drops the
-                // pixels that the function discards.
-                let follows = custom.cuts_mask || !settings.materials().shapes_depth(material);
-                pipelines.opaque_with(key, targets, prepass.if_on(follows), custom)
+                                 prepass: Prepass|
+              -> (u32, u32, u32) {
+            match drawn {
+                Drawn::Casters => shadows.pipelines(pipelines, key),
+                // The camera's passes never draw a surface that only casts shadows.
+                Drawn::Scene if settings.only_casts(material) => (0, 0, 0),
+                Drawn::Scene => {
+                    let custom = CustomDepth {
+                        cuts_mask: key.cuts_in_prepass(names_mask(material)),
+                        ..CustomDepth::default()
+                    };
+                    // The masked build runs the material's own surface function, so it also drops
+                    // the pixels that the function discards.
+                    let follows = custom.cuts_mask || !settings.materials().shapes_depth(material);
+                    let (a, b) =
+                        pipelines.opaque_with(key, targets, prepass.if_on(follows), custom);
+                    (a, b, 0)
+                }
+                _ => {
+                    let (a, b) = pipelines.opaque(key, targets, prepass);
+                    (a, b, 0)
+                }
             }
-            _ => pipelines.opaque(key, targets, prepass),
         };
         let pipelines_of = move |pipelines: &mut PipelineCache, key: DrawKey, material: u32| {
-            pipelines_in(pipelines, key, material, targets, prepass)
+            let (a, b, _) = pipelines_in(pipelines, key, material, targets, prepass);
+            (a, b)
         };
         let alone = drawn == Drawn::Scene && builds.alone;
         // A bucket that fades with a build that can never draw leaves its levels to switch at once.
@@ -886,9 +901,10 @@ impl Layout {
             let targets = next.targets(targets);
             let prepass = Prepass::OwnVertexShader.if_on(next.prepass);
             for &((pipeline, _, _, _, material, _), _) in &keys {
-                let (first, depth) = pipelines_in(pipelines, pipeline, material, targets, prepass);
+                let (first, depth, tint) =
+                    pipelines_in(pipelines, pipeline, material, targets, prepass);
                 let alone = next.alone.then(|| pipelines.alone(first, depth));
-                let ids = [first, depth, alone.unwrap_or(0)];
+                let ids = [first, depth, tint, alone.unwrap_or(0)];
                 self.coming.extend(ids.into_iter().filter(|&id| id != 0));
             }
         }
@@ -973,7 +989,8 @@ impl Layout {
                 }
                 _ => (0, 0),
             };
-            let (first, prepass) = pipelines_of(pipelines, pipeline, material);
+            let (first, prepass, tint) =
+                pipelines_in(pipelines, pipeline, material, targets, prepass);
             // Each key's bucket of rows is at twice its place in the keys.
             let bands = |key: &BucketKey| fades && ranged(key);
             let links = links_of(
@@ -1103,6 +1120,7 @@ impl Layout {
                             pipeline,
                             alone,
                             prepass,
+                            tint,
                             textures,
                             motion: motion_pipeline,
                             motion_textures,
@@ -1133,6 +1151,7 @@ impl Layout {
                         pipeline,
                         alone,
                         prepass,
+                        tint,
                         textures,
                         motion: motion_pipeline,
                         motion_textures,

@@ -56,6 +56,7 @@ const webgpu = (storageBindingBytes: number): Omit<CoreDevice, 'outputs'> => ({
 	transparent: false,
 	shaderBits: 0,
 	cellCulling: true,
+	leaveOutUnseen: true,
 	joinEffects: true,
 	depthPrepass: false,
 	prepassColor: C.PREPASS_COLOR_LOAD,
@@ -116,6 +117,7 @@ const PLAIN: DeviceOptions = {
 	freshShaders: false,
 	compression: undefined,
 	cells: true,
+	unseen: true,
 	join: true,
 	skinning: 'vertex',
 	indexInstances: false,
@@ -459,6 +461,14 @@ describe('coreDevice on WebGL2', () => {
 		for (const tier of ['webgl2', 'webgpu'] as const) {
 			expect(coreDevice(tier, report({}), PLAIN).cellCulling).toBe(true);
 			expect(coreDevice(tier, report({}), off).cellCulling).toBe(false);
+		}
+	});
+
+	it('leaves out the buckets a view does not see unless ?unseen=off asks it not to', () => {
+		const off: DeviceOptions = { ...PLAIN, unseen: false };
+		for (const tier of ['webgl2', 'webgpu'] as const) {
+			expect(coreDevice(tier, report({}), PLAIN).leaveOutUnseen).toBe(true);
+			expect(coreDevice(tier, report({}), off).leaveOutUnseen).toBe(false);
 		}
 	});
 

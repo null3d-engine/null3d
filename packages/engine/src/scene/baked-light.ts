@@ -34,14 +34,8 @@ import type { CheckMode } from '../errors/checks';
 import type { EngineWarning, WarningCode } from '../errors/warnings';
 import { FILE_LIMITS } from './file-limits';
 import { halfToFloat, toHalfFloat } from './half-float';
-import {
-	FEWEST_PROBES,
-	LightProbeGridData,
-	MOST_PROBES,
-	PROBE_FLOATS,
-	type ProbeCounts,
-	skyFloats,
-} from './light-probes';
+import { FEWEST_PROBES, LightProbeGridData, PROBE_FLOATS, skyFloats } from './light-probes';
+import { MOST_PROBES, type ProbeCounts } from './probe-grid';
 import type { Texture, Textures } from './textures';
 
 export {
@@ -60,12 +54,27 @@ export {
  */
 const LIVE_BOUNCE_FEATURE = 'live-bounce';
 /**
+ * The feature of a probe grid whose `fixedCoefficients` hold the fixed bounce of lamps and glowing
+ * surfaces beside the live sky and sun bounce.
+ */
+const FIXED_BOUNCE_FEATURE = 'fixed-bounce';
+/**
  * The feature of a probe grid whose base64 members hold 16-bit floats in place of 32-bit ones. The
  * GPU keeps a grid as such floats, so the file is half the size and the grid draws the same.
  */
 const HALF_FLOAT_FEATURE = 'half-float';
+/**
+ * The feature of a probe grid that holds the light of more than one bounce. A reader that does not
+ * know it would brighten the pale corners a second time.
+ */
+const LATER_BOUNCES_FEATURE = 'later-bounces';
 /** The features that a probe-grid file may require. */
-const PROBE_GRID_FEATURES: ReadonlySet<string> = new Set([LIVE_BOUNCE_FEATURE, HALF_FLOAT_FEATURE]);
+const PROBE_GRID_FEATURES: ReadonlySet<string> = new Set([
+	LIVE_BOUNCE_FEATURE,
+	FIXED_BOUNCE_FEATURE,
+	LATER_BOUNCES_FEATURE,
+	HALF_FLOAT_FEATURE,
+]);
 
 /** The version of a probe-grid file, whose payloads are base64 in the JSON. */
 export const PROBE_GRID_VERSION = 1;
@@ -363,26 +372,38 @@ export function writeBakedProbeGrid(grid: LightProbeGridData): string {
 		throw new Error(
 			`a grid whose coefficients hold ${grid.coefficients.length} numbers, and ${probes} probes of ${PROBE_FLOATS} need ${probes * PROBE_FLOATS}`,
 		);
+	const fixed = grid.fixedCoefficients;
+	if (fixed && !grid.liveBounce)
+		throw new Error('a plain grid has no fixed coefficients; fixed bounce needs live-bounce');
 	const sky = probes * skyFloats(grid.liveBounce);
 	if (grid.validity.length !== probes || grid.skyVisibility.length !== sky)
 		throw new Error(
 			`a grid whose masks hold ${grid.validity.length} and ${grid.skyVisibility.length} numbers, and ${probes} probes need ${probes} and ${sky}`,
 		);
+	if (fixed && fixed.length !== probes * PROBE_FLOATS)
+		throw new Error(
+			`a grid whose fixed coefficients hold ${fixed.length} numbers, and ${probes} probes of ${PROBE_FLOATS} need ${probes * PROBE_FLOATS}`,
+		);
 	// The text is written out, so the three-number members stay on one line and a reader sees the
 	// file's shape at a glance. The members hold only numbers and base64, which need no escaping.
 	const encode = grid.liveBounce ? halfText : floatText;
+	const features: string[] = [];
+	if (grid.liveBounce) features.push(LIVE_BOUNCE_FEATURE);
+	if (fixed) features.push(FIXED_BOUNCE_FEATURE);
+	if (grid.laterBounces) features.push(LATER_BOUNCES_FEATURE);
+	if (grid.liveBounce) features.push(HALF_FLOAT_FEATURE);
 	const three = (values: ArrayLike<number>) =>
 		`[${values[0] as number}, ${values[1] as number}, ${values[2] as number}]`;
 	return `{
 \t"format": "${BAKED_LIGHT_FORMAT}",
 \t"version": ${PROBE_GRID_VERSION},
-\t"kind": "probe-grid",${grid.liveBounce ? `\n\t"requires": ["${LIVE_BOUNCE_FEATURE}", "${HALF_FLOAT_FEATURE}"],` : ''}${grid.closed ? '\n\t"closed": true,' : ''}
+\t"kind": "probe-grid",${features.length > 0 ? `\n\t"requires": ${JSON.stringify(features)},` : ''}${grid.closed ? '\n\t"closed": true,' : ''}
 \t"origin": ${three(grid.origin)},
 \t"spacing": ${three(grid.spacing)},
 \t"counts": ${three(counts)},
 \t"coefficients": "${encode(grid.coefficients)}",
 \t"validity": "${encode(grid.validity)}",
-\t"skyVisibility": "${encode(grid.skyVisibility)}"
+\t"skyVisibility": "${encode(grid.skyVisibility)}"${fixed ? `,\n\t"fixedCoefficients": "${encode(fixed)}"` : ''}
 }
 `;
 }
@@ -449,7 +470,10 @@ function readProbeGrid(file: Record<string, unknown>): BakedProbeGrid {
 	const probes = counts[0] * counts[1] * counts[2];
 	const requires = Array.isArray(file.requires) ? file.requires : [];
 	const live = requires.includes(LIVE_BOUNCE_FEATURE);
+	const fixedBounce = requires.includes(FIXED_BOUNCE_FEATURE);
 	const half = requires.includes(HALF_FLOAT_FEATURE);
+	if (fixedBounce && !live)
+		throw new Error('it requires the "fixed-bounce" feature without "live-bounce"');
 	const coefficients = floats(file.coefficients, 'coefficients', half, probes * PROBE_FLOATS, [
 		'hold',
 		`${counts[0]} x ${counts[1]} x ${counts[2]} probes of ${PROBE_FLOATS}`,
@@ -459,6 +483,20 @@ function readProbeGrid(file: Record<string, unknown>): BakedProbeGrid {
 	// and every probe is valid.
 	const validity = mask(file.validity, 'validity', half, probes, 1, 1);
 	const skyVisibility = mask(file.skyVisibility, 'skyVisibility', half, probes, skyFloats(live), 0);
+	let fixedCoefficients: Float32Array | undefined;
+	if (fixedBounce) {
+		if (file.fixedCoefficients === undefined)
+			throw new Error('it requires the "fixed-bounce" feature and has no fixedCoefficients');
+		fixedCoefficients = floats(
+			file.fixedCoefficients,
+			'fixedCoefficients',
+			half,
+			probes * PROBE_FLOATS,
+			['hold', `${counts[0]} x ${counts[1]} x ${counts[2]} probes of ${PROBE_FLOATS}`],
+		);
+	} else if (file.fixedCoefficients !== undefined) {
+		throw new Error('its fixedCoefficients needs the "fixed-bounce" feature in requires');
+	}
 	const grid = new LightProbeGridData(
 		origin,
 		spacing,
@@ -467,8 +505,10 @@ function readProbeGrid(file: Record<string, unknown>): BakedProbeGrid {
 		validity,
 		skyVisibility,
 		live,
+		fixedCoefficients,
 	);
 	grid.closed = file.closed === true;
+	grid.laterBounces = requires.includes(LATER_BOUNCES_FEATURE);
 	return { kind: 'probe-grid', grid };
 }
 

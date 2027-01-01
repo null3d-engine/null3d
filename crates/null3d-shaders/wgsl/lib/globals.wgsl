@@ -175,7 +175,8 @@ struct EnvironmentLight {
 /// scene sets none, `origin.w` is 0 and no shader reads it.
 struct ProbeGrid {
     /// The grid's corner of least x, y and z, and 0 while the scene sets no grid,
-    /// 1 for a grid of baked light and 2 for a grid with a live bounce.
+    /// 1 for a grid of baked light and 2 for a grid with a live bounce. A grid that holds the light
+    /// of later bounces adds 2 to either.
     origin: vec4f,
     /// One over the spacing between probes along each axis, 0 for an axis one probe deep. A shader
     /// scales the grid's coordinates by it, and divides by 1 in place of the 0. The last number is
@@ -189,7 +190,8 @@ struct ProbeGrid {
     /// What each unit of a surface normal's x adds to the bounce's factor, in `xyz`, and the factor
     /// of the sky's light.
     bounce_x: vec4f,
-    /// What each unit of a surface normal's z adds to the bounce's factor, in `xyz`, and a spare.
+    /// What each unit of a surface normal's z adds to the bounce's factor, in `xyz`, and the factor
+    /// of the light that a live grid's bake took from lamps and glowing surfaces.
     bounce_z: vec4f,
 }
 
@@ -249,11 +251,20 @@ struct MaterialRow {
     /// the first float. The debug views compare a texel with the black threshold at this scale.
     /// The second float is how much the occlusion map also shades direct light, from 0 to 1.
     light_map_bake: vec4f,
+    /// The linear color that tints the light a shadow caster lets through, then a spare. Black
+    /// transmits no light, so the shadow stays opaque. Only the shadow tint pass reads it.
+    shadow_transmission: vec4f,
     /// The transforms of the maps of the row slots from the second up, two `vec4f`s each: the 2 x 3
     /// matrix's row that gives u, then the row that gives v. The base color map's two rows are
     /// `Material::uv_u` and `Material::uv_v`, in the values that every shader reads. A map whose
     /// transform is the identity reads the coordinates as the mesh gives them.
     map_uv: array<vec4f, 18>,
+    /// The wetness of the surface: the wet amount away from a water level, the world height of a
+    /// water surface, the inverse of the band above it over which the surface dries, and three
+    /// bytes packing the porosity and the soaked roughness, with a third byte marking that the
+    /// porosity comes from the surface itself. The amount and the inverse band both zero mean the
+    /// surface is dry.
+    wetness: vec4f,
 }
 
 /// The values of a material that lets light through: its row's `transmission` and `attenuation`.
@@ -299,4 +310,10 @@ struct Material {
     /// Where alpha to coverage starts its fade below the cutoff, as a share of the fade: 0 for a
     /// fade from the cutoff up, one half for a fade centered on it, as the row's volume holds it.
     coverage_shift: f32,
+#ifdef MAPS
+    /// How strongly the material's maps use hex tiling, from 0 to 1, and its cell scale, from the
+    /// spare floats of the row's light map scale. Zero strength leaves each map read once.
+    hex_strength: f32,
+    hex_scale: f32,
+#endif
 }

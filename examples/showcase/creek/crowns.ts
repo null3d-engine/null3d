@@ -83,7 +83,8 @@ const SHRUBS: Record<ShrubKind, Crown> = {
 /**
  * What the leaves send back: the share of their color on the side that the light meets, and on their
  * underside, which light passes through. The underside sees little of the sky itself, so its share
- * makes up for that.
+ * makes up for that. The light of a lantern or of a later bounce reaches it from below, so there it
+ * keeps its own color.
  */
 const LEAF_LIGHT = { above: 1, below: 4 } as const;
 /**
@@ -162,7 +163,7 @@ export function crownBalls({ trees, plants }: Pick<Valley, 'trees' | 'plants'>):
 /** The crowns in the scene of a bake, and the color that each ball sends back by how far it faces up. */
 export interface BakedCrowns {
 	readonly body: object;
-	colorOf(ball: number, up: number): Triple;
+	colorOf(ball: number, up: number, fromSky: boolean): Triple;
 }
 
 /** Stands the crowns of a valley's trees and shrubs in the scene, for a bake to meet. */
@@ -184,8 +185,8 @@ export function standCrowns(
 	body.markDirty();
 	return {
 		body,
-		colorOf(ball, up) {
-			const share = up < 0 ? LEAF_LIGHT.below : LEAF_LIGHT.above;
+		colorOf(ball, up, fromSky) {
+			const share = up < 0 && fromSky ? LEAF_LIGHT.below : LEAF_LIGHT.above;
 			const [r, g, b] = (balls[ball] as CrownBall).color;
 			return [r * share, g * share, b * share];
 		},

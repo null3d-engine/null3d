@@ -47,16 +47,23 @@ export default defineSketch(({ scene, materials, geometry, textures, post, page,
 		position: [0, 0, -1],
 	});
 	// A pole about three pixels wide, which the pick finds by its pixels alone.
+	// The pole and the card scatter light under the surface, so on blur-off presets they draw with
+	// the lookup templates: the pole without maps and the card with its mask map.
 	const pole = scene.createMesh({
 		mesh: geometry.box({ width: 0.06, height: 3, depth: 0.06 }),
-		material: materials.standard({ color: '#3da35d' }),
+		material: materials.standard({ color: '#3da35d', subsurfaceRadius: 0.04 }),
 		position: [0.9, 0, 1],
 	});
 	// The card: a plane with a round hole cut by its mask.
 	const mask = textures.fromData({ width: MASK_SIZE, height: MASK_SIZE, data: maskTexels() });
 	const card = scene.createMesh({
 		mesh: geometry.plane({ width: 2.4, height: 2.4 }),
-		material: materials.standard({ map: mask, alphaMode: 'mask', alphaCutoff: 0.5 }),
+		material: materials.standard({
+			map: mask,
+			alphaMode: 'mask',
+			alphaCutoff: 0.5,
+			subsurfaceRadius: 0.04,
+		}),
 		position: [-0.4, 0, 0.5],
 	});
 

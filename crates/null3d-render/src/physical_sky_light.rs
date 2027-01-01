@@ -16,6 +16,17 @@ use crate::sky_light::{Sh, Vec3, cloud_fbm, cloud_heights, cloud_noise, project,
 
 const PI: f32 = std::f32::consts::PI;
 
+#[cfg(test)]
+thread_local! {
+    /// The sky-color coefficient marches on this thread, so a test can see a frame skip them.
+    static SKY_COEFF_MARCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn sky_coeff_marches() -> usize {
+    SKY_COEFF_MARCHES.with(|count| count.get())
+}
+
 /// The CPU tables' sizes: angles by heights.
 const TRANSMITTANCE: (usize, usize) = (64, 16);
 const MULTISCATTER: (usize, usize) = (16, 16);
@@ -104,6 +115,15 @@ fn to_ground(origin: Vec3, direction: Vec3) -> Option<f32> {
     let c = dot(origin, origin) - BOTTOM_RADIUS * BOTTOM_RADIUS;
     let discriminant = b * b - c;
     (discriminant >= 0.0 && b <= 0.0).then(|| (-b - discriminant.sqrt()).max(0.0))
+}
+
+/// The ground hit, the ray's length and the number of sky-march steps that the shaders' sky view
+/// table takes along it: fewer along a short ray, up to 30 along a long one.
+fn sky_steps(origin: Vec3, direction: Vec3) -> (Option<f32>, f32, usize) {
+    let ground = to_ground(origin, direction);
+    let span = ground.unwrap_or_else(|| to_sphere(origin, direction, TOP_RADIUS));
+    let steps = ((12.0 + 18.0 * (span / 150.0).clamp(0.0, 1.0)).floor() as usize).max(1);
+    (ground, span, steps)
 }
 
 /// Bruneton's mapping of a height `r` from the center and the cosine `mu` of an angle from
@@ -295,63 +315,185 @@ impl AirModel {
     /// The sky's light in the unit direction `d` seen from `r` from the center, from the sun and
     /// the moon of `atmosphere`, without the discs, the stars and the clouds.
     pub fn sky(&self, atmosphere: &Atmosphere, r: f32, d: Vec3) -> Vec3 {
-        let origin = [0.0, r, 0.0];
-        let ground = to_ground(origin, d);
-        let span = ground.unwrap_or_else(|| to_sphere(origin, d, TOP_RADIUS));
-        let dt = span / SKY_STEPS as f32;
-        let g = atmosphere.mie_directional_g;
+        self.sky_march(atmosphere, r, d, SKY_STEPS)
+    }
+
+    /// The sky's light in the unit direction `d`, with the number of steps that the shaders' sky
+    /// view table takes: fewer along a short ray, up to 30 along a long one. The fog's direction
+    /// colors read this, so they match the sky the shaders draw.
+    pub fn sky_line(&self, atmosphere: &Atmosphere, r: f32, d: Vec3) -> Vec3 {
+        let (_, _, steps) = sky_steps([0.0, r, 0.0], d);
+        self.sky_march(atmosphere, r, d, steps)
+    }
+
+    /// The fog's sky-color coefficients for the view ray at height `up` (the sine of its
+    /// elevation): the integrals of the sun's and the moon's Rayleigh and Mie scattering along the
+    /// ray, and of the multiple scattering and the ground's light. The sky's light toward any
+    /// direction at that elevation is each Rayleigh coefficient times Rayleigh's phase toward its
+    /// light, each Mie coefficient times Mie's phase, plus the last. The coefficients are marched
+    /// along the vertical plane through the sun, or through the moon while the sun's light does not
+    /// reach the camera.
+    #[optimize(size)]
+    pub fn sky_coeffs(&self, atmosphere: &Atmosphere, r: f32, up: f32) -> [[f32; 3]; 5] {
         let lights = [
             (atmosphere.sun(), atmosphere.sun_intensity),
             (atmosphere.moon(), atmosphere.moon_intensity),
         ];
-        let phases = lights.map(|(toward, _)| {
-            let c = dot(d, toward);
-            (rayleigh_phase(c), mie_phase(c, g))
+        let sun_reach = self.light_at(r, lights[0].0[1], lights[0].1);
+        let sun_lit = sun_reach[0] + sun_reach[1] + sun_reach[2] > 0.0;
+        let main = if sun_lit { lights[0].0 } else { lights[1].0 };
+        let reach = (main[0] * main[0] + main[2] * main[2]).sqrt();
+        let heading = if reach > 1e-6 {
+            [main[0] / reach, main[2] / reach]
+        } else {
+            [1.0, 0.0]
+        };
+        self.sky_coeffs_along(atmosphere, r, up, heading)
+    }
+
+    /// The luminance that the haze over near things may have in a fog that takes the sky's color: the
+    /// mean light of the sky above the horizon, seen from the height `r`, with each light's
+    /// scattering spread evenly over all directions. The rows are [`HOLD_ROWS`] of
+    /// [`sky_coeffs`](Self::sky_coeffs), and the light is about 0.6 to 1.15 times the mean
+    /// of the whole sphere.
+    ///
+    /// At a low sun the light along the horizon is up to 12 times that mean. A thin fog of that light
+    /// lies over the whole view and hides what stands in the shade, while the exposure follows the mean.
+    pub fn haze_limit(rows: [&[[f32; 3]; 5]; 3]) -> f32 {
+        const EVEN: f32 = 0.25 / PI;
+        let light = rows.map(|terms| {
+            luminance(std::array::from_fn(|c| {
+                (terms[0][c] + terms[1][c] + terms[2][c] + terms[3][c]) * EVEN + terms[4][c]
+            }))
         });
-        let mut light = [0.0; 3];
-        let mut through = [1.0; 3];
-        for i in 0..SKY_STEPS {
+        light
+            .iter()
+            .zip([0.2, 0.4, 0.4])
+            .map(|(row, share)| row * share)
+            .sum()
+    }
+
+    /// One color of the haze over the land, for a fog that takes the sky's color where the shaders
+    /// cannot take it by direction: the clear sky's light two degrees over the horizon, from the
+    /// ground, as the mean of four directions between the sun, the sides and the sky across from
+    /// it. None of them looks at the sun, whose own glow would whiten the whole fog. One color lies
+    /// over near and far things alike, so it holds to [`haze_limit`](Self::haze_limit).
+    #[optimize(size)]
+    pub fn haze(&self, atmosphere: &Atmosphere) -> Vec3 {
+        const UP: f32 = 0.034_899_5;
+        let r = BOTTOM_RADIUS + atmosphere.height_of(0.0);
+        let terms = self.sky_coeffs(atmosphere, r, UP);
+        let across = (1.0 - UP * UP).sqrt();
+        let sun = atmosphere.sun();
+        let start = sun[2].atan2(sun[0]) + PI / 4.0;
+        let mut haze = [0.0; 3];
+        for k in 0..4 {
+            let (z, x) = (start + PI / 2.0 * k as f32).sin_cos();
+            let d = [across * x, UP, across * z];
+            haze = add(haze, scale(Self::phased(atmosphere, terms, d), 0.25));
+        }
+        let rows = HOLD_ROWS.map(|up| self.sky_coeffs(atmosphere, r, up));
+        let limit = Self::haze_limit(rows.each_ref());
+        let held = (limit / luminance(haze).max(1e-9)).min(1.0);
+        haze.map(|c| c * held)
+    }
+
+    /// The sky's color coefficients marched along the vertical plane whose horizontal bearing is
+    /// `heading`, as `sky_coeffs` chooses it from the light that reaches the camera.
+    fn sky_coeffs_along(
+        &self,
+        atmosphere: &Atmosphere,
+        r: f32,
+        up: f32,
+        heading: [f32; 2],
+    ) -> [Vec3; 5] {
+        #[cfg(test)]
+        SKY_COEFF_MARCHES.with(|count| count.set(count.get() + 1));
+        let up = up.clamp(0.0, 1.0);
+        let across = (1.0 - up * up).max(0.0).sqrt();
+        let d = [across * heading[0], up, across * heading[1]];
+        let (_, _, steps) = sky_steps([0.0, r, 0.0], d);
+        self.march_terms(atmosphere, r, d, steps)
+    }
+
+    /// The sky's light in the unit direction `d`, marched in `steps` steps.
+    fn sky_march(&self, atmosphere: &Atmosphere, r: f32, d: Vec3, steps: usize) -> Vec3 {
+        Self::phased(atmosphere, self.march_terms(atmosphere, r, d, steps), d)
+    }
+
+    /// The light of the marched `terms` ([`march_terms`](Self::march_terms)) in the unit direction
+    /// `d`: each light's scattering times its phase there.
+    fn phased(atmosphere: &Atmosphere, terms: [Vec3; 5], d: Vec3) -> Vec3 {
+        let [sun_ray, sun_mie, moon_ray, moon_mie, even] = terms;
+        let lights = [
+            (atmosphere.sun(), sun_ray, sun_mie),
+            (atmosphere.moon(), moon_ray, moon_mie),
+        ];
+        lights.into_iter().fold(even, |light, (toward, ray, mie)| {
+            let c = dot(d, toward);
+            let phased = add(
+                scale(ray, rayleigh_phase(c)),
+                scale(mie, mie_phase(c, atmosphere.mie_directional_g)),
+            );
+            add(light, phased)
+        })
+    }
+
+    /// The sky's light in the unit direction `d` before the phases, marched in `steps` steps: the
+    /// sun's Rayleigh and Mie scattering, the moon's, and what looks the same from every side, the
+    /// multiple scattering and the ground's light.
+    fn march_terms(&self, atmosphere: &Atmosphere, r: f32, d: Vec3, steps: usize) -> [Vec3; 5] {
+        let lights = [
+            (atmosphere.sun(), atmosphere.sun_intensity),
+            (atmosphere.moon(), atmosphere.moon_intensity),
+        ];
+        let origin = [0.0, r, 0.0];
+        let (ground, span, _) = sky_steps(origin, d);
+        let dt = span / steps as f32;
+        let mut out = [[0.0f32; 3]; 5];
+        let mut through = [1.0f32; 3];
+        for i in 0..steps {
             let p = add(origin, scale(d, (i as f32 + 0.3) * dt));
             let pr = dot(p, p).sqrt();
-            let up = scale(p, 1.0 / pr);
+            let up_at = scale(p, 1.0 / pr);
             let m = medium_at(&self.air, pr - BOTTOM_RADIUS);
             let scattering = add(m.rayleigh, [m.mie; 3]);
-            let mut source = [0.0; 3];
-            for ((toward, intensity), (rayleigh, mie)) in lights.iter().zip(phases) {
+            let step: Vec3 = m.extinction.map(|e| (-e * dt).exp());
+            let share: Vec3 = std::array::from_fn(|c| (1.0 - step[c]) / m.extinction[c].max(1e-9));
+            for (k, (toward, intensity)) in lights.iter().enumerate() {
                 if *intensity <= 0.0 {
                     continue;
                 }
-                let mu = dot(up, *toward);
+                let mu = dot(up_at, *toward);
                 let lit = self.light_at(pr, mu, *intensity);
-                let phased = add(scale(m.rayleigh, rayleigh), [m.mie * mie; 3]);
-                source = add(source, mul(lit, phased));
-                source = add(
-                    source,
-                    mul(scale(self.multiscatter(pr, mu), *intensity), scattering),
-                );
+                let through_share = mul(through, share);
+                let weighted = mul(through_share, lit);
+                let again = self.multiscatter(pr, mu);
+                let ray = k * 2;
+                for c in 0..3 {
+                    out[ray][c] += weighted[c] * m.rayleigh[c];
+                    out[ray + 1][c] += weighted[c] * m.mie;
+                    out[4][c] += through_share[c] * again[c] * *intensity * scattering[c];
+                }
             }
-            let step: Vec3 = m.extinction.map(|e| (-e * dt).exp());
-            let share: Vec3 = std::array::from_fn(|c| (1.0 - step[c]) / m.extinction[c].max(1e-9));
-            light = add(light, mul(mul(through, source), share));
             through = mul(through, step);
         }
         if let Some(t) = ground {
             let p = add(origin, scale(d, t));
             let pr = dot(p, p).sqrt();
-            let up = scale(p, 1.0 / pr);
+            let up_at = scale(p, 1.0 / pr);
             for (toward, intensity) in lights {
                 if intensity <= 0.0 {
                     continue;
                 }
-                let mu = dot(up, toward);
+                let mu = dot(up_at, toward);
                 let lit = self.light_at(pr, mu, intensity);
-                light = add(
-                    light,
-                    scale(mul(through, lit), mu.max(0.0) * self.air.ground[0] / PI),
-                );
+                for c in 0..3 {
+                    out[4][c] += through[c] * lit[c] * mu.max(0.0) * self.air.ground[0] / PI;
+                }
             }
         }
-        light
+        out
     }
 
     /// The sky's light in the unit direction `d` with its clouds, as the shaders' panorama draws
@@ -559,10 +701,15 @@ fn physical_light(atmosphere: &Atmosphere, model: &AirModel) -> (f32, f32) {
     model.mean_luminance(atmosphere, r)
 }
 
+/// How many times smaller than three.js's disc the disc of the stand-in's sun and moon is, which
+/// makes it as wide as the physical sky's sun.
+const STAND_IN_DISC_FOCUS: f32 = 3.06;
+
 /// The analytic sky that stands in for `atmosphere`'s physical sky where the quality settings
 /// turn the physical sky off, and the factor of its light. It takes the same sun, moon, air and
-/// clouds. Its sun stays above 1.2 degrees under the horizon, where the analytic sky keeps its
-/// sunset's glow, and the moon's sky adds its light as a second sky. The factor and the second
+/// clouds, and it draws the disc of each at the physical sky's size. Its sun stays above 1.2
+/// degrees under the horizon, where the analytic sky keeps its sunset's glow, and the moon's sky
+/// adds its light as a second sky. The factor and the second
 /// sky's weight match each sky's mean light to the physical sky's, from `model`.
 pub fn analytic_stand_in(atmosphere: &Atmosphere, model: &AirModel) -> (Sky, f32) {
     stand_in_from_light(atmosphere, physical_light(atmosphere, model))
@@ -603,6 +750,7 @@ fn stand_in_from_light(atmosphere: &Atmosphere, light: (f32, f32)) -> (Sky, f32)
         cloud_elevation: flat.elevation,
         time: a.time,
         sun_disc: a.sun_disc,
+        disc_focus: STAND_IN_DISC_FOCUS,
         second_sun_position: a.moon(),
         second_sky_weight: 0.0,
     };
@@ -627,6 +775,10 @@ fn stand_in_from_light(atmosphere: &Atmosphere, light: (f32, f32)) -> (Sky, f32)
         sun_share,
     )
 }
+
+/// The sines of the elevations whose rows [`AirModel::haze_limit`] reads, which the fog's own table
+/// of rows holds too.
+pub(crate) const HOLD_ROWS: [f32; 3] = [0.104_528_5, 0.309_017, std::f32::consts::FRAC_1_SQRT_2];
 
 /// The luminance of a linear color.
 pub(crate) fn luminance(c: Vec3) -> f32 {
@@ -856,6 +1008,29 @@ mod tests {
     }
 
     #[test]
+    fn every_stand_in_draws_its_disc_at_the_physical_size() {
+        let night = Atmosphere {
+            sun_position: [0.0, -0.8, 0.6],
+            moon_position: [0.0, 0.8, -0.6],
+            moon_intensity: 0.12,
+            ..Atmosphere::default()
+        };
+        let dusk = Atmosphere {
+            sun_position: [0.0, -0.05, 1.0],
+            ..night
+        };
+        for (name, atmosphere) in [
+            ("day", Atmosphere::default()),
+            ("dusk", dusk),
+            ("night", night),
+        ] {
+            let model = AirModel::new(atmosphere.air());
+            let (sky, _) = analytic_stand_in(&atmosphere, &model);
+            assert_eq!(sky.disc_focus, STAND_IN_DISC_FOCUS, "{name}");
+        }
+    }
+
+    #[test]
     fn the_stand_in_cache_reuses_a_repeated_sky_and_the_light_through_a_clock_change() {
         let mut atmosphere = sample_atmosphere();
         let mut model = AirModel::new(atmosphere.air());
@@ -1053,6 +1228,217 @@ mod tests {
                 cache.physical_marches, 1,
                 "{name} changes no physical light"
             );
+        }
+    }
+
+    #[test]
+    fn the_fog_sky_coefficients_match_the_sky_the_shaders_draw() {
+        let mut worst = 0.0f32;
+        for (sun_elev, sun_az) in [(8f32, 270f32), (35.0, 30.0)] {
+            let e = sun_elev.to_radians();
+            let az = sun_az.to_radians();
+            let a = Atmosphere {
+                sun_position: [e.cos() * az.cos(), e.sin(), e.cos() * az.sin()],
+                sun_intensity: 3.6,
+                ..Atmosphere::default()
+            };
+            let model = AirModel::new(a.air());
+            let r = BOTTOM_RADIUS + a.height_of(0.0);
+            let sun = unit(a.sun_position);
+            let g = a.mie_directional_g;
+            for up in [0.0f32, 0.0087, 0.0175, 0.1045] {
+                let terms = model.sky_coeffs(&a, r, up);
+                for delta in [0f32, 15.0, 45.0, 90.0, 140.0, 180.0] {
+                    let view_az = az + delta.to_radians();
+                    let across = (1.0 - up * up).sqrt();
+                    let d = [across * view_az.cos(), up, across * view_az.sin()];
+                    let truth = model.sky_line(&a, r, d);
+                    let c = dot(d, sun);
+                    for k in 0..3 {
+                        let got = terms[0][k] * rayleigh_phase(c)
+                            + terms[1][k] * mie_phase(c, g)
+                            + terms[4][k];
+                        worst = worst.max((got - truth[k]).abs());
+                    }
+                }
+            }
+        }
+        assert!(
+            worst < 0.05,
+            "the fog's sky color stays within 0.05 of the sky: {worst}"
+        );
+    }
+
+    #[test]
+    fn the_sky_rows_march_only_while_the_fog_needs_them() {
+        let (atmosphere, model) = model();
+        let before = sky_coeff_marches();
+        let without = crate::physical_sky::AerialUniform::of(&atmosphere, &model, 0.0, 1.0, false);
+        assert_eq!(
+            sky_coeff_marches() - before,
+            0,
+            "a scene without fog marches no sky rows"
+        );
+        assert_eq!(without.sky[39][3], 0.0);
+        let with = crate::physical_sky::AerialUniform::of(&atmosphere, &model, 0.0, 1.0, true);
+        assert_eq!(
+            sky_coeff_marches() - before,
+            8,
+            "fog marches the eight sky rows once"
+        );
+        assert!(with.sky[39][3] > 0.0);
+    }
+
+    #[test]
+    fn the_fog_sky_coefficients_follow_the_moon_when_the_sun_is_below_the_air() {
+        let moon_az = 250f32.to_radians();
+        let moon_elev = 30f32.to_radians();
+        let moon = [
+            moon_elev.cos() * moon_az.cos(),
+            moon_elev.sin(),
+            moon_elev.cos() * moon_az.sin(),
+        ];
+        let a = Atmosphere {
+            sun_position: [-0.5, -0.35, 0.8],
+            sun_intensity: 3.6,
+            moon_position: moon,
+            moon_intensity: 0.8,
+            ..Atmosphere::default()
+        };
+        let model = AirModel::new(a.air());
+        let r = BOTTOM_RADIUS + a.height_of(0.0);
+        let moon = unit(a.moon_position);
+        let g = a.mie_directional_g;
+        let sun = unit(a.sun_position);
+        let sun_heading = {
+            let reach = (sun[0] * sun[0] + sun[2] * sun[2]).sqrt();
+            [sun[0] / reach, sun[2] / reach]
+        };
+        let mut worst = 0.0f32;
+        let mut plane = 0.0f32;
+        for up in [0.0f32, 0.0087, 0.1045, 0.309017] {
+            let terms = model.sky_coeffs(&a, r, up);
+            let wrong = model.sky_coeffs_along(&a, r, up, sun_heading);
+            for k in 0..3 {
+                for term in 0..5 {
+                    plane = plane.max((terms[term][k] - wrong[term][k]).abs());
+                }
+            }
+            assert!(
+                terms[2].iter().chain(terms[3].iter()).any(|v| *v > 0.0),
+                "the moon scatters into the sky"
+            );
+            for delta in [0f32, 30.0, 90.0, 180.0] {
+                let view_az = moon_az + delta.to_radians();
+                let across = (1.0 - up * up).sqrt();
+                let d = [across * view_az.cos(), up, across * view_az.sin()];
+                let truth = model.sky_line(&a, r, d);
+                let c = dot(d, moon);
+                for k in 0..3 {
+                    let got = terms[0][k] * rayleigh_phase(c)
+                        + terms[1][k] * mie_phase(c, g)
+                        + terms[2][k] * rayleigh_phase(c)
+                        + terms[3][k] * mie_phase(c, g)
+                        + terms[4][k];
+                    worst = worst.max((got - truth[k]).abs());
+                }
+            }
+        }
+        eprintln!("MOONPLANE plane {plane} worst {worst}");
+        assert!(
+            plane > 0.002,
+            "the moon's march plane changes the coefficients from the sun's plane: {plane}"
+        );
+        assert!(
+            worst < 0.05,
+            "the moonlit fog sky stays within 0.05 of the sky: {worst}"
+        );
+    }
+
+    /// The factor that the shaders' `sky_fog_hold` holds the sky's color to, for a color of
+    /// luminance `light` under the limit `limit`, where the fog hides the share `factor`. A test below
+    /// holds the shader's text to it.
+    fn hold(light: f32, limit: f32, factor: f32) -> f32 {
+        let near = (limit / light.max(1e-9)).min(1.0);
+        near + (1.0 - near) * factor.powi(4)
+    }
+
+    #[test]
+    fn the_shader_holds_the_haze_as_the_copy_does() {
+        let shader = include_str!("../../null3d-shaders/wgsl/lib/sky_scattering.wgsl");
+        let body = |name: &str| {
+            let at = shader
+                .find(&format!("fn {name}("))
+                .unwrap_or_else(|| panic!("no {name}"));
+            let end = at + shader[at..].find("\n}").expect("the end of the function");
+            shader[at..end]
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        assert_eq!(
+            body("sky_fog_hold"),
+            "fn sky_fog_hold(sky_air: Aerial, sky_color: vec3f, sky_share: f32) -> f32 { \
+             let sky_near = min(sky_air.amb_h.w / \
+             max(dot(sky_color, vec3f(0.2126, 0.7152, 0.0722)), 1e-9), 1.0); \
+             let sky_square = sky_share * sky_share; \
+             return mix(sky_near, 1.0, sky_square * sky_square);"
+        );
+        // The haze over every surface takes the hold, and the sky's own color does not.
+        assert!(
+            body("fog_color_sky")
+                .ends_with("return sky_color * sky_fog_hold(sky_air, sky_color, sky_share);")
+        );
+        assert_eq!(shader.matches("sky_fog_hold(").count(), 2);
+    }
+
+    /// At a low sun and after sunset, the fog that takes the sky's color veils a garden no more than
+    /// a fog of the sky's mean light would, in any direction and on every preset, and still meets the
+    /// sky at the horizon.
+    #[test]
+    fn a_fog_in_the_skys_color_never_veils_near_things_at_a_low_sun() {
+        for elevation in [8f32, 5.0, 2.0, 0.0, -2.0, -4.0] {
+            let e = elevation.to_radians();
+            let a = Atmosphere {
+                sun_position: [e.cos(), e.sin(), 0.0],
+                sun_intensity: 3.6,
+                moon_position: [-0.7, 0.6, 0.4],
+                moon_intensity: if elevation < 0.0 { 0.002 } else { 0.0 },
+                ..Atmosphere::default()
+            };
+            let model = AirModel::new(a.air());
+            let r = BOTTOM_RADIUS + a.height_of(0.0);
+            let (by_sun, by_moon) = model.mean_luminance(&a, r);
+            let mean = by_sun + by_moon;
+            let limit =
+                crate::physical_sky::AerialUniform::of(&a, &model, 0.0, 1.0, true).sky[39][3];
+            assert!(
+                limit > 0.4 * mean && limit < 1.15 * mean,
+                "{elevation}: {limit} {mean}"
+            );
+            // The one color of the Low preset.
+            let low = luminance(model.haze(&a));
+            assert!(low <= limit * 1.001, "{elevation}: {low} over {limit}");
+            let mut glow = 0.0f32;
+            for bearing in [0f32, 15.0, 45.0, 90.0, 180.0] {
+                for up in [0.0f32, 0.035, 0.105] {
+                    let across = (1.0 - up * up).sqrt();
+                    let (z, x) = bearing.to_radians().sin_cos();
+                    let light = luminance(model.sky(&a, r, [across * x, up, across * z]));
+                    glow = glow.max(light / mean);
+                    // The light that the fog lays over a thing, against the same fog of mean light.
+                    let veil = |factor: f32| light * hold(light, limit, factor) / mean;
+                    assert!(
+                        veil(0.3) < 1.25,
+                        "{elevation} {bearing} {up}: {}",
+                        veil(0.3)
+                    );
+                    assert!(veil(0.6) < 3.0, "{elevation} {bearing} {up}: {}", veil(0.6));
+                    assert_eq!(veil(1.0), light / mean, "full fog meets the sky");
+                }
+            }
+            // Without the hold the glow toward the sun would lie over the garden at full strength.
+            assert!(glow > 5.0, "{elevation}: {glow}");
         }
     }
 }

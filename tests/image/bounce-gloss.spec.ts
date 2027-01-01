@@ -1,8 +1,8 @@
 // Screen-space bounce light in the room with a polished metal floor and a white diffuse box on it.
 // The floor mirrors a red glowing panel on the room's back wall, so the floor's screen color where
 // the reflection lies is red, though its material sends no diffuse light at all. A diffuse gather
-// that read the floor's color as diffuse light would bounce the panel's red onto the box; the bake
-// sees no albedo in the panel, so it holds none of that red on the box.
+// that read the floor's color as diffuse light would bounce the panel's red onto the box; the panel
+// is dark while the bake runs, so the bake holds none of that red on the box.
 //
 // The bake and the screen-space light both light the box with the room's neutral diffuse light, so
 // the test compares the two against each other: the box's red-minus-green in the bounce picture
@@ -25,7 +25,7 @@ const MOVED = 1 / 255;
 const MOVES = 0.02;
 /**
  * How far the white box's red-minus-green may lie from the bake's, in 8-bit levels. The bake holds
- * no red on the box, because it reads no albedo from the panel and none from the metal floor, so a
+ * no red on the box, because the panel is dark while it runs and the metal floor has no albedo, so a
  * gather that reads the floor's specular red moves the figure past this. The screen-space estimate
  * agrees with the bake within a twentieth of a level on this room (0.11 and 0.06 against 0.06 and
  * 0.02 across the two GPU paths), and the code before the surface term drew 11.57 and 10.12. The

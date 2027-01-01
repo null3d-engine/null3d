@@ -73,12 +73,15 @@ import {
 	MATERIAL_PARAM_DECAL_EDGE_FADE,
 	MATERIAL_PARAM_DECAL_FADE_END,
 	MATERIAL_PARAM_DECAL_FADE_START,
+	MATERIAL_PARAM_DECAL_MODE,
 	MATERIAL_PARAM_DIFFUSE_TRANSMISSION,
 	MATERIAL_PARAM_DIFFUSE_TRANSMISSION_COLOR,
 	MATERIAL_PARAM_DISPERSION,
 	MATERIAL_PARAM_EMISSIVE,
 	MATERIAL_PARAM_EMISSIVE_INTENSITY,
 	MATERIAL_PARAM_ENV_INTENSITY,
+	MATERIAL_PARAM_HEX_TILING_SCALE,
+	MATERIAL_PARAM_HEX_TILING_STRENGTH,
 	MATERIAL_PARAM_IRIDESCENCE,
 	MATERIAL_PARAM_IRIDESCENCE_IOR,
 	MATERIAL_PARAM_IRIDESCENCE_THICKNESS_MAX,
@@ -97,14 +100,18 @@ import {
 	MATERIAL_PARAM_OPACITY,
 	MATERIAL_PARAM_REFLECTANCE,
 	MATERIAL_PARAM_ROUGHNESS,
+	MATERIAL_PARAM_SHADOW_TRANSMISSION,
 	MATERIAL_PARAM_SHEEN_COLOR,
 	MATERIAL_PARAM_SHEEN_ROUGHNESS,
 	MATERIAL_PARAM_SPECULAR_COLOR,
 	MATERIAL_PARAM_SPECULAR_INTENSITY,
 	MATERIAL_PARAM_SUBSURFACE_COLOR,
 	MATERIAL_PARAM_SUBSURFACE_RADIUS,
+	MATERIAL_PARAM_SURFACE_MASKS,
 	MATERIAL_PARAM_UV_U,
 	MATERIAL_PARAM_UV_V,
+	MATERIAL_PARAM_WETNESS,
+	MATERIAL_PARAM_WETNESS_PACKED,
 	SHADING_CUSTOM_ATTRIBUTE_SHIFT,
 	SHADING_CUSTOM_BASE_COLOR,
 	SHADING_CUSTOM_FIRST,
@@ -162,6 +169,9 @@ const WIDTHS = new Map([
 	[MATERIAL_PARAM_NORMAL_SCALE, 2],
 	[MATERIAL_PARAM_OCCLUSION_STRENGTH, 1],
 	[MATERIAL_PARAM_OCCLUSION_DIRECT, 1],
+	[MATERIAL_PARAM_HEX_TILING_STRENGTH, 1],
+	[MATERIAL_PARAM_HEX_TILING_SCALE, 1],
+	[MATERIAL_PARAM_SURFACE_MASKS, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_INTENSITY, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE, 1],
 	[MATERIAL_PARAM_ALPHA_COVERAGE_SHIFT, 1],
@@ -176,6 +186,7 @@ const WIDTHS = new Map([
 	[MATERIAL_PARAM_SPECULAR_INTENSITY, 1],
 	[MATERIAL_PARAM_DIFFUSE_TRANSMISSION_COLOR, 3],
 	[MATERIAL_PARAM_DIFFUSE_TRANSMISSION, 1],
+	[MATERIAL_PARAM_SHADOW_TRANSMISSION, 3],
 	[MATERIAL_PARAM_SUBSURFACE_COLOR, 3],
 	[MATERIAL_PARAM_SUBSURFACE_RADIUS, 1],
 	[MATERIAL_PARAM_CLEARCOAT, 1],
@@ -193,6 +204,9 @@ const WIDTHS = new Map([
 	[MATERIAL_PARAM_DECAL_FADE_START, 1],
 	[MATERIAL_PARAM_DECAL_FADE_END, 1],
 	[MATERIAL_PARAM_DECAL_EDGE_FADE, 1],
+	[MATERIAL_PARAM_DECAL_MODE, 1],
+	[MATERIAL_PARAM_WETNESS, 3],
+	[MATERIAL_PARAM_WETNESS_PACKED, 1],
 ]);
 
 // Each map row slot from the second up keeps the two rows of its own transform.
@@ -260,6 +274,7 @@ function fakeCore() {
 			row[MATERIAL_PARAM_ALPHA_CUTOFF] = 0.5;
 			row[MATERIAL_PARAM_ROUGHNESS] = 1;
 			row[MATERIAL_PARAM_EMISSIVE_INTENSITY] = 1;
+			row[MATERIAL_PARAM_HEX_TILING_SCALE] = 1;
 			// The identity transform of every map, as the core's row of defaults gives them.
 			row[MATERIAL_PARAM_UV_U] = 1;
 			row[MATERIAL_PARAM_UV_V + 1] = 1;
@@ -438,6 +453,41 @@ describe('colors of light', () => {
 		}
 	});
 
+	test('a shadow transmission color writes its linear color and defaults to black', () => {
+		const { table, materials } = fakeCore();
+		const at = MATERIAL_PARAM_SHADOW_TRANSMISSION;
+		const color = [0.8, 0.15, 0.2] as const;
+		materials.standard();
+		expect(last(table, at)).toEqual([0, 0, 0]);
+		materials.standard({ shadowTransmission: color });
+		expect(last(table, at)).toEqual([...color]);
+		const plain = materials.standard();
+		plain.set({ shadowTransmission: '#ff0000' });
+		expect(last(table, at)).toEqual([1, 0, 0]);
+		plain.setUniform('shadowTransmission', color);
+		expect(last(table, at)).toEqual([...color]);
+	});
+
+	test('a decal takes no shadow transmission color, since it casts no shadow', () => {
+		const { table, materials } = fakeCore();
+		const at = MATERIAL_PARAM_SHADOW_TRANSMISSION;
+		const color = [0.8, 0.15, 0.2] as const;
+		const decal = materials.decal();
+		expect(last(table, at)).toEqual([0, 0, 0]);
+		const created = thrown(() => materials.decal({ shadowTransmission: color } as never));
+		expect(created.code).toBe('E1217');
+		expect(created.message).toContain('a decal casts no shadow');
+		const set = thrown(() => decal.set({ shadowTransmission: color } as never));
+		expect(set.code).toBe('E1217');
+		expect(set.message).toContain('a decal casts no shadow');
+		for (const value of [color, '#ff0000'] as const) {
+			const uniform = thrown(() => decal.setUniform('shadowTransmission' as never, value as never));
+			expect(uniform.code).toBe('E1216');
+			expect(uniform.message).toContain('a decal material');
+		}
+		expect(last(table, at)).toEqual([0, 0, 0]);
+	});
+
 	test('a color that reflects light still stops at 1, through every call', () => {
 		const { materials } = fakeCore();
 		const plain = materials.standard();
@@ -459,6 +509,7 @@ describe('colors of light', () => {
 			() => materials.standard({ sheenColor: BRIGHT }),
 			() => materials.standard({ attenuationColor: BRIGHT }),
 			() => materials.standard({ diffuseTransmissionColor: BRIGHT }),
+			() => materials.standard({ shadowTransmission: BRIGHT }),
 		];
 		for (const call of calls) {
 			const error = thrown(call);
@@ -1234,6 +1285,128 @@ describe('Material.set', () => {
 			expect(thrown(() => materials.standard({ aoMapDirectIntensity: wrong })).code).toBe(code);
 		}
 		expect(value()).toBe(0.25);
+	});
+
+	test('reads maps through hex tiling when hexTiling asks, and writes its settings', () => {
+		const { table, materials } = fakeCore();
+		const stone = materials.standard({ hexTiling: true });
+		const strength = () => table[0]?.[MATERIAL_PARAM_HEX_TILING_STRENGTH];
+		const scale = () => table[0]?.[MATERIAL_PARAM_HEX_TILING_SCALE];
+		expect([strength(), scale()]).toEqual([1, 1]);
+		stone.set({ hexTiling: { strength: 0.5, scale: 2 } });
+		expect([strength(), scale()]).toEqual([0.5, 2]);
+		stone.set({ hexTiling: { strength: 0.25 } });
+		expect([strength(), scale()]).toEqual([0.25, 1]);
+		stone.set({ hexTiling: false });
+		expect([strength(), scale()]).toEqual([0, 1]);
+		const off = materials.standard({ hexTiling: false });
+		expect(table[1]?.[MATERIAL_PARAM_HEX_TILING_STRENGTH]).toBe(0);
+		off.set({ hexTiling: true });
+		expect([
+			table[1]?.[MATERIAL_PARAM_HEX_TILING_STRENGTH],
+			table[1]?.[MATERIAL_PARAM_HEX_TILING_SCALE],
+		]).toEqual([1, 1]);
+		for (const [wrong, code] of [
+			[[1.1, 1], 'E1108'],
+			[[-0.1, 1], 'E1108'],
+			[[Number.NaN, 1], 'E1203'],
+			[[1, 0], 'E1108'],
+			[[1, -1], 'E1108'],
+			[[1, Number.POSITIVE_INFINITY], 'E1203'],
+		] as const) {
+			const err = thrown(() =>
+				materials.standard({ hexTiling: { strength: wrong[0], scale: wrong[1] } as never }),
+			);
+			expect(err.code).toBe(code);
+		}
+		expect(thrown(() => materials.standard({ hexTiling: 'yes' as never })).code).toBe('E1217');
+		expect(thrown(() => materials.standard({ hexTiling: [] as never })).code).toBe('E1217');
+		expect(thrown(() => materials.standard({ hexTiling: { strength: 'x' as never } })).code).toBe(
+			'E1217',
+		);
+	});
+
+	test('holds hex tiling and surface masks on one material without a change to either', () => {
+		const { table, materials } = fakeCore();
+		const values = () => [
+			table[0]?.[MATERIAL_PARAM_HEX_TILING_STRENGTH],
+			table[0]?.[MATERIAL_PARAM_HEX_TILING_SCALE],
+			table[0]?.[MATERIAL_PARAM_SURFACE_MASKS],
+		];
+		const stone = materials.standard({
+			hexTiling: { strength: 0.5, scale: 2 },
+			surfaceMasks: { texture: texture(9), moss: 1, dirt: 0, rust: 0, wear: 0 },
+		});
+		expect(values()).toEqual([0.5, 2, 64]);
+		stone.setSurfaceMasks(false);
+		expect(values()).toEqual([0.5, 2, 1]);
+		stone.set({ hexTiling: false });
+		expect(values()).toEqual([0, 1, 1]);
+	});
+
+	test('takes hexTiling on standard materials alone and ignores it on decals', () => {
+		const { table, materials } = fakeCore();
+		const custom = thrown(() => materials.shader({ wgsl: compiledMaterial(), hexTiling: true }));
+		expect(custom.code).toBe('E1217');
+		expect(custom.message).toContain('hexTiling');
+		const decal = materials.decal({ hexTiling: true } as never);
+		expect([
+			table[0]?.[MATERIAL_PARAM_HEX_TILING_STRENGTH],
+			table[0]?.[MATERIAL_PARAM_HEX_TILING_SCALE],
+		]).toEqual([0, 1]);
+		decal.set({ color: '#808080' });
+		expect(table[0]?.[MATERIAL_PARAM_HEX_TILING_STRENGTH]).toBe(0);
+	});
+
+	test('reads the shared surface masks from the occlusion map slot and packs their amounts', () => {
+		const { table, maps, materials } = fakeCore();
+		const mask = texture(9);
+		const stone = materials.standard({ surfaceMasks: { texture: mask } });
+		const row = () => table[0]![MATERIAL_PARAM_SURFACE_MASKS];
+		const packed = (moss: number, dirt: number, rust: number, wear: number) =>
+			1 + moss + 64 * (dirt + 64 * (rust + 64 * wear));
+		expect(maps).toEqual([[1, MAP_SLOT_OCCLUSION, 9, 0]]);
+		expect(row()).toBe(packed(38, 32, 25, 44));
+		stone.setSurfaceMasks({ moss: 1 });
+		expect(row()).toBe(packed(63, 32, 25, 44));
+		stone.setSurfaceMasks({ dirt: 0.5, rust: 0.5, wear: 0.5 });
+		expect(row()).toBe(packed(63, 32, 32, 32));
+		// The rules are off, and the row still says that the occlusion map is a mask.
+		stone.setSurfaceMasks(false);
+		expect(row()).toBe(1);
+		// The largest value is a whole number that the row's 32-bit float holds.
+		stone.setSurfaceMasks({ moss: 1, dirt: 1, rust: 1, wear: 1 });
+		expect(row()).toBe(2 ** 24);
+		expect(Math.fround(2 ** 24 - 1)).toBe(2 ** 24 - 1);
+		stone.setSurfaceMasks(false);
+		expect(maps).toHaveLength(1);
+		for (const wrong of [-0.1, 1.1, Number.NaN, Number.POSITIVE_INFINITY]) {
+			const made = thrown(() =>
+				materials.standard({ surfaceMasks: { texture: mask, moss: wrong } }),
+			);
+			expect(made.code).toBe('E1108');
+			const changed = thrown(() => stone.setSurfaceMasks({ moss: wrong }));
+			expect(changed.code).toBe('E1108');
+		}
+		expect(row()).toBe(1);
+		const both = thrown(() => materials.standard({ aoMap: mask, surfaceMasks: { texture: mask } }));
+		expect(both.code).toBe('E1217');
+		const none = materials.standard({
+			...{ aoMap: null },
+			surfaceMasks: { texture: mask },
+		} as never);
+		expect(none.id).toBeGreaterThan(0);
+		const plain = materials.standard();
+		expect(table[2]?.[MATERIAL_PARAM_SURFACE_MASKS] ?? 0).toBe(0);
+		expect(thrown(() => plain.setSurfaceMasks({ moss: 0.5 })).code).toBe('E1217');
+		expect(thrown(() => stone.setMaps({ aoMap: mask })).code).toBe('E1217');
+		stone.setMaps({ map: mask });
+		expect(maps.filter((entry) => entry[0] === 1).map((entry) => entry[1])).toEqual([
+			MAP_SLOT_OCCLUSION,
+			MAP_SLOT_BASE_COLOR,
+		]);
+		stone.destroy();
+		expect(thrown(() => stone.setSurfaceMasks({ moss: 0.5 })).code).toBe('E1101');
 	});
 
 	test('writes map values, and the transform as three.js places a texture', () => {
@@ -2215,6 +2388,46 @@ describe('values that set takes after creation', () => {
 	});
 });
 
+describe('wetness on standard materials', () => {
+	test('writes the wet amount, water level, band and packed porosity and roughness', () => {
+		const { table, materials } = fakeCore();
+		const stone = materials.standard({ roughness: 0.8, wetness: { amount: 0.75 } });
+		const row = () => table[0] as number[];
+		expect(row().slice(MATERIAL_PARAM_WETNESS, MATERIAL_PARAM_WETNESS + 3)).toEqual([0.75, 0, 0]);
+		// No porosity was given, so the surface's own roughness and metalness drive it: the
+		// default soaked roughness is 0.16 (41/255), and the auto flag is set.
+		expect(row()[MATERIAL_PARAM_WETNESS_PACKED]).toBe(65536 + 41 * 256);
+		stone.set({
+			wetness: { waterLevel: -2, band: 2, porosity: 0.4, roughness: 0.25 },
+		});
+		expect(row().slice(MATERIAL_PARAM_WETNESS, MATERIAL_PARAM_WETNESS + 3)).toEqual([0, -2, 0.5]);
+		// Porosity 0.4 is 102/255, roughness 0.25 is 64/255, and the auto flag stays clear.
+		expect(row()[MATERIAL_PARAM_WETNESS_PACKED]).toBe(102 + 64 * 256);
+		// A later wetness replaces the whole object: the waterline is gone and the amount returns.
+		stone.set({ wetness: { amount: 1 } });
+		expect(row().slice(MATERIAL_PARAM_WETNESS, MATERIAL_PARAM_WETNESS + 3)).toEqual([1, 0, 0]);
+	});
+
+	test('refuses values outside the wetness ranges, and a wetness that is not an object', () => {
+		const { table, materials } = fakeCore();
+		const panel = materials.standard({ wetness: { amount: 0.5 } });
+		const before = [...(table[0] as number[])];
+		for (const [wetness, code] of [
+			[{ amount: 1.5 }, 'E1108'],
+			[{ amount: Number.NaN }, 'E1203'],
+			[{ waterLevel: Number.POSITIVE_INFINITY }, 'E1203'],
+			[{ band: 0 }, 'E1108'],
+			[{ band: -1 }, 'E1108'],
+			[{ porosity: 2 }, 'E1108'],
+			[{ roughness: -0.1 }, 'E1108'],
+		] as const) {
+			expect(thrown(() => panel.set({ wetness })).code).toBe(code);
+			expect(table[0]).toEqual(before);
+		}
+		expect(thrown(() => panel.set({ wetness: 1 as never })).code).toBe('E1217');
+	});
+});
+
 describe('materials.decal', () => {
 	test('makes a standard material with the decal feature, its maps and its fades', () => {
 		const { table, features, shadings, maps, materials } = fakeCore();
@@ -2250,6 +2463,27 @@ describe('materials.decal', () => {
 		expect(table[0]?.[MATERIAL_PARAM_DECAL_EDGE_FADE]).toBe(0);
 	});
 
+	test('writes the mode once at creation, and keeps replace when it is not given', () => {
+		const { table, materials } = fakeCore();
+		materials.decal();
+		expect(table[0]?.[MATERIAL_PARAM_DECAL_MODE]).toBe(0);
+		for (const [mode, value] of [
+			['multiply', 1],
+			['gloss', 2],
+			['stain', 3],
+		] as const) {
+			materials.decal({ mode });
+			expect(table.at(-1)?.[MATERIAL_PARAM_DECAL_MODE]).toBe(value);
+		}
+		expect(thrown(() => materials.decal({ mode: 'smear' as never })).code).toBe('E1217');
+		// The mode fixes the pipelines, so `set` takes no mode and the row keeps it.
+		const stain = materials.decal({ mode: 'stain' });
+		const row = table.at(-1) as number[];
+		stain.set({ color: '#403020' });
+		expect(row[MATERIAL_PARAM_DECAL_MODE]).toBe(3);
+		expect(row[MATERIAL_PARAM_COLOR]).toBeLessThan(0.2);
+	});
+
 	test('refuses fades out of range, and changes nothing', () => {
 		const { table, materials } = fakeCore();
 		const mud = materials.decal();
@@ -2276,6 +2510,47 @@ describe('materials.decal', () => {
 		materials.decal();
 		materials.decal();
 		expect(asked).toEqual([['decals']]);
+	});
+
+	test('asks for each part of the shaders with the first material that draws it', () => {
+		const asked: string[] = [];
+		const preloads = new ShaderPreloads((features) => asked.push(...features));
+		const { core } = fakeCore();
+		const materials = new Materials(core, new ShaderTemplates(), preloads);
+		const stone = materials.standard({ hexTiling: false, wetness: { amount: 0, porosity: 1 } });
+		stone.set({ hexTiling: { strength: 0 }, roughness: 0.5 });
+		expect(asked).toEqual([]);
+		stone.set({ wetness: { amount: 0, waterLevel: 0 } });
+		expect(asked).toEqual(['wetness']);
+		stone.set({ hexTiling: true, wetness: { amount: 1 } });
+		expect(asked).toEqual(['wetness', 'hex_tiling']);
+		materials.standard({ hexTiling: { strength: 0.5 }, wetness: { amount: 0.5 } });
+		materials.standard({ surfaceMasks: { texture: texture(9) } });
+		expect(asked).toEqual(['wetness', 'hex_tiling', 'surface_masks']);
+	});
+
+	test('asks for the colored shadows with the first tint, whichever call gives it', () => {
+		type Tinted = ReturnType<Materials['standard']>;
+		const calls: Readonly<Record<string, (glass: Tinted) => void>> = {
+			set: (glass) => glass.set({ shadowTransmission: 0xff0000 }),
+			'setUniform with a number': (glass) => glass.setUniform('shadowTransmission', 0xff0000),
+			'setUniform with a color': (glass) => glass.setUniform('shadowTransmission', [1, 0, 0]),
+			'a property animation': (glass) => glass.writeUniform('shadowTransmission', [1, 0, 0]),
+		};
+		for (const [name, tint] of Object.entries(calls)) {
+			const asked: string[] = [];
+			const preloads = new ShaderPreloads((features) => asked.push(...features));
+			const materials = new Materials(fakeCore().core, new ShaderTemplates(), preloads);
+			const glass = materials.standard({ roughness: 0.5, shadowTransmission: '#000000' });
+			// Black casts the ordinary shadow, which needs no code.
+			glass.set({ shadowTransmission: [0, 0, 0] });
+			glass.setUniform('shadowTransmission', 0);
+			glass.setUniform('shadowTransmission', '#000000');
+			glass.writeUniform('shadowTransmission', [0, 0, 0]);
+			expect(asked, name).toEqual([]);
+			tint(glass);
+			expect(asked, name).toEqual(['shadow_tint']);
+		}
 	});
 });
 
@@ -2344,11 +2619,11 @@ describe('materials.shader', () => {
 		]);
 	});
 
-	test('starts at template 142, above every template id that the engine keeps for itself', () => {
+	test('starts at template 143, above every template id that the engine keeps for itself', () => {
 		const { sent, materials } = fakeCore();
 		materials.shader({ wgsl: compiledMaterial() });
-		expect(sent.map(([template]) => template)).toEqual([142]);
-		expect(TEMPLATE_CUSTOM_FIRST).toBe(142);
+		expect(sent.map(([template]) => template)).toEqual([143]);
+		expect(TEMPLATE_CUSTOM_FIRST).toBe(143);
 	});
 
 	test('marks the shading of WGSL that reads an instance index or an object id', () => {
@@ -2525,7 +2800,7 @@ describe('materials.shader', () => {
 			materials.shader({ wgsl: compiledMaterial(), subsurfaceRadius: 0.01 }),
 		);
 		expect(skin.message).toStartWith(
-			'E1217: materials.shader() got subsurfaceRadius; custom materials draw no subsurface blur.',
+			'E1217: materials.shader() got subsurfaceRadius; custom materials draw no subsurface light.',
 		);
 		expect(features).toEqual([]);
 	});

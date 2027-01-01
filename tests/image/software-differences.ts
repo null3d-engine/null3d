@@ -110,6 +110,12 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 			'At Low, SwiftShader\u2019s compatibility mode rounds the live probe grid\u2019s lit surface differently from WebGL2, 0.53 points past the real GPU\u2019s own tier difference.',
 	},
 	{
+		tests: ['probe-grid-live-later'],
+		atMost: 0.6,
+		reason:
+			'SwiftShader\u2019s compatibility mode rounds the live probe grid\u2019s lit surface differently from WebGL2, 0.55 points past the real GPU\u2019s own tier difference (1.04% of pixels against 0.49%).',
+	},
+	{
 		tests: ['settling-leaves-close'],
 		atMost: 5.7,
 		blockAtMost: 256,

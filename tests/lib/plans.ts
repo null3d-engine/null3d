@@ -633,9 +633,11 @@ const SHADERS_SECONDS_PER_PROGRAM = 1.8;
  * The modules are uneven in size: a part loads every `parts`-th module, and a few large modules can
  * meet in one. So a part can hold far more than its share, and new modules move the large ones to
  * other parts. On the full shader list, the largest part of any set holds 632 programs at 240, 566
- * at 200 and 537 at 180. The limit of `shader-set.test.ts` is 600 ([Test memory](tests.md)).
+ * at 200 and 537 at 180; with the joined branch's modules the base set holds 652 at 200 and 578 at
+ * 190, so a part takes 190 programs. The limit of `shader-set.test.ts` is 600 ([Test
+ * memory](tests.md)).
  */
-export const SHADER_PROGRAMS_PER_PART = 200;
+export const SHADER_PROGRAMS_PER_PART = 190;
 
 /** The parts of a set of programs: enough that none holds more than that many programs. */
 const partsOf = (set: ShaderSet) => Math.ceil(glslProgramCountOf(set) / SHADER_PROGRAMS_PER_PART);

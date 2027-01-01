@@ -35,8 +35,8 @@ const ONE_OVER_FOUR_PI: f32 = 0.07957747154594767;
 struct SkySettings {
     /// The sun's position in `xyz`, the sky's `sunPosition`: a point toward the sun. Its direction
     /// places the sun, and a point far below the horizon dims the sky. In `w` the background holds
-    /// 1 where the sky shows the sun's disc, else 0, and the environment generator holds the weight
-    /// of the second sky, 0 for none.
+    /// the focus of the sun's disc where the sky shows it (`disc_share`), else 0, and the environment
+    /// generator holds the weight of the second sky, 0 for none.
     sun: vec4f,
     /// The turbidity, Rayleigh coefficient, Mie coefficient and Mie directional g.
     scattering: vec4f,
@@ -344,9 +344,18 @@ struct ClearSky {
     fex: vec3f,
 }
 
+/// The share of the sun's disc that shows where the view meets the sun's direction at the cosine
+/// `cos_theta`. `focus` is how many times smaller than three.js's disc this one's area is: 1 for
+/// that disc itself. The cosine stands beside 1 here, where its difference from 1 is exact.
+fn disc_share(cos_theta: f32, focus: f32) -> f32 {
+    let inside = (cos_theta - 1.0) * focus + (1.0 - SUN_ANGULAR_DIAMETER_COS);
+    return clamp(inside * 50000.0, 0.0, 1.0);
+}
+
 /// The sky's light toward the unit `direction` where no cloud stands. `forward` is the directional
-/// factor of the haze's scattering, and `sun_disc` the brightness of the sun's disc.
-fn clear_sky(direction: vec3f, whole: SkyWhole, forward: f32, sun_disc: f32) -> ClearSky {
+/// factor of the haze's scattering, and `sun_disc` the brightness of the sun's disc and its focus
+/// (`disc_share`).
+fn clear_sky(direction: vec3f, whole: SkyWhole, forward: f32, sun_disc: vec2f) -> ClearSky {
     let air = rayleigh_phase(dot(direction, whole.sun_direction) * 0.5 + 0.5);
     return clear_sky_of(direction, whole, air, forward, sun_disc);
 }
@@ -357,7 +366,7 @@ fn clear_sky_of(
     whole: SkyWhole,
     air: f32,
     forward: f32,
-    sun_disc: f32,
+    sun_disc: vec2f,
 ) -> ClearSky {
     let sun_direction = whole.sun_direction;
     let beta_r = whole.beta_r;
@@ -385,14 +394,15 @@ fn clear_sky_of(
     // The night sky, and the sun's disc, which the horizon cuts with an edge as soft as the disc's.
     let night = vec3f(0.1) * fex;
     let above = clamp(direction.y * 500.0, 0.0, 1.0);
-    let disc = clamp((cos_theta - SUN_ANGULAR_DIAMETER_COS) * 50000.0, 0.0, 1.0) * above * sun_disc;
+    let disc = disc_share(cos_theta, sun_disc.y) * above * sun_disc.x;
     let sun_disc_color = (760.0 * disc) * min(sun_e * fex, vec3f(80.0));
     let color = (lin + night) * 0.04 + sun_disc_color + vec3f(0.0, 0.0003, 0.00075);
     return ClearSky(color, lin, night, fex);
 }
 
 /// The sky's light in the unit `direction`, before its intensity and the exposure, with the sun's
-/// disc where `sun_disc` is 1. `pixel` is the width of a pixel in radians, for the clouds' detail.
+/// disc at the brightness `sun_disc`. `pixel` is the width of a pixel in radians, for the clouds'
+/// detail.
 fn sky_light(
     direction: vec3f,
     whole: SkyWhole,
@@ -400,7 +410,7 @@ fn sky_light(
     sun_disc: f32,
     pixel: f32,
 ) -> vec3f {
-    let clear = clear_sky(direction, whole, settings.scattering.w, sun_disc);
+    let clear = clear_sky(direction, whole, settings.scattering.w, vec2f(sun_disc, settings.sun.w));
     var color = clear.color;
 
     if direction.y > 0.0 && settings.clouds.z > 0.0 {

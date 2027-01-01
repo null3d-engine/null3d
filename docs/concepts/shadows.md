@@ -181,7 +181,7 @@ Far cascades that hold only still or slow casters keep their turns. A town whose
 
 A camera high above a scene can see nothing near enough for the nearest cascade. S4's camera flies 42 m up, and Low's nearest cascade ends 38 m from the camera. So every shadow on screen comes from the far cascade. That is why far cascades follow moving casters on Low too.
 
-The `followMovingCasters` quality setting turns this off. Each far cascade then keeps its turns, even while moving casters touch it, and the frames draw fewer shadow passes. A moving shadow in a far cascade then trails its caster until the cascade's next turn: up to 3 frames at Low's interval of 4. The quality governor then leaves `farCascadeInterval` as you set it, so the trail never grows.
+The `followMovingCasters` quality setting turns this off. Each far cascade then keeps its turns, even while moving casters touch it, and the frames draw fewer shadow passes. A moving shadow in a far cascade then trails its caster until the cascade's next turn: up to 3 frames at Low's interval of 4. A caster that appears, disappears or takes another material, such as one with another [tint](#tinted-shadows), shows the change there at that turn too. The quality governor then leaves `farCascadeInterval` as you set it, so the trail never grows.
 
 The setting changes during play: `quality.set({ followMovingCasters: false })` saves the far cascades' passes for a scene whose moving objects stay far away and small.
 
@@ -265,6 +265,8 @@ export default defineSketch(({ scene }) => {
 
 `angularSize` is the angle across the light's disc in radians, from 0 to 0.2. The real sun is 0.0093. A larger value gives the wider edges of a hazy sky. Set it for a low sun too: with hard edges, a long shadow's edge on a slope can break into comb teeth, and 0.0093 smooths them. 0.02 is the largest size that looks clean. Above it, the widest edges can show ripples. The default, 0, keeps the fixed [filter](#filtering).
 
+Point and spot lights take the same `angularSize` on their `shadow` option and `setShadow`. Their glowing part is a disc, so its edges soften with the gap to the casters in the same way. A 0.2 m lamp globe 3 m from a surface is about 0.067 rad across from there. A soft lamp's edge stops growing at a gap of 20 m or a width of 0.5 m, whichever comes first, and its disc takes at most half the `softShadowSamples` taps in the tile's texels, so a wider edge uses the tile's full reach. While `softShadowSamples` is above 0, the tile keeps room for the disc beside its casters, which makes its texels about 3% larger than a hard lamp's on a 1,024-texel tile; on Low the tile and its texels match a hard lamp's. The search and the disc compare against the receiver's own plane, so a sloped or two-sided caster such as a wall or a ground sheet does not shadow itself, and the search covers the texel under the receiver so a narrow post keeps its shadow. Volumetric fog light shafts and the debug view's local-shadow view take the same soft edges.
+
 The width of an edge is a length in the world: the gap to the caster times the angle. It stays the same in every cascade. It stops growing at a gap of 100 m or a width of 1 m, whichever comes first. An edge never gets narrower than the blur that hides the map's texels, about 2 texels of the cascade on each side.
 
 A shadow map holds one depth for each texel. So a low thing inside the wide edge of a high thing's shadow, such as a curb below a roof's edge, can show faint light in its own shade. Sizes above 0.02 show it most.
@@ -280,11 +282,21 @@ On WebGPU, the same map also shortens the searches that remain. With a `mapSize`
 
 The shader code of soft edges downloads the first time a light asks for them. The first frame waits for it when you set `angularSize` as you create the light. When you set it later, the shadows keep hard edges for a moment while the engine builds the materials' shaders in the background. Reflection probes can capture again at that point, so set it with the light in a scene that has them. On WebGL2 without `KHR_parallel_shader_compile`, as in Chrome on some Android phones, the shaders build one before each frame, and the materials in view change first. A scene without an `angularSize` downloads none of it.
 
-The light's [hero shadow](#a-hero-shadow) softens in the same way. Spot and point lights keep the fixed filter.
+The light's [hero shadow](#a-hero-shadow) softens in the same way. A soft lamp uses the same joined code, so a scene with no `angularSize` on its sun or lamps downloads none of it. On Low, `softShadowSamples` is 0 and every light keeps the fixed filter, on tiles of the hard view and size.
 
 ## Shadows of the clouds
 
 The clouds of the sky can shade the scene as they pass, with `scene.setCloudShadows()`. They do not go through the cascades. They reach kilometers, and they fall on everything the sun lights, also where `receiveShadows` is off. [Sky, fog and environment light](../api/environment.md#shadows-of-the-clouds) lists the options.
+
+Past the last cascade, a terrain's height map casts the sun's shadow: see [Shadows from a height map](#shadows-from-a-height-map).
+
+## Shadows from a height map
+
+A terrain casts the sun's shadow past the last cascade from its height map. `createTerrain` gives the scene its height field by itself, with `farShadows: false` to leave the scene's own map alone, and clears it on destroy only while the scene still holds that map. A scene without the terrain add-on calls `scene.setHeightMap` with a square ground centered on the origin, its size, its samples a side and its heights, and clears it with `null`.
+
+The shadow starts past the last cascade, where the cascades fade out, and covers the whole ground, crossfading with the cascades over their last fade band. Each lit surface beyond the cascades traces the height map toward the sun, and the volumetric fog's light step makes the same trace for each of its cells, so a hill's shadow shows in the air as well as on the ground. The light's own `shadow.intensity` weakens this shadow as it does the cascades'. The trace covers the part of the sun's ray that the ground can shade, until the ray leaves the map or rises above its highest point, and it stops where the ray meets the ground. Its steps are short near the ground and longer above it, at most 20 on Medium, 24 on High and 32 on Ultra (`landShadowSteps`). A thin ridge can fall between two steps, so more steps lose less of the shade. Low draws no far shadow, as `landShadowSteps` is 0 there. The shadow's edge eases over half a meter.
+
+The shadow needs the sun's shadow cascades. A scene whose directional light casts no shadows, or a surface with `receiveShadows` off, keeps its light. It reaches terrain and water like the clouds' shadows, and it leaves the sky, the reflections, the bounce light and the fog past the volumetric grid's reach as they are. A map of more than 256 samples a side blends down to 256, which keeps half a meter of edge at a ground 1,200 m wide.
 
 ## Bias
 
@@ -671,6 +683,49 @@ Keep a hero in scenes where it stands alone: a showroom floor, a starting grid, 
 - A custom material whose WGSL sets or reads the surface's alpha casts that shape: its shadow caster runs the surface function, with the scene camera's values and the face that the caster draws, and tests its alpha at the cutoff. A material that declares `fn coverage` casts that function's shape instead, in the light's view. WGSL that never names the alpha or the coverage casts the mesh's whole shape.
 - `setCastShadows` and `setReceiveShadows` rebuild the engine's tables of what it draws, as `setMaterial` does. Set them at setup rather than in every frame.
 
+## Tinted shadows
+
+A shadow usually takes away all the light of its color. A surface of stained glass, a colored filter or a sheet of thin cloth lets part of the light through, so the shadow behind it takes the color that passes. Give the material that casts the shadow a `shadowTransmission` color:
+
+```ts
+// sketch.ts: red glass standing in the sun, with its shadow red on the floor.
+const glass = materials.standard({
+  color: '#3a0a0a', roughness: 0.2,
+  shadowTransmission: [0.9, 0.12, 0.08],
+});
+```
+
+The value is linear RGB, so a tuple sets an exact color and a hex string takes its sRGB color. A black value lets no light through and leaves the ordinary gray shadow; a material without the option casts one. Standard materials and custom materials take the option; a decal material refuses it, since a decal casts no shadow. The sun's cascades and the tiles of point and spot lights carry the tint. The clouds and the far hills shade the tinted light as they shade the light beside it. The shadow's edges stay the softness of the shadow map's filter. Where a soft angular-size sun edge widens the shadow, that softness stays in the scalar shadow while the tint edge stays sharp, at up to 1,024 texels a side.
+
+### Volume and cloth
+
+The material's `attenuationColor`, `attenuationDistance` and `thickness` act on the light that passes through, as in [Transmission](../api/material-layers.md#transmission). Over `thickness` units of the mesh, the color is raised to the power `thickness / attenuationDistance`:
+
+```ts
+// sketch.ts: pale green glass that thickens toward its edge.
+const thick = materials.standard({
+  color: '#203020', roughness: 0.3, thickness: 0.6,
+  shadowTransmission: '#e8ffe0',
+  attenuationColor: '#40ff40', attenuationDistance: 1,
+});
+```
+
+A cloth with `diffuseTransmission` can carry `shadowTransmission` too, so its shadow takes the tint of the cloth while its front glows in the back light.
+
+### What does not take the tint
+
+The tint map is drawn beside the shadow depth map in a second pass, one layer for each cascade and tile, at no more than 1,024 texels a side. The tint pass and tint map run while any live material has a `shadowTransmission` color above zero and the scene has a sun or lamp shadow, even when the object with that material has `castShadows: false` or no object uses it. When they run, a frame's opaque pass draws standard materials with the tint map, so:
+
+- Surfaces with `transmission` or `parallax` relief sample the copy of the opaque scene at the same texture unit. They keep gray shadows: for `transmission`, its refraction reads that copy; for parallax, the shader's texture count has no room for a tint map.
+- Blended surfaces (`alphaMode: 'blend'`) and the weighted layer keep gray shadows, since they draw in another pass that holds the opaque copy at that unit.
+- Decals, lines, the moment layer, the light that the subsurface blur spreads, the shadow catcher material and custom materials whose surface writes `s.sunlight` keep gray shadows. Decals cast no shadow and take no `shadowTransmission`. Other custom materials receive the tint in the opaque pass, with the blended and weighted rules above. Every other material that casts a shadow casts a tinted one when its material sets `shadowTransmission`.
+- Fog and the volumetric light shafts keep gray shadows: the fog pass reads the sun's shadow from the depth map itself and lamps from the scalar shadow factor, without the tint map.
+- Screen-space reflections stay off in any frame where the tint pass runs, since the reflections read the opaque copy and the tint map at the same texture unit.
+- An opaque object behind tinted glass has no shadow of its own on the surface behind both. The tint map holds the color of the caster nearest to the light, which is the glass. So the floor behind a stained window and a statue takes the window's color, also where the statue stands in the light. Leave `shadowTransmission` off a pane whose light must show the shadows of the objects behind it.
+- Tint layers hold the material's color alone, one value for each cast shadow texel. Overlapping thin casters do not compound their colors, and a caster's thickness is its material's `thickness` value in the mesh's own units, not its scale in the scene.
+
+The material row takes one more `vec4f`. `set` and `setUniform` can change the color later, as they change any color; the next frame draws the shadow maps again, so a held tile takes the new color at once. Where more than 12 tiles must draw, the rest take it in the frames after.
+
 ## What shadows cost
 
 Each cascade that draws in a frame has a render pass that draws its casters' depth. It culls its casters too:
@@ -682,8 +737,9 @@ Each cascade and tile draws its casters at the level of detail that its own texe
 
 A masked caster runs a fragment shader that tests its alpha, where other casters run none. So cut-out foliage costs more GPU time in each shadow pass than solid shapes. Its shader builds load the first time a masked caster draws, and it casts no shadow until they are ready. To load them before the first frame instead, pass `preload: ['cutout']` to `createEngine`.
 
-Each layer of the shadow map takes 2 bytes per texel: 8 MiB at 2,048 texels on each side. That is half of what 32-bit depth takes, and each cascade's pass writes half the bytes. On a phone's GPU, which keeps a pass's depth in its own fast memory and then writes it out, those writes cost bandwidth. Each read of the map fetches half the bytes too. The [kept map of a cascade's still casters](#kept-maps-of-still-casters) takes the same memory again where the cascade has one.
+Tinted shadows add a second draw of the casters for each cascade that draws and each tile that redraws, plus one tint map sample at each lit pixel. A scene with no live tint color draws none of that: its shaders hold no code of the tint. A page loads that code with its first tinted material.
 
+Each layer of the shadow map takes 2 bytes per texel: 8 MiB at 2,048 texels on each side. That is half of what 32-bit depth takes, and each cascade's pass writes half the bytes. On a phone's GPU, which keeps a pass's depth in its own fast memory and then writes it out, those writes cost bandwidth. Each read of the map fetches half the bytes too. The [kept map of a cascade's still casters](#kept-maps-of-still-casters) takes the same memory again where the cascade has one.
 [Quality presets](quality-presets.md#shadow-memory) gives the memory of each preset. A scene that asks for more than the preset's [shadow memory limit](quality-presets.md#fixed-limits) draws its shadow map or its atlas at half the side or less. Surfaces that receive shadows read the map 4 or 9 times per pixel, as the filter's size says. On WebGL2 they read each texel on its own: 16 or 36 reads. Surfaces in a band between two cascades read both cascades, so twice as many.
 
 With `distance: 'auto'`, the engine tests each object, and each copy in an instance batch, that receives shadows against the view on the CPU in every frame. A fixed `distance` skips that test.
@@ -713,9 +769,7 @@ Both keep the shadow map as a depth texture array of 16-bit depths, `depth16unor
 
 A tile's view is a perspective view, which spends most of its depth's steps near its light. In 16 bits, one step near a tile's far end would be about 1.5% of the distance from the light: 15 cm at 10 m.
 
-The atlas is read with the GPU's depth comparison, which blends the tests of the four nearest texels, and the filter blends several comparisons. On WebGL2 the shaders read it as a `sampler2DArrayShadow` through a comparison sampler. The directional light's filter reads the depths of the shadow map's texels and compares them itself. WebGPU reads four texels at once.
-
-WebGL2's shading language has no such read, so there it reads each texel on its own. Each comparison on WebGL2 reads the map at its own level, which Apple's GPUs run faster than a read at a set level.
+On WebGPU the shaders gather the depths of four texels at once with `textureGather`, compare them and blend the tests. The filter blends several such reads. WebGL2's shading language has no such read. There the atlas's filter blends four texels with one read through a comparison sampler, and the directional light's filter reads each texel on its own. The code of soft edges needs the depths themselves, so on WebGL2 a scene that uses it fetches each texel of both maps. Each comparison on WebGL2 reads the map at its own level, which Apple's GPUs run faster than a read at a set level.
 
 </details>
 

@@ -13,12 +13,14 @@ import {
 	type PointLight,
 	quat,
 	type SketchContext,
+	type SpotLight,
+	type StandardValues,
 	type Texture,
 } from '@null3d/engine';
 import { type GroundMaps, type GroundPicture, groundPicture } from '@null3d/engine/ground';
 import type { TerrainGround } from '@null3d/terrain';
 import type { Wind } from '@null3d/wind';
-import { type Part, standPart } from '../../lib/blender-models';
+import { maskedPart, type Part, standPart } from '../../lib/blender-models';
 import { lanternLight } from '../../lib/lantern-light';
 import { INTERIOR_LAYER, markPlant } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
@@ -114,6 +116,7 @@ import {
 	standObjects,
 } from './objects';
 import { atOnce, type Pace } from './pace';
+import { type IslandParts, partsOf } from './parts';
 import {
 	bunkerSpots,
 	CHURCH_AT,
@@ -2559,6 +2562,7 @@ function createSquare(
 				computeNormals: true,
 			}),
 			{
+				// The fan is the paving motif, so its map stays on the plaza's grid without hex tiling.
 				material: () => materials.standard({ map: fanMap(ctx), roughness: 0.82, metalness: 0 }),
 				castShadows: false,
 				receiveShadows: true,
@@ -4056,11 +4060,28 @@ export function holeOnTop(stations: readonly (readonly [number, number, number])
 }
 
 /**
+ * Keeps a tiled standard material's hex tiling on by default and turns it off at the lowest quality
+ * tier or while the frame-budget governor has entered its lowest tier. The material must already
+ * ask for hex tiling; this only relays quality changes. With `wanted` false it stays off.
+ */
+export function hexByQuality(
+	ctx: Pick<SketchContext, 'quality'>,
+	material: Material<StandardValues>,
+	wanted = true,
+): Material<StandardValues> {
+	const apply = (preset: string, lowest: boolean) =>
+		material.set({ hexTiling: wanted && preset !== 'low' && !lowest });
+	apply(ctx.quality.preset, ctx.quality.governor.lowest);
+	ctx.quality.onChange((now) => apply(now.preset, now.governor.lowest));
+	return material;
+}
+
+/**
  * The golf course. Dark rough lies on the ground, with the land's own trees in belts on it, and over it
  * each fairway winds as a ribbon with crisp edges and mown bands, ending at a round green with its
  * flag. Kidney bunkers with raised grass lips lie along the fairways and around the greens.
  */
-function createGolf(ctx: SketchContext, surfaces: Surfaces): void {
+function createGolf(ctx: SketchContext, surfaces: Surfaces, hexTiled: boolean): void {
 	const { materials } = ctx;
 	const b = build();
 	const flags = build();
@@ -4231,11 +4252,16 @@ function createGolf(ctx: SketchContext, surfaces: Surfaces): void {
 	}
 	const material = shared(() => materials.standard({ vertexColors: true, roughness: 0.95 }));
 	const grain = shared(() =>
-		materials.standard({
-			map: grainMap(ctx, 61, 190),
-			vertexColors: true,
-			roughness: 0.95,
-		}),
+		hexByQuality(
+			ctx,
+			materials.standard({
+				map: grainMap(ctx, 61, 190),
+				vertexColors: true,
+				roughness: 0.95,
+				hexTiling: true,
+			}),
+			hexTiled,
+		),
 	);
 	surfaces.once(() => finish(onGroundUvs(b, TURF_GRAIN_TILE)), {
 		material: grain,
@@ -5166,12 +5192,31 @@ export interface TownNight {
 	 * and moves the pool of lights to the lamps nearest `eye`.
 	 */
 	update(eye: readonly [number, number, number], lamps: number, hours: number): void;
+	/** How much of the lamps' full light burns now: 0 until the town switches them on. */
+	readonly burn: number;
+	/**
+	 * Stands a light at every lamp whose light reaches the box, at its full light, for the bake of
+	 * the bounce light. A page has only the lights nearest its camera.
+	 */
+	lightAll(min: readonly number[], max: readonly number[]): void;
+	/** The light that a glowing surface of the town sends out at the lamps' full light, for the bake. */
+	glow(material: Material | undefined): readonly [number, number, number] | undefined;
 }
 
 /** The warm light of the town's lamps, linear: their glass, their windows and the pools they cast. */
 const LAMP_GLOW: readonly [number, number, number] = [1.0, 0.7, 0.36];
 /** The light of a lit room behind its window, at the lamps' full power. */
 const ROOM_GLOW = 0.5;
+/**
+ * The mean light that a lit window sends out for a room's light of 1: the mean of the window glass's
+ * own shader over its warmth, its strength, its curtains and its frame.
+ */
+const LIT_WINDOW = [0.228, 0.11, 0.042] as const;
+/**
+ * How far around a lamp the bake lets its light through, in meters: the lantern and its post. On the
+ * screen they shade only the spot light of the lamps nearest the camera, a quarter of their light.
+ */
+export const LANTERN_REACH = 0.6;
 /** The share of the lamps' light from which the town switches them on, which the sunset brings. */
 const LAMPS_LIT = 0.32;
 /** The hour that parts the evening's windows from the morning's. */
@@ -5196,6 +5241,16 @@ export function windowsLit(lit: boolean, hours: number): number {
 const POOL_COUNT = 32;
 const POOL_RANGE = 12;
 const POOL_CANDELA = 45;
+/** How high a lamp's light stands over its foot, in meters. */
+const LAMP_HEIGHT = 3.8;
+/**
+ * The ratio of a shadowed lamp's spot light to its point fill. The spot takes 0.35 / 1.35 of the
+ * lamp's light, about 25.9%, and the fill keeps 1 / 1.35, about 74.1%, so the two lights together
+ * give the lamp's light as it was and the night keeps its look.
+ */
+const SHADOWED_SPOT_RATIO = 0.35;
+/** The soft edge's angle across the lamp's glowing globe, in radians. */
+const SHADOWED_ANGLE = 0.08;
 /** How far the camera may move, in meters, before the pool takes the lamps nearest it again. */
 const POOL_STEP = 4;
 
@@ -5262,6 +5317,8 @@ export interface TownOptions {
 	readonly load?: LoadGltfOptions;
 	/** The ground, whose grass and earth climb the foot of the town's walls. */
 	readonly ground?: TerrainGround;
+	/** The town's effects that the scene asks for, all of them by default. */
+	readonly parts?: Pick<IslandParts, 'hexTiling' | 'masks' | 'shadowedLamps'>;
 	/** The island's wind, which moves the parasols' cloth. */
 	readonly wind: Wind;
 	/** Waits between the town's parts, from the largest to the smallest. The default stands them at once. */
@@ -5294,7 +5351,11 @@ function townGround(ctx: SketchContext, ground: TerrainGround): GroundPicture {
 }
 
 /** The town's night, made before the town draws, so the first frame's lamps can glow. */
-function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Nightwork {
+function createTownNight(
+	ctx: SketchContext,
+	count: number,
+	shadowedLamps: IslandParts['shadowedLamps'],
+): TownNight & Nightwork {
 	const pool = Math.min(48, Math.max(0, Math.floor(count)));
 	const { scene } = ctx;
 	const headMaterial = lampGlass(ctx);
@@ -5312,8 +5373,34 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 			map: pattern,
 		}),
 	);
+	// A preset can change after the start, so the lamps stand for the most that any preset draws.
+	const most = Math.min(Math.max(...Object.values(shadowedLamps)), pool);
+	const shadowed = Array.from({ length: most }, () =>
+		scene.createSpotLight({
+			color: [...LAMP_GLOW],
+			intensity: 0,
+			range: POOL_RANGE,
+			// The cone holds the whole ground pool, so the spot and the point fill together give
+			// the lamp's light as one point light did.
+			angle: 1.5,
+			penumbra: 0.05,
+			castShadows: true,
+			shadow: { angularSize: SHADOWED_ANGLE },
+		}),
+	);
 	/** The lamps that the pool holds, from the nearest on. */
 	let held: typeof places = [];
+	let burn = 0;
+	/**
+	 * What the bake counts of the town's glass. A window sends out its room's light by the share of
+	 * them that are lit in the evening. A lamp's glass sends none, since the lamp's own light holds it.
+	 */
+	const rooms = LIT_WINDOW.map((c) => c * ROOM_GLOW * EVENING_WINDOWS) as unknown as readonly [
+		number,
+		number,
+		number,
+	];
+	const none = [0, 0, 0] as const;
 	let at: [number, number, number] | undefined;
 	const take = (eye: readonly [number, number, number]): void => {
 		const away = (p: (typeof places)[number]) =>
@@ -5333,18 +5420,21 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 		},
 		update(eye, lamps, hours) {
 			const lit = lamps >= LAMPS_LIT;
+			burn = lit ? lamps : 0;
 			headMaterial.setUniform('glow', lit ? 1 : 0);
 			for (const batch of heads) batch.setActiveCount(lit ? batch.count : 0);
 			panes?.setUniform('lit', windowsLit(lit, hours));
 			panes?.setUniform('glow', lit ? ROOM_GLOW * lamps : 0);
 			if (!lit) {
 				for (const light of lights) light.setVisible(false);
+				for (const light of shadowed) light.setVisible(false);
 				return;
 			}
 			if (!at || Math.hypot(at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]) > POOL_STEP) {
 				take(eye);
 				at = [eye[0], eye[1], eye[2]];
 			}
+			const casting = Math.min(shadowed.length, shadowedLamps[ctx.quality.preset]);
 			for (let i = 0; i < lights.length; i++) {
 				const light = lights[i] as PointLight;
 				const place = held[i];
@@ -5353,9 +5443,53 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 					continue;
 				}
 				light.setVisible(true);
-				light.setPosition(place.x, place.y + 3.8, place.z);
-				light.setIntensity(POOL_CANDELA * lamps * place.share);
+				light.setPosition(place.x, place.y + LAMP_HEIGHT, place.z);
+				// A shadowed lamp's point fill keeps the rest of the lamp's light after its
+				// spot's share, so the pair lights the street as one lamp did.
+				const fill = i < casting ? 1 / (1 + SHADOWED_SPOT_RATIO) : 1;
+				light.setIntensity(POOL_CANDELA * lamps * place.share * fill);
 			}
+			for (let i = 0; i < shadowed.length; i++) {
+				const light = shadowed[i] as SpotLight;
+				const place = i < casting ? held[i] : undefined;
+				if (!place) {
+					light.setVisible(false);
+					continue;
+				}
+				light.setVisible(true);
+				light.setPosition(place.x, place.y + LAMP_HEIGHT, place.z);
+				light.setIntensity(
+					(POOL_CANDELA * lamps * place.share * SHADOWED_SPOT_RATIO) / (1 + SHADOWED_SPOT_RATIO),
+				);
+			}
+		},
+		get burn() {
+			return burn;
+		},
+		lightAll(min, max) {
+			// The lights that follow the camera would count their lamps twice.
+			for (const light of [...lights, ...shadowed]) light.setVisible(false);
+			for (const { x, y, z, share } of places) {
+				const position: [number, number, number] = [x, y + LAMP_HEIGHT, z];
+				if (
+					position.some(
+						(v, k) => v < (min[k] as number) - POOL_RANGE || v > (max[k] as number) + POOL_RANGE,
+					)
+				)
+					continue;
+				scene.createPointLight({
+					position,
+					color: [...LAMP_GLOW],
+					intensity: POOL_CANDELA * share,
+					range: POOL_RANGE,
+					castShadows: false,
+				});
+			}
+		},
+		glow(material) {
+			if (material === undefined) return undefined;
+			if (material === panes) return rooms;
+			return material === headMaterial ? none : undefined;
 		},
 	};
 }
@@ -5549,6 +5683,9 @@ export const TOWN_FILES: readonly string[] = [
 	...SCAN_FILES,
 ];
 
+/** The baked surface masks of the props' weathered teak, from `assets masks` on the props model. */
+const WOOD_MASK = new URL('./masks/props-teak-masks.png', import.meta.url).href;
+
 /** The distance from the eye to which the walls' loose stones draw, in meters. */
 const STONES_REACH = 130;
 /** How far a stone's plain far form stands off its full one, for a stone a meter long, in meters. */
@@ -5598,6 +5735,8 @@ function createWallStones(
 /** Draws everything that the town plan places, apart from its trees. */
 export function createTown(ctx: SketchContext, options: TownOptions): Town {
 	const { materials } = ctx;
+	const parts = options.parts ?? partsOf();
+	const hexTiled = parts.hexTiling;
 	const waiting: Parameters<Surfaces['later']>[] = [];
 	const forms: Form[] = [];
 	const stand: Surfaces['stand'] = (mesh, count, options) => {
@@ -5614,47 +5753,72 @@ export function createTown(ctx: SketchContext, options: TownOptions): Town {
 		},
 		later: (...dressing) => waiting.push(dressing),
 		plaster: shared(() =>
-			materials.standard({
-				map: plasterMap(ctx),
-				vertexColors: true,
-				roughness: 1,
-				specularIntensity: 0.2,
-			}),
+			hexByQuality(
+				ctx,
+				materials.standard({
+					map: plasterMap(ctx),
+					vertexColors: true,
+					roughness: 1,
+					specularIntensity: 0.2,
+					hexTiling: true,
+				}),
+				hexTiled,
+			),
 		),
 		rubble: shared(() =>
-			materials.standard({
-				map: rubbleMap(ctx),
-				vertexColors: true,
-				roughness: 1,
-				specularIntensity: 0.15,
-				uvTransform: { repeat: [0.6, 0.6] },
-			}),
+			hexByQuality(
+				ctx,
+				materials.standard({
+					map: rubbleMap(ctx),
+					vertexColors: true,
+					roughness: 1,
+					specularIntensity: 0.15,
+					uvTransform: { repeat: [0.6, 0.6] },
+					hexTiling: true,
+				}),
+				hexTiled,
+			),
 		),
 		ashlar: shared(() =>
-			materials.standard({
-				map: ashlarMap(ctx),
-				vertexColors: true,
-				roughness: 0.9,
-				uvTransform: { repeat: [0.42, 0.42] },
-			}),
+			hexByQuality(
+				ctx,
+				materials.standard({
+					map: ashlarMap(ctx),
+					vertexColors: true,
+					roughness: 0.9,
+					uvTransform: { repeat: [0.42, 0.42] },
+					hexTiling: true,
+				}),
+				hexTiled,
+			),
 		),
 		tile: shared(() =>
-			materials.standard({
-				map: tileMap(ctx),
-				vertexColors: true,
-				roughness: 0.8,
-				uvTransform: { repeat: [0.5, 0.5] },
-			}),
+			hexByQuality(
+				ctx,
+				materials.standard({
+					map: tileMap(ctx),
+					vertexColors: true,
+					roughness: 0.8,
+					uvTransform: { repeat: [0.5, 0.5] },
+					hexTiling: true,
+				}),
+				hexTiled,
+			),
 		),
 	};
 	const roads = roadMesh();
 	const roadGrain = shared(() =>
-		materials.standard({
-			map: roadGrainMap(ctx),
-			vertexColors: true,
-			roughness: 1,
-			specularIntensity: 0.12,
-		}),
+		hexByQuality(
+			ctx,
+			materials.standard({
+				map: roadGrainMap(ctx),
+				vertexColors: true,
+				roughness: 1,
+				specularIntensity: 0.12,
+				hexTiling: true,
+			}),
+			hexTiled,
+		),
 	);
 	const onGround = { unwrapped: ROAD_GRAIN_TILE } as const;
 	const plainRoad = shared(() =>
@@ -5731,9 +5895,9 @@ export function createTown(ctx: SketchContext, options: TownOptions): Town {
 	const houses = createHouses(surfaces);
 	const square = createSquare(ctx, surfaces);
 	const harbour = createHarbour(ctx, surfaces);
-	const night = createTownNight(ctx, options.lights ?? POOL_COUNT);
+	const night = createTownNight(ctx, options.lights ?? POOL_COUNT, parts.shadowedLamps);
 	const parasols = createBeach(ctx, surfaces);
-	createGolf(ctx, surfaces);
+	createGolf(ctx, surfaces, hexTiled);
 	createParks(ctx, surfaces, options.ground?.maps);
 	const keeps = createKeeps(surfaces);
 	const coast = createRocks(ctx, surfaces);
@@ -5939,7 +6103,7 @@ async function settleLandmarks(
 	night: Nightwork,
 	waiting: readonly Parameters<Surfaces['later']>[],
 	sway: Sway,
-	{ load, ground, pace = atOnce }: TownOptions,
+	{ load, ground, pace = atOnce, parts = partsOf() }: TownOptions,
 ): Promise<unknown> {
 	let failure: unknown;
 	/** Says which form stays code-built, and keeps the first error for the caller. */
@@ -5948,7 +6112,7 @@ async function settleLandmarks(
 		failure ??= error;
 	};
 	// The model files load together. Each may fail without losing the others' models.
-	const [loaded, models, houseModels, props, objects, cliffs] = await Promise.all([
+	const [loaded, models, houseModels, props, objects, cliffs, woodMask] = await Promise.all([
 		loadTownScans(ctx, load).catch((error: unknown) =>
 			missed('the scanned surfaces are unavailable, so the painted ones stand', error),
 		),
@@ -5967,6 +6131,17 @@ async function settleLandmarks(
 		loadCliffs(ctx, load).catch((error: unknown) =>
 			missed("the banks' rock is unavailable, so the ground's own slope shows", error),
 		),
+		!parts.masks
+			? undefined
+			: ctx.assets
+					.loadTexture(WOOD_MASK, { colorSpace: 'linear', wrap: 'clamp', group: load?.group })
+					.catch((error: unknown) => {
+						missed(
+							'the weathered wood masks are unavailable, so the props keep their own materials',
+							error,
+						);
+						return undefined;
+					}),
 	]);
 	const scans = loaded && { ...loaded, ...(ground && { ground: townGround(ctx, ground) }) };
 	if (scans)
@@ -6132,21 +6307,51 @@ async function settleLandmarks(
 				missed('a stone model could not stand, so its code-built stones stay', error);
 			}
 		const hull = boatHull(ctx);
+		const wood = (part: Part) =>
+			parts.masks && woodMask === undefined
+				? part.material
+				: maskedPart(
+						ctx.materials,
+						part,
+						'#ead8c2',
+						0.85,
+						woodMask && { texture: woodMask, moss: 0.55, dirt: 0.65, rust: 0.25, wear: 0.85 },
+					);
+		const deck = props.yacht?.parts.deck ?? props.skiff?.parts.wood;
+		const weathered = deck === undefined ? undefined : wood(deck);
 		const yachts: ModelStanding[] = props.yacht
 			? [
 					{
 						model: props.yacht,
 						options: {
 							castShadows: false,
-							skins: { hull, cabin: hull, stays: ropeSkin(ctx, STAY.radius, STAY.color) },
+							skins: {
+								hull,
+								cabin: hull,
+								stays: ropeSkin(ctx, STAY.radius, STAY.color),
+								...(weathered && { deck: weathered }),
+							},
 							shadeless: ['stays'],
 						},
 					},
 				]
 			: [];
 		swap(kit.props.sailboats, yachts);
+		const skiffWood = props.skiff?.parts.wood;
 		const skiffs: ModelStanding[] = props.skiff
-			? [{ model: props.skiff, options: { castShadows: false, tint: ['hull'], skins: { hull } } }]
+			? [
+					{
+						model: props.skiff,
+						options: {
+							castShadows: false,
+							tint: ['hull'],
+							skins: {
+								hull,
+								...(skiffWood && weathered && { wood: weathered }),
+							},
+						},
+					},
+				]
 			: [];
 		swap(kit.props.skiffs, skiffs);
 		// The parasol and its two loungers go in together, so a missing part keeps the kit whole.

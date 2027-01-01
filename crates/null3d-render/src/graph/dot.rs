@@ -16,6 +16,7 @@ impl RenderGraph {
     /// target shows its format, size and texture, and each attachment its load and store
     /// operations. Passes that are switched off or culled show dashed. A graph that fails to
     /// compile shows the error as its label.
+    #[optimize(size)]
     pub fn dot(&mut self) -> String {
         let error = self.compile().err();
         let mut out = String::new();
@@ -134,6 +135,7 @@ impl RenderGraph {
     }
 
     /// A pass's name and kind, with its size and layers for passes that draw objects.
+    #[optimize(size)]
     fn pass_label(&self, pass: PassId) -> String {
         let decl = &self.passes[pass.index()];
         let mut label = format!("{}\n{} pass", decl.name, decl.kind.name());
@@ -272,6 +274,7 @@ fn format_name(code: u32) -> String {
 }
 
 /// Usage flags in words.
+#[optimize(size)]
 fn usage_text(usage: u32) -> String {
     let names = [
         (texture_usage::RENDER_ATTACHMENT, "attachment"),

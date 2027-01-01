@@ -915,6 +915,7 @@ async function start(
 				transparent: false,
 				shaderBits: 0,
 				cellCulling: true,
+				leaveOutUnseen: true,
 				joinEffects: true,
 				depthPrepass: false,
 				prepassColor: C.PREPASS_COLOR_LOAD,
@@ -2558,7 +2559,7 @@ describe('SketchRunner', () => {
 		expect(record?.[4]).toBe(1000);
 	});
 
-	it("gives the core the preset's shadow filter, far cascade interval, moving casters, soft samples, kept still casters and cascade blend, and each change", async () => {
+	it("gives the core the preset's shadow filter, far cascade interval, moving casters, soft samples, kept still casters, height-map steps and cascade blend, and each change", async () => {
 		const { runner, calls } = await start(({ quality }) => ({
 			onUpdate: () => {
 				quality.set({
@@ -2572,9 +2573,9 @@ describe('SketchRunner', () => {
 			},
 		}));
 		const shadowCalls = () => calls.filter((call) => call[0] === 'setShadowQuality');
-		expect(shadowCalls()).toEqual([['setShadowQuality', 5, 3, true, 16, false, 0.1, 72]]);
+		expect(shadowCalls()).toEqual([['setShadowQuality', 5, 3, true, 16, false, 20, 0.1, 72]]);
 		runner.step(0);
-		expect(shadowCalls().at(-1)).toEqual(['setShadowQuality', 3, 1, false, 32, true, 0.2, 72]);
+		expect(shadowCalls().at(-1)).toEqual(['setShadowQuality', 3, 1, false, 32, true, 20, 0.2, 72]);
 	});
 
 	it('gives the core the memory within which the cascades keep their still casters', async () => {
@@ -6864,7 +6865,8 @@ describe('SketchRunner and quality presets', () => {
 			};
 			const { context, updates, stopDrawing } = await start(setup, undefined, {
 				quality: { ...MEDIUM, ...presetOf('low'), ...quality },
-				drawing: { presentedMs: 30, completedMs: 30, gpuMs: 25, ...drawing },
+				// A display that gives its rate at once, as each calibration waits over a second for one.
+				drawing: { refreshHz: 60, presentedMs: 30, completedMs: 30, gpuMs: 25, ...drawing },
 			});
 			stopDrawing();
 			expect(context.quality.preset).toBe(picks);

@@ -14,7 +14,8 @@ struct Backdrop {
     /// last mip level, and the weight of the sky's second sky, 0 for none.
     params: vec4f,
     /// The sky's sun position in `xyz`, a point toward the sun that the sky's `sunPosition` sets,
-    /// and 1 where the sky shows the sun's disc, else 0.
+    /// and the focus of the sun's disc where the sky shows it, 1 for three.js's disc, else 0 (see
+    /// null3d::atmosphere's `disc_share`).
     sun: vec4f,
     /// The sky's turbidity, Rayleigh coefficient, Mie coefficient and Mie directional g.
     scattering: vec4f,

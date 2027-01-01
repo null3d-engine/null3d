@@ -75,6 +75,14 @@ const MAX_MS = 60_000;
 const LOAD_MS = 120_000;
 
 /**
+ * How long a live page's scene may take to settle before its controls are pressed, and how long a
+ * control waits for the page's loading card to clear, in ms. A heavy showcase on a busy machine can
+ * take a minute and a half to fill its textures, build its pipelines and finish its first-frame
+ * work; the wait ends as soon as the scene is ready.
+ */
+export const SCENE_READY_MS = 120_000;
+
+/**
  * A scroll step waits until the page has asked for nothing for this long, in ms. A scene stage that
  * a scroll reveals downloads its models and its shader files, and its pipelines ask for their words
  * once those arrive.
@@ -152,9 +160,37 @@ export function readExtraWords(text) {
 }
 
 /**
+ * Waits until a live page's scene is ready for its controls to be pressed. A page that covers its
+ * canvas with a loading card marks the settled scene with `data-scene-ready` and hides the card;
+ * until then the card takes the pointer events that a click on a control needs. A page without a
+ * loading card, such as a project's own page, is not held up. Past `capMs` the wait throws, and the
+ * recording reports the page as it reports any other failure.
+ *
+ * @param {Page} page
+ * @param {{ capMs?: number }} [options]
+ */
+export async function waitForSceneReady(page, { capMs = SCENE_READY_MS } = {}) {
+	await page.waitForFunction(
+		() => {
+			const view = /** @type {{ document?: {
+			 *   querySelector(selector: string): { classList: { contains(name: string): boolean } } | null,
+			 * } }} */ (/** @type {unknown} */ (globalThis));
+			const scene = view.document;
+			if (scene === undefined) return true;
+			if (scene.querySelector('[data-scene-ready]') !== null) return true;
+			const card = scene.querySelector('.loader');
+			return card === null || card.classList.contains('loader--done');
+		},
+		undefined,
+		{ timeout: capMs, polling: 250 },
+	);
+}
+
+/**
  * Presses every button of each group of the page's controls HUD, which turns on every effect and
  * quality the page offers, so the words those states ask for reach the recording. A page without a
- * HUD is left as it is.
+ * HUD is left as it is. The chevron and the tabs wait for the page's loading card to clear rather
+ * than for a short fixed time.
  *
  * @param {Page} page
  * @returns {Promise<number>} The buttons pressed.
@@ -164,13 +200,13 @@ export async function sweepHud(page) {
 	// model shows the chevron that opens it.
 	const chevron = page.locator('button.hud__chevron:visible');
 	if ((await chevron.count()) === 0) return 0;
-	await chevron.first().click({ timeout: 5_000 });
+	await chevron.first().click({ timeout: SCENE_READY_MS });
 	await page.waitForTimeout(PICK_MS);
 	let picks = 0;
 	const tabs = page.locator('button.hud__tab');
 	const count = await tabs.count();
 	for (let k = 0; k < count; k++) {
-		await tabs.nth(k).click({ timeout: 5_000 });
+		await tabs.nth(k).click({ timeout: SCENE_READY_MS });
 		await page.waitForTimeout(PICK_MS);
 		// A group's buttons are the visible ones, since only the selected tab's panel shows.
 		const buttons = page.locator('.hud__group:not([hidden]) button.hud__btn');
@@ -383,6 +419,8 @@ async function recordPage(
 				await waitForStableWords(tab, { minMs: 0, settleMs, maxMs });
 			} else {
 				await waitForStableWords(tab, { minMs: liveMs, settleMs, maxMs });
+				// The controls are pressed on a settled scene, once the loading card has cleared.
+				await waitForSceneReady(tab);
 				const picks = await sweepHud(tab);
 				if (picks > 0) log(`${target.path}: pressed ${picks} controls`);
 				if (target.scroll)

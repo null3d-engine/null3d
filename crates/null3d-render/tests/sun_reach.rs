@@ -15,6 +15,7 @@ use null3d_gpu::drawlist::{NO_TARGET, Op, format, layout, pass_flags, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
+use null3d_render::materials::param;
 use null3d_render::shadows::ShadowQuality;
 
 /// A cascade's own pass, the start of a pass that draws parts, or a draw of a cascade's part: its cascade, the layer of the target, and the
@@ -282,6 +283,24 @@ fn the_still_casters_of_a_cascade_split_no_pass_of_the_parts() {
         assert_eq!(passes[cascades..], parts, "frame {frame}: {passes:?}");
     }
     assert!(kept > 0, "a frame draws the still map");
+}
+
+/// A tinted caster draws its tint pass right after each cascade. The map of the highest casters
+/// still waits for the last cascade and draws in one pass.
+#[test]
+fn a_sun_with_soft_edges_and_a_tinted_caster_draws_one_pass_after_the_last_cascade() {
+    let mut reach = Reach::new(World::new(), 0.0093);
+    reach
+        .world
+        .renderer
+        .settings_mut()
+        .materials_mut()
+        .set(1, param::SHADOW_TRANSMISSION, &[0.8, 0.1, 0.1])
+        .unwrap();
+    assert_eq!(reach.step(true), with_parts(&[0, 1, 2]));
+    assert!(reach.pipeline.is_some());
+    assert_eq!(reach.step(false), with_parts(&[0, 2]));
+    assert_eq!(reach.step(false), with_parts(&[0, 1]));
 }
 
 /// A light too narrow for the texels leaves out no place, so no part draws. A wider one then wants

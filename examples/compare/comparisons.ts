@@ -143,7 +143,7 @@ export const COMPARISONS: readonly Comparison[] = [
 			},
 			{
 				topic: 'Fog, bloom, AO',
-				null3d: 'Height fog, a bloom chain, GTAO and a grading table.',
+				null3d: 'Height fog, a bloom chain, slab ambient occlusion and a grading table.',
 				threejs: 'The same fog in a fog node, the bloom node, the GTAO node and the 3D LUT node.',
 			},
 			{
@@ -282,7 +282,7 @@ export const COMPARISONS: readonly Comparison[] = [
 			},
 			{
 				topic: 'Fog, bloom, AO',
-				null3d: 'Height fog, a bloom chain, GTAO and a grading table.',
+				null3d: 'Height fog, a bloom chain, slab ambient occlusion and a grading table.',
 				threejs: 'The same fog in a fog node, the bloom node, the GTAO node and the 3D LUT node.',
 			},
 			{

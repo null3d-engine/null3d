@@ -845,7 +845,7 @@ mod tests {
         assert_eq!(listed.head, [1.0, 6.0, 256.0, 0.0]);
         assert_eq!(
             listed.probes[0][2],
-            [0.0, 1.0, 0.0, 3.0],
+            [0.0, 1.0, 0.0, FIRST_IMAGE_LAYER as f32],
             "the probe's layer follows the light tables"
         );
         assert_eq!(

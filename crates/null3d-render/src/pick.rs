@@ -50,17 +50,22 @@ pub const NO_HIT: u32 = 0;
 
 /// The engine's templates that draw a mesh as its vertices give it, which the pick template can
 /// place as they do. A sprite, a line and a particle expand a quad in their own vertex shaders.
-const MESH_TEMPLATES: [u32; 5] = [
+const MESH_TEMPLATES: [u32; 7] = [
     template::INSTANCED_LIT,
+    template::INSTANCED_LIT_LOOKUP,
     template::INSTANCED_UNLIT,
     template::INSTANCED_TEXCOORDS,
     template::INSTANCED_UNLIT_MAP,
     template::INSTANCED_STANDARD_MAPS,
+    template::INSTANCED_STANDARD_MAPS_LOOKUP,
 ];
 
 /// The templates of those above that bind every map slot, which a masked material's pick reads to
 /// test the same texels that its shading tests.
-const MATERIAL_MAP_TEMPLATES: [u32; 1] = [template::INSTANCED_STANDARD_MAPS];
+const MATERIAL_MAP_TEMPLATES: [u32; 2] = [
+    template::INSTANCED_STANDARD_MAPS,
+    template::INSTANCED_STANDARD_MAPS_LOOKUP,
+];
 
 /// The mask modes whose pixels the pick template can cut as the shading cuts them: the cutoff
 /// alone. Coverage depends on the sample, and the hash on the pixel's pattern, which an id target
@@ -352,6 +357,29 @@ mod tests {
         assert_eq!(key.state & state_flags::DEPTH_EQUAL, 0);
         assert_eq!(key.bias, WEBGL2_BIAS);
         assert!(key.bias.constant > 0, "toward the camera");
+    }
+
+    #[test]
+    fn lookup_templates_pick_with_the_pick_template_and_the_maps_group() {
+        let lit = shading(template::INSTANCED_LIT_LOOKUP, 0, permutation::SKIN);
+        let (key, maps) = key_of(lit, false, false).expect("the lookup lit template picks");
+        assert_eq!(key.template, template::PICK);
+        assert_eq!(key.permutation, permutation::SKIN);
+        assert!(!maps);
+        let mapped = shading(template::INSTANCED_STANDARD_MAPS_LOOKUP, 0, 0);
+        let (key, maps) = key_of(mapped, false, false).expect("the lookup maps template picks");
+        assert_eq!(key.template, template::PICK);
+        assert!(!maps);
+        let masked = shading(
+            template::INSTANCED_STANDARD_MAPS_LOOKUP,
+            state_flags::CULL_NONE,
+            permutation::ALPHA_MASK,
+        );
+        let (key, maps) =
+            key_of(masked, false, true).expect("the masked lookup maps template picks");
+        assert_eq!(key.template, template::PICK_MAPS);
+        assert_eq!(key.permutation, permutation::ALPHA_MASK);
+        assert!(maps, "a masked lookup map reads the base color map");
     }
 
     #[test]

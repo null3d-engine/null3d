@@ -42,6 +42,23 @@ describe('ShaderPreloads', () => {
 		expect(sent).toEqual([[SUN_JOIN_PRELOAD]]);
 	});
 
+	it("asks for a height map's far shadows once, and only when the settings draw them", () => {
+		const sent: (readonly string[])[] = [];
+		const preloads = new ShaderPreloads((features) => sent.push(features));
+		preloads.setLandShadowsUsable(false);
+		preloads.needLandShadows();
+		expect(sent).toEqual([]);
+		preloads.setLandShadowsUsable(true);
+		preloads.needLandShadows();
+		expect(sent).toEqual([[SUN_JOIN_PRELOAD]]);
+		// Settings that turn the shadows on load nothing for a scene that has no height map.
+		const flat: (readonly string[])[] = [];
+		const none = new ShaderPreloads((features) => flat.push(features));
+		none.setLandShadowsUsable(false);
+		none.setLandShadowsUsable(true);
+		expect(flat).toEqual([]);
+	});
+
 	it('asks for the files that a recorded list names, and leaves out a name it does not know', () => {
 		const sent: (readonly string[])[] = [];
 		const preloads = new ShaderPreloads((features) => sent.push(features));
