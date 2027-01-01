@@ -2,13 +2,14 @@
 // rises and falls. A 1D blend mixes its idle, walk and run clips by speed, in step, and a masked
 // second layer swings the sword now and then. The engine samples and blends the clips on its job
 // workers, so the sketch only sets the speed. Each step presses a boot into the snow, which slowly
-// fills the print again. The pointer leads the Knight.
+// fills the print again, and the Knight's capsule shadow darkens the shade at its feet. The
+// pointer leads the Knight.
 import { defineSketch, math, timeOfDay, vec3 } from '@null3d/engine';
 import { createGroundMarks } from '../addons/ground-marks/index';
 import { grounded, interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
 import { sampleUrl } from '../lib/samples';
-import { createSteps, earlierWalk, GAIT } from './steps';
+import { createSteps, earlierWalk, GAIT, knightCapsule } from './steps';
 import { createYard } from './yard';
 
 /** The Knight's file, and the accessories it hides: it carries one sword and one round shield. */
@@ -89,6 +90,7 @@ export default defineSketch(async (ctx) => {
 
 	// The Knight's place on the circle, and its led walk: where it is, the way it faces, its speed.
 	const [at, led] = [vec3.create(), vec3.create()];
+	const capsule = new Float32Array(7);
 	let [heading, pace, swings] = [0, 0, 0];
 	scene.setEnvironment(await skyLight);
 	return {
@@ -127,6 +129,8 @@ export default defineSketch(async (ctx) => {
 			const shorter = turn - Math.round(turn / (2 * Math.PI)) * 2 * Math.PI;
 			vec3.lerp(at, at, led, steering);
 			walker.setPosition(at[0], at[1], at[2]);
+			knightCapsule(at, capsule);
+			scene.setCapsuleShadows(capsule, 1);
 			const [faces, gait] = [
 				angle + Math.PI + shorter * steering,
 				math.lerp(speed, pace, steering),

@@ -18,6 +18,23 @@ const FEET = [
 ] as const;
 /** The Knight's boot, in meters. */
 const BOOT: FootShape = { length: 0.3, radius: 0.075, depth: 0.055 };
+/** The Knight's capsule for the soft shadow in the shade: its radius and the top of its helmet, in meters. */
+const CAPSULE = { radius: 0.4, top: 2.31 } as const;
+
+/** Writes the Knight's capsule at `at` into `out`, for `scene.setCapsuleShadows`, with no allocation. */
+export function knightCapsule(at: ArrayLike<number>, out: Float32Array): void {
+	const x = at[0] as number;
+	const y = at[1] as number;
+	const z = at[2] as number;
+	out[0] = x;
+	out[1] = y + CAPSULE.radius;
+	out[2] = z;
+	out[3] = x;
+	out[4] = y + CAPSULE.top - CAPSULE.radius;
+	out[5] = z;
+	out[6] = CAPSULE.radius;
+}
+
 /** The steps of an earlier walk round the yard, which lie in the snow from the start. */
 const EARLIER = 22;
 

@@ -79,7 +79,7 @@ export const CLOSE_PICTURES: readonly ClosePictures[] = [
 			['demo-hero-shadow', 'demo-hero-shadow-ultra'],
 			['demo-hero-shadow-tile-1024', 'demo-hero-shadow-ultra'],
 		],
-		'Both tiles hold more texels than the screen has pixels over the car, so only a 1-pixel line along the shadow edge moves (px>=4 0.1%, up to 12 levels); Ultra adds its own cascades and noise (px>=4 0.4%).',
+		'Both tiles hold more texels than the screen has pixels over the car, so only a 1-pixel line along the shadow edge moves (px>=4 0.1%, up to 12 levels); Ultra adds its own cascades and noise on the real GPU (px>=4 0.4%). On the software GPU the three tests draw Medium without MSAA at the 2,048-texel tile and three cascades, Low at the 1,024-texel tile and two cascades, and Low at the 4,096-texel tile and two cascades with the page shadow memory raised, so each pair differs along the shadow edges and at most at the cascades.',
 	),
 	{
 		tests: ['environment-room', 'environment-room-hemisphere'],

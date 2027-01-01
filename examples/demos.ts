@@ -643,7 +643,9 @@ export const DEMOS: readonly Demo[] = [
 			"The sand yard wears the Island's scans and its olive trees. The car is made in code, with the thin parts that a coarse shadow loses.",
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
-		swiftShaderSwitches: ['preset=low'],
+		// The software GPU draws Medium without MSAA here, whose hero tile is 2,048 texels, so the
+		// demo's picture differs from the Low picture of the 1,024-tile test (D-592).
+		swiftShaderSwitches: ['preset=medium', 'antialias=preset'],
 		timeoutSeconds: 60,
 	},
 	{
@@ -814,8 +816,9 @@ export const DEMOS: readonly Demo[] = [
 			"The wood grows from the Creek's scanned ground, trees and ferns, so the rays fall between real trunks.",
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 2,
-		// The software GPU compiles the wood's swaying materials and draws the fog slowly.
-		swiftShaderSwitches: ['preset=medium'],
+		// The software GPU compiles the wood's swaying materials and draws the fog slowly: Medium
+		// without MSAA keeps the volumetric fog and the mist boxes, with FXAA (D-592).
+		swiftShaderSwitches: ['preset=medium', 'antialias=preset'],
 		timeoutSeconds: 300,
 	},
 	{

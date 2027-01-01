@@ -5163,13 +5163,16 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	...DEMOS.filter((demo) => demo.group !== 'Showcase').map(demoTest),
 	// The hero demo at both tile sizes. The car stands in the same place and its shadow falls the
 	// same way; the larger tile draws its edge sharper, which shows that the detail the preset pays
-	// for is kept, not smeared. The demo's own test, `demo-hero-shadow`, draws High at the default
-	// of 2,048, and this draws the 1,024 tile beside it. `demo-hero-shadow-ultra` names the largest
-	// tile, so every GPU path draws it, and the Ultra preset's cascades beside it. The software GPU
-	// draws the scene at Low with each tile size. Low's own shadow memory limit would halve the
-	// 4,096-tile hero shadow to 1,024, the same as the other test's picture, so the page raises its
-	// shadow memory limit to 80 MiB for that one: the tile takes 64 MiB and Low's two cascades of
-	// 1,024 texels take 4 MiB.
+	// for is kept, not smeared. The demo's own test, `demo-hero-shadow`, draws High at the preset's
+	// 2,048-texel tile and its three cascades of 2,048 texels on the real GPU. `demo-hero-shadow-ultra`
+	// names the largest tile and the Ultra preset's four cascades of 4,096 texels on the real GPU.
+	// On the software GPU the three draw different tiles at different presets: the demo's own test
+	// takes Medium without MSAA, with its 2,048-texel hero tile and three cascades of 2,048 texels
+	// (D-592); `demo-hero-shadow-tile-1024` takes Low, with the 1,024-texel tile and two cascades of
+	// 1,024; and the ultra test takes Low with the page's shadow memory limit raised to 72 MiB, so
+	// that its 4,096-texel hero tile draws whole beside Low's 4 MiB of cascades. The tile's one atlas
+	// layer takes 64 MiB, and Low's own limit of 16 MiB would halve it to 1,024, which would repeat
+	// the 1,024 test's picture (D-591).
 	{
 		name: 'demo-hero-shadow-tile-1024',
 		sketch: 'examples/hero-shadow/sketch.ts?heroTile=1024',
@@ -5185,7 +5188,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		switches: ['preset=ultra', HERO_LEAVES_OUT],
 		size: HERO_SIZE,
 		hold: 1,
-		swiftShaderSwitches: ['preset=low', 'shadowMemoryMiB=80'],
+		swiftShaderSwitches: ['preset=low', 'shadowMemoryMiB=72'],
 		timeoutSeconds: 60,
 	},
 	// The objects demo's Look button, which a held frame cannot press: the same stage and time with

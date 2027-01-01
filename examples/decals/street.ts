@@ -209,7 +209,8 @@ export async function buildStreet(ctx: SketchContext): Promise<{ ground: Group; 
 			position: [x, y, z],
 		});
 		// Each lamp is a globe across some 20 cm, so its shadows take soft edges that widen with the
-		// gap to the caster. High and Ultra give the tiles of the lamps that look largest.
+		// gap to the caster. High's atlas gives tiles to the two lamps that look largest, Ultra's to
+		// all four, and Low and Medium draw no point light shadows.
 		scene.createPointLight({
 			position: [x, y - 0.3, z],
 			color: '#ffc27a',

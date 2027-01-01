@@ -223,7 +223,7 @@ describe('the manifest', () => {
 		// A demo of several files loads a file when any of its modules does, or calls a loader of the
 		// demos' shared scans, plants and furniture.
 		const loads = (demo: (typeof DEMOS)[number]) =>
-			/\bsampleUrl\(|\bassets\.(?:load\w*|preload)\(|\b(?:load(?:TownScans|GardenScans|Flora|Objects|Hatchback)|createPinewood)\(/.test(
+			/\bsampleUrl\(|\bassets\.(?:load\w*|preload)\(|\b(?:load(?:TownScans|GardenScans|Flora|Objects)|createPinewood)\(/.test(
 				demoSources(demo),
 			);
 		expect(DEMOS.filter((demo) => loads(demo) !== (demo.assets !== undefined))).toEqual([]);
