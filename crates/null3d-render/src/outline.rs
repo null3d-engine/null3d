@@ -20,7 +20,7 @@
 
 use null3d_gpu::drawlist::{format, permutation, state_flags, template};
 
-use crate::frame::linear_to_srgb;
+use crate::frame::{SceneSettings, linear_to_srgb};
 use crate::graph::PassId;
 use crate::pipelines::{DepthBias, DrawKey};
 
@@ -181,6 +181,23 @@ impl OutlineMask {
     /// True while the mask draws, for outlines or for the tone of a material.
     pub(crate) fn draws(&self) -> bool {
         self.outlines() || self.tones()
+    }
+}
+
+impl SceneSettings {
+    /// The outline's settings while it is on, with its width in pixels of the canvas, and `None`
+    /// while it is off or a debug view draws, whose colors reach the canvas as its shader writes
+    /// them.
+    pub fn outline(&self) -> Option<Outline> {
+        self.outline
+            .filter(|_| !self.debug_view.is_debug())
+            .map(|outline| outline.on_canvas(self.pixel_ratio))
+    }
+
+    /// Turns outlines on with their settings, or off with `None`, from the next recorded frame on.
+    /// They draw around the objects whose outlined flag is set.
+    pub fn set_outline(&mut self, outline: Option<Outline>) {
+        self.outline = outline;
     }
 }
 

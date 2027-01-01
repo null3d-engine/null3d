@@ -38,12 +38,14 @@ use null3d_core::handle::Handle;
 
 use crate::bloom::bytes_of;
 use crate::camera::Mat4;
-use crate::frame::{RecordError, UploadArena, create_shared_objects};
+use crate::frame::{RecordError, SceneSettings, UploadArena, create_shared_objects};
 use crate::frame_graph::{Planned, SCENE_DEPTH};
 use crate::frame_step::CompileCache;
 use crate::graph::{Pass, PassKind, RenderScale, Size, Target};
 use crate::id_table::IdRow;
+use crate::materials::MAP_SLOTS;
 use crate::pipelines::{DepthBias, KeptPipeline, PipelineCache, PipelineKey};
+use crate::textures::TextureStore;
 use crate::triangle_pass::draw_triangle;
 
 /// The most effects that run at once.
@@ -965,6 +967,149 @@ pub(crate) fn create_effect_group(
     }
     list.push(Op::CreateBindGroup, &words[..3 + 5 * count as usize])?;
     Ok(())
+}
+
+/// The custom effects that the sketch sets, and how it joins them.
+#[derive(Debug)]
+pub(crate) struct EffectSettings {
+    /// The effects, in the order they run.
+    pub(crate) list: Vec<Effect>,
+    /// The groups and the fold that draw them together.
+    pub(crate) joins: EffectJoins,
+}
+
+impl Default for EffectSettings {
+    fn default() -> Self {
+        Self {
+            list: Vec::with_capacity(MAX_EFFECTS),
+            joins: EffectJoins::default(),
+        }
+    }
+}
+
+impl SceneSettings {
+    /// The custom effects that run, in order, and none while a debug view draws, whose colors
+    /// reach the canvas as its shader writes them.
+    pub fn effects(&self) -> &[Effect] {
+        if self.debug_view.is_debug() {
+            return &[];
+        }
+        &self.effects.list
+    }
+
+    /// Sets the custom effect at place `index` in the order they run, from the next recorded frame
+    /// on: a new effect at the end, or a new template or new uniforms at a place that has one.
+    /// `None` removes the effect at `index` and every one after it. Places past the end, and past
+    /// [`MAX_EFFECTS`], change nothing.
+    pub fn set_effect(&mut self, index: usize, effect: Option<Effect>) {
+        match effect {
+            Some(effect) if index < self.effects.list.len() => self.effects.list[index] = effect,
+            Some(effect) if index == self.effects.list.len() && index < MAX_EFFECTS => {
+                self.effects.list.push(effect);
+            }
+            Some(_) => {}
+            None => self.effects.list.truncate(index),
+        }
+    }
+
+    /// Finds the bind group of the textures that each custom effect and each full-screen pass
+    /// samples, and writes each texture's layer into its last values, -1 while its image is not on
+    /// the GPU. A full-screen pass reads the targets of the views that its textures show. A builder
+    /// calls it each frame before it gives the graph the effects and syncs the graph with the
+    /// views, and before the texture store records, which makes a new group. It allocates nothing
+    /// once each group exists.
+    pub(crate) fn prepare_effect_maps(&mut self) {
+        let textures = &mut self.textures;
+        for effect in &mut self.effects.list {
+            resolve_maps(textures, &mut effect.maps, &mut effect.values);
+        }
+        for view in &mut self.views {
+            if let Some(pass) = view.fullscreen_pass_mut() {
+                resolve_maps(textures, &mut pass.maps, &mut pass.values);
+                let reads = pass.maps.views;
+                view.target_mut().reads = reads;
+            } else if let Some(pass) = view.compute_pass_mut() {
+                resolve_maps(textures, &mut pass.maps, &mut pass.values);
+                let reads = pass.maps.views;
+                view.target_mut().reads = reads;
+            }
+        }
+    }
+
+    /// Writes the layer of each texture that the custom effects and full-screen passes sample into
+    /// their values again, once the frame's texture work has given the passes' targets their
+    /// textures and finished uploads, so a texture samples in the frame that makes it ready.
+    pub(crate) fn update_post_layers(&mut self) {
+        let textures = &self.textures;
+        for effect in &mut self.effects.list {
+            write_layers(textures, &effect.maps, &mut effect.values);
+        }
+        for view in &mut self.views {
+            if let Some(pass) = view.fullscreen_pass_mut() {
+                write_layers(textures, &pass.maps, &mut pass.values);
+            } else if let Some(pass) = view.compute_pass_mut() {
+                write_layers(textures, &pass.maps, &mut pass.values);
+            }
+        }
+    }
+
+    /// How the sketch joins its effects.
+    pub(crate) fn effect_joins(&self) -> &EffectJoins {
+        &self.effects.joins
+    }
+
+    /// Makes the `length` effects from place `place` on draw as one group with the joined shader
+    /// of template `template`, from the next recorded frame on, once its pipeline is built. A
+    /// template of 0 ends the group that starts there. Places past [`MAX_EFFECTS`] change nothing.
+    pub fn set_effect_group(&mut self, place: usize, length: usize, template: u32) {
+        if let Some(group) = self.effects.joins.groups.get_mut(place) {
+            *group = if template == 0 {
+                (0, 0)
+            } else {
+                (length.min(MAX_EFFECTS) as u8, template)
+            };
+        }
+    }
+
+    /// Folds the effects from place `first` on into the final pass, with the final pass's fold
+    /// build of template `template`, from the next recorded frame on, while nothing reads the image
+    /// between them and the pass. A template of 0 folds none.
+    pub fn set_effect_fold(&mut self, first: usize, template: u32) {
+        self.effects.joins.fold =
+            (template != 0 && first < MAX_EFFECTS).then_some((first as u8, template));
+    }
+}
+
+/// Finds the bind group of the textures of `maps`, and the views whose targets they show, and
+/// writes each texture's layer into its float of `values`, -1 while its image is not on the GPU.
+/// A slot without a texture leaves its float alone: the sketch's thread writes -1 there for a
+/// texture that the WGSL declares and the sketch left out, and the float of a slot past the
+/// declared textures holds a uniform. WGSL without textures keeps group 0.
+fn resolve_maps(textures: &mut TextureStore, maps: &mut EffectMaps, values: &mut [f32]) {
+    if !maps.any() {
+        maps.group = 0;
+        maps.views = 0;
+        return;
+    }
+    let mut slots = [Handle::NONE; MAP_SLOTS];
+    slots[..maps.textures.len()].copy_from_slice(&maps.textures);
+    maps.group = textures
+        .map_set_group(&slots, Handle::NONE, false, false)
+        .unwrap_or(0);
+    maps.views = textures.group_pass_views(maps.group);
+    write_layers(textures, maps, values);
+}
+
+/// Writes the layer of each texture of `maps` into its float of `values`, -1 while its image is
+/// not on the GPU. A slot without a texture leaves its float alone.
+fn write_layers(textures: &TextureStore, maps: &EffectMaps, values: &mut [f32]) {
+    for (slot, &texture) in maps.textures.iter().enumerate() {
+        if !texture.is_none() {
+            values[EffectMaps::layer_float(slot)] = textures
+                .ready_layer(texture)
+                .map_or(-1.0, |layer| layer as f32);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -430,6 +430,20 @@ impl FinalStep for LocalExposurePass {
     }
 }
 
+impl SceneSettings {
+    /// Local exposure's settings while it draws: while the sketch turns it on and no debug view
+    /// draws.
+    pub fn local_exposure(&self) -> Option<LocalExposure> {
+        self.local_exposure.filter(|_| !self.debug_view.is_debug())
+    }
+
+    /// Turns local exposure on with its settings, or off with `None`, from the next recorded frame
+    /// on.
+    pub fn set_local_exposure(&mut self, local_exposure: Option<LocalExposure>) {
+        self.local_exposure = local_exposure;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use null3d_gpu::drawlist::decode;

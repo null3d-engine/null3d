@@ -1061,6 +1061,45 @@ pub(crate) fn bytes_of<T: Copy>(block: &T) -> &[u8] {
     }
 }
 
+/// What the sketch and the quality settings ask of bloom.
+#[derive(Debug, Default)]
+pub(crate) struct BloomSettings {
+    /// Its settings while the sketch turns it on.
+    asked: Option<Bloom>,
+    /// The size of its base and the governor's halvings of it.
+    chain: ChainFrame,
+}
+
+impl SceneSettings {
+    /// Bloom's settings while it is on, and `None` while it is off or a debug view draws, whose
+    /// colors reach the canvas as its shader writes them.
+    pub fn bloom(&self) -> Option<Bloom> {
+        self.bloom.asked.filter(|_| !self.debug_view.is_debug())
+    }
+
+    /// Turns bloom on with its settings, or off with `None`, from the next recorded frame on.
+    pub fn set_bloom(&mut self, bloom: Option<Bloom>) {
+        self.bloom.asked = bloom;
+    }
+
+    /// The size of bloom's base and the governor's halvings of it.
+    pub(crate) fn bloom_chain(&self) -> ChainFrame {
+        self.bloom.chain
+    }
+
+    /// Gives bloom's chain a base of `size` texels on the canvas's short side, a power of two from
+    /// [`MIN_SIZE`] to [`MAX_SIZE`], halved `halvings` times during play, from the next recorded
+    /// frame on. A new size makes the chain's targets again; the halvings make no GPU object.
+    /// Either way the glow keeps its size.
+    pub fn set_bloom_chain(&mut self, size: u32, halvings: u32) {
+        let size = size.clamp(MIN_SIZE, MAX_SIZE);
+        self.bloom.chain = ChainFrame {
+            size: 1 << size.ilog2(),
+            halvings: halvings.min(LEVELS as u32 - 1),
+        };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

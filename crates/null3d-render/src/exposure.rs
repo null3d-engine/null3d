@@ -656,6 +656,44 @@ pub(crate) fn grid_of(meter: Meter, corner: (u32, u32)) -> (u32, u32) {
     }
 }
 
+/// What the sketch and the quality settings ask of automatic exposure.
+#[derive(Debug, Default)]
+pub(crate) struct ExposureSettings {
+    /// Its settings while the sketch turns it on.
+    asked: Option<AutoExposure>,
+    /// Its meter.
+    meter: Meter,
+}
+
+impl SceneSettings {
+    /// The automatic exposure's settings while it adapts: while the sketch turns it on and no debug
+    /// view draws.
+    pub fn auto_exposure(&self) -> Option<AutoExposure> {
+        self.exposure.asked.filter(|_| !self.debug_view.is_debug())
+    }
+
+    /// Turns automatic exposure on with its settings, or off with `None`, from the next recorded
+    /// frame on.
+    pub fn set_auto_exposure(&mut self, auto_exposure: Option<AutoExposure>) {
+        self.exposure.asked = auto_exposure;
+    }
+
+    /// Sets the meter of automatic exposure, which the quality settings set, from the next
+    /// recorded frame on.
+    pub fn set_exposure_meter(&mut self, meter: Meter) {
+        self.exposure.meter = meter;
+    }
+
+    /// What the meter of automatic exposure draws with in the frame, or `None` while it is off.
+    pub(crate) fn exposure_frame(&self) -> Option<ExposureFrame> {
+        Some(ExposureFrame {
+            settings: self.auto_exposure()?,
+            meter: self.exposure.meter,
+            seconds: self.clock[1],
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::graph::RenderScale;
