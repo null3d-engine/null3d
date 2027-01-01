@@ -2,7 +2,7 @@
 
 Status: decided. Built: the lit builds of the particle templates, on every GPU path.
 
-Summary: A particle system with `lit: true` takes the sun with one shadow read, the clouds' shade, the sky, the light probes and its strongest lamps. The vertex shader works the light out at each corner of a quad, so a lit pixel costs what an unlit one costs. The processor picks up to eight lamps for each system, because a vertex shader may read no storage buffer in WebGPU's compatibility mode.
+Summary: A particle system with `lit: true` takes the sun with the shadow map's read, the clouds' shade and the far hills' shadow, the sky, the light probes and its strongest lamps. The vertex shader works the light out at each corner of a quad, so a lit pixel costs what an unlit one costs. The processor picks up to eight lamps for each system, because a vertex shader may read no storage buffer in WebGPU's compatibility mode.
 
 ## Question
 
@@ -44,7 +44,7 @@ A particle is a puff of small drops, not a solid surface. Each light scatters to
 
 The sky, the ambient light and the probe grid give their irradiance at `n`, mixed by `roundness` with the mean of both sides.
 
-The sun's shadow takes four texels from the first cascade that holds the corner. It blends no two cascades. The vertex stage loads the four texels one by one on both GPU paths, since a gather is a fragment shader operation. The clouds that shade the scene take one read more.
+The sun's shadow takes four texels from the first cascade that holds the corner. It blends no two cascades. The vertex stage loads the four texels one by one on both GPU paths, since a gather is a fragment shader operation. The clouds' shade and the far hills' shadow come from `sun_soft_sky`, the same function that shades a surface: the clouds' map there blends its texels with the cubic B-spline that a surface reads, and the height map's trace shades a corner past the last cascade where the scene sets a height map.
 
 ## Picking the lamps
 
@@ -61,7 +61,8 @@ The corners look better than one color for each particle: the lit side is what m
 - Lamps take no shadow read, so a lamp lights particles behind a wall in its range.
 - Area lights and a spot light's projected image do not reach particles.
 - A shadow edge that crosses one large particle is as soft as the particle is wide. Smaller particles show it more sharply.
-- A particle reads the cascades alone. The hero tile and the blend between two cascades do not reach it.
+- A particle reads the cascades alone. The hero tile and the blend between two cascades do not reach it. Far hills shade a particle through the height map, as they shade a surface.
+- A tinted shadow stays gray on a particle, as it does on the fog and the light shafts: the particle reads the shadow map as visibility alone (D-548).
 - At `roundness` 0 the sky's quadratic spherical-harmonic band still varies with the corner normal, as the probe grid does, because an even average of the two sides keeps them. A quad can then vary a little across its corners. Its two triangles can differ along the diagonal. The sun, fill, ambient and lamp terms are exact there.
 
 ## Consequences

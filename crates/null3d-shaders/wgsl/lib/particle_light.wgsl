@@ -3,14 +3,14 @@
 #import null3d::ibl::{environment_irradiance}
 #import null3d::lighting::{ambient_irradiance, distance_attenuation, spot_attenuation}
 #import null3d::probe_grid::{has_probe_grid, probe_grid_light}
-#import null3d::shadows::{shadows, sun_soft_cloud_map, sun_soft_cloud_mean, sun_soft_cloud_open, sun_soft_loaded, sun_uv}
+#import null3d::shadows::{shadows, sun_soft_loaded, sun_soft_sky, sun_uv}
 
 // The scene's light at one place of a particle, for the vertex shader of the particle templates' LIT
 // builds (decision record D-570). A particle is a puff of small drops that scatters light, so it has
 // no surface: each light adds E / 4 pi, times the phase of the scattering, times a term that turns a
-// round particle's near side toward the light. The sun takes one read of the shadow map and one of
-// the clouds' shade, the sky and the probe grid give their irradiance, and the lamps are the
-// strongest that the processor picked for the system.
+// round particle's near side toward the light. The sun takes the shadow map, the clouds' shade and
+// the far hills' shadow through the functions that the surfaces use, the sky and the probe grid give
+// their irradiance, and the lamps are the strongest that the processor picked for the system.
 //
 // A ball that fills the quad has the normal's part across the view equal to the place on the quad,
 // and the part toward the camera falls from one to zero. The light here takes the first as it is and
@@ -139,28 +139,6 @@ fn sun_open(seen: vec3f) -> f32 {
     return mix(1.0, faded, shadows.cascades.biases.w);
 }
 
-/// The share of the sun's light that the sky's clouds let through to the point at `seen`: one read of
-/// their map, blended toward their mean at the end of its reach, as surfaces blend it.
-fn clouds_open(seen: vec3f) -> f32 {
-    let clouds = shadows.clouds;
-    if clouds.along.w <= 0.0 {
-        return 1.0;
-    }
-    let past = smoothstep(0.75, 1.0, length(seen) * clouds.down.w);
-    var through = vec4f(1.0);
-    if past > 0.0 {
-        through = sun_soft_cloud_mean();
-    }
-    if past < 1.0 {
-        // The blend of four texels keeps a texel from the map's edge, past which other maps lie.
-        let across = vec2f(dot(seen, clouds.along.xyz), dot(seen, clouds.down.xyz));
-        let texel = 1.0 / 256.0;
-        let place = clamp(across * clouds.place.z + clouds.place.xy, vec2f(texel), vec2f(1.0 - texel));
-        through = mix(sun_soft_cloud_map(place * clouds.place.w), through, past);
-    }
-    return sun_soft_cloud_open(through, seen);
-}
-
 /// The light from every side at unit `normal`, as irradiance: the ambient lights, and the sky as the
 /// probe grid sees it, or the open sky without a grid.
 fn around(world: vec3f, normal: vec3f) -> vec3f {
@@ -222,7 +200,10 @@ fn particle_light(
     let to_sun = -frame.sun_direction.xyz;
     var light = vec3f(0.0);
     if any(frame.sun_color.rgb > vec3f(0.0)) {
-        light = scattered(frame.sun_color.rgb * (sun_open(seen) * clouds_open(seen)), to_sun, round, toward, g);
+        // The same cloud shade and far hills' shadow that shade a surface's light (sun_shadow).
+        let sky = sun_soft_sky(seen, to_sun);
+        let sun = (sun_open(seen) + sky.y) * sky.x;
+        light = scattered(frame.sun_color.rgb * sun, to_sun, round, toward, g);
     }
     let fills = frame.sun_color.w;
     if fills > 0.5 {
