@@ -17,6 +17,7 @@ import {
 	FEATURE_JOIN,
 	type FirstUseShaders,
 	firstUseFile,
+	HDR_FEATURES,
 	type ShaderVariant,
 	type ShaderVariants,
 } from '../generated/shaders';
@@ -32,20 +33,6 @@ import { variantFor } from './variants';
  * the device's bits. Tone mapping is the one fixed bit that a pipeline's word can change.
  */
 const RUN_BITS = PERMUTATION_DRAW_INDEX;
-
-/**
- * Features that move the 8-bit path to HDR color, whose pipelines then ask for builds without the
- * tone mapping bit. Preloading one on that path also loads the start's builds without the bit.
- */
-const HDR_FEATURES: ReadonlySet<string> = new Set([
-	'bloom',
-	'dof',
-	'exposure',
-	'fog_volume',
-	'motion_blur',
-	'local_exposure',
-	'taa',
-]);
 
 /**
  * Loads a device module: the start's module of the fixed bits `bits` when `file` is undefined, or

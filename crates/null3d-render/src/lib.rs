@@ -145,6 +145,7 @@ pub mod scope;
 pub mod shadow_memory;
 pub mod shadow_tiles;
 pub mod shadows;
+mod shared_ids;
 pub mod sight;
 mod single_layer;
 pub mod skinning;

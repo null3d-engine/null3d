@@ -6,7 +6,12 @@ import {
 	PERMUTATION_SKIN,
 	PERMUTATION_TONE_MAP,
 } from '../generated/gpu';
-import type { DeviceShaders, FirstUseShaders, ShaderVariant } from '../generated/shaders';
+import {
+	type DeviceShaders,
+	type FirstUseShaders,
+	HDR_FEATURES,
+	type ShaderVariant,
+} from '../generated/shaders';
 import { debugShader, loadDebugShaders } from './debug-shaders';
 import { DeviceShaderSet } from './device-shaders';
 import { ShaderLoadError } from './shader-load-error';
@@ -161,6 +166,13 @@ describe('DeviceShaderSet', () => {
 			`start ${drawIndex}`,
 			`bloom ${drawIndex}`,
 		]);
+	});
+
+	it('names as HDR features each effect, blended surface and cloud tier that moves the 8-bit path', () => {
+		for (const feature of ['bloom', 'taa', 'decals', 'transmission', 'weighted', 'clouds'])
+			expect(HDR_FEATURES).toContain(feature);
+		for (const feature of ['sprites', 'skinning', 'ao', 'sky'])
+			expect(HDR_FEATURES).not.toContain(feature);
 	});
 
 	it('hands each preloaded module to its listener once it arrives, and those that arrived before', async () => {

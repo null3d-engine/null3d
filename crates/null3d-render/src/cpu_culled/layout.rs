@@ -47,6 +47,7 @@ use crate::outline::mask_keys;
 use crate::pieces::Piece;
 use crate::pipelines::{CustomDepth, DrawKey, PassTargets, PipelineCache, Prepass};
 use crate::shadows::CasterPasses;
+use crate::shared_ids::SHARED;
 use crate::subsurface::skin_key;
 use crate::switches::Builds;
 use crate::tone_mask::tone_key;
@@ -369,7 +370,7 @@ impl Layout {
             return Ok(());
         }
         let (at, bytes) = arena.push(self.object_ranges.bytes())?;
-        list.push(Op::WriteBuffer, &[ids::OBJECT_RANGES, 0, at, bytes])?;
+        list.push(Op::WriteBuffer, &[SHARED.object_ranges, 0, at, bytes])?;
         Ok(())
     }
 

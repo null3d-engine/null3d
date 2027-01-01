@@ -72,6 +72,7 @@ use crate::camera::{Mat4, invert};
 use crate::cloud_layers::leaps;
 use crate::frame::{RecordError, UploadArena};
 use crate::graph::Size;
+use crate::id_table::IdRow;
 use crate::physical_sky::table_hold;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 use crate::view::ViewId;
@@ -1118,17 +1119,23 @@ pub(crate) struct CloudHistoryIds {
 }
 
 impl CloudHistoryIds {
-    /// The ids of every view's step, from the first id of each kind: a buffer, a sampler and two
-    /// groups for each view.
-    pub(crate) fn each(buffer: u32, sampler: u32, first_group: u32) -> [Self; HISTORIES] {
-        std::array::from_fn(|place| {
-            let place = place as u32;
-            Self {
-                buffer: buffer + place,
-                sampler: sampler + place,
-                first_group: first_group + 2 * place,
-            }
-        })
+    /// Takes the ids of every view's step from `ids`.
+    pub(crate) const fn take_each(ids: &mut IdRow) -> [Self; HISTORIES] {
+        let mut each = [Self {
+            buffer: 0,
+            sampler: 0,
+            first_group: 0,
+        }; HISTORIES];
+        let mut place = 0;
+        while place < HISTORIES {
+            each[place] = Self {
+                buffer: ids.buffers(1),
+                sampler: ids.samplers(1),
+                first_group: ids.groups(2),
+            };
+            place += 1;
+        }
+        each
     }
 }
 

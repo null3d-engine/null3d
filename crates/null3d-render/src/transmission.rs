@@ -42,6 +42,7 @@ use null3d_gpu::drawlist::{
 };
 
 use crate::frame::RecordError;
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
 /// The binding of the copy in the frame group of scene pipelines, which the environment's
@@ -55,6 +56,16 @@ pub(crate) struct TransmissionIds {
     pub(crate) group: u32,
     /// The texel that frame groups bind while no copy draws.
     pub(crate) blank: u32,
+}
+
+impl TransmissionIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            group: ids.groups(1),
+            blank: ids.textures(1),
+        }
+    }
 }
 
 /// The copy of the camera's opaque color, with its pipeline and bind group.

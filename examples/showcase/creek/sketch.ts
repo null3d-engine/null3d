@@ -168,9 +168,16 @@ const LOOK_STEP = 0.005;
 const TARGET = [WIDE_LOOK[0], WIDE_LOOK[1], WIDE_LOOK[2]] as const;
 /**
  * The creek's core: the sphere around the cliff's top, which keeps its shadows wherever the camera
- * stands. The sun's shadows reach this far close up, and further as the camera draws back.
+ * stands. The sun's shadows reach this far close up, and further as the camera draws back. The
+ * range holds while the auto camera moves, so its cascade split and texels do not change mid-move;
+ * the route's widest view asks for 97.65625 m, against the 50 m of its low shots.
  */
-export const SHADOW_REACH: ShadowReach = { distance: 50, center: [0, 1, 0], radius: 28 };
+export const SHADOW_REACH: ShadowReach = {
+	distance: 50,
+	center: [0, 1, 0],
+	radius: 28,
+	holdWhileMoving: true,
+};
 /**
  * Where the Manual camera may go: around the cliff, a little farther back than the opening view
  * stands, over its top and above the cloud's tops past its walls, where the cloud hides every

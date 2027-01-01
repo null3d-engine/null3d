@@ -40,6 +40,7 @@ use crate::bloom::bytes_of;
 use crate::camera::Mat4;
 use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
 use crate::graph::{RenderScale, Size};
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, KeptPipeline, PipelineCache, PipelineKey};
 
 /// The most effects that run at once.
@@ -201,6 +202,19 @@ pub(crate) struct EffectIds {
     /// The texture of one texel that effects which read a level of bloom that the frame does not
     /// draw bind in its place.
     pub(crate) blank_bloom: u32,
+}
+
+impl EffectIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            sampler: ids.samplers(1),
+            first_group: ids.groups(EffectPass::GROUPS),
+            blank_depth: ids.textures(1),
+            blank_bloom: ids.textures(1),
+        }
+    }
 }
 
 /// What an effect reads: its color's texture, the depth texture or the blank one, and the bloom

@@ -36,6 +36,7 @@ use null3d_gpu::drawlist::{
 use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
 
 pub(crate) mod tables;
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 use crate::triangle_pass::{Asked, record, request};
 
@@ -73,6 +74,16 @@ impl MomentIds {
     /// Bind groups that the layer takes from [`MomentIds::first_group`] on: the composite, the
     /// depth copy, then the anti-aliasing's three steps.
     pub(crate) const GROUPS: u32 = 5;
+
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            first_group: ids.groups(Self::GROUPS),
+            sampler: ids.samplers(1),
+            area: ids.textures(1),
+            search: ids.textures(1),
+        }
+    }
 }
 
 /// The layer's steps, with their pipelines and bind groups.

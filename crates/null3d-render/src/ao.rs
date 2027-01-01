@@ -41,6 +41,7 @@ use crate::bloom::bytes_of;
 use crate::camera::Mat4;
 use crate::frame::{RecordError, UploadArena};
 use crate::graph::{RenderScale, Size};
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
 /// The steps before the opaque pass: the depth copy, the horizon search and the denoise.
@@ -193,6 +194,17 @@ pub(crate) struct AoIds {
     /// The blank array that the denoise reads in place of the reflections' trace while they draw
     /// none: a texture of the screen texture's shape that changes no light.
     pub(crate) blank: u32,
+}
+
+impl AoIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            first_group: ids.groups(STEPS as u32),
+            blank: ids.textures(1),
+        }
+    }
 }
 
 /// The texture that each step reads at binding 1, at binding 2 and at binding 3. The horizon step

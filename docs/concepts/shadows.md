@@ -76,22 +76,27 @@ Give far scenery that needs no shadows, such as distant hills or a batch of far 
 
 A fixed `distance` suits a camera that stays near its subject. An orbit camera that zooms out carries the whole subject past the distance at once. Its shadows then vanish, and they come back when the camera zooms in again.
 
-Use `'auto'` for such a camera, or set the distance in every frame from the camera's distance to the subject. Round it up on a ladder of steps, and let it fall only a whole step later, as `'auto'` does. Then a camera that hovers at a step does not flicker between two distances:
+Use `'auto'` for such a camera, or set the distance in every frame from the camera's distance to the subject. Round it up on a ladder of steps. Let it rise at once, and let it fall only a whole step later and only while the camera stands at rest. A fall changes the cascade split and the size of their texels in one frame, so a fall while the camera moves reads as the shadows changing. Then a camera that hovers at a step does not flicker between two distances, and a moving camera keeps its shadows still:
 
 ```ts
 const BASE = 30; // The distance close up, in meters.
 const STEP = 1.25;
 let held = BASE;
 
-/** The shortest step up from the base that reaches `need`; it falls only a whole step below the held step. */
-function shadowStep(need: number): number {
+/**
+ * The shortest step up from the base that reaches `need`. It falls only a whole step below the held
+ * step, and only while the camera stands at rest.
+ */
+function shadowStep(need: number, moving: boolean): number {
   const steps = Math.max(0, Math.ceil(Math.log(need / BASE) / Math.log(STEP) - 1e-9));
   const up = BASE * STEP ** steps;
-  return up > held || need < held / STEP ** 2 ? up : held;
+  return up > held || (!moving && need < held / STEP ** 2) ? up : held;
 }
 
-// In onUpdate: the distance along the view to the subject's far side.
-const next = shadowStep(alongView + subjectRadius);
+// In onUpdate: `need` is the distance along the view to the subject's far side. `moving` is true
+// while the camera moves or turns faster than a few centimeters a second or a fraction of a degree
+// a second.
+const next = shadowStep(need, moving);
 if (next !== held) {
   held = next;
   sun.setShadow({ distance: held });

@@ -26,6 +26,7 @@ use null3d_gpu::pass_role::{self, PassRole};
 use crate::bloom::{Area, CornerMap, bytes_of};
 use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
 use crate::graph::{RenderScale, Size};
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
 /// How far local exposure brings dark and bright places toward middle gray.
@@ -109,6 +110,18 @@ pub(crate) struct LocalExposureIds {
     pub(crate) first_texture: u32,
     /// The first of the steps' bind groups, one for each step.
     pub(crate) first_group: u32,
+}
+
+impl LocalExposureIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            sampler: ids.samplers(1),
+            first_texture: ids.textures(STEPS as u32),
+            first_group: ids.groups(STEPS as u32),
+        }
+    }
 }
 
 /// The color that the steps read, and automatic exposure's texel while it runs.

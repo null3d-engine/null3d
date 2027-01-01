@@ -54,6 +54,7 @@ use crate::bloom::bytes_of;
 use crate::camera::Mat4;
 use crate::frame::{RecordError, UploadArena, address};
 use crate::graph::{RenderScale, Size};
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 use crate::view::ViewFrame;
 
@@ -73,10 +74,6 @@ const ESTIMATE: usize = STEPS;
 /// The last tone mapping code that the estimate undoes, the built-in curves' last. A custom curve
 /// takes the code past it, and the estimate counts its every light as unbounded.
 const LAST_CURVE: u32 = 4;
-
-/// The bind groups that the frame builder's id ranges give the feature: one for each step, then
-/// the measure's.
-pub(crate) const GROUPS: u32 = STEPS as u32 + 1;
 
 /// The measure's grid of cells, across and down. A row of cells fills one row of the copy, whose
 /// rows a copy to a buffer lays out 256 bytes apart.
@@ -181,6 +178,22 @@ pub(crate) struct BounceIds {
     pub(crate) first_group: u32,
     /// The measure's objects.
     pub(crate) measure: MeasureIds,
+}
+
+impl BounceIds {
+    /// Takes the ids of the objects of the steps and the measure from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            first_group: ids.groups(STEPS as u32),
+            measure: MeasureIds {
+                block: ids.buffers(1),
+                read: ids.buffers(1),
+                counts: ids.textures(1),
+                group: ids.groups(1),
+            },
+        }
+    }
 }
 
 /// The textures that each step reads at bindings 1 to 4: the depth copy, the horizon step's
