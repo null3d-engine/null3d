@@ -38,9 +38,11 @@ import {
 	TEMPLATE_BOUNCE_MEASURE,
 	TEMPLATE_BOUNCE_TRACE,
 	TEMPLATE_CAPSULE,
+	TEMPLATE_CLOUD_BUBBLES,
 	TEMPLATE_CLOUD_KEPT,
 	TEMPLATE_CLOUD_KEPT_ATMOSPHERE,
 	TEMPLATE_CLOUD_KEPT_LAYERS,
+	TEMPLATE_CLOUD_LIGHT,
 	TEMPLATE_CLOUD_MARCH,
 	TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
 	TEMPLATE_CLOUD_MARCH_LAYERS,
@@ -592,6 +594,9 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		pipeline: 'composite',
 	};
 	templates[TEMPLATE_CLOUD_SHADOW_LAYERS] = { shader: shaders.cloud_shadow, pipeline: 'main' };
+	// What the layered clouds store: the shapes of their towers, and their light.
+	templates[TEMPLATE_CLOUD_BUBBLES] = { shader: shaders.cloud_bubbles, pipeline: 'main' };
+	templates[TEMPLATE_CLOUD_LIGHT] = { shader: shaders.cloud_light, pipeline: 'main' };
 	templates[TEMPLATE_SKY_TABLE] = { shader: shaders.sky_tables, pipeline: 'main', early: 'play' };
 	// WebGL2's depth step always reads one sample: the backend keeps a copy of one sample of a
 	// multisampled depth target that a shader reads.

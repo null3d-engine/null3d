@@ -281,7 +281,7 @@ Each layer takes these settings. A setting left out takes its kind's default:
 | `coverage` | 0 to 1 | 0.5 | The share of the sky that the layer covers. 0 removes the layer. 1 closes the sky |
 | `density` | 0 to 4 | 1 | The factor of the cloud's density. At 1, the view into a cloud's core fades to a third in each 20 m, and the cloud's shadow counts a third for each 90 m |
 | `size` | 200 to 50,000 m | Stratus 6,000, stratocumulus 1,500, cumulus 2,500, cumulonimbus 15,000, altocumulus 800, cirrus 6,000 | The width of the layer's main shapes |
-| `towers` | 0 to 1 | Cumulus 0.3, cumulonimbus 1, the others 0 | The share of the layer's tower cells that hold a tower, whose surface breaks into lobes |
+| `towers` | 0 to 1 | Cumulus 0.3, cumulonimbus 1, the others 0 | The share of the layer's tower cells that hold a tower, a heap of round heads that swell and shrink |
 | `top` | 0 to 15,000 m | Cumulus 4,500, cumulonimbus 11,000, the others the body's top | The height of the tallest towers. A storm tower's top spreads into an anvil |
 | `lifetime` | 60 to 14,400 s | Cumulonimbus 5,400, the others 1,500 | A tower's mean life in seconds of `time`: it grows, stands, frays and is replaced |
 | `opacity` | 0 to 1 | Cirrus 0.5, the others 1 | A sheet's opacity |
@@ -304,7 +304,7 @@ Where the preset's `cloudSteps` is above 0, the layers are ray marched. The marc
 
 Past that reach, each layer draws as a flat plane at the middle of its body. A far cloud spans too few pixels to tell the two apart.
 
-Each point of a cloud takes the sun's light through the air at its own height. The earth's shadow therefore climbs the towers after sunset. A short march toward the sun or the moon shades each cloud by the cloud in front of it. It goes toward the one that gives the cloud more light, so the moon shades the clouds at night as the sun does by day. The clouds lose the sun's color as the shadow reaches them, and then darken with the sky. As night falls they also take the sky's glow along the horizon on the moon's side, so a sea of cloud keeps its shapes into the night. The air between the camera and a cloud hazes it toward the sky's own color, by `aerialPerspective`. Air below the horizon takes the sky just above it, so a deck seen from above is not shaded toward the dark ground.
+Each point of a cloud takes the sun's light through the air at its own height. The earth's shadow therefore climbs the towers after sunset. Each cloud takes the shade of the clouds between it and the sun or the moon, up to 5 km away, so a tower shades the deck beside it. The shade counts toward the one that gives the cloud more light, so the moon shades the clouds at night as the sun does by day. The clouds lose the sun's color as the shadow reaches them, and then darken with the sky. As night falls they also take the sky's glow along the horizon on the moon's side, so a sea of cloud keeps its shapes into the night. The air between the camera and a cloud hazes it toward the sky's own color, by `aerialPerspective`. Air below the horizon takes the sky just above it, so a deck seen from above is not shaded toward the dark ground.
 
 A deck seen far along a grazing view holds more of the view than its coverage alone gives, because a ray through its gaps passes more cloud behind. The far sea therefore stands solid toward the horizon, where isolated cells would otherwise show the sky through it.
 
@@ -318,11 +318,13 @@ Where `cloudSteps` is 0, each layer draws as a flat plane at the middle of its b
 
 On Low, the analytic sky stands in for the physical sky. The layer that hides the most of the sky then draws as the analytic sky's flat layer.
 
-The layered clouds shade the ground only after a call to [`setCloudShadows`](#shadows-of-the-clouds). They draw no light shafts. A tower casts no shade on a layer beside it.
+The layered clouds shade the ground only after a call to [`setCloudShadows`](#shadows-of-the-clouds). They draw no light shafts.
 
 The march finds each pixel's last value by its direction and one height for all the clouds: near their bases from below, and the middle of the layer from above. Clouds far from that height, such as the top of a near tower, lag a little behind a camera that flies past them fast. No one height fits a camera among the clouds: one inside a layer or beside its towers, or one with a layer over it and another under it. While that camera or the clouds move, every pixel marches in every frame. The picture stays right there, and the clouds cost their full march. The towers count up to the layer's `top`, also where no cloud reaches it, so set `top` no higher than the sky needs, or keep the camera over it.
 
 A camera that flies fast close over or under a layer marches more pixels in each frame, since its clouds cross the screen fast. A fast flight close under a layer marches all of them, most of all under a thin layer. Keep farther below the layer, or fly slower there.
+
+While the layers are marched, they hold 12 MB of GPU memory for the shapes of the towers and for the light around the camera. The light draws again as the clouds, the sun or the camera moves: a quarter of it in each frame of a slow change, and all of it at once after a jump. A still sky draws none of it.
 
 The layered clouds' shaders, `'cloud_layers'`, load the first time a sky sets `clouds` on a preset that marches them. A page that never sets `clouds` downloads nothing more and draws as before.
 

@@ -18,7 +18,7 @@ export default defineSketch(async (ctx) => {
 		{
 			atmosphere: {
 				...day.atmosphere,
-				time: 360,
+				time: 1225,
 				clouds: {
 					wind: 6,
 					seed: 5,

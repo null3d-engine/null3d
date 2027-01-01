@@ -4,8 +4,8 @@ Status: decided and built. The physical sky takes an opt-in `clouds` option of u
 
 High and Ultra march the layers out to 60 km and draw each layer past that as a plane. Low and
 Medium draw every layer as a plane. A scene that does not set `clouds` draws the clouds of the five
-flat keys. [D-585](D-585-heaped-clouds.md) sets the clouds' surface, their light and the march's
-steps, so the cost and grain figures here come from the march before it.
+flat keys. [D-585](D-585-heaped-clouds.md) sets the clouds' surface and the march's steps, and
+[D-586](D-586-stored-clouds.md) sets the towers and the light, so the cost and grain figures here come from the march before it.
 
 Summary: The layered clouds settle within 1.7 levels of a 256-frame reference on WebGPU and WebGL2.
 Their fine detail at soft edges tracks the reference within 1% on both paths.
@@ -330,5 +330,5 @@ Rejected:
 - The cloud grain and cloud cost tests run each check for the layered clouds too. The grain test
   checks the sea view from above while it drifts, and the cost test times a sea of cloud from 3 km
   up.
-- Open: the layers cast no shadow and draw no light shafts, and a tower shades no layer beside it
+- Open: the layers draw no light shafts
   ([gaps](../gaps.md)).

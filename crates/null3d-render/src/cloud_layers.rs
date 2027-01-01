@@ -4,13 +4,15 @@
 //! The camera marches them in kilometres, from its own place and height, so it can stand under a
 //! layer, inside it or over it. The layers drift with the wind, and their fine detail churns apart
 //! from the drift. Towers rise from the layers that hold them: each cell of a grid over the ground
-//! may hold one, a tower whose surface breaks into lobes as it grows, stands, frays and is
-//! replaced on its own clock.
+//! may hold one, a heap of round heads that swell and shrink as the tower grows, stands, frays and
+//! is replaced on its own clock.
 //!
 //! The renderer works out each layer's values for the frame here, in double precision: the noise
 //! field's place under the camera wraps at the field's period, and the grid's cell under the camera
 //! is a whole number, so a camera far from the origin, or a long drift, loses no precision on the
 //! GPU. The physical sky's uniform block carries the values ([`LayersUniform`]).
+
+use crate::bloom::bytes_of;
 
 /// The most layers.
 pub const MOST_LAYERS: usize = 4;
@@ -367,6 +369,48 @@ impl LayersUniform {
         }
         out
     }
+}
+
+/// How far two places of a pattern lie apart in a slow change, in the field's texels. A place wraps at
+/// [`FIELD_SIZE`], so [`within`] measures the shorter way round for each value with this bound.
+const SLOW_TEXELS: f32 = 0.5;
+/// The bound of a value that the stored light does not read.
+const ANY: f32 = f32::INFINITY;
+/// The most by which each value of a layer moves from one frame to the next in a slow change, as the
+/// wind, the towers' lives, the weather and a camera on its way give.
+const SLOW_LAYER: LayerUniform = LayerUniform {
+    heights: [0.0, 0.0, 0.0, 0.02],
+    shape: [0.2, 0.0, 0.0, 0.0],
+    place: [SLOW_TEXELS, SLOW_TEXELS, ANY, ANY],
+    cells: [ANY; 4],
+    profile: [0.0; 4],
+    weather: [SLOW_TEXELS, SLOW_TEXELS, ANY, 0.01],
+};
+/// The same for the values of all layers.
+pub(crate) const SLOW_LAYERS: LayersUniform = LayersUniform {
+    layered: [0.0, 0.0, 0.05, 0.0],
+    motion: [ANY, ANY, ANY, 0.0],
+    layers: [SLOW_LAYER; MOST_LAYERS],
+};
+
+/// True where each 4-byte float of the block `a` lies within the share `share` of its bound in `most`
+/// from the one in `b`.
+pub(crate) fn within<T: Copy>(a: &T, b: &T, most: &T, share: f32) -> bool {
+    let floats = |block| {
+        bytes_of::<T>(block)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_ne_bytes(*b))
+    };
+    floats(a)
+        .zip(floats(b))
+        .zip(floats(most))
+        .all(|((a, b), most)| {
+            let apart = (a - b).abs();
+            apart <= most * share
+                || most == SLOW_TEXELS && FIELD_SIZE as f32 - apart <= most * share
+        })
 }
 
 impl LayerUniform {
