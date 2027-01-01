@@ -282,8 +282,8 @@ unchanged.
    (`examples/lib/sway.ts`). The existing cloud sea and water cuts stay.
 3. **The Island lightens in the tier.** The shared stage's fog and lit shafts turn off, the aerial
    perspective clears, the sun's shadow edges harden, the physical sky gives way to the analytic
-   sky, the cloud shade turns off and its shadow map is unset, the far shadow cascades draw every
-   eighth frame, the far sun shadows stop (`landShadowSteps` 0), the anisotropic filtering drops to
+   sky, the sky's clouds clear, the cloud shade turns off and its shadow map is unset, the far
+   shadow cascades draw every eighth frame, the far sun shadows stop (`landShadowSteps` 0), the anisotropic filtering drops to
    Low's own value of 2 and returns to the sketch's own value of 16 after the tier, the baked probe
    grid is not loaded, the sea's state grid is deferred or paused, the terrain's wet band and the
    hills' far height map are left out when the terrain is made, the town, cliffs, lawn, objects and
@@ -296,8 +296,8 @@ unchanged.
    before it instead of across paced batches that can outlast the settle wait. The existing
    planting and water cuts stay.
 4. **The live cuts come back when the tier ends and apply on a runtime tier entry.** These are the
-   water and sea surfaces and their state grids, the shared stage's fog, shafts and aerial
-   perspective, the sun's angular size, the cloud shade, the probe grid (the grid is cleared on
+   water and sea surfaces and their state grids, the shared stage's fog, shafts, aerial
+   perspective and the Island's clear sky, the sun's angular size, the cloud shade, the probe grid (the grid is cleared on
    entry and shown at once on exit) and the Creek's litter decals and depth prepass, the Island's
    far sun shadow steps and anisotropic filtering and the engine's own tier settings. The cuts set only when the page starts in the tier are: the Island's terrain wet
    band and far height map; the plain ground, rock, town, cliff, lawn, object and coast-stone
