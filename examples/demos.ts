@@ -1122,6 +1122,12 @@ export const DEMOS: readonly Demo[] = [
 		hold: 2,
 		// The 56,000 trees and the understory need more than 300 s to draw and capture on CI's
 		// software GPU, so the wait takes the 600 s ceiling that the other large scenes use.
+		// At High with MSAA the software GPU took 492 s in CI run 53083181915, too long for a shard
+		// beside the other heavy tests. There it draws Medium without MSAA, as the ocean demo takes
+		// Low: without ambient occlusion, contact shadows, bounce light or subsurface scattering,
+		// with fewer fog and reflection steps and FXAA, and the same 56,000 trees, their levels,
+		// the understory, the wind and the sky (D-588).
+		swiftShaderSwitches: ['preset=medium', 'antialias=preset'],
 		timeoutSeconds: 600,
 	},
 	{
