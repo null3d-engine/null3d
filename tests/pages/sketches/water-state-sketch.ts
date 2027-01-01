@@ -190,7 +190,12 @@ export default defineSketch((ctx) => {
 				}
 				return;
 			}
-			if (phase === 2) return;
+			if (phase === 2) {
+				// The pass keeps the last frame's count of runs until an update gives it a new one, so the
+				// paused grid still takes its update in each frame.
+				state.update();
+				return;
+			}
 			if (phase === 3) {
 				frames++;
 				state.update();

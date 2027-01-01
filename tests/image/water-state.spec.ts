@@ -24,7 +24,7 @@ interface StateResult {
 }
 
 /** The most that each channel may differ from the thread's solver, in its own unit. */
-const TOLERANCE = [0.02, 0.08, 0.05, 0.15];
+const TOLERANCE = [0.004, 0.016, 0.01, 0.03];
 
 async function state(page: Page, query: string): Promise<StateResult> {
 	await page.goto(`water-state.html?${query}`);
