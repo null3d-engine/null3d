@@ -42,6 +42,7 @@ use crate::bloom::bytes_of;
 use crate::camera::Mat4;
 use crate::frame::{RecordError, UploadArena, grown_size_within};
 use crate::graph::{RenderScale, Size};
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
 /// How far from a capsule's surface its patch reaches, in meters, and where it fades to nothing.
@@ -193,6 +194,17 @@ pub(crate) struct CapsuleIds {
     pub(crate) vertices: u32,
     /// The pass's bind group.
     pub(crate) group: u32,
+}
+
+impl CapsuleIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            vertices: ids.buffers(1),
+            group: ids.groups(1),
+        }
+    }
 }
 
 /// The pipeline of the pass: a box for each capsule into the screen texture's last target, with

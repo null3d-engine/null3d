@@ -193,6 +193,7 @@ use crate::graph::{
     CANVAS, GraphError, LoadOp, Pass, PassId, PassKind, Plan, PlannedTexture, RenderGraph,
     RenderScale, ResourceId, Size, Step, StepKind, StoreOp, Surface, Target,
 };
+use crate::id_table::IdRow;
 use crate::local_exposure::{
     LocalExposure, LocalExposureIds, LocalExposurePass, LocalExposureSource,
 };
@@ -263,7 +264,7 @@ pub(crate) struct GraphIds {
     /// Temporal anti-aliasing's objects (a prototype).
     pub(crate) taa: TaaIds,
     /// The copies of views' images into their targets, which only WebGPU makes.
-    pub(crate) view_copy: Option<ViewCopyIds>,
+    pub(crate) view_copy: ViewCopyIds,
     /// The copy of the camera's opaque color that surfaces which let light through sample.
     pub(crate) transmission: TransmissionIds,
     /// The subsurface blur's steps.
@@ -287,6 +288,44 @@ pub(crate) struct GraphIds {
     /// The texel that a material's scene group binds in place of the copy while the frame makes
     /// none.
     pub(crate) blank_scene_depth: u32,
+}
+
+impl GraphIds {
+    /// Takes the ids of the graph's objects and of every pass that it records from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            first_texture: ids.textures(PLAN_TEXTURE_IDS),
+            final_pass: FinalIds::take(ids),
+            accumulate: AccumulateIds::take(ids),
+            still_pass: FinalIds::take(ids),
+            output_pass: FinalIds::take(ids),
+            present_group: ids.groups(1),
+            bloom: BloomIds::take(ids),
+            ao: AoIds::take(ids),
+            capsule: CapsuleIds::take(ids),
+            effects: EffectIds::take(ids),
+            fullscreen: FullscreenIds::take(ids),
+            compute: ComputePassIds::take(ids),
+            dof: DofIds::take(ids),
+            motion_blur: MotionBlurIds::take(ids),
+            exposure: ExposureIds::take(ids),
+            local_exposure: LocalExposureIds::take(ids),
+            fog: FogVolumeIds::take(ids),
+            taa: TaaIds::take(ids),
+            view_copy: ViewCopyIds::take(ids),
+            transmission: TransmissionIds::take(ids),
+            subsurface: SubsurfaceIds::take(ids),
+            motion: MotionIds::take(ids),
+            ssr: SsrIds::take(ids),
+            bounce: BounceIds::take(ids),
+            weighted: WeightedIds::take(ids),
+            single: SingleIds::take(ids),
+            moment: MomentIds::take(ids),
+            particle_depth: ids.groups(1),
+            material_scene: ids.groups(2),
+            blank_scene_depth: ids.textures(1),
+        }
+    }
 }
 
 /// The buffers that the culling passes read: the world matrices and the bucket tables, which the
@@ -1596,7 +1635,7 @@ impl FrameGraph {
             resting: Vec::new(),
             view_colors: Vec::new(),
             view_images: Vec::new(),
-            view_copies: ids.view_copy.filter(|_| gpu_culling).map(ViewCopies::new),
+            view_copies: gpu_culling.then(|| ViewCopies::new(ids.view_copy)),
             view_copy_built: false,
             compiled_early: false,
             declared_views: Vec::new(),
@@ -1701,7 +1740,11 @@ impl FrameGraph {
             subsurface_declared: false,
             subsurface_textures: CompileCache::default(),
             exposure_pass: None,
-            exposure_ids: ids.exposure,
+            // Only WebGPU has compute passes, so WebGL2 meters with its fragment steps alone.
+            exposure_ids: ExposureIds {
+                compute: ids.exposure.compute.filter(|_| gpu_culling),
+                ..ids.exposure
+            },
             local_exposure_pass: None,
             local_exposure_ids: ids.local_exposure,
             local_exposure: None,
@@ -10512,444 +10555,12 @@ mod tests {
         assert_eq!(made_groups, 2);
     }
 
-    /// The ids that the test graphs give their GPU objects. A builder chains each kind of object
-    /// in a run of its own, and this table keeps that order and spacing: the buffers, the samplers
-    /// and the compute pipelines take one number each from their own bands, and the bind groups
-    /// sit in bands that hold every id of a group that takes several, so no two objects of one
-    /// kind can share an id. The textures sit above the ids a graph takes for the plan's own
-    /// targets and their layer views.
-    const IDS: GraphIds = GraphIds {
-        first_texture: 1,
-        final_pass: FinalIds {
-            settings: 9,
-            group: 9,
-            blank_lut: 4900,
-            lut_sampler: 9,
-            blank_outline: 4901,
-        },
-        accumulate: AccumulateIds {
-            buffer: 930,
-            group: 930,
-        },
-        still_pass: FinalIds {
-            settings: 931,
-            group: 931,
-            blank_lut: 4932,
-            lut_sampler: 933,
-            blank_outline: 4934,
-        },
-        output_pass: FinalIds {
-            settings: 19,
-            group: 200,
-            blank_lut: 4902,
-            lut_sampler: 17,
-            blank_outline: 4903,
-        },
-        present_group: 201,
-        bloom: BloomIds {
-            buffer: 10,
-            sampler: 10,
-            first_group: 10,
-        },
-        ao: AoIds {
-            buffer: 11,
-            first_group: 30,
-            // The moment layer's area and search tables take 4913 and 4914.
-            blank: 4915,
-        },
-        capsule: CapsuleIds {
-            buffer: 27,
-            vertices: 28,
-            group: 250,
-        },
-        effects: EffectIds {
-            buffer: 12,
-            sampler: 12,
-            first_group: 40,
-            blank_depth: 4904,
-            blank_bloom: 4905,
-        },
-        fullscreen: FullscreenIds {
-            buffer: 14,
-            sampler: 14,
-            first_group: 150,
-            blank_color: 4905,
-            blank_depth: 4906,
-            first_view: 4940,
-            first_scratch: 4960,
-            first_layer_group: 2000,
-            layer_buffer: 2100,
-        },
-        compute: ComputePassIds {
-            buffer: 23,
-            first_group: 300,
-            first_history_group: 400,
-            first_pipeline: 750,
-            first_view: 4500,
-            first_state: 4600,
-        },
-        dof: DofIds {
-            buffer: 13,
-            sampler: 13,
-            first_group: 100,
-        },
-        motion_blur: MotionBlurIds {
-            buffer: 26,
-            sampler: 19,
-            first_group: 240,
-        },
-        exposure: ExposureIds {
-            buffer: 15,
-            sampler: 15,
-            cells: 4907,
-            texel: 4908,
-            stored: 4909,
-            first_group: 130,
-            compute: Some(crate::exposure::ComputeIds {
-                histogram: 16,
-                state: 17,
-                pipelines: [700, 701],
-            }),
-        },
-        local_exposure: LocalExposureIds {
-            buffer: 916,
-            sampler: 916,
-            first_texture: 4916,
-            first_group: 916,
-        },
-        fog: FogVolumeIds {
-            buffer: 18,
-            sampler: 16,
-            first_group: 110,
-        },
-        taa: TaaIds {
-            buffer: 19,
-            sampler: 17,
-            first_group: 140,
-        },
-        view_copy: Some(ViewCopyIds { first_group: 60 }),
-        transmission: TransmissionIds {
-            group: 120,
-            blank: 4910,
-        },
-        subsurface: SubsurfaceIds {
-            buffer: 20,
-            first_group: 210,
-        },
-        // The reflections' own bands, clear of the view copies' groups, which take 32 ids from 60.
-        motion: MotionIds {
-            buffer: 22,
-            group: 125,
-            sampler: 18,
-            blank: 4911,
-        },
-        // The reflections' own bands, clear of the view copies' groups, which take 32 ids from 60.
-        ssr: SsrIds {
-            buffer: 21,
-            first_group: 220,
-        },
-        bounce: BounceIds {
-            buffer: 25,
-            first_group: 230,
-            measure: crate::bounce::MeasureIds {
-                block: 3001,
-                read: 3002,
-                counts: 3003,
-                group: 232,
-            },
-        },
-        weighted: WeightedIds { first_group: 140 },
-        single: SingleIds { first_group: 280 },
-        moment: MomentIds {
-            first_group: 260,
-            sampler: 152,
-            area: 4913,
-            search: 4914,
-        },
-        particle_depth: 121,
-        material_scene: 122,
-        blank_scene_depth: 4912,
-    };
+    /// The ids that the test graphs give their GPU objects, as a builder takes them.
+    const IDS: GraphIds = GraphIds::take(&mut IdRow::from(1));
 
-    /// One run of ids of a test graph's table: what the first one names, its id, and how many ids
-    /// the group it belongs to takes from there.
-    type IdRun = (String, u32, u32);
-
-    /// Every id of a test graph's table, by the kind of GPU object each one names. Two objects of
-    /// one kind that share an id are one object to a backend, which then loses or destroys the
-    /// other, so a table whose ids collide tests a graph that no builder would make. Rust has no
-    /// reflection, so the walk lists each field of [`IDS`] by hand, and takes the number of ids a
-    /// group takes from the code that takes them.
-    fn ids_by_kind() -> Vec<(&'static str, Vec<IdRun>)> {
-        let (mut buffers, mut textures) = (Vec::new(), Vec::new());
-        let (mut samplers, mut groups, mut pipelines) = (Vec::new(), Vec::new(), Vec::new());
-        let mut final_pass = |what: &str, ids: FinalIds| {
-            buffers.push((format!("{what} settings"), ids.settings, 1));
-            textures.push((format!("{what} blank table"), ids.blank_lut, 1));
-            textures.push((format!("{what} blank outline"), ids.blank_outline, 1));
-            samplers.push((format!("{what} table sampler"), ids.lut_sampler, 1));
-            groups.push((format!("{what} group"), ids.group, 1));
-        };
-        final_pass("the final pass's", IDS.final_pass);
-        final_pass("the output pass's", IDS.output_pass);
-        groups.push(("the present group".to_string(), IDS.present_group, 1));
-        buffers.push(("bloom's block".to_string(), IDS.bloom.buffer, 1));
-        samplers.push(("bloom's sampler".to_string(), IDS.bloom.sampler, 1));
-        groups.push((
-            "bloom's groups".to_string(),
-            IDS.bloom.first_group,
-            bloom::STEPS as u32,
-        ));
-        buffers.push(("ambient occlusion's block".to_string(), IDS.ao.buffer, 1));
-        groups.push((
-            "ambient occlusion's groups".to_string(),
-            IDS.ao.first_group,
-            ao::STEPS as u32,
-        ));
-        buffers.push(("capsule shadows' block".to_string(), IDS.capsule.buffer, 1));
-        buffers.push((
-            "capsule shadows' vertices".to_string(),
-            IDS.capsule.vertices,
-            1,
-        ));
-        groups.push(("capsule shadows' group".to_string(), IDS.capsule.group, 1));
-        buffers.push(("the effects' block".to_string(), IDS.effects.buffer, 1));
-        samplers.push(("the effects' sampler".to_string(), IDS.effects.sampler, 1));
-        textures.push((
-            "the effects' blank depth".to_string(),
-            IDS.effects.blank_depth,
-            1,
-        ));
-        groups.push((
-            "the effects' groups".to_string(),
-            IDS.effects.first_group,
-            EffectPass::GROUPS,
-        ));
-        buffers.push((
-            "full-screen passes' block".to_string(),
-            IDS.fullscreen.buffer,
-            1,
-        ));
-        samplers.push((
-            "full-screen passes' sampler".to_string(),
-            IDS.fullscreen.sampler,
-            1,
-        ));
-        textures.push((
-            "full-screen passes' blank color".to_string(),
-            IDS.fullscreen.blank_color,
-            1,
-        ));
-        textures.push((
-            "full-screen passes' blank depth".to_string(),
-            IDS.fullscreen.blank_depth,
-            1,
-        ));
-        groups.push((
-            "full-screen passes' groups".to_string(),
-            IDS.fullscreen.first_group,
-            crate::view::MAX_VIEWS as u32,
-        ));
-        buffers.push(("compute passes' block".to_string(), IDS.compute.buffer, 1));
-        groups.push((
-            "compute passes' groups".to_string(),
-            IDS.compute.first_group,
-            crate::view::MAX_VIEWS as u32,
-        ));
-        pipelines.push((
-            "compute passes' pipelines".to_string(),
-            IDS.compute.first_pipeline,
-            crate::view::MAX_VIEWS as u32,
-        ));
-        buffers.push(("depth of field's block".to_string(), IDS.dof.buffer, 1));
-        samplers.push(("depth of field's sampler".to_string(), IDS.dof.sampler, 1));
-        groups.push((
-            "depth of field's groups".to_string(),
-            IDS.dof.first_group,
-            dof::STEPS as u32,
-        ));
-        buffers.push(("motion blur's block".to_string(), IDS.motion_blur.buffer, 1));
-        samplers.push((
-            "motion blur's sampler".to_string(),
-            IDS.motion_blur.sampler,
-            1,
-        ));
-        groups.push((
-            "motion blur's groups".to_string(),
-            IDS.motion_blur.first_group,
-            motion_blur::STEPS as u32,
-        ));
-        buffers.push(("the meter's block".to_string(), IDS.exposure.buffer, 1));
-        samplers.push(("the meter's sampler".to_string(), IDS.exposure.sampler, 1));
-        textures.push(("the meter's cells".to_string(), IDS.exposure.cells, 1));
-        textures.push(("the exposure's texel".to_string(), IDS.exposure.texel, 1));
-        textures.push((
-            "the exposure's stored texel".to_string(),
-            IDS.exposure.stored,
-            1,
-        ));
-        groups.push((
-            "the meter's groups".to_string(),
-            IDS.exposure.first_group,
-            crate::exposure::GROUPS,
-        ));
-        let local = IDS.local_exposure;
-        let steps = crate::local_exposure::STEPS as u32;
-        buffers.push(("local exposure's block".to_string(), local.buffer, 1));
-        samplers.push(("local exposure's sampler".to_string(), local.sampler, 1));
-        textures.push((
-            "local exposure's targets".to_string(),
-            local.first_texture,
-            steps,
-        ));
-        groups.push((
-            "local exposure's groups".to_string(),
-            local.first_group,
-            steps,
-        ));
-        let compute = IDS
-            .exposure
-            .compute
-            .expect("the test graphs take the histogram's objects");
-        buffers.push(("the histogram's bins".to_string(), compute.histogram, 1));
-        buffers.push(("the stored exposure".to_string(), compute.state, 1));
-        pipelines.extend(
-            compute
-                .pipelines
-                .map(|id| ("a compute pipeline".to_string(), id, 1)),
-        );
-        buffers.push(("the fog's block".to_string(), IDS.fog.buffer, 1));
-        samplers.push(("the fog's sampler".to_string(), IDS.fog.sampler, 1));
-        groups.push((
-            "the fog's groups".to_string(),
-            IDS.fog.first_group,
-            fog_volume::GROUPS,
-        ));
-        groups.push((
-            "the copies of views".to_string(),
-            IDS.view_copy
-                .expect("the test graphs copy views")
-                .first_group,
-            crate::view::MAX_VIEWS as u32,
-        ));
-        groups.push((
-            "the transmission copy".to_string(),
-            IDS.transmission.group,
-            1,
-        ));
-        textures.push((
-            "the transmission blank".to_string(),
-            IDS.transmission.blank,
-            1,
-        ));
-        groups.push((
-            "the weighted layer's groups".to_string(),
-            IDS.weighted.first_group,
-            WeightedIds::GROUPS,
-        ));
-        groups.push((
-            "the one-sample layer's groups".to_string(),
-            IDS.single.first_group,
-            SingleIds::GROUPS,
-        ));
-        buffers.push((
-            "the subsurface blur's block".to_string(),
-            IDS.subsurface.buffer,
-            1,
-        ));
-        groups.push((
-            "the subsurface blur's groups".to_string(),
-            IDS.subsurface.first_group,
-            subsurface::STEPS as u32,
-        ));
-        buffers.push(("the reflections' block".to_string(), IDS.ssr.buffer, 1));
-        groups.push((
-            "the reflections' groups".to_string(),
-            IDS.ssr.first_group,
-            ssr::STEPS as u32,
-        ));
-        buffers.push(("the bounce light's block".to_string(), IDS.bounce.buffer, 1));
-        groups.push((
-            "the bounce light's groups".to_string(),
-            IDS.bounce.first_group,
-            bounce::STEPS as u32,
-        ));
-        groups.push(("the particle depth copy".to_string(), IDS.particle_depth, 1));
-        textures.push((
-            "the ambient occlusion blank array".to_string(),
-            IDS.ao.blank,
-            1,
-        ));
-        groups.push((
-            "the materials' scene groups".to_string(),
-            IDS.material_scene,
-            2,
-        ));
-        textures.push((
-            "the materials' blank depth".to_string(),
-            IDS.blank_scene_depth,
-            1,
-        ));
-        buffers.push(("the motion view's block".to_string(), IDS.motion.buffer, 1));
-        samplers.push((
-            "the motion view's sampler".to_string(),
-            IDS.motion.sampler,
-            1,
-        ));
-        textures.push((
-            "the motion view's blank map".to_string(),
-            IDS.motion.blank,
-            1,
-        ));
-        groups.push(("the motion view's step".to_string(), IDS.motion.group, 1));
-        samplers.push((
-            "the moment layer's sampler".to_string(),
-            IDS.moment.sampler,
-            1,
-        ));
-        textures.push(("the moment area table".to_string(), IDS.moment.area, 1));
-        textures.push(("the moment search table".to_string(), IDS.moment.search, 1));
-        groups.push((
-            "the moment layer's groups".to_string(),
-            IDS.moment.first_group,
-            MomentIds::GROUPS,
-        ));
-        // The graph takes its own textures from `first_texture` on: one for each texture of its
-        // plan and one view for each of their layers, each run at most [`LAYER_VIEWS`] long.
-        textures.push((
-            "the plan's textures and views".to_string(),
-            IDS.first_texture,
-            PLAN_TEXTURE_IDS,
-        ));
-        vec![
-            ("buffer", buffers),
-            ("texture", textures),
-            ("sampler", samplers),
-            ("bind group", groups),
-            ("compute pipeline", pipelines),
-        ]
-    }
-
-    #[test]
-    fn the_test_graphs_ids_are_distinct_within_each_kind() {
-        for (kind, runs) in ids_by_kind() {
-            let mut ids: Vec<(u32, String)> = Vec::new();
-            for (what, first, count) in runs {
-                for id in first..first + count {
-                    ids.push((id, what.clone()));
-                }
-            }
-            ids.sort_unstable();
-            for pair in ids.windows(2) {
-                let [(id, what), (next, next_what)] = pair else {
-                    unreachable!("a window holds two ids");
-                };
-                assert_ne!(
-                    id, next,
-                    "two {kind}s share the id {id}: {what} and {next_what}"
-                );
-            }
-        }
+    /// True for the bind group of a step of temporal anti-aliasing.
+    fn taa_step(group: u32) -> bool {
+        (IDS.taa.first_group..IDS.taa.first_group + taa::STEPS as u32).contains(&group)
     }
 
     /// A graph for a scene color in `format`, in the `antialias` mode, with or without GPU culling
@@ -12293,7 +11904,7 @@ mod tests {
         let reads = |layout: u32, id: u32| {
             groups
                 .iter()
-                .filter(|group| (140..143).contains(&group[0]) && group[1] == layout)
+                .filter(|group| taa_step(group[0]) && group[1] == layout)
                 .any(|group| {
                     group[3..]
                         .chunks(5)
@@ -12306,7 +11917,7 @@ mod tests {
         assert!(!reads(bind_layout::TAA_MS, so_far));
         let layouts: Vec<u32> = operands(&list, Op::CreateBindGroup)
             .iter()
-            .filter(|group| (140..143).contains(&group[0]))
+            .filter(|group| taa_step(group[0]))
             .map(|group| group[1])
             .collect();
         let resolve = if true {
@@ -12480,7 +12091,7 @@ mod tests {
                 .unwrap();
             let layouts: Vec<u32> = operands(&list, Op::CreateBindGroup)
                 .iter()
-                .filter(|group| (140..142).contains(&group[0]))
+                .filter(|group| taa_step(group[0]) && group[0] < IDS.taa.first_group + 2)
                 .map(|group| group[1])
                 .collect();
             let resolve = if gpu_culling {

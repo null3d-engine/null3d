@@ -26,6 +26,7 @@ use null3d_gpu::drawlist::{
 
 use crate::frame::{FrameInput, RecordError, SceneSettings};
 use crate::frame_graph::FrameGraph;
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, DrawKey, PassTargets, PipelineCache, PipelineKey};
 
 /// The format of the id target and of its resolve: four bytes, one per channel, which hold the
@@ -174,6 +175,16 @@ pub(crate) struct PickIds {
     pub(crate) buffers: u32,
     /// The bind group that the resolve pass reads the id target through.
     pub(crate) group: u32,
+}
+
+impl PickIds {
+    /// Takes the ids of picking's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffers: ids.buffers(RING as u32),
+            group: ids.groups(1),
+        }
+    }
 }
 
 /// What a frame builder keeps for picking: the pipeline of the resolve pass, the bind group that

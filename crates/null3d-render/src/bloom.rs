@@ -47,6 +47,7 @@ use null3d_gpu::drawlist::{
 
 use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
 use crate::graph::{RenderScale, Size};
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
 /// The levels of the reference chain, whose base has [`MAX_SIZE`] texels on the short side and
@@ -666,6 +667,17 @@ pub(crate) struct BloomIds {
     pub(crate) sampler: u32,
     /// The bind group of each step, from this id on.
     pub(crate) first_group: u32,
+}
+
+impl BloomIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            sampler: ids.samplers(1),
+            first_group: ids.groups(STEPS as u32),
+        }
+    }
 }
 
 /// The pipeline of the steps: one triangle into a target of bloom's format. The steps up blend

@@ -26,6 +26,7 @@ use crate::effects::{
 };
 use crate::frame::{RecordError, UploadArena};
 use crate::graph::{RenderScale, Size};
+use crate::id_table::{FALLBACK_IDS, IdRow};
 use crate::pipelines::{DepthBias, KeptPipeline, PipelineCache, PipelineKey};
 use crate::view::{Fullscreen, MAX_VIEWS, View};
 
@@ -61,6 +62,31 @@ pub(crate) struct FullscreenIds {
     pub(crate) first_layer_group: u32,
     /// The buffer of those groups' blocks.
     pub(crate) layer_buffer: u32,
+}
+
+impl FullscreenIds {
+    /// The most ids of one kind that the fragment forms of compute passes take: two states of
+    /// every layer's view, and a texture for each view of the scene.
+    #[cfg(test)]
+    pub(crate) const FORM_IDS: u32 = MAX_VIEWS as u32 * (2 * MAX_FALLBACK_LAYERS + 1);
+
+    /// Takes the ids of the passes' objects from `ids`. Those of the fragment forms of compute
+    /// passes lie above every range that grows with the scene, from [`FALLBACK_IDS`] on.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        let mut forms = IdRow::from(FALLBACK_IDS);
+        let layers = MAX_VIEWS as u32 * MAX_FALLBACK_LAYERS;
+        Self {
+            buffer: ids.buffers(1),
+            sampler: ids.samplers(1),
+            first_group: ids.groups(MAX_VIEWS as u32),
+            blank_color: ids.textures(1),
+            blank_depth: ids.textures(1),
+            first_view: forms.textures(2 * layers),
+            first_scratch: forms.textures(MAX_VIEWS as u32),
+            first_layer_group: forms.groups(layers),
+            layer_buffer: forms.buffers(1),
+        }
+    }
 }
 
 /// The id of the view of one state layer of the fallback pass at `place`.

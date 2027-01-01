@@ -41,6 +41,7 @@ use crate::bloom::{CornerMap, bytes_of, rows_before};
 use crate::camera::{Mat4, invert, multiply};
 use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
 use crate::graph::{RenderScale, Size};
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
 /// Slices in each row of tiles of the grid's texture.
@@ -249,6 +250,17 @@ pub(crate) struct FogVolumeIds {
     pub(crate) sampler: u32,
     /// The bind groups, from this id on: [`GROUPS`] of them.
     pub(crate) first_group: u32,
+}
+
+impl FogVolumeIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            sampler: ids.samplers(1),
+            first_group: ids.groups(GROUPS),
+        }
+    }
 }
 
 /// The textures that the steps read: the two light textures, the blocks' sums, the summed grid,

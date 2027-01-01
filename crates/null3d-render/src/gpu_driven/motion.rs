@@ -25,6 +25,7 @@ use super::skin::{MAX_SKINNED_BUFFERS, Skinning};
 use crate::frame::{RecordError, UploadArena};
 use crate::motion::{self, CameraHistory, ChangedRanges, JumpTest, MotionFrame};
 use crate::pipelines::{BuildsAhead, Created};
+use crate::shared_ids::SHARED;
 use crate::skinning::{JOINTS_PER_ROW, TEXELS_PER_JOINT};
 use crate::view::{ViewFrame, ViewId};
 
@@ -204,7 +205,7 @@ impl Motion {
     ) -> Result<(), RecordError> {
         opaque::upload(list, arena, ViewId::MOTION, camera)?;
         let (at, bytes) = frame.block.upload(arena)?;
-        list.push(Op::WriteBuffer, &[ids::MOTION_BLOCK, 0, at, bytes])?;
+        list.push(Op::WriteBuffer, &[SHARED.motion_block, 0, at, bytes])?;
         Ok(())
     }
 
@@ -309,7 +310,7 @@ impl Motion {
         list.push(
             Op::CreateBuffer,
             &[
-                ids::MOTION_BLOCK,
+                SHARED.motion_block,
                 motion::BLOCK_BYTES,
                 usage::UNIFORM | usage::COPY_DST,
             ],
@@ -345,7 +346,7 @@ impl Motion {
         list.push(
             Op::CreateSampler,
             &[
-                ids::MOTION_SAMPLER,
+                SHARED.graph.motion.sampler,
                 address::REPEAT,
                 address::REPEAT,
                 address::REPEAT,
@@ -371,7 +372,7 @@ impl Motion {
                 0,
                 1,
                 resource_kind::SAMPLER,
-                ids::MOTION_SAMPLER,
+                SHARED.graph.motion.sampler,
                 0,
                 0,
             ],
@@ -397,7 +398,7 @@ impl Motion {
             entry(0, resource_kind::BUFFER, ids::frame(ViewId::MOTION)),
             entry(1, resource_kind::BUFFER, ids::MATERIALS),
             entry(2, resource_kind::TEXTURE, ids::CUSTOM_VALUES),
-            entry(BLOCK_BINDING, resource_kind::BUFFER, ids::MOTION_BLOCK),
+            entry(BLOCK_BINDING, resource_kind::BUFFER, SHARED.motion_block),
             entry(LAST_JOINTS_BINDING, resource_kind::TEXTURE, joints),
             entry(
                 opaque::ROW_VALUES_BINDING,
@@ -407,7 +408,7 @@ impl Motion {
             entry(
                 opaque::OBJECT_RANGES_BINDING,
                 resource_kind::BUFFER,
-                ids::OBJECT_RANGES,
+                SHARED.object_ranges,
             ),
         ];
         let mut words = [0u32; 3 + 5 * 7];

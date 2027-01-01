@@ -62,9 +62,10 @@ use null3d_gpu::drawlist::{
 };
 
 use crate::frame::{RecordError, SceneSettings, UploadArena};
+use crate::id_table::IdRow;
 use crate::materials::MapSlot;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
-use crate::view::{ViewFrame, ViewId};
+use crate::view::{MAX_VIEWS, ViewFrame, ViewId};
 
 /// Bytes of one particle's record.
 pub const RECORD_BYTES: u32 = 32;
@@ -2222,10 +2223,17 @@ pub(crate) struct ParticleIds {
 }
 
 impl ParticleIds {
-    /// Buffer ids that the systems take.
-    pub const BUFFERS: u32 = 3 * MAX_SYSTEMS as u32;
-    /// Bind group ids that the systems take.
-    pub const GROUPS: u32 = MAX_SYSTEMS as u32;
+    /// Takes the ids of the systems' objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffers: ids.buffers(3 * MAX_SYSTEMS as u32),
+            groups: ids.groups(MAX_SYSTEMS as u32),
+            depth_groups: ids.groups(MAX_VIEWS as u32),
+            blank_depth: ids.textures(1),
+            blank_wind: ids.textures(1),
+            blank_wind_sampler: ids.samplers(1),
+        }
+    }
 
     fn records(&self, index: usize) -> u32 {
         self.buffers + 3 * index as u32
