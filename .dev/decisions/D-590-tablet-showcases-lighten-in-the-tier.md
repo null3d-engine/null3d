@@ -8,10 +8,13 @@ wait for a settled page. The tablet at `b46617d14b` and at `ef854a534e` built th
 every page with no E1307. The plan's floors are still missed: at `fef9ff5f6c` the settled Creek drew
 5.35 frames a second on WebGPU, short of 8; at `c08ea58c16` the Creek drew 4.72 on WebGPU and 4.35
 on WebGL2, the Island on WebGPU settled 10.1 seconds after its first frame but drew 2.83 frames a
-second and held 658.4 MiB against 440, and the Island on WebGL2 did not settle in 120 seconds. The
+second and held 658.4 MiB against 440, and the Island on WebGL2 did not settle in 120 seconds. At
+`207ab4f6d2` the tier's coarser meshes, leaf cards and shadow casters left the Creek at 3.77 and
+4.57 frames a second and the Island at 2.74 and 2.33, and the Island on WebGPU held 645.5 MiB. The
 engine now gives the Island's WebGPU tier its buffers without the 19 full-screen passes' views (on
 this computer, 449.2 to 224.2 MiB of buffers for the same scene), and the Island no longer draws
-the depth prepass in the tier. The next run on the tip of the branch tests both.
+the depth prepass in the tier and loads before its first frame on either GPU path. The next run
+on the tip of the branch tests those.
 
 Summary: after the first AAA look and the second pass, the Adreno 619 refused the water add-on's
 WebGPU pipeline with E1307 on the Creek and the Island alike, and both scenes drew far under their
@@ -54,7 +57,7 @@ BrowserStack Automate, running the `small-tablet` plan. The record files are in
 `20270101-102438` at `3f2ddf2ed9`, `20270101-094440` and `20270101-110253` at `f17592adbd`,
 `20270101-085319` at `fa249e0323`, `20270101-115943` at `b46617d14b`, `20270101-124528` at
 `ef854a534e`, `20270101-150019` at `fef9ff5f6c`, `20270101-152149` at `cfbc0f3da6` and
-`20270101-155331` at `c08ea58c16`.
+`20270101-155331` at `c08ea58c16` and `20270101-170234` at `207ab4f6d2`.
 
 | Build | Creek WebGPU | Creek WebGL2 | Island WebGPU | Island WebGL2 |
 | --- | --- | --- | --- | --- |
@@ -66,6 +69,7 @@ BrowserStack Automate, running the `small-tablet` plan. The record files are in
 | `fef9ff5f6c` (plain tier materials, plain plants, no Island traffic) | no E1307, 5.35 fps, scene settled, 155.4 MiB, opaque 121 ms | no E1307, 4.34 fps, scene settled, 154.9 MiB | no E1307, 3.49 fps, scene not settled, 587.0 MiB, 405 buffers | no E1307, 0.43 fps, GPU lost once, scene not settled, 401.4 MiB |
 | `cfbc0f3da6` (shared state grids step, sea solver pause) | no E1307, 3.86 fps, scene settled, 153.2 MiB | no E1307, 4.50 fps, scene settled, 155.0 MiB | no E1307, 3.40 fps, scene not settled (growth 2/2 at 114.6 s), 600.9 MiB | no E1307, 1.05 fps, GPU lost once, scene not settled, 423.5 MiB |
 | `c08ea58c16` (Island tier loads before its first frame on WebGPU) | no E1307, 4.72 fps, scene settled, 151.6 MiB, opaque 118 ms | no E1307, 4.35 fps, scene settled, 154.9 MiB | no E1307, 2.83 fps, scene settled 10.1 s after its first frame, 658.4 MiB (188 textures, 470 buffers) | no E1307, 0.57 fps, GPU lost once, scene not settled (growth 2/2 at 146.4 s), 418.9 MiB |
+| `207ab4f6d2` (tier coarser meshes, leaf cards and shadow casters) | no E1307, 3.77 fps, scene settled, 151.2 MiB (88.0 textures, 63.2 buffers, 45.3 meshes) | no E1307, 4.57 fps, scene settled, 155.6 MiB | no E1307, 2.74 fps, scene settled 17.4 s after its first frame, 645.5 MiB (184.3 textures, 461.1 buffers, 105.8 meshes) | no E1307, 2.33 fps, GPU lost once, scene not settled (growth 2/2 at 135.2 s), 418.6 MiB |
 
 The `f17592adbd` and `fa249e0323` WebGL2 pages ran after the WebGPU refusals in the same browser
 session, and the session lost the GPU once, so their rates do not stand as clean measurements.
@@ -143,6 +147,13 @@ change; the Creek reported 74 rebuilds in 123 frames at `3f2ddf2ed9` and the Isl
 the older 30-second cap, so the wait did not change their measured window; the earlier zero-rebuild
 Skyway run was on the `skyway-aaa` branch, which changes 20 Skyway files.
 
+The run at `207ab4f6d2` (run 20270101-170234) tested the tier's coarser meshes, leaf cards and
+shadow casters, and the four pages still missed their floors: the Creek drew 3.77 frames a second
+on WebGPU and 4.57 on WebGL2, the Island 2.74 and 2.33. The Creek's WebGPU rate was under the 4.72
+of the run before, within the 3.86 to 4.72 spread of the runs. The Island on WebGL2 rose from 0.57
+to 2.33 with one GPU loss and had not settled: its growth mark came at 135.2 s after its first
+frame. The Island's WebGPU memory was 645.5 MiB, 461.1 of them buffers, the meshes 105.8 MiB.
+
 The run at `c08ea58c16` (run 20270101-155331): the Island on WebGPU settled 10.1 seconds after
 its first frame, because the tier loads its trees and town before the first frame on WebGPU. Its
 first frame took 159.5 s from an engine start at 53.9 s, with 190 pipelines built by then, and its
@@ -211,8 +222,8 @@ and the refusal is not the memory-short refusal in [Driver bug reports](../drive
 Island held 414.4 MiB at the refusal in its own session at `f17592adbd`, more than the 348.4 MiB it
 held when the pipeline built at `3f2ddf2ed9`.
 
-How the data was produced: the eight builds ran the `small-tablet` plan through BrowserStack
-Automate on the tablet (nine runs). The shader sizes come from `compileMaterial` of the Vite shader
+How the data was produced: the nine builds ran the `small-tablet` plan through BrowserStack
+Automate on the tablet (ten runs). The shader sizes come from `compileMaterial` of the Vite shader
 compiler on this computer. The buffer capture and the prepass and pipeline measurements on a
 desktop came from headless Chrome for Testing 156 on this computer, through
 `tests/pages/demo-frames.html` at 900x600 with `?tier=lowest`.
@@ -364,9 +375,10 @@ Rejected:
   threaded WebGPU core is 582.7 KB Brotli of 584 KB, the threaded WebGL2 core 568.5 of 569, the
   single WebGPU core 582.1 of 584 and the single WebGL2 core 567.8 of 569.
 - Still owed: the `small-tablet` plan passes on the Galaxy Tab A9 Plus. At `fef9ff5f6c` the Creek
-  reached 5.35 frames a second on WebGPU and 4.34 on WebGL2, short of 8, and at `c08ea58c16` 4.72
-  and 4.35; the tier's coarser meshes, leaf cards and shadow casters, and the plain grass, are
-  pushed but not yet measured on the tablet. The Island's WebGPU memory, 658.4 MiB at
-  `c08ea58c16`, takes the engine buffer fix (about 225 MiB less on a desktop), the depth prepass
-  cut and the flat-quad pools; the run on the tip of the branch tests the total, the settle and
-  the rates on both paths.
+  reached 5.35 frames a second on WebGPU and 4.34 on WebGL2, short of 8; at `c08ea58c16` it drew
+  4.72 and 4.35, and at `207ab4f6d2`, with the tier's coarser meshes, leaf cards and shadow
+  casters, 3.77 and 4.57. The Creek needs about 65 ms more off its frame, so the next cut is a
+  cheaper opaque shading path in the tier. The Island's WebGPU memory, 645.5 MiB at `207ab4f6d2`,
+  takes the engine buffer fix (about 225 MiB less on a desktop), the depth prepass cut and the
+  flat-quad pools; the run on the tip of the branch tests the total, the settle and the rates on
+  both paths.
