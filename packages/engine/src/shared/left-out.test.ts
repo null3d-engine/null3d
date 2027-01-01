@@ -2,6 +2,8 @@ import { describe, expect, it } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { glslParagraphs } from '../../../../tests/lib/shader-builds.ts';
+import { SHADERS as OBJECT_PARTS_GLSL } from '../generated/shaders-object-parts-glsl';
+import { partJoiner } from '../gpu/part-joiner';
 import { leaveOutGlsl } from '../gpu/webgl2/leave-out';
 import { leaveOut } from '../gpu/webgpu/leave-out';
 import { blockEnd, LEFT_OUT_PARTS, type LeftOutPart } from './left-out';
@@ -42,6 +44,20 @@ function* wgslSources(): Generator<string> {
 			if (name.endsWith('.wgsl')) yield readFileSync(join(dir, name), 'utf8');
 }
 
+/** The probe grid's part in GLSL, whose full function bodies a built shader takes on first use. */
+const GLSL_PARTS = partJoiner('glsl', OBJECT_PARTS_GLSL.object_parts);
+
+/**
+ * The GLSL paragraphs with the probe grid's part joined into the shaders that fit it, as a scene
+ * that uses a probe grid draws. A built shader without the part holds its short form, whose body
+ * the leave-out cut already gives, so cutting that text changes nothing.
+ */
+function* glslWithParts(): Generator<string> {
+	for (const text of glslParagraphs()) {
+		yield GLSL_PARTS.fits('probe_grid', text) ? GLSL_PARTS.join('probe_grid', text).source : text;
+	}
+}
+
 /** Each GPU path: the texts that its builds hold, how a function opens there, and its cut. */
 const PATHS = [
 	{
@@ -54,7 +70,7 @@ const PATHS = [
 	},
 	{
 		name: 'WebGL2',
-		texts: glslParagraphs,
+		texts: glslWithParts,
 		head: (name: string) => new RegExp(`^\\w+ ${name}\\(`, 'gm'),
 		cut: leaveOutGlsl,
 	},
