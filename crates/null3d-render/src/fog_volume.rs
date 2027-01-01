@@ -608,10 +608,12 @@ impl Feature for FogVolumePass {
         }
     }
 
+    #[optimize(size)]
     fn frame(settings: &SceneSettings, view: &StepView<'_>) -> Option<FogVolumeFrame> {
         settings.fog_volume_frame(view.scene, view.parity, view.canvas)
     }
 
+    #[optimize(size)]
     fn sources(textures: &Planned<'_>) -> FogVolumeSources {
         FogVolumeSources {
             lit: LIGHT.map(|name| textures.id(name)),
@@ -624,6 +626,7 @@ impl Feature for FogVolumePass {
 
     /// Asks for the pipelines that take the clouds' shade while the frame has it. Pipelines of the
     /// other kind keep drawing until all of these are built.
+    #[optimize(size)]
     fn request_pipelines(
         &mut self,
         frame: &FogVolumeFrame,
@@ -646,6 +649,7 @@ impl Feature for FogVolumePass {
 
     /// A frame after one that made the textures again, or changed the grid's layout, reads no last
     /// grid.
+    #[optimize(size)]
     fn upload(
         &mut self,
         list: &mut DrawList,
@@ -941,12 +945,7 @@ mod tests {
         let mut run = |pass: &mut FogVolumePass, frame: &FogVolumeFrame| -> Vec<Op> {
             list.clear();
             arena.begin_frame().unwrap();
-            let input = StepInput {
-                canvas: (1920, 1080),
-                scale: RenderScale::FULL,
-                textures_made: false,
-                draws: true,
-            };
+            let input = StepInput::drawn((1920, 1080));
             pass.upload(&mut list, &mut arena, input, frame, sources)
                 .unwrap();
             null3d_gpu::drawlist::decode(list.words())

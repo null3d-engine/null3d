@@ -1393,10 +1393,8 @@ mod tests {
                 list,
                 &mut arena,
                 StepInput {
-                    canvas: (1920, 1080),
                     scale,
-                    textures_made: false,
-                    draws: true,
+                    ..StepInput::drawn((1920, 1080))
                 },
                 &BloomFrame {
                     bloom: Bloom::default(),

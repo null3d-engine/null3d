@@ -486,10 +486,12 @@ impl Feature for DofPass {
         }
     }
 
+    #[optimize(size)]
     fn frame(settings: &SceneSettings, view: &StepView<'_>) -> Option<DofFrame> {
         settings.dof_frame(view.scene, view.parity, view.canvas)
     }
 
+    #[optimize(size)]
     fn sources(textures: &Planned<'_>) -> DofSources {
         DofSources {
             color: textures.effects_color(),
@@ -498,6 +500,7 @@ impl Feature for DofPass {
         }
     }
 
+    #[optimize(size)]
     fn request_pipelines(
         &mut self,
         _frame: &DofFrame,
@@ -513,6 +516,7 @@ impl Feature for DofPass {
     }
 
     /// The blocks upload only when an input changed.
+    #[optimize(size)]
     fn upload(
         &mut self,
         list: &mut DrawList,
@@ -771,12 +775,7 @@ mod tests {
         let mut run = |pass: &mut DofPass, list: &mut DrawList, frame: DofFrame| {
             list.clear();
             arena.begin_frame().unwrap();
-            let input = StepInput {
-                canvas: (1920, 1080),
-                scale: RenderScale::FULL,
-                textures_made: false,
-                draws: true,
-            };
+            let input = StepInput::drawn((1920, 1080));
             pass.upload(list, &mut arena, input, &frame, sources)
                 .unwrap();
         };

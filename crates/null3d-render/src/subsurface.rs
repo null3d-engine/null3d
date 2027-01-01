@@ -25,17 +25,38 @@ use null3d_gpu::drawlist::{
     DrawList, Op, buffer_usage as usage, format, layout as bind_layout, permutation, resource_kind,
     state_flags, template,
 };
+use null3d_gpu::pass_role::PassRole;
 
 use crate::bloom::bytes_of;
 use crate::camera::Mat4;
-use crate::frame::{RecordError, UploadArena};
-use crate::graph::{RenderScale, Size};
+use crate::frame::{RecordError, SceneSettings, UploadArena};
+use crate::frame_graph::{DEPTH_FORMAT, Declare, OBJECTS, Planned, Role, SCENE_COLOR, SCENE_DEPTH};
+use crate::frame_step::{BuilderPart, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
+use crate::graph::{Pass, PassKind, RenderScale, Size, Target};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, DrawKey, PipelineCache, PipelineKey};
+use crate::scope;
 use crate::triangle_pass::draw_triangle;
+use crate::view::ViewId;
 
 /// The steps: across, then down.
 pub(crate) const STEPS: usize = 2;
+
+/// The subsurface view's culling pass on WebGPU, and the buffer of its compacted instances and
+/// indirect draws.
+pub(crate) const CULLING: &str = "SubsurfaceCulling";
+const VISIBLE: &str = "subsurfaceVisible";
+/// The skin pass, and the light and the depth that it creates.
+pub(crate) const SKIN_PASS: &str = "Skin";
+pub(crate) const SKIN_LIGHT: &str = "skinLight";
+const SKIN_DEPTH: &str = "skinDepth";
+/// The steps' passes, in order.
+pub(crate) const PASSES: [&str; STEPS] = ["SubsurfaceAcross", "SubsurfaceDown"];
+/// The across step's target.
+const ACROSS: &str = "subsurfaceAcross";
+/// The down step's target: the scene's color with the blurred light, which the chain after it reads
+/// in place of the scene's color.
+pub(crate) const COLOR: &str = "subsurfaceColor";
 
 /// The format of the skin pass's target: 32-bit floats, whose low bits hold the scatter
 /// distances.
@@ -197,80 +218,6 @@ pub(crate) struct SubsurfacePass {
 }
 
 impl SubsurfacePass {
-    /// The steps, with GPU objects from `ids`, for a scene depth of `samples`, on WebGL2 with
-    /// `rows_from_bottom`.
-    pub(crate) fn new(ids: SubsurfaceIds, samples: u32, rows_from_bottom: bool) -> Self {
-        Self {
-            ids,
-            multisampled: samples > 1,
-            rows_from_bottom,
-            pipelines: [None; STEPS],
-            created: false,
-            staged: [0; BUFFER_BYTES],
-            staged_for: None,
-            bound: None,
-        }
-    }
-
-    /// Bytes a frame may copy into its arena: the whole uniform buffer.
-    pub(crate) const UPLOAD_BYTES: usize = BUFFER_BYTES;
-
-    /// Asks `pipelines` for the steps' pipelines, once.
-    pub(crate) fn request_pipelines(&mut self, pipelines: &mut PipelineCache) {
-        for (step, slot) in self.pipelines.iter_mut().enumerate() {
-            if slot.is_none() {
-                *slot = Some(pipelines.id(pipeline(step, self.multisampled)));
-            }
-        }
-    }
-
-    /// The ids of the steps' pipelines that the pass asked for.
-    pub(crate) fn pipeline_ids(&self) -> impl Iterator<Item = u32> + '_ {
-        self.pipelines.iter().flatten().copied()
-    }
-
-    /// Makes the buffer when the GPU lacks it, writes and uploads the blocks for `frame` when an
-    /// input changed, and binds the steps to `sources` when they changed or the frame made the
-    /// plan's textures again.
-    pub(crate) fn prepare(
-        &mut self,
-        list: &mut DrawList,
-        arena: &mut UploadArena,
-        (canvas, scale): ((u32, u32), RenderScale),
-        frame: SubsurfaceFrame,
-        sources: SubsurfaceSources,
-        textures_made: bool,
-    ) -> Result<(), RecordError> {
-        let ids = self.ids;
-        if !self.created {
-            list.push(
-                Op::CreateBuffer,
-                &[
-                    ids.buffer,
-                    BUFFER_BYTES as u32,
-                    usage::UNIFORM | usage::COPY_DST,
-                ],
-            )?;
-            self.created = true;
-        }
-        let inputs = Staged {
-            canvas,
-            scale,
-            frame,
-        };
-        if self.staged_for != Some(inputs) {
-            self.stage(inputs);
-            let (at, bytes) = arena.push(&self.staged)?;
-            list.push(Op::WriteBuffer, &[ids.buffer, 0, at, bytes])?;
-            self.staged_for = Some(inputs);
-        }
-        if textures_made || self.bound != Some(sources) {
-            self.bind(list, sources)?;
-            self.bound = Some(sources);
-        }
-        Ok(())
-    }
-
     /// Records each step's bind group: the across step reads the skin pass's target, and the down
     /// step reads it with the across step's target and the scene's color and depth.
     #[optimize(size)]
@@ -367,26 +314,170 @@ impl SubsurfacePass {
                 .copy_from_slice(bytes_of(&block));
         }
     }
+}
 
-    /// Records step `step` inside the render pass that the render graph began into its target,
-    /// which also limits it to the drawn corner.
-    pub(crate) fn record(&self, list: &mut DrawList, step: usize) -> Result<(), RecordError> {
-        let pipeline = self.pipelines[step].expect("the steps ask for their pipelines first");
-        draw_triangle(list, pipeline, self.ids.first_group + step as u32)
+impl Feature for SubsurfacePass {
+    /// The whole uniform buffer.
+    const UPLOAD_BYTES: usize = BUFFER_BYTES;
+    type Ids = SubsurfaceIds;
+    type Frame = SubsurfaceFrame;
+    type Sources = SubsurfaceSources;
+
+    fn new(ids: SubsurfaceIds, device: StepDevice) -> Self {
+        Self {
+            ids,
+            multisampled: device.depth_samples() > 1,
+            rows_from_bottom: device.rows_from_bottom(),
+            pipelines: [None; STEPS],
+            created: false,
+            staged: [0; BUFFER_BYTES],
+            staged_for: None,
+            bound: None,
+        }
     }
 
-    /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
-    /// replaced the GPU. The pipelines keep their ids, which the cache creates again.
-    pub(crate) fn reset_gpu(&mut self) {
+    /// The blur draws only while some object's material has a scatter radius.
+    fn frame(settings: &SceneSettings, view: &StepView<'_>) -> Option<SubsurfaceFrame> {
+        view.scatters
+            .then(|| settings.subsurface_frame(view.canvas))
+            .flatten()
+    }
+
+    #[optimize(size)]
+    fn sources(textures: &Planned<'_>) -> SubsurfaceSources {
+        SubsurfaceSources {
+            skin: textures.id(SKIN_LIGHT),
+            across: textures.id(ACROSS),
+            color: textures.id(SCENE_COLOR),
+            depth: textures.id(SCENE_DEPTH),
+        }
+    }
+
+    #[optimize(size)]
+    fn request_pipelines(
+        &mut self,
+        _frame: &SubsurfaceFrame,
+        pipelines: &mut PipelineCache,
+        pipelines_built: u32,
+    ) -> bool {
+        let multisampled = self.multisampled;
+        for (step, slot) in self.pipelines.iter_mut().enumerate() {
+            slot.get_or_insert_with(|| pipelines.id(pipeline(step, multisampled)));
+        }
+        pipelines.all_built(self.pipelines.into_iter().flatten(), pipelines_built)
+    }
+
+    /// The blocks upload only when an input changed.
+    #[optimize(size)]
+    fn upload(
+        &mut self,
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+        input: StepInput,
+        frame: &SubsurfaceFrame,
+        sources: SubsurfaceSources,
+    ) -> Result<(), RecordError> {
+        let ids = self.ids;
+        if !self.created {
+            list.push(
+                Op::CreateBuffer,
+                &[
+                    ids.buffer,
+                    BUFFER_BYTES as u32,
+                    usage::UNIFORM | usage::COPY_DST,
+                ],
+            )?;
+            self.created = true;
+        }
+        let inputs = Staged {
+            canvas: input.canvas,
+            scale: input.scale,
+            frame: *frame,
+        };
+        if self.staged_for != Some(inputs) {
+            self.stage(inputs);
+            let (at, bytes) = arena.push(&self.staged)?;
+            list.push(Op::WriteBuffer, &[ids.buffer, 0, at, bytes])?;
+            self.staged_for = Some(inputs);
+        }
+        if input.textures_made || self.bound != Some(sources) {
+            self.bind(list, sources)?;
+            self.bound = Some(sources);
+        }
+        Ok(())
+    }
+
+    fn reset_gpu(&mut self) {
         self.forget_sources();
         self.created = false;
         self.staged_for = None;
     }
 
-    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
-    /// A pass that sits out that frame then binds the new ones at its next draw.
-    pub(crate) fn forget_sources(&mut self) {
+    fn forget_sources(&mut self) {
         self.bound = None;
+    }
+}
+
+impl FrameStep for SubsurfacePass {
+    const ID: StepId = StepId::Subsurface;
+
+    /// On WebGPU the subsurface view's culling pass, then the skin pass, which draws with the
+    /// camera's lights and the textures that the camera's view reads, into a light and a depth of its
+    /// own. The frame builder records both. Then the across step, which reads the skin pass's light,
+    /// and the down step, which reads it with the across step's target and the scene's color and
+    /// depth as every pass leaves them.
+    #[optimize(size)]
+    fn declare(_frame: &SubsurfaceFrame, graph: &mut Declare<'_>) {
+        if graph.camera_size().is_none() {
+            return;
+        }
+        let mut skin = Pass::new(SKIN_PASS, PassKind::Scene)
+            .creates(SKIN_LIGHT, Target::color(SKIN_FORMAT))
+            .creates(SKIN_DEPTH, Target::depth(DEPTH_FORMAT));
+        if graph.culls_in_passes() {
+            let culling = Pass::new(CULLING, PassKind::Compute)
+                .reads(OBJECTS)
+                .creates_buffer(VISIBLE);
+            graph.add_for_builder(culling, Role::Cull(ViewId::SUBSURFACE));
+            skin = skin.reads(VISIBLE);
+        }
+        let skin = graph.reads_surfaces(graph.reads_scene_light(skin));
+        graph.add_for_builder(skin, Role::SkinLight);
+        graph.add(
+            Pass::new(PASSES[0], PassKind::Fullscreen)
+                .reads(SKIN_LIGHT)
+                .creates(ACROSS, Target::color(ACROSS_FORMAT)),
+        );
+        graph.add(
+            Pass::new(PASSES[1], PassKind::Fullscreen)
+                .reads(SKIN_LIGHT)
+                .reads(ACROSS)
+                .reads(SCENE_COLOR)
+                .reads(SCENE_DEPTH)
+                .creates(COLOR, Target::color(FORMAT)),
+        );
+    }
+
+    fn record(
+        &self,
+        list: &mut DrawList,
+        pass: u8,
+        _builder: BuilderPart<'_>,
+    ) -> Result<(), RecordError> {
+        let pipeline = self.pipelines[usize::from(pass)];
+        draw_triangle(
+            list,
+            pipeline.expect("the steps ask for their pipelines first"),
+            self.ids.first_group + u32::from(pass),
+        )
+    }
+
+    fn label(pass: u8) -> (PassRole, u32) {
+        (PassRole::Subsurface, u32::from(pass))
+    }
+
+    fn scope(pass: u8) -> u32 {
+        scope::of(scope::SUBSURFACE, u32::from(pass))
     }
 }
 
@@ -494,10 +585,10 @@ mod tests {
             buffer: 1,
             first_group: 3,
         };
-        let mut pass = SubsurfacePass::new(ids, 1, true);
+        let mut pass = SubsurfacePass::new(ids, StepDevice::webgl2(1));
         let mut pipelines = PipelineCache::default();
-        pass.request_pipelines(&mut pipelines);
-        assert_eq!(pass.pipeline_ids().count(), STEPS);
+        pass.request_pipelines(&frame(), &mut pipelines, 1);
+        assert_eq!(pipelines.keys().len(), STEPS);
         let mut list = DrawList::with_capacity(4096);
         let mut arena = UploadArena::default();
         let sources = SubsurfaceSources {
@@ -509,8 +600,8 @@ mod tests {
         let mut run = |pass: &mut SubsurfacePass, list: &mut DrawList, frame: SubsurfaceFrame| {
             list.clear();
             arena.begin_frame().unwrap();
-            let size = ((1920, 1080), RenderScale::FULL);
-            pass.prepare(list, &mut arena, size, frame, sources, false)
+            let input = StepInput::drawn((1920, 1080));
+            pass.upload(list, &mut arena, input, &frame, sources)
                 .unwrap();
         };
         run(&mut pass, &mut list, frame());
@@ -541,8 +632,8 @@ mod tests {
             buffer: 1,
             first_group: 3,
         };
-        let block_of = |rows_from_bottom: bool| {
-            let mut pass = SubsurfacePass::new(ids, 1, rows_from_bottom);
+        let block_of = |device: StepDevice| {
+            let mut pass = SubsurfacePass::new(ids, device);
             let half = RenderScale::from_thousandths(500);
             pass.stage(Staged {
                 canvas: (200, 100),
@@ -556,10 +647,10 @@ mod tests {
                 .collect();
             floats
         };
-        let top = block_of(false);
+        let top = block_of(StepDevice::webgpu(1));
         assert_eq!(&top[..4], &[0.0, 0.0, 99.0, 49.0]);
         assert_eq!(top[12], 1.0, "rows count down the image on WebGPU");
-        let bottom = block_of(true);
+        let bottom = block_of(StepDevice::webgl2(1));
         assert_eq!(&bottom[..4], &[0.0, 50.0, 99.0, 99.0]);
         assert_eq!(bottom[12], -1.0);
         // The across step steps along the rows over the corner's width, the down step along the

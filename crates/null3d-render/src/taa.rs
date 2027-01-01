@@ -32,17 +32,38 @@
 //! pipelines, so turning it on builds nothing of its own.
 
 use null3d_gpu::drawlist::{
-    DrawList, Op, address, buffer_usage as usage, compare, filter, format, layout as bind_layout,
-    resource_kind, state_flags, template,
+    DrawList, Op, format, layout as bind_layout, resource_kind, state_flags, template,
 };
+use null3d_gpu::pass_role::PassRole;
 
 use crate::bloom::bytes_of;
 use crate::camera::{Mat4, invert, multiply, shift_clip};
-use crate::frame::{RecordError, UploadArena};
-use crate::graph::{RenderScale, Size};
+use crate::frame::{RecordError, SceneSettings, UploadArena, create_shared_objects};
+use crate::frame_graph::{Declare, OUTPUT_COLOR, Planned, SCENE_COLOR, SCENE_DEPTH};
+use crate::frame_step::{BuilderPart, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
+use crate::graph::{Pass, PassKind, RenderScale, Size, Target};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::scope;
 use crate::triangle_pass::draw_triangle;
+
+/// The copy of the scene's color after the opaque pass, which the resolve compares with the
+/// composited color to find where a blended surface drew.
+pub(crate) const OPAQUE_PASS: &str = "TaaOpaque";
+pub(crate) const OPAQUE: &str = "taaOpaqueColor";
+/// The resolve's pass, and the copy into each of the two histories.
+pub(crate) const RESOLVE_PASS: &str = "TaaResolve";
+pub(crate) const COPY_PASSES: [&str; 2] = ["TaaCopy0", "TaaCopy1"];
+/// The target of the resolve, which the chain after it reads in place of the scene's color, or of
+/// the temporal upscale.
+pub(crate) const COLOR: &str = "taaColor";
+/// The kept targets that hold the resolved color of the last frame of each parity.
+const HISTORIES: [&str; 2] = ["taaHistory0", "taaHistory1"];
+/// The temporal upscale's first step into the target of each parity, what it keeps there, and the
+/// step that rebuilds the canvas.
+pub(crate) const CONVERT_PASSES: [&str; 2] = ["UpscaleConvert0", "UpscaleConvert1"];
+pub(crate) const CONVERTED: [&str; 2] = ["upscaleConverted0", "upscaleConverted1"];
+pub(crate) const UPSCALE_PASS: &str = "Upscale";
 
 /// The steps: the opaque-only copy, the resolve, the copy into each history, and the temporal
 /// upscale's own step of each parity.
@@ -383,96 +404,11 @@ pub(crate) struct TaaPass {
     created: bool,
     staged_for: Option<Staged>,
     bound: Option<TaaSources>,
+    /// The steps that the frame draws which the pass last uploaded for.
+    drawn: [bool; STEPS],
 }
 
 impl TaaPass {
-    /// The steps, with GPU objects from `ids`, for a scene depth of `samples`.
-    pub(crate) fn new(ids: TaaIds, samples: u32) -> Self {
-        Self {
-            ids,
-            multisampled: samples > 1,
-            upscales: false,
-            pipelines: [None; STEPS],
-            created: false,
-            staged_for: None,
-            bound: None,
-        }
-    }
-
-    /// Bytes a frame may copy into its arena: the resolve's block.
-    pub(crate) const UPLOAD_BYTES: usize = BLOCK;
-
-    /// Asks `pipelines` for the steps' pipelines, once: the resolve's, or the upscale's while it
-    /// `upscales`.
-    pub(crate) fn request_pipelines(&mut self, pipelines: &mut PipelineCache, upscales: bool) {
-        if self.upscales != upscales {
-            self.upscales = upscales;
-            self.pipelines = [None; STEPS];
-            self.bound = None;
-        }
-        let steps = if upscales { STEPS } else { CONVERT_STEPS[0] };
-        for (step, slot) in self.pipelines[..steps].iter_mut().enumerate() {
-            if slot.is_none() {
-                *slot = Some(pipelines.id(pipeline(step, self.multisampled, upscales)));
-            }
-        }
-    }
-
-    /// The ids of the steps' pipelines that the pass asked for.
-    pub(crate) fn pipeline_ids(&self) -> impl Iterator<Item = u32> + '_ {
-        self.pipelines.iter().flatten().copied()
-    }
-
-    /// Makes the buffer and the sampler when the GPU lacks them, writes and uploads the block for
-    /// `frame` when an input changed, and binds the steps to `sources` when they changed or the
-    /// frame made the plan's textures again.
-    pub(crate) fn prepare(
-        &mut self,
-        list: &mut DrawList,
-        arena: &mut UploadArena,
-        (canvas, _scale): ((u32, u32), RenderScale),
-        frame: TaaFrame,
-        sources: TaaSources,
-        textures_made: bool,
-    ) -> Result<(), RecordError> {
-        let ids = self.ids;
-        if !self.created {
-            list.push(
-                Op::CreateBuffer,
-                &[ids.buffer, BLOCK as u32, usage::UNIFORM | usage::COPY_DST],
-            )?;
-            list.push(
-                Op::CreateSampler,
-                &[
-                    ids.sampler,
-                    address::CLAMP_TO_EDGE,
-                    address::CLAMP_TO_EDGE,
-                    address::CLAMP_TO_EDGE,
-                    filter::LINEAR,
-                    filter::LINEAR,
-                    filter::NEAREST,
-                    0f32.to_bits(),
-                    0f32.to_bits(),
-                    compare::NONE,
-                    1,
-                ],
-            )?;
-            self.created = true;
-        }
-        let inputs = Staged { canvas, frame };
-        if self.staged_for != Some(inputs) {
-            let block = self.block(inputs);
-            let (at, bytes) = arena.push(bytes_of(&block))?;
-            list.push(Op::WriteBuffer, &[ids.buffer, 0, at, bytes])?;
-            self.staged_for = Some(inputs);
-        }
-        if textures_made || self.bound != Some(sources) {
-            self.bind(list, sources)?;
-            self.bound = Some(sources);
-        }
-        Ok(())
-    }
-
     /// Records the resolve's bind group, which reads the scene's color, depth and motion, the
     /// histories and the opaque-only copy, and the copy's, which reads the resolve's target. The
     /// opaque-only step reads the scene's color through a group of its own.
@@ -539,6 +475,7 @@ impl TaaPass {
     }
 
     /// The resolve's block for `inputs`.
+    #[optimize(size)]
     fn block(&self, inputs: Staged) -> Block {
         let Staged { canvas, frame, .. } = inputs;
         let extent = Size::Full.extent(canvas);
@@ -576,32 +513,249 @@ impl TaaPass {
             ],
         }
     }
+}
 
-    /// Records step `step` inside the render pass that the render graph began into its target: the
-    /// resolve with the resolve's bind group, and either copy with its own.
-    pub(crate) fn record(&self, list: &mut DrawList, step: usize) -> Result<(), RecordError> {
-        let pipeline = self.pipelines[step].expect("the steps ask for their pipelines first");
-        let group = match step {
-            OPAQUE_STEP => self.ids.first_group + 2,
-            RESOLVE_STEP => self.ids.first_group,
-            4 | 5 => self.ids.first_group + 3,
-            _ => self.ids.first_group + 1,
-        };
-        draw_triangle(list, pipeline, group)
+impl Feature for TaaPass {
+    /// The resolve's block.
+    const UPLOAD_BYTES: usize = BLOCK;
+    type Ids = TaaIds;
+    type Frame = TaaFrame;
+    type Sources = TaaSources;
+
+    fn new(ids: TaaIds, device: StepDevice) -> Self {
+        Self {
+            ids,
+            multisampled: device.depth_samples() > 1,
+            upscales: false,
+            pipelines: [None; STEPS],
+            created: false,
+            staged_for: None,
+            bound: None,
+            drawn: [false; STEPS],
+        }
     }
 
-    /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
-    /// replaced the GPU.
-    pub(crate) fn reset_gpu(&mut self) {
+    fn frame(_settings: &SceneSettings, view: &StepView<'_>) -> Option<TaaFrame> {
+        view.taa
+    }
+
+    /// Both read the motion target, and the upscale's steps read the scene's one sample for each
+    /// pixel, on WebGPU.
+    fn supported(frame: &TaaFrame, device: StepDevice) -> bool {
+        let one_sample = device.compute && device.scene_samples == 1;
+        device.draws_motion && (one_sample || !frame.upscales())
+    }
+
+    #[optimize(size)]
+    fn sources(textures: &Planned<'_>) -> TaaSources {
+        let upscales = textures.upscales();
+        // The upscale's later steps leave the plan in a frame that draws no smaller picture.
+        let written = |name: &str| textures.find(name).unwrap_or(0);
+        let kept = |name: &str| if upscales { written(name) } else { 0 };
+        TaaSources {
+            color: textures.unresolved_color(),
+            depth: textures.id(SCENE_DEPTH),
+            motion: textures.motion(),
+            histories: HISTORIES.map(written),
+            resolved: written(COLOR),
+            scene: textures.so_far(SCENE_COLOR),
+            opaque: textures.id(OPAQUE),
+            output: kept(OUTPUT_COLOR),
+            converted: CONVERTED.map(kept),
+        }
+    }
+
+    /// The resolve's pipelines, or the upscale's while it takes the resolve's place.
+    #[optimize(size)]
+    fn request_pipelines(
+        &mut self,
+        frame: &TaaFrame,
+        pipelines: &mut PipelineCache,
+        pipelines_built: u32,
+    ) -> bool {
+        let upscales = frame.upscales();
+        if self.upscales != upscales {
+            self.upscales = upscales;
+            self.pipelines = [None; STEPS];
+            self.bound = None;
+        }
+        let multisampled = self.multisampled;
+        let steps = if upscales { STEPS } else { CONVERT_STEPS[0] };
+        for (step, slot) in self.pipelines[..steps].iter_mut().enumerate() {
+            slot.get_or_insert_with(|| pipelines.id(pipeline(step, multisampled, upscales)));
+        }
+        pipelines.all_built(self.pipelines.into_iter().flatten(), pipelines_built)
+    }
+
+    /// The block uploads only when an input changed. An upscale without a smaller picture draws
+    /// nothing, and so makes and binds nothing.
+    #[optimize(size)]
+    fn upload(
+        &mut self,
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+        input: StepInput,
+        frame: &TaaFrame,
+        sources: TaaSources,
+    ) -> Result<(), RecordError> {
+        let ids = self.ids;
+        let runs = !self.upscales || sources.output != 0;
+        self.drawn = std::array::from_fn(|step| runs && frame.draws(step, input.two_step));
+        if !runs {
+            return Ok(());
+        }
+        if !self.created {
+            create_shared_objects(list, (ids.buffer, BLOCK as u32), ids.sampler)?;
+            self.created = true;
+        }
+        let inputs = Staged {
+            canvas: input.canvas,
+            frame: *frame,
+        };
+        if self.staged_for != Some(inputs) {
+            let block = self.block(inputs);
+            let (at, bytes) = arena.push(bytes_of(&block))?;
+            list.push(Op::WriteBuffer, &[ids.buffer, 0, at, bytes])?;
+            self.staged_for = Some(inputs);
+        }
+        if input.textures_made || self.bound != Some(sources) {
+            self.bind(list, sources)?;
+            self.bound = Some(sources);
+        }
+        Ok(())
+    }
+
+    fn reset_gpu(&mut self) {
         self.forget_sources();
         self.created = false;
         self.staged_for = None;
     }
 
-    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
-    /// A pass that sits out that frame then binds the new ones at its next draw.
-    pub(crate) fn forget_sources(&mut self) {
+    fn forget_sources(&mut self) {
         self.bound = None;
+    }
+}
+
+/// The passes go by the place of their step, as they come from three places in the frame.
+impl FrameStep for TaaPass {
+    const ID: StepId = StepId::Taa;
+
+    /// The upscale declares other passes than the resolve.
+    fn layout(frame: &TaaFrame) -> u32 {
+        u32::from(frame.upscales())
+    }
+
+    /// The copy of the color that the opaque pass and the debug lines leave, before a blended
+    /// surface draws over it, so the resolve can tell where this frame blended. It reads the
+    /// scene's color so far, which places it between the two passes.
+    #[optimize(size)]
+    fn declare(_frame: &TaaFrame, graph: &mut Declare<'_>) {
+        let Some(size) = graph.camera_size() else {
+            return;
+        };
+        let copy = Pass::new(OPAQUE_PASS, PassKind::Fullscreen)
+            .size(size)
+            .reads_so_far(SCENE_COLOR)
+            .creates(OPAQUE, Target::color(FORMAT));
+        graph.add_as(copy, OPAQUE_STEP);
+    }
+
+    /// The resolve, which reads the lit color as the subsurface blur leaves it, the scene's depth,
+    /// the motion target, the copy of the opaque color and both histories as the last frames left
+    /// them, and a copy step into each history. Each frame draws only the copy of its parity.
+    ///
+    /// The upscale has its first step here instead: it reads the same inputs but the histories, and
+    /// keeps what it finds for this frame and the next in the target of the frame's parity.
+    #[optimize(size)]
+    fn declare_after(frame: &TaaFrame, graph: &mut Declare<'_>) {
+        let upscales = frame.upscales();
+        let target = Target::color(FORMAT);
+        let size = if upscales { Size::Canvas } else { Size::Full };
+        for (converted, history) in CONVERTED.into_iter().zip(HISTORIES) {
+            if upscales {
+                graph.keep(converted, target, Size::Scaled(0));
+            }
+            graph.keep(history, target, size);
+        }
+        let inputs = |graph: &Declare<'_>, name| {
+            let pass = Pass::new(name, PassKind::Fullscreen)
+                .reads(graph.unresolved_color())
+                .reads(SCENE_DEPTH);
+            graph.reads_motion(pass).reads(OPAQUE)
+        };
+        if upscales {
+            for (parity, name) in CONVERT_PASSES.into_iter().enumerate() {
+                let convert = inputs(graph, name)
+                    .size(Size::Scaled(0))
+                    .writes(CONVERTED[parity]);
+                graph.add_as(convert, CONVERT_STEPS[parity]);
+            }
+        } else {
+            let resolve = inputs(graph, RESOLVE_PASS);
+            declare_blend(resolve, size, graph);
+        }
+    }
+
+    /// The upscale, which reads the smaller picture's display color, what its first step kept of
+    /// this frame and the last, and both histories, and creates the whole canvas's picture, and the
+    /// copy step into each history.
+    #[optimize(size)]
+    fn declare_shown(frame: &TaaFrame, graph: &mut Declare<'_>) {
+        if frame.upscales() {
+            let upscale = Pass::new(UPSCALE_PASS, PassKind::Fullscreen)
+                .reads(OUTPUT_COLOR)
+                .reads(CONVERTED[0])
+                .reads(CONVERTED[1]);
+            declare_blend(upscale, Size::Canvas, graph);
+        }
+    }
+
+    fn record(
+        &self,
+        list: &mut DrawList,
+        pass: u8,
+        _builder: BuilderPart<'_>,
+    ) -> Result<(), RecordError> {
+        let step = usize::from(pass);
+        let pipeline = self.pipelines[step].expect("the steps ask for their pipelines first");
+        let group = match step {
+            OPAQUE_STEP => 2,
+            RESOLVE_STEP => 0,
+            4 | 5 => 3,
+            _ => 1,
+        };
+        draw_triangle(list, pipeline, self.ids.first_group + group)
+    }
+
+    fn draws(&self, pass: u8) -> bool {
+        self.drawn[usize::from(pass)]
+    }
+
+    fn label(pass: u8) -> (PassRole, u32) {
+        (PassRole::Taa, u32::from(pass))
+    }
+
+    fn scope(pass: u8) -> u32 {
+        scope::of(scope::TAA, u32::from(pass))
+    }
+}
+
+/// Declares `blend`, the resolve or the upscale, into a target of `size` with both histories, and
+/// the copy of that target into each history.
+#[optimize(size)]
+fn declare_blend(blend: Pass, size: Size, graph: &mut Declare<'_>) {
+    let blend = blend
+        .size(size)
+        .reads_so_far(HISTORIES[0])
+        .reads_so_far(HISTORIES[1])
+        .creates(COLOR, Target::color(FORMAT));
+    graph.add_as(blend, RESOLVE_STEP);
+    for (parity, name) in COPY_PASSES.into_iter().enumerate() {
+        let copy = Pass::new(name, PassKind::Fullscreen)
+            .size(size)
+            .reads(COLOR)
+            .writes(HISTORIES[parity]);
+        graph.add_as(copy, COPY_STEPS[parity]);
     }
 }
 
@@ -645,6 +799,64 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn frame(upscale: Option<Upscale>) -> TaaFrame {
+        TaaFrame {
+            taa: Taa {
+                upscale,
+                ..Taa::default()
+            },
+            size: (960, 540),
+            projection: perspective_reversed(1.0, 1.5, 0.1, 100.0),
+            reproject: [0.0; 16],
+            exposure_ratio: 1.0,
+            reset: false,
+            parity: 1,
+            offset: [0.0; 2],
+        }
+    }
+
+    #[test]
+    fn a_frame_draws_the_copy_of_its_parity_and_an_upscale_waits_for_a_smaller_picture() {
+        let ids = TaaIds {
+            buffer: 1,
+            sampler: 2,
+            first_group: 3,
+        };
+        let drawn = |upscale: Option<Upscale>, two_step: bool, output: u32| {
+            let mut pass = TaaPass::new(ids, StepDevice::webgpu(1));
+            let mut pipelines = PipelineCache::default();
+            pass.request_pipelines(&frame(upscale), &mut pipelines, 0);
+            let mut list = DrawList::with_capacity(4096);
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            let input = StepInput {
+                two_step,
+                ..StepInput::drawn((1920, 1080))
+            };
+            let sources = TaaSources {
+                output,
+                ..TaaSources::default()
+            };
+            pass.upload(&mut list, &mut arena, input, &frame(upscale), sources)
+                .unwrap();
+            // The graph holds the upscale's own steps only while it upscales.
+            let held = if upscale.is_some() {
+                STEPS
+            } else {
+                CONVERT_STEPS[0]
+            };
+            let steps: Vec<u8> = (0..held as u8).filter(|&step| pass.draws(step)).collect();
+            (steps, list.is_empty())
+        };
+        assert_eq!(drawn(None, false, 0), (vec![0, 1, 3], false));
+        let upscale = Some(Upscale::default());
+        assert_eq!(drawn(upscale, true, 9), (vec![0, 1, 3, 5], false));
+        // The graph holds the smaller picture, and this frame draws at the whole canvas's scale.
+        assert_eq!(drawn(upscale, false, 9), (vec![0, 5], false));
+        // The graph holds none, so no step has what it reads.
+        assert_eq!(drawn(upscale, false, 0), (vec![], true));
     }
 
     #[test]

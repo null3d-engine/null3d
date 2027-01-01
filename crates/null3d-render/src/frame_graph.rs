@@ -197,7 +197,7 @@ use crate::graph::{
 use crate::id_table::IdRow;
 use crate::moment::{self, MOMENT_RESOLVED};
 use crate::motion::{self, JumpTest, MotionFrame, MotionIds, MotionView};
-use crate::motion_blur::{self, MotionBlurFrame, MotionBlurIds, MotionBlurPass, MotionBlurSources};
+use crate::motion_blur::{self, Areas};
 use crate::outline::{self, Outline};
 use crate::output::{Antialias, Output, SceneColor};
 use crate::pick;
@@ -207,10 +207,9 @@ use crate::screen::{self, Screen, ScreenFrame, ScreenIds, ScreenInput, ScreenPla
 use crate::shadow_tiles;
 use crate::shadows::{CascadeDepth, MAX_CASCADES, ShadowFrame};
 use crate::single_layer;
-use crate::sorted::SortedRows;
-use crate::subsurface::{self, SubsurfaceFrame, SubsurfaceIds, SubsurfacePass, SubsurfaceSources};
+use crate::subsurface;
 use crate::switches::Builds;
-use crate::taa::{self, TaaFrame, TaaIds, TaaPass, TaaSources};
+use crate::taa;
 use crate::transmission::{self, TransmissionCopy, TransmissionIds};
 use crate::triangle_pass::set_corner;
 use crate::view::{
@@ -253,17 +252,12 @@ pub(crate) struct GraphIds {
     pub(crate) fullscreen: FullscreenIds,
     /// The GPU objects of the compute passes.
     pub(crate) compute: ComputePassIds,
-    pub(crate) motion_blur: MotionBlurIds,
     /// The objects of each feature that the graph records through [`FrameStep`].
     pub(crate) steps: StepIds,
-    /// Temporal anti-aliasing's objects (a prototype).
-    pub(crate) taa: TaaIds,
     /// The copies of views' images into their targets, which only WebGPU makes.
     pub(crate) view_copy: ViewCopyIds,
     /// The copy of the camera's opaque color that surfaces which let light through sample.
     pub(crate) transmission: TransmissionIds,
-    /// The subsurface blur's steps.
-    pub(crate) subsurface: SubsurfaceIds,
     /// The motion debug view's step.
     pub(crate) motion: MotionIds,
     /// The first of two bind groups for custom materials that read the scene's depth: the blank
@@ -288,12 +282,9 @@ impl GraphIds {
             effects: EffectIds::take(ids),
             fullscreen: FullscreenIds::take(ids),
             compute: ComputePassIds::take(ids),
-            motion_blur: MotionBlurIds::take(ids),
             steps: StepIds::take(ids),
-            taa: TaaIds::take(ids),
             view_copy: ViewCopyIds::take(ids),
             transmission: TransmissionIds::take(ids),
-            subsurface: SubsurfaceIds::take(ids),
             motion: MotionIds::take(ids),
             material_scene: ids.groups(2),
             blank_scene_depth: ids.textures(1),
@@ -303,7 +294,7 @@ impl GraphIds {
 
 /// The buffers that the culling passes read: the world matrices and the bucket tables, which the
 /// frame uploads before its passes run.
-const OBJECTS: &str = "objects";
+pub(crate) const OBJECTS: &str = "objects";
 /// The camera's point and spot lights, which the frame uploads before its passes run.
 const LIGHTS: &str = "lights";
 /// The camera's light grid, which the light clustering pass fills on WebGPU.
@@ -314,7 +305,7 @@ const LIGHT_REDUCTION: &str = "lightReduction";
 pub(crate) const SCENE_COLOR: &str = "sceneColor";
 /// The first step of the two-step pass's target: the scene's display color at the render size,
 /// which the second step scales up to the canvas.
-const OUTPUT_COLOR: &str = "outputColor";
+pub(crate) const OUTPUT_COLOR: &str = "outputColor";
 /// The camera's depth target.
 pub(crate) const SCENE_DEPTH: &str = "sceneDepth";
 /// The still-camera accumulation's history: the mean of a still view's frames, kept from frame to
@@ -399,37 +390,6 @@ const EFFECT_TARGETS: [&str; MAX_EFFECTS] = [
     "effectColor7",
 ];
 
-/// Motion blur's passes and their targets, in order.
-const MOTION_BLUR_PASSES: [&str; motion_blur::STEPS] = [
-    "MotionBlurSetup",
-    "MotionBlurLongest",
-    "MotionBlurTiles",
-    "MotionBlurSpread",
-    "MotionBlurGather",
-];
-const MOTION_BLUR_TARGETS: [&str; motion_blur::STEPS] = [
-    "motionBlurStreaks",
-    "motionBlurLongest",
-    "motionBlurTiles",
-    "motionBlurSpread",
-    "motionBlurColor",
-];
-/// The copy of the scene's color after the opaque pass, which the resolve compares with the
-/// composited color to find where a blended surface drew.
-const TAA_OPAQUE_PASS: &str = "TaaOpaque";
-const TAA_OPAQUE: &str = "taaOpaqueColor";
-/// The resolve's step, and the copy into each of the two histories.
-const TAA_RESOLVE_PASS: &str = "TaaResolve";
-const TAA_COPY_PASSES: [&str; 2] = ["TaaCopy0", "TaaCopy1"];
-/// The resolve's target, which the chain after it reads in place of the scene color.
-const TAA_COLOR: &str = "taaColor";
-/// The kept targets that hold the resolved color of the last frame of each parity.
-const TAA_HISTORIES: [&str; 2] = ["taaHistory0", "taaHistory1"];
-/// The temporal upscale's first step into the target of each parity, what it keeps there, and the
-/// step that rebuilds the canvas.
-const UPSCALE_CONVERT_PASSES: [&str; 2] = ["UpscaleConvert0", "UpscaleConvert1"];
-const UPSCALE_CONVERTED: [&str; 2] = ["upscaleConverted0", "upscaleConverted1"];
-const UPSCALE_PASS: &str = "Upscale";
 /// The cloud step of the camera's view, then of each mirror, into each of its two histories, and
 /// the kept targets that hold the clouds averaged up to the last frame that wrote each.
 const CLOUD_PASSES: [[&str; 2]; HISTORIES] = [
@@ -461,19 +421,6 @@ const OUTLINE_MASK: &str = "outlineMask";
 /// draws.
 const TONE_CULLING: &str = "ToneCulling";
 const TONE_VISIBLE: &str = "toneVisible";
-/// The subsurface view's culling pass on WebGPU, and the buffer of its compacted instances and
-/// indirect draws.
-const SUBSURFACE_CULLING: &str = "SubsurfaceCulling";
-const SUBSURFACE_VISIBLE: &str = "subsurfaceVisible";
-/// The skin pass, and the light and the depth that it creates, which the steps read.
-const SKIN_PASS: &str = "Skin";
-const SKIN_LIGHT: &str = "skinLight";
-const SKIN_DEPTH: &str = "skinDepth";
-/// The subsurface blur's steps and the targets they create: the across step's, then the copy of
-/// the scene color with the blurred light, which the custom effects, depth of field, bloom and the
-/// final pass read.
-const SUBSURFACE_PASSES: [&str; subsurface::STEPS] = ["SubsurfaceAcross", "SubsurfaceDown"];
-const SUBSURFACE_TARGETS: [&str; subsurface::STEPS] = ["subsurfaceAcross", "subsurfaceColor"];
 /// The pick's id pass, which draws the camera's opaque objects where the scene's depth leaves
 /// them, and the target it creates, which the device resolves into one sample per pixel.
 const PICK_PASS: &str = "Pick";
@@ -675,8 +622,6 @@ pub(crate) enum Role {
     /// Draws the objects whose material has a scatter radius into the skin pass's target, from the
     /// subsurface view.
     SkinLight,
-    /// A step of the subsurface blur, by its place. The graph records it itself.
-    Subsurface(u8),
     /// A step of the features that share the screen texture. The graph records it itself.
     Screen(ScreenStep),
     /// A pass of the custom effects, a lone effect or a group, by its place among the effects'
@@ -685,10 +630,6 @@ pub(crate) enum Role {
     /// A pass of a feature that the graph records through [`FrameStep`], by its place. The builder
     /// records the binding of the camera's frame group for the passes that read it.
     Step(StepId, u8),
-    /// Draws step `0` of motion blur.
-    MotionBlur(u8),
-    /// A step of temporal anti-aliasing, by its place. The graph records it itself.
-    Taa(u8),
     /// A view's cloud step into one of its two histories: twice the place of the view among those
     /// that keep histories, the camera's first, plus the history from 0. The builder
     /// records. A frame draws the step of one history and leaves out the other.
@@ -772,23 +713,21 @@ fn numbered(name: &str, number: usize) -> Cow<'static, str> {
 }
 
 impl Role {
-    /// The blended surfaces that the builder draws in a pass of a feature, if any.
-    fn surfaces(self) -> Option<SortedRows> {
+    /// True for a pass whose targets start from zeros: the outline mask, the skin pass's light and
+    /// the pick's id target, whose 0 names no object, among them.
+    fn starts_empty(self) -> bool {
         match self {
-            Role::Step(step, pass) => step.surfaces(pass),
-            _ => None,
+            Role::Step(step, pass) => step.starts_empty(pass),
+            _ => matches!(
+                self,
+                Role::OutlineMask
+                    | Role::SkinLight
+                    | Role::Motion
+                    | Role::Pick
+                    | Role::ShadowTint(_)
+            ),
         }
     }
-}
-
-/// A group of passes that draws once its pipelines are built. The passes that a group allows
-/// differ between a frame that has them built and one that has not, so a change in that state
-/// declares the frame's passes again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum BuiltGroup {
-    MotionBlur,
-    Subsurface,
-    Taa,
 }
 
 /// The render graph of a frame builder's passes, the textures its draw lists made for the compiled
@@ -982,49 +921,6 @@ pub(crate) struct FrameGraph {
     inverse_projection: Option<Mat4>,
     /// The features that the graph records through [`FrameStep`].
     steps: Steps,
-    /// The subsurface blur's steps and their GPU objects, once the blur is first wanted.
-    subsurface_pass: Option<SubsurfacePass>,
-    /// The GPU objects that the blur's steps take.
-    subsurface_ids: SubsurfaceIds,
-    /// What the blur draws with in the frame, while the quality setting gives it taps on the HDR
-    /// path.
-    subsurface: Option<SubsurfaceFrame>,
-    /// True while some object's material has a scatter radius.
-    subsurface_objects: bool,
-    /// True once the blur's steps' pipelines draw: built, after the frame whose list created them.
-    subsurface_built: bool,
-    /// True when the declared passes hold the skin pass and the blur's steps.
-    subsurface_declared: bool,
-    /// The textures that the blur's steps read, found once for each compile of the graph.
-    subsurface_textures: CompileCache<SubsurfaceSources>,
-    /// Motion blur's steps, once a frame asked for them.
-    motion_blur_pass: Option<MotionBlurPass>,
-    motion_blur_ids: MotionBlurIds,
-    /// What the frame's motion blur draws with, or `None` while it is off.
-    motion_blur: Option<MotionBlurFrame>,
-    /// True when motion blur's pipelines are built.
-    motion_blur_built: bool,
-    /// The halvings of the tiles that motion blur's passes were declared with, or 0 while the frame
-    /// has none of them.
-    motion_blur_declared: u8,
-    /// The textures that motion blur's steps read, of one compile of the graph.
-    motion_blur_textures: CompileCache<MotionBlurSources>,
-    /// Temporal anti-aliasing's steps and their GPU objects, once the sketch first turns it on.
-    taa_pass: Option<TaaPass>,
-    /// The GPU objects that temporal anti-aliasing's steps take.
-    taa_ids: TaaIds,
-    /// What temporal anti-aliasing resolves with in the frame, while the sketch turns it on.
-    taa: Option<TaaFrame>,
-    /// True once temporal anti-aliasing's pipelines draw: built, after the frame whose list
-    /// created them.
-    taa_built: bool,
-    /// True while the declared passes hold the copy of the scene's color after the opaque pass,
-    /// which the resolve compares with the composited color.
-    taa_opaque_declared: bool,
-    /// True when the declared passes hold temporal anti-aliasing's steps.
-    taa_declared: bool,
-    /// The textures that its steps read, found once for each compile of the graph.
-    taa_textures: CompileCache<TaaSources>,
     /// The camera's cloud step in the frame, while the sky marches its clouds on the HDR path.
     clouds: Option<CloudFrame>,
     /// True when the declared passes hold the cloud step.
@@ -1279,26 +1175,6 @@ impl FrameGraph {
             effect_clock: [0.0; 2],
             inverse_projection: None,
             steps: Steps::new(ids.steps),
-            motion_blur_pass: None,
-            motion_blur_ids: ids.motion_blur,
-            motion_blur: None,
-            motion_blur_built: false,
-            motion_blur_declared: 0,
-            motion_blur_textures: CompileCache::default(),
-            subsurface_pass: None,
-            subsurface_ids: ids.subsurface,
-            subsurface: None,
-            subsurface_objects: false,
-            subsurface_built: false,
-            subsurface_declared: false,
-            subsurface_textures: CompileCache::default(),
-            taa_pass: None,
-            taa_ids: ids.taa,
-            taa: None,
-            taa_built: false,
-            taa_opaque_declared: false,
-            taa_declared: false,
-            taa_textures: CompileCache::default(),
             clouds: None,
             clouds_declared: false,
             clouds_restarted: false,
@@ -1363,6 +1239,7 @@ impl FrameGraph {
     /// Draws the scene into a target of `canvas`'s scene color, with the samples of its
     /// anti-aliasing mode, from the next frame on. The passes are declared again, and the plan's
     /// targets made again where they changed. The final pass takes the new mode.
+    #[optimize(size)]
     pub(crate) fn set_canvas(&mut self, canvas: CanvasOutput) {
         let CanvasOutput {
             scene_color,
@@ -1403,13 +1280,6 @@ impl FrameGraph {
         // as depth of field's steps do.
         self.screen.restart();
         self.steps.restart();
-        self.motion_blur_pass = None;
-        self.motion_blur_built = false;
-        // The blur's last step reads the depth's samples too.
-        self.subsurface_pass = None;
-        self.subsurface_built = false;
-        self.taa_pass = None;
-        self.taa_built = false;
         // The copy's target takes the scene color's format, which its pipeline draws into, and the
         // depth copy reads the depth's samples.
         self.transmission.restart();
@@ -1598,6 +1468,7 @@ impl FrameGraph {
     /// frame values: the reflections read the copy that the frame before made, through its view.
     /// `eye` is this frame's camera position in the world. It then keeps this frame's view, whose
     /// copy the next frame reads. Call it once a frame, after [`FrameGraph::prepare`].
+    #[optimize(size)]
     pub(crate) fn write_screen_values(&mut self, uniform: &mut FrameUniform, eye: [f64; 3]) {
         let (frame, copy) = (self.screen_frame(), self.copy_texture());
         self.screen.write_values(uniform, eye, frame, copy);
@@ -1830,16 +1701,6 @@ impl FrameGraph {
         } else {
             0
         };
-        let motion_blur = if self.motion_blur.is_some() {
-            MotionBlurPass::UPLOAD_BYTES
-        } else {
-            0
-        };
-        let subsurface = if self.subsurface.is_some() {
-            SubsurfacePass::UPLOAD_BYTES
-        } else {
-            0
-        };
         let motion = if self.motion_view {
             motion::VIEW_UPLOAD_BYTES
         } else {
@@ -1860,11 +1721,6 @@ impl FrameGraph {
         } else {
             0
         };
-        let taa = if self.taa.is_some() {
-            TaaPass::UPLOAD_BYTES
-        } else {
-            0
-        };
         FinalPass::UPLOAD_BYTES
             + still
             + if self.two_step_declared {
@@ -1875,12 +1731,9 @@ impl FrameGraph {
             + self.screen.upload_bound(self.screen_frame())
             + effects
             + self.steps.upload_bound()
-            + motion_blur
-            + subsurface
             + motion
             + fullscreen
             + compute
-            + taa
     }
 
     /// True when the final pass takes the scene color to the canvas, and false when the resolve
@@ -1959,6 +1812,7 @@ impl FrameGraph {
     /// Declares the passes again from the last views, for a change that only the declarations
     /// follow, such as the render scale's range changing. It allocates, so it stays off the frame
     /// loop: a frames' render scale changing must not declare anything again.
+    #[optimize(size)]
     fn redeclare(&mut self) {
         if self.declared_views.is_empty() {
             self.declared = false;
@@ -1999,6 +1853,7 @@ impl FrameGraph {
 
     /// Switches on the pass that takes the scene color to the canvas, and off the others, with the
     /// mask's passes while the mask draws.
+    #[optimize(size)]
     fn enable_outputs(&mut self) {
         let masks = self.mask_draws();
         if let Some(Outputs {
@@ -2089,6 +1944,7 @@ impl FrameGraph {
     /// declared again when the number of effects, their depth reads or their joins change, each
     /// effect then alone until [`FrameGraph::request_pipelines`] finds its group's pipeline built;
     /// new templates or uniforms change only what the frames draw.
+    #[optimize(size)]
     pub(crate) fn set_effects(
         &mut self,
         effects: &[Effect],
@@ -2168,15 +2024,24 @@ impl FrameGraph {
         self.graph.plan().map_or(0, |plan| plan.memory_generation())
     }
 
-    /// The resource that holds the scene's lit color: the subsurface blur's copy while its passes
-    /// are declared, or else the scene color. The volumetric fog's apply step reads it.
-    fn lit_output(&self) -> &'static str {
-        if self.taa_declared && !self.upscales() {
-            TAA_COLOR
-        } else if self.subsurface_declared {
-            SUBSURFACE_TARGETS[subsurface::STEPS - 1]
+    /// The resource that temporal anti-aliasing reads the scene's color from: the subsurface blur's
+    /// copy while its passes are declared, or else the scene color.
+    fn unresolved_output(&self) -> &'static str {
+        if self.steps.subsurface.declared() {
+            subsurface::COLOR
         } else {
             SCENE_COLOR
+        }
+    }
+
+    /// The resource that holds the scene's lit color: the target of temporal anti-aliasing's resolve
+    /// while its passes are declared, or else the color that it would read. The volumetric fog's
+    /// apply step reads it.
+    fn lit_output(&self) -> &'static str {
+        if self.steps.taa.declared() && !self.upscales() {
+            taa::COLOR
+        } else {
+            self.unresolved_output()
         }
     }
 
@@ -2196,21 +2061,6 @@ impl FrameGraph {
         match self.unit_count {
             0 => self.scene_output(),
             count => EFFECT_TARGETS[count - 1],
-        }
-    }
-
-    /// Turns temporal anti-aliasing on with what the frame resolves with, or off with `None`, for
-    /// the next frames. The passes are declared again only when it starts or stops drawing. The
-    /// 8-bit path draws none.
-    pub(crate) fn set_taa(&mut self, taa: Option<TaaFrame>) {
-        let was = (self.taa_draws(), self.upscales());
-        // The upscale's steps read the scene's one sample for each pixel, on WebGPU.
-        let one_sample = self.gpu_culling && self.samples == 1;
-        self.taa = taa
-            .filter(|_| self.scene_color.is_hdr())
-            .filter(|frame| one_sample || !frame.upscales());
-        if (self.taa_draws(), self.upscales()) != was {
-            self.declared = false;
         }
     }
 
@@ -2298,24 +2148,25 @@ impl FrameGraph {
         })
     }
 
-    /// True while temporal anti-aliasing draws: on, on the HDR path, with its pipelines built, and
-    /// where the device draws the motion target at the scene's samples.
-    pub(crate) fn taa_draws(&self) -> bool {
-        self.taa.is_some() && self.taa_built && self.motion_supported()
+    /// True while the graph holds the temporal upscale's steps.
+    fn upscale_declared(&self) -> bool {
+        self.steps.taa.declared() && self.upscales()
+    }
+
+    /// The resource that the second step of the two-step final pass reads: the whole canvas's picture
+    /// while the graph holds the temporal upscale, which rebuilds it from the first step's target, or
+    /// else that target.
+    fn shown_output(&self) -> &'static str {
+        if self.upscale_declared() {
+            taa::COLOR
+        } else {
+            OUTPUT_COLOR
+        }
     }
 
     /// True while the temporal upscale takes the resolve's place.
     fn upscales(&self) -> bool {
-        self.taa.is_some_and(|frame| frame.upscales())
-    }
-
-    /// Temporal anti-aliasing's steps, made for the scene depth's samples when first asked for.
-    /// WebGL2 has no multisampled textures: its backend gives the resolve a copy of one depth
-    /// sample.
-    fn taa_steps(&mut self) -> &mut TaaPass {
-        let samples = if self.gpu_culling { self.samples } else { 1 };
-        self.taa_pass
-            .get_or_insert_with(|| TaaPass::new(self.taa_ids, samples))
+        (self.steps.taa.frame()).is_some_and(|frame| frame.upscales())
     }
 
     /// The resource that holds the scene's color before bloom and the final pass: the image of the
@@ -2332,8 +2183,8 @@ impl FrameGraph {
     /// The resource that holds the scene's color before the moment layer's anti-aliasing: motion
     /// blur's target while its steps are declared, or else the color that they would read.
     fn unsmoothed_output(&self) -> &'static str {
-        if self.motion_blur_declared > 0 {
-            MOTION_BLUR_TARGETS[motion_blur::STEPS - 1]
+        if self.steps.motion_blur.declared() {
+            motion_blur::COLOR
         } else {
             self.focused_output()
         }
@@ -2353,45 +2204,15 @@ impl FrameGraph {
     /// The 8-bit path draws none of them.
     #[optimize(size)]
     pub(crate) fn set_steps(&mut self, settings: &SceneSettings, view: &StepView<'_>) {
-        let hdr = self.scene_color.is_hdr();
-        if self.steps.set_frames(settings, view, hdr) {
+        let device = self.step_device();
+        if self.steps.set_frames(settings, view, device) {
             self.declared = false;
         }
-    }
-
-    /// Turns motion blur on with what the frame draws it with, or off with `None`, for the next
-    /// frames. The passes are declared again only when it starts or stops drawing, or its tiles
-    /// change size, so a moving camera changes only the steps' blocks. The 8-bit path draws no
-    /// motion blur.
-    pub(crate) fn set_motion_blur(&mut self, frame: Option<MotionBlurFrame>) {
-        let was = self.motion_blur_draws();
-        self.motion_blur = frame.filter(|_| self.scene_color.is_hdr());
-        let halvings = self.motion_blur.map_or(0, |frame| frame.halvings);
-        if self.motion_blur_draws() != was
-            || (self.motion_blur_declared > 0 && halvings != self.motion_blur_declared)
-        {
-            self.declared = false;
-        }
-    }
-
-    /// True while motion blur draws: the sketch turned it on on the HDR path, and its pipelines are
-    /// built. Until then the frames draw without it.
-    fn motion_blur_draws(&self) -> bool {
-        self.motion_blur.is_some() && self.motion_blur_built
     }
 
     /// The motion pass's test for objects that jumped, which only motion blur asks for.
     pub(crate) fn jump_test(&self) -> JumpTest {
-        self.motion_blur
-            .map_or(JumpTest::default(), |frame| frame.jump)
-    }
-
-    /// Motion blur's steps, made for the scene's samples when first asked for. WebGL2 has no
-    /// multisampled textures: its backend gives the steps a copy of one depth sample.
-    fn motion_blur_steps(&mut self) -> &mut MotionBlurPass {
-        let (samples, multisampled) = (self.samples, self.gpu_culling);
-        self.motion_blur_pass
-            .get_or_insert_with(|| MotionBlurPass::new(self.motion_blur_ids, samples, multisampled))
+        (self.steps.motion_blur.frame()).map_or(JumpTest::default(), |frame| frame.jump)
     }
 
     /// Records the creation of the compute pipelines that the features before the final pass need, in
@@ -2415,6 +2236,7 @@ impl FrameGraph {
             color: self.scene_color,
             scene_samples: self.samples,
             compute: self.gpu_culling,
+            draws_motion: self.motion_supported(),
         }
     }
 
@@ -2474,6 +2296,26 @@ impl FrameGraph {
         }
     }
 
+    /// Declares the passes of the feature that `of` gives that read the display color of the two-step
+    /// final pass's first step (see [`FrameStep::declare_shown`]).
+    #[optimize(size)]
+    fn declare_step_shown<T: FrameStep>(
+        &mut self,
+        of: impl Fn(&mut Steps) -> &mut StepSlot<T>,
+        (views, named): (&[View], &[ViewPassNames]),
+    ) {
+        if let Some((frame, passes)) = of(&mut self.steps).declared_for() {
+            let mut declare = Declare {
+                graph: self,
+                views,
+                named,
+                step: T::ID,
+                passes,
+            };
+            T::declare_shown(&frame, &mut declare);
+        }
+    }
+
     /// Adds the passes of the screen texture's features that `declare` gives.
     fn declare_screen(
         &mut self,
@@ -2517,6 +2359,7 @@ impl FrameGraph {
 
     /// Uploads for the feature before the final pass that `of` gives while it draws and the final
     /// pass runs. It rests in every other frame, and in one that loads only.
+    #[optimize(size)]
     fn upload_final_step<T: FinalStep>(
         &mut self,
         of: impl Fn(&mut Steps) -> &mut StepSlot<T>,
@@ -2544,6 +2387,7 @@ impl FrameGraph {
             scale: self.scale,
             textures_made: self.textures_made,
             draws: self.frame_draws,
+            two_step: self.two_step_runs(),
         }
     }
 
@@ -2553,29 +2397,9 @@ impl FrameGraph {
         (meter.draws() && self.final_runs()).then(|| meter.pass().texel())
     }
 
-    /// Turns the subsurface blur on with what the frame draws it with, or off with `None`, for the
-    /// next frames, while `objects` says that some object's material has a scatter radius. The
-    /// passes are declared again only when the blur starts or stops drawing, so a moving camera
-    /// changes only the steps' blocks. The 8-bit path draws no blur.
-    pub(crate) fn set_subsurface(&mut self, frame: Option<SubsurfaceFrame>, objects: bool) {
-        let was = self.subsurface_draws();
-        self.subsurface = frame.filter(|_| self.scene_color.is_hdr());
-        self.subsurface_objects = objects;
-        if self.subsurface_draws() != was {
-            self.declared = false;
-        }
-    }
-
-    /// True while the blur is wanted: the quality setting gives it taps on the HDR path, and some
-    /// object's material has a scatter radius.
-    fn subsurface_wanted(&self) -> bool {
-        self.subsurface.is_some() && self.subsurface_objects
-    }
-
-    /// True while the subsurface blur draws: it is wanted, and its steps' pipelines are built.
-    /// Until then the frames draw without it.
+    /// True while the subsurface blur draws, so the frame builder draws the skin pass.
     pub(crate) fn subsurface_draws(&self) -> bool {
-        self.subsurface_wanted() && self.subsurface_built
+        self.steps.subsurface.draws()
     }
 
     /// What the skin pass's pipelines draw into: its light's format and its own depth, of one
@@ -2588,16 +2412,6 @@ impl FrameGraph {
             permutation: 0,
             mask_format: format::NONE,
         }
-    }
-
-    /// The subsurface blur's steps, made for the scene depth's samples when first asked for.
-    /// WebGL2 has no multisampled textures: its backend gives the down step a copy of one sample.
-    fn subsurface_steps(&mut self) -> &mut SubsurfacePass {
-        let samples = if self.gpu_culling { self.samples } else { 1 };
-        let rows_from_bottom = !self.gpu_culling;
-        let ids = self.subsurface_ids;
-        self.subsurface_pass
-            .get_or_insert_with(|| SubsurfacePass::new(ids, samples, rows_from_bottom))
     }
 
     /// Plans the effects' passes: the units of the effects before `fold`, with each group whose
@@ -2635,7 +2449,7 @@ impl FrameGraph {
     fn may_fold(&self) -> bool {
         !self.steps.bloom.wanted()
             && !self.steps.dof.wanted()
-            && self.motion_blur.is_none()
+            && !self.steps.motion_blur.wanted()
             && !self.steps.local_exposure.wanted()
             && !self.final_pass.fxaa()
             && !self.two_step_declared
@@ -2654,6 +2468,7 @@ impl FrameGraph {
     /// texture that starts or stops showing a target, or new reads. A view switched on or off
     /// switches its passes, and new layers go to each view's opaque pass, depth prepass and
     /// occluders' pass, which change no plan.
+    #[optimize(size)]
     pub(crate) fn sync_views(&mut self, views: &[View], names: &[ViewNames]) {
         let declares = |view: &View| {
             let target = view.target();
@@ -2902,6 +2717,7 @@ impl FrameGraph {
     /// Only a view with a target of its own may rest. One that draws into the scene color must
     /// leave the plan instead: the frame would skip its pass, and with it the scene color's last
     /// resolve, so the final pass would show an earlier picture.
+    #[optimize(size)]
     fn enable_views(&mut self) {
         for place in 0..self.view_passes.len() {
             let (index, pass) = self.view_passes[place];
@@ -3461,19 +3277,8 @@ impl FrameGraph {
         let lines = self.add(lines, Role::DebugLines);
         self.graph.set_enabled(lines, false);
         self.debug_lines = Some(lines);
-        // The copy holds the color that the opaque pass and the debug lines leave, before a
-        // blended surface draws over it, so the resolve can tell where this frame blended. It
-        // reads the scene color so far, which places it between the two passes. It draws whenever
-        // the resolve does, so the bind group that reads it is always the copy.
-        self.taa_opaque_declared = self.taa_draws() && !views.is_empty();
-        if self.taa_opaque_declared {
-            let size = view_size(&views[ViewId::CAMERA.index()]);
-            let copy = Pass::new(TAA_OPAQUE_PASS, PassKind::Fullscreen)
-                .size(size)
-                .reads_so_far(SCENE_COLOR)
-                .creates(TAA_OPAQUE, Target::color(taa::FORMAT));
-            self.add(copy, Role::Taa(taa::OPAQUE_STEP as u8));
-        }
+        let scene = (views, named.as_slice());
+        self.declare_step(|steps| &mut steps.taa, scene);
         let screen = self.screen_plan();
         let copied = self.transmission.draws() || screen.reads_last_copy() || screen.estimate;
         self.transmission.note_declared(copied && !views.is_empty());
@@ -3499,7 +3304,6 @@ impl FrameGraph {
                 self.declare_screen(|plan, add| plan.declare_estimate(no_clear, add));
             }
         }
-        let scene = (views, named.as_slice());
         self.declare_step(|steps| &mut steps.depth_copy, scene);
         self.declare_step(|steps| &mut steps.single, scene);
         for (index, view) in views.iter().enumerate() {
@@ -3577,7 +3381,7 @@ impl FrameGraph {
         // The motion target is drawn while the debug view shows it, and while the temporal resolve
         // or motion blur reads it.
         self.motion_declared =
-            (self.motion_view_draws() || self.taa_draws() || self.motion_blur_draws())
+            (self.motion_view_draws() || self.steps.taa.draws() || self.steps.motion_blur.draws())
                 && !views.is_empty();
         if self.motion_declared {
             self.declare_motion(color.samples);
@@ -3587,28 +3391,12 @@ impl FrameGraph {
             .extend(views.iter().map(|view| view.target().enabled));
         self.enable_views();
         self.declare_outline(color.samples);
-        self.subsurface_declared = self.subsurface_draws() && !views.is_empty();
-        if self.subsurface_declared {
-            self.declare_subsurface(views, &named);
-        }
-        self.taa_declared = self.taa_draws() && self.motion_supported();
-        if self.taa_declared {
-            if self.upscales() {
-                self.declare_upscale_inputs();
-            } else {
-                self.declare_taa();
-            }
-        }
+        self.declare_step(|steps| &mut steps.subsurface, scene);
+        self.declare_step_after(|steps| &mut steps.taa, scene);
         self.declare_step(|steps| &mut steps.fog, scene);
         self.declare_effects();
         self.declare_step(|steps| &mut steps.dof, scene);
-        self.motion_blur_declared = match self.motion_blur {
-            Some(frame) if self.motion_blur_draws() && !views.is_empty() => {
-                self.declare_motion_blur(frame.halvings);
-                frame.halvings
-            }
-            _ => 0,
-        };
+        self.declare_step(|steps| &mut steps.motion_blur, scene);
         self.declare_step_after(|steps| &mut steps.moment, scene);
         // The still accumulation blends the color that the final pass would show, so it follows
         // every step that writes that color, the moment layer's anti-aliasing among them.
@@ -3628,11 +3416,9 @@ impl FrameGraph {
         let output = two_step.then(|| self.declare_output());
         // At the whole canvas's scale the final pass reads the scene's color, and below it the
         // first step's target, or the canvas that the temporal upscale rebuilt from that target.
-        let upscaled = two_step && self.taa_declared && self.upscales();
-        if upscaled {
-            self.declare_upscale();
+        if two_step {
+            self.declare_step_shown(|steps| &mut steps.taa, scene);
         }
-        let display = if upscaled { TAA_COLOR } else { OUTPUT_COLOR };
         let (name, outlined, role) = if blooms {
             ("FinalBloom", "FinalBloomOutline", Role::FinalBloom)
         } else {
@@ -3643,7 +3429,7 @@ impl FrameGraph {
             .reads(self.color_output())
             .writes(CANVAS);
         if two_step {
-            final_pass = final_pass.reads(display);
+            final_pass = final_pass.reads(self.shown_output());
         }
         if self.folded.is_some_and(|first| self.folded_depth(first)) {
             final_pass = final_pass.reads(SCENE_DEPTH);
@@ -3922,52 +3708,6 @@ impl FrameGraph {
         self.outline_passes.push(pass);
     }
 
-    /// Declares the subsurface blur's passes: on WebGPU the subsurface view's culling pass, then
-    /// the skin pass, which draws with the camera's lights, shadows, ambient occlusion and the
-    /// textures that the camera's view reads, into a light and a depth of its own; then the across
-    /// step, which reads the skin pass's light, and the down step, which reads it with the across
-    /// step's target and the scene's color and depth as every pass leaves them.
-    fn declare_subsurface(&mut self, views: &[View], named: &[ViewPassNames]) {
-        let mut pass = Pass::new(SKIN_PASS, PassKind::Scene)
-            .creates(SKIN_LIGHT, Target::color(subsurface::SKIN_FORMAT))
-            .creates(SKIN_DEPTH, Target::depth(DEPTH_FORMAT));
-        if self.gpu_culling {
-            let culling = Pass::new(SUBSURFACE_CULLING, PassKind::Compute)
-                .reads(OBJECTS)
-                .creates_buffer(SUBSURFACE_VISIBLE);
-            self.add(culling, Role::Cull(ViewId::SUBSURFACE));
-            pass = pass.reads(SUBSURFACE_VISIBLE).reads(LIGHT_GRID);
-        }
-        if self.skins() {
-            pass = pass.reads(SKINNED);
-        }
-        if self.shadow_map {
-            pass = pass.reads(SHADOW_MAP).reads(SHADOW_ATLAS);
-        }
-        if self.screen_plan().ao {
-            pass = pass.reads(screen::TARGET);
-        }
-        if self.transmission.declared() {
-            pass = pass.reads(transmission::COLOR);
-        }
-        let pass = reads_targets(pass, views, named, ViewId::CAMERA.index());
-        self.add(pass, Role::SkinLight);
-        let across = Pass::new(SUBSURFACE_PASSES[0], PassKind::Fullscreen)
-            .reads(SKIN_LIGHT)
-            .creates(
-                SUBSURFACE_TARGETS[0],
-                Target::color(subsurface::ACROSS_FORMAT),
-            );
-        self.add(across, Role::Subsurface(0));
-        let down = Pass::new(SUBSURFACE_PASSES[1], PassKind::Fullscreen)
-            .reads(SKIN_LIGHT)
-            .reads(SUBSURFACE_TARGETS[0])
-            .reads(SCENE_COLOR)
-            .reads(SCENE_DEPTH)
-            .creates(SUBSURFACE_TARGETS[1], Target::color(subsurface::FORMAT));
-        self.add(down, Role::Subsurface(1));
-    }
-
     /// Declares the motion passes, after the transparent passes: where the device draws the motion
     /// target, on WebGPU the motion view's culling pass, then the motion pass, which draws into a
     /// target of the scene's `samples` with the scene's depth; then the motion debug view's step,
@@ -4088,115 +3828,6 @@ impl FrameGraph {
             }
         }
         pass
-    }
-
-    /// Declares temporal anti-aliasing's steps: the resolve reads the lit color as the subsurface
-    /// blur leaves it, the scene's depth and the motion target, and both histories as the last
-    /// frames left them, and creates its target; a copy step for each history then copies that
-    /// target into it. Each frame records only the copy of its parity (see
-    /// [`FrameGraph::draws`]).
-    fn declare_taa(&mut self) {
-        let input = if self.subsurface_declared {
-            SUBSURFACE_TARGETS[subsurface::STEPS - 1]
-        } else {
-            SCENE_COLOR
-        };
-        for name in TAA_HISTORIES {
-            self.graph
-                .keep(name, Target::color(taa::FORMAT), Size::Full);
-        }
-        let resolve = Pass::new(TAA_RESOLVE_PASS, PassKind::Fullscreen)
-            .reads(input)
-            .reads(SCENE_DEPTH)
-            .reads(MOTION_TARGET)
-            .reads_so_far(TAA_HISTORIES[0])
-            .reads_so_far(TAA_HISTORIES[1])
-            .creates(TAA_COLOR, Target::color(taa::FORMAT));
-        let resolve = if self.taa_opaque_declared {
-            resolve.reads(TAA_OPAQUE)
-        } else {
-            resolve
-        };
-        self.add(resolve, Role::Taa(taa::RESOLVE_STEP as u8));
-        for (index, name) in TAA_HISTORIES.into_iter().enumerate() {
-            let copy = Pass::new(TAA_COPY_PASSES[index], PassKind::Fullscreen)
-                .reads(TAA_COLOR)
-                .writes(name);
-            self.add(copy, Role::Taa(taa::COPY_STEPS[index] as u8));
-        }
-    }
-
-    /// Declares the temporal upscale's first step: it reads the lit color, the copy of the opaque
-    /// color, the scene's depth and the motion target, and keeps what it finds for this frame and
-    /// the next in the target of the frame's parity, at the render size.
-    fn declare_upscale_inputs(&mut self) {
-        let input = if self.subsurface_declared {
-            SUBSURFACE_TARGETS[subsurface::STEPS - 1]
-        } else {
-            SCENE_COLOR
-        };
-        let target = Target::color(taa::FORMAT);
-        for (index, name) in UPSCALE_CONVERTED.into_iter().enumerate() {
-            self.graph.keep(name, target, Size::Scaled(0));
-            self.graph.keep(TAA_HISTORIES[index], target, Size::Canvas);
-        }
-        for (index, name) in UPSCALE_CONVERTED.into_iter().enumerate() {
-            let convert = Pass::new(UPSCALE_CONVERT_PASSES[index], PassKind::Fullscreen)
-                .size(Size::Scaled(0))
-                .reads(input)
-                .reads(SCENE_DEPTH)
-                .reads(MOTION_TARGET)
-                .reads(TAA_OPAQUE)
-                .writes(name);
-            self.add(convert, Role::Taa(taa::CONVERT_STEPS[index] as u8));
-        }
-    }
-
-    /// Declares the temporal upscale: it reads the smaller picture's display color, what the first
-    /// step kept of this frame and the last, and both histories, and creates the whole canvas's
-    /// picture, which a copy step for each history then keeps.
-    fn declare_upscale(&mut self) {
-        let upscale = Pass::new(UPSCALE_PASS, PassKind::Fullscreen)
-            .size(Size::Canvas)
-            .reads(OUTPUT_COLOR)
-            .reads(UPSCALE_CONVERTED[0])
-            .reads(UPSCALE_CONVERTED[1])
-            .reads_so_far(TAA_HISTORIES[0])
-            .reads_so_far(TAA_HISTORIES[1])
-            .creates(TAA_COLOR, Target::color(taa::FORMAT));
-        self.add(upscale, Role::Taa(taa::RESOLVE_STEP as u8));
-        for (index, name) in TAA_HISTORIES.into_iter().enumerate() {
-            let copy = Pass::new(TAA_COPY_PASSES[index], PassKind::Fullscreen)
-                .size(Size::Canvas)
-                .reads(TAA_COLOR)
-                .writes(name);
-            self.add(copy, Role::Taa(taa::COPY_STEPS[index] as u8));
-        }
-    }
-
-    /// Declares motion blur's steps, with tiles of `halvings` halvings: the setup reads the scene
-    /// depth and the motion target, each step after it the target before it, and the gather the
-    /// scene's color as the lens leaves it, the streaks and the tiles.
-    fn declare_motion_blur(&mut self, halvings: u8) {
-        let input = self.focused_output();
-        for step in 0..motion_blur::STEPS {
-            let mut pass = Pass::new(MOTION_BLUR_PASSES[step], PassKind::Fullscreen)
-                .size(motion_blur::target_size(step, halvings));
-            pass = match step {
-                0 if self.motion_supported() => pass.reads(SCENE_DEPTH).reads(MOTION_TARGET),
-                0 => pass.reads(SCENE_DEPTH),
-                1..=3 => pass.reads(MOTION_BLUR_TARGETS[step - 1]),
-                _ => pass
-                    .reads(input)
-                    .reads(MOTION_BLUR_TARGETS[0])
-                    .reads(MOTION_BLUR_TARGETS[3]),
-            };
-            pass = pass.creates(
-                MOTION_BLUR_TARGETS[step],
-                Target::color(motion_blur::FORMAT),
-            );
-            self.add(pass, Role::MotionBlur(step as u8));
-        }
     }
 
     /// The pass, which also reads bloom's base level while the graph holds bloom's passes.
@@ -4439,6 +4070,7 @@ impl FrameGraph {
     /// textures where the canvas or the plan changed, so the frame's targets match the canvas. The
     /// frame draws at render scale `scale`. A new render scale makes again only the textures whose
     /// size follows it ([`Size::Scaled`]).
+    #[optimize(size)]
     pub(crate) fn prepare(
         &mut self,
         list: &mut DrawList,
@@ -4521,13 +4153,7 @@ impl FrameGraph {
                 })*
             };
         }
-        forget!(
-            effect_pass,
-            motion_blur_pass,
-            subsurface_pass,
-            taa_pass,
-            view_copies
-        );
+        forget!(effect_pass, view_copies);
     }
 
     /// Starts each compute pass's frame: the state that its first run writes, and the state that
@@ -4687,47 +4313,6 @@ impl FrameGraph {
         compute.is_none_or(|pass| pass.steps > 0) && fallback.is_none_or(|pass| pass.steps > 0)
     }
 
-    /// True when `group`'s pipelines are built, as the last frame found them.
-    fn built(&self, group: BuiltGroup) -> bool {
-        match group {
-            BuiltGroup::MotionBlur => self.motion_blur_built,
-            BuiltGroup::Subsurface => self.subsurface_built,
-            BuiltGroup::Taa => self.taa_built,
-        }
-    }
-
-    /// True when `group` draws with the built state as it stands.
-    fn built_draws(&self, group: BuiltGroup) -> bool {
-        match group {
-            BuiltGroup::MotionBlur => self.motion_blur_draws(),
-            BuiltGroup::Subsurface => self.subsurface_draws(),
-            BuiltGroup::Taa => self.taa_draws(),
-        }
-    }
-
-    /// Marks the passes that the frame declared as gone, so the next frame declares them again.
-    fn declare_again(&mut self) {
-        self.declared = false;
-    }
-
-    /// Records that the pipelines of `group` are `built` now, and calls `again` when the passes
-    /// that its built pipelines allow differ from the last frame's, so the frame declares its
-    /// passes again.
-    fn note_built(&mut self, group: BuiltGroup, built: bool, again: fn(&mut Self)) {
-        if self.built(group) == built {
-            return;
-        }
-        let drew = self.built_draws(group);
-        match group {
-            BuiltGroup::MotionBlur => self.motion_blur_built = built,
-            BuiltGroup::Subsurface => self.subsurface_built = built,
-            BuiltGroup::Taa => self.taa_built = built,
-        }
-        if self.built_draws(group) != drew {
-            again(self);
-        }
-    }
-
     /// Asks `pipelines` for the pipelines of the graph's own passes: the final pass's, and those of
     /// bloom and ambient occlusion while the sketch turns them on. A builder asks before it records
     /// the pipelines that its frame creates. Frames that resolve into the canvas ask too, so the
@@ -4794,26 +4379,8 @@ impl FrameGraph {
             self.declared = false;
         }
         self.request_step(|steps| &mut steps.dof, pipelines, pipelines_built);
-        let blur_built = self.motion_blur.is_some() && {
-            let steps = self.motion_blur_steps();
-            steps.request_pipelines(pipelines);
-            pipelines.all_built(steps.pipeline_ids(), pipelines_built)
-        };
-        self.note_built(
-            BuiltGroup::MotionBlur,
-            blur_built,
-            FrameGraph::declare_again,
-        );
-        let subsurface_built = self.subsurface_wanted() && {
-            let steps = self.subsurface_steps();
-            steps.request_pipelines(pipelines);
-            pipelines.all_built(steps.pipeline_ids(), pipelines_built)
-        };
-        self.note_built(
-            BuiltGroup::Subsurface,
-            subsurface_built,
-            FrameGraph::declare_again,
-        );
+        self.request_step(|steps| &mut steps.motion_blur, pipelines, pipelines_built);
+        self.request_step(|steps| &mut steps.subsurface, pipelines, pipelines_built);
         let device = self.step_device();
         self.steps
             .exposure
@@ -4821,13 +4388,7 @@ impl FrameGraph {
         self.steps
             .local_exposure
             .request_pipelines(device, pipelines, pipelines_built, true);
-        let upscales = self.upscales();
-        let taa_built = self.taa.is_some() && {
-            let steps = self.taa_steps();
-            steps.request_pipelines(pipelines, upscales);
-            pipelines.all_built(steps.pipeline_ids(), pipelines_built)
-        };
-        self.note_built(BuiltGroup::Taa, taa_built, FrameGraph::declare_again);
+        self.request_step(|steps| &mut steps.taa, pipelines, pipelines_built);
         self.request_step(|steps| &mut steps.fog, pipelines, pipelines_built);
         let permutation = self.scene_color.permutation();
         let copy_built = self.copy_wanted() && {
@@ -4957,6 +4518,7 @@ impl FrameGraph {
     /// grades with `grading`. Call it after [`FrameGraph::prepare`], and after the frame's texture
     /// uploads, so a color grading table whose last texels this frame uploads grades it.
     #[allow(clippy::too_many_arguments)]
+    #[optimize(size)]
     pub(crate) fn upload(
         &mut self,
         list: &mut DrawList,
@@ -4980,13 +4542,13 @@ impl FrameGraph {
             buffer_bytes,
             made,
         )?;
-        self.upload_subsurface(list, arena)?;
+        self.upload_step(|steps| &mut steps.subsurface, list, arena)?;
         self.upload_effects(list, arena)?;
         self.upload_fullscreen(list, arena)?;
         self.upload_compute(list, arena)?;
         self.upload_step(|steps| &mut steps.dof, list, arena)?;
         self.upload_motion_blur(list, arena)?;
-        self.upload_taa(list, arena)?;
+        self.upload_step(|steps| &mut steps.taa, list, arena)?;
         self.upload_accumulate(list, arena)?;
         self.upload_final_step(|steps| &mut steps.exposure, list, arena)?;
         self.upload_final_step(|steps| &mut steps.local_exposure, list, arena)?;
@@ -5120,10 +4682,10 @@ impl FrameGraph {
             .prepare(list, arena, &first, made, two_step)?;
         // The temporal upscale hands the second step the whole canvas's picture, which it then only
         // sharpens and grades.
-        let upscaled = self.taa_declared && self.upscales();
+        let upscaled = self.upscale_declared();
         let second = FinalInputs {
             color: self
-                .sampled_id(if upscaled { TAA_COLOR } else { OUTPUT_COLOR })
+                .sampled_id(self.shown_output())
                 .expect("the two-step pass reads the first step's target"),
             render_size: if upscaled { self.canvas } else { render_size },
             bloom: None,
@@ -5184,6 +4746,7 @@ impl FrameGraph {
     /// Records the custom effects' objects and blocks while effects run, and binds each effect to
     /// the textures it reads.
     #[inline(never)]
+    #[optimize(size)]
     fn upload_effects(
         &mut self,
         list: &mut DrawList,
@@ -5253,6 +4816,7 @@ impl FrameGraph {
     /// Records what the motion debug view's step reads while it draws: its objects, its block and
     /// its bind group, with the motion target's texture, or a blank one where the device draws
     /// none, and the scene depth's.
+    #[optimize(size)]
     fn prepare_motion_view(
         &mut self,
         list: &mut DrawList,
@@ -5285,6 +4849,7 @@ impl FrameGraph {
     /// Records the full-screen passes' objects and the block of each pass that runs in the plan,
     /// and binds each to the textures that it reads.
     #[inline(never)]
+    #[optimize(size)]
     fn upload_fullscreen(
         &mut self,
         list: &mut DrawList,
@@ -5376,6 +4941,7 @@ impl FrameGraph {
 
     /// Records the compute passes' objects and the block of each pass that runs in the plan, and
     /// binds each to its target.
+    #[optimize(size)]
     fn upload_compute(
         &mut self,
         list: &mut DrawList,
@@ -5384,7 +4950,7 @@ impl FrameGraph {
         if self.compute_views == 0 {
             return Ok(());
         }
-        let upscale = self.taa.and_then(|frame| frame.taa.upscale);
+        let upscale = (self.steps.taa.frame()).and_then(|frame| frame.taa.upscale);
         let counted = taa::counted_scale(upscale, self.scale);
         let frame = (self.canvas, self.scale, counted);
         let (clock, inverse, made) = (
@@ -5473,113 +5039,24 @@ impl FrameGraph {
         textures
     }
 
-    /// Records motion blur's objects and blocks while its steps are declared, and binds each step to
-    /// the textures it reads, found by name once for each compile of the graph.
+    /// Uploads motion blur's blocks as [`Self::upload_step`] does, with what its setup takes from the
+    /// graph: the blank motion texture where the device draws no motion, and the areas of the
+    /// camera's image that other views cover.
+    #[optimize(size)]
     fn upload_motion_blur(
         &mut self,
         list: &mut DrawList,
         arena: &mut UploadArena,
     ) -> Result<(), RecordError> {
-        let Some(frame) = self.motion_blur.filter(|_| self.motion_blur_declared > 0) else {
-            return Ok(());
-        };
-        let blank = if self.motion_supported() {
-            0
-        } else {
-            self.motion_step.blank(list)?
-        };
-        let mut found = self.motion_blur_textures;
-        let sources = found.get_or(self.plan_stamp(), || {
-            let id = |name: &str| {
-                self.sampled_id(name)
-                    .expect("each step of motion blur reads a planned texture")
-            };
-            MotionBlurSources {
-                color: id(self.focused_output()),
-                depth: id(SCENE_DEPTH),
-                motion: self.motion_target_id().unwrap_or(blank),
-                streaks: std::array::from_fn(|k| id(MOTION_BLUR_TARGETS[k])),
-            }
-        });
-        self.motion_blur_textures = found;
-        let (frame_size, made) = ((self.canvas, self.scale), self.textures_made);
-        self.motion_blur_steps()
-            .prepare(list, arena, frame_size, frame, sources, made)
-    }
-
-    /// Records the subsurface blur's objects and blocks while its passes are declared, and binds
-    /// each step to the textures it reads, found by name once for each compile of the graph.
-    #[inline(never)]
-    fn upload_subsurface(
-        &mut self,
-        list: &mut DrawList,
-        arena: &mut UploadArena,
-    ) -> Result<(), RecordError> {
-        let Some(frame) = self.subsurface.filter(|_| self.subsurface_declared) else {
-            return Ok(());
-        };
-        let mut found = self.subsurface_textures;
-        let sources = found.get_or(self.plan_stamp(), || {
-            let id = |name: &str| {
-                self.sampled_id(name)
-                    .expect("each step of the subsurface blur reads a planned texture")
-            };
-            SubsurfaceSources {
-                skin: id(SKIN_LIGHT),
-                across: id(SUBSURFACE_TARGETS[0]),
-                color: id(SCENE_COLOR),
-                depth: id(SCENE_DEPTH),
-            }
-        });
-        self.subsurface_textures = found;
-        let (frame_size, made) = ((self.canvas, self.scale), self.textures_made);
-        self.subsurface_steps()
-            .prepare(list, arena, frame_size, frame, sources, made)
-    }
-
-    /// Records temporal anti-aliasing's objects and block while its steps are declared, and binds
-    /// each step to the textures it reads, found by name once for each compile of the graph.
-    fn upload_taa(
-        &mut self,
-        list: &mut DrawList,
-        arena: &mut UploadArena,
-    ) -> Result<(), RecordError> {
-        let Some(frame) = self.taa.filter(|_| self.taa_declared) else {
-            return Ok(());
-        };
-        let upscales = self.upscales();
-        if upscales && !self.two_step_declared {
+        if !self.steps.motion_blur.declared() {
             return Ok(());
         }
-        let mut found = self.taa_textures;
-        let sources = found.get_or(self.plan_stamp(), || {
-            let id = |name: &str| {
-                self.sampled_id(name)
-                    .expect("each step of temporal anti-aliasing reads a planned texture")
-            };
-            let input = if self.subsurface_declared {
-                SUBSURFACE_TARGETS[subsurface::STEPS - 1]
-            } else {
-                SCENE_COLOR
-            };
-            TaaSources {
-                color: id(input),
-                depth: id(SCENE_DEPTH),
-                motion: id(MOTION_TARGET),
-                histories: TAA_HISTORIES.map(id),
-                resolved: id(TAA_COLOR),
-                scene: self
-                    .sampled_so_far_id(SCENE_COLOR)
-                    .expect("the opaque copy reads the scene color before the blended surfaces"),
-                opaque: id(TAA_OPAQUE),
-                output: if upscales { id(OUTPUT_COLOR) } else { 0 },
-                converted: UPSCALE_CONVERTED.map(|name| if upscales { id(name) } else { 0 }),
-            }
-        });
-        self.taa_textures = found;
-        let (frame_size, made) = ((self.canvas, self.scale), self.textures_made);
-        self.taa_steps()
-            .prepare(list, arena, frame_size, frame, sources, made)
+        if !self.motion_supported() {
+            self.motion_step.make_blank(list)?;
+        }
+        let areas = self.canvas_areas();
+        self.steps.motion_blur.pass_mut().cover(areas);
+        self.upload_step(|steps| &mut steps.motion_blur, list, arena)
     }
 
     /// Binds the copy of the camera's opaque color to the scene color and depth that it reads
@@ -6132,21 +5609,8 @@ impl FrameGraph {
                     if opaque && !self.screen_plan().estimate {
                         self.screen.record_measure(list)?;
                     }
-                    // The outline mask, the layers' targets and the skin pass's light start from
-                    // nothing; so does the pick's id target, whose 0 names no object.
-                    let masks = passes.iter().any(|&pass| {
-                        let role = self.roles[pass.index()];
-                        role.surfaces().is_some()
-                            || matches!(
-                                role,
-                                Role::OutlineMask
-                                    | Role::SkinLight
-                                    | Role::Motion
-                                    | Role::MotionBlur(_)
-                                    | Role::Pick
-                                    | Role::ShadowTint(_)
-                            )
-                    });
+                    let masks =
+                        (passes.iter()).any(|&pass| self.roles[pass.index()].starts_empty());
                     let clear = if masks {
                         [0.0; 4]
                     } else if self.draws_surface_mask()
@@ -6207,26 +5671,6 @@ impl FrameGraph {
                                 self.steps
                                     .record(list, (step, pass), &mut |list| record(list, role))?;
                             }
-                            Role::MotionBlur(step) => self
-                                .motion_blur_pass
-                                .as_ref()
-                                .expect("motion blur's steps run once they are declared")
-                                .record(
-                                    list,
-                                    usize::from(step),
-                                    Size::Full.viewport(self.canvas, self.scale),
-                                    self.canvas_areas(),
-                                )?,
-                            Role::Subsurface(step) => self
-                                .subsurface_pass
-                                .as_ref()
-                                .expect("the subsurface blur's steps run once they are declared")
-                                .record(list, usize::from(step))?,
-                            Role::Taa(step) => self
-                                .taa_pass
-                                .as_ref()
-                                .expect("temporal anti-aliasing's steps run once they are declared")
-                                .record(list, usize::from(step))?,
                             Role::ViewCopy(view) => {
                                 if let Some(copies) = self.view_copies.as_ref() {
                                     copies.record(list, view.index())?;
@@ -6298,10 +5742,6 @@ impl FrameGraph {
             Role::FinalStill => self.accumulate_on && !self.two_step_runs(),
             Role::Accumulate => self.accumulate_on,
             Role::Step(step, pass) => self.steps.draws(step, pass),
-            // A frame draws only the copy into the history of its own parity.
-            Role::Taa(step) => self
-                .taa
-                .is_some_and(|frame| frame.draws(usize::from(step), self.two_step_runs())),
             // A frame marches into the history that its draw reads, and a settled one marches none.
             Role::Clouds(step) => self.cloud_frames()[usize::from(step / 2)]
                 .is_some_and(|clouds| clouds.marches && clouds.parity == step % 2),
@@ -6355,12 +5795,9 @@ impl FrameGraph {
             Role::Resolve => (P::Resolve, 0),
             Role::OutlineMask => (P::OutlineMask, 0),
             Role::SkinLight => (P::SkinLight, 0),
-            Role::Subsurface(step) => (P::Subsurface, u32::from(step)),
             Role::Screen(step) => step.label(),
             Role::Effect(step) => (P::Effect, u32::from(step)),
             Role::Step(step, pass) => step.label(pass),
-            Role::MotionBlur(step) => (P::MotionBlur, u32::from(step)),
-            Role::Taa(step) => (P::Taa, u32::from(step)),
             Role::Clouds(step) => (P::Clouds, u32::from(step)),
             Role::ViewCopy(view_id) => (P::ViewCopy, view(view_id)),
             Role::Fullscreen(view_id) => (P::Fullscreen, view(view_id)),
@@ -6519,15 +5956,22 @@ impl FrameGraph {
             .and_then(|view| self.declared_views.get(view.index())?.canvas_rect())
     }
 
-    /// The texels of the camera's image that each other view covers, for the views that draw into
-    /// rectangles of the canvas.
-    fn canvas_areas(&self) -> impl Iterator<Item = [u32; 4]> + '_ {
-        self.declared_views
+    /// The areas of the camera's image that other views cover: those that draw into rectangles of
+    /// the canvas in the frame.
+    #[optimize(size)]
+    fn canvas_areas(&self) -> Areas {
+        let (mut areas, mut count) = ([[0; 4]; MAX_VIEWS], 0);
+        let drawn = self
+            .declared_views
             .iter()
             .zip(&self.view_on)
             .filter(|(_, on)| **on)
-            .filter_map(|(view, _)| view.canvas_rect())
-            .map(|rect| rect.area(self.canvas, self.scale).into())
+            .filter_map(|(view, _)| view.canvas_rect());
+        for (area, rect) in areas.iter_mut().zip(drawn) {
+            *area = rect.area(self.canvas, self.scale).into();
+            count += 1;
+        }
+        (areas, count)
     }
 
     /// Limits the render pass to the rectangle of the canvas that a view draws into, or to the
@@ -6633,6 +6077,7 @@ impl FrameGraph {
     }
 
     /// Binds the copy of each view whose copy runs to the texture of the view's image.
+    #[optimize(size)]
     fn bind_view_copies(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
         if self.view_copies.is_none() {
             return Ok(());
@@ -6662,6 +6107,7 @@ impl FrameGraph {
     /// Forgets the canvas size, the textures and views the draw lists made and the final pass's
     /// objects, so the next frame makes them all again, after the thread that draws replaced the
     /// GPU.
+    #[optimize(size)]
     pub(crate) fn reset_gpu(&mut self) {
         self.made.clear();
         self.slots.clear();
@@ -6693,15 +6139,6 @@ impl FrameGraph {
             effects.reset_gpu();
         }
         self.steps.reset_gpu();
-        if let Some(blur) = self.motion_blur_pass.as_mut() {
-            blur.reset_gpu();
-        }
-        if let Some(subsurface) = self.subsurface_pass.as_mut() {
-            subsurface.reset_gpu();
-        }
-        if let Some(taa) = self.taa_pass.as_mut() {
-            taa.reset_gpu();
-        }
         if let Some(copies) = self.view_copies.as_mut() {
             copies.reset_gpu();
         }
@@ -6729,6 +6166,24 @@ impl Declare<'_> {
     pub(crate) fn add(&mut self, pass: Pass) {
         self.graph.add(pass, Role::Step(self.step, self.passes));
         self.passes += 1;
+    }
+
+    /// Adds a pass of the feature that goes by `number`, for a feature whose passes come from several
+    /// places in the frame.
+    pub(crate) fn add_as(&mut self, pass: Pass, number: usize) {
+        self.graph.add(pass, Role::Step(self.step, number as u8));
+        self.passes += 1;
+    }
+
+    /// Adds a pass that the frame builder records, as `role` says. It takes none of the feature's
+    /// numbers.
+    pub(crate) fn add_for_builder(&mut self, pass: Pass, role: Role) {
+        self.graph.add(pass, role);
+    }
+
+    /// True on WebGPU, where a compute pass culls each view.
+    pub(crate) fn culls_in_passes(&self) -> bool {
+        self.graph.gpu_culling
     }
 
     /// Keeps the target `name` of `size` from frame to frame.
@@ -6793,6 +6248,25 @@ impl Declare<'_> {
         }
     }
 
+    /// The pass, which reads the motion target where the device draws it.
+    pub(crate) fn reads_motion(&self, pass: Pass) -> Pass {
+        if self.graph.motion_supported() {
+            pass.reads(MOTION_TARGET)
+        } else {
+            pass
+        }
+    }
+
+    /// The scene's color before temporal anti-aliasing.
+    pub(crate) fn unresolved_color(&self) -> &'static str {
+        self.graph.unresolved_output()
+    }
+
+    /// The scene's color as the lens leaves it, before motion blur.
+    pub(crate) fn focused_color(&self) -> &'static str {
+        self.graph.focused_output()
+    }
+
     /// The scene's color before the moment layer's anti-aliasing.
     pub(crate) fn unsmoothed_color(&self) -> &'static str {
         self.graph.unsmoothed_output()
@@ -6824,6 +6298,19 @@ impl Declare<'_> {
         }
         pass
     }
+
+    /// The pass, which reads all that the camera's opaque pass reads of the light: the lights and the
+    /// shadows, ambient occlusion, and the copy that screen-space reflections read.
+    pub(crate) fn reads_scene_light(&self, pass: Pass) -> Pass {
+        let mut pass = self.reads_lights(pass);
+        if self.graph.screen_plan().ao {
+            pass = pass.reads(screen::TARGET);
+        }
+        if self.graph.transmission.declared() {
+            pass = pass.reads(transmission::COLOR);
+        }
+        pass
+    }
 }
 
 /// The compiled graph as a feature finds the textures that its passes read in it (see
@@ -6844,10 +6331,36 @@ impl Planned<'_> {
         self.graph.sampled_id(name)
     }
 
+    /// The id of the texture that the passes before the last draw into the resource `name` sample.
+    pub(crate) fn so_far(&self, name: &str) -> u32 {
+        (self.graph.sampled_so_far_id(name))
+            .expect("the pass reads the target before its last draw")
+    }
+
+    /// The motion target's texture, or a blank one where the device draws none.
+    pub(crate) fn motion(&self) -> u32 {
+        (self.graph.motion_target_id()).unwrap_or(self.graph.motion_step.blank_id())
+    }
+
+    /// True while the temporal upscale takes the place of temporal anti-aliasing's resolve.
+    pub(crate) fn upscales(&self) -> bool {
+        self.graph.upscales()
+    }
+
     /// The multisampled scene depth that the pass of [`Declare::layer_depth`] copies, or `None`
     /// where it tests against the scene's own.
     pub(crate) fn copied_depth(&self) -> Option<u32> {
         (self.graph.samples > 1).then(|| self.id(SCENE_DEPTH))
+    }
+
+    /// The texture of [`Declare::unresolved_color`].
+    pub(crate) fn unresolved_color(&self) -> u32 {
+        self.id(self.graph.unresolved_output())
+    }
+
+    /// The texture of [`Declare::focused_color`].
+    pub(crate) fn focused_color(&self) -> u32 {
+        self.id(self.graph.focused_output())
     }
 
     /// The texture of [`Declare::unsmoothed_color`].
@@ -7056,12 +6569,9 @@ fn role_scope(role: Role) -> u32 {
         Role::Resolve => scope::RESOLVE,
         Role::OutlineMask => scope::OUTLINE_MASK,
         Role::SkinLight => scope::SKIN_LIGHT,
-        Role::Subsurface(step) => scope::of(scope::SUBSURFACE, u32::from(step)),
         Role::Screen(step) => step.scope(),
         Role::Effect(step) => scope::of(scope::EFFECT, u32::from(step)),
         Role::Step(step, pass) => step.scope(pass),
-        Role::MotionBlur(step) => scope::of(scope::MOTION_BLUR, u32::from(step)),
-        Role::Taa(step) => scope::of(scope::TAA, u32::from(step)),
         Role::Clouds(step) => scope::of(scope::CLOUDS, u32::from(step)),
         Role::ViewCopy(view) => scope::of(scope::VIEW_COPY, view.index() as u32),
         Role::Fullscreen(view) => scope::of(scope::FULLSCREEN, view.index() as u32),
@@ -7167,12 +6677,15 @@ mod tests {
     use crate::dof;
     use crate::local_exposure::LocalExposure;
     use crate::moment::MomentIds;
+    use crate::motion_blur::MotionBlurFrame;
     use crate::screen::{
         AO_PASSES, AO_TARGETS, BOUNCE_ESTIMATE, BOUNCE_PASSES, SSR_PASSES, SSR_TARGETS,
     };
     use crate::single_layer::SingleIds;
     use crate::sorted::SortedNeeds;
     use crate::ssr::{self, TraceFrame};
+    use crate::subsurface::SubsurfaceFrame;
+    use crate::taa::TaaFrame;
     use crate::view::{ComputeBuffers, ViewTarget};
     use crate::weighted::WeightedIds;
 
@@ -8529,7 +8042,7 @@ mod tests {
 
     /// True for the bind group of a step of temporal anti-aliasing.
     fn taa_step(group: u32) -> bool {
-        (IDS.taa.first_group..IDS.taa.first_group + taa::STEPS as u32).contains(&group)
+        (IDS.steps.taa.first_group..IDS.steps.taa.first_group + taa::STEPS as u32).contains(&group)
     }
 
     /// A graph for a scene color in `format`, in the `antialias` mode, with or without GPU culling
@@ -9599,6 +9112,8 @@ mod tests {
         of: impl Fn(&mut Steps) -> &mut StepSlot<T>,
         frame: Option<T::Frame>,
     ) {
+        let device = frames.step_device();
+        let frame = frame.filter(|frame| T::supported(frame, device));
         if of(&mut frames.steps).set_declared(frame) {
             frames.declared = false;
         }
@@ -9787,16 +9302,20 @@ mod tests {
             let textures = frames.graph().plan().unwrap().textures().len();
             assert!(!without.iter().any(|name| name.starts_with("Motion")));
 
-            frames.set_motion_blur(Some(blur_frame(0.05)));
+            set_step(
+                &mut frames,
+                |steps| &mut steps.motion_blur,
+                Some(blur_frame(0.05)),
+            );
             assert_eq!(draw(&mut frames, 3), without, "it waits for its pipelines");
             let names = draw(&mut frames, 4);
             let place = |name: &str| names.iter().position(|n| n == name).unwrap();
             for step in 1..motion_blur::STEPS {
-                assert!(place(MOTION_BLUR_PASSES[step - 1]) < place(MOTION_BLUR_PASSES[step]));
+                assert!(place(motion_blur::PASSES[step - 1]) < place(motion_blur::PASSES[step]));
             }
-            assert!(place(dof::PASSES[3]) < place(MOTION_BLUR_PASSES[0]));
-            assert!(place(MOTION_BLUR_PASSES[4]) < place(BLOOM_DOWN[0]));
-            assert_eq!(frames.color_output(), MOTION_BLUR_TARGETS[4]);
+            assert!(place(dof::PASSES[3]) < place(motion_blur::PASSES[0]));
+            assert!(place(motion_blur::PASSES[4]) < place(BLOOM_DOWN[0]));
+            assert_eq!(frames.color_output(), motion_blur::COLOR);
             assert_eq!(frames.focused_output(), DOF_COLOR);
             // A device that draws no motion target blurs the camera's motion alone.
             assert_eq!(frames.motion_draws(), draws_motion);
@@ -9817,7 +9336,7 @@ mod tests {
                 .unwrap();
             let setup = operands(&uploads, Op::CreateBindGroup)
                 .into_iter()
-                .find(|group| group[0] == IDS.motion_blur.first_group)
+                .find(|group| group[0] == IDS.steps.motion_blur.first_group)
                 .unwrap();
             assert_eq!(setup[10] == IDS.motion.blank, !draws_motion, "{setup:?}");
 
@@ -9825,14 +9344,18 @@ mod tests {
             let compiles = frames.graph().compiles();
             let mut moved = blur_frame(0.05);
             moved.reproject[12] = 0.1;
-            frames.set_motion_blur(Some(moved));
+            set_step(&mut frames, |steps| &mut steps.motion_blur, Some(moved));
             draw(&mut frames, 5);
             assert_eq!(frames.graph().compiles(), compiles);
-            frames.set_motion_blur(Some(blur_frame(0.2)));
+            set_step(
+                &mut frames,
+                |steps| &mut steps.motion_blur,
+                Some(blur_frame(0.2)),
+            );
             draw(&mut frames, 6);
             assert_eq!(frames.graph().compiles(), compiles + 1);
 
-            frames.set_motion_blur(None);
+            set_step(&mut frames, |steps| &mut steps.motion_blur, None);
             assert_eq!(draw(&mut frames, 7), without);
             assert_eq!(frames.graph().plan().unwrap().textures().len(), textures);
         }
@@ -9850,16 +9373,20 @@ mod tests {
         for k in 0..4 {
             identity[k * 5] = 1.0;
         }
-        frames.set_taa(Some(TaaFrame {
-            taa: taa::Taa::default(),
-            size: canvas,
-            projection: identity,
-            reproject: identity,
-            exposure_ratio: 1.0,
-            reset: true,
-            parity: 1,
-            offset: [0.0; 2],
-        }));
+        set_step(
+            &mut frames,
+            |steps| &mut steps.taa,
+            Some(TaaFrame {
+                taa: taa::Taa::default(),
+                size: canvas,
+                projection: identity,
+                reproject: identity,
+                exposure_ratio: 1.0,
+                reset: true,
+                parity: 1,
+                offset: [0.0; 2],
+            }),
+        );
         let list_pipelines = |frames: &mut FrameGraph, pipelines: &mut PipelineCache| {
             frames.request_pipelines(pipelines, 1, 1);
             pipelines
@@ -9874,13 +9401,13 @@ mod tests {
             .unwrap();
         let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
         assert!(
-            names.iter().any(|name| name == TAA_OPAQUE_PASS),
+            names.iter().any(|name| name == taa::OPAQUE_PASS),
             "{names:?}"
         );
         let place = |name: &str| names.iter().position(|n| n == name).unwrap();
-        assert!(place(TAA_OPAQUE_PASS) < place("Transparent"), "{names:?}");
+        assert!(place(taa::OPAQUE_PASS) < place("Transparent"), "{names:?}");
         assert!(
-            place(TAA_OPAQUE_PASS) < place(TAA_RESOLVE_PASS),
+            place(taa::OPAQUE_PASS) < place(taa::RESOLVE_PASS),
             "{names:?}"
         );
         let mut arena = UploadArena::default();
@@ -9946,38 +9473,42 @@ mod tests {
         for k in 0..4 {
             identity[k * 5] = 1.0;
         }
-        frames.set_taa(Some(TaaFrame {
-            taa: taa::Taa {
-                upscale: Some(taa::Upscale::default()),
-                ..taa::Taa::default()
-            },
-            size: (785, 441),
-            projection: identity,
-            reproject: identity,
-            exposure_ratio: 1.0,
-            reset: false,
-            parity: 1,
-            offset: [0.25, -0.125],
-        }));
+        set_step(
+            &mut frames,
+            |steps| &mut steps.taa,
+            Some(TaaFrame {
+                taa: taa::Taa {
+                    upscale: Some(taa::Upscale::default()),
+                    ..taa::Taa::default()
+                },
+                size: (785, 441),
+                projection: identity,
+                reproject: identity,
+                exposure_ratio: 1.0,
+                reset: false,
+                parity: 1,
+                offset: [0.25, -0.125],
+            }),
+        );
         frames.request_pipelines(&mut pipelines, 1, 1);
         pipelines.create_new(&mut list, 2).unwrap();
         frames.request_pipelines(&mut pipelines, 2, 2);
-        assert!(frames.taa_draws());
+        assert!(frames.steps.taa.draws());
         frames.sync(&[View::default()]);
         frames.prepare(&mut list, canvas, scale).unwrap();
         // The scene's color goes on to the effects and the first step without a resolve.
         assert_eq!(frames.scene_output(), SCENE_COLOR);
         let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
         let place = |name: &str| names.iter().position(|n| n == name).unwrap();
-        for pass in UPSCALE_CONVERT_PASSES {
-            assert!(place(pass) < place(UPSCALE_PASS), "{names:?}");
+        for pass in taa::CONVERT_PASSES {
+            assert!(place(pass) < place(taa::UPSCALE_PASS), "{names:?}");
         }
-        assert!(place("Output") < place(UPSCALE_PASS), "{names:?}");
-        for copy in TAA_COPY_PASSES {
-            assert!(place(UPSCALE_PASS) < place(copy), "{names:?}");
+        assert!(place("Output") < place(taa::UPSCALE_PASS), "{names:?}");
+        for copy in taa::COPY_PASSES {
+            assert!(place(taa::UPSCALE_PASS) < place(copy), "{names:?}");
         }
-        assert!(place(UPSCALE_PASS) < place("Final"), "{names:?}");
-        assert!(!names.iter().any(|name| name == TAA_RESOLVE_PASS));
+        assert!(place(taa::UPSCALE_PASS) < place("Final"), "{names:?}");
+        assert!(!names.iter().any(|name| name == taa::RESOLVE_PASS));
         let mut arena = UploadArena::default();
         arena.begin_frame().unwrap();
         list.clear();
@@ -10007,19 +9538,27 @@ mod tests {
                 })
                 .count()
         };
-        for name in [OUTPUT_COLOR, SCENE_DEPTH, MOTION_TARGET, TAA_OPAQUE] {
+        for name in [OUTPUT_COLOR, SCENE_DEPTH, MOTION_TARGET, taa::OPAQUE] {
             assert_eq!(reads(id(name)), 1, "{name}");
         }
-        for name in UPSCALE_CONVERTED {
+        for name in taa::CONVERTED {
             assert_eq!(reads(id(name)), 1, "{name}");
         }
-        assert!(frames.draws(Role::Taa(1)) && frames.draws(Role::Taa(5)));
-        assert!(!frames.draws(Role::Taa(2)) && !frames.draws(Role::Taa(4)));
+        assert!(
+            frames.draws(Role::Step(StepId::Taa, 1)) && frames.draws(Role::Step(StepId::Taa, 5))
+        );
+        assert!(
+            !frames.draws(Role::Step(StepId::Taa, 2)) && !frames.draws(Role::Step(StepId::Taa, 4))
+        );
         // Several samples for each pixel leave the upscale out.
         let mut msaa = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, true);
-        let frame = frames.taa.unwrap();
-        msaa.set_taa(Some(frame));
-        assert!(msaa.taa.is_none());
+        let frame = frames.steps.taa.frame().unwrap();
+        set_step(&mut msaa, |steps| &mut steps.taa, Some(frame));
+        assert!(!msaa.steps.taa.wanted());
+        // Neither does a device that draws no motion target.
+        frames.allow_motion(false, true);
+        set_step(&mut frames, |steps| &mut steps.taa, Some(frame));
+        assert!(!frames.steps.taa.wanted());
     }
 
     #[test]
@@ -10042,21 +9581,25 @@ mod tests {
             for k in 0..4 {
                 identity[k * 5] = 1.0;
             }
-            frames.set_taa(Some(TaaFrame {
-                taa: taa::Taa::default(),
-                size: canvas,
-                projection: identity,
-                reproject: identity,
-                exposure_ratio: 1.0,
-                reset: true,
-                parity: 1,
-                offset: [0.0; 2],
-            }));
+            set_step(
+                &mut frames,
+                |steps| &mut steps.taa,
+                Some(TaaFrame {
+                    taa: taa::Taa::default(),
+                    size: canvas,
+                    projection: identity,
+                    reproject: identity,
+                    exposure_ratio: 1.0,
+                    reset: true,
+                    parity: 1,
+                    offset: [0.0; 2],
+                }),
+            );
             frames.request_pipelines(&mut pipelines, 1, 1);
-            assert!(!frames.taa_draws(), "it waits for its pipelines");
+            assert!(!frames.steps.taa.draws(), "it waits for its pipelines");
             pipelines.create_new(&mut list, 2).unwrap();
             frames.request_pipelines(&mut pipelines, 2, 2);
-            assert!(frames.taa_draws());
+            assert!(frames.steps.taa.draws());
             frames.sync(&[View::default()]);
             frames
                 .prepare(&mut list, canvas, RenderScale::FULL)
@@ -10064,19 +9607,19 @@ mod tests {
             let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
             let place = |name: &str| names.iter().position(|n| n == name).unwrap();
             assert!(
-                place(TAA_RESOLVE_PASS) < place(TAA_COPY_PASSES[0]),
+                place(taa::RESOLVE_PASS) < place(taa::COPY_PASSES[0]),
                 "{names:?}"
             );
             assert!(
-                place(TAA_RESOLVE_PASS) < place(TAA_COPY_PASSES[1]),
+                place(taa::RESOLVE_PASS) < place(taa::COPY_PASSES[1]),
                 "{names:?}"
             );
-            assert!(place(TAA_COPY_PASSES[1]) < place("Final"), "{names:?}");
+            assert!(place(taa::COPY_PASSES[1]) < place("Final"), "{names:?}");
             assert!(
-                place(TAA_RESOLVE_PASS) < place(EFFECT_PASSES[0]),
+                place(taa::RESOLVE_PASS) < place(EFFECT_PASSES[0]),
                 "{names:?}"
             );
-            assert_eq!(frames.scene_output(), TAA_COLOR);
+            assert_eq!(frames.scene_output(), taa::COLOR);
             let mut arena = UploadArena::default();
             arena.begin_frame().unwrap();
             list.clear();
@@ -10093,7 +9636,7 @@ mod tests {
                 .unwrap();
             let layouts: Vec<u32> = operands(&list, Op::CreateBindGroup)
                 .iter()
-                .filter(|group| taa_step(group[0]) && group[0] < IDS.taa.first_group + 2)
+                .filter(|group| taa_step(group[0]) && group[0] < IDS.steps.taa.first_group + 2)
                 .map(|group| group[1])
                 .collect();
             let resolve = if gpu_culling {
@@ -10103,20 +9646,25 @@ mod tests {
             };
             assert_eq!(layouts, [resolve, bind_layout::VIEW_COPY]);
             // A frame of parity 1 draws only the copy into the second history.
-            assert!(!frames.draws(Role::Taa(2)) && frames.draws(Role::Taa(3)));
+            assert!(
+                !frames.draws(Role::Step(StepId::Taa, 2))
+                    && frames.draws(Role::Step(StepId::Taa, 3))
+            );
         }
     }
 
     /// Sets every feature from settings that `on` changes, for a scene with a camera, as a builder
     /// does before a frame.
     fn set_steps_with(frames: &mut FrameGraph, on: impl FnOnce(&mut SceneSettings)) {
-        set_steps_for(frames, SortedNeeds::default(), on);
+        set_steps_for(frames, SortedNeeds::default(), false, on);
     }
 
-    /// The same, with blended objects that need what `needs` says.
+    /// The same, with blended objects that need what `needs` says, and with an object whose material
+    /// has a scatter radius where `scatters` says so.
     fn set_steps_for(
         frames: &mut FrameGraph,
         needs: SortedNeeds,
+        scatters: bool,
         on: impl FnOnce(&mut SceneSettings),
     ) {
         use crate::frame::FrameBuilder;
@@ -10139,11 +9687,17 @@ mod tests {
         };
         settings.set_camera(camera, lens);
         on(settings);
+        let canvas = (320, 180);
+        let motion_blur = settings.motion_blur_frame(&scene, 0, canvas);
+        let taa = settings.taa_frame(&scene, 0, canvas, RenderScale::FULL, true);
         let view = StepView {
             scene: &scene,
             parity: 0,
-            canvas: (320, 180),
+            canvas,
             needs,
+            scatters,
+            motion_blur,
+            taa,
         };
         frames.set_steps(settings, &view);
     }
@@ -10153,12 +9707,17 @@ mod tests {
         for (color, on) in [(format::RGBA16_FLOAT, true), (format::CANVAS, false)] {
             let mut frames = frame_graph(color, Antialias::Msaa, false, false);
             frames.sync(&[View::default()]);
-            set_steps_with(&mut frames, |settings| {
+            set_steps_for(&mut frames, SortedNeeds::default(), true, |settings| {
                 settings.set_dof(Some(dof::Dof::default()));
+                settings.set_motion_blur(Some(motion_blur::MotionBlur::default()));
+                settings.set_taa(Some(taa::Taa::default()));
                 settings.set_auto_exposure(Some(crate::exposure::AutoExposure::default()));
                 settings.set_local_exposure(Some(LocalExposure::default()));
             });
             assert_eq!(frames.steps.dof.wanted(), on);
+            assert_eq!(frames.steps.motion_blur.wanted(), on);
+            assert_eq!(frames.steps.taa.wanted(), on);
+            assert_eq!(frames.steps.subsurface.wanted(), on);
             assert_eq!(frames.steps.exposure.wanted(), on);
             assert_eq!(frames.steps.local_exposure.wanted(), on);
         }
@@ -10176,7 +9735,7 @@ mod tests {
                     single: need == 2,
                     scene_depth: need == 3,
                 };
-                set_steps_for(&mut frames, needs, |_| {});
+                set_steps_for(&mut frames, needs, false, |_| {});
                 let steps = &frames.steps;
                 let wanted = [
                     steps.weighted.wanted(),
@@ -12266,8 +11825,10 @@ mod tests {
 
         // With taps but no object whose material scatters, the frame declares and asks for
         // nothing of the blur, and so it does without taps.
-        for (frame, objects) in [(Some(subsurface_frame()), false), (None, true)] {
-            frames.set_subsurface(frame, objects);
+        for (taps, scatters) in [(subsurface::TAP_COUNTS[1], false), (0, true)] {
+            set_steps_for(&mut frames, SortedNeeds::default(), scatters, |settings| {
+                settings.set_subsurface_taps(taps);
+            });
             frames.sync(&[View::default()]);
             frames.request_pipelines(&mut pipelines, 1, 1);
             frames
@@ -12285,7 +11846,11 @@ mod tests {
             maps: EffectMaps::NONE,
         };
         frames.set_effects(&[effect], &EffectJoins::default(), [0.0; 2], None);
-        frames.set_subsurface(Some(subsurface_frame()), true);
+        set_step(
+            &mut frames,
+            |steps| &mut steps.subsurface,
+            Some(subsurface_frame()),
+        );
         frames.sync(&[View::default()]);
         frames.request_pipelines(&mut pipelines, 1, 1);
         assert!(
@@ -12303,12 +11868,12 @@ mod tests {
         let place = |name: &str| names.iter().position(|n| n == name).unwrap();
         // The skin view culls before the skin pass, which draws after the camera's passes, and the
         // steps run before the effects, which read the down step's copy.
-        assert!(place(SUBSURFACE_CULLING) < place(SKIN_PASS));
-        assert!(place("Opaque") < place(SKIN_PASS));
-        assert!(place(SKIN_PASS) < place(SUBSURFACE_PASSES[0]));
-        assert!(place(SUBSURFACE_PASSES[0]) < place(SUBSURFACE_PASSES[1]));
-        assert!(place(SUBSURFACE_PASSES[1]) < place("Effect0"));
-        assert_eq!(frames.scene_output(), SUBSURFACE_TARGETS[1]);
+        assert!(place(subsurface::CULLING) < place(subsurface::SKIN_PASS));
+        assert!(place("Opaque") < place(subsurface::SKIN_PASS));
+        assert!(place(subsurface::SKIN_PASS) < place(subsurface::PASSES[0]));
+        assert!(place(subsurface::PASSES[0]) < place(subsurface::PASSES[1]));
+        assert!(place(subsurface::PASSES[1]) < place("Effect0"));
+        assert_eq!(frames.scene_output(), subsurface::COLOR);
         assert_eq!(frames.effects_output(), EFFECT_TARGETS[0]);
         // The skin pass draws in a render pass of its own, which clears its light to zero.
         let mut arena = UploadArena::default();
@@ -12328,7 +11893,7 @@ mod tests {
         let layouts: Vec<u32> = operands(&list, Op::CreateBindGroup)
             .iter()
             .filter(|group| {
-                let first = IDS.subsurface.first_group;
+                let first = IDS.steps.subsurface.first_group;
                 (first..first + subsurface::STEPS as u32).contains(&group[0])
             })
             .map(|group| group[1])
@@ -12352,7 +11917,7 @@ mod tests {
                 |_| Ok(()),
             )
             .unwrap();
-        let skin_light = frames.sampled_id(SKIN_LIGHT).unwrap();
+        let skin_light = frames.sampled_id(subsurface::SKIN_LIGHT).unwrap();
         let cleared: Vec<_> = operands(&list, Op::BeginRenderPass)
             .into_iter()
             .filter(|pass| pass[0] == skin_light)
@@ -12367,7 +11932,7 @@ mod tests {
         let compiles = frames.graph().compiles();
         let mut moved = subsurface_frame();
         moved.projection[0] *= 1.1;
-        frames.set_subsurface(Some(moved), true);
+        set_step(&mut frames, |steps| &mut steps.subsurface, Some(moved));
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
@@ -12375,23 +11940,13 @@ mod tests {
 
         // Off again, the plan loses every pass and target of the blur.
         frames.set_effects(&[], &EffectJoins::default(), [0.0; 2], None);
-        frames.set_subsurface(None, true);
+        set_step(&mut frames, |steps| &mut steps.subsurface, None);
         frames.sync(&[View::default()]);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
         assert_eq!(steps(&frames), without);
         assert_eq!(frames.graph().plan().unwrap().textures().len(), textures);
-    }
-
-    #[test]
-    fn the_8_bit_path_draws_no_subsurface_blur() {
-        let mut frames = frame_graph(format::RGBA8_UNORM, Antialias::Msaa, true, false);
-        frames.set_subsurface(Some(subsurface_frame()), true);
-        let mut pipelines = PipelineCache::default();
-        frames.request_pipelines(&mut pipelines, 1, 1);
-        assert!(!frames.subsurface_wanted());
-        assert!(!frames.subsurface_draws());
     }
 
     #[test]
