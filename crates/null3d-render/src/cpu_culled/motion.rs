@@ -30,6 +30,7 @@ use super::skin::Skins;
 use crate::frame::{FrameInput, RecordError, UploadArena};
 use crate::morph::TEXTURE_WIDTH as MORPH_WIDTH;
 use crate::motion::{self, CameraHistory, ChangedRanges, JumpTest, MotionFrame};
+use crate::shared_ids::SHARED;
 use crate::skinning::{JOINTS_PER_ROW, TEXELS_PER_JOINT};
 use crate::view::{ViewFrame, ViewId};
 
@@ -94,7 +95,7 @@ impl Motion {
             list.push(
                 Op::CreateBuffer,
                 &[
-                    ids::MOTION_BLOCK,
+                    SHARED.motion_block,
                     motion::BLOCK_BYTES,
                     usage::UNIFORM | usage::COPY_DST,
                 ],
@@ -218,7 +219,7 @@ impl Motion {
     ) -> Result<(), RecordError> {
         let block = frame.block.with_weights_row(self.joint_rows);
         let (at, bytes) = block.upload(arena)?;
-        list.push(Op::WriteBuffer, &[ids::MOTION_BLOCK, 0, at, bytes])?;
+        list.push(Op::WriteBuffer, &[SHARED.motion_block, 0, at, bytes])?;
         Ok(())
     }
 
@@ -342,7 +343,7 @@ impl Motion {
             [
                 4,
                 resource_kind::BUFFER,
-                ids::MOTION_BLOCK,
+                SHARED.motion_block,
                 0,
                 motion::BLOCK_BYTES,
             ],
@@ -370,7 +371,7 @@ impl Motion {
             [
                 OBJECT_RANGES_BINDING,
                 resource_kind::BUFFER,
-                ids::OBJECT_RANGES,
+                SHARED.object_ranges,
                 0,
                 sizes::OBJECT_RANGE_BYTES,
             ],

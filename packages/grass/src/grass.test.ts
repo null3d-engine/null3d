@@ -1139,21 +1139,18 @@ describe('the size of a tuft in the picture', () => {
 
 describe('the wind blocks of the grass shader', () => {
 	test("hold the wind add-on's own copy of the field, and one tuft share in both shaders", () => {
-		// A shader cannot import another package's shader, so the grass copies the field's steady
-		// settings and its sampling function. The wind add-on's own test holds its readers' copies to
-		// its canonical file, and this one holds the grass's copy to it as well.
+		// The sampling function reads the material's own texture, so the grass holds a copy. The wind
+		// add-on's own test holds its readers' copies to its canonical file, and this one holds the
+		// grass's copy to it as well.
 		const read = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf8');
 		const block = (source: string, name: string) => {
 			const from = `// <${name}>`;
 			const to = `// </${name}>`;
 			return source.slice(source.indexOf(from), source.indexOf(to));
 		};
-		const field = read('../../wind/shaders/field.wgsl');
-		for (const name of ['wind-steady', 'wind-sample']) {
-			const grass = block(read('./grass.wgsl'), name);
-			expect(grass.length).toBeGreaterThan(0);
-			expect(grass).toBe(block(field, name));
-		}
+		const grass = block(read('./grass.wgsl'), 'wind-sample');
+		expect(grass.length).toBeGreaterThan(0);
+		expect(grass).toBe(block(read('../../wind/shaders/field.wgsl'), 'wind-sample'));
 		// The box stands where the field says, and not about the camera that draws.
 		expect(read('./grass.wgsl')).toContain('material.windOrigin,');
 		// The blade list and the draw both thin the far tufts by the same hash and share, so a

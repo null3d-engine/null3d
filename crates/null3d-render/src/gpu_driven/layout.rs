@@ -55,6 +55,7 @@ use crate::object_ranges::ObjectRanges;
 use crate::outline::mask_keys;
 use crate::pipelines::{CustomDepth, DrawKey, PassTargets, PipelineCache, Prepass};
 use crate::shadows::{CasterPasses, moves_alone};
+use crate::shared_ids::SHARED;
 use crate::subsurface::skin_key;
 use crate::switches::Builds;
 use crate::tone_mask::tone_key;
@@ -3256,7 +3257,7 @@ impl Layout {
         if !std::mem::take(&mut self.ranges_pending) {
             return Ok(());
         }
-        arena.write_buffer(list, ids::OBJECT_RANGES, 0, self.object_ranges.bytes())
+        arena.write_buffer(list, SHARED.object_ranges, 0, self.object_ranges.bytes())
     }
 
     /// Uploads changed world matrices straight from the core's world buffers of this parity. After

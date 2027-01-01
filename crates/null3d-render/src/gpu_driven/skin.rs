@@ -76,6 +76,7 @@ use crate::frame::{
 use crate::meshes::MeshStorage;
 use crate::morph::{MORPH_LOCATION, MorphTexture, morph_of};
 use crate::pipelines::{BuildsAhead, Created, DrawKey, PipelineCache};
+use crate::shared_ids::SHARED;
 use crate::skinning::{
     COLOR_LOCATION, JointTexture, SkinnedGate, SkinningMode, skin_of, skinned_format,
     skinned_in_vertex_shader,
@@ -272,8 +273,8 @@ impl Skinning {
             pipelines: [Created::default(); PIPELINES.len()],
             builds: BuildsAhead::default(),
             gate: SkinnedGate::default(),
-            joints: JointTexture::new(ids::JOINTS),
-            morph: MorphTexture::new(ids::MORPHS, ids::MORPH_WEIGHTS),
+            joints: JointTexture::new(SHARED.joints),
+            morph: MorphTexture::new(SHARED.morphs, SHARED.morph_weights),
             computed: 0,
             seen: Vec::new(),
             held: Vec::new(),

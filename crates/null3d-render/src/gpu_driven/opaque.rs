@@ -53,6 +53,7 @@ use crate::frame_data::FrameUniform;
 use crate::pipelines::PassTargets;
 use crate::probe_grid;
 use crate::probes::{self, ProbeList};
+use crate::shared_ids::SHARED;
 use crate::transmission;
 use crate::view::{ViewFrame, ViewId};
 
@@ -208,8 +209,8 @@ fn push_frame_group(
         entry(2, resource_kind::TEXTURE, ids::CUSTOM_VALUES),
         entry(probes::ARRAY_BINDING, resource_kind::TEXTURE, inputs.probes),
         entry(4, resource_kind::TEXTURE, inputs.shadow_map),
-        entry(5, resource_kind::SAMPLER, ids::SHADOW_SAMPLER),
-        entry(6, resource_kind::BUFFER, ids::SHADOWS),
+        entry(5, resource_kind::SAMPLER, SHARED.shadow_sampler),
+        entry(6, resource_kind::BUFFER, SHARED.shadows),
         entry(7, resource_kind::BUFFER, ids::light_grid(inputs.lights)),
         entry(8, resource_kind::BUFFER, ids::lights(inputs.lights)),
         entry(9, resource_kind::TEXTURE, inputs.atlas),
@@ -225,12 +226,12 @@ fn push_frame_group(
         entry(
             OBJECT_RANGES_BINDING,
             resource_kind::BUFFER,
-            ids::OBJECT_RANGES,
+            SHARED.object_ranges,
         ),
         [
             probes::LIST_BINDING,
             resource_kind::BUFFER,
-            ids::PROBE_LISTS,
+            SHARED.probe_lists,
             view.index() as u32 * probes::LIST_STRIDE,
             probes::LIST_BYTES,
         ],
@@ -253,7 +254,7 @@ fn push_frame_group(
     }
     words[end..end + environment::ENTRY_WORDS].copy_from_slice(&environment::entries(
         inputs.environment,
-        ids::ENVIRONMENT_SAMPLER,
+        SHARED.environment_sampler,
     ));
     end += environment::ENTRY_WORDS;
     let count = ((end - 3) / 5) as u32;
@@ -296,7 +297,7 @@ pub(super) fn upload_probes(
 ) -> Result<(), RecordError> {
     let (at, bytes) = arena.push(probes.as_bytes())?;
     let offset = view.index() as u32 * probes::LIST_STRIDE;
-    list.push(Op::WriteBuffer, &[ids::PROBE_LISTS, offset, at, bytes])?;
+    list.push(Op::WriteBuffer, &[SHARED.probe_lists, offset, at, bytes])?;
     Ok(())
 }
 
@@ -640,7 +641,7 @@ impl<'a> Draws<'a> {
                 Bundle::Motion(parity) => Some(parity),
                 _ => None,
             },
-            scene: ids::MATERIAL_SCENE_GROUPS,
+            scene: SHARED.graph.material_scene,
             only,
             seen: leave_out_unseen
                 && counts.is_none()

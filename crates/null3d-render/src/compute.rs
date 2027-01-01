@@ -30,6 +30,7 @@ use crate::camera::Mat4;
 use crate::effects::{BLOCK, BLOCK_BYTES, Block, EFFECT_FLOATS, IDENTITY};
 use crate::frame::{RecordError, UploadArena};
 use crate::graph::{RenderScale, Size};
+use crate::id_table::IdRow;
 use crate::pipelines::{BuildsAhead, Created};
 use crate::view::{Compute, MAX_VIEWS};
 
@@ -49,6 +50,20 @@ pub(crate) struct ComputePassIds {
     pub(crate) first_view: u32,
     /// The two state textures of each view, from this id on, by the view's place.
     pub(crate) first_state: u32,
+}
+
+impl ComputePassIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            first_group: ids.groups(MAX_VIEWS as u32),
+            first_history_group: ids.groups(MAX_VIEWS as u32),
+            first_pipeline: ids.pipelines(MAX_VIEWS as u32),
+            first_view: ids.textures(2 * MAX_VIEWS as u32),
+            first_state: ids.textures(2 * MAX_VIEWS as u32),
+        }
+    }
 }
 
 /// Bytes of the uniform buffer: a block for each view.

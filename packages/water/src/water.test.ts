@@ -397,10 +397,8 @@ describe('the water’s wind', () => {
 			join(import.meta.dirname, '..', '..', 'wind', 'shaders', 'field.wgsl'),
 			'utf8',
 		);
-		for (const name of ['wind-steady', 'wind-sample']) {
-			expect(block(read('water.wgsl'), name).length).toBeGreaterThan(0);
-			expect(block(read('water.wgsl'), name)).toBe(block(field, name));
-		}
+		expect(block(read('water.wgsl'), 'wind-sample').length).toBeGreaterThan(0);
+		expect(block(read('water.wgsl'), 'wind-sample')).toBe(block(field, 'wind-sample'));
 	});
 
 	it('reads the air only for a surface that names a field', () => {

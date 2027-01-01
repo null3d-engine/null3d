@@ -26,6 +26,7 @@ use null3d_gpu::drawlist::{
 use crate::bloom::bytes_of;
 use crate::camera::{Mat4, invert, multiply};
 use crate::frame::{RecordError, UploadArena, mask_bits};
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, DrawKey, PipelineCache, PipelineKey};
 
 /// The format of the motion target.
@@ -324,6 +325,18 @@ pub(crate) struct MotionIds {
     /// The texture of one texel that the step reads in place of the motion target where the
     /// device cannot draw one: no motion of the surfaces' own.
     pub(crate) blank: u32,
+}
+
+impl MotionIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            group: ids.groups(1),
+            sampler: ids.samplers(1),
+            blank: ids.textures(1),
+        }
+    }
 }
 
 /// The step's block, as `motion_view.wgsl`'s `ViewBlock` lays it out: the render size in pixels,

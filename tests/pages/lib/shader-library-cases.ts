@@ -714,6 +714,152 @@ function wrapAround(p: V3, center: V3, half: V3): V3 {
 	return [0, 1, 2].map((k) => center[k]! + relative[k]!) as V3;
 }
 
+// References for null3d::air, the steady air of the wind add-on. The inputs hold the air's settings
+// as a reader holds them, with the time in the swirl's free value.
+
+/** The height over which the air slows to the ground, and a sent gust's life. */
+const AIR_GROUND = 2;
+const AIR_SENT_LIFE = 8;
+/** A long gust's rise, its fall and the least calm after it, in seconds. */
+const SURGE_RISE = 1.2;
+const SURGE_FALL = 1.2;
+const SURGE_REST = 2;
+/** The share by which a long gust's hold varies, and the least share of its turn. */
+const SURGE_SPREAD = 0.3;
+const SURGE_LEAST_TURN = 0.35;
+
+/** The random number of a long gust's slot, or of a beat of its pulse, for one use of it. */
+const airUnit = (i: Inputs, slot: number, use: number) =>
+	toUnit(lattice([slot, use, Math.floor(i.f(0)[3])])[0]);
+/** Air of a strength that blows toward a heading. */
+const toward = (heading: number, strength: number): V2 => [
+	Math.cos(heading) * strength,
+	Math.sin(heading) * strength,
+];
+/** The share of its full speed that the air has at a height. */
+const airProfile = (i: Inputs, y: number) => 1 - i.f(0)[2] * Math.exp(-Math.max(y, 0) / AIR_GROUND);
+/** The swirl's stream function at a place. */
+function airStream(i: Inputs, [x, y, z]: V3): number {
+	const [, size, drift, time] = i.f(2);
+	return value([x * size + drift * time + i.f(0)[3], y * size, z * size + (drift * time) / 2], 3);
+}
+/** One gust's turn of the air about its center. */
+function airWave(i: Inputs, center: V2, strength: number, p: V3, height: number): V3 {
+	const [, radius, wave] = i.f(1);
+	const x = (p[0] - center[0]) / radius;
+	const z = (p[2] - center[1]) / radius;
+	const distance = Math.hypot(x, z);
+	if (distance >= 3) return [0, 0, 0];
+	const turn = Math.exp(-(distance ** 2)) * Math.cos(distance * wave) * strength * height;
+	return [z * turn, 0, -x * turn];
+}
+const surgeLongest = (i: Inputs) =>
+	SURGE_RISE + i.f(4)[2] * (1 + SURGE_SPREAD) + SURGE_FALL + SURGE_REST;
+const surgeCycle = (i: Inputs) => Math.max(i.f(4)[1], surgeLongest(i));
+/** The start, the hold and the heading of the long gust of a slot. */
+function surgeOf(i: Inputs, cycle: number, slot: number): V3 {
+	const side = slot % 2 === 0 ? 1 : -1;
+	const veer = mix(SURGE_LEAST_TURN, 1, airUnit(i, slot, 3));
+	return [
+		slot * cycle + airUnit(i, slot, 1) * (cycle - surgeLongest(i)),
+		i.f(4)[2] * mix(1 - SURGE_SPREAD, 1 + SURGE_SPREAD, airUnit(i, slot, 2)),
+		i.f(0)[1] + i.f(4)[3] * side * veer,
+	];
+}
+/** How far a long gust has risen, at an age. */
+const surgeLevel = (age: number, hold: number) =>
+	Math.max(0, Math.min(1, age / SURGE_RISE, (SURGE_RISE + hold + SURGE_FALL - age) / SURGE_FALL));
+/** The slow pulse of a long gust's strength. */
+function surgeFlicker(i: Inputs): number {
+	const at = i.f(2)[3] * 1.3;
+	const beat = Math.floor(at);
+	return 0.8 + 0.4 * mix(airUnit(i, beat, 4), airUnit(i, beat + 1, 4), smooth(0, 1, at - beat));
+}
+/** The long gusts' air across the ground. */
+function surgeAir(i: Inputs): V2 {
+	const time = i.f(2)[3];
+	const cycle = surgeCycle(i);
+	const [start, hold, heading] = surgeOf(i, cycle, Math.floor(time / cycle));
+	return toward(heading, surgeLevel(time - start, hold) * i.f(4)[0] * surgeFlicker(i));
+}
+/** A damped spring's answer, an age after the air's slope changes by one. */
+const springKick = (age: number, decay: number, swing: number) =>
+	age <= 0 ? 0 : (Math.exp(-decay * age) * Math.sin(swing * age)) / swing;
+/** How far a springy plant leads or trails the long gusts. */
+function surgeSpring(i: Inputs): V2 {
+	const time = i.f(2)[3];
+	const [frequency, damping] = i.f(5);
+	const omega = 2 * Math.PI * frequency;
+	const swing = omega * Math.sqrt(1 - damping ** 2);
+	const kick = (age: number) => springKick(age, damping * omega, swing);
+	const cycle = surgeCycle(i);
+	const slot = Math.floor(time / cycle);
+	const sum: V2 = [0, 0];
+	for (const k of [slot, slot - 1]) {
+		const [start, hold, heading] = surgeOf(i, cycle, k);
+		const age = time - start;
+		const top = age - SURGE_RISE - hold;
+		const lead =
+			(kick(age - SURGE_RISE) - kick(age)) / SURGE_RISE +
+			(kick(top) - kick(top - SURGE_FALL)) / SURGE_FALL;
+		const air = toward(heading, lead * i.f(4)[0]);
+		sum[0] += air[0];
+		sum[1] += air[1];
+	}
+	return sum;
+}
+/** The steady air at a place. */
+function steadyAir(i: Inputs, p: V3): V3 {
+	const [speed, heading] = i.f(0);
+	const [strength, , , gustSpeed] = i.f(1);
+	const [swirl, size, , time] = i.f(2);
+	const [sentX, sentZ, sentStrength, sentBorn] = i.f(3);
+	const height = airProfile(i, p[1]);
+	const surge = surgeAir(i);
+	const base = toward(heading, speed);
+	let v: V3 = [(base[0] + surge[0]) * height, 0, (base[1] + surge[1]) * height];
+	v = add(v, airWave(i, toward(heading, gustSpeed * time), strength, p, height));
+	const age = time - sentBorn;
+	if (age >= 0 && age < AIR_SENT_LIFE) {
+		const moved = toward(heading, gustSpeed * age);
+		const center: V2 = [sentX + moved[0], sentZ + moved[1]];
+		v = add(v, airWave(i, center, sentStrength * (1 - age / AIR_SENT_LIFE), p, height));
+	}
+	// The swirl: the curl of the stream function, over a step of a fiftieth of a noise cell.
+	const step = 0.02 / size;
+	const slope = (d: V3) =>
+		((airStream(i, add(p, d)) - airStream(i, sub(p, d))) / (2 * step)) * swirl;
+	return add(v, [slope([0, 0, step]) * height, 0, -slope([step, 0, 0]) * height]);
+}
+/** The air's settings at a time, with every gust on, and a place in the sixth texel. */
+function airInputs(r: () => number, time: number): Inputs {
+	return new Inputs()
+		.setF(0, [between(r, 1, 6), between(r, -3, 3), between(r, 0, 1), between(r, 0, 20)])
+		.setF(1, [between(r, 1, 5), between(r, 8, 20), between(r, 1, 3), between(r, 2, 8)])
+		.setF(2, [between(r, 0.5, 2), between(r, 0.04, 0.1), between(r, 0.1, 0.6), time])
+		.setF(3, [...values(r, 2, -10, 10), between(r, 2, 8), between(r, 0, 2)])
+		.setF(4, [between(r, 1, 6), between(r, 8, 16), between(r, 2, 5), between(r, 0.2, 1.5)])
+		.setF(5, [between(r, -20, 20), between(r, 0, 5), between(r, -20, 20)]);
+}
+/**
+ * Cases of the air at eight times of its first 20 seconds, so some fall in a long gust and some in
+ * a calm. `more` adds the rest of a case's inputs.
+ */
+const airCases =
+	(more: (inputs: Inputs, r: () => number) => Inputs = (inputs) => inputs) =>
+	(random: () => number): Inputs[] =>
+		Array.from({ length: 8 }, (_, k) =>
+			more(airInputs(random, 2.5 * k + between(random, 0, 2.5)), random),
+		);
+/** The air's settings as the test shader lays them out. */
+const airValues = (time: number, base: V4, gust: V4, swirl: V4, sent: V4, surge: V4) =>
+	floats(
+		[time, base[0], base[1], base[2]],
+		gust,
+		swirl,
+		sent.map((v, k) => v + 2 * surge[3 - k]!),
+	);
+
 /** The angular radius of the sun's disc in radians, and the share of a disc's light that is drawn. */
 const DISC_RADIUS = 0.00467;
 const DISC_SHARE = 0.935;
@@ -2796,6 +2942,115 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			return scalar(dot(a, cross(b, c)) < 0 ? 1 : 0);
 		},
 		tolerance: 0,
+	},
+	// null3d::air: the settings of the wind add-on's air, the parts of its steady field, and the
+	// field itself.
+	{
+		name: 'air::wind_air',
+		cases: samples((r) =>
+			new Inputs()
+				.setF(0, values(r, 4, -9, 9))
+				.setF(1, values(r, 4, -9, 9))
+				.setF(2, values(r, 4, -9, 9)),
+		),
+		expected: (i) => {
+			const [time, ...base] = i.f(0);
+			return airValues(time, [...base, 0], i.f(1), i.f(2), [0, 0, 0, 0], [0, 0, 0, 0]);
+		},
+		tolerance: HALF_TOLERANCE,
+	},
+	{
+		name: 'air::wind_reading',
+		cases: airCases(),
+		expected: (i) => {
+			const [swirl, size, drift] = i.f(2);
+			return airValues(i.f(5)[0], i.f(0), i.f(1), [swirl, size, drift, i.f(0)[3]], i.f(3), i.f(4));
+		},
+		tolerance: HALF_TOLERANCE,
+	},
+	{
+		name: 'air::wind_profile',
+		// A height under the ground counts as the ground.
+		cases: airCases((i, r) => i.setF(5, [0, between(r, -1, 6)])),
+		expected: (i) => scalar(airProfile(i, i.f(5)[1])),
+		tolerance: HALF_TOLERANCE,
+	},
+	{
+		name: 'air::wind_stream',
+		cases: airCases(),
+		expected: (i) => scalar(airStream(i, xyz(i.f(5)))),
+		tolerance: HALF_TOLERANCE,
+	},
+	{
+		name: 'air::wind_gust_wave',
+		// The gust's center, its strength and the height's share. The last case is past its reach.
+		cases: (random) => [
+			...airCases((i, r) => i.setF(6, [...values(r, 2, -15, 15), ...values(r, 2, 0.5, 5)]))(random),
+			airInputs(random, 1).setF(5, [70, 1, 0]).setF(6, [0, 0, 3, 1]),
+		],
+		expected: (i) => {
+			const [x, z, strength, height] = i.f(6);
+			return floats(airWave(i, [x, z], strength, xyz(i.f(5)), height));
+		},
+		tolerance: TRIG_TOLERANCE,
+	},
+	{
+		name: 'air::wind_surge_longest',
+		cases: airCases(),
+		expected: (i) => scalar(surgeLongest(i)),
+		tolerance: HALF_TOLERANCE,
+	},
+	{
+		name: 'air::wind_surge_cycle',
+		cases: airCases(),
+		expected: (i) => scalar(surgeCycle(i)),
+		tolerance: HALF_TOLERANCE,
+	},
+	{
+		name: 'air::wind_surge_of',
+		// A slot's length and its number: the gusts of even and odd slots turn to two sides.
+		cases: (random) =>
+			airCases()(random).map((i, slot) => i.setF(5, [Math.fround(surgeCycle(i)), slot - 1])),
+		expected: (i) => floats(surgeOf(i, i.f(5)[0], i.f(5)[1])),
+		tolerance: HALF_TOLERANCE,
+	},
+	{
+		name: 'air::wind_surge_level',
+		cases: () =>
+			[-1, 0.3, 0.9, 2, 4.5, 5, 9].map((age) => new Inputs().setF(0, [Math.fround(age), 3])),
+		expected: (i) => scalar(surgeLevel(i.f(0)[0], i.f(0)[1])),
+	},
+	{
+		name: 'air::wind_surge_flicker',
+		cases: airCases(),
+		expected: (i) => scalar(surgeFlicker(i)),
+		tolerance: HALF_TOLERANCE,
+	},
+	{
+		name: 'air::wind_surge',
+		// The last case sends no long gusts.
+		cases: (random) => [...airCases()(random), airInputs(random, 5).setF(4, [0, 9, 3, 1])],
+		expected: (i) => floats(surgeAir(i)),
+		tolerance: TRIG_TOLERANCE,
+	},
+	{
+		name: 'air::wind_spring_kick',
+		cases: () => [-1, 0.2, 0.7, 1.9].map((age) => new Inputs().setF(0, [Math.fround(age), 0.5, 3])),
+		expected: (i) => scalar(springKick(i.f(0)[0], i.f(0)[1], i.f(0)[2])),
+		tolerance: TRIG_TOLERANCE,
+	},
+	{
+		name: 'air::wind_surge_spring',
+		// A plant's swing in hertz, and its damping.
+		cases: airCases((i, r) => i.setF(5, [between(r, 0.2, 0.6), between(r, 0.1, 0.5)])),
+		expected: (i) => floats(surgeSpring(i)),
+		tolerance: TRIG_TOLERANCE,
+	},
+	{
+		name: 'air::wind_steady',
+		cases: airCases(),
+		expected: (i) => floats(steadyAir(i, xyz(i.f(5)))),
+		tolerance: TRIG_TOLERANCE,
 	},
 ];
 

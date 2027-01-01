@@ -164,63 +164,42 @@ use null3d_gpu::drawlist::{
     sizes, texture_usage, view,
 };
 
-use crate::accumulate::AccumulateIds;
-use crate::ao::{self, AoIds};
-use crate::background::{BackgroundIds, BackgroundPass, Place};
-use crate::bloom::BloomIds;
-use crate::bounce::{BounceIds, MeasureIds};
-use crate::capsule::CapsuleIds;
+use crate::ao::{self};
+use crate::background::{BackgroundPass, Place};
 use crate::cells::CellCulling;
-use crate::cloud_history::CloudHistoryIds;
 use crate::cloud_noise;
-use crate::cloud_shadow::{CloudShadowIds, CloudShadowPass};
-use crate::compute::ComputePassIds;
+use crate::cloud_shadow::CloudShadowPass;
 use crate::data_texture::DataTexture;
 use crate::debug_lines::LinesPass;
 use crate::dfg;
-use crate::dof::DofIds;
-use crate::effects::EffectIds;
 use crate::environment;
-use crate::exposure::{ComputeIds, ExposureIds};
-use crate::final_pass::FinalIds;
-use crate::fog_volume::FogVolumeIds;
 use crate::frame::{
     AddedRows, CanvasOutput, FrameBuilder, FrameInput, HaltFigures, KeyCounts, LayoutWanted,
     MaterialStorage, MeshBuffers, ParityLists, RecordError, SceneSettings, StillMarks, UploadArena,
     active_sources, bind_frame_group, floats_as_bytes, out_of_memory, unbound_buffer_bytes,
 };
-use crate::frame_graph::{DrawnViews, FrameGraph, GraphIds, Role, ShadowPasses, TilePasses};
-use crate::fullscreen::FullscreenIds;
+use crate::frame_graph::{DrawnViews, FrameGraph, Role, ShadowPasses, TilePasses};
 use crate::graph::{GraphError, RenderGraph, RenderScale};
 use crate::light_grid::{LightGrid, LightGrids, LightLimits};
-use crate::local_exposure::LocalExposureIds;
 use crate::materials::{MATERIAL_FLOATS, MATERIAL_TEXELS};
 use crate::meshes::{MAX_BUFFER_BYTES, MeshMoves, MeshStorage, Packing};
-use crate::moment::MomentIds;
-use crate::motion::MotionIds;
-use crate::motion_blur::MotionBlurIds;
 use crate::output::{Antialias, SceneColor};
 use crate::particles::{LitInputs, ParticleIds, ParticlePass, ParticleViews};
-use crate::physical_sky::{self, PhysicalSkyIds, PhysicalSkyPass};
-use crate::pick::{PickIds, PickState};
+use crate::physical_sky::{self, PhysicalSkyPass};
+use crate::pick::PickState;
 use crate::pipelines::{Created, PassTargets, PipelineCache, Prepass};
 use crate::probe_grid;
 use crate::probes::{self, ProbeTextures};
 use crate::shadow_tiles::{self, MAX_TILES, ShadowTiles};
 use crate::shadows::{self, CascadeDepth, CasterPasses, MAX_CASCADES, ShadowUniform};
-use crate::single_layer::SingleIds;
+use crate::shared_ids::SHARED;
 use crate::skinning::SkinningMode;
 use crate::sorted::{SkinnedPipeline, SortedLayout, SortedRows};
-use crate::ssr::SsrIds;
 use crate::still_shadows::StillMaps;
-use crate::subsurface::SubsurfaceIds;
 use crate::sun_reach::{SunReachIds, SunReachPass};
-use crate::taa::TaaIds;
 use crate::textures::{TextureIds, TextureStore};
-use crate::transmission::{self, TransmissionIds};
+use crate::transmission::{self};
 use crate::view::{MAX_VIEWS, ViewFrame, ViewId};
-use crate::view_copy::ViewCopyIds;
-use crate::weighted::WeightedIds;
 use cull::{Culling, INDIRECT_BYTES, Phase};
 use depth_fit::LightDepths;
 use direct::Direct;
@@ -278,202 +257,101 @@ fn light_owner(made: u32, view: ViewId) -> ViewId {
 /// The texture array of reflection probes that frame groups bind: the probes' array once the GPU
 /// holds one, or the blank one.
 fn probe_array(probes: Option<(u32, u32)>) -> u32 {
-    probes.map_or(ids::BLANK_PROBES, |(array, _)| array)
+    probes.map_or(SHARED.blank_probes, |(array, _)| array)
+}
+
+/// Ids of the builder's own objects that the crate's tests look for in its draw lists.
+#[doc(hidden)]
+pub mod test_ids {
+    pub use super::ids::{INSTANCE_BUCKETS, MATRICES, SOURCE_LAYERS};
 }
 
 /// The builder's GPU objects. It owns every id it uses; each view has a range of its own, the
 /// shadow cascades' views after the camera views.
 mod ids {
-    use crate::ao::STEPS as AO_STEPS;
-    use crate::bloom::STEPS;
-    use crate::cloud_history::HISTORIES;
-    use crate::dof::STEPS as DOF_STEPS;
-    use crate::effects::EffectPass;
-    use crate::id_table::{FALLBACK_IDS, id_table};
-    use crate::moment::MomentIds;
-    use crate::particles::ParticleIds;
-    use crate::single_layer::SingleIds;
-    use crate::subsurface::STEPS as SUBSURFACE_STEPS;
-    use crate::taa::STEPS as TAA_STEPS;
+    use crate::id_table::id_table;
+    use crate::shared_ids::{SHARED, SharedIds};
     use crate::view::{MAX_VIEW_IDS, MAX_VIEWS, ViewId};
-    use crate::weighted::WeightedIds;
 
     id_table! { BUFFERS:
-        pub MATERIALS = 1, 1;
-        pub MATRICES = 2, 1;
-        pub INSTANCE_BUCKETS = 3, 1;
-        pub BUCKETS = 4, 1;
-        pub SOURCE_LAYERS = 5, 1;
+        /// The ids of the passes that both builders make ([`crate::shared_ids::SHARED`]).
+        SHARED_BUFFERS, SharedIds::COUNTS.buffers;
+        pub MATERIALS, 1;
+        pub MATRICES, 1;
+        pub INSTANCE_BUCKETS, 1;
+        pub BUCKETS, 1;
+        pub SOURCE_LAYERS, 1;
         /// Every drawn source's place, in cell order.
-        pub ORDER = 6, 1;
+        pub ORDER, 1;
         /// Each view's buffers: its frame uniform, culling parameters, compacted instances and
-        /// indirect draws, four ids from `VIEW_BUFFERS + 4 * view`. They start at the graph's first
-        /// texture id, which no buffer takes, so a frame of many passes cannot give a view's
-        /// buffers the ids that reads land in: a read would then map a view's shorter buffer in
-        /// place of its.
-        VIEW_BUFFERS = TARGETS, 4 * MAX_VIEW_IDS as u32;
-        /// The vertices of the debug lines.
-        pub LINES = VIEW_BUFFERS + 4 * MAX_VIEW_IDS as u32, 1;
+        /// indirect draws, four ids from `VIEW_BUFFERS + 4 * view`.
+        VIEW_BUFFERS, 4 * MAX_VIEW_IDS as u32;
         /// The casters' bucket table and bucket records, which the shadow cascades' culling reads.
-        pub CASTER_BUCKETS = LINES + 1, 1;
-        pub CASTER_RECORDS = LINES + 2, 1;
-        /// The frame's shadow settings, which receivers read beside the shadow map and the atlas:
-        /// the sun's cascades, then the atlas's tiles (D-146).
-        pub SHADOWS = LINES + 3, 1;
-        /// The final pass's output settings.
-        pub FINAL_SETTINGS = LINES + 4, 1;
-        /// The first step of the two-step pass's settings.
-        pub OUTPUT_SETTINGS = FINAL_SETTINGS + 1, 1;
+        pub CASTER_BUCKETS, 1;
+        pub CASTER_RECORDS, 1;
         /// Each camera view's sorted instances of the transparent pass, one buffer per view from
         /// here.
-        SORTED = OUTPUT_SETTINGS + 1, MAX_VIEWS as u32;
+        SORTED, MAX_VIEWS as u32;
         /// Each camera view's light buffers, three ids from `LIGHT_BUFFERS + 3 * view`: its light
         /// grid, a word per cluster then the light index list, the records of the lights that the
         /// grid lists, and the parameters of the light clustering dispatches that fill the grid.
-        LIGHT_BUFFERS = SORTED + MAX_VIEWS as u32, 3 * MAX_VIEWS as u32;
+        LIGHT_BUFFERS, 3 * MAX_VIEWS as u32;
         /// Each view's cluster pass: its per-patch runs and offsets, its index list, its indirect
-        /// draws and its parameters, five ids from `CLUSTER_BUFFERS + 5 * view`, then the scene's
-        /// tables. The band after these buffers stays free, so the pass's group numbers with the
-        /// other groups without moving a buffer id.
-        CLUSTER_BUFFERS = LIGHT_BUFFERS + 3 * MAX_VIEWS as u32, 5 * MAX_VIEW_IDS as u32;
+        /// draws and its parameters, five ids from `CLUSTER_BUFFERS + 5 * view`.
+        CLUSTER_BUFFERS, 5 * MAX_VIEW_IDS as u32;
         /// The scene's patch table and its indices, which every view's cluster pass reads.
-        pub CLUSTER_PATCHES = CLUSTER_BUFFERS + 6 * MAX_VIEW_IDS as u32, 1;
-        pub CLUSTER_INDICES = CLUSTER_PATCHES + 1, 1;
-        /// The uniform buffer of bloom's steps and of the final pass's bloom build. The number
-        /// before it stays unused.
-        pub BLOOM = CLUSTER_INDICES + 2, 1;
+        pub CLUSTER_PATCHES, 1;
+        pub CLUSTER_INDICES, 1;
         /// The skinned vertex buffers that the skinning pass writes and the passes that draw
         /// skinned meshes read, one id each from here.
-        SKINNED = BLOOM + 1, super::skin::MAX_SKINNED_BUFFERS;
+        SKINNED, super::skin::MAX_SKINNED_BUFFERS;
         /// The skinning pass's table of formats and parts, one segment per dispatch.
-        pub SKIN_TABLE = SKINNED + super::skin::MAX_SKINNED_BUFFERS, 1;
-        /// The uniform buffer of ambient occlusion's steps.
-        pub AO = SKIN_TABLE + 1, 1;
-        /// The uniform buffer of capsule shadows' pass.
-        pub CAPSULE = AO + 1, 1;
-        /// The vertices of capsule shadows, one record for each capsule.
-        pub CAPSULE_VERTICES = CAPSULE + 1, 1;
+        pub SKIN_TABLE, 1;
         /// The outlined objects' bucket table and bucket records, which the outline view's culling
         /// reads.
-        pub OUTLINE_BUCKETS = CAPSULE_VERTICES + 1, 1;
-        pub OUTLINE_RECORDS = OUTLINE_BUCKETS + 1, 1;
+        pub OUTLINE_BUCKETS, 1;
+        pub OUTLINE_RECORDS, 1;
         /// The motion layout's bucket table and bucket records, which the motion view's culling
         /// reads.
-        pub MOTION_BUCKETS = OUTLINE_RECORDS + 1, 1;
-        pub MOTION_RECORDS = MOTION_BUCKETS + 1, 1;
-        /// The uniform buffer of the background's values.
-        pub BACKGROUND = MOTION_RECORDS + 1, 1;
-        /// The uniform buffer of a sky layer's values.
-        pub BACKGROUND_LAYER = BACKGROUND + 1, 1;
-        /// The uniform buffer of each view's cloud step, by its history's place.
-        pub CLOUD_STEP = BACKGROUND_LAYER + 1, HISTORIES as u32;
+        pub MOTION_BUCKETS, 1;
+        pub MOTION_RECORDS, 1;
         /// Each camera view's buffers of occlusion culling: its depth pyramid and the pyramid's
         /// level parameters, two ids from `OCCLUSION + 2 * view`.
-        OCCLUSION = CLOUD_STEP + HISTORIES as u32, 2 * MAX_VIEWS as u32;
+        OCCLUSION, 2 * MAX_VIEWS as u32;
         /// The placeholder that views without a depth pyramid bind in its place.
-        pub NO_PYRAMID = OCCLUSION + 2 * MAX_VIEWS as u32, 1;
-        /// The uniform buffer of the custom effects' blocks.
-        pub EFFECTS = NO_PYRAMID + 1, 1;
-        /// The uniform buffer of depth of field's steps.
-        pub DOF = EFFECTS + 1, 1;
-        /// The motion pass's block: the last frame's view and clock.
-        pub MOTION_BLOCK = DOF + 1, 1;
-        /// The uniform buffer of the motion debug view's step.
-        pub MOTION_VIEW = MOTION_BLOCK + 1, 1;
-        /// The uniform buffer of motion blur's steps.
-        pub MOTION_BLUR = MOTION_VIEW + 1, 1;
+        pub NO_PYRAMID, 1;
         /// The two copies of the last frame's world matrices, one for each frame parity.
-        LAST_MATRICES = MOTION_BLUR + 1, 2;
+        LAST_MATRICES, 2;
         /// The two copies of each skinned vertex buffer's last frame, one for each frame parity.
-        LAST_SKINNED = LAST_MATRICES + 2, 2 * super::skin::MAX_SKINNED_BUFFERS;
-        /// The particle systems' buffers, three for each system from here.
-        pub PARTICLE_BUFFERS = LAST_SKINNED + 2 * super::skin::MAX_SKINNED_BUFFERS,
-            ParticleIds::BUFFERS;
+        LAST_SKINNED, 2 * super::skin::MAX_SKINNED_BUFFERS;
         /// The camera view's sorted instances of the decal pass, then of its redraw.
-        pub DECAL_INSTANCES = PARTICLE_BUFFERS + ParticleIds::BUFFERS, 1;
-        pub REDRAW_INSTANCES = DECAL_INSTANCES + 1, 1;
-        /// The table of object ranges, which the vertex shaders of custom materials that read an
-        /// instance's index or an object's id search.
-        pub OBJECT_RANGES = REDRAW_INSTANCES + 1, 1;
-        /// Each camera view's list of reflection probes, one slot per view.
-        pub PROBE_LISTS = OBJECT_RANGES + 1, 1;
+        pub DECAL_INSTANCES, 1;
+        pub REDRAW_INSTANCES, 1;
         /// The subsurface objects' bucket table and bucket records, which the subsurface view's
         /// culling reads.
-        pub SUBSURFACE_BUCKETS = PROBE_LISTS + 1, 1;
-        pub SUBSURFACE_RECORDS = SUBSURFACE_BUCKETS + 1, 1;
+        pub SUBSURFACE_BUCKETS, 1;
+        pub SUBSURFACE_RECORDS, 1;
         /// The tone view's bucket table and bucket records, which its culling reads.
-        pub TONE_BUCKETS = SUBSURFACE_RECORDS + 1, 1;
-        pub TONE_RECORDS = TONE_BUCKETS + 1, 1;
-        /// The uniform buffer of the subsurface blur's steps.
-        pub SUBSURFACE = TONE_RECORDS + 1, 1;
-        /// The uniform buffer of the physical sky's values.
-        pub PHYSICAL_SKY = SUBSURFACE + 1, 1;
-        /// The uniform buffers of the map of the clouds' shadows: its own, then its sky's values.
-        pub CLOUD_SHADOW = PHYSICAL_SKY + 1, 2;
+        pub TONE_BUCKETS, 1;
+        pub TONE_RECORDS, 1;
         /// The uniform buffer of the map of the highest casters in the sun's shadow map.
-        pub SUN_REACH = CLOUD_SHADOW + 2, 1;
-        /// The uniform buffer of the full-screen passes' blocks.
-        pub FULLSCREEN = SUN_REACH + 1, 1;
-        /// The uniform buffer of screen-space reflections' steps.
-        pub SSR = FULLSCREEN + 1, 1;
-        /// The uniform buffer of screen-space bounce light's steps.
-        pub BOUNCE = SSR + 1, 1;
-        /// The uniform buffer of the bounce light's measure, and the buffer that its counts copy
-        /// into.
-        pub BOUNCE_MEASURE = BOUNCE + 1, 1;
-        pub BOUNCE_READ = BOUNCE_MEASURE + 1, 1;
-        /// The uniform buffer of the volumetric fog's steps (see [`crate::fog_volume`]).
-        pub FOG_VOLUME = BOUNCE_READ + 1, 1;
-        /// The automatic exposure's meter: its uniform buffer, its histogram and its stored
-        /// exposure.
-        pub EXPOSURE = FOG_VOLUME + 1, 1;
-        pub EXPOSURE_HISTOGRAM = EXPOSURE + 1, 1;
-        pub EXPOSURE_STATE = EXPOSURE_HISTOGRAM + 1, 1;
-        /// The uniform buffer of local exposure's steps.
-        pub LOCAL_EXPOSURE = EXPOSURE_STATE + 1, 1;
-        /// The still-camera accumulation's blend's values.
-        pub ACCUMULATE = LOCAL_EXPOSURE + 1, 1;
-        /// The settings of the final pass's still build, which draws a still view's accumulated
-        /// color.
-        pub STILL_SETTINGS = ACCUMULATE + 1, 1;
-        /// The uniform buffer of temporal anti-aliasing's resolve.
-        pub TAA = STILL_SETTINGS + 1, 1;
+        pub SUN_REACH, 1;
         /// Each feature-instance draw's per-instance world rows, the camera-relative rows that the
         /// draw reads and its count word, three ids from `FEATURE_INSTANCES + 3 * (id - 1)`.
-        pub FEATURE_INSTANCES = TAA + 1, 3 * crate::feature_instances::MAX_FEATURE_INSTANCES;
+        pub FEATURE_INSTANCES, 3 * crate::feature_instances::MAX_FEATURE_INSTANCES;
         /// The uniform buffer of the conversion's block: the camera's absolute world position.
-        pub FEATURE_ROWS_BLOCK =
-            FEATURE_INSTANCES + 3 * crate::feature_instances::MAX_FEATURE_INSTANCES,
-            1;
-        /// The buffers of GPU picking's reads, one for each read that may wait for the GPU.
-        pub PICK_BUFFERS = PROBE_TEXTURES + 4, crate::pick::RING as u32;
-        /// The buffers of compute pass reads, one for each read that may wait for the GPU. The id
-        /// after the pick's buffers stays unused, so the pick's group can sit with the other
-        /// groups.
-        pub PASS_READ_BUFFERS = PICK_BUFFERS + crate::pick::RING as u32 + 1,
-            crate::readback::RING as u32;
-        /// The buffers of the sky maps' light captures, one for each read that may wait for the
-        /// GPU.
-        pub SKY_LIGHT_BUFFERS = PASS_READ_BUFFERS + crate::readback::RING as u32,
-            crate::sky_maps::LIGHT_RING as u32;
+        pub FEATURE_ROWS_BLOCK, 1;
         /// The buffers of the occlusion check's reads of the camera's counts, one for each read
         /// that may wait for the GPU.
-        pub OCCLUSION_READ_BUFFERS = SKY_LIGHT_BUFFERS + crate::sky_maps::LIGHT_RING as u32,
-            super::occlusion_check::READ_RING as u32;
-        /// The uniform buffer of the compute passes' blocks, in the gap after the cluster levels'
-        /// per-view buffers, which leaves the page buffers and the texture store's groups above
-        /// them their own numbers.
-        pub COMPUTE = CLUSTER_BUFFERS + 5 * MAX_VIEW_IDS as u32, 1;
+        pub OCCLUSION_READ_BUFFERS, super::occlusion_check::READ_RING as u32;
         /// Each camera view's uniform block of its light depth reduction.
-        LIGHT_DEPTH_PARAMS = FEATURE_ROWS_BLOCK + 1, MAX_VIEW_IDS as u32;
+        LIGHT_DEPTH_PARAMS, MAX_VIEW_IDS as u32;
         /// The depth reduction that the light clusters' fit reads: the nearest and farthest
         /// reversed depth of the last frame.
-        pub LIGHT_REDUCTION = LIGHT_DEPTH_PARAMS + MAX_VIEW_IDS as u32, 1;
+        pub LIGHT_REDUCTION, 1;
         /// Mesh page `p` keeps its vertices in buffer `PAGES + 2p` and its indices in the next one.
         /// The pages come last, since their count grows with the scene's vertex layouts and meshes.
-        pub PAGES = LIGHT_REDUCTION + 1, FALLBACK_IDS - PAGES;
-        /// The buffer of the blocks that the fragment forms of layered compute passes read.
-        pub FALLBACK_BLOCKS = FALLBACK_IDS, 1;
+        pub PAGES, crate::id_table::FALLBACK_IDS - PAGES;
     }
 
     pub const fn frame(view: ViewId) -> u32 {
@@ -571,121 +449,35 @@ mod ids {
     }
 
     id_table! { TEXTURES:
-        /// The blank texture array that frame groups bind while the scene has no probe and no area
-        /// light. The probes own the frame group's shared array, which holds the light tables'
-        /// layers too ([`crate::probes::ProbeTextures`]).
-        pub BLANK_PROBES = 1, 1;
+        /// The ids of the passes that both builders make ([`crate::shared_ids::SHARED`]).
+        SHARED_TEXTURES, SharedIds::COUNTS.textures;
         /// The custom values of materials: one row of texels per material, then three.js's table of
         /// the split-sum terms of specular light in the columns after the first rows.
-        pub CUSTOM_VALUES = BLANK_PROBES + 1, 1;
-        /// The final pass's blank color grading table, which it binds while the sketch sets none.
-        pub BLANK_LUT = CUSTOM_VALUES + 1, 1;
-        /// The blank cube that the frame's groups bind while the scene has no environment.
-        pub BLANK_ENVIRONMENT = BLANK_LUT + 1, 1;
-        /// The blank 3D texture that the frame's groups bind while the scene has no light probe
-        /// grid.
-        pub BLANK_PROBE_GRID = BLANK_ENVIRONMENT + 1, 1;
-        /// Every animated instance's skinning matrices (see [`crate::skinning`]).
-        pub JOINTS = BLANK_PROBE_GRID + 1, 1;
-        /// Every morphed mesh's deltas, in half floats (see [`crate::morph`]).
-        pub MORPHS = JOINTS + 1, 1;
-        /// Every morphed object's weights (see [`crate::morph`]).
-        pub MORPH_WEIGHTS = MORPHS + 1, 1;
-        /// The texture that frame groups bind in place of ambient occlusion's while it draws none.
-        pub BLANK_AO = MORPH_WEIGHTS + 1, 1;
-        /// The final pass's blank outline texture, which it binds while no outline draws.
-        pub BLANK_OUTLINE = BLANK_AO + 1, 1;
-        /// The texture that custom effects bind in place of the scene's depth when they read none.
-        pub BLANK_EFFECT_DEPTH = BLANK_OUTLINE + 1, 1;
-        /// The texel that custom effects bind in place of bloom's level when they read none.
-        pub BLANK_EFFECT_BLOOM = BLANK_EFFECT_DEPTH + 1, 1;
-        /// The first step of the two-step pass's own blank color grading table and outline texture,
-        /// which it owns so that it never destroys the final pass's.
-        pub OUTPUT_BLANK_LUT = BLANK_EFFECT_BLOOM + 1, 1;
-        pub OUTPUT_BLANK_OUTLINE = OUTPUT_BLANK_LUT + 1, 1;
+        pub CUSTOM_VALUES, 1;
         /// The offset from each view's camera to each grid cell, which the culling pass reads: one
         /// row per view (see [`super::cull`]).
-        pub CELL_OFFSETS = OUTPUT_BLANK_OUTLINE + 1, 1;
-        /// The texel that frame groups bind in place of the copy of the camera's opaque color while
-        /// nothing lets light through.
-        pub BLANK_TRANSMISSION = CELL_OFFSETS + 1, 1;
+        pub CELL_OFFSETS, 1;
         /// The row values of instance batches, two texels per source, which the vertex shaders of
         /// rows with row values read.
-        pub ROW_VALUES = BLANK_TRANSMISSION + 1, 1;
-        /// The texel that particle systems bind in place of a view's depth copy.
-        pub BLANK_PARTICLE_DEPTH = ROW_VALUES + 1, 1;
-        /// The texel that custom materials bind in place of the copy of the camera's opaque depth.
-        pub BLANK_SCENE_DEPTH = BLANK_PARTICLE_DEPTH + 1, 1;
-        /// The texel that particle systems without a wind field bind in its place.
-        pub BLANK_PARTICLE_WIND = BLANK_SCENE_DEPTH + 1, 1;
-        /// The physical sky's tables and panorama.
-        pub SKY_TABLES = BLANK_PARTICLE_WIND + 1, crate::physical_sky::TEXTURES;
-        /// The moment layer's two lookup tables, which it makes at its first use.
-        pub MOMENT_AREA = SKY_TABLES + crate::physical_sky::TEXTURES, 1;
-        pub MOMENT_SEARCH = MOMENT_AREA + 1, 1;
-        /// The noise field of the volumetric cloud tier, which the renderer makes at its first use.
-        pub CLOUD_NOISE = MOMENT_SEARCH + 1, 1;
-        /// The view of the layer that holds the map of the clouds' shadows.
-        pub CLOUD_SHADOW_VIEW = CLOUD_NOISE + 1, 1;
-        /// The texels that the map binds in the place of the noise field and of the sky's tables.
-        pub CLOUD_SHADOW_FIELD = CLOUD_SHADOW_VIEW + 1, 2;
-        /// The textures that the layered clouds store their shapes and their light in.
-        pub CLOUD_STORES = CLOUD_SHADOW_FIELD + 2, crate::cloud_stores::TEXTURES;
+        pub ROW_VALUES, 1;
         /// The views of the layers that hold the highest casters of the sun's cascades.
-        pub SUN_REACH_VIEWS = CLOUD_STORES + crate::cloud_stores::TEXTURES, crate::sun_reach::LAYERS;
-        /// The texel that a full-screen pass without an input image reads, and the one that it
-        /// binds in place of the scene's depth when it reads none.
-        pub BLANK_PASS_COLOR = SUN_REACH_VIEWS + crate::sun_reach::LAYERS, 1;
-        pub BLANK_PASS_DEPTH = BLANK_PASS_COLOR + 1, 1;
+        pub SUN_REACH_VIEWS, crate::sun_reach::LAYERS;
         /// The first joint of the skin of each scene slot that the vertex shaders skin, which the
         /// culling pass copies into the instances of buckets that such objects share.
-        pub SKIN_FIRSTS = BLANK_PASS_DEPTH + 1, 1;
+        pub SKIN_FIRSTS, 1;
         /// The start distance and the end distance of every source's distance range, which the
         /// culling pass reads.
-        pub INSTANCE_RANGES = SKIN_FIRSTS + 1, 1;
+        pub INSTANCE_RANGES, 1;
         /// The two copies of the last frame's joint texture, one for each frame parity.
-        LAST_JOINTS = INSTANCE_RANGES + 1, 2;
+        LAST_JOINTS, 2;
         /// The texel that the motion view's frame groups bind in place of the last frame's joints
         /// before the scene skins.
-        pub BLANK_JOINTS = LAST_JOINTS + 2, 1;
-        /// The texture of one texel that the motion debug view reads in place of the motion target
-        /// where the device draws none.
-        pub BLANK_MOTION = BLANK_JOINTS + 1, 1;
+        pub BLANK_JOINTS, 1;
         /// The map of one texel that the motion view's buckets without a map bind.
-        pub BLANK_MAP = BLANK_MOTION + 1, 1;
-        /// The automatic exposure's cells, its texel, which the final pass reads, and its stored
-        /// texel.
-        pub EXPOSURE_CELLS = BLANK_MAP + 1, 1;
-        pub EXPOSURE_TEXEL = EXPOSURE_CELLS + 1, 1;
-        pub EXPOSURE_STORED = EXPOSURE_TEXEL + 1, 1;
-        /// The grid of counts that the bounce light's measure draws.
-        pub BOUNCE_COUNTS = EXPOSURE_STORED + 1, 1;
-        /// The targets of local exposure's steps.
-        pub LOCAL_EXPOSURE_TEXTURES = BOUNCE_COUNTS + 1, crate::local_exposure::STEPS as u32;
-        /// The blank color grading table and outline mask that the final pass's still build owns,
-        /// so that it never destroys the final pass's.
-        pub STILL_BLANK_LUT = LOCAL_EXPOSURE_TEXTURES + crate::local_exposure::STEPS as u32, 1;
-        pub STILL_BLANK_OUTLINE = STILL_BLANK_LUT + 1, 1;
-        /// Two pairs of the reflection probes' maps and the chain that each probe's filter draws
-        /// through (see [`crate::probes::ProbeTextures`]).
-        pub PROBE_TEXTURES = STILL_BLANK_OUTLINE + 1, 4;
-        /// The render graph's textures, from this id on.
-        pub TARGETS = OCCLUSION_READ_BUFFERS + super::occlusion_check::READ_RING as u32,
-            crate::frame_graph::PLAN_TEXTURE_IDS;
-        /// One view for each compute pass's two states, after every id the render graph can take. A
-        /// view of a texture takes its id from the textures' table.
-        pub COMPUTE_VIEWS = TARGETS + crate::frame_graph::PLAN_TEXTURE_IDS, 2 * MAX_VIEWS as u32;
-        /// The two state textures of each compute pass, after the state views.
-        pub COMPUTE_STATES = COMPUTE_VIEWS + 2 * MAX_VIEWS as u32, 2 * MAX_VIEWS as u32;
+        pub BLANK_MAP, 1;
         /// The texture arrays of materials' maps, two ids for each. They come after every other id
         /// of the textures' table but the fallback's, since their count grows with the scene.
-        pub TEXTURE_ARRAYS = COMPUTE_STATES + 2 * MAX_VIEWS as u32, 2 * crate::textures::MAX_ARRAYS;
-        /// The scratch texture of each compute pass's fragment form, by its view's place.
-        pub FALLBACK_SCRATCH = FALLBACK_IDS, MAX_VIEWS as u32;
-        /// The views of each fragment form's target: two states of up to
-        /// [`MAX_FALLBACK_LAYERS`](crate::fullscreen::MAX_FALLBACK_LAYERS) layers.
-        pub FALLBACK_VIEWS = FALLBACK_SCRATCH + MAX_VIEWS as u32,
-            2 * MAX_VIEWS as u32 * crate::fullscreen::MAX_FALLBACK_LAYERS;
+        pub TEXTURE_ARRAYS, 2 * crate::textures::MAX_ARRAYS;
     }
 
     pub const fn last_joints(copy: usize) -> u32 {
@@ -693,236 +485,95 @@ mod ids {
     }
 
     id_table! { SAMPLER_IDS:
-        /// The comparison sampler of the shadow atlas.
-        pub SHADOW_SAMPLER = 1, 1;
-        /// The linear sampler of bloom's steps and of the final pass's bloom build.
-        pub BLOOM_SAMPLER = 2, 1;
-        /// The linear sampler of the final pass's color grading table.
-        pub LUT_SAMPLER = 3, 1;
-        /// The sampler of the environment's cube texture.
-        pub ENVIRONMENT_SAMPLER = 4, 1;
+        /// The ids of the passes that both builders make ([`crate::shared_ids::SHARED`]).
+        SHARED_SAMPLERS, SharedIds::COUNTS.samplers;
         /// The sampler that reads four texels of the shadow map at once.
-        pub SHADOW_TEXEL_SAMPLER = 5, 1;
-        /// The linear sampler of the custom effects.
-        pub EFFECT_SAMPLER = 6, 1;
-        /// The linear sampler of depth of field's steps.
-        pub DOF_SAMPLER = 7, 1;
-        /// The physical sky's samplers.
-        pub SKY_SAMPLERS = 8, crate::physical_sky::SAMPLERS;
-        /// The sampler of the motion view's blank map and of the motion debug view's step.
-        pub MOTION_SAMPLER = SKY_SAMPLERS + crate::physical_sky::SAMPLERS, 1;
-        /// The linear sampler of the full-screen passes.
-        pub FULLSCREEN_SAMPLER = MOTION_SAMPLER + 1, 1;
-        /// The linear sampler of the volumetric fog's steps.
-        pub FOG_SAMPLER = FULLSCREEN_SAMPLER + 1, 1;
-        /// The linear sampler of the automatic exposure's meter.
-        pub EXPOSURE_SAMPLER = FOG_SAMPLER + 1, 1;
-        /// The linear sampler of local exposure's steps.
-        pub LOCAL_EXPOSURE_SAMPLER = EXPOSURE_SAMPLER + 1, 1;
-        /// The linear sampler of the first step of the two-step pass's color grading table, which
-        /// it owns so that it never destroys the final pass's.
-        pub OUTPUT_LUT_SAMPLER = LOCAL_EXPOSURE_SAMPLER + 1, 1;
-        /// The color grading table's sampler that the final pass's still build owns.
-        pub STILL_LUT_SAMPLER = OUTPUT_LUT_SAMPLER + 1, 1;
-        /// The linear sampler of temporal anti-aliasing's history.
-        pub TAA_SAMPLER = STILL_LUT_SAMPLER + 1, 1;
-        /// The linear sampler of the moment layer's lookup tables and of its anti-aliasing steps.
-        pub MOMENT_SAMPLER = TAA_SAMPLER + 1, 1;
-        /// The repeating linear sampler of the volumetric cloud tier's noise field.
-        pub CLOUD_SAMPLER = MOMENT_SAMPLER + 1, 1;
-        /// The linear sampler of each view's cloud history.
-        pub CLOUD_HISTORY_SAMPLER = CLOUD_SAMPLER + 1, HISTORIES as u32;
-        /// The sampler of the texel that particle systems without a wind field bind.
-        pub PARTICLE_WIND_SAMPLER = CLOUD_HISTORY_SAMPLER + HISTORIES as u32, 1;
-        /// The linear sampler of motion blur's steps.
-        pub MOTION_BLUR_SAMPLER = PARTICLE_WIND_SAMPLER + 1, 1;
-        /// The sampler of the texels that the map of the clouds' shadows binds in others' places.
-        pub CLOUD_SHADOW_SAMPLER = MOTION_BLUR_SAMPLER + 1, 1;
+        pub SHADOW_TEXEL_SAMPLER, 1;
         /// The samplers of materials' maps.
-        pub SAMPLERS = CLOUD_SHADOW_SAMPLER + 1, FALLBACK_IDS - SAMPLERS;
+        pub SAMPLERS, crate::id_table::FALLBACK_IDS - SAMPLERS;
     }
 
     id_table! { COMPUTE_PIPELINE_IDS:
-        /// The compute pipeline of each compute pass, from this id on, by its view's place. The
-        /// engine's own compute pipelines take the low numbers.
-        pub COMPUTE_PIPELINES = 100, MAX_VIEWS as u32;
-        pub CULL = 1, 1;
+        /// The ids of the passes that both builders make ([`crate::shared_ids::SHARED`]).
+        SHARED_PIPELINES, SharedIds::COUNTS.pipelines;
+        pub CULL, 1;
         /// The light clustering pass's pipelines, in the order it dispatches them.
-        pub LIGHT_COUNT = 2, 1;
-        pub LIGHT_PLACE = 3, 1;
-        pub LIGHT_WRITE = 4, 1;
+        pub LIGHT_COUNT, 1;
+        pub LIGHT_PLACE, 1;
+        pub LIGHT_WRITE, 1;
         /// The skinning pass's pipelines: for vertex formats without a tangent, and with one, then
         /// the same for formats whose color the pass morphs.
-        pub SKIN = 5, 1;
-        pub SKIN_TANGENT = 6, 1;
-        pub SKIN_COLOR = 7, 1;
-        pub SKIN_TANGENT_COLOR = 8, 1;
+        pub SKIN, 1;
+        pub SKIN_TANGENT, 1;
+        pub SKIN_COLOR, 1;
+        pub SKIN_TANGENT_COLOR, 1;
         /// The pipelines of occlusion culling: its two phases and the depth pyramid's.
-        pub OCCLUSION_EARLY = 9, 1;
-        pub OCCLUSION_LATE = 10, 1;
-        pub PYRAMID = 11, 1;
-        /// The automatic exposure's histogram and adaptation.
-        pub EXPOSURE_BINS = 12, 1;
-        pub EXPOSURE_ADAPT = 13, 1;
+        pub OCCLUSION_EARLY, 1;
+        pub OCCLUSION_LATE, 1;
+        pub PYRAMID, 1;
         /// The motion view's culling pipeline.
-        pub CULL_MOTION = 14, 1;
+        pub CULL_MOTION, 1;
         /// The conversion of feature-instance rows to camera-relative rows.
-        pub FEATURE_ROWS = 15, 1;
+        pub FEATURE_ROWS, 1;
         /// The light clusters' depth reduction, and the same from a multisampled depth target.
-        pub LIGHT_DEPTH = 16, 1;
-        pub LIGHT_DEPTH_MS = 17, 1;
-        pub LIGHT_DEPTH_CLEAR = 18, 1;
-        pub LIGHT_DEPTH_CLEAR_MS = 19, 1;
+        pub LIGHT_DEPTH, 1;
+        pub LIGHT_DEPTH_MS, 1;
+        pub LIGHT_DEPTH_CLEAR, 1;
+        pub LIGHT_DEPTH_CLEAR_MS, 1;
         /// The fit that light clustering runs first, which writes the grid's header.
-        pub LIGHT_FIT = 20, 1;
+        pub LIGHT_FIT, 1;
         /// The order of each view's culled instances, and the two passes that order a large
         /// bucket's.
-        pub CULL_ORDER = 21, 1;
-        pub CULL_ORDER_PREFIX = 22, 1;
-        pub CULL_ORDER_PLACE = 23, 1;
+        pub CULL_ORDER, 1;
+        pub CULL_ORDER_PREFIX, 1;
+        pub CULL_ORDER_PLACE, 1;
         /// The cluster pass's one compute pipeline.
-        pub CLUSTER = CLUSTER_INDICES + 1, 1;
+        pub CLUSTER, 1;
     }
 
     id_table! { BIND_GROUPS:
+        /// The ids of the passes that both builders make ([`crate::shared_ids::SHARED`]).
+        SHARED_GROUPS, SharedIds::COUNTS.groups;
         /// Each view's bind groups: the frame group of its render pipelines, its culling group, and
         /// the group of the pipelines that read their instances by index.
-        VIEW_GROUPS = 1, 3 * MAX_VIEW_IDS as u32;
-        /// The final pass's group, after every view's.
-        pub FINAL_GROUP = VIEW_GROUPS + 3 * MAX_VIEW_IDS as u32, 1;
-        /// Each camera view's group of its light clustering dispatches, after the final pass's
-        /// group.
-        LIGHT_GROUPS = FINAL_GROUP + 1, MAX_VIEWS as u32;
-        /// Each camera view's group of its depth prepass, after the light clustering groups.
-        PREPASS_GROUPS = LIGHT_GROUPS + MAX_VIEWS as u32, MAX_VIEWS as u32;
-        /// The first step of the two-step pass's group, after the depth prepass's groups.
-        pub OUTPUT_GROUP = PREPASS_GROUPS + MAX_VIEWS as u32, 1;
-        /// The second step of the two-step pass's group, which reads the first step's target.
-        pub PRESENT_GROUP = OUTPUT_GROUP + 1, 1;
-        /// The bind group of each step of bloom, after the groups of the depth prepass.
-        pub BLOOM_GROUPS = PRESENT_GROUP + 1, STEPS as u32;
-        /// The skinning pass's bind group for each of its segments, by their order, after bloom's.
-        pub SKIN_GROUPS = BLOOM_GROUPS + STEPS as u32, super::skin::MAX_SEGMENTS;
+        VIEW_GROUPS, 3 * MAX_VIEW_IDS as u32;
+        /// Each camera view's group of its light clustering dispatches.
+        LIGHT_GROUPS, MAX_VIEWS as u32;
+        /// Each camera view's group of its depth prepass.
+        PREPASS_GROUPS, MAX_VIEWS as u32;
+        /// The skinning pass's bind group for each of its segments, by their order.
+        pub SKIN_GROUPS, super::skin::MAX_SEGMENTS;
         /// The joint texture's bind group, which pipelines that skin in the vertex shader read.
-        pub JOINTS_GROUP = SKIN_GROUPS + super::skin::MAX_SEGMENTS, 1;
-        /// The bind group of each step of ambient occlusion, after the joint texture's.
-        pub AO_GROUPS = JOINTS_GROUP + 1, AO_STEPS as u32;
-        /// The bind group of capsule shadows' pass, after ambient occlusion's.
-        pub CAPSULE_GROUP = AO_GROUPS + AO_STEPS as u32, 1;
-        /// The background's bind group, after capsule shadows'.
-        pub BACKGROUND_GROUP = CAPSULE_GROUP + 1, 1;
-        /// The bind group of a sky layer's values, after the background's.
-        pub BACKGROUND_LAYER_GROUP = BACKGROUND_GROUP + 1, 1;
-        /// The bind group of the analytic sky's volumetric cloud draw, after the layer's.
-        pub CLOUD_GROUP = BACKGROUND_LAYER_GROUP + 1, 1;
-        /// The bind groups of each view's two cloud histories, after the cloud draw's.
-        pub CLOUD_HISTORY_GROUPS = CLOUD_GROUP + 1, 2 * HISTORIES as u32;
-        /// Each camera view's group of its depth pyramid, after the cloud histories'.
-        PYRAMID_GROUPS = CLOUD_HISTORY_GROUPS + 2 * HISTORIES as u32, MAX_VIEWS as u32;
-        /// The bind group of each custom effect, and of each group of joined effects, after the
-        /// depth pyramids'.
-        pub EFFECT_GROUPS = PYRAMID_GROUPS + MAX_VIEWS as u32, EffectPass::GROUPS;
-        /// The bind group of the copy of each view's image into its target, after the effects'.
-        pub VIEW_COPY_GROUPS = EFFECT_GROUPS + EffectPass::GROUPS, MAX_VIEWS as u32;
-        /// The bind group of each step of depth of field, after the copies'.
-        pub DOF_GROUPS = VIEW_COPY_GROUPS + MAX_VIEWS as u32, DOF_STEPS as u32;
-        /// The bind group of the copy of the camera's opaque color, after depth of field's.
-        pub TRANSMISSION_GROUP = DOF_GROUPS + DOF_STEPS as u32, 1;
-        /// The bind group of each step of the subsurface blur, after the copy's.
-        pub SUBSURFACE_GROUPS = TRANSMISSION_GROUP + 1, SUBSURFACE_STEPS as u32;
-        /// The bind groups of the weighted layer's composite and depth copy, after the blur's.
-        pub WEIGHTED_GROUPS = SUBSURFACE_GROUPS + SUBSURFACE_STEPS as u32, WeightedIds::GROUPS;
-        /// Each particle system's bind group, after the weighted layer's.
-        pub PARTICLE_GROUPS = WEIGHTED_GROUPS + WeightedIds::GROUPS, ParticleIds::GROUPS;
-        /// Each camera view's group of its depth copy for soft particles, after the systems'.
-        pub PARTICLE_DEPTH_GROUPS = PARTICLE_GROUPS + ParticleIds::GROUPS, MAX_VIEWS as u32;
-        /// The bind group of the copy of the camera's opaque depth that soft particles read.
-        pub PARTICLE_DEPTH_COPY_GROUP = PARTICLE_DEPTH_GROUPS + MAX_VIEWS as u32, 1;
-        /// Each camera view's frame group of the lit particle systems, after the copy's.
-        pub PARTICLE_FRAME_GROUPS = PARTICLE_DEPTH_COPY_GROUP + 1, MAX_VIEWS as u32;
-        /// The physical sky's bind groups, after the particles'.
-        pub SKY_GROUPS = PARTICLE_FRAME_GROUPS + MAX_VIEWS as u32, crate::physical_sky::GROUPS;
-        /// The bind groups of the map of the clouds' shadows.
-        pub CLOUD_SHADOW_GROUP = SKY_GROUPS + crate::physical_sky::GROUPS, 3;
+        pub JOINTS_GROUP, 1;
+        /// Each camera view's group of its depth pyramid.
+        PYRAMID_GROUPS, MAX_VIEWS as u32;
         /// The bind group of the shadow map, for the highest casters of its cascades.
-        pub SUN_REACH_GROUP = CLOUD_SHADOW_GROUP + 3, 1;
-        /// The bind group of each full-screen pass, by its view's place, after the physical sky's.
-        pub FULLSCREEN_GROUPS = SUN_REACH_GROUP + 1, MAX_VIEWS as u32;
-        /// The bind group of each step of screen-space reflections, after the full-screen passes'.
-        pub SSR_GROUPS = FULLSCREEN_GROUPS + MAX_VIEWS as u32, crate::ssr::STEPS as u32;
-        /// The bind group of each step of screen-space bounce light, after screen-space
-        /// reflections'.
-        pub BOUNCE_GROUPS = SSR_GROUPS + crate::ssr::STEPS as u32, crate::bounce::GROUPS;
-        /// The bind group of the motion debug view's step, and of the blank map of the motion view,
-        /// after screen-space bounce light's.
-        pub MOTION_VIEW_GROUP = BOUNCE_GROUPS + crate::bounce::GROUPS, 1;
-        pub BLANK_MAP_GROUP = MOTION_VIEW_GROUP + 1, 1;
-        /// The bind group of the still-camera accumulation's blend, after the motion view's.
-        pub ACCUMULATE_GROUP = BLANK_MAP_GROUP + 1, 1;
-        /// The bind group of the final pass's still build.
-        pub STILL_GROUP = ACCUMULATE_GROUP + 1, 1;
-        /// The bind group of the scene depth that the decal pass reads, after the still build's.
-        pub DECAL_DEPTH_GROUP = STILL_GROUP + 1, 1;
-        /// The decal pass's frame group, after its depth's.
-        pub DECAL_FRAME_GROUP = DECAL_DEPTH_GROUP + 1, 1;
-        /// The first of two bind groups that custom materials which read the scene's depth bind:
-        /// the blank texel, then the copy of the camera's opaque depth.
-        pub MATERIAL_SCENE_GROUPS = DECAL_FRAME_GROUP + 1, 2;
-        /// The bind groups of the volumetric fog's steps, after the materials' scene groups.
-        pub FOG_GROUPS = MATERIAL_SCENE_GROUPS + 2, crate::fog_volume::GROUPS;
-        /// The bind groups of the automatic exposure's meter, after the fog's.
-        pub EXPOSURE_GROUPS = FOG_GROUPS + crate::fog_volume::GROUPS, crate::exposure::GROUPS;
-        /// The bind group of each step of local exposure, after the meter's.
-        pub LOCAL_EXPOSURE_GROUPS = EXPOSURE_GROUPS + crate::exposure::GROUPS, crate::local_exposure::STEPS as u32;
+        pub SUN_REACH_GROUP, 1;
+        pub BLANK_MAP_GROUP, 1;
+        /// The decal pass's frame group.
+        pub DECAL_FRAME_GROUP, 1;
         /// The motion view's frame group for each frame parity.
-        MOTION_FRAME_GROUPS = LOCAL_EXPOSURE_GROUPS + crate::local_exposure::STEPS as u32, 2;
-        /// The first of each view's frame group for the builds of parallax occlusion mapping, after
-        /// the motion view's: [`frame_group`] without the copy of the opaque color, which no
+        MOTION_FRAME_GROUPS, 2;
+        /// The first of each view's frame group for the builds of parallax occlusion mapping:
+        /// [`frame_group`] without the copy of the opaque color, which no
         /// parallax build reads. A parallax material reads the displacement map in the fragment
         /// stage as well as the vertex stage, so its maps' group holds one more sampled texture
         /// than any other material's, and this group keeps that stage within WebGPU's default
         /// count. Only WebGPU has it.
-        pub PARALLAX_FRAME_GROUPS = MOTION_FRAME_GROUPS + 2, MAX_VIEW_IDS as u32;
+        pub PARALLAX_FRAME_GROUPS, MAX_VIEW_IDS as u32;
         /// Each scene view's frame group for the opaque pass while materials cast tinted shadows,
         /// which binds the shadow tint map in place of the copy of the opaque color.
-        pub TINT_FRAME_GROUPS = PARALLAX_FRAME_GROUPS + MAX_VIEW_IDS as u32, MAX_VIEW_IDS as u32;
-        /// Group 0 of each compute pass, from this id on, by its view's place, after the parallax
-        /// frame groups.
-        pub COMPUTE_GROUPS = TINT_FRAME_GROUPS + MAX_VIEW_IDS as u32, MAX_VIEWS as u32;
-        /// Group 0 of each compute pass's second state, after the first states' groups.
-        pub COMPUTE_HISTORY_GROUPS = COMPUTE_GROUPS + MAX_VIEWS as u32, MAX_VIEWS as u32;
+        pub TINT_FRAME_GROUPS, MAX_VIEW_IDS as u32;
         /// The conversion's group for each feature-instance draw, from this id on by the draw's id
-        /// less one, after the compute passes' groups.
-        pub FEATURE_ROWS_GROUPS = COMPUTE_HISTORY_GROUPS + MAX_VIEWS as u32,
-            crate::feature_instances::MAX_FEATURE_INSTANCES;
-        /// The bind groups of temporal anti-aliasing's resolve and copy, after the conversions'.
-        pub TAA_GROUPS = FEATURE_ROWS_GROUPS + crate::feature_instances::MAX_FEATURE_INSTANCES,
-            TAA_STEPS as u32;
-        /// The bind groups of the moment layer's steps, after temporal anti-aliasing's.
-        pub MOMENT_GROUPS = TAA_GROUPS + TAA_STEPS as u32, MomentIds::GROUPS;
-        /// Each camera view's frame group that carries the moment store, after the layer's steps'.
-        pub MOMENT_FRAME_GROUPS = MOMENT_GROUPS + MomentIds::GROUPS, MAX_VIEWS as u32;
-        /// Each camera view's group of its light depth reduction, after the moment layer's frame
-        /// groups and before the texture store's groups, whose ids run on from here.
-        pub LIGHT_DEPTH_GROUPS = MOMENT_FRAME_GROUPS + MAX_VIEWS as u32, MAX_VIEW_IDS as u32;
-        /// The bind groups of the one-sample layer's composite and depth copy, after the light
-        /// depth reductions'.
-        pub SINGLE_GROUPS = LIGHT_DEPTH_GROUPS + MAX_VIEW_IDS as u32, SingleIds::GROUPS;
-        /// The bind group of each view's light clustering pass, after the one-sample layer's. It
-        /// numbers with the other groups, not with the buffers, so that another pass's group cannot
-        /// take its id.
-        pub CLUSTER_GROUPS = SINGLE_GROUPS + SingleIds::GROUPS, MAX_VIEW_IDS as u32;
-        /// The bind group of GPU picking's resolve pass, after the light clustering groups. It
-        /// numbers with the other groups, not with the buffers, so that a view's cull group cannot
-        /// take its id.
-        pub PICK_GROUP = CLUSTER_GROUPS + MAX_VIEW_IDS as u32, 1;
-        /// The bind group of each step of motion blur, after the pick's.
-        pub MOTION_BLUR_GROUPS = PICK_GROUP + 1, crate::motion_blur::STEPS as u32;
-        /// The bind groups of materials' maps, after motion blur's.
-        pub TEXTURE_GROUPS = MOTION_BLUR_GROUPS + crate::motion_blur::STEPS as u32, FALLBACK_IDS - TEXTURE_GROUPS;
-        /// The bind group of each layer that the fragment form of a compute pass draws.
-        pub FALLBACK_GROUPS = FALLBACK_IDS,
-            MAX_VIEWS as u32 * crate::fullscreen::MAX_FALLBACK_LAYERS;
+        /// less one.
+        pub FEATURE_ROWS_GROUPS, crate::feature_instances::MAX_FEATURE_INSTANCES;
+        /// Each camera view's group of its light depth reduction.
+        pub LIGHT_DEPTH_GROUPS, MAX_VIEW_IDS as u32;
+        /// The bind group of each view's light clustering pass.
+        pub CLUSTER_GROUPS, MAX_VIEW_IDS as u32;
+        /// The bind groups of materials' maps. They come last, since their count grows with the
+        /// scene.
+        pub TEXTURE_GROUPS, crate::id_table::FALLBACK_IDS - TEXTURE_GROUPS;
     }
 
     /// Each view's bind groups: the frame group of its render pipelines, its culling group, and
@@ -939,17 +590,17 @@ mod ids {
         frame_group(view) + 2
     }
 
-    /// Each camera view's group of its light clustering dispatches, after the final pass's group.
+    /// Each camera view's group of its light clustering dispatches.
     pub const fn light_group(view: ViewId) -> u32 {
         LIGHT_GROUPS + view.index() as u32
     }
 
-    /// Each camera view's group of its depth prepass, after the light clustering groups.
+    /// Each camera view's group of its depth prepass.
     pub const fn prepass_group(view: ViewId) -> u32 {
         PREPASS_GROUPS + view.index() as u32
     }
 
-    /// Each camera view's group of its depth pyramid, after the cloud histories'.
+    /// Each camera view's group of its depth pyramid.
     pub const fn pyramid_group(view: ViewId) -> u32 {
         PYRAMID_GROUPS + view.index() as u32
     }
@@ -974,7 +625,7 @@ mod ids {
     }
 
     pub const fn moment_frame_group(view: ViewId) -> u32 {
-        MOMENT_FRAME_GROUPS + view.index() as u32
+        SHARED.moment_frame_groups + view.index() as u32
     }
 
     pub const fn light_depth_group(view: ViewId) -> u32 {
@@ -987,13 +638,13 @@ mod ids {
 
     id_table! { BUNDLES:
         /// Each view's bundle.
-        VIEW_BUNDLES = 1, MAX_VIEW_IDS as u32;
+        VIEW_BUNDLES, MAX_VIEW_IDS as u32;
         /// Each camera view's bundle of its depth prepass, after every view's bundle.
-        PREPASS_BUNDLES = VIEW_BUNDLES + MAX_VIEW_IDS as u32, MAX_VIEW_IDS as u32;
+        PREPASS_BUNDLES, MAX_VIEW_IDS as u32;
         /// Each camera view's bundle of its occluders' pass, after every view's prepass bundle.
-        OCCLUDER_BUNDLES = PREPASS_BUNDLES + MAX_VIEW_IDS as u32, MAX_VIEW_IDS as u32;
+        OCCLUDER_BUNDLES, MAX_VIEW_IDS as u32;
         /// Each shadow view's bundle of the casters' transmitted colors, after the occluders'.
-        TINT_BUNDLES = OCCLUDER_BUNDLES + MAX_VIEW_IDS as u32, MAX_VIEW_IDS as u32;
+        TINT_BUNDLES, MAX_VIEW_IDS as u32;
     }
 
     pub const fn bundle(view: ViewId) -> u32 {
@@ -1376,7 +1027,7 @@ fn scene_settings(config: &RendererConfig) -> SceneSettings {
         config.canvas,
         config.cascade_depth,
     );
-    settings.place_sky_light_buffers(ids::SKY_LIGHT_BUFFERS);
+    settings.place_sky_light_buffers(SHARED.sky_light_reads);
     settings.set_depth_prepass(config.depth_prepass);
     settings.set_mirror_prepass(config.mirror_prepass);
     settings
@@ -1405,161 +1056,7 @@ impl GpuDrivenRenderer {
                     true,
                     config.canvas,
                     config.transient_attachments,
-                    GraphIds {
-                        first_texture: ids::TARGETS,
-                        final_pass: FinalIds {
-                            settings: ids::FINAL_SETTINGS,
-                            group: ids::FINAL_GROUP,
-                            blank_lut: ids::BLANK_LUT,
-                            lut_sampler: ids::LUT_SAMPLER,
-                            blank_outline: ids::BLANK_OUTLINE,
-                        },
-                        accumulate: AccumulateIds {
-                            buffer: ids::ACCUMULATE,
-                            group: ids::ACCUMULATE_GROUP,
-                        },
-                        still_pass: FinalIds {
-                            settings: ids::STILL_SETTINGS,
-                            group: ids::STILL_GROUP,
-                            blank_lut: ids::STILL_BLANK_LUT,
-                            lut_sampler: ids::STILL_LUT_SAMPLER,
-                            blank_outline: ids::STILL_BLANK_OUTLINE,
-                        },
-                        output_pass: FinalIds {
-                            settings: ids::OUTPUT_SETTINGS,
-                            group: ids::OUTPUT_GROUP,
-                            blank_lut: ids::OUTPUT_BLANK_LUT,
-                            lut_sampler: ids::OUTPUT_LUT_SAMPLER,
-                            blank_outline: ids::OUTPUT_BLANK_OUTLINE,
-                        },
-                        present_group: ids::PRESENT_GROUP,
-                        bloom: BloomIds {
-                            buffer: ids::BLOOM,
-                            sampler: ids::BLOOM_SAMPLER,
-                            first_group: ids::BLOOM_GROUPS,
-                        },
-                        ao: AoIds {
-                            buffer: ids::AO,
-                            first_group: ids::AO_GROUPS,
-                            blank: ids::BLANK_AO,
-                        },
-                        capsule: CapsuleIds {
-                            buffer: ids::CAPSULE,
-                            vertices: ids::CAPSULE_VERTICES,
-                            group: ids::CAPSULE_GROUP,
-                        },
-                        bounce: BounceIds {
-                            buffer: ids::BOUNCE,
-                            first_group: ids::BOUNCE_GROUPS,
-                            measure: MeasureIds {
-                                block: ids::BOUNCE_MEASURE,
-                                read: ids::BOUNCE_READ,
-                                counts: ids::BOUNCE_COUNTS,
-                                group: ids::BOUNCE_GROUPS + crate::bounce::STEPS as u32,
-                            },
-                        },
-                        effects: EffectIds {
-                            buffer: ids::EFFECTS,
-                            sampler: ids::EFFECT_SAMPLER,
-                            first_group: ids::EFFECT_GROUPS,
-                            blank_depth: ids::BLANK_EFFECT_DEPTH,
-                            blank_bloom: ids::BLANK_EFFECT_BLOOM,
-                        },
-                        fullscreen: FullscreenIds {
-                            buffer: ids::FULLSCREEN,
-                            sampler: ids::FULLSCREEN_SAMPLER,
-                            first_group: ids::FULLSCREEN_GROUPS,
-                            blank_color: ids::BLANK_PASS_COLOR,
-                            blank_depth: ids::BLANK_PASS_DEPTH,
-                            first_view: ids::FALLBACK_VIEWS,
-                            first_scratch: ids::FALLBACK_SCRATCH,
-                            first_layer_group: ids::FALLBACK_GROUPS,
-                            layer_buffer: ids::FALLBACK_BLOCKS,
-                        },
-                        compute: ComputePassIds {
-                            buffer: ids::COMPUTE,
-                            first_group: ids::COMPUTE_GROUPS,
-                            first_history_group: ids::COMPUTE_HISTORY_GROUPS,
-                            first_pipeline: ids::COMPUTE_PIPELINES,
-                            first_view: ids::COMPUTE_VIEWS,
-                            first_state: ids::COMPUTE_STATES,
-                        },
-                        dof: DofIds {
-                            buffer: ids::DOF,
-                            sampler: ids::DOF_SAMPLER,
-                            first_group: ids::DOF_GROUPS,
-                        },
-                        motion_blur: MotionBlurIds {
-                            buffer: ids::MOTION_BLUR,
-                            sampler: ids::MOTION_BLUR_SAMPLER,
-                            first_group: ids::MOTION_BLUR_GROUPS,
-                        },
-                        fog: FogVolumeIds {
-                            buffer: ids::FOG_VOLUME,
-                            sampler: ids::FOG_SAMPLER,
-                            first_group: ids::FOG_GROUPS,
-                        },
-                        local_exposure: LocalExposureIds {
-                            buffer: ids::LOCAL_EXPOSURE,
-                            sampler: ids::LOCAL_EXPOSURE_SAMPLER,
-                            first_texture: ids::LOCAL_EXPOSURE_TEXTURES,
-                            first_group: ids::LOCAL_EXPOSURE_GROUPS,
-                        },
-                        exposure: ExposureIds {
-                            buffer: ids::EXPOSURE,
-                            sampler: ids::EXPOSURE_SAMPLER,
-                            cells: ids::EXPOSURE_CELLS,
-                            texel: ids::EXPOSURE_TEXEL,
-                            stored: ids::EXPOSURE_STORED,
-                            first_group: ids::EXPOSURE_GROUPS,
-                            compute: Some(ComputeIds {
-                                histogram: ids::EXPOSURE_HISTOGRAM,
-                                state: ids::EXPOSURE_STATE,
-                                pipelines: [ids::EXPOSURE_BINS, ids::EXPOSURE_ADAPT],
-                            }),
-                        },
-                        taa: TaaIds {
-                            buffer: ids::TAA,
-                            sampler: ids::TAA_SAMPLER,
-                            first_group: ids::TAA_GROUPS,
-                        },
-                        transmission: TransmissionIds {
-                            group: ids::TRANSMISSION_GROUP,
-                            blank: ids::BLANK_TRANSMISSION,
-                        },
-                        ssr: SsrIds {
-                            buffer: ids::SSR,
-                            first_group: ids::SSR_GROUPS,
-                        },
-                        weighted: WeightedIds {
-                            first_group: ids::WEIGHTED_GROUPS,
-                        },
-                        single: SingleIds {
-                            first_group: ids::SINGLE_GROUPS,
-                        },
-                        moment: MomentIds {
-                            first_group: ids::MOMENT_GROUPS,
-                            sampler: ids::MOMENT_SAMPLER,
-                            area: ids::MOMENT_AREA,
-                            search: ids::MOMENT_SEARCH,
-                        },
-                        particle_depth: ids::PARTICLE_DEPTH_COPY_GROUP,
-                        material_scene: ids::MATERIAL_SCENE_GROUPS,
-                        blank_scene_depth: ids::BLANK_SCENE_DEPTH,
-                        view_copy: Some(ViewCopyIds {
-                            first_group: ids::VIEW_COPY_GROUPS,
-                        }),
-                        subsurface: SubsurfaceIds {
-                            buffer: ids::SUBSURFACE,
-                            first_group: ids::SUBSURFACE_GROUPS,
-                        },
-                        motion: MotionIds {
-                            buffer: ids::MOTION_VIEW,
-                            group: ids::MOTION_VIEW_GROUP,
-                            sampler: ids::MOTION_SAMPLER,
-                            blank: ids::BLANK_MOTION,
-                        },
-                    },
+                    SHARED.graph,
                 );
                 graph.bind_shadow_map(config.cascade_depth);
                 graph.set_depth_prepass(config.depth_prepass);
@@ -1596,7 +1093,7 @@ impl GpuDrivenRenderer {
             occluder_buckets: occlusion_check::OccluderBuckets::default(),
             layout_epoch: 0,
             pieces_switched: false,
-            lines: LinesPass::new(ids::LINES),
+            lines: LinesPass::new(SHARED.lines),
             sorted: SortedLayout::default(),
             transparent: Transparent::default(),
             decal_layout: SortedLayout::decals(),
@@ -1607,56 +1104,13 @@ impl GpuDrivenRenderer {
             decal_depth_bound: None,
             camera_frame: None,
             decal_frame_stale: true,
-            background: BackgroundPass::new(BackgroundIds {
-                buffer: ids::BACKGROUND,
-                group: ids::BACKGROUND_GROUP,
-                layer_buffer: ids::BACKGROUND_LAYER,
-                layer_group: ids::BACKGROUND_LAYER_GROUP,
-                blank_cube: ids::BLANK_ENVIRONMENT,
-                sampler: ids::ENVIRONMENT_SAMPLER,
-                noise: ids::CLOUD_NOISE,
-                noise_sampler: ids::CLOUD_SAMPLER,
-                cloud_group: ids::CLOUD_GROUP,
-                cloud_history: CloudHistoryIds::each(
-                    ids::CLOUD_STEP,
-                    ids::CLOUD_HISTORY_SAMPLER,
-                    ids::CLOUD_HISTORY_GROUPS,
-                ),
-            }),
+            background: BackgroundPass::new(SHARED.background),
             particles: ParticlePass::new(ParticleIds {
-                buffers: ids::PARTICLE_BUFFERS,
-                groups: ids::PARTICLE_GROUPS,
-                depth_groups: ids::PARTICLE_DEPTH_GROUPS,
-                blank_depth: ids::BLANK_PARTICLE_DEPTH,
-                blank_wind: ids::BLANK_PARTICLE_WIND,
-                blank_wind_sampler: ids::PARTICLE_WIND_SAMPLER,
-                frame_groups: ids::PARTICLE_FRAME_GROUPS,
-                shadows: ids::SHADOWS,
                 shadow_texels: ids::SHADOW_TEXEL_SAMPLER,
-                filtering: ids::ENVIRONMENT_SAMPLER,
+                ..SHARED.particles
             }),
-            physical_sky: PhysicalSkyPass::new(PhysicalSkyIds {
-                buffer: ids::PHYSICAL_SKY,
-                textures: ids::SKY_TABLES,
-                samplers: ids::SKY_SAMPLERS,
-                groups: ids::SKY_GROUPS,
-                noise: ids::CLOUD_NOISE,
-                noise_sampler: ids::CLOUD_SAMPLER,
-                stores: ids::CLOUD_STORES,
-            }),
-            cloud_shadow: CloudShadowPass::new(
-                CloudShadowIds {
-                    buffers: ids::CLOUD_SHADOW,
-                    view: ids::CLOUD_SHADOW_VIEW,
-                    blanks: ids::CLOUD_SHADOW_FIELD,
-                    blank_sampler: ids::CLOUD_SHADOW_SAMPLER,
-                    noise: [ids::CLOUD_NOISE, ids::CLOUD_SAMPLER],
-                    groups: ids::CLOUD_SHADOW_GROUP,
-                    settings: ids::SHADOWS,
-                    offset: sizes::SHADOW_CLOUDS_OFFSET,
-                },
-                false,
-            ),
+            physical_sky: PhysicalSkyPass::new(SHARED.physical_sky),
+            cloud_shadow: CloudShadowPass::new(SHARED.cloud_shadow, false),
             sun_reach: SunReachPass::new(SunReachIds {
                 buffer: ids::SUN_REACH,
                 views: ids::SUN_REACH_VIEWS,
@@ -1693,8 +1147,8 @@ impl GpuDrivenRenderer {
             feature_readiness: 0,
             feature_rows: FeatureRows::default(),
             dfg_pending: false,
-            bound_environment: ids::BLANK_ENVIRONMENT,
-            bound_probe_grid: ids::BLANK_PROBE_GRID,
+            bound_environment: SHARED.blank_environment,
+            bound_probe_grid: SHARED.blank_probe_grid,
             bound_probes: None,
             probes_listed: false,
             value_rows: 0,
@@ -2797,10 +2251,7 @@ impl GpuDrivenRenderer {
         self.settings.follow_written(&self.casters.shapes, written);
         let pick_frame = self.pick.begin(
             list,
-            PickIds {
-                buffers: ids::PICK_BUFFERS,
-                group: ids::PICK_GROUP,
-            },
+            SHARED.pick,
             &self.settings,
             &self.graph,
             input,
@@ -2821,7 +2272,7 @@ impl GpuDrivenRenderer {
         let depth_pass = self.graph.depth_pass(Prepass::DepthTemplate);
         // The depth prepass and the occluders' pass both draw with the depth template's group.
         let depth_group = depth_pass != Prepass::Off || occlusion;
-        let ao_texture = self.graph.ao_texture().unwrap_or(ids::BLANK_AO);
+        let ao_texture = self.graph.ao_texture().unwrap_or(SHARED.graph.ao.blank);
         // Only the camera's view copies its opaque color for surfaces that let light through.
         // The probes own the frame group's shared array, which the light tables write into, so they
         // record it before the frame groups bind it. A new array leaves the frame groups holding
@@ -2854,13 +2305,13 @@ impl GpuDrivenRenderer {
             if view == ViewId::CAMERA {
                 copy
             } else {
-                ids::BLANK_TRANSMISSION
+                SHARED.graph.transmission.blank
             }
         };
         let tint_map = if self.shadow_tint_on {
             self.graph
                 .shadow_tint_map()
-                .unwrap_or(ids::BLANK_TRANSMISSION)
+                .unwrap_or(SHARED.graph.transmission.blank)
         } else {
             0
         };
@@ -3065,7 +2516,7 @@ impl GpuDrivenRenderer {
             .record_light_images(list, array, probe_layers)?;
         if std::mem::take(&mut self.dfg_pending) {
             dfg::upload(list, arena, ids::CUSTOM_VALUES, MATERIAL_TEXELS)?;
-            ao::upload_blank(list, arena, ids::BLANK_AO)?;
+            ao::upload_blank(list, arena, SHARED.graph.ao.blank)?;
         }
         let pages_remade = self.meshes.upload(
             list,
@@ -3100,12 +2551,12 @@ impl GpuDrivenRenderer {
             cloud_noise::prepare(
                 list,
                 arena,
-                ids::CLOUD_NOISE,
-                ids::CLOUD_SAMPLER,
+                SHARED.cloud_noise,
+                SHARED.cloud_sampler,
                 &mut self.cloud_noise_made,
             )?;
         } else if !self.settings.keeps_sky_tiers()
-            && cloud_noise::release(list, ids::CLOUD_NOISE, &mut self.cloud_noise_made)?
+            && cloud_noise::release(list, SHARED.cloud_noise, &mut self.cloud_noise_made)?
         {
             self.background.forget_cloud_group();
         }
@@ -3123,7 +2574,7 @@ impl GpuDrivenRenderer {
             arena,
             table,
             &self.physical_sky,
-            ids::CLOUD_NOISE,
+            SHARED.cloud_noise,
         )?;
         self.settings.follow_new_texels(&self.casters.shapes);
         physical_sky::record_stars(
@@ -3140,7 +2591,7 @@ impl GpuDrivenRenderer {
         self.settings
             .record_light_images(list, array, probe_layers)?;
         self.settings
-            .record_land_shadow(list, arena, ids::SHADOWS, sky_camera)?;
+            .record_land_shadow(list, arena, SHARED.shadows, sky_camera)?;
         let bubbles = self.physical_sky.cloud_bubbles();
         self.cloud_shadow
             .record(list, arena, &self.settings, sky_camera, bubbles, |id| {
@@ -3157,9 +2608,10 @@ impl GpuDrivenRenderer {
         // So may the reflection probes' array, which the probes' work makes again.
         // The texture work can also free the array that the last frame's probe grid named, so the
         // grid is read again before any rebind uses it.
-        let (environment, lit) = self.settings.environment_map(ids::BLANK_ENVIRONMENT);
+        let (environment, lit) = self.settings.environment_map(SHARED.blank_environment);
         let probes = self.settings.probes().array();
-        let (probe_grid, grid_uniform) = self.settings.probe_grid_map(ids::BLANK_PROBE_GRID, &lit);
+        let (probe_grid, grid_uniform) =
+            self.settings.probe_grid_map(SHARED.blank_probe_grid, &lit);
         if environment != self.bound_environment
             || probes != self.bound_probes
             || probe_grid != self.bound_probe_grid
@@ -3852,11 +3304,11 @@ impl GpuDrivenRenderer {
         if shadow.is_none() && self.cascades_held && read {
             // Receivers of point and spot light shadows read the cascades too: none now.
             let (at, bytes) = arena.push(ShadowUniform::default().as_bytes())?;
-            list.push(Op::WriteBuffer, &[ids::SHADOWS, 0, at, bytes])?;
+            list.push(Op::WriteBuffer, &[SHARED.shadows, 0, at, bytes])?;
         }
         self.cascades_held = shadow.is_some() || (self.cascades_held && !read);
         self.tiles
-            .upload(list, arena, ids::SHADOWS, sizes::SHADOW_UNIFORM_BYTES)?;
+            .upload(list, arena, SHARED.shadows, sizes::SHADOW_UNIFORM_BYTES)?;
         for tile in 0..tiles {
             let view = ViewId::tile(tile);
             let Some(frame) = self.tiles.frame(tile).copied() else {
@@ -3904,7 +3356,7 @@ impl GpuDrivenRenderer {
             }
         }
         if let Some(shadow) = &shadow {
-            shadows::upload(list, arena, ids::SHADOWS, shadow)?;
+            shadows::upload(list, arena, SHARED.shadows, shadow)?;
             self.sun_reach.upload(list, arena, shadow)?;
             for cascade in (0..cascades).filter(|&cascade| shadow.draws(cascade)) {
                 let view = ViewId::cascade(cascade);
@@ -4350,7 +3802,7 @@ impl GpuDrivenRenderer {
                     )
                 }
                 Role::Decals => {
-                    let depth = ids::DECAL_DEPTH_GROUP;
+                    let depth = SHARED.decal_depth_group;
                     let view = ViewId::CAMERA;
                     decals.record(
                         list,
@@ -4362,7 +3814,7 @@ impl GpuDrivenRenderer {
                         meshes,
                         ids::DECAL_FRAME_GROUP,
                         depth,
-                        ids::MATERIAL_SCENE_GROUPS,
+                        SHARED.graph.material_scene,
                         particles,
                     )
                 }
@@ -4384,7 +3836,7 @@ impl GpuDrivenRenderer {
                         meshes,
                         frame,
                         0,
-                        ids::MATERIAL_SCENE_GROUPS,
+                        SHARED.graph.material_scene,
                         particles,
                     )
                 }
@@ -4426,8 +3878,8 @@ impl GpuDrivenRenderer {
                 // its surfaces read as the camera's transparent pass's do.
                 Role::Weighted | Role::Moment | Role::Single => {
                     let (rows, scene) = match role {
-                        Role::Weighted => (SortedRows::Weighted, ids::MATERIAL_SCENE_GROUPS),
-                        Role::Moment => (SortedRows::Moment, ids::MATERIAL_SCENE_GROUPS),
+                        Role::Weighted => (SortedRows::Weighted, SHARED.graph.material_scene),
+                        Role::Moment => (SortedRows::Moment, SHARED.graph.material_scene),
                         _ => (SortedRows::Single, scene_groups[ViewId::CAMERA.index()]),
                     };
                     transparent.record(
@@ -4494,7 +3946,7 @@ impl GpuDrivenRenderer {
         if let Some((request, pixel)) = pick_frame
             && let Some(texture) = self.graph.pick_result_texture()
         {
-            let buffer = ids::PICK_BUFFERS + request.ring;
+            let buffer = SHARED.pick.buffers + request.ring;
             crate::pick::record_readback(
                 list,
                 &request,
@@ -4539,7 +3991,7 @@ impl GpuDrivenRenderer {
                 list,
                 &read,
                 texture,
-                ids::PASS_READ_BUFFERS + read.ring,
+                SHARED.pass_reads + read.ring,
                 size,
             )?;
         }
@@ -4765,18 +4217,18 @@ impl GpuDrivenRenderer {
     fn create_fixed(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
         shadows::create_objects(
             list,
-            ids::SHADOWS,
-            ids::SHADOW_SAMPLER,
+            SHARED.shadows,
+            SHARED.shadow_sampler,
             Some(ids::SHADOW_TEXEL_SAMPLER),
         )?;
-        probe_grid::create_objects(list, ids::BLANK_PROBE_GRID)?;
+        probe_grid::create_objects(list, SHARED.blank_probe_grid)?;
         // The buffers that a read of a compute pass's region lands in, one for each read that may
         // wait for the GPU.
         for ring in 0..crate::readback::RING as u32 {
             list.push(
                 Op::CreateBuffer,
                 &[
-                    ids::PASS_READ_BUFFERS + ring,
+                    SHARED.pass_reads + ring,
                     crate::readback::MAX_BYTES,
                     usage::MAP_READ | usage::COPY_DST,
                 ],
@@ -4808,7 +4260,7 @@ impl GpuDrivenRenderer {
         list.push(
             Op::CreateBuffer,
             &[
-                ids::OBJECT_RANGES,
+                SHARED.object_ranges,
                 sizes::OBJECT_RANGE_BYTES,
                 usage::UNIFORM | usage::COPY_DST,
             ],
@@ -4816,19 +4268,19 @@ impl GpuDrivenRenderer {
         list.push(
             Op::CreateBuffer,
             &[
-                ids::PROBE_LISTS,
+                SHARED.probe_lists,
                 MAX_VIEWS as u32 * probes::LIST_STRIDE,
                 usage::UNIFORM | usage::COPY_DST,
             ],
         )?;
-        probes::create_blank(list, ids::BLANK_PROBES)?;
+        probes::create_blank(list, SHARED.blank_probes)?;
         // The probes own the frame group's shared array of the probes' maps and the light tables.
         self.settings.probes_mut().set_textures(ProbeTextures {
-            first: ids::PROBE_TEXTURES,
+            first: SHARED.probe_textures,
         });
-        environment::create_objects(list, ids::BLANK_ENVIRONMENT, ids::ENVIRONMENT_SAMPLER)?;
-        ao::create_blank(list, ids::BLANK_AO)?;
-        transmission::create_blank(list, ids::BLANK_TRANSMISSION)?;
+        environment::create_objects(list, SHARED.blank_environment, SHARED.environment_sampler)?;
+        ao::create_blank(list, SHARED.graph.ao.blank)?;
+        transmission::create_blank(list, SHARED.graph.transmission.blank)?;
         // The light cluster groups bind the depth reduction, so it comes before their groups.
         self.depths.create_buffer(list)?;
         lights::create(list, ViewId::CAMERA, self.lights.camera())?;
@@ -4890,7 +4342,7 @@ impl GpuDrivenRenderer {
             } else {
                 bind_layout::DECAL_DEPTH
             };
-            let group = ids::DECAL_DEPTH_GROUP;
+            let group = SHARED.decal_depth_group;
             let words = [group, layout, 1, 0, resource_kind::TEXTURE, texture, 0, 0];
             list.push(Op::CreateBindGroup, &words)?;
         }
@@ -5282,8 +4734,8 @@ impl FrameBuilder for GpuDrivenRenderer {
         self.lists.reset_gpu();
         self.created = false;
         self.cluster_pipeline = Created::default();
-        self.bound_environment = ids::BLANK_ENVIRONMENT;
-        self.bound_probe_grid = ids::BLANK_PROBE_GRID;
+        self.bound_environment = SHARED.blank_environment;
+        self.bound_probe_grid = SHARED.blank_probe_grid;
         self.bound_probes = None;
         self.probes_listed = false;
         self.value_rows = 0;
@@ -5463,6 +4915,7 @@ fn copy_feature_counts(
 mod tests {
     use super::ids;
     use crate::readback::RING as READ_RING;
+    use crate::shared_ids::SHARED;
     use crate::sky_maps::LIGHT_RING;
     use crate::view::{MAX_VIEW_IDS, ViewId};
 
@@ -5537,11 +4990,11 @@ mod tests {
         // must not meet at any view.
         let mut reads = Vec::new();
         for ring in 0..READ_RING as u32 {
-            reads.push(ids::PASS_READ_BUFFERS + ring);
-            reads.push(ids::PICK_BUFFERS + ring);
+            reads.push(SHARED.pass_reads + ring);
+            reads.push(SHARED.pick.buffers + ring);
         }
         for ring in 0..LIGHT_RING as u32 {
-            reads.push(ids::SKY_LIGHT_BUFFERS + ring);
+            reads.push(SHARED.sky_light_reads + ring);
         }
         for ring in 0..super::occlusion_check::READ_RING as u32 {
             reads.push(ids::OCCLUSION_READ_BUFFERS + ring);
@@ -5574,8 +5027,7 @@ mod tests {
                 ("index", ids::index_group(view)),
             ] {
                 assert_ne!(
-                    ids::PICK_GROUP,
-                    id,
+                    SHARED.pick.group, id,
                     "the pick's group takes the id of view {index}'s {name} group"
                 );
             }

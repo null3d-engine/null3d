@@ -29,6 +29,7 @@ use null3d_gpu::drawlist::{
 };
 
 use crate::frame::RecordError;
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 use crate::triangle_pass::{Asked, record, request};
 
@@ -45,6 +46,13 @@ pub(crate) struct SingleIds {
 impl SingleIds {
     /// Bind groups that the layer takes from [`SingleIds::first_group`] on.
     pub(crate) const GROUPS: u32 = 2;
+
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            first_group: ids.groups(Self::GROUPS),
+        }
+    }
 }
 
 /// The composite and the depth copy, with their pipelines and bind groups.

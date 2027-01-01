@@ -12,6 +12,7 @@ use null3d_gpu::drawlist::{DrawList, Op, layout as bind_layout, resource_kind};
 use super::ids;
 use super::opaque::{OBJECT_RANGES_BINDING, ROW_VALUES_BINDING};
 use crate::frame::RecordError;
+use crate::shared_ids::SHARED;
 use crate::view::ViewId;
 
 /// Records the creation of a cascade's frame uniform buffer, and of its frame group.
@@ -36,7 +37,7 @@ pub(super) fn bind_depth(list: &mut DrawList, group: u32, view: ViewId) -> Resul
         entry(
             OBJECT_RANGES_BINDING,
             resource_kind::BUFFER,
-            ids::OBJECT_RANGES,
+            SHARED.object_ranges,
         ),
     ];
     let mut words = [0u32; 3 + 5 * 5];

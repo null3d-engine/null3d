@@ -17,7 +17,7 @@ How does the wind blow hard in one direction for several seconds, then calm and 
 
 ## Data
 
-The reader's added work, counted from the shader source of `shaders/field.wgsl`:
+The reader's added work, counted from the shader source:
 
 | Work at each vertex, at most | Gusts off | Gusts on, no swing | Gusts on, with swing |
 | --- | --- | --- | --- |
@@ -30,7 +30,7 @@ The swing's terms for a corner of the envelope that has not yet come return at o
 
 The fifth vector of the readers' settings texture is one more texel of a 5-texel row, read once at each vertex. No grid uniform, pass or texture is added.
 
-How the data was produced: by counting calls in `wind_surge` and `wind_surge_spring`. The unit tests in `packages/wind/src/analytic.test.ts` check the schedule's timing, its headings, its zero divergence and that it repeats for one seed. `packages/wind/src/field.test.ts` checks the worker's gusts against the TypeScript form at every time of the schedule. The tests of `crates/null3d-wind-wasm` and `crates/null3d-render` check that the worker's and the particle core's gusts blow the same everywhere and calm between gusts. The shader copies are held equal to `shaders/field.wgsl` by `packages/wind/src/grid.test.ts`.
+How the data was produced: by counting calls in `wind_surge` and `wind_surge_spring`. The unit tests in `packages/wind/src/analytic.test.ts` check the schedule's timing, its headings, its zero divergence and that it repeats for one seed. `packages/wind/src/field.test.ts` checks the worker's gusts against the TypeScript form at every time of the schedule. The tests of `crates/null3d-wind-wasm` and `crates/null3d-render` check that the worker's and the particle core's gusts blow the same everywhere and calm between gusts. The shaders share one form of the gusts, `null3d::air`, and the shader library's GPU test holds it to a TypeScript reference.
 
 ## Look
 
@@ -55,7 +55,7 @@ Rejected:
 
 ## Consequences
 
-- `@null3d/wind` exports `WindSurges` and `Wind.setSurges`. The field rounds the gusts' settings and the seed to half precision, so the readers of the half-float settings texture keep the same schedule as the worker and the particles. The sampling block gains `wind_surge` and `wind_surge_spring`.
+- `@null3d/wind` exports `WindSurges` and `Wind.setSurges`. The field rounds the gusts' settings and the seed to half precision, so the readers of the half-float settings texture keep the same schedule as the worker and the particles. `null3d::air` holds `wind_surge` and `wind_surge_spring`.
 - `wind_reading` takes a fifth vector, `surge`, and every reader's settings texture grows from 4 to 5 texels. The particle core's emitter block grows by one vector.
 - The grass, the water and the demos' plant material read the fifth vector. The grass and the plants add the swing. The water and the particles take the gust without a swing.
 - The plant material and the water upload their settings whenever any of them changes. A reader past the box therefore sees each change of the base wind.
