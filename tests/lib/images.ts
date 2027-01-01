@@ -568,8 +568,7 @@ export function pictureCover(runs: readonly ImageRun[]): ImageRun[] {
 /**
  * A run as an environment draws it: on SwiftShader, with its SwiftShader switches. A switch that the
  * page already has, such as the references' preset, takes its new value; the others go after the rest.
- * A switch that begins `sketch:` sets a parameter of the sketch's own address instead, so one scene
- * can draw a lighter load there. A switch that sets the picture's size also changes the run's size.
+ * A switch that sets the picture's size also changes the size that the run's image must have.
  */
 export const runIn = (run: ImageRun, environment: Environment): ImageRun => {
 	if (environment !== SWIFTSHADER || !run.swiftShaderSwitches) return run;
@@ -586,31 +585,11 @@ export const runIn = (run: ImageRun, environment: Environment): ImageRun => {
 export const drawsIn = (run: ImageRun, environment: Environment): boolean =>
 	!(run.notOnSwiftShader && environment === SWIFTSHADER);
 
-/** The start of a switch that sets a parameter of the sketch's own address, as `casters=plain`. */
-const SKETCH_SWITCH = 'sketch:';
-
 /** A page's address with a switch set: in place when the address has it, and else added at the end. */
 function withSwitch(path: string, entry: string): string {
-	if (entry.startsWith(SKETCH_SWITCH))
-		return withSketchSwitch(path, entry.slice(SKETCH_SWITCH.length));
 	const name = entry.split('=')[0] as string;
 	const existing = new RegExp(`([?&])${name}(=[^&]*)?(?=&|$)`);
 	return existing.test(path) ? path.replace(existing, `$1${entry}`) : `${path}&${entry}`;
-}
-
-/** A page's address with `entry` set in its sketch's own query, as a sketch's `?view=` switch. */
-function withSketchSwitch(path: string, entry: string): string {
-	const field = /([?&]sketch=)([^&]*)/.exec(path);
-	if (!field) return path;
-	const address = decodeURIComponent(field[2] as string);
-	const queryAt = address.indexOf('?');
-	const file = queryAt < 0 ? address : address.slice(0, queryAt);
-	const query = new URLSearchParams(queryAt < 0 ? '' : address.slice(queryAt + 1));
-	const equals = entry.indexOf('=');
-	if (equals < 0) query.set(entry, '');
-	else query.set(entry.slice(0, equals), entry.slice(equals + 1));
-	const sketch = `${file}?${query.toString()}`;
-	return path.replace(field[0], `${field[1]}${switchValue(sketch)}`);
 }
 
 /** Names that become folders and files: lowercase words joined by dashes. */

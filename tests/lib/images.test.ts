@@ -390,23 +390,6 @@ describe('the runs of a test', () => {
 		expect(path).toContain('sketch=/sketches/s.ts%3Fx%3D1');
 	});
 
-	it("sets a sketch's own switch on SwiftShader alone, as sketch:casters=plain", () => {
-		const [lights] = imageRuns([
-			{
-				name: 'casters',
-				sketch: 'sketches/s.ts?light=lamps&soft',
-				hold: 1,
-				swiftShaderSwitches: ['preset=medium', 'sketch:casters=plain'],
-			},
-		]);
-		const path = runIn(lights as ImageRun, 'chromium-swiftshader').path;
-		expect(path).toContain('&preset=medium&');
-		expect(path).toContain('sketch=/sketches/s.ts%3Flight%3Dlamps%26soft%3D%26casters%3Dplain');
-		expect(runIn(lights as ImageRun, 'chrome-real-gpu').path).toContain(
-			'sketch=/sketches/s.ts%3Flight%3Dlamps%26soft',
-		);
-	});
-
 	it('reads a SwiftShader size switch as the size of the picture it draws', () => {
 		const [sized] = imageRuns([
 			{
