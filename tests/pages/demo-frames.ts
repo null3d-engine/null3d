@@ -22,8 +22,12 @@ const SECONDS = Number(params.get('seconds') ?? 5);
  * setting that holds the rate.
  */
 const SETTLE = Number(params.get('settle') ?? 0);
-/** How long the page waits for the scene to finish loading before it measures anyway. */
-const SETTLED_WAIT_MS = 30_000;
+/**
+ * How long the page waits for the scene to finish loading before it measures anyway. A tablet at
+ * the lowest quality tier grows the heavier showcases' models and builds their pipelines for up to
+ * about a minute after the first frame, and the measure must cover settled play, not that growth.
+ */
+const SETTLED_WAIT_MS = 120_000;
 /** How long the page waits for the calibration to end before it measures anyway. */
 const CHECK_WAIT_MS = 30_000;
 /**

@@ -1,7 +1,7 @@
 // The Island lightens in the lowest quality tier without touching the four presets: clear air with
 // no lit shafts and no haze on far things, hard sun shadows, the analytic sky, cloud shade off, far
 // shadow cascades every eighth frame, the terrain's wet band off, no hills' far shadows and no
-// harbour state grid, and Low's own anisotropic filtering.
+// harbour state grid, no probe grid, and Low's own anisotropic filtering.
 import { describe, expect, it } from 'bun:test';
 import { islandTierCuts, SUN_ANGULAR_SIZE } from './parts';
 
@@ -19,6 +19,7 @@ describe('the lowest quality tier of the Island', () => {
 			terrainWetness: false,
 			farShadows: false,
 			harbourState: false,
+			bounce: false,
 		});
 	});
 
@@ -35,6 +36,7 @@ describe('the lowest quality tier of the Island', () => {
 			terrainWetness: true,
 			farShadows: true,
 			harbourState: true,
+			bounce: true,
 		});
 	});
 });

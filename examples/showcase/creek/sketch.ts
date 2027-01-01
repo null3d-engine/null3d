@@ -35,7 +35,7 @@ import {
 	type Waterfall,
 } from '@null3d/water';
 import { createWind, type WindField } from '@null3d/wind';
-import { bounceGrid } from '../../lib/bounce-grid';
+import { type BounceGrid, bounceGrid } from '../../lib/bounce-grid';
 import {
 	type CameraBounds,
 	createCinematic,
@@ -770,6 +770,8 @@ export default defineSketch(async (ctx) => {
 	const disc: { angularSize: number } = { angularSize: SUN_DISC.clear };
 	/** How open the sky's look is now, from 0 under heavy cloud to 1 in full sun. */
 	let sunOpen = 1;
+	/** The garden's baked bounce light, or undefined when the tier draws without it. */
+	let bounce: BounceGrid | undefined;
 	/** The light that the water scatters in the view under it: the air's, and a little of its own. */
 	const underAir: [number, number, number] = [0, 0, 0];
 	/** The part of that light that the look sets, whatever the air's color. */
@@ -959,8 +961,16 @@ export default defineSketch(async (ctx) => {
 	 * surface. The plants and the cloud sea have their own tier cuts.
 	 */
 	const applyTier = (): void => {
-		disc.angularSize = creekTierCuts(tier, sunOpen).angularSize;
+		const cuts = creekTierCuts(tier, sunOpen);
+		disc.angularSize = cuts.angularSize;
 		sun.setShadow(disc);
+		// The tier draws no depth prepass: D-550 measured no gain from it in this garden, and each
+		// pixel saves its write. Above the tier, WebGL2 keeps its prepass and WebGPU draws none.
+		void quality.set({ depthPrepass: tier ? false : ctx.engine.capabilities.tier === 'webgl2' });
+		if (bounce) {
+			if (cuts.bounce) bounce.update();
+			else scene.setLightProbeGrid(null);
+		}
 		if (tier) {
 			savedFog = controls.on.fog === true;
 			savedShafts = controls.on.shafts === true;
@@ -1034,25 +1044,27 @@ export default defineSketch(async (ctx) => {
 	const crowns = params.has('bake-grid')
 		? (await import('./crowns')).standCrowns(ctx, placeValley())
 		: undefined;
-	const bounce = !PARTS.bounce
-		? undefined
-		: bounceGrid(ctx, params, {
-				file: new URL('./bounce-light.json', import.meta.url),
-				box: { min: BOUNCE.min, max: BOUNCE.max },
-				spacing: BOUNCE.spacing,
-				samples: BOUNCE.samples,
-				layers: 1,
-				albedo: (object, instance, normal, fromSky) => {
-					const up = normal[1] as number;
-					if (crowns && object === crowns.body) return crowns.colorOf(instance, up, fromSky);
-					if (up > 0.999 && object !== land.ground) return BOUNCE.stream;
-					return up > 0.55 ? BOUNCE.ground : BOUNCE.rock;
-				},
-				light: lanternFire.light,
-				lamps: () => lanternFire.burn,
-				lampClearance: LANTERN_STONE,
-				emissive: (_, _instance, material) => lanternFire.glow(material),
-			});
+	// The lowest tier draws without the probe grid: no bake file, no grid samples in each pixel.
+	bounce =
+		!PARTS.bounce || !creekTierCuts(tier).bounce
+			? undefined
+			: bounceGrid(ctx, params, {
+					file: new URL('./bounce-light.json', import.meta.url),
+					box: { min: BOUNCE.min, max: BOUNCE.max },
+					spacing: BOUNCE.spacing,
+					samples: BOUNCE.samples,
+					layers: 1,
+					albedo: (object, instance, normal, fromSky) => {
+						const up = normal[1] as number;
+						if (crowns && object === crowns.body) return crowns.colorOf(instance, up, fromSky);
+						if (up > 0.999 && object !== land.ground) return BOUNCE.stream;
+						return up > 0.55 ? BOUNCE.ground : BOUNCE.rock;
+					},
+					light: lanternFire.light,
+					lamps: () => lanternFire.burn,
+					lampClearance: LANTERN_STONE,
+					emissive: (_, _instance, material) => lanternFire.glow(material),
+				});
 	if (grownFirst) {
 		await bounce?.ready;
 		bounce?.update();
@@ -1095,7 +1107,7 @@ export default defineSketch(async (ctx) => {
 					showLook(next);
 			}
 			// The lanterns take their look first, since their bounce burns as they do.
-			bounce?.update();
+			if (creekTierCuts(tier).bounce) bounce?.update();
 			film.update(dt);
 			if (VIEW) {
 				const [px, py, pz, tx, ty, tz] = VIEW as [number, number, number, number, number, number];

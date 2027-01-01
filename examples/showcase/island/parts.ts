@@ -70,13 +70,15 @@ export interface IslandTierCuts {
 	readonly farShadows: boolean;
 	/** Whether the harbour's state grid runs. */
 	readonly harbourState: boolean;
+	/** Whether the baked probe grid lights the town. */
+	readonly bounce: boolean;
 }
 
 /**
  * The Island's cuts in the lowest quality tier: clear air with no lit shafts and no haze on far
  * things, hard sun shadows, the analytic sky, cloud shade off, far shadow cascades every eighth
- * frame, the terrain's wet band off, no hills' far shadows and no harbour state grid, and Low's
- * own anisotropic filtering. The four presets keep the fuller look.
+ * frame, the terrain's wet band off, no hills' far shadows, no harbour state grid and no probe
+ * grid, and Low's own anisotropic filtering. The four presets keep the fuller look.
  */
 export function islandTierCuts(tier: boolean): IslandTierCuts {
 	return {
@@ -91,5 +93,6 @@ export function islandTierCuts(tier: boolean): IslandTierCuts {
 		terrainWetness: !tier,
 		farShadows: !tier,
 		harbourState: !tier,
+		bounce: !tier,
 	};
 }

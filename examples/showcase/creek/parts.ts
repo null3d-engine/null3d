@@ -76,12 +76,14 @@ export interface CreekTierCuts {
 	readonly shafts: boolean;
 	/** Whether the fallen leaves and needles draw as decals. */
 	readonly litter: boolean;
+	/** Whether the baked probe grid lights the garden. */
+	readonly bounce: boolean;
 }
 
 /**
  * The Creek's cuts in the lowest quality tier, with `open` the share of clear sky, from 0 under
- * heavy cloud to 1 in full sun: hard sun shadow edges, clear air with no lit shafts, and no litter
- * decals. The four presets keep the fuller look.
+ * heavy cloud to 1 in full sun: hard sun shadow edges, clear air with no lit shafts, no litter
+ * decals and no probe grid. The four presets keep the fuller look.
  */
 export function creekTierCuts(tier: boolean, open = 1): CreekTierCuts {
 	return {
@@ -89,5 +91,6 @@ export function creekTierCuts(tier: boolean, open = 1): CreekTierCuts {
 		fog: !tier,
 		shafts: !tier,
 		litter: !tier,
+		bounce: !tier,
 	};
 }

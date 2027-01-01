@@ -997,7 +997,8 @@ export default defineSketch(
 					},
 				);
 			void settleTown().then(landed, landed);
-			if (params.get('bounce') !== 'off') bounce = createBounce(ctx, params, () => night);
+			if (params.get('bounce') !== 'off' && islandTierCuts(tier).bounce)
+				bounce = createBounce(ctx, params, () => night);
 			void settleTraffic().then(() => landed(), landed);
 		};
 		// A step that throws ends the wait as a failure, so the loading card never waits for ever.
@@ -1012,7 +1013,8 @@ export default defineSketch(
 			// never shows the plainer town that a live page falls back to.
 			const missing = (await townSettled) ?? grown.failure;
 			if (missing !== undefined) throw missing;
-			if (params.get('bounce') !== 'off') bounce = createBounce(ctx, params, () => night);
+			if (params.get('bounce') !== 'off' && islandTierCuts(tier).bounce)
+				bounce = createBounce(ctx, params, () => night);
 			await bounce?.ready;
 			// The stage writes the light its maps give before the first frame draws.
 			await stage.ready();
@@ -1048,6 +1050,10 @@ export default defineSketch(
 			const next = islandTierCuts(tier);
 			stage.setAerialPerspective(next.aerialPerspective);
 			sun.setShadow({ angularSize: next.angularSize });
+			if (bounce) {
+				if (next.bounce) bounce.update();
+				else scene.setLightProbeGrid(null);
+			}
 			if (tier) {
 				savedFog = controls.on.fog === true;
 				savedShafts = controls.on.shafts === true;
@@ -1101,7 +1107,7 @@ export default defineSketch(
 				wind.update();
 				night?.update(eye, Math.max(stage.lamps, LAMPS_AT_DAWN * dawn), stage.hours);
 				// The town's lamps take their hour first, since their bounce burns as they do.
-				bounce?.update();
+				if (islandTierCuts(tier).bounce) bounce?.update();
 				land.update(eye);
 				town.update(t);
 				if (sea?.state) {
