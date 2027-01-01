@@ -91,14 +91,43 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: { min: 1, max: 16, whole: true },
 	},
+	// The four limits (`LIMIT_SETTINGS`). Low, Medium and High hold one number each, the same in
+	// every scene: a page or a sketch asks for less, and a larger value counts as the preset's own.
+	// Only the page's `raiseLimits` raises one. Ultra has none on desktops (D-553).
+	//
 	// The GPU memory that textures may take. Past it, the engine drops the largest mip levels of
 	// the textures that it can load again, and loads them again once room returns (D-69). Low and
 	// Medium stay under half the GPU texture memory at which a tablet's tab died (D-12), and
-	// phones and tablets cap the heavier presets at that half (chooser.ts).
+	// phones and tablets cap every preset at that half (chooser.ts).
 	textureMemoryMiB: {
-		presets: [256, 512, 1024, 2048],
+		presets: [256, 512, 1024, Number.POSITIVE_INFINITY],
 		changes: 'live',
-		values: { min: 64, max: 16384, whole: true },
+		values: { min: 64, max: Number.POSITIVE_INFINITY, whole: true },
+	},
+	// The GPU memory that meshes may take: their vertices, indices and morph deltas. Past it, models
+	// draw from their coarser levels of detail, and their finest levels come back with the room.
+	geometryMemoryMiB: {
+		presets: [128, 256, 512, Number.POSITIVE_INFINITY],
+		changes: 'live',
+		values: { min: 16, max: Number.POSITIVE_INFINITY, whole: true },
+	},
+	// The GPU memory that shadow maps may take: the sun's cascades, and the atlas of the spot and
+	// point lights. Past it, the maps draw at half their side or less. Each preset's own shadow
+	// settings fit with every tile in use, and so does its hero shadow beside two spot lights. A
+	// hero gives its size to every tile, so more lights with it pass the limit. High's also holds four
+	// cascades of 4,096 texels beside the preset's own atlas, for a page that asks for them (D-553).
+	shadowMemoryMiB: {
+		presets: [16, 72, 256, Number.POSITIVE_INFINITY],
+		changes: 'live',
+		values: { min: 1, max: Number.POSITIVE_INFINITY, whole: true },
+	},
+	// The pixels that the canvas may hold: those of a 2560 x 1440, a 3840 x 2160 and a 6016 x 3384
+	// display. High's holds the largest display in wide use, so this limit never lowers the
+	// resolution of High on one.
+	maxPixels: {
+		presets: [2560 * 1440, 3840 * 2160, 6016 * 3384, Number.POSITIVE_INFINITY],
+		changes: 'live',
+		values: { min: 65536, max: Number.POSITIVE_INFINITY, whole: true },
 	},
 	// The texel bytes that one frame may upload, so a scene that loads many textures spreads them
 	// over frames.
@@ -126,6 +155,15 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: [0, 16, 24, 32],
 	},
+	// The most trace steps of each height-map far sun shadow ray, which reaches the ground past the
+	// last shadow cascade. More steps find narrower hills and cost more in the pixels beyond the
+	// cascades and in the volumetric fog's cells. 0 draws no such shadow and loads no code for it,
+	// as phones on Low draw (D-545).
+	landShadowSteps: {
+		presets: [0, 20, 24, 32],
+		changes: 'live',
+		values: [0, 16, 20, 24, 32],
+	},
 	// The frames between two draws of each far shadow cascade. The nearest cascade draws in every
 	// frame, and a far cascade keeps its layer of the shadow map in between.
 	farCascadeInterval: {
@@ -139,6 +177,16 @@ export const QUALITY_SETTINGS = {
 	// far cascades. D-528 gives the rule and the figures.
 	followMovingCasters: {
 		presets: [true, true, true, true],
+		changes: 'live',
+		values: 'flag',
+	},
+	// Whether each shadow cascade keeps the casters that never move in a map of their own, which it
+	// copies before it draws the others. A cascade's map takes as much memory as its layer of the
+	// shadow map, so phones and tablets on the two lower presets keep none, and the core keeps only
+	// those that `shadowMemoryMiB` has room for. WebGL2 cannot copy depth, so the setting does nothing
+	// there.
+	keepStillShadows: {
+		presets: [false, false, true, true],
 		changes: 'live',
 		values: 'flag',
 	},
@@ -212,9 +260,9 @@ export const QUALITY_SETTINGS = {
 	// The taps of each step of the subsurface blur, which spreads skin's light under its surface:
 	// across, then down, each over a line of taps around the pixel. High and Ultra blur; Low and
 	// Medium, where phones, tablets, WebGL2 and compatibility mode draw, are 0, which draws no skin
-	// pass and no blur even where materials have a scatter radius. The taps live in a uniform
-	// block, so a change makes no GPU object; a change to or from 0 adds or removes the blur's
-	// passes (D-153).
+	// pass and no blur even where materials have a scatter radius. At 0 the pre-integrated lookup
+	// form draws in the main material shaders instead (D-549). The taps live in a uniform block, so
+	// a change makes no GPU object; a change to or from 0 adds or removes the blur's passes.
 	subsurfaceSamples: {
 		presets: [0, 0, 17, 25],
 		changes: 'live',
@@ -320,6 +368,18 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: { min: 0, max: 64, heavierBelow: true },
 	},
+	// The most device pixels to a CSS pixel that `cardThinning` counts for. A dense screen shows a
+	// leaf card at the same angle through more pixels, so counting device pixels alone draws far more
+	// cards there than a plain screen shows of the same plant. Medium and High count CSS pixels up to
+	// a ratio of 2. Medium takes High's value, or it would draw more cards than High. Low's raised
+	// threshold and capped pixel ratio thin its cards at a larger angle already, and Ultra draws the
+	// dense screen's own detail. The render scale counts in the ratio, so on a dense screen a lower
+	// scale does not thin the plants. D-470 gives the figures.
+	cardPixelRatio: {
+		presets: [1, 2, 2, 1],
+		changes: 'live',
+		values: { min: 1, max: 4, heavierBelow: true },
+	},
 	// Whether a source's distance band fades at each edge, through a short dithered band. A level's
 	// own hand-over follows the level, whatever this setting: a hand-set level fades because its
 	// switch shows, and a measured one switches at once because it does not. Low cuts distance
@@ -381,10 +441,11 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: 'flag',
 	},
-	// FXAA on Low, for devices that keep MSAA's samples in memory. The chooser gives MSAA to a phone
-	// or tablet that keeps them in tile memory, which Low keeps until a frame copies its scene.
+	// FXAA on every preset that the engine picks by itself, on every kind of device. MSAA lights a
+	// pixel once for each triangle in it, so it multiplies the cost of a scene's light. Ultra, which
+	// only a page or a player picks, keeps MSAA for the lines that FXAA breaks (D-556).
 	antialias: {
-		presets: ['fxaa', 'msaa', 'msaa', 'msaa'],
+		presets: ['fxaa', 'fxaa', 'fxaa', 'msaa'],
 		changes: 'preset',
 		values: ['none', 'fxaa', 'msaa'],
 	},
@@ -520,13 +581,43 @@ export interface QualitySettings {
 	 */
 	maxAnisotropy: number;
 	/**
-	 * The GPU memory in MiB that textures may take: 256, 512, 1,024 or 2,048 from Low to Ultra, and
-	 * at most 1,008 on phones and tablets unless the page's `textureMemoryMiB` option gives a value.
-	 * When the textures take more, the engine drops the largest mip levels of the textures that it
-	 * can load again from their files, and loads those levels again once room returns. It takes a
-	 * whole number from 64 to 16,384, and changes during play.
+	 * The GPU memory in MiB that textures may take: 256, 512 or 1,024 on Low, Medium and High, and no
+	 * limit (`Infinity`) on Ultra. On phones and tablets it is at most 1,008 on every preset. When the
+	 * textures take more, the engine drops the largest mip levels of the textures that it can load
+	 * again from their files, and loads those levels again once room returns. A page or a sketch can
+	 * ask for less than the preset's limit; a larger value counts as the limit, which only the page's
+	 * `raiseLimits` raises. It takes a whole number from 64 up, or `Infinity`, and changes during
+	 * play.
 	 */
 	textureMemoryMiB: number;
+	/**
+	 * The GPU memory in MiB that meshes may take, with their vertices, indices and morph deltas: 128,
+	 * 256 or 512 on Low, Medium and High, and no limit (`Infinity`) on Ultra. When the meshes take
+	 * more, models with levels of detail draw from a coarser level, and get their finest levels back
+	 * once room returns. A mesh with no coarser level stays as it is. A page or a sketch can ask for
+	 * less than the preset's limit; a larger value counts as the limit, which only the page's
+	 * `raiseLimits` raises. It takes a whole number from 16 up, or `Infinity`, and changes during
+	 * play.
+	 */
+	geometryMemoryMiB: number;
+	/**
+	 * The GPU memory in MiB that shadow maps may take, the sun's and those of the spot and point
+	 * lights together: 16, 72 or 256 on Low, Medium and High, and no limit (`Infinity`) on Ultra. When
+	 * the shadow settings ask for more, the engine halves the side of the maps that take the most
+	 * until they fit, and every light keeps its shadow. A page or a sketch can ask for less than the
+	 * preset's limit; a larger value counts as the limit, which only the page's `raiseLimits` raises.
+	 * It takes a whole number from 1 up, or `Infinity`, and changes during play.
+	 */
+	shadowMemoryMiB: number;
+	/**
+	 * The most pixels that the canvas holds: 3,686,400 (2560 x 1440), 8,294,400 (3840 x 2160) or
+	 * 20,358,144 (6016 x 3384) on Low, Medium and High, and no limit (`Infinity`) on Ultra. A canvas
+	 * of more device pixels keeps its shape and draws at a lower pixel ratio. A page or a sketch can
+	 * ask for less than the preset's limit; a larger value counts as the limit, which only the page's
+	 * `raiseLimits` raises. It takes a whole number from 65,536 up, or `Infinity`, and changes during
+	 * play.
+	 */
+	maxPixels: number;
 	/**
 	 * The texel bytes that one frame may upload, so that loading many textures does not make one
 	 * frame slow. A larger texture goes up in bands of rows over several frames. Until the scene
@@ -541,12 +632,21 @@ export interface QualitySettings {
 	 */
 	shadowFilter: 1 | 3 | 5;
 	/**
-	 * The samples that blend each soft shadow edge of a directional light with an `angularSize`: 0,
-	 * 16, 24 or 32. More samples keep more detail in a wide edge and cost more in the pixels near
-	 * edges. 0 draws every edge with the fixed square of `shadowFilter`. It changes nothing for
-	 * a light with no angular size. It changes during play.
+	 * The samples that blend each soft shadow edge of a light with an `angularSize`: 0, 16, 24 or
+	 * 32. More samples keep more detail in a wide edge and cost more in the pixels near edges. 0
+	 * draws every edge with the fixed square of `shadowFilter`. It changes nothing for a light with
+	 * no angular size. It changes during play.
 	 */
 	softShadowSamples: 0 | 16 | 24 | 32;
+	/**
+	 * The most trace steps of each height-map far sun shadow ray: 0, 16, 20, 24 or 32. The presets
+	 * give 0, 20, 24 and 32 from Low to Ultra. 0 draws no such shadow. The terrain's height map ([`scene.setHeightMap`]) casts the sun's
+	 * shadow past the last shadow cascade, on lit surfaces and in the volumetric fog's air. More
+	 * steps find narrower hills, and a ray over open ground takes few of them. The trace runs
+	 * only beyond the last cascade, so near pixels and scenes without a height map pay nothing. It
+	 * changes during play.
+	 */
+	landShadowSteps: 0 | 16 | 20 | 24 | 32;
 	/**
 	 * How often each far shadow cascade draws: once in this many frames, a whole number from 1 to
 	 * 8. The nearest cascade draws in every frame, and the far ones take turns. A far cascade
@@ -564,6 +664,16 @@ export interface QualitySettings {
 	 * grows. Every preset turns it on. It changes during play.
 	 */
 	followMovingCasters: boolean;
+	/**
+	 * True when each shadow cascade keeps the casters that never move in a map of their own. A
+	 * cascade that draws copies that map and draws only the moving casters over it, so a scene of
+	 * many still casters draws its shadows for less GPU time. Each kept map takes as much GPU memory
+	 * as the cascade's own, and a cascade gets one only while all shadow maps together then stay
+	 * within `shadowMemoryMiB`. Without one it draws every caster, and the shadows look the same. A cascade draws its still casters again when the light turns, when one of them
+	 * changes, and at intervals while the camera moves. It has no effect on WebGL2. High and Ultra
+	 * turn it on. It changes during play.
+	 */
+	keepStillShadows: boolean;
 	/**
 	 * How often a far character's pose updates: once in this many frames, from 1 to 4. Give it to
 	 * `animator.setUpdateInterval` for the characters that the camera sees from far. Give 1 to the
@@ -628,11 +738,12 @@ export interface QualitySettings {
 	motionBlurSamples: 0 | 6 | 10 | 16 | 24;
 	/**
 	 * The taps of each step of the subsurface blur, which spreads the light under the surface of
-	 * materials with a `subsurfaceRadius`, such as skin: 11, 17 or 25, or 0, which draws no blur.
-	 * More taps spread a wide blur more smoothly and cost more. High takes 17 and Ultra 25; Low and
-	 * Medium take 0. The blur needs HDR color: a value above 0 that the page or the sketch gives
-	 * moves compatibility mode from its 8-bit path to HDR color, as bloom does. It changes during
-	 * play.
+	 * materials with a `subsurfaceRadius`, such as skin: 11, 17 or 25, or 0, which draws no blur and
+	 * lets the pre-integrated lookup draw in the main material shaders instead. More taps spread a
+	 * wide blur more smoothly and cost more. High takes 17 and Ultra 25; Low and Medium take 0.
+	 * The blur needs HDR color: a value above 0 that the page or the sketch gives moves
+	 * compatibility mode from its 8-bit path to HDR color, as bloom does. The lookup draws on both
+	 * paths. It changes during play.
 	 */
 	subsurfaceSamples: 0 | 11 | 17 | 25;
 	/**
@@ -727,6 +838,14 @@ export interface QualitySettings {
 	 */
 	cardThinning: number;
 	/**
+	 * The most device pixels to a CSS pixel that `cardThinning` counts for. The engine multiplies
+	 * `cardThinning` by the pixel ratio of the drawn picture, which is the canvas's pixel ratio times
+	 * the render scale, from 1 up to this number. So a plant thins at the same size to the eye on a
+	 * plain and on a dense screen. 1 counts device pixels, which keeps more cards on a dense screen
+	 * and costs more. It takes a number from 1 to 4, and changes during play.
+	 */
+	cardPixelRatio: number;
+	/**
 	 * Whether a mesh's distance band, from `setDrawRange`, fades at each edge over a short band
 	 * where a dither pattern drops a growing share of the pixels, so the mesh does not pop. False
 	 * cuts each edge at once. A level of detail's own hand-over follows the level: a hand-set
@@ -776,11 +895,10 @@ export interface QualitySettings {
 	/**
 	 * How the engine smooths the edges of what it draws: `msaa` draws 4 samples per pixel, `fxaa`
 	 * smooths edges in the final pass, and `none` leaves them sharp. The mode changes with the
-	 * preset, and is `msaa` at each preset on a phone or tablet with full WebGPU and transient
-	 * attachments. There Low draws with `fxaa` from the first frame that copies its scene between
-	 * the opaque objects and the later work, such as for water that lets light through, and
-	 * `engine.quality` reads the mode that the frames draw with. The page's `antialias` option of
-	 * `createEngine` fixes it, and `set` does not take it.
+	 * preset: `fxaa` on Low, Medium and High, and `msaa` on Ultra. FXAA breaks lines thinner than a
+	 * pixel into dots, so a scene of wires, railings or text asks for `msaa`. `engine.quality` reads
+	 * the mode that the frames draw with. The page's `antialias` option of `createEngine` fixes it,
+	 * and `set` does not take it.
 	 */
 	antialias: 'none' | 'fxaa' | 'msaa';
 	/**
@@ -822,7 +940,9 @@ export interface QualitySettings {
 	 * Texels on each side of the tile that holds a directional light's hero shadow, for each light
 	 * whose `shadow` options name no `heroTileSize`: 1,024, 2,048 or 4,096. The tile is a layer of
 	 * the shadow atlas, so every layer takes its size and a larger one takes more memory, 4 bytes
-	 * per texel. The `heroTileSize` option of `createEngine` sets it, and `set` does not take it.
+	 * per texel. Where the
+	 * atlas then passes `shadowMemoryMiB`, every tile draws at half its side, the hero's included. The
+	 * `heroTileSize` option of `createEngine` sets it, and `set` does not take it.
 	 */
 	heroTileSize: number;
 	/**
@@ -836,8 +956,8 @@ export interface QualitySettings {
 	 * shades each pixel once, for its nearest surface. Every preset turns it on for WebGL2 and off
 	 * for WebGPU. A tablet with 4 GB of memory or less that starts in the lowest quality tier turns
 	 * it on. The page's `depthPrepass` option of `createEngine` gives its first value. It
-	 * changes during play, and ambient occlusion, contact shadows, the bounce light and
-	 * screen-space reflections still draw the prepass while they run, as they read its depth.
+	 * changes during play, and ambient occlusion, contact shadows, capsule shadows, the bounce light
+	 * and screen-space reflections still draw the prepass while they run, as they read its depth.
 	 */
 	depthPrepass: boolean;
 	/**
@@ -952,8 +1072,7 @@ export interface HdrLightFacts {
 /**
  * True when the frame draws light that only HDR color holds: the screen-space bounce light while
  * it draws (`drawsBounceLight`), and the subsurface blur while a material scatters. A preset gives
- * that light where its WebGPU values draw it, as High and Ultra do; WebGL2's Medium bounce light
- * draws only where the device's color is HDR already. A page or a sketch that gives the
+ * that light where its values draw it, as High and Ultra do. A page or a sketch that gives the
  * setting itself asks for it at any preset. On a device that keeps to the 8-bit path for MSAA
  * alone, such as compatibility mode, which cannot multisample float targets, this light moves the
  * engine to HDR color with FXAA, as bloom does.
@@ -1165,17 +1284,84 @@ export function presetSettings(
 }
 
 /**
- * `settings` with their texture memory at most `capMiB`, the cap of the device's kind, unless
- * `options` give the texture memory: a page's own value stays as it is.
+ * The settings that are limits: one number on each preset, which a page or a sketch can lower. Only
+ * the page raises one, with `raiseLimits` (D-553).
  */
-export function capTextureMemory(
-	settings: QualitySettings,
-	options: Partial<QualitySettings>,
-	capMiB: number,
-): QualitySettings {
-	if (options.textureMemoryMiB === undefined)
-		settings.textureMemoryMiB = Math.min(settings.textureMemoryMiB, capMiB);
+export const LIMIT_SETTINGS = [
+	'textureMemoryMiB',
+	'geometryMemoryMiB',
+	'shadowMemoryMiB',
+	'maxPixels',
+] as const satisfies readonly QualitySettingName[];
+
+/** The name of a setting that is a limit. */
+export type LimitSetting = (typeof LIMIT_SETTINGS)[number];
+
+/**
+ * New numbers for the fixed limits of the quality presets, which only the page that creates the
+ * engine gives: `raiseLimits` of `createEngine`, or `engine.raiseLimits` during play. Each number
+ * holds on every preset whose own limit is lower, and a preset with a larger limit keeps its own. A
+ * limit without a number here stays as each preset has it.
+ *
+ * @category api/engine
+ */
+export interface RaisedLimits {
+	/**
+	 * The GPU memory in MiB that textures may take: a whole number from 64 up, or `Infinity`. Phones
+	 * and tablets take at most 1,008 all the same.
+	 */
+	textureMemoryMiB?: number;
+	/** The GPU memory in MiB that meshes may take: a whole number from 16 up, or `Infinity`. */
+	geometryMemoryMiB?: number;
+	/** The GPU memory in MiB that shadow maps may take: a whole number from 1 up, or `Infinity`. */
+	shadowMemoryMiB?: number;
+	/** The most pixels that the canvas holds: a whole number from 65,536 up, or `Infinity`. */
+	maxPixels?: number;
+}
+
+/**
+ * The limit of `name` on `preset`: the preset's own number, or the page's where that is larger, and
+ * for textures at most what the kind of device takes.
+ */
+export function presetLimit(
+	name: LimitSetting,
+	preset: QualityPreset,
+	{ textureCapMiB = Number.POSITIVE_INFINITY, raised }: DeviceCaps = {},
+): number {
+	const limit = Math.max(presetValue(name, preset), raised?.[name] ?? 0);
+	return name === 'textureMemoryMiB' ? Math.min(limit, textureCapMiB) : limit;
+}
+
+/** The warning that a scene met the limit `name`: `message` says what the limit did to it. */
+export function limitWarning(name: LimitSetting, message: string): string {
+	return `null3D: ${message}. The limit is the quality setting ${name}: each preset has one number, which only the page's raiseLimits option raises. engine.measure() gives each cost beside its limit.`;
+}
+
+/** `settings` with each limit at most that of `preset`, whoever chose the larger value. */
+export function holdLimits<T extends Partial<QualitySettings>>(
+	settings: T,
+	preset: QualityPreset,
+	caps?: DeviceCaps,
+): T {
+	for (const name of LIMIT_SETTINGS) {
+		const value = settings[name];
+		if (value !== undefined) settings[name] = Math.min(value, presetLimit(name, preset, caps));
+	}
 	return settings;
+}
+
+/**
+ * A limit in MiB as the core takes it: whole KiB, with 0 for no limit. A limit past what 32 bits of
+ * KiB hold is past any GPU, so it is none too.
+ */
+export function limitKiB(mib: number): number {
+	const kib = mib * 1024;
+	return kib > 0xffffffff ? 0 : kib;
+}
+
+/** A limit in bytes as the core reports it, where 0 is no limit. */
+export function limitBytes(bytes: number): number {
+	return bytes === 0 ? Number.POSITIVE_INFINITY : bytes;
 }
 
 /**
@@ -1199,6 +1385,31 @@ export function capPixels(
 	return settings;
 }
 
+/** What the kind of device and the page change of the preset's limits. */
+export interface DeviceCaps {
+	/** The most texture memory in MiB, on every preset. Without it, there is no cap. */
+	textureCapMiB?: number;
+	/** True on a tablet with 4 GB or less, where Low draws fewer pixels (`capPixels`). */
+	smallTablet?: boolean;
+	/** The limits that the page raised, for every preset. */
+	raised?: RaisedLimits;
+}
+
+/**
+ * `settings` under the limits of `preset` and the caps of the device. `options` are the settings
+ * that the page or the sketch chose, and a limit that neither chose is the whole of it. The page's
+ * start and every later preset go through it.
+ */
+export function heldSettings(
+	settings: QualitySettings,
+	options: Partial<QualitySettings>,
+	preset: QualityPreset,
+	caps: DeviceCaps,
+): QualitySettings {
+	for (const name of LIMIT_SETTINGS) settings[name] = options[name] ?? Number.POSITIVE_INFINITY;
+	return capPixels(holdLimits(settings, preset, caps), options, preset, caps.smallTablet === true);
+}
+
 /** The settings in `settings` that are fixed when the engine starts, so every preset keeps them. */
 export function startValues(settings: QualitySettings): Partial<QualitySettings> {
 	const values: Record<string, unknown> = {};
@@ -1211,17 +1422,20 @@ export function startValues(settings: QualitySettings): Partial<QualitySettings>
  * The settings of a start on `from` that the calibration moved to `to`: `to`'s values, with
  * `from`'s for the settings fixed at the start, and the values in `options` where the page's
  * options give them. These are the settings that the check's steps leave, so a start that reuses
- * an earlier check runs them from its first frame.
+ * an earlier check runs them from its first frame. The limits of `to` and the device's `caps` hold
+ * them, whatever the options ask for.
  */
 export function checkedSettings(
 	from: QualityPreset,
 	to: QualityPreset,
 	options: Partial<QualitySettings> = {},
 	tier?: Tier,
+	caps: DeviceCaps = {},
 ): QualitySettings {
 	const start = presetSettings(from, options, tier);
-	if (to === from) return start;
-	return presetSettings(to, { ...options, ...startValues(start) }, tier);
+	const settings =
+		to === from ? start : presetSettings(to, { ...options, ...startValues(start) }, tier);
+	return heldSettings(settings, options, to, caps);
 }
 
 /** "a, b or c", for the choices in an error message. */
@@ -1254,7 +1468,7 @@ export function takesValue(values: SettingValues, value: unknown): boolean {
 			typeof value === 'number' &&
 			value >= values.min &&
 			value <= values.max &&
-			(!values.whole || Number.isInteger(value))
+			(!values.whole || Number.isInteger(value) || value === Number.POSITIVE_INFINITY)
 		);
 	return (values as readonly unknown[]).includes(value);
 }
@@ -1290,6 +1504,23 @@ export function checkSettings(
 				`${call} got ${name} ${quoted(value)}, which is not ${describeValues(values)}.`,
 			);
 	}
+}
+
+/**
+ * A copy of the limits that `call` raises, or undefined for none. Throws E1213 for a name that is no
+ * limit, and for a value that the setting does not take.
+ */
+export function checkRaisedLimits(call: string, limits: unknown): RaisedLimits | undefined {
+	if (limits === undefined) return undefined;
+	if (typeof limits === 'object' && limits !== null)
+		for (const name of Object.keys(limits))
+			if (!(LIMIT_SETTINGS as readonly string[]).includes(name))
+				throw new EngineError(
+					'E1213',
+					`${call} got "${name}", which is not a limit. It takes ${listOf(LIMIT_SETTINGS)}.`,
+				);
+	checkSettings(call, limits as object, LIMIT_SETTINGS);
+	return { ...(limits as RaisedLimits) };
 }
 
 /** The names that a page's option and `quality.setPreset` take. */

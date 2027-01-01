@@ -11,21 +11,28 @@ import {
 	bakeProbes,
 	FEWEST_PROBES,
 	fibonacciDirections,
+	gridBounce,
 	gridBytes,
 	gridTexels,
 	type LightProbeGridData,
 	l1Irradiance,
-	MOST_PROBES,
+	lampIrradiance,
+	materialEmissive,
 	PROBE_CHANNELS,
 	PROBE_FLOATS,
+	type ProbeLamp,
 	packProbes,
-	SceneLightProbeGrid,
+	probeLamp,
+	probeLayout,
 	sampleGrid,
-	VOLUME_TEXELS,
+	targetMaterial,
 } from './light-probes';
+import { LIGHTING_MESH } from './lighting-roles';
 import type { CoreMemory } from './memory';
-import type { RaycastBatchHits } from './queries';
-import type { Scene } from './scene';
+import { MOST_PROBES, type ProbeCounts, SceneLightProbeGrid, VOLUME_TEXELS } from './probe-grid';
+import type { QueryTarget, RaycastBatchHits } from './queries';
+import type { Material } from './resources';
+import type { Light, Scene } from './scene';
 import type { Texture, Textures } from './textures';
 
 /** The probe grid's shader, which decides what the grid's values mean per pixel. */
@@ -624,6 +631,7 @@ function liveLight(scene: Scene, n: [number, number, number]): number {
 		box: { min: [1, 1, 1], max: [1.01, 1.01, 1.01] },
 		samples: 2048,
 		liveBounce: true,
+		bounces: 1,
 		albedo: () => grey,
 	}).finish();
 	expect(grid.liveBounce).toBe(true);
@@ -876,4 +884,1157 @@ test('a grid fits the 3D texture size that the core allows, and the bake refuses
 	expect(() =>
 		bakeProbes(scene, { box: { min: [0, 0, 0], max: [1, 1, z - 0.5] }, spacing: 0.5 }),
 	).not.toThrow();
+});
+
+/** A material whose row holds one constant emissive term, for the probe bake to read. */
+function fakeMaterial(
+	emissive: readonly [number, number, number],
+	options: {
+		intensity?: number;
+		emissiveMap?: object;
+		mapState?: boolean;
+		address?: number;
+	} = {},
+): Material {
+	const heap = new Float32Array(128);
+	const address = options.address ?? 16;
+	const row = address >>> 2;
+	heap[row + C.MATERIAL_PARAM_EMISSIVE] = emissive[0];
+	heap[row + C.MATERIAL_PARAM_EMISSIVE + 1] = emissive[1];
+	heap[row + C.MATERIAL_PARAM_EMISSIVE + 2] = emissive[2];
+	heap[row + C.MATERIAL_PARAM_EMISSIVE_INTENSITY] = options.intensity ?? 1;
+	const core = {
+		glue: { materialRow: () => address },
+		heap: () => heap,
+	} as unknown as CoreMemory;
+	const mapState =
+		options.mapState === false
+			? undefined
+			: {
+					options: {
+						...(options.emissiveMap ? { emissiveMap: options.emissiveMap } : {}),
+					},
+				};
+	return { id: 1, core, mapState, live: true } as unknown as Material;
+}
+
+/** A scene light as the bake reads it, positioned by a world matrix. */
+function fakeLight(
+	kind: number,
+	values: Record<number, number> = {},
+	options: {
+		position?: [number, number, number];
+		linear?: [number, number, number];
+		flags?: number;
+		destroyedFrame?: number;
+		matrix?: ArrayLike<number>;
+		layerMask?: number;
+	} = {},
+): Light {
+	const numbers = new Float64Array(C.LIGHT_VALUE_SHADOW_ANGULAR_SIZE + 1);
+	numbers[C.LIGHT_VALUE_INTENSITY] = 1;
+	numbers[C.LIGHT_VALUE_DECAY] = 2;
+	numbers[C.LIGHT_VALUE_ANGLE] = Math.PI / 3;
+	numbers[C.LIGHT_VALUE_WIDTH] = 1;
+	numbers[C.LIGHT_VALUE_HEIGHT] = 1;
+	numbers[C.LIGHT_VALUE_RADIUS] = 0.025;
+	for (const [which, value] of Object.entries(values)) numbers[Number(which)] = value;
+	const matrix = new Float64Array(16);
+	if (options.matrix) matrix.set(options.matrix);
+	else {
+		matrix[0] = 1;
+		matrix[5] = 1;
+		matrix[10] = 1;
+		matrix[15] = 1;
+	}
+	const position = options.position;
+	if (position) {
+		matrix[12] = position[0];
+		matrix[13] = position[1];
+		matrix[14] = position[2];
+	}
+	return {
+		destroyedFrame: options.destroyedFrame ?? -1,
+		flags: options.flags ?? C.FLAG_VISIBLE,
+		layerMask: options.layerMask ?? C.LAYERS_DEFAULT,
+		lightKind: kind,
+		numbers,
+		linear: new Float64Array(options.linear ?? [1, 1, 1]),
+		getWorldMatrix(out: Float64Array) {
+			out.set(matrix);
+		},
+	} as unknown as Light;
+}
+
+/** A local light for the bake's irradiance maths. */
+function lampOf(kind: number, overrides: Partial<ProbeLamp> = {}): ProbeLamp {
+	return {
+		kind,
+		color: [1, 1, 1],
+		position: [0, 0, 1],
+		forward: [0, 0, -1],
+		xAxis: [1, 0, 0],
+		yAxis: [0, 1, 0],
+		range: 10,
+		decay: 2,
+		angle: Math.PI / 3,
+		penumbra: 0,
+		width: 1,
+		height: 1,
+		radius: 0.025,
+		...overrides,
+	};
+}
+
+test('a point light fades by distance, its range window and the surface angle', () => {
+	const lamp = lampOf(C.LIGHT_KIND_POINT, {
+		position: [3, 0, 0],
+		color: [2, 1, 0.5],
+		range: 10,
+	});
+	const out = new Float32Array(3);
+	expect(lampIrradiance(lamp, 0, 0, 0, 1, 0, 0, out)).toBe(true);
+	const window = (1 - (3 / 10) ** 4) ** 2;
+	const expected = [2, 1, 0.5].map((value) => (value * window) / 9);
+	for (let c = 0; c < 3; c++) expect(out[c]).toBeCloseTo(expected[c] as number, 6);
+	// A surface turned away from the light takes none of it.
+	expect(lampIrradiance(lamp, 0, 0, 0, -1, 0, 0, out)).toBe(false);
+	// A surface at the end of the range takes none, and one inside takes the range window.
+	const edge = lampOf(C.LIGHT_KIND_POINT, {
+		position: [0, 0, 10],
+		range: 10,
+	});
+	expect(lampIrradiance(edge, 0, 0, 0, 0, 0, 1, out)).toBe(false);
+	const near = lampOf(C.LIGHT_KIND_POINT, {
+		position: [0, 0, 1],
+		range: 10,
+		decay: 0,
+	});
+	expect(lampIrradiance(near, 0, 0, 0, 0, 0, 1, out)).toBe(true);
+	expect(out[0]).toBeCloseTo((1 - (1 / 10) ** 4) ** 2, 6);
+});
+
+test('a spot light trims its cone with a smooth penumbra', () => {
+	const lamp = lampOf(C.LIGHT_KIND_SPOT, {
+		position: [2, 0, 0],
+		forward: [-1, 0, 0],
+		angle: 0.5,
+		penumbra: 0.5,
+	});
+	const out = new Float32Array(3);
+	expect(lampIrradiance(lamp, 0, 0, 0, 1, 0, 0, out)).toBe(true);
+	const axis = (1 - (2 / 10) ** 4) ** 2 / 4;
+	expect(out[0]).toBeCloseTo(axis, 6);
+	// Halfway through the penumbra the light is part way down the smooth step.
+	const cosine = 2 / Math.sqrt(5);
+	expect(lampIrradiance(lamp, 0, 1, 0, 1, 0, 0, out)).toBe(true);
+	const cone = Math.cos(0.5);
+	const edge = Math.cos(0.25);
+	const k = (cosine - cone) / (edge - cone);
+	const smooth = k * k * (3 - 2 * k);
+	const distance = Math.hypot(2, 1);
+	const falloff = (1 - (distance / 10) ** 4) ** 2 / (distance * distance);
+	expect(out[0]).toBeCloseTo(cosine * falloff * smooth, 5);
+	expect(lampIrradiance(lamp, 0, 2, 0, 1, 0, 0, out)).toBe(false);
+	// With no penumbra, the cone stays whole up to its edge and stops there.
+	const hard = { ...lamp, penumbra: 0 };
+	expect(lampIrradiance(hard, 0, 1, 0, 1, 0, 0, out)).toBe(true);
+	expect(out[0]).toBeCloseTo(cosine * falloff, 5);
+	expect(lampIrradiance(hard, 0, 2, 0, 1, 0, 0, out)).toBe(false);
+});
+
+test('a rectangle light gives the shader’s diffuse form factor with its range window', () => {
+	const width = 0.01;
+	const lamp = lampOf(C.LIGHT_KIND_RECT, {
+		position: [0, 0, 1],
+		width,
+		height: width,
+		color: [1, 2, 3],
+	});
+	const out = new Float32Array(3);
+	expect(lampIrradiance(lamp, 0, 0, 0, 0, 0, 1, out)).toBe(true);
+	const window = (1 - (1 / 10) ** 4) ** 2;
+	// A small light's irradiance is its radiance times its area over the squared distance.
+	for (let c = 0; c < 3; c++) expect(out[c]).toBeCloseTo((c + 1) * window * width * width, 6);
+	// A surface behind the light's plane takes none of it.
+	expect(lampIrradiance(lamp, 0, 0, 2, 0, 0, -1, out)).toBe(false);
+	// Past the light's range it gives nothing.
+	expect(lampIrradiance({ ...lamp, range: 0.5 }, 0, 0, 0, 0, 0, 1, out)).toBe(false);
+});
+
+test('a tube light shades as the rectangle through its axis', () => {
+	const width = 0.02;
+	const radius = 0.005;
+	const lamp = lampOf(C.LIGHT_KIND_TUBE, {
+		position: [0, 0, 1],
+		forward: [1, 0, 0],
+		width,
+		radius,
+	});
+	const out = new Float32Array(3);
+	expect(lampIrradiance(lamp, 0, 0, 0, 0, 0, 1, out)).toBe(true);
+	const window = (1 - (1 / 10) ** 4) ** 2;
+	expect(out[0]).toBeCloseTo(window * width * 2 * radius, 6);
+});
+
+test('material emissive reads constant linear radiance and skips maps and custom materials', () => {
+	const out = new Float32Array(3);
+	const material = fakeMaterial([0.25, 0.5, 0.75], { intensity: 2 });
+	expect(materialEmissive(material, out)).toBe(true);
+	expect(Array.from(out)).toEqual([0.5, 1, 1.5]);
+	// A constant emissive color beside an emissive map cannot be resolved from the row alone.
+	expect(materialEmissive(fakeMaterial([1, 1, 1], { emissiveMap: {} }), out)).toBe(false);
+	expect(materialEmissive(fakeMaterial([1, 1, 1], { mapState: false }), out)).toBe(false);
+	expect(materialEmissive(fakeMaterial([1, 1, 1], { address: 0 }), out)).toBe(false);
+	expect(materialEmissive(undefined, out)).toBe(false);
+	// Zero or negative emissive values add no light.
+	out.fill(1);
+	expect(materialEmissive(fakeMaterial([0, 0, 0]), out)).toBe(false);
+	expect(Array.from(out)).toEqual([0, 0, 0]);
+});
+
+test('the bake reads point, spot and area lights from the scene’s light objects', () => {
+	const point = fakeLight(
+		C.LIGHT_KIND_POINT,
+		{
+			[C.LIGHT_VALUE_INTENSITY]: 3,
+			[C.LIGHT_VALUE_RANGE]: 8,
+			[C.LIGHT_VALUE_DECAY]: 1.5,
+		},
+		{ position: [1, 2, 3], linear: [0.5, 0.25, 0.125] },
+	);
+	const matrix = new Float64Array(16);
+	matrix.set([0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 4, 5, 6, 1]);
+	const spot = fakeLight(
+		C.LIGHT_KIND_SPOT,
+		{
+			[C.LIGHT_VALUE_INTENSITY]: 2,
+			[C.LIGHT_VALUE_RANGE]: 5,
+			[C.LIGHT_VALUE_ANGLE]: 0.4,
+			[C.LIGHT_VALUE_PENUMBRA]: 0.3,
+		},
+		{ matrix },
+	);
+	const read = new Float64Array(16);
+	const pointLamp = probeLamp(point, read);
+	expect(pointLamp?.kind).toBe(C.LIGHT_KIND_POINT);
+	expect(pointLamp?.position).toEqual([1, 2, 3]);
+	expect(pointLamp?.forward[0]).toBeCloseTo(0, 8);
+	expect(pointLamp?.forward[1]).toBeCloseTo(0, 8);
+	expect(pointLamp?.forward[2]).toBe(-1);
+	expect(pointLamp?.color).toEqual([1.5, 0.75, 0.375]);
+	expect(pointLamp?.range).toBe(8);
+	expect(pointLamp?.decay).toBe(1.5);
+	const spotLamp = probeLamp(spot, read);
+	expect(spotLamp?.position).toEqual([4, 5, 6]);
+	expect(spotLamp?.forward[0]).toBe(1);
+	expect(spotLamp?.forward[1]).toBeCloseTo(0, 8);
+	expect(spotLamp?.forward[2]).toBeCloseTo(0, 8);
+	expect(spotLamp?.angle).toBe(0.4);
+	expect(spotLamp?.penumbra).toBe(0.3);
+	// Hidden, destroyed, dark and unsupported kinds are left out.
+	expect(
+		probeLamp(fakeLight(C.LIGHT_KIND_POINT, { [C.LIGHT_VALUE_RANGE]: 4 }, { flags: 0 }), read),
+	).toBeUndefined();
+	expect(
+		probeLamp(
+			fakeLight(C.LIGHT_KIND_POINT, { [C.LIGHT_VALUE_RANGE]: 4 }, { destroyedFrame: 2 }),
+			read,
+		),
+	).toBeUndefined();
+	expect(
+		probeLamp(
+			fakeLight(C.LIGHT_KIND_POINT, { [C.LIGHT_VALUE_RANGE]: 4 }, { linear: [0, 0, 0] }),
+			read,
+		),
+	).toBeUndefined();
+	expect(probeLamp(fakeLight(C.LIGHT_KIND_DIRECTIONAL), read)).toBeUndefined();
+});
+
+test('target material reads a mesh’s material and each part’s material of a batch', () => {
+	const material = fakeMaterial([1, 1, 1]);
+	const second = fakeMaterial([0, 1, 0]);
+	const mesh = {
+		lightingRole: LIGHTING_MESH,
+		material,
+	} as unknown as QueryTarget;
+	expect(targetMaterial(mesh)).toBe(material);
+	const single = {
+		uses: { materials: [material] },
+	} as unknown as QueryTarget;
+	expect(targetMaterial(single)).toBe(material);
+	const multi = {
+		uses: { materials: [material, second] },
+	} as unknown as QueryTarget;
+	expect(targetMaterial(multi, 0)).toBe(material);
+	expect(targetMaterial(multi, 1)).toBe(second);
+	expect(targetMaterial(multi, 2)).toBeUndefined();
+	expect(targetMaterial(multi, -1)).toBeUndefined();
+	const same = {
+		uses: { materials: [material, material] },
+	} as unknown as QueryTarget;
+	expect(targetMaterial(same, 0)).toBe(material);
+	expect(targetMaterial(same, 1)).toBe(material);
+	expect(targetMaterial(null)).toBeUndefined();
+});
+
+test('a live grid with fixed bounce packs the second block along the cheapest fitting axis', () => {
+	setErrorFixes(ERROR_FIXES);
+	expect(probeLayout([2, 2, 2], true)).toEqual({
+		axis: 'z',
+		width: 2,
+		height: 2,
+		depth: 28,
+	});
+	expect(probeLayout([4, 2, 35], true).axis).toBe('x');
+	expect(probeLayout([2, 4, 35], true).axis).toBe('y');
+	expect(() => probeLayout([128, 128, 35], true)).toThrow('E1108');
+});
+
+test('packing a live grid with fixed bounce places the second block without touching the first', () => {
+	for (const counts of [
+		[2, 2, 2],
+		[4, 2, 35],
+		[2, 4, 35],
+	] as ProbeCounts[]) {
+		const [nx, ny, nz] = counts;
+		const stride = nz + 2;
+		const layout = probeLayout(counts, true);
+		const probes = nx * ny * nz;
+		const coefficients = new Float32Array(probes * PROBE_FLOATS);
+		const fixed = new Float32Array(probes * PROBE_FLOATS);
+		for (let p = 0; p < probes; p++)
+			for (let c = 0; c < PROBE_FLOATS; c++) {
+				coefficients[p * PROBE_FLOATS + c] = p + c / 16;
+				fixed[p * PROBE_FLOATS + c] = -1 - p - c / 16;
+			}
+		const validity = new Float32Array(probes).fill(1);
+		const sky = new Float32Array(probes * 4).fill(0.5);
+		const { width: w, height: h, depth: d } = layout;
+		expect([w, h, d]).toEqual(gridTexels(counts, true));
+		const texels = new Uint16Array(w * h * d * 4);
+		packProbes(counts, coefficients, validity, sky, texels, toHalfFloat, true, fixed);
+		const read = (x: number, y: number, z: number, c: number) =>
+			texels[((z * h + y) * w + x) * 4 + c] as number;
+		let checked = 0;
+		for (const [i, j, k] of [
+			[0, 0, 0],
+			[1, 1, 2],
+			[3, 1, 20],
+			[nx - 1, ny - 1, nz - 1],
+		] as const) {
+			if (i >= nx || j >= ny || k >= nz) continue;
+			const p = (k * ny + j) * nx + i;
+			for (let s = 0; s < 3; s++) {
+				for (let c = 0; c < 4; c++) {
+					const fx = layout.axis === 'x' ? nx + 1 + i : i;
+					const fy = layout.axis === 'y' ? ny + 1 + j : j;
+					const mainZ = s * stride + 1 + k;
+					const fixedZ = layout.axis === 'z' ? (4 + s) * stride + 1 + k : s * stride + 1 + k;
+					expect(read(i, j, mainZ, c)).toBe(
+						toHalfFloat(coefficients[p * PROBE_FLOATS + s * 4 + c] as number),
+					);
+					expect(read(fx, fy, fixedZ, c)).toBe(
+						toHalfFloat(fixed[p * PROBE_FLOATS + s * 4 + c] as number),
+					);
+				}
+			}
+			expect(read(i, j, 3 * stride + 1 + k, 0)).toBe(toHalfFloat(0.5));
+			expect(read(i, j, 3 * stride + 1 + k, 1)).toBe(toHalfFloat(0.5));
+			checked++;
+		}
+		expect(checked).toBeGreaterThan(0);
+		// The gap between the main and fixed blocks stays zero.
+		if (layout.axis === 'x') expect(read(nx, 0, 1, 0)).toBe(0);
+		if (layout.axis === 'y') expect(read(0, ny, 1, 0)).toBe(0);
+	}
+});
+
+/**
+ * A closed box room with the probe at [0, 0, -1], and an optional partition at z = 0 between the
+ * probe side and the lamp side. An optional emissive window sits behind the partition at z = 0.5.
+ */
+function twoRoomScene(options: { partition: boolean; lamp?: Light; window?: Material }): Scene {
+	const windowObject = options.window
+		? ({ lightingRole: LIGHTING_MESH, material: options.window } as unknown as QueryTarget)
+		: null;
+	return {
+		litLights: new Set(options.lamp ? [options.lamp] : []),
+		raycastBatchFaces(
+			rays: Float32Array,
+			_options: unknown,
+			hits: RaycastBatchHits,
+			backFacing: Uint8Array,
+		) {
+			const count = rays.length / 6;
+			for (let s = 0; s < count; s++) {
+				const ox = rays[s * 6] as number;
+				const oy = rays[s * 6 + 1] as number;
+				const oz = rays[s * 6 + 2] as number;
+				const dx = rays[s * 6 + 3] as number;
+				const dy = rays[s * 6 + 4] as number;
+				const dz = rays[s * 6 + 5] as number;
+				let near = Number.POSITIVE_INFINITY;
+				let nx = 0;
+				let ny = 0;
+				let nz = 0;
+				let object: QueryTarget | null = null;
+				const hit = (t: number, ax: number, ay: number, az: number, at: QueryTarget | null) => {
+					if (!(t > 1e-6 && t < near)) return;
+					near = t;
+					nx = ax;
+					ny = ay;
+					nz = az;
+					object = at;
+				};
+				if (dx > 0) {
+					const t = (2 - ox) / dx;
+					const y = oy + dy * t;
+					const z = oz + dz * t;
+					if (Math.abs(y) <= 2 && z >= -3 && z <= 2) hit(t, -1, 0, 0, null);
+				}
+				if (dx < 0) {
+					const t = (-2 - ox) / dx;
+					const y = oy + dy * t;
+					const z = oz + dz * t;
+					if (Math.abs(y) <= 2 && z >= -3 && z <= 2) hit(t, 1, 0, 0, null);
+				}
+				if (dy > 0) {
+					const t = (2 - oy) / dy;
+					const x = ox + dx * t;
+					const z = oz + dz * t;
+					if (Math.abs(x) <= 2 && z >= -3 && z <= 2) hit(t, 0, -1, 0, null);
+				}
+				if (dy < 0) {
+					const t = (-2 - oy) / dy;
+					const x = ox + dx * t;
+					const z = oz + dz * t;
+					if (Math.abs(x) <= 2 && z >= -3 && z <= 2) hit(t, 0, 1, 0, null);
+				}
+				if (dz > 0) {
+					const t = (2 - oz) / dz;
+					const x = ox + dx * t;
+					const y = oy + dy * t;
+					if (Math.abs(x) <= 2 && Math.abs(y) <= 2) hit(t, 0, 0, -1, null);
+				}
+				if (dz < 0) {
+					const t = (-3 - oz) / dz;
+					const x = ox + dx * t;
+					const y = oy + dy * t;
+					if (Math.abs(x) <= 2 && Math.abs(y) <= 2) hit(t, 0, 0, 1, null);
+				}
+				if (options.partition && Math.abs(dz) > 1e-9) {
+					const t = -oz / dz;
+					const x = ox + dx * t;
+					const y = oy + dy * t;
+					if (Math.abs(x) <= 2 && Math.abs(y) <= 2) hit(t, 0, 0, -1, null);
+				}
+				if (options.window && dz > 1e-9) {
+					const t = (0.5 - oz) / dz;
+					const x = ox + dx * t;
+					const y = oy + dy * t;
+					if (Math.abs(x) <= 1 && Math.abs(y) <= 1) hit(t, 0, 0, -1, windowObject);
+				}
+				hits.distances[s] = near;
+				backFacing[s] = 0;
+				if (hits.objects) hits.objects[s] = object;
+				hits.points?.set([ox + dx * near, oy + dy * near, oz + dz * near], s * 3);
+				hits.normals?.set([nx, ny, nz], s * 3);
+			}
+		},
+	} as unknown as Scene;
+}
+
+/** A scene whose rays all hit a sphere of radius 1 around the probe, facing inward. */
+function sphereScene(
+	options: {
+		material?: Material;
+		materials?: readonly Material[];
+		parts?: readonly number[];
+		lamp?: Light;
+		blockShadows?: boolean;
+	} = {},
+): Scene {
+	const object = options.material
+		? ({
+				lightingRole: LIGHTING_MESH,
+				material: options.material,
+			} as unknown as QueryTarget)
+		: options.materials
+			? ({ uses: { materials: options.materials } } as unknown as QueryTarget)
+			: null;
+	return {
+		litLights: new Set(options.lamp ? [options.lamp] : []),
+		raycastBatchFaces(
+			rays: Float32Array,
+			_options: unknown,
+			hits: RaycastBatchHits,
+			backFacing: Uint8Array,
+		) {
+			const count = rays.length / 6;
+			for (let s = 0; s < count; s++) {
+				const ox = rays[s * 6] as number;
+				const oy = rays[s * 6 + 1] as number;
+				const oz = rays[s * 6 + 2] as number;
+				const dx = rays[s * 6 + 3] as number;
+				const dy = rays[s * 6 + 4] as number;
+				const dz = rays[s * 6 + 5] as number;
+				if (options.blockShadows && Math.hypot(ox, oy, oz) > 0.5) {
+					hits.distances[s] = 0.5;
+					backFacing[s] = 0;
+					continue;
+				}
+				hits.distances[s] = 1;
+				if (hits.objects) hits.objects[s] = object;
+				if (hits.parts) hits.parts[s] = options.parts?.[s] ?? 0;
+				hits.points?.set(
+					[
+						(rays[s * 6] as number) + dx,
+						(rays[s * 6 + 1] as number) + dy,
+						(rays[s * 6 + 2] as number) + dz,
+					],
+					s * 3,
+				);
+				hits.normals?.set([-dx, -dy, -dz], s * 3);
+				backFacing[s] = 0;
+			}
+		},
+	} as unknown as Scene;
+}
+
+test('the bake adds constant emissive radiance even when the scene gives no albedo', () => {
+	const material = fakeMaterial([0.5, 0.25, 0.1], { intensity: 2 });
+	const scene = sphereScene({ material });
+	const plain = bakeProbes(scene, {
+		box: { min: [0, 0, 0], max: [0.01, 0.01, 0.01] },
+		samples: 1024,
+	}).finish();
+	const emitted = [1, 0.5, 0.2];
+	for (let c = 0; c < 3; c++)
+		expect(plain.coefficients[c]).toBeCloseTo((emitted[c] as number) * 0.282095 * 4 * Math.PI, 4);
+	const out = new Float32Array(3);
+	l1Irradiance(plain.coefficients, 0, 0, 1, 0, out);
+	for (let c = 0; c < 3; c++) expect(out[c]).toBeCloseTo((emitted[c] as number) * Math.PI, 4);
+	// A live grid keeps the emissive bounce separate from the white-sky bounce.
+	const live = bakeProbes(scene, {
+		box: { min: [0, 0, 0], max: [0.01, 0.01, 0.01] },
+		samples: 1024,
+		liveBounce: true,
+	}).finish();
+	expect(live.fixedCoefficients).toBeDefined();
+	expect(live.coefficients.every((value) => value === 0)).toBe(true);
+	for (let c = 0; c < 3; c++)
+		expect(live.fixedCoefficients![c]).toBeCloseTo(
+			(emitted[c] as number) * 0.282095 * 4 * Math.PI,
+			4,
+		);
+});
+
+test('the bake reflects direct light from a local lamp into the grid', () => {
+	const lamp = fakeLight(
+		C.LIGHT_KIND_POINT,
+		{
+			[C.LIGHT_VALUE_INTENSITY]: 2,
+			[C.LIGHT_VALUE_RANGE]: 10,
+			[C.LIGHT_VALUE_DECAY]: 2,
+		},
+		{ linear: [1, 2, 3] },
+	);
+	const scene = sphereScene({ lamp });
+	const albedo = [0.5, 0.25, 0.1] as const;
+	const window = (1 - (1 / 10) ** 4) ** 2;
+	const options = {
+		box: { min: [0, 0, 0], max: [0.01, 0.01, 0.01] } as const,
+		samples: 1024,
+		bounces: 1,
+		albedo: () => albedo,
+	};
+	const plain = bakeProbes(scene, options).finish();
+	const out = new Float32Array(3);
+	l1Irradiance(plain.coefficients, 0, 0, 1, 0, out);
+	for (let c = 0; c < 3; c++) expect(out[c]).toBeCloseTo(albedo[c]! * (c + 1) * 2 * window, 4);
+	const live = bakeProbes(scene, { ...options, liveBounce: true }).finish();
+	expect(live.fixedCoefficients).toBeDefined();
+	l1Irradiance(live.fixedCoefficients!, 0, 0, 1, 0, out);
+	for (let c = 0; c < 3; c++) expect(out[c]).toBeCloseTo(albedo[c]! * (c + 1) * 2 * window, 4);
+});
+
+test('the bake resolves emissive from the hit part of multi-material and same-material batches', () => {
+	const wall = fakeMaterial([0, 0, 0]);
+	const window = fakeMaterial([1, 0.5, 0.25]);
+	const samples = 1024;
+	const options = { box: { min: [0, 0, 0], max: [0.01, 0.01, 0.01] } as const, samples };
+	const windowOnly = bakeProbes(sphereScene({ material: window }), options).finish();
+	expect(windowOnly.coefficients[0]).toBeGreaterThan(0);
+	// A multi-material batch: only front hits on its second part glow.
+	const mixed = Array.from({ length: samples }, (_, s) => (s < samples / 4 ? 1 : 0));
+	const multi = bakeProbes(
+		sphereScene({ materials: [wall, window], parts: mixed }),
+		options,
+	).finish();
+	expect(multi.coefficients[0]).toBeCloseTo((windowOnly.coefficients[0] as number) / 4, 4);
+	// A batch whose two parts share one material counts both parts, not none.
+	const split = Array.from({ length: samples }, (_, s) => s % 2);
+	const same = bakeProbes(
+		sphereScene({ materials: [window, window], parts: split }),
+		options,
+	).finish();
+	expect(same.coefficients[0]).toBeCloseTo(windowOnly.coefficients[0] as number, 4);
+});
+
+test('the bake counts only local lights on the layers it reads', () => {
+	const lamp = fakeLight(
+		C.LIGHT_KIND_POINT,
+		{
+			[C.LIGHT_VALUE_INTENSITY]: 2,
+			[C.LIGHT_VALUE_RANGE]: 10,
+			[C.LIGHT_VALUE_DECAY]: 2,
+		},
+		{ position: [0, 0, 1], layerMask: 2 },
+	);
+	const options = {
+		box: { min: [0, 0, 0], max: [0.01, 0.01, 0.01] } as const,
+		samples: 64,
+		albedo: () => [0.5, 0.5, 0.5] as const,
+	};
+	const left = bakeProbes(sphereScene({ lamp }), { ...options, layers: 1 }).finish();
+	expect(left.coefficients.every((value) => value === 0)).toBe(true);
+	const right = bakeProbes(sphereScene({ lamp }), { ...options, layers: 2 }).finish();
+	expect(right.coefficients[0]).toBeGreaterThan(0);
+	const both = bakeProbes(sphereScene({ lamp }), { ...options, layers: 3 }).finish();
+	expect(both.coefficients[0]).toBeCloseTo(right.coefficients[0] as number, 5);
+});
+
+test('an area light whose center lies behind the surface plane still casts its visibility ray', () => {
+	// The panel stands upright through the plane, with its center half a meter behind it.
+	const lamp = fakeLight(
+		C.LIGHT_KIND_RECT,
+		{
+			[C.LIGHT_VALUE_INTENSITY]: 5,
+			[C.LIGHT_VALUE_RANGE]: 10,
+			[C.LIGHT_VALUE_DECAY]: 0,
+			[C.LIGHT_VALUE_WIDTH]: 1,
+			[C.LIGHT_VALUE_HEIGHT]: 2,
+		},
+		{
+			position: [0, 0, -1.5],
+			matrix: [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, -1.5, 1],
+		},
+	);
+	const planeScene = (blocked: boolean): Scene =>
+		({
+			litLights: new Set([lamp]),
+			raycastBatchFaces(
+				rays: Float32Array,
+				_options: unknown,
+				hits: RaycastBatchHits,
+				backFacing: Uint8Array,
+			) {
+				const count = rays.length / 6;
+				for (let s = 0; s < count; s++) {
+					const ox = rays[s * 6] as number;
+					const oy = rays[s * 6 + 1] as number;
+					const oz = rays[s * 6 + 2] as number;
+					const dx = rays[s * 6 + 3] as number;
+					const dy = rays[s * 6 + 4] as number;
+					const dz = rays[s * 6 + 5] as number;
+					backFacing[s] = 0;
+					if (oz === 0) {
+						const near = dz < -1e-6 ? -1 / dz : -1;
+						hits.distances[s] = near > 0 ? near : -1;
+						if (near > 0) {
+							if (hits.objects) hits.objects[s] = null;
+							if (hits.parts) hits.parts[s] = 0;
+							hits.points?.set([ox + dx * near, oy + dy * near, -1], s * 3);
+							hits.normals?.set([0, 0, 1], s * 3);
+						}
+					} else {
+						hits.distances[s] = blocked ? 0.1 : -1;
+					}
+				}
+			},
+		}) as unknown as Scene;
+	const options = {
+		box: { min: [0, 0, 0], max: [0.01, 0.01, 0.01] } as const,
+		samples: 64,
+		albedo: () => [0.5, 0.5, 0.5] as const,
+	};
+	const clear = bakeProbes(planeScene(false), options).finish();
+	expect(clear.coefficients[0]).toBeGreaterThan(0);
+	const hidden = bakeProbes(planeScene(true), options).finish();
+	expect(hidden.coefficients.every((value) => value === 0)).toBe(true);
+});
+
+test('a lamp behind an occluder sends no bounce light, with or without screen shadows', () => {
+	const values = {
+		[C.LIGHT_VALUE_INTENSITY]: 2,
+		[C.LIGHT_VALUE_RANGE]: 10,
+		[C.LIGHT_VALUE_DECAY]: 2,
+	};
+	const albedo = [0.5, 0.5, 0.5] as const;
+	const options = {
+		box: { min: [0, 0, 0], max: [0.01, 0.01, 0.01] } as const,
+		samples: 64,
+		albedo: () => albedo,
+	};
+	for (const flags of [C.FLAG_VISIBLE, C.FLAG_VISIBLE | C.FLAG_CAST_SHADOWS]) {
+		const lamp = fakeLight(C.LIGHT_KIND_POINT, values, { flags });
+		const clear = bakeProbes(sphereScene({ lamp }), options).finish();
+		expect(clear.coefficients[0]).toBeGreaterThan(0);
+		const blocked = bakeProbes(sphereScene({ lamp, blockShadows: true }), options).finish();
+		expect(blocked.coefficients.every((value) => value === 0)).toBe(true);
+	}
+});
+
+test('a lamp or lit window in the next room sends no bounce through the partition', () => {
+	const tubeMatrix = new Float64Array([0, 1, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0, 0, 0, 1, 1]);
+	const values = { [C.LIGHT_VALUE_RANGE]: 20, [C.LIGHT_VALUE_DECAY]: 0 };
+	const lamps = [
+		[
+			'point',
+			fakeLight(
+				C.LIGHT_KIND_POINT,
+				{ ...values, [C.LIGHT_VALUE_INTENSITY]: 2 },
+				{
+					position: [0, 0, 1],
+				},
+			),
+		],
+		[
+			'spot',
+			fakeLight(
+				C.LIGHT_KIND_SPOT,
+				{
+					...values,
+					[C.LIGHT_VALUE_INTENSITY]: 2,
+					[C.LIGHT_VALUE_ANGLE]: Math.PI / 2,
+					[C.LIGHT_VALUE_PENUMBRA]: 0,
+				},
+				{ position: [0, 0, 1] },
+			),
+		],
+		[
+			'rectangle',
+			fakeLight(
+				C.LIGHT_KIND_RECT,
+				{
+					...values,
+					[C.LIGHT_VALUE_INTENSITY]: 5,
+					[C.LIGHT_VALUE_WIDTH]: 1,
+					[C.LIGHT_VALUE_HEIGHT]: 1,
+				},
+				{ position: [0, 0, 1] },
+			),
+		],
+		[
+			'tube',
+			fakeLight(
+				C.LIGHT_KIND_TUBE,
+				{
+					...values,
+					[C.LIGHT_VALUE_INTENSITY]: 5,
+					[C.LIGHT_VALUE_WIDTH]: 1,
+					[C.LIGHT_VALUE_RADIUS]: 0.05,
+				},
+				{ matrix: tubeMatrix },
+			),
+		],
+	] as const;
+	const options = {
+		box: { min: [0, 0, -1], max: [0.01, 0.01, -0.99] } as const,
+		spacing: 0.01,
+		samples: 256,
+		albedo: () => [0.5, 0.5, 0.5] as const,
+	};
+	for (const [name, lamp] of lamps) {
+		const open = bakeProbes(twoRoomScene({ partition: false, lamp }), options).finish();
+		expect(
+			open.coefficients.some((value) => value > 0),
+			name,
+		).toBe(true);
+		const blocked = bakeProbes(twoRoomScene({ partition: true, lamp }), options).finish();
+		expect(Math.max(...blocked.coefficients), name).toBe(0);
+	}
+	const window = fakeMaterial([1, 0.5, 0.2], { intensity: 2 });
+	const windowOptions = {
+		box: { min: [0, 0, -1], max: [0.01, 0.01, -0.99] } as const,
+		spacing: 0.01,
+		samples: 512,
+	};
+	const lit = bakeProbes(twoRoomScene({ partition: false, window }), windowOptions).finish();
+	expect(lit.coefficients.some((value) => value > 0)).toBe(true);
+	const hidden = bakeProbes(twoRoomScene({ partition: true, window }), windowOptions).finish();
+	expect(Math.max(...hidden.coefficients)).toBe(0);
+});
+
+/** One probe's place in the middle of `sphereScene`, whose walls lie 1 m away. */
+const MIDDLE = { min: [0, 0, 0], max: [0.01, 0.01, 0.01] } as const;
+/** The first coefficient of a probe that sees one radiance on every side. */
+const ALL_ROUND = 0.282095 * 4 * Math.PI;
+
+test('the light of a glowing room bounces on, up to the count that the bake is given', () => {
+	const material = fakeMaterial([1, 0.5, 0.25]);
+	const albedo = [0.5, 0.4, 0.8] as const;
+	for (const liveBounce of [false, true])
+		for (const [bounces, met] of [
+			[1, 1],
+			[2, 2],
+			[5, 5],
+			[undefined, 8],
+		] as const) {
+			const grid = bakeProbes(sphereScene({ material }), {
+				box: MIDDLE,
+				// The walls lie a hundred spacings away, and a closed room's light still reaches them.
+				spacing: 0.01,
+				samples: 1024,
+				liveBounce,
+				bounces,
+				albedo: () => albedo,
+			}).finish();
+			const block = liveBounce ? grid.fixedCoefficients! : grid.coefficients;
+			// Inside a closed ball, each bounce sends on the share of the light that the wall's color keeps.
+			for (const [c, glow] of [1, 0.5, 0.25].entries()) {
+				const keeps = albedo[c] as number;
+				const light = (glow * (1 - keeps ** met)) / (1 - keeps);
+				expect((block[c] as number) / (light * ALL_ROUND)).toBeCloseTo(1, 3);
+			}
+			expect(grid.laterBounces).toBe(met > 1);
+		}
+});
+
+test('a surface can give the sky another color than lamps and later bounces', () => {
+	const lamp = fakeLight(C.LIGHT_KIND_POINT, {
+		[C.LIGHT_VALUE_INTENSITY]: 1,
+		[C.LIGHT_VALUE_RANGE]: 1000,
+	});
+	const sh = new Float32Array(27);
+	sh[0] = 1 / 0.886227;
+	const light = (options: {
+		lamp?: Light;
+		environment?: Environment;
+		bounces: number;
+		sky?: boolean;
+	}) =>
+		(bakeProbes(sphereScene({ lamp: options.lamp }), {
+			box: MIDDLE,
+			samples: 256,
+			environment: options.environment,
+			bounces: options.bounces,
+			albedo: (_object, _instance, _normal, fromSky) => {
+				if (!fromSky) return [0.5, 0.5, 0.5];
+				return options.sky === false ? undefined : [2, 2, 2];
+			},
+		}).finish().coefficients[0] as number) /
+		(ALL_ROUND / Math.PI);
+	expect(light({ environment: environmentOf(sh), bounces: 1 })).toBeCloseTo(2, 2);
+	expect(light({ lamp, bounces: 1 })).toBeCloseTo(0.5, 2);
+	expect(light({ lamp, bounces: 2 })).toBeCloseTo(0.75, 2);
+	// No color for the sky leaves the lamp its own.
+	const environment = environmentOf(sh);
+	expect(light({ lamp, environment, bounces: 1, sky: false })).toBeCloseTo(0.5, 2);
+});
+
+test('a wall never sends back more light than it takes in a later bounce', () => {
+	const grid = bakeProbes(sphereScene({ material: fakeMaterial([1, 1, 1]) }), {
+		box: MIDDLE,
+		samples: 256,
+		bounces: 4,
+		albedo: () => [3, 1, 1],
+	}).finish();
+	expect((grid.coefficients[0] as number) / ALL_ROUND).toBeCloseTo(4, 3);
+	expect(grid.coefficients[0]).toBeCloseTo(grid.coefficients[1] as number, 4);
+});
+
+test('the environment of a plain bake bounces once, since each hit takes the whole sky', () => {
+	const sh = new Float32Array(27);
+	sh[0] = 1;
+	const bake = (bounces: number) =>
+		bakeProbes(sphereScene(), {
+			box: MIDDLE,
+			samples: 64,
+			environment: environmentOf(sh),
+			bounces,
+			albedo: () => [0.5, 0.5, 0.5],
+		}).finish();
+	const [once, more] = [bake(1), bake(8)];
+	expect(once.coefficients[0]).toBeGreaterThan(0);
+	expect(Array.from(more.coefficients)).toEqual(Array.from(once.coefficients));
+	expect(more.laterBounces).toBe(false);
+});
+
+test('the bake counts its bounces in its progress, and ends at the whole count of probes', () => {
+	const options = {
+		box: { min: [1, 1, 1], max: [3, 3, 3] },
+		spacing: 1,
+		samples: 32,
+		liveBounce: true,
+		bounces: 4,
+		albedo: () => [0.8, 0.8, 0.8] as const,
+	} as const;
+	const whole = bakeProbes(openGround(true), options).finish();
+	const bake = bakeProbes(openGround(true), options);
+	let last = 0;
+	let calls = 0;
+	while (!bake.step(5)) {
+		expect(bake.done).toBeGreaterThanOrEqual(last);
+		expect(bake.done).toBeLessThan(bake.total);
+		last = bake.done;
+		calls++;
+	}
+	// Four bounces of 27 probes, five at a time.
+	expect(calls + 1).toBe(Math.ceil((4 * 27) / 5));
+	expect(bake.done).toBe(bake.total);
+	expect(Array.from(bake.grid.coefficients)).toEqual(Array.from(whole.coefficients));
+	expect(bake.step()).toBe(true);
+	expect(Array.from(bake.grid.coefficients)).toEqual(Array.from(whole.coefficients));
+});
+
+test('the bake reads its own light at a surface as the shader reads it at a pixel', () => {
+	const counts: ProbeCounts = [3, 2, 4];
+	const probes = 24;
+	const values = Float32Array.from({ length: probes * PROBE_FLOATS }, (_, k) =>
+		k % PROBE_FLOATS < 3 ? 1 + ((k * 7) % 5) : ((k * 3) % 7) * 0.1 - 0.3,
+	);
+	const validity = Float32Array.from({ length: probes }, (_, p) => Number(p % 5 !== 0));
+	const placed = {
+		origin: new Float32Array([-1, 0, 2]),
+		spacing: new Float32Array([1, 2, 0.5]),
+		counts,
+		validity,
+	};
+	const sky = new Float32Array(probes * 4);
+	const [mine, theirs] = [new Float32Array(3), new Float32Array(4)];
+	const work = new Float32Array(PROBE_CHANNELS);
+	type Place = readonly [number, number, number, number, number, number];
+	const places: Place[] = [
+		[-0.4, 0.9, 2.6, 0, 1, 0],
+		[0.7, 1.3, 3.4, 0.6, 0, -0.8],
+		[1, 0, 2, 1, 0, 0],
+		[1, 2, 3.5, 1, 0, 0],
+	];
+	for (const liveBounce of [false, true])
+		for (const at of places) {
+			gridBounce({ ...placed, liveBounce }, values, false, ...at, mine);
+			sampleGrid(
+				...([values, validity, sky, counts, placed.origin, placed.spacing] as const),
+				...at,
+				...([work, theirs, liveBounce] as const),
+			);
+			for (let c = 0; c < 3; c++) expect(mine[c]).toBeCloseTo(theirs[c] as number, 4);
+			expect(mine[0]).toBeGreaterThan(0);
+		}
+	// Past the box, the light holds for one spacing and is gone after two, where the sky takes over.
+	const light = (x: number, fades: boolean) =>
+		gridBounce({ ...placed, liveBounce: true }, values, fades, x, 1, 3, 0, 1, 0, mine)
+			? (mine[0] as number)
+			: 0;
+	expect(light(2, true)).toBeCloseTo(light(1, true), 4);
+	expect(light(2.5, true)).toBeCloseTo(light(1, true) / 2, 4);
+	expect(light(3.1, true)).toBe(0);
+	expect(light(3.1, false)).toBeCloseTo(light(1, true), 4);
+});
+
+test('a page gives the glow of what the bake cannot read, by its material', () => {
+	const own = fakeMaterial([0, 0, 0], { mapState: false });
+	const seen: unknown[] = [];
+	const bake = (told: readonly [number, number, number] | undefined, material: Material) =>
+		bakeProbes(sphereScene({ material }), {
+			box: MIDDLE,
+			samples: 64,
+			emissive: (_, instance, hit) => {
+				seen.push(hit, instance);
+				return told;
+			},
+		}).finish().coefficients[0] as number;
+	expect(bake([2, 1, 1], own) / ALL_ROUND).toBeCloseTo(2, 3);
+	expect(seen.slice(0, 2)).toEqual([own, 0]);
+	// Nothing told keeps what the bake reads itself, and zeros turn a glow off.
+	const glowing = fakeMaterial([3, 1, 1]);
+	expect(bake(undefined, own)).toBe(0);
+	expect(bake(undefined, glowing) / ALL_ROUND).toBeCloseTo(3, 3);
+	expect(bake([0, 0, 0], glowing)).toBe(0);
+});
+
+test('a lamp shines through its own fixture within the clearance that the bake is given', () => {
+	const lamp = fakeLight(C.LIGHT_KIND_POINT, {
+		[C.LIGHT_VALUE_INTENSITY]: 2,
+		[C.LIGHT_VALUE_RANGE]: 10,
+	});
+	// The blocker stands half a meter from the wall, and as far from the lamp in the middle.
+	const light = (lampClearance?: number) =>
+		bakeProbes(sphereScene({ lamp, blockShadows: true }), {
+			box: MIDDLE,
+			samples: 64,
+			lampClearance,
+			albedo: () => [0.5, 0.5, 0.5],
+		}).finish().coefficients[0] as number;
+	expect(light()).toBe(0);
+	expect(light(0.4)).toBe(0);
+	expect(light(0.6)).toBeGreaterThan(0);
+});
+
+test('a bake refuses a count of bounces and a clearance that it cannot take', () => {
+	setErrorFixes(ERROR_FIXES);
+	for (const bounces of [0, 1.5, 17, Number.NaN])
+		expect(() => bakeProbes(sphereScene(), { box: MIDDLE, bounces })).toThrow('E1108');
+	for (const lampClearance of [-1, Number.NaN])
+		expect(() => bakeProbes(sphereScene(), { box: MIDDLE, lampClearance })).toThrow('E1108');
+});
+
+test('the scene takes the factor of baked lamps and the mark of later bounces', () => {
+	setErrorFixes(ERROR_FIXES);
+	const block = new Float32Array(C.LIGHT_PROBE_VALUE_COUNT);
+	const core = {
+		generation: 0,
+		f32: () => block,
+		check: (status: number) => status,
+		glue: { lightProbeValues: () => 0, setLightProbeGrid: () => 0 },
+		holdViews: () => {},
+	} as unknown as CoreMemory;
+	const textures = {
+		fromVolumeData: () => ({ handle: 5 }),
+		remakesWith: () => {},
+	} as unknown as Textures;
+	const set = (liveBounce: boolean, bounces: number, lampIntensity?: number) => {
+		const grid = bakeProbes(sphereScene({ material: fakeMaterial([1, 1, 1]) }), {
+			box: MIDDLE,
+			samples: 16,
+			liveBounce,
+			bounces,
+			albedo: () => [0.5, 0.5, 0.5],
+		}).finish();
+		new SceneLightProbeGrid(core).set({
+			texture: grid.toTexture(textures),
+			origin: grid.origin,
+			spacing: grid.spacing,
+			counts: grid.counts,
+			lampIntensity,
+		});
+		return [block[C.LIGHT_PROBE_VALUE_LAMP_INTENSITY], block[C.LIGHT_PROBE_VALUE_LATER_BOUNCES]];
+	};
+	expect(set(true, 2, 0.25)).toEqual([0.25, 1]);
+	expect(set(true, 1, 0)).toEqual([0, 0]);
+	expect(set(false, 2)).toEqual([1, 1]);
+	// A plain grid holds its lamps among its other light, so no factor can dim them alone.
+	expect(() => set(false, 2, 0.5)).toThrow('liveBounce');
+	expect(() => set(true, 2, -1)).toThrow('E1108');
+});
+
+test('the light past the box of an outdoor bake ends as the shader ends it', () => {
+	// The ground lies a hundred spacings under the probes, where the environment lights alone.
+	const bake = (bounces: number) =>
+		bakeProbes(openGround(true), {
+			box: { min: [1, 1, 1], max: [1.01, 1.01, 1.01] },
+			spacing: 0.01,
+			samples: 64,
+			liveBounce: true,
+			bounces,
+			albedo: () => [0.8, 0.8, 0.8],
+		}).finish().coefficients;
+	expect(Array.from(bake(8))).toEqual(Array.from(bake(1)));
+});
+
+/** `sphereScene`, whose rays from a place left of the middle start inside a wall. */
+function halfWalled(material: Material): { scene: Scene; casts: () => number } {
+	const ball = sphereScene({ material });
+	let count = 0;
+	const scene = {
+		litLights: new Set(),
+		raycastBatchFaces(...args: Parameters<Scene['raycastBatchFaces']>) {
+			count++;
+			ball.raycastBatchFaces(...args);
+			const [rays, , , backs] = args;
+			for (let s = 0; s < backs.length; s++) backs[s] = (rays[s * 6] as number) < 0 ? 1 : 0;
+		},
+	} as unknown as Scene;
+	return { scene, casts: () => count };
+}
+
+test('a probe inside a wall takes every bounce of the open probes beside it, and casts no more rays', () => {
+	for (const liveBounce of [true, false]) {
+		const { scene, casts } = halfWalled(fakeMaterial([1, 1, 1]));
+		const grid = bakeProbes(scene, {
+			box: { min: [-1, 0, 0], max: [0, 1, 1] },
+			spacing: 1,
+			samples: 512,
+			liveBounce,
+			bounces: 3,
+			albedo: () => [0.5, 0.5, 0.5],
+		}).finish();
+		const block = liveBounce ? grid.fixedCoefficients! : grid.coefficients;
+		const even = Array.from(
+			{ length: 8 },
+			(_, p) => (block[p * PROBE_FLOATS] as number) / ALL_ROUND,
+		);
+		const open = even.filter((_, p) => p % 2 === 1);
+		const walled = even.filter((_, p) => p % 2 === 0);
+		expect(Math.min(...open)).toBeGreaterThan(1.2);
+		expect(Math.min(...walled)).toBeGreaterThan(Math.min(...open) - 1e-3);
+		expect(Math.max(...walled)).toBeLessThan(Math.max(...open) + 1e-3);
+		// Eight probes cast the first bounce, a live bake looks for the sky from what the four open ones
+		// hit, and those four cast each later bounce.
+		expect(casts()).toBe(8 + (liveBounce ? 4 : 0) + 4 + 4);
+	}
+});
+
+test('the bake ends once a bounce adds too little light to see', () => {
+	const cast = (albedo: number) => {
+		const { scene, casts } = halfWalled(fakeMaterial([1, 1, 1]));
+		bakeProbes(scene, {
+			box: { min: [0, 0, 0], max: [1, 1, 1] },
+			spacing: 1,
+			samples: 64,
+			bounces: 16,
+			albedo: () => [albedo, albedo, albedo],
+		}).finish();
+		return casts() / 8;
+	};
+	// Each bounce keeps this share of the light, so the third adds about a ten-thousandth of it.
+	expect(cast(0.01)).toBe(3);
+	expect(cast(0.9)).toBe(16);
+});
+
+test('a later bounce takes no light from the back of a surface', () => {
+	const ball = sphereScene({ material: fakeMaterial([1, 1, 1]) });
+	// The upper half of the ball shows its back, as the inside of a solid does.
+	const scene = {
+		litLights: new Set(),
+		raycastBatchFaces(...args: Parameters<Scene['raycastBatchFaces']>) {
+			ball.raycastBatchFaces(...args);
+			const [rays, , , backs] = args;
+			for (let s = 0; s < backs.length; s++) backs[s] = (rays[s * 6 + 4] as number) > 0 ? 1 : 0;
+		},
+	} as unknown as Scene;
+	const bake = (bounces: number) =>
+		bakeProbes(scene, {
+			box: MIDDLE,
+			samples: 1024,
+			bounces,
+			albedo: () => [0.5, 0.5, 0.5],
+		}).finish().coefficients;
+	const [once, twice] = [bake(1), bake(2)];
+	const added = (at: number) => (twice[at] as number) - (once[at] as number);
+	expect(added(0)).toBeGreaterThan(0.1);
+	// All of the later light comes from the lower half too, so it leans down.
+	expect(added(3) / added(0)).toBeLessThan(-0.4);
+});
+
+test('a lamp in a plain bake leaves the fit to corners that the environment lights', () => {
+	const sh = new Float32Array(27);
+	sh[0] = 1;
+	const lamp = fakeLight(C.LIGHT_KIND_POINT, {
+		[C.LIGHT_VALUE_INTENSITY]: 1,
+		[C.LIGHT_VALUE_RANGE]: 10,
+	});
+	const marked = (environment: Environment | null, liveBounce = false) =>
+		bakeProbes(sphereScene({ lamp }), {
+			box: MIDDLE,
+			samples: 16,
+			environment,
+			liveBounce,
+			albedo: () => [0.5, 0.5, 0.5],
+		}).finish().laterBounces;
+	expect(marked(environmentOf(sh))).toBe(false);
+	expect(marked(null)).toBe(true);
+	expect(marked(environmentOf(sh), true)).toBe(true);
 });

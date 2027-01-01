@@ -12,9 +12,23 @@
 // lights follow the hour, so its windows and street lamps go out by day and light it at night. The
 // HUD's Traffic buttons change how busy the lanes are, and the Quality buttons change the preset.
 // The stats overlay starts collapsed to its frame rate, as every demo's does.
-import { defineSketch, type GradingSettings, vec3 } from '@null3d/engine';
+import {
+	type DirectionalLight,
+	defineSketch,
+	type GradingSettings,
+	type LocalFogVolumeOptions,
+	type SketchContext,
+	vec3,
+} from '@null3d/engine';
 import { createLensKit } from '../../addons/lens-kit/index';
-import { createRain, createSplashes, createSteam } from '../../addons/weather/index';
+import {
+	createRain,
+	createSplashes,
+	createSteam,
+	type Rain,
+	type Splashes,
+	type Steam,
+} from '../../addons/weather/index';
 import {
 	type CameraBounds,
 	type Cinematic,
@@ -24,35 +38,118 @@ import {
 } from '../../lib/cinematic';
 import { type HudGroup, radioGroup } from '../../lib/controls';
 import { EFFECT_LAYER } from '../../lib/layers';
-import { createShowcaseEffects } from '../../lib/showcase-effects';
+import { createShowcaseEffects, type ShowcaseEffects } from '../../lib/showcase-effects';
 import { enableReflections } from '../../lib/ssr';
-import { createMoods, isMood } from '../../lib/stage';
+import { createMoods, isMood, type Stage, type StageOptions } from '../../lib/stage';
 import { createCity } from './city';
+import { cityTowers, flightBridges } from './drive';
+import { type AirEffects, createAirEffects } from './effects';
 import { createFacades } from './facades';
 import { createHero, DRIVE_KEYS, type View } from './hero';
 import { HALF } from './layout';
 import { createReflection } from './reflection';
 import { createRoamers } from './roamers';
+import { SHOTS } from './route';
+import { bridgeRoofs, planSkyline } from './skyline';
 import { createSkywaySound } from './sound';
+import {
+	LOWEST_SHADOW_CASCADES,
+	LOWEST_SHADOW_DISTANCE,
+	SHADOW_CASCADES,
+	SHADOW_DISTANCE,
+	SUN_ANGULAR_SIZE,
+	skywayLensMarks,
+	skywayPostLook,
+	skywaySunShadow,
+	skywayTierPost,
+	TierCuts,
+	updateLocalExposure,
+} from './tier';
 import { CAR_LOOK, CARS, createTraffic } from './traffic';
+import { createSkywayWet, WET_RAIN } from './wet';
+import { partsWithout } from './without';
+
+export { LOWEST_SHADOW_CASCADES, LOWEST_SHADOW_DISTANCE } from './tier';
+export { SHOTS };
 
 /** The camera's vertical field of view in degrees. */
 const FOV = 58;
-/** The bearing of the moon and the sky's light about +Y. */
-const HEADING = 2.1;
+/** The path of the sun and the moon: the bearing of the sky's light about +Y. */
+export const SUN_PATH = { heading: 2.1 } as const;
 
 /** The effects that Skyway's HUD offers, which its controls answer. */
 export const SUPPORTED = {
 	atmosphere: ['sky', 'fog', 'shafts', 'rain', 'storm'],
-	lighting: ['ao', 'environment'],
+	lighting: ['shadows', 'ao', 'environment'],
 	post: ['bloom', 'dof', 'exposure', 'vignette'],
 } as const;
 /** The fog's density in the ordinary weather, and the lit fog that the sun and the lamps show. */
-const FOG_DENSITY = 0.0042;
-const FOG_LIT = { intensity: 1.5, anisotropy: 0.42, distance: 430 };
+export const FOG_DENSITY = 0.0032;
+export const FOG_LIT = { intensity: 1.5, anisotropy: 0.42, distance: 430 };
+/** The factor of the fog's density at each fixed mood: the rain air thickens at dusk and dawn. */
+export const HAZE = {
+	Dawn: 1.2,
+	Morning: 0.95,
+	Midday: 0.7,
+	Afternoon: 0.85,
+	Golden: 1.15,
+	Dusk: 1.3,
+	Night: 0.9,
+} as const;
+/** The factor of the air's own scattering on far objects, above the real air. */
+export const AERIAL_PERSPECTIVE = 2;
+/**
+ * Boxes of low mist over the streets that the route flies down. The lit fog scatters the lamps'
+ * light in them and they dim what lies behind them, so the canyons have wet air over the roads
+ * while the heights stay clear. Each lies within the lit fog's reach of the route.
+ */
+export const MIST_VOLUMES: readonly LocalFogVolumeOptions[] = [
+	{
+		center: [-525, 14, 150],
+		size: [30, 26, 220],
+		density: 0.007,
+		color: '#b9c6d8',
+		softness: 8,
+		noise: 0.5,
+		noiseScale: 0.03,
+		drift: [1.2, 0, 0.3],
+	},
+	{
+		center: [-525, 15, -300],
+		size: [30, 28, 200],
+		density: 0.006,
+		color: '#b9c6d8',
+		softness: 8,
+	},
+	{
+		center: [-80, 15, -75],
+		size: [300, 28, 30],
+		density: 0.007,
+		color: '#b9c6d8',
+		softness: 8,
+		noise: 0.5,
+		noiseScale: 0.03,
+		drift: [0.8, 0, 0],
+	},
+	{
+		center: [220, 14, -525],
+		size: [300, 26, 30],
+		density: 0.006,
+		color: '#b9c6d8',
+		softness: 8,
+	},
+];
 /** How much denser the storm's fog is, and how much heavier its rain. */
 const STORM_FOG = 2.4;
 const STORM_RAIN = 1.8;
+/** The boxes of local mist that the scene sets, or none when the address leaves mist out or the lowest tier draws dry air. */
+export function skywayMist(
+	without: ReadonlySet<string>,
+	lowest = false,
+): readonly LocalFogVolumeOptions[] {
+	return lowest || without.has('mist') ? [] : MIST_VOLUMES;
+}
+
 /** The storm's weather over the hour: full cloud, thick fog, and a sky and light cut by cloud. */
 const STORM_WEATHER = { fog: STORM_FOG, cloud: 1, light: 0.35, sky: 0.5 };
 /** The ordinary weather, which the Storm button gives back. */
@@ -65,6 +162,40 @@ const CANOPY_REACH = [1.45, 0.85, 2.45] as const;
 const shelter = new Float32Array(4);
 /** The share of the speed blur that the view from the hover car's seat keeps. */
 const INSIDE_BLUR = 0.25;
+/**
+ * Makes the scene's stage of moods, with its air. The scene opens at night, when the city's own
+ * lights carry it. `options` adds to the scene's own, as a measurement does.
+ */
+export function createSkywayStage(
+	ctx: SketchContext,
+	sun: DirectionalLight,
+	sky: Parameters<typeof createMoods>[2],
+	room: Parameters<typeof createMoods>[3],
+	options: Partial<StageOptions> = {},
+): Stage {
+	return createMoods(ctx, sun, sky, room, {
+		...SUN_PATH,
+		fogDensity: FOG_DENSITY,
+		// The fog takes the sky's own color in each direction, so the far towers meet the sky they
+		// stand against. The air between the camera and the towers carries the real air's scattering
+		// several times over, which gives the city depth, and the haze follows the hour.
+		skyFog: true,
+		aerialPerspective: AERIAL_PERSPECTIVE,
+		haze: HAZE,
+		cloudCoverage: 0.45,
+		backdrop: [0.01, 0.012, 0.02],
+		volumetric: FOG_LIT,
+		// The city's own lights carry it: the physical night alone leaves the streets black. The
+		// scales hold at every hour, as the physical model's own exposure already falls by day.
+		exposureScale: 4.5,
+		environmentScale: 2.2,
+		skyScale: 2.6,
+		// The city's glow and the rain hide all but the brightest stars.
+		starScale: 0.12,
+		...options,
+	});
+}
+
 /** The point that the lens focuses on, kept up to date by the route or the driven car. */
 const TARGET: [number, number, number] = [-525, 90, 560];
 
@@ -80,47 +211,6 @@ const NIGHT_GRADE: GradingSettings = {
 		strength: 0.06,
 	},
 };
-
-/**
- * The route: a circuit of four street canyons, climbing from the south entrance to the tower tops
- * and diving back down. It keeps to the streets of the plan, so it never enters a building, and it
- * crosses each sky lane between two levels, so no lane's car meets the camera.
- */
-export const SHOTS: readonly Shot[] = [
-	// The opening view holds, so a held frame lands on it: high over the south entrance, looking
-	// down the canyon into the haze.
-	{ position: [-525, 170, 520], target: [-525, 90, 200], seconds: 1.2, move: 'hold' },
-	// The same pose, then the glide down the canyon: the repeat avoids a snap at the hold's end.
-	{ position: [-525, 170, 520], target: [-525, 90, 200], seconds: 5 },
-	{ position: [-525, 142, 430], target: [-525, 86, 260], seconds: 7 },
-	{ position: [-525, 114, 300], target: [-525, 82, 150], seconds: 6 },
-	{ position: [-525, 93, 180], target: [-525, 77, 20], seconds: 6 },
-	{ position: [-525, 75, 30], target: [-524, 70, -50], seconds: 6 },
-	{ position: [-524, 70, -52], target: [-512, 70, -78], seconds: 4 },
-	{ position: [-505, 63, -75], target: [-420, 67, -75], seconds: 5 },
-	{ position: [-380, 71, -75], target: [-240, 77, -75], seconds: 6 },
-	{ position: [-190, 95, -75], target: [-50, 103, -75], seconds: 6 },
-	{ position: [10, 108, -75], target: [150, 120, -75], seconds: 6 },
-	{ position: [280, 143, -75], target: [400, 159, -75], seconds: 7 },
-	{ position: [500, 164, -75], target: [522, 172, -84], seconds: 4 },
-	{ position: [522, 179, -84], target: [524, 183, -110], seconds: 3 },
-	{ position: [525, 186, -150], target: [525, 190, -270], seconds: 6 },
-	{ position: [525, 192, -330], target: [525, 188, -450], seconds: 6 },
-	{ position: [522, 178, -500], target: [512, 172, -522], seconds: 4 },
-	{ position: [500, 168, -525], target: [420, 160, -525], seconds: 4 },
-	{ position: [370, 159, -525], target: [230, 149, -525], seconds: 6 },
-	{ position: [170, 132, -525], target: [30, 126, -525], seconds: 6 },
-	{ position: [-60, 122, -525], target: [-200, 116, -525], seconds: 6 },
-	{ position: [-320, 112, -525], target: [-460, 108, -525], seconds: 6 },
-	{ position: [-500, 110, -525], target: [-524, 108, -512], seconds: 4 },
-	{ position: [-524, 111, -500], target: [-525, 109, -420], seconds: 4 },
-	{ position: [-525, 109, -340], target: [-525, 105, -220], seconds: 6 },
-	{ position: [-525, 100, -140], target: [-525, 98, -20], seconds: 6 },
-	{ position: [-525, 98, 40], target: [-525, 98, 160], seconds: 6 },
-	{ position: [-525, 104, 240], target: [-525, 110, 360], seconds: 6 },
-	{ position: [-525, 118, 420], target: [-525, 128, 480], seconds: 6 },
-	{ position: [-525, 140, 490], target: [-525, 156, 512], seconds: 5 },
-];
 
 /**
  * Where the Manual camera may go: anywhere over the city, above the streets and under the tallest
@@ -148,6 +238,12 @@ const VIEW_OPTIONS = [
 
 export default defineSketch(async (ctx) => {
 	const { scene, assets, post, quality, page, time } = ctx;
+	const params = new URL(import.meta.url).searchParams;
+	// The parts of the scene that a measurement leaves out, so it can time one cost on its own. A
+	// visitor's address names none of them.
+	const WITHOUT = partsWithout(params.get('without'));
+	/** True while the lowest quality tier draws the scene's plainer form. */
+	const tier = quality.governor.lowest;
 	page.post('loading', 'Opening the skyway');
 	// The sky, the sun, the fog and the exposure follow the shared stage, which eases between hours
 	// and lights the scene from the sky. The scene gives the stage its lit fog, so the lamps and the
@@ -159,36 +255,36 @@ export default defineSketch(async (ctx) => {
 		direction: [-0.32, -0.62, 0.42],
 		color: '#a8c0ee',
 		intensity: 0.6,
+		// The towers shade the streets and one another, down the whole of a canyon. The sun's own
+		// angular size softens an edge with the distance to its caster: a wall's foot is sharp and a
+		// shadow far up a tower is soft. The preset's soft shadow samples set the cost, and the
+		// quality control lowers them when the frame rate needs it.
+		castShadows: !WITHOUT.has('shadows'),
+		shadow: skywaySunShadow(tier),
 	});
 	scene.createAmbientLight({ color: '#28324a', intensity: 1.2 });
-	const stage = createMoods(ctx, sun, skyLight, () => assets.builtinEnvironment('room'), {
-		heading: HEADING,
-		fogDensity: FOG_DENSITY,
-		backgroundFog: Number(new URL(import.meta.url).searchParams.get('background-fog')) || 0,
-		cloudCoverage: 0.45,
-		backdrop: [0.01, 0.012, 0.02],
-		volumetric: FOG_LIT,
-		// The city's own lights carry it: the physical night alone leaves the streets black. The
-		// scales hold at every hour, as the physical model's own exposure already falls by day.
-		exposureScale: 4.5,
-		environmentScale: 2.2,
-		skyScale: 2.6,
-		// The city's glow and the rain hide all but the brightest stars.
-		starScale: 0.12,
+	const stage = createSkywayStage(ctx, sun, skyLight, () => assets.builtinEnvironment('room'), {
+		backgroundFog: Number(params.get('background-fog')) || 0,
+		volumes: skywayMist(WITHOUT, tier),
 	});
-	const params = new URL(import.meta.url).searchParams;
+
 	const start = params.get('mood');
 	// A held frame has no buttons, so its address may ask for the storm as well as the hour.
 	const storm = params.has('storm');
+	/** The rain's strength on the wet surfaces, before the lowest tier draws them dry. */
+	let wetRain = storm ? WET_RAIN.storm : WET_RAIN.clear;
+	// A tier start hides the air before the first mood, so the stage never writes the fog that asks
+	// for the fog-volume shaders.
+	if (tier) {
+		stage.show('fog', false);
+		stage.setShafts(false);
+	}
 	stage.set(isMood(start) ? start : 'Night');
 	const lensOff = params.get('lens') === 'off';
 	// A measurement of a preset turns the governor off, so every frame draws the same way, and may
 	// fix the render scale that the scene draws at.
 	const GOVERNOR = params.get('governor') !== 'off';
 	const RENDER_SCALE = Number(params.get('render-scale')) || undefined;
-	// The parts of the scene that a measurement leaves out, so it can time one cost on its own. A
-	// visitor's address names none of them, and the picture tests draw the whole scene.
-	const WITHOUT = new Set((params.get('without') ?? '').split(',').filter(Boolean));
 
 	const camera = scene.createPerspectiveCamera({
 		fov: FOV,
@@ -199,12 +295,7 @@ export default defineSketch(async (ctx) => {
 	scene.setActiveCamera(camera);
 	const reflections = !WITHOUT.has('ssr');
 	if (reflections) enableReflections(ctx);
-	post.set({
-		toneMapping: 'agx-punchy',
-		ssr: reflections ? { maxDistance: 260, thickness: 2, maxRoughness: 0.4, intensity: 1 } : false,
-		bloom: { intensity: 0.55, threshold: 1 },
-		ao: { radius: 1.4 },
-	});
+	post.set(skywayPostLook(tier, reflections));
 	// The governor settles the render scale while it runs, so a measurement that must compare one
 	// drawing with another fixes the scale and stops the governor's steps.
 	if (!GOVERNOR || RENDER_SCALE !== undefined)
@@ -220,25 +311,27 @@ export default defineSketch(async (ctx) => {
 		sharpen: 0.35,
 		vignette: VIGNETTE,
 		grading: NIGHT_GRADE,
-		aberration: lensOff ? 0 : 0.8,
-		streak: lensOff ? 0 : 0.45,
+		...skywayLensMarks(tier, lensOff),
 		bloomLevel: 2,
-		grain: lensOff ? 0 : 0.035,
 		// The speed blur follows the camera's own travel, below, so a held frame has none.
 		speedBlur: 0,
 	});
 
 	page.post('loading', 'Raising the towers');
-	const facades = createFacades(ctx, WITHOUT);
-	// The hero car's own reflection, which the wet road reads under it.
-	const reflection = createReflection(ctx, camera);
-	const city = createCity(ctx, reflection.mirror, WITHOUT);
+	const skyline = planSkyline();
+	const bridges = flightBridges(WITHOUT.has('bridges') ? [] : skyline.bridges);
+	// The rain's water on the ground, whose wetness the city's walls, roofs, steel and car follow.
+	// The lowest tier starts dry and turns the wetness off while it draws.
+	const wet = createSkywayWet(ctx, tier ? 0 : wetRain);
+	const facades = createFacades(ctx, WITHOUT, skyline, wet.apply, tier);
+	// The hero car's own reflection, which the wet road reads under it. A tier start leaves the
+	// pass unmade until the road is wet and the tier leaves.
+	const reflection = createReflection(ctx, camera, !tier);
+	const city = createCity(ctx, reflection.mirror, WITHOUT, wet, tier);
 	page.post('loading', 'Streaming the lanes');
 	const traffic = WITHOUT.has('traffic') ? undefined : createTraffic(ctx);
 	// The roaming cars turn, change height and stop at the kerb, among the lanes' straight flow.
-	const roamers = WITHOUT.has('roamers') ? undefined : createRoamers(ctx, CAR_LOOK);
-	// The rain fills the air, so it draws on the effect layer.
-	const rain = WITHOUT.has('rain') ? undefined : createRain(ctx, { layers: EFFECT_LAYER });
+	const roamers = WITHOUT.has('roamers') ? undefined : createRoamers(ctx, CAR_LOOK, bridges);
 	/** The camera's place, which the real lights follow. */
 	const eye = vec3.create();
 	/** The camera's place, which the lens's speed blur follows. */
@@ -248,17 +341,52 @@ export default defineSketch(async (ctx) => {
 		camera,
 		{ position: (SHOTS[0] as Shot).position, target: TARGET },
 		TARGET,
+		cityTowers(WITHOUT.has('roofs') ? [] : skyline.upper),
+		bridges,
+		wet.apply,
 	);
-	// The rain's splashes on the car's roof and body, and the vapour from its engine nozzles, both
-	// through the particles add-on, made together. The hero group is not scaled, so these sizes are
-	// meters.
-	const [spray, vapour] = rain
-		? await Promise.all([
+	// A held frame has no buttons, so its address may ask for the driver's seat.
+	if (params.get('view') === 'cockpit') hero.setView('cockpit');
+
+	// The scene's controls and the lowest tier's cuts, declared before the lazy makers below so
+	// they read the current state when they run.
+	let controls!: ShowcaseEffects;
+	let cuts: TierCuts | undefined;
+	/** The rain, its splashes and the vapour, which a tier start leaves unmade. */
+	let rain: Rain | undefined;
+	let spray: Splashes | undefined;
+	let vapour: Steam | undefined;
+	let weatherMade: Promise<void> | undefined;
+	/** The hero's trails and the broken sign's sparks, which a tier start leaves unmade. */
+	let air: AirEffects | undefined;
+	let airMade: Promise<void> | undefined;
+
+	/** Shows or hides the rain, its splashes and vapour, and the car's own drops. */
+	const setRainVisible = (on: boolean): void => {
+		rain?.setVisible(on);
+		spray?.setVisible(on);
+		vapour?.setVisible(on);
+		hero.setRain(on ? 1 : 0);
+	};
+
+	/** Makes the rain, the splashes and the vapour once, when the weather first draws. */
+	const makeWeather = (): Promise<void> => {
+		if (WITHOUT.has('rain')) return Promise.resolve();
+		if (weatherMade) return weatherMade;
+		weatherMade = (async () => {
+			const madeRain = createRain(ctx, {
+				layers: EFFECT_LAYER,
+				...(!WITHOUT.has('bridges') && { roofs: bridgeRoofs(skyline.bridges) }),
+			});
+			// The splashes land on the car's roof and body, and the vapour leaves its engine nozzles.
+			// The hero group is not scaled, so these sizes are meters.
+			const [madeSpray, madeVapour] = await Promise.all([
 				createSplashes(ctx, {
 					parent: hero.group,
 					position: [0, 2.45, 0],
 					size: [2.4, 0.08, 6.2],
 					rate: 70,
+					lit: !WITHOUT.has('lit'),
 				}),
 				createSteam(ctx, {
 					parent: hero.group,
@@ -266,21 +394,60 @@ export default defineSketch(async (ctx) => {
 					size: [1.2, 0.12, 0.25],
 					rate: 14,
 					wind: [0, 0.5, -1.2],
+					lit: !WITHOUT.has('lit'),
 				}),
-			])
-		: [undefined, undefined];
-
-	const fit = (): void => {
-		facades.fit(quality.preset);
-		city.fit(quality.preset);
-		traffic?.fit(quality.preset);
-		roamers?.fit(quality.preset);
+			]);
+			rain = madeRain;
+			spray = madeSpray;
+			vapour = madeVapour;
+			setRainVisible(controls?.on.rain !== false);
+			madeRain.setStrength(controls?.on.storm ? STORM_RAIN : 1);
+		})();
+		return weatherMade;
 	};
-	fit();
-	quality.onChange(fit);
+
+	/** Shows or hides the weather, starting its particles when the tier allows them. */
+	const showRain = (on: boolean): void => {
+		setRainVisible(on);
+		if (on && !cuts?.lowest) void makeWeather();
+	};
+
+	/** Makes the hero's trails and the broken sign's sparks once, when the tier allows them. */
+	const makeAir = (): Promise<void> => {
+		if (airMade) return airMade;
+		airMade = createAirEffects(
+			ctx,
+			hero.nozzles,
+			WITHOUT.has('neon') ? undefined : skyline.sparking,
+			WITHOUT,
+		).then((made) => {
+			air = made;
+			air.setVisible(!cuts?.lowest);
+		});
+		return airMade;
+	};
+
+	// A tier start leaves the particles unmade, so it asks for no particle shaders or pipelines.
+	if (!tier) await Promise.all([makeWeather(), makeAir()]);
+
+	const fit = (lowest: boolean): void => {
+		facades.fit(quality.preset, lowest);
+		city.fit(quality.preset, lowest);
+		traffic?.fit(quality.preset, lowest);
+		roamers?.fit(quality.preset);
+		air?.setVisible(!lowest);
+	};
+	fit(tier);
 
 	/** The share of the city's own lights already in the scene, so a settled hour writes none again. */
 	let lit = Number.NaN;
+	/** The local exposure's values, kept and written in place, so a settled hour allocates nothing. */
+	const local = { shadows: 0.85, highlights: 1 };
+	/** Keeps the canyon's shade and the signs' light together, and dims the bright places by night. */
+	const showExposure = (share: number): void => {
+		if (updateLocalExposure(quality.governor.lowest, share, local))
+			post.set({ localExposure: local });
+	};
 	/** Turns the city's windows, signs and street lamps to the share that the hour gives them. */
 	const showLights = (share: number): void => {
 		// The stage eases its lamps in small steps through dusk and dawn. Below a step nothing
@@ -289,6 +456,7 @@ export default defineSketch(async (ctx) => {
 		lit = share;
 		facades.power(share);
 		city.power(share);
+		showExposure(share);
 	};
 	// The held frame runs no update, so the city already holds the hour's light.
 	showLights(stage.lamps);
@@ -301,19 +469,19 @@ export default defineSketch(async (ctx) => {
 
 	// The scene's controls: the same time of day dial, Auto and Studio as the other showcase scenes,
 	// and its own rain, storm, traffic and ambient occlusion.
-	const controls = createShowcaseEffects(ctx, {
+	controls = createShowcaseEffects(ctx, {
 		camera,
 		sun,
 		stage,
 		start: {
 			sky: true,
-			// Every showcase starts with the air clear, and the HUD's Fog switch adds the haze.
-			// `?fog=on` starts the haze on, as a cost run and a picture need it with the shafts.
-			fog: new URL(import.meta.url).searchParams.get('fog') === 'on',
-			// The shafts light the fog, so they start off with it; `?shafts=on` starts them on.
-			shafts: new URL(import.meta.url).searchParams.get('shafts') === 'on',
+			// The rain's haze and the lit fog start on, as every showcase's air does. `?fog=off`
+			// clears the air, and `?shafts=off` turns the lit fog's shafts off alone.
+			fog: new URL(import.meta.url).searchParams.get('fog') !== 'off',
+			shafts: new URL(import.meta.url).searchParams.get('shafts') !== 'off',
 			rain: true,
 			storm,
+			shadows: !WITHOUT.has('shadows'),
 			ao: true,
 			environment: true,
 			bloom: true,
@@ -323,20 +491,28 @@ export default defineSketch(async (ctx) => {
 		},
 		supported: SUPPORTED,
 		// The lens kit owns the vignette, and the scene's own lens owns the depth of field, so their
-		// switches answer here rather than through the shared post cases.
-		own: ['dof', 'vignette'],
+		// switches answer here rather than through the shared post cases. The fog and shafts answer
+		// here too, so the lowest tier can keep them off and the HUD returns to the off state.
+		own: ['dof', 'vignette', 'fog', 'shafts'],
 		apply(id, on) {
 			switch (id) {
+				case 'fog':
+					if (cuts) cuts.fog(on);
+					else stage.show('fog', on);
+					break;
+				case 'shafts':
+					if (cuts) cuts.shafts(on);
+					else stage.setShafts(on);
+					break;
 				case 'rain':
-					rain?.setVisible(on);
-					spray?.setVisible(on);
-					vapour?.setVisible(on);
-					hero.setRain(on ? 1 : 0);
+					if (cuts) cuts.rain(on);
+					else showRain(on);
 					break;
 				case 'storm':
 					stage.setWeather(on ? STORM_WEATHER : CLEAR_WEATHER);
 					rain?.setStrength(on ? STORM_RAIN : 1);
-					city.setRain(on ? 1 : 0.85);
+					wetRain = on ? WET_RAIN.storm : WET_RAIN.clear;
+					if (!cuts?.lowest) wet.setRain(wetRain);
 					break;
 				case 'ao':
 					post.set({ ao: on ? { radius: 1.4 } : false });
@@ -360,11 +536,47 @@ export default defineSketch(async (ctx) => {
 		focus: TARGET,
 		extra: (): readonly HudGroup[] => [
 			radioGroup('view', 'View', VIEW_OPTIONS, hero.view),
-			radioGroup('traffic', 'Traffic', TRAFFIC_OPTIONS, String(traffic?.count ?? CARS.low)),
+			radioGroup('traffic', 'Traffic', TRAFFIC_OPTIONS, String(traffic?.picked ?? CARS.low)),
 		],
 	});
-	// The held frame's storm, which the address asked for, reaches the same switch that the HUD posts.
+	// The lowest tier's cuts reach the parts that do not read the HUD, and give back the visitor's
+	// fog, shaft and rain wishes when the tier leaves. The held frame's storm then reaches its switch.
+	cuts = new TierCuts(
+		{
+			stage,
+			sun,
+			wet,
+			reflection,
+			city,
+			hud: controls,
+			aerialPerspective: AERIAL_PERSPECTIVE,
+			sunAngularSize: SUN_ANGULAR_SIZE,
+			shadowDistance: SHADOW_DISTANCE,
+			lowestShadowDistance: LOWEST_SHADOW_DISTANCE,
+			shadowCascades: SHADOW_CASCADES,
+			lowestShadowCascades: LOWEST_SHADOW_CASCADES,
+			rain: showRain,
+			mist: () => skywayMist(WITHOUT),
+			post: (lowest) => {
+				const look = skywayTierPost(lowest, reflections, lensOff);
+				post.set(look.post);
+				if (!lowest) showExposure(lit);
+				lensKit.set(look.marks);
+			},
+			refresh: () => film?.refresh(),
+		},
+		tier,
+	);
+	if (tier) cuts.apply(true, wetRain);
 	if (storm) controls.set('storm', true);
+	// The tier's cuts reach the scene while the page plays, and a new preset fits its lamps and
+	// hulls. The engine holds the last frame until the pipelines that a switch asks for are built.
+	quality.onChange(() => {
+		const low = quality.governor.lowest;
+		if (cuts && low !== cuts.lowest) cuts.apply(low, wetRain);
+		fit(low);
+		if (!low) void makeAir();
+	});
 	// The View and Traffic buttons are the scene's own, so they answer here; the shared controls own
 	// the rest.
 	// The driving pad of a touch screen sends its stick and buttons as three numbers, and its View
@@ -441,7 +653,9 @@ export default defineSketch(async (ctx) => {
 				smear + (travel / Math.max(dt, 1e-3) / 900 - smear) * Math.min(1, dt * 6),
 			);
 			// From the seat the dashboard travels with the camera, so the smear stays light there.
-			lensKit.set({ speedBlur: hero.view === 'cockpit' ? smear * INSIDE_BLUR : smear });
+			// The lowest tier leaves the lens marks out, so it keeps no smear.
+			if (!cuts?.lowest)
+				lensKit.set({ speedBlur: hero.view === 'cockpit' ? smear * INSIDE_BLUR : smear });
 			film.update(dt);
 			city.update(t);
 			hero.update(dt, t, film.mode === 'auto');
@@ -461,6 +675,7 @@ export default defineSketch(async (ctx) => {
 			// The particles move in the late update, where every object's world place is this frame's.
 			spray?.update();
 			vapour?.update();
+			air?.update();
 			sound.update(time.now, controls.on.rain === true, controls.on.storm === true);
 		},
 	};

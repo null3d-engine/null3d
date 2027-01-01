@@ -123,6 +123,11 @@ show is dropped before it blends.
 cover the most surface: a splat's opacity times the area of its largest cross-section. A prefix of
 a chunk is a coarser level of it: all of it, a half, a quarter and an eighth.
 
+Give `update` the camera's place in the world. `camera.getPosition` gives it for a camera with no
+parent. For a camera under a parent, such as one on a car, read `camera.getWorldPosition` in `onLateUpdate`,
+after the car moves in `onUpdate`. The world getters give `[0, 0, 0]` in the setup and in the first
+`onUpdate`, so there use a place that you know.
+
 `update` writes the camera's position and asks a job worker, through `runTask`, which prefix each
 chunk draws. Every chunk the budget reaches keeps an eighth of itself first. The budget then
 gives the nearest chunks a finer prefix, up to the level that their distance asks for. A budget

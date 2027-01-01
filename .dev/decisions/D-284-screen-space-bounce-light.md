@@ -2,7 +2,7 @@
 
 Status: decided by task M3-F12. The owner amended the Done-when's third clause
 to the picture tolerance that the technique can meet, and the test holds that clause. The feature
-draws on High and Ultra on WebGPU and WebGL2, and on WebGL2's Medium. It takes one bounce of the indirect light that the camera's
+draws on High and Ultra on WebGPU and WebGL2. It takes one bounce of the indirect light that the camera's
 view showed in the frame before. It draws at half the render size, and a spatial filter denoises
 it.
 It feeds the opaque pass's indirect light, in place of the environment's diffuse light, before the
@@ -33,7 +33,7 @@ An add-on pass could only tint the final color. Only the core can feed what surf
   each surface samples it, rather than a ray marched through the depth.
 - It draws at half the render size on ambient occlusion's grid, so it follows the render scale.
 - It is off on Low and Medium, because the cost is not worth the look there. High draws 4 rays a
-  texel, and Ultra draws 8. WebGL2's Medium draws 4 too.
+  texel, and Ultra draws 8, on every GPU path.
 - It adds to the ambient and hemisphere lights. It replaces the environment's diffuse light by
   its share, as the light probe grid does ([D-146](D-146-light-probe-grid.md)). The environment
   keeps the light of the directions whose rays left the screen. The two do not count the same
@@ -112,7 +112,8 @@ The figures are in "Figures", from the cost page and the image test.
 
 1. **The light draws from the frame before's color.** A sample takes the color that the frame
    before showed at its surface. The light is therefore one frame behind, as screen-space
-   reflections are.
+   reflections are. It reads the copy's first level alone, so a frame makes the copy's other
+   levels only while glass or the reflections draw.
 2. **The denoise is spatial.** Its two passes weight the distance from the surface's plane and the
    normal, as ambient occlusion's denoise does, and bound a very bright texel's share. The still-camera accumulation and the temporal resolve are not used.
 3. **The light takes three quarters of its share of the ambient light.** The screen disk gives the
@@ -122,13 +123,13 @@ The figures are in "Figures", from the cost page and the image test.
 4. **The light adds to the ambient light and replaces the environment's diffuse light by its
    share.** A ray that hit nothing or left the screen leaves the environment's light. The double
    counting of the environment with an added term is avoided.
-5. **The preset table turns it on at High and above, and at WebGL2's Medium.** The row is
-   `bounceRays`: 0, 0, 4, 8 on the presets, and 0, 4, 4, 8 on WebGL2.
+5. **The preset table turns it on at High and above.** The row is
+   `bounceRays`: 0, 0, 4, 8 on the presets. WebGL2's Medium drew 4 rays until the owner ruled it
+   off ([the addendum](#addendum-webgl2s-medium-draws-none)).
 6. **The 8-bit path draws none.** The copy there holds display color. Compatibility mode keeps
    that path for MSAA, and its presets stop at Medium, which gives no rays. When a page or a
    sketch gives rays and the light will draw, the engine moves it to HDR color with FXAA, as
-   bloom does, and the light draws there too. WebGL2's Medium rays draw only
-   where the device's color is HDR already ([D-499](D-499-every-preset-on-every-path.md)).
+   bloom does, and the light draws there too ([D-499](D-499-every-preset-on-every-path.md)).
 7. **The light is off while a plain light probe grid is set.** The addendum on live grids says what
    a grid with a live bounce does. The grid is the engine's global
    illumination ([D-179](D-179-technique-rulings.md) ruling 12). Its bake already holds one bounce,
@@ -152,7 +153,7 @@ The figures are in "Figures", from the cost page and the image test.
 The effect cost page's bounce scene, at 1920 x 1080, with the light off and on in turns. Each side
 took three rounds of two seconds, and the figures are the medians of GPU time per frame. Chrome 156
 on a Mac's M5 Max ran them, and the load stayed under 8 through the run. The light used the
-preset's own samples: 4 on High, 8 on Ultra, and 4 on WebGL2's Medium.
+preset's own samples: 4 on High, 8 on Ultra, and the 4 that WebGL2's Medium had then.
 
 | Preset | GPU path | Render scale | Off, ms | On, ms | Added, ms |
 | --- | --- | --- | --- | --- | --- |
@@ -225,6 +226,17 @@ metal floor and a red glowing panel on the back wall that the floor mirrors, wit
 no albedo from the panel or the floor. The bake's box stays neutral at 0.06 and 0.02 levels of
 red-minus-green on WebGPU and WebGL2, where the build before the term read 11.57 and 10.12 on the
 box; with the term it reads 0.11 and 0.06. The four-level match and the moved share hold.
+
+## Addendum: WebGL2's Medium draws none
+
+WebGL2's Medium drew 4 rays while WebGPU's Medium drew none. That dates from when Medium was the
+heaviest preset of WebGL2. Since [D-499](D-499-every-preset-on-every-path.md) WebGL2 runs High and
+Ultra too, which draw the light. The slower path therefore did more work than the faster one at the
+same preset, against this record's rule that the light is not worth its cost at Medium.
+
+The cost there was 0.8 ms in the light's own test scene, about 2.3 ms in the same scene with the
+surface term, and about 4 ms in S4 ([D-288](D-288-m4-showcase-audit.md)). The owner ruled it off. A
+page that wants the light at Medium calls `quality.set({ bounceRays: 4 })`.
 
 ## Addendum: a grid with a live bounce keeps the light
 
@@ -356,3 +368,36 @@ the reference, and its edge is uneven near the top of the right wall. The bound 
 texels find the bright wall and others find a dim one, the dim ones carry the mean. Each bound from
 1 to 4 shows it, so its strength is not the cure. A denoise that keeps a bright light which many
 texels share, and bounds only a lone one, may remove it. That form is not tried.
+
+## Addendum: the light rests where it shows nowhere
+
+The owner ruled that the engine turns the light off by itself where it adds nothing. The measured
+cost is the same whether the light shows or not, and D-499's table holds scenes where no pixel
+changes by it.
+
+1. **The measure is D-499's.** It counts the texels where the light can change the picture by 2 sRGB
+   levels or more ([D-499](D-499-every-preset-on-every-path.md#when-the-bounce-light-keeps-compatibility-mode-on-fxaa)).
+   Compatibility mode uses it to choose between MSAA and FXAA, and keeps that use. Live frames in HDR
+   color on the other devices use it to rest the light.
+2. **A look comes every 30 frames.** Four quiet looks in a row, in which fewer than one texel in a
+   thousand counts, start the rest. One look that is not quiet ends it.
+3. **The light fades over 24 frames each way,** so neither change shows as a jump. The trace of a
+   fading light runs whole, and only its strength in the opaque pass changes.
+4. **A rest changes no plan.** The passes stay declared and the textures stay allocated. A resting
+   frame leaves out the recording of the trace, the two denoises and the color copy, unless glass or
+   the reflections draw the copy. So a rest builds no pipeline and makes no GPU object, and the
+   light's return waits for nothing.
+5. **A look draws two frames.** The trace reads the color copy of the frame before, so the first
+   frame draws the copy and the second one counts.
+6. **Held frames and replays do not rest.** Their pictures must not depend on when a count lands.
+7. **A still view ends the rest.** Its frames accumulate, and a look in the middle would start the
+   accumulation again. Without a look, a rest would hide the light of a change made right before the
+   view stopped. The engine stops drawing a still view after 64 samples, so the light costs little.
+
+The rejected way was to have the plan leave the passes out, as `bounceRays: 0` does. It releases
+the textures and builds them again on each return, so a camera that turns from an open field to a
+wall and back would allocate during play.
+
+`bounce.rs` tests the rule's steps and `frame_graph.rs` the recorded passes.
+`tests/image/bounce-rest.spec.ts` plays a white floor on both paths: the rest leaves out four draws
+a frame, and a red wall brings the light back and reddens the floor by about 7 levels of 255.

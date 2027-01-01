@@ -67,6 +67,7 @@ Roughness and metalness.
 | `alphaCutoff` | 0 to 1 | 0.5 | With the `mask` alpha mode, the alpha below which the surface draws nothing |
 | `metalness` | 0 to 1 | 0 | 0 is a surface such as paint or plastic, and 1 is a metal |
 | `roughness` | 0 to 1 | 1 | 0 is a mirror finish with a small, sharp highlight, and 1 is dry and fully matte. See [Rough surfaces](#rough-surfaces) |
+| `wetness` | A wetness object | Dry | Rain-wetness and a waterline band on the surface. See [Wetness and waterlines](#wetness-and-waterlines) |
 | `emissive` | A [color](#color), which may go past 1 | Black | Light that the surface gives off itself, whatever the lights |
 | `emissiveIntensity` | 0 or more | 1 | The factor of the emissive color |
 | `normalScale` | Two finite numbers | `[1, 1]` | How strongly the normal map bends normals along u and v |
@@ -92,7 +93,8 @@ Roughness and metalness.
 | `attenuationDistance` | Above 0 | `Infinity` | The distance in world units over which light inside the volume takes `attenuationColor` |
 | `diffuseTransmission` | 0 to 1 | 0 | How much of the surface's diffuse light passes through to its other side, for leaves, petals and ears. See [Light through thin surfaces](material-layers.md#light-through-thin-surfaces) |
 | `diffuseTransmissionColor` | A [color](#color) | White | Tints the light that passes through to the other side |
-| `subsurfaceRadius` | 0 or more, in meters | 0 | How far light spreads under the surface, for skin, wax, jade and marble. See [Light under the surface](material-layers.md#light-under-the-surface) |
+| `shadowTransmission` | A [color](#color) | Black | The color that the light a shadow of this surface lets through takes, for stained glass, colored filters and thin cloth. Black casts the ordinary gray shadow. A decal has no such option: it casts no shadow. See [Tinted shadows](../concepts/shadows.md#tinted-shadows) |
+| `subsurfaceRadius` | 0 or more, in meters | 0 | How far light spreads under the surface, for skin, wax, jade and marble. A blur on High and Ultra, and a pre-integrated lookup where the blur is off. See [Light under the surface](material-layers.md#light-under-the-surface) |
 | `subsurfaceColor` | A [color](#color) | White | Each color channel's share of `subsurfaceRadius` |
 | `clearcoat` | 0 to 1 | 0 | How much of a thin, shiny coat covers the surface, as on car paint or varnish. See [Clear coat and sheen](material-layers.md#clear-coat-and-sheen) |
 | `clearcoatRoughness` | 0 to 1 | 0 | How rough the coat is |
@@ -106,6 +108,7 @@ Roughness and metalness.
 | `anisotropyRotation` | Radians | 0 | The direction along which the reflection stretches |
 | `uvTransform` | An offset, a repeat and a rotation | None | Where every map sits on the texture coordinates |
 | `mapUvTransforms` | A transform for a map, by the map's option name | None | Where one map sits, where it differs from the others |
+| `hexTiling` | `true` or `false`, or settings for `strength` and `scale` | false | Reads each surface map through three rotated, shifted copies, so a repeat stops showing. Set it on tiled stone, plaster and ground. See [Hiding a repeating map](#hiding-a-repeating-map) |
 
 A number that takes 0 or more, or 1 or more, stops at the largest 32-bit float, about 3.4e38. So do the two thicknesses of `iridescenceThicknessRange`. Every other number stays within that float on either side, such as `anisotropyRotation`, each number of a scale or a texture transform, and the depth bias.
 
@@ -129,9 +132,46 @@ So give plaster, clay, bare stone and unglazed roof tiles a `roughness` near 0.9
 <details>
 <summary>Technical details: the diffuse model</summary>
 
-The model is Oren and Nayar's in Fujii's form, with an energy term after the EON paper by Portsmouth, Kutz and Hill. The tilt of the facets comes from the roughness, by the same distribution that shapes the highlight. The sun, the directional, point and spot lights use it. Area lights, ambient light and light that passes through a surface keep Lambert's law. `rough_diffuse` in [`lighting.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/lighting.wgsl) holds the formula.
+The model is Oren and Nayar's in Fujii's form, with an energy term after the EON paper by Portsmouth, Kutz and Hill. The tilt of the facets comes from the roughness, by the same distribution that shapes the highlight. The sun, the directional, point and spot lights use it. Rectangle and tube lights average the same factor over the light, weighted by the light's cosine. A small light then matches a directional light from that direction. A wide light blends the directions it covers. Their diffuse light leaves out the share that the specular layer reflects. Ambient light and light that passes through a surface keep Lambert's law. `rough_diffuse` in [`lighting.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/lighting.wgsl) holds the formula, and [`area_lights.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/area_lights.wgsl) averages it over the light.
 
 </details>
+
+### Wetness and waterlines
+
+`wetness` darkens and glosses any standard surface that rain touches. It also draws a waterline band where a surface meets water: walls, rocks, hulls, posts, steps and bridges as well as the ground. It takes an object:
+
+| Field | Range | Default | What it does |
+| --- | --- | --- | --- |
+| `amount` | 0 to 1 | 0 | How wet the surface is away from a water level: 0 is dry and 1 is soaked |
+| `waterLevel` | A finite world height | None | The water's height in world units. Every part of the surface at or below it is soaked, and the parts above it dry over `band`. Leave it out for no waterline |
+| `band` | Above 0 | 1.5 | The world units above `waterLevel` over which the damp surface dries. A noise in world space moves the band's upper edge and leaves the water line alone |
+| `porosity` | 0 to 1 | The surface's own | How much water darkens the surface's color: 0 barely darkens a glazed or polished surface while the film still lowers its roughness, and 1 darkens a porous stone or bare wood most. Left out, the surface's roughness times 1 minus its metalness sets it at each pixel, after its maps |
+| `roughness` | 0 to 1 | 0.16 | The perceptual roughness of the soaked surface. The film is satin rather than a mirror, so wet stone and wood do not look plastic. A surface already smoother than this keeps its roughness |
+
+The surface is as wet as the wetter of `amount` and the waterline's band. Wet ground follows the same albedo and roughness law ([Wet ground](terrain.md#wet-ground)); the terrain also wets low height texels first and flattens its relief. Water in the pores sends light through the body more times before it leaves. So `baseColor` darkens by `pow(body, 0.6 × wet × porosity)`, where `body` is the color mixed 30% toward its own luminance. Dark texels therefore darken more than pale ones, the hue deepens, and the texture and normal map stay. The film lowers roughness toward `roughness` and never raises it, which gives the surface changed highlights without turning it into a mirror.
+
+```ts
+const sea = 0;
+const brick = materials.standard({ map: brickMap, roughness: 0.85 });
+brick.set({ wetness: { waterLevel: sea, band: 1.5 } });
+// Rain on a wall above the water, with the same material:
+brick.set({ wetness: { amount: 0.7 } });
+```
+
+A `set` call with `wetness` replaces the whole object, and the fields that it leaves out take their defaults. To dry a surface, set `{ wetness: { amount: 0 } }`, which also removes its waterline. Every standard material takes the values, including materials loaded from a model and standard materials made with `materials.shader`: call `material.set({ wetness })` on them. A custom surface function's returned surface takes the wetness after the function returns, so a surface that changes `baseColor` or `roughness` is still wetted.
+
+[`@null3d/water`](water.md) and the terrain draw the water itself. For puddles, rain rings and a planar mirror on ground, the [weather add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/weather) keeps its own wet surface block. The same add-on drives this standard wetness from its look: `wet.apply(material, { waterLevel, band })` writes its rain as `amount` and its darkening as `porosity`, and a later `wet.set` takes another `wet.apply` call.
+
+```ts
+import { createWetSurface } from '../../addons/weather/index';
+
+const wet = createWetSurface(ctx);
+const stone = materials.standard({ map: stoneMap, roughness: 0.9 });
+wet.apply(stone, { waterLevel: 0, band: 1.5 });
+// When the rain changes:
+wet.set({ rain: 0.4 });
+wet.apply(stone, { waterLevel: 0, band: 1.5 });
+```
 
 ## Color
 
@@ -169,6 +209,7 @@ const brick = materials.standard({
 | `bumpMap` | Standard | R, linear | Bends normals by the change of its heights, scaled by `bumpScale`. See [Relief](#relief) |
 | `displacementMap` | Standard | R, linear | Moves each vertex along its normal, by `displacementScale` and `displacementBias`. See [Relief](#relief) |
 | `aoMap` | Standard | R, linear | Darkens the ambient light by `aoMapIntensity`, and [direct light in cracks](#cracks-in-direct-light) by `aoMapDirectIntensity` |
+| `surfaceMasks` | Standard | RGBA, linear | Its texture fills the occlusion map slot with curvature, porosity and lowness beside occlusion, and runs the moss, dirt, rust and wear rules. See [Surface masks](#surface-masks) |
 | `emissiveMap` | Standard | RGB, sRGB | Multiplies `emissive` times `emissiveIntensity` |
 | `lightMap` | Standard | RGB | Adds baked light to the ambient light, times `lightMapIntensity` |
 | `lightMapDirection` | Standard with `lightMap` | RGB, linear | The light map's own texture, whose second mip level holds each texel's light direction. It bends the light with the normal |
@@ -199,7 +240,7 @@ A material with `transmission` may take `transmissionMap` and `thicknessMap` bes
 
 A mesh without a second set gives its first set to such a map.
 
-A light map adds baked light to the ambient light. A bake often places its light map on each mesh with its own scale and offset, which `lightMapOffset` and `lightMapRepeat` give; the other maps keep their coordinates. A light map's file scale takes a number of the material's row beside the map's transforms, which grew the row from 592 bytes to 608.
+A light map adds baked light to the ambient light. A bake often places its light map on each mesh with its own scale and offset, which `lightMapOffset` and `lightMapRepeat` give; the other maps keep their coordinates. A light map's file scale takes a number of the material's row beside the map's transforms, and wetness takes the last vector of 16 bytes, which puts the row at 640 bytes.
 
 A light map lights the diffuse color alone, so a metal takes nothing from it. By default, a light-mapped surface also takes the diffuse light of the environment and the probes. three.js does the same. `environmentDiffuse: false` drops that diffuse light and keeps the reflections, so the map's light does not count twice.
 
@@ -207,7 +248,7 @@ The option keeps the [screen-space bounce light](../concepts/post-processing.md#
 
 [Indoor metals](../guides/baked-light-data.md#indoor-metals) shows a room lit this way.
 
-A directional light map also stores the light's direction at each texel. Give the map's `directionTexture`, which is the light map's own texture, as `lightMapDirection`. The material's normal map then bends the baked light, so relief faces the light of the bake and turns away from it.
+A directional light map also stores the light's direction at each texel. Give the map's `directionTexture`, which is the light map's own texture, as `lightMapDirection`. The material's normal map then bends the baked light, so relief faces the light of the bake and turns away from it. A light map is fixed to the mesh and its bake. `hexTiling` leaves a material with a `lightMap` or `lightMapDirection` on the plain read, so the baked light and the color map keep the same coordinates.
 
 A direction below the surface or of zero length does not darken the light. The weight is `(1 + s·u) / (1 + n·u)`. Here `n` is the mesh's unit normal.
 
@@ -228,6 +269,8 @@ On WebGL2, the maps of one material share at most six textures on the GPU. Maps 
 ### Warm corners
 
 Light that enters a corner bounces between its walls before it comes out, and each bounce takes the color of the walls. So the shade in the corner of a cream wall is warm and light. A dark surface gives almost no light back, and its corner stays dark.
+
+A [light probe grid that holds later bounces](environment.md#light-that-bounces-on) has that light in it already. Its light, and the sky's light that it lets through, then take the occlusion as it is.
 
 The engine does this for every occlusion: the `aoMap`, `s.occlusion` and [ambient occlusion](post.md#ambient-occlusion). It uses the color of the surface itself, and there is nothing to set. Where [screen-space bounce light](../concepts/post-processing.md#screen-space-bounce-light) already brings light from the walls around a point, it takes the place of this estimate, so no light counts twice.
 
@@ -265,11 +308,84 @@ Light that passes through a surface from behind takes no such shade.
 
 </details>
 
+## Surface masks
+
+Moss, dirt, rust and pale worn edges can come from rules over one shared mask map instead of painted layers. The map holds four channels:
+
+| Channel | Meaning |
+| --- | --- |
+| Red | Ambient occlusion. It shades light as `aoMap` does |
+| Green | Signed curvature: 0.5 is flat, above 0.5 is a convex edge and below 0.5 is a cavity |
+| Blue | Porosity, from 0 for a sealed surface to 1 for a porous one |
+| Alpha | Lowness, from 0 at the top of the model to 1 at its bottom |
+
+Bake the map from a glTF model with [`assets masks`](../cli/null3d.md#assets-masks):
+
+```sh
+bunx @null3d/cli assets masks models/wall.glb public/masks/wall
+```
+
+It writes one PNG for each material and a manifest beside them. Load a PNG with `colorSpace: 'linear'` and give it to a standard material:
+
+```ts
+const masks = await assets.loadTexture('/masks/wall_material_0_masks.png', { colorSpace: 'linear' });
+const wall = materials.standard({
+  map: color,
+  normalMap: normals,
+  surfaceMasks: { texture: masks, moss: 0.6, dirt: 0.5, rust: 0.4, wear: 0.7 },
+});
+```
+
+`moss`, `dirt`, `rust` and `wear` are shares from 0 to 1, with the defaults shown above. The rules layer dirt first, then rust, moss and wear. Each changes the surface before the engine lights it, in world space, so WebGPU, compatibility mode and WebGL2 draw the same layers:
+
+- Dirt gathers low and in cavities. It darkens and warms the base color and raises the roughness.
+- Rust runs down porous vertical faces in streaks, in a red-brown tone with a high roughness. It starts above a porosity of 0.22 and is full from 0.75, so a mask with less porosity shows none.
+- Moss gathers on top faces in patches set by noise, and more where occlusion is low. It takes the color toward moss green, raises the roughness and cuts the metalness and occlusion.
+- Wear lightens convex edges and lowers their roughness.
+
+The mask fills the occlusion map slot. Its red channel is the material's occlusion, and the other three channels carry curvature, porosity and lowness. A material therefore takes `aoMap` or `surfaceMasks`, never both: it throws [E1217](../errors/E1217.md) for both. The mask samples the coordinates that its texture's `uvSet` names, as `aoMap` does; load it with `uvSet: 1` when the model was baked with `--uv 1`. The mask takes no new texture unit, sampler or binding, because it shares the occlusion map's place. On a material with [`hexTiling`](#hiding-a-repeating-map) the mask reads once, in place, while the other maps turn: the bake fits one model's own shape. A material without `surfaceMasks` samples and runs nothing of the rules. The rules' shader code loads on the first nonzero amount, as with wetness.
+
+Change the amounts at run time with `material.setSurfaceMasks({ moss, dirt, rust, wear })`. Omitted fields keep their amounts. `material.setSurfaceMasks(false)` turns the rules off while the mask's red channel keeps shading occlusion; give amounts again to turn them on. A development build throws E1217 for a material created without `surfaceMasks`, and `setMaps` refuses `aoMap` on a masked material. An amount outside 0 to 1 throws [E1108](../errors/E1108.md).
+
 ## Texture coordinate transform
 
 `uvTransform` places every map of a material on the texture coordinates: `offset`, `repeat` and `rotation` in radians. The engine turns the coordinates by `rotation` about their origin, scales them by `repeat`, and then adds `offset`: u' = repeat.u × (u cos r + v sin r) + offset.u, and v' = repeat.v × (v cos r − u sin r) + offset.v. A transform that leaves a value out takes its default. `set` changes the transform at any time.
 
 `mapUvTransforms` places one map by its option name, such as `emissiveMap`, where it differs from the others. A map without one keeps the transform that `uvTransform` gives it. Two maps that share a slot, as a sheen map and an anisotropy map do, share one transform too. A glTF file keeps a transform for each of its textures, so the loader places each map with its own.
+
+## Hiding a repeating map
+
+A map that repeats across a large wall, floor or hillside shows its repeat. The eye finds the same stone or patch again and again. `hexTiling` reads each map through three copies on a triangular lattice and blends them. Each cell turns and shifts its copy. The three cells around each pixel blend with smooth weights, so no seam shows.
+
+Set `hexTiling: true` as the default practice for a tiled standard material of stone, plaster or ground.
+
+```ts
+// sketch.ts
+const stone = materials.standard({
+  map: color,
+  normalMap: bumps,
+  metalnessRoughnessMap: packed,
+  roughness: 0.95,
+  hexTiling: true,
+});
+```
+
+- The engine default is false. Leave it off for a map whose direction must follow the mesh, such as wood grain. Leave it off for cloth weave, cutout cards, foam and decals.
+- A standard material with a height map in the normal map slot (`bumpMap` or `displacementMap`) keeps the plain read. So does a material with `displacementMap` beside a `normalMap`, with or without `parallax`, and one with `lightMap` or `lightMapDirection`. Those maps stay on the mesh's grid and cannot turn with the color pattern. A material whose `alphaMode` is `'mask'` or `'hash'` keeps it too, so the holes of its shadow match the holes that you see. Decals ignore `hexTiling`. `materials.shader` rejects it in a development build, because a custom material takes no standard maps.
+- One cell covers one repeat of the map by default. `hexTiling: { strength, scale }` tunes it. `strength` runs from 0 to 1, with a default of 1. A strength of 0 lines the copies up and draws exactly as without hex tiling. `scale` is above 0, with a default of 1; larger values make smaller, more frequent cells. `set` changes either at any time.
+- The material's `uvTransform` and `mapUvTransforms` apply before hex tiling. Each map gets its cells in its own transformed coordinates. Maps that share a transform, as most do, share cells and weights, so a normal map stays lined up with the color map.
+- The clear coat normal map turns with its cell. The anisotropy map's direction turns back into the map's first coordinates before the blend. A direction that cancels between cells fades the lobe by the summed length, and a short sum takes the first tap's direction.
+- Every surface map is read three times in place of once. This covers base color, metalness and roughness, occlusion, emissive, normal, the layer maps, the specular maps and the transmission, thickness and diffuse transmission maps.
+- Hex tiling costs three reads for each active map. It also costs a hash, a sine and a cosine for each cell that places a map's copies. It adds no shader variant: the setting is a material value. A material with it off pays the branch that skips it, and on WebGL2 one more read of the material's values. It works on every GPU path and every quality preset.
+- The engine does not switch hex tiling off by itself. A scene that needs the time on a weak device turns it off for the preset, as below.
+
+```ts
+// sketch.ts: keep hex tiling on except at the lowest tier or the governor's lowest tier
+const stone = materials.standard({ map, normalMap, roughness: 0.95, hexTiling: true });
+quality.onChange((now) => {
+  stone.set({ hexTiling: now.preset !== 'low' && !now.governor.lowest });
+});
+```
 
 ## Changing a material
 
@@ -277,7 +393,7 @@ Light that passes through a surface from behind takes no such shade.
 
 An unlit material's `set` takes `color`, `opacity`, `alphaCutoff`, `uvTransform` and `mapUvTransforms`. Its `color` may go [past 1](#color).
 
-`set` is for setup, and for several values at once. Change the values that a frame changes with `setUniform(name, value)`, which allocates nothing: `material.setUniform('roughness', 0.5 + 0.1 * Math.sin(t))`. On a standard material it takes these numbers: `opacity`, `alphaCutoff`, `metalness`, `roughness`, `emissiveIntensity`, `aoMapIntensity`, `aoMapDirectIntensity`, `lightMapIntensity`, `lightMapMinRadiance`, `specularIntensity`, `envIntensity`, `transmission`, `thickness`, `dispersion`, `diffuseTransmission`, `subsurfaceRadius`, `clearcoat`, `clearcoatRoughness`, `sheenRoughness`, `iridescence`, `iridescenceIor`, `anisotropy`, `anisotropyRotation` and, on a decal, `edgeFade`. It also takes these colors: `color`, `emissive`, `specularColor`, `attenuationColor` and `sheenColor`.
+`set` is for setup, and for several values at once. Change the values that a frame changes with `setUniform(name, value)`, which allocates nothing: `material.setUniform('roughness', 0.5 + 0.1 * Math.sin(t))`. On a standard material it takes these numbers: `opacity`, `alphaCutoff`, `metalness`, `roughness`, `emissiveIntensity`, `aoMapIntensity`, `aoMapDirectIntensity`, `lightMapIntensity`, `lightMapMinRadiance`, `specularIntensity`, `envIntensity`, `transmission`, `thickness`, `dispersion`, `diffuseTransmission`, `subsurfaceRadius`, `clearcoat`, `clearcoatRoughness`, `sheenRoughness`, `iridescence`, `iridescenceIor`, `anisotropy`, `anisotropyRotation` and, on a decal, `edgeFade`. It also takes these colors: `color`, `emissive`, `specularColor`, `attenuationColor`, `shadowTransmission` and `sheenColor`.
 
 Give a color in an array that you change in place. Every other value goes through `set`, and `setUniform` throws [E1216](../errors/E1216.md) for it. A custom material's `setUniform` also changes one of its WGSL uniforms, by the name in its `struct Uniforms`. The engine's allocation benchmark checks `setUniform` in every frame and `set` at setup.
 
@@ -309,7 +425,7 @@ It takes the maps of the Texture maps table and `lightMapDirection`. The bump ma
 - Some maps need a feature that a material gets only at creation. A layer's map needs its layer: a coat, sheen, iridescence or anisotropy. A `transmissionMap` or `thicknessMap` needs `transmission`, and the diffuse transmission maps need `diffuseTransmission`. Create the material with the feature, even as `clearcoat: 0`, to change such a map later.
 - A development build throws [E1217](../errors/E1217.md) for such a map, and for a normal map on a material created with a bump map. It also throws for a map that a new material refuses, such as `lightMapDirection` without a `lightMap`. The call then changes nothing, and a production build keeps the old map.
 - A light map reads its texels as the material's `lightMapDecode` says, as sRGB unless you gave `rgbm`. To swap a plain light map for an RGBM one, also call `set({ lightMapDecode: 'rgbm' })`.
-- An unlit material, a shadow catcher and a custom material keep the maps that they were created with. Their `setMaps` throws E1217 in development builds.
+- An unlit material and a shadow catcher keep the maps that they were created with. Their `setMaps` throws E1217 in development builds. A custom material changes [the textures that its WGSL declares](#changing-the-textures-of-a-custom-material).
 
 A material whose first map comes with `setMaps` draws with the pipeline of a material with maps, as a new one would. Until a map's image reaches the GPU, the material draws as without that map.
 
@@ -350,6 +466,7 @@ These options are fixed when you create the material. Most of them choose the ma
 | `contactShadows` | Standard | true | Takes the main directional light's contact shadows. With `false`, the surface takes none and keeps the shadow map's shadows. Use it on grass, leaf cards and other thin surfaces that crowd together or sway, where contact shadows make them dark and grainy and flicker as they move. [Shadows](../concepts/shadows.md#grass-and-other-thin-surfaces) explains why |
 | `wireframe` | Both | false | Draws the edges of each triangle as lines one pixel wide, with the material's own shading. See [Wireframe](#wireframe) |
 | `parallax` | Standard | false | With a `displacementMap`, adds parallax occlusion mapping. See [Relief](#relief) |
+| `surfaceMasks` | Standard | None | Given at all, fills the occlusion map slot with the mask texture and runs the moss, dirt, rust and wear rules; `setSurfaceMasks` changes the amounts or turns them off. See [Surface masks](#surface-masks) |
 | `name` | All | `material <n>` | The material's name, which `material.name` gives and the lighting report shows. See [Material names](#material-names) |
 | `sceneInputs` | Custom | None | The scene inputs that the material's WGSL reads, which fix its shader. `['sceneDepth']` binds the copy of the opaque scene's depth. See [The scene behind a surface](#the-scene-behind-a-surface) |
 
@@ -393,9 +510,9 @@ leaves.set({ alphaCutoff: 0.2 });
 
 ### Alpha to coverage
 
-A masked surface's cut edges are as smooth as its outer edges, as `alphaToCoverage` is on by default. The alpha fades over about one pixel across `alphaCutoff`. MSAA then draws the surface on that share of each edge pixel's samples. Foliage and fences lose their stair steps, and their objects still draw in any order.
+A masked surface's cut edges are as smooth as its outer edges, as `alphaToCoverage` is on by default. The alpha fades over about one pixel across `alphaCutoff`. With MSAA, the surface then covers that share of each edge pixel's samples. Foliage and fences lose their stair steps, and their objects still draw in any order.
 
-This is the best technique for cut-out shapes, so it is the default, as in Filament. For hard cut edges, give `alphaToCoverage: false`. The option needs MSAA, the default anti-aliasing. With FXAA or no anti-aliasing, as on the Low preset, the mask cuts as without it.
+This is the best technique for cut-out shapes, so it is the default, as in Filament. For hard cut edges, give `alphaToCoverage: false`. The option needs MSAA, which Ultra draws with, or a page that passes `antialias: 'msaa'`. With FXAA, as on the presets below Ultra, or with no anti-aliasing, the mask cuts as without it ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)).
 
 The fade centers on `alphaCutoff` by default, as Bevy, Godot and Filament center it (Ben Golus, "Anti-aliased Alpha Test"): each pixel covers what a cut at the cutoff keeps, on average. A far crown reads several texels of its leaf map in each pixel, so the centered fade keeps the cover that it has near. `alphaToCoverage: 'three'` starts the fade at the cutoff instead, as three.js does; that only takes coverage away, so a far surface thins as it shrinks. Use it for a scene that must match three.js. The setting is a value of the material, so it loads no shader builds of its own.
 
@@ -436,6 +553,26 @@ Give an opaque material `colorWrite: false`, `depthWrite: false` and `shadowSide
 const caster = materials.unlit({ colorWrite: false, depthWrite: false, shadowSide: 'both' });
 scene.createMesh({ mesh: geometry.box(), material: caster, castShadows: true });
 ```
+
+## Mirrored objects and negative scales
+
+An object with an odd number of negative scale axes, such as `scale: [-1, 1, 1]`, mirrors its mesh. It draws as the same mesh with its vertices mirrored and its triangles wound back, so one model serves for a left and a right door. A parent's scale counts too, and so does the scale of each row of an instance batch.
+
+- The outside of the mesh keeps its light, its bump and displacement maps, and the relief of its normal map. three.js turns the slopes along v over when the mesh has tangents and a negative scale.
+- A one-sided material shows the outside of the mesh and leaves the inside out, and the object's shadow follows.
+- A blended two-sided material draws the mesh's back faces first, then its front faces.
+- A custom material's `input.frontFacing` is true on the outside of the mesh.
+- A light probe inside a mirrored closed mesh counts as inside a solid, as it does in any closed mesh.
+
+One batch may hold rows of both signs. It then draws in two parts, one for each sign, where its material is one-sided, or is blended and two-sided without `forceSinglePass`. A level of detail with a one-sided material of its own counts too.
+
+Other batches keep one draw. A batch with room for more rows than it draws counts as one of both signs once a row of it mirrors. A static batch of both signs also culls each row on its own on WebGL2, not in groups of near rows. Give a very large static batch rows of one sign.
+
+Rows of `scene.addComputeInstances` that mirror a shape get the right light and `input.frontFacing`. On WebGPU, one draw keeps one cull state for all its rows, so a one-sided material shows the inside of the mirrored rows. Give that material `doubleSided: true`, or draw the rows with `scene.createInstances`, which tells their signs apart. See [instances counted on the GPU](feature-instances.md#the-count-and-the-instances-without-compute).
+
+You may change the sign of a scale at any time, and the next frame follows it. That frame builds the engine's draw tables again, as adding an object does, so do not change signs in every frame in a scene of many objects. The first mirrored object of a one-sided material may need a new GPU pipeline, and draws nothing until it is built. Make one in the setup when a scene mirrors objects later, as [Loading screens and warm-up](../guides/loading-screens.md) describes.
+
+The sign comes from the object, the row and their parents. A skeleton with a mirrored bone does not turn the faces of a skinned mesh around.
 
 ## Double-sided blended surfaces
 
@@ -573,7 +710,7 @@ scene.createMesh({ mesh: geometry.sphere({ radius: 1, widthSegments: 128, height
 | `displacementMap` | Moves each vertex along its normal by its height times `displacementScale`, plus `displacementBias`, in the mesh's units. The shape changes | One texture read per vertex in each pass that draws it, and three per pixel where it bends the normals |
 | `parallax: true` | With a displacement map, shifts where each pixel reads the maps, so relief finer than the vertices hides and shows the surface behind it as the view turns. Joints lie in shade under a low sun | 9 to 30 texture reads per pixel, more at grazing views, and up to 8 more for the shade. The relief flattens in fewer reads as it gets finer than two pixels, and takes no reads from half a pixel on |
 
-A bump map gives fine relief to a flat surface, such as the grain of stone. Its bend depends on the surface's size on the screen. A normal map wins over a bump map, so a material draws one or the other.
+A bump map gives fine relief to a flat surface, such as the grain of stone. Its bend depends on the surface's size on the screen. A normal map wins over a bump map, so a material draws one or the other. These height maps stay on the mesh's grid. `hexTiling` leaves a material with a `bumpMap` or `displacementMap`, with or without `parallax` and even beside a `normalMap`, on the plain read, because turned relief would not match the vertices or the depth prepass.
 
 A displacement map changes the shape itself, so its silhouette and its shadows move too. The vertex shader reads the map at its full size. So the mesh needs about as many vertices as the detail it should show. `geometry.plane` and `geometry.sphere` take segment counts for this.
 
@@ -581,7 +718,7 @@ The map moves vertices after skinning and morph targets.
 
 - Without a normal map or a bump map, the displacement map's slope also bends the normals, so the light follows the moved surface.
 - With a normal map, the normal map bends the normals. A normal map made from the same heights already holds their slope.
-- Shadows and the depth prepass follow the moved vertices. Culling grows each object's bounds by the farthest that the material has moved a vertex, so no `setBounds` call is needed.
+- Shadows and the depth prepass follow the moved vertices. A pass that writes the map of an object that casts makes [each shadow map that holds the object draw again](../concepts/shadows.md#update-rates) while it runs, and so does a `displacementScale` or `displacementBias` that changes in each frame. An object that casts no shadow, or that no shadow map holds, may change its map or its scale at no cost to the shadows. Culling grows each object's bounds by the farthest that the material has moved a vertex, so no `setBounds` call is needed.
 - Raycasts, outlines and debug views see the mesh before it moves.
 
 `parallax` adds the detail that the vertices cannot hold, such as the joints between bricks or cobbles. Silhouettes and the shadows that the object casts keep the vertices' shape. The relief shades itself where the sun casts shadows and the object receives them. It needs a `displacementMap`, and takes only opaque and masked surfaces. The `blend` alpha mode, `transmission` and `diffuseTransmission` with it throw [E1217](../errors/E1217.md).
@@ -616,7 +753,7 @@ The box's z axis is the decal's direction: it points out of the surfaces that th
 
 A decal takes the standard material's values and maps. The table below lists every value a decal draws. A decal ignores the material layers: clear coat, sheen, iridescence and anisotropy.
 
-It ignores the light map, the reflection probes, the light through the surface, the subsurface and the relief maps. They light it as they light any surface, at the place where the decal lies:
+It ignores the light map, the reflection probes, the light through the surface, the subsurface, the relief maps and hex tiling. They light it as they light any surface, at the place where the decal lies:
 
 | Values | What they do |
 | --- | --- |
@@ -629,8 +766,38 @@ It ignores the light map, the reflection probes, the light through the surface, 
 | `aoMap`, `aoMapIntensity`, `aoMapDirectIntensity`, `emissive`, `emissiveMap`, `emissiveIntensity` | Occlusion and light of the decal's own, such as glowing paint |
 | `angleFade` | The angles from the decal's direction at which it starts to fade and past which it shows nothing, in radians. Two angles from 0 to π, the first no larger than the second. The default, 60 and 80 degrees, keeps a decal on the ground from smearing up a wall |
 | `edgeFade` | The share of the box's depth, from 0 to 1, over which the decal fades toward each end along z. The default is 0.2 |
+| `mode` | How the decal changes the surface under it. The default, `'replace'`, draws its own material over the surface. `'multiply'`, `'gloss'` and `'stain'` change the surface instead ([Decals that change the surface](#decals-that-change-the-surface)). It is fixed when the material is created |
 
-A batch of boxes with one decal material draws in one draw. With `colors: true`, each row's color tints its decal, and the row's alpha fades it, as for bullet holes that fade with time.
+A batch of boxes with one decal material draws in one draw (two for `stain`). With `colors: true`, each row's color tints its decal, and the row's alpha fades it, as for bullet holes that fade with time.
+
+### Decals that change the surface
+
+A decal with `mode` `'multiply'`, `'gloss'` or `'stain'` changes the surface under its box instead of covering it. The surface keeps its own color, texture, light and shadows, so a stain sinks into a wall instead of hiding it.
+
+```ts
+const box = geometry.box();
+const down: Quat = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+// ripples and dirtMask are textures from your project.
+// Dark oil that sinks into the floor and adds a smooth sheen: the box draws twice.
+const stain = materials.decal({ mode: 'stain', color: '#5a4028', roughness: 0.2 });
+scene.createMesh({ mesh: box, material: stain, position: [1, 0, 0], rotation: down, scale: [1.8, 1.4, 0.4] });
+// A wet smear that adds only its gloss film over a wall.
+const smear = materials.decal({ mode: 'gloss', roughness: 0.15, normalMap: ripples, opacity: 0.7 });
+scene.createMesh({ mesh: box, material: smear, position: [0, 1.2, -1], scale: [1.2, 1.6, 0.4] });
+// Dirt that darkens the floor without adding gloss.
+const dirt = materials.decal({ mode: 'multiply', color: '#7a6a58', map: dirtMask });
+scene.createMesh({ mesh: box, material: dirt, position: [-1, 0, 0], rotation: down, scale: [2, 2, 0.4] });
+```
+
+| Mode | What it changes | Values it uses |
+| --- | --- | --- |
+| `'multiply'` | Multiplies the lit surface by the decal's color and base color map, unlit. The surface's texture, light, shadows and reflections stay, darkened or tinted. The tint grows weaker with the fog and the sky's haze over the surface | `color`, `map`, `opacity` and the row's color and alpha; `angleFade` and `edgeFade` |
+| `'gloss'` | Adds only the decal's specular reflection over the surface, as a smooth dielectric film. The surface keeps its color and texture, and its own gloss stays under the film | `roughness`, `metalnessRoughnessMap`, `normalMap`, `normalScale`, `specularIntensity`, `specularColor`, `specularIntensityMap`, `specularColorMap`, `ior`, `aoMap`, `aoMapIntensity`, `aoMapDirectIntensity`, `envIntensity`, the alpha of `map`, `opacity` and the row's alpha; `angleFade` and `edgeFade` |
+| `'stain'` | Does both: darkens the surface as `'multiply'` does, then adds the `'gloss'` film over it, in two draws of the box | The values of both modes |
+
+A gloss decal is a film over the surface, not a change to the surface's own roughness: the surface's own highlight stays under the film, as a wet layer lies over it. The film reflects the scene's lights, the environment and the screen, as far as the fog and the sky's haze let the light through. It takes no reflection probes, as the surface below it reflects them already. A decal cannot tilt the surface's normal or light it again, since it draws after the lighting with the scene's depth and color alone. Use a [surface function](../shaders/surface-functions.md) or the material's own normal map for that.
+
+On the HDR color path, both blends work in linear light. On the 8-bit path, the tint multiplies the display color, and the gloss is tone mapped on its own before it adds. The scene's color under a decal holds the light of the fog too, so the tint's share in fog is an estimate: it is exact without fog, and right where the fog is as bright as the surface. A stain draws its box twice, so it costs two decal draws for that box.
 
 ### Objects that show no decals
 
@@ -649,7 +816,7 @@ Such objects draw a second time after the decals, over their own pixels. That co
 After the camera's view draws its opaque objects, the decals draw in a pass of their own. For each pixel of its box, a decal reads the scene's depth there and finds the surface that the pixel shows. It lights its own material at that surface, with the scene's lights, shadows, ambient occlusion, environment and fog. Then it covers the surface as far as its alpha says.
 
 - Decals mark opaque surfaces only. Blended surfaces and surfaces that let light through draw after the decals.
-- A decal covers the surface below it with its own color. It cannot only darken or smooth the surface and keep the surface's own map. So give a puddle a dark color and a low roughness of its own.
+- A `'replace'` decal covers the surface below it with its own color. A `'multiply'`, `'gloss'` or `'stain'` decal changes the surface instead and keeps its own map ([Decals that change the surface](#decals-that-change-the-surface)).
 - Under a decal, the surface's normal comes from the scene's depth. A curved mesh of few triangles shows its flat faces there.
 - Decals of one render order draw in the order you made them. `setRenderOrder` puts one decal over another.
 - Only the camera's view shows decals. [Scene passes](render.md#scene-passes) and [reflection passes](render.md#reflection-passes) show none.
@@ -660,7 +827,7 @@ Nothing runs until the first decal material. To load its shaders before the firs
 <details>
 <summary>Technical details: what decals cost</summary>
 
-Then each frame culls the decals on the engine's workers and draws them in one render pass, with one draw for each run of decals that share their maps. Each pixel that a decal covers reads five depths and lights the surface once more.
+Then each frame culls the decals on the engine's workers and draws them in one render pass, with one draw for each run of decals that share their maps. Each pixel that a decal covers reads five depths and lights the surface once more. A stain draws its pixels twice, once to tint and once to add its gloss.
 
 </details>
 
@@ -709,7 +876,7 @@ The WGSL can declare uniforms as the fields of `struct Uniforms`. The `uniforms`
 
 [Uniforms](../shaders/surface-functions.md#uniforms) gives the packing rules and the 32-number limit.
 
-The WGSL can sample up to 6 textures of its own. It declares each one as `var name: texture_2d<f32>;`, and samples it with the sampler `nameSampler`, which the engine declares. The `textures` option gives the textures by name, and they are fixed when the material is created. [Textures](../shaders/surface-functions.md#textures) gives the texture array, the sampler and the six-texture limit.
+The WGSL can sample up to 6 textures of its own. It declares each one as `var name: texture_2d<f32>;`, and samples it with the sampler `nameSampler`, which the engine declares. The `textures` option gives the textures by name, and [`setMaps`](#changing-the-textures-of-a-custom-material) changes them later. [Textures](../shaders/surface-functions.md#textures) gives the texture array, the sampler and the six-texture limit.
 
 A texture samples as white until its image is on the GPU.
 
@@ -718,6 +885,23 @@ A texture samples as white until its image is on the GPU.
 - A mesh needs texture coordinates to draw with a custom material.
 - WGSL as plain text, which the plugin did not compile, throws [E1215](../errors/E1215.md). So does a whole shader that is not a [full shader](../guides/custom-shaders.md#full-shaders) of a material.
 - A uniform or a texture that the WGSL does not declare, or a value of the wrong kind, throws [E1216](../errors/E1216.md).
+
+### Changing the textures of a custom material
+
+`setMaps(textures)` on a custom material changes the textures that its WGSL declares, by name. A texture replaces the texture of that name, `null` takes it away, so the shader samples white, and a texture that you leave out stays:
+
+```ts
+// sketch.ts, with the `worn` material whose WGSL declares detail and wear
+worn.setMaps({ detail: other });
+```
+
+- Use it when a texture that the material samples goes away and a new one takes its place. An example is the wind's field [after a preset change](wind.md#presets-and-the-governor). The old texture may be destroyed after the call.
+- The material keeps its place and its shaders, so nothing compiles again. Every draw of the material changes with it: the camera's, the shadows', the reflections' and the depth's.
+- A call that changes a texture rebuilds the draw tables once, so do not change a texture in every frame. A call with the textures that the material has does nothing.
+- The call checks every texture before it changes any. A name that the WGSL does not declare throws [E1216](../errors/E1216.md), and fails the type check where TypeScript sees the WGSL. A value that is not a texture throws it too. So do a cube texture, a volume texture, and a texture of several layers for a `texture_2d<f32>`.
+- A destroyed texture and a destroyed material throw [E1101](../errors/E1101.md). A development build throws [E1103](../errors/E1103.md) for a texture of another engine.
+
+A variable can hold the material as `CustomMaterial<typeof wgsl>`, which types both `set` and `setMaps`.
 
 ### The scene behind a surface
 

@@ -30,6 +30,23 @@ export type EmitterShape = {
 	type: 'point';
 };
 
+export interface HeatShimmer {
+	destroy(): void;
+	update(strength?: number): void;
+}
+
+export interface HeatShimmerOptions {
+	readonly air: readonly HotAir[];
+	readonly ripple?: number;
+	readonly start?: number;
+}
+
+export interface HotAir {
+	readonly position: readonly [x: number, y: number, z: number];
+	readonly size: readonly [width: number, height: number, depth: number];
+	readonly strength?: number;
+}
+
 export interface LaidLeaf {
 	readonly at: readonly [x: number, y: number, z: number];
 	readonly color?: ColorInput;
@@ -129,6 +146,12 @@ export interface ParticleBurst {
 	time: number;
 }
 
+export interface ParticleLights {
+	count: number;
+	intensity: number;
+	range: number;
+}
+
 export type ParticleRange = number | readonly [number, number];
 
 export declare class ParticleSystem {
@@ -151,6 +174,7 @@ export interface ParticleSystemOptions extends Omit<ParticleBufferOptions, 'capa
 	duration?: number;
 	follow?: Object3D;
 	lifetime?: ParticleRange;
+	lights?: ParticleLights;
 	loop?: boolean;
 	parent?: Object3D;
 	position?: Vec3Like;
@@ -181,6 +205,7 @@ export interface SubEmitter {
 	system: ParticleSystem;
 }
 
+export declare function createHeatShimmer({ post }: SketchContext, camera: PerspectiveCamera, options: HeatShimmerOptions): HeatShimmer;
 export declare function createLeaves(ctx: SketchContext, options: LeavesOptions): Promise<Leaves>;
 export declare function createParticles(context: SketchContext, options: ParticleSystemOptions): Promise<ParticleSystem>;
 

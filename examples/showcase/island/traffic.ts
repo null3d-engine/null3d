@@ -404,6 +404,16 @@ const VEHICLE_GAP = 0.5;
 
 /** The radius of a person's body, in meters. */
 export const PERSON_RADIUS = 0.3;
+/** The numbers of one capsule of the scene's capsule shadows: two ends and a radius. */
+const CAPSULE_NUMBERS = 7;
+/** The radius of the capsule that stands for a person in capsule shadows, in meters. */
+const CAPSULE_RADIUS = 0.25;
+/** The middle of the capsule's bottom ball above the ground, so the ball rests on it at the feet. */
+const CAPSULE_BOTTOM = CAPSULE_RADIUS;
+/** The middle of the capsule's top ball above the ground, in meters. */
+const CAPSULE_TOP = 1.35;
+/** How far from the camera a person's capsule still draws; farther away its patch is a few pixels. */
+export const CAPSULE_DISTANCE = 60;
 /** The least gap between two visible people, in meters. */
 const PERSON_CLEAR = 0.6;
 /** The shortest walk that a rider keeps after the walk is cut back to its car, in meters. */
@@ -3458,6 +3468,32 @@ export function createTraffic(
 	const personState: PersonState = { x: 0, y: 0, z: 0, yaw: 0, hidden: false, fade: 0 };
 	const personWalk: PersonStride = { bob: 0, roll: 0, sway: 0 };
 
+	// Capsule shadows: one upright capsule for each person near the camera, whose radius follows the
+	// share that the person draws with, so the patch goes with them.
+	const capsules = new Float32Array(plan.people.length * CAPSULE_NUMBERS);
+	const cameraPlace: [number, number, number] = [0, 0, 0];
+	const writeCapsules = (seconds: number): void => {
+		const camera = ctx.scene.activeCamera;
+		camera?.getWorldPosition(cameraPlace);
+		let count = 0;
+		for (const person of plan.people) {
+			const state = personAt(person, seconds, personState);
+			if (state.hidden) continue;
+			const dx = state.x - cameraPlace[0];
+			const dy = state.y - cameraPlace[1];
+			const dz = state.z - cameraPlace[2];
+			if (camera && dx * dx + dy * dy + dz * dz > CAPSULE_DISTANCE * CAPSULE_DISTANCE) continue;
+			const at = count * CAPSULE_NUMBERS;
+			capsules[at] = capsules[at + 3] = state.x;
+			capsules[at + 1] = state.y + CAPSULE_BOTTOM;
+			capsules[at + 4] = state.y + CAPSULE_TOP;
+			capsules[at + 2] = capsules[at + 5] = state.z;
+			capsules[at + 6] = CAPSULE_RADIUS * state.fade;
+			count++;
+		}
+		ctx.scene.setCapsuleShadows(capsules, count);
+	};
+
 	const driveVehicle = (
 		mover: BoundMover<VehicleActor>,
 		seconds: number,
@@ -3515,6 +3551,7 @@ export function createTraffic(
 				walker.copy.setRotationEuler(0, state.yaw, 0);
 			}
 		}
+		writeCapsules(seconds);
 	};
 	update(0);
 
@@ -3522,6 +3559,7 @@ export function createTraffic(
 		for (const batch of batches) batch.destroy();
 		for (const walker of walkers) walker.copy.destroy();
 		for (const material of owned) material.destroy();
+		ctx.scene.setCapsuleShadows(null);
 	};
 
 	const carParts = carMovers[0]?.parts.length ?? 0;

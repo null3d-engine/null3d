@@ -31,10 +31,12 @@ use null3d_gpu::drawlist::{DrawList, Op, permutation, sizes, state_flags, templa
 use super::data::{TextureRows, write_rows};
 use super::ids;
 use super::skin::Skins;
+use crate::caster_shapes::CasterShapes;
 use crate::debug_view::DebugView;
 use crate::frame::{
-    FrameInput, HIDDEN, KeyCounts, NO_MATERIAL, REBUILD_BYTES_PER_SOURCE, RecordError,
-    SceneSettings, UploadArena, bucket_of, collect_bucket_keys, put_u32,
+    BatchBucketKeys, FrameInput, HIDDEN, KeyCounts, NO_MATERIAL, REBUILD_BYTES_PER_SOURCE,
+    RecordError, RowMirror, SceneSettings, UploadArena, batch_row_mirror, bucket_of,
+    collect_bucket_keys, mark_mirrored, put_u32,
 };
 use crate::levels::{
     BucketKey, StageWatches, bucket_place, drop_lost_fades, expand_level_keys, is_fade_key,
@@ -45,6 +47,7 @@ use crate::outline::mask_keys;
 use crate::pieces::Piece;
 use crate::pipelines::{CustomDepth, DrawKey, PassTargets, PipelineCache, Prepass};
 use crate::shadows::CasterPasses;
+use crate::shared_ids::SHARED;
 use crate::subsurface::skin_key;
 use crate::switches::Builds;
 use crate::tone_mask::tone_key;
@@ -124,6 +127,9 @@ pub(super) struct Draw {
     /// that the prepass leaves out. In the casters' layout, the pipeline that draws into the
     /// shadow atlas's tiles, or 0 while the tiles are off.
     pub(super) prepass: u32,
+    /// The id of the render pipeline that draws into the shadow tint map, or 0 while no material
+    /// casts a tinted shadow.
+    pub(super) tint: u32,
     /// The bind group of its material's map, or 0 for a pipeline that reads none.
     pub(super) textures: u32,
     /// While the motion pass draws, the id of the render pipeline that draws its motion, or 0 for
@@ -208,6 +214,13 @@ pub(super) struct BatchSlot {
     pub(super) values: bool,
     pub(super) base: u32,
     pub(super) bucket: u32,
+    /// The bucket of the batch's mirrored rows, or `NO_BUCKET` when its rows share `bucket`.
+    pub(super) mirror_bucket: u32,
+    /// True when the batch holds rows of both signs and its buckets differ by row.
+    pub(super) mixed: bool,
+    /// The place in `scene_buckets` of the batch's first row's bucket, or `NO_BUCKET` when its
+    /// rows share `bucket`.
+    pub(super) bucket_base: u32,
     pub(super) levels: bool,
     pub(super) first_cluster: u32,
 }
@@ -216,7 +229,7 @@ impl BatchSlot {
     /// True for a static batch that draws: one whose rows can be culled in clusters. The rows of a
     /// batch whose mesh has levels each pick their own level, so they are culled one by one.
     pub(super) fn clustered(&self) -> bool {
-        !self.dynamic && self.bucket != NO_BUCKET && !self.levels
+        !self.dynamic && self.bucket != NO_BUCKET && !self.levels && !self.mixed
     }
 }
 
@@ -258,6 +271,8 @@ pub(super) struct Layout {
     pub(super) buckets: Vec<Bucket>,
     /// The views whose pass targets the buckets' materials sample, as a mask of view places.
     pub(super) material_views: u32,
+    /// What gives the casters their shapes. Only the casters' layout holds any.
+    pub(super) shapes: CasterShapes,
     /// The views whose pass targets the buckets' pick pipelines sample, as a mask of view places.
     pub(super) pick_views: u32,
     /// Every bucket's draws, in bucket order. Buckets are sorted by pipeline and by the vertex page
@@ -355,7 +370,7 @@ impl Layout {
             return Ok(());
         }
         let (at, bytes) = arena.push(self.object_ranges.bytes())?;
-        list.push(Op::WriteBuffer, &[ids::OBJECT_RANGES, 0, at, bytes])?;
+        list.push(Op::WriteBuffer, &[SHARED.object_ranges, 0, at, bytes])?;
         Ok(())
     }
 
@@ -373,6 +388,7 @@ impl Layout {
         self.coming.clear();
         self.room = CullRoom::default();
         self.material_views = 0;
+        self.shapes.clear();
         self.pick_views = 0;
     }
 
@@ -499,6 +515,9 @@ impl Layout {
                 values,
                 base: *rows,
                 bucket: NO_BUCKET,
+                mirror_bucket: NO_BUCKET,
+                mixed: false,
+                bucket_base: NO_BUCKET,
                 levels: false,
                 first_cluster: clusters,
             });
@@ -545,13 +564,15 @@ impl Layout {
             let page = meshes.parts(meshes.mesh(mesh - 1)?, false).first()?.page;
             match drawn {
                 Drawn::Casters => {
-                    // A masked caster tests its material's alpha; the others draw with none.
+                    // A masked caster tests its material's alpha, and a caster whose frame draws
+                    // the tint map reads its material's transmitted color; the others draw with none.
                     let (caster, textures) = settings.caster_of(pipeline, material);
-                    let material = if caster.template == template::SHADOW_DEPTH {
-                        CASTER_MATERIAL
-                    } else {
-                        material
-                    };
+                    let material =
+                        if caster.template == template::SHADOW_DEPTH && shadows.tint.is_none() {
+                            CASTER_MATERIAL
+                        } else {
+                            material
+                        };
                     let caster = match skinned {
                         Some(slot) => skins.caster_key(slot, caster, pipeline),
                         None => caster,
@@ -588,6 +609,7 @@ impl Layout {
                 Drawn::Subsurface => skin_key(skin(pipeline, skinned))?,
                 _ => skin(pipeline, skinned),
             };
+            let pipeline = settings.lookup_key(pipeline, material);
             Some((pipeline, textures, page, mesh, material, group))
         };
         let group_of = |batch: &InstanceBatch| {
@@ -617,14 +639,13 @@ impl Layout {
                 return None;
             }
             let mesh = scene.meshes()[slot];
-            key_of(
-                settings.pipeline_of(mesh, material),
-                mesh,
-                material,
-                RESIDENT,
-                object,
-                Some(slot),
-            )
+            let mirrored = scene.mirrored().get(slot as u32);
+            let pipeline = (settings.pipeline_of(mesh, material))
+                .map(|pipeline| pipeline.with_mirror(mirrored));
+            key_of(pipeline, mesh, material, RESIDENT, object, Some(slot)).map(|key| {
+                // A pipeline that culls no faces draws both sides, so it takes no mark.
+                mark_mirrored(key, mirrored && settings.tells_mirror(&key, mesh, 0))
+            })
         };
         let scene_key = |slot: usize| {
             if skins.hides(slot) {
@@ -635,30 +656,33 @@ impl Layout {
         };
         // Instance batches cast and receive shadows as their shadow bits say, take no outlines,
         // and no animated instance skins them.
-        let batch_key = |batch: &InstanceBatch| {
+        let batch_keys = |batch: &InstanceBatch| -> Option<BatchBucketKeys> {
             let bits = batch.shadows();
             match drawn {
-                Drawn::Casters if bits & flags::CAST_SHADOWS == 0 => None,
-                Drawn::Scene | Drawn::Casters => {
-                    let (material, pipeline) = if drawn.overrides() {
-                        settings.drawn_batch_pipeline_of(batch)
-                    } else {
-                        (batch.material(), settings.batch_pipeline_of(batch))
-                    };
-                    key_of(
-                        pipeline,
-                        batch.mesh(),
-                        material,
-                        group_of(batch),
-                        bits,
-                        None,
-                    )
-                }
-                Drawn::Outlined | Drawn::Subsurface | Drawn::Tone => None,
+                Drawn::Casters if bits & flags::CAST_SHADOWS == 0 => return None,
+                Drawn::Scene | Drawn::Casters => {}
+                Drawn::Outlined | Drawn::Subsurface | Drawn::Tone => return None,
             }
+            let (material, pipeline) = if drawn.overrides() {
+                settings.drawn_batch_pipeline_of(batch)
+            } else {
+                (batch.material(), settings.batch_pipeline_of(batch))
+            };
+            let mirror = batch_row_mirror(batch);
+            let pipeline = pipeline.map(|pipeline| pipeline.with_mirror(mirror == RowMirror::All));
+            let key = key_of(
+                pipeline,
+                batch.mesh(),
+                material,
+                group_of(batch),
+                bits,
+                None,
+            )?;
+            let marks = mirror != RowMirror::None && settings.tells_mirror(&key, batch.mesh(), 0);
+            Some(BatchBucketKeys::new(key, mirror, marks))
         };
         collect_bucket_keys(key_counts, scene, batches, scene_key, |_, batch| {
-            batch_key(batch)
+            batch_keys(batch)
         });
         // A morphed object draws its base level: a level carries no morph targets. A skinned
         // object may pick one when every level of its set draws the base mesh's own vertices, which
@@ -745,8 +769,12 @@ impl Layout {
                 None,
             )?;
             // The level draws the vertices that its base key's skin moves, so it keeps the
-            // skin and morph bits that the scene gave that key.
+            // skin and morph bits that the scene gave that key. It also keeps the mirrored mark,
+            // where it or a level after it needs one.
             bucket.0.permutation |= key.0.permutation & (permutation::SKIN | permutation::MORPH);
+            let mirrored = key.0.state & state_flags::MIRRORED != 0;
+            let marks = mirrored && settings.tells_mirror(&bucket, base, level);
+            bucket = mark_mirrored(bucket, marks);
             bucket.3 = level_key(base, level);
             Some(bucket)
         };
@@ -773,8 +801,13 @@ impl Layout {
                 }
             }
             for (_, batch) in batches.iter() {
-                if !batch_ranges(batches, batch).is_none() {
-                    ranged_keys.extend(batch_key(batch).map(|key| (key, 0)));
+                if !batch_ranges(batches, batch).is_none()
+                    && let Some(keys) = batch_keys(batch)
+                {
+                    ranged_keys.push((keys.plain, 0));
+                    if let Some(mirrored) = keys.mirrored {
+                        ranged_keys.push((mirrored, 0));
+                    }
                 }
             }
             sort_by_bucket(&mut ranged_keys);
@@ -814,24 +847,33 @@ impl Layout {
                                  key: DrawKey,
                                  material: u32,
                                  targets: PassTargets,
-                                 prepass: Prepass| match drawn {
-            Drawn::Casters => shadows.pipelines(pipelines, key),
-            // The camera's passes never draw a surface that only casts shadows.
-            Drawn::Scene if settings.only_casts(material) => (0, 0),
-            Drawn::Scene => {
-                let custom = CustomDepth {
-                    cuts_mask: key.cuts_in_prepass(names_mask(material)),
-                    ..CustomDepth::default()
-                };
-                // The masked build runs the material's own surface function, so it also drops the
-                // pixels that the function discards.
-                let follows = custom.cuts_mask || !settings.materials().shapes_depth(material);
-                pipelines.opaque_with(key, targets, prepass.if_on(follows), custom)
+                                 prepass: Prepass|
+              -> (u32, u32, u32) {
+            match drawn {
+                Drawn::Casters => shadows.pipelines(pipelines, key),
+                // The camera's passes never draw a surface that only casts shadows.
+                Drawn::Scene if settings.only_casts(material) => (0, 0, 0),
+                Drawn::Scene => {
+                    let custom = CustomDepth {
+                        cuts_mask: key.cuts_in_prepass(names_mask(material)),
+                        ..CustomDepth::default()
+                    };
+                    // The masked build runs the material's own surface function, so it also drops
+                    // the pixels that the function discards.
+                    let follows = custom.cuts_mask || !settings.materials().shapes_depth(material);
+                    let (a, b) =
+                        pipelines.opaque_with(key, targets, prepass.if_on(follows), custom);
+                    (a, b, 0)
+                }
+                _ => {
+                    let (a, b) = pipelines.opaque(key, targets, prepass);
+                    (a, b, 0)
+                }
             }
-            _ => pipelines.opaque(key, targets, prepass),
         };
         let pipelines_of = move |pipelines: &mut PipelineCache, key: DrawKey, material: u32| {
-            pipelines_in(pipelines, key, material, targets, prepass)
+            let (a, b, _) = pipelines_in(pipelines, key, material, targets, prepass);
+            (a, b)
         };
         let alone = drawn == Drawn::Scene && builds.alone;
         // A bucket that fades with a build that can never draw leaves its levels to switch at once.
@@ -860,9 +902,10 @@ impl Layout {
             let targets = next.targets(targets);
             let prepass = Prepass::OwnVertexShader.if_on(next.prepass);
             for &((pipeline, _, _, _, material, _), _) in &keys {
-                let (first, depth) = pipelines_in(pipelines, pipeline, material, targets, prepass);
+                let (first, depth, tint) =
+                    pipelines_in(pipelines, pipeline, material, targets, prepass);
                 let alone = next.alone.then(|| pipelines.alone(first, depth));
-                let ids = [first, depth, alone.unwrap_or(0)];
+                let ids = [first, depth, tint, alone.unwrap_or(0)];
                 self.coming.extend(ids.into_iter().filter(|&id| id != 0));
             }
         }
@@ -903,6 +946,7 @@ impl Layout {
         self.piece_sets.clear();
         self.piece_bounds.clear();
         self.material_views = 0;
+        self.shapes.clear();
         self.pick_views = 0;
         // The buckets of pieces follow every key's pair of buckets, with what each copies of its
         // key's bucket of rows.
@@ -946,7 +990,8 @@ impl Layout {
                 }
                 _ => (0, 0),
             };
-            let (first, prepass) = pipelines_of(pipelines, pipeline, material);
+            let (first, prepass, tint) =
+                pipelines_in(pipelines, pipeline, material, targets, prepass);
             // Each key's bucket of rows is at twice its place in the keys.
             let bands = |key: &BucketKey| fades && ranged(key);
             let links = links_of(
@@ -1030,7 +1075,11 @@ impl Layout {
                 // The pass targets that this key's material samples, so a pass that draws it waits
                 // for the pass that writes them.
                 if textures != 0 {
-                    self.material_views |= settings.textures().group_pass_views(textures);
+                    let sampled = settings.textures().group_pass_views(textures);
+                    self.material_views |= sampled;
+                }
+                if drawn == Drawn::Casters {
+                    settings.note_shape(&mut self.shapes, key.0, textures, material, false);
                 }
                 if motion_textures != 0 {
                     self.material_views |= settings.textures().group_pass_views(motion_textures);
@@ -1072,6 +1121,7 @@ impl Layout {
                             pipeline,
                             alone,
                             prepass,
+                            tint,
                             textures,
                             motion: motion_pipeline,
                             motion_textures,
@@ -1102,6 +1152,7 @@ impl Layout {
                         pipeline,
                         alone,
                         prepass,
+                        tint,
                         textures,
                         motion: motion_pipeline,
                         motion_textures,
@@ -1160,6 +1211,28 @@ impl Layout {
         for slot in 0..self.scene_rows as usize {
             self.scene_buckets.push(bucket_of(scene_key(slot)));
         }
+        for ((_, batch), slot) in batches.iter().zip(&mut self.batches) {
+            let keys = batch_keys(batch);
+            let plain = keys.map_or(NO_BUCKET, |keys| bucket_of(Some(keys.plain)));
+            let mirrored = keys
+                .and_then(|keys| keys.mirrored)
+                .map_or(NO_BUCKET, |key| bucket_of(Some(key)));
+            slot.bucket = plain;
+            slot.mirror_bucket = mirrored;
+            slot.mixed = mirrored != NO_BUCKET;
+            slot.bucket_base = NO_BUCKET;
+            if slot.mixed {
+                slot.bucket_base = self.scene_buckets.len() as u32;
+                for row in 0..batch.capacity() {
+                    let chosen = if batch.row_mirrored(row) {
+                        mirrored
+                    } else {
+                        plain
+                    };
+                    self.scene_buckets.push(chosen);
+                }
+            }
+        }
         let mut runs = self.scene_rows.div_ceil(CULL_CHUNK);
         let mut batch_rows = 0u32;
         // Runs whose rows pick levels look their buckets up, as the scene's runs do.
@@ -1172,14 +1245,15 @@ impl Layout {
         // distance band's edge lists its entry and a fade value.
         // A levels debug view pairs every source with its level code, so every run lists pairs,
         // while a band and a hidden mark take the same room as a fade.
-        let mut fading_rows = if self.codes || picks_any(&self.scene_buckets, links) || scene_ranges
+        let mut fading_rows = if self.codes
+            || picks_any(&self.scene_buckets[..self.scene_rows as usize], links)
+            || scene_ranges
         {
             self.scene_rows
         } else {
             0
         };
         for ((_, batch), slot) in batches.iter().zip(&mut self.batches) {
-            slot.bucket = bucket_of(batch_key(batch));
             let picked = picks(slot.bucket);
             let ranged = !batch_ranges(batches, batch).is_none();
             slot.levels = picked || ranged || self.codes;
@@ -1187,7 +1261,7 @@ impl Layout {
                 let chunks = batch.capacity().div_ceil(CULL_CHUNK);
                 runs += chunks;
                 batch_rows = batch_rows.saturating_add(batch.capacity());
-                if slot.levels {
+                if slot.mixed || slot.levels {
                     by_row += chunks;
                     fading_rows = fading_rows.saturating_add(batch.capacity());
                 }
@@ -1249,7 +1323,10 @@ fn picks_any(scene_buckets: &[u32], links: &[LevelLink]) -> bool {
 impl Layout {
     /// True when some scene slot picks its level or thins its cards.
     pub(super) fn scene_picks(&self) -> bool {
-        picks_any(&self.scene_buckets, &self.level_links)
+        picks_any(
+            &self.scene_buckets[..self.scene_rows as usize],
+            &self.level_links,
+        )
     }
 
     /// Makes room in each ring slot of draw records for `bytes` bytes of the transparent and decal
@@ -1257,7 +1334,9 @@ impl Layout {
     /// `decals` as rows that draw.
     pub(super) fn add_sorted(&mut self, bytes: u32, sorted: &[u32], decals: &[u32]) {
         self.draws_slot_bytes = self.sorted_records_at + bytes;
-        self.drawn_slots.clone_from(&self.scene_buckets);
+        self.drawn_slots.clear();
+        self.drawn_slots
+            .extend_from_slice(&self.scene_buckets[..self.scene_rows as usize]);
         for &slot in sorted.iter().chain(decals) {
             self.drawn_slots[slot as usize] = 0;
         }
@@ -1314,6 +1393,18 @@ impl Clusters {
     pub(super) fn current_order(&self, slot: &BatchSlot) -> Option<&[u32]> {
         let set = self.sets.get(slot.id.slot() as usize)?;
         (set.id == slot.id && set.current).then(|| set.clusters.order())
+    }
+
+    /// Makes a static batch's clusters stale after its rows changed in a frame that culls them row
+    /// by row, such as a batch of both signs. They are built again when the batch next culls by
+    /// cluster.
+    pub(super) fn leave(&mut self, slot: &BatchSlot) {
+        if let Some(set) = self.sets.get_mut(slot.id.slot() as usize)
+            && set.id == slot.id
+        {
+            set.current = false;
+            set.unfit = false;
+        }
     }
 
     /// Makes every batch's clusters stale, after a frame that did not look at the rows that changed

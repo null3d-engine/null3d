@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { SketchContext, Texture } from '@null3d/engine';
+import type { GroundCoverOptions, SketchContext, Texture } from '@null3d/engine';
 import ts from 'typescript';
 import { Blocks } from './blocks';
 import { chunkShape } from './chunk';
@@ -10,7 +10,11 @@ import { packBytes } from './maps-material';
 import type { TerrainLayer } from './material';
 import { ReferenceTerrainBuilder } from './reference-builder';
 import { Terrain, type TerrainOptions } from './terrain';
-import { type TerrainBuilderOptions, WasmTerrainBuilder } from './terrain-builder';
+import {
+	type TerrainBuilderListener,
+	type TerrainBuilderOptions,
+	WasmTerrainBuilder,
+} from './terrain-builder';
 import type { TerrainBuildAnswer, TerrainSelectAnswer } from './terrain-task';
 
 /** A block's mesh as the fake geometry keeps it: the ground it holds, and its life. */
@@ -57,6 +61,9 @@ function fakeContext() {
 	/** The objects that only cast shadows: the wall under the border. */
 	const walls: { visible: boolean; destroyed: boolean; casts: boolean }[] = [];
 	const wallMaterial = { destroy: () => {} };
+	/** Each height map that the ground gave the scene, or null when it cleared it. */
+	const heightMaps: unknown[] = [];
+	let currentMap: unknown = null;
 	/** Each write of a mapped ground's own values, which a change of preset makes. */
 	const grounds: number[][] = [];
 	/** Whether each material draws and casts both sides of its faces. */
@@ -75,6 +82,8 @@ function fakeContext() {
 		return made as unknown as Texture;
 	};
 	const quality = { preset: 'high', settings: { lodThreshold: 1, maxRenderScale: 1 } };
+	/** What the ground told the engine about the water that it hides, in order. */
+	const covers: unknown[][] = [];
 	const context = {
 		textures: { fromData: texture },
 		materials: {
@@ -133,6 +142,24 @@ function fakeContext() {
 			},
 		},
 		scene: {
+			setHeightMap: (options: unknown) => {
+				currentMap = options;
+				heightMaps.push(options);
+			},
+			clearHeightMapIf: (options: unknown) => {
+				if (currentMap !== options) return;
+				currentMap = null;
+				heightMaps.push(null);
+			},
+			createGroundCover: ({ size, cells, lows }: GroundCoverOptions) => {
+				covers.push(['cover', size, cells, ...lows]);
+				return {
+					show: (finest: number, eye: Float64Array, perMeter: number) =>
+						covers.push(['cells', eye[0], eye[1], eye[2], finest, perMeter]),
+					hide: () => covers.push(['none']),
+					destroy: () => covers.push(['clear']),
+				};
+			},
 			createMesh: ({
 				mesh,
 				material,
@@ -185,6 +212,7 @@ function fakeContext() {
 	const area = () => visible().reduce((sum, b) => sum + b.mesh.side * b.mesh.side, 0);
 	return {
 		context,
+		heightMaps,
 		blocks,
 		walls,
 		selections,
@@ -194,6 +222,7 @@ function fakeContext() {
 		quality,
 		bothSides,
 		textures,
+		covers,
 		visible,
 		area,
 	};
@@ -225,6 +254,48 @@ async function settle(t: ReturnType<typeof terrain>, x: number, z: number, y = 0
 	t.ground.update([x, y, z]);
 	await t.ground.settled();
 }
+
+describe('the water that the ground hides', () => {
+	test('the engine gets the lowest height of each cell before anything draws', () => {
+		const t = terrain({ size: 8, resolution: 3, height: (x, z) => x + 10 * z });
+		expect(t.covers).toEqual([['cover', 8, 2, -44, -40, -4, 0]]);
+	});
+
+	test('the ground says how it draws once its blocks draw, and not while it is hidden', async () => {
+		const t = terrain({ blocksPerUpdate: 1 });
+		t.covers.length = 0;
+		t.ground.setVisible(true);
+		expect(t.covers).toEqual([['none']]);
+		t.ground.update([10, 5, 20]);
+		expect(t.covers.length).toBe(1);
+		await t.ground.settled();
+		const told = t.covers.at(-1) as number[];
+		expect(told.slice(0, 4)).toEqual(['cells', 10, 5, 20] as never);
+		// The finest cell, and the widest one a meter away, by the scale that the ground's shader has.
+		expect(told[4]).toBe(SIZE / 2 ** 5 / 16);
+		expect(told[5]).toBeCloseTo(1 / (t.selections.at(-1)?.selection[0] as number), 9);
+		t.ground.setVisible(false);
+		expect(t.covers.at(-1)).toEqual(['none']);
+		await settle(t, 300, 300);
+		expect(t.covers.at(-1)).toEqual(['none']);
+		t.ground.setVisible(true);
+		expect((t.covers.at(-1) as unknown[]).slice(0, 4)).toEqual(['cells', 300, 0, 300]);
+		t.ground.destroy();
+		expect(t.covers.at(-1)).toEqual(['clear']);
+	});
+
+	test('a selection that still builds keeps the word of the one that draws', async () => {
+		const t = terrain({ blocksPerUpdate: 1 });
+		await settle(t, 10, 10);
+		const count = t.covers.length;
+		t.ground.update([400, 0, 400]);
+		t.ground.setVisible(true);
+		expect((t.covers.at(-1) as unknown[]).slice(0, 4)).toEqual(['cells', 10, 0, 10]);
+		expect(t.covers.length).toBe(count + 1);
+		await t.ground.settled();
+		expect((t.covers.at(-1) as unknown[]).slice(0, 4)).toEqual(['cells', 400, 0, 400]);
+	});
+});
 
 describe('terrain updates', () => {
 	test('the first update builds its whole selection, which tiles the ground once', async () => {
@@ -364,6 +435,76 @@ describe('terrain updates', () => {
 		t.ground.update([0, 0, 0]);
 		await t.ground.settled();
 		expect(t.blocks.every((b) => b.destroyed)).toBe(true);
+	});
+
+	test('the ground gives the scene its height map by default, and takes it away when destroyed', () => {
+		const { context, heightMaps } = fakeContext();
+		const builder = (built: TerrainBuilderOptions, listener: TerrainBuilderListener) =>
+			new ReferenceTerrainBuilder(built, listener);
+		const ground = new Terrain(
+			context,
+			{
+				size: 200,
+				resolution: 16,
+				height: (x, z) => x * 0.01 + z * 0.02,
+				layers: [{ map: {} as Texture, tile: 4 }],
+			},
+			builder,
+		);
+		expect(heightMaps).toHaveLength(1);
+		const map = heightMaps[0] as {
+			size: number;
+			resolution: number;
+			heights: Float32Array;
+		};
+		expect([map.size, map.resolution, map.heights.length]).toEqual([200, 16, 256]);
+		expect(map.heights).toBe(ground.heightfield.heights);
+		ground.destroy();
+		expect(heightMaps.at(-1)).toBeNull();
+		// A later custom map survives the terrain's destroy, and so does another terrain's map.
+		const replacement = fakeContext();
+		const first = new Terrain(
+			replacement.context,
+			{ size: 200, resolution: 16, height: () => 0, layers: [{ map: {} as Texture, tile: 4 }] },
+			builder,
+		);
+		const custom = { size: 50, resolution: 2, heights: new Float32Array(4) };
+		(replacement.context.scene as unknown as { setHeightMap(o: unknown): void }).setHeightMap(
+			custom,
+		);
+		first.destroy();
+		expect(replacement.heightMaps.at(-1)).toBe(custom);
+		const layered = fakeContext();
+		const lower = new Terrain(
+			layered.context,
+			{ size: 200, resolution: 16, height: () => 0, layers: [{ map: {} as Texture, tile: 4 }] },
+			builder,
+		);
+		const upper = new Terrain(
+			layered.context,
+			{ size: 200, resolution: 16, height: () => 0, layers: [{ map: {} as Texture, tile: 4 }] },
+			builder,
+		);
+		lower.destroy();
+		expect(layered.heightMaps.at(-1)).toBe(layered.heightMaps[1]);
+		expect(layered.heightMaps.filter((map) => map === null)).toHaveLength(0);
+		upper.destroy();
+		expect(layered.heightMaps.at(-1)).toBeNull();
+		const off = fakeContext();
+		const quiet = new Terrain(
+			off.context,
+			{
+				size: 200,
+				resolution: 16,
+				height: () => 0,
+				layers: [{ map: {} as Texture, tile: 4 }],
+				farShadows: false,
+			},
+			builder,
+		);
+		expect(off.heightMaps).toEqual([]);
+		quiet.destroy();
+		expect(off.heightMaps).toEqual([]);
 	});
 
 	test('createTerrain refuses an error or blocksPerUpdate out of range', () => {

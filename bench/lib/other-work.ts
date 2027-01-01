@@ -115,6 +115,19 @@ export function otherWork(start: ProcessList, end: ProcessList, own: number): Ot
 	return { start: at(start), end: at(end), during: busiest(during) };
 }
 
+/** Programs that show this computer's screen on another one. */
+const SCREEN_SHARING =
+	/screen ?sharing|SSMenuAgent|ARDAgent|vnc|teamviewer|anydesk|rustdesk|jump ?desktop|parsec|remoting_/i;
+
+/**
+ * The names of the screen sharing programs in any of the lists. Such a program can run while nobody
+ * is connected. One that is connected gives the window server and the GPU work.
+ */
+export function screenSharing(...lists: readonly ProcessList[]): string[] {
+	const names = lists.flatMap(({ processes }) => processes.map(({ name }) => shortName(name)));
+	return [...new Set(names.filter((name) => SCREEN_SHARING.test(name)))].sort();
+}
+
 /** Why other work spoils a page, or undefined when no other process used more than a core. */
 export function otherWorkProblem(work: OtherWork | undefined): string | undefined {
 	const over = work?.during.filter((use) => use.cores > 1) ?? [];

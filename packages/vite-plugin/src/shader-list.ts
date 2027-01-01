@@ -12,14 +12,14 @@
 import { readFileSync, statSync } from 'node:fs';
 import MagicString from 'magic-string';
 import { parseAst } from 'vite';
-import { DRAW_INDEX, HALF, TONE_MAP } from './material-builds.ts';
+import { DRAW_INDEX, TONE_MAP } from './material-builds.ts';
 import type { MaterialSource, ShaderCompiler } from './shader-compiler.ts';
 
 /**
  * The permutation bits that a device fixes when it starts. A listed word leaves them out, so one
  * list serves every device module, and a build matches a word with those bits cleared.
  */
-export const DEVICE_BITS = DRAW_INDEX | TONE_MAP | HALF;
+export const DEVICE_BITS = DRAW_INDEX | TONE_MAP;
 
 /**
  * A GPU path that a build can ship: WGSL builds for WebGPU, or GLSL ES 3.00 builds for WebGL2.

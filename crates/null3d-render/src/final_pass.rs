@@ -29,8 +29,9 @@ use null3d_gpu::drawlist::{
 };
 
 use crate::bloom::{BloomIds, FINAL_OFFSET};
-use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
+use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler, linear_to_srgb};
 use crate::grading::Grading;
+use crate::id_table::IdRow;
 use crate::local_exposure::LocalExposure;
 use crate::outline::Outline;
 use crate::output::{Antialias, Output, OutputUniform, SceneColor, ToneMapping};
@@ -70,7 +71,7 @@ struct FinalUniform {
     /// [`Outline::uniform`]).
     outline: [[f32; 4]; 2],
     /// The sharpening's strength, then the shares that local exposure takes from dark and from
-    /// bright places, then a spare value.
+    /// bright places, then the brightest value that the canvas shows, encoded as sRGB.
     sharpen: [f32; 4],
 }
 
@@ -133,6 +134,19 @@ pub(crate) struct FinalIds {
     pub(crate) blank_outline: u32,
 }
 
+impl FinalIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            settings: ids.buffers(1),
+            group: ids.groups(1),
+            blank_lut: ids.textures(1),
+            lut_sampler: ids.samplers(1),
+            blank_outline: ids.textures(1),
+        }
+    }
+}
+
 /// What the final pass reads of the outline effect: the mask's texture, and the outline's
 /// settings with its width in pixels of the canvas.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -184,6 +198,8 @@ pub(crate) struct FinalPass {
     hdr: bool,
     /// The flags of the pass's settings: whether the scene color holds display color.
     flags: u32,
+    /// The brightest linear value that the canvas shows, where 1 is white.
+    brightest: f32,
     /// The pipeline's id in the builder's cache, once the pass has asked for it.
     pipeline: Option<u32>,
     /// The bloom build's pipeline's id, once a frame with bloom asked for it.
@@ -260,6 +276,7 @@ impl FinalPass {
             resolve: false,
             hdr,
             flags: if hdr { 0 } else { OutputUniform::DISPLAY_COLOR },
+            brightest: scene_color.brightest_value(),
             pipeline: None,
             bloom_pipeline: None,
             present: None,
@@ -483,6 +500,14 @@ impl FinalPass {
             ..FinalUniform::default()
         };
         settings.output.set_render_size(inputs.render_size);
+        settings.sharpen[3] = if self.brightest > 1.0 {
+            linear_to_srgb(self.brightest)
+        } else {
+            1.0
+        };
+        if self.brightest > 1.0 {
+            settings.output.flags |= OutputUniform::BRIGHT_SCREEN;
+        }
         if let Some(vignette) = inputs.grading.vignette {
             settings.output.flags |= OutputUniform::VIGNETTE;
             settings.vignette = vignette.uniform();
@@ -567,6 +592,7 @@ impl FinalPass {
     /// Records the creation of the settings buffer, the blank color grading table and the blank
     /// outline texture, each of one texel, and the table's linear sampler, which clamps at the
     /// table's edges.
+    #[optimize(size)]
     fn create_objects(list: &mut DrawList, ids: FinalIds) -> Result<(), RecordError> {
         list.push(
             Op::CreateBuffer,
@@ -650,8 +676,14 @@ impl FinalPass {
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
     /// replaced the GPU. The pipeline keeps its id, which the cache creates again.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
         self.created = false;
         self.uploaded = None;
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
         self.bound = None;
         if let Some(present) = self.present.as_mut() {
             present.bound = None;
@@ -819,6 +851,42 @@ mod tests {
                 assert_eq!(settings.output.exposure, 1.0);
             }
         }
+    }
+
+    #[test]
+    fn a_bright_screen_takes_its_flag_and_its_brightest_value() {
+        check_flag("BRIGHT_SCREEN", OutputUniform::BRIGHT_SCREEN);
+        let settings = |scene: SceneColor, resolve: bool| {
+            let mut list = DrawList::with_capacity(256);
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            let mut pass = FinalPass::new(IDS, scene, Antialias::Msaa);
+            pass.set_resolves(resolve);
+            pass.prepare(
+                &mut list,
+                &mut arena,
+                &inputs(Grading::default()),
+                false,
+                true,
+            )
+            .unwrap();
+            pass.uploaded.unwrap()
+        };
+        let hdr = SceneColor::from_format(format::RGBA16_FLOAT);
+        for resolve in [false, true] {
+            // White and below leave the settings of every other screen.
+            for brightest in [1.0, 0.5, f32::NAN] {
+                let plain = settings(hdr.brightest(brightest), resolve);
+                assert_eq!(plain, settings(hdr, resolve));
+                assert_eq!(plain.sharpen[3], 1.0);
+            }
+            let bright = settings(hdr.brightest(4.0), resolve);
+            assert_ne!(bright.output.flags & OutputUniform::BRIGHT_SCREEN, 0);
+            assert!((bright.sharpen[3] - linear_to_srgb(4.0)).abs() < 1e-6);
+        }
+        // The 8-bit path holds no light past white.
+        let eight_bit = SceneColor::EIGHT_BIT.brightest(4.0);
+        assert_eq!(eight_bit, SceneColor::EIGHT_BIT);
     }
 
     #[test]
@@ -1027,9 +1095,9 @@ mod tests {
             },
         );
         assert_ne!(settings.output.flags & OutputUniform::SHARPEN, 0);
-        assert_eq!(settings.sharpen, [0.5, 0.0, 0.0, 0.0]);
+        assert_eq!(settings.sharpen, [0.5, 0.0, 0.0, 1.0]);
         let (_, settings, _) = prepared(format::RGBA16_FLOAT, Antialias::Msaa, Grading::default());
         assert_eq!(settings.output.flags & OutputUniform::SHARPEN, 0);
-        assert_eq!(settings.sharpen, [0.0; 4]);
+        assert_eq!(settings.sharpen, [0.0, 0.0, 0.0, 1.0]);
     }
 }

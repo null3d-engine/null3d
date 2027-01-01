@@ -51,6 +51,8 @@ export interface CoreGlue extends CoreErrors {
 		gpuOcclusion: boolean,
 		directDraws: boolean,
 		shadowDepthBits: number,
+		leaveOutUnseen: boolean,
+		brightest: number,
 	): number;
 	/**
 	 * Counts the frame chunk that job worker `index` held when its loop failed as done and as
@@ -201,12 +203,6 @@ export interface CoreGlue extends CoreErrors {
 	patchRanges(frame: number): number;
 	/** True when the last recorded frame rebuilt its draw tables after a structure change. */
 	drawTablesRebuilt(): boolean;
-	/**
-	 * True when the last compiled frame stores the camera's multisampled color between render
-	 * passes, as a copy of the scene in the middle of the frame makes it, so MSAA's samples leave
-	 * tile memory.
-	 */
-	sceneSamplesLeaveTiles(): boolean;
 	/** True when the last recorded frame's still view has accumulated enough frames to rest. */
 	frameRests(): boolean;
 	/**
@@ -264,6 +260,17 @@ export interface CoreGlue extends CoreErrors {
 	debugLineArrays(field: number): number;
 	/** Draws the first `points` points of the debug line arrays in the next recorded frame. */
 	drawDebugLines(points: number): number;
+	/**
+	 * Makes room for `capsules` capsules of capsule shadows, keeping those written. The array can
+	 * move, so its address must be read again.
+	 */
+	reserveCapsules(capsules: number): number;
+	/** The address of the capsules' array, seven 64-bit floats for each capsule. */
+	capsuleRecords(): number;
+	/** Sets how many capsules the scene gives, from the next recorded frame on. */
+	setCapsules(capsules: number): number;
+	/** Sets capsule shadows' strength from the call values block, from the next frame on. */
+	setCapsuleStrength(): number;
 	/**
 	 * Creates an instance batch. With `rowValues`, each row has a color and four values of its
 	 * own, which shaders read.
@@ -621,6 +628,13 @@ export interface CoreGlue extends CoreErrors {
 	/** The GPU bytes of every mesh: the mesh pages' buffers and the texture of morph deltas. */
 	meshMemoryBytes(): number;
 	/**
+	 * Sets the GPU memory in KiB that the meshes (`MEMORY_LIMIT_GEOMETRY`) or the shadow maps
+	 * (`MEMORY_LIMIT_SHADOWS`) may take, or 0 for no limit, from the next frame on.
+	 */
+	setMemoryLimit(cost: number, kib: number): number;
+	/** A figure of the memory that has a limit: one of the `MEMORY_COST_*` codes. */
+	memoryCost(figure: number): number;
+	/**
 	 * A material with a linear color and opacity. `shading` is one of the `SHADING_*` codes, and
 	 * `features` holds `MATERIAL_FEATURE_*` bits, fixed from then on, as is the depth bias: three.js's
 	 * polygon offset units and factor. `swayDistance` is the distance from the camera out to which a
@@ -646,7 +660,7 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	setMaterialValue(material: number, param: number): number;
 	/** Sets or clears one row flag (`MATERIAL_FLAG_*`) of a material after its creation. */
-	setMaterialFlag(material: number, bit: number, enabled: number): number;
+	setMaterialFlag(material: number, bit: number, on: boolean): number;
 	/**
 	 * Changes `count` custom values of a material, the first call values, from float `at` of its row
 	 * of custom values: a custom material's uniform, as the shader compiler placed it.
@@ -809,6 +823,15 @@ export interface CoreGlue extends CoreErrors {
 	 * `own`, the cloud layers in the block cast the shadows, in the place of the sky's.
 	 */
 	setCloudShadows(own: boolean): number;
+	/**
+	 * Sets the terrain height map that casts the far sun shadow past the last cascade: `size`
+	 * meters along each side centered on the origin, `resolution` samples along each side, the
+	 * share `intensity` of the shadow that the sun draws, and `heights` row by row from the ground's
+	 * low z corner. Returns 0 when it takes the map.
+	 */
+	setHeightMap(size: number, resolution: number, intensity: number, heights: Float32Array): number;
+	/** Clears the terrain height map that casts the far sun shadow. */
+	clearHeightMap(): number;
 	/**
 	 * 1 while a reflection probe waits for its first capture or for one that a recapture asked
 	 * for, and 0 otherwise.
@@ -1031,10 +1054,9 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	setLightMapTexture(light: number, texture: number, size: number): number;
 	/**
-	 * Gives light `to` a copy of light `from`'s picture from pixels, in a place of its own: the
-	 * picture of a light that `scene.clone` copies. A picture from a texture is not copied.
+	 * Lets light `to` show light `from`'s picture from the same place; 1, or 0 when `from` has none.
 	 */
-	copyLightImage(from: number, to: number): number;
+	shareLightImage(from: number, to: number): number;
 	/** Takes a light's image away. */
 	removeLightImage(light: number): number;
 	/** Draws the physical sky from its tables while `on`, else the analytic sky in its place. */
@@ -1057,6 +1079,29 @@ export interface CoreGlue extends CoreErrors {
 	setScenePassEnabled(place: number, enabled: boolean): number;
 	/** Gives the scene pass of a view place a cadence of one frame in `every`, without a compile. */
 	setScenePassEvery(place: number, every: number): number;
+	/**
+	 * Makes room for `words` 32-bit words of the boxes that `setPassSurfaces` reads or the heights
+	 * that `setGroundCover` reads, and returns their address.
+	 */
+	coverStaging(words: number): number;
+	/**
+	 * Names the surfaces that show a reflection pass, as `count` boxes in the staging words: the
+	 * least x, y and z of each as floats, then the greatest. The pass then draws only in frames
+	 * whose cameras may see one of them. Below 0, it draws whatever the cameras see.
+	 */
+	setPassSurfaces(place: number, count: number): number;
+	/**
+	 * Sets the ground that hides what is behind it: a square about the origin with `side` cells
+	 * along each side, whose lowest heights are in the staging words. The call values hold its width
+	 * in meters. A `side` of 0 takes it away.
+	 */
+	setGroundCover(side: number): number;
+	/**
+	 * Sets how the ground of `setGroundCover` draws, from the call values: the x, y and z of the
+	 * place that picked its cells, the width of the finest cells in meters, and the widest cell for
+	 * each meter of its distance from that place. While `drawn` is false, the ground hides nothing.
+	 */
+	setGroundCells(drawn: boolean): number;
 	/** Creates a texture that shows the target of a scene pass's view place; 0 on failure. */
 	createPassTexture(place: number, width: number, height: number): number;
 	/** The message of the last render graph error, with the passes and resources by name. */
@@ -1162,12 +1207,13 @@ export interface CoreGlue extends CoreErrors {
 	 * that a later plan replaced, so the thread that draws skips it.
 	 */
 	planEpoch(): number;
-	/** The taps of each step of the subsurface blur, from the next frame on: 0 draws none. */
+	/** The taps of each step of the subsurface blur, from the next frame on: 0 draws no blur and lets the lookup draw. */
 	setSubsurfaceTaps(taps: number): number;
 	/**
 	 * Temporal anti-aliasing, a prototype: the history's share in thousandths, 0 for off, whether
 	 * the camera takes its sub-pixel offsets, whether the cheaper path draws, the bits of the
-	 * transparency signals that lower the history, and whether the history follows the exposure.
+	 * transparency signals that lower the history, whether the history follows the exposure, and
+	 * the bits of the temporal upscale, a trial that takes the resolve's place, or 0 without it.
 	 */
 	setTaa(
 		feedback: number,
@@ -1175,6 +1221,7 @@ export interface CoreGlue extends CoreErrors {
 		phone: boolean,
 		reactive: number,
 		exposure: boolean,
+		upscale: number,
 	): number;
 	/** Turns automatic exposure on with the post-processing values' settings, or off. */
 	setAutoExposure(on: boolean): number;
@@ -1223,6 +1270,10 @@ export interface CoreGlue extends CoreErrors {
 	particleSubMatrices(id: number): number;
 	/** Emits a particle system's frame, fires its due sub-emitters, and moves its time base. */
 	emitParticleFrame(id: number): number;
+	/** Starts the list of the lights that a system's particles carry again, with room for `count`. */
+	clearParticleLights(id: number, count: number): number;
+	/** Adds light `light`, whose object is `object`, to those that a system's particles carry. */
+	addParticleLight(id: number, light: number, object: number): number;
 	/** Emits `count` particles of a system at once, at the place and velocity in its block. */
 	burstParticles(id: number, count: number): number;
 	/**
@@ -1311,7 +1362,8 @@ export interface CoreGlue extends CoreErrors {
 	/**
 	 * Readies the bounce light's measure while control slot `slot` is not 0, and has it count in
 	 * run `run`, from 1, each count raising the slot once it is in engine memory. A run of 0 counts
-	 * nothing, and a slot of 0 forgets the measure.
+	 * nothing, and a slot of 0 forgets the measure. The highest run, `0xffffffff`, has the light
+	 * rest while it shows nowhere, and the page then only takes each count.
 	 */
 	measureBounce(run: number, slot: number): number;
 	/**
@@ -1434,14 +1486,19 @@ export interface CoreGlue extends CoreErrors {
 	 * The shadow filter's texels on each side, 3 or 5, the frames between two draws of a far
 	 * shadow cascade, from 1 to 8, whether a far cascade draws out of turn to follow a moving
 	 * caster, the taps of the disc that blends the soft edges of a light with an angular size, or
-	 * 0 for none, and, as the first call value, the share of each cascade's length over which it
-	 * blends into the next, from 0 to 0.5, from the next frame on.
+	 * 0 for none, whether the cascades keep their still casters in a map of their own, and the
+	 * trace steps of each height-map far shadow ray, from the next frame on. The call values give
+	 * the share of each cascade's length over which it blends into the next, from 0 to 0.5, and the
+	 * MiB that the shadow maps may take together before the cascades keep no still casters, or
+	 * `Infinity` for no limit.
 	 */
 	setShadowQuality(
 		filter: number,
 		farInterval: number,
 		followMovers: boolean,
 		softTaps: number,
+		keepStill: boolean,
+		landSteps: number,
 	): number;
 	/**
 	 * How objects and batches pick their meshes' levels of detail, from the next frame on. The call
@@ -1499,6 +1556,10 @@ export interface CoreGlue extends CoreErrors {
 	 * density.
 	 */
 	setFogVolume(on: boolean): number;
+	/** The address of the local fog volumes' block, which a sketch's `setFog` writes. */
+	fogVolumeValues(): number;
+	/** Sets the scene's first `count` local fog volumes from that block, from the next frame on. */
+	setFogVolumes(count: number): number;
 	/** The slices of the volumetric fog's grid, from the next frame on: 0 draws none. */
 	setFogSlices(slices: number): number;
 	/** The governor's halvings of the slices that each frame draws of the volumetric fog's grid. */
@@ -1630,7 +1691,8 @@ export interface CoreGlue extends CoreErrors {
 	updateAnimations(stepUs: number): number;
 }
 
-const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
+/** The core's functions, which a development build looks for as the core loads. */
+export const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'initSync',
 	'engineVersion',
 	'isThreadedBuild',
@@ -1671,7 +1733,6 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'occludedEntries',
 	'patchRanges',
 	'drawTablesRebuilt',
-	'sceneSamplesLeaveTiles',
 	'resetGpu',
 	'drawListAddress',
 	'drawListWords',
@@ -1683,6 +1744,10 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'reserveDebugLines',
 	'debugLineArrays',
 	'drawDebugLines',
+	'reserveCapsules',
+	'capsuleRecords',
+	'setCapsules',
+	'setCapsuleStrength',
 	'createBatch',
 	'createBatchPart',
 	'createSpriteBatch',
@@ -1750,6 +1815,8 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'stageFrames',
 	'unwatchStageLevels',
 	'meshMemoryBytes',
+	'setMemoryLimit',
+	'memoryCost',
 	'createMaterial',
 	'setMaterialValue',
 	'setMaterialValues',
@@ -1779,6 +1846,8 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'captureReflectionProbe',
 	'setProbeSize',
 	'setCloudShadows',
+	'setHeightMap',
+	'clearHeightMap',
 	'probesWaiting',
 	'lightImagesWaiting',
 	'probeGenerator',
@@ -1818,7 +1887,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'lightImage',
 	'finishLightImage',
 	'setLightMapTexture',
-	'copyLightImage',
+	'shareLightImage',
 	'removeLightImage',
 	'setPhysicalSky',
 	'setCloudSteps',
@@ -1827,6 +1896,10 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'removeScenePass',
 	'setScenePassEnabled',
 	'setScenePassEvery',
+	'coverStaging',
+	'setPassSurfaces',
+	'setGroundCover',
+	'setGroundCells',
 	'createPassTexture',
 	'renderGraphMessage',
 	'renderGraphDot',
@@ -1877,6 +1950,8 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'configureParticleEmitter',
 	'particleSubMatrices',
 	'emitParticleFrame',
+	'clearParticleLights',
+	'addParticleLight',
 	'burstParticles',
 	'setDepthPrepass',
 	'setSoftParticles',
@@ -1932,6 +2007,8 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setSkyLayer',
 	'setFog',
 	'setFogVolume',
+	'fogVolumeValues',
+	'setFogVolumes',
 	'setFogSlices',
 	'setFogHalvings',
 	'setDebugView',
@@ -1965,6 +2042,14 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setLayerMask',
 	'setClipEvents',
 	'updateAnimations',
+	'cellsRefused',
+	'frameRests',
+	'setStillEnabled',
+	'pipelinesReplaced',
+	'setListsFades',
+	'setCloudReference',
+	'setBatchOrigin',
+	'setMaterialFlag',
 ];
 
 /** Stack size for each engine thread. */

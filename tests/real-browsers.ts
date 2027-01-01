@@ -79,7 +79,8 @@
 //                       move to the new light on each GPU path, or reflection, which times S1 with
 //                       a reflection pass at a quarter and at half the render size against none,
 //                       or antialias, which times S1 and S4 at Low with FXAA and with MSAA in
-//                       turns on each GPU path,
+//                       turns on each GPU path, or antialias-presets, which times S4 and
+//                       Creek at Medium and High the same way,
 //                       or alpha-mask-cost, which times masked lit quads against opaque ones with
 //                       MSAA and without on each GPU path, or car-paint-cost, which times a
 //                       full-screen panel of the car paint against plain clear-coated metal at
@@ -159,9 +160,9 @@
 //                       stopped, however long the page may take, so a new runner page takes over
 //                       sooner. For a browser in front, as on CI's machines, whose runner page
 //                       writes its heartbeat on time; a page with a quiet time of its own keeps it
-//   --switches <q>      page switches that every page of the plan gets, such as half=on or
-//                       half=on&preset=ultra: the checks plan's image tests then compare the
-//                       scene shaders at half precision with the usual references
+//   --switches <q>      page switches that every page of the plan gets, such as prepass=on or
+//                       prepass=on&preset=ultra: the checks plan's image tests then compare
+//                       pictures with a depth prepass with the usual references
 //   --android <list>    browsers on the Android phone: chrome, chrome-beta, brave, firefox, samsung
 //   --lan <list>        names of runner pages that wait on the local network, as device-browser,
 //                       such as ipad-safari; pages on one device take turns
@@ -1245,6 +1246,7 @@ export const TIMED_PLANS: ReadonlySet<string> = new Set([
 	'texture-cache',
 	'reflection',
 	'antialias',
+	'antialias-presets',
 	'alpha-mask-cost',
 	'car-paint-cost',
 	'car-paint-loop',

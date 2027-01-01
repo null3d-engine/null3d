@@ -621,23 +621,43 @@ describe('a change to the measurement', () => {
 });
 
 describe('the switches of a comparison', () => {
-	test('fix the preset and turn the governor off on every page', () => {
-		expect(COMPARISON_SWITCHES).toEqual(['preset=high', 'governor=off']);
-		expect(comparisonSwitches('s2', '')).toEqual(['preset=high', 'governor=off']);
-		expect(comparisonSwitches('s2', 'shadows=3')).toEqual(['preset=high', 'governor=off']);
+	test('fix the preset and its MSAA, and turn the governor off, on every page', () => {
+		expect(COMPARISON_SWITCHES).toEqual(['preset=high', 'aa=msaa', 'governor=off']);
+		expect(comparisonSwitches('s2', '')).toEqual(['preset=high', 'aa=msaa', 'governor=off']);
+		expect(comparisonSwitches('s2', 'shadows=3')).toEqual([
+			'preset=high',
+			'aa=msaa',
+			'governor=off',
+		]);
 	});
 
 	test('add the switches that one scene needs, so both builds draw its work alike', () => {
 		// S5's page otherwise gives a far character a longer pose interval, so its crowd does less
 		// work than the twin's mixers.
 		expect(SCENE_COMPARISON_SWITCHES).toEqual({ s5: ['anim=every'] });
-		expect(comparisonSwitches('s5', '')).toEqual(['preset=high', 'governor=off', 'anim=every']);
-		expect(ALL_COMPARISON_SWITCHES).toEqual(['preset=high', 'governor=off', 'anim=every']);
+		expect(comparisonSwitches('s5', '')).toEqual([
+			'preset=high',
+			'aa=msaa',
+			'governor=off',
+			'anim=every',
+		]);
+		expect(ALL_COMPARISON_SWITCHES).toEqual([
+			'preset=high',
+			'aa=msaa',
+			'governor=off',
+			'anim=every',
+		]);
 	});
 
 	test('leave out a switch that the command sets itself', () => {
-		expect(comparisonSwitches('s2', 'preset=low&shadows=3')).toEqual(['governor=off']);
-		expect(comparisonSwitches('s5', 'governor=off&anim=every')).toEqual(['preset=high']);
+		// A named preset brings its own mode, named so that both builds draw it.
+		expect(comparisonSwitches('s2', 'preset=low&shadows=3')).toEqual(['aa=fxaa', 'governor=off']);
+		expect(comparisonSwitches('s2', 'preset=ultra')).toEqual(['aa=msaa', 'governor=off']);
+		expect(comparisonSwitches('s2', 'preset=ultra&aa=none')).toEqual(['governor=off']);
+		expect(comparisonSwitches('s5', 'governor=off&anim=every')).toEqual(['preset=high', 'aa=msaa']);
+		// Either name of the anti-aliasing mode takes the place of the comparison's.
+		for (const mode of ['aa=fxaa', 'antialias=none'])
+			expect(comparisonSwitches('s2', mode)).toEqual(['preset=high', 'governor=off']);
 	});
 });
 

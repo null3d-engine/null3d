@@ -4,20 +4,22 @@
 //! The camera marches them in kilometres, from its own place and height, so it can stand under a
 //! layer, inside it or over it. The layers drift with the wind, and their fine detail churns apart
 //! from the drift. Towers rise from the layers that hold them: each cell of a grid over the ground
-//! may hold one, a tower whose surface breaks into lobes as it grows, stands, frays and is
-//! replaced on its own clock.
+//! may hold one, a heap of round heads that swell and shrink as the tower grows, stands, frays and
+//! is replaced on its own clock.
 //!
 //! The renderer works out each layer's values for the frame here, in double precision: the noise
 //! field's place under the camera wraps at the field's period, and the grid's cell under the camera
 //! is a whole number, so a camera far from the origin, or a long drift, loses no precision on the
 //! GPU. The physical sky's uniform block carries the values ([`LayersUniform`]).
 
+use crate::bloom::bytes_of;
+
 /// The most layers.
 pub const MOST_LAYERS: usize = 4;
 
-/// The extinction of a layer at a density of 1, per kilometre: 0.012 per metre. A body hundreds of
-/// metres deep stands opaque, while a march's steps of a few hundred metres still find its thin
-/// edges.
+/// The extinction of a layer at a density of 1, per kilometre: 0.012 per metre. The shadows and the
+/// light under the clouds count it. The march shows the eye a multiple of it, so that a cloud has a
+/// surface.
 pub(crate) const EXTINCTION_PER_DENSITY: f32 = 12.0;
 
 /// The farthest that the layered clouds draw along a ray, in kilometres, as the shaders' march
@@ -369,6 +371,48 @@ impl LayersUniform {
     }
 }
 
+/// How far two places of a pattern lie apart in a slow change, in the field's texels. A place wraps at
+/// [`FIELD_SIZE`], so [`within`] measures the shorter way round for each value with this bound.
+const SLOW_TEXELS: f32 = 0.5;
+/// The bound of a value that the stored light does not read.
+const ANY: f32 = f32::INFINITY;
+/// The most by which each value of a layer moves from one frame to the next in a slow change, as the
+/// wind, the towers' lives, the weather and a camera on its way give.
+const SLOW_LAYER: LayerUniform = LayerUniform {
+    heights: [0.0, 0.0, 0.0, 0.02],
+    shape: [0.2, 0.0, 0.0, 0.0],
+    place: [SLOW_TEXELS, SLOW_TEXELS, ANY, ANY],
+    cells: [ANY; 4],
+    profile: [0.0; 4],
+    weather: [SLOW_TEXELS, SLOW_TEXELS, ANY, 0.01],
+};
+/// The same for the values of all layers.
+pub(crate) const SLOW_LAYERS: LayersUniform = LayersUniform {
+    layered: [0.0, 0.0, 0.05, 0.0],
+    motion: [ANY, ANY, ANY, 0.0],
+    layers: [SLOW_LAYER; MOST_LAYERS],
+};
+
+/// True where each 4-byte float of the block `a` lies within the share `share` of its bound in `most`
+/// from the one in `b`.
+pub(crate) fn within<T: Copy>(a: &T, b: &T, most: &T, share: f32) -> bool {
+    let floats = |block| {
+        bytes_of::<T>(block)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_ne_bytes(*b))
+    };
+    floats(a)
+        .zip(floats(b))
+        .zip(floats(most))
+        .all(|((a, b), most)| {
+            let apart = (a - b).abs();
+            apart <= most * share
+                || most == SLOW_TEXELS && FIELD_SIZE as f32 - apart <= most * share
+        })
+}
+
 impl LayerUniform {
     fn of(
         layer: &CloudLayer,
@@ -423,7 +467,8 @@ impl LayerUniform {
             weather: [
                 wrap(at[0] * weather + seed * 3.0),
                 wrap(at[1] * weather + seed * 5.0),
-                wrap(-rise * DETAIL_RISE * texels * DETAIL_SCALE),
+                // The largest heaps read the detail at half its scale, so it repeats over two periods.
+                (-rise * DETAIL_RISE * texels * DETAIL_SCALE).rem_euclid(2.0 * FIELD_SIZE) as f32,
                 (time * f64::from(layers.growth) / f64::from(layer.lifetime.max(1.0))) as f32,
             ],
         }
@@ -553,5 +598,23 @@ mod tests {
         low.layers[0].top = 100.0;
         let block = LayersUniform::of(&low, 0.0, 1.0, [0.0, 3.0, 0.0]);
         assert_eq!(block.layers[0].heights[2], block.layers[0].heights[1]);
+    }
+
+    #[test]
+    fn the_detail_rises_without_a_jump_for_the_heaps_at_half_its_scale() {
+        let mut one = layers();
+        one.boil = 4.0;
+        let half = |time| {
+            let rise = LayersUniform::of(&one, time, 1.0, [0.0; 3]).layers[0].weather[2];
+            f64::from(rise) * 0.5
+        };
+        let mut last = half(0.0);
+        for second in 1..2000 {
+            let now = half(second as f32);
+            let apart = (now - last).rem_euclid(FIELD_SIZE);
+            let step = apart.min(FIELD_SIZE - apart);
+            assert!(step < 4.0, "the heaps jump {step} texels at {second} s");
+            last = now;
+        }
     }
 }

@@ -1,7 +1,7 @@
 //! The render graph, passes, materials and the post-processing chain.
 //!
-//! - `ao`: ambient occlusion, as three.js's GTAOPass finds it, which darkens the ambient light of
-//!   the camera's opaque pass
+//! - `ao`: ambient occlusion, which counts each depth sample as a thin slab and darkens the ambient
+//!   light of the camera's opaque pass
 //! - `arrays`: meshes from arrays, with normals and tangents computed as three.js computes them
 //! - `background`: what the camera's view draws behind every object: a texture, an environment, a
 //!   cube map or three.js's sky
@@ -77,12 +77,15 @@ pub mod background;
 pub mod bloom;
 pub mod bounce;
 pub mod camera;
+pub mod capsule;
+mod caster_shapes;
 mod cells;
 pub mod chunk_list;
 mod cloud_history;
 pub mod cloud_layers;
 pub mod cloud_noise;
 pub mod cloud_shadow;
+pub(crate) mod cloud_stores;
 mod clouded_light;
 pub mod compute;
 pub mod cpu_culled;
@@ -91,6 +94,7 @@ pub mod debug_lines;
 pub mod debug_view;
 pub mod dfg;
 pub mod dof;
+mod draw_ranges;
 pub mod effects;
 pub mod environment;
 pub mod exposure;
@@ -101,12 +105,14 @@ pub mod fog_volume;
 pub mod frame;
 pub mod frame_data;
 pub mod frame_graph;
+mod frame_step;
 pub(crate) mod fullscreen;
 pub mod geometry;
 pub mod gpu_driven;
 pub mod grading;
 pub mod graph;
 mod id_table;
+pub mod land_shadow;
 pub mod levels;
 pub mod light_grid;
 pub mod light_tables;
@@ -137,8 +143,11 @@ pub mod probes;
 pub mod queries;
 pub mod readback;
 pub mod scope;
+pub mod shadow_memory;
 pub mod shadow_tiles;
 pub mod shadows;
+mod shared_ids;
+pub mod sight;
 mod single_layer;
 pub mod skinning;
 mod sky_light;
@@ -146,12 +155,15 @@ pub mod sky_maps;
 pub mod sorted;
 pub mod ssr;
 pub mod still;
+pub mod still_shadows;
 pub mod subsurface;
+mod sun_reach;
 mod switches;
 pub mod taa;
 pub mod textures;
 pub mod tone_mask;
 mod transmission;
+mod triangle_pass;
 pub mod vertex_draws;
 pub mod view;
 mod view_copy;

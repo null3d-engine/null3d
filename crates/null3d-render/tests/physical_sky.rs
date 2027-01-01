@@ -17,6 +17,7 @@ use null3d_render::background::{Background, BackgroundSource};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{CanvasOutput, FrameBuilder};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
+use null3d_render::graph::RenderScale;
 use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::physical_sky::{Atmosphere, StarMap};
 use null3d_render::physical_sky_light::{AirModel, analytic_stand_in};
@@ -803,6 +804,27 @@ fn a_star_map_draws_in_place_of_the_scattered_stars<B: FrameBuilder>(mut world: 
     assert_eq!(writes(&commands), 1);
     world.renderer.settings_mut().set_star_map(None);
     assert_eq!(writes(&world.step(&mut mock, false)), 0);
+
+    // A new render scale writes the block once for the stars' size, and a sky without stars skips it.
+    world.renderer.settings_mut().set_render_scaling(true);
+    for (stars, scale, expected) in [(1.0, 500, 1), (0.0, 500, 1), (0.0, 750, 0)] {
+        world
+            .renderer
+            .settings_mut()
+            .set_background_source(physical(Atmosphere {
+                stars,
+                ..Atmosphere::default()
+            }));
+        world.render_scale = RenderScale::from_thousandths(scale);
+        let mut written = 0;
+        for _ in 0..4 {
+            world.pipelines_built = world.frame - 1;
+            let commands = world.step(&mut mock, false);
+            assert!(steps(&commands, tables).is_empty());
+            written += writes(&commands);
+        }
+        assert_eq!(written, expected, "stars {stars} at a scale of {scale}");
+    }
 }
 
 /// A scene whose first frame has the sky and its star map at once writes nothing that the frame has

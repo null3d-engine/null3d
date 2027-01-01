@@ -330,7 +330,7 @@ The KTX2 loader transcodes each image at the size that its file stores, with eve
 
 A file larger than the device's maximum texture size fails with [E1412](../errors/E1412.md). The [texture memory budget](../concepts/quality-presets.md#texture-memory) can still drop the largest mip levels of a texture from a file ([budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs)). The GPU then samples a smaller size, such as 2048 x 2048 or less for a 4096 x 4096 map.
 
-Low sets that budget to 256 MiB. Keep the scene under it, or raise it with the `textureMemoryMiB` option of `createEngine` or `quality.set({ textureMemoryMiB })` ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts)). Give the test fewer maps and smaller ones, and leave out the maps that its check does not need.
+Low sets that budget to 256 MiB. Keep the scene under it: only the page's `raiseLimits` option raises it, and the page then no longer tests what Low promises ([Fixed limits](../concepts/quality-presets.md#fixed-limits)). Give the test fewer maps and smaller ones, and leave out the maps that its check does not need.
 
 ### Start the loads together
 
@@ -454,7 +454,7 @@ When the path that you ship matters, test it once on a machine with a GPU. There
 | `?preset=low`, `?preset=medium`, `?preset=high`, `?preset=ultra` | Fix the quality preset, within the GPU path's highest, and it wins over the crash marker: a crashed start does not lower it |
 | `?aa=msaa`, `?aa=fxaa`, `?aa=none` | Set the anti-aliasing mode, in place of the `antialias` option. A phone or tablet without transient attachments still draws FXAA for `msaa` on WebGPU ([Anti-aliasing](../concepts/backends.md#color-and-anti-aliasing-on-each-tier)) |
 | `?min-ratio=1`, `?min-ratio=0` | Set the fewest device pixels per CSS pixel that the scene draws at, in place of the `minPixelRatio` option, or take that floor away ([A floor in CSS pixels](../concepts/quality-presets.md#a-floor-in-css-pixels)) |
-| `?target-fps=display`, `?target-fps=90` | Set the frame rate that the calibration and the governor defend, in place of the `targetFps` option: the display's full rate, or at most that many frames per second ([The target frame rate](../concepts/quality-presets.md#the-target-frame-rate)) |
+| `?target-fps=display`, `?target-fps=90` | Set the minimum frame rate that the calibration and the governor defend, in place of the `targetFps` option: the display's full rate, or that many frames per second. It does not limit the frame rate, as `?fps=` does ([The target frame rate](../concepts/quality-presets.md#the-target-frame-rate)) |
 | `?check=fresh` | Measure the quality preset again, as on a first visit, instead of taking the stored result of an earlier [calibration](../concepts/quality-presets.md#after-the-calibration) |
 | `?builds=fresh` | Start each pipeline build when the first frame asks for it, as on a first visit, instead of building the [stored list](loading-screens.md#repeat-visits) of an earlier start's first frame ahead of it |
 | `?shaders=fresh` | Compile every shader again, as on a first visit, instead of reusing what the browser compiled before |
@@ -498,11 +498,11 @@ Other switches measure what one engine saving costs.
 | --- | --- |
 | `?display-check=off` | Where the page's main thread draws, stop the checks of the display. While the frames run slower than the display, two frame callbacks now and then draw nothing, and the time between them measures the display's refresh rate. The switch measures what they cost |
 | `?cells=off` | Cull every object, with no [grid cell](../concepts/culling.md) out of view skipped first, to measure what skipping cells saves |
+| `?unseen=off` | Keep the earlier WebGPU draw lists: every bucket in each view's bundles, and the direct path's level-only skip of count 0 |
 | `?skinning=compute` | On WebGPU, skin every skinned mesh once per frame in the skinning pass, a compute pass, instead of in the vertex shader of each pass that draws it, to compare the two ([Animation](../api/animation.md#skinned-meshes)) |
 | `?skinning=full`, `?skinning=skip`, `?skinning=narrow` | On WebGPU, skin in the skinning pass with fewer of its savings, to measure each one. `full` skins every character that a view draws in every frame, with normals and tangents as 32-bit floats. `skip` keeps only the skip of unchanged poses, and `narrow` keeps only the 8-bit normals and tangents |
 | `?scene-format=rg11b10`, `?scene-format=rgba16f` | Draw the HDR scene color in the packed small float format, 4 bytes a pixel, or in 16-bit floats, 8 bytes a pixel, where the device can draw it. A transparent canvas always takes 16-bit floats ([GPU tiers and backends](../concepts/backends.md#color-and-anti-aliasing-on-each-tier)) |
 | `?shadowdepth=32` | Store the directional light's shadow map in 32-bit float depth, instead of 16-bit depth, to compare the two ([Shadows](../concepts/shadows.md#bias)) |
-| `?half=on`, `?half=off` | Do the scene shaders' color math at half precision, or at full precision. WebGPU needs the device feature `shader-f16`, and a device without it keeps full precision. `engine.capabilities.halfPrecision` says which one the engine took |
 | `?still-camera=off` | Draw every frame of a view that holds still, without the [still-camera accumulation](../concepts/post-processing.md#still-camera-accumulation): the view neither blends nor rests. Hold mode draws without it too |
 | `?derived-cache=off` | Turn the [cache of derived data](../api/assets.md#the-cache-of-derived-data) off, so every load makes its data again, as on a first visit: KTX2 files transcode, and `assets.cache` keeps nothing |
 | `?join=off` | Keep each custom effect in a pass of its own, with none joined into a group or folded into the final pass, to measure what joining saves |

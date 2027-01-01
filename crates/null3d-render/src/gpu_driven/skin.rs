@@ -76,6 +76,7 @@ use crate::frame::{
 use crate::meshes::MeshStorage;
 use crate::morph::{MORPH_LOCATION, MorphTexture, morph_of};
 use crate::pipelines::{BuildsAhead, Created, DrawKey, PipelineCache};
+use crate::shared_ids::SHARED;
 use crate::skinning::{
     COLOR_LOCATION, JointTexture, SkinnedGate, SkinningMode, skin_of, skinned_format,
     skinned_in_vertex_shader,
@@ -272,8 +273,8 @@ impl Skinning {
             pipelines: [Created::default(); PIPELINES.len()],
             builds: BuildsAhead::default(),
             gate: SkinnedGate::default(),
-            joints: JointTexture::new(ids::JOINTS),
-            morph: MorphTexture::new(ids::MORPHS, ids::MORPH_WEIGHTS),
+            joints: JointTexture::new(SHARED.joints),
+            morph: MorphTexture::new(SHARED.morphs, SHARED.morph_weights),
             computed: 0,
             seen: Vec::new(),
             held: Vec::new(),
@@ -631,6 +632,7 @@ impl Skinning {
     /// Gives each part its region, page by page so that each page's parts lie together: in the
     /// skinned vertex buffer being filled while the region fits `buffer_bytes`, and in the next
     /// buffer otherwise. Starts a segment wherever the page or the buffer changes.
+    #[optimize(size)]
     fn place(&mut self, buffer_bytes: u32) -> Result<(), RecordError> {
         self.segments.clear();
         self.skinned_bytes = [0; MAX_SKINNED_BUFFERS as usize];
@@ -679,6 +681,7 @@ impl Skinning {
     /// Records the creation of the pass's pipelines that the layout's segments need and the GPU
     /// lacks, in the list of `frame`. Returns true when it recorded one. Pipelines come first in a
     /// frame's list.
+    #[optimize(size)]
     pub(super) fn create_pipeline(
         &mut self,
         list: &mut DrawList,
@@ -706,6 +709,7 @@ impl Skinning {
     /// made a skinned vertex buffer again, or the bind group of the joint texture that the vertex
     /// shaders read, which the bundles that draw from them must see.
     #[allow(clippy::too_many_arguments)]
+    #[optimize(size)]
     pub(super) fn apply(
         &mut self,
         list: &mut DrawList,

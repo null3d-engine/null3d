@@ -34,6 +34,8 @@
 //!   view, or leaves it;
 //! - a skinned or morphed caster within the tile's view changes its pose or its weights;
 //! - a caster within the tile's view draws a mesh whose vertices changed;
+//! - a caster within the tile's view comes into its draw range or leaves it, as the camera moves or
+//!   as a row of a batch takes a new range ([`crate::draw_ranges`]);
 //! - the scene's structure changes, as casters may then come or go.
 //!
 //! The frame builder learns which casters moved from the frame's upload list. Moving objects are
@@ -42,8 +44,8 @@
 //! views its sphere touches, before or after its move: one to three of a point light's six faces
 //! for a caster near the light. A pose need not move the sphere, so the module also keeps a stamp
 //! of each skinned or morphed caster's pose, and compares it in each frame while the caster lies
-//! within a shadowed light's range. The stamp also counts the updates of the caster's mesh's
-//! vertices, so a caster whose mesh changed draws its tiles again too. The first update of a mesh
+//! within a shadowed light's range. The stamp also counts the updates of the vertices of
+//! the caster's mesh and its levels, so a caster whose mesh changed draws its tiles again too. The first update of a mesh
 //! changes the scene's structure once, which lists its casters among those that the module
 //! stamps.
 //!
@@ -72,21 +74,27 @@
 use null3d_core::cells::{CELL_SIZE, CellCoords};
 use null3d_core::culling::Frustum;
 use null3d_core::handle::Handle;
+use null3d_core::instances::InstanceBatch;
 use null3d_core::levels::LightLens;
 use null3d_core::lights::{LightShadow, NOT_VISIBLE, VisibleLight, kind};
 use null3d_core::morph::NOT_LINKED;
 use null3d_core::scene::{SceneStorage, flags};
 use null3d_core::snapshot::SCENE_TARGET;
 use null3d_core::world::{HIDDEN_RADIUS, MATRIX_FLOATS};
-use null3d_gpu::drawlist::sizes::{SHADOW_HERO_UNIFORM_BYTES, SHADOW_TILES_UNIFORM_BYTES};
+use null3d_gpu::drawlist::sizes::{
+    SHADOW_ANGULAR_BYTES, SHADOW_ANGULAR_OFFSET, SHADOW_HERO_UNIFORM_BYTES,
+    SHADOW_TILES_UNIFORM_BYTES, SHADOW_UNIFORM_BYTES,
+};
 use null3d_gpu::drawlist::{DrawList, Op, format};
 
 use crate::camera::{Affine, Mat4, ViewDepth, multiply, view_matrix};
+use crate::caster_shapes::{Reshaped, changed_rows};
+use crate::draw_ranges::DrawRanges;
 use crate::frame::{FrameInput, NO_MESH, RecordError, UploadArena};
 use crate::frame_data::FrameUniform;
-use crate::meshes::MeshStorage;
 use crate::pipelines::PassTargets;
-use crate::shadows::{HeroShadow, ShadingCamera, camera_world};
+use crate::shadow_memory::ShadowMaps;
+use crate::shadows::{HeroShadow, MOST_MEASURED, ShadingCamera, camera_world};
 use crate::view::ViewFrame;
 
 /// The most tiles of the shadow atlas.
@@ -101,9 +109,12 @@ pub const MAX_ATLAS_BYTES: u64 = 1 << 30;
 /// A mebibyte, as the atlas's size is counted.
 const MIB: u64 = 1 << 20;
 
-/// The bytes that the atlas of `shape` takes: each layer at 4 bytes a texel.
+/// The bytes of a texel of the atlas: a 32-bit float of depth.
+const TEXEL_BYTES: u32 = 4;
+
+/// The bytes that the atlas of `shape` takes.
 fn atlas_bytes(shape: AtlasShape) -> u64 {
-    u64::from(shape.layers) * u64::from(shape.size) * u64::from(shape.size) * 4
+    u64::from(shape.layers) * u64::from(shape.size) * u64::from(shape.size) * u64::from(TEXEL_BYTES)
 }
 
 /// What the tiles' shadow passes draw into: the atlas's 32-bit float depth, with one sample and no
@@ -124,13 +135,22 @@ pub const POINT_FACES: usize = 6;
 /// this part only.
 const MAX_HALF_ANGLE: f32 = 85.0 * std::f32::consts::PI / 180.0;
 
-/// The near plane of a tile's view, as a share of its light's range.
+/// The near plane of a tile's view, as a share of its light's range. A caster nearer to the light
+/// than this casts no shadow, as the GPU clips it.
+///
+/// A nearer plane would cost depth steps on WebGL2 without `EXT_clip_control`, which maps depth into
+/// -1 to 1. For a range of 500 m, steps near the far end are 1.5 cm there. With a near plane at
+/// 5 cm they would be 15 cm, more than the bias hides. The other paths would lose nothing.
 const NEAR_SHARE: f32 = 1e-3;
 
 /// The texels that the widest shadow filter, the 5 x 5 square, reads past the point it filters. A
 /// tile's view keeps this many texels inside each edge, so the filter never reads past what the
 /// tile drew.
 pub const FILTER_REACH: u32 = 3;
+
+/// The texels that a soft edge's widest disc or search reads past the point it filters. A tile of a
+/// light with an angular size keeps this many texels inside each edge instead.
+pub const SOFT_REACH: u32 = 16;
 
 /// The most tiles that draw again in one frame because a caster or a light moved, apart from
 /// tiles that hold no depth of their light yet (decision record D-61). Two point lights' cubes:
@@ -182,6 +202,8 @@ struct TileKey {
     direction: [f32; 3],
     angle: f32,
     range: f32,
+    /// True while the light's edges draw soft, which widens the tile's view to hold their disc.
+    soft: bool,
     layers: u32,
 }
 
@@ -208,14 +230,22 @@ struct TileShape {
 }
 
 impl TileShape {
-    /// The view of `face` of `light`, for tiles of `size` texels on each side.
-    fn of(light: &LightShadow, face: u32, size: u32) -> Self {
+    /// The view of `face` of `light`, for tiles of `size` texels on each side, with `soft_taps`
+    /// the taps of a soft edge's disc: above 0 while the lights' edges may draw soft.
+    fn of(light: &LightShadow, face: u32, size: u32, soft_taps: u32) -> Self {
         let (direction, half_tan) = if light.kind == kind::POINT {
             (FACE_DIRECTIONS[face as usize], 1.0)
         } else {
             (light.direction, light.angle.min(MAX_HALF_ANGLE).tan())
         };
-        let margin = 1.0 - 2.0 * FILTER_REACH as f32 / size.max(4 * FILTER_REACH) as f32;
+        // A light whose edges draw soft keeps room for its disc. A light with an angular size on
+        // a preset whose taps are 0 draws the fixed filter, so its tile keeps the filter's reach.
+        let reach = if light.angular_size > 0.0 && soft_taps > 0 {
+            SOFT_REACH
+        } else {
+            FILTER_REACH
+        };
+        let margin = 1.0 - 2.0 * reach as f32 / size.max(4 * reach) as f32;
         Self {
             axes: view_axes(direction),
             half_tan: half_tan / margin,
@@ -266,8 +296,8 @@ pub struct TileUniform {
     /// Each tile's texel size per meter of distance from its light, its light's bias and normal
     /// bias in meters, and the tiles of its light: 1 for a spot light, 6 for a point light.
     pub params: [[f32; 4]; MAX_TILES],
-    /// The texels on each side of a tile, the size of one texel in texture coordinates, and the
-    /// texels on each side of the shadow filter's square.
+    /// The texels on each side of a tile, the size of one texel in texture coordinates, the
+    /// texels on each side of the shadow filter's square, and the taps of a soft edge's disc.
     pub kernel: [f32; 4],
 }
 
@@ -282,6 +312,38 @@ impl Default for TileUniform {
 }
 
 const _: () = assert!(std::mem::size_of::<TileUniform>() == SHADOW_TILES_UNIFORM_BYTES as usize);
+
+/// The spot and point lights' angular sizes, laid out at the end of the soft-edge join's
+/// `ShadowSettings` block so a shader without the join keeps the block it had.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TileAngular {
+    /// Four tiles' angular sizes in radians, packed for the uniform layout's sixteen-byte stride.
+    pub values: [[f32; 4]; MAX_TILES / 4],
+}
+
+const _: () = assert!(std::mem::size_of::<TileAngular>() == SHADOW_ANGULAR_BYTES as usize);
+
+impl TileAngular {
+    /// The uniform as bytes, for an upload.
+    pub fn as_bytes(&self) -> &[u8] {
+        // SAFETY: the struct is `repr(C)` and made only of `f32`s, so it has no padding, and any
+        // bytes of it are initialized.
+        unsafe {
+            std::slice::from_raw_parts(
+                (self as *const Self).cast::<u8>(),
+                std::mem::size_of::<Self>(),
+            )
+        }
+    }
+
+    /// True while every tile's angular size is 0.
+    fn is_zero(&self) -> bool {
+        self.values
+            .iter()
+            .all(|group| group.iter().all(|&value| value == 0.0))
+    }
+}
 
 /// The sun's hero tile as receivers read it, laid out as the shaders' `ShadowHero` structure.
 #[repr(C)]
@@ -377,6 +439,10 @@ struct BatchCaster {
     /// True when the batch's material moves its vertices by a vertex offset, so its shadows may
     /// change in every frame.
     sways: bool,
+    /// True when its rows' colors or own values may shape its casters.
+    by_values: bool,
+    /// The updates of the vertices of its mesh and of the mesh's levels.
+    updates: u32,
 }
 
 /// A light that the frame gives tiles: its place in the shadow list, its first tile, its tiles,
@@ -404,6 +470,8 @@ struct HeroSlot {
 #[derive(Debug)]
 pub struct ShadowTiles {
     settings: TileSettings,
+    /// The most texels on each side of the atlas's layers, which the shadow memory limit sets.
+    most_side: u32,
     shape: AtlasShape,
     slots: [Slot; MAX_TILES],
     /// The shape of each tile's view in the frame planned last, for the tiles that lights hold.
@@ -423,6 +491,10 @@ pub struct ShadowTiles {
     uniform: TileUniform,
     /// The uniform that the GPU holds, or `None` before the first upload.
     held: Option<TileUniform>,
+    /// Each tile's light's angular size, at the tail of the join's shadow settings block.
+    angular: TileAngular,
+    /// The angular sizes that the GPU holds, or `None` before the first upload.
+    held_angular: Option<TileAngular>,
     /// The sun's hero tile, which takes the last layer while the light names a hero.
     hero: HeroSlot,
     /// True when the frame planned last had a hero, so a change makes the atlas again.
@@ -438,8 +510,13 @@ pub struct ShadowTiles {
     posed: Vec<u32>,
     /// The instance batches that cast shadows, while `casters_known` holds.
     batches: Vec<BatchCaster>,
+    /// The casters that draw within a range of distances from the camera, while `casters_known`
+    /// holds.
+    ranges: DrawRanges,
     /// The last frame whose draw list created a pipeline.
     last_new_pipeline: u32,
+    /// True from a new shadow tint map until a frame draws its tiles with every pipeline built.
+    new_tints: bool,
 }
 
 impl Default for ShadowTiles {
@@ -448,10 +525,16 @@ impl Default for ShadowTiles {
     }
 }
 
+/// True when the sun's hero has a size to draw a tile of.
+fn draws_a_tile(hero: &HeroShadow) -> bool {
+    hero.bounds.half > 0.0 && hero.bounds.away > 0.0
+}
+
 impl ShadowTiles {
     pub fn new() -> Self {
         Self {
             settings: TileSettings::default(),
+            most_side: u32::MAX,
             shape: AtlasShape { layers: 0, size: 0 },
             slots: [Slot::default(); MAX_TILES],
             shapes: [TileShape::default(); MAX_TILES],
@@ -462,6 +545,8 @@ impl ShadowTiles {
             ranked: Vec::new(),
             uniform: TileUniform::default(),
             held: None,
+            angular: TileAngular::default(),
+            held_angular: None,
             hero: HeroSlot::default(),
             hero_on: false,
             hero_uniform: HeroUniform::default(),
@@ -470,7 +555,9 @@ impl ShadowTiles {
             casters_known: false,
             posed: Vec::new(),
             batches: Vec::new(),
+            ranges: DrawRanges::default(),
             last_new_pipeline: 0,
+            new_tints: false,
         }
     }
 
@@ -478,6 +565,19 @@ impl ShadowTiles {
     /// it.
     pub fn shape(&self) -> Option<AtlasShape> {
         (self.shape.layers > 0).then_some(self.shape)
+    }
+
+    /// The bytes that the atlas takes in a frame of the lights `shadows` with `settings`, where the
+    /// sun's hero object asks for `hero` texels on each side, as [`Self::plan`] will shape it.
+    pub(crate) fn bytes_for(
+        &self,
+        shadows: &[LightShadow],
+        settings: TileSettings,
+        hero: Option<u32>,
+    ) -> u64 {
+        let mut shape = self.shape_for(shadows, settings, hero);
+        shape.size = shape.size.min(self.most_side);
+        atlas_bytes(shape)
     }
 
     /// A tile's view, when the frame planned last draws it.
@@ -504,9 +604,38 @@ impl ShadowTiles {
         self.waiting
     }
 
+    /// The maps that the atlas asks for before the shadow memory limit cuts their side, for the
+    /// lights `shadows` that cast, with `settings` and a hero tile of `hero` texels, if any.
+    pub fn wanted(
+        &self,
+        shadows: &[LightShadow],
+        settings: TileSettings,
+        hero: Option<u32>,
+    ) -> ShadowMaps {
+        let shape = self.shape_for(shadows, settings, hero);
+        ShadowMaps {
+            layers: shape.layers,
+            side: shape.size,
+            texel_bytes: TEXEL_BYTES,
+        }
+    }
+
+    /// Holds the atlas's layers at `side` texels on each side at most, from the next plan on.
+    pub fn set_most_side(&mut self, side: u32) {
+        self.most_side = side.max(1);
+    }
+
     /// The uniform block of the frame planned last.
     pub fn uniform(&self) -> &TileUniform {
         &self.uniform
+    }
+
+    /// Says whether the frame draws tinted shadows, which the lit shaders ask before they sample a
+    /// tint map. The answer is a half step past the filter's fourth value, whose whole part holds
+    /// the taps of a lamp's soft edge.
+    pub fn set_tint(&mut self, on: bool) {
+        let value = &mut self.uniform.kernel[3];
+        *value = value.floor() + if on { 0.5 } else { 0.0 };
     }
 
     /// The sun's hero tile's values for receivers, as the frame planned last read them.
@@ -516,10 +645,13 @@ impl ShadowTiles {
 
     /// Plans the tiles of the frame `input`, with `settings` and the shadow filter's square of
     /// `filter` texels, for the camera's view `camera`, or for no camera: then no tile draws.
-    /// `meshes` says which meshes' vertices changed. `sways` says whether a material, by engine id,
-    /// moves its vertices by a vertex offset, which its casters' shadows follow in every frame; a
-    /// material that holds its casters still leaves its tiles alone. `hero` is the sun's hero
-    /// object, which draws into the atlas's last tile.
+    /// `updates` counts the vertex updates of a mesh, by engine id, and of its levels. `sways` says
+    /// whether the casters with a mesh and a material, by engine id, move their vertices by a vertex
+    /// offset at one of the mesh's levels, which their shadows follow in every frame; a material that
+    /// holds its casters still leaves its tiles alone. `by_values` says whether the colors or the own
+    /// values of a batch's rows may shape its casters. `reshaped` holds the casters whose shapes
+    /// changed without a move. `hero` is the sun's hero object, which draws into the atlas's last
+    /// tile.
     /// Allocates only when more lights cast shadows, or the scene holds more objects, than in any
     /// frame before.
     ///
@@ -532,9 +664,12 @@ impl ShadowTiles {
         input: &FrameInput<'_>,
         settings: TileSettings,
         filter: u32,
+        soft_taps: u32,
         camera: Option<&ViewFrame>,
-        meshes: &MeshStorage,
-        sways: &dyn Fn(u32) -> bool,
+        updates: Updates<'_>,
+        sways: &dyn Fn(u32, u32) -> bool,
+        by_values: &dyn Fn(&InstanceBatch) -> bool,
+        reshaped: &Reshaped,
         hero: Option<HeroShadow>,
     ) -> Result<(), RecordError> {
         self.frames = [None; MAX_TILES];
@@ -542,8 +677,9 @@ impl ShadowTiles {
         self.lit.clear();
         self.hero_uniform = HeroUniform::default();
         let shadows = input.shadow_lights;
-        let hero = hero.filter(|hero| hero.bounds.half > 0.0 && hero.bounds.away > 0.0);
-        let shape = self.shape_for(shadows, settings, hero.map(|hero| hero.size));
+        let hero = hero.filter(draws_a_tile);
+        let mut shape = self.shape_for(shadows, settings, hero.map(|hero| hero.size));
+        shape.size = shape.size.min(self.most_side);
         let bytes = atlas_bytes(shape);
         if bytes > MAX_ATLAS_BYTES {
             return Err(RecordError::ShadowAtlasTooLarge {
@@ -568,15 +704,19 @@ impl ShadowTiles {
         for lit in &self.lit {
             let light = &shadows[lit.shadow as usize];
             for face in 0..lit.faces {
-                self.shapes[(lit.first + face) as usize] = TileShape::of(light, face, shape.size);
+                self.shapes[(lit.first + face) as usize] =
+                    TileShape::of(light, face, shape.size, soft_taps);
             }
         }
-        self.mark_moved_casters(input, shadows, meshes, sways);
-        self.mark_posed_casters(input, shadows, meshes, sways);
-        self.mark_moved_batches(input, shadows);
+        self.mark_moved_casters(input, shadows, updates, sways, by_values);
+        self.mark_posed_casters(input, shadows, updates, sways);
+        self.mark_moved_batches(input, shadows, updates);
+        self.mark_reshaped(input, shadows, reshaped);
+        self.mark_crossed(input, shadows, camera);
         self.uniform = TileUniform::default();
+        self.angular = TileAngular::default();
         let size = shape.size as f32;
-        self.uniform.kernel = [size, 1.0 / size, filter as f32, 0.0];
+        self.uniform.kernel = [size, 1.0 / size, filter as f32, soft_taps as f32];
         let mut fresh = 0;
         for k in 0..self.lit.len() {
             let lit = self.lit[k];
@@ -594,9 +734,11 @@ impl ShadowTiles {
                     direction: light.direction,
                     angle: light.angle,
                     range: light.range,
+                    soft: light.angular_size > 0.0 && soft_taps > 0,
                     layers: light.layers,
                 };
                 self.uniform.view_proj[tile] = view.view_proj;
+                self.angular.values[tile / 4][tile % 4] = light.angular_size;
                 // The tile count shares the fourth value with the light's shadow intensity, which
                 // takes half a step each: the count is the whole part and the intensity twice the
                 // rest, so neither needs a value of its own.
@@ -787,9 +929,20 @@ impl ShadowTiles {
         if created_pipelines {
             self.last_new_pipeline = frame;
         }
-        if !draws || !crate::pipelines::built_by(self.last_new_pipeline, pipelines_built) {
+        if !draws {
+            // The passes of a frame that only loads do not run, so its tiles hold nothing.
+            self.forget_planned();
             return;
         }
+        if !crate::pipelines::built_by(self.last_new_pipeline, pipelines_built) {
+            // A caster draws nothing while its pipeline builds. The tiles of a new tint map may
+            // still have no color, so none of them waits under the redraw cap until they do.
+            if self.new_tints {
+                self.forget_planned();
+            }
+            return;
+        }
+        self.new_tints = false;
         for (slot, drawn) in self.slots.iter_mut().zip(&self.frames) {
             if drawn.is_some() {
                 slot.clean = true;
@@ -799,6 +952,13 @@ impl ShadowTiles {
             && self.frames[tile as usize].is_some()
         {
             self.hero.clean = true;
+        }
+    }
+
+    /// Counts the tiles that the frame planned last draws as tiles that hold nothing.
+    fn forget_planned(&mut self) {
+        for (slot, planned) in self.slots.iter_mut().zip(&self.frames) {
+            slot.held &= planned.is_none();
         }
     }
 
@@ -814,11 +974,23 @@ impl ShadowTiles {
         uniform: u32,
         offset: u32,
     ) -> Result<(), RecordError> {
-        let tiles = !self.lit.is_empty() || self.hero.key.is_some();
+        let tints = |uniform: &TileUniform| uniform.kernel[3].fract() != 0.0;
+        let tiles = !self.lit.is_empty()
+            || self.hero.key.is_some()
+            || tints(&self.uniform)
+            || self.held.as_ref().is_some_and(tints);
         if tiles && self.held.as_ref() != Some(&self.uniform) {
             let (at, bytes) = arena.push(self.uniform.as_bytes())?;
             list.push(Op::WriteBuffer, &[uniform, offset, at, bytes])?;
             self.held = Some(self.uniform);
+        }
+        // The soft-edge join's angular sizes follow the clouds, on the joined shaders alone.
+        let angular = tiles && (self.held_angular.is_some() || !self.angular.is_zero());
+        if angular && self.held_angular.as_ref() != Some(&self.angular) {
+            let (at, bytes) = arena.push(self.angular.as_bytes())?;
+            let angular_offset = offset + (SHADOW_ANGULAR_OFFSET - SHADOW_UNIFORM_BYTES);
+            list.push(Op::WriteBuffer, &[uniform, angular_offset, at, bytes])?;
+            self.held_angular = Some(self.angular);
         }
         // A hero that the light turned off writes its cleared values once, so receivers stop
         // reading its layer.
@@ -841,10 +1013,19 @@ impl ShadowTiles {
             .try_reserve(slots.saturating_sub(self.posed.len()))
     }
 
-    /// Makes every tile draw again in this frame, as after a material moved its casters' vertices.
-    pub fn forget_drawn(&mut self) {
+    /// Makes every tile draw again in this frame.
+    pub(crate) fn forget_drawn(&mut self) {
         self.slots.iter_mut().for_each(|slot| slot.clean = false);
         self.hero.clean = false;
+    }
+
+    /// Makes every tile draw again in this frame as one that holds nothing, as after the shadow tint
+    /// map came up new: a tile that waited for a later frame would show its light's shadows without
+    /// their color.
+    pub(crate) fn forget_held(&mut self) {
+        self.new_tints = true;
+        self.forget_drawn();
+        self.slots.iter_mut().for_each(|slot| slot.held = false);
     }
 
     /// Forgets what the GPU holds, after the thread that draws replaced the GPU: every tile draws
@@ -856,6 +1037,7 @@ impl ShadowTiles {
         });
         self.hero = HeroSlot::default();
         self.held = None;
+        self.held_angular = None;
         self.held_hero = None;
         self.last_new_pipeline = 0;
     }
@@ -865,12 +1047,14 @@ impl ShadowTiles {
     /// some light casts and the settings stay. The hero takes the last layer, which lights never
     /// fill, so naming one costs them no tile. Every layer of an array texture has the same size,
     /// so a hero tile finer than the preset's lights take sets the size of all of them.
-    fn shape_for(
+    pub(crate) fn shape_for(
         &self,
         shadows: &[LightShadow],
         settings: TileSettings,
         hero: Option<u32>,
     ) -> AtlasShape {
+        let hero_size = hero.unwrap_or(0);
+        let hero = u32::from(hero.is_some());
         let tiles: u32 = shadows
             .iter()
             .map(|light| match light.kind {
@@ -879,8 +1063,6 @@ impl ShadowTiles {
                 _ => 0,
             })
             .sum();
-        let hero_size = hero.unwrap_or(0);
-        let hero = u32::from(hero.is_some());
         let room = (MAX_TILES as u32).saturating_sub(hero);
         let mut lights = tiles.min(settings.tiles).min(room);
         if settings == self.settings && hero == u32::from(self.hero_on) {
@@ -930,8 +1112,9 @@ impl ShadowTiles {
             }
         }
 
-        // The lights that win tiles, in rank order, within the atlas's layers.
-        let mut left = self.shape.layers;
+        // The lights that win tiles, in rank order, within the atlas's layers. The hero's layer is
+        // not theirs.
+        let mut left = self.shape.layers - u32::from(self.hero_on);
         let mut winners = 0;
         for k in 0..self.ranked.len() {
             let light = &shadows[self.ranked[k].1 as usize];
@@ -1001,6 +1184,7 @@ impl ShadowTiles {
                             direction: [0.0; 3],
                             angle: 0.0,
                             range: 0.0,
+                            soft: false,
                             layers: 0,
                         });
                         slot.clean = false;
@@ -1043,14 +1227,15 @@ impl ShadowTiles {
         &mut self,
         input: &FrameInput<'_>,
         shadows: &[LightShadow],
-        meshes: &MeshStorage,
-        sways: &dyn Fn(u32) -> bool,
+        updates: Updates<'_>,
+        sways: &dyn Fn(u32, u32) -> bool,
+        by_values: &dyn Fn(&InstanceBatch) -> bool,
     ) {
         let scene = input.scene;
         let slots = scene.slots().high_water() as usize;
         if self.casters.len() < slots {
             if self.reserve(slots).is_err() {
-                self.slots.iter_mut().for_each(|slot| slot.clean = false);
+                self.forget_drawn();
                 self.casters_known = false;
                 return;
             }
@@ -1060,8 +1245,8 @@ impl ShadowTiles {
             self.posed.clear();
             let materials = scene.materials();
             for (slot, caster) in self.casters[..slots].iter_mut().enumerate().skip(1) {
-                *caster = caster_of(input, slot, meshes);
-                if caster.pose != 0 || sways(materials[slot]) {
+                *caster = caster_of(input, slot, updates);
+                if caster.pose != 0 || sways(scene.meshes()[slot], materials[slot]) {
                     // Room for every slot is reserved above, so this never allocates.
                     self.posed.push(slot as u32);
                 }
@@ -1074,7 +1259,7 @@ impl ShadowTiles {
                     .filter(|(_, batch)| batch.shadows() & flags::CAST_SHADOWS != 0)
             };
             if self.batches.try_reserve(casting().count()).is_err() {
-                self.slots.iter_mut().for_each(|slot| slot.clean = false);
+                self.forget_drawn();
                 return;
             }
             let parity = input.parity();
@@ -1083,10 +1268,12 @@ impl ShadowTiles {
                     id,
                     layers: batch.layers(),
                     active: batch.frame_active_count(parity),
-                    sways: sways(batch.material()),
+                    sways: sways(batch.mesh(), batch.material()),
+                    by_values: by_values(batch),
+                    updates: updates(batch.mesh()),
                 }));
-            self.casters_known = true;
-            self.slots.iter_mut().for_each(|slot| slot.clean = false);
+            self.casters_known = self.ranges.restart(input).is_ok();
+            self.forget_drawn();
             return;
         }
         let (mut moved, mut full) = (0, false);
@@ -1098,9 +1285,13 @@ impl ShadowTiles {
                 if slot >= slots || !casts(scene, slot) {
                     continue;
                 }
-                let now = caster_of(input, slot, meshes);
+                let now = caster_of(input, slot, updates);
                 let before = std::mem::replace(&mut self.casters[slot], now);
-                if full || before == now {
+                if before == now {
+                    continue;
+                }
+                self.ranges.moved_object(slot);
+                if full {
                     continue;
                 }
                 if moved % MARKED_CHECK_ROWS == 0 && self.all_marked() {
@@ -1113,13 +1304,19 @@ impl ShadowTiles {
         }
     }
 
-    /// Marks the tiles whose views a row of a casting batch touches, before or after its move, as
-    /// tiles that must draw, for each row that the batch's update changed in this frame. A batch
-    /// whose active count or layers changed marks every tile, and so does a batch that sways, in
-    /// every frame, as its rows may cast anywhere. The row scan stops once every tile of
+    /// Marks the tiles whose views a row of a casting batch touches, before or after a change, as
+    /// tiles that must draw, for each row whose caster the batch's update changed in this frame
+    /// ([`changed_rows`]). New vertices of the batch's mesh, or of one of its levels, count for every
+    /// row. A batch whose active count or layers changed marks every tile, and so does a batch that
+    /// sways, in every frame, as its rows may cast anywhere. The row scan stops once every tile of
     /// the frame's lights must draw, so a large batch that moves costs little more than one that
-    /// stands still; later batches still record their active count and layers.
-    fn mark_moved_batches(&mut self, input: &FrameInput<'_>, shadows: &[LightShadow]) {
+    /// stands still; later batches still record what they hold.
+    fn mark_moved_batches(
+        &mut self,
+        input: &FrameInput<'_>,
+        shadows: &[LightShadow],
+        updates: Updates<'_>,
+    ) {
         if !self.casters_known {
             return;
         }
@@ -1132,52 +1329,143 @@ impl ShadowTiles {
                 all = true;
                 continue;
             };
-            let (layers, active) = (batch.layers(), batch.frame_active_count(parity));
-            if known.sways {
+            let now = BatchCaster {
+                layers: batch.layers(),
+                active: batch.frame_active_count(parity),
+                updates: updates(batch.mesh()),
+                ..known
+            };
+            self.batches[k] = now;
+            if known.sways || now.layers != known.layers || now.active != known.active {
                 all = true;
                 continue;
             }
-            if layers != known.layers || active != known.active {
-                self.batches[k] = BatchCaster {
-                    layers,
-                    active,
-                    ..known
-                };
-                all = true;
+            if all || full {
                 continue;
             }
-            if all || full || batch.frame() != input.frame {
+            if now.updates != known.updates {
+                self.mark_rows(input, shadows, batch);
+            }
+            if batch.frame() != input.frame {
                 continue;
             }
-            let (now, before) = (batch.world(parity), batch.world(parity ^ 1));
-            let cells = batch.cells();
-            'rows: for range in batch.changed_ranges() {
-                let (start, end) = (
-                    range.start as usize,
-                    (range.start + range.count).min(active),
-                );
-                for (row, &cell) in cells.iter().enumerate().take(end as usize).skip(start) {
-                    if (row - start) % MARKED_CHECK_ROWS == 0 && self.all_marked() {
-                        full = true;
-                        break 'rows;
-                    }
-                    let (before, now) = (before.sphere(row), now.sphere(row));
-                    if before == now {
-                        continue;
-                    }
-                    let caster = |sphere| Caster {
-                        sphere,
-                        cell: table.coords(cell),
-                        layers,
-                        ..Caster::default()
-                    };
-                    self.mark(shadows, &caster(before), &caster(now));
+            let left = batch.cells_left().unwrap_or_else(|| {
+                // Rows left so many cells that where they stood is not known.
+                self.mark_layers(shadows, now.layers);
+                &[]
+            });
+            let (world, before) = (batch.world(parity), batch.world(parity ^ 1));
+            let mut marked = 0;
+            changed_rows(batch, parity, now.by_values, |row| {
+                if marked % MARKED_CHECK_ROWS == 0 && self.all_marked() {
+                    full = true;
+                    return false;
                 }
-            }
+                marked += 1;
+                let cell = table.coords(batch.cells()[row]);
+                let caster = |sphere, cell| Caster {
+                    sphere,
+                    cell,
+                    layers: now.layers,
+                    ..Caster::default()
+                };
+                let now = caster(world.sphere(row), cell);
+                // The batch knows that the row left one of these cells, not which one. A caster
+                // stands at the same place in few of them, so the others seldom cost a draw.
+                let cells = if batch.changed_cell(row as u32) {
+                    left
+                } else {
+                    std::slice::from_ref(&cell)
+                };
+                for &cell in cells {
+                    self.mark(shadows, &caster(before.sphere(row), cell), &now);
+                }
+                true
+            });
         }
         if all {
-            self.slots.iter_mut().for_each(|slot| slot.clean = false);
-            self.hero.clean = false;
+            self.forget_drawn();
+        }
+    }
+
+    /// Marks the tiles that a caster whose shape changed can draw into, as tiles that must draw. A
+    /// hidden caster, one that shares no layer with a light and one out of its reach mark none of
+    /// its tiles.
+    fn mark_reshaped(
+        &mut self,
+        input: &FrameInput<'_>,
+        shadows: &[LightShadow],
+        reshaped: &Reshaped,
+    ) {
+        if !self.casters_known {
+            return;
+        }
+        for (k, &slot) in reshaped.slots.iter().enumerate() {
+            if k % MARKED_CHECK_ROWS == 0 && self.all_marked() {
+                return;
+            }
+            let caster = self.casters[slot as usize];
+            self.mark(shadows, &caster, &caster);
+        }
+        for &id in &reshaped.batches {
+            if let Ok(batch) = input.batches.get(id) {
+                self.mark_rows(input, shadows, batch);
+            }
+        }
+    }
+
+    /// Marks the tiles that a caster can draw into, as tiles that must draw, for each caster that
+    /// came into its draw range or left it since the frame before.
+    fn mark_crossed(
+        &mut self,
+        input: &FrameInput<'_>,
+        shadows: &[LightShadow],
+        camera: &ViewFrame,
+    ) {
+        if !self.casters_known {
+            return;
+        }
+        let mut ranges = std::mem::take(&mut self.ranges);
+        ranges.find(input, camera.camera, |crossing| {
+            let caster = Caster {
+                sphere: crossing.sphere,
+                cell: crossing.cell,
+                layers: crossing.layers,
+                ..Caster::default()
+            };
+            self.mark(shadows, &caster, &caster);
+        });
+        self.ranges = ranges;
+    }
+
+    /// Marks the tiles that the rows of `batch` can draw into where they stand, as tiles that must
+    /// draw. A batch with more rows than are worth a test marks every tile of the lights that share
+    /// a layer with it.
+    fn mark_rows(
+        &mut self,
+        input: &FrameInput<'_>,
+        shadows: &[LightShadow],
+        batch: &InstanceBatch,
+    ) {
+        let parity = input.parity();
+        let table = input.scene.cell_table();
+        let (world, cells) = (batch.world(parity), batch.cells());
+        let rows = batch.frame_active_count(parity) as usize;
+        if rows > MOST_MEASURED {
+            self.mark_layers(shadows, batch.layers());
+            return;
+        }
+        for (row, &cell) in cells.iter().enumerate().take(rows) {
+            if row % MARKED_CHECK_ROWS == 0 && self.all_marked() {
+                return;
+            }
+            let caster = Caster {
+                sphere: world.sphere(row),
+                cell: table.coords(cell),
+                layers: batch.layers(),
+                ..Caster::default()
+            };
+            self.mark(shadows, &caster, &caster);
         }
     }
 
@@ -1190,8 +1478,8 @@ impl ShadowTiles {
         &mut self,
         input: &FrameInput<'_>,
         shadows: &[LightShadow],
-        meshes: &MeshStorage,
-        sways: &dyn Fn(u32) -> bool,
+        updates: Updates<'_>,
+        sways: &dyn Fn(u32, u32) -> bool,
     ) {
         if !self.casters_known {
             return;
@@ -1209,12 +1497,28 @@ impl ShadowTiles {
             if !reached || !casts(input.scene, slot) {
                 continue;
             }
-            let pose = pose_of(input, slot, meshes);
-            if pose != before.pose || sways(input.scene.materials()[slot]) {
+            let pose = pose_of(input, slot, updates);
+            let scene = input.scene;
+            if pose != before.pose || sways(scene.meshes()[slot], scene.materials()[slot]) {
                 let now = Caster { pose, ..before };
                 self.casters[slot] = now;
                 self.mark(shadows, &before, &now);
             }
+        }
+    }
+
+    /// Marks every tile of the lights that share a layer of `layers`.
+    fn mark_layers(&mut self, shadows: &[LightShadow], layers: u32) {
+        for lit in &self.lit {
+            if shadows[lit.shadow as usize].layers & layers != 0 {
+                let tiles = lit.first as usize..(lit.first + lit.faces) as usize;
+                self.slots[tiles]
+                    .iter_mut()
+                    .for_each(|slot| slot.clean = false);
+            }
+        }
+        if self.hero.key.is_some_and(|hero| hero.layers & layers != 0) {
+            self.hero.clean = false;
         }
     }
 
@@ -1264,6 +1568,10 @@ fn faces_of(light: &LightShadow) -> u32 {
     }
 }
 
+/// Counts the updates of the vertices of a mesh, by engine id, and of its levels: 0 for no mesh and
+/// for vertices that never changed.
+type Updates<'a> = &'a dyn Fn(u32) -> u32;
+
 /// True when the object at scene slot `slot` casts shadows. Objects without a mesh, such as the
 /// lights themselves, draw nothing.
 fn casts(scene: &SceneStorage, slot: usize) -> bool {
@@ -1272,7 +1580,7 @@ fn casts(scene: &SceneStorage, slot: usize) -> bool {
 
 /// A scene slot's caster in the frame `input`: its world matrix, bounding sphere, cell and
 /// layers, and its pose.
-fn caster_of(input: &FrameInput<'_>, slot: usize, meshes: &MeshStorage) -> Caster {
+fn caster_of(input: &FrameInput<'_>, slot: usize, updates: Updates<'_>) -> Caster {
     let (scene, parity) = (input.scene, input.parity());
     let world = scene.world(parity);
     Caster {
@@ -1280,25 +1588,20 @@ fn caster_of(input: &FrameInput<'_>, slot: usize, meshes: &MeshStorage) -> Caste
         sphere: world.sphere(slot),
         cell: scene.cell_position(slot as u32, parity).cell,
         layers: scene.layers()[slot],
-        pose: pose_of(input, slot, meshes),
+        pose: pose_of(input, slot, updates),
     }
 }
 
 /// A stamp of the pose that the object at scene slot `slot` draws with in the frame `input`: a
 /// hash of its animated instance's skinning matrices and of its morph weights, with the matrices
-/// of the instance that animates the weights, and of the count of updates of its mesh's vertices
-/// in `meshes`. 0 for an object that is neither skinned nor morphed, and whose mesh's vertices
-/// never changed. Two poses that differ get different stamps, but for a chance of one in 2^64.
-fn pose_of(input: &FrameInput<'_>, slot: usize, meshes: &MeshStorage) -> u64 {
+/// of the instance that animates the weights, and of the vertex updates that `updates` counts for
+/// its mesh. 0 for an object that is neither skinned nor morphed, and whose mesh's vertices never
+/// changed. Two poses that differ get different stamps, but for a chance of one in 2^64.
+fn pose_of(input: &FrameInput<'_>, slot: usize, updates: Updates<'_>) -> u64 {
     let scene = input.scene;
     let skin = scene.skins().get(slot).copied().unwrap_or(0);
     let morph = scene.morphs().get(slot).copied().unwrap_or(0);
-    let updates = scene
-        .meshes()
-        .get(slot)
-        .and_then(|mesh| mesh.checked_sub(1))
-        .and_then(|id| meshes.mesh(id))
-        .map_or(0, |mesh| mesh.updates);
+    let updates = updates(scene.meshes().get(slot).copied().unwrap_or(NO_MESH));
     if skin == 0 && morph == 0 && updates == 0 {
         return 0;
     }
@@ -1420,8 +1723,19 @@ impl TileView {
     /// tiles of `size` texels on each side. A spot light's one tile holds its cone with
     /// [`FILTER_REACH`] texels to spare on each side, so the shadow filter never reads past what
     /// the tile drew. A point light's tiles each hold a quarter turn with the same margin.
-    pub fn of(light: &LightShadow, face: u32, position: [f32; 3], size: u32) -> Self {
-        Self::from_shape(&TileShape::of(light, face, size), light, position, size)
+    pub fn of(
+        light: &LightShadow,
+        face: u32,
+        position: [f32; 3],
+        size: u32,
+        soft_taps: u32,
+    ) -> Self {
+        Self::from_shape(
+            &TileShape::of(light, face, size, soft_taps),
+            light,
+            position,
+            size,
+        )
     }
 
     fn from_shape(shape: &TileShape, light: &LightShadow, position: [f32; 3], size: u32) -> Self {
@@ -1489,6 +1803,20 @@ impl TileView {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_tint_flag_is_a_half_step_that_keeps_the_taps_of_a_soft_lamp() {
+        let mut tiles = ShadowTiles::new();
+        for taps in [0.0, 16.0, 32.0] {
+            tiles.uniform.kernel[3] = taps;
+            for _ in 0..2 {
+                tiles.set_tint(true);
+                assert_eq!(tiles.uniform().kernel[3], taps + 0.5);
+            }
+            tiles.set_tint(false);
+            assert_eq!(tiles.uniform().kernel[3], taps);
+        }
+    }
+
     use null3d_core::cells::CellPosition;
 
     use super::*;
@@ -1505,6 +1833,7 @@ mod tests {
             bias: 0.5,
             normal_bias: 1.0,
             intensity: 1.0,
+            angular_size: 0.0,
             layers: 1,
         }
     }
@@ -1527,7 +1856,7 @@ mod tests {
     fn a_spot_tile_holds_the_cone_with_the_filter_s_reach_to_spare() {
         let light = spot([0.0, -1.0, 0.0], 0.5);
         let at = [2.0, 5.0, -1.0];
-        let view = TileView::of(&light, 0, at, 256);
+        let view = TileView::of(&light, 0, at, 256, 0);
         // A point on the cone's edge, 6 m along it, lands the filter's reach inside the tile.
         let (sin, cos) = 0.5f32.sin_cos();
         let edge = [at[0] + 6.0 * sin, at[1] - 6.0 * cos, at[2]];
@@ -1552,7 +1881,7 @@ mod tests {
     fn a_tile_s_pass_sees_the_light_as_its_camera_and_the_tile_as_its_target() {
         let light = spot([0.0, -1.0, 0.0], 0.5);
         let at = [2.0, 5.0, -1.0];
-        let view = TileView::of(&light, 0, at, 256);
+        let view = TileView::of(&light, 0, at, 256, 0);
         let shading = ShadingCamera {
             view_proj: std::array::from_fn(|k| k as f32),
             view: std::array::from_fn(|k| k as f32 + 20.0),
@@ -1588,12 +1917,70 @@ mod tests {
     }
 
     #[test]
+    fn a_soft_spot_tile_holds_the_cone_with_the_soft_reach_to_spare() {
+        let mut light = spot([0.0, -1.0, 0.0], 0.5);
+        light.angular_size = 0.05;
+        let at = [2.0, 5.0, -1.0];
+        let view = TileView::of(&light, 0, at, 256, 24);
+        let inside = 1.0 - 2.0 * SOFT_REACH as f32 / 256.0;
+        let (sin, cos) = 0.5f32.sin_cos();
+        let edge = [at[0] + 6.0 * sin, at[1] - 6.0 * cos, at[2]];
+        let [x, y, depth] = project(&view.view_proj, edge);
+        let largest = x.abs().max(y.abs());
+        assert!((largest - inside).abs() < 1e-4, "{x} {y}");
+        assert!((0.0..1.0).contains(&depth));
+        let half_tan = 0.5f32.tan() / inside;
+        assert!((view.texel_per_meter - 2.0 * half_tan / 256.0).abs() < 1e-7);
+    }
+
+    #[test]
+    fn a_soft_light_with_no_taps_keeps_the_filter_s_reach_and_view() {
+        // Low draws softShadowSamples 0, so the shader takes the fixed filter and the tile keeps
+        // the hard margin and texels, and a light with an angular size draws the same view as one
+        // without.
+        let hard = spot([0.0, -1.0, 0.0], 0.5);
+        let mut soft = hard;
+        soft.angular_size = 0.15;
+        let at = [2.0, 5.0, -1.0];
+        let shape = TileShape::of(&soft, 0, 1024, 0);
+        let hard_shape = TileShape::of(&hard, 0, 1024, 0);
+        assert_eq!(shape, hard_shape);
+        let soft_shape = TileShape::of(&soft, 0, 1024, 24);
+        let ratio =
+            (1.0 - 2.0 * FILTER_REACH as f32 / 1024.0) / (1.0 - 2.0 * SOFT_REACH as f32 / 1024.0);
+        assert!((soft_shape.half_tan - shape.half_tan * ratio).abs() < 1e-6);
+        let view = TileView::of(&soft, 0, at, 1024, 0);
+        let hard_view = TileView::of(&hard, 0, at, 1024, 0);
+        assert_eq!(view.view_proj, hard_view.view_proj);
+        assert_eq!(view.texel_per_meter, hard_view.texel_per_meter);
+    }
+
+    #[test]
+    fn the_tile_projection_gives_the_light_space_distance_of_a_stored_depth() {
+        let light = spot([0.0, -1.0, 0.0], 0.5);
+        let at = [2.0, 5.0, -1.0];
+        let view = TileView::of(&light, 0, at, 256, 0);
+        let m = &view.view_proj;
+        let row_z = [m[2], m[6], m[10]];
+        let row_w = [m[3], m[7], m[11]];
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let m10 = -dot(row_z, row_w) / dot(row_w, row_w);
+        let m14 = m[14] + m10 * m[15];
+        for distance in [0.5f32, 2.0, 4.0, 8.0] {
+            let point = [at[0], at[1] - distance, at[2]];
+            let [_, _, depth] = project(m, point);
+            let axis = m14 / (depth + m10);
+            assert!((axis - distance).abs() < 1e-4, "{axis} at {distance}");
+        }
+    }
+
+    #[test]
     fn a_point_light_s_six_faces_cover_every_direction() {
         let mut light = spot([0.0; 3], 0.0);
         light.kind = kind::POINT;
         let at = [1.0, 2.0, 3.0];
         for (face, direction) in FACE_DIRECTIONS.iter().enumerate() {
-            let view = TileView::of(&light, face as u32, at, 512);
+            let view = TileView::of(&light, face as u32, at, 512, 0);
             // Straight along the face lands in the middle, and the edge of a quarter turn inside.
             let ahead: [f32; 3] = std::array::from_fn(|k| at[k] + direction[k] * 3.0);
             let [x, y, _] = project(&view.view_proj, ahead);
@@ -1613,7 +2000,7 @@ mod tests {
         light.kind = kind::POINT;
         let at = [3.0, -1.0, 2.0];
         let views: Vec<TileView> = (0..POINT_FACES as u32)
-            .map(|face| TileView::of(&light, face, at, 256))
+            .map(|face| TileView::of(&light, face, at, 256, 0))
             .collect();
         // Directions over a sphere, the cube's edges and corners among them.
         let steps = [-1.0, -0.99, -0.5, -0.1, 0.0, 0.1, 0.5, 0.99, 1.0];
@@ -1646,7 +2033,7 @@ mod tests {
 
     #[test]
     fn wide_cones_stop_at_the_steepest_tile_and_vertical_lights_have_axes() {
-        let view = TileView::of(&spot([0.0, 1.0, 0.0], 1.5), 0, [0.0; 3], 1024);
+        let view = TileView::of(&spot([0.0, 1.0, 0.0], 1.5), 0, [0.0; 3], 1024, 0);
         assert!(view.view_proj.iter().all(|v| v.is_finite()));
         let half_tan = MAX_HALF_ANGLE.tan() / inside(1024);
         assert!((view.texel_per_meter - 2.0 * half_tan / 1024.0).abs() < 1e-6);
@@ -1667,7 +2054,7 @@ mod tests {
         let mut light = spot([0.0; 3], 0.0);
         light.kind = kind::POINT;
         let faces: Vec<TileShape> = (0..POINT_FACES as u32)
-            .map(|face| TileShape::of(&light, face, 512))
+            .map(|face| TileShape::of(&light, face, 512, 0))
             .collect();
         let touched = |center: [f32; 3], radius: f32| -> Vec<usize> {
             (0..POINT_FACES)
@@ -1694,14 +2081,14 @@ mod tests {
         // 5 m behind the camera, the light reaches 5 m into the view through its -z face alone.
         let behind = [0.0, 0.0, 5.0];
         let met: Vec<u32> = (0..POINT_FACES as u32)
-            .filter(|&f| TileShape::of(&light, f, 512).meets(behind, 10.0, &frustum))
+            .filter(|&f| TileShape::of(&light, f, 512, 0).meets(behind, 10.0, &frustum))
             .collect();
         assert_eq!(met, [5]);
         // In front of the camera, every face meets the view.
         let ahead = [0.0, 0.0, -20.0];
         assert!(
             (0..POINT_FACES as u32)
-                .all(|f| TileShape::of(&light, f, 512).meets(ahead, 10.0, &frustum))
+                .all(|f| TileShape::of(&light, f, 512, 0).meets(ahead, 10.0, &frustum))
         );
     }
 

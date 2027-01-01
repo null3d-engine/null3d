@@ -2,7 +2,7 @@
 // frame, with the depth mode that the engine drew and the messages that the sketch posted. ?sketch= names the sketch module from the
 // server's root, with the sketch's own query after it, and ?size= gives the canvas in pixels, such
 // as 320x180. ?transparent starts the engine with a transparent canvas, ?antialias= with an
-// anti-aliasing mode, ?shadowTileSize= with a size of the shadow atlas's tiles, ?shadowTiles= with
+// anti-aliasing mode (MSAA without it, and `preset` for the preset's own), ?shadowTileSize= with a size of the shadow atlas's tiles, ?shadowTiles= with
 // a count of them, and ?pointLightShadows with point light shadows on. The engine reads its own switches: ?hold= the
 // sketch time, ?gpu= the tier, ?depth= the WebGL2 depth mode, ?hdr=off, ?half=, and the thread
 // mode's switches.
@@ -21,6 +21,18 @@ function readSize(text: string | null): [number, number] {
 			`?size=${text ?? ''} is not a size in pixels: use a size such as ?size=320x180.`,
 		);
 	return [width, height];
+}
+
+/**
+ * The anti-aliasing mode that the page asks for. The stored references have multisampled edges,
+ * while the presets below Ultra draw FXAA (D-556), so the page asks for MSAA unless ?antialias=
+ * names a mode. ?antialias=preset leaves the choice to the preset, as an app does that names no
+ * mode. A page at Low keeps its preset's mode too, since the references drawn at Low have it. The
+ * engine's own ?aa= wins over all of these.
+ */
+function antialiasOf(): EngineOptions['antialias'] {
+	const asked = params.get('antialias') ?? (params.get('preset') === 'low' ? 'preset' : 'msaa');
+	return asked === 'preset' ? undefined : (asked as EngineOptions['antialias']);
 }
 
 /**
@@ -57,7 +69,7 @@ run('image', async () => {
 		sketch: sketchUrl(sketch),
 		maxPixelRatio: 1,
 		transparent: params.has('transparent'),
-		antialias: (params.get('antialias') ?? undefined) as EngineOptions['antialias'],
+		antialias: antialiasOf(),
 		shadowTileSize: params.has('shadowTileSize') ? Number(params.get('shadowTileSize')) : undefined,
 		shadowTiles: params.has('shadowTiles') ? Number(params.get('shadowTiles')) : undefined,
 		pointLightShadows: params.has('pointLightShadows') || undefined,
@@ -81,7 +93,7 @@ run('image', async () => {
 	return {
 		tier: engine.capabilities.tier,
 		hdr: engine.capabilities.hdr,
-		halfPrecision: engine.capabilities.halfPrecision,
+		hdrDisplay: engine.capabilities.hdrDisplay,
 		// Whether the engine probed the extension that draws many ranges in one call, which a
 		// picture of the whole-level fallback expects it to lack.
 		multiDraw: engine.capabilities.features.includes('WEBGL_multi_draw'),

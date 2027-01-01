@@ -21,11 +21,15 @@ const MOST_LATE = 0.25;
  * frames and no jump at all. The capture keeps the frames whose image differs from the one before,
  * which are the drawn frames, and waits until it has the number of them that the measure needs.
  * The software GPU draws at a smaller viewport and the camera jumps sooner, so twenty frames hold
- * a whole jump and the four frames after it with less drawing. A capture that reaches the time
- * limit first still measures, and the missing jump fails the test, which names the fault rather
- * than hiding it.
+ * a whole jump and the four frames after it with less drawing. A busy machine can lose the frames
+ * between two jumps, which then follow one another and show nothing after the first. So a capture
+ * that has its frames goes on until they hold the jumps that the measure needs. A capture that
+ * reaches the time limit first still measures, and the missing jump fails the test, which names the
+ * fault rather than hiding it.
  */
 const WANTED_FRAMES = SOFTWARE_GPU ? 20 : 40;
+/** The frames after a jump that the measure reads, unless a test asks for more. */
+const LOOK = 4;
 /** The camera's own period in the drawn frames of the live page. */
 const JUMP = SOFTWARE_GPU ? 12 : 30;
 const CAPTURE_MS = 150_000;
@@ -35,17 +39,36 @@ const READY_MS = 90_000;
 const CONTROL_READY_MS = 45_000;
 const CONTROL_CAPTURE_MS = 60_000;
 
-/** The browser's screencast frames of the live page, until it holds the drawn frames the measure needs. */
+type Frame = ReturnType<typeof decodePngRgba>;
+
+/**
+ * The browser's screencast frames of the live page, until it holds the drawn frames the measure
+ * needs and `leastJumps` jumps with their `look` frames.
+ */
 async function record(
 	page: Page,
 	query: string,
-	{ wantedFrames = WANTED_FRAMES, captureMs = CAPTURE_MS, readyMs = READY_MS } = {},
-) {
+	{
+		wantedFrames = WANTED_FRAMES,
+		captureMs = CAPTURE_MS,
+		readyMs = READY_MS,
+		look = LOOK,
+		leastJumps = 1,
+	} = {},
+): Promise<Frame[]> {
 	if (SOFTWARE_GPU) await page.setViewportSize({ width: 640, height: 360 });
 	await page.goto(`reflection-lag.html?${query}`);
 	await page.waitForFunction('globalThis.__ready === true', undefined, { timeout: readyMs });
 	const session = await page.context().newCDPSession(page);
 	const images: string[] = [];
+	const frames: Frame[] = [];
+	// Decoding takes time in which the browser's recorder could lose frames, so it waits until the
+	// capture has the frames that the measure needs.
+	const decoded = () => {
+		for (const image of images.slice(frames.length))
+			frames.push(decodePngRgba(Buffer.from(image, 'base64'), 'a frame'));
+		return frames;
+	};
 	let presented = 0;
 	let finish = () => {};
 	const enough = new Promise<void>((resolve) => {
@@ -55,8 +78,11 @@ async function record(
 		presented++;
 		// The same canvas frame encodes to the same bytes, so a frame that repeats the last distinct
 		// image is a presentation of it and not a new drawn frame.
-		if (event.data !== images.at(-1)) images.push(event.data);
-		if (images.length >= wantedFrames) finish();
+		if (event.data !== images.at(-1)) {
+			images.push(event.data);
+			if (images.length >= wantedFrames && findJumps(decoded(), look).jumps.length >= leastJumps)
+				finish();
+		}
 		void session.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(() => {});
 	});
 	await session.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 });
@@ -75,16 +101,11 @@ async function record(
 			(Date.now() - started) / 1000
 		).toFixed(1)} s`,
 	);
-	return images.map((frame) => decodePngRgba(Buffer.from(frame, 'base64'), 'a frame'));
+	return decoded();
 }
 
 /** The mean change between two frames over the rows from `from` to `to`, as shares of the height. */
-function change(
-	a: ReturnType<typeof decodePngRgba>,
-	b: ReturnType<typeof decodePngRgba>,
-	from: number,
-	to: number,
-) {
+function change(a: Frame, b: Frame, from: number, to: number) {
 	const { width, height } = a;
 	let sum = 0;
 	let count = 0;
@@ -97,6 +118,31 @@ function change(
 	return sum / count;
 }
 
+/** The change over the rows from `from` to `to` in each transition between two frames. */
+const moves = (frames: readonly Frame[], from: number, to: number) =>
+	frames.slice(1).map((frame, k) => change(frames[k] as Frame, frame, from, to));
+
+/**
+ * The camera's jumps that the measure can read in `frames`, each as its transition and the end of
+ * the window after it, with the change of the scene above the water in each transition.
+ */
+function findJumps(frames: readonly Frame[], look: number) {
+	const above = moves(frames, 0, 0.45);
+	// The first transition is where the page's first presented frame arrives, not a camera move.
+	// On WebGPU that arrival can change more of the top of the frame than any move does, so it must
+	// not set the threshold by which the moves are found.
+	const steps = Math.max(...above.slice(1), 0);
+	const jumps: { at: number; end: number }[] = [];
+	for (let k = 1; k + look + 1 < above.length; k++) {
+		if ((above[k] as number) < steps / 2 || (above[k - 1] as number) >= steps / 2) continue;
+		const next = above.findIndex((move, at) => at > k && move >= steps / 2);
+		const end = Math.min(k + look + 1, next < 0 ? above.length : next);
+		// A capture that misses the frames between two jumps shows nothing after the first.
+		if (end > k + 1) jumps.push({ at: k, end });
+	}
+	return { above, steps, jumps };
+}
+
 /**
  * How much of each jump's change in the water arrives after the frame of the jump itself, at most,
  * looking `look` frames past the jump. Four is the window of a reflection that draws in every frame
@@ -105,34 +151,26 @@ function change(
  * two drawn frames as one moves it out of it. The window ends before the next jump, whose own change
  * is no late arrival. `leastJumps` is the fewest jumps that the examined range must hold.
  */
-function lateShare(frames: ReturnType<typeof decodePngRgba>[], look = 4, leastJumps = 1): number {
-	const above = frames.slice(1).map((frame, k) => change(frames[k] as never, frame, 0, 0.45));
-	const water = frames.slice(1).map((frame, k) => change(frames[k] as never, frame, WATER_FROM, 1));
-	// The first transition is where the page's first presented frame arrives, not a camera move.
-	// On WebGPU that arrival can change more of the top of the frame than any move does, so it must
-	// not set the threshold by which the moves are found.
-	const steps = Math.max(...above.slice(1), 0);
+function lateShare(frames: readonly Frame[], look = LOOK, leastJumps = 1): number {
+	const { above, steps, jumps } = findJumps(frames, look);
+	const water = moves(frames, WATER_FROM, 1);
+	const row = (changes: readonly number[]) => changes.map((move) => move.toFixed(2)).join(' ');
 	let worst = 0;
-	let jumps = 0;
-	let seen = '';
-	for (let k = 1; k + look + 1 < above.length; k++) {
-		if ((above[k] as number) < steps / 2 || (above[k - 1] as number) >= steps / 2) continue;
-		const next = above.findIndex((move, at) => at > k && move >= steps / 2);
-		const end = Math.min(k + look + 1, next < 0 ? above.length : next);
-		// A capture that misses the frames between two jumps shows nothing after the first.
-		if (end === k + 1) continue;
-		jumps++;
-		const share = Math.max(...water.slice(k + 1, end)) / Math.max(water[k] as number, 1e-3);
+	let seen = `; top ${row(above)}`;
+	for (const { at, end } of jumps) {
+		const share = Math.max(...water.slice(at + 1, end)) / Math.max(water[at] as number, 1e-3);
 		if (share <= worst) continue;
 		worst = share;
-		const row = (moves: number[]) => moves.slice(k - 1, end + 1).map((move) => move.toFixed(2));
-		seen = `; the latest, at ${k + 1}: top ${row(above).join(' ')}, water ${row(water).join(' ')}`;
+		const part = (changes: readonly number[]) => row(changes.slice(at - 1, end + 1));
+		seen = `; the latest, at ${at + 1}: top ${part(above)}, water ${part(water)}`;
 	}
 	console.log(
 		`top move ${steps.toFixed(2)} at frame ${above.indexOf(steps) + 1}, ` +
-			`first transition ${above[0]?.toFixed(2)}, ${jumps} jumps in ${above.length} frames${seen}`,
+			`first transition ${above[0]?.toFixed(2)}, ${jumps.length} jumps in ${above.length} frames${seen}`,
 	);
-	expect(jumps, 'the jumps that the examined range holds').toBeGreaterThanOrEqual(leastJumps);
+	expect(jumps.length, 'the jumps that the examined range holds').toBeGreaterThanOrEqual(
+		leastJumps,
+	);
 	return worst;
 }
 
@@ -183,6 +221,8 @@ testInOwnBrowser('the measure sees a reflection that lags', async ({ page }) => 
 				wantedFrames: LAG_FRAMES,
 				readyMs: CONTROL_READY_MS,
 				captureMs: CONTROL_CAPTURE_MS,
+				look: LAG_EVERY * 2,
+				leastJumps: LAG_LEAST_JUMPS,
 			}),
 			LAG_EVERY * 2,
 			LAG_LEAST_JUMPS,

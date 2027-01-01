@@ -38,6 +38,7 @@ use crate::camera::{Mat4, multiply};
 use crate::frame::{RecordError, UploadArena};
 use crate::frame_data::FrameUniform;
 use crate::graph::{RenderScale, Size};
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
 /// The pyramid's levels above its first, ambient occlusion's depth copy. A cell of the coarsest
@@ -144,6 +145,16 @@ pub(crate) struct SsrIds {
     pub(crate) buffer: u32,
     /// The bind group of each step, from this id on.
     pub(crate) first_group: u32,
+}
+
+impl SsrIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            first_group: ids.groups(STEPS as u32),
+        }
+    }
 }
 
 /// The textures that the steps read: the pyramid's levels from the first, ambient occlusion's
@@ -342,8 +353,14 @@ impl SsrPass {
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
     /// replaced the GPU. The pipelines keep their ids, which the cache creates again.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
         self.created = false;
         self.uploaded = None;
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
         self.bound = [0; LEVELS + 1];
     }
 }
@@ -432,11 +449,13 @@ pub(crate) fn write_frame_values(
     // The length of the matrix's y row over x, y and z is the projection's y scale, which a view's
     // rotation keeps: pixels per world unit at a distance of one unit, times half the height.
     let row = |m: &Mat4| (m[1] * m[1] + m[5] * m[5] + m[9] * m[9]).sqrt();
+    // The spare in the fourth value carries the frame's lookup form of light under the surface.
+    let lookup = uniform.reflection_corner[3];
     uniform.reflection_corner = [
         last.drawn.0 as f32,
         last.drawn.1 as f32,
         row(&last.view_proj) * last.drawn.1 as f32 * 0.5,
-        0.0,
+        lookup,
     ];
 }
 

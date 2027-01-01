@@ -132,7 +132,9 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			// The page waits for the first frame and a few more, not for the scene to settle: the
 			// fault shows from the first frame that draws, and a showcase's later loads would take
 			// minutes more. On the software GPU one drawn frame shows it at a smaller size and a
-			// lower preset for the scenes that need one.
+			// lower preset for the scenes that need one: water and terrain lost their WebGL2
+			// context at Medium (run 53030001239), and at Low they still draw the analytic sky
+			// that this check reads (D-587).
 			const mood = sky.mood ? `&mood=${sky.mood}` : '';
 			const preset = sky.preset ?? (SOFTWARE_GPU && SOFTWARE_LOW.has(sky.demo) ? 'low' : PRESET);
 			const fewer = SOFTWARE_GPU ? '&size=320x180&frames=1' : '';

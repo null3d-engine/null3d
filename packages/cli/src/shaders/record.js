@@ -11,6 +11,7 @@ import { createInterface } from 'node:readline';
 import { readArguments, readMilliseconds, UsageError } from '../args.js';
 import { defaultEnvironment, launchBrowser } from '../browser.js';
 import { switchedPath } from '../page.js';
+import { recordedPipelineList, writePipelineLists } from '../pipeline-lists.js';
 import { startDevServer } from '../server.js';
 import {
 	LIVE_MS,
@@ -41,6 +42,7 @@ const OPTIONS = /** @type {const} */ ({
 	'scroll-dwell': { type: 'string' },
 	steps: { type: 'string' },
 	out: { type: 'string', default: 'shader-permutations.txt' },
+	pipelines: { type: 'string' },
 	extra: { type: 'string' },
 	replace: { type: 'boolean', default: false },
 	manual: { type: 'boolean', default: false },
@@ -60,12 +62,12 @@ null3d({ shaders: { list: 'shader-permutations.txt' } }). A production build the
 shader builds of those words. Without a list, it copies the engine's whole shader set, which is
 thousands of files and gigabytes.
 
-Each page loads with the engine's recording switch. A held page loads in hold mode at the low and
-high quality presets, on WebGPU, in its compatibility mode and on WebGL2. A live page loads at every
-quality preset on each GPU path, because a page can switch between the presets while it runs. Each
-page also loads at Low with MSAA on WebGPU, as many phones draw it. A live page draws until its word
-set stops growing: at least 15 seconds, and until 5 seconds pass with no new word, within 60
-seconds. The recorder presses every button of its controls HUD, when it has one. Without --page or
+Each page loads with the engine's recording switch. A held page loads in hold mode at the low,
+high and ultra quality presets, on WebGPU, in its compatibility mode and on WebGL2. A live page
+loads at every quality preset on each GPU path, because a page can switch between the presets while
+it runs. A page that asks for an anti-aliasing mode of its own records the words of that mode. A
+live page draws until its word set stops growing: at least 15 seconds, and until 5 seconds pass
+with no new word, within 60 seconds. The recorder presses every button of its controls HUD, when it has one. Without --page or
 --live, it records / both ways. The words join those that the list holds already, so each level or
 mode can be recorded in a run of its own.
 
@@ -103,7 +105,10 @@ Options:
   --extra <words>           Words to add by hand, as hexadecimal numbers joined by commas, such as
                             0x10,0x14, for a state that no page reaches while it records
   --out <file>              The list to write (shader-permutations.txt)
-  --replace                 Write the recorded words alone, rather than adding them to the list
+  --pipelines <file>        Also write the first-frame pipeline list of each page to this file,
+                            joined to the lists that it holds unless --replace is set
+  --replace                 Write the recorded words alone, rather than adding them to the list;
+                            with --pipelines, write that file's recorded lists alone too
   --manual                  Open the --live page, or /, in a browser window, for you to play
                             through its menus, settings and levels by hand. Press Enter here to
                             save its words. Ctrl-C asks before it discards them. Record by hand on
@@ -132,6 +137,7 @@ with Playwright's Chromium on SwiftShader, the software GPU of machines without 
  * @property {number} maxMs The longest time a live page draws, in ms.
  * @property {number[]} extra The words to add by hand.
  * @property {string} out The list to write, from the current folder.
+ * @property {string | undefined} pipelines The pipeline list file to write, from the current folder.
  * @property {boolean} replace True to write the recorded words alone.
  * @property {boolean} manual True to open one live page for a person to play through.
  * @property {string | undefined} gpu The GPU path of a manual run.
@@ -159,7 +165,7 @@ function readPath(option, path) {
  */
 export function parseRecordArgs(args) {
 	const { values } = readArguments(args, OPTIONS, false);
-	const { base, click, out, help, scroll, replace, manual, gpu, preset } = values;
+	const { base, click, out, pipelines, help, scroll, replace, manual, gpu, preset } = values;
 	if (base !== undefined && !/^https?:\/\//.test(base))
 		throw new UsageError(`--base takes an address such as https://localhost:5173, not "${base}"`);
 	const held = (values.page ?? []).map((path) => readPath('--page', path));
@@ -220,6 +226,7 @@ export function parseRecordArgs(args) {
 		maxMs,
 		extra,
 		out,
+		pipelines,
 		replace,
 		manual,
 		gpu,
@@ -268,9 +275,10 @@ export function askToSave({
  *
  * @param {RecordOptions} options
  * @param {string} base
- * @returns {Promise<number[] | undefined>}
+ * @param {import('../pipeline-lists.js').ServedProject} project
+ * @returns {Promise<{ words: number[], pipeline?: import('../pipeline-lists.js').ShippedList } | undefined>}
  */
-async function recordByHand(options, base) {
+async function recordByHand(options, base, project) {
 	const path = switchedPath(options.live[0] ?? '/', { gpu: options.gpu, preset: options.preset });
 	const browser = await launchBrowser(defaultEnvironment(), [], undefined, undefined, false);
 	try {
@@ -300,7 +308,14 @@ async function recordByHand(options, base) {
 			console.log('The words were discarded, and the list stays as it was.');
 			return undefined;
 		}
-		return await recordedWords(page);
+		const words = await recordedWords(page);
+		const pipeline =
+			options.pipelines === undefined ? undefined : await recordedPipelineList(page, project);
+		if (options.pipelines !== undefined && !pipeline)
+			throw new Error(
+				'the page published no pipeline list. A page records one only when it draws its first frame.',
+			);
+		return { words, pipeline };
 	} finally {
 		await browser.close();
 	}
@@ -322,9 +337,17 @@ export async function run(args) {
 	const server = options.base === undefined ? await startDevServer() : undefined;
 	try {
 		const base = options.base ?? /** @type {{ url: string }} */ (server).url;
+		// A server that this command did not start tells its address alone, not its root folder.
+		const project = server ?? { base: new URL(base).pathname };
+		/** @type {number[] | undefined} */
 		let words;
-		if (options.manual) words = await recordByHand(options, base);
-		else {
+		/** @type {import('../pipeline-lists.js').ShippedList[]} */
+		const pipelines = [];
+		if (options.manual) {
+			const recorded = await recordByHand(options, base, project);
+			words = recorded?.words;
+			if (recorded?.pipeline) pipelines.push(recorded.pipeline);
+		} else {
 			const targets = recordTargets(options);
 			const steps =
 				options.stepsFile === undefined ? undefined : await loadSteps(options.stepsFile);
@@ -341,6 +364,9 @@ export async function run(args) {
 					maxMs: options.maxMs,
 					scrollDwell: options.scrollDwell,
 					steps,
+					onPipeline:
+						options.pipelines === undefined ? undefined : (entry) => pipelines.push(entry),
+					project,
 				});
 			} finally {
 				await browser.close();
@@ -352,6 +378,13 @@ export async function run(args) {
 		console.log(
 			`Wrote ${list.words.length} words to ${shownPath(out)}, ${list.added} of them new. Name it in the Vite plugin's options: null3d({ shaders: { list: '${options.out}' } })`,
 		);
+		if (options.pipelines !== undefined) {
+			const pipelinesOut = resolve(options.pipelines);
+			const written = writePipelineLists(pipelinesOut, pipelines, { replace: options.replace });
+			console.log(
+				`Wrote ${written.commands} pipelines in ${written.lists} lists to ${shownPath(pipelinesOut)}, ${written.added} of them new. Name it in the Vite plugin's options: null3d({ pipelineList: '${options.pipelines}' })`,
+			);
+		}
 		return 0;
 	} finally {
 		await server?.close();

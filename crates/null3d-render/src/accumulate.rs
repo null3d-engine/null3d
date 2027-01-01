@@ -19,6 +19,7 @@ use null3d_gpu::drawlist::{
 };
 
 use crate::frame::{RecordError, UploadArena};
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
 /// Bytes of the blend's values, as `accumulate.wgsl`'s `Settings` block lays them out.
@@ -35,6 +36,16 @@ pub(crate) struct AccumulateIds {
     pub(crate) buffer: u32,
     /// The blend's bind group.
     pub(crate) group: u32,
+}
+
+impl AccumulateIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            group: ids.groups(1),
+        }
+    }
 }
 
 /// The values of the blend, as `accumulate.wgsl` lays them out.
@@ -164,7 +175,13 @@ impl AccumulatePass {
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
     /// replaced the GPU. The pipeline keeps its id, which the cache creates again.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
         self.created = false;
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
         self.bound = None;
     }
 }

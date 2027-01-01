@@ -31,6 +31,7 @@ import {
 	streamZ,
 	TERRACE,
 } from './land';
+import { type CreekParts, partsOf as creekParts } from './parts';
 import { TREES, TRUNK } from './pines';
 import { type BrokenPlace, standBroken, TEXTURED_MOSS } from './stones';
 import {
@@ -680,7 +681,7 @@ export function createGarden(
 	ctx: SketchContext,
 	models: GardenModels,
 	scans: Scans,
-	without: ReadonlySet<string> = new Set(),
+	parts: Pick<CreekParts, 'brokenStones'> = creekParts(),
 ): (x: number, z: number) => boolean {
 	const { scene, geometry, materials } = ctx;
 	const stoneMaterial = mossyRock(materials, scans, { foot: 0.12 });
@@ -711,8 +712,7 @@ export function createGarden(
 	}
 	// The rocks in the shelves' edges: dark stones cut by flat faces, as the banks wear them.
 	const cut = { ...SHELF_ROCKS, seed: 91, cover: 0.45, next: random(77) };
-	if (!without.has('broken-stones'))
-		standBroken(ctx, shelfRocks(), bankRock(materials, scans), cut);
+	if (parts.brokenStones) standBroken(ctx, shelfRocks(), bankRock(materials, scans), cut);
 	return underGarden;
 }
 

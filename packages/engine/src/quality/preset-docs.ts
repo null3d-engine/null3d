@@ -45,6 +45,9 @@ interface SettingDocs<T> {
 }
 
 const yesNo = (value: boolean) => (value ? 'yes' : 'no');
+/** A limit in MiB as the table prints it. */
+const limitMiB = (value: number) =>
+	value === Number.POSITIVE_INFINITY ? 'none' : `${value.toLocaleString('en-US')} MiB`;
 const ordinals: Record<number, string> = { 2: '2nd', 3: '3rd' };
 /** An update interval in words: "every frame", "every 2nd frame". */
 const everyNth = (frames: number) =>
@@ -97,6 +100,11 @@ export const SETTING_DOCS: {
 		page: 'concepts/shadows.md#soft-edges-that-follow-the-distance',
 		print: (value) => (value === 0 ? 'off' : String(value)),
 	},
+	landShadowSteps: {
+		label: 'Height-map shadow steps',
+		page: 'concepts/shadows.md#shadows-from-a-height-map',
+		print: (value) => (value === 0 ? 'off' : String(value)),
+	},
 	farCascadeInterval: {
 		label: 'Far cascade updates',
 		page: 'concepts/shadows.md#update-rates',
@@ -104,6 +112,11 @@ export const SETTING_DOCS: {
 	},
 	followMovingCasters: {
 		label: 'Far cascades follow moving casters',
+		page: 'concepts/shadows.md#update-rates',
+		print: yesNo,
+	},
+	keepStillShadows: {
+		label: 'Kept maps of still casters',
 		page: 'concepts/shadows.md#update-rates',
 		print: yesNo,
 	},
@@ -170,9 +183,9 @@ export const SETTING_DOCS: {
 		print: (value) => (Number(value) > 0 ? `${value} taps` : 'off'),
 	},
 	subsurfaceSamples: {
-		label: 'Subsurface blur of skin',
+		label: 'Subsurface light under the surface',
 		page: 'api/material-layers.md#light-under-the-surface',
-		print: (value) => (Number(value) > 0 ? `${value} taps each way` : 'off'),
+		print: (value) => (Number(value) > 0 ? `${value} taps each way` : 'lookup form'),
 	},
 	ssrScale: {
 		label: 'Screen-space reflections',
@@ -234,6 +247,11 @@ export const SETTING_DOCS: {
 		label: 'Leaf card thinning starts at',
 		page: 'concepts/lod.md#leaf-cards',
 		print: (value) => (Number(value) > 0 ? `${value} px` : 'every card draws'),
+	},
+	cardPixelRatio: {
+		label: 'Pixel ratio that leaf card thinning counts up to',
+		page: 'concepts/lod.md#leaf-cards',
+		print: (value) => String(value),
 	},
 	lodFade: {
 		label: 'Distance band fades',
@@ -308,9 +326,24 @@ export const SETTING_DOCS: {
 		page: 'concepts/lighting.md#clustered-forward-shading',
 	},
 	textureMemoryMiB: {
-		label: 'Texture memory budget',
+		label: 'Texture memory limit',
 		page: 'concepts/quality-presets.md#texture-memory',
-		print: (value) => `${value} MiB`,
+		print: limitMiB,
+	},
+	geometryMemoryMiB: {
+		label: 'Geometry memory limit',
+		page: 'concepts/quality-presets.md#fixed-limits',
+		print: limitMiB,
+	},
+	shadowMemoryMiB: {
+		label: 'Shadow map memory limit',
+		page: 'concepts/quality-presets.md#fixed-limits',
+		print: limitMiB,
+	},
+	maxPixels: {
+		label: 'Canvas pixel limit',
+		page: 'concepts/quality-presets.md#fixed-limits',
+		print: (value) => (value === Number.POSITIVE_INFINITY ? 'none' : value.toLocaleString('en-US')),
 	},
 	memoryMaximumMiB: {
 		label: 'Engine memory maximum',

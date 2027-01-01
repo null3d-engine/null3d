@@ -54,6 +54,7 @@ use crate::bloom::bytes_of;
 use crate::camera::Mat4;
 use crate::frame::{RecordError, UploadArena, address};
 use crate::graph::{RenderScale, Size};
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 use crate::view::ViewFrame;
 
@@ -73,10 +74,6 @@ const ESTIMATE: usize = STEPS;
 /// The last tone mapping code that the estimate undoes, the built-in curves' last. A custom curve
 /// takes the code past it, and the estimate counts its every light as unbounded.
 const LAST_CURVE: u32 = 4;
-
-/// The bind groups that the frame builder's id ranges give the feature: one for each step, then
-/// the measure's.
-pub(crate) const GROUPS: u32 = STEPS as u32 + 1;
 
 /// The measure's grid of cells, across and down. A row of cells fills one row of the copy, whose
 /// rows a copy to a buffer lays out 256 bytes apart.
@@ -181,6 +178,22 @@ pub(crate) struct BounceIds {
     pub(crate) first_group: u32,
     /// The measure's objects.
     pub(crate) measure: MeasureIds,
+}
+
+impl BounceIds {
+    /// Takes the ids of the objects of the steps and the measure from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            first_group: ids.groups(STEPS as u32),
+            measure: MeasureIds {
+                block: ids.buffers(1),
+                read: ids.buffers(1),
+                counts: ids.textures(1),
+                group: ids.groups(1),
+            },
+        }
+    }
 }
 
 /// The textures that each step reads at bindings 1 to 4: the depth copy, the horizon step's
@@ -402,8 +415,14 @@ impl BouncePass {
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
     /// replaced the GPU. The pipelines keep their ids, which the cache creates again.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
         self.created = false;
         self.uploaded = None;
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
         self.bound = [[0; 4]; STEPS];
     }
 }
@@ -682,15 +701,133 @@ impl BounceMeasure {
         Some((counted, texels))
     }
 
+    /// Lands a count in which every cell of the grid holds `counted` texels.
+    #[cfg(test)]
+    pub(crate) fn land(&mut self, counted: u8) {
+        self.landed.fill(0);
+        for cell in self.landed.as_chunks_mut::<4>().0 {
+            cell[0] = counted;
+        }
+    }
+
     /// Forgets the GPU objects after the thread that draws replaced the GPU, and the count on its
     /// way, which the lost GPU never sends.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
         self.made = false;
         self.uploaded = None;
-        self.bound = [0; 4];
         self.pending = None;
         self.drawn = 0;
         self.records = None;
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
+        self.bound = [0; 4];
+    }
+}
+
+/// The measure's run that keeps the light's rest on ([`BounceRest`]), in place of a page's runs.
+pub const REST_RUN: u32 = u32::MAX;
+
+/// The frames from one look at the bounce light to the next, while its rest is on.
+const LOOK_FRAMES: u8 = 30;
+/// The looks in a row that must find the light negligible before it rests.
+const QUIET_LOOKS: u8 = 4;
+/// The frames that the light takes to fade in or out.
+const FADE_FRAMES: u8 = 24;
+/// The light counts as negligible where at most one measured texel in this many shows it: the
+/// page's share for the 8-bit path's verdict (`NEGLIGIBLE_SHARE`).
+const NEGLIGIBLE_ONE_IN: u32 = 1000;
+
+/// The bounce light's rest on the HDR path. Every [`LOOK_FRAMES`] frames the measure counts where
+/// the light shows. Once [`QUIET_LOOKS`] looks in a row find it negligible, it fades out, and the
+/// frames then leave out its steps and its color copy, except the few that look again. The first
+/// look that finds the light fades it in. The passes stay declared, so a rest makes and releases no
+/// GPU object and changes no pipeline. Until the page turns the rest on, the light always draws.
+#[derive(Debug)]
+pub(crate) struct BounceRest {
+    on: bool,
+    resting: bool,
+    /// The frame's place between two looks. The first [`MEASURE_AFTER`] frames draw the light, and
+    /// the last of them counts it.
+    frame: u8,
+    quiet: u8,
+    /// The light's strength, in steps of [`FADE_FRAMES`].
+    fade: u8,
+}
+
+impl Default for BounceRest {
+    fn default() -> Self {
+        Self {
+            on: false,
+            resting: false,
+            frame: 0,
+            quiet: 0,
+            fade: FADE_FRAMES,
+        }
+    }
+}
+
+impl BounceRest {
+    /// Steps the rest by one frame, or starts it over with the light drawn while the page has it
+    /// off. A `still` view, which blends equal frames, ends the rest and makes no look: a look would
+    /// start the blend again, and without one a rest would hide what changed right before the view
+    /// stopped. The view soon draws no frames at all, so the light costs it little.
+    pub(crate) fn advance(&mut self, on: bool, still: bool) {
+        if !on {
+            *self = Self::default();
+        } else if !self.on {
+            self.on = true;
+        } else {
+            if still {
+                self.quiet = 0;
+                self.resting = false;
+                self.frame = self.frame.max(MEASURE_AFTER);
+            } else {
+                self.frame = (self.frame + 1) % LOOK_FRAMES;
+            }
+            self.fade = if self.resting {
+                self.fade.saturating_sub(1)
+            } else {
+                (self.fade + 1).min(FADE_FRAMES)
+            };
+        }
+    }
+
+    /// True while the page has the rest on.
+    pub(crate) fn on(&self) -> bool {
+        self.on
+    }
+
+    /// True in a frame that runs the light's steps and the color copy that they read.
+    pub(crate) fn runs(&self) -> bool {
+        !self.resting || self.fade > 0 || self.frame < MEASURE_AFTER
+    }
+
+    /// True in a frame that counts the light where it shows.
+    pub(crate) fn looks(&self) -> bool {
+        self.frame == MEASURE_AFTER - 1
+    }
+
+    /// The share of its strength that the light draws with, from 0 to 1.
+    pub(crate) fn strength(&self) -> f32 {
+        f32::from(self.fade) / f32::from(FADE_FRAMES)
+    }
+
+    /// Takes a look's count: the texels that the light changes, of `texels` read.
+    pub(crate) fn take(&mut self, counted: u32, texels: u32) {
+        if !self.on || texels == 0 {
+            return;
+        }
+        if counted.saturating_mul(NEGLIGIBLE_ONE_IN) > texels {
+            self.quiet = 0;
+            self.resting = false;
+        } else {
+            self.quiet = (self.quiet + 1).min(QUIET_LOOKS);
+            self.resting |= self.quiet == QUIET_LOOKS;
+        }
     }
 }
 
@@ -759,16 +896,8 @@ fn same_bytes<T: Copy>(uploaded: Option<&T>, block: &T) -> bool {
 
 /// Writes screen-space bounce light's values into the camera's frame values: the strength, 0 when
 /// the view draws none, and the spare values that the shader leaves.
-pub(crate) fn write_frame_values(
-    uniform: &mut crate::frame_data::FrameUniform,
-    bounce: Option<Bounce>,
-) {
-    uniform.bounce = [
-        bounce.map_or(0.0, |bounce| bounce.intensity.clamp(0.0, 1.0)),
-        0.0,
-        0.0,
-        0.0,
-    ];
+pub(crate) fn write_frame_values(uniform: &mut crate::frame_data::FrameUniform, strength: f32) {
+    uniform.bounce = [strength.clamp(0.0, 1.0), 0.0, 0.0, 0.0];
 }
 
 /// The share of the objects in view at the mark that must leave it, or the share of them that
@@ -1484,5 +1613,82 @@ mod tests {
         assert!(measure.contains("max(max(light.r, light.g), light.b)"));
         assert!(!measure.contains("luminance("));
         assert!(measure.contains("counted % 256u), f32(counted / 256u)"));
+    }
+
+    /// Steps `rest` through `frames` frames, each look finding `counted` of 10,000 texels, and
+    /// returns how many of the frames ran the light's steps.
+    fn step(rest: &mut BounceRest, frames: u32, counted: u32) -> u32 {
+        (0..frames)
+            .map(|_| {
+                rest.advance(true, false);
+                if rest.looks() {
+                    rest.take(counted, 10_000);
+                }
+                u32::from(rest.runs())
+            })
+            .sum()
+    }
+
+    #[test]
+    fn a_light_that_shows_nowhere_fades_out_and_rests_between_its_looks() {
+        let mut rest = BounceRest::default();
+        let period = u32::from(LOOK_FRAMES);
+        // It draws whole until enough looks in a row found it negligible.
+        assert_eq!(step(&mut rest, period * 3, 10), period * 3);
+        assert_eq!(rest.strength(), 1.0);
+        step(&mut rest, period, 10);
+        assert!(rest.strength() < 1.0);
+        step(&mut rest, period, 10);
+        assert_eq!(rest.strength(), 0.0);
+        // At rest, a look's frames alone run its steps.
+        assert_eq!(
+            step(&mut rest, period * 4, 10),
+            4 * u32::from(MEASURE_AFTER)
+        );
+        assert_eq!(rest.strength(), 0.0);
+    }
+
+    #[test]
+    fn a_look_that_finds_the_light_fades_it_in_and_starts_the_row_again() {
+        let mut rest = BounceRest::default();
+        let period = u32::from(LOOK_FRAMES);
+        step(&mut rest, period * 6, 0);
+        assert_eq!(rest.strength(), 0.0);
+        step(&mut rest, period, 11);
+        let part = rest.strength();
+        assert!(part > 0.0 && rest.runs());
+        assert_eq!(step(&mut rest, period, 11), period);
+        assert_eq!(rest.strength(), 1.0);
+        step(&mut rest, period * 3, 0);
+        assert_eq!(rest.strength(), 1.0, "three quiet looks are not enough");
+    }
+
+    #[test]
+    fn a_still_view_ends_the_rest_without_a_look_and_the_light_then_rests_again() {
+        let mut rest = BounceRest::default();
+        step(&mut rest, u32::from(LOOK_FRAMES) * 6, 0);
+        assert_eq!(rest.strength(), 0.0);
+        // Nothing looks at what changed right before the view stopped, so the light draws.
+        for frame in 1..200 {
+            rest.advance(true, true);
+            assert!(rest.runs() && !rest.looks());
+            let strength = f32::from(FADE_FRAMES.min(frame)) / f32::from(FADE_FRAMES);
+            assert_eq!(rest.strength(), strength);
+        }
+        // A view that moves again takes as long to rest as at first.
+        step(&mut rest, u32::from(LOOK_FRAMES * QUIET_LOOKS), 0);
+        assert_eq!(rest.strength(), 0.0);
+    }
+
+    #[test]
+    fn a_page_without_the_rest_draws_the_light_whatever_a_count_says() {
+        let mut rest = BounceRest::default();
+        step(&mut rest, u32::from(LOOK_FRAMES) * 6, 0);
+        // A frame that read no texel says nothing.
+        rest.take(0, 0);
+        assert!(rest.on() && rest.strength() == 0.0);
+        rest.advance(false, false);
+        rest.take(0, 10_000);
+        assert!(rest.runs() && rest.strength() == 1.0 && !rest.on());
     }
 }

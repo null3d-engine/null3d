@@ -83,7 +83,6 @@ interface QualityResult {
 	/** Whether the calibration's builds ahead ran; null where the page reads no control block. */
 	builtAhead: boolean | null;
 	hints: { coarsePointer: boolean; screenMinEdge: number; deviceMemoryGB: number | null };
-	transientAttachments: boolean;
 	/** The sketch's preset and settings during its setup. */
 	sketch: SketchReport & { preset: string };
 	/** The same once the calibration has ended. */
@@ -250,22 +249,22 @@ async function inTabOf(context: BrowserContext, storage: TabStorage): Promise<Pa
 	return page;
 }
 
-// Compatibility mode cannot multisample float targets, so it trades MSAA for FXAA only while light
-// that needs HDR color will draw. Its presets stop at Medium, which draws no such light, so the
+// Compatibility mode cannot multisample float targets, so it trades the MSAA that a page asks for
+// for FXAA only while light that needs HDR color will draw. Its presets stop at Medium, which draws no such light, so the
 // sketch asks for High's. A light probe grid takes the place of the bounce light, so the frame keeps
 // MSAA. A material that scatters needs the subsurface blur, so the frame takes FXAA even with the
 // bounce light off.
 test("compatibility mode keeps MSAA for the sketch's bounce light where a light probe grid lights the scene", async ({
 	page,
 }) => {
-	const result = await openQuality(page, 'gpu=compat&preset=medium&scene=grid');
+	const result = await openQuality(page, 'gpu=compat&preset=medium&aa=msaa&scene=grid');
 	expect([result.sketch.settings.bounceRays > 0, result.quality.antialias]).toEqual([true, 'msaa']);
 });
 
 test("compatibility mode takes FXAA for the sketch's subsurface blur where a material scatters, with the bounce light off", async ({
 	page,
 }) => {
-	const result = await openQuality(page, 'gpu=compat&preset=medium&scene=scatter');
+	const result = await openQuality(page, 'gpu=compat&preset=medium&aa=msaa&scene=scatter');
 	expect(result.sketch.settings.subsurfaceSamples).toBeGreaterThan(0);
 	expect(result.quality.antialias).toBe('fxaa');
 });
@@ -515,31 +514,14 @@ test.describe('on a phone', () => {
 				}
 			});
 
-	test('Low draws with MSAA on WebGPU where the samples stay in tile memory, and else with FXAA', async ({
+	test("a page's own MSAA wins over the preset's FXAA, also once a frame copies its scene", async ({
 		page,
 	}) => {
-		const webgpu = await openQuality(page, 'gpu=webgpu&preset=low');
-		const mode = webgpu.transientAttachments ? 'msaa' : 'fxaa';
-		expect([webgpu.sketch.settings.antialias, webgpu.quality.antialias]).toEqual([mode, mode]);
-		const asked = await openQuality(page, 'gpu=webgpu&preset=low&aa=fxaa');
-		expect([asked.sketch.settings.antialias, asked.quality.antialias]).toEqual(['fxaa', 'fxaa']);
-		const webgl2 = await openQuality(page, 'gpu=webgl2&preset=low');
-		expect(webgl2.quality.antialias).toBe('fxaa');
-	});
-
-	test('Low leaves MSAA for FXAA once a frame copies its scene, where the engine chose MSAA', async ({
-		page,
-	}) => {
-		const chosen = await openQuality(page, 'gpu=webgpu&preset=low&glass');
-		test.skip(!chosen.transientAttachments, 'this GPU keeps no samples in tile memory');
-		expect(chosen.glass).toEqual({ before: 'msaa', after: 'fxaa' });
-		// Glass, scene-depth and decal materials that no object takes make no frame copy its scene.
-		const unused = await openQuality(page, 'gpu=webgpu&preset=low&glass=unused');
-		expect(unused.glass).toEqual({ before: 'msaa', after: 'msaa' });
-		const asked = await openQuality(page, 'gpu=webgpu&preset=low&aa=msaa&glass');
-		expect(asked.glass).toEqual({ before: 'msaa', after: 'msaa' });
-		const medium = await openQuality(page, 'gpu=webgpu&preset=medium&glass');
-		expect(medium.glass).toEqual({ before: 'msaa', after: 'msaa' });
+		for (const preset of ['low', 'high']) {
+			const asked = await openQuality(page, `gpu=webgpu&preset=${preset}&aa=msaa&glass`);
+			expect([preset, asked.sketch.settings.antialias]).toEqual([preset, 'msaa']);
+			expect([preset, asked.glass]).toEqual([preset, { before: 'msaa', after: 'msaa' }]);
+		}
 	});
 
 	for (const [gpu, highest] of [
@@ -988,7 +970,7 @@ test('a sketch that changes a setting the engine does not take gets E1213', asyn
 	// is thrown; the hint is not what this test checks.
 	const refused = (result.refused ?? '').replace(/ See https:\/\/\S+$/, '');
 	expect(refused).toContain(
-		'E1213: quality.set() got "shadows", which is not a setting it takes. It takes maxPixelRatio, minPixelRatio, minRenderScale, maxRenderScale, maxAnisotropy, textureMemoryMiB, uploadBytesPerFrame, shadowFilter, softShadowSamples, farCascadeInterval, followMovingCasters, farAnimationInterval, shadowCascadeBlend, castShadows, bloomSize, bloom, aoScale, contactShadowSteps, dofSamples, motionBlurSamples, subsurfaceSamples, ssrScale, ssrSteps, bounceRays, exposureMeter, fogSlices, reflectionScale, probeSize, areaLights, softParticles, lodThreshold, lodShadowThreshold, cardThinning, lodFade, physicalSky, cloudSteps, softwareOcclusion, parallax, governor, governorLevels, depthPrepass or lightFit.',
+		'E1213: quality.set() got "shadows", which is not a setting it takes. It takes maxPixelRatio, minPixelRatio, minRenderScale, maxRenderScale, maxAnisotropy, textureMemoryMiB, geometryMemoryMiB, shadowMemoryMiB, maxPixels, uploadBytesPerFrame, shadowFilter, softShadowSamples, landShadowSteps, farCascadeInterval, followMovingCasters, keepStillShadows, farAnimationInterval, shadowCascadeBlend, castShadows, bloomSize, bloom, aoScale, contactShadowSteps, dofSamples, motionBlurSamples, subsurfaceSamples, ssrScale, ssrSteps, bounceRays, exposureMeter, fogSlices, reflectionScale, probeSize, areaLights, softParticles, lodThreshold, lodShadowThreshold, cardThinning, cardPixelRatio, lodFade, physicalSky, cloudSteps, softwareOcclusion, parallax, governor, governorLevels, depthPrepass or lightFit.',
 	);
 });
 

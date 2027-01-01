@@ -7,6 +7,7 @@ import type {
 	ParticleEmitterOptions,
 	ParticleValues,
 	ParticleWindField,
+	PointLight,
 	SketchTime,
 	Vec3Like,
 } from '@null3d/engine';
@@ -91,9 +92,9 @@ function fakeObject(place: readonly [number, number, number] = [0, 0, 0]) {
 
 const clock = { now: 0, dt: 0.1, frame: 0 } as SketchTime;
 
-function system(options: ParticleSystemOptions, capacity = 64) {
+function system(options: ParticleSystemOptions, capacity = 64, lights: readonly PointLight[] = []) {
 	const fake = fakeBuffer(capacity);
-	const system = new ParticleSystem(fake.buffer, options, clock);
+	const system = new ParticleSystem(fake.buffer, options, clock, lights);
 	return { ...fake, system };
 }
 
@@ -265,6 +266,16 @@ describe('the rest of the system', () => {
 		const s = system({ rate: 0, subEmitters: [{ system: child, on: 'death', count: 1 }] });
 		s.system.update(0.1);
 		expect([...s.state.events[0]!.children[0]!.slice(12, 15)]).toEqual([0, 0, 0]);
+	});
+
+	test('destroy takes the lights that the particles carry out of the scene, once', () => {
+		const gone: number[] = [];
+		const lights = [0, 1].map((k) => ({ destroy: () => gone.push(k) }) as unknown as PointLight);
+		const s = system({ rate: 1 }, 64, lights);
+		s.system.destroy();
+		s.system.destroy();
+		expect(gone).toEqual([0, 1]);
+		expect(s.state.destroyed).toBe(true);
 	});
 
 	test('destroy marks the system and removes the buffer', () => {

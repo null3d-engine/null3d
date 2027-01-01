@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	cpSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -26,6 +34,7 @@ import {
 	runBuilds,
 	sharedGlue,
 	sizeCheckLock,
+	sizesOnlyBuildsCompiler,
 	type ToolVersions,
 	toolInputs,
 	toolsKey,
@@ -156,6 +165,15 @@ describe('parseOptions', () => {
 		expect(() => parseOptions([...check, '--part', '1/2', '--base', 'HEAD^'])).toThrow(
 			'--part judges nothing',
 		);
+	});
+});
+
+describe('sizesOnlyBuildsCompiler', () => {
+	it('tells a build script that builds the shader compiler for sizes-only from an older one', () => {
+		const script = readFileSync(join(import.meta.dirname, 'build-wasm.ts'), 'utf8');
+		expect(sizesOnlyBuildsCompiler(script)).toBe(true);
+		const older = script.replaceAll('SIZES_ONLY_TOOLS', 'TOOLS_SKIPPED');
+		expect(sizesOnlyBuildsCompiler(older)).toBe(false);
 	});
 });
 

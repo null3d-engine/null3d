@@ -2,7 +2,7 @@
 // each combination of the permutation bits it lists, and records those bits in the variant. Each
 // backend builds a render pipeline from the variant that the pipeline's permutation word names.
 
-import { PERMUTATION_DRAW_INDEX, PERMUTATION_HALF, PERMUTATION_TONE_MAP } from '../generated/gpu';
+import { PERMUTATION_DRAW_INDEX, PERMUTATION_TONE_MAP } from '../generated/gpu';
 import { LISTED_PERMUTATIONS } from '../generated/shader-permutations';
 import type { ShaderVariant, ShaderVariants } from '../generated/shaders';
 import { DEV } from '../shared/dev';
@@ -36,7 +36,7 @@ let recordedSink: ((word: number) => void) | undefined;
  * The bits that a device fixes when it starts, which a recorded word leaves out. One list then
  * serves every device module, and a build makes the word's builds for each value of those bits.
  */
-const DEVICE_BITS = PERMUTATION_DRAW_INDEX | PERMUTATION_TONE_MAP | PERMUTATION_HALF;
+const DEVICE_BITS = PERMUTATION_DRAW_INDEX | PERMUTATION_TONE_MAP;
 
 /** The word as a list writes it: without the bits that a device fixes. */
 export function listedWord(permutation: number): number {
@@ -137,19 +137,14 @@ export function reportPermutations(report: (word: number) => void): void {
 
 /**
  * The variant of a shader for a pipeline's permutation word, with output for `target`, or
- * undefined when the shader has none. The word never holds the half precision bit, which the
- * device fixes by the shader module it loads: only the module of a device that draws at half
- * precision holds builds with that bit, and only of the shaders that do color math. So a shader's
- * build with the bit wins where it has one, and the others draw as on any device.
+ * undefined when the shader has none.
  */
 export function variantFor<Pipeline extends string>(
 	shader: ShaderVariants<Pipeline>,
 	permutation: number,
 	target: 'wgsl' | 'glsl',
 ): ShaderVariant<Pipeline> | undefined {
-	// The word's top bit makes JavaScript's `|` negative, so the result turns back to unsigned.
-	const half = (permutation | PERMUTATION_HALF) >>> 0;
-	const found = exactly(shader, half, target) ?? exactly(shader, permutation, target);
+	const found = exactly(shader, permutation, target);
 	// A recording lists the words that the scene draws with, so a narrowed build builds them. The
 	// bits a device fixes are left out, so one list holds the words of every device module.
 	// A development build reports the same words to the dev server.

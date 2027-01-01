@@ -9,9 +9,10 @@
 // only the probes of a light probe grid see. `?view=laid` lays red leaves with green undersides on
 // the left half alone, and `?view=shapes` lays a row of each shape, both with no wind and no fall.
 // `?view=side` looks along the ground at the leaves of `?view=near`. `?gust=` sends a gust over the
-// laid leaves, and `?again=1` takes them out of the scene and lays them once more. `?veins=0` draws
-// plain blades, `?roof=off` leaves the roof out and `?probes=off` the grid. `?shadows=off` takes the leaves' shadows away and `?detail=`
-// sets how far out they keep their triangles, to count what each costs.
+// laid leaves, `?loose=1` lets it carry them away, and `?again=1` takes them out of the scene and
+// lays them once more. `?veins=0` draws plain blades, `?roof=off` leaves the roof out and
+// `?probes=off` the grid. `?shadows=off` takes the leaves' shadows away and `?detail=` sets how far
+// out they keep their triangles, to count what each costs.
 import { bakeProbes, defineSketch, type SketchContext, type Vec3 } from '@null3d/engine';
 import {
 	createLeaves,
@@ -83,6 +84,8 @@ async function lightRoom({ scene, assets, geometry, materials, textures }: Sketc
 		distance: 20,
 		layers: PROBES_ONLY,
 		liveBounce: true,
+		// One bounce, so this picture holds what the page shows and not the light of later bounces.
+		bounces: 1,
 	}).finish();
 	scene.setLightProbeGrid({
 		texture: grid.toTexture(textures),
@@ -103,7 +106,7 @@ const SHAPES: readonly [shape: LeafShape, color: string, under: string][] = [
 
 /** Leaves that the sketch lays itself, over a plain background with one even light. */
 async function laid(ctx: SketchContext): Promise<{ update(): void }> {
-	const { scene, materials, geometry, post } = ctx;
+	const { scene, materials, geometry, quality, post } = ctx;
 	const rows = view === 'shapes';
 	const camera = scene.createPerspectiveCamera({
 		fov: 40,
@@ -113,7 +116,13 @@ async function laid(ctx: SketchContext): Promise<{ update(): void }> {
 		target: [0, 0, 0],
 	});
 	scene.setActiveCamera(camera);
-	const wind = createWind(ctx, { camera, air: { speed: 0, gustStrength: 0, swirl: 0 } });
+	// A held page runs the air of its whole hold in one frame, so the grid is coarse. The gust moves
+	// the same leaves on it.
+	const wind = createWind(ctx, {
+		camera,
+		grid: 64,
+		air: { speed: 0, gustStrength: 0, swirl: 0 },
+	});
 	const leaf = (x: number, z: number, more?: Partial<LaidLeaf>): LaidLeaf => ({
 		at: [x, 0, z],
 		...more,
@@ -156,13 +165,14 @@ async function laid(ctx: SketchContext): Promise<{ update(): void }> {
 		);
 	} else {
 		post.set({ toneMapping: 'none' });
+		quality.set({ bounceRays: 0 });
 		scene.setBackground('#0000ff');
 		scene.createAmbientLight({ intensity: 2 });
 		const own = Array.from({ length: 80 }, (_, k) =>
 			leaf(-1.2 + (k % 8) * 0.13, -0.6 + Math.floor(k / 8) * 0.13, {
 				color: '#d02010',
 				size: 0.14,
-				loose: 0,
+				loose: params.has('loose') ? 1 : 0,
 			}),
 		);
 		// The place far away has no part in the picture, and none in the set's rows.

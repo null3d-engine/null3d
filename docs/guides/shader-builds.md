@@ -12,9 +12,9 @@ Name a list of the shader permutation words that your pages draw with, and a pro
 
 The engine's shader set holds every build of every permutation word, which is thousands of files and gigabytes. A page downloads only the few files that its device needs. A production build still copies every file into its output, and the host stores them all. A list of the words that your pages draw with makes the build copy only the builds of those words.
 
-The list is a text file with one hexadecimal word on each line. A word leaves out the bits that a device fixes when it starts: the draw index, tone mapping in the shader and half precision. So one list serves every device. Every recording also lists the shader that scales the picture up to the canvas. It also lists the shaders that fade each object that the page shows between its [levels of detail](../concepts/lod.md). A desktop may never draw with these, but a phone needs them when the frame-budget governor lowers the render scale and the detail. Record the list again after you update the engine. The build keeps each listed word's builds for every value of those bits.
+The list is a text file with one hexadecimal word on each line. A word leaves out the bits that a device fixes when it starts: the draw index and tone mapping in the shader. So one list serves every device. Every recording also lists the shader that scales the picture up to the canvas. It also lists the shaders that fade each object that the page shows between its [levels of detail](../concepts/lod.md). A desktop may never draw with these, but a phone needs them when the frame-budget governor lowers the render scale and the detail. Record the list again after you update the engine. The build keeps each listed word's builds for every value of those bits.
 
-The list belongs to one set of pages. A project that adds a scene records again, because the build compiles only what the list holds. `bun run build` without a list is a full build.
+The list belongs to one set of pages. A project that adds a scene records again, because the build compiles only what the list holds. `bun run build` without a list is a full build. The build then warns with the number of files that it copied and their size, and names the command that records a list.
 
 ### When to ship the full set
 
@@ -36,11 +36,13 @@ An app whose content is all in the build can ship a list. Keep the list complete
 bunx @null3d/cli shaders record --page / --live /
 ```
 
-A held page (`--page`) loads in hold mode at the low and high quality presets, on WebGPU, in its compatibility mode and on WebGL2. Each page also loads at Low with `?aa=msaa` on WebGPU, because many phones draw Low with MSAA ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)). A preset turns on a few bits, and each GPU path lists bits of its own. WebGL2 has the morph targets, and WebGPU has the instance index. A device without full WebGPU draws in compatibility mode, which lacks some of WebGPU's features, so its builds ask for words of their own.
+A project that [`bunx @null3d/cli create`](../cli/null3d.md#create) made has two scripts for this in its `package.json`: `bun run shaders:record` and `bun run shaders:verify`. Both open `/`. For more pages, name every one at the end: `bun run shaders:record --live / --live /level-2.html`.
+
+A held page (`--page`) loads in hold mode at the low, high and ultra quality presets, on WebGPU, in its compatibility mode and on WebGL2. Ultra adds the shaders of MSAA, which the presets below it do not draw with ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)). A preset turns on a few bits, and each GPU path lists bits of its own. WebGL2 has the morph targets, and WebGPU has the instance index. A device without full WebGPU draws in compatibility mode, which lacks some of WebGPU's features, so its builds ask for words of their own.
 
 A live page (`--live`) loads at every quality preset on each GPU path, because a page can switch between the presets while it runs, and draws until its word set stops growing. It draws at least fifteen seconds, then until five seconds pass with no new word, and at most sixty seconds. `--live-ms`, `--settle-ms` and `--max-ms` set those times. The recorder presses every button of the page's controls HUD, when it has one, so the words of those states reach the list.
 
-Without either option, the command records `/` both ways. It writes `shader-permutations.txt`, or the file that `--out` names. [The `null3d` command](../cli/null3d.md#shaders-record) lists every option.
+Without either option, the command records `/` both ways. It writes `shader-permutations.txt`, or the file that `--out` names. Add `--pipelines <file>` to write the first-frame pipeline list in the same run ([Ship the first frame's pipelines for a first visit](#ship-the-first-frames-pipelines-for-a-first-visit)). [The `null3d` command](../cli/null3d.md#shaders-record) lists every option.
 
 Some states arrive only after the page has drawn for a while. An idle camera can turn a mesh into a level of detail's fading band. A day and night cycle can change the look. A stage can load after the first frame.
 
@@ -84,7 +86,7 @@ bunx @null3d/cli shaders record --manual --gpu webgpu --preset ultra
 # Then the same on --gpu webgl2, and on --gpu compat, which caps at medium.
 ```
 
-Run it on each GPU path at every preset, as the automatic run records a live page. Run Low on WebGPU once more with `--live "/?aa=msaa"`. A path and a preset each turn on words of their own. The `--live <path>` option names another page than `/`. A recording covers one load of the page.
+Run it on each GPU path at every preset, as the automatic run records a live page. A path and a preset each turn on words of their own. The `--live <path>` option names another page than `/`. A recording covers one load of the page.
 
 A reload or a link to another page starts a new recording, and the command says so. Record each page in a run of its own: each run adds to the list.
 
@@ -109,6 +111,36 @@ The `saveRecordedWords` call ends the page's recording, waits until the engine p
 Run the tests on each GPU path at every preset, as the switches in the address above do for one of them.
 
 The test browser must take the WebGPU path, or the WebGPU words never reach the list. [Testing your sketch](testing.md#the-browser-and-the-gpu-path) gives the setup.
+
+### Ship the first frame's pipelines for a first visit
+
+A repeat visit builds the first frame's pipelines ahead of their commands. The engine keeps a list of them in the browser's storage, with the start's conditions: the GPU path, fixed shader bits, preset and canvas format. A first visit has no stored list. To build its pipelines ahead too, record a pipeline list and ship it with the page.
+
+`shaders record --pipelines <file>` writes the pipeline list in the same run as the shader permutation list. It reads each page's first-frame pipeline list, with the page's sketch and the start's GPU path, fixed shader bits and preset. A start with no stored list uses the list that the file holds for its own sketch and conditions:
+
+```sh
+bunx @null3d/cli shaders record --page / --live / --pipelines pipeline-lists.json
+```
+
+Name the file in the plugin's options. The path is relative to Vite's root:
+
+```ts
+// vite.config.ts
+import null3d from '@null3d/vite-plugin';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  plugins: [null3d({ pipelineList: 'pipeline-lists.json' })],
+});
+```
+
+The build ships the file with the page only when it is there. No build starts a browser, and the dev server ships no list. Every page of the build downloads the whole file, so record the pages whose sketches build many pipelines, and leave small ones out.
+
+The file is JSON with `version` 1 and a `lists` array. Each entry holds its `sketch`, its `conditions` and its `list` of `commands`. A sketch goes by a short hash of its file's path from Vite's root, so record the list again after you move the file. Two addresses of one sketch that differ only in their query share its lists. A command names an engine template by its number, or a custom material's or effect's template by the content key of its shader and its place in that key's group. A list still matches when custom materials finish loading in another order.
+
+A stale, broken or missing list never stops a scene. The engine skips unknown entries without a message in production, and builds a missing pipeline when its command comes. Record the list again after a scene gains a material, a feature or a level.
+
+On WebGL2, a start also draws one hidden pixel with each program before its first frame, so the driver finishes each shader during the load rather than in the first frames ([A fast start](start-time.md#pipelines-on-phones)). Where builds ahead stall the page, such as Safari on an iPhone, the engine builds and draws nothing ahead. WebGPU and its compatibility mode draw no hidden pixels.
 
 ### Build with the list
 

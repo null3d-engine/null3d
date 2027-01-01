@@ -318,7 +318,12 @@ describe('joined effects', () => {
 			{ name: 'glow', offset: 31 },
 			{ name: 'dust', offset: 30 },
 		]);
-		const texture = Object.assign(Object.create(Texture.prototype), { handle: 9, depth: 1 });
+		const texture = Object.assign(Object.create(Texture.prototype), {
+			handle: 9,
+			depth: 1,
+			layout: 'layers',
+			textures: { isOf: () => true },
+		});
 		output.addEffect({ wgsl: own });
 		output.addEffect({ wgsl: glow, textures: { glow: texture } as never });
 		output.addEffect({ wgsl: own });

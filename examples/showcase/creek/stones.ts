@@ -32,6 +32,7 @@ import {
 	UNREFLECTED_LAYER,
 	WATER,
 } from './land';
+import { type CreekParts, partsOf } from './parts';
 import {
 	bankRock,
 	boulderCaster,
@@ -62,6 +63,11 @@ const PEBBLES: Record<QualityPreset, number> = { low: 1200, medium: 3000, high: 
 const IN_STREAM = 1.0;
 /** How far under the surface a stone's top may lie and still break the water white, in meters. */
 const SHALLOW = 0.32;
+/** The box that the creek's foam map and state grid cover, on the ground over the whole creek. */
+export const FOAM_BOX = {
+	origin: [LIPS.west - 1, 9] as const,
+	size: [LIPS.east - LIPS.west + 2, 11.5] as const,
+} as const;
 /**
  * The foam's trail behind a stone in the current: its links, the meters between them, its width, and
  * how thick the foam is near the stone and at the trail's end, where it breaks up into clear water.
@@ -894,6 +900,49 @@ export function wakes(rocks: readonly CurrentRock[], next: () => number): Obstac
 	return marks;
 }
 
+/** One push that a breaking stone gives the creek's state grid. */
+export interface StateFoamSource {
+	readonly x: number;
+	readonly z: number;
+	readonly radius: number;
+	readonly strength: number;
+	readonly foam: number;
+}
+
+/**
+ * The pushes that the stones in the current give the state grid: one for each stone that breaks
+ * the surface inside the grid's box, with foam and a light ripple that the current carries downstream.
+ */
+export function stateFoamSources(
+	rocks: readonly CurrentRock[],
+	box: { readonly origin: readonly [number, number]; readonly size: readonly [number, number] },
+): StateFoamSource[] {
+	const [ox, oz] = box.origin;
+	const [sx, sz] = box.size;
+	const sources: StateFoamSource[] = [];
+	for (const rock of rocks) {
+		if (rock.sunken || fromStream(rock.x, rock.z) >= IN_STREAM) continue;
+		const y = groundHeight(rock.x, rock.z);
+		const top = y + rock.size * rock.crown;
+		if (top <= WATER - SHALLOW) continue;
+		if (rock.x <= ox || rock.x >= ox + sx || rock.z <= oz || rock.z >= oz + sz) continue;
+		const below = (WATER - y) / (rock.size * rock.crown);
+		const r =
+			Math.abs(below) < 0.9
+				? rock.size * Math.sqrt(1 - below * below)
+				: rock.size * 0.75 * (1 - Math.max(0, WATER - top) / SHALLOW);
+		const white = top < WATER ? STRANDS.under * (1 - (WATER - top) / SHALLOW) : 1;
+		sources.push({
+			x: rock.x,
+			z: rock.z,
+			radius: Math.max(r, 0.35) + 0.55,
+			strength: 0.12 + 0.18 * white,
+			foam: Math.min(1, 0.55 + 0.4 * white),
+		});
+	}
+	return sources;
+}
+
 /**
  * A test of whether a stone covers a point of the ground, where nothing grows.
  *
@@ -916,13 +965,15 @@ export function createStones(
 	ctx: SketchContext,
 	scans: Scans,
 	bankModels: BankModels | Promise<BankModels>,
-	without: ReadonlySet<string> = new Set(),
+	parts: Pick<CreekParts, 'brokenStones'> = partsOf(),
 ): {
 	clear(x: number, z: number): boolean;
 	/** Sets how strongly the water's ripples draw their light on the stones under it, from 0. */
 	setRipples(ripples: number): void;
 	fit(preset: QualityPreset): void;
 	obstacles: Obstacle[];
+	/** The rocks in the current and at the lips, with their heights. */
+	rocks: CurrentRock[];
 } {
 	const { scene, geometry, materials } = ctx;
 	const next = random(43);
@@ -1008,7 +1059,7 @@ export function createStones(
 	standBroken(
 		{ scene, geometry },
 		places
-			.filter(({ kind }) => kind === 'bank' && !without.has('broken-stones'))
+			.filter(({ kind }) => kind === 'bank' && parts.brokenStones)
 			.map(({ x, z, size }) => {
 				const stands = size * math.lerp(BANK.stands[0], BANK.stands[1], next());
 				const y = lowGround(x, z, BANK.foot[0] * size) + stands;
@@ -1055,6 +1106,7 @@ export function createStones(
 
 	return {
 		obstacles,
+		rocks,
 		clear: stoneFootprints(places),
 		setRipples(ripples) {
 			if (ripples === light.ripples) return;

@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import {
 	createMetricsBuffer,
+	GPU_TIMED_PASSES,
 	MetricsReader,
 	type RingRecords,
 	Role,
 	SAMPLED_EVERY,
 	sampleGpuTimes,
 } from '../../shared/metrics';
-import { GpuTimer } from './gpu-timer';
+import { GpuTimer, setPassTurns } from './gpu-timer';
 
 const scope = globalThis as Record<string, unknown>;
 const GLOBALS = {
@@ -38,6 +39,8 @@ interface ReadFailure {
 interface FrameWork {
 	passes: number[];
 	skipped?: number[];
+	/** How long each pass after the first begins before the one before it ends, in ms. */
+	overlapMs?: number;
 }
 
 /**
@@ -68,6 +71,7 @@ function fakeDevice(doneLag: number, copyLag: number, failing?: ReadFailure) {
 		write(mark?.endOfPassWriteIndex, ns);
 		passes.forEach((writes, pass) => {
 			if (work.skipped?.includes(pass)) return;
+			if (pass > 0) ns -= (work.overlapMs ?? 0) * 1e6;
 			const begin = ns;
 			ns += (work.passes[pass] ?? 0) * 1e6;
 			write(writes?.beginningOfPassWriteIndex, begin);
@@ -255,6 +259,97 @@ describe('the WebGPU GPU timer', () => {
 		for (const step of ['mapAsync', 'getMappedRange', 'an empty range'] as const) {
 			const { frames } = await timedFrames(60, 1, 0, true, alternating, { step, read: 10 });
 			expect([step, frames.length, new Set(frames).size]).toEqual([step, 59, 59]);
+		}
+	});
+
+	it('gives each pass of a long frame the time that it adds, in turns of the passes it times alone', async () => {
+		// Twenty passes in a row, each a millisecond longer than the one before it. Each begins half a
+		// millisecond before the one before it ends, as a pass on a tile GPU draws its vertices while
+		// the last one still shades.
+		const passes = Array.from({ length: 20 }, (_, k) => k + 1);
+		setPassTurns(true);
+		try {
+			const buffer = createMetricsBuffer(false, 0);
+			const gpu = fakeDevice(1, 1);
+			const timer = GpuTimer.create(gpu.device, buffer, undefined, () => gpu.clock.frame * 1000);
+			const reader = new MetricsReader(buffer);
+			reader.begin();
+			sampleGpuTimes(buffer, true, true);
+			for (let frame = 0; frame < 24; frame++) {
+				gpu.clock.frame = frame;
+				await gpu.settle();
+				timer?.beginFrame(frame);
+				timer?.markStart(gpu.device.createCommandEncoder());
+				const mark = gpu.mark();
+				const writes = passes.map((_, k) => {
+					const given = timer?.passWrites(true, (k << 16) | 3);
+					return given && { ...given };
+				});
+				timer?.endFrame();
+				gpu.run(mark, writes, { passes, overlapMs: 0.5 });
+				timer?.afterSubmit();
+			}
+			reader.end();
+			timer?.destroy();
+			const records = reader.records[Role.Gpu] as RingRecords;
+			const added = new Map<number, number>();
+			records.frames.forEach((_, r) => {
+				for (let slot = 0; slot < 7; slot++) {
+					const ms = records.phases[1 + slot]?.[r] ?? 0;
+					const label = records.passRoles[slot]?.[r] ?? 0;
+					if (ms > 0 && label) added.set(label >>> 16, ms);
+				}
+			});
+			expect([...added.keys()].sort((a, b) => a - b)).toEqual(upTo(20));
+			for (const [pass, ms] of added)
+				expect(ms, `pass ${pass}`).toBeCloseTo(pass === 0 ? 1 : pass + 0.5, 4);
+		} finally {
+			setPassTurns(false);
+		}
+	});
+
+	it('gives each pass its part of the turns where the scene repeats every few frames', async () => {
+		// One of the four frames has fewer passes. Twenty passes take four turns, as many as the
+		// frames after which the scene repeats.
+		const counts = [20, 12, 20, 20];
+		/** The timestamps of one frame, and those that the timer times alone. */
+		const alone = 2 + 2 * GPU_TIMED_PASSES;
+		const each = alone + 2;
+		const frames = 256;
+		setPassTurns(true);
+		try {
+			const buffer = createMetricsBuffer(false, 0);
+			const gpu = fakeDevice(1, 1);
+			const timer = GpuTimer.create(gpu.device, buffer, undefined, () => gpu.clock.frame * 1000);
+			sampleGpuTimes(buffer, true, true);
+			const times = counts.map((count) => new Array<number>(count).fill(0));
+			for (let frame = 0; frame < frames; frame++) {
+				const seen = times[frame % counts.length] as number[];
+				gpu.clock.frame = frame;
+				await gpu.settle();
+				timer?.beginFrame(frame);
+				timer?.markStart(gpu.device.createCommandEncoder());
+				const mark = gpu.mark();
+				const writes = seen.map((_, k) => {
+					const given = timer?.passWrites(true, (k << 16) | 3);
+					const begin = given?.beginningOfPassWriteIndex;
+					if (begin !== undefined && begin % each < alone) seen[k] = (seen[k] ?? 0) + 1;
+					return given && { ...given };
+				});
+				timer?.endFrame();
+				gpu.run(mark, writes, { passes: seen.map(() => 1) });
+				timer?.afterSubmit();
+			}
+			timer?.destroy();
+			// Each of the four turns gets a quarter of a frame's 64 readings. Two turns share a pass.
+			for (const seen of times)
+				for (const [k, count] of seen.entries())
+					if (k === 0 || k % 6 !== 0) {
+						expect(count, `pass ${k} of ${seen.length}`).toBeGreaterThanOrEqual(12);
+						expect(count, `pass ${k} of ${seen.length}`).toBeLessThanOrEqual(20);
+					}
+		} finally {
+			setPassTurns(false);
 		}
 	});
 

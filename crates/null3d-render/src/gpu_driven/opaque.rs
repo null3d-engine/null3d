@@ -53,6 +53,7 @@ use crate::frame_data::FrameUniform;
 use crate::pipelines::PassTargets;
 use crate::probe_grid;
 use crate::probes::{self, ProbeList};
+use crate::shared_ids::SHARED;
 use crate::transmission;
 use crate::view::{ViewFrame, ViewId};
 
@@ -91,6 +92,7 @@ pub(super) struct FrameInputs {
     pub environment: u32,
     pub probe_grid: u32,
     pub transmission: u32,
+    pub tint: u32,
     pub probes: u32,
 }
 
@@ -120,8 +122,11 @@ pub(super) fn bind_frame(
         bind_layout::FRAME,
         view,
         inputs,
+        FrameSlots {
+            copy: inputs.transmission,
+            store: None,
+        },
         |_| true,
-        None,
     )?;
     if parallax {
         let group = ids::frame_parallax_group(view);
@@ -132,8 +137,25 @@ pub(super) fn bind_frame(
             layout,
             view,
             inputs,
+            FrameSlots {
+                copy: inputs.transmission,
+                store: None,
+            },
             |binding| binding != transmission::BINDING,
-            None,
+        )?;
+    }
+    if inputs.tint != 0 {
+        push_frame_group(
+            list,
+            ids::tint_frame_group(view),
+            bind_layout::FRAME,
+            view,
+            inputs,
+            FrameSlots {
+                copy: inputs.tint,
+                store: None,
+            },
+            |_| true,
         )?;
     }
     Ok(())
@@ -154,9 +176,19 @@ pub(super) fn bind_decal_frame(
         layout,
         ViewId::CAMERA,
         inputs,
+        FrameSlots {
+            copy: inputs.transmission,
+            store: None,
+        },
         |binding| binding != probe_grid::MAP_BINDING,
-        None,
     )
+}
+
+/// The entries after the frame's own that a group can replace: the texture at the opaque copy's
+/// binding, and the moment store that a moment group adds.
+struct FrameSlots {
+    copy: u32,
+    store: Option<u32>,
 }
 
 /// Records the creation of frame group `group` of `layout` for `view`, with the entries whose
@@ -167,8 +199,8 @@ fn push_frame_group(
     layout: u32,
     view: ViewId,
     inputs: &FrameInputs,
+    slots: FrameSlots,
     keeps: impl Fn(u32) -> bool,
-    store: Option<u32>,
 ) -> Result<(), RecordError> {
     let entry = |binding: u32, kind: u32, id: u32| [binding, kind, id, 0, 0];
     let entries: [[u32; 5]; FRAME_ENTRIES] = [
@@ -177,8 +209,8 @@ fn push_frame_group(
         entry(2, resource_kind::TEXTURE, ids::CUSTOM_VALUES),
         entry(probes::ARRAY_BINDING, resource_kind::TEXTURE, inputs.probes),
         entry(4, resource_kind::TEXTURE, inputs.shadow_map),
-        entry(5, resource_kind::SAMPLER, ids::SHADOW_SAMPLER),
-        entry(6, resource_kind::BUFFER, ids::SHADOWS),
+        entry(5, resource_kind::SAMPLER, SHARED.shadow_sampler),
+        entry(6, resource_kind::BUFFER, SHARED.shadows),
         entry(7, resource_kind::BUFFER, ids::light_grid(inputs.lights)),
         entry(8, resource_kind::BUFFER, ids::lights(inputs.lights)),
         entry(9, resource_kind::TEXTURE, inputs.atlas),
@@ -189,21 +221,17 @@ fn push_frame_group(
         ),
         entry(11, resource_kind::TEXTURE, inputs.occlusion),
         entry(14, resource_kind::SAMPLER, ids::SHADOW_TEXEL_SAMPLER),
-        entry(
-            transmission::BINDING,
-            resource_kind::TEXTURE,
-            inputs.transmission,
-        ),
+        entry(transmission::BINDING, resource_kind::TEXTURE, slots.copy),
         entry(ROW_VALUES_BINDING, resource_kind::TEXTURE, ids::ROW_VALUES),
         entry(
             OBJECT_RANGES_BINDING,
             resource_kind::BUFFER,
-            ids::OBJECT_RANGES,
+            SHARED.object_ranges,
         ),
         [
             probes::LIST_BINDING,
             resource_kind::BUFFER,
-            ids::PROBE_LISTS,
+            SHARED.probe_lists,
             view.index() as u32 * probes::LIST_STRIDE,
             probes::LIST_BYTES,
         ],
@@ -216,7 +244,7 @@ fn push_frame_group(
     }
     // A moment group adds the moment store after the frame's own entries. The copy of the opaque
     // color keeps its binding, which every lit build declares.
-    if let Some(store) = store {
+    if let Some(store) = slots.store {
         words[end..end + 5].copy_from_slice(&entry(
             crate::moment::STORE_BINDING,
             resource_kind::TEXTURE,
@@ -226,7 +254,7 @@ fn push_frame_group(
     }
     words[end..end + environment::ENTRY_WORDS].copy_from_slice(&environment::entries(
         inputs.environment,
-        ids::ENVIRONMENT_SAMPLER,
+        SHARED.environment_sampler,
     ));
     end += environment::ENTRY_WORDS;
     let count = ((end - 3) / 5) as u32;
@@ -252,8 +280,11 @@ pub(super) fn bind_moment_frame(
         layout,
         ViewId::CAMERA,
         inputs,
+        FrameSlots {
+            copy: inputs.transmission,
+            store: Some(store),
+        },
         |binding| binding != probe_grid::MAP_BINDING,
-        Some(store),
     )
 }
 
@@ -266,7 +297,7 @@ pub(super) fn upload_probes(
 ) -> Result<(), RecordError> {
     let (at, bytes) = arena.push(probes.as_bytes())?;
     let offset = view.index() as u32 * probes::LIST_STRIDE;
-    list.push(Op::WriteBuffer, &[ids::PROBE_LISTS, offset, at, bytes])?;
+    list.push(Op::WriteBuffer, &[SHARED.probe_lists, offset, at, bytes])?;
     Ok(())
 }
 
@@ -303,9 +334,16 @@ pub(super) enum Bundle {
     /// The tone view's objects into the blue channel of the outline mask: each bucket with the
     /// mask pipeline, which tests the scene's depth.
     Tone,
+    /// The casters that never move into a cascade's layer of the still map.
+    StillCasters,
+    /// The casters that move into a cascade's layer of the shadow map, over the still ones.
+    MovingCasters,
     /// The casters' depth into a tile of the shadow atlas, each bucket with its pipeline for the
     /// tiles, whose depth format may differ from the cascades'.
     Tile,
+    /// The casters' transmitted color into the shadow tint map, each bucket with its tint
+    /// pipeline.
+    Tint,
     /// The subsurface view's objects into the skin pass's target, each bucket with its skin pass
     /// pipeline and its material's maps, lit through the camera view's frame group.
     Subsurface,
@@ -322,8 +360,11 @@ impl Bundle {
             | Self::Outline
             | Self::Tone
             | Self::Tile
+            | Self::MovingCasters
             | Self::Subsurface => ids::bundle(view),
-            Self::Prepass => ids::prepass_bundle(view),
+            Self::Tint => ids::tint_bundle(view),
+            // A cascade has no depth prepass, so its second bundle takes the place of one.
+            Self::Prepass | Self::StillCasters => ids::prepass_bundle(view),
             Self::Occluders => ids::occluders_bundle(view),
             Self::Motion(parity) => ids::motion_bundle(parity),
         }
@@ -335,7 +376,8 @@ impl Bundle {
 /// its own vertex shader, the bind group of its material's map, from its mesh page's buffers in
 /// `meshes`, into `targets`. Its draws start `first_draw` draws into the view's indirect buffer.
 /// It leaves out each bucket whose maps' group `hidden` names: a group that binds a target that
-/// the view draws into, or one that is not ready for it.
+/// the view draws into, or one that is not ready for it. With `leave_out_unseen` false it keeps a
+/// draw of every bucket that the view's seen test does not cover.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn record_bundle(
     list: &mut DrawList,
@@ -346,14 +388,27 @@ pub(super) fn record_bundle(
     kind: Bundle,
     first_draw: u32,
     hidden: &dyn Fn(u32) -> bool,
+    leave_out_unseen: bool,
+    tint_frame: u32,
 ) -> Result<(), RecordError> {
     record_bundle_of(
-        list, view, layout, meshes, targets, kind, first_draw, hidden, None,
+        list,
+        view,
+        layout,
+        meshes,
+        targets,
+        kind,
+        first_draw,
+        hidden,
+        None,
+        leave_out_unseen,
+        tint_frame,
     )
 }
 
 /// Records the depth bundle of a view that culls in two phases, which its occluders' pass replays:
 /// as [`record_bundle`] records a depth bundle, but only of the buckets that `occluders` draws.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn record_occluders_bundle(
     list: &mut DrawList,
     view: ViewId,
@@ -362,6 +417,7 @@ pub(super) fn record_occluders_bundle(
     targets: PassTargets,
     hidden: &dyn Fn(u32) -> bool,
     occluders: &OccluderBuckets,
+    leave_out_unseen: bool,
 ) -> Result<(), RecordError> {
     let kind = Bundle::Occluders;
     record_bundle_of(
@@ -374,6 +430,8 @@ pub(super) fn record_occluders_bundle(
         0,
         hidden,
         Some(occluders),
+        leave_out_unseen,
+        0,
     )
 }
 
@@ -389,6 +447,8 @@ fn record_bundle_of(
     first_draw: u32,
     hidden: &dyn Fn(u32) -> bool,
     only: Option<&OccluderBuckets>,
+    leave_out_unseen: bool,
+    tint_frame: u32,
 ) -> Result<(), RecordError> {
     list.push(
         Op::BeginBundle,
@@ -399,8 +459,19 @@ fn record_bundle_of(
             targets.samples,
         ],
     )?;
-    Draws::of_kind(view, layout, meshes, kind, first_draw, hidden, None, only)
-        .record_kind(list, kind)?;
+    Draws::of_kind(
+        view,
+        layout,
+        meshes,
+        kind,
+        first_draw,
+        hidden,
+        None,
+        only,
+        leave_out_unseen,
+        tint_frame,
+    )
+    .record_kind(list, kind)?;
     list.push(Op::EndBundle, &[])?;
     Ok(())
 }
@@ -409,7 +480,9 @@ fn record_bundle_of(
 /// count that the CPU culling gave it, from `meshes` into the pass that the render graph began.
 /// No bundle holds them: a bundle's draws keep the counts they were recorded with, and a direct
 /// draw's count changes every frame. `counts` holds each bucket's count, in the layout's bucket
-/// order.
+/// order. With `leave_out_unseen` true it leaves out each bucket whose count is 0; with it false it
+/// leaves out only a level bucket whose count is 0, as the path did before the seen test.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn record_direct(
     list: &mut DrawList,
     view: ViewId,
@@ -418,9 +491,22 @@ pub(super) fn record_direct(
     kind: Bundle,
     counts: &[u32],
     hidden: &dyn Fn(u32) -> bool,
+    leave_out_unseen: bool,
+    tint_frame: u32,
 ) -> Result<(), RecordError> {
-    Draws::of_kind(view, layout, meshes, kind, 0, hidden, Some(counts), None)
-        .record_kind(list, kind)
+    Draws::of_kind(
+        view,
+        layout,
+        meshes,
+        kind,
+        0,
+        hidden,
+        Some(counts),
+        None,
+        leave_out_unseen,
+        tint_frame,
+    )
+    .record_kind(list, kind)
 }
 
 /// Records a view's pick pass: the draws of every bucket that has a pick build, each with the
@@ -430,6 +516,7 @@ pub(super) fn record_direct(
 /// is the second set in a view that culls in two phases. A bucket whose pick build binds the
 /// material's maps binds them, as a custom material's pick build does; the pick template reads
 /// none.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn record_pick(
     list: &mut DrawList,
     view: ViewId,
@@ -438,6 +525,7 @@ pub(super) fn record_pick(
     counts: Option<&[u32]>,
     first_draw: u32,
     hidden: &dyn Fn(u32) -> bool,
+    leave_out_unseen: bool,
 ) -> Result<(), RecordError> {
     let draws = Draws {
         view,
@@ -455,6 +543,8 @@ pub(super) fn record_pick(
         // A pick build shades no surface, so its pipeline takes no scene group.
         scene: 0,
         only: None,
+        seen: false,
+        leave_out_unseen,
         waits: false,
     };
     draws.record(
@@ -491,6 +581,11 @@ struct Draws<'a> {
     scene: u32,
     /// The buckets that the bundle draws, or `None` for every bucket.
     only: Option<&'a OccluderBuckets>,
+    /// True for a bundle that leaves out the buckets that its view does not see.
+    seen: bool,
+    /// The renderer's setting: with it false a direct pass leaves out only a level bucket whose
+    /// count is 0, and a bundle keeps every bucket.
+    leave_out_unseen: bool,
     /// True where each draw waits for the pipeline that shades its surface, as the depth passes'
     /// draws do. A depth pipeline that many materials share can be there long before a new
     /// material's own, and depth with no color would hide what lies behind the object and leave a
@@ -512,15 +607,20 @@ impl<'a> Draws<'a> {
         hidden: &'a dyn Fn(u32) -> bool,
         counts: Option<&'a [u32]>,
         only: Option<&'a OccluderBuckets>,
+        leave_out_unseen: bool,
+        tint_frame: u32,
     ) -> Self {
+        let default_group = ids::frame_group(view);
         let frame_group = match kind {
             Bundle::Prepass | Bundle::Occluders => ids::prepass_group(view),
             Bundle::Subsurface => ids::frame_group(ViewId::CAMERA),
             Bundle::Motion(parity) => ids::motion_frame_group(parity),
-            _ => ids::frame_group(view),
+            Bundle::Opaque | Bundle::Alone if tint_frame != 0 => tint_frame,
+            _ => default_group,
         };
         let shading_group = match kind {
             Bundle::Subsurface => frame_group,
+            Bundle::Opaque | Bundle::Alone if tint_frame != 0 => tint_frame,
             _ => ids::frame_group(view),
         };
         Self {
@@ -541,8 +641,15 @@ impl<'a> Draws<'a> {
                 Bundle::Motion(parity) => Some(parity),
                 _ => None,
             },
-            scene: ids::MATERIAL_SCENE_GROUPS,
+            scene: SHARED.graph.material_scene,
             only,
+            seen: leave_out_unseen
+                && counts.is_none()
+                && matches!(
+                    kind,
+                    Bundle::Opaque | Bundle::Alone | Bundle::Prepass | Bundle::Tile
+                ),
+            leave_out_unseen,
             waits: matches!(kind, Bundle::Prepass | Bundle::Occluders),
         }
     }
@@ -578,7 +685,15 @@ impl<'a> Draws<'a> {
                 |b| b.group,
                 |_| true,
             ),
+            Bundle::StillCasters | Bundle::MovingCasters => {
+                let takes: fn(&Bucket) -> bool = match kind {
+                    Bundle::StillCasters => |b| !b.moving_casters,
+                    _ => |b| b.moving_casters,
+                };
+                self.record(list, |b| b.pipeline, |_| true, |b| b.group, takes)
+            }
             Bundle::Tile => self.record(list, |b| b.prepass, |_| true, |b| b.group, |_| true),
+            Bundle::Tint => self.record(list, |b| b.tint, |_| true, |b| b.group, |_| true),
             Bundle::Motion(_) => {
                 self.record(list, |b| b.pipeline, |_| false, |b| b.group, |_| true)
             }
@@ -617,6 +732,8 @@ impl<'a> Draws<'a> {
             motion,
             scene,
             only,
+            seen,
+            leave_out_unseen,
             waits,
         } = *self;
         let (mut pipeline, mut vertices, mut indices) = (None, None, None);
@@ -631,17 +748,22 @@ impl<'a> Draws<'a> {
             // A feature-instance draw's count is the GPU's, so it takes its indirect draw on both
             // paths.
             let counts = counts.filter(|_| bucket.feature == 0);
-            // A level that holds no copy draws nothing. A bundle leaves out the draws of a level
-            // that the frame's counts have found idle, with its pieces' draws, and a direct pass
-            // leaves out a level's bucket whose count is 0.
-            let empty_level = match counts {
+            // A bucket that holds no copy draws nothing. A direct pass leaves out each bucket whose
+            // count is 0 where the seen test is on, and only each level bucket whose count is 0
+            // where the setting keeps the old draw list. A bundle leaves out the buckets outside
+            // its view, and the draws of a level that the frame's counts have found idle, with its
+            // pieces' draws.
+            let empty = match counts {
                 Some(counts) => {
-                    layout.marks.get(b).is_some_and(|&mark| mark != 0)
+                    (leave_out_unseen || layout.marks.get(b).is_some_and(|&mark| mark != 0))
                         && counts.get(b).copied().unwrap_or(0) == 0
                 }
-                None => layout.idle.get(b).copied().unwrap_or(false),
+                None => {
+                    layout.idle.get(b).copied().unwrap_or(false)
+                        || seen && !layout.seen.holds(view, b)
+                }
             };
-            if empty_level {
+            if empty {
                 continue;
             }
             let id = pipeline_of(bucket);

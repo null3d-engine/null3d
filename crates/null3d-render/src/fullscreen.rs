@@ -21,11 +21,10 @@ use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::bloom::bytes_of;
 use crate::camera::Mat4;
-use crate::effects::{
-    BLOCK, BLOCK_BYTES, Block, IDENTITY, create_effect_group, create_shared_objects, create_texel,
-};
-use crate::frame::{RecordError, UploadArena};
+use crate::effects::{BLOCK, BLOCK_BYTES, Block, IDENTITY, create_effect_group, create_texel};
+use crate::frame::{RecordError, UploadArena, create_shared_objects};
 use crate::graph::{RenderScale, Size};
+use crate::id_table::{FALLBACK_IDS, IdRow};
 use crate::pipelines::{DepthBias, KeptPipeline, PipelineCache, PipelineKey};
 use crate::view::{Fullscreen, MAX_VIEWS, View};
 
@@ -61,6 +60,31 @@ pub(crate) struct FullscreenIds {
     pub(crate) first_layer_group: u32,
     /// The buffer of those groups' blocks.
     pub(crate) layer_buffer: u32,
+}
+
+impl FullscreenIds {
+    /// The most ids of one kind that the fragment forms of compute passes take: two states of
+    /// every layer's view, and a texture for each view of the scene.
+    #[cfg(test)]
+    pub(crate) const FORM_IDS: u32 = MAX_VIEWS as u32 * (2 * MAX_FALLBACK_LAYERS + 1);
+
+    /// Takes the ids of the passes' objects from `ids`. Those of the fragment forms of compute
+    /// passes lie above every range that grows with the scene, from [`FALLBACK_IDS`] on.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        let mut forms = IdRow::from(FALLBACK_IDS);
+        let layers = MAX_VIEWS as u32 * MAX_FALLBACK_LAYERS;
+        Self {
+            buffer: ids.buffers(1),
+            sampler: ids.samplers(1),
+            first_group: ids.groups(MAX_VIEWS as u32),
+            blank_color: ids.textures(1),
+            blank_depth: ids.textures(1),
+            first_view: forms.textures(2 * layers),
+            first_scratch: forms.textures(MAX_VIEWS as u32),
+            first_layer_group: forms.groups(layers),
+            layer_buffer: forms.buffers(1),
+        }
+    }
 }
 
 /// The id of the view of one state layer of the fallback pass at `place`.
@@ -563,19 +587,30 @@ impl FullscreenPasses {
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
     /// replaced the GPU. The pipelines keep their ids, which the cache creates again.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
         self.created = false;
         self.uploaded = [None; MAX_VIEWS];
-        self.bound = [None; MAX_VIEWS];
         self.fallback = [None; MAX_VIEWS];
-        self.bound_layers = [[None; MAX_FALLBACK_LAYERS as usize]; MAX_VIEWS];
         self.layers_created = false;
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
+        self.bound = [None; MAX_VIEWS];
+        self.bound_layers = [[None; MAX_FALLBACK_LAYERS as usize]; MAX_VIEWS];
+        // The views of a fallback pass's target are of the old texture too. No target has the id 0,
+        // so the pass makes them again, and destroys the old ones.
+        for made in self.fallback.iter_mut().flatten() {
+            made.target = 0;
+        }
     }
 }
 
 /// Records the creation of the uniform buffer, the linear sampler, which clamps at the edges, and
 /// the blank color and depth texels.
 fn create_objects(list: &mut DrawList, ids: FullscreenIds) -> Result<(), RecordError> {
-    create_shared_objects(list, (ids.buffer, BUFFER_BYTES), ids.sampler)?;
+    create_shared_objects(list, (ids.buffer, BUFFER_BYTES as u32), ids.sampler)?;
     create_texel(list, ids.blank_color, format::RGBA16_FLOAT)?;
     create_texel(list, ids.blank_depth, format::R32_FLOAT)
 }

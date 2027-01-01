@@ -50,7 +50,7 @@ function post(
 	const needs: string[] = [];
 	const block = Float32Array.of(
 		...[1, 0.15, 0, 0.1, 1, 0, 0, 0, 1, 1, 1, 1, 1],
-		...[0.25, 1, 1, 1, 1, 16, 1],
+		...[0.25, 0.1, 1, 1, 1, 16, 1],
 		...[1, 1, 1, 1, 1, 1, 0, 2],
 		...[0, 0.28, 0.1872, 0.1359, 0.1012, 0.0754, 0.0562, 0.0419, 0.1223, 0, 0],
 		...[2, 0],
@@ -164,7 +164,9 @@ function post(
 				phone: boolean,
 				reactive: number,
 				exposure: boolean,
+				upscale: number,
 			) {
+				expect(upscale).toBe(0);
 				taas.push([feedback, jitter, phone, reactive, exposure]);
 				return 0;
 			},
@@ -286,7 +288,7 @@ describe('post.set', () => {
 		expect(blooms).toHaveLength(2);
 	});
 
-	it("turns ambient occlusion on with GTAOPass's defaults and the values given, and keeps them while off", () => {
+	it('turns ambient occlusion on with the defaults and the values given, and keeps them while off', () => {
 		const { post: output, aos, blooms } = post();
 		output.set({ exposure: 2 });
 		expect(aos).toEqual([]);
@@ -295,9 +297,9 @@ describe('post.set', () => {
 		output.set({ ao: false });
 		output.set({ ao: { thickness: 2, distanceExponent: 2, distanceFalloff: 0.5, scale: 1.5 } });
 		expect(aos).toEqual([
-			[true, 0.25, 1, 1, 1, 1, 16, 1],
-			[true, 0.5, 1, 1, 1, 1, 32, 0.5],
-			[false, 0.5, 1, 1, 1, 1, 32, 0.5],
+			[true, 0.25, Math.fround(0.1), 1, 1, 1, 16, 1],
+			[true, 0.5, Math.fround(0.1), 1, 1, 1, 32, 0.5],
+			[false, 0.5, Math.fround(0.1), 1, 1, 1, 32, 0.5],
 			[true, 0.5, 2, 2, 0.5, 1.5, 32, 0.5],
 		]);
 		expect(blooms).toEqual([]);
@@ -668,8 +670,13 @@ describe('post.set', () => {
 	});
 
 	it('keeps each temporal anti-aliasing setting that a call leaves out, and turns it on with the values it had', () => {
-		const { post: output, taas } = post();
+		const { post: output, taas, needs } = post();
+		output.set({ taa: false });
+		expect(needs).toEqual([]);
+		taas.length = 0;
 		output.set({ taa: { feedback: 0.95, phone: true } });
+		// The resolve reads the motion that the motion pass draws, so it needs both shaders.
+		expect(needs).toEqual(['taa', 'motion']);
 		output.set({ taa: { jitter: false, reactive: 'alpha', exposure: false } });
 		output.set({ taa: {} });
 		output.set({ taa: false });

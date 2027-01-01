@@ -135,8 +135,9 @@ struct SurfaceField {
 /// screen-space occlusion by the smaller of the two, how much that occlusion shades direct light, the
 /// place where lamps light the surface, the
 /// fade of a light where the mesh turns away from it, the color of the light that passes through it,
-/// and the share of the sun's light that the surface's own relief lets through.
-const SURFACE_FIELDS: [SurfaceField; 8] = [
+/// the share of the sun's light that the surface's own relief lets through, and the side of a thin
+/// surface that the light from behind it shows on.
+const SURFACE_FIELDS: [SurfaceField; 9] = [
     SurfaceField {
         field: "diffuseNormal",
         def: "CUSTOM_DIFFUSE_NORMAL",
@@ -168,6 +169,10 @@ const SURFACE_FIELDS: [SurfaceField; 8] = [
     SurfaceField {
         field: "sunlight",
         def: "CUSTOM_SUNLIGHT",
+    },
+    SurfaceField {
+        field: "diffuseTransmissionNormal",
+        def: "CUSTOM_DIFFUSE_TRANSMISSION_NORMAL",
     },
 ];
 
@@ -241,6 +246,21 @@ fn caster_variant(shading: &Variant, alpha: bool, coverage: bool) -> Variant {
         permutations,
         required: vec!["CASTER".to_owned()],
         targets: shading.targets.clone(),
+    }
+}
+
+/// The variant of a custom material's shadow tint caster builds beside its shadow caster builds:
+/// the same defs and targets, with the TINT bit that writes the material's transmitted color.
+fn tint_caster_variant(caster: &Variant) -> Variant {
+    let mut permutations = caster.permutations.clone();
+    permutations.push("TINT".to_owned());
+    let mut required = caster.required.clone();
+    required.push("TINT".to_owned());
+    Variant {
+        defs: caster.defs.clone(),
+        permutations,
+        required,
+        targets: caster.targets.clone(),
     }
 }
 
@@ -1038,8 +1058,7 @@ impl Compiler {
                     defs.push(AREA_LIGHTS.to_owned());
                 }
                 defs.sort();
-                // Custom materials draw at full precision, so their builds stay half as many. They
-                // keep the SKIN builds on both paths, as the vertex shaders skin by default, and
+                // Custom materials keep the SKIN builds on both paths, as the vertex shaders skin by default, and
                 // skinned objects of one mesh and material then share an instanced draw (decision
                 // record D-20). They have no MORPH builds, which would double their WebGL2 builds
                 // again: on WebGL2 they draw morphed meshes at rest (decision record D-51). They
@@ -1058,7 +1077,7 @@ impl Compiler {
                 // layer: the engine's API refuses the weighted blending for them (decision record
                 // D-150). They always have the area lights' code, so they have no builds without
                 // it.
-                let left_out = ["HALF", "MORPH", "INSTANCE_INDEX", "WEIGHTED", AREA_LIGHTS];
+                let left_out = ["MORPH", "INSTANCE_INDEX", "WEIGHTED", AREA_LIGHTS];
                 let needs_alpha = ["SAMPLE_MASK", "ALPHA_COVERAGE", "ALPHA_HASH"];
                 let permutations = variant
                     .permutations
@@ -1086,10 +1105,11 @@ impl Compiler {
             let more: Vec<(String, Variant)> = variants
                 .iter()
                 .flat_map(|(name, variant)| {
-                    let mut made = vec![(
-                        format!("{name}_shadow"),
-                        caster_variant(variant, alpha, coverage),
-                    )];
+                    let caster = caster_variant(variant, alpha, coverage);
+                    let mut made = vec![
+                        (format!("{name}_shadow"), caster.clone()),
+                        (format!("{name}_shadow_tint"), tint_caster_variant(&caster)),
+                    ];
                     // Only a vertex offset moves a surface in the motion and pick passes, so only
                     // its material has their builds.
                     if offsets {

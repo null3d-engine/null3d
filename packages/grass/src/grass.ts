@@ -3,9 +3,11 @@
 // shadows read; WebGL2 builds the same rows as an instance batch. The colour hands over to the
 // terrain through the blades' own colours, and the per-preset share thins the field.
 import {
+	type CustomMaterial,
 	defineFeature,
 	EngineError,
 	type InstanceBatch,
+	mat4,
 	type PerspectiveCamera,
 	type QualityPreset,
 	quat,
@@ -25,6 +27,8 @@ declare const __NULL3D_DEV__: boolean | undefined;
 /** True in development builds, and whenever no bundler has defined the constant. */
 const DEV: boolean = typeof __NULL3D_DEV__ === 'undefined' ? true : __NULL3D_DEV__;
 
+/** The size of a camera, which stands at no scale of its own. */
+const ONE = [1, 1, 1] as const;
 /** A blade's own swing after a long gust, in hertz, as the blades' shader has it. */
 const BLADE_SPRING = 1.4;
 /** The share of the damping that would stop a blade's swing at once, as the blades' shader has it. */
@@ -83,6 +87,8 @@ const PLACE_STEPS = 2048;
  * a moving camera changes never moves a tuft to the next square.
  */
 const stepped = (place: number) => (Math.floor(place * PLACE_STEPS) + 0.5) / PLACE_STEPS;
+/** The light that a blade's tip lets through from behind, as a share of what it sends back. */
+const TRANSLUCENCY = 0.8;
 /** A blade's root's lift above the ground, in meters. */
 const LIFT = 0.02;
 /** How far a batch's own draw range reaches past the distance limit, as a scale of it. */
@@ -155,6 +161,13 @@ export interface GrassOptions {
 	 * 0.5. A mown lawn grows no clumps, so give it 0. It then keeps its color, with no dry tips.
 	 */
 	readonly clump?: number;
+	/**
+	 * How much light a blade lets through from behind at its tip, from 0 to 1, as a share of the
+	 * light that it sends back. Grass between the camera and a low sun glows by it, in the blade's
+	 * own color and more toward the tip. The default is 0.8, and 0 lets none through. The grass reads
+	 * it once, when `createGrass` makes it.
+	 */
+	readonly translucency?: number;
 	/** The steepest ground that a tuft grows on, as rise over run. The default is 0.6. */
 	readonly maxSlope?: number;
 	/**
@@ -224,7 +237,8 @@ export interface Grass {
 	setSwayDistance(distance: number): void;
 	/**
 	 * Gives the blades the field's newest state for this frame. Call it once in each frame, before
-	 * the frame draws.
+	 * the frame draws. It also gives the blades the field's new texture and box after a preset change
+	 * that makes the field's grid again.
 	 */
 	setWindLayer(field: WindField): void;
 	/**
@@ -253,7 +267,7 @@ export interface GrassDraw {
  */
 export interface GrassMaterial {
 	/** Sets one of the material's uniforms, by the name of its WGSL's field. */
-	setUniform(name: string, value: number): void;
+	setUniform(name: string, value: number | readonly [number, number]): void;
 	/** Gives the most that the blades' tips move in a second, in meters, as a material takes it. */
 	setSwaySpeed(flat: number, perScale?: number): void;
 }
@@ -364,6 +378,11 @@ function spacingOf({ clump = CLUMP_SPACING }: GrassOptions): number {
 /** A distance limit in meters as the shaders take it, where 0 stands for none. */
 function limitOf(distance = 0): number {
 	return distance > 0 && Number.isFinite(distance) ? distance : 0;
+}
+
+/** A share from 0 to 1 as the shader takes it. A value that is no number stands for none. */
+function shareOf(share: number): number {
+	return share > 0 ? Math.min(1, share) : 0;
 }
 
 /** `place` moved toward a clump's `middle`, and kept within `half` of the area's own middle. */
@@ -659,55 +678,87 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	const segments = Math.max(1, Math.floor(options.segments ?? 3));
 	const drawDistance = limitOf(options.drawDistance);
 	const shadowDistance = limitOf(options.shadowDistance);
+	const translucency = shareOf(options.translucency ?? TRANSLUCENCY);
 	/** The field's settings as the settings texture holds them, so a change costs one upload. */
 	const held = options.wind ? readingData(options.wind.air) : undefined;
 	const airSettings = held
 		? readingTexture(ctx.textures, held)
 		: stillTextures(ctx.textures).airSettings;
 	const sway = options.sway ?? 0.04;
-	const materialOptions = (): Omit<ShaderOptions, 'wgsl'> => ({
-		...(options.wind
-			? { textures: { wind: options.wind.texture, airSettings } }
-			: { textures: stillTextures(ctx.textures) }),
+	/** The field's texture that the newest material took. */
+	let taken: Texture | undefined;
+	const takeTextures = () => {
+		taken = options.wind?.texture;
+		return taken ? { wind: taken, airSettings } : stillTextures(ctx.textures);
+	};
+	const takeUniforms = () => ({
+		windOrigin: options.wind?.origin ?? [0, 0],
+		windBox: options.wind?.size ?? 0,
+		windStrength: options.wind ? 1 : 0,
+		windLayer: 0,
+		sway,
+		swayDistance: options.swayDistance ?? 0,
+		cull: options.camera ? 1 : 0,
+		stems: spacingOf(options) ? STEM_TUFTS : 0,
+		fold: options.blade ? Math.tan(radians(options.blade.fold)) : FOLD,
+		keel: options.blade ? Math.tan(radians(options.blade.fold)) : 0,
+		translucency,
+		drawDistance,
+		shadowDistance,
+	});
+	const look = {
 		color: options.color ?? '#5f9a2a',
 		// The mesh's colors hold numbers for the vertex offset, not a color.
 		vertexColors: false,
 		roughness: 0.75,
 		specularIntensity: 0.4,
 		doubleSided: true,
+		// A material without the option draws the engine's plain builds, so a share of 0 costs nothing.
+		...(translucency > 0 && { diffuseTransmission: translucency }),
 		contactShadows: false,
 		swayDistance: options.swayDistance ?? 0,
-		uniforms: {
-			windBox: options.wind?.size ?? 0,
-			windStrength: options.wind ? 1 : 0,
-			windLayer: 0,
-			sway,
-			swayDistance: options.swayDistance ?? 0,
-			cull: options.camera ? 1 : 0,
-			stems: spacingOf(options) ? STEM_TUFTS : 0,
-			fold: options.blade ? Math.tan(radians(options.blade.fold)) : FOLD,
-			keel: options.blade ? Math.tan(radians(options.blade.fold)) : 0,
-			drawDistance,
-			shadowDistance,
-		},
-	});
+	} satisfies Omit<ShaderOptions, 'wgsl'>;
 	const draws: GrassDraw[] = [];
+	/** The materials of the draws, each with the field's texture that it reads, for a wind's grass. */
+	const readers: { material: CustomMaterial<typeof grassShader>; texture: Texture | undefined }[] =
+		[];
 	const shares: number[] = [];
 	const capacities: number[] = [];
 	const passes: GradedPass[] = [];
-	/** What the grass made and frees, in the order that the engine frees it: a draw before its parts. */
+	/** What the grass made, oldest first, so each part goes after the parts that were made before it. */
 	const own: { destroy(): void }[] = [];
+	let freed = false;
+	const free = (): void => {
+		if (freed) return;
+		freed = true;
+		// A pass reads its draw's buffers and its tufts' texture, so the passes go first.
+		for (const { pass } of passes) ctx.render.removePass(pass);
+		// Newest first, so a draw goes before the texture and the buffers that it reads.
+		for (let k = own.length - 1; k >= 0; k--) own[k]?.destroy();
+		// The settings of still air belong to every grass that no wind moves.
+		if (held) airSettings.destroy();
+	};
 	const compute = options.compute !== false && ctx.engine.capabilities.tier !== 'webgl2';
 	// The camera's basis and lens, which a shape's blade list culls and thins by. The world matrix is
-	// the frame before's, so a moving camera's cull lags one frame, and the tile's radius covers
-	// the hill that the lag moves past the view's edge.
+	// the frame before's, and all zeros before the first frame. So a camera with no parent, whose own
+	// place and turn are the world's, gives those, which are this frame's. For a camera under a
+	// parent the cull lags one frame, and the tile's radius covers the hill that the lag moves past
+	// the view's edge.
 	const world = new Float64Array(16);
+	const turn: [number, number, number, number] = [0, 0, 0, 1];
+	const at: [number, number, number] = [0, 0, 0];
 	// The camera that the blade list follows, until the page destroys it. The list then keeps the
 	// last view that it was given.
 	let followed = options.camera;
 	const readCamera = (camera: PerspectiveCamera): boolean => {
 		try {
+			// A destroyed camera throws here in every build, so it is read first.
 			camera.getWorldMatrix(world);
+			if (!camera.getParent()) {
+				camera.getPosition(at);
+				camera.getRotation(turn);
+				mat4.compose(world, at, turn, ONE);
+			}
 			return true;
 		} catch (error) {
 			if ((error as { code?: string }).code !== 'E1101') throw error;
@@ -773,7 +824,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		ctx.render.setPassUniforms(pass, values);
 	};
 	const high = Math.max(1, Math.floor(options.count));
-	for (let shape = 0; shape < shapes; shape++) {
+	const makeShape = async (shape: number): Promise<void> => {
 		const shapeHigh = Math.ceil(high / shapes);
 		const wanted = Math.ceil(shapeHigh * PRESET_SHARE.ultra);
 		const place = () => ordered(placeTufts(options, shape, wanted), shapeHigh);
@@ -781,6 +832,9 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		const capacity = rows.length;
 		capacities.push(capacity);
 		if (compute) {
+			// The texture is made before the draw that reads it, so the draw is freed first.
+			const texture = tuftTexture(ctx.textures, rows, place);
+			own.push(texture);
 			const draw = await ctx.scene.addComputeInstances(
 				defineFeature({
 					name: `grass-blades-${shape}`,
@@ -798,7 +852,15 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 					}),
 				}),
 				{
-					...materialOptions(),
+					...look,
+					// The engine makes the material once the draw's code has arrived. The field's grid may
+					// change until then, so the engine asks for the field's texture and box at that moment.
+					get textures() {
+						return takeTextures();
+					},
+					get uniforms() {
+						return takeUniforms();
+					},
 					shader: grassShader,
 					vertices: tuftMesh(
 						101 + shape,
@@ -811,6 +873,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 					count: 0,
 				},
 			);
+			own.push(draw);
 			draw.object.setCastShadows(true);
 			casters.push({
 				...boxOf(rows),
@@ -818,7 +881,6 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 				set: (casts) => draw.object.setCastShadows(casts),
 			});
 			draw.object.setReceiveShadows(true);
-			const texture = tuftTexture(ctx.textures, rows, place);
 			// The pass's values: the camera's place and flag, its right, up and forward with its
 			// lens, then the tufts that the preset draws, the material's index, the data texture's
 			// width and the distance limit.
@@ -844,20 +906,28 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 					values,
 				}),
 			});
+			readers.push({ material: draw.material, texture: taken });
 			draws.push({ material: draw.material });
-			own.push(draw, texture);
 		} else {
-			const material = ctx.materials.shader({ ...materialOptions(), wgsl: grassShader });
+			const material = ctx.materials.shader({
+				...look,
+				textures: takeTextures(),
+				uniforms: takeUniforms(),
+				wgsl: grassShader,
+			});
+			own.push(material);
 			// The wind bends the blades in the shader, and the field thins by distance itself.
 			const mesh = ctx.geometry.fromArrays({
 				...tuftMesh(101 + shape, blades, segments, options.blade, spacingOf(options) === 0),
 				levels: false,
 			});
+			own.push(mesh);
 			const batch = ctx.scene.createInstances(mesh, rows.length, {
 				material,
 				castShadows: true,
 				receiveShadows: true,
 			});
+			own.push(batch);
 			const positions = batch.positions;
 			const rotations = batch.rotations;
 			const scales = batch.scales;
@@ -871,10 +941,17 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 			// The engine then skips whole groups of rows past the limit. Its own fade starts where the
 			// shader has shrunk every tuft away.
 			if (drawDistance > 0) batch.setDrawRange(0, drawDistance * BATCH_REACH);
+			readers.push({ material, texture: taken });
 			draws.push({ batch, material });
-			own.push(batch, material, mesh);
 		}
 		shares.push(shapeHigh);
+	};
+	try {
+		for (let shape = 0; shape < shapes; shape++) await makeShape(shape);
+	} catch (error) {
+		// A page may destroy the wind while a draw's code arrives. The shapes before it go too.
+		free();
+		throw error;
 	}
 	let destroyed = false;
 	/** Throws E1101 for a call that reaches the grass after its destroy. */
@@ -907,7 +984,17 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		// A compute pass's draw reads the camera before each frame, and a batch reads it here.
 		if (!compute && shadowDistance > 0 && followed && readCamera(followed))
 			casters.forEach(limitShadows);
-		for (const entry of draws) entry.material.setUniform('windLayer', field.texture.layer);
+		// A preset change may make the field's grid again, with a new texture, or keep no grid.
+		for (const reader of readers) {
+			if (!reader.texture || reader.texture === field.texture) continue;
+			reader.texture = field.texture;
+			reader.material.setMaps({ wind: field.texture });
+			reader.material.setUniform('windBox', field.size);
+		}
+		for (const entry of draws) {
+			entry.material.setUniform('windLayer', field.texture.layer);
+			entry.material.setUniform('windOrigin', field.origin);
+		}
 		// The base wind, the long gusts and a sent gust travel through the steady field, which the
 		// settings carry. They go up when any changes, so a page's controls reach the blades at once.
 		if (held && writeReading(field.air, held)) airSettings.update(held);
@@ -937,11 +1024,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		destroy() {
 			live('grass.destroy');
 			destroyed = true;
-			// A pass reads its draw's buffers and its tufts' texture, so the passes go first.
-			for (const { pass } of passes) ctx.render.removePass(pass);
-			for (const part of own) part.destroy();
-			// The settings of still air belong to every grass that no wind moves.
-			if (held) airSettings.destroy();
+			free();
 		},
 	};
 }

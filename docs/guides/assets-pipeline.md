@@ -1,7 +1,7 @@
 ---
 id: guides/assets-pipeline
 title: "The asset pipeline (the `assets` command)"
-summary: "optimize, convert, pack-orm, normal-from-bump, env, impostor, pad, audit; LODs; texture compression; blockers and stored trees; budget reports; texture budget files."
+summary: "optimize, convert, pack-orm, normal-from-bump, masks, env, impostor, pad, audit; LODs; texture compression; blockers and stored trees; budget reports; texture budget files."
 ---
 
 # The asset pipeline (the `assets` command)
@@ -33,6 +33,7 @@ The command's sub-commands:
 - [`convert`](#convert-other-formats): turns another format into glTF.
 - [`pack-orm`](#pack-occlusion-roughness-and-metalness): packs occlusion, roughness and metalness into one texture.
 - [`normal-from-bump`](#normal-maps-from-bump-maps): makes a normal map from a bump map.
+- [`masks`](../cli/null3d.md#assets-masks): bakes the shared surface masks for moss, dirt, rust and edge wear.
 - [`env`](#environment-maps): filters an HDR image into an environment map.
 - [`impostor`](../cli/null3d.md#assets): bakes impostor atlases for the `@null3d/impostors` cards ([Impostors](../api/impostors.md#load-a-baked-atlas)).
 - [`pad`](../cli/null3d.md#assets-pad): fills the space between UV islands in a finished model's textures.
@@ -94,7 +95,7 @@ bun add -d @null3d/cli
 
 The first import of a model encodes it. The plugin keeps the result in `node_modules/.cache/null3d-assets`, keyed by the model's files, the tool's version and the options. Later starts and builds take it from there, until one of those changes. A production build writes the files into its assets folder.
 
-The plugin's `assets` option takes the command's options: `lod`, `clusters`, `stages` (the levels and bands as separate downloads, with `lod` or `clusters`), `simplify`, `simplifyError`, `maxTextureSize`, `textureQuality`, `roughnessBake` (false for `--no-roughness-bake`), `meshopt` (false for `--compression none`), `blockers` (false for `--no-blockers`) and `bvh`:
+The plugin's `assets` option takes the command's options: `lod`, `clusters`, `stages` (the levels and bands as separate downloads, with `lod` or `clusters`), `simplify`, `simplifyError`, `maxTextureSize`, `textureQuality`, `roughnessBake` (false for `--no-roughness-bake`), `plainCutOuts` (a list of material names, or `'all'`, for `--plain-cut-outs`), `meshopt` (false for `--compression none`), `blockers` (false for `--no-blockers`) and `bvh`:
 
 ```ts
 // vite.config.ts
@@ -206,7 +207,7 @@ The command encodes each PNG and JPEG texture of a model as a KTX2 file of Basis
 
 | Texture | Format | Color space |
 | --- | --- | --- |
-| Base color and emissive maps | ETC1S, or UASTC with `--texture-quality high` | sRGB |
+| Base color and emissive maps | ETC1S, or UASTC with `--texture-quality high`. A map that an alpha cutoff cuts keeps [its cover at every level](#cut-out-maps) | sRGB |
 | Normal maps | UASTC always, since ETC1S blurs their detail | Linear |
 | Metal-rough maps of materials with normal maps | UASTC, with [the roughness bake](#the-roughness-bake) | Linear |
 | Other metal-rough, occlusion and other maps | ETC1S, or UASTC with `--texture-quality high` | Linear |
@@ -321,7 +322,7 @@ In each mip level below the full size, the command measures how far the normal m
 
 The added roughness takes the material's normal scale and roughness factor into account. A bumpier normal map adds more. A metal-rough map that two materials read with different normal maps, or one with a normal map and one without, gets one file for each.
 
-ETC1S stores all mip levels with one shared set of colors, so the command cannot write its own levels in ETC1S. UASTC also keeps the three channels of a metal-rough map apart, which ETC1S blurs together. The command shrinks the UASTC data for Zstandard, at a cost of about one step of 255 in roughness.
+UASTC keeps the three channels of a metal-rough map apart, which ETC1S blurs together. The command shrinks the UASTC data for Zstandard, at a cost of about one step of 255 in roughness.
 
 </details>
 
@@ -332,6 +333,24 @@ The bake skips a material, and the report says why, when:
 - one of the two maps is a KTX2 image that the model already had.
 
 `--no-roughness-bake` turns the bake off.
+
+### Cut-out maps
+
+A map of leaves cuts its outlines with its alpha: a material with `alphaMode: 'MASK'` draws the texels at or above its `alphaCutoff` ([cut-levels.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/cut-levels.js)). A plain mip level averages the leaves with the gaps around them. Once a texel is wider than a leaf, the average falls under the cutoff, and the cut drops the whole leaf. A tree then loses its crown as it shrinks on the screen.
+
+So the command makes the smaller levels of such a map itself. It scales the alpha of each level up until the cut keeps the same share of the map as at the full size. A texel that a plain level shows always stays, so a fence or a cloth with few holes stays as solid as it was. The full size stays as it is. The color of a smaller level is the mean of the leaves alone, so the ground color between them does not tint them. The map keeps its format and its size in memory, and the file changes by about one percent.
+
+A map that `--max-texture-size` shrinks keeps the share of its source, at its new full size too. The levels of 8 texels and less on a side gain contrast as well, so the texture format cannot blur the few texels that show. The last level is one texel, which shows whole or not at all.
+
+The command does this for a base color map that masked materials alone read. It leaves out a map that a blended or an opaque material reads as well, and a map that packs values for another slot. The alpha of a material's base color factor counts in the cut, and the alpha of vertex colors does not. When masked materials with different cutoffs read one map, each keeps at least its share.
+
+Each level takes one scale for the whole map. An atlas that holds dense leaves beside thin ones keeps the share of the whole, so its thin leaves still fade first. Give thin twigs a map of their own. A strictly regular pattern, such as a wire fence or lace, averages to one even gray, so its smallest levels show whole or not at all.
+
+Some shaders grow the alpha of a small level themselves. Such a material would grow the leaves twice, so name it: `--plain-cut-outs needles,fern` leaves the maps of these materials with plain levels, and `--plain-cut-outs all` leaves every map. A map that a named material shares with others stays plain too. The command warns about a name that no material with a cut-out map has.
+
+The file carries the cutoffs in a key-value entry, `null3d.alphaCutoff`, so [assets pad](../cli/null3d.md#assets-pad) makes such levels again when it encodes the file again. A KTX2 image that the model already had keeps its bytes, unless [padding](#padding-between-uv-islands) encodes it again. To give an old model these levels, optimize it from its source images.
+
+A texture that the engine loads as a PNG or JPEG gets plain levels, which it makes on the GPU. Fine leaves need the command.
 
 ### Encode time
 
@@ -373,7 +392,7 @@ A mesh counts when one of its triangle lists meets three tests:
 
 A crown's cards overlap. A low clump of broad leaves covers its box about one and a half times, and a dense tree thirty times. A floor, a wall or a fence of separate quads covers its box once at most, so it keeps its cards and simplifies the usual way. Pieces that are not cards, such as a branch in the same list, stay at every distance.
 
-The command ranks the cards so that every leading share of them spreads evenly over the crown. It stores each vertex's card anchor and rank in a vertex attribute, `_CARD`. Each level keeps a leading share of the ranked cards, from 70% down to the mesh's floor. It draws the mesh's own vertices with an index list of its own, so the levels add indices alone.
+The command ranks the cards so that every leading share of them spreads evenly over the crown. It stores each vertex's card anchor and rank in a vertex attribute, `_CARD`. Each level keeps a leading share of the ranked cards, from 70% down to the crown's width floor. It draws the mesh's own vertices with an index list of its own, so the levels add indices alone.
 
 The node's extras hold the median card size, the floor and each level's share, as `NULL3D_cards`. Each level also stores an error, so a reader that picks levels by error switches near where the engine does.
 
@@ -556,7 +575,7 @@ The engine reads the list as it loads the file and downloads those shader files 
 - A hand-set level's own fade always needs the `lod_fade` file, whatever the setting, because its switch would pop without it.
 - The list names `lod_fade` only for levels that fade. A level with a measured error switches at once while the threshold stays small, so a model whose levels the command cut names no fade file.
 - A pipeline that needs a held feature still loads its file on first use. So the fade file downloads once the governor raises the threshold past the point where a measured switch shows.
-- The list names only what the model itself decides. Bits that a device fixes, such as half precision, and bits that the scene decides, such as receiving shadows, are not part of it.
+- The list names only what the model itself decides. Bits that a device fixes, such as tone mapping in the shader, and bits that the scene decides, such as receiving shadows, are not part of it.
 
 </details>
 
@@ -655,6 +674,16 @@ The map tiles: the texels at each edge take their neighbors from the opposite ed
 The options and their defaults are in [the command page's table](../cli/null3d.md#assets).
 
 A `.ktx2` output is UASTC with every mip level, as `assets optimize` encodes normal maps. A `.png` output keeps the height map's size.
+
+## Surface masks
+
+`assets masks` bakes the shared surface masks of a model's materials ([masks.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/masks.js), [materials](../api/materials.md#surface-masks)). It reads the model's positions, normals and texture coordinates, then writes one RGBA8 linear PNG for each material and a JSON manifest beside them:
+
+```sh
+bunx @null3d/cli assets masks models/wall.glb public/masks/wall
+```
+
+The red channel holds ambient occlusion, green signed curvature, blue porosity and alpha lowness along the model's up axis. Texels outside the UV islands take their nearest covered texel's value; a material with no covered texels gets a neutral map with open occlusion, flat curvature, zero porosity and top lowness. Give a PNG to a standard material's `surfaceMasks` option with `colorSpace: 'linear'`, and match its `uvSet` to the `--uv` option of the bake. The mask fills the occlusion map slot, so the material takes `aoMap` or `surfaceMasks`, not both. The options and their defaults are in [the command page's table](../cli/null3d.md#assets-masks).
 
 ## Environment maps
 

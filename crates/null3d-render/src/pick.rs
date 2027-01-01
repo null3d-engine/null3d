@@ -19,10 +19,15 @@
 //! raycast. A custom material with a vertex offset has pick builds of its own template, which move
 //! its vertices as its surface draws.
 
-use null3d_gpu::drawlist::{DrawList, Op, format, permutation, state_flags, template};
+use null3d_gpu::drawlist::{
+    DrawList, Op, buffer_usage, format, layout as bind_layout, permutation, resource_kind,
+    state_flags, template,
+};
 
-use crate::frame::RecordError;
-use crate::pipelines::{DepthBias, DrawKey, PassTargets, PipelineKey};
+use crate::frame::{FrameInput, RecordError, SceneSettings};
+use crate::frame_graph::FrameGraph;
+use crate::id_table::IdRow;
+use crate::pipelines::{DepthBias, DrawKey, PassTargets, PipelineCache, PipelineKey};
 
 /// The format of the id target and of its resolve: four bytes, one per channel, which hold the
 /// source key that the pick template's fragment writes.
@@ -50,17 +55,22 @@ pub const NO_HIT: u32 = 0;
 
 /// The engine's templates that draw a mesh as its vertices give it, which the pick template can
 /// place as they do. A sprite, a line and a particle expand a quad in their own vertex shaders.
-const MESH_TEMPLATES: [u32; 5] = [
+const MESH_TEMPLATES: [u32; 7] = [
     template::INSTANCED_LIT,
+    template::INSTANCED_LIT_LOOKUP,
     template::INSTANCED_UNLIT,
     template::INSTANCED_TEXCOORDS,
     template::INSTANCED_UNLIT_MAP,
     template::INSTANCED_STANDARD_MAPS,
+    template::INSTANCED_STANDARD_MAPS_LOOKUP,
 ];
 
 /// The templates of those above that bind every map slot, which a masked material's pick reads to
 /// test the same texels that its shading tests.
-const MATERIAL_MAP_TEMPLATES: [u32; 1] = [template::INSTANCED_STANDARD_MAPS];
+const MATERIAL_MAP_TEMPLATES: [u32; 2] = [
+    template::INSTANCED_STANDARD_MAPS,
+    template::INSTANCED_STANDARD_MAPS_LOOKUP,
+];
 
 /// The mask modes whose pixels the pick template can cut as the shading cuts them: the cutoff
 /// alone. Coverage depends on the sample, and the hash on the pixel's pattern, which an id target
@@ -158,27 +168,141 @@ pub fn record_readback(
     Ok(())
 }
 
-/// The GPU objects that a frame builder keeps for picking: the pipeline of the resolve pass, the
-/// bind group that reads the id target, and whether the ring's read buffers exist.
+/// The GPU objects of picking, which the frame builder's id ranges set.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PickIds {
+    /// The first of the ring's read buffers, [`RING`] in a row.
+    pub(crate) buffers: u32,
+    /// The bind group that the resolve pass reads the id target through.
+    pub(crate) group: u32,
+}
+
+impl PickIds {
+    /// Takes the ids of picking's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffers: ids.buffers(RING as u32),
+            group: ids.groups(1),
+        }
+    }
+}
+
+/// What a frame builder keeps for picking: the pipeline of the resolve pass, the bind group that
+/// reads the id target, and whether the ring's read buffers exist.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct PickState {
-    /// The id of the resolve pass's pipeline and the format it draws into, or `None`.
-    pub resolve: Option<(u32, u32)>,
+pub(crate) struct PickState {
+    /// The id of the resolve pass's pipeline, or 0 before a pick asked for one.
+    resolve: u32,
     /// The bind group that reads the id target, or 0 before a pick made one.
-    pub group: u32,
+    group: u32,
     /// The texture that the group binds, or 0.
-    pub bound: u32,
+    bound: u32,
     /// True once the ring's read buffers exist.
-    pub buffers_made: bool,
+    buffers_made: bool,
     /// How many more frames declare the pick's passes after a read, while its copy may still wait
     /// for the GPU.
-    pub keep: u8,
+    keep: u8,
 }
 
 impl PickState {
+    /// True when this frame declares the pick's passes: while a pick waits, and for a few frames
+    /// after its read, while its copy may still wait.
+    pub(crate) fn declares(&self, requested: bool) -> bool {
+        requested || self.keep > 0
+    }
+
+    /// Asks for the pipeline of the resolve pass, which draws one triangle over the render size
+    /// after the id pass.
+    pub(crate) fn request_pipeline(&mut self, pipelines: &mut PipelineCache) {
+        self.resolve = pipelines.id(resolve_key(FORMAT));
+    }
+
+    /// The pipeline and the bind group of the resolve pass, or 0 for one that no pick made.
+    pub(crate) fn resolve_draw(&self) -> (u32, u32) {
+        (self.resolve, self.group)
+    }
+
+    /// True when the resolve pass's pipeline is one that `lost` names.
+    pub(crate) fn lost(&self, lost: impl Fn(u32) -> bool) -> bool {
+        self.resolve != 0 && lost(self.resolve)
+    }
+
+    /// True when this frame draws the pick that waits: no pipeline of it still builds, neither the
+    /// resolve's nor one of `draws`, the id pass's pipelines, where 0 names none. A frame that
+    /// gives false records no read, so the request stays. A lost pipeline never builds, so the
+    /// pick does not wait for it: the read lands, and a ray answers in its place
+    /// ([`crate::frame::FrameBuilder::pick_covers_scene`]).
+    pub(crate) fn ready(
+        &self,
+        pipelines: &PipelineCache,
+        draws: impl Iterator<Item = u32>,
+        pipelines_built: u32,
+        requested: bool,
+    ) -> bool {
+        requested
+            && self.resolve != 0
+            && pipelines.all_settled(
+                draws.filter(|&id| id != 0).chain([self.resolve]),
+                pipelines_built,
+            )
+    }
+
+    /// Prepares the frame's pick while it draws one: it creates the ring's read buffers and the
+    /// bind group that the resolve pass reads the id target through, and gives the pixel that the
+    /// frame copies back. Call it once in each frame, as it also counts down the frames that keep
+    /// the pick's passes declared.
+    pub(crate) fn begin(
+        &mut self,
+        list: &mut DrawList,
+        ids: PickIds,
+        settings: &SceneSettings,
+        graph: &FrameGraph,
+        input: &FrameInput<'_>,
+        drawing: bool,
+    ) -> Result<Option<PickFrame>, RecordError> {
+        let waiting = settings.pick();
+        let drawn = waiting.filter(|_| drawing).zip(graph.pick_sample_texture());
+        let Some((request, texture)) = drawn else {
+            if waiting.is_none() {
+                self.keep = self.keep.saturating_sub(1);
+            }
+            return Ok(None);
+        };
+        if !self.buffers_made {
+            for ring in 0..RING as u32 {
+                let usage = buffer_usage::MAP_READ | buffer_usage::COPY_DST;
+                list.push(Op::CreateBuffer, &[ids.buffers + ring, READ_BYTES, usage])?;
+            }
+            self.buffers_made = true;
+        }
+        if self.group == 0 || self.bound != texture {
+            let words = [
+                ids.group,
+                bind_layout::VIEW_COPY,
+                1,
+                0,
+                resource_kind::TEXTURE,
+                texture,
+                0,
+                0,
+            ];
+            list.push(Op::CreateBindGroup, &words)?;
+            self.group = ids.group;
+            self.bound = texture;
+        }
+        self.keep = KEEP_FRAMES;
+        let pixel = pixel_of(
+            &request,
+            settings.pixel_ratio(),
+            input.render_scale,
+            graph.render_size(),
+        );
+        Ok(Some((request, pixel)))
+    }
+
     /// Forgets the GPU objects, so the next frame makes them again after the thread that draws
     /// replaced its device. The ring's buffers are created again too.
-    pub fn reset_gpu(&mut self) {
+    pub(crate) fn reset_gpu(&mut self) {
         *self = Self {
             resolve: self.resolve,
             ..Self::default()
@@ -204,7 +328,8 @@ pub fn targets(depth_format: u32, samples: u32, permutation: u32) -> PassTargets
 /// way.
 pub fn key_of(shading: DrawKey, custom_sways: bool, webgl2: bool) -> Option<(DrawKey, bool)> {
     // The faces match the shading pass, so the same pixels pass the depth test.
-    let faces = shading.state & (state_flags::CULL_NONE | state_flags::CULL_FRONT);
+    let faces =
+        shading.state & (state_flags::CULL_NONE | state_flags::CULL_FRONT | state_flags::MIRRORED);
     // WebGL2 draws where the fragment is nearer by the bias; WebGPU keeps only the pixels whose
     // depth is exactly the scene's.
     let (state, bias) = if webgl2 {
@@ -354,6 +479,29 @@ mod tests {
     }
 
     #[test]
+    fn lookup_templates_pick_with_the_pick_template_and_the_maps_group() {
+        let lit = shading(template::INSTANCED_LIT_LOOKUP, 0, permutation::SKIN);
+        let (key, maps) = key_of(lit, false, false).expect("the lookup lit template picks");
+        assert_eq!(key.template, template::PICK);
+        assert_eq!(key.permutation, permutation::SKIN);
+        assert!(!maps);
+        let mapped = shading(template::INSTANCED_STANDARD_MAPS_LOOKUP, 0, 0);
+        let (key, maps) = key_of(mapped, false, false).expect("the lookup maps template picks");
+        assert_eq!(key.template, template::PICK);
+        assert!(!maps);
+        let masked = shading(
+            template::INSTANCED_STANDARD_MAPS_LOOKUP,
+            state_flags::CULL_NONE,
+            permutation::ALPHA_MASK,
+        );
+        let (key, maps) =
+            key_of(masked, false, true).expect("the masked lookup maps template picks");
+        assert_eq!(key.template, template::PICK_MAPS);
+        assert_eq!(key.permutation, permutation::ALPHA_MASK);
+        assert!(maps, "a masked lookup map reads the base color map");
+    }
+
+    #[test]
     fn a_custom_material_with_a_vertex_offset_picks_with_its_own_template() {
         let pair = shading(
             template::CUSTOM_FIRST + 3,
@@ -401,6 +549,10 @@ mod tests {
             template::LINE_LIT,
             template::PARTICLE,
             template::PARTICLE_MAP,
+            template::PARTICLE_LIT,
+            template::PARTICLE_LIT_MAP,
+            template::PARTICLE_STRIP,
+            template::PARTICLE_STRIP_LIT,
             template::DEBUG_VIEW,
             template::LIGHT_MAP_VIEW,
             template::LIGHT_MAP_VIEW_MAPS,
@@ -428,5 +580,13 @@ mod tests {
         assert_eq!(pixel_of(&request, 2.0, half, (20, 20)), (10, 4));
         let outside = PickRequest { x: -1.0, ..request };
         assert_eq!(pixel_of(&outside, 2.0, scale, (40, 40)), (0, 9));
+    }
+
+    #[test]
+    fn a_mirrored_pair_keeps_its_mark_in_the_pick_pass() {
+        let mirrored = shading(template::INSTANCED_LIT, state_flags::MIRRORED, 0);
+        let (key, _) = key_of(mirrored, false, false).expect("a mirrored mesh picks");
+        assert_eq!(key.state & state_flags::MIRRORED, state_flags::MIRRORED);
+        assert_eq!(key.state & state_flags::CULL_NONE, 0);
     }
 }

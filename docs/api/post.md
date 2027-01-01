@@ -250,7 +250,7 @@ export default defineSketch(({ post }) => {
 
 ## Ambient occlusion
 
-Ambient occlusion darkens the ambient light in corners, in creases and under objects. The shade of a pale surface keeps [some light in the surface's color](materials.md#warm-corners). It uses ground-truth ambient occlusion (GTAO), and it is off by default. Its pass is in [ao.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs).
+Ambient occlusion darkens the ambient light in corners, in creases and under objects. The shade of a pale surface keeps [some light in the surface's color](materials.md#warm-corners). It counts the sectors of the sky that nearby depth samples hide, and it is off by default. Its pass is in [ao.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -266,9 +266,9 @@ export default defineSketch(({ post, quality }) => {
 | --- | --- | --- |
 | `ao` | Its settings to turn it on, or `false` to turn it off. | Off |
 | `ao.radius` | How far from a surface the search reaches, in world units: a number from 0 up. | 0.25 |
-| `ao.thickness` | How far in front of a surface, along the view, an object still hides it: a number from 0 up. | 1 |
+| `ao.thickness` | How deep behind a surface, along the view, a depth sample hides the sky, as a slab: a number from 0 up. | 0.1 |
 | `ao.distanceExponent` | How the search's steps spread over the radius: a number above 0. Higher values gather them near the surface. | 1 |
-| `ao.distanceFalloff` | How much less the farther steps count: a number from 0 to 1. | 1 |
+| `ao.distanceFalloff` | How much less the farther samples count: a number from 0 to 1. A sample's hidden sky fades over the outer part of the radius; at 0 it counts in full out to the radius. | 1 |
 | `ao.scale` | The power that the occlusion is raised to: a number from 0 up. Above 1 darkens it. | 1 |
 | `ao.samples` | The depth samples of each pixel's search: a whole number from 1 to 64, with 3 directions below 30 and 5 from 30. | 16 |
 | `ao.intensity` | How much of the occlusion reaches the ambient light: a number from 0 to 1. | 1 |
@@ -460,6 +460,7 @@ export default defineSketch(({ scene, geometry, materials, post }) => {
 - One outline style covers every outlined mesh, and one mask pass draws them all.
 - The exposure, the tone mapping and the vignette do not change the line's colors. The color grading table still applies, and the dither moves them by up to one 8-bit step.
 - The line is as wide as `width` says on every screen and at every render scale. The engine multiplies it by the device's pixel ratio.
+- On Low, Medium and High, the line's edges show small steps. The engine draws the line after FXAA, which these presets use to smooth edges. With `antialias: 'msaa'` on `createEngine`, or on Ultra, the line is smooth.
 - Above about 4 pixels of the canvas, a part of a mesh thinner than the line can leave a gap between itself and its line.
 - The outline covers the mesh's whole shape. It ignores the holes that an alpha cutoff cuts, and the vertices that a custom material moves.
 - A setting that a call leaves out keeps its value, also while outlines are off. `post.set` allocates nothing. So a sketch can change the outline's color or width every frame.

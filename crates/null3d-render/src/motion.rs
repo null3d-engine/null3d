@@ -26,6 +26,7 @@ use null3d_gpu::drawlist::{
 use crate::bloom::bytes_of;
 use crate::camera::{Mat4, invert, multiply};
 use crate::frame::{RecordError, UploadArena, mask_bits};
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, DrawKey, PipelineCache, PipelineKey};
 
 /// The format of the motion target.
@@ -176,15 +177,18 @@ pub(crate) fn motion_key(pipeline: DrawKey, masked: bool, sways: bool) -> Option
     let mesh = matches!(
         pipeline.template,
         template::INSTANCED_LIT
+            | template::INSTANCED_LIT_LOOKUP
             | template::INSTANCED_UNLIT
             | template::INSTANCED_TEXCOORDS
             | template::INSTANCED_UNLIT_MAP
             | template::INSTANCED_STANDARD_MAPS
+            | template::INSTANCED_STANDARD_MAPS_LOOKUP
     ) || pipeline.template >= template::CUSTOM_FIRST;
     if !mesh || pipeline.sorts() || !pipeline.writes_depth() {
         return None;
     }
-    let faces = pipeline.state & (state_flags::CULL_NONE | state_flags::CULL_FRONT);
+    let faces =
+        pipeline.state & (state_flags::CULL_NONE | state_flags::CULL_FRONT | state_flags::MIRRORED);
     let state = faces | state_flags::NO_DEPTH_WRITE | state_flags::DEPTH_OR_EQUAL;
     let deforms = pipeline.permutation & (permutation::SKIN | permutation::MORPH);
     if sways && pipeline.template >= template::CUSTOM_FIRST && deforms == 0 {
@@ -321,6 +325,18 @@ pub(crate) struct MotionIds {
     /// The texture of one texel that the step reads in place of the motion target where the
     /// device cannot draw one: no motion of the surfaces' own.
     pub(crate) blank: u32,
+}
+
+impl MotionIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            group: ids.groups(1),
+            sampler: ids.samplers(1),
+            blank: ids.textures(1),
+        }
+    }
 }
 
 /// The step's block, as `motion_view.wgsl`'s `ViewBlock` lays it out: the render size in pixels,
@@ -537,9 +553,15 @@ impl MotionView {
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
     /// replaced the GPU. The pipeline keeps its id, which the cache creates again.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
         self.created = false;
-        self.bound = None;
         self.uploaded = None;
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
+        self.bound = None;
     }
 }
 
@@ -646,6 +668,13 @@ mod tests {
         );
         assert_eq!(masked.vertex_format, 7);
         assert_eq!(motion_key(lit, false, false).unwrap().permutation, 0);
+        let mirrored = DrawKey {
+            template: template::INSTANCED_STANDARD_MAPS,
+            state: state_flags::MIRRORED,
+            ..lit
+        };
+        let motion = motion_key(mirrored, false, false).unwrap();
+        assert_eq!(motion.state & state_flags::MIRRORED, state_flags::MIRRORED);
         let skinned = DrawKey {
             permutation: permutation::SKIN,
             state: 0,
@@ -665,6 +694,18 @@ mod tests {
             ..lit
         };
         assert_eq!(motion_key(sprite, false, false), None);
+        for template in [
+            template::INSTANCED_LIT_LOOKUP,
+            template::INSTANCED_STANDARD_MAPS_LOOKUP,
+        ] {
+            let lookup = DrawKey { template, ..lit };
+            let key = motion_key(lookup, true, false).expect("a lookup surface writes motion");
+            assert_eq!(key.template, template::MOTION);
+            assert_eq!(
+                key.permutation,
+                permutation::ALPHA_MASK | permutation::VERTEX_COLOR
+            );
+        }
         let custom = DrawKey {
             template: template::CUSTOM_FIRST + 3,
             permutation: permutation::ROW_VALUES | permutation::RECEIVE_SHADOWS,

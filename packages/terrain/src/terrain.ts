@@ -8,6 +8,8 @@
 // The selection that picks the blocks and the build that writes their vertices run in the add-on's
 // WebAssembly module on the engine's job workers, so a frame only asks for the work.
 import type {
+	GroundCover,
+	HeightMapOptions,
 	Material,
 	Mesh,
 	MeshGeometry,
@@ -18,6 +20,7 @@ import type {
 import { Blocks } from './blocks';
 import { type ChunkShape, chunkShape } from './chunk';
 import { edgeWall } from './edge-wall';
+import { coverCells } from './ground-cover';
 import { type TerrainGround, terrainGround } from './ground-source';
 import { createHeightfield, type Heightfield } from './heightfield';
 import type { TerrainMaps } from './layer-maps';
@@ -129,6 +132,13 @@ export interface TerrainOptions {
 	/** True makes shadows fall on the ground. The default is true. */
 	receiveShadows?: boolean;
 	/**
+	 * True gives the scene the ground's height map for the far sun shadow past the last cascade
+	 * ([Shadows from a height map](../../concepts/shadows.md#shadows-from-a-height-map)),
+	 * which falls on far hills and in the volumetric fog's air on Medium and above. The default is
+	 * true. False leaves the scene's height map as it is.
+	 */
+	farShadows?: boolean;
+	/**
 	 * The most meshes the ground holds, from 16 up: a block that a selection leaves out gives up its
 	 * mesh to the next block that needs one, so the ground stops building meshes once it holds this
 	 * many. Its meshes wait for a block again until the count passes this figure. The default is 512.
@@ -208,6 +218,8 @@ export class Terrain {
 	private readonly fixedError: number | undefined;
 	private readonly cast: boolean;
 	private readonly receive: boolean;
+	/** The height map this ground gave the scene, or undefined when far shadows are off. */
+	private readonly landMap: HeightMapOptions | undefined;
 	private readonly maxBlocks: number;
 	private readonly builds: number;
 	/** The blocks of the newest selection built so far, and of the selection before it. */
@@ -236,6 +248,11 @@ export class Terrain {
 	private queuedZ = 0;
 	private queuedScale = 0;
 	private queuedStamp = 0;
+	/** The place and the scale of the selection being built, then of the one that draws. */
+	private readonly buildingView = new Float64Array(4);
+	private readonly drawnView = new Float64Array(4);
+	/** True once a selection draws. */
+	private draws = false;
 	/** The view's scale that the newest selection used, which the morph reads. */
 	private lastSelectionScale = 0;
 	/** The stamp of the selection being built, which the blocks that it keeps carry. */
@@ -307,6 +324,8 @@ export class Terrain {
 	private readonly halfSize: number;
 	/** The wall under the ground's border, where the ground casts shadows and needs one. */
 	private readonly wall: Wall | undefined;
+	/** The ground as the engine reads it to tell which water it hides. */
+	private readonly cover: GroundCover;
 	private stamp = 0;
 	private lastCellX = Number.NaN;
 	private lastCellZ = Number.NaN;
@@ -366,6 +385,7 @@ export class Terrain {
 		this.morph = options.morph ?? true;
 		this.cast = options.castShadows ?? true;
 		this.receive = options.receiveShadows ?? true;
+		const landShadows = options.farShadows ?? true;
 		if (options.error !== undefined && !(options.error >= 0 && Number.isFinite(options.error)))
 			throw new Error(
 				`createTerrain() got the error ${options.error}, which is not a number of 0 or more.`,
@@ -379,6 +399,14 @@ export class Terrain {
 			resolution: options.resolution,
 			height: options.height,
 		});
+		this.landMap = landShadows
+			? {
+					size: this.field.size,
+					resolution: this.field.resolution,
+					heights: this.field.heights,
+				}
+			: undefined;
+		if (this.landMap) this.context.scene.setHeightMap?.(this.landMap);
 		this.tree = new Blocks({ size, maxLevel, quads: chunkQuads, field: this.field });
 		this.cellSize = this.tree.blockSize(maxLevel);
 		this.halfSize = size / 2;
@@ -410,10 +438,26 @@ export class Terrain {
 			this.material = this.makeMaterial(options);
 		} catch (error) {
 			// An option that the material refuses leaves no half-made ground behind.
+			if (this.landMap) this.clearLandMap();
 			this.free();
 			throw error;
 		}
 		if (this.cast) this.wall = this.hangWall(chunkQuads);
+		this.cover = context.scene.createGroundCover({ size, ...coverCells(this.field) });
+	}
+
+	/**
+	 * Tells the engine which cells the ground draws, so that a water's reflection rests while the
+	 * ground hides the water. A ground that draws nothing hides nothing.
+	 */
+	private tellCells(): void {
+		if (!this.visible || !this.draws) {
+			this.cover.hide();
+			return;
+		}
+		const view = this.drawnView;
+		// A leaf's cell is no wider than its distance from the eye over the scale, or it is the finest.
+		this.cover.show(this.cellSize / this.shape.quads, view, 1 / (view[3] as number));
 	}
 
 	/**
@@ -608,8 +652,10 @@ export class Terrain {
 	 * `blocksPerUpdate` blocks in one task, the first selection builds every block it needs, and
 	 * the ground draws the selection it had until the new one is built. A block that the new
 	 * selection needs takes the mesh of one that it left out. Call it in `onUpdate` with the
-	 * camera's own position, in an array you keep: an array crosses the call as it is, where two
-	 * fractions make the browser box each of them into an object.
+	 * camera's position from `getPosition`. For a camera under a parent, call it in `onLateUpdate`
+	 * with `getWorldPosition`, which gives the origin in the setup and in the first `onUpdate`. Give
+	 * the place in an array you keep: an array crosses the call as it is, where two fractions make
+	 * the browser box each of them into an object.
 	 */
 	update(eye: Vec3Like): void {
 		const x = eye[0] as number;
@@ -708,6 +754,11 @@ export class Terrain {
 		this.busy = true;
 		this.buildingStamp = this.queuedStamp;
 		this.currentStamp = this.buildingStamp;
+		const view = this.buildingView;
+		view[0] = this.queuedX;
+		view[1] = this.queuedY;
+		view[2] = this.queuedZ;
+		view[3] = this.queuedScale;
 		this.builder.select(this.queuedX, this.queuedY, this.queuedZ, this.queuedScale);
 	}
 
@@ -803,6 +854,9 @@ export class Terrain {
 	private finished(): void {
 		if (this.ended) return;
 		this.retire(this.buildingStamp);
+		this.drawnView.set(this.buildingView);
+		this.draws = true;
+		this.tellCells();
 		if (this.firstSelection) {
 			this.firstSelection = false;
 			this.reachReady();
@@ -871,10 +925,17 @@ export class Terrain {
 		this.visible = visible;
 		this.blocks.forEach(this.setBlockVisible);
 		this.wall?.object.setVisible(visible);
+		this.tellCells();
+	}
+
+	/** Clears the height map the scene holds only while it is still this ground's. */
+	private clearLandMap(): void {
+		if (this.landMap) this.context.scene.clearHeightMapIf?.(this.landMap);
 	}
 
 	/** Destroys the ground: every block's object and mesh, and the material's own textures. */
 	destroy(): void {
+		this.cover.destroy();
 		for (const block of this.blocks.values()) this.endBlock(block);
 		this.blocks.clear();
 		for (let i = 0; i < this.spareCount; i++) this.endBlock(this.spares[i] as Block);
@@ -884,6 +945,7 @@ export class Terrain {
 		this.wall?.mesh.destroy();
 		this.wall?.material.destroy();
 		this.material.destroy();
+		if (this.landMap) this.clearLandMap();
 		this.free();
 		this.drawnBlocks = 0;
 		this.pending = false;

@@ -7,8 +7,9 @@ use common::{LENS, World, base_sphere, count, grid};
 use null3d_core::handle::Handle;
 use null3d_core::jobs::JobSystem;
 use null3d_core::levels::{
-    Card, DrawRange, LEAST_DISTANCE, LEVEL_NEAREST_SHARE, LEVEL_RADIUS_SHARE, LevelLink, LevelRule,
-    LightLens, MEASURED_FADE_FROM, NO_LINK, Picked, Switch, fade_values,
+    CARD_FLOOR, CARD_GROW, CARD_OUTLINE_STEP, Card, DrawRange, LEAST_DISTANCE, LEVEL_NEAREST_SHARE,
+    LEVEL_RADIUS_SHARE, LevelLink, LevelRule, LightLens, MEASURED_FADE_FROM, NO_LINK, Picked,
+    Switch, fade_values,
 };
 use null3d_core::scene::{Command, flags};
 use null3d_gpu::drawlist::{Op, format, permutation, template, vertex};
@@ -141,7 +142,11 @@ fn instance_ranges(commands: &[(Op, Vec<u32>)]) -> Vec<(u32, u32, u32)> {
 
 #[test]
 fn a_slice_that_a_moving_source_outgrows_moves_with_its_draws() {
-    let mut world = World::counting();
+    let mut world = World::with_config(null3d_render::gpu_driven::RendererConfig {
+        fixed_level_slots: 0,
+        leave_out_unseen: false,
+        ..Default::default()
+    });
     give_levels(&mut world, 0b110);
     ball_at(&mut world, 20.0);
     world.record(true);
@@ -180,13 +185,13 @@ fn indirect_draws(world: &mut World) -> usize {
 
 #[test]
 fn each_level_has_a_bucket_and_a_fade_bucket_whose_pipelines_dither_on_webgpu() {
-    let plain = indirect_draws(&mut World::new());
+    let plain = indirect_draws(&mut World::drawing_all());
     // Two lower levels add two buckets, and the fading bands a fade bucket for each of the three
     // levels, each with one draw in each view that draws the scene's layout.
-    let mut world = World::new();
+    let mut world = World::drawing_all();
     give_levels(&mut world, 0b110);
     let fading = indirect_draws(&mut world);
-    let mut crisp = World::new();
+    let mut crisp = World::drawing_all();
     give_levels(&mut crisp, 0b110 << 16);
     let switching = indirect_draws(&mut crisp);
     assert!(switching > plain, "{plain} {switching}");
@@ -215,12 +220,12 @@ fn each_level_has_a_bucket_and_a_fade_bucket_whose_pipelines_dither_on_webgpu() 
 
 #[test]
 fn a_level_that_switches_at_once_adds_no_fade_bucket() {
-    let mut world = World::new();
+    let mut world = World::drawing_all();
     give_levels(&mut world, 0b110);
     let fading = indirect_draws(&mut world);
     // A level measured by the asset tool changes the picture by under a pixel at its switch, so
     // it hands over at once and takes no fade bucket.
-    let mut crisp = World::new();
+    let mut crisp = World::drawing_all();
     give_levels(&mut crisp, 0b110 << 16);
     assert!(indirect_draws(&mut crisp) < fading);
 }
@@ -237,10 +242,10 @@ fn a_measured_level_fades_only_above_the_governed_threshold() {
         (2.0, true, true),
         (4.0, true, true),
     ] {
-        let mut world = World::new();
+        let mut world = World::drawing_all();
         give_levels(&mut world, 0b110 << 16);
         let crisp = indirect_draws(&mut world);
-        let mut world = World::new();
+        let mut world = World::drawing_all();
         give_levels(&mut world, 0b110 << 16);
         world
             .renderer
@@ -254,7 +259,7 @@ fn a_measured_level_fades_only_above_the_governed_threshold() {
     }
     // Above it, a measured set draws the buckets of a set that names its fades, and at the default
     // threshold it draws none of them.
-    let mut measured = World::new();
+    let mut measured = World::drawing_all();
     give_levels(&mut measured, 0b110 << 16);
     measured
         .renderer
@@ -264,9 +269,9 @@ fn a_measured_level_fades_only_above_the_governed_threshold() {
             governed: true,
             ..LevelQuality::default()
         });
-    let mut named = World::new();
+    let mut named = World::drawing_all();
     give_levels(&mut named, 0b110);
-    let mut crisp = World::new();
+    let mut crisp = World::drawing_all();
     give_levels(&mut crisp, 0b110 << 16);
     // The raise's first frame builds the fades' pipelines, and the next one takes the raise.
     measured.record(true);
@@ -490,6 +495,7 @@ fn a_card_mesh_without_levels_draws_its_copy_on_the_webgl2_path() {
     let card = Card {
         size: 0.1,
         floor: 0.0625,
+        width_floor: 0.0625,
     };
     assert_eq!(
         world.renderer.settings_mut().set_mesh_card(mesh, card),
@@ -498,6 +504,64 @@ fn a_card_mesh_without_levels_draws_its_copy_on_the_webgl2_path() {
     world.record(true);
     let drawn = draws(&world);
     assert!(drawn.contains(&(indices_of(&world, mesh), 1)), "{drawn:?}");
+}
+
+#[test]
+fn the_far_and_mirror_card_bounds_cover_the_grown_vertices() {
+    // Three leaf-card vertices one unit from their anchors. At the camera floor the mesh's bound
+    // grows to four; a far cascade or a mirror that keeps fewer cards grows the bound by the same
+    // factor as the cards, and that bound must still hold every grown vertex.
+    let mut world = cpu_world();
+    let format = vertex::MORPH | vertex::CARDS;
+    let mut floats = Vec::new();
+    for position in [[1.0f32, 0.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]] {
+        floats.extend(position);
+        floats.extend([0.0, 0.0, 1.0]);
+        floats.extend([0.0, 0.0, 0.0, 65_536.0]);
+    }
+    let geometry = Geometry::from_floats(format, &floats, vec![0, 1, 2]);
+    let mesh = world.add_object_with(&geometry, Shading::Lit, feature::ALPHA_MASK);
+    let card = Card {
+        size: 1.0,
+        floor: CARD_FLOOR,
+        width_floor: 0.01,
+    };
+    assert_eq!(
+        world.renderer.settings_mut().set_mesh_card(mesh, card),
+        Some(true)
+    );
+    let radius = world
+        .renderer
+        .settings()
+        .meshes()
+        .mesh(mesh - 1)
+        .unwrap()
+        .radius;
+    assert!(radius >= 4.0 - 1e-4, "camera-floor radius {radius}");
+    let camera = LevelRule::new(100.0, 1.0, false, 1.0, 0.0).with_cards(100.0, 6.0);
+    let lens = LightLens::Parallel { texel: 0.8 };
+    let rules = [
+        ("mirror", camera.at_share(1.0).below_floor()),
+        (
+            "far cascade",
+            LevelRule::for_light(&camera, lens, 1.0).with_far_cards(lens, 6.0),
+        ),
+    ];
+    let center = [1.402, 0.0, -45.0];
+    for (name, rule) in rules {
+        let distance = rule.distances(center, radius);
+        let keep = rule.keep_share(&card, 1.0, distance, 1.0);
+        assert!(
+            keep < CARD_FLOOR,
+            "{name}: keep {keep} reaches under the floor"
+        );
+        let grown_vertex = (CARD_GROW / keep.sqrt()) * 1.0;
+        let bound = radius * (CARD_GROW * (card.floor / keep.max(1e-4)).sqrt()).max(1.0);
+        assert!(
+            bound >= grown_vertex - 1e-4,
+            "{name}: bound {bound} misses grown vertex {grown_vertex}"
+        );
+    }
 }
 
 #[test]
@@ -1572,17 +1636,21 @@ enum ShaderPick {
 
 /// One bucket as the shader reads it: the next coarser level's place plus one, its switch word and
 /// value, and its fade bucket plus one.
+#[derive(Clone, Copy)]
 struct ShaderBucket {
     next: u32,
     switch: u32,
     value: f32,
     fade: u32,
+    card_size: f32,
+    card_floor: f32,
+    card_width_floor: f32,
 }
 
 impl ShaderBucket {
     /// The shader's `measure_of`.
     fn measure(&self) -> u32 {
-        self.switch & 3
+        self.switch & 7
     }
 }
 
@@ -1605,6 +1673,10 @@ fn shader_pick(
     p11: f32,
     measure: [f32; 4],
     cards: f32,
+    camera_cards: f32,
+    card_texels: bool,
+    lower_cards: bool,
+    card_pixels: f32,
 ) -> ShaderPick {
     let length = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     let bias = if bias > 0.0 { bias } else { 1.0 };
@@ -1617,8 +1689,40 @@ fn shader_pick(
     let toward = half.min(LEVEL_NEAREST_SHARE * nearest);
     let error_camera = if orthographic { 1.0 } else { toward };
     // A card level compares the camera's distance to the nearest point in every view, 1 for an
-    // orthographic camera.
-    let card_distance = if orthographic { 1.0 } else { nearest };
+    // orthographic camera or a far map's own texels. A far map also never keeps more than the
+    // camera's share, so its card distance is the farther of the two.
+    let camera_card_distance = if orthographic { 1.0 } else { nearest };
+    let card_distance = if card_texels {
+        1.0
+    } else {
+        camera_card_distance
+    };
+    let home_card = buckets[home as usize];
+    let card_target = {
+        let size = home_card.card_size;
+        if size <= 0.0 || cards <= 0.0 {
+            1.0
+        } else {
+            let view = size * scale * cards / bias / card_distance;
+            let view_keep = view * view;
+            let old_raw = if camera_cards > 0.0 {
+                let camera = size * scale * camera_cards / bias / camera_card_distance;
+                camera * camera
+            } else {
+                view_keep
+            };
+            let old_keep = old_raw.clamp(home_card.card_floor, 1.0);
+            if lower_cards && card_pixels > 0.0 && view_keep > 0.0 {
+                let units = card_pixels * view_keep.sqrt();
+                let grown_old = CARD_GROW / old_keep.sqrt();
+                let grown_new = grown_old + CARD_OUTLINE_STEP / units;
+                let ratio = CARD_GROW / grown_new;
+                (ratio * ratio).clamp(home_card.card_width_floor.min(old_keep), old_keep)
+            } else {
+                old_keep
+            }
+        }
+    };
     let error = if measure[3] > 1.5 {
         (length([
             center[0] - measure[0],
@@ -1649,11 +1753,14 @@ fn shader_pick(
                 bucket.value * scale * cards / bias
             };
         }
+        if bucket.measure() == 4 && measure[3] == 1.0 {
+            return 0.0;
+        }
         bucket.value * scale * factor
     };
     let distance_for = |bucket: &ShaderBucket| -> f32 {
         match bucket.measure() {
-            0 => error,
+            0 | 4 => error,
             3 => card_distance,
             _ => distance,
         }
@@ -1667,9 +1774,19 @@ fn shader_pick(
             let candidate = &buckets[next as usize - 1];
             // The same comparison as the core's walk: a switch distance that is not a number
             // stops both walks here, as it stops the shader's.
-            if switch(candidate).partial_cmp(&distance_for(candidate))
-                != Some(std::cmp::Ordering::Less)
-            {
+            let passes = if candidate.measure() == 3 {
+                let size = home_card.card_size;
+                let share = if candidate.value > 0.0 {
+                    size / candidate.value
+                } else {
+                    0.0
+                };
+                card_target < (share * share).min(1.0)
+            } else {
+                switch(candidate).partial_cmp(&distance_for(candidate))
+                    == Some(std::cmp::Ordering::Less)
+            };
+            if !passes {
                 break;
             }
             before = level;
@@ -1707,7 +1824,7 @@ fn shader_pick(
         }
     }
     let word = buckets[level as usize].switch;
-    let at_once = word & 4 != 0 || word & 3 == 3;
+    let at_once = word & 8 != 0 || word & 7 == 3;
     if level != home && band > 0.0 && new_fade != 0 && old_fade != 0 && !at_once {
         let t = past / band;
         if t < 1.0 {
@@ -1720,7 +1837,7 @@ fn shader_pick(
     }
     if hidden {
         let next = buckets[level as usize].next;
-        let fades = word & 4 == 0 || (next != 0 && buckets[next as usize - 1].switch & 4 == 0);
+        let fades = word & 8 == 0 || (next != 0 && buckets[next as usize - 1].switch & 8 == 0);
         if band > 0.0 && new_fade != 0 && fades && hide_past < band {
             return ShaderPick::FadeOut {
                 bucket: new_fade - 1,
@@ -1816,6 +1933,13 @@ fn the_culling_shader_picks_the_levels_that_the_core_picks() {
         // share of leaf cards.
         let levels = rng.word() % 9;
         let fades = rng.word();
+        let card_on = rng.word() & 1 == 0;
+        let floor = if card_on { rng.range(0.02, 0.8) } else { 1.0 };
+        let card = Card {
+            size: if card_on { rng.range(0.05, 2.0) } else { 0.0 },
+            floor,
+            width_floor: if card_on { rng.range(0.01, floor) } else { 1.0 },
+        };
         let mut links = Vec::with_capacity(levels as usize + 1);
         let mut buckets = Vec::with_capacity(levels as usize + 1);
         let fade_of = |k: u32| {
@@ -1831,23 +1955,27 @@ fn the_culling_shader_picks_the_levels_that_the_core_picks() {
             next: if levels > 0 { 1 } else { NO_LINK },
             fade: fade_of(0),
             at_once: rng.word().is_multiple_of(3),
-            ..LevelLink::NONE
+            card,
         });
         buckets.push(ShaderBucket {
             next: if levels > 0 { 2 } else { 0 },
             switch: links[0].switch_word(),
             value: 0.0,
             fade: if fades & 1 != 0 { 101 } else { 0 },
+            card_size: card.size,
+            card_floor: card.floor,
+            card_width_floor: card.width_floor,
         });
         for k in 1..=levels {
-            let switch = match rng.word() % 4 {
+            let switch = match rng.word() % 5 {
                 0 => Switch::Error,
                 1 => Switch::Distance,
                 2 => Switch::Coverage,
-                _ => Switch::Cards,
+                3 => Switch::Cards,
+                _ => Switch::ErrorFlatToSun,
             };
             let value = match switch {
-                Switch::Error => rng.range(0.001, 1.0),
+                Switch::Error | Switch::ErrorFlatToSun => rng.range(0.001, 1.0),
                 Switch::Distance => rng.range(0.5, 200.0),
                 Switch::Coverage => rng.range(0.0001, 1.0),
                 Switch::Cards => rng.range(0.01, 10.0),
@@ -1858,7 +1986,7 @@ fn the_culling_shader_picks_the_levels_that_the_core_picks() {
                 next: if k < levels { k + 1 } else { NO_LINK },
                 fade: fade_of(k),
                 at_once: rng.word().is_multiple_of(3),
-                ..LevelLink::NONE
+                card,
             };
             links.push(link);
             buckets.push(ShaderBucket {
@@ -1870,6 +1998,9 @@ fn the_culling_shader_picks_the_levels_that_the_core_picks() {
                 } else {
                     0
                 },
+                card_size: card.size,
+                card_floor: card.floor,
+                card_width_floor: card.width_floor,
             });
         }
         // A camera rule, or a light's view through a parallel or a perspective lens.
@@ -1886,26 +2017,34 @@ fn the_culling_shader_picks_the_levels_that_the_core_picks() {
         };
         let rule = match rng.word() % 4 {
             0 => camera,
-            3 => camera.at_share(rng.range(0.1, 1.0)),
-            1 => LevelRule::for_light(
-                &camera,
-                LightLens::Parallel {
+            3 => camera.at_share(rng.range(0.1, 1.0)).below_floor(),
+            1 => {
+                let lens = LightLens::Parallel {
                     texel: rng.range(0.001, 0.1),
-                },
-                threshold,
-            ),
-            _ => LevelRule::for_light(
-                &camera,
-                LightLens::Point {
+                };
+                let rule = LevelRule::for_light(&camera, lens, threshold);
+                if rng.word() & 1 == 0 {
+                    rule.with_far_cards(lens, rng.range(2.0, 40.0))
+                } else {
+                    rule
+                }
+            }
+            _ => {
+                let lens = LightLens::Point {
                     eye: [
                         rng.range(-1_000.0, 1_000.0),
                         rng.range(-1_000.0, 1_000.0),
                         rng.range(-1_000.0, 1_000.0),
                     ],
                     texel: rng.range(0.001, 0.1),
-                },
-                threshold,
-            ),
+                };
+                let rule = LevelRule::for_light(&camera, lens, threshold);
+                if rng.word() & 1 == 0 {
+                    rule.with_far_cards(lens, rng.range(2.0, 40.0))
+                } else {
+                    rule
+                }
+            }
         };
         let center = [
             rng.range(-3_000.0, 3_000.0),
@@ -1945,6 +2084,10 @@ fn the_culling_shader_picks_the_levels_that_the_core_picks() {
             rule.p11,
             rule.measure_uniform(),
             rule.cards,
+            rule.camera_cards,
+            rule.card_texels,
+            rule.lower_cards,
+            rule.card_pixels,
         );
         let near = at_a_switch(
             &rule,
@@ -1972,14 +2115,20 @@ fn the_culling_shader_repeats_the_core_level_rule() {
     let cull = include_str!("../../null3d-shaders/wgsl/cull.wgsl");
     for line in [
         "const LEAST_DISTANCE: f32 = 1.0e-3;",
+        "const CARD_FLOOR: f32 = 0.0625;",
+        "const CARD_GROW: f32 = 0.9288;",
+        "const CARD_OUTLINE_STEP: f32 = 2.357;",
         "const LEVEL_RADIUS_SHARE: f32 = 0.5;",
         "const LEVEL_NEAREST_SHARE: f32 = 2.0;",
         "const SWITCH_ERROR: u32 = 0u;",
         "const SWITCH_DISTANCE: u32 = 1u;",
         "const SWITCH_COVERAGE: u32 = 2u;",
         "const SWITCH_CARDS: u32 = 3u;",
-        "const SWITCH_MEASURE: u32 = 3u;",
-        "const SWITCH_AT_ONCE: u32 = 4u;",
+        "const SWITCH_ERROR_FLAT_TO_SUN: u32 = 4u;",
+        "const SWITCH_MEASURE: u32 = 7u;",
+        "const SWITCH_AT_ONCE: u32 = 8u;",
+        "if measure_of(bucket) == SWITCH_ERROR_FLAT_TO_SUN && params.measure.w == 1.0 {\n        return 0.0;",
+        "let by_error = measure_of(bucket) == SWITCH_ERROR || measure_of(bucket) == SWITCH_ERROR_FLAT_TO_SUN;",
         "return bucket.level_switch & SWITCH_MEASURE;",
         "let at_once = (switch_word & SWITCH_AT_ONCE) != 0u || (switch_word & SWITCH_MEASURE) == SWITCH_CARDS;",
         "let fades = (switch_word & SWITCH_AT_ONCE) == 0u || (next != 0u && (buckets[next - 1u].level_switch & SWITCH_AT_ONCE) == 0u);",
@@ -1989,15 +2138,26 @@ fn the_culling_shader_repeats_the_core_level_rule() {
         "let half = max(length(s.center) - LEVEL_RADIUS_SHARE * s.radius, LEAST_DISTANCE);",
         "let toward = min(half, LEVEL_NEAREST_SHARE * nearest);",
         "return select(nearest, 1.0, params.levels.y > 0.5);",
+        "return select(camera_card_distance(nearest), 1.0, params.card_extra.y != 0u);",
         "let cards = card_distance(nearest);",
         "return bucket.value * scale * cards / bias;",
-        "let ratio = size * s.scale * cards / bias / distance;",
-        "let keep = clamp(ratio * ratio, buckets[b].card_floor, 1.0);",
+        "let view = size * s.scale * cards / bias / card_distance(nearest);",
+        "let view_keep = view * view;",
+        "let camera_cards = bitcast<f32>(params.card_extra.x);",
+        "let camera = size * s.scale * camera_cards / bias / camera_card_distance(nearest);",
+        "let old_keep = clamp(old_raw, buckets[b].card_floor, 1.0);",
+        "let grown_new = grown_old + CARD_OUTLINE_STEP / units;",
+        "keep = clamp(lower_keep, min(buckets[b].card_width_floor, old_keep), old_keep);",
         "return min(keep, most * most);",
         "return bucket.value * scale * factor;",
         "return bucket.value * scale / bias;",
         "return radius * p11 / (bucket.value * bias);",
         "let hide = 2.0 * s.radius * (bitcast<f32>(params.debug.w) / bias);",
+        "passes = keep_share(s, s.bucket) < min(share * share, 1.0);",
+        "out.bound = out.radius * grow;",
+        "grow = max(1.0, CARD_GROW * sqrt(bucket.card_floor / max(keep, 1e-4)));",
+        "let bounds = screen_bounds(s.center, s.bound);",
+        "let seen = shown && !occluded(s.center, s.bound);",
         "append_to(s, new_fade - 1u, draws_before, max(t, 1e-6), false);",
     ] {
         assert!(
@@ -2006,6 +2166,9 @@ fn the_culling_shader_repeats_the_core_level_rule() {
         );
     }
     assert_eq!(LEAST_DISTANCE, 1.0e-3);
+    assert_eq!(CARD_FLOOR, 0.0625);
+    assert_eq!(CARD_GROW, 0.9288);
+    assert_eq!(CARD_OUTLINE_STEP, 2.357);
     assert_eq!(LEVEL_RADIUS_SHARE, 0.5);
     assert_eq!(LEVEL_NEAREST_SHARE, 2.0);
     assert_eq!(fade_values(0.0).0, 1.0e-6);
@@ -2019,9 +2182,10 @@ fn the_culling_shader_repeats_the_core_level_rule() {
             Switch::Error as u32,
             Switch::Distance as u32,
             Switch::Coverage as u32,
-            Switch::Cards as u32
+            Switch::Cards as u32,
+            Switch::ErrorFlatToSun as u32
         ),
-        (0, 1, 2, 3)
+        (0, 1, 2, 3, 4)
     );
 }
 

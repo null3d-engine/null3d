@@ -84,6 +84,8 @@ export type {
 	FrameMetrics,
 	FrameSummary,
 	GpuPassStats,
+	LimitedCost,
+	LimitStats,
 	LoadFigures,
 	MainThreadStats,
 	MaterialTableStats,
@@ -95,6 +97,7 @@ export type {
 	TextureMemoryStats,
 	ThreadStats,
 } from './page/frame-stats';
+export type { HdrDisplayOptions } from './page/hdr-display';
 export type {
 	HeldFrame,
 	HoldDump,
@@ -120,7 +123,7 @@ export type {
 export type { DeviceHints, DeviceKind } from './quality/chooser';
 export { deviceKind } from './quality/chooser';
 export { readDeviceHints } from './quality/device-hints';
-export type { QualityPreset, QualitySettings } from './quality/presets';
+export type { QualityPreset, QualitySettings, RaisedLimits } from './quality/presets';
 export type {
 	AnimationEvent,
 	AnimationEventHandler,
@@ -223,9 +226,15 @@ export type {
 	SceneInput,
 } from './scene/features';
 export { defineFeature, FeatureRegistry } from './scene/features';
-export type { FogCurve, FogOptions, FogVolumeOptions } from './scene/fog';
+export type {
+	FogCurve,
+	FogOptions,
+	FogVolumeOptions,
+	LocalFogVolumeOptions,
+} from './scene/fog';
 export type { Ray } from './scene/frame-cameras';
 export { registerGltfExtension } from './scene/gltf-extensions';
+export type { GroundCover, GroundCoverOptions } from './scene/ground-cover';
 export type { IndexedDbCacheOptions } from './scene/indexed-db-cache';
 export type {
 	LevelBounds,
@@ -239,8 +248,8 @@ export {
 	levelDistances,
 	levelSwitchDistance,
 } from './scene/level-rule';
-export type { LightImagePixels } from './scene/light-images';
-export type { BakeProbesOptions, LightProbeGridOptions } from './scene/light-probes';
+export type { LightImagePixels, LightPattern } from './scene/light-images';
+export type { BakeProbesOptions } from './scene/light-probes';
 export { bakeProbes, LightProbeGridData, ProbeBake } from './scene/light-probes';
 export type {
 	LightingCheck,
@@ -315,6 +324,7 @@ export type {
 	PrefabNode,
 	PrefabUnlitMaterialValues,
 } from './scene/prefab';
+export type { LightProbeGridOptions } from './scene/probe-grid';
 export type { ReflectionProbe, ReflectionProbeOptions } from './scene/probes';
 export type {
 	PropertyAnimation,
@@ -340,6 +350,7 @@ export type {
 	PassReadRegion,
 	PassReadResult,
 	PassScale,
+	PassSurface,
 	ReflectionPassOptions,
 	ReflectionPlane,
 	Render,
@@ -357,11 +368,14 @@ export type {
 	CircleOptions,
 	CompiledWgsl,
 	ConeOptions,
+	CustomMaterial,
 	CylinderOptions,
+	DecalMode,
 	DecalOptions,
 	DecalValues,
 	DepthBias,
 	Geometry,
+	HexTiling,
 	IntegerArray,
 	LevelsOption,
 	MapChanges,
@@ -389,6 +403,10 @@ export type {
 	StandardMaps,
 	StandardOptions,
 	StandardValues,
+	StandardWetness,
+	SurfaceMaskAmounts,
+	SurfaceMaskOptions,
+	TextureChanges,
 	TorusOptions,
 	UnlitOptions,
 	UnlitValues,
@@ -407,6 +425,7 @@ export type {
 	DirectionalLightOptions,
 	DirectionalShadowOptions,
 	Group,
+	HeightMapOptions,
 	HemisphereLight,
 	HemisphereLightOptions,
 	InstanceBatch,

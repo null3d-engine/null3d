@@ -41,12 +41,12 @@
 //! draws a corner into the last ones, at the top, so its blocks place each corner there.
 
 use null3d_gpu::drawlist::{
-    DrawList, Op, address, buffer_usage as usage, compare, layout as bind_layout, resource_kind,
-    state_flags, template,
+    DrawList, Op, layout as bind_layout, resource_kind, state_flags, template,
 };
 
-use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
+use crate::frame::{RecordError, UploadArena, create_shared_objects};
 use crate::graph::{RenderScale, Size};
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
 /// The levels of the reference chain, whose base has [`MAX_SIZE`] texels on the short side and
@@ -668,6 +668,17 @@ pub(crate) struct BloomIds {
     pub(crate) first_group: u32,
 }
 
+impl BloomIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            sampler: ids.samplers(1),
+            first_group: ids.groups(STEPS as u32),
+        }
+    }
+}
+
 /// The pipeline of the steps: one triangle into a target of bloom's format. The steps up blend
 /// over their target, premultiplied by the step's mix.
 const fn pipeline(format: u32, blend: bool) -> PipelineKey {
@@ -787,22 +798,7 @@ impl BloomPass {
     ) -> Result<(), RecordError> {
         let ids = self.ids;
         if !self.created {
-            list.push(
-                Op::CreateBuffer,
-                &[
-                    ids.buffer,
-                    BUFFER_BYTES as u32,
-                    usage::UNIFORM | usage::COPY_DST,
-                ],
-            )?;
-            clamp_sampler(
-                list,
-                ids.sampler,
-                address::CLAMP_TO_EDGE,
-                LINEAR_LEVEL,
-                0.0,
-                compare::NONE,
-            )?;
+            create_shared_objects(list, (ids.buffer, BUFFER_BYTES as u32), ids.sampler)?;
             self.created = true;
         }
         let inputs = Staged {
@@ -929,8 +925,14 @@ impl BloomPass {
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
     /// replaced the GPU. The pipelines keep their ids, which the cache creates again.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
         self.created = false;
         self.staged_for = None;
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
         self.bound = [0; STEPS];
     }
 }

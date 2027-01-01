@@ -1,10 +1,12 @@
 // URL switches that let one device exercise every engine path: ?gpu=, ?threads=off, ?render=main,
 // ?sketch-thread=main, ?latency=, ?uploads=copy, ?multidraw=off, ?float-readback=off, ?depth=,
-// ?compile=wait, ?shaders=fresh, ?check=fresh, ?wake=message, ?hdr=off, ?scene-format=, ?half=,
+// ?compile=wait, ?shaders=fresh, ?check=fresh, ?wake=message, ?hdr=off, ?scene-format=,
 // ?compression=, ?leave-out= and ?load-frames=on or off. Twelve more set what the benchmarks vary:
 // ?fps= for a fixed frame rate, ?jobs= for the job worker count,
 // ?memory= for the shared memory's maximum, ?queue= for the frames that may wait on the GPU,
-// ?cells=off for culling without grid cells, ?prepass=on or off for the depth prepass,
+// ?cells=off for culling without grid cells, ?unseen=off for the earlier WebGPU draw lists, every
+// bucket in the bundles and the direct path's level-only skip of count 0, to compare,
+// ?prepass=on or off for the depth prepass,
 // ?moments=on or off for moment transparency, ?prepass-color= for how a prepass that a screen
 // step splits from the opaque pass starts the stand-in color that it never draws,
 // ?mirror-prepass=on for a depth prepass in mirrors too,
@@ -47,6 +49,7 @@ import {
 import type { TargetFps } from '../quality/target';
 import { DEV } from '../shared/dev';
 import { LEFT_OUT_PARTS, type LeftOutPart } from '../shared/left-out';
+import { UPSCALE_FINER, UPSCALE_PLAIN, UPSCALE_SMALL } from '../shared/upscale-word';
 
 export type GpuSwitch = 'auto' | 'webgpu' | 'compat' | 'webgl2';
 /**
@@ -219,6 +222,11 @@ export interface Switches {
 	 */
 	hdr: boolean;
 	/**
+	 * True when ?hdr-display=on draws for an HDR screen on any screen, false when ?hdr-display=off
+	 * draws for no HDR screen, and undefined for the page's own option.
+	 */
+	hdrDisplay: boolean | undefined;
+	/**
 	 * The HDR scene color's format that ?scene-format= asks for where the device draws it:
 	 * `'rg11b10'`, the packed small float format of 4 bytes a pixel, or `'rgba16f'`, 16-bit floats
 	 * of 8 bytes. Undefined for the GPU path's own choice. A transparent canvas always takes
@@ -226,16 +234,16 @@ export interface Switches {
 	 */
 	sceneFormat: SceneFormat | undefined;
 	/**
-	 * True when ?half=on makes the scene shaders do their color math at half precision, where the
-	 * device can, false when ?half=off makes them use full precision, and undefined for the
-	 * engine's own choice.
-	 */
-	half: boolean | undefined;
-	/**
 	 * False when ?cells=off makes the core cull every object and instance row, with no whole grid
 	 * cells skipped first, for benchmarks that measure what cell culling saves.
 	 */
 	cells: boolean;
+	/**
+	 * False when ?unseen=off restores the earlier WebGPU draw lists: every bucket in each view's
+	 * bundles, and the direct path's level-only skip of count 0. Pages compare what leaving the
+	 * unseen buckets out saves.
+	 */
+	unseen: boolean;
 	/**
 	 * False when ?join=off keeps each custom effect in a pass of its own, with none joined into a
 	 * group or folded into the final pass, for pages that measure what joining saves.
@@ -445,8 +453,10 @@ export interface Switches {
 	/**
 	 * `every` for `?gpu-samples=every`, which times every drawn frame rather than one in eleven, so
 	 * a page that hunts a single long frame can read its parts. It costs the draw's own time.
+	 * `turns` moves the passes that are timed one by one along the frame from frame to frame, so a
+	 * measurement holds the time that each pass of a long frame adds to it.
 	 */
-	gpuSamples: 'every' | undefined;
+	gpuSamples: 'every' | 'turns' | undefined;
 	/**
 	 * `record` for `?permutations=record`, which collects the permutation words that the scene's
 	 * pipelines ask for, and those that the governor would add, and publishes them on
@@ -479,6 +489,14 @@ export interface Switches {
 	 * engine's own choice: on for every device, so the first drawn frame holds every map.
 	 */
 	loadFrames: boolean | undefined;
+	/**
+	 * The temporal upscale of ?upscale=, a trial on WebGPU, as the `Upscale` slot holds it, or 0
+	 * without it. The value is the canvas's size over the drawn picture's, each way, from 1 to 3.
+	 * ?upscale-maps=finer reads the materials' maps one level finer, and ?upscale-levels=small picks
+	 * the levels of detail for the smaller picture. ?upscale-by=fxaa draws the same smaller picture
+	 * with FXAA and the engine's own upscale, which keeps no history, to compare with.
+	 */
+	upscale: number;
 }
 
 /** The longest wait that ?replay-delay= gives, in ms: longer would stall the frames for good. */
@@ -560,6 +578,19 @@ function pixelsOf(value: string | null): number | undefined {
 /** `value` when it lies from `min` to `max`, else undefined. */
 function within(value: number | undefined, min: number, max: number): number | undefined {
 	return value !== undefined && value >= min && value <= max ? value : undefined;
+}
+
+/** The `Upscale` slot's value for a canvas `ratio` times as wide as the drawn picture. */
+function upscaleWord(
+	ratio: number | undefined,
+	finer: boolean,
+	small: boolean,
+	plain: boolean,
+): number {
+	if (ratio === undefined) return 0;
+	const settings =
+		(finer ? UPSCALE_FINER : 0) + (small ? UPSCALE_SMALL : 0) + (plain ? UPSCALE_PLAIN : 0);
+	return Math.round(ratio * 1000) + settings;
 }
 
 /** The values of a page address's query, as the switch reader asks for them by name. */
@@ -698,9 +729,10 @@ function readSwitches(params: SwitchValues): Switches {
 		twoStep: params.get('two-step') === 'report',
 		displayChecks: params.get('display-check') !== 'off',
 		hdr: params.get('hdr') !== 'off',
+		hdrDisplay: onOff(params.get('hdr-display')),
 		sceneFormat: oneOf(params.get('scene-format'), SCENE_FORMATS),
-		half: onOff(params.get('half')),
 		cells: params.get('cells') !== 'off',
+		unseen: params.get('unseen') !== 'off',
 		join: params.get('join') !== 'off',
 		prepass: onOff(params.get('prepass')),
 		moments: onOff(params.get('moments')),
@@ -741,7 +773,7 @@ function readSwitches(params: SwitchValues): Switches {
 		metalEnvironment: DEV ? oneOf(params.get('metal-env'), METAL_ENVIRONMENT_MODES) : undefined,
 		stats: statsSwitch(params.get('stats')),
 		permutations: params.get('permutations') === 'record' ? 'record' : undefined,
-		gpuSamples: params.get('gpu-samples') === 'every' ? 'every' : undefined,
+		gpuSamples: oneOf(params.get('gpu-samples'), ['every', 'turns'] as const),
 		glTiming: !params.has('gl-timing')
 			? undefined
 			: params.get('gl-timing') === 'sync' || params.get('gl-timing') === 'programs'
@@ -751,5 +783,11 @@ function readSwitches(params: SwitchValues): Switches {
 		digest: oneOf(params.get('digest'), ['on', 'fault'] as const),
 		bounceCounts: DEV && params.get('bounce-counts') === 'on',
 		loadFrames: onOff(params.get('load-frames')),
+		upscale: upscaleWord(
+			within(positive(params.get('upscale')), 1, 3),
+			params.get('upscale-maps') === 'finer',
+			params.get('upscale-levels') === 'small',
+			params.get('upscale-by') === 'fxaa',
+		),
 	};
 }

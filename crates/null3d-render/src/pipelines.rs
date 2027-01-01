@@ -58,7 +58,7 @@ pub struct PipelineKey {
 impl PipelineKey {
     /// Whether the pipeline draws parallax, for one of a displaced material that can draw both ways.
     pub fn parallax(&self) -> Option<bool> {
-        (self.template == template::INSTANCED_STANDARD_MAPS
+        (template::is_standard_maps(self.template)
             && self.permutation & permutation::DISPLACEMENT != 0)
             .then_some(self.permutation & permutation::PARALLAX != 0)
     }
@@ -323,7 +323,7 @@ impl DrawKey {
         {
             return None;
         }
-        let faces = state_flags::CULL_NONE | state_flags::CULL_FRONT;
+        let faces = state_flags::CULL_NONE | state_flags::CULL_FRONT | state_flags::MIRRORED;
         let kept = permutation::SKIN | permutation::INSTANCE_INDEX | permutation::CARDS;
         Some(DrawKey {
             template: template::SHADOW_DEPTH,
@@ -356,6 +356,8 @@ impl DrawKey {
             self.template,
             template::INSTANCED_LIT
                 | template::INSTANCED_STANDARD_MAPS
+                | template::INSTANCED_LIT_LOOKUP
+                | template::INSTANCED_STANDARD_MAPS_LOOKUP
                 | template::INSTANCED_UNLIT
                 | template::INSTANCED_UNLIT_MAP
         ) && self.permutation & (permutation::ALPHA_MASK | permutation::LOD_FADE) != 0
@@ -380,6 +382,11 @@ impl DrawKey {
                     | state_flags::NO_DEPTH_WRITE
                     | state_flags::NO_DEPTH_TEST)
                 == 0
+    }
+
+    /// True for a pair of the engine's own templates that a displacement map moves.
+    pub const fn displaces(self) -> bool {
+        self.template < template::CUSTOM_FIRST && self.permutation & permutation::DISPLACEMENT != 0
     }
 
     /// True for a pair whose template may place its vertices in a way that the depth template does
@@ -415,6 +422,26 @@ impl DrawKey {
                         == 0)
     }
 
+    /// True for a pipeline that drops the faces of one side, so a mesh that its transform mirrors
+    /// needs the mark of [`DrawKey::with_mirror`]. Lines have no faces.
+    pub const fn culls_faces(self) -> bool {
+        self.state & (state_flags::CULL_NONE | state_flags::LINE_LIST) == 0
+    }
+
+    /// The same key with the mark of a mesh whose transform mirrors it on or off: with it, the
+    /// backend swaps which faces the cull mode keeps.
+    pub const fn with_mirror(self, mirrored: bool) -> DrawKey {
+        let plain = self.state & !state_flags::MIRRORED;
+        DrawKey {
+            state: if mirrored {
+                plain | state_flags::MIRRORED
+            } else {
+                plain
+            },
+            ..self
+        }
+    }
+
     /// True for a pair that blends and culls no faces, whose transparent draws can show its back
     /// faces through its front faces: a mesh template's, not a sprite's or a line's, which face
     /// the camera, nor a debug view's.
@@ -429,6 +456,10 @@ impl DrawKey {
                     | template::LINE_LIT
                     | template::PARTICLE
                     | template::PARTICLE_MAP
+                    | template::PARTICLE_LIT
+                    | template::PARTICLE_LIT_MAP
+                    | template::PARTICLE_STRIP
+                    | template::PARTICLE_STRIP_LIT
                     | template::DEBUG_VIEW
             )
     }
@@ -464,10 +495,7 @@ impl DrawKey {
     /// lights. Every other template keeps its key: a custom material's builds always hold the area
     /// lights' code, so they never take the bit.
     pub const fn lit_by_areas(self) -> DrawKey {
-        if self.template == template::INSTANCED_LIT
-            || self.template == template::INSTANCED_STANDARD_MAPS
-            || self.template == template::LINE_LIT
-        {
+        if template::is_standard_lit(self.template) || self.template == template::LINE_LIT {
             DrawKey {
                 permutation: self.permutation | permutation::AREA_LIGHTS,
                 ..self
@@ -525,8 +553,10 @@ impl DrawKey {
             | permutation::ROW_VALUES
             | permutation::TRANSLUCENCY;
         match template {
-            template::INSTANCED_LIT => lit,
-            template::INSTANCED_STANDARD_MAPS => lit | permutation::DISPLACEMENT,
+            template::INSTANCED_LIT | template::INSTANCED_LIT_LOOKUP => lit,
+            template::INSTANCED_STANDARD_MAPS | template::INSTANCED_STANDARD_MAPS_LOOKUP => {
+                lit | permutation::DISPLACEMENT
+            }
             template::INSTANCED_UNLIT | template::INSTANCED_UNLIT_MAP => {
                 permutation::TONE_MAP
                     | permutation::VERTEX_COLOR
@@ -603,6 +633,8 @@ impl DrawKey {
                 self.template,
                 template::INSTANCED_LIT
                     | template::INSTANCED_STANDARD_MAPS
+                    | template::INSTANCED_LIT_LOOKUP
+                    | template::INSTANCED_STANDARD_MAPS_LOOKUP
                     | template::INSTANCED_UNLIT
                     | template::INSTANCED_UNLIT_MAP
                     | template::SHADOW_DEPTH
@@ -1080,7 +1112,8 @@ impl PipelineCache {
             let faces = key.state
                 & (state_flags::CULL_NONE
                     | state_flags::CULL_FRONT
-                    | state_flags::CLOUD_SHADOWS_ONLY);
+                    | state_flags::CLOUD_SHADOWS_ONLY
+                    | state_flags::MIRRORED);
             let depth = own(faces | state_flags::NO_COLOR_WRITE);
             // An engine template's prepass runs the shading build's own cut, so a cut that keeps
             // a fragment whole or not at all finds the same pixels in both passes. A custom
@@ -1338,12 +1371,10 @@ mod tests {
             .collect()
     }
 
-    /// The bits of a manifest list, apart from a device's half-precision bit, which changes no
-    /// permutation of a draw.
+    /// The bits of a manifest list.
     fn listed_bits(names: &[String]) -> u32 {
         names
             .iter()
-            .filter(|name| name.as_str() != "HALF")
             .map(|name| permutation::bit(name).expect("a permutation bit"))
             .fold(0, |all, bit| all | bit)
     }
@@ -1383,6 +1414,36 @@ mod tests {
                 1.5f32.to_bits(),
             ]
         );
+    }
+
+    #[test]
+    fn the_parts_of_the_shaders_load_on_first_use_and_the_scenes_builds_carry_none() {
+        let toml = include_str!("../../null3d-shaders/shaders.toml");
+        let with_parts: Vec<&str> = toml
+            .split("\n[shaders.")
+            .skip(1)
+            .filter(|table| {
+                table
+                    .lines()
+                    .any(|line| line.starts_with("variants.") && line.contains("\"OBJECT_PARTS\""))
+            })
+            .map(|table| &table[..table.find(']').unwrap()])
+            .collect();
+        assert_eq!(with_parts, ["object_parts"]);
+        assert!(toml.contains("file = \"object_parts.wgsl\"\nfirst_use = true"));
+        assert_eq!(
+            template::lookup_of(template::INSTANCED_LIT),
+            Some(template::INSTANCED_LIT_LOOKUP)
+        );
+        assert_eq!(
+            template::lookup_of(template::INSTANCED_STANDARD_MAPS),
+            Some(template::INSTANCED_STANDARD_MAPS_LOOKUP)
+        );
+        assert_eq!(template::lookup_of(template::INSTANCED_UNLIT), None);
+        assert!(template::is_standard_lit(template::INSTANCED_LIT_LOOKUP));
+        assert!(template::is_standard_maps(
+            template::INSTANCED_STANDARD_MAPS_LOOKUP
+        ));
     }
 
     #[test]
@@ -2694,6 +2755,54 @@ mod tests {
     }
 
     #[test]
+    fn a_mirrored_pair_keeps_its_mark_and_turns_its_back_faces_over_with_it() {
+        let base = DrawKey {
+            template: template::INSTANCED_STANDARD_MAPS,
+            permutation: 0,
+            vertex_format: 0,
+            state: state_flags::MIRRORED,
+            bias: DepthBias::NONE,
+        };
+        let prepass = base
+            .prepass()
+            .expect("a mirrored lit pair takes the depth template");
+        assert_eq!(
+            prepass.state,
+            state_flags::MIRRORED | state_flags::NO_COLOR_WRITE
+        );
+        let glass = DrawKey {
+            state: state_flags::CULL_NONE | state_flags::MIRRORED | state_flags::BLEND_NORMAL,
+            ..base
+        };
+        assert_eq!(
+            glass.faces(false).state,
+            state_flags::CULL_FRONT | state_flags::MIRRORED | state_flags::BLEND_NORMAL
+        );
+        assert_eq!(
+            glass.faces(true).state,
+            state_flags::MIRRORED | state_flags::BLEND_NORMAL
+        );
+        assert_eq!(
+            base.after_prepass().state & state_flags::MIRRORED,
+            state_flags::MIRRORED
+        );
+        assert_eq!(
+            base.shadowed(true, false).state & state_flags::MIRRORED,
+            state_flags::MIRRORED
+        );
+        assert_eq!(
+            base.weighted().state & state_flags::MIRRORED,
+            state_flags::MIRRORED
+        );
+        assert_eq!(
+            base.moment().state & state_flags::MIRRORED,
+            state_flags::MIRRORED
+        );
+        assert_eq!(base.with_mirror(true), base);
+        assert_eq!(base.with_mirror(false).state, 0);
+    }
+
+    #[test]
     fn a_double_sided_pair_that_blends_splits_into_its_back_and_front_faces() {
         let glass = DrawKey {
             state: state_flags::CULL_NONE | state_flags::BLEND_NORMAL,
@@ -2722,6 +2831,10 @@ mod tests {
             template::LINE_LIT,
             template::PARTICLE,
             template::PARTICLE_MAP,
+            template::PARTICLE_LIT,
+            template::PARTICLE_LIT_MAP,
+            template::PARTICLE_STRIP,
+            template::PARTICLE_STRIP_LIT,
         ] {
             let quad = DrawKey {
                 template: faces_camera,

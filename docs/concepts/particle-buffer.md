@@ -220,7 +220,7 @@ A frame's upload therefore grows with the births it writes. The number of partic
 - Birth times are 32-bit floats, so their precision falls as the buffer's time grows. The core's emitter moves its time base by itself. A sketch that writes its own records moves its own after about 1,024 seconds, as [Long runs](#long-runs) shows. The fountain example does not.
 - A buffer with a map draws nothing in a frame where the map's image is not yet on the GPU.
 - The `softness` value fades particles out over that distance, in meters, where they near the surfaces behind them ([Soft particles](../api/particles.md#soft-particles)). A value above 0 makes the camera copy its opaque depth in each frame, which is one full-screen pass. The Low preset turns soft particles off. The [particles demo](https://github.com/null3d-engine/null3d/tree/main/examples/particles) sets a softness of 0.25 on its campfire flames, so they meet the ground softly.
-- The particles cast no shadow and lights do not light them. A raycast against the object tests its one triangle at the origin, which has no area, so it never hits a particle.
+- The particles cast no shadow. Lights reach them only with the `lit` option ([Lit particles](../api/particles.md#lit-particles)). A raycast against the object tests its one triangle at the origin, which has no area, so it never hits a particle.
 - After `destroy()`, the buffer's calls and arrays throw.
 
 ## Related pages

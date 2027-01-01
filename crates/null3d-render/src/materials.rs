@@ -3,7 +3,7 @@
 //!
 //! # Rows
 //!
-//! Each material has one row of [`MATERIAL_FLOATS`] floats, thirty-eight `vec4f`s, which the WGSL
+//! Each material has one row of [`MATERIAL_FLOATS`] floats, forty `vec4f`s, which the WGSL
 //! struct `MaterialRow` in `null3d::globals` mirrors field for field. Shaders copy the first nine
 //! into a `Material`, with the light map's least radiance beside them. Only the builds that let
 //! light through read the next two, the transmission's
@@ -17,9 +17,9 @@
 //! the layers of the transmission and thickness maps, which sample the specular slots' arrays, and
 //! the light map's least radiance divided by the bake's scale. The vec4f after it holds the file's
 //! scale of the light map's light in its first float. The
-//! last eighteen hold the texture coordinate transforms of the maps of the row slots from the
-//! second up, two for each: the base color map's two rows sit with the values that every shader
-//! reads. The [`param`] module names where each value sits. A row also holds the texture array
+//! last nineteen hold the texture coordinate transforms of the maps of the row slots from the
+//! second up, two for each, and the wetness values: the base color map's two rows sit with the
+//! values that every shader reads. The [`param`] module names where each value sits. A row also holds the texture array
 //! layer of each of its maps, which the table writes once the map's image is on the GPU, and
 //! [`NO_MAP`] until then. Where a standard material's maps share a few units of their bind group,
 //! as on WebGL2, each map's value is its unit times [`UNIT_LAYERS`], plus its layer. On WebGPU the
@@ -95,6 +95,15 @@ pub enum Shading {
     Particle,
     /// A particle material with its map, a flipbook atlas; nothing creates it.
     ParticleMap,
+    /// Particles that take the scene's light at the corners of their quads. With a live map the
+    /// material draws as [`Shading::ParticleLitMap`].
+    ParticleLit,
+    /// A lit particle material with its map; nothing creates it.
+    ParticleLitMap,
+    /// Particles that join up into a strip, which takes no map.
+    ParticleStrip,
+    /// A strip that takes the scene's light.
+    ParticleStripLit,
     /// Wide lines, as three.js's `LineMaterial` draws them: a quad with round ends for each
     /// segment of a line batch, in the base color times the segment's colors, with dashes that the
     /// material's custom values set.
@@ -167,6 +176,10 @@ impl Shading {
             Shading::SpriteMap => template::SPRITE_MAP,
             Shading::Particle => template::PARTICLE,
             Shading::ParticleMap => template::PARTICLE_MAP,
+            Shading::ParticleLit => template::PARTICLE_LIT,
+            Shading::ParticleLitMap => template::PARTICLE_LIT_MAP,
+            Shading::ParticleStrip => template::PARTICLE_STRIP,
+            Shading::ParticleStripLit => template::PARTICLE_STRIP_LIT,
             Shading::Line => template::LINE,
             Shading::LineLit => template::LINE_LIT,
             Shading::Custom(custom) => custom.template,
@@ -182,7 +195,11 @@ impl Shading {
             | Shading::Line
             | Shading::LineLit
             | Shading::Particle
-            | Shading::ParticleMap => 0,
+            | Shading::ParticleMap
+            | Shading::ParticleLit
+            | Shading::ParticleLitMap
+            | Shading::ParticleStrip
+            | Shading::ParticleStripLit => 0,
             Shading::TexCoords
             | Shading::UnlitMap
             | Shading::StandardMaps
@@ -226,7 +243,13 @@ impl Shading {
     /// multiply and a mask compares with the material's alpha cutoff.
     pub const fn reads_base_color(self) -> bool {
         match self {
-            Shading::TexCoords | Shading::Particle | Shading::ParticleMap => false,
+            Shading::TexCoords
+            | Shading::Particle
+            | Shading::ParticleMap
+            | Shading::ParticleLit
+            | Shading::ParticleLitMap
+            | Shading::ParticleStrip
+            | Shading::ParticleStripLit => false,
             Shading::Custom(custom) => custom.base_color,
             _ => true,
         }
@@ -637,7 +660,7 @@ const fn row_flags(features: u32) -> u32 {
     flags
 }
 
-/// Floats in each material's row: thirty-two `vec4f`s.
+/// Floats in each material's row: forty `vec4f`s.
 pub const MATERIAL_FLOATS: usize = sizes::MATERIAL_BYTES as usize / 4;
 /// Floats of a row of custom values that a custom material's uniforms and texture layers use: eight
 /// `vec4f`s, as the shader compiler packs them. The rest of the row stays unused.
@@ -783,18 +806,40 @@ pub mod param {
     /// texel with the black threshold at this scale, as the pixel probe does.
     pub const LIGHT_MAP_BAKE_SCALE: usize = 76;
     /// How much the occlusion map also shades direct light, from 0 to 1. It shares the light map
-    /// scale's vec4f, which the shaders read only where an occlusion map draws.
+    /// bake's vec4f, which the shaders read only where an occlusion map draws.
     pub const OCCLUSION_DIRECT: usize = 77;
+    /// How strongly the standard material's maps read through the hex-tiled copies, from 0 to 1:
+    /// 0 disables hex tiling and reads each map once. The table keeps the strength of a material
+    /// whose maps cannot turn as a negative number, which the shaders take for none, so it comes
+    /// back when they can. It shares the light map bake's vec4f.
+    pub const HEX_TILING_STRENGTH: usize = 78;
+    /// The scale of the hex-tiling cells in map coordinates, above 0: larger values make smaller,
+    /// more frequent cells. It shares the light map bake's vec4f.
+    pub const HEX_TILING_SCALE: usize = 79;
+    /// The linear color that tints the light a shadow caster lets through, in the forms that a
+    /// color option takes: 3 floats. Zero transmits no light, so the shadow stays opaque, and the
+    /// default row leaves it black. Two materials with the same value cast the same shadow tint.
+    pub const SHADOW_TRANSMISSION: usize = 80;
     /// The first of the transforms that the row keeps apart from the base color map's: the row that
     /// gives u, 3 floats, then the row that gives v, 3 floats, and two spares that keep each pair on
     /// a texel boundary, for each map row slot from [`MapSlot::MetalRough`](super::MapSlot::MetalRough)
     /// up. A map's own transform lets a file place each of its maps differently, as three.js keeps
     /// one transform for each texture.
-    pub const MAP_UV: usize = 80;
+    pub const MAP_UV: usize = 84;
     /// Floats that each map's transform takes in the row: its two rows and their spares.
     pub const MAP_UV_STRIDE: usize = 8;
     /// The texel of the row that [`MAP_UV`] starts at, one per `vec4f`.
-    pub const MAP_UV_TEXEL: u32 = 20;
+    pub const MAP_UV_TEXEL: u32 = 21;
+    /// The wetness of the surface: the wet amount away from a water level, the world height of a
+    /// water surface, the inverse of the band above it over which the surface dries, and the
+    /// packed porosity and soaked roughness. The first three floats are [`WETNESS`]; the fourth is
+    /// [`WETNESS_PACKED`]. The amount and the inverse band both zero mean no wetness.
+    pub const WETNESS: usize = 156;
+    /// The fourth float of the wetness vector: three bytes, the porosity from 0 to 255 in the
+    /// first, the soaked roughness from 0 to 255 in the second, and 1 in the third when the
+    /// porosity comes from the surface's own roughness and metalness rather than the first byte.
+    /// The third byte being 0 uses the first byte as the porosity.
+    pub const WETNESS_PACKED: usize = 159;
 
     /// The float of the row that holds the transform of the map in `slot`, for a slot from 1 up
     /// ([`UV_U`] and [`UV_V`] hold slot 0's): the row that gives u, with the row that gives v 4
@@ -803,6 +848,12 @@ pub mod param {
     pub const fn map_uv(slot: usize) -> usize {
         MAP_UV + (slot - 1) * MAP_UV_STRIDE
     }
+    /// The amounts of the four surface mask rules, in the spare float after the row that gives u to
+    /// the occlusion map, whose slot holds the mask texture. It is 0 for a material without a mask,
+    /// and otherwise 1 plus the amounts at six bits each: moss from the lowest bits, then dirt, rust
+    /// and wear. So a mask whose rules are all off holds 1, and the largest value, 2 to the power 24,
+    /// is still a whole number that a float holds.
+    pub const SURFACE_MASKS: usize = map_uv(super::MapSlot::Occlusion as usize) + 3;
     /// A decal material's values take the place of the transmission's, which a decal never has.
     /// The cosine of the angle from the decal's direction at which it starts to fade.
     pub const DECAL_FADE_START: usize = TRANSMISSION;
@@ -810,6 +861,9 @@ pub mod param {
     pub const DECAL_FADE_END: usize = THICKNESS;
     /// The share of the box's depth, from 0 to 1, over which the decal fades at each end.
     pub const DECAL_EDGE_FADE: usize = IOR;
+    /// How the decal changes the surface under it, as [`decal_mode`] gives it. A decal has no
+    /// alpha to coverage, so its coverage shift's float holds the mode.
+    pub const DECAL_MODE: usize = ALPHA_COVERAGE_SHIFT;
 
     /// The floats of the value that starts at `at`, for a value that sketches set, or `None` for
     /// the flags, the map layers or a float inside a value.
@@ -828,14 +882,19 @@ pub mod param {
             | ATTENUATION_COLOR
             | SHEEN_COLOR
             | DIFFUSE_TRANSMISSION_COLOR
-            | SUBSURFACE_COLOR => Some(3),
+            | SUBSURFACE_COLOR
+            | SHADOW_TRANSMISSION => Some(3),
             NORMAL_SCALE | CLEARCOAT_NORMAL_SCALE | LIGHT_MAP_SCALE | LIGHT_MAP_OFFSET => Some(2),
+            WETNESS => Some(3),
             OPACITY
             | ALPHA_CUTOFF
             | METALNESS
             | ROUGHNESS
             | OCCLUSION_STRENGTH
             | OCCLUSION_DIRECT
+            | HEX_TILING_STRENGTH
+            | HEX_TILING_SCALE
+            | SURFACE_MASKS
             | LIGHT_MAP_INTENSITY
             | LIGHT_MAP_MIN_RADIANCE
             | ALPHA_COVERAGE_SHIFT
@@ -859,7 +918,8 @@ pub mod param {
             | IRIDESCENCE_THICKNESS_MAX
             | ANISOTROPY
             | ANISOTROPY_ROTATION
-            | DISPERSION => Some(1),
+            | DISPERSION
+            | WETNESS_PACKED => Some(1),
             _ => None,
         }
     }
@@ -1149,6 +1209,25 @@ pub mod height {
     pub const PIXEL_LAYER: usize = 11;
 }
 
+/// What a call changed of a material's own values, one bit for each kind of value that a caster's
+/// shape may depend on ([`MaterialTable::drain_value_changes`]).
+pub(crate) mod change {
+    /// The opacity.
+    pub const OPACITY: u8 = 1;
+    /// The alpha below which a mask draws nothing.
+    pub const CUTOFF: u8 = 2;
+    /// The transform of the base color map's texture coordinates.
+    pub const UV: u8 = 4;
+    /// What places a displacement map and scales it.
+    pub const HEIGHT: u8 = 8;
+    /// Any other value of the row, such as the base color or the roughness.
+    pub const ROW: u8 = 16;
+    /// A custom value: a uniform that a custom material's WGSL declares.
+    pub const OWN: u8 = 32;
+    /// Every value that the WGSL of a custom material may cut its shape by.
+    pub const CUTS: u8 = OPACITY | CUTOFF | UV | ROW | OWN;
+}
+
 /// The custom values of a material that is not custom: the displacement map's values, with no map,
 /// three.js's default scale of 1 and bias of 0, and the identity texture coordinate transform.
 const DEFAULT_HEIGHT_VALUES: [f32; 12] = [
@@ -1217,6 +1296,7 @@ const DEFAULT_ROW: [f32; MATERIAL_FLOATS] = {
     row[param::OCCLUSION_STRENGTH] = 1.0;
     row[param::LIGHT_MAP_INTENSITY] = 1.0;
     row[param::LIGHT_MAP_BAKE_SCALE] = 1.0;
+    row[param::HEX_TILING_SCALE] = 1.0;
     row[param::EMISSIVE_INTENSITY] = 1.0;
     row[param::ENV_INTENSITY] = 1.0;
     row[param::UV_U] = 1.0;
@@ -1252,6 +1332,9 @@ const DEFAULT_ROW: [f32; MATERIAL_FLOATS] = {
     row[param::CLEARCOAT_NORMAL_SCALE] = 1.0;
     row[param::CLEARCOAT_NORMAL_SCALE + 1] = 1.0;
     row[param::SHEEN_ROUGHNESS] = 1.0;
+    // A dry surface by default: the wet amount and the inverse band are 0, and the packed bytes
+    // hold the default soaked roughness of 0.16 with the porosity taken from the surface itself.
+    row[param::WETNESS_PACKED] = 1.0 * 65536.0 + 41.0 * 256.0;
     row[param::IRIDESCENCE_IOR] = 1.3;
     row[param::IRIDESCENCE_THICKNESS_MIN] = 100.0;
     row[param::IRIDESCENCE_THICKNESS_MAX] = 400.0;
@@ -1272,6 +1355,22 @@ const DEFAULT_ROW: [f32; MATERIAL_FLOATS] = {
 /// starts to fade 60 degrees from its direction and shows nothing past 80 degrees, as cosines, and
 /// fades over the last fifth of its box's depth at each end.
 pub const DECAL_DEFAULTS: [f32; 3] = [0.5, 0.173_648_18, 0.2];
+
+/// How a decal changes the surface under it, which its material's row holds in
+/// [`param::DECAL_MODE`] and which picks its pipelines (decision record D-543).
+pub mod decal_mode {
+    /// The decal draws its own shaded surface over the surface below it, as a paint or a poster.
+    pub const REPLACE: u32 = 0;
+    /// The decal multiplies the lit surface by its own unlit color and base color map: a tint or
+    /// a stain that keeps the surface's texture, light and fog.
+    pub const MULTIPLY: u32 = 1;
+    /// The decal adds only its own specular reflection over the surface, keeping the surface's
+    /// color and texture: a wet smear or a polished patch.
+    pub const GLOSS: u32 = 2;
+    /// The decal darkens the surface like [`MULTIPLY`] and adds gloss like [`GLOSS`], in two
+    /// draws: an oil or water stain that sinks into the surface.
+    pub const STAIN: u32 = 3;
+}
 
 /// The most that a material's vertex offset moves a vertex in a second, in meters.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1358,12 +1457,20 @@ pub struct MaterialTable {
     changed: Range<u32>,
     /// The ids whose custom values changed since the last upload; empty when none did.
     values_changed: Range<u32>,
+    /// The kinds of values ([`change`]) that calls changed in each material since the last
+    /// [`Self::drain_value_changes`], and the ids of the materials with any.
+    value_changes: Vec<u8>,
+    changed_values: Vec<u32>,
     /// True when a map changed since its layer was last written.
     maps_changed: bool,
     /// The live materials whose light the subsurface blur spreads.
     scattering: u32,
     /// The live materials that keep their color as the display shows it.
     unmapped: u32,
+    /// The live materials whose rows name a shadow transmission color that is not black.
+    tints: u32,
+    /// True when the color of a material's tinted shadow changed since the last call.
+    tint_changed: bool,
 }
 
 /// True for a material of the standard shading, with or without maps, whose features give it a
@@ -1418,9 +1525,13 @@ impl MaterialTable {
             capacity,
             changed: 0..0,
             values_changed: 0..0,
+            value_changes: Vec::with_capacity(capacity as usize),
+            changed_values: Vec::with_capacity(capacity as usize),
             maps_changed: false,
             scattering: 0,
             unmapped: 0,
+            tints: 0,
+            tint_changed: false,
         }
     }
 
@@ -1454,6 +1565,7 @@ impl MaterialTable {
                 self.single_layer.push(false);
                 self.states.push(State::Live);
                 self.users.push(0);
+                self.value_changes.push(0);
                 self.len() - 1
             }
             None => {
@@ -1518,6 +1630,10 @@ impl MaterialTable {
         }
         self.scattering -= u32::from(scatters(self.shading[at], self.features[at]));
         self.unmapped -= u32::from(keeps_display_color(self.features[at]));
+        if self.tinted(at) {
+            self.tints -= 1;
+            self.tint_changed = true;
+        }
         self.maps[at] = [Handle::NONE; MAP_SLOTS];
         self.volume[at] = [Handle::NONE; 2];
         self.heights[at] = Handle::NONE;
@@ -1651,6 +1767,26 @@ impl MaterialTable {
         self.scattering > 0
     }
 
+    /// True while some live material casts a tinted shadow: its shadow transmission color has a
+    /// channel above zero.
+    pub fn any_tints(&self) -> bool {
+        self.tints > 0
+    }
+
+    /// True when the row at `at` names a shadow transmission color that is not black.
+    fn tinted(&self, at: usize) -> bool {
+        self.rows[at * MATERIAL_FLOATS + param::SHADOW_TRANSMISSION..][..3]
+            .iter()
+            .any(|&v| v > 0.0)
+    }
+
+    /// True once after the color that a material lets through to its shadow changed: its shadow
+    /// transmission, or for a tinted material the thickness and absorption of its volume. The
+    /// shadow maps then draw again with the new tint.
+    pub fn take_tint_changed(&mut self) -> bool {
+        std::mem::take(&mut self.tint_changed)
+    }
+
     /// True when the material, by id, keeps its color as the display shows it: the material's own
     /// shader skips the tone curve on the 8-bit path, and the mask marks the pixels that skip it
     /// on the HDR path.
@@ -1719,9 +1855,13 @@ impl MaterialTable {
         }
         let start = id as usize * MATERIAL_FLOATS + at;
         let row = self.values.get_mut(start..start + values.len());
-        row.ok_or(MaterialError::Unknown(id))?
-            .copy_from_slice(values);
+        let row = row.ok_or(MaterialError::Unknown(id))?;
+        let differs = *row != *values;
+        row.copy_from_slice(values);
         self.values_changed = marked(&self.values_changed, id);
+        if differs {
+            self.note_change(id, change::OWN);
+        }
         Ok(())
     }
 
@@ -1821,13 +1961,50 @@ impl MaterialTable {
             return Err(MaterialError::Unknown(id));
         }
         let start = id as usize * MATERIAL_FLOATS + at;
+        if at == param::SHADOW_TRANSMISSION {
+            let was = self.tinted(id as usize);
+            let now = values.iter().any(|&v| v > 0.0);
+            if now && !was {
+                self.tints += 1;
+            } else if was && !now {
+                self.tints -= 1;
+            }
+        }
+        // The shadow's color is the transmission after the volume absorbed its part of the light. A
+        // volume with no attenuation distance absorbs none.
+        let colors_shadow = match at {
+            param::SHADOW_TRANSMISSION => true,
+            param::ATTENUATION_DISTANCE => self.tinted(id as usize),
+            param::THICKNESS | param::ATTENUATION_COLOR => {
+                let distance = id as usize * MATERIAL_FLOATS + param::ATTENUATION_DISTANCE;
+                self.tinted(id as usize) && self.rows[distance] > 0.0
+            }
+            _ => false,
+        };
+        if colors_shadow && self.rows[start..start + values.len()] != *values {
+            self.tint_changed = true;
+        }
         let row = self.rows.get_mut(start..start + values.len());
-        row.ok_or(MaterialError::Unknown(id))?
-            .copy_from_slice(values);
+        let row = row.ok_or(MaterialError::Unknown(id))?;
+        let differs = *row != *values;
+        row.copy_from_slice(values);
         self.mark_row(id);
+        if matches!(at, param::HEX_TILING_STRENGTH | param::HEX_TILING_SCALE) {
+            self.settle_hex(id);
+        }
         // The displacement map holds the normal map's slot, and its vertex stage reads that map's
         // transform from a copy in the custom values, which both stages read on both GPU paths.
         let normal = param::map_uv(MapSlot::Normal as usize);
+        if differs {
+            let what = match at {
+                param::OPACITY => change::OPACITY,
+                param::ALPHA_CUTOFF => change::CUTOFF,
+                param::UV_U | param::UV_V => change::UV,
+                _ if (at == normal || at == normal + 4) && self.has_heights(id) => change::HEIGHT,
+                _ => change::ROW,
+            };
+            self.note_change(id, what);
+        }
         let copy = match at {
             at if at == normal => Some(height::UV_U),
             at if at == normal + 4 => Some(height::UV_V),
@@ -1841,6 +2018,29 @@ impl MaterialTable {
             self.values_changed = marked(&self.values_changed, id);
         }
         Ok(())
+    }
+
+    /// Notes that a call gave a material another value of the kind `what` ([`change`]).
+    fn note_change(&mut self, id: u32, what: u8) {
+        let held = &mut self.value_changes[id as usize];
+        if *held == 0 {
+            self.changed_values.push(id);
+        }
+        *held |= what;
+    }
+
+    /// Each material whose values calls changed since the last call of this, once, with the kinds
+    /// of values that changed ([`change`]). A call that gives a value that the material already has
+    /// changes nothing.
+    pub(crate) fn drain_value_changes(&mut self) -> impl Iterator<Item = (u32, u8)> + '_ {
+        let changes = &mut self.value_changes;
+        let changed = self.changed_values.drain(..);
+        changed.map(|id| (id, std::mem::take(&mut changes[id as usize])))
+    }
+
+    /// True for a material with a displacement map.
+    fn has_heights(&self, id: u32) -> bool {
+        !self.heights[id as usize].is_none()
     }
 
     /// Adds a row to the range that the next frame uploads.
@@ -1912,6 +2112,7 @@ impl MaterialTable {
             self.set_flags(id, flag::HEIGHT_NORMALS, 0);
         }
         self.share_height_normals(id);
+        self.settle_hex(id);
         Ok(())
     }
 
@@ -1927,20 +2128,19 @@ impl MaterialTable {
         if !self.is_live(id) || matches!(self.shading[id as usize], Shading::Custom(_)) {
             return Err(MaterialError::Unknown(id));
         }
-        let start = id as usize * MATERIAL_FLOATS;
-        self.values[start + height::SCALE] = scale;
-        self.values[start + height::BIAS] = bias;
+        let values = &mut self.values[id as usize * MATERIAL_FLOATS..][..MATERIAL_FLOATS];
+        let differs = (values[height::SCALE], values[height::BIAS]) != (scale, bias);
+        values[height::SCALE] = scale;
+        values[height::BIAS] = bias;
         self.values_changed = marked(&self.values_changed, id);
+        if differs && self.has_heights(id) {
+            self.note_change(id, change::HEIGHT);
+        }
         let farthest = bias.abs().max((scale + bias).abs());
         let margin = &mut self.margins[id as usize];
         let grew = farthest > *margin;
         *margin = margin.max(farthest);
         Ok(grew && !self.heights[id as usize].is_none())
-    }
-
-    /// True when any material has a displacement map.
-    pub fn any_displacement(&self) -> bool {
-        self.heights.iter().any(|map| !map.is_none())
     }
 
     /// A material's displacement map, or `Handle::NONE`.
@@ -2026,6 +2226,39 @@ impl MaterialTable {
     /// Sets the row flags of `mask` to `bits` and keeps the others.
     fn set_flags(&mut self, id: u32, mask: u32, bits: u32) {
         self.set_bits(id, param::FLAGS, mask, bits);
+        self.settle_hex(id);
+    }
+
+    /// Gives the strength of a material's hex tiling the sign that says whether its maps can turn.
+    /// A height map's relief and a light map's light follow the surface, not the map's pattern. A
+    /// decal lays its maps over a box and tiles none. The shadow and the motion of a surface with
+    /// holes read its map once, so turned copies would cut other holes. A scale of 0 places no cells.
+    fn settle_hex(&mut self, id: u32) {
+        let at = id as usize;
+        let start = at * MATERIAL_FLOATS;
+        let strength = self.rows[start + param::HEX_TILING_STRENGTH];
+        if strength == 0.0 {
+            return;
+        }
+        let features = self.features[at];
+        let flags = self.rows[start + param::FLAGS] as u32;
+        let turns = features & feature::DECAL == 0
+            && !feature::masks(features)
+            && flags & (flag::BUMP | flag::HEIGHT_NORMALS) == 0
+            && self.heights[at].is_none()
+            // A material with layers keeps a layer's map in the light map's slot.
+            && (features & feature::LAYERS != 0
+                || self.maps[at][MapSlot::Light as usize].is_none())
+            && self.rows[start + param::HEX_TILING_SCALE] > 0.0;
+        let next = if turns {
+            strength.abs()
+        } else {
+            -strength.abs()
+        };
+        if next != strength {
+            self.rows[start + param::HEX_TILING_STRENGTH] = next;
+            self.mark_row(id);
+        }
     }
 
     /// Sets the bits of `mask` in the row's float `at`, which holds bits as a whole number, to
@@ -2235,6 +2468,15 @@ impl MaterialTable {
         &self.rows[ids.start as usize * MATERIAL_FLOATS..ids.end as usize * MATERIAL_FLOATS]
     }
 
+    /// How decal material `id` changes the surface under it, as a [`decal_mode`] value, or
+    /// [`decal_mode::REPLACE`] for a material whose row is not there.
+    pub fn decal_mode(&self, id: u32) -> u32 {
+        let at = id as usize * MATERIAL_FLOATS + param::DECAL_MODE;
+        self.rows
+            .get(at)
+            .map_or(decal_mode::REPLACE, |v| v.round() as u32)
+    }
+
     /// Marks every row changed, so the next frame uploads the whole table.
     pub fn mark_changed(&mut self) {
         self.changed = 0..self.len();
@@ -2407,7 +2649,7 @@ mod tests {
     fn templates_from_64_to_the_first_custom_one_belong_to_the_engine() {
         let mut table = MaterialTable::with_capacity(1);
         let first = template::CUSTOM_FIRST;
-        assert_eq!(first, 132);
+        assert_eq!(first, 147);
         let id = table
             .create(CustomShading::standard(first), 0, [1.0; 4])
             .unwrap();
@@ -2771,6 +3013,9 @@ mod tests {
         assert_eq!(row[param::OCCLUSION_STRENGTH], 1.0);
         // An occlusion map leaves direct light whole, as glTF has it.
         assert_eq!(row[param::OCCLUSION_DIRECT], 0.0);
+        // Hex tiling starts off, with one cell per map repeat.
+        assert_eq!(row[param::HEX_TILING_STRENGTH], 0.0);
+        assert_eq!(row[param::HEX_TILING_SCALE], 1.0);
         assert_eq!(row[param::LIGHT_MAP_INTENSITY], 1.0);
         // A light map with no least radiance draws every texel as the file holds it.
         assert_eq!(row[param::LIGHT_MAP_MIN_RADIANCE], 0.0);
@@ -2816,6 +3061,15 @@ mod tests {
             &row[param::DIFFUSE_TRANSMISSION_COLOR..param::DIFFUSE_TRANSMISSION_COLOR + 3],
             &[1.0; 3]
         );
+        // A material starts dry, with its porosity taken from its surface and a soaked roughness
+        // near 0.16 packed in the fourth float's bytes.
+        assert_eq!(&row[param::WETNESS..param::WETNESS + 3], &[0.0; 3]);
+        assert_eq!(row[param::WETNESS_PACKED], 76_032.0);
+        // A caster transmits no light, so its shadow stays opaque until a material asks otherwise.
+        assert_eq!(
+            &row[param::SHADOW_TRANSMISSION..param::SHADOW_TRANSMISSION + 3],
+            &[0.0; 3]
+        );
     }
 
     #[test]
@@ -2830,6 +3084,9 @@ mod tests {
             (param::NORMAL_SCALE, 2),
             (param::OCCLUSION_STRENGTH, 1),
             (param::OCCLUSION_DIRECT, 1),
+            (param::HEX_TILING_STRENGTH, 1),
+            (param::HEX_TILING_SCALE, 1),
+            (param::SURFACE_MASKS, 1),
             (param::LIGHT_MAP_INTENSITY, 1),
             (param::FLAGS, 1),
             (param::EMISSIVE_INTENSITY, 1),
@@ -2863,6 +3120,9 @@ mod tests {
             (param::LIGHT_MAP_MIN_RADIANCE, 1),
             (param::ALPHA_COVERAGE_SHIFT, 1),
             (param::LIGHT_MAP_BAKE_SCALE, 1),
+            (param::WETNESS, 3),
+            (param::WETNESS_PACKED, 1),
+            (param::SHADOW_TRANSMISSION, 3),
         ];
         // Each map of the slots from the second up keeps the two rows of its transform apart from
         // the material's.
@@ -2884,10 +3144,80 @@ mod tests {
             assert!(start + length <= MATERIAL_FLOATS);
         }
         assert_eq!(MATERIAL_TEXELS * 16, MATERIAL_FLOATS as u32 * 4);
-        // The maps' transforms fill the row to its end, and the shader finds their block at the
-        // texel that its constant names.
-        assert_eq!(param::map_uv(ROW_MAP_SLOTS), MATERIAL_FLOATS);
+        // The maps' transforms fill the row to the wetness vector, which ends it, and the shader
+        // finds their block and the wetness at the texels that its constants name.
+        assert_eq!(param::map_uv(ROW_MAP_SLOTS), param::WETNESS);
+        assert_eq!(param::WETNESS + 4, MATERIAL_FLOATS);
         assert_eq!(param::MAP_UV_TEXEL as usize * 4, param::MAP_UV);
+    }
+
+    #[test]
+    fn shadow_transmission_tracks_its_live_materials_and_redraws_shadows() {
+        let mut table = MaterialTable::with_capacity(2);
+        let first = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+        let second = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+        table.take_changed();
+        assert!(!table.any_tints());
+        assert!(!table.take_tint_changed());
+        // A color above zero makes the frame cast tinted shadows, and changing it redraws them.
+        table
+            .set(first, param::SHADOW_TRANSMISSION, &[0.8, 0.1, 0.2])
+            .unwrap();
+        assert!(table.any_tints());
+        assert!(table.take_tint_changed());
+        table
+            .set(first, param::SHADOW_TRANSMISSION, &[0.2, 0.6, 0.1])
+            .unwrap();
+        assert!(table.any_tints());
+        assert!(table.take_tint_changed());
+        // Each channel counts on its own.
+        for color in [[0.2, 0.5, 0.1], [0.2, 0.5, 0.3]] {
+            table
+                .set(first, param::SHADOW_TRANSMISSION, &color)
+                .unwrap();
+            assert!(table.take_tint_changed(), "{color:?}");
+        }
+        // An equal write keeps the maps.
+        table
+            .set(first, param::SHADOW_TRANSMISSION, &[0.2, 0.5, 0.3])
+            .unwrap();
+        assert!(!table.take_tint_changed());
+        // A volume with no attenuation distance absorbs none of the light.
+        for (at, values) in [
+            (param::THICKNESS, &[0.3][..]),
+            (param::ATTENUATION_COLOR, &[0.4, 0.5, 0.6]),
+        ] {
+            table.set(first, at, values).unwrap();
+            assert!(!table.take_tint_changed(), "{at} without a distance");
+        }
+        // One with a distance absorbs part of a tinted material's light, so its values change the
+        // color too. Those of a material without a tint do not.
+        for (at, values) in [
+            (param::ATTENUATION_DISTANCE, &[2.0][..]),
+            (param::THICKNESS, &[0.5]),
+            (param::ATTENUATION_COLOR, &[0.5, 0.2, 0.1]),
+        ] {
+            table.set(second, at, values).unwrap();
+            assert!(!table.take_tint_changed(), "{at} without a tint");
+            table.set(first, at, values).unwrap();
+            assert!(table.take_tint_changed(), "{at}");
+            table.set(first, at, values).unwrap();
+            assert!(!table.take_tint_changed(), "{at} again");
+        }
+        // A second tinted material counts once more, and black removes it.
+        table
+            .set(second, param::SHADOW_TRANSMISSION, &[0.0, 0.0, 0.5])
+            .unwrap();
+        assert!(table.any_tints());
+        table
+            .set(first, param::SHADOW_TRANSMISSION, &[0.0, 0.0, 0.0])
+            .unwrap();
+        assert!(table.any_tints());
+        assert!(table.take_tint_changed());
+        // Destroying the last tinted material clears the flag and redraws the maps.
+        table.destroy(second).unwrap();
+        assert!(!table.any_tints());
+        assert!(table.take_tint_changed());
     }
 
     #[test]
@@ -3390,6 +3720,31 @@ mod tests {
     }
 
     #[test]
+    fn a_decal_reads_its_mode_from_its_row_and_defaults_to_replace() {
+        let mut table = MaterialTable::with_capacity(2);
+        table
+            .create(Shading::Lit, feature::DECAL, [1.0; 4])
+            .unwrap();
+        table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+        assert_eq!(table.decal_mode(0), decal_mode::REPLACE);
+        for mode in [decal_mode::MULTIPLY, decal_mode::GLOSS, decal_mode::STAIN] {
+            table.set(0, param::DECAL_MODE, &[mode as f32]).unwrap();
+            assert_eq!(table.decal_mode(0), mode);
+        }
+        // A material that is not a decal keeps replace, and the mode shares no decal fade float.
+        assert_eq!(table.decal_mode(1), decal_mode::REPLACE);
+        assert_eq!(table.decal_mode(7), decal_mode::REPLACE);
+        assert_eq!(
+            &row(&table, 0)[param::DECAL_FADE_START..][..DECAL_DEFAULTS.len()],
+            &DECAL_DEFAULTS
+        );
+        assert_eq!(
+            table.set(0, param::DECAL_MODE, &[1.0, 2.0]),
+            Err(MaterialError::Value(param::DECAL_MODE as u32))
+        );
+    }
+
+    #[test]
     fn each_material_keeps_its_depth_bias_and_none_is_the_default() {
         let mut table = MaterialTable::with_capacity(2);
         let plain = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
@@ -3771,5 +4126,86 @@ mod tests {
         table.set_map_units(id, units);
         table.update_map_layers(false, ready, |_, _| true, |_| Premultiplied::No);
         assert_eq!(table.take_changed(), None, "the same units change nothing");
+    }
+
+    /// The strength of a material's hex tiling as its row holds it.
+    fn hex_strength(table: &MaterialTable, id: u32) -> f32 {
+        table.rows(id..id + 1)[param::HEX_TILING_STRENGTH]
+    }
+
+    #[test]
+    fn maps_that_cannot_turn_switch_the_hex_tiling_off_until_they_go() {
+        let texture = Handle::from_raw(5);
+        let mut table = MaterialTable::with_capacity(8);
+        let mut tiled = |features: u32| {
+            let id = table
+                .create(Shading::StandardMaps, features, [1.0; 4])
+                .unwrap();
+            table.set(id, param::HEX_TILING_STRENGTH, &[0.5]).unwrap();
+            id
+        };
+        let plain = tiled(0);
+        let layered = tiled(feature::COAT_SHEEN);
+        let decal = tiled(feature::DECAL);
+        let holes = tiled(feature::ALPHA_MASK);
+        assert_eq!(hex_strength(&table, plain), 0.5);
+        assert_eq!(hex_strength(&table, layered), 0.5);
+        assert_eq!(hex_strength(&table, decal), -0.5, "a decal tiles no map");
+        assert_eq!(
+            hex_strength(&table, holes),
+            -0.5,
+            "the shadow would keep other holes"
+        );
+
+        table.set_displacement_map(plain, texture, false).unwrap();
+        assert_eq!(
+            hex_strength(&table, plain),
+            -0.5,
+            "a relief follows the surface"
+        );
+        table
+            .set(plain, param::HEX_TILING_STRENGTH, &[0.25])
+            .unwrap();
+        assert_eq!(hex_strength(&table, plain), -0.25);
+        table
+            .set_displacement_map(plain, Handle::NONE, false)
+            .unwrap();
+        assert_eq!(hex_strength(&table, plain), 0.25, "the strength comes back");
+        table.set_bump_map(plain, texture, false).unwrap();
+        assert_eq!(hex_strength(&table, plain), -0.25, "so does a bump map's");
+        table
+            .set_map(plain, MapSlot::Normal, texture, false)
+            .unwrap();
+        assert_eq!(hex_strength(&table, plain), 0.25, "a normal map turns");
+        table
+            .set_map(plain, MapSlot::Light, texture, false)
+            .unwrap();
+        assert_eq!(
+            hex_strength(&table, plain),
+            -0.25,
+            "baked light stays in its place"
+        );
+        table
+            .set_map(plain, MapSlot::Light, Handle::NONE, false)
+            .unwrap();
+        table.set(plain, param::HEX_TILING_SCALE, &[0.0]).unwrap();
+        assert_eq!(
+            hex_strength(&table, plain),
+            -0.25,
+            "no cells have a size of 0"
+        );
+
+        table
+            .set_map(layered, MapSlot::Light, texture, false)
+            .unwrap();
+        assert_eq!(
+            hex_strength(&table, layered),
+            0.5,
+            "the slot holds a layer's map"
+        );
+        table
+            .set(plain, param::HEX_TILING_STRENGTH, &[0.0])
+            .unwrap();
+        assert_eq!(hex_strength(&table, plain), 0.0);
     }
 }

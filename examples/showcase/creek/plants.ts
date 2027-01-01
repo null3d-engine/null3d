@@ -49,6 +49,7 @@ import {
 	shrub,
 } from './fronds';
 import { LEAF_LAYER } from './land';
+import { type CreekParts, partsOf as creekParts } from './parts';
 import { mossyRock, type Scans } from './surfaces';
 import {
 	LOW_FORMS,
@@ -423,7 +424,7 @@ export function createPlants(
 	valley: Planted,
 	models: PlantModels,
 	scans: Scans,
-	without: ReadonlySet<string> = new Set(),
+	parts: Pick<CreekParts, 'trees' | 'crowns' | 'litter' | 'shrubs'> = creekParts(),
 ): Plants {
 	const sway = createSway(ctx, { wind });
 	/**
@@ -490,13 +491,13 @@ export function createPlants(
 		TreeKind,
 		PlantModels['trees'][TreeKind],
 	][]) {
-		const spots = without.has('trees') ? [] : valley.trees.filter((spot) => spot.kind === kind);
+		const spots = parts.trees ? valley.trees.filter((spot) => spot.kind === kind) : [];
 		// The maple's file holds a plain bark, so close by its wood takes a picture. The pines' files hold
 		// their plates.
 		const look = kind === 'maple' ? { ...SWAY.wood, bark: models.bark } : SWAY.wood;
 		stand(wood, spots, swayingPart(sway, wood, look, false));
 		if (bodies) stand(bodies, spots, swayingPart(sway, bodies, SWAY.needles, false));
-		if (without.has('crowns')) continue;
+		if (!parts.crowns) continue;
 		if (kind !== 'maple') {
 			stand(leaves, spots, leafy(leaves, SWAY.needles, GLOW.needles), { colorOf: () => PINE_TINT });
 			continue;
@@ -517,7 +518,7 @@ export function createPlants(
 			});
 		}
 	}
-	if (!without.has('litter')) {
+	if (parts.litter) {
 		createLeafFall(ctx, valley.trees);
 		createNeedleFall(ctx, valley.trees);
 	}
@@ -549,8 +550,8 @@ export function createPlants(
 		'low-shrub': shrubMaterial,
 		'clipped-shrub': shrubMaterial,
 	};
-	const plants = without.has('shrubs') ? [] : valley.plants;
-	const hangers = without.has('shrubs') ? [] : valley.wall;
+	const plants = parts.shrubs ? valley.plants : [];
+	const hangers = parts.shrubs ? valley.wall : [];
 	const growing: readonly Spot<LeafyKind | PlantKind>[] = [...plants, ...hangers];
 	const autumn = plants.filter(({ kind }) => kind === 'azalea' || kind === 'autumn-clump');
 	const colors = spreadColors(autumn);

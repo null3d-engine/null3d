@@ -1,8 +1,8 @@
 // The sun or the moon at an hour of the day, at the middle of the view, behind one even cloud of the
 // physical sky. `?hour=` is the hour, and `?light=` picks `sun` or `moon`. `?cloud=` picks the kind
 // of cloud: `none`, `broad` for the cloud of the cloud settings, which the page's `?cloudSteps=`
-// switch draws flat or as a volume, or `layer` for a layered cloud. `?density=` is the cloud's
-// density. The picture takes the hour's own exposure times `?open=`, as a scene opens its lens in the
+// switch draws flat or as a volume, `layer` for a layered cloud, or `sheet` for a thin high one, which
+// every preset draws flat. `?density=` is the cloud's density, or the sheet's opacity. The picture takes the hour's own exposure times `?open=`, as a scene opens its lens in the
 // dark, and `?look=film` adds the tone curve and the bloom of a scene.
 // `?auto` lets the engine meter the picture. The page's message `drift` moves the clouds for that many
 // frames, at the default cloud speed.
@@ -19,6 +19,14 @@ const CLOUDS: Record<string, AtmosphereOptions> = {
 	layer: {
 		clouds: {
 			layers: [{ kind: 'stratus', base: 1500, thickness: 500, coverage: 1, density }],
+			wind: 0,
+			boil: 0,
+			growth: 0,
+		},
+	},
+	sheet: {
+		clouds: {
+			layers: [{ kind: 'cirrus', coverage: 1, opacity: density }],
 			wind: 0,
 			boil: 0,
 			growth: 0,

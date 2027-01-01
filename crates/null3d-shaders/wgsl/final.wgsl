@@ -77,8 +77,15 @@
 // path the scene shaders dithered already, and the pass dithers again only where it changes the
 // color. Grading and the dither work on the color that a pixel's coverage divides out, and
 // multiply it back after.
+//
+// On a canvas that shows light brighter than white, the pass gives light past the screen's white a
+// gain after the tone curve, so a glint and a lamp shine above the picture's white. Light up to
+// white takes no gain, so the rest of the picture is the picture of every other screen. The canvas
+// then holds sRGB values past 1. The color tables cover 0 to 1: a brighter color is graded at its
+// own brightest shade in that range, and keeps its gain. Every clip of the pass ends at the
+// screen's brightest value, which is 1 on every other canvas.
 #import null3d::fullscreen::{triangle}
-#import null3d::color::{limit_hdr, linear_to_srgb}
+#import null3d::color::{limit_hdr, linear_to_srgb, srgb_to_linear}
 #import null3d::local_exposure::{
     EDGE_SHARE, LAST_SLICE, LEAST_WEIGHT, LOWEST, SOFT_TEXELS, TILES, TRUSTED_WEIGHT, cells_of, soft_corner,
     stops_of, tile_corner
@@ -114,6 +121,10 @@ const DITHER: u32 = 64u;
 const SHARPEN: u32 = 128u;
 /// The settings flag that brings each pixel's surroundings toward middle gray by local exposure.
 const LOCAL_EXPOSURE: u32 = 4096u;
+/// The settings flag that lets light past white shine brighter than the screen's white.
+const BRIGHT_SCREEN: u32 = 8192u;
+/// The stops above white over which the gain of a bright screen grows from 1 to its whole.
+const BRIGHT_STOPS: f32 = 4.0;
 /// GSR 1's constants: the edge vote's threshold, the tap's weight, the sharpness, and the most the
 /// sharpening may move a pixel from its bilinear color.
 const GSR_EDGE: f32 = 8.0 / 255.0;
@@ -136,7 +147,8 @@ const GRADE_OFFSET: f32 = 0.5 / GRADE_SIZE;
 /// table's intensity in the scale's last value, then the outline's display colors: the visible one
 /// with the line's width in pixels of the canvas, then the hidden one with 1 where the line draws
 /// around hidden parts, then the sharpening's strength, then the shares of their distance from
-/// middle gray that local exposure takes from dark and from bright surroundings, and a spare value.
+/// middle gray that local exposure takes from dark and from bright surroundings, then the brightest
+/// value that the canvas shows, encoded as sRGB, where 1 is white.
 struct Settings {
     output: null3d::tonemap::Output,
     vignette: vec4f,
@@ -512,8 +524,9 @@ fn scene_texel(pixel: vec2i) -> vec4f {
 #ifdef EFFECT_CHAIN
     return vec4f(limit_hdr(texel.rgb * eye_factor), texel.a);
 #else ifdef UPSCALE
-    // The first step's display color holds the exposure already, and its format holds its range.
-    return texel;
+    // The first step's display color holds the exposure already, and its format holds its range. The
+    // temporal upscale's picture keeps its own count above 1 in alpha.
+    return vec4f(texel.rgb, min(texel.a, 1.0));
 #else
     return vec4f(limit_hdr(texel.rgb * eye_factor), texel.a);
 #endif
@@ -583,12 +596,12 @@ const SPAN_MAX: f32 = 8.0;
 const LUMINANCE = vec3f(0.2126, 0.7152, 0.0722);
 
 /// HDR color squeezed below 1: exposed luminance l becomes l / (1 + l). Display color stays as it
-/// is.
+/// is, and so does color of a luminance below 0, as a light map with negative texels gives.
 fn squeeze(texel: vec4f) -> vec4f {
     if display_color() {
         return texel;
     }
-    return vec4f(texel.rgb / (1.0 + dot(texel.rgb, LUMINANCE)), texel.a);
+    return vec4f(texel.rgb / (1.0 + max(dot(texel.rgb, LUMINANCE), 0.0)), texel.a);
 }
 
 /// Undoes `squeeze`.
@@ -596,7 +609,7 @@ fn unsqueeze(c: vec4f) -> vec4f {
     if display_color() {
         return c;
     }
-    let squeezed = min(dot(c.rgb, LUMINANCE), 0.999);
+    let squeezed = clamp(dot(c.rgb, LUMINANCE), 0.0, 0.999);
     return vec4f(c.rgb / (1.0 - squeezed), c.a);
 }
 
@@ -621,11 +634,21 @@ fn tap(point: vec2f, first: vec2i, last: vec2i) -> vec4f {
 }
 
 /// The brightness that FXAA compares, from 0 to 1 as the eye sees it. Squeezed HDR color takes a
-/// square root, near the sRGB curve.
+/// square root, near the sRGB curve. A luminance below 0 counts as black, since its root is no number.
 fn luma(c: vec4f) -> f32 {
     let y = dot(c.rgb, LUMINANCE);
-    return select(sqrt(y), y, display_color());
+    return select(sqrt(max(y, 0.0)), y, display_color());
 }
+
+/// The hue that FXAA compares beside the brightness: how far red and blue lie from green.
+fn hue(c: vec4f) -> vec2f {
+    return c.rb - c.gg;
+}
+
+/// How far a blend's hue may leave the range of the texels around the pixel, as a share of their
+/// highest brightness. It lets through a hue that a smooth gradient or the scene color's own
+/// rounding moves, and no color that shows as another one.
+const HUE_MARGIN: f32 = 0.02;
 
 /// The scene color of the pixel at `position`, smoothed along the edge that crosses it. The taps
 /// stay inside the drawn corner's texels, `first` to `last`: below the whole canvas's scale the
@@ -634,11 +657,16 @@ fn luma(c: vec4f) -> f32 {
 fn pixel_color(position: vec2f, first: vec2i, last: vec2i) -> vec4f {
     let pixel = vec2i(position);
     let texel = scene_texel(pixel);
-    let m = luma(squeeze(texel));
-    let nw = luma(texel_at(pixel + vec2i(-1, -1), first, last));
-    let ne = luma(texel_at(pixel + vec2i(1, -1), first, last));
-    let sw = luma(texel_at(pixel + vec2i(-1, 1), first, last));
-    let se = luma(texel_at(pixel + vec2i(1, 1), first, last));
+    let here = squeeze(texel);
+    let nw_texel = texel_at(pixel + vec2i(-1, -1), first, last);
+    let ne_texel = texel_at(pixel + vec2i(1, -1), first, last);
+    let sw_texel = texel_at(pixel + vec2i(-1, 1), first, last);
+    let se_texel = texel_at(pixel + vec2i(1, 1), first, last);
+    let m = luma(here);
+    let nw = luma(nw_texel);
+    let ne = luma(ne_texel);
+    let sw = luma(sw_texel);
+    let se = luma(se_texel);
     let lowest = min(m, min(min(nw, ne), min(sw, se)));
     let highest = max(m, max(max(nw, ne), max(sw, se)));
     if highest - lowest < max(EDGE_THRESHOLD_MIN, highest * EDGE_THRESHOLD) {
@@ -656,7 +684,21 @@ fn pixel_color(position: vec2f, first: vec2i, last: vec2i) -> vec4f {
             * (tap(position - span * 0.5, first, last) + tap(position + span * 0.5, first, last));
     // The wider blend crossed another edge where it leaves the taps' brightness range.
     let outer_luma = luma(outer);
-    return unsqueeze(select(outer, inner, outer_luma < lowest || outer_luma > highest));
+    // A tap along the edge can reach a thing of another color that stands in front of it. The
+    // brightness alone does not show that, so a blend whose hue no texel around the pixel has
+    // steps back to the narrower blend, and that one to the pixel's own color.
+    let h0 = hue(here);
+    let h1 = hue(nw_texel);
+    let h2 = hue(ne_texel);
+    let h3 = hue(sw_texel);
+    let h4 = hue(se_texel);
+    let margin = HUE_MARGIN * highest;
+    let hue_low = min(h0, min(min(h1, h2), min(h3, h4))) - margin;
+    let hue_high = max(h0, max(max(h1, h2), max(h3, h4))) + margin;
+    let outer_strays = any(hue(outer) < hue_low) || any(hue(outer) > hue_high);
+    let inner_strays = any(hue(inner) < hue_low) || any(hue(inner) > hue_high);
+    let narrow = outer_strays || outer_luma < lowest || outer_luma > highest;
+    return unsqueeze(select(select(outer, inner, narrow), here, narrow && inner_strays));
 }
 #else
 /// The scene color of the pixel at `position`, after the folded effects.
@@ -668,6 +710,15 @@ fn pixel_color(position: vec2f) -> vec4f {
 #endif
 }
 #endif
+
+/// The gain of exposed light `exposed` on a bright screen: 1 up to white, and the canvas's
+/// brightest value from BRIGHT_STOPS above white on. The brightest channel sets it, so the gain
+/// keeps the hue that the tone curve gave.
+fn bright_gain(exposed: vec3f) -> f32 {
+    let light = max(max(exposed.r, exposed.g), max(exposed.b, 1.0));
+    let most = srgb_to_linear(vec3f(settings.sharpen.w)).x;
+    return mix(1.0, most, smoothstep(0.0, BRIGHT_STOPS, log2(light)));
+}
 
 /// Scene color `texel` at `uv` on the drawn corner as the canvas shows it before the dither: tone
 /// mapped and encoded, and multiplied by its coverage. Display color stays as it is, and so does
@@ -694,8 +745,15 @@ fn mapped_display(texel: vec4f, uv: vec2f, render: vec2f) -> vec4f {
 #endif
     // The mask's fraction mixes a surface that keeps its display color with one that takes the
     // curve, which keeps the edges of a marked surface anti-aliased.
-    let shown = mix(mapped, saturate(exposed), unmapped_at(uv, render));
-    let encoded = saturate(linear_to_srgb(shown));
+    let plain = unmapped_at(uv, render);
+    let shown = mix(mapped, saturate(exposed), plain);
+    var encoded = saturate(linear_to_srgb(shown));
+    if (flags & BRIGHT_SCREEN) != 0u {
+        // A surface that keeps its display color shows that color on every screen, up to its
+        // smoothed edges, so any share of it in the pixel leaves the gain out.
+        let gain = select(bright_gain(exposed), 1.0, plain > 0.0);
+        encoded = clamp(linear_to_srgb(shown * gain), vec3f(0.0), vec3f(settings.sharpen.w));
+    }
     return vec4f(encoded * coverage, coverage);
 }
 
@@ -726,6 +784,11 @@ fn finish(color: vec4f, position: vec2f) -> vec4f {
         return color;
     }
     var c = color.rgb / color.a;
+    var past_white = 1.0;
+    if (flags & BRIGHT_SCREEN) != 0u {
+        past_white = max(max(c.r, c.g), max(c.b, 1.0));
+        c /= past_white;
+    }
     if (flags & GRADE) != 0u {
         // The table's texels lie closer together toward black, where a grade's curve is steepest:
         // the lookup takes the color's square root first.
@@ -737,9 +800,12 @@ fn finish(color: vec4f, position: vec2f) -> vec4f {
         let graded = textureSampleLevel(lut, lut_sampler, at, 0.0).rgb;
         c = mix(c, graded, settings.lut_scale.w);
     }
+    if (flags & BRIGHT_SCREEN) != 0u {
+        c *= past_white;
+    }
     // The first of the two steps leaves the dither to the second, which runs at the canvas size.
     if (flags & RESOLVE) == 0u {
-        c = saturate(c + null3d::tonemap::dither(position));
+        c = clamp(c + null3d::tonemap::dither(position), vec3f(0.0), vec3f(settings.sharpen.w));
     }
     return vec4f(c * color.a, color.a);
 }
@@ -821,7 +887,7 @@ fn sharpened(
     let lobe = clamp(max(max(most.r, most.g), most.b), -RCAS_LIMIT, 0.0) * strength * noise;
     let scale = 1.0 / (4.0 * lobe + 1.0);
     let blended = lobe * (up.rgb + down.rgb + left.rgb + right.rgb) + color.rgb;
-    return vec4f(saturate(blended * scale), color.a);
+    return vec4f(clamp(blended * scale, vec3f(0.0), vec3f(settings.sharpen.w)), color.a);
 }
 
 /// GSR 1's weight of one tap: the distance from the sharpened place, and the tap's color's distance
@@ -965,7 +1031,10 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
             let min_y = min(min(c00, c10), min(c01, c11));
             let sharpened = clamp(GSR_SHARPNESS * final_y, min_y, max_y);
             let delta = clamp(sharpened - (bilinear.g - mean), -GSR_DELTA_LIMIT, GSR_DELTA_LIMIT);
-            color = vec4f(clamp(bilinear.rgb + vec3f(delta), vec3f(0.0), vec3f(1.0)), bilinear.a);
+            color = vec4f(
+                clamp(bilinear.rgb + vec3f(delta), vec3f(0.0), vec3f(settings.sharpen.w)),
+                bilinear.a,
+            );
         } else {
             color = bilinear;
         }

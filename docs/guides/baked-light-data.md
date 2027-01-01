@@ -73,6 +73,7 @@ A probe grid file holds the values of `LightProbeGridData`. They are the grid's 
 | `coefficients` | Base64 of 12 32-bit floats for each probe, little-endian. [`half-float`](#a-probe-grid-with-a-live-bounce) makes them 16-bit |
 | `validity` | Optional. Base64 of one 32-bit float for each probe, from 0 to 1 |
 | `skyVisibility` | Optional. Base64 of one 32-bit float for each probe, from 0 to 1 |
+| `fixedCoefficients` | Optional. Base64 of 12 floats for each probe, the same order as `coefficients`: the fixed bounce of lamps and glowing surfaces, beside the white-sky bounce of a `live-bounce` grid. Needs `live-bounce` and the [`fixed-bounce`](#a-probe-grid-with-a-live-bounce) feature. `half-float` makes them 16-bit |
 | `closed` | Optional. `true` where no probe inside the bake's box sees the sky, as in a closed room. The environment then lights nothing past the grid's box |
 
 The probes run x fastest, then y, then z. Each probe holds four RGB coefficients in the order that the shader reads them:
@@ -92,14 +93,16 @@ A file without the two masks reads as one that baked the sky into its coefficien
 
 ### A probe grid with a live bounce
 
-A grid that `bakeProbes` baked with [`liveBounce`](../api/environment.md#a-bounce-that-follows-the-sun) writes the same members, with two names in `requires`:
+A grid that `bakeProbes` baked with [`liveBounce`](../api/environment.md#a-bounce-that-follows-the-sun) writes the same members, with `live-bounce` and `half-float` in `requires`, `fixed-bounce` too when it has fixed bounce, and `later-bounces` when it holds more than one bounce:
 
 | Name | What it says |
 | --- | --- |
 | `live-bounce` | The coefficients hold the light that the surroundings send back under a white sky, and the engine multiplies them by the live sky and sun. `skyVisibility` holds four numbers for each probe |
+| `fixed-bounce` | `fixedCoefficients` holds the fixed bounce of the scene's lamps and glowing surfaces, which the engine adds without the live sky and sun. Needs `live-bounce` |
+| `later-bounces` | The coefficients hold the light of more than one bounce. The engine then leaves out [the formula that warms pale corners](../api/materials.md#warm-corners), which stands for the same light. A plain grid may name it too. A tool that follows light through every bounce names it |
 | `half-float` | The base64 members hold 16-bit floats in place of 32-bit floats, so the file is about half the size |
 
-The four numbers of `skyVisibility` give the sky that a surface sees by its direction. The first is the average share. The other three are the change along y, z and x, for a surface that faces that axis. An engine that lacks either feature refuses the file and names the feature.
+The four numbers of `skyVisibility` give the sky that a surface sees by its direction. The first is the average share. The other three are the change along y, z and x, for a surface that faces that axis. An engine that lacks any listed feature refuses the file and names the feature.
 
 ## A light map
 
@@ -683,6 +686,7 @@ The repository's light-map inspector page shows a map's radiance and its directi
 - a `spacing` of 0 or less, or `counts` outside the grid's limits;
 - a `coefficients` payload whose floats are not 12 for each probe in `counts`;
 - a `validity` or a `skyVisibility` payload whose floats are not one for each probe, or a value outside 0 to 1;
+- a `fixedCoefficients` payload whose floats are not 12 for each probe, a `fixed-bounce` feature without `live-bounce` or without its payload, or a `fixedCoefficients` payload without `fixed-bounce` in `requires`;
 - a `width`, a `height` or a direction side outside the texture's limits, or an unknown `encoding`;
 - a `scale` that is not a finite number of 0 or more;
 - a missing file name, or a payload whose bytes do not match the size that the metadata gives;

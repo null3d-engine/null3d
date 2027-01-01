@@ -3,7 +3,8 @@
 // recording skips draws without the shaders it asks for. `tools/shader-permutations.ts` records
 // them.
 import { COMPARISONS } from '../examples/compare/comparisons.ts';
-import { DEMOS } from '../examples/demos.ts';
+import { DEMOS, sketchPath } from '../examples/demos.ts';
+import { sketchNameOf } from '../packages/cli/src/pipeline-lists.js';
 import {
 	LIVE_PRESETS,
 	RECORD_PRESETS,
@@ -13,6 +14,57 @@ import {
 
 /** The examples' shader list, from the repository root, which the website ships the demos with. */
 export const EXAMPLES_WORD_LIST = 'examples/shader-permutations.txt';
+
+/**
+ * The showcases' first-frame pipeline lists, from the repository root, which the examples build
+ * ships for first visits.
+ */
+export const EXAMPLES_PIPELINE_LIST = 'examples/pipeline-lists.json';
+
+/**
+ * The names that a build gives the sketches whose pipeline lists the examples ship: the showcase
+ * scenes, which build the most pipelines. Every page of the build downloads the whole file, so the
+ * small demos keep out of it.
+ */
+export const LISTED_SKETCHES: ReadonlySet<string> = new Set(
+	DEMOS.filter(({ code }) => code?.startsWith('showcase/')).map((demo) =>
+		sketchNameOf(sketchPath(demo)),
+	),
+);
+
+/**
+ * True when a recorded pipeline list belongs in the output file. A run of the whole demos list
+ * keeps the showcases' lists alone; a run of named pages keeps every page that it recorded.
+ */
+export function keepsPipelineList(sketch: string, demosRun: boolean): boolean {
+	return !demosRun || LISTED_SKETCHES.has(sketch);
+}
+
+/**
+ * How a recording writes its pipeline lists. A run of the whole demos list rewrites the examples'
+ * file with the showcases' lists. A run of named pages writes only when `--pipelines` names a
+ * file, and joins the lists to the ones that the file holds. Otherwise it writes none, so a
+ * recording of a project's own pages leaves the examples' file alone.
+ */
+export function pipelineListWrite(
+	demosRun: boolean,
+	namedOutput: boolean,
+): 'replace' | 'join' | 'none' {
+	return demosRun ? 'replace' : namedOutput ? 'join' : 'none';
+}
+
+/**
+ * The message that stops a demos run from replacing the examples' pipeline list when it recorded
+ * no showcase list, or undefined when the write may go ahead.
+ */
+export function pipelineListRefusal(
+	write: 'replace' | 'join' | 'none',
+	recorded: number,
+	out: string,
+): string | undefined {
+	if (write !== 'replace' || recorded > 0) return undefined;
+	return `the demos run recorded no pipeline list of a listed showcase, so ${out} is left as it is. Run the recording again where the showcases draw their first frame.`;
+}
 
 /**
  * The address a demo's recorded pages take, for a scene whose state changes what it draws and

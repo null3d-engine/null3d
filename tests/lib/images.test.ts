@@ -163,9 +163,26 @@ describe('the manifest', () => {
 			3 * ENGINE_MODES.length,
 		);
 		expect(manifestRun('s1', 'compat', 'low latency').path).toBe(
-			'/bench/pages/null3d/s1.html?gpu=compat&latency=low&hold=2&preset=high&digest=on',
+			'/bench/pages/null3d/s1.html?gpu=compat&latency=low&hold=2&preset=high&aa=msaa&digest=on',
 		);
 		expect(new Set(IMAGE_RUNS.map((r) => r.id)).size).toBe(IMAGE_RUNS.length);
+	});
+
+	it('leaves a page the anti-aliasing mode that its own code names', () => {
+		// `?aa=` wins over the option that a page passes, so a switch that names another mode would
+		// draw another picture than the page asks for.
+		const other = IMAGE_RUNS.flatMap(({ id, path }) => {
+			const url = new URL(path, 'http://localhost');
+			const code = readFileSync(
+				join(REPO_ROOT, url.pathname.slice(1).replace(/\.html$/, '.ts')),
+				'utf8',
+			);
+			const own = /^\s*antialias: '(\w+)',$/m.exec(code)?.[1];
+			const asked = url.searchParams.get('aa');
+			return own && asked && own !== asked ? [`${id}: the page names ${own}, not ${asked}`] : [];
+		});
+		expect(other).toEqual([]);
+		expect(manifestRun('still', 'compat', undefined).path).toContain('aa=none');
 	});
 
 	it('draws every demo in examples/, each feature demo a sketch of under 150 lines', () => {
@@ -1004,7 +1021,6 @@ describe('comparing an image with its reference', () => {
 			ok: true,
 			tier: 'webgpu',
 			hdr: true,
-			halfPrecision: true,
 			multiDraw: false,
 			mode: { build: 'threaded', pipelined: true },
 			depth: 'reversed',
@@ -1019,7 +1035,6 @@ describe('comparing an image with its reference', () => {
 			page: {
 				tier: 'webgpu',
 				hdr: true,
-				halfPrecision: true,
 				multiDraw: false,
 				mode: { build: 'threaded', pipelined: true },
 				depth: 'reversed',

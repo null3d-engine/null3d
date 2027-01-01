@@ -7,7 +7,6 @@ import {
 	buildSets,
 	buildsOfSet,
 	DRAW_INDEX,
-	HALF,
 	MATERIAL_BUILDS,
 	MATERIAL_BUILDS_ADDRESS,
 	MaterialBuilds,
@@ -113,11 +112,10 @@ afterAll(() => {
 
 describe('the sets of a custom material', () => {
 	it("use the engine's permutation bits", () => {
-		expect([DRAW_INDEX, TONE_MAP, SKIN, HALF]).toEqual([
+		expect([DRAW_INDEX, TONE_MAP, SKIN]).toEqual([
 			gpu.PERMUTATION_DRAW_INDEX,
 			gpu.PERMUTATION_TONE_MAP,
 			gpu.PERMUTATION_SKIN,
-			gpu.PERMUTATION_HALF,
 		]);
 	});
 
@@ -330,6 +328,21 @@ describe("a module's custom materials", () => {
 		expect(keys[0]).toBe(shaderKey(material(builds())));
 		expect(keys[1]).toBe(keys[0]);
 		expect(keys[2]).not.toBe(keys[0]);
+	});
+
+	it('gives the dev server and a production build one key for one WGSL text when given its content key', () => {
+		const pack = new ShaderPack();
+		const moduleBuilds = new ModuleBuilds();
+		const key = 'the-source-key';
+		const values = [
+			moduleBuilds.value(pack, material({}), undefined, key),
+			moduleBuilds.value(pack, material(builds()), undefined, key),
+		];
+		const run = new Function(
+			`const ${LOAD_BUILDS} = () => undefined;\n${pack.unpacker()}\nreturn [${values.join(', ')}];`,
+		);
+		const keys = (run() as { key?: string }[]).map((shader) => shader.key);
+		expect(keys).toEqual([key, key]);
 	});
 
 	it('key a shader by every text of its builds, and alike after its JSON is read again', () => {

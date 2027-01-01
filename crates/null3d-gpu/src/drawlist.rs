@@ -26,6 +26,52 @@
 //! WebGL2 keeps the rows of whatever a render pass draws in GL's order, bottom row first, so a
 //! shader that samples a rendered target by texture coordinates flips them on that path.
 
+/// Declares constants, and lists each beside its name in `NAMES`, in the order of the source. The
+/// generated TypeScript constants come from these lists, so a new constant takes one line. The lines
+/// inside a call keep the indentation that they have outside one.
+macro_rules! named {
+    ($($(#[$doc:meta])* pub const $name:ident: u32 = $value:expr;)*) => {
+        $($(#[$doc])* pub const $name: u32 = $value;)*
+        /// Every constant above, beside its name.
+        pub(crate) const NAMES: &[(&str, u32)] = &[$((stringify!($name), $name)),*];
+    };
+}
+
+/// Declares an enum whose variants are numbers, with the list of its variants and their names.
+macro_rules! named_enum {
+    ($(#[$meta:meta])* pub enum $name:ident { $($(#[$doc:meta])* $variant:ident = $code:literal,)* }) => {
+        $(#[$meta])*
+        pub enum $name {
+            $($(#[$doc])* $variant = $code,)*
+        }
+
+        impl $name {
+            /// Every variant, in the order of the source.
+            pub const ALL: &[$name] = &[$($name::$variant),*];
+
+            /// The variant's name as the generated TypeScript constants write it.
+            pub(crate) fn name(self) -> String {
+                crate::drawlist::constant_name(match self {
+                    $($name::$variant => stringify!($variant),)*
+                })
+            }
+        }
+    };
+}
+
+/// A variant's name as a constant's: `BeginRenderPass` gives `BEGIN_RENDER_PASS`.
+fn constant_name(variant: &str) -> String {
+    let mut out = String::new();
+    for (k, letter) in variant.char_indices() {
+        if k > 0 && letter.is_ascii_uppercase() {
+            out.push('_');
+        }
+        out.push(letter.to_ascii_uppercase());
+    }
+    out
+}
+
+named_enum! {
 /// Command opcodes. The TypeScript replay loop uses the generated constants in
 /// `packages/engine/src/generated/gpu.ts`, which a test keeps equal to these values. Numbers group
 /// by kind: resources from 1, render pass commands from 16, bundles from 32, compute from 40,
@@ -153,8 +199,8 @@ pub enum Op {
     /// [source buffer id, source offset, destination buffer id, destination offset, size]
     CopyBufferToBuffer = 48,
     /// [source texture location (5 words), destination texture location (5 words), width, height,
-    /// layer count]: copies texels between two textures of the same format, one sample each. Depth
-    /// textures do not copy, because WebGL2 cannot copy them.
+    /// layer count]: copies texels between two textures of the same format, one sample each. A depth
+    /// texture copies whole layers, and on WebGPU alone, because WebGL2 cannot copy one.
     CopyTextureToTexture = 49,
     /// [texture location (5 words), buffer id, buffer offset, bytes per row, rows per image, width,
     /// height]: copies a box of texels of a texture with `COPY_SRC` usage into a buffer with
@@ -259,112 +305,11 @@ pub enum Op {
     /// []: submits everything recorded since the previous submit.
     Submit = 63,
 }
+}
 
 impl Op {
-    pub const ALL: [Op; 47] = [
-        Op::CreateBuffer,
-        Op::WriteBuffer,
-        Op::DestroyBuffer,
-        Op::CreateTexture,
-        Op::DestroyTexture,
-        Op::ResizeCanvas,
-        Op::CreateRenderPipeline,
-        Op::CreateComputePipeline,
-        Op::CreateBindGroup,
-        Op::ClearBuffer,
-        Op::WriteTexture,
-        Op::CreateSampler,
-        Op::CreateTextureView,
-        Op::UploadImage,
-        Op::GenerateMipmaps,
-        Op::BeginRenderPass,
-        Op::SetPipeline,
-        Op::SetBindGroup,
-        Op::SetVertexBuffer,
-        Op::SetIndexBuffer,
-        Op::Draw,
-        Op::DrawIndexed,
-        Op::DrawIndexedIndirect,
-        Op::ExecuteBundles,
-        Op::EndRenderPass,
-        Op::MultiDrawIndexed,
-        Op::SetViewport,
-        Op::SetScissor,
-        Op::BeginBundle,
-        Op::EndBundle,
-        Op::BeginComputePass,
-        Op::SetComputePipeline,
-        Op::Dispatch,
-        Op::EndComputePass,
-        Op::CopyBufferToBuffer,
-        Op::CopyTextureToTexture,
-        Op::CopyTextureToBuffer,
-        Op::ReleaseImage,
-        Op::DestroyPipeline,
-        Op::ReadBuffer,
-        Op::GenerateTexture,
-        Op::SkyMapStep,
-        Op::ProbeFilter,
-        Op::CreateBindView,
-        Op::ClearTexture,
-        Op::CopyIntoImage,
-        Op::Submit,
-    ];
-
     pub fn from_u8(value: u8) -> Option<Op> {
         Self::ALL.iter().copied().find(|op| *op as u8 == value)
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Op::CreateBuffer => "CREATE_BUFFER",
-            Op::WriteBuffer => "WRITE_BUFFER",
-            Op::DestroyBuffer => "DESTROY_BUFFER",
-            Op::CreateTexture => "CREATE_TEXTURE",
-            Op::DestroyTexture => "DESTROY_TEXTURE",
-            Op::ResizeCanvas => "RESIZE_CANVAS",
-            Op::CreateRenderPipeline => "CREATE_RENDER_PIPELINE",
-            Op::CreateComputePipeline => "CREATE_COMPUTE_PIPELINE",
-            Op::CreateBindGroup => "CREATE_BIND_GROUP",
-            Op::ClearBuffer => "CLEAR_BUFFER",
-            Op::WriteTexture => "WRITE_TEXTURE",
-            Op::CreateSampler => "CREATE_SAMPLER",
-            Op::CreateTextureView => "CREATE_TEXTURE_VIEW",
-            Op::UploadImage => "UPLOAD_IMAGE",
-            Op::GenerateMipmaps => "GENERATE_MIPMAPS",
-            Op::BeginRenderPass => "BEGIN_RENDER_PASS",
-            Op::SetPipeline => "SET_PIPELINE",
-            Op::SetBindGroup => "SET_BIND_GROUP",
-            Op::SetVertexBuffer => "SET_VERTEX_BUFFER",
-            Op::SetIndexBuffer => "SET_INDEX_BUFFER",
-            Op::Draw => "DRAW",
-            Op::DrawIndexed => "DRAW_INDEXED",
-            Op::DrawIndexedIndirect => "DRAW_INDEXED_INDIRECT",
-            Op::ExecuteBundles => "EXECUTE_BUNDLES",
-            Op::EndRenderPass => "END_RENDER_PASS",
-            Op::MultiDrawIndexed => "MULTI_DRAW_INDEXED",
-            Op::SetViewport => "SET_VIEWPORT",
-            Op::SetScissor => "SET_SCISSOR",
-            Op::BeginBundle => "BEGIN_BUNDLE",
-            Op::EndBundle => "END_BUNDLE",
-            Op::BeginComputePass => "BEGIN_COMPUTE_PASS",
-            Op::SetComputePipeline => "SET_COMPUTE_PIPELINE",
-            Op::Dispatch => "DISPATCH",
-            Op::EndComputePass => "END_COMPUTE_PASS",
-            Op::CopyBufferToBuffer => "COPY_BUFFER_TO_BUFFER",
-            Op::CopyTextureToTexture => "COPY_TEXTURE_TO_TEXTURE",
-            Op::CopyTextureToBuffer => "COPY_TEXTURE_TO_BUFFER",
-            Op::ReleaseImage => "RELEASE_IMAGE",
-            Op::DestroyPipeline => "DESTROY_PIPELINE",
-            Op::ReadBuffer => "READ_BUFFER",
-            Op::GenerateTexture => "GENERATE_TEXTURE",
-            Op::SkyMapStep => "SKY_MAP_STEP",
-            Op::ProbeFilter => "PROBE_FILTER",
-            Op::CreateBindView => "CREATE_BIND_VIEW",
-            Op::ClearTexture => "CLEAR_TEXTURE",
-            Op::CopyIntoImage => "COPY_INTO_IMAGE",
-            Op::Submit => "SUBMIT",
-        }
     }
 }
 
@@ -383,6 +328,7 @@ pub const NO_TARGET: u32 = u32::MAX;
 
 /// Buffer usage flags, with WebGPU's values.
 pub mod buffer_usage {
+    named! {
     pub const MAP_READ: u32 = 0x0001;
     pub const COPY_SRC: u32 = 0x0004;
     pub const COPY_DST: u32 = 0x0008;
@@ -394,10 +340,12 @@ pub mod buffer_usage {
     /// No GPU usage: marks a buffer of culled draws, whose last word counts the copies that the
     /// culling shader dropped. The backend reads it back while the page samples.
     pub const DROP_COUNTED: u32 = 0x0001_0000;
+    }
 }
 
 /// Texture usage flags, with WebGPU's values.
 pub mod texture_usage {
+    named! {
     pub const COPY_SRC: u32 = 0x01;
     pub const COPY_DST: u32 = 0x02;
     pub const TEXTURE_BINDING: u32 = 0x04;
@@ -406,6 +354,7 @@ pub mod texture_usage {
     pub const RENDER_ATTACHMENT: u32 = 0x10;
     /// Only after checking `Capabilities::TRANSIENT_ATTACHMENTS`.
     pub const TRANSIENT_ATTACHMENT: u32 = 0x20;
+    }
 }
 
 /// Texture formats, by engine code. The replay loop maps each code to the browser's format name;
@@ -416,6 +365,7 @@ pub mod texture_usage {
 pub mod format {
     use crate::caps::Capabilities;
 
+    named! {
     pub const NONE: u32 = 0;
     pub const CANVAS: u32 = 1;
     pub const RGBA8_UNORM: u32 = 2;
@@ -475,46 +425,16 @@ pub mod format {
     /// One 8-bit unsigned normalized number per texel, from 0 to 1: a surface's diffuse share,
     /// which the depth prepass writes for the bounce light's gather. WebGL2 calls it `R8`.
     pub const R8_UNORM: u32 = 26;
-
-    /// Every format.
-    pub const ALL: [u32; 27] = [
-        NONE,
-        CANVAS,
-        RGBA8_UNORM,
-        BGRA8_UNORM,
-        RGBA16_FLOAT,
-        DEPTH24_PLUS,
-        DEPTH32_FLOAT,
-        RGBA32_FLOAT,
-        R32_UINT,
-        RGBA8_UNORM_SRGB,
-        RG11B10_UFLOAT,
-        ASTC_4X4_UNORM,
-        ASTC_4X4_UNORM_SRGB,
-        BC7_RGBA_UNORM,
-        BC7_RGBA_UNORM_SRGB,
-        ETC2_RGB8_UNORM,
-        ETC2_RGB8_UNORM_SRGB,
-        ETC2_RGBA8_UNORM,
-        ETC2_RGBA8_UNORM_SRGB,
-        RGB9E5_UFLOAT,
-        R32_FLOAT,
-        BC6H_RGB_UFLOAT,
-        DEPTH16_UNORM,
-        RGBA32_UINT,
-        RG16_FLOAT,
-        R16_FLOAT,
-        R8_UNORM,
-    ];
+    }
 
     /// One past the highest format code, the length of the tables that the replay loop indexes by
     /// code.
     pub const CODES: u32 = {
         let mut highest = 0;
         let mut k = 0;
-        while k < ALL.len() {
-            if ALL[k] > highest {
-                highest = ALL[k];
+        while k < NAMES.len() {
+            if NAMES[k].1 > highest {
+                highest = NAMES[k].1;
             }
             k += 1;
         }
@@ -524,8 +444,8 @@ pub mod format {
     /// True for a code that names a format.
     pub const fn is_known(format: u32) -> bool {
         let mut k = 0;
-        while k < ALL.len() {
-            if ALL[k] == format {
+        while k < NAMES.len() {
+            if NAMES[k].1 == format {
                 return true;
             }
             k += 1;
@@ -694,20 +614,25 @@ pub mod view {
 
 /// Address modes of samplers: what a coordinate outside 0 to 1 reads.
 pub mod address {
+    named! {
     pub const CLAMP_TO_EDGE: u32 = 0;
     pub const REPEAT: u32 = 1;
     pub const MIRROR_REPEAT: u32 = 2;
+    }
 }
 
 /// Filters of samplers.
 pub mod filter {
+    named! {
     pub const NEAREST: u32 = 0;
     pub const LINEAR: u32 = 1;
+    }
 }
 
 /// Compare functions of samplers, in WebGL's order. A comparison sampler passes where the
 /// reference value compares as the function says with the texel.
 pub mod compare {
+    named! {
     /// The sampler reads texels and compares nothing.
     pub const NONE: u32 = 0;
     pub const NEVER: u32 = 1;
@@ -718,25 +643,31 @@ pub mod compare {
     pub const NOT_EQUAL: u32 = 6;
     pub const GREATER_EQUAL: u32 = 7;
     pub const ALWAYS: u32 = 8;
+    }
 }
 
 /// Flags of `UploadImage`.
 pub mod upload_flags {
+    named! {
     /// Stores color multiplied by alpha. The image must hold premultiplied values too, because
     /// WebGL2 copies an image as it is.
     pub const PREMULTIPLIED_ALPHA: u32 = 1;
     /// Closes the image after the copy, and frees its id.
     pub const RELEASE: u32 = 2;
+    }
 }
 
 /// Index formats for `SetIndexBuffer`.
 pub mod index_format {
+    named! {
     pub const UINT16: u32 = 0;
     pub const UINT32: u32 = 1;
+    }
 }
 
 /// Flags of `BeginRenderPass`.
 pub mod pass_flags {
+    named! {
     /// Clear the color target instead of loading it.
     pub const CLEAR_COLOR: u32 = 1;
     /// Clear the depth target instead of loading it.
@@ -746,18 +677,22 @@ pub mod pass_flags {
     pub const STORE_COLOR: u32 = 4;
     /// Store the depth target; without it the depth is discarded, which tile-based GPUs need.
     pub const STORE_DEPTH: u32 = 8;
+    }
 }
 
 /// Resource kinds in `CreateBindGroup` entries.
 pub mod resource_kind {
+    named! {
     pub const BUFFER: u32 = 0;
     pub const TEXTURE: u32 = 1;
     pub const SAMPLER: u32 = 2;
+    }
 }
 
 /// Standard bind group layouts. Every pipeline shares them, so switching pipelines never forces a
 /// rebind of the per-frame group.
 pub mod layout {
+    named! {
     /// Group 0 of render pipelines: per-frame constants and the material table.
     pub const FRAME: u32 = 0;
     /// Group 0 of the culling compute pipelines, plain and of the two occlusion phases: the
@@ -892,6 +827,10 @@ pub mod layout {
     /// textures that the step reads with `textureLoad`. The third is the target of screen-space
     /// reflections' trace, which only the denoise reads, while they draw.
     pub const AO: u32 = 18;
+    /// Group 0 of capsule shadows' pass: its uniform block, which the vertex shader reads too, then
+    /// the depth copy and the horizon step's target, which the fragment shader reads with
+    /// `textureLoad`.
+    pub const CAPSULE: u32 = 76;
     /// The background's group: its uniform block, then a cube texture and its filtering sampler.
     /// It is group 1 of the cube and sky backgrounds, and group 2 of the texture background,
     /// which reads only the uniform block.
@@ -934,12 +873,17 @@ pub mod layout {
     /// [`CLOUDS_ATMOSPHERE`]'s tables, so the shared cloud module names one set of bindings.
     pub const CLOUDS: u32 = 72;
     /// Group 1 of the physical sky's volumetric cloud draw: its values block and tables exactly as
-    /// [`ATMOSPHERE`] binds them, then the cloud noise atlas and its sampler at bindings 6 and 7.
+    /// [`ATMOSPHERE`] binds them, then the cloud noise atlas and its sampler at bindings 6 and 7. The
+    /// layered clouds bind their stores at binding 2, in the place of the multiple scattering table.
     pub const CLOUDS_ATMOSPHERE: u32 = 73;
     /// Group 2 of the camera's cloud step and of its cloud draw over the sky: the step's uniform
     /// block at binding 0, a history of the clouds at 1, which the step reads with the linear
     /// sampler at 2 and the draw with `textureLoad`.
     pub const CLOUD_HISTORY: u32 = 74;
+    /// Group 0 of the map of the highest casters in the sun's shadow map: the cascades' layers as
+    /// unfilterable floats, a sampler that reads their texels, then the uniform block of the planes
+    /// around the camera's view. Only WebGPU has it.
+    pub const SUN_REACH: u32 = 75;
     /// The final pass with custom effects folded into it: [`FINAL`]'s bindings, then the effects'
     /// uniform buffer at binding 4 and the scene's depth, or a blank texture, at binding 5, as
     /// plain floats.
@@ -1014,6 +958,10 @@ pub mod layout {
     /// first sample it reads with `textureLoad`. Only WebGPU has it: the one-sample copy binds as
     /// [`VIEW_COPY`] does.
     pub const PARTICLE_DEPTH_MS: u32 = 35;
+    /// Group 0 of the lit particle templates: the entries of [`FRAME`] that light a particle, which
+    /// the vertex stage reads: the frame's values, the shared array of light tables, the shadow map
+    /// with its settings, the light probe grid's texture, and their two samplers.
+    pub const PARTICLE_FRAME: u32 = 77;
     /// Group 0 of the motion pass's pipelines: [`DEPTH`]'s bindings, then the motion block at
     /// binding 4 and the last frame's joint texture at 5. On WebGL2 the texture at 5 also holds
     /// the last frame's morph weights after its joints, and the group holds the last frame's
@@ -1039,6 +987,7 @@ pub mod layout {
     /// Group 0 of screen-space bounce light's steps: the steps' uniform block, the depth copy, the
     /// horizon step's target, which holds the normal, and the color copy or the traced light.
     pub const BOUNCE: u32 = 71;
+    }
 }
 
 /// Bits of a render pipeline's permutation word, which pick a shader variant. A feature that
@@ -1086,6 +1035,12 @@ pub mod permutation {
     pub const CLOUD_FOG: u32 = DEBUG_VIEW_LOW;
     /// The high bit of the debug view's number.
     pub const DEBUG_VIEW_HIGH: u32 = 2048;
+    /// The build writes the color a shadow caster transmits to the tint pass: 0 for an opaque
+    /// caster, and the row's shadow transmission color for a caster that lets light through. It
+    /// shares [`DEBUG_VIEW_HIGH`]'s value: only the shadow tint templates and the caster builds
+    /// of custom materials list it, and only the debug view template lists the debug view's high
+    /// bit.
+    pub const TINT: u32 = DEBUG_VIEW_HIGH;
     /// The debug view of levels of detail: each draw takes its level's color, a fading band dithers
     /// its two levels, and a source that the size rule or a draw range hid draws in a marker
     /// color. It shares [`OUTLINE_VISIBLE`]'s value: only the debug view template lists it, and only
@@ -1097,10 +1052,6 @@ pub mod permutation {
     /// it marks a mesh template's pipeline, which the backend draws with the vertex shader of the
     /// template's build without the bit and a fragment shader that writes nothing.
     pub const PREPASS: u32 = 4096;
-    /// The fragment shader does its color math at half precision: lighting, tone mapping and
-    /// sRGB encoding. WebGPU builds use 16-bit floats, which need the device feature
-    /// `shader-f16`, and WebGL2 builds run that math at `mediump`.
-    pub const HALF: u32 = 8192;
     /// The shadow depth template moves the back faces of a caster that draws only those toward
     /// the light, by up to a texel of the map it draws into. A back face that lies on a receiver,
     /// such as a box's bottom on the ground, then stays in front of it. Without it, a caster's
@@ -1129,6 +1080,11 @@ pub mod permutation {
     /// its cell's offset from storage buffers, instead of a copy that the culling shader writes.
     /// Only the test switch for index-only instance data asks for it (decision record D-23).
     pub const INSTANCE_INDEX: u32 = 131072;
+    /// A decal multiplies the lit surface under it by its own base color and map, unlit: a tint
+    /// or stain that keeps the surface's texture, light and relief. It shares [`AREA_LIGHTS`]'s
+    /// value: only the decal templates list it, and area lights shade no decal (decision record
+    /// D-543).
+    pub const DECAL_TINT: u32 = AREA_LIGHTS;
     /// A custom effect reads the scene's depth from a multisampled target, at sample 0.
     pub const DEPTH_MULTISAMPLED: u32 = 262144;
     /// The mesh's vertex record holds its leaf cards' anchors and ranks, and the vertex shader
@@ -1198,9 +1154,14 @@ pub mod permutation {
     /// `-log2(1 - alpha)`, so that two to the power of minus the sum is the share of the scene that
     /// shows through. Both targets blend by adding (decision record D-150).
     pub const WEIGHTED: u32 = 1 << 31;
+    /// A decal adds only its own specular reflection over the surface under it, keeping the
+    /// surface's color and texture and leaving its own diffuse light out: a wet smear or polished
+    /// patch. It shares [`UPSCALE`]'s value: only the decal templates list it, and a decal takes
+    /// no upscale (decision record D-543).
+    pub const DECAL_GLOSS: u32 = UPSCALE;
 
     /// Every bit with its name: the shader def that turns its code on, in bit order.
-    pub const NAMES: [(&str, u32); 38] = [
+    pub const NAMES: [(&str, u32); 40] = [
         ("DRAW_INDEX", DRAW_INDEX),
         ("TONE_MAP", TONE_MAP),
         ("VERTEX_COLOR", VERTEX_COLOR),
@@ -1211,14 +1172,16 @@ pub mod permutation {
         ("MORPH", MORPH),
         ("FXAA", FXAA),
         ("AREA_LIGHTS", AREA_LIGHTS),
+        ("DECAL_TINT", DECAL_TINT),
         ("VERTEX_TANGENT", VERTEX_TANGENT),
         ("DEBUG_VIEW_LOW", DEBUG_VIEW_LOW),
         ("CLOUD_FOG", CLOUD_FOG),
         ("DEBUG_VIEW_HIGH", DEBUG_VIEW_HIGH),
+        ("TINT", TINT),
         ("PREPASS", PREPASS),
-        ("HALF", HALF),
         ("CASTER_OFFSET", CASTER_OFFSET),
         ("UPSCALE", UPSCALE),
+        ("DECAL_GLOSS", DECAL_GLOSS),
         ("BLOOM", BLOOM),
         ("PICK", PICK),
         ("OUTLINE_VISIBLE", OUTLINE_VISIBLE),
@@ -1243,9 +1206,14 @@ pub mod permutation {
 
     /// Pairs of names that share one value, because no template lists both: the shader build
     /// refuses a template that lists two names of one value, and any other shared value.
-    pub const SHARED: [(&str, &str); 6] = [
+    pub const SHARED: [(&str, &str); 11] = [
         ("FXAA", "AREA_LIGHTS"),
+        ("FXAA", "DECAL_TINT"),
+        ("AREA_LIGHTS", "DECAL_TINT"),
+        ("DEBUG_VIEW_HIGH", "TINT"),
         ("CASTER_OFFSET", "UPSCALE"),
+        ("CASTER_OFFSET", "DECAL_GLOSS"),
+        ("UPSCALE", "DECAL_GLOSS"),
         ("BLOOM", "PICK"),
         ("DEBUG_VIEW_LOW", "CLOUD_FOG"),
         ("OUTLINE_VISIBLE", "DEBUG_VIEW_LEVELS"),
@@ -1253,11 +1221,11 @@ pub mod permutation {
     ];
 
     /// The bits that a device fixes when the engine starts, the same in every pipeline it builds:
-    /// the draw index where WebGL2 has multi-draw, tone mapping in the shader where the device
-    /// draws scene color in 8 bits, and half precision where the device draws with it. The shader
+    /// the draw index where WebGL2 has multi-draw, and tone mapping in the shader where the
+    /// device draws scene color in 8 bits. The shader
     /// build writes the engine's variants into one module for each GPU path and each value of
     /// these bits, and a page loads only its own.
-    pub const DEVICE: u32 = DRAW_INDEX | TONE_MAP | HALF;
+    pub const DEVICE: u32 = DRAW_INDEX | TONE_MAP;
 
     /// Bits that only make sense beside another bit, as (bit, the bit it needs). The shader build
     /// writes no build that has the first without the second, and no pipeline asks for one.
@@ -1409,6 +1377,7 @@ pub mod permutation {
 
 /// Bits of a render pipeline's state flags.
 pub mod state_flags {
+    named! {
     /// Draws both faces of each triangle.
     pub const CULL_NONE: u32 = 1;
     /// Draws each pair of vertices as a line one pixel wide, instead of each three as a triangle.
@@ -1445,6 +1414,18 @@ pub mod state_flags {
     /// object's shadow falls on it. The thread that draws makes this shader from the receiving
     /// build's text, so the flag needs no build of its own.
     pub const CLOUD_SHADOWS_ONLY: u32 = 2048;
+    /// Draws a mesh whose transform mirrors it: a negative determinant turns every triangle's
+    /// winding over, so the backend swaps the default back-face cull to front and `CULL_FRONT` to
+    /// back. `CULL_NONE` stays none.
+    pub const MIRRORED: u32 = 4096;
+    /// Writes only the first color channel, and keeps the others as the target holds them.
+    pub const COLOR_RED_ONLY: u32 = 8192;
+    /// The target channel keeps the smaller of its own value and the fragment's, channel by
+    /// channel, as capsule shadows blend the shade that a capsule hides into the screen texture's
+    /// occlusion without counting the shade twice.
+    pub const BLEND_MIN: u32 = 16384;
+    }
+
     /// Every flag.
     pub const ALL: u32 = CULL_NONE
         | LINE_LIST
@@ -1456,7 +1437,10 @@ pub mod state_flags {
         | NO_COLOR_WRITE
         | ALPHA_TO_COVERAGE
         | DEPTH_OR_EQUAL
-        | CLOUD_SHADOWS_ONLY;
+        | CLOUD_SHADOWS_ONLY
+        | MIRRORED
+        | COLOR_RED_ONLY
+        | BLEND_MIN;
 }
 
 /// Vertex formats. Every vertex has a position and a normal. A format adds optional attributes
@@ -1472,6 +1456,7 @@ pub mod state_flags {
 /// read each attribute's whole slot, padding included, and shaders take the components they
 /// declare. Each attribute has a fixed vertex shader location: its place in that order.
 pub mod vertex {
+    named! {
     /// The first texture coordinates: two values.
     pub const UV0: u32 = 1;
     /// The second texture coordinates: two values.
@@ -1500,6 +1485,8 @@ pub mod vertex {
     /// The first vertex shader location of the per-instance attributes, after every location
     /// that a vertex attribute can take.
     pub const INSTANCE_LOCATION: u32 = 9;
+    }
+
     /// The location of the position.
     pub const POSITION: usize = 0;
     /// The location of the normal.
@@ -1509,6 +1496,7 @@ pub mod vertex {
     /// The location of the vertex record: morph data, a generated mesh's record, or leaf cards.
     pub const RECORD_LOCATION: usize = 8;
 
+    named_enum! {
     /// How an attribute's values sit in a vertex. The codes are the TypeScript constants'.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     #[repr(u32)]
@@ -1523,21 +1511,9 @@ pub mod vertex {
         Uint16 = 7,
         Sint16 = 8,
     }
+    }
 
     impl Type {
-        /// Every type, by code.
-        pub const ALL: [Type; 9] = [
-            Type::F32,
-            Type::Unorm8,
-            Type::Snorm8,
-            Type::Unorm16,
-            Type::Snorm16,
-            Type::Uint8,
-            Type::Sint8,
-            Type::Uint16,
-            Type::Sint16,
-        ];
-
         /// Bytes of one value.
         pub const fn bytes(self) -> u32 {
             match self {
@@ -1591,7 +1567,7 @@ pub mod vertex {
 
     /// The types of positions and texture coordinates, by code: floats, and 8-bit and 16-bit
     /// integers, normalized or plain.
-    const ANY: &[Type] = &Type::ALL;
+    const ANY: &[Type] = Type::ALL;
     /// The types of normals and tangents: floats, and normalized signed integers.
     const DIRECTION: &[Type] = &[Type::F32, Type::Snorm8, Type::Snorm16];
     /// The types of colors and joint weights: floats, and normalized unsigned integers.
@@ -1842,9 +1818,15 @@ pub struct CullHeader {
     /// Where the view measures errors and the size of a bound that hides.
     pub measure: [f32; 4],
     /// 1 in the first word while the levels debug view draws, and 1 in the second for a view
-    /// whose pieces take the cone test. The third holds the camera's card factor, and the fourth
+    /// whose pieces take the cone test. The third holds the view's card factor, and the fourth
     /// the factor that small bounds hide by, which the camera has in a mirror.
     pub debug: [u32; 4],
+    /// Leaf-card thinning besides the view's card factor: the first word holds the camera's card
+    /// factor while the view's own factor is a far map's texels, the second is 1 when that factor
+    /// counts world texels directly, the third is 1 when the view may keep fewer cards than a
+    /// mesh's fixed floor, and the fourth holds the bits of the card size in pixels or texels at
+    /// which thinning starts.
+    pub card_extra: [u32; 4],
     /// The word of the view's indirect draws buffer where its list of large buckets starts, in a
     /// view that orders its copies while its layout has large buckets, or 0.
     pub order_list: u32,
@@ -1887,7 +1869,7 @@ pub mod sizes {
     /// physical sky's aerial perspective's six vectors, the vignette that the 8-bit path's fragment
     /// shaders apply, the camera's view-projection, target size and eye, which a masked custom
     /// material's caster reads in a light's view, and screen-space bounce light's strength.
-    pub const FRAME_UNIFORM_BYTES: u32 = 1264;
+    pub const FRAME_UNIFORM_BYTES: u32 = 1904;
     /// Bytes of the output settings: the exposure, the tone mapping, the flags and the render
     /// size.
     pub const OUTPUT_UNIFORM_BYTES: u32 = 16;
@@ -1903,8 +1885,9 @@ pub mod sizes {
     /// threshold bias that picks the levels, 1 for none, the measure that the switch value names,
     /// the level that the bucket draws, which the levels debug view writes beside each copy, the
     /// size of a median leaf card of the mesh, 0 for none, the least share of its cards that
-    /// draws, and the copies that the bucket's slice holds.
-    pub const BUCKET_WORDS: u32 = 19;
+    /// draws, the least share that the crown's width asks for, and the copies that the bucket's
+    /// slice holds.
+    pub const BUCKET_WORDS: u32 = 20;
     /// A bucket record's first joint that sends the culling shader to each source's own: the
     /// buckets that skinned objects share, whose vertex shaders skin, read the first joint of each
     /// object's skin from a data texture of 32-bit indices, at the object's source.
@@ -1953,14 +1936,14 @@ pub mod sizes {
     pub const MULTI_DRAW_RECORDS: u32 = 256;
     /// Materials in the material table.
     pub const MAX_MATERIALS: u32 = 1024;
-    /// Bytes of one material's row in the material table: thirty-eight `vec4f`s. The row holds the
+    /// Bytes of one material's row in the material table: forty `vec4f`s. The row holds the
     /// base values, the transmission's values, the attenuation's, the clear coat's, the sheen's,
     /// the diffuse transmission's, the subsurface scatter's, the iridescence's, the anisotropy's,
     /// the light map's transform, the layers of the transmission and thickness maps, the file's
-    /// scale of the light map's light, and the transforms of the maps of the row's slots from the
-    /// second up. On WebGL2 each row is a row of thirty-eight `RGBA32_FLOAT` texels of a data
-    /// texture.
-    pub const MATERIAL_BYTES: u32 = 608;
+    /// scale of the light map's light, the shadow transmission's color, the transforms of the maps
+    /// of the row's slots from the second up, and the wetness values. On WebGL2 each row is a row
+    /// of forty `RGBA32_FLOAT` texels of a data texture.
+    pub const MATERIAL_BYTES: u32 = 640;
     /// The map slots of a material: the textures of the [`super::layout::MATERIAL_MAPS`] layout,
     /// at bindings from 0, with each one's sampler at the bindings after every texture.
     pub const MAP_SLOTS: u32 = 8;
@@ -2003,6 +1986,9 @@ pub mod sizes {
     /// Bytes of one vertex of the debug lines: its position relative to the camera, three 32-bit
     /// floats, then its sRGB color, four bytes from red to alpha.
     pub const LINE_VERTEX_BYTES: u32 = 16;
+    /// Bytes of one capsule of capsule shadows: the first end of its segment relative to the
+    /// camera, three 32-bit floats and its radius in the fourth, then its other end, three floats.
+    pub const CAPSULE_RECORD_BYTES: u32 = 28;
     /// Bytes of the uniform block of the directional light's shadow cascades: four matrices, then
     /// seven vectors.
     pub const SHADOW_UNIFORM_BYTES: u32 = 368;
@@ -2012,14 +1998,22 @@ pub mod sizes {
     /// Bytes of the uniform block of the sun's hero shadow: its matrix, then its vector of the
     /// texel size, the light's biases and its layer.
     pub const SHADOW_HERO_UNIFORM_BYTES: u32 = 80;
-    /// Bytes of what receivers read of the clouds' shadows: five vectors, and their place after the
-    /// hero's block.
-    pub const SHADOW_CLOUDS_BYTES: u32 = 80;
-    pub const SHADOW_CLOUDS_OFFSET: u32 =
+    /// Bytes of the height map's far sun shadow values: three vectors, after the hero's block.
+    pub const SHADOW_LAND_BYTES: u32 = 48;
+    pub const SHADOW_LAND_OFFSET: u32 =
         SHADOW_UNIFORM_BYTES + SHADOW_TILES_UNIFORM_BYTES + SHADOW_HERO_UNIFORM_BYTES;
-    /// Bytes of the frame's shadow settings: the cascades' block, the tiles' block, the hero's and
-    /// the clouds', one binding of the frame's group (D-146).
-    pub const SHADOW_SETTINGS_BYTES: u32 = SHADOW_CLOUDS_OFFSET + SHADOW_CLOUDS_BYTES;
+    /// Bytes of what receivers read of the clouds' shadows: five vectors, after the height map's
+    /// values.
+    pub const SHADOW_CLOUDS_BYTES: u32 = 80;
+    pub const SHADOW_CLOUDS_OFFSET: u32 = SHADOW_LAND_OFFSET + SHADOW_LAND_BYTES;
+    /// Bytes of the spot and point lights' angular sizes: four values for each of the 24 tiles.
+    pub const SHADOW_ANGULAR_BYTES: u32 = 96;
+    /// Where the lights' angular sizes follow the clouds' block, for the soft-edge join alone.
+    pub const SHADOW_ANGULAR_OFFSET: u32 = SHADOW_CLOUDS_OFFSET + SHADOW_CLOUDS_BYTES;
+    /// Bytes of the frame's shadow settings: the cascades' block, the tiles' block, the hero's, the
+    /// height map's, the clouds' and the soft lamps' angular sizes, one binding of the frame's group
+    /// (D-146).
+    pub const SHADOW_SETTINGS_BYTES: u32 = SHADOW_ANGULAR_OFFSET + SHADOW_ANGULAR_BYTES;
     /// Bytes of the background's uniform block: ten vectors, which the cube map, the sky, a plain
     /// color and a sky layer's sun visibility read (see `null3d_render::background`).
     pub const BACKGROUND_UNIFORM_BYTES: u32 = 160;
@@ -2030,6 +2024,7 @@ pub mod sizes {
 
 /// Shader templates for `CreateRenderPipeline` and `CreateComputePipeline`.
 pub mod template {
+    named! {
     /// Instanced meshes with the standard material.
     pub const INSTANCED_LIT: u32 = 1;
     /// Instanced meshes without lighting.
@@ -2047,6 +2042,13 @@ pub mod template {
     /// Instanced meshes with the standard material and its texture maps, which the first texture
     /// coordinates place, or the second for a map on the second set.
     pub const INSTANCED_STANDARD_MAPS: u32 = 6;
+    /// The standard material with the pre-integrated lookup for light under the surface, loaded on
+    /// first use where the subsurface blur has no taps and a material scatters. It binds as
+    /// [`INSTANCED_LIT`] does.
+    pub const INSTANCED_LIT_LOOKUP: u32 = 71;
+    /// [`INSTANCED_LIT_LOOKUP`] with the standard material's texture maps. It binds as
+    /// [`INSTANCED_STANDARD_MAPS`] does.
+    pub const INSTANCED_STANDARD_MAPS_LOOKUP: u32 = 72;
     /// The final pass: one triangle over the canvas, which scales the scene color up to it and
     /// tone maps HDR color.
     pub const FINAL: u32 = 7;
@@ -2129,7 +2131,7 @@ pub mod template {
     pub const AO_DEPTH: u32 = 31;
     /// [`AO_DEPTH`] from a multisampled depth target, whose sample 0 it reads. WebGPU only.
     pub const AO_DEPTH_MS: u32 = 32;
-    /// Ambient occlusion's horizon search, three.js's GTAO: it writes how open each pixel is to
+    /// Ambient occlusion's horizon search, with each depth sample a thin slab: it writes how open each pixel is to
     /// the sky, and the normal that it rebuilt from the depth.
     pub const AO: u32 = 33;
     /// Ambient occlusion's edge-aware blur, three.js's Poisson denoise: it writes the occlusion
@@ -2232,12 +2234,6 @@ pub mod template {
     /// with the layout [`WEIGHTED_DEPTH_MS`](super::layout::WEIGHTED_DEPTH_MS); on WebGL2 it reads
     /// the copy of one sample that the backend keeps.
     pub const WEIGHTED_DEPTH: u32 = 65;
-
-    /// True for a pipeline that draws into a second color target of `format::R16_FLOAT` beside its
-    /// color format: the weighted layer's builds (`permutation::WEIGHTED`), and its depth copy.
-    pub const fn draws_two_targets(template: u32, permutation: u32) -> bool {
-        permutation & super::permutation::WEIGHTED != 0 || template == WEIGHTED_DEPTH
-    }
     /// Decals with the standard material: the back faces of each instance's box, which shade the
     /// surface under each pixel from the scene's depth, in the decal pass after the camera's opaque
     /// pass. It binds the frame's group, of [`super::layout::DECAL_FRAME`] on WebGPU, then the
@@ -2246,6 +2242,9 @@ pub mod template {
     pub const DECAL: u32 = 61;
     /// [`DECAL`] with the standard material's maps, whose group comes before the depth's.
     pub const DECAL_MAPS: u32 = 62;
+    /// The color that shadow casters transmit, drawn into the shadow tint map: the depth
+    /// template's vertices with a fragment stage that writes the caster's transmitted color.
+    pub const SHADOW_TINT: u32 = 63;
     /// Particles of a particle system: six vertices for each 32-byte record of a vertex buffer of
     /// the instance's step, which the vertex shader moves to the particle's age, with no mesh. The
     /// bind group of index 0 is the frame's, 1 the system's of layout
@@ -2262,6 +2261,19 @@ pub mod template {
     /// [`PARTICLE_DEPTH`] from a multisampled depth, whose first sample it reads, with the layout
     /// [`PARTICLE_DEPTH_MS`](super::layout::PARTICLE_DEPTH_MS). Only WebGPU has it.
     pub const PARTICLE_DEPTH_MS: u32 = 56;
+    /// [`PARTICLE`] lit by the scene at each corner of its quads. The bind group of index 0 is the
+    /// view's group of layout [`PARTICLE_FRAME`](super::layout::PARTICLE_FRAME), whose textures the
+    /// vertex shader reads, and the block of the view in the system's group also holds the
+    /// system's lamps.
+    pub const PARTICLE_LIT: u32 = 143;
+    /// [`PARTICLE_LIT`] with a flipbook atlas, bound as for [`PARTICLE_MAP`].
+    pub const PARTICLE_LIT_MAP: u32 = 144;
+    /// [`PARTICLE`] joined into a strip: six vertices for each stretch between two records of the
+    /// system's ring. On WebGPU the vertex slots 0 to 3 bind the records buffer one record apart,
+    /// from the record before the ring's first.
+    pub const PARTICLE_STRIP: u32 = 145;
+    /// [`PARTICLE_STRIP`] lit by the scene, bound as [`PARTICLE_LIT`] is.
+    pub const PARTICLE_STRIP_LIT: u32 = 146;
     /// The motion debug view: one triangle over the scene color, which shows each pixel's whole
     /// motion, the camera's part from the depth and the surface's own from the motion target. It
     /// binds as a custom effect that reads depth does.
@@ -2287,6 +2299,11 @@ pub mod template {
     /// no depth, so it never matches, and picking follows the mask. Binds as the frame's group
     /// does, and reads the table of object ranges for each instance's id.
     pub const PICK: u32 = 70;
+    /// The color that masked shadow casters transmit, from the depth template's file: each
+    /// fragment tests its alpha as the caster's material does, then writes its transmitted color.
+    pub const SHADOW_TINT_CUTOUT: u32 = 137;
+    /// [`SHADOW_TINT_CUTOUT`] times the alpha of the material's base color map.
+    pub const SHADOW_TINT_CUTOUT_MAP: u32 = 138;
     /// GPU picking's resolve: one triangle over the render size that copies the id target, which
     /// the device resolved into one sample per pixel, into a target that a copy reads. It binds
     /// the resolved target at group 0, of [`super::layout::VIEW_COPY`].
@@ -2372,24 +2389,6 @@ pub mod template {
     /// [`layout::MOMENT_SMAA_RESOLVE`](super::layout::MOMENT_SMAA_RESOLVE) does.
     pub const MOMENT_SMAA_RESOLVE: u32 = 99;
 
-    /// The moment layer's colour template for a mesh template, or 0 for one that has no moment
-    /// build. Six mesh templates draw in the layer: the standard material with and without maps,
-    /// both basic materials, and sprites with and without a map. Their colour builds are entries of
-    /// their own, because the shader build names a first-use file by the names of a build's bits,
-    /// and a shared value would pull another template's builds into the moment files (decision
-    /// record D-261).
-    pub const fn moment_colour(template: u32) -> u32 {
-        match template {
-            INSTANCED_LIT => MOMENT_LIT,
-            INSTANCED_STANDARD_MAPS => MOMENT_STANDARD_MAPS,
-            INSTANCED_UNLIT => MOMENT_UNLIT,
-            INSTANCED_UNLIT_MAP => MOMENT_UNLIT_MAP,
-            SPRITE => MOMENT_SPRITE,
-            SPRITE_MAP => MOMENT_SPRITE_MAP,
-            _ => 0,
-        }
-    }
-
     /// Screen-space bounce light's trace: one triangle over the screen texture's grid, which casts
     /// each texel's rays through the depth copy and writes the light that the frame before showed
     /// at their hits, with the share that hit.
@@ -2405,11 +2404,11 @@ pub mod template {
     /// sky's values and tables, of layout
     /// [`CLOUDS_ATMOSPHERE`](super::layout::CLOUDS_ATMOSPHERE).
     pub const BACKGROUND_CLOUDS_ATMOSPHERE: u32 = 103;
-    /// The camera's cloud step for the analytic sky: one triangle over the history target, which
-    /// marches the clouds at each pixel and blends the march into the last frame's history. It
-    /// binds the camera's frame group, the cloud draw's group of layout
-    /// [`CLOUDS`](super::layout::CLOUDS) and the step's own group of layout
-    /// [`CLOUD_HISTORY`](super::layout::CLOUD_HISTORY).
+    /// The camera's cloud step for the analytic sky: one triangle over the history target, or a
+    /// rectangle for each block of pixels that marches in a round of turns, which marches the
+    /// clouds at each pixel and blends the march into the last frame's history. It binds the
+    /// camera's frame group, the cloud draw's group of layout [`CLOUDS`](super::layout::CLOUDS) and
+    /// the step's own group of layout [`CLOUD_HISTORY`](super::layout::CLOUD_HISTORY).
     pub const CLOUD_MARCH: u32 = 110;
     /// [`CLOUD_MARCH`] for the physical sky, whose cloud group has the layout
     /// [`CLOUDS_ATMOSPHERE`](super::layout::CLOUDS_ATMOSPHERE).
@@ -2430,6 +2429,13 @@ pub mod template {
     /// The map of the shadows that the layered clouds cast (see `null3d_render::cloud_shadow`): one
     /// triangle, from the map's own values and the group of the layered clouds' draw.
     pub const CLOUD_SHADOW_LAYERS: u32 = 125;
+    /// The shapes of the layered clouds' towers (see `null3d_render::cloud_stores`): one triangle
+    /// over a texture, which reads nothing.
+    pub const CLOUD_BUBBLES: u32 = 139;
+    /// The light that the layered clouds store: rows of tiles, whose first vertex names the first row. It
+    /// reads the group of the layered clouds' draw at index 1, and binds it at index 0 too, which
+    /// the shader leaves alone.
+    pub const CLOUD_LIGHT: u32 = 142;
     /// [`BACKGROUND_ATMOSPHERE`] with a map of the real stars. Its group has the layout
     /// [`CLOUDS_ATMOSPHERE`](super::layout::CLOUDS_ATMOSPHERE), with the star map in the place of
     /// the clouds' noise.
@@ -2509,151 +2515,93 @@ pub mod template {
     pub const LOCAL_EXPOSURE_GRID: u32 = 123;
     /// The step that blurs the grid and the brightness into the texture that the final pass reads.
     pub const LOCAL_EXPOSURE_ATLAS: u32 = 124;
+    /// Capsule shadows: a box around each capsule's reach, whose fragment rebuilds the surface from
+    /// the depth copy, takes its normal from the horizon step and writes the share of the ambient
+    /// light that the capsule hides into the screen texture's first channel. Its group 0 has
+    /// layout [`CAPSULE`](super::layout::CAPSULE).
+    pub const CAPSULE: u32 = 136;
+
+    /// The highest casters of each part of a cascade of the sun's shadow map (see
+    /// `null3d_render::sun_reach`): one triangle, whose first vertex names the cascade. Only WebGPU
+    /// has it.
+    pub const SUN_REACH: u32 = 132;
+
+    /// The first draw of the camera's cloud step in a round of turns, for the analytic sky: one
+    /// triangle over the history target, which moves the last frame's history. [`CLOUD_MARCH`] then
+    /// draws over the pixels that march, and both bind the same groups.
+    pub const CLOUD_KEPT: u32 = 133;
+    /// [`CLOUD_KEPT`] for the physical sky.
+    pub const CLOUD_KEPT_ATMOSPHERE: u32 = 134;
+    /// [`CLOUD_KEPT`] for the layered clouds.
+    pub const CLOUD_KEPT_LAYERS: u32 = 135;
+    /// The temporal upscale's first step, a trial: one triangle over the render size, which keeps
+    /// how each pixel's surface moved, its distance and how much a blended surface changed it. Its
+    /// group 0 is [`TAA`](super::layout::TAA). WebGPU only.
+    pub const UPSCALE_CONVERT: u32 = 140;
+    /// The temporal upscale's second step: one triangle over the canvas, which rebuilds the whole
+    /// picture from the smaller one and the history. It binds as the first step does.
+    pub const UPSCALE_TEMPORAL: u32 = 141;
 
     /// The first template of custom materials: each compiled custom material's WGSL has its own
     /// template from here up, which the thread that draws receives from the sketch. The engine's
     /// own templates take ids below it.
-    pub const CUSTOM_FIRST: u32 = 132;
+    pub const CUSTOM_FIRST: u32 = 147;
+    }
 
-    /// Every engine template with its name, in id order: the constants that the TypeScript replay
-    /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 129] = [
-        ("INSTANCED_LIT", INSTANCED_LIT),
-        ("INSTANCED_UNLIT", INSTANCED_UNLIT),
-        ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
-        ("DEBUG_LINES", DEBUG_LINES),
-        ("INSTANCED_UNLIT_MAP", INSTANCED_UNLIT_MAP),
-        ("INSTANCED_STANDARD_MAPS", INSTANCED_STANDARD_MAPS),
-        ("FINAL", FINAL),
-        ("SHADOW_DEPTH", SHADOW_DEPTH),
-        ("BACKGROUND", BACKGROUND),
-        ("DEBUG_VIEW", DEBUG_VIEW),
-        ("BLOOM", BLOOM),
-        ("FINAL_BLOOM", FINAL_BLOOM),
-        ("CULL", CULL),
-        ("LIGHT_COUNT", LIGHT_COUNT),
-        ("LIGHT_PLACE", LIGHT_PLACE),
-        ("LIGHT_WRITE", LIGHT_WRITE),
-        ("SKIN", SKIN),
-        ("OUTLINE_MASK", OUTLINE_MASK),
-        ("TONE_MASK", TONE_MASK),
-        ("SPRITE", SPRITE),
-        ("SPRITE_MAP", SPRITE_MAP),
-        ("OCCLUSION_EARLY", OCCLUSION_EARLY),
-        ("OCCLUSION_LATE", OCCLUSION_LATE),
-        ("DEPTH_PYRAMID", DEPTH_PYRAMID),
-        ("LINE", LINE),
-        ("LINE_LIT", LINE_LIT),
-        ("AO_DEPTH", AO_DEPTH),
-        ("AO_DEPTH_MS", AO_DEPTH_MS),
-        ("AO", AO),
-        ("AO_DENOISE", AO_DENOISE),
-        ("BACKGROUND_CUBE", BACKGROUND_CUBE),
-        ("BACKGROUND_SKY", BACKGROUND_SKY),
-        ("SKY_TABLE", SKY_TABLE),
-        ("BACKGROUND_ATMOSPHERE", BACKGROUND_ATMOSPHERE),
-        ("SHADOW_CUTOUT", SHADOW_CUTOUT),
-        ("SHADOW_CUTOUT_MAP", SHADOW_CUTOUT_MAP),
-        ("VIEW_COPY", VIEW_COPY),
-        ("ACCUMULATE", ACCUMULATE),
-        ("DOF_SETUP", DOF_SETUP),
-        ("DOF_SETUP_MS", DOF_SETUP_MS),
-        ("DOF_BLUR", DOF_BLUR),
-        ("DOF_FILTER", DOF_FILTER),
-        ("DOF_COMPOSITE", DOF_COMPOSITE),
-        ("DOF_COMPOSITE_MS", DOF_COMPOSITE_MS),
-        ("TRANSMISSION_COPY", TRANSMISSION_COPY),
-        ("SSR_REDUCE", SSR_REDUCE),
-        ("SSR_TRACE", SSR_TRACE),
-        ("WEIGHTED_COMPOSITE", WEIGHTED_COMPOSITE),
-        ("WEIGHTED_DEPTH", WEIGHTED_DEPTH),
-        ("DECAL", DECAL),
-        ("DECAL_MAPS", DECAL_MAPS),
-        ("PARTICLE", PARTICLE),
-        ("PARTICLE_MAP", PARTICLE_MAP),
-        ("PARTICLE_DEPTH", PARTICLE_DEPTH),
-        ("PARTICLE_DEPTH_MS", PARTICLE_DEPTH_MS),
-        ("EXPOSURE_LUMINANCE", EXPOSURE_LUMINANCE),
-        ("EXPOSURE_ADAPT", EXPOSURE_ADAPT),
-        ("EXPOSURE_HISTOGRAM", EXPOSURE_HISTOGRAM),
-        ("EXPOSURE_ADAPT_HISTOGRAM", EXPOSURE_ADAPT_HISTOGRAM),
-        ("FOG_LIGHT", FOG_LIGHT),
-        ("FOG_SUM", FOG_SUM),
-        ("FOG_APPLY", FOG_APPLY),
-        ("FOG_APPLY_MS", FOG_APPLY_MS),
-        ("FOG_BLOCK", FOG_BLOCK),
-        ("PICK", PICK),
-        ("SUBSURFACE", SUBSURFACE),
-        ("SUBSURFACE_MAPS", SUBSURFACE_MAPS),
-        ("SUBSURFACE_BLUR", SUBSURFACE_BLUR),
-        ("SUBSURFACE_COMPOSITE", SUBSURFACE_COMPOSITE),
-        ("SUBSURFACE_COMPOSITE_MS", SUBSURFACE_COMPOSITE_MS),
-        ("MOTION", MOTION),
-        ("MOTION_VIEW", MOTION_VIEW),
-        ("PICK_RESOLVE", PICK_RESOLVE),
-        ("PICK_MAPS", PICK_MAPS),
-        ("PICK_TEXTURE_MAPS", PICK_TEXTURE_MAPS),
-        ("CLUSTER", CLUSTER),
-        ("TAA_RESOLVE", TAA_RESOLVE),
-        ("TAA_RESOLVE_MS", TAA_RESOLVE_MS),
-        ("TAA_COPY", TAA_COPY),
-        ("FEATURE_ROWS", FEATURE_ROWS),
-        ("LIGHT_DEPTH", LIGHT_DEPTH),
-        ("LIGHT_DEPTH_MS", LIGHT_DEPTH_MS),
-        ("LIGHT_DEPTH_CLEAR", LIGHT_DEPTH_CLEAR),
-        ("LIGHT_DEPTH_CLEAR_MS", LIGHT_DEPTH_CLEAR_MS),
-        ("LIGHT_FIT", LIGHT_FIT),
-        ("MOMENT_COMPOSITE", MOMENT_COMPOSITE),
-        ("MOMENT_DEPTH", MOMENT_DEPTH),
-        ("MOMENT_SMAA_EDGES", MOMENT_SMAA_EDGES),
-        ("MOMENT_LIT", MOMENT_LIT),
-        ("MOMENT_STANDARD_MAPS", MOMENT_STANDARD_MAPS),
-        ("MOMENT_UNLIT", MOMENT_UNLIT),
-        ("MOMENT_UNLIT_MAP", MOMENT_UNLIT_MAP),
-        ("MOMENT_SPRITE", MOMENT_SPRITE),
-        ("MOMENT_SPRITE_MAP", MOMENT_SPRITE_MAP),
-        ("MOMENT_SMAA_BLEND", MOMENT_SMAA_BLEND),
-        ("MOMENT_SMAA_RESOLVE", MOMENT_SMAA_RESOLVE),
-        ("BOUNCE_TRACE", BOUNCE_TRACE),
-        ("BOUNCE_DENOISE", BOUNCE_DENOISE),
-        ("BACKGROUND_CLOUDS", BACKGROUND_CLOUDS),
-        ("BACKGROUND_CLOUDS_ATMOSPHERE", BACKGROUND_CLOUDS_ATMOSPHERE),
-        ("CLOUD_MARCH", CLOUD_MARCH),
-        ("CLOUD_MARCH_ATMOSPHERE", CLOUD_MARCH_ATMOSPHERE),
-        ("BACKGROUND_CLOUDS_HISTORY", BACKGROUND_CLOUDS_HISTORY),
-        (
-            "BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY",
-            BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY,
-        ),
-        ("BACKGROUND_CLOUD_LAYERS", BACKGROUND_CLOUD_LAYERS),
-        ("CLOUD_MARCH_LAYERS", CLOUD_MARCH_LAYERS),
-        ("CLOUD_SHADOW_LAYERS", CLOUD_SHADOW_LAYERS),
-        ("BACKGROUND_ATMOSPHERE_STARS", BACKGROUND_ATMOSPHERE_STARS),
-        (
-            "BACKGROUND_CLOUD_LAYERS_HISTORY",
-            BACKGROUND_CLOUD_LAYERS_HISTORY,
-        ),
-        ("SINGLE_COMPOSITE", SINGLE_COMPOSITE),
-        ("SINGLE_DEPTH", SINGLE_DEPTH),
-        ("LIGHT_MAP_VIEW", LIGHT_MAP_VIEW),
-        ("LIGHT_MAP_VIEW_MAPS", LIGHT_MAP_VIEW_MAPS),
-        ("DEBUG_LIT_CHANNEL", DEBUG_LIT_CHANNEL),
-        ("DEBUG_LIT_CHANNEL_MAPS", DEBUG_LIT_CHANNEL_MAPS),
-        ("MOTION_BLUR_SETUP", MOTION_BLUR_SETUP),
-        ("MOTION_BLUR_SETUP_MS", MOTION_BLUR_SETUP_MS),
-        ("MOTION_BLUR_LONGEST", MOTION_BLUR_LONGEST),
-        ("MOTION_BLUR_SPREAD", MOTION_BLUR_SPREAD),
-        ("MOTION_BLUR_GATHER", MOTION_BLUR_GATHER),
-        ("LOCAL_EXPOSURE_LIGHT", LOCAL_EXPOSURE_LIGHT),
-        ("LOCAL_EXPOSURE_GRID", LOCAL_EXPOSURE_GRID),
-        ("LOCAL_EXPOSURE_ATLAS", LOCAL_EXPOSURE_ATLAS),
-        ("CULL_ORDER", CULL_ORDER),
-        ("CULL_ORDER_PREFIX", CULL_ORDER_PREFIX),
-        ("CULL_ORDER_PLACE", CULL_ORDER_PLACE),
-        ("BOUNCE_MEASURE", BOUNCE_MEASURE),
-        ("BOUNCE_ESTIMATE", BOUNCE_ESTIMATE),
-        ("CUSTOM_FIRST", CUSTOM_FIRST),
-    ];
+    /// True for a pipeline that draws into a second color target of `format::R16_FLOAT` beside its
+    /// color format: the weighted layer's builds (`permutation::WEIGHTED`), and its depth copy.
+    pub const fn draws_two_targets(template: u32, permutation: u32) -> bool {
+        permutation & super::permutation::WEIGHTED != 0 || template == WEIGHTED_DEPTH
+    }
+
+    /// True for a template that shades with the standard material, with or without its maps, or
+    /// with the pre-integrated lookups that load for light under the surface.
+    pub const fn is_standard_lit(template: u32) -> bool {
+        matches!(
+            template,
+            INSTANCED_LIT
+                | INSTANCED_STANDARD_MAPS
+                | INSTANCED_LIT_LOOKUP
+                | INSTANCED_STANDARD_MAPS_LOOKUP
+        )
+    }
+
+    /// True for a template that shades with the standard material's maps, with or without the
+    /// pre-integrated lookup for light under the surface.
+    pub const fn is_standard_maps(template: u32) -> bool {
+        matches!(
+            template,
+            INSTANCED_STANDARD_MAPS | INSTANCED_STANDARD_MAPS_LOOKUP
+        )
+    }
+
+    /// The template that draws the same standard material with the pre-integrated lookup for light
+    /// under the surface, or `None` for another template.
+    pub const fn lookup_of(template: u32) -> Option<u32> {
+        match template {
+            INSTANCED_LIT => Some(INSTANCED_LIT_LOOKUP),
+            INSTANCED_STANDARD_MAPS => Some(INSTANCED_STANDARD_MAPS_LOOKUP),
+            _ => None,
+        }
+    }
+
+    /// The moment layer's colour template for a mesh template, or 0 for one that has no moment
+    /// build. Six mesh templates draw in the layer: the standard material with and without maps,
+    /// both basic materials, and sprites with and without a map. Their colour builds are entries of
+    /// their own, because the shader build names a first-use file by the names of a build's bits,
+    /// and a shared value would pull another template's builds into the moment files (decision
+    /// record D-261).
+    pub const fn moment_colour(template: u32) -> u32 {
+        match template {
+            INSTANCED_LIT | INSTANCED_LIT_LOOKUP => MOMENT_LIT,
+            INSTANCED_STANDARD_MAPS | INSTANCED_STANDARD_MAPS_LOOKUP => MOMENT_STANDARD_MAPS,
+            INSTANCED_UNLIT => MOMENT_UNLIT,
+            INSTANCED_UNLIT_MAP => MOMENT_UNLIT_MAP,
+            SPRITE => MOMENT_SPRITE,
+            SPRITE_MAP => MOMENT_SPRITE_MAP,
+            _ => 0,
+        }
+    }
 }
 
 /// The bind group layouts that each engine template's pipeline binds, group by group, as the
@@ -2726,6 +2674,13 @@ pub mod groups {
         &[layout::PARTICLE_SCENE_DEPTH, layout::INSTANCES],
         &[layout::TEXTURES],
     ];
+    /// [`PARTICLE_MESH`] for the lit templates, whose frame group the vertex shader reads.
+    const PARTICLE_LIT_MESH: &[&[u32]] = &[
+        &[layout::PARTICLE_FRAME],
+        PARTICLE_MESH[1],
+        PARTICLE_MESH[2],
+        PARTICLE_MESH[3],
+    ];
     /// The groups of the one-sample layer's composite: the layer's own group, then the groups that
     /// the meshes, custom materials and particles of the camera's transparent pass leave bound at
     /// the higher indices of the render pass that the composite joins. Its pipeline reads none of them, and a WebGL2
@@ -2770,11 +2725,13 @@ pub mod groups {
     /// Every engine template with its groups, by template id.
     const TABLE: &[(u32, &[&[u32]])] = &[
         (template::INSTANCED_LIT, MESH),
+        (template::INSTANCED_LIT_LOOKUP, MESH),
         (template::INSTANCED_UNLIT, MESH),
         (template::INSTANCED_TEXCOORDS, MESH),
         (template::DEBUG_LINES, MESH),
         (template::INSTANCED_UNLIT_MAP, MESH),
         (template::INSTANCED_STANDARD_MAPS, MESH),
+        (template::INSTANCED_STANDARD_MAPS_LOOKUP, MESH),
         (template::FINAL, own!(layout::FINAL)),
         (template::SHADOW_DEPTH, MESH),
         (template::BACKGROUND, BACKGROUND),
@@ -2836,6 +2793,7 @@ pub mod groups {
         (template::AO_DEPTH_MS, own!(layout::AO_DEPTH_MS)),
         (template::AO, own!(layout::AO)),
         (template::AO_DENOISE, own!(layout::AO)),
+        (template::CAPSULE, own!(layout::CAPSULE)),
         (template::BOUNCE_TRACE, own!(layout::BOUNCE)),
         (template::BOUNCE_DENOISE, own!(layout::BOUNCE)),
         (template::BOUNCE_MEASURE, own!(layout::BOUNCE)),
@@ -2907,9 +2865,41 @@ pub mod groups {
             ],
         ),
         (
+            template::CLOUD_KEPT,
+            &[
+                &[layout::FRAME],
+                &[layout::CLOUDS],
+                &[layout::CLOUD_HISTORY],
+            ],
+        ),
+        (
+            template::CLOUD_KEPT_ATMOSPHERE,
+            &[
+                &[layout::FRAME],
+                &[layout::CLOUDS_ATMOSPHERE],
+                &[layout::CLOUD_HISTORY],
+            ],
+        ),
+        (
+            template::CLOUD_KEPT_LAYERS,
+            &[
+                &[layout::FRAME],
+                &[layout::CLOUDS_ATMOSPHERE],
+                &[layout::CLOUD_HISTORY],
+            ],
+        ),
+        (
             template::CLOUD_SHADOW_LAYERS,
             &[&[layout::BACKGROUND_LAYER], &[layout::CLOUDS_ATMOSPHERE]],
         ),
+        (template::CLOUD_BUBBLES, &[]),
+        (
+            template::CLOUD_LIGHT,
+            &[&[layout::CLOUDS_ATMOSPHERE], &[layout::CLOUDS_ATMOSPHERE]],
+        ),
+        (template::SUN_REACH, &[&[layout::SUN_REACH]]),
+        (template::UPSCALE_CONVERT, own!(layout::TAA)),
+        (template::UPSCALE_TEMPORAL, own!(layout::TAA)),
         (
             template::BACKGROUND_CLOUD_LAYERS_HISTORY,
             &[
@@ -2920,6 +2910,9 @@ pub mod groups {
         ),
         (template::SHADOW_CUTOUT, MESH),
         (template::SHADOW_CUTOUT_MAP, MESH),
+        (template::SHADOW_TINT, MESH),
+        (template::SHADOW_TINT_CUTOUT, MESH),
+        (template::SHADOW_TINT_CUTOUT_MAP, MESH),
         (template::VIEW_COPY, own!(layout::VIEW_COPY)),
         (template::ACCUMULATE, own!(layout::ACCUMULATE)),
         (template::EXPOSURE_ADAPT_HISTOGRAM, own!(layout::EXPOSURE)),
@@ -2948,6 +2941,10 @@ pub mod groups {
         (template::SSR_TRACE, own!(layout::SSR_TRACE)),
         (template::PARTICLE, PARTICLE_MESH),
         (template::PARTICLE_MAP, PARTICLE_MESH),
+        (template::PARTICLE_LIT, PARTICLE_LIT_MESH),
+        (template::PARTICLE_LIT_MAP, PARTICLE_LIT_MESH),
+        (template::PARTICLE_STRIP, PARTICLE_MESH),
+        (template::PARTICLE_STRIP_LIT, PARTICLE_LIT_MESH),
         (template::PARTICLE_DEPTH, own!(layout::VIEW_COPY)),
         (template::PARTICLE_DEPTH_MS, own!(layout::PARTICLE_DEPTH_MS)),
         (template::FOG_LIGHT, &[&[layout::FRAME], &[layout::BLOOM]]),
@@ -3215,138 +3212,24 @@ pub fn decode(words: &[u32]) -> impl Iterator<Item = Result<Command<'_>, DecodeE
     })
 }
 
-/// The bind group layouts that the generated table lists, by name. Each id names one layout: two
-/// layouts at one id make the render worker refuse to start.
-const GENERATED_LAYOUTS: &[(&str, u32)] = &[
-    ("FRAME", layout::FRAME),
-    ("CULL", layout::CULL),
-    ("DRAWS", layout::DRAWS),
-    ("INSTANCES", layout::INSTANCES),
-    ("FINAL", layout::FINAL),
-    ("TEXTURES", layout::TEXTURES),
-    ("MATERIAL_MAPS", layout::MATERIAL_MAPS),
-    ("MATERIAL_MAPS_PARALLAX", layout::MATERIAL_MAPS_PARALLAX),
-    ("MATERIAL_MAPS_SCENE", layout::MATERIAL_MAPS_SCENE),
-    ("FRAME_PARALLAX", layout::FRAME_PARALLAX),
-    ("DEPTH", layout::DEPTH),
-    ("LIGHT_CLUSTERS", layout::LIGHT_CLUSTERS),
-    ("LIGHT_DEPTH", layout::LIGHT_DEPTH),
-    ("LIGHT_DEPTH_MS", layout::LIGHT_DEPTH_MS),
-    ("BLOOM", layout::BLOOM),
-    ("FINAL_BLOOM", layout::FINAL_BLOOM),
-    ("JOINTS", layout::JOINTS),
-    ("SKIN", layout::SKIN),
-    ("COMPUTE_RGBA16_FLOAT", layout::COMPUTE_RGBA16_FLOAT),
-    ("COMPUTE_R32_FLOAT", layout::COMPUTE_R32_FLOAT),
-    ("COMPUTE_RGBA8_UNORM", layout::COMPUTE_RGBA8_UNORM),
-    ("COMPUTE_INSTANCE_BUFFERS", layout::COMPUTE_INSTANCE_BUFFERS),
-    (
-        "COMPUTE_HISTORY_RGBA16_FLOAT",
-        layout::COMPUTE_HISTORY_RGBA16_FLOAT,
-    ),
-    (
-        "COMPUTE_HISTORY_R32_FLOAT",
-        layout::COMPUTE_HISTORY_R32_FLOAT,
-    ),
-    (
-        "COMPUTE_HISTORY_RGBA8_UNORM",
-        layout::COMPUTE_HISTORY_RGBA8_UNORM,
-    ),
-    ("FULLSCREEN_HISTORY", layout::FULLSCREEN_HISTORY),
-    ("FEATURE_ROWS", layout::FEATURE_ROWS),
-    ("DEPTH_PYRAMID", layout::DEPTH_PYRAMID),
-    ("AO_DEPTH", layout::AO_DEPTH),
-    ("AO_DEPTH_MS", layout::AO_DEPTH_MS),
-    ("AO", layout::AO),
-    ("BACKGROUND", layout::BACKGROUND),
-    ("CLOUDS", layout::CLOUDS),
-    ("CLOUDS_ATMOSPHERE", layout::CLOUDS_ATMOSPHERE),
-    ("CLOUD_HISTORY", layout::CLOUD_HISTORY),
-    ("INSTANCE_INDEX", layout::INSTANCE_INDEX),
-    ("EFFECT", layout::EFFECT),
-    ("EFFECT_DEPTH_MS", layout::EFFECT_DEPTH_MS),
-    ("EFFECT_BLOOM", layout::EFFECT_BLOOM),
-    ("EFFECT_BLOOM_DEPTH_MS", layout::EFFECT_BLOOM_DEPTH_MS),
-    ("BACKGROUND_LAYER", layout::BACKGROUND_LAYER),
-    ("FINAL_EFFECTS", layout::FINAL_EFFECTS),
-    ("FINAL_EFFECTS_DEPTH_MS", layout::FINAL_EFFECTS_DEPTH_MS),
-    ("VIEW_COPY", layout::VIEW_COPY),
-    ("ACCUMULATE", layout::ACCUMULATE),
-    ("DOF_COMPOSITE", layout::DOF_COMPOSITE),
-    ("DOF_COMPOSITE_MS", layout::DOF_COMPOSITE_MS),
-    ("MOTION_FRAME", layout::MOTION_FRAME),
-    ("SSR_REDUCE", layout::SSR_REDUCE),
-    ("SSR_TRACE", layout::SSR_TRACE),
-    ("BOUNCE", layout::BOUNCE),
-    ("WEIGHTED_COMPOSITE", layout::WEIGHTED_COMPOSITE),
-    ("WEIGHTED_DEPTH_MS", layout::WEIGHTED_DEPTH_MS),
-    ("TRANSMISSION_COPY_MS", layout::TRANSMISSION_COPY_MS),
-    ("CLUSTER_CULL", layout::CLUSTER_CULL),
-    ("TAA", layout::TAA),
-    ("TAA_MS", layout::TAA_MS),
-    ("SUBSURFACE_BLUR", layout::SUBSURFACE_BLUR),
-    ("SUBSURFACE_COMPOSITE", layout::SUBSURFACE_COMPOSITE),
-    ("SUBSURFACE_COMPOSITE_MS", layout::SUBSURFACE_COMPOSITE_MS),
-    ("DECAL_DEPTH", layout::DECAL_DEPTH),
-    ("DECAL_DEPTH_MS", layout::DECAL_DEPTH_MS),
-    ("DECAL_FRAME", layout::DECAL_FRAME),
-    ("MATERIAL_SCENE", layout::MATERIAL_SCENE),
-    ("PARTICLE", layout::PARTICLE),
-    ("PARTICLE_SCENE_DEPTH", layout::PARTICLE_SCENE_DEPTH),
-    ("PARTICLE_DEPTH_MS", layout::PARTICLE_DEPTH_MS),
-    ("ATMOSPHERE", layout::ATMOSPHERE),
-    ("EXPOSURE", layout::EXPOSURE),
-    ("MOMENT_COMPOSITE", layout::MOMENT_COMPOSITE),
-    ("MOMENT_DEPTH_MS", layout::MOMENT_DEPTH_MS),
-    ("MOMENT_FRAME", layout::MOMENT_FRAME),
-    ("MOMENT_SMAA_EDGES", layout::MOMENT_SMAA_EDGES),
-    ("MOMENT_SMAA_BLEND", layout::MOMENT_SMAA_BLEND),
-    ("MOMENT_SMAA_RESOLVE", layout::MOMENT_SMAA_RESOLVE),
-];
-
 /// The TypeScript constants for the replay loop, generated from the definitions above.
 pub fn typescript_constants() -> String {
     let mut out = String::from(
         "// Generated by `cargo test -p null3d-gpu` from crates/null3d-gpu/src/drawlist.rs.\n\
          // Do not edit: set NULL3D_UPDATE_GENERATED=1 and run that command to rewrite it.\n\n",
     );
-    for op in Op::ALL {
+    for &op in Op::ALL {
         out.push_str(&format!("export const OP_{} = {};\n", op.name(), op as u8));
     }
     out.push_str(&format!("\nexport const NO_TARGET = {NO_TARGET};\n\n"));
+    let type_names: Vec<String> = vertex::Type::ALL.iter().map(|ty| ty.name()).collect();
+    let vertex_types: Vec<(&str, u32)> = type_names
+        .iter()
+        .zip(vertex::Type::ALL)
+        .map(|(name, &ty)| (name.as_str(), ty as u32))
+        .collect();
     let groups: &[(&str, &[(&str, u32)])] = &[
-        (
-            "FORMAT",
-            &[
-                ("NONE", format::NONE),
-                ("CANVAS", format::CANVAS),
-                ("RGBA8_UNORM", format::RGBA8_UNORM),
-                ("BGRA8_UNORM", format::BGRA8_UNORM),
-                ("RGBA16_FLOAT", format::RGBA16_FLOAT),
-                ("DEPTH24_PLUS", format::DEPTH24_PLUS),
-                ("DEPTH32_FLOAT", format::DEPTH32_FLOAT),
-                ("RGBA32_FLOAT", format::RGBA32_FLOAT),
-                ("R32_UINT", format::R32_UINT),
-                ("RGBA8_UNORM_SRGB", format::RGBA8_UNORM_SRGB),
-                ("RG11B10_UFLOAT", format::RG11B10_UFLOAT),
-                ("ASTC_4X4_UNORM", format::ASTC_4X4_UNORM),
-                ("ASTC_4X4_UNORM_SRGB", format::ASTC_4X4_UNORM_SRGB),
-                ("BC7_RGBA_UNORM", format::BC7_RGBA_UNORM),
-                ("BC7_RGBA_UNORM_SRGB", format::BC7_RGBA_UNORM_SRGB),
-                ("ETC2_RGB8_UNORM", format::ETC2_RGB8_UNORM),
-                ("ETC2_RGB8_UNORM_SRGB", format::ETC2_RGB8_UNORM_SRGB),
-                ("ETC2_RGBA8_UNORM", format::ETC2_RGBA8_UNORM),
-                ("ETC2_RGBA8_UNORM_SRGB", format::ETC2_RGBA8_UNORM_SRGB),
-                ("RGB9E5_UFLOAT", format::RGB9E5_UFLOAT),
-                ("R32_FLOAT", format::R32_FLOAT),
-                ("BC6H_RGB_UFLOAT", format::BC6H_RGB_UFLOAT),
-                ("DEPTH16_UNORM", format::DEPTH16_UNORM),
-                ("RGBA32_UINT", format::RGBA32_UINT),
-                ("RG16_FLOAT", format::RG16_FLOAT),
-                ("R16_FLOAT", format::R16_FLOAT),
-                ("R8_UNORM", format::R8_UNORM),
-            ],
-        ),
+        ("FORMAT", format::NAMES),
         (
             "VIEW",
             &[
@@ -3357,140 +3240,21 @@ pub fn typescript_constants() -> String {
                 ("CUBE_FACES", view::CUBE_FACES),
             ],
         ),
-        (
-            "ADDRESS",
-            &[
-                ("CLAMP_TO_EDGE", address::CLAMP_TO_EDGE),
-                ("REPEAT", address::REPEAT),
-                ("MIRROR_REPEAT", address::MIRROR_REPEAT),
-            ],
-        ),
-        (
-            "FILTER",
-            &[("NEAREST", filter::NEAREST), ("LINEAR", filter::LINEAR)],
-        ),
-        (
-            "COMPARE",
-            &[
-                ("NONE", compare::NONE),
-                ("NEVER", compare::NEVER),
-                ("LESS", compare::LESS),
-                ("EQUAL", compare::EQUAL),
-                ("LESS_EQUAL", compare::LESS_EQUAL),
-                ("GREATER", compare::GREATER),
-                ("NOT_EQUAL", compare::NOT_EQUAL),
-                ("GREATER_EQUAL", compare::GREATER_EQUAL),
-                ("ALWAYS", compare::ALWAYS),
-            ],
-        ),
-        (
-            "UPLOAD",
-            &[
-                ("PREMULTIPLIED_ALPHA", upload_flags::PREMULTIPLIED_ALPHA),
-                ("RELEASE", upload_flags::RELEASE),
-            ],
-        ),
-        (
-            "INDEX_FORMAT",
-            &[
-                ("UINT16", index_format::UINT16),
-                ("UINT32", index_format::UINT32),
-            ],
-        ),
-        (
-            "PASS",
-            &[
-                ("CLEAR_COLOR", pass_flags::CLEAR_COLOR),
-                ("CLEAR_DEPTH", pass_flags::CLEAR_DEPTH),
-                ("STORE_COLOR", pass_flags::STORE_COLOR),
-                ("STORE_DEPTH", pass_flags::STORE_DEPTH),
-            ],
-        ),
-        (
-            "RESOURCE",
-            &[
-                ("BUFFER", resource_kind::BUFFER),
-                ("TEXTURE", resource_kind::TEXTURE),
-                ("SAMPLER", resource_kind::SAMPLER),
-            ],
-        ),
-        ("LAYOUT", GENERATED_LAYOUTS),
+        ("ADDRESS", address::NAMES),
+        ("FILTER", filter::NAMES),
+        ("COMPARE", compare::NAMES),
+        ("UPLOAD", upload_flags::NAMES),
+        ("INDEX_FORMAT", index_format::NAMES),
+        ("PASS", pass_flags::NAMES),
+        ("RESOURCE", resource_kind::NAMES),
+        ("LAYOUT", layout::NAMES),
         ("PERMUTATION", &permutation::NAMES),
-        (
-            "VERTEX",
-            &[
-                ("UV0", vertex::UV0),
-                ("UV1", vertex::UV1),
-                ("TANGENT", vertex::TANGENT),
-                ("COLOR", vertex::COLOR),
-                ("JOINTS", vertex::JOINTS),
-                ("WEIGHTS", vertex::WEIGHTS),
-                ("MORPH", vertex::MORPH),
-                ("ALL", vertex::ALL),
-                ("CARDS", vertex::CARDS),
-                ("CARD_RANK_SCALE", vertex::CARD_RANK_SCALE),
-                ("INSTANCE_LOCATION", vertex::INSTANCE_LOCATION),
-            ],
-        ),
-        (
-            "VERTEX_TYPE",
-            &[
-                ("F32", vertex::Type::F32 as u32),
-                ("UNORM8", vertex::Type::Unorm8 as u32),
-                ("SNORM8", vertex::Type::Snorm8 as u32),
-                ("UNORM16", vertex::Type::Unorm16 as u32),
-                ("SNORM16", vertex::Type::Snorm16 as u32),
-                ("UINT8", vertex::Type::Uint8 as u32),
-                ("SINT8", vertex::Type::Sint8 as u32),
-                ("UINT16", vertex::Type::Uint16 as u32),
-                ("SINT16", vertex::Type::Sint16 as u32),
-            ],
-        ),
-        (
-            "STATE",
-            &[
-                ("CULL_NONE", state_flags::CULL_NONE),
-                ("LINE_LIST", state_flags::LINE_LIST),
-                ("CULL_FRONT", state_flags::CULL_FRONT),
-                ("NO_DEPTH_WRITE", state_flags::NO_DEPTH_WRITE),
-                ("NO_DEPTH_TEST", state_flags::NO_DEPTH_TEST),
-                ("BLEND", state_flags::BLEND),
-                ("BLEND_NORMAL", state_flags::BLEND_NORMAL),
-                ("BLEND_ADDITIVE", state_flags::BLEND_ADDITIVE),
-                ("BLEND_MULTIPLY", state_flags::BLEND_MULTIPLY),
-                ("DEPTH_EQUAL", state_flags::DEPTH_EQUAL),
-                ("NO_COLOR_WRITE", state_flags::NO_COLOR_WRITE),
-                ("ALPHA_TO_COVERAGE", state_flags::ALPHA_TO_COVERAGE),
-                ("DEPTH_OR_EQUAL", state_flags::DEPTH_OR_EQUAL),
-                ("CLOUD_SHADOWS_ONLY", state_flags::CLOUD_SHADOWS_ONLY),
-            ],
-        ),
-        ("TEMPLATE", &template::NAMES),
-        (
-            "BUFFER_USAGE",
-            &[
-                ("MAP_READ", buffer_usage::MAP_READ),
-                ("COPY_SRC", buffer_usage::COPY_SRC),
-                ("COPY_DST", buffer_usage::COPY_DST),
-                ("INDEX", buffer_usage::INDEX),
-                ("VERTEX", buffer_usage::VERTEX),
-                ("UNIFORM", buffer_usage::UNIFORM),
-                ("STORAGE", buffer_usage::STORAGE),
-                ("INDIRECT", buffer_usage::INDIRECT),
-                ("DROP_COUNTED", buffer_usage::DROP_COUNTED),
-            ],
-        ),
-        (
-            "TEXTURE_USAGE",
-            &[
-                ("COPY_SRC", texture_usage::COPY_SRC),
-                ("COPY_DST", texture_usage::COPY_DST),
-                ("TEXTURE_BINDING", texture_usage::TEXTURE_BINDING),
-                ("STORAGE_BINDING", texture_usage::STORAGE_BINDING),
-                ("RENDER_ATTACHMENT", texture_usage::RENDER_ATTACHMENT),
-                ("TRANSIENT_ATTACHMENT", texture_usage::TRANSIENT_ATTACHMENT),
-            ],
-        ),
+        ("VERTEX", vertex::NAMES),
+        ("VERTEX_TYPE", &vertex_types),
+        ("STATE", state_flags::NAMES),
+        ("TEMPLATE", template::NAMES),
+        ("BUFFER_USAGE", buffer_usage::NAMES),
+        ("TEXTURE_USAGE", texture_usage::NAMES),
         (
             "SIZE",
             &[
@@ -3524,6 +3288,7 @@ pub fn typescript_constants() -> String {
                 ("CULL_OCCLUSION_BYTES", sizes::CULL_OCCLUSION_BYTES),
                 ("CULL_PARAMS_BYTES", sizes::CULL_PARAMS_BYTES),
                 ("LINE_VERTEX_BYTES", sizes::LINE_VERTEX_BYTES),
+                ("CAPSULE_RECORD_BYTES", sizes::CAPSULE_RECORD_BYTES),
                 ("SHADOW_UNIFORM_BYTES", sizes::SHADOW_UNIFORM_BYTES),
                 (
                     "SHADOW_TILES_UNIFORM_BYTES",
@@ -3677,11 +3442,15 @@ mod tests {
                 shift(sizes::ROW_VALUES_PER_TEXTURE_ROW)
             ),
             // The texel of a material's row where the maps' own transforms start, one per vec4f:
-            // the last eighteen of the row's texels, two for each of the nine map row slots above
-            // the base color map's.
+            // eighteen texels, two for each of the nine map row slots above the base color map's.
+            // The wetness vec4f follows them as the row's last texel.
             format!(
                 "const MATERIAL_MAP_UV_TEXEL: u32 = {}u;",
-                sizes::MATERIAL_BYTES / 16 - 18
+                sizes::MATERIAL_BYTES / 16 - 19
+            ),
+            format!(
+                "const MATERIAL_WETNESS_TEXEL: u32 = {}u;",
+                sizes::MATERIAL_BYTES / 16 - 1
             ),
             format!("const CELL_SHIFT: u32 = {}u;", sizes::CELL_SHIFT),
             format!("const MAX_CELLS: u32 = {}u;", sizes::MAX_CELLS),
@@ -4128,7 +3897,7 @@ mod tests {
 
     #[test]
     fn engine_templates_have_unique_ids_below_the_custom_ones() {
-        assert_eq!(template::CUSTOM_FIRST, 132);
+        assert_eq!(template::CUSTOM_FIRST, 147);
         let mut ids: Vec<u32> = typescript_constants()
             .lines()
             .filter_map(|line| line.strip_prefix("export const TEMPLATE_"))
@@ -4166,10 +3935,12 @@ mod tests {
 
     #[test]
     fn every_format_code_is_unique_and_has_a_block_size() {
-        for (k, &code) in format::ALL.iter().enumerate() {
+        for (k, &(name, code)) in format::NAMES.iter().enumerate() {
             assert!(
-                !format::ALL[k + 1..].contains(&code),
-                "format {code} is listed twice"
+                format::NAMES[k + 1..]
+                    .iter()
+                    .all(|&(_, other)| other != code),
+                "format {name} shares the code {code}"
             );
             assert!(code < format::CODES);
             assert!(format::is_known(code));
@@ -4322,7 +4093,7 @@ mod tests {
     #[test]
     fn generated_layout_ids_are_unique() {
         let mut ids = std::collections::BTreeMap::new();
-        for &(name, id) in GENERATED_LAYOUTS {
+        for &(name, id) in layout::NAMES {
             if let Some(first) = ids.insert(id, name) {
                 panic!("{name} and {first} both take layout {id}");
             }

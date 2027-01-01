@@ -1,7 +1,7 @@
 ---
 id: cli/null3d
 title: "The `null3d` command"
-summary: "create, upgrade, shot, replay, timed scripts, test, bench frames, bench start, mcp, check-addon, lighting-report, assets (including lightmap, uv-audit, impostor, pad and audit), shaders record, shaders verify."
+summary: "create, upgrade, shot, replay, timed scripts, test, bench frames, bench start, mcp, check-addon, lighting-report, assets (including masks, lightmap, uv-audit, impostor, pad and audit), shaders record, shaders verify."
 ---
 
 # The `null3d` command
@@ -31,7 +31,7 @@ The command needs Node 20.19 or later, or Node 22.12 or later, as Vite 8 does.
 | [`mcp`](#mcp) | Connect a coding agent to the live scene. |
 | [`check-addon`](#check-addon) | Run the engine's checks for add-ons on a package. |
 | [`lighting-report`](#lighting-report) | Read the scene's lighting report in a headless browser, and fail for a lighting fault. |
-| [`assets`](#assets) | Optimize and convert models and textures, bake impostor atlases, and audit a model's images. |
+| [`assets`](#assets) | Optimize and convert models and textures, bake surface masks and impostor atlases, and audit a model's images. |
 | [`shaders record`](#shaders-record) | Record the shader words that your pages draw with. |
 | [`shaders verify`](#shaders-verify) | Check a production build against its shader list. |
 | [Where the commands draw](#where-the-commands-draw) | Which GPU and browser each command uses. |
@@ -554,7 +554,7 @@ Each run holds these fields:
 | `order`, `missing` | The marks from the earliest, and the marks that the canvas did not hold when the run ended |
 | `performanceMarks` | The same marks from the page's performance timeline, at full precision |
 | `pipelines` | The first frame's pipeline count from the canvas |
-| `pipelineLists` | Each pipeline list that the engine stored: its `key`, its `conditions` as the engine stores them, its length in `words`, and its `render` and `compute` pipelines |
+| `pipelineLists` | Each pipeline list that the engine stored: its `key`, its `conditions` as the engine stores them, its number of `commands`, and its `render` and `compute` pipelines |
 | `listedPipelines`, `pipelinesAgree` | The stored list's pipelines, and `true` when they equal the canvas's count. `false` is a fault in the engine |
 | `shaderText` | The shader text of the page and its workers: `glslBytes` and `programs` on WebGL2, `wgslBytes` and `modules` on WebGPU |
 | `mayReuseShaders` | `true` for each run after the first under its profile, which can take its compiled shaders from your GPU driver's cache. `false` does not make a run cold: an earlier command or another tool can have left the same shaders in that cache |
@@ -683,7 +683,7 @@ It checks the add-on in the folder that you name, or in the current folder witho
 | Gate | What it checks |
 | --- | --- |
 | package | the folder has a manifest with a name and an entry file |
-| public API | the add-on's shipped code reaches the engine only through `@null3d/engine`, `@null3d/engine/version`, `@null3d/engine/stats` and the maths entry, `@null3d/engine/math` with its sub-paths; another package that it names loads on its own |
+| public API | the add-on's shipped code reaches the engine only through `@null3d/engine`, `@null3d/engine/version`, `@null3d/engine/stats`, the [ground entry](../api/ground.md) `@null3d/engine/ground`, the [lamps entry](../api/lights.md#patterns-of-real-lamps) `@null3d/engine/lamps` and the maths entry, `@null3d/engine/math` with its sub-paths; another package that it names loads on its own |
 | interface | the entry declares the plugin interface range that it works with, or, for a `@null3d/...` package, pins the exact engine version |
 | shaders | a build compiles the add-on's WGSL for WebGPU and WebGL2 |
 | sizes | each file that the add-on loads after the start holds to its budget: its own code to the budget for code, and the compiled WGSL that the build inlined in it to the budget for shader builds. The gate warns, and does not fail, when a file goes over a budget |
@@ -691,7 +691,7 @@ It checks the add-on in the folder that you name, or in the current folder witho
 | cost | the page's cost per frame, measured on each quality preset |
 | allocation | the bytes per frame that the add-on's own code allocates, on each quality preset |
 
-A file of the add-on's own code holds to 64 KiB as it is, 24 KiB after gzip and 18.5 KiB after Brotli. A built file of its compiled shaders holds to 8 MiB as it is. It holds to 1.5 MiB after gzip and 128 KiB after Brotli.
+A file of the add-on's own code holds to 80 KiB as it is, 28 KiB after gzip and 22 KiB after Brotli. A built file of its compiled shaders holds to 8 MiB as it is. It holds to 1.5 MiB after gzip and 128 KiB after Brotli.
 
 The shader and size gates build the add-on with the Vite and the null3D plugin that it installs. The page gates take the page of the first test in `null3d.json`, or the page that `--page` names. The page gates are skipped when there is no page.
 
@@ -737,7 +737,7 @@ The report gives the environment, the reflection probes and the probe grid. It g
 
 ## assets
 
-The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js), [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js), [uv-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/uv-audit.js), [texture-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/texture-audit.js), [lightmap-report.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-report.js), [lightmap-diff.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-diff.js) and [budget.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/budget.js).
+The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [masks.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/masks.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js), [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js), [uv-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/uv-audit.js), [texture-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/texture-audit.js), [lightmap-report.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-report.js), [lightmap-diff.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-diff.js) and [budget.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/budget.js).
 
 `assets optimize` makes glTF models smaller and faster to load and draw. It merges equal meshes, materials and textures into one copy. It stores each mesh's vertices as 8-bit and 16-bit integers, in the order that the GPU reads them fastest. It stores each animation clip at the rate of keys that the engine keeps, so the engine copies the keys at load.
 
@@ -765,6 +765,7 @@ bunx @null3d/cli assets optimize models/ public/models/ --lod --max-texture-size
 | `--texture-quality <size\|high>` | `high` encodes color and data maps in UASTC instead of ETC1S | `size` |
 | `--texture-padding <texels>` | The ring of texels around each UV island that copies the island's edge. The rest of the space between islands is filled too, so distant surfaces show no dark seams. 0 leaves that space and every KTX2 input as they are. It pads only the models that this run writes | 8 |
 | `--no-roughness-bake` | Leaves the roughness levels of metal-rough maps as plain averages, with no detail from the normal maps | The roughness levels of each metal-rough map whose material has a normal map take the normal map's detail, in UASTC |
+| `--plain-cut-outs <names>` | Leaves plain mip levels in the cut-out maps of these materials, for a shader that grows their alpha itself. Give the names with commas between them, or `all` | Every [cut-out map](../guides/assets-pipeline.md#cut-out-maps) keeps its cover at each level |
 | `--compression <none\|meshopt>` | `none` leaves the buffers uncompressed, without `EXT_meshopt_compression` | `meshopt` |
 | `--no-blockers` | Gives no mesh a blocker for software occlusion culling | Blockers for meshes that enclose space |
 | `--bvh <triangles>` | Stores the tree that raycasts walk for each mesh part of at least this many triangles, or for none with 0 | 20000 |
@@ -844,6 +845,26 @@ bunx @null3d/cli assets normal-from-bump textures/stone_bump.png textures/stone_
 
 Both exit with 1 when an image cannot be read. [The asset pipeline](../guides/assets-pipeline.md#pack-occlusion-roughness-and-metalness) says what each makes.
 
+### assets masks
+
+`assets masks` bakes the [surface masks](../api/materials.md#surface-masks) of a model's materials into RGBA8 linear PNG images and a JSON manifest. The red channel holds ambient occlusion, green signed curvature, blue porosity and alpha lowness along the model's up axis. The command reads the model's shape, normals and texture coordinates. It welds equal vertex positions and marks convex edges and concave corners with the dihedral angle between their faces.
+
+```sh
+bunx @null3d/cli assets masks models/wall.glb public/masks/wall --size 512
+```
+
+It writes `<model>_material_<n>_masks.png` for each material and `<model>_masks.json` beside them. The manifest holds the version, size, channel names, the options used and, for each material, its index, name, file, height bounds and the SHA-256 of the pixel data. Each texel outside the UV islands takes the value of its nearest covered texel; a material with no covered texels gets a neutral map with occlusion 1, curvature 0.5, zero porosity and top lowness, so no dirt, rust or wear rule fires on it. Moss still grows on its upward faces, as that rule reads the surface's normal: set `moss: 0` on such a material to keep it clear. Equal input gives equal output bytes. Porosity is one value for the whole bake. Smooth vertex curvature is measured within each primitive; sharp edges above 25 degrees are shared across primitives and materials.
+
+| Option | Effect | Without it |
+| --- | --- | --- |
+| `--size <texels>` | Each map's side: a power of two from 16 to 2048 | 512 |
+| `--uv <0\|1>` | Which texture coordinates the model's materials use. Load the mask with the same `uvSet` | 0 |
+| `--porosity <0..1>` | The value that the blue porosity channel stores | 0.6 |
+| `--curvature <number>` | How strongly a bend changes the stored curvature, above 0 | 0.8 |
+| `--edge-width <share>` | The share of the map's side over which a sharp edge's curvature fades, above 0 and up to 0.25 | 0.012 |
+
+It writes nothing and exits with 1 when the model cannot be read or has no material with texture coordinates. A material of the engine reads the baked map in its occlusion map slot with [`surfaceMasks`](../api/materials.md#surface-masks).
+
 `assets impostor` bakes a model's impostor atlases ahead of time, for the cards of [`@null3d/impostors`](../api/impostors.md). It draws every mesh of the model's scene from each cell of an octahedral grid. It uses the add-on's own bake, so the atlases match a bake in the sketch texel for texel.
 
 ```sh
@@ -887,6 +908,7 @@ An atlas holds at most 4,096 texels on a side. It exits with 1 when the model ca
 - A mesh and its levels of detail store each set in one form. The engine draws a level only when its vertices take the base mesh's forms.
 - Without simplification, a mesh keeps its vertex and index counts. The tool still reorders its vertices for the GPU's vertex cache, so it rewrites the index arrays. A tool that maps coordinates across the step must match vertices by 3D position, never by index.
 - Texture padding writes only the texels between UV islands. The texels inside each island keep their colors, up to the loss of the KTX2 encoding and the resize that `--max-texture-size` asks for.
+- A base color map that a material cuts by its alpha keeps its full size's alpha. The tool scales the alpha of each smaller level up, so the cut keeps the same share of the map there. [Cut-out maps](../guides/assets-pipeline.md#cut-out-maps) says when.
 - Material factors stay as the file gives them. Equal materials merge into one, which has the factors of each copy.
 - A level of detail draws fewer triangles over the base mesh's vertices, with the base mesh's texture coordinates. A simplified triangle can join corners that lie on one line in the light map, so a level may hold collapsed light map triangles.
 - An extension that the tool does not understand is dropped, and the report names it. The extras of the scene, asset, nodes, meshes, materials, textures and images that the output holds stay. A texture entry whose extras the output has no entry for is named in the report.
@@ -1649,11 +1671,12 @@ flowchart LR
     plugin --> build["A production build that<br/>copies only those builds"]
 ```
 
-`shaders record` writes the list of the shader permutation words that your pages draw with ([shader-record.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shader-record.js)). The Vite plugin's `shaders.list` option names the list, and a production build then copies only the builds of those words. Without a list, a build copies the engine's whole shader set: thousands of files and gigabytes, although a page downloads a few of them. [Build only the shader permutations you draw with](../guides/shader-builds.md#build-only-the-shader-permutations-you-draw-with) explains the list.
+`shaders record` writes the list of the shader permutation words that your pages draw with ([shader-record.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shader-record.js)). The Vite plugin's `shaders.list` option names the list, and a production build then copies only the builds of those words. Without a list, a build copies the engine's whole shader set: thousands of files and gigabytes, although a page downloads a few of them. [Build only the shader permutations you draw with](../guides/shader-builds.md#build-only-the-shader-permutations-you-draw-with) explains the list. With `--pipelines`, the same run also writes each sketch's first-frame pipeline lists, which the plugin's `pipelineList` option ships for first visits ([Ship the first frame's pipelines for a first visit](../guides/shader-builds.md#ship-the-first-frames-pipelines-for-a-first-visit)).
 
 ```sh
 bunx @null3d/cli shaders record
 bunx @null3d/cli shaders record --page / --page /level-2.html --live /
+bunx @null3d/cli shaders record --page / --live / --pipelines pipeline-lists.json
 bunx @null3d/cli shaders record --live / --scroll
 bunx @null3d/cli shaders record --live / --live-ms 60000
 bunx @null3d/cli shaders record --base http://localhost:8080 --live /game.html --click "#play"
@@ -1674,7 +1697,8 @@ bunx @null3d/cli shaders record --manual --gpu webgl2 --preset low
 | `--steps <file>` | A module whose default export, or `steps` export, is a function of `{ page, log, path }` that drives the page through its states. Use it for action-gated and time-based states | The recorder presses the controls HUD instead |
 | `--extra <words>` | Words to add by hand, as hexadecimal numbers joined by commas, such as `0x10,0x14` | Only the recorded words |
 | `--out <file>` | The list to write | `shader-permutations.txt` |
-| `--replace` | Writes the run's words alone | The words join those that the list holds |
+| `--pipelines <file>` | Also writes the first-frame pipeline list of each page, by its sketch, GPU path, fixed shader bits and preset | No pipeline list file |
+| `--replace` | Writes the run's words alone, and with `--pipelines` its recorded pipeline lists alone | The words and lists join those that the files hold |
 | `--manual` | Opens the `--live` page, or `/`, in a browser window for you to play through. Enter saves its words, and Ctrl-C asks before it discards them | The pages load headless and the recorder drives them |
 | `--gpu <path>` | With `--manual`: `webgpu`, `compat` or `webgl2` | The engine picks the GPU path |
 | `--preset <name>` | With `--manual`: `low`, `medium`, `high` or `ultra` | The engine picks the preset |

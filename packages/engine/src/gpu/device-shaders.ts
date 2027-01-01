@@ -11,13 +11,14 @@
 // the frame waits with it. After it, frames go on, and what the pipeline draws appears once it is
 // built.
 
-import { PERMUTATION_DRAW_INDEX, PERMUTATION_HALF, PERMUTATION_TONE_MAP } from '../generated/gpu';
+import { PERMUTATION_DRAW_INDEX, PERMUTATION_TONE_MAP } from '../generated/gpu';
 import { LISTED_PERMUTATIONS } from '../generated/shader-permutations';
 import {
 	type DeviceShaders,
 	FEATURE_JOIN,
 	type FirstUseShaders,
 	firstUseFile,
+	HDR_FEATURES,
 	type ShaderVariant,
 	type ShaderVariants,
 } from '../generated/shaders';
@@ -27,27 +28,12 @@ import { ShaderLoadError } from './shader-load-error';
 import { variantFor } from './variants';
 
 /**
- * The permutation bits that stay as the device fixed them for the whole run: the draw index and
- * half precision. Every mesh pipeline of a device with the draw index holds it. A full-screen
- * pass's word lacks it, as its shader has no build with it, yet a feature's module that holds
- * both kinds of build is the one of the device's bits. Tone mapping is the one fixed bit that a
- * pipeline's word can change.
+ * The permutation bits that stay as the device fixed them for the whole run: the draw index. Every
+ * mesh pipeline of a device with the draw index holds it. A full-screen pass's word lacks it, as its
+ * shader has no build with it, yet a feature's module that holds both kinds of build is the one of
+ * the device's bits. Tone mapping is the one fixed bit that a pipeline's word can change.
  */
-const RUN_BITS = PERMUTATION_DRAW_INDEX | PERMUTATION_HALF;
-
-/**
- * Features that move the 8-bit path to HDR color, whose pipelines then ask for builds without the
- * tone mapping bit. Preloading one on that path also loads the start's builds without the bit.
- */
-const HDR_FEATURES: ReadonlySet<string> = new Set([
-	'bloom',
-	'dof',
-	'exposure',
-	'fog_volume',
-	'motion_blur',
-	'local_exposure',
-	'taa',
-]);
+const RUN_BITS = PERMUTATION_DRAW_INDEX;
 
 /**
  * Loads a device module: the start's module of the fixed bits `bits` when `file` is undefined, or

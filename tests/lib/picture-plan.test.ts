@@ -41,7 +41,7 @@ function scenes(tests: readonly ImageTest[]): Map<string, ImageTest[]> {
 
 /**
  * What the drawn pictures of a list of tests leave out on the WebGPU tiers: a scene, an option value
- * or an option's absence. Only `half=on` may be left out, because it changes nothing there.
+ * or an option's absence.
  */
 function gaps(tests: readonly ImageTest[]): string[] {
 	const runs = drawnRuns(tests);
@@ -53,7 +53,7 @@ function gaps(tests: readonly ImageTest[]): string[] {
 			if (here.length > 0 && drawn.length === 0) missing.push(`${scene} on ${tier}`);
 			const options = new Set(here.flatMap(optionsOf));
 			for (const option of options)
-				if (option !== 'half=on' && !drawn.some((test) => optionsOf(test).includes(option)))
+				if (!drawn.some((test) => optionsOf(test).includes(option)))
 					missing.push(`${scene} with ${option} on ${tier}`);
 			const without = (test: ImageTest, name: string) =>
 				!optionsOf(test).some((option) => nameOf(option) === name);
@@ -146,13 +146,6 @@ describe("the pictures that CI's software GPU draws", () => {
 		expect(modes('scene', 'webgl2')).toHaveLength(5);
 		// WebGL2 cannot draw this one, so its first tier draws all of its modes.
 		expect(modes('vertex-formats-compat', 'compat')).toEqual(['pipelined', 'single-threaded']);
-	});
-
-	it('leave half precision to WebGL2, since SwiftShader has no shader-f16', () => {
-		const half = IMAGE_TESTS.filter((test) => test.switches?.includes('half=on'));
-		expect(half.length).toBeGreaterThan(0);
-		for (const { name } of half)
-			expect(DRAWN.filter((run) => run.test === name).map((run) => run.tier)).toEqual(['webgl2']);
 	});
 
 	it('leave every run in the manifest for a real GPU, for devices and for the behavior tests', () => {
@@ -291,6 +284,20 @@ describe('the plan of a new rendering feature', () => {
 			{ name: 'paint-plain', sketch: 'sketches/paint.ts?flakes=off', hold: 1 },
 		];
 		expect(drawnOn(paint, 'webgpu').sort()).toEqual(['paint', 'paint-plain']);
+	});
+
+	it("adds a test of the preset's own mode and keeps the pictures of the references' mode", () => {
+		const glow: ImageTest[] = [
+			{ name: 'glow', sketch: 'sketches/glow.ts', hold: 1 },
+			{ name: 'glow-clear', sketch: 'sketches/glow.ts?clear', hold: 1, switches: ['alpha'] },
+			{
+				name: 'glow-clear-preset',
+				sketch: 'sketches/glow.ts?clear',
+				hold: 1,
+				switches: ['alpha', 'antialias=preset'],
+			},
+		];
+		expect(drawnOn(glow, 'webgpu').sort()).toEqual(['glow', 'glow-clear', 'glow-clear-preset']);
 	});
 });
 

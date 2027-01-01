@@ -24,17 +24,17 @@ function file(fileName: string, fields: Partial<ListedFile> = {}): ListedFile {
 describe('deviceShaderOf', () => {
 	it('gives the GPU path and fixed bits of each start device shader module', () => {
 		expect(deviceShaderOf('generated/shaders-wgsl')).toEqual({ path: 'webgpu', bits: 0 });
-		expect(deviceShaderOf('generated/shaders-wgsl-tone-map-half')).toEqual({
+		expect(deviceShaderOf('generated/shaders-wgsl-tone-map')).toEqual({
 			path: 'webgpu',
-			bits: 8194,
+			bits: 2,
 		});
 		expect(deviceShaderOf('generated/shaders-glsl-draw-index')).toEqual({
 			path: 'webgl2',
 			bits: 1,
 		});
-		expect(deviceShaderOf('generated/shaders-glsl-draw-index-tone-map-half')).toEqual({
+		expect(deviceShaderOf('generated/shaders-glsl-draw-index-tone-map')).toEqual({
 			path: 'webgl2',
-			bits: 8195,
+			bits: 3,
 		});
 	});
 
@@ -74,7 +74,7 @@ describe('startFilesManifest', () => {
 			imports: ['assets/shared.js'],
 		}),
 		file('assets/shaders-wgsl-a1.js', { modules: ['generated/shaders-wgsl'] }),
-		file('assets/shaders-wgsl-half-b2.js', { modules: ['generated/shaders-wgsl-half'] }),
+		file('assets/shaders-wgsl-tone-map-b2.js', { modules: ['generated/shaders-wgsl-tone-map'] }),
 		file('assets/shaders-glsl-draw-index-c3.js', {
 			modules: ['generated/shaders-glsl-draw-index'],
 		}),
@@ -90,7 +90,7 @@ describe('startFilesManifest', () => {
 				render: ['assets/shared.js', 'assets/webgpu-render.js'],
 				shaders: {
 					'0': ['assets/shaders-wgsl-a1.js'],
-					'8192': ['assets/shaders-wgsl-half-b2.js'],
+					'2': ['assets/shaders-wgsl-tone-map-b2.js'],
 				},
 			},
 			webgl2: {

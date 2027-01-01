@@ -314,6 +314,36 @@ export function mainDisplayHz(): number | undefined {
 	}
 }
 
+/** The main display of a Mac, as its system names it. */
+export interface MainDisplay {
+	name: string;
+	/** Its size in points, and the pixels that the system draws for each. */
+	points: [number, number];
+	scale: number;
+	/** Its highest refresh rate in hertz. */
+	maxHz: number;
+}
+
+/**
+ * The main display's name, size and highest refresh rate, or undefined on other machines, in CI, or
+ * when macOS does not say. Reading it needs no permission.
+ */
+export function mainDisplay(): MainDisplay | undefined {
+	if (!personsMac()) return undefined;
+	try {
+		return JSON.parse(
+			jxa(
+				'ObjC.import("AppKit"); const s = $.NSScreen.screens.objectAtIndex(0);' +
+					' JSON.stringify({ name: ObjC.unwrap(s.localizedName),' +
+					' points: [s.frame.size.width, s.frame.size.height],' +
+					' scale: s.backingScaleFactor, maxHz: Number(s.maximumFramesPerSecond) })',
+			),
+		) as MainDisplay;
+	} catch {
+		return undefined;
+	}
+}
+
 /**
  * The share of the expected refresh rate below which a reading's timing figures do not compare with
  * other readings': 55 Hz on a 60 Hz display, 110 Hz on a 120 Hz one.

@@ -40,23 +40,72 @@ use crate::bloom::bytes_of;
 use crate::camera::{Mat4, invert, multiply, shift_clip};
 use crate::frame::{RecordError, UploadArena};
 use crate::graph::{RenderScale, Size};
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
-/// The steps: the opaque-only copy, the resolve, and the copy into each history.
-pub(crate) const STEPS: usize = 4;
+/// The steps: the opaque-only copy, the resolve, the copy into each history, and the temporal
+/// upscale's own step of each parity.
+pub(crate) const STEPS: usize = 6;
 
 /// The step of the opaque-only copy.
 pub(crate) const OPAQUE_STEP: usize = 0;
-/// The step of the resolve.
+/// The step of the resolve, or of the temporal upscale while it takes the resolve's place.
 pub(crate) const RESOLVE_STEP: usize = 1;
 /// The step of the copy into the history of parity 0, and the one for parity 1.
 pub(crate) const COPY_STEPS: [usize; 2] = [2, 3];
+
+/// The temporal upscale's step at the render size, which keeps each pixel's motion, distance and
+/// change for parity 0, and the one for parity 1.
+pub(crate) const CONVERT_STEPS: [usize; 2] = [4, 5];
 
 /// The format of the resolve's target and of the history: HDR color, as the scene color holds it.
 pub(crate) const FORMAT: u32 = format::RGBA16_FLOAT;
 
 /// The frames of the sequence of offsets.
 pub const SEQUENCE: u32 = 8;
+
+/// The temporal upscale's settings, a trial: the frame draws at the render scale, and one step
+/// rebuilds the whole canvas from it and a history as large as the canvas.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Upscale {
+    /// True to pick the levels of detail for the smaller picture, for measuring what the canvas's
+    /// own levels cost. False picks them as a frame at the whole canvas's scale does.
+    pub small_levels: bool,
+}
+
+/// The render scale whose pixels every choice by size on the screen counts, for a frame that draws at
+/// `scale`: the whole canvas's while the upscale rebuilds the canvas.
+pub fn counted_scale(upscale: Option<Upscale>, scale: RenderScale) -> RenderScale {
+    match upscale {
+        Some(upscale) if !upscale.small_levels => RenderScale::FULL,
+        _ => scale,
+    }
+}
+
+/// The frames of the upscale's sequence of offsets, for a canvas `canvas` pixels wide and a frame of
+/// `drawn` pixels: eight samples for each pixel of the canvas, as FidelityFX FSR 2 documents.
+pub fn upscale_sequence(canvas: u32, drawn: u32) -> u32 {
+    let ratio = canvas.max(1) as f32 / drawn.max(1) as f32;
+    ((SEQUENCE as f32 * ratio * ratio).ceil() as u32).max(SEQUENCE)
+}
+
+/// True when no part of this frame's picture lies in the last frame's, by the far surfaces: the
+/// camera cut to another view, so the history holds nothing of use.
+pub(crate) fn cuts(reproject: &Mat4) -> bool {
+    [
+        [0.0, 0.0],
+        [-0.8, -0.8],
+        [0.8, -0.8],
+        [-0.8, 0.8],
+        [0.8, 0.8],
+    ]
+    .iter()
+    .all(|&[x, y]: &[f32; 2]| {
+        let at = |row: usize| reproject[row] * x + reproject[4 + row] * y + reproject[12 + row];
+        let w = at(3);
+        w <= 1e-6 || at(0).abs() > w || at(1).abs() > w
+    })
+}
 
 /// Bytes of the uniform buffer: the resolve's block.
 const BLOCK: usize = 256;
@@ -79,6 +128,8 @@ pub struct Taa {
     /// True to scale the history by this frame's exposure over the last frame's. False keeps the
     /// history's own exposure, for measuring what the ratio does.
     pub exposure: bool,
+    /// The temporal upscale's settings while it takes the resolve's place, on WebGPU.
+    pub upscale: Option<Upscale>,
 }
 
 /// The signals that tell the resolve where a blended surface moved, as bits: 1 reads the scene's
@@ -110,6 +161,7 @@ impl Default for Taa {
             phone: false,
             reactive: Reactive::ALL,
             exposure: true,
+            upscale: None,
         }
     }
 }
@@ -129,7 +181,12 @@ fn halton(mut index: u32, base: u32) -> f32 {
 /// The camera's offset in frame `frame`, in pixels from -0.5 to 0.5 along x and y: the Halton
 /// sequence of bases 2 and 3 from its second element, which repeats every [`SEQUENCE`] frames.
 pub fn jitter(frame: u32) -> [f32; 2] {
-    let index = frame % SEQUENCE + 1;
+    jitter_of(frame, SEQUENCE)
+}
+
+/// [`jitter`] for a sequence of `length` frames.
+pub fn jitter_of(frame: u32, length: u32) -> [f32; 2] {
+    let index = frame % length.max(1) + 1;
     [halton(index, 2) - 0.5, halton(index, 3) - 0.5]
 }
 
@@ -190,6 +247,28 @@ pub struct TaaFrame {
     pub reset: bool,
     /// The history that this frame writes, 0 or 1, from its number: it reads the other.
     pub parity: u8,
+    /// The camera's offset in this frame, in pixels of the render size, as [`jitter`] gives it.
+    pub offset: [f32; 2],
+}
+
+impl TaaFrame {
+    /// True while the temporal upscale takes the resolve's place.
+    pub(crate) fn upscales(&self) -> bool {
+        self.taa.upscale.is_some()
+    }
+
+    /// True when step `step` draws in this frame. A frame draws only the copy, and only the
+    /// upscale's first step, of its own parity. `shows` is false in a frame whose final pass reads
+    /// no smaller picture, which the upscale then leaves out.
+    pub(crate) fn draws(&self, step: usize, shows: bool) -> bool {
+        let shows = shows || !self.upscales();
+        match step {
+            OPAQUE_STEP => true,
+            RESOLVE_STEP => shows,
+            2 | 3 => shows && COPY_STEPS[usize::from(self.parity & 1)] == step,
+            _ => CONVERT_STEPS[usize::from(self.parity & 1)] == step,
+        }
+    }
 }
 
 /// The resolve's block, as `taa.wgsl` lays out its `Block` struct.
@@ -212,6 +291,9 @@ struct Block {
     /// x: the transparency signals to read, as [`Reactive`]'s bits. y: 1 while the opaque-only copy
     /// is bound. zw: unused.
     reactive: [f32; 4],
+    /// The upscale's alone. xy: the frame's offset in pixels of the render size. zw: the canvas's
+    /// size in pixels.
+    offset: [f32; 4],
 }
 
 const _: () = assert!(std::mem::size_of::<Block>() <= BLOCK);
@@ -223,9 +305,20 @@ pub(crate) struct TaaIds {
     pub(crate) buffer: u32,
     /// The linear sampler that reads the history.
     pub(crate) sampler: u32,
-    /// The bind groups from this id on: the resolve's, the history copy's, and the opaque-only
-    /// copy's.
+    /// The bind groups from this id on: the resolve's or the upscale's, the history copy's, the
+    /// opaque-only copy's, and that of the upscale's first step.
     pub(crate) first_group: u32,
+}
+
+impl TaaIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            sampler: ids.samplers(1),
+            first_group: ids.groups(STEPS as u32),
+        }
+    }
 }
 
 /// The textures that the steps read: the scene's color, depth and motion, the two histories, the
@@ -243,11 +336,17 @@ pub(crate) struct TaaSources {
     /// The copy of the scene's color after the opaque pass, which the resolve reads where a blended
     /// surface may have changed the color.
     pub(crate) opaque: u32,
+    /// The smaller picture's display color, and what the upscale's first step kept in each parity:
+    /// 0 while the resolve draws.
+    pub(crate) output: u32,
+    pub(crate) converted: [u32; 2],
 }
 
-/// The pipeline of step `step`: the resolve, or a copy.
-const fn pipeline(step: usize, multisampled: bool) -> PipelineKey {
+/// The pipeline of step `step`: the resolve, a copy, or a step of the upscale while it `upscales`.
+const fn pipeline(step: usize, multisampled: bool, upscales: bool) -> PipelineKey {
     let template = match step {
+        4 | 5 => template::UPSCALE_CONVERT,
+        RESOLVE_STEP if upscales => template::UPSCALE_TEMPORAL,
         RESOLVE_STEP if multisampled => template::TAA_RESOLVE_MS,
         RESOLVE_STEP => template::TAA_RESOLVE,
         _ => template::TAA_COPY,
@@ -277,6 +376,8 @@ pub(crate) struct TaaPass {
     ids: TaaIds,
     /// True when the scene's depth target is multisampled, so the resolve reads its samples.
     multisampled: bool,
+    /// True while the temporal upscale takes the resolve's place.
+    upscales: bool,
     pipelines: [Option<u32>; STEPS],
     created: bool,
     staged_for: Option<Staged>,
@@ -289,6 +390,7 @@ impl TaaPass {
         Self {
             ids,
             multisampled: samples > 1,
+            upscales: false,
             pipelines: [None; STEPS],
             created: false,
             staged_for: None,
@@ -299,11 +401,18 @@ impl TaaPass {
     /// Bytes a frame may copy into its arena: the resolve's block.
     pub(crate) const UPLOAD_BYTES: usize = BLOCK;
 
-    /// Asks `pipelines` for the steps' pipelines, once.
-    pub(crate) fn request_pipelines(&mut self, pipelines: &mut PipelineCache) {
-        for (step, slot) in self.pipelines.iter_mut().enumerate() {
+    /// Asks `pipelines` for the steps' pipelines, once: the resolve's, or the upscale's while it
+    /// `upscales`.
+    pub(crate) fn request_pipelines(&mut self, pipelines: &mut PipelineCache, upscales: bool) {
+        if self.upscales != upscales {
+            self.upscales = upscales;
+            self.pipelines = [None; STEPS];
+            self.bound = None;
+        }
+        let steps = if upscales { STEPS } else { CONVERT_STEPS[0] };
+        for (step, slot) in self.pipelines[..steps].iter_mut().enumerate() {
             if slot.is_none() {
-                *slot = Some(pipelines.id(pipeline(step, self.multisampled)));
+                *slot = Some(pipelines.id(pipeline(step, self.multisampled, upscales)));
             }
         }
     }
@@ -366,6 +475,7 @@ impl TaaPass {
     /// Records the resolve's bind group, which reads the scene's color, depth and motion, the
     /// histories and the opaque-only copy, and the copy's, which reads the resolve's target. The
     /// opaque-only step reads the scene's color through a group of its own.
+    #[optimize(size)]
     fn bind(&self, list: &mut DrawList, sources: TaaSources) -> Result<(), RecordError> {
         let ids = self.ids;
         let layout = if self.multisampled {
@@ -374,22 +484,34 @@ impl TaaPass {
             bind_layout::TAA
         };
         let texture = |binding: u32, id: u32| [binding, resource_kind::TEXTURE, id, 0, 0];
-        let entries = [
-            [0, resource_kind::BUFFER, ids.buffer, 0, BLOCK as u32],
-            texture(1, sources.color),
-            texture(2, sources.depth),
-            texture(3, sources.motion),
-            texture(4, sources.histories[0]),
-            texture(5, sources.histories[1]),
-            [6, resource_kind::SAMPLER, ids.sampler, 0, 0],
-            texture(7, sources.opaque),
-        ];
-        let mut words = [0u32; 3 + 8 * 5];
-        words[..3].copy_from_slice(&[ids.first_group, layout, entries.len() as u32]);
-        for (place, entry) in entries.iter().enumerate() {
-            words[3 + 5 * place..][..5].copy_from_slice(entry);
+        let mut group = |id: u32, maps: [u32; 3], opaque: u32| {
+            let entries = [
+                [0, resource_kind::BUFFER, ids.buffer, 0, BLOCK as u32],
+                texture(1, maps[0]),
+                texture(2, maps[1]),
+                texture(3, maps[2]),
+                texture(4, sources.histories[0]),
+                texture(5, sources.histories[1]),
+                [6, resource_kind::SAMPLER, ids.sampler, 0, 0],
+                texture(7, opaque),
+            ];
+            let mut words = [0u32; 3 + 8 * 5];
+            words[..3].copy_from_slice(&[id, layout, entries.len() as u32]);
+            for (place, entry) in entries.iter().enumerate() {
+                words[3 + 5 * place..][..5].copy_from_slice(entry);
+            }
+            list.push(Op::CreateBindGroup, &words)
+        };
+        let scene = [sources.color, sources.depth, sources.motion];
+        if self.upscales {
+            // The upscale reads no opaque copy, whose texture another target may take by then, so
+            // a history stands in for it.
+            let maps = [sources.output, sources.converted[0], sources.converted[1]];
+            group(ids.first_group, maps, sources.histories[0])?;
+            group(ids.first_group + 3, scene, sources.opaque)?;
+        } else {
+            group(ids.first_group, scene, sources.opaque)?;
         }
-        list.push(Op::CreateBindGroup, &words)?;
         let view_copy = |group: u32, id: u32| {
             [
                 group,
@@ -445,6 +567,12 @@ impl TaaPass {
             ],
             // The opaque-only copy is always bound while the resolve draws.
             reactive: [frame.taa.reactive.code(), 1.0, 0.0, 0.0],
+            offset: [
+                frame.offset[0],
+                frame.offset[1],
+                canvas.0.max(1) as f32,
+                canvas.1.max(1) as f32,
+            ],
         }
     }
 
@@ -455,6 +583,7 @@ impl TaaPass {
         let group = match step {
             OPAQUE_STEP => self.ids.first_group + 2,
             RESOLVE_STEP => self.ids.first_group,
+            4 | 5 => self.ids.first_group + 3,
             _ => self.ids.first_group + 1,
         };
         list.push(Op::SetPipeline, &[pipeline])?;
@@ -466,8 +595,14 @@ impl TaaPass {
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
     /// replaced the GPU.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
         self.created = false;
         self.staged_for = None;
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
         self.bound = None;
     }
 }
@@ -530,6 +665,69 @@ mod tests {
             "{mean:?}"
         );
         assert_eq!(jitter(0), [0.0, 1.0 / 3.0 - 0.5]);
+    }
+
+    #[test]
+    fn the_upscale_draws_eight_offsets_for_each_pixel_of_the_canvas() {
+        // The three ratios of the trial, for a canvas 3024 pixels wide.
+        for (drawn, frames) in [(2144, 16), (1854, 22), (1748, 24), (3024, 8)] {
+            assert_eq!(upscale_sequence(3024, drawn), frames, "{drawn}");
+        }
+        let offsets: Vec<[f32; 2]> = (0..22).map(|frame| jitter_of(frame, 22)).collect();
+        for (place, offset) in offsets.iter().enumerate() {
+            assert!(offset.iter().all(|v| v.abs() <= 0.5), "{offset:?}");
+            assert!(!offsets[..place].contains(offset), "{offset:?}");
+        }
+        assert_eq!(jitter_of(22, 22), jitter_of(0, 22));
+    }
+
+    #[test]
+    fn a_cut_is_a_picture_that_shares_nothing_with_the_last_one() {
+        let turned = |angle: f32| {
+            let projection = perspective_reversed(1.0, 1.5, 0.1, 100.0);
+            let (sin, cos) = angle.sin_cos();
+            let turn = [
+                cos, 0.0, -sin, 0.0, 0.0, 1.0, 0.0, 0.0, sin, 0.0, cos, 0.0, 0.0, 0.0, 0.0, 1.0,
+            ];
+            let last = LastView {
+                view_proj: projection,
+                at: [0.0; 3],
+            };
+            reprojection(&multiply(&projection, &turn), [0.0; 3], &last).unwrap()
+        };
+        assert!(!cuts(&turned(0.0)));
+        assert!(!cuts(&turned(0.05)));
+        assert!(!cuts(&turned(-0.6)));
+        assert!(cuts(&turned(2.0)));
+        assert!(cuts(&turned(std::f32::consts::PI)));
+    }
+
+    #[test]
+    fn a_frame_draws_the_steps_of_its_own_parity() {
+        let frame = |upscale: Option<Upscale>, parity: u8| TaaFrame {
+            taa: Taa {
+                upscale,
+                ..Taa::default()
+            },
+            size: (64, 64),
+            projection: [0.0; 16],
+            reproject: [0.0; 16],
+            exposure_ratio: 1.0,
+            reset: false,
+            parity,
+            offset: [0.0; 2],
+        };
+        let drawn = |frame: TaaFrame, shows: bool| -> Vec<usize> {
+            (0..STEPS)
+                .filter(|&step| frame.draws(step, shows))
+                .collect()
+        };
+        let upscale = Some(Upscale::default());
+        assert_eq!(drawn(frame(upscale, 0), true), [0, 1, 2, 4]);
+        assert_eq!(drawn(frame(upscale, 1), true), [0, 1, 3, 5]);
+        // A frame that shows the scene's own color leaves the history as it was.
+        assert_eq!(drawn(frame(upscale, 1), false), [0, 5]);
+        assert_eq!(drawn(frame(None, 1), false)[..3], [0, 1, 3]);
     }
 
     #[test]

@@ -17,6 +17,8 @@ function marked(file: URL, name: string): string {
 const fallbackFile = new URL('./grid.fallback.wgsl', import.meta.url);
 /** The grid's compute form. */
 const gridFile = new URL('./grid.wgsl', import.meta.url);
+/** The engine's library module of the steady air, which the grid and every reader import. */
+const airFile = new URL('../../../crates/null3d-shaders/wgsl/lib/air.wgsl', import.meta.url);
 /** The file a reader copies the sampling function from. */
 const fieldFile = new URL('../shaders/field.wgsl', import.meta.url);
 /** The add-on's own page, whose card material is the first reader. */
@@ -25,17 +27,22 @@ const pageFile = new URL('../page/sketch.ts', import.meta.url);
 const docsFile = new URL('../../../docs/api/wind.md', import.meta.url);
 /** The grass add-on's blades, which read the field in their vertex offset. */
 const grassFile = new URL('../../grass/src/grass.wgsl', import.meta.url);
+/** The water add-on's surface, whose waves and ripples read the field. */
+const waterFile = new URL('../../water/src/water.wgsl', import.meta.url);
 /** The engine's particle shader, which reads the field once for each particle. */
 const particleFile = new URL('../../../crates/null3d-shaders/wgsl/particle.wgsl', import.meta.url);
 /** The demos' plant material, which bends each plant in the field. */
 const swayFile = new URL('../../../examples/lib/sway.ts', import.meta.url);
 describe('the shaders of the grid', () => {
-	test('the compute form, the WebGL2 form and the sampling file hold one steady field', () => {
-		// The shader build resolves only the engine's library, so a shader cannot import another
-		// shader of the add-on. The forms therefore carry copies, and this keeps them equal.
-		const canonical = marked(fieldFile, 'wind-steady');
-		expect(marked(gridFile, 'wind-steady')).toBe(canonical);
-		expect(marked(fallbackFile, 'wind-steady')).toBe(canonical);
+	test('no shader keeps its own form of the steady air', () => {
+		// The steady air comes from the engine's library, so the air that a reader works out past
+		// the box meets the air inside it.
+		for (const file of [gridFile, fallbackFile, fieldFile, grassFile, waterFile, particleFile]) {
+			const text = readFileSync(file, 'utf8');
+			expect(text).toMatch(/#import null3d::air::\{[^}]*\bwind_steady\b/);
+			expect(text).not.toContain('fn wind_steady(');
+			expect(text).not.toContain('struct WindAir');
+		}
 	});
 
 	test('the two grid forms hold one set of slots, a push or a gust each', () => {
@@ -48,7 +55,7 @@ describe('the shaders of the grid', () => {
 	});
 
 	test('the shaders’ constants are the TypeScript form’s', () => {
-		const steady = marked(gridFile, 'wind-steady');
+		const steady = readFileSync(airFile, 'utf8');
 		const constant = (text: string, name: string): number => {
 			const match = new RegExp(`const ${name}: (?:f32|i32) = ([0-9.]+);`).exec(text);
 			expect(match).not.toBeNull();
@@ -137,24 +144,21 @@ describe('the shaders of the grid', () => {
 });
 
 describe('the sampling function', () => {
-	test('the page reads the field with the add-on’s own copies of it', () => {
-		// The shader build resolves only the engine's library, so a reader holds copies. The page's
-		// card material is the first reader, and this fails when either copy is edited alone.
-		const steady = marked(fieldFile, 'wind-steady');
+	test('each reader holds the add-on’s own sampling function', () => {
+		// The function reads the material's own texture, which a library function cannot take, so a
+		// reader holds a copy. The page's card material is the first reader, and this fails when
+		// either copy is edited alone.
 		const sample = marked(fieldFile, 'wind-sample');
-		expect(marked(pageFile, 'wind-steady')).toBe(steady);
 		expect(marked(pageFile, 'wind-sample')).toBe(sample);
 		// The docs page holds the copy that a person pastes, so it is kept equal too.
-		expect(marked(docsFile, 'wind-steady')).toBe(steady);
 		expect(marked(docsFile, 'wind-sample')).toBe(sample);
-		// The grass add-on reads this field for its blades, whose shader carries the same blocks.
-		expect(marked(grassFile, 'wind-steady')).toBe(steady);
+		// The grass add-on reads this field for its blades, whose shader carries the same block.
 		expect(marked(grassFile, 'wind-sample')).toBe(sample);
+		// So does the water, for its surface.
+		expect(marked(waterFile, 'wind-sample')).toBe(sample);
 		// The engine's particle shader reads the same field, once for each particle.
-		expect(marked(particleFile, 'wind-steady')).toBe(steady);
 		expect(marked(particleFile, 'wind-sample')).toBe(sample);
 		// The demos' plants read it in the vertex offset of their one material.
-		expect(marked(swayFile, 'wind-steady')).toBe(steady);
 		expect(marked(swayFile, 'wind-sample')).toBe(sample);
 	});
 

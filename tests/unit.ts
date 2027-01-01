@@ -9,7 +9,8 @@
 // Two groups run at once. A group spends its time in starting an interpreter and in the files it
 // holds, so the run lasts about as long as its groups added together, and a second lane takes back
 // close to half of that. The lanes are held at two: each group may reach the memory ceiling, so each
-// lane can add a run's worth of memory, and the queue's booking for the run covers two.
+// lane can add a run's worth of memory, and the queue's booking for the run covers two. The files
+// that wait on real time have a third lane, because they hold little memory and hardly work.
 //
 // The checks that hold gigabytes are not here; `bun run test:heavy` runs them in processes of their
 // own, one at a time, because a process that holds one of them holds it for good.
@@ -26,13 +27,11 @@ const ROOT = join(import.meta.dirname, '..');
 const CEILING_PRELOAD = './tests/lib/memory-ceiling.ts';
 /** The memory in MiB that one group's process may hold. */
 const CEILING_MIB = 4096;
-/** How many groups run at once. */
+/** How many groups that work run at once. The groups that wait take one lane more. */
 const LANES = 2;
 
 /** Groups that have failed, which the run's exit status reports. */
 let failed = 0;
-/** The next group for a free lane to take. */
-let next = 0;
 
 /**
  * Runs one group and prints what it wrote and how long it took.
@@ -57,6 +56,8 @@ function runGroup(group: UnitGroup): Promise<void> {
 	];
 	// A check that runs in parts names its file more than once, and the run leaves that file out once.
 	for (const file of new Set(HEAVY_CHECKS.map((check) => check.file)))
+		args.push(`--path-ignore-patterns=${ignorePatternOf(file)}`);
+	for (const file of group.without ?? [])
 		args.push(`--path-ignore-patterns=${ignorePatternOf(file)}`);
 	args.push(...group.paths.map(exactTestPath));
 	const started = Date.now();
@@ -94,15 +95,14 @@ function runGroup(group: UnitGroup): Promise<void> {
 	});
 }
 
-/** Takes the next group and runs it, until no group is left. */
-async function lane(): Promise<void> {
-	for (let group = UNIT_GROUPS[next]; group; group = UNIT_GROUPS[next]) {
-		next += 1;
-		await runGroup(group);
-	}
+/** Takes the next of `groups` and runs it, until no group is left. */
+async function lane(groups: UnitGroup[]): Promise<void> {
+	for (let group = groups.shift(); group; group = groups.shift()) await runGroup(group);
 }
 
-await Promise.all(Array.from({ length: LANES }, lane));
+const working = UNIT_GROUPS.filter((group) => !group.waits);
+const waiting = UNIT_GROUPS.filter((group) => group.waits);
+await Promise.all([lane(waiting), ...Array.from({ length: LANES }, () => lane(working))]);
 // A group's output is one large write, and an immediate exit can drop its last chunk, which holds
 // the name of the test that failed. Wait for the pipe to take what the lanes wrote.
 await new Promise<void>((resolve) => process.stdout.write('', () => resolve()));

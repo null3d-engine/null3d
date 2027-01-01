@@ -103,11 +103,11 @@ export const FEATURE_MODULES: Readonly<Record<string, readonly string[]>> = {
 
 /**
  * A shader module of the engine: the main module, a device module of the start, such as
- * `shaders-glsl-draw-index`, or the module of features, such as `shaders-skinning-wgsl-half` or
+ * `shaders-glsl-draw-index`, or the module of features, such as `shaders-sky-wgsl-tone-map` or
  * `shaders-hash-and-skinning-wgsl`.
  */
 const SHADER_MODULE =
-	/^generated\/shaders-(?:([a-z][a-z0-9-]*?)-)?(?:wgsl|glsl)(?:-(?:draw-index|tone-map|half))*$/;
+	/^generated\/shaders-(?:([a-z][a-z0-9-]*?)-)?(?:wgsl|glsl)(?:-(?:draw-index|tone-map))*$/;
 
 const FEATURE_OF_MODULE = new Map(
 	Object.entries(FEATURE_MODULES).flatMap(([feature, modules]) =>

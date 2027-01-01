@@ -16,6 +16,9 @@ use null3d_gpu::caps::OFFSET_ALIGNMENT;
 use null3d_gpu::drawlist::{NO_TARGET, Op, format, index_format, sizes};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::camera::Perspective;
+use null3d_render::cpu_culled::test_ids::{
+    CLUSTERS, DRAWS, FRAME, INSTANCES_GROUP, RESIDENT, STREAMED, VISIBLE,
+};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{FrameBuilder, MERGE_GAP_ROWS, NO_MESH, RecordError};
 use null3d_render::graph::ALL_LAYERS;
@@ -23,15 +26,6 @@ use null3d_render::materials::{Shading, feature};
 use null3d_render::patches::PatchTree;
 use null3d_render::view::{View, ViewId};
 
-/// The builder's data texture ids: resident, then the streamed ring, the cluster texture, and the
-/// camera view's index list ring.
-const RESIDENT: u32 = 1;
-const STREAMED: u32 = 2;
-const CLUSTERS: u32 = 5;
-const VISIBLE: u32 = 6;
-/// The buffers of the camera view's frame uniform ring and of its draw records.
-const FRAME: u32 = 1;
-const DRAWS: u32 = 2;
 /// Bytes of one frame's slot in the frame uniform ring: the uniform block, aligned for binding,
 /// then the offsets from the camera to 512 cells.
 const FRAME_SLOT: u32 = OFFSETS_AT + 512 * 16;
@@ -291,6 +285,7 @@ fn a_view_added_after_the_frame_culled_draws_from_the_next_frame() {
         structure_changed: false,
         jobs: &world.jobs,
         lines: DebugLines::NONE,
+        capsules: null3d_render::capsule::Capsules::NONE,
         lights: &[],
         shadow_lights: &[],
         light_table: None,
@@ -451,9 +446,7 @@ fn the_index_list_holds_each_buckets_sources_in_order() {
 /// The id of the bind group of the streamed texture of ring slot `streamed` and the index list
 /// of ring slot `listed`.
 fn instances_group(streamed: u32, listed: u32) -> u32 {
-    // After the camera view's three frame groups, one per slot of the light textures' ring, and
-    // its draw record group.
-    5 + streamed * 3 + listed
+    INSTANCES_GROUP + streamed * 3 + listed
 }
 
 /// The instances bind group a frame's list binds.

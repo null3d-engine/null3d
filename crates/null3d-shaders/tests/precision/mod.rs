@@ -6,8 +6,8 @@
 /// and `int` before its first declaration, and each sampler uniform names its precision, since
 /// most sampler types have no default. Mali finds no precision for an array whose type names its
 /// size, in a sized constructor such as `vec3[9](...)` or a declaration such as `vec3[9] x`,
-/// although the shader sets one for `float`. The default `highp` holds again after each run of
-/// `mediump` functions. Each declaration of a whole number names its precision, as some Adreno
+/// although the shader sets one for `float`. The default stays `highp` through the
+/// whole shader. Each declaration of a whole number names its precision, as some Adreno
 /// drivers keep only 16 bits of one that does not, despite the default.
 pub fn precision_breaks(source: &str, fragment: bool) -> Vec<String> {
     let mut breaks = Vec::new();
@@ -31,14 +31,11 @@ pub fn precision_breaks(source: &str, fragment: bool) -> Vec<String> {
             ));
         }
     }
-    let mut mediump = false;
     for (index, line) in lines.iter().enumerate() {
         let at = index + 1;
         let text = line.trim();
-        match text {
-            "precision mediump float;" => mediump = true,
-            "precision highp float;" => mediump = false,
-            _ => {}
+        if text == "precision mediump float;" {
+            breaks.push(format!("line {at}: a default precision of `mediump`"));
         }
         if text.starts_with("uniform ")
             && text.contains("sampler")
@@ -58,9 +55,6 @@ pub fn precision_breaks(source: &str, fragment: bool) -> Vec<String> {
                 "line {at}: a whole number declared without a precision: {text}"
             ));
         }
-    }
-    if mediump {
-        breaks.push("the shader ends at `mediump`, without `precision highp float;`".to_owned());
     }
     breaks
 }

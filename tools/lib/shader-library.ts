@@ -33,6 +33,8 @@ export const PUBLIC_MODULES = [
 	'cover',
 	'relief',
 	'wrap',
+	'bend',
+	'air',
 ] as const;
 
 export interface LibraryItem {

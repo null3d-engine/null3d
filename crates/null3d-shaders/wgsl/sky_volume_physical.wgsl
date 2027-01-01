@@ -11,12 +11,13 @@
 #import null3d::backdrop::box_corner
 #import null3d::sky_scattering::{SkyValues, sky_view_uv, transmittance_uv, PI}
 #import null3d::fullscreen::{triangle}
-#import null3d::atmosphere::{cloud_glow, cloud_horizon_fade, cloud_slant}
-#import null3d::atmosphere::{CLOUD_GLOW_ENDS, CLOUD_GLOW_NEAR}
+#import null3d::atmosphere::{cloud_glow, cloud_glow_kept, cloud_glow_left, cloud_horizon_fade, cloud_slant}
+#import null3d::atmosphere::{CLOUD_GLOW_NEAR, SOLID_GLOW_ENDS}
 #import null3d::cloud_volume::{CLOUD_OPAQUE, CLOUD_REFLECTANCE, CloudField, CloudLight}
-#import null3d::cloud_volume::{cloud_march, cloud_start}
+#import null3d::cloud_volume::{CLOUD_SHADED, CLOUD_SOLID, cloud_gathered, cloud_march, cloud_start}
 #import null3d::cloud_volume::{cloud_accumulate, cloud_footprint, cloud_kept, cloud_marches}
 #import null3d::cloud_volume::{cloud_nears_light, cloud_ray, cloud_stored}
+#import null3d::cloud_volume::{cloud_march_corner, cloud_pixel_direction}
 
 @group(1) @binding(0) var<uniform> values: SkyValues;
 @group(1) @binding(1) var transmittance_table: texture_2d<f32>;
@@ -68,7 +69,7 @@ fn clouds_toward(direction: vec3f, steps: u32, start: f32, footprint: f32) -> ve
     // The march reflects CLOUD_REFLECTANCE of the light that reaches an opaque cloud. The analytic
     // sky's own light is large enough to stay bright at that reflectance. The physical sky's light
     // is its own radiance, so it takes the reciprocal to keep a cloud as bright as the flat layer.
-    let reflectance = 1.0 / CLOUD_REFLECTANCE;
+    let reflectance = CLOUD_SHADED / CLOUD_REFLECTANCE;
     let sun_light = light_at_camera(values.sun.xyz, values.sun.w);
     let moon_light = light_at_camera(values.moon.xyz, values.moon.w);
     // Toward a light the march goes on through a cloud that the light still shines through.
@@ -79,8 +80,8 @@ fn clouds_toward(direction: vec3f, steps: u32, start: f32, footprint: f32) -> ve
         sun_light * (LIT_SHARE * reflectance),
         values.moon.xyz,
         moon_light * (LIT_SHARE * reflectance),
-        sky_view(vec3f(0.0, 1.0, 0.0)) * reflectance,
-        select(CLOUD_OPAQUE, CLOUD_GLOW_ENDS, toward),
+        cloud_gathered(sky_view(vec3f(0.0, 1.0, 0.0))) * reflectance,
+        select(CLOUD_OPAQUE, SOLID_GLOW_ENDS, toward),
     );
     let field =
         CloudField(
@@ -105,11 +106,13 @@ fn with_glow(clouds: vec4f, direction: vec3f) -> vec4f {
     let fade = cloud_horizon_fade(direction.y, values.cloud_place.x);
     let opacity = clouds.w / max(fade, 1e-4);
     let sent = LIT_SHARE * opacity;
+    let hides = 1.0 - cloud_glow_left(opacity, CLOUD_SOLID);
+    let kept = cloud_glow_kept(opacity) * fade;
     let sun_slant = cloud_slant(direction.y, values.sun.y);
     let moon_slant = cloud_slant(direction.y, values.moon.y);
-    let through = sun_light * cloud_glow(sun_cos, opacity, sent, sun_slant)
-        + moon_light * cloud_glow(moon_cos, opacity, sent, moon_slant);
-    return vec4f(clouds.rgb + through * fade, clouds.w);
+    let through = sun_light * cloud_glow(sun_cos, hides, sent, sun_slant)
+        + moon_light * cloud_glow(moon_cos, hides, sent, moon_slant);
+    return vec4f(clouds.rgb + through * kept, clouds.w);
 }
 
 /// The color that the draw blends over the sky at fragment position `position` for `clouds`, as
@@ -131,8 +134,24 @@ fn fs(in: CloudOut) -> @location(0) vec4f {
 }
 
 @vertex
-fn vs_accumulate(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f {
+fn vs_full(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f {
     return triangle(vertex);
+}
+
+/// The pixels that the camera's cloud step marches in the frame.
+@vertex
+fn vs_accumulate(
+    @builtin(vertex_index) vertex: u32,
+    @builtin(instance_index) instance: u32,
+) -> @builtin(position) vec4f {
+    return cloud_march_corner(vertex, instance, frame.camera_position, values.sun.xyz, values.moon.xyz);
+}
+
+/// The first draw of the camera's cloud step in a round of turns: the history at every pixel, moved
+/// to where the clouds stand now. The march then draws over the pixels of its turn.
+@fragment
+fn fs_kept(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    return cloud_kept(cloud_pixel_direction(position.xy, frame.camera_position), position.xy);
 }
 
 /// The camera's cloud step: this frame's march at the pixel, with this frame's start, blended into
@@ -142,7 +161,7 @@ fn vs_accumulate(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f
 fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let ray = cloud_ray(position.xy, frame.camera_position);
     let nears = cloud_nears_light(ray.center, values.sun.xyz, values.moon.xyz);
-    let turn = cloud_marches(vec2u(position.xy));
+    let turn = cloud_marches(ray.center, position.xy);
     if !turn && !nears {
         return cloud_kept(ray.center, position.xy);
     }

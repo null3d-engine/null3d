@@ -5,6 +5,7 @@
 
 import { messageOf } from '../errors/message';
 import { type DrawPathReason, probeDrawPath } from '../gpu/webgpu/draw-path-probe';
+import { showsExtended } from '../gpu/webgpu/extended-canvas';
 import { needsOwnArguments } from '../gpu/webgpu/indirect-arguments';
 import { probeSceneColorRounding } from '../gpu/webgpu/scene-color-rounding';
 import { probeTransientAttachments } from '../gpu/webgpu/transient';
@@ -35,6 +36,8 @@ export interface WorkerProbe {
 	 * or `'nearest'`. Null where the format cannot be drawn into, or the probe could not tell.
 	 */
 	sceneColorRounding: 'toward-zero' | 'nearest' | null;
+	/** True when the browser's WebGPU canvas shows light brighter than white. */
+	extendedCanvas: boolean;
 	/** True when the worker's device accepts the transient attachment usage. */
 	transientAttachments: boolean;
 	/** Why the WebGPU check failed, when it threw. The WebGL2 check's answer still holds. */
@@ -69,6 +72,7 @@ async function probe(powerPreference: PowerPreference | undefined): Promise<Work
 		drawPath: 'no-probe',
 		sceneColorRounding: null,
 		transientAttachments: false,
+		extendedCanvas: false,
 	};
 	// The adapter request runs while the WebGL2 test, which blocks this thread, does.
 	const adapterRequest = (async () =>
@@ -93,6 +97,7 @@ async function probe(powerPreference: PowerPreference | undefined): Promise<Work
 			result.transientAttachments = await probeTransientAttachments(device);
 			const context = new OffscreenCanvas(1, 1).getContext('webgpu');
 			if (context) {
+				result.extendedCanvas = showsExtended(context, device);
 				context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() });
 				result.offscreenWebGPU = true;
 				const userAgent = globalThis.navigator?.userAgent ?? '';

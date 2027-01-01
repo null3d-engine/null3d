@@ -3,7 +3,7 @@
 // Each GPU path's renderers load on demand, in a file of their own, so a thread downloads only the
 // renderers of the path that it draws with.
 
-import { FORMAT_RG11B10_UFLOAT, PERMUTATION_HALF } from '../generated/gpu';
+import { FORMAT_RG11B10_UFLOAT } from '../generated/gpu';
 import {
 	type DeviceShaders,
 	type FirstUseShaders,
@@ -17,6 +17,7 @@ import {
 import type { CanvasHolder } from '../gpu/canvas-release';
 import type { Completion } from '../gpu/completion';
 import { DeviceShaderSet, filesFor } from '../gpu/device-shaders';
+import type { PipelineList } from '../gpu/early-builds';
 import { reclaimContext, webgl2Context } from '../gpu/webgl2/context';
 import type { PowerPreference } from '../page/capabilities';
 import { type CoreDevice, TEXTURE_COMPRESSION } from '../page/limits';
@@ -73,6 +74,12 @@ export interface Renderer extends CanvasHolder {
 	 */
 	timeIdleWork?(): Promise<number | undefined>;
 	/**
+	 * Lets the hidden draws of a GPU path that has them take one step inside the drawing thread's
+	 * requestAnimationFrame callback, with the callback's timestamp. A command that the backend
+	 * notes outside a callback waits for the next step.
+	 */
+	stepWarm?(timestamp: number): void;
+	/**
 	 * The distinct pipelines that the renderer built up to and including the first frame that it
 	 * drew, which is the count of the list that `listBuilds` hears. 0 before that frame.
 	 */
@@ -98,6 +105,8 @@ export interface Renderer extends CanvasHolder {
 	simulateLoss(): void;
 	/** See `Recoverable.keepOffered`. */
 	keepOffered?(done: AbortSignal): void;
+	/** See `Recoverable.giveUp`. */
+	giveUp?(): void;
 	/**
 	 * Resolves once the GPU has finished every frame submitted so far, with true, or once it was lost
 	 * before that, with false.
@@ -133,7 +142,7 @@ export interface RendererOptions {
 	 * `every` for `?gpu-samples=every`, which times every drawn frame rather than one in eleven, so
 	 * a page can read the parts of a single long frame. It costs the draw's own time.
 	 */
-	gpuSamples?: 'every';
+	gpuSamples?: 'every' | 'turns';
 	/**
 	 * True for a page whose `?digest=` test switch asks for the digests of the lists that the
 	 * thread draws. The digests' code then loads with the renderer, and no other page downloads it.
@@ -162,18 +171,19 @@ export interface RendererOptions {
 	 * The pipeline list of the pipelines that the first frame of the sketch's last start built,
 	 * which a scene's renderer starts to build at once (`gpu/early-builds.ts`).
 	 */
-	earlyBuilds?: Uint32Array;
+	earlyBuilds?: PipelineList;
 	/**
 	 * Hears the pipeline list of the pipelines that a scene's renderer built for its first frame,
 	 * once that frame has drawn.
 	 */
-	listBuilds?: (list: Uint32Array) => void;
+	listBuilds?: (list: PipelineList) => void;
 }
 
 /** What a scene's renderer does with pipeline lists, as `RendererOptions` gives it. */
 export type PipelineLists = Pick<RendererOptions, 'earlyBuilds' | 'listBuilds' | 'frameDigests'> & {
 	/** In development builds, no warning of slow builds comes from a software renderer. */
-	device?: Pick<CoreDevice, 'softwareRenderer' | 'leaveOut'>;
+	device?: Pick<CoreDevice, 'softwareRenderer' | 'leaveOut'> &
+		Partial<Pick<CoreDevice, 'recordsShaders'>>;
 };
 
 /**
@@ -453,7 +463,7 @@ interface GpuDevice {
  * ask for the same device.
  */
 function requestKey({ forceCompat, powerPreference, timestamps, device }: DeviceRequest): string {
-	const { capabilities, sceneColor, effectsSceneColor, shaderBits, storageBindingBytes } = device;
+	const { capabilities, sceneColor, effectsSceneColor, storageBindingBytes } = device;
 	return [
 		forceCompat === true,
 		powerPreference,
@@ -461,7 +471,6 @@ function requestKey({ forceCompat, powerPreference, timestamps, device }: Device
 		capabilities,
 		sceneColor,
 		effectsSceneColor,
-		shaderBits & PERMUTATION_HALF,
 		storageBindingBytes,
 	].join();
 }
@@ -551,9 +560,6 @@ async function requestDevice(request: DeviceRequest, steps?: DrawingSteps): Prom
 	const { sceneColor, effectsSceneColor } = request.device;
 	if (sceneColor === FORMAT_RG11B10_UFLOAT || effectsSceneColor === FORMAT_RG11B10_UFLOAT)
 		requiredFeatures.push(adapterFeature(adapter, 'rg11b10ufloat-renderable', 'its HDR color'));
-	// The device chose half precision only where the adapter offers 16-bit floats.
-	if (request.device.shaderBits & PERMUTATION_HALF)
-		requiredFeatures.push(adapterFeature(adapter, 'shader-f16', 'its half precision shaders'));
 	const binding = request.device.storageBindingBytes;
 	const device = await adapter.requestDevice({
 		requiredFeatures,

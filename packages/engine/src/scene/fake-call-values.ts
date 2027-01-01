@@ -23,11 +23,13 @@ const READS: Readonly<Record<string, number>> = {
 	setLightDefault: 1,
 	setBackground: 3,
 	setPixelRatio: 1,
-	setLevelQuality: 3,
-	setShadowQuality: 1,
-	setFog: 11,
+	setLevelQuality: 4,
+	setShadowQuality: 2,
+	setFog: 12,
 	setFogVolume: 4,
 	setReflectionScale: 1,
+	setGroundCover: 1,
+	setGroundCells: 5,
 };
 
 /** Where the call values sit by default: the last bytes of the first page of a test's memory. */

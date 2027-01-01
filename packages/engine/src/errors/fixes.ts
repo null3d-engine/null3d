@@ -27,7 +27,7 @@ export const ERROR_FIXES = {
 	E1111:
 		'Destroy the objects and instance batches that use the mesh or model first, with destroy() on each. Then destroy the mesh or model, in the same frame or later. Destroying the group that scene.instantiate() returned takes the whole copy of a model. To keep an object and drop its mesh, give it another mesh with setMesh() first.',
 	E1112:
-		"Give a still 2D texture, such as one that assets.loadTexture, textures.fromImageBitmap or textures.fromData makes. A texture that changes every frame needs a cookie of its own, copied in each frame. Keep a spot light's texture until the copies that scene.clone makes show their pictures, or give a copy a map with setMap().",
+		'Give a still 2D texture, such as one that assets.loadTexture, textures.fromImageBitmap or textures.fromData makes. A texture that changes every frame needs a cookie of its own, copied in each frame. Keep the texture of a spot light until the light shows it.',
 	E1203:
 		'Check the value computed before this call: NaN often comes from dividing zero by zero, or from normalizing a zero-length vector. Most calls check their numbers only in development builds, and a release build leaves the check out. The bad value then reaches the scene, and the frame draws wrong, or not at all, with no error. Scene queries such as raycasts check in every build.',
 	E1204:
@@ -51,7 +51,7 @@ export const ERROR_FIXES = {
 	E1216:
 		'Use the names of the fields of `struct Uniforms` in the WGSL, and the names of its texture declarations. Give each value the type that its declaration takes. Rename a field that has the name of a standard value, such as `color`. Give `post.setEffectUniform()` an effect that `post.addEffect()` returned.',
 	E1217:
-		"Give alphaMode 'opaque', 'mask', 'hash' or 'blend', and blending 'normal', 'additive', 'multiply' or 'weighted'. three.js's transparent: true is alphaMode: 'blend', and its alphaTest is alphaMode: 'mask' with alphaCutoff. For a conflict between two options, follow the message, or read the rule for each kind of material on the E1217 docs page.",
+		"Give alphaMode 'opaque', 'mask', 'hash' or 'blend', and blending 'normal', 'additive', 'multiply' or 'weighted'. three.js's transparent: true is alphaMode: 'blend', and its alphaTest is alphaMode: 'mask' with alphaCutoff. For a conflict between two options, follow the message, or read the rule for each kind of material, draw or particle on the E1217 docs page.",
 	E1218:
 		"Use the names in `animator.clips`, and the joint names of the model's skeleton. Call `animator()` only on an object that a glTF file with animations created, and name clip events anything but `loop` and `finished`. Give `setMorphWeight` a target number below its geometry's `morphTargets`, or a name in its `morphTargetNames`. Trim or split a clip that holds keys hours apart, and keep layers, weights and fades inside the range that the message gives.",
 	E1219:
@@ -168,6 +168,8 @@ export const ERROR_FIXES = {
 		"Take the name out of createEngine()'s leaveOut list, or remove the call that the message names.",
 	E1451:
 		'Check that the development server still runs and that the page can reach it, then set the view again. Reload the page if the view still does not arrive, or if the debug lines are missing.',
+	E1452:
+		"Check that the address gives the lamp maker's file itself and not a web page. Open the file in a text editor: it starts with a line such as IESNA:LM-63-2002, and has a TILT line. Download it again when it ends too early. For a lamp of type A or B, look for a type C file at the maker, or convert it with a photometric tool.",
 	E1501:
 		'Share meshes, materials and textures between objects instead of creating them per object. Draw many copies of one mesh with an instance batch, and size each batch for the rows it uses. For a large crowd of skinned characters on WebGPU, use models with fewer vertices or fewer copies. The crowd draws again once it fits.',
 	E1502:

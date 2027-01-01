@@ -6,6 +6,8 @@ import { VERSION } from './version';
 
 checkAddonVersion('@null3d/particles', VERSION);
 
+export type { HeatShimmer, HeatShimmerOptions, HotAir } from './heat';
+export { createHeatShimmer } from './heat';
 export type { LeafOutline, LeafShape } from './leaf-mesh';
 export type {
 	LaidLeaf,
@@ -21,6 +23,7 @@ export { createLeaves } from './leaves';
 export type {
 	EmitterShape,
 	ParticleBurst,
+	ParticleLights,
 	ParticleRange,
 	ParticleSystemOptions,
 	SubEmitter,

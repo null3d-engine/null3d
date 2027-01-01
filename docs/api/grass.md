@@ -144,6 +144,33 @@ const grass = await createGrass(ctx, {
 });
 ```
 
+## Light through the blades
+
+Grass lets sunlight shine through its blades. With a low sun behind a field, the tips glow in the grass's own color: wild grass turns a little yellower, and a mown lawn keeps the color that it is given. The glow grows from nothing at the root to its full strength at the tip. The sun's shadow falls on the glow too, so a wall or a tree that shades the blades takes it away. With the sun behind the camera, the glow adds little: only the light of the sky beyond the blades passes through.
+
+The `translucency` option sets the share of light that a blade lets through from behind, from 0 to 1, as a share of what it sends back. The default is 0.8: the glow is clear without looking like a lamp. 0 turns it off, and the grass then draws the engine's plain shaders, which cost less.
+
+```ts
+const grass = await createGrass(ctx, {
+  height,
+  area: { x: 0, z: 0, size: 40 },
+  count: 20000,
+  seed: 7,
+  color: '#648e29',
+  translucency: 0.4,
+});
+```
+
+`createGrass` reads the option once. To change the glow of grass that is made with a value above 0, set the uniform on each draw's material. Give it a value from 0 to 1:
+
+```ts
+for (const draw of grass.draws) draw.material.setUniform('translucency', 0.6);
+```
+
+Do not set it on grass that is made with 0. That grass draws the plain shaders. The call raises no error, and the blades only get brighter toward their tips, with no light from behind them. Create the grass again to give it a glow.
+
+Fill lights, point lights and spot lights shine through the blades as the sun does, and area lights do not. The light that a blade sends back does not change: its upper face takes the sun, the sky and the lamps.
+
 ## The two GPU paths
 
 On WebGPU and compatibility mode a compute pass builds the blade list, in [grass-blades.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/grass/src/grass-blades.wgsl). It writes each tuft's row and the count into a draw that the frame culls no further. The engine copies the count into the main view and every drawn shadow view.
@@ -208,7 +235,8 @@ Give the grass a `swayDistance` to stop the blades past that distance. Then a fa
 
 - A frame runs one compute pass for each tuft shape, which writes the blade list, and one draw for each shape. The draws run in the main view and in each shadow view that the cover reaches.
 - On WebGL2 the CPU fills one instance batch for each tuft shape. It holds Ultra's share of the tufts, 1.25 times `count`. Each row takes about 210 bytes of engine memory, so 20,000 tufts take 25,000 rows, about 5.3 MB. A preset change draws fewer rows but frees none.
-- The two shaders ship compiled. The page downloads the blade-list pass, about 2 KB after Brotli, and one material build for the blades, about 26 to 30 KB on WebGPU or 39 to 59 KB on WebGL2.
+- The two shaders ship compiled. The page downloads the blade-list pass, about 2 KB after Brotli, and one set of material builds for the blades, about 37 to 42 KB on WebGPU or 37 to 44 KB on WebGL2. A [list of shader permutations](../guides/shader-builds.md#build-only-the-shader-permutations-you-draw-with) makes the set smaller.
+- With the glow, every blade reads the sun's shadow map, also a blade that faces away from the sun. The add-on's shader reads no texture for the glow. A light probe grid and reflection probes add a few reads ([Light through thin surfaces](material-layers.md#light-through-thin-surfaces)). `translucency: 0` saves all of it.
 - Lower `count` for a phone. Give `swayDistance` to stop the blades far away, so the far cascades keep their turns in strong wind too.
 - On wide ground, give `drawDistance` to stop the grass where it no longer matters.
 

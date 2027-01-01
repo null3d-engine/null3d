@@ -133,7 +133,7 @@ A million numbers separate the bands, as the study's `BUILTIN` and `BUILTIN_POST
 - **A numeric order alone.** A number does not say whether a feature runs with the engine's work or after it. The band says that, and the order breaks ties inside it.
 - **A lighting slot without one owner.** A second provider would light the scene twice, or give two answers for one term, with no error. The registry refuses it.
 - **A description that names an output with no default.** A material that reads a missing texture would show white or black by accident. The default is part of the declaration.
-- **A public API for the engine's own renderer features before 1.0.** The built-ins work and stay internal. Moving them onto the shape is D-180's question after 1.0, and a built-in moves only when it needs major work.
+- **A public API for the engine's own renderer features before 1.0.** The built-ins work and stay internal. Moving them onto the shape is D-180's question, and a built-in moves only when it needs major work.
 
 ## How each hook fits
 

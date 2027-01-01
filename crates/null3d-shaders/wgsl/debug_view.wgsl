@@ -51,7 +51,7 @@ enable draw_index;
 // The engine draws debug views without tone mapping or exposure, so each color reaches the canvas
 // as an sRGB color here gives it. null3d::mesh finds each instance on both GPU paths.
 #import null3d::color::{srgb_to_linear}
-#import null3d::mesh::{InstanceIn, clip_of, find_instance, finish, frame, material_of}
+#import null3d::mesh::{InstanceIn, clip_of, find_instance, finish, frame, instance_material, material_of, mesh_outside}
 #import null3d::mesh::{relative_position, world_normal}
 #import null3d::vertex::{mesh_position}
 #ifdef MAPS
@@ -223,7 +223,8 @@ fn parallax_uv(in: VertexOut, front: bool) -> vec4f {
     let along_y = dpdy(in.relative);
     let face = normalize(cross(along_x, along_y));
     let face_normal = select(-face, face, dot(face, to_view) >= 0.0);
-    let smooth_normal = normalize(in.normal) * select(-1.0, 1.0, front);
+    let outside = mesh_outside(in.material, front);
+    let smooth_normal = normalize(in.normal) * select(-1.0, 1.0, outside);
     let flat_shading = (u32(material_of(in.material).strengths.z) & FLAT_SHADING) != 0u;
     let normal = select(smooth_normal, face_normal, flat_shading);
     let rows = material_map_uv(in.material, NORMAL_SLOT);
@@ -380,7 +381,7 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
 #endif
     out.clip = clip_of(found, out.relative);
     out.depth = out.clip.zw;
-    out.material = found.material;
+    out.material = instance_material(found);
 #ifdef MAPS
     out.uv = vec4f(mesh_uv(v.uv0), mesh_second_uv(v.uv1));
 #endif

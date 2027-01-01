@@ -17,6 +17,7 @@ use null3d_gpu::drawlist::{
 };
 
 use crate::frame::RecordError;
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 use crate::view::MAX_VIEWS;
 
@@ -25,6 +26,15 @@ use crate::view::MAX_VIEWS;
 pub(crate) struct ViewCopyIds {
     /// The bind group of the copy of the view at each place, from this id on.
     pub(crate) first_group: u32,
+}
+
+impl ViewCopyIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            first_group: ids.groups(MAX_VIEWS as u32),
+        }
+    }
 }
 
 /// The copies of the views' images, with their pipeline and bind groups.
@@ -121,6 +131,12 @@ impl ViewCopies {
     /// Forgets the bind groups, so the next frame makes them again, after the thread that draws
     /// replaced the GPU. The pipeline keeps its id, which the cache creates again.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
         self.bound = [0; MAX_VIEWS];
     }
 }

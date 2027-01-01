@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod blended;
+pub mod features;
 pub mod graph;
 pub mod morphed;
 pub mod skinned;
@@ -24,6 +25,7 @@ use null3d_gpu::drawlist::{Op, decode};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::arrays::{MeshArrays, from_arrays};
 use null3d_render::camera::{Lens, Perspective};
+use null3d_render::capsule::Capsules;
 use null3d_render::debug_lines::LineStore;
 use null3d_render::frame::{FrameBuilder, FrameInput, NO_MESH, RecordError};
 use null3d_render::geometry::{Geometry, box_geometry, sphere_geometry};
@@ -61,6 +63,8 @@ pub struct World<B: FrameBuilder = GpuDrivenRenderer> {
     pub canvas: (u32, u32),
     /// The debug lines of the frame that records next, which it then forgets, as the engine does.
     pub lines: LineStore,
+    /// The capsules of the frames that record next, seven numbers each, as the engine holds them.
+    pub capsules: Vec<f64>,
     /// The point and spot lights that the camera sees, as the core's light table lists them.
     pub lights: Vec<VisibleLight>,
     /// The point and spot lights that cast shadows, as the core's light table lists them.
@@ -84,6 +88,9 @@ pub struct World<B: FrameBuilder = GpuDrivenRenderer> {
     /// The morph weights of morphed objects.
     pub morphs: MorphWeights,
     pub animation_step: f32,
+    /// True for a world with a compute pass that fills a texture. Its pipeline builds at once, in
+    /// the first frame that runs the pass, so the frame's list creates it after other commands.
+    pub fills_textures: bool,
 }
 
 impl World {
@@ -98,6 +105,15 @@ impl World {
     pub fn counting() -> World {
         World::with_config(RendererConfig {
             fixed_level_slots: 0,
+            ..RendererConfig::default()
+        })
+    }
+
+    /// The same world, whose views keep a draw of every bucket, seen or not, as the tests of the
+    /// buckets ask.
+    pub fn drawing_all() -> World {
+        World::with_config(RendererConfig {
+            leave_out_unseen: false,
             ..RendererConfig::default()
         })
     }
@@ -218,6 +234,7 @@ impl<B: FrameBuilder> World<B> {
             frame: 1,
             canvas: (640, 360),
             lines: LineStore::default(),
+            capsules: Vec::new(),
             lights: Vec::new(),
             shadow_lights: Vec::new(),
             pipelines_built: u32::MAX,
@@ -228,6 +245,7 @@ impl<B: FrameBuilder> World<B> {
             animations: None,
             animation_step: 0.0,
             morphs: MorphWeights::new(),
+            fills_textures: false,
         }
     }
 
@@ -408,6 +426,7 @@ impl<B: FrameBuilder> World<B> {
             structure_changed,
             jobs,
             lines: self.lines.lines(),
+            capsules: Capsules::new(&self.capsules),
             lights: &self.lights,
             shadow_lights: &self.shadow_lights,
             light_table: self.light_table.as_ref(),
@@ -434,6 +453,9 @@ impl<B: FrameBuilder> World<B> {
         let mut other = false;
         for command in decode(self.renderer.list(self.frame).words()) {
             let op = command.unwrap().op;
+            if op == Op::CreateComputePipeline && self.fills_textures {
+                continue;
+            }
             let creates = matches!(op, Op::CreateRenderPipeline | Op::CreateComputePipeline);
             assert!(
                 !(creates && other),

@@ -32,6 +32,12 @@ const MAKERS = new Set([
 	// allocates whether or not it takes fractions. It takes the sun's share and the layer's
 	// opacity, which are shares by nature.
 	'setSkyLayer',
+	// A height map is installed with an array of its heights, so the call allocates whatever its
+	// numbers are. A scene sets it once, not in each frame.
+	'setHeightMap',
+	// The engine starts once, before the first frame, and takes the canvas's brightest linear
+	// value. No frame calls it, so the fraction allocates nothing that matters.
+	'initEngine',
 ]);
 
 /** Each call that the core exports, by its JavaScript name, with its Rust parameters. */

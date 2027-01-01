@@ -102,6 +102,7 @@ function fakeCore(largeWorld = false, growOnReserve = false, webgl2 = false) {
 	/** The objects that use each material, by id, as the core counts them. */
 	const materialUsers = new Map<number, number>();
 	const glue = {
+		clearHeightMap: () => 1,
 		meshCenter: () => 0,
 		sceneCapacity: () => CAPACITY,
 		sceneArrays: (field: number) =>
@@ -213,6 +214,7 @@ function fakeCore(largeWorld = false, growOnReserve = false, webgl2 = false) {
 		},
 		setFog: () => 0,
 		setFogVolume: () => 0,
+		setFogVolumes: () => 0,
 		setDecalLayers: () => 0,
 		moveMaterialUser: (from: number, to: number) => {
 			if (to !== 0) materialUsers.set(to, (materialUsers.get(to) ?? 0) + 1);

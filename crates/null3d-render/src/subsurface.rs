@@ -30,6 +30,7 @@ use crate::bloom::bytes_of;
 use crate::camera::Mat4;
 use crate::frame::{RecordError, UploadArena};
 use crate::graph::{RenderScale, Size};
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, DrawKey, PipelineCache, PipelineKey};
 
 /// The steps: across, then down.
@@ -80,7 +81,10 @@ pub(crate) const fn skin_key(pipeline: DrawKey) -> Option<DrawKey> {
     if pipeline.sorts() || pipeline.permutation & permutation::INSTANCE_INDEX != 0 {
         return None;
     }
-    let kept = state_flags::CULL_NONE | state_flags::CULL_FRONT | state_flags::CLOUD_SHADOWS_ONLY;
+    let kept = state_flags::CULL_NONE
+        | state_flags::CULL_FRONT
+        | state_flags::CLOUD_SHADOWS_ONLY
+        | state_flags::MIRRORED;
     Some(DrawKey {
         template,
         permutation: pipeline.permutation & SKIN_BITS,
@@ -120,6 +124,16 @@ pub(crate) struct SubsurfaceIds {
     pub(crate) buffer: u32,
     /// The bind group of each step, from this id on.
     pub(crate) first_group: u32,
+}
+
+impl SubsurfaceIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            first_group: ids.groups(STEPS as u32),
+        }
+    }
 }
 
 /// The textures that the steps read: the skin pass's target, the across step's, and the scene's
@@ -258,6 +272,7 @@ impl SubsurfacePass {
 
     /// Records each step's bind group: the across step reads the skin pass's target, and the down
     /// step reads it with the across step's target and the scene's color and depth.
+    #[optimize(size)]
     fn bind(&self, list: &mut DrawList, sources: SubsurfaceSources) -> Result<(), RecordError> {
         let ids = self.ids;
         let block = |step: usize| {
@@ -368,8 +383,14 @@ impl SubsurfacePass {
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
     /// replaced the GPU. The pipelines keep their ids, which the cache creates again.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
         self.created = false;
         self.staged_for = None;
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
         self.bound = None;
     }
 }

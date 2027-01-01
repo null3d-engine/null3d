@@ -44,15 +44,6 @@ export const SHADOW_MAX_DIFFERENT_PERCENT = 0.5;
 export const SHADOW_CATCHER_MAX_DIFFERENT_PERCENT = 2.5;
 
 /**
- * The limit for ambient occlusion. null3D finds the occlusion at half the render size from the depth
- * alone, and three.js at the whole size with a normal pass of its own, so the soft edges of the
- * darkened areas differ a little. With GTAOPass's defaults under 0.1% of the pixels differ, which
- * three.js's own rule passes, and with the wider search under 0.1% too. `.dev/image-tests.md` records
- * the measured shares.
- */
-export const AO_MAX_DIFFERENT_PERCENT = 1;
-
-/**
  * The limits for the two bloom scenes, sanity comparisons: null3D draws bloom through its own mip
  * chain, with `UnrealBloomPass`'s settings mapped onto it (D-21). The steadying of small bright
  * lights holds their glow back, the evenness rule lets wide bright areas keep theirs, and the chain
@@ -264,7 +255,7 @@ export function gpuApiOf(tier: Tier): 'webgpu' | 'webgl2' {
 /**
  * Each kind of benchmark page: its folder, the switches that pick its GPU path and, for the null3D
  * pages that end in -low, the low-latency mode, for those that end in -cells-off, culling with no
- * grid cells skipped, for those that end in -half, color math at half precision, for those that
+ * grid cells skipped, for those that
  * end in -prepass, the depth prepass, for the one that ends in -index, vertex shaders that read
  * instance data by index, for those that end in -one-pass and -two-pass, S2's boxes see-through
  * and double-sided in one draw or in two, for those that end in -hash, S2's boxes with the alpha
@@ -287,8 +278,6 @@ const PAGES = {
 	'null3d-webgl2-low': { folder: 'null3d', switches: 'gpu=webgl2&latency=low', api: 'webgl2' },
 	'null3d-webgpu-cells-off': { folder: 'null3d', switches: 'gpu=webgpu&cells=off', api: 'webgpu' },
 	'null3d-webgl2-cells-off': { folder: 'null3d', switches: 'gpu=webgl2&cells=off', api: 'webgl2' },
-	'null3d-webgpu-half': { folder: 'null3d', switches: 'gpu=webgpu&half=on', api: 'webgpu' },
-	'null3d-webgl2-half': { folder: 'null3d', switches: 'gpu=webgl2&half=on', api: 'webgl2' },
 	'null3d-webgpu-prepass': { folder: 'null3d', switches: 'gpu=webgpu&prepass=on', api: 'webgpu' },
 	'null3d-webgl2-prepass': { folder: 'null3d', switches: 'gpu=webgl2&prepass=on', api: 'webgl2' },
 	'null3d-webgpu-index': {
@@ -814,19 +803,6 @@ export const FEATURE_SCENES: readonly FeatureScene[] = [
 				bloom === 'strong' ? BLOOM_STRONG_MAX_DIFFERENT_PERCENT : BLOOM_SOFT_MAX_DIFFERENT_PERCENT,
 		}),
 	),
-	// Ambient occlusion with GTAOPass's defaults and with a wider search, against three.js's
-	// GTAOPass. The scene has ambient light alone, so darkening only the ambient light, as null3D
-	// does, matches GTAOPass darkening the whole image. The composer's targets have no MSAA, so
-	// null3D's page draws without anti-aliasing too.
-	...(['default', 'wide'] as const).map(
-		(ao): FeatureScene => ({
-			test: `ao-${ao}`,
-			twin: `${TWINS}/ao.html?ao=${ao}`,
-			switches: 'antialias=none',
-			webglOnly: true,
-			limit: AO_MAX_DIFFERENT_PERCENT,
-		}),
-	),
 	// A color grading table from a .cube file against three.js's LUTPass after its OutputPass, by
 	// three.js's rule. With the vignette too, against VignetteShader, as a sanity comparison: the
 	// vignette is a look of null3D's own. The .3dl test has no twin: three.js's LUT3dlLoader refuses
@@ -949,9 +925,20 @@ export function pagePath(scene: RunScene, kind: BenchPageKind, switches = ''): s
 export const REFERENCE_PRESET_SWITCH = 'preset=high';
 
 /**
- * The dev-server path of the page that draws one scene's hold frame, at the references' preset, with
- * more switches. A three.js twin that copies the preset's settings reads the same switch.
+ * The anti-aliasing switch of every page whose frame is compared with an image from elsewhere, or
+ * with another build's or engine's times. The stored references have multisampled edges, and
+ * three.js draws four samples, while High draws FXAA (D-556). The image page
+ * (tests/pages/image.ts) draws its sketches with the same mode unless its own switches ask for
+ * another. The tests of the presets' own mode ask for `antialias=preset` there.
  */
+export const REFERENCE_ANTIALIAS_SWITCH = 'aa=msaa';
+
+/**
+ * Whether page switches name an anti-aliasing mode, as the engine's `aa` or as the page's own
+ * `antialias`, which `aa` would win over.
+ */
+export const namesAntialias = (switches: string): boolean => /(^|&)(aa|antialias)=/.test(switches);
+
 /**
  * The switch that holds every animated character at every frame. S5 gives a far character a longer
  * update interval by default, which steps its pose and does less work than the three.js twin, which
@@ -965,13 +952,26 @@ export const HOLD_EVERY_FRAME_SWITCH = 'anim=every';
  */
 const SCENE_HOLD_SWITCHES: Partial<Record<BenchScene, string>> = { s5: HOLD_EVERY_FRAME_SWITCH };
 
+/**
+ * The dev-server path of the page that draws one scene's hold frame, at the references' preset and
+ * anti-aliasing mode, with more switches. A three.js twin that copies the preset's settings reads
+ * the same preset switch. A mode that `switches` names takes the place of the references' mode.
+ */
 export function holdPagePath(scene: BenchScene, kind: PageKind, switches = ''): string {
 	// Only the null3D page takes the scene's own switches; the twin ignores them.
 	const sceneSwitch = isNull3dPage(kind) ? SCENE_HOLD_SWITCHES[scene] : undefined;
 	return pagePath(
 		scene,
 		kind,
-		[sceneSwitch, 'hold', REFERENCE_PRESET_SWITCH, switches].filter(Boolean).join('&'),
+		[
+			sceneSwitch,
+			'hold',
+			REFERENCE_PRESET_SWITCH,
+			namesAntialias(switches) ? '' : REFERENCE_ANTIALIAS_SWITCH,
+			switches,
+		]
+			.filter(Boolean)
+			.join('&'),
 	);
 }
 

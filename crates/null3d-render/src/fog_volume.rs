@@ -33,15 +33,19 @@
 //! The steps' settings live in one uniform block, which every step reads and each frame uploads.
 
 use null3d_gpu::drawlist::{
-    DrawList, Op, address, buffer_usage as usage, compare, format, layout as bind_layout,
-    permutation, resource_kind, state_flags, template,
+    DrawList, Op, format, layout as bind_layout, permutation, resource_kind, state_flags, template,
 };
+use null3d_gpu::pass_role::PassRole;
 
 use crate::bloom::{CornerMap, bytes_of, rows_before};
 use crate::camera::{Mat4, invert, multiply};
-use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
-use crate::graph::{RenderScale, Size};
+use crate::frame::{RecordError, SceneSettings, UploadArena, create_shared_objects};
+use crate::frame_graph::{Declare, Planned, SCENE_DEPTH};
+use crate::frame_step::{BindCamera, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
+use crate::graph::{Pass, PassKind, RenderScale, Size, Target};
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::scope;
 
 /// Slices in each row of tiles of the grid's texture.
 pub const SLICES_PER_ROW: u32 = 8;
@@ -67,6 +71,25 @@ const NEAREST_LAMP: f32 = 0.25;
 /// The steps: the light step, the block step, the sum and the apply step.
 pub(crate) const STEPS: usize = 4;
 
+/// The volumetric fog's light steps, one for each of the two light textures that they write and
+/// take turns with, the light textures, the block step and its target, the sum and its target, and
+/// the apply step and its target, which the custom effects, depth of field, bloom and the final
+/// pass read.
+const LIGHT_PASSES: [&str; 2] = ["FogLight0", "FogLight1"];
+const LIGHT: [&str; 2] = ["fogLight0", "fogLight1"];
+const BLOCK_PASS: &str = "FogBlock";
+const BLOCKS: &str = "fogBlocks";
+const SUM_PASS: &str = "FogSum";
+const SUMMED: &str = "fogSummed";
+const APPLY_PASS: &str = "FogApply";
+pub(crate) const FOG_COLOR: &str = "fogColor";
+/// The places of the passes in the order of their declaration: the two light steps, the block step
+/// and the sum. The apply step comes last.
+const LIGHT_0: u8 = 0;
+const LIGHT_1: u8 = 1;
+const BLOCK: u8 = 2;
+const SUM: u8 = 3;
+
 /// The bind groups: the light step's and the block step's for each of the two light textures,
 /// then the sum's and the apply step's.
 pub const GROUPS: u32 = 6;
@@ -75,7 +98,56 @@ pub const GROUPS: u32 = 6;
 const FARTHEST: f32 = 1e7;
 
 /// Bytes of the uniform buffer, a multiple of the offset alignment that bind groups need.
-const BUFFER_BYTES: usize = 512;
+const BUFFER_BYTES: usize = 768;
+
+/// The most local fog volumes a scene may set.
+pub const MAX_LOCAL_FOG: usize = 8;
+
+/// A box of mist that adds density and tinted scattering to the volumetric fog inside it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LocalFog {
+    /// The box's center in world units.
+    pub center: [f32; 3],
+    /// Half the box's size along x, y and z, in world units.
+    pub half: [f32; 3],
+    /// The extra density inside the box, in the fog's density units.
+    pub density: f32,
+    /// The linear color of the light the volume scatters, red to blue; white scatters as much as
+    /// it dims.
+    pub color: [f32; 3],
+    /// The width in world units over which the density falls to zero at the box's faces.
+    pub softness: f32,
+    /// How uneven the density is, from 0 to 1: 0 is even, and 1 varies from 0.2 to 1.8
+    /// times the density on the noise field.
+    pub noise: f32,
+    /// The noise field's features per world unit, above 0.
+    pub noise_scale: f32,
+    /// How fast the noise field moves through the box, in world units per second.
+    pub drift: [f32; 3],
+}
+
+/// The scene's local fog volumes, in order.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LocalFogSet {
+    pub count: u8,
+    pub volumes: [LocalFog; MAX_LOCAL_FOG],
+}
+
+impl Default for LocalFogSet {
+    fn default() -> Self {
+        Self {
+            count: 0,
+            volumes: [LocalFog::default(); MAX_LOCAL_FOG],
+        }
+    }
+}
+
+impl LocalFogSet {
+    /// The volumes that a scene set.
+    pub fn active(&self) -> &[LocalFog] {
+        &self.volumes[..usize::from(self.count).min(MAX_LOCAL_FOG)]
+    }
+}
 
 /// How volumetric fog looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -148,8 +220,13 @@ pub struct FogVolumeFrame {
     /// The direction that the sun's light travels, and its exposed color.
     pub sun_direction: [f32; 3],
     pub sun_color: [f32; 3],
-    /// True while the sky's clouds shade the scene, whose mean shade then dims the sun in the fog.
+    /// True while the sky's clouds shade the scene: each step then dims the sun by the cloud
+    /// shadow map at its cell, and the spare tile carries the shade at the grid's edge.
     pub clouds: bool,
+    /// The scene's local fog volumes, in world coordinates.
+    pub volumes: LocalFogSet,
+    /// The scene's clock time in seconds, which moves the volumes' noise.
+    pub time: f32,
 }
 
 /// The steps' block, as `null3d::fog_volume` lays out its `FogStep` struct.
@@ -168,6 +245,20 @@ struct Block {
     medium: [f32; 4],
     history_view_proj: Mat4,
     history_row: [f32; 4],
+    /// The local volume count in `x`, the scene's clock time in `y`.
+    local: [f32; 4],
+    /// The local fog volumes, centered relative to the camera.
+    volumes: [PackedFog; MAX_LOCAL_FOG],
+}
+
+/// One local fog volume as the shaders read it: four vectors of four.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct PackedFog {
+    center: [f32; 4],
+    half: [f32; 4],
+    color: [f32; 4],
+    drift: [f32; 4],
 }
 
 const _: () = assert!(std::mem::size_of::<Block>() <= BUFFER_BYTES);
@@ -181,6 +272,17 @@ pub(crate) struct FogVolumeIds {
     pub(crate) sampler: u32,
     /// The bind groups, from this id on: [`GROUPS`] of them.
     pub(crate) first_group: u32,
+}
+
+impl FogVolumeIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            sampler: ids.samplers(1),
+            first_group: ids.groups(GROUPS),
+        }
+    }
 }
 
 /// The textures that the steps read: the two light textures, the blocks' sums, the summed grid,
@@ -307,47 +409,6 @@ pub(crate) struct FogVolumePass {
 }
 
 impl FogVolumePass {
-    /// Volumetric fog's steps, with GPU objects from `ids`, for a scene depth of `samples`, on
-    /// WebGL2 with `rows_from_bottom`.
-    pub(crate) fn new(ids: FogVolumeIds, samples: u32, rows_from_bottom: bool) -> Self {
-        Self {
-            ids,
-            multisampled: samples > 1,
-            rows_from_bottom,
-            pipelines: None,
-            clouds: false,
-            created: false,
-            bound: None,
-            frames: 0,
-            history: None,
-        }
-    }
-
-    /// Bytes a frame may copy into its arena: the block.
-    pub(crate) const UPLOAD_BYTES: usize = std::mem::size_of::<Block>();
-
-    /// Asks `pipelines` for the steps' pipelines, those that take the clouds' shade with `clouds`.
-    /// Pipelines of the other kind keep drawing until all of these are built, by the count
-    /// `pipelines_built`. Returns true when the steps can draw.
-    pub(crate) fn request_pipelines(
-        &mut self,
-        pipelines: &mut PipelineCache,
-        clouds: bool,
-        pipelines_built: u32,
-    ) -> bool {
-        if self.pipelines.is_none() || self.clouds != clouds {
-            let multisampled = self.multisampled;
-            let wanted =
-                std::array::from_fn(|step| pipelines.id(pipeline(step, multisampled, clouds)));
-            if self.pipelines.is_none() || pipelines.all_built(wanted.into_iter(), pipelines_built)
-            {
-                self.pipelines = Some(wanted);
-                self.clouds = clouds;
-            }
-        }
-        pipelines.all_built(self.pipelines.into_iter().flatten(), pipelines_built)
-    }
-
     /// The pipeline of step `step`.
     fn pipeline(&self, step: usize) -> u32 {
         self.pipelines
@@ -370,61 +431,6 @@ impl FogVolumePass {
     /// frame's grid.
     pub(crate) fn parity(&self) -> usize {
         (self.frames & 1) as usize
-    }
-
-    /// Makes the buffer and the sampler when the GPU lacks them, writes and uploads the block for
-    /// `frame`, and binds the steps to `sources` when they changed or the frame made the plan's
-    /// textures again. A frame after one that made the textures again, or changed the grid's
-    /// layout, reads no last grid.
-    pub(crate) fn prepare(
-        &mut self,
-        list: &mut DrawList,
-        arena: &mut UploadArena,
-        (canvas, scale): ((u32, u32), RenderScale),
-        frame: &FogVolumeFrame,
-        sources: FogVolumeSources,
-        textures_made: bool,
-    ) -> Result<(), RecordError> {
-        let ids = self.ids;
-        if !self.created {
-            list.push(
-                Op::CreateBuffer,
-                &[
-                    ids.buffer,
-                    BUFFER_BYTES as u32,
-                    usage::UNIFORM | usage::COPY_DST,
-                ],
-            )?;
-            clamp_sampler(
-                list,
-                ids.sampler,
-                address::CLAMP_TO_EDGE,
-                LINEAR_LEVEL,
-                0.0,
-                compare::NONE,
-            )?;
-            self.created = true;
-        }
-        if textures_made || self.bound != Some(sources) {
-            self.bind(list, sources)?;
-            self.bound = Some(sources);
-            self.history = None;
-        }
-        self.frames = self.frames.wrapping_add(1);
-        let block = self.block(canvas, scale, frame);
-        let (at, bytes) = arena.push(bytes_of(&block))?;
-        list.push(Op::WriteBuffer, &[ids.buffer, 0, at, bytes])?;
-        let (drawn_slices, distance) = self.grid(frame);
-        self.history = Some(History {
-            view_proj: frame.view_proj,
-            depth_row: frame.depth_row,
-            camera: frame.camera,
-            canvas,
-            slices: frame.slices,
-            drawn_slices,
-            distance,
-        });
-        Ok(())
     }
 
     /// The step's block for `frame`, for a canvas of `canvas` pixels at render scale `scale`.
@@ -467,6 +473,33 @@ impl FogVolumePass {
             None => (0.0, [0.0; 16], [0.0; 4]),
         };
         let intensity = frame.volumetric.intensity.max(0.0);
+        let volumes = frame.volumes;
+        let count = volumes.active().len();
+        let mut packed = [PackedFog::default(); MAX_LOCAL_FOG];
+        for (slot, volume) in packed.iter_mut().zip(volumes.active()) {
+            let offset = |axis: usize| (volume.center[axis] as f64 - frame.camera[axis]) as f32;
+            *slot = PackedFog {
+                center: [offset(0), offset(1), offset(2), volume.density.max(0.0)],
+                half: [
+                    volume.half[0],
+                    volume.half[1],
+                    volume.half[2],
+                    volume.softness,
+                ],
+                color: [
+                    volume.color[0],
+                    volume.color[1],
+                    volume.color[2],
+                    volume.noise.clamp(0.0, 1.0),
+                ],
+                drift: [
+                    volume.drift[0],
+                    volume.drift[1],
+                    volume.drift[2],
+                    volume.noise_scale.max(1e-6),
+                ],
+            };
+        }
         Block {
             cells: [tile.0 as f32, tile.1 as f32, drawn_slices as f32, distance],
             texel: [
@@ -495,11 +528,14 @@ impl FogVolumePass {
             medium: [frame.density.max(0.0), frame.falloff, weight, NEAREST_LAMP],
             history_view_proj,
             history_row,
+            local: [count as f32, frame.time, 0.0, 0.0],
+            volumes: packed,
         }
     }
 
     /// Records the bind groups: the light step's of each light texture, which reads the other one,
     /// the block step's of each light texture, the sum's, and the apply step's.
+    #[optimize(size)]
     fn bind(&self, list: &mut DrawList, sources: FogVolumeSources) -> Result<(), RecordError> {
         let ids = self.ids;
         let block = [
@@ -550,49 +586,215 @@ impl FogVolumePass {
         }
         Ok(())
     }
+}
 
-    /// Sets the light step's pipeline and binds its own group at index 1, for the light texture
-    /// that the frame writes. The frame builder then binds the camera's frame group at index 0,
-    /// and [`FogVolumePass::draw`] draws.
-    pub(crate) fn begin_light(&self, list: &mut DrawList) -> Result<(), RecordError> {
-        list.push(Op::SetPipeline, &[self.pipeline(0)])?;
-        let group = self.ids.first_group + self.parity() as u32;
-        list.push(Op::SetBindGroup, &[1, group, 0])?;
+impl Feature for FogVolumePass {
+    const UPLOAD_BYTES: usize = std::mem::size_of::<Block>();
+    type Ids = FogVolumeIds;
+    type Frame = FogVolumeFrame;
+    type Sources = FogVolumeSources;
+
+    fn new(ids: FogVolumeIds, device: StepDevice) -> Self {
+        Self {
+            ids,
+            multisampled: device.samples > 1,
+            rows_from_bottom: device.rows_from_bottom,
+            pipelines: None,
+            clouds: false,
+            created: false,
+            bound: None,
+            frames: 0,
+            history: None,
+        }
+    }
+
+    fn frame(settings: &SceneSettings, view: &StepView<'_>) -> Option<FogVolumeFrame> {
+        settings.fog_volume_frame(view.scene, view.parity, view.canvas)
+    }
+
+    fn sources(textures: &Planned<'_>) -> FogVolumeSources {
+        FogVolumeSources {
+            lit: LIGHT.map(|name| textures.id(name)),
+            blocks: textures.id(BLOCKS),
+            summed: textures.id(SUMMED),
+            color: textures.lit_color(),
+            depth: textures.id(SCENE_DEPTH),
+        }
+    }
+
+    /// Asks for the pipelines that take the clouds' shade while the frame has it. Pipelines of the
+    /// other kind keep drawing until all of these are built.
+    fn request_pipelines(
+        &mut self,
+        frame: &FogVolumeFrame,
+        pipelines: &mut PipelineCache,
+        pipelines_built: u32,
+    ) -> bool {
+        if self.pipelines.is_none() || self.clouds != frame.clouds {
+            let multisampled = self.multisampled;
+            let wanted = std::array::from_fn(|step| {
+                pipelines.id(pipeline(step, multisampled, frame.clouds))
+            });
+            if self.pipelines.is_none() || pipelines.all_built(wanted.into_iter(), pipelines_built)
+            {
+                self.pipelines = Some(wanted);
+                self.clouds = frame.clouds;
+            }
+        }
+        pipelines.all_built(self.pipelines.into_iter().flatten(), pipelines_built)
+    }
+
+    /// A frame after one that made the textures again, or changed the grid's layout, reads no last
+    /// grid.
+    fn upload(
+        &mut self,
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+        input: StepInput,
+        frame: &FogVolumeFrame,
+        sources: FogVolumeSources,
+    ) -> Result<(), RecordError> {
+        let ids = self.ids;
+        if !self.created {
+            create_shared_objects(list, (ids.buffer, BUFFER_BYTES as u32), ids.sampler)?;
+            self.created = true;
+        }
+        if input.textures_made || self.bound != Some(sources) {
+            self.bind(list, sources)?;
+            self.bound = Some(sources);
+            self.history = None;
+        }
+        self.frames = self.frames.wrapping_add(1);
+        let block = self.block(input.canvas, input.scale, frame);
+        let (at, bytes) = arena.push(bytes_of(&block))?;
+        list.push(Op::WriteBuffer, &[ids.buffer, 0, at, bytes])?;
+        let (drawn_slices, distance) = self.grid(frame);
+        // A frame that loads only fills no grid, so the next frame reads no last grid.
+        self.history = input.draws.then_some(History {
+            view_proj: frame.view_proj,
+            depth_row: frame.depth_row,
+            camera: frame.camera,
+            canvas: input.canvas,
+            slices: frame.slices,
+            drawn_slices,
+            distance,
+        });
         Ok(())
     }
 
-    /// Draws one triangle with the pipeline and groups that are set.
-    pub(crate) fn draw(&self, list: &mut DrawList) -> Result<(), RecordError> {
+    /// The next frame that draws the grid reads none of the frames before.
+    fn rest(&mut self) {
+        self.history = None;
+    }
+
+    fn reset_gpu(&mut self) {
+        self.forget_sources();
+        self.created = false;
+        self.history = None;
+    }
+
+    fn forget_sources(&mut self) {
+        self.bound = None;
+    }
+}
+
+impl FrameStep for FogVolumePass {
+    const ID: StepId = StepId::Fog;
+
+    /// The grid's textures follow its slices.
+    fn layout(frame: &FogVolumeFrame) -> u32 {
+        frame.slices
+    }
+
+    /// The two light steps each fill a kept light texture, and read the other one. The block step
+    /// reads both, and the sum reads the block step's target. The apply step reads the lit color and
+    /// the scene's depth as every pass leaves them, and the sum's target. The light steps bind the
+    /// camera's frame group, so they read what its opaque pass reads of the lights and the shadows.
+    /// The first light step reads the second's texture as the frame starts, before the second step
+    /// writes it.
+    #[optimize(size)]
+    fn declare(frame: &FogVolumeFrame, graph: &mut Declare<'_>) {
+        let size = grid_size(frame.slices);
+        let grid = Target::color(GRID_FORMAT);
+        for name in LIGHT {
+            graph.keep(name, grid, size);
+        }
+        for (parity, name) in LIGHT_PASSES.into_iter().enumerate() {
+            let pass = Pass::new(name, PassKind::Fullscreen)
+                .size(size)
+                .writes(LIGHT[parity]);
+            let pass = if parity == 0 {
+                pass.reads_so_far(LIGHT[1])
+            } else {
+                pass.reads(LIGHT[0])
+            };
+            let pass = graph.reads_lights(pass);
+            graph.add(pass);
+        }
+        let block = Pass::new(BLOCK_PASS, PassKind::Fullscreen)
+            .size(size)
+            .reads(LIGHT[0])
+            .reads(LIGHT[1])
+            .creates(BLOCKS, grid);
+        graph.add(block);
+        let sum = Pass::new(SUM_PASS, PassKind::Fullscreen)
+            .size(size)
+            .reads(BLOCKS)
+            .creates(SUMMED, grid);
+        graph.add(sum);
+        let apply = Pass::new(APPLY_PASS, PassKind::Fullscreen)
+            .reads(graph.lit_color())
+            .reads(SCENE_DEPTH)
+            .reads(SUMMED)
+            .creates(FOG_COLOR, Target::color(FORMAT));
+        graph.add(apply);
+    }
+
+    fn record(
+        &self,
+        list: &mut DrawList,
+        pass: u8,
+        bind_camera: BindCamera<'_>,
+    ) -> Result<(), RecordError> {
+        let parity = self.parity() as u32;
+        let (step, group) = match pass {
+            LIGHT_0 | LIGHT_1 => (0, parity),
+            BLOCK => (1, 2 + parity),
+            SUM => (2, 4),
+            _ => (3, 5),
+        };
+        list.push(Op::SetPipeline, &[self.pipeline(step)])?;
+        // The light step reads the camera's frame group before its own.
+        let index = u32::from(step == 0);
+        list.push(Op::SetBindGroup, &[index, self.ids.first_group + group, 0])?;
+        if step == 0 {
+            bind_camera(list)?;
+        }
         list.push(Op::Draw, &[3, 1, 0, 0])?;
         Ok(())
     }
 
-    /// Records the block step (`step` 1), the sum (`step` 2) or the apply step (`step` 3) inside
-    /// the render pass that the render graph began into its target.
-    pub(crate) fn record(&self, list: &mut DrawList, step: usize) -> Result<(), RecordError> {
-        list.push(Op::SetPipeline, &[self.pipeline(step)])?;
-        let group = match step {
-            1 => 2 + self.parity() as u32,
-            2 => 4,
-            _ => 5,
-        };
-        list.push(Op::SetBindGroup, &[0, self.ids.first_group + group, 0])?;
-        self.draw(list)
+    /// A frame draws the light step into the texture of its parity, and leaves out the other.
+    fn draws(&self, pass: u8) -> bool {
+        pass > LIGHT_1 || usize::from(pass) == self.parity()
     }
 
-    /// Forgets the GPU objects and the last grid, so the next frame makes them again, after the
-    /// thread that draws replaced the GPU. The pipelines keep their ids, which the cache creates
-    /// again.
-    pub(crate) fn reset_gpu(&mut self) {
-        self.created = false;
-        self.bound = None;
-        self.history = None;
+    fn label(pass: u8) -> (PassRole, u32) {
+        match pass {
+            LIGHT_0 | LIGHT_1 => (PassRole::FogLight, u32::from(pass)),
+            BLOCK => (PassRole::FogBlock, 0),
+            SUM => (PassRole::FogSum, 0),
+            _ => (PassRole::FogApply, 0),
+        }
     }
 
-    /// Forgets the last grid, so the next frame that draws the grid reads none: after frames that
-    /// drew without it.
-    pub(crate) fn forget_history(&mut self) {
-        self.history = None;
+    fn scope(pass: u8) -> u32 {
+        match pass {
+            LIGHT_0 | LIGHT_1 => scope::of(scope::FOG_LIGHT, u32::from(pass)),
+            BLOCK => scope::FOG_BLOCK,
+            SUM => scope::FOG_SUM,
+            _ => scope::FOG_APPLY,
+        }
     }
 }
 
@@ -625,7 +827,21 @@ mod tests {
             sun_direction: [0.0, -1.0, 0.0],
             sun_color: [1.0; 3],
             clouds: false,
+            volumes: LocalFogSet::default(),
+            time: 0.0,
         }
+    }
+
+    fn device(samples: u32) -> StepDevice {
+        StepDevice {
+            samples,
+            rows_from_bottom: false,
+            compute: false,
+        }
+    }
+
+    fn clouded(clouds: bool) -> FogVolumeFrame {
+        FogVolumeFrame { clouds, ..frame() }
     }
 
     #[test]
@@ -643,6 +859,8 @@ mod tests {
             "medium: vec4f,",
             "history_view_proj: mat4x4f,",
             "history_row: vec4f,",
+            "local: vec4f,",
+            "volumes: array<LocalFog, MAX_LOCAL_FOG>,",
         ];
         let mut at = 0;
         for field in fields {
@@ -650,7 +868,7 @@ mod tests {
             assert!(found.is_some(), "FogStep lacks {field} in this order");
             at += found.unwrap_or(0);
         }
-        assert_eq!(std::mem::size_of::<Block>(), 11 * 16 + 64);
+        assert_eq!(std::mem::size_of::<Block>(), 768);
         assert!(library.contains(&format!("SLICES_PER_ROW: u32 = {SLICES_PER_ROW}u;")));
     }
 
@@ -662,8 +880,7 @@ mod tests {
                 sampler: 2,
                 first_group: 3,
             },
-            1,
-            false,
+            device(1),
         );
         let scale = RenderScale::from_thousandths(1000);
         let block = |background, far, intensity| {
@@ -713,9 +930,9 @@ mod tests {
             sampler: 2,
             first_group: 3,
         };
-        let mut pass = FogVolumePass::new(ids, 4, false);
+        let mut pass = FogVolumePass::new(ids, device(4));
         let mut pipelines = PipelineCache::default();
-        pass.request_pipelines(&mut pipelines, false, 0);
+        pass.request_pipelines(&clouded(false), &mut pipelines, 0);
         let mut list = DrawList::with_capacity(4096);
         let mut arena = UploadArena::default();
         let sources = FogVolumeSources {
@@ -728,15 +945,14 @@ mod tests {
         let mut run = |pass: &mut FogVolumePass, frame: &FogVolumeFrame| -> Vec<Op> {
             list.clear();
             arena.begin_frame().unwrap();
-            pass.prepare(
-                &mut list,
-                &mut arena,
-                ((1920, 1080), RenderScale::FULL),
-                frame,
-                sources,
-                false,
-            )
-            .unwrap();
+            let input = StepInput {
+                canvas: (1920, 1080),
+                scale: RenderScale::FULL,
+                textures_made: false,
+                draws: true,
+            };
+            pass.upload(&mut list, &mut arena, input, frame, sources)
+                .unwrap();
             null3d_gpu::drawlist::decode(list.words())
                 .map(|c| c.unwrap().op)
                 .collect()
@@ -785,7 +1001,7 @@ mod tests {
             pass.block((1920, 1080), RenderScale::FULL, &f).medium[2],
             0.0
         );
-        pass.forget_history();
+        pass.rest();
         assert_eq!(
             pass.block((1920, 1080), RenderScale::FULL, &frame()).medium[2],
             0.0
@@ -799,9 +1015,9 @@ mod tests {
             sampler: 2,
             first_group: 3,
         };
-        let mut pass = FogVolumePass::new(ids, 1, false);
+        let mut pass = FogVolumePass::new(ids, device(1));
         let mut pipelines = PipelineCache::default();
-        pass.request_pipelines(&mut pipelines, false, 0);
+        pass.request_pipelines(&clouded(false), &mut pipelines, 0);
         let plain = pass.pipelines.unwrap();
         let mut list = DrawList::with_capacity(1024);
         pipelines.create_new(&mut list, 1).unwrap();
@@ -820,11 +1036,11 @@ mod tests {
         let places: [f32; 4] = [1.0, 20.0, 40.0, 63.0].map(|slice| start(&pass, slice));
         assert_eq!(slices(&pass, 64), 64.0);
         // The steps without clouds draw on while the others build.
-        assert!(pass.request_pipelines(&mut pipelines, true, 1));
+        assert!(pass.request_pipelines(&clouded(true), &mut pipelines, 1));
         pipelines.create_new(&mut list, 2).unwrap();
-        assert!(pass.request_pipelines(&mut pipelines, true, 1));
+        assert!(pass.request_pipelines(&clouded(true), &mut pipelines, 1));
         assert_eq!(pass.pipelines, Some(plain));
-        assert!(pass.request_pipelines(&mut pipelines, true, 2));
+        assert!(pass.request_pipelines(&clouded(true), &mut pipelines, 2));
         assert_ne!(pass.pipelines, Some(plain));
         assert_eq!(slices(&pass, 64), 63.0);
         for (slice, place) in [1.0, 20.0, 40.0, 63.0].into_iter().zip(places) {
@@ -837,9 +1053,291 @@ mod tests {
             "a grid that draws fewer has a tile free"
         );
         // A scene that starts under clouds waits for no other steps.
-        let mut first = FogVolumePass::new(ids, 1, false);
+        let mut first = FogVolumePass::new(ids, device(1));
         let mut pipelines = PipelineCache::default();
-        first.request_pipelines(&mut pipelines, true, 0);
+        first.request_pipelines(&clouded(true), &mut pipelines, 0);
         assert_eq!(slices(&first, 64), 63.0);
+    }
+
+    fn pcg3d(mut p: [u32; 3]) -> [u32; 3] {
+        let mul = |v: u32| v.wrapping_mul(1664525).wrapping_add(1013904223);
+        p = p.map(mul);
+        p[0] = p[0].wrapping_add(p[1].wrapping_mul(p[2]));
+        p[1] = p[1].wrapping_add(p[2].wrapping_mul(p[0]));
+        p[2] = p[2].wrapping_add(p[0].wrapping_mul(p[1]));
+        p = p.map(|v| v ^ (v >> 16));
+        p[0] = p[0].wrapping_add(p[1].wrapping_mul(p[2]));
+        p[1] = p[1].wrapping_add(p[2].wrapping_mul(p[0]));
+        p[2] = p[2].wrapping_add(p[0].wrapping_mul(p[1]));
+        p
+    }
+
+    fn to_unit(h: u32) -> f32 {
+        (h >> 8) as f32 / 16_777_216.0
+    }
+
+    fn fade(t: f32) -> f32 {
+        t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+    }
+
+    fn mix(a: f32, b: f32, t: f32) -> f32 {
+        a + (b - a) * t
+    }
+
+    fn value3(p: [f32; 3]) -> f32 {
+        let i = p.map(|v| v.floor() as i32);
+        let u = p.map(|v| fade(v - v.floor()));
+        let at = |x: i32, y: i32, z: i32| to_unit(pcg3d([x as u32, y as u32, z as u32])[0]);
+        let x00 = mix(at(i[0], i[1], i[2]), at(i[0] + 1, i[1], i[2]), u[0]);
+        let x10 = mix(at(i[0], i[1] + 1, i[2]), at(i[0] + 1, i[1] + 1, i[2]), u[0]);
+        let x01 = mix(at(i[0], i[1], i[2] + 1), at(i[0] + 1, i[1], i[2] + 1), u[0]);
+        let x11 = mix(
+            at(i[0], i[1] + 1, i[2] + 1),
+            at(i[0] + 1, i[1] + 1, i[2] + 1),
+            u[0],
+        );
+        mix(mix(x00, x10, u[1]), mix(x01, x11, u[1]), u[2])
+    }
+
+    fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+        let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    /// The CPU mirror of null3d::local_fog::local_fog_density, for the bounds, soft edges and
+    /// integration tests.
+    fn local_density(volume: &LocalFog, relative: [f32; 3], time: f32) -> [f32; 4] {
+        let offset: [f32; 3] = std::array::from_fn(|k| relative[k] - volume.center[k]);
+        let inside: [f32; 3] = std::array::from_fn(|k| volume.half[k] - offset[k].abs());
+        let depth = inside[0].min(inside[1]).min(inside[2]);
+        if depth <= 0.0 || volume.density <= 0.0 {
+            return [0.0; 4];
+        }
+        let fall = smoothstep(0.0, volume.softness.max(1e-4), depth);
+        let mut density = volume.density * fall;
+        if volume.noise > 0.0 {
+            let phase = [0.37, 0.71, 0.53];
+            let place = std::array::from_fn(|k| {
+                (offset[k] - volume.drift[k] * time) * volume.noise_scale + phase[k]
+            });
+            density *= mix(1.0, 0.2 + 1.6 * value3(place), volume.noise);
+        }
+        [
+            volume.color[0] * density,
+            volume.color[1] * density,
+            volume.color[2] * density,
+            density,
+        ]
+    }
+
+    fn box_volume() -> LocalFog {
+        LocalFog {
+            center: [0.0, 0.0, 0.0],
+            half: [10.0, 5.0, 4.0],
+            density: 0.2,
+            color: [1.0, 0.5, 0.25],
+            softness: 2.0,
+            noise: 0.0,
+            noise_scale: 0.05,
+            drift: [0.0, 0.0, 0.0],
+        }
+    }
+
+    #[test]
+    fn a_local_fog_volume_has_its_density_inside_and_soft_edges_at_its_faces() {
+        let volume = box_volume();
+        assert_eq!(local_density(&volume, [10.1, 0.0, 0.0], 0.0), [0.0; 4]);
+        assert_eq!(local_density(&volume, [0.0, 5.01, 0.0], 0.0), [0.0; 4]);
+        assert_eq!(local_density(&volume, [0.0, 0.0, -4.1], 0.0), [0.0; 4]);
+        // The center has the full density, and scatter is density times the linear color.
+        let full = local_density(&volume, [0.0, 0.0, 0.0], 0.0);
+        assert!((full[3] - 0.2).abs() < 1e-6);
+        for (c, value) in full[..3].iter().enumerate() {
+            let expected = 0.2 * [1.0, 0.5, 0.25][c];
+            assert!((value - expected).abs() < 1e-6);
+        }
+        // One unit inside a softness-two face gives smoothstep(0.5) = 0.5; a quarter gives 0.15625.
+        let half = local_density(&volume, [9.0, 0.0, 0.0], 0.0)[3];
+        assert!((half - 0.1).abs() < 1e-5, "half edge {half}");
+        let quarter = local_density(&volume, [9.5, 0.0, 0.0], 0.0)[3];
+        assert!((quarter - 0.2 * 0.15625).abs() < 1e-5, "quarter {quarter}");
+        // The tightest axis bounds the box too.
+        assert!(local_density(&volume, [0.0, 0.0, 3.0], 0.0)[3] < 0.2);
+        assert_eq!(local_density(&volume, [0.0, 0.0, 0.0], 0.0)[3], full[3]);
+    }
+
+    #[test]
+    fn local_fog_volumes_sum_and_their_noise_stays_inside_its_range() {
+        let one = box_volume();
+        let mut two = box_volume();
+        two.center = [1.0, 0.0, 0.0];
+        let mut volumes = [LocalFog::default(); MAX_LOCAL_FOG];
+        volumes[0] = one;
+        volumes[1] = two;
+        let set = LocalFogSet { count: 2, volumes };
+        assert_eq!(set.active().len(), 2);
+        let a = local_density(&set.volumes[0], [0.0, 0.0, 0.0], 0.0);
+        let b = local_density(&set.volumes[1], [0.0, 0.0, 0.0], 0.0);
+        let sum: [f32; 4] = std::array::from_fn(|k| a[k] + b[k]);
+        assert!(
+            sum[3] > a[3] && sum[3] > b[3],
+            "overlapping volumes add density"
+        );
+        // A noisy volume at its center stays from 0.2 to 1.8 times its even density, and drifts.
+        let mut noisy = box_volume();
+        noisy.noise = 1.0;
+        noisy.noise_scale = 0.5;
+        noisy.drift = [3.0, 1.0, -2.0];
+        let mut low = f32::INFINITY;
+        let mut high = 0.0f32;
+        let mut moved = 0.0f32;
+        for i in 0..16 {
+            for j in 0..16 {
+                for k in 0..16 {
+                    let p = [
+                        -8.0 + i as f32,
+                        -4.0 + 0.5 * j as f32,
+                        -3.0 + 0.4 * k as f32,
+                    ];
+                    let d = local_density(&noisy, p, 0.0)[3];
+                    if p[0].abs() < 4.0 && p[1].abs() < 1.0 && p[2].abs() < 1.0 {
+                        low = low.min(d);
+                        high = high.max(d);
+                    }
+                    let later = local_density(&noisy, p, 4.0)[3];
+                    moved = moved.max((later - d).abs());
+                }
+            }
+        }
+        assert!(low >= 0.2 * 0.2 - 1e-4, "noise stays above a fifth: {low}");
+        assert!(
+            high <= 1.8 * 0.2 + 1e-4,
+            "noise stays below 1.8 times: {high}"
+        );
+        assert!(
+            high > low * 1.4,
+            "the noise field varies the density: {low}..{high}"
+        );
+        assert!(moved > 0.001, "the drift moves the noise field: {moved}");
+    }
+
+    #[test]
+    fn positive_drift_moves_the_noise_along_its_vector() {
+        let mut volume = box_volume();
+        volume.center = [0.0, 0.0, 0.0];
+        volume.noise = 1.0;
+        volume.noise_scale = 0.5;
+        volume.drift = [2.0, -1.0, 0.5];
+        let point = [1.2, 0.7, -0.5];
+        let time = 1.5;
+        let here = local_density(&volume, point, 0.0)[3];
+        let moved = std::array::from_fn(|k| point[k] + volume.drift[k] * time);
+        let there = local_density(&volume, moved, time)[3];
+        assert!(
+            (here - there).abs() < 1e-5,
+            "the noise feature travels along its drift: {here} at 0 and {there} at {time}"
+        );
+        let against = std::array::from_fn(|k| point[k] - volume.drift[k] * time);
+        assert!(
+            (local_density(&volume, against, time)[3] - here).abs() > 1e-4,
+            "the feature moves in the drift's direction, not against it"
+        );
+    }
+
+    #[test]
+    fn local_fog_noise_stays_with_the_box_when_the_camera_moves() {
+        let mut volume = box_volume();
+        volume.center = [5.0, 2.0, -3.0];
+        volume.noise = 1.0;
+        volume.noise_scale = 0.5;
+        let point = [6.5, 2.5, -2.0];
+        let still = local_density(&volume, point, 0.0);
+        // Moving the camera shifts the point and the box's packed center by the same offset.
+        let shift = [12.0, -4.0, 7.0];
+        let mut moved = volume;
+        moved.center = std::array::from_fn(|k| volume.center[k] + shift[k]);
+        let relative = std::array::from_fn(|k| point[k] + shift[k]);
+        assert!((local_density(&moved, relative, 0.0)[3] - still[3]).abs() < 1e-6);
+        assert!(
+            (still[3] - volume.density).abs() > 1e-4,
+            "the noise varies at the point"
+        );
+    }
+
+    #[test]
+    fn a_line_through_a_local_volume_integrates_to_its_density_times_its_soft_length() {
+        let volume = box_volume();
+        // The soft edges shorten the box's two half extents by half the softness each, so the
+        // optical depth is density times (2 * halfExtent - softness).
+        let expected = volume.density * (2.0 * volume.half[0] - volume.softness);
+        let step = 0.005;
+        let mut sum = 0.0f32;
+        let mut x = -volume.half[0] - 1.0;
+        while x <= volume.half[0] + 1.0 {
+            sum += local_density(&volume, [x, 0.0, 0.0], 0.0)[3] * step;
+            x += step;
+        }
+        assert!(
+            (sum - expected).abs() < expected * 0.005,
+            "optical depth {sum} matched {expected}"
+        );
+    }
+
+    #[test]
+    fn local_fog_volumes_pack_centers_relative_to_the_camera_and_clamp_to_the_block() {
+        let ids = FogVolumeIds {
+            buffer: 1,
+            sampler: 2,
+            first_group: 3,
+        };
+        let pass = FogVolumePass::new(ids, device(1));
+        let mut volume = box_volume();
+        volume.center = [102.0, 25.0, -43.0];
+        volume.half = [10.0, 5.0, 4.0];
+        volume.density = 0.3;
+        volume.color = [0.9, 0.8, 0.7];
+        volume.softness = 1.5;
+        volume.noise = 0.4;
+        volume.noise_scale = 0.2;
+        volume.drift = [1.0, 2.0, 3.0];
+        let mut volumes = [LocalFog::default(); MAX_LOCAL_FOG];
+        volumes[0] = volume;
+        volumes[5] = volume;
+        let set = LocalFogSet { count: 1, volumes };
+        let fogged = FogVolumeFrame {
+            camera: [100.0, 20.0, -50.0],
+            time: 3.5,
+            volumes: set,
+            ..frame()
+        };
+        let block = pass.block((1920, 1080), RenderScale::FULL, &fogged);
+        assert_eq!(block.local[0], 1.0);
+        assert_eq!(block.local[1], 3.5);
+        let packed = block.volumes[0];
+        assert_eq!(packed.center, [2.0, 5.0, 7.0, 0.3]);
+        assert_eq!(packed.half, [10.0, 5.0, 4.0, 1.5]);
+        assert_eq!(packed.color, [0.9, 0.8, 0.7, 0.4]);
+        assert_eq!(packed.drift, [1.0, 2.0, 3.0, 0.2]);
+        assert_eq!(block.volumes[1], PackedFog::default());
+        assert_eq!(block.volumes[5], PackedFog::default());
+        // A count past the maximum clamps to the slots that exist.
+        let mut over = set;
+        over.count = 200;
+        let block = pass.block(
+            (1920, 1080),
+            RenderScale::FULL,
+            &FogVolumeFrame {
+                camera: [100.0, 20.0, -50.0],
+                volumes: over,
+                ..frame()
+            },
+        );
+        assert_eq!(block.local[0], MAX_LOCAL_FOG as f32);
+        assert_eq!(block.volumes[0], packed);
+        assert_eq!(block.volumes[5], packed);
+        assert_eq!(
+            block.volumes[6].center[3], 0.0,
+            "an unset slot has no density"
+        );
     }
 }

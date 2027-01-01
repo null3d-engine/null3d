@@ -23,7 +23,7 @@ import { PageMemorySampler, pageHeapBytes } from './page-meters';
 import { type FrameStats, type FrameStatsStep, FrameStatsWindow, type StatsSources } from './stats';
 import type { StatsOverlayOptions } from './stats-options';
 import { StatsPanel } from './stats-panel';
-import type { StatsFigures, StatsMemoryArea } from './stats-text';
+import type { StatsFigures, StatsLimit, StatsMemoryArea } from './stats-text';
 
 export { OVERLAY_ATTRIBUTE } from './stats-panel';
 
@@ -101,8 +101,21 @@ export function overlayFigures(
 			page: page.page,
 		},
 		memoryAreas: memoryAreaList(stats.memoryAreas),
+		limits: limitList(stats),
 		mainThread: null,
 	};
+}
+
+/** The four costs that the preset limits, or undefined before the engine publishes them. */
+function limitList(stats: FrameStats): StatsLimit[] | undefined {
+	if (stats.pixelLimit === 0) return undefined;
+	const bytes = 'bytes';
+	return [
+		{ name: 'textures', used: stats.textureBytes, limit: stats.textureBudgetBytes, unit: bytes },
+		{ name: 'geometry', used: stats.meshBytes, limit: stats.meshLimitBytes, unit: bytes },
+		{ name: 'shadow maps', used: stats.shadowBytes, limit: stats.shadowLimitBytes, unit: bytes },
+		{ name: 'pixels', used: stats.pixels, limit: stats.pixelLimit, unit: 'pixels' },
+	];
 }
 
 /**

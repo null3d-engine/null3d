@@ -3,16 +3,17 @@
 #import null3d::area_lights::{range_window, rectangle_light, tube_light}
 #import null3d::tables::{AreaTerms, area_terms}
 #endif
+#import null3d::cubemap::{octahedral_point, octahedral_uv}
 #import null3d::lighting::{PbrMaterial, Reflected, distance_attenuation, spot_attenuation}
-#ifdef HALF
-#import null3d::half::{direct_light}
-#else
-#import null3d::lighting::{direct_light}
+#ifndef CUSTOM
+#import null3d::lighting::brdf_lambert
+#import null3d::object_parts::light_under_surface
 #endif
+#import null3d::lighting::{direct_light}
 #import null3d::mesh::{frame}
 #import null3d::tables::{image_of, light_image}
 #ifdef RECEIVE_SHADOWS
-#import null3d::shadows::{light_shadow}
+#import null3d::shadows::{light_shadow_color}
 #endif
 #ifdef TRANSLUCENCY
 #import null3d::translucency::{gather_back_light, lit_side}
@@ -57,14 +58,15 @@ struct PointLight {
     position_range: vec4f,
     /// The color, and how fast the light fades with distance.
     color_decay: vec4f,
-    /// The direction a spot light's light travels, and the cosine of the angle of its cone's
-    /// edge.
+    /// The direction a spot light's light travels, or the way that a point light's pattern takes as
+    /// straight down, and the cosine of the angle of the cone's edge.
     direction_cone: vec4f,
     /// The cosine of the angle where a spot light's penumbra starts, then the light's kind and row,
     /// which are for the engine, then its first tile in the shadow atlas plus one, or 0 when it
     /// has none.
     penumbra: vec4f,
-    /// The up axis that a spot light's image reads with, or zero for a light without one, then the
+    /// The up axis that a spot light's image reads with, or the way where the horizontal angles of a
+    /// point light's pattern start, or zero for a light without either, then the
     /// image's place in the light tables: its layer plus one in the low bits, and the number of
     /// its size above them (see null3d::tables's image_of), or 0 when the light shows none.
     up_image: vec4f,
@@ -229,14 +231,27 @@ fn cluster_lights(relative: vec3f) -> vec2u {
     return vec2u(word & ((1u << START_BITS) - 1u), word >> START_BITS);
 }
 
-/// The map that a spot light projects over its cone at a surface: the map's color where the cone's
-/// square covers the surface, and white outside the square, where the light shows one color.
-/// `relative` is the surface's position relative to the camera, `normal` its unit normal, `to_view`
-/// the unit direction toward the camera, and `offset` the way from the surface to the light in
-/// meters, whose length sets how large the map's texels lie there. The light's record holds the
-/// map's layer in the light tables plus one, the number of its size above that, and the up axis
-/// that it reads with (see null3d::tables's image_of).
-fn spot_map(
+/// The pattern of a real lamp in one direction: the share of the light's color that it throws along
+/// `ray`, the way from the light to the lit place, of any length. `record` names the pattern (see
+/// null3d::tables's image_of), `down` is the unit way that the pattern takes as straight down, and
+/// `ahead` the unit way where its horizontal angles start. The pattern is an octahedral map of every
+/// direction whose middle is `down`. Its folds meet at the largest level alone, and a pattern is
+/// smooth, so this reads no other level. `patternToward` in scene/light-pattern.ts gives the same
+/// value on the CPU, for code that works out a lamp's light there.
+fn lamp_pattern(record: f32, down: vec3f, ahead: vec3f, ray: vec3f) -> vec3f {
+    let toward = vec3f(dot(ray, ahead), dot(ray, down), dot(ray, cross(down, ahead)));
+    return light_image(record, octahedral_uv(octahedral_point(toward), image_of(record).y), 0.0);
+}
+
+/// The picture that a light shows at a surface. A spot light projects it over its cone: the
+/// picture's color where the cone's square covers the surface, and white outside the square, where
+/// the light shows one color. A point light throws it in every direction, from an octahedral map
+/// whose middle lies straight below the light. `relative` is the surface's position relative to the
+/// camera, `normal` its unit normal, `to_view` the unit direction toward the camera, and `offset`
+/// the way from the surface to the light in meters, whose length sets how large the picture's
+/// texels lie there. The light's record holds the picture's layer in the light tables plus one, the
+/// number of its size above that, and the axes that it reads with (see null3d::tables's image_of).
+fn light_picture(
     light: PointLight,
     relative: vec3f,
     normal: vec3f,
@@ -245,10 +260,14 @@ fn spot_map(
 ) -> vec3f {
     let forward = light.direction_cone.xyz;
     let up = light.up_image.xyz;
-    let right = cross(forward, up);
     let ray = -offset;
-    let depth = dot(ray, forward);
     let cone_cos = light.direction_cone.w;
+    // Every direction lies inside a point light's cone, whose cosine is below -1.
+    if (cone_cos < -1.0) {
+        return lamp_pattern(light.up_image.w, forward, up, ray);
+    }
+    let right = cross(forward, up);
+    let depth = dot(ray, forward);
     // The half extent of the cone's square, where the map's edge lies, over the depth along the
     // light: the tangent of the cone's half angle.
     let stretch = sqrt(max(1.0 - cone_cos * cone_cos, 0.0)) / max(cone_cos, 1e-4);
@@ -260,8 +279,7 @@ fn spot_map(
     // fragment's footprint on the surface against it: farther from the camera, and at a slant,
     // the footprint covers more texels, and the map blurs. A larger map has more texels, so its
     // pictures stay sharp close up.
-    let texels = image_of(light.up_image.w).y;
-    let texel = 2.0 * depth * stretch / texels;
+    let texel = 2.0 * depth * stretch / image_of(light.up_image.w).y;
     let eye = frame.camera_position;
     let camera_distance = mix(1.0, length(eye.xyz - relative), eye.w);
     let pixel = 2.0 * camera_distance / (frame.projection[0][0] * frame.target_size.x);
@@ -290,7 +308,7 @@ fn face_light(to_light: vec3f) -> f32 {
 
 /// One point or spot light of a cluster, ready for a surface to shade: the unit direction from the
 /// surface toward the light, and the light's color after its distance and cone attenuation, its
-/// shadow, its spot map and the layers. `relative` is the surface's position relative to the
+/// shadow, its picture and the layers. `relative` is the surface's position relative to the
 /// camera, `normal` its unit normal, `mesh_normal` that normal before a normal map bends it, which
 /// moves a shadow lookup off the surface, `face_normal` the unit normal of the mesh's triangle,
 /// turned toward the camera, which moves the lookup off the triangle where it faces away from the
@@ -315,6 +333,7 @@ fn cluster_sample(
     mesh_normal: vec3f,
     face_normal: vec3f,
     to_view: vec3f,
+    tint_shadow: bool,
 ) -> ClusterSample {
     let offset = light.position_range.xyz - relative;
     let gap = length(offset);
@@ -326,24 +345,25 @@ fn cluster_sample(
         dot(-to_light, light.direction_cone.xyz),
     );
     var strength = fade * cone;
+    var shadow = vec3f(1.0);
 #ifdef RECEIVE_SHADOWS
     let tile = light.penumbra.w;
     if tile > 0.5 && strength > 0.0 {
         let seen = relative + frame.shadow_origin.xyz;
 #ifdef TRANSLUCENCY
         let side = lit_side(mesh_normal, to_light);
-        strength *= light_shadow(u32(tile) - 1u, seen, side, face_normal, to_light, gap);
 #else
-        strength *= light_shadow(u32(tile) - 1u, seen, mesh_normal, face_normal, to_light, gap);
+        let side = mesh_normal;
+#endif
+        shadow = light_shadow_color(u32(tile) - 1u, seen, side, face_normal, to_light, gap, tint_shadow);
 #ifdef CUSTOM_FACE_SHADE
         strength *= face_light(to_light);
 #endif
-#endif
     }
 #endif
-    var incoming = light.color_decay.rgb * strength;
+    var incoming = light.color_decay.rgb * strength * shadow;
     if (light.up_image.w > 0.5) {
-        incoming *= spot_map(light, relative, normal, to_view, offset);
+        incoming *= light_picture(light, relative, normal, to_view, offset);
     }
 #ifdef COAT_SHEEN
     // The layers gather their light first, and the sheen keeps part of it from the base.
@@ -353,6 +373,32 @@ fn cluster_sample(
     gather_back_light(normal, to_light, incoming);
 #endif
     return ClusterSample(to_light, incoming);
+}
+
+/// The light that a surface reflects from one direct light, as `direct_light` gives it, with the
+/// light that scatters under a standard material's surface (`light_under_surface`).
+fn surface_light(
+    m: PbrMaterial,
+    normal: vec3f,
+    to_view: vec3f,
+    to_light: vec3f,
+    light: vec3f,
+    compensation: vec3f,
+) -> Reflected {
+    var reflected = direct_light(m, normal, to_view, to_light, light, compensation);
+#ifndef CUSTOM
+    reflected.diffuse = light_under_surface(
+        reflected.diffuse,
+        m.openness * brdf_lambert(m.diffuse) * light,
+        m.specular,
+        m.specular_grazing,
+        m.roughness,
+        normal,
+        to_view,
+        to_light,
+    );
+#endif
+    return reflected;
 }
 
 /// The light that a PBR surface reflects toward the camera from the point, spot and area lights of
@@ -376,6 +422,7 @@ fn clustered_light(
     face_normal: vec3f,
     to_view: vec3f,
     compensation: vec3f,
+    tint_shadow: bool,
 ) -> Reflected {
     var sum = Reflected(vec3f(0.0), vec3f(0.0));
     let found = cluster_lights(relative);
@@ -411,15 +458,15 @@ fn clustered_light(
             continue;
         }
 #endif
-        let sample = cluster_sample(light, relative, normal, mesh_normal, face_normal, to_view);
+        let sample = cluster_sample(light, relative, normal, mesh_normal, face_normal, to_view, tint_shadow);
         // A surface outside a spot light's cone, or in shadow, takes no light from it.
         if all(sample.incoming == vec3f(0.0)) {
             continue;
         }
-        let reflected = direct_light(m, normal, to_view, sample.to_light, sample.incoming, compensation);
-
+        let reflected = surface_light(m, normal, to_view, sample.to_light, sample.incoming, compensation);
         sum.diffuse += reflected.diffuse;
         sum.specular += reflected.specular;
     }
     return sum;
 }
+

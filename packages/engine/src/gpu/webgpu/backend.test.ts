@@ -1,16 +1,19 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import { SHADING_CUSTOM_FIRST } from '../../generated/core';
 import * as G from '../../generated/gpu';
-import type { DeviceShaders, FirstUseShaders } from '../../generated/shaders';
+import type { DeviceShaders, FirstUseShaders, WgslShader } from '../../generated/shaders';
 import { GpuLostError } from '../../render/loss';
+import { controlViews, createControlBuffer, Slot } from '../../shared/control';
 import { type CustomShader, ImageTable, SUN_JOIN_PRELOAD } from '../../shared/images';
-import { MemoryViews } from '../../shared/memory-views';
+import { MemoryViews, type ViewHolder } from '../../shared/memory-views';
 import { buildsAtOnce } from '../build-queue';
 import type { DeviceShaderSet } from '../device-shaders';
+import type { ListedCommand, PipelineList } from '../early-builds';
 import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
 import { STUCK_BUILD_MS } from '../running-builds';
 import { ShaderLoadError } from '../shader-load-error';
+import { SunJoiner } from '../sun-joiner';
 import {
 	MissingVariantError,
 	receiveMissingVariants,
@@ -18,6 +21,7 @@ import {
 } from '../variants';
 import { pipelineFailure, WebGPUBackend } from './backend';
 import { needsOwnArguments } from './indirect-arguments';
+import { JoinedWrites } from './joined-writes';
 import { STAGING_MAX_BYTES, STAGING_MIN_BYTES, UploadRoutes } from './upload-routes';
 
 const scope = globalThis as Record<string, unknown>;
@@ -30,6 +34,19 @@ beforeAll(() => Object.assign(scope, GLOBALS));
 afterAll(() => {
 	for (const name of Object.keys(GLOBALS)) delete scope[name];
 });
+
+/** A pipeline list from flat create commands: each op, then its operands after its id. */
+function earlyList(...words: number[]): PipelineList {
+	const commands: ListedCommand[] = [];
+	for (let i = 0; i < words.length; ) {
+		const op = words[i] as number;
+		const count = op === G.OP_CREATE_RENDER_PIPELINE ? 9 : 2;
+		const template = words[i + 1] as number;
+		commands.push({ op, template, operands: words.slice(i + 2, i + 1 + count) });
+		i += 1 + count;
+	}
+	return { commands };
+}
 
 /** The device's shaders: each one a single build, whose every pipeline has the same entry points. */
 const SHADER = {
@@ -920,17 +937,123 @@ describe('WebGPUBackend', () => {
 			[G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_CULL, 0],
 		);
 		backend.prepare(words, 0, words.length);
-		expect(Array.from(backend.takeListing()?.list ?? [])).toEqual([
-			G.OP_CREATE_COMPUTE_PIPELINE,
-			G.TEMPLATE_SKIN,
-			0,
-			G.OP_CREATE_COMPUTE_PIPELINE,
-			G.TEMPLATE_CULL,
-			0,
-		]);
+		expect(backend.takeListing()?.list).toEqual(
+			earlyList(
+				G.OP_CREATE_COMPUTE_PIPELINE,
+				G.TEMPLATE_SKIN,
+				0,
+				G.OP_CREATE_COMPUTE_PIPELINE,
+				G.TEMPLATE_CULL,
+				0,
+			),
+		);
 		// After the first frame, the lists create pipelines that no list keeps.
 		backend.prepare(drawList([G.OP_CREATE_COMPUTE_PIPELINE, 3, G.TEMPLATE_CULL, 0]), 0, 4);
 		expect(backend.takeListing()).toBeUndefined();
+	});
+
+	it('matches a stored list by content key when custom compute shaders load in the other order', async () => {
+		const operands = (permutation: number) => [permutation];
+		const keyedList: PipelineList = {
+			commands: [
+				{
+					op: G.OP_CREATE_COMPUTE_PIPELINE,
+					template: { key: 'a', place: 0 },
+					operands: operands(2),
+				},
+				{
+					op: G.OP_CREATE_COMPUTE_PIPELINE,
+					template: { key: 'b', place: 0 },
+					operands: operands(4),
+				},
+			],
+		};
+		const numericList: PipelineList = {
+			commands: [
+				{
+					op: G.OP_CREATE_COMPUTE_PIPELINE,
+					template: G.TEMPLATE_CUSTOM_FIRST,
+					operands: operands(2),
+				},
+				{
+					op: G.OP_CREATE_COMPUTE_PIPELINE,
+					template: G.TEMPLATE_CUSTOM_FIRST + 1,
+					operands: operands(4),
+				},
+			],
+		};
+		const start = async (order: readonly (readonly [string, number])[]) => {
+			const { device, log } = fakeDevice();
+			const images = new ImageTable();
+			const backend = new WebGPUBackend(
+				device,
+				undefined,
+				'rgba8unorm',
+				SHADERS,
+				undefined,
+				images,
+			);
+			await settle();
+			log.length = 0;
+			for (const [name, template] of order)
+				images.setShader(template, {
+					kind: 'compute',
+					key: name,
+					place: 0,
+					variants: {
+						compute: {
+							permutation: 0,
+							wgsl: { source: `@compute @workgroup_size(1) fn ${name}() {}`, pipelines: {} },
+							glsl: null,
+						},
+					},
+					locations: [],
+					textures: 0,
+				});
+			return {
+				backend,
+				builds: () => log.filter((entry) => entry.includes('build compute')).length,
+			};
+		};
+		const swapped = [
+			['b', G.TEMPLATE_CUSTOM_FIRST],
+			['a', G.TEMPLATE_CUSTOM_FIRST + 1],
+		] as const;
+		const words = drawList(
+			[G.OP_CREATE_COMPUTE_PIPELINE, 1, G.TEMPLATE_CUSTOM_FIRST, 4],
+			[G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_CUSTOM_FIRST + 1, 2],
+		);
+		const keyed = await start(swapped);
+		keyed.backend.buildEarly(keyedList);
+		await settle();
+		expect(keyed.builds()).toBe(2);
+		keyed.backend.prepare(words, 0, words.length);
+		await settle();
+		expect(keyed.builds()).toBe(2);
+		expect(keyed.backend.takeListing()?.list?.commands.map((command) => command.template)).toEqual([
+			{ key: 'b', place: 0 },
+			{ key: 'a', place: 0 },
+		]);
+		const numbered = await start(swapped);
+		numbered.backend.buildEarly(numericList);
+		await settle();
+		expect(numbered.builds()).toBe(2);
+		numbered.backend.prepare(words, 0, words.length);
+		await settle();
+		expect(numbered.builds()).toBe(4);
+	});
+
+	it('builds nothing ahead where builds ahead stalled the page', async () => {
+		const { device, log } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		await settle();
+		log.length = 0;
+		const { slots } = controlViews(createControlBuffer(false));
+		backend.watchStall(slots);
+		Atomics.store(slots, Slot.BuildsAheadStall, 1);
+		backend.buildEarly(earlyList(G.OP_CREATE_COMPUTE_PIPELINE, G.TEMPLATE_SKIN, 0));
+		expect(log).toEqual([]);
+		backend.destroy();
 	});
 
 	it('builds a stored list ahead of its commands, which take the builds instead of building again', async () => {
@@ -938,7 +1061,7 @@ describe('WebGPUBackend', () => {
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
 		await settle();
 		log.length = 0;
-		backend.buildEarly(Uint32Array.of(G.OP_CREATE_COMPUTE_PIPELINE, G.TEMPLATE_SKIN, 0));
+		backend.buildEarly(earlyList(G.OP_CREATE_COMPUTE_PIPELINE, G.TEMPLATE_SKIN, 0));
 		expect(log).toEqual(['background build compute']);
 		await settle();
 		const words = drawList(
@@ -992,7 +1115,7 @@ describe('WebGPUBackend', () => {
 
 	it('makes no shader module for a command that takes a build under way', async () => {
 		const { backend, made } = await counting();
-		backend.buildEarly(Uint32Array.of(G.OP_CREATE_COMPUTE_PIPELINE, G.TEMPLATE_SKIN, 0));
+		backend.buildEarly(earlyList(G.OP_CREATE_COMPUTE_PIPELINE, G.TEMPLATE_SKIN, 0));
 		await settle();
 		expect(made()).toEqual({ modules: 1, builds: 1 });
 		const words = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 1, G.TEMPLATE_SKIN, 0]);
@@ -1020,7 +1143,7 @@ describe('WebGPUBackend', () => {
 			const { backend, made } = await counting();
 			const list = OCCLUSION.flatMap((template) => [G.OP_CREATE_COMPUTE_PIPELINE, template, 0]);
 			if (when === 'before') backend.precompile(['occlusion'], {});
-			backend.buildEarly(Uint32Array.from(list));
+			backend.buildEarly(earlyList(...list));
 			if (when === 'after') backend.precompile(['occlusion'], {});
 			backend.prepare(occlusionCommands, 0, occlusionCommands.length);
 			await settle();
@@ -1075,7 +1198,7 @@ describe('WebGPUBackend', () => {
 			return later;
 		};
 		log.length = 0;
-		backend.buildEarly(Uint32Array.of(G.OP_CREATE_COMPUTE_PIPELINE, G.TEMPLATE_SKIN, 0));
+		backend.buildEarly(earlyList(G.OP_CREATE_COMPUTE_PIPELINE, G.TEMPLATE_SKIN, 0));
 		const words = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 1, G.TEMPLATE_SKIN, 0]);
 		backend.prepare(words, 0, words.length);
 		expect(log).toEqual(['slow build compute']);
@@ -1090,13 +1213,29 @@ describe('WebGPUBackend', () => {
 		...[G.TEMPLATE_INSTANCED_LIT, G.PERMUTATION_RECEIVE_SHADOWS, G.FORMAT_RGBA8_UNORM],
 		...[G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
 	];
-	const HARD_BUILD = 'background build rgba8unorm';
+	const PLAIN_BUILD = 'background build rgba8unorm';
 
-	/** A backend whose shaders all receive shadows, and the way for a light to ask for soft edges. */
+	/** The function of a surface shader that the wetness part replaces. */
+	const DRY = `fn wet_look(id: u32, relative: vec3<f32>, color: vec3<f32>, roughness: f32, metalness: f32) -> vec4<f32> {
+    return vec4<f32>(color, roughness);
+}
+`;
+
+	/** A function of a surface shader that reads the sun's shadow, which takes the soft edges. */
+	const READS_SHADOWS = 'fn sun_reads() -> f32 { return sun_shadow_unmixed(); }\n';
+
+	/** A backend whose shaders all draw surfaces, and the way for a material to ask for wetness. */
 	const receiving = async () => {
 		const { device, log } = fakeDevice();
 		const images = new ImageTable();
-		const shader = { main: { ...SHADER.main, permutation: G.PERMUTATION_RECEIVE_SHADOWS } };
+		const { wgsl } = SHADER.main;
+		const shader = {
+			main: {
+				...SHADER.main,
+				permutation: G.PERMUTATION_RECEIVE_SHADOWS,
+				wgsl: wgsl && { ...wgsl, source: `${wgsl.source}\n${DRY}\n${READS_SHADOWS}` },
+			},
+		};
 		const shaders = new Proxy({}, { get: () => shader }) as unknown as DeviceShaders;
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', shaders, undefined, images);
 		await settle();
@@ -1105,50 +1244,77 @@ describe('WebGPUBackend', () => {
 			for (let tries = 0; backend.building && tries < 200; tries++) await Bun.sleep(5);
 			expect(backend.building).toBe(false);
 		};
-		return { backend, log, built, soften: () => images.preloads.add(SUN_JOIN_PRELOAD) };
+		return {
+			backend,
+			log,
+			built,
+			wet: () => images.preloads.add('wetness'),
+			soften: () => images.preloads.add(SUN_JOIN_PRELOAD),
+		};
 	};
 
-	// A list from a release that knew no soft edges carries no mark, as a list of hard edges.
-	it('takes the builds of an unmarked list while the edges are hard, and builds anew once a light has asked for soft ones', async () => {
-		for (const soft of [false, true]) {
-			const { backend, log, built, soften } = await receiving();
-			backend.buildEarly(Uint32Array.of(G.OP_CREATE_RENDER_PIPELINE, ...RECEIVER));
-			expect(log).toEqual([HARD_BUILD]);
-			if (soft) soften();
+	// A list from a release that knew no code on first use carries no mark, as one of a start without.
+	it('takes the builds of an unmarked list while the surfaces are dry, and builds anew once a material has asked for wetness', async () => {
+		for (const asks of [false, true]) {
+			const { backend, log, built, wet } = await receiving();
+			backend.buildEarly(earlyList(G.OP_CREATE_RENDER_PIPELINE, ...RECEIVER));
+			expect(log).toEqual([PLAIN_BUILD]);
+			if (asks) wet();
 			const words = drawList([G.OP_CREATE_RENDER_PIPELINE, 1, ...RECEIVER]);
 			backend.prepare(words, 0, words.length);
 			await built();
-			expect(log).toEqual(soft ? [HARD_BUILD, HARD_BUILD] : [HARD_BUILD]);
+			expect(log).toEqual(asks ? [PLAIN_BUILD, PLAIN_BUILD] : [PLAIN_BUILD]);
 		}
 	});
 
-	it('builds a pipeline inside the frame anew when its build ahead had hard edges and soft ones came since', async () => {
-		for (const soft of [false, true]) {
-			const { backend, log, built, soften } = await receiving();
+	// A list from a release that knew no code on first use carries no mark, as one of a start without.
+	it('takes the builds of an unmarked list while the edges are hard, and builds anew once a light has asked for soft ones', async () => {
+		const joins = spyOn(SunJoiner.prototype, 'join').mockImplementation(
+			(source: string) => `${source}\n// soft edges`,
+		);
+		try {
+			for (const soft of [false, true]) {
+				const { backend, log, built, soften } = await receiving();
+				backend.buildEarly(earlyList(G.OP_CREATE_RENDER_PIPELINE, ...RECEIVER));
+				expect(log).toEqual([PLAIN_BUILD]);
+				if (soft) soften();
+				const words = drawList([G.OP_CREATE_RENDER_PIPELINE, 1, ...RECEIVER]);
+				backend.prepare(words, 0, words.length);
+				await built();
+				expect(log).toEqual(soft ? [PLAIN_BUILD, PLAIN_BUILD] : [PLAIN_BUILD]);
+			}
+		} finally {
+			joins.mockRestore();
+		}
+	});
+
+	it('builds a pipeline inside the frame anew when its shader took code after its build ahead started', async () => {
+		for (const asks of [false, true]) {
+			const { backend, log, built, wet } = await receiving();
 			const words = drawList(
 				[G.OP_BEGIN_COMPUTE_PASS],
 				[G.OP_END_COMPUTE_PASS],
 				[G.OP_CREATE_RENDER_PIPELINE, 1, ...RECEIVER],
 			);
 			const from = backend.prepare(words, 0, words.length);
-			expect(log).toEqual([HARD_BUILD]);
-			if (soft) soften();
+			expect(log).toEqual([PLAIN_BUILD]);
+			if (asks) wet();
 			await built();
-			await Bun.sleep(soft ? 50 : 0);
+			await Bun.sleep(asks ? 50 : 0);
 			await built();
 			log.length = 0;
 			replayFrom(backend, words, from);
-			expect(log.filter((entry) => entry.includes('build'))).toHaveLength(soft ? 1 : 0);
+			expect(log.filter((entry) => entry.includes('build'))).toHaveLength(asks ? 1 : 0);
 		}
 	});
 
-	it('counts a pipeline whose build with soft edges took over from its hard one', async () => {
-		const { backend, built, soften } = await receiving();
+	it('counts a pipeline whose build with a part took over from the one without', async () => {
+		const { backend, built, wet } = await receiving();
 		const words = drawList([G.OP_CREATE_RENDER_PIPELINE, 1, ...RECEIVER]);
 		backend.prepare(words, 0, words.length);
 		await built();
 		expect(backend.replaced).toBe(0);
-		soften();
+		wet();
 		for (let tries = 0; backend.replaced === 0 && tries < 200; tries++) {
 			await built();
 			await Bun.sleep(5);
@@ -1156,10 +1322,10 @@ describe('WebGPUBackend', () => {
 		expect(backend.replaced).toBe(1);
 	});
 
-	it('keeps a pipeline whose build for the soft shadow edges the loaded set lacks', async () => {
+	it('keeps a pipeline whose build with a part the loaded set lacks', async () => {
 		const missing: number[] = [];
 		receiveMissingVariants((_, word) => missing.push(word));
-		const { backend, built, soften } = await receiving();
+		const { backend, built, wet } = await receiving();
 		const words = drawList([G.OP_CREATE_RENDER_PIPELINE, 1, ...RECEIVER]);
 		backend.prepare(words, 0, words.length);
 		await built();
@@ -1171,7 +1337,7 @@ describe('WebGPUBackend', () => {
 		lacks.mockImplementation(() => {
 			throw new MissingVariantError(G.PERMUTATION_RECEIVE_SHADOWS, 'no such build');
 		});
-		soften();
+		wet();
 		await built();
 		await Bun.sleep(50);
 		await built();
@@ -1189,7 +1355,7 @@ describe('WebGPUBackend', () => {
 		await settle();
 		log.length = 0;
 		backend.buildEarly(
-			Uint32Array.of(
+			earlyList(
 				G.OP_CREATE_COMPUTE_PIPELINE,
 				SHADING_CUSTOM_FIRST,
 				G.FORMAT_RGBA16_FLOAT,
@@ -1344,11 +1510,9 @@ describe('WebGPUBackend', () => {
 			'dispatch 1 x 1 x 1',
 		]);
 		// The list of the first frame names the pipeline once.
-		expect(Array.from(backend.takeListing()?.list ?? [])).toEqual([
-			G.OP_CREATE_COMPUTE_PIPELINE,
-			G.TEMPLATE_SKIN,
-			0,
-		]);
+		expect(backend.takeListing()?.list).toEqual(
+			earlyList(G.OP_CREATE_COMPUTE_PIPELINE, G.TEMPLATE_SKIN, 0),
+		);
 	});
 
 	it('draws a capture of a frame that resolves into the canvas into color targets of its own', () => {
@@ -1693,6 +1857,42 @@ describe('WebGPUBackend', () => {
 		expect(backend.counts.dispatches).toBe(1);
 	});
 
+	it('records a bundle again into the array that it has, and replays only its new commands', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		backend.canvasTarget = { createView: () => ({}) } as unknown as GPUTexture;
+		await settle();
+		const kept = (Reflect.get(backend, 'bundles') as (Uint32Array | undefined)[]) ?? [];
+		const record = (draws: number) => {
+			const words = drawList(
+				[G.OP_BEGIN_BUNDLE, 5, G.FORMAT_CANVAS, G.FORMAT_NONE, 1],
+				...Array.from({ length: draws }, (): [number, ...number[]] => [G.OP_DRAW, 3, 1, 0, 0]),
+				[G.OP_END_BUNDLE],
+				[
+					G.OP_BEGIN_RENDER_PASS,
+					...[0, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, G.PASS_CLEAR_COLOR],
+				],
+				[G.OP_EXECUTE_BUNDLES, 1, 5],
+				[G.OP_END_RENDER_PASS],
+			);
+			backend.resetCounts();
+			replay(backend, words, true);
+			return [backend.counts.drawCalls, kept[5]] as const;
+		};
+		const [, first] = record(4);
+		// As many commands, and fewer: the same array holds them, and no old draw runs.
+		expect(record(4)).toEqual([4, first]);
+		expect(kept[5]).toBe(first as Uint32Array);
+		expect(record(1)[0]).toBe(1);
+		expect(kept[5]).toBe(first as Uint32Array);
+		// One that grows takes a longer array once, with room for the next.
+		const [draws, grown] = record(6);
+		expect(draws).toBe(6);
+		expect(grown).not.toBe(first as Uint32Array);
+		expect(record(8)[0]).toBe(8);
+		expect(kept[5]).toBe(grown as Uint32Array);
+	});
+
 	it('skips a probe filter on a load-only frame', async () => {
 		const { device } = fakeDevice();
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
@@ -1976,7 +2176,12 @@ describe('WebGPUBackend', () => {
 				(_, k) =>
 					[G.OP_WRITE_BUFFER, 1, first + k * piece, k * piece, piece] as [number, ...number[]],
 			);
-		const memory = new ArrayBuffer(STAGING_MAX_BYTES + piece);
+		const views = new MemoryViews(new WebAssembly.Memory({ initial: 80, maximum: 100 }));
+		const holders: ViewHolder[] = [];
+		views.holdViews = (holder) => holders.push(holder);
+		backend.watchMemory(views);
+		expect(holders).toHaveLength(1);
+		const memory = views.heap(Uint8Array).buffer;
 		const make: [number, ...number[]] = [
 			G.OP_CREATE_BUFFER,
 			1,
@@ -2001,6 +2206,11 @@ describe('WebGPUBackend', () => {
 			staged: 4 * piece,
 			writes: 0,
 		});
+		// The kept views and their timer would hold the engine's memory after the backend.
+		const ended = spyOn(JoinedWrites.prototype, 'destroy');
+		backend.destroy();
+		expect(ended).toHaveBeenCalledTimes(1);
+		ended.mockRestore();
 	});
 });
 
@@ -2039,7 +2249,7 @@ async function refusingBackend(
 	const operands = [
 		...[template, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
 	];
-	if (early) backend.buildEarly(Uint32Array.of(G.OP_CREATE_RENDER_PIPELINE, ...operands));
+	if (early) backend.buildEarly(earlyList(G.OP_CREATE_RENDER_PIPELINE, ...operands));
 	const words = drawList(
 		[G.OP_CREATE_RENDER_PIPELINE, 1, ...operands],
 		[G.OP_BEGIN_RENDER_PASS, ...[0, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, G.PASS_CLEAR_COLOR]],
@@ -2103,6 +2313,24 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 				true,
 			],
 		]);
+	});
+
+	it('skips particles whose pipeline it refused twice, and keeps a refused pass an error', async () => {
+		for (const [template, skipped] of [
+			[G.TEMPLATE_PARTICLE, true],
+			[G.TEMPLATE_PARTICLE_MAP, true],
+			[G.TEMPLATE_PARTICLE_DEPTH, false],
+		] as const) {
+			const { backend, built, words, from } = await refusingBackend(2, 'internal', template);
+			await settle();
+			expect(backend.building).toBe(skipped);
+			await settle();
+			expect(built.count).toBe(skipped ? 2 : 1);
+			if (skipped) {
+				replayFrom(backend, words, from);
+				expect(backend.counts.skippedDraws).toBe(1);
+			} else expect(() => replayFrom(backend, words, from)).toThrow('refused a shader');
+		}
 	});
 
 	it("names a shader of the engine that the driver's compiler refused twice", async () => {
@@ -2248,7 +2476,7 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 			for (const ends of ['builds', 'fails']) {
 				const { backend, builds, reports, list } = await heldBuilds();
 				if (way === 'early build')
-					backend.buildEarly(Uint32Array.of(G.OP_CREATE_RENDER_PIPELINE, ...command.slice(2)));
+					backend.buildEarly(earlyList(G.OP_CREATE_RENDER_PIPELINE, ...command.slice(2)));
 				list(command);
 				if (way === 'second try') {
 					builds[0]?.reject(refusal('internal'));
@@ -2338,7 +2566,7 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 		const render = create(1, G.TEMPLATE_INSTANCED_LIT);
 		const compute = [G.TEMPLATE_SKIN, 0];
 		backend.buildEarly(
-			Uint32Array.of(render[0], ...render.slice(2), G.OP_CREATE_COMPUTE_PIPELINE, ...compute),
+			earlyList(render[0] as number, ...render.slice(2), G.OP_CREATE_COMPUTE_PIPELINE, ...compute),
 		);
 		const computes = spyOn(backend.device, 'createComputePipelineAsync');
 		expect(builds).toHaveLength(atOnce);
@@ -2353,7 +2581,7 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 		const { backend, builds, reports } = await heldBuilds();
 		const atOnce = fillPlaces(backend);
 		const [op, , ...operands] = create(1, G.TEMPLATE_INSTANCED_LIT);
-		backend.buildEarly(Uint32Array.of(op, ...operands));
+		backend.buildEarly(earlyList(op, ...operands));
 		backend.takeListing();
 		for (const build of builds) build.resolve(PIPELINE);
 		await settle();
@@ -2793,10 +3021,10 @@ describe('WebGPUBackend, with a material whose builds load one by one', () => {
 			};
 			await drain();
 			// The code of the soft edges, which marks each shader that it joins.
-			const { sunJoin } = backend as unknown as { sunJoin: object };
-			const join = { ready: false, news: true, joined: 0 };
-			Object.defineProperties(sunJoin, {
-				ready: { get: () => join.ready },
+			const { late } = backend as unknown as { late: object };
+			const join = { ready: false, news: true, made: [] as object[] };
+			const joined = new WeakMap<object, object>();
+			Object.defineProperties(late, {
 				arrived: {
 					value: () => {
 						const news = join.ready && join.news;
@@ -2805,8 +3033,11 @@ describe('WebGPUBackend, with a material whose builds load one by one', () => {
 					},
 				},
 				wgsl: {
-					value: <T>(made: T) => {
-						if (join.ready) join.joined++;
+					value: (picked: WgslShader) => {
+						if (!join.ready) return picked;
+						const made = joined.get(picked) ?? { ...picked };
+						joined.set(picked, made);
+						join.made.push(made);
 						return made;
 					},
 				},
@@ -2832,14 +3063,17 @@ describe('WebGPUBackend, with a material whose builds load one by one', () => {
 			}
 			await drain();
 			expect(built()).toBeGreaterThan(before);
-			expect(join.joined).toBeGreaterThan(0);
 			const told = logged.mock.calls.map(String);
 			logged.mockRestore();
 			// The prepass took the edit, and the pipeline that shades says why it could not.
 			expect(told).toHaveLength(1);
 			expect(told[0]).toContain('keep the old shader');
-			const { hardEdged } = backend as unknown as { hardEdged: Map<number, unknown> };
-			expect(hardEdged.size).toBe(0);
+			// Each pipeline draws with a shader that holds the code.
+			const { colored } = backend as unknown as {
+				colored: Map<number, { shader: WgslShader }>;
+			};
+			expect(colored.size).toBeGreaterThan(0);
+			for (const { shader } of colored.values()) expect(join.made).toContain(shader);
 		}
 	});
 

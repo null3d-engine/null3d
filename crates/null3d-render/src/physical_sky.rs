@@ -33,11 +33,14 @@ use null3d_gpu::drawlist::{
 use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::bloom::bytes_of;
-use crate::cloud_layers::{CloudLayers, LayersUniform};
+use crate::cloud_layers::{CloudLayers, LayersUniform, SLOW_LAYERS, within};
+use crate::cloud_stores::CloudStores;
 use crate::frame::{
     FrameInput, LINEAR_LEVEL, RecordError, SceneSettings, UploadArena, clamp_sampler,
 };
-use crate::physical_sky_light::AirModel;
+use crate::graph::RenderScale;
+use crate::id_table::IdRow;
+use crate::physical_sky_light::{AirModel, HOLD_ROWS};
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
 /// The planet's radius and the top of its air, in kilometres, as Hillaire's earth.
@@ -63,6 +66,8 @@ pub(crate) fn table_hold(height: f32) -> f32 {
 
 const SUN_COS_RADIUS: f32 = 0.999_989_1;
 const MOON_COS_RADIUS: f32 = 0.999_989_8;
+/// The most by which a slow change moves a light: its direction, in radians, and its strength.
+const SLOW_LIGHT: [f32; 4] = [0.003, 0.003, 0.003, 0.05];
 /// The lowest camera height above the ground that the tables take, in kilometres, so a camera at
 /// or under the ground still sees a sky.
 const LOWEST_HEIGHT: f32 = 0.001;
@@ -229,6 +234,8 @@ pub(crate) struct SkyUniform {
     /// brightness, below 0 for those of a star map.
     discs: [f32; 4],
     clouds: [f32; 4],
+    /// The clouds' elevation, time and definition, and the share of the canvas's pixels across that
+    /// the render scale leaves out, for the stars alone.
     cloud_place: [f32; 4],
     /// The star map's turn.
     star_turn: [f32; 4],
@@ -288,6 +295,25 @@ impl SkyUniform {
         self
     }
 
+    /// True where the light in the clouds of `other` differs from the light in these by no more than
+    /// the share `share` of a slow change of the clouds, the camera's place and the lights. The air
+    /// decides at dusk which light is the stronger, so a share below 1 allows no change of it.
+    pub(crate) fn clouds_within(&self, other: &Self, share: f32) -> bool {
+        (share >= 1.0 || self.air == other.air)
+            && within(&self.sun, &other.sun, &SLOW_LIGHT, share)
+            && within(&self.moon, &other.moon, &SLOW_LIGHT, share)
+            && within(&self.layers, &other.layers, &SLOW_LAYERS, share)
+    }
+
+    /// The block for a picture at the render scale `scale`, which keeps each star the size that the
+    /// whole canvas gives it. A sky without stars, and one at the full scale, keeps its block.
+    fn at_scale(mut self, scale: RenderScale) -> Self {
+        if self.discs[3] != 0.0 {
+            self.cloud_place[3] = (1000 - scale.thousandths()) as f32 / 1000.0;
+        }
+        self
+    }
+
     /// The block for the map of the clouds' shadows, which draws no sky: the factor of
     /// the clouds' depth takes the place of the first of the discs' values.
     pub(crate) fn with_cloud_depth(self, factor: f32) -> Self {
@@ -301,7 +327,7 @@ impl SkyUniform {
 /// The air between the camera and each surface, laid out as the shaders' `Aerial` in
 /// `null3d::sky_scattering`: lengths in the scene's units, light exposed. All zero without a physical sky.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AerialUniform {
     pub rayleigh: [f32; 4],
     pub shape: [f32; 4],
@@ -309,14 +335,37 @@ pub struct AerialUniform {
     pub sun_light: [f32; 4],
     pub moon: [f32; 4],
     pub moon_light: [f32; 4],
+    /// The clear sky's color for the fog at eight elevations from the horizon to straight up:
+    /// each row's five `vec4f`s hold the sun's Rayleigh coefficient, the sun's Mie coefficient,
+    /// the moon's Rayleigh and Mie coefficients, and the multiple-scattering and ground term, in
+    /// RGB. The last term's fourth number is above 0 when the sky colors the fog: the luminance that
+    /// the haze over near things holds to ([`AirModel::haze_limit`]).
+    pub sky: [[f32; 4]; 40],
 }
 
-const _: () = assert!(std::mem::size_of::<AerialUniform>() == 96);
+const _: () = assert!(std::mem::size_of::<AerialUniform>() == 736);
+
+impl Default for AerialUniform {
+    fn default() -> Self {
+        Self {
+            rayleigh: [0.0; 4],
+            shape: [0.0; 4],
+            sun: [0.0; 4],
+            sun_light: [0.0; 4],
+            moon: [0.0; 4],
+            moon_light: [0.0; 4],
+            sky: [[0.0; 4]; 40],
+        }
+    }
+}
 
 impl AerialUniform {
     /// The values for a camera at height `y` in the scene, in a frame whose light takes the factor
     /// `light`: the background's intensity times the exposure. `model` holds the air's tables.
-    pub fn of(atmosphere: &Atmosphere, model: &AirModel, y: f32, light: f32) -> Self {
+    /// `fog` is true while the scene's fog takes the sky's color and the physical sky itself draws, which
+    /// adds the sky's direction color rows for the fog; without it those rows stay zero.
+    #[optimize(size)]
+    pub fn of(atmosphere: &Atmosphere, model: &AirModel, y: f32, light: f32, fog: bool) -> Self {
         let a = atmosphere;
         if a.aerial_perspective <= 0.0 {
             return Self::default();
@@ -345,6 +394,31 @@ impl AerialUniform {
         let again: [f32; 3] = std::array::from_fn(|c| {
             (again_sun[c] * a.sun_intensity + again_moon[c] * a.moon_intensity) * light
         });
+        let mut sky = [[0.0f32; 4]; 40];
+        if fog {
+            const ROWS: [f32; 8] = [
+                0.0,
+                0.004_363_3,
+                0.013_089_6,
+                0.034_899_5,
+                HOLD_ROWS[0],
+                HOLD_ROWS[1],
+                HOLD_ROWS[2],
+                1.0,
+            ];
+            let mut held = [[[0.0f32; 3]; 5]; 3];
+            for (row, up) in ROWS.into_iter().enumerate() {
+                let terms = model.sky_coeffs(a, radius, up);
+                if let Some(held) = row.checked_sub(4).and_then(|k| held.get_mut(k)) {
+                    *held = terms;
+                }
+                for (out, value) in sky[row * 5..].iter_mut().zip(terms) {
+                    *out = [value[0] * light, value[1] * light, value[2] * light, 0.0];
+                }
+            }
+            let limit = AirModel::haze_limit(held.each_ref());
+            sky[39][3] = (limit * light).max(1e-9);
+        }
         Self {
             rayleigh: [r[0], r[1], r[2], air.mie[0] * mie_density * path],
             shape: [
@@ -357,6 +431,7 @@ impl AerialUniform {
             sun_light: [sun_light[0], sun_light[1], sun_light[2], again[1]],
             moon: [moon[0], moon[1], moon[2], again[2]],
             moon_light: [moon_light[0], moon_light[1], moon_light[2], 1.0],
+            sky,
         }
     }
 }
@@ -389,7 +464,7 @@ pub(crate) fn record_frame(
             cloud_steps,
             settings.keeps_sky_tiers() || settings.sky_maps().reads_panorama(),
         ),
-        settings.star_map(),
+        (settings.star_map(), input.render_scale),
         |id| input.draws && pipelines.built(id, input.pipelines_built),
     )?;
     if let Some(height) = pass.height() {
@@ -416,6 +491,11 @@ pub(crate) fn record_stars(
         Some((map.texture, texture))
     });
     pass.record_stars(list, held)
+}
+
+/// True where the volumetric cloud tier of `cloud_steps` marches the layered clouds of `sky`.
+fn marches_layers(sky: &Atmosphere, cloud_steps: u32) -> bool {
+    sky.clouds.on && cloud_steps > 0
 }
 
 /// The tables' sizes, and the panorama's.
@@ -493,18 +573,36 @@ pub(crate) struct PhysicalSkyIds {
     /// The clamped sampler, and the one that repeats across the width after it.
     pub samplers: u32,
     /// The bind groups of the transmittance, multiple scattering and sky view steps, then the
-    /// group that the background and the panorama read, then the cloud tier's group and
-    /// the group of the sky with a star map, from this id.
+    /// group that the background and the panorama read, then the cloud tier's group, the group
+    /// of the sky with a star map and that of the light which the layered clouds store, from this id.
     pub groups: u32,
     /// The noise field of the volumetric cloud tier and its sampler.
     pub noise: u32,
     pub noise_sampler: u32,
+    /// The textures that the layered clouds store their shapes and their light in, from this id.
+    pub stores: u32,
+}
+
+impl PhysicalSkyIds {
+    /// Takes the ids of the pass's own objects from `ids`. The noise field and its sampler are the
+    /// builder's.
+    pub(crate) const fn take(ids: &mut IdRow, [noise, noise_sampler]: [u32; 2]) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            textures: ids.textures(TEXTURES),
+            samplers: ids.samplers(SAMPLERS),
+            groups: ids.groups(GROUPS),
+            noise,
+            noise_sampler,
+            stores: ids.textures(crate::cloud_stores::TEXTURES),
+        }
+    }
 }
 
 /// The pass's ids of textures, samplers and groups that it takes after the first of each.
 pub(crate) const TEXTURES: u32 = 4;
 pub(crate) const SAMPLERS: u32 = 2;
-pub(crate) const GROUPS: u32 = 6;
+pub(crate) const GROUPS: u32 = 7;
 
 /// What a sky view drawn into its table shows: the air, the lights and the camera's height.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -533,6 +631,10 @@ pub(crate) struct PhysicalSkyPass {
     ready: bool,
     /// True once the volumetric cloud tier's bind group is on the GPU.
     cloud_group_made: bool,
+    /// What the layered clouds store, while the tier marches them.
+    stores: CloudStores,
+    /// True while the frame's sky marches layered clouds, which draw from their stores.
+    layered: bool,
     /// The star map's texture that the bind group of the sky with a star map holds, and its GPU id. A
     /// map made after another was destroyed may take the same id, so the id alone does not name it.
     stars_bound: Option<(Handle, u32)>,
@@ -554,6 +656,8 @@ impl PhysicalSkyPass {
             view: None,
             ready: false,
             cloud_group_made: false,
+            stores: CloudStores::new(ids.stores, ids.groups + 6),
+            layered: false,
             stars_bound: None,
             stars_drawn: false,
         }
@@ -566,9 +670,16 @@ impl PhysicalSkyPass {
     }
 
     /// The bind group of the volumetric cloud tier's draw, which adds the noise field to the
-    /// physical sky's values and tables, or none while the tier draws the flat layer.
+    /// physical sky's values and tables, or none while the tier draws the flat layer or the stores
+    /// of the layered clouds wait for their pipelines.
     pub(crate) fn cloud_group(&self) -> Option<u32> {
-        (self.ready && self.cloud_group_made).then_some(self.ids.groups + 4)
+        let stored = !self.layered || self.stores.ready();
+        (self.ready && self.cloud_group_made && stored).then_some(self.ids.groups + 4)
+    }
+
+    /// The texture of the shapes of the layered clouds' towers, once it holds them.
+    pub(crate) fn cloud_bubbles(&self) -> Option<u32> {
+        self.stores.drawn_bubbles()
     }
 
     /// The bind group of the sky with a star map, which adds the map to the physical sky's values
@@ -587,10 +698,18 @@ impl PhysicalSkyPass {
         self.ids.textures + Step::Panorama as u32
     }
 
-    /// Asks `pipelines` for the tables' pipeline while the scene draws a physical sky. A builder
-    /// asks before it records the pipelines that its frame creates.
-    pub(crate) fn request_pipeline(&mut self, pipelines: &mut PipelineCache, drawn: bool) {
-        if drawn && self.pipeline.is_none() {
+    /// Asks `pipelines` for the tables' pipeline while the scene draws a physical sky, and for those
+    /// of the stores while the sky marches layered clouds. A builder asks before it records the
+    /// pipelines that its frame creates.
+    pub(crate) fn request_pipeline(
+        &mut self,
+        pipelines: &mut PipelineCache,
+        settings: &SceneSettings,
+    ) {
+        let sky = settings.physical_sky();
+        let layered = sky.is_some_and(|(sky, _)| marches_layers(sky, settings.cloud_steps()));
+        self.stores.request_pipelines(pipelines, layered);
+        if sky.is_some() && self.pipeline.is_none() {
             self.pipeline = Some(pipelines.id(PipelineKey {
                 template: template::SKY_TABLE,
                 permutation: 0,
@@ -614,9 +733,9 @@ impl PhysicalSkyPass {
     /// with the background's `intensity`, or nothing without a physical sky, which then frees the
     /// tables unless `keep` holds them, as the settings do and as a sky map's fill that still reads
     /// the panorama does. `cloud_steps` is the cloud tier's. `stars` is the scene's star map, which
-    /// [`PhysicalSkyPass::record_stars`] draws. `built` says whether the tables' pipeline draws in
-    /// this frame: while it does not, the tables wait and the frame shows no physical sky,
-    /// so no frame counts a table as drawn that the GPU never drew.
+    /// [`PhysicalSkyPass::record_stars`] draws, and the frame's render scale. `built` says whether
+    /// the tables' pipeline draws in this frame: while it does not, the tables wait and the frame
+    /// shows no physical sky, so no frame counts a table as drawn that the GPU never drew.
     pub(crate) fn record(
         &mut self,
         list: &mut DrawList,
@@ -625,10 +744,20 @@ impl PhysicalSkyPass {
         camera: [f32; 3],
         intensity: f32,
         (cloud_steps, keep): (u32, bool),
-        stars: Option<StarMap>,
+        (stars, scale): (Option<StarMap>, RenderScale),
         built: impl Fn(u32) -> bool,
     ) -> Result<(), RecordError> {
         self.ready = false;
+        self.layered = atmosphere.is_some_and(|sky| marches_layers(sky, cloud_steps));
+        // The cloud tier's group holds the stores while the layered clouds march, and it is made again
+        // when they come or go.
+        if self.layered {
+            if self.stores.prepare(list)? {
+                self.cloud_group_made = false;
+            }
+        } else if !keep && self.stores.release(list)? {
+            self.cloud_group_made = false;
+        }
         let Some(atmosphere) = atmosphere else {
             return if keep { Ok(()) } else { self.release(list) };
         };
@@ -661,6 +790,7 @@ impl PhysicalSkyPass {
         if let Some(map) = &stars {
             uniform = uniform.with_star_map(map);
         }
+        let uniform = uniform.at_scale(scale);
         if self.written != Some(uniform) {
             let (at, bytes) = arena.push(bytes_of(&uniform))?;
             list.push(Op::WriteBuffer, &[self.ids.buffer, 0, at, bytes])?;
@@ -686,6 +816,9 @@ impl PhysicalSkyPass {
             self.draw(list, pipeline, Step::SkyView)?;
             self.view = Some(key);
         }
+        if self.layered {
+            self.stores.record(list, &uniform, built)?;
+        }
         self.ready = true;
         Ok(())
     }
@@ -701,7 +834,7 @@ impl PhysicalSkyPass {
         if let Some((_, texture)) = map
             && self.stars_bound != map
         {
-            self.create_group(list, 5, [texture, self.ids.samplers])?;
+            self.create_group(list, 5, None, [texture, self.ids.samplers])?;
             self.stars_bound = map;
         }
         self.stars_drawn = map.is_some();
@@ -828,18 +961,28 @@ impl PhysicalSkyPass {
 
     /// Records the bind group of the volumetric cloud tier's draw, which adds the noise field.
     fn create_cloud_group(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
-        self.create_group(list, 4, [self.ids.noise, self.ids.noise_sampler])?;
+        let noise = [self.ids.noise, self.ids.noise_sampler];
+        if self.layered {
+            let stores = &self.stores;
+            let (bubbles, store) = (stores.bubbles_texture(), stores.texture());
+            self.create_group(list, 4, Some(store), noise)?;
+            self.create_group(list, 6, Some(bubbles), noise)?;
+        } else {
+            self.create_group(list, 4, None, noise)?;
+        }
         self.cloud_group_made = true;
         Ok(())
     }
 
     /// Records the pass's bind group `place`, which adds a 3D texture and its sampler, `volume`, to
     /// the values and tables that the background reads, at the bindings that the shared cloud
-    /// module names.
+    /// module names. The layered clouds' `store` takes the place of the multiple scattering table, which
+    /// no cloud shader reads.
     fn create_group(
         &self,
         list: &mut DrawList,
         place: u32,
+        store: Option<u32>,
         volume: [u32; 2],
     ) -> Result<(), RecordError> {
         let ids = self.ids;
@@ -854,7 +997,7 @@ impl PhysicalSkyPass {
             &cloud_group(
                 ids.groups + place,
                 ids.buffer,
-                [t, m, v],
+                [t, store.unwrap_or(m), v],
                 [ids.samplers, ids.samplers + 1],
                 volume,
             ),
@@ -886,6 +1029,7 @@ impl PhysicalSkyPass {
         self.view = None;
         self.ready = false;
         self.cloud_group_made = false;
+        self.stores.reset_gpu();
         self.stars_bound = None;
         self.stars_drawn = false;
     }
@@ -894,6 +1038,36 @@ impl PhysicalSkyPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_aerial_uniform_colors_the_fog_from_its_sky_and_leaves_it_alone_without_air() {
+        let atmosphere = Atmosphere::default();
+        let model = AirModel::new(atmosphere.air());
+        let air = AerialUniform::of(&atmosphere, &model, 0.0, 1.0, true);
+        assert!(air.sky[39][3] > 0.0, "the sky colors the fog");
+        assert!(
+            air.sky[4][0] > air.sky[39][0],
+            "the sunlit horizon is brighter than the zenith"
+        );
+        let none = AerialUniform::of(
+            &Atmosphere {
+                aerial_perspective: 0.0,
+                ..atmosphere
+            },
+            &model,
+            0.0,
+            1.0,
+            true,
+        );
+        assert_eq!(
+            none,
+            AerialUniform::default(),
+            "no air keeps the fog's own color"
+        );
+        let without = AerialUniform::of(&atmosphere, &model, 0.0, 1.0, false);
+        assert_eq!(without.sky, [[0.0; 4]; 40], "no fog marches no sky rows");
+        assert!(without.rayleigh[0] > 0.0, "the air still hazes far land");
+    }
 
     #[test]
     fn a_star_map_hides_the_scattered_stars_and_keeps_a_day_without_stars() {
@@ -910,6 +1084,14 @@ mod tests {
         };
         assert_eq!(block(0.7).with_star_map(&map).discs[3], -0.7);
         assert_eq!(block(0.0).with_star_map(&map), block(0.0));
+        // The stars, mapped or scattered, learn how much of the canvas the picture leaves out. The
+        // full scale and a sky without stars change nothing of the block.
+        let half = RenderScale::from_thousandths(500);
+        for stars in [block(0.7), block(0.7).with_star_map(&map)] {
+            assert_eq!(stars.at_scale(half).cloud_place[3], 0.5);
+            assert_eq!(stars.at_scale(RenderScale::FULL), stars);
+        }
+        assert_eq!(block(0.0).at_scale(half), block(0.0));
     }
 
     /// The `const <name>: vec2f = vec2f(<width>.0, <height>.0);` lines of a WGSL source.

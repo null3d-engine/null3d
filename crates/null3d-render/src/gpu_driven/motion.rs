@@ -25,6 +25,7 @@ use super::skin::{MAX_SKINNED_BUFFERS, Skinning};
 use crate::frame::{RecordError, UploadArena};
 use crate::motion::{self, CameraHistory, ChangedRanges, JumpTest, MotionFrame};
 use crate::pipelines::{BuildsAhead, Created};
+use crate::shared_ids::SHARED;
 use crate::skinning::{JOINTS_PER_ROW, TEXELS_PER_JOINT};
 use crate::view::{ViewFrame, ViewId};
 
@@ -61,6 +62,7 @@ pub(super) struct Motion {
 impl Motion {
     /// Records the creation of the motion view's culling pipeline, the first time the motion pass
     /// draws. Returns true when it recorded it. Pipelines come first in a frame's list.
+    #[optimize(size)]
     pub(super) fn create_pipeline(
         &mut self,
         list: &mut DrawList,
@@ -165,7 +167,7 @@ impl Motion {
             }
             self.groups = Some(self.joint_rows);
         }
-        self.filling = remade || rebuilt;
+        self.filling = remade || rebuilt || !self.kept;
         if self.filling {
             self.matrices.clear();
         }
@@ -203,7 +205,7 @@ impl Motion {
     ) -> Result<(), RecordError> {
         opaque::upload(list, arena, ViewId::MOTION, camera)?;
         let (at, bytes) = frame.block.upload(arena)?;
-        list.push(Op::WriteBuffer, &[ids::MOTION_BLOCK, 0, at, bytes])?;
+        list.push(Op::WriteBuffer, &[SHARED.motion_block, 0, at, bytes])?;
         Ok(())
     }
 
@@ -286,6 +288,12 @@ impl Motion {
         Ok(())
     }
 
+    /// Skips a frame in which the motion pass waits for its pipelines: the copies miss what moves in
+    /// it, so the next frame that draws the pass fills them again.
+    pub(super) fn skip(&mut self) {
+        self.kept = false;
+    }
+
     /// Stops keeping the last frame's data while no pass reads the motion: the next frame that
     /// draws it starts again from its own.
     pub(super) fn stop(&mut self) {
@@ -296,12 +304,13 @@ impl Motion {
 
     /// Records the creation of the motion view's frame buffer, the motion block, and the blank
     /// map, with its sampler and group, which buckets without a map bind.
+    #[optimize(size)]
     fn create_objects(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
         opaque::create_frame_buffer(list, ViewId::MOTION)?;
         list.push(
             Op::CreateBuffer,
             &[
-                ids::MOTION_BLOCK,
+                SHARED.motion_block,
                 motion::BLOCK_BYTES,
                 usage::UNIFORM | usage::COPY_DST,
             ],
@@ -337,7 +346,7 @@ impl Motion {
         list.push(
             Op::CreateSampler,
             &[
-                ids::MOTION_SAMPLER,
+                SHARED.graph.motion.sampler,
                 address::REPEAT,
                 address::REPEAT,
                 address::REPEAT,
@@ -363,7 +372,7 @@ impl Motion {
                 0,
                 1,
                 resource_kind::SAMPLER,
-                ids::MOTION_SAMPLER,
+                SHARED.graph.motion.sampler,
                 0,
                 0,
             ],
@@ -377,6 +386,7 @@ impl Motion {
     /// group's bindings, the motion block, and the copy of the last frame's joints that the
     /// parity reads, the other parity's, or a blank texel before the scene skins, and the table of
     /// object ranges.
+    #[optimize(size)]
     fn bind_frame(&self, list: &mut DrawList, parity: usize) -> Result<(), RecordError> {
         let joints = if self.joint_rows > 0 {
             ids::last_joints(1 - parity)
@@ -388,7 +398,7 @@ impl Motion {
             entry(0, resource_kind::BUFFER, ids::frame(ViewId::MOTION)),
             entry(1, resource_kind::BUFFER, ids::MATERIALS),
             entry(2, resource_kind::TEXTURE, ids::CUSTOM_VALUES),
-            entry(BLOCK_BINDING, resource_kind::BUFFER, ids::MOTION_BLOCK),
+            entry(BLOCK_BINDING, resource_kind::BUFFER, SHARED.motion_block),
             entry(LAST_JOINTS_BINDING, resource_kind::TEXTURE, joints),
             entry(
                 opaque::ROW_VALUES_BINDING,
@@ -398,7 +408,7 @@ impl Motion {
             entry(
                 opaque::OBJECT_RANGES_BINDING,
                 resource_kind::BUFFER,
-                ids::OBJECT_RANGES,
+                SHARED.object_ranges,
             ),
         ];
         let mut words = [0u32; 3 + 5 * 7];

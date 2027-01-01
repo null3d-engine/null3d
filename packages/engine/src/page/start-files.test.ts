@@ -7,6 +7,7 @@ import {
 	START_FILES_SLOT,
 	sketchAddresses,
 	sketchKey,
+	sketchName,
 	startFilesFor,
 } from './start-files';
 
@@ -29,7 +30,7 @@ describe('startFilesFor', () => {
 				render: ['./shared.js', './webgpu-render.js'],
 				shaders: {
 					'0': ['./shaders-wgsl-a1.js'],
-					'8192': ['./shaders-wgsl-half-b2.js'],
+					'2': ['./shaders-wgsl-tone-map-b2.js'],
 				},
 			},
 			webgl2: {
@@ -113,6 +114,13 @@ describe('sketchKey', () => {
 		built({ './sketch-b2.js': '0123abcd' });
 		expect(sketchKey(at('sketch-b2.js?level=2'))).toBe(before);
 		expect(sketchKey(at('sketch-b2.js?level=3'))).not.toBe(before);
+	});
+
+	it('gives a sketch the name of its source, whatever its query, and none where no build named it', () => {
+		expect(sketchName(at('sketch-a1.js'))).toBeUndefined();
+		built({ './sketch-a1.js': '0123abcd' });
+		expect(sketchName(at('sketch-a1.js?level=2'))).toBe('0123abcd');
+		expect(sketchName(at('sketch-c3.js'))).toBeUndefined();
 	});
 
 	it('tells two sketches apart whose files share a name', () => {

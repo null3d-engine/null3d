@@ -47,7 +47,13 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 	ao: {
 		group: 'Post-processing',
 		downloads:
-			'when `post.set` turns ambient occlusion on, or with the first opaque material where the preset draws the screen-space bounce light that reads its steps',
+			'when `post.set` turns ambient occlusion on, when `scene.setCapsuleShadows` gives the first capsule, or with the first opaque material where the preset draws the screen-space bounce light that reads its steps',
+	},
+	capsules: {
+		group: 'Post-processing',
+		downloads:
+			'with the first capsules that `scene.setCapsuleShadows` gives, together with the steps of ambient occlusion that it draws on',
+		untilBuilt: "The shadows draw once their pipeline and ambient occlusion's steps are built",
 	},
 	dof: { group: 'Post-processing', downloads: 'when `post.set` turns depth of field on' },
 	motion_blur: {
@@ -94,6 +100,14 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 	particles: {
 		group: 'Materials',
 		downloads: 'with the first particle system (`@null3d/particles`)',
+	},
+	lit_particles: {
+		group: 'Materials',
+		downloads: 'with the first particle system that has `lit: true`',
+	},
+	joined_particles: {
+		group: 'Materials',
+		downloads: 'with the first particle system that has `joined: true`',
 	},
 	lines: { group: 'Meshes and animation', downloads: 'with the first line batch' },
 	decals: {
@@ -161,6 +175,11 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 		untilBuilt: 'The surfaces draw sorted until the layer and its anti-aliasing are built',
 	},
 	area_lights: { group: 'Lights and shadows', downloads: 'with the first rectangle or tube light' },
+	shadow_tint: {
+		group: 'Lights and shadows',
+		downloads: 'with the first material that sets `shadowTransmission`',
+		untilBuilt: 'It casts a gray shadow until its shaders are built',
+	},
 	background: {
 		group: 'Sky and background',
 		downloads: 'with the first texture, environment or cube map background',
@@ -180,6 +199,13 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 		group: 'Sky and background',
 		downloads:
 			"with the first `scene.setCloudShadows` call that turns the clouds' shadows on, together with the code of the soft shadow edges",
+	},
+	sun_reach: {
+		group: 'Lights and shadows',
+		downloads:
+			"with the first frame on WebGPU that draws the sun's shadows with soft edges (`angularSize`)",
+		untilBuilt:
+			'The edges draw the same until it is built, from more reads. WebGL2 has no such shader',
 	},
 	physical_sky: {
 		group: 'Sky and background',

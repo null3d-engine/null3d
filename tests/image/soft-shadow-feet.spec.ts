@@ -62,12 +62,14 @@ function inside(image: Image, holds: (light: number) => boolean): number[] {
 
 const RUNS = IMAGE_RUNS.filter((run) => run.test === 'soft-shadows');
 
+// One test for each map, so that no test draws more than seven pictures: a software GPU takes up to
+// 16 seconds for each.
 for (const run of RUNS)
-	test(`${run.id}: no light streaks into full shade, and no shade into full sun`, async ({
-		page,
-	}) => {
-		test.setTimeout(240_000);
-		for (const { name, query, wide } of MAPS) {
+	for (const { name, query, wide } of MAPS)
+		test(`${run.id}, ${name}: no light streaks into full shade, and no shade into full sun`, async ({
+			page,
+		}) => {
+			test.setTimeout(240_000);
 			const hard = await pictureOf(page, run.path, 0, query);
 			const shade = inside(hard, (light) => light < SHADE);
 			const sun = inside(hard, (light) => light > SUNLIT);
@@ -87,7 +89,7 @@ for (const run of RUNS)
 					.soft(shaded, `sun of ${angle}, ${name}: shade in the sun`)
 					.toBeLessThanOrEqual(sun.length * STRAY);
 			}
-			if (!wide) continue;
+			if (!wide) return;
 			// The ground that the flat stones darken by themselves, where no wide edge falls on them.
 			const edge = async (angle: number) => ({
 				stones: await pictureOf(page, run.path, angle, `${query}&edge=stones`),
@@ -118,5 +120,4 @@ for (const run of RUNS)
 			expect
 				.soft(smudged, `${name}: smudges beside the stones inside the wide edge`)
 				.toBeLessThanOrEqual(SMUDGED);
-		}
-	});
+		});

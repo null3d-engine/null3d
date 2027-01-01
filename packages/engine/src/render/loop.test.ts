@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { parseSwitches } from '../page/switches';
 import { controlViews, createControlBuffer, frameLoadsOnly, Slot } from '../shared/control';
 import { Counter, createMetricsBuffer, MetricsReader, Role } from '../shared/metrics';
 import { setWakeByMessage } from '../shared/wake';
@@ -101,6 +103,10 @@ function countingSketch(started = true): SketchRunner & { started: boolean } {
 }
 
 const DISPLAY_HZ = 60;
+/** The refresh rate of a display twice as fast as the minimum frame rate that the engine defends. */
+const FAST_DISPLAY_HZ = 120;
+/** What the page hands the thread that draws at a minimum of 60, as the engine's start does. */
+const { targetFps: MINIMUM_FPS, fps: CAP_AT_MINIMUM } = parseSwitches('?target-fps=60');
 /** Callbacks the display makes: two refresh meter samples. */
 const CALLBACKS = 64;
 /** A worker's callbacks in a browser with no frame cap, 0.2 ms apart. */
@@ -225,34 +231,42 @@ describe('the render loop', () => {
 		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(0);
 	});
 
-	it("leaves the frame callbacks' own work out of the probe's wait", async () => {
-		const { control, metrics, slots, builds, renderer } = setup();
-		let report: (ms: number) => void = () => {};
-		(renderer as unknown as { timeIdleWork: () => Promise<number> }).timeIdleWork = () =>
-			new Promise((resolve) => {
-				report = resolve;
-			});
-		// Each frame callback copies for a while, as a large texture's upload does.
-		const prepare = renderer.prepare.bind(renderer);
-		renderer.prepare = (frame) => {
-			const until = performance.now() + 60;
-			while (performance.now() < until) {}
-			return prepare(frame);
-		};
-		loop = runRenderLoop(renderer, control, metrics, {});
-		Atomics.store(slots, Slot.StallProbe, 1);
-		builds.left = 10;
-		Atomics.store(slots, Slot.FramesPublished, 1);
-		refresh(DISPLAY_HZ, 3);
-		// The report came within the line once the callbacks' work is left out. The timing starts
-		// within the first callback, after its copy, so the two callbacks after it count.
-		report(PROBE_STALL_MS + 100);
-		await Promise.resolve();
-		await Promise.resolve();
-		expect(Atomics.load(slots, Slot.StallProbe)).toBe(1);
-		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(0);
-		expect(Atomics.load(slots, Slot.StallProbeMs)).toBeLessThanOrEqual(PROBE_STALL_MS - 20);
-	});
+	it.each([
+		['pipelined', false],
+		['direct', true],
+	] as const)(
+		"leaves the frame callbacks' own work out of the probe's wait in the %s loop",
+		async (_, direct) => {
+			const { control, metrics, slots, builds, renderer } = setup();
+			let report: (ms: number) => void = () => {};
+			(renderer as unknown as { timeIdleWork: () => Promise<number> }).timeIdleWork = () =>
+				new Promise((resolve) => {
+					report = resolve;
+				});
+			// Each frame callback copies for a while, as a large texture's upload does.
+			const prepare = renderer.prepare.bind(renderer);
+			renderer.prepare = (frame) => {
+				const until = performance.now() + 60;
+				while (performance.now() < until) {}
+				return prepare(frame);
+			};
+			loop = direct
+				? runDirectLoop(countingSketch(false), renderer, control, metrics, {})
+				: runRenderLoop(renderer, control, metrics, {});
+			Atomics.store(slots, Slot.StallProbe, 1);
+			builds.left = 10;
+			Atomics.store(slots, Slot.FramesPublished, 1);
+			refresh(DISPLAY_HZ, 3);
+			// The report came within the line once the callbacks' work is left out. The timing starts
+			// within the first callback, after its copy, so the two callbacks after it count.
+			report(PROBE_STALL_MS + 100);
+			await Promise.resolve();
+			await Promise.resolve();
+			expect(Atomics.load(slots, Slot.StallProbe)).toBe(1);
+			expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(0);
+			expect(Atomics.load(slots, Slot.StallProbeMs)).toBeLessThanOrEqual(PROBE_STALL_MS - 20);
+		},
+	);
 
 	it('draws nothing at a callback that finds no new frame', () => {
 		const { control, metrics, slots, drawn, renderer } = setup();
@@ -303,6 +317,17 @@ describe('the render loop', () => {
 		refresh(DISPLAY_HZ, CALLBACKS, (call) => Atomics.store(slots, Slot.FramesPublished, call + 1));
 		expect(drawn).toHaveLength(CALLBACKS / 2);
 		expect(reader.refreshHz).toBe(DISPLAY_HZ);
+	});
+
+	it('draws at the rate of a display of 120 Hz with a minimum of 60', () => {
+		const { control, metrics, slots, drawn, renderer, reader } = setup();
+		expect(MINIMUM_FPS).toBe(60);
+		loop = runRenderLoop(renderer, control, metrics, { fps: CAP_AT_MINIMUM });
+		refresh(FAST_DISPLAY_HZ, CALLBACKS, (call) =>
+			Atomics.store(slots, Slot.FramesPublished, call + 1),
+		);
+		expect(drawn).toHaveLength(CALLBACKS);
+		expect(reader.refreshHz).toBe(FAST_DISPLAY_HZ);
 	});
 
 	it('takes and draws the first frame only once its pipelines are built', () => {
@@ -794,6 +819,21 @@ describe('the direct loop', () => {
 		refresh(DISPLAY_HZ, CALLBACKS);
 		expect(drawn).toHaveLength(CALLBACKS / 2);
 		expect(reader.refreshHz).toBe(DISPLAY_HZ);
+	});
+
+	it('draws at the rate of a display of 120 Hz with a minimum of 60', () => {
+		const { control, metrics, drawn, renderer, reader } = setup();
+		loop = runDirectLoop(countingSketch(), renderer, control, metrics, { fps: CAP_AT_MINIMUM });
+		refresh(FAST_DISPLAY_HZ, CALLBACKS);
+		expect(drawn).toHaveLength(CALLBACKS);
+		expect(reader.refreshHz).toBe(FAST_DISPLAY_HZ);
+	});
+
+	it('gets no cap from the page but ?fps=, whatever minimum the page asks for', () => {
+		const page = readFileSync(new URL('../page/engine.ts', import.meta.url), 'utf8');
+		expect(page.match(/^\s*fps: .*$/gm)?.map((line) => line.trim())).toEqual([
+			'fps: switches.fps,',
+		]);
 	});
 
 	it('steps nothing before the setup has run, and draws the frames that its warm-ups publish', () => {
@@ -1346,5 +1386,32 @@ describe('BuildStallWatch', () => {
 		expect(stalls(600, (slots) => Atomics.store(slots, Slot.BuildingAhead, 0))).toBe(false);
 		expect(stalls(600, (slots) => Atomics.add(slots, Slot.Resumes, 1))).toBe(false);
 		expect(stalls(600, undefined, true)).toBe(false);
+	});
+});
+
+describe('the hidden draws of a frame callback', () => {
+	let loop: RenderLoop | undefined;
+	afterEach(() => loop?.stop());
+
+	it('step once in each frame callback of the render loop and the direct loop, with its timestamp', () => {
+		const stamps: { loop: string; at: number }[] = [];
+		const rendererOf = (name: string) => {
+			const run = setup();
+			(run.renderer as { stepWarm?: (timestamp: number) => void }).stepWarm = (at) =>
+				stamps.push({ loop: name, at });
+			return run;
+		};
+		const three = [0, 1, 2].map((call) => (call * 1000) / DISPLAY_HZ);
+		const rendered = rendererOf('render');
+		loop = runRenderLoop(rendered.renderer, rendered.control, rendered.metrics, {});
+		refresh(DISPLAY_HZ, 3);
+		loop.stop();
+		const direct = rendererOf('direct');
+		loop = runDirectLoop(countingSketch(), direct.renderer, direct.control, direct.metrics, {});
+		refresh(DISPLAY_HZ, 3);
+		expect(stamps).toEqual([
+			...three.map((at) => ({ loop: 'render', at })),
+			...three.map((at) => ({ loop: 'direct', at })),
+		]);
 	});
 });

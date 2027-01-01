@@ -55,37 +55,40 @@ A scene uses every row whose subject it contains. The linked guide gives the det
 | Reflection probes | Streets, rooms and polished objects | [Probes](aaa-light.md#environment-light-and-probes) | Built: `scene.createReflectionProbe` |
 | Reflections that dim in the shade | Wet stone, glass and metal in streets and under trees | [Probes](aaa-light.md#environment-light-and-probes) | Built: it comes with `liveBounce` |
 | Cascaded sun shadows | Every sunlit scene | [Shadows](aaa-light.md#sun-and-lamp-shadows) | Built: `castShadows` and `shadow: { cascades }` |
-| Shadow edges that soften with distance | Tall objects in sun | [Shadows](aaa-light.md#sun-and-lamp-shadows) | Partly: `shadow: { angularSize }` softens the sun. Spot and point lights keep a fixed blur |
+| Shadow edges that soften with distance | Tall objects in sun, and street lamps | [Shadows](aaa-light.md#sun-and-lamp-shadows) | Built: `shadow: { angularSize }` on the sun and on spot and point lights |
+| Shadows of far hills | Land under a low sun | [Shadows](aaa-light.md#sun-and-lamp-shadows) | Built: the terrain's height map, or `scene.setHeightMap` |
+| Tinted shadows | Stained glass and thin cloth | [Shadows](aaa-light.md#sun-and-lamp-shadows) | Built: `shadowTransmission` |
 | Contact shadows | Small objects on the ground | [Shadows](aaa-light.md#sun-and-lamp-shadows) | Built: `shadow: { contactDistance }` |
 | Ambient occlusion | Every scene | [Occlusion](aaa-light.md#ambient-occlusion) | Built: `ao` |
-| Haze and height fog | Every outdoor scene, for distance and scale | [Fog](aaa-light.md#fog-and-haze) | Built: `scene.setFog` |
-| Volumetric light and sun shafts | Trees, windows, lamps and mist | [Volumetric lighting](aaa-light.md#volumetric-lighting) | Built: `volumetric` in the fog |
+| Haze and height fog | Every outdoor scene, for distance and scale | [Fog](aaa-light.md#fog-and-haze) | Built: `scene.setFog`. Without a `color`, the haze takes the sky's color in each direction |
+| Volumetric light and sun shafts | Trees, windows, lamps and mist | [Volumetric lighting](aaa-light.md#volumetric-lighting) | Built: `volumetric` in the fog, and `volumes` for mist in one place |
 | Marched clouds | Scenes with open sky | [Sky](aaa-light.md#sky-night-and-weather) | Built: `clouds` in the atmosphere |
-| Cloud shadows on land and water | Wide land and sea | [Sky](aaa-light.md#sky-night-and-weather) | Built: `scene.setCloudShadows`. The fog takes one mean shade, with no rays between the clouds |
+| Cloud shadows on land and water | Wide land and sea | [Sky](aaa-light.md#sky-night-and-weather) | Built: `scene.setCloudShadows`. The lit fog reads the cloud shadow map at each cell, so rays between clouds show in the haze |
 | Screen-space and planar reflections | Water, wet stone and polished floors | [Reflections](aaa-light.md#reflections) | Built: `ssr`, and a reflection pass. The water makes its own |
 | Full material maps | Every surface near the camera | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: the maps of `materials.standard` |
+| Hex tiling | Ground, plaster and long walls whose map repeats | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: `hexTiling` on `materials.standard` |
 | Terrain layers with normal and roughness | Every terrain | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: `terrainMaps` and `maps` |
 | Anisotropic filtering | Ground, walls and roofs seen at an angle | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: `anisotropy` on each load |
-| Close detail, and large color changes that hide repeats | Ground, cliffs and long walls | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Partly: `farTile`, `hideRepeat` and `variation` on terrain. Other materials need a surface function |
+| Close detail, and large color changes that hide repeats | Ground, cliffs and long walls | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Partly: `farTile`, `hideRepeat` and `variation` on terrain, and `hexTiling` on standard materials. Close detail on other materials needs a surface function |
 | Relief in stone, bark and paving | Surfaces close to the camera | [Relief](aaa-surfaces.md#relief-and-geometry) | Built: `displacementMap` with `parallax: true`, or `null3d::relief` in a surface function. Its stones shade each other |
-| Decals for stains, cracks and signs | Walls, streets and floors | [Decals](aaa-surfaces.md#decals) | Built: `materials.decal`. A decal cannot change one property alone |
-| Wet surfaces and puddles | Water edges and rain | [Weather](aaa-surfaces.md#water-weather-and-wear) | Partly: `wetness` on terrain. Other materials copy the weather add-on |
-| Moss, dirt and worn edges | Old stone, wood and plaster | [Weather](aaa-surfaces.md#water-weather-and-wear) | Not in the engine: a surface function can blend by slope and noise |
+| Decals for stains, cracks and signs | Walls, streets and floors | [Decals](aaa-surfaces.md#decals) | Built: `materials.decal`, whose `mode` can also tint the surface, gloss it or stain it. A decal cannot change the normal alone |
+| Wet surfaces and puddles | Water edges and rain | [Weather](aaa-surfaces.md#water-weather-and-wear) | Partly: `wetness` on terrain and on `materials.standard`. Puddles come from the weather add-on |
+| Moss, dirt and worn edges | Old stone, wood and plaster | [Weather](aaa-surfaces.md#water-weather-and-wear) | Built: `surfaceMasks` on `materials.standard`, from the asset tool's `masks` command |
 | Light through leaves, wax and skin | Plants, cloth and people | [Light through things](aaa-surfaces.md#light-through-things) | Built: `diffuseTransmission` and `subsurfaceRadius` |
 | Clear coat, sheen, glass and brushed metal | Cars, velvet, windows and machines | [Shading models](aaa-surfaces.md#shading-models) | Built: `clearcoat`, `sheenColor`, `transmission` and `anisotropy` |
 | Dense ground cover | Every natural ground | [Plants](aaa-worlds.md#plants) | Built: `createGrass` |
 | Wind in plants | Every plant | [Plants](aaa-worlds.md#plants) | Built: `createWind` |
 | Levels of detail and impostors | Every large scene | [Geometry](aaa-worlds.md#geometry-and-detail) | Built: `mesh.setLevels` and `createImpostors` |
 | Objects blended into the ground | Rocks, walls and roots | [Terrain](aaa-worlds.md#terrain-and-contact-with-the-ground) | Built: `groundPicture` and `groundedMaterial` |
-| Water with depth color, foam and refraction | Sea, rivers and pools | [Water](aaa-worlds.md#water) | Built: `createWater` and `createOcean`. Shore waves and wakes are not in the engine |
-| Particles for spray, dust and leaves | Falls, fire, dry ground and trees | [Particles](aaa-worlds.md#particles-and-effects) | Built: `createParticles`. Scene lights and shadows do not reach them |
+| Water with depth color, foam and refraction | Sea, rivers and pools | [Water](aaa-worlds.md#water) | Built: `createWater`, `createOcean`, the state grid for wakes and drifting foam, and the sea's `shore` for breakers and the wash on the sand |
+| Particles for spray, dust and leaves | Falls, fire, dry ground and trees | [Particles](aaa-worlds.md#particles-and-effects) | Built: `createParticles`, with `lit: true` for smoke, mist and dust |
 | Leaves that settle, float and blow away | Gardens, streams and yards | [Particles](aaa-worlds.md#particles-and-effects) | Built: `createLeaves`, with `laid` for leaves that you place |
 | Cloth, ropes and flags | Towns, ships and clothes | [Cloth](aaa-worlds.md#cloth-ropes-and-breaking-things) | Built: `createCloth` |
 | Tone curve, white balance and grading | Every scene | [Color](aaa-image.md#tone-exposure-and-color) | Built: `toneMapping`, `grading` and `lut` |
 | Automatic exposure in narrow limits | Routes between sun and shade | [Color](aaa-image.md#tone-exposure-and-color) | Built: `autoExposure` |
 | Local exposure | Bright sky over a shaded street | [Color](aaa-image.md#tone-exposure-and-color) | Built: `localExposure` |
 | Bloom | Sun glints, lamps and fire, never white walls | [Lens](aaa-image.md#lens-and-film-effects) | Built: `bloom` |
-| Smooth edges, then sharpening | Every scene | [Edges](aaa-image.md#clean-edges-upscaling-and-noise) | Built: MSAA from Medium up and FXAA on Low, both from the preset, and `sharpen` |
+| Smooth edges, then sharpening | Every scene | [Edges](aaa-image.md#clean-edges-upscaling-and-noise) | Built: FXAA up to High and MSAA on Ultra, both from the preset, and `sharpen` |
 | Vignette | Every scene, so weak that a viewer does not see it | [Lens](aaa-image.md#lens-and-film-effects) | Built: `vignette` |
 | Film grain | Moody scenes, so weak that a viewer does not see it | [Lens](aaa-image.md#lens-and-film-effects) | Built: copy the [lens kit](../docs/guides/lens-kit.md) |
 | Depth of field | Close shots only. It makes a wide view look like a toy | [Lens](aaa-image.md#lens-and-film-effects) | Built: `dof` |
@@ -97,13 +100,9 @@ This list joins the four guides' own lists. The order weighs what a viewer sees 
 
 | Rank | What the engine lacks | What it would gain |
 | --- | --- | --- |
-| 1 | [Shared masks for moss, dirt, wear and wetness](aaa-surfaces.md#water-weather-and-wear) | Surfaces show age |
-| 2 | [Lit and shadowed particles](aaa-worlds.md#particles-and-effects) | Mist glows in sun and darkens in shade |
-| 3 | [Decals that change one property](aaa-surfaces.md#decals) | Stains sink into the surface and do not cover it |
-| 4 | [Leaf cover kept in small mips](aaa-image.md#clean-edges-upscaling-and-noise) | Far trees stay full |
-| 5 | [Shore waves and wakes](aaa-worlds.md#water) | Water answers to the shore and to the things in it |
-| 6 | [Fog that takes the sky's color, local mist, and rays between the clouds](aaa-light.md#fog-and-haze) | The hard line where the sea meets the sky goes away, and the haze shows sun and shade |
-| 7 | [Shadows past the last cascade](aaa-light.md#sun-and-lamp-shadows) | Far hills get shape, and valleys go dark at sunset |
+| 1 | [Sky visibility in the lit fog](aaa-light.md#fog-and-haze) | Haze stays dark in alleys and under trees |
+| 2 | [A second, coarse probe level](aaa-light.md#the-most-valuable-gaps) | Bounce light is fine in a street and reaches over the whole land |
+| 3 | [Leaf cover kept in small mips](aaa-image.md#clean-edges-upscaling-and-noise) | Far trees stay full |
 
 ## What a native build can add
 
@@ -147,7 +146,9 @@ A scene must look right without a native-only technique, because the web build a
 8. Check the scene against the technique list. Every technique with a subject in the scene is on.
 9. Measure the frame. Remove cost that nobody sees, and keep the techniques.
 
-A technique stays on at High where a demo misses 60 frames a second. That rate is the target, and the demo's real rate is reported. Calibration and the quality presets lower the settings on slower devices. No device gets a lighter look of its own, and this guide has no lighter form for phones.
+At High, 60 frames a second is a floor ([D-554](decisions/D-554-sixty-is-a-floor.md)). No second of the route of Creek and Island may fall under it, and [the route check](benchmarks.md#the-route-check) counts them. A demo that misses the floor keeps each technique and gets cheaper values: fewer steps, a shorter reach, a smaller map. High always draws at full resolution, and Ultra has no speed target.
+
+Calibration and the quality presets lower the settings on slower devices. No device gets a lighter look of its own, and this guide has no lighter form for phones.
 
 ## How sure the facts are
 

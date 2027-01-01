@@ -19,6 +19,7 @@ import {
 	skinObject,
 	texCoordsMaterial,
 } from '@null3d/engine/internal';
+import { createParticles } from '@null3d/particles';
 import { CROWD_CLIPS, crowdMesh, crowdRig } from '../lib/crowd-rig';
 import { applySketchSwitches } from '../lib/sketch-switches';
 
@@ -324,6 +325,71 @@ const CASES: Record<string, Case> = {
 	cloud_shadow: ({ scene }) => {
 		scene.createDirectionalLight({ direction: [-0.4, -1, -0.3] });
 		scene.setCloudShadows({ clouds: { layers: [{ kind: 'cumulus', coverage: 0.5 }] } });
+	},
+	// A particle system joined into one strip: the strip's builds load with the plain particle
+	// buffer, and no lit build, map or lamp.
+	joined_particles: async (context) => {
+		const strip = await createParticles(context, {
+			position: [0, 1, 0],
+			joined: true,
+			rate: 30,
+			lifetime: 1,
+			speed: 0.2,
+			size: [0.2, 0.2],
+			colors: '#8fd0ff',
+			seed: 1,
+		});
+		return {
+			onLateUpdate() {
+				strip.update();
+			},
+		};
+	},
+	// A particle system lit by the scene: the lit builds load with the plain particle buffer, and no
+	// strip, map or lamp.
+	lit_particles: async (context) => {
+		const smoke = await createParticles(context, {
+			position: [0, 1, 0],
+			lit: true,
+			rate: 30,
+			lifetime: 1,
+			speed: 0.2,
+			size: [0.2, 0.2],
+			colors: '#c8d4e0',
+			seed: 2,
+		});
+		return {
+			onLateUpdate() {
+				smoke.update();
+			},
+		};
+	},
+	// A caster whose material lets a color through draws the tinted shadows' own builds, in the sun's
+	// shadow pass. Its sun sets no soft edges and no contact shadows, so only those builds load.
+	shadow_tint: ({ scene, geometry, materials, quality }) => {
+		quality.set({ contactShadowSteps: 0 });
+		scene.createDirectionalLight({ direction: [-0.4, -1, -0.3], castShadows: true });
+		scene.createMesh({
+			mesh: geometry.box({ width: 0.5, height: 1, depth: 0.5 }),
+			material: materials.standard({ color: '#808890', shadowTransmission: [0.9, 0.3, 0.2] }),
+			position: [0, 0.5, 0],
+			castShadows: true,
+		});
+	},
+	// A sun with an angular size draws soft shadow edges, whose search reads the highest casters.
+	sun_reach: ({ scene, geometry, materials, quality }) => {
+		quality.set({ contactShadowSteps: 0 });
+		scene.createDirectionalLight({
+			direction: [-0.4, -1, -0.3],
+			castShadows: true,
+			shadow: { angularSize: 0.0093 },
+		});
+		scene.createMesh({
+			mesh: geometry.box({ width: 0.5, height: 1, depth: 0.5 }),
+			material: materials.standard({ color: '#808890' }),
+			position: [0, 0.5, 0],
+			castShadows: true,
+		});
 	},
 	// The page's ?occlusion=on switch runs GPU occlusion culling, which a marked occluder starts.
 	occlusion: ({ scene, geometry, materials }) => {

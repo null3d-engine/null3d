@@ -10,6 +10,11 @@ enable draw_index;
 // where its depth of 1 hides everything behind it. Its place across the light does not change,
 // because the cascade's projection is orthographic.
 //
+// Only such a view has a w of exactly 1 at every vertex, so the w tells the views apart. In a spot or
+// point light's view the w is the depth along the view, and the GPU clips at the near plane. A
+// corner pushed onto that plane there would bend its whole triangle. A wall that reaches past the
+// light would lose its shadow.
+//
 // Casters draw only their back faces, unless they are double-sided. A back face can lie on a
 // receiver, as a box's bottom lies on the ground. The ground just past the box's foot then compares
 // equal with the bottom in some of the filter's reads, and they come out lit, so a thin line of
@@ -44,6 +49,9 @@ enable draw_index;
 #endif
 #ifdef ALPHA_HASH
 #import null3d::cutout::{alpha_hash_threshold}
+#endif
+#ifdef TINT
+#import null3d::mesh::{material_shadow_attenuation, material_shadow_thickness, material_shadow_transmission}
 #endif
 #ifdef SKIN
 #import null3d::mesh::{skin_of, skinned_direction, skinned_point}
@@ -91,8 +99,9 @@ struct VertexIn {
 #endif
 }
 
-#ifdef CUTOUT
-/// What a masked caster's fragments read to test their alpha.
+#ifdef CASTER_OUT
+/// What a caster's fragment stage reads: the vertex position, the material and, for a masked
+/// caster, the values its alpha test uses.
 struct VertexOut {
     @invariant @builtin(position) clip: vec4f,
     @location(0) @interpolate(flat, either) material: u32,
@@ -111,7 +120,7 @@ struct VertexOut {
 #endif
 
 @vertex
-#ifdef CUTOUT
+#ifdef CASTER_OUT
 fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
 #else
 fn vs(v: VertexIn, i: InstanceIn) -> @invariant @builtin(position) vec4f {
@@ -144,9 +153,9 @@ fn vs(v: VertexIn, i: InstanceIn) -> @invariant @builtin(position) vec4f {
     let relative = relative_position(found, position);
     var clip = caster_clip(found, relative, normal);
 #ifndef PREPASS
-    clip.z = min(clip.z, clip.w);
+    clip.z = select(clip.z, min(clip.z, clip.w), clip.w == 1.0);
 #endif
-#ifdef CUTOUT
+#ifdef CASTER_OUT
     var out: VertexOut;
     out.clip = clip;
     out.material = found.material;
@@ -169,12 +178,29 @@ fn vs(v: VertexIn, i: InstanceIn) -> @invariant @builtin(position) vec4f {
 #endif
 }
 
-#ifdef CUTOUT
-/// Writes no color, and keeps the depth of the fragments whose alpha passes the material's test.
-/// The map is sampled whether it is ready or not, as sampling needs the same control flow in every
-/// invocation, and a map that is not ready counts as opaque.
+#ifdef CASTER_OUT
+#ifdef TINT
+/// The color that material `id` lets through, after its volume absorbs part of it by Beer's law.
+fn shadow_transmitted_color(id: u32) -> vec3f {
+    let through = material_shadow_transmission(id);
+    let attenuation = material_shadow_attenuation(id);
+    if attenuation.w <= 0.0 {
+        return through;
+    }
+    let thickness = material_shadow_thickness(id);
+    let coefficient = -log(max(attenuation.rgb, vec3f(1e-6))) / attenuation.w;
+    return through * exp(-coefficient * thickness);
+}
+#endif
+/// Keeps the fragments whose alpha passes the material's test, and writes the transmitted color
+/// that the shadow tint pass stores.
 @fragment
+#ifdef TINT
+fn fs(in: VertexOut) -> @location(0) vec4f {
+#else
 fn fs(in: VertexOut) {
+#endif
+#ifdef CUTOUT
     let m = material_of(in.material);
     var alpha = m.color.a;
 #ifdef VERTEX_COLOR
@@ -195,6 +221,10 @@ fn fs(in: VertexOut) {
     if alpha < m.emissive.w {
         discard;
     }
+#endif
+#endif
+#ifdef TINT
+    return vec4f(shadow_transmitted_color(in.material), 1.0);
 #endif
 }
 #else
@@ -242,7 +272,7 @@ fn vs_mask(v: VertexIn, i: InstanceIn) -> MaskOut {
     let relative = relative_position(found, position);
     var clip = caster_clip(found, relative, normal);
 #ifndef PREPASS
-    clip.z = min(clip.z, clip.w);
+    clip.z = select(clip.z, min(clip.z, clip.w), clip.w == 1.0);
 #endif
     var out: MaskOut;
     out.clip = clip;

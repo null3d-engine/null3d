@@ -37,7 +37,7 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 	},
 	{
 		tests: ['physical-sky-afternoon'],
-		atMost: 16,
+		atMost: 21,
 		blockAtMost: 256,
 		reason:
 			'SwiftShader draws the flat cloud layer in place of the marched one (cloudSteps=0), so only the clouds and their reflections differ.',
@@ -66,17 +66,17 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 
 	{
 		tests: ['cloth-near'],
-		atMost: 5.3,
+		atMost: 11.2,
 		blockAtMost: 260,
 		reason:
-			'SwiftShader\u2019s WebGL2 rounds the cloth pieces\u2019 folds and seams differently from the real GPU on 5.24% of the picture, while the pieces, their positions and colors agree.',
+			'SwiftShader draws the flat cloud layer in place of the marched clouds (cloudSteps=0), so the clouds in the sky differ, and its WebGL2 rounds the cloth\u2019s folds and seams differently. Together that is 10.89% of the picture, while the pieces, their positions and colors agree.',
 	},
 	{
 		tests: ['cloud-shadows-valley'],
-		atMost: 36,
+		atMost: 40,
 		blockAtMost: 260,
 		reason:
-			'SwiftShader draws the flat cloud layer in place of the marched clouds (cloudSteps=0), so the cumulus shapes in the sky and their reflection differ; the valley, shore and water agree.',
+			'SwiftShader draws the flat cloud layer in place of the marched clouds (cloudSteps=0). The shapes in the sky and their reflection differ, and the flat clouds shade other parts of the slopes. Together that is 39.34% of the picture, while the shapes of the valley, the shore and the water agree.',
 	},
 	{
 		tests: ['ktx2-background'],
@@ -110,28 +110,29 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 			'At Low, SwiftShader\u2019s compatibility mode rounds the live probe grid\u2019s lit surface differently from WebGL2, 0.53 points past the real GPU\u2019s own tier difference.',
 	},
 	{
+		tests: ['probe-grid-live-later'],
+		atMost: 0.6,
+		reason:
+			'SwiftShader\u2019s compatibility mode rounds the live probe grid\u2019s lit surface differently from WebGL2, 0.55 points past the real GPU\u2019s own tier difference (1.04% of pixels against 0.49%).',
+	},
+	{
 		tests: ['settling-leaves-close'],
-		atMost: 2.7,
-		blockAtMost: 230,
+		atMost: 5.7,
+		blockAtMost: 256,
 		reason:
-			'SwiftShader\u2019s WebGL2 rounds the thin settling leaf cards and their light differently from the real GPU (2.59% of pixels), while the leaves, their motion and the ground agree.',
+			'The lake mirrors the flat cloud layer on SwiftShader (cloudSteps=0) and the marched clouds on the real GPU, and SwiftShader\u2019s WebGL2 rounds the thin leaf cards and their light differently. Together that is 5.46% of the picture, while the leaves, their motion and the ground agree.',
 	},
 	{
-		tests: ['clouds-layers-sea', 'clouds-near-tower'],
-		atMost: 1,
+		tests: ['grass-backlight'],
+		atMost: 5,
+		blockAtMost: 120,
 		reason:
-			'SwiftShader marches these cloud layers with fewer steps on the software GPU, so its paths round the thin cloud edges a little differently (at most 0.65 points past the real GPU), while the clouds and their reflections agree.',
+			'Thin alpha-tested grass blades at single-pixel scale: SwiftShader rasterizes the blade ties differently, so 4.61% of the picture differs from the real GPU\u2019s in single pixels (114 in the worst block), while the blades, their density and the brightness agree.',
 	},
 	{
-		tests: ['demo-sea-of-cloud'],
-		atMost: 1,
+		tests: ['lit-particles-fog'],
+		atMost: 0.6,
 		reason:
-			'SwiftShader marches the volumetric clouds with fewer steps, so its WebGPU and WebGL2 paths round the cloud edges a little differently (about 0.79 points past the real GPU), while the sea, sky and timelapse agree.',
-	},
-	{
-		tests: ['mirror-clouds-drift', 'mirror-clouds-turn'],
-		atMost: 1.2,
-		reason:
-			'SwiftShader marches the mirrored cloud layers with fewer steps, so its paths round the moving cloud edges a little differently (at most 1.02 points past the real GPU), while the tower, mirror and water agree.',
+			'SwiftShader\u2019s WebGPU draws the floor\u2019s bottom edge row darker than the real GPU\u2019s, which moves that row further from compatibility mode than the real GPU\u2019s tiers differ: 1.16% of pixels against 0.59%, 0.56 points more. The puffs, their fade into the fog and the floor agree.',
 	},
 ];

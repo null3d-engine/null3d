@@ -1,8 +1,8 @@
 # D-14: The engine's JavaScript budget
 
-Status: decided by the owner and built into the size check (`tools/lib/size-report.ts`). Only the owner raises a budget, in writing. For the start's Brotli figure, the owner gives standing permission to raise it when a feature needs the room. The start's Brotli figure is a figure for now: the owner placed its reduction, and the trims that pay it back, in M4. At the end of the Creek and Island work, the owner raised the start's Brotli figure to 273 KB by the growth measured against main. Tasks: M2-R5, M2-R14, M3-K9.
+Status: decided by the owner and built into the size check (`tools/lib/size-report.ts`). Only the owner raises a budget, in writing. For the start's Brotli figure, the owner gives standing permission to raise it when a feature needs the room. The start's Brotli figure is a figure for now: the owner placed its reduction, and the trims that pay it back, in M4. At the end of the Creek and Island work, the owner raised the start's Brotli figure to 273 KB by the growth measured against main. The owner then raised the figures of the start, and of the files that load later, to working figures for the rendering features in progress. Tasks: M2-R5, M2-R14, M3-K9.
 
-Summary: The engine's JavaScript that a page downloads at its start may take 273 KB after Brotli, 448 KB after gzip and 3,328 KB uncompressed, in each thread mode on each GPU path. Each file that loads on first use or after the first frame may take 18.5 KB after Brotli, and each first-use shader file 128 KB. A feature that a page does not use loads its code on first use; Draco's decoder module and the area-light tables are recorded exceptions.
+Summary: The engine's JavaScript that a page downloads at its start may take 300 KB after Brotli, 500 KB after gzip and 3,840 KB uncompressed, in each thread mode on each GPU path. Each file that loads on first use or after the first frame may take 22 KB after Brotli, and each first-use shader file 128 KB. A feature that a page does not use loads its code on first use; Draco's decoder module and the area-light tables are recorded exceptions.
 
 ## Question
 
@@ -20,8 +20,8 @@ How much of the engine's JavaScript may a page download at its start, in each th
 
 | Budget | Uncompressed | gzip 9 | Brotli 11 |
 | --- | --- | --- | --- |
-| The start, in the thread mode and GPU path that download the most | 3,328 KB | 448 KB | 273 KB |
-| Each JavaScript file that loads later | 64 KB | 24 KB | 18.5 KB |
+| The start, in the thread mode and GPU path that download the most | 3,840 KB | 500 KB | 300 KB |
+| Each JavaScript file that loads later | 80 KB | 28 KB | 22 KB |
 | Each generated combination table, whose name holds `-combos` | 96 KB | 24 KB | 16 KB |
 | Each shader file that loads on a feature's first use | 8,192 KB | 1,536 KB | 128 KB |
 
@@ -68,15 +68,17 @@ The largest growth is pipelined WebGPU's 12,912 bytes (12.61 KB), on a start of 
 
 With every shader built, pipelined WebGPU is the largest start. The WebGL2 start was the binding one. Its GLSL shader text is three to four times the WGSL text, because naga writes each stage's full text into every program. The device modules are a floor of about 33 KB on WebGPU and 51 KB on WebGL2 ([Where the start's bytes are](#where-the-starts-bytes-are)).
 
-The gzip and uncompressed figures stop a start that grows on a gzip host, or on a host that sends files as they are. The owner approved them in writing, and they stay at those figures.
+**The owner raised the budgets to working figures for the rendering features in progress.** The owner's words: "Don't worry about staying under limits, just raise the limits for now." With those features joined, the largest start measured 286,184 bytes after Brotli, 6,632 over 273 KB. In other work in progress the glTF worker measured 18,900 bytes, 44 under 18.5 KB. So the start may take 300 KB after Brotli, 500 KB after gzip and 3,840 KB uncompressed. A file that loads later may take 22 KB, 28 KB and 80 KB. These figures leave room on purpose. When the features have landed, the owner sets each figure again from the measured sizes.
+
+The gzip and uncompressed figures stop a start that grows on a gzip host, or on a host that sends files as they are. The owner sets them in writing.
 
 ### Files that load later
 
-Each file of engine code that no thread mode downloads at its start may take 18.5 KB after Brotli, 24 KB after gzip and 64 KB uncompressed. Such a file loads on a feature's first use, after the first frame, or at the first call that reads it. The size report lists each one apart from the start, with its share of the budget.
+Each file of engine code that no thread mode downloads at its start may take 22 KB after Brotli, 28 KB after gzip and 80 KB uncompressed. Such a file loads on a feature's first use, after the first frame, or at the first call that reads it. The size report lists each one apart from the start, with its share of the budget.
 
-The Brotli figure is 18.5 KB because of the glTF worker. With the parser's notes on the extensions and light map entries that it leaves out, the worker takes 18,442 bytes.
+The glTF worker is the largest of these files. With the parser's notes on the extensions and light map entries that it leaves out, the worker takes 18,442 bytes.
 
-The glTF worker is the only file near the line. It holds the thin film's and the stretched lobe's options of [D-215](D-215-iridescence-and-anisotropy.md), and the mapping of the texture-transform pointers that three.js moves. The only way under 17 KB is to drop the loader's checks for a malformed transform and for a material that moves two of them. So the owner set the figure a kilobyte higher. This is headroom, not a target: the first trim that wins bytes back takes them. The add-on check follows the same figure.
+The glTF worker is the largest of these files. It holds the thin film's and the stretched lobe's options of [D-215](D-215-iridescence-and-anisotropy.md), and the mapping of the texture-transform pointers that three.js moves. The only way under 17 KB is to drop the loader's checks for a malformed transform and for a material that moves two of them. So the owner once set the figure a kilobyte higher. This is headroom, not a target: the first trim that wins bytes back takes them. The add-on check follows the same figure.
 
 Third-party builds that the engine ships as they are keep a section of their own with no budget: the KTX2 transcoder's module (361 KB) and meshopt's module. The engine builds the transcoder itself, without code made from strings (M2-R18). Its script goes into the KTX2 task's file.
 
@@ -88,7 +90,7 @@ Shader text compresses far better than code, so the JavaScript files' proportion
 
 - Brotli, 128 KB. A feature's surface function rides every build of the standard material, as the engine's own material families do. The figure was set 5% above the largest set that the water add-on's builds measured when it was set, 53.3 KB after Brotli ([D-225](D-225-addon-listing-check.md)). The owner raised it to 58 KB when the bounce light's shader additions carried the two largest area-lights paragraph files 202 bytes past the old figure, at 57,546 bytes, and then to 128 KB, with the gzip figure rising to 1,536 KB and the raw figure to 8,192 KB. The owner sized those three figures for the vegetation add-on's compiled material files. Their largest measured 115.9 KB after Brotli, 1,366.9 KB after gzip and 7,227.5 KB uncompressed, about thirteen per cent under them. The repository no longer holds those files ([D-378](D-378-vegetation-add-on-removed.md)), and the three figures stay as the owner set them. Three measurements say nothing smaller can be recovered: the shader build strips comments, so the branch's prose is not in the measured file; the family's two largest files share 7.1 per cent of their text, because each variant is a separate compilation; and the moment layer and the particle work fit under the old figure on their own. A later feature that needs room here is a decision about which variants the family emits, not another raise. The water add-on's set has since grown past the 58 KB figure and stays under 128 KB. The alpha-to-coverage, alpha-hash and masked shadow and motion builds each carry the add-on's surface function, and they take its largest set to 79.5 KB. The Creek's move onto the add-on makes it 79.9 KB. The owner's ruling makes an add-on over the figure a warning rather than a block, so the listing check warns and the build goes on. The size gate still holds an add-on's files to these same figures, and a test keeps the two Brotli figures equal. A first-use file that a page never opens costs it nothing, so the figure costs only the devices that draw the feature.
 - gzip, 320 KB. Browsers download over HTTPS with Brotli wherever the host offers it, so the Brotli limit binds. Only a host without Brotli sends gzip, and a feature's file loads only on that feature's first use.
-- Uncompressed, 8,192 KB. The coat and sheen family's largest file fills it, since that family's code rides over a hundred builds ([D-215](D-215-iridescence-and-anisotropy.md)). That file, `js/shaders-area-lights-and-coat-sheen-and-displacement-and-row-values-glsl-draw-index-tone-map-half.js`, measures 1,788.5 KB at commits `4a3eceaea` and `c7f0868e6`, 99.8% of the figure, and five of its siblings are past 97%. A line in the lit shader repeats once for each build that the file holds. So a few lines that a branch counts at one to three kilobytes cost the file about 13 KB, and take it past its budget.
+- Uncompressed, 8,192 KB. The coat and sheen family's largest file fills it, since that family's code rides over a hundred builds ([D-215](D-215-iridescence-and-anisotropy.md)). That file measured 1,788.5 KB at commits `4a3eceaea` and `c7f0868e6`, 99.8% of the figure of that time, and five of its siblings are past 97%. A line in the lit shader repeats once for each build that the file holds. So a few lines that a branch counts at one to three kilobytes cost the file about 13 KB, and take it past its budget.
 
 **The owner raised this figure's ceiling for the leak-free probe volume, in writing.** The tightest first-use file stood at 58,477 of the 59,392 bytes the Brotli figure
 allows, so 915 bytes remained, and the milestone's last lighting feature needs more than that. The
@@ -98,8 +100,6 @@ record carries a number and not a wish. What the raise buys is that the feature 
 device that draws it; what it costs is the same, since a first-use file loads only on the pages
 that use it. The paragraph above, which said a later feature is a decision about which variants
 the family emits rather than another raise, is superseded for this case by the owner's ruling.
-
-The owner raised the uncompressed figure for two files by 16,384 bytes, in writing: `js/shaders-area-lights-and-coat-sheen-and-displacement-and-row-values-glsl-draw-index-tone-map-half.js` and its twin with no draw index, `js/shaders-area-lights-and-coat-sheen-and-displacement-and-row-values-glsl-tone-map-half.js`. The directional lights' task (M3-K9) lets a surface take up to four directional lights. The loop that fills them repeats in every build that a file holds, so the generated GLSL of these two files passes the standard figure, while their gzip and Brotli figures stay inside theirs. The raise covers these two files alone, and every other first-use shader file keeps 8,192 KB uncompressed. `FIRST_USE_SHADER_RAW_RAISE` in `tools/lib/size-report.ts` holds the two figures.
 
 A texture that a sketch gives a light costs no first-use shader file: the frame copies it into the light's image with the mip shader's scale pipeline, which loads with the device's shaders.
 

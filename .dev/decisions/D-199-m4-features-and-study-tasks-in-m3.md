@@ -2,7 +2,7 @@
 
 Status: decided by the owner. The task lists hold the moved tasks and the study's tasks. The tasks themselves are M3's work, and each task's record says what of it is built. M2 finishes before M3 starts.
 
-Summary: The 21 feature tasks that D-173 and D-179 put in M4 are in M3 with new IDs, so M4 holds only release readiness: the API freeze, the device-lab pass, the size budgets, full fuzzing and the public benchmarks. The recommendations of a study of a closed-source native engine join M3 as 18 new tasks and changes to 7 existing ones. Built-in renderer features stay internal, GPU grass stays dropped, and D-180 stays deferred until after 1.0.
+Summary: The 21 feature tasks that D-173 and D-179 put in M4 are in M3 with new IDs, so M4 holds only release readiness: the API freeze, the device-lab pass, the size budgets, full fuzzing and the public benchmarks. The recommendations of a study of a closed-source native engine join M3 as 18 new tasks and changes to 7 existing ones. Built-in renderer features stay internal, and GPU grass stays dropped. D-180 lands before 1.0.
 
 ## Question
 
@@ -12,7 +12,7 @@ The owner said that M4 is mostly release readiness. Where does M4's feature work
 
 - M4 holds release work only. Every feature task goes into M3, so the releases of M4 ship it: 0.1.0, then a final 0.2.0 ([D-108](D-108-first-release.md)).
 - A study recommendation is adopted as it was written, with its priority and its own condition ("in M3 if capacity allows, else after 1.0" stays as it is).
-- The owner's other rulings stay in force unless this record names them: D-180 stays deferred, D-179's dropped techniques stay dropped, and hard rule 14 (no GPU names) stays.
+- The owner's other rulings stay in force unless this record names them: D-179's dropped techniques stay dropped, and hard rule 14 (no GPU names) stays.
 
 ## Data
 
@@ -45,7 +45,7 @@ A study read a closed-source native game engine: its shipped kit, its headers an
    - M3-R18: state in the docs that null3D sends nothing to any server, with a test, and list every ported upstream in each package's notices.
 4. Existing tasks take the study's details. M3-A11 (temporal resolve) is P0 and starts at M3's start, with the study's answers to the D-129 faults as test cases. M3-A8, M3-A10 and M3-F2 take the study's technique details. M3-E6 shows one GPU timing scope per built-in step and per add-on feature. When the particles add-on's drawing leaves the core, it goes through H3.
 5. Built-in renderer features stay internal. They do not move onto the public hooks, because each thing that they need would become public API to freeze at 1.0, which D-173 refuses for the render graph's internal passes. A feature that leaves the core, such as particle drawing or the Creek's water, goes through the public hooks.
-6. D-180 stays deferred until after 1.0. When it restarts, its step trait takes the shape of M3-R1's feature description, so that built-in steps and add-on features are the same kind of node in the graph, and a built-in moves onto it only when it needs major work.
+6. The renderer feature modules land before 1.0 ([D-180](D-180-renderer-feature-modules.md)). Its step trait takes the shape of M3-R1's feature description, so that built-in steps and add-on features are the same kind of node in the graph, and a built-in moves onto it only when it needs major work.
 7. GPU grass stays dropped (D-179 ruling 20). H2 (M3-E9) keeps the splats' GPU culling as its first user, to confirm in the task.
 8. Nothing else of the engine's memory model or caching is adopted. A fixed memory, fixed capacities and a per-frame job-plan cache do not fit null3D, which has a growing memory, growing tables ([D-103](D-103-growing-object-tables.md)) and no ECS.
 

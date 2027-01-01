@@ -12,7 +12,7 @@ use null3d_core::culling::{
 };
 use null3d_core::jobs::JobSystem;
 use null3d_core::layers::{ALL_LAYERS, DEFAULT_LAYERS};
-use null3d_core::levels::DrawRange;
+use null3d_core::levels::{CARD_FLOOR, DrawRange};
 use null3d_core::world::SphereArrays;
 
 #[test]
@@ -137,6 +137,7 @@ fn runs_of(set: u32, rows: u32, bucket: u32, base: u32, cell: u32, out: &mut Vec
             start,
             end,
             bucket,
+            bucket_base: 0,
             base,
             cell,
         });
@@ -235,6 +236,7 @@ fn bucketed_culling_matches_the_reference_for_0_to_8_workers() {
         start: 7,
         end: 7,
         bucket: 5,
+        bucket_base: 0,
         base: 0,
         cell: 2,
     });
@@ -360,6 +362,7 @@ fn runs_through_a_list_of_rows_list_the_rows_that_culling_each_row_keeps() {
         start: 0,
         end: positions,
         bucket: 0,
+        bucket_base: 0,
         base: 0,
         cell,
     };
@@ -440,6 +443,7 @@ fn a_run_of_copied_spheres_in_several_cells_panics() {
         start: 0,
         end: 8,
         bucket: 0,
+        bucket_base: 0,
         base: 0,
         cell: ROW_CELLS,
     };
@@ -642,6 +646,7 @@ fn a_bucketed_output_without_room_for_the_runs_panics() {
         start: 0,
         end: 10,
         bucket: 0,
+        bucket_base: 0,
         base: 0,
         cell: 0,
     };
@@ -780,6 +785,7 @@ fn cull_levels_with_ranges(
         start: 0,
         end: n as u32,
         bucket: if by_row { BY_ROW } else { 0 },
+        bucket_base: 0,
         base: 0,
         cell: 0,
     };
@@ -930,4 +936,170 @@ fn rows_inside_a_band_list_pairs_in_both_levels_fade_buckets() {
     let fading = &buckets[5];
     assert_eq!((fading[0], new[2]), (2, 2));
     assert!((bits(fading[1]) - 0.4).abs() < 1e-3 && (bits(new[3]) + 0.4).abs() < 1e-3);
+}
+
+#[test]
+fn a_far_or_mirror_view_grows_the_cpu_bound_for_kept_leaf_cards() {
+    use null3d_core::culling::{LevelChoice, LevelRows, RowBiases, RowCells, RowRadii};
+    use null3d_core::levels::{Card, LevelLink, LevelRule, LightLens};
+    // A sphere whose base bound lies just outside the frustum's right plane, and whose grown card
+    // bound crosses it. The frustum right plane is x = 1; the sphere holds one leaf-card mesh.
+    let xs = [1.402f32];
+    let ys = [0.0f32];
+    let zs = [-45.0f32];
+    let rs = [0.3f32];
+    let spheres = SphereArrays::new(&xs, &ys, &zs, &rs);
+    let frustum = Frustum::from_view_projection(&orthographic(-1.0, 1.0, -1.0, 1.0, 0.1, 100.0));
+    assert!(!frustum.contains_sphere(xs[0], ys[0], zs[0], rs[0]));
+    let view = CullView {
+        frustum: &frustum,
+        offsets: &OFFSETS,
+        layers: ALL_LAYERS,
+        occlusion: None,
+    };
+    let card = Card {
+        size: 1.0,
+        floor: CARD_FLOOR,
+        width_floor: 0.01,
+    };
+    let links = [LevelLink {
+        card,
+        ..LevelLink::NONE
+    }];
+    let rows = |_| LevelRows {
+        spheres,
+        cells: RowCells::One(0),
+        radii: RowRadii::One(0.3),
+        biases: RowBiases::One(1.0),
+        ranges: RowRanges::One(DrawRange::NONE),
+    };
+    let has_ranges = |_: u32| false;
+    let levels = [0u32];
+    let jobs = JobSystem::new(0);
+    let one = [0u32];
+    let none: [u32; 0] = [];
+    let cases: [(&str, SetOrder<'_>, &[u32], u32); 4] = [
+        ("rows in cells", SetOrder::Rows, &one, ROW_CELLS),
+        ("rows in one cell", SetOrder::Rows, &none, 0),
+        ("copied rows", SetOrder::Copied(&one), &none, 0),
+        ("gathered rows", SetOrder::Gathered(&one), &one, ROW_CELLS),
+    ];
+    let row_buckets = [0u32];
+    let lists = |rule: LevelRule, order: SetOrder<'_>, cells: &[u32], cell: u32| {
+        let choice = LevelChoice {
+            rule,
+            links: &links,
+            rows: &rows,
+            has_ranges: &has_ranges,
+            codes: false,
+            levels: &levels,
+        };
+        let run = CullRun {
+            set: 0,
+            start: 0,
+            end: 1,
+            bucket: 0,
+            bucket_base: 0,
+            base: 0,
+            cell,
+        };
+        let mut out = BucketedCull::default();
+        let mut space = CullSpace::default();
+        out.try_reserve(0, 1).unwrap();
+        space.try_reserve(1, 1, 1, 1).unwrap();
+        cull_into_buckets(
+            &jobs,
+            view,
+            &|_| CullSet {
+                spheres,
+                cells,
+                order,
+                layers: SetLayers::All(DEFAULT_LAYERS),
+            },
+            &[run],
+            &row_buckets,
+            1,
+            Some(&choice),
+            &mut space,
+            &mut out,
+        )
+        .unwrap();
+        out.indices().to_vec()
+    };
+    let camera = LevelRule::new(100.0, 1.0, false, 1.0, 0.0).with_cards(100.0, 6.0);
+    let mirror = camera.at_share(1.0).below_floor();
+    let lens = LightLens::Parallel { texel: 0.8 };
+    let far = LevelRule::for_light(&camera, lens, 1.0).with_far_cards(lens, 6.0);
+    for (name, order, cells, cell) in cases {
+        assert!(
+            lists(camera, order, cells, cell).is_empty(),
+            "{name}: the camera keeps its floor and sphere"
+        );
+        for (view_name, rule) in [("mirror", mirror), ("far cascade", far)] {
+            let kept = lists(rule, order, cells, cell);
+            assert_eq!(
+                kept.len(),
+                2,
+                "{name} {view_name}: bound grows for its lower share"
+            );
+            assert_eq!(kept[0], 0, "{name} {view_name}: lists its kept row");
+        }
+    }
+}
+
+#[test]
+fn a_row_bucket_run_reads_its_rows_from_its_place_in_the_table() {
+    let frustum = Frustum::from_view_projection(&perspective(1.0, 1.5, 0.5, 50.0));
+    let xs = [0.0, 0.0];
+    let ys = [0.0, 0.0];
+    let zs = [-5.0, -5.0];
+    let rs = [0.5, 0.5];
+    let spheres = SphereArrays {
+        xs: &xs,
+        ys: &ys,
+        zs: &zs,
+        radii: &rs,
+    };
+    // The run lists two rows whose buckets lie after two other entries, one hidden and one in
+    // bucket 3.
+    let row_buckets = [NO_BUCKET, 2, NO_BUCKET, 3];
+    let run = CullRun {
+        set: 0,
+        start: 0,
+        end: 2,
+        bucket: BY_ROW,
+        bucket_base: 2,
+        base: 0,
+        cell: 0,
+    };
+    let view = CullView {
+        frustum: &frustum,
+        offsets: &[[0.0; 4]],
+        layers: ALL_LAYERS,
+        occlusion: None,
+    };
+    let mut out = BucketedCull::default();
+    let mut space = CullSpace::default();
+    out.try_reserve(0, 4).unwrap();
+    space.try_reserve(2, 1, 1, 4).unwrap();
+    cull_into_buckets(
+        &JobSystem::new(0),
+        view,
+        &|_| CullSet {
+            spheres,
+            cells: &[],
+            order: SetOrder::Rows,
+            layers: SetLayers::All(DEFAULT_LAYERS),
+        },
+        &[run],
+        &row_buckets,
+        4,
+        None,
+        &mut space,
+        &mut out,
+    )
+    .unwrap();
+    let starts = out.bucket_starts();
+    assert_eq!(&starts[3..5], &[0, 1], "only row 1 draws, in bucket 3");
+    assert_eq!(out.indices(), &[1]);
 }

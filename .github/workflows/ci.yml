@@ -282,7 +282,8 @@ jobs:
           key: typecheck-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: typecheck-${{ runner.os }}-
       # The unit tests run two groups at a time, each in a process of its own, so they keep about
-      # two of the runner's cores busy. The type check runs its projects on the others, beside them:
+      # two of the runner's cores busy. A third lane holds the engine's tests that wait on real time,
+      # which hardly use a core. The type check runs its projects on the others, beside them:
       # it starts here, and the step after the tests waits for it, prints what it printed and fails
       # with it.
       - name: Start the type check beside the unit tests
@@ -991,12 +992,19 @@ jobs:
         with:
           run: |
             bash "$RUNNER_TEMP/install.sh"
+            # A base from before --sizes-only built the shader compiler builds its tools first.
+            if ! grep -q SIZES_ONLY_TOOLS tools/build-wasm.ts; then
+              if grep -q -- "'--pages-only'" tools/build-wasm.ts; then bun tools/build-wasm.ts --pages-only; else bun run build; fi
+            fi
             bun tools/build-wasm.ts --sizes-only
       # A base from before the shader caches in CI builds every shader.
       - name: Build the base, which has no shader cache action
         if: steps.kept.outputs.cache-hit != 'true' && hashFiles('.github/actions/shaders/action.yml') == ''
         run: |
           bash "$RUNNER_TEMP/install.sh"
+          if ! grep -q SIZES_ONLY_TOOLS tools/build-wasm.ts; then
+            if grep -q -- "'--pages-only'" tools/build-wasm.ts; then bun tools/build-wasm.ts --pages-only; else bun run build; fi
+          fi
           bun tools/build-wasm.ts --sizes-only
       - name: Keep the base's sizes
         if: steps.kept.outputs.cache-hit != 'true'
@@ -1644,7 +1652,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       # Its tests read no production build, so the run builds none (tests/playwright.config.ts).

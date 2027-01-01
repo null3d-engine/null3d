@@ -13,10 +13,8 @@ import {
 	ENGINE_PARTS,
 	ENGINE_SOURCE,
 	FIRST_USE_SHADER_BUDGET,
-	FIRST_USE_SHADER_RAW_RAISE,
 	findEngineParts,
 	findFirstUseFiles,
-	firstUseShaderBudget,
 	isFirstUseShaderPart,
 	isParagraphTable,
 	isSizePartFile,
@@ -423,19 +421,19 @@ describe('findEngineParts', () => {
 			['generated/shader-paragraphs-wgsl.js'],
 			'shared',
 		);
-		const half = built(
-			'shader-paragraphs-wgsl-half-Q5.js',
-			['generated/shader-paragraphs-wgsl-half.js'],
-			'shared for the half-precision builds',
+		const toneMap = built(
+			'shader-paragraphs-wgsl-tone-map-Q5.js',
+			['generated/shader-paragraphs-wgsl-tone-map.js'],
+			'shared for the tone mapping builds',
 		);
 		const found = findEngineParts(
-			[page, pageRenderer, worker, workerRenderer, wgsl, table, half],
+			[page, pageRenderer, worker, workerRenderer, wgsl, table, toneMap],
 			parts,
 			shaders,
 		);
 		expect([...found.keys()].slice(4)).toEqual([
 			'shaders-wgsl.js',
-			'shader-paragraphs-wgsl-half.js',
+			'shader-paragraphs-wgsl-tone-map.js',
 			'shader-paragraphs-wgsl.js',
 		]);
 	});
@@ -453,7 +451,7 @@ describe('isFirstUseShaderPart', () => {
 		for (const part of [
 			'shaders-sprites-glsl-draw-index.js',
 			'shaders-bloom-wgsl.js',
-			'shaders-occlusion-culling-wgsl-half.js',
+			'shaders-occlusion-culling-wgsl-tone-map.js',
 		])
 			expect(isFirstUseShaderPart(part)).toBe(true);
 		for (const part of [
@@ -616,6 +614,11 @@ describe('DOWNLOADS', () => {
 		expect(pipelined[0]?.parts).toContain('render-worker-webgpu.js');
 		expect(pipelined[0]?.parts).not.toContain('render-worker-webgl2.js');
 		expect(pipelined[1]?.parts).toContain('render-worker-webgl2.js');
+		// Every WebGL2 start asks for the hidden draws before its first frame, and no WebGPU start.
+		for (const { mode, parts } of DOWNLOADS)
+			expect(parts.filter((part) => part.endsWith('-warm-draws.js'))).toHaveLength(
+				mode.endsWith(', WebGL2') ? 1 : 0,
+			);
 		for (const { parts } of DOWNLOADS) {
 			const shared = parts.filter((part) => part.endsWith('-gpu-shared.js'));
 			expect(shared).toHaveLength(1);
@@ -715,8 +718,8 @@ describe('budgetProblems', () => {
 
 	it("passes a start and a later part at their budgets, with the owner's Brotli figures", () => {
 		// The owner raised the start's Brotli budget by the growth measured at the end of the work.
-		expect(START_BUDGET.brotli).toBe(273 * 1024);
-		expect(LATER_BUDGET.brotli).toBe(18.5 * 1024);
+		expect(START_BUDGET).toEqual({ raw: 3_840 * 1024, gzip: 500 * 1024, brotli: 300 * 1024 });
+		expect(LATER_BUDGET).toEqual({ raw: 80 * 1024, gzip: 28 * 1024, brotli: 22 * 1024 });
 		expect(budgetProblems(sizes(START_BUDGET, LATER_BUDGET), downloads, later)).toEqual([]);
 	});
 
@@ -753,47 +756,6 @@ describe('budgetProblems', () => {
 		within.set('shaders-bloom-wgsl.js', plus(FIRST_USE_SHADER_BUDGET, { brotli: 1 }));
 		expect(budgetProblems(within, downloads, later)).toEqual([
 			`js/shaders-bloom-wgsl.js, the shader builds of a feature that loads on first use, is ${(FIRST_USE_SHADER_BUDGET.brotli + 1).toLocaleString('en-US')} bytes after Brotli, over its ${FIRST_USE_SHADER_BUDGET.brotli / 1024} KB budget set in tools/lib/size-report.ts`,
-		]);
-	});
-
-	it('gives two first-use shader files more uncompressed room, and no other file', () => {
-		// The owner raised these two figures for the generated GLSL of the directional lights' loop.
-		const drawIndex =
-			'shaders-area-lights-and-coat-sheen-and-displacement-and-row-values-glsl-draw-index-tone-map-half.js';
-		const noDrawIndex =
-			'shaders-area-lights-and-coat-sheen-and-displacement-and-row-values-glsl-tone-map-half.js';
-		const other = 'shaders-area-lights-glsl-draw-index-half.js';
-		const raisedRaw = FIRST_USE_SHADER_BUDGET.raw + 16 * 1024;
-		expect(FIRST_USE_SHADER_BUDGET.raw).toBe(8_192 * 1024);
-		expect(Object.keys(FIRST_USE_SHADER_RAW_RAISE).sort()).toEqual([drawIndex, noDrawIndex].sort());
-		for (const name of [drawIndex, noDrawIndex])
-			expect(firstUseShaderBudget(name)).toEqual({
-				...FIRST_USE_SHADER_BUDGET,
-				raw: raisedRaw,
-			});
-		expect(firstUseShaderBudget(other)).toEqual(FIRST_USE_SHADER_BUDGET);
-
-		// A file at the raised figure passes for the two, and the same figure fails for the rest.
-		const within = new Map([
-			[drawIndex, size(raisedRaw, 1, 1)],
-			[noDrawIndex, size(raisedRaw, 1, 1)],
-			[other, size(raisedRaw, 1, 1)],
-		]);
-		expect(budgetProblems(within, downloads, [])).toEqual([
-			`js/${other}, the shader builds of a feature that loads on first use, is ${raisedRaw.toLocaleString('en-US')} bytes uncompressed, over its ${FIRST_USE_SHADER_BUDGET.raw / 1024} KB budget set in tools/lib/size-report.ts`,
-		]);
-
-		// The compressed figures stay at the standard limits, and the raise stops at its figure.
-		const over = new Map([
-			[
-				drawIndex,
-				size(raisedRaw + 1, FIRST_USE_SHADER_BUDGET.gzip + 1, FIRST_USE_SHADER_BUDGET.brotli + 1),
-			],
-		]);
-		expect(budgetProblems(over, downloads, [])).toEqual([
-			`js/${drawIndex}, the shader builds of a feature that loads on first use, is ${(raisedRaw + 1).toLocaleString('en-US')} bytes uncompressed, over its ${raisedRaw / 1024} KB budget set in tools/lib/size-report.ts`,
-			`js/${drawIndex}, the shader builds of a feature that loads on first use, is ${(FIRST_USE_SHADER_BUDGET.gzip + 1).toLocaleString('en-US')} bytes after gzip, over its ${FIRST_USE_SHADER_BUDGET.gzip / 1024} KB budget set in tools/lib/size-report.ts`,
-			`js/${drawIndex}, the shader builds of a feature that loads on first use, is ${(FIRST_USE_SHADER_BUDGET.brotli + 1).toLocaleString('en-US')} bytes after Brotli, over its ${FIRST_USE_SHADER_BUDGET.brotli / 1024} KB budget set in tools/lib/size-report.ts`,
 		]);
 	});
 
@@ -834,7 +796,7 @@ describe('budgetProblems', () => {
 		for (const name of [
 			'shader-paragraphs-glsl.js',
 			'shader-paragraphs-glsl-draw-index.js',
-			'shader-paragraphs-wgsl-half.js',
+			'shader-paragraphs-wgsl-tone-map.js',
 		])
 			expect(isFirstUseShaderPart(name)).toBe(true);
 		expect(isParagraphTable('shaders-glsl.js')).toBe(false);
@@ -871,7 +833,7 @@ describe('budgetWarnings', () => {
 	});
 
 	it('warns about each budgeted file past 97% of its budget in a column, as for a start', () => {
-		const file = 'shaders-area-lights-glsl-draw-index-half.js';
+		const file = 'shaders-area-lights-glsl-draw-index-tone-map.js';
 		const raw = Math.floor(FIRST_USE_SHADER_BUDGET.raw * 0.998);
 		const sizes = new Map([
 			...start(Math.floor(START_BUDGET.brotli * 0.5)),

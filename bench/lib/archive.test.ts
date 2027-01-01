@@ -19,6 +19,8 @@ import {
 	slimResult,
 } from './archive';
 import type { BenchResult } from './report';
+import { type RouteFlight, type RouteOptions, routeOptions } from './route';
+import { routeFlight, routePart } from './route-fixture';
 
 const host = { name: 'Apple M5 Max, 18 cores, 128 GB' };
 
@@ -449,6 +451,95 @@ describe('archiveFolder', () => {
 			figure: '14.0% of three.js',
 			verdict: 'pass',
 		});
+	});
+
+	it('keeps a route check with its verdict, each second and the slowest parts', () => {
+		const folder = join(root, 'target/runs/20261230-101500-route');
+		const part = (at: number) =>
+			routePart(at, { gpuMs: 10 + at / 100, gpuP95Ms: 12 + at / 100, triangles: 1e6 });
+		const file = {
+			options: routeOptions({ scenes: 'island', hours: 'day', rounds: '1' }),
+			browser: '156.0.8078.80',
+			flights: [
+				routeFlight({
+					routeSeconds: 40,
+					perSecond: Array.from({ length: 41 }, (_, second) => (second === 2 ? 40 : 60)),
+					parts: [0, 5, 10, 15, 20, 25, 30, 35].map(part),
+					otherWork: {
+						start: [],
+						end: [],
+						during: [{ pid: 7, name: 'indexer', cores: 0.5 }],
+					},
+				}),
+			],
+			display: { name: 'HDP-V105', points: [1920, 1080], scale: 2, maxHz: 60 },
+			spoiled: [
+				{
+					name: 'island by day, round 1',
+					attempt: 1,
+					faults: ['it slept'],
+					flight: routeFlight({ displayProblem: 'it slept' }),
+				},
+				{ name: 'island by day, round 1', attempt: 2, faults: ['too busy'] },
+			],
+			effects: {},
+		};
+		writeJson(join(folder, 'route.json'), file);
+		const { kind, tool, route } = archiveFolder(folder, host);
+		expect({ kind, tool, device: route?.device }).toEqual({
+			kind: 'route',
+			tool: 'route check',
+			device: host.name,
+		});
+		expect(route?.verdict.passed).toBe(false);
+		expect(route?.verdict.misses).toHaveLength(1);
+		expect(route?.flights[0]?.perSecond).toHaveLength(41);
+		expect(route?.flights[0]?.otherWork).toEqual([{ pid: 7, name: 'indexer', cores: 0.5 }]);
+		// The times of the missed second alone, and every try before the flight.
+		expect(route?.flights[0]?.seconds).toMatchObject([{ at: 2, frames: 40, gpuMs: 8 }]);
+		expect(route?.flights[0]?.gpu).toEqual({ tier: 'webgpu', name: 'apple metal-3' });
+		expect(route?.display?.name).toBe('HDP-V105');
+		expect(route?.spoiled).toMatchObject([
+			{ attempt: 1, faults: ['it slept'], flight: { otherWork: [], displayProblem: 'it slept' } },
+			{ attempt: 2, faults: ['too busy'] },
+		]);
+		// The part with the slow second, then the four that cost the GPU most.
+		expect(route?.flights[0]?.parts.map(({ at }) => at)).toEqual([0, 20, 25, 30, 35]);
+		expect(route?.flights[0]?.parts[0]?.passes).toEqual({ scene: 5, shadows: 3, sky: 1 });
+	});
+
+	it('refuses a route check that only tested the tool, or that stopped early', () => {
+		const folder = join(root, 'target/runs/20261230-111500-route');
+		const write = (options: RouteOptions, flights: RouteFlight[]) =>
+			writeJson(join(folder, 'route.json'), {
+				options,
+				browser: '156',
+				display: null,
+				flights,
+				spoiled: [],
+				effects: {},
+			});
+		const whole = routeOptions({});
+		const flights = [1, 2].flatMap((round) =>
+			whole.scenes.flatMap((scene) =>
+				whole.hours.map((hour) => routeFlight({ scene, hour, round })),
+			),
+		);
+		write(whole, flights);
+		expect(archiveFolder(folder, host).route?.verdict).toMatchObject({ faults: [], passed: true });
+		for (const options of [
+			routeOptions({ software: true }),
+			routeOptions({ seconds: '20' }),
+			routeOptions({}, true),
+		]) {
+			write(options, flights);
+			expect(() => archiveFolder(folder, host)).toThrow('the run only tested the route check');
+		}
+		write(whole, flights.slice(0, -1));
+		expect(() => archiveFolder(folder, host)).toThrow(NoResultsError);
+		expect(() => archiveFolder(folder, host)).toThrow(
+			'the run stopped before these flights: island at night, round 2',
+		);
 	});
 
 	it('refuses a folder without results, and a run of a kind it does not keep', () => {

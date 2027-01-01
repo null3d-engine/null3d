@@ -61,6 +61,9 @@ returns a map and its flipbook, which you spread into the options.
   firework's rocket bursts into sparks. Update that system after its parent in each frame.
 - `softness` fades a particle as it nears the surface behind it, so it shows no hard line where it
   cuts into the ground or a wall.
+- `lit: true` lights the particles with the scene's sun, shadows, sky and lamps.
+- `joined: true` joins the particles into one strip, such as a trail behind an object to `follow`.
+- `lights` puts point lights on some of the particles, so sparks light what is near them.
 - `flipbook` plays a grid of frames from the map on each particle. The `smoke` and `flame` textures
   hold sixteen frames each.
 
@@ -69,6 +72,12 @@ The options `gravity`, `drag`, `wind` and `turbulence` move the particles. With 
 `windField`, and smoke and dust move with the same gusts as the plants. Then call the wind's
 `update()` before the system's in each frame. Call `system.set(values)` to change the motion and
 the look at any time.
+
+## Heat shimmer
+
+`createHeatShimmer(ctx, camera, options)` makes the view wobble behind hot air, over sunny paving,
+roofs and fire. `air` takes one to three boxes of hot air. Call its `update(strength)` once per
+frame, with a strength that follows the sun.
 
 ## Costs and limits
 
@@ -80,7 +89,8 @@ the look at any time.
   which needs no order, suits most effects.
 - Soft particles cost one full-screen copy of the camera's depth per frame. The Low preset turns
   them off.
-- Particles cast no shadows, and lights do not light them.
+- Particles cast no shadows. Lights reach them only with `lit: true`, and lamps then shine through
+  walls.
 
 ## Docs
 

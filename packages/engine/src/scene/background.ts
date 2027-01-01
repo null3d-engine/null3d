@@ -220,8 +220,8 @@ export interface CloudLayer {
 	 */
 	size?: number;
 	/**
-	 * The share of the places for towers that hold one, from 0 to 1. A tower's surface breaks into
-	 * lobes as it grows and fades. The defaults: cumulus 0.3, cumulonimbus 1, the other kinds 0.
+	 * The share of the places for towers that hold one, from 0 to 1. A tower is a heap of round
+	 * heads that swell and shrink. The defaults: cumulus 0.3, cumulonimbus 1, the other kinds 0.
 	 */
 	towers?: number;
 	/**

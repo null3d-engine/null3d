@@ -109,6 +109,8 @@ export async function startCorePage(
 			false,
 			false,
 			16,
+			true,
+			1,
 		),
 	);
 	const { workers, stopped } = await startWorkers(module, memory, jobWorkers);

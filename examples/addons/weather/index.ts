@@ -16,6 +16,8 @@ import type {
 	Object3D,
 	QualityPreset,
 	SketchContext,
+	StandardValues,
+	StandardWetness,
 	Texture,
 	Vec3Like,
 } from '@null3d/engine';
@@ -28,6 +30,7 @@ import {
 import shieldShader from './shield.wgsl';
 
 export { createRain, type Rain, type RainOptions } from './rain';
+export { type NearestTable, nearestTable, type Roof } from './roofs';
 
 import wetShader from './wet.wgsl';
 
@@ -60,6 +63,47 @@ export interface WetLook {
 	grainScale?: number;
 	/** How much of the planar mirror the wet asphalt between the puddles shows. The default is 0. */
 	roadMirror?: number;
+}
+
+/** What a standard material takes from the weather look. */
+export interface WetStandardOptions {
+	/**
+	 * The world height of a water surface for the waterline band that the standard material draws.
+	 * Surfaces at or below it are soaked and damp surfaces dry over `band` above it. Leave it out
+	 * for rain-wet surfaces with no water line.
+	 */
+	waterLevel?: number;
+	/** The world units above the water level over which the damp surface dries. The default is 1.5. */
+	band?: number;
+	/**
+	 * How much water darkens the standard material's color, from 0 to 1. The default is the look's
+	 * `darken`, so 0.5 by default. Pass 0 for bare metal, glass or a glazed surface to let the film
+	 * gloss it without darkening it.
+	 */
+	porosity?: number;
+	/**
+	 * The perceptual roughness of the soaked standard material, 0 to 1. The default is 0.16, a
+	 * satin film rather than the mirror of a puddle.
+	 */
+	roughness?: number;
+}
+
+/**
+ * The standard-material wetness that `look` gives: the rain's strength as its amount, the look's
+ * darkening as its porosity, and the options' water level and band for a waterline. A value left
+ * out keeps its standard default, except the porosity, which takes the look's `darken`.
+ */
+export function standardWetness(look: WetLook, options: WetStandardOptions = {}): StandardWetness {
+	const wetness: StandardWetness = {
+		amount: look.rain ?? 1,
+		porosity: options.porosity ?? look.darken ?? 0.5,
+		roughness: options.roughness ?? 0.16,
+	};
+	if (options.waterLevel !== undefined) {
+		wetness.waterLevel = options.waterLevel;
+		wetness.band = options.band ?? 1.5;
+	}
+	return wetness;
 }
 
 /** The planar reflection that the wet surface reads. */
@@ -107,6 +151,16 @@ export interface WetSurface {
 	>(material: Material<Values>, time: number): void;
 	/** Changes the look. The next update writes it. */
 	set(look: WetLook): void;
+	/**
+	 * The standard-material wetness for the look now: its rain as the wet amount, its darken as the
+	 * porosity, and `options`' water level and band for a waterline.
+	 */
+	standard(options?: WetStandardOptions): StandardWetness;
+	/**
+	 * Sets a standard material's `wetness` from the look now, so rain darkens and glosses the
+	 * material across the scene. Call it again after `set` changes the look.
+	 */
+	apply(material: Material<StandardValues>, options?: WetStandardOptions): void;
 	/** Stops the reflection pass, while the surface that owns it is not drawn. */
 	pause(): void;
 	/** Removes the reflection pass and frees what the add-on made. */
@@ -237,6 +291,12 @@ export function createWetSurface(ctx: SketchContext, options: WetSurfaceOptions 
 			uniforms.wet2[1] = current.wet2[1];
 			uniforms.wet2[2] = current.wet2[2];
 			uniforms.wet2[3] = current.wet2[3];
+		},
+		standard(options) {
+			return standardWetness(look, options);
+		},
+		apply(material, options) {
+			material.set({ wetness: standardWetness(look, options) });
 		},
 		pause() {
 			if (pass) render.setPassEnabled(pass, false);
@@ -434,8 +494,13 @@ export interface SplashOptions {
 	rate?: number;
 	/** The splashes' color. The default is a cold white. */
 	color?: ColorInput;
-	/** How bright the splashes glow. The default is 0.7. */
+	/** How bright the splashes glow. The default is 0.7, or 0 for lit splashes. */
 	intensity?: number;
+	/**
+	 * True for splashes that take the scene's light, so they shine in a lamp and stay dark away
+	 * from it. The default is false, for splashes that glow by themselves.
+	 */
+	lit?: boolean;
 	/**
 	 * The layers the splashes draw on. The default is the default layer, which a planar reflection
 	 * draws. Leaving the splashes out of a mirror is optional: D-278 records the WebGL2 fault that
@@ -476,7 +541,8 @@ export async function createSplashes(
 		sizeOverLife: [1, 0.6],
 		colors: options.color ?? '#dfeeff',
 		alphaOverLife: [1, 0.7, 0],
-		intensity: options.intensity ?? 0.7,
+		intensity: options.intensity ?? (options.lit ? 0 : 0.7),
+		...(options.lit && { lit: true, scattering: 0.6, roundness: 0.2 }),
 		blending: 'additive',
 		...(options.layers !== undefined && { layers: options.layers }),
 		prewarm: true,
@@ -509,6 +575,11 @@ export interface SteamOptions {
 	colors?: readonly [ColorInput, ColorInput];
 	/** The wind that carries the steam, in meters a second. The default is a soft drift. */
 	wind?: Vec3Like;
+	/**
+	 * True for steam that takes the scene's light: it glows in front of a lamp, and has a bright and
+	 * a dark side. The default is false, for steam in its plain colors.
+	 */
+	lit?: boolean;
 	/**
 	 * The layers the steam draws on. The default is the default layer, which a planar reflection
 	 * draws. Leaving the steam out of a mirror is optional: D-278 records the WebGL2 fault that once
@@ -548,6 +619,7 @@ export async function createSteam(ctx: SketchContext, options: SteamOptions = {}
 		size: [0.12, 0.3],
 		sizeOverLife: [0.4, 1, 2.2],
 		colors: options.colors ?? ['#9fb6c8', '#6b7784'],
+		...(options.lit && { lit: true, scattering: 0.5, roundness: 0.5, maxScreenSize: 0.3 }),
 		alphaOverLife: [0, 0.28, 0.14, 0],
 		...(options.layers !== undefined && { layers: options.layers }),
 		prewarm: true,

@@ -299,12 +299,8 @@ interface FirstUseTarget {
 	readonly files: Readonly<Record<string, FirstUseFiles>>;
 	/** The keys of the modules of builds that need several features. */
 	readonly combined: CombinedKeys;
-	/** Loads the table of one family of builds that need several features, for a device whose fixed
-	 * bits are `bits`: the half-precision builds sit in a table of their own. */
-	readonly loadCombined: (
-		bits: number,
-		file: string,
-	) => Promise<Readonly<Record<string, FirstUseFiles>>>;
+	/** Loads the table of the family of builds that need several features which holds `file`. */
+	readonly loadCombined: (file: string) => Promise<Readonly<Record<string, FirstUseFiles>>>;
 	/** The features whose own modules a page asked for. */
 	readonly asked: Set<string>;
 }
@@ -337,9 +333,9 @@ function loadFirstUse(target: FirstUseTarget, file: string, bits: number) {
 		target.asked.add(file);
 		const needs = (key: string) => key.split(FEATURE_JOIN).every((one) => target.asked.has(one));
 		for (const key of combinedKeys(target.combined))
-			if (needs(key)) target.loadCombined(bits, key).catch(() => undefined);
+			if (needs(key)) target.loadCombined(key).catch(() => undefined);
 	}
-	const table = combined ? target.loadCombined(bits, file) : Promise.resolve(target.files);
+	const table = combined ? target.loadCombined(file) : Promise.resolve(target.files);
 	return table.then((loaded) => {
 		const of = loaded[file];
 		const load = of?.modules[bits & of.bits];
@@ -399,21 +395,13 @@ export async function everyShader(part = 1, parts = 1): Promise<Record<string, S
 	for (const [name, variant, build] of mine(variants)) {
 		every[name] = { ...every[name], [variant]: build };
 	}
-	// The builds of both halves of the fixed bits: a page loads the table of its own half alone,
-	// while these tests need every build. Each family's table holds a prefix of the features of
-	// the keys that it names.
+	// Each family's table holds a prefix of the features of the keys that it names.
 	const tables = [
 		WGSL_FIRST_USE,
 		GLSL_FIRST_USE,
 		...(await Promise.all([
-			...[...new Set(combinedKeys(WGSL_COMBINED).map(WgslCombinedFamily))].flatMap((family) => [
-				loadWgslCombined(0, family),
-				loadWgslCombined(HALF, family),
-			]),
-			...[...new Set(combinedKeys(GLSL_COMBINED).map(GlslCombinedFamily))].flatMap((family) => [
-				loadGlslCombined(0, family),
-				loadGlslCombined(HALF, family),
-			]),
+			...[...new Set(combinedKeys(WGSL_COMBINED).map(WgslCombinedFamily))].map(loadWgslCombined),
+			...[...new Set(combinedKeys(GLSL_COMBINED).map(GlslCombinedFamily))].map(loadGlslCombined),
 		])),
 	];
 	const loads = [
@@ -776,8 +764,8 @@ enum ModuleKind<'a> {
     /// A module of a shader that loads on first use, by the shader and the target.
     FirstUse(&'a str, Target),
     /// The loader table of one family of a target's device modules of builds that need several
-    /// features, of the half-precision builds or of the rest.
-    Combined(Target, bool, String),
+    /// features.
+    Combined(Target, String),
 }
 
 impl<'a> ModuleSet<'a> {
@@ -814,14 +802,11 @@ impl<'a> ModuleSet<'a> {
         for target in [Target::Wgsl, Target::Glsl] {
             let combined = first_use_files(&devices, target, true);
             let tables = combined_tables(target, &combined);
-            for half in [false, true] {
-                let files = split_by_half(&combined, half);
-                for family in combined_families(&tables, &files).keys() {
-                    plan.insert(
-                        format!("{}.ts", combined_module_name(target, half, family)),
-                        ModuleKind::Combined(target, half, family.clone()),
-                    );
-                }
+            for family in combined_families(&tables, &combined).keys() {
+                plan.insert(
+                    format!("{}.ts", combined_module_name(target, family)),
+                    ModuleKind::Combined(target, family.clone()),
+                );
             }
         }
         Self {
@@ -863,11 +848,10 @@ impl<'a> ModuleSet<'a> {
             ModuleKind::FirstUse(shader, target) => {
                 Some(first_use_module(self.output, shader, *target))
             }
-            ModuleKind::Combined(target, half, family) => {
+            ModuleKind::Combined(target, family) => {
                 let combined = first_use_files(&self.devices, *target, true);
                 let tables = combined_tables(*target, &combined);
-                let files = split_by_half(&combined, *half);
-                let of_family = combined_families(&tables, &files)
+                let of_family = combined_families(&tables, &combined)
                     .remove(family)
                     .expect("a planned family holds at least one key");
                 Some(combined_module(*target, &of_family))
@@ -931,29 +915,7 @@ pub(crate) fn modules(output: &Output) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// The device modules of `files` whose fixed bits hold the half-precision bit, or those that do
 /// not, so that the loader table of one device's builds is one file that fits its budget.
-fn split_by_half<'a>(
-    files: &BTreeMap<&'a str, (u32, Vec<&'a DeviceModule>)>,
-    half: bool,
-) -> BTreeMap<&'a str, (u32, Vec<&'a DeviceModule>)> {
-    let mask = permutation::bit("HALF").unwrap_or(0);
-    let mut out: BTreeMap<&str, (u32, Vec<&DeviceModule>)> = BTreeMap::new();
-    for (file, (_, modules)) in files {
-        let kept: Vec<&DeviceModule> = modules
-            .iter()
-            .copied()
-            .filter(|module| (module.bits & mask != 0) == half)
-            .collect();
-        if kept.is_empty() {
-            continue;
-        }
-        let bits = kept.iter().fold(0u32, |bits, module| bits | module.bits);
-        out.insert(file, (bits, kept));
-    }
-    out
-}
-
 /// How large one combination loader may grow before the build splits its family further, in bytes
 /// of its rendered text. The budget of such a file is 96 KB uncompressed (D-14), so a table that
 /// the build writes stays well inside it and a later feature's keys need to add a third of the
@@ -1048,10 +1010,9 @@ fn combined_families<'a>(
 /// The name of the module, without its extension, that holds the loader table of one family of a
 /// target's device modules of builds that need several features, such as
 /// `shaders-wgsl-combos-bump` or `shaders-wgsl-combos-area-lights-and-bump`.
-fn combined_module_name(target: Target, half: bool, family: &str) -> String {
-    let suffix = if half { "-half" } else { "" };
+fn combined_module_name(target: Target, family: &str) -> String {
     format!(
-        "{MAIN_MODULE}-{}-combos-{}{suffix}",
+        "{MAIN_MODULE}-{}-combos-{}",
         target.name(),
         family.replace('_', "-").replace(FEATURE_JOIN, "-and-")
     )
@@ -1457,12 +1418,6 @@ fn first_use_tables(
     first_use: &FirstUseFeatures,
     devices: &BTreeMap<DeviceModule, Builds<'_>>,
 ) {
-    ts.line("");
-    ts.line("/** The half-precision bit of the device's fixed bits, whose combined builds sit in a table of their own. */");
-    ts.line(&format!(
-        "const HALF = {};",
-        permutation::bit("HALF").unwrap_or(0)
-    ));
     for target in [Target::Wgsl, Target::Glsl] {
         let name = target.name().to_ascii_uppercase();
         ts.line("");
@@ -1482,28 +1437,21 @@ fn first_use_tables(
         ));
         if combined.is_empty() {
             ts.line(&format!(
-                "const load{}Combined = (_bits: number, _file: string): Promise<Readonly<Record<string, FirstUseFiles>>> => Promise.resolve({{}});",
+                "const load{}Combined = (_file: string): Promise<Readonly<Record<string, FirstUseFiles>>> => Promise.resolve({{}});",
                 target_word(target)
             ));
         } else {
-            let mask = permutation::bit("HALF").unwrap_or(0);
             let tables = combined_tables(target, &combined);
-            let halves = combined_families(&tables, &split_by_half(&combined, true));
-            let families = combined_families(&tables, &split_by_half(&combined, false));
+            let families = combined_families(&tables, &combined);
             ts.open(&format!(
-                "const {name}_COMBINED_TABLES: Readonly<Record<string, (bits: number) => Promise<Readonly<Record<string, FirstUseFiles>>>>> = {{"
+                "const {name}_COMBINED_TABLES: Readonly<Record<string, () => Promise<Readonly<Record<string, FirstUseFiles>>>>> = {{"
             ));
             for family in families.keys() {
-                let base = combined_module_name(target, false, family);
-                let loader = if !halves.contains_key(family) {
-                    format!("(bits: number) => import('./{base}').then((module) => module.FILES)")
-                } else {
-                    let half = combined_module_name(target, true, family);
-                    format!(
-                        "(bits: number) => (bits & {mask} ? import('./{half}') : import('./{base}')).then((module) => module.FILES)"
-                    )
-                };
-                ts.line(&format!("{}: {loader},", quote(family)));
+                let module = combined_module_name(target, family);
+                ts.line(&format!(
+                    "{}: () => import('./{module}').then((module) => module.FILES),",
+                    quote(family)
+                ));
             }
             ts.close("};");
             ts.line("");
@@ -1522,7 +1470,7 @@ fn first_use_tables(
             ts.line("\treturn names.slice(0, depth).join(FEATURE_JOIN);");
             ts.line("}");
             ts.line(&format!(
-                "const load{}Combined = (bits: number, file: string): Promise<Readonly<Record<string, FirstUseFiles>>> => {{",
+                "const load{}Combined = (file: string): Promise<Readonly<Record<string, FirstUseFiles>>> => {{",
                 target_word(target)
             ));
             ts.line(&format!(
@@ -1530,7 +1478,7 @@ fn first_use_tables(
                 target_word(target)
             ));
             ts.line("\tif (!load) return Promise.reject(new Error(`no shader module holds the ${file} builds that need several features`));");
-            ts.line("\treturn load(bits);");
+            ts.line("\treturn load();");
             ts.line("};");
         }
     }
@@ -1557,6 +1505,16 @@ fn first_use_tables(
     ts.line(&format!(
         "const FEATURE_BITS: readonly (readonly [number, string])[] = [{}];",
         bits.join(", ")
+    ));
+    ts.line("");
+    ts.line("/**");
+    ts.line(" * The features that move a device on the 8-bit path to HDR color, whose pipelines then ask for");
+    ts.line(" * builds without the tone mapping bit.");
+    ts.line(" */");
+    let hdr: Vec<String> = first_use.hdr.iter().map(|name| quote(name)).collect();
+    ts.line(&format!(
+        "export const HDR_FEATURES: ReadonlySet<string> = new Set([{}]);",
+        hdr.join(", ")
     ));
     ts.line("");
     ts.line(
@@ -2166,6 +2124,7 @@ mod tests {
             .insert("sprite".to_owned(), "sprites".to_owned());
         output.first_use.bits.insert(BLOOM, "bloom".to_owned());
         output.first_use.listed.insert("lit".to_owned(), BLOOM);
+        output.first_use.hdr.insert("bloom".to_owned());
         output
     }
 
@@ -2326,7 +2285,7 @@ mod tests {
             "a key whose first feature is hash sits in the hash family's table"
         );
         assert!(
-            main.contains("	'hash': (bits: number) =>"),
+            main.contains("	'hash': () =>"),
             "the main module loads the table of the family that a key names"
         );
         assert!(
@@ -2455,6 +2414,7 @@ mod tests {
                 .contains("export const SHADER_FEATURES = ['bloom', 'sprites'] as const;")
         );
         let main = &modules["shaders.ts"];
+        assert!(main.contains("HDR_FEATURES: ReadonlySet<string> = new Set(['bloom']);"));
         let sprites = "	sprites: {
 		bits: 2,
 		modules: {

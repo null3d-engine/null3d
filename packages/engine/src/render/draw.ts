@@ -5,6 +5,7 @@
 // renderers of the GPU path that it draws with (renderer.ts).
 
 import { loadDebugShaders } from '../gpu/debug-shaders';
+import type { PipelineList } from '../gpu/early-builds';
 import { controlViews, Slot } from '../shared/control';
 import { DEV } from '../shared/dev';
 import { encodeFrame } from '../shared/frame-image';
@@ -97,7 +98,7 @@ export async function startDrawing(
 	let listed = false;
 	const listBuilds =
 		setup.listBuilds &&
-		((list: Uint32Array) => {
+		((list: PipelineList) => {
 			listed = true;
 			setup.listBuilds?.(list);
 		});

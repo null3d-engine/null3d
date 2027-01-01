@@ -487,9 +487,13 @@ const START_PARTS: readonly RegExp[] = partPatterns(
 	{ builtOnly: true },
 );
 
+/** The address of the hidden draws, which a first start on WebGL2 loads and no start on WebGPU. */
+const WARM_DRAWS = partPatterns(['gpu/webgl2/warm-draws.ts']);
+
 // A page that uses no feature that loads on first use downloads none of their files, on either GPU
 // path and in every thread mode: neither their code nor their shader builds. Nor does it download
-// the renderers of the GPU path that it does not draw with. The engine test page uses no such
+// the renderers of the GPU path that it does not draw with, nor on WebGPU the hidden draws of WebGL2,
+// which the size report counts in each WebGL2 start. The engine test page uses no such
 // feature, and the startup benchmark times it. It leaves the preset to the engine, so its cold start
 // calibrates and loads the calibration's files. Its measurement then reads the frame figures, which
 // come in a file of their own.
@@ -518,6 +522,11 @@ for (const { gpu, mode } of modeCells({ compat: false }))
 		const other = gpu === 'webgpu' ? 'webgl2' : 'webgpu';
 		expect(requests.some((path) => renderers(gpu).test(path))).toBe(true);
 		expect(requests.filter((path) => renderers(other).test(path))).toEqual([]);
+		// A first start on WebGL2 draws its programs once before the first frame, so it loads the hidden
+		// draws' file, once, for the thread that draws. A page on WebGPU never loads it.
+		expect(requests.filter((path) => WARM_DRAWS.some((file) => file.test(path)))).toHaveLength(
+			gpu === 'webgl2' ? 1 : 0,
+		);
 		expect(
 			CALIBRATION_PATTERNS.filter((file) => !requests.some((path) => file.test(path))),
 		).toEqual([]);
@@ -598,6 +607,7 @@ const FIRST_USE_SKETCHES: Partial<Record<ShaderFeature, string>> = {
 	// The moment layer draws the sketch's blended panes once the page's switch turns it on, and its
 	// steps and the panes' moment builds load with them.
 	moment: 'tests/pages/sketches/moment-sketch.ts?mode=moment',
+	capsules: 'tests/pages/sketches/capsule-shadows-sketch.ts?capsules',
 };
 
 /** Page switches that a feature needs besides its sketch: the test switches that turn it on. */
@@ -627,10 +637,13 @@ const FIRST_USE_LIVE: ReadonlySet<ShaderFeature> = new Set(['picking']);
 
 /**
  * The other features' files that a feature's first use also downloads: the cloud tier draws over
- * the sky, so its page loads the sky's file too.
+ * the sky, so its page loads the sky's file too, and a lit or joined particle system also asks for
+ * the plain particle builds.
  */
 const FEATURE_EXTRAS: Partial<Record<ShaderFeature, readonly ShaderFeature[]>> = {
 	clouds: ['sky'],
+	lit_particles: ['particles'],
+	joined_particles: ['particles'],
 };
 
 /**
@@ -638,7 +651,8 @@ const FEATURE_EXTRAS: Partial<Record<ShaderFeature, readonly ShaderFeature[]>> =
  * null where the path has no file for it: WebGPU morphs in the skinning pass, only WebGPU reads
  * index-only instance data and culls by occlusion on the GPU, only WebGPU copies a view's
  * image, where WebGL2 draws the view into its target directly, and only WebGPU builds the pass
- * that picks a mesh's cluster patches, where WebGL2 picks them on the job workers instead. A
+ * that picks a mesh's cluster patches, where WebGL2 picks them on the job workers instead. Only
+ * WebGPU keeps the highest casters of the sun's shadow map, for the search of soft edges. A
  * parallax build moves vertices too, so its file is that of both features.
  */
 const FEATURE_FILE_OWNERS: Partial<
@@ -648,6 +662,7 @@ const FEATURE_FILE_OWNERS: Partial<
 	morph: { webgpu: 'skinning' },
 	instance_index: { webgl2: null },
 	occlusion: { webgl2: null },
+	sun_reach: { webgl2: null },
 	views: { webgl2: null },
 	cluster_levels: { webgl2: null },
 };
@@ -665,6 +680,10 @@ const FIRST_USE_ALSO: Partial<Record<ShaderFeature, ShaderFeature>> = {
 	star_map: 'physical_sky',
 	// The blur reads how far each surface moved, which the motion pass draws.
 	motion_blur: 'motion',
+	// The resolve follows each surface that moves by itself, which the motion pass draws too.
+	taa: 'motion',
+	// The capsules darken what ambient occlusion's steps leave, so those steps draw with them.
+	capsules: 'ao',
 };
 
 /**

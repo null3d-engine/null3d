@@ -3,7 +3,6 @@ import {
 	PERMUTATION_ALPHA_HASH,
 	PERMUTATION_BLOOM,
 	PERMUTATION_DRAW_INDEX,
-	PERMUTATION_HALF,
 	PERMUTATION_SKIN,
 	PERMUTATION_TONE_MAP,
 } from '../generated/gpu';
@@ -11,6 +10,7 @@ import { LISTED_PERMUTATIONS } from '../generated/shader-permutations';
 import {
 	type DeviceShaders,
 	type FirstUseShaders,
+	HDR_FEATURES,
 	loadGlslFeature,
 	type ShaderVariant,
 } from '../generated/shaders';
@@ -126,13 +126,13 @@ describe('DeviceShaderSet', () => {
 		expect(asked).toEqual(['sprites 0']);
 	});
 
-	it("loads a feature's module for a build with the feature's bit, with the device's half bit", async () => {
+	it("loads a feature's module for a build with the feature's bit, with the device's draw index bit", async () => {
 		const { asked, load, settle } = loader();
-		const set = new DeviceShaderSet(start(), PERMUTATION_HALF, load);
+		const set = new DeviceShaderSet(start(), PERMUTATION_DRAW_INDEX, load);
 		const final = set.shaders.final;
 		expect(set.ready(final, 0, 'wgsl')).toBe(true);
 		expect(set.ready(final, PERMUTATION_BLOOM, 'wgsl')).toBe(false);
-		expect(asked).toEqual([`bloom ${PERMUTATION_HALF}`]);
+		expect(asked).toEqual([`bloom ${PERMUTATION_DRAW_INDEX}`]);
 		await settle();
 		expect(set.ready(final, PERMUTATION_BLOOM, 'wgsl')).toBe(true);
 	});
@@ -172,14 +172,26 @@ describe('DeviceShaderSet', () => {
 
 	it("preloads bloom's HDR builds and the start's on the 8-bit path, which bloom moves to HDR", () => {
 		const { asked, load } = loader();
-		const set = new DeviceShaderSet(start(), PERMUTATION_TONE_MAP | PERMUTATION_HALF, load, FILES);
+		const set = new DeviceShaderSet(
+			start(),
+			PERMUTATION_TONE_MAP | PERMUTATION_DRAW_INDEX,
+			load,
+			FILES,
+		);
 		void set.preload(['bloom']);
-		const half = PERMUTATION_HALF;
+		const drawIndex = PERMUTATION_DRAW_INDEX;
 		expect(asked).toEqual([
-			`bloom ${PERMUTATION_TONE_MAP | half}`,
-			`start ${half}`,
-			`bloom ${half}`,
+			`bloom ${PERMUTATION_TONE_MAP | drawIndex}`,
+			`start ${drawIndex}`,
+			`bloom ${drawIndex}`,
 		]);
+	});
+
+	it('names as HDR features each effect, blended surface and cloud tier that moves the 8-bit path', () => {
+		for (const feature of ['bloom', 'taa', 'decals', 'transmission', 'weighted', 'clouds'])
+			expect(HDR_FEATURES).toContain(feature);
+		for (const feature of ['sprites', 'skinning', 'ao', 'sky'])
+			expect(HDR_FEATURES).not.toContain(feature);
 	});
 
 	it('hands each preloaded module to its listener once it arrives, and those that arrived before', async () => {

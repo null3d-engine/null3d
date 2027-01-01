@@ -14,7 +14,9 @@
 // preset's. With fog, the volumetric fog, ?slices= sets the quality setting fogSlices, and
 // ?night draws its night scene of street lamps in place of the low sun. Subsurface draws the
 // subsurface test's two panels, one of skin, and its ?taps= sets the quality setting
-// subsurfaceSamples. The tone effect is
+// subsurfaceSamples. With subsurface-lut, the lookup sketch draws the curved scene with its point
+// light and its map at ?taps=, and
+// ?look=lookup keeps the lookup on the off side for a blur-against-lookup run. The tone effect is
 // punchy AgX against plain AgX, in bloom's scene with bloom off. The vignette effect draws lit
 // boxes over a background color: with ?fill=covered a wall of them covers the view, else the
 // background covers most of it. ?background=none leaves out its background color. The sharpen
@@ -64,6 +66,7 @@ const SKETCHES = {
 	dof: './sketches/dof-sketch.ts',
 	blur: './sketches/motion-blur-sketch.ts',
 	subsurface: './sketches/subsurface-sketch.ts',
+	'subsurface-lut': './sketches/subsurface-lut-sketch.ts',
 	exposure: './sketches/exposure-sketch.ts',
 	contact: './sketches/contact-shadows-sketch.ts',
 	bounce: './sketches/bounce-cost-sketch.ts',
@@ -79,6 +82,8 @@ const SKETCHES = {
 	compute: './sketches/compute-cost-sketch.ts',
 	clouds: './sketches/clouds-cost-sketch.ts',
 	ocean: './sketches/ocean-cost-sketch.ts',
+	'water-state': './sketches/water-state-cost-sketch.ts',
+	'water-shore': './sketches/water-shore-cost-sketch.ts',
 	probes: './sketches/probes-cost-sketch.ts',
 } as const;
 
@@ -150,7 +155,7 @@ run('effect-cost', async () => {
 	const area = `${kind === null ? '' : `&kind=${kind}`}${params.has('image') ? '&image' : ''}`;
 	/** The switches that a sketch uses to lift a small cost above the frame's own movement. */
 	const smallCost = `${repeat === null ? '' : `&repeat=${repeat}`}${clear ? '&clear' : ''}${bloomOff ? '&bloom=off' : ''}${bounceOff ? '&bounce=off' : ''}${reflection === null ? '' : `&reflection=${reflection}`}`;
-	sketch.search = `?scale=${scale}&fixed${size === null ? '' : `&size=${size}`}${count === null ? '' : `&count=${count}`}${taps === null ? '' : `&taps=${taps}`}${effect === 'blur' ? '&pan' : ''}${samples === null ? '' : `&samples=${samples}`}${meter === null ? '' : `&meter=${meter}`}${slices === null ? '' : `&slices=${slices}`}${steps === null ? '' : `&steps=${steps}`}${strength === null ? '' : `&strength=${strength}`}${aoScale === null ? '' : `&aoscale=${aoScale}`}${area}${moving ? '&moving' : ''}${base === null ? '' : `&base=${base}`}${fill === null ? '' : `&fill=${fill}`}${background === null ? '' : `&background=${background}`}${night ? '&night' : ''}${look === null ? '' : `&look=${encodeURIComponent(look)}`}${smallCost}`;
+	sketch.search = `?scale=${scale}&fixed${size === null ? '' : `&size=${size}`}${count === null ? '' : `&count=${count}`}${taps === null ? '' : `&taps=${taps}`}${effect === 'blur' ? '&pan' : ''}${samples === null ? '' : `&samples=${samples}`}${meter === null ? '' : `&meter=${meter}`}${slices === null ? '' : `&slices=${slices}`}${steps === null ? '' : `&steps=${steps}`}${strength === null ? '' : `&strength=${strength}`}${aoScale === null ? '' : `&aoscale=${aoScale}`}${area}${moving ? '&moving' : ''}${base === null ? '' : `&base=${base}`}${fill === null ? '' : `&fill=${fill}`}${background === null ? '' : `&background=${background}`}${night ? '&night' : ''}${look === null ? '' : `&look=${encodeURIComponent(look)}`}${smallCost}${effect === 'subsurface-lut' ? '&cluster=1&maps=1' : ''}`;
 	const engine = await createEngine({
 		canvas,
 		sketch,
@@ -248,7 +253,10 @@ run('effect-cost', async () => {
 		bloomSize: size === null ? null : Number(size),
 		dofSamples: effect === 'dof' && taps !== null ? Number(taps) : null,
 		motionBlurSamples: samples === null ? null : Number(samples),
-		subsurfaceSamples: effect === 'subsurface' && taps !== null ? Number(taps) : null,
+		subsurfaceSamples:
+			(effect === 'subsurface' || effect === 'subsurface-lut') && taps !== null
+				? Number(taps)
+				: null,
 		exposureMeter: meter,
 		fogSlices: slices === null ? null : Number(slices),
 		sharpenStrength: effect === 'sharpen' && strength !== null ? Number(strength) : null,

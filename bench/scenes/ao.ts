@@ -1,8 +1,8 @@
-// Ambient occlusion's scene, defined once for null3D's image tests and for its three.js twin, which
-// the parity test compares them with. It is plain data with no engine imports: a floor and a back
-// wall that meet in a crease, with boxes and spheres that rest on the floor and against the wall.
-// Ambient light alone lights it. null3D's ambient occlusion darkens only the ambient light, and
-// three.js's GTAOPass the whole image, so with no other light both darken the same light.
+// Ambient occlusion's scene, defined once for null3D's image tests and for its three.js twin. It is
+// plain data with no engine imports: a floor and a back wall that meet in a crease, with boxes and
+// spheres that rest on the floor and against the wall. Ambient light alone lights it. null3D's
+// ambient occlusion darkens only the ambient light, and three.js's GTAOPass the whole image, so
+// with no other light both darken the same light.
 import { PARITY_CANVAS } from './spec';
 
 type Vec3 = readonly [number, number, number];
@@ -48,12 +48,12 @@ export const AO_SHAPES: readonly AoShape[] = [
 	{ kind: 'sphere', size: [0.25, 0, 0], position: [-0.7, 0.25, 0.7], color: '#c0d0e0' },
 ];
 
-/** Each ambient occlusion that the tests draw, by name, with three.js's `GTAOPass` meanings. */
+/** Each ambient occlusion that the tests draw, by name, in the engine's settings. */
 export const AO_SETTINGS = {
-	// GTAOPass's defaults.
-	default: { radius: 0.25, thickness: 1, distanceExponent: 1, distanceFalloff: 1, scale: 1 },
+	// The engine's defaults.
+	default: { radius: 0.25, thickness: 0.1, distanceExponent: 1, distanceFalloff: 1, scale: 1 },
 	// A wider search, gathered toward the surface, and darker.
-	wide: { radius: 0.8, thickness: 1, distanceExponent: 2, distanceFalloff: 1, scale: 1.5 },
+	wide: { radius: 0.8, thickness: 0.1, distanceExponent: 2, distanceFalloff: 1, scale: 1.5 },
 } as const;
 
 export type AoName = keyof typeof AO_SETTINGS;

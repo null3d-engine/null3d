@@ -30,16 +30,17 @@
 //! a group, is a [`Unit`].
 
 use null3d_gpu::drawlist::{
-    DrawList, Op, address, buffer_usage as usage, compare, format, layout as bind_layout,
-    permutation, resource_kind, state_flags, texture_usage, view,
+    DrawList, Op, format, layout as bind_layout, permutation, resource_kind, state_flags,
+    texture_usage, view,
 };
 
 use null3d_core::handle::Handle;
 
 use crate::bloom::bytes_of;
 use crate::camera::Mat4;
-use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
+use crate::frame::{RecordError, UploadArena, create_shared_objects};
 use crate::graph::{RenderScale, Size};
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, KeptPipeline, PipelineCache, PipelineKey};
 
 /// The most effects that run at once.
@@ -201,6 +202,19 @@ pub(crate) struct EffectIds {
     /// The texture of one texel that effects which read a level of bloom that the frame does not
     /// draw bind in its place.
     pub(crate) blank_bloom: u32,
+}
+
+impl EffectIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            sampler: ids.samplers(1),
+            first_group: ids.groups(EffectPass::GROUPS),
+            blank_depth: ids.textures(1),
+            blank_bloom: ids.textures(1),
+        }
+    }
 }
 
 /// What an effect reads: its color's texture, the depth texture or the blank one, and the bloom
@@ -491,8 +505,14 @@ impl EffectPass {
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
     /// replaced the GPU. The pipelines keep their ids, which the cache creates again.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
         self.created = false;
         self.uploaded = [None; MAX_EFFECTS];
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
         self.bound = [None; 2 * MAX_EFFECTS];
     }
 }
@@ -528,32 +548,9 @@ pub(crate) fn plan_units(
 /// Records the creation of the uniform buffer, the linear sampler, which clamps at the edges, and
 /// the blank depth texture of one texel.
 fn create_objects(list: &mut DrawList, ids: EffectIds) -> Result<(), RecordError> {
-    create_shared_objects(list, (ids.buffer, BUFFER_BYTES), ids.sampler)?;
+    create_shared_objects(list, (ids.buffer, BUFFER_BYTES as u32), ids.sampler)?;
     create_texel(list, ids.blank_depth, format::R32_FLOAT)?;
     create_texel(list, ids.blank_bloom, format::RGBA16_FLOAT)
-}
-
-/// Records the creation of a uniform buffer of `bytes` under `buffer`, and of the linear sampler,
-/// which clamps at the edges, under `sampler`: the objects that effects and full-screen passes
-/// read their blocks and their input images through.
-pub(crate) fn create_shared_objects(
-    list: &mut DrawList,
-    (buffer, bytes): (u32, usize),
-    sampler: u32,
-) -> Result<(), RecordError> {
-    list.push(
-        Op::CreateBuffer,
-        &[buffer, bytes as u32, usage::UNIFORM | usage::COPY_DST],
-    )?;
-    clamp_sampler(
-        list,
-        sampler,
-        address::CLAMP_TO_EDGE,
-        LINEAR_LEVEL,
-        0.0,
-        compare::NONE,
-    )?;
-    Ok(())
 }
 
 /// Records the creation of a sampled texture of one texel in `texel_format` under `texture`, which

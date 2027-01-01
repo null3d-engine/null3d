@@ -107,6 +107,29 @@ In Auto, the Camera group of the controls shows a slider of the route's time, fr
 
 In hold mode the engine runs no check, and the preset follows the device's kind. The image tests do not use `startDemo`. The manifest draws each demo's sketch through the test pages, so the examples page does not change their images.
 
+## The showcases and the presets' limits
+
+Low, Medium and High give each scene a fixed limit on texture memory, geometry memory, shadow map memory and the canvas's pixels ([Quality presets](../docs/concepts/quality-presets.md#fixed-limits)). No showcase page draws in CI, so `tools/showcase-limits.json` keeps what each showcase takes at each of these presets, and `tools/showcase-limits.test.ts` judges the record without a drawing. The test fails when:
+
+- a showcase takes more than a limit, or the engine cut something of it that the test does not list
+- a showcase or a preset has no figures
+- a file of the showcase changed since its figures, apart from its tests
+- a preset's limit changed since the figures
+
+One command measures again, on a computer with a GPU:
+
+```sh
+bun run examples:build
+bun run examples:preview
+bun tools/showcase-limits.ts --demo island
+```
+
+The record holds what each showcase took (`used`) and what it asked for without the limit (`asked`). `used` also counts the room that the buffers of the meshes keep to grow and the free layers of texture arrays, so set a limit from `asked`. For a model with stages, `asked` counts the next stage that waits for room, and not those after it. The tool reads the page once a second after the scene settled, so it misses a peak while the scene loads.
+
+Only a run of the whole camera route writes the record, so `--seconds` goes with `--survey` alone. An error in the page's console ends a run without a figure, because a part of the scene can then be missing.
+
+The test cannot see a change of the engine, of the code under `examples/lib/` or of the sample files that a showcase loads, that makes the same showcase take more. Measure the showcases again after a change of how the engine stores meshes, textures or shadow maps.
+
 ## The examples' shader list
 
 The repository records the list of its examples with its own script, which runs the same recorder over every demo and over the null3D half of every comparison with three.js. The website ships both from this one list, so a page that the recording skips asks for words that the list lacks. A material whose shading word the list lacks draws nothing, while its shadows, which draw with another word, stay. A material that places its own vertices draws its depth prepass with its shading word too, so the engine's warning may name the prepass build. The comparisons run live at each preset on each GPU path, because a preset changes the bits that a material asks for, such as the shadows that it receives. A demo also runs live at each preset, because a visitor can switch to any preset while the page runs, and a state that is reachable only at another preset would otherwise stay out of the list. The live recorder presses every HUD button, the Lighting tab's Shadows among them: with the sun's shadows off, a material stops receiving them and asks for a word without that bit, which a held frame never draws. `tools/example-record-targets.ts` lists the pages, and its test checks that every demo and every comparison is there.
@@ -117,7 +140,11 @@ bun run examples:preview
 bun tools/shader-permutations.ts --pages demos
 ```
 
+The script also writes `examples/pipeline-lists.json`: the pipelines that the first frame of each showcase builds, by the showcase, the GPU path, the device's fixed shader bits and the preset. The examples build ships that file when it is there, so a first visit builds a showcase's pipelines during the load. Without it, a first visit builds each pipeline when its command comes. A run of named `--page` or `--live` pages writes a pipeline list only to the file that `--pipelines` names, and joins the lists to the ones that the file holds; without `--pipelines` the examples' file stays as it is. The recording needs the sample content and a computer with a GPU of its own: a page whose models are missing never draws its first frame. Every page of the build downloads the whole file, so the script leaves out the small demos and the comparisons (`LISTED_SKETCHES` in `tools/example-record-targets.ts`). A custom material's entry holds the hash of its WGSL and of the shared modules that it reaches. After a change to those, its entries match nothing until the next recording ([D-551](decisions/D-551-webgl2-hidden-draws.md)).
+
 The empty variable builds the full set, so the recording sees every word. The preview serves HTTPS on the port that `NULL3D_PORT` names, or on 5173, because a secure origin makes WebGPU, and so the High and Ultra presets, available. The script writes `examples/shader-permutations.txt`. Its `--page-root` names the address that the pages sit under: `/` for a preview of the built site, or `/examples/` for the repository's own dev server. The island's pages record with its highest walker count, a state that its controls cannot reach.
+
+The held run of a page loads it at Low, High and Ultra on each GPU path. Low and High draw with FXAA and Ultra with MSAA ([D-556](decisions/D-556-fxaa-below-ultra.md)), so the list holds the words of both modes. Record the list again whenever the mode of a preset changes: a desktop at High otherwise asks for words that only another preset had recorded.
 
 A recording shows the words that it has found so far on `__null3dPermutationsHeard`. It puts the answer on `__null3dPermutations` only when the drawing thread answers, and the recorder waits for the answer. Both once shared one global, so the recorder took a held frame's first streamed word for the whole answer.
 
@@ -645,20 +672,20 @@ scene hands it.
 
 ## The sea-of-cloud demo
 
-`sea-of-cloud: Sunset timelapse` shows the physical sky's layered clouds through an evening and into the night ([D-468](decisions/D-468-layered-clouds.md)). A timelapse clock runs from late afternoon past sunset and the blue hour into the moonlit night at 120 times real speed, and loops. The camera stands 3 km above the ground over a sea of stratocumulus and looks toward the sunset, a little below the horizon. The wind carries the sea from the view's right to its left. A drag turns the view in place.
+`sea-of-cloud: Sunset timelapse` shows the physical sky's layered clouds through an evening and into the night ([D-468](decisions/D-468-layered-clouds.md)). A timelapse clock runs from late afternoon past sunset and the blue hour into the moonlit night at 120 times real speed, and loops. The camera stands 2.8 km above the ground over a sea of stratocumulus and looks toward the sunset, a little below the horizon. The wind carries the sea from the view's right to its left. A drag turns the view in place.
 
-- The scene is the sky's opt-in `clouds` option, with four layers at their real heights: a sea of stratocumulus at 1.5 km, cumulus towers from 1.2 km that reach 4.8 km, storm towers that reach 10.5 km and spread anvils, and cirrus at 9 km. Without the option, the sky draws the clouds of the five flat keys.
+- The scene is the sky's opt-in `clouds` option, with two layers at their real heights: a sea of stratocumulus at 1.5 km, and cumulus towers from 2.5 km that reach 7.5 km. Without the option, the sky draws the clouds of the five flat keys.
 - Without a request, Low and Medium draw each layer as a plane, and so does compatibility mode, which stops at Medium. So the sketch asks for the cloud march, and for the physical sky that draws it, on every preset. It asks at its start as well as on a change of preset, because the first frame draws before any change brings a settings notice.
-- The sky is the whole scene, so the sketch asks for more steps than the engine gives. Each preset takes the next preset's: 32 on Medium and 48 on High, from the engine's 32 and 48, and 64 on Ultra, above the engine's highest. Low, which phones run, takes 16.
-- The frame-budget governor does not lower `cloudSteps`, so the sketch registers a budget for the clouds. As the budget's scale falls, the sketch sets fewer steps, down to half of the preset's. Hold mode keeps the budget whole. A change of preset sets the preset's steps again.
+- The sky is the whole scene, so the sketch asks for more steps than the engine gives. Low and Medium take 48, and High and Ultra take 64, above the engine's highest.
+- The steps follow the preset alone. The sketch also holds the render scale at 1, so on a slow device the frame rate falls and the clouds keep their detail.
 - The request also overrides the image tests' `cloudSteps=0` switch, so the software set marches this demo's clouds, as it does for the tier's own tests.
-- `timeOfDay` gives the sun, the moon, the stars and the exposure. The sky past sunset darkens faster than the hour's exposure rises. So the sketch opens the exposure by up to 3.5 stops from sunset into the blue hour, as a timelapse camera does. These stops close before the moon's light grows, while the pale grade of the day fades into the dark one of the night. So the picture only darkens from sunset until the moon lights the sea. One stop stays open at night, which keeps the sea's moonlit shapes.
+- `timeOfDay` gives the sun, the moon, the stars and the exposure. The sky past sunset darkens faster than the hour's exposure rises. So the sketch opens the exposure by up to 3.5 stops from sunset into the blue hour, as a timelapse camera does. These stops close before the moon's light grows, while the grade of the day fades into the dark one of the night. So the picture only darkens from sunset until the moon lights the sea. One stop stays open at night, which keeps the sea's moonlit shapes.
 - The time of day has Auto and Manual: Auto runs the hour through its loop, and Manual holds the hour where the dial sets it. The Timelapse tab holds the speed and a play button. Play pauses the clouds' clock alone, so a held hour can keep a flowing sea, and a paused sea can let the light change over it.
 - The sky's `time` is a clock of the sketch's own, which the cloud speed slider and the timelapse advance, and the clouds' `wind` stays fixed. A change of speed therefore never makes the field jump. The drift, the boil and the towers' growth all read that clock, so the towers grow as fast as the clouds move.
-- The panel sets each volumetric layer's depth, the sea's cover and the clouds' size. The depth sliders set the three bodies' `thickness`; the cirrus is a sheet, so it takes no depth and no slider. The cover sets the sea's and the towers' `coverage`, and the size slider scales the sea's and the towers' `size`, so a larger value makes larger clouds. The growth slider sets `growth` and `boil`, and it thins the sea, the towers and the storms after sunset. The altitude slider sets the sky's `altitude`, and the haze slider sets its `haze`.
+- The panel sets the clouds' cover, their size, their variety and their `definition`. The cover sets the sea's and the towers' `coverage`, and the size slider scales the `size` of both, so a larger value makes larger clouds. The growth slider sets `growth` and `boil`, and it thins the sea and the towers after sunset. The altitude slider sets the sky's `altitude`, and the haze slider sets its `haze`.
 - A turn of the hour dial sets the hour in Manual and runs on from it in Auto. A clock set past the loop's end runs on through the night and the next day, and loops once it reaches the evening again.
 - The clock follows the sketch's time from 0, so the held frame shows the hour of its own moment.
-- On a Mac with an Apple M5 Max in Chrome, at 1280 by 720, the demo holds 110 to 118 fps on WebGPU at High. Its clouds' pass takes 7.4 to 8.0 ms of the frame. On WebGL2 at Medium it holds 120 fps. Its whole-frame GPU figure reads 8.8 to 10.1 ms, more than one frame at 120 Hz; the WebGL2 timer can count work from beside the page, as the note on the post-effects demos says, while the overlay still counts the frames. The display runs at 120 Hz, and the figures are the stats overlay's readings 15 seconds after the start.
+- On a Mac with an Apple M5 Max in Chrome, at 1280 by 720, the demo holds 110 to 118 fps on WebGPU at High. Its clouds' pass takes 7.4 to 8.0 ms of the frame. On WebGL2 at Medium it holds 120 fps. Its whole-frame GPU figure reads 8.8 to 10.1 ms, more than one frame at 120 Hz; the WebGL2 timer can count work from beside the page, as the note on the post-effects demos says, while the overlay still counts the frames. The display runs at 120 Hz, and the figures are the stats overlay's readings 15 seconds after the start. They come from the march before [D-585](decisions/D-585-heaped-clouds.md).
 
 ## The bounce-light demo's room
 
@@ -825,7 +852,8 @@ The showcase tier holds a few large scenes that show the engine at its best, as 
 
 - **The Island's surfaces:** every wall, roof, step and street of the town draws with one shader (`townSurface` in `examples/showcase/island/surfaces.ts`) over three texture arrays of scanned surfaces. A new surface takes that shader with other values, and not a shader of its own, so it adds no GPU program. Stains, streaks, broken plaster, stone joints and the sea's dark band come from the shader, so they cost no download. The textures hold no painted shade: the sun, the sky and the baked bounce light make the shade.
 - **The Island's close objects:** an object that a visitor passes within a few meters is a scanned model with public domain rights, or a script builds it in Blender. The live page draws its first frame without any of them. `examples/showcase/island/files.json` lists every file that the scene waits for, with its content hash. `bun tools/samples/island-files.ts` writes the list after a change to a sample file, and a held page stops with an error when a listed file is missing.
-- **The Island's bounce light:** `bounce-light.json` holds a baked grid of the light that the town's walls and ground send back. Bake it again after a change to the town's shapes or colors, with `bun tools/bake-grid.ts` on the held page. The grid covers the harbor front, the square and the lanes behind them. The rest of the island takes the sky's light alone.
+- **The Island's bounce light:** `bounce-light.json` holds a baked grid of the light that the town's walls and ground send back. Bake it again after a change to the town's shapes, colors or lamps, with the dev server running: `bun tools/bake-grid.ts "https://localhost:5174/examples/?demo=island&grown&ui=off" examples/showcase/island/bounce-light.json`. The bake stands a light at every street lamp and wall lantern of the town, and takes the windows' mean light in the evening, all at full strength. The page dims that light with the town's lamps. The grid covers the harbor front, the square and the lanes behind them. The rest of the island takes the sky's light alone.
+- **Checking a bounce light bake:** `bun tools/bake-grid.ts` takes `--check`, which prints how close the grid comes to exact light on the demo's own surfaces: over all of them, where little sky shows, and on walls with another wall close in front. `--software` bakes with no GPU.
 - **The Island's evening:** the street lamps and the windows come on as the sun sets. About half of the windows show a lit room until bedtime, and a few stay lit through the night. The haze drops to almost nothing at dusk. Its gray would cover the whole sky and hide the light where the sun went down.
 - **The Island's dusk light:** the bright sky lights the town, warm from the horizon and violet from above. The scene's even light falls to a quarter at that hour. With more of it, the wide-open lens turned the tree crowns into flat green shapes.
 - **The Island's harbor front:** `quayside.ts` builds the ground between the harbor street and the water: a gutter, a kerb, a paved walk and steps down to the quay. Loose patches of earth stay off it.
@@ -835,7 +863,7 @@ The showcase tier holds a few large scenes that show the engine at its best, as 
 - **The Island's ropes and stays are thin lines.** Mooring ropes and a yacht's steel stays draw at least about a pixel wide and grow more see-through as they thin, so a rope fades with distance and never breaks into dashes. A thin line takes the light of one face that looks at the eye, which keeps it even along its length. The ropes share the shader of the soft shade under the vehicles, so they add no program. The yacht's stays are a part of the prop file of their own, `stays`, which the sketch draws with that shader.
 - **The Island's pine foot and church dome close their seams.** The pine's root flare repeats a whole number of turns round the trunk, so its bark closes on itself, and its wood takes one normal for each place round the joint. The church dome carries its tiles on round its last segment and has an underside.
 
-- **The shadow range follows the camera:** a fixed range fails here. Shadows fade out at the range's far end, and the Manual camera can dolly out far past it. A quick zoom then carries the whole core across the fade in a fifth of a second, so the shadows appear at once. So each scene passes `shadowReach` to `createShowcaseEffects`: the range it asks for close up, and the sphere of its core. The core is Creek's cliff top and, above Low, the Island's town. The Showroom passes the same reach to its own controls, with its studio as the core. Each frame, the range is the shortest step of a ladder of 1.25 times that reaches the core's far side. It rises at once, and falls only once the need is a whole step lower. Close-up shadows stay as sharp as a fixed range gives, and the core never leaves the range. A phone draws at Low, where the shadow maps take the largest share of the frame. The Island then passes no `shadowReach` and keeps a short fixed range. The Island asks the engine for 30 frames a second, as Creek does, and leaves the render scale and the lowest quality tier to it. The frame-budget governor runs on phones and tablets only, so a desktop keeps the full scale. Its models keep their level threshold on every device (`governorLevels: false`): at the governor's limit the church would lose its rose window from across the square, and the keep half its windows. It sets texture anisotropy to 16, for the ground and the walls seen across the island. The far hills lose their shadows, and the town keeps them from the views a phone shows ([D-326](decisions/D-326-island-phone-cost.md)). The engine's automatic distance ([D-168](decisions/D-168-auto-shadow-distance.md)) does not fit here. It follows the farthest visible receiver, which in these scenes is the ground out to the horizon. It would hold the range at 150 m or more and blur the near shadows.
+- **The shadow range follows the camera:** a fixed range fails here. Shadows fade out at the range's far end, and the Manual camera can dolly out far past it. A quick zoom then carries the whole core across the fade in a fifth of a second, so the shadows appear at once. So each scene passes `shadowReach` to `createShowcaseEffects`: the range it asks for close up, and the sphere of its core. The core is Creek's cliff top and, above Low, the Island's town. The Showroom passes the same reach to its own controls, with its studio as the core. Each frame, the range is the shortest step of a ladder of 1.25 times that reaches the core's far side. It rises at once, also while the camera moves, so the core never leaves the range. A scene whose reach sets `holdWhileMoving`, as Creek's does, keeps the range while the camera moves: it falls only once the need is a whole step lower and the camera stands at rest, because a fall changes the cascade split and the size of their texels in one frame, which reads as the shadows changing as the camera travels. Close-up shadows then stay as sharp as a fixed range gives once the camera rests, and a camera that only flies holds the range it reached. The Island and the Showroom leave the option out and keep the former ladder, which may fall mid-move. The Island needs its longest range of 937.5 m only at its widest views, so holding it would keep 937.5 m for its whole loop and make every cascade 1.5625 times coarser ([D-589](decisions/D-589-shadow-range-holds-while-the-camera-moves.md)). A phone draws at Low, where the shadow maps take the largest share of the frame. The Island then passes no `shadowReach` and keeps a short fixed range. The Island asks the engine for 30 frames a second, as Creek does, and leaves the render scale and the lowest quality tier to it. The frame-budget governor runs on phones and tablets only, so a desktop keeps the full scale. Its models keep their level threshold on every device (`governorLevels: false`): at the governor's limit the church would lose its rose window from across the square, and the keep half its windows. It sets texture anisotropy to 16, for the ground and the walls seen across the island. The far hills lose their shadows, and the town keeps them from the views a phone shows ([D-326](decisions/D-326-island-phone-cost.md)). The engine's automatic distance ([D-168](decisions/D-168-auto-shadow-distance.md)) does not fit here. It follows the farthest visible receiver, which in these scenes is the ground out to the horizon. It would hold the range at 150 m or more and blur the near shadows.
 - **The sky, the sun and the moon:** the outdoor moods drive the physical sky, `scene.setBackground({ atmosphere })`, from `timeOfDay` with the physical model ([D-171](decisions/D-171-showcase-controls-hud.md)). The real sun disc lights the scene by day and the moon disc at night, the main directional light is the sun by day and the moon at night, and the lit fog and the light shafts follow that light, so a scene shows sun rays by day and moon rays at night. `Auto` advances the hour continuously and loops, so the sun rises, arcs and sets and the moon does the same, while the fixed moods hold an hour. A whole day takes 80 seconds in Auto (the owner's ruling). The Island's path leans south with one heading all day, so the sun rises in the east, crosses the south and sets in the west, and the moon follows the same plane. `examples/lib/stage.ts` holds the moods and the Auto driver.
 - **Night sight:** `createMoods` takes `nightEye`, from 0 to 1. Once the light has left the sky, dim pixels lose color, red first, and lean to blue, as an eye sees in the dark (`examples/lib/night-eye.ts`). Lamps and lit windows keep their color, and so does the dim edge of their light, which the table knows by its orange to yellow hue. It is a color grading table that the final pass reads, so the glow and the focus blur see the same colors as without it. The final pass runs anyway in a scene with bloom, sharpening, a lens effect, HDR colors or a render scale below 1. In a scene with none of these and with MSAA, the table turns that pass on as the dark comes, and the frame graph compiles again. The share follows the height of the sun and eases with the exposure. The studio has none. By day the pass reads no table, and the stage leaves `lut` and `lutIntensity` to the scene.
 - **The look follows the light, not the nearest mood:** a scene's own look, such as Creek's fireflies, air, sky lights and caustics, blends between the moods on either side of the hour (`moodMix` in `examples/lib/stage.ts`). Through the dark hours, while the sun is more than 18 degrees under the horizon, it holds Night. Only while the sky has light does it move from each mood to the next. The dawn's look comes in through the morning twilight and is whole at Dawn's hour. A look taken from the nearest fixed mood would jump. At 02:36, halfway between Night and Dawn, Creek's warm dawn caustics would come on at once. The stream would change color in the middle of the night. The stage's own haze factor blends the same way. `examples/lib/stage.test.ts` checks that no mood's share steps between hours a minute apart.
@@ -928,21 +956,48 @@ and a hero car with two screens.
   curtain in some. Where a window covers less than a pixel, the face fades to its average light.
   The grid then never shimmers. The facades example add-on owns this
   (`examples/addons/facades/`), and Skyway uses it ([D-254](decisions/D-254-interior-mapped-facades.md)).
+  A wall seen along its length keeps its floors as bands of light, because each axis of the grid
+  fades alone.
   The wall pages and the window codes are made in code when the scene starts, so the add-on ships
   no image. Street level is a band of lit shop fronts, also from the add-on.
-- **The wet road, the glass and the rain's particles.** The city ground keeps its plan, pavements,
-  kerbs and lane paint, and the weather add-on's block adds the water to its surface
-  (`examples/addons/weather/`). The scene reflects from the screen, so the ground takes no planar
-  pass. The hero car's canopy carries the add-on's windshield drops, and the splashes on its roof
-  and the vapour from its nozzles are particle systems from the add-on, which wraps
-  `@null3d/particles`. The falling streaks stay the core's draw from a vertex count. The Rain
-  button hides the streaks, the splashes and the vapour and dries the glass; Storm raises the
-  ground's water and the streaks together.
+- **The skyline is a plan of boxes.** `skyline.ts` plans the setbacks of the tall towers, the edges
+  and machines of the roofs, the neon, the blade signs, the covered bridges and the city beyond the
+  streets, and `rooftops.ts` draws each kind as one batch ([D-575](decisions/D-575-skyway-skyline.md)).
+  A bridge hangs between two lift towers, half way between two levels of the lanes. The plan drops
+  a bridge near the camera's route. The driven car, its camera and the roaming cars ease over a
+  bridge or under it on a ramp, and `skyline.test.ts` flies all three. The rain stays out from under
+  the bridges ([D-574](decisions/D-574-rain-under-roofs.md)).
+- **Trails, spray and sparks.** The hero car's two nozzles leave joined strips of light. Its spray
+  and its vapour take the scene's light. The blade sign nearest the route is broken: it flickers,
+  and throws sparks whose three point lights light the wall beside it. `effects.ts` holds the
+  trails and the sparks.
+- **Parts that a measurement leaves out.** `?without=` takes a list of names: `towers`, `outer`,
+  `roofs`, `neon`, `bridges`, `ground`, `lamps`, `beams`, `signs`, `stains`, `masks`, `softlamps`,
+  `mist`, `traffic`, `roamers`, `rain`, `lit`, `trails`, `sparks`, `shadows` and `ssr`. `neon`
+  takes the blade signs and the sparks with it. `?view=cockpit` opens a held frame in the seat.
+- **The wet road, walls and car, the glass and the rain's particles.** `wet.ts` holds the weather
+  add-on's wetness (`examples/addons/weather/`). The city ground keeps its plan, pavements, kerbs
+  and lane paint, and the add-on's block adds the water to its surface, with rings only where the
+  puddles stand; it reflects from the screen and takes no planar pass. The towers, roof steel,
+  bridge casings, lamp steel, hero paint and hoops take the add-on's standard wetness, so the rain
+  darkens and glosses them, and the Storm button raises the rain from clear to storm and wets them
+  again. Two batches of `'stain'` decals lay oil and rain water in the road along the route, and
+  the lamp steel takes a surface mask made in code, with rust, dirt and wear. The hero car's canopy
+  carries the add-on's windshield drops, and the splashes on its roof and the vapour from its
+  nozzles are particle systems from the add-on, which wraps `@null3d/particles`. The falling
+  streaks stay the core's draw from a vertex count. The Rain button hides the streaks, the
+  splashes and the vapour and dries the glass.
+- **Soft lamps and local mist.** Twelve street lamps, three on each street of the route, split
+  their light between a point light and a shadowed spot light with an angular size of 0.08, so the
+  post's shadow softens toward the road. The preset's shadow tile budget draws four, eight, sixteen
+  or twenty-four tiles. Four boxes of local mist hang low over the route's streets and take the
+  lamps' and the searchlights' light from the lit fog.
 - **The power-on wave** lights the city from the middle out over the first second, from the frame
   clock. Each window waits for the wave to reach it and then rises on a damped spring, which
   overshoots slightly and settles. A held frame therefore always shows the same city.
-- **The lights.** The city holds 162 lamp lights and three searchlights. The traffic moves six
-  point lights to the nearest cars, and the hero car adds an engine light and two nose lamps.
+- **The lights.** The city holds 162 lamp lights, twelve soft-shadow spot lights beside the lamps
+  of the route's streets, and three searchlights. The traffic moves six
+  point lights to the nearest cars, and the hero car adds an engine light and two nose lamps, and the broken sign's sparks three.
   Its windows, signs and the other cars' lights are emissive surfaces. The engine lists at most 1,024 lights in a frame. The plan's
   1,000 to 4,000 real lights through the fog therefore waits for the many-lights work (M3-F3). The
   volumetric fog is on, so the searchlights draw their shafts through the rain.
@@ -974,11 +1029,19 @@ and a hero car with two screens.
   cockpit under a tinted glass canopy, with its screens on the dashboard and a touchscreen console
   that repeats the controls. The other cars have tinted windows
   ([D-277](decisions/D-277-skyway-driving-and-traffic.md)).
-- **No ring of mountains.** The fog's reach is about 240 m, and the ground plane reaches 2.1 km.
-  The view therefore never sees the ground's edge or the plain background. A ring would stand in
-  the fog and add nothing.
-- **Post starts on.** Bloom, the vignette and ambient occlusion start on. A night city of neon and
-  lit windows reads flat without the glow of its lights. The owner has not reviewed the look yet.
+- **No ring of mountains.** The opening view reaches the horizon through the rain's haze. The
+  fog takes the sky's own color in each direction, the air's scattering on far objects is twice the
+  real air, and the lit fog and its shafts start on. Four rings of slim towers past the streets
+  carry the city on for 600 m on each side, and the ground plane reaches 2.1 km. A ring of
+  mountains would stand behind them and add nothing.
+- **The sun's shadows start on.** They reach 700 m in three cascades, with edges that soften with
+  distance from the sun's angular size, and the towers' walls are pale by day and dark at night.
+- **Light brighter than white.** On an HDR screen the lamps, the neon and the trails shine brighter
+  than white (`hdrDisplay` in `examples/demos.ts`, [D-573](decisions/D-573-light-brighter-than-white.md)).
+- **Post starts on.** Bloom, the vignette, ambient occlusion, motion blur and local exposure start
+  on. A night city of neon and lit windows reads flat without the glow of its lights, the traffic
+  smears along its lanes, and the canyon's shade and the signs above it share one picture. The
+  owner has not reviewed the look yet.
 - **Time of day.** The scene takes its full time of day from the shared stage, as the other
   showcases do. It offers the same hour dial, with Auto and Studio, over the whole day. The physical
   sky draws the real sun by day and the moon at night, and Auto moves them across the sky. The scene
@@ -998,8 +1061,8 @@ and a hero car with two screens.
   third and to a half, and the rain is 1.8 times as heavy. The weather clears when the button turns
   off. It works at any hour, so a storm at dawn is a storm under a dawn sky. A held frame has no
   buttons, so its address takes `?storm` as well as the hour.
-- **The HUD** keeps Camera, Time of day, Atmosphere (Fog, Rain, Storm), Lighting (AO, Environment),
-  Post, Traffic and Quality. The scene's own controls reach the shared router through its `own` and
+- **The HUD** keeps Camera, Time of day, Atmosphere (Fog, Rain, Storm), Lighting (Shadows, AO,
+  Environment), Post, Traffic and Quality. The scene's own controls reach the shared router through its `own` and
   `extra` options. The lens kit owns the vignette and the scene's lens owns the depth of field. The
   Traffic group stands before Quality.
 - **The image test draws Night.** At night the light share is 1 and every scale keeps its night
@@ -1172,6 +1235,7 @@ Creek is a garden on the flat top of a round cliff that stands in a sea of cloud
 | Land (`land.ts`) | The cliff's top: the creek's bed and its pool, the gravel and its moss islands, the hill and the terrace. The hill's front and right side stand in rock shelves of different heights, which run out into the slope in places. Moss covers the rest in patches between shelves of bare rock, and it runs down the creek's banks to the water. Everything that stands on the ground asks this module for its height |
 | Walls (`cliff.ts`) | Gray-green volcanic rock that hangs from the rim into the cloud, in steep pillars with deep cracks. It is one mesh, and its top row lies on the land's rim, so the two meet with no seam. The broad faces stand near upright, because a face that leans back catches the blue of the sky |
 | Clouds (`clouds.ts`) | The sea of cloud, a field of heights from a map of billows made in code. One sphere round the camera follows each view ray into the field, so the billows have soft edges and the walls sink into them with no line. A far dome carries the overcast and the far sea. In the evening and at dawn it also lays a thin violet layer over the sky, and the glow of the low sun over the sun's own bearing. Both follow the sun's height, and the sky's clouds, the stars and the moon show through the layer |
+| Kept clouds (`cloud-turns.ts`) | At High on WebGPU, a compute pass marches some pixels of the open sea of cloud in each frame, and carries the others along with the camera and the clouds' drift. The sea keeps the picture's full resolution. A round takes half a second at most, so a frame marches one pixel in 16 at 60 frames a second, one in 8 at 30, and one in 4 at 10 to 15. A fast camera or light takes fewer frames too, and a cut marches every pixel. Reading a moved pixel softens its edge, so the material makes the edges that it shows stronger again, which brings no lost detail back. A pixel that comes into view marches in that frame. In hold mode and in a replay, every frame marches every pixel. Where rock ends a view ray, the cloud's material marches as before. The pass keeps 16 bytes for each pixel, and leaves with the preset High. Low and Medium go without it, and Ultra marches every pixel. `cloud-turns` in the address holds the turns of a round, and 1 marches every pixel |
 | Garden (`garden.ts`, `steps.ts`) | The statue on its slab, the roofed gate with its dragons, the lanterns, the boulders, from seven model files with their own lower levels. Rough rocks made in code stand in broken runs in the edges and faces of the hill's shelves. Each model sits on the lowest ground under its footprint. `steps.ts` lays the flights of stone steps from the creek to the terrace |
 | Plants (`plants.ts`, `valley.ts`, `foliage.ts`) | Pines, maples, garden ground plants, ferns and sedges from four model files. `foliage.ts` draws the pictures that the shrubs, the sedges and the small conifers wear, in code: two leaves and a blade with veins and relief, and the needles. The trees stand by hand where the concept has them, and rules place the ground cover from one seed. On the cliff's wall, plants hang in groups of three or four, only where the rock beside the root carries them. Each takes less light the more rock stands out round it, and lets little of it through, or it would glow in the shade. Each kind draws as one instance batch for each part, through the shared wind material (`examples/lib/sway.ts`) |
 | Stones (`stones.ts`) | Mossy rocks in and along the creek, as instance batches with shadows. The rocks in the current copy the garden's boulder models. The banks and the gravel's islands wear dark stones cut by flat faces, made in code as the cliff's edge stones are. Along the banks they stand in groups of three sizes that touch, sunk by a third or more, with half of each large one in the water. A row of them ends the gravel at the hill's foot. Pebbles lie on the bed and cast no shadow |
@@ -1204,9 +1268,9 @@ The choices, and why:
 
 At the low-sun moods, haze can hide the garden under a bright veil. Two settings keep it back.
 
-- **The fog follows the sky's mean light as the sun drops.** A fog color taken from the sky 3 degrees up, averaged all around, holds the sunset's glow at dusk. The rest of the sky has gone dark by then. The exposure rises to make up for the dark sky. That fog then shows about four times brighter than the sky around it, and hides every shaded surface. So the physical model's fog turns from the horizon's color to the sky's mean color over the sun's last ten degrees of height. The analytic model does the same ([D-143](decisions/D-143-physical-sky.md#fog-follows-the-mean-sky-light)).
+- **The fog keeps to the sky's mean light as the sun drops.** A fog color taken from the sky 3 degrees up, averaged all around, holds the sunset's glow at dusk. The rest of the sky has gone dark by then. The exposure rises to make up for the dark sky. That fog then shows about four times brighter than the sky around it, and hides every shaded surface. So the physical model's fog turns from the horizon's color to the sky's mean color over the sun's last ten degrees of height. The analytic model does the same ([D-143](decisions/D-143-physical-sky.md#fog-follows-the-mean-sky-light)). The Creek and the Island set the stage's `skyFog`, which leaves the fog's color out, so their fog takes the sky's color in each direction. The engine then holds the haze over near things to about the sky's mean light on every preset, and lets thick fog take the sky's whole color ([D-541](decisions/D-541-fog-sky-color-and-cloud-rays.md)). No picture of the two scenes has shown it at Golden, Dusk and Night yet.
 - **The haze is thin.** Creek's stage takes 1.4 of its fog's density in the morning, 1.2 at golden hour and 1.5 at dusk (`haze` in `look.ts`).
-- **The shade under a tree takes its leaves' light.** Creek's baked bounce light (`bounce-light.json`) counts each tree's crown and each shrub as a cloud of small balls (`crowns.ts`), as open as the drawn one is from below: 10 percent for the maples, 45 for the pines, 25 for the shrubs. Without them, shade under a crown takes the light of the whole blue sky. Only the bake makes the balls. Bake again after a tree or a shrub moves or changes its color, with the dev server running: `bun tools/bake-grid.ts "https://localhost:5174/examples/?demo=creek&grown&mood=Midday&ui=off" examples/showcase/creek/bounce-light.json`.
+- **The shade under a tree takes its leaves' light.** Creek's baked bounce light (`bounce-light.json`) counts each tree's crown and each shrub as a cloud of small balls (`crowns.ts`), as open as the drawn one is from below: 10 percent for the maples, 45 for the pines, 25 for the shrubs. Without them, shade under a crown takes the light of the whole blue sky. Only the bake makes the balls. The bake also burns the stone lanterns at their full light, and the page dims their bounce with the look. Bake again after a tree, a shrub or a lantern moves or changes its color, with the dev server running: `bun tools/bake-grid.ts "https://localhost:5174/examples/?demo=creek&grown&mood=Midday&ui=off" examples/showcase/creek/bounce-light.json`.
 - **The Island's light shafts are weak.** Strong shafts light the haze in front of the whole sky, not only where a tree breaks the light. At dawn they turned the sky to one flat gray, and by night they laid a gray veil over the moonlit harbor. They also drew a bright line at the sea's far edge. So their strength is 2 by day, half of that at dawn, and a quarter at night, once the lamps are at full power.
 - **The Island's dawn keeps its blue sky.** Its haze is thinner than its fog's own density. A thick haze scatters the low sun over the whole sky and turns it white.
 - **The Island's plants follow the preset during play.** The batches hold the plants of the heaviest preset that the engine may try. They stand in the order that a lower share takes them away, so a change of the preset only moves each batch's row count. The switch from trees to cards follows the drawn height in steps of a quarter.
@@ -1234,7 +1298,7 @@ The demos' groups are the owner's ruling. In the sidebar's order, they are Showc
 | --- | --- |
 | Showcase | creek, island, skyway |
 | Building scenes | generators, mesh-arrays, extra-shapes, vertex-updates, objects, layers, vegetation-wind, rooftop |
-| Light, materials and effects | showroom, environment, aurora, canvas-screen, coat-and-sheen, iridescence-and-anisotropy, property-animation, translucency, subsurface, reflection-probes, shader-inputs, water, ocean, weighted-transparency, relief, multiple-views, time-of-day, decals, atmosphere, sea-of-cloud, contact-shadows, hero-shadow, camera-lens, motion-blur, wet-street, bounce-light, auto-exposure, depth-only, tone-mapped, light-shafts, gltf-model, post-effects, sprites-lines, rain, particles, security-camera, area-lights, spot-cookies |
+| Light, materials and effects | showroom, environment, aurora, canvas-screen, coat-and-sheen, iridescence-and-anisotropy, property-animation, translucency, subsurface, reflection-probes, shader-inputs, water, ocean, weighted-transparency, relief, multiple-views, time-of-day, decals, atmosphere, sea-of-cloud, contact-shadows, hero-shadow, camera-lens, motion-blur, wet-street, bounce-light, auto-exposure, depth-only, tone-mapped, light-shafts, gltf-model, post-effects, sprites-lines, rain, particles, heat-shimmer, security-camera, area-lights, spot-cookies |
 | Motion and interaction | character, look-at, input, walk-and-fly, morph-flowers, css3d-labels, picking, gizmos, sound, math, replay |
 | Scale | terrain, splats, galaxy, instances, forest, impostors, far-from-origin, large-world |
 | Testing and tools | hold-mode |

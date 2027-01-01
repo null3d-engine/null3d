@@ -278,7 +278,7 @@ impl Transparent {
             } else {
                 CallKind::Sorted
             };
-            let mut alone = bucket.back != 0 || weighted || moment || single;
+            let mut alone = bucket.back != 0 || bucket.gloss != 0 || weighted || moment || single;
             let pipeline = if bucket.back != 0 {
                 bucket.back
             } else {
@@ -335,6 +335,17 @@ impl Transparent {
                         pipeline: bucket.pipeline,
                         repeat: true,
                         ..back
+                    });
+                }
+            }
+            // A stain decal's gloss pass draws the run's parts once more, after its tint pass.
+            if bucket.gloss != 0 {
+                for k in own.clone() {
+                    let first = state.calls[k];
+                    state.calls.push(Call {
+                        pipeline: bucket.gloss,
+                        repeat: true,
+                        ..first
                     });
                 }
             }
@@ -440,7 +451,7 @@ impl Transparent {
         meshes: &MeshBuffers,
         groups: impl Fn(&mut DrawList) -> Result<(), RecordError>,
         hidden: &dyn Fn(u32) -> bool,
-        particles: &ParticlePass,
+        (particles, frame_at): (&ParticlePass, u32),
         vertex_draws: &VertexDrawTable,
     ) -> Result<(), RecordError> {
         let state = &self.views[view];
@@ -457,7 +468,14 @@ impl Transparent {
             // the frame's, the instances' and their own groups again.
             if call.particles != 0 {
                 let id = ViewId::from_index(view);
-                if particles.record(list, id, call.particles, call.pipeline, call.textures)? {
+                if particles.record(
+                    list,
+                    id,
+                    call.particles,
+                    call.pipeline,
+                    call.textures,
+                    Some(frame_at),
+                )? {
                     groups(list)?;
                     (pipeline, textures, page) = (None, 0, None);
                 }

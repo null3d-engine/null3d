@@ -22,6 +22,7 @@ use null3d_render::feature_instances;
 use null3d_render::frame::{NO_MATERIAL, NO_MESH, pair_light};
 use null3d_render::geometry::Shape;
 use null3d_render::gpu_driven::{MAX_USEFUL_BINDING_BYTES, PORTABLE_MAX_SOURCES};
+use null3d_render::light_tables;
 use null3d_render::materials::{feature, flag, param};
 use null3d_render::meshes::MAX_BUFFER_BYTES;
 use null3d_render::output::{Antialias, ToneMapping};
@@ -98,6 +99,11 @@ pub mod shading {
     pub const LINE_LIT: u32 = 7;
     /// Particles of a particle system of the particles add-on, for a system's object only.
     pub const PARTICLE: u32 = 8;
+    /// Particles that take the scene's light, for a system's object only.
+    pub const PARTICLE_LIT: u32 = 9;
+    /// Particles that join up into a strip, without the scene's light and with it.
+    pub const PARTICLE_STRIP: u32 = 10;
+    pub const PARTICLE_STRIP_LIT: u32 = 11;
     /// The first custom material: a shading from here up is a custom material's. Its low 16 bits
     /// are the render pipeline template of the material's compiled WGSL.
     pub const CUSTOM_FIRST: u32 = null3d_gpu::drawlist::template::CUSTOM_FIRST;
@@ -317,7 +323,20 @@ pub mod post_value {
 /// in every frame takes its numbers this way, and only whole numbers as arguments.
 pub mod call_value {
     /// The numbers in the block: as many as the setter with the most numbers takes.
-    pub const COUNT: u32 = 11;
+    pub const COUNT: u32 = 12;
+}
+
+/// The places of the local fog volumes' values in the block that `fogVolumeValues` gives:
+/// 32-bit floats that TypeScript writes before it calls `setFogVolumes`. The first float is the
+/// count, then sixteen floats for each volume: center xyz, density, half extents xyz, softness,
+/// linear color rgb, noise amount, noise scale, drift xyz.
+pub mod fog_volume_value {
+    /// The most volumes a scene may set.
+    pub const MAX: u32 = 8;
+    /// The floats of one volume.
+    pub const STRIDE: u32 = 16;
+    /// The floats in the block.
+    pub const COUNT: u32 = 1 + MAX * STRIDE;
 }
 
 /// The places of the environment's values in the block that `environmentValues` gives: 32-bit
@@ -353,8 +372,12 @@ pub mod light_probe_value {
     /// 1 where the probes see some of the sky, so the environment lights what lies past the grid's
     /// box, and 0 where they see none and the edge probes light it.
     pub const SEES_SKY: u32 = 12;
+    /// The factor of the light that a live grid's bake took from lamps and glowing surfaces.
+    pub const LAMP_INTENSITY: u32 = 13;
+    /// 1 where the probes hold the light of more than one bounce, and 0 where they hold one.
+    pub const LATER_BOUNCES: u32 = 14;
     /// The values in the block.
-    pub const COUNT: u32 = 13;
+    pub const COUNT: u32 = 15;
 }
 
 /// The places of the background's values in the block that `backgroundValues` gives: 32-bit floats
@@ -554,6 +577,34 @@ pub mod prepass_color {
     pub const NONE: u32 = 2;
 }
 
+/// The costs that `setMemoryLimit` limits.
+pub mod memory_limit {
+    /// The meshes' vertices, indices and morph deltas.
+    pub const GEOMETRY: u32 = 0;
+    /// The sun's shadow cascades, and the shadow atlas of the spot and point lights.
+    pub const SHADOWS: u32 = 1;
+}
+
+/// The figures that `memoryCost` gives.
+pub mod memory_cost {
+    /// The levels of detail that the geometry limit dropped, over every mesh.
+    pub const DROPPED_MESH_LEVELS: u32 = 0;
+    /// The GPU bytes that the shadow maps of the last recorded frame take.
+    pub const SHADOWS: u32 = 1;
+    /// The GPU bytes that they would take without the shadow limit.
+    pub const SHADOWS_WANTED: u32 = 2;
+    /// The bytes of new meshes that fit below the geometry limit before a level drops: 0 while
+    /// levels are dropped, and infinite without a limit.
+    pub const GEOMETRY_ROOM: u32 = 3;
+    /// The GPU bytes that the meshes would take without the geometry limit, without the room that
+    /// their buffers keep to grow.
+    pub const GEOMETRY_WANTED: u32 = 4;
+    /// The GPU bytes that the textures would take without the texture limit.
+    pub const TEXTURES_WANTED: u32 = 5;
+    /// The bytes that the targets of render passes take, which no limit shrinks.
+    pub const PASS_TARGETS: u32 = 6;
+}
+
 /// The settings that `setTextureOption` changes.
 pub mod texture_option {
     /// The texel bytes that one frame may upload.
@@ -563,7 +614,7 @@ pub mod texture_option {
     /// Any value makes the next recorded frame upload every image that arrived, whatever its
     /// budget, as a held frame must.
     pub const UPLOAD_ALL: u32 = 2;
-    /// The GPU memory that the textures may take, in KiB, or 0 for no budget.
+    /// The GPU memory that the textures may take, in KiB, or 0 for no limit.
     pub const MEMORY_BUDGET_KIB: u32 = 3;
     /// Any value makes the store keep each texture's texels after its upload, so that a new GPU
     /// device uploads them again; 0 frees them once the upload is done (D-164).
@@ -679,6 +730,8 @@ pub mod level_switch {
     /// over the root of the share, which switches where a median card covers the quality's card
     /// size in pixels.
     pub const CARDS: u32 = Switch::Cards as u32;
+    /// An error in a camera's view and a lamp's. The sun's views draw the level at every distance.
+    pub const ERROR_FLAT_TO_SUN: u32 = Switch::ErrorFlatToSun as u32;
 }
 
 /// The arrays of the animation table that `animationArrays` returns.
@@ -938,6 +991,21 @@ pub fn typescript() -> String {
             ],
         ),
         ("LAYERS", &[("DEFAULT", DEFAULT_LAYERS)]),
+        // The layer of the light tables that holds the first reflection probe's map.
+        (
+            "PROBE_MAP",
+            &[("FIRST_LAYER", light_tables::FIRST_IMAGE_LAYER)],
+        ),
+        (
+            "CAPSULE",
+            &[
+                (
+                    "DEFAULT_STRENGTH_BITS",
+                    null3d_render::capsule::DEFAULT_STRENGTH.to_bits(),
+                ),
+                ("FLOATS", null3d_render::capsule::FLOATS as u32),
+            ],
+        ),
         ("CELL", &[("SIZE", CELL_SIZE as u32), ("MAX", MAX_CELLS)]),
         (
             "LIGHT_KIND",
@@ -1228,6 +1296,9 @@ pub fn typescript() -> String {
                 ("LINE", shading::LINE),
                 ("LINE_LIT", shading::LINE_LIT),
                 ("PARTICLE", shading::PARTICLE),
+                ("PARTICLE_LIT", shading::PARTICLE_LIT),
+                ("PARTICLE_STRIP", shading::PARTICLE_STRIP),
+                ("PARTICLE_STRIP_LIT", shading::PARTICLE_STRIP_LIT),
                 ("CUSTOM_FIRST", shading::CUSTOM_FIRST),
                 ("CUSTOM_ATTRIBUTE_SHIFT", shading::CUSTOM_ATTRIBUTE_SHIFT),
                 ("CUSTOM_BASE_COLOR", shading::CUSTOM_BASE_COLOR),
@@ -1408,6 +1479,9 @@ pub fn typescript() -> String {
                 ("NORMAL_SCALE", param::NORMAL_SCALE as u32),
                 ("OCCLUSION_STRENGTH", param::OCCLUSION_STRENGTH as u32),
                 ("OCCLUSION_DIRECT", param::OCCLUSION_DIRECT as u32),
+                ("HEX_TILING_STRENGTH", param::HEX_TILING_STRENGTH as u32),
+                ("HEX_TILING_SCALE", param::HEX_TILING_SCALE as u32),
+                ("SURFACE_MASKS", param::SURFACE_MASKS as u32),
                 ("LIGHT_MAP_INTENSITY", param::LIGHT_MAP_INTENSITY as u32),
                 (
                     "LIGHT_MAP_MIN_RADIANCE",
@@ -1433,6 +1507,7 @@ pub fn typescript() -> String {
                     param::DIFFUSE_TRANSMISSION_COLOR as u32,
                 ),
                 ("DIFFUSE_TRANSMISSION", param::DIFFUSE_TRANSMISSION as u32),
+                ("SHADOW_TRANSMISSION", param::SHADOW_TRANSMISSION as u32),
                 ("SUBSURFACE_COLOR", param::SUBSURFACE_COLOR as u32),
                 ("SUBSURFACE_RADIUS", param::SUBSURFACE_RADIUS as u32),
                 ("CLEARCOAT", param::CLEARCOAT as u32),
@@ -1461,6 +1536,9 @@ pub fn typescript() -> String {
                 ("DECAL_FADE_START", param::DECAL_FADE_START as u32),
                 ("DECAL_FADE_END", param::DECAL_FADE_END as u32),
                 ("DECAL_EDGE_FADE", param::DECAL_EDGE_FADE as u32),
+                ("DECAL_MODE", param::DECAL_MODE as u32),
+                ("WETNESS", param::WETNESS as u32),
+                ("WETNESS_PACKED", param::WETNESS_PACKED as u32),
             ],
         ),
         // The custom effects that `setEffect` takes, and the floats of each one's uniforms, which
@@ -1579,6 +1657,14 @@ pub fn typescript() -> String {
         ),
         ("CALL_VALUE", &[("COUNT", call_value::COUNT)]),
         (
+            "FOG_VOLUME_VALUE",
+            &[
+                ("MAX", fog_volume_value::MAX),
+                ("STRIDE", fog_volume_value::STRIDE),
+                ("COUNT", fog_volume_value::COUNT),
+            ],
+        ),
+        (
             "ENVIRONMENT_VALUE",
             &[
                 ("INTENSITY", environment_value::INTENSITY),
@@ -1597,6 +1683,8 @@ pub fn typescript() -> String {
                 ("ENVIRONMENT_WEIGHT", light_probe_value::ENVIRONMENT_WEIGHT),
                 ("LIVE_BOUNCE", light_probe_value::LIVE_BOUNCE),
                 ("SEES_SKY", light_probe_value::SEES_SKY),
+                ("LAMP_INTENSITY", light_probe_value::LAMP_INTENSITY),
+                ("LATER_BOUNCES", light_probe_value::LATER_BOUNCES),
                 ("COUNT", light_probe_value::COUNT),
             ],
         ),
@@ -1793,6 +1881,7 @@ pub fn typescript() -> String {
                 ("SINGLE_COMPOSITE", null3d_render::scope::SINGLE_COMPOSITE),
                 ("CLOUDS", null3d_render::scope::CLOUDS),
                 ("MOTION_BLUR", null3d_render::scope::MOTION_BLUR),
+                ("CAPSULE_SHADOWS", null3d_render::scope::CAPSULE_SHADOWS),
             ],
         ),
         // The draw list's codes that `createTexture` takes, so the sketch thread needs no import of
@@ -1835,6 +1924,25 @@ pub fn typescript() -> String {
                 ("READ_AS_ARRAY", texture_option::READ_AS_ARRAY),
                 ("DEFAULT_UPLOAD_BUDGET", DEFAULT_UPLOAD_BUDGET),
                 ("DEFAULT_MAX_ANISOTROPY", DEFAULT_MAX_ANISOTROPY),
+            ],
+        ),
+        (
+            "MEMORY_LIMIT",
+            &[
+                ("GEOMETRY", memory_limit::GEOMETRY),
+                ("SHADOWS", memory_limit::SHADOWS),
+            ],
+        ),
+        (
+            "MEMORY_COST",
+            &[
+                ("DROPPED_MESH_LEVELS", memory_cost::DROPPED_MESH_LEVELS),
+                ("SHADOWS", memory_cost::SHADOWS),
+                ("SHADOWS_WANTED", memory_cost::SHADOWS_WANTED),
+                ("GEOMETRY_ROOM", memory_cost::GEOMETRY_ROOM),
+                ("GEOMETRY_WANTED", memory_cost::GEOMETRY_WANTED),
+                ("TEXTURES_WANTED", memory_cost::TEXTURES_WANTED),
+                ("PASS_TARGETS", memory_cost::PASS_TARGETS),
             ],
         ),
         (
@@ -2032,6 +2140,7 @@ pub fn typescript() -> String {
                 ("DISTANCE", level_switch::DISTANCE),
                 ("COVERAGE", level_switch::COVERAGE),
                 ("CARDS", level_switch::CARDS),
+                ("ERROR_FLAT_TO_SUN", level_switch::ERROR_FLAT_TO_SUN),
             ],
         ),
         (

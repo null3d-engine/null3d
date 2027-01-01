@@ -245,6 +245,7 @@ describe('WebGL2 texture-unit allocator', () => {
 		const program: Program = {
 			program: {} as WebGLProgram,
 			source: { vertex: stage([]), fragment },
+			picked: { vertex: stage([]), fragment },
 			shaders: [],
 			firstInstance: null,
 			firstInstanceValue: 0,
@@ -346,6 +347,7 @@ describe('WebGL2 programs that a driver optimized', () => {
 		const program: Program = {
 			program: {} as WebGLProgram,
 			source: { vertex, fragment },
+			picked: { vertex, fragment },
 			shaders: [],
 			firstInstance: null,
 			firstInstanceValue: 0,

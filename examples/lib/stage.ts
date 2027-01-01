@@ -13,6 +13,7 @@ import {
 	type CloudLayers,
 	type DirectionalLight,
 	type Environment,
+	type LocalFogVolumeOptions,
 	type Lut,
 	type SketchContext,
 	type StarMap,
@@ -304,11 +305,11 @@ export interface StageOptions {
 	 */
 	cloudClock?: number;
 	/**
-	 * A factor on each channel of the fog's color while the sun stands high, such as a cool tint that
-	 * keeps the haze blue on a clear day. It fades out as the sun sinks, so the low sun colors the
-	 * haze alone. The default is none.
+	 * True for a scene whose fog takes the sky's own color in each direction of the view, so the far
+	 * land fades into the sky behind it. On the Low preset it takes one haze color of the same sky.
+	 * The studio keeps its own fog color. The default is the hour's one color of the air.
 	 */
-	fogTint?: readonly [number, number, number];
+	skyFog?: boolean;
 	/** The factor of the air's own haze on far objects. The default is 1, the real air. */
 	aerialPerspective?: number;
 	/** The factor of the air's ozone, which deepens the blue of the twilight sky. Left out, the sky's own. */
@@ -345,17 +346,17 @@ export interface StageOptions {
 	 */
 	volumetric?: { intensity: number; anisotropy: number; distance: number };
 	/**
+	 * Boxes of local mist in the volumetric fog, which the stage passes to the scene with every fog
+	 * it writes so a mood never drops them. They draw only while `volumetric` draws and the fog is
+	 * on. The default is none.
+	 */
+	volumes?: readonly LocalFogVolumeOptions[];
+	/**
 	 * Fog that thins with height, for a scene that stands over a low haze, such as an island over a
 	 * sea of cloud: the fog has the hour's density at `height` and thins above it by a factor of e
 	 * every 1 / `falloff` meters. The studio keeps its even fog. The default is an even fog.
 	 */
 	fogHeight?: { height: number; falloff: number };
-	/**
-	 * How far the fog's color moves toward a grey of its own brightness, from 0, the air's color, to
-	 * 1, for a scene whose haze should weaken far colors without tinting them. The air's color that
-	 * the stage gives the scene stays the hour's. The default is 0.
-	 */
-	fogGrey?: number;
 	/**
 	 * The curve of the outdoor fog over distance: `'exp2'` for a scene whose near ground should stay
 	 * clear while its far things haze, as the fog grows with the square of the distance. The studio
@@ -456,8 +457,10 @@ export interface Stage {
 	 */
 	readonly lamps: number;
 	/**
-	 * The linear color of the air at the horizon now, which the fog takes: a scene's own haze takes
-	 * it too, so it matches the sky.
+	 * The linear color of the air now: the sky's mean light at the hour. The fog takes it, unless
+	 * the scene sets `skyFog`, whose fog takes the sky's color by direction. That fog holds to about
+	 * the same light over near things, so a cloud or a spray that takes this color stands in the same
+	 * air. Only its hue does not turn with the view.
 	 */
 	readonly airColor: readonly [number, number, number];
 	/**
@@ -488,6 +491,16 @@ export interface Stage {
 	 * the fog stays as the hour sets it, and a scene without lit fog keeps no shafts.
 	 */
 	setShafts(on: boolean): void;
+	/**
+	 * Changes the factor of the air's own scattering on far objects, such as 0 for a scene that
+	 * lightens in the lowest quality tier. It stays so in every later mood and frame.
+	 */
+	setAerialPerspective(factor: number): void;
+	/**
+	 * Replaces the boxes of local mist that the stage passes to the scene with every fog it writes.
+	 * An empty list draws none. It stays so in every later mood and frame.
+	 */
+	setVolumes(volumes: readonly LocalFogVolumeOptions[]): void;
 }
 
 /** True for a mood name. */
@@ -544,12 +557,10 @@ export function createMoods(
 		backdrop,
 		haze = {},
 		exposureAt = {},
-		fogTint = [1, 1, 1],
 		sunAt = {},
 		sunTintAt = {},
 		environmentAt = {},
 		backgroundFog = 0,
-		fogGrey = 0,
 		exposureScale = 1,
 		environmentScale = 1,
 		sunScale = 1,
@@ -625,6 +636,8 @@ export function createMoods(
 	let shafts = options.volumetric !== undefined;
 	/** True while the scene takes its environment light from the background. */
 	const lit = () => shown.sky && shown.environment;
+	/** The color that the fog takes while it does not take the sky's. */
+	const fogColor: Vec3 = [0, 0, 0];
 	/**
 	 * The settings that the look is written through: one object per call, written in place. The
 	 * engine reads each call's values as it takes them, so a stage that builds fresh objects every
@@ -654,11 +667,12 @@ export function createMoods(
 		roomOptions: { blur: 0.7, intensity: 0.18 },
 		environment: { intensity: 1 },
 		fog: {
-			color: [0, 0, 0] as Vec3,
+			color: fogColor as Vec3 | undefined,
 			density: fogDensity,
 			sunGlow: 0,
 			background: Math.min(1, Math.max(0, backgroundFog)),
 			...(options.volumetric === undefined ? {} : { volumetric: options.volumetric }),
+			...(options.volumes === undefined ? {} : { volumes: options.volumes }),
 			...(options.fogHeight === undefined
 				? {}
 				: { height: options.fogHeight.height, heightFalloff: options.fogHeight.falloff }),
@@ -791,9 +805,6 @@ export function createMoods(
 		const sunHeight = day.atmosphere.sunPosition[1] as number;
 		nextSource = sunHeight > 0 ? 'sunPosition' : 'moonPosition';
 		const daylight = noonExposure * (1 + LOW_SUN_OPEN * smoothstep(0.45, 0.08, sunHeight));
-		const high = smoothstep(0.08, 0.45, sunHeight);
-		for (let k = 0; k < 3; k++)
-			target.fog[k] = (target.fog[k] as number) * blend(1, fogTint[k] as number, high);
 		target.lamps = lampShare(sunHeight);
 		target.night = nightEye * nightShare(sunHeight);
 		target.exposure =
@@ -956,12 +967,8 @@ export function createMoods(
 		sun.setIntensity(strength());
 		if (shown.fog) {
 			// The fog's color is kept apart from the eased one, since the studio writes its own.
-			const fog = look.fog.color;
-			const air = current.fog;
-			const grey =
-				0.2126 * (air[0] as number) + 0.7152 * (air[1] as number) + 0.0722 * (air[2] as number);
-			for (let k = 0; k < 3; k++)
-				fog[k] = (air[k] as number) + (grey - (air[k] as number)) * fogGrey;
+			for (let k = 0; k < 3; k++) fogColor[k] = current.fog[k] as number;
+			look.fog.color = options.skyFog ? undefined : fogColor;
 			look.fog.density = current.density;
 			look.fog.sunGlow = current.glow;
 			if (options.fogHeight) look.fog.heightFalloff = options.fogHeight.falloff;
@@ -991,9 +998,8 @@ export function createMoods(
 			look.fog.density = options.studioFog ?? STUDIO_FOG_DENSITY;
 			if (options.fogHeight) look.fog.heightFalloff = 0;
 			if (options.fogCurve) look.fog.curve = 'exponential';
-			look.fog.color[0] = STUDIO_FOG[0];
-			look.fog.color[1] = STUDIO_FOG[1];
-			look.fog.color[2] = STUDIO_FOG[2];
+			for (let k = 0; k < 3; k++) fogColor[k] = STUDIO_FOG[k] as number;
+			look.fog.color = fogColor;
 			writeShafts();
 			scene.setFog(look.fog);
 		}
@@ -1130,6 +1136,19 @@ export function createMoods(
 		setShafts(on) {
 			shafts = on && options.volumetric !== undefined;
 			// The frame writes the fog every time the look moves, so ask for it now.
+			needsLook = true;
+			still = false;
+			if (mood === 'Studio') toStudio();
+			else apply();
+		},
+		setAerialPerspective(factor) {
+			// The sky keeps its own call in every frame, so the new factor reaches it at once.
+			(look.background.atmosphere as { aerialPerspective?: number }).aerialPerspective = factor;
+			if (mood === 'Studio') toStudio();
+			else apply();
+		},
+		setVolumes(volumes) {
+			(look.fog as { volumes?: readonly LocalFogVolumeOptions[] }).volumes = volumes;
 			needsLook = true;
 			still = false;
 			if (mood === 'Studio') toStudio();

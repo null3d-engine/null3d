@@ -132,6 +132,24 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
+/// Keeps the `cap` best of the `kept` lights of `visible`: those that give the camera the most
+/// light by `estimates`, and of equal ones, or without estimates, those whose edge lies nearest.
+fn keep_best(kept: &mut Vec<u32>, visible: &[VisibleLight], estimates: Option<&[f32]>, cap: usize) {
+    let estimate = |i: u32| estimates.map_or(0.0, |all| all[i as usize]);
+    let near_edge = |i: u32| {
+        let light = &visible[i as usize];
+        dot(light.position, light.position).sqrt() - light.range
+    };
+    if cap > 0 && kept.len() > cap {
+        kept.select_nth_unstable_by(cap - 1, |&a, &b| {
+            estimate(b)
+                .total_cmp(&estimate(a))
+                .then_with(|| near_edge(a).total_cmp(&near_edge(b)))
+        });
+    }
+    kept.truncate(cap);
+}
+
 /// The distance from the camera to the nearest point of the area between `p - a` and `p + a`,
 /// and `a`'s length: `p` relative to the camera, and `a` a half side.
 fn along_side(p: [f32; 3], a: [f32; 3]) -> ([f32; 3], f32) {
@@ -801,13 +819,7 @@ impl LightGrid {
         nearest.clear();
         nearest.extend((0..visible.len() as u32).filter(|&i| weights[i as usize] > 0.0));
         if nearest.len() > cap {
-            let near_edge = |i: &u32| {
-                let light = &visible[*i as usize];
-                let [x, y, z] = light.position;
-                (x * x + y * y + z * z).sqrt() - light.range
-            };
-            nearest.select_nth_unstable_by(cap - 1, |a, b| near_edge(a).total_cmp(&near_edge(b)));
-            nearest.truncate(cap);
+            keep_best(nearest, visible, None, cap);
             nearest.sort_unstable();
         }
         self.lights.extend(nearest.iter().map(|&i| {
@@ -852,19 +864,7 @@ impl LightGrid {
                     0.0
                 }
             }));
-            let near_edge = |i: u32| {
-                let light = &visible[i as usize];
-                dot(light.position, light.position).sqrt() - light.range
-            };
-            let rank = |a: &u32, b: &u32| {
-                let (ea, eb) = (estimates[*a as usize], estimates[*b as usize]);
-                eb.total_cmp(&ea)
-                    .then_with(|| near_edge(*a).total_cmp(&near_edge(*b)))
-            };
-            if area_cap > 0 {
-                nearest.select_nth_unstable_by(area_cap - 1, rank);
-            }
-            nearest.truncate(area_cap);
+            keep_best(nearest, visible, Some(estimates), area_cap);
         }
         for &i in nearest.iter() {
             weights[i as usize] = 1.0;

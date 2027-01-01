@@ -5,9 +5,9 @@ import {
 	FORMAT_RG11B10_UFLOAT,
 	FORMAT_RGBA16_FLOAT,
 	PERMUTATION_DRAW_INDEX,
-	PERMUTATION_HALF,
 	PERMUTATION_TONE_MAP,
 } from '../generated/gpu';
+import { presetSettings, QUALITY_PRESETS } from '../quality/presets';
 import type { Tier } from '../render/renderer';
 import {
 	type AntialiasMode,
@@ -54,8 +54,10 @@ const webgpu = (storageBindingBytes: number): Omit<CoreDevice, 'outputs'> => ({
 	occlusionTargets: true,
 	motionTargets: [true, true],
 	transparent: false,
+	brightest: 1,
 	shaderBits: 0,
 	cellCulling: true,
+	leaveOutUnseen: true,
 	joinEffects: true,
 	depthPrepass: false,
 	prepassColor: C.PREPASS_COLOR_LOAD,
@@ -116,14 +118,15 @@ const PLAIN: DeviceOptions = {
 	freshShaders: false,
 	compression: undefined,
 	cells: true,
+	unseen: true,
 	join: true,
 	skinning: 'vertex',
 	indexInstances: false,
 	direct: 'auto',
 	shadowDepthBits: 16,
 	hdr: true,
+	hdrDisplay: undefined,
 	sceneFormat: undefined,
-	half: undefined,
 	antialias: 'msaa',
 	transparent: false,
 	depthPrepass: false,
@@ -141,6 +144,29 @@ const PLAIN: DeviceOptions = {
 /** The scene color format on a tier for a page with the plain options and these changes. */
 const formatOn = (tier: Tier, device: DeviceReport, options: Partial<DeviceOptions> = {}) =>
 	sceneColorFormat(tier, device, { ...PLAIN, ...options });
+
+describe('light brighter than white', () => {
+	const shows = (tier: Tier, more: Partial<DeviceOptions>, extendedCanvas = true) => {
+		const facts = report({});
+		return coreDevice(
+			tier,
+			{ ...facts, webgpu: { ...facts.webgpu, extendedCanvas } },
+			{ ...PLAIN, brightLight: true, hdrScreen: () => true, ...more },
+		).brightest;
+	};
+
+	it('reaches a WebGPU canvas in HDR color, and no other', () => {
+		expect(shows('webgpu', {})).toBe(4);
+		expect(shows('webgpu', { brightLight: { brightest: 2 } })).toBe(2);
+		expect(shows('webgpu', { brightLight: undefined })).toBe(1);
+		expect(shows('webgpu', { hdrScreen: () => false })).toBe(1);
+		expect(shows('webgpu', { hdrDisplay: false })).toBe(1);
+		expect(shows('webgpu', { hdr: false })).toBe(1);
+		expect(shows('webgpu', {}, false)).toBe(1);
+		expect(shows('webgpu-compat', { antialias: 'fxaa' })).toBe(1);
+		expect(shows('webgl2', {})).toBe(1);
+	});
+});
 
 describe('sceneColorFormat', () => {
 	const small = ['rg11b10ufloat-renderable'];
@@ -249,6 +275,39 @@ describe('sceneColorFormat', () => {
 			C.CAPABILITY_TRANSIENT_ATTACHMENTS | F16,
 		);
 		expect(coreDevice('webgpu', report({}), PLAIN).capabilities).toBe(F16);
+	});
+
+	it('draws FXAA on every preset but Ultra on each kind of device and GPU path, unless the page asks (D-556)', () => {
+		const withThem = report({});
+		withThem.webgpu.transientAttachments = true;
+		const codes = {
+			none: C.ANTIALIAS_NONE,
+			fxaa: C.ANTIALIAS_FXAA,
+			msaa: C.ANTIALIAS_MSAA,
+		} as const;
+		for (const tier of ['webgpu', 'webgpu-compat', 'webgl2'] as const)
+			for (const given of [report({}), withThem])
+				for (const kind of ['phone', 'tablet', 'desktop'] as const) {
+					const mobile = kind !== 'desktop';
+					// A phone or tablet that would keep MSAA's samples in memory draws FXAA on WebGPU (D-450).
+					const keepsSamples = mobile && tier !== 'webgl2' && !given.webgpu.transientAttachments;
+					const ultra = keepsSamples ? codes.fxaa : codes.msaa;
+					for (const page of [undefined, 'none', 'fxaa', 'msaa'] as const) {
+						const drawn = QUALITY_PRESETS.map((preset) => {
+							const { antialias } = presetSettings(preset, { antialias: page }, tier);
+							return coreDevice(tier, given, { ...PLAIN, mobile, antialias }).antialias;
+						});
+						const asked = page === 'msaa' ? ultra : page && codes[page];
+						expect([tier, kind, page, ...drawn]).toEqual([
+							tier,
+							kind,
+							page,
+							...(asked === undefined
+								? [codes.fxaa, codes.fxaa, codes.fxaa, ultra]
+								: [asked, asked, asked, asked]),
+						]);
+					}
+				}
 	});
 
 	it('smooths with FXAA on a phone or tablet whose device keeps multisampled targets', () => {
@@ -427,6 +486,14 @@ describe('coreDevice on WebGL2', () => {
 		for (const tier of ['webgl2', 'webgpu'] as const) {
 			expect(coreDevice(tier, report({}), PLAIN).cellCulling).toBe(true);
 			expect(coreDevice(tier, report({}), off).cellCulling).toBe(false);
+		}
+	});
+
+	it('leaves out the buckets a view does not see unless ?unseen=off asks it not to', () => {
+		const off: DeviceOptions = { ...PLAIN, unseen: false };
+		for (const tier of ['webgl2', 'webgpu'] as const) {
+			expect(coreDevice(tier, report({}), PLAIN).leaveOutUnseen).toBe(true);
+			expect(coreDevice(tier, report({}), off).leaveOutUnseen).toBe(false);
 		}
 	});
 
@@ -617,21 +684,6 @@ describe('the permutation bits that a device fixes', () => {
 		// Compatibility mode draws HDR color with one sample per pixel.
 		const fxaa: DeviceOptions = { ...PLAIN, antialias: 'fxaa' };
 		expect(coreDevice('webgpu-compat', report({}), fxaa).shaderBits).toBe(0);
-	});
-
-	it('hold half precision only where ?half=on asks for it and the device can draw it', () => {
-		const half: DeviceOptions = { ...PLAIN, half: true };
-		const f16 = report({}, ['shader-f16']);
-		expect(coreDevice('webgpu', f16, half).shaderBits).toBe(PERMUTATION_HALF);
-		expect(coreDevice('webgpu-compat', f16, half).shaderBits).toBe(
-			PERMUTATION_TONE_MAP | PERMUTATION_HALF,
-		);
-		expect(coreDevice('webgpu', report({}), half).shaderBits).toBe(0);
-		expect(coreDevice('webgl2', report({}), half).shaderBits).toBe(PERMUTATION_HALF);
-		for (const tier of ['webgpu', 'webgl2'] as const) {
-			expect(coreDevice(tier, f16, PLAIN).shaderBits).toBe(0);
-			expect(coreDevice(tier, f16, { ...PLAIN, half: false }).shaderBits).toBe(0);
-		}
 	});
 });
 

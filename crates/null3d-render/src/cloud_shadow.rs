@@ -27,13 +27,15 @@
 
 use null3d_gpu::drawlist::{
     DrawList, NO_TARGET, Op, address, buffer_usage as usage, compare, format,
-    layout as bind_layout, pass_flags, resource_kind, state_flags, template, texture_usage, view,
+    layout as bind_layout, pass_flags, resource_kind, sizes, state_flags, template, texture_usage,
+    view,
 };
 use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::bloom::{bytes_of, rows_before};
 use crate::cloud_layers::{CloudLayers, MOST_LAYERS};
 use crate::frame::{LINEAR_LEVEL, RecordError, SceneSettings, UploadArena, clamp_sampler};
+use crate::id_table::IdRow;
 use crate::physical_sky::{
     Atmosphere, BOTTOM_RADIUS, SkyUniform, UNIFORM_BYTES, cloud_group, unit,
 };
@@ -57,9 +59,10 @@ const SET_FADE: [f32; 2] = [-0.2, 0.0];
 /// Where the volumetric tier's clouds without a height of their own start and end, as shares of the
 /// height that the shadows give them: the slab that `null3d::cloud_volume` marches.
 const SLAB: [f32; 2] = [0.55, 1.45];
-/// How many times the drawn depth of a cloud its shade counts. The sky draws every cloud thinner than
-/// a real one, so that a march finds its edges. With this factor the shade agrees with the eye: a
-/// cloud that hides the blue behind it leaves the ground little of the sun, and a veil leaves most.
+/// How many times the depth of a cloud, as its settings give it, its shade counts. The settings give
+/// every cloud less depth than a real one has. With this factor the shade agrees with the eye where
+/// clouds draw flat. The marches show the eye a denser cloud, so there a thin cloud shades less than
+/// it hides.
 const SHADE_DEPTH: f32 = 10.0;
 /// The least depth, in kilometres, over which a receiver enters a layer's shadow, so a sheet of no
 /// thickness has no hard edge in height.
@@ -144,6 +147,23 @@ pub(crate) struct CloudShadowIds {
     pub offset: u32,
 }
 
+impl CloudShadowIds {
+    /// Takes the ids of the pass's own objects from `ids`. The noise field with its sampler and
+    /// the frame's shadow `settings` are the builder's.
+    pub(crate) const fn take(ids: &mut IdRow, noise: [u32; 2], settings: u32) -> Self {
+        Self {
+            buffers: ids.buffers(2),
+            view: ids.textures(1),
+            groups: ids.groups(3),
+            blanks: ids.textures(2),
+            blank_sampler: ids.samplers(1),
+            noise,
+            settings,
+            offset: sizes::SHADOW_CLOUDS_OFFSET,
+        }
+    }
+}
+
 /// The map's draw and what the GPU holds of it.
 #[derive(Debug)]
 pub(crate) struct CloudShadowPass {
@@ -151,10 +171,12 @@ pub(crate) struct CloudShadowPass {
     /// True on WebGL2, which counts rows from the bottom.
     rows_from_bottom: bool,
     pipeline: Option<u32>,
-    /// True once the GPU has the buffers, the texels and the group without the noise field, and once
-    /// it has the group with the field.
+    /// True once the GPU has the buffers, the texels and the group without the noise field.
     created: bool,
-    marches: bool,
+    /// The texture of the towers' shapes that the group with the noise field holds, once the GPU has
+    /// that group: 0 for clouds without towers. The fields may go and come back between two maps that
+    /// march, so a map without them forgets the group.
+    marched: Option<u32>,
     /// The array that the view shows a layer of, with its generation.
     viewed: Option<(u32, u32)>,
     /// The values that the map on the GPU was drawn with and the texels along each side that they
@@ -253,7 +275,12 @@ fn casting(settings: &SceneSettings) -> Option<(&CloudShadows, Atmosphere, u32)>
             0,
         ));
     }
-    Some((shadows, sky?, settings.cloud_steps()))
+    // The physical sky draws the shapes of the layers' towers. Where another sky stands in for it, the
+    // layers shade as sheets.
+    let sky = sky?;
+    let marched = !sky.clouds.on || settings.physical_sky().is_some();
+    let steps = if marched { settings.cloud_steps() } else { 0 };
+    Some((shadows, sky, steps))
 }
 
 /// How much of the light that the clouds scatter each layer of `atmosphere` leaves out of the
@@ -382,7 +409,7 @@ impl CloudShadowPass {
             rows_from_bottom,
             pipeline: None,
             created: false,
-            marches: false,
+            marched: None,
             viewed: None,
             drawn: None,
             written: None,
@@ -408,14 +435,16 @@ impl CloudShadowPass {
     }
 
     /// Records the frame's map, when it differs from the one on the GPU, and the receivers' values.
-    /// `built` says whether the map's pipeline draws in this frame: while it does not, the
-    /// receivers see no shadow.
+    /// `bubbles` is the texture of the shapes of the layered clouds' towers, once it holds them.
+    /// `built` says whether the map's pipeline draws in this frame. While it does not, and while
+    /// clouds that march wait for their towers, the receivers see no shadow.
     pub(crate) fn record(
         &mut self,
         list: &mut DrawList,
         arena: &mut UploadArena,
         settings: &SceneSettings,
         camera: [f32; 3],
+        bubbles: Option<u32>,
         built: impl Fn(u32) -> bool,
     ) -> Result<(), RecordError> {
         let array = settings
@@ -423,8 +452,16 @@ impl CloudShadowPass {
             .array()
             .zip(settings.probes().array_size());
         let pipeline = self.pipeline.filter(|&id| built(id));
-        let made = match (casting(settings), array, pipeline) {
-            (Some((shadows, atmosphere, steps)), Some((array, size)), Some(pipeline)) => {
+        let cast = casting(settings).and_then(|(shadows, atmosphere, steps)| {
+            let towers = match (steps > 0, atmosphere.clouds.on) {
+                (false, _) => None,
+                (true, false) => Some(0),
+                (true, true) => Some(bubbles?),
+            };
+            Some((shadows, atmosphere, steps, towers))
+        });
+        let made = match (cast, array, pipeline) {
+            (Some((shadows, atmosphere, steps, towers)), Some((array, size)), Some(pipeline)) => {
                 let [x, y, z, _] = settings.sun_direction();
                 let share = MAP_SIZE as f32 / size as f32;
                 let sun = [-x, -y, -z];
@@ -435,7 +472,7 @@ impl CloudShadowPass {
                 values_of(shadows, &atmosphere, sun, camera, share, steps, anchor).map(
                     |((map, sky), receiver)| {
                         let values = (MapUniform { scattered, ..map }, sky);
-                        (values, receiver, (array, size), pipeline, steps > 0)
+                        (values, receiver, (array, size), pipeline, towers)
                     },
                 )
             }
@@ -445,13 +482,13 @@ impl CloudShadowPass {
             }
         };
         let receiver = made.map_or_else(ReceiverUniform::default, |(_, receiver, ..)| receiver);
-        if let Some((values, _, array, pipeline, marches)) = made {
+        if let Some((values, _, array, pipeline, towers)) = made {
             let side = if receiver.down[3] < 1.0 / LEAST_REACH {
                 MAP_SIZE
             } else {
                 MEAN_SIZE
             };
-            self.draw_map(list, arena, (values, side), array, pipeline, marches)?;
+            self.draw_map(list, arena, (values, side), array, pipeline, towers)?;
         }
         // The buffer starts as zeros, which turn the shadows off, so a scene that never had them
         // writes nothing.
@@ -517,25 +554,29 @@ impl CloudShadowPass {
                 MAP_BYTES,
             ],
         )?;
-        self.create_group(list, 2, [ids.blanks, ids.blank_sampler])?;
+        self.create_group(list, 2, 0, [ids.blanks, ids.blank_sampler])?;
         self.created = true;
         Ok(())
     }
 
-    /// Makes the group at `place` that holds the clouds' values with the noise field `noise`.
+    /// Makes the group at `place` that holds the clouds' values with the noise field `noise` and the
+    /// texture `bubbles` of the towers' shapes, 0 for none.
     fn create_group(
         &self,
         list: &mut DrawList,
         place: u32,
+        bubbles: u32,
         noise: [u32; 2],
     ) -> Result<(), RecordError> {
         let ids = self.ids;
+        let blank = ids.blanks + 1;
+        let bubbles = if bubbles == 0 { blank } else { bubbles };
         list.push(
             Op::CreateBindGroup,
             &cloud_group(
                 ids.groups + place,
                 ids.buffers + 1,
-                [ids.blanks + 1; 3],
+                [blank, bubbles, blank],
                 [ids.blank_sampler; 2],
                 noise,
             ),
@@ -550,15 +591,17 @@ impl CloudShadowPass {
         drawing: (Values, u32),
         (array, size): ((u32, u32), u32),
         pipeline: u32,
-        marches: bool,
+        towers: Option<u32>,
     ) -> Result<(), RecordError> {
         let ids = self.ids;
         if !self.created {
             self.create(list)?;
         }
-        if marches && !self.marches {
-            self.create_group(list, 1, ids.noise)?;
-            self.marches = true;
+        if self.marched != towers {
+            if let Some(bubbles) = towers {
+                self.create_group(list, 1, bubbles, ids.noise)?;
+            }
+            self.marched = towers;
         }
         if self.viewed != Some(array) {
             if self.viewed.is_some() {
@@ -606,7 +649,7 @@ impl CloudShadowPass {
         list.push(Op::SetBindGroup, &[0, ids.groups, 0])?;
         list.push(
             Op::SetBindGroup,
-            &[1, ids.groups + if marches { 1 } else { 2 }, 0],
+            &[1, ids.groups + if towers.is_some() { 1 } else { 2 }, 0],
         )?;
         list.push(Op::Draw, &[3, 1, 0, 0])?;
         list.push(Op::EndRenderPass, &[])?;
@@ -909,17 +952,28 @@ mod tests {
     #[test]
     fn the_shade_reads_the_clouds_that_the_sky_marches() {
         let source = include_str!("../../null3d-shaders/wgsl/lib/cloud_volume.wgsl");
-        // The view's march and the shade's each hold these, so a change to one must reach the other.
-        for shared in [
-            "smoothstep(0.0, 0.22, height) * (1.0 - smoothstep(0.72, 1.0, height))",
-            "let vertical = height * 16.0 + drift * 0.15;",
-            "let shape = n.r * 0.65 + n.g * 0.35;",
-            "cloud_body(shape + n.b * 0.12 - threshold, cloud_lost_variance(level))",
-            "(0.55 + 0.9 * height)",
+        // The view's march and the shade's each take the body and its thin floor and ceiling from
+        // the same functions, at the same heights.
+        let body = |name: &str| {
+            let start = source.find(&format!("fn {name}(")).expect(name);
+            let end = source[start..].find("\n}\n").expect(name);
+            &source[start..start + end]
+        };
+        for (name, shared) in [
+            ("cloud_step", "cloud_profile(height)"),
+            ("cloud_step", "cloud_excess(p, height, "),
+            ("cloud_way_bank", "cloud_bank(across, "),
+            ("cloud_depth_along", "cloud_profile(height)"),
+            ("cloud_depth_along", "cloud_excess(p, height, "),
+            (
+                "cloud_depth_along",
+                "cloud_bank(across, drift, cover, level)",
+            ),
         ] {
-            assert_eq!(source.matches(shared).count(), 2, "{shared}");
+            assert_eq!(body(name).matches(shared).count(), 1, "{name}: {shared}");
         }
-        assert!(source.contains("plane * 0.55") && source.contains("plane * 0.9;"));
+        assert!(source.contains("const SLAB_FLOOR: f32 = 0.55;"));
+        assert!(source.contains("const SLAB_DEPTH: f32 = 0.9;"));
         assert_eq!(SLAB, [0.55, 0.55 + 0.9]);
     }
 

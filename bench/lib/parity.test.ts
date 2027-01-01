@@ -377,8 +377,6 @@ describe('feature scenes', () => {
 			'shadows',
 			'bloom-soft',
 			'bloom-strong',
-			'ao-default',
-			'ao-wide',
 			'lut-vignette',
 			'outline-plain',
 			'outline-hidden',
@@ -512,19 +510,19 @@ describe('the scenes', () => {
 describe('the pages', () => {
 	test('each hold page lives in its engine folder with its GPU switch, hold mode and preset', () => {
 		expect(holdPagePath('s1', 'threejs-webgl')).toBe(
-			'/bench/pages/threejs/s1.html?renderer=webgl&hold&preset=high',
+			'/bench/pages/threejs/s1.html?renderer=webgl&hold&preset=high&aa=msaa',
 		);
 		expect(holdPagePath('s1-static', 'threejs-webgpu')).toBe(
-			'/bench/pages/threejs/s1-static.html?renderer=webgpu&hold&preset=high',
+			'/bench/pages/threejs/s1-static.html?renderer=webgpu&hold&preset=high&aa=msaa',
 		);
 		expect(holdPagePath('s2', 'null3d-webgl2')).toBe(
-			'/bench/pages/null3d/s2.html?gpu=webgl2&hold&preset=high',
+			'/bench/pages/null3d/s2.html?gpu=webgl2&hold&preset=high&aa=msaa',
 		);
 		expect(holdPagePath('s2', 'null3d-webgpu')).toBe(
-			'/bench/pages/null3d/s2.html?gpu=webgpu&hold&preset=high',
+			'/bench/pages/null3d/s2.html?gpu=webgpu&hold&preset=high&aa=msaa',
 		);
 		expect(holdPagePath('s1', 'null3d-compat')).toBe(
-			'/bench/pages/null3d/s1.html?gpu=compat&hold&preset=high',
+			'/bench/pages/null3d/s1.html?gpu=compat&hold&preset=high&aa=msaa',
 		);
 		expect(pagePath('s1', 'scene-code', 'n=1000')).toBe('/bench/pages/scene-code/s1.html?n=1000');
 	});
@@ -545,8 +543,6 @@ describe('the pages', () => {
 			'null3d-webgl2-low',
 			'null3d-webgpu-cells-off',
 			'null3d-webgl2-cells-off',
-			'null3d-webgpu-half',
-			'null3d-webgl2-half',
 			'null3d-webgpu-prepass',
 			'null3d-webgl2-prepass',
 			'null3d-webgpu-index',
@@ -600,15 +596,6 @@ describe('the pages', () => {
 		);
 		expect(pagePath('s1-cells', 'null3d-webgpu-cells-off')).toBe(
 			'/bench/pages/null3d/s1-cells.html?gpu=webgpu&cells=off',
-		);
-	});
-
-	test('runs the half precision pages on the pipelined pages with the half switch', () => {
-		expect(pagePath('s4', 'null3d-webgpu-half', 'seconds=2')).toBe(
-			'/bench/pages/null3d/s4.html?gpu=webgpu&half=on&seconds=2',
-		);
-		expect(pagePath('s3', 'null3d-webgl2-half')).toBe(
-			'/bench/pages/null3d/s3.html?gpu=webgl2&half=on',
 		);
 	});
 
@@ -674,8 +661,6 @@ describe('the pages', () => {
 			'null3d-webgl2-low',
 			'null3d-webgpu-cells-off',
 			'null3d-webgl2-cells-off',
-			'null3d-webgpu-half',
-			'null3d-webgl2-half',
 			'null3d-webgpu-prepass',
 			'null3d-webgl2-prepass',
 			'null3d-webgpu-index',
@@ -714,8 +699,6 @@ describe('the pages', () => {
 			'webgl2',
 			'webgpu',
 			'webgpu',
-			'webgpu',
-			'webgl2',
 			'webgpu',
 			'webgl2',
 			'webgpu',
@@ -830,7 +813,7 @@ describe('parseParityArgs', () => {
 			'shadows=3',
 		);
 		expect(holdPagePath('s2', 'null3d-webgpu', 'shadows=3')).toBe(
-			'/bench/pages/null3d/s2.html?gpu=webgpu&hold&preset=high&shadows=3',
+			'/bench/pages/null3d/s2.html?gpu=webgpu&hold&preset=high&aa=msaa&shadows=3',
 		);
 		expect(() => parseParityArgs(['--switches', '?shadows=3'])).toThrow(
 			'--switches: give page switches without the ?',

@@ -26,14 +26,17 @@
 //! off, nothing of it is made or recorded.
 
 use null3d_gpu::drawlist::{
-    DrawList, NO_TARGET, Op, address, buffer_usage as usage, compare, format,
-    layout as bind_layout, pass_flags, resource_kind, state_flags, template, texture_usage, view,
+    DrawList, NO_TARGET, Op, buffer_usage as usage, format, layout as bind_layout, pass_flags,
+    resource_kind, state_flags, template, texture_usage, view,
 };
 use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::bloom::{Area, CornerMap, bytes_of};
-use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
-use crate::graph::{RenderScale, Size};
+use crate::frame::{RecordError, SceneSettings, UploadArena, create_shared_objects};
+use crate::frame_graph::Planned;
+use crate::frame_step::{Feature, FinalStep, StepDevice, StepInput, StepView};
+use crate::graph::Size;
+use crate::id_table::IdRow;
 use crate::pipelines::{BuildsAhead, Created, DepthBias, PipelineCache, PipelineKey};
 
 /// How the meter averages the scene's brightness.
@@ -203,6 +206,25 @@ pub(crate) struct ExposureIds {
     pub(crate) compute: Option<ComputeIds>,
 }
 
+impl ExposureIds {
+    /// Takes the ids of the meter's objects from `ids`, those of its compute path among them.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            sampler: ids.samplers(1),
+            cells: ids.textures(1),
+            texel: ids.textures(1),
+            stored: ids.textures(1),
+            first_group: ids.groups(GROUPS),
+            compute: Some(ComputeIds {
+                histogram: ids.buffers(1),
+                state: ids.buffers(1),
+                pipelines: [ids.pipelines(1), ids.pipelines(1)],
+            }),
+        }
+    }
+}
+
 /// The bind groups that the meter makes.
 pub(crate) const GROUPS: u32 = 3;
 
@@ -255,102 +277,12 @@ pub(crate) struct ExposurePass {
 }
 
 impl ExposurePass {
-    /// The meter, with GPU objects from `ids`, on WebGL2 with `rows_from_bottom`.
-    pub(crate) fn new(ids: ExposureIds, rows_from_bottom: bool) -> Self {
-        Self {
-            ids,
-            rows_from_bottom,
-            pipelines: None,
-            compute_created: Created::default(),
-            created: false,
-            bound: None,
-            metered: None,
-            current: None,
-        }
-    }
-
-    /// Bytes a frame may copy into its arena: the block.
-    pub(crate) const UPLOAD_BYTES: usize = BLOCK_BYTES as usize;
-
     /// The meter that `meter` asks for runs as: the histogram only where the builder has compute.
     pub(crate) fn path(&self, meter: Meter) -> Meter {
         match (meter, self.ids.compute) {
             (Meter::Histogram, Some(_)) => Meter::Histogram,
             _ => Meter::Downsample,
         }
-    }
-
-    /// Asks `pipelines` for the downsample's pipelines, once, and returns whether the pipelines of
-    /// the path of `meter` are built, by `pipelines_built`.
-    pub(crate) fn request_pipelines(
-        &mut self,
-        pipelines: &mut PipelineCache,
-        meter: Meter,
-        pipelines_built: u32,
-    ) -> bool {
-        if self.path(meter) == Meter::Histogram {
-            return (self.compute_created).built(pipelines.builds_ahead(), pipelines_built);
-        }
-        let ids = *self
-            .pipelines
-            .get_or_insert_with(|| [pipelines.id(pipeline(false)), pipelines.id(pipeline(true))]);
-        pipelines.all_built(ids.into_iter(), pipelines_built)
-    }
-
-    /// Records the creation of the histogram's compute pipelines in the list of `frame`, unless
-    /// the GPU has them (see [`Created::wanted`]) or the builder has no compute. Returns true when it
-    /// recorded them.
-    pub(crate) fn create_compute_pipelines(
-        &mut self,
-        list: &mut DrawList,
-        frame: u32,
-        builds: BuildsAhead,
-        pipelines_built: u32,
-    ) -> Result<bool, RecordError> {
-        let Some(compute) = self.ids.compute else {
-            return Ok(false);
-        };
-        if !(self.compute_created).wanted(frame, builds, pipelines_built) {
-            return Ok(false);
-        }
-        for (id, template) in compute.pipelines.into_iter().zip([
-            template::EXPOSURE_HISTOGRAM,
-            template::EXPOSURE_ADAPT_HISTOGRAM,
-        ]) {
-            list.push(Op::CreateComputePipeline, &[id, template, 0])?;
-        }
-        Ok(true)
-    }
-
-    /// Makes the meter's objects when the GPU lacks them, uploads the frame's block, and binds the
-    /// steps to `source`, the color that the final pass reads, when it changed or the frame made
-    /// the plan's textures again.
-    pub(crate) fn prepare(
-        &mut self,
-        list: &mut DrawList,
-        arena: &mut UploadArena,
-        (canvas, scale): ((u32, u32), RenderScale),
-        frame: ExposureFrame,
-        source: u32,
-        textures_made: bool,
-    ) -> Result<(), RecordError> {
-        if !self.created {
-            self.create_objects(list)?;
-            self.created = true;
-        }
-        let meter = self.path(frame.meter);
-        let scene = CornerMap::area(Size::Full, canvas, scale);
-        let grid = grid_of(meter, scene.corner);
-        let block = self.block(frame, meter, scene, grid);
-        let (at, bytes) = arena.push(bytes_of(&block))?;
-        list.push(Op::WriteBuffer, &[self.ids.buffer, 0, at, bytes])?;
-        if textures_made || self.bound != Some(source) {
-            self.bind(list, source)?;
-            self.bound = Some(source);
-        }
-        self.current = Some((meter, grid));
-        self.metered = Some(meter);
-        Ok(())
     }
 
     /// The block of a frame of `frame` that meters with `meter` over a `grid` of the color whose
@@ -398,20 +330,10 @@ impl ExposurePass {
 
     /// Records the creation of the uniform buffer, the sampler, the cells and the two texels, and
     /// on WebGPU the histogram and the state buffer.
+    #[optimize(size)]
     fn create_objects(&self, list: &mut DrawList) -> Result<(), RecordError> {
         let ids = self.ids;
-        list.push(
-            Op::CreateBuffer,
-            &[ids.buffer, BLOCK_BYTES, usage::UNIFORM | usage::COPY_DST],
-        )?;
-        clamp_sampler(
-            list,
-            ids.sampler,
-            address::CLAMP_TO_EDGE,
-            LINEAR_LEVEL,
-            0.0,
-            compare::NONE,
-        )?;
+        create_shared_objects(list, (ids.buffer, BLOCK_BYTES), ids.sampler)?;
         let drawn = texture_usage::RENDER_ATTACHMENT | texture_usage::TEXTURE_BINDING;
         let storage = if ids.compute.is_some() {
             texture_usage::STORAGE_BINDING
@@ -453,6 +375,7 @@ impl ExposurePass {
 
     /// Records the steps' bind groups: the downsample reads `source`, its adaptation the cells and
     /// the stored texel, and the histogram's steps `source`, the buffers and the texel.
+    #[optimize(size)]
     fn bind(&self, list: &mut DrawList, source: u32) -> Result<(), RecordError> {
         let ids = self.ids;
         let block = [0, resource_kind::BUFFER, ids.buffer, 0, BLOCK_BYTES];
@@ -516,10 +439,140 @@ impl ExposurePass {
         Ok(())
     }
 
-    /// Records the meter's steps for the frame that [`Self::prepare`] prepared, outside any render
-    /// pass: the histogram's compute pass, or the downsample's two render passes and the copy of
-    /// the new texel into the stored one.
-    pub(crate) fn record(&self, list: &mut DrawList) -> Result<(), RecordError> {
+    /// The exposure's texel, which the final pass reads.
+    pub(crate) fn texel(&self) -> u32 {
+        self.ids.texel
+    }
+}
+
+impl Feature for ExposurePass {
+    /// The block.
+    const UPLOAD_BYTES: usize = BLOCK_BYTES as usize;
+    type Ids = ExposureIds;
+    type Frame = ExposureFrame;
+    /// The color that the final pass reads.
+    type Sources = u32;
+
+    /// Only WebGPU has compute passes, so WebGL2 meters with its fragment steps alone.
+    fn new(ids: ExposureIds, device: StepDevice) -> Self {
+        Self {
+            ids: ExposureIds {
+                compute: ids.compute.filter(|_| device.compute),
+                ..ids
+            },
+            rows_from_bottom: device.rows_from_bottom,
+            pipelines: None,
+            compute_created: Created::default(),
+            created: false,
+            bound: None,
+            metered: None,
+            current: None,
+        }
+    }
+
+    fn frame(settings: &SceneSettings, _view: &StepView<'_>) -> Option<ExposureFrame> {
+        settings.exposure_frame()
+    }
+
+    fn sources(textures: &Planned<'_>) -> u32 {
+        textures.final_color()
+    }
+
+    /// Asks for the downsample's pipelines once. The histogram's are compute pipelines, which
+    /// [`FinalStep::create_compute_pipelines`] makes.
+    fn request_pipelines(
+        &mut self,
+        frame: &ExposureFrame,
+        pipelines: &mut PipelineCache,
+        pipelines_built: u32,
+    ) -> bool {
+        if self.path(frame.meter) == Meter::Histogram {
+            return (self.compute_created).built(pipelines.builds_ahead(), pipelines_built);
+        }
+        let ids = *self
+            .pipelines
+            .get_or_insert_with(|| [pipelines.id(pipeline(false)), pipelines.id(pipeline(true))]);
+        pipelines.all_built(ids.into_iter(), pipelines_built)
+    }
+
+    fn upload(
+        &mut self,
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+        input: StepInput,
+        frame: &ExposureFrame,
+        source: u32,
+    ) -> Result<(), RecordError> {
+        if !self.created {
+            self.create_objects(list)?;
+            self.created = true;
+        }
+        let meter = self.path(frame.meter);
+        let scene = CornerMap::area(Size::Full, input.canvas, input.scale);
+        let grid = grid_of(meter, scene.corner);
+        let block = self.block(*frame, meter, scene, grid);
+        let (at, bytes) = arena.push(bytes_of(&block))?;
+        list.push(Op::WriteBuffer, &[self.ids.buffer, 0, at, bytes])?;
+        if input.textures_made || self.bound != Some(source) {
+            self.bind(list, source)?;
+            self.bound = Some(source);
+        }
+        self.current = Some((meter, grid));
+        self.metered = Some(meter);
+        Ok(())
+    }
+
+    /// A frame that does not meter makes the next frame that meters take its stops at once.
+    fn rest(&mut self) {
+        self.metered = None;
+        self.current = None;
+    }
+
+    /// The compute pipelines are made again too.
+    fn reset_gpu(&mut self) {
+        self.forget_sources();
+        self.created = false;
+        self.rest();
+        self.compute_created = Created::default();
+    }
+
+    fn forget_sources(&mut self) {
+        self.bound = None;
+    }
+}
+
+impl FinalStep for ExposurePass {
+    /// Creates the histogram's compute pipelines, while the frame meters with it, unless the GPU has
+    /// them (see [`Created::wanted`]).
+    fn create_compute_pipelines(
+        &mut self,
+        frame: &ExposureFrame,
+        list: &mut DrawList,
+        number: u32,
+        builds: BuildsAhead,
+        pipelines_built: u32,
+    ) -> Result<bool, RecordError> {
+        if self.path(frame.meter) != Meter::Histogram {
+            return Ok(false);
+        }
+        let Some(compute) = self.ids.compute else {
+            return Ok(false);
+        };
+        if !(self.compute_created).wanted(number, builds, pipelines_built) {
+            return Ok(false);
+        }
+        for (id, template) in compute.pipelines.into_iter().zip([
+            template::EXPOSURE_HISTOGRAM,
+            template::EXPOSURE_ADAPT_HISTOGRAM,
+        ]) {
+            list.push(Op::CreateComputePipeline, &[id, template, 0])?;
+        }
+        Ok(true)
+    }
+
+    /// The histogram's compute pass, or the downsample's two render passes and the copy of the new
+    /// texel into the stored one.
+    fn record(&self, list: &mut DrawList) -> Result<(), RecordError> {
         let Some((meter, grid)) = self.current else {
             return Ok(());
         };
@@ -582,28 +635,6 @@ impl ExposurePass {
         }
         Ok(())
     }
-
-    /// Notes a frame that did not meter, so the next frame that meters takes its stops at once.
-    pub(crate) fn skip(&mut self) {
-        self.metered = None;
-        self.current = None;
-    }
-
-    /// The exposure's texel, which the final pass reads.
-    pub(crate) fn texel(&self) -> u32 {
-        self.ids.texel
-    }
-
-    /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
-    /// replaced the GPU. The render pipelines keep their ids, which the cache creates again; the
-    /// compute pipelines are made again.
-    pub(crate) fn reset_gpu(&mut self) {
-        self.created = false;
-        self.bound = None;
-        self.metered = None;
-        self.current = None;
-        self.compute_created = Created::default();
-    }
 }
 
 /// The grid that `meter` reads over a drawn corner of `corner` pixels: the downsample's cells, or
@@ -626,6 +657,7 @@ pub(crate) fn grid_of(meter: Meter, corner: (u32, u32)) -> (u32, u32) {
 
 #[cfg(test)]
 mod tests {
+    use crate::graph::RenderScale;
     use null3d_gpu::drawlist::decode;
 
     use super::*;
@@ -636,7 +668,18 @@ mod tests {
         pipelines: [31, 32],
     };
 
-    fn ids(compute: bool) -> ExposureIds {
+    const WEBGPU: StepDevice = StepDevice {
+        samples: 1,
+        rows_from_bottom: false,
+        compute: true,
+    };
+    const WEBGL2: StepDevice = StepDevice {
+        samples: 1,
+        rows_from_bottom: true,
+        compute: false,
+    };
+
+    fn ids() -> ExposureIds {
         ExposureIds {
             buffer: 20,
             sampler: 5,
@@ -644,7 +687,7 @@ mod tests {
             texel: 41,
             stored: 42,
             first_group: 60,
-            compute: compute.then_some(COMPUTE),
+            compute: Some(COMPUTE),
         }
     }
 
@@ -677,16 +720,15 @@ mod tests {
         let mut arena = UploadArena::default();
         arena.begin_frame().unwrap();
         let mut pipelines = PipelineCache::default();
-        pass.request_pipelines(&mut pipelines, meter, 0);
-        pass.prepare(
-            &mut list,
-            &mut arena,
-            ((1920, 1080), RenderScale::FULL),
-            frame(meter),
-            7,
-            false,
-        )
-        .unwrap();
+        pass.request_pipelines(&frame(meter), &mut pipelines, 0);
+        let input = StepInput {
+            canvas: (1920, 1080),
+            scale: RenderScale::FULL,
+            textures_made: false,
+            draws: true,
+        };
+        pass.upload(&mut list, &mut arena, input, &frame(meter), 7)
+            .unwrap();
         pass.record(&mut list).unwrap();
         commands(&list)
     }
@@ -730,7 +772,7 @@ mod tests {
 
     #[test]
     fn webgl2_meters_with_the_downsample_and_copies_its_texel_for_the_next_frame() {
-        let mut pass = ExposurePass::new(ids(false), true);
+        let mut pass = ExposurePass::new(ids(), WEBGL2);
         assert_eq!(pass.path(Meter::Histogram), Meter::Downsample);
         let list = metered(&mut pass, Meter::Histogram);
         let targets: Vec<u32> = operands(&list, Op::BeginRenderPass)
@@ -750,21 +792,33 @@ mod tests {
 
     #[test]
     fn webgpu_bins_the_grid_in_one_compute_pass() {
-        let mut pass = ExposurePass::new(ids(true), false);
+        let mut pass = ExposurePass::new(ids(), WEBGPU);
         let mut list = DrawList::with_capacity(64);
         assert!(
-            pass.create_compute_pipelines(&mut list, 3, BuildsAhead::default(), 0)
-                .unwrap()
+            pass.create_compute_pipelines(
+                &frame(Meter::Histogram),
+                &mut list,
+                3,
+                BuildsAhead::default(),
+                0
+            )
+            .unwrap()
         );
         assert!(
             !pass
-                .create_compute_pipelines(&mut list, 4, BuildsAhead::default(), 0)
+                .create_compute_pipelines(
+                    &frame(Meter::Histogram),
+                    &mut list,
+                    4,
+                    BuildsAhead::default(),
+                    0
+                )
                 .unwrap()
         );
         let mut pipelines = PipelineCache::default();
         // The pipelines that frame 3 created are built once the thread that draws has drawn it.
-        assert!(!pass.request_pipelines(&mut pipelines, Meter::Histogram, 2));
-        assert!(pass.request_pipelines(&mut pipelines, Meter::Histogram, 3));
+        assert!(!pass.request_pipelines(&frame(Meter::Histogram), &mut pipelines, 2));
+        assert!(pass.request_pipelines(&frame(Meter::Histogram), &mut pipelines, 3));
         assert!(
             pipelines.keys().is_empty(),
             "the histogram asks for no render pipeline"
@@ -788,25 +842,25 @@ mod tests {
 
     #[test]
     fn the_first_frame_that_meters_takes_its_stops_at_once() {
-        let mut pass = ExposurePass::new(ids(false), true);
+        let mut pass = ExposurePass::new(ids(), WEBGL2);
         assert_eq!(next_block(&pass, Meter::Downsample).adapt[3], 1.0);
         metered(&mut pass, Meter::Downsample);
         assert_eq!(next_block(&pass, Meter::Downsample).adapt[3], 0.0);
         // A frame without the meter snaps the next one again, as a new GPU does.
-        pass.skip();
+        pass.rest();
         assert_eq!(next_block(&pass, Meter::Downsample).adapt[3], 1.0);
         metered(&mut pass, Meter::Downsample);
         pass.reset_gpu();
         assert_eq!(next_block(&pass, Meter::Downsample).adapt[3], 1.0);
         // So does a change of meter, whose state lives elsewhere.
-        let mut webgpu = ExposurePass::new(ids(true), false);
+        let mut webgpu = ExposurePass::new(ids(), WEBGPU);
         metered(&mut webgpu, Meter::Downsample);
         assert_eq!(next_block(&webgpu, Meter::Histogram).adapt[3], 1.0);
     }
 
     #[test]
     fn the_block_keeps_the_range_in_order_and_the_shader_library_agrees() {
-        let pass = ExposurePass::new(ids(false), false);
+        let pass = ExposurePass::new(ids(), WEBGL2);
         let settings = AutoExposure {
             min_ev: 2.0,
             max_ev: -3.0,

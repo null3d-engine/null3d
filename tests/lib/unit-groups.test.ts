@@ -49,6 +49,28 @@ describe('the unit groups', () => {
 		expect(dispatched).toEqual(expected.map((name) => `examples/${name}`));
 	});
 
+	it('run each file that a group leaves out in another group', () => {
+		const left = UNIT_GROUPS.flatMap((group) => group.without ?? []);
+		const named = UNIT_GROUPS.filter((group) => !group.without).flatMap((group) => group.paths);
+		expect(left.length).toBeGreaterThan(0);
+		expect(left.filter((file) => !named.includes(file))).toEqual([]);
+		expect(left.filter((file) => !statSync(join(ROOT, file)).isFile())).toEqual([]);
+	});
+
+	it('run no file twice', () => {
+		const twice = UNIT_GROUPS.flatMap((group) =>
+			UNIT_GROUPS.flatMap((other) =>
+				other.paths.filter(
+					(path) =>
+						(group !== other && group.paths.includes(path)) ||
+						(group.paths.some((folder) => path.startsWith(`${folder}/`)) &&
+							!group.without?.includes(path)),
+				),
+			),
+		);
+		expect(twice).toEqual([]);
+	});
+
 	it('leave the dependencies out of the demos, whatever test files they ship', () => {
 		expect(foldersHoldingTests('examples')).not.toContain('node_modules');
 	});

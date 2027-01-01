@@ -158,6 +158,7 @@ impl Occluders {
             let clip = clip_matrix(view_proj, world.matrix(s), [x, y, z]);
             let material = drawn_material(materials, override_material, scene.materials()[s]);
             let double_sided = materials.features(material - 1) & feature::DOUBLE_SIDED != 0;
+            let mirrored = scene.mirrored().get(slot);
             for &part in parts {
                 let count = self.meshes[part as usize].triangle_count();
                 if triangles + count > MAX_FRAME_TRIANGLES {
@@ -168,6 +169,7 @@ impl Occluders {
                     mesh: part,
                     clip,
                     double_sided,
+                    mirrored,
                 });
             }
         }

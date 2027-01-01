@@ -124,15 +124,22 @@ export interface Demo {
 	 * switch that takes the same path.
 	 */
 	hdr?: boolean;
+	/** True for a demo whose lamps and glints shine brighter than white on an HDR screen. */
+	hdrDisplay?: boolean;
 	/**
 	 * True for a demo that starts the engine with moment transparency, which no preset turns on.
 	 * The image test adds the page's switch that takes the same path.
 	 */
 	momentTransparency?: boolean;
 	/**
-	 * The frame rate that the demo's page asks the engine to defend, as the `targetFps` option of
-	 * `createEngine`: a cinematic scene asks for 30, so the calibration and the governor choose the
-	 * richest picture that holds 30 frames a second.
+	 * The anti-aliasing mode that the demo asks for on every preset. A demo asks for `msaa` where
+	 * lines thinner than a pixel, small lights or small text carry its picture. FXAA breaks them.
+	 */
+	antialias?: 'msaa';
+	/**
+	 * The minimum frame rate that the engine picks the demo's preset for, as the `targetFps` option
+	 * of `createEngine`. It never limits the rate. Without it the minimum is 60, which the showcase
+	 * scenes keep.
 	 */
 	targetFps?: number;
 	/**
@@ -209,7 +216,6 @@ export const DEMOS: readonly Demo[] = [
 		sound: true,
 		hold: 0.5,
 		cinematic: true,
-		targetFps: 30,
 		// Its water mirrors the sky in a pass of its own. Every control and preset keeps to the sun, the
 		// sky's light, the environment, the lanterns' lamps, a grid of light probes and the light that
 		// the screen shows.
@@ -231,7 +237,6 @@ export const DEMOS: readonly Demo[] = [
 		assets:
 			'Shows how thousands of trees load from optimized glTF models built by script in Blender, with levels of detail and far cards, and how the loops of the sea, the surf, the wind, the leaves, the cars and the bus load once the speaker button starts the sound.',
 		momentTransparency: true,
-		targetFps: 30,
 		controls: SHOWCASE_CONTROLS,
 		sound: true,
 		hold: 0.5,
@@ -260,6 +265,7 @@ export const DEMOS: readonly Demo[] = [
 		hold: 1,
 		cinematic: true,
 		focus: false,
+		hdrDisplay: true,
 		// Every light of the city is a point or a spot light, and its glowing signs light nothing.
 		leaveOut: ['area_lights', 'probes', 'shadow_catcher'],
 		timeoutSeconds: 300,
@@ -274,6 +280,7 @@ export const DEMOS: readonly Demo[] = [
 		summary:
 			'A new car under softbox area lights on a mirror floor in a dark studio, with a tablet beside it. A tap on the tablet changes the paint, the wheels, the trim or the lights, and the car takes the change at once. The car turns on the spot, then drives out through the opening into a short wet street, where the lamps and the neon signs streak down the asphalt and the lit fog catches their light.',
 		controls: [{ keys: ['Click'], does: 'change the car on the tablet' }],
+		antialias: 'msaa',
 		hold: 1,
 		cinematic: true,
 		timeoutSeconds: 300,
@@ -482,6 +489,9 @@ export const DEMOS: readonly Demo[] = [
 			"The banks wear the Creek's scanned ground and carry its trees and plants, so the water mirrors a real place.",
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
+		// The software GPU draws the valley's water, sky and shadows past Chrome's GPU time limit
+		// in full: its WebGL2 context was lost at High (run 53030001239). Low draws the analytic sky
+		// and FXAA, as the ocean demo draws on SwiftShader (D-587).
 		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 180,
 	},
@@ -838,6 +848,7 @@ export const DEMOS: readonly Demo[] = [
 		scene: 'Spark fountain',
 		summary:
 			'A fountain of 2,000 glowing sparks in one sprite batch at nightfall, a neon helix of wide lines in world units, and dashes that run around the rim of a pool that reflects them all.',
+		antialias: 'msaa',
 		hold: 2,
 		timeoutSeconds: 60,
 	},
@@ -868,6 +879,19 @@ export const DEMOS: readonly Demo[] = [
 		// on SwiftShader, so the particles demo takes 5 minutes there.
 		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 300,
+	},
+	{
+		name: 'heat-shimmer',
+		group: 'Light, materials and effects',
+		sketch: new URL('./heat-shimmer/sketch.ts', import.meta.url),
+		title: 'Heat shimmer',
+		scene: 'Sunlit square in hot air',
+		summary:
+			'Hot air bends the view over a sunlit square: checker paving, a tiled wall and warm roofs wobble behind two boxes of heat, while red posts before the air keep their straight edges. S turns the shimmer off and on, and the strength choice makes the air gentle or hot.',
+		controls: [{ keys: ['S'], does: 'Heat shimmer on or off' }],
+		choices: [{ name: 'heat', label: 'Strength', options: ['Hot', 'Gentle'] }],
+		hold: 1.5,
+		timeoutSeconds: 60,
 	},
 	{
 		name: 'security-camera',
@@ -1088,6 +1112,9 @@ export const DEMOS: readonly Demo[] = [
 		assets: "The birches, the shrubs and the mossy boulders on the shore are the Creek's.",
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
+		// The software GPU draws the valley's terrain, sky and shadows past Chrome's GPU time limit
+		// in full: its WebGL2 context was lost at High (run 53030001239). Low draws the analytic
+		// sky and FXAA, as the ocean demo draws on SwiftShader (D-587).
 		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 180,
 	},
@@ -1137,6 +1164,7 @@ export const DEMOS: readonly Demo[] = [
 		scene: '100,000 columns',
 		summary:
 			'100,000 columns in one batch at golden hour, and 10,000 on phones, with 30,000 to 100,000 hover cars streaming along the sky lanes above them. The sketch writes the height of every column, and the traffic-lanes add-on moves the cars in the vertex shader, so a frame costs no work per car.',
+		antialias: 'msaa',
 		hold: 2,
 		timeoutSeconds: 180,
 	},
@@ -1152,6 +1180,7 @@ export const DEMOS: readonly Demo[] = [
 		assets:
 			"The grove grows from the Creek's trees, whose vertices carry how each branch and leaf bends.",
 		controls: [],
+		antialias: 'msaa',
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 2,
 		// The grove's crowns and grass take CI's software GPU between two minutes and a little over five
@@ -1190,8 +1219,15 @@ export const DEMOS: readonly Demo[] = [
 		],
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 2,
-		// CI's software GPU compiles the wood's swaying materials and draws the haze slowly.
-		swiftShaderSwitches: ['preset=low'],
+		// The 56,000 trees and the understory need more than 300 s to draw and capture on CI's
+		// software GPU, so the wait takes the 600 s ceiling that the other large scenes use.
+		// At High with MSAA the software GPU took 492 s in CI run 53083181915, too long for a shard
+		// beside the other heavy tests. There it draws Medium without MSAA, as the ocean demo takes
+		// Low: FXAA in place of four samples, no bounce light, WebGPU's GPU occlusion culling off,
+		// contact shadows off on WebGPU and four steps on WebGL2, half the fog slices and half the
+		// anisotropy, with the same 56,000 trees, their levels, the understory, the wind and the
+		// sky (D-588).
+		swiftShaderSwitches: ['preset=medium', 'antialias=preset'],
 		timeoutSeconds: 600,
 	},
 	{

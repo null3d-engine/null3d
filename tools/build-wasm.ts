@@ -5,7 +5,8 @@
 //   bun tools/build-wasm.ts                 build everything, then print the size report
 //   bun tools/build-wasm.ts --check-size    also compare each file's size with a build of the base
 //     [--base <ref>]                        commit, and fail on growth that no trailer explains
-//   bun tools/build-wasm.ts --sizes-only    build only what the size report measures, and write the
+//   bun tools/build-wasm.ts --sizes-only    build only what the size report measures, with the
+//                                           shader compiler that its page build runs, and write the
 //                                           sizes for a size check that builds this commit as its base
 //   bun tools/build-wasm.ts --prebuilt      measure the WebAssembly files and the modules that an
 //                                           earlier build made, such as CI's build job, instead
@@ -160,7 +161,6 @@ import {
 	FIRST_USE_SHADER_BUDGET,
 	findEngineParts,
 	findFirstUseFiles,
-	firstUseShaderBudget,
 	isCombosPart,
 	isFirstUseShaderPart,
 	isSizePartFile,
@@ -200,16 +200,32 @@ const BASE_TREE = `${BASE_DIR}/tree`;
  */
 const COMMITTED_RECORD = 'tools/size-baseline.json';
 /**
- * Brotli budget for each core WebAssembly file of the WebGL2 path, in KB. D-510 records the owner's
- * raise for the Creek and Island work: the old 503 KB plus the largest measured growth at its end.
+ * Brotli budget for each core WebAssembly file of the WebGL2 path, in KB. It is the next whole KB
+ * over what the rendering features in progress take (D-510). It rose from 555 KB to 558 KB for
+ * capsule shadows, by the owner's written permission recorded there, then to 561 KB for the merged
+ * tree with mirrored objects, heat shimmer and the scene repair, then to 563 KB for the merged
+ * #931 techniques, 564 KB after the #944 clouds joined, 566 KB for the stored clouds (D-586), and
+ * 569 KB on the merged Skyway branch with the stored clouds (D-510). A MacBook Pro M3 Max measured
+ * 573,320 bytes with threads and 572,767 without at commit fd41400037 (main 4e9f47f8b2),
+ * 576,011 and 575,526 on the merged #931 tree, 576,732 and 576,686 with #944, 580,613 and 579,712
+ * at 8b507a76c9, and 581,934 and 581,528 with main at 1d59825e7f and the Skyway branch. CI run
+ * 52901313068 at the earlier 2234fc2ab1 measured 571,344 and 571,180.
  */
-const WASM_BUDGET_KB = 528;
+const WASM_BUDGET_KB = 569;
 /**
  * Brotli budget for each core WebAssembly file of the WebGPU path, in KB, which also holds the
- * GPU-culled renderer's passes (D-499). D-510 records the owner's raise for the Creek and Island
- * work: the old 510 KB plus the largest measured growth at its end.
+ * GPU-culled renderer's passes (D-499). It rose from 567 KB to 570 KB for capsule shadows, then to
+ * 574 KB for the merged tree with mirrored objects, heat shimmer and the scene repair, then to
+ * 578 KB for the merged #931 techniques, 579 KB for the stored clouds (D-586), and 584 KB on the
+ * merged Skyway branch with the stored clouds (D-510), by the same permission. A build for size of
+ * the capsule functions saved 730 bytes on the threaded WebGPU core but grew the threaded WebGL2
+ * core, so it was not kept. A MacBook Pro M3 Max measured 586,031 bytes with threads and 584,514
+ * without at commit fd41400037 (main 4e9f47f8b2), 591,113 and 590,114 on the merged #931 tree,
+ * 590,131 and 589,603 with #944, 594,247 and 593,602 at 8b507a76c9, and 597,329 and 595,841 with
+ * main at 1d59825e7f and the Skyway branch. CI run 52901313068 at the earlier 2234fc2ab1 measured
+ * 584,252 and 583,369.
  */
-const WEBGPU_WASM_BUDGET_KB = 535;
+const WEBGPU_WASM_BUDGET_KB = 584;
 /** The Brotli budget of the core WebAssembly file `file`, in KB, by its GPU path. */
 const wasmBudgetKb = (file: string) =>
 	file.includes('webgpu') ? WEBGPU_WASM_BUDGET_KB : WASM_BUDGET_KB;
@@ -222,9 +238,11 @@ const JS_BUILD_DIR = 'target/js-size';
  * workers; the splat selector, which the splats add-on runs there too; and the sound mixer, which
  * the sound add-on runs on the browser's audio thread. Each goes where its caller loads it from.
  */
+const SHADER_COMPILER_CRATE = 'null3d-shaders-wasm';
+
 const TOOL_MODULES = [
 	{
-		crate: 'null3d-shaders-wasm',
+		crate: SHADER_COMPILER_CRATE,
 		/** The crate's folder, whose sources and flags key its cached module. */
 		folder: 'crates/null3d-shaders-wasm',
 		path: fileURLToPath(SHADER_COMPILER_URL),
@@ -256,6 +274,21 @@ const TOOL_MODULES = [
 		rustflags: '-Ctarget-feature=+simd128',
 	},
 ] as const satisfies readonly ToolModule[];
+
+/**
+ * The tool modules that a sizes-only build needs: the shader compiler alone. The engine test page's
+ * production build runs the Vite plugin, which checks the shared WGSL modules that the root Vite
+ * config lists, so a base that `--sizes-only` builds needs the shader compiler. Its name is the
+ * handshake that tells a base with that build from an older one, which needs its tools built first.
+ */
+const SIZES_ONLY_TOOLS: readonly ToolModule[] = TOOL_MODULES.filter(
+	({ crate }) => crate === SHADER_COMPILER_CRATE,
+);
+
+/** True when a build script's text builds the shader compiler with `--sizes-only`. */
+export function sizesOnlyBuildsCompiler(script: string): boolean {
+	return script.includes('SIZES_ONLY_TOOLS');
+}
 
 /** One of the modules that the build tools and the foundation add-ons load. */
 interface ToolModule {
@@ -589,7 +622,10 @@ export interface BuildOptions {
 	checkSize: boolean;
 	/** The commit that the size check compares with, in place of the one it picks. */
 	base?: string;
-	/** Build and measure only the files that the size report covers, and write their sizes. */
+	/**
+	 * Build and measure only the files that the size report covers, with the shader compiler that
+	 * the page build runs, and write their sizes.
+	 */
 	sizesOnly: boolean;
 	/** Keep the core's function names, which a CPU profile shows. */
 	keepNames: boolean;
@@ -900,8 +936,8 @@ export function keepOnlyArtifacts(base: string, keep: ReadonlySet<string>): stri
  * named by its folder, which `inputHash` reads, so a name without its `crates/` step would throw
  * here and fail every build before it could cache anything.
  */
-export function toolInputs(root: string): string[] {
-	return TOOL_MODULES.map(({ folder }) => inputHash(root, folder));
+export function toolInputs(root: string, modules: readonly ToolModule[] = TOOL_MODULES): string[] {
+	return modules.map(({ folder }) => inputHash(root, folder));
 }
 
 /**
@@ -1118,35 +1154,39 @@ async function buildToolModules(
 	log: BuildLog,
 	tools: ToolVersions,
 	noCache: boolean,
+	modules: readonly ToolModule[] = TOOL_MODULES,
 ): Promise<void> {
-	const names = TOOL_MODULES.map(({ crate }) => `${crate}.wasm`);
-	const inputs = toolInputs(root);
+	const names = modules.map(({ crate }) => `${crate}.wasm`);
+	const inputs = toolInputs(root, modules);
 	const key = toolsKey(inputs, tools);
+	const compiler = modules.some(({ crate }) => crate === SHADER_COMPILER_CRATE);
+	const what =
+		modules.length === TOOL_MODULES.length
+			? "the shader compiler, the asset tool's formats, the terrain builder, the splat selector and the sound mixer"
+			: 'the shader compiler';
 	// The inputs of every project compile, read before the build so a source that changes during it
 	// leaves no record for inputs that the placed compiler does not hold.
 	const stamp = compilerInputStamp(root);
 	const cached = noCache ? null : readArtifacts(ARTIFACT_CACHE_BASE, key, names);
 	if (cached) {
 		log.say(
-			"the shader compiler, the asset tool's formats, the terrain builder, the splat selector and the sound mixer are unchanged, copying them from the cache",
+			`${what} ${modules.length === 1 ? 'is' : 'are'} unchanged, copying them from the cache`,
 		);
 		// The entry is in use now, so pruning keeps it while this build copies from it.
 		touchCacheEntry(cached);
 		withInstallLock('tools', () => {
-			for (const { crate, path } of TOOL_MODULES) copyInPlace(join(cached, `${crate}.wasm`), path);
+			for (const { crate, path } of modules) copyInPlace(join(cached, `${crate}.wasm`), path);
 		});
-		writeCompilerStamp(log, stamp);
+		if (compiler) writeCompilerStamp(log, stamp);
 		return;
 	}
 	const targetDir = `${CARGO_TARGET_BASE}/wasm-shaders`;
-	log.say(
-		"building the shader compiler, the asset tool's formats, the terrain builder, the splat selector and the sound mixer",
-	);
+	log.say(`building ${what}`);
 	// Each module builds in a cargo call of its own. One call over every module merges the features
 	// of the dependencies they share, so each module's bytes would follow what else the call
 	// builds: with the shader compiler beside it, the asset module's `half` and `libm` gained
 	// features.
-	for (const module of TOOL_MODULES)
+	for (const module of modules)
 		await log.cargo(
 			['build', '-p', module.crate, '--release', '--target', 'wasm32-unknown-unknown'],
 			compilerOptions(toolRustflags(module)),
@@ -1154,20 +1194,20 @@ async function buildToolModules(
 		);
 	const built = (crate: string) =>
 		`${targetDir}/wasm32-unknown-unknown/release/${crate.replace(/-/g, '_')}.wasm`;
-	for (const { crate } of TOOL_MODULES)
+	for (const { crate } of modules)
 		checkNoMachineFolders(readFileSync(built(crate)), buildMachine().folders, `${crate}.wasm`);
 	withInstallLock('tools', () => {
-		for (const { crate, path } of TOOL_MODULES) copyInPlace(built(crate), path);
+		for (const { crate, path } of modules) copyInPlace(built(crate), path);
 	});
 	// The tools' crates are hashed before cargo builds them, so an edit during the build means these
 	// modules are not what the key names (see buildVariant, which takes the same care).
 	if (!noCache) {
-		const now = toolInputs(root);
+		const now = toolInputs(root, modules);
 		if (now.length === inputs.length && now.every((input, index) => input === inputs[index]))
 			storeArtifacts(
 				log,
 				key,
-				TOOL_MODULES.map(({ crate, path }) => [`${crate}.wasm`, path] as const),
+				modules.map(({ crate, path }) => [`${crate}.wasm`, path] as const),
 			);
 		else
 			log.say(
@@ -1175,7 +1215,7 @@ async function buildToolModules(
 				true,
 			);
 	}
-	writeCompilerStamp(log, stamp);
+	if (compiler) writeCompilerStamp(log, stamp);
 }
 
 /**
@@ -1483,15 +1523,27 @@ function buildBase(sha: string, kept: string, tree: string): void {
 	if (checkoutBaseTree(tree, sha)) seedBuildFolders(tree);
 	run('bun', ['install', '--frozen-lockfile'], { HUSKY: '0' }, tree);
 	const committed = existsSync(join(tree, COMMITTED_RECORD));
+	// The base runs inside this process's lock, so it must not wait for that same lock.
+	const baseEnv = { NULL3D_CARGO_TARGET: 'local', NULL3D_BUILD_LOCK_HELD: '1' };
+	// A base from before the shader compiler was part of a sizes-only build needs its tools first:
+	// its engine test page build runs the Vite plugin, which checks the shared WGSL modules that the
+	// root Vite config lists. Its own `--pages-only` builds the tools and the cores, and the cache
+	// then serves the build below.
+	const script = join(tree, 'tools/build-wasm.ts');
+	const baseScript = readFileSync(script, 'utf8');
+	if (!sizesOnlyBuildsCompiler(baseScript)) {
+		console.log('the base builds its tools first: its sizes-only build has no shader compiler');
+		const pagesOnly = baseScript.includes("'--pages-only'");
+		run(
+			'bun',
+			pagesOnly ? ['tools/build-wasm.ts', '--pages-only'] : ['run', 'build'],
+			baseEnv,
+			tree,
+		);
+	}
 	// The base builds into the worktree's own target, seeded from this checkout, so it never
 	// writes this checkout's build folder or the shared cache's staging folder.
-	run(
-		'bun',
-		['tools/build-wasm.ts', committed ? '--update-size' : '--sizes-only'],
-		// The base runs inside this process's lock, so it must not wait for that same lock.
-		{ NULL3D_CARGO_TARGET: 'local', NULL3D_BUILD_LOCK_HELD: '1' },
-		tree,
-	);
+	run('bun', ['tools/build-wasm.ts', committed ? '--update-size' : '--sizes-only'], baseEnv, tree);
 	mkdirSync(dirname(kept), { recursive: true });
 	copyFileSync(join(tree, committed ? COMMITTED_RECORD : SIZE_RECORD), kept);
 }
@@ -1617,8 +1669,11 @@ async function main(): Promise<void> {
 			name: variant.name,
 			work: (log) => buildVariant(log, variant, bindgen, options.keepNames, stamp, tools, noCache),
 		}));
-		if (!options.sizesOnly)
-			builds.push({ name: 'tools', work: (log) => buildToolModules(log, tools, noCache) });
+		builds.push({
+			name: 'tools',
+			work: (log) =>
+				buildToolModules(log, tools, noCache, options.sizesOnly ? SIZES_ONLY_TOOLS : TOOL_MODULES),
+		});
 		// The add-ons' WebAssembly modules, which their task and per-frame math run, go into each
 		// add-on's package beside the code that loads them. A size check reads files that exist, so
 		// it does not build these.
@@ -1702,10 +1757,10 @@ async function main(): Promise<void> {
 		printSize(`js/${part}`, size, isCombosPart(part) ? COMBOS_BUDGET : LATER_BUDGET);
 	printSize('after the start, total', totalSize(later.values()));
 	console.log(
-		`\nthe shader builds of each feature that loads on first use, and of each set of such features that builds need together, one file for each GPU path and each value of the bits a device fixes (${budgetNote(FIRST_USE_SHADER_BUDGET)} for each file, with the raise that D-14 gives two files; no start counts them)`,
+		`\nthe shader builds of each feature that loads on first use, and of each set of such features that builds need together, one file for each GPU path and each value of the bits a device fixes (${budgetNote(FIRST_USE_SHADER_BUDGET)} for each file; no start counts them)`,
 	);
 	for (const [part, size] of parts)
-		if (isFirstUseShaderPart(part)) printSize(`js/${part}`, size, firstUseShaderBudget(part));
+		if (isFirstUseShaderPart(part)) printSize(`js/${part}`, size, FIRST_USE_SHADER_BUDGET);
 	console.log(
 		"\nthe files besides code that load on first use: the KTX2 transcoder with the first KTX2 file, the meshopt decoder with the first glTF file that holds meshopt data, Draco's decoder with the first glTF file that holds Draco data, and the area lights' tables with the first rectangle or tube light, recorded exceptions (D-14, D-145) (no budget)",
 	);

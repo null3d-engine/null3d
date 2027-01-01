@@ -212,8 +212,6 @@ For example, the [battle comparison's sketch](https://github.com/null3d-engine/n
 
 A custom material has many builds: one for each variant of the standard material, on each GPU path. The plugin puts them in files of their own, one for each GPU path, each kind of device, and the builds that skin meshes. These are 4 files for WebGPU and 8 for WebGL2, named `material-*.js`. The files of a module hold the builds of all its custom materials, from one `.wgsl` file or from the tagged literals of one script. The text that the builds share is in each file once.
 
-Custom materials build without the half-precision builds that the standard material uses on devices with `shader-f16`. Their color math therefore runs at 32-bit precision.
-
 The material's value in your module holds only its uniforms, its textures, its vertex inputs and a function that imports a file. A device downloads another file only when it needs one: the builds that skin, for the material's first skinned mesh, or the builds without tone mapping, when bloom or depth of field turns on. In `vite build`, the files go into the assets folder with the build's other files. The dev server has no such files: it compiles each build when a page first draws with it. The first frame, and the first frame after `quality.setPreset`, wait for the builds that they need. At any other time, an object stays missing while its build compiles, for example after a light first casts shadows. A production build has its builds ready made, so that wait is shorter.
 
 A custom effect and a custom tone curve build into every variant of their template, on each GPU path. An effect or a curve gets one file for each GPU path, named `effect-*.js` or `curve-*.js`, and its value holds its uniforms, its textures and a function that imports a file.
@@ -402,6 +400,8 @@ banded.set({ offset: [0, 1, 2] }); // Type error: a vec2f takes two numbers.
 The declarations are written in [declarations.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/declarations.ts), from the uniform packing in [uniforms.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/uniforms.rs).
 
 `set()` takes the standard values too, such as `color` and `roughness`. So a material's uniform cannot have the name of a standard value, and `materials.shader` throws [E1216](../errors/E1216.md) for one. Name a color uniform `tint` or `glow`, never `color`.
+
+`set()` refuses the values of the standard material's maps, such as `normalScale`, and its anisotropy, because a custom material has neither. The names `anisotropy`, `bumpScale`, `displacementScale` and `displacementBias` stay reserved.
 
 | Uniform type | Value in TypeScript |
 | --- | --- |

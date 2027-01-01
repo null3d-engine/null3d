@@ -1,12 +1,12 @@
 ---
 id: api/particles
 title: "Particles (@null3d/particles)"
-summary: "createParticles: emitters, bursts and sub-emitters; closed-form GPU motion; soft particles; flipbooks made in code. createLeaves: leaves that settle, float and blow away."
+summary: "createParticles: emitters, bursts and sub-emitters; closed-form GPU motion; soft particles; flipbooks made in code. createLeaves: leaves that settle, float and blow away. createHeatShimmer: air that wobbles over hot ground, roofs and fire."
 ---
 
 # Particles (@null3d/particles)
 
-The `@null3d/particles` package makes particle systems: sparks, fire, smoke, dust, rain, falling leaves, fireflies and magic. A system is an emitter and a buffer of particles. [Leaves that settle](#leaves-that-settle) are a kind of their own. The emitter decides where and when particles are born. The GPU moves each particle, turns it and changes its color and size over its life.
+The `@null3d/particles` package makes particle systems: sparks, fire, smoke, dust, rain, falling leaves, fireflies and magic. A system is an emitter and a buffer of particles. [Leaves that settle](#leaves-that-settle) are a kind of their own, and [heat shimmer](#heat-shimmer) bends the picture behind hot air. The emitter decides where and when particles are born. The GPU moves each particle, turns it and changes its color and size over its life.
 
 <details>
 <summary>Technical details: Particles at a glance</summary>
@@ -170,7 +170,12 @@ The field's box follows the camera, and its newest state changes in every frame.
 | `size`, `sizeOverLife` | The start size in meters, `[min, max]`, and a curve that scales it over life. | 0.1, 1 |
 | `colors` | The color at birth, or two colors that each particle mixes at random. Colors take a hex string or number in sRGB, or three linear components. | White |
 | `colorOverLife`, `alphaOverLife` | A tint over life that multiplies the birth color, and the alpha over life. | White throughout, 1 throughout |
-| `intensity`, `opacity` | Factors on the color and the alpha. An intensity above 1 makes light that blooms, as fire and sparks need. | 1, 1 |
+| `intensity`, `opacity` | Factors on the color and the alpha. An intensity above 1 makes light that blooms, as fire and sparks need. With `lit`, the intensity is the light that the particles give off, and its default is 0. | 1, 1 |
+| `lit` | Lights the particles with the scene ([Lit particles](#lit-particles)). Set it when you create the system. | false |
+| `roundness`, `scattering` | With `lit`, how round a particle looks and how much light it sends on forward. | 0.7, 0.3 |
+| `joined`, `joinGap` | Joins the particles into a strip ([Trails](#trails)), and the longest pause in seconds that it bridges. | false, 0.25 |
+| `lights` | Point lights that ride on the particles ([Sparks that give light](#sparks-that-give-light)): `count`, `intensity` and `range`. | none |
+| `maxScreenSize` | The most of the view's height that one particle covers, from 0 to 1. A larger one draws smaller. 0 sets no limit. | 0 |
 | `rotation`, `spin` | The start turn in radians and the spin in radians per second, each `[min, max]`. | None, none |
 | `facing` | `camera`, `velocity` (stretched by `stretch`, for sparks and rain), `ground` (flat, for ripples) or `tumble` (for leaves). | `camera` |
 | `blending` | `additive` for fire, sparks and glows, or `normal` for smoke and leaves. | `additive` |
@@ -197,13 +202,105 @@ A particle that crosses the ground or a wall shows a hard line where it cuts int
 
 The camera's view then copies its opaque depth once per frame, after its opaque objects, and the copy costs one full-screen pass. Frames without a soft system copy nothing. Views other than the camera's draw particles without the fade. The Low preset turns the `softParticles` quality setting off, so phones keep one render pass and draw particles with hard edges.
 
+### Lit particles
+
+Smoke, mist, spray and dust take their look from the light around them. With `lit: true`, a system's particles are bright in the sun, dark in shade and colored by the lamps near them:
+
+```ts
+const mist = await createParticles(ctx, {
+  lit: true,
+  blending: 'normal',
+  rate: 20,
+  lifetime: [4, 6],
+  size: [1, 2],
+  colors: '#dfe6ea',
+  opacity: 0.4,
+  roundness: 0.4,
+  scattering: 0.6,
+  softness: 0.5,
+});
+```
+
+The colors then say how much light a particle scatters, as a material's color does. Keep them below white. These lights reach a lit particle:
+
+- the main directional light, with its shadows, the shade of the clouds and the far hills' shadow where the scene sets a height map
+- the other directional lights, the ambient and hemisphere lights, and the environment
+- the light probe grid, so mist under a roof stays dark
+- the strongest point and spot lights that reach the system, up to eight
+
+`roundness` gives each particle a lit side and a dark side. Give smoke a high value and thin haze a low one. `scattering` sends light on in its own direction, so mist glows in front of the sun or a lamp. A flame that lights its own smoke needs two systems: an unlit one for the flame, and a lit one for the smoke. A particle that glows and also takes light has an `intensity` above 0.
+
+Limits of the light on particles:
+
+- Lamps shine through walls onto particles. A particle reads the shadows of the main directional light alone. Give an indoor lamp a `range` that ends at its room's walls.
+- Rectangle and tube lights do not light particles, and neither does the picture that a spot light projects.
+- Each system picks its eight lamps for the whole of it. Split a system that spans many lamps into smaller ones.
+- A shadow's edge across one particle is as soft as the particle is wide.
+
+<details>
+<summary>Technical details: where the light is worked out</summary>
+
+The vertex shader works out the light at each corner of a particle's quad, and the GPU blends it across the quad. A pixel of a lit particle therefore costs what a pixel of a plain one costs. Each corner takes one read of the shadow map, the clouds' shade through the surfaces' cubic blend, and the far hills' trace past the last cascade. The probe grid takes four reads for each of two directions.
+
+The engine's core weighs the lamps of each view for each system. A lamp counts by its light at the nearest edge of the system's bounding sphere, and by its size on the screen. When more than eight reach the system, a lamp that enters or leaves the list fades over a few frames. The first lit system downloads the shaders. The library module is [particle_light.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/particle_light.wgsl).
+
+</details>
+
+### Trails
+
+With `joined: true`, a system's particles join into one strip, in the order of their births. Give the system an object to `follow`, and the strip is a smooth trail behind it: the light trail of a car, the vapor of a jet or the streak of a blade.
+
+```ts
+const trail = await createParticles(ctx, {
+  joined: true,
+  follow: car,
+  rate: 30,
+  speed: 0,
+  lifetime: 1.2,
+  size: [0.2, 0.2],
+  sizeOverLife: [1, 0.3],
+  colors: '#ff3a12',
+  intensity: 4,
+  alphaOverLife: [1, 0],
+});
+```
+
+The size is the strip's width. The colors and the curves over life run along the strip, so it narrows and fades toward its old end. Wind, drag and turbulence move the strip as they move particles. The strip reaches the followed object in each frame, also between two births, and stays where the emitter stopped when the system pauses or its `duration` ends, and `lit: true` lights it.
+
+- More births make a rounder curve. Give a car on a straight road 10 a second, and a blade 60.
+- A pause of the emitter longer than `joinGap`, 0.25 seconds by default, leaves a gap. Set `emitting` to false before you move the object to another place, and back to true after the gap has passed.
+- A strip faces the camera, or lies flat on the ground with `facing: 'ground'`, as a skid mark does.
+- A strip takes no `map`, `flipbook` or spin. `createParticles` throws E1217 for a `map`.
+- One system is one strip. A second car needs a second system.
+
+### Sparks that give light
+
+Give a system `lights`, and point lights ride on its particles, so sparks and embers light what is near them:
+
+```ts
+const sparks = await createParticles(ctx, {
+  capacity: 64,
+  bursts: [{ time: 0, count: 64, interval: 3 }],
+  speed: [2, 5],
+  lifetime: [0.6, 1],
+  gravity: [0, -9.8, 0],
+  colors: '#ffb060',
+  intensity: 5,
+  colorOverLife: ['#ffffff', '#ff5a20'],
+  alphaOverLife: [1, 0],
+  lights: { count: 4, intensity: 2, range: 4 },
+});
+```
+
+Each light follows one particle, also through a wind field, takes its color and fades with its alpha and the system's `opacity`. A light stays with its particle to the end, so no light jumps. The lights are shared out over the system's `capacity`: while half of the capacity lives, half of the lights shine. Keep the capacity close to the number of particles that live at once. A system has up to 16 lights, and a higher `count` gives 16. `destroy()` removes them with the system. Each one costs what any point light costs, so 2 to 6 are enough for a burst. They cast no shadows.
+
 ## Drawing
 
 A system is one scene object, with one draw of all its particles. The particles blend and write no depth. The system sorts among the other blended objects by its bounds.
 
 Its own particles draw in the order they were born, so `additive` blending, which needs no order, suits most effects. With `normal` blending, keep particles soft and faint, as smoke is.
 
-The system keeps its object's culling sphere around its live particles, from where they were born and how far they can move. Particles do not cast shadows, and lights do not light them. Fog fades them as it fades other surfaces. Additive particles fade out in fog, and others take on its color.
+The system keeps its object's culling sphere around its live particles, from where they were born and how far they can move. Particles do not cast shadows. Lights reach them only in a [lit system](#lit-particles). Fog fades them as it fades other surfaces. Additive particles fade out in fog, and others take on its color.
 
 A system draws its quads from its own records, not from a mesh, so it has no levels of detail.
 
@@ -306,6 +403,7 @@ const olive = await createLeaves(ctx, {
 - `ground.height` tells where a leaf that a gust carried off comes down. A leaf that leaves the map around its place, 4 m past the last leaf there, is lost.
 - The leaves can lie anywhere in a wide scene. Those within 8 m of each other form one place, and only places that the `camera` can see leaves at take part in the frame. When the camera comes back to a place, its leaves lie as you laid them.
 - The wind lifts leaves in the 32 places nearest to the camera. Each of those has its own map of the ground. On open ground full of leaves they reach about 30 m from the camera. Farther out, leaves lie and tremble. After a jump of the camera to another spot, every leaf there shows at once, and its places can lose leaves to a gust once their maps are ready, one after another. That takes a few seconds at 60 frames a second.
+- For a camera under a parent, such as one on a car, call `leaves.update()` in `onLateUpdate`. The engine knows such a camera's place in the world from the first frame on, so the setup fills the maps about the world's origin, and those near the camera follow in the first seconds.
 - The leaves call `ground.height` while the sketch runs, for these maps: about 500 times in a frame, and not at all once the maps near the camera are ready. So keep it quick.
 - A place shows up to 150, 350, 1,000 and 16,384 of its leaves from Low to Ultra, spread evenly over the place.
 
@@ -323,11 +421,60 @@ A leaf at rest costs almost no processor time and no upload, only its triangles.
 
 A maple leaf of six centimeters has 105 triangles from close by, 17 from about two and a half meters away, 6 from about five, and 2 from about fourteen. The other shapes have 39 to 97 from close by. The shadow maps and the leaves in motion start at 17. `detail` moves these distances, and `castShadows: false` takes the leaves out of the shadow maps. A planar reflection draws the leaves once more. Give `layers` a layer that the reflection leaves out, and give that layer to the camera and the light as well. Leaves of a `mesh` of your own keep the levels that you give it.
 
+## Heat shimmer
+
+Hot air bends light, so what lies behind it wobbles. `createHeatShimmer` draws that over sunny paving, roofs, sand and fire. You place boxes of hot air in the world. Each pixel follows its line of sight, and bends more the more hot air it crosses. A far road therefore shimmers, and the ground at your feet stays still.
+
+```ts
+// sketch.ts: a hot road that starts to shimmer 20 m away.
+import { defineSketch } from '@null3d/engine';
+import { createHeatShimmer } from '@null3d/particles';
+
+export default defineSketch((ctx) => {
+  const { scene, geometry, materials } = ctx;
+  const camera = scene.createPerspectiveCamera({ position: [0, 1.7, 0], target: [0, 1.5, -20] });
+  scene.setActiveCamera(camera);
+  scene.createMesh({
+    mesh: geometry.box({ width: 200, height: 0.1, depth: 200 }),
+    material: materials.unlit({ color: '#8a8378' }),
+  });
+  const shimmer = createHeatShimmer(ctx, camera, {
+    air: [{ position: [0, 0, -60], size: [80, 2, 100] }],
+    start: 20,
+  });
+  const sun = 0.8; // The sun's strength, from your own time of day.
+  return {
+    onLateUpdate() {
+      shimmer.update(sun);
+    },
+  };
+});
+```
+
+| Option | What it sets | Default |
+| --- | --- | --- |
+| `air` | One to three boxes of hot air. `position` is the middle of the box's floor, where the air is hottest. `size` is its width, height and depth in meters. The air cools to nothing at the top. | None: give one or more |
+| `air[].size` | The bend grows with the share of the box that a line of sight crosses. So a small fire bends the picture as much as a wide road. Past 200 m, a wider box counts as 200 m wide. | None: give one |
+| `air[].strength` | How strongly this box bends the picture, next to the others. | 1 |
+| `start` | The distance from the camera, in meters, under which no air bends the picture. | 0 |
+| `ripple` | The length of a ripple in meters, for hot air near the camera. | 0.1 |
+
+- Call `shimmer.update(strength)` once in each frame, after the camera moves. Without a call the air keeps the camera's last place. For a camera under a parent, such as one on a car, call it in `onLateUpdate`, after the car moves in `onUpdate`. In `onUpdate` the air follows such a camera one frame behind, and in the first frame it takes the world's origin. Every parent of the camera has a scale of 1, because the boxes are in meters. The strength scales every box: 1 is a hot day. Lower it as the sun sinks or a cloud passes.
+- Give paving one wide, low box, 1 to 3 m high. Give a roof a box that starts at its ridge or its flat top. Give a fire a narrow box, about twice as high as its flames, and a strength of 2 to 4.
+- A camera that walks through the hot air needs a `start` of about 20, so nothing close by moves.
+- What stands in front of the hot air keeps its place and its edge, if it writes depth. The tip of a thing one pixel wide can still bend. Particles, sprites and glass with `depthWrite: false` bend with the picture behind them. A see-through thing that writes depth hides the shimmer behind it. The bend also fades out at the picture's edge.
+- The ripples follow the sketch's time, so a paused sketch holds them. They belong to directions in the world, so they do not stick to the screen when the camera turns.
+- Mirrors and reflection probes show no shimmer. A [second view](../guides/multiple-views.md) on the canvas is part of the picture that the effect bends, so it can wobble with the main camera's air.
+- The boxes stand level, with their sides along x and z. They stay as they were made: a later change of the lists that you passed changes nothing.
+- `shimmer.destroy()` removes it.
+
+The shimmer is one of at most 8 [custom effects](post.md#custom-effects) that a frame can run. It draws one full-screen pass, so its cost follows the size of the picture, whatever stands in the scene. A pixel that the air bends costs more than one that it leaves alone. A lower strength saves nothing until it reaches 0, where the effect leaves the frame and costs nothing. So give a slow device a strength of 0, not a low one. Like every custom effect it needs HDR color, and it stays off on a device without it. It works with MSAA, FXAA and temporal anti-aliasing. The [heat shimmer demo](https://github.com/null3d-engine/null3d/tree/main/examples/heat-shimmer) shows it over a sunlit square, with a key that turns it off and on. The [Island showcase](https://github.com/null3d-engine/null3d/blob/main/examples/showcase/island/shimmer.ts) lowers the strength with the sun, and leaves the shimmer out at the Low preset. The shader is in [heat.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/particles/src/heat.wgsl).
+
 ## Limits and errors
 
 `createParticles` throws [E1108](../errors/E1108.md) for a capacity or a system that the scene cannot take. The [particle buffer's limits](../concepts/particle-buffer.md#limits) give the capacity range and the systems a scene holds, sub-emitter systems included. It throws [E1406](../errors/E1406.md) when the particle code does not download.
 
-`createLeaves` throws the add-on's own error 2700 for an option that it cannot use, and 2701 for an `update` after `destroy`. A leaf stays where it lies when the ground, the water or a stone moves.
+`createLeaves` throws the add-on's own error 2700 for an option that it cannot use, and 2701 for an `update` after `destroy`. A leaf stays where it lies when the ground, the water or a stone moves. `createHeatShimmer` throws the same two.
 
 ## Speed
 
@@ -352,6 +499,7 @@ The GPU keeps birth times as 32-bit floats. So every 1,024 seconds, a system mov
 - [Materials](materials.md): blending and depth writes.
 - [The three.js mapping](../porting/threejs-mapping.md): particles beside three.js's ways of making them.
 - [Emitters, flipbooks and look](https://github.com/null3d-engine/null3d/tree/main/examples/particles): a campfire glade with flames, embers, smoke, fireflies and leaves that settle.
+- [Heat shimmer](https://github.com/null3d-engine/null3d/tree/main/examples/heat-shimmer): hot air bends the view over a sunlit square.
 - [Wind field shared with plants](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek): the leaves that fall from the trees move in the wind field.
 
 ## API reference

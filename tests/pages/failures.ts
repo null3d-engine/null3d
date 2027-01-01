@@ -10,9 +10,9 @@
 //   download of its builds, so the page must hear E1424 while it stays responsive.
 // - job-fault: the test makes a job worker fail inside the job system (it rewrites the job
 //   worker's script), and the page must hear E1404 while it stays responsive. The sketch gives the
-//   job workers parallel work, so the engine starts them; the page waits for one to run before it
-//   waits for the failure, since a slow GPU reaches that point slowly. A failure during the start
-//   comes as the start's rejection, and a page that saw no job worker says so in its result.
+//   job workers parallel work, so the engine starts them; the page waits for the worker's fault
+//   before it waits for the report, since a slow machine reaches that point slowly. A failure during
+//   the start comes as the start's rejection, and a page that saw no fault says so in its result.
 // - late-handler: the engine's frame step throws before the page attaches its failure handler, as a
 //   page that does its own work before it listens does. The first handler must still hear E1404.
 // - wrong-version: the test rewrites a worker's script so that its ready reply reports another
@@ -72,9 +72,10 @@ const sketch = new URL('./sketches/failures-sketch.ts', import.meta.url);
 const REPORT_MS = 15_000;
 const TICK_MS = 50;
 /**
- * How long the job-fault page gives the engine to start a job worker. The engine starts none at
- * first: it asks for them once its frames show enough parallel work, which a slow GPU draws slowly,
- * so on such a machine this can take longer than the wait for the failure itself.
+ * How long the job worker pages give the engine to start a job worker, and the worker to reach its
+ * fault. The engine starts none at first: it asks for them once its frames show enough parallel
+ * work, which a slow GPU draws slowly. On a slow machine this can take longer than the wait for the
+ * failure itself.
  */
 const JOB_WORKER_WAIT_MS = 60_000;
 /** How long the retry case waits for the injected fault after it captures a frame. */
@@ -230,12 +231,12 @@ async function heldWork(): Promise<Record<string, unknown>> {
 /**
  * Waits for the engine's first failure, while a timer on the page counts its ticks. A page whose
  * thread hangs counts none, and never publishes a result. `premise` is a condition that the case
- * rests on, such as a job worker that runs: the wait for the failure starts once it holds, and its
- * absence appears among the messages, so a result with no code says why.
+ * rests on, such as a job worker that hit its fault: the wait for the failure starts once it holds,
+ * and its absence appears among the messages, so a result with no code says why.
  */
 async function firstFailure(
 	engine: Engine,
-	premise?: { holds: () => boolean; limitMs: number; missing: string },
+	premise?: { holds: () => boolean; limitMs: number; missing: () => string },
 ): Promise<Record<string, unknown>> {
 	const failures: EngineError[] = [];
 	let seen = false;
@@ -265,7 +266,7 @@ async function firstFailure(
 		while (!seen && !premise.holds() && performance.now() < premiseDeadline)
 			await new Promise((resolve) => setTimeout(resolve, TICK_MS));
 		ready = seen || premise.holds();
-		if (!ready) messages.push(premise.missing);
+		if (!ready) messages.push(premise.missing());
 	}
 	const deadline = performance.now() + REPORT_MS;
 	while (ready && failures.length === 0 && performance.now() < deadline)
@@ -391,6 +392,11 @@ run('failures', async () => {
 		return firstFailure(engine);
 	}
 	if (which === 'job-fault') {
+		// The rewritten worker says here that it is about to fail.
+		let thrown = false;
+		new BroadcastChannel('job-fault').onmessage = () => {
+			thrown = true;
+		};
 		const busy = new URL(sketch);
 		// Enough parallel work to start the job workers, the first of which fails.
 		busy.searchParams.set('rows', '100000');
@@ -399,9 +405,14 @@ run('failures', async () => {
 		if (engine instanceof Error)
 			return { codes: [engine.code], messages: [engine.message.split(' See ')[0]], ticks: 1 };
 		return firstFailure(engine, {
-			holds: () => progressTrail().some((step) => JOB_WORKER_READY.test(step)),
+			holds: () => thrown,
 			limitMs: JOB_WORKER_WAIT_MS,
-			missing: `no job worker started within ${JOB_WORKER_WAIT_MS / 1000} s`,
+			missing: () =>
+				`${
+					progressTrail().some((step) => JOB_WORKER_READY.test(step))
+						? 'the job worker did not reach its fault'
+						: 'no job worker started'
+				} within ${JOB_WORKER_WAIT_MS / 1000} s`,
 		});
 	}
 	if (which === 'wrong-job-version') {

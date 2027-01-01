@@ -9,7 +9,7 @@
 //! workers and the calling thread assign moving lights to the light grid without allocating, and a
 //! scene pass's grid takes a moving lamp without allocating either. Neither do frames that draw an
 //! optional feature: decals turning, a weighted layer rising, particles, the exposure meter, the
-//! physical sky, the volumetric fog, bloom, depth of field and the probe grid.
+//! physical sky, the volumetric fog, bloom, depth of field, the probe grid and capsule shadows.
 #![allow(clippy::disallowed_methods)] // Native job workers are threads.
 
 mod common;
@@ -37,7 +37,8 @@ use null3d_render::graph::RenderScale;
 use null3d_render::light_grid::{ClusterParams, DEFAULT_GRID, GridView, LightGrid, LightLimits};
 use null3d_render::local_exposure::LocalExposure;
 use null3d_render::materials::Shading;
-use null3d_render::materials::feature;
+use null3d_render::materials::{feature, param};
+use null3d_render::mirror::Mirror;
 use null3d_render::motion_blur::MotionBlur;
 use null3d_render::outline::Outline;
 use null3d_render::output::{Antialias, Output, SceneColor, ToneMapping};
@@ -47,7 +48,8 @@ use null3d_render::physical_sky::Atmosphere;
 use null3d_render::probe_grid::ProbeGrid;
 use null3d_render::shadow_tiles::TileSettings;
 use null3d_render::shadows::ShadowQuality;
-use null3d_render::view::ViewId;
+use null3d_render::sight::{Ground, GroundDetail, SurfaceBox};
+use null3d_render::view::{View, ViewId};
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
@@ -124,6 +126,77 @@ fn recording_frames_with_shadows_allocates_nothing() {
         let allocated = shadow_allocations(webgl2_world(multi_draw));
         assert_eq!(allocated, 0, "WebGL2, multi-draw {multi_draw}");
     }
+}
+
+/// Records warm-up frames of a world whose cascades keep their still casters, then frames that make
+/// the kept layers stale in every way that lists something: still objects and still batch rows that
+/// move, and values of many materials. Returns what those allocated.
+fn still_shadow_allocations() -> u64 {
+    let mut world = World::new();
+    let casts = [0, 1, 2].map(|k| Command::set_flags(world.objects[k], flags::CAST_SHADOWS, !0));
+    world.scene.apply_commands(&casts, world.frame).unwrap();
+    let mesh = world.scene.meshes()[world.objects[0].slot() as usize];
+    let settings = world.renderer.settings_mut();
+    let materials = settings.materials_mut();
+    let first = materials.create(Shading::Lit, feature::ALPHA_MASK, [1.0; 4]);
+    let first = first.unwrap();
+    for _ in 1..60 {
+        materials.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+    }
+    world.cast_sun_shadows(3);
+    let rows = 300;
+    let batch = (world.batches)
+        .create(rows, false, false, mesh, first + 1, 0.9)
+        .unwrap();
+    let still = world.batches.get_mut(batch).unwrap();
+    still.set_active_count(rows).unwrap();
+    still.set_shadows(flags::CAST_SHADOWS);
+    world.record(true);
+    // The rows' first frame counts each of them as new, so the setting starts after it.
+    let settings = world.renderer.settings_mut();
+    settings.set_shadow_quality(ShadowQuality {
+        keep_still: true,
+        far_interval: 2,
+        ..ShadowQuality::default()
+    });
+    record_until(&mut world, 6, false);
+    record_until(&mut world, 8, true);
+    let lit_box = world.objects[0];
+    let fade = |world: &mut World<GpuDrivenRenderer>, opacity: f32| {
+        let materials = world.renderer.settings_mut().materials_mut();
+        for id in first..first + 60 {
+            materials.set(id, param::OPACITY, &[opacity]).unwrap();
+        }
+    };
+    // The first materials that change give the lists of their casters their room.
+    fade(&mut world, 0.95);
+    record_until(&mut world, 10, false);
+    CountingAllocator::arm();
+    for frame in 11..200 {
+        world.frame = frame;
+        let step = frame as f32 * 0.01;
+        world.scene.set_position(lit_box, [step, 0.0, 0.0]).unwrap();
+        // More rows each time, up to more than a frame tests one by one.
+        let moved = (frame * 2).min(rows);
+        let batch = world.batches.get_mut(batch).unwrap();
+        for row in batch.positions_mut().as_chunks_mut::<3>().0 {
+            row[1] = step;
+        }
+        batch.mark_dirty(0, moved).unwrap();
+        // A material that cuts its casters changes every layer, and then no frame lists the rows.
+        if frame % 2 == 0 {
+            fade(&mut world, 1.0 - step * 0.1);
+        }
+        world.record(false);
+    }
+    CountingAllocator::disarm()
+}
+
+#[test]
+fn recording_frames_that_keep_still_casters_allocates_nothing() {
+    let _only = CountingAllocator::exclusive();
+    CountingAllocator::track_this_thread();
+    assert_eq!(still_shadow_allocations(), 0);
 }
 
 /// Records warm-up frames of `world` with two spot lights and a point light that cast shadows into
@@ -886,6 +959,77 @@ fn record_until<B: FrameBuilder>(world: &mut World<B>, last: u32, structure_chan
     }
 }
 
+/// Frames of a mirror whose water comes into view and goes out again, behind the ground and past the
+/// side of the view, while the water moves and the ground picks other cells: returns what the frames
+/// after warm-up allocated.
+fn hidden_mirror_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
+    let settings = world.renderer.settings_mut();
+    let water = Mirror::new([0.0, 1.0, 0.0], [0.0, -2.0, 0.0]).unwrap();
+    let view = settings
+        .add_view(View::mirror(water, Some(1), None))
+        .unwrap();
+    let pond = SurfaceBox {
+        min: [-5.0, -2.0, -5.0],
+        max: [5.0, -2.0, 5.0],
+    };
+    let ridge = |k: usize| {
+        if (20..24).contains(&(k / 32)) {
+            20.0
+        } else {
+            -9.0
+        }
+    };
+    let cells: Vec<f32> = (0..32 * 32).map(ridge).collect();
+    settings.set_ground(Ground::new(64.0, 32, &cells).unwrap());
+    world.show(view);
+    let camera = world.camera;
+    let step = |world: &mut World<B>, frame: u32| {
+        // The camera turns away for some frames, and the ground hides nothing in others.
+        let turn = if frame % 12 < 4 { 1.0 } else { 0.0 };
+        let turn = [turn, 0.0, 0.0, 1.0 - turn];
+        world.scene.set_rotation(camera, turn).unwrap();
+        let settings = world.renderer.settings_mut();
+        let ponds = (0..1 + frame % 3).map(|k| SurfaceBox {
+            min: [-5.0 - f64::from(k), -2.0, -5.0],
+            ..pond
+        });
+        settings.set_view_surfaces(view, ponds).unwrap();
+        let ground = settings.ground_mut().unwrap();
+        ground.set_detail((frame % 6 < 3).then_some(GroundDetail {
+            eye: [0.0, 0.0, 20.0 + f64::from(frame % 3)],
+            finest: 1.0,
+            per_meter: 0.01,
+        }));
+        world.frame = frame;
+        world.record(frame == 1);
+        world.renderer.settings().views()[view.index()]
+            .target()
+            .hidden
+    };
+    let mut hidden = 0;
+    for frame in 1..=24 {
+        step(&mut world, frame);
+    }
+    CountingAllocator::arm();
+    for frame in 25..=144 {
+        hidden += u32::from(step(&mut world, frame));
+    }
+    let allocated = CountingAllocator::disarm();
+    assert!((60..100).contains(&hidden), "the mirror rests in {hidden}");
+    allocated
+}
+
+#[test]
+fn recording_frames_whose_mirror_rests_allocates_nothing() {
+    let _only = CountingAllocator::exclusive();
+    CountingAllocator::track_this_thread();
+    assert_eq!(hidden_mirror_allocations(World::new()), 0, "WebGPU");
+    for multi_draw in [true, false] {
+        let allocated = hidden_mirror_allocations(webgl2_world(multi_draw));
+        assert_eq!(allocated, 0, "WebGL2, multi-draw {multi_draw}");
+    }
+}
+
 /// Twelve lines of a box around the origin, drawn in some frames and not in others: returns what
 /// the frames after warm-up allocated.
 fn debug_line_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
@@ -919,6 +1063,47 @@ fn debug_line_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
     CountingAllocator::arm();
     run(&mut world, 200);
     CountingAllocator::disarm()
+}
+
+/// Records warm-up frames of `world` with the capsules of 18 people, then frames in which they walk
+/// and all but one of them leave and come back, and returns what those allocated. The frame that the
+/// first capsule comes in, or the last one leaves in, declares the passes again, as a change of any
+/// effect does.
+fn capsule_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
+    let people = |world: &mut World<B>, count: u32| {
+        let z = f64::from(world.frame) * 0.01;
+        world.capsules.clear();
+        for x in 0..count {
+            let x = f64::from(x);
+            world.capsules.extend([x, 0.25, z, x, 1.35, z, 0.25]);
+        }
+    };
+    world.capsules.reserve(18 * 7);
+    people(&mut world, 18);
+    world.record(true);
+    for frame in 2..=8 {
+        world.frame = frame;
+        people(&mut world, 18);
+        world.record(false);
+    }
+    CountingAllocator::arm();
+    for frame in 9..=200 {
+        world.frame = frame;
+        people(&mut world, if frame % 16 < 8 { 1 } else { 18 });
+        world.record(false);
+    }
+    CountingAllocator::disarm()
+}
+
+#[test]
+fn frames_whose_capsules_move_allocate_nothing() {
+    let _only = CountingAllocator::exclusive();
+    CountingAllocator::track_this_thread();
+    assert_eq!(capsule_allocations(World::new()), 0);
+    for multi_draw in [true, false] {
+        let allocated = capsule_allocations(webgl2_world(multi_draw));
+        assert_eq!(allocated, 0, "WebGL2, multi-draw {multi_draw}");
+    }
 }
 
 #[test]
@@ -1396,14 +1581,21 @@ fn frames_with_a_one_sample_layer_allocate_nothing() {
     }
 }
 
-/// A particle system whose emitter writes new births every frame.
-fn particle_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
+/// The place of a joined system's ring size among its values.
+const STRIP: usize = 152;
+
+/// A particle system of `shading` whose clock runs. More lamps than a lit one takes shine around it.
+fn particle_allocations<B: FrameBuilder>(
+    mut world: World<B>,
+    shading: Shading,
+    template: u32,
+) -> u64 {
     let settings = world.renderer.settings_mut();
     let mesh = settings.meshes_mut().add(&grid(1, 1)).unwrap() + 1;
     let features = feature::BLEND | feature::ADDITIVE | feature::NO_DEPTH_WRITE;
     let material = settings
         .materials_mut()
-        .create(Shading::Particle, features, [1.0; 4])
+        .create(shading, features, [1.0; 4])
         .unwrap()
         + 1;
     let object = world.scene.reserve().unwrap();
@@ -1422,33 +1614,63 @@ fn particle_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
     let system = particles.create(object.slot(), 64).unwrap();
     let values = particles.values_mut(system).unwrap();
     values[PARAM_FLOATS + 1] = 48.0;
-    feature_allocations(
-        &mut world,
-        "particles",
-        &[template::PARTICLE],
-        move |world, frame| {
-            let values = world
-                .renderer
-                .settings_mut()
-                .particles_mut()
-                .values_mut(system)
-                .unwrap();
-            values[PARAM_FLOATS] = frame as f32 * 0.02;
-        },
-    )
+    if matches!(shading, Shading::ParticleStrip | Shading::ParticleStripLit) {
+        values[STRIP] = 64.0;
+    }
+    world.lights = (0..12)
+        .map(|k| VisibleLight {
+            position: [k as f32 - 6.0, 0.0, -18.0],
+            range: 20.0,
+            color: [1.0; 3],
+            decay: 2.0,
+            cone_cos: POINT_CONE[0],
+            penumbra_cos: POINT_CONE[1],
+            kind: kind::POINT,
+            light: k + 1,
+            ..VisibleLight::default()
+        })
+        .collect();
+    feature_allocations(&mut world, "particles", &[template], move |world, frame| {
+        // One lamp after another outshines the rest, so the system's lamps change places.
+        for (k, light) in world.lights.iter_mut().enumerate() {
+            light.color = [if frame as usize / 4 % 12 == k {
+                50.0
+            } else {
+                1.0
+            }; 3];
+        }
+        let values = world
+            .renderer
+            .settings_mut()
+            .particles_mut()
+            .values_mut(system)
+            .unwrap();
+        values[PARAM_FLOATS] = frame as f32 * 0.02;
+    })
 }
 
 #[test]
 fn frames_of_a_particle_system_allocate_nothing() {
     let _only = CountingAllocator::exclusive();
     CountingAllocator::track_this_thread();
-    assert_eq!(particle_allocations(World::new()), 0, "WebGPU");
-    for multi_draw in [true, false] {
+    for (shading, template) in [
+        (Shading::Particle, template::PARTICLE),
+        (Shading::ParticleLit, template::PARTICLE_LIT),
+        (Shading::ParticleStrip, template::PARTICLE_STRIP),
+        (Shading::ParticleStripLit, template::PARTICLE_STRIP_LIT),
+    ] {
         assert_eq!(
-            particle_allocations(webgl2_world(multi_draw)),
+            particle_allocations(World::new(), shading, template),
             0,
-            "WebGL2, multi-draw {multi_draw}"
+            "WebGPU, {shading:?}"
         );
+        for multi_draw in [true, false] {
+            assert_eq!(
+                particle_allocations(webgl2_world(multi_draw), shading, template),
+                0,
+                "WebGL2, multi-draw {multi_draw}, {shading:?}"
+            );
+        }
     }
 }
 
@@ -1588,7 +1810,7 @@ fn volumetric_fog_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
     settings.set_fog(Fog::from_code(
         curve::EXPONENTIAL,
         [0.5, 0.5, 0.5],
-        [0.02, 0.0, 60.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.02, 0.0, 60.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
     ));
     feature_allocations(
         &mut world,
@@ -1599,7 +1821,7 @@ fn volumetric_fog_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
             world.renderer.settings_mut().set_fog(Fog::from_code(
                 curve::EXPONENTIAL,
                 [0.5, 0.5, 0.5],
-                [density, 0.0, 60.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                [density, 0.0, 60.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
             ));
         },
     )
@@ -1733,6 +1955,8 @@ fn probe_grid_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
         intensity: 1.0,
         environment_weight: 1.0,
         live_bounce: true,
+        lamp_intensity: 1.0,
+        later_bounces: false,
         sees_sky: true,
     };
     world.renderer.settings_mut().set_probe_grid(Some(grid));

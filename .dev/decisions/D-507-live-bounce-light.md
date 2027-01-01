@@ -43,6 +43,7 @@ The feature meets the rule in Creek. It breaks it in Island, where the average e
 2. **The factors are frame uniforms.** There is no new permutation and no new binding.
 3. **The sky is stored by direction, in the texture's fourth part.** Four numbers take the place of the validity and the sky's share, so the grid still takes 32 bytes a probe and four reads. An enclosed probe holds the average of the open probes around it. The gain is on plants, and in Creek at 84 s. Other places gain nothing or lose a little.
 4. **It is an option.** A room that a fixed HDRI lights keeps D-146's bake, which reads the HDRI by direction.
+   The bake follows the light through later bounces too, and the frame multiplies their sum as it multiplies the first one ([D-565](D-565-later-bounces-in-the-probe-bake.md)). The figures here are those of one bounce.
 5. **`layers` leaves plants out of the bake,** so leaves shade no probe.
 6. **Screen-space bounce light stays on beside a live grid.** It takes the place of the grid's own bounce first, and of its sky only past that ([D-284](D-284-screen-space-bounce-light.md)).
 7. **The grid's texture carries the mark of a live bounce.** Its numbers mean something else than a plain grid's, so a caller who had to pass the mark could draw a quarter of the light with no message.

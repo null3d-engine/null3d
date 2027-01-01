@@ -3,7 +3,7 @@
 		"id": "index/showcase-island",
 		"pages": ["index#under the opening paragraph"],
 		"source": "manual",
-		"steps": "Open the examples page with ?demo=island on WebGPU, wait for the first full frame of the default view, capture the canvas at 1280x720 or larger.",
+		"steps": "Open the examples page with ?demo=island on WebGPU, set the quality to High, wait for the first full frame of the default view, capture the canvas at 1280x720 or larger.",
 		"alt": "A hilly Mediterranean island with forests, a beach and a harbour town, drawn by null3D with WebGPU.",
 		"caption": "The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island).",
 		"files": ["examples/showcase/island/", "examples/demos.ts"],
@@ -613,7 +613,7 @@
 		"source": "scripted",
 		"steps": "WebGPU browser, development build: examples/?demo=skyway&hold=1&preset=low, then medium, high, ultra. Join the four held frames. Not the island: it overrides the presets.",
 		"alt": "The same Skyway view at the Low, Medium, High and Ultra presets.",
-		"caption": "Each preset on one scene. Skyway also draws fewer facades and less traffic on the lighter presets.",
+		"caption": "Each preset on one scene. Skyway draws less traffic and simpler car hulls on the lighter presets, and its lowest tier draws the near skyline alone, dry and without reflections or rain.",
 		"files": ["examples/showcase/skyway/", "packages/engine/src/quality/presets.ts"],
 		"verdict": "shots-concepts__quality-presets.md; shots-concepts__quality-preset-tables.md",
 		"note": "Show it on this page only, not on the generated tables page."
@@ -1673,6 +1673,19 @@
 		"verdict": "shots-api__raycast.md"
 	},
 	{
+		"id": "api/lights/lamp-pattern",
+		"pages": ["api/lights#Patterns of real lamps"],
+		"source": "reference",
+		"images": ["webgpu/lamp-pattern.png"],
+		"alt": "A wall lamp's two cones and ring on the wall, ceiling and floor, two street lamps with one pattern and one turned, a spot light's flat picture and a plain point light, with a post's shadow across the floor.",
+		"caption": "A wall lamp's cones and ring, two street lamps that share a pattern, and a spot light.",
+		"files": [
+			"tests/pages/sketches/lamp-pattern-sketch.ts",
+			"tests/image/references/chrome-real-gpu/webgpu/lamp-pattern.png"
+		],
+		"verdict": "shots-api__lights.md"
+	},
+	{
 		"id": "api/lights/lights-kinds",
 		"pages": ["api/lights#Kinds of light"],
 		"source": "reference",
@@ -1811,7 +1824,7 @@
 		"source": "reference",
 		"images": ["webgpu/demo-subsurface.png"],
 		"alt": "Wax candles, a jade knot and a soap egg that glow softly by candlelight.",
-		"caption": "Light under the surface. It shows on High and Ultra.",
+		"caption": "Light under the surface.",
 		"files": [
 			"examples/subsurface/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-subsurface.png"

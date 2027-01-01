@@ -6,6 +6,7 @@ import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PerspectiveCamera, SketchContext } from '@null3d/engine';
+import { cameraOnBoat } from '../../../tests/pages/lib/camera-on-boat';
 import { createUnderwater, type UnderwaterOptions } from './underwater';
 import { CARRY_CYCLE, LONG_WAVES, type Water, waveHeight } from './water';
 
@@ -133,12 +134,12 @@ describe('the water’s waves', () => {
 	it('reads the foam map’s other channels only where the map says that they hold white water', () => {
 		// A gray picture carries the same value in each channel, so its green must not close the foam.
 		const surface = wgslFunction(read('water.wgsl'), 'surface');
-		const [before, after] = surface.split('if material.foamSolid > 0.0 {');
+		const [before, after] = surface.split('if foam_solid() > 0.0 {');
 		expect(before).not.toMatch(/marks\.[gb]/);
 		// The default share needs a current, and a share that the page gives does not.
 		expect(after).toContain('comes = mix(runs, 1.0, marks.g / max(marked, 1e-4));');
 		expect(after).toMatch(/let runs = smoothstep\([^)]*current\.z \* share\);/);
-		expect(read('water.ts')).toContain('foamSolid: foam?.solid ? 1 : 0,');
+		expect(read('water.ts')).toContain('foam?.solid === true,');
 	});
 
 	it('hands the mirror the slope that a pixel cannot resolve, so the image scatters by it', () => {
@@ -396,31 +397,31 @@ describe('the water’s wind', () => {
 			join(import.meta.dirname, '..', '..', 'wind', 'shaders', 'field.wgsl'),
 			'utf8',
 		);
-		for (const name of ['wind-steady', 'wind-sample']) {
-			expect(block(read('water.wgsl'), name).length).toBeGreaterThan(0);
-			expect(block(read('water.wgsl'), name)).toBe(block(field, name));
-		}
+		expect(block(read('water.wgsl'), 'wind-sample').length).toBeGreaterThan(0);
+		expect(block(read('water.wgsl'), 'wind-sample')).toBe(block(field, 'wind-sample'));
 	});
 
 	it('reads the air only for a surface that names a field', () => {
 		const shader = read('water.wgsl');
-		expect(shader).toContain('material.windStrength > 0.0');
+		expect(shader).toContain('wind_field() > 0.5');
 		expect(shader).toContain('wind_sample(');
+		// The box stands where the field says, and not about the camera that draws.
+		expect(shader).toContain('material.windOrigin,');
 	});
 });
 
 describe('the water’s wind ripple', () => {
 	it('stays off unless a surface asks for it', () => {
 		// The default is none, so a surface that names no ripple keeps the waves that it had.
-		expect(read('water.ts')).toContain('windRipple: options.windRipple ?? 0');
-		expect(read('water.wgsl')).toContain('windRipple: f32');
+		expect(read('water.ts')).toContain('const windRipple = rippleSlope(options.windRipple ?? 0)');
+		expect(read('water.wgsl')).toContain('windRain: f32');
 	});
 
 	it('turns the surface’s slope with the air when a surface asks for it', () => {
 		const surface = wgslFunction(read('water.wgsl'), 'surface');
 		// The crests join the waves' slope, so the reflection and the shading follow them.
-		expect(surface).toContain('material.windRipple > 0.0');
-		expect(surface).toContain('material.windStrength > 0.0');
+		expect(surface).toContain('wind_ripple() > 0.0');
+		expect(surface).toContain('wind_field() > 0.5');
 		expect(surface).toContain('slope += (heading * cos(along)');
 	});
 });
@@ -433,7 +434,29 @@ describe('the water’s color along a low view', () => {
 				.find((line) => line.startsWith('let colored =')) ?? '';
 		// Both the depth and the way belong to the place that the bent view shows.
 		expect(way).toContain('mix(shown, shown / max(fall, 1e-3),');
-		expect(way).toContain('material.viewPath');
+		expect(way).toContain('view_path()');
+	});
+});
+
+describe('the surface’s uniforms', () => {
+	it('fit the 26 numbers that the material’s six textures leave', () => {
+		const source = read('water.wgsl');
+		const body = /struct Uniforms \{([\s\S]*?)\n\}/.exec(source)?.[1] ?? '';
+		expect(body).not.toBe('');
+		const textures = [...source.matchAll(/^var\s+\w+\s*:\s*texture_/gm)].length;
+		expect(textures).toBe(6);
+		const room = 32 - textures;
+		let cursor = 0;
+		let count = 0;
+		for (const field of body.matchAll(/^\s*(\w+): (f32|i32|u32|vec2f|vec3f|vec4f),/gm)) {
+			const type = field[2] as string;
+			const floats = type === 'vec4f' ? 4 : type === 'vec3f' ? 3 : type === 'vec2f' ? 2 : 1;
+			const align = floats === 1 ? 1 : floats === 2 ? 2 : 4;
+			cursor = Math.ceil(cursor / align) * align + floats;
+			count++;
+		}
+		expect(count).toBeGreaterThan(0);
+		expect(cursor).toBeLessThanOrEqual(room);
 	});
 });
 
@@ -446,7 +469,7 @@ describe('the water’s tint', () => {
 		expect(start).toBeGreaterThanOrEqual(0);
 		const depth = surface.slice(start, surface.indexOf(');', start));
 		expect(depth).toContain('input.vertexColor.a');
-		expect(depth).toContain('material.bedFromShape');
+		expect(depth).toContain('bed_from_shape()');
 		expect(surface).toContain('s.transmissionColor = s.baseColor * exp(-material.absorption');
 		expect(surface).toContain('s.transmission = 1.0 - 0.9 * foam;');
 	});
@@ -466,12 +489,20 @@ describe('the bend of the view through the surface', () => {
 
 describe('the view from under the water', () => {
 	/** An underwater view over still water at a level, with a camera at a height turned about +y. */
-	function viewAt(start: number, turn = 0, options: UnderwaterOptions = {}) {
+	function viewAt(
+		start: number,
+		turn = 0,
+		options: UnderwaterOptions = {},
+		given?: PerspectiveCamera,
+	) {
 		let height = start;
 		let removed = 0;
 		const asked: number[] = [];
 		const waves = [0, 0, 0];
 		let covered = 1;
+		/** What carries the camera, whose world getters then give these. */
+		let boat: object | null = null;
+		const world = { place: [0, 0, 0], turn: [0, 0, 0, 1] };
 		const effects: { uniforms: Record<string, unknown> }[] = [];
 		const set: Record<string, unknown> = {};
 		const water = {
@@ -490,6 +521,7 @@ describe('the view from under the water', () => {
 			fov: 50,
 			near: 0.1,
 			lensShift: [0, 0],
+			getParent: () => boat,
 			getPosition(out: { [index: number]: number }) {
 				out[0] = 3;
 				out[1] = height;
@@ -501,6 +533,8 @@ describe('the view from under the water', () => {
 				out[2] = 0;
 				out[3] = Math.cos(turn / 2);
 			},
+			getWorldPosition: (out: number[]) => Object.assign(out, world.place),
+			getWorldQuaternion: (out: number[]) => Object.assign(out, world.turn),
 		} as unknown as PerspectiveCamera;
 		const post = {
 			addEffect: (options: { uniforms: Record<string, unknown> }) => {
@@ -517,7 +551,7 @@ describe('the view from under the water', () => {
 		const time = { now: 0, dt: 0, frame: 0, held: false, drawn: true };
 		const view = createUnderwater(
 			{ post, time } as unknown as SketchContext,
-			camera,
+			given ?? camera,
 			water,
 			options,
 		);
@@ -534,6 +568,11 @@ describe('the view from under the water', () => {
 			},
 			cover(next: boolean) {
 				covered = next ? 1 : 0;
+			},
+			/** Puts the camera on a boat, at a place and a turn in the world. */
+			carry(place: number[], turn: number[]) {
+				boat = {};
+				Object.assign(world, { place, turn });
 			},
 			removed: () => removed,
 		};
@@ -630,6 +669,60 @@ describe('the view from under the water', () => {
 		beside.cover(false);
 		beside.view.update([1, 1, 1], [1, 1, 1]);
 		expect(beside.removed()).toBe(1);
+	});
+
+	it('takes the world place and turn of a camera that a parent carries', () => {
+		// On its boat the camera stands at 8 m and looks down minus z. The boat takes it under water.
+		const { view, asked, effects, set, carry, removed } = viewAt(8);
+		const half = Math.SQRT1_2;
+		carry([40, 0.5, 60], [0, half, 0, half]);
+		for (let frame = 0; frame < 2; frame++) view.update([1, 1, 1], [1, 1, 1]);
+		expect(asked).toEqual([40, 60, 40, 60]);
+		expect(effects).toHaveLength(1);
+		expect(Array.from(set.eye as number[])).toEqual([40, 0.5, 60]);
+		const back = set.back as number[];
+		for (const [k, want] of [1, 0, 0].entries()) expect(back[k]).toBeCloseTo(want, 6);
+		// The boat rises, and the view from under the water goes with it.
+		carry([40, 9, 60], [0, half, 0, half]);
+		view.update([1, 1, 1], [1, 1, 1]);
+		expect(removed()).toBe(1);
+	});
+
+	it('takes this frame’s place on a boat in the late update, and the frame before’s in the update', () => {
+		const { camera, sail, frame } = cameraOnBoat();
+		for (const late of [true, false]) {
+			const view = viewAt(0, 0, {}, camera);
+			const update = () => view.view.update([1, 1, 1], [1, 1, 1]);
+			const eyes: number[][] = [];
+			for (const x of [10, 20, 30]) {
+				const move = () => sail(x, -4, 0);
+				frame(
+					late
+						? { onUpdate: move, onLateUpdate: update }
+						: {
+								onUpdate: () => {
+									move();
+									update();
+								},
+							},
+				);
+				eyes.push(view.asked.slice(-2));
+			}
+			// The camera stands 1 m along x and 3 m along z from the middle of its boat.
+			if (late)
+				expect(eyes).toEqual([
+					[11, 3],
+					[21, 3],
+					[31, 3],
+				]);
+			// The camera was at 31 when the second run began.
+			else
+				expect(eyes).toEqual([
+					[31, 3],
+					[11, 3],
+					[21, 3],
+				]);
+		}
 	});
 
 	it('turns the camera’s axes with it in every frame, and its lens when it zooms', () => {

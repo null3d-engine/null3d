@@ -9,9 +9,10 @@ import { DEV } from '../errors/checks';
 import { EngineError, errorFixesReady, errorOfMessage } from '../errors/engine-error';
 import type { ErrorCode } from '../errors/fixes';
 import { messageOf } from '../errors/message';
-import { FORMAT_CANVAS, PERMUTATION_HALF, SIZE_MAX_MATERIALS } from '../generated/gpu';
+import { FORMAT_CANVAS, SIZE_MAX_MATERIALS } from '../generated/gpu';
 import { SHADER_FEATURES, type ShaderFeature } from '../generated/shader-features';
 import { SHIPPED_GPU_PATHS } from '../generated/shader-permutations';
+import type { PipelineList } from '../gpu/early-builds';
 import {
 	missingVariantWarning,
 	receiveMissingVariants,
@@ -22,10 +23,10 @@ import {
 	stopRecordingPermutations,
 } from '../gpu/variants';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
+import { EXTENDED_FORMAT } from '../gpu/webgpu/extended-canvas';
 import type { PresetCheck } from '../quality/check';
 import {
 	afterCrashes,
-	antialiasChoice,
 	calibrationCeiling,
 	choosePreset,
 	crashLowest,
@@ -45,14 +46,13 @@ import {
 } from '../quality/chooser';
 import { readDeviceHints } from '../quality/device-hints';
 import {
-	capPixels,
-	capTextureMemory,
 	checkedSettings,
 	checkSettings,
 	lowestTierSettings,
 	presetOption,
 	presetValue,
 	type QualityPreset,
+	type RaisedLimits,
 	targetFpsOption,
 } from '../quality/presets';
 import { maxTargetFps, type TargetFps } from '../quality/target';
@@ -82,6 +82,7 @@ import { memoryBytes } from '../shared/memory-views';
 import { createMetricsBuffer, MetricsReader, threadRoles } from '../shared/metrics';
 import { addMeasurementRelease } from '../shared/page-measurement';
 import { GPU_PATH_EVENT, PERMUTATION_WORD_EVENT } from '../shared/permutation-words';
+import { RAISE_LIMITS_MESSAGE } from '../shared/raise-limits';
 import type { ReplayProgram, ReplayResult } from '../shared/recording';
 import { sketchDataText } from '../shared/sketch-data';
 import {
@@ -157,6 +158,7 @@ import {
 	TexturesResident,
 } from './first-frame';
 import type { FrameMetrics, MeasureOptions } from './frame-stats';
+import type { HdrDisplayOptions } from './hdr-display';
 import {
 	type HoldScript,
 	type HoldScriptResult,
@@ -181,6 +183,7 @@ import { LiveLoading, writesLiveLoading } from './live-loading';
 import { expectedObjectCount, type LoadedCore, loadCore, memoryMaximumMiB } from './loader';
 import { MainThreadWatch } from './main-thread';
 import { keepMemory, type MemoryKey, releaseMemories } from './memory-pool';
+import { optionSettings } from './option-settings';
 import {
 	type CanvasHold,
 	canvasHold,
@@ -198,11 +201,14 @@ import {
 	BuildStallNote,
 	PipelineStore,
 	pipelineConditions,
+	shippedConditions,
+	shippedPipelineList,
 } from './pipeline-store';
 import type { PlayNote } from './play-note';
 import { type PointerLockOptions, requestPointerLock } from './pointer-lock';
 import { watchPreferences } from './preferences';
 import { checkedPreset, readPresetChoice, savePresetChoice } from './preset-store';
+import { raisedLimits } from './raised-limits';
 import { ReadinessMarks } from './readiness-marks';
 import {
 	materialFilesFor,
@@ -210,6 +216,7 @@ import {
 	type StartFileRole,
 	sketchAddresses,
 	sketchKey,
+	sketchName,
 	startFilesFor,
 } from './start-files';
 import { NO_HISTORY, StartMarker } from './start-marker';
@@ -234,6 +241,7 @@ import {
 } from './switches';
 import { textureWarning } from './texture-warning';
 import { TextureLoadWatch } from './texture-watch';
+import { drawnByPage, type Placement, placement, threadLayout } from './thread-layout';
 // The video support loads at the first call that needs it, so a page that shows no video downloads
 // none of its code.
 import type { PageVideos, VideoOptions } from './videos';
@@ -273,12 +281,13 @@ export interface EngineOptions {
 	 */
 	preset?: 'auto' | QualityPreset;
 	/**
-	 * The frame rate that the engine defends: the calibration, and the quality governor where it
-	 * runs, lower the quality when frames fall below it. Without it, the target is the display's
-	 * refresh rate, at most 60. `display` targets the display's full rate, such as 120 or 144 for a
-	 * game on a fast display. A whole number from 1 up caps the target at that rate. The engine
-	 * draws at the display's rate in every case. The `?target-fps=` switch wins over it. Another
-	 * value fails with E1213.
+	 * The minimum frame rate that the engine defends: the calibration, and the quality governor
+	 * where it runs, lower the quality when frames fall below it. It never limits the frame rate:
+	 * the engine draws up to the display's rate in every case. Without it, the minimum is 60, or
+	 * the display's refresh rate where that is lower. `display` makes the display's full rate the
+	 * minimum, such as 120 or 144 for a game on a fast display. A whole number from 1 up sets the
+	 * minimum to that rate, or to the display's where that is lower. The `?target-fps=` switch wins
+	 * over it. Another value fails with E1213.
 	 */
 	targetFps?: TargetFps;
 	/**
@@ -327,10 +336,11 @@ export interface EngineOptions {
 	/**
 	 * How the engine smooths the edges of what it draws: `msaa` draws 4 samples per pixel, `fxaa`
 	 * smooths edges in the final pass, and `none` leaves them sharp. Without it, the quality preset
-	 * sets the mode: FXAA on Low, MSAA from Medium up. A phone or tablet with full WebGPU and
-	 * transient attachments takes MSAA on Low too, until a frame copies its scene in the middle, and
-	 * one without them always takes FXAA on WebGPU. A mode that the page gives stays fixed while
-	 * the engine runs. Another value fails with E1213.
+	 * sets the mode: FXAA on Low, Medium and High, and MSAA on Ultra. Ask for `msaa` where the scene
+	 * shows lines thinner than a pixel, such as wires, railings or text, which FXAA breaks into dots.
+	 * A phone or tablet whose GPU would keep MSAA's samples in memory takes FXAA on WebGPU in its
+	 * place. A mode that the page gives stays fixed while the engine runs. Another value fails with
+	 * E1213.
 	 */
 	antialias?: 'msaa' | 'fxaa' | 'none';
 	/**
@@ -421,13 +431,53 @@ export interface EngineOptions {
 	 */
 	softwareOcclusion?: boolean;
 	/**
-	 * The GPU memory in MiB that textures may take, a whole number from 64 to 16,384. Past it, the
-	 * engine drops the largest mip levels of textures from files, and loads them again once room
-	 * returns. Without it, the quality preset sets it: 256, 512, 1,024 or 2,048 from Low to Ultra,
-	 * and at most 1,008 on phones and tablets. A sketch can change it during play with
-	 * `quality.set`. Another value fails with E1213.
+	 * The GPU memory in MiB that textures may take, a whole number from 64 up or `Infinity`. Past it,
+	 * the engine drops the largest mip levels of textures from files, and loads them again once room
+	 * returns. Without it, the quality preset sets it: 256, 512 or 1,024 on Low, Medium and High, and
+	 * no limit on Ultra. The option can only lower the preset's limit: a larger value counts as the
+	 * limit, and a development build warns. `raiseLimits` raises that limit. Phones and tablets take
+	 * at most 1,008 on every preset. A sketch can change it during play with `quality.set`. Another
+	 * value fails with E1213.
 	 */
 	textureMemoryMiB?: number;
+	/**
+	 * The GPU memory in MiB that meshes may take, a whole number from 16 up or `Infinity`. Past it,
+	 * models with levels of detail draw from a coarser level. Without it, the quality preset sets it:
+	 * 128, 256 or 512 on Low, Medium and High, and no limit on Ultra. The option can only lower the
+	 * preset's limit: a larger value counts as the limit, and a development build warns. `raiseLimits`
+	 * raises that limit. A sketch can change it during play with `quality.set`. Another value fails
+	 * with E1213.
+	 */
+	geometryMemoryMiB?: number;
+	/**
+	 * The GPU memory in MiB that shadow maps may take, a whole number from 1 up or `Infinity`. Past
+	 * it, shadow maps draw at half their side or less. Without it, the quality preset sets it: 16, 72
+	 * or 256 on Low, Medium and High, and no limit on Ultra. The option can only lower the preset's
+	 * limit: a larger value counts as the limit, and a development build warns. `raiseLimits` raises
+	 * that limit. A sketch can change it during play with `quality.set`. Another value fails with
+	 * E1213.
+	 */
+	shadowMemoryMiB?: number;
+	/**
+	 * The most pixels that the canvas holds, a whole number from 65,536 up or `Infinity`. A larger
+	 * canvas keeps its shape and draws at a lower pixel ratio. Without it, the quality preset sets it:
+	 * 3,686,400, 8,294,400 or 20,358,144 on Low, Medium and High, and no limit on Ultra. The option
+	 * can only lower the preset's limit: a larger value counts as the limit, and a development build
+	 * warns. `raiseLimits` raises that limit. A sketch can change it during play with `quality.set`.
+	 * Another value fails with E1213.
+	 */
+	maxPixels?: number;
+	/**
+	 * Raises the fixed limits of the quality presets on purpose: the most GPU memory of textures,
+	 * meshes and shadow maps, and the most pixels of the canvas. Without it, no limit rises, whatever
+	 * the other options and `quality.set` ask for. Each number holds on every preset whose own limit
+	 * is lower. A page's or a sketch's lower value of the setting still wins. Phones and tablets keep
+	 * their 1,008 MiB of texture memory, and take the other three. Past the presets' own limits, a
+	 * preset promises no speed and no memory, so measure the scene first. A development build warns
+	 * once for each page. `engine.raiseLimits` changes it during play. Another name or value fails
+	 * with E1213.
+	 */
+	raiseLimits?: RaisedLimits;
 	/**
 	 * True keeps the engine's copy of each texture's texels after their upload, so a texture that
 	 * maps an image draws with its map again after the browser takes the GPU away. It costs about
@@ -452,6 +502,15 @@ export interface EngineOptions {
 	 * can. The `?hdr=off` switch takes the 8-bit path too.
 	 */
 	hdr?: boolean;
+	/**
+	 * True shows light brighter than white on an HDR screen, such as glints, lamps and the sun, and
+	 * `{ brightest }` sets how bright it goes: 4 times white by default, from 1 to 16. Everything up
+	 * to white draws as on every other screen. It works with WebGPU on an HDR screen in a browser
+	 * whose canvas shows such light. Elsewhere the page draws its usual picture and pays nothing, and
+	 * `engine.capabilities.hdrDisplay` says which it is. The engine looks at the screen once, as it
+	 * starts. The default is false. The `?hdr-display=` switch wins over this option.
+	 */
+	hdrDisplay?: boolean | HdrDisplayOptions;
 	/**
 	 * True for scenes that reach far beyond a city, such as a planet. Object positions then keep the
 	 * precision of JavaScript's numbers at any distance from the origin: 0.03 mm or better. Without
@@ -631,8 +690,8 @@ export interface EngineOptions {
 	 * they compile sooner on a visitor's first visit: `'local_lights'` for point and spot lights,
 	 * glTF files' among them, `'area_lights'` for rectangle and tube lights, `'environment'` for
 	 * the environment's light, `'probes'` for reflection probes and light probe grids,
-	 * `'screen_light'` for ambient occlusion, contact shadows and screen-space bounce light,
-	 * `'screen_reflections'` for screen-space reflections, and `'shadow_catcher'` for
+	 * `'screen_light'` for ambient occlusion, contact shadows, capsule shadows and screen-space
+	 * bounce light, `'screen_reflections'` for screen-space reflections, and `'shadow_catcher'` for
 	 * `materials.shadowCatcher`. It holds for the engine's whole life, on every GPU path, so no
 	 * shader builds again while the scene plays. The preset then draws no contact shadows and no
 	 * bounce light of its own when it lists `'screen_light'`. Development builds throw E1449 where
@@ -822,11 +881,10 @@ export interface EngineCapabilities {
 	 */
 	hdr: boolean;
 	/**
-	 * True when the scene shaders do their color math at half precision: lighting, tone mapping and
-	 * sRGB encoding. On WebGPU it needs the device feature `shader-f16`, and WebGL2 runs that math at
-	 * `mediump`. Positions, depth and shadow lookups keep full precision either way.
+	 * True when the canvas shows light brighter than white, on an HDR screen: the page asked for it
+	 * with `hdrDisplay`, and the GPU path, the browser and the screen have it.
 	 */
-	halfPrecision: boolean;
+	hdrDisplay: boolean;
 	/**
 	 * The most objects and instance rows, counted together, that a scene can draw on this device.
 	 * On WebGPU every device draws at least 2,097,152, and a device with larger GPU buffers draws
@@ -968,8 +1026,8 @@ export interface EngineQuality {
 	readonly preset: QualityPreset;
 	/**
 	 * The anti-aliasing mode that the frames draw with. It can differ from the mode that the page
-	 * asked for: a phone or tablet that would keep MSAA's targets in memory draws FXAA, and one
-	 * that keeps them in tile memory draws Low with FXAA once a frame copies its scene.
+	 * asked for: a phone or tablet that would keep MSAA's targets in memory draws FXAA on WebGPU,
+	 * and an effect that needs HDR color can move a device that cannot multisample it to FXAA.
 	 */
 	readonly antialias: 'none' | 'fxaa' | 'msaa';
 	/**
@@ -1277,6 +1335,14 @@ export interface Engine {
 	 * handler that throws reaches the console, and the other handlers and the engine go on.
 	 */
 	onSketchError(handler: (error: Error) => void): () => void;
+	/**
+	 * Raises the fixed limits of the quality presets from the next frame on, as the `raiseLimits`
+	 * option does at the start. The limits given here replace all that the page raised before, so a
+	 * call without them takes each limit back to the preset's own. Only the page can call it: a
+	 * sketch asks for it with a message of its own. Throws E1213 for a name that is no limit, or a
+	 * value that the limit does not take.
+	 */
+	raiseLimits(limits?: RaisedLimits): void;
 	/**
 	 * Pauses or resumes the sketch's frames. A pause also stops input: the sketch sees every key and
 	 * button that was down come up, and input that comes during the pause never reaches it.
@@ -1731,7 +1797,7 @@ interface WorkerEvents {
 	/** What a replay gave, after the sketch thread ran the recording's frames. */
 	replay?(result: ReplayResult): void;
 	/** The pipeline list of the pipelines that the first frame built, which the page stores. */
-	pipelineList?(list: Uint32Array): void;
+	pipelineList?(list: PipelineList): void;
 }
 
 /**
@@ -2734,7 +2800,12 @@ export async function createEngine(options: EngineOptions): Promise<Engine> {
 	resetMissingWords();
 	const holding =
 		options.hold !== undefined || switches.hold !== undefined || switches.replay !== undefined;
-	const place = placement(options, switches);
+	const canShareMemory =
+		globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer === 'function';
+	const place = placement(
+		canShareMemory && switches.threads,
+		switches.sketchThread ?? options.sketchThread,
+	);
 	if (DEV && !warnedIsolation) {
 		const warning = lostIsolationWarning(pageIsolation());
 		if (warning) {
@@ -2832,26 +2903,6 @@ function checkLeaveOut(leaveOut: readonly string[] | undefined): void {
 			);
 }
 
-/** Where the engine runs: its build, and the thread that runs the sketch and the core. */
-interface Placement {
-	threaded: boolean;
-	sketchThread: SketchThread;
-}
-
-/**
- * Picks the build and the sketch's thread from facts the page has at once, so the core downloads
- * and compiles while the probe tests the GPU paths. The threaded build needs shared memory, and the
- * single-threaded build runs the sketch on the page's thread.
- */
-function placement(options: EngineOptions, switches: Switches): Placement {
-	const threaded =
-		globalThis.crossOriginIsolated === true &&
-		typeof SharedArrayBuffer === 'function' &&
-		switches.threads;
-	const main = !threaded || (switches.sketchThread ?? options.sketchThread) === 'main';
-	return { threaded, sketchThread: main ? 'main' : 'worker' };
-}
-
 /** Fires the event that hands a permutation word that the page draws with to the dev server. */
 function announcePermutationWord(word: number): void {
 	globalThis.dispatchEvent?.(new CustomEvent(PERMUTATION_WORD_EVENT, { detail: word }));
@@ -2878,10 +2929,6 @@ interface StartModes {
 }
 
 /**
- * Starts the engine with the page's switches. With a hold time or a replay, it resolves once the
- * last frame is read back, and publishes it.
- */
-/**
  * The pixel that a point of the canvas names in a captured frame: `x` and `y` are CSS pixels from
  * the canvas's top-left corner, as the engine's picks take them, and the frame holds the drawing
  * buffer's pixels, which a device pixel ratio scales.
@@ -2906,11 +2953,15 @@ function capturedPixel(
 	];
 }
 
+/**
+ * Starts the engine with the page's switches. With a hold time or a replay, it resolves once the
+ * last frame is read back, and publishes it.
+ */
 async function startEngine(
 	options: EngineOptions,
 	switches: Switches,
 	modes: StartModes,
-	{ threaded, sketchThread }: Placement,
+	place: Placement,
 	canvasHold: CanvasHold,
 	holder: Holder,
 	release: () => void,
@@ -2954,7 +3005,8 @@ async function startEngine(
 			: undefined;
 	const history = marker?.read() ?? NO_HISTORY;
 	const optionPreset = presetOption(options.preset);
-	// The highest frame rate that the calibration, the governor and the stats overlay aim for.
+	// The minimum frame rate that the calibration, the governor and the stats overlay defend on a
+	// display that is fast enough for it.
 	const optionTarget = targetFpsOption(options.targetFps);
 	const maxTarget = maxTargetFps(switches.targetFps ?? optionTarget, switches.fps);
 	const hints = readDeviceHints();
@@ -2971,25 +3023,13 @@ async function startEngine(
 	// A new build can change the sketch's address, and a calibration holds for every build.
 	const gameKey = options.storageKey ?? (pageUrl ?? sketchUrl).replace(/[?#].*/, '');
 	const debugStart = DEV ? debugStartOf(switches, options.debug) : undefined;
-	const pageSettings = {
-		maxPixelRatio: options.maxPixelRatio,
-		minPixelRatio: switches.minPixelRatio ?? options.minPixelRatio,
-		antialias: switches.antialias ?? options.antialias,
-		shadowCascades: options.shadowCascades,
-		shadowMapSize: options.shadowMapSize,
-		shadowTiles: options.shadowTiles,
-		shadowTileSize: options.shadowTileSize,
-		heroTileSize: options.heroTileSize,
-		pointLightShadows: options.pointLightShadows,
-		depthPrepass: switches.prepass ?? options.depthPrepass,
-		momentTransparency: switches.moments ?? options.momentTransparency,
-		gpuOcclusion: switches.occlusion ?? options.gpuOcclusion,
-		morphTargets: options.morphTargets,
-		cloudSteps: options.cloudSteps,
-		softwareOcclusion: switches.occlusion ?? options.softwareOcclusion,
-		textureMemoryMiB: options.textureMemoryMiB,
-	};
+	const pageSettings = optionSettings(options, switches);
 	checkSettings('createEngine()', pageSettings);
+	const textureCapMiB = textureMemoryCap(kind);
+	/** The preset's limits that the page raised, which `engine.raiseLimits` replaces during play. */
+	let raised = raisedLimits('raiseLimits of createEngine()', options.raiseLimits, {
+		textureCapMiB,
+	});
 	const presetRequest: PresetRequest = {
 		wanted: switches.preset ?? optionPreset,
 		hints,
@@ -3008,11 +3048,9 @@ async function startEngine(
 	);
 	// Checked before any download, so an old browser learns at once why the engine cannot run.
 	checkBrowser();
-	const build: Build = threaded ? 'threaded' : 'single';
-	let latency: EngineMode['latency'] = threaded
-		? (switches.latency ?? options.latency ?? 'pipelined')
-		: 'single';
-	const sketchOnPage = sketchThread === 'main';
+	const { build } = place;
+	const threaded = build === 'threaded';
+	const sketchOnPage = place.sketchThread === 'main';
 	let coreMs = 0;
 	const requested = switches.gpu !== 'auto' ? switches.gpu : (options.gpu ?? 'auto');
 	const powerPreference = options.powerPreference ?? DEFAULT_POWER_PREFERENCE;
@@ -3259,6 +3297,13 @@ async function startEngine(
 	let calibration: CalibrationProgress | undefined;
 	/** The stored list of the first frame's pipelines, on a start that keeps one. */
 	let pipelineStore: PipelineStore | undefined;
+	/** The recording that gathers the words of each thread that draws, when the page records them. */
+	let recording: PermutationRecording | undefined;
+	/** Keeps the first frame's pipeline list, or hands it to the recording. */
+	const hearPipelineList = (list: PipelineList): void => {
+		pipelineStore?.save(list);
+		recording?.list(list);
+	};
 	/**
 	 * The stored note of the stalls that builds ahead gave this sketch's starts, on a start that
 	 * keeps the list. The calibration's reports and the settled signal hand it this start's stalls,
@@ -3499,9 +3544,9 @@ async function startEngine(
 		swapCancelled: (id) => {
 			if (swapWaiter?.id === id) swapWaiter.cancelled();
 		},
-		// The page applies the settings that it owns: the pixel ratio cap sizes the canvas. The
-		// engine's mode reports the preset and the calibration's result, which the page stores for
-		// later starts.
+		// The page applies the settings that it owns: the pixel ratio cap and the pixel limit size
+		// the canvas. The engine's mode reports the preset and the calibration's result, which the
+		// page stores for later starts.
 		quality: (update) => {
 			// Lasting headroom at the stored preset: the next start calibrates again.
 			if (update.room) {
@@ -3512,7 +3557,7 @@ async function startEngine(
 				calibrationStore?.markScale(update.preset, update.settledScale);
 				return;
 			}
-			canvasWatch?.setMaxPixelRatio(update.settings.maxPixelRatio);
+			canvasWatch?.setCaps({ preset: update.preset, settings: update.settings, raised });
 			mode.preset = update.preset;
 			// A preset that the sketch asked for is the visitor's own choice, which its next start
 			// runs without the engine measuring again.
@@ -3533,7 +3578,7 @@ async function startEngine(
 				endCheck();
 			}
 		},
-		pipelineList: (list) => pipelineStore?.save(list),
+		pipelineList: hearPipelineList,
 		stats: (show) => statsSwitch.show(show),
 		labelSlot: (id, table, slot, generation) => pageLabels?.setSlot(id, table, slot, generation),
 		jobsWanted: (count) => growJobs?.(count),
@@ -3643,9 +3688,11 @@ async function startEngine(
 		options.still === false ||
 		options.hold !== undefined ||
 		switches.hold !== undefined ||
-		switches.replay !== undefined
+		switches.replay !== undefined ||
+		switches.upscale
 	)
 		Atomics.store(slots, Slot.StillOff, 1);
+	if (switches.upscale) Atomics.store(slots, Slot.Upscale, switches.upscale);
 	if (DEV && switches.cloudReference) Atomics.store(slots, Slot.CloudReference, 1);
 	const statsSwitch = new StatsSwitch(() => ({
 		canvas: options.canvas,
@@ -3665,43 +3712,16 @@ async function startEngine(
 		features: () => features,
 	}));
 	Atomics.store(slots, Slot.Running, 1);
-	/**
-	 * The thread that draws, unless the probe finds that a worker cannot draw here. In low-latency
-	 * mode the thread that runs the sketch draws too.
-	 */
-	let renderThread: EngineMode['renderThread'] =
-		latency === 'single' || switches.renderOnMain
-			? 'main'
-			: latency === 'low'
-				? sketchOnPage
-					? 'main'
-					: 'sketch-worker'
-				: 'render-worker';
-	// A canvas that an engine before drew on keeps the thread that drew: the page, whose context it
-	// has, or the worker that it moved to, which the page can never take it back from.
-	if (canvasHold.pageContext && renderThread !== 'main') {
-		latency = 'pipelined';
-		renderThread = 'main';
-	}
-	const movedTo = canvasHold.movedTo;
-	if (movedTo === 'render' && renderThread === 'sketch-worker') {
-		latency = 'pipelined';
-		renderThread = 'render-worker';
-	}
-	const drawingRole =
-		renderThread === 'render-worker'
-			? 'render'
-			: renderThread === 'sketch-worker'
-				? 'sketch'
-				: undefined;
-	if (movedTo && movedTo !== drawingRole)
-		throw new EngineError(
-			'E1419',
-			`createEngine() got a canvas whose ${movedTo} worker drew for an engine before, and this engine draws ${renderThread === 'main' ? 'on the page' : 'in its sketch worker'}. Start it with the same options as that engine, or on a new canvas element`,
-		);
+	/** The engine's threads, unless the probe finds that a worker cannot draw here. */
+	let layout = threadLayout(
+		place,
+		{ latency: switches.latency ?? options.latency, onPage: switches.renderOnMain },
+		canvasHold,
+	);
+	const { movedTo } = canvasHold;
 	// A page that draws loads the renderer while the core downloads too. When the probe finds that a
 	// worker cannot draw here, the page loads it as soon as the probe ends.
-	let drawModule = renderThread === 'main' ? loadDrawModule() : undefined;
+	let drawModule = layout.role === 'page' ? loadDrawModule() : undefined;
 	/** The worker that keeps the canvas from an engine before, which draws for this one. */
 	const keptWorker = movedTo ? takeParkedWorker(options.canvas, canvasHold) : undefined;
 	// With worker threads the page starts the workers now. A live sketch's worker imports the sketch
@@ -3713,14 +3733,14 @@ async function startEngine(
 	const threads = threaded
 		? startWorkers(
 				!sketchOnPage,
-				renderThread === 'render-worker',
+				layout.role === 'render',
 				events,
 				keptWorker && movedTo && { worker: keptWorker, role: movedTo },
 			)
 		: undefined;
 	if (threads?.sketch) {
 		// In low-latency mode the sketch worker draws, so it loads the renderer now too.
-		if (renderThread === 'sketch-worker') threads.sketch.send({ type: 'load-renderer' });
+		if (layout.role === 'sketch') threads.sketch.send({ type: 'load-renderer' });
 		if (moduleFirst)
 			threads.sketch.send({ type: 'load-sketch', url: sketchUrl, pageUrl: pageUrl ?? sketchUrl });
 		else prefetch(sketchUrl);
@@ -3776,7 +3796,7 @@ async function startEngine(
 	/** The sketch worker and the render worker once they got the core, which a stop asks to stop. */
 	const withCore = new Set<EngineWorker>();
 	/** The worker that holds the canvas, or will once the start moves it there. */
-	let canvasWorker = movedTo === 'render' ? threads?.render : movedTo ? threads?.sketch : undefined;
+	let canvasWorker = movedTo && threads?.[movedTo];
 	let localDrawing: Drawing<Renderer> | undefined;
 	/** What the page started for its renderer right after the probe, until the renderer takes it. */
 	let pageEarly: Promise<EarlyStart | undefined> | undefined;
@@ -4057,9 +4077,9 @@ async function startEngine(
 		const pickTier = (inWorker: boolean) =>
 			(safeGpu && chooseTier(report, safeGpu, inWorker)) || chooseTier(report, requested, inWorker);
 
-		let choice = pickTier(renderThread !== 'main');
+		let choice = pickTier(layout.role !== 'page');
 		let renderFallback: RenderFallback | null = null;
-		if (!choice && renderThread !== 'main' && !movedTo) {
+		if (!choice && layout.role !== 'page' && !movedTo) {
 			// Worker rendering is unavailable here, so the page draws while the sketch worker computes
 			// the frames, in pipelined mode. Low latency needs the sketch worker to draw.
 			renderFallback = 'failure' in report.worker ? report.worker.failure : 'no-surface';
@@ -4069,18 +4089,17 @@ async function startEngine(
 					`null3D: the page draws instead of a worker, because ${fallbackText(report)}. The page's thread then shares its time with the drawing until the page reloads. engine.mode.renderFallback and engine.report.worker give the reason.`,
 				);
 			}
-			if (DEV && latency === 'low')
+			if (DEV && layout.latency === 'low')
 				console.warn(
 					'null3D: low latency needs a worker that draws, and this browser cannot draw in a worker. The engine runs in pipelined mode, and the page draws.',
 				);
-			latency = 'pipelined';
-			renderThread = 'main';
+			layout = drawnByPage(layout);
 			choice = pickTier(false);
 			threads?.render?.terminate();
 			if (threads) threads.render = undefined;
 			drawModule ??= loadDrawModule();
 		}
-		if (!choice) throw noTierError(report, requested, renderThread !== 'main');
+		if (!choice) throw noTierError(report, requested, layout.role !== 'page');
 		tier = choice.tier;
 		announceGpuPath(tier);
 		const path = pathOfTier(tier);
@@ -4090,14 +4109,15 @@ async function startEngine(
 			coreLoad = awaitLater(loadCoreFor(path));
 		}
 		if (tier !== 'webgl2') {
-			if (chooseTier(report, 'webgl2', renderThread !== 'main')) chosenPath = pathStore;
+			if (chooseTier(report, 'webgl2', layout.role !== 'page')) chosenPath = pathStore;
 		} else if (refusal !== undefined)
 			console.warn(
 				`null3D: this start draws with WebGL2, because the GPU refused a shader of the engine on WebGPU in an earlier one. A later visit tries WebGPU again. engine.mode.webgpuRefusal gives the reason: ${refusal}`,
 			);
 		const { forceCompat } = choice;
 		// Where the page draws, it moves the label elements right after each frame it draws.
-		const labels = new PageLabels(views, renderThread === 'main');
+		const { renderThread, role } = layout;
+		const labels = new PageLabels(views, role === 'page');
 		pageLabels = labels;
 		const chosen = choosePreset(presetRequest, tier);
 		// A preset that the visitor picked in the sketch's controls belongs to this sketch on this
@@ -4195,38 +4215,21 @@ async function startEngine(
 							replay === undefined &&
 							switches.preset === undefined &&
 							startsUnmeasured(preset, calibrated?.check)))));
-		const antialias = antialiasChoice(
-			kind,
-			tier,
-			report.webgpu.transientAttachments,
-			pageSettings.antialias,
-		);
 		const optionsAfterTier = {
 			...pageSettings,
-			antialias,
 			gpuOcclusion,
 			governor: governorRuns(kind, startLowest),
 		};
 		const tierSettings = startLowest
 			? { ...optionsAfterTier, ...lowestTierSettings(tier, small, optionsAfterTier) }
 			: optionsAfterTier;
-		const textureCapMiB = textureMemoryCap(kind);
+		const caps = { textureCapMiB, smallTablet: small, raised };
 		const quality: QualityStart = {
 			preset,
-			settings: capPixels(
-				capTextureMemory(
-					checkedSettings(chosenForSettings, preset, tierSettings, tier),
-					tierSettings,
-					textureCapMiB,
-				),
-				tierSettings,
-				preset,
-				small,
-			),
+			settings: checkedSettings(chosenForSettings, preset, tierSettings, tier, caps),
 			options: tierSettings,
 			optionsAfterTier,
-			textureCapMiB,
-			smallTablet: small,
+			...caps,
 			keepCopies: keepTextureCopies,
 			highest: withinTier('ultra', tier),
 			choice: visitorChoice ?? presetRequest.wanted,
@@ -4239,12 +4242,11 @@ async function startEngine(
 			lowestYields: startLowest && !crashed && switches.lowestTier !== 'lowest',
 			lowestAllowed,
 			tier,
-			msaaUntilSceneCopy: pageSettings.antialias === undefined && antialias === 'msaa',
 		};
 		mode = {
 			build,
-			latency: latency === 'pipelined' && sketchOnPage && renderThread === 'main' ? 'low' : latency,
-			sketchThread,
+			latency: layout.latency,
+			sketchThread: layout.sketchThread,
 			renderThread,
 			jobWorkers,
 			hold: hold ?? null,
@@ -4269,16 +4271,7 @@ async function startEngine(
 		engineThreads = [...threadRoles(mode)];
 		// A recording run gathers the words of every thread that draws, and publishes them where the
 		// tool that writes the build's list reads them.
-		const recording =
-			switches.permutations === 'record'
-				? new PermutationRecording(
-						renderThread === 'render-worker'
-							? 'render'
-							: renderThread === 'sketch-worker'
-								? 'sketch'
-								: 'page',
-					)
-				: undefined;
+		recording = switches.permutations === 'record' ? new PermutationRecording(role) : undefined;
 		if (recording) for (const worker of allWorkers(threads)) worker.recording = recording;
 		/**
 		 * Ends the recording and lets the drawing thread answer with its words. A held page runs it
@@ -4287,22 +4280,21 @@ async function startEngine(
 		 */
 		const stopRecording = () => {
 			if (!recording) return;
-			if (renderThread === 'main') {
+			if (role === 'page') {
 				recording.answered('page', stopRecordingPermutations());
 				return;
 			}
-			const worker = renderThread === 'render-worker' ? threads?.render : threads?.sketch;
-			worker?.send({ type: 'stop-recording' } satisfies RendererRequest);
+			threads?.[role]?.send({ type: 'stop-recording' } satisfies RendererRequest);
 		};
 		// A live page has no held frame to end its recording, so the tool that records calls the
 		// page's stop once the page has shown every state that it offers.
 		if (recording && hold === undefined)
 			(globalThis as { __null3dStopRecording?: () => void }).__null3dStopRecording = stopRecording;
-		if (recording && renderThread === 'main') recordPermutations((word) => recording.heard(word));
-		if (renderThread === 'main') receiveMissingVariants(publishMissingWord);
-		if (renderThread === 'main') receiveUnavailableShaders(publishUnavailableShader);
+		if (recording && role === 'page') recordPermutations((word) => recording?.heard(word));
+		if (role === 'page') receiveMissingVariants(publishMissingWord);
+		if (role === 'page') receiveUnavailableShaders(publishUnavailableShader);
 		// The dev server compares each word that the page draws with against the project's list.
-		if (DEV && renderThread === 'main') reportPermutations(announcePermutationWord);
+		if (DEV && role === 'page') reportPermutations(announcePermutationWord);
 		// What the thread that draws needs besides its canvas, whichever thread that is.
 		const rendererSetup: Omit<RendererSetup, 'canvas'> = {
 			tier,
@@ -4331,15 +4323,23 @@ async function startEngine(
 			antialias: quality.settings.antialias,
 			mobile: kind !== 'desktop',
 			transparent: options.transparent === true,
+			brightLight: options.hdrDisplay,
 			depthPrepass: quality.settings.depthPrepass,
 			largeWorld: options.largeWorld === true,
 			leaveOut: switches.leaveOut ?? options.leaveOut,
 			expectedObjects,
 			gpuOcclusion: quality.settings.gpuOcclusion,
 		});
-		// A live start keeps the list of its first frame's pipelines, and builds the list that the last
-		// start at the same preset kept as soon as the thread that draws can. A hold, a replay and a
-		// recording of permutation words draw what they hold, so they neither read nor keep one.
+		const shipped = shippedConditions(tier, device.shaderBits, preset);
+		// A recording keeps the first frame's pipeline list with its words, so one run writes both
+		// lists. A live start keeps the list of its first frame's pipelines, and builds the list that
+		// the last start at the same preset kept as soon as the thread that draws can. A hold, a
+		// replay and a recording of permutation words draw what they hold, so they neither read nor
+		// keep one.
+		if (recording) {
+			recording.setPipelineTarget(sketchName(sketchUrl) ?? sketchUrl, shipped);
+			rendererSetup.keepBuilds = true;
+		}
 		if (hold === undefined && replay === undefined && !rendererSetup.recordPermutations) {
 			pipelineStore = new PipelineStore(
 				sketchKey(sketchUrl),
@@ -4347,11 +4347,17 @@ async function startEngine(
 					tier,
 					device.shaderBits,
 					preset,
-					tier === 'webgl2' ? undefined : (report.webgpu.preferredCanvasFormat ?? undefined),
+					tier === 'webgl2'
+						? undefined
+						: device.brightest > 1
+							? EXTENDED_FORMAT
+							: (report.webgpu.preferredCanvasFormat ?? undefined),
 				),
 			);
 			rendererSetup.keepBuilds = true;
-			if (!switches.freshBuilds) rendererSetup.earlyBuilds = pipelineStore.read();
+			if (!switches.freshBuilds)
+				rendererSetup.earlyBuilds =
+					pipelineStore.read() ?? shippedPipelineList(sketchName(sketchUrl), shipped);
 			// A start after enough stalls of earlier starts' builds ahead builds none.
 			stallNote = new BuildStallNote(sketchKey(sketchUrl));
 			stallNote.start(slots);
@@ -4371,11 +4377,7 @@ async function startEngine(
 		const startFiles = startFilesFor(
 			tier,
 			device.shaderBits,
-			(renderThread === 'render-worker'
-				? 'render'
-				: renderThread === 'sketch-worker'
-					? 'sketch'
-					: 'page') satisfies StartFileRole,
+			role satisfies StartFileRole,
 			options.preload,
 		);
 		// The setup asks for its custom materials' shaders only once it runs, after the core.
@@ -4386,8 +4388,7 @@ async function startEngine(
 		if (sketchOnPage) prefetchStartFiles(materialFiles);
 		else for (const file of materialFiles) prefetch(file);
 		const shaderPreload: ShaderPreload = { type: 'load-shaders', ...drawingPreload, startFiles };
-		if (renderThread === 'render-worker') threads?.render?.send(shaderPreload);
-		else if (renderThread === 'sketch-worker') threads?.sketch?.send(shaderPreload);
+		if (role !== 'page') threads?.[role]?.send(shaderPreload);
 		else if (drawModule) {
 			prefetchStartFiles(startFiles);
 			pageEarly = preloadDrawing(drawModule, drawingPreload);
@@ -4416,7 +4417,7 @@ async function startEngine(
 					: report.webgpu.features,
 			limits: tier === 'webgl2' ? {} : report.webgpu.limits,
 			hdr: device.sceneColor !== FORMAT_CANVAS,
-			halfPrecision: (device.shaderBits & PERMUTATION_HALF) !== 0,
+			hdrDisplay: device.brightest > 1,
 			maxInstances: maxInstances(device),
 			maxMaterials: SIZE_MAX_MATERIALS,
 			maxCanvasSize: maxCanvasSize(tier, report),
@@ -4446,7 +4447,7 @@ async function startEngine(
 		const watch = watchCanvas(
 			options.canvas,
 			control,
-			quality.settings.maxPixelRatio,
+			quality,
 			capabilities.maxCanvasSize,
 			!canvasHold.sized,
 		);
@@ -4465,8 +4466,7 @@ async function startEngine(
 		if (DEV && options.input === false) Atomics.store(slots, Slot.InputOff, 1);
 		stopPreferences = watchPreferences(slots);
 		// A worker that draws holds its frames to the display's rate, which only the page can measure.
-		stopDisplay =
-			renderThread !== 'main' && hold === undefined ? watchDisplay(slots, metrics) : undefined;
+		stopDisplay = role !== 'page' && hold === undefined ? watchDisplay(slots, metrics) : undefined;
 
 		let userPaused = false;
 		let detached = false;
@@ -4506,7 +4506,7 @@ async function startEngine(
 				sketch,
 				...images,
 				presented: () => labels.update(),
-				listBuilds: rendererSetup.keepBuilds ? (list) => pipelineStore?.save(list) : undefined,
+				listBuilds: rendererSetup.keepBuilds ? hearPipelineList : undefined,
 				fail: (reason, facts) => gpuLost('the page', reason, facts),
 				gpuChanged,
 				fault: (error) => onFailure(failureError('the drawing on the page', messageOf(error))),
@@ -4686,6 +4686,8 @@ async function startEngine(
 						group,
 					) => events.assetProgress?.(phase, done, total, figures, group),
 					resident: (group) => events.resident?.(group),
+					groupNamed: (group, id) => events.groupNamed?.(group, id),
+					groupLoads: (loading) => events.groupLoads?.(loading),
 					residentFull: (group) => events.residentFull?.(group),
 					texturesResident: () => events.texturesResident?.(),
 					built: () => events.built?.(),
@@ -4769,7 +4771,7 @@ async function startEngine(
 				loadFrames: switches.loadFrames,
 			};
 			withCore.add(sketch);
-			if (renderThread === 'sketch-worker') {
+			if (role === 'sketch') {
 				const canvas = moveCanvas(sketch, 'sketch');
 				sketch.send({ ...init, renderer: { canvas, ...rendererSetup } }, [
 					...(canvas ? [canvas] : []),
@@ -4862,9 +4864,9 @@ async function startEngine(
 				if (reply?.type !== 'captured') return captureFailure(reply);
 				taken = reply;
 			}
-			const { width, height, pixels, frame, refused, digests } = taken;
+			const { width, height, pixels, frame, refused, digests, brightest } = taken;
 			reportRefused(refused);
-			return { width, height, pixels, frame, digests };
+			return { width, height, pixels, frame, digests, brightest };
 		};
 		/**
 		 * Draws a frame offscreen on the thread that draws, which encodes it as a PNG file. Hold
@@ -5108,6 +5110,10 @@ async function startEngine(
 				sketchErrorHandlers.add(handler);
 				return () => sketchErrorHandlers.delete(handler);
 			},
+			raiseLimits(limits) {
+				raised = raisedLimits('engine.raiseLimits()', limits, { textureCapMiB });
+				sendToSketch(RAISE_LIMITS_MESSAGE, raised);
+			},
 			setPaused(paused) {
 				userPaused = paused;
 				applyPause();
@@ -5135,6 +5141,7 @@ async function startEngine(
 				const {
 					HeapSampler,
 					drawingStartFigures,
+					limitStats,
 					secondRates,
 					slowFrames,
 					summarizeFrames,
@@ -5179,6 +5186,7 @@ async function startEngine(
 					textures: reader.memoryPublished
 						? textureMemoryStats(metrics, reader.gpuMemoryPublished)
 						: null,
+					limits: reader.memoryPublished ? limitStats(metrics, watch.askedPixels) : null,
 					downloadBytes: { wasm: wasmDownloadBytes() },
 					lostRecords: reader.lost,
 					completionSignal: tier === 'webgl2' ? 'fence' : 'queue',
@@ -5298,8 +5306,7 @@ async function startEngine(
 			// The held frame built every pipeline that the scene draws with, so its words are
 			// complete here, before the page publishes the frame the tool waits on.
 			stopRecording();
-			if (switches.digest || switches.bounceCounts)
-				publishHeldFacts(held.digests ?? [], slots, report);
+			if (switches.digest || switches.bounceCounts) publishHeldFacts(held, slots, report);
 			// A replay shows its last frame and draws no frame after it, so the scene is built and
 			// settled with that frame, which is drawn now.
 			if (replay !== undefined) {
@@ -5351,17 +5358,23 @@ async function startEngine(
 /**
  * Publishes, for the ?digest=on test switch, what an image test compares beside the held frame's
  * pixels as `window.__null3dHeldFacts`: the digests of the lists that the thread that draws
- * replayed, the anti-aliasing that the frames drew with, and the GPU's maker, lower case, as
- * WebGPU's adapter or the WebGL2 renderer names it. Under ?bounce-counts=on it adds the bounce
+ * replayed, the anti-aliasing that the frames drew with, the GPU's maker, lower case, as WebGPU's
+ * adapter or the WebGL2 renderer names it, and the brightest channel of a canvas that goes past
+ * white. Under ?bounce-counts=on it adds the bounce
  * light's counts of the held frame: HDR color's measure, the 8-bit path's estimate and the texels
  * that each read, -1 for a count that never came.
  */
-function publishHeldFacts(digests: string[], slots: Int32Array, report: CapabilityReport): void {
+function publishHeldFacts(
+	{ digests = [], brightest }: CapturedFrame,
+	slots: Int32Array,
+	report: CapabilityReport,
+): void {
 	const count = (slot: number) => Atomics.load(slots, slot) - 1;
 	(globalThis as { __null3dHeldFacts?: unknown }).__null3dHeldFacts = {
 		digests,
 		antialias: antialiasMode(Atomics.load(slots, Slot.Antialias)),
 		gpuVendor: (report.webgpu.adapterInfo?.vendor || report.webgl2.renderer || '').toLowerCase(),
+		...(brightest !== undefined && { brightest }),
 		...(DEV &&
 			Atomics.load(slots, Slot.BounceCounts) !== 0 && {
 				bounceCounts: {

@@ -1,6 +1,7 @@
 // Meshes and materials, created through `ctx.geometry` and `ctx.materials`. Each is created once
 // and shared by any number of objects and instance batches.
 
+import { CARD_WIDTH_SHARE, cardExtent } from '../../levels/cards.js';
 import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import {
@@ -8,6 +9,7 @@ import {
 	LEVEL_SWITCH_COVERAGE,
 	LEVEL_SWITCH_DISTANCE,
 	LEVEL_SWITCH_ERROR,
+	LEVEL_SWITCH_ERROR_FLAT_TO_SUN,
 	LEVELS_MAX,
 	MAP_ROW_SLOT_ANISOTROPY,
 	MAP_ROW_SLOT_BUMP,
@@ -92,12 +94,15 @@ import {
 	MATERIAL_PARAM_DECAL_EDGE_FADE,
 	MATERIAL_PARAM_DECAL_FADE_END,
 	MATERIAL_PARAM_DECAL_FADE_START,
+	MATERIAL_PARAM_DECAL_MODE,
 	MATERIAL_PARAM_DIFFUSE_TRANSMISSION,
 	MATERIAL_PARAM_DIFFUSE_TRANSMISSION_COLOR,
 	MATERIAL_PARAM_DISPERSION,
 	MATERIAL_PARAM_EMISSIVE,
 	MATERIAL_PARAM_EMISSIVE_INTENSITY,
 	MATERIAL_PARAM_ENV_INTENSITY,
+	MATERIAL_PARAM_HEX_TILING_SCALE,
+	MATERIAL_PARAM_HEX_TILING_STRENGTH,
 	MATERIAL_PARAM_IOR,
 	MATERIAL_PARAM_IRIDESCENCE,
 	MATERIAL_PARAM_IRIDESCENCE_IOR,
@@ -117,16 +122,20 @@ import {
 	MATERIAL_PARAM_OPACITY,
 	MATERIAL_PARAM_REFLECTANCE,
 	MATERIAL_PARAM_ROUGHNESS,
+	MATERIAL_PARAM_SHADOW_TRANSMISSION,
 	MATERIAL_PARAM_SHEEN_COLOR,
 	MATERIAL_PARAM_SHEEN_ROUGHNESS,
 	MATERIAL_PARAM_SPECULAR_COLOR,
 	MATERIAL_PARAM_SPECULAR_INTENSITY,
 	MATERIAL_PARAM_SUBSURFACE_COLOR,
 	MATERIAL_PARAM_SUBSURFACE_RADIUS,
+	MATERIAL_PARAM_SURFACE_MASKS,
 	MATERIAL_PARAM_THICKNESS,
 	MATERIAL_PARAM_TRANSMISSION,
 	MATERIAL_PARAM_UV_U,
 	MATERIAL_PARAM_UV_V,
+	MATERIAL_PARAM_WETNESS,
+	MATERIAL_PARAM_WETNESS_PACKED,
 	SHADING_CUSTOM_ATTRIBUTE_SHIFT,
 	SHADING_CUSTOM_BASE_COLOR,
 	SHADING_CUSTOM_CASTER,
@@ -192,7 +201,13 @@ import { checkListsRead, noteListsRead } from './missing-lists';
 import { ShaderPreloads } from './shader-preloads';
 import { type BuildsLoader, ShaderTemplates, type TemplateKeys } from './shader-templates';
 import { Texture } from './textures';
-import type { TextureValues, UniformType, UniformValue, UniformValues } from './wgsl-uniforms';
+import type {
+	TextureValues,
+	UniformType,
+	UniformValue,
+	UniformValues,
+	WgslTextures,
+} from './wgsl-uniforms';
 import { wordLoader } from './word-builds';
 
 /**
@@ -281,6 +296,13 @@ export interface MeshLevel {
 	 * fades it once the governed threshold makes its switch show.
 	 */
 	measured?: boolean;
+	/**
+	 * True for a level with an `error` whose shape the sun sees as it sees the finer levels', such as
+	 * the flat quad of a card that faces the camera. The sun's shadow maps then draw this level at
+	 * every distance where the finer levels before it have switched, so give it as the first of its
+	 * set. The views of cameras and lamps still switch by the error. It is false by default.
+	 */
+	flatToSun?: boolean;
 	/**
 	 * The material that the level's surface draws with, where it shades more cheaply than the base
 	 * mesh's. A level without one draws with the material of the level before it, and the base
@@ -454,6 +476,24 @@ const levelsError = (
 	message: string,
 ) => new EngineError(code, message);
 
+/**
+ * The least share of a file card mesh's cards that its crown width asks for, from the card
+ * vertices' box and the card size. A file stores no crown width, so the loader reads it from the
+ * card record's vertices. 1 when no width can be read, which keeps the mesh's own floor.
+ */
+function cardWidthFloorOf(
+	positions: VertexValues,
+	size: number,
+	record: VertexValues | undefined,
+): number {
+	if (!record) return 1;
+	const extent = cardExtent(valuesOf(positions).array, valuesOf(record).array);
+	const width = [...extent].sort((a, b) => a - b)[1] ?? 0;
+	if (!(width > 0) || !(size > 0)) return 1;
+	const ratio = size / (CARD_WIDTH_SHARE * width);
+	return Math.min(1, ratio * ratio);
+}
+
 /** A plan of a mesh's levels that runs on the job workers. */
 interface LevelPlan {
 	promise: Promise<readonly MeshLevel[]>;
@@ -503,9 +543,10 @@ export class MeshGeometry {
 	private fromFile = false;
 	/**
 	 * The mesh's leaf cards, while its vertex shader thins them: the median card's size in mesh
-	 * units, and the least share of its card area that it draws.
+	 * units, the least share of its card area that it draws, and the least share its crown's width
+	 * asks for.
 	 */
-	private leafCards: { size: number; floor: number } | undefined;
+	private leafCards: { size: number; floor: number; widthFloor: number } | undefined;
 	/** True when the file holds pieces of the mesh's list. */
 	private filePieces = false;
 	/**
@@ -737,15 +778,20 @@ export class MeshGeometry {
 
 	/**
 	 * @internal Thins the mesh's leaf cards with distance, from the record that its vertices hold:
-	 * `cards` gives the median card's size in mesh units and the least share of its card area that
-	 * it draws. Undefined draws every card whole. The bounds of every object that draws the mesh
-	 * grow to hold each card wherever thinning puts it.
+	 * `cards` gives the median card's size in mesh units, the least share of its card area that it
+	 * draws, and the least share that the crown's width asks for. Undefined draws every card whole.
+	 * The bounds of every object that draws the mesh grow to hold each card wherever thinning puts
+	 * it.
 	 */
-	setLeafCards(cards: { size: number; floor: number } | undefined, call: string): void {
+	setLeafCards(
+		cards: { size: number; floor: number; widthFloor: number } | undefined,
+		call: string,
+	): void {
 		if (cards === this.leafCards) return;
 		const values = this.core.callValues();
 		values[0] = cards?.size ?? 0;
 		values[1] = cards?.floor ?? 1;
+		values[2] = cards?.widthFloor ?? 1;
 		this.core.check(this.core.glue.setMeshCards(this.id), call, 'a mesh', true);
 		this.leafCards = cards;
 	}
@@ -906,7 +952,10 @@ export class MeshGeometry {
 			// The record goes in before the cards thin, so no frame thins them by the placeholder.
 			const layout = this.vertexLayout();
 			updateVertices(this.core, this.id, layout, 'targets', cards.record, 0, layout.count, call);
-			this.setLeafCards({ size: cards.size, floor: cards.floor }, call);
+			this.setLeafCards(
+				{ size: cards.size, floor: cards.floor, widthFloor: cards.widthFloor },
+				call,
+			);
 		}
 		const old = this.built;
 		const made: MeshGeometry[] = [];
@@ -1201,14 +1250,16 @@ export class MeshGeometry {
 				);
 			const switchValue =
 				error !== undefined
-					? LEVEL_SWITCH_ERROR
+					? level.flatToSun
+						? LEVEL_SWITCH_ERROR_FLAT_TO_SUN
+						: LEVEL_SWITCH_ERROR
 					: distance !== undefined
 						? LEVEL_SWITCH_DISTANCE
 						: LEVEL_SWITCH_COVERAGE;
 			// The distance at which the level switches on the reference view, which grows from
 			// level to level.
 			const at =
-				switchValue === LEVEL_SWITCH_ERROR
+				error !== undefined
 					? (value * LEVEL_REFERENCE_HEIGHT * p11) / 2
 					: switchValue === LEVEL_SWITCH_DISTANCE
 						? value
@@ -1752,6 +1803,11 @@ export interface MeshArrays {
 export class Geometry {
 	/** @internal The scene, which says which objects use a mesh that a destroy names. */
 	users: ResourceUsers | undefined;
+	/**
+	 * @internal The bytes of the finer stages of models that a view asked for, and that the geometry
+	 * memory limit has no room for now. No mesh holds them, so only this sum tells of them.
+	 */
+	waitingBytes = 0;
 	/** The meshes that this geometry made and that a destroy has not freed. */
 	private readonly made = new Set<MeshGeometry>();
 
@@ -1784,6 +1840,24 @@ export class Geometry {
 	 */
 	get memoryBytes(): number {
 		return this.core.glue.meshMemoryBytes();
+	}
+
+	/**
+	 * @internal The `count` meshes with the most vertices now among those that an object draws, each
+	 * described by that object. Only a development build's warning asks, once no mesh can drop
+	 * another level.
+	 */
+	largest(count: number): string[] {
+		const found: string[] = [];
+		const vertices = (mesh: MeshGeometry) => this.core.glue.meshVertexCount(mesh.id);
+		const live = [...this.made].filter((mesh) => mesh.live);
+		for (const mesh of live.sort((a, b) => vertices(b) - vertices(a))) {
+			if (found.length === count) break;
+			const user = this.users?.userOf(new Set([mesh]));
+			if (user)
+				found.push(`the mesh of ${user} (${vertices(mesh).toLocaleString('en-US')} vertices)`);
+		}
+		return found;
 	}
 
 	/**
@@ -1936,7 +2010,14 @@ export class Geometry {
 		const problem = arraysProblem(arrays);
 		if (problem) throw new EngineError('E1206', `${call}() ${problem}`);
 		const mesh = this.taken(this.arraysMesh(arrays, call, true), arrays, call);
-		mesh.setLeafCards(cards, call);
+		mesh.setLeafCards(
+			{
+				size: cards.size,
+				floor: cards.floor,
+				widthFloor: cardWidthFloorOf(arrays.positions, cards.size, arrays.targets),
+			},
+			call,
+		);
 		return mesh;
 	}
 
@@ -2050,6 +2131,77 @@ export interface DepthBias {
 }
 
 /**
+ * The hex-tiling settings of a standard material's maps. Hex tiling reads each map three times,
+ * through three rotated and shifted copies of the texture on a triangular lattice, and blends
+ * them so the repeat pattern of a tiled map no longer shows. Each map costs three reads in place
+ * of one while it is on.
+ *
+ * On tiled stone, plaster and ground standard materials, set `hexTiling: true` as the default
+ * practice. Leave it off for maps whose direction must follow the mesh, such as wood grain, and
+ * for cloth weave, cutout cards, foam and decals. A material whose normal map's slot holds a
+ * height map (`bumpMap` or `displacementMap`), one with a `displacementMap` beside a `normalMap`,
+ * or one with a `lightMap`, keeps the plain read: those maps stay on the mesh's grid and cannot
+ * turn with the color pattern. So does a material whose `alphaMode` is `'mask'` or `'hash'`: its
+ * shadow reads the map once, and turned holes would not match it.
+ *
+ * @category api/materials
+ */
+export interface HexTiling {
+	/**
+	 * How strongly each cell turns and shifts its copy of the map, from 0 to 1. At 0 the copies
+	 * line up with the ordinary read; at 1 each cell takes a full random turn and offset. The
+	 * default is 1.
+	 */
+	strength?: number;
+	/**
+	 * How small the hex cells are in map coordinates, above 0: larger values make smaller, more
+	 * frequent cells. The default is 1, one cell for each repeat of the map.
+	 */
+	scale?: number;
+}
+
+/**
+ * Wetness on a standard material: rain or water darkens porous surfaces, lowers their roughness
+ * without ever raising it, and keeps their texture. A water level soaks everything at or below it
+ * and damps a band above it. A surface's wetness is the greater of `amount` and the waterline
+ * band's. All materials keep their texture; the normal map keeps its relief. A custom surface
+ * function's returned surface takes the wetness after the function returns.
+ *
+ * @category api/materials
+ */
+export interface StandardWetness {
+	/**
+	 * How wet the surface is away from any water level, from 0 (dry) to 1 (soaked). The default is
+	 * 0. Rain or a wet scene can set it at run time, and the weather add-on writes it from its look.
+	 */
+	amount?: number;
+	/**
+	 * The world height of a water surface. Every part of the material at or below it is soaked,
+	 * and the parts above it dry over `band` world units, with a noise that moves the upper edge
+	 * and leaves the water line alone. Leave it out for no water line.
+	 */
+	waterLevel?: number;
+	/**
+	 * The world units above `waterLevel` over which the damp surface dries. It must be above 0.
+	 * The default is 1.5.
+	 */
+	band?: number;
+	/**
+	 * How much water darkens the surface's color, from 0 (a glazed or polished surface that barely
+	 * darkens) to 1 (porous stone or bare wood). The film still lowers roughness at 0. The default
+	 * comes from the material itself: its roughness times 1 minus its metalness, read per pixel
+	 * after its maps.
+	 */
+	porosity?: number;
+	/**
+	 * The perceptual roughness of the soaked surface, from 0 to 1. The default is 0.16. Wet rock
+	 * and wood keep a satin film rather than a mirror, so the surface does not look plastic. A
+	 * surface already smoother than this keeps its roughness.
+	 */
+	roughness?: number;
+}
+
+/**
  * The values of a standard material, which `set` changes at any time.
  *
  * @category api/materials
@@ -2059,6 +2211,14 @@ export interface StandardValues extends MaterialOptions {
 	metalness?: number;
 	/** How rough the surface is, from 0 (a mirror) to 1 (fully matte). The default is 1. */
 	roughness?: number;
+	/**
+	 * Rain-wetness and a waterline band on the surface, for wet stone, wood, metal or paint beyond
+	 * the ground. See [Wetness and waterlines](../materials.md#wetness-and-waterlines). The default is
+	 * dry, with no water line. A `set` call replaces the whole object with the defaults of the
+	 * fields that it leaves out. A custom surface function's returned surface takes the wetness
+	 * after the function returns.
+	 */
+	wetness?: StandardWetness;
 	/**
 	 * The color the surface gives off without any light, in the forms that `color` takes. Its linear
 	 * components run from 0 to 65504. The default is black, which gives off nothing.
@@ -2227,14 +2387,27 @@ export interface StandardValues extends MaterialOptions {
 	 */
 	diffuseTransmissionColor?: ColorInput;
 	/**
+	 * The linear color that tints the light a shadow that this material casts lets through, in
+	 * the forms that `color` takes. A pane of stained glass or a sheet of thin cloth passes part of
+	 * the light through, so the shadow behind it takes the transmitted color: red glass casts a
+	 * red shadow, and a black value lets no light through, leaving the shadow dark as without it.
+	 * Over `thickness`, the volume's `attenuationColor` and `attenuationDistance` absorb part of
+	 * the light by Beer's law. Only the color is read, and the value is zero by default, so a
+	 * material without it casts an ordinary gray shadow. Give it in `set`, `setUniform` or when you
+	 * create the material to change the tint later.
+	 */
+	shadowTransmission?: ColorInput;
+	/**
 	 * How far light spreads under the surface before it leaves it, in world units taken as
-	 * meters, 0 or more, as in skin, wax or marble. The subsurface blur spreads the surface's
-	 * diffuse light over this distance, so the edges of its shadows and the detail of its maps
-	 * soften, and its highlights stay sharp. Skin takes about 0.01. Give it when you create the
-	 * material, even as 0, to change it later. A material created without it draws no blur. The
-	 * blur draws on the High and Ultra quality presets, where the quality setting
+	 * meters, 0 or more, as in skin, wax or marble. On High and Ultra a subsurface blur spreads the
+	 * surface's diffuse light over this distance, so the edges of its shadows and the detail of its
+	 * maps soften; where that blur is off, on Low and Medium and on phones at those presets, a
+	 * pre-integrated lookup softens the terminator and wraps light around curved surfaces, redder
+	 * where a channel's share of the radius is larger. Highlights stay sharp either way. Skin takes
+	 * about 0.01. Give it when you create the material, even as 0, to change it later. A material
+	 * created without it draws neither form. The blur draws where the quality setting
 	 * `subsurfaceSamples` gives it taps, on the HDR path. Materials that blend or let light
-	 * through take none. The default is 0.
+	 * through take neither form. The default is 0.
 	 */
 	subsurfaceRadius?: number;
 	/**
@@ -2295,6 +2468,18 @@ export interface StandardValues extends MaterialOptions {
 	 * The default is 0.
 	 */
 	anisotropyRotation?: number;
+	/**
+	 * True to read each of the material's maps through hex tiling, or the hex-tiling settings.
+	 * The engine's default is false, which reads each map once, so directional and cutout maps keep
+	 * their own grid. For tiled stone, plaster and ground standard materials, `hexTiling: true` is
+	 * the default practice; leave it off for directional maps, cloth weave, cutout cards, foam and
+	 * decals. A material with `bumpMap`, `displacementMap` (also beside a `normalMap`) or `lightMap`
+	 * keeps the plain read while hex tiling is set, because those maps stay on the mesh's grid, and
+	 * so does one whose `alphaMode` is `'mask'` or `'hash'`. Each active map costs three reads in
+	 * place of one; `false` or a strength of 0 restores the ordinary picture. Change it later with
+	 * `set`.
+	 */
+	hexTiling?: boolean | HexTiling;
 }
 
 /**
@@ -2549,6 +2734,34 @@ export type MapChanges = {
 };
 
 /**
+ * The textures that `setMaps` of a custom material changes, by the names that the WGSL declares. A
+ * texture replaces the slot's texture, `null` takes it away, so the slot samples as white, and a
+ * texture left out stays as it is. A name that the WGSL does not declare fails the type check. WGSL
+ * whose textures TypeScript cannot see takes any name, and the engine checks the names when it runs.
+ *
+ * @category api/materials
+ */
+export type TextureChanges<Wgsl> =
+	string extends WgslTextures<Wgsl>
+		? { readonly [name: string]: Texture | null | undefined }
+		: { readonly [Name in WgslTextures<Wgsl>]?: Texture | null } & {
+				// The names of the standard material's maps, so that a custom material still fits
+				// where a page asks for a `Material`.
+				readonly [Slot in Exclude<keyof MapChanges, WgslTextures<Wgsl>>]?: never;
+			};
+
+/**
+ * A custom material, which `materials.shader` makes from `Wgsl`. Its `setMaps` changes the textures
+ * that the WGSL declares.
+ *
+ * @category api/materials
+ */
+export type CustomMaterial<Wgsl extends string | CompiledWgsl = string | CompiledWgsl> = Material<
+	ShaderValues<Wgsl>,
+	TextureChanges<Wgsl>
+>;
+
+/**
  * The name that a material's create call can give it.
  *
  * @category api/materials
@@ -2594,11 +2807,50 @@ export interface StandardBaseOptions extends StandardValues, MaterialFeatures, M
 }
 
 /**
+ * The surfaces' shared mask rules: moss on top, dirt low, rust down vertical porous faces and wear
+ * on convex edges. The texture packs the bake's channels in one RGBA8 linear map, stored in the
+ * occlusion map slot: red is ambient occlusion, green signed curvature (0.5 flat, above convex
+ * edges, below cavities), blue porosity and alpha lowness from the top of the mesh to its bottom.
+ * The rules run before lighting on WebGPU, compatibility mode and WebGL2.
+ *
+ * @category api/materials
+ */
+export interface SurfaceMaskAmounts {
+	/** The share of moss on top faces, 0 to 1. It is 0.6 by default. */
+	readonly moss?: number;
+	/** The share of dirt low and in cavities, 0 to 1. It is 0.5 by default. */
+	readonly dirt?: number;
+	/** The share of rust streaks down porous vertical faces, 0 to 1. It is 0.4 by default. */
+	readonly rust?: number;
+	/** The share of pale wear on convex edges, 0 to 1. It is 0.7 by default. */
+	readonly wear?: number;
+}
+
+/**
+ * The mask texture and rule amounts that `materials.standard` takes, which `setSurfaceMasks`
+ * changes at run time. The texture fills the occlusion map slot.
+ *
+ * @category api/materials
+ */
+export interface SurfaceMaskOptions extends SurfaceMaskAmounts {
+	/** The RGBA8 linear mask texture that the asset tool bakes, sampled at the coordinates its uvSet names, as the occlusion map is. */
+	readonly texture: Texture;
+}
+
+/**
  * Options of `materials.standard`.
  *
  * @category api/materials
  */
-export interface StandardOptions extends StandardBaseOptions, StandardMaps {}
+export interface StandardOptions extends StandardBaseOptions, StandardMaps {
+	/**
+	 * The shared surface masks: one RGBA8 map with ambient occlusion in red, signed curvature in
+	 * green, porosity in blue and lowness in alpha, and the amounts of the moss, dirt, rust and wear
+	 * rules. It fills the occlusion map slot, so a material gives either `aoMap` or `surfaceMasks`.
+	 * Without `surfaceMasks` the material draws as before. Throws E1217 for a material that gives both.
+	 */
+	readonly surfaceMasks?: SurfaceMaskOptions;
+}
 
 /**
  * The values of an unlit material, which `set` changes at any time.
@@ -2618,10 +2870,35 @@ export interface UnlitValues extends MaterialOptions {
 }
 
 /**
+ * How a decal changes the surface under its box instead of drawing its own surface over it.
+ *
+ * - `replace` draws the decal's own lit material over the surface, covering its color as far as
+ *   the decal's alpha says: a painted sign, a patch of mud, a scorch mark.
+ * - `multiply` multiplies the lit surface by the decal's color and color map, unlit. The surface
+ *   keeps its own texture, light, shadows and fog; a dark color is a tint or stain that sinks
+ *   into it. `color`, `map`, `opacity` and the per-instance row color mask the tint.
+ * - `gloss` adds only the decal's specular reflection over the surface, from its `roughness`,
+ *   `metalnessRoughnessMap`, `normalMap`, `specularIntensity`, `specularColor` and `ior` values
+ *   and maps. The surface keeps its color and texture, and its own gloss, with the film's sharp
+ *   reflection added over it: a wet smear or a polished patch. The film is dielectric, so
+ *   `color` and the map's color do not tint it; the map's alpha and `opacity` mask it.
+ * - `stain` darkens the surface as `multiply` does and adds the `gloss` film over it, in two
+ *   draws of the same box: an oil or water stain that sinks in. Give it a dark `color` and a low
+ *   `roughness`.
+ *
+ * On the HDR color path both blends work in exposed linear light. On the 8-bit path the tint
+ * multiplies the display-encoded color and the gloss is tone mapped alone before it adds.
+ *
+ * @category api/materials
+ */
+export type DecalMode = 'replace' | 'multiply' | 'gloss' | 'stain';
+
+/**
  * The values of a decal material, which `set` changes at any time: the standard material's values
  * that a decal draws, and how the decal fades. A decal ignores the material layers (clear coat,
  * sheen, iridescence and anisotropy), the light map, the reflection probes, the light through the
- * surface, the subsurface and the relief maps, so those values draw nothing.
+ * surface, the subsurface, the shadow transmission, the relief maps and hex tiling, so those values
+ * draw nothing and the decal's maps keep their plain reads. A decal casts no shadow.
  *
  * @category api/materials
  */
@@ -2641,6 +2918,8 @@ export interface DecalValues
 		| 'dispersion'
 		| 'attenuationColor'
 		| 'attenuationDistance'
+		| 'hexTiling'
+		| 'shadowTransmission'
 	> {
 	/**
 	 * The angles in radians, from the decal's direction, at which the decal starts to fade and
@@ -2660,15 +2939,23 @@ export interface DecalValues
 
 /**
  * Options of `materials.decal`: its values and the standard material's maps, which the decal
- * projects along its box. The light map, the transmission and thickness maps and the maps of the
- * features that a decal does not draw are ignored.
+ * projects along its box. The light map, the transmission and thickness maps, hex tiling and the
+ * maps of the features that a decal does not draw are ignored.
  *
  * @category api/materials
  */
 export interface DecalOptions
 	extends DecalValues,
 		Omit<StandardMaps, 'lightMap' | 'transmissionMap' | 'thicknessMap'>,
-		MaterialName {}
+		MaterialName {
+	/**
+	 * How the decal changes the surface under it. The default, `'replace'`, draws its own lit
+	 * material over the surface. `'multiply'`, `'gloss'` and `'stain'` change the surface under
+	 * the decal instead, keeping its own texture: see {@link DecalMode}. The mode is fixed when
+	 * the material is created, and `set` cannot change it.
+	 */
+	mode?: DecalMode;
+}
 
 /**
  * Options of `materials.unlit`.
@@ -2725,26 +3012,38 @@ export interface CompiledWgsl {
 }
 
 /**
- * The values of a custom material, which `set` changes at any time: the standard values but the
- * texture coordinate transform of maps, and the uniforms that its WGSL's `struct Uniforms`
- * declares, by name. `Wgsl` is the type of the material's WGSL, which gives the uniforms' names
- * and types, as `WgslUniforms` says.
+ * The values of a custom material, which `set` changes at any time: the standard values but
+ * those of maps and of anisotropy, and the uniforms that its WGSL's `struct Uniforms` declares, by
+ * name. `Wgsl` is the type of the material's WGSL, which gives the uniforms' names
+ * and types, as `WgslUniforms` says. WGSL whose uniforms TypeScript cannot see takes any name, and
+ * a boolean too, as `probeReflections` takes one.
  *
  * @category api/materials
  */
 export type ShaderValues<Wgsl = string | CompiledWgsl> = [Wgsl] extends [unknown]
-	? Omit<StandardValues, MapValues> & UniformValues<Wgsl>
+	? Omit<StandardValues, MapValues> &
+			(string extends keyof UniformValues<Wgsl>
+				? { readonly [name: string]: UniformValue | boolean | StandardWetness | undefined }
+				: UniformValues<Wgsl>)
 	: never;
 
-/** The standard values that only the standard material's maps read. */
+/**
+ * The standard values that a custom material never reads: those of the standard material's maps,
+ * and its anisotropy.
+ */
 type MapValues =
 	| 'uvTransform'
+	| 'mapUvTransforms'
+	| 'normalScale'
+	| 'anisotropy'
+	| 'anisotropyRotation'
 	| 'bumpScale'
 	| 'displacementScale'
 	| 'displacementBias'
 	| 'lightMapOffset'
 	| 'lightMapRepeat'
-	| 'lightMapDecode';
+	| 'lightMapDecode'
+	| 'hexTiling';
 
 /**
  * Options of `materials.shader`: the material's WGSL, the first values of its uniforms, and the
@@ -2786,9 +3085,8 @@ export interface ShaderOptions<Wgsl extends string | CompiledWgsl = string | Com
 	 * `textureSample(name, nameSampler, uv)`, with the sampler of the texture's `wrap` and `filter`
 	 * options, and a texture array as `textureSample(name, nameSampler, uv, layer)`, where it picks
 	 * the layer of a texture of several layers. A texture samples as white until its image is on
-	 * the GPU, and a declared texture without one stays white. The textures are fixed when the
-	 * material is created. When TypeScript can see the WGSL, a name that it does not declare fails
-	 * the type check.
+	 * the GPU, and a declared texture without one stays white. The material's `setMaps` changes them
+	 * later. When TypeScript can see the WGSL, a name that it does not declare fails the type check.
 	 */
 	textures?: NoInfer<TextureValues<Wgsl>>;
 	/**
@@ -2806,9 +3104,10 @@ export interface ShaderOptions<Wgsl extends string | CompiledWgsl = string | Com
 	 * True when the vertex offset follows the view that draws the object and nothing else moves it,
 	 * as a card that turns toward the camera does. A caster that only shadow passes draw then holds
 	 * the shadow that the light's layer drew until the light turns, so the far shadow cascades stay
-	 * cached. Leave it out for an offset that moves with time, such as wind: the shadow of such a
-	 * caster follows it, and a far cascade draws again in every frame, or as seldom as the speed
-	 * given to `setSwaySpeed` allows.
+	 * cached. A new value of one of the material's uniforms still draws that shadow again. Leave
+	 * it out for an offset that moves with time, such as wind: the shadow of such a caster follows
+	 * it, and a far cascade draws again in every frame, or as seldom as the speed given to
+	 * `setSwaySpeed` allows.
 	 */
 	castsStill?: boolean;
 	/**
@@ -3006,6 +3305,35 @@ const RANGED_NAMES: readonly string[] = [
 	'anisotropy',
 	'edgeFade',
 ];
+
+/** The default amounts of the surface-mask rules, from moss to wear. */
+const SURFACE_MASK_DEFAULTS = [0.6, 0.5, 0.4, 0.7] as const;
+
+/**
+ * The row value of the four amounts from 0 to 1: 1, which marks a material with a mask, plus the
+ * amounts at six bits each, from moss in the lowest bits to wear. Throws E1108 for an amount out
+ * of range.
+ */
+function packSurfaceMaskAmounts(masks: SurfaceMaskAmounts, call: string): number {
+	const values = [masks.moss, masks.dirt, masks.rust, masks.wear];
+	let packed = 0;
+	for (let k = 3; k >= 0; k--) {
+		const value = values[k] ?? SURFACE_MASK_DEFAULTS[k]!;
+		if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1)
+			throw new EngineError(
+				'E1108',
+				`${call}() got a surface mask amount ${String(value)}; give a number from 0 to 1.`,
+			);
+		packed = packed * 64 + Math.round(value * 63);
+	}
+	return packed + 1;
+}
+
+/** True when any surface mask rule has a nonzero amount, after filling the defaults. */
+function surfaceMaskRulesOn(masks: SurfaceMaskAmounts): boolean {
+	const values = [masks.moss, masks.dirt, masks.rust, masks.wear];
+	return values.some((value, k) => (value ?? SURFACE_MASK_DEFAULTS[k]!) > 0);
+}
 
 /** A map option, with the core's slot that it fills. */
 type MapOption = readonly [
@@ -3392,6 +3720,74 @@ function checkComponents(
 		checkNumber(call, label, numbers[k] as number, least, most);
 }
 
+/** The strength and scale that a `hexTiling` option gives, or `undefined` when it is off or absent. */
+function hexTilingValues(
+	option: StandardValues['hexTiling'],
+): readonly [number, number] | undefined {
+	if (option === undefined || option === false) return undefined;
+	if (option === true) return [1, 1];
+	if (typeof option !== 'object' || option === null) return undefined;
+	return [option.strength ?? 1, option.scale ?? 1];
+}
+
+/** Asks for the parts of the shaders that a material draws with once it has `values`. */
+function needParts(
+	shaders: ShaderPreloads,
+	{ wetness, hexTiling }: Pick<StandardValues, 'wetness' | 'hexTiling'>,
+): void {
+	if (wetness && ((wetness.amount ?? 0) > 0 || wetness.waterLevel !== undefined))
+		shaders.need('wetness');
+	if ((hexTilingValues(hexTiling)?.[0] ?? 0) > 0) shaders.need('hex_tiling');
+}
+
+/** Throws E1217 for a malformed `hexTiling`, and E1203 or E1108 for a bad strength or scale. */
+function checkHexTiling(option: StandardValues['hexTiling'], call: string): void {
+	if (option === undefined || typeof option === 'boolean') return;
+	if (typeof option !== 'object' || option === null || Array.isArray(option))
+		throw new EngineError(
+			'E1217',
+			`${call}() got the hexTiling ${JSON.stringify(option)}; it takes a boolean or an object with strength from 0 to 1 and scale above 0.`,
+		);
+	const { strength = 1, scale = 1 } = option;
+	if (typeof strength !== 'number' || typeof scale !== 'number')
+		throw new EngineError(
+			'E1217',
+			`${call}() got the hexTiling ${JSON.stringify(option)}; its strength and scale take numbers.`,
+		);
+	checkNumber(call, 'hexTiling.strength', strength, 0, 1);
+	checkNumber(call, 'hexTiling.scale', scale, 0, F32_LIMIT);
+	if (!(scale > 0))
+		throw new EngineError(
+			'E1108',
+			`${call}() got the hexTiling.scale ${scale}; it takes a number above 0.`,
+		);
+}
+
+/**
+ * Throws E1217 for a wetness that is not an object, E1203 for a field that is not finite and E1108
+ * for a finite field outside its range. Call it inside `if (DEV)`.
+ */
+function checkWetness(wetness: StandardWetness, call: string): void {
+	if (typeof wetness !== 'object' || wetness === null || Array.isArray(wetness))
+		throw new EngineError(
+			'E1217',
+			`${call}() got the wetness ${JSON.stringify(wetness)}; it takes an object of amount, waterLevel, band, porosity and roughness.`,
+		);
+	if (wetness.amount !== undefined) checkNumber(call, 'wetness.amount', wetness.amount, 0, 1);
+	if (wetness.waterLevel !== undefined) checkNumber(call, 'wetness.waterLevel', wetness.waterLevel);
+	if (wetness.band !== undefined) {
+		checkFinite(call, 'wetness.band', wetness.band);
+		if (!(wetness.band > 0 && wetness.band <= F32_LIMIT))
+			throw new EngineError(
+				'E1108',
+				`${call}() got the wetness.band ${wetness.band}, which is not a number above 0 up to ${boundName(F32_LIMIT)}.`,
+			);
+	}
+	if (wetness.porosity !== undefined) checkNumber(call, 'wetness.porosity', wetness.porosity, 0, 1);
+	if (wetness.roughness !== undefined)
+		checkNumber(call, 'wetness.roughness', wetness.roughness, 0, 1);
+}
+
 /**
  * Throws, for the numbers of `values`, E1203 for one that is not finite and E1108 for a finite one
  * outside its range, and E1217 for a light map decode that the engine does not know. Call it
@@ -3399,6 +3795,7 @@ function checkComponents(
  */
 function checkValues(values: AnyValues, call: string): void {
 	checkNumbers(values, call);
+	if (values.wetness !== undefined) checkWetness(values.wetness, call);
 	const decode = (values as StandardValues).lightMapDecode;
 	if (decode !== undefined && decode !== 'srgb' && decode !== 'rgbm')
 		throw new EngineError(
@@ -3439,6 +3836,7 @@ function checkValues(values: AnyValues, call: string): void {
 			);
 	}
 	if (anisotropyRotation !== undefined) checkNumber(call, 'anisotropyRotation', anisotropyRotation);
+	checkHexTiling((values as StandardValues).hexTiling, call);
 	if (angleFade !== undefined) {
 		checkComponents(call, 'angleFade', angleFade, 0, Math.PI);
 		if (!(angleFade.length === 2 && angleFade[0] <= angleFade[1]))
@@ -3500,6 +3898,34 @@ function checkNumber(
 		);
 }
 
+/** The default world units above a water level over which wetness dries. */
+const DEFAULT_WET_BAND = 1.5;
+/** The default perceptual roughness of a soaked surface. */
+const DEFAULT_WET_ROUGHNESS = 0.16;
+
+/** A number from 0 to 1 as a byte of the wetness row's packed float. */
+function wetByte(value: number): number {
+	return Math.round(Math.min(1, Math.max(0, value)) * 255);
+}
+
+/** Writes `wetness` into material `id`'s row: its three floats, then its packed bytes. */
+function writeWetness(core: CoreMemory, id: number, wetness: StandardWetness, call: string): void {
+	const numbers = core.callValues();
+	const band = wetness.band ?? DEFAULT_WET_BAND;
+	const porosity = wetness.porosity;
+	numbers[0] = Math.min(1, Math.max(0, wetness.amount ?? 0));
+	numbers[1] = wetness.waterLevel ?? 0;
+	numbers[2] = wetness.waterLevel === undefined ? 0 : 1 / band;
+	sendValue(core, id, MATERIAL_PARAM_WETNESS, call);
+	// The first byte holds the porosity when given, the second the soaked roughness, and the
+	// third marks that the porosity comes from the surface's roughness and metalness.
+	numbers[0] =
+		(porosity === undefined ? 0 : wetByte(porosity)) +
+		wetByte(wetness.roughness ?? DEFAULT_WET_ROUGHNESS) * 256 +
+		(porosity === undefined ? 65536 : 0);
+	sendValue(core, id, MATERIAL_PARAM_WETNESS_PACKED, call);
+}
+
 /**
  * Writes the numbers of `values` that are set, and the linear colors that are given, into the
  * core's row of material `id`. The light map intensity goes to the row times the bake's scale,
@@ -3520,6 +3946,7 @@ function writeValues(
 	specular: Float64Array | undefined,
 	attenuation: Float64Array | undefined,
 	through: Float64Array | undefined,
+	tint: Float64Array | undefined,
 	scatter: Float64Array | undefined,
 	sheen: Float64Array | undefined,
 ): void {
@@ -3528,6 +3955,7 @@ function writeValues(
 	if (specular) sendColor(core, id, MATERIAL_PARAM_SPECULAR_COLOR, specular, call);
 	if (attenuation) sendColor(core, id, MATERIAL_PARAM_ATTENUATION_COLOR, attenuation, call);
 	if (through) sendColor(core, id, MATERIAL_PARAM_DIFFUSE_TRANSMISSION_COLOR, through, call);
+	if (tint) sendColor(core, id, MATERIAL_PARAM_SHADOW_TRANSMISSION, tint, call);
 	if (scatter) sendColor(core, id, MATERIAL_PARAM_SUBSURFACE_COLOR, scatter, call);
 	if (sheen) sendColor(core, id, MATERIAL_PARAM_SHEEN_COLOR, sheen, call);
 	const numbers = core.callValues();
@@ -3560,6 +3988,10 @@ function writeValues(
 			numbers[0] = value;
 			sendValue(core, id, MATERIAL_PARAM_ROUGHNESS, call);
 		}
+	}
+	if ('wetness' in values) {
+		const wetness = values.wetness;
+		if (wetness !== undefined) writeWetness(core, id, wetness, call);
 	}
 	if ('emissiveIntensity' in values) {
 		const value = values.emissiveIntensity;
@@ -3706,6 +4138,13 @@ function writeValues(
 			sendValue(core, id, MATERIAL_PARAM_ANISOTROPY_ROTATION, call);
 		}
 	}
+	if ('hexTiling' in values && values.hexTiling !== undefined) {
+		const hex = hexTilingValues(values.hexTiling) ?? [0, 1];
+		numbers[0] = hex[0];
+		sendValue(core, id, MATERIAL_PARAM_HEX_TILING_STRENGTH, call);
+		numbers[0] = hex[1];
+		sendValue(core, id, MATERIAL_PARAM_HEX_TILING_SCALE, call);
+	}
 	// The film's thickness at each end of its map's green channel.
 	const thickness = (values as { iridescenceThicknessRange?: readonly [number, number] })
 		.iridescenceThicknessRange;
@@ -3845,7 +4284,7 @@ function sendValue(core: CoreMemory, id: number, param: number, call: string): v
 
 /** Sets or clears the bit `flag` of material `id`'s row flags. */
 function sendFlag(core: CoreMemory, id: number, flag: number, on: boolean, call: string): void {
-	core.check(core.glue.setMaterialFlag(id, flag, on ? 1 : 0), call, undefined, true);
+	core.check(core.glue.setMaterialFlag(id, flag, on), call, undefined, true);
 }
 
 /**
@@ -3858,6 +4297,7 @@ const ONE_COLORS: ReadonlyMap<string, number> = new Map<string, number>([
 	['emissive', MATERIAL_PARAM_EMISSIVE],
 	['specularColor', MATERIAL_PARAM_SPECULAR_COLOR],
 	['attenuationColor', MATERIAL_PARAM_ATTENUATION_COLOR],
+	['shadowTransmission', MATERIAL_PARAM_SHADOW_TRANSMISSION],
 	['sheenColor', MATERIAL_PARAM_SHEEN_COLOR],
 ]);
 
@@ -4056,6 +4496,7 @@ const EMISSIVE = new Float64Array(3);
 const SPECULAR = new Float64Array(3);
 const ATTENUATION = new Float64Array(3);
 const THROUGH = new Float64Array(3);
+const SHADOW_TINT = new Float64Array(3);
 const SCATTER = new Float64Array(3);
 const SHEEN = new Float64Array(3);
 const UNIFORM_COLOR = new Float64Array(3);
@@ -4092,6 +4533,10 @@ function linearOrNone(
 ): Float64Array | undefined {
 	return color === undefined ? undefined : writeLinearColor(out, color, call, 0, most);
 }
+
+/** True when a linear color is not black. */
+const lit = (linear: Float64Array): boolean =>
+	(linear[0] as number) > 0 || (linear[1] as number) > 0 || (linear[2] as number) > 0;
 
 /** A linear RGB color as an sRGB hex string, for the inspector's color fields. */
 function hexOf(linear: ArrayLike<number>): string {
@@ -4142,6 +4587,14 @@ const BLENDINGS: Readonly<Record<Blending, number>> = {
 	additive: MATERIAL_FEATURE_ADDITIVE,
 	multiply: MATERIAL_FEATURE_MULTIPLY,
 	weighted: MATERIAL_FEATURE_WEIGHTED,
+};
+
+/** The decal modes, each with the value that the material's row holds for it. */
+const DECAL_MODES: Readonly<Record<DecalMode, number>> = {
+	replace: 0,
+	multiply: 1,
+	gloss: 2,
+	stain: 3,
 };
 
 /**
@@ -4459,13 +4912,29 @@ const STANDARD_VALUES: ReadonlySet<string> = new Set([
 	'attenuationColor',
 	'attenuationDistance',
 	'diffuseTransmissionColor',
+	'shadowTransmission',
 	'subsurfaceColor',
 	'sheenColor',
 	'clearcoatNormalScale',
+	'iridescenceIor',
+	'iridescenceThicknessRange',
+	'probeReflections',
+	'environmentDiffuse',
 	'bumpScale',
 	'displacementScale',
 	'displacementBias',
+	// Rain wetness is a struct of amounts, not a uniform. A custom surface function's returned
+	// surface takes it after the function returns, so `set` writes it as a standard value.
+	'wetness',
 	...RANGED.map(([key]) => key),
+]);
+
+/** The names of `STANDARD_VALUES` that a custom material never reads, so its `set` refuses them. */
+const UNREAD_VALUES: ReadonlySet<string> = new Set([
+	'anisotropy',
+	'bumpScale',
+	'displacementScale',
+	'displacementBias',
 ]);
 
 /**
@@ -4507,7 +4976,7 @@ function checkUniform(uniform: CompiledUniform, value: UniformValue, call: strin
 
 /** True for a standard value that `set` writes itself, which the uniform writes skip. */
 function isStandard(name: string, call: string): boolean {
-	return STANDARD_VALUES.has(name) && call.endsWith('.set');
+	return STANDARD_VALUES.has(name) && !UNREAD_VALUES.has(name) && call.endsWith('.set');
 }
 
 /**
@@ -4613,24 +5082,38 @@ function writeUniforms(
 	}
 }
 
+/** A texture that a custom material's or effect's WGSL declares. */
+interface DeclaredTexture {
+	readonly name: string;
+	readonly array?: boolean;
+}
+
+/** The slot of the texture `name` that a WGSL declares, or -1. It allocates nothing. */
+function textureSlot(declared: readonly DeclaredTexture[], name: string): number {
+	for (let slot = 0; slot < declared.length; slot++) if (declared[slot]?.name === name) return slot;
+	return -1;
+}
+
 /**
- * The texture of each slot that a custom material's or effect's WGSL declares, from its `textures`
- * option, with none where the option gives none. A slot that the WGSL declares as
- * `texture_2d_array<f32>` takes a texture of one or more layers, whose layers the WGSL picks; a
- * slot that it declares as `texture_2d<f32>` takes a texture of one layer. Throws E1216 for a name
- * that the WGSL does not declare, and for a value that is not a texture of the layers that the
- * slot takes.
+ * Checks each texture that a call gives by name, before the call changes any. A slot that the WGSL
+ * declares as `texture_2d_array<f32>` takes a texture of one or more layers, whose layers the WGSL
+ * picks; a slot that it declares as `texture_2d<f32>` takes a texture of one layer, or a pass's
+ * texture whose two states have one layer each, and samples the state of the last run. Throws E1216
+ * for a name that the WGSL does not declare, and for a value that is not a texture of the layers
+ * that the slot takes. Throws E1101 for a destroyed texture. A development build throws E1103 for a
+ * texture of another engine. `removes` says that the call takes `null` to take a texture away.
  */
-export function textureSlots(
-	declared: readonly { readonly name: string; readonly array?: boolean }[],
+function checkTextures(
+	declared: readonly DeclaredTexture[],
 	given: Readonly<Record<string, unknown>>,
+	core: CoreMemory,
 	call: string,
-): (Texture | undefined)[] {
-	const slots: (Texture | undefined)[] = declared.map(() => undefined);
+	removes: boolean,
+): void {
 	for (const name in given) {
 		const value = given[name];
 		if (value === undefined) continue;
-		const slot = declared.findIndex((texture) => texture.name === name);
+		const slot = textureSlot(declared, name);
 		if (slot < 0) {
 			const names = declared.map((texture) => texture.name).join(', ') || 'none';
 			throw new EngineError(
@@ -4638,6 +5121,7 @@ export function textureSlots(
 				`${call}() got the texture ${name}, which the WGSL does not declare. Its textures: ${names}.`,
 			);
 		}
+		if (removes && value === null) continue;
 		const array = declared[slot]?.array === true;
 		if (!(value instanceof Texture))
 			throw new EngineError(
@@ -4646,15 +5130,48 @@ export function textureSlots(
 					? `${call}() got ${String(value)} for the texture array ${name}; it takes a texture of several layers, from textures or assets.`
 					: `${call}() got ${String(value)} for the texture ${name}; it takes a texture of one layer, from textures or assets.`,
 			);
-		if (!array && value.depth !== 1)
+		if (value.layout !== 'layers')
 			throw new EngineError(
 				'E1216',
-				`${call}() got a texture of ${value.depth} layers for the texture ${name}; a texture declared \`var ${name}: texture_2d<f32>;\` takes one layer. Declare \`var ${name}: texture_2d_array<f32>;\`, and pick the layer in the shader.`,
+				`${call}() got a ${value.layout} texture for the texture ${name}; it takes a 2D texture${array ? ' or an array of them' : ''}, from textures or assets.`,
 			);
-		if (array && value.depth === 1) value.readAsArray(call);
-		slots[slot] = value;
+		if (!array && value.mapLayers !== 1)
+			throw new EngineError(
+				'E1216',
+				`${call}() got a texture of ${value.mapLayers} layers for the texture ${name}; a texture declared \`var ${name}: texture_2d<f32>;\` takes one layer. Declare \`var ${name}: texture_2d_array<f32>;\`, and pick the layer in the shader.`,
+			);
+		if (DEV && !value.isOf(core))
+			throw new EngineError(
+				'E1103',
+				`${call}() got a texture for ${name} that is not from this engine.`,
+			);
+		if (!value.live)
+			throw new EngineError(
+				'E1101',
+				`${call}() got a texture for ${name} that was destroyed. A removed render pass destroys its texture too.`,
+			);
 	}
-	return slots;
+}
+
+/**
+ * The texture of each slot that a custom material's or effect's WGSL declares, from its `textures`
+ * option, with none where the option gives none. A slot that the WGSL declares as
+ * `texture_2d_array<f32>` takes a texture of one or more layers, whose layers the WGSL picks; a
+ * slot that it declares as `texture_2d<f32>` takes a texture of one layer. It checks every texture
+ * first, as `checkTextures` says.
+ */
+export function textureSlots(
+	declared: readonly DeclaredTexture[],
+	given: Readonly<Record<string, unknown>>,
+	core: CoreMemory,
+	call: string,
+): (Texture | undefined)[] {
+	checkTextures(declared, given, core, call, false);
+	return declared.map(({ name, array }) => {
+		const texture = given[name] as Texture | undefined;
+		if (array && texture?.depth === 1) texture.readAsArray(call);
+		return texture;
+	});
 }
 
 /** Each map that `setMaps` changes, in the order that creation puts the maps in place. */
@@ -4750,11 +5267,14 @@ function refusedChange(
 
 /**
  * A material: how the surfaces of the objects that use it look. `Values` are the options that
- * `set` changes.
+ * `set` changes, and `Changes` the textures that `setMaps` changes.
  *
  * @category api/materials
  */
-export class Material<Values extends MaterialOptions = MaterialOptions> {
+export class Material<
+	Values extends MaterialOptions = MaterialOptions,
+	Changes extends MapChanges = MapChanges,
+> {
 	/** The engine core's id, or 0 once the material is destroyed. */
 	private liveId: number;
 	/**
@@ -4833,6 +5353,9 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	 */
 	mapState: MapState | undefined;
 
+	/** @internal The four surface-mask rule amounts, from moss to wear, where the material has masks. */
+	surfaceMaskAmounts: Float64Array | undefined;
+
 	/** @internal The name that the material's create call or its model file gave it, or empty. */
 	givenName = '';
 
@@ -4896,6 +5419,8 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		owners?: SlotOwners,
 		/** @internal The materials table that made this, which forgets it when it goes. */
 		private readonly maker?: Materials,
+		/** @internal True for a decal material, which casts no shadow. */
+		readonly decal: boolean = false,
 	) {
 		this.owners = owners;
 		this.liveId = id;
@@ -5061,6 +5586,20 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	}
 
 	/**
+	 * Refuses `shadowTransmission` on a decal material in a development build, and ignores it in a
+	 * production build: a decal casts no shadow, so a tint would only turn on the tint pass.
+	 */
+	private refuseTint(what: 'set' | 'uniform'): void {
+		if (!DEV) return;
+		throw new EngineError(
+			what === 'set' ? 'E1217' : 'E1216',
+			what === 'set'
+				? `${this.call}() got shadowTransmission; a decal casts no shadow, so it takes no shadowTransmission.`
+				: `${this.oneCall}() does not take shadowTransmission on a decal material, which casts no shadow.`,
+		);
+	}
+
+	/**
 	 * Changes the values that it gets and keeps the others. Every object that uses the material
 	 * changes with it. Set up a material with it, and with `setUniform` change the values that a
 	 * frame changes: a value that changes in every frame crosses the `setUniform` call itself,
@@ -5083,6 +5622,14 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		);
 		const attenuation = linearOrNone(values.attenuationColor, call, ATTENUATION);
 		const through = linearOrNone(values.diffuseTransmissionColor, call, THROUGH);
+		let tint: Float64Array | undefined;
+		if (this.decal) {
+			if (values.shadowTransmission !== undefined) this.refuseTint('set');
+		} else {
+			tint = linearOrNone(values.shadowTransmission, call, SHADOW_TINT);
+			if (tint && lit(tint)) this.maker?.shaders.need('shadow_tint');
+		}
+		if (this.maker) needParts(this.maker.shaders, values);
 		const scatter = linearOrNone(values.subsurfaceColor, call, SCATTER);
 		const sheen = linearOrNone(values.sheenColor, call, SHEEN);
 		// A bump map's strength takes the normal scale's place.
@@ -5103,12 +5650,51 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 			specular,
 			attenuation,
 			through,
+			tint,
 			scatter,
 			sheen,
 		);
 		writeMapUvTransforms(core, id, values.mapUvTransforms, this.owners, call);
 		this.writeHeights(values);
 		if (DEV) this.recordInspector(values as Values, false);
+		this.noteLighting();
+	}
+
+	/**
+	 * Changes the rule amounts of a standard material created with `surfaceMasks`, or turns the
+	 * rules off with `false` while its mask texture still shades occlusion. A field left out keeps
+	 * its amount. Throws E1108 for an amount out of 0 to 1, and a development build throws E1217
+	 * for a material created without `surfaceMasks`. Throws E1101 once the material is destroyed.
+	 */
+	setSurfaceMasks(amounts: SurfaceMaskAmounts | false): void {
+		const call = `${this.call.replace(/\.set$/, '')}.setSurfaceMasks`;
+		const id = this.id;
+		const current = this.surfaceMaskAmounts;
+		if (current === undefined) {
+			if (DEV)
+				throw new EngineError(
+					'E1217',
+					`${call}() changes the rule amounts of a material created with surfaceMasks; create the material with surfaceMasks to use the rules.`,
+				);
+			return;
+		}
+		const next =
+			amounts === false
+				? [0, 0, 0, 0]
+				: [
+						amounts.moss ?? current[0]!,
+						amounts.dirt ?? current[1]!,
+						amounts.rust ?? current[2]!,
+						amounts.wear ?? current[3]!,
+					];
+		const packed = packSurfaceMaskAmounts(
+			{ moss: next[0], dirt: next[1], rust: next[2], wear: next[3] },
+			call,
+		);
+		current.set(next);
+		if (next.some((value) => value > 0)) this.maker?.shaders.need('surface_masks');
+		this.core.callValues()[0] = packed;
+		sendValue(this.core, id, MATERIAL_PARAM_SURFACE_MASKS, call);
 		this.noteLighting();
 	}
 
@@ -5124,10 +5710,24 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	 * that a new material with the same options would refuse, and a production build leaves it out.
 	 * A development build also throws E1217 for a map of a layer that the material was created
 	 * without, and for a normal map on a material created with a bump map. A production build keeps
-	 * the old map there. Materials of other kinds keep the textures that they were created with, and
-	 * a development build throws E1217 for them. Throws E1101 once the material is destroyed.
+	 * the old map there. Materials of other kinds, besides custom materials, keep the textures that
+	 * they were created with, and a development build throws E1217 for them. Throws E1101 once the
+	 * material is destroyed.
+	 *
+	 * On a custom material, `setMaps` changes the textures that the WGSL declares, by name. A texture
+	 * replaces the texture of that name, `null` takes it away, so the shader samples white, and a
+	 * texture left out stays. The material keeps its shaders, so nothing compiles again. The textures
+	 * follow the rules of the `textures` option. The call checks every texture before it changes any.
+	 * It throws E1216 for a name that the WGSL does not declare, and for a value that is not a
+	 * texture of the layers that the declaration takes. It throws E1101 for a destroyed texture, and
+	 * a development build throws E1103 for a texture of another engine.
+	 *
+	 * Call it when a texture that the material samples goes away and a new one takes its place, such
+	 * as `wind.field.texture` after a preset change. A call that changes a texture builds the draw
+	 * tables again, so do not change a texture in every frame. On a custom material, a call with the
+	 * textures that it has does nothing.
 	 */
-	setMaps(changes: MapChanges): void {
+	setMaps(changes: Changes): void {
 		const name = this.call.replace(/\.set$/, '');
 		const call = `${name}.setMaps`;
 		const { core } = this;
@@ -5150,11 +5750,18 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 							? `${call}() got ${key}, which stays as the material was created: a height map changes the material's pipeline and its strength. Create a new material with it.`
 							: `${call}() got ${key}, which is no map that it changes. It takes the maps of materials.standard() and lightMapDirection.`,
 					);
+		const masksHold = state.options.surfaceMasks !== undefined;
+		if (DEV && masksHold && changes.aoMap !== undefined)
+			throw new EngineError(
+				'E1217',
+				`${call}() changes aoMap of a material created with surfaceMasks, whose mask texture fills the occlusion map slot. Create the material with the texture it needs.`,
+			);
 		const held = state.options;
 		const next: StandardOptions = { ...held };
 		for (const key of CHANGEABLE_MAPS) {
 			const value = changes[key];
 			if (value === undefined) continue;
+			if (masksHold && key === 'aoMap') continue;
 			const map = value ?? undefined;
 			const refused = refusedChange(key, map, state, call);
 			if (refused !== undefined) {
@@ -5332,7 +5939,13 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	sendNumber(name: string): void {
 		const { core } = this;
 		this.noteLighting();
-		if (ONE_COLORS.has(name))
+		if (name === 'shadowTransmission') {
+			if (this.decal) {
+				this.refuseTint('uniform');
+				return;
+			}
+		}
+		if (ONE_COLORS.has(name)) {
 			writeOneValue(
 				core,
 				this.id,
@@ -5342,13 +5955,25 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 				this,
 				this.shading,
 			);
-		else sendOneNumber(core, this.id, this.oneCall, numberValue(name, this.oneCall), this);
+			this.needTint(name);
+		} else sendOneNumber(core, this.id, this.oneCall, numberValue(name, this.oneCall), this);
 	}
 
 	/** @internal Writes a value of `setUniform` that is not a number, such as a color, to the value `name`. */
 	writeValue(name: string, value: unknown): void {
+		if (name === 'shadowTransmission' && this.decal) {
+			this.refuseTint('uniform');
+			return;
+		}
 		writeOneValue(this.core, this.id, this.oneCall, name, value as ColorInput, this, this.shading);
+		this.needTint(name);
 		this.noteLighting();
+	}
+
+	/** Asks for the colored shadows after a write sent the color `name` to the core, unless it is black. */
+	private needTint(name: string): void {
+		if (name === 'shadowTransmission' && lit(this.core.callValues()))
+			this.maker?.shaders.need('shadow_tint');
 	}
 
 	/**
@@ -5359,6 +5984,12 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	writeUniform(name: string, value: number | readonly [number, number, number]): void {
 		const { core } = this;
 		this.noteLighting();
+		if (name === 'shadowTransmission') {
+			if (this.decal) {
+				this.refuseTint('uniform');
+				return;
+			}
+		}
 		if (typeof value === 'number') {
 			const number = numberValue(name, this.oneCall);
 			core.callValues()[0] = Math.max(number[1], Math.min(value, number[2]));
@@ -5366,6 +5997,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 			return;
 		}
 		writeOneValue(core, this.id, this.oneCall, name, value, this, this.shading);
+		this.needTint(name);
 	}
 
 	/**
@@ -5480,8 +6112,13 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	}
 }
 
-/** A custom material, whose `set` changes its uniforms too. */
-class ShaderMaterial extends Material<ShaderValues> {
+/** A custom material, whose `set` changes its uniforms too, and `setMaps` its textures. */
+class ShaderMaterial extends Material<ShaderValues, TextureChanges<CompiledWgsl>> {
+	/** The name of `setMaps` in its errors. */
+	private readonly mapsCall: string;
+	/** The engine core's handle of the texture in each slot, or 0 for none. */
+	private readonly handles: number[];
+
 	constructor(
 		id: number,
 		core: CoreMemory,
@@ -5489,9 +6126,46 @@ class ShaderMaterial extends Material<ShaderValues> {
 		/** The uniforms that the material's WGSL declares, by name. */
 		private readonly uniforms: ReadonlyMap<string, CompiledUniform>,
 		shading: number,
+		/** The textures that the material's WGSL declares, in the order of their slots. */
+		private readonly declared: CompiledMaterial['textures'],
 		maker?: Materials,
 	) {
 		super(id, core, call, shading, undefined, maker);
+		this.mapsCall = `${call.replace(/\.set$/, '')}.setMaps`;
+		this.handles = declared.map(() => 0);
+	}
+
+	/** Gives the declared texture `slot` a texture, or none, and does nothing where it has it. */
+	private putTexture(slot: number, texture: Texture | null, call: string): void {
+		const { core, id, handles } = this;
+		const handle = texture?.handle ?? 0;
+		if (handles[slot] === handle) return;
+		if (texture?.depth === 1 && this.declared[slot]?.array) texture.readAsArray(call);
+		core.checkGrowth(core.glue.setMaterialMap(id, slot, handle, 0), call, undefined, true);
+		handles[slot] = handle;
+	}
+
+	/** @internal Gives the material the textures that it is created with, which are checked. */
+	startTextures(given: Readonly<Record<string, Texture | undefined>>, call: string): void {
+		this.declared.forEach(({ name }, slot) => {
+			this.putTexture(slot, given[name] ?? null, call);
+		});
+	}
+
+	/**
+	 * Changes the textures that it gets, by the names that the WGSL declares, and keeps the others.
+	 * It checks every texture before it changes any. A call that changes nothing allocates nothing
+	 * and sends nothing to the engine core.
+	 */
+	override setMaps(changes: TextureChanges<CompiledWgsl>): void {
+		const { declared, core, mapsCall } = this;
+		// The getter throws E1101 for a destroyed material, also where the call names no texture.
+		void this.id;
+		checkTextures(declared, changes, core, mapsCall, true);
+		for (let slot = 0; slot < declared.length; slot++) {
+			const texture = changes[(declared[slot] as DeclaredTexture).name];
+			if (texture !== undefined) this.putTexture(slot, texture, mapsCall);
+		}
 	}
 
 	/**
@@ -5501,9 +6175,11 @@ class ShaderMaterial extends Material<ShaderValues> {
 	 */
 	override set(options: ShaderValues): void {
 		const { uniforms, call } = this;
-		checkUniforms(uniforms, options, call);
+		// A boolean is a standard value, or a wrong one that the check below refuses.
+		const values = options as Readonly<Record<string, UniformValue | undefined>>;
+		checkUniforms(uniforms, values, call);
 		super.set(options);
-		writeUniforms(this.core, this.id, uniforms, options, call);
+		writeUniforms(this.core, this.id, uniforms, values, call);
 	}
 
 	/**
@@ -5629,7 +6305,15 @@ export class Materials {
 		const layered = hasLayers(options);
 		const made = this.createId(shading, options, call, layered, features);
 		const { id, owners, wholeOnly, facesBoth } = made;
-		const material = new Material<Values>(id, this.core, `${call}.set`, shading, owners, this);
+		const material = new Material<Values>(
+			id,
+			this.core,
+			`${call}.set`,
+			shading,
+			owners,
+			this,
+			(made.features & MATERIAL_FEATURE_DECAL) !== 0,
+		);
 		this.made.add(material);
 		if (made.features & MATERIAL_FEATURE_SUBSURFACE) this.scattering.add(material);
 		if (made.features & BLENDS_LIGHT) this.blending.add(material);
@@ -5640,6 +6324,15 @@ export class Materials {
 		// Standard materials and decals change their maps in place; the other kinds keep theirs.
 		if (shading === SHADING_LIT && (made.features & MATERIAL_FEATURE_SHADOW_CATCHER) === 0)
 			material.mapState = new MapState({ ...options }, made.features, layered);
+		if (options.surfaceMasks !== undefined) {
+			const masks = options.surfaceMasks;
+			material.surfaceMaskAmounts = new Float64Array([
+				masks.moss ?? SURFACE_MASK_DEFAULTS[0],
+				masks.dirt ?? SURFACE_MASK_DEFAULTS[1],
+				masks.rust ?? SURFACE_MASK_DEFAULTS[2],
+				masks.wear ?? SURFACE_MASK_DEFAULTS[3],
+			]);
+		}
 		material.wholeOnly = wholeOnly;
 		material.facesBoth = facesBoth;
 		if (DEV) material.recordInspector(options as Values, true);
@@ -5681,14 +6374,28 @@ export class Materials {
 			SPECULAR,
 			mostOf('specularColor', shading),
 		);
+		const decal = (extra & MATERIAL_FEATURE_DECAL) !== 0;
+		if (DEV && decal && options.shadowTransmission !== undefined)
+			throw new EngineError(
+				'E1217',
+				`${call}() got shadowTransmission; a decal casts no shadow, so it takes no shadowTransmission.`,
+			);
 		const attenuation = linearOrNone(options.attenuationColor, call, ATTENUATION);
 		const through = linearOrNone(options.diffuseTransmissionColor, call, THROUGH);
+		const tint = decal ? undefined : linearOrNone(options.shadowTransmission, call, SHADOW_TINT);
 		const scatter = linearOrNone(options.subsurfaceColor, call, SCATTER);
 		const sheen = linearOrNone(options.sheenColor, call, SHEEN);
 		if (DEV) {
 			checkValues(options, call);
 			checkFeatures(options, call);
 		}
+		const masks = options.surfaceMasks;
+		if (masks !== undefined && options.aoMap != null)
+			throw new EngineError(
+				'E1217',
+				`${call}() got both aoMap and surfaceMasks; the mask texture's red channel holds the occlusion, so give one texture with both.`,
+			);
+		const packedMasks = masks === undefined ? undefined : packSurfaceMaskAmounts(masks, call);
 		const opacity = options.opacity ?? 1;
 		const features =
 			(featureBits(options) & ~MATERIAL_FEATURE_COAT_SHEEN) |
@@ -5714,6 +6421,10 @@ export class Materials {
 		if (features & MATERIAL_FEATURE_DECAL) this.shaders.need('decals');
 		if (bumps(options)) this.shaders.need('bump');
 		if (options.displacementMap) this.shaders.needDisplacement(options.parallax === true);
+		if (tint && lit(tint)) this.shaders.need('shadow_tint');
+		if (options.surfaceMasks && surfaceMaskRulesOn(options.surfaceMasks))
+			this.shaders.need('surface_masks');
+		needParts(this.shaders, options);
 		const { constant = 0, slopeScale = 0 } = options.depthBias ?? {};
 		const { core } = this;
 		const id = core.checkGrowth(
@@ -5743,7 +6454,16 @@ export class Materials {
 			opacity: undefined,
 			lightMapIntensity: options.lightMapIntensity ?? (scaled.bakeScale === 1 ? undefined : 1),
 		};
-		const colors = [undefined, emissive, specular, attenuation, through, scatter, sheen] as const;
+		const colors = [
+			undefined,
+			emissive,
+			specular,
+			attenuation,
+			through,
+			tint,
+			scatter,
+			sheen,
+		] as const;
 		writeValues(core, id, call, values, scaled, ...colors);
 		// The default fade is centered on the cutoff; a material that asks for three.js's ramp
 		// starts at the cutoff instead.
@@ -5762,6 +6482,13 @@ export class Materials {
 		}
 		const direction = drawnDirection(options, layered);
 		if (direction) putMap(core, id, MAP_SLOT_LIGHT_MAP_DIRECTION, direction, call);
+		// The shared surface masks fill the occlusion map slot: its red channel stays the occlusion
+		// that the material reads, and green, blue and alpha carry curvature, porosity and lowness.
+		if (masks !== undefined) {
+			putMap(core, id, MAP_SLOT_OCCLUSION, masks.texture, call);
+			core.callValues()[0] = packedMasks ?? 0;
+			sendValue(core, id, MATERIAL_PARAM_SURFACE_MASKS, call);
+		}
 		// Blended surfaces and surfaces that let light through draw their base level alone.
 		const wholeOnly = (features & (MATERIAL_FEATURE_BLEND | MATERIAL_FEATURE_TRANSMISSION)) !== 0;
 		const facesBoth = (features & MATERIAL_FEATURE_DOUBLE_SIDED) !== 0;
@@ -5789,18 +6516,34 @@ export class Materials {
 	 * A decal's material: the standard material, projected onto every opaque surface inside the
 	 * box of each object that it draws. Give it to a mesh of `geometry.box()`: the object's
 	 * position, rotation and scale place the box, and the material's maps stretch over the box's x
-	 * and y sides, seen along its z axis. The surfaces inside take its color, roughness, metalness,
-	 * normal map and emissive light, lit by the scene's lights, and blend with them as far as its
-	 * alpha says. A decal draws after the opaque objects, and marks no blended surface. It casts no
-	 * shadow.
+	 * and y sides, seen along its z axis. With the default `mode` of `'replace'`, the surfaces
+	 * inside take its color, roughness, metalness, normal map and emissive light, lit by the
+	 * scene's lights, and blend with them as far as its alpha says. With `mode` `'multiply'`,
+	 * `'gloss'` or `'stain'`, the decal changes the surface under it instead, keeping the
+	 * surface's own texture: see {@link DecalMode}. A decal draws after the opaque objects, and
+	 * marks no blended surface. It casts no shadow, so it takes no `shadowTransmission` color.
 	 */
 	decal(options: DecalOptions = {}): Material<DecalValues> {
-		return this.create<DecalValues>(
+		const mode = options.mode ?? 'replace';
+		if (DEV && !Object.hasOwn(DECAL_MODES, mode))
+			throw new EngineError(
+				'E1217',
+				`materials.decal() got the mode ${JSON.stringify(mode)}; it takes 'replace', 'multiply', 'gloss' or 'stain'.`,
+			);
+		const material = this.create<DecalValues>(
 			SHADING_LIT,
-			options,
+			{ ...options, hexTiling: undefined },
 			'materials.decal',
 			MATERIAL_FEATURE_DECAL,
 		);
+		// The mode picks the decal's pipelines, so it is set once at creation and takes the row's
+		// float that a decal never uses.
+		const value = DECAL_MODES[mode as DecalMode] ?? DECAL_MODES.replace;
+		if (value !== DECAL_MODES.replace) {
+			this.core.callValues()[0] = value;
+			sendValue(this.core, material.id, MATERIAL_PARAM_DECAL_MODE, 'materials.decal');
+		}
+		return material;
 	}
 
 	/**
@@ -5836,24 +6579,26 @@ export class Materials {
 	 * takes every option of `materials.standard` but the texture maps, the first values of the
 	 * uniforms that its WGSL declares, and the textures that its WGSL samples, a texture of
 	 * several layers among them for a declaration of a texture array. `set` changes the
-	 * standard values and the uniforms. Meshes need texture coordinates to draw with a surface
-	 * function, and the attributes that a full shader reads. Throws E1215 for WGSL that the null3D
+	 * standard values and the uniforms, and `setMaps` the textures. Meshes need texture coordinates
+	 * to draw with a surface function, and the attributes that a full shader reads. Throws E1215 for WGSL that the null3D
 	 * Vite plugin did not compile, and for a whole shader whose `@vertex` entry point takes no
 	 * `InstanceIn`. Throws E1216 for a uniform or a texture that the WGSL does not declare, for a
-	 * value of the wrong kind, and for a uniform named as a standard value, such as `color`. A
-	 * development build throws E1217 for the `hash` alpha mode and for `alphaToCoverage` where the
+	 * value of the wrong kind, and for a uniform named as a standard value, such as `color`. Throws
+	 * E1101 for a destroyed texture. A development build throws E1103 for a texture of another
+	 * engine. It also throws E1217 for the `hash` alpha mode and for `alphaToCoverage` where the
 	 * WGSL never sets or reads the surface's `alpha`: only WGSL that does has the builds that cut
 	 * the material's shape, and its shadow caster and motion build test that alpha. It also throws
 	 * E1217 for `transmission` where the WGSL never sets the surface's `transmission`, and for
 	 * `diffuseTransmission` where it never names the surface's `diffuseTransmission` or
-	 * `diffuseTransmissionColor`: only WGSL that does has the builds that let light through.
-	 * When
+	 * `diffuseTransmissionColor`: only WGSL that does has the builds that let light through. It
+	 * also throws E1217 for `hexTiling`, which reads the standard material's maps; custom materials
+	 * take no standard maps. When
 	 * TypeScript can see the WGSL, a wrong name or a value of the wrong kind also fails the type
 	 * check.
 	 */
 	shader<const Wgsl extends string | CompiledWgsl>(
 		options: ShaderOptions<Wgsl>,
-	): Material<ShaderValues<Wgsl>> {
+	): CustomMaterial<Wgsl> {
 		const call = 'materials.shader';
 		if (DEV && options.blending === 'weighted')
 			throw new EngineError(
@@ -5904,7 +6649,12 @@ export class Materials {
 		if (DEV && options.subsurfaceRadius !== undefined)
 			throw new EngineError(
 				'E1217',
-				`${call}() got subsurfaceRadius; custom materials draw no subsurface blur. Give it to materials.standard.`,
+				`${call}() got subsurfaceRadius; custom materials draw no subsurface light. Give it to materials.standard.`,
+			);
+		if (DEV && (options as StandardValues).hexTiling !== undefined)
+			throw new EngineError(
+				'E1217',
+				`${call}() got hexTiling; custom materials take no standard maps. Give it to materials.standard.`,
 			);
 		const translucent = builds(compiled, PERMUTATION_TRANSLUCENCY);
 		if (DEV && options.diffuseTransmission !== undefined && !translucent)
@@ -5930,7 +6680,8 @@ export class Materials {
 		const uniformValues = options.uniforms ?? {};
 		checkUniforms(uniforms, uniformValues, call);
 		const declared = compiled.textures;
-		const textures = textureSlots(declared, options.textures ?? {}, call);
+		const textures: Readonly<Record<string, Texture | undefined>> = options.textures ?? {};
+		checkTextures(declared, textures, this.core, call, false);
 		const shading =
 			this.templateOf(compiled) |
 			(compiled.attributes << SHADING_CUSTOM_ATTRIBUTE_SHIFT) |
@@ -5962,6 +6713,7 @@ export class Materials {
 				alphaToCoverage: alpha ? (options.alphaToCoverage ?? 'centered') : false,
 				diffuseTransmission,
 				subsurfaceRadius: undefined,
+				hexTiling: undefined,
 			},
 			call,
 			layered,
@@ -5975,7 +6727,15 @@ export class Materials {
 		// The copy of the opaque depth draws with the particle depth shaders, so the file loads
 		// with the material, before its first frame.
 		if (sceneDepth) this.shaders.need('particles');
-		const material = new ShaderMaterial(id, this.core, `${call}.set`, uniforms, shading, this);
+		const material = new ShaderMaterial(
+			id,
+			this.core,
+			`${call}.set`,
+			uniforms,
+			shading,
+			declared,
+			this,
+		);
 		this.made.add(material);
 		if (features & BLENDS_LIGHT || lets(compiled)) this.blending.add(material);
 		material.givenName = nameOf(options, call);
@@ -5987,17 +6747,8 @@ export class Materials {
 		material.lightMapIntensity[0] = lightMapIntensity;
 		material.lightMapMinRadiance[0] = lightMapMinRadiance;
 		if (options.uvTransform !== undefined) material.recordUv(options.uvTransform);
-		const { core } = this;
-		writeUniforms(core, id, uniforms, uniformValues, call);
-		textures.forEach((texture, slot) => {
-			if (!texture) return;
-			core.checkGrowth(
-				core.glue.setMaterialMap(id, slot, texture.handle, 0),
-				call,
-				undefined,
-				true,
-			);
-		});
+		writeUniforms(this.core, id, uniforms, uniformValues, call);
+		material.startTextures(textures, call);
 		return material;
 	}
 

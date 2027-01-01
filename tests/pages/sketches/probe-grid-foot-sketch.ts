@@ -59,6 +59,8 @@ export default defineSketch(
 			samples: 256,
 			distance: 100,
 			liveBounce: true,
+			// One bounce, so this picture holds what the page shows and not the light of later bounces.
+			bounces: 1,
 			albedo: (object) => (object ? grays.get(object) : undefined),
 		}).finish();
 		scene.setLightProbeGrid({

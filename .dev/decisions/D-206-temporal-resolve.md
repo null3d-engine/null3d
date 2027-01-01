@@ -55,7 +55,7 @@ null3D keeps one scene color target. The study's engine writes a transparent sur
 
 Two scenes drew D-129's quality figures at 960 x 540, frames 12 to 27. Each run drew four frames a second, so each capture finishes before the next frame:
 
-- **Thin geometry:** a near picket fence of 3 cm pickets and a far fence of 2 cm pickets that are narrower than a pixel. There are three 1 cm wires and a line mesh one pixel wide. Two boxes move by themselves when the camera does not, from the frame number. The motion target records their motion.
+- **Thin geometry:** a near picket fence of 3 cm pickets and a far fence of 2 cm pickets that are narrower than a pixel. There are three 1 cm wires and a line mesh one pixel wide. Two boxes move by themselves when the camera does not, from the frame number. The motion target was meant to record their motion, but [it was empty](#the-motion-target-was-empty-in-these-readings).
 - **Grass:** 6,000 tufts of curved blades on a bank, with rocks. Each blade bends in its vertex shader from the sketch's frame number.
 
 The camera held still, orbited at 0.1 radians per second, or orbited at 0.3. The reference was the same 16 frames at 3840 x 2160 with MSAA 4x. That is 64 samples per pixel, shrunk by averaging 4 x 4 blocks in linear light. Each preset drew its own reference, so its shadow and texture quality could not count as error. Every motion came from the frame number, not the clock, so every run drew the same pictures. Each sequence's record shows the frames consecutive, and a skipped frame failed the run. The resolve ran on top of each preset's own anti-aliasing: FXAA at Low, and MSAA 4x from Medium up. WebGL2 caps its preset at Medium, so its rows cover Low and Medium. Its High and Ultra presets draw the same as Medium.
@@ -124,6 +124,21 @@ These are the faults of the resolve as M3-A11 measured it. [Thin lines](#thin-li
 - **Error:** worse in every one of the twelve preset-and-camera pairs on WebGPU, and in every pair on WebGL2.
 - **Still scenes:** the crawl that D-129 refused was still there. The presets drew exactly the same image every frame, and the resolve changed it each frame. The built resolve cures most of it.
 - **The grass:** with the camera moving, the resolve cuts the shimmer 10% to 43% on WebGPU and 27% to 36% on WebGL2. It pays with a smear 1.8 to 3.3 times the preset's, and a sharpness of 0.72 to 0.94 against 1.12 to 1.29. The error rises at every tier. With a still camera it adds 0.6 to 0.9 levels of change each frame where the grass sways.
+
+### The motion target was empty in these readings
+
+The resolve reads each surface's own motion from the motion target. In these readings it found none there. The render graph declared the motion pass for the resolve. But `motion_wanted` in `crates/null3d-render/src/frame.rs` told both frame builders to draw moving surfaces only for the motion debug view, and later for motion blur. So the pass cleared the target and drew nothing. Every surface looked still beyond the camera's move, which the resolve finds from the depth.
+
+The code shows this at `c014bc0fd`, which drew the quality and cost tables, at `33e52dcf4`, which drew the tests, and in release 0.3.3, which holds the two cures below. The commit of the cures' own runs is not recorded, so for them it is not proven. The builders now draw the motion whenever the resolve is on. `the_temporal_resolve_reads_the_motion_of_a_moved_object` in `crates/null3d-render/tests/motion.rs` holds that on both paths.
+
+What it means for the figures:
+
+- **The thin scene:** its two boxes move by themselves, and the resolve did not know it. How much of the smear and the error that explains is not known.
+- **The grass:** the fault does not explain its figures. A uniform that the sketch sets bends the blades, and the motion target holds no such move, empty or not.
+- **D-129:** its prototype came before the motion target and had none, as that record says.
+- **Cost:** the readings hold no draw of a moving surface's motion. A scene with many such surfaces now pays for that pass too.
+
+No quality or cost figure has been taken again since the repair, so the decision stands on the old ones.
 
 ### Thin rain and the volumetric fog
 
@@ -234,10 +249,10 @@ The presets look better. The resolve trades their shimmer for a softness and a s
 
 ## Decision
 
-1. **The temporal resolve does not ship on any preset.** While the camera moves, it loses on shimmer, smear, sharpness and error on the thin scene. On the grass it cuts the shimmer, and loses on smear, sharpness and error. Under a still camera at High on WebGPU, the built resolve lies nearer to the reference than the preset: its error is 2.127 against 2.255 on the thin scene. It is softer there, and the picture still changes a little from frame to frame, where the preset holds still. The other presets and WebGL2 have figures from before the cures alone. Its cost does not rescue it. It adds 1.4 to 2.0 ms on WebGPU in the thin scene. At WebGL2's Medium it adds 5.1 to 5.8 ms, on a 3.1 to 3.4 ms frame. The presets keep FXAA on Low and MSAA 4x from Medium up. A sketch may turn it on as an opt-in, off by default ([D-408](D-408-opt-in-temporal-resolve.md)).
-2. **No preset defers it.** The presets keep FXAA on Low and MSAA 4x from Medium up. A sketch may turn the resolve on as an opt-in ([D-408](D-408-opt-in-temporal-resolve.md)).
+1. **The temporal resolve does not ship on any preset.** While the camera moves, it loses on shimmer, smear, sharpness and error on the thin scene. On the grass it cuts the shimmer, and loses on smear, sharpness and error. Under a still camera at High on WebGPU, the built resolve lies nearer to the reference than the preset: its error is 2.127 against 2.255 on the thin scene. It is softer there, and the picture still changes a little from frame to frame, where the preset holds still. The other presets and WebGL2 have figures from before the cures alone. Its cost does not rescue it. It adds 1.4 to 2.0 ms on WebGPU in the thin scene. At WebGL2's Medium it adds 5.1 to 5.8 ms, on a 3.1 to 3.4 ms frame. The presets keep FXAA and MSAA 4x. A sketch may turn it on as an opt-in, off by default ([D-408](D-408-opt-in-temporal-resolve.md)).
+2. **No preset defers it.** The presets keep FXAA and MSAA 4x, with MSAA on Ultra alone since [D-556](D-556-fxaa-below-ultra.md). The figures above compare the resolve with the MSAA that Medium and High drew then. A sketch may turn the resolve on as an opt-in ([D-408](D-408-opt-in-temporal-resolve.md)).
 3. **M3-F3 does not ship.** The many-lights prototype is dropped with the resolve that its noise needed ([D-179](D-179-technique-rulings.md), ruling 15).
-4. **M3-F10 is dropped.** There is no temporal upscaler, and the governor's render scale with the final pass's scaling stays the phone speed path (ruling 16).
+4. **M3-F10 is dropped.** There is no temporal upscaler, and the governor's render scale with the final pass's scaling stays the phone speed path (ruling 16). [D-561](D-561-temporal-upscale-trial.md) tries one behind a switch, and no preset turns it on.
 5. **The resolve and the six fixes are public as an opt-in.** They are off on every preset, so they cost nothing while off. The measurement pages and the tests stay with them, so a later attempt starts from the measured figures.
 6. **The capture and plan-generation fixes stay.** They serve every feature that records draw lists.
 7. **Motion vectors stay.** They serve the motion debug view and the opt-in resolve, and they cost nothing while nothing reads them.

@@ -47,6 +47,7 @@ Run the pass on a development build first, because its console names faults that
 | Too much geometry | `triangles`, against the size of the objects on the screen | Give file meshes levels of detail, and simplify what never fills the view ([Levels of detail](../concepts/lod.md)) |
 | Too many layers of pixels | GPU time that falls with a smaller canvas | Cut out leaves with `alphaMode: 'mask'` instead of blending, keep large see-through surfaces few, and cap the pixel ratio ([See-through objects](#see-through-objects)) |
 | Lights and shadows | GPU time that falls with shadows off | Fewer lights that cast shadows, and shorter light ranges ([Point and spot lights](#point-and-spot-lights), [Shadows](#shadows)) |
+| MSAA in a scene with costly light | GPU time that falls with `?aa=fxaa`, on a page that asks for `antialias: 'msaa'` or draws Ultra | MSAA multiplies the cost of the light. Draw with FXAA, as the presets below Ultra do, or make the light cheaper ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)) |
 | Post effects | GPU time that falls with each effect off | Keep the effects on, and let the [quality presets](../concepts/quality-presets.md) and the governor lower or turn them off ([Post effects](#post-effects-and-scene-passes)) |
 | Memory | The peak, against the device's limit | Smaller compressed textures, indexed meshes, and rays that test only the `layers` they need ([Memory peak](#memory-peak), [Raycasts](../api/raycast.md)) |
 
@@ -242,6 +243,10 @@ WebGL2 draws the depth prepass on every preset, and no preset turns on occlusion
 
 The pixel ratio cap often decides GPU time on a phone, because the GPU shades each device pixel. Low caps the ratio at 1.5, which fills a quarter of the pixels of a phone screen at ratio 3.
 
+Every preset below Ultra smooths edges with FXAA, on every kind of device. MSAA multiplies the cost of a scene's light. It is almost free in a light scene, and can add more than half to the opaque pass of a heavy one. Ask for `antialias: 'msaa'` where thin lines carry the picture, and measure the scene with it. Such lines are wires, fences, railings, thin twigs and text in the scene ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)).
+
+Judge detail by its size to the eye, in CSS pixels. A dense screen shows each leaf and each small triangle through more pixels, so a limit in device pixels draws much more there for a gain that few people see. Dense foliage is the usual case: its many small triangles also cost most with MSAA. Thin it with distance before you drop an effect ([Leaf cards](../concepts/lod.md#leaf-cards)), hand it over to flat cards at a height in CSS pixels ([viewRows](../api/impostors.md#hand-the-near-meshes-over-to-the-cards)), and compare the pictures at full size. The GPU shades blocks of two by two pixels for each triangle, so a triangle of a few pixels pays for its light two or three times, also behind a depth prepass.
+
 Measure at the presets that your users get. `engine.mode.preset` names the preset that runs, and the `?preset=low` switch fixes one for a test.
 
 When frames take too long during play on a phone or a tablet, the frame-budget governor ([governor.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/governor.ts)) lowers the render scale, together with any budgets that the sketch registers. Then it lowers the detail, shadow and effect settings one step at a time ([Quality presets](../concepts/quality-presets.md#the-frame-budget-governor) lists the steps). It hides some of a slow scene's cost. To measure the scene's own cost, turn it off with `quality.set({ governor: false })`, so every run draws the same frames. Desktops leave it off by default, so a scene that is too heavy there drops frames: measure it, and cut its cost.
@@ -304,7 +309,7 @@ Decimal numbers are a special case. Until the browser optimizes a function, the 
 
 ## Objects during play
 
-The engine keeps each scene's draw tables and every object's matrix on the GPU, and on WebGPU a draw bundle too. A draw bundle is a recorded list of a frame's draws, and a bucket is a group of objects that one draw call draws ([What does the engine batch by itself?](#what-does-the-engine-batch-by-itself)). Some calls change the tables, and a frame with such a change rebuilds them. On WebGL2 it uploads every matrix: 4.8 MB in one frame at 100,000 instances. On WebGPU it records the bundle again. It uploads the matrices of the scene's objects and of each batch that is new or that got another place in the tables.
+The engine keeps each scene's draw tables and every object's matrix on the GPU, and on WebGPU a draw bundle too. A draw bundle is a recorded list of a frame's draws, and a bucket is a group of objects that one draw call draws ([What does the engine batch by itself?](#what-does-the-engine-batch-by-itself)). Some calls change the tables, and a frame with such a change rebuilds them. On WebGL2 it uploads every matrix: 4.8 MB in one frame at 100,000 instances. On WebGPU it records the bundle again, and so does a view in the frame where the buckets it sees change. It uploads the matrices of the scene's objects and of each batch that is new or that got another place in the tables.
 
 Other calls upload only what they changed. `measure` counts the rebuilding frames in `rebuilds`, which stays at zero in steady play.
 
@@ -316,7 +321,7 @@ Other calls upload only what they changed. `measure` counts the rebuilding frame
 | `setLayers` | No rebuild: each view tests the new mask from the next frame |
 | `setOccluder` | On a mesh, no rebuild: the camera's blockers change from the next frame. On an instance batch, a rebuild |
 | `setRenderOrder` | Nothing |
-| `material.set` | The material's row of 608 bytes, and a custom material's row of the same 608 bytes. Changes to several materials in one frame upload every row from the first to the last |
+| `material.set` | The material's row of 640 bytes, and a custom material's row of the same 640 bytes. Changes to several materials in one frame upload every row from the first to the last |
 | Creating or destroying an instance batch, or an object of any kind, lights included | A rebuild, and engine memory can grow in the next frame |
 | `setMaterial`, `setMesh`, `setParent`, `setDynamic`, `setBounds` and `setFrustumCulled`, on a mesh | A rebuild |
 | A batch's `setFrustumCulled` | The bound of every row, and no rebuild |
@@ -374,6 +379,8 @@ The engine's own passes build for the first frame only what it draws with. Their
 
 Every object and instance row with the same shading model, mesh and material goes into one bucket, which one draw call draws. Separate objects from `createMesh` batch the same way as the rows of an instance batch.
 
+On WebGPU, a view's draw bundle leaves out the buckets whose copies lie outside its view, so the view replays only draws that may show. A feature-instance bucket, and a bucket of more than 64 sources whose copies the frame does not count, stays in every view's bundle. A bucket whose copies the frame counts stays in the views where a copy lands. A view records its bundle again in the frame where the buckets it sees change.
+
 <details>
 <summary>Technical details: direct and indirect draws</summary>
 
@@ -393,7 +400,7 @@ On WebGPU the draw is indirect ([direct.rs](https://github.com/null3d-engine/nul
 - The transparent pass.
 - The final tone-map pass on the HDR path.
 
-On WebGPU, a culling pass on the GPU tests each object and row against the view, and the opaque pass replays a draw bundle. The engine records the bundle again only when the scene's structure changes. On a device that draws the direct path, the job workers cull on the CPU as they do on WebGL2. On WebGL2 the job workers cull on the CPU, and the opaque pass draws the objects in view.
+On WebGPU, a culling pass on the GPU tests each object and row against the view, and the opaque pass replays a draw bundle. The engine records the bundle again when the scene's structure changes or the buckets that a view sees change. On a device that draws the direct path, the job workers cull on the CPU as on WebGL2, and an empty bucket draws nothing. On WebGL2 the job workers cull on the CPU, and the opaque pass draws the objects in view.
 
 On both paths, culling first skips the still objects of grid cells out of view: [Large worlds](#large-worlds). [Architecture](../concepts/architecture.md#the-passes-of-a-frame) lists every pass.
 
@@ -464,11 +471,13 @@ The second draw costs about as much as the first. In the S2 benchmark with every
 
 Masked and hashed materials need no sort and no second draw, and neither do materials with alpha to coverage.
 
+Smoke, mist and spray cost by the screen area that they cover, once for each layer that covers it. A puff in front of the lens covers the whole view. Give such a system a `maxScreenSize`, and use fewer, larger puffs far away in place of many. A [lit particle system](../api/particles.md#lit-particles) works out its light at the four corners of each quad, so its light costs by the count of the particles, and its size on the screen costs as much as that of an unlit one.
+
 ## Textures and memory
 
-Textures take most of a scene's GPU memory. Each preset gives textures a memory budget ([budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs)). When the scene's textures pass it, the engine drops the largest mip levels of the largest textures. It loads them again when room comes back.
+Textures take most of a scene's GPU memory. Each preset gives textures a memory budget ([budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs)). When the scene's textures pass it, the engine drops their largest mip levels. It loads them again when room comes back.
 
-`quality.textureMemory` reports the bytes in use, the budget and the levels dropped ([Quality presets](../concepts/quality-presets.md#texture-memory)).
+`quality.textureMemory` reports the bytes in use, the budget and the levels dropped ([Quality presets](../concepts/quality-presets.md#texture-memory)). Meshes, shadow maps and the canvas's pixels have limits too. `engine.measure` reports each beside its limit ([Fixed limits](../concepts/quality-presets.md#fixed-limits)).
 
 - Load large textures from KTX2 files. The GPU keeps them compressed, at a quarter or an eighth of the memory of plain RGBA. `bunx @null3d/cli assets optimize` encodes them ([The asset pipeline](assets-pipeline.md)).
 - The engine keeps each transcoded KTX2 texture in its [cache of derived data](../api/assets.md#the-cache-of-derived-data), so a repeat visit skips the transcoder. On an iPad Pro, a repeat visit to the S6 benchmark's city, with its 120 textures, was ready 50% sooner. On phones in a device cloud it was ready about 6% sooner, because other start work takes most of their time.
@@ -529,6 +538,7 @@ Each shadow cascade that draws in a frame costs a pass over its casters, and its
 
 - Mark only the objects whose shadows matter as casters, with `castShadows`.
 - Use fewer cascades, a shorter shadow distance, or a higher `farCascadeInterval`, so the far cascades draw less often.
+- With [soft edges](../concepts/shadows.md#soft-edges-that-follow-the-distance) (`angularSize`), lower `softShadowSamples`, or use a coarser shadow map. The pixels under tall casters and a low sun cost the most.
 - Give shadows only to the spot and point lights that need them, and keep their ranges short. A moving caster near a point light draws the tiles of the cube faces that it touches, one to three of six.
 
 Where the governor runs, by default on phones and tablets, it lowers the far cascades' rate and the shadow filter when frames run long, after the render scale ([The frame-budget governor](../concepts/quality-presets.md#the-frame-budget-governor)).
@@ -538,9 +548,10 @@ Where the governor runs, by default on phones and tablets, it lowers the far cas
 Each post effect adds full-screen work, which grows with the pixels drawn:
 
 - Bloom draws a chain of small passes. In the engine's effect cost test, it added about 0.8 ms of GPU time per frame at 1920 x 1080 on a MacBook Pro. A smaller base, as on Low, costs less, and saves the most on phones ([The post-processing chain](../concepts/post-processing.md#what-bloom-costs)).
-- Ambient occlusion adds the depth prepass and three passes at half size. In the engine's ambient occlusion scene on a MacBook Pro, it added 2.42 ms per frame, where three.js's `GTAOPass` added about 5.3 ms. Low and Medium leave it off.
+- Ambient occlusion adds the depth prepass and three passes at half size. In the engine's ambient occlusion scene at 3,024 x 1,518 pixels on a MacBook Pro, the earlier three.js-style search added 2.42 ms per frame, where three.js's `GTAOPass` added about 5.3 ms. On the S6 benchmark page at High, the bitmask search raises the frame's GPU time by about 1.4 ms over that search, from 11.00 to 12.37 ms. Low and Medium leave it off.
 - Each custom effect that reads other pixels costs a full-screen pass. The engine joins the effects that read only their own pixel, and can fold the last into the final pass ([Custom passes](custom-passes.md#cost)).
 - A scene pass culls and draws the scene again, at the size of its texture. Keep the texture small, and give the pass a cadence with `render.setPassEvery` so it draws in some frames only. A pass that nothing shows costs nothing ([Render to a texture](custom-passes.md#drawing-less-often)).
+- A reflection pass draws the scene again for a surface that may be out of sight. Name the surface with the pass's `shownBy`, and the reflection rests while no camera sees it, or while the ground hides it. The water and terrain add-ons do this for you ([Reflections out of sight](../api/render.md#reflections-out-of-sight)).
 
 The [post effects demo](https://github.com/null3d-engine/null3d/tree/main/examples/post-effects) chains several effects in one neon alley. The [security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) draws a scene pass into a monitor.
 

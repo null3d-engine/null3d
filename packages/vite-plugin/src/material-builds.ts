@@ -16,9 +16,7 @@
 // A build of the project writes each set as a file of its own, which pages of other devices never
 // download. The bundler never reads such a file: a set is data that no other module imports by
 // name, and parsing, minifying and holding hundreds of megabytes of it cost the bundler gigabytes
-// of memory. So the file holds the form that a minifier would give it. Custom shaders build without
-// half precision, so the half bit, which splits the engine's own WebGPU modules, does not split
-// these sets. A production build with a shader list compiles
+// of memory. So the file holds the form that a minifier would give it. A production build with a shader list compiles
 // only the builds of the listed words, so a set holds those alone, and a set that is left with no
 // build is not made. A material's value still names the bits of every build it has on both GPU
 // paths, which tell the engine what it can draw. Each set keeps its packed module alone, not the
@@ -60,8 +58,6 @@ export const DRAW_INDEX = 1;
 export const TONE_MAP = 2;
 /** The permutation bit of builds that skin in the vertex shader. */
 export const SKIN = 64;
-/** The permutation bit of builds that do their color math at half precision. */
-export const HALF = 8192;
 
 /** The GPU paths, in the order that a build takes them. */
 const TARGETS: readonly Target[] = ['wgsl', 'glsl'];
@@ -151,11 +147,12 @@ function isBuildKind(kind: string): kind is BuildKind {
 const contentKeys = new WeakMap<CompiledWgsl, string>();
 
 /**
- * The key of a compiled shader's content: a hash of its records and every build's text. WGSL that
- * compiles to the same shader gets the same key, on the dev server and in a production build
- * alike, and the engine shares templates by it. It hashes each shader once. A material's builds
- * hold tens of megabytes, mostly the same few texts again and again, so the hash takes each text
- * as it is, without joining them, and each long text once.
+ * A key of a compiled shader's content: a hash of its records and every build's text, for a
+ * caller that holds no WGSL source. The plugin keys the shaders it emits by the key of their
+ * source and shared modules (`contentKey` in word-builds.ts), so the dev server and a production
+ * build give one text one key and the engine shares its templates by it. This hash takes each
+ * shader once. A material's builds hold tens of megabytes, mostly the same few texts again and
+ * again, so it takes each text as it is, without joining them, and each long text once.
  */
 export function shaderKey(shader: CompiledWgsl): string {
 	let key = contentKeys.get(shader);
@@ -225,12 +222,14 @@ export class ModuleBuilds {
 
 	/**
 	 * The JavaScript expression of `shader` in a module that `pack` packs, as `ShaderPack.value`
-	 * gives it, with the key of its content. The value of a shader whose builds load on first use
+	 * gives it, with the key of its content. `content` is that key when the caller knows the WGSL
+	 * source and its shared modules, which gives the dev server and a build one key for one text;
+	 * otherwise it hashes the compiled shader. The value of a shader whose builds load on first use
 	 * keeps none: it gets a function that imports a set.
 	 */
-	value(pack: ShaderPack, shader: CompiledWgsl, hot?: string): string {
+	value(pack: ShaderPack, shader: CompiledWgsl, hot?: string, content?: string): string {
 		const kept = this.glsl ? shader : withoutGlsl(shader);
-		const key = shaderKey(kept);
+		const key = content ?? shaderKey(kept);
 		const kind = kept.kind;
 		const variants = isBuildKind(kind)
 			? (kept as { readonly variants?: Builds }).variants

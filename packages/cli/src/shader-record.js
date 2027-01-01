@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { switchedPath } from './page.js';
+import { recordedPipelineList } from './pipeline-lists.js';
 import { heldWarning, MISSED_GROUP, readLoading, waitForLoads } from './shader-loading.js';
 import { recordedWords } from './shader-words.js';
 
@@ -14,16 +15,16 @@ import { recordedWords } from './shader-words.js';
 
 /**
  * The quality presets to hold, so a device that picks one for its own class finds every word it
- * draws. Low draws with FXAA and no fading bands, and the other presets draw with MSAA and the
- * fading bands. These two cover the shader bits that a preset sets, with the run of Low with MSAA
- * that [`recordSwitches`] adds. A live page records at every preset of [`LIVE_PRESETS`] instead,
- * because a page can switch between them while it runs.
+ * draws. They cover the shader bits that a preset sets: Low draws with FXAA and no fading bands,
+ * High with FXAA and the bands, and Ultra with MSAA, which cuts the edges of masked materials with
+ * words of their own. A live page records at every preset of [`LIVE_PRESETS`] instead, because a
+ * page can switch between them while it runs.
  */
-export const RECORD_PRESETS = /** @type {const} */ (['low', 'high']);
+export const RECORD_PRESETS = /** @type {const} */ (['low', 'high', 'ultra']);
 
 /**
  * The quality presets to record live, which are every preset that a page can switch to. A held
- * frame draws one state, so the two bit classes that [`RECORD_PRESETS`] names cover its words. A
+ * frame draws one state, so the bit classes that [`RECORD_PRESETS`] names cover its words. A
  * live page may switch to any preset, and a preset changes the bits that a material asks for.
  * Recording each one keeps a page that switches to Medium or Ultra covered, whatever bits those
  * presets set now or later.
@@ -39,23 +40,14 @@ export const LIVE_PRESETS = /** @type {const} */ (['low', 'medium', 'high', 'ult
 export const RECORD_GPUS = /** @type {const} */ (['webgpu', 'compat', 'webgl2']);
 
 /**
- * The switches of each run of a page: every one of `presets` on each GPU path. Low runs a second
- * time on WebGPU with MSAA, which phones draw there and a desktop does not, so the words of a cut
- * edge at Low reach the list from a desktop's recording.
+ * The switches of each run of a page: every one of `presets` on each GPU path.
  *
  * @template {string} Preset
  * @param {readonly Preset[]} presets
- * @returns {{ gpu: typeof RECORD_GPUS[number], preset: Preset, aa?: 'msaa' }[]}
+ * @returns {{ gpu: typeof RECORD_GPUS[number], preset: Preset }[]}
  */
 export function recordSwitches(presets) {
-	return RECORD_GPUS.flatMap((gpu) =>
-		presets.flatMap((preset) => {
-			const run = { gpu, preset };
-			return gpu === 'webgpu' && preset === 'low'
-				? [run, { ...run, aa: /** @type {const} */ ('msaa') }]
-				: [run];
-		}),
-	);
+	return RECORD_GPUS.flatMap((gpu) => presets.map((preset) => ({ gpu, preset })));
 }
 
 /** How long to wait after a HUD pick before the next one, in ms, so its frames ask for the word. */
@@ -81,6 +73,14 @@ const MAX_MS = 60_000;
 
 /** How long a page may take to load, and to start or publish its words, in ms. */
 const LOAD_MS = 120_000;
+
+/**
+ * How long a live page's scene may take to settle before its controls are pressed, and how long a
+ * control waits for the page's loading card to clear, in ms. A heavy showcase on a busy machine can
+ * take a minute and a half to fill its textures, build its pipelines and finish its first-frame
+ * work; the wait ends as soon as the scene is ready.
+ */
+export const SCENE_READY_MS = 120_000;
 
 /**
  * A scroll step waits until the page has asked for nothing for this long, in ms. A scene stage that
@@ -160,9 +160,37 @@ export function readExtraWords(text) {
 }
 
 /**
+ * Waits until a live page's scene is ready for its controls to be pressed. A page that covers its
+ * canvas with a loading card marks the settled scene with `data-scene-ready` and hides the card;
+ * until then the card takes the pointer events that a click on a control needs. A page without a
+ * loading card, such as a project's own page, is not held up. Past `capMs` the wait throws, and the
+ * recording reports the page as it reports any other failure.
+ *
+ * @param {Page} page
+ * @param {{ capMs?: number }} [options]
+ */
+export async function waitForSceneReady(page, { capMs = SCENE_READY_MS } = {}) {
+	await page.waitForFunction(
+		() => {
+			const view = /** @type {{ document?: {
+			 *   querySelector(selector: string): { classList: { contains(name: string): boolean } } | null,
+			 * } }} */ (/** @type {unknown} */ (globalThis));
+			const scene = view.document;
+			if (scene === undefined) return true;
+			if (scene.querySelector('[data-scene-ready]') !== null) return true;
+			const card = scene.querySelector('.loader');
+			return card === null || card.classList.contains('loader--done');
+		},
+		undefined,
+		{ timeout: capMs, polling: 250 },
+	);
+}
+
+/**
  * Presses every button of each group of the page's controls HUD, which turns on every effect and
  * quality the page offers, so the words those states ask for reach the recording. A page without a
- * HUD is left as it is.
+ * HUD is left as it is. The chevron and the tabs wait for the page's loading card to clear rather
+ * than for a short fixed time.
  *
  * @param {Page} page
  * @returns {Promise<number>} The buttons pressed.
@@ -172,13 +200,13 @@ export async function sweepHud(page) {
 	// model shows the chevron that opens it.
 	const chevron = page.locator('button.hud__chevron:visible');
 	if ((await chevron.count()) === 0) return 0;
-	await chevron.first().click({ timeout: 5_000 });
+	await chevron.first().click({ timeout: SCENE_READY_MS });
 	await page.waitForTimeout(PICK_MS);
 	let picks = 0;
 	const tabs = page.locator('button.hud__tab');
 	const count = await tabs.count();
 	for (let k = 0; k < count; k++) {
-		await tabs.nth(k).click({ timeout: 5_000 });
+		await tabs.nth(k).click({ timeout: SCENE_READY_MS });
 		await page.waitForTimeout(PICK_MS);
 		// A group's buttons are the visible ones, since only the selected tab's panel shows.
 		const buttons = page.locator('.hud__group:not([hidden]) button.hud__btn');
@@ -338,6 +366,8 @@ export async function loadSteps(file) {
  *   maxMs?: number,
  *   scrollDwell?: number,
  *   steps?: (context: { page: Page, log: (line: string) => void, path: string }) => Promise<void> | void,
+ *   onPipeline?: (entry: import('./pipeline-lists.js').ShippedList) => void,
+ *   project?: import('./pipeline-lists.js').ServedProject,
  * }} options
  * @returns {Promise<number[]>}
  */
@@ -345,7 +375,17 @@ async function recordPage(
 	browser,
 	base,
 	target,
-	{ click, log, liveMs = LIVE_MS, settleMs = SETTLE_MS, maxMs = MAX_MS, scrollDwell = 0, steps },
+	{
+		click,
+		log,
+		liveMs = LIVE_MS,
+		settleMs = SETTLE_MS,
+		maxMs = MAX_MS,
+		scrollDwell = 0,
+		steps,
+		onPipeline,
+		project = { base: new URL(base).pathname },
+	},
 ) {
 	// A server of the project may serve a local certificate, which this browser does not trust.
 	const tab = await browser.newPage({ ignoreHTTPSErrors: true });
@@ -379,6 +419,8 @@ async function recordPage(
 				await waitForStableWords(tab, { minMs: 0, settleMs, maxMs });
 			} else {
 				await waitForStableWords(tab, { minMs: liveMs, settleMs, maxMs });
+				// The controls are pressed on a settled scene, once the loading card has cleared.
+				await waitForSceneReady(tab);
 				const picks = await sweepHud(tab);
 				if (picks > 0) log(`${target.path}: pressed ${picks} controls`);
 				if (target.scroll)
@@ -390,6 +432,14 @@ async function recordPage(
 			}
 		}
 		const found = await recordedWords(tab);
+		if (onPipeline) {
+			const pipeline = await recordedPipelineList(tab, project);
+			if (!pipeline)
+				throw new Error(
+					'the page published no pipeline list. A page records one only when it draws its first frame.',
+				);
+			onPipeline(pipeline);
+		}
 		if (!target.live) {
 			// A held page names the groups that its loads start in the setup, which the held frame
 			// cannot make resident. The messages reach the page after the held result, so the state
@@ -416,6 +466,10 @@ async function recordPage(
  * list leaves out a page's words. A residency group that the page names and never makes resident
  * fails the run at once, with E1231. Gives every word that a page asked for, with `extra`, in order.
  *
+ * `onPipeline` hears each page's first-frame pipeline list under its sketch's name. `project` says
+ * how a dev server serves the project, which gives its sketches their names: without it, Vite's
+ * root is at the path of `base`.
+ *
  * @param {{
  *   browser: Browser,
  *   base: string,
@@ -428,6 +482,8 @@ async function recordPage(
  *   maxMs?: number,
  *   scrollDwell?: number,
  *   steps?: (context: { page: Page, log: (line: string) => void, path: string }) => Promise<void> | void,
+ *   onPipeline?: (entry: import('./pipeline-lists.js').ShippedList) => void,
+ *   project?: import('./pipeline-lists.js').ServedProject,
  *   log?: (line: string) => void,
  * }} options
  * @returns {Promise<number[]>}
@@ -444,6 +500,8 @@ export async function recordWords({
 	maxMs,
 	scrollDwell,
 	steps,
+	onPipeline,
+	project,
 	log = console.log,
 }) {
 	const words = new Set(extra.map((word) => word >>> 0));
@@ -463,6 +521,8 @@ export async function recordWords({
 					maxMs,
 					scrollDwell,
 					steps,
+					onPipeline,
+					project,
 				});
 			// A page that fails gets a second try, since a page that times out beside others is often
 			// slow rather than broken. A group that never became resident fails the run at once: a

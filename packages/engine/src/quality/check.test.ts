@@ -20,7 +20,7 @@ import {
 import { FIXED_GPU_SHARE, firstScale } from './target';
 
 describe('the preset check', () => {
-	it("targets the display's refresh rate, at most 60 and at most the ?fps= rate", () => {
+	it("defends 60, or the page's rate, or the display's own where that is lower", () => {
 		expect(checkTargetFps(144)).toBe(CHECK_MAX_FPS);
 		expect(checkTargetFps(120)).toBe(60);
 		expect(checkTargetFps(60)).toBe(60);

@@ -3,6 +3,7 @@
 // that the scene supports.
 import { describe, expect, it } from 'bun:test';
 import type { SketchContext } from '@null3d/engine';
+import { readHud } from '../../bench/lib/route';
 import { SUPPORTED as CREEK } from '../showcase/creek/sketch';
 import { SUPPORTED as ISLAND } from '../showcase/island/sketch';
 import { SUPPORTED as SKYWAY } from '../showcase/skyway/sketch';
@@ -51,7 +52,9 @@ function stub(
 			fogSlices: ({ low: 0, medium: 32, high: 64, ultra: 96 } as Record<string, number>)[
 				options.preset ?? 'high'
 			] as number,
+			governor: false,
 		},
+		governor: { steps: 0 },
 		set: (settings: { lodThreshold?: number }) => {
 			if (settings.lodThreshold !== undefined) {
 				quality.settings.lodThreshold = settings.lodThreshold;
@@ -120,7 +123,7 @@ function stub(
 	const effects = createShowcaseEffects(scene.context, {
 		camera: camera as never,
 		sun: sun as never,
-		shadowReach: { distance: 70, center: [0, 5, 0], radius: 30 },
+		shadowReach: { distance: 70, center: [0, 5, 0], radius: 30, holdWhileMoving: true },
 		stage: stage as never,
 		start: options.start ?? {
 			sky: true,
@@ -164,6 +167,16 @@ describe('createShowcaseEffects', () => {
 		expect(time?.slider?.live).toBe(false);
 		expect(time?.buttons.map((button) => button.id)).toEqual(['Auto', 'Studio']);
 		expect(time?.buttons.map((button) => button.name)).toEqual(['mood', 'mood']);
+	});
+
+	it('tells the route check the hour and whether the quality governor runs', () => {
+		const { effects, quality, stage } = stub();
+		const read = () => readHud({ at: 0, data: { groups: effects.groups() } });
+		expect(read()).toMatchObject({ hour: 23, governor: { runs: false, steps: 0 } });
+		quality.settings.governor = true;
+		quality.governor.steps = 2;
+		stage.mood = 'Studio';
+		expect(read()).toMatchObject({ hour: null, governor: { runs: true, steps: 2 } });
 	});
 
 	it('draws the hour as a dial in the sky’s colors, which names the studio while it is on', () => {
@@ -507,21 +520,33 @@ describe('the shadow range', () => {
 		expect(shadowStep(0, 109.375, 70)).toBe(70);
 	});
 
-	it('follows the camera as it draws back from the core and comes in again', () => {
+	it('follows the camera as it draws back from the core, holds while it comes in, and falls at rest', () => {
 		const { effects, ranges, place } = stub();
 		expect(ranges).toEqual([70]);
+		let seconds = 0;
+		const frame = () => {
+			seconds += 1 / 60;
+			effects.update(seconds);
+		};
 		// The core's far side lies the camera's distance from its middle plus its radius away.
 		for (const back of [20, 60, 120, 240]) {
 			place[2] = back;
-			effects.update(0);
+			frame();
 			expect(ranges.at(-1) as number).toBeGreaterThanOrEqual(back + 30);
 		}
-		place[2] = 20;
-		effects.update(0);
+		// Coming in while the camera moves keeps the far range, so the cascades do not step mid-move.
+		const far = ranges.at(-1) as number;
+		for (const back of [120, 60, 20]) {
+			place[2] = back;
+			frame();
+			expect(ranges.at(-1)).toBe(far);
+		}
+		// A camera that stands at rest falls to the step that reaches the need.
+		frame();
 		expect(ranges.at(-1)).toBe(70);
 		// A range that does not change is not written again.
 		const writes = ranges.length;
-		effects.update(0);
+		frame();
 		expect(ranges.length).toBe(writes);
 	});
 });

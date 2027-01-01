@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { presetSettings } from '../../engine/src/quality/presets.ts';
 import { parseShaderList } from '../../vite-plugin/src/shader-list.ts';
 import {
 	LIVE_MS,
@@ -9,17 +10,25 @@ import {
 	recordingUrl,
 	recordSwitches,
 	recordTargets,
+	SCENE_READY_MS,
 	scrollToEnd,
+	waitForSceneReady,
 	waitForStableWords,
 } from './shader-record.js';
 import { listText, WRITER } from './shader-words.js';
 import { parseRecordArgs } from './shaders/record.js';
 
 describe('recordSwitches', () => {
-	it('runs each preset on each GPU path, and Low with MSAA too on WebGPU, as phones draw it', () => {
+	it('runs each preset on each GPU path, with a preset of each anti-aliasing mode among them', () => {
 		const runs = recordSwitches(['low', 'high']);
-		expect(runs.length).toBe(RECORD_GPUS.length * 2 + 1);
-		expect(runs.filter((run) => run.aa)).toEqual([{ gpu: 'webgpu', preset: 'low', aa: 'msaa' }]);
+		expect(runs).toEqual(
+			RECORD_GPUS.flatMap((gpu) => [
+				{ gpu, preset: 'low' },
+				{ gpu, preset: 'high' },
+			]),
+		);
+		const modes = RECORD_PRESETS.map((preset) => presetSettings(preset).antialias);
+		expect(modes).toEqual(['fxaa', 'fxaa', 'msaa']);
 	});
 });
 
@@ -67,6 +76,59 @@ describe('waitForStableWords', () => {
 		} finally {
 			delete page.__null3dPermutations;
 			delete page.__null3dPermutationsHeard;
+		}
+	});
+});
+
+describe('waitForSceneReady', () => {
+	/** A page's globals, which hold the document that the page's predicate reads. */
+	const globals = globalThis as unknown as { document?: unknown };
+
+	/** A fake page whose wait runs the predicate against a page with this card and ready marker. */
+	function fakePage(card: 'loading' | 'done' | 'none', ready: boolean) {
+		const waits: { timeout?: number; polling?: number }[] = [];
+		return {
+			waits,
+			waitForFunction: async (
+				check: () => boolean,
+				_arg: unknown,
+				options: { timeout?: number; polling?: number },
+			) => {
+				waits.push(options);
+				globals.document = {
+					querySelector: (selector: string) => {
+						if (selector === '[data-scene-ready]') return ready ? {} : null;
+						if (selector !== '.loader' || card === 'none') return null;
+						return {
+							classList: { contains: (name: string) => card === 'done' && name === 'loader--done' },
+						};
+					},
+				};
+				if (!check()) throw new Error('Timeout 120000ms exceeded.');
+			},
+		};
+	}
+
+	it('waits while the loading card shows, and passes a ready, cleared or card-less page', async () => {
+		const previous = globals.document;
+		try {
+			const loading = fakePage('loading', false);
+			// @ts-expect-error The fake page has only the method that the wait calls.
+			await expect(waitForSceneReady(loading)).rejects.toThrow(/Timeout/);
+			expect(loading.waits).toEqual([{ timeout: SCENE_READY_MS, polling: 250 }]);
+			const ready = fakePage('loading', true);
+			// @ts-expect-error The fake page has only the method that the wait calls.
+			await waitForSceneReady(ready);
+			const cleared = fakePage('done', false);
+			// @ts-expect-error The fake page has only the method that the wait calls.
+			await waitForSceneReady(cleared);
+			const bare = fakePage('none', false);
+			// @ts-expect-error The fake page has only the method that the wait calls.
+			await waitForSceneReady(bare);
+			expect(bare.waits).toHaveLength(1);
+		} finally {
+			if (previous === undefined) delete globals.document;
+			else globals.document = previous;
 		}
 	});
 });

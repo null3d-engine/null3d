@@ -32,13 +32,14 @@ function staged(
 		backgroundOptions?: { intensity?: number };
 		environment?: unknown;
 		fog?: {
-			color: readonly number[];
+			color?: readonly number[];
 			density: number;
 			sunGlow: number;
 			height?: number;
 			heightFalloff?: number;
 			curve?: string;
 			volumetric?: { intensity: number; anisotropy: number; distance: number };
+			volumes?: readonly { center?: readonly number[]; size: readonly number[] }[];
 		} | null;
 		dir?: readonly number[];
 		exposure?: number;
@@ -298,23 +299,24 @@ test("a scene's fog curve holds through the hours, and the studio's fog stays ex
 	expect(plain.last.fog?.curve).toBeUndefined();
 });
 
-test("a scene's grey fog keeps the air's brightness and drops its tint, and the air keeps its color", () => {
+test("a scene's fog takes the sky's color or the air's, and the studio keeps its own", () => {
 	const plain = staged();
-	const grey = staged({ fogGrey: 1 });
-	for (const { stage, frames } of [plain, grey]) {
+	const sky = staged({ skyFog: true });
+	for (const { stage, frames } of [plain, sky]) {
 		stage.set('Midday');
 		frames(240);
 	}
-	const luma = (c: readonly number[]) =>
-		0.2126 * (c[0] as number) + 0.7152 * (c[1] as number) + 0.0722 * (c[2] as number);
 	const air = plain.last.fog?.color as readonly number[];
-	const fog = grey.last.fog?.color as readonly number[];
-	// The plain fog is the air's color, with its tint.
-	expect(Math.max(...air) - Math.min(...air)).toBeGreaterThan(0.005);
 	for (let k = 0; k < 3; k++) expect(air[k]).toBeCloseTo(plain.stage.airColor[k] as number, 4);
-	// The grey fog is the air's brightness with no tint, and the air the scene reads keeps its color.
-	for (let k = 0; k < 3; k++) expect(fog[k]).toBeCloseTo(luma(air), 4);
-	for (let k = 0; k < 3; k++) expect(grey.stage.airColor[k]).toBeCloseTo(air[k] as number, 4);
+	// No color is what gives the engine's fog the sky's color. The air the scene reads keeps its own.
+	expect(sky.last.fog?.color).toBeUndefined();
+	for (let k = 0; k < 3; k++) expect(sky.stage.airColor[k]).toBeCloseTo(air[k] as number, 4);
+	for (const { stage } of [plain, sky]) stage.set('Studio');
+	expect(sky.last.fog?.color).toBeDefined();
+	expect(sky.last.fog?.color).toEqual(plain.last.fog?.color as readonly number[]);
+	sky.stage.set('Dawn');
+	sky.frames(240);
+	expect(sky.last.fog?.color).toBeUndefined();
 });
 
 test("a scene's fog that thins with height holds through the hours, and the studio's stays even", () => {
@@ -975,4 +977,53 @@ test('a star map that fails to download is reported once and asked for again lat
 	} finally {
 		report.mockRestore();
 	}
+});
+
+test("a scene's local mist volumes ride on every fog it writes", () => {
+	const volumes = [
+		{ center: [-4, 2, 0] as const, size: [8, 4, 10] as const, density: 0.02, softness: 2 },
+	];
+	const { stage, last, frames } = staged({
+		volumetric: { intensity: 1.5, anisotropy: 0.42, distance: 430 },
+		volumes,
+	});
+	stage.set('Midday');
+	frames(240);
+	expect(last.fog?.volumes).toEqual(volumes);
+	// With the shafts off the fog stays, and so does the mist that only they draw.
+	stage.setShafts(false);
+	expect(last.fog?.volumetric).toBeUndefined();
+	expect(last.fog?.volumes).toEqual(volumes);
+	stage.set('Studio');
+	expect(last.fog?.volumes).toEqual(volumes);
+});
+
+test("a scene's aerial perspective and local mist follow a tier switch, and hold through the moods", () => {
+	const mist = [
+		{ center: [-4, 2, 0] as const, size: [8, 4, 10] as const, density: 0.02, softness: 2 },
+	];
+	const { stage, last, frames } = staged({ aerialPerspective: 2, volumes: mist });
+	const air = (last: { background?: unknown }) =>
+		(last.background as { atmosphere: { aerialPerspective?: number } }).atmosphere;
+	stage.set('Midday');
+	frames(240);
+	expect(air(last).aerialPerspective).toBe(2);
+	expect(last.fog?.volumes).toEqual(mist);
+	stage.setAerialPerspective(0);
+	stage.setVolumes([]);
+	expect(air(last).aerialPerspective).toBe(0);
+	expect(last.fog?.volumes).toEqual([]);
+	stage.set('Dusk');
+	frames(240);
+	expect(air(last).aerialPerspective).toBe(0);
+	expect(last.fog?.volumes).toEqual([]);
+	stage.set('Studio');
+	expect(last.fog?.volumes).toEqual([]);
+	stage.set('Midday');
+	frames(240);
+	expect(air(last).aerialPerspective).toBe(0);
+	stage.setAerialPerspective(2);
+	stage.setVolumes(mist);
+	expect(air(last).aerialPerspective).toBe(2);
+	expect(last.fog?.volumes).toEqual(mist);
 });

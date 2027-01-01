@@ -365,7 +365,7 @@ interface BenchReport extends Report {
 	intervalMs: { median: number; p95: number; p99: number };
 	userAgent: string;
 	stats: {
-		drawCalls: { median: number; p99: number };
+		drawCalls: { median: number; max: number };
 		gpuPassMs: { name: string }[] | null;
 		presentedFps?: number;
 		completedFps?: number | null;
@@ -520,17 +520,28 @@ for (const kind of [
 
 /**
  * The draw calls of S4's frames at Low with the governor off, as the gate's GPU comparison on the
- * iPad runs it. On WebGPU the GPU culls, so the draw calls do not depend on the view: the camera's
- * opaque pass and each shadow cascade draw S4's buckets, and the final pass draws one triangle.
- * S4's cars drive through Low's far cascade, which draws once one may have moved by a texel (D-528),
- * so the frames with the most draws hold both cascades. A mesh made in code plans its levels on its
- * own, and the levels of S4's one such mesh, its ball, add a draw for each level bucket in each of
- * the three scene passes. A new pass or draw in these frames costs every phone that runs S4, so a
- * change to this figure needs its reason in .dev/implementation-notes.md.
+ * iPad runs it, with `unseen=off` so that every bucket of each view's bundle draws. On WebGPU the
+ * GPU culls, so with that switch the draw calls do not depend on the view: the camera's opaque
+ * pass draws 63 (S4's 48 mesh-and-material buckets and 15 level buckets, three lower levels for
+ * each of the ball's five materials), each shadow cascade draws 10 (7 caster mesh buckets and the
+ * ball's 3 level buckets), and the final pass draws one triangle. S4's cars drive through Low's
+ * far cascade, which draws once one may have moved by a texel (D-528), so the frames with the most
+ * draws hold both cascades. The default draw list leaves out the buckets that a view does not see
+ * (D-533), so its frames at Low draw 72 to 84 as the camera turns: the opaque pass draws 61 to 63,
+ * leaving out two draws of its layout most of the time. The switch holds the whole layout list,
+ * which does not depend on the view. A new pass or draw in these frames costs every phone that
+ * runs S4, so a change to this figure needs its reason in .dev/implementation-notes.md.
  */
 const S4_LOW_DRAW_CALLS = 84;
 /** The passes of S4's frames at Low: the culling, the cascades, the scene and the final pass. */
 const S4_LOW_PASSES = ['compute', 'shadow cascade 0', 'shadow cascade 1', 'opaque', 'final'];
+
+/**
+ * The measured seconds of S4's pass test on SwiftShader. A slow CI machine draws 0.4 frames a
+ * second, so the short run's window holds one to three frames. The far cascade may then draw in one
+ * alone, whose GPU times can come back after the window ends. This window holds a dozen frames.
+ */
+const S4_PASSES_SECONDS = 30;
 
 function s4LowPassesTest(): void {
 	testInOwnBrowser(
@@ -544,12 +555,13 @@ function s4LowPassesTest(): void {
 				page,
 				's4',
 				'null3d-webgpu',
-				'preset=low&governor=off&gpu-samples=every',
+				`${SWIFTSHADER ? `measure=${S4_PASSES_SECONDS}&` : ''}preset=low&antialias=preset&governor=off&gpu-samples=every&unseen=off`,
 			);
 			expect(result.frames).toBeGreaterThan(0);
 			const { drawCalls, gpuPassMs } = result.stats;
 			expect(drawCalls.median).toBeLessThanOrEqual(S4_LOW_DRAW_CALLS);
-			expect(drawCalls.p99).toBe(S4_LOW_DRAW_CALLS);
+			// The largest count and not a percentile, which can lie between two frames' counts.
+			expect(drawCalls.max).toBe(S4_LOW_DRAW_CALLS);
 			// Where the device has timestamp queries, the GPU timer names each pass of the timed frames.
 			if (gpuPassMs) {
 				const passes = gpuPassMs

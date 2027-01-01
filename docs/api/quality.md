@@ -14,7 +14,7 @@ import { defineSketch } from '@null3d/engine';
 export default defineSketch(({ quality, page }) => {
   console.log(quality.preset); // 'low', 'medium', 'high' or 'ultra'
   console.log(quality.settings.maxPixelRatio); // 1.5 on Low, Infinity on Ultra
-  console.log(quality.settings.antialias); // 'msaa' from Medium up; on Low 'fxaa', or 'msaa' on many WebGPU phones
+  console.log(quality.settings.antialias); // 'msaa' on Ultra, 'fxaa' on the presets below it
 
   // A menu on the page asks for a sharper or a faster picture.
   page.onMessage((type, data) => {
@@ -41,12 +41,14 @@ console.log(engine.mode.presetCheck); // { from: 'high', targetFps: 60, rounds: 
 | `preset: 'low'` to `'ultra'` | Fixes the preset, as your choice: no calibration runs. The GPU path still caps it, and a crashed start lowers it. |
 | `calibrationScreen: false` | Turns off the engine's own card during the calibration, for a game that shows its own screen, or a page's background scene behind a still picture. |
 | `storageKey: 'my-game'` | The name under which the browser keeps the player's pick and the calibration's result. Without it, the page's address is the name, without its query and fragment. |
-| `targetFps: 'display'` or a whole number | The frame rate that the calibration and the governor defend. Without it, the display's refresh rate, at most 60. `'display'` defends the display's full rate, and a number caps the target at that rate: [The target frame rate](../concepts/quality-presets.md#the-target-frame-rate). |
+| `targetFps: 'display'` or a whole number | The minimum frame rate that the calibration and the governor defend. It never limits the frame rate. Without it, the minimum is 60, or the display's rate where that is lower. `'display'` defends the display's full rate, and a number sets the minimum to that rate: [The target frame rate](../concepts/quality-presets.md#the-target-frame-rate). |
 | `maxPixelRatio` | Replaces the preset's pixel ratio cap. |
 | `minPixelRatio` | Stops the render scale at that many device pixels per CSS pixel: [A floor in CSS pixels](../concepts/quality-presets.md#a-floor-in-css-pixels). |
 | `antialias: 'msaa'`, `'fxaa'` or `'none'` | Replaces the preset's anti-aliasing mode: [GPU tiers and backends](../concepts/backends.md#color-and-anti-aliasing-on-each-tier). |
 | `shadowCascades`, `shadowMapSize`, `shadowTiles`, `shadowTileSize`, `heroTileSize`, `pointLightShadows`, `momentTransparency`, `gpuOcclusion`, `morphTargets` | Replace the preset's values of these settings on every preset. `quality.set` does not take them. [Quality presets](../concepts/quality-presets.md#moment-transparency) explains `momentTransparency` and its `?moments=` switch. |
-| `depthPrepass`, `cloudSteps`, `softwareOcclusion`, `textureMemoryMiB` | Replace the preset's values of these settings. A sketch can change them during play. |
+| `depthPrepass`, `cloudSteps`, `softwareOcclusion` | Replace the preset's values of these settings. A sketch can change them during play. |
+| `textureMemoryMiB`, `geometryMemoryMiB`, `shadowMemoryMiB`, `maxPixels` | Lower the preset's [fixed limits](../concepts/quality-presets.md#fixed-limits). A larger value counts as the preset's own. A sketch can change them during play. |
+| `raiseLimits: { maxPixels }` and the other three | Raises those fixed limits on purpose, on every preset whose own is lower: [Raising a fixed limit](../concepts/quality-presets.md#raising-a-fixed-limit). `quality.set` does not take it. |
 | `memory: { maximumMiB }` | Replaces the preset's memory maximum: [Page API](engine.md#memory). |
 | `?preset=low` to `?preset=ultra` | Fixes the preset for tests. It wins over the option, skips the calibration and starts outside the lowest tier. A crashed start does not lower it. |
 | `?aa=msaa`, `?aa=fxaa` or `?aa=none` | Sets the anti-aliasing mode. It wins over the `antialias` option. |
@@ -57,7 +59,7 @@ console.log(engine.mode.presetCheck); // { from: 'high', targetFps: 60, rounds: 
 
 ## Settings
 
-`quality.settings` holds the settings that a sketch can read. Each starts at the page's option for it, or else at the preset's value on the device's GPU path, within the device's caps. WebGL2 has its own values of `contactShadowSteps`, `bounceRays` and `depthPrepass`. Phones and tablets cap [texture memory](../concepts/quality-presets.md#texture-memory) and keep [GPU occlusion culling](../concepts/quality-presets.md#gpu-occlusion-culling) off, and a start in the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier) takes the tier's cuts. The presets' values are in [presets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/presets.ts).
+`quality.settings` holds the settings that a sketch can read. It always gives the settings in use, so a sketch can keep the object. It takes no write: a write to a setting, or to `quality.preset`, throws a `TypeError`. Each starts at the page's option for it, or else at the preset's value on the device's GPU path, within the device's caps. WebGL2 has its own values of `contactShadowSteps`, `bounceRays` and `depthPrepass`. Phones and tablets cap [texture memory](../concepts/quality-presets.md#texture-memory) and keep [GPU occlusion culling](../concepts/quality-presets.md#gpu-occlusion-culling) off, and a start in the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier) takes the tier's cuts. The presets' values are in [presets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/presets.ts).
 
 The API reference lists every setting with what it takes and when it changes: [`QualitySettings`](reference/quality.md#qualitysettings). The engine's own doc comments make that list, so it holds every setting of this version. [Quality preset tables](../concepts/quality-preset-tables.md#settings-of-each-preset) gives each preset's value of each setting.
 
@@ -214,7 +216,7 @@ Each budget step adds a step before a step of the render scale. So with budgets,
 
 ## Texture memory
 
-The `quality.textureMemory` object reports the GPU memory of textures against the `textureMemoryMiB` budget, and how many mip levels the engine dropped to stay under it. [`TextureMemory`](reference/quality.md#texturememory) lists its fields, and each texture's own `droppedLevels` gives its count. [Quality presets](../concepts/quality-presets.md#texture-memory) explains which levels drop and how they come back.
+The `quality.textureMemory` object reports the GPU memory of textures against the `textureMemoryMiB` budget, and how many mip levels the engine dropped to stay under it. `budgetBytes` is `Infinity` on Ultra, which has no limit on desktops. [`TextureMemory`](reference/quality.md#texturememory) lists its fields, and each texture's own `droppedLevels` gives its count. [Quality presets](../concepts/quality-presets.md#texture-memory) explains which levels drop and how they come back.
 
 ```ts
 quality.onChange(({ textureMemory }) => {
@@ -232,6 +234,7 @@ Some textures never drop levels: those that the sketch made from images or data,
 - At the start of the first frame after `quality.set` or `quality.setPreset` changes the settings or the preset. After a preset change, that frame waits for its pipelines, so objects that the handler makes for the new preset appear with it.
 - After each step of [the frame-budget governor](#the-frame-budget-governor), apart from a step of the render scale.
 - After the [texture memory](#texture-memory) budget drops mip levels or asks for them again.
+- After the geometry memory limit drops a mesh's finest level of detail, or brings one back.
 
 A step of the [budgets](#budgets-for-the-sketchs-own-systems) calls their `onScale` functions, not these handlers. Keep handlers cheap: they run when quality changes, not every frame. The [instancing demo](https://github.com/null3d-engine/null3d/blob/main/examples/instances/sketch.ts) follows the events.
 

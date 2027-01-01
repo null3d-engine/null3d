@@ -10,6 +10,7 @@ use common::perspective;
 use null3d_core::cells::{self, CellPosition};
 use null3d_core::culling::Frustum;
 use null3d_core::handle::Handle;
+use null3d_core::instances::BatchTable;
 use null3d_core::jobs::JobSystem;
 use null3d_core::layers::DEFAULT_LAYERS;
 use null3d_core::lights::{
@@ -152,11 +153,19 @@ fn point_and_spot_lights_that_cast_shadows_list_where_they_stand_in_view_or_not(
         .lights
         .set_value(spot, value::SHADOW_BIAS, 2.0)
         .unwrap();
+    world
+        .lights
+        .set_value(spot, value::SHADOW_ANGULAR_SIZE, 0.07)
+        .unwrap();
     world.commands.push(Command::set_layers(spot_object, 0b11));
     // A point light behind the camera casts too, but the view does not see it.
     let behind_object = world.object([0.0, 0.0, 30.0], NO_TURN, Handle::NONE, shadowed);
     let behind = world.lights.create(behind_object, kind::POINT).unwrap();
     world.lights.set_value(behind, value::RANGE, 1.0).unwrap();
+    world
+        .lights
+        .set_value(behind, value::SHADOW_ANGULAR_SIZE, 0.05)
+        .unwrap();
     // Lights without the flag, and directional lights with it, list nothing here.
     let plain = world.ranged(kind::POINT, [0.0, 0.0, -5.0], 2.0);
     let sun = world.object([0.0; 3], NO_TURN, Handle::NONE, shadowed);
@@ -172,6 +181,7 @@ fn point_and_spot_lights_that_cast_shadows_list_where_they_stand_in_view_or_not(
     assert_close(s.direction, [0.0, -1.0, 0.0]);
     assert_eq!((s.angle, s.range), (0.5, 8.0));
     assert_eq!((s.bias, s.normal_bias), (2.0, 0.02));
+    assert_eq!(s.angular_size, 0.07);
     assert_eq!(s.layers, 0b11);
     assert_eq!(
         *b,
@@ -189,6 +199,7 @@ fn point_and_spot_lights_that_cast_shadows_list_where_they_stand_in_view_or_not(
             bias: 0.01,
             normal_bias: 0.02,
             intensity: 1.0,
+            angular_size: 0.05,
             layers: DEFAULT_LAYERS,
         }
     );
@@ -655,7 +666,8 @@ fn a_light_without_a_named_distance_follows_the_farthest_visible_receiver() {
     world.scene.set_local_radius(far, 5.0).unwrap();
     world.frame(Some(&origin_view()));
     let view = origin_view();
-    let raw = farthest_receiver_distance(&world.scene, world.scene.parity(), &view);
+    let batches = BatchTable::with_capacity(1);
+    let raw = farthest_receiver_distance(&world.scene, &batches, world.scene.parity(), &view);
     assert!((raw - 35.0).abs() < 0.5, "the farthest receiver, got {raw}");
     let held = ladder_distance(0.0, raw);
     assert!(
@@ -674,6 +686,94 @@ fn a_light_without_a_named_distance_follows_the_farthest_visible_receiver() {
     let shadow = world.frame(Some(&view)).sun_shadow.unwrap();
     assert!(!shadow.auto);
     assert_eq!(shadow.distance, 80.0);
+}
+
+#[test]
+fn the_farthest_receiver_may_be_a_row_of_an_instance_batch() {
+    const RADIUS: f32 = 2.0;
+    let mut world = World::new();
+    let receiving = flags::VISIBLE | flags::RECEIVE_SHADOWS;
+    let floor = world.object([0.0, 0.0, -10.0], NO_TURN, Handle::NONE, receiving);
+    world.scene.set_local_radius(floor, 5.0).unwrap();
+    world.frame(None);
+    // Ahead of the camera, near and far.
+    let places = [
+        [0.0, 0.0, -100.0],
+        [30.0, 0.0, -300.0],
+        // Behind the camera, and past the active rows.
+        [0.0, 0.0, 400.0],
+        [0.0, 0.0, -450.0],
+    ];
+    let mut batches = BatchTable::with_capacity(1);
+    let id = batches.create(4, false, false, 1, 1, RADIUS).unwrap();
+    let batch = batches.get_mut(id).unwrap();
+    for (row, place) in places.iter().enumerate() {
+        batch.positions_mut()[3 * row..][..3].copy_from_slice(place);
+        batch.rotations_mut()[4 * row..][..4].copy_from_slice(&NO_TURN);
+        batch.scales_mut()[3 * row..][..3].fill(1.0);
+    }
+    batch.set_active_count(3).unwrap();
+    let mut farthest = |set: &dyn Fn(&mut null3d_core::instances::InstanceBatch)| {
+        let batch = batches.get_mut(id).unwrap();
+        set(batch);
+        batch.mark_dirty(0, 4).unwrap();
+        let (jobs, frame) = (&world.jobs, world.frame);
+        batches.update(jobs, frame, world.scene.cell_table_mut());
+        farthest_receiver_distance(&world.scene, &batches, world.scene.parity(), &origin_view())
+    };
+    let far_row = (30.0f32 * 30.0 + 300.0 * 300.0).sqrt() + RADIUS;
+    let near = |got: f32, want: f32| assert!((got - want).abs() < 0.01, "{got} is not {want}");
+    near(farthest(&|_| {}), 15.0);
+    near(
+        farthest(&|batch| batch.set_shadows(flags::RECEIVE_SHADOWS)),
+        far_row,
+    );
+    // A row past its draw range is not drawn, so it sets no distance.
+    near(farthest(&|batch| batch.set_draw_range(0.0, 150.0)), 102.0);
+    near(
+        farthest(&|batch| batch.set_draw_range(0.0, f32::INFINITY)),
+        far_row,
+    );
+    // Each row may have a range of its own.
+    near(
+        farthest(&|batch| batch.try_row_ranges_mut().unwrap()[3] = 150.0),
+        102.0,
+    );
+    near(
+        farthest(&|batch| batch.set_draw_range(0.0, f32::INFINITY)),
+        far_row,
+    );
+    // Rows may lie in different grid cells: the edge of the first lies 512 m out.
+    near(
+        farthest(&|batch| batch.positions_mut()[3..6].copy_from_slice(&[0.0, 0.0, -520.0])),
+        102.0,
+    );
+    near(
+        farthest(&|batch| batch.positions_mut()[3..6].copy_from_slice(&[0.0, 0.0, -499.0])),
+        501.0,
+    );
+    let far_row = 501.0;
+    near(
+        farthest(&|batch| batch.positions_mut()[..3].copy_from_slice(&[0.0, 0.0, -513.0])),
+        far_row,
+    );
+    near(farthest(&|batch| batch.set_local_radius(20.0)), 533.0);
+    near(
+        farthest(&|batch| {
+            batch.set_local_radius(RADIUS);
+            batch.positions_mut()[..3].copy_from_slice(&[0.0, 0.0, -100.0]);
+        }),
+        far_row,
+    );
+    // The view does not see another layer, and rows that only cast receive nothing.
+    near(farthest(&|batch| batch.set_layers(0b10)), 15.0);
+    near(
+        farthest(&|batch| {
+            batch.set_layers(DEFAULT_LAYERS);
+            batch.set_shadows(flags::CAST_SHADOWS);
+        }),
+        15.0,
+    );
 }
 
 #[test]
@@ -847,6 +947,57 @@ fn a_spot_light_s_record_holds_its_map_s_layer_and_the_up_axis_it_reads_with() {
     };
     assert_close(lit.direction, [1.0, 0.0, 0.0]);
     assert_close(lit.up, [0.0, 1.0, 0.0]);
+}
+
+/// A point light with a pattern holds the pattern's layer and its own axes, whose turn the pattern
+/// follows. One without a pattern holds neither.
+#[test]
+fn a_point_light_s_record_holds_its_pattern_s_layer_and_the_light_s_own_axes() {
+    let mut world = World::new();
+    let (object, lamp) = world.light(kind::POINT, [0.0, 0.0, -5.0], NO_TURN);
+    world.lights.set_value(lamp, value::RANGE, 8.0).unwrap();
+    let turned = turn([0.0, 1.0, 0.0], -FRAC_PI_2);
+    let tipped = turn([1.0, 0.0, 0.0], FRAC_PI_2);
+    for (image, rotation, direction, up) in [
+        (0.0, turned, [0.0; 3], [0.0; 3]),
+        (6.0, NO_TURN, [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]),
+        (6.0, turned, [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]),
+        (6.0, tipped, [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]),
+    ] {
+        world.lights.set_value(lamp, value::IMAGE, image).unwrap();
+        world.scene.set_rotation(object, rotation).unwrap();
+        world.frame(Some(&origin_view()));
+        let [lit] = world.lights.visible() else {
+            panic!("one point light is visible")
+        };
+        assert_eq!(lit.image, image);
+        assert_eq!(lit.cone_cos, POINT_CONE[0]);
+        assert_close(lit.direction, direction);
+        assert_close(lit.up, up);
+    }
+}
+
+/// The shadow tiles draw again when a light's direction changes. A pattern turns with its light,
+/// and the light's cube of shadows does not, so the shadow list names no direction.
+#[test]
+fn a_point_light_s_shadows_name_no_direction_while_its_pattern_turns() {
+    let mut world = World::new();
+    let (object, lamp) = world.light(kind::POINT, [0.0, 0.0, -5.0], NO_TURN);
+    world.lights.set_value(lamp, value::RANGE, 8.0).unwrap();
+    world.lights.set_value(lamp, value::IMAGE, 6.0).unwrap();
+    world.commands.push(Command::set_flags(
+        object,
+        flags::CAST_SHADOWS,
+        flags::CAST_SHADOWS,
+    ));
+    for rotation in [NO_TURN, turn([1.0, 0.0, 0.0], FRAC_PI_2)] {
+        world.scene.set_rotation(object, rotation).unwrap();
+        world.frame(Some(&origin_view()));
+        let [shadow] = world.lights.shadows() else {
+            panic!("one point light casts shadows")
+        };
+        assert_eq!(shadow.direction, [0.0; 3]);
+    }
 }
 
 #[test]

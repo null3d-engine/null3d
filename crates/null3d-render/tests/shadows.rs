@@ -20,10 +20,13 @@ use null3d_gpu::drawlist::{
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
+use null3d_render::gpu_driven::test_ids::MATRICES;
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
-use null3d_render::materials::{CustomShading, MapSlot, Shading, SwaySpeed, feature};
+use null3d_render::materials::{CustomShading, MapSlot, Shading, SwaySpeed, feature, param};
+use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::pipelines::{DepthBias, DrawKey};
 use null3d_render::shadows::ShadowQuality;
+use null3d_render::ssr::Ssr;
 use null3d_render::view::ViewId;
 
 /// The camera's dispatches in a frame: its culling, its order pass, and the two passes that place
@@ -49,7 +52,7 @@ const SUN: SunShadow = SunShadow {
 /// The common world with the sun casting `shadow`. The lit box and the lit ball cast shadows and
 /// receive them, and the unlit box receives them. The batch does neither.
 fn shadowed(shadow: SunShadow) -> World {
-    let mut world = World::new();
+    let mut world = World::drawing_all();
     let [lit_box, unlit_box, ball, _] = world.objects[..] else {
         panic!("four objects")
     };
@@ -597,8 +600,84 @@ fn a_material_that_casts_both_faces_moves_them_away_from_the_light() {
     // Depth is reversed, so a negative bias moves a face away from the light.
     assert!(cast.bias.constant < 0 && f32::from_bits(cast.bias.slope_bits) < 0.0);
     assert_eq!(caster(state_flags::CULL_NONE, two), cast);
+    // A mirrored one-sided pair culls its back faces in the mesh's own terms, so the caster swaps
+    // them, and a pair that draws both faces keeps both.
+    let mirrored = caster(state_flags::MIRRORED, plain);
+    assert_eq!(
+        mirrored.state,
+        state_flags::CULL_FRONT | state_flags::MIRRORED
+    );
+    assert_eq!(
+        caster(state_flags::MIRRORED, one).state,
+        state_flags::CULL_NONE
+    );
+    assert_eq!(
+        caster(state_flags::CULL_NONE | state_flags::MIRRORED, plain).state,
+        state_flags::CULL_NONE
+    );
     // WebGPU takes no depth bias in a pipeline that draws lines.
     assert_eq!(caster(0, lines).bias, DepthBias::NONE);
+}
+
+/// The templates of the pipelines that a frame draws with, where `made` holds the template of each
+/// pipeline that an earlier frame made.
+fn templates_drawn<B: FrameBuilder>(
+    world: &mut World<B>,
+    mock: &mut MockBackend,
+    made: &mut HashMap<u32, u32>,
+) -> HashSet<u32> {
+    let commands = world.step(mock, true);
+    made.extend(
+        operands(&commands, Op::CreateRenderPipeline)
+            .iter()
+            .map(|o| (o[0], o[1])),
+    );
+    operands(&commands, Op::SetPipeline)
+        .iter()
+        .map(|o| made[&o[0]])
+        .collect()
+}
+
+/// A shadow with a color draws its casters into the tint map, which stands where the reflections
+/// read the opaque scene. So the reflections stop in those frames, and come back after.
+fn check_tint_and_reflections<B: FrameBuilder>(mut world: World<B>, name: &str) {
+    world.cast_sun_shadows(1);
+    world.renderer.set_canvas_output(
+        SceneColor::from_format(format::RGBA16_FLOAT),
+        Antialias::Fxaa,
+    );
+    let settings = world.renderer.settings_mut();
+    settings.set_ssr(Some(Ssr::default()));
+    settings.set_ssr_scale(0.5);
+    let commands: Vec<Command> = (world.objects.iter())
+        .map(|&object| Command::set_flags(object, flags::CAST_SHADOWS, flags::CAST_SHADOWS))
+        .collect();
+    world.scene.apply_commands(&commands, world.frame).unwrap();
+    let mut mock = MockBackend::default();
+    let mut made = HashMap::new();
+    for (color, tinted) in [
+        ([0.0; 3], false),
+        ([0.8, 0.1, 0.1], true),
+        ([0.0; 3], false),
+    ] {
+        let materials = world.renderer.settings_mut().materials_mut();
+        materials
+            .set(1, param::SHADOW_TRANSMISSION, &color)
+            .unwrap();
+        // The trace reads the frame before, so the first frame after a change may do without it.
+        templates_drawn(&mut world, &mut mock, &mut made);
+        let drawn = templates_drawn(&mut world, &mut mock, &mut made);
+        let when = format!("{name}, a shadow of the color {color:?}");
+        assert_eq!(drawn.contains(&template::SHADOW_TINT), tinted, "{when}");
+        assert_eq!(drawn.contains(&template::SSR_TRACE), !tinted, "{when}");
+    }
+}
+
+#[test]
+fn a_frame_with_a_tinted_shadow_draws_no_reflections_on_both_paths() {
+    check_tint_and_reflections(World::new(), "GPU-driven");
+    let config = CpuCulledConfig::default();
+    check_tint_and_reflections(World::build(CpuCulledRenderer::new(config)), "CPU-culled");
 }
 
 /// A masked material with a base color map casts with the cutout template that reads the map's
@@ -799,7 +878,7 @@ fn an_object_that_no_opaque_pass_draws_uploads_its_matrix_when_it_moves_or_arriv
         assert!(
             operands(&world.commands(), Op::WriteBuffer)
                 .iter()
-                .any(|o| o[0] == 2 && o[1] <= matrix && matrix + 48 <= o[1] + o[3]),
+                .any(|o| o[0] == MATRICES && o[1] <= matrix && matrix + 48 <= o[1] + o[3]),
             "the frame uploads the caster's matrix: {features:#x}, {everything}, {late}"
         );
     }
@@ -1366,10 +1445,16 @@ fn a_card_that_sways_by_less_than_a_texel_leaves_a_far_cascade_to_its_turns() {
 /// The far cascade's passes over a run with a dynamic batch, whose rows stand around [`FAR_CARD`]
 /// with the scale `scale` and whose material gives `speed`. `moves` moves a row in each frame.
 fn far_cascade_draws_around_a_batch(scale: f32, speed: SwaySpeed, moves: bool) -> usize {
+    far_cascade_draws_with(true, scale, speed, moves)
+}
+
+/// As [`far_cascade_draws_around_a_batch`], with far cascades that follow their movers or keep to
+/// their turns.
+fn far_cascade_draws_with(follow_movers: bool, scale: f32, speed: SwaySpeed, moves: bool) -> usize {
     let quality = ShadowQuality {
         filter: 3,
         far_interval: 2,
-        follow_movers: true,
+        follow_movers,
         ..ShadowQuality::default()
     };
     let mut world = shadowed(SUN);
@@ -1399,6 +1484,19 @@ fn far_cascade_draws_around_a_batch(scale: f32, speed: SwaySpeed, moves: bool) -
             batch.positions_mut()[1] = FAR_CARD[1] + frame as f32 * 0.5;
         }
     })
+}
+
+#[test]
+fn far_cascades_that_follow_no_mover_keep_their_turns() {
+    let speed = SwaySpeed {
+        flat: 0.0,
+        scaled: 0.0,
+    };
+    let fixed = far_cascade_draws(0, FAR_CARD, 0.0);
+    assert!(fixed < 8, "the far cascade takes turns: {fixed} of 8");
+    let draws = |follows| far_cascade_draws_with(follows, 1.0, speed, true);
+    assert_eq!(draws(true), 8, "a row that moves is followed");
+    assert_eq!(draws(false), fixed, "and left alone where nothing follows");
 }
 
 #[test]

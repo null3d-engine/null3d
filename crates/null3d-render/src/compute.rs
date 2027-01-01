@@ -30,6 +30,7 @@ use crate::camera::Mat4;
 use crate::effects::{BLOCK, BLOCK_BYTES, Block, EFFECT_FLOATS, IDENTITY};
 use crate::frame::{RecordError, UploadArena};
 use crate::graph::{RenderScale, Size};
+use crate::id_table::IdRow;
 use crate::pipelines::{BuildsAhead, Created};
 use crate::view::{Compute, MAX_VIEWS};
 
@@ -49,6 +50,20 @@ pub(crate) struct ComputePassIds {
     pub(crate) first_view: u32,
     /// The two state textures of each view, from this id on, by the view's place.
     pub(crate) first_state: u32,
+}
+
+impl ComputePassIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            first_group: ids.groups(MAX_VIEWS as u32),
+            first_history_group: ids.groups(MAX_VIEWS as u32),
+            first_pipeline: ids.pipelines(MAX_VIEWS as u32),
+            first_view: ids.textures(2 * MAX_VIEWS as u32),
+            first_state: ids.textures(2 * MAX_VIEWS as u32),
+        }
+    }
 }
 
 /// Bytes of the uniform buffer: a block for each view.
@@ -179,7 +194,7 @@ pub(crate) struct ComputePasses {
     reset_seen: [u32; MAX_VIEWS],
     /// The template and history flag that each view's state belongs to, so another pass at the
     /// same place starts from empty.
-    seen: [Option<(u32, bool)>; MAX_VIEWS],
+    seen: [Option<(u32, bool, u32)>; MAX_VIEWS],
 }
 
 impl ComputePasses {
@@ -212,6 +227,29 @@ impl ComputePasses {
             reset_seen: [0; MAX_VIEWS],
             seen: [None; MAX_VIEWS],
         }
+    }
+
+    /// Destroys the state textures of the view at `place`, if it has them. The states start empty
+    /// when a pass next takes the place.
+    pub(crate) fn free_states(
+        &mut self,
+        list: &mut DrawList,
+        place: usize,
+    ) -> Result<(), RecordError> {
+        if !self.states[place] {
+            return Ok(());
+        }
+        for state in 0..2u32 {
+            let view = state_view(self.ids, place, state);
+            list.push(Op::DestroyTexture, &[view])?;
+            let texture = state_texture(self.ids, place, state);
+            list.push(Op::DestroyTexture, &[texture])?;
+        }
+        self.states[place] = false;
+        self.sized[place] = (0, 0);
+        self.seen[place] = None;
+        self.bound[place] = [None; 2];
+        Ok(())
     }
 
     /// Starts the view's frame: the state that its first run writes, and the state that its last
@@ -256,7 +294,7 @@ impl ComputePasses {
             || self.sized[place] != drawn
             || self.layers[place] != pass.layers.max(1)
             || self.code[place] != state_code(pass)
-            || self.seen[place] != Some((pass.template, pass.history))
+            || self.seen[place] != Some((pass.template, pass.history, pass.added))
     }
 
     /// The array layer of the state that a history pass last wrote, or 0 for a pass that keeps no
@@ -277,8 +315,8 @@ impl ComputePasses {
         self.reset_seen[place] = pass.reset;
         self.state[place] = 0;
         self.newest[place] = 0;
-        // The states start empty, so the next frame makes their textures again.
-        self.states[place] = false;
+        // The states start empty, so the next frame that runs the pass makes their textures again.
+        self.seen[place] = None;
         self.ran[place] = false;
         true
     }
@@ -395,7 +433,8 @@ impl ComputePasses {
     /// `place` when no earlier command of the frame did, uploads its block
     /// when it changed, and binds it to its target in `target` when the group is new or the frame
     /// made the plan's textures again (`textures_made`). `drawn` is the pass's target size in
-    /// texels, `canvas` the canvas's size and `scale` the render scale, `clock` the sketch time and
+    /// texels, `canvas` the canvas's size, `scale` the render scale and `counted` the one whose rows
+    /// the levels of detail count ([`crate::taa::counted_scale`]), `clock` the sketch time and
     /// the seconds since the frame before, and `inverse_projection` the inverse of the camera's
     /// projection.
     #[allow(clippy::too_many_arguments)]
@@ -405,7 +444,7 @@ impl ComputePasses {
         arena: &mut UploadArena,
         (place, pass, target): (usize, &Compute, u32),
         drawn: (u32, u32),
-        (canvas, scale): ((u32, u32), RenderScale),
+        (canvas, scale, counted): ((u32, u32), RenderScale, RenderScale),
         clock: [f32; 2],
         inverse_projection: Option<Mat4>,
         textures_made: bool,
@@ -432,7 +471,12 @@ impl ComputePasses {
                 canvas.0.max(1) as f32,
                 canvas.1.max(1) as f32,
             ],
-            clock: [clock[0], clock[1], 0.0, 0.0],
+            clock: [
+                clock[0],
+                clock[1],
+                0.0,
+                Size::Full.viewport(canvas, counted).1 as f32,
+            ],
             inverse_projection: inverse_projection.unwrap_or(IDENTITY),
             values: pass.values,
             drawn: [width, height, height, 1.0],
@@ -493,12 +537,7 @@ impl ComputePasses {
                 // canvas resize leaves a pass of a fixed size, and the state it holds, alone.
                 let same = !self.states_stale(place, pass, drawn);
                 if !same {
-                    if self.states[place] {
-                        for state in 0..2u32 {
-                            list.push(Op::DestroyTexture, &[state_view(ids, place, state)])?;
-                            list.push(Op::DestroyTexture, &[state_texture(ids, place, state)])?;
-                        }
-                    }
+                    self.free_states(list, place)?;
                     for state in 0..2u32 {
                         let texture = state_texture(ids, place, state);
                         list.push(
@@ -527,7 +566,7 @@ impl ComputePasses {
                     self.sized[place] = drawn;
                     self.layers[place] = layers;
                     self.code[place] = code;
-                    self.seen[place] = Some((pass.template, pass.history));
+                    self.seen[place] = Some((pass.template, pass.history, pass.added));
                     self.bound[place] = [None; 2];
                 }
                 self.viewed[place] = target;
@@ -696,12 +735,12 @@ impl ComputePasses {
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
     /// replaced the GPU. The states start empty again, so the first one is next.
     pub(crate) fn reset_gpu(&mut self) {
+        self.forget_sources();
         self.created = false;
         self.pipelines = [None; MAX_VIEWS];
         self.created_in = [Created::default(); MAX_VIEWS];
         self.first_drawn = None;
         self.uploaded = [None; MAX_VIEWS];
-        self.bound = [[None; 2]; MAX_VIEWS];
         self.viewed = [0; MAX_VIEWS];
         self.sized = [(0, 0); MAX_VIEWS];
         self.layers = [0; MAX_VIEWS];
@@ -712,6 +751,12 @@ impl ComputePasses {
         self.newest = [0; MAX_VIEWS];
         self.draw_state = [0; MAX_VIEWS];
         self.seen = [None; MAX_VIEWS];
+    }
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    pub(crate) fn forget_sources(&mut self) {
+        self.bound = [[None; 2]; MAX_VIEWS];
     }
 }
 
@@ -805,6 +850,57 @@ mod tests {
         );
     }
 
+    /// The grass lists its tufts by the rows that the levels of detail count, which are the canvas's
+    /// while the temporal upscale draws fewer.
+    #[test]
+    fn a_pass_reads_the_rows_that_the_levels_of_detail_count() {
+        let pass = Compute {
+            template: 1,
+            workgroup: [8, 8, 1],
+            dispatch: None,
+            format: format::RGBA16_FLOAT,
+            after_scene: false,
+            values: [0.0; crate::effects::EFFECT_FLOATS],
+            maps: crate::effects::EffectMaps::NONE,
+            buffers: None,
+            history: false,
+            layers: 1,
+            steps: 1,
+            reset: 0,
+            added: 0,
+        };
+        let mut passes = ComputePasses::new(ComputePassIds {
+            buffer: 1,
+            first_group: 10,
+            first_history_group: 20,
+            first_pipeline: 30,
+            first_view: 40,
+            first_state: 60,
+        });
+        let mut list = DrawList::with_capacity(1024);
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        let half = RenderScale::from_thousandths(500);
+        for (counted, rows) in [(half, 200.0), (RenderScale::FULL, 400.0)] {
+            let frame = ((800, 400), half, counted);
+            passes
+                .prepare(
+                    &mut list,
+                    &mut arena,
+                    (1, &pass, 5),
+                    (16, 16),
+                    frame,
+                    [2.0, 0.5],
+                    None,
+                    true,
+                )
+                .unwrap();
+            let block = passes.uploaded[1].unwrap();
+            assert_eq!(block.size, [400.0, 200.0, 800.0, 400.0]);
+            assert_eq!(block.clock, [2.0, 0.5, 0.0, rows]);
+        }
+    }
+
     #[test]
     fn a_rebuilt_target_starts_the_states_again_from_empty() {
         let pass = Compute {
@@ -820,6 +916,7 @@ mod tests {
             layers: 1,
             steps: 3,
             reset: 0,
+            added: 0,
         };
         let ids = ComputePassIds {
             buffer: 1,
@@ -836,7 +933,7 @@ mod tests {
         passes.sized[1] = (16, 16);
         passes.layers[1] = 1;
         passes.code[1] = format::RGBA16_FLOAT;
-        passes.seen[1] = Some((pass.template, pass.history));
+        passes.seen[1] = Some((pass.template, pass.history, pass.added));
         passes.begin_frame(1, &pass, true, (16, 16));
         assert_eq!(
             passes.state[1], 1,
@@ -870,6 +967,7 @@ mod tests {
             layers: 1,
             steps: 3,
             reset: 0,
+            added: 0,
         };
         let ids = ComputePassIds {
             buffer: 1,
@@ -902,6 +1000,7 @@ mod tests {
             layers: 4,
             steps: 1,
             reset: 0,
+            added: 0,
         };
         assert_eq!(pass.target_layers(), 8);
         assert_eq!(pass.workgroups((64, 64)), [8, 8, 4]);

@@ -84,23 +84,15 @@ const SAMPLE_BITS = [
 	'alpha_mask',
 	'vertex_tangent',
 	'tone_map',
-	'half',
 	'draw_index',
 ];
 
 /**
  * The bits that a build of the first-use sample may hold besides its own feature's. The sample must
  * fit one part of the shaders page, and the translucency builds join many bits, so it takes fewer:
- * the device's own bits with shadows, row values and half precision, alone and together.
+ * the device's own bits with shadows and row values, alone and together.
  */
-const FIRST_USE_SAMPLE_BITS = [
-	'webgl2',
-	'receive_shadows',
-	'row_values',
-	'tone_map',
-	'half',
-	'draw_index',
-];
+const FIRST_USE_SAMPLE_BITS = ['webgl2', 'receive_shadows', 'row_values', 'tone_map', 'draw_index'];
 
 /**
  * The extension that the builds reading the draw index need to compile. A browser without it cannot

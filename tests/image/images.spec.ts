@@ -3,7 +3,7 @@
 // GPU draws the share of them that tests/lib/picture-plan.ts picks, and a real GPU all of them.
 // The tests run in parallel, so CI can split them into shards. A missing or different image fails its
 // test and is saved as a candidate for bun run images:review. NULL3D_SWITCHES gives every page more
-// switches, such as half=on, and the images must still match the usual references.
+// switches, such as prepass=on, and the images must still match the usual references.
 import { expect, type Page, test } from '@playwright/test';
 import { readSwitches } from '../../bench/lib/parity.ts';
 import { defaultEnvironment } from '../../packages/cli/src/browser.js';

@@ -32,6 +32,7 @@ use crate::frame::{RecordError, UploadArena, words_as_bytes};
 use crate::meshes::MeshStorage;
 use crate::morph::{MorphTexture, NOT_MORPHED};
 use crate::pipelines::{DrawKey, PipelineCache};
+use crate::shared_ids::SHARED;
 use crate::skinning::{JointTexture, SkinnedGate, skin_of};
 use crate::sorted::SkinnedPipeline;
 
@@ -81,8 +82,8 @@ pub(super) struct Skins {
 impl Default for Skins {
     fn default() -> Self {
         Self {
-            joints: JointTexture::new(ids::JOINTS),
-            morph: MorphTexture::new(ids::MORPHS, ids::MORPH_WEIGHTS),
+            joints: JointTexture::new(SHARED.joints),
+            morph: MorphTexture::new(SHARED.morphs, SHARED.morph_weights),
             firsts: Vec::new(),
             bases: Vec::new(),
             span: None,
@@ -298,7 +299,7 @@ impl Skins {
     pub(super) fn textures(&self) -> Option<[u32; 4]> {
         let [deltas, weights] = self.morph.ids();
         (self.joints.exists() && self.morph.exists() && self.rows > 0).then_some([
-            ids::JOINTS,
+            SHARED.joints,
             ids::FIRST_JOINTS,
             deltas,
             weights,
