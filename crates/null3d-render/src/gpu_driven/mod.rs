@@ -202,6 +202,7 @@ use crate::motion_blur::MotionBlurIds;
 use crate::output::{Antialias, SceneColor};
 use crate::particles::{ParticleIds, ParticlePass};
 use crate::physical_sky::{self, PhysicalSkyIds, PhysicalSkyPass};
+use crate::pick::{PickIds, PickState};
 use crate::pipelines::{Created, PassTargets, PipelineCache, Prepass};
 use crate::probe_grid;
 use crate::probes::{self, ProbeTextures};
@@ -1332,7 +1333,7 @@ pub struct GpuDrivenRenderer {
     /// The texel rows of the row values texture, 0 before it exists.
     value_rows: u32,
     /// GPU picking's GPU objects, while a page picks.
-    pick: crate::pick::PickState,
+    pick: PickState,
     /// The views that draw each layout, as the sizing of the levels' copies reads them, and the
     /// offsets from each view's camera to the cells, which that sizing computes in turn.
     copy_views: Vec<copies::CopyView>,
@@ -1678,7 +1679,7 @@ impl GpuDrivenRenderer {
             path_picked: false,
             cluster_pipeline: Created::default(),
             fixed_frames: false,
-            pick: crate::pick::PickState::default(),
+            pick: PickState::default(),
             copy_views: Vec::new(),
             shadow_copy_views: Vec::new(),
             copy_offsets: crate::frame::CellOffsets::default(),
@@ -2422,7 +2423,7 @@ impl GpuDrivenRenderer {
         // again with their pipelines. The request stays until a frame records its read, and the
         // passes stay declared for a few frames after it, while its copy may still wait.
         let requested = settings.picking();
-        let picking = requested || self.pick.keep > 0;
+        let picking = self.pick.declares(requested);
         self.graph.set_picking(picking);
         self.graph.set_depth_prepass(settings.depth_prepass());
         self.graph.set_ao(
@@ -2721,12 +2722,8 @@ impl GpuDrivenRenderer {
                 self.pyramids
                     .create_pipelines(list, input.frame, builds, input.pipelines_built)?;
         }
-        // A pick's resolve pass draws one triangle over the render size, after the id pass.
         if picking {
-            let id = self
-                .pipelines
-                .id(crate::pick::resolve_key(crate::pick::FORMAT));
-            self.pick.resolve = Some((id, crate::pick::FORMAT));
+            self.pick.request_pipeline(&mut self.pipelines);
         }
         created_pipelines |= self.pipelines.create_new(list, input.frame)? > 0;
         if !self.created {
@@ -2770,7 +2767,12 @@ impl GpuDrivenRenderer {
         // The pick's passes are switched on before the graph compiles this frame: a change that
         // follows the compile would leave them out of the plan, and the frame would copy a stale
         // target. A frame whose pick pipelines still build keeps the passes off.
-        let pick_drawing = self.pick_ready(input, requested);
+        let pick_drawing = self.pick.ready(
+            &self.pipelines,
+            self.layout.buckets.iter().map(|bucket| bucket.pick),
+            input.pipelines_built,
+            requested,
+        );
         self.graph.set_picking_draws(pick_drawing);
         // A feature-instance draw's buffers exist before the graph's compute pass binds them: the
         // device draws the first frame of a held page at its capture, when no earlier frame made
@@ -2787,14 +2789,17 @@ impl GpuDrivenRenderer {
         // writes what they read their shape from changes it.
         let written = self.graph.written(self.casters.shapes.views());
         self.settings.follow_written(&self.casters.shapes, written);
-        let pick_frame = self.begin_pick(list, input, pick_drawing)?;
-        self.pick.keep = if pick_frame.is_some() {
-            crate::pick::KEEP_FRAMES
-        } else if requested {
-            self.pick.keep
-        } else {
-            self.pick.keep.saturating_sub(1)
-        };
+        let pick_frame = self.pick.begin(
+            list,
+            PickIds {
+                buffers: ids::PICK_BUFFERS,
+                group: ids::PICK_GROUP,
+            },
+            &self.settings,
+            &self.graph,
+            input,
+            pick_drawing,
+        )?;
         let graph = &self.graph;
         self.settings
             .set_view_targets(|view| graph.view_target(view), graph.textures_made());
@@ -4171,8 +4176,7 @@ impl GpuDrivenRenderer {
                 tint_frame,
             )
         };
-        let pick_pipeline = self.pick.resolve.map_or(0, |(id, _)| id);
-        let pick_group = self.pick.group;
+        let (pick_pipeline, pick_group) = self.pick.resolve_draw();
         let pick_pixel = pick_frame.map(|(_, pixel)| pixel);
         let feature_layout = &self.layout;
         let camera_two_sets = culling.occludes(ViewId::CAMERA);
@@ -4731,75 +4735,6 @@ impl GpuDrivenRenderer {
         )
     }
 
-    /// True when this frame draws the pick that waits: no pipeline of it still builds, neither the
-    /// resolve's nor one of a bucket. A frame that gives false records no read, so the request stays.
-    /// A lost pipeline never builds, so the pick does not wait for it: the read lands, and a ray
-    /// answers in its place ([`FrameBuilder::pick_covers_scene`]).
-    fn pick_ready(&self, input: &FrameInput<'_>, requested: bool) -> bool {
-        let Some((resolve, _)) = self.pick.resolve.filter(|_| requested) else {
-            return false;
-        };
-        let picks = self.layout.buckets.iter().map(|bucket| bucket.pick);
-        self.pipelines.all_settled(
-            picks.filter(|&id| id != 0).chain([resolve]),
-            input.pipelines_built,
-        )
-    }
-
-    /// Prepares the frame's pick while it draws one: it creates the ring's read buffers and the
-    /// bind group that the resolve pass reads the id target through, and says which pixel the
-    /// frame copies back.
-    fn begin_pick(
-        &mut self,
-        list: &mut DrawList,
-        input: &FrameInput<'_>,
-        drawing: bool,
-    ) -> Result<Option<crate::pick::PickFrame>, RecordError> {
-        let Some(request) = self.settings.pick().filter(|_| drawing) else {
-            return Ok(None);
-        };
-        let Some(texture) = self.graph.pick_sample_texture() else {
-            return Ok(None);
-        };
-        if !self.pick.buffers_made {
-            for ring in 0..crate::pick::RING as u32 {
-                list.push(
-                    Op::CreateBuffer,
-                    &[
-                        ids::PICK_BUFFERS + ring,
-                        crate::pick::READ_BYTES,
-                        usage::MAP_READ | usage::COPY_DST,
-                    ],
-                )?;
-            }
-            self.pick.buffers_made = true;
-        }
-        if self.pick.group == 0 || self.pick.bound != texture {
-            let group = ids::PICK_GROUP;
-            let words = [
-                group,
-                bind_layout::VIEW_COPY,
-                1,
-                0,
-                resource_kind::TEXTURE,
-                texture,
-                0,
-                0,
-            ];
-            list.push(Op::CreateBindGroup, &words)?;
-            self.pick.group = group;
-            self.pick.bound = texture;
-        }
-        let size = self.graph.render_size();
-        let pixel = crate::pick::pixel_of(
-            &request,
-            self.settings.pixel_ratio(),
-            input.render_scale,
-            size,
-        );
-        Ok(Some((request, pixel)))
-    }
-
     /// Makes the row values texture big enough for the scene layout's sources with row values,
     /// with room to grow, and at least one texel row, which the frame groups bind while no batch
     /// has row values. Returns true when it made the texture again.
@@ -5285,9 +5220,7 @@ impl FrameBuilder for GpuDrivenRenderer {
         let drawn = |id| id != 0 && !lost(id);
         // A bucket without a pipeline holds surfaces that only cast shadows, which no query meets.
         let picks = |bucket: &layout::Bucket| bucket.pipeline == 0 || drawn(bucket.pick);
-        self.layout.buckets.iter().all(picks)
-            && !self.pick.resolve.is_some_and(|(id, _)| lost(id))
-            && self.sorted.is_empty()
+        self.layout.buckets.iter().all(picks) && !self.pick.lost(lost) && self.sorted.is_empty()
     }
 
     fn pick_target(&self, key: u32) -> Option<(u32, u32)> {

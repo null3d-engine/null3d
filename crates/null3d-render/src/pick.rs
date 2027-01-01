@@ -19,10 +19,14 @@
 //! raycast. A custom material with a vertex offset has pick builds of its own template, which move
 //! its vertices as its surface draws.
 
-use null3d_gpu::drawlist::{DrawList, Op, format, permutation, state_flags, template};
+use null3d_gpu::drawlist::{
+    DrawList, Op, buffer_usage, format, layout as bind_layout, permutation, resource_kind,
+    state_flags, template,
+};
 
-use crate::frame::RecordError;
-use crate::pipelines::{DepthBias, DrawKey, PassTargets, PipelineKey};
+use crate::frame::{FrameInput, RecordError, SceneSettings};
+use crate::frame_graph::FrameGraph;
+use crate::pipelines::{DepthBias, DrawKey, PassTargets, PipelineCache, PipelineKey};
 
 /// The format of the id target and of its resolve: four bytes, one per channel, which hold the
 /// source key that the pick template's fragment writes.
@@ -163,27 +167,131 @@ pub fn record_readback(
     Ok(())
 }
 
-/// The GPU objects that a frame builder keeps for picking: the pipeline of the resolve pass, the
-/// bind group that reads the id target, and whether the ring's read buffers exist.
+/// The GPU objects of picking, which the frame builder's id ranges set.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PickIds {
+    /// The first of the ring's read buffers, [`RING`] in a row.
+    pub(crate) buffers: u32,
+    /// The bind group that the resolve pass reads the id target through.
+    pub(crate) group: u32,
+}
+
+/// What a frame builder keeps for picking: the pipeline of the resolve pass, the bind group that
+/// reads the id target, and whether the ring's read buffers exist.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct PickState {
-    /// The id of the resolve pass's pipeline and the format it draws into, or `None`.
-    pub resolve: Option<(u32, u32)>,
+pub(crate) struct PickState {
+    /// The id of the resolve pass's pipeline, or 0 before a pick asked for one.
+    resolve: u32,
     /// The bind group that reads the id target, or 0 before a pick made one.
-    pub group: u32,
+    group: u32,
     /// The texture that the group binds, or 0.
-    pub bound: u32,
+    bound: u32,
     /// True once the ring's read buffers exist.
-    pub buffers_made: bool,
+    buffers_made: bool,
     /// How many more frames declare the pick's passes after a read, while its copy may still wait
     /// for the GPU.
-    pub keep: u8,
+    keep: u8,
 }
 
 impl PickState {
+    /// True when this frame declares the pick's passes: while a pick waits, and for a few frames
+    /// after its read, while its copy may still wait.
+    pub(crate) fn declares(&self, requested: bool) -> bool {
+        requested || self.keep > 0
+    }
+
+    /// Asks for the pipeline of the resolve pass, which draws one triangle over the render size
+    /// after the id pass.
+    pub(crate) fn request_pipeline(&mut self, pipelines: &mut PipelineCache) {
+        self.resolve = pipelines.id(resolve_key(FORMAT));
+    }
+
+    /// The pipeline and the bind group of the resolve pass, or 0 for one that no pick made.
+    pub(crate) fn resolve_draw(&self) -> (u32, u32) {
+        (self.resolve, self.group)
+    }
+
+    /// True when the resolve pass's pipeline is one that `lost` names.
+    pub(crate) fn lost(&self, lost: impl Fn(u32) -> bool) -> bool {
+        self.resolve != 0 && lost(self.resolve)
+    }
+
+    /// True when this frame draws the pick that waits: no pipeline of it still builds, neither the
+    /// resolve's nor one of `draws`, the id pass's pipelines, where 0 names none. A frame that
+    /// gives false records no read, so the request stays. A lost pipeline never builds, so the
+    /// pick does not wait for it: the read lands, and a ray answers in its place
+    /// ([`crate::frame::FrameBuilder::pick_covers_scene`]).
+    pub(crate) fn ready(
+        &self,
+        pipelines: &PipelineCache,
+        draws: impl Iterator<Item = u32>,
+        pipelines_built: u32,
+        requested: bool,
+    ) -> bool {
+        requested
+            && self.resolve != 0
+            && pipelines.all_settled(
+                draws.filter(|&id| id != 0).chain([self.resolve]),
+                pipelines_built,
+            )
+    }
+
+    /// Prepares the frame's pick while it draws one: it creates the ring's read buffers and the
+    /// bind group that the resolve pass reads the id target through, and gives the pixel that the
+    /// frame copies back. Call it once in each frame, as it also counts down the frames that keep
+    /// the pick's passes declared.
+    pub(crate) fn begin(
+        &mut self,
+        list: &mut DrawList,
+        ids: PickIds,
+        settings: &SceneSettings,
+        graph: &FrameGraph,
+        input: &FrameInput<'_>,
+        drawing: bool,
+    ) -> Result<Option<PickFrame>, RecordError> {
+        let waiting = settings.pick();
+        let drawn = waiting.filter(|_| drawing).zip(graph.pick_sample_texture());
+        let Some((request, texture)) = drawn else {
+            if waiting.is_none() {
+                self.keep = self.keep.saturating_sub(1);
+            }
+            return Ok(None);
+        };
+        if !self.buffers_made {
+            for ring in 0..RING as u32 {
+                let usage = buffer_usage::MAP_READ | buffer_usage::COPY_DST;
+                list.push(Op::CreateBuffer, &[ids.buffers + ring, READ_BYTES, usage])?;
+            }
+            self.buffers_made = true;
+        }
+        if self.group == 0 || self.bound != texture {
+            let words = [
+                ids.group,
+                bind_layout::VIEW_COPY,
+                1,
+                0,
+                resource_kind::TEXTURE,
+                texture,
+                0,
+                0,
+            ];
+            list.push(Op::CreateBindGroup, &words)?;
+            self.group = ids.group;
+            self.bound = texture;
+        }
+        self.keep = KEEP_FRAMES;
+        let pixel = pixel_of(
+            &request,
+            settings.pixel_ratio(),
+            input.render_scale,
+            graph.render_size(),
+        );
+        Ok(Some((request, pixel)))
+    }
+
     /// Forgets the GPU objects, so the next frame makes them again after the thread that draws
     /// replaced its device. The ring's buffers are created again too.
-    pub fn reset_gpu(&mut self) {
+    pub(crate) fn reset_gpu(&mut self) {
         *self = Self {
             resolve: self.resolve,
             ..Self::default()
