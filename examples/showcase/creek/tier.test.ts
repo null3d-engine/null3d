@@ -1,6 +1,7 @@
 // The Creek lightens in the lowest quality tier without touching the four presets: the sun's
 // shadow edges harden, the fallen litter decals draw nothing, the far air loses its haze, the
-// baked probe grid leaves, and the water add-on draws its lighter surface. The shared stage's
+// baked probe grid leaves, the depth prepass leaves, and the water add-on draws its lighter
+// surface. The shared stage's
 // fog and lit shafts, the saved wishes and the water surface swap have their own tests. These
 // checks read the same cuts that the sketch applies.
 import { describe, expect, it } from 'bun:test';
@@ -13,6 +14,7 @@ describe('the lowest quality tier of the Creek', () => {
 			litter: false,
 			bounce: false,
 			aerialPerspective: 0,
+			prepass: false,
 		});
 	});
 
@@ -22,6 +24,7 @@ describe('the lowest quality tier of the Creek', () => {
 			litter: true,
 			bounce: true,
 			aerialPerspective: 1,
+			prepass: null,
 		});
 		// A hazy hour softens the sun's edge; the tier keeps it hard.
 		const hazy = SUN_DISC.hazy;

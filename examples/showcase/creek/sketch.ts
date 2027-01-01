@@ -975,7 +975,9 @@ export default defineSketch(async (ctx) => {
 		stage.setAerialPerspective(cuts.aerialPerspective);
 		// The tier's own choice adds no prepass draw of the opaque geometry: D-550 measured no gain
 		// from it in this garden. Above the tier, WebGL2 keeps its prepass and WebGPU draws none.
-		void quality.set({ depthPrepass: tier ? false : ctx.engine.capabilities.tier === 'webgl2' });
+		void quality.set({
+			depthPrepass: cuts.prepass ?? ctx.engine.capabilities.tier === 'webgl2',
+		});
 		if (cuts.bounce) {
 			bounce ??= makeBounce();
 			bounce?.update();

@@ -76,13 +76,16 @@ export interface CreekTierCuts {
 	readonly bounce: boolean;
 	/** The factor of the air's haze on far objects. */
 	readonly aerialPerspective: number;
+	/** The depth prepass in the tier: false for none, or null for the GPU path's own value. */
+	readonly prepass: false | null;
 }
 
 /**
  * The Creek's cuts in the lowest quality tier, with `open` the share of clear sky, from 0 under
- * heavy cloud to 1 in full sun: hard sun shadow edges, no haze on far things, no litter decals and
- * no probe grid. The shared stage controls and the scene's switches clear the fog and lit shafts
- * in the tier. The four presets keep the fuller look.
+ * heavy cloud to 1 in full sun: hard sun shadow edges, no haze on far things, no litter decals, no
+ * probe grid and no depth prepass (WebGL2 already draws none in the tier). The shared stage
+ * controls and the scene's switches clear the fog and lit shafts in the tier. The four presets keep
+ * the fuller look.
  */
 export function creekTierCuts(tier: boolean, open = 1): CreekTierCuts {
 	return {
@@ -90,5 +93,6 @@ export function creekTierCuts(tier: boolean, open = 1): CreekTierCuts {
 		litter: !tier,
 		bounce: !tier,
 		aerialPerspective: tier ? 0 : 1,
+		prepass: tier ? false : null,
 	};
 }
