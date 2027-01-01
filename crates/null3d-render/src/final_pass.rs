@@ -28,7 +28,7 @@ use null3d_gpu::drawlist::{
     permutation, resource_kind, state_flags, template, texture_usage, view,
 };
 
-use crate::bloom::{BloomIds, FINAL_OFFSET};
+use crate::bloom::FINAL_OFFSET;
 use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler, linear_to_srgb};
 use crate::grading::Grading;
 use crate::id_table::IdRow;
@@ -172,17 +172,6 @@ pub(crate) struct BloomInputs {
     pub(crate) buffer: u32,
     pub(crate) sampler: u32,
     pub(crate) base: u32,
-}
-
-impl BloomInputs {
-    /// The inputs of `ids`'s buffer and sampler, with the base level's texture.
-    pub(crate) fn new(ids: BloomIds, base: u32) -> Self {
-        Self {
-            buffer: ids.buffer,
-            sampler: ids.sampler,
-            base,
-        }
-    }
 }
 
 /// The final pass's GPU objects, and what they hold.

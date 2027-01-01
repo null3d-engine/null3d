@@ -43,12 +43,49 @@
 use null3d_gpu::drawlist::{
     DrawList, Op, layout as bind_layout, resource_kind, state_flags, template,
 };
+use null3d_gpu::pass_role::PassRole;
 
-use crate::frame::{RecordError, UploadArena, create_shared_objects};
-use crate::graph::{RenderScale, Size};
+use crate::final_pass::BloomInputs;
+use crate::frame::{RecordError, SceneSettings, UploadArena, create_shared_objects};
+use crate::frame_graph::{Declare, Planned};
+use crate::frame_step::{BuilderPart, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
+use crate::graph::{Pass, PassKind, RenderScale, Size, Target};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::scope;
 use crate::triangle_pass::{draw_triangle, set_corner};
+
+/// The pass that steps down into each level.
+pub(crate) const BLOOM_DOWN: [&str; LEVELS] = [
+    "BloomDown0",
+    "BloomDown1",
+    "BloomDown2",
+    "BloomDown3",
+    "BloomDown4",
+    "BloomDown5",
+    "BloomDown6",
+    "BloomDown7",
+    "BloomDown8",
+    "BloomDown9",
+];
+/// The pass that steps up into each level.
+pub(crate) const BLOOM_UP: [&str; LEVELS] = [
+    "BloomUp0", "BloomUp1", "BloomUp2", "BloomUp3", "BloomUp4", "BloomUp5", "BloomUp6", "BloomUp7",
+    "BloomUp8", "BloomUp9",
+];
+/// The target of each level, by its place in the chain.
+pub(crate) const BLOOM_LEVELS: [&str; LEVELS] = [
+    "bloomLevel0",
+    "bloomLevel1",
+    "bloomLevel2",
+    "bloomLevel3",
+    "bloomLevel4",
+    "bloomLevel5",
+    "bloomLevel6",
+    "bloomLevel7",
+    "bloomLevel8",
+    "bloomLevel9",
+];
 
 /// The levels of the reference chain, whose base has [`MAX_SIZE`] texels on the short side and
 /// whose last level has 1.
@@ -699,14 +736,38 @@ const fn pipeline(format: u32, blend: bool) -> PipelineKey {
     }
 }
 
+/// What a frame draws bloom with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct BloomFrame {
+    /// The settings in exposed color (see [`Bloom::exposed`]), as the steps compare exposed color.
+    pub(crate) bloom: Bloom,
+    pub(crate) chain: ChainFrame,
+}
+
+/// The textures that bloom's steps read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BloomSources {
+    /// The color that the first step reads.
+    color: u32,
+    /// Each declared level's target, and 0 for the others.
+    levels: [u32; LEVELS],
+}
+
+impl BloomSources {
+    /// The texture that step `step` of a chain of `levels` declared levels reads.
+    pub(crate) fn of(&self, step: usize, levels: usize) -> u32 {
+        chain_step(step, levels)
+            .1
+            .map_or(self.color, |level| self.levels[level])
+    }
+}
+
 /// What a frame's settings depend on. The frame writes them again only when one changes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Staged {
     canvas: (u32, u32),
     scale: RenderScale,
-    frame: ChainFrame,
-    bloom: Bloom,
-    exposure: f32,
+    frame: BloomFrame,
 }
 
 /// Bloom's GPU objects, its settings and what the GPU holds of them.
@@ -715,7 +776,7 @@ pub(crate) struct BloomPass {
     ids: BloomIds,
     /// True on WebGL2, which counts rows from the bottom.
     rows_from_bottom: bool,
-    /// The levels declared, which the base's size sets.
+    /// The levels declared for the staged settings, which the base's size sets.
     levels: usize,
     /// The pipelines of the steps down and of the steps up.
     pipelines: Option<(u32, u32)>,
@@ -729,16 +790,85 @@ pub(crate) struct BloomPass {
     corners: [(u32, u32); STEPS],
     /// The texture that each step's bind group reads, or 0 before the group exists.
     bound: [u32; STEPS],
+    /// The base level's texture, which the final pass reads.
+    base: u32,
 }
 
 impl BloomPass {
-    /// Bloom's passes for a base of `size` texels on the short side, with GPU objects from `ids`,
-    /// on WebGL2 with `rows_from_bottom`.
-    pub(crate) fn new(ids: BloomIds, size: u32, rows_from_bottom: bool) -> Self {
+    /// The steps declared: a step down into each level, then a step up into each but the last.
+    fn steps(&self) -> usize {
+        2 * self.levels - 1
+    }
+
+    /// What the final pass reads of the chain that the frame uploaded.
+    pub(crate) fn final_inputs(&self) -> BloomInputs {
+        BloomInputs {
+            buffer: self.ids.buffer,
+            sampler: self.ids.sampler,
+            base: self.base,
+        }
+    }
+
+    /// Writes every block of the uniform buffer into the staging copy, and notes the levels that
+    /// draw and each step's corner.
+    fn stage(&mut self, inputs: Staged) {
+        let Staged {
+            canvas,
+            scale,
+            frame: BloomFrame { bloom, chain },
+        } = inputs;
+        self.levels = declared_levels(chain.size);
+        let layout = Layout {
+            canvas,
+            scale,
+            size: chain.size,
+            halvings: chain.halvings,
+        };
+        let shares = layout.shares(&bloom);
+        self.active = Bloom::drawn_levels(&shares).min(self.levels);
+        let mixes = Bloom::mixes(&shares);
+        for step in 0..self.steps() {
+            let block = step_block(
+                step,
+                self.levels,
+                &bloom,
+                &mixes,
+                layout,
+                self.rows_from_bottom,
+            );
+            self.staged[step * BLOCK..][..std::mem::size_of::<StepBlock>()]
+                .copy_from_slice(bytes_of(&block));
+            self.corners[step] = layout.level(chain_step(step, self.levels).0).corner;
+        }
+        let corner = layout.level(0).corner;
+        let intensity = match bloom.blend {
+            Blend::Mix => bloom.intensity.clamp(0.0, 1.0),
+            Blend::Add | Blend::Screen => bloom.intensity.max(0.0),
+        };
+        let block = FinalBlock {
+            glow: [
+                corner.0 as f32,
+                corner.1 as f32,
+                intensity,
+                bloom.blend.code(),
+            ],
+        };
+        self.staged[FINAL_OFFSET as usize..].copy_from_slice(bytes_of(&block));
+    }
+}
+
+impl Feature for BloomPass {
+    /// The whole uniform buffer.
+    const UPLOAD_BYTES: usize = BUFFER_BYTES;
+    type Ids = BloomIds;
+    type Frame = BloomFrame;
+    type Sources = BloomSources;
+
+    fn new(ids: BloomIds, device: StepDevice) -> Self {
         Self {
             ids,
-            rows_from_bottom,
-            levels: declared_levels(size),
+            rows_from_bottom: device.rows_from_bottom(),
+            levels: LEVELS,
             pipelines: None,
             created: false,
             staged: [0; BUFFER_BYTES],
@@ -746,56 +876,52 @@ impl BloomPass {
             active: 0,
             corners: [(1, 1); STEPS],
             bound: [0; STEPS],
+            base: 0,
         }
     }
 
-    /// Bytes a frame may copy into its arena: the whole uniform buffer.
-    pub(crate) const UPLOAD_BYTES: usize = BUFFER_BYTES;
-
-    /// True on WebGL2, which counts a texture's rows from the bottom.
-    pub(crate) fn rows_from_bottom(&self) -> bool {
-        self.rows_from_bottom
+    #[optimize(size)]
+    fn frame(settings: &SceneSettings, _view: &StepView<'_>) -> Option<BloomFrame> {
+        let exposure = settings.drawn_output().exposure;
+        Some(BloomFrame {
+            bloom: settings.bloom()?.exposed(exposure),
+            chain: settings.bloom_chain(),
+        })
     }
 
-    /// The levels declared.
-    pub(crate) fn levels(&self) -> usize {
-        self.levels
+    #[optimize(size)]
+    fn sources(textures: &Planned<'_>) -> BloomSources {
+        BloomSources {
+            color: textures.glow_color(),
+            levels: BLOOM_LEVELS.map(|name| textures.find(name).unwrap_or(0)),
+        }
     }
 
-    /// The steps declared: a step down into each level, then a step up into each but the last.
-    pub(crate) fn steps(&self) -> usize {
-        2 * self.levels - 1
-    }
-
-    /// True when step `step` draws in this frame.
-    pub(crate) fn draws(&self, step: usize) -> bool {
-        step_draws(step, self.levels, self.active)
-    }
-
-    /// Asks `pipelines` for the pipelines of the steps down and up, once, and returns their ids.
-    pub(crate) fn request_pipelines(&mut self, pipelines: &mut PipelineCache) -> (u32, u32) {
-        *self.pipelines.get_or_insert_with(|| {
+    #[optimize(size)]
+    fn request_pipelines(
+        &mut self,
+        _frame: &BloomFrame,
+        pipelines: &mut PipelineCache,
+        pipelines_built: u32,
+    ) -> bool {
+        let (down, up) = *self.pipelines.get_or_insert_with(|| {
             (
                 pipelines.id(pipeline(FORMAT, false)),
                 pipelines.id(pipeline(FORMAT, true)),
             )
-        })
+        });
+        pipelines.all_built([down, up].into_iter(), pipelines_built)
     }
 
-    /// Makes the buffer and the sampler when the GPU lacks them, writes and uploads the settings,
-    /// for `bloom` in a frame of the exposure that comes with it, when an input changed, and binds each step to `sources[step]`, the texture it reads, when
-    /// its group is new or the frame made the plan's textures again.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn prepare(
+    /// The settings upload only when an input changed, and a step binds only when its texture did.
+    #[optimize(size)]
+    fn upload(
         &mut self,
         list: &mut DrawList,
         arena: &mut UploadArena,
-        canvas: (u32, u32),
-        scale: RenderScale,
-        frame: ChainFrame,
-        (bloom, exposure): (Bloom, f32),
-        sources: &[u32; STEPS],
-        textures_made: bool,
+        input: StepInput,
+        frame: &BloomFrame,
+        sources: BloomSources,
     ) -> Result<(), RecordError> {
         let ids = self.ids;
         if !self.created {
@@ -803,11 +929,9 @@ impl BloomPass {
             self.created = true;
         }
         let inputs = Staged {
-            canvas,
-            scale,
-            frame,
-            bloom,
-            exposure,
+            canvas: input.canvas,
+            scale: input.scale,
+            frame: *frame,
         };
         if self.staged_for != Some(inputs) {
             self.stage(inputs);
@@ -815,8 +939,9 @@ impl BloomPass {
             list.push(Op::WriteBuffer, &[ids.buffer, 0, at, bytes])?;
             self.staged_for = Some(inputs);
         }
-        for (step, &source) in sources.iter().enumerate().take(self.steps()) {
-            if textures_made || self.bound[step] != source {
+        for step in 0..self.steps() {
+            let source = sources.of(step, self.levels);
+            if input.textures_made || self.bound[step] != source {
                 list.push(
                     Op::CreateBindGroup,
                     &[
@@ -843,92 +968,86 @@ impl BloomPass {
                 self.bound[step] = source;
             }
         }
+        self.base = sources.levels[0];
         Ok(())
     }
 
-    /// Writes every block of the uniform buffer into the staging copy, and notes the levels that
-    /// draw and each step's corner.
-    fn stage(&mut self, inputs: Staged) {
-        let Staged {
-            canvas,
-            scale,
-            frame,
-            bloom,
-            exposure,
-        } = inputs;
-        // The steps compare exposed color, so their threshold takes the exposure.
-        let exposed = bloom.exposed(exposure);
-        let layout = Layout {
-            canvas,
-            scale,
-            size: frame.size,
-            halvings: frame.halvings,
-        };
-        let shares = layout.shares(&bloom);
-        self.active = Bloom::drawn_levels(&shares).min(self.levels);
-        let mixes = Bloom::mixes(&shares);
-        for step in 0..self.steps() {
-            let block = step_block(
-                step,
-                self.levels,
-                &exposed,
-                &mixes,
-                layout,
-                self.rows_from_bottom,
-            );
-            self.staged[step * BLOCK..][..std::mem::size_of::<StepBlock>()]
-                .copy_from_slice(bytes_of(&block));
-            self.corners[step] = layout.level(chain_step(step, self.levels).0).corner;
-        }
-        let corner = layout.level(0).corner;
-        let intensity = match bloom.blend {
-            Blend::Mix => bloom.intensity.clamp(0.0, 1.0),
-            Blend::Add | Blend::Screen => bloom.intensity.max(0.0),
-        };
-        let block = FinalBlock {
-            glow: [
-                corner.0 as f32,
-                corner.1 as f32,
-                intensity,
-                bloom.blend.code(),
-            ],
-        };
-        self.staged[FINAL_OFFSET as usize..].copy_from_slice(bytes_of(&block));
-    }
-
-    /// Records step `step` inside the render pass that the render graph began into its target:
-    /// one triangle over the step's corner.
-    pub(crate) fn record(&self, list: &mut DrawList, step: usize) -> Result<(), RecordError> {
-        let (draw, blend) = self
-            .pipelines
-            .expect("bloom asks for its pipelines before it records");
-        let up = chain_step(step, self.levels).2;
-        let (width, height) = self.corners[step];
-        set_corner(list, (width, height))?;
-        draw_triangle(
-            list,
-            if up { blend } else { draw },
-            self.ids.first_group + step as u32,
-        )
-    }
-
-    /// The uniform buffer and the sampler, which the final pass's group binds too.
-    pub(crate) fn ids(&self) -> BloomIds {
-        self.ids
-    }
-
-    /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
-    /// replaced the GPU. The pipelines keep their ids, which the cache creates again.
-    pub(crate) fn reset_gpu(&mut self) {
+    fn reset_gpu(&mut self) {
         self.forget_sources();
         self.created = false;
         self.staged_for = None;
     }
 
-    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
-    /// A pass that sits out that frame then binds the new ones at its next draw.
-    pub(crate) fn forget_sources(&mut self) {
+    fn forget_sources(&mut self) {
         self.bound = [0; STEPS];
+    }
+}
+
+impl FrameStep for BloomPass {
+    const ID: StepId = StepId::Bloom;
+
+    /// A new base size makes the levels' targets again. The governor's halvings change only what the
+    /// frames draw.
+    fn layout(frame: &BloomFrame) -> u32 {
+        frame.chain.size
+    }
+
+    /// A step down into each level, the first from the scene's color and each later one from the
+    /// level above as the steps before it leave it. Then a step up into each level but the last,
+    /// which reads the level below and blends into its own.
+    #[optimize(size)]
+    fn declare(frame: &BloomFrame, graph: &mut Declare<'_>) {
+        let size = frame.chain.size;
+        let levels = declared_levels(size);
+        for step in 0..2 * levels - 1 {
+            let (level, source, up) = chain_step(step, levels);
+            let target = BLOOM_LEVELS[level];
+            let name = if up { BLOOM_UP } else { BLOOM_DOWN }[level];
+            let pass = Pass::new(name, PassKind::Fullscreen).size(level_size(size, level));
+            let pass = if up {
+                pass.reads(BLOOM_LEVELS[level + 1]).writes(target)
+            } else {
+                let pass = pass.creates(target, Target::color(FORMAT));
+                match source {
+                    Some(source) => pass.reads_so_far(BLOOM_LEVELS[source]),
+                    None => pass.reads(graph.glow_color()),
+                }
+            };
+            graph.add(pass);
+        }
+    }
+
+    /// Draws one triangle over the step's corner.
+    fn record(
+        &self,
+        list: &mut DrawList,
+        pass: u8,
+        _builder: BuilderPart<'_>,
+    ) -> Result<(), RecordError> {
+        let step = usize::from(pass);
+        let (down, up) = self
+            .pipelines
+            .expect("bloom asks for its pipelines before it records");
+        let steps_up = chain_step(step, self.levels).2;
+        set_corner(list, self.corners[step])?;
+        draw_triangle(
+            list,
+            if steps_up { up } else { down },
+            self.ids.first_group + u32::from(pass),
+        )
+    }
+
+    /// False for a step that the frame drops, as the governor's halving drops the last level.
+    fn draws(&self, pass: u8) -> bool {
+        step_draws(usize::from(pass), self.levels, self.active)
+    }
+
+    fn label(pass: u8) -> (PassRole, u32) {
+        (PassRole::Bloom, u32::from(pass))
+    }
+
+    fn scope(pass: u8) -> u32 {
+        scope::of(scope::BLOOM, u32::from(pass))
     }
 }
 
@@ -1256,12 +1375,13 @@ mod tests {
             sampler: 2,
             first_group: 3,
         };
-        let mut pass = BloomPass::new(ids, 512, false);
-        let mut pipelines = PipelineCache::default();
-        pass.request_pipelines(&mut pipelines);
+        let mut pass = BloomPass::new(ids, StepDevice::webgpu(1));
         let mut list = DrawList::with_capacity(4096);
         let mut arena = UploadArena::default();
-        let sources = [7; STEPS];
+        let sources = BloomSources {
+            color: 7,
+            levels: [7; LEVELS],
+        };
         let mut frame = |pass: &mut BloomPass, list: &mut DrawList, scale, halvings| {
             list.clear();
             arena.begin_frame().unwrap();
@@ -1269,15 +1389,20 @@ mod tests {
                 size: 512,
                 halvings,
             };
-            pass.prepare(
+            pass.upload(
                 list,
                 &mut arena,
-                (1920, 1080),
-                scale,
-                chain,
-                (Bloom::default(), 1.0),
-                &sources,
-                false,
+                StepInput {
+                    canvas: (1920, 1080),
+                    scale,
+                    textures_made: false,
+                    draws: true,
+                },
+                &BloomFrame {
+                    bloom: Bloom::default(),
+                    chain,
+                },
+                sources,
             )
             .unwrap();
         };
