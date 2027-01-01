@@ -125,6 +125,7 @@ use crate::frame::{
     unbound_buffer_bytes,
 };
 use crate::frame_graph::{DrawnViews, FrameGraph, PrepassColor, Role, ShadowPasses, TilePasses};
+use crate::frame_step::StepView;
 use crate::graph::{GraphError, RenderGraph, RenderScale};
 use crate::light_grid::{LightGrid, LightGrids, LightLimits};
 use crate::materials::{MATERIAL_FLOATS, MATERIAL_TEXELS};
@@ -1593,16 +1594,13 @@ impl CpuCulledRenderer {
         );
         self.graph
             .set_bloom(self.settings.bloom(), self.settings.bloom_chain());
-        self.graph.set_dof(
-            self.settings
-                .dof_frame(input.scene, input.parity(), input.canvas),
-        );
+        let view = StepView {
+            scene: input.scene,
+            parity: input.parity(),
+            canvas: input.canvas,
+        };
+        self.graph.set_steps(&self.settings, &view);
         self.graph.set_motion_blur(self.settings.motion_blur_frame(
-            input.scene,
-            input.parity(),
-            input.canvas,
-        ));
-        self.graph.set_fog_volume(self.settings.fog_volume_frame(
             input.scene,
             input.parity(),
             input.canvas,
@@ -2685,9 +2683,9 @@ impl CpuCulledRenderer {
                         culling.patch_view(frame, ViewId::CAMERA),
                     )
                 }
-                // The fog's light step and the transparency layers' composites read the camera's
+                // A feature's pass that reads the scene's lights, and the transparency layers' composites read the camera's
                 // frame values.
-                Role::FogLight(_) | Role::WeightedComposite | Role::MomentComposite => {
+                Role::Step(..) | Role::WeightedComposite | Role::MomentComposite => {
                     let slot = opaque.frame_slot(ViewId::CAMERA);
                     let group =
                         ids::frame_group(ViewId::CAMERA) + light_textures.slot(ViewId::CAMERA);

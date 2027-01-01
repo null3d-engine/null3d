@@ -1,0 +1,414 @@
+//! The interface of a renderer feature that the frame graph records itself, such as the volumetric
+//! fog or depth of field (D-180). A feature is one module: it implements [`FrameStep`] on its pass
+//! and takes one line in [`frame_steps!`]. The frame graph keeps a [`StepSlot`] for each, and its
+//! functions walk the list, so a new feature adds no branch to them.
+
+use std::fmt::Debug;
+
+use null3d_core::scene::SceneStorage;
+use null3d_gpu::drawlist::DrawList;
+use null3d_gpu::pass_role::PassRole;
+
+use crate::dof::{DofIds, DofPass};
+use crate::fog_volume::{FogVolumeIds, FogVolumePass};
+use crate::frame::{RecordError, SceneSettings, UploadArena};
+use crate::frame_graph::{Declare, Planned};
+use crate::graph::RenderScale;
+use crate::id_table::IdRow;
+use crate::pipelines::PipelineCache;
+
+/// What a feature's pipelines and blocks follow for as long as the scene's targets stand.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StepDevice {
+    /// The samples of the scene depth that the steps read. WebGL2 has no multisampled textures:
+    /// its backend gives the steps a copy of one sample.
+    pub(crate) samples: u32,
+    /// True on WebGL2, which counts rows from the bottom.
+    pub(crate) rows_from_bottom: bool,
+}
+
+/// The frame that a feature finds its settings for: the scene's positions of `parity`, and a canvas
+/// of `canvas` pixels.
+pub(crate) struct StepView<'a> {
+    pub(crate) scene: &'a SceneStorage,
+    pub(crate) parity: usize,
+    pub(crate) canvas: (u32, u32),
+}
+
+/// What an upload takes from the frame beside the feature's own settings.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StepInput {
+    pub(crate) canvas: (u32, u32),
+    pub(crate) scale: RenderScale,
+    /// True when the frame made the plan's textures again, so each bind group is stale.
+    pub(crate) textures_made: bool,
+    /// False for a frame that loads only.
+    pub(crate) draws: bool,
+}
+
+/// A feature whose passes the frame graph records itself. Its passes are numbered from 0, in the
+/// order that it declares them.
+pub(crate) trait FrameStep: Sized + Debug {
+    /// The feature's place in the list.
+    const ID: StepId;
+    /// The most bytes that the feature uploads in one frame.
+    const UPLOAD_BYTES: usize;
+    /// The ids of the GPU objects that the feature owns.
+    type Ids: Copy + Debug;
+    /// What the feature draws with in a frame.
+    type Frame: Copy + Debug;
+    /// The textures that the passes read, found by name once for each compile of the graph.
+    type Sources: Copy + Debug;
+
+    fn new(ids: Self::Ids, device: StepDevice) -> Self;
+
+    /// What the scene's settings ask the feature to draw in the frame `view`, or `None` while it
+    /// is off.
+    fn frame(settings: &SceneSettings, view: &StepView<'_>) -> Option<Self::Frame>;
+
+    /// A number that changes when the passes of `frame` need another declaration, as for another
+    /// size of their targets.
+    fn layout(_frame: &Self::Frame) -> u32 {
+        0
+    }
+
+    /// Declares the feature's passes for `frame`.
+    fn declare(frame: &Self::Frame, graph: &mut Declare<'_>);
+
+    /// Finds the textures that the declared passes read.
+    fn sources(textures: &Planned<'_>) -> Self::Sources;
+
+    /// Asks `pipelines` for the pipelines of `frame`. Returns true when the passes can draw, by
+    /// `pipelines_built`, the newest frame whose pipelines are all built.
+    fn request_pipelines(
+        &mut self,
+        frame: &Self::Frame,
+        pipelines: &mut PipelineCache,
+        pipelines_built: u32,
+    ) -> bool;
+
+    /// Makes the objects that the GPU lacks, uploads the blocks for `frame`, and binds the passes to
+    /// `sources`.
+    fn upload(
+        &mut self,
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+        input: StepInput,
+        frame: &Self::Frame,
+        sources: Self::Sources,
+    ) -> Result<(), RecordError>;
+
+    /// Records pass `pass` inside the render pass that the frame graph began. `bind_camera` binds
+    /// the camera's frame group at index 0 under the pipeline that is set, for a pass that reads the
+    /// scene's lights and shadows.
+    fn record(
+        &self,
+        list: &mut DrawList,
+        pass: u8,
+        bind_camera: BindCamera<'_>,
+    ) -> Result<(), RecordError>;
+
+    /// False for a declared pass that this frame leaves out.
+    fn draws(&self, _pass: u8) -> bool {
+        true
+    }
+
+    /// The label of pass `pass` in the draw list: its role, and its place among the passes of that
+    /// role.
+    fn label(pass: u8) -> (PassRole, u32);
+
+    /// The GPU scope of pass `pass`, by which the timings name it.
+    fn scope(pass: u8) -> u32;
+
+    /// Tells the feature that the next frames do not draw it.
+    fn rest(&mut self) {}
+
+    /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
+    /// replaced the GPU. The pipelines keep their ids, which the cache creates again.
+    fn reset_gpu(&mut self);
+
+    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
+    /// A pass that sits out that frame then binds the new ones at its next draw.
+    fn forget_sources(&mut self);
+}
+
+/// Binds the camera's frame group, which the frame builder records.
+pub(crate) type BindCamera<'a> = &'a mut dyn FnMut(&mut DrawList) -> Result<(), RecordError>;
+
+/// A value that a frame finds in the compiled plan, once for each [`PlanStamp`]: the stamp it was
+/// found at, and the value. A frame whose graph compiled since, or whose textures moved since,
+/// finds it again, and so does one after [`CompileCache::clear`]. The stamp lives here for every
+/// such value, so no finder carries a comparison of its own.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CompileCache<T> {
+    found: Option<(PlanStamp, T)>,
+}
+
+/// The compile of the graph and the make of its textures that a value found in the plan holds
+/// for. A texture's id follows the slot that holds it, and a make can move a texture to another
+/// slot without a compile, as a new canvas size does, or after the compile that a value was found
+/// in, as an early compile allows.
+pub(crate) type PlanStamp = (u32, u32);
+
+impl<T> Default for CompileCache<T> {
+    fn default() -> Self {
+        Self { found: None }
+    }
+}
+
+impl<T: Copy> CompileCache<T> {
+    /// The value, from `find` when it was not found at this stamp yet.
+    pub(crate) fn get_or(&mut self, stamp: PlanStamp, find: impl FnOnce() -> T) -> T {
+        if let Some((at, value)) = self.found
+            && at == stamp
+        {
+            return value;
+        }
+        let value = find();
+        self.found = Some((stamp, value));
+        value
+    }
+
+    /// Forgets the value, as when the textures that it names are gone.
+    pub(crate) fn clear(&mut self) {
+        self.found = None;
+    }
+
+    /// The value that the last compile found, or `None` before one did.
+    pub(crate) fn last(&self) -> Option<T> {
+        self.found.map(|(_, value)| value)
+    }
+}
+
+/// What the frame graph keeps of one feature.
+#[derive(Debug)]
+pub(crate) struct StepSlot<T: FrameStep> {
+    ids: T::Ids,
+    /// The feature's pass, once the sketch first turns it on.
+    pass: Option<T>,
+    /// What the feature draws with in the frame, while the sketch turns it on.
+    frame: Option<T::Frame>,
+    /// True once the pipelines draw: built, after the frame whose list created them was drawn.
+    built: bool,
+    /// The layout that the graph declared the passes for, while they are declared.
+    declared: Option<u32>,
+    sources: CompileCache<T::Sources>,
+}
+
+impl<T: FrameStep> StepSlot<T> {
+    fn new(ids: T::Ids) -> Self {
+        Self {
+            ids,
+            pass: None,
+            frame: None,
+            built: false,
+            declared: None,
+            sources: CompileCache::default(),
+        }
+    }
+
+    /// True while the sketch turns the feature on.
+    pub(crate) fn wanted(&self) -> bool {
+        self.frame.is_some()
+    }
+
+    /// True while the feature draws: the sketch turned it on, and its pipelines are built.
+    pub(crate) fn draws(&self) -> bool {
+        self.wanted() && self.built
+    }
+
+    /// True while the graph's passes hold the feature's.
+    pub(crate) fn declared(&self) -> bool {
+        self.declared.is_some()
+    }
+
+    /// Turns the feature on with what the next frames draw it with, or off with `None`. Returns true
+    /// when the graph must declare its passes again: when the feature starts or stops drawing, or
+    /// its passes need another layout. Other settings change only the blocks.
+    pub(crate) fn set(&mut self, frame: Option<T::Frame>) -> bool {
+        let drew = self.draws();
+        self.frame = frame;
+        if !self.draws()
+            && let Some(pass) = self.pass.as_mut()
+        {
+            pass.rest();
+        }
+        self.draws() != drew
+            || (self.declared() && self.frame.as_ref().map(T::layout) != self.declared)
+    }
+
+    /// Asks for the pipelines of the frame while the feature is on. Returns true when the graph must
+    /// declare its passes again, as the feature starts or stops drawing.
+    pub(crate) fn request_pipelines(
+        &mut self,
+        device: StepDevice,
+        pipelines: &mut PipelineCache,
+        pipelines_built: u32,
+    ) -> bool {
+        let drew = self.draws();
+        let ids = self.ids;
+        self.built = self.frame.as_ref().is_some_and(|frame| {
+            self.pass
+                .get_or_insert_with(|| T::new(ids, device))
+                .request_pipelines(frame, pipelines, pipelines_built)
+        });
+        self.draws() != drew
+    }
+
+    /// Notes whether the graph's next passes hold the feature's. Returns the frame to declare them
+    /// for, or `None` while the feature does not draw.
+    pub(crate) fn declare(&mut self) -> Option<T::Frame> {
+        let frame = self.frame.filter(|_| self.built);
+        self.declared = frame.as_ref().map(T::layout);
+        frame
+    }
+
+    /// The frame and the sources to upload for, while the passes are declared.
+    pub(crate) fn upload_of(&self) -> Option<(T::Frame, CompileCache<T::Sources>)> {
+        let frame = self.frame.filter(|_| self.declared())?;
+        Some((frame, self.sources))
+    }
+
+    /// Uploads `frame` with the sources that `found` holds.
+    pub(crate) fn upload(
+        &mut self,
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+        input: StepInput,
+        frame: &T::Frame,
+        (found, sources): (CompileCache<T::Sources>, T::Sources),
+    ) -> Result<(), RecordError> {
+        self.sources = found;
+        self.pass
+            .as_mut()
+            .expect(RUNS_DECLARED)
+            .upload(list, arena, input, frame, sources)
+    }
+
+    fn upload_bound(&self) -> usize {
+        if self.wanted() { T::UPLOAD_BYTES } else { 0 }
+    }
+
+    /// Drops the pass, as its pipelines draw into other targets than the scene's now.
+    fn restart(&mut self) {
+        self.pass = None;
+        self.built = false;
+    }
+
+    fn pass(&self) -> &T {
+        self.pass.as_ref().expect(RUNS_DECLARED)
+    }
+}
+
+const RUNS_DECLARED: &str = "a feature's passes run once they are declared";
+
+/// Names the features that the frame graph records through [`FrameStep`], each with its pass and the
+/// pass's ids. A new feature adds one line.
+macro_rules! frame_steps {
+    ($($(#[$doc:meta])* $name:ident: $id:ident($pass:ty, $ids:ident);)*) => {
+        /// A feature that the frame graph records through [`FrameStep`].
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub(crate) enum StepId { $($(#[$doc])* $id),* }
+
+        /// The ids of the features' GPU objects.
+        #[derive(Clone, Copy, Debug)]
+        pub(crate) struct StepIds { $(pub(crate) $name: $ids),* }
+
+        impl StepIds {
+            /// Takes the ids of every feature from `ids`.
+            pub(crate) const fn take(ids: &mut IdRow) -> Self {
+                Self { $($name: $ids::take(ids)),* }
+            }
+        }
+
+        /// The features that the frame graph records through [`FrameStep`].
+        #[derive(Debug)]
+        pub(crate) struct Steps { $($(#[$doc])* pub(crate) $name: StepSlot<$pass>),* }
+
+        impl Steps {
+            pub(crate) fn new(ids: StepIds) -> Self {
+                Self { $($name: StepSlot::new(ids.$name)),* }
+            }
+
+            /// Sets what each feature draws with in the next frame, from the scene's `settings`, or
+            /// turns every one off without HDR color, as on the 8-bit path. Returns true when the
+            /// graph must declare its passes again.
+            pub(crate) fn set_frames(
+                &mut self,
+                settings: &SceneSettings,
+                view: &StepView<'_>,
+                hdr: bool,
+            ) -> bool {
+                let mut again = false;
+                $(again |= self.$name.set(
+                    if hdr { <$pass as FrameStep>::frame(settings, view) } else { None },
+                );)*
+                again
+            }
+
+            /// The most bytes that the features upload in one frame.
+            pub(crate) fn upload_bound(&self) -> usize {
+                0 $(+ self.$name.upload_bound())*
+            }
+
+            /// Drops every feature's pass, as the scene's targets changed their format or samples.
+            pub(crate) fn restart(&mut self) {
+                $(self.$name.restart();)*
+            }
+
+            pub(crate) fn reset_gpu(&mut self) {
+                $(if let Some(pass) = self.$name.pass.as_mut() {
+                    pass.reset_gpu();
+                })*
+            }
+
+            pub(crate) fn forget_sources(&mut self) {
+                $(if let Some(pass) = self.$name.pass.as_mut() {
+                    pass.forget_sources();
+                })*
+            }
+
+            /// Records pass `pass` of `step` (see [`FrameStep::record`]).
+            pub(crate) fn record(
+                &self,
+                list: &mut DrawList,
+                (step, pass): (StepId, u8),
+                bind_camera: BindCamera<'_>,
+            ) -> Result<(), RecordError> {
+                match step {
+                    $(StepId::$id => self.$name.pass().record(list, pass, bind_camera)),*
+                }
+            }
+
+            /// False for a declared pass that this frame leaves out.
+            pub(crate) fn draws(&self, step: StepId, pass: u8) -> bool {
+                match step {
+                    $(StepId::$id => self.$name.pass().draws(pass)),*
+                }
+            }
+        }
+
+        impl StepId {
+            /// The label of pass `pass` in the draw list (see [`FrameStep::label`]).
+            pub(crate) fn label(self, pass: u8) -> (PassRole, u32) {
+                match self {
+                    $(Self::$id => <$pass as FrameStep>::label(pass)),*
+                }
+            }
+
+            /// The GPU scope of pass `pass`.
+            pub(crate) fn scope(self, pass: u8) -> u32 {
+                match self {
+                    $(Self::$id => <$pass as FrameStep>::scope(pass)),*
+                }
+            }
+        }
+    };
+}
+
+frame_steps! {
+    /// Depth of field (see [`crate::dof`]).
+    dof: Dof(DofPass, DofIds);
+    /// The volumetric fog (see [`crate::fog_volume`]).
+    fog: Fog(FogVolumePass, FogVolumeIds);
+}

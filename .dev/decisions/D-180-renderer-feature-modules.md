@@ -1,6 +1,6 @@
 # D-180: One module per renderer feature
 
-Status: decided by the owner, and under way before 1.0. Built: the recorded frames of step 1, the shared helpers of step 2 (one per-compile cache, one built-state update and one clamp sampler), and the ids of step 3: each pass takes its ids from one row, both builders take the shared passes' ids through one function, and a test checks that no two ranges overlap. The templates of step 4: both backends read one list of rows, and a test compares it with the shader manifest. Task: code review findings M-9, R-16, R-17 and GPU-8.
+Status: decided by the owner, and under way before 1.0. Built: the recorded frames of step 1, the shared helpers of step 2 (one per-compile cache, one built-state update and one clamp sampler), and the ids of step 3: each pass takes its ids from one row, both builders take the shared passes' ids through one function, and a test checks that no two ranges overlap. The templates of step 4: both backends read one list of rows, and a test compares it with the shader manifest. The step interface of step 5, which the volumetric fog and depth of field use. Task: code review findings M-9, R-16, R-17 and GPU-8.
 
 Summary: Each frame-graph step gets one module behind one internal trait, with GPU ids from one table and one template descriptor for both GPU paths. A feature touches 20 to 30 places in `frame_graph.rs` and four hand-kept tables, where 200 of 305 renderer conflict hunks (66%) fell. The twelve landings take about 14 helper-days.
 
@@ -111,63 +111,72 @@ Each step that the frame graph records itself implements one internal trait. The
 
 ```rust
 pub(crate) trait FrameStep: Sized {
-    /// What the step draws with in a frame, from the scene's settings.
-    type Frame: Copy + PartialEq;
-    /// The textures that the step reads, found by name once per compile of the graph.
-    type Sources: Copy;
-    /// The ids of the GPU objects that the step owns.
-    type Ids: Copy;
-    /// The most bytes that the step uploads in one frame.
+    /// The feature's place in the list.
+    const ID: StepId;
+    /// The most bytes that the feature uploads in one frame.
     const UPLOAD_BYTES: usize;
+    /// The ids of the GPU objects that the feature owns.
+    type Ids: Copy;
+    /// What the feature draws with in a frame.
+    type Frame: Copy;
+    /// The textures that the passes read, found by name once per compile of the graph.
+    type Sources: Copy;
 
-    fn new(ids: Self::Ids, device: &StepDevice) -> Self;
-    fn frame(settings: &SceneSettings, view: &FrameView) -> Option<Self::Frame>;
-    fn declare(&self, frame: &Self::Frame, graph: &mut Declare<'_>);
+    fn new(ids: Self::Ids, device: StepDevice) -> Self;
+    fn frame(settings: &SceneSettings, view: &StepView<'_>) -> Option<Self::Frame>;
+    /// A number that changes when the passes need another declaration.
+    fn layout(_frame: &Self::Frame) -> u32 { 0 }
+    fn declare(frame: &Self::Frame, graph: &mut Declare<'_>);
+    fn sources(textures: &Planned<'_>) -> Self::Sources;
     fn request_pipelines(&mut self, frame: &Self::Frame, cache: &mut PipelineCache, built: u32) -> bool;
-    fn sources(planned: &Planned<'_>) -> Self::Sources;
-    fn upload(&mut self, frame: &Self::Frame, sources: &Self::Sources, cx: &mut Upload<'_>) -> Result<(), RecordError>;
-    fn record(&self, pass: u8, cx: &mut Record<'_>) -> Result<(), RecordError>;
+    fn upload(&mut self, list: &mut DrawList, arena: &mut UploadArena, input: StepInput,
+              frame: &Self::Frame, sources: Self::Sources) -> Result<(), RecordError>;
+    fn record(&self, list: &mut DrawList, pass: u8, bind_camera: BindCamera<'_>) -> Result<(), RecordError>;
     fn draws(&self, _pass: u8) -> bool { true }
+    fn label(pass: u8) -> (PassRole, u32);
+    fn scope(pass: u8) -> u32;
+    /// The next frames do not draw the feature.
+    fn rest(&mut self) {}
     fn reset_gpu(&mut self);
+    fn forget_sources(&mut self);
 }
 ```
 
-A generic holder keeps what `FrameGraph` now holds six times over:
+A generic holder keeps what `FrameGraph` held once for each feature:
 
 ```rust
-pub(crate) struct Step<T: FrameStep> {
-    pass: Option<T>,                   // made when the step is first wanted
-    frame: Option<T::Frame>,
-    state: StepState,                  // wanted, built, declared
+pub(crate) struct StepSlot<T: FrameStep> {
+    ids: T::Ids,
+    pass: Option<T>,                   // made when the feature is first wanted
+    frame: Option<T::Frame>,           // wanted
+    built: bool,
+    declared: Option<u32>,             // the layout that the passes are declared for
     sources: CompileCache<T::Sources>,
 }
 ```
 
-One macro list in `frame_graph.rs` names every step, in the order the frame uploads them today:
+`Declare` and `Planned` are the trait's narrow views of the graph. The first adds passes and keeps textures, and the second finds the ids of the planned textures. A feature's module reads no field of `FrameGraph`.
+
+One macro list in `frame_step.rs` names every feature, with its pass and the pass's ids:
 
 ```rust
 frame_steps! {
-    ao: AoPass,
-    dof: DofPass,
-    exposure: ExposurePass,
-    fog: FogVolumePass,
-    transmission: TransmissionCopy,
-    weighted: WeightedComposite,
-    particle_depth: ParticleDepthCopy,
+    dof: Dof(DofPass, DofIds);
+    fog: Fog(FogVolumePass, FogVolumeIds);
 }
 ```
 
-The macro writes the `Steps` struct, a `StepId` enum, and the loops in `request_pipelines`, `upload`, `record`, `reset_gpu` and `upload_bound`. The dispatch is a `match` over `StepId`, so the compiler inlines each call as it does now. `Role` keeps the passes of the scene and gains one variant, `Role::Step(StepId, u8)`, in place of `Bloom(u8)`, `Ao(u8)`, `Dof(u8)`, the four fog roles and the copies.
+The macro writes the `Steps` struct, a `StepId` enum, and the loops for the settings, `record`, `draws`, `reset_gpu`, `forget_sources` and `upload_bound`. While other features stay in the graph's own functions, `request_pipelines`, `upload` and `declare` name each feature in one line, at the place that keeps the recorded frames the same. Those lines become loops once the last feature moves. The dispatch is a `match` over `StepId`, so the compiler inlines each call as it does now. `Role` keeps the passes of the scene and gains one variant, `Role::Step(StepId, u8)`, in place of `Bloom(u8)`, `Ao(u8)`, `Dof(u8)`, the four fog roles and the copies.
 
 The post chain gets one place too. One ordered list names the steps that read and write the scene's color: the fog, the effects, depth of field, then bloom and the final pass. `declare` walks it, and each step reads the output of the step before it. A new post step adds one line to the chain.
 
-Some passes need the builder: the fog's light step binds the camera's frame group, and the weighted pass draws sorted rows. The builder's record callback then gets a hook named by its kind, such as `Hook::FrameGroup(ViewId)` or `Hook::SortedDraws(Rows)`. A builder gains an arm only for a new kind of hook.
+Some passes need the builder: the fog's light step binds the camera's frame group, and the weighted pass draws sorted rows. `record` takes a callback for the camera's frame group, and both builders serve it with one arm for `Role::Step`. Drawing sorted rows needs a second kind of callback, which comes with the weighted pass. A builder gains an arm only for a new kind of callback.
 
 The trait takes the shape of the public feature description that M3-R1 defines for add-on hooks ([D-202](D-202-one-feature-description.md)). That shape holds a frame point, declared reads and writes, the ready, quality, resize, reset and destroy callbacks, published outputs and lighting slots. Built-in steps and add-on features are then the same kind of node in the graph, while the trait stays crate-private. A built-in moves onto it only when it needs major work. M3-R1's test writes one built-in against the description first, which checks the shape before any migration.
 
 ### 2. One module per feature
 
-A step's module holds its trait impl, its ids, its settings, its frame from the scene's settings, its pass and texture names, and its tests. `SceneSettings` keeps one field per feature, of the module's settings type. Both builders call one shared function, `FrameGraph::set_frames(&settings, &view)`, in place of their own setter calls in two orders.
+A step's module holds its trait impl, its ids, its settings, its frame from the scene's settings, its pass and texture names, and its tests. `SceneSettings` keeps one field per feature, of the module's settings type. Both builders call one shared function, `FrameGraph::set_steps(&settings, &view)`, in place of their own setter calls in two orders.
 
 After the migration a post step like the lit fog touches:
 
@@ -268,8 +277,8 @@ Each step lands alone, through its own pull request, after the branch passes the
 | 2 | `CompileCache<T>`, `StepState`, `linear_clamp_sampler` | `frame_graph.rs`, seven pass modules | 0.5 | R-17's copies |
 | 3 | `IdRow`, one `take` per pass, one table per builder, the shared `SharedIds`, the fixture from the same function | both builders, `frame_graph.rs`, `id_table.rs`, `shared_ids.rs` | 1.5 | the hand-chained ids, 77 hunks |
 | 4 | The template macro, `templates.ts`, both backends read it, the parity test, `hdr` in the manifest | `drawlist.rs`, both backends, `device-shaders.ts`, `shaders.toml` | 1.5 | GPU-8, 28 hunks and the regenerate-only ones |
-| 5 | The `FrameStep` trait, `Step<T>`, `frame_steps!`, `Role::Step`, builder hooks, `set_frames`; the fog moves first | `frame_graph.rs`, `fog_volume.rs`, both builders | 2 | the hub-function pattern |
-| 6 | Depth of field, the exposure meter | `dof.rs`, `exposure.rs`, `frame_graph.rs` | 1 | |
+| 5 | The `FrameStep` trait, `StepSlot<T>`, `frame_steps!`, `Role::Step`, the builder's callback, `set_steps`; the fog and depth of field move first, as two users prove the trait | `frame_step.rs`, `frame_graph.rs`, `fog_volume.rs`, `dof.rs`, both builders | 2 | the hub-function pattern |
+| 6 | The exposure meter | `exposure.rs`, `frame_graph.rs` | 0.5 | |
 | 7 | The transmission copy, the particle depth copy, the weighted composite | three modules, `frame_graph.rs` | 1 | the three wanted, built and declared copies |
 | 8 | Ambient occlusion, then bloom | `ao.rs`, `bloom.rs`, `frame_graph.rs` | 1.5 | |
 | 9 | The custom effects, the full-screen passes, the view copies, then the final pass and its two steps | `effects.rs`, `fullscreen.rs`, `view_copy.rs`, `final_pass.rs`, `frame_graph.rs` | 2 | the last hub branches; R-02's two decisions in one place |

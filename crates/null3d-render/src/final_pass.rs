@@ -581,6 +581,7 @@ impl FinalPass {
     /// Records the creation of the settings buffer, the blank color grading table and the blank
     /// outline texture, each of one texel, and the table's linear sampler, which clamps at the
     /// table's edges.
+    #[optimize(size)]
     fn create_objects(list: &mut DrawList, ids: FinalIds) -> Result<(), RecordError> {
         list.push(
             Op::CreateBuffer,
