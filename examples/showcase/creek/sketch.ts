@@ -970,7 +970,7 @@ export default defineSketch(async (ctx) => {
 	/**
 	 * Lightens the garden in the lowest quality tier without touching the four presets: the air goes
 	 * clear and the lit shafts leave, the far air loses its haze, the sun's shadows harden, the
-	 * probe grid leaves, the depth prepass leaves and the litter decals hide; the water add-on,
+	 * probe grid leaves and the litter decals hide; the water add-on,
 	 * the plants and the cloud sea have their own tier cuts. Each cut comes back when the tier ends.
 	 */
 	const applyTier = (): void => {
@@ -978,16 +978,18 @@ export default defineSketch(async (ctx) => {
 		disc.angularSize = cuts.angularSize;
 		sun.setShadow(disc);
 		stage.setAerialPerspective(cuts.aerialPerspective);
-		// The tier's own choice adds no prepass draw of the opaque geometry: D-550 measured no gain
-		// from it in this garden. Above the tier, WebGL2 keeps its prepass and WebGPU draws none.
-		void quality.set({
-			depthPrepass:
-				PREPASS_SWITCH === 'on'
-					? true
-					: PREPASS_SWITCH === 'off'
-						? false
-						: (cuts.prepass ?? ctx.engine.capabilities.tier === 'webgl2'),
-		});
+		// In the tier the engine chooses the depth prepass: on for a tablet with 4 GB that starts in
+		// the tier on WebGPU, and off on WebGL2. Above the tier each GPU path keeps its own value (on
+		// for WebGL2, off for WebGPU). `?prepass=on|off` fixes it for a cost run.
+		if (PREPASS_SWITCH !== null || !tier)
+			void quality.set({
+				depthPrepass:
+					PREPASS_SWITCH === 'on'
+						? true
+						: PREPASS_SWITCH === 'off'
+							? false
+							: ctx.engine.capabilities.tier === 'webgl2',
+			});
 		if (cuts.bounce) {
 			bounce ??= makeBounce();
 			bounce?.update();

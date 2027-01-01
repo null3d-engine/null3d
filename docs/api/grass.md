@@ -78,7 +78,7 @@ Grass counts follow the preset.
 
 The tufts stand on `height(x, z)` and skip ground steeper than `maxSlope`. They also skip ground that `mask` refuses, such as water or a footprint, and ground that `where` refuses, such as a road. A tuft grows only where both allow it.
 
-`count` is the tufts at the High preset. Low, Medium and Ultra draw 0.35, 0.6 and 1.25 of it. `createGrass` fits the engine's starting preset, and `grass.fit(preset)` takes a new one. A page that offers a preset menu changes the cover and the sway distance together:
+`count` is the tufts at the High preset. Low, Medium and Ultra draw 0.35, 0.6 and 1.25 of it, and the engine's lowest quality tier draws 0.6 of the preset's share. `createGrass` fits the engine's starting preset, and `grass.fit(preset)` takes a new one. A page that offers a preset menu changes the cover and the sway distance together:
 
 ```ts
 quality.onChange(() => {

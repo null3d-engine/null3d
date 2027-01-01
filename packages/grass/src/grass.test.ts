@@ -461,6 +461,15 @@ describe('the grass batches', () => {
 		expect(high.materials[0]?.diffuseTransmission).toBeGreaterThan(0);
 	});
 
+	test('the lowest quality tier draws six tenths of the preset share', async () => {
+		const low = context('low', true);
+		const grass = await createGrass(low.ctx, field);
+		const b = low.made[0] as ReturnType<typeof batch>;
+		expect(b.active).toBe(21);
+		grass.fit('medium');
+		expect(b.active).toBe(36);
+	});
+
 	test('the High count fills the hill and each preset draws its share', async () => {
 		const { ctx, made } = context('high');
 		const grass = await createGrass(ctx, field);
