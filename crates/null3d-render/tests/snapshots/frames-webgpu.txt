@@ -1,0 +1,96 @@
+HDR | nothing | 1702 | 32730eb3acfacb00
+HDR | the skin's blur | 1926 | 441237bb1fb987c4
+HDR | ambient occlusion | 2109 | a97133bd2f14abf1
+HDR | contact shadows | as ambient occlusion
+HDR | bounce light | 2313 | 024b524701e4ca38
+HDR | reflections | 2441 | 6f0947b126a3f9e7
+HDR | bloom | 2528 | d891fc0c971eeb9b
+HDR | depth of field | 1897 | 54174f9ac3264252
+HDR | motion blur | 2135 | 6dadbdedfb95ea27
+HDR | temporal anti-aliasing | 2046 | 6856fd07c84f58c4
+HDR | the temporal upscale | 2035 | 572f09bf2d2fd26d
+HDR | soft sun shadows | 1806 | 0a068c2b90675739
+HDR | automatic exposure | 1796 | fd1835123e84da33
+HDR | local exposure | 1845 | d80a368e0d88fb51
+HDR | volumetric fog | 1921 | b7c190dd10aa9ec6
+HDR | outlines | 1816 | 6b1550828c7c5c93
+HDR | the depth prepass | 1890 | 572668f65d6f14fe
+HDR | a custom effect | 1773 | a7966b68263089c1
+HDR | a decal | 1825 | 3892750cc8d7c7e7
+HDR | the weighted layer | 1875 | aa1bd50f130d862a
+HDR | the one-sample layer | 1742 | 4a90029f13e2344e
+HDR | particles | 1732 | 984e1379c8346a56
+HDR | capsule shadows | 2173 | 80b1017cd8ff393c
+HDR | lamps | 1860 | d593c22aa7753060
+HDR | the motion view | 1942 | 40e3e6721d33cde3
+HDR | the physical sky with clouds | 1979 | f0e83a706b2fcfab
+HDR | cloud shadows | 1923 | 25988d97d20677b7
+HDR | a mirror | 2134 | 2944d055f6dfa383
+HDR | a full-screen pass | 1895 | 0ac2349d822e94ca
+HDR | a lower render scale | 1848 | d8b86472ef1aa39f
+HDR | every feature at once | 5537 | 7893757cd07be993
+HDR | moment transparency | 2215 | 1ee1d3d0edc8dc5c
+HDR, MSAA | nothing | 1711 | 61ef3fd4ea4ff98d
+HDR, MSAA | the skin's blur | 1937 | bf2198e814ac260f
+HDR, MSAA | ambient occlusion | 2118 | a41c097000740375
+HDR, MSAA | contact shadows | as ambient occlusion
+HDR, MSAA | bounce light | 2330 | 9492082863c79ffc
+HDR, MSAA | reflections | 2457 | 828d638adc321043
+HDR, MSAA | bloom | 2556 | 5c6e38e9c0e30a5f
+HDR, MSAA | depth of field | 1910 | 3f12f7adae0263c0
+HDR, MSAA | motion blur | 2152 | 5600aede7400c6b9
+HDR, MSAA | temporal anti-aliasing | 2061 | 050087f763fa218c
+HDR, MSAA | the temporal upscale | 1738 | cd0566d457e1a0a9
+HDR, MSAA | soft sun shadows | 1816 | ba2a5a4777cf89f2
+HDR, MSAA | automatic exposure | 1808 | 8594afb2f0612d76
+HDR, MSAA | local exposure | 1857 | 50201c6ad89f72cc
+HDR, MSAA | volumetric fog | 1936 | bc48cb29ad60aff1
+HDR, MSAA | outlines | 1825 | 6409db8478615c89
+HDR, MSAA | the depth prepass | 1899 | 372ca839be3a04cc
+HDR, MSAA | a custom effect | 1783 | 3aa43353b01cddf7
+HDR, MSAA | a decal | 1834 | c374a5c58fffa50c
+HDR, MSAA | the weighted layer | 1925 | 31e7cf9f688c5a0d
+HDR, MSAA | the one-sample layer | 1890 | 01a80a6fb66ace65
+HDR, MSAA | particles | 1742 | ee6c2cef4c3672cb
+HDR, MSAA | capsule shadows | 2183 | 9a800d93ebb83ca0
+HDR, MSAA | lamps | 1870 | 10b6ea1915fe6250
+HDR, MSAA | the motion view | 1955 | b925c432ef76bf5f
+HDR, MSAA | the physical sky with clouds | 1990 | 3afae9bd38aa68f2
+HDR, MSAA | cloud shadows | 1932 | d948ac0dd1fd94bc
+HDR, MSAA | a mirror | 2183 | 9bece4faf6b81e55
+HDR, MSAA | a full-screen pass | 1943 | 62da30f87db15fe3
+HDR, MSAA | a lower render scale | 1859 | 9f8160d54b94ad8a
+HDR, MSAA | every feature at once | 5489 | d48f482b12c9eb96
+HDR, MSAA | moment transparency | 2279 | f123e44a1c7ee3cd
+8-bit, MSAA | nothing | 1507 | 6756f36579258300
+8-bit, MSAA | the skin's blur | 1513 | cbd4de0b3962765e
+8-bit, MSAA | ambient occlusion | 1894 | 44fe24e150d3a269
+8-bit, MSAA | contact shadows | as ambient occlusion
+8-bit, MSAA | bounce light | as nothing
+8-bit, MSAA | reflections | 2233 | ccb597d965793d14
+8-bit, MSAA | bloom | as nothing
+8-bit, MSAA | depth of field | as nothing
+8-bit, MSAA | motion blur | 1512 | 2e40ba50e4868f57
+8-bit, MSAA | temporal anti-aliasing | as motion blur
+8-bit, MSAA | the temporal upscale | 1534 | a40f4b7eecb48b50
+8-bit, MSAA | soft sun shadows | 1612 | 4e708a0a32a0b7f3
+8-bit, MSAA | automatic exposure | as nothing
+8-bit, MSAA | local exposure | as nothing
+8-bit, MSAA | volumetric fog | as nothing
+8-bit, MSAA | outlines | 1645 | 4092f23e0298a468
+8-bit, MSAA | the depth prepass | 1675 | 65bd83ea1e4402e7
+8-bit, MSAA | a custom effect | as nothing
+8-bit, MSAA | a decal | 1630 | b117cfd2cbac4650
+8-bit, MSAA | the weighted layer | 1721 | cd810327b387fb9a
+8-bit, MSAA | the one-sample layer | 1686 | 6e42614c60506403
+8-bit, MSAA | particles | 1538 | 7389595716eafc17
+8-bit, MSAA | capsule shadows | 1959 | c0b940ffb6f532e4
+8-bit, MSAA | lamps | 1666 | 36ae0d9d9f62df9a
+8-bit, MSAA | the motion view | 1751 | d5f67c5f7e5fa3f9
+8-bit, MSAA | the physical sky with clouds | 1786 | 7c96a947012c3381
+8-bit, MSAA | cloud shadows | 1708 | f56f293c13050e3c
+8-bit, MSAA | a mirror | 2082 | fd75052e5ab7683b
+8-bit, MSAA | a full-screen pass | 1739 | 5f1f00f442338f67
+8-bit, MSAA | a lower render scale | 1639 | 738bb89d1084bb65
+8-bit, MSAA | every feature at once | 2890 | 43f30300500b3616
+8-bit, MSAA | moment transparency | 2075 | 78a79fdb4e516208

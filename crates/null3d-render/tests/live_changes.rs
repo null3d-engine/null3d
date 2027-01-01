@@ -6,112 +6,21 @@
 
 mod common;
 
-use common::{World, base_sphere};
-use null3d_core::handle::Handle;
-use null3d_core::lights::{POINT_CONE, SunShadow, VisibleLight, kind};
-use null3d_core::scene::{Command, flags};
-use null3d_gpu::caps::Capabilities;
+use common::World;
+use common::features::{FEATURES, Play, Switch};
+use null3d_core::lights::{POINT_CONE, VisibleLight, kind};
 use null3d_gpu::drawlist::{format, template};
-use null3d_gpu::mock::MockBackend;
 use null3d_render::ao::Ao;
 use null3d_render::background::{Background, BackgroundSource, Sky};
-use null3d_render::bloom::Bloom;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::debug_view::DebugView;
-use null3d_render::dof::Dof;
-use null3d_render::effects::{EFFECT_FLOATS, Effect, EffectMaps};
-use null3d_render::environment::Environment;
-use null3d_render::exposure::AutoExposure;
-use null3d_render::fog_volume::Volumetric;
-use null3d_render::frame::{CanvasOutput, FrameBuilder, SceneSettings};
+use null3d_render::effects::{EFFECT_FLOATS, EffectMaps};
+use null3d_render::frame::{CanvasOutput, FrameBuilder};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
-use null3d_render::local_exposure::LocalExposure;
-use null3d_render::materials::{Shading, feature};
 use null3d_render::mirror::Mirror;
-use null3d_render::motion_blur::MotionBlur;
-use null3d_render::outline::Outline;
 use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::physical_sky::Atmosphere;
-use null3d_render::probe_grid::ProbeGrid;
-use null3d_render::shadows::ShadowQuality;
-use null3d_render::ssr::Ssr;
-use null3d_render::taa::{Taa, Upscale};
 use null3d_render::view::{Fullscreen, PassSource, View, ViewNames, ViewTarget};
-
-type Switch = fn(&mut SceneSettings, bool);
-
-/// The features that draw with bind groups of their own, and the switch of each.
-const FEATURES: [(&str, Switch); 18] = [
-    ("nothing", |_, _| {}),
-    ("the skin's blur", |s, on| {
-        s.set_subsurface_taps(if on { 17 } else { 0 });
-    }),
-    ("ambient occlusion", |s, on| {
-        s.set_ao(on.then(Ao::default));
-        s.set_ao_scale(0.5);
-    }),
-    ("contact shadows", |s, on| {
-        s.set_contact_steps(if on { 8 } else { 0 });
-    }),
-    ("bounce light", |s, on| {
-        s.set_bounce_rays(if on { 8 } else { 0 });
-    }),
-    ("reflections", |s, on| {
-        s.set_ssr(on.then(Ssr::default));
-        s.set_ssr_scale(0.5);
-    }),
-    ("bloom", |s, on| s.set_bloom(on.then(Bloom::default))),
-    ("depth of field", |s, on| s.set_dof(on.then(Dof::default))),
-    ("motion blur", |s, on| {
-        s.set_motion_blur(on.then(MotionBlur::default));
-    }),
-    ("temporal anti-aliasing", |s, on| {
-        s.set_taa(on.then(Taa::default));
-    }),
-    ("the temporal upscale", |s, on| {
-        // A page that upscales always draws at a scale that can drop.
-        s.set_render_scaling(on);
-        s.set_taa(on.then(|| Taa {
-            upscale: Some(Upscale::default()),
-            ..Taa::default()
-        }));
-    }),
-    ("soft sun shadows", |s, on| {
-        s.set_shadow_quality(ShadowQuality {
-            soft_taps: if on { 24 } else { 0 },
-            ..ShadowQuality::default()
-        });
-        s.set_sun([0.0, -1.0, 0.0], [3.0; 3]);
-        s.set_sun_shadow(Some(SunShadow {
-            angular_size: if on { 0.05 } else { 0.0 },
-            ..common::sun_shadow(3)
-        }));
-    }),
-    ("automatic exposure", |s, on| {
-        s.set_auto_exposure(on.then(AutoExposure::default));
-    }),
-    ("local exposure", |s, on| {
-        s.set_local_exposure(on.then(LocalExposure::default));
-    }),
-    ("volumetric fog", |s, on| {
-        s.set_fog_volume(on.then(Volumetric::default));
-        s.set_fog_slices(32);
-    }),
-    ("outlines", |s, on| s.set_outline(on.then(Outline::default))),
-    ("the depth prepass", |s, on| s.set_depth_prepass(on)),
-    ("a custom effect", |s, on| {
-        s.set_effect(
-            0,
-            on.then_some(Effect {
-                template: template::CUSTOM_FIRST + 1,
-                depth: true,
-                bloom: None,
-                values: [0.0; EFFECT_FLOATS],
-                maps: null3d_render::effects::EffectMaps::NONE,
-            }),
-        );
-    }),
-];
 
 /// What changes under a feature.
 #[derive(Clone, Copy, Debug)]
@@ -126,113 +35,17 @@ enum Change {
 
 const CHANGES: [Change; 3] = [Change::Canvas, Change::Environment, Change::ProbeGrid];
 
-struct Play<B: FrameBuilder> {
-    world: World<B>,
-    mock: MockBackend,
-    environment: Handle,
-    grid: Handle,
+/// The changes under a feature that the scene plays.
+trait Changes {
+    /// Makes the change, draws, and takes it back.
+    fn change(&mut self, change: Change) -> Result<(), String>;
+    /// Turns the feature on or off, and draws.
+    fn switch(&mut self, switch: Switch, on: bool) -> Result<(), String>;
+    /// The change while the feature draws, and then while it is off.
+    fn play(&mut self, switch: Switch, change: Change) -> Result<(), String>;
 }
 
-impl<B: FrameBuilder> Play<B> {
-    /// The world as it is, with no light but its own.
-    fn bare(world: World<B>) -> Self {
-        Self {
-            world,
-            mock: MockBackend::with_capabilities(
-                Capabilities::MSAA_FLOAT16.union(Capabilities::RG11B10_RENDERABLE),
-            ),
-            environment: Handle::NONE,
-            grid: Handle::NONE,
-        }
-    }
-
-    /// A world with skin, glass, a blended object, one that keeps its display color and an outlined
-    /// one, under an environment and a light probe grid. A page chooses moment transparency at its
-    /// start, so `moments` holds for the whole run.
-    fn new(world: World<B>, moments: bool) -> Self {
-        let mut play = Self::bare(world);
-        for features in [
-            feature::SUBSURFACE,
-            feature::BLEND,
-            feature::NO_TONE_MAP,
-            feature::TRANSMISSION,
-        ] {
-            let ball = base_sphere(0.5, [8, 6]);
-            play.world.add_object_with(&ball, Shading::Lit, features);
-        }
-        let outlined = Command::set_flags(play.world.objects[0], flags::OUTLINED, flags::OUTLINED);
-        let frame = play.world.frame;
-        play.world.scene.apply_commands(&[outlined], frame).unwrap();
-        for (_, switch) in FEATURES {
-            switch(play.world.renderer.settings_mut(), false);
-        }
-        (play.world.renderer.settings_mut()).set_moment_transparency(moments);
-        play.light();
-        play.bake();
-        play
-    }
-
-    fn light(&mut self) {
-        let settings = self.world.renderer.settings_mut();
-        let textures = settings.textures_mut();
-        let texture = textures.create_cube(8, 4, format::RGB9E5_UFLOAT).unwrap();
-        textures
-            .set_data(texture, 8, 8)
-            .unwrap()
-            .0
-            .fill(0x7c00_4020);
-        textures.upload_all_next_frame();
-        settings.set_environment(Some(Environment {
-            texture,
-            intensity: 0.75,
-            rotation: [0.0; 3],
-            sh: [[0.5; 3]; 9],
-        }));
-        self.environment = texture;
-    }
-
-    fn bake(&mut self) {
-        let settings = self.world.renderer.settings_mut();
-        let textures = settings.textures_mut();
-        let texture = textures
-            .create_volume(3, 2, 18, format::RGBA16_FLOAT)
-            .unwrap();
-        textures
-            .set_data(texture, 3, 2)
-            .unwrap()
-            .0
-            .fill(0x3c00_3c00);
-        textures.upload_all_next_frame();
-        settings.set_probe_grid(Some(ProbeGrid {
-            texture,
-            origin: [-1.0, 0.0, -2.0],
-            spacing: [1.0, 2.0, 0.5],
-            counts: [3, 2, 4],
-            intensity: 0.5,
-            environment_weight: 1.0,
-            live_bounce: false,
-            lamp_intensity: 1.0,
-            later_bounces: false,
-            sees_sky: false,
-        }));
-        self.grid = texture;
-    }
-
-    fn frames(&mut self, structure_changed: bool) -> Result<(), String> {
-        for k in 0..3 {
-            let frame = self.world.frame;
-            let settings = self.world.renderer.settings_mut();
-            settings.set_clock(frame as f32 * 0.016, 0.016, frame);
-            self.world.record(structure_changed && k == 0);
-            let words = self.world.renderer.list(frame).words();
-            (self.mock.replay(words)).map_err(|error| format!("frame {frame}: {error:?}"))?;
-            self.mock.finish_reads();
-            self.world.frame += 1;
-        }
-        Ok(())
-    }
-
-    /// Makes the change, draws, and takes it back.
+impl<B: FrameBuilder> Changes for Play<B> {
     fn change(&mut self, change: Change) -> Result<(), String> {
         let frame = self.world.frame;
         let settings = self.world.renderer.settings_mut();
@@ -265,7 +78,6 @@ impl<B: FrameBuilder> Play<B> {
         self.frames(false)
     }
 
-    /// The change while the feature draws, and then while it is off.
     fn play(&mut self, switch: Switch, change: Change) -> Result<(), String> {
         self.frames(true)?;
         self.switch(switch, true)?;
