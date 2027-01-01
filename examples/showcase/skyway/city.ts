@@ -9,9 +9,9 @@
 // the towers; and the signs are canvases drawn in code, refreshed through a scanline and a slow
 // flicker.
 import { math, type QualityPreset, quat, type SketchContext, type Texture } from '@null3d/engine';
-import { createWetSurface, type WetSurface } from '../../addons/weather/index';
 import { EFFECT_LAYER } from '../../lib/layers';
 import { HALF, PITCH, STREET, streetLine } from './layout';
+import type { SkywayWet } from './wet';
 
 /** How much ground the plane covers, in meters: past the outer streets into the haze. */
 const GROUND = 4200;
@@ -28,6 +28,19 @@ const LAMP_COLOURS = [
 /** How many lamps stand along each street of the plan, and how far apart, in meters. */
 const LAMPS_PER_STREET = 9;
 const LAMP_HEIGHT = 9;
+/**
+ * The lamps that cast soft shadows: three on each street of the camera's route. Each such lamp's
+ * point light keeps this share of its light and a shadowed spot beside it takes the rest, with its
+ * edge as wide as a lamp's glowing part, so the post's shadow softens toward the road under it.
+ */
+const LAMP_POINT_SHARE = 0.74;
+const SOFT_LAMP_ANGLE = 0.08;
+const SOFT_SPOT = { angle: 1.5, penumbra: 0.05 } as const;
+const SOFT_LAMPS = new Set(['x:1', 'x:4', 'z:1', 'z:8']);
+const SOFT_LAMP_INDICES = new Set([1, 4, 7]);
+/** Texels on each side of the stain map, and of the steel mask page. */
+const STAIN_TEXELS = 64;
+const MASK_TEXELS = 32;
 /**
  * A lamp post: how far from the street's centre line it stands, on the kerb, how far its arm
  * reaches over the road, and the thickness of its pole and its arm, in meters.
@@ -223,8 +236,6 @@ export interface City {
 	fit(preset: QualityPreset): void;
 	/** Sets the share of the street lights and signs that burn, from 0 by day to 1 at night. */
 	power(share: number): void;
-	/** Sets how heavy the rain is on the ground, from 0 for a dry road to 1. */
-	setRain(value: number): void;
 	/** Sweeps the searchlights. Call once per frame with the sketch time. */
 	update(t: number): void;
 }
@@ -269,14 +280,16 @@ function paintSign(
 }
 
 /**
- * Builds the ground, the lamps, the searchlights and the signs. `carMirror` is the hero car's
- * reflection, which the wet road reads under the car. `without` names the parts that a measurement
+ * Builds the ground, the lamps, the searchlights, the signs and the stains. `carMirror` is the hero
+ * car's reflection, which the wet road reads under the car, and `wet` the scene's rain wetness,
+ * which the ground reads and the lamps' steel follows. `without` names the parts that a measurement
  * leaves out, so it can time one cost of the city on its own; a visitor's address names none.
  */
 export function createCity(
 	ctx: SketchContext,
 	carMirror: Texture,
 	without: ReadonlySet<string>,
+	wet: SkywayWet,
 ): City {
 	const { scene, geometry, materials, textures } = ctx;
 	math.seed(5);
@@ -284,19 +297,7 @@ export function createCity(
 	// The ground: the city's plan and paint in the surface function, and the weather add-on's water
 	// over them. The screen-space reflections draw the mirror here, so the block reads no planar
 	// pass and takes the add-on's black stand-in.
-	const wet: WetSurface = createWetSurface(ctx, {
-		coverage: 0.55,
-		softness: 0.06,
-		rippleSize: 0.9,
-		rippleRate: 0.7,
-		darken: 0.45,
-		mirrorShare: 0,
-		wetRoughness: 0.03,
-		rippleStrength: 0.3,
-		rain: 1,
-		grainScale: 1.6,
-		roadMirror: 0,
-	});
+	const surface = wet.surface;
 	const groundMaterial = materials.shader({
 		wgsl: groundWgsl,
 		uniforms: {
@@ -304,9 +305,9 @@ export function createCity(
 			street: STREET,
 			reflect: CAR_REFLECTION.share,
 			steep: CAR_REFLECTION.steep,
-			...wet.uniforms,
+			...surface.uniforms,
 		},
-		textures: { wetMirror: wet.textures.wetMirror, carMirror },
+		textures: { wetMirror: surface.textures.wetMirror, carMirror },
 		color: '#ffffff',
 		roughness: 0.4,
 	});
@@ -318,10 +319,39 @@ export function createCity(
 			receiveShadows: !without.has('shadows'),
 		});
 
+	// Stains on the road: oil and rain water that sink into the ground and add their own sheen,
+	// drawn as two instance batches of decal boxes that project down onto what lies inside them.
+	if (!without.has('stains')) {
+		const map = textures.fromData({
+			width: STAIN_TEXELS,
+			height: STAIN_TEXELS,
+			data: stainData(STAIN_TEXELS),
+			colorSpace: 'srgb',
+			mipmaps: true,
+		});
+		const box = geometry.box();
+		for (const { colour, roughness, rows } of ROAD_STAINS) {
+			const material = materials.decal({
+				mode: 'stain',
+				map,
+				color: colour,
+				roughness,
+				metalness: 0,
+			});
+			const batch = scene.createInstances(box, rows.length, { material, colors: true });
+			rows.forEach(([x, z, width, depth], k) => {
+				batch.positions.set([x, 0, z], k * 3);
+				batch.rotations.set(DOWN, k * 4);
+				batch.scales.set([width, depth, 0.6], k * 3);
+			});
+			batch.markDirty(0, rows.length);
+		}
+	}
+
 	// The lamps: posts on the kerbs, on either side of the street in turn, each with an arm that
 	// reaches over the road. A point light sits at each head, and one batch each draws the poles,
-	// the arms and the glowing heads.
-	const heads: { x: number; y: number; z: number; colour: readonly number[] }[] = [];
+	// the arms and the glowing heads. The lamps of the route's streets cast soft shadows too.
+	const heads: { x: number; y: number; z: number; colour: readonly number[]; soft: boolean }[] = [];
 	const poles: { x: number; z: number }[] = [];
 	const arms: { x: number; z: number; alongX: boolean }[] = [];
 	for (const axis of ['x', 'z'] as const) {
@@ -337,22 +367,49 @@ export function createCity(
 				// A street along x runs its lamps along x, and stands them on its z side.
 				const place = (across: number) =>
 					axis === 'x' ? { x: at, z: across } : { x: across, z: at };
-				heads.push({ ...place(head), y: LAMP_HEIGHT, colour });
+				const soft =
+					!without.has('softlamps') &&
+					!without.has('shadows') &&
+					SOFT_LAMPS.has(`${axis}:${street}`) &&
+					SOFT_LAMP_INDICES.has(lamp);
+				heads.push({ ...place(head), y: LAMP_HEIGHT, colour, soft });
 				poles.push(place(post));
 				arms.push({ ...place(middle), alongX: axis !== 'x' });
 			}
 		}
 	}
 	const streetLights: ReturnType<typeof scene.createPointLight>[] = [];
+	const softShares: number[] = [];
+	const softLights: ReturnType<typeof scene.createSpotLight>[] = [];
 	for (const head of without.has('lamps') ? [] : heads) {
+		const colour: [number, number, number] = [
+			head.colour[0] as number,
+			head.colour[1] as number,
+			head.colour[2] as number,
+		];
+		const share = head.soft ? LAMP_POINT_SHARE : 1;
 		streetLights.push(
 			scene.createPointLight({
 				position: [head.x, head.y, head.z],
-				color: [head.colour[0] as number, head.colour[1] as number, head.colour[2] as number],
-				intensity: LAMP_INTENSITY,
+				color: colour,
+				intensity: LAMP_INTENSITY * share,
 				range: LAMP_RANGE[ctx.quality.preset],
 			}),
 		);
+		softShares.push(share);
+		if (head.soft)
+			softLights.push(
+				scene.createSpotLight({
+					position: [head.x, head.y, head.z],
+					direction: [0, -1, 0],
+					color: colour,
+					intensity: LAMP_INTENSITY * (1 - LAMP_POINT_SHARE),
+					range: LAMP_RANGE[ctx.quality.preset],
+					...SOFT_SPOT,
+					castShadows: true,
+					shadow: { angularSize: SOFT_LAMP_ANGLE },
+				}),
+			);
 	}
 	const headGlow = materials.shader({
 		wgsl: /* wgsl */ `
@@ -377,10 +434,27 @@ fn surface(input: SurfaceInput) -> Surface {
 		glowBatch.scales.set([0.9, 0.22, 0.9], k * 3);
 	}
 	glowBatch.markDirty(0, heads.length);
-	const steel = materials.standard({ color: '#1c2026', roughness: 0.45, metalness: 0.8 });
+	const masks = without.has('masks')
+		? undefined
+		: textures.fromData({
+				width: MASK_TEXELS,
+				height: MASK_TEXELS,
+				data: steelMasks(MASK_TEXELS),
+				colorSpace: 'linear',
+			});
+	const steel = materials.standard({
+		color: '#1c2026',
+		roughness: 0.45,
+		metalness: 0.8,
+		...(masks && {
+			surfaceMasks: { texture: masks, moss: 0.05, dirt: 0.45, rust: 0.55, wear: 0.3 },
+		}),
+	});
+	wet.apply(steel, { porosity: 0.2, roughness: 0.2 });
+	const shadowCasters = !without.has('shadows');
 	const poleBatch = scene.createInstances(geometry.box(), poles.length, {
 		material: steel,
-		castShadows: false,
+		castShadows: shadowCasters,
 	});
 	for (let k = 0; k < poles.length; k++) {
 		const pole = poles[k] as (typeof poles)[number];
@@ -390,7 +464,7 @@ fn surface(input: SurfaceInput) -> Surface {
 	poleBatch.markDirty(0, poles.length);
 	const armBatch = scene.createInstances(geometry.box(), arms.length, {
 		material: steel,
-		castShadows: false,
+		castShadows: shadowCasters,
 	});
 	for (let k = 0; k < arms.length; k++) {
 		const arm = arms[k] as (typeof arms)[number];
@@ -460,20 +534,23 @@ fn surface(input: SurfaceInput) -> Surface {
 	return {
 		fit(preset) {
 			for (const light of streetLights) light.setRange(LAMP_RANGE[preset]);
+			for (const light of softLights) light.setRange(LAMP_RANGE[preset]);
 		},
 		power(share) {
 			headGlow.setUniform('power', share);
 			// A lit sign reads by day too, so it keeps nearly half its light while the city sleeps.
 			for (const sign of signMaterials) sign.setUniform('power', 0.45 + 0.55 * share);
-			for (const light of streetLights) light.setIntensity(LAMP_INTENSITY * share);
+			for (let k = 0; k < streetLights.length; k++)
+				(streetLights[k] as (typeof streetLights)[number]).setIntensity(
+					LAMP_INTENSITY * (softShares[k] as number) * share,
+				);
+			for (const light of softLights)
+				light.setIntensity(LAMP_INTENSITY * (1 - LAMP_POINT_SHARE) * share);
 			for (const spot of spots) spot.setIntensity(BEAM_INTENSITY * share);
-		},
-		setRain(value) {
-			wet.set({ rain: value });
 		},
 		update(t) {
 			// The water's rings move with the clock, and its values reach the ground's material.
-			wet.update(groundMaterial, t);
+			surface.update(groundMaterial, t);
 			for (let k = 0; k < spots.length; k++) {
 				const beam = beams[k] as (typeof beams)[number];
 				const turn = beam.turn + t * beam.speed;
@@ -493,4 +570,107 @@ function turnAbout(axis: 'x' | 'y', angle: number): [number, number, number, num
 	const out = quat.create();
 	quat.setAxisAngle(out, axis === 'x' ? [1, 0, 0] : [0, 1, 0], angle);
 	return [out[0] as number, out[1] as number, out[2] as number, out[3] as number];
+}
+
+/** A turn that makes a box's +z axis up, so the box projects down onto the ground. */
+const DOWN: [number, number, number, number] = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+
+/** The road's stains, by colour and roughness: each row is its place and its width and depth in meters. */
+const ROAD_STAINS: readonly {
+	colour: readonly [number, number, number];
+	roughness: number;
+	rows: readonly (readonly [number, number, number, number])[];
+}[] = [
+	{
+		// Dark oil and grime, sunk into the ground with a sheen of its own.
+		colour: [0.16, 0.13, 0.1],
+		roughness: 0.12,
+		rows: [
+			[-525, 95, 14, 9],
+			[-525, -35, 10, 16],
+			[-380, -75, 18, 10],
+			[-190, -75, 14, 8],
+			[40, -75, 16, 11],
+			[300, -75, 12, 14],
+			[525, -170, 10, 18],
+			[525, -360, 14, 12],
+			[170, -525, 12, 16],
+			[-525, 240, 12, 14],
+		],
+	},
+	{
+		// Rain water pooled where the road dips, bluer and smoother than the wet asphalt.
+		colour: [0.3, 0.34, 0.4],
+		roughness: 0.07,
+		rows: [
+			[-460, 260, 16, 12],
+			[-525, 160, 12, 20],
+			[-300, -75, 20, 9],
+			[120, -75, 12, 16],
+			[430, -75, 16, 12],
+			[525, -250, 9, 20],
+			[370, -525, 20, 10],
+			[-60, -525, 14, 14],
+			[-320, -525, 12, 18],
+			[-525, -180, 10, 16],
+			[-525, 400, 14, 18],
+		],
+	},
+];
+
+/** A number from 0 to 1 for a lattice point, from integer arithmetic alone. */
+function lattice(x: number, y: number): number {
+	let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263)) | 0;
+	h = Math.imul(h ^ (h >>> 13), 1274126177);
+	return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+
+/** Smooth value noise over the unit square, from the integer lattice, from 0 to 1. */
+function smoothNoise(x: number, y: number): number {
+	const [ix, iy] = [Math.floor(x), Math.floor(y)];
+	const [fx, fy] = [x - ix, y - iy];
+	const [sx, sy] = [fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)];
+	const a = lattice(ix, iy) + (lattice(ix + 1, iy) - lattice(ix, iy)) * sx;
+	const b = lattice(ix, iy + 1) + (lattice(ix + 1, iy + 1) - lattice(ix, iy + 1)) * sx;
+	return a + (b - a) * sy;
+}
+
+/** The stain map: a soft, uneven blotch of white that fades to nothing at the box's edges. */
+function stainData(size: number): Uint8Array {
+	const data = new Uint8Array(size * size * 4);
+	for (let y = 0; y < size; y++) {
+		for (let x = 0; x < size; x++) {
+			const u = (x + 0.5) / size;
+			const v = (y + 0.5) / size;
+			const r = Math.hypot((u - 0.5) * 2.1, (v - 0.5) * 1.9);
+			const edge = r + (smoothNoise(u * 5 + 3, v * 5 + 7) - 0.5) * 0.42;
+			const t = Math.min(1, Math.max(0, (1 - edge) / 0.45));
+			const patch = 0.5 + 0.5 * smoothNoise(u * 8 + 13, v * 8 + 5);
+			const at = (y * size + x) * 4;
+			data.fill(255, at, at + 3);
+			data[at + 3] = Math.round(255 * t * t * (3 - 2 * t) * patch);
+		}
+	}
+	return data;
+}
+
+/**
+ * The steel's surface mask: open faces, flat curvature, a patchy porosity that rust follows and
+ * full lowness so dirt gathers over the posts and arms.
+ */
+function steelMasks(size: number): Uint8Array {
+	const data = new Uint8Array(size * size * 4);
+	for (let y = 0; y < size; y++) {
+		for (let x = 0; x < size; x++) {
+			const u = (x + 0.5) / size;
+			const v = (y + 0.5) / size;
+			const porous = 0.15 + 0.7 * smoothNoise(u * 5 + 2, v * 9 + 4);
+			const at = (y * size + x) * 4;
+			data[at] = Math.round(255 * (0.88 + 0.12 * smoothNoise(u * 4 + 9, v * 4 + 1)));
+			data[at + 1] = 128;
+			data[at + 2] = Math.round(255 * porous);
+			data[at + 3] = 255;
+		}
+	}
+	return data;
 }

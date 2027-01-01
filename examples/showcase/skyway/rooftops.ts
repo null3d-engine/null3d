@@ -12,6 +12,7 @@ import {
 	NEON_COLOURS,
 	type Skyline,
 } from './skyline';
+import type { WetApply } from './wet';
 
 /** The skyline's detail. */
 export interface Rooftops {
@@ -187,6 +188,7 @@ export function createRooftops(
 	{ bridges, signs, sparking }: Skyline,
 	{ steel, neon }: Fittings,
 	without: ReadonlySet<string>,
+	wet?: WetApply,
 ): Rooftops {
 	const { scene, geometry, materials } = ctx;
 	const box = geometry.box();
@@ -214,6 +216,9 @@ export function createRooftops(
 		batch.markDirty(0, boxes.length);
 	};
 	const metal = materials.shader({ wgsl: steelWgsl, contactShadows: false });
+	// The roofs' steel and the bridges' casings stand in the rain, so water darkens them and gives
+	// their faces a gloss.
+	wet?.(metal, { porosity: 0.45, roughness: 0.2 });
 	const lights: ReturnType<typeof materials.shader>[] = [];
 	const light = (wgsl: string, textures?: Record<string, Texture>) => {
 		const material = materials.shader({
@@ -222,6 +227,7 @@ export function createRooftops(
 			...(textures && { textures }),
 			contactShadows: false,
 		});
+		wet?.(material, { porosity: 0.35, roughness: 0.2 });
 		lights.push(material);
 		return material;
 	};

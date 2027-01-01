@@ -1,6 +1,6 @@
 # D-575: Skyway's skyline is a plan of boxes
 
-Status: decided. Built: `examples/showcase/skyway/skyline.ts`, which plans it, and `rooftops.ts`, which draws it.
+Status: decided. Built: `examples/showcase/skyway/skyline.ts`, which plans it, `rooftops.ts`, which draws it, and the scene's air, wetness, lamps and marks in `sketch.ts`, `city.ts`, `facades.ts`, `hero.ts` and `wet.ts`.
 
 Summary: The towers get setbacks, roof edges, machines, neon and blade signs, the streets get covered bridges, and the city runs on past the streets that a visitor can reach. All of it is boxes in instance batches, planned from the city plan and the camera's route. No bridge stands near the route or the sky lanes, the roaming cars fly over or under each one, and tests hold that.
 
@@ -11,7 +11,7 @@ The towers were bare boxes with flat, empty roofs, and the city stopped at an ed
 ## Rule
 
 - The camera's route, the lanes and the roaming cars keep their room (D-170).
-- Each part can be left out by `?without=`, so a measurement times it alone: `roofs`, `outer`, `neon`, `bridges`, `shadows`, `trails`, `sparks` and `lit`.
+- Each part can be left out by `?without=`, so a measurement times it alone: `roofs`, `outer`, `neon`, `bridges`, `shadows`, `trails`, `sparks`, `lit`, `stains`, `masks`, `softlamps` and `mist`.
 - The scene stays made in code, with no model files.
 
 ## Options
@@ -38,9 +38,24 @@ The sun casts shadows out to 700 m in three cascades, and the walls take a paler
 
 Motion blur runs with a shutter of 0.5 sixtieths of a second, so the traffic smears along its path; the preset's motion blur samples set the cost. Local exposure keeps a canyon's shade and the signs above it in one picture: the dark places keep 0.85 of their distance from middle gray by day and 0.7 by night, and the bright places keep 1 by day and 0.85 by night, moving with the city's lamp share. It has no quality setting and runs on every preset.
 
+## Haze, wetness, lamps, stains and masks
+
+- **The fog takes the sky's color by direction.** The stage sets `skyFog`, so the fog without a color meets the clear sky's gradient at every height, and far towers fade into the sky behind them. `aerialPerspective` is 2, twice the real air's scattering on towers and kiosks, which gives depth over the few hundred meters between them. The fog density is 0.0032, with a haze factor of 0.7 at Midday to 1.3 at Dusk. The lit fog stays on, and the fog and its shafts start on, as every showcase's air does; `?fog=off` and `?shafts=off` clear them for a measurement. The background keeps its own fog at 0, so the sky overhead stays clear and the horizon over the ground meets it through the fog's own sky color.
+- **Rain wets the walls and roads alike.** `wet.ts` holds the weather add-on's wetness for the scene. The ground's own surface function keeps its plan and paint, takes the add-on's water with rings only where the puddles stand, and shows no planar mirror because the screen reflects the city. The towers, roof steel, bridge casings, lamp steel, hero paint and hoops take the add-on's standard wetness, which darkens and glosses a surface after its own shader returns. The walls use porosity 0.35 and roughness 0.2, the steel 0.45 and 0.2, the hero's paint 0.12 and 0.14, and the storm raises the rain from 0.85 to 1 and wets every material again.
+- **Soft lamps.** Twelve street lamps, three on each of the route's four streets, split their light: the point light keeps 74% and a shadowed spot light beside it takes 26%, in a 1.5-radian cone with 0.05 penumbra and an angular size of 0.08. The lamp posts and arms cast shadows, so a post's shadow is sharp at its foot and wide at the road. The preset's shadow tile budget picks which of the twelve draw: four tiles on Low, eight on Medium, sixteen on High and twenty-four on Ultra, so phones draw fewer and the preset's soft shadow samples set the edge's cost.
+- **Local mist in the canyons.** Four boxes of local mist stand low over the route's streets, two with noise and drift and two smooth. They join the lit fog, so the street lamps and the searchlights scatter in them and they dim what lies behind them. They draw only where the lit fog reaches and on presets that draw it.
+- **Stains on the roads.** Two instance batches of decal boxes lay 21 stains on the road along the route: dark oil with a sheen and bluer rain water in the dips. Each is a `'stain'` decal with a blotch map made in code, so it darkens the road and lays its gloss film over it without covering the paint. They mark the opaque ground and towers alone, since no car flies low enough to enter their boxes.
+- **Surface masks on the steel.** The lamp posts and arms take a 32-texel surface mask made in code: open faces, flat curvature, patchy porosity and full lowness, with rust 0.55, dirt 0.45, wear 0.3 and moss 0.05. It fills the occlusion map slot and adds no texture unit.
+
+## Techniques left out of Skyway, and why
+
+- **Tinted shadows.** A live `shadowTransmission` color stops screen-space reflections in every frame that draws a shadow (D-548), because the tint map shares their binding. Skyway's wet road reads the screen throughout the whole route, and its signs, windows and neon are emissive tubes rather than glass that lets light through. A tinted pane would trade the city's main reflection for a small mark on one wall, so Skyway sets no tint.
+- **Far sun shadows from a height map.** The height map holds terrain; Skyway's ground is a flat plane and its far shadows come from towers, which the map cannot hold. The sun's three cascades at 700 m already cover the canyons and the towers along the route.
+- **Baked lamp light in a probe grid.** A probe grid is one box. The route spans about 1.4 km of city, and a spacing that resolves a street across that box needs tens of thousands of probes, both as a file and as a bake at the start. The wet road's screen-space bounce and the lamps' direct light carry the city at the distances the camera flies, so Skyway sets no grid.
+
 ## Cost
 
-Not measured on a real GPU. Every part draws on every preset, since a preset that dropped one would change the skyline that the route shows; the presets scale the soft shadow samples and the motion blur samples alone. The switches above time each part.
+Not measured on a real GPU. Every part draws on every preset, since a preset that dropped one would change the skyline that the route shows; the presets scale the soft shadow samples, the motion blur samples and the shadow tiles alone. The switches above time each part, and the route check measures the whole scene.
 
 ## Checked by
 

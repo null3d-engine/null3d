@@ -8,6 +8,8 @@
  * - `bridges`: the covered bridges, their lift towers and their roofs in the rain.
  * - `ground`, `lamps`, `beams` and `signs`: the streets, the street lamps, the searchlights and the
  *   signs that the ground carries.
+ * - `stains`, `masks`, `softlamps` and `mist`: the oil and water stains on the roads, the steel's
+ *   surface masks, the lamps that cast soft shadows and the boxes of local mist over the streets.
  * - `traffic` and `roamers`: the lanes' flow and the cars that roam among them.
  * - `rain`, `lit`, `trails` and `sparks`: the rain with its splashes and vapour, the lit particles
  *   of those two, the hero car's trails and the broken sign's sparks.
@@ -25,6 +27,10 @@ export const PARTS = [
 	'lamps',
 	'beams',
 	'signs',
+	'stains',
+	'masks',
+	'softlamps',
+	'mist',
 	'traffic',
 	'roamers',
 	'rain',

@@ -12,6 +12,7 @@ import type { QualityPreset, SketchContext } from '@null3d/engine';
 import { createFacade } from '../../addons/facades/index';
 import { createRooftops } from './rooftops';
 import { fittings, planSkyline, type Skyline } from './skyline';
+import type { WetApply } from './wet';
 
 /** The tint of the towers' walls by day and at night, as linear colors. */
 const DAY_WALL = [0.34, 0.35, 0.37] as const;
@@ -33,6 +34,7 @@ export function createFacades(
 	ctx: SketchContext,
 	without: ReadonlySet<string>,
 	skyline: Skyline = planSkyline(),
+	wet?: WetApply,
 ): Facades {
 	const { scene, geometry, materials } = ctx;
 	// The plan is made once, and every building keeps its place in the batch, so a preset only
@@ -53,6 +55,9 @@ export function createFacades(
 		power: { origin: [0, 0], speed: 2600, rise: 12, damping: 6 },
 		shops: { height: 7 },
 	});
+	// Rain darkens the walls and lays a satin film over them, so the wet towers take the city's
+	// lights and the sky in their stripes and faces.
+	wet?.(facades.material, { porosity: 0.35, roughness: 0.2 });
 	const batch = scene.createInstances(geometry.box(), buildings.length, {
 		material: facades.material,
 		values: true,
@@ -119,7 +124,7 @@ fn surface(input: SurfaceInput) -> Surface {
 	mastBatch.markDirty(0, masts.length);
 	beaconBatch.markDirty(0, masts.length);
 
-	const rooftops = createRooftops(ctx, skyline, parts, without);
+	const rooftops = createRooftops(ctx, skyline, parts, without, wet);
 
 	// The city lights up as the scene starts: the wave runs out from its middle.
 	facades.start(0);

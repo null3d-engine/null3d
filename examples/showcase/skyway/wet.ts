@@ -1,0 +1,65 @@
+// Skyway's rain wetness: the weather add-on's water look for the ground, and the standard and
+// shader materials across the city whose wetness follows the same rain. The ground's own surface
+// function reads the look's three vectors and its mirror stand-in; every other material takes the
+// add-on's standard wetness, which darkens and glosses it while the rain falls.
+import type { Material, SketchContext, StandardValues } from '@null3d/engine';
+import {
+	createWetSurface,
+	type WetLook,
+	type WetStandardOptions,
+	type WetSurface,
+} from '../../addons/weather/index';
+
+/** The rain's strength on the ground and the walls when the sky is clear, and at its storm. */
+export const WET_RAIN = { clear: 0.85, storm: 1 } as const;
+
+/** Writes the add-on's standard wetness into one material, for the rain now, and keeps it for later. */
+export type WetApply = (material: Material<StandardValues>, options?: WetStandardOptions) => void;
+
+/** The scene's wetness: the surface look for the ground and the materials that follow its rain. */
+export interface SkywayWet {
+	/** The wash of water on the ground, whose vectors and mirror the ground's material reads. */
+	readonly surface: WetSurface;
+	/** Adds a material to those wet in the rain, and wets it now. */
+	readonly apply: WetApply;
+	/** Sets how heavy the rain is, from 0 for dry to 1, and wets every material again. */
+	setRain(value: number): void;
+}
+
+/** The water on the ground: puddles over the road, rings where the drops land, and no planar mirror. */
+const WET_LOOK: WetLook = {
+	coverage: 0.55,
+	softness: 0.06,
+	rippleSize: 0.9,
+	rippleRate: 0.7,
+	darken: 0.45,
+	mirrorShare: 0,
+	wetRoughness: 0.03,
+	rippleStrength: 0.3,
+	rain: WET_RAIN.clear,
+	grainScale: 1.6,
+	roadMirror: 0,
+};
+
+/** One material whose wetness follows the rain, with the wetness it asked for. */
+interface Target {
+	readonly material: Material<StandardValues>;
+	readonly options: WetStandardOptions | undefined;
+}
+
+/** Makes the scene's wet ground look and the list of the materials that follow its rain. */
+export function createSkywayWet(ctx: SketchContext): SkywayWet {
+	const surface = createWetSurface(ctx, WET_LOOK);
+	const targets: Target[] = [];
+	return {
+		surface,
+		apply(material, options) {
+			targets.push({ material, options });
+			surface.apply(material, options);
+		},
+		setRain(value) {
+			surface.set({ rain: value });
+			for (const { material, options } of targets) surface.apply(material, options);
+		},
+	};
+}

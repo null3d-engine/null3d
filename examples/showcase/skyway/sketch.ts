@@ -16,6 +16,7 @@ import {
 	type DirectionalLight,
 	defineSketch,
 	type GradingSettings,
+	type LocalFogVolumeOptions,
 	type SketchContext,
 	vec3,
 } from '@null3d/engine';
@@ -45,6 +46,7 @@ import { SHOTS } from './route';
 import { bridgeRoofs, planSkyline } from './skyline';
 import { createSkywaySound } from './sound';
 import { CAR_LOOK, CARS, createTraffic } from './traffic';
+import { createSkywayWet, WET_RAIN } from './wet';
 import { partsWithout } from './without';
 
 export { SHOTS };
@@ -63,8 +65,61 @@ export const SUPPORTED = {
 	post: ['bloom', 'dof', 'exposure', 'vignette'],
 } as const;
 /** The fog's density in the ordinary weather, and the lit fog that the sun and the lamps show. */
-const FOG_DENSITY = 0.0042;
+const FOG_DENSITY = 0.0032;
 const FOG_LIT = { intensity: 1.5, anisotropy: 0.42, distance: 430 };
+/** The factor of the fog's density at each fixed mood: the rain air thickens at dusk and dawn. */
+const HAZE = {
+	Dawn: 1.2,
+	Morning: 0.95,
+	Midday: 0.7,
+	Afternoon: 0.85,
+	Golden: 1.15,
+	Dusk: 1.3,
+	Night: 0.9,
+} as const;
+/** The factor of the air's own scattering on far objects, above the real air. */
+const AERIAL_PERSPECTIVE = 2;
+/**
+ * Boxes of low mist over the streets that the route flies down. The lit fog scatters the lamps'
+ * light in them and they dim what lies behind them, so the canyons have wet air over the roads
+ * while the heights stay clear. Each lies within the lit fog's reach of the route.
+ */
+const MIST_VOLUMES: readonly LocalFogVolumeOptions[] = [
+	{
+		center: [-525, 14, 150],
+		size: [30, 26, 220],
+		density: 0.007,
+		color: '#b9c6d8',
+		softness: 8,
+		noise: 0.5,
+		noiseScale: 0.03,
+		drift: [1.2, 0, 0.3],
+	},
+	{
+		center: [-525, 15, -300],
+		size: [30, 28, 200],
+		density: 0.006,
+		color: '#b9c6d8',
+		softness: 8,
+	},
+	{
+		center: [-80, 15, -75],
+		size: [300, 28, 30],
+		density: 0.007,
+		color: '#b9c6d8',
+		softness: 8,
+		noise: 0.5,
+		noiseScale: 0.03,
+		drift: [0.8, 0, 0],
+	},
+	{
+		center: [220, 14, -525],
+		size: [300, 26, 30],
+		density: 0.006,
+		color: '#b9c6d8',
+		softness: 8,
+	},
+];
 /** How much denser the storm's fog is, and how much heavier its rain. */
 const STORM_FOG = 2.4;
 const STORM_RAIN = 1.8;
@@ -94,6 +149,12 @@ export function createSkywayStage(
 	return createMoods(ctx, sun, sky, room, {
 		...SUN_PATH,
 		fogDensity: FOG_DENSITY,
+		// The fog takes the sky's own color in each direction, so the far towers meet the sky they
+		// stand against. The air between the camera and the towers carries the real air's scattering
+		// several times over, which gives the city depth, and the haze follows the hour.
+		skyFog: true,
+		aerialPerspective: AERIAL_PERSPECTIVE,
+		haze: HAZE,
 		cloudCoverage: 0.45,
 		backdrop: [0.01, 0.012, 0.02],
 		volumetric: FOG_LIT,
@@ -181,6 +242,7 @@ export default defineSketch(async (ctx) => {
 	scene.createAmbientLight({ color: '#28324a', intensity: 1.2 });
 	const stage = createSkywayStage(ctx, sun, skyLight, () => assets.builtinEnvironment('room'), {
 		backgroundFog: Number(params.get('background-fog')) || 0,
+		volumes: WITHOUT.has('mist') ? [] : MIST_VOLUMES,
 	});
 
 	const start = params.get('mood');
@@ -237,10 +299,12 @@ export default defineSketch(async (ctx) => {
 	page.post('loading', 'Raising the towers');
 	const skyline = planSkyline();
 	const bridges = flightBridges(WITHOUT.has('bridges') ? [] : skyline.bridges);
-	const facades = createFacades(ctx, WITHOUT, skyline);
+	// The rain's water on the ground, whose wetness the city's walls, roofs, steel and car follow.
+	const wet = createSkywayWet(ctx);
+	const facades = createFacades(ctx, WITHOUT, skyline, wet.apply);
 	// The hero car's own reflection, which the wet road reads under it.
 	const reflection = createReflection(ctx, camera);
-	const city = createCity(ctx, reflection.mirror, WITHOUT);
+	const city = createCity(ctx, reflection.mirror, WITHOUT, wet);
 	page.post('loading', 'Streaming the lanes');
 	const traffic = WITHOUT.has('traffic') ? undefined : createTraffic(ctx);
 	// The roaming cars turn, change height and stop at the kerb, among the lanes' straight flow.
@@ -263,6 +327,7 @@ export default defineSketch(async (ctx) => {
 		TARGET,
 		cityTowers(WITHOUT.has('roofs') ? [] : skyline.upper),
 		bridges,
+		wet.apply,
 	);
 	// The rain's splashes on the car's roof and body, and the vapour from its engine nozzles, both
 	// through the particles add-on, made together. The hero group is not scaled, so these sizes are
@@ -341,11 +406,10 @@ export default defineSketch(async (ctx) => {
 		stage,
 		start: {
 			sky: true,
-			// Every showcase starts with the air clear, and the HUD's Fog switch adds the haze.
-			// `?fog=on` starts the haze on, as a cost run and a picture need it with the shafts.
-			fog: new URL(import.meta.url).searchParams.get('fog') === 'on',
-			// The shafts light the fog, so they start off with it; `?shafts=on` starts them on.
-			shafts: new URL(import.meta.url).searchParams.get('shafts') === 'on',
+			// The rain's haze and the lit fog start on, as every showcase's air does. `?fog=off`
+			// clears the air, and `?shafts=off` turns the lit fog's shafts off alone.
+			fog: new URL(import.meta.url).searchParams.get('fog') !== 'off',
+			shafts: new URL(import.meta.url).searchParams.get('shafts') !== 'off',
 			rain: true,
 			storm,
 			shadows: !WITHOUT.has('shadows'),
@@ -371,7 +435,7 @@ export default defineSketch(async (ctx) => {
 				case 'storm':
 					stage.setWeather(on ? STORM_WEATHER : CLEAR_WEATHER);
 					rain?.setStrength(on ? STORM_RAIN : 1);
-					city.setRain(on ? 1 : 0.85);
+					wet.setRain(on ? WET_RAIN.storm : WET_RAIN.clear);
 					break;
 				case 'ao':
 					post.set({ ao: on ? { radius: 1.4 } : false });

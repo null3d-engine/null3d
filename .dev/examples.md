@@ -960,21 +960,31 @@ and a hero car with two screens.
   and throws sparks whose three point lights light the wall beside it. `effects.ts` holds the
   trails and the sparks.
 - **Parts that a measurement leaves out.** `?without=` takes a list of names: `towers`, `outer`,
-  `roofs`, `neon`, `bridges`, `ground`, `lamps`, `beams`, `signs`, `traffic`, `roamers`, `rain`,
-  `lit`, `trails`, `sparks`, `shadows` and `ssr`. `neon` takes the blade signs and the sparks with
-  it. `?view=cockpit` opens a held frame in the seat.
-- **The wet road, the glass and the rain's particles.** The city ground keeps its plan, pavements,
-  kerbs and lane paint, and the weather add-on's block adds the water to its surface
-  (`examples/addons/weather/`). The scene reflects from the screen, so the ground takes no planar
-  pass. The hero car's canopy carries the add-on's windshield drops, and the splashes on its roof
-  and the vapour from its nozzles are particle systems from the add-on, which wraps
-  `@null3d/particles`. The falling streaks stay the core's draw from a vertex count. The Rain
-  button hides the streaks, the splashes and the vapour and dries the glass; Storm raises the
-  ground's water and the streaks together.
+  `roofs`, `neon`, `bridges`, `ground`, `lamps`, `beams`, `signs`, `stains`, `masks`, `softlamps`,
+  `mist`, `traffic`, `roamers`, `rain`, `lit`, `trails`, `sparks`, `shadows` and `ssr`. `neon`
+  takes the blade signs and the sparks with it. `?view=cockpit` opens a held frame in the seat.
+- **The wet road, walls and car, the glass and the rain's particles.** `wet.ts` holds the weather
+  add-on's wetness (`examples/addons/weather/`). The city ground keeps its plan, pavements, kerbs
+  and lane paint, and the add-on's block adds the water to its surface, with rings only where the
+  puddles stand; it reflects from the screen and takes no planar pass. The towers, roof steel,
+  bridge casings, lamp steel, hero paint and hoops take the add-on's standard wetness, so the rain
+  darkens and glosses them, and the Storm button raises the rain from clear to storm and wets them
+  again. Two batches of `'stain'` decals lay oil and rain water in the road along the route, and
+  the lamp steel takes a surface mask made in code, with rust, dirt and wear. The hero car's canopy
+  carries the add-on's windshield drops, and the splashes on its roof and the vapour from its
+  nozzles are particle systems from the add-on, which wraps `@null3d/particles`. The falling
+  streaks stay the core's draw from a vertex count. The Rain button hides the streaks, the
+  splashes and the vapour and dries the glass.
+- **Soft lamps and local mist.** Twelve street lamps, three on each street of the route, split
+  their light between a point light and a shadowed spot light with an angular size of 0.08, so the
+  post's shadow softens toward the road. The preset's shadow tile budget draws four, eight, sixteen
+  or twenty-four tiles. Four boxes of local mist hang low over the route's streets and take the
+  lamps' and the searchlights' light from the lit fog.
 - **The power-on wave** lights the city from the middle out over the first second, from the frame
   clock. Each window waits for the wave to reach it and then rises on a damped spring, which
   overshoots slightly and settles. A held frame therefore always shows the same city.
-- **The lights.** The city holds 162 lamp lights and three searchlights. The traffic moves six
+- **The lights.** The city holds 162 lamp lights, twelve soft-shadow spot lights beside the lamps
+  of the route's streets, and three searchlights. The traffic moves six
   point lights to the nearest cars, and the hero car adds an engine light and two nose lamps, and the broken sign's sparks three.
   Its windows, signs and the other cars' lights are emissive surfaces. The engine lists at most 1,024 lights in a frame. The plan's
   1,000 to 4,000 real lights through the fog therefore waits for the many-lights work (M3-F3). The
@@ -1007,9 +1017,11 @@ and a hero car with two screens.
   cockpit under a tinted glass canopy, with its screens on the dashboard and a touchscreen console
   that repeats the controls. The other cars have tinted windows
   ([D-277](decisions/D-277-skyway-driving-and-traffic.md)).
-- **No ring of mountains.** The air starts clear, so the opening view reaches the horizon. Four rings
-  of slim towers past the streets carry the city on for 600 m on each side, and the ground plane
-  reaches 2.1 km. A ring of mountains would stand behind them and add nothing.
+- **No ring of mountains.** The opening view reaches the horizon through the rain's haze. The
+  fog takes the sky's own color in each direction, the air's scattering on far objects is twice the
+  real air, and the lit fog and its shafts start on. Four rings of slim towers past the streets
+  carry the city on for 600 m on each side, and the ground plane reaches 2.1 km. A ring of
+  mountains would stand behind them and add nothing.
 - **The sun's shadows start on.** They reach 700 m in three cascades, with edges that soften with
   distance from the sun's angular size, and the towers' walls are pale by day and dark at night.
 - **Light brighter than white.** On an HDR screen the lamps, the neon and the trails shine brighter
