@@ -499,11 +499,6 @@ const TWILIGHT = [
 const BLOOM = { blend: 'mix', intensity: 0.06 } as const;
 
 const params = new URL(import.meta.url).searchParams;
-/**
- * The depth prepass that the address fixes, `on` or `off`, for a cost run that compares the tier
- * with and without it; null leaves it to the tier cuts.
- */
-const PREPASS_SWITCH = params.get('prepass');
 /** The words of `?without=`, or null when the address names none. */
 const omittedWords = params.get('without');
 /** What the scene asks for: `?without=` leaves out effects, so a cost run can measure each alone. */
@@ -1077,23 +1072,14 @@ export default defineSketch(
 		 * goes clear and the lit shafts leave, the aerial perspective clears, the sun's shadows
 		 * harden, the physical sky gives way to the analytic one, the cloud shade leaves, the far
 		 * shadow cadence thins, far sun shadows stop, the probe grid leaves, the anisotropic filtering
-		 * drops, the depth prepass leaves, and the water and sea add-ons lighten or pause their state
-		 * grids. Each cut comes back when the tier ends, apart from the terrain's wet band and far
-		 * height map, which are made only at creation.
+		 * drops and the water and sea add-ons lighten or pause their state grids. Each cut comes
+		 * back when the tier ends, apart from the terrain's wet band and far height map, which are
+		 * made only at creation.
 		 */
 		const applyTier = (): void => {
 			const next = islandTierCuts(tier);
 			stage.setAerialPerspective(next.aerialPerspective);
 			sun.setShadow({ angularSize: next.angularSize });
-			// The tier's own choice adds no prepass draw of the opaque geometry: the tier shades the
-			// plain materials cheaply enough that a prepass costs more than it saves. Above the tier,
-			// WebGL2 keeps its prepass and WebGPU draws none.
-			const depthPrepass =
-				PREPASS_SWITCH === 'on'
-					? true
-					: PREPASS_SWITCH === 'off'
-						? false
-						: (next.prepass ?? ctx.engine.capabilities.tier === 'webgl2');
 			if (next.bounce) {
 				bounce ??= makeBounce();
 				bounce?.update();
@@ -1117,14 +1103,13 @@ export default defineSketch(
 					farCascadeInterval: next.farCascadeInterval,
 					maxAnisotropy: next.maxAnisotropy,
 					landShadowSteps: next.landShadowSteps ?? savedLandShadowSteps,
-					depthPrepass,
 				});
 			} else {
 				wishes.leave();
 				if (shaded) updateCloudShade();
 				const back = tierReplaced ?? islandOwn;
 				tierReplaced = undefined;
-				void ctx.quality.set({ ...back, depthPrepass });
+				void ctx.quality.set(back);
 			}
 		};
 		if (tier) {

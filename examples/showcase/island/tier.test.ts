@@ -1,7 +1,6 @@
 // The Island lightens in the lowest quality tier without touching the four presets: no haze on far
 // things, hard sun shadows, the analytic sky, far shadow cascades every eighth frame, far sun
-// shadows off, no probe grid, no depth prepass, and Low's own anisotropic filtering. The shared
-// stage controls, the
+// shadows off, no probe grid, and Low's own anisotropic filtering. The shared stage controls, the
 // saved wishes, the cloud shade and the probe grid have their own tests; the sea add-on pauses its
 // state grid in the tier on its own.
 import { describe, expect, it } from 'bun:test';
@@ -19,7 +18,6 @@ describe('the lowest quality tier of the Island', () => {
 			farShadows: false,
 			landShadowSteps: 0,
 			bounce: false,
-			prepass: false,
 		});
 	});
 
@@ -34,7 +32,6 @@ describe('the lowest quality tier of the Island', () => {
 			farShadows: true,
 			landShadowSteps: null,
 			bounce: true,
-			prepass: null,
 		});
 	});
 });
