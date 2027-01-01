@@ -262,7 +262,11 @@ unchanged.
    settled play. The page reports the settle time and the last growth mark, and its drawing
    buffer's pixels. The plan's 20-second settle, 10-second measure, limits and figures are
    unchanged.
-8. **The engine's tier cuts, the plan's limits and D-550's present figures stay unchanged.**
+8. **The engine's tier draws coarser detail.** Beyond the shadow cuts that D-550 set, the tier
+   raises `lodThreshold` to 4, `cardThinning` to 24 and `lodShadowThreshold` to 2, so meshes take
+   coarser levels nearer the camera, leaf cards thin at a smaller angle and shadow casters draw
+   coarser. These are live settings, given back when the tier ends. The plan's limits and D-550's
+   recorded figures stay unchanged.
 
 Rejected:
 

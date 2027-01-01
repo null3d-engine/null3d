@@ -739,7 +739,7 @@ Some devices reach the lowest render scale and still miss the target. Below the 
 
 The tier cuts the render scale's floor to one third of the canvas's width and height, on phones too. At a pixel ratio of 1.5, the scene then has half a device pixel per CSS pixel, and [thin geometry breaks up](#thin-geometry-at-a-low-render-scale). A [`minPixelRatio`](#a-floor-in-css-pixels) stops the scale earlier.
 
-The tier also turns bloom off, and draws reflection passes at a quarter of the render size. WebGL2 draws no depth prepass in the tier, unless capsule shadows need one.
+The tier also turns bloom off, and draws reflection passes at a quarter of the render size. It draws coarser mesh levels nearer the camera, thins leaf cards at a smaller angle and draws coarser shadow casters, so it draws fewer triangles and leaf pixels. WebGL2 draws no depth prepass in the tier, unless capsule shadows need one.
 
 The sun's cast shadows stay on, because switching them off and on with the tier read as a flash in the picture. They get cheaper instead. Each pixel reads the shadow map once, with a `shadowFilter` of 1. Far cascades draw every 8th frame, also while something moves in them, so a far shadow can trail its object for a moment. A [hero shadow](shadows.md#a-hero-shadow) falls back to the cascades' own map.
 
@@ -754,7 +754,7 @@ On a Galaxy Tab S8, the four cuts took a scene from 4.5 to 5.3 frames a second t
 
 </details>
 
-The tier changes live settings that a sketch can read. These are `minRenderScale`, `bloom`, `reflectionScale`, `shadowFilter`, `farCascadeInterval` and `followMovingCasters`, and `depthPrepass` where the GPU path draws it. The four presets keep their values, so no other look changes. `quality.governor.lowest` reports whether the tier applies.
+The tier changes live settings that a sketch can read. These are `minRenderScale`, `bloom`, `reflectionScale`, `shadowFilter`, `farCascadeInterval`, `followMovingCasters`, `lodThreshold`, `cardThinning` and `lodShadowThreshold`, and `depthPrepass` where the GPU path draws it. The four presets keep their values, so no other look changes. `quality.governor.lowest` reports whether the tier applies.
 
 A `minRenderScale` that the sketch sets itself wins over the tier's floor and cap. The scale stays at or above it in the tier and after it, and the tier keeps its other cuts.
 

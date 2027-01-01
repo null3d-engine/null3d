@@ -1203,12 +1203,24 @@ export const LOWEST_TIER_SHADOWS = {
 } as const satisfies Partial<QualitySettings>;
 
 /**
+ * The lowest quality tier's detail settings: coarser mesh levels nearer the camera, leaf cards
+ * that thin at a smaller angle, and coarser shadow casters, so the tier draws fewer triangles and
+ * fewer leaf pixels on the weak GPUs it exists for. A sketch that asks for more detail than its
+ * preset's own cannot raise them past it.
+ */
+export const LOWEST_TIER_DETAIL = {
+	lodThreshold: 4,
+	cardThinning: 24,
+	lodShadowThreshold: 2,
+} as const satisfies Partial<QualitySettings>;
+
+/**
  * The cuts that the lowest quality tier applies, on the GPU path `tier`: the render scale's floor
  * at the tier's, unless the settings' floor is lower, bloom off, the reflection passes' textures
- * at a quarter of the render size, a shorter shadow lookup with fewer draws of far cascades, and
- * WebGL2's depth prepass off. The sun's cast shadows stay on: switching them off and on with the
- * tier read as a flash in the picture (D-472). A sketch that reads the
- * settings sees the cuts while the tier applies (D-382).
+ * at a quarter of the render size, a shorter shadow lookup with fewer draws of far cascades,
+ * coarser meshes, leaf cards and shadow casters, and WebGL2's depth prepass off. The sun's cast
+ * shadows stay on: switching them off and on with the tier read as a flash in the picture
+ * (D-472). A sketch that reads the settings sees the cuts while the tier applies (D-382).
  */
 export function lowestTierCuts(
 	tier: Tier,
@@ -1219,6 +1231,7 @@ export function lowestTierCuts(
 		bloom: false,
 		reflectionScale: LOWEST_TIER_REFLECTION,
 		...LOWEST_TIER_SHADOWS,
+		...LOWEST_TIER_DETAIL,
 		...(tier === 'webgl2' ? { depthPrepass: false } : {}),
 	};
 }
@@ -1262,6 +1275,9 @@ export function tierRestoreSettings(settings: QualitySettings): Partial<QualityS
 		shadowFilter: settings.shadowFilter,
 		farCascadeInterval: settings.farCascadeInterval,
 		followMovingCasters: settings.followMovingCasters,
+		lodThreshold: settings.lodThreshold,
+		cardThinning: settings.cardThinning,
+		lodShadowThreshold: settings.lodShadowThreshold,
 		depthPrepass: settings.depthPrepass,
 	};
 }
