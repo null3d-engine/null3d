@@ -21,6 +21,7 @@ use null3d_gpu::drawlist::{
 use crate::frame::{RecordError, UploadArena};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::triangle_pass::draw_triangle;
 
 /// Bytes of the blend's values, as `accumulate.wgsl`'s `Settings` block lays them out.
 const BLOCK: u32 = 16;
@@ -166,10 +167,7 @@ impl AccumulatePass {
         let pipeline = self
             .pipeline
             .expect("the accumulation asks for its pipeline before it records");
-        list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(Op::SetBindGroup, &[0, self.ids.group, 0])?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
-        Ok(())
+        draw_triangle(list, pipeline, self.ids.group)
     }
 
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws

@@ -138,12 +138,14 @@ use crate::pick::PickState;
 use crate::pipelines::{PassTargets, PipelineCache, Prepass};
 use crate::probe_grid;
 use crate::probes::{self, ProbeTextures};
+use crate::screen::ScreenInput;
 use crate::shadow_tiles::{self, MAX_TILES, ShadowTiles};
 use crate::shadows::{self, CascadeDepth, CasterPasses, MAX_CASCADES, ShadowFrame, ShadowUniform};
 use crate::shared_ids::SHARED;
 use crate::sorted::{SkinnedPipeline, SortedLayout, SortedRows};
 use crate::textures::{TextureIds, TextureStore};
 use crate::transmission::{self};
+use crate::triangle_pass::draw_triangle;
 use crate::view::{MAX_VIEWS, ViewFrame, ViewId};
 use cull::Culling;
 use data::{RingSlot, SharedTextures, matrices_of, write_matrices, write_row_values};
@@ -594,9 +596,7 @@ impl CpuCulledRenderer {
             graph: {
                 let mut graph = FrameGraph::new(false, config.canvas, false, SHARED.graph);
                 graph.bind_shadow_map(config.cascade_depth);
-                graph.set_weighted_targets(config.float16_targets);
-                graph.set_moment_targets(config.float16_targets);
-                graph.set_single_targets(config.float16_targets);
+                graph.set_float16_targets(config.float16_targets);
                 graph.set_depth_prepass(config.depth_prepass);
                 graph.set_prepass_color(config.prepass_color);
                 graph
@@ -1321,7 +1321,7 @@ impl CpuCulledRenderer {
                 ],
             )?;
         }
-        ao::create_blank(list, SHARED.graph.ao.blank)?;
+        ao::create_blank(list, SHARED.graph.screen.ao.blank)?;
         transmission::create_blank(list, SHARED.graph.transmission.blank)?;
         list.push(
             Op::CreateBuffer,
@@ -1598,6 +1598,7 @@ impl CpuCulledRenderer {
             scene: input.scene,
             parity: input.parity(),
             canvas: input.canvas,
+            needs: self.sorted.needs(),
         };
         self.graph.set_steps(&self.settings, &view);
         self.graph.set_motion_blur(self.settings.motion_blur_frame(
@@ -1652,19 +1653,14 @@ impl CpuCulledRenderer {
         };
         self.graph
             .set_motion(self.settings.motion_shown(), motion_frame);
-        self.graph.set_weighted(self.sorted.weighs());
-        self.graph.set_moment(self.sorted.moments());
-        self.graph.set_single(self.sorted.singles());
         let skipped = self.settings.decal_skipped_layers();
         let redraws = self.redraws_built && skipped != 0;
         self.graph
             .set_decals(!self.decal_layout.is_empty(), redraws);
-        // The copy draws for the blended objects drawn whose material reads it; every live
+        // The depth copy draws for the blended objects drawn whose material reads it; every live
         // material that reads it takes the groups, whose blank texel an earlier draw binds.
-        self.graph.set_soft_particles(
-            self.settings.particles().wants_depth() || self.sorted.reads_scene_depth(),
-            self.settings.materials().any_reads_scene_depth(),
-        );
+        self.graph
+            .set_material_scene(self.settings.materials().any_reads_scene_depth());
         // The render scale's range, and the scale that the frame asks for, decide which of the final
         // pass's pipelines the frame asks for.
         self.graph
@@ -1780,7 +1776,10 @@ impl CpuCulledRenderer {
         let mut lit = LitTextures {
             shadow_map,
             atlas,
-            occlusion: self.graph.ao_texture().unwrap_or(SHARED.graph.ao.blank),
+            occlusion: self
+                .graph
+                .ao_texture()
+                .unwrap_or(SHARED.graph.screen.ao.blank),
             environment: self.bound_environment,
             probe_grid: self.bound_probe_grid,
             lights: 0,
@@ -1891,7 +1890,7 @@ impl CpuCulledRenderer {
         self.frame_bound = bound;
         if std::mem::take(&mut self.dfg_pending) {
             dfg::upload(list, arena, ids::MATERIALS, MATERIAL_TEXELS)?;
-            ao::upload_blank(list, arena, SHARED.graph.ao.blank)?;
+            ao::upload_blank(list, arena, SHARED.graph.screen.ao.blank)?;
         }
         self.meshes.upload(
             list,
@@ -2085,10 +2084,7 @@ impl CpuCulledRenderer {
                     probe_grid: self.bound_probe_grid,
                 },
             },
-            (
-                self.graph.particle_depth_texture(),
-                self.graph.textures_made(),
-            ),
+            (self.graph.depth_copy_texture(), self.graph.textures_made()),
         )?;
         self.settings.particles_mut().clear_marks();
         let first_new = [
@@ -2266,8 +2262,8 @@ impl CpuCulledRenderer {
             lines_bytes,
         )?;
         let (culling, opaque, lines) = (&self.culling, &self.opaque, &self.lines);
-        let blended_layer = self.graph.weighted_declared() || self.graph.moment_declared();
-        let single_layer = self.graph.single_declared();
+        let blended_layer = self.graph.blended_layer();
+        let single_layer = self.graph.single_layer();
         let copied = self.graph.transmission_copied();
         let (cascade_culling, cascade_draws) = (&self.cascade_culling, &self.cascade_draws);
         let (tile_culling, tile_draws) = (&self.tile_culling, &self.tile_draws);
@@ -2533,63 +2529,6 @@ impl CpuCulledRenderer {
                         vertex_draws,
                     )
                 }
-                // The weighted and moment layers draw no custom material, so they bind no scene
-                // group. The one-sample layer draws after the copy of the opaque depth, which its
-                // surfaces read as the camera's transparent pass's do.
-                Role::Weighted | Role::Moment | Role::Single
-                    if culling.frame(ViewId::CAMERA).is_some() =>
-                {
-                    let view = ViewId::CAMERA;
-                    let at = opaque.sorted_records_at(view, layout);
-                    let draws = ids::draws_group(view);
-                    let light_slot = light_textures.slot(view);
-                    let (rows, scene) = match role {
-                        Role::Weighted => (SortedRows::Weighted, 0),
-                        Role::Moment => (SortedRows::Moment, 0),
-                        _ => (SortedRows::Single, scene_groups[view.index()]),
-                    };
-                    let bind = |list: &mut DrawList| {
-                        opaque.bind_view(list, view, light_slot, scene, false)
-                    };
-                    let hidden = hidden_in(view);
-                    let index = view.index();
-                    transparent.record(
-                        list,
-                        arena,
-                        index,
-                        rows,
-                        draws,
-                        at,
-                        meshes,
-                        bind,
-                        &hidden,
-                        (particles, opaque.frame_slot(view)),
-                        vertex_draws,
-                    )
-                }
-                Role::MomentColour if culling.frame(ViewId::CAMERA).is_some() => {
-                    let view = ViewId::CAMERA;
-                    let at = opaque.sorted_records_at(view, layout);
-                    let draws = ids::draws_group(view);
-                    let light_slot = light_textures.slot(view);
-                    let bind =
-                        |list: &mut DrawList| opaque.bind_moment_view(list, view, light_slot);
-                    let hidden = hidden_in(view);
-                    let (index, rows) = (view.index(), SortedRows::MomentColour);
-                    transparent.record(
-                        list,
-                        arena,
-                        index,
-                        rows,
-                        draws,
-                        at,
-                        meshes,
-                        bind,
-                        &hidden,
-                        (particles, opaque.frame_slot(view)),
-                        vertex_draws,
-                    )
-                }
                 Role::Decals if culling.frame(ViewId::CAMERA).is_some() => {
                     let view = ViewId::CAMERA;
                     let at = opaque.sorted_records_at(view, layout) + decal_records_at;
@@ -2663,12 +2602,7 @@ impl CpuCulledRenderer {
                         false,
                     )
                 }
-                Role::PickResolve => {
-                    list.push(Op::SetPipeline, &[pick_pipeline])?;
-                    list.push(Op::SetBindGroup, &[0, pick_group, 0])?;
-                    list.push(Op::Draw, &[3, 1, 0, 0])?;
-                    Ok(())
-                }
+                Role::PickResolve => draw_triangle(list, pick_pipeline, pick_group),
                 Role::DebugLines => {
                     let slot = opaque.frame_slot(ViewId::CAMERA);
                     let group =
@@ -2689,13 +2623,48 @@ impl CpuCulledRenderer {
                         culling.patch_view(frame, ViewId::CAMERA),
                     )
                 }
-                // A feature's pass that reads the scene's lights, and the transparency layers' composites read the camera's
-                // frame values.
-                Role::Step(..) | Role::WeightedComposite | Role::MomentComposite => {
-                    let slot = opaque.frame_slot(ViewId::CAMERA);
-                    let group =
-                        ids::frame_group(ViewId::CAMERA) + light_textures.slot(ViewId::CAMERA);
-                    bind_frame_group(list, group, &[slot, slot])
+                Role::Step(step, pass) => {
+                    let view = ViewId::CAMERA;
+                    let light_slot = light_textures.slot(view);
+                    let Some(rows) = step.surfaces(pass) else {
+                        // The pass reads the scene's lights or the camera's frame values.
+                        let slot = opaque.frame_slot(view);
+                        let group = ids::frame_group(view) + light_slot;
+                        return bind_frame_group(list, group, &[slot, slot]);
+                    };
+                    if culling.frame(view).is_none() {
+                        return Ok(());
+                    }
+                    let at = opaque.sorted_records_at(view, layout);
+                    // The weighted and moment layers draw no custom material, so they bind no scene
+                    // group. The one-sample layer draws after the copy of the opaque depth, which
+                    // its surfaces read as the camera's transparent pass's do.
+                    let scene = if rows == SortedRows::Single {
+                        scene_groups[view.index()]
+                    } else {
+                        0
+                    };
+                    let bind = |list: &mut DrawList| {
+                        if rows == SortedRows::MomentColour {
+                            opaque.bind_moment_view(list, view, light_slot)
+                        } else {
+                            opaque.bind_view(list, view, light_slot, scene, false)
+                        }
+                    };
+                    let hidden = hidden_in(view);
+                    transparent.record(
+                        list,
+                        arena,
+                        view.index(),
+                        rows,
+                        ids::draws_group(view),
+                        at,
+                        meshes,
+                        bind,
+                        &hidden,
+                        (particles, opaque.frame_slot(view)),
+                        vertex_draws,
+                    )
                 }
                 Role::Clouds(step) => {
                     let place = usize::from(step / 2);
@@ -3038,28 +3007,15 @@ impl FrameBuilder for CpuCulledRenderer {
         // turning them on or off can switch the prepass, whose pipelines the layout holds.
         let settings = &self.settings;
         self.graph.set_depth_prepass(settings.depth_prepass());
-        self.graph.set_ao(
-            settings.ao(),
-            settings.contact(camera.as_ref(), canvas),
-            settings.camera_projection(canvas),
-            settings.screen_scale(),
-        );
-        self.graph.set_capsules(
-            settings.capsule_strength(),
-            !input.capsules.is_empty(),
-            camera.as_ref().map(|camera| camera.uniform.view),
-        );
-        // A tinted shadow frame binds the shadow tint map where screen-space reflections read the
-        // opaque copy, as the device has no sampled texture unit for both: the reflections stay
-        // off while tinted shadows draw.
-        self.graph.set_ssr(
-            (!tint_on).then(|| settings.ssr_frame(canvas)).flatten(),
-            settings.ssr_scale(),
-        );
-        self.graph
-            .set_bounce(settings.bounce_frame(canvas, scene, parity));
-        self.graph
-            .set_bounce_measure(settings.bounce_measure_frame());
+        let screen = ScreenInput {
+            canvas,
+            scene,
+            parity,
+            capsules: !input.capsules.is_empty(),
+            camera: camera.as_ref(),
+            reflects: !tint_on,
+        };
+        self.graph.set_screen(settings, &screen);
         // A pick that waits declares the pick's passes, and builds the layout again with their
         // pipelines, so the frame draws them with the camera's culling. The passes stay declared
         // for a few frames after a read, while its copy may still wait.
@@ -3564,8 +3520,7 @@ impl FrameBuilder for CpuCulledRenderer {
         // A recorded frame advances temporal anti-aliasing's jitter and history view, and its
         // passes build a frame or two after it turns on, so the setting on an HDR canvas keeps
         // every frame drawing from the first one.
-        self.graph.ssr_draws()
-            || self.graph.bounce_draws()
+        self.graph.screen_plan().reads_last_copy()
             || (self.settings.taa().is_some() && self.settings.canvas().scene_color.is_hdr())
     }
 

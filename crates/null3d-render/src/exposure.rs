@@ -38,6 +38,7 @@ use crate::frame_step::{Feature, FinalStep, StepDevice, StepInput, StepView};
 use crate::graph::Size;
 use crate::id_table::IdRow;
 use crate::pipelines::{BuildsAhead, Created, DepthBias, PipelineCache, PipelineKey};
+use crate::triangle_pass::draw_triangle;
 
 /// How the meter averages the scene's brightness.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -460,7 +461,7 @@ impl Feature for ExposurePass {
                 compute: ids.compute.filter(|_| device.compute),
                 ..ids
             },
-            rows_from_bottom: device.rows_from_bottom,
+            rows_from_bottom: device.rows_from_bottom(),
             pipelines: None,
             compute_created: Created::default(),
             created: false,
@@ -622,9 +623,7 @@ impl FinalStep for ExposurePass {
                             pass_role::label(role, 0),
                         ],
                     )?;
-                    list.push(Op::SetPipeline, &[pipeline])?;
-                    list.push(Op::SetBindGroup, &[0, group, 0])?;
-                    list.push(Op::Draw, &[3, 1, 0, 0])?;
+                    draw_triangle(list, pipeline, group)?;
                     list.push(Op::EndRenderPass, &[])?;
                 }
                 list.push(
@@ -668,16 +667,8 @@ mod tests {
         pipelines: [31, 32],
     };
 
-    const WEBGPU: StepDevice = StepDevice {
-        samples: 1,
-        rows_from_bottom: false,
-        compute: true,
-    };
-    const WEBGL2: StepDevice = StepDevice {
-        samples: 1,
-        rows_from_bottom: true,
-        compute: false,
-    };
+    const WEBGPU: StepDevice = StepDevice::webgpu(1);
+    const WEBGL2: StepDevice = StepDevice::webgl2(1);
 
     fn ids() -> ExposureIds {
         ExposureIds {

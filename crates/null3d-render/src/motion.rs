@@ -28,6 +28,7 @@ use crate::camera::{Mat4, invert, multiply};
 use crate::frame::{RecordError, UploadArena, mask_bits};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, DrawKey, PipelineCache, PipelineKey};
+use crate::triangle_pass::draw_triangle;
 
 /// The format of the motion target.
 pub const FORMAT: u32 = format::RG16_FLOAT;
@@ -500,10 +501,7 @@ impl MotionView {
         let (pipeline, ..) = self
             .pipeline
             .expect("the step asks for its pipeline before it records");
-        list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(Op::SetBindGroup, &[0, self.ids.group, 0])?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
-        Ok(())
+        draw_triangle(list, pipeline, self.ids.group)
     }
 
     /// Records the creation of the uniform buffer, the sampler and the blank motion texture.

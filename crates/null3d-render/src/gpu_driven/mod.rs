@@ -191,6 +191,7 @@ use crate::pick::PickState;
 use crate::pipelines::{Created, PassTargets, PipelineCache, Prepass};
 use crate::probe_grid;
 use crate::probes::{self, ProbeTextures};
+use crate::screen::ScreenInput;
 use crate::shadow_tiles::{self, MAX_TILES, ShadowTiles};
 use crate::shadows::{self, CascadeDepth, CasterPasses, MAX_CASCADES, ShadowUniform};
 use crate::shared_ids::SHARED;
@@ -200,6 +201,7 @@ use crate::still_shadows::StillMaps;
 use crate::sun_reach::{SunReachIds, SunReachPass};
 use crate::textures::{TextureIds, TextureStore};
 use crate::transmission::{self};
+use crate::triangle_pass::draw_triangle;
 use crate::view::{MAX_VIEWS, ViewFrame, ViewId};
 use cull::{Culling, INDIRECT_BYTES, Phase};
 use depth_fit::LightDepths;
@@ -1887,30 +1889,15 @@ impl GpuDrivenRenderer {
         let picking = self.pick.declares(requested);
         self.graph.set_picking(picking);
         self.graph.set_depth_prepass(settings.depth_prepass());
-        self.graph.set_ao(
-            settings.ao(),
-            settings.contact(camera.as_ref(), input.canvas),
-            settings.camera_projection(input.canvas),
-            settings.screen_scale(),
-        );
-        self.graph.set_capsules(
-            settings.capsule_strength(),
-            !input.capsules.is_empty(),
-            camera.as_ref().map(|camera| camera.uniform.view),
-        );
-        // A tinted shadow frame binds the shadow tint map where screen-space reflections read the
-        // opaque copy, as the device has no sampled texture unit for both: the reflections stay
-        // off while tinted shadows draw.
-        self.graph.set_ssr(
-            (!tint_on)
-                .then(|| settings.ssr_frame(input.canvas))
-                .flatten(),
-            settings.ssr_scale(),
-        );
-        self.graph
-            .set_bounce(settings.bounce_frame(input.canvas, input.scene, input.parity()));
-        self.graph
-            .set_bounce_measure(settings.bounce_measure_frame());
+        let screen = ScreenInput {
+            canvas: input.canvas,
+            scene: input.scene,
+            parity: input.parity(),
+            capsules: !input.capsules.is_empty(),
+            camera: camera.as_ref(),
+            reflects: !tint_on,
+        };
+        self.graph.set_screen(settings, &screen);
         // A switch of the prepass, of its surface term or of the levels' fades keeps the objects'
         // builds, and the passes that fit them, until the layouts' new pipelines are built.
         let coming = self.layout.coming().iter().copied();
@@ -2071,6 +2058,7 @@ impl GpuDrivenRenderer {
             scene: input.scene,
             parity,
             canvas: input.canvas,
+            needs: self.sorted.needs(),
         };
         self.graph.set_steps(&self.settings, &view);
         self.graph.set_motion_blur(self.settings.motion_blur_frame(
@@ -2122,21 +2110,16 @@ impl GpuDrivenRenderer {
         };
         self.graph
             .set_motion(self.settings.motion_shown(), motion_frame);
-        self.graph.set_weighted(self.sorted.weighs());
-        self.graph.set_moment(self.sorted.moments());
-        self.graph.set_single(self.sorted.singles());
         let skipped = self.settings.decal_skipped_layers();
         let shown = self.settings.views()[ViewId::CAMERA.index()].layers();
         self.redraw_layout.set_layer_filter(skipped, shown);
         let redraws = self.redraws_built && skipped != 0;
         self.graph
             .set_decals(!self.decal_layout.is_empty(), redraws);
-        // The copy draws for the blended objects drawn whose material reads it; every live
+        // The depth copy draws for the blended objects drawn whose material reads it; every live
         // material that reads it takes the groups, whose blank texel an earlier draw binds.
-        self.graph.set_soft_particles(
-            self.settings.particles().wants_depth() || self.sorted.reads_scene_depth(),
-            self.settings.materials().any_reads_scene_depth(),
-        );
+        self.graph
+            .set_material_scene(self.settings.materials().any_reads_scene_depth());
         // The render scale's range, and the scale that the frame asks for, decide which of the final
         // pass's pipelines the frame asks for.
         self.graph
@@ -2266,7 +2249,10 @@ impl GpuDrivenRenderer {
         let depth_pass = self.graph.depth_pass(Prepass::DepthTemplate);
         // The depth prepass and the occluders' pass both draw with the depth template's group.
         let depth_group = depth_pass != Prepass::Off || occlusion;
-        let ao_texture = self.graph.ao_texture().unwrap_or(SHARED.graph.ao.blank);
+        let ao_texture = self
+            .graph
+            .ao_texture()
+            .unwrap_or(SHARED.graph.screen.ao.blank);
         // Only the camera's view copies its opaque color for surfaces that let light through.
         // The probes own the frame group's shared array, which the light tables write into, so they
         // record it before the frame groups bind it. A new array leaves the frame groups holding
@@ -2510,7 +2496,7 @@ impl GpuDrivenRenderer {
             .record_light_images(list, array, probe_layers)?;
         if std::mem::take(&mut self.dfg_pending) {
             dfg::upload(list, arena, ids::CUSTOM_VALUES, MATERIAL_TEXELS)?;
-            ao::upload_blank(list, arena, SHARED.graph.ao.blank)?;
+            ao::upload_blank(list, arena, SHARED.graph.screen.ao.blank)?;
         }
         let pages_remade = self.meshes.upload(
             list,
@@ -3496,10 +3482,7 @@ impl GpuDrivenRenderer {
                     probe_grid: self.bound_probe_grid,
                 },
             },
-            (
-                self.graph.particle_depth_texture(),
-                self.graph.textures_made(),
-            ),
+            (self.graph.depth_copy_texture(), self.graph.textures_made()),
         )?;
         self.settings.particles_mut().clear_marks();
         let camera = self.frames[ViewId::CAMERA.index()].as_ref();
@@ -3602,8 +3585,8 @@ impl GpuDrivenRenderer {
         let particles = &self.particles;
         let (settings, meshes) = (&self.settings, &self.meshes);
         let motion_state = &mut self.motion;
-        let blended_layer = self.graph.weighted_declared() || self.graph.moment_declared();
-        let single_layer = self.graph.single_declared();
+        let blended_layer = self.graph.blended_layer();
+        let single_layer = self.graph.single_layer();
         let copied = self.graph.transmission_copied();
         let direct_draws = self.config.direct_draws;
         let leave_out_unseen = self.config.leave_out_unseen;
@@ -3774,10 +3757,24 @@ impl GpuDrivenRenderer {
                     }
                 }
                 Role::DebugLines => lines.record(list, ids::frame_group(ViewId::CAMERA), &[]),
-                // A feature's pass that reads the scene's lights, and the transparency layers' composites read the camera's
-                // frame values.
-                Role::Step(..) | Role::WeightedComposite | Role::MomentComposite => {
-                    bind_frame_group(list, ids::frame_group(ViewId::CAMERA), &[])
+                Role::Step(step, pass) => {
+                    let view = ViewId::CAMERA;
+                    let Some(rows) = step.surfaces(pass) else {
+                        // The pass reads the scene's lights or the camera's frame values.
+                        return bind_frame_group(list, ids::frame_group(view), &[]);
+                    };
+                    // The weighted and moment layers draw no custom material, so their draws bind
+                    // the blank depth. The one-sample layer draws after the copy of the opaque
+                    // depth, which its surfaces read as the camera's transparent pass's do.
+                    let (group, scene) = match rows {
+                        SortedRows::MomentColour => (ids::moment_frame_group(view), 0),
+                        SortedRows::Single => (ids::frame_group(view), scene_groups[view.index()]),
+                        _ => (ids::frame_group(view), SHARED.graph.material_scene),
+                    };
+                    transparent.record(
+                        list, view, rows, sorted, skinning, settings, meshes, group, 0, scene,
+                        particles,
+                    )
                 }
                 Role::Clouds(step) => {
                     let place = usize::from(step / 2);
@@ -3861,48 +3858,7 @@ impl GpuDrivenRenderer {
                         leave_out_unseen,
                     )
                 }
-                Role::PickResolve => {
-                    list.push(Op::SetPipeline, &[pick_pipeline])?;
-                    list.push(Op::SetBindGroup, &[0, pick_group, 0])?;
-                    list.push(Op::Draw, &[3, 1, 0, 0])?;
-                    Ok(())
-                }
-                // The weighted and moment layers draw no custom material, so their draws bind the
-                // blank depth. The one-sample layer draws after the copy of the opaque depth, which
-                // its surfaces read as the camera's transparent pass's do.
-                Role::Weighted | Role::Moment | Role::Single => {
-                    let (rows, scene) = match role {
-                        Role::Weighted => (SortedRows::Weighted, SHARED.graph.material_scene),
-                        Role::Moment => (SortedRows::Moment, SHARED.graph.material_scene),
-                        _ => (SortedRows::Single, scene_groups[ViewId::CAMERA.index()]),
-                    };
-                    transparent.record(
-                        list,
-                        ViewId::CAMERA,
-                        rows,
-                        sorted,
-                        skinning,
-                        settings,
-                        meshes,
-                        ids::frame_group(ViewId::CAMERA),
-                        0,
-                        scene,
-                        particles,
-                    )
-                }
-                Role::MomentColour => transparent.record(
-                    list,
-                    ViewId::CAMERA,
-                    SortedRows::MomentColour,
-                    sorted,
-                    skinning,
-                    settings,
-                    meshes,
-                    ids::moment_frame_group(ViewId::CAMERA),
-                    0,
-                    0,
-                    particles,
-                ),
+                Role::PickResolve => draw_triangle(list, pick_pipeline, pick_group),
                 _ => Ok(()),
             },
             // The feature draws' reads wait for the frame's one conversion point below, which is
@@ -4273,7 +4229,7 @@ impl GpuDrivenRenderer {
             first: SHARED.probe_textures,
         });
         environment::create_objects(list, SHARED.blank_environment, SHARED.environment_sampler)?;
-        ao::create_blank(list, SHARED.graph.ao.blank)?;
+        ao::create_blank(list, SHARED.graph.screen.ao.blank)?;
         transmission::create_blank(list, SHARED.graph.transmission.blank)?;
         // The light cluster groups bind the depth reduction, so it comes before their groups.
         self.depths.create_buffer(list)?;
@@ -4838,8 +4794,7 @@ impl FrameBuilder for GpuDrivenRenderer {
         // A recorded frame advances temporal anti-aliasing's jitter and history view, and its
         // passes build a frame or two after it turns on, so the setting on an HDR canvas keeps
         // every frame drawing from the first one.
-        self.graph.ssr_draws()
-            || self.graph.bounce_draws()
+        self.graph.screen_plan().reads_last_copy()
             || (self.settings.taa().is_some() && self.settings.canvas().scene_color.is_hdr())
     }
 

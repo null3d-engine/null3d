@@ -40,6 +40,7 @@ use crate::frame_data::FrameUniform;
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::triangle_pass::{draw_triangle, set_corner};
 
 /// The pyramid's levels above its first, ambient occlusion's depth copy. A cell of the coarsest
 /// covers 64 texels of the grid each way.
@@ -236,6 +237,7 @@ impl SsrPass {
     /// again. `grid` is the screen texture's drawn corner, which the pyramid and the march count
     /// in, and `traced` the trace's own drawn corner: the grid, or fewer texels when the
     /// reflections' scale is below the screen texture's.
+    #[optimize(size)]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare(
         &mut self,
@@ -336,18 +338,8 @@ impl SsrPass {
     ) -> Result<(), RecordError> {
         let kind = usize::from(step >= LEVELS);
         let pipeline = self.pipelines[kind].expect("the steps ask for their pipelines first");
-        list.push(
-            Op::SetViewport,
-            &[0, 0, width, height, 0f32.to_bits(), 1f32.to_bits()],
-        )?;
-        list.push(Op::SetScissor, &[0, 0, width, height])?;
-        list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(
-            Op::SetBindGroup,
-            &[0, self.ids.first_group + step as u32, 0],
-        )?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
-        Ok(())
+        set_corner(list, (width, height))?;
+        draw_triangle(list, pipeline, self.ids.first_group + step as u32)
     }
 
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws

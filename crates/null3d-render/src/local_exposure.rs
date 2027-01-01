@@ -30,6 +30,7 @@ use crate::frame_step::{Feature, FinalStep, StepDevice, StepInput, StepView};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::triangle_pass::draw_triangle;
 
 /// How far local exposure brings dark and bright places toward middle gray.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -309,7 +310,7 @@ impl Feature for LocalExposurePass {
     fn new(ids: LocalExposureIds, device: StepDevice) -> Self {
         Self {
             ids,
-            rows_from_bottom: device.rows_from_bottom,
+            rows_from_bottom: device.rows_from_bottom(),
             pipelines: None,
             created: false,
             wide: None,
@@ -420,12 +421,7 @@ impl FinalStep for LocalExposurePass {
                     pass_role::label(PassRole::LocalExposure, step as u32),
                 ],
             )?;
-            list.push(Op::SetPipeline, &[pipeline])?;
-            list.push(
-                Op::SetBindGroup,
-                &[0, self.ids.first_group + step as u32, 0],
-            )?;
-            list.push(Op::Draw, &[3, 1, 0, 0])?;
+            draw_triangle(list, pipeline, self.ids.first_group + step as u32)?;
             list.push(Op::EndRenderPass, &[])?;
         }
         Ok(())
@@ -450,10 +446,10 @@ mod tests {
     };
 
     fn device(rows_from_bottom: bool) -> StepDevice {
-        StepDevice {
-            samples: 1,
-            rows_from_bottom,
-            compute: !rows_from_bottom,
+        if rows_from_bottom {
+            StepDevice::webgl2(1)
+        } else {
+            StepDevice::webgpu(1)
         }
     }
 

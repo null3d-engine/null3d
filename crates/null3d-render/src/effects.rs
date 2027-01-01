@@ -42,6 +42,7 @@ use crate::frame::{RecordError, UploadArena, create_shared_objects};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, KeptPipeline, PipelineCache, PipelineKey};
+use crate::triangle_pass::draw_triangle;
 
 /// The most effects that run at once.
 pub const MAX_EFFECTS: usize = 8;
@@ -475,13 +476,11 @@ impl EffectPass {
             self.group_pipelines[first]
         };
         let (_, pipeline) = slot.expect("each unit asks for its pipeline before it records");
-        list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(
-            Op::SetBindGroup,
-            &[0, self.ids.first_group + Self::bind_slot(unit) as u32, 0],
-        )?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
-        Ok(())
+        draw_triangle(
+            list,
+            pipeline,
+            self.ids.first_group + Self::bind_slot(unit) as u32,
+        )
     }
 
     /// Records a unit as [`EffectPass::record`] does, binding the textures of `maps` too when its

@@ -42,6 +42,7 @@ use crate::frame::{RecordError, UploadArena};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::triangle_pass::draw_triangle;
 
 /// The steps: the opaque-only copy, the resolve, the copy into each history, and the temporal
 /// upscale's own step of each parity.
@@ -586,10 +587,7 @@ impl TaaPass {
             4 | 5 => self.ids.first_group + 3,
             _ => self.ids.first_group + 1,
         };
-        list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(Op::SetBindGroup, &[0, group, 0])?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
-        Ok(())
+        draw_triangle(list, pipeline, group)
     }
 
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws

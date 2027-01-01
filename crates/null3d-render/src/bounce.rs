@@ -56,6 +56,7 @@ use crate::frame::{RecordError, UploadArena, address};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::triangle_pass::{draw_triangle, set_corner};
 use crate::view::ViewFrame;
 
 /// The most mirrors whose surfaces the gather leaves out. A mirror past them sends bounce light as
@@ -322,6 +323,7 @@ impl BouncePass {
     /// Makes the buffer when the GPU lacks it, uploads the settings when they changed, and binds
     /// each step to its `sources` when its group is new or the frame made the plan's textures
     /// again. `corner` is the screen texture's drawn corner.
+    #[optimize(size)]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare(
         &mut self,
@@ -398,18 +400,8 @@ impl BouncePass {
     ) -> Result<(), RecordError> {
         let pipeline = self.pipelines[Self::places(estimate)[step]]
             .expect("the steps ask for their pipelines first");
-        list.push(
-            Op::SetViewport,
-            &[0, 0, width, height, 0f32.to_bits(), 1f32.to_bits()],
-        )?;
-        list.push(Op::SetScissor, &[0, 0, width, height])?;
-        list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(
-            Op::SetBindGroup,
-            &[0, self.ids.first_group + step as u32, 0],
-        )?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
-        Ok(())
+        set_corner(list, (width, height))?;
+        draw_triangle(list, pipeline, self.ids.first_group + step as u32)
     }
 
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
@@ -544,6 +536,7 @@ impl BounceMeasure {
     /// count is on its way, and the light drew in the frames before. When it does, makes the GPU
     /// objects that the GPU lacks, uploads the block when it changed, and binds the screen texture
     /// and the steps' other `sources`. `corner` is the screen texture's drawn corner.
+    #[optimize(size)]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare(
         &mut self,
@@ -651,9 +644,7 @@ impl BounceMeasure {
                 pass_role::label(PassRole::Bounce, STEPS as u32),
             ],
         )?;
-        list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(Op::SetBindGroup, &[0, ids.group, 0])?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
+        draw_triangle(list, pipeline, ids.group)?;
         list.push(Op::EndRenderPass, &[])?;
         list.push(
             Op::CopyTextureToBuffer,

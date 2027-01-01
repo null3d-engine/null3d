@@ -106,7 +106,8 @@
 //! the blur draws, once its steps' pipelines are built.
 //!
 //! While the sketch turns ambient occlusion on, the camera's view has three ambient occlusion
-//! passes between its depth prepass and its opaque pass (see [`crate::ao`]), and the prepass runs
+//! passes between its depth prepass and its opaque pass (see [`crate::ao`] and, for the features that
+//! share its target, [`crate::screen`]), and the prepass runs
 //! for every view even where the builder started without it. The first reads the scene depth as
 //! the prepass leaves it, before the opaque pass draws into it again, so the prepass and the
 //! opaque pass draw in two render passes. Each step draws into a target of its own at half the
@@ -169,15 +170,12 @@ use null3d_gpu::drawlist::{
 use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::accumulate::{self, AccumulateIds, AccumulatePass};
-use crate::ao::{self, Ao, AoIds, AoPass, Contact, StepSources};
 use crate::bloom::{self, Bloom, BloomIds, BloomPass, ChainFrame, LEVELS, STEPS};
-use crate::bounce::{
-    self, BounceFrame, BounceIds, BounceMeasure, BouncePass, BounceRest, MeasureFrame,
-};
 use crate::camera::Mat4;
-use crate::capsule::{CapsuleIds, CapsulePass, CapsuleShadow, Capsules};
+use crate::capsule::Capsules;
 use crate::cloud_history::{self, CloudFrame, CloudSteps, HISTORIES, MIRRORS, MirrorClouds};
 use crate::compute::{ComputePassIds, ComputePasses};
+use crate::depth_copy::DEPTH_COPY;
 use crate::dof::DOF_COLOR;
 use crate::effects::{
     self, Effect, EffectBloom, EffectIds, EffectJoins, EffectMaps, EffectPass, MAX_EFFECTS, Unit,
@@ -197,33 +195,34 @@ use crate::graph::{
     RenderScale, ResourceId, Size, Step, StepKind, StoreOp, Surface, Target,
 };
 use crate::id_table::IdRow;
-use crate::moment::{self, MomentIds, MomentLayer};
+use crate::moment::{self, MOMENT_RESOLVED};
 use crate::motion::{self, JumpTest, MotionFrame, MotionIds, MotionView};
 use crate::motion_blur::{self, MotionBlurFrame, MotionBlurIds, MotionBlurPass, MotionBlurSources};
 use crate::outline::{self, Outline};
 use crate::output::{Antialias, Output, SceneColor};
-use crate::particles::{DEPTH_COPY_FORMAT, ParticleDepthCopy};
 use crate::pick;
 use crate::pipelines::{BuildsAhead, PassTargets, PipelineCache, Prepass};
 use crate::scope;
+use crate::screen::{self, Screen, ScreenFrame, ScreenIds, ScreenInput, ScreenPlan, ScreenStep};
 use crate::shadow_tiles;
 use crate::shadows::{CascadeDepth, MAX_CASCADES, ShadowFrame};
-use crate::single_layer::{self, SingleIds, SingleLayer};
-use crate::ssr::{self, LastView, SsrIds, SsrPass, TraceFrame};
+use crate::single_layer;
+use crate::sorted::SortedRows;
 use crate::subsurface::{self, SubsurfaceFrame, SubsurfaceIds, SubsurfacePass, SubsurfaceSources};
 use crate::switches::Builds;
 use crate::taa::{self, TaaFrame, TaaIds, TaaPass, TaaSources};
-use crate::transmission::{TransmissionCopy, TransmissionIds};
+use crate::transmission::{self, TransmissionCopy, TransmissionIds};
+use crate::triangle_pass::set_corner;
 use crate::view::{
     CanvasRect, Compute, Fullscreen, MAX_VIEWS, PassSource, View, ViewId, ViewNames,
     views_before_scene,
 };
 use crate::view_copy::{ViewCopies, ViewCopyIds};
-use crate::weighted::{self, WeightedIds, WeightedLayer};
+use crate::weighted;
 
 /// A texture of the plan as the draw lists made it: its plan, the size it was made at, and for a
 /// multisampled target, whether it resolved into the canvas.
-type MadeTexture = (PlannedTexture, (u32, u32), bool);
+pub(crate) type MadeTexture = (PlannedTexture, (u32, u32), bool);
 
 /// The format of the scene's depth targets.
 pub(crate) const DEPTH_FORMAT: u32 = format::DEPTH32_FLOAT;
@@ -249,9 +248,8 @@ pub(crate) struct GraphIds {
     /// the first step's target.
     pub(crate) present_group: u32,
     pub(crate) bloom: BloomIds,
-    pub(crate) ao: AoIds,
-    /// The uniform buffer, vertex buffer and bind group of capsule shadows.
-    pub(crate) capsule: CapsuleIds,
+    /// The objects of the features that share the screen texture.
+    pub(crate) screen: ScreenIds,
     pub(crate) effects: EffectIds,
     pub(crate) fullscreen: FullscreenIds,
     /// The GPU objects of the compute passes.
@@ -269,17 +267,6 @@ pub(crate) struct GraphIds {
     pub(crate) subsurface: SubsurfaceIds,
     /// The motion debug view's step.
     pub(crate) motion: MotionIds,
-    pub(crate) ssr: SsrIds,
-    /// The uniform buffer and bind groups of screen-space bounce light's steps.
-    pub(crate) bounce: BounceIds,
-    /// The composite and the depth copy of the camera's weighted layer.
-    pub(crate) weighted: WeightedIds,
-    /// The composite and the depth copy of the camera's one-sample layer.
-    pub(crate) single: SingleIds,
-    /// The steps, the sampler and the lookup tables of the camera's moment layer.
-    pub(crate) moment: MomentIds,
-    /// The bind group of the copy of the camera's opaque depth that soft particles read.
-    pub(crate) particle_depth: u32,
     /// The first of two bind groups for custom materials that read the scene's depth: the blank
     /// texel, then the copy of the camera's opaque depth.
     pub(crate) material_scene: u32,
@@ -299,8 +286,7 @@ impl GraphIds {
             output_pass: FinalIds::take(ids),
             present_group: ids.groups(1),
             bloom: BloomIds::take(ids),
-            ao: AoIds::take(ids),
-            capsule: CapsuleIds::take(ids),
+            screen: ScreenIds::take(ids),
             effects: EffectIds::take(ids),
             fullscreen: FullscreenIds::take(ids),
             compute: ComputePassIds::take(ids),
@@ -311,12 +297,6 @@ impl GraphIds {
             transmission: TransmissionIds::take(ids),
             subsurface: SubsurfaceIds::take(ids),
             motion: MotionIds::take(ids),
-            ssr: SsrIds::take(ids),
-            bounce: BounceIds::take(ids),
-            weighted: WeightedIds::take(ids),
-            single: SingleIds::take(ids),
-            moment: MomentIds::take(ids),
-            particle_depth: ids.groups(1),
             material_scene: ids.groups(2),
             blank_scene_depth: ids.textures(1),
         }
@@ -333,7 +313,7 @@ const LIGHT_GRID: &str = "lightGrid";
 /// The depth reduction that the next frame's light clustering fits its slices to.
 const LIGHT_REDUCTION: &str = "lightReduction";
 /// The camera's color target, which reaches the canvas.
-const SCENE_COLOR: &str = "sceneColor";
+pub(crate) const SCENE_COLOR: &str = "sceneColor";
 /// The first step of the two-step pass's target: the scene's display color at the render size,
 /// which the second step scales up to the canvas.
 const OUTPUT_COLOR: &str = "outputColor";
@@ -533,18 +513,6 @@ const PICK_IDS: &str = "pickIds";
 /// The pass that copies the resolved ids whole, and the target that a copy reads into a buffer.
 const PICK_RESOLVE_PASS: &str = "PickResolve";
 const PICK_RESOLVED: &str = "pickResolved";
-/// Each step of ambient occlusion and the target it creates: the depth copy, the horizon search and
-/// the denoise, whose target the camera's opaque pass reads.
-const AO_PASSES: [&str; ao::STEPS] = ["AoDepth", "AoHorizon", "AoDenoise"];
-const AO_TARGETS: [&str; ao::STEPS] = ["aoDepth", "aoHorizon", "aoResult"];
-/// Screen-space bounce light's steps: the trace and the denoise's two passes.
-const BOUNCE_PASSES: [&str; bounce::STEPS] = ["BounceTrace", "BounceDenoise", "BounceDenoiseWide"];
-/// The targets of the steps before the last, which only the next step reads: the traced light, then
-/// the first denoise's.
-const BOUNCE_TARGETS: [&str; bounce::STEPS - 1] = ["bounceRaw", "bounceSoft"];
-/// The 8-bit path's estimate of the bounce light, which its last denoise writes and only the measure
-/// reads.
-const BOUNCE_ESTIMATE: &str = "bounceEstimate";
 /// The motion view's culling pass on WebGPU, and the buffer of its compacted instances and
 /// indirect draws.
 const MOTION_CULLING: &str = "MotionCulling";
@@ -554,73 +522,10 @@ const MOTION_PASS: &str = "Motion";
 const MOTION_TARGET: &str = "motionVectors";
 /// The motion debug view's step.
 const MOTION_VIEW_PASS: &str = "MotionView";
-/// The copy of the camera's opaque color for surfaces that let light through, and the target with
-/// a mip chain that it creates, which the camera's transparent pass reads.
-const TRANSMISSION_PASS: &str = "Transmission";
-const TRANSMISSION_COLOR: &str = "transmissionColor";
-/// Each step of screen-space reflections and the target it creates: a level of the depth pyramid
-/// for each reduce step, then the trace, whose target the camera's opaque pass reads while ambient
-/// occlusion draws none.
-const SSR_PASSES: [&str; ssr::STEPS] = [
-    "SsrLevel1",
-    "SsrLevel2",
-    "SsrLevel3",
-    "SsrLevel4",
-    "SsrLevel5",
-    "SsrLevel6",
-    "SsrTrace",
-];
-const SSR_TARGETS: [&str; ssr::STEPS] = [
-    "ssrLevel1",
-    "ssrLevel2",
-    "ssrLevel3",
-    "ssrLevel4",
-    "ssrLevel5",
-    "ssrLevel6",
-    "ssrTrace",
-];
-/// The camera's weighted layer (see [`crate::weighted`]): the pass that draws the weighted
-/// surfaces into its two sums, and with a multisampled scene the one-sample depth target that it
-/// copies first, and the composite, which blends the sums over the scene color.
-const WEIGHTED_DEPTH: &str = "weightedDepth";
-const WEIGHTED_PASS: &str = "Weighted";
-const WEIGHTED_SUM: &str = "weightedSum";
-const WEIGHTED_COVER: &str = "weightedCover";
-const WEIGHTED_COMPOSITE_PASS: &str = "WeightedComposite";
-/// The camera's one-sample layer (see [`crate::single_layer`]): the pass that draws the blended
-/// surfaces that ask for it into its color target of one sample, with the one-sample depth target
-/// that it copies first, and the composite, which blends the layer over the scene color inside the
-/// camera's transparent render pass.
-const SINGLE_PASS: &str = "SingleLayer";
-const SINGLE_COLOR: &str = "singleColor";
-const SINGLE_DEPTH: &str = "singleDepth";
-const SINGLE_COMPOSITE_PASS: &str = "SingleComposite";
-/// The camera's moment transparency layer (see [`crate::moment`]): the pass that writes the moment
-/// store, the pass that writes the colour sum, the composite over the scene color, and the three
-/// steps of SMAA that smooth its edges under the share that its moments cover.
-const MOMENT_STORE: &str = "momentStore";
-const MOMENT_COLOUR: &str = "momentColour";
-const MOMENT_DEPTH: &str = "momentDepth";
-const MOMENT_EDGES: &str = "momentEdges";
-const MOMENT_WEIGHTS: &str = "momentWeights";
-const MOMENT_RESOLVED: &str = "momentResolved";
-const MOMENT_PASS: &str = "Moment";
-const MOMENT_COLOUR_PASS: &str = "MomentColour";
-const MOMENT_COMPOSITE_PASS: &str = "MomentComposite";
-const MOMENT_SMAA_EDGES_PASS: &str = "MomentEdges";
-const MOMENT_SMAA_BLEND_PASS: &str = "MomentBlend";
-const MOMENT_SMAA_RESOLVE_PASS: &str = "MomentResolve";
-/// The bytes that the moment layer copies into the upload arena at its first use: its area and
-/// search lookup tables, four bytes a texel.
-const MOMENT_TABLES_BYTES: usize =
-    (moment::tables::AREA_WIDTH * moment::tables::AREA_HEIGHT) as usize * 4
-        + (moment::tables::SEARCH_WIDTH * moment::tables::SEARCH_HEIGHT) as usize * 4;
 /// The pass that draws decals over the camera's opaque objects, from the scene's depth so far.
 const DECALS_PASS: &str = "Decals";
 /// The pass that draws the objects that decals skip again, after the decal pass.
 const DECAL_REDRAW_PASS: &str = "DecalRedraw";
-const PARTICLE_DEPTH_PASS: &str = "ParticleDepth";
-const PARTICLE_DEPTH: &str = "particleDepth";
 /// The color target of the camera's depth prepass while ambient occlusion splits it from the
 /// opaque pass, where [`PrepassColor::None`] does not leave it out. No pass reads it: it gives the
 /// prepass's render pass the formats that its pipelines draw into, so each render pass ends without
@@ -629,7 +534,7 @@ const PREPASS_COLOR: &str = "prepassColor";
 /// The depth prepass's surface term for the camera: the diffuse share of the surface at each lit
 /// pixel, which the depth prepass writes beside its depth and the bounce light's gather reads. Each
 /// other view writes its own, named after the view.
-const SURFACE_MASK: &str = "surfaceMask";
+pub(crate) const SURFACE_MASK: &str = "surfaceMask";
 
 /// How the depth prepass starts the stand-in color that it draws into and never writes, while a
 /// screen step splits it from the opaque pass. A framebuffer that holds such a color and invalidates
@@ -806,17 +711,8 @@ pub(crate) enum Role {
     SkinLight,
     /// A step of the subsurface blur, by its place. The graph records it itself.
     Subsurface(u8),
-    /// A step of ambient occlusion, by its place. The graph records it itself.
-    Ao(u8),
-    /// A step of screen-space reflections, by its place: a level of the depth pyramid, then the
-    /// trace. The graph records it itself.
-    Ssr(u8),
-    /// A step of screen-space bounce light, by its place: the trace, then the denoise's two passes.
-    /// The graph records it itself.
-    Bounce(u8),
-    /// Draws the capsule shadows over the screen texture's first channel, after ambient occlusion's
-    /// denoise step. The graph records it itself.
-    Capsule,
+    /// A step of the features that share the screen texture. The graph records it itself.
+    Screen(ScreenStep),
     /// A pass of the custom effects, a lone effect or a group, by its place among the effects'
     /// passes. The graph records it itself.
     Effect(u8),
@@ -848,33 +744,6 @@ pub(crate) enum Role {
     /// Draws each pixel's motion as a color over the scene color, for the motion debug view. The
     /// graph records it itself.
     MotionView,
-    /// Draws the camera's weighted surfaces into the weighted layer's two sums. The builder
-    /// records it, after the graph's copy of a multisampled scene depth.
-    Weighted,
-    /// Blends the camera's weighted layer over its scene color. The graph records it itself.
-    WeightedComposite,
-    /// Draws the camera's blended surfaces that ask for it into the one-sample layer. The builder
-    /// records it, after the graph's copy of the multisampled scene depth.
-    Single,
-    /// Blends the camera's one-sample layer over its scene color, in the camera's transparent
-    /// render pass. The graph records it itself.
-    SingleComposite,
-    /// Writes the camera's blended surfaces into the moment layer's moment store. The builder
-    /// records it, after the graph's copy of a multisampled scene depth.
-    Moment,
-    /// Draws the same surfaces again into the moment layer's colour sum. The builder records it.
-    MomentColour,
-    /// Blends the camera's moment layer over its scene color. The graph records it itself.
-    MomentComposite,
-    /// Marks the moment layer's edges for SMAA. The graph records it itself.
-    MomentSmaaEdges,
-    /// Finds the ends of those edges and their areas. The graph records it itself.
-    MomentSmaaBlend,
-    /// Mixes each pixel with the neighbour that its weights name. The graph records it itself.
-    MomentSmaaResolve,
-    /// Copies the camera's opaque depth into the target that soft particles read. The graph
-    /// records it itself.
-    ParticleDepthCopy,
     /// The still-camera accumulation's blend, which mixes the scene color into a still view's kept
     /// history. The graph records it itself.
     Accumulate,
@@ -937,17 +806,14 @@ fn numbered(name: &str, number: usize) -> Cow<'static, str> {
     Cow::Owned(text)
 }
 
-/// The textures that the moment layer's steps read, found for each compile of the graph: the
-/// moment store and the colour sum, the scene depth that the depth copy reads or 0, the scene color
-/// that the anti-aliasing reads, and the edge marks and the blending weights it writes.
-#[derive(Clone, Copy, Debug, Default)]
-struct MomentTextures {
-    store: u32,
-    colour: u32,
-    depth: u32,
-    scene: u32,
-    edges: u32,
-    weights: u32,
+impl Role {
+    /// The blended surfaces that the builder draws in a pass of a feature, if any.
+    fn surfaces(self) -> Option<SortedRows> {
+        match self {
+            Role::Step(step, pass) => step.surfaces(pass),
+            _ => None,
+        }
+    }
 }
 
 /// A group of passes that draws once its pipelines are built. The passes that a group allows
@@ -957,13 +823,7 @@ struct MomentTextures {
 enum BuiltGroup {
     Bloom,
     MotionBlur,
-    Screen,
     Subsurface,
-    Transmission,
-    Weighted,
-    Single,
-    Moment,
-    ParticleDepth,
     Taa,
 }
 
@@ -1083,9 +943,6 @@ pub(crate) struct FrameGraph {
     bloom: Option<Bloom>,
     /// True once bloom's pipelines draw: built, after the frame whose list created them.
     bloom_built: bool,
-    /// True once the pipelines of ambient occlusion's steps that run draw: built, after the frame
-    /// whose list created them.
-    ao_built: bool,
     /// The size of bloom's base and the governor's halvings of it.
     bloom_chain: ChainFrame,
     /// The texture that each of bloom's steps reads, and the base level's, found once for each
@@ -1230,62 +1087,8 @@ pub(crate) struct FrameGraph {
     mirror_clouds: [Option<MirrorClouds>; MIRRORS],
     /// The cloud histories' textures, found once for each compile of the graph.
     cloud_textures: [CompileCache<[u32; 2]>; HISTORIES],
-    /// Ambient occlusion's steps and their GPU objects, once ambient occlusion first draws.
-    ao_pass: Option<AoPass>,
-    /// The GPU objects that ambient occlusion's steps take.
-    ao_ids: AoIds,
-    /// Ambient occlusion's settings while it draws.
-    ao: Option<Ao>,
-    /// Capsule shadows' settings while they draw.
-    capsule: Option<CapsuleShadow>,
-    /// The GPU objects that capsule shadows take.
-    capsule_ids: CapsuleIds,
-    /// Capsule shadows' pass and its GPU objects, once a frame first gives capsules.
-    capsule_pass: Option<CapsulePass>,
-    /// True once capsule shadows' pipeline is built.
-    capsule_built: bool,
-    /// The main directional light's contact shadows while they draw, which ambient occlusion's
-    /// steps march.
-    contact: Option<Contact>,
-    /// The size of ambient occlusion's targets as a share of the render size.
-    ao_scale: f32,
-    /// The camera's projection and its inverse, while ambient occlusion's steps run.
-    projection: (Mat4, Mat4),
-    /// Screen-space reflections' steps and their GPU objects, once they first draw.
-    ssr_pass: Option<SsrPass>,
-    /// The GPU objects that screen-space reflections' steps take.
-    ssr_ids: SsrIds,
-    /// What screen-space reflections' trace draws with, while the sketch turns them on.
-    ssr: Option<TraceFrame>,
-    /// The size of screen-space reflections' grid as a share of the render size.
-    ssr_scale: f32,
-    /// True once screen-space reflections' pipelines, ambient occlusion's depth step's and the
-    /// color copy's are built.
-    ssr_built: bool,
-    /// Screen-space bounce light's steps and their GPU objects, once they first draw.
-    bounce_pass: Option<BouncePass>,
-    /// The GPU objects that screen-space bounce light's steps take.
-    bounce_ids: BounceIds,
-    /// What screen-space bounce light's steps draw with, while it draws.
-    bounce: Option<BounceFrame>,
-    /// True once screen-space bounce light's pipelines, ambient occlusion's steps' and the color
-    /// copy's are built.
-    bounce_built: bool,
-    /// What the 8-bit path's estimate of the bounce light draws with while the page counts its
-    /// measure, and true once the estimate's pipelines, ambient occlusion's steps' and the color
-    /// copy's are built.
-    estimate: Option<BounceFrame>,
-    estimate_built: bool,
-    /// The bounce light's measure, what it counts with while the page asks for it, and whether its
-    /// pipeline is built.
-    bounce_measure: BounceMeasure,
-    /// The bounce light's rest on the HDR path while it shows nowhere.
-    bounce_rest: BounceRest,
-    measure_frame: Option<MeasureFrame>,
-    measure_built: bool,
-    /// The camera's view in the frame whose color copy the next frame's reflections read, with the
-    /// copy's texture as that frame made it, or `None` before a frame copied for them.
-    last_view: Option<(LastView, MadeTexture)>,
+    /// The features that share the screen texture, which the camera's opaque pass reads.
+    screen: Screen,
     /// The number of views the declarations cover.
     views: usize,
     /// The debug lines pass, once the passes are declared.
@@ -1303,15 +1106,6 @@ pub(crate) struct FrameGraph {
     transparent_on: bool,
     /// The copy of the camera's opaque color for surfaces that let light through.
     transmission: TransmissionCopy,
-    /// True while some object lets light through.
-    transmission_wanted: bool,
-    /// True once the copy's pipeline is built, after the frame whose list created it.
-    transmission_built: bool,
-    /// True when the declared passes hold the copy.
-    transmission_declared: bool,
-    /// The textures that the copy reads, the scene color and depth, and the one it draws into,
-    /// found once for each compile of the graph.
-    transmission_target: CompileCache<(u32, u32, u32)>,
     /// Whether the device draws the motion target with one sample, and with MSAA's samples.
     motion_allowed: (bool, bool),
     /// True while the motion debug view shows.
@@ -1324,68 +1118,15 @@ pub(crate) struct FrameGraph {
     motion_view_built: bool,
     /// True when the declared passes hold the motion debug view's step.
     motion_declared: bool,
-    /// The steps of the camera's moment transparency layer.
-    moment: MomentLayer,
-    /// True when the device draws into the moment layer's targets of 16-bit floats.
-    moment_targets: bool,
-    /// True while some sorted bucket has a pipeline of the moment layer.
-    moment_wanted: bool,
-    /// True once the layer's own pipelines are built.
-    moment_built: bool,
-    /// True when the declared passes hold the moment layer.
-    moment_declared: bool,
-    /// True when the declared passes hold the anti-aliasing steps that follow the layer.
-    moment_smaa_declared: bool,
-    /// The scene's color as the passes before the moment layer's anti-aliasing leave it, which its
-    /// steps read.
-    moment_smaa_source: &'static str,
-    /// The textures that the moment layer's steps read, found once for each compile of the graph.
-    moment_textures: CompileCache<MomentTextures>,
-    /// The composite and the depth copy of the camera's weighted layer.
-    weighted: WeightedLayer,
-    /// True when the device draws into the weighted layer's targets of 16-bit floats.
-    weighted_targets: bool,
-    /// True while some sorted bucket has a pipeline of the weighted layer.
-    weighted_wanted: bool,
-    /// True once the composite's pipeline and the depth copy's, where the scene needs it, are
-    /// built.
-    weighted_built: bool,
-    /// True when the declared passes hold the weighted layer.
-    weighted_declared: bool,
-    /// The textures that the layer's composite and depth copy read, found once for each compile
-    /// of the graph: the two sums, and the scene depth or 0.
-    weighted_textures: CompileCache<[u32; 3]>,
-    /// The composite and the depth copy of the camera's one-sample layer.
-    single: SingleLayer,
-    /// True when the device draws into the one-sample layer's target of 16-bit floats, which the
-    /// HDR path needs.
-    single_targets: bool,
-    /// True while some sorted bucket has a pipeline of the one-sample layer.
-    single_wanted: bool,
-    /// True once the composite's pipeline and the depth copy's are built.
-    single_built: bool,
-    /// True when the declared passes hold the one-sample layer.
-    single_declared: bool,
-    /// The textures that the layer's composite and depth copy read, found once for each compile
-    /// of the graph: the layer, and the scene depth.
-    single_textures: CompileCache<[u32; 2]>,
+    /// True when the device draws into one-sample targets of 16-bit floats, which the blended layers
+    /// need.
+    float16_targets: bool,
     /// True while some object is a decal.
     decals_wanted: bool,
     /// True while objects on the layers that decals skip draw again after them.
     redraws_wanted: bool,
     /// True when the declared passes hold the decal pass.
     decals_declared: bool,
-    /// The copy of the camera's opaque depth for soft particles and custom materials.
-    particle_depth: ParticleDepthCopy,
-    /// True while a particle system on the scene fades near the surfaces behind it, or a custom
-    /// material reads the scene's depth.
-    particle_depth_wanted: bool,
-    /// True once the copy's pipeline is built, after the frame whose list created it.
-    particle_depth_built: bool,
-    /// True when the declared passes hold the copy.
-    particle_depth_declared: bool,
-    /// The textures that the copy reads and draws into, found once for each compile of the graph.
-    particle_depth_target: CompileCache<Option<(u32, u32)>>,
     /// The first of the two bind groups that custom materials which read the scene's depth bind,
     /// and the texture id of the blank texel that stands in for the copy.
     material_scene: u32,
@@ -1551,11 +1292,6 @@ impl FrameGraph {
             bloom_ids: ids.bloom,
             bloom: None,
             bloom_built: false,
-            capsule: None,
-            capsule_ids: ids.capsule,
-            capsule_pass: None,
-            capsule_built: false,
-            ao_built: false,
             bloom_chain: ChainFrame::default(),
             bloom_textures: CompileCache::default(),
             accumulate: AccumulatePass::new(ids.accumulate),
@@ -1628,71 +1364,22 @@ impl FrameGraph {
             clouds_restarted: false,
             mirror_clouds: [None; MIRRORS],
             cloud_textures: Default::default(),
-            ao_pass: None,
-            ao_ids: ids.ao,
-            ao: None,
-            contact: None,
-            ao_scale: ao::MAX_SCALE,
-            projection: ([0.0; 16], [0.0; 16]),
-            ssr_pass: None,
-            ssr_ids: ids.ssr,
-            ssr: None,
-            ssr_scale: ao::MAX_SCALE,
-            ssr_built: false,
-            bounce_pass: None,
-            bounce_ids: ids.bounce,
-            bounce: None,
-            bounce_built: false,
-            estimate: None,
-            estimate_built: false,
-            bounce_measure: BounceMeasure::new(ids.bounce.measure),
-            bounce_rest: BounceRest::default(),
-            measure_frame: None,
-            measure_built: false,
-            last_view: None,
+            screen: Screen::new(ids.screen),
             views: 0,
             debug_lines: None,
             transparent: Vec::new(),
             transparent_on: false,
             transmission: TransmissionCopy::new(ids.transmission),
-            transmission_wanted: false,
-            transmission_built: false,
-            transmission_declared: false,
-            transmission_target: CompileCache::default(),
             motion_allowed: (true, true),
             motion_view: false,
             motion_frame: None,
             motion_step: MotionView::new(ids.motion),
             motion_view_built: false,
             motion_declared: false,
-            moment: MomentLayer::new(ids.moment),
-            moment_targets: true,
-            moment_wanted: false,
-            moment_built: false,
-            moment_declared: false,
-            moment_smaa_declared: false,
-            moment_smaa_source: SCENE_COLOR,
-            moment_textures: CompileCache::default(),
-            weighted: WeightedLayer::new(ids.weighted),
-            weighted_targets: true,
-            weighted_wanted: false,
-            weighted_built: false,
-            weighted_declared: false,
-            weighted_textures: CompileCache::default(),
-            single: SingleLayer::new(ids.single),
-            single_targets: true,
-            single_wanted: false,
-            single_built: false,
-            single_declared: false,
-            single_textures: CompileCache::default(),
+            float16_targets: true,
             decals_wanted: false,
             redraws_wanted: false,
             decals_declared: false,
-            particle_depth: ParticleDepthCopy::new(ids.particle_depth),
-            particle_depth_wanted: false,
-            particle_depth_built: false,
-            particle_depth_declared: false,
-            particle_depth_target: CompileCache::default(),
             material_scene: ids.material_scene,
             blank_scene_depth: ids.blank_scene_depth,
             material_scene_bound: 0,
@@ -1774,9 +1461,9 @@ impl FrameGraph {
         self.unit_count = 0;
         self.folded = None;
         self.effect_textures.clear();
-        // The depth step reads the depth's samples, which the new mode may change, as depth of
-        // field's steps do.
-        self.ao_pass = None;
+        // The screen texture's depth copy reads the depth's samples, which the new mode may change,
+        // as depth of field's steps do.
+        self.screen.restart();
         self.steps.restart();
         self.motion_blur_pass = None;
         self.motion_blur_built = false;
@@ -1787,8 +1474,7 @@ impl FrameGraph {
         self.taa_built = false;
         // The copy's target takes the scene color's format, which its pipeline draws into, and the
         // depth copy reads the depth's samples.
-        self.transmission_built = false;
-        self.particle_depth_built = false;
+        self.transmission.restart();
         self.declared = false;
     }
 
@@ -1869,13 +1555,14 @@ impl FrameGraph {
     /// occlusion's steps, which capsule shadows run too, or screen-space reflections, as they read
     /// the prepass's depth.
     pub(crate) fn wants_prepass(&self) -> bool {
-        self.prepass || self.screen_steps() || self.ssr.is_some()
+        let wanted = self.screen.wanted();
+        self.prepass || wanted.ao || wanted.ssr
     }
 
     /// True when the settings ask the depth prepass for the surface term that the bounce light's
     /// gather reads.
     pub(crate) fn wants_surface_mask(&self) -> bool {
-        self.bounce.is_some()
+        self.screen.wanted().bounce
     }
 
     /// Keeps the prepass and its surface term as `builds` has them while the objects wait for the
@@ -1888,70 +1575,49 @@ impl FrameGraph {
         }
     }
 
-    /// True while ambient occlusion's steps run: while ambient occlusion, contact shadows, capsule
-    /// shadows or screen-space bounce light draw, as the capsules and the bounce light read the
-    /// depth copy and the normals that the steps leave.
-    fn screen_steps(&self) -> bool {
-        self.ao.is_some()
-            || self.contact.is_some()
-            || self.bounce.is_some()
-            || self.capsules_wanted()
+    /// Sets what the features that share the screen texture draw with in the next frame, from the
+    /// scene's `settings`.
+    #[optimize(size)]
+    pub(crate) fn set_screen(&mut self, settings: &SceneSettings, input: &ScreenInput<'_>) {
+        let still = self.accumulate_on;
+        self.change_screen(|graph| graph.screen.set(settings, input, still));
     }
 
-    /// True while capsule shadows are on: the scene gives capsules and a strength above 0.
-    fn capsules_wanted(&self) -> bool {
-        self.capsule.is_some()
+    /// Changes the screen texture's features or the color copy. The passes are declared again only
+    /// when a feature turns on or off, or starts or stops drawing.
+    fn change_screen(&mut self, change: impl FnOnce(&mut Self)) {
+        let state = |graph: &Self| {
+            let (wanted, plan) = (graph.screen.wanted(), graph.screen_plan());
+            (wanted, plan, graph.transmission.draws())
+        };
+        let was = state(self);
+        change(self);
+        if state(self) != was {
+            self.declared = false;
+        }
+    }
+
+    /// The frame that the screen texture's features draw in.
+    #[inline(never)]
+    fn screen_frame(&self) -> ScreenFrame {
+        ScreenFrame {
+            canvas: self.canvas,
+            scale: self.scale,
+            prepass: self.depth_prepass(),
+            mask: self.draws_surface_mask(),
+        }
+    }
+
+    /// The features that draw on the screen texture.
+    #[inline(never)]
+    pub(crate) fn screen_plan(&self) -> ScreenPlan {
+        self.screen.plan(self.screen_frame())
     }
 
     /// True while capsule shadows' pass draws: the scene gives capsules, the screen texture's
     /// steps draw, and the pass's pipeline is built.
     pub(crate) fn capsule_draws(&self) -> bool {
-        self.capsules_wanted() && self.capsule_built && self.screen_draws()
-    }
-
-    /// Sets capsule shadows' strength and the camera's view matrix for the next frames, with
-    /// `has` false for a frame that gives no capsule. The passes are declared again only when the
-    /// pass starts or stops drawing.
-    pub(crate) fn set_capsules(&mut self, strength: f32, has: bool, view: Option<Mat4>) {
-        let shadow = match (has, view) {
-            (true, Some(view)) if strength > 0.0 => Some(CapsuleShadow {
-                strength: strength.clamp(0.0, 1.0),
-                view,
-            }),
-            _ => None,
-        };
-        if shadow.is_some() != self.capsule.is_some() {
-            self.declared = false;
-        }
-        self.capsule = shadow;
-    }
-
-    /// Sets ambient occlusion's settings and the main directional light's contact shadows for the
-    /// next frames, each `None` while it draws nothing, with the camera's projection and its
-    /// inverse in `lens`, and the size of ambient occlusion's targets as a share of the render
-    /// size. Contact shadows run ambient occlusion's steps. The passes are declared again only
-    /// when the steps start or stop.
-    pub(crate) fn set_ao(
-        &mut self,
-        ao: Option<Ao>,
-        contact: Option<Contact>,
-        lens: Option<(Mat4, Mat4)>,
-        scale: f32,
-    ) {
-        let (ao, contact) = match lens {
-            Some(projection) => {
-                self.projection = projection;
-                (ao, contact)
-            }
-            None => (None, None),
-        };
-        let was = self.screen_steps();
-        self.ao = ao;
-        self.contact = contact;
-        if self.screen_steps() != was {
-            self.declared = false;
-        }
-        self.ao_scale = scale;
+        self.screen.capsule_draws(self.screen_frame())
     }
 
     /// The draw list's id of the screen texture that the camera's opaque pass reads ambient
@@ -1960,149 +1626,34 @@ impl FrameGraph {
     /// `None`. Valid once the frame's
     /// [`FrameGraph::prepare`] made the plan's textures.
     pub(crate) fn ao_texture(&self) -> Option<u32> {
-        self.screen_target().and_then(|name| self.sampled_id(name))
-    }
-
-    /// The name of the screen texture's last target, which the camera's opaque pass reads, or
-    /// `None` while neither ambient occlusion's steps nor screen-space reflections draw.
-    fn screen_target(&self) -> Option<&'static str> {
-        if self.screen_draws() {
-            Some(AO_TARGETS[ao::STEPS - 1])
-        } else if self.ssr_draws() {
-            Some(SSR_TARGETS[ssr::STEPS - 1])
-        } else {
-            None
-        }
-    }
-
-    /// The screen texture's grid as a share of the render size: the largest scale of the features
-    /// that draw on it.
-    fn screen_scale(&self) -> f32 {
-        let ao = if self.screen_draws() || self.estimate_draws() {
-            self.ao_scale
-        } else {
-            0.0
-        };
-        let ssr = if self.ssr_draws() {
-            self.ssr_scale
-        } else {
-            0.0
-        };
-        ao.max(ssr)
-    }
-
-    /// The drawn corner of screen-space reflections' trace: the screen texture's grid at their own
-    /// scale, which stays below the grid's when ambient occlusion, contact shadows or bounce light
-    /// draw it larger. The pyramid and the march keep to the grid, and each traced texel stands
-    /// for a block of it, so a smaller scale casts fewer rays.
-    fn trace_corner(&self) -> (u32, u32) {
-        let screen = self.screen_scale();
-        ao::corner(self.canvas, self.scale, self.ssr_scale.min(screen))
-    }
-
-    /// Turns screen-space reflections on with what their trace draws with, and the size of their
-    /// grid as a share of the render size, or off with `None`, for the next frames. The passes are
-    /// declared again only when they turn on or off.
-    pub(crate) fn set_ssr(&mut self, frame: Option<TraceFrame>, scale: f32) {
-        if frame.is_some() != self.ssr.is_some() {
-            self.declared = false;
-        }
-        self.ssr = frame;
-        self.ssr_scale = scale.clamp(0.0, ao::MAX_SCALE);
-        if frame.is_none() {
-            self.last_view = None;
-        }
-    }
-
-    /// True while screen-space reflections draw: the sketch turned them on, and their pipelines
-    /// are built and the prepass that they read draws.
-    pub(crate) fn ssr_draws(&self) -> bool {
-        self.ssr.is_some() && self.ssr_built && self.depth_prepass()
-    }
-
-    /// Turns screen-space bounce light on with what its steps draw with, or off with `None`, for
-    /// the next frames. The passes are declared again only when it turns on or off. The light
-    /// draws on the screen texture's grid, which ambient occlusion's steps leave, so it keeps
-    /// those steps running too. A frame of the 8-bit path's estimate turns the estimate on in its
-    /// place, which draws nothing that the picture shows.
-    pub(crate) fn set_bounce(&mut self, frame: Option<BounceFrame>) {
-        let (frame, estimate) = match frame {
-            Some(estimate) if estimate.estimate.is_some() => (None, Some(estimate)),
-            frame => (frame, None),
-        };
-        if frame.is_some() != self.bounce.is_some() || estimate.is_some() != self.estimate.is_some()
-        {
-            self.declared = false;
-        }
-        self.bounce = frame;
-        self.estimate = estimate;
-    }
-
-    /// True while the 8-bit path's estimate of the bounce light runs for its measure: the page
-    /// counts the measure, and the estimate's pipelines are built.
-    fn estimate_draws(&self) -> bool {
-        self.estimate.is_some() && self.estimate_built
-    }
-
-    /// True while screen-space bounce light draws: the quality settings asked for it, and its
-    /// pipelines, ambient occlusion's steps' and the color copy's are built, and the prepass writes
-    /// the surface term that it reads.
-    pub(crate) fn bounce_draws(&self) -> bool {
-        self.bounce.is_some() && self.bounce_built && self.draws_surface_mask()
-    }
-
-    /// Readies the bounce light's measure with `frame` while the page asks for it, which counts
-    /// while its run is not 0, or forgets it with `None`. A count reads only frames that draw the
-    /// bounce light. The run [`bounce::REST_RUN`] steps the light's rest by one frame, so call it
-    /// once a frame, after [`FrameGraph::set_bounce`].
-    pub(crate) fn set_bounce_measure(&mut self, frame: Option<MeasureFrame>) {
-        self.measure_frame = frame;
-        let rest = frame.is_some_and(|frame| frame.run == bounce::REST_RUN);
-        self.bounce_rest
-            .advance(rest && self.bounce.is_some(), self.accumulate_on);
-    }
-
-    /// True while the page itself counts the bounce light's measure.
-    fn page_counts(&self) -> bool {
-        self.measure_frame
-            .is_some_and(|frame| frame.run != 0 && frame.run != bounce::REST_RUN)
+        let target = self.screen_plan().target()?;
+        self.sampled_id(target)
     }
 
     /// True while the page asks for the bounce light's measure in a frame that asks for the light:
     /// the frame may still move between HDR color and the 8-bit path, so a still view does not
     /// count it as finished.
     pub(crate) fn bounce_measuring(&self) -> bool {
-        self.page_counts() && (self.bounce.is_some() || self.estimate.is_some())
+        self.screen.measuring()
     }
 
     /// True while a count of the bounce light's measure is on its way back.
     pub(crate) fn bounce_measure_pending(&self) -> bool {
-        self.bounce_measure.pending()
+        self.screen.measure_pending()
     }
 
     /// Takes the count of the bounce light's measure that came back, once the page saw its control
     /// slot rise: the texels that the light changes and the texels read, or nothing when no count
     /// was on its way or it belongs to an earlier run.
     pub(crate) fn take_bounce_measure(&mut self) -> Option<(u32, u32)> {
-        let run = self.measure_frame.map_or(0, |frame| frame.run);
-        let count = self.bounce_measure.take(run)?;
-        self.bounce_rest.take(count.0, count.1);
-        Some(count)
-    }
-
-    /// Screen-space bounce light's steps, made when first asked for.
-    fn bounce_steps(&mut self) -> &mut BouncePass {
-        self.bounce_pass
-            .get_or_insert_with(|| BouncePass::new(self.bounce_ids))
+        self.screen.take_measure()
     }
 
     /// True while the frame copies the camera's opaque color: for surfaces that let light through,
     /// or for screen-space reflections and bounce light, which read it in the next frame.
     fn copy_wanted(&self) -> bool {
-        self.transmission_wanted
-            || self.ssr.is_some()
-            || self.bounce.is_some()
-            || self.estimate.is_some()
+        let screen = self.screen.wanted();
+        self.transmission.wanted() || screen.reads_last_copy() || screen.estimate
     }
 
     /// Writes the screen texture's grid and screen-space reflections' values into the camera's
@@ -2110,65 +1661,20 @@ impl FrameGraph {
     /// `eye` is this frame's camera position in the world. It then keeps this frame's view, whose
     /// copy the next frame reads. Call it once a frame, after [`FrameGraph::prepare`].
     pub(crate) fn write_screen_values(&mut self, uniform: &mut FrameUniform, eye: [f64; 3]) {
-        if self.screen_draws() || self.ssr_draws() || self.bounce_draws() {
-            // Capsule shadows alone read the occlusion that the steps leave at full strength;
-            // ambient occlusion's intensity, where it draws, scales the channel as a whole.
-            let strength = if self.screen_draws() {
-                if self.ao.is_none() && self.capsules_wanted() {
-                    1.0
-                } else {
-                    uniform.occlusion[0]
-                }
-            } else {
-                0.0
-            };
-            let [height, across, down] =
-                ao::grid_values(self.canvas, self.scale, self.screen_scale());
-            uniform.occlusion = [strength, height, across, down];
-        }
-        let copy = self.ssr_draws().then(|| self.copy_texture()).flatten();
-        let last = match (&self.last_view, copy) {
-            (Some((view, made)), Some(now)) if *made == now => Some(view),
-            _ => None,
-        };
-        ssr::write_frame_values(uniform, self.ssr.map(|frame| frame.ssr), last, eye);
-        // The light's layer exists only while its steps draw, so its strength is 0 until then.
-        // It draws at its rest's share of its strength.
-        bounce::write_frame_values(
-            uniform,
-            self.bounce
-                .filter(|_| self.bounce_draws())
-                .map_or(0.0, |frame| {
-                    frame.bounce.intensity * self.bounce_rest.strength()
-                }),
-        );
-        self.last_view = copy.map(|made| {
-            let view = LastView {
-                view_proj: uniform.view_proj,
-                eye,
-                drawn: Size::Full.viewport(self.canvas, self.scale),
-            };
-            (view, made)
-        });
+        let (frame, copy) = (self.screen_frame(), self.copy_texture());
+        self.screen.write_values(uniform, eye, frame, copy);
     }
 
     /// The color copy's texture as the draw lists made it, while the plan has the copy.
     fn copy_texture(&self) -> Option<MadeTexture> {
-        if !self.transmission_declared {
+        if !self.transmission.declared() {
             return None;
         }
-        let id = self.sampled_id(TRANSMISSION_COLOR)?;
+        let id = self.sampled_id(transmission::COLOR)?;
         self.made
             .get(id.checked_sub(self.first_texture)? as usize)
             .copied()
             .flatten()
-    }
-
-    /// True while ambient occlusion's steps draw: the sketch turned ambient occlusion or the
-    /// sun's contact shadows on or gave capsules, the pipelines of the steps that run are built, and the prepass that
-    /// they read draws. Until then the opaque pass reads neither.
-    pub(crate) fn screen_draws(&self) -> bool {
-        self.screen_steps() && self.ao_built && self.depth_prepass()
     }
 
     /// Sets the directional light's shadow passes for the next frames, or none. A new cascade count
@@ -2386,31 +1892,6 @@ impl FrameGraph {
         } else {
             0
         };
-        let ao = if self.screen_draws() || self.ssr_draws() || self.estimate_draws() {
-            AoPass::UPLOAD_BYTES
-        } else {
-            0
-        };
-        let capsule = if self.capsule_draws() {
-            CapsulePass::UPLOAD_BYTES
-        } else {
-            0
-        };
-        let ssr = if self.ssr_draws() {
-            SsrPass::UPLOAD_BYTES
-        } else {
-            0
-        };
-        let bounce = if self.bounce_draws() || self.estimate_draws() {
-            BouncePass::UPLOAD_BYTES
-                + if self.measure_frame.is_some() {
-                    BounceMeasure::UPLOAD_BYTES
-                } else {
-                    0
-                }
-        } else {
-            0
-        };
         let effects = if self.effect_count > 0 {
             EffectPass::UPLOAD_BYTES
         } else {
@@ -2451,12 +1932,6 @@ impl FrameGraph {
         } else {
             0
         };
-        // The moment layer copies its two lookup tables into the arena at its first frame.
-        let moment = if self.moment_declared {
-            MOMENT_TABLES_BYTES
-        } else {
-            0
-        };
         FinalPass::UPLOAD_BYTES
             + still
             + if self.two_step_declared {
@@ -2465,10 +1940,7 @@ impl FrameGraph {
                 0
             }
             + bloom
-            + ao
-            + capsule
-            + ssr
-            + bounce
+            + self.screen.upload_bound(self.screen_frame())
             + effects
             + self.steps.upload_bound()
             + motion_blur
@@ -2477,7 +1949,6 @@ impl FrameGraph {
             + fullscreen
             + compute
             + taa
-            + moment
     }
 
     /// True when the final pass takes the scene color to the canvas, and false when the resolve
@@ -2491,9 +1962,9 @@ impl FrameGraph {
             || self.sharpen.is_some()
             || self.fullscreen_reads_color
             || self.mask_draws()
-            || self.transmission_declared
-            || self.moment_smaa_declared
-            || self.particle_depth_declared
+            || self.transmission.declared()
+            || self.steps.moment.declared()
+            || self.steps.depth_copy.declared()
     }
 
     /// Says whether the render scale may drop below the whole canvas, and the scale `asked` that
@@ -2956,13 +2427,21 @@ impl FrameGraph {
             .get_or_insert_with(|| TaaPass::new(self.taa_ids, samples))
     }
 
-    /// The resource that holds the scene's color before bloom and the final pass: motion blur's
-    /// target while its steps are declared, or else the color that they would read. Bloom and the
-    /// final pass read it, and the effects that fold into the final pass.
+    /// The resource that holds the scene's color before bloom and the final pass: the image of the
+    /// moment layer's anti-aliasing while the layer is declared, or else the color that it would
+    /// read. Bloom and the final pass read it, and the effects that fold into the final pass.
     fn color_output(&self) -> &'static str {
-        if self.moment_smaa_declared {
+        if self.steps.moment.declared() {
             MOMENT_RESOLVED
-        } else if self.motion_blur_declared > 0 {
+        } else {
+            self.unsmoothed_output()
+        }
+    }
+
+    /// The resource that holds the scene's color before the moment layer's anti-aliasing: motion
+    /// blur's target while its steps are declared, or else the color that they would read.
+    fn unsmoothed_output(&self) -> &'static str {
+        if self.motion_blur_declared > 0 {
             MOTION_BLUR_TARGETS[motion_blur::STEPS - 1]
         } else {
             self.focused_output()
@@ -3042,13 +2521,14 @@ impl FrameGraph {
     /// What the features' pipelines follow while the scene's targets stand.
     fn step_device(&self) -> StepDevice {
         StepDevice {
-            samples: if self.gpu_culling { self.samples } else { 1 },
-            rows_from_bottom: !self.gpu_culling,
+            color: self.scene_color,
+            scene_samples: self.samples,
             compute: self.gpu_culling,
         }
     }
 
     /// Asks for the pipelines of the feature that `of` gives.
+    #[optimize(size)]
     fn request_step<T: FrameStep>(
         &mut self,
         of: impl Fn(&mut Steps) -> &mut StepSlot<T>,
@@ -3061,34 +2541,87 @@ impl FrameGraph {
         }
     }
 
-    /// Declares the passes of the feature that `of` gives, while it draws.
-    fn declare_step<T: FrameStep>(&mut self, of: impl Fn(&mut Steps) -> &mut StepSlot<T>) {
-        if let Some(frame) = of(&mut self.steps).declare() {
+    /// Declares the passes of the feature that `of` gives for the frame's `views`, while it draws.
+    #[optimize(size)]
+    fn declare_step<T: FrameStep>(
+        &mut self,
+        of: impl Fn(&mut Steps) -> &mut StepSlot<T>,
+        (views, named): (&[View], &[ViewPassNames]),
+    ) {
+        let frame = of(&mut self.steps).drawn();
+        let passes = frame.as_ref().map_or(0, |frame| {
             let mut declare = Declare {
                 graph: self,
+                views,
+                named,
                 step: T::ID,
                 passes: 0,
             };
-            T::declare(&frame, &mut declare);
+            T::declare(frame, &mut declare);
+            declare.passes
+        });
+        of(&mut self.steps).note_declared(frame.as_ref(), passes);
+    }
+
+    /// Declares the later passes of the feature that `of` gives, while the graph holds its first
+    /// (see [`FrameStep::declare_after`]).
+    #[optimize(size)]
+    fn declare_step_after<T: FrameStep>(
+        &mut self,
+        of: impl Fn(&mut Steps) -> &mut StepSlot<T>,
+        (views, named): (&[View], &[ViewPassNames]),
+    ) {
+        if let Some((frame, passes)) = of(&mut self.steps).declared_for() {
+            let mut declare = Declare {
+                graph: self,
+                views,
+                named,
+                step: T::ID,
+                passes,
+            };
+            T::declare_after(&frame, &mut declare);
         }
+    }
+
+    /// Adds the passes of the screen texture's features that `declare` gives.
+    fn declare_screen(
+        &mut self,
+        declare: impl FnOnce(ScreenPlan, &mut dyn FnMut(Pass, ScreenStep)),
+    ) {
+        let plan = self.screen_plan();
+        declare(plan, &mut |pass, step| {
+            self.add(pass, Role::Screen(step));
+        });
+    }
+
+    /// The textures that the declared passes of the feature that `of` gives read, found once for each
+    /// compile of the graph.
+    #[optimize(size)]
+    fn step_sources<T: FrameStep>(
+        &mut self,
+        of: impl Fn(&mut Steps) -> &mut StepSlot<T>,
+    ) -> T::Sources {
+        let mut found = of(&mut self.steps).found();
+        let sources = found.get_or(self.plan_stamp(), || T::sources(&Planned { graph: self }));
+        of(&mut self.steps).keep_sources(found);
+        sources
     }
 
     /// Uploads the blocks of the feature that `of` gives, and binds its passes to the textures that
     /// they read, while the graph holds its passes.
+    #[optimize(size)]
     fn upload_step<T: FrameStep>(
         &mut self,
         of: impl Fn(&mut Steps) -> &mut StepSlot<T>,
         list: &mut DrawList,
         arena: &mut UploadArena,
     ) -> Result<(), RecordError> {
-        let Some((frame, mut found)) = of(&mut self.steps).upload_of() else {
+        let Some((frame, _)) = of(&mut self.steps).declared_for() else {
             return Ok(());
         };
-        let sources = found.get_or(self.plan_stamp(), || T::sources(&Planned { graph: self }));
+        let sources = self.step_sources(&of);
         let input = self.step_input();
-        let step = of(&mut self.steps);
-        step.keep_sources(found);
-        step.upload(list, arena, input, &frame, sources)
+        of(&mut self.steps).upload(list, arena, input, &frame, sources)
     }
 
     /// Uploads for the feature before the final pass that `of` gives while it draws and the final
@@ -3329,33 +2862,22 @@ impl FrameGraph {
     /// stops drawing. Call it before [`FrameGraph::request_pipelines`], which asks for the copy's
     /// pipeline, so the frame that first wants the copy declares it once the pipeline is built.
     pub(crate) fn set_transmission(&mut self, on: bool) {
-        let was = self.transmission_draws();
-        self.transmission_wanted = on;
-        if self.transmission_draws() != was {
-            self.declared = false;
-        }
-    }
-
-    /// True while the copy of the camera's opaque color draws: some object lets light through,
-    /// and the copy's pipeline is built. Until then the camera's transparent pass leaves such
-    /// objects out (`SortedRows::leaves_out_transmission`): a pipeline of theirs can be built
-    /// before the copy's, and would draw them with nothing behind them.
-    pub(crate) fn transmission_draws(&self) -> bool {
-        self.transmission_wanted && self.transmission_built
+        self.change_screen(|graph| graph.transmission.set_wanted(on));
     }
 
     /// True while the frame copies the camera's opaque color for surfaces that let light through,
     /// which the camera's frame values then say.
     pub(crate) fn transmission_copied(&self) -> bool {
-        self.transmission_declared
+        self.transmission.declared()
     }
 
     /// The draw list's id of the texture that the camera's frame group binds for surfaces that
     /// let light through: the copy's target while it draws, else a blank texel. Valid once the
     /// frame's [`FrameGraph::prepare`] made the plan's textures.
     pub(crate) fn transmission_texture(&self) -> u32 {
-        self.transmission_declared
-            .then(|| self.sampled_id(TRANSMISSION_COLOR))
+        self.transmission
+            .declared()
+            .then(|| self.sampled_id(transmission::COLOR))
             .flatten()
             .unwrap_or_else(|| self.transmission.blank())
     }
@@ -3371,123 +2893,32 @@ impl FrameGraph {
     }
 
     /// Says whether the device draws into one-sample targets of 16-bit floats, which the camera's
-    /// weighted layer needs. Without them, weighted surfaces draw back to front in the transparent
-    /// pass, as surfaces of normal blending.
-    pub(crate) fn set_weighted_targets(&mut self, supported: bool) {
-        self.weighted_targets = supported;
-    }
-
-    /// Says whether the device draws into one-sample targets of 16-bit floats, which the camera's
-    /// moment layer needs.
-    pub(crate) fn set_moment_targets(&mut self, supported: bool) {
-        self.moment_targets = supported;
+    /// blended layers need. Without them, the layers' surfaces draw back to front in the transparent
+    /// pass, as surfaces of normal blending. The one-sample layer needs them on the HDR path alone.
+    pub(crate) fn set_float16_targets(&mut self, supported: bool) {
+        self.float16_targets = supported;
     }
 
     /// The targets of the camera's moment layer, for the pipelines of a pass whose targets are
     /// `scene`, or `None` where the device cannot draw the layer.
     pub(crate) fn moment_targets(&self, scene: PassTargets) -> Option<PassTargets> {
-        self.moment_targets.then_some(PassTargets {
-            permutation: scene.permutation & !permutation::TONE_MAP,
-            color_format: moment::STORE_FORMAT,
-            depth_format: DEPTH_FORMAT,
-            samples: 1,
-            ..scene
-        })
+        self.float16_targets.then(|| moment::targets(scene))
     }
 
-    /// Turns the camera's moment layer on while some sorted bucket has its pipelines, and off
-    /// otherwise, for the next frames. The passes are declared again only when the layer starts or
-    /// stops drawing. Call it before [`FrameGraph::request_pipelines`].
-    pub(crate) fn set_moment(&mut self, on: bool) {
-        let was = self.moment_draws();
-        self.moment_wanted = on && self.moment_targets;
-        if self.moment_draws() != was {
-            self.declared = false;
-        }
-    }
-
-    /// The textures of the camera's weighted layer, for the pipelines of a pass whose targets are
-    /// `scene`, or `None` where the device cannot draw the layer. The sums hold the surfaces' light
-    /// on every path, so the 8-bit path's builds leave out the output transform here, and the
-    /// composite applies it.
+    /// The same for the camera's weighted layer.
     pub(crate) fn weighted_targets(&self, scene: PassTargets) -> Option<PassTargets> {
-        self.weighted_targets.then_some(PassTargets {
-            permutation: scene.permutation & !permutation::TONE_MAP,
-            color_format: weighted::SUM_FORMAT,
-            depth_format: DEPTH_FORMAT,
-            samples: 1,
-            ..scene
-        })
+        self.float16_targets.then(|| weighted::targets(scene))
     }
 
-    /// Turns the camera's weighted layer on while some sorted bucket has its pipeline, and off
-    /// otherwise, for the next frames. The passes are declared again only when the layer starts or
-    /// stops drawing. Call it before [`FrameGraph::request_pipelines`], which asks for the layer's
-    /// own pipelines.
-    pub(crate) fn set_weighted(&mut self, on: bool) {
-        let was = self.weighted_draws();
-        self.weighted_wanted = on && self.weighted_targets;
-        if self.weighted_draws() != was {
-            self.declared = false;
-        }
-    }
-
-    /// Says whether the device draws into one-sample targets of 16-bit floats, which the camera's
-    /// one-sample layer needs on the HDR path. Without them, the surfaces that ask for the layer
-    /// draw back to front in the transparent pass. The 8-bit path's layer takes the scene color's
-    /// own format, which every device draws into.
-    pub(crate) fn set_single_targets(&mut self, supported: bool) {
-        self.single_targets = supported;
-    }
-
-    /// The format of the camera's one-sample layer: 16-bit floats on the HDR path, whose scene
-    /// color may have no alpha, and the scene color's own format on the 8-bit path, whose surfaces
-    /// blend display color.
-    fn single_format(&self) -> u32 {
-        if self.scene_color.is_hdr() {
-            single_layer::HDR_FORMAT
-        } else {
-            self.scene_color.format()
-        }
-    }
-
-    /// The targets of the camera's one-sample layer, for the pipelines of a pass whose targets are
-    /// `scene`, or `None` where the layer does not draw: a scene of one sample blends at one
-    /// sample already, and on the HDR path the device must draw into 16-bit floats. The pass
-    /// keeps the scene's permutation bits, so its pipelines take the same shader builds.
+    /// The same for the camera's one-sample layer, which a scene of one sample does not draw.
     pub(crate) fn single_targets(&self, scene: PassTargets) -> Option<PassTargets> {
-        let supported = self.single_targets || !self.scene_color.is_hdr();
-        (self.samples > 1 && supported).then_some(PassTargets {
-            color_format: self.single_format(),
-            depth_format: DEPTH_FORMAT,
-            samples: 1,
-            ..scene
-        })
+        single_layer::targets(scene, self.scene_color, self.float16_targets)
     }
 
-    /// Turns the camera's one-sample layer on while some sorted bucket has its pipelines, and off
-    /// otherwise, for the next frames. The passes are declared again only when the layer starts or
-    /// stops drawing. Call it before [`FrameGraph::request_pipelines`], which asks for the layer's
-    /// own pipelines.
-    pub(crate) fn set_single(&mut self, on: bool) {
-        let was = self.single_draws();
-        self.single_wanted = on && self.single_targets(self.scene_targets()).is_some();
-        if self.single_draws() != was {
-            self.declared = false;
-        }
-    }
-
-    /// Turns the copy of the camera's opaque depth on while a particle system fades near the
-    /// surfaces behind it or a drawn blended object's custom material reads the scene's depth, and
-    /// off otherwise, as [`FrameGraph::set_transmission`] turns its copy. `materials` says whether
-    /// a live custom material reads it, which makes the groups that those materials bind.
-    pub(crate) fn set_soft_particles(&mut self, on: bool, materials: bool) {
-        let was = self.particle_depth_draws();
-        self.particle_depth_wanted = on;
-        self.material_scene_wanted = materials;
-        if self.particle_depth_draws() != was {
-            self.declared = false;
-        }
+    /// Says whether a live custom material reads the copy of the camera's opaque depth, which makes
+    /// the groups that those materials bind.
+    pub(crate) fn set_material_scene(&mut self, wanted: bool) {
+        self.material_scene_wanted = wanted;
     }
 
     /// True when the device draws the motion target at the scene's samples.
@@ -3543,109 +2974,32 @@ impl FrameGraph {
         }
     }
 
-    /// True while the camera's moment layer draws: some sorted bucket has its pipelines, and the
-    /// layer's own pipelines are built. Until then blended surfaces draw back to front in the
-    /// transparent pass.
-    pub(crate) fn moment_draws(&self) -> bool {
-        self.moment_wanted && self.moment_built
+    /// True when the declared passes hold the camera's weighted or moment layer, so the camera's
+    /// transparent pass leaves their buckets to the layer.
+    pub(crate) fn blended_layer(&self) -> bool {
+        self.steps.weighted.declared() || self.steps.moment.declared()
     }
 
-    /// True when the declared passes hold the camera's moment layer, so the camera's transparent
-    /// pass leaves its buckets to it.
-    pub(crate) fn moment_declared(&self) -> bool {
-        self.moment_declared
-    }
-
-    /// True when the camera's moment layer copies one sample of a multisampled scene depth, which
-    /// both of its passes then test against.
-    fn moment_copies_depth(&self) -> bool {
-        self.samples > 1
+    /// True when the declared passes hold the camera's one-sample layer, so the camera's
+    /// transparent pass leaves its buckets to the layer's pass.
+    pub(crate) fn single_layer(&self) -> bool {
+        self.steps.single.declared()
     }
 
     /// The moment store's texture while the layer is declared, which the colour pass's frame
     /// groups bind.
     pub(crate) fn moment_store(&mut self) -> Option<u32> {
-        if !self.moment_declared {
-            return None;
-        }
-        let textures = self.moment_textures_value();
-        Some(textures.store)
-    }
-
-    /// The moment layer's textures, found once for each compile of the graph.
-    fn moment_textures_value(&mut self) -> MomentTextures {
-        let mut found = self.moment_textures;
-        let value = found.get_or(self.plan_stamp(), || {
-            let id = |name: &str| {
-                self.sampled_id(name)
-                    .expect("the moment layer reads planned textures")
-            };
-            MomentTextures {
-                store: id(MOMENT_STORE),
-                colour: id(MOMENT_COLOUR),
-                depth: if self.moment_copies_depth() {
-                    id(SCENE_DEPTH)
-                } else {
-                    0
-                },
-                scene: id(self.moment_smaa_source),
-                edges: id(MOMENT_EDGES),
-                weights: id(MOMENT_WEIGHTS),
-            }
-        });
-        self.moment_textures = found;
-        value
-    }
-
-    /// True while the camera's weighted layer draws: some sorted bucket has its pipeline, and the
-    /// layer's own pipelines are built. Until then weighted surfaces draw back to front in the
-    /// transparent pass.
-    pub(crate) fn weighted_draws(&self) -> bool {
-        self.weighted_wanted && self.weighted_built
-    }
-
-    /// True when the declared passes hold the camera's weighted layer, so the camera's
-    /// transparent pass leaves weighted buckets to the weighted pass.
-    pub(crate) fn weighted_declared(&self) -> bool {
-        self.weighted_declared
-    }
-
-    /// True while the camera's one-sample layer draws: some sorted bucket has its pipelines, the
-    /// scene has more than one sample, and the layer's own pipelines are built. Until then the
-    /// surfaces that ask for it draw back to front in the transparent pass.
-    pub(crate) fn single_draws(&self) -> bool {
-        self.single_wanted && self.single_built
-    }
-
-    /// True when the declared passes hold the camera's one-sample layer, so the camera's
-    /// transparent pass leaves its buckets to the layer's pass.
-    pub(crate) fn single_declared(&self) -> bool {
-        self.single_declared
-    }
-
-    /// True when the camera's weighted layer copies one sample of a multisampled scene depth,
-    /// which it then tests against.
-    fn weighted_copies_depth(&self) -> bool {
-        self.samples > 1
-    }
-
-    /// True while the copy of the camera's opaque depth draws: a particle system or a material
-    /// wants it, and its pipeline is built.
-    fn particle_depth_draws(&self) -> bool {
-        self.particle_depth_wanted && self.particle_depth_built
+        let declared = self.steps.moment.declared();
+        declared.then(|| self.step_sources(|steps| &mut steps.moment).store)
     }
 
     /// The draw list's id of the copy of the camera's opaque depth while it draws, which the
     /// camera's particle systems bind. Valid once the frame's [`FrameGraph::prepare`] made the
     /// plan's textures.
-    pub(crate) fn particle_depth_texture(&self) -> Option<u32> {
-        if !self.particle_depth_declared {
-            return None;
-        }
-        self.particle_depth_target
-            .last()
-            .flatten()
-            .map(|(_, target)| target)
+    pub(crate) fn depth_copy_texture(&self) -> Option<u32> {
+        let copy = &self.steps.depth_copy;
+        let textures = copy.declared().then(|| copy.found().last())??;
+        textures.map(|textures| textures.copy)
     }
 
     /// The bind group that a draw in `view` binds for a custom material that reads the scene's
@@ -3915,12 +3269,12 @@ impl FrameGraph {
                 self.graph.keep(SHADOW_TINT, tint, size);
             }
         }
-        if (self.ssr_draws() || self.bounce_draws()) && !views.is_empty() {
+        if self.screen_plan().reads_last_copy() && !views.is_empty() {
             // Screen-space reflections and bounce light read the color copy that the frame before
             // made.
             let target = Target::color(self.copy_format()).mipmapped();
             let size = view_size(&views[ViewId::CAMERA.index()]);
-            self.graph.keep(TRANSMISSION_COLOR, target, size);
+            self.graph.keep(transmission::COLOR, target, size);
         }
         let named: Vec<ViewPassNames> = views
             .iter()
@@ -4109,7 +3463,12 @@ impl FrameGraph {
                 if self.skins() {
                     prepass = prepass.reads(SKINNED);
                 }
-                let screen = if camera { self.screen_target() } else { None };
+                let plan = if camera {
+                    self.screen_plan()
+                } else {
+                    ScreenPlan::default()
+                };
+                let screen = plan.target();
                 if self.draws_surface_mask() {
                     // The prepass writes the bounce light's surface term into this view's target:
                     // one byte of the surface's diffuse share at each lit pixel, so the gather's
@@ -4141,7 +3500,11 @@ impl FrameGraph {
                     // A view that shares the canvas draws after the screen's steps, which split its
                     // prepass from its opaque pass too. WebGPU's prepass pipelines name a color, so
                     // it takes a stand-in color of its own.
-                    if !camera && canvas && self.gpu_culling && self.screen_target().is_some() {
+                    if !camera
+                        && canvas
+                        && self.gpu_culling
+                        && self.screen_plan().target().is_some()
+                    {
                         prepass = prepass.creates(format!("{}Color", names.prepass), color);
                     }
                 }
@@ -4155,12 +3518,13 @@ impl FrameGraph {
                 self.prepasses.push((index as u16, prepass));
                 self.view_passes.push((index as u16, prepass));
                 if let Some(target) = screen {
-                    self.declare_screen();
+                    let no_clear = !self.gpu_culling;
+                    self.declare_screen(|plan, add| plan.declare(no_clear, add));
                     pass = pass.reads(target);
                 }
-                if camera && self.ssr_draws() {
+                if plan.ssr {
                     // The opaque pass reads the color copy as the frame before left it.
-                    pass = pass.reads_so_far(TRANSMISSION_COLOR);
+                    pass = pass.reads_so_far(transmission::COLOR);
                 }
                 pass = pass.writes(names.depth.clone());
             } else {
@@ -4242,46 +3606,34 @@ impl FrameGraph {
                 .creates(TAA_OPAQUE, Target::color(taa::FORMAT));
             self.add(copy, Role::Taa(taa::OPAQUE_STEP as u8));
         }
-        self.transmission_declared = (self.transmission_draws()
-            || self.ssr_draws()
-            || self.bounce_draws()
-            || self.estimate_draws())
-            && !views.is_empty();
-        if self.transmission_declared {
+        let screen = self.screen_plan();
+        let copied = self.transmission.draws() || screen.reads_last_copy() || screen.estimate;
+        self.transmission.note_declared(copied && !views.is_empty());
+        if self.transmission.declared() {
             // The copy reads the scene color and depth as the opaque pass and the debug lines
             // leave them, before the transparent pass draws into them. For screen-space
             // reflections, which the next frame's opaque pass reads from it, it is kept from frame
             // to frame.
             let target = Target::color(self.copy_format()).mipmapped();
             let size = view_size(&views[ViewId::CAMERA.index()]);
-            let copy = Pass::new(TRANSMISSION_PASS, PassKind::Fullscreen)
+            let copy = Pass::new(transmission::PASS, PassKind::Fullscreen)
                 .size(size)
                 .reads_so_far(SCENE_COLOR)
                 .reads_so_far(SCENE_DEPTH);
-            let copy = if self.ssr_draws() || self.bounce_draws() {
-                copy.writes(TRANSMISSION_COLOR)
+            let copy = if screen.reads_last_copy() {
+                copy.writes(transmission::COLOR)
             } else {
-                copy.optional().creates(TRANSMISSION_COLOR, target)
+                copy.optional().creates(transmission::COLOR, target)
             };
             self.add(copy, Role::TransmissionCopy);
-            if self.estimate_draws() {
-                self.declare_estimate();
+            if screen.estimate {
+                let no_clear = !self.gpu_culling;
+                self.declare_screen(|plan, add| plan.declare_estimate(no_clear, add));
             }
         }
-        self.particle_depth_declared = self.particle_depth_draws() && !views.is_empty();
-        if self.particle_depth_declared {
-            // The copy reads the scene depth as the opaque pass and the debug lines leave it.
-            let copy = Pass::new(PARTICLE_DEPTH_PASS, PassKind::Fullscreen)
-                .optional()
-                .size(view_size(&views[ViewId::CAMERA.index()]))
-                .reads_so_far(SCENE_DEPTH)
-                .creates(PARTICLE_DEPTH, Target::color(DEPTH_COPY_FORMAT));
-            self.add(copy, Role::ParticleDepthCopy);
-        }
-        self.single_declared = self.single_draws() && !views.is_empty();
-        if self.single_declared {
-            self.declare_single(views, &named);
-        }
+        let scene = (views, named.as_slice());
+        self.declare_step(|steps| &mut steps.depth_copy, scene);
+        self.declare_step(|steps| &mut steps.single, scene);
         for (index, view) in views.iter().enumerate() {
             if (self.fullscreen_views | self.compute_views) & (1 << index) != 0
                 || view.canvas_rect().is_some()
@@ -4298,35 +3650,20 @@ impl FrameGraph {
                 .size(view_size(view))
                 .writes(drawn.clone())
                 .writes(names.depth.clone());
-            if self.transmission_declared && index == ViewId::CAMERA.index() {
-                pass = pass.reads(TRANSMISSION_COLOR);
+            if self.transmission.declared() && index == ViewId::CAMERA.index() {
+                pass = pass.reads(transmission::COLOR);
             }
-            if self.particle_depth_declared && index == ViewId::CAMERA.index() {
-                pass = pass.reads(PARTICLE_DEPTH);
+            if self.steps.depth_copy.declared() && index == ViewId::CAMERA.index() {
+                pass = pass.reads(DEPTH_COPY);
             }
             let pass = reads_targets(pass, views, &named, index);
             let pass = optional_beyond_camera(pass, index);
             let pass = self.add(pass, Role::Transparent(ViewId::from_index(index)));
             self.transparent.push((index as u16, pass));
         }
-        if self.single_declared {
-            // The composite draws into the transparent pass's targets, so it joins that render
-            // pass, and the multisampled color and depth load and store once for both.
-            let composite = Pass::new(SINGLE_COMPOSITE_PASS, PassKind::Scene)
-                .size(view_size(&views[ViewId::CAMERA.index()]))
-                .reads(SINGLE_COLOR)
-                .writes(SCENE_COLOR)
-                .writes(SCENE_DEPTH);
-            self.add(composite, Role::SingleComposite);
-        }
-        self.weighted_declared = self.weighted_draws() && !views.is_empty();
-        if self.weighted_declared {
-            self.declare_weighted(views, &named);
-        }
-        self.moment_declared = self.moment_draws() && !views.is_empty();
-        if self.moment_declared {
-            self.declare_moment(views, &named);
-        }
+        self.declare_step_after(|steps| &mut steps.single, scene);
+        self.declare_step(|steps| &mut steps.weighted, scene);
+        self.declare_step(|steps| &mut steps.moment, scene);
         if copies {
             for (index, view) in views.iter().enumerate().skip(1) {
                 if (self.fullscreen_views | self.compute_views) & (1 << index) != 0
@@ -4394,9 +3731,9 @@ impl FrameGraph {
                 self.declare_taa();
             }
         }
-        self.declare_step(|steps| &mut steps.fog);
+        self.declare_step(|steps| &mut steps.fog, scene);
         self.declare_effects();
-        self.declare_step(|steps| &mut steps.dof);
+        self.declare_step(|steps| &mut steps.dof, scene);
         self.motion_blur_declared = match self.motion_blur {
             Some(frame) if self.motion_blur_draws() && !views.is_empty() => {
                 self.declare_motion_blur(frame.halvings);
@@ -4404,15 +3741,7 @@ impl FrameGraph {
             }
             _ => 0,
         };
-        // The anti-aliasing steps read the scene's color as the passes before them leave it, so
-        // they take the name of that output before the later passes read their own.
-        self.moment_smaa_declared = false;
-        let aliased = self.color_output();
-        self.moment_smaa_declared = self.moment_declared;
-        if self.moment_smaa_declared {
-            self.moment_smaa_source = aliased;
-            self.declare_moment_smaa(views, aliased);
-        }
+        self.declare_step_after(|steps| &mut steps.moment, scene);
         // The still accumulation blends the color that the final pass would show, so it follows
         // every step that writes that color, the moment layer's anti-aliasing among them.
         self.declare_accumulate();
@@ -4760,11 +4089,11 @@ impl FrameGraph {
         if self.shadow_map {
             pass = pass.reads(SHADOW_MAP).reads(SHADOW_ATLAS);
         }
-        if self.depth_prepass() && self.screen_draws() {
-            pass = pass.reads(AO_TARGETS[ao::STEPS - 1]);
+        if self.screen_plan().ao {
+            pass = pass.reads(screen::TARGET);
         }
-        if self.transmission_declared {
-            pass = pass.reads(TRANSMISSION_COLOR);
+        if self.transmission.declared() {
+            pass = pass.reads(transmission::COLOR);
         }
         let pass = reads_targets(pass, views, named, ViewId::CAMERA.index());
         self.add(pass, Role::SkinLight);
@@ -5015,307 +4344,6 @@ impl FrameGraph {
         }
     }
 
-    /// Declares the steps of the screen texture: ambient occlusion's depth copy, which reads the
-    /// scene depth as the prepass leaves it, then while screen-space reflections draw the levels
-    /// of their depth pyramid and their trace, each from the copy and the levels before it, then
-    /// while ambient occlusion or contact shadows draw the horizon search, which reads the copy,
-    /// and the denoise, which reads the copy, the search and the trace.
-    fn declare_screen(&mut self) {
-        self.ao_steps();
-        // Each step writes every texel of its target that a later step or pass reads: the reads
-        // clamp inside the drawn corner. So on WebGL2, where Safari can spend about a millisecond
-        // of the frame on one clear of a large target, a step's target need not start from a
-        // clear. WebGPU's clear is cheap, and a load there would read the whole target, so its
-        // passes keep the clear.
-        let no_clear = !self.gpu_culling;
-        let target = Target::color(ao::FORMATS[0]);
-        let pass = Pass::new(AO_PASSES[0], PassKind::Fullscreen).size(ao::SIZE);
-        let pass = if no_clear {
-            pass.creates_overwriting(AO_TARGETS[0], target)
-        } else {
-            pass.creates(AO_TARGETS[0], target)
-        };
-        let depth = pass.reads_so_far(SCENE_DEPTH);
-        self.add(depth, Role::Ao(0));
-        let reflects = self.ssr_draws();
-        if reflects {
-            self.ssr_steps();
-            let mut finer = AO_TARGETS[0];
-            for level in 1..=ssr::LEVELS {
-                let pass = Pass::new(SSR_PASSES[level - 1], PassKind::Fullscreen)
-                    .size(ssr::level_size(level))
-                    .reads(finer)
-                    .creates(SSR_TARGETS[level - 1], Target::color(ssr::LEVEL_FORMAT));
-                self.add(pass, Role::Ssr(level as u8 - 1));
-                finer = SSR_TARGETS[level - 1];
-            }
-            let mut trace = Pass::new(SSR_PASSES[ssr::LEVELS], PassKind::Fullscreen)
-                .size(ssr::TRACE_SIZE)
-                .reads(AO_TARGETS[0]);
-            for level in &SSR_TARGETS[..ssr::LEVELS] {
-                trace = trace.reads(*level);
-            }
-            let trace = trace.creates(
-                SSR_TARGETS[ssr::LEVELS],
-                Target::color(ssr::TRACE_FORMAT).array(),
-            );
-            self.add(trace, Role::Ssr(ssr::LEVELS as u8));
-        }
-        if !self.screen_draws() {
-            return;
-        }
-        for step in 1..ao::STEPS {
-            let last = step == ao::STEPS - 1;
-            // The last target holds the bounce light's layer while the bounce light draws. The
-            // target is an array either way, so the opaque pass binds one shape of texture.
-            let two_layers = last && self.bounce_draws();
-            let mut target = Target::color(ao::FORMATS[step]);
-            if last {
-                target = target.layers(if two_layers { 2 } else { 1 }).array();
-            }
-            let pass = Pass::new(AO_PASSES[step], PassKind::Fullscreen).size(ao::SIZE);
-            let mut pass = if no_clear {
-                pass.creates_overwriting(AO_TARGETS[step], target)
-            } else {
-                pass.creates(AO_TARGETS[step], target)
-            };
-            if two_layers {
-                // The bounce light's denoise draws into the target's second layer.
-                pass = pass.writes_layer(AO_TARGETS[step], 0);
-            }
-            pass = pass.reads(AO_TARGETS[0]);
-            if step == 2 {
-                pass = pass.reads(AO_TARGETS[1]);
-                if reflects {
-                    pass = pass.reads(SSR_TARGETS[ssr::LEVELS]);
-                }
-            }
-            self.add(pass, Role::Ao(step as u8));
-        }
-        if self.capsules_wanted() {
-            // Capsule shadows darken the screen texture's first channel as the denoise leaves it,
-            // taking each surface from the depth copy and the horizon step's target.
-            let last = ao::STEPS - 1;
-            let pass = Pass::new("CapsuleShadows", PassKind::Fullscreen)
-                .size(ao::SIZE)
-                .reads(AO_TARGETS[0])
-                .reads(AO_TARGETS[1])
-                .writes_layer(AO_TARGETS[last], 0);
-            self.add(pass, Role::Capsule);
-        }
-        if self.bounce_draws() {
-            // The trace reads the color copy as the frame before left it, and the last denoise
-            // writes the light into the screen texture's second layer.
-            let trace = Pass::new(BOUNCE_PASSES[0], PassKind::Fullscreen)
-                .size(ao::SIZE)
-                .reads(AO_TARGETS[0])
-                .reads(AO_TARGETS[1])
-                .reads(SURFACE_MASK)
-                .reads_so_far(TRANSMISSION_COLOR);
-            let screen = AO_TARGETS[ao::STEPS - 1];
-            self.declare_bounce(trace, |denoise| denoise.writes_layer(screen, 1));
-        }
-    }
-
-    /// Declares the bounce light's steps from `trace`, the trace's or the estimate's pass without
-    /// its target. `last` gives the last denoise its target.
-    fn declare_bounce(&mut self, trace: Pass, last: impl FnOnce(Pass) -> Pass) {
-        let target = Target::color(bounce::FORMAT).array();
-        let denoise = |step: usize| {
-            Pass::new(BOUNCE_PASSES[step], PassKind::Fullscreen)
-                .size(ao::SIZE)
-                .reads(BOUNCE_TARGETS[step - 1])
-                .reads(AO_TARGETS[0])
-                .reads(AO_TARGETS[1])
-        };
-        self.add(trace.creates(BOUNCE_TARGETS[0], target), Role::Bounce(0));
-        self.add(
-            denoise(1).creates(BOUNCE_TARGETS[1], target),
-            Role::Bounce(1),
-        );
-        self.add(last(denoise(2)), Role::Bounce(2));
-    }
-
-    /// Declares the 8-bit path's estimate of the bounce light after the camera's color copy, which
-    /// it reads as the opaque pass left it. Where no prepass ran ambient occlusion's steps, the
-    /// depth copy takes the scene depth as the opaque pass left it, and the horizon step its
-    /// normals. The estimate takes the trace's place, and the last denoise writes the estimate's own
-    /// target, which only the measure reads.
-    #[optimize(size)]
-    fn declare_estimate(&mut self) {
-        let no_clear = !self.gpu_culling;
-        let step = |name: &'static str, target: &'static str, format: u32| {
-            let pass = Pass::new(name, PassKind::Fullscreen).size(ao::SIZE);
-            if no_clear {
-                pass.creates_overwriting(target, Target::color(format))
-            } else {
-                pass.creates(target, Target::color(format))
-            }
-        };
-        if !self.screen_draws() {
-            self.ao_steps();
-            if !self.ssr_draws() {
-                let depth = step(AO_PASSES[0], AO_TARGETS[0], ao::FORMATS[0]);
-                self.add(depth.reads_so_far(SCENE_DEPTH), Role::Ao(0));
-            }
-            let horizon = step(AO_PASSES[1], AO_TARGETS[1], ao::FORMATS[1]);
-            self.add(horizon.reads(AO_TARGETS[0]), Role::Ao(1));
-        }
-        let trace = Pass::new(BOUNCE_PASSES[0], PassKind::Fullscreen)
-            .size(ao::SIZE)
-            .reads(AO_TARGETS[0])
-            .reads(AO_TARGETS[1])
-            .reads_so_far(TRANSMISSION_COLOR);
-        self.declare_bounce(trace, |denoise| {
-            denoise.creates(
-                BOUNCE_ESTIMATE,
-                Target::color(bounce::FORMAT).array().shown(),
-            )
-        });
-    }
-
-    /// Declares the camera's weighted layer after its transparent pass (see [`crate::weighted`]).
-    /// The weighted pass draws into its two sums with the scene's depth as its depth target. A
-    /// scene of one sample lends its own depth. A multisampled scene's pass creates a depth target
-    /// of one sample, and its first draw copies the scene depth into it, as the transparent pass
-    /// leaves it. The composite then blends the sums over the scene color.
-    fn declare_weighted(&mut self, views: &[View], named: &[ViewPassNames]) {
-        let camera = &views[ViewId::CAMERA.index()];
-        let size = view_size(camera);
-        let mut layer = Pass::new(WEIGHTED_PASS, PassKind::Scene)
-            .size(size)
-            .layers(camera.layers())
-            .creates(WEIGHTED_SUM, Target::color(weighted::SUM_FORMAT))
-            .creates(WEIGHTED_COVER, Target::color(weighted::COVER_FORMAT));
-        layer = if self.weighted_copies_depth() {
-            layer
-                .reads_so_far(SCENE_DEPTH)
-                .creates(WEIGHTED_DEPTH, Target::depth(DEPTH_FORMAT))
-        } else {
-            layer.writes(SCENE_DEPTH)
-        };
-        if self.skins() {
-            layer = layer.reads(SKINNED);
-        }
-        let layer = reads_targets(layer, views, named, ViewId::CAMERA.index());
-        self.add(layer, Role::Weighted);
-        let composite = Pass::new(WEIGHTED_COMPOSITE_PASS, PassKind::Scene)
-            .size(size)
-            .reads(WEIGHTED_SUM)
-            .reads(WEIGHTED_COVER)
-            .writes(SCENE_COLOR);
-        self.add(composite, Role::WeightedComposite);
-    }
-
-    /// Declares the pass of the camera's one-sample layer before its transparent pass (see
-    /// [`crate::single_layer`]). It draws into the layer's color target and a depth target of one
-    /// sample, which its first draw fills from the opaque scene depth. Its surfaces bind the copy of
-    /// the camera's opaque depth, as the transparent pass's do, so it reads that copy while the
-    /// frame makes it.
-    fn declare_single(&mut self, views: &[View], named: &[ViewPassNames]) {
-        let camera = &views[ViewId::CAMERA.index()];
-        let mut layer = Pass::new(SINGLE_PASS, PassKind::Scene)
-            .size(view_size(camera))
-            .layers(camera.layers())
-            .creates(SINGLE_COLOR, Target::color(self.single_format()))
-            .reads_so_far(SCENE_DEPTH)
-            .creates(SINGLE_DEPTH, Target::depth(DEPTH_FORMAT));
-        if self.particle_depth_declared {
-            layer = layer.reads(PARTICLE_DEPTH);
-        }
-        if self.skins() {
-            layer = layer.reads(SKINNED);
-        }
-        let layer = reads_targets(layer, views, named, ViewId::CAMERA.index());
-        self.add(layer, Role::Single);
-    }
-
-    /// Declares the camera's moment transparency layer after its transparent pass (see
-    /// [`crate::moment`]). The moment pass writes the moment store with the scene's depth as its
-    /// depth target, and the colour pass writes the colour sum from it. A scene of one sample
-    /// lends its own depth. A multisampled scene's first pass creates a depth target of one
-    /// sample, and its first draw copies the scene depth into it, as the transparent pass leaves
-    /// it. The composite then blends the colour over the scene color.
-    fn declare_moment(&mut self, views: &[View], named: &[ViewPassNames]) {
-        let camera = &views[ViewId::CAMERA.index()];
-        let size = view_size(camera);
-        let mut layer = Pass::new(MOMENT_PASS, PassKind::Scene)
-            .size(size)
-            .layers(camera.layers())
-            .creates(MOMENT_STORE, Target::color(moment::STORE_FORMAT));
-        layer = if self.moment_copies_depth() {
-            layer
-                .reads_so_far(SCENE_DEPTH)
-                .creates(MOMENT_DEPTH, Target::depth(DEPTH_FORMAT))
-        } else {
-            layer.writes(SCENE_DEPTH)
-        };
-        if self.skins() {
-            layer = layer.reads(SKINNED);
-        }
-        let layer = reads_targets(layer, views, named, ViewId::CAMERA.index());
-        self.add(layer, Role::Moment);
-        let mut colour = Pass::new(MOMENT_COLOUR_PASS, PassKind::Scene)
-            .size(size)
-            .layers(camera.layers())
-            .reads(MOMENT_STORE)
-            .creates(MOMENT_COLOUR, Target::color(moment::COLOUR_FORMAT));
-        colour = if self.moment_copies_depth() {
-            colour.writes(MOMENT_DEPTH)
-        } else {
-            colour.writes(SCENE_DEPTH)
-        };
-        if self.skins() {
-            colour = colour.reads(SKINNED);
-        }
-        let colour = reads_targets(colour, views, named, ViewId::CAMERA.index());
-        self.add(colour, Role::MomentColour);
-        let composite = Pass::new(MOMENT_COMPOSITE_PASS, PassKind::Scene)
-            .size(size)
-            .reads(MOMENT_STORE)
-            .reads(MOMENT_COLOUR)
-            .writes(SCENE_COLOR);
-        self.add(composite, Role::MomentComposite);
-    }
-
-    /// Declares the three steps of SMAA that smooth the moment layer's edges under the share that
-    /// its moments cover, reading `source`, the scene's color as the passes before them leave it.
-    fn declare_moment_smaa(&mut self, views: &[View], source: &'static str) {
-        let size = view_size(&views[ViewId::CAMERA.index()]);
-        let edges = Pass::new(MOMENT_SMAA_EDGES_PASS, PassKind::Fullscreen)
-            .size(size)
-            .reads(source)
-            .reads(MOMENT_STORE)
-            .creates(MOMENT_EDGES, Target::color(moment::EDGES_FORMAT));
-        self.add(edges, Role::MomentSmaaEdges);
-        let blend = Pass::new(MOMENT_SMAA_BLEND_PASS, PassKind::Fullscreen)
-            .size(size)
-            .reads(MOMENT_EDGES)
-            .creates(MOMENT_WEIGHTS, Target::color(moment::WEIGHTS_FORMAT));
-        self.add(blend, Role::MomentSmaaBlend);
-        let resolve = Pass::new(MOMENT_SMAA_RESOLVE_PASS, PassKind::Fullscreen)
-            .size(size)
-            .reads(source)
-            .reads(MOMENT_WEIGHTS)
-            .creates(MOMENT_RESOLVED, Target::color(self.scene_color.format()));
-        self.add(resolve, Role::MomentSmaaResolve);
-    }
-
-    /// Screen-space reflections' steps, made when first asked for.
-    fn ssr_steps(&mut self) -> &mut SsrPass {
-        let ids = self.ssr_ids;
-        self.ssr_pass.get_or_insert_with(|| SsrPass::new(ids))
-    }
-
-    /// Ambient occlusion's steps, made for the scene depth's samples when first asked for.
-    fn ao_steps(&mut self) -> &mut AoPass {
-        // WebGL2 has no multisampled textures: its backend gives the depth step a copy of one
-        // sample.
-        let samples = if self.gpu_culling { self.samples } else { 1 };
-        self.ao_pass
-            .get_or_insert_with(|| AoPass::new(self.ao_ids, samples))
-    }
-
     /// Declares the first step of the two-step pass: one triangle over the render size, which draws
     /// the scene's display color into [`OUTPUT_COLOR`], with bloom's base level added when `bloom`.
     /// It draws at [`Size::Full`], so it fills the render size and its `whole` test holds. The
@@ -5400,7 +4428,7 @@ impl FrameGraph {
             && !self.steps.exposure.wanted()
             && !self.steps.local_exposure.wanted()
             && !self.steps.fog.declared()
-            && self.ssr.is_none()
+            && !self.screen.wanted().ssr
     }
 
     /// Says how still the camera's view is, for the frame about to be recorded: while it
@@ -5659,15 +4687,11 @@ impl FrameGraph {
         self.accumulate.forget_sources();
         self.still_pass.forget_sources();
         self.output_pass.forget_sources();
-        self.bounce_measure.forget_sources();
+        self.screen.forget_sources();
         self.fullscreen.forget_sources();
         self.compute.forget_sources();
         self.transmission.forget_sources();
         self.motion_step.forget_sources();
-        self.weighted.forget_sources();
-        self.single.forget_sources();
-        self.moment.forget_sources();
-        self.particle_depth.forget_sources();
         self.steps.forget_sources();
         self.material_scene_bound = 0;
         macro_rules! forget {
@@ -5679,10 +4703,6 @@ impl FrameGraph {
         }
         forget!(
             bloom_pass,
-            ao_pass,
-            capsule_pass,
-            ssr_pass,
-            bounce_pass,
             effect_pass,
             motion_blur_pass,
             subsurface_pass,
@@ -5853,13 +4873,7 @@ impl FrameGraph {
         match group {
             BuiltGroup::Bloom => self.bloom_built,
             BuiltGroup::MotionBlur => self.motion_blur_built,
-            BuiltGroup::Screen => self.ao_built,
             BuiltGroup::Subsurface => self.subsurface_built,
-            BuiltGroup::Transmission => self.transmission_built,
-            BuiltGroup::Weighted => self.weighted_built,
-            BuiltGroup::Single => self.single_built,
-            BuiltGroup::Moment => self.moment_built,
-            BuiltGroup::ParticleDepth => self.particle_depth_built,
             BuiltGroup::Taa => self.taa_built,
         }
     }
@@ -5869,13 +4883,7 @@ impl FrameGraph {
         match group {
             BuiltGroup::Bloom => self.bloom_draws(),
             BuiltGroup::MotionBlur => self.motion_blur_draws(),
-            BuiltGroup::Screen => self.screen_draws(),
             BuiltGroup::Subsurface => self.subsurface_draws(),
-            BuiltGroup::Transmission => self.transmission_draws(),
-            BuiltGroup::Weighted => self.weighted_draws(),
-            BuiltGroup::Single => self.single_draws(),
-            BuiltGroup::Moment => self.moment_draws(),
-            BuiltGroup::ParticleDepth => self.particle_depth_draws(),
             BuiltGroup::Taa => self.taa_draws(),
         }
     }
@@ -5896,13 +4904,7 @@ impl FrameGraph {
         match group {
             BuiltGroup::Bloom => self.bloom_built = built,
             BuiltGroup::MotionBlur => self.motion_blur_built = built,
-            BuiltGroup::Screen => self.ao_built = built,
             BuiltGroup::Subsurface => self.subsurface_built = built,
-            BuiltGroup::Transmission => self.transmission_built = built,
-            BuiltGroup::Weighted => self.weighted_built = built,
-            BuiltGroup::Single => self.single_built = built,
-            BuiltGroup::Moment => self.moment_built = built,
-            BuiltGroup::ParticleDepth => self.particle_depth_built = built,
             BuiltGroup::Taa => self.taa_built = built,
         }
         if self.built_draws(group) != drew {
@@ -6010,33 +5012,9 @@ impl FrameGraph {
         };
         self.note_built(BuiltGroup::Taa, taa_built, FrameGraph::declare_again);
         self.request_step(|steps| &mut steps.fog, pipelines, pipelines_built);
-        let steps_built = (self.screen_steps() || self.ssr.is_some() || self.estimate.is_some())
-            && {
-                let steps = self.ao_steps();
-                steps.request_pipelines(pipelines);
-                pipelines.all_built(steps.pipeline_ids(), pipelines_built)
-            };
-        let ssr_built = self.ssr.is_some()
-            && {
-                let steps = self.ssr_steps();
-                steps.request_pipelines(pipelines);
-                pipelines.all_built(steps.pipeline_ids(), pipelines_built)
-            }
-            && steps_built;
-        let ao_built = steps_built && self.screen_steps();
-        self.note_built(BuiltGroup::Screen, ao_built, FrameGraph::declare_again);
-        self.capsule_built = false;
-        if self.capsules_wanted() {
-            let ids = self.capsule_ids;
-            let pass = self
-                .capsule_pass
-                .get_or_insert_with(|| CapsulePass::new(ids));
-            let id = pass.request_pipeline(pipelines);
-            self.capsule_built = pipelines.built(id, pipelines_built);
-        }
         self.note_built(BuiltGroup::Bloom, built, FrameGraph::bloom_switched);
         let permutation = self.scene_color.permutation();
-        let transmission_built = self.copy_wanted() && {
+        let copy_built = self.copy_wanted() && {
             // WebGL2 has no multisampled textures: its backend gives the copy a copy of one sample.
             let multisampled = self.gpu_culling && self.samples > 1;
             let id = self.transmission.request_pipeline(
@@ -6047,11 +5025,11 @@ impl FrameGraph {
             );
             pipelines.built(id, pipelines_built)
         };
-        self.note_built(
-            BuiltGroup::Transmission,
-            transmission_built,
-            FrameGraph::declare_again,
-        );
+        let samples = self.step_device().depth_samples();
+        self.change_screen(|graph| {
+            graph.transmission.note_built(copy_built);
+            (graph.screen).request_pipelines(samples, copy_built, pipelines, pipelines_built);
+        });
         let motion_view_built = self.motion_view && {
             let multisampled = self.gpu_culling && self.samples > 1;
             let id = self.motion_step.request_pipeline(
@@ -6070,110 +5048,10 @@ impl FrameGraph {
                 self.declared = false;
             }
         }
-        let ssr_built = ssr_built && transmission_built;
-        if ssr_built != self.ssr_built {
-            let was = self.ssr_draws();
-            self.ssr_built = ssr_built;
-            if self.ssr_draws() != was {
-                self.declared = false;
-            }
-        }
-        for estimate in [false, true] {
-            let asked = if estimate {
-                self.estimate.is_some()
-            } else {
-                self.bounce.is_some()
-            };
-            let built = asked
-                && {
-                    let steps = self.bounce_steps();
-                    steps.request_pipelines(pipelines, estimate);
-                    pipelines.all_built(steps.pipeline_ids(estimate), pipelines_built)
-                }
-                && steps_built
-                && transmission_built;
-            let was = (self.bounce_draws(), self.estimate_draws());
-            if estimate {
-                self.estimate_built = built;
-            } else {
-                self.bounce_built = built;
-            }
-            if (self.bounce_draws(), self.estimate_draws()) != was {
-                self.declared = false;
-            }
-        }
-        // The measure's pipeline is asked for only while the page readies the measure, behind the
-        // first frame like the other late pipelines, so a count that starts later finds it built.
-        // Held frames, which are all recorded before the thread that draws reports one drawn, ask
-        // for it with the frames that count. A frame counts nothing until it is built.
-        let counts = self.page_counts();
-        self.measure_built = self.measure_frame.is_some()
-            && (self.bounce.is_some() || self.estimate.is_some())
-            && (pipelines_built != 0 || counts)
-            && {
-                let id = self.bounce_measure.request_pipeline(pipelines);
-                pipelines.built(id, pipelines_built)
-            };
-        let weighted_built = self.weighted_wanted && {
-            let composite = self.weighted.request_composite(
-                pipelines,
-                self.scene_color.format(),
-                self.samples,
-                !self.scene_color.is_hdr(),
-            );
-            let depth = self
-                .weighted_copies_depth()
-                .then(|| self.weighted.request_depth(pipelines, DEPTH_FORMAT));
-            pipelines.built(composite, pipelines_built)
-                && depth.is_none_or(|id| pipelines.built(id, pipelines_built))
-        };
-        self.note_built(
-            BuiltGroup::Weighted,
-            weighted_built,
-            FrameGraph::declare_again,
-        );
-        let single_built = self.single_wanted && {
-            let composite = self.single.request_composite(
-                pipelines,
-                self.scene_color.format(),
-                DEPTH_FORMAT,
-                self.samples,
-            );
-            let depth = self
-                .single
-                .request_depth(pipelines, self.single_format(), DEPTH_FORMAT);
-            pipelines.built(composite, pipelines_built) && pipelines.built(depth, pipelines_built)
-        };
-        self.note_built(BuiltGroup::Single, single_built, FrameGraph::declare_again);
-        let moment_built = self.moment_wanted && {
-            let format = self.scene_color.format();
-            let composite = self.moment.request_composite(
-                pipelines,
-                format,
-                self.samples,
-                !self.scene_color.is_hdr(),
-            );
-            let (edges, blend, resolve) = self.moment.request_aliasing(pipelines, format);
-            let depth = self
-                .moment_copies_depth()
-                .then(|| self.moment.request_depth(pipelines, DEPTH_FORMAT));
-            [composite, edges, blend, resolve]
-                .into_iter()
-                .all(|id| pipelines.built(id, pipelines_built))
-                && depth.is_none_or(|id| pipelines.built(id, pipelines_built))
-        };
-        self.note_built(BuiltGroup::Moment, moment_built, FrameGraph::declare_again);
-        // WebGL2 has no multisampled textures: its backend gives the copy a copy of one sample.
-        let samples = if self.gpu_culling { self.samples } else { 1 };
-        let particle_depth_built = self.particle_depth_wanted && {
-            let id = self.particle_depth.request_pipeline(pipelines, samples);
-            pipelines.built(id, pipelines_built)
-        };
-        self.note_built(
-            BuiltGroup::ParticleDepth,
-            particle_depth_built,
-            FrameGraph::declare_again,
-        );
+        self.request_step(|steps| &mut steps.weighted, pipelines, pipelines_built);
+        self.request_step(|steps| &mut steps.single, pipelines, pipelines_built);
+        self.request_step(|steps| &mut steps.moment, pipelines, pipelines_built);
+        self.request_step(|steps| &mut steps.depth_copy, pipelines, pipelines_built);
     }
 
     /// The format of the targets that the copies fill on WebGPU: the scene color's, or on the
@@ -6189,7 +5067,7 @@ impl FrameGraph {
     /// reflections read keeps the packed format, as they read its color alone.
     fn copy_format(&self) -> u32 {
         match self.view_target_format() {
-            format::RG11B10_UFLOAT if self.transmission_wanted => format::RGBA16_FLOAT,
+            format::RG11B10_UFLOAT if self.transmission.wanted() => format::RGBA16_FLOAT,
             other => other,
         }
     }
@@ -6273,10 +5151,19 @@ impl FrameGraph {
         eye: Option<[f64; 3]>,
         buffer_bytes: u32,
     ) -> Result<(), RecordError> {
-        self.upload_ao(list, arena)?;
-        self.upload_capsules(list, arena, capsules, eye, buffer_bytes)?;
-        self.upload_ssr(list, arena)?;
-        self.upload_bounce(list, arena)?;
+        let frame = self.screen_frame();
+        let sources = (self.screen).sources(self.screen_plan(), &Planned { graph: self });
+        let made = self.textures_made;
+        self.screen.upload(
+            list,
+            arena,
+            frame,
+            &sources,
+            capsules,
+            eye,
+            buffer_bytes,
+            made,
+        )?;
         self.upload_subsurface(list, arena)?;
         self.upload_effects(list, arena)?;
         self.upload_fullscreen(list, arena)?;
@@ -6291,10 +5178,10 @@ impl FrameGraph {
         self.bind_view_copies(list)?;
         self.bind_transmission(list)?;
         self.prepare_motion_view(list, arena)?;
-        self.bind_weighted(list)?;
-        self.bind_single(list)?;
-        self.bind_moment(list, arena)?;
-        self.bind_particle_depth(list)?;
+        self.upload_step(|steps| &mut steps.weighted, list, arena)?;
+        self.upload_step(|steps| &mut steps.single, list, arena)?;
+        self.upload_step(|steps| &mut steps.moment, list, arena)?;
+        self.upload_step(|steps| &mut steps.depth_copy, list, arena)?;
         self.bind_material_scene(list)?;
         if !self.final_runs() {
             return Ok(());
@@ -6523,6 +5410,7 @@ impl FrameGraph {
 
     /// Records the custom effects' objects and blocks while effects run, and binds each effect to
     /// the textures it reads.
+    #[inline(never)]
     fn upload_effects(
         &mut self,
         list: &mut DrawList,
@@ -6626,6 +5514,7 @@ impl FrameGraph {
 
     /// Records the full-screen passes' objects and the block of each pass that runs in the plan,
     /// and binds each to the textures that it reads.
+    #[inline(never)]
     fn upload_fullscreen(
         &mut self,
         list: &mut DrawList,
@@ -6850,6 +5739,7 @@ impl FrameGraph {
 
     /// Records the subsurface blur's objects and blocks while its passes are declared, and binds
     /// each step to the textures it reads, found by name once for each compile of the graph.
+    #[inline(never)]
     fn upload_subsurface(
         &mut self,
         list: &mut DrawList,
@@ -6926,10 +5816,10 @@ impl FrameGraph {
     /// while it is declared, and finds the texture of its target, once for each compile of the
     /// graph.
     fn bind_transmission(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
-        if !self.transmission_declared {
+        if !self.transmission.declared() {
             return Ok(());
         }
-        let mut found = self.transmission_target;
+        let mut found = self.transmission.found();
         let (color, depth, _) = found.get_or(self.plan_stamp(), || {
             let id = |name: &str| {
                 self.sampled_id(name)
@@ -6938,96 +5828,11 @@ impl FrameGraph {
             let color = self
                 .sampled_so_far_id(SCENE_COLOR)
                 .expect("the transmission copy reads the scene color before the blended surfaces");
-            (color, id(SCENE_DEPTH), id(TRANSMISSION_COLOR))
+            (color, id(SCENE_DEPTH), id(transmission::COLOR))
         });
-        self.transmission_target = found;
+        self.transmission.keep(found);
         self.transmission
             .prepare(list, color, depth, self.textures_made)
-    }
-
-    /// Binds the moment layer's steps to their textures while the layer is declared: the composite
-    /// to the moment store and the colour sum, the depth copy to the scene depth, and the
-    /// anti-aliasing's three steps to their images. It makes the two lookup tables at the layer's
-    /// first use.
-    #[optimize(size)]
-    fn bind_moment(
-        &mut self,
-        list: &mut DrawList,
-        arena: &mut UploadArena,
-    ) -> Result<(), RecordError> {
-        if !self.moment_declared {
-            return Ok(());
-        }
-        let textures = self.moment_textures_value();
-        let made = self.textures_made;
-        // The anti-aliasing's groups name the two lookup tables, so the first frame makes the
-        // tables before it makes the groups that bind them.
-        self.moment.prepare_tables(list, arena)?;
-        self.moment
-            .prepare_composite(list, textures.store, textures.colour, made)?;
-        if textures.depth != 0 {
-            self.moment
-                .prepare_depth(list, textures.depth, self.gpu_culling, made)?;
-        }
-        self.moment
-            .prepare_edges(list, textures.scene, textures.store, made)?;
-        self.moment.prepare_blend(list, textures.edges, made)?;
-        self.moment
-            .prepare_resolve(list, textures.scene, textures.weights, made)
-    }
-
-    /// Binds the composite of the camera's weighted layer to its two sums, and the depth copy to
-    /// the scene depth, while the layer is declared. It finds their textures once for each compile
-    /// of the graph.
-    fn bind_weighted(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
-        if !self.weighted_declared {
-            return Ok(());
-        }
-        let mut found = self.weighted_textures;
-        let [sum, cover, depth] = found.get_or(self.plan_stamp(), || {
-            let id = |name: &str| {
-                self.sampled_id(name)
-                    .expect("the weighted layer reads planned textures")
-            };
-            let depth = if self.weighted_copies_depth() {
-                id(SCENE_DEPTH)
-            } else {
-                0
-            };
-            [id(WEIGHTED_SUM), id(WEIGHTED_COVER), depth]
-        });
-        self.weighted_textures = found;
-        let made = self.textures_made;
-        self.weighted.prepare_composite(list, sum, cover, made)?;
-        if depth != 0 {
-            // WebGL2's backend binds a copy of one sample of a multisampled depth in its place.
-            self.weighted
-                .prepare_depth(list, depth, self.gpu_culling, made)?;
-        }
-        Ok(())
-    }
-
-    /// Binds the composite of the camera's one-sample layer to the layer, and the depth copy to the
-    /// scene depth, while the layer is declared. It finds their textures once for each compile of
-    /// the graph.
-    fn bind_single(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
-        if !self.single_declared {
-            return Ok(());
-        }
-        let mut found = self.single_textures;
-        let [layer, depth] = found.get_or(self.plan_stamp(), || {
-            let id = |name: &str| {
-                self.sampled_id(name)
-                    .expect("the one-sample layer reads planned textures")
-            };
-            [id(SINGLE_COLOR), id(SCENE_DEPTH)]
-        });
-        self.single_textures = found;
-        let made = self.textures_made;
-        self.single.prepare_composite(list, layer, made)?;
-        // WebGL2's backend binds a copy of one sample of the multisampled depth in its place.
-        self.single
-            .prepare_depth(list, depth, self.gpu_culling, made)
     }
 
     /// Makes the bind groups that custom materials that read the scene's depth bind: one for the
@@ -7044,7 +5849,7 @@ impl FrameGraph {
             self.material_scene_has_blank = true;
         }
         let blank = self.blank_scene_depth;
-        let camera = self.particle_depth_texture().unwrap_or(blank);
+        let camera = self.depth_copy_texture().unwrap_or(blank);
         if self.material_scene_bound == camera && !self.textures_made {
             return Ok(());
         }
@@ -7069,27 +5874,6 @@ impl FrameGraph {
         Ok(())
     }
 
-    /// Binds the copy of the camera's opaque depth to the scene depth while it is declared, and
-    /// finds the texture of its target, once for each compile of the graph.
-    fn bind_particle_depth(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
-        if !self.particle_depth_declared {
-            return Ok(());
-        }
-        let mut found = self.particle_depth_target;
-        // The graph culls the copy while no running pass reads it, as in a frame whose only
-        // reader shades its opaque objects, so the plan may hold no target for it.
-        let targets = found.get_or(self.plan_stamp(), || {
-            self.sampled_id(SCENE_DEPTH)
-                .zip(self.sampled_id(PARTICLE_DEPTH))
-        });
-        self.particle_depth_target = found;
-        let Some((source, _)) = targets else {
-            return Ok(());
-        };
-        self.particle_depth
-            .prepare(list, source, self.textures_made)
-    }
-
     /// Records the making of the mip levels of the copy of the camera's opaque color, after the
     /// render pass of `passes` when the copy drew in it.
     fn make_transmission_levels(
@@ -7101,207 +5885,11 @@ impl FrameGraph {
             .iter()
             .any(|&pass| self.roles[pass.index()] == Role::TransmissionCopy);
         // Bounce light reads the copy's first level alone.
-        let copied = copied && (self.transmission_draws() || self.ssr_draws());
-        if let (true, Some((.., target))) = (copied, self.transmission_target.last()) {
+        let copied = copied && (self.transmission.draws() || self.screen_plan().ssr);
+        if let (true, Some((.., target))) = (copied, self.transmission.found().last()) {
             list.push(Op::GenerateMipmaps, &[target, 0])?;
         }
         Ok(())
-    }
-
-    /// Records the objects and settings of ambient occlusion's steps while the screen texture's
-    /// steps draw, and binds each step to the textures it reads. While only screen-space
-    /// reflections draw, the depth step alone runs, and the other steps' groups bind the depth
-    /// copy where the steps read it, and the blank array where a step reads the reflections.
-    fn upload_ao(
-        &mut self,
-        list: &mut DrawList,
-        arena: &mut UploadArena,
-    ) -> Result<(), RecordError> {
-        let screen = self.screen_draws();
-        // The estimate runs the depth copy and the horizon step after the opaque pass, where no
-        // prepass ran them.
-        let estimate = self.estimate.filter(|_| !screen && self.estimate_draws());
-        let projection = match (screen, self.ssr.filter(|_| self.ssr_draws()), estimate) {
-            (true, ..) => self.projection,
-            (false, Some(frame), _) => frame.projection,
-            (false, None, Some(frame)) => frame.projection,
-            (false, None, None) => return Ok(()),
-        };
-        let (ao, contact) = if screen {
-            (self.ao, self.contact)
-        } else {
-            (None, None)
-        };
-        let id = |name: &str| {
-            self.sampled_id(name)
-                .expect("each step of ambient occlusion reads a planned texture")
-        };
-        let depth = id(AO_TARGETS[0]);
-        let reflects = self.ssr_draws();
-        let traced = reflects.then(|| self.trace_corner());
-        // The reflections' binding is an array of layers, so the blank array stands in while the
-        // reflections draw none.
-        let blank = self.ao_ids.blank;
-        let sources: StepSources = if screen || estimate.is_some() {
-            let horizon = id(AO_TARGETS[1]);
-            let trace = if reflects {
-                id(SSR_TARGETS[ssr::LEVELS])
-            } else {
-                blank
-            };
-            [
-                [id(SCENE_DEPTH); 3],
-                [depth, depth, blank],
-                [depth, horizon, trace],
-            ]
-        } else {
-            [
-                [id(SCENE_DEPTH); 3],
-                [depth, depth, blank],
-                [depth, depth, blank],
-            ]
-        };
-        let (canvas, scale, grid, made) = (
-            self.canvas,
-            self.scale,
-            self.screen_scale(),
-            self.textures_made,
-        );
-        let pass = self
-            .ao_pass
-            .as_mut()
-            .expect("ambient occlusion's steps exist once it is declared");
-        pass.prepare(
-            list, arena, ao, contact, projection, canvas, scale, grid, &sources, traced, made,
-        )
-    }
-
-    /// Records the settings of capsule shadows and the frame's capsules relative to the camera
-    /// while the pass draws, and binds the pass to the depth copy and the horizon step's target.
-    fn upload_capsules(
-        &mut self,
-        list: &mut DrawList,
-        arena: &mut UploadArena,
-        capsules: Capsules<'_>,
-        eye: Option<[f64; 3]>,
-        buffer_bytes: u32,
-    ) -> Result<(), RecordError> {
-        let Some(shadow) = self.capsule.filter(|_| self.capsule_draws()) else {
-            return Ok(());
-        };
-        let Some(eye) = eye.filter(|_| !capsules.is_empty()) else {
-            return Ok(());
-        };
-        let id = |name: &str| {
-            self.sampled_id(name)
-                .expect("capsule shadows read the depth copy and the horizon step's target")
-        };
-        let textures = [id(AO_TARGETS[0]), id(AO_TARGETS[1])];
-        let (canvas, scale, grid, made) = (
-            self.canvas,
-            self.scale,
-            self.screen_scale(),
-            self.textures_made,
-        );
-        let pass = self
-            .capsule_pass
-            .as_mut()
-            .expect("capsule shadows' pass exists once it is declared");
-        pass.prepare(
-            list,
-            arena,
-            shadow,
-            capsules,
-            self.projection,
-            canvas,
-            scale,
-            grid,
-            textures,
-            eye,
-            buffer_bytes,
-            made,
-        )
-    }
-
-    /// Records screen-space reflections' objects and settings while they draw, and binds their
-    /// steps to the depth copy and the pyramid's levels.
-    fn upload_ssr(
-        &mut self,
-        list: &mut DrawList,
-        arena: &mut UploadArena,
-    ) -> Result<(), RecordError> {
-        let Some(frame) = self.ssr.filter(|_| self.ssr_draws()) else {
-            return Ok(());
-        };
-        let id = |name: &str| {
-            self.sampled_id(name)
-                .expect("each step of screen-space reflections reads a planned texture")
-        };
-        let mut sources = [0; ssr::LEVELS + 1];
-        sources[0] = id(AO_TARGETS[0]);
-        for level in 1..=ssr::LEVELS {
-            sources[level] = id(SSR_TARGETS[level - 1]);
-        }
-        let grid = ao::corner(self.canvas, self.scale, self.screen_scale());
-        let traced = self.trace_corner();
-        let (canvas, scale, made) = (self.canvas, self.scale, self.textures_made);
-        self.ssr_steps().prepare(
-            list, arena, &frame, canvas, scale, grid, traced, &sources, made,
-        )
-    }
-
-    /// Records screen-space bounce light's objects and settings while it draws, and binds its steps
-    /// to the depth copy, the horizon step's target and the color copy or the step before's light.
-    fn upload_bounce(
-        &mut self,
-        list: &mut DrawList,
-        arena: &mut UploadArena,
-    ) -> Result<(), RecordError> {
-        let estimating = self.estimate_draws();
-        let drawn = if self.bounce_draws() {
-            self.bounce_rest.runs().then_some(false)
-        } else {
-            estimating.then_some(true)
-        };
-        self.bounce_measure.note_frame(drawn);
-        let Some(frame) =
-            (self.bounce.filter(|_| self.bounce_draws())).or(self.estimate.filter(|_| estimating))
-        else {
-            return Ok(());
-        };
-        let id = |name: &str| {
-            self.sampled_id(name)
-                .expect("each step of screen-space bounce light reads a planned texture")
-        };
-        let depth = id(AO_TARGETS[0]);
-        let normals = id(AO_TARGETS[1]);
-        // The estimate reads no surface term, as no prepass writes one, and the measure reads its
-        // own target: the depth copy stands in for the term.
-        let (screen, mask) = if estimating {
-            (id(BOUNCE_ESTIMATE), depth)
-        } else {
-            (id(AO_TARGETS[ao::STEPS - 1]), id(SURFACE_MASK))
-        };
-        let copy = id(TRANSMISSION_COLOR);
-        let [raw, soft] = BOUNCE_TARGETS.map(id);
-        let sources = [copy, raw, soft].map(|source| [depth, normals, source, mask]);
-        let corner = ao::corner(self.canvas, self.scale, self.screen_scale());
-        let (canvas, scale, made) = (self.canvas, self.scale, self.textures_made);
-        self.bounce_steps()
-            .prepare(list, arena, &frame, canvas, scale, corner, &sources, made)?;
-        self.bounce_measure.prepare(
-            list,
-            arena,
-            &frame,
-            self.measure_frame
-                .filter(|_| !self.bounce_rest.on() || self.bounce_rest.looks()),
-            self.measure_built,
-            canvas,
-            scale,
-            corner,
-            [depth, normals, screen, mask],
-            made,
-        )
     }
 
     /// Makes each texture of the plan whose shape or size differs from what the draw lists made,
@@ -7771,28 +6359,23 @@ impl FrameGraph {
                     let opaque = passes.iter().any(|&pass| {
                         matches!(self.roles[pass.index()], Role::Opaque(ViewId::CAMERA))
                     });
-                    if opaque
-                        && !self.estimate_draws()
-                        && let Some(measure) = self.measure_frame
-                    {
-                        self.bounce_measure.record(list, measure.slot)?;
+                    if opaque && !self.screen_plan().estimate {
+                        self.screen.record_measure(list)?;
                     }
                     // The outline mask, the layers' targets and the skin pass's light start from
                     // nothing; so does the pick's id target, whose 0 names no object.
                     let masks = passes.iter().any(|&pass| {
-                        matches!(
-                            self.roles[pass.index()],
-                            Role::OutlineMask
-                                | Role::SkinLight
-                                | Role::Motion
-                                | Role::MotionBlur(_)
-                                | Role::Weighted
-                                | Role::Single
-                                | Role::Moment
-                                | Role::MomentColour
-                                | Role::Pick
-                                | Role::ShadowTint(_)
-                        )
+                        let role = self.roles[pass.index()];
+                        role.surfaces().is_some()
+                            || matches!(
+                                role,
+                                Role::OutlineMask
+                                    | Role::SkinLight
+                                    | Role::Motion
+                                    | Role::MotionBlur(_)
+                                    | Role::Pick
+                                    | Role::ShadowTint(_)
+                            )
                     });
                     let clear = if masks {
                         [0.0; 4]
@@ -7840,46 +6423,9 @@ impl FrameGraph {
                                 .as_ref()
                                 .expect("bloom's passes run only on the HDR path")
                                 .record(list, usize::from(step))?,
-                            Role::Ao(step) => self
-                                .ao_pass
-                                .as_ref()
-                                .expect("ambient occlusion's passes run once it is declared")
-                                .record(
-                                    list,
-                                    usize::from(step),
-                                    ao::corner(self.canvas, self.scale, self.screen_scale()),
-                                )?,
-                            Role::Capsule => self
-                                .capsule_pass
-                                .as_ref()
-                                .expect("capsule shadows' pass runs once it is declared")
-                                .record(
-                                    list,
-                                    ao::corner(self.canvas, self.scale, self.screen_scale()),
-                                )?,
-                            Role::Ssr(step) => {
-                                let grid = ao::corner(self.canvas, self.scale, self.screen_scale());
-                                let step = usize::from(step);
-                                let corner = if step < ssr::LEVELS {
-                                    ssr::level_corner(grid, step + 1)
-                                } else {
-                                    self.trace_corner()
-                                };
-                                self.ssr_pass
-                                    .as_ref()
-                                    .expect("screen-space reflections' passes run once declared")
-                                    .record(list, step, corner)?
+                            Role::Screen(step) => {
+                                self.screen.record(list, step, self.screen_frame())?
                             }
-                            Role::Bounce(step) => self
-                                .bounce_pass
-                                .as_ref()
-                                .expect("screen-space bounce light's passes run once declared")
-                                .record(
-                                    list,
-                                    usize::from(step),
-                                    ao::corner(self.canvas, self.scale, self.screen_scale()),
-                                    self.estimate_draws(),
-                                )?,
                             Role::Effect(index) => {
                                 let unit = self.effect_units[usize::from(index)];
                                 self.effect_pass
@@ -7929,38 +6475,6 @@ impl FrameGraph {
                             }
                             Role::TransmissionCopy => self.transmission.record(list)?,
                             Role::MotionView => self.motion_step.record(list)?,
-                            Role::Weighted => {
-                                if self.weighted_copies_depth() {
-                                    self.weighted.record_depth(list)?;
-                                }
-                                record(list, Role::Weighted)?;
-                            }
-                            Role::WeightedComposite => {
-                                self.weighted.record_composite(list, |list| {
-                                    record(list, Role::WeightedComposite)
-                                })?
-                            }
-                            Role::Single => {
-                                self.single.record_depth(list)?;
-                                record(list, Role::Single)?;
-                            }
-                            Role::SingleComposite => self.single.record_composite(list)?,
-                            Role::Moment => {
-                                if self.moment_copies_depth() {
-                                    self.moment.record_depth(list)?;
-                                }
-                                record(list, Role::Moment)?;
-                            }
-                            Role::MomentColour => record(list, Role::MomentColour)?,
-                            Role::MomentComposite => {
-                                self.moment.record_composite(list, |list| {
-                                    record(list, Role::MomentComposite)
-                                })?
-                            }
-                            Role::MomentSmaaEdges => self.moment.record_edges(list)?,
-                            Role::MomentSmaaBlend => self.moment.record_blend(list)?,
-                            Role::MomentSmaaResolve => self.moment.record_resolve(list)?,
-                            Role::ParticleDepthCopy => self.particle_depth.record(list)?,
                             role => record(list, role)?,
                         }
                         if swapped && !swapped_step {
@@ -7978,14 +6492,11 @@ impl FrameGraph {
                     }
                     self.make_transmission_levels(list, passes)?;
                     // The estimate's measure counts the target that its last denoise just wrote.
-                    const LAST: u8 = bounce::STEPS as u8 - 1;
-                    if self.estimate_draws()
-                        && passes
-                            .iter()
-                            .any(|&pass| matches!(self.roles[pass.index()], Role::Bounce(LAST)))
-                        && let Some(measure) = self.measure_frame
+                    let last = Role::Screen(ScreenStep::LAST_BOUNCE);
+                    if self.screen_plan().estimate
+                        && passes.iter().any(|&pass| self.roles[pass.index()] == last)
                     {
-                        self.bounce_measure.record(list, measure.slot)?;
+                        self.screen.record_measure(list)?;
                     }
                     if swapped_step {
                         marks.push(step_start..list.len());
@@ -8031,11 +6542,10 @@ impl FrameGraph {
             // A frame marches into the history that its draw reads, and a settled one marches none.
             (Role::Clouds(step), _) => self.cloud_frames()[usize::from(step / 2)]
                 .is_some_and(|clouds| clouds.marches && clouds.parity == step % 2),
-            (Role::Capsule, _) => self.capsule_draws(),
-            (Role::Bounce(_), _) => self.bounce_rest.runs(),
+            (Role::Screen(step), _) => self.screen.draws(step, self.screen_frame()),
             // A resting bounce light needs no copy of its own.
             (Role::TransmissionCopy, _) => {
-                self.bounce_rest.runs() || self.transmission_draws() || self.ssr_draws()
+                self.screen.bounce_runs() || self.transmission.draws() || self.screen_plan().ssr
             }
             _ => true,
         }
@@ -8084,10 +6594,7 @@ impl FrameGraph {
             Role::OutlineMask => (P::OutlineMask, 0),
             Role::SkinLight => (P::SkinLight, 0),
             Role::Subsurface(step) => (P::Subsurface, u32::from(step)),
-            Role::Ao(step) => (P::Ao, u32::from(step)),
-            Role::Ssr(step) => (P::Ssr, u32::from(step)),
-            Role::Bounce(step) => (P::Bounce, u32::from(step)),
-            Role::Capsule => (P::Capsule, 0),
+            Role::Screen(step) => step.label(),
             Role::Effect(step) => (P::Effect, u32::from(step)),
             Role::Step(step, pass) => step.label(pass),
             Role::MotionBlur(step) => (P::MotionBlur, u32::from(step)),
@@ -8099,17 +6606,6 @@ impl FrameGraph {
             Role::TransmissionCopy => (P::TransmissionCopy, 0),
             Role::Motion => (P::Motion, 0),
             Role::MotionView => (P::MotionView, 0),
-            Role::Weighted => (P::Weighted, 0),
-            Role::WeightedComposite => (P::WeightedComposite, 0),
-            Role::Single => (P::Single, 0),
-            Role::SingleComposite => (P::SingleComposite, 0),
-            Role::Moment => (P::Moment, 0),
-            Role::MomentColour => (P::MomentColour, 0),
-            Role::MomentComposite => (P::MomentComposite, 0),
-            Role::MomentSmaaEdges => (P::MomentSmaaEdges, 0),
-            Role::MomentSmaaBlend => (P::MomentSmaaBlend, 0),
-            Role::MomentSmaaResolve => (P::MomentSmaaResolve, 0),
-            Role::ParticleDepthCopy => (P::ParticleDepthCopy, 0),
             Role::Accumulate => (P::Accumulate, 0),
             Role::Final => (P::Final, 0),
             Role::FinalStill => (P::FinalStill, 0),
@@ -8295,11 +6791,7 @@ impl FrameGraph {
         if (width, height) == size.made(self.canvas, self.scale) {
             return Ok(());
         }
-        list.push(
-            Op::SetViewport,
-            &[0, 0, width, height, 0f32.to_bits(), 1f32.to_bits()],
-        )?;
-        list.push(Op::SetScissor, &[0, 0, width, height])?;
+        set_corner(list, (width, height))?;
         Ok(())
     }
 
@@ -8432,20 +6924,7 @@ impl FrameGraph {
         if let Some(bloom) = self.bloom_pass.as_mut() {
             bloom.reset_gpu();
         }
-        if let Some(ao) = self.ao_pass.as_mut() {
-            ao.reset_gpu();
-        }
-        if let Some(capsule) = self.capsule_pass.as_mut() {
-            capsule.reset_gpu();
-        }
-        if let Some(ssr) = self.ssr_pass.as_mut() {
-            ssr.reset_gpu();
-        }
-        self.bounce_measure.reset_gpu();
-        if let Some(bounce) = self.bounce_pass.as_mut() {
-            bounce.reset_gpu();
-        }
-        self.last_view = None;
+        self.screen.reset_gpu();
         self.fullscreen.reset_gpu();
         self.compute.reset_gpu();
         self.fallback_state = [0; MAX_VIEWS];
@@ -8469,10 +6948,6 @@ impl FrameGraph {
         }
         self.transmission.reset_gpu();
         self.motion_step.reset_gpu();
-        self.weighted.reset_gpu();
-        self.single.reset_gpu();
-        self.moment.reset_gpu();
-        self.particle_depth.reset_gpu();
         // The blank texel and the two groups belong to the device that was lost.
         self.material_scene_has_blank = false;
         self.material_scene_bound = 0;
@@ -8483,6 +6958,8 @@ impl FrameGraph {
 /// The graph as a feature declares its passes in it (see [`FrameStep::declare`]).
 pub(crate) struct Declare<'a> {
     graph: &'a mut FrameGraph,
+    views: &'a [View],
+    named: &'a [ViewPassNames],
     step: StepId,
     /// The passes that the feature added so far.
     passes: u8,
@@ -8498,6 +6975,68 @@ impl Declare<'_> {
     /// Keeps the target `name` of `size` from frame to frame.
     pub(crate) fn keep(&mut self, name: &'static str, target: Target, size: Size) {
         self.graph.graph.keep(name, target, size);
+    }
+
+    /// The color that the scene's passes draw into.
+    pub(crate) fn scene_color(&self) -> SceneColor {
+        self.graph.scene_color
+    }
+
+    /// The size of the camera's view, or `None` in a frame without views.
+    pub(crate) fn camera_size(&self) -> Option<Size> {
+        self.views.first().map(view_size)
+    }
+
+    /// A pass `name` that draws the camera's surfaces, in a frame with views.
+    pub(crate) fn camera_pass(&self, name: &'static str) -> Pass {
+        let camera = &self.views[ViewId::CAMERA.index()];
+        Pass::new(name, PassKind::Scene)
+            .size(view_size(camera))
+            .layers(camera.layers())
+    }
+
+    /// The pass of a layer of one sample, which tests against the scene's depth. A scene of one
+    /// sample lends its own depth. A multisampled scene's pass creates the target `name` of one
+    /// sample, and its first draw copies the scene depth into it, as the passes before leave it.
+    pub(crate) fn layer_depth(&self, pass: Pass, name: &'static str) -> Pass {
+        if self.graph.samples > 1 {
+            pass.reads_so_far(SCENE_DEPTH)
+                .creates(name, Target::depth(DEPTH_FORMAT))
+        } else {
+            pass.writes(SCENE_DEPTH)
+        }
+    }
+
+    /// The depth target that [`Declare::layer_depth`] gave the layer's pass before.
+    pub(crate) fn kept_layer_depth(&self, name: &'static str) -> &'static str {
+        if self.graph.samples > 1 {
+            name
+        } else {
+            SCENE_DEPTH
+        }
+    }
+
+    /// The pass, which reads what the camera's surfaces read: the skinned vertices and the targets of
+    /// other views.
+    pub(crate) fn reads_surfaces(&self, mut pass: Pass) -> Pass {
+        if self.graph.skins() {
+            pass = pass.reads(SKINNED);
+        }
+        reads_targets(pass, self.views, self.named, ViewId::CAMERA.index())
+    }
+
+    /// The pass, which reads the copy of the camera's opaque depth while the frame makes it.
+    pub(crate) fn reads_depth_copy(&self, pass: Pass) -> Pass {
+        if self.graph.steps.depth_copy.declared() {
+            pass.reads(DEPTH_COPY)
+        } else {
+            pass
+        }
+    }
+
+    /// The scene's color before the moment layer's anti-aliasing.
+    pub(crate) fn unsmoothed_color(&self) -> &'static str {
+        self.graph.unsmoothed_output()
     }
 
     /// The scene's lit color, before the volumetric fog and the custom effects.
@@ -8532,9 +7071,24 @@ pub(crate) struct Planned<'a> {
 impl Planned<'_> {
     /// The id of the texture that the declared passes sample for the resource `name`.
     pub(crate) fn id(&self, name: &str) -> u32 {
-        self.graph
-            .sampled_id(name)
+        self.find(name)
             .expect("each pass of a feature reads a planned texture")
+    }
+
+    /// The id of the texture for the resource `name`, or `None` while no running pass samples it.
+    pub(crate) fn find(&self, name: &str) -> Option<u32> {
+        self.graph.sampled_id(name)
+    }
+
+    /// The multisampled scene depth that the pass of [`Declare::layer_depth`] copies, or `None`
+    /// where it tests against the scene's own.
+    pub(crate) fn copied_depth(&self) -> Option<u32> {
+        (self.graph.samples > 1).then(|| self.id(SCENE_DEPTH))
+    }
+
+    /// The texture of [`Declare::unsmoothed_color`].
+    pub(crate) fn unsmoothed_color(&self) -> u32 {
+        self.id(self.graph.unsmoothed_output())
     }
 
     /// The texture of [`Declare::lit_color`].
@@ -8735,10 +7289,7 @@ fn role_scope(role: Role) -> u32 {
         Role::OutlineMask => scope::OUTLINE_MASK,
         Role::SkinLight => scope::SKIN_LIGHT,
         Role::Subsurface(step) => scope::of(scope::SUBSURFACE, u32::from(step)),
-        Role::Ao(step) => scope::of(scope::AO, u32::from(step)),
-        Role::Ssr(step) => scope::of(scope::SSR, u32::from(step)),
-        Role::Bounce(step) => scope::of(scope::BOUNCE, u32::from(step)),
-        Role::Capsule => scope::CAPSULE_SHADOWS,
+        Role::Screen(step) => step.scope(),
         Role::Effect(step) => scope::of(scope::EFFECT, u32::from(step)),
         Role::Step(step, pass) => step.scope(pass),
         Role::MotionBlur(step) => scope::of(scope::MOTION_BLUR, u32::from(step)),
@@ -8750,17 +7301,6 @@ fn role_scope(role: Role) -> u32 {
         Role::TransmissionCopy => scope::TRANSMISSION_COPY,
         Role::Motion => scope::MOTION,
         Role::MotionView => scope::MOTION_VIEW,
-        Role::Weighted => scope::WEIGHTED,
-        Role::WeightedComposite => scope::WEIGHTED_COMPOSITE,
-        Role::Single => scope::SINGLE,
-        Role::SingleComposite => scope::SINGLE_COMPOSITE,
-        Role::Moment => scope::MOMENT,
-        Role::MomentColour => scope::MOMENT_COLOUR,
-        Role::MomentComposite => scope::MOMENT_COMPOSITE,
-        Role::MomentSmaaEdges => scope::MOMENT_SMAA_EDGES,
-        Role::MomentSmaaBlend => scope::MOMENT_SMAA_BLEND,
-        Role::MomentSmaaResolve => scope::MOMENT_SMAA_RESOLVE,
-        Role::ParticleDepthCopy => scope::PARTICLE_DEPTH_COPY,
         Role::Accumulate => scope::ACCUMULATE,
         Role::Final => scope::FINAL,
         Role::FinalStill => scope::FINAL_STILL,
@@ -8849,10 +7389,21 @@ fn create_texture(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ao::{self, Ao, AoPass, Contact};
+    use crate::bounce::{self, BounceFrame, MeasureFrame};
+    use crate::capsule::CapsulePass;
     use crate::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
     use crate::dof;
     use crate::local_exposure::LocalExposure;
+    use crate::moment::MomentIds;
+    use crate::screen::{
+        AO_PASSES, AO_TARGETS, BOUNCE_ESTIMATE, BOUNCE_PASSES, SSR_PASSES, SSR_TARGETS,
+    };
+    use crate::single_layer::SingleIds;
+    use crate::sorted::SortedNeeds;
+    use crate::ssr::{self, TraceFrame};
     use crate::view::{ComputeBuffers, ViewTarget};
+    use crate::weighted::WeightedIds;
 
     /// A view other than the camera's whose target a texture shows, so the camera's passes read
     /// it and it runs.
@@ -9606,18 +8157,24 @@ mod tests {
             // The bounce light's surface term gives each view the most textures: its two passes and
             // the resolves of their colors.
             frames.set_occlusion(true);
-            frames.set_ao(Some(Ao::default()), None, Some(lens), 0.5);
+            frames.change_screen(|graph| {
+                graph
+                    .screen
+                    .set_ao(Some(Ao::default()), None, Some(lens), 0.5)
+            });
             for _ in 0..2 {
                 frames.sync(&views);
                 frames
                     .prepare(&mut list, (320, 180), RenderScale::FULL)
                     .unwrap_or_else(|error| panic!("culls on the GPU: {gpu_culling}: {error:?}"));
-                frames.set_bounce(Some(BounceFrame {
-                    bounce: crate::bounce::Bounce::default(),
-                    projection: (Mat4::default(), Mat4::default()),
-                    mirrors: Default::default(),
-                    estimate: None,
-                }));
+                frames.change_screen(|graph| {
+                    graph.screen.set_bounce(Some(BounceFrame {
+                        bounce: crate::bounce::Bounce::default(),
+                        projection: (Mat4::default(), Mat4::default()),
+                        mirrors: Default::default(),
+                        estimate: None,
+                    }))
+                });
                 frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
             }
             let textures = frames.made.len();
@@ -10140,7 +8697,8 @@ mod tests {
         let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
         frames.sync(&[View::default()]);
         // A custom material reads the depth, with no particle system on the scene.
-        frames.set_soft_particles(true, true);
+        frames.set_material_scene(true);
+        set_step(&mut frames, |steps| &mut steps.depth_copy, Some(()));
         let mut pipelines = PipelineCache::default();
         let mut list = DrawList::with_capacity(4096);
         // The first frame asks for the copy's pipeline; the next frame, which has it built,
@@ -10155,7 +8713,7 @@ mod tests {
             .unwrap();
         // The frame declares the copy. Nothing blends in this frame, so the graph culls the copy
         // with the transparent pass that reads it.
-        assert!(frames.particle_depth_declared);
+        assert!(frames.steps.depth_copy.declared());
 
         let mut arena = UploadArena::default();
         arena.begin_frame().unwrap();
@@ -10326,13 +8884,13 @@ mod tests {
             frames.set_still_enabled(true);
             frames.sync(&[View::default(), shown()]);
             frames.set_transparent(true);
-            frames.set_moment(true);
+            set_step(&mut frames, |steps| &mut steps.moment, Some(()));
             let mut list = DrawList::with_capacity(65536);
             let mut pipelines = PipelineCache::default();
             frames.request_pipelines(&mut pipelines, 1, 1);
             pipelines.create_new(&mut list, 2).unwrap();
             frames.request_pipelines(&mut pipelines, 2, 2);
-            assert!(frames.moment_draws());
+            assert!(frames.steps.moment.draws());
             // The first declaration with the layer, then the declarations again that a step to a
             // lighter preset makes: a render scale below the canvas's, and a setting that
             // declares the passes again. Each compiles only when every texture that a pass
@@ -10347,11 +8905,11 @@ mod tests {
                 frames
                     .prepare(&mut list, canvas, RenderScale::FULL)
                     .unwrap_or_else(|error| panic!("step {step} with {antialias:?}: {error:?}"));
-                assert!(frames.moment_declared() && frames.still_declared);
+                assert!(frames.steps.moment.declared() && frames.still_declared);
                 let order: Vec<String> = steps(&frames).into_iter().flatten().collect();
                 let at = |name: &str| order.iter().position(|pass| pass == name);
                 assert!(
-                    at(MOMENT_SMAA_RESOLVE_PASS) < at("Accumulate") && at("Accumulate").is_some(),
+                    at(moment::RESOLVE_PASS) < at("Accumulate") && at("Accumulate").is_some(),
                     "the blend reads the anti-aliased color: {order:?}"
                 );
                 assert_eq!(
@@ -11266,11 +9824,20 @@ mod tests {
         }
     }
 
-    /// Turns depth of field on with `frame`, or off, as the scene's settings do on the HDR path.
-    fn set_dof(frames: &mut FrameGraph, frame: Option<dof::DofFrame>) {
-        if frames.steps.dof.set_declared(frame) {
+    /// Turns the feature that `of` gives on with `frame`, or off, as the scene's settings do.
+    fn set_step<T: FrameStep>(
+        frames: &mut FrameGraph,
+        of: impl Fn(&mut Steps) -> &mut StepSlot<T>,
+        frame: Option<T::Frame>,
+    ) {
+        if of(&mut frames.steps).set_declared(frame) {
             frames.declared = false;
         }
+    }
+
+    /// Turns depth of field on with `frame`, or off, as the scene's settings do on the HDR path.
+    fn set_dof(frames: &mut FrameGraph, frame: Option<dof::DofFrame>) {
+        set_step(frames, |steps| &mut steps.dof, frame);
     }
 
     #[test]
@@ -11756,6 +10323,15 @@ mod tests {
     /// Sets every feature from settings that `on` changes, for a scene with a camera, as a builder
     /// does before a frame.
     fn set_steps_with(frames: &mut FrameGraph, on: impl FnOnce(&mut SceneSettings)) {
+        set_steps_for(frames, SortedNeeds::default(), on);
+    }
+
+    /// The same, with blended objects that need what `needs` says.
+    fn set_steps_for(
+        frames: &mut FrameGraph,
+        needs: SortedNeeds,
+        on: impl FnOnce(&mut SceneSettings),
+    ) {
         use crate::frame::FrameBuilder;
         use null3d_core::handle::Handle;
         use null3d_core::jobs::JobSystem;
@@ -11780,6 +10356,7 @@ mod tests {
             scene: &scene,
             parity: 0,
             canvas: (320, 180),
+            needs,
         };
         frames.set_steps(settings, &view);
     }
@@ -11797,6 +10374,31 @@ mod tests {
             assert_eq!(frames.steps.dof.wanted(), on);
             assert_eq!(frames.steps.exposure.wanted(), on);
             assert_eq!(frames.steps.local_exposure.wanted(), on);
+        }
+    }
+
+    #[test]
+    fn the_blended_objects_turn_on_only_what_they_need_on_both_paths() {
+        for color in [format::RGBA16_FLOAT, format::CANVAS] {
+            for need in 0..4 {
+                let mut frames = frame_graph(color, Antialias::Msaa, false, false);
+                frames.sync(&[View::default()]);
+                let needs = SortedNeeds {
+                    weighted: need == 0,
+                    moment: need == 1,
+                    single: need == 2,
+                    scene_depth: need == 3,
+                };
+                set_steps_for(&mut frames, needs, |_| {});
+                let steps = &frames.steps;
+                let wanted = [
+                    steps.weighted.wanted(),
+                    steps.moment.wanted(),
+                    steps.single.wanted(),
+                    steps.depth_copy.wanted(),
+                ];
+                assert_eq!(wanted, std::array::from_fn(|step| step == need));
+            }
         }
     }
 
@@ -12903,7 +11505,11 @@ mod tests {
             let without = frames.graph().plan().unwrap().textures().len();
             assert!(!frames.depth_prepass());
 
-            frames.set_ao(Some(Ao::default()), None, Some(lens), 0.5);
+            frames.change_screen(|graph| {
+                graph
+                    .screen
+                    .set_ao(Some(Ao::default()), None, Some(lens), 0.5)
+            });
             assert!(
                 frames.depth_prepass(),
                 "ambient occlusion needs the prepass's depth"
@@ -13015,7 +11621,11 @@ mod tests {
                 )
                 .unwrap();
             list.clear();
-            frames.set_ao(Some(Ao::default()), None, Some(lens), 0.25);
+            frames.change_screen(|graph| {
+                graph
+                    .screen
+                    .set_ao(Some(Ao::default()), None, Some(lens), 0.25)
+            });
             frames
                 .prepare(&mut list, (320, 180), RenderScale::FULL)
                 .unwrap();
@@ -13064,7 +11674,7 @@ mod tests {
             }
 
             // Off again, the steps and their targets are gone, and the prepass with them.
-            frames.set_ao(None, None, None, 0.5);
+            frames.change_screen(|graph| graph.screen.set_ao(None, None, None, 0.5));
             assert!(!frames.depth_prepass());
             frames.sync(&[View::default(), shown()]);
             frames
@@ -13091,13 +11701,19 @@ mod tests {
         frames
             .prepare(&mut list, (320, 180), RenderScale::FULL)
             .unwrap();
-        frames.set_ao(Some(Ao::default()), None, Some(lens), 0.5);
-        frames.set_bounce(Some(BounceFrame {
-            bounce: crate::bounce::Bounce::default(),
-            projection: (Mat4::default(), Mat4::default()),
-            mirrors: Default::default(),
-            estimate: None,
-        }));
+        frames.change_screen(|graph| {
+            graph
+                .screen
+                .set_ao(Some(Ao::default()), None, Some(lens), 0.5)
+        });
+        frames.change_screen(|graph| {
+            graph.screen.set_bounce(Some(BounceFrame {
+                bounce: crate::bounce::Bounce::default(),
+                projection: (Mat4::default(), Mat4::default()),
+                mirrors: Default::default(),
+                estimate: None,
+            }))
+        });
         frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
         frames.sync(&[View::default(), inset]);
         frames
@@ -13123,13 +11739,19 @@ mod tests {
         frames
             .prepare(&mut list, (320, 180), RenderScale::FULL)
             .unwrap();
-        frames.set_ao(Some(Ao::default()), None, Some(lens), 0.5);
-        frames.set_bounce(Some(BounceFrame {
-            bounce: crate::bounce::Bounce::default(),
-            projection: (Mat4::default(), Mat4::default()),
-            mirrors: Default::default(),
-            estimate: None,
-        }));
+        frames.change_screen(|graph| {
+            graph
+                .screen
+                .set_ao(Some(Ao::default()), None, Some(lens), 0.5)
+        });
+        frames.change_screen(|graph| {
+            graph.screen.set_bounce(Some(BounceFrame {
+                bounce: crate::bounce::Bounce::default(),
+                projection: (Mat4::default(), Mat4::default()),
+                mirrors: Default::default(),
+                estimate: None,
+            }))
+        });
         frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
         frames.sync(&[View::default()]);
         frames
@@ -13204,7 +11826,11 @@ mod tests {
             frames
                 .prepare(&mut list, (320, 180), RenderScale::FULL)
                 .unwrap();
-            frames.set_ao(Some(Ao::default()), None, Some(lens), 0.5);
+            frames.change_screen(|graph| {
+                graph
+                    .screen
+                    .set_ao(Some(Ao::default()), None, Some(lens), 0.5)
+            });
             frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
             frames.sync(&[View::default(), shown()]);
             frames
@@ -13313,16 +11939,16 @@ mod tests {
             let textures = frames.graph().plan().unwrap().textures().len();
 
             // The reflections wait for their pipelines, the depth step's and the copy's.
-            frames.set_ssr(Some(trace_frame()), 0.5);
+            frames.change_screen(|graph| graph.screen.set_ssr(Some(trace_frame()), 0.5));
             assert!(
                 frames.depth_prepass(),
                 "the trace reads the prepass's depth"
             );
             frames.request_pipelines(&mut pipelines, 1, 1);
-            assert!(!frames.ssr_draws());
+            assert!(!frames.screen_plan().ssr);
             pipelines.create_new(&mut list, 2).unwrap();
             frames.request_pipelines(&mut pipelines, 2, 2);
-            assert!(frames.ssr_draws());
+            assert!(frames.screen_plan().ssr);
             frames.sync(&[View::default(), shown()]);
             list.clear();
             frames
@@ -13339,7 +11965,7 @@ mod tests {
             assert_eq!(trace, prepass + 2 + ssr::LEVELS);
             assert_eq!(at("Opaque"), Some(trace + 1));
             assert_eq!(
-                at(TRANSMISSION_PASS),
+                at(transmission::PASS),
                 Some(trace + 2),
                 "the copy follows the opaque pass"
             );
@@ -13439,7 +12065,11 @@ mod tests {
             };
             pipelines.create_new(&mut list, 3).unwrap();
             for (ao, contact) in [(None, Some(contact)), (Some(Ao::default()), None)] {
-                frames.set_ao(ao, contact, Some(([1.0; 16], [1.0; 16])), 0.5);
+                frames.change_screen(|graph| {
+                    graph
+                        .screen
+                        .set_ao(ao, contact, Some(([1.0; 16], [1.0; 16])), 0.5)
+                });
                 frames.request_pipelines(&mut pipelines, 3, 3);
                 frames.sync(&[View::default(), shown()]);
                 frames
@@ -13480,8 +12110,8 @@ mod tests {
             }
 
             // Off again, the steps, their targets and the copy are gone.
-            frames.set_ao(None, None, None, 0.5);
-            frames.set_ssr(None, 0.5);
+            frames.change_screen(|graph| graph.screen.set_ao(None, None, None, 0.5));
+            frames.change_screen(|graph| graph.screen.set_ssr(None, 0.5));
             assert!(!frames.depth_prepass());
             frames.sync(&[View::default(), shown()]);
             frames
@@ -13597,8 +12227,8 @@ mod tests {
 
             // Capsules alone run the screen texture's steps without ambient occlusion, and draw
             // after the denoise step and before the opaque pass.
-            frames.set_ao(None, None, Some(lens), 0.5);
-            frames.set_capsules(0.6, true, Some(view));
+            frames.change_screen(|graph| graph.screen.set_ao(None, None, Some(lens), 0.5));
+            frames.change_screen(|graph| graph.screen.set_capsules(0.6, true, Some(view)));
             assert!(
                 frames.depth_prepass(),
                 "capsule shadows need the depth prepass's copy"
@@ -13648,22 +12278,26 @@ mod tests {
             let made = operands(&list, Op::CreateBuffer);
             let vertices = made
                 .iter()
-                .find(|operands| operands[0] == IDS.capsule.vertices)
+                .find(|operands| operands[0] == IDS.screen.capsule.vertices)
                 .expect("the capsule vertex buffer is made");
             assert!(vertices[1] >= null3d_gpu::drawlist::sizes::CAPSULE_RECORD_BYTES);
             assert!(
                 operands(&list, Op::WriteBuffer)
                     .iter()
-                    .any(|operands| operands[0] == IDS.capsule.vertices)
+                    .any(|operands| operands[0] == IDS.screen.capsule.vertices)
             );
             assert!(
                 operands(&list, Op::CreateBindGroup)
                     .iter()
-                    .any(|operands| operands[0] == IDS.capsule.group)
+                    .any(|operands| operands[0] == IDS.screen.capsule.group)
             );
 
             // With ambient occlusion as well, the capsule pass keeps its place after the denoise.
-            frames.set_ao(Some(Ao::default()), None, Some(lens), 0.5);
+            frames.change_screen(|graph| {
+                graph
+                    .screen
+                    .set_ao(Some(Ao::default()), None, Some(lens), 0.5)
+            });
             frame(&mut frames, &mut list, &mut pipelines);
             let names = steps(&frames);
             let at = |name: &str| names.iter().position(|step| step.iter().any(|p| p == name));
@@ -13679,15 +12313,15 @@ mod tests {
                 uniform.occlusion[0]
             };
             assert_eq!(strength(&mut frames), 0.25);
-            frames.set_ao(None, None, Some(lens), 0.5);
+            frames.change_screen(|graph| graph.screen.set_ao(None, None, Some(lens), 0.5));
             frame(&mut frames, &mut list, &mut pipelines);
             assert_eq!(strength(&mut frames), 1.0);
 
             // A strength of 0 or no capsules removes the pass again.
-            frames.set_capsules(0.0, true, Some(view));
+            frames.change_screen(|graph| graph.screen.set_capsules(0.0, true, Some(view)));
             frame(&mut frames, &mut list, &mut pipelines);
             assert!(frames.graph().find_pass("CapsuleShadows").is_none());
-            frames.set_capsules(0.6, false, Some(view));
+            frames.change_screen(|graph| graph.screen.set_capsules(0.6, false, Some(view)));
             frame(&mut frames, &mut list, &mut pipelines);
             assert!(frames.graph().find_pass("CapsuleShadows").is_none());
         }
@@ -13716,7 +12350,7 @@ mod tests {
             frame(&mut frames, &mut list);
             let without = frames.graph().plan().unwrap().textures().len();
 
-            frames.set_ao(None, Some(contact), Some(lens), 0.5);
+            frames.change_screen(|graph| graph.screen.set_ao(None, Some(contact), Some(lens), 0.5));
             assert!(
                 frames.depth_prepass(),
                 "contact shadows need the prepass's depth"
@@ -13746,7 +12380,11 @@ mod tests {
             assert!(frames.ao_texture().is_some());
 
             // Ambient occlusion as well runs the same steps.
-            frames.set_ao(Some(Ao::default()), Some(contact), Some(lens), 0.5);
+            frames.change_screen(|graph| {
+                graph
+                    .screen
+                    .set_ao(Some(Ao::default()), Some(contact), Some(lens), 0.5)
+            });
             frame(&mut frames, &mut list);
             let names = steps(&frames);
             let at = |name: &str| names.iter().position(|step| step.iter().any(|p| p == name));
@@ -13771,7 +12409,11 @@ mod tests {
                 to_light: [1.0, 0.0, 0.0],
                 ..contact
             };
-            frames.set_ao(Some(Ao::default()), Some(turned), Some(lens), 0.5);
+            frames.change_screen(|graph| {
+                graph
+                    .screen
+                    .set_ao(Some(Ao::default()), Some(turned), Some(lens), 0.5)
+            });
             list.clear();
             frames
                 .prepare(&mut list, (320, 180), RenderScale::FULL)
@@ -13779,7 +12421,7 @@ mod tests {
             assert!(list.is_empty(), "a new direction makes no texture");
 
             // Both off, the steps and the prepass are gone.
-            frames.set_ao(None, None, Some(lens), 0.5);
+            frames.change_screen(|graph| graph.screen.set_ao(None, None, Some(lens), 0.5));
             assert!(!frames.depth_prepass());
             frame(&mut frames, &mut list);
             assert!(frames.graph().find_pass("AoDepth").is_none());
@@ -13972,21 +12614,17 @@ mod tests {
             let without = steps(&frames);
             let keys = pipelines.keys().len();
 
-            // A device without targets of 16-bit floats never draws the layer, and asks for none
-            // of its pipelines.
-            frames.set_weighted_targets(false);
+            // The layer needs targets of 16-bit floats.
+            frames.set_float16_targets(false);
             assert!(frames.weighted_targets(frames.scene_targets()).is_none());
-            frames.set_weighted(true);
-            frames.request_pipelines(&mut pipelines, 1, 1);
-            assert!(!frames.weighted_draws());
-            assert_eq!(pipelines.keys().len(), keys);
+            frames.set_float16_targets(true);
+            assert!(frames.weighted_targets(frames.scene_targets()).is_some());
 
             // The layer waits for its own pipelines.
-            frames.set_weighted_targets(true);
-            frames.set_weighted(true);
+            set_step(&mut frames, |steps| &mut steps.weighted, Some(()));
             frames.request_pipelines(&mut pipelines, 1, 1);
             assert!(
-                !frames.weighted_draws(),
+                !frames.steps.weighted.draws(),
                 "the layer waits for its pipelines"
             );
             assert_eq!(
@@ -13996,17 +12634,17 @@ mod tests {
             );
             pipelines.create_new(&mut list, 2).unwrap();
             frames.request_pipelines(&mut pipelines, 2, 2);
-            assert!(frames.weighted_draws());
+            assert!(frames.steps.weighted.draws());
             frames.sync(&[View::default(), shown()]);
             frames
                 .prepare(&mut list, canvas, RenderScale::FULL)
                 .unwrap();
-            assert!(frames.weighted_declared());
+            assert!(frames.steps.weighted.declared());
             let with: Vec<String> = steps(&frames).into_iter().flatten().collect();
             let at = |name: &str| with.iter().position(|n| n == name);
             let transparent = at("Transparent").unwrap();
-            let layer = at(WEIGHTED_PASS).unwrap();
-            let composite = at(WEIGHTED_COMPOSITE_PASS).unwrap();
+            let layer = at(weighted::PASS).unwrap();
+            let composite = at(weighted::COMPOSITE_PASS).unwrap();
             assert!(transparent < layer && layer < composite);
             // Other views keep their own passes and draw no layer.
             assert!(at("Transparent1").is_some());
@@ -14025,14 +12663,21 @@ mod tests {
                     0,
                 )
                 .unwrap();
+            let first = IDS.steps.weighted.first_group;
             let groups: Vec<(u32, u32)> = operands(&list, Op::CreateBindGroup)
                 .iter()
                 .map(|group| (group[0], group[1]))
-                .filter(|&(id, _)| id >= IDS.weighted.first_group)
+                .filter(|&(id, _)| (first..first + WeightedIds::GROUPS).contains(&id))
                 .collect();
-            let mut expected = vec![(IDS.weighted.first_group, bind_layout::WEIGHTED_COMPOSITE)];
+            let mut expected = vec![(
+                IDS.steps.weighted.first_group,
+                bind_layout::WEIGHTED_COMPOSITE,
+            )];
             if multisampled {
-                expected.push((IDS.weighted.first_group + 1, bind_layout::WEIGHTED_DEPTH_MS));
+                expected.push((
+                    IDS.steps.weighted.first_group + 1,
+                    bind_layout::WEIGHTED_DEPTH_MS,
+                ));
             }
             assert_eq!(groups, expected);
 
@@ -14076,12 +12721,12 @@ mod tests {
             assert_eq!(flags & pass_flags::CLEAR_DEPTH != 0, multisampled);
             let copies = operands(&list, Op::SetBindGroup)
                 .iter()
-                .filter(|group| group[1] == IDS.weighted.first_group + 1)
+                .filter(|group| group[1] == IDS.steps.weighted.first_group + 1)
                 .count();
             assert_eq!(copies, usize::from(multisampled));
 
             // Unused again, the layer and its targets are gone.
-            frames.set_weighted(false);
+            set_step(&mut frames, |steps| &mut steps.weighted, None);
             frames.sync(&[View::default(), shown()]);
             frames
                 .prepare(&mut list, canvas, RenderScale::FULL)
@@ -14104,7 +12749,8 @@ mod tests {
             frames.sync(&views);
             frames.set_transparent(true);
             // The layer's surfaces read the copy of the opaque depth, as the splats do.
-            frames.set_soft_particles(true, true);
+            frames.set_material_scene(true);
+            set_step(&mut frames, |steps| &mut steps.depth_copy, Some(()));
             let mut list = DrawList::with_capacity(16384);
             let mut pipelines = PipelineCache::default();
             frames.request_pipelines(&mut pipelines, 1, 1);
@@ -14120,12 +12766,9 @@ mod tests {
             // The HDR path's layer needs targets of 16-bit floats; the 8-bit path's takes the
             // scene color's own format, which every device draws into.
             let scene = frames.scene_targets();
-            frames.set_single_targets(false);
+            frames.set_float16_targets(false);
             assert_eq!(frames.single_targets(scene).is_some(), !hdr);
-            frames.set_single(true);
-            frames.request_pipelines(&mut pipelines, 2, 2);
-            assert_eq!(pipelines.keys().len() > keys, !hdr);
-            frames.set_single_targets(true);
+            frames.set_float16_targets(true);
             let layer_targets = frames.single_targets(scene).unwrap();
             assert_eq!(
                 layer_targets,
@@ -14140,9 +12783,12 @@ mod tests {
             );
 
             // The layer waits for its own pipelines: the composite and the depth copy.
-            frames.set_single(true);
+            set_step(&mut frames, |steps| &mut steps.single, Some(()));
             frames.request_pipelines(&mut pipelines, 2, 2);
-            assert!(!frames.single_draws(), "the layer waits for its pipelines");
+            assert!(
+                !frames.steps.single.draws(),
+                "the layer waits for its pipelines"
+            );
             assert_eq!(pipelines.keys().len(), keys + 2);
             let composite = pipelines
                 .keys()
@@ -14178,12 +12824,12 @@ mod tests {
             );
             pipelines.create_new(&mut list, 3).unwrap();
             frames.request_pipelines(&mut pipelines, 3, 3);
-            assert!(frames.single_draws());
+            assert!(frames.steps.single.draws());
             frames.sync(&views);
             frames
                 .prepare(&mut list, canvas, RenderScale::FULL)
                 .unwrap();
-            assert!(frames.single_declared());
+            assert!(frames.steps.single.declared());
 
             // The plan: the opaque render pass, the depth copy's, the layer's of one sample, then
             // the transparent pass with the composite in one render pass.
@@ -14194,15 +12840,15 @@ mod tests {
                     .unwrap()
             };
             let (copy_step, layer, transparent) = (
-                step_of(PARTICLE_DEPTH_PASS),
-                step_of(SINGLE_PASS),
+                step_of(crate::depth_copy::PASS),
+                step_of(single_layer::PASS),
                 step_of("Transparent"),
             );
             assert!(step_of("Opaque") < copy_step);
             assert!(copy_step < layer && layer < transparent);
-            assert_eq!(with[layer], [SINGLE_PASS]);
+            assert_eq!(with[layer], [single_layer::PASS]);
             assert_eq!(
-                step_of(SINGLE_COMPOSITE_PASS),
+                step_of(single_layer::COMPOSITE_PASS),
                 transparent,
                 "the composite joins the camera's transparent render pass"
             );
@@ -14211,7 +12857,7 @@ mod tests {
                 in_transparent.iter().position(|pass| pass == "Transparent")
                     < in_transparent
                         .iter()
-                        .position(|pass| pass == SINGLE_COMPOSITE_PASS)
+                        .position(|pass| pass == single_layer::COMPOSITE_PASS)
             );
             // Other views keep their own passes and draw no layer.
             assert!(with.iter().flatten().any(|pass| pass == "Transparent1"));
@@ -14230,7 +12876,7 @@ mod tests {
                     0,
                 )
                 .unwrap();
-            let first = IDS.single.first_group;
+            let first = IDS.steps.single.first_group;
             let groups: Vec<(u32, u32)> = operands(&list, Op::CreateBindGroup)
                 .iter()
                 .map(|group| (group[0], group[1]))
@@ -14252,7 +12898,7 @@ mod tests {
                     |_| false,
                     |list, role| {
                         let marker = match role {
-                            Role::Single => LAYER_DRAWS,
+                            Role::Step(StepId::Single, 0) => LAYER_DRAWS,
                             Role::Transparent(ViewId::CAMERA) => TRANSPARENT_DRAWS,
                             _ => return Ok(()),
                         };
@@ -14341,12 +12987,12 @@ mod tests {
             assert_eq!(composites, 1);
 
             // Unused again, the layer and its targets are gone.
-            frames.set_single(false);
+            set_step(&mut frames, |steps| &mut steps.single, None);
             frames.sync(&views);
             frames
                 .prepare(&mut list, canvas, RenderScale::FULL)
                 .unwrap();
-            assert!(!frames.single_declared());
+            assert!(!frames.steps.single.declared());
             assert_eq!(steps(&frames), without);
         }
 
@@ -14356,7 +13002,7 @@ mod tests {
         frames.sync(&[View::default()]);
         frames.set_transparent(true);
         assert!(frames.single_targets(frames.scene_targets()).is_none());
-        frames.set_single(true);
+        set_step(&mut frames, |steps| &mut steps.single, Some(()));
         let mut pipelines = PipelineCache::default();
         frames.request_pipelines(&mut pipelines, 1, 1);
         assert!(
@@ -14368,17 +13014,17 @@ mod tests {
         let mut list = DrawList::with_capacity(8192);
         pipelines.create_new(&mut list, 2).unwrap();
         frames.request_pipelines(&mut pipelines, 2, 2);
-        assert!(!frames.single_draws());
+        assert!(!frames.steps.single.draws());
         frames.sync(&[View::default()]);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
-        assert!(!frames.single_declared());
+        assert!(!frames.steps.single.declared());
         assert!(
             !steps(&frames)
                 .iter()
                 .flatten()
-                .any(|pass| pass == SINGLE_PASS)
+                .any(|pass| pass == single_layer::PASS)
         );
     }
 
@@ -14388,7 +13034,7 @@ mod tests {
         let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
         frames.sync(&[View::default(), shown()]);
         frames.set_transparent(true);
-        frames.set_moment(true);
+        set_step(&mut frames, |steps| &mut steps.moment, Some(()));
         let mut list = DrawList::with_capacity(65536);
         let mut pipelines = PipelineCache::default();
         frames.request_pipelines(&mut pipelines, 1, 1);
@@ -14398,15 +13044,15 @@ mod tests {
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
-        assert!(frames.moment_draws());
-        let source = frames.moment_textures_value().scene;
+        assert!(frames.steps.moment.draws());
+        let source = frames.step_sources(|steps| &mut steps.moment).scene;
         // A setting that declares the passes again finds the layer's steps declared already.
         frames.declared = false;
         frames.sync(&[View::default(), shown()]);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
-        assert_eq!(frames.moment_textures_value().scene, source);
+        assert_eq!(frames.step_sources(|steps| &mut steps.moment).scene, source);
     }
 
     #[test]
@@ -14442,7 +13088,7 @@ mod tests {
         let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
         frames.sync(&[View::default(), shown()]);
         frames.set_transparent(true);
-        frames.set_moment(true);
+        set_step(&mut frames, |steps| &mut steps.moment, Some(()));
         set_dof(&mut frames, Some(dof_frame()));
         let mut list = DrawList::with_capacity(65536);
         let mut pipelines = PipelineCache::default();
@@ -14453,9 +13099,9 @@ mod tests {
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
-        assert!(frames.moment_draws());
+        assert!(frames.steps.moment.draws());
         assert!(frames.steps.dof.draws());
-        let read = frames.moment_textures_value().scene;
+        let read = frames.step_sources(|steps| &mut steps.moment).scene;
         let last = frames.sampled_id(DOF_COLOR).unwrap();
         assert_eq!(read, last);
     }
@@ -14481,21 +13127,20 @@ mod tests {
             let without = steps(&frames);
             let keys = pipelines.keys().len();
 
-            // A device without targets of 16-bit floats never draws the layer, and asks for none
-            // of its pipelines.
-            frames.set_moment_targets(false);
+            // The layer needs targets of 16-bit floats.
+            frames.set_float16_targets(false);
             assert!(frames.moment_targets(frames.scene_targets()).is_none());
-            frames.set_moment(true);
-            frames.request_pipelines(&mut pipelines, 1, 1);
-            assert!(!frames.moment_draws());
-            assert_eq!(pipelines.keys().len(), keys);
+            frames.set_float16_targets(true);
+            assert!(frames.moment_targets(frames.scene_targets()).is_some());
 
             // The layer waits for its pipelines: the composite, the anti-aliasing's three steps,
             // and the depth copy of a multisampled scene.
-            frames.set_moment_targets(true);
-            frames.set_moment(true);
+            set_step(&mut frames, |steps| &mut steps.moment, Some(()));
             frames.request_pipelines(&mut pipelines, 1, 1);
-            assert!(!frames.moment_draws(), "the layer waits for its pipelines");
+            assert!(
+                !frames.steps.moment.draws(),
+                "the layer waits for its pipelines"
+            );
             assert_eq!(
                 pipelines.keys().len(),
                 keys + 4 + usize::from(multisampled),
@@ -14503,21 +13148,21 @@ mod tests {
             );
             pipelines.create_new(&mut list, 2).unwrap();
             frames.request_pipelines(&mut pipelines, 2, 2);
-            assert!(frames.moment_draws());
+            assert!(frames.steps.moment.draws());
             frames.sync(&[View::default(), shown()]);
             frames
                 .prepare(&mut list, canvas, RenderScale::FULL)
                 .unwrap();
-            assert!(frames.moment_declared());
+            assert!(frames.steps.moment.declared());
             let with: Vec<String> = steps(&frames).into_iter().flatten().collect();
             let at = |name: &str| with.iter().position(|n| n == name);
             let transparent = at("Transparent").unwrap();
-            let moment = at(MOMENT_PASS).unwrap();
-            let colour = at(MOMENT_COLOUR_PASS).unwrap();
-            let composite = at(MOMENT_COMPOSITE_PASS).unwrap();
-            let edges = at(MOMENT_SMAA_EDGES_PASS).unwrap();
-            let blend = at(MOMENT_SMAA_BLEND_PASS).unwrap();
-            let resolve = at(MOMENT_SMAA_RESOLVE_PASS).unwrap();
+            let moment = at(moment::PASS).unwrap();
+            let colour = at(moment::COLOUR_PASS).unwrap();
+            let composite = at(moment::COMPOSITE_PASS).unwrap();
+            let edges = at(moment::EDGES_PASS).unwrap();
+            let blend = at(moment::BLEND_PASS).unwrap();
+            let resolve = at(moment::RESOLVE_PASS).unwrap();
             assert!(
                 transparent < moment
                     && moment < colour
@@ -14549,34 +13194,46 @@ mod tests {
                 .iter()
                 .map(|group| (group[0], group[1]))
                 .filter(|&(id, _)| {
-                    (IDS.moment.first_group..IDS.moment.first_group + MomentIds::GROUPS)
+                    (IDS.steps.moment.first_group..IDS.steps.moment.first_group + MomentIds::GROUPS)
                         .contains(&id)
                 })
                 .collect();
-            let mut expected = vec![(IDS.moment.first_group, bind_layout::MOMENT_COMPOSITE)];
+            let mut expected = vec![(IDS.steps.moment.first_group, bind_layout::MOMENT_COMPOSITE)];
             if multisampled {
-                expected.push((IDS.moment.first_group + 1, bind_layout::MOMENT_DEPTH_MS));
+                expected.push((
+                    IDS.steps.moment.first_group + 1,
+                    bind_layout::MOMENT_DEPTH_MS,
+                ));
             }
-            expected.push((IDS.moment.first_group + 2, bind_layout::MOMENT_SMAA_EDGES));
-            expected.push((IDS.moment.first_group + 3, bind_layout::MOMENT_SMAA_BLEND));
-            expected.push((IDS.moment.first_group + 4, bind_layout::MOMENT_SMAA_RESOLVE));
+            expected.push((
+                IDS.steps.moment.first_group + 2,
+                bind_layout::MOMENT_SMAA_EDGES,
+            ));
+            expected.push((
+                IDS.steps.moment.first_group + 3,
+                bind_layout::MOMENT_SMAA_BLEND,
+            ));
+            expected.push((
+                IDS.steps.moment.first_group + 4,
+                bind_layout::MOMENT_SMAA_RESOLVE,
+            ));
             assert_eq!(groups, expected);
             // The layer made its two lookup tables and their sampler at its first frame.
             assert!(
                 operands(&list, Op::CreateTexture)
                     .iter()
-                    .any(|op| op[0] == IDS.moment.area),
+                    .any(|op| op[0] == IDS.steps.moment.area),
                 "the area table is made"
             );
             assert!(
                 operands(&list, Op::CreateTexture)
                     .iter()
-                    .any(|op| op[0] == IDS.moment.search),
+                    .any(|op| op[0] == IDS.steps.moment.search),
                 "the search table is made"
             );
 
             // Unused again, the layer and its targets are gone.
-            frames.set_moment(false);
+            set_step(&mut frames, |steps| &mut steps.moment, None);
             frames.sync(&[View::default(), shown()]);
             frames
                 .prepare(&mut list, canvas, RenderScale::FULL)
@@ -14590,12 +13247,12 @@ mod tests {
         frames.set_transmission(true);
         frames.request_pipelines(pipelines, 1, 1);
         assert!(
-            !frames.transmission_draws(),
+            !frames.transmission.draws(),
             "the copy waits for its pipeline"
         );
         pipelines.create_new(&mut list, 2).unwrap();
         frames.request_pipelines(pipelines, 2, 2);
-        assert!(frames.transmission_draws());
+        assert!(frames.transmission.draws());
     }
 
     #[test]
@@ -14638,7 +13295,7 @@ mod tests {
             let with = steps(&frames);
             let copy_step = with
                 .iter()
-                .position(|step| step == &[TRANSMISSION_PASS])
+                .position(|step| step == &[transmission::PASS])
                 .expect("the copy draws in a render pass of its own");
             assert_eq!(
                 (&with[copy_step - 1][0], &with[copy_step + 1][0]),
@@ -14777,7 +13434,7 @@ mod tests {
                 layout == ms
             );
             let plan = frames.graph().plan().unwrap();
-            let copy = frames.graph().find_resource(TRANSMISSION_COLOR).unwrap();
+            let copy = frames.graph().find_resource(transmission::COLOR).unwrap();
             let Some(Surface::Texture(index)) = plan.sampled_texture_of(copy) else {
                 panic!("the copy's target is a texture");
             };
@@ -14843,14 +13500,14 @@ mod tests {
         let mut list = DrawList::with_capacity(8192);
         let mut pipelines = PipelineCache::default();
         frames.sync(&[View::default()]);
-        frames.set_ssr(Some(trace_frame()), 0.5);
+        frames.change_screen(|graph| graph.screen.set_ssr(Some(trace_frame()), 0.5));
         frames.request_pipelines(&mut pipelines, 1, 1);
         pipelines.create_new(&mut list, 2).unwrap();
         frames.request_pipelines(&mut pipelines, 2, 2);
-        assert!(frames.ssr_draws());
+        assert!(frames.screen_plan().ssr);
         let copy_format = |frames: &FrameGraph| {
             let plan = frames.graph().plan().unwrap();
-            let copy = frames.graph().find_resource(TRANSMISSION_COLOR).unwrap();
+            let copy = frames.graph().find_resource(transmission::COLOR).unwrap();
             let Some(Surface::Texture(index)) = plan.sampled_texture_of(copy) else {
                 panic!("the copy's target is a texture");
             };
@@ -14882,12 +13539,16 @@ mod tests {
         let mut list = DrawList::with_capacity(8192);
         let mut pipelines = PipelineCache::default();
         frames.sync(&[View::default()]);
-        frames.set_ao(Some(Ao::default()), None, Some(lens), 0.5);
-        frames.set_ssr(Some(trace_frame()), 0.25);
+        frames.change_screen(|graph| {
+            graph
+                .screen
+                .set_ao(Some(Ao::default()), None, Some(lens), 0.5)
+        });
+        frames.change_screen(|graph| graph.screen.set_ssr(Some(trace_frame()), 0.25));
         frames.request_pipelines(&mut pipelines, 1, 1);
         pipelines.create_new(&mut list, 2).unwrap();
         frames.request_pipelines(&mut pipelines, 2, 2);
-        assert!(frames.screen_draws() && frames.ssr_draws());
+        assert!(frames.screen_plan().ao && frames.screen_plan().ssr);
         let mut prepare = |frames: &mut FrameGraph| {
             list.clear();
             frames.sync(&[View::default()]);
@@ -14896,24 +13557,24 @@ mod tests {
                 .unwrap();
         };
         prepare(&mut frames);
-        assert_eq!(frames.screen_scale(), 0.5);
-        assert_eq!(frames.trace_corner(), (80, 45));
-        frames.set_ssr(Some(trace_frame()), 0.5);
+        assert_eq!(frames.screen.grid_scale(frames.screen_frame()), 0.5);
+        assert_eq!(frames.screen.trace_corner(frames.screen_frame()), (80, 45));
+        frames.change_screen(|graph| graph.screen.set_ssr(Some(trace_frame()), 0.5));
         prepare(&mut frames);
         assert_eq!(
-            frames.trace_corner(),
+            frames.screen.trace_corner(frames.screen_frame()),
             (160, 90),
             "a trace at the grid's scale fills it"
         );
-        frames.set_ao(None, None, None, 0.5);
-        frames.set_ssr(Some(trace_frame()), 0.25);
+        frames.change_screen(|graph| graph.screen.set_ao(None, None, None, 0.5));
+        frames.change_screen(|graph| graph.screen.set_ssr(Some(trace_frame()), 0.25));
         prepare(&mut frames);
         assert_eq!(
-            frames.screen_scale(),
+            frames.screen.grid_scale(frames.screen_frame()),
             0.25,
             "the reflections alone set the grid"
         );
-        assert_eq!(frames.trace_corner(), (80, 45));
+        assert_eq!(frames.screen.trace_corner(frames.screen_frame()), (80, 45));
     }
 
     /// The bounce light reads the frame before's opaque color, so it declares the copy and keeps
@@ -14924,7 +13585,7 @@ mod tests {
         let canvas = (320, 180);
         let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
         frames.sync(&[View::default()]);
-        frames.set_ssr(None, 0.0);
+        frames.change_screen(|graph| graph.screen.set_ssr(None, 0.0));
         let mut list = DrawList::with_capacity(8192);
         let mut pipelines = PipelineCache::default();
         frames.request_pipelines(&mut pipelines, 1, 1);
@@ -14935,17 +13596,22 @@ mod tests {
         assert!(!frames.transmission_copied());
         assert_eq!(frames.transmission_texture(), IDS.transmission.blank);
 
-        frames.set_bounce(Some(BounceFrame {
-            bounce: crate::bounce::Bounce::default(),
-            projection: (Mat4::default(), Mat4::default()),
-            mirrors: Default::default(),
-            estimate: None,
-        }));
+        frames.change_screen(|graph| {
+            graph.screen.set_bounce(Some(BounceFrame {
+                bounce: crate::bounce::Bounce::default(),
+                projection: (Mat4::default(), Mat4::default()),
+                mirrors: Default::default(),
+                estimate: None,
+            }))
+        });
         frames.request_pipelines(&mut pipelines, 1, 1);
-        assert!(!frames.bounce_draws(), "the light waits for its pipelines");
+        assert!(
+            !frames.screen_plan().bounce,
+            "the light waits for its pipelines"
+        );
         pipelines.create_new(&mut list, 2).unwrap();
         frames.request_pipelines(&mut pipelines, 2, 2);
-        assert!(frames.bounce_draws());
+        assert!(frames.screen_plan().bounce);
         frames.sync(&[View::default()]);
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
@@ -14956,11 +13622,11 @@ mod tests {
         // which refreshes the kept target for the next frame.
         assert!(frames.transmission_copied());
         assert_ne!(frames.transmission_texture(), IDS.transmission.blank);
-        assert!(frames.graph().find_resource(TRANSMISSION_COLOR).is_some());
+        assert!(frames.graph().find_resource(transmission::COLOR).is_some());
         let with = steps(&frames);
         let copy_at = with
             .iter()
-            .position(|step| step == &[TRANSMISSION_PASS])
+            .position(|step| step == &[transmission::PASS])
             .expect("the copy draws in a render pass of its own");
         let trace_at = with
             .iter()
@@ -14993,7 +13659,7 @@ mod tests {
     fn a_resting_bounce_light_records_its_steps_only_to_look_again() {
         let canvas = (320, 180);
         let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
-        frames.set_ssr(None, 0.0);
+        frames.change_screen(|graph| graph.screen.set_ssr(None, 0.0));
         let light = BounceFrame {
             bounce: crate::bounce::Bounce::default(),
             projection: (Mat4::default(), Mat4::default()),
@@ -15010,8 +13676,8 @@ mod tests {
         // Records a frame, and gives its render passes, its strength of the light, and whether it
         // counted, made or released a texture.
         let mut frame = |frames: &mut FrameGraph, counted: u8| {
-            frames.set_bounce(Some(light));
-            frames.set_bounce_measure(Some(measure));
+            frames.change_screen(|graph| graph.screen.set_bounce(Some(light)));
+            frames.screen.set_measure(Some(measure), false);
             frames.request_pipelines(&mut pipelines, 1, 1);
             pipelines.create_new(&mut list, 2).unwrap();
             frames.request_pipelines(&mut pipelines, 2, 2);
@@ -15022,7 +13688,7 @@ mod tests {
             let ops = |list: &DrawList, op: Op| operands(list, op).len();
             let counts = ops(&recorded, Op::ReadBuffer) > 0;
             if counts {
-                frames.bounce_measure.land(counted);
+                frames.screen.land_measure(counted);
                 assert!(frames.take_bounce_measure().is_some());
             }
             let textures = ops(&prepared, Op::CreateTexture) + ops(&prepared, Op::DestroyTexture);
@@ -15062,18 +13728,21 @@ mod tests {
         let canvas = (320, 180);
         let mut frames = frame_graph(format::CANVAS, Antialias::Msaa, false, true);
         frames.sync(&[View::default()]);
-        frames.set_ssr(None, 0.0);
-        frames.set_bounce(Some(BounceFrame {
-            bounce: crate::bounce::Bounce::default(),
-            projection: (Mat4::default(), Mat4::default()),
-            mirrors: Default::default(),
-            estimate: Some(crate::bounce::Estimate::new(Some(0), [0.0; 4])),
-        }));
-        frames.set_bounce_measure(Some(MeasureFrame {
+        frames.change_screen(|graph| graph.screen.set_ssr(None, 0.0));
+        frames.change_screen(|graph| {
+            graph.screen.set_bounce(Some(BounceFrame {
+                bounce: crate::bounce::Bounce::default(),
+                projection: (Mat4::default(), Mat4::default()),
+                mirrors: Default::default(),
+                estimate: Some(crate::bounce::Estimate::new(Some(0), [0.0; 4])),
+            }))
+        });
+        let measure = MeasureFrame {
             slot: 1,
             run: 1,
             brightest: 1.0,
-        }));
+        };
+        frames.screen.set_measure(Some(measure), false);
         let mut list = DrawList::with_capacity(8192);
         let mut pipelines = PipelineCache::default();
         frames.request_pipelines(&mut pipelines, 1, 1);
@@ -15081,7 +13750,7 @@ mod tests {
         frames.request_pipelines(&mut pipelines, 2, 2);
         assert!(frames.bounce_measuring());
         assert!(
-            !frames.bounce_draws(),
+            !frames.screen_plan().bounce,
             "the 8-bit path draws no bounce light"
         );
         frames.sync(&[View::default()]);
@@ -15092,7 +13761,7 @@ mod tests {
         let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
         let at = |name: &str| names.iter().position(|step| step == name);
         let opaque = at("Opaque").expect("the opaque pass draws");
-        let copy = at(TRANSMISSION_PASS).expect("the estimate declares the color copy");
+        let copy = at(transmission::PASS).expect("the estimate declares the color copy");
         let depth = at(AO_PASSES[0]).expect("the depth copy takes the opaque pass's depth");
         let horizon = at(AO_PASSES[1]).expect("the horizon step makes the normals");
         let trace = at(BOUNCE_PASSES[0]).expect("the estimate takes the trace's place");
