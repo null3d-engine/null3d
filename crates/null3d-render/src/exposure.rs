@@ -38,6 +38,7 @@ use crate::frame_step::{Feature, FinalStep, StepDevice, StepInput, StepView};
 use crate::graph::Size;
 use crate::id_table::IdRow;
 use crate::pipelines::{BuildsAhead, Created, DepthBias, PipelineCache, PipelineKey};
+use crate::triangle_pass::draw_triangle;
 
 /// How the meter averages the scene's brightness.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -460,7 +461,7 @@ impl Feature for ExposurePass {
                 compute: ids.compute.filter(|_| device.compute),
                 ..ids
             },
-            rows_from_bottom: device.rows_from_bottom,
+            rows_from_bottom: device.rows_from_bottom(),
             pipelines: None,
             compute_created: Created::default(),
             created: false,
@@ -495,6 +496,7 @@ impl Feature for ExposurePass {
         pipelines.all_built(ids.into_iter(), pipelines_built)
     }
 
+    #[optimize(size)]
     fn upload(
         &mut self,
         list: &mut DrawList,
@@ -572,6 +574,7 @@ impl FinalStep for ExposurePass {
 
     /// The histogram's compute pass, or the downsample's two render passes and the copy of the new
     /// texel into the stored one.
+    #[optimize(size)]
     fn record(&self, list: &mut DrawList) -> Result<(), RecordError> {
         let Some((meter, grid)) = self.current else {
             return Ok(());
@@ -622,9 +625,7 @@ impl FinalStep for ExposurePass {
                             pass_role::label(role, 0),
                         ],
                     )?;
-                    list.push(Op::SetPipeline, &[pipeline])?;
-                    list.push(Op::SetBindGroup, &[0, group, 0])?;
-                    list.push(Op::Draw, &[3, 1, 0, 0])?;
+                    draw_triangle(list, pipeline, group)?;
                     list.push(Op::EndRenderPass, &[])?;
                 }
                 list.push(
@@ -668,16 +669,8 @@ mod tests {
         pipelines: [31, 32],
     };
 
-    const WEBGPU: StepDevice = StepDevice {
-        samples: 1,
-        rows_from_bottom: false,
-        compute: true,
-    };
-    const WEBGL2: StepDevice = StepDevice {
-        samples: 1,
-        rows_from_bottom: true,
-        compute: false,
-    };
+    const WEBGPU: StepDevice = StepDevice::webgpu(1);
+    const WEBGL2: StepDevice = StepDevice::webgl2(1);
 
     fn ids() -> ExposureIds {
         ExposureIds {
@@ -721,12 +714,7 @@ mod tests {
         arena.begin_frame().unwrap();
         let mut pipelines = PipelineCache::default();
         pass.request_pipelines(&frame(meter), &mut pipelines, 0);
-        let input = StepInput {
-            canvas: (1920, 1080),
-            scale: RenderScale::FULL,
-            textures_made: false,
-            draws: true,
-        };
+        let input = StepInput::drawn((1920, 1080));
         pass.upload(&mut list, &mut arena, input, &frame(meter), 7)
             .unwrap();
         pass.record(&mut list).unwrap();

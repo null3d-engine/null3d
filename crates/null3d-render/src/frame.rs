@@ -56,6 +56,7 @@ use crate::feature_instances::FeatureInstanceTable;
 use crate::fog::{self, Fog};
 use crate::fog_volume::{self, FogVolumeFrame, LocalFogSet, Volumetric};
 use crate::frame_data::{FrameUniform, normalized_direction};
+use crate::frame_step::StepView;
 use crate::grading::{Grading, Lut, Vignette};
 use crate::graph::{GraphError, RenderScale};
 use crate::land_shadow::{HeightMap, LandShadow};
@@ -86,6 +87,7 @@ use crate::shadows::{
 };
 use crate::sight::{Ground, Looker, Sight, SurfaceBox};
 use crate::sky_maps::{MapSky, SkyMaps};
+use crate::sorted::SortedNeeds;
 use crate::ssr::{self, Ssr, TraceFrame};
 use crate::still_shadows::{Picks, StillMaps, StillShadows};
 use crate::subsurface::{self, SubsurfaceFrame};
@@ -3281,6 +3283,32 @@ impl SceneSettings {
             0
         } else {
             self.subsurface_taps
+        }
+    }
+
+    /// What the features of the frame graph find their settings for in the frame of `input`, whose
+    /// blended objects need what `needs` says, while `scatters` says that some object's material has
+    /// a scatter radius. It moves the histories of motion blur and temporal anti-aliasing on, so call
+    /// it once per recorded frame.
+    #[optimize(size)]
+    pub(crate) fn step_view<'a>(
+        &mut self,
+        input: &FrameInput<'a>,
+        needs: SortedNeeds,
+        scatters: bool,
+    ) -> StepView<'a> {
+        let (scene, parity, canvas) = (input.scene, input.parity(), input.canvas);
+        // Motion blur reads the camera's view before temporal anti-aliasing offsets it.
+        let motion_blur = self.motion_blur_frame(scene, parity, canvas);
+        let taa = self.taa_frame(scene, parity, canvas, input.render_scale, input.draws);
+        StepView {
+            scene,
+            parity,
+            canvas,
+            needs,
+            scatters,
+            motion_blur,
+            taa,
         }
     }
 
