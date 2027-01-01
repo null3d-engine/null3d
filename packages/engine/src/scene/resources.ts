@@ -3023,7 +3023,7 @@ export interface CompiledWgsl {
 export type ShaderValues<Wgsl = string | CompiledWgsl> = [Wgsl] extends [unknown]
 	? Omit<StandardValues, MapValues> &
 			(string extends keyof UniformValues<Wgsl>
-				? { readonly [name: string]: UniformValue | boolean | undefined }
+				? { readonly [name: string]: UniformValue | boolean | StandardWetness | undefined }
 				: UniformValues<Wgsl>)
 	: never;
 
@@ -4917,6 +4917,9 @@ const STANDARD_VALUES: ReadonlySet<string> = new Set([
 	'bumpScale',
 	'displacementScale',
 	'displacementBias',
+	// Rain wetness is a struct of amounts, not a uniform. A custom surface function's returned
+	// surface takes it after the function returns, so `set` writes it as a standard value.
+	'wetness',
 	...RANGED.map(([key]) => key),
 ]);
 

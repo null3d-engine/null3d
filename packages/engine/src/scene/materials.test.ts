@@ -2408,6 +2408,25 @@ describe('wetness on standard materials', () => {
 		expect(row().slice(MATERIAL_PARAM_WETNESS, MATERIAL_PARAM_WETNESS + 3)).toEqual([1, 0, 0]);
 	});
 
+	test('takes wetness on a custom shader material, as the weather add-on drives it', () => {
+		const asked: string[] = [];
+		const preloads = new ShaderPreloads((features) => asked.push(...features));
+		const { core, table } = fakeCore();
+		const materials = new Materials(core, new ShaderTemplates(), preloads);
+		const panel = materials.shader({ wgsl: compiledMaterial() });
+		panel.set({ wetness: { amount: 0.85, porosity: 0.35, roughness: 0.2 } });
+		const row = table[0] as number[];
+		expect(row.slice(MATERIAL_PARAM_WETNESS, MATERIAL_PARAM_WETNESS + 3)).toEqual([0.85, 0, 0]);
+		expect(row[MATERIAL_PARAM_WETNESS_PACKED]).toBe(
+			Math.round(0.35 * 255) + Math.round(0.2 * 255) * 256,
+		);
+		materials.shader({ wgsl: compiledMaterial(), wetness: { amount: 0.4 } });
+		expect(
+			(table[1] as number[]).slice(MATERIAL_PARAM_WETNESS, MATERIAL_PARAM_WETNESS + 3),
+		).toEqual([0.4, 0, 0]);
+		expect(asked).toEqual(['wetness']);
+	});
+
 	test('refuses values outside the wetness ranges, and a wetness that is not an object', () => {
 		const { table, materials } = fakeCore();
 		const panel = materials.standard({ wetness: { amount: 0.5 } });

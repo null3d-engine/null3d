@@ -2943,7 +2943,7 @@ export interface ShaderOptions<Wgsl extends CompiledWgsl | string = CompiledWgsl
 }
 
 export type ShaderValues<Wgsl = CompiledWgsl | string> = [Wgsl] extends [unknown] ? Omit<StandardValues, MapValues> & (string extends keyof UniformValues<Wgsl> ? {
-	readonly [name: string]: UniformValue | boolean | undefined;
+	readonly [name: string]: StandardWetness | UniformValue | boolean | undefined;
 } : UniformValues<Wgsl>) : never;
 
 export interface ShadowCatcherOptions extends ShadowCatcherValues, MaterialName {
