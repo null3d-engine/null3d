@@ -1,7 +1,7 @@
 # D-586: The layered clouds' towers are heaps of bubbles, and their light is stored
 
 Status: decided and built on WebGPU and WebGL2, for the layered clouds on every preset that marches
-them. No GPU has measured its time yet.
+them. Measured on an Apple M5 Max.
 
 Summary: A texture drawn once holds the shapes of the towers: stacks of round bubbles that swell and
 shrink. A second part of the texture holds the light round the camera, so a lit point reads it once
@@ -24,7 +24,7 @@ pay less for their light, on WebGPU and WebGL2, without a new setting?
 ## Data
 
 The figures come from the WebGL2 shader, compiled for the CPU and drawn at 480 x 270 with 32 steps.
-They count work. They are not GPU times. The first two columns are the reads of the noise field for each
+They count work. The GPU times stand below. The first two columns are the reads of the noise field for each
 pixel, with the light's own share in brackets. The last is the reads of the stored texture, which is
 flat and costs less for each read than the noise field.
 
@@ -46,6 +46,19 @@ At 1920 x 1080, where drifting clouds march a sixteenth of the pixels in a frame
 reads to each marched pixel. A light that moves fast, as in a day of a minute, pays that in every frame, which
 takes back most of the gain there. The bubbles
 take about a second on four CPU threads, once.
+
+An Apple M5 Max drew these views at 1920 x 1080. Each cell gives the mean time of a frame in
+milliseconds, before this change and with it.
+
+| View | WebGPU High | WebGPU Ultra | WebGL2 High | WebGL2 Ultra |
+| --- | --- | --- | --- | --- |
+| The Sea of Cloud demo at sunset | 95 to 74 | 109 to 82 | 99 to 74 | 103 to 70 |
+| The demo at noon | 101 to 77 | 101 to 76 | 88 to 69 | 87 to 63 |
+| The demo, a day in one minute | 92 to 71 | 98 to 71 | 90 to 66 | 90 to 65 |
+| Near a tower, a still view | 1.18 to 1.18 | 1.07 to 1.08 | 1.25 to 1.26 | 3.85 to 3.91 |
+
+The three heavy views take 21 to 32% less time. The still view draws from its history, so it costs the
+same. The figures near a tower come from a build just before the change to the end of the march.
 
 A step of the march may go as far as the bubbles say that no tower stands. A test on the CPU found that a
 ray going down could step up to 250 m into the foot of a tower, because the foot widens on the way. The
