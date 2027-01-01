@@ -1331,9 +1331,17 @@ function presetModeTests(): ImageTest[] {
 			hold: 0,
 			size: [TRANSMISSION_IMAGE.width, TRANSMISSION_IMAGE.height],
 		}),
-		...DEMOS.filter((demo) => PRESET_MODE_DEMOS.includes(demo.name)).flatMap((demo) =>
-			hdrInCompat(demoTest(demo)),
-		),
+		...DEMOS.filter((demo) => PRESET_MODE_DEMOS.includes(demo.name)).flatMap((demo) => {
+			const test = demoTest(demo);
+			// A demo whose own picture draws Low on SwiftShader (D-592) would give its preset-mode
+			// test Low too, where `antialias=preset` and the demo's page both draw Low's FXAA and the
+			// two pictures would be the same. Medium keeps the preset's own FXAA and draws a
+			// different picture from the demo's Low, still lighter than High.
+			const swiftShaderSwitches = test.swiftShaderSwitches?.map((entry) =>
+				entry === 'preset=low' ? 'preset=medium' : entry,
+			);
+			return hdrInCompat({ ...test, ...(swiftShaderSwitches && { swiftShaderSwitches }) });
+		}),
 	];
 }
 
