@@ -40,8 +40,6 @@ const PRESET_SHARE: Record<QualityPreset, number> = {
 	high: 1,
 	ultra: 1.25,
 };
-/** The share of the preset's count that the lowest quality tier draws. */
-const TIER_SHARE = 0.6;
 /** The presets from the thinnest to the thickest. */
 const PRESETS: readonly QualityPreset[] = ['low', 'medium', 'high', 'ultra'];
 /** The width of the squares that group nearby rows, in meters. */
@@ -967,7 +965,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	};
 	const fit = (preset: QualityPreset) => {
 		live('grass.fit');
-		const share = PRESET_SHARE[preset] * (ctx.quality?.governor?.lowest === true ? TIER_SHARE : 1);
+		const share = PRESET_SHARE[preset];
 		draws.forEach((entry, index) => {
 			const active = Math.min(
 				capacities[index] as number,

@@ -1070,18 +1070,15 @@ export default defineSketch(
 		/**
 		 * Lightens the island in the lowest quality tier without touching the four presets: the air
 		 * goes clear and the lit shafts leave, the aerial perspective clears, the sun's shadows
-		 * harden, the physical sky gives way to the analytic one and its clouds clear, the cloud
-		 * shade leaves, the far shadow cadence thins, far sun shadows stop, the probe grid leaves,
-		 * the anisotropic filtering drops and the water and sea add-ons lighten or pause their state
-		 * grids. Each cut comes back when the tier ends, apart from the terrain's wet band and far
-		 * height map, which are made only at creation.
+		 * harden, the physical sky gives way to the analytic one, the cloud shade leaves, the far
+		 * shadow cadence thins, far sun shadows stop, the probe grid leaves, the anisotropic filtering
+		 * drops and the water and sea add-ons lighten or pause their state grids. Each cut comes
+		 * back when the tier ends, apart from the terrain's wet band and far height map, which are
+		 * made only at creation.
 		 */
 		const applyTier = (): void => {
 			const next = islandTierCuts(tier);
 			stage.setAerialPerspective(next.aerialPerspective);
-			// The tier's sky is the analytic one, and it draws no clouds: the cloud layer's passes
-			// cost the tier's GPUs the pixels they march through.
-			stage.setWeather({ cloud: tier ? 0 : undefined });
 			sun.setShadow({ angularSize: next.angularSize });
 			if (next.bounce) {
 				bounce ??= makeBounce();
