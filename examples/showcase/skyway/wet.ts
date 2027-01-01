@@ -13,6 +13,27 @@ import {
 /** The rain's strength on the ground and the walls when the sky is clear, and at its storm. */
 export const WET_RAIN = { clear: 0.85, storm: 1 } as const;
 
+/**
+ * The scene's wet materials, by the surface that takes the wetness. Walls, roof steel, bridge
+ * casings and the hero car's paint are custom surface functions, which the engine wets after the
+ * function returns; the lamp steel and the hero car's hoops are standard materials. A surface that
+ * is polished or glazed takes a low porosity, so it darkens little while the film still glosses it.
+ */
+export const WET_TARGETS = {
+	/** The towers' walls, with their windows and shop fronts, in the rain. */
+	facades: { porosity: 0.35, roughness: 0.2 },
+	/** The roof edges, stair houses, machines and plates. */
+	roofSteel: { porosity: 0.45, roughness: 0.2 },
+	/** The bridges' glass cases and their halls. */
+	bridgeCasings: { porosity: 0.35, roughness: 0.2 },
+	/** The street lamps' poles and arms. */
+	lampSteel: { porosity: 0.2, roughness: 0.2 },
+	/** The hero car's paint and clear coat. */
+	heroPaint: { porosity: 0.12, roughness: 0.14 },
+	/** The hoops that hold the hero car's canopy. */
+	heroHoops: { porosity: 0.2, roughness: 0.18 },
+} as const satisfies Record<string, WetStandardOptions>;
+
 /** Writes the add-on's standard wetness into one material, for the rain now, and keeps it for later. */
 export type WetApply = (material: Material<StandardValues>, options?: WetStandardOptions) => void;
 

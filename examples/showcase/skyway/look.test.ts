@@ -12,7 +12,7 @@ import {
 	MIST_VOLUMES,
 	skywayMist,
 } from './sketch';
-import { createSkywayWet, WET_RAIN } from './wet';
+import { createSkywayWet, WET_RAIN, WET_TARGETS } from './wet';
 import { partsWithout } from './without';
 
 interface Fog {
@@ -100,14 +100,29 @@ test('the rain wets every material it is given, and the storm wets them again', 
 	};
 	const wet = createSkywayWet(context as never);
 	expect(wet.surface.uniforms.wet0[0]).toBe(0.55);
-	let seen: Record<string, unknown> | undefined;
+	// The scene's wet targets: the walls, roof steel, bridge casings and hero paint are custom
+	// surface functions that take wetness after their surface function returns; the lamp steel and
+	// the hero hoops are standard.
+	expect(Object.keys(WET_TARGETS)).toEqual([
+		'facades',
+		'roofSteel',
+		'bridgeCasings',
+		'lampSteel',
+		'heroPaint',
+		'heroHoops',
+	]);
+	const seen: Record<string, unknown>[] = [];
 	const material = {
 		set(values: { wetness: Record<string, unknown> }) {
-			seen = values.wetness;
+			seen.push(values.wetness);
 		},
 	};
-	wet.apply(material as never, { porosity: 0.35, roughness: 0.2 });
-	expect(seen).toMatchObject({ amount: WET_RAIN.clear, porosity: 0.35, roughness: 0.2 });
+	for (const options of Object.values(WET_TARGETS)) wet.apply(material as never, options);
+	expect(seen).toEqual(
+		Object.values(WET_TARGETS).map((options) => ({ amount: WET_RAIN.clear, ...options })),
+	);
 	wet.setRain(WET_RAIN.storm);
-	expect(seen).toMatchObject({ amount: 1, porosity: 0.35, roughness: 0.2 });
+	expect(seen.slice(-Object.keys(WET_TARGETS).length)).toEqual(
+		Object.values(WET_TARGETS).map((options) => ({ amount: 1, ...options })),
+	);
 });

@@ -47,7 +47,7 @@ import {
 	type Towers,
 } from './drive';
 import { HERO_LAYER } from './layout';
-import type { WetApply } from './wet';
+import { WET_TARGETS, type WetApply } from './wet';
 
 /** The layers of the car's own meshes: the effect layer, as the rest of what flies, and the layer
  * that the road's mirror camera draws on its own. */
@@ -217,7 +217,7 @@ export function createHero(
 	});
 	// Rain beads on the paint and the steel hoops: the body darkens a little and its film sharpens,
 	// while the hoops take the same wetness as the city's steel.
-	wet?.(paint, { porosity: 0.12, roughness: 0.14 });
+	wet?.(paint, WET_TARGETS.heroPaint);
 	scene.createMesh({
 		mesh: createShell(ctx),
 		material: paint,
@@ -262,7 +262,7 @@ export function createHero(
 	// own outline at its place along the car, and its lower half lies inside the body.
 	const hoop = geometry.torus({ radius: 1, tube: 0.022, radialSegments: 8, tubularSegments: 48 });
 	const steel = materials.standard({ color: '#20262e', roughness: 0.35, metalness: 0.8 });
-	wet?.(steel, { porosity: 0.2, roughness: 0.18 });
+	wet?.(steel, WET_TARGETS.heroHoops);
 	for (const z of HOOPS) {
 		const [halfX, halfY, halfZ] = [1.45 / SCALE, 0.85 / SCALE, 2.45 / SCALE];
 		const share = Math.sqrt(1 - ((z - BUBBLE_MIDDLE[2]) / halfZ) ** 2);

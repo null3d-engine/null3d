@@ -2,6 +2,7 @@
 // Every kind is one batch of boxes, so the whole skyline's detail costs a few draws, and the engine
 // skips the parts that the camera does not see.
 import type { SketchContext, Texture } from '@null3d/engine';
+import type { WetStandardOptions } from '../../addons/weather/index';
 import { EFFECT_LAYER } from '../../lib/layers';
 import {
 	BLADE_WORDS,
@@ -12,7 +13,7 @@ import {
 	NEON_COLOURS,
 	type Skyline,
 } from './skyline';
-import type { WetApply } from './wet';
+import { WET_TARGETS, type WetApply } from './wet';
 
 /** The skyline's detail. */
 export interface Rooftops {
@@ -217,17 +218,21 @@ export function createRooftops(
 	};
 	const metal = materials.shader({ wgsl: steelWgsl, contactShadows: false });
 	// The roofs' steel and the bridges' casings stand in the rain, so water darkens them and gives
-	// their faces a gloss.
-	wet?.(metal, { porosity: 0.45, roughness: 0.2 });
+	// their faces a gloss. The neon tubes and the blade signs are light sources and stay dry.
+	wet?.(metal, WET_TARGETS.roofSteel);
 	const lights: ReturnType<typeof materials.shader>[] = [];
-	const light = (wgsl: string, textures?: Record<string, Texture>) => {
+	const light = (
+		wgsl: string,
+		textures?: Record<string, Texture>,
+		wetOptions?: WetStandardOptions,
+	) => {
 		const material = materials.shader({
 			wgsl,
 			uniforms: { power: 1 },
 			...(textures && { textures }),
 			contactShadows: false,
 		});
-		wet?.(material, { porosity: 0.35, roughness: 0.2 });
+		if (wetOptions) wet?.(material, wetOptions);
 		lights.push(material);
 		return material;
 	};
@@ -283,8 +288,18 @@ export function createRooftops(
 			};
 		});
 		draw(plates, metal);
-		draw(lifts, light(liftWgsl), (k) => [(k * 0.618) % 1, 0, 0, 0]);
-		draw(halls, light(hallWgsl), (k) => [bridges[k]?.alongX ? 1 : 0, (k * 0.618) % 1, 0, 0]);
+		draw(lifts, light(liftWgsl, undefined, WET_TARGETS.bridgeCasings), (k) => [
+			(k * 0.618) % 1,
+			0,
+			0,
+			0,
+		]);
+		draw(halls, light(hallWgsl, undefined, WET_TARGETS.bridgeCasings), (k) => [
+			bridges[k]?.alongX ? 1 : 0,
+			(k * 0.618) % 1,
+			0,
+			0,
+		]);
 	}
 	return {
 		power(share) {

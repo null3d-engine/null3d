@@ -11,7 +11,7 @@
 import { math, type QualityPreset, quat, type SketchContext, type Texture } from '@null3d/engine';
 import { EFFECT_LAYER } from '../../lib/layers';
 import { HALF, PITCH, STREET, streetLine } from './layout';
-import type { SkywayWet } from './wet';
+import { type SkywayWet, WET_TARGETS } from './wet';
 
 /** How much ground the plane covers, in meters: past the outer streets into the haze. */
 const GROUND = 4200;
@@ -425,7 +425,7 @@ fn surface(input: SurfaceInput) -> Surface {
 			surfaceMasks: { texture: masks, moss: 0.05, dirt: 0.45, rust: 0.55, wear: 0.3 },
 		}),
 	});
-	wet.apply(steel, { porosity: 0.2, roughness: 0.2 });
+	wet.apply(steel, WET_TARGETS.lampSteel);
 	const shadowCasters = !without.has('shadows');
 	const poleBatch = scene.createInstances(geometry.box(), poles.length, {
 		material: steel,

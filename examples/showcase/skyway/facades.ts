@@ -12,7 +12,7 @@ import type { QualityPreset, SketchContext } from '@null3d/engine';
 import { createFacade } from '../../addons/facades/index';
 import { createRooftops } from './rooftops';
 import { fittings, planSkyline, type Skyline } from './skyline';
-import type { WetApply } from './wet';
+import { WET_TARGETS, type WetApply } from './wet';
 
 /** The tint of the towers' walls by day and at night, as linear colors. */
 const DAY_WALL = [0.34, 0.35, 0.37] as const;
@@ -57,7 +57,7 @@ export function createFacades(
 	});
 	// Rain darkens the walls and lays a satin film over them, so the wet towers take the city's
 	// lights and the sky in their stripes and faces.
-	wet?.(facades.material, { porosity: 0.35, roughness: 0.2 });
+	wet?.(facades.material, WET_TARGETS.facades);
 	const batch = scene.createInstances(geometry.box(), buildings.length, {
 		material: facades.material,
 		values: true,
