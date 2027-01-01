@@ -69,9 +69,15 @@ run('bounce-rest', async () => {
 			engine.postToSketch(message);
 		});
 	await engine.firstFrame;
-	const first = await play(engine, 1);
+	// The light's pipelines build after the first frame, so a first measurement can come before some
+	// of its steps draw. The most draws that two measurements in a row give are those with the light.
+	let first = 0;
+	const rested = await play(engine, WAIT_FRAMES, (count) => {
+		const rests = count < first;
+		first = Math.max(first, count);
+		return rests;
+	});
 	progress(`the first frames drew ${first} times`);
-	const rested = await play(engine, WAIT_FRAMES, (count) => count < first);
 	progress(`the light rests at ${rested} draws`);
 	await tell('wall');
 	const back = await play(engine, WAIT_FRAMES, (count) => count > first);
