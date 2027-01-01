@@ -24,7 +24,12 @@ coarser tier detail (D-382 decision 5 reserves a coarser planting level to the o
 rejected coarser detail), the Island's clear tier sky and the thinner tier grass. With them at
 `f39465275f` the plan run drew the Creek at 6.37 frames a second on WebGPU and 5.25 on WebGL2, and
 the Island at 3.36 and 2.63; the floors are still missed. The diagnostic numbers are kept under
-decision 8 as the evidence for the owner's decision.
+decision 8 as the evidence for the owner's decision. The plan run at `f7d17067ca` (run
+20270101-201131), with the candidate cuts reverted, the plain-tier fixes in and both scenes on the
+engine's prepass choice, had every page settle with no GPU loss and within its memory limit: the
+Creek held 133.5 and 142.5 MiB, the Island 354.9 and 388.5 MiB, and Skyway passed. Only the rates
+still missed their floors: the Creek drew 5.89 frames a second on WebGPU and 3.70 on WebGL2, the
+Island 2.80 and 2.63.
 
 Summary: after the first AAA look and the second pass, the Adreno 619 refused the water add-on's
 WebGPU pipeline with E1307 on the Creek and the Island alike, and both scenes drew far under their
@@ -85,6 +90,7 @@ BrowserStack Automate, running the `small-tablet` plan. The record files are in
 | `207ab4f6d2` (tier coarser meshes, leaf cards and shadow casters) | no E1307, 3.77 fps, scene settled, 151.2 MiB (88.0 textures, 63.2 buffers, 45.3 meshes) | no E1307, 4.57 fps, scene settled, 155.6 MiB | no E1307, 2.74 fps, scene settled 17.4 s after its first frame, 645.5 MiB (184.3 textures, 461.1 buffers, 105.8 meshes) | no E1307, 2.33 fps, GPU lost once, scene not settled (growth 2/2 at 135.2 s), 418.6 MiB |
 | `4312317f02` (no scene buffers for views that draw no scene, Island loads first on both paths) | no E1307, 4.20 fps, scene settled, 148.5 MiB (88.0 textures, 60.5 buffers, 45.7 meshes) | no E1307, 4.50 fps, scene settled, 154.8 MiB | no E1307, 2.31 fps, scene settled 4.7 s after its first frame, 391.3 MiB (188.4 textures, 202.9 buffers, 102.7 meshes) | no E1307, 2.66 fps, scene settled 37.2 s after its first frame, 418.6 MiB (224.8 textures, 193.7 buffers, 106.7 meshes) |
 | `f39465275f` (candidate detail cuts 16, 64 and 8, reverted after; Island prepass restored) | no E1307, 6.37 fps, scene settled, 151.6 MiB, 476k triangles | no E1307, 5.25 fps, scene settled, 154.9 MiB | no E1307, 3.36 fps, scene settled, 389.8 MiB, 188 pipelines, first frame 163.7 s | no E1307, 2.63 fps, scene settled, 418.5 MiB |
+| `f7d17067ca` (candidate cuts reverted; plain-tier fixes, scans not loaded) | no E1307, 5.89 fps, scene settled 34.5 s after its first frame, 133.5 MiB (76.0 textures, 57.5 buffers) | no E1307, 3.70 fps, scene settled 24.8 s after its first frame, 142.5 MiB | no E1307, 2.80 fps, scene settled 6.7 s after its first frame, 354.9 MiB (156.8 textures, 198.1 buffers), 168 pipelines, first frame 153.1 s | no E1307, 2.63 fps, scene settled 35.5 s after its first frame, 388.5 MiB (197.5 textures, 191.0 buffers), 86 pipelines |
 
 The `f17592adbd` and `fa249e0323` WebGL2 pages ran after the WebGPU refusals in the same browser
 session, and the session lost the GPU once, so their rates do not stand as clean measurements.
@@ -265,8 +271,9 @@ and the refusal is not the memory-short refusal in [Driver bug reports](../drive
 Island held 414.4 MiB at the refusal in its own session at `f17592adbd`, more than the 348.4 MiB it
 held when the pipeline built at `3f2ddf2ed9`.
 
-How the data was produced: the eleven builds ran the `small-tablet` plan through BrowserStack
-Automate on the tablet (twelve runs, the last at `f39465275f`, run 20270101-182716), and eight
+How the data was produced: the twelve builds ran the `small-tablet` plan through BrowserStack
+Automate on the tablet (thirteen runs, the last at `f39465275f` run 20270101-182716 and `f7d17067ca`
+run 20270101-201131), and eight
 diagnostic pages ran on the same tablet: four Creek WebGPU cost pages at `00770dee13`, three at
 `94507f0285` and the Island prepass page `20270101-181247` at `f39465275f`. The shader sizes come from `compileMaterial` of the Vite shader
 compiler on this computer. The buffer capture and the prepass and pipeline measurements on a
@@ -429,11 +436,10 @@ Rejected:
 - The wasm size check after the merge of main `e2cc352657` passes with its raised budgets: the
   threaded WebGPU core is 582.7 KB Brotli of 584 KB, the threaded WebGL2 core 568.5 of 569, the
   single WebGPU core 582.1 of 584 and the single WebGL2 core 567.8 of 569.
-- Still owed: the `small-tablet` plan passes on the Galaxy Tab A9 Plus. The Island settles on both
-  paths and holds 389.8 to 418.6 MiB within its limit. The rates still miss their floors. At
-  `4312317f02` the Creek drew 4.20 fps on WebGPU and 4.50 on WebGL2, short of 8, and the Island
-  2.31 and 2.66, short of 5. The last plan run with the candidate detail cuts, `f39465275f` (run
-  20270101-182716), drew the Creek at 6.37 and 5.25 fps and the Island at 3.36 and 2.63. The
-  candidate cuts are reverted, so the rates at this tip are unmeasured on the tablet; the next run
-  measures the tier with its earlier cuts, the Creek's prepass kept, the plain-material fixes and
-  the memory savings of the scans no longer loaded.
+- Still owed: the `small-tablet` plan passes on the Galaxy Tab A9 Plus. At `f7d17067ca` (run
+  20270101-201131) every page settled without a GPU loss and within its memory limit (Creek 133.5
+  and 142.5 MiB, Island 354.9 and 388.5 MiB) and Skyway passed; only the rates missed their
+  floors. The Creek drew 5.89 fps on WebGPU and 3.70 on WebGL2 against 8, and the Island 2.80 and
+  2.63 against 5. With the candidate look cuts the plan at `f39465275f` drew the Creek at 6.37 and
+  5.25 and the Island at 3.36 and 2.63, still short. Whether the owner takes any candidate cut, or
+  a cheaper shading path in the tier, is the next decision.
