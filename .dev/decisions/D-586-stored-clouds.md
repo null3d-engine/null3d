@@ -60,6 +60,11 @@ milliseconds, before this change and with it.
 The three heavy views take 21 to 32% less time. The still view draws from its history, so it costs the
 same. The figures near a tower come from a build just before the change to the end of the march.
 
+Main with the second pass of the Creek and the Island (#961) was then merged in, and the same Mac measured
+both sides again at High. The Island takes 25.1 ms in place of 23.8 on WebGPU, 5% more, in each of three
+rounds. On WebGL2 it takes 50.0 in place of 50.1, from few readings. The Sea of Cloud at sunset takes 64.4
+in place of 87.3 on WebGPU, and 63.0 in place of 85.0 on WebGL2.
+
 A step of the march may go as far as the bubbles say that no tower stands. A test on the CPU found that a
 ray going down could step up to 250 m into the foot of a tower, because the foot widens on the way. The
 way now allows for that. In three views, at most 2 pixels in 10,000 change by more than 8 levels.

@@ -3,7 +3,7 @@
 		"id": "index/showcase-island",
 		"pages": ["index#under the opening paragraph"],
 		"source": "manual",
-		"steps": "Open the examples page with ?demo=island on WebGPU, wait for the first full frame of the default view, capture the canvas at 1280x720 or larger.",
+		"steps": "Open the examples page with ?demo=island on WebGPU, set the quality to High, wait for the first full frame of the default view, capture the canvas at 1280x720 or larger.",
 		"alt": "A hilly Mediterranean island with forests, a beach and a harbour town, drawn by null3D with WebGPU.",
 		"caption": "The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island).",
 		"files": ["examples/showcase/island/", "examples/demos.ts"],
