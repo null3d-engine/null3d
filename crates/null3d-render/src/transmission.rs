@@ -42,8 +42,15 @@ use null3d_gpu::drawlist::{
 };
 
 use crate::frame::RecordError;
+use crate::frame_step::CompileCache;
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::triangle_pass::draw_triangle;
+
+/// The pass that copies the camera's opaque color, and the target with a mip chain that it creates,
+/// which the camera's transparent pass reads.
+pub(crate) const PASS: &str = "Transmission";
+pub(crate) const COLOR: &str = "transmissionColor";
 
 /// The binding of the copy in the frame group of scene pipelines, which the environment's
 /// sampler reads.
@@ -68,6 +75,9 @@ impl TransmissionIds {
     }
 }
 
+/// The draw list's ids of the scene color and depth that the copy reads, and of its target.
+pub(crate) type CopyTextures = (u32, u32, u32);
+
 /// The copy of the camera's opaque color, with its pipeline and bind group.
 #[derive(Debug)]
 pub(crate) struct TransmissionCopy {
@@ -76,6 +86,14 @@ pub(crate) struct TransmissionCopy {
     pipeline: Option<(u32, u32, u32)>,
     /// The scene color and depth textures that the bind group reads, or 0 before it has a group.
     bound: (u32, u32),
+    /// True while some object lets light through.
+    wanted: bool,
+    /// True once the copy's pipeline is built, after the frame whose list created it.
+    built: bool,
+    /// True when the declared passes hold the copy.
+    declared: bool,
+    /// The copy's textures, found once for each compile of the graph.
+    found: CompileCache<CopyTextures>,
 }
 
 impl TransmissionCopy {
@@ -85,7 +103,59 @@ impl TransmissionCopy {
             ids,
             pipeline: None,
             bound: (0, 0),
+            wanted: false,
+            built: false,
+            declared: false,
+            found: CompileCache::default(),
         }
+    }
+
+    /// Turns the copy on while some object lets light through, and off otherwise.
+    pub(crate) fn set_wanted(&mut self, wanted: bool) {
+        self.wanted = wanted;
+    }
+
+    /// True while some object lets light through.
+    pub(crate) fn wanted(&self) -> bool {
+        self.wanted
+    }
+
+    /// Notes whether the copy's pipeline is built.
+    pub(crate) fn note_built(&mut self, built: bool) {
+        self.built = built;
+    }
+
+    /// True while the copy draws for surfaces that let light through. Until then the camera's
+    /// transparent pass leaves them out (`SortedRows::leaves_out_transmission`): a pipeline of theirs
+    /// can be built before the copy's, and would draw them with nothing behind them. The reflections
+    /// and the bounce light make the frame copy the color too.
+    pub(crate) fn draws(&self) -> bool {
+        self.wanted && self.built
+    }
+
+    /// Notes whether the graph's passes hold the copy.
+    pub(crate) fn note_declared(&mut self, declared: bool) {
+        self.declared = declared;
+    }
+
+    /// True while the graph's passes hold the copy.
+    pub(crate) fn declared(&self) -> bool {
+        self.declared
+    }
+
+    /// The copy's textures as the last compile found them.
+    pub(crate) fn found(&self) -> CompileCache<CopyTextures> {
+        self.found
+    }
+
+    /// Keeps the textures that a compile found.
+    pub(crate) fn keep(&mut self, found: CompileCache<CopyTextures>) {
+        self.found = found;
+    }
+
+    /// Waits for the pipeline again, as the scene's targets changed, whose format it draws into.
+    pub(crate) fn restart(&mut self) {
+        self.built = false;
     }
 
     /// Asks `pipelines` for the copy's pipeline into targets of `color_format`, and returns its
@@ -168,10 +238,7 @@ impl TransmissionCopy {
         let Some((pipeline, ..)) = self.pipeline else {
             return Ok(());
         };
-        list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(Op::SetBindGroup, &[0, self.ids.group, 0])?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
-        Ok(())
+        draw_triangle(list, pipeline, self.ids.group)
     }
 
     /// The texel that frame groups bind while no copy draws.

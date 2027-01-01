@@ -36,6 +36,7 @@ use crate::local_exposure::LocalExposure;
 use crate::outline::Outline;
 use crate::output::{Antialias, Output, OutputUniform, SceneColor, ToneMapping};
 use crate::pipelines::{DepthBias, KeptPipeline, PipelineCache, PipelineKey};
+use crate::triangle_pass::draw_triangle;
 
 /// Bytes of the final pass's settings: the output settings, then the vignette's vector, the color
 /// grading table's two, the outline's two and the sharpening's one.
@@ -652,10 +653,7 @@ impl FinalPass {
             self.pipeline
         }
         .expect("the final pass asks for its pipeline before it records");
-        list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(Op::SetBindGroup, &[0, self.ids.group, 0])?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
-        Ok(())
+        draw_triangle(list, pipeline, self.ids.group)
     }
 
     /// Records the second step of the two-step pass inside the render pass that the render graph
@@ -667,10 +665,7 @@ impl FinalPass {
             .as_ref()
             .and_then(|present| Some((present.pipeline?, present.group)))
             .expect("the two-step asks for its present pipeline before it records");
-        list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(Op::SetBindGroup, &[0, group, 0])?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
-        Ok(())
+        draw_triangle(list, pipeline, group)
     }
 
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws

@@ -26,6 +26,7 @@ use crate::frame::{RecordError, UploadArena, create_shared_objects};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::{FALLBACK_IDS, IdRow};
 use crate::pipelines::{DepthBias, KeptPipeline, PipelineCache, PipelineKey};
+use crate::triangle_pass::draw_triangle;
 use crate::view::{Fullscreen, MAX_VIEWS, View};
 
 /// Bytes of the uniform buffer: a block for each view.
@@ -575,13 +576,7 @@ impl FullscreenPasses {
             }
             list.push(Op::SetBindGroup, &[1, pass.maps.group, 0])?;
         }
-        list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(
-            Op::SetBindGroup,
-            &[0, self.ids.first_group + place as u32, 0],
-        )?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
-        Ok(())
+        draw_triangle(list, pipeline, self.ids.first_group + place as u32)
     }
 
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws

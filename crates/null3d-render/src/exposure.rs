@@ -38,6 +38,7 @@ use crate::frame_step::{Feature, FinalStep, StepDevice, StepInput, StepView};
 use crate::graph::Size;
 use crate::id_table::IdRow;
 use crate::pipelines::{BuildsAhead, Created, DepthBias, PipelineCache, PipelineKey};
+use crate::triangle_pass::draw_triangle;
 
 /// How the meter averages the scene's brightness.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -622,9 +623,7 @@ impl FinalStep for ExposurePass {
                             pass_role::label(role, 0),
                         ],
                     )?;
-                    list.push(Op::SetPipeline, &[pipeline])?;
-                    list.push(Op::SetBindGroup, &[0, group, 0])?;
-                    list.push(Op::Draw, &[3, 1, 0, 0])?;
+                    draw_triangle(list, pipeline, group)?;
                     list.push(Op::EndRenderPass, &[])?;
                 }
                 list.push(
