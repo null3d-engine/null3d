@@ -411,6 +411,11 @@ export interface Plants {
 	 * picture.
 	 */
 	fit(lowest: boolean): void;
+	/**
+	 * Draws the fallen leaves and needles or leaves them out: the lowest quality tier draws none,
+	 * and the decal batches are made on the first call that draws them.
+	 */
+	setLitter(on: boolean): void;
 }
 
 /**
@@ -425,7 +430,7 @@ export function createPlants(
 	models: PlantModels,
 	scans: Scans,
 	parts: Pick<CreekParts, 'trees' | 'crowns' | 'litter' | 'shrubs'> = creekParts(),
-	/** True in the lowest quality tier, which draws no litter decals and receives no plant shadows. */
+	/** True in the lowest quality tier, which starts without the litter decals. */
 	lowest = false,
 ): Plants {
 	const sway = createSway(ctx, { wind });
@@ -520,11 +525,19 @@ export function createPlants(
 			});
 		}
 	}
-	// The tier draws no litter decals, so it asks for no decal shaders and draws none.
-	if (parts.litter && !lowest) {
-		createLeafFall(ctx, valley.trees);
-		createNeedleFall(ctx, valley.trees);
-	}
+	// The tier draws no litter decals, so it asks for no decal shaders and draws none until the
+	// tier ends and `setLitter(true)` makes them.
+	const litter: InstanceBatch[] = [];
+	let litterMade = false;
+	const addLitter = (): void => {
+		if (litterMade || !parts.litter) return;
+		litterMade = true;
+		const leaves = createLeafFall(ctx, valley.trees);
+		const needles = createNeedleFall(ctx, valley.trees);
+		if (leaves) litter.push(leaves);
+		if (needles) litter.push(needles);
+	};
+	if (!lowest) addLitter();
 	createGroundStones(ctx, scans);
 	// The ferns, the sedges and the leafy shrubs share one material and one picture of leaves, so they
 	// build one set of programs.
@@ -649,6 +662,10 @@ export function createPlants(
 				batch.setLayers(lowest ? LEAF_LAYER : layers);
 				batch.setReceiveShadows(!lowest);
 			}
+		},
+		setLitter(on) {
+			if (on) addLitter();
+			for (const batch of litter) batch.setActiveCount(on ? batch.count : 0);
 		},
 	};
 }

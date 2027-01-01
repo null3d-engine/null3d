@@ -50,6 +50,7 @@ import { reportLoading } from '../../lib/progress';
 import type { ShadowReach } from '../../lib/shadow-range';
 import { createShowcaseEffects } from '../../lib/showcase-effects';
 import { isMood, type Mood, type MoodMix, moodMix, moodShare } from '../../lib/stage';
+import { tierWishes } from '../../lib/tier-wishes';
 import { createAir } from './air';
 import { createCliff } from './cliff';
 import { createClouds } from './clouds';
@@ -952,18 +953,19 @@ export default defineSketch(async (ctx) => {
 		focus: target,
 		dslr: params.has('dslr'),
 	});
-	/** The fog and shaft wishes that the lowest tier remembers to give back. */
-	let savedFog = true;
-	let savedShafts = true;
+	/** The visitor's fog and shaft wishes, which the lowest tier gives back when it ends. */
+	const wishes = tierWishes(controls);
 	/**
 	 * Lightens the garden in the lowest quality tier without touching the four presets: the air goes
-	 * clear and the lit shafts leave, the sun's shadows harden, and the water draws its lighter
-	 * surface. The plants and the cloud sea have their own tier cuts.
+	 * clear and the lit shafts leave, the far air loses its haze, the sun's shadows harden, the
+	 * probe grid leaves, the depth prepass leaves and the litter decals hide; the water add-on,
+	 * the plants and the cloud sea have their own tier cuts. Each cut comes back when the tier ends.
 	 */
 	const applyTier = (): void => {
 		const cuts = creekTierCuts(tier, sunOpen);
 		disc.angularSize = cuts.angularSize;
 		sun.setShadow(disc);
+		stage.setAerialPerspective(cuts.aerialPerspective);
 		// The tier draws no depth prepass: D-550 measured no gain from it in this garden, and each
 		// pixel saves its write. Above the tier, WebGL2 keeps its prepass and WebGPU draws none.
 		void quality.set({ depthPrepass: tier ? false : ctx.engine.capabilities.tier === 'webgl2' });
@@ -971,16 +973,9 @@ export default defineSketch(async (ctx) => {
 			if (cuts.bounce) bounce.update();
 			else scene.setLightProbeGrid(null);
 		}
-		if (tier) {
-			savedFog = controls.on.fog === true;
-			savedShafts = controls.on.shafts === true;
-			if (savedFog) controls.set('fog', false);
-			if (savedShafts) controls.set('shafts', false);
-		} else {
-			// Shafts first, since a press that turns them on also turns the fog on.
-			if (savedShafts) controls.set('shafts', true);
-			if (savedFog !== (controls.on.fog === true)) controls.set('fog', savedFog);
-		}
+		plants?.setLitter(cuts.litter);
+		if (tier) wishes.enter();
+		else wishes.leave();
 	};
 	if (tier) applyTier();
 	// The lowest quality tier's cuts reach the settings while the page plays, so the scene follows
@@ -1107,7 +1102,7 @@ export default defineSketch(async (ctx) => {
 					showLook(next);
 			}
 			// The lanterns take their look first, since their bounce burns as they do.
-			if (creekTierCuts(tier).bounce) bounce?.update();
+			if (bounce && !tier) bounce.update();
 			film.update(dt);
 			if (VIEW) {
 				const [px, py, pz, tx, ty, tz] = VIEW as [number, number, number, number, number, number];

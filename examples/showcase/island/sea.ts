@@ -111,7 +111,9 @@ export function createSea(
 		},
 	});
 	return {
-		state: ocean.state,
+		get state() {
+			return ocean.state;
+		},
 		update() {
 			ocean.update();
 		},

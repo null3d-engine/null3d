@@ -70,27 +70,25 @@ export const SUN_DISC = { clear: 0.0093, hazy: 0.02 } as const;
 export interface CreekTierCuts {
 	/** The sun's angular size in radians, which softens a shadow's edge as its distance grows. */
 	readonly angularSize: number;
-	/** Whether the scene's fog draws. */
-	readonly fog: boolean;
-	/** Whether the lit shafts draw. */
-	readonly shafts: boolean;
 	/** Whether the fallen leaves and needles draw as decals. */
 	readonly litter: boolean;
 	/** Whether the baked probe grid lights the garden. */
 	readonly bounce: boolean;
+	/** The factor of the air's haze on far objects. */
+	readonly aerialPerspective: number;
 }
 
 /**
  * The Creek's cuts in the lowest quality tier, with `open` the share of clear sky, from 0 under
- * heavy cloud to 1 in full sun: hard sun shadow edges, clear air with no lit shafts, no litter
- * decals and no probe grid. The four presets keep the fuller look.
+ * heavy cloud to 1 in full sun: hard sun shadow edges, no haze on far things, no litter decals and
+ * no probe grid. The shared stage controls and the scene's switches clear the fog and lit shafts
+ * in the tier. The four presets keep the fuller look.
  */
 export function creekTierCuts(tier: boolean, open = 1): CreekTierCuts {
 	return {
 		angularSize: tier ? 0 : SUN_DISC.hazy + (SUN_DISC.clear - SUN_DISC.hazy) * open,
-		fog: !tier,
-		shafts: !tier,
 		litter: !tier,
 		bounce: !tier,
+		aerialPerspective: tier ? 0 : 1,
 	};
 }

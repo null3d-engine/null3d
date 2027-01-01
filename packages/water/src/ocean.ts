@@ -158,7 +158,9 @@ export interface OceanOptions {
 	/**
 	 * A state grid that keeps short ripples, wakes and drifting foam between frames. Give its options
 	 * to make one for this sea, or a grid that `createWaterState` made to share it. Without a grid the
-	 * sea has none and pays nothing.
+	 * sea has none and pays nothing. The lowest quality tier's sea reads no grid and pauses it: a grid
+	 * this sea owns is not made while the tier draws and is made when the tier ends, and a shared grid
+	 * stops updating and reading for this sea until the tier ends.
 	 */
 	readonly state?: WaterState | WaterStateOptions;
 	/**
@@ -195,7 +197,10 @@ export interface Ocean {
 	readonly level: number;
 	/** The bands of the sea, in the order that they sum. */
 	readonly bands: readonly OceanBand[];
-	/** The state grid that the sea reads, when it has one. */
+	/**
+	 * The state grid that the sea reads, when it has one. It is undefined while the lowest quality
+	 * tier draws without a grid that this sea owns.
+	 */
 	readonly state?: WaterState;
 	/** The shore that the sea baked, when it has one. */
 	readonly shore?: OceanShoreState;
@@ -342,12 +347,14 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	if (!(horizon >= reach) || !Number.isFinite(horizon))
 		throw new Error("@null3d/water: an ocean's horizon must be a finite number from its reach up");
 	// The state grid, when the sea has one: its options make one that this sea owns, or a page
-	// shares the grid that it made.
+	// shares the grid that it made. The lowest quality tier starts without the owned grid and
+	// makes it when the tier ends.
+	const stateOptions = options.state && !isWaterState(options.state) ? options.state : undefined;
 	let state: WaterState | undefined;
 	let ownState = false;
 	if (options.state) {
 		if (isWaterState(options.state)) state = options.state;
-		else {
+		else if (!quality.governor.lowest) {
 			ownState = true;
 			state = createWaterState(ctx, options.state);
 		}
@@ -464,11 +471,16 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	const shoreShapeRow: [number, number, number, number] = shore
 		? [shore.shape.period, shore.shape.breakHeight, shore.shape.breakDepth, shore.shape.runUp]
 		: [1, 1, 1, 0];
-	const stateBox: readonly [number, number, number, number] = state
-		? [state.origin[0], state.origin[1], state.size[0], state.size[1]]
-		: [0, 0, 0, 0];
+	const NO_STATE_BOX: readonly [number, number, number, number] = [0, 0, 0, 0];
+	const stateBox = (): readonly [number, number, number, number] =>
+		state ? [state.origin[0], state.origin[1], state.size[0], state.size[1]] : NO_STATE_BOX;
 	let stateLayer = 0;
 	let stateTexture = state?.texture ?? mirror;
+	// The lowest quality tier pauses the state grid: its update and its read stop while the tier
+	// draws, and both come back with the tier's end.
+	let statePaused = quality.governor.lowest;
+	const stateBoxNow = (): readonly [number, number, number, number] =>
+		statePaused ? NO_STATE_BOX : stateBox();
 	// The shore's size is zeroed when its breakers and wash are left out, so the sea reads as a
 	// plain sea without them. The lowest quality tier leaves the shore out at runtime for speed.
 	let shoreDrawn = true;
@@ -507,7 +519,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 				softness,
 				body,
 				absorption: absorbs,
-				stateBox,
+				stateBox: stateBoxNow(),
 				stateLayer,
 				surf,
 				shoreOrigin,
@@ -694,27 +706,40 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	return {
 		level,
 		bands,
-		state,
+		get state() {
+			return quality.governor.lowest ? undefined : state;
+		},
 		shore,
 		get reflectionEvery() {
 			return every;
 		},
 		update() {
-			if (state && state.texture !== stateTexture) {
-				stateTexture = state.texture;
-				stateLayer = stateTexture.layer;
-				const previous = material;
-				material = makeOceanMaterial(0);
-				mesh.setMaterial(material);
-				previous.destroy();
-				if (surfMaterial && surfObject) {
-					const previousSurf = surfMaterial;
-					surfMaterial = makeOceanMaterial(1);
-					surfObject.setMaterial(surfMaterial);
-					previousSurf.destroy();
-				}
+			const lowest = quality.governor.lowest;
+			if (!lowest && !state && stateOptions) {
+				ownState = true;
+				state = createWaterState(ctx, stateOptions);
 			}
-			if (state) {
+			if ((state || stateOptions) && lowest !== statePaused) {
+				statePaused = lowest;
+				const box = stateBoxNow();
+				material.setUniform('stateBox', [...box]);
+				surfMaterial?.setUniform('stateBox', [...box]);
+			}
+			if (state && !lowest) {
+				if (state.texture !== stateTexture) {
+					stateTexture = state.texture;
+					stateLayer = stateTexture.layer;
+					const previous = material;
+					material = makeOceanMaterial(0);
+					mesh.setMaterial(material);
+					previous.destroy();
+					if (surfMaterial && surfObject) {
+						const previousSurf = surfMaterial;
+						surfMaterial = makeOceanMaterial(1);
+						surfObject.setMaterial(surfMaterial);
+						previousSurf.destroy();
+					}
+				}
 				state.update();
 				const layer = state.texture.layer;
 				if (layer !== stateLayer) {

@@ -4,7 +4,7 @@
 // weak GPU to build and draw: no cone gather of the mirror, no white-water strands or bubble lace,
 // no bent view of the bed, no state grid, no rain rings and no ripples that the air raises. The four
 // presets draw the fuller surface in water.wgsl.
-#import null3d::air::{WIND_FULL_HEIGHT, WindAir, wind_reading, wind_steady, wind_surge}
+#import null3d::air::{WIND_FULL_HEIGHT, WindAir, wind_reading, wind_steady}
 #import null3d::color::{luminance}
 #import null3d::noise::{lattice, to_unit, value2}
 #import null3d::reflection::{reflection_uv}
@@ -53,19 +53,9 @@ fn packed_flags() -> i32 {
     return i32(floor(material.flags + 0.5));
 }
 
-/// The layer of the wind field's texture that holds the newest state.
-fn wind_layer() -> i32 {
-    return packed_flags() & 255;
-}
-
 /// 1 when the surface has a wind field, whether or not the field keeps a grid, and 0 otherwise.
 fn wind_field() -> f32 {
     return select(0.0, 1.0, ((packed_flags() >> 18) & 1) == 1);
-}
-
-/// 1 when the foam map's other values turn the flecks into white water, and 0 when not.
-fn foam_solid() -> f32 {
-    return select(0.0, 1.0, ((packed_flags() >> 8) & 1) == 1);
 }
 
 /// 1 when the bed comes from the shapes' own depth, in each vertex's color, and 0 when it comes
@@ -74,30 +64,9 @@ fn bed_from_shape() -> f32 {
     return select(0.0, 1.0, ((packed_flags() >> 9) & 1) == 1);
 }
 
-/// The layer of the state grid's texture that holds the state that its last run wrote.
-fn state_layer() -> i32 {
-    return (packed_flags() >> 10) & 255;
-}
-
-/// The slope that a gust raises in a short ripple of its own, or 0 for water that shows none.
-fn wind_ripple() -> f32 {
-    let rain = floor(material.windRain / 4096.0);
-    return (material.windRain - 4096.0 * rain) / 1024.0;
-}
-
-/// How hard rain falls on the surface, from 0 for none to 1 for a downpour.
-fn rain_amount() -> f32 {
-    return floor(material.windRain / 4096.0) / 2048.0;
-}
-
 /// The meters of the gap to the bed over which the water fades to nothing at a shore.
 fn shore_softness() -> f32 {
     return unpack2x16float(bitcast<u32>(material.softBox)).x;
-}
-
-/// The wind field's box across the ground in meters, and 0 without a field.
-fn wind_box() -> f32 {
-    return unpack2x16float(bitcast<u32>(material.softBox)).y;
 }
 
 /// The share of the water's color that reads the whole way the view runs through it, not its depth.
@@ -126,28 +95,6 @@ var airSettings: texture_2d<f32>;
 // The state grid: height, velocity, foam thickness and foam age. It keeps two states, so its layer
 // holds the one that the last run wrote.
 var surfaceState: texture_2d_array<f32>;
-
-// <wind-sample>
-/// The air at a world place: the wind across the ground in red and blue, the wind's rise in green,
-/// and its speed in alpha, at the height the field's texture holds it. Inside the box the grid's
-/// state gives it, with one read, and the long gusts, which the grid does not hold, add to it.
-/// Outside the box, and on a device that keeps no grid, the steady field gives it, so the air
-/// carries on past the box instead of holding the box's edge.
-fn wind_sample(world: vec3f, origin: vec2f, size: f32, layer: i32, air: WindAir) -> vec4f {
-    if (size > 0.0) {
-        let uv = (vec2f(world.x, world.z) - origin) / size;
-        if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
-            // The grid keeps the air across the ground in red and green, the pressure in blue and
-            // the step of its cycle in alpha.
-            let state = textureSampleLevel(wind, windSampler, uv, layer, 0.0);
-            let across = state.rg + wind_surge(air);
-            return vec4f(across.x, 0.0, across.y, length(across));
-        }
-    }
-    let v = wind_steady(air, vec3f(world.x, WIND_FULL_HEIGHT, world.z));
-    return vec4f(v, length(v));
-}
-// </wind-sample>
 
 const CARRY_CYCLE: f32 = 2.0;
 

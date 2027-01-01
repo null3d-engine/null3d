@@ -3,7 +3,13 @@
 // crowns, with the pines' dry needles, low grass and small stones between them. Both grasses are the
 // grass add-on's, in the garden's own wind. The leaves and the needles are decals: one scatter of each, made in code,
 // which each maple lays down in its own color.
-import { math, type PerspectiveCamera, type Quat, type SketchContext } from '@null3d/engine';
+import {
+	type InstanceBatch,
+	math,
+	type PerspectiveCamera,
+	type Quat,
+	type SketchContext,
+} from '@null3d/engine';
 import { createGrass, type GrassOptions, swayDistanceFor } from '@null3d/grass';
 import type { Wind } from '@null3d/wind';
 import { markPlant } from '../../lib/layers';
@@ -397,8 +403,8 @@ function layScatters<T extends Omit<Scatter, 'color'>>(
 	fallen: readonly T[],
 	image: Uint8Array,
 	colorOf: (scatter: T) => readonly [number, number, number],
-): void {
-	if (fallen.length === 0) return;
+): InstanceBatch | undefined {
+	if (fallen.length === 0) return undefined;
 	const batch = scene.createInstances(geometry.box(), fallen.length, {
 		material: materials.decal({
 			map: textures.fromData({
@@ -424,11 +430,15 @@ function layScatters<T extends Omit<Scatter, 'color'>>(
 		batch.colors?.set([...colorOf(scatter).map((share) => share * shade), 1], row * 4);
 	});
 	markPlant(batch).markDirty();
+	return batch;
 }
 
 /** Lays the fallen leaves on the ground under the maples. */
-export function createLeafFall(ctx: SketchContext, trees: Valley['trees']): void {
-	layScatters(ctx, leafFall(trees), scatterTexels(), ({ color }) => {
+export function createLeafFall(
+	ctx: SketchContext,
+	trees: Valley['trees'],
+): InstanceBatch | undefined {
+	return layScatters(ctx, leafFall(trees), scatterTexels(), ({ color }) => {
 		const [r, g, b] = MAPLE_TINTS[color];
 		const { tint, share } = DRIED;
 		return [
@@ -440,8 +450,11 @@ export function createLeafFall(ctx: SketchContext, trees: Valley['trees']): void
 }
 
 /** Lays the dry needles on the ground under the pines. */
-export function createNeedleFall(ctx: SketchContext, trees: Valley['trees']): void {
-	layScatters(ctx, needleFall(trees), needleTexels(), () => NEEDLE_TINT);
+export function createNeedleFall(
+	ctx: SketchContext,
+	trees: Valley['trees'],
+): InstanceBatch | undefined {
+	return layScatters(ctx, needleFall(trees), needleTexels(), () => NEEDLE_TINT);
 }
 
 /**

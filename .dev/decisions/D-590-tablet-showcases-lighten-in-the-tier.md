@@ -1,20 +1,24 @@
 # D-590: The showcases and the water add-on lighten in the lowest quality tier
 
-Status: decided and built: the water add-on's lighter surface and the Creek's and the Island's tier
-cuts, in the shared stage and the scenes. The tablet at `b46617d14b` started the Creek and the
-Island on WebGPU with no E1307, but the plan's pages did not settle before their measure began and
-their rates missed the floors; the run measured loading, not settled play. The probe grid cut, the
-Creek's prepass cut and the longer wait for a settled scene are built, and the tablet run at the
-next tip is pending.
+Status: decided and built: the water add-on's lighter surface, the shared stage's aerial-perspective
+switch, the Creek's and the Island's tier cuts and the longer wait for a settled page. The tablet at
+`b46617d14b` and at `ef854a534e` built the water pipeline on every page with no E1307. The plan's
+floors are still missed: at `ef854a534e` the settled Creek pages drew 1.16 and 1.35 frames a second,
+the Island 3.60 on WebGPU and 0.78 on WebGL2, and the Island on WebGL2 held 453.2 MiB of its 440.
+The next cuts are being chosen from the per-pass figures below.
 
-Summary: After the first AAA look and the second pass, the Adreno 619 refused the water add-on's
-WebGPU pipeline with E1307, on the Creek and the Island alike, and the scenes drew well under their
-floors in the same impaired sessions. The lowest quality tier now draws a lighter water surface:
-no loops that read the scene depth, no cone gather of the mirror, no white-water strands or bubble
-lace, no bent view of the bed, no state grid, no rain rings and no wind crests. The Creek also clears
-its air and hardens its sun shadows and draws no litter decals, and the Island also clears its haze,
-uses the analytic sky, turns its cloud shade and harbour status off, dries its terrain's shore band
-and thins its far shadow cascades. The four presets keep their look.
+Summary: after the first AAA look and the second pass, the Adreno 619 refused the water add-on's
+WebGPU pipeline with E1307 on the Creek and the Island alike, and both scenes drew far under their
+floors. The lowest quality tier now draws a lighter water surface without the loops that read the
+scene depth, the cone gather of the mirror, the white-water strands, the bubble lace, the bent view
+of the bed, the state grid read, the rain rings and the wind crests. The generated WGSL of the
+lighter surface is 4.05% larger than the WGSL that built at `3f2ddf2ed9`, and its generated GLSL
+fragment is 3.1% smaller; the tablet runs are what confirm that the lighter pipeline builds. The
+Creek also clears its air, loses its far haze, hardens its sun shadows, hides its litter decals,
+drops its probe grid and draws no depth prepass on WebGPU. The Island also clears its haze, uses the
+analytic sky, stops its far sun shadows and its cloud shade, thins its far shadow cascades, drops
+its probe grid, pauses its sea's state grid and lowers its anisotropic filtering. The four presets
+keep their look.
 
 ## Question
 
@@ -33,45 +37,55 @@ tier drop so that the Creek and the Island play there again without moving the f
 ## Data
 
 The Galaxy Tab A9 Plus (SM-X216B, Adreno 619, 4 GB, Android 14, Chrome 152.0.7977.54), through
-BrowserStack Automate, running the `small-tablet` plan. Results and record files are in
-`.dev/tested-devices/galaxy-tab-a9-plus-sm-x216b-chrome/`.
+BrowserStack Automate, running the `small-tablet` plan. The record files are in
+`.dev/tested-devices/galaxy-tab-a9-plus-sm-x216b-chrome/`:
+`20270101-102438` at `3f2ddf2ed9`, `20270101-094440` and `20270101-110253` at `f17592adbd`,
+`20270101-085319` at `fa249e0323`, `20270101-115943` at `b46617d14b` and `20270101-124528` at
+`ef854a534e`.
 
 | Build | Creek WebGPU | Creek WebGL2 | Island WebGPU | Island WebGL2 |
 | --- | --- | --- | --- | --- |
 | `3f2ddf2ed9` (#938) | pass, 12.38 fps, 146.7 MiB | pass, 12.56 fps, 131.8 MiB | pass, 7.78 fps, 348.4 MiB | pass, 5.54 fps, 385.3 MiB |
-| `f17592adbd` (#958) | fail, E1307 on the water material, 1.87 fps | fail, 1.09 fps | fail, E1301 (no WebGPU left) | fail, 0.13 fps |
-| `545eccbe09` (main and the Skyway work) | fail, E1307 twice, 0.46 fps | fail, 0.96 fps | fail, E1307 twice, 0.32 fps | fail, 2.07 fps |
-| `b46617d14b` (the lighter water surface) | no E1307, 0.62 fps, scene not settled | 1.06 fps, scene not settled | no E1307, 0.29 fps, scene not settled | 0.21 fps, GPU lost once, scene not settled |
+| `f17592adbd` (#958) | fail, E1307 on the water material, 1.87 fps, 157.9 MiB | fail, 1.09 fps, 164.8 MiB | E1301, then a repeat run alone with E1307, 0.25 fps, 414.4 MiB | fail, 0.13 fps, 377.9 MiB |
+| `fa249e0323` (main and the Skyway work) | fail, E1307 twice, 0.46 fps, 161.9 MiB | fail, 0.96 fps | fail, E1307 twice, 0.32 fps, 197.0 MiB | fail, 2.07 fps |
+| `b46617d14b` (the lighter water surface) | no E1307, 0.62 fps, scene not settled, 161.2 MiB | 1.06 fps, scene not settled, 166.9 MiB | no E1307, 0.29 fps, scene not settled, 385.3 MiB | 0.21 fps, GPU lost once, scene not settled, 337.6 MiB |
+| `ef854a534e` (probe grid and Creek prepass cuts, 120 s wait) | no E1307, 1.16 fps, scene settled, 160.8 MiB | no E1307, 1.35 fps, scene settled, 165.2 MiB | no E1307, 3.60 fps, scene not settled, 397.0 MiB | no E1307, 0.78 fps, GPU lost once, scene not settled, 453.2 MiB, over 440 |
 
-The `f17592adbd` and `545eccbe09` WebGL2 pages ran after the WebGPU refusals in the same browser
-session, and the session reported 1x1 canvases and lost the GPU once, so their rates do not stand
-as clean measurements. The GPU memory at `545eccbe09` was within the limits: Creek 161.9 to 167.4
-MiB of 192 and the Island 197.0 to 393.6 MiB of 440.
+The `f17592adbd` and `fa249e0323` WebGL2 pages ran after the WebGPU refusals in the same browser
+session, and the session reported 1x1 canvases and lost the GPU once, so their rates do not stand as
+clean measurements.
 
-The run at `b46617d14b` (run 20270101-115943 on the Galaxy Tab A9 Plus) had no E1307: both WebGPU
-pages built the water pipeline and ran. All four Creek and Island pages reported `sceneSettled`
-false, where the run at `3f2ddf2ed9` reported it true: the demo-frames page waits at most 30
-seconds after the first frame for the scene's loading card to clear, and the heavier scenes had not
-cleared it by then. The measure therefore covered loading. On the Creek WebGPU page, the first 14 seconds of the
-per-second series reported no presented and no completed frame, the frame intervals ran up to
-12.5 seconds, and the last six seconds showed 0.5 to 3 frames a second. The thread figures were
-sound: the sketch worker took 26 ms a frame and the render replay 3.4 ms, while the GPU held a
-frame for 1.27 seconds at the median, and the single GPU sample (656 ms) put 557 ms in the prepass
-and 94 ms in the later passes. The Island WebGPU page measured before its trees and town had
-landed (three frames, 617k triangles and 492 draws a frame). The Island WebGL2 page drew 24.5M
-triangles a frame while its growth was under way (2.6M at `3f2ddf2ed9`), with the sketch worker at
-272 ms (182 ms recording) and the render replay at 262 ms; its frames took over two seconds, and the
-GPU went away once. The GPU memory stayed within the limits: Creek 161.2 to 166.9 MiB of 192 and
-the Island 337.6 to 385.3 MiB of 440. Skyway WebGL2, last in the same session, drew 13.18 frames a
-second; Skyway WebGPU was skipped only because the GPU lost on the Island WebGL2 page had not come
-back.
+The run at `b46617d14b` (run 20270101-115943) had no E1307: both WebGPU pages built the water
+pipeline and ran. All four Creek and Island pages reported `sceneSettled` false, where the run at
+`3f2ddf2ed9` reported it true: the demo-frames page waited at most 30 seconds after the first frame
+for the scene's loading card to clear, and the heavier scenes had not cleared it by then. The
+Creek WebGPU page's single GPU sample took 656 ms, of which the depth prepass took 557 ms for 1.26M
+triangles; the run at `3f2ddf2ed9` drew 1.57M triangles through that prepass in 37 ms.
+
+The run at `ef854a534e` (run 20270101-124528) waited up to 120 seconds for the scenes to settle.
+The tier applied on all four pages: `lowestTier` was true, the preset was Low and the render scale
+was 0.38 on the Creek WebGPU page and 0.33 on the others. Both Creek pages settled and both Island
+pages did not. The Creek WebGPU page's frame took 863 ms: the GPU spent 712 ms in the main view's
+opaque pass and 35.6 ms in the reflection view's opaque pass, which draws at a sixteenth of the
+pixels, so the opaque cost follows the pixels and lies in the fragment shading. The later passes
+took 84.6 ms and the shadow cascades 15 ms. The sketch worker took 24 ms a frame and the render
+replay a few milliseconds, so the page's own threads do not limit it. The Island WebGPU page's
+frames took 262 ms, with 250 ms of GPU time: 160 ms in the prepass and 72 ms in the later passes,
+on 1.18M triangles while the scene was still growing. The Island WebGL2 page drew 2.99M triangles a
+frame and held 453.2 MiB, over the 440 limit, and the browser took the GPU away once. Skyway passed
+on both paths (12.31 and 14.40 fps), so the device and session were not impaired.
 
 The refused pipeline is the water add-on's material, `packages/water/src/water.wgsl`, in both
 scenes: custom material 148 at `f17592adbd` and 152 at the branch tip for the Creek, and 152 and 157
 for the Island, as the runner's template probe maps them. It failed twice, the second time alone,
-with `CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN`. The device stayed up.
+with `CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN`, and the device stayed up. `water.wgsl`
+grew between `3f2ddf2ed9` and `f17592adbd` with the first AAA look (#915): it added the loops that
+read the scene depth (`in_view`, `bend_beside`, `fitted_bend`), the white-water strands, the bubble
+lace and the near foam. #958 did not touch it. The full shader has 7 `sceneDistance` reads, 13
+`textureSample`s and 9 loops; the lighter one has 1, 4 and 1.
 
-The generated shaders, compiled with the Vite shader compiler for the material's WebGPU build:
+The generated shaders, compiled with the Vite shader compiler for the material's WebGPU build
+(word 8388646) and its WebGL2 build (word 8388647):
 
 | Shader | WGSL bytes | GLSL fragment bytes |
 | --- | --- | --- |
@@ -80,29 +94,35 @@ The generated shaders, compiled with the Vite shader compiler for the material's
 | `0f6ed7c4a2` water surface | 209,121 | 265,165 |
 | merged main, lighter surface | 154,355 | 187,915 |
 
-The water's own fragment code grew because the first AAA look added the cone gather of the mirror
-with its loops that sample the scene depth, the bent view of the bed with loops over the scene
-depth, the white-water strands, the bubble lace and the near foam. The lighter surface keeps the
-old surface's work and drops those additions, so its fragment is smaller than the one that built at
-`3f2ddf2ed9`. The rest of the growth is the standard material template, which every custom material
-of both scenes built with.
+The lighter WGSL is 6,006 bytes (4.05%) larger than the WGSL that built at `3f2ddf2ed9`, and its
+GLSL fragment is 6,058 bytes (3.1%) smaller. The water's own dropped code accounts for
+209,121 - 154,355 = 54,766 bytes of the difference from the full surface; the standard material
+template's smallest custom-material variant measures 79,856 bytes of WGSL at the tip, so the rest of
+the distance from `3f2ddf2ed9` lies in the shared template and other code that the water material
+includes. The lighter surface is therefore not smaller than the known-good build on the WebGPU path,
+and the exact construct or size limit that the driver refuses is not known. What is known is that
+the lighter pipeline built on the tablet at `b46617d14b` and at `ef854a534e`.
 
-Why it points at the shader and not at memory: the refusal repeats when the pipeline builds alone,
-the Island holds far less GPU memory at the refusal (197 to 394 MiB) than it did when the same
-pipeline built at `3f2ddf2ed9` (348 MiB), and only the water material is refused while the other
-custom materials of the scenes build. This differs from the memory-short refusal in [Driver bug reports](../driver-bugs.md).
+Why the attribution points at the water shader: only the water material was refused, while the
+other custom materials of both scenes built with the same template; the refusal repeated when the
+pipeline built alone; the refusal appeared right after the commit that grew this material's
+fragment; and the lighter surface, which removes the added loops and reads, built on the tablet.
+The GPU memory stayed within the limits on every run except the Island WebGL2 page at `ef854a534e`,
+and the refusal is not the memory-short refusal in [Driver bug reports](../driver-bugs.md): the
+Island held 414.4 MiB at the refusal in its own session at `f17592adbd`, more than the 348.4 MiB it
+held when the pipeline built at `3f2ddf2ed9`.
 
-How the data was produced: the three builds ran the `small-tablet` plan through BrowserStack
-Automate on the tablet. The shader sizes come from `compileMaterial` of the Vite shader compiler
-with the water material's permutation word 8388646 (WebGPU) and 8388647 (WebGL2), on this Mac.
+How the data was produced: the five builds ran the `small-tablet` plan through BrowserStack
+Automate on the tablet. The shader sizes come from `compileMaterial` of the Vite shader compiler on
+this Mac.
 
 ## Look
 
 In the tier the water shows its waves, the foam round stones, a sharp single-tap mirror, the
 caustics and the soft shore, without the white-water strands, the bubble lace, the mirror's gather
-and the bent bed. The Creek's tier air is clear with hard shadow edges and no litter decals; the
-Island's clear air, analytic sky and dry shore band read plainer, as D-382 allows below Low. The
-four presets draw the fuller look unchanged.
+and the bent bed. The Creek's tier air is clear with no far haze, hard shadow edges and no litter
+decals; the Island's clear air, analytic sky and dry shore band read plainer, as D-382 allows below
+Low. The four presets draw the fuller look unchanged.
 
 ## Decision
 
@@ -112,19 +132,33 @@ four presets draw the fuller look unchanged.
    the tier begins or ends, freeing the material it leaves. The lighter surface drops the loops
    that read the scene depth (the mirror's look-aside and the bent view), the cone gather, the
    white-water strands, the bubble lace, the near foam, the state grid read, the rain rings and the
-   wind crests in the fragment.
-2. **The Creek lightens in the tier.** The shared stage's fog and lit shafts turn off, the sun's
-   shadow edges harden (`angularSize` 0), and the litter decals are not created. The existing
-   plants, cloud sea and water cuts stay.
+   wind crests in the fragment. The add-on's own state grid is not made while the tier draws, and a
+   shared grid stops updating and reading for that water until the tier ends. On a tier change the
+   swap takes the live texture of a grid that has resized before the next update. The sea add-on
+   does the same for its owned state grid: it makes none at a tier start, makes it when the tier
+   ends, and pauses a grid it shares.
+2. **The Creek lightens in the tier.** The shared stage's fog and lit shafts turn off and the
+   visitor's wishes come back when the tier ends, the aerial perspective clears, the sun's shadow
+   edges harden (`angularSize` 0), the litter decals hide and are made on demand when the tier
+   ends, the baked probe grid is not loaded and draws no samples, and the WebGPU depth prepass
+   turns off. The existing plants, cloud sea and water cuts stay.
 3. **The Island lightens in the tier.** The shared stage's fog and lit shafts turn off, the aerial
    perspective clears, the sun's shadow edges harden, the physical sky gives way to the analytic
-   sky, the cloud shade turns off, the far shadow cascades draw every eighth frame, the terrain's
-   wet band is left out at creation, the hills' far shadows and the harbour's state grid are left
-   out, and the anisotropic filtering starts at Low's own value. The existing planting and water
-   cuts stay.
-4. **Each cut is undone when the tier ends**, and the scene restores the visitor's fog and shaft
-   wishes. The shared stage gains `setAerialPerspective`, which changes the factor of the air's
-   haze on far objects.
+   sky, the cloud shade turns off and its shadow map is unset, the far shadow cascades draw every
+   eighth frame, the far sun shadows stop (`landShadowSteps` 0), the anisotropic filtering drops to
+   Low's own value of 2 and returns to the sketch's own value of 16 after the tier, the baked probe
+   grid is not loaded, the sea's state grid is deferred or paused, and the terrain's wet band and
+   the hills' far height map are left out when the terrain is made. The existing planting and
+   water cuts stay.
+4. **The live cuts come back when the tier ends and apply on a runtime tier entry.** These are the
+   water and sea surfaces and their state grids, the shared stage's fog, shafts and aerial
+   perspective, the sun's angular size, the cloud shade, the probe grid, the Creek's litter decals
+   and depth prepass, the Island's far sun shadow steps, anisotropic filtering and the engine's own
+   tier settings. Two Island cuts are made only when the terrain is created: the terrain's wet band
+   and the hills' far height map. A runtime tier entry does not remove them, and a tier start keeps
+   the wet band dry after the tier ends; the far height map draws nothing under Low's own zero far
+   shadow steps. The shared stage gains `setAerialPerspective`, which changes the factor of the
+   air's haze on far objects.
 5. **The Creek draws no depth prepass in the tier.** D-550 measured no gain from it in the Creek's
    garden, and each opaque pixel saves its depth write. The Island keeps its prepass, which D-550
    measured at a 68% gain there. The sketch restores its GPU path's own value when the tier ends.
@@ -144,23 +178,31 @@ Rejected:
 - **Only cutting the tier's fog, shadows and decals.** They do not change the water material's
   pipeline, which the tablet refuses at start, whatever the tier draws.
 - **Deferring the fix until a device bisect names the exact construct in the driver.** The lighter
-  surface returns the water's fragment to the size that built on the tablet before the AAA look,
-  and the tier needs its cuts for the frame rate anyway; the pending tablet run confirms it.
+  surface removes the added loops and reads, the tier needs its cuts for the frame rate anyway,
+  and the tablet runs at `b46617d14b` and `ef854a534e` confirm that the lighter pipeline builds.
 
 ## Consequences
 
-- `packages/water/src/water-lowest.wgsl`, `packages/water/src/water.ts` and
-  `packages/water/src/water-lowest.wgsl.d.ts`.
-- `examples/lib/stage.ts` (`setAerialPerspective`).
+- `packages/water/src/water-lowest.wgsl`, `packages/water/src/water.ts`,
+  `packages/water/src/ocean.ts` and `packages/water/src/water-lowest.wgsl.d.ts`.
+- `examples/lib/stage.ts` (`setAerialPerspective`), `examples/lib/tier-wishes.ts` (the visitor's
+  fog and shaft wishes across the tier) and `examples/lib/showcase-effects.ts` (a scene hears the
+  shafts press, so it can refuse it in the tier).
 - `tests/pages/demo-frames.ts` (the wait for a settled scene, 120 seconds).
-- `examples/showcase/creek/` (`parts.ts`, `plants.ts`, `sketch.ts`) and
-  `examples/showcase/island/` (`parts.ts`, `land.ts`, `sketch.ts`).
+- `examples/showcase/creek/` (`parts.ts`, `plants.ts`, `cover.ts`, `sketch.ts`) and
+  `examples/showcase/island/` (`parts.ts`, `land.ts`, `sea.ts`, `sketch.ts`).
 - Tests: `packages/water/src/water.test.ts` (the lighter surface's declarations and missing heavy
-  work), `packages/water/src/cadence.test.ts` (the material swap and restore across a tier change),
-  `examples/showcase/creek/tier.test.ts`, `examples/showcase/island/tier.test.ts` and
-  `examples/lib/stage.test.ts` (the aerial perspective's tier switch).
+  work), `packages/water/src/cadence.test.ts` (the material swap and restore, the live texture of a
+  resized grid, owned and shared state grids in the tier, and the sea's state grid),
+  `examples/lib/tier-wishes.test.ts` and `examples/lib/showcase-effects.test.ts` (the visitor's
+  wishes, the shafts refusal), `examples/showcase/creek/tier.test.ts`,
+  `examples/showcase/island/tier.test.ts` and `examples/lib/stage.test.ts` (the aerial
+  perspective's tier switch). The sketches' handlers for the live cuts, the creation-time cuts and
+  the start ask are not covered by unit tests; the browser smoke and the device run cover them.
 - Docs: [Quality presets](../../docs/concepts/quality-presets.md) describes the scenes' and the
-  water add-on's tier cuts.
-- Still owed: the `small-tablet` plan at the next built tip on the Galaxy Tab A9 Plus, with the
-  three cuts and the longer wait above. If it passes, record its figures here and close the E1307
-  entry in [Driver bug reports](../driver-bugs.md).
+  water add-on's tier cuts, and the water add-on's API reference states what the lighter surface
+  ignores.
+- Still owed: the `small-tablet` plan passes on the Galaxy Tab A9 Plus. At `ef854a534e` the tier
+  applies and the Creek settles, but its frame spends 712 ms in the opaque pass; the next cuts or
+  the next probe must name what that pass draws. The Island's WebGL2 memory went over its limit by
+  13 MiB, and its GPU went away once.

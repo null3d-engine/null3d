@@ -175,7 +175,8 @@ export interface FoamMap {
 	 * Whether the map says how far the foam turns into white water, from 0 to 1: its green channel
 	 * for any water, and its blue channel only for water that a current moves. Without it the water
 	 * reads only the red channel, so a gray picture works as a map. `foamMap` sets it unless every
-	 * obstacle has a `solid` share of 0.
+	 * obstacle has a `solid` share of 0. The lowest quality tier's lighter surface reads the red
+	 * channel alone.
 	 */
 	solid?: boolean;
 	/** The world point that the map's first texel covers, as [x, z] in meters. */
@@ -223,7 +224,8 @@ export interface WaterOptions {
 	/**
 	 * How much of the water a full fleck of foam or white water covers, from 0 to 1. It is 1 by
 	 * default, which draws both thick. A lower value draws the thin foam of a calm stream: the bed
-	 * shows through it, and close up it breaks into lace.
+	 * shows through it, and close up it breaks into lace. The lowest quality tier draws the foam
+	 * plain, without the lace.
 	 */
 	readonly foamOpacity?: number;
 	/** The water's ripples, as a factor of their base height, from 0. It is 1 by default. */
@@ -240,7 +242,8 @@ export interface WaterOptions {
 	 * The slope that the wind raises in short crests of its own, from 0 to 3.99, at a feature of a few tenths
 	 * of a meter. It is 0 by default: the water's waves then run with their clocks alone. A surface
 	 * that asks for it moves with the field's air as the scene's trees do, which suits a body small
-	 * enough that a long swell would read as one flat tilt.
+	 * enough that a long swell would read as one flat tilt. The lowest quality tier's lighter
+	 * surface draws no crests from it.
 	 */
 	readonly windRipple?: number;
 	/**
@@ -301,13 +304,16 @@ export interface WaterOptions {
 	/**
 	 * How hard rain falls on the surface, from 0 for none to 1 for a downpour. Each drop rings the
 	 * surface where it lands, and the rings drift with the current. It is 0 by default, and dry water
-	 * pays nothing for the rings.
+	 * pays nothing for the rings. The lowest quality tier's lighter surface ignores the rain.
 	 */
 	readonly rain?: number;
 	/**
 	 * A state grid that keeps short ripples, wakes and drifting foam between frames. Give its options
 	 * to make one for this water, or a grid that `createWaterState` made to share it. Its current
-	 * defaults to the water bodies' own. Without a grid the surface has none and pays nothing.
+	 * defaults to the water bodies' own. Without a grid the surface has none and pays nothing. The
+	 * lowest quality tier's lighter surface reads no grid: a grid this water owns is not made while
+	 * the tier draws, and a shared grid stops updating and reading for this water until the tier
+	 * ends.
 	 */
 	readonly state?: WaterState | WaterStateOptions;
 }
@@ -334,7 +340,10 @@ export interface Water {
 	readonly windLift: number;
 	/** The bodies of water that the surface draws, in the order that the shapes give. */
 	readonly bodies: readonly WaterBody[];
-	/** The state grid that the surface reads, when it has one. */
+	/**
+	 * The state grid that the surface reads, when it has one. It is undefined while the lowest
+	 * quality tier's lighter surface draws without a grid that this water owns.
+	 */
 	readonly state?: WaterState;
 	/** The frames between two draws of the reflection now. */
 	readonly reflectionEvery: number;
@@ -704,6 +713,8 @@ function stillWind(textures: Textures): { wind: Texture; airSettings: Texture } 
 export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	startWaterMath();
 	const { scene, geometry, materials, textures, render, quality } = ctx;
+	/** True while the lowest quality tier draws the lighter surface, which reads no state grid. */
+	let light = quality.governor.lowest;
 	const level = options.level ?? 0;
 	const waveAmplitude = options.waveAmplitude ?? WAVE_AMPLITUDE;
 	const ripple = options.ripple ?? RIPPLE;
@@ -711,18 +722,25 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	const waveSettings = new Float64Array([level, ripple, waveAmplitude]);
 	let rain = rainAmount(options.rain ?? 0);
 	const bodies = bodyList(options.shapes);
+	const stateSource = options.state;
+	/** Makes the state grid that this water owns, from the options that the page gave. */
+	const makeOwnState = (): WaterState => {
+		const own = stateSource as WaterStateOptions;
+		return createWaterState(ctx, {
+			...own,
+			flow: own.flow ?? bodiesFlow(bodies),
+		});
+	};
 	// The state grid, when the water has one: its options make one that this water owns, or a page
-	// shares the grid that it made.
+	// shares the grid that it made. The lowest quality tier's lighter surface reads no grid, so a
+	// tier start makes none, and a tier entry destroys the water's own.
 	let state: WaterState | undefined;
 	let ownState = false;
-	if (options.state) {
-		if (isWaterState(options.state)) state = options.state;
-		else {
+	if (stateSource) {
+		if (isWaterState(stateSource)) state = stateSource;
+		else if (!light) {
 			ownState = true;
-			state = createWaterState(ctx, {
-				...options.state,
-				flow: options.state.flow ?? bodiesFlow(bodies),
-			});
+			state = makeOwnState();
 		}
 	}
 	const foam = options.foam;
@@ -785,16 +803,16 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			stateLayer,
 			wind !== undefined,
 		);
-	const stateBox: readonly [number, number, number, number] = state
-		? [state.origin[0], state.origin[1], state.size[0], state.size[1]]
-		: [0, 0, 0, 0];
+	/** The grid's box now, or zero while the water has no grid. */
+	const stateBoxOf = (): readonly [number, number, number, number] =>
+		state ? [state.origin[0], state.origin[1], state.size[0], state.size[1]] : [0, 0, 0, 0];
 	const causticLight: [number, number, number] = [0, 0, 0];
 	/**
 	 * The material that draws the surface with `wgsl`: the full surface above the lowest quality
 	 * tier, and the lighter one that the tier's weak GPUs build and draw. Both read the same
 	 * uniforms and textures.
 	 */
-	const makeMaterial = (wgsl: typeof waterShader | typeof waterLowestShader) =>
+	const makeMaterial = (lowest: boolean) =>
 		materials.shader({
 			color: '#ffffff',
 			roughness: 0.03,
@@ -810,7 +828,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			attenuationDistance,
 			// The shape's bed rides in the vertex colors, which the material reads there.
 			...(bedFromShape && { vertexColors: true }),
-			wgsl,
+			wgsl: lowest ? waterLowestShader : waterShader,
 			// The water's depth comes from the scene's own bed behind each pixel, or from the shapes.
 			sceneInputs: ['sceneDepth'],
 			textures: {
@@ -822,7 +840,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 				surfaceState: stateTexture,
 			},
 			uniforms: {
-				stateBox,
+				stateBox: stateBoxOf(),
 				caustics: [...causticLight],
 				flags: currentFlags(),
 				absorption: absorption(attenuationColor, attenuationDistance),
@@ -838,9 +856,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 				windOrigin: wind?.origin ?? [0, 0],
 			},
 		});
-	/** True while the lowest quality tier draws the lighter surface. */
-	let light = quality.governor.lowest;
-	let material = makeMaterial(light ? waterLowestShader : waterShader);
+	let material = makeMaterial(light);
 	let meshBytes = 0;
 	const surfaces = arrays.map((shape) => {
 		meshBytes += meshArrayBytes(shape);
@@ -909,7 +925,32 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		const lowest = quality.governor.lowest;
 		if (lowest === light) return;
 		light = lowest;
-		const next = makeMaterial(light ? waterLowestShader : waterShader);
+		// A resized grid or a new wind texture may have landed since the last frame, and the old
+		// texture is destroyed: take the live ones before the material is built.
+		if (state && state.texture !== stateTexture) {
+			stateTexture = state.texture;
+			stateLayer = stateTexture.layer;
+		}
+		if (wind && wind.texture !== windTexture) windTexture = wind.texture;
+		if (lowest) {
+			// The lighter surface reads no grid, and the tier's start made none.
+			if (ownState && state) {
+				state.destroy();
+				state = undefined;
+				ownState = false;
+				stateTexture = calm.wind;
+				stateLayer = 0;
+			}
+		} else if (stateSource && !state) {
+			if (isWaterState(stateSource)) state = stateSource;
+			else {
+				ownState = true;
+				state = makeOwnState();
+			}
+			stateTexture = state.texture;
+			stateLayer = stateTexture.layer;
+		}
+		const next = makeMaterial(lowest);
 		for (const { object } of surfaces) object.setMaterial(next);
 		material.destroy();
 		material = next;
@@ -1007,28 +1048,30 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		ripple,
 		windLift: wind ? LIFT.height * waveAmplitude : 0,
 		bodies,
-		state,
+		get state() {
+			return state;
+		},
 		get reflectionEvery() {
 			return every;
 		},
 		update() {
+			const lowest = quality.governor.lowest;
 			// A grid that changed its size has a texture of its own now, so the surface takes it.
+			// The lighter surface reads no grid, so the grid rests while the tier draws: a tier
+			// start makes none, and a shared grid stops updating for this water.
 			if (state && state.texture !== stateTexture) {
 				stateTexture = state.texture;
 				stateLayer = stateTexture.layer;
-				material.setMaps({ surfaceState: stateTexture });
-				// A new grid's texture starts on its first layer, which the shader reads in the
-				// frame that runs it.
-				material.setUniform('flags', currentFlags());
-				material.setUniform('stateBox', [
-					state.origin[0],
-					state.origin[1],
-					state.size[0],
-					state.size[1],
-				]);
+				if (!lowest) {
+					material.setMaps({ surfaceState: stateTexture });
+					// A new grid's texture starts on its first layer, which the shader reads in the
+					// frame that runs it.
+					material.setUniform('flags', currentFlags());
+					material.setUniform('stateBox', [...stateBoxOf()]);
+				}
 			}
 			// The state grid packs this frame's pushes before the surface reads its newest state.
-			if (state) {
+			if (state && !lowest) {
 				state.update();
 				if (state.texture.layer !== stateLayer) {
 					stateLayer = state.texture.layer;
@@ -1054,7 +1097,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			// The lowest quality tier draws the reflection in every 16th frame at rest, and gives the
 			// budget back when it leaves. The host calls a feature only when a setting changes, so the
 			// tier's own state is read here, where it costs a comparison.
-			cadence.lowest(quality.governor.lowest);
+			cadence.lowest(lowest);
 			cadence.follow();
 			// The add-on draws its own debug view: each body's bounds at the water's surface.
 			if (debugBounds) {
