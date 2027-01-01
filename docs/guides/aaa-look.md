@@ -368,7 +368,7 @@ These techniques are not in the engine. Each row says what works today instead. 
 | Clouds in front of hills | Marched clouds draw in the sky behind the scene. A cloud sea in front needs a sky layer or a custom effect |
 | Rainbow | `scene.setSkyLayer` can draw an arc in the sky |
 | Lightning that lights clouds, fog and land together | A drawn bolt stands in for lightning. No flash lights the scene |
-| Dry ground under roofs, and snow with tracks | Keep emitters and wet ground out of covered places by hand |
+| Dry ground under roofs | The weather add-on's `roofs` keeps rain off covered ground. A scene leaves the wet ground and the splashes under them out itself |
 
 ### Surfaces, materials and weather
 

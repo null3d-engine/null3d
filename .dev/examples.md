@@ -72,7 +72,7 @@ Until the first npm release, the website builds the engine from the submodule in
 
 The examples page is the clone's own layout of the demos. The website has a layout of its own and does not use this page.
 
-- In a wide window, a sidebar at the left lists the demos by group. The groups come in the order of `DEMO_GROUPS` in `examples/demos.ts`, and a group with no demos does not show. Each link gives the demo's title and its scene, and a small "loads files" tag marks a demo with an `assets` field. The panel at the right runs the demo that `?demo=<name>` names. Its canvas fills the panel. A compact chip at the top left gives the demo's title, and pressing it opens the demo's about sheet (the title, its scene, its summary, its code link and its credits). The sheet is a centred dialog on a mouse and a bottom sheet on a finger; it scrolls inside, closes by its button, Escape or a press beside it, and keeps the focus inside while it is open. The scene under it never moves.
+- In a wide window, a sidebar at the left lists the demos by group. The groups come in the order of `DEMO_GROUPS` in `examples/demos.ts`, and a group with no demos does not show. Each link gives the demo's title and its scene, and a small "loads files" tag marks a demo with an `assets` field. The panel at the right runs the demo that `?demo=<name>` names. Its canvas fills the panel. A compact chip at the top left gives the demo's title, and pressing it opens the demo's about sheet (the title, its scene, its summary, its code link and its credits). The sheet is a centered dialog on a mouse and a bottom sheet on a finger; it scrolls inside, closes by its button, Escape or a press beside it, and keeps the focus inside while it is open. The scene under it never moves.
 - In a window narrower than 768 CSS pixels, the sidebar is a drawer. A menu button in a bar at the top opens it. The drawer slides in below the bar, so the same button closes it. Escape, a tap beside the drawer and a pick close it too. The chip stays small there, to leave the canvas clear.
 - Without `?demo=`, the panel shows a short welcome and starts no engine. A page that ran a demo at once would start an engine on every visit, before the reader picks one.
 - The about sheet's "View code" opens the demo's code on the main branch in a new tab.
@@ -184,7 +184,7 @@ The reasons are:
 | `examples/lib/objects.ts` | The Island's scanned furniture, pots and lamps |
 | `examples/lib/builder.ts` | `Builder`, for walls, arches, roofs and poles |
 
-A demo that never uses a kind of light names it in its entry's `leaveOut`. On a software GPU, the light grid demo drew in 36 s with four kinds left out, and in 76 s with none.
+A demo that never uses a kind of light names it in its entry's `leaveOut`. The light grid demo leaves out the four kinds it never draws, and it draws at Low on the software GPU ([D-592](decisions/D-592-small-demos-on-swiftshader.md)).
 
 The post effects demo sets its warm and cool grades from lift, gamma and gain in code, through the grading controls. A job worker bakes each grade into a table. Tables loaded from files belong in the planned demo of asset loading.
 

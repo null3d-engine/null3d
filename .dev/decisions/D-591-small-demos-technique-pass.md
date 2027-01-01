@@ -1,4 +1,4 @@
-# D-590: The small demos' technique pass, and the Ultra hero tile on the software GPU
+# D-591: The small demos' technique pass, and the Ultra hero tile on the software GPU
 
 Status: decided and built.
 
@@ -34,10 +34,11 @@ size?
 | Local mist (`volumes`) | Light shafts: two boxes of thicker air along the path, `[8, 3, 14]` m and `[9, 3.4, 16]` m, at densities 0.02 and 0.018 with noise 0.55 and 0.6 | `volumes` in `scene.setFog`, drawn by the volumetric fog that the demo already sets |
 | Wet roads and walls, puddle rings | Rain: the weather add-on's wet asphalt with rain at 1 and puddles at coverage 0.62, and the front walls wet by `wet.apply` | `createWetGround` and `wet.apply(wall, { porosity: 0.65, roughness: 0.24 })` |
 | Wet ground and stones | Positional sound: the storm soaks the scanned moor and its standing stones | `wetness: { amount: 0.85, porosity: 0.75, roughness: 0.18 }` on the ground, and `{ amount: 0.8, porosity: 0.65, roughness: 0.16 }` on the stone |
-| Soft lamps | Projected decals: the four street lamps cast shadows with soft edges; Animated fire helper: a fire that casts shadows has soft edges | `castShadows: true, shadow: { angularSize: 0.07 }` on the lamps, and on the fire's light; the temple braziers cast shadows |
+| Soft lamps | Projected decals: the street lamps cast shadows with soft edges; the fire helper: a fire that casts shadows has soft edges, and the temple's braziers cast theirs. High's atlas holds 16 tiles and a point light takes 6, so at High two of the four lamps or braziers get tiles; all four draw theirs at Ultra, and none at Low or Medium, where point light shadows are off | `castShadows: true, shadow: { angularSize: 0.07 }` on the lamps, and on the fire's light |
 | Stains, gloss films and grime | Projected decals: damp stains sink into the plaster and gloss it, grime only darkens it, and two gloss films lie around the puddles | Decal `mode: 'stain'` for the sill stains, `'multiply'` for the grime, and `'gloss'` with roughness 0.12 for the sheen |
 | Surface masks | Relief maps: the brickwork and the sandstone caps weather by a mask made in code, with dirt in the mortar, wear on the brick edges and moss on the caps | `surfaceMasks` with moss, dirt and wear; the brick mask has occlusion, curvature, porosity and lowness, and so does the stone mask |
 | Particle lights | Particles: the campfire's smoke is lit by the scene, and the embers carry point lights | `lit: true` on the smoke, already set; `lights: { count: 3, intensity: 2, range: 4 }` on the embers |
+| Capsule shadows | Animated characters: the Knight carries one capsule that darkens the ambient light at its feet on the snow | `scene.setCapsuleShadows` each frame with the Knight's place: radius 0.4 m, from 0.4 m to 1.9 m above the snow, its 2.31 m height |
 
 The wet and the dry shading of the rain demo and the sound demo use standard `wetness`, whose
 porosity and roughness now come from the engine's wetness rules. The scanned surface helper takes
@@ -54,23 +55,27 @@ texel, so a 4,096-texel tile takes 64 MiB, and Low's two cascades of 1,024 texel
 | --- | --- | --- | --- | --- |
 | Real GPU | Ultra | none | 4 cascades of 4,096 texels and the hero tile | 4,096 |
 | Software GPU, before | Low | 16 MiB | Halved until they fit: the hero tile is halved to 1,024 | 1,024, the same as `demo-hero-shadow-tile-1024` |
-| Software GPU, now | Low | 80 MiB, raised by the page | Low's 2 cascades of 1,024 texels and the hero tile; 68 MiB in all | 4,096 |
+| Software GPU, now | Low | 72 MiB, raised by the page | Low's 2 cascades of 1,024 texels and the hero tile; 68 MiB in all | 4,096 |
 
 The image page takes `?shadowMemoryMiB=<MiB>`, which it passes as `raiseLimits.shadowMemoryMiB` to
 `createEngine`. A raised limit holds on each preset whose own is lower, so it changes nothing at
-Ultra. The test names it on SwiftShader alone.
+Ultra. The test names it on SwiftShader alone. The page asks for 72 MiB, Medium's own limit in
+D-553's table, which holds the 68 MiB the maps take with 4 MiB to spare. The hero-shadow scene has
+no spot or point lights, so its atlas is the hero's one layer of 64 MiB.
 
 ### Time limits and Low
 
-- `light-grid` and `real-light` drop their `timeoutSeconds: 120` to the default 60. `light-grid`
-  also draws at Low on the software GPU (`swiftShaderSwitches: ['preset=low']`), where the probe
-  grid still lights the shade, since every preset draws probe grids.
+- `light-grid` and `real-light` take the default 60 s wait, in place of the 120 s they first set.
+  `light-grid` draws at Low on the software GPU (`swiftShaderSwitches: ['preset=low']`), where the
+  probe grid still lights the shade, since every preset draws probe grids.
 - `terrain` leaves out its shrubs and flowers at Low, which is the preset the software GPU and
   phones draw. The demo's setup on a software GPU took 8 s in place of 19 s. Its phone start is not
   measured, so the demo claims no start for it.
-- The earlier commit that lowered the other demos' limits (`water` to 180 s, `ocean` to 180 s,
-  `hero-shadow` to 60 s, `light-shafts` to 300 s, `character` to 60 s, `vegetation-wind` to 180 s)
-  is unchanged; every limit is at or below the one main holds.
+- Every demo that main holds keeps main's `timeoutSeconds`. An earlier commit on the branch raised
+  some of them and then returned each one to at most main's figure, so no demo's limit is above
+  main's now: `light-grid` and `real-light` are the only entries without a main figure, and both
+  take the 60 s default.
+- The other demos that draw a lighter preset on the software GPU, and the reasons, are in D-592.
 
 ## Look
 
@@ -88,5 +93,6 @@ Ultra test's hero tile whole.
   on the devices that draw them; they are owed to the Mac and CI runs.
 - The recorded shader word list and the pipeline lists are recorded again on the final demos, since
   the new materials and lights add words.
+- D-592 records the lighter presets that fifteen small demos draw on SwiftShader.
 - The start of each changed demo, the frame rate at High, and the phone start of the terrain demo are
   measured by the coordinator's runs.
