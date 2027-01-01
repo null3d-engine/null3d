@@ -475,6 +475,7 @@ impl TaaPass {
     /// Records the resolve's bind group, which reads the scene's color, depth and motion, the
     /// histories and the opaque-only copy, and the copy's, which reads the resolve's target. The
     /// opaque-only step reads the scene's color through a group of its own.
+    #[optimize(size)]
     fn bind(&self, list: &mut DrawList, sources: TaaSources) -> Result<(), RecordError> {
         let ids = self.ids;
         let layout = if self.multisampled {

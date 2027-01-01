@@ -318,6 +318,7 @@ export async function startDemo({
 			largeWorld: demo.largeWorld,
 			leaveOut: demo.leaveOut,
 			hdr: demo.hdr,
+			hdrDisplay: demo.hdrDisplay,
 			momentTransparency: demo.momentTransparency,
 			targetFps: demo.targetFps,
 			transparent: behind,

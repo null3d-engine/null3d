@@ -272,6 +272,7 @@ impl SubsurfacePass {
 
     /// Records each step's bind group: the across step reads the skin pass's target, and the down
     /// step reads it with the across step's target and the scene's color and depth.
+    #[optimize(size)]
     fn bind(&self, list: &mut DrawList, sources: SubsurfaceSources) -> Result<(), RecordError> {
         let ids = self.ids;
         let block = |step: usize| {

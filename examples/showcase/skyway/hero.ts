@@ -26,14 +26,20 @@ import { COCKPIT, CONSOLE, createCanopy, createCanopyOverlay, createShell, FITTI
 import { createCockpit } from './cockpit';
 import { createConsole } from './console';
 import {
+	type Bridges,
 	CHASE,
 	CHASE_DISTANCE,
 	CHASE_TILT,
 	type ChaseView,
+	type Crossing,
 	cityTowers,
 	createSight,
+	easeChase,
 	type Flight,
+	flightBridges,
 	fly,
+	forgetCrossing,
+	keepOffBridges,
 	keepOut,
 	type Sight,
 	type Stick,
@@ -41,6 +47,7 @@ import {
 	type Towers,
 } from './drive';
 import { HERO_LAYER } from './layout';
+import { WET_TARGETS, type WetApply } from './wet';
 
 /** The layers of the car's own meshes: the effect layer, as the rest of what flies, and the layer
  * that the road's mirror camera draws on its own. */
@@ -54,6 +61,8 @@ const SCALE = 2.2;
 const SEAT = [0, 1.04, -0.28] as const;
 /** The middle of the glass bubble, in the body's own units. */
 const BUBBLE_MIDDLE = [0, 0.92, -0.05] as const;
+/** Where the canopy's hoops stand along the body, in the body's own units. */
+const HOOPS = [0.52, -0.72] as const;
 /** How long the camera takes to fly into the seat or back out behind the car, in seconds. */
 const TRANSITION = 0.9;
 /** How high the camera's path rises over the canopy on its way in or out, in meters. */
@@ -134,6 +143,8 @@ fn surface(input: SurfaceInput) -> Surface {
 export interface Hero {
 	/** The car's world pose, which a splash or steam effect hangs under. */
 	readonly group: Group;
+	/** The places behind the two engine nozzles, which the light trails follow. */
+	readonly nozzles: readonly Group[];
 	/** Where the camera sits now. */
 	readonly view: View;
 	/** How fast the car flies across the ground, in meters a second, which its engine's pitch follows. */
@@ -174,7 +185,8 @@ export interface HeroStart {
 /**
  * Builds the hero car, and puts it where the opening shot leaves it. `focus` is the point that the
  * lens focuses on, which the car keeps while the user drives. `towers` is what the camera keeps the
- * car in sight of; a proof can leave out a tower that the car must not see.
+ * car in sight of; a proof can leave out a tower that the car must not see. The car flies over or
+ * under the `bridges`.
  */
 export function createHero(
 	ctx: SketchContext,
@@ -182,6 +194,8 @@ export function createHero(
 	start: HeroStart,
 	focus: [number, number, number],
 	towers: Towers = cityTowers(),
+	bridges: Bridges = flightBridges([]),
+	wet?: WetApply,
 ): Hero {
 	const { scene, geometry, materials, page, input } = ctx;
 	const group = scene.createGroup({ name: 'hero' });
@@ -201,7 +215,16 @@ export function createHero(
 		clearcoat: 1,
 		clearcoatRoughness: 0.12,
 	});
-	scene.createMesh({ mesh: createShell(ctx), material: paint, parent: body, layers: BODY_LAYERS });
+	// Rain beads on the paint and the steel hoops: the body darkens a little and its film sharpens,
+	// while the hoops take the same wetness as the city's steel.
+	wet?.(paint, WET_TARGETS.heroPaint);
+	scene.createMesh({
+		mesh: createShell(ctx),
+		material: paint,
+		parent: body,
+		layers: BODY_LAYERS,
+		receiveShadows: true,
+	});
 	// The cockpit's seat, yoke and dashboard. The car's own lamps sit a meter from them, so they
 	// would light them far brighter than the city does: they take no light, and keep a dark shade.
 	const fittings = materials.unlit({ color: '#0c1118' });
@@ -235,6 +258,24 @@ export function createHero(
 		layers: BODY_LAYERS,
 		castShadows: false,
 	});
+	// Two steel hoops hold the glass, which frame the view from the seat. Each follows the bubble's
+	// own outline at its place along the car, and its lower half lies inside the body.
+	const hoop = geometry.torus({ radius: 1, tube: 0.022, radialSegments: 8, tubularSegments: 48 });
+	const steel = materials.standard({ color: '#20262e', roughness: 0.35, metalness: 0.8 });
+	wet?.(steel, WET_TARGETS.heroHoops);
+	for (const z of HOOPS) {
+		const [halfX, halfY, halfZ] = [1.45 / SCALE, 0.85 / SCALE, 2.45 / SCALE];
+		const share = Math.sqrt(1 - ((z - BUBBLE_MIDDLE[2]) / halfZ) ** 2);
+		scene.createMesh({
+			mesh: hoop,
+			material: steel,
+			position: [0, BUBBLE_MIDDLE[1], z],
+			scale: [halfX * share, halfY * share, 0.6],
+			parent: body,
+			layers: BODY_LAYERS,
+			castShadows: false,
+		});
+	}
 	// The glass carries the weather add-on's drops: beads that slide and leave trails, and a wiper
 	// that clears them now and then. The overlay is a blended surface over the canopy, so the car's
 	// paint and reflections stay under it.
@@ -258,6 +299,9 @@ export function createHero(
 			castShadows: false,
 		});
 	}
+	const nozzles = [-1, 1].map((side) =>
+		scene.createGroup({ parent: body, position: [side * 0.34, 0.36, -2.1] }),
+	);
 	const engineLight = scene.createPointLight({
 		position: [0, 0.55, -2.6],
 		color: '#4fb8ff',
@@ -366,6 +410,9 @@ export function createHero(
 	const stick: Stick = { throttle: 0, steer: 0, lift: 0 };
 	/** The on-screen pad's wishes, which a touch screen drives with. */
 	const pad: Stick = { throttle: 0, steer: 0, lift: 0 };
+	/** The bridges that the driven car and its camera pass now. */
+	const crossing: Crossing = { bridge: -1, way: 1 };
+	const cameraCrossing: Crossing = { bridge: -1, way: 1 };
 	/** Adds a key pair's wish to the pad's, within -1 to 1. */
 	const wish = (plus: boolean, minus: boolean, touch: number): number =>
 		math.clamp((plus ? 1 : 0) - (minus ? 1 : 0) + touch, -1, 1);
@@ -498,9 +545,11 @@ export function createHero(
 			dt,
 			aim,
 		);
-		chase.x += (aim.x - chase.x) * k;
-		chase.y += (aim.y - chase.y) * k;
-		chase.z += (aim.z - chase.z) * k;
+		// The camera passes a bridge on the car's side of it, and eases onto that way with the rest.
+		// The place is worked out anew in each frame, so the limit holds whole and the easing
+		// below keeps the camera from a jump.
+		keepOffBridges(aim, bridges, cameraCrossing, Number.POSITIVE_INFINITY, crossing);
+		easeChase(chase, aim, k, dt);
 		// The camera never sits inside a tower, though the car may hug one.
 		keepOut(chase, towers);
 		// The look lies ahead of the car while the camera sits at its usual distance, and only a
@@ -546,6 +595,7 @@ export function createHero(
 
 	return {
 		group,
+		nozzles,
 		get speed() {
 			return speed;
 		},
@@ -594,6 +644,9 @@ export function createHero(
 			flight.yaw = yaw;
 			flight.speed = speed;
 			flight.climb = 0;
+			// Auto may have carried the car to the other side of a bridge since the last spell.
+			forgetCrossing(crossing);
+			forgetCrossing(cameraCrossing);
 			// The sight starts at rest, so a tower the first frame crosses asks for a fresh pull
 			// rather than one that the last spell at the wheel left half-eased.
 			sight = createSight(orbit.distance);
@@ -613,7 +666,7 @@ export function createHero(
 			behind.turn = orbit.turn;
 			behind.tilt = CHASE_TILT + orbit.tilt;
 			behind.distance = orbit.distance;
-			fly(flight, stick, dt, towers, view === 'chase' ? behind : undefined);
+			fly(flight, stick, dt, towers, view === 'chase' ? behind : undefined, bridges, crossing);
 			vec3.set(at, flight.x, flight.y, flight.z);
 			yaw = flight.yaw;
 			// The car banks into a turn and lifts its nose as it climbs.

@@ -2170,7 +2170,13 @@ function checkSameEngine(
 function batchOnlyShading(shading: number): string | undefined {
 	if (shading === C.SHADING_SPRITE) return 'sprite';
 	if (shading === C.SHADING_LINE || shading === C.SHADING_LINE_LIT) return 'line';
-	if (shading === C.SHADING_PARTICLE) return 'particle';
+	if (
+		shading === C.SHADING_PARTICLE ||
+		shading === C.SHADING_PARTICLE_LIT ||
+		shading === C.SHADING_PARTICLE_STRIP ||
+		shading === C.SHADING_PARTICLE_STRIP_LIT
+	)
+		return 'particle';
 	return undefined;
 }
 
@@ -6219,7 +6225,8 @@ export class Scene implements ViewHolder {
 	 * moves and colors at the particle's age in closed form. The `@null3d/particles` add-on's
 	 * emitters fill it; use the add-on rather than this call. The first call downloads the particle
 	 * code. Throws E1108 for a capacity that is not a whole number from 1 to 4,194,304, or when the
-	 * scene holds 256 particle buffers already, and E1406 when the particle code does not download.
+	 * scene holds 256 particle buffers already, E1217 for a `map` with `joined`, and E1406 when the
+	 * particle code does not download.
 	 */
 	async createParticleBuffer(options: ParticleBufferOptions): Promise<ParticleBuffer> {
 		const call = 'createParticleBuffer';
@@ -6238,10 +6245,20 @@ export class Scene implements ViewHolder {
 				`${call}() found ${C.PARTICLE_MAX_SYSTEMS} particle buffers in the scene, the most it holds. Destroy one first.`,
 			);
 		makers.materials.shaders.need('particles');
+		const { lit, joined } = options;
+		if (joined && options.map)
+			throw new EngineError(
+				'E1217',
+				`${call}() got a map for joined particles, which draw as one strip and take none. Leave out the map, or leave out joined to draw each particle with it.`,
+			);
+		if (joined) makers.materials.shaders.need('joined_particles');
+		else if (lit) makers.materials.shaders.need('lit_particles');
+		const strip = lit ? C.SHADING_PARTICLE_STRIP_LIT : C.SHADING_PARTICLE_STRIP;
+		const quads = lit ? C.SHADING_PARTICLE_LIT : C.SHADING_PARTICLE;
 		const particles = await loadParticles(call);
 		const additive = options.blending !== 'normal';
 		const material = makers.materials.create(
-			C.SHADING_PARTICLE,
+			joined ? strip : quads,
 			{
 				alphaMode: 'blend',
 				blending: additive ? 'additive' : 'normal',

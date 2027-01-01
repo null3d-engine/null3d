@@ -958,6 +958,10 @@ pub mod layout {
     /// first sample it reads with `textureLoad`. Only WebGPU has it: the one-sample copy binds as
     /// [`VIEW_COPY`] does.
     pub const PARTICLE_DEPTH_MS: u32 = 35;
+    /// Group 0 of the lit particle templates: the entries of [`FRAME`] that light a particle, which
+    /// the vertex stage reads: the frame's values, the shared array of light tables, the shadow map
+    /// with its settings, the light probe grid's texture, and their two samplers.
+    pub const PARTICLE_FRAME: u32 = 77;
     /// Group 0 of the motion pass's pipelines: [`DEPTH`]'s bindings, then the motion block at
     /// binding 4 and the last frame's joint texture at 5. On WebGL2 the texture at 5 also holds
     /// the last frame's morph weights after its joints, and the group holds the last frame's
@@ -2257,6 +2261,19 @@ pub mod template {
     /// [`PARTICLE_DEPTH`] from a multisampled depth, whose first sample it reads, with the layout
     /// [`PARTICLE_DEPTH_MS`](super::layout::PARTICLE_DEPTH_MS). Only WebGPU has it.
     pub const PARTICLE_DEPTH_MS: u32 = 56;
+    /// [`PARTICLE`] lit by the scene at each corner of its quads. The bind group of index 0 is the
+    /// view's group of layout [`PARTICLE_FRAME`](super::layout::PARTICLE_FRAME), whose textures the
+    /// vertex shader reads, and the block of the view in the system's group also holds the
+    /// system's lamps.
+    pub const PARTICLE_LIT: u32 = 143;
+    /// [`PARTICLE_LIT`] with a flipbook atlas, bound as for [`PARTICLE_MAP`].
+    pub const PARTICLE_LIT_MAP: u32 = 144;
+    /// [`PARTICLE`] joined into a strip: six vertices for each stretch between two records of the
+    /// system's ring. On WebGPU the vertex slots 0 to 3 bind the records buffer one record apart,
+    /// from the record before the ring's first.
+    pub const PARTICLE_STRIP: u32 = 145;
+    /// [`PARTICLE_STRIP`] lit by the scene, bound as [`PARTICLE_LIT`] is.
+    pub const PARTICLE_STRIP_LIT: u32 = 146;
     /// The motion debug view: one triangle over the scene color, which shows each pixel's whole
     /// motion, the camera's part from the depth and the surface's own from the motion target. It
     /// binds as a custom effect that reads depth does.
@@ -2528,7 +2545,7 @@ pub mod template {
     /// The first template of custom materials: each compiled custom material's WGSL has its own
     /// template from here up, which the thread that draws receives from the sketch. The engine's
     /// own templates take ids below it.
-    pub const CUSTOM_FIRST: u32 = 143;
+    pub const CUSTOM_FIRST: u32 = 147;
     }
 
     /// True for a pipeline that draws into a second color target of `format::R16_FLOAT` beside its
@@ -2656,6 +2673,13 @@ pub mod groups {
         &[layout::PARTICLE, layout::DRAWS],
         &[layout::PARTICLE_SCENE_DEPTH, layout::INSTANCES],
         &[layout::TEXTURES],
+    ];
+    /// [`PARTICLE_MESH`] for the lit templates, whose frame group the vertex shader reads.
+    const PARTICLE_LIT_MESH: &[&[u32]] = &[
+        &[layout::PARTICLE_FRAME],
+        PARTICLE_MESH[1],
+        PARTICLE_MESH[2],
+        PARTICLE_MESH[3],
     ];
     /// The groups of the one-sample layer's composite: the layer's own group, then the groups that
     /// the meshes, custom materials and particles of the camera's transparent pass leave bound at
@@ -2917,6 +2941,10 @@ pub mod groups {
         (template::SSR_TRACE, own!(layout::SSR_TRACE)),
         (template::PARTICLE, PARTICLE_MESH),
         (template::PARTICLE_MAP, PARTICLE_MESH),
+        (template::PARTICLE_LIT, PARTICLE_LIT_MESH),
+        (template::PARTICLE_LIT_MAP, PARTICLE_LIT_MESH),
+        (template::PARTICLE_STRIP, PARTICLE_MESH),
+        (template::PARTICLE_STRIP_LIT, PARTICLE_LIT_MESH),
         (template::PARTICLE_DEPTH, own!(layout::VIEW_COPY)),
         (template::PARTICLE_DEPTH_MS, own!(layout::PARTICLE_DEPTH_MS)),
         (template::FOG_LIGHT, &[&[layout::FRAME], &[layout::BLOOM]]),
@@ -3869,7 +3897,7 @@ mod tests {
 
     #[test]
     fn engine_templates_have_unique_ids_below_the_custom_ones() {
-        assert_eq!(template::CUSTOM_FIRST, 143);
+        assert_eq!(template::CUSTOM_FIRST, 147);
         let mut ids: Vec<u32> = typescript_constants()
             .lines()
             .filter_map(|line| line.strip_prefix("export const TEMPLATE_"))

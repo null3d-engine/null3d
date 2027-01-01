@@ -125,13 +125,14 @@ use crate::frame::{
     unbound_buffer_bytes,
 };
 use crate::frame_graph::{DrawnViews, FrameGraph, PrepassColor, Role, ShadowPasses, TilePasses};
+use crate::frame_step::StepView;
 use crate::graph::{GraphError, RenderGraph, RenderScale};
 use crate::light_grid::{LightGrid, LightGrids, LightLimits};
 use crate::materials::{MATERIAL_FLOATS, MATERIAL_TEXELS};
 use crate::meshes::{MeshMoves, MeshSlot, MeshStorage, Packing};
 use crate::occlusion::Occluders;
 use crate::output::{Antialias, SceneColor};
-use crate::particles::ParticlePass;
+use crate::particles::{LitInputs, ParticlePass, ParticleViews};
 use crate::physical_sky::{self, PhysicalSkyPass};
 use crate::pick::PickState;
 use crate::pipelines::{PassTargets, PipelineCache, Prepass};
@@ -1593,24 +1594,18 @@ impl CpuCulledRenderer {
         );
         self.graph
             .set_bloom(self.settings.bloom(), self.settings.bloom_chain());
-        self.graph.set_dof(
-            self.settings
-                .dof_frame(input.scene, input.parity(), input.canvas),
-        );
+        let view = StepView {
+            scene: input.scene,
+            parity: input.parity(),
+            canvas: input.canvas,
+        };
+        self.graph.set_steps(&self.settings, &view);
         self.graph.set_motion_blur(self.settings.motion_blur_frame(
             input.scene,
             input.parity(),
             input.canvas,
         ));
-        self.graph.set_fog_volume(self.settings.fog_volume_frame(
-            input.scene,
-            input.parity(),
-            input.canvas,
-        ));
         self.settings.prepare_effect_maps();
-        self.graph.set_exposure(self.settings.exposure_frame());
-        self.graph
-            .set_local_exposure(self.settings.local_exposure());
         self.graph.set_taa(self.settings.taa_frame(
             input.scene,
             input.parity(),
@@ -2071,7 +2066,7 @@ impl CpuCulledRenderer {
             let drawn = std::array::from_fn(|place| self.background.clouds_from_history(place));
             self.settings.forget_undrawn_clouds(drawn);
         }
-        let culling = &self.culling;
+        let (culling, lights_now) = (&self.culling, &self.lights);
         self.particles.prepare(
             list,
             arena,
@@ -2079,8 +2074,17 @@ impl CpuCulledRenderer {
             self.settings.particles(),
             input.scene,
             input.parity(),
-            views,
-            &|k| culling.frame(ViewId::from_index(k)),
+            &ParticleViews {
+                count: views,
+                frame: &|k| culling.frame(ViewId::from_index(k)),
+                buffer: &|view| (ids::frame(view), sizes::FRAME_UNIFORM_BYTES),
+                lamps: &|view| lights_now.get(view).map_or(&[], |l| l.grid().lights()),
+                lit: LitInputs {
+                    shadow_map,
+                    tables: lit.probes,
+                    probe_grid: self.bound_probe_grid,
+                },
+            },
             (
                 self.graph.particle_depth_texture(),
                 self.graph.textures_made(),
@@ -2525,7 +2529,7 @@ impl CpuCulledRenderer {
                         meshes,
                         bind,
                         &hidden,
-                        particles,
+                        (particles, opaque.frame_slot(view)),
                         vertex_draws,
                     )
                 }
@@ -2559,7 +2563,7 @@ impl CpuCulledRenderer {
                         meshes,
                         bind,
                         &hidden,
-                        particles,
+                        (particles, opaque.frame_slot(view)),
                         vertex_draws,
                     )
                 }
@@ -2582,7 +2586,7 @@ impl CpuCulledRenderer {
                         meshes,
                         bind,
                         &hidden,
-                        particles,
+                        (particles, opaque.frame_slot(view)),
                         vertex_draws,
                     )
                 }
@@ -2608,7 +2612,7 @@ impl CpuCulledRenderer {
                         meshes,
                         bind,
                         &hidden,
-                        particles,
+                        (particles, opaque.frame_slot(view)),
                         vertex_draws,
                     )
                 }
@@ -2633,7 +2637,7 @@ impl CpuCulledRenderer {
                         meshes,
                         bind,
                         &hidden,
-                        particles,
+                        (particles, opaque.frame_slot(view)),
                         vertex_draws,
                     )
                 }
@@ -2685,9 +2689,9 @@ impl CpuCulledRenderer {
                         culling.patch_view(frame, ViewId::CAMERA),
                     )
                 }
-                // The fog's light step and the transparency layers' composites read the camera's
+                // A feature's pass that reads the scene's lights, and the transparency layers' composites read the camera's
                 // frame values.
-                Role::FogLight(_) | Role::WeightedComposite | Role::MomentComposite => {
+                Role::Step(..) | Role::WeightedComposite | Role::MomentComposite => {
                     let slot = opaque.frame_slot(ViewId::CAMERA);
                     let group =
                         ids::frame_group(ViewId::CAMERA) + light_textures.slot(ViewId::CAMERA);

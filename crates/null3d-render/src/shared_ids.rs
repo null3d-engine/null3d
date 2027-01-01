@@ -92,7 +92,7 @@ impl SharedIds {
         Self {
             graph: GraphIds::take(ids),
             background: BackgroundIds::take(ids, blank_environment, environment_sampler, noise),
-            particles: ParticleIds::take(ids),
+            particles: ParticleIds::take(ids, shadows, environment_sampler),
             physical_sky: PhysicalSkyIds::take(ids, noise),
             cloud_shadow: CloudShadowIds::take(ids, noise, shadows),
             pick: PickIds::take(ids),

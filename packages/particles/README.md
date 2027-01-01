@@ -61,6 +61,9 @@ returns a map and its flipbook, which you spread into the options.
   firework's rocket bursts into sparks. Update that system after its parent in each frame.
 - `softness` fades a particle as it nears the surface behind it, so it shows no hard line where it
   cuts into the ground or a wall.
+- `lit: true` lights the particles with the scene's sun, shadows, sky and lamps.
+- `joined: true` joins the particles into one strip, such as a trail behind an object to `follow`.
+- `lights` puts point lights on some of the particles, so sparks light what is near them.
 - `flipbook` plays a grid of frames from the map on each particle. The `smoke` and `flame` textures
   hold sixteen frames each.
 
@@ -86,7 +89,8 @@ frame, with a strength that follows the sun.
   which needs no order, suits most effects.
 - Soft particles cost one full-screen copy of the camera's depth per frame. The Low preset turns
   them off.
-- Particles cast no shadows, and lights do not light them.
+- Particles cast no shadows. Lights reach them only with `lit: true`, and lamps then shine through
+  walls.
 
 ## Docs
 

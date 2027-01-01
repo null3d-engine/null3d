@@ -21,10 +21,8 @@ use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::bloom::bytes_of;
 use crate::camera::Mat4;
-use crate::effects::{
-    BLOCK, BLOCK_BYTES, Block, IDENTITY, create_effect_group, create_shared_objects, create_texel,
-};
-use crate::frame::{RecordError, UploadArena};
+use crate::effects::{BLOCK, BLOCK_BYTES, Block, IDENTITY, create_effect_group, create_texel};
+use crate::frame::{RecordError, UploadArena, create_shared_objects};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::{FALLBACK_IDS, IdRow};
 use crate::pipelines::{DepthBias, KeptPipeline, PipelineCache, PipelineKey};
@@ -612,7 +610,7 @@ impl FullscreenPasses {
 /// Records the creation of the uniform buffer, the linear sampler, which clamps at the edges, and
 /// the blank color and depth texels.
 fn create_objects(list: &mut DrawList, ids: FullscreenIds) -> Result<(), RecordError> {
-    create_shared_objects(list, (ids.buffer, BUFFER_BYTES), ids.sampler)?;
+    create_shared_objects(list, (ids.buffer, BUFFER_BYTES as u32), ids.sampler)?;
     create_texel(list, ids.blank_color, format::RGBA16_FLOAT)?;
     create_texel(list, ids.blank_depth, format::R32_FLOAT)
 }

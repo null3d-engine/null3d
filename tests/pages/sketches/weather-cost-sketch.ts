@@ -199,7 +199,7 @@ export default defineSketch(async (ctx) => {
 			? {
 					// The pass draws the ground, the posts and the canopy, and leaves the particle
 					// systems out. The WebGL2 fault that this guarded against is fixed (D-278), so
-					// the split is optional; it stays until the pictures are drawn again.
+					// the split is optional; it stays so the held mirror shows no particles.
 					reflection: { scale: 0.5 as const, layers: 1 },
 				}
 			: { reflection: false as const }),

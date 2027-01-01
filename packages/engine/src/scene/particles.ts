@@ -14,7 +14,7 @@ import * as C from '../generated/core';
 import type { Mat4Like, Vec3Like } from '../math/types';
 import type { ColorInput } from './color';
 import type { CoreMemory, ViewHolder } from './memory';
-import type { Mesh } from './scene';
+import type { Mesh, PointLight } from './scene';
 import type { Texture } from './textures';
 
 /**
@@ -141,7 +141,11 @@ export interface ParticleLook {
 	alphaOverLife?: readonly number[];
 	/** Size over life, steps that multiply the birth size. */
 	sizeOverLife?: readonly number[];
-	/** A factor on the color, above 1 for light that blooms. The default is 1. */
+	/**
+	 * A factor on the color, above 1 for light that blooms. The default is 1. In a `lit` buffer it
+	 * is the light that the particles give off beside the light that they scatter, and its default
+	 * is 0.
+	 */
 	intensity?: number;
 	/** A factor on the alpha. The default is 1. */
 	opacity?: number;
@@ -159,6 +163,23 @@ export interface ParticleLook {
 	 * never fills the view. 0 turns it off. The default is 0.
 	 */
 	nearFade?: number;
+	/**
+	 * The most of the view's height that one particle covers, from 0 to 1. A particle that would
+	 * cover more draws smaller. Wide particles near the camera lie over each other and cost the most
+	 * GPU time, so a limit bounds that cost. 0 sets no limit. The default is 0.
+	 */
+	maxScreenSize?: number;
+	/**
+	 * In a `lit` buffer, how round a particle looks, from 0 to 1. At 1 it has a lit side and a dark
+	 * side, as a ball of smoke has. At 0 it scatters light evenly, as haze does. The default is 0.7.
+	 */
+	roundness?: number;
+	/**
+	 * In a `lit` buffer, the share of light that a particle sends on in its own direction, from 0
+	 * to 0.95. Mist and spray take a high value and glow in front of the sun. Smoke and dust take a
+	 * low one. The default is 0.3.
+	 */
+	scattering?: number;
 }
 
 /**
@@ -221,6 +242,23 @@ export interface ParticleBufferOptions extends ParticleValues {
 	 * `setWind` in each frame, because its box follows the camera.
 	 */
 	windField?: ParticleWindField;
+	/**
+	 * True to light the particles with the scene: the sun with its shadows, the clouds' shade, the
+	 * sky, the light probes and the strongest lamps near the buffer. The colors then say how much
+	 * light a particle scatters. The default is false, which draws the colors as they are.
+	 */
+	lit?: boolean;
+	/**
+	 * True to join the particles into one strip, in the order of their births: a trail behind an
+	 * emitter that moves. The size is then the strip's width. A joined buffer takes no `map`, no
+	 * `flipbook` and no spin. The default is false, which draws each particle on its own.
+	 */
+	joined?: boolean;
+	/**
+	 * The most seconds between the births of two particles that join. A longer pause of the emitter
+	 * leaves a gap in the strip. The default is 0.25.
+	 */
+	joinGap?: number;
 }
 
 /**
@@ -468,7 +506,12 @@ const V = {
 	airSwirl: 136,
 	airSent: 140,
 	windField: 144,
+	roundness: 146,
+	scattering: 147,
 	windBox: 148,
+	maxScreenSize: 151,
+	strip: 152,
+	joinGap: 153,
 } as const;
 
 /** The place of the wind texture's number among the frame's values. */
@@ -579,6 +622,8 @@ export class ParticleBuffer implements ViewHolder {
 	/** The core's block of the emitter's numbers, its size and its address. */
 	private emitterAddress = 0;
 	private emitterFloats = 0;
+	/** Where the fixed settings start in the emitter's block, after the rows of its bursts and sub-emitters. */
+	private emitterFixed = 0;
 	private emitterView: Float64Array = NO_FLOAT64;
 	/** The core's block of the sub-emitters' inverse world matrices, and how many it holds. */
 	private subAddress = 0;
@@ -791,8 +836,11 @@ export class ParticleBuffer implements ViewHolder {
 		);
 		this.emitterAddress = address;
 		this.emitterFloats = floats;
+		this.emitterFixed = floats - C.PARTICLE_EMITTER_FIXED_FLOATS;
 		const e = core.f64(address, floats);
 		this.emitterView = e;
+		// The block may hold the numbers of an earlier setup. The next `setWind` gives the field again.
+		e.fill(0, this.emitterFixed + F.windTime, this.emitterFixed + F.windSurge + 4);
 		e[E.bursts] = bursts.length;
 		e[E.subs] = subs.length;
 		const row = (k: number) => rows + k * C.PARTICLE_EMITTER_ROW_FLOATS;
@@ -951,6 +999,20 @@ export class ParticleBuffer implements ViewHolder {
 		this.core.glue.burstParticles(this.id, count);
 	}
 
+	/**
+	 * Gives the buffer's particles point lights to carry, up to 16, or none for an empty list. From
+	 * then on, each `emitFrame` puts each light at the place of one particle and gives it that
+	 * particle's color, faded by its alpha. The light's intensity and range stay its own. Each light
+	 * must be a child of the buffer's object. Its particle keeps it until the buffer writes a new
+	 * particle over that one, so a light never jumps from one that lives.
+	 */
+	setLights(lights: readonly PointLight[]): void {
+		if (!this.live) throw new Error('this particle buffer was destroyed');
+		const { glue } = this.core;
+		this.core.checkGrowth(glue.clearParticleLights(this.id, lights.length), 'setLights');
+		for (const light of lights) glue.addParticleLight(this.id, light.id, light.handle >>> 0);
+	}
+
 	/** The particles that the emitter has made so far. */
 	get emitted(): number {
 		this.views();
@@ -1042,6 +1104,9 @@ export class ParticleBuffer implements ViewHolder {
 		putNumber(b, V.friction, values.friction);
 		putNumber(b, V.nearFade, values.nearFade);
 		putNumber(b, V.softness, values.softness);
+		putNumber(b, V.maxScreenSize, values.maxScreenSize);
+		putNumber(b, V.roundness, values.roundness);
+		putNumber(b, V.scattering, values.scattering);
 		putVector(b, V.size, values.size, 2);
 		putNumber(b, V.aspect, values.aspect);
 		putNumber(b, V.stretch, values.stretch);
@@ -1086,37 +1151,38 @@ export class ParticleBuffer implements ViewHolder {
 		this.views();
 		const b = this.block;
 		const e = this.emitterView;
-		// The emitter's block holds the field for its events' closed form, when the buffer has one.
-		const held = e.length >= F.windSurge + 4;
+		// The emitter's block holds the field for its events and its lights, when the buffer has one.
+		const held = e.length > 0;
+		const f = this.emitterFixed;
 		if (!field) {
-			b.fill(0, V.airBase, V.windBox + 4);
+			b.fill(0, V.airBase, V.windField + 2);
+			b.fill(0, V.windBox, V.windBox + 3);
 			b.fill(0, V.airSurge, V.airSurge + 4);
 			this.frameValues[FRAME_WIND_TEXTURE] = 0;
-			if (held) e.fill(0, F.windTime, F.windSurge + 4);
+			if (held) e.fill(0, f + F.windTime, f + F.windSurge + 4);
 			this.motion.windSpeed = 0;
 			this.updateGrow(this.lastValues.size?.[1], this.lastValues.aspect);
 			this.core.glue.markParticleValues(this.id);
 			return;
 		}
 		const { texture, origin, size, air } = field;
-		this.putAir(air.base, V.airBase, F.windBase, held);
-		this.putAir(air.gust, V.airGust, F.windGust, held);
-		this.putAir(air.swirl, V.airSwirl, F.windSwirl, held);
-		this.putAir(air.sent, V.airSent, F.windSent, held);
-		this.putAir(air.surge, V.airSurge, F.windSurge, held);
+		this.putAir(air.base, V.airBase, f + F.windBase, held);
+		this.putAir(air.gust, V.airGust, f + F.windGust, held);
+		this.putAir(air.swirl, V.airSwirl, f + F.windSwirl, held);
+		this.putAir(air.sent, V.airSent, f + F.windSent, held);
+		this.putAir(air.surge, V.airSurge, f + F.windSurge, held);
 		b[V.windField] = texture.layer;
 		b[V.windField + 1] = 1;
 		b[V.windBox] = origin[0];
 		b[V.windBox + 1] = origin[1];
 		b[V.windBox + 2] = size;
-		b[V.windBox + 3] = 0;
 		this.frameValues[FRAME_WIND_TEXTURE] = texture.handle;
 		if (held) {
-			e[F.windTime] = time;
-			e[F.windOrigin] = origin[0];
-			e[F.windOrigin + 1] = origin[1];
-			e[F.windSize] = size;
-			e[F.windStrength] = 1;
+			e[f + F.windTime] = time;
+			e[f + F.windOrigin] = origin[0];
+			e[f + F.windOrigin + 1] = origin[1];
+			e[f + F.windSize] = size;
+			e[f + F.windStrength] = 1;
 		}
 		// The fastest air that the field holds, for the bounds that the culling sphere grows by.
 		this.motion.windSpeed =
@@ -1145,7 +1211,10 @@ export class ParticleBuffer implements ViewHolder {
 	}
 
 	/** @internal Writes every value's default, then `values`. */
-	reset(values: ParticleValues & { windField?: ParticleWindField }): void {
+	reset(
+		values: ParticleValues &
+			Pick<ParticleBufferOptions, 'windField' | 'lit' | 'joined' | 'joinGap'>,
+	): void {
 		this.views();
 		this.initial = values;
 		this.motion = stillMotion();
@@ -1159,7 +1228,13 @@ export class ParticleBuffer implements ViewHolder {
 		b[V.aspect] = 1;
 		b[V.flipbook] = b[V.flipbook + 1] = b[V.flipbook + 2] = 1;
 		b[V.blendFrames] = 1;
-		b[V.intensity] = 1;
+		b[V.intensity] = values.lit ? 0 : 1;
+		b[V.roundness] = 0.7;
+		b[V.scattering] = 0.3;
+		if (values.joined) {
+			b[V.strip] = this.capacity;
+			b[V.joinGap] = values.joinGap ?? 0.25;
+		}
 		b[V.opacity] = 1;
 		b[V.alphaCutoff] = 0.002;
 		b.fill(1, V.colorA, V.colorB + 4);

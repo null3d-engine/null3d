@@ -57,7 +57,8 @@ export default defineSketch(async (ctx) => {
 		intensity: 6,
 		alphaOverLife: [1, 1, 0],
 	});
-	// Thin smoke takes the fire's orange from below, and greys and spreads as it rises.
+	// The smoke takes the scene's own light: the fire's orange from below, the low sun from the side,
+	// and the sky's blue where neither reaches it.
 	const smoke = await createParticles(ctx, {
 		...maps.smoke(textures),
 		blending: 'normal',
@@ -70,9 +71,11 @@ export default defineSketch(async (ctx) => {
 		turbulence: 0.5,
 		size: [0.5, 0.7],
 		sizeOverLife: [0.4, 1.4, 2.8],
-		colors: ['#9a9aa2', '#84848c'],
-		colorOverLife: ['#ffa266', '#c89c88', '#ffffff'],
-		alphaOverLife: [0, 0.32, 0.16, 0],
+		lit: true,
+		roundness: 0.85,
+		scattering: 0.4,
+		colors: ['#b8b8be', '#96969e'],
+		alphaOverLife: [0, 0.65, 0.36, 0],
 	});
 	// Leaves fall from the birches, lie on the grass, and gather against the fire's ring of stones.
 	const wind = createWind(ctx, { camera, air: { speed: 1.4, heading: 0.35 } });

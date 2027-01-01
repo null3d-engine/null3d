@@ -231,6 +231,30 @@ describe('particle buffers', () => {
 		expect(particles.frame[4]).toBe(0);
 	});
 
+	test('a lit buffer gives off no light of its own, and a wind field keeps its light settings', () => {
+		const { particles, values } = buffer(8);
+		expect(values[29]).toBe(1);
+		particles.reset({ lit: true, roundness: 0.5, maxScreenSize: 0.25 });
+		// The intensity, then the roundness, the default scattering and the limit on the screen.
+		expect(values[29]).toBe(0);
+		expect([values[146], values[151]]).toEqual([0.5, 0.25]);
+		expect(values[147]).toBeCloseTo(0.3);
+		const zeros = [0, 0, 0, 0];
+		const field = {
+			texture: { layer: 1, handle: 12 },
+			origin: [3, 4],
+			size: 64,
+			air: { base: zeros, gust: zeros, swirl: zeros, sent: zeros, surge: zeros },
+		} as unknown as ParticleWindField;
+		for (const wind of [field, undefined]) {
+			particles.setWind(wind, 0);
+			expect([values[146], values[151]]).toEqual([0.5, 0.25]);
+			expect(values[147]).toBeCloseTo(0.3);
+		}
+		particles.set({ intensity: 2, scattering: 0.75 });
+		expect([values[29], values[147]]).toEqual([2, 0.75]);
+	});
+
 	test('values land where the shaders read them, with colors made linear and curves resampled', () => {
 		const { particles, values } = buffer(8, false);
 		particles.set({
@@ -302,6 +326,41 @@ describe('the emitter', () => {
 		});
 		return { ...parent, child };
 	}
+
+	test('a wind field lands among the fixed settings, and leaves the frame’s numbers alone', () => {
+		const b = configured();
+		const block = new Float64Array(b.core.memory.buffer, EMITTER, b.emitterFloats());
+		block.fill(-9, 0, 88);
+		const field = {
+			texture: { layer: 1, handle: 12 },
+			origin: [3, 4],
+			size: 64,
+			air: {
+				base: [2, 0.5, 0.25, 1],
+				gust: [1, 8, 2, 6],
+				swirl: [0.5, 0.25, 0.5, 0],
+				sent: [1, 2, 3, 4],
+				surge: [6, 13, 4.5, 1.25],
+			},
+		} as unknown as ParticleWindField;
+		b.particles.setWind(field, 1.5);
+		// The header holds the frame's span and the matrices of a followed object.
+		expect([...block.subarray(0, 88)]).toEqual(Array.from({ length: 88 }, () => -9));
+		// The core's own places: the fixed settings follow the header and three rows of four numbers.
+		const wind = [...block.subarray(88 + 12 + 48, 88 + 12 + 76)];
+		expect(wind.slice(0, 5)).toEqual([1.5, 3, 4, 64, 1]);
+		expect(wind).toContain(13);
+		b.particles.setWind(undefined, 1.5);
+		expect([...block.subarray(88 + 12 + 48, 88 + 12 + 76)]).toEqual(
+			Array.from({ length: 28 }, () => 0),
+		);
+		expect(block[0]).toBe(-9);
+		// Another setup with fewer rows starts without a field.
+		b.particles.setWind(field, 1.5);
+		b.particles.configureEmitter({ lifetime: [1, 1] });
+		const again = new Float64Array(b.core.memory.buffer, EMITTER, b.emitterFloats());
+		expect([...again.subarray(88 + 48, 88 + 73)]).toEqual(Array.from({ length: 25 }, () => 0));
+	});
 
 	test('the settings land where the core reads them, with the rows of bursts and sub-emitters', () => {
 		const b = configured();

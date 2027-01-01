@@ -19,6 +19,7 @@ import {
 	skinObject,
 	texCoordsMaterial,
 } from '@null3d/engine/internal';
+import { createParticles } from '@null3d/particles';
 import { CROWD_CLIPS, crowdMesh, crowdRig } from '../lib/crowd-rig';
 import { applySketchSwitches } from '../lib/sketch-switches';
 
@@ -324,6 +325,44 @@ const CASES: Record<string, Case> = {
 	cloud_shadow: ({ scene }) => {
 		scene.createDirectionalLight({ direction: [-0.4, -1, -0.3] });
 		scene.setCloudShadows({ clouds: { layers: [{ kind: 'cumulus', coverage: 0.5 }] } });
+	},
+	// A particle system joined into one strip: the strip's builds load with the plain particle
+	// buffer, and no lit build, map or lamp.
+	joined_particles: async (context) => {
+		const strip = await createParticles(context, {
+			position: [0, 1, 0],
+			joined: true,
+			rate: 30,
+			lifetime: 1,
+			speed: 0.2,
+			size: [0.2, 0.2],
+			colors: '#8fd0ff',
+			seed: 1,
+		});
+		return {
+			onLateUpdate() {
+				strip.update();
+			},
+		};
+	},
+	// A particle system lit by the scene: the lit builds load with the plain particle buffer, and no
+	// strip, map or lamp.
+	lit_particles: async (context) => {
+		const smoke = await createParticles(context, {
+			position: [0, 1, 0],
+			lit: true,
+			rate: 30,
+			lifetime: 1,
+			speed: 0.2,
+			size: [0.2, 0.2],
+			colors: '#c8d4e0',
+			seed: 2,
+		});
+		return {
+			onLateUpdate() {
+				smoke.update();
+			},
+		};
 	},
 	// A caster whose material lets a color through draws the tinted shadows' own builds, in the sun's
 	// shadow pass. Its sun sets no soft edges and no contact shadows, so only those builds load.

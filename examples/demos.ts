@@ -124,6 +124,8 @@ export interface Demo {
 	 * switch that takes the same path.
 	 */
 	hdr?: boolean;
+	/** True for a demo whose lamps and glints shine brighter than white on an HDR screen. */
+	hdrDisplay?: boolean;
 	/**
 	 * True for a demo that starts the engine with moment transparency, which no preset turns on.
 	 * The image test adds the page's switch that takes the same path.
@@ -263,6 +265,7 @@ export const DEMOS: readonly Demo[] = [
 		hold: 1,
 		cinematic: true,
 		focus: false,
+		hdrDisplay: true,
 		// Every light of the city is a point or a spot light, and its glowing signs light nothing.
 		leaveOut: ['area_lights', 'probes', 'shadow_catcher'],
 		timeoutSeconds: 300,

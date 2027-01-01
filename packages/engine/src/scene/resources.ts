@@ -3023,7 +3023,7 @@ export interface CompiledWgsl {
 export type ShaderValues<Wgsl = string | CompiledWgsl> = [Wgsl] extends [unknown]
 	? Omit<StandardValues, MapValues> &
 			(string extends keyof UniformValues<Wgsl>
-				? { readonly [name: string]: UniformValue | boolean | undefined }
+				? { readonly [name: string]: UniformValue | boolean | StandardWetness | undefined }
 				: UniformValues<Wgsl>)
 	: never;
 
@@ -3327,6 +3327,12 @@ function packSurfaceMaskAmounts(masks: SurfaceMaskAmounts, call: string): number
 		packed = packed * 64 + Math.round(value * 63);
 	}
 	return packed + 1;
+}
+
+/** True when any surface mask rule has a nonzero amount, after filling the defaults. */
+function surfaceMaskRulesOn(masks: SurfaceMaskAmounts): boolean {
+	const values = [masks.moss, masks.dirt, masks.rust, masks.wear];
+	return values.some((value, k) => (value ?? SURFACE_MASK_DEFAULTS[k]!) > 0);
 }
 
 /** A map option, with the core's slot that it fills. */
@@ -4917,6 +4923,9 @@ const STANDARD_VALUES: ReadonlySet<string> = new Set([
 	'bumpScale',
 	'displacementScale',
 	'displacementBias',
+	// Rain wetness is a struct of amounts, not a uniform. A custom surface function's returned
+	// surface takes it after the function returns, so `set` writes it as a standard value.
+	'wetness',
 	...RANGED.map(([key]) => key),
 ]);
 
@@ -5683,6 +5692,7 @@ export class Material<
 			call,
 		);
 		current.set(next);
+		if (next.some((value) => value > 0)) this.maker?.shaders.need('surface_masks');
 		this.core.callValues()[0] = packed;
 		sendValue(this.core, id, MATERIAL_PARAM_SURFACE_MASKS, call);
 		this.noteLighting();
@@ -6412,7 +6422,8 @@ export class Materials {
 		if (bumps(options)) this.shaders.need('bump');
 		if (options.displacementMap) this.shaders.needDisplacement(options.parallax === true);
 		if (tint && lit(tint)) this.shaders.need('shadow_tint');
-		if (options.surfaceMasks) this.shaders.need('surface_masks');
+		if (options.surfaceMasks && surfaceMaskRulesOn(options.surfaceMasks))
+			this.shaders.need('surface_masks');
 		needParts(this.shaders, options);
 		const { constant = 0, slopeScale = 0 } = options.depthBias ?? {};
 		const { core } = this;

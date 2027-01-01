@@ -127,6 +127,8 @@ export interface WebGPUReport {
 	 * be drawn into, or the probe could not tell.
 	 */
 	sceneColorRounding: 'toward-zero' | 'nearest' | null;
+	/** True when the browser's WebGPU canvas shows light brighter than white, on an HDR screen. */
+	extendedCanvas: boolean;
 	/**
 	 * Reported for the record. The engine reads no meaning from it, and only compares it with an
 	 * earlier start's, to tell whether a stored calibration came from the same GPU.
@@ -261,6 +263,7 @@ async function probeWebGPU(powerPreference?: PowerPreference): Promise<WebGPURep
 		directDraws: false,
 		drawPath: 'no-probe',
 		sceneColorRounding: null,
+		extendedCanvas: false,
 		adapterInfo: null,
 	};
 	const gpu = globalThis.navigator?.gpu;
@@ -291,6 +294,7 @@ async function probeWebGPU(powerPreference?: PowerPreference): Promise<WebGPURep
 			directDraws: false,
 			drawPath: 'no-probe',
 			sceneColorRounding: null,
+			extendedCanvas: false,
 			adapterInfo: info
 				? {
 						vendor: info.vendor,
@@ -792,6 +796,7 @@ export async function probeCapabilities(
 			directDraws,
 			drawPath,
 			sceneColorRounding: 'sceneColorRounding' in worker ? worker.sceneColorRounding : null,
+			extendedCanvas: 'extendedCanvas' in worker && worker.extendedCanvas,
 		},
 		webgl2,
 		worker,

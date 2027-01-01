@@ -334,6 +334,8 @@ A size on the host has 64 bits, so the 4 GiB case cannot wrap there. The build-t
 
 ## Textures of the frame plan
 
+- A feature whose passes the frame graph records itself implements `FrameStep` (`frame_step.rs`) in its own module, and takes one line in the `frame_steps!` list ([D-180](decisions/D-180-renderer-feature-modules.md)). The volumetric fog and depth of field do. The module declares its passes, finds its textures, uploads its blocks and records its draws. Its `layout` must change whenever its passes need another declaration, such as for another texture size. Without that, the graph keeps the old passes.
+- A feature that prepares what the final pass reads in targets of its own implements `FinalStep` instead, as automatic and local exposure do. It declares no pass. The graph calls its `rest` in every frame in which it does not draw or the final pass does not run, so a state that passes from frame to frame ends there.
 - The frame graph gives each texture of the plan a slot, and a texture's draw-list id is its slot.
 - A view's target, a render pass's texture, keeps its slot while its shape and size stay the same, wherever a new plan lists it. So a pass that rests keeps its image when kept targets before it come and go. A preset change does that when it adds or drops the shadow map or the color copy.
 - Every other texture keeps the slot of its own index where that slot holds what it needs, and otherwise any free slot that holds it. So a texture that a view's target pushed aside is not made again at each later make. A rebuild after a recompile, a resize or a change of render scale then loses no contents. Only a texture whose shape or size changed is made anew.

@@ -26,13 +26,12 @@
 
 use null3d_core::handle::Handle;
 use null3d_gpu::drawlist::{
-    DrawList, Op, address, buffer_usage as usage, compare, format, layout as bind_layout,
-    resource_kind, state_flags, template,
+    DrawList, Op, format, layout as bind_layout, resource_kind, state_flags, template,
 };
 
 use crate::bloom::bytes_of;
 use crate::camera::Mat4;
-use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
+use crate::frame::{RecordError, UploadArena, create_shared_objects};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
 use crate::motion::{IDENTITY, JumpTest};
@@ -399,22 +398,7 @@ impl MotionBlurPass {
     ) -> Result<(), RecordError> {
         let ids = self.ids;
         if !self.created {
-            list.push(
-                Op::CreateBuffer,
-                &[
-                    ids.buffer,
-                    BUFFER_BYTES as u32,
-                    usage::UNIFORM | usage::COPY_DST,
-                ],
-            )?;
-            clamp_sampler(
-                list,
-                ids.sampler,
-                address::CLAMP_TO_EDGE,
-                LINEAR_LEVEL,
-                0.0,
-                compare::NONE,
-            )?;
+            create_shared_objects(list, (ids.buffer, BUFFER_BYTES as u32), ids.sampler)?;
             self.created = true;
         }
         let mut staged = [0u8; BUFFER_BYTES];
@@ -438,6 +422,7 @@ impl MotionBlurPass {
 
     /// Records each step's bind group: the setup reads the motion and the depth, each reducing step
     /// the target before it, and the gather the scene's color, the streaks and the tiles.
+    #[optimize(size)]
     fn bind(&self, list: &mut DrawList, sources: MotionBlurSources) -> Result<(), RecordError> {
         let ids = self.ids;
         let block = |step: usize| {

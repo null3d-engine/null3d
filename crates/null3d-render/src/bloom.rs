@@ -41,11 +41,10 @@
 //! draws a corner into the last ones, at the top, so its blocks place each corner there.
 
 use null3d_gpu::drawlist::{
-    DrawList, Op, address, buffer_usage as usage, compare, layout as bind_layout, resource_kind,
-    state_flags, template,
+    DrawList, Op, layout as bind_layout, resource_kind, state_flags, template,
 };
 
-use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
+use crate::frame::{RecordError, UploadArena, create_shared_objects};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
@@ -799,22 +798,7 @@ impl BloomPass {
     ) -> Result<(), RecordError> {
         let ids = self.ids;
         if !self.created {
-            list.push(
-                Op::CreateBuffer,
-                &[
-                    ids.buffer,
-                    BUFFER_BYTES as u32,
-                    usage::UNIFORM | usage::COPY_DST,
-                ],
-            )?;
-            clamp_sampler(
-                list,
-                ids.sampler,
-                address::CLAMP_TO_EDGE,
-                LINEAR_LEVEL,
-                0.0,
-                compare::NONE,
-            )?;
+            create_shared_objects(list, (ids.buffer, BUFFER_BYTES as u32), ids.sampler)?;
             self.created = true;
         }
         let inputs = Staged {

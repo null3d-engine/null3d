@@ -32,37 +32,66 @@ export interface Reflection {
 	readonly mirror: Texture;
 	/** Turns the mirror camera about the road. Call once per frame, after the camera moves. */
 	update(): void;
+	/**
+	 * Draws the mirror pass, or stops drawing it while the road shows no reflection. The pass is
+	 * made the first time it turns on, and the mirror texture to bind is then returned; later calls
+	 * return undefined.
+	 */
+	setEnabled(on: boolean): Texture | undefined;
 }
 
 /**
  * Makes the pass that mirrors the hero car in the road under it. Give the texture to the ground's
  * material, and call `update` each frame after the camera has moved: the mirror follows the camera
- * that the frame draws from.
+ * that the frame draws from. `active` false leaves the pass unmade until the first `setEnabled(true)`,
+ * so a scene that starts without the reflection asks for no pass or its shaders.
  */
-export function createReflection(ctx: SketchContext, camera: PerspectiveCamera): Reflection {
+export function createReflection(
+	ctx: SketchContext,
+	camera: PerspectiveCamera,
+	active = true,
+): Reflection {
 	const { scene, render, textures } = ctx;
 	const under = scene.createPerspectiveCamera({
 		fov: camera.fov,
 		near: camera.near,
 		far: camera.far,
 	});
-	const pass = render.addPass({
-		kind: 'scene',
-		camera: under,
-		writes: 'carMirror',
-		// The same size as the frame, so the road's points read the mirror at their own pixel.
-		scale: 1,
-		layers: HERO_LAYER,
-		clearColor: [0, 0, 0],
-		clearAlpha: 0,
-	});
-	const mirror = textures.fromPass(pass);
+	let pass: ReturnType<typeof render.addPass> | undefined;
+	let mirror: Texture = active
+		? textures.fromPass(makePass())
+		: textures.fromData({
+				width: 1,
+				height: 1,
+				data: new Uint8Array([0, 0, 0, 255]),
+				colorSpace: 'linear',
+			});
+	let enabled = active;
 	const at = vec3.create();
 	const turn = quat.create();
 	const mirrored = quat.create();
+
+	/** Adds the mirror pass and its texture, once. */
+	function makePass(): ReturnType<typeof render.addPass> {
+		pass = render.addPass({
+			kind: 'scene',
+			camera: under,
+			writes: 'carMirror',
+			// The same size as the frame, so the road's points read the mirror at their own pixel.
+			scale: 1,
+			layers: HERO_LAYER,
+			clearColor: [0, 0, 0],
+			clearAlpha: 0,
+		});
+		return pass;
+	}
+
 	return {
-		mirror,
+		get mirror() {
+			return mirror;
+		},
 		update() {
+			if (!enabled) return;
 			camera.getPosition(at);
 			under.setPosition(at[0] as number, 2 * ROAD - (at[1] as number), at[2] as number);
 			camera.getRotation(turn);
@@ -77,6 +106,22 @@ export function createReflection(ctx: SketchContext, camera: PerspectiveCamera):
 			if (under.fov !== camera.fov) under.setFov(camera.fov);
 			if (under.near !== camera.near || under.far !== camera.far)
 				under.setNearFar(camera.near, camera.far);
+		},
+		setEnabled(on) {
+			if (on) {
+				enabled = true;
+				if (pass === undefined) {
+					const added = makePass();
+					mirror = textures.fromPass(added);
+					render.setPassEnabled(added, true);
+					return mirror;
+				}
+				render.setPassEnabled(pass, true);
+				return undefined;
+			}
+			enabled = false;
+			if (pass !== undefined) render.setPassEnabled(pass, false);
+			return undefined;
 		},
 	};
 }

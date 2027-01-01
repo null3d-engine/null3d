@@ -302,6 +302,10 @@ A single setting that `quality.set` or the governor changes during play may need
 
 Each value is a starting point, which measurements on phones, tablets and desktops tune from release to release. A setting that changes "during play" takes a new value at any time. One that changes "with the preset" takes each new preset's value, from `quality.setPreset` and from the calibration, and `quality.set` does not take it. One that changes "at the start" is fixed while the engine runs: the preset that the engine starts with gives its value. The page's options replace the presets' values of all three kinds.
 
+![The same Skyway view at the Low, Medium, High and Ultra presets.](../images/concepts/quality-presets/presets-side-by-side.webp)
+
+Each preset on one scene. Skyway draws less traffic and simpler car hulls on the lighter presets, and its lowest tier draws the near skyline alone, dry and without reflections or rain.
+
 The memory maximum is fixed before the engine loads.
 
 The [settings of each preset](quality-preset-tables.md#settings-of-each-preset) give each setting that the engine applies, with its value on each preset and when it changes. The preset values are in [presets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/presets.ts), and the rows that tools read too are in [settings.js](https://github.com/null3d-engine/null3d/blob/main/packages/engine/quality/settings.js).

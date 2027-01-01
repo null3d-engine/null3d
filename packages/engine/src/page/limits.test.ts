@@ -54,6 +54,7 @@ const webgpu = (storageBindingBytes: number): Omit<CoreDevice, 'outputs'> => ({
 	occlusionTargets: true,
 	motionTargets: [true, true],
 	transparent: false,
+	brightest: 1,
 	shaderBits: 0,
 	cellCulling: true,
 	leaveOutUnseen: true,
@@ -124,6 +125,7 @@ const PLAIN: DeviceOptions = {
 	direct: 'auto',
 	shadowDepthBits: 16,
 	hdr: true,
+	hdrDisplay: undefined,
 	sceneFormat: undefined,
 	antialias: 'msaa',
 	transparent: false,
@@ -142,6 +144,29 @@ const PLAIN: DeviceOptions = {
 /** The scene color format on a tier for a page with the plain options and these changes. */
 const formatOn = (tier: Tier, device: DeviceReport, options: Partial<DeviceOptions> = {}) =>
 	sceneColorFormat(tier, device, { ...PLAIN, ...options });
+
+describe('light brighter than white', () => {
+	const shows = (tier: Tier, more: Partial<DeviceOptions>, extendedCanvas = true) => {
+		const facts = report({});
+		return coreDevice(
+			tier,
+			{ ...facts, webgpu: { ...facts.webgpu, extendedCanvas } },
+			{ ...PLAIN, brightLight: true, hdrScreen: () => true, ...more },
+		).brightest;
+	};
+
+	it('reaches a WebGPU canvas in HDR color, and no other', () => {
+		expect(shows('webgpu', {})).toBe(4);
+		expect(shows('webgpu', { brightLight: { brightest: 2 } })).toBe(2);
+		expect(shows('webgpu', { brightLight: undefined })).toBe(1);
+		expect(shows('webgpu', { hdrScreen: () => false })).toBe(1);
+		expect(shows('webgpu', { hdrDisplay: false })).toBe(1);
+		expect(shows('webgpu', { hdr: false })).toBe(1);
+		expect(shows('webgpu', {}, false)).toBe(1);
+		expect(shows('webgpu-compat', { antialias: 'fxaa' })).toBe(1);
+		expect(shows('webgl2', {})).toBe(1);
+	});
+});
 
 describe('sceneColorFormat', () => {
 	const small = ['rg11b10ufloat-renderable'];

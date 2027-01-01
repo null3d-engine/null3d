@@ -645,6 +645,7 @@ export interface EngineCapabilities {
 	drawPath: DrawPathReason;
 	features: string[];
 	hdr: boolean;
+	hdrDisplay: boolean;
 	limits: Record<string, null | number>;
 	maxCanvasSize: number;
 	maxInstances: number;
@@ -699,6 +700,7 @@ export interface EngineOptions {
 	gpu?: 'auto' | 'webgl2' | 'webgpu';
 	gpuOcclusion?: boolean;
 	hdr?: boolean;
+	hdrDisplay?: HdrDisplayOptions | boolean;
 	heroTileSize?: number;
 	hold?: number;
 	input?: boolean;
@@ -1213,6 +1215,10 @@ export interface GroundCoverOptions {
 declare class Group extends Object3D {
 }
 export type { Group };
+
+export interface HdrDisplayOptions {
+	brightest?: number;
+}
 
 export interface HeightMapOptions {
 	heights: Float32Array;
@@ -2060,6 +2066,7 @@ declare class ParticleBuffer implements ViewHolder {
 	set(values: ParticleValues): void;
 	setEmitterEvents(world: Mat4Like, children: readonly Mat4Like[]): void;
 	setEmitterFollow(last: Mat4Like, now: Mat4Like, toLocal: Mat4Like): void;
+	setLights(lights: readonly PointLight[]): void;
 	setWind(field: ParticleWindField | undefined, time: number): void;
 	shiftRecords(from: number, to: number, seconds: number): void;
 	write(index: number, record: ArrayLike<number>, seed: number): void;
@@ -2070,7 +2077,10 @@ export type { ParticleBuffer };
 export interface ParticleBufferOptions extends ParticleValues {
 	blending?: 'additive' | 'normal';
 	capacity: number;
+	joinGap?: number;
+	joined?: boolean;
 	layers?: number;
+	lit?: boolean;
 	map?: Texture;
 	windField?: ParticleWindField;
 }
@@ -2145,9 +2155,12 @@ export interface ParticleLook {
 	facing?: ParticleFacing;
 	flipbook?: ParticleFlipbook;
 	intensity?: number;
+	maxScreenSize?: number;
 	nearFade?: number;
 	opacity?: number;
 	rotation?: readonly [number, number];
+	roundness?: number;
+	scattering?: number;
 	size?: readonly [number, number];
 	sizeOverLife?: readonly number[];
 	softness?: number;
@@ -2930,7 +2943,7 @@ export interface ShaderOptions<Wgsl extends CompiledWgsl | string = CompiledWgsl
 }
 
 export type ShaderValues<Wgsl = CompiledWgsl | string> = [Wgsl] extends [unknown] ? Omit<StandardValues, MapValues> & (string extends keyof UniformValues<Wgsl> ? {
-	readonly [name: string]: UniformValue | boolean | undefined;
+	readonly [name: string]: StandardWetness | UniformValue | boolean | undefined;
 } : UniformValues<Wgsl>) : never;
 
 export interface ShadowCatcherOptions extends ShadowCatcherValues, MaterialName {
@@ -3713,6 +3726,7 @@ export interface WebGPUReport {
 	directDraws: boolean;
 	drawPath: DrawPathReason;
 	error?: string;
+	extendedCanvas: boolean;
 	features: string[];
 	limits: Record<string, null | number>;
 	preferredCanvasFormat: null | string;
@@ -3732,6 +3746,7 @@ export interface WhiteBalanceSettings {
 export interface WorkerProbe {
 	directDraws: boolean;
 	drawPath: DrawPathReason;
+	extendedCanvas: boolean;
 	offscreenWebGL2: boolean;
 	offscreenWebGPU: boolean;
 	requestAnimationFrame: boolean;
@@ -4856,7 +4871,9 @@ declare const SHADER_FEATURES: readonly [
 	"fog_volume",
 	"hash",
 	"instance_index",
+	"joined_particles",
 	"lines",
+	"lit_particles",
 	"local_exposure",
 	"lod_fade",
 	"moment",

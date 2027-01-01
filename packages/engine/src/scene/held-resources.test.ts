@@ -2,7 +2,14 @@
 // scene asks for. The real scene, geometry,
 // materials and textures run over a core that answers every call.
 import { expect, test } from 'bun:test';
-import { RING_FIELD_CAPACITY, RING_FIELD_RECORDS } from '../generated/core';
+import {
+	RING_FIELD_CAPACITY,
+	RING_FIELD_RECORDS,
+	SHADING_PARTICLE,
+	SHADING_PARTICLE_LIT,
+	SHADING_PARTICLE_STRIP,
+	SHADING_PARTICLE_STRIP_LIT,
+} from '../generated/core';
 import type { CoreGlue } from '../shared/core';
 import { withCallValues } from './fake-call-values';
 import { CoreMemory } from './memory';
@@ -118,6 +125,34 @@ test('a scene destroys what it tracks once, and keeps what refuses to go', () =>
 	refuses = false;
 	scene.destroyContents();
 	expect(calls).toBe(2);
+});
+
+test('a particle buffer asks for the shading and the shader files of its options', async () => {
+	for (const [options, shading, files] of [
+		[{}, SHADING_PARTICLE, []],
+		[{ lit: true }, SHADING_PARTICLE_LIT, ['lit_particles']],
+		[{ joined: true }, SHADING_PARTICLE_STRIP, ['joined_particles']],
+		[{ joined: true, lit: true }, SHADING_PARTICLE_STRIP_LIT, ['joined_particles']],
+	] as const) {
+		const core = answeringCore();
+		const made: number[] = [];
+		const { createMaterial } = core.glue;
+		core.glue.createMaterial = (kind: number, ...rest) => {
+			made.push(kind);
+			return createMaterial(kind, ...rest);
+		};
+		const geometry = new Geometry(core);
+		const materials = new Materials(core);
+		const needed: string[] = [];
+		materials.shaders.need = (name: string) => void needed.push(name);
+		const scene = new Scene(core, { frame: 1 }, false, undefined, undefined, {
+			geometry,
+			materials,
+		} as never);
+		await scene.createParticleBuffer({ capacity: 4, ...options });
+		expect(made).toEqual([shading]);
+		expect(needed).toEqual(['particles', ...files]);
+	}
 });
 
 /** A scene over a core that answers every call, and what it asked the thread that draws for. */

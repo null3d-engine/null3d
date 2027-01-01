@@ -15,3 +15,36 @@ export const PARTICLE_RECORDS: GPUVertexBufferLayout = {
 		{ shaderLocation: 2, offset: 28, format: 'uint32' },
 	],
 };
+
+/**
+ * The records that a strip's stretch reads, in the shader's order of locations: the stretch's own,
+ * the one before it, the one after it, and the one after that. The number is the place of each from
+ * the record before the stretch's own, where the first vertex slot starts.
+ */
+const STRIP_PLACES = [1, 0, 2, 3] as const;
+
+/** The attributes of the record at `place`, whose locations start at `first`, `offset` bytes on. */
+const attributesOf = (first: number, offset: number): GPUVertexAttribute[] =>
+	[...PARTICLE_RECORDS.attributes].map((attribute) => ({
+		...attribute,
+		shaderLocation: attribute.shaderLocation + first,
+		offset: attribute.offset + offset,
+	}));
+
+/** The four vertex slots of a strip on WebGPU, each bound one record after the one before it. */
+export const STRIP_RECORDS: readonly GPUVertexBufferLayout[] = [0, 1, 2, 3].map((place) => ({
+	arrayStride: PARTICLE_RECORD_BYTES,
+	stepMode: 'instance',
+	attributes: attributesOf(3 * STRIP_PLACES.indexOf(place as 0 | 1 | 2 | 3), 0),
+}));
+
+/**
+ * The same records through one buffer on WebGL2, whose attributes may start past the buffer's step.
+ */
+export const STRIP_RECORDS_WEBGL2: GPUVertexBufferLayout = {
+	arrayStride: PARTICLE_RECORD_BYTES,
+	stepMode: 'instance',
+	attributes: STRIP_PLACES.flatMap((place, k) =>
+		attributesOf(3 * k, place * PARTICLE_RECORD_BYTES),
+	),
+};

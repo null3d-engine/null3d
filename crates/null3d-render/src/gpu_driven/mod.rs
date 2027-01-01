@@ -179,12 +179,13 @@ use crate::frame::{
     active_sources, bind_frame_group, floats_as_bytes, out_of_memory, unbound_buffer_bytes,
 };
 use crate::frame_graph::{DrawnViews, FrameGraph, Role, ShadowPasses, TilePasses};
+use crate::frame_step::StepView;
 use crate::graph::{GraphError, RenderGraph, RenderScale};
 use crate::light_grid::{LightGrid, LightGrids, LightLimits};
 use crate::materials::{MATERIAL_FLOATS, MATERIAL_TEXELS};
 use crate::meshes::{MAX_BUFFER_BYTES, MeshMoves, MeshStorage, Packing};
 use crate::output::{Antialias, SceneColor};
-use crate::particles::ParticlePass;
+use crate::particles::{LitInputs, ParticleIds, ParticlePass, ParticleViews};
 use crate::physical_sky::{self, PhysicalSkyPass};
 use crate::pick::PickState;
 use crate::pipelines::{Created, PassTargets, PipelineCache, Prepass};
@@ -1105,7 +1106,10 @@ impl GpuDrivenRenderer {
             camera_frame: None,
             decal_frame_stale: true,
             background: BackgroundPass::new(SHARED.background),
-            particles: ParticlePass::new(SHARED.particles),
+            particles: ParticlePass::new(ParticleIds {
+                shadow_texels: ids::SHADOW_TEXEL_SAMPLER,
+                ..SHARED.particles
+            }),
             physical_sky: PhysicalSkyPass::new(SHARED.physical_sky),
             cloud_shadow: CloudShadowPass::new(SHARED.cloud_shadow, false),
             sun_reach: SunReachPass::new(SunReachIds {
@@ -2063,27 +2067,20 @@ impl GpuDrivenRenderer {
             self.settings.clock_seconds(),
             self.settings.camera_projection(input.canvas),
         );
-        self.graph
-            .set_dof(self.settings.dof_frame(input.scene, parity, input.canvas));
+        let view = StepView {
+            scene: input.scene,
+            parity,
+            canvas: input.canvas,
+        };
+        self.graph.set_steps(&self.settings, &view);
         self.graph.set_motion_blur(self.settings.motion_blur_frame(
             input.scene,
             parity,
             input.canvas,
         ));
-        self.graph.set_exposure(self.settings.exposure_frame());
-        self.graph
-            .set_local_exposure(self.settings.local_exposure());
-        created_pipelines |= self.graph.create_exposure_pipelines(
-            list,
-            input.frame,
-            builds,
-            input.pipelines_built,
-        )?;
-        self.graph.set_fog_volume(self.settings.fog_volume_frame(
-            input.scene,
-            parity,
-            input.canvas,
-        ));
+        created_pipelines |=
+            self.graph
+                .create_step_pipelines(list, input.frame, builds, input.pipelines_built)?;
         self.graph.set_taa(self.settings.taa_frame(
             input.scene,
             parity,
@@ -3480,7 +3477,7 @@ impl GpuDrivenRenderer {
             batches,
             parity,
         )?;
-        let frames_now = &self.frames;
+        let (frames_now, lights_now) = (&self.frames, &self.lights);
         self.particles.prepare(
             list,
             arena,
@@ -3488,8 +3485,17 @@ impl GpuDrivenRenderer {
             self.settings.particles(),
             scene,
             parity,
-            views,
-            &|k| frames_now.get(k).and_then(Option::as_ref),
+            &ParticleViews {
+                count: views,
+                frame: &|k| frames_now.get(k).and_then(Option::as_ref),
+                buffer: &|view| (ids::frame(view), 0),
+                lamps: &|view| lights_now.get(view).map_or(&[], |l| l.grid().lights()),
+                lit: LitInputs {
+                    shadow_map,
+                    tables: probe_array(self.bound_probes),
+                    probe_grid: self.bound_probe_grid,
+                },
+            },
             (
                 self.graph.particle_depth_texture(),
                 self.graph.textures_made(),
@@ -3768,9 +3774,9 @@ impl GpuDrivenRenderer {
                     }
                 }
                 Role::DebugLines => lines.record(list, ids::frame_group(ViewId::CAMERA), &[]),
-                // The fog's light step and the transparency layers' composites read the camera's
+                // A feature's pass that reads the scene's lights, and the transparency layers' composites read the camera's
                 // frame values.
-                Role::FogLight(_) | Role::WeightedComposite | Role::MomentComposite => {
+                Role::Step(..) | Role::WeightedComposite | Role::MomentComposite => {
                     bind_frame_group(list, ids::frame_group(ViewId::CAMERA), &[])
                 }
                 Role::Clouds(step) => {

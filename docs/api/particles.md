@@ -170,7 +170,12 @@ The field's box follows the camera, and its newest state changes in every frame.
 | `size`, `sizeOverLife` | The start size in meters, `[min, max]`, and a curve that scales it over life. | 0.1, 1 |
 | `colors` | The color at birth, or two colors that each particle mixes at random. Colors take a hex string or number in sRGB, or three linear components. | White |
 | `colorOverLife`, `alphaOverLife` | A tint over life that multiplies the birth color, and the alpha over life. | White throughout, 1 throughout |
-| `intensity`, `opacity` | Factors on the color and the alpha. An intensity above 1 makes light that blooms, as fire and sparks need. | 1, 1 |
+| `intensity`, `opacity` | Factors on the color and the alpha. An intensity above 1 makes light that blooms, as fire and sparks need. With `lit`, the intensity is the light that the particles give off, and its default is 0. | 1, 1 |
+| `lit` | Lights the particles with the scene ([Lit particles](#lit-particles)). Set it when you create the system. | false |
+| `roundness`, `scattering` | With `lit`, how round a particle looks and how much light it sends on forward. | 0.7, 0.3 |
+| `joined`, `joinGap` | Joins the particles into a strip ([Trails](#trails)), and the longest pause in seconds that it bridges. | false, 0.25 |
+| `lights` | Point lights that ride on the particles ([Sparks that give light](#sparks-that-give-light)): `count`, `intensity` and `range`. | none |
+| `maxScreenSize` | The most of the view's height that one particle covers, from 0 to 1. A larger one draws smaller. 0 sets no limit. | 0 |
 | `rotation`, `spin` | The start turn in radians and the spin in radians per second, each `[min, max]`. | None, none |
 | `facing` | `camera`, `velocity` (stretched by `stretch`, for sparks and rain), `ground` (flat, for ripples) or `tumble` (for leaves). | `camera` |
 | `blending` | `additive` for fire, sparks and glows, or `normal` for smoke and leaves. | `additive` |
@@ -197,13 +202,105 @@ A particle that crosses the ground or a wall shows a hard line where it cuts int
 
 The camera's view then copies its opaque depth once per frame, after its opaque objects, and the copy costs one full-screen pass. Frames without a soft system copy nothing. Views other than the camera's draw particles without the fade. The Low preset turns the `softParticles` quality setting off, so phones keep one render pass and draw particles with hard edges.
 
+### Lit particles
+
+Smoke, mist, spray and dust take their look from the light around them. With `lit: true`, a system's particles are bright in the sun, dark in shade and colored by the lamps near them:
+
+```ts
+const mist = await createParticles(ctx, {
+  lit: true,
+  blending: 'normal',
+  rate: 20,
+  lifetime: [4, 6],
+  size: [1, 2],
+  colors: '#dfe6ea',
+  opacity: 0.4,
+  roundness: 0.4,
+  scattering: 0.6,
+  softness: 0.5,
+});
+```
+
+The colors then say how much light a particle scatters, as a material's color does. Keep them below white. These lights reach a lit particle:
+
+- the main directional light, with its shadows, the shade of the clouds and the far hills' shadow where the scene sets a height map
+- the other directional lights, the ambient and hemisphere lights, and the environment
+- the light probe grid, so mist under a roof stays dark
+- the strongest point and spot lights that reach the system, up to eight
+
+`roundness` gives each particle a lit side and a dark side. Give smoke a high value and thin haze a low one. `scattering` sends light on in its own direction, so mist glows in front of the sun or a lamp. A flame that lights its own smoke needs two systems: an unlit one for the flame, and a lit one for the smoke. A particle that glows and also takes light has an `intensity` above 0.
+
+Limits of the light on particles:
+
+- Lamps shine through walls onto particles. A particle reads the shadows of the main directional light alone. Give an indoor lamp a `range` that ends at its room's walls.
+- Rectangle and tube lights do not light particles, and neither does the picture that a spot light projects.
+- Each system picks its eight lamps for the whole of it. Split a system that spans many lamps into smaller ones.
+- A shadow's edge across one particle is as soft as the particle is wide.
+
+<details>
+<summary>Technical details: where the light is worked out</summary>
+
+The vertex shader works out the light at each corner of a particle's quad, and the GPU blends it across the quad. A pixel of a lit particle therefore costs what a pixel of a plain one costs. Each corner takes one read of the shadow map, the clouds' shade through the surfaces' cubic blend, and the far hills' trace past the last cascade. The probe grid takes four reads for each of two directions.
+
+The engine's core weighs the lamps of each view for each system. A lamp counts by its light at the nearest edge of the system's bounding sphere, and by its size on the screen. When more than eight reach the system, a lamp that enters or leaves the list fades over a few frames. The first lit system downloads the shaders. The library module is [particle_light.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/particle_light.wgsl).
+
+</details>
+
+### Trails
+
+With `joined: true`, a system's particles join into one strip, in the order of their births. Give the system an object to `follow`, and the strip is a smooth trail behind it: the light trail of a car, the vapor of a jet or the streak of a blade.
+
+```ts
+const trail = await createParticles(ctx, {
+  joined: true,
+  follow: car,
+  rate: 30,
+  speed: 0,
+  lifetime: 1.2,
+  size: [0.2, 0.2],
+  sizeOverLife: [1, 0.3],
+  colors: '#ff3a12',
+  intensity: 4,
+  alphaOverLife: [1, 0],
+});
+```
+
+The size is the strip's width. The colors and the curves over life run along the strip, so it narrows and fades toward its old end. Wind, drag and turbulence move the strip as they move particles. The strip reaches the followed object in each frame, also between two births, and stays where the emitter stopped when the system pauses or its `duration` ends, and `lit: true` lights it.
+
+- More births make a rounder curve. Give a car on a straight road 10 a second, and a blade 60.
+- A pause of the emitter longer than `joinGap`, 0.25 seconds by default, leaves a gap. Set `emitting` to false before you move the object to another place, and back to true after the gap has passed.
+- A strip faces the camera, or lies flat on the ground with `facing: 'ground'`, as a skid mark does.
+- A strip takes no `map`, `flipbook` or spin. `createParticles` throws E1217 for a `map`.
+- One system is one strip. A second car needs a second system.
+
+### Sparks that give light
+
+Give a system `lights`, and point lights ride on its particles, so sparks and embers light what is near them:
+
+```ts
+const sparks = await createParticles(ctx, {
+  capacity: 64,
+  bursts: [{ time: 0, count: 64, interval: 3 }],
+  speed: [2, 5],
+  lifetime: [0.6, 1],
+  gravity: [0, -9.8, 0],
+  colors: '#ffb060',
+  intensity: 5,
+  colorOverLife: ['#ffffff', '#ff5a20'],
+  alphaOverLife: [1, 0],
+  lights: { count: 4, intensity: 2, range: 4 },
+});
+```
+
+Each light follows one particle, also through a wind field, takes its color and fades with its alpha and the system's `opacity`. A light stays with its particle to the end, so no light jumps. The lights are shared out over the system's `capacity`: while half of the capacity lives, half of the lights shine. Keep the capacity close to the number of particles that live at once. A system has up to 16 lights, and a higher `count` gives 16. `destroy()` removes them with the system. Each one costs what any point light costs, so 2 to 6 are enough for a burst. They cast no shadows.
+
 ## Drawing
 
 A system is one scene object, with one draw of all its particles. The particles blend and write no depth. The system sorts among the other blended objects by its bounds.
 
 Its own particles draw in the order they were born, so `additive` blending, which needs no order, suits most effects. With `normal` blending, keep particles soft and faint, as smoke is.
 
-The system keeps its object's culling sphere around its live particles, from where they were born and how far they can move. Particles do not cast shadows, and lights do not light them. Fog fades them as it fades other surfaces. Additive particles fade out in fog, and others take on its color.
+The system keeps its object's culling sphere around its live particles, from where they were born and how far they can move. Particles do not cast shadows. Lights reach them only in a [lit system](#lit-particles). Fog fades them as it fades other surfaces. Additive particles fade out in fog, and others take on its color.
 
 A system draws its quads from its own records, not from a mesh, so it has no levels of detail.
 

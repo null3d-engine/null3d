@@ -18,13 +18,15 @@
 //! [`crate::frame_graph`]). While local exposure is off, nothing of it is made or recorded.
 
 use null3d_gpu::drawlist::{
-    DrawList, NO_TARGET, Op, address, buffer_usage as usage, compare, format,
-    layout as bind_layout, pass_flags, resource_kind, state_flags, template, texture_usage, view,
+    DrawList, NO_TARGET, Op, format, layout as bind_layout, pass_flags, resource_kind, state_flags,
+    template, texture_usage, view,
 };
 use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::bloom::{Area, CornerMap, bytes_of};
-use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
+use crate::frame::{RecordError, SceneSettings, UploadArena, create_shared_objects};
+use crate::frame_graph::Planned;
+use crate::frame_step::{Feature, FinalStep, StepDevice, StepInput, StepView};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
@@ -190,71 +192,6 @@ pub(crate) struct LocalExposurePass {
 }
 
 impl LocalExposurePass {
-    /// The steps, with GPU objects from `ids`, on WebGL2 with `rows_from_bottom`.
-    pub(crate) fn new(ids: LocalExposureIds, rows_from_bottom: bool) -> Self {
-        Self {
-            ids,
-            rows_from_bottom,
-            pipelines: None,
-            created: false,
-            wide: None,
-            uploaded: None,
-            bound: None,
-            prepared: false,
-        }
-    }
-
-    /// Bytes a frame may copy into its arena: the block.
-    pub(crate) const UPLOAD_BYTES: usize = BLOCK_BYTES as usize;
-
-    /// Asks `pipelines` for the steps' pipelines, once, and returns whether they are built, by
-    /// `pipelines_built`.
-    pub(crate) fn request_pipelines(
-        &mut self,
-        pipelines: &mut PipelineCache,
-        pipelines_built: u32,
-    ) -> bool {
-        let ids = *self
-            .pipelines
-            .get_or_insert_with(|| std::array::from_fn(|step| pipelines.id(pipeline(step))));
-        pipelines.all_built(ids.into_iter(), pipelines_built)
-    }
-
-    /// Makes the steps' objects when the GPU lacks them or the picture turned from wide to tall,
-    /// uploads the block when it changed, and binds the steps to `source` when it changed or the
-    /// frame made the plan's textures again.
-    pub(crate) fn prepare(
-        &mut self,
-        list: &mut DrawList,
-        arena: &mut UploadArena,
-        (canvas, scale): ((u32, u32), RenderScale),
-        source: LocalExposureSource,
-        textures_made: bool,
-    ) -> Result<(), RecordError> {
-        if !self.created {
-            self.create_objects(list)?;
-            self.created = true;
-        }
-        let wide = canvas.0 >= canvas.1;
-        let resized = self.wide != Some(wide);
-        if resized {
-            self.create_textures(list, wide)?;
-            self.wide = Some(wide);
-        }
-        let block = self.block(canvas, scale, wide, source.exposure.is_some());
-        if self.uploaded != Some(block) {
-            let (at, bytes) = arena.push(bytes_of(&block))?;
-            list.push(Op::WriteBuffer, &[self.ids.buffer, 0, at, bytes])?;
-            self.uploaded = Some(block);
-        }
-        if textures_made || resized || self.bound != Some(source) {
-            self.bind(list, source)?;
-            self.bound = Some(source);
-        }
-        self.prepared = true;
-        Ok(())
-    }
-
     /// The block for a color of `canvas` drawn at `scale`, whose picture is `wide`, with or without
     /// automatic exposure's factor.
     fn block(&self, canvas: (u32, u32), scale: RenderScale, wide: bool, exposed: bool) -> Block {
@@ -277,27 +214,14 @@ impl LocalExposurePass {
     }
 
     /// Records the creation of the uniform buffer and the sampler.
+    #[optimize(size)]
     fn create_objects(&self, list: &mut DrawList) -> Result<(), RecordError> {
-        list.push(
-            Op::CreateBuffer,
-            &[
-                self.ids.buffer,
-                BLOCK_BYTES,
-                usage::UNIFORM | usage::COPY_DST,
-            ],
-        )?;
-        clamp_sampler(
-            list,
-            self.ids.sampler,
-            address::CLAMP_TO_EDGE,
-            LINEAR_LEVEL,
-            0.0,
-            compare::NONE,
-        )?;
+        create_shared_objects(list, (self.ids.buffer, BLOCK_BYTES), self.ids.sampler)?;
         Ok(())
     }
 
     /// Records the creation of the steps' targets for a picture that is `wide`.
+    #[optimize(size)]
     fn create_textures(&self, list: &mut DrawList, wide: bool) -> Result<(), RecordError> {
         for (id, (width, height)) in (self.ids.first_texture..).zip(sizes_of(wide)) {
             list.push(
@@ -322,6 +246,7 @@ impl LocalExposurePass {
     /// texel while it runs. The second reads the brightness image, and the third that image and the
     /// grid. A step with nothing to read in the second place binds the atlas, which it does not
     /// read.
+    #[optimize(size)]
     fn bind(&self, list: &mut DrawList, source: LocalExposureSource) -> Result<(), RecordError> {
         let ids = self.ids;
         let [light, grid, atlas] = self.textures();
@@ -362,8 +287,117 @@ impl LocalExposurePass {
         Ok(())
     }
 
-    /// Records the steps for the frame that [`Self::prepare`] prepared, outside any render pass.
-    pub(crate) fn record(&self, list: &mut DrawList) -> Result<(), RecordError> {
+    /// The steps' targets, in step order.
+    fn textures(&self) -> [u32; STEPS] {
+        std::array::from_fn(|step| self.ids.first_texture + step as u32)
+    }
+
+    /// The atlas, which the final pass reads.
+    pub(crate) fn atlas(&self) -> u32 {
+        self.textures()[STEPS - 1]
+    }
+}
+
+impl Feature for LocalExposurePass {
+    /// The block.
+    const UPLOAD_BYTES: usize = BLOCK_BYTES as usize;
+    type Ids = LocalExposureIds;
+    /// The settings, which the final pass reads.
+    type Frame = LocalExposure;
+    type Sources = LocalExposureSource;
+
+    fn new(ids: LocalExposureIds, device: StepDevice) -> Self {
+        Self {
+            ids,
+            rows_from_bottom: device.rows_from_bottom,
+            pipelines: None,
+            created: false,
+            wide: None,
+            uploaded: None,
+            bound: None,
+            prepared: false,
+        }
+    }
+
+    fn frame(settings: &SceneSettings, _view: &StepView<'_>) -> Option<LocalExposure> {
+        settings.local_exposure()
+    }
+
+    fn sources(textures: &Planned<'_>) -> LocalExposureSource {
+        LocalExposureSource {
+            color: textures.final_color(),
+            exposure: textures.exposure(),
+        }
+    }
+
+    fn request_pipelines(
+        &mut self,
+        _frame: &LocalExposure,
+        pipelines: &mut PipelineCache,
+        pipelines_built: u32,
+    ) -> bool {
+        let ids = *self
+            .pipelines
+            .get_or_insert_with(|| std::array::from_fn(|step| pipelines.id(pipeline(step))));
+        pipelines.all_built(ids.into_iter(), pipelines_built)
+    }
+
+    /// The targets are made again when the picture turns from wide to tall, and the block uploads
+    /// only when it changed.
+    fn upload(
+        &mut self,
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+        input: StepInput,
+        _frame: &LocalExposure,
+        source: LocalExposureSource,
+    ) -> Result<(), RecordError> {
+        if !self.created {
+            self.create_objects(list)?;
+            self.created = true;
+        }
+        let canvas = input.canvas;
+        let wide = canvas.0 >= canvas.1;
+        let resized = self.wide != Some(wide);
+        if resized {
+            self.create_textures(list, wide)?;
+            self.wide = Some(wide);
+        }
+        let block = self.block(canvas, input.scale, wide, source.exposure.is_some());
+        if self.uploaded != Some(block) {
+            let (at, bytes) = arena.push(bytes_of(&block))?;
+            list.push(Op::WriteBuffer, &[self.ids.buffer, 0, at, bytes])?;
+            self.uploaded = Some(block);
+        }
+        if input.textures_made || resized || self.bound != Some(source) {
+            self.bind(list, source)?;
+            self.bound = Some(source);
+        }
+        self.prepared = true;
+        Ok(())
+    }
+
+    /// The groups may name textures that the graph makes again meanwhile, so the next frame that
+    /// draws binds again.
+    fn rest(&mut self) {
+        self.prepared = false;
+        self.bound = None;
+    }
+
+    fn reset_gpu(&mut self) {
+        self.rest();
+        self.created = false;
+        self.wide = None;
+        self.uploaded = None;
+    }
+
+    fn forget_sources(&mut self) {
+        self.bound = None;
+    }
+}
+
+impl FinalStep for LocalExposurePass {
+    fn record(&self, list: &mut DrawList) -> Result<(), RecordError> {
         if !self.prepared {
             return Ok(());
         }
@@ -396,40 +430,6 @@ impl LocalExposurePass {
         }
         Ok(())
     }
-
-    /// Notes a frame that draws no local exposure, so it records none of the steps.
-    /// Its groups may name textures that the graph makes again meanwhile, so the next frame that draws
-    /// it binds again.
-    pub(crate) fn skip(&mut self) {
-        self.prepared = false;
-        self.bound = None;
-    }
-
-    /// The steps' targets, in step order.
-    fn textures(&self) -> [u32; STEPS] {
-        std::array::from_fn(|step| self.ids.first_texture + step as u32)
-    }
-
-    /// The atlas, which the final pass reads.
-    pub(crate) fn atlas(&self) -> u32 {
-        self.textures()[STEPS - 1]
-    }
-
-    /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
-    /// replaced the GPU. The pipelines keep their ids, which the cache creates again.
-    pub(crate) fn reset_gpu(&mut self) {
-        self.forget_sources();
-        self.created = false;
-        self.wide = None;
-        self.uploaded = None;
-        self.prepared = false;
-    }
-
-    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
-    /// A pass that sits out that frame then binds the new ones at its next draw.
-    pub(crate) fn forget_sources(&mut self) {
-        self.bound = None;
-    }
 }
 
 #[cfg(test)]
@@ -449,6 +449,14 @@ mod tests {
         exposure: None,
     };
 
+    fn device(rows_from_bottom: bool) -> StepDevice {
+        StepDevice {
+            samples: 1,
+            rows_from_bottom,
+            compute: !rows_from_bottom,
+        }
+    }
+
     /// Prepares and records one frame of `pass` on `canvas` at `scale`, and returns its commands,
     /// each its op and its operands.
     fn drawn(
@@ -460,8 +468,15 @@ mod tests {
         let mut list = DrawList::with_capacity(512);
         let mut arena = UploadArena::default();
         arena.begin_frame().unwrap();
-        pass.request_pipelines(&mut PipelineCache::default(), 0);
-        pass.prepare(&mut list, &mut arena, (canvas, scale), source, false)
+        pass.request_pipelines(&LocalExposure::default(), &mut PipelineCache::default(), 0);
+        let input = StepInput {
+            canvas,
+            scale,
+            textures_made: false,
+            draws: true,
+        };
+        let settings = LocalExposure::default();
+        pass.upload(&mut list, &mut arena, input, &settings, source)
             .unwrap();
         pass.record(&mut list).unwrap();
         decode(list.words())
@@ -480,7 +495,7 @@ mod tests {
 
     #[test]
     fn three_steps_draw_the_brightness_the_grid_and_the_atlas() {
-        let mut pass = LocalExposurePass::new(IDS, false);
+        let mut pass = LocalExposurePass::new(IDS, device(false));
         let list = drawn(&mut pass, (1600, 900), RenderScale::FULL, SOURCE);
         let targets: Vec<u32> = operands(&list, Op::BeginRenderPass)
             .iter()
@@ -503,7 +518,7 @@ mod tests {
 
     #[test]
     fn a_still_frame_records_only_the_steps_and_a_turned_picture_makes_new_targets() {
-        let mut pass = LocalExposurePass::new(IDS, true);
+        let mut pass = LocalExposurePass::new(IDS, device(true));
         drawn(&mut pass, (1600, 900), RenderScale::FULL, SOURCE);
         let still = drawn(&mut pass, (1600, 900), RenderScale::FULL, SOURCE);
         for op in [Op::CreateTexture, Op::CreateBindGroup, Op::WriteBuffer] {
@@ -520,7 +535,7 @@ mod tests {
         assert_eq!(sizes, [(140, 240), (56, 96), (84, 96)]);
         assert_eq!(operands(&tall, Op::CreateBindGroup).len(), STEPS);
         // A frame without local exposure records nothing.
-        pass.skip();
+        pass.rest();
         let mut list = DrawList::with_capacity(16);
         pass.record(&mut list).unwrap();
         assert!(list.words().is_empty());
@@ -528,7 +543,7 @@ mod tests {
 
     #[test]
     fn the_first_step_reads_the_automatic_exposure_while_it_runs() {
-        let mut pass = LocalExposurePass::new(IDS, false);
+        let mut pass = LocalExposurePass::new(IDS, device(false));
         let plain = pass.block((800, 400), RenderScale::FULL, true, false);
         assert_eq!(plain.exposure[0], 0.0);
         assert_eq!(plain.grid, [24.0, 14.0, 0.02, 0.04]);
@@ -546,8 +561,10 @@ mod tests {
     #[test]
     fn the_steps_read_the_drawn_corner_in_either_row_order() {
         let half = RenderScale::from_thousandths(500);
-        let from_top = LocalExposurePass::new(IDS, false).block((800, 400), half, true, false);
-        let from_bottom = LocalExposurePass::new(IDS, true).block((800, 400), half, true, false);
+        let from_top =
+            LocalExposurePass::new(IDS, device(false)).block((800, 400), half, true, false);
+        let from_bottom =
+            LocalExposurePass::new(IDS, device(true)).block((800, 400), half, true, false);
         assert_eq!(from_top.map[3], 0.0);
         assert_eq!(from_bottom.map[3], 0.5);
         assert!(from_top.bounds[3] < 0.5 && from_bottom.bounds[1] > 0.5);

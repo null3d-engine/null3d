@@ -29,8 +29,8 @@ use null3d_core::morph::MorphWeights;
 use null3d_core::scene::SceneStorage;
 use null3d_core::snapshot::FrameSnapshot;
 use null3d_gpu::drawlist::{
-    DrawList, DrawListError, Op, address, buffer_usage, filter, permutation, state_flags, template,
-    vertex,
+    DrawList, DrawListError, Op, address, buffer_usage, compare, filter, permutation, state_flags,
+    template, vertex,
 };
 
 use crate::ao::{self, Ao, Contact};
@@ -124,7 +124,11 @@ pub fn drawn_material(materials: &MaterialTable, override_material: u32, own: u3
             | Shading::Line
             | Shading::LineLit
             | Shading::Particle
-            | Shading::ParticleMap,
+            | Shading::ParticleMap
+            | Shading::ParticleLit
+            | Shading::ParticleLitMap
+            | Shading::ParticleStrip
+            | Shading::ParticleStripLit,
         ) => own,
         _ => override_material,
     }
@@ -898,6 +902,35 @@ pub(crate) fn clamp_sampler(
             1,
         ],
     )?)
+}
+
+/// Records the creation of a uniform buffer of `bytes` under `buffer`, and of the linear sampler,
+/// which clamps at the edges, under `sampler`: the objects that most passes read their blocks and
+/// their input images through. A pass makes them once, so they stay one small function.
+#[inline(never)]
+#[optimize(size)]
+pub(crate) fn create_shared_objects(
+    list: &mut DrawList,
+    (buffer, bytes): (u32, u32),
+    sampler: u32,
+) -> Result<(), RecordError> {
+    list.push(
+        Op::CreateBuffer,
+        &[
+            buffer,
+            bytes,
+            buffer_usage::UNIFORM | buffer_usage::COPY_DST,
+        ],
+    )?;
+    clamp_sampler(
+        list,
+        sampler,
+        address::CLAMP_TO_EDGE,
+        LINEAR_LEVEL,
+        0.0,
+        compare::NONE,
+    )?;
+    Ok(())
 }
 
 /// Rows that are about to join the scene.
@@ -4700,7 +4733,10 @@ impl SceneSettings {
     /// [`SceneSettings::pipeline_of`] chose it, or 0 when that pipeline reads no map.
     pub fn texture_group(&self, material: u32, pipeline: DrawKey) -> u32 {
         match pipeline.template {
-            template::INSTANCED_UNLIT_MAP | template::SPRITE_MAP | template::PARTICLE_MAP => {
+            template::INSTANCED_UNLIT_MAP
+            | template::SPRITE_MAP
+            | template::PARTICLE_MAP
+            | template::PARTICLE_LIT_MAP => {
                 let map = self.materials.map(material - 1, MapSlot::BaseColor);
                 self.textures.group_id(map).unwrap_or(0)
             }
@@ -6266,6 +6302,9 @@ impl SceneSettings {
         }
         if shading == Shading::Particle && live(MapSlot::BaseColor) {
             shading = Shading::ParticleMap;
+        }
+        if shading == Shading::ParticleLit && live(MapSlot::BaseColor) {
+            shading = Shading::ParticleLitMap;
         }
         if shading == Shading::Lit && uv0 && (self.has_live_map(id) || anisotropic) {
             shading = Shading::StandardMaps;

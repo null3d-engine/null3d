@@ -6,7 +6,7 @@ These techniques are not optional. Apply every one whose subject the scene conta
 
 null3D has most of the large systems. They include GPU culling, cluster levels, impostors, a spectral ocean, rivers, waterfalls, GPU grass, a solved wind field and cloth. Rocks and walls can blend into the ground.
 
-What it lacks is mostly contact between things. Smoke ignores the light, and plants move with the wind but not with the body that passes.
+What it lacks is mostly contact between things. Boats do not disturb the water.
 
 The [technique review](technique-review.md) compares the engine's methods with other engines, and the [gaps guide](gaps.md) lists what the docs name as limits. This guide links to them where they already cover a topic:
 
@@ -31,10 +31,9 @@ The order weighs what a viewer sees in a natural scene against the size of the w
 
 | Rank | What the engine lacks | What it would gain |
 | --- | --- | --- |
-| 1 | Lit and shadowed particles | Mist, spray and smoke glow in sun and darken in shade |
-| 2 | A helper for boats that float and rock | Moored boats move with the water. The water's `surfaceHeight` gives the height that it needs |
-| 3 | One picture of what touches the ground | Grass, sand, leaves and water share one answer |
-| 4 | Leaf cover kept in small mips | Far leaves stay thick |
+| 1 | A helper for boats that float and rock | Moored boats move with the water. The water's `surfaceHeight` gives the height that it needs |
+| 2 | One picture of what touches the ground | Grass, sand, leaves and water share one answer |
+| 3 | Leaf cover kept in small mips | Far leaves stay thick |
 
 Four more sit just outside this list: a shared mapping from three sides, a glow in wave crests, foot placement and baked poses for crowds.
 
@@ -117,7 +116,7 @@ The [technique review](technique-review.md#newer-techniques) covers six-way lit 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | GPU particles | Dust, sparks and leaves in great numbers | [SIGGRAPH Advances 2017](https://advances.realtimerendering.com/s2017/index.html), Destiny; [Ghost of Tsushima](https://blog.playstation.com/2021/01/12/how-stunning-visual-effects-bring-ghost-of-tsushima-to-life/), tens of thousands of leaves on screen | Yes, in closed form ([D-131](decisions/D-131-particles.md)) | All paths | Low | Every scene with dust, spray or fire | Built: `createParticles` from `@null3d/particles` |
 | Particles with a memory | Leaves settle on ground and water, then blow away | [Ghost of Tsushima](https://blog.playstation.com/2021/01/12/how-stunning-visual-effects-bring-ghost-of-tsushima-to-life/): leaves land, ride rivers and go over falls; [Ghost of Yōtei](https://blog.playstation.com/?p=411201): particles read terrain and water flow | Yes, for leaves ([D-517](decisions/D-517-settling-leaves.md)) | All paths: the processor moves the few leaves in motion | Low | High where leaves fall | Built: `createLeaves` from `@null3d/particles` |
-| Lit and shadowed particles | Mist glows in sun and darkens in shade | [Unity's six-way lighting](https://unity.com/blog/engine-platform/realistic-smoke-with-6-way-lighting-in-vfx-graph), which says that "multiple AAA games" light smoke this way | No. The [gaps guide](gaps.md#gaps-on-the-docs-pages) lists it | All paths when lit per vertex: the sun, one shadow read and the sky | Low per vertex, high per pixel on phones | High for mist, spray and smoke | Not in the engine. Give each effect the color of the light at its place |
+| Lit and shadowed particles | Mist glows in sun and darkens in shade | [Unity's six-way lighting](https://unity.com/blog/engine-platform/realistic-smoke-with-6-way-lighting-in-vfx-graph), which says that "multiple AAA games" light smoke this way | Yes, at the corners of each quad | All paths when lit per vertex: the sun, one shadow read and the sky | Low per vertex, high per pixel on phones | High for mist, spray and smoke | Built: `lit: true` in `createParticles`, per vertex. Lamps cast no shadows on particles ([D-570](decisions/D-570-lit-particles.md)) |
 | Six-way lit smoke | Smoke has a lit side and a bright rim | [Unity's six-way lighting](https://unity.com/blog/engine-platform/realistic-smoke-with-6-way-lighting-in-vfx-graph) | No | All paths, with two textures | Low | Medium | Not in the engine. `flipbook` plays smoke in one light |
 | Flipbooks blended by motion vectors | Smoke moves smoothly from few pictures | [Lozar's motion-vector blending](http://www.klemenlozar.com/frame-blending-with-motion-vectors/): the method comes from Killzone 2, and one example stretches 64 frames more than 10 times | Partly. Frames cross-fade, with no motion vectors | All paths | Low: one or two more reads | Medium | Partly: `flipbook` cross-fades the frames, with no motion vectors |
 | Soft particles | No hard line where smoke meets the ground | Common | Yes, and off on Low | All paths | One copy of the depth | Smoke, mist and spray | Built: `softness` |
@@ -125,8 +124,8 @@ The [technique review](technique-review.md#newer-techniques) covers six-way lit 
 | Live fluid simulation | Smoke and fire curl round things | [Niagara Fluids](https://dev.epicgames.com/documentation/en-us/unreal-engine/niagara-fluids-in-unreal-engine): 2D is for games, 3D for films, and it advises baking to flipbooks | Partly. The wind field is a small fluid solver | 2D runs in WebGL ([WebGL Fluid Simulation](https://github.com/PavelDoGreat/WebGL-Fluid-Simulation)). 3D needs a desktop | High | Low | Replaced by baked flipbooks and the solved wind field |
 | Volumes from files | A plume that the camera can circle | [Unreal's heterogeneous volumes](https://dev.epicgames.com/documentation/en-us/unreal-engine/heterogeneous-volumes-in-unreal-engine), experimental | None found for files. The engine draws volume fog and clouds | WebGPU, and heavy on phones | High | Low | Replaced by Gaussian splats, volumetric fog and flipbooks |
 | Heat shimmer | Air wobbles over fire, stone and roofs | Common | Yes ([D-524](decisions/D-524-heat-shimmer.md)) | All paths: one effect that bends the picture | Low | Fire and hot roofs | Built: `createHeatShimmer` from `@null3d/particles` |
-| Trails and ribbons | Smooth streaks behind birds, blades and boats | [Niagara's renderers](https://dev.epicgames.com/documentation/en-us/unreal-engine/render-module-reference-for-niagara-effects-in-unreal-engine) | Partly. An emitter that follows an object leaves separate particles, with no joined strip | All paths | Low | Games, birds and boats | Not in the engine as a particle. Wide lines, or a mesh that you update, can draw one |
-| Particles as meshes, lights or decals | Real debris, and sparks that light a wall | [Niagara's renderers](https://dev.epicgames.com/documentation/en-us/unreal-engine/render-module-reference-for-niagara-effects-in-unreal-engine); [Ghost of Tsushima](https://blog.playstation.com/2021/01/12/how-stunning-visual-effects-bring-ghost-of-tsushima-to-life/) spawns animals from particles | No. A particle is a flat quad | Compute on WebGPU | Medium | Medium | Not in the engine. Use an instance batch for debris, and point lights for a few sparks |
+| Trails and ribbons | Smooth streaks behind birds, blades and boats | [Niagara's renderers](https://dev.epicgames.com/documentation/en-us/unreal-engine/render-module-reference-for-niagara-effects-in-unreal-engine) | Yes ([D-571](decisions/D-571-joined-particles.md)) | All paths | Low | Games, birds and boats | Built: `joined: true` in `createParticles` |
+| Particles as meshes, lights or decals | Real debris, and sparks that light a wall | [Niagara's renderers](https://dev.epicgames.com/documentation/en-us/unreal-engine/render-module-reference-for-niagara-effects-in-unreal-engine); [Ghost of Tsushima](https://blog.playstation.com/2021/01/12/how-stunning-visual-effects-bring-ghost-of-tsushima-to-life/) spawns animals from particles | Partly: lights ([D-572](decisions/D-572-lights-on-particles.md)). A particle is a flat quad | Compute on WebGPU | Medium | Medium | Partly: `lights` in `createParticles`. Use an instance batch for debris |
 | Dust and pollen in light | Air has depth | [Ghost of Tsushima](https://blog.playstation.com/2021/01/12/how-stunning-visual-effects-bring-ghost-of-tsushima-to-life/) | Yes, as Creek's motes | All paths | Low | Every shaft of light | Built: `createParticles`, as Creek's motes show |
 
 ## Cloth, ropes and breaking things

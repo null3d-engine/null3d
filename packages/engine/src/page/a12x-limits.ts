@@ -64,6 +64,7 @@ export function a12xReport(): DeviceReport {
 			drawPath: 'probe-faster',
 			// This fixture stands for the adapter's limits alone; the conversion is not measured.
 			sceneColorRounding: null,
+			extendedCanvas: false,
 		},
 		webgl2: {
 			extensions: {},

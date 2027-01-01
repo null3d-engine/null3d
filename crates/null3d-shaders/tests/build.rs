@@ -2214,6 +2214,190 @@ fn the_line_shaders_drop_fragments_in_one_test() {
     each_function_drops_fragments_in_one_test(&output).unwrap();
 }
 
+/// The WGSL calls that only a fragment shader may make.
+const FRAGMENT_ONLY: &[&str] = &[
+    "textureSample",
+    "textureSampleBias",
+    "textureSampleCompare",
+    "textureSampleCompareLevel",
+    "textureSampleGrad",
+    "textureGather",
+    "textureGatherCompare",
+    "dpdx",
+    "dpdxCoarse",
+    "dpdxFine",
+    "dpdy",
+    "dpdyCoarse",
+    "dpdyFine",
+    "fwidth",
+    "fwidthCoarse",
+    "fwidthFine",
+];
+
+/// The text of every function that `module`'s entry point with `attribute` calls, itself included.
+fn functions_reached_from(module: &str, attribute: &str) -> String {
+    let lines: Vec<&str> = module.lines().collect();
+    let mut bodies: BTreeMap<String, String> = BTreeMap::new();
+    for (at, line) in lines.iter().enumerate() {
+        let Some(rest) = line.strip_prefix("fn ") else {
+            continue;
+        };
+        let name = rest.split('(').next().unwrap().trim().to_owned();
+        let end = at
+            + lines[at..]
+                .iter()
+                .position(|line| line.trim_end() == "}")
+                .unwrap_or_else(|| panic!("the end of fn {name}"));
+        bodies.insert(name, lines[at..=end].join("\n"));
+    }
+    let entry = format!("{attribute}\nfn ");
+    let start = module
+        .find(&entry)
+        .unwrap_or_else(|| panic!("no {attribute} entry point"));
+    let name = module[start + entry.len()..]
+        .split('(')
+        .next()
+        .unwrap()
+        .trim()
+        .to_owned();
+    let mut reached: Vec<String> = Vec::new();
+    let mut pending = vec![name];
+    while let Some(name) = pending.pop() {
+        if reached.contains(&name) {
+            continue;
+        }
+        let Some(body) = bodies.get(&name) else {
+            continue;
+        };
+        reached.push(name);
+        for (at, _) in body.match_indices('(') {
+            let bytes = body.as_bytes();
+            let mut first = at;
+            while first > 0
+                && (bytes[first - 1].is_ascii_alphanumeric() || bytes[first - 1] == b'_')
+            {
+                first -= 1;
+            }
+            let called = &body[first..at];
+            if bodies.contains_key(called) && !reached.iter().any(|name| name == called) {
+                pending.push(called.to_owned());
+            }
+        }
+    }
+    reached
+        .iter()
+        .map(|name| bodies[name].as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// WGSL lets only a fragment shader call a filtering sample, a gather, a comparison, or a
+/// derivative. Naga validates neither stage rule, so the shader build accepts a vertex stage that
+/// calls one, and Chrome's Tint then refuses that pipeline on WebGPU. The particle builds that take
+/// the scene's light read the sun's shadow from their vertex stage, so none of the particle builds'
+/// vertex entry points may reach such a call.
+#[test]
+fn the_particle_vertex_stages_reach_no_fragment_only_call() {
+    let names = [
+        "particle",
+        "particle_map",
+        "particle_lit",
+        "particle_lit_map",
+        "particle_strip",
+        "particle_strip_lit",
+        "particle_depth",
+        "particle_depth_ms",
+    ];
+    let output = null3d_shaders::build(&subset::repository_subset(&names)).unwrap();
+    let mut checked = 0;
+    for (shader, variants) in &output.shaders {
+        for (variant, built) in variants {
+            if let Some(wgsl) = &built.wgsl {
+                let vertex = functions_reached_from(&wgsl.source, "@vertex");
+                for call in FRAGMENT_ONLY {
+                    assert!(
+                        !vertex.contains(&format!("{call}(")),
+                        "{shader} ({variant}) calls {call} from its vertex stage"
+                    );
+                }
+                checked += 1;
+            }
+            if let Some(programs) = &built.glsl {
+                for (pipeline, program) in programs {
+                    let vertex = &program.vertex.source;
+                    for call in [
+                        "texture(",
+                        "textureGrad(",
+                        "textureGather(",
+                        "dFdx(",
+                        "dFdy(",
+                        "fwidth(",
+                    ] {
+                        assert!(
+                            !vertex.contains(call),
+                            "{shader} ({variant}, {pipeline}) calls {call} from its vertex stage"
+                        );
+                    }
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert!(checked >= names.len(), "checked {checked} particle builds");
+}
+
+/// The lit particle stages take the sun's shade the way the surfaces do: through `sun_soft_sky`,
+/// which brings the clouds' cubic blend and the far hills' height-map trace. A build that keeps
+/// only the cascades and the old four-texel cloud blend loses the hills' shade and the surfaces'
+/// cloud edge, so the shader build checks that every lit particle stage reaches them.
+#[test]
+fn the_lit_particle_stages_take_the_surfaces_sun_shade_and_far_hills() {
+    let names = ["particle_lit", "particle_lit_map", "particle_strip_lit"];
+    let output = null3d_shaders::build(&subset::repository_subset(&names)).unwrap();
+    let mut checked = 0;
+    for (shader, variants) in &output.shaders {
+        for (variant, built) in variants {
+            let wgsl_vertex = built
+                .wgsl
+                .as_ref()
+                .map(|wgsl| functions_reached_from(&wgsl.source, "@vertex"));
+            let glsl_vertices: Vec<&str> = built
+                .glsl
+                .iter()
+                .flat_map(|programs| programs.values())
+                .map(|program| &*program.vertex.source)
+                .collect();
+            assert!(
+                wgsl_vertex.is_some() || !glsl_vertices.is_empty(),
+                "{shader} ({variant}) built no stage"
+            );
+            for call in [
+                "sun_soft_sky(",
+                "land_shadow_visible(",
+                "sun_soft_cloud_layers(",
+            ] {
+                if let Some(vertex) = &wgsl_vertex {
+                    assert!(
+                        vertex.contains(call),
+                        "the WGSL vertex stage of {shader} ({variant}) does not reach {call}"
+                    );
+                }
+                for glsl in &glsl_vertices {
+                    assert!(
+                        glsl.contains(call),
+                        "a GLSL vertex stage of {shader} ({variant}) does not reach {call}"
+                    );
+                }
+            }
+            checked += 1;
+        }
+    }
+    assert!(
+        checked >= names.len(),
+        "checked {checked} lit particle builds"
+    );
+}
+
 /// A leaf's cut parts lie in front of what shows through them, and the camera's depth prepass leaves
 /// them out, so each layer of them runs the lit shader. It must drop them before the light that they
 /// would pay for, and after every derivative, which a dropped fragment still helps its neighbors

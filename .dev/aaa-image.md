@@ -4,13 +4,13 @@ This guide compares null3D with large games in the last steps of a picture. Thes
 
 These techniques are not optional. Apply every one whose subject the scene contains, wherever the engine and the platform can run it. Only a preset or the quality control switches one off, at runtime, when the measured frame rate requires it.
 
-null3D has most of the final-image effects. It lacks wide color and HDR output, and tools that studios use to judge a picture.
+null3D has most of the final-image effects. It lacks wide color, and tools that studios use to judge a picture.
 
 The [technique review](technique-review.md) and the [gaps guide](gaps.md) already cover some of this ground. This guide links to them for these topics:
 
 - Bloom, FXAA, spatial upscaling, dither and grading in other engines: [Output and post-processing](technique-review.md#output-and-post-processing).
 - Color above the 16-bit limit: [HDR overflow and exposure](technique-review.md#hdr-overflow-and-exposure).
-- Edge smoothing on Low, FXAA's edge search and the HDR output option: [Where null3D's method falls short](technique-review.md#where-null3ds-method-falls-short).
+- Edge smoothing on Low and FXAA's edge search: [Where null3D's method falls short](technique-review.md#where-null3ds-method-falls-short).
 - Browser support for GPU features: [Browser GPU features](technique-review.md#browser-gpu-features).
 
 The [AAA rendering guide](aaa-rendering.md) sums up this guide and its three companions.
@@ -31,7 +31,7 @@ The order weighs what a viewer sees against the size of the work. It is a judgme
 | --- | --- | --- |
 | 1 | Leaf cover kept in small mips | Far trees stay full. A step in the asset tool can do it |
 | 2 | False color and a histogram for exposure, and a scene with a gray ball and a chrome ball | Bad light and bad materials stop looking the same |
-| 3 | Wide color and HDR output | Red leaves, blue sea and sun glints go past sRGB |
+| 3 | Wide color | Red leaves and blue sea go past sRGB |
 | 4 | A blend between fixed steps | Motion looks even at a good average rate |
 | 5 | A compensation curve, and metering from light | Pale gravel or dark moss stops pulling the exposure |
 | 6 | A sharper temporal resolve | Leaves stay calm in motion with no smear. [D-206](decisions/D-206-temporal-resolve.md) says what it must pass |
@@ -55,9 +55,9 @@ Two habits give more than any of these. Review named views in gray, each with on
 | White balance and grading | One mood, with neutral whites where wanted | [Unreal](https://dev.epicgames.com/documentation/en-us/unreal-engine/color-grading-and-the-filmic-tonemapper-in-unreal-engine) | Yes: [D-214](decisions/D-214-grading-controls.md) and `.cube` tables | All paths | Low | High: one mild grade gives a mood | Built: `post.set({ grading })` and `lut`. Make one mild grade for each time of day |
 | Night vision shift | Moonlit scenes turn blue and lose color | [Ghost of Tsushima](https://advances.realtimerendering.com/s2021/jpatry_advances2021.pdf) | Partly: a helper of the examples, [night-eye.ts](../examples/lib/night-eye.ts) | All paths | Low | Moonlit scenes | Practice: a `lut` that takes color and red from dim pixels and leaves bright ones, with `lutIntensity` rising as the sky's light goes |
 | Display P3 | Deeper reds, oranges and blues | Common on phones and laptops | No: [Gaps](gaps.md) | WebGPU, and [WebGL2](https://github.com/mdn/browser-compat-data) in Chrome 104, Firefox 132 and Safari 16.4 | Low | Red leaves, flowers and sea | Not in the engine. The canvas is 8-bit sRGB |
-| HDR output | Glints and lamps go brighter than white | [Gran Turismo 7](https://blog.selfshadow.com/publications/s2025-shading-course/pdi/s2025_pbs_pdi_slides.pdf) | No: see [the review](technique-review.md#where-null3ds-method-falls-short) | WebGPU only | Low to medium | Water and lamps | Not in the engine. The canvas is 8-bit sRGB, and the tone curve and bloom stand for bright glints |
+| HDR output | Glints and lamps go brighter than white | [Gran Turismo 7](https://blog.selfshadow.com/publications/s2025-shading-course/pdi/s2025_pbs_pdi_slides.pdf) | Yes: `hdrDisplay` | WebGPU only | Low: a gain in the final pass, and a canvas of twice the bytes | Water and lamps | [D-573](decisions/D-573-light-brighter-than-white.md) |
 
-[Unreal's guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/color-grading-and-the-filmic-tonemapper-in-unreal-engine) warns that a grading table made for a normal screen does not suit an HDR screen. null3D's table follows the tone curve, so that a custom curve still works ([D-214](decisions/D-214-grading-controls.md)). HDR output needs an answer to that conflict first.
+[Unreal's guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/color-grading-and-the-filmic-tonemapper-in-unreal-engine) warns that a grading table made for a normal screen does not suit an HDR screen. null3D's table follows the tone curve, so that a custom curve still works ([D-214](decisions/D-214-grading-controls.md)). The HDR output grades a bright color at its brightest shade up to white, and gives it its brightness back after ([D-573](decisions/D-573-light-brighter-than-white.md)).
 
 Ghost of Tsushima mixes 40% of an edge-keeping blur with 60% of a wide soft blur, to avoid rings and halos. God of War's earlier method, a plain blurred brightness, [had halos](https://bartwronski.com/2022/02/28/exposure-fusion-local-tonemapping-for-real-time-rendering/).
 

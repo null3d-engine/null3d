@@ -205,8 +205,7 @@ flowchart LR
 2. **The Rust core works in parallel.** Job workers update transforms, sample animation and cull objects over flat arrays, with SIMD instructions that work on several numbers at once. Then they record binary draw lists.
 3. **One worker owns the GPU.** The render worker replays the draw lists and runs no sketch code, so a garbage-collection pause in your code does not hold up the GPU.
 
-On WebGPU, the GPU then culls the objects and counts the draws itself. The core's WebAssembly file stays under 579 KB after Brotli compression on WebGPU and under 566 KB on WebGL2, and the build fails a larger one. [Architecture: threads and the frame](https://null3d.dev/docs/concepts/architecture/) explains each part.
-
+On WebGPU, the GPU then culls the objects and counts the draws itself. The core's WebAssembly file stays under 584 KB after Brotli compression on WebGPU and under 569 KB on WebGL2, and the build fails a larger one. [Architecture: threads and the frame](https://null3d.dev/docs/concepts/architecture/) explains each part.
 ## Where it runs
 
 A null3D scene runs in every current browser on computers, tablets and phones, and you write no code for a browser or a GPU. At startup the engine tests what the browser can do and picks its GPU path. Four [quality presets](https://null3d.dev/docs/concepts/quality-presets/) and dynamic resolution then fit the work to the device. On phones and tablets, the engine lowers its settings when frames take too long.
@@ -280,7 +279,7 @@ Add-on packages add more to the world:
 | [`@null3d/grass`](packages/grass) | Grass that the GPU builds, sways in the wind and lets light through its blades |
 | [`@null3d/wind`](packages/wind) | One field of air that plants, flags, smoke and water read |
 | [`@null3d/cloth`](packages/cloth) | Flags, awnings, laundry, sails, bunting and ropes that move in the wind |
-| [`@null3d/particles`](packages/particles) | GPU particles: emitters, bursts, sub-emitters, soft particles and flipbooks. Leaves that settle, float and blow away. Heat shimmer over hot ground and fire |
+| [`@null3d/particles`](packages/particles) | GPU particles: emitters, bursts, sub-emitters, soft particles, flipbooks, smoke and mist that take the scene's light, trails, and sparks that give light. Leaves that settle, float and blow away. Heat shimmer over hot ground and fire |
 | [`@null3d/splats`](packages/splats) | Gaussian splats, with levels of detail and depth mixing with meshes |
 | [`@null3d/impostors`](packages/impostors) | Stand-in cards and merged far geometry for many distant objects |
 | [`@null3d/sound`](packages/sound) | Sound at places in the scene: loops, groups of many sources and one-shots |

@@ -38,6 +38,7 @@ import {
 	LAYOUT_MOMENT_SMAA_RESOLVE,
 	LAYOUT_MOTION_FRAME,
 	LAYOUT_PARTICLE,
+	LAYOUT_PARTICLE_FRAME,
 	LAYOUT_PARTICLE_SCENE_DEPTH,
 	LAYOUT_SSR_REDUCE,
 	LAYOUT_SSR_TRACE,
@@ -131,7 +132,11 @@ import {
 	TEMPLATE_OUTLINE_MASK,
 	TEMPLATE_PARTICLE,
 	TEMPLATE_PARTICLE_DEPTH,
+	TEMPLATE_PARTICLE_LIT,
+	TEMPLATE_PARTICLE_LIT_MAP,
 	TEMPLATE_PARTICLE_MAP,
+	TEMPLATE_PARTICLE_STRIP,
+	TEMPLATE_PARTICLE_STRIP_LIT,
 	TEMPLATE_PICK,
 	TEMPLATE_PICK_MAPS,
 	TEMPLATE_PICK_RESOLVE,
@@ -164,7 +169,7 @@ import type { DeviceShaders, ShaderVariants } from '../generated/shaders';
 import { CAPSULE_RECORDS } from './capsule-records';
 import type { DebugShaderName } from './debug-shaders';
 import { LINE_VERTICES } from './line-vertices';
-import { PARTICLE_RECORDS } from './particle-records';
+import { PARTICLE_RECORDS, STRIP_RECORDS, STRIP_RECORDS_WEBGL2 } from './particle-records';
 
 /** What both GPU paths know of one render pipeline template. */
 export interface TemplateRow {
@@ -188,9 +193,15 @@ export interface TemplateRow {
 	readonly maskLocations?: readonly number[];
 	/**
 	 * For a template that draws from a vertex buffer of its own, not from a mesh: the layout of the
-	 * buffer in slot 0.
+	 * buffer in slot 0. WebGL2 reads a strip's records through one such layout; WebGPU binds the
+	 * buffers that [`recordBuffers`](#recordbuffers) names.
 	 */
 	readonly vertices?: GPUVertexBufferLayout;
+	/**
+	 * For a template whose WebGPU pipeline binds more than one vertex buffer of records: the layouts
+	 * of the buffers in slot order, in place of [`vertices`](#vertices).
+	 */
+	readonly recordBuffers?: readonly GPUVertexBufferLayout[];
 	/**
 	 * True for the motion template, which reads each vertex's place in the last frame from vertex
 	 * buffer slot 2 at location 4: the last frame's copy of a skinned region, or the mesh's own
@@ -604,6 +615,45 @@ export const ENGINE_TEMPLATES: readonly EngineTemplate[] = [
 		skipsRefused: true,
 		objects: true,
 		early: 'start',
+	},
+	{
+		template: TEMPLATE_PARTICLE_LIT,
+		label: 'lit particles',
+		shader: 'particle_lit',
+		layouts: [LAYOUT_PARTICLE_FRAME, LAYOUT_PARTICLE, LAYOUT_PARTICLE_SCENE_DEPTH],
+		vertices: PARTICLE_RECORDS,
+		skipsRefused: true,
+		objects: true,
+	},
+	{
+		template: TEMPLATE_PARTICLE_LIT_MAP,
+		label: 'lit particles map',
+		shader: 'particle_lit_map',
+		layouts: [LAYOUT_PARTICLE_FRAME, LAYOUT_PARTICLE, LAYOUT_PARTICLE_SCENE_DEPTH, LAYOUT_TEXTURES],
+		vertices: PARTICLE_RECORDS,
+		skipsRefused: true,
+		objects: true,
+		early: 'start',
+	},
+	{
+		template: TEMPLATE_PARTICLE_STRIP,
+		label: 'particle strip',
+		shader: 'particle_strip',
+		layouts: [LAYOUT_FRAME, LAYOUT_PARTICLE, LAYOUT_PARTICLE_SCENE_DEPTH],
+		vertices: STRIP_RECORDS_WEBGL2,
+		recordBuffers: STRIP_RECORDS,
+		skipsRefused: true,
+		objects: true,
+	},
+	{
+		template: TEMPLATE_PARTICLE_STRIP_LIT,
+		label: 'lit strip',
+		shader: 'particle_strip_lit',
+		layouts: [LAYOUT_PARTICLE_FRAME, LAYOUT_PARTICLE, LAYOUT_PARTICLE_SCENE_DEPTH],
+		vertices: STRIP_RECORDS_WEBGL2,
+		recordBuffers: STRIP_RECORDS,
+		skipsRefused: true,
+		objects: true,
 	},
 	{
 		template: TEMPLATE_PARTICLE_DEPTH,

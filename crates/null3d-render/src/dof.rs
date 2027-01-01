@@ -26,19 +26,29 @@
 //! The gather's taps live in its block, so a new tap count or bokeh shape makes no GPU object.
 
 use null3d_gpu::drawlist::{
-    DrawList, Op, address, buffer_usage as usage, compare, format, layout as bind_layout,
-    resource_kind, state_flags, template,
+    DrawList, Op, format, layout as bind_layout, resource_kind, state_flags, template,
 };
+use null3d_gpu::pass_role::PassRole;
 
 use crate::bloom::{CornerMap, bytes_of};
 use crate::camera::Mat4;
-use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
-use crate::graph::{RenderScale, Size};
+use crate::frame::{RecordError, SceneSettings, UploadArena, create_shared_objects};
+use crate::frame_graph::{Declare, Planned, SCENE_DEPTH};
+use crate::frame_step::{BindCamera, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
+use crate::graph::{Pass, PassKind, RenderScale, Size, Target};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::scope;
 
 /// The steps: the setup, the gather, the tent and the composite.
 pub(crate) const STEPS: usize = 4;
+
+/// Depth of field's steps and the targets they create: the setup, the gather and the tent at half
+/// the render size, then the composite at the render size, whose target bloom and the final pass
+/// read.
+pub(crate) const PASSES: [&str; STEPS] = ["DofSetup", "DofGather", "DofTent", "DofComposite"];
+const HALVES: [&str; 3] = ["dofHalf0", "dofHalf1", "dofHalf2"];
+pub(crate) const DOF_COLOR: &str = "dofColor";
 
 /// The format of the half-size targets: color with the signed blur size in alpha.
 pub(crate) const HALF_FORMAT: u32 = format::RGBA16_FLOAT;
@@ -330,90 +340,9 @@ pub(crate) struct DofPass {
 }
 
 impl DofPass {
-    /// Depth of field's steps, with GPU objects from `ids`, for a scene depth of `samples`, on
-    /// WebGL2 with `rows_from_bottom`.
-    pub(crate) fn new(ids: DofIds, samples: u32, rows_from_bottom: bool) -> Self {
-        Self {
-            ids,
-            multisampled: samples > 1,
-            rows_from_bottom,
-            pipelines: [None; STEPS],
-            created: false,
-            staged: [0; BUFFER_BYTES],
-            staged_for: None,
-            bound: None,
-        }
-    }
-
-    /// Bytes a frame may copy into its arena: the whole uniform buffer.
-    pub(crate) const UPLOAD_BYTES: usize = BUFFER_BYTES;
-
-    /// Asks `pipelines` for the steps' pipelines, once.
-    pub(crate) fn request_pipelines(&mut self, pipelines: &mut PipelineCache) {
-        for (step, slot) in self.pipelines.iter_mut().enumerate() {
-            if slot.is_none() {
-                *slot = Some(pipelines.id(pipeline(step, self.multisampled)));
-            }
-        }
-    }
-
-    /// The ids of the steps' pipelines that the pass asked for.
-    pub(crate) fn pipeline_ids(&self) -> impl Iterator<Item = u32> + '_ {
-        self.pipelines.iter().flatten().copied()
-    }
-
-    /// Makes the buffer and the sampler when the GPU lacks them, writes and uploads the blocks for
-    /// `frame` when an input changed, and binds the steps to `sources` when they changed or the
-    /// frame made the plan's textures again.
-    pub(crate) fn prepare(
-        &mut self,
-        list: &mut DrawList,
-        arena: &mut UploadArena,
-        (canvas, scale): ((u32, u32), RenderScale),
-        frame: DofFrame,
-        sources: DofSources,
-        textures_made: bool,
-    ) -> Result<(), RecordError> {
-        let ids = self.ids;
-        if !self.created {
-            list.push(
-                Op::CreateBuffer,
-                &[
-                    ids.buffer,
-                    BUFFER_BYTES as u32,
-                    usage::UNIFORM | usage::COPY_DST,
-                ],
-            )?;
-            clamp_sampler(
-                list,
-                ids.sampler,
-                address::CLAMP_TO_EDGE,
-                LINEAR_LEVEL,
-                0.0,
-                compare::NONE,
-            )?;
-            self.created = true;
-        }
-        let inputs = Staged {
-            canvas,
-            scale,
-            frame,
-        };
-        if self.staged_for != Some(inputs) {
-            self.stage(inputs);
-            let (at, bytes) = arena.push(&self.staged)?;
-            list.push(Op::WriteBuffer, &[ids.buffer, 0, at, bytes])?;
-            self.staged_for = Some(inputs);
-        }
-        if textures_made || self.bound != Some(sources) {
-            self.bind(list, sources)?;
-            self.bound = Some(sources);
-        }
-        Ok(())
-    }
-
     /// Records each step's bind group: the setup and the composite read the scene's color and
     /// depth, the gather and the tent the target before them, and the composite the tent's too.
+    #[optimize(size)]
     fn bind(&self, list: &mut DrawList, sources: DofSources) -> Result<(), RecordError> {
         let ids = self.ids;
         let block = |step: usize| {
@@ -534,32 +463,152 @@ impl DofPass {
                 .copy_from_slice(bytes_of(&shared));
         }
     }
+}
 
-    /// Records step `step` inside the render pass that the render graph began into its target,
-    /// which also limits it to the drawn corner.
-    pub(crate) fn record(&self, list: &mut DrawList, step: usize) -> Result<(), RecordError> {
-        let pipeline = self.pipelines[step].expect("the steps ask for their pipelines first");
-        list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(
-            Op::SetBindGroup,
-            &[0, self.ids.first_group + step as u32, 0],
-        )?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
+impl Feature for DofPass {
+    /// The whole uniform buffer.
+    const UPLOAD_BYTES: usize = BUFFER_BYTES;
+    type Ids = DofIds;
+    type Frame = DofFrame;
+    type Sources = DofSources;
+
+    fn new(ids: DofIds, device: StepDevice) -> Self {
+        Self {
+            ids,
+            multisampled: device.samples > 1,
+            rows_from_bottom: device.rows_from_bottom,
+            pipelines: [None; STEPS],
+            created: false,
+            staged: [0; BUFFER_BYTES],
+            staged_for: None,
+            bound: None,
+        }
+    }
+
+    fn frame(settings: &SceneSettings, view: &StepView<'_>) -> Option<DofFrame> {
+        settings.dof_frame(view.scene, view.parity, view.canvas)
+    }
+
+    fn sources(textures: &Planned<'_>) -> DofSources {
+        DofSources {
+            color: textures.effects_color(),
+            depth: textures.id(SCENE_DEPTH),
+            halves: HALVES.map(|name| textures.id(name)),
+        }
+    }
+
+    fn request_pipelines(
+        &mut self,
+        _frame: &DofFrame,
+        pipelines: &mut PipelineCache,
+        pipelines_built: u32,
+    ) -> bool {
+        for (step, slot) in self.pipelines.iter_mut().enumerate() {
+            if slot.is_none() {
+                *slot = Some(pipelines.id(pipeline(step, self.multisampled)));
+            }
+        }
+        pipelines.all_built(self.pipelines.iter().flatten().copied(), pipelines_built)
+    }
+
+    /// The blocks upload only when an input changed.
+    fn upload(
+        &mut self,
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+        input: StepInput,
+        frame: &DofFrame,
+        sources: DofSources,
+    ) -> Result<(), RecordError> {
+        let ids = self.ids;
+        if !self.created {
+            create_shared_objects(list, (ids.buffer, BUFFER_BYTES as u32), ids.sampler)?;
+            self.created = true;
+        }
+        let inputs = Staged {
+            canvas: input.canvas,
+            scale: input.scale,
+            frame: *frame,
+        };
+        if self.staged_for != Some(inputs) {
+            self.stage(inputs);
+            let (at, bytes) = arena.push(&self.staged)?;
+            list.push(Op::WriteBuffer, &[ids.buffer, 0, at, bytes])?;
+            self.staged_for = Some(inputs);
+        }
+        if input.textures_made || self.bound != Some(sources) {
+            self.bind(list, sources)?;
+            self.bound = Some(sources);
+        }
         Ok(())
     }
 
-    /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
-    /// replaced the GPU. The pipelines keep their ids, which the cache creates again.
-    pub(crate) fn reset_gpu(&mut self) {
+    fn reset_gpu(&mut self) {
         self.forget_sources();
         self.created = false;
         self.staged_for = None;
     }
 
-    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
-    /// A pass that sits out that frame then binds the new ones at its next draw.
-    pub(crate) fn forget_sources(&mut self) {
+    fn forget_sources(&mut self) {
         self.bound = None;
+    }
+}
+
+impl FrameStep for DofPass {
+    const ID: StepId = StepId::Dof;
+
+    /// The setup reads the custom effects' output and the scene depth as every pass leaves them, the
+    /// gather and the tent each read the target before them, and the composite reads the setup's
+    /// inputs and the tent's target.
+    #[optimize(size)]
+    fn declare(_frame: &DofFrame, graph: &mut Declare<'_>) {
+        let input = graph.effects_color();
+        let half = Target::color(HALF_FORMAT);
+        for step in 0..STEPS {
+            let pass = Pass::new(PASSES[step], PassKind::Fullscreen);
+            let pass = match step {
+                0 => pass
+                    .size(HALF)
+                    .reads(input)
+                    .reads(SCENE_DEPTH)
+                    .creates(HALVES[0], half),
+                1 | 2 => pass
+                    .size(HALF)
+                    .reads(HALVES[step - 1])
+                    .creates(HALVES[step], half),
+                _ => pass
+                    .reads(input)
+                    .reads(SCENE_DEPTH)
+                    .reads(HALVES[2])
+                    .creates(DOF_COLOR, Target::color(FORMAT)),
+            };
+            graph.add(pass);
+        }
+    }
+
+    fn record(
+        &self,
+        list: &mut DrawList,
+        pass: u8,
+        _bind_camera: BindCamera<'_>,
+    ) -> Result<(), RecordError> {
+        let pipeline =
+            self.pipelines[usize::from(pass)].expect("the steps ask for their pipelines first");
+        list.push(Op::SetPipeline, &[pipeline])?;
+        list.push(
+            Op::SetBindGroup,
+            &[0, self.ids.first_group + u32::from(pass), 0],
+        )?;
+        list.push(Op::Draw, &[3, 1, 0, 0])?;
+        Ok(())
+    }
+
+    fn label(pass: u8) -> (PassRole, u32) {
+        (PassRole::Dof, u32::from(pass))
+    }
+
+    fn scope(pass: u8) -> u32 {
+        scope::of(scope::DOF, u32::from(pass))
     }
 }
 
@@ -701,9 +750,15 @@ mod tests {
             sampler: 2,
             first_group: 3,
         };
-        let mut pass = DofPass::new(ids, 4, false);
+        let mut pass = DofPass::new(
+            ids,
+            StepDevice {
+                samples: 4,
+                rows_from_bottom: false,
+                compute: false,
+            },
+        );
         let mut pipelines = PipelineCache::default();
-        pass.request_pipelines(&mut pipelines);
         let mut list = DrawList::with_capacity(4096);
         let mut arena = UploadArena::default();
         let sources = DofSources {
@@ -719,6 +774,7 @@ mod tests {
             inverse_projection: [0.0; 16],
             taps: 22,
         };
+        pass.request_pipelines(&frame, &mut pipelines, 0);
         let ops = |list: &DrawList| -> Vec<Op> {
             null3d_gpu::drawlist::decode(list.words())
                 .map(|c| c.unwrap().op)
@@ -727,15 +783,14 @@ mod tests {
         let mut run = |pass: &mut DofPass, list: &mut DrawList, frame: DofFrame| {
             list.clear();
             arena.begin_frame().unwrap();
-            pass.prepare(
-                list,
-                &mut arena,
-                ((1920, 1080), RenderScale::FULL),
-                frame,
-                sources,
-                false,
-            )
-            .unwrap();
+            let input = StepInput {
+                canvas: (1920, 1080),
+                scale: RenderScale::FULL,
+                textures_made: false,
+                draws: true,
+            };
+            pass.upload(list, &mut arena, input, &frame, sources)
+                .unwrap();
         };
         run(&mut pass, &mut list, frame);
         let first = ops(&list);
