@@ -19,7 +19,7 @@ interface Result {
 
 interface Stored {
 	conditions: string;
-	list: { commands: unknown[]; softSun?: true };
+	list: { commands: unknown[]; lateCode?: number };
 }
 
 const KEY_PREFIX = 'null3d.pipelines:';

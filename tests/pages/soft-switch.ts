@@ -68,7 +68,7 @@ run('soft-switch', async () => {
 	const stored =
 		key &&
 		(JSON.parse(localStorage.getItem(key) as string) as {
-			list: { commands: unknown[]; softSun?: true };
+			list: { commands: unknown[]; lateCode?: number };
 		});
 	channel.close();
 	await engine.destroy();

@@ -16,9 +16,9 @@ import { relative } from 'node:path';
  */
 
 /**
- * A first frame's pipelines, with the mark of a sun that drew soft edges.
+ * A first frame's pipelines, with the bits of the code on first use that the start's shaders took.
  *
- * @typedef {{ commands: PipelineCommand[], softSun?: true }} PipelineList
+ * @typedef {{ commands: PipelineCommand[], lateCode?: number }} PipelineList
  */
 
 /**
@@ -124,17 +124,27 @@ function isCommand(value) {
 }
 
 /**
- * True when `value` is a pipeline list: up to the limit of whole create commands, and the soft-sun
- * mark when the start's sun drew soft edges.
+ * True when `value` is a pipeline list: up to the limit of whole create commands, and the bits of
+ * the code on first use that the start's shaders took.
  *
  * @param {unknown} value
  * @returns {boolean}
  */
 export function isPipelineList(value) {
 	if (typeof value !== 'object' || value === null) return false;
-	const list = /** @type {{ commands?: unknown, softSun?: unknown }} */ (value);
+	const list = /** @type {{ commands?: unknown, lateCode?: unknown }} */ (value);
 	if (!Array.isArray(list.commands) || list.commands.length > PIPELINE_LIST_LIMIT) return false;
-	if (list.softSun !== undefined && list.softSun !== true) return false;
+	const lateCode = list.lateCode;
+	if (
+		lateCode !== undefined &&
+		!(
+			typeof lateCode === 'number' &&
+			Number.isInteger(lateCode) &&
+			lateCode >= 0 &&
+			lateCode <= 0xff
+		)
+	)
+		return false;
 	return list.commands.every(isCommand);
 }
 
@@ -229,7 +239,10 @@ export function addPipelineListEntry(file, { sketch, conditions, list }) {
 		entry.list.commands.push(command);
 		added++;
 	}
-	if (list.softSun === true) entry.list.softSun = true;
+	// The bits of code on first use that the start asked for. Two starts of one sketch and its
+	// conditions may ask for different bits, and the list holds every bit that either asked for.
+	if (list.lateCode !== undefined && list.lateCode > 0)
+		entry.list.lateCode = (entry.list.lateCode ?? 0) | list.lateCode;
 	return added;
 }
 
