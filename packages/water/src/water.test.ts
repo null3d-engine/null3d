@@ -753,3 +753,46 @@ describe('the view from under the water', () => {
 		expect(read('underwater.ts')).not.toMatch(/transformQuat\([a-z]+, \[/);
 	});
 });
+
+describe('the lowest quality tier’s surface', () => {
+	const full = read('water.wgsl');
+	const light = read('water-lowest.wgsl');
+
+	it('declares the same uniforms and textures, so one material option serves both', () => {
+		const fields = (source: string) =>
+			[
+				...(/struct Uniforms \{([\s\S]*?)\n\}/.exec(source)?.[1] ?? '').matchAll(/^\s*(\w+):/gm),
+			].map((match) => match[1]);
+		const textures = (source: string) =>
+			[...source.matchAll(/^var\s+(\w+)\s*:\s*(texture_[\w<>]+);/gm)].map(
+				(match) => `${match[1]}:${match[2]}`,
+			);
+		expect(fields(light)).toEqual(fields(full));
+		expect(textures(light)).toEqual(textures(full));
+		expect(textures(light).length).toBe(6);
+	});
+
+	it('leaves out the loops that read the scene, the white water, the state grid and the rain', () => {
+		for (const name of [
+			'in_view',
+			'hides_water',
+			'bend_beside',
+			'fitted_bend',
+			'foam_near',
+			'white_froth',
+			'foam_lace',
+			'rain_rings',
+			'state_sample',
+			'mirror_tap',
+		])
+			expect(light.includes(`fn ${name}(`), name).toBe(false);
+		// The waves keep their loop, which reads no texture; the surface itself has none.
+		expect(wgslFunction(light, 'surface')).not.toContain('for (');
+		expect(wgslFunction(light, 'waves')).not.toContain('textureSample');
+		expect(light).not.toContain('loop {');
+	});
+
+	it('is shorter than the full surface', () => {
+		expect(light.length).toBeLessThan(full.length);
+	});
+});

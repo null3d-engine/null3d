@@ -20,6 +20,8 @@ import { activateAddonDebugView, hasAddonDebugView } from '@null3d/engine/intern
 import { cameraOnBoat } from '../../../tests/pages/lib/camera-on-boat';
 import { createOcean, type OceanBody } from './ocean';
 import { createWater, type Water, type WaterOptions, type WaterWind } from './water';
+import waterShader from './water.wgsl';
+import waterLowestShader from './water-lowest.wgsl';
 
 /** A scale that the governor gives a budget. */
 type OnScale = (scale: number) => void;
@@ -75,6 +77,9 @@ function fakeContext(start: QualityPreset = 'medium') {
 	const boxes: [readonly number[], readonly number[], string][] = [];
 	/** The options that each material was made with, and the arrays of each mesh. */
 	const shaderOptions: Record<string, unknown>[] = [];
+	/** The materials that the add-on made, in order, and the calls that swapped an object's material. */
+	const materialMade: object[] = [];
+	const swapped: { mesh: unknown; material: object }[] = [];
 	/** The values that each call of a material's `set` gave it. */
 	const uniforms: Record<string, unknown> = {};
 	const materialSets: Record<string, unknown>[] = [];
@@ -144,12 +149,20 @@ function fakeContext(start: QualityPreset = 'medium') {
 		},
 		scene: {
 			activeCamera: undefined as unknown,
-			createMesh: (options: { mesh: unknown }) => {
+			createMesh: (options: { mesh: unknown; material?: unknown }) => {
 				let mesh = options.mesh;
 				meshes.push(mesh as MeshArrays);
 				held.set(mesh, (held.get(mesh) as number) + 1);
 				// The sea moves its mesh about the camera, changes its shape and hides it on request.
+				let drawnMaterial = options.material as object;
 				return {
+					get material() {
+						return drawnMaterial;
+					},
+					setMaterial(next: object) {
+						drawnMaterial = next;
+						swapped.push({ mesh, material: next });
+					},
 					destroy: () => held.set(mesh, (held.get(mesh) as number) - 1),
 					setPosition: (...place: number[]) => void moves.push(place),
 					setRenderOrder: (order: number) => orders.push({ mesh, order }),
@@ -180,7 +193,8 @@ function fakeContext(start: QualityPreset = 'medium') {
 		materials: {
 			shader: (options: Record<string, unknown>) => {
 				shaderOptions.push(options);
-				return {
+				const made = {
+					destroyed: false,
 					set(values: Record<string, unknown>) {
 						materialSets.push(values);
 					},
@@ -189,8 +203,12 @@ function fakeContext(start: QualityPreset = 'medium') {
 						uniforms[name] = Array.isArray(value) ? [...value] : value;
 						uniformSets.push({ [name]: value });
 					},
-					destroy() {},
+					destroy() {
+						made.destroyed = true;
+					},
 				};
+				materialMade.push(made);
+				return made;
 			},
 		},
 		textures: {
@@ -232,6 +250,9 @@ function fakeContext(start: QualityPreset = 'medium') {
 		boxes,
 		/** The options of the material, and the arrays of the meshes, that the last water made. */
 		shaderOptions,
+		/** The materials that the add-on made, and the swaps of an object's material. */
+		materialMade,
+		swapped,
 		materialSets,
 		maps,
 		/** The last value of each uniform that the add-on changed by its name. */
@@ -1282,6 +1303,60 @@ describe('the ripple that the wind raises', () => {
 		for (const windRipple of [-0.1, 4, Number.NaN])
 			expect(() => waterOn(fakeContext(), { windRipple })).toThrow(/windRipple must be from 0/);
 		const water = waterOn(fakeContext(), { windRipple: 3.99 });
+		water.destroy();
+	});
+});
+
+describe('the lowest quality tier’s surface', () => {
+	it('draws the lighter surface in the tier, and swaps and restores around it', () => {
+		const context = fakeContext('low');
+		context.lowestTo(true);
+		const water = waterOn(context);
+		expect(context.shaderOptions).toHaveLength(1);
+		expect(context.shaderOptions[0]?.wgsl).toBe(waterLowestShader);
+		const lightMaterial = context.materialMade[0];
+		expect(context.swapped).toHaveLength(0);
+
+		// Leaving the tier builds the fuller surface, swaps it in and frees the light one.
+		context.lowestTo(false);
+		expect(context.shaderOptions).toHaveLength(2);
+		expect(context.shaderOptions[1]?.wgsl).toBe(waterShader);
+		const fullMaterial = context.materialMade[1];
+		expect(context.swapped).toHaveLength(1);
+		expect(context.swapped[0]?.material).toBe(fullMaterial);
+		expect((lightMaterial as { destroyed?: boolean }).destroyed).toBe(true);
+		// The fuller surface starts with the water's own uniforms and maps.
+		expect(context.shaderOptions[1]?.uniforms).toMatchObject({ ripple: 1 });
+		expect(context.shaderOptions[1]?.textures).toMatchObject({ mirror: expect.anything() });
+
+		// A second entry builds the light surface again and frees the fuller one.
+		context.lowestTo(true);
+		expect(context.shaderOptions).toHaveLength(3);
+		expect(context.shaderOptions[2]?.wgsl).toBe(waterLowestShader);
+		expect(context.swapped).toHaveLength(2);
+		expect(context.swapped[1]?.material).toBe(context.materialMade[2]);
+		expect((fullMaterial as { destroyed?: boolean }).destroyed).toBe(true);
+
+		// The tier's own switch sets neither a shader nor a material change twice for one state.
+		context.lowestTo(true);
+		expect(context.shaderOptions).toHaveLength(3);
+
+		// A destroyed water stops listening, so a later tier change builds nothing.
+		water.destroy();
+		context.lowestTo(false);
+		expect(context.shaderOptions).toHaveLength(3);
+	});
+
+	it('keeps the caustics and rain that the page set across a swap', () => {
+		const context = fakeContext('low');
+		context.lowestTo(true);
+		const water = waterOn(context);
+		water.setCaustics([0.3, 0.2, 0.1]);
+		water.setRain(0.5);
+		context.lowestTo(false);
+		const swapped = context.shaderOptions.at(-1) as { uniforms: SurfaceUniforms };
+		expect(swapped.uniforms.caustics).toEqual([0.3, 0.2, 0.1]);
+		expect(rainOf(swapped.uniforms)).toBeCloseTo(0.5, 3);
 		water.destroy();
 	});
 });

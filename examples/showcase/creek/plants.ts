@@ -425,6 +425,8 @@ export function createPlants(
 	models: PlantModels,
 	scans: Scans,
 	parts: Pick<CreekParts, 'trees' | 'crowns' | 'litter' | 'shrubs'> = creekParts(),
+	/** True in the lowest quality tier, which draws no litter decals and receives no plant shadows. */
+	lowest = false,
 ): Plants {
 	const sway = createSway(ctx, { wind });
 	/**
@@ -518,7 +520,8 @@ export function createPlants(
 			});
 		}
 	}
-	if (parts.litter) {
+	// The tier draws no litter decals, so it asks for no decal shaders and draws none.
+	if (parts.litter && !lowest) {
 		createLeafFall(ctx, valley.trees);
 		createNeedleFall(ctx, valley.trees);
 	}

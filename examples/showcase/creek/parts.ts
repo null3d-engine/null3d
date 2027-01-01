@@ -62,3 +62,32 @@ export function partsOf(without: ReadonlySet<string> = new Set()) {
 
 /** What the scene asks for. */
 export type CreekParts = ReturnType<typeof partsOf>;
+
+/** The sun's disc: its angular size in the sky when clear and when the cloud thickens. */
+export const SUN_DISC = { clear: 0.0093, hazy: 0.02 } as const;
+
+/** What the Creek's lowest quality tier leaves out of its look. */
+export interface CreekTierCuts {
+	/** The sun's angular size in radians, which softens a shadow's edge as its distance grows. */
+	readonly angularSize: number;
+	/** Whether the scene's fog draws. */
+	readonly fog: boolean;
+	/** Whether the lit shafts draw. */
+	readonly shafts: boolean;
+	/** Whether the fallen leaves and needles draw as decals. */
+	readonly litter: boolean;
+}
+
+/**
+ * The Creek's cuts in the lowest quality tier, with `open` the share of clear sky, from 0 under
+ * heavy cloud to 1 in full sun: hard sun shadow edges, clear air with no lit shafts, and no litter
+ * decals. The four presets keep the fuller look.
+ */
+export function creekTierCuts(tier: boolean, open = 1): CreekTierCuts {
+	return {
+		angularSize: tier ? 0 : SUN_DISC.hazy + (SUN_DISC.clear - SUN_DISC.hazy) * open,
+		fog: !tier,
+		shafts: !tier,
+		litter: !tier,
+	};
+}

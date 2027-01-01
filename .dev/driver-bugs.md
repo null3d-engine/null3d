@@ -100,6 +100,18 @@ Status: not reported yet. The engine draws on without the refused pipeline ([D-3
 - Smallest known case: none yet. A page that fills most of the tablet's GPU memory and then builds a few dozen pipelines at once is the likely one.
 - Workaround in the engine: a refused pipeline of the scene's objects builds once more, alone, once no other build runs. A second refusal leaves its draws out and reports E1307, and the frames go on ([Failures on the GPU](implementation-notes.md#failures-on-the-gpu)).
 
+## Adreno 619: the water's grown surface fails to build its pipeline
+
+Status: not reported yet. The engine draws on without the refused surface ([D-390](decisions/D-390-refused-pipelines.md)), and the lowest quality tier draws a lighter surface ([D-590](decisions/D-590-tablet-showcases-lighten-in-the-tier.md)).
+
+- Device: Samsung Galaxy Tab A9 Plus (SM-X216B), Qualcomm Adreno 619, 4 GB, Android 14, in BrowserStack's device cloud.
+- Browser: Chrome 152.0.7977.54, core WebGPU through Dawn's Vulkan backend.
+- Seen in: the Creek and the Island showcases at `f17592adbd` and later main, in the `small-tablet` plan ([devices](devices.md#the-small-tablet-plan); the result files are under `tested-devices/galaxy-tab-a9-plus-sm-x216b-chrome/`).
+- What happens: `createRenderPipelineAsync` rejects with "CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN" for the water add-on's custom material (`packages/water/src/water.wgsl`), twice, the second time alone. The engine reports E1307 and draws on without the water. The WebGL2 pages that follow in the same session drew at about 0.1 to 2 frames a second, and the session lost the GPU once.
+- What runs: the same material built at `3f2ddf2ed9`, with 148,349 bytes of generated WGSL and a 193,973-byte GLSL fragment. At `f17592adbd` it grew to 203,465 bytes of WGSL and 252,042 of GLSL, and at later main to 209,121 and 265,165. The first AAA look added loops that sample the scene depth (the mirror's look-aside and the bent view of the bed), the white-water strands and the bubble lace. The other custom materials of both scenes built with the same standard material template. The Island held less GPU memory at the refusal (197 to 394 MiB) than at `3f2ddf2ed9` (348 MiB), where the same pipeline built, so this is not the memory-short refusal above.
+- Workaround in the engine: the add-on draws its lighter surface while the lowest quality tier applies ([D-590](decisions/D-590-tablet-showcases-lighten-in-the-tier.md)). Its generated fragment is 154,355 bytes of WGSL and 187,915 bytes of GLSL, smaller than the build at `3f2ddf2ed9`.
+- Not known: which construct or limit the driver refuses; naming it needs a bisect over several tablet sessions. The tablet run of the lighter surface is pending.
+
 ## Adreno 619 and 642L: a cut-out that also fades is refused when two discards follow each other after the light
 
 Status: not reported yet.

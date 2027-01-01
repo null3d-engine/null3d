@@ -81,7 +81,7 @@ import {
 } from './lights';
 import { createLips, waterLip } from './lip';
 import { createCreekStage, STAGE, shaftsOf } from './look';
-import { partsOf, VIGNETTE } from './parts';
+import { creekTierCuts, partsOf, SUN_DISC, VIGNETTE } from './parts';
 import { createPlants, loadPlants, PLANT_FILES, type Plants } from './plants';
 import { createRainbow } from './rainbow';
 import { creekSheet } from './river';
@@ -155,7 +155,6 @@ const NIGHT_FIREFLIES = 0.75;
  * gap to its caster: the real one in clear air, and a wider one through dawn's haze and in the
  * afterglow, whose light comes from a stretch of the sky.
  */
-const SUN_DISC = { clear: 0.0093, hazy: 0.02 } as const;
 
 /** How strongly the ripples light the bed under a sun of that color: a low, red sun hardly does. */
 const rippleLight = (sun: readonly number[]): number => {
@@ -439,6 +438,8 @@ function createCreekWater(
 
 export default defineSketch(async (ctx) => {
 	const { scene, assets, engine, post, quality, page, time } = ctx;
+	/** True while the lowest quality tier draws the garden's plainer form. */
+	let tier = quality.governor.lowest;
 	page.post('loading', 'Shaping the cliff');
 	reportLoading(ctx);
 	/**
@@ -513,7 +514,8 @@ export default defineSketch(async (ctx) => {
 			distance: SHADOW_REACH.distance,
 			normalBias: 0.04,
 			cascades: 2,
-			angularSize: SUN_DISC.clear,
+			// Hard edges in the lowest tier, and soft ones with the sun's size above it.
+			angularSize: creekTierCuts(tier).angularSize,
 		},
 	});
 	// Each mood sets its own automatic exposure; the HUD's Post buttons turn each effect on or off.
@@ -605,7 +607,15 @@ export default defineSketch(async (ctx) => {
 		if (grownFirst) {
 			page.post('loading', 'Planting the garden');
 			const valley = planted();
-			plants = createPlants(ctx, wind, valley, await loadPlants(ctx), scans, PARTS);
+			plants = createPlants(
+				ctx,
+				wind,
+				valley,
+				await loadPlants(ctx),
+				scans,
+				PARTS,
+				!creekTierCuts(tier).litter,
+			);
 			grasses = await growGrasses(valley);
 		} else
 			engine.settleAfter(
@@ -623,6 +633,7 @@ export default defineSketch(async (ctx) => {
 							models,
 							scans,
 							PARTS,
+							!creekTierCuts(tier).litter,
 						);
 						// The lowest quality tier draws the plants with other pipelines, which the warm-up
 						// builds only where the plants ask for them before it.
@@ -757,6 +768,8 @@ export default defineSketch(async (ctx) => {
 	const caustics: [number, number, number] = [0, 0, 0];
 	/** The width of the main light's disc now, kept and written in place. */
 	const disc: { angularSize: number } = { angularSize: SUN_DISC.clear };
+	/** How open the sky's look is now, from 0 under heavy cloud to 1 in full sun. */
+	let sunOpen = 1;
 	/** The light that the water scatters in the view under it: the air's, and a little of its own. */
 	const underAir: [number, number, number] = [0, 0, 0];
 	/** The part of that light that the look sets, whatever the air's color. */
@@ -846,7 +859,8 @@ export default defineSketch(async (ctx) => {
 		const dusk = moodShare(look, 'Dusk');
 		const open = 1 - dawn - dusk;
 		// The light comes from a wider stretch of the sky in both, so its shadows blur more.
-		disc.angularSize = math.lerp(SUN_DISC.hazy, SUN_DISC.clear, open);
+		disc.angularSize = creekTierCuts(tier, open).angularSize;
+		sunOpen = open;
 		sun.setShadow(disc);
 		// The bed's own surface draws the light that the ripples gather, so real shadows cut it. The
 		// water's surface lays none of its own over it.
@@ -904,9 +918,17 @@ export default defineSketch(async (ctx) => {
 					showFireflies();
 					break;
 				case 'fog':
+					// The lowest tier keeps the air clear, so a press to turn the fog on leaves it off.
+					if (tier && on) {
+						controls.set('fog', false);
+						break;
+					}
 					// The mist over the water is haze too, so the fog switch hides it with the fog. The
 					// cloud stays, since without it the world's edge would show.
 					air.setMist(on);
+					break;
+				case 'shafts':
+					if (tier && on) controls.set('shafts', false);
 					break;
 				case 'ao':
 					post.set({ ao: on ? { radius: 0.5 } : false });
@@ -928,9 +950,37 @@ export default defineSketch(async (ctx) => {
 		focus: target,
 		dslr: params.has('dslr'),
 	});
+	/** The fog and shaft wishes that the lowest tier remembers to give back. */
+	let savedFog = true;
+	let savedShafts = true;
+	/**
+	 * Lightens the garden in the lowest quality tier without touching the four presets: the air goes
+	 * clear and the lit shafts leave, the sun's shadows harden, and the water draws its lighter
+	 * surface. The plants and the cloud sea have their own tier cuts.
+	 */
+	const applyTier = (): void => {
+		disc.angularSize = creekTierCuts(tier, sunOpen).angularSize;
+		sun.setShadow(disc);
+		if (tier) {
+			savedFog = controls.on.fog === true;
+			savedShafts = controls.on.shafts === true;
+			if (savedFog) controls.set('fog', false);
+			if (savedShafts) controls.set('shafts', false);
+		} else {
+			// Shafts first, since a press that turns them on also turns the fog on.
+			if (savedShafts) controls.set('shafts', true);
+			if (savedFog !== (controls.on.fog === true)) controls.set('fog', savedFog);
+		}
+	};
+	if (tier) applyTier();
 	// The lowest quality tier's cuts reach the settings while the page plays, so the scene follows
 	// them, and its HUD shows what it draws.
 	quality.onChange(() => {
+		const low = quality.governor.lowest;
+		if (low !== tier) {
+			tier = low;
+			applyTier();
+		}
 		const { castShadows, bloom } = quality.settings;
 		if (controls.on.shadows !== castShadows) controls.set('shadows', castShadows);
 		if (controls.on.bloom !== bloom) controls.set('bloom', bloom);

@@ -32,6 +32,7 @@ import {
 	type WaterStateOptions,
 } from './state';
 import waterShader from './water.wgsl';
+import waterLowestShader from './water-lowest.wgsl';
 
 /**
  * The place of every water among the blended objects: before those that set no order of their own.
@@ -787,49 +788,59 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	const stateBox: readonly [number, number, number, number] = state
 		? [state.origin[0], state.origin[1], state.size[0], state.size[1]]
 		: [0, 0, 0, 0];
-	const material = materials.shader({
-		color: '#ffffff',
-		roughness: 0.03,
-		metalness: 0,
-		ior: 1.33,
-		transmission: 1,
-		// Both faces draw, so the surface shows from under the water too.
-		doubleSided: true,
-		alphaMode: 'blend',
-		thickness: 0.5,
-		...options.material,
-		attenuationColor,
-		attenuationDistance,
-		// The shape's bed rides in the vertex colors, which the material reads there.
-		...(bedFromShape && { vertexColors: true }),
-		wgsl: waterShader,
-		// The water's depth comes from the scene's own bed behind each pixel, or from the shapes.
-		sceneInputs: ['sceneDepth'],
-		textures: {
-			mirror,
-			foamMap,
-			junctionMap,
-			wind: windTexture,
-			airSettings,
-			surfaceState: stateTexture,
-		},
-		uniforms: {
-			stateBox,
-			caustics: [0, 0, 0],
-			flags: currentFlags(),
-			absorption: absorption(attenuationColor, attenuationDistance),
-			ripple,
-			waveAmplitude,
-			softBox: packHalves(softness, wind?.size ?? 0),
-			viewFoam: packHalves(options.colorAlongView ?? 0, foamOpacity),
-			windRain: packedWindRain(windRipple, rain),
-			foamOrigin: [foamOrigin[0], foamOrigin[1]],
-			foamSize: [foamSize[0], foamSize[1]],
-			junctionOrigin: junction ? [junction.origin[0], junction.origin[1]] : [0, 0],
-			junctionSize: junction ? [junction.size[0], junction.size[1]] : [0, 0],
-			windOrigin: wind?.origin ?? [0, 0],
-		},
-	});
+	const causticLight: [number, number, number] = [0, 0, 0];
+	/**
+	 * The material that draws the surface with `wgsl`: the full surface above the lowest quality
+	 * tier, and the lighter one that the tier's weak GPUs build and draw. Both read the same
+	 * uniforms and textures.
+	 */
+	const makeMaterial = (wgsl: typeof waterShader | typeof waterLowestShader) =>
+		materials.shader({
+			color: '#ffffff',
+			roughness: 0.03,
+			metalness: 0,
+			ior: 1.33,
+			transmission: 1,
+			// Both faces draw, so the surface shows from under the water too.
+			doubleSided: true,
+			alphaMode: 'blend',
+			thickness: 0.5,
+			...options.material,
+			attenuationColor,
+			attenuationDistance,
+			// The shape's bed rides in the vertex colors, which the material reads there.
+			...(bedFromShape && { vertexColors: true }),
+			wgsl,
+			// The water's depth comes from the scene's own bed behind each pixel, or from the shapes.
+			sceneInputs: ['sceneDepth'],
+			textures: {
+				mirror,
+				foamMap,
+				junctionMap,
+				wind: windTexture,
+				airSettings,
+				surfaceState: stateTexture,
+			},
+			uniforms: {
+				stateBox,
+				caustics: [...causticLight],
+				flags: currentFlags(),
+				absorption: absorption(attenuationColor, attenuationDistance),
+				ripple,
+				waveAmplitude,
+				softBox: packHalves(softness, wind?.size ?? 0),
+				viewFoam: packHalves(options.colorAlongView ?? 0, foamOpacity),
+				windRain: packedWindRain(windRipple, rain),
+				foamOrigin: [foamOrigin[0], foamOrigin[1]],
+				foamSize: [foamSize[0], foamSize[1]],
+				junctionOrigin: junction ? [junction.origin[0], junction.origin[1]] : [0, 0],
+				junctionSize: junction ? [junction.size[0], junction.size[1]] : [0, 0],
+				windOrigin: wind?.origin ?? [0, 0],
+			},
+		});
+	/** True while the lowest quality tier draws the lighter surface. */
+	let light = quality.governor.lowest;
+	let material = makeMaterial(light ? waterLowestShader : waterShader);
 	let meshBytes = 0;
 	const surfaces = arrays.map((shape) => {
 		meshBytes += meshArrayBytes(shape);
@@ -889,8 +900,22 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			],
 		}),
 	);
+	/**
+	 * Swaps the surface's material when the lowest quality tier begins or ends, so the tier draws
+	 * its lighter surface and the four presets keep the fuller one. The engine holds the last frame
+	 * until the new pipelines are built.
+	 */
+	const switchSurface = (): void => {
+		const lowest = quality.governor.lowest;
+		if (lowest === light) return;
+		light = lowest;
+		const next = makeMaterial(light ? waterLowestShader : waterShader);
+		for (const { object } of surfaces) object.setMaterial(next);
+		material.destroy();
+		material = next;
+	};
+	const stopTier = quality.onChange(switchSurface);
 	const current: [number, number] = [0, 0];
-	const causticLight: [number, number, number] = [0, 0, 0];
 	const still: [number, number] = [0, 0];
 	const carried: [number, number] = [0, 0];
 	// The share of the river's waves and the surface's flatness at a point, and the lists that the
@@ -1078,6 +1103,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			material.set({ windRain: packedWindRain(windRipple, rain) });
 		},
 		destroy() {
+			stopTier();
 			host.destroy();
 			for (const { mesh, object } of surfaces) {
 				object.destroy();

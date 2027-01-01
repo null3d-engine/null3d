@@ -42,3 +42,54 @@ export function partsOf(without: ReadonlySet<string> = new Set()) {
 
 /** What the scene asks for. */
 export type IslandParts = ReturnType<typeof partsOf>;
+
+/** The sun's angular size in radians, which softens its shadows above the lowest quality tier. */
+export const SUN_ANGULAR_SIZE = 0.0093;
+
+/** What the Island's lowest quality tier leaves out or lightens. */
+export interface IslandTierCuts {
+	/** The sun's angular size in radians. The tier draws hard shadow edges. */
+	readonly angularSize: number;
+	/** Whether the scene's fog draws. */
+	readonly fog: boolean;
+	/** Whether the lit shafts draw. */
+	readonly shafts: boolean;
+	/** The factor of the air's haze on far objects. */
+	readonly aerialPerspective: number;
+	/** Whether the sky draws the physical model, rather than the analytic sky. */
+	readonly physicalSky: boolean;
+	/** The frames between two draws of a far shadow cascade. */
+	readonly farCascadeInterval: number;
+	/** The largest anisotropic filtering level. */
+	readonly maxAnisotropy: number;
+	/** Whether the sky's clouds shade the scene. */
+	readonly cloudShade: boolean;
+	/** Whether the terrain carries its wet band at the shore and the rocks' foot. */
+	readonly terrainWetness: boolean;
+	/** Whether the hills shade past the last shadow cascade. */
+	readonly farShadows: boolean;
+	/** Whether the harbour's state grid runs. */
+	readonly harbourState: boolean;
+}
+
+/**
+ * The Island's cuts in the lowest quality tier: clear air with no lit shafts and no haze on far
+ * things, hard sun shadows, the analytic sky, cloud shade off, far shadow cascades every eighth
+ * frame, the terrain's wet band off, no hills' far shadows and no harbour state grid, and Low's
+ * own anisotropic filtering. The four presets keep the fuller look.
+ */
+export function islandTierCuts(tier: boolean): IslandTierCuts {
+	return {
+		angularSize: tier ? 0 : SUN_ANGULAR_SIZE,
+		fog: !tier,
+		shafts: !tier,
+		aerialPerspective: tier ? 0 : 1.5,
+		physicalSky: !tier,
+		farCascadeInterval: tier ? 8 : 2,
+		maxAnisotropy: tier ? 2 : 16,
+		cloudShade: !tier,
+		terrainWetness: !tier,
+		farShadows: !tier,
+		harbourState: !tier,
+	};
+}

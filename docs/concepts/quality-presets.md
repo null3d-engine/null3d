@@ -741,6 +741,8 @@ The sun's cast shadows stay on, because switching them off and on with the tier 
 
 The engine applies the bloom cut to its own drawing. Bloom stays off even when `post.set` turns it on, and the sketch's `quality.onChange` handler hears of it.
 
+The water add-on and the showcase scenes lighten their own work in the tier. The water add-on draws a lighter surface: the waves, the foam round stones, a single-tap mirror, the caustics and the soft shore, without the mirror's gather, the white-water strands and bubble lace, the bent view of the bed, the kept state grid, the rain rings or the wind's crests. The Creek starts the tier with clear air, hard sun shadow edges and no litter decals. The Island also clears its haze on far things, draws the analytic sky in place of the physical one, turns off its cloud shade and the harbour's state grid, leaves its terrain's shore band dry, draws its far shadow cascades every eighth frame and keeps Low's own anisotropic filtering. The scenes restore the fuller look when the tier ends. The four presets keep their look.
+
 <details>
 <summary>Technical details: the measurements behind the tier</summary>
 

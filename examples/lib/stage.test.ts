@@ -977,3 +977,24 @@ test('a star map that fails to download is reported once and asked for again lat
 		report.mockRestore();
 	}
 });
+
+test("a scene's aerial perspective follows a tier switch, and holds through the moods", () => {
+	const { stage, last, frames } = staged({ aerialPerspective: 2 });
+	const air = (state: { background?: unknown }) =>
+		(state.background as { atmosphere: { aerialPerspective?: number } }).atmosphere;
+	stage.set('Midday');
+	frames(240);
+	expect(air(last).aerialPerspective).toBe(2);
+	stage.setAerialPerspective(0);
+	expect(air(last).aerialPerspective).toBe(0);
+	stage.set('Dusk');
+	frames(240);
+	expect(air(last).aerialPerspective).toBe(0);
+	// The studio draws its own room light, and the sky returns with the next outdoor mood.
+	stage.set('Studio');
+	stage.set('Midday');
+	frames(240);
+	expect(air(last).aerialPerspective).toBe(0);
+	stage.setAerialPerspective(2);
+	expect(air(last).aerialPerspective).toBe(2);
+});

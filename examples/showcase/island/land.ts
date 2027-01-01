@@ -508,7 +508,7 @@ export const GROUND_ERROR: Record<QualityPreset, number> = {
  * limestone and sand, each with a full material. The maps last as long as the page, as the ground does.
  * The hills shade the land past the shadow cascades, unless `farShadows` is false for a cost run.
  */
-export function createLand(ctx: SketchContext, farShadows = true): Terrain {
+export function createLand(ctx: SketchContext, farShadows = true, withWetness = true): Terrain {
 	const detail = DETAIL[ctx.quality.preset];
 	const size = detail.texture;
 	return createTerrain(ctx, {
@@ -538,6 +538,9 @@ export function createLand(ctx: SketchContext, farShadows = true): Terrain {
 		// The waves soak the sand and the foot of the rocks a little above the still water, and over that
 		// the ground dries within a few steps. It stays rough: under the sea a wet shine would mirror the
 		// moon a second time, from the bed. The beach's own wet film carries the shine at the waterline.
-		wetness: { height: SEA_LEVEL + WET_SAND * 0.45, band: WET_SAND * 0.8, roughness: 0.95 },
+		// The lowest quality tier leaves the band dry, so its ground shader carries no wetness.
+		...(withWetness && {
+			wetness: { height: SEA_LEVEL + WET_SAND * 0.45, band: WET_SAND * 0.8, roughness: 0.95 },
+		}),
 	});
 }
