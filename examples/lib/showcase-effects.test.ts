@@ -520,7 +520,7 @@ describe('the shadow range', () => {
 		expect(shadowStep(0, 109.375, 70)).toBe(70);
 	});
 
-	it('follows the camera as it draws back from the core and comes in again', () => {
+	it('follows the camera as it draws back from the core, holds while it comes in, and falls at rest', () => {
 		const { effects, ranges, place } = stub();
 		expect(ranges).toEqual([70]);
 		// The core's far side lies the camera's distance from its middle plus its radius away.
@@ -529,7 +529,14 @@ describe('the shadow range', () => {
 			effects.update(0);
 			expect(ranges.at(-1) as number).toBeGreaterThanOrEqual(back + 30);
 		}
-		place[2] = 20;
+		// Coming in while the camera moves keeps the far range, so the cascades do not step mid-move.
+		const far = ranges.at(-1) as number;
+		for (const back of [120, 60, 20]) {
+			place[2] = back;
+			effects.update(0);
+			expect(ranges.at(-1)).toBe(far);
+		}
+		// A camera that stands at rest falls to the step that reaches the need.
 		effects.update(0);
 		expect(ranges.at(-1)).toBe(70);
 		// A range that does not change is not written again.
