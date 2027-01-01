@@ -72,7 +72,7 @@
 //! While a system on the scene has a soft fade, the render graph declares the depth copy pass
 //! between the camera's opaque pass and its transparent pass, as it declares the transmission
 //! copy: it copies the opaque depth, one texel per pixel, into a target of 32-bit floats (see
-//! [`ParticleDepthCopy`]). The camera's depth group then binds the copy, and the systems' shaders
+//! [`crate::depth_copy`]). The camera's depth group then binds the copy, and the systems' shaders
 //! fade each particle where it nears the surface behind it. Other views, and frames without such
 //! a system, bind one texel at the far plane, and their passes stay one render pass.
 
@@ -86,13 +86,12 @@ use null3d_core::world::MATRIX_FLOATS;
 use null3d_gpu::caps::OFFSET_ALIGNMENT;
 use null3d_gpu::drawlist::{
     DrawList, Op, address, buffer_usage as usage, compare, filter, format, layout as bind_layout,
-    resource_kind, state_flags, template, texture_usage, view as view_dimension,
+    resource_kind, texture_usage, view as view_dimension,
 };
 
 use crate::frame::{RecordError, SceneSettings, UploadArena};
 use crate::id_table::IdRow;
 use crate::materials::{MapSlot, Shading};
-use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 use crate::view::{MAX_VIEWS, ViewFrame, ViewId};
 
 /// Bytes of one particle's record.
@@ -156,8 +155,6 @@ const STRIP: usize = 152;
 /// last.
 const RING_BEFORE: u32 = 1;
 const RING_AFTER: u32 = 2;
-/// The format of the copy of the opaque depth that soft particles read.
-pub(crate) const DEPTH_COPY_FORMAT: u32 = format::R32_FLOAT;
 
 // The emitter's block: the numbers that the sketch writes, and the core reads, for one system.
 // The frame's numbers and the matrices come first, at the places below; then a row for each burst
@@ -3299,110 +3296,6 @@ const fn view_block(lit: bool) -> (u32, usize) {
         (LIT_BLOCK_BYTES, LIT_WRITTEN_BYTES)
     } else {
         (VIEW_BLOCK_BYTES, VIEW_WRITTEN_BYTES)
-    }
-}
-
-/// The copy of the camera's opaque depth that soft particles read, with its pipeline and bind
-/// group.
-#[derive(Debug)]
-pub(crate) struct ParticleDepthCopy {
-    group: u32,
-    /// The copy's pipeline, for the scene depth's samples it was asked for.
-    pipeline: Option<(u32, u32)>,
-    /// The texture that the bind group reads, or 0 before it has a group.
-    bound: u32,
-}
-
-impl ParticleDepthCopy {
-    /// The copy, whose bind group takes the id `group`.
-    pub(crate) fn new(group: u32) -> Self {
-        Self {
-            group,
-            pipeline: None,
-            bound: 0,
-        }
-    }
-
-    /// Asks `pipelines` for the copy's pipeline from a scene depth of `samples` samples, and
-    /// returns its id. A multisampled depth's build reads its first sample.
-    pub(crate) fn request_pipeline(&mut self, pipelines: &mut PipelineCache, samples: u32) -> u32 {
-        match self.pipeline {
-            Some((id, kept)) if kept == samples => id,
-            _ => {
-                let template = if samples > 1 {
-                    template::PARTICLE_DEPTH_MS
-                } else {
-                    template::PARTICLE_DEPTH
-                };
-                let id = pipelines.id(PipelineKey {
-                    template,
-                    permutation: 0,
-                    vertex_format: 0,
-                    color_format: DEPTH_COPY_FORMAT,
-                    depth_format: format::NONE,
-                    samples: 1,
-                    state: state_flags::CULL_NONE,
-                    bias: DepthBias::NONE,
-                });
-                self.pipeline = Some((id, samples));
-                id
-            }
-        }
-    }
-
-    /// Binds the copy to `source`, the draw list's texture of the scene depth, when its group is
-    /// new, the source moved, or the frame made the plan's textures again.
-    pub(crate) fn prepare(
-        &mut self,
-        list: &mut DrawList,
-        source: u32,
-        textures_made: bool,
-    ) -> Result<(), RecordError> {
-        if !textures_made && self.bound == source {
-            return Ok(());
-        }
-        let layout = match self.pipeline {
-            Some((_, samples)) if samples > 1 => bind_layout::PARTICLE_DEPTH_MS,
-            _ => bind_layout::VIEW_COPY,
-        };
-        list.push(
-            Op::CreateBindGroup,
-            &[
-                self.group,
-                layout,
-                1,
-                0,
-                resource_kind::TEXTURE,
-                source,
-                0,
-                0,
-            ],
-        )?;
-        self.bound = source;
-        Ok(())
-    }
-
-    /// Records the copy inside the render pass that the render graph began into its target.
-    pub(crate) fn record(&self, list: &mut DrawList) -> Result<(), RecordError> {
-        let Some((pipeline, _)) = self.pipeline else {
-            return Ok(());
-        };
-        list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(Op::SetBindGroup, &[0, self.group, 0])?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
-        Ok(())
-    }
-
-    /// Forgets the bind group, so the next frame makes it again, after the thread that draws
-    /// replaced the GPU.
-    pub(crate) fn reset_gpu(&mut self) {
-        self.forget_sources();
-    }
-
-    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
-    /// A pass that sits out that frame then binds the new ones at its next draw.
-    pub(crate) fn forget_sources(&mut self) {
-        self.bound = 0;
     }
 }
 

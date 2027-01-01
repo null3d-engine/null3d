@@ -30,15 +30,21 @@
 
 use null3d_gpu::drawlist::{
     DrawList, Op, address, compare, format, layout as bind_layout, permutation, resource_kind,
-    state_flags, template, texture_usage, view,
+    template, texture_usage, view,
 };
+use null3d_gpu::pass_role::PassRole;
 
-use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
+use crate::frame::{LINEAR_LEVEL, RecordError, SceneSettings, UploadArena, clamp_sampler};
+use crate::frame_graph::{Declare, Planned, SCENE_COLOR};
+use crate::frame_step::{BuilderPart, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
+use crate::graph::{Pass, PassKind, Target};
+use crate::id_table::IdRow;
+use crate::pipelines::{PassTargets, PipelineCache};
+use crate::scope;
+use crate::sorted::SortedRows;
+use crate::triangle_pass::{TrianglePass, composite_key, depth_key, depth_layout, plain_key};
 
 pub(crate) mod tables;
-use crate::id_table::IdRow;
-use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
-use crate::triangle_pass::{Asked, record, request};
 
 /// The binding of the moment store in the frame group of the colour builds. It takes the light
 /// probe grid's binding: no moment build reads the grid, so the layer's frame layout leaves that
@@ -86,312 +92,76 @@ impl MomentIds {
     }
 }
 
+/// The pass that writes the moment store, the pass that writes the colour sum, and the composite over
+/// the scene color. With a multisampled scene the first pass copies the scene depth into a target of
+/// one sample.
+pub(crate) const PASS: &str = "Moment";
+pub(crate) const COLOUR_PASS: &str = "MomentColour";
+pub(crate) const COMPOSITE_PASS: &str = "MomentComposite";
+const STORE: &str = "momentStore";
+const COLOUR: &str = "momentColour";
+const DEPTH: &str = "momentDepth";
+/// The three steps of SMAA that smooth the layer's edges under the share that its moments cover.
+pub(crate) const EDGES_PASS: &str = "MomentEdges";
+pub(crate) const BLEND_PASS: &str = "MomentBlend";
+pub(crate) const RESOLVE_PASS: &str = "MomentResolve";
+const EDGES: &str = "momentEdges";
+const WEIGHTS: &str = "momentWeights";
+/// The scene's color after the anti-aliasing, which the later passes read.
+pub(crate) const MOMENT_RESOLVED: &str = "momentResolved";
+
+/// The layer's passes, in the order that it declares them.
+mod step {
+    pub(super) const STORE: u8 = 0;
+    pub(super) const COLOUR: u8 = 1;
+    pub(super) const COMPOSITE: u8 = 2;
+    pub(super) const EDGES: u8 = 3;
+    pub(super) const BLEND: u8 = 4;
+}
+
+/// The layer's targets for the pipelines of a pass whose targets are `scene`.
+pub(crate) fn targets(scene: PassTargets) -> PassTargets {
+    PassTargets {
+        permutation: scene.permutation & !permutation::TONE_MAP,
+        color_format: STORE_FORMAT,
+        samples: 1,
+        ..scene
+    }
+}
+
 /// The layer's steps, with their pipelines and bind groups.
 #[derive(Debug)]
 pub(crate) struct MomentLayer {
     ids: MomentIds,
-    composite: Option<Asked>,
-    depth: Option<Asked>,
-    edges: Option<Asked>,
-    blend: Option<Asked>,
-    resolve: Option<Asked>,
-    /// The textures of the moment store and the colour sum that the composite reads, or zeros
-    /// before it has a group.
-    composite_bound: (u32, u32),
-    /// The depth that the copy reads, or 0 before it has a group.
-    depth_bound: u32,
-    /// The scene color and the moment store that the first anti-aliasing step reads.
-    edges_bound: (u32, u32),
-    /// The edge marks that the second anti-aliasing step reads.
-    blend_bound: u32,
-    /// The scene color and the blending weights that the last anti-aliasing step reads.
-    resolve_bound: (u32, u32),
+    device: StepDevice,
+    composite: TrianglePass,
+    depth: TrianglePass,
+    edges: TrianglePass,
+    blend: TrianglePass,
+    resolve: TrianglePass,
     /// True once the two lookup tables and their sampler are made.
     tables_made: bool,
 }
 
+/// The textures that the layer's steps read.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MomentSources {
+    /// The moment store, which the colour pass's frame groups bind too.
+    pub(crate) store: u32,
+    colour: u32,
+    /// The multisampled scene depth that the depth copy reads, where the layer needs one.
+    depth: Option<u32>,
+    /// The scene's color as the passes before the anti-aliasing leave it.
+    pub(crate) scene: u32,
+    edges: u32,
+    weights: u32,
+}
+
 impl MomentLayer {
-    /// The layer, with GPU objects from `ids`.
-    pub(crate) fn new(ids: MomentIds) -> Self {
-        Self {
-            ids,
-            composite: None,
-            depth: None,
-            edges: None,
-            blend: None,
-            resolve: None,
-            composite_bound: (0, 0),
-            depth_bound: 0,
-            edges_bound: (0, 0),
-            blend_bound: 0,
-            resolve_bound: (0, 0),
-            tables_made: false,
-        }
-    }
-
-    /// Asks `pipelines` for the composite's pipeline into a scene color of `color_format` with
-    /// `samples` samples, and returns its id. On the 8-bit path, `tone_map`, it takes the build that
-    /// applies the output transform to the layer's light.
-    pub(crate) fn request_composite(
-        &mut self,
-        pipelines: &mut PipelineCache,
-        color_format: u32,
-        samples: u32,
-        tone_map: bool,
-    ) -> u32 {
-        let key = PipelineKey {
-            template: template::MOMENT_COMPOSITE,
-            permutation: if tone_map { permutation::TONE_MAP } else { 0 },
-            vertex_format: 0,
-            color_format,
-            depth_format: format::NONE,
-            samples,
-            state: state_flags::CULL_NONE | state_flags::BLEND_NORMAL,
-            bias: DepthBias::NONE,
-        };
-        request(&mut self.composite, pipelines, key)
-    }
-
-    /// Asks `pipelines` for the depth copy's pipeline into a depth target of `depth_format`, and
-    /// returns its id. It draws first in the moment pass, whose moment target it names and leaves
-    /// alone.
-    pub(crate) fn request_depth(
-        &mut self,
-        pipelines: &mut PipelineCache,
-        depth_format: u32,
-    ) -> u32 {
-        let key = PipelineKey {
-            template: template::MOMENT_DEPTH,
-            permutation: 0,
-            vertex_format: 0,
-            color_format: STORE_FORMAT,
-            depth_format,
-            samples: 1,
-            state: state_flags::CULL_NONE | state_flags::NO_COLOR_WRITE,
-            bias: DepthBias::NONE,
-        };
-        request(&mut self.depth, pipelines, key)
-    }
-
-    /// Asks `pipelines` for the anti-aliasing's three steps, and returns whether all their
-    /// pipelines are built. The last step writes a target of `color_format`.
-    pub(crate) fn request_aliasing(
-        &mut self,
-        pipelines: &mut PipelineCache,
-        color_format: u32,
-    ) -> (u32, u32, u32) {
-        let edges = PipelineKey {
-            template: template::MOMENT_SMAA_EDGES,
-            permutation: 0,
-            vertex_format: 0,
-            color_format: EDGES_FORMAT,
-            depth_format: format::NONE,
-            samples: 1,
-            state: state_flags::CULL_NONE,
-            bias: DepthBias::NONE,
-        };
-        let blend = PipelineKey {
-            template: template::MOMENT_SMAA_BLEND,
-            color_format: WEIGHTS_FORMAT,
-            ..edges
-        };
-        let resolve = PipelineKey {
-            template: template::MOMENT_SMAA_RESOLVE,
-            color_format,
-            ..edges
-        };
-        (
-            request(&mut self.edges, pipelines, edges),
-            request(&mut self.blend, pipelines, blend),
-            request(&mut self.resolve, pipelines, resolve),
-        )
-    }
-
-    /// Binds the composite to the textures of the moment store and the colour sum, when its group
-    /// is new, they moved, or the frame made the plan's textures again.
-    pub(crate) fn prepare_composite(
-        &mut self,
-        list: &mut DrawList,
-        store: u32,
-        colour: u32,
-        textures_made: bool,
-    ) -> Result<(), RecordError> {
-        if !textures_made && self.composite_bound == (store, colour) {
-            return Ok(());
-        }
-        list.push(
-            Op::CreateBindGroup,
-            &[
-                self.ids.first_group,
-                bind_layout::MOMENT_COMPOSITE,
-                2,
-                0,
-                resource_kind::TEXTURE,
-                store,
-                0,
-                0,
-                1,
-                resource_kind::TEXTURE,
-                colour,
-                0,
-                0,
-            ],
-        )?;
-        self.composite_bound = (store, colour);
-        Ok(())
-    }
-
-    /// Binds the depth copy to `depth`, the draw list's texture of the multisampled scene depth,
-    /// as the weighted layer's copy binds its own.
-    pub(crate) fn prepare_depth(
-        &mut self,
-        list: &mut DrawList,
-        depth: u32,
-        multisampled_layout: bool,
-        textures_made: bool,
-    ) -> Result<(), RecordError> {
-        if !textures_made && self.depth_bound == depth {
-            return Ok(());
-        }
-        let layout = if multisampled_layout {
-            bind_layout::MOMENT_DEPTH_MS
-        } else {
-            bind_layout::VIEW_COPY
-        };
-        list.push(
-            Op::CreateBindGroup,
-            &[
-                self.ids.first_group + 1,
-                layout,
-                1,
-                0,
-                resource_kind::TEXTURE,
-                depth,
-                0,
-                0,
-            ],
-        )?;
-        self.depth_bound = depth;
-        Ok(())
-    }
-
-    /// Binds the anti-aliasing's first step to the scene color and the moment store.
-    pub(crate) fn prepare_edges(
-        &mut self,
-        list: &mut DrawList,
-        scene: u32,
-        store: u32,
-        textures_made: bool,
-    ) -> Result<(), RecordError> {
-        if !textures_made && self.edges_bound == (scene, store) {
-            return Ok(());
-        }
-        list.push(
-            Op::CreateBindGroup,
-            &[
-                self.ids.first_group + 2,
-                bind_layout::MOMENT_SMAA_EDGES,
-                2,
-                0,
-                resource_kind::TEXTURE,
-                scene,
-                0,
-                0,
-                1,
-                resource_kind::TEXTURE,
-                store,
-                0,
-                0,
-            ],
-        )?;
-        self.edges_bound = (scene, store);
-        Ok(())
-    }
-
-    /// Binds the anti-aliasing's second step to the edge marks and the two lookup tables.
-    pub(crate) fn prepare_blend(
-        &mut self,
-        list: &mut DrawList,
-        edges: u32,
-        textures_made: bool,
-    ) -> Result<(), RecordError> {
-        if !textures_made && self.blend_bound == edges {
-            return Ok(());
-        }
-        list.push(
-            Op::CreateBindGroup,
-            &[
-                self.ids.first_group + 3,
-                bind_layout::MOMENT_SMAA_BLEND,
-                4,
-                0,
-                resource_kind::TEXTURE,
-                edges,
-                0,
-                0,
-                1,
-                resource_kind::TEXTURE,
-                self.ids.area,
-                0,
-                0,
-                2,
-                resource_kind::TEXTURE,
-                self.ids.search,
-                0,
-                0,
-                3,
-                resource_kind::SAMPLER,
-                self.ids.sampler,
-                0,
-                0,
-            ],
-        )?;
-        self.blend_bound = edges;
-        Ok(())
-    }
-
-    /// Binds the anti-aliasing's last step to the scene color and the blending weights.
-    pub(crate) fn prepare_resolve(
-        &mut self,
-        list: &mut DrawList,
-        scene: u32,
-        weights: u32,
-        textures_made: bool,
-    ) -> Result<(), RecordError> {
-        if !textures_made && self.resolve_bound == (scene, weights) {
-            return Ok(());
-        }
-        list.push(
-            Op::CreateBindGroup,
-            &[
-                self.ids.first_group + 4,
-                bind_layout::MOMENT_SMAA_RESOLVE,
-                3,
-                0,
-                resource_kind::TEXTURE,
-                scene,
-                0,
-                0,
-                1,
-                resource_kind::TEXTURE,
-                weights,
-                0,
-                0,
-                2,
-                resource_kind::SAMPLER,
-                self.ids.sampler,
-                0,
-                0,
-            ],
-        )?;
-        self.resolve_bound = (scene, weights);
-        Ok(())
-    }
-
     /// Makes the two lookup tables and the sampler that reads them, once, from the bytes that the
     /// tables' generator gives. The tables are small enough to build in a frame, and the record
     /// holds the cost that the build measured.
-    pub(crate) fn prepare_tables(
+    fn prepare_tables(
         &mut self,
         list: &mut DrawList,
         arena: &mut UploadArena,
@@ -426,61 +196,247 @@ impl MomentLayer {
         self.tables_made = true;
         Ok(())
     }
+}
 
-    /// Records the composite inside the render pass that the render graph began into the scene
-    /// color: it binds its own group at index 1, and `bind_frame` binds the camera's frame group at
-    /// index 0, whose output settings the 8-bit build reads.
-    pub(crate) fn record_composite(
-        &self,
+impl Feature for MomentLayer {
+    const HDR_ONLY: bool = false;
+    /// The two lookup tables, which the first frame uploads, four bytes a texel.
+    const UPLOAD_BYTES: usize = (tables::AREA_WIDTH * tables::AREA_HEIGHT
+        + tables::SEARCH_WIDTH * tables::SEARCH_HEIGHT) as usize
+        * 4;
+    type Ids = MomentIds;
+    type Frame = ();
+    type Sources = MomentSources;
+
+    fn new(ids: MomentIds, device: StepDevice) -> Self {
+        let pass = |place| TrianglePass::new(ids.first_group + place);
+        Self {
+            ids,
+            device,
+            composite: pass(0),
+            depth: pass(1),
+            edges: pass(2),
+            blend: pass(3),
+            resolve: pass(4),
+            tables_made: false,
+        }
+    }
+
+    fn frame(_settings: &SceneSettings, view: &StepView<'_>) -> Option<()> {
+        view.needs.moment.then_some(())
+    }
+
+    #[optimize(size)]
+    fn sources(textures: &Planned<'_>) -> MomentSources {
+        MomentSources {
+            store: textures.id(STORE),
+            colour: textures.id(COLOUR),
+            depth: textures.copied_depth(),
+            scene: textures.unsmoothed_color(),
+            edges: textures.id(EDGES),
+            weights: textures.id(WEIGHTS),
+        }
+    }
+
+    #[optimize(size)]
+    fn request_pipelines(
+        &mut self,
+        _frame: &(),
+        pipelines: &mut PipelineCache,
+        pipelines_built: u32,
+    ) -> bool {
+        let composite = composite_key(template::MOMENT_COMPOSITE, self.device);
+        let edges = plain_key(template::MOMENT_SMAA_EDGES, EDGES_FORMAT);
+        let blend = plain_key(template::MOMENT_SMAA_BLEND, WEIGHTS_FORMAT);
+        let resolve = plain_key(template::MOMENT_SMAA_RESOLVE, self.device.color.format());
+        let steps = [
+            self.composite.request(pipelines, composite),
+            self.edges.request(pipelines, edges),
+            self.blend.request(pipelines, blend),
+            self.resolve.request(pipelines, resolve),
+        ];
+        let depth = self.device.copies_depth().then(|| {
+            let key = depth_key(template::MOMENT_DEPTH, STORE_FORMAT);
+            self.depth.request(pipelines, key)
+        });
+        steps
+            .into_iter()
+            .chain(depth)
+            .all(|id| pipelines.built(id, pipelines_built))
+    }
+
+    #[optimize(size)]
+    fn upload(
+        &mut self,
         list: &mut DrawList,
-        bind_frame: impl FnOnce(&mut DrawList) -> Result<(), RecordError>,
+        arena: &mut UploadArena,
+        input: StepInput,
+        _frame: &(),
+        sources: MomentSources,
     ) -> Result<(), RecordError> {
-        let Some((pipeline, ..)) = self.composite else {
-            return Ok(());
-        };
-        list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(Op::SetBindGroup, &[1, self.ids.first_group, 0])?;
-        bind_frame(list)?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
-        Ok(())
+        let MomentSources {
+            store,
+            colour,
+            depth,
+            scene,
+            edges,
+            weights,
+        } = sources;
+        let made = input.textures_made;
+        // The anti-aliasing's groups name the two lookup tables, so the first frame makes the
+        // tables before it makes the groups that bind them.
+        self.prepare_tables(list, arena)?;
+        let sums = [store, colour];
+        self.composite
+            .bind(list, bind_layout::MOMENT_COMPOSITE, &sums, &[], made)?;
+        if let Some(depth) = depth {
+            let layout = depth_layout(self.device, bind_layout::MOMENT_DEPTH_MS);
+            self.depth.bind(list, layout, &[depth], &[], made)?;
+        }
+        let marked = [scene, store];
+        self.edges
+            .bind(list, bind_layout::MOMENT_SMAA_EDGES, &marked, &[], made)?;
+        let sampler = (resource_kind::SAMPLER, self.ids.sampler);
+        let tables = [
+            (resource_kind::TEXTURE, self.ids.area),
+            (resource_kind::TEXTURE, self.ids.search),
+            sampler,
+        ];
+        self.blend.bind(
+            list,
+            bind_layout::MOMENT_SMAA_BLEND,
+            &[edges],
+            &tables,
+            made,
+        )?;
+        let (mixed, layout) = ([scene, weights], bind_layout::MOMENT_SMAA_RESOLVE);
+        self.resolve.bind(list, layout, &mixed, &[sampler], made)
     }
 
-    /// Records the depth copy inside the moment pass's render pass, before its surfaces.
-    pub(crate) fn record_depth(&self, list: &mut DrawList) -> Result<(), RecordError> {
-        record(list, self.depth, self.ids.first_group + 1)
-    }
-
-    /// Records the anti-aliasing's first step inside its render pass.
-    pub(crate) fn record_edges(&self, list: &mut DrawList) -> Result<(), RecordError> {
-        record(list, self.edges, self.ids.first_group + 2)
-    }
-
-    /// Records the anti-aliasing's second step inside its render pass.
-    pub(crate) fn record_blend(&self, list: &mut DrawList) -> Result<(), RecordError> {
-        record(list, self.blend, self.ids.first_group + 3)
-    }
-
-    /// Records the anti-aliasing's last step inside its render pass.
-    pub(crate) fn record_resolve(&self, list: &mut DrawList) -> Result<(), RecordError> {
-        record(list, self.resolve, self.ids.first_group + 4)
-    }
-
-    /// Forgets the bind groups, so the next frame makes them again, after the thread that draws
-    /// replaced the GPU. The pipelines keep their ids, which the cache creates again, but the
-    /// tables are textures of that GPU, so the next frame makes them again too.
-    pub(crate) fn reset_gpu(&mut self) {
+    /// The lookup tables are textures of the lost GPU, so the next frame makes them again too.
+    fn reset_gpu(&mut self) {
         self.forget_sources();
         self.tables_made = false;
     }
 
-    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
-    /// A pass that sits out that frame then binds the new ones at its next draw.
-    pub(crate) fn forget_sources(&mut self) {
-        self.composite_bound = (0, 0);
-        self.depth_bound = 0;
-        self.edges_bound = (0, 0);
-        self.blend_bound = 0;
-        self.resolve_bound = (0, 0);
+    fn forget_sources(&mut self) {
+        self.composite.forget_sources();
+        self.depth.forget_sources();
+        self.edges.forget_sources();
+        self.blend.forget_sources();
+        self.resolve.forget_sources();
+    }
+}
+
+impl FrameStep for MomentLayer {
+    const ID: StepId = StepId::Moment;
+
+    /// The colour pass tests against the depth that the moment pass left.
+    #[optimize(size)]
+    fn declare(_frame: &(), graph: &mut Declare<'_>) {
+        let Some(size) = graph.camera_size() else {
+            return;
+        };
+        let moment = graph
+            .camera_pass(PASS)
+            .creates(STORE, Target::color(STORE_FORMAT));
+        let moment = graph.layer_depth(moment, DEPTH);
+        let moment = graph.reads_surfaces(moment);
+        graph.add(moment);
+        let colour = graph
+            .camera_pass(COLOUR_PASS)
+            .reads(STORE)
+            .creates(COLOUR, Target::color(COLOUR_FORMAT))
+            .writes(graph.kept_layer_depth(DEPTH));
+        let colour = graph.reads_surfaces(colour);
+        graph.add(colour);
+        graph.add(
+            Pass::new(COMPOSITE_PASS, PassKind::Scene)
+                .size(size)
+                .reads(STORE)
+                .reads(COLOUR)
+                .writes(SCENE_COLOR),
+        );
+    }
+
+    /// The anti-aliasing reads the scene's color as every pass before it leaves it.
+    #[optimize(size)]
+    fn declare_after(_frame: &(), graph: &mut Declare<'_>) {
+        let Some(size) = graph.camera_size() else {
+            return;
+        };
+        let source = graph.unsmoothed_color();
+        graph.add(
+            Pass::new(EDGES_PASS, PassKind::Fullscreen)
+                .size(size)
+                .reads(source)
+                .reads(STORE)
+                .creates(EDGES, Target::color(EDGES_FORMAT)),
+        );
+        graph.add(
+            Pass::new(BLEND_PASS, PassKind::Fullscreen)
+                .size(size)
+                .reads(EDGES)
+                .creates(WEIGHTS, Target::color(WEIGHTS_FORMAT)),
+        );
+        let resolved = Target::color(graph.scene_color().format());
+        graph.add(
+            Pass::new(RESOLVE_PASS, PassKind::Fullscreen)
+                .size(size)
+                .reads(source)
+                .reads(WEIGHTS)
+                .creates(MOMENT_RESOLVED, resolved),
+        );
+    }
+
+    fn surfaces(pass: u8) -> Option<SortedRows> {
+        match pass {
+            step::STORE => Some(SortedRows::Moment),
+            step::COLOUR => Some(SortedRows::MomentColour),
+            _ => None,
+        }
+    }
+
+    fn record(
+        &self,
+        list: &mut DrawList,
+        pass: u8,
+        builder: BuilderPart<'_>,
+    ) -> Result<(), RecordError> {
+        match pass {
+            step::STORE => {
+                self.depth.record(list)?;
+                builder(list)
+            }
+            step::COLOUR => builder(list),
+            step::COMPOSITE => self.composite.record_with_camera(list, builder),
+            step::EDGES => self.edges.record(list),
+            step::BLEND => self.blend.record(list),
+            _ => self.resolve.record(list),
+        }
+    }
+
+    fn label(pass: u8) -> (PassRole, u32) {
+        let role = match pass {
+            step::STORE => PassRole::Moment,
+            step::COLOUR => PassRole::MomentColour,
+            step::COMPOSITE => PassRole::MomentComposite,
+            step::EDGES => PassRole::MomentSmaaEdges,
+            step::BLEND => PassRole::MomentSmaaBlend,
+            _ => PassRole::MomentSmaaResolve,
+        };
+        (role, 0)
+    }
+
+    fn scope(pass: u8) -> u32 {
+        match pass {
+            step::STORE => scope::MOMENT,
+            step::COLOUR => scope::MOMENT_COLOUR,
+            step::COMPOSITE => scope::MOMENT_COMPOSITE,
+            step::EDGES => scope::MOMENT_SMAA_EDGES,
+            step::BLEND => scope::MOMENT_SMAA_BLEND,
+            _ => scope::MOMENT_SMAA_RESOLVE,
+        }
     }
 }
 
@@ -541,12 +497,13 @@ mod tests {
         let mut list = DrawList::with_capacity(256);
         let mut arena = UploadArena::default();
         arena.begin_frame().unwrap();
-        let mut layer = MomentLayer::new(MomentIds {
+        let ids = MomentIds {
             first_group: 7,
             sampler: 3,
             area: 11,
             search: 12,
-        });
+        };
+        let mut layer = MomentLayer::new(ids, StepDevice::webgpu(4));
         layer.prepare_tables(&mut list, &mut arena).unwrap();
         let made = null3d_gpu::drawlist::decode(list.words())
             .filter(|c| c.as_ref().unwrap().op == Op::CreateTexture)

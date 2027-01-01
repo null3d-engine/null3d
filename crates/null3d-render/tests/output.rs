@@ -345,6 +345,59 @@ fn the_weighted_and_moment_composites_tone_map_their_light_only_on_the_8_bit_pat
     }
 }
 
+/// The camera's blended layers, each by the composite that blends it over the scene color.
+const LAYERS: [u32; 3] = [
+    template::WEIGHTED_COMPOSITE,
+    template::MOMENT_COMPOSITE,
+    template::SINGLE_COMPOSITE,
+];
+
+/// The composite pipelines that WebGL2 makes for a blended sphere that asks for the layer of
+/// `composite`, on a device that draws into targets of 16-bit floats with `float16_targets`.
+fn layer_composites(scene_color: u32, composite: u32, float16_targets: bool) -> usize {
+    let config = CpuCulledConfig {
+        canvas: canvas(scene_color, Antialias::Msaa, false),
+        float16_targets,
+        ..CpuCulledConfig::default()
+    };
+    let mut world = World::build(CpuCulledRenderer::new(config));
+    let weighted = if composite == template::WEIGHTED_COMPOSITE {
+        feature::WEIGHTED
+    } else {
+        0
+    };
+    world.add_object_with(
+        &base_sphere(0.5, [8, 8]),
+        Shading::Lit,
+        feature::BLEND | weighted,
+    );
+    let settings = world.renderer.settings_mut();
+    settings.set_moment_transparency(composite == template::MOMENT_COMPOSITE);
+    let material = settings.materials().len() - 1;
+    let single = composite == template::SINGLE_COMPOSITE;
+    let materials = settings.materials_mut();
+    materials.set_single_layer(material, single).unwrap();
+    let mut device = hdr_device();
+    (0..4)
+        .flat_map(|_| operands(&world.step(&mut device, true), Op::CreateRenderPipeline))
+        .filter(|made| made[1] == composite)
+        .count()
+}
+
+#[test]
+fn a_device_without_16_bit_float_targets_draws_only_the_layer_that_needs_none() {
+    for scene in [format::CANVAS, format::RGBA16_FLOAT] {
+        for composite in LAYERS {
+            let case = format!("composite {composite}, scene color {scene}");
+            assert_eq!(layer_composites(scene, composite, true), 1, "{case}");
+            // The one-sample layer of the 8-bit path takes the scene color's own format.
+            let drawn = composite == template::SINGLE_COMPOSITE && scene == format::CANVAS;
+            let made = layer_composites(scene, composite, false);
+            assert_eq!(made, usize::from(drawn), "{case}");
+        }
+    }
+}
+
 /// The clear color of the frame's first render pass.
 fn clear_color<B: FrameBuilder>(world: &mut World<B>) -> [f32; 4] {
     world.record(true);
