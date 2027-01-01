@@ -321,7 +321,8 @@ export function createCity(
 
 	// Stains on the road: oil and rain water that sink into the ground and add their own sheen,
 	// drawn as two instance batches of decal boxes that project down onto what lies inside them.
-	if (!without.has('stains')) {
+	const stains = roadStains(without);
+	if (stains.length > 0) {
 		const map = textures.fromData({
 			width: STAIN_TEXELS,
 			height: STAIN_TEXELS,
@@ -330,7 +331,7 @@ export function createCity(
 			mipmaps: true,
 		});
 		const box = geometry.box();
-		for (const { colour, roughness, rows } of ROAD_STAINS) {
+		for (const { colour, roughness, rows } of stains) {
 			const material = materials.decal({
 				mode: 'stain',
 				map,
@@ -351,33 +352,7 @@ export function createCity(
 	// The lamps: posts on the kerbs, on either side of the street in turn, each with an arm that
 	// reaches over the road. A point light sits at each head, and one batch each draws the poles,
 	// the arms and the glowing heads. The lamps of the route's streets cast soft shadows too.
-	const heads: { x: number; y: number; z: number; colour: readonly number[]; soft: boolean }[] = [];
-	const poles: { x: number; z: number }[] = [];
-	const arms: { x: number; z: number; alongX: boolean }[] = [];
-	for (const axis of ['x', 'z'] as const) {
-		for (let street = 1; street < 10; street++) {
-			for (let lamp = 0; lamp < LAMPS_PER_STREET; lamp++) {
-				const line = streetLine(street);
-				const at = -HALF + ((lamp + 0.5) / LAMPS_PER_STREET) * HALF * 2;
-				const colour = LAMP_COLOURS[(street + lamp) % LAMP_COLOURS.length] as readonly number[];
-				const side = lamp % 2 === 0 ? 1 : -1;
-				const post = line + side * POST.across;
-				const head = line + side * (POST.across - POST.reach);
-				const middle = line + side * (POST.across - POST.reach / 2);
-				// A street along x runs its lamps along x, and stands them on its z side.
-				const place = (across: number) =>
-					axis === 'x' ? { x: at, z: across } : { x: across, z: at };
-				const soft =
-					!without.has('softlamps') &&
-					!without.has('shadows') &&
-					SOFT_LAMPS.has(`${axis}:${street}`) &&
-					SOFT_LAMP_INDICES.has(lamp);
-				heads.push({ ...place(head), y: LAMP_HEIGHT, colour, soft });
-				poles.push(place(post));
-				arms.push({ ...place(middle), alongX: axis !== 'x' });
-			}
-		}
-	}
+	const { heads, poles, arms } = planLamps(without);
 	const streetLights: ReturnType<typeof scene.createPointLight>[] = [];
 	const softShares: number[] = [];
 	const softLights: ReturnType<typeof scene.createSpotLight>[] = [];
@@ -434,14 +409,14 @@ fn surface(input: SurfaceInput) -> Surface {
 		glowBatch.scales.set([0.9, 0.22, 0.9], k * 3);
 	}
 	glowBatch.markDirty(0, heads.length);
-	const masks = without.has('masks')
-		? undefined
-		: textures.fromData({
+	const masks = steelMasked(without)
+		? textures.fromData({
 				width: MASK_TEXELS,
 				height: MASK_TEXELS,
 				data: steelMasks(MASK_TEXELS),
 				colorSpace: 'linear',
-			});
+			})
+		: undefined;
 	const steel = materials.standard({
 		color: '#1c2026',
 		roughness: 0.45,
@@ -563,6 +538,69 @@ fn surface(input: SurfaceInput) -> Surface {
 			}
 		},
 	};
+}
+
+/** A street lamp head: its place, its light's colour and whether it casts soft shadows. */
+export interface LampHead {
+	x: number;
+	y: number;
+	z: number;
+	colour: readonly number[];
+	soft: boolean;
+}
+
+/** The city's street lamps: their heads, their poles and the arms that reach over the road. */
+export interface LampPlan {
+	heads: LampHead[];
+	poles: { x: number; z: number }[];
+	arms: { x: number; z: number; alongX: boolean }[];
+}
+
+/**
+ * Plans the street lamps without touching the scene. The lamps of the route's streets are the
+ * soft lights unless the address leaves soft lamps or shadows out.
+ */
+export function planLamps(without: ReadonlySet<string>): LampPlan {
+	const heads: LampHead[] = [];
+	const poles: { x: number; z: number }[] = [];
+	const arms: { x: number; z: number; alongX: boolean }[] = [];
+	for (const axis of ['x', 'z'] as const) {
+		for (let street = 1; street < 10; street++) {
+			for (let lamp = 0; lamp < LAMPS_PER_STREET; lamp++) {
+				const line = streetLine(street);
+				const at = -HALF + ((lamp + 0.5) / LAMPS_PER_STREET) * HALF * 2;
+				const colour = LAMP_COLOURS[(street + lamp) % LAMP_COLOURS.length] as readonly number[];
+				const side = lamp % 2 === 0 ? 1 : -1;
+				const post = line + side * POST.across;
+				const head = line + side * (POST.across - POST.reach);
+				const middle = line + side * (POST.across - POST.reach / 2);
+				// A street along x runs its lamps along x, and stands them on its z side.
+				const place = (across: number) =>
+					axis === 'x' ? { x: at, z: across } : { x: across, z: at };
+				const soft =
+					!without.has('softlamps') &&
+					!without.has('shadows') &&
+					SOFT_LAMPS.has(`${axis}:${street}`) &&
+					SOFT_LAMP_INDICES.has(lamp);
+				heads.push({ ...place(head), y: LAMP_HEIGHT, colour, soft });
+				poles.push(place(post));
+				arms.push({ ...place(middle), alongX: axis !== 'x' });
+			}
+		}
+	}
+	return { heads, poles, arms };
+}
+
+/** The road's stains, or none when the address leaves them out. */
+export function roadStains(
+	without: ReadonlySet<string>,
+): ReadonlyArray<(typeof ROAD_STAINS)[number]> {
+	return without.has('stains') ? [] : ROAD_STAINS;
+}
+
+/** True when the lamp steel takes its surface mask, which the address may leave out. */
+export function steelMasked(without: ReadonlySet<string>): boolean {
+	return !without.has('masks');
 }
 
 /** A turn about one axis, as the quaternion that a mesh's rotation takes. */

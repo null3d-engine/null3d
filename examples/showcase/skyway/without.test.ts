@@ -2,7 +2,9 @@
 // names no part is refused, and the effects that the address leaves out make no particle system.
 import { describe, expect, it } from 'bun:test';
 import type { Object3D, SketchContext } from '@null3d/engine';
+import { planLamps, roadStains, steelMasked } from './city';
 import { createAirEffects } from './effects';
+import { MIST_VOLUMES, skywayMist } from './sketch';
 import type { Blade } from './skyline';
 import { PARTS, type Part, partsWithout } from './without';
 
@@ -60,5 +62,38 @@ describe('createAirEffects', () => {
 		const empty = {} as SketchContext;
 		const nozzles = [{} as Object3D];
 		await expect(createAirEffects(empty, nozzles, sign, partsWithout('sparks'))).rejects.toThrow();
+	});
+});
+
+describe('the parts that drop out', () => {
+	it('drops the local mist, the road stains, the steel masks and the soft lamps', () => {
+		expect(skywayMist(partsWithout(null))).toEqual(MIST_VOLUMES);
+		expect(MIST_VOLUMES.length).toBe(4);
+		expect(skywayMist(partsWithout('mist'))).toEqual([]);
+		const rows = (without: ReadonlySet<Part>) =>
+			roadStains(without).reduce((sum, stain) => sum + stain.rows.length, 0);
+		expect(rows(partsWithout(null))).toBe(21);
+		expect(rows(partsWithout('stains'))).toBe(0);
+		expect(steelMasked(partsWithout(null))).toBe(true);
+		expect(steelMasked(partsWithout('masks'))).toBe(false);
+	});
+
+	it('gives the route street lamps soft shadows, and drops them on request', () => {
+		const all = planLamps(partsWithout(null));
+		expect(all.heads.length).toBe(162);
+		const soft = all.heads.filter((head) => head.soft);
+		expect(soft.length).toBe(12);
+		for (const head of soft) {
+			// On the four streets of the camera's route: x = -525, x = 525, z = -75, z = -525.
+			const onRoute =
+				Math.abs(head.x + 525) < 20 ||
+				Math.abs(head.x - 525) < 20 ||
+				Math.abs(head.z + 75) < 20 ||
+				Math.abs(head.z + 525) < 20;
+			expect(onRoute).toBe(true);
+		}
+		expect(planLamps(partsWithout('softlamps')).heads.filter((head) => head.soft)).toEqual([]);
+		expect(planLamps(partsWithout('shadows')).heads.filter((head) => head.soft)).toEqual([]);
+		expect(planLamps(partsWithout('softlamps')).heads.length).toBe(162);
 	});
 });

@@ -65,10 +65,10 @@ export const SUPPORTED = {
 	post: ['bloom', 'dof', 'exposure', 'vignette'],
 } as const;
 /** The fog's density in the ordinary weather, and the lit fog that the sun and the lamps show. */
-const FOG_DENSITY = 0.0032;
-const FOG_LIT = { intensity: 1.5, anisotropy: 0.42, distance: 430 };
+export const FOG_DENSITY = 0.0032;
+export const FOG_LIT = { intensity: 1.5, anisotropy: 0.42, distance: 430 };
 /** The factor of the fog's density at each fixed mood: the rain air thickens at dusk and dawn. */
-const HAZE = {
+export const HAZE = {
 	Dawn: 1.2,
 	Morning: 0.95,
 	Midday: 0.7,
@@ -78,13 +78,13 @@ const HAZE = {
 	Night: 0.9,
 } as const;
 /** The factor of the air's own scattering on far objects, above the real air. */
-const AERIAL_PERSPECTIVE = 2;
+export const AERIAL_PERSPECTIVE = 2;
 /**
  * Boxes of low mist over the streets that the route flies down. The lit fog scatters the lamps'
  * light in them and they dim what lies behind them, so the canyons have wet air over the roads
  * while the heights stay clear. Each lies within the lit fog's reach of the route.
  */
-const MIST_VOLUMES: readonly LocalFogVolumeOptions[] = [
+export const MIST_VOLUMES: readonly LocalFogVolumeOptions[] = [
 	{
 		center: [-525, 14, 150],
 		size: [30, 26, 220],
@@ -123,6 +123,11 @@ const MIST_VOLUMES: readonly LocalFogVolumeOptions[] = [
 /** How much denser the storm's fog is, and how much heavier its rain. */
 const STORM_FOG = 2.4;
 const STORM_RAIN = 1.8;
+/** The boxes of local mist that the scene sets, or none when the address leaves mist out. */
+export function skywayMist(without: ReadonlySet<string>): readonly LocalFogVolumeOptions[] {
+	return without.has('mist') ? [] : MIST_VOLUMES;
+}
+
 /** The storm's weather over the hour: full cloud, thick fog, and a sky and light cut by cloud. */
 const STORM_WEATHER = { fog: STORM_FOG, cloud: 1, light: 0.35, sky: 0.5 };
 /** The ordinary weather, which the Storm button gives back. */
@@ -242,7 +247,7 @@ export default defineSketch(async (ctx) => {
 	scene.createAmbientLight({ color: '#28324a', intensity: 1.2 });
 	const stage = createSkywayStage(ctx, sun, skyLight, () => assets.builtinEnvironment('room'), {
 		backgroundFog: Number(params.get('background-fog')) || 0,
-		volumes: WITHOUT.has('mist') ? [] : MIST_VOLUMES,
+		volumes: skywayMist(WITHOUT),
 	});
 
 	const start = params.get('mood');
