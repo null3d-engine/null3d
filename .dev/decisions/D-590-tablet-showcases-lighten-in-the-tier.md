@@ -316,10 +316,16 @@ unchanged.
    buffer's pixels. The plan's 20-second settle, 10-second measure, limits and figures are
    unchanged.
 8. **The engine's tier draws coarser detail.** Beyond the shadow cuts that D-550 set, the tier
-   raises `lodThreshold` to 4, `cardThinning` to 24 and `lodShadowThreshold` to 2, so meshes take
+   raises `lodThreshold` to 16, `cardThinning` to 64 and `lodShadowThreshold` to 8, so meshes take
    coarser levels nearer the camera, leaf cards thin at a smaller angle and shadow casters draw
    coarser. These are live settings, given back when the tier ends. The plan's limits and D-550's
-   recorded figures stay unchanged.
+   recorded figures stay unchanged. On a still Creek view the first values (4, 24 and 2) drew
+   2.05M triangles against 2.34M at Low's own values (2, 12 and 1), deeper ones drew 1.64M at
+   (8, 48, 4) and 1.10M at (16, 64, 8), and the run at `207ab4f6d2` with the first values still
+   missed every floor. On this computer the tier's GPU time followed the triangles drawn more
+   than the pixels: with the same view it took 8.8 ms at the third render scale and 11.5 ms at
+   the whole render size, where the triangles rose from 2.33M to 2.90M and the pixels ninefold.
+   The tier now uses 16, 64 and 8.
 9. **A view that draws no scene takes no scene culling buffers.** The GPU-driven builder sized a
    view's compacted instance buffer and indirect draws from the scene layout for every view of the
    scene, the engine's full-screen passes' views included; on the Island each such buffer was

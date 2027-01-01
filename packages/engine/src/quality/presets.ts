@@ -1206,12 +1206,14 @@ export const LOWEST_TIER_SHADOWS = {
  * The lowest quality tier's detail settings: coarser mesh levels nearer the camera, leaf cards
  * that thin at a smaller angle, and coarser shadow casters, so the tier draws fewer triangles and
  * fewer leaf pixels on the weak GPUs it exists for. A sketch that asks for more detail than its
- * preset's own cannot raise them past it.
+ * preset's own cannot raise them past it. The tier's triangles cost its weak GPUs mostly in their
+ * vertex work, so the cuts are deep: on a still Creek view they draw 1.10M triangles against
+ * 2.34M at Low's own values (2, 12 and 1), and 2.05M at the shallower cuts (4, 24 and 2).
  */
 export const LOWEST_TIER_DETAIL = {
-	lodThreshold: 4,
-	cardThinning: 24,
-	lodShadowThreshold: 2,
+	lodThreshold: 16,
+	cardThinning: 64,
+	lodShadowThreshold: 8,
 } as const satisfies Partial<QualitySettings>;
 
 /**
