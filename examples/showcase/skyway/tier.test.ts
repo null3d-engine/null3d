@@ -265,33 +265,38 @@ describe('the lowest quality tier of the skyline', () => {
 		);
 		expect(steel.count).toBeGreaterThan(0);
 		const tops = fittings(skyline.buildings, skyline.upper).tops;
-		const first = skyline.buildings
+		const masts = skyline.buildings
 			.map((building, k) => ({
 				...building,
 				crown: tops[k] ?? building.height,
 			}))
-			.filter((building) => building.crown > 96)[0] as {
-			seed: number;
-			height: number;
-			crown: number;
-		};
-		const mast = 6 + ((first.seed * 17) % 14);
-		expect(first.crown).toBeGreaterThan(first.height);
+			.filter((building) => building.crown > 96)
+			.slice(0, 220);
+		expect(masts.some((building) => building.crown > building.height)).toBe(true);
+		const mastOf = (seed: number): number => 6 + ((seed * 17) % 14);
 
 		facades.fit('low', true);
 		expect(towers.active).toBe(near);
 		expect(towers.receives).toBe(false);
 		expect(steel.active).toBe(0);
-		// The masts and beacons stand on the drawn towers' roofs, not above the cut setbacks.
-		expect(mastsBatch.positionData[1]).toBeCloseTo(first.height + mast / 2, 4);
-		expect(beaconsBatch.positionData[1]).toBeCloseTo(first.height + mast, 4);
+		// Every mast and beacon stands on the drawn tower's roof, not above the cut setbacks.
+		for (let k = 0; k < masts.length; k++) {
+			const building = masts[k] as (typeof masts)[number];
+			const mast = mastOf(building.seed);
+			expect(mastsBatch.positionData[k * 3 + 1]).toBeCloseTo(building.height + mast / 2, 4);
+			expect(beaconsBatch.positionData[k * 3 + 1]).toBeCloseTo(building.height + mast, 4);
+		}
 
 		facades.fit('low', false);
 		expect(towers.active).toBe(towers.count);
 		expect(towers.receives).toBe(true);
 		expect(steel.active).toBe(steel.count);
-		expect(mastsBatch.positionData[1]).toBeCloseTo(first.crown + mast / 2, 4);
-		expect(beaconsBatch.positionData[1]).toBeCloseTo(first.crown + mast, 4);
+		for (let k = 0; k < masts.length; k++) {
+			const building = masts[k] as (typeof masts)[number];
+			const mast = mastOf(building.seed);
+			expect(mastsBatch.positionData[k * 3 + 1]).toBeCloseTo(building.crown + mast / 2, 4);
+			expect(beaconsBatch.positionData[k * 3 + 1]).toBeCloseTo(building.crown + mast, 4);
+		}
 	});
 
 	it('cuts every roof and bridge detail batch in the tier', () => {
