@@ -43,6 +43,7 @@ use crate::frame::{RecordError, UploadArena};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::triangle_pass::{draw_triangle, set_corner};
 
 /// The steps before the opaque pass: the depth copy, the horizon search and the denoise.
 pub(crate) const STEPS: usize = 3;
@@ -283,6 +284,7 @@ impl AoPass {
     /// shadows' while they draw, `projection` the camera's projection matrix and `inverse` its
     /// inverse. While screen-space reflections draw, `reflections` holds their trace's drawn
     /// corner, and the denoise copies their ray lengths from the third source.
+    #[optimize(size)]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare(
         &mut self,
@@ -371,18 +373,8 @@ impl AoPass {
         (width, height): (u32, u32),
     ) -> Result<(), RecordError> {
         let pipeline = self.pipelines[step].expect("the steps ask for their pipelines first");
-        list.push(
-            Op::SetViewport,
-            &[0, 0, width, height, 0f32.to_bits(), 1f32.to_bits()],
-        )?;
-        list.push(Op::SetScissor, &[0, 0, width, height])?;
-        list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(
-            Op::SetBindGroup,
-            &[0, self.ids.first_group + step as u32, 0],
-        )?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
-        Ok(())
+        set_corner(list, (width, height))?;
+        draw_triangle(list, pipeline, self.ids.first_group + step as u32)
     }
 
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws

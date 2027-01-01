@@ -138,12 +138,14 @@ use crate::pick::PickState;
 use crate::pipelines::{PassTargets, PipelineCache, Prepass};
 use crate::probe_grid;
 use crate::probes::{self, ProbeTextures};
+use crate::screen::ScreenInput;
 use crate::shadow_tiles::{self, MAX_TILES, ShadowTiles};
 use crate::shadows::{self, CascadeDepth, CasterPasses, MAX_CASCADES, ShadowFrame, ShadowUniform};
 use crate::shared_ids::SHARED;
 use crate::sorted::{SkinnedPipeline, SortedLayout, SortedRows};
 use crate::textures::{TextureIds, TextureStore};
 use crate::transmission::{self};
+use crate::triangle_pass::draw_triangle;
 use crate::view::{MAX_VIEWS, ViewFrame, ViewId};
 use cull::Culling;
 use data::{RingSlot, SharedTextures, matrices_of, write_matrices, write_row_values};
@@ -1319,7 +1321,7 @@ impl CpuCulledRenderer {
                 ],
             )?;
         }
-        ao::create_blank(list, SHARED.graph.ao.blank)?;
+        ao::create_blank(list, SHARED.graph.screen.ao.blank)?;
         transmission::create_blank(list, SHARED.graph.transmission.blank)?;
         list.push(
             Op::CreateBuffer,
@@ -1774,7 +1776,10 @@ impl CpuCulledRenderer {
         let mut lit = LitTextures {
             shadow_map,
             atlas,
-            occlusion: self.graph.ao_texture().unwrap_or(SHARED.graph.ao.blank),
+            occlusion: self
+                .graph
+                .ao_texture()
+                .unwrap_or(SHARED.graph.screen.ao.blank),
             environment: self.bound_environment,
             probe_grid: self.bound_probe_grid,
             lights: 0,
@@ -1885,7 +1890,7 @@ impl CpuCulledRenderer {
         self.frame_bound = bound;
         if std::mem::take(&mut self.dfg_pending) {
             dfg::upload(list, arena, ids::MATERIALS, MATERIAL_TEXELS)?;
-            ao::upload_blank(list, arena, SHARED.graph.ao.blank)?;
+            ao::upload_blank(list, arena, SHARED.graph.screen.ao.blank)?;
         }
         self.meshes.upload(
             list,
@@ -2597,12 +2602,7 @@ impl CpuCulledRenderer {
                         false,
                     )
                 }
-                Role::PickResolve => {
-                    list.push(Op::SetPipeline, &[pick_pipeline])?;
-                    list.push(Op::SetBindGroup, &[0, pick_group, 0])?;
-                    list.push(Op::Draw, &[3, 1, 0, 0])?;
-                    Ok(())
-                }
+                Role::PickResolve => draw_triangle(list, pick_pipeline, pick_group),
                 Role::DebugLines => {
                     let slot = opaque.frame_slot(ViewId::CAMERA);
                     let group =
@@ -3007,28 +3007,15 @@ impl FrameBuilder for CpuCulledRenderer {
         // turning them on or off can switch the prepass, whose pipelines the layout holds.
         let settings = &self.settings;
         self.graph.set_depth_prepass(settings.depth_prepass());
-        self.graph.set_ao(
-            settings.ao(),
-            settings.contact(camera.as_ref(), canvas),
-            settings.camera_projection(canvas),
-            settings.screen_scale(),
-        );
-        self.graph.set_capsules(
-            settings.capsule_strength(),
-            !input.capsules.is_empty(),
-            camera.as_ref().map(|camera| camera.uniform.view),
-        );
-        // A tinted shadow frame binds the shadow tint map where screen-space reflections read the
-        // opaque copy, as the device has no sampled texture unit for both: the reflections stay
-        // off while tinted shadows draw.
-        self.graph.set_ssr(
-            (!tint_on).then(|| settings.ssr_frame(canvas)).flatten(),
-            settings.ssr_scale(),
-        );
-        self.graph
-            .set_bounce(settings.bounce_frame(canvas, scene, parity));
-        self.graph
-            .set_bounce_measure(settings.bounce_measure_frame());
+        let screen = ScreenInput {
+            canvas,
+            scene,
+            parity,
+            capsules: !input.capsules.is_empty(),
+            camera: camera.as_ref(),
+            reflects: !tint_on,
+        };
+        self.graph.set_screen(settings, &screen);
         // A pick that waits declares the pick's passes, and builds the layout again with their
         // pipelines, so the frame draws them with the camera's culling. The passes stay declared
         // for a few frames after a read, while its copy may still wait.
@@ -3533,8 +3520,7 @@ impl FrameBuilder for CpuCulledRenderer {
         // A recorded frame advances temporal anti-aliasing's jitter and history view, and its
         // passes build a frame or two after it turns on, so the setting on an HDR canvas keeps
         // every frame drawing from the first one.
-        self.graph.ssr_draws()
-            || self.graph.bounce_draws()
+        self.graph.screen_plan().reads_last_copy()
             || (self.settings.taa().is_some() && self.settings.canvas().scene_color.is_hdr())
     }
 

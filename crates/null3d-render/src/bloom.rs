@@ -48,6 +48,7 @@ use crate::frame::{RecordError, UploadArena, create_shared_objects};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::triangle_pass::{draw_triangle, set_corner};
 
 /// The levels of the reference chain, whose base has [`MAX_SIZE`] texels on the short side and
 /// whose last level has 1.
@@ -903,18 +904,12 @@ impl BloomPass {
             .expect("bloom asks for its pipelines before it records");
         let up = chain_step(step, self.levels).2;
         let (width, height) = self.corners[step];
-        list.push(
-            Op::SetViewport,
-            &[0, 0, width, height, 0f32.to_bits(), 1f32.to_bits()],
-        )?;
-        list.push(Op::SetScissor, &[0, 0, width, height])?;
-        list.push(Op::SetPipeline, &[if up { blend } else { draw }])?;
-        list.push(
-            Op::SetBindGroup,
-            &[0, self.ids.first_group + step as u32, 0],
-        )?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
-        Ok(())
+        set_corner(list, (width, height))?;
+        draw_triangle(
+            list,
+            if up { blend } else { draw },
+            self.ids.first_group + step as u32,
+        )
     }
 
     /// The uniform buffer and the sampler, which the final pass's group binds too.

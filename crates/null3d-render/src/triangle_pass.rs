@@ -122,6 +122,31 @@ impl TrianglePass {
     }
 }
 
+/// Records a draw of the triangle that covers the target, with `pipeline` and with `group` at index 0.
+#[inline(never)]
+pub(crate) fn draw_triangle(
+    list: &mut DrawList,
+    pipeline: u32,
+    group: u32,
+) -> Result<(), RecordError> {
+    list.push(Op::SetPipeline, &[pipeline])?;
+    list.push(Op::SetBindGroup, &[0, group, 0])?;
+    list.push(Op::Draw, &[3, 1, 0, 0])?;
+    Ok(())
+}
+
+/// Keeps the draws that follow in the render pass to the target's first corner.
+#[inline(never)]
+pub(crate) fn set_corner(
+    list: &mut DrawList,
+    (width, height): (u32, u32),
+) -> Result<(), RecordError> {
+    let depth = [0f32.to_bits(), 1f32.to_bits()];
+    list.push(Op::SetViewport, &[0, 0, width, height, depth[0], depth[1]])?;
+    list.push(Op::SetScissor, &[0, 0, width, height])?;
+    Ok(())
+}
+
 /// The pipeline of `template` that draws into a target of `color_format` with one sample, and
 /// nothing else.
 pub(crate) fn plain_key(template: u32, color_format: u32) -> PipelineKey {

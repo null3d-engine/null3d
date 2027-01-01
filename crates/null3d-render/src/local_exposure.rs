@@ -30,6 +30,7 @@ use crate::frame_step::{Feature, FinalStep, StepDevice, StepInput, StepView};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::triangle_pass::draw_triangle;
 
 /// How far local exposure brings dark and bright places toward middle gray.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -420,12 +421,7 @@ impl FinalStep for LocalExposurePass {
                     pass_role::label(PassRole::LocalExposure, step as u32),
                 ],
             )?;
-            list.push(Op::SetPipeline, &[pipeline])?;
-            list.push(
-                Op::SetBindGroup,
-                &[0, self.ids.first_group + step as u32, 0],
-            )?;
-            list.push(Op::Draw, &[3, 1, 0, 0])?;
+            draw_triangle(list, pipeline, self.ids.first_group + step as u32)?;
             list.push(Op::EndRenderPass, &[])?;
         }
         Ok(())

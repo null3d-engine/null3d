@@ -32,6 +32,7 @@ use crate::frame::{RecordError, UploadArena};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, DrawKey, PipelineCache, PipelineKey};
+use crate::triangle_pass::draw_triangle;
 
 /// The steps: across, then down.
 pub(crate) const STEPS: usize = 2;
@@ -371,13 +372,7 @@ impl SubsurfacePass {
     /// which also limits it to the drawn corner.
     pub(crate) fn record(&self, list: &mut DrawList, step: usize) -> Result<(), RecordError> {
         let pipeline = self.pipelines[step].expect("the steps ask for their pipelines first");
-        list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(
-            Op::SetBindGroup,
-            &[0, self.ids.first_group + step as u32, 0],
-        )?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
-        Ok(())
+        draw_triangle(list, pipeline, self.ids.first_group + step as u32)
     }
 
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws

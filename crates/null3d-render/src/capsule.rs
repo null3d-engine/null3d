@@ -44,6 +44,7 @@ use crate::frame::{RecordError, UploadArena, grown_size_within};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::triangle_pass::set_corner;
 
 /// How far from a capsule's surface its patch reaches, in meters, and where it fades to nothing.
 pub(crate) const REACH: f32 = 1.5;
@@ -270,6 +271,7 @@ impl CapsulePass {
     /// the frame's capsules into the vertex buffer, and binds the pass to its `textures` when the
     /// group is new or the frame made the plan's textures again. `shadow` is capsule shadows'
     /// settings while they draw, `projection` the camera's projection matrix and its inverse.
+    #[optimize(size)]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare(
         &mut self,
@@ -356,11 +358,7 @@ impl CapsulePass {
             return Ok(());
         }
         let pipeline = self.pipeline.expect("the pass asks for its pipeline first");
-        list.push(
-            Op::SetViewport,
-            &[0, 0, width, height, 0f32.to_bits(), 1f32.to_bits()],
-        )?;
-        list.push(Op::SetScissor, &[0, 0, width, height])?;
+        set_corner(list, (width, height))?;
         list.push(Op::SetPipeline, &[pipeline])?;
         list.push(Op::SetBindGroup, &[0, self.ids.group, 0])?;
         list.push(

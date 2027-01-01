@@ -39,6 +39,7 @@ use crate::graph::{Pass, PassKind, RenderScale, Size, Target};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 use crate::scope;
+use crate::triangle_pass::draw_triangle;
 
 /// The steps: the setup, the gather, the tent and the composite.
 pub(crate) const STEPS: usize = 4;
@@ -594,13 +595,7 @@ impl FrameStep for DofPass {
     ) -> Result<(), RecordError> {
         let pipeline =
             self.pipelines[usize::from(pass)].expect("the steps ask for their pipelines first");
-        list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(
-            Op::SetBindGroup,
-            &[0, self.ids.first_group + u32::from(pass), 0],
-        )?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
-        Ok(())
+        draw_triangle(list, pipeline, self.ids.first_group + u32::from(pass))
     }
 
     fn label(pass: u8) -> (PassRole, u32) {

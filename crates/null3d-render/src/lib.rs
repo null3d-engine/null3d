@@ -51,6 +51,8 @@
 //! - `output`: the output transform: the scene color's target, exposure and tone mapping
 //! - `parallel_record`: draw lists recorded in chunks on the job workers, joined in chunk order
 //! - `pipelines`: the render pipeline cache, by the key of everything that sets a pipeline apart
+//! - `screen`: the screen texture that ambient occlusion, contact shadows, capsule shadows,
+//!   screen-space reflections and the bounce light share
 //! - `shadow_tiles`: the tiles of the point and spot lights' shadow atlas, and when each draws
 //! - `shadows`: the cascades of a directional light's shadows, fitted to the camera's view
 //! - `skinning`: skinned objects' bounds from their poses, the joint matrix texture, and the
@@ -144,6 +146,7 @@ pub mod probes;
 pub mod queries;
 pub mod readback;
 pub mod scope;
+mod screen;
 pub mod shadow_memory;
 pub mod shadow_tiles;
 pub mod shadows;
