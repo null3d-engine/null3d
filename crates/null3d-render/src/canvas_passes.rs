@@ -679,3 +679,90 @@ mod tests {
         }
     }
 }
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use null3d_gpu::drawlist::permutation;
+    use null3d_gpu::drawlist::template::{self, CUSTOM_FIRST as CUSTOM};
+
+    use super::*;
+    use crate::bloom::ChainFrame;
+    use crate::frame_graph::SCENE_COLOR;
+    use crate::frame_graph::test_graph::{frame_graph, set_bloom};
+    use crate::graph::Surface;
+    use crate::view::View;
+
+    #[test]
+    fn a_custom_tone_curve_reaches_the_first_step_while_the_scale_can_drop() {
+        // The curve reaches both steps of the final pass, so a frame below the whole canvas's scale
+        // draws its first step, and the second, with the curve's builds and not the pass's own.
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.sync(&[View::default()]);
+        frames.set_scaling(true, RenderScale::from_thousandths(500));
+        set_bloom(&mut frames, Some(ChainFrame::default()));
+        frames.set_tone_curve(Some(CUSTOM));
+        let mut pipelines = PipelineCache::default();
+        frames.request_pipelines(&mut pipelines, 0, 0);
+        let templates: Vec<u32> = pipelines.keys().iter().map(|key| key.template).collect();
+        // The curve's plain and bloom builds come first, and the first step draws with the bloom
+        // one. Neither step keeps a build of the pass's own curves.
+        assert_eq!(templates[..2], [CUSTOM, CUSTOM + 1]);
+        assert!(!templates.contains(&template::FINAL_BLOOM));
+        // The second step always scales plainly.
+        assert!(templates.contains(&template::FINAL));
+    }
+
+    #[test]
+    fn a_first_frame_at_the_whole_scale_leaves_the_second_steps_build_behind_it() {
+        let upscales = |pipelines: &PipelineCache| {
+            pipelines.keys().iter().any(|key| {
+                key.template == template::FINAL && key.permutation & permutation::UPSCALE != 0
+            })
+        };
+        let asked = |scale: RenderScale, sharpen: Option<f32>, pipelines_built: u32| {
+            let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+            frames.sync(&[View::default()]);
+            frames.set_scaling(true, scale);
+            frames.set_sharpens(sharpen.is_some());
+            let mut pipelines = PipelineCache::default();
+            frames.request_pipelines(&mut pipelines, pipelines_built, pipelines_built);
+            upscales(&pipelines)
+        };
+        let half = RenderScale::from_thousandths(500);
+        // A first frame at the whole scale draws no second step, so it does not wait for its build.
+        assert!(!asked(RenderScale::FULL, None, 0));
+        // A first frame below the whole scale, or one that sharpens, draws both steps.
+        assert!(asked(half, None, 0));
+        assert!(asked(RenderScale::FULL, Some(0.5), 0));
+        // Once the first frame has drawn, the frames ask for it, so it is built before a drop.
+        assert!(asked(RenderScale::FULL, None, 3));
+    }
+
+    #[test]
+    fn hdr_color_runs_the_final_pass_instead_of_the_resolve_pass() {
+        for hdr in [format::RGBA16_FLOAT, format::RG11B10_UFLOAT] {
+            let mut frames = frame_graph(hdr, Antialias::Msaa, false, false);
+            frames.sync(&[View::default()]);
+            let graph = frames.graph_mut();
+            assert!(graph.compile().unwrap());
+            assert!(graph.is_enabled(graph.find_pass("Final").unwrap()));
+            assert!(!graph.is_enabled(graph.find_pass("Resolve").unwrap()));
+            let plan = graph.plan().unwrap();
+            // The scene's render pass resolves the multisampled color into a texture of one
+            // sample, which the final pass reads in a render pass of its own into the canvas.
+            let textures: Vec<_> = plan.textures().iter().map(|t| t.target).collect();
+            assert!(textures.contains(&Target::color(hdr).samples(4)));
+            assert!(textures.contains(&Target::color(hdr)));
+            let scene = graph.find_resource(SCENE_COLOR).unwrap();
+            assert!(matches!(
+                plan.sampled_texture_of(scene),
+                Some(Surface::Texture(_))
+            ));
+            assert_eq!(plan.steps().len(), 2);
+            // This graph draws as a moving view's does, so the accumulation's blocks are not in
+            // the bound.
+            assert_eq!(frames.upload_bound(), FinalPass::UPLOAD_BYTES);
+        }
+    }
+}

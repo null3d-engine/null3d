@@ -500,3 +500,87 @@ mod tests {
         assert_eq!(pass.bound, Some(20));
     }
 }
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use super::*;
+    use crate::frame_graph::test_graph::{frame_graph, set_step, shown, steps};
+    use crate::graph::RenderScale;
+    use crate::moment::{self, MOMENT_RESOLVED};
+    use crate::view::View;
+
+    #[test]
+    fn the_hdr_path_declares_the_still_blend_and_build_where_the_page_lets_a_view_accumulate() {
+        for (format, declared) in [(format::RGBA16_FLOAT, true), (format::CANVAS, false)] {
+            let mut frames = frame_graph(format, Antialias::Msaa, true, false);
+            frames.set_still_enabled(true);
+            frames.sync(&[View::default()]);
+            let graph = frames.graph();
+            for name in ["Accumulate", "FinalStill"] {
+                assert_eq!(graph.find_pass(name).is_some(), declared, "{name}");
+            }
+            assert_eq!(frames.still().declared(), declared);
+            // The blend's weight and the still build's settings each take a block of the frame's
+            // upload arena, so the bound grows by both where the graph declares them.
+            let moving = frame_graph(format, Antialias::Msaa, true, false).upload_bound();
+            let blocks = UPLOAD_BYTES + FinalPass::UPLOAD_BYTES;
+            assert_eq!(
+                frames.upload_bound(),
+                moving + if declared { blocks } else { 0 }
+            );
+            // Without a built pipeline no frame may blend yet.
+            assert!(!frames.still_eligible());
+            frames.set_still_enabled(false);
+            assert!(frames.graph().find_pass("Accumulate").is_none());
+        }
+    }
+
+    #[test]
+    fn the_still_blend_follows_the_moment_layers_anti_aliasing_through_every_declaration() {
+        let canvas = (320, 180);
+        for antialias in [Antialias::Msaa, Antialias::Fxaa] {
+            let mut frames = frame_graph(format::RGBA16_FLOAT, antialias, true, false);
+            frames.set_still_enabled(true);
+            frames.sync(&[View::default(), shown()]);
+            frames.set_transparent(true);
+            set_step(&mut frames, |steps| &mut steps.moment, Some(()));
+            let mut list = DrawList::with_capacity(65536);
+            let mut pipelines = PipelineCache::default();
+            frames.request_pipelines(&mut pipelines, 1, 1);
+            pipelines.create_new(&mut list, 2).unwrap();
+            frames.request_pipelines(&mut pipelines, 2, 2);
+            assert!(frames.features().moment.draws());
+            // The first declaration with the layer, then the declarations again that a step to a
+            // lighter preset makes: a render scale below the canvas's, and a setting that
+            // declares the passes again. Each compiles only when every texture that a pass
+            // reads has a pass before it that makes it.
+            for step in 0..3 {
+                match step {
+                    1 => frames.set_scaling(true, RenderScale::FULL),
+                    2 => frames.declare_again(),
+                    _ => {}
+                }
+                frames.sync(&[View::default(), shown()]);
+                frames
+                    .prepare(&mut list, canvas, RenderScale::FULL)
+                    .unwrap_or_else(|error| panic!("step {step} with {antialias:?}: {error:?}"));
+                assert!(frames.features().moment.declared() && frames.still().declared());
+                let order: Vec<String> = steps(&frames).into_iter().flatten().collect();
+                let at = |name: &str| order.iter().position(|pass| pass == name);
+                assert!(
+                    at(moment::RESOLVE_PASS) < at("Accumulate") && at("Accumulate").is_some(),
+                    "the blend reads the anti-aliased color: {order:?}"
+                );
+                let textures =
+                    (frames.still()).find(frames.plan_stamp(), frames.color_output(), |name| {
+                        frames.sampled_id(name)
+                    });
+                assert_eq!(
+                    textures.last().unwrap()[0],
+                    frames.sampled_id(MOMENT_RESOLVED).unwrap()
+                );
+            }
+        }
+    }
+}

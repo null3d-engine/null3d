@@ -1,6 +1,6 @@
 # D-180: One module per renderer feature
 
-Status: decided by the owner, and under way before 1.0. Built: the recorded frames of step 1, the shared helpers of step 2 (one per-compile cache and one clamp sampler; `StepSlot` holds the built state), and the ids of step 3: each pass takes its ids from one row, both builders take the shared passes' ids through one function, and a test checks that no two ranges overlap. The templates of step 4: both backends read one list of rows, and a test compares it with the shader manifest. The step interface of step 5, which the volumetric fog and depth of field use, automatic and local exposure of step 6, and the copy of the opaque depth and the three blended layers of step 7. The features that share the screen texture, and the transmission copy's state, of step 8. Bloom, of step 9, which uses the step interface. Motion blur, the subsurface blur and temporal anti-aliasing with its upscale, of step 10, the custom effects' chain and the WebGL2 states of the compute passes, and the passes that reach the canvas, the clouds and the motion view. Each feature's settings in its module, of step 11. Task: code review findings M-9, R-16, R-17 and GPU-8.
+Status: decided by the owner, and built. Every feature that the frame graph draws holds its settings, its passes and its tests in a module of its own. The checklist "Add a renderer feature" stands in the [implementation notes](../implementation-notes.md). Task: code review findings M-9, R-16, R-17 and GPU-8.
 
 Summary: Each frame-graph step gets one module behind one internal trait, with GPU ids from one table and one template descriptor for both GPU paths. A feature touches 20 to 30 places in `frame_graph.rs` and four hand-kept tables, where 200 of 305 renderer conflict hunks (66%) fell. The thirteen landings take about 15 helper-days.
 
@@ -12,7 +12,7 @@ How should the renderer hold its features, so that a new feature lives in one pl
 
 The design and each step of the migration must meet all of these:
 
-1. One place per feature ([D-173](D-173-addon-hooks.md)). A new frame-graph step adds one module, one line in the step list and one row per template. It adds no field, branch or match arm to `frame_graph.rs` or to either builder.
+1. One place per feature ([D-173](D-173-addon-hooks.md)). A new frame-graph step adds one module, one line in the step list and one row per template. It adds no field, branch or match arm to `frame_graph.rs` or to either builder. The graph calls it once where it declares the passes, asks for the pipelines and uploads.
 2. No change in what the GPU draws. Each landing keeps every draw list the same, after the GPU object ids are renamed in order of first use. Every image reference stays unchanged on both reference sets.
 3. No per-frame allocation (hard rule 1) and no dynamic dispatch in the frame loop. The step list is fixed when the code compiles.
 4. Both GPU paths stay first-class (design principle 9). A template on one path only names its fallback.
@@ -204,7 +204,7 @@ frame_steps! {
 }
 ```
 
-The macro writes the `Steps` struct, a `StepId` enum, and the loops for the settings, `record`, `draws`, `reset_gpu`, `forget_sources` and `upload_bound`. While other features stay in the graph's own functions, `request_pipelines`, `upload` and `declare` name each feature in one line, at the place that keeps the recorded frames the same. Those lines become loops once the last feature moves. The dispatch is a `match` over `StepId`, so the compiler inlines each call as it does now. `Role` keeps the passes of the scene and gains one variant, `Role::Step(StepId, u8)`, in place of `Bloom(u8)`, `Ao(u8)`, `Dof(u8)`, the four fog roles and the copies.
+The macro writes the `Steps` struct, a `StepId` enum, and the loops for the settings, `record`, `draws`, `reset_gpu`, `forget_sources` and `upload_bound`. `request_pipelines`, `upload` and `declare` of the frame graph name each feature in one line. They are no loops, because the three run the features in different orders, and the passes that stay in the graph's own functions run between them. The dispatch is a `match` over `StepId`, so the compiler inlines each call as it does now. `Role` keeps the passes of the scene and gains one variant, `Role::Step(StepId, u8)`, in place of `Bloom(u8)`, `Ao(u8)`, `Dof(u8)`, the four fog roles and the copies.
 
 The post chain gets one place too. One ordered list names the steps that read and write the scene's color: the fog, the effects, depth of field, then bloom and the final pass. `declare` walks it, and each step reads the output of the step before it. A new post step adds one line to the chain.
 
@@ -222,13 +222,14 @@ After the migration a post step like the lit fog touches:
 | --- | --- |
 | Its module | all of its code |
 | `frame_steps!` | 1 |
+| `frame_graph.rs`: declare, ask for the pipelines and upload | 1 in each |
 | The post chain, when it reads the scene's color | 1 |
 | `lib.rs` | 1 |
 | The template table in Rust and the descriptor table in TypeScript | 1 row per template in each |
 | The shader manifest | its shaders and first-use entry, as now |
 | The public API (`null3d-wasm`, the engine's TypeScript) | as now |
 
-The builders, the id tables and `frame_graph.rs`'s hub functions take no lines. A feature that draws scene objects, like weighted blending, still changes the builders' draw code, because that is builder work. Its ids, wiring and role arms go away.
+The builders and the id tables take no lines. A feature that draws scene objects, like weighted blending, still changes the builders' draw code, because that is builder work. Its ids, wiring and role arms go away.
 
 ### 3. Ids from one table
 
@@ -322,7 +323,7 @@ Each step lands alone, through its own pull request, after the branch passes the
 | 9 | Bloom | `bloom.rs`, `frame_graph.rs` | 0.5 | the final pass's second set of declarations |
 | 10 | Motion blur, the subsurface blur and temporal anti-aliasing, in a pull request of their own. Then the custom effects, the full-screen passes, the view copies, and the final pass and its two steps | `motion_blur.rs`, `subsurface.rs`, `taa.rs`, `effects.rs`, `fullscreen.rs`, `view_copy.rs`, `final_pass.rs`, `frame_graph.rs` | 3 | the built-state update of step 2, then the last hub branches; R-02's two decisions in one place |
 | 11 | Each feature's settings into its module, with their setters and frame functions; `SceneSettings` keeps one field per feature | `frame.rs`, the modules | 1 | part of `frame.rs`'s 16 hunks |
-| 12 | The frame graph's tests move beside their steps; `frame_graph.rs` keeps the views, the order and the record loop | `frame_graph.rs`, the modules | 0.5 | |
+| 12 | The frame graph's tests move beside their steps, and share the helpers of `frame_graph/test_graph.rs`; `frame_graph.rs` keeps the tests of the views, the order and the record loop | `frame_graph.rs`, the modules | 0.5 | |
 | 13 | The checklist "Add a renderer feature" in the implementation notes, and this record set to decided | `.dev/implementation-notes.md`, this record | 0.5 | |
 
 Total: about 16 helper-days. With steps 2 and 4 run by a second helper beside the chain, about 14 working days.
@@ -345,7 +346,7 @@ The recorded frames come first, because every later step relies on it. The id la
 
 ## Expected merge-clash reduction
 
-After step 5, a new post step changes no hub function. Two branches then conflict only when they add lines next to each other in one list: the step list, the post chain, the template macro or the descriptor table. Lists of one item per line make such conflicts small and easy to merge.
+A new post step adds one line to each of four lists and no code to a hub function. Two branches then conflict only when they add lines next to each other in one list: the step list, the post chain, the template macro or the descriptor table. Lists of one item per line make such conflicts small and easy to merge.
 
 - The id table conflicts (77 hunks in 27 merges) stop, because steps take no id table line.
 - The `frame_graph.rs`, role arm and wiring conflicts (79 hunks) fall to the one-line lists.

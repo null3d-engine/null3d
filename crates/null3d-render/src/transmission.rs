@@ -278,3 +278,305 @@ pub(crate) fn create_blank(list: &mut DrawList, id: u32) -> Result<(), RecordErr
     )?;
     Ok(())
 }
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use null3d_gpu::drawlist::{permutation, texture_usage};
+
+    use super::*;
+    use crate::capsule::Capsules;
+    use crate::frame::UploadArena;
+    use crate::frame_graph::test_graph::{IDS, frame_graph, operands, shown, steps, trace_frame};
+    use crate::frame_graph::{FrameGraph, SCENE_COLOR, SCENE_DEPTH};
+    use crate::grading::Grading;
+    use crate::graph::{RenderScale, Surface};
+    use crate::output::{Antialias, Output};
+    use crate::view::View;
+
+    fn build_transmission(frames: &mut FrameGraph, pipelines: &mut PipelineCache) {
+        let mut list = DrawList::with_capacity(1024);
+        frames.set_transmission(true);
+        frames.request_pipelines(pipelines, 1, 1);
+        assert!(
+            !frames.transmission().draws(),
+            "the copy waits for its pipeline"
+        );
+        pipelines.create_new(&mut list, 2).unwrap();
+        frames.request_pipelines(pipelines, 2, 2);
+        assert!(frames.transmission().draws());
+    }
+
+    #[test]
+    fn transmission_copies_the_opaque_color_between_the_camera_passes_only_while_it_is_used() {
+        // On the 8-bit path the final pass takes the scene color to the canvas while the copy
+        // draws, as the resolve pass resolves it into the canvas alone.
+        for format in [format::RGBA16_FLOAT, format::CANVAS] {
+            let canvas = (320, 180);
+            let mut frames = frame_graph(format, Antialias::Msaa, true, false);
+            frames.sync(&[View::default(), shown()]);
+            frames.set_transparent(true);
+            let mut list = DrawList::with_capacity(8192);
+            let mut pipelines = PipelineCache::default();
+            frames.request_pipelines(&mut pipelines, 1, 1);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            let without = steps(&frames);
+            let textures = frames.graph().plan().unwrap().textures().len();
+            let keys = pipelines.keys().len();
+
+            // Unused, the frame declares, asks for and binds nothing of the copy.
+            frames.set_transmission(false);
+            frames.request_pipelines(&mut pipelines, 1, 1);
+            frames.sync(&[View::default(), shown()]);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            assert_eq!(steps(&frames), without);
+            assert_eq!(pipelines.keys().len(), keys);
+            assert!(!frames.transmission_copied());
+            assert_eq!(frames.transmission_texture(), IDS.transmission.blank);
+
+            build_transmission(&mut frames, &mut pipelines);
+            frames.sync(&[View::default(), shown()]);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            assert!(frames.transmission_copied());
+            let with = steps(&frames);
+            let copy_step = with
+                .iter()
+                .position(|step| step == &[PASS])
+                .expect("the copy draws in a render pass of its own");
+            assert_eq!(
+                (&with[copy_step - 1][0], &with[copy_step + 1][0]),
+                (&"Opaque".to_owned(), &"Transparent".to_owned()),
+                "the copy comes between the camera's opaque and transparent passes"
+            );
+            assert!(
+                with[copy_step + 1..]
+                    .iter()
+                    .flatten()
+                    .any(|name| name == "Final")
+            );
+            // Other views keep one render pass for their opaque and transparent passes.
+            assert!(with.contains(&vec!["Opaque1".to_owned(), "Transparent1".to_owned()]));
+            // The copy's target has a whole chain of mip levels, and frame groups bind it. The
+            // camera's depth, which the copy samples, no longer shares a texture with the other
+            // view's depth, which nothing samples.
+            let plan = frames.graph().plan().unwrap();
+            // The scene color resolves once for the copy and once for the final pass, into two
+            // textures.
+            assert_eq!(plan.textures().len(), textures + 3);
+            let copy = frames.transmission_texture();
+            assert_ne!(copy, IDS.transmission.blank);
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            list.clear();
+            frames
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
+                .unwrap();
+            assert!(
+                operands(&list, Op::CreateBindGroup)
+                    .iter()
+                    .any(|group| group[0] == IDS.transmission.group
+                        && group[1] == bind_layout::TRANSMISSION_COPY_MS)
+            );
+
+            // The opaque pass resolves the multisampled scene color, the copy draws it into the
+            // first level, and the frame makes the other levels before the transparent pass.
+            list.clear();
+            frames
+                .record(
+                    &mut list,
+                    |_| [0.0; 4],
+                    |_| false,
+                    |_, _| Ok(()),
+                    |_| Ok(()),
+                    |_| Ok(()),
+                    |_| Ok(()),
+                )
+                .unwrap();
+            let commands: Vec<_> = null3d_gpu::drawlist::decode(list.words())
+                .map(Result::unwrap)
+                .filter(|c| matches!(c.op, Op::BeginRenderPass | Op::GenerateMipmaps))
+                .map(|c| (c.op, c.operands.to_vec()))
+                .collect();
+            let made = commands
+                .iter()
+                .position(|(op, _)| *op == Op::GenerateMipmaps)
+                .expect("the frame makes the copy's levels");
+            assert_eq!(commands[made].1, [copy, 0]);
+            let (_, into_copy) = &commands[made - 1];
+            assert_eq!(
+                into_copy[1],
+                null3d_gpu::drawlist::NO_TARGET,
+                "the copy draws one sample into the first level"
+            );
+            let (_, opaque) = &commands[made - 2];
+            assert_ne!(
+                opaque[1],
+                null3d_gpu::drawlist::NO_TARGET,
+                "the camera's opaque pass resolves the scene color that the copy reads"
+            );
+            assert_eq!(
+                commands[made + 1..]
+                    .iter()
+                    .filter(|(op, _)| *op == Op::GenerateMipmaps)
+                    .count(),
+                0
+            );
+
+            // Unused again, the copy and its target are gone.
+            frames.set_transmission(false);
+            frames.sync(&[View::default(), shown()]);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            assert_eq!(steps(&frames), without);
+            assert_eq!(frames.graph().plan().unwrap().textures().len(), textures);
+            assert_eq!(frames.transmission_texture(), IDS.transmission.blank);
+        }
+    }
+
+    #[test]
+    fn the_transmission_copy_reads_the_opaque_depth_into_a_target_with_alpha() {
+        // The copy keeps a code of the opaque depth's distance in its alpha. It binds the scene
+        // depth beside the scene color: sample 0 of a multisampled depth on WebGPU, and the copy of
+        // one sample that WebGL2's backend keeps. Its target has alpha where the scene color's
+        // packed floats have none.
+        let (ms, one) = (
+            bind_layout::TRANSMISSION_COPY_MS,
+            bind_layout::WEIGHTED_COMPOSITE,
+        );
+        let (half, srgb) = (format::RGBA16_FLOAT, format::RGBA8_UNORM_SRGB);
+        for (scene, antialias, gpu_culling, target, layout) in [
+            (format::RG11B10_UFLOAT, Antialias::Msaa, true, half, ms),
+            (format::RGBA16_FLOAT, Antialias::Fxaa, true, half, one),
+            (format::CANVAS, Antialias::Msaa, false, srgb, one),
+        ] {
+            let canvas = (320, 180);
+            let mut frames = frame_graph(scene, antialias, gpu_culling, false);
+            let mut list = DrawList::with_capacity(8192);
+            let mut pipelines = PipelineCache::default();
+            frames.sync(&[View::default()]);
+            frames.set_transparent(true);
+            build_transmission(&mut frames, &mut pipelines);
+            frames.sync(&[View::default()]);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            let key = pipelines
+                .keys()
+                .iter()
+                .find(|key| key.template == template::TRANSMISSION_COPY)
+                .expect("the copy has a pipeline");
+            assert_eq!(key.color_format, target);
+            assert_eq!(
+                key.permutation & permutation::DEPTH_MULTISAMPLED != 0,
+                layout == ms
+            );
+            let plan = frames.graph().plan().unwrap();
+            let copy = frames.graph().find_resource(COLOR).unwrap();
+            let Some(Surface::Texture(index)) = plan.sampled_texture_of(copy) else {
+                panic!("the copy's target is a texture");
+            };
+            assert_eq!(plan.textures()[usize::from(index)].target.format, target);
+            let depth = frames.graph().find_resource(SCENE_DEPTH).unwrap();
+            let Some(Surface::Texture(index)) = plan.sampled_texture_of(depth) else {
+                panic!("the scene depth is a texture");
+            };
+            assert_ne!(
+                plan.textures()[usize::from(index)].usage & texture_usage::TEXTURE_BINDING,
+                0,
+                "the copy samples the scene depth"
+            );
+
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            list.clear();
+            frames
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
+                .unwrap();
+            let groups = operands(&list, Op::CreateBindGroup);
+            let group = groups
+                .iter()
+                .find(|group| group[0] == IDS.transmission.group)
+                .expect("the copy has a bind group");
+            let color = frames.sampled_so_far_id(SCENE_COLOR).unwrap();
+            let depth = frames.sampled_id(SCENE_DEPTH).unwrap();
+            assert_eq!(
+                group.as_slice(),
+                [
+                    IDS.transmission.group,
+                    layout,
+                    2,
+                    0,
+                    resource_kind::TEXTURE,
+                    color,
+                    0,
+                    0,
+                    1,
+                    resource_kind::TEXTURE,
+                    depth,
+                    0,
+                    0
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn a_copy_for_screen_reflections_alone_keeps_the_packed_scene_format() {
+        // Screen-space reflections read the copy's color alone, so the copy widens to 16-bit
+        // floats for the opaque depth's code only while a surface that lets light through wants it.
+        let canvas = (320, 180);
+        let mut frames = frame_graph(format::RG11B10_UFLOAT, Antialias::Msaa, true, false);
+        let mut list = DrawList::with_capacity(8192);
+        let mut pipelines = PipelineCache::default();
+        frames.sync(&[View::default()]);
+        frames.change_screen(|graph| graph.screen_mut().set_ssr(Some(trace_frame()), 0.5));
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        pipelines.create_new(&mut list, 2).unwrap();
+        frames.request_pipelines(&mut pipelines, 2, 2);
+        assert!(frames.screen_plan().ssr);
+        let copy_format = |frames: &FrameGraph| {
+            let plan = frames.graph().plan().unwrap();
+            let copy = frames.graph().find_resource(COLOR).unwrap();
+            let Some(Surface::Texture(index)) = plan.sampled_texture_of(copy) else {
+                panic!("the copy's target is a texture");
+            };
+            plan.textures()[usize::from(index)].target.format
+        };
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        assert_eq!(copy_format(&frames), format::RG11B10_UFLOAT);
+
+        frames.set_transparent(true);
+        build_transmission(&mut frames, &mut pipelines);
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        assert_eq!(copy_format(&frames), format::RGBA16_FLOAT);
+    }
+}

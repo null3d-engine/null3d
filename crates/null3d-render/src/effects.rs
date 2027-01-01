@@ -1427,3 +1427,557 @@ mod tests {
         }
     }
 }
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use null3d_gpu::drawlist::template::CUSTOM_FIRST as CUSTOM;
+
+    use super::*;
+    use crate::bloom::{BLOOM_DOWN, BLOOM_UP, ChainFrame, LEVELS};
+    use crate::capsule::Capsules;
+    use crate::frame_graph::FrameGraph;
+    use crate::frame_graph::test_graph::{
+        IDS, bloom_sources, frame_graph, operands, set_bloom, steps,
+    };
+    use crate::grading::Grading;
+    use crate::output::{Antialias, Output};
+    use crate::view::View;
+
+    #[test]
+    fn effects_run_in_order_between_the_scene_and_bloom_and_share_two_targets() {
+        let canvas = (1280, 720);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.sync(&[View::default()]);
+        let mut list = DrawList::with_capacity(8192);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        let without = frames.graph().plan().unwrap().textures().len();
+
+        let effect = |template, depth| Effect {
+            template,
+            depth,
+            bloom: None,
+            values: [0.0; EFFECT_FLOATS],
+            maps: EffectMaps::NONE,
+        };
+        let chain = [
+            effect(CUSTOM, false),
+            effect(CUSTOM + 1, true),
+            effect(CUSTOM + 2, false),
+        ];
+        frames.set_effects(&chain, &EffectJoins::default(), [0.0; 2], None);
+        set_bloom(&mut frames, Some(ChainFrame::default()));
+        frames.sync(&[View::default()]);
+        let mut pipelines = PipelineCache::default();
+        // Bloom draws once a frame drew with its pipelines built.
+        frames.request_pipelines(&mut pipelines, 0, 0);
+        pipelines.create_new(&mut list, 1).unwrap();
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
+        let place = |name: &str| names.iter().position(|n| n == name).unwrap();
+        assert!(place("Opaque") < place("Effect0"));
+        assert!(place("Effect0") < place("Effect1") && place("Effect1") < place("Effect2"));
+        assert!(place("Effect2") < place(BLOOM_DOWN[0]));
+        // The effects' targets live one after another, so they share textures: the chain adds two
+        // at most, whatever its length.
+        let with = frames.graph().plan().unwrap().textures().len();
+        assert!(with <= without + LEVELS + 2, "{with} textures");
+        // The effect that reads depth reads the multisampled depth through its build and layout.
+        let keys = pipelines.keys();
+        let templates: Vec<(u32, u32)> = keys
+            .iter()
+            .filter(|key| key.template >= CUSTOM)
+            .map(|key| (key.template, key.permutation))
+            .collect();
+        assert_eq!(
+            templates,
+            [
+                (CUSTOM, 0),
+                (CUSTOM + 1, permutation::DEPTH_MULTISAMPLED),
+                (CUSTOM + 2, 0)
+            ]
+        );
+        // No effect reads the chain, so its first step reads the color that the effects leave.
+        let out = frames.color_output();
+        let left = frames.sampled_id(out).unwrap();
+        let sources = bloom_sources(&mut frames);
+        assert_eq!(
+            sources.of(0, LEVELS),
+            left,
+            "the chain reads the effects' output"
+        );
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        list.clear();
+        frames
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
+            .unwrap();
+        let layouts: Vec<u32> = operands(&list, Op::CreateBindGroup)
+            .iter()
+            .filter(|group| {
+                (IDS.effects.first_group..IDS.effects.first_group + EffectPass::GROUPS)
+                    .contains(&group[0])
+            })
+            .map(|group| group[1])
+            .collect();
+        assert_eq!(
+            layouts,
+            [
+                bind_layout::EFFECT,
+                bind_layout::EFFECT_DEPTH_MS,
+                bind_layout::EFFECT
+            ]
+        );
+
+        // Fewer effects declare the chain again; none leave the plan as it was.
+        frames.set_effects(&[], &EffectJoins::default(), [0.0; 2], None);
+        set_bloom(&mut frames, None);
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        assert_eq!(frames.graph().plan().unwrap().textures().len(), without);
+        assert!(frames.graph().find_pass(PASSES[0]).is_none());
+    }
+
+    #[test]
+    fn an_effect_that_takes_the_place_of_another_reads_the_depth_that_it_asks_for() {
+        let canvas = (1280, 720);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::None, true, false);
+        let mut list = DrawList::with_capacity(8192);
+        let mut arena = UploadArena::default();
+        let mut bound = |depth: bool, values: f32| {
+            let effect = Effect {
+                template: CUSTOM + u32::from(depth),
+                depth,
+                bloom: None,
+                values: [values; EFFECT_FLOATS],
+                maps: EffectMaps::NONE,
+            };
+            frames.set_effects(&[effect], &EffectJoins::default(), [0.0; 2], None);
+            frames.sync(&[View::default()]);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            arena.begin_frame().unwrap();
+            list.clear();
+            frames
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
+                .unwrap();
+            let depth = frames.sampled_id(SCENE_DEPTH);
+            let group = operands(&list, Op::CreateBindGroup)
+                .into_iter()
+                .find(|group| group[0] == IDS.effects.first_group);
+            (group.map(|group| group[3 + 3 * 5 + 2]), depth)
+        };
+        let blank = Some(IDS.effects.blank_depth);
+        assert_eq!(bound(false, 0.0).0, blank);
+        let (read, depth) = bound(true, 1.0);
+        assert!(depth.is_some(), "the effect's pass reads the scene's depth");
+        assert_eq!(read, depth);
+        assert_eq!(bound(false, 2.0).0, blank);
+    }
+
+    #[test]
+    fn an_effect_that_reads_bloom_runs_after_the_chain_which_reads_the_scene_before_it() {
+        let canvas = (1280, 720);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.sync(&[View::default()]);
+        let mut list = DrawList::with_capacity(8192);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        let effect = |template, bloom| Effect {
+            template,
+            depth: false,
+            bloom,
+            values: [0.0; EFFECT_FLOATS],
+            maps: EffectMaps::NONE,
+        };
+        let chain = [effect(CUSTOM, None), effect(CUSTOM + 1, Some(2))];
+        frames.set_effects(&chain, &EffectJoins::default(), [0.0; 2], None);
+        set_bloom(&mut frames, Some(ChainFrame::default()));
+        frames.sync(&[View::default()]);
+        let mut pipelines = PipelineCache::default();
+        frames.request_pipelines(&mut pipelines, 0, 0);
+        pipelines.create_new(&mut list, 1).unwrap();
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        // As a frame does, the passes are declared after the pipelines are asked for, so the
+        // effect declares its read of the chain once bloom's pipelines are built.
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
+        let place = |name: &str| names.iter().position(|n| n == name).unwrap();
+        // The chain fills every level before the effect that reads one runs, and the effect that
+        // reads none runs before the chain.
+        // The step up into level 2, the level that the second effect reads, writes it last.
+        let last = BLOOM_UP[2];
+        assert!(place("Effect0") < place(BLOOM_DOWN[0]));
+        assert!(place(last) < place("Effect1"));
+        // The final pass still mixes the glow into the effect's output.
+        assert!(place("Effect1") < place("FinalBloom"));
+    }
+
+    #[test]
+    fn a_lone_effect_that_reads_bloom_keeps_the_whole_chain_and_the_glow() {
+        let canvas = (1280, 720);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.sync(&[View::default()]);
+        let mut list = DrawList::with_capacity(8192);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        let effect = Effect {
+            template: CUSTOM,
+            depth: false,
+            bloom: Some(3),
+            values: [0.0; EFFECT_FLOATS],
+            maps: EffectMaps::NONE,
+        };
+        frames.set_effects(&[effect], &EffectJoins::default(), [0.0; 2], None);
+        set_bloom(&mut frames, Some(ChainFrame::default()));
+        frames.sync(&[View::default()]);
+        let mut pipelines = PipelineCache::default();
+        frames.request_pipelines(&mut pipelines, 0, 0);
+        pipelines.create_new(&mut list, 1).unwrap();
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        assert!(frames.features().bloom.draws());
+        let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
+        let place = |name: &str| names.iter().position(|n| n == name).unwrap();
+        // The chain fills every level before the one effect that reads them draws, and the final
+        // pass still mixes the glow into that effect's output.
+        assert!(place(BLOOM_DOWN[0]) < place("Effect0"));
+        assert!(place("Effect0") < place("FinalBloom"));
+        // The chain's first step reads the scene color, which the effect has not drawn over yet,
+        // as the passes declare.
+        let out = frames.scene_output();
+        let scene = frames.sampled_id(out).unwrap();
+        let out = frames.color_output();
+        let effect_target = frames.sampled_id(out).unwrap();
+        assert_ne!(scene, effect_target);
+        let sources = bloom_sources(&mut frames);
+        assert_eq!(
+            sources.of(0, LEVELS),
+            scene,
+            "the chain reads the scene, not the effect"
+        );
+    }
+
+    #[test]
+    fn an_effect_that_reads_bloom_draws_while_bloom_is_off_and_reads_the_chain_once_it_is_on() {
+        let canvas = (1280, 720);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.sync(&[View::default()]);
+        let mut list = DrawList::with_capacity(8192);
+        let effect = Effect {
+            template: CUSTOM,
+            depth: false,
+            bloom: Some(2),
+            values: [0.0; EFFECT_FLOATS],
+            maps: EffectMaps::NONE,
+        };
+        frames.set_effects(&[effect], &EffectJoins::default(), [0.0; 2], None);
+        set_bloom(&mut frames, Some(ChainFrame::default()));
+        frames.sync(&[View::default()]);
+        let mut pipelines = PipelineCache::default();
+        frames.request_pipelines(&mut pipelines, 0, 0);
+        pipelines.create_new(&mut list, 1).unwrap();
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        assert!(frames.features().bloom.draws());
+        // Bloom turns off under the effect: the frame still draws, and the effect reads blank.
+        set_bloom(&mut frames, None);
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
+        assert!(names.iter().any(|name| name == "Effect0"), "{names:?}");
+        assert!(!names.iter().any(|name| name == BLOOM_DOWN[0]), "{names:?}");
+        assert_eq!(frames.effect_blooms()[0].textures, (0, 0));
+        // Bloom turns on again: the effect waits for the chain and reads its level.
+        set_bloom(&mut frames, Some(ChainFrame::default()));
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
+        let place = |name: &str| names.iter().position(|n| n == name).unwrap();
+        assert!(place(BLOOM_UP[2]) < place("Effect0"));
+        // The base has 360 rows here, so the effect's level lies between two drawn ones. A lower
+        // scale moves the mix with no pass declared again.
+        for thousandths in [1000, 800] {
+            frames
+                .prepare(
+                    &mut list,
+                    canvas,
+                    RenderScale::from_thousandths(thousandths),
+                )
+                .unwrap();
+            let read = frames.effect_blooms()[0];
+            assert!(read.next > 0.0 && read.next < 1.0, "{read:?}");
+            assert!(read.textures.0 != 0 && read.textures.1 != 0, "{read:?}");
+            assert_ne!(read.textures.0, read.textures.1);
+        }
+    }
+
+    #[test]
+    fn effects_join_once_their_group_is_built_and_fold_into_the_final_pass() {
+        let canvas = (1280, 720);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.sync(&[View::default()]);
+        let mut list = DrawList::with_capacity(8192);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        let effect = |template, depth| Effect {
+            template,
+            depth,
+            bloom: None,
+            values: [0.0; EFFECT_FLOATS],
+            maps: EffectMaps::NONE,
+        };
+        let chain = [
+            effect(CUSTOM, false),
+            effect(CUSTOM + 1, false),
+            effect(CUSTOM + 2, true),
+        ];
+        let mut joins = EffectJoins::default();
+        joins.groups[1] = (2, CUSTOM + 10);
+        let mut pipelines = PipelineCache::default();
+        // Frames after the first: a pipeline draws once a frame drew with it built.
+        let frame = |frames: &mut FrameGraph,
+                     pipelines: &mut PipelineCache,
+                     joins: &EffectJoins,
+                     built: u32,
+                     list: &mut DrawList| {
+            frames.set_effects(&chain, joins, [0.0; 2], None);
+            frames.request_pipelines(pipelines, built, built);
+            pipelines.create_new(list, built + 1).unwrap();
+            frames.sync(&[View::default()]);
+            frames.prepare(list, canvas, RenderScale::FULL).unwrap();
+            steps(frames).into_iter().flatten().collect::<Vec<String>>()
+        };
+        let effect_passes = |names: &[String]| {
+            names
+                .iter()
+                .filter(|name| name.starts_with("Effect"))
+                .count()
+        };
+        // The effects draw alone while they build, and while their group's pipeline builds after
+        // them, and then as one.
+        let names = frame(&mut frames, &mut pipelines, &joins, 5, &mut list);
+        assert_eq!(effect_passes(&names), 3);
+        assert!(
+            pipelines
+                .keys()
+                .iter()
+                .all(|key| key.template != CUSTOM + 10)
+        );
+        let names = frame(&mut frames, &mut pipelines, &joins, 6, &mut list);
+        assert_eq!(effect_passes(&names), 3);
+        let names = frame(&mut frames, &mut pipelines, &joins, 7, &mut list);
+        assert_eq!(effect_passes(&names), 2);
+        let group = pipelines
+            .keys()
+            .iter()
+            .find(|key| key.template == CUSTOM + 10)
+            .expect("the group asked for its pipeline");
+        assert_eq!(group.permutation, permutation::DEPTH_MULTISAMPLED);
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        list.clear();
+        frames
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
+            .unwrap();
+        let bound: Vec<Vec<u32>> = operands(&list, Op::CreateBindGroup)
+            .into_iter()
+            .filter(|group| group[0] == IDS.effects.first_group + MAX_EFFECTS as u32 + 1)
+            .collect();
+        assert_eq!(bound.len(), 1, "the group binds once");
+        assert_eq!(bound[0][3 + 4], BUFFER_BYTES as u32);
+
+        // Folded, the group's effects leave their passes, and the final pass reads the first
+        // effect's target with its fold build, once that build's pipeline is built.
+        joins.fold = Some((1, CUSTOM + 11));
+        let names = frame(&mut frames, &mut pipelines, &joins, 8, &mut list);
+        assert_eq!(effect_passes(&names), 2, "the fold waits for its pipeline");
+        let names = frame(&mut frames, &mut pipelines, &joins, 9, &mut list);
+        assert_eq!(effect_passes(&names), 1);
+        let fold = pipelines
+            .keys()
+            .iter()
+            .position(|key| key.template == CUSTOM + 11)
+            .expect("the final pass asked for its fold build") as u32
+            + 1;
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        list.clear();
+        frames
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
+            .unwrap();
+        let layouts: Vec<u32> = operands(&list, Op::CreateBindGroup)
+            .iter()
+            .map(|group| group[1])
+            .collect();
+        assert!(layouts.contains(&bind_layout::FINAL_EFFECTS_DEPTH_MS));
+        list.clear();
+        frames
+            .record(
+                &mut list,
+                |_| [0.0; 4],
+                |_| false,
+                |_, _| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+            )
+            .unwrap();
+        assert!(
+            operands(&list, Op::SetPipeline)
+                .iter()
+                .any(|set| set[0] == fold)
+        );
+
+        // Bloom reads the effects' image, so nothing folds while it is on, and a new fold builds
+        // nothing until bloom is off.
+        set_bloom(&mut frames, Some(ChainFrame::default()));
+        let names = frame(&mut frames, &mut pipelines, &joins, 10, &mut list);
+        assert_eq!(effect_passes(&names), 2);
+        joins.fold = Some((1, CUSTOM + 12));
+        let names = frame(&mut frames, &mut pipelines, &joins, 11, &mut list);
+        assert_eq!(effect_passes(&names), 2);
+        let asked = |pipelines: &PipelineCache| {
+            pipelines
+                .keys()
+                .iter()
+                .any(|key| key.template == CUSTOM + 12)
+        };
+        assert!(!asked(&pipelines), "a fold beside bloom builds nothing");
+        set_bloom(&mut frames, None);
+        let names = frame(&mut frames, &mut pipelines, &joins, 12, &mut list);
+        assert_eq!(effect_passes(&names), 2, "the fold waits for its pipeline");
+        assert!(asked(&pipelines));
+        let names = frame(&mut frames, &mut pipelines, &joins, 13, &mut list);
+        assert_eq!(effect_passes(&names), 1);
+    }
+
+    #[test]
+    fn effects_that_a_restart_adds_draw_alone_until_their_join_is_really_built() {
+        let canvas = (1280, 720);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.sync(&[View::default()]);
+        let mut list = DrawList::with_capacity(8192);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        let effect = |template| Effect {
+            template,
+            depth: false,
+            bloom: None,
+            values: [0.0; EFFECT_FLOATS],
+            maps: EffectMaps::NONE,
+        };
+        let chain = [effect(CUSTOM), effect(CUSTOM + 1)];
+        let mut joins = EffectJoins::default();
+        joins.groups[0] = (2, CUSTOM + 10);
+        joins.fold = Some((0, CUSTOM + 11));
+        let mut pipelines = PipelineCache::default();
+        let mut frame = |frame: u32, built: u32, joins_built: u32| {
+            frames.set_effects(&chain, &joins, [0.0; 2], None);
+            frames.request_pipelines(&mut pipelines, built, joins_built);
+            pipelines.create_new(&mut list, frame).unwrap();
+            frames.sync(&[View::default()]);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            let names = steps(&frames)
+                .into_iter()
+                .flatten()
+                .collect::<Vec<String>>();
+            let joined = pipelines
+                .keys()
+                .iter()
+                .any(|key| key.template >= CUSTOM + 10);
+            let passes = names
+                .iter()
+                .filter(|name| name.starts_with("Effect"))
+                .count();
+            (passes, joined)
+        };
+        // The frames of a restart count every pipeline as built, so the effects draw alone at once
+        // and hold the frame for their builds. Their join keeps the real state, so it asks for no
+        // pipeline until the effects are really built, and no frame counts a join as built before
+        // the thread that draws could report its build failed.
+        assert_eq!(frame(5, 0, 4), (2, false));
+        assert_eq!(frame(6, 0, 4), (2, false));
+        // Once the thread that draws drew the restart, the group and the fold ask, and draw once
+        // they are built.
+        assert_eq!(frame(7, 6, 6), (2, true));
+        assert_eq!(frame(8, 7, 7), (0, true));
+    }
+
+    #[test]
+    fn the_8_bit_path_runs_no_effects() {
+        let mut frames = frame_graph(format::CANVAS, Antialias::Msaa, true, false);
+        let effect = Effect {
+            template: CUSTOM,
+            depth: false,
+            bloom: None,
+            values: [0.0; EFFECT_FLOATS],
+            maps: EffectMaps::NONE,
+        };
+        frames.set_effects(&[effect], &EffectJoins::default(), [0.0; 2], None);
+        frames.sync(&[View::default()]);
+        assert!(frames.graph().find_pass(PASSES[0]).is_none());
+    }
+}
