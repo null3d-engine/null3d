@@ -1,16 +1,18 @@
-// The tables of the engine's templates that are written by hand on more than one side agree: the
-// bind group layouts that Rust's mock backend holds every draw to (`drawlist::groups`) with the
-// layouts of the WebGPU pipelines, and the WebGL2 templates that skip a refused program's draws
-// with the ones that skip them on WebGPU. The shaders are stand-ins, so the test
-// holds none of the generated set.
+// The rows of the engine's templates (`templates.ts`) agree with what other files say of them: the
+// template constants and the bind group layouts that Rust's mock backend holds every draw to
+// (`drawlist::groups`), and the shader manifest's pipelines and targets. Both backends then build
+// every row that they draw, and skip a refused program's draws for the same ones. The shaders are
+// stand-ins, so the test holds none of the generated set.
 
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import * as G from '../generated/gpu';
 import type { DeviceShaders } from '../generated/shaders';
 import type { CustomShader } from '../shared/images';
+import { DEBUG_TEMPLATES, ENGINE_TEMPLATES, type TemplateRow } from './templates';
 import { customTemplate, engineTemplates } from './webgl2/programs';
 import { Pipelines } from './webgpu/pipelines';
+import { WEBGPU_TEMPLATES } from './webgpu/templates';
 
 const scope = globalThis as Record<string, unknown>;
 beforeAll(() => {
@@ -83,7 +85,65 @@ function rustTable(): Map<string, Groups> {
 	return new Map(read.get('TABLE') as [string, Groups][]);
 }
 
-describe('the hand-written tables of the templates', () => {
+/** A shader of the manifest: its render pipelines, and the targets of its builds. */
+interface ManifestShader {
+	readonly pipelines?: Readonly<Record<string, unknown>>;
+	readonly variants: Readonly<Record<string, { readonly targets: readonly string[] }>>;
+}
+
+/** The manifest's shaders, by name. */
+function manifestShaders(): Readonly<Record<string, ManifestShader>> {
+	const url = new URL('../../../../crates/null3d-shaders/shaders.toml', import.meta.url);
+	const manifest = Bun.TOML.parse(readFileSync(url, 'utf8'));
+	return (manifest as { shaders: Record<string, ManifestShader> }).shaders;
+}
+
+const ROWS: readonly (TemplateRow & { readonly shader: string; readonly pipeline?: string })[] = [
+	...ENGINE_TEMPLATES,
+	...WEBGPU_TEMPLATES,
+	...DEBUG_TEMPLATES,
+];
+
+/** The rows that only WebGPU draws. */
+const WEBGPU_ONLY = new Set<unknown>(WEBGPU_TEMPLATES);
+
+describe('the rows of the templates', () => {
+	it('name each render template once, and no compute template', () => {
+		const pipelines = pipelinesOf();
+		const names = new Map(TEMPLATES.map(([name, id]) => [id, name]));
+		const rows = ROWS.map((row) => names.get(row.template) ?? `${row.template}`);
+		expect(new Set(rows).size).toBe(rows.length);
+		expect(new Set(ROWS.map((row) => row.label)).size).toBe(rows.length);
+		// A template without a row is one that the WebGPU backend builds a compute pipeline of.
+		const compute = TEMPLATES.filter(([name]) => !rows.includes(name));
+		for (const [, id] of compute) expect(() => pipelines.compute(id, 0)).not.toThrow();
+		expect(compute.map(([name]) => name)).toContain('CULL');
+	});
+
+	it("draw with a pipeline of the manifest, on WebGL2 exactly where the shader's builds have GLSL", () => {
+		const manifest = manifestShaders();
+		const wrong: string[] = [];
+		for (const row of ROWS) {
+			const { label, shader, pipeline = 'main' } = row;
+			const entry = manifest[shader];
+			if (!entry?.pipelines?.[pipeline]) wrong.push(`${label}: ${shader} has no ${pipeline}`);
+			const targets = Object.values(entry?.variants ?? {}).flatMap((variant) => variant.targets);
+			if (!targets.includes('wgsl')) wrong.push(`${label}: ${shader} has no WGSL build`);
+			if (targets.includes('glsl') === WEBGPU_ONLY.has(row))
+				wrong.push(`${label}: it stands in the wrong list for the targets ${targets}`);
+		}
+		expect(wrong).toEqual([]);
+	});
+
+	it('make a template on WebGPU for each row, and on WebGL2 for each that it draws', () => {
+		const pipelines = pipelinesOf();
+		const webgl2 = engineTemplates(shaders);
+		for (const row of ROWS) {
+			expect(pipelines.template(row.template)).toMatchObject({ label: row.label });
+			expect(webgl2[row.template] !== undefined).toBe(!WEBGPU_ONLY.has(row));
+		}
+	});
+
 	it("allow, in Rust's mock backend, the bind group layouts that WebGPU's pipelines have", () => {
 		const table = rustTable();
 		const pipelines = pipelinesOf();

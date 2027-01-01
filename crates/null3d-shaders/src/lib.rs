@@ -236,6 +236,9 @@ pub fn build_with_cache_reporting(
         }
     }
     for (feature, first_use) in &manifest.first_use {
+        if first_use.hdr {
+            output.first_use.hdr.insert(feature.clone());
+        }
         for shader in &first_use.shaders {
             output
                 .first_use

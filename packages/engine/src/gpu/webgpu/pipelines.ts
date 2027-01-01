@@ -114,148 +114,29 @@ import {
 	STATE_NO_COLOR_WRITE,
 	STATE_NO_DEPTH_TEST,
 	STATE_NO_DEPTH_WRITE,
-	TEMPLATE_ACCUMULATE,
-	TEMPLATE_AO,
-	TEMPLATE_AO_DENOISE,
-	TEMPLATE_AO_DEPTH,
-	TEMPLATE_AO_DEPTH_MS,
-	TEMPLATE_BACKGROUND,
-	TEMPLATE_BACKGROUND_ATMOSPHERE,
-	TEMPLATE_BACKGROUND_ATMOSPHERE_STARS,
-	TEMPLATE_BACKGROUND_CLOUD_LAYERS,
-	TEMPLATE_BACKGROUND_CLOUD_LAYERS_HISTORY,
-	TEMPLATE_BACKGROUND_CLOUDS,
-	TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE,
-	TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY,
-	TEMPLATE_BACKGROUND_CLOUDS_HISTORY,
-	TEMPLATE_BACKGROUND_CUBE,
-	TEMPLATE_BACKGROUND_SKY,
-	TEMPLATE_BLOOM,
-	TEMPLATE_BOUNCE_DENOISE,
-	TEMPLATE_BOUNCE_ESTIMATE,
-	TEMPLATE_BOUNCE_MEASURE,
-	TEMPLATE_BOUNCE_TRACE,
-	TEMPLATE_CAPSULE,
-	TEMPLATE_CLOUD_BUBBLES,
-	TEMPLATE_CLOUD_KEPT,
-	TEMPLATE_CLOUD_KEPT_ATMOSPHERE,
-	TEMPLATE_CLOUD_KEPT_LAYERS,
-	TEMPLATE_CLOUD_LIGHT,
-	TEMPLATE_CLOUD_MARCH,
-	TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
-	TEMPLATE_CLOUD_MARCH_LAYERS,
-	TEMPLATE_CLOUD_SHADOW_LAYERS,
 	TEMPLATE_CLUSTER,
 	TEMPLATE_CULL,
 	TEMPLATE_CULL_ORDER,
 	TEMPLATE_CULL_ORDER_PLACE,
 	TEMPLATE_CULL_ORDER_PREFIX,
-	TEMPLATE_DEBUG_LINES,
-	TEMPLATE_DEBUG_LIT_CHANNEL,
-	TEMPLATE_DEBUG_LIT_CHANNEL_MAPS,
-	TEMPLATE_DEBUG_VIEW,
-	TEMPLATE_DECAL,
-	TEMPLATE_DECAL_MAPS,
 	TEMPLATE_DEPTH_PYRAMID,
-	TEMPLATE_DOF_BLUR,
-	TEMPLATE_DOF_COMPOSITE,
-	TEMPLATE_DOF_COMPOSITE_MS,
-	TEMPLATE_DOF_FILTER,
-	TEMPLATE_DOF_SETUP,
-	TEMPLATE_DOF_SETUP_MS,
-	TEMPLATE_EXPOSURE_ADAPT,
 	TEMPLATE_EXPOSURE_ADAPT_HISTOGRAM,
 	TEMPLATE_EXPOSURE_HISTOGRAM,
-	TEMPLATE_EXPOSURE_LUMINANCE,
 	TEMPLATE_FEATURE_ROWS,
-	TEMPLATE_FINAL,
-	TEMPLATE_FINAL_BLOOM,
-	TEMPLATE_FOG_APPLY,
-	TEMPLATE_FOG_APPLY_MS,
-	TEMPLATE_FOG_BLOCK,
-	TEMPLATE_FOG_LIGHT,
-	TEMPLATE_FOG_SUM,
-	TEMPLATE_INSTANCED_LIT,
-	TEMPLATE_INSTANCED_LIT_LOOKUP,
-	TEMPLATE_INSTANCED_STANDARD_MAPS,
-	TEMPLATE_INSTANCED_STANDARD_MAPS_LOOKUP,
-	TEMPLATE_INSTANCED_TEXCOORDS,
-	TEMPLATE_INSTANCED_UNLIT,
-	TEMPLATE_INSTANCED_UNLIT_MAP,
 	TEMPLATE_LIGHT_COUNT,
 	TEMPLATE_LIGHT_DEPTH,
 	TEMPLATE_LIGHT_DEPTH_CLEAR,
 	TEMPLATE_LIGHT_DEPTH_CLEAR_MS,
 	TEMPLATE_LIGHT_DEPTH_MS,
 	TEMPLATE_LIGHT_FIT,
-	TEMPLATE_LIGHT_MAP_VIEW,
-	TEMPLATE_LIGHT_MAP_VIEW_MAPS,
 	TEMPLATE_LIGHT_PLACE,
 	TEMPLATE_LIGHT_WRITE,
-	TEMPLATE_LINE,
-	TEMPLATE_LINE_LIT,
-	TEMPLATE_LOCAL_EXPOSURE_ATLAS,
-	TEMPLATE_LOCAL_EXPOSURE_GRID,
-	TEMPLATE_LOCAL_EXPOSURE_LIGHT,
-	TEMPLATE_MOMENT_COMPOSITE,
-	TEMPLATE_MOMENT_DEPTH,
-	TEMPLATE_MOMENT_LIT,
-	TEMPLATE_MOMENT_SMAA_BLEND,
-	TEMPLATE_MOMENT_SMAA_EDGES,
-	TEMPLATE_MOMENT_SMAA_RESOLVE,
-	TEMPLATE_MOMENT_SPRITE,
-	TEMPLATE_MOMENT_SPRITE_MAP,
-	TEMPLATE_MOMENT_STANDARD_MAPS,
-	TEMPLATE_MOMENT_UNLIT,
-	TEMPLATE_MOMENT_UNLIT_MAP,
 	TEMPLATE_MOTION,
-	TEMPLATE_MOTION_BLUR_GATHER,
-	TEMPLATE_MOTION_BLUR_LONGEST,
-	TEMPLATE_MOTION_BLUR_SETUP,
-	TEMPLATE_MOTION_BLUR_SETUP_MS,
-	TEMPLATE_MOTION_BLUR_SPREAD,
-	TEMPLATE_MOTION_VIEW,
 	TEMPLATE_OCCLUSION_EARLY,
 	TEMPLATE_OCCLUSION_LATE,
-	TEMPLATE_OUTLINE_MASK,
-	TEMPLATE_PARTICLE,
-	TEMPLATE_PARTICLE_DEPTH,
-	TEMPLATE_PARTICLE_DEPTH_MS,
-	TEMPLATE_PARTICLE_MAP,
-	TEMPLATE_PICK,
-	TEMPLATE_PICK_MAPS,
-	TEMPLATE_PICK_RESOLVE,
-	TEMPLATE_PICK_TEXTURE_MAPS,
 	TEMPLATE_SHADOW_CUTOUT,
 	TEMPLATE_SHADOW_CUTOUT_MAP,
-	TEMPLATE_SHADOW_DEPTH,
-	TEMPLATE_SHADOW_TINT,
-	TEMPLATE_SHADOW_TINT_CUTOUT,
-	TEMPLATE_SHADOW_TINT_CUTOUT_MAP,
-	TEMPLATE_SINGLE_COMPOSITE,
-	TEMPLATE_SINGLE_DEPTH,
 	TEMPLATE_SKIN,
-	TEMPLATE_SKY_TABLE,
-	TEMPLATE_SPRITE,
-	TEMPLATE_SPRITE_MAP,
-	TEMPLATE_SSR_REDUCE,
-	TEMPLATE_SSR_TRACE,
-	TEMPLATE_SUBSURFACE,
-	TEMPLATE_SUBSURFACE_BLUR,
-	TEMPLATE_SUBSURFACE_COMPOSITE,
-	TEMPLATE_SUBSURFACE_COMPOSITE_MS,
-	TEMPLATE_SUBSURFACE_MAPS,
-	TEMPLATE_SUN_REACH,
-	TEMPLATE_TAA_COPY,
-	TEMPLATE_TAA_RESOLVE,
-	TEMPLATE_TAA_RESOLVE_MS,
-	TEMPLATE_TONE_MASK,
-	TEMPLATE_TRANSMISSION_COPY,
-	TEMPLATE_UPSCALE_CONVERT,
-	TEMPLATE_UPSCALE_TEMPORAL,
-	TEMPLATE_VIEW_COPY,
-	TEMPLATE_WEIGHTED_COMPOSITE,
-	TEMPLATE_WEIGHTED_DEPTH,
 	VERTEX_INSTANCE_LOCATION,
 	VERTEX_TYPE_F32,
 	VERTEX_TYPE_SINT8,
@@ -277,12 +158,10 @@ import type { CustomShader } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
 import { drawsTwoColors } from '../build-kinds';
 import type { BuildQueue } from '../build-queue';
-import { CAPSULE_RECORDS } from '../capsule-records';
 import { debugShader } from '../debug-shaders';
 import { cloudsOnly, type LateCode } from '../late-code';
-import { LINE_VERTICES } from '../line-vertices';
-import { PARTICLE_RECORDS } from '../particle-records';
 import { pipelineName } from '../pipeline-name';
+import { DEBUG_TEMPLATES, ENGINE_TEMPLATES, type TemplateRow } from '../templates';
 import {
 	listedWord,
 	MissingVariantError,
@@ -301,6 +180,7 @@ import { entryPart } from './entry-part';
 import { atFullSize } from './full-size-maps';
 import { leaveOut } from './leave-out';
 import { overridesOf, readConstants } from './override-reads';
+import { WEBGPU_TEMPLATES } from './templates';
 
 declare const __NULL3D_DEV__: boolean | undefined;
 
@@ -320,10 +200,8 @@ export function wgslOf<Pipeline extends string>(variant: {
 	return variant.wgsl;
 }
 
-/** How the backend builds the render pipelines of one template. */
-export interface RenderTemplate {
-	/** A name for the browser's messages. */
-	readonly label: string;
+/** How the backend builds the render pipelines of one template: the engine's row, or a custom one. */
+export interface RenderTemplate extends Omit<TemplateRow, 'template' | 'vertices'> {
 	/**
 	 * The shader's variants. A pipeline's permutation word picks one, whose WGSL module the
 	 * backend compiles once for every pipeline that draws with it.
@@ -331,28 +209,6 @@ export interface RenderTemplate {
 	readonly shader: ShaderVariants;
 	/** The render pipeline of the shader that the template draws with. */
 	readonly pipeline: string;
-	/** True for a template whose shaders take the `scatter` part (`gpu/part-joiner.ts`). */
-	readonly scatters?: boolean;
-	/** The bind group layout of each group, by layout id, from group 0 on. */
-	readonly layouts: readonly number[];
-	/**
-	 * For a custom effect's template or a decal template: the layouts of its builds that read a
-	 * multisampled depth, the pipelines whose permutation has the DEPTH_MULTISAMPLED bit.
-	 */
-	readonly multisampledLayouts?: readonly number[];
-	/**
-	 * For a template that draws meshes: the vertex shader locations that it reads from a mesh's
-	 * vertices, in slot 0, where each pipeline's vertex format places them.
-	 */
-	readonly meshLocations?: readonly number[];
-	/** For a template that tests masks: the mesh locations that only its ALPHA_MASK builds read. */
-	readonly maskLocations?: readonly number[];
-	/**
-	 * True for the motion template, which reads each vertex's place in the last frame from vertex
-	 * buffer slot 2 at location 4: the last frame's copy of a skinned region, or the mesh's own
-	 * vertices.
-	 */
-	readonly lastVertices?: boolean;
 	/** The other vertex buffers that the vertex stage reads, by slot, after the mesh's vertices. */
 	readonly vertexBuffers: GPUVertexBufferLayout[];
 	/**
@@ -361,37 +217,21 @@ export interface RenderTemplate {
 	 */
 	readonly meshless?: boolean;
 	/**
-	 * True for particles, which are no objects of the scene. When the driver refuses one of their
-	 * pipelines twice, their draws draw nothing and the frames go on, as an object's do.
-	 */
-	readonly skipsRefused?: boolean;
-	/**
-	 * True for a template whose pipelines draw the depth prepass with their own vertex shader: a
-	 * sprite's, or a custom material's, whose vertex offset may move its vertices. The core asks for
-	 * the depth template's pipeline instead where a custom material has no offset. A pipeline
-	 * with the prepass bit then takes the build without the bit, and a fragment shader that writes
-	 * nothing.
-	 */
-	readonly ownPrepass?: boolean;
-	/**
 	 * True for a template whose shader has a cut-out build of its own depth prepass, whose fragment
 	 * stage keeps a fragment only where the shading keeps every sample of it: a custom material that
 	 * names its mask. A masked pair then draws the prepass with that build, which keeps the
 	 * fragments that the opaque pass keeps, and a pair without it keeps the empty fragment.
 	 */
 	readonly prepassCutout?: boolean;
-	/**
-	 * True for a template whose masked and fading pairs draw the depth prepass with the mask entry
-	 * of the build that shades them, which drops the fragments that the shading drops: the standard
-	 * and basic materials, each with and without its maps.
-	 */
-	readonly prepassMaskEntry?: boolean;
-	/**
-	 * True for a template whose fragment shader runs in pipelines that draw depth only, as the
-	 * masked casters' does: it discards the fragments that their alpha cuts. Other templates draw
-	 * depth only with no fragment stage.
-	 */
-	readonly depthFragment?: boolean;
+}
+
+/**
+ * The vertex buffers of a template besides its mesh's vertices: the instances of a mesh, the
+ * template's own records, or none for a full-screen triangle.
+ */
+function buffersOf(row: TemplateRow): GPUVertexBufferLayout[] {
+	if (row.meshLocations) return row.lastVertices ? MOTION_INSTANCE_BUFFERS : INSTANCE_BUFFERS;
+	return row.vertices ? [row.vertices] : [];
 }
 
 /**
@@ -404,19 +244,6 @@ function drawsOwnPrepass(template: RenderTemplate, permutation: number): boolean
 		(template.ownPrepass === true || (permutation & PERMUTATION_DISPLACEMENT) !== 0)
 	);
 }
-
-/**
- * The engine's own mesh templates whose masked and fading pairs draw the depth prepass with the mask
- * entry of their shading build: the standard and basic materials, each with and without its maps.
- */
-const MASK_ENTRY_PREPASS_TEMPLATES: ReadonlySet<number> = new Set([
-	TEMPLATE_INSTANCED_LIT,
-	TEMPLATE_INSTANCED_LIT_LOOKUP,
-	TEMPLATE_INSTANCED_STANDARD_MAPS,
-	TEMPLATE_INSTANCED_STANDARD_MAPS_LOOKUP,
-	TEMPLATE_INSTANCED_UNLIT,
-	TEMPLATE_INSTANCED_UNLIT_MAP,
-]);
 
 /** True when a pipeline word drops fragments, by its mask or by its level fade's dither. */
 const dropsFragments = (permutation: number) =>
@@ -1624,724 +1451,24 @@ export class Pipelines {
 		// The copy of the opaque depth for soft particles reads a multisampled depth's first sample;
 		// the one-sample copy binds as a view's copy does.
 		this.defineLayout(LAYOUT_PARTICLE_DEPTH_MS, 'particle depth ms', [unfiltered(0, true)]);
-		for (const [id, label, shader, layout] of [
-			[TEMPLATE_PARTICLE_DEPTH, 'particle depth', shaders.particle_depth, LAYOUT_VIEW_COPY],
-			[
-				TEMPLATE_PARTICLE_DEPTH_MS,
-				'particle depth ms',
-				shaders.particle_depth_ms,
-				LAYOUT_PARTICLE_DEPTH_MS,
-			],
-		] as const)
-			this.defineTemplate(id, {
-				label,
-				shader,
-				pipeline: 'main',
-				layouts: [layout],
-				vertexBuffers: [],
-			});
-		for (const [id, label, shader, map] of [
-			[TEMPLATE_PARTICLE, 'particles', shaders.particle, false],
-			[TEMPLATE_PARTICLE_MAP, 'particles map', shaders.particle_map, true],
-		] as const) {
-			const layouts = [LAYOUT_FRAME, LAYOUT_PARTICLE, LAYOUT_PARTICLE_SCENE_DEPTH];
-			this.defineTemplate(id, {
-				label,
-				shader,
-				pipeline: 'main',
-				layouts: map ? [...layouts, LAYOUT_TEXTURES] : layouts,
-				vertexBuffers: [PARTICLE_RECORDS],
-				skipsRefused: true,
-			});
-		}
-		for (const [id, label, shader, meshLocations, layouts] of [
-			[TEMPLATE_INSTANCED_LIT, 'lit', shaders.lit, [0, 1], [LAYOUT_FRAME]],
-			[TEMPLATE_INSTANCED_LIT_LOOKUP, 'lit lookup', shaders.lit, [0, 1], [LAYOUT_FRAME]],
-			[TEMPLATE_INSTANCED_UNLIT, 'unlit', shaders.unlit, [0], [LAYOUT_FRAME]],
-			[TEMPLATE_INSTANCED_TEXCOORDS, 'texcoords', shaders.texcoords, [0, 2], [LAYOUT_FRAME]],
-			[
-				TEMPLATE_INSTANCED_UNLIT_MAP,
-				'unlit map',
-				shaders.unlit_map,
-				[0, 2, 3],
-				[LAYOUT_FRAME, LAYOUT_TEXTURES],
-			],
-			[
-				TEMPLATE_INSTANCED_STANDARD_MAPS,
-				'standard maps',
-				shaders.standard_maps,
-				[0, 1, 2, 3],
-				[LAYOUT_FRAME, LAYOUT_MATERIAL_MAPS],
-			],
-			[
-				TEMPLATE_INSTANCED_STANDARD_MAPS_LOOKUP,
-				'standard maps lookup',
-				shaders.standard_maps,
-				[0, 1, 2, 3],
-				[LAYOUT_FRAME, LAYOUT_MATERIAL_MAPS],
-			],
-			[TEMPLATE_SHADOW_DEPTH, 'shadow depth', shaders.shadow_depth, [0, 1], [LAYOUT_DEPTH]],
-			[TEMPLATE_SHADOW_CUTOUT, 'shadow cutout', shaders.shadow_cutout, [0, 1], [LAYOUT_DEPTH]],
-			[
-				TEMPLATE_SHADOW_CUTOUT_MAP,
-				'shadow cutout map',
-				shaders.shadow_cutout_map,
-				[0, 1, 2, 3],
-				[LAYOUT_DEPTH, LAYOUT_TEXTURES],
-			],
-			[TEMPLATE_SHADOW_TINT, 'shadow tint', shaders.shadow_tint, [0, 1], [LAYOUT_DEPTH]],
-			[
-				TEMPLATE_SHADOW_TINT_CUTOUT,
-				'shadow tint cutout',
-				shaders.shadow_tint_cutout,
-				[0, 1],
-				[LAYOUT_DEPTH],
-			],
-			[
-				TEMPLATE_SHADOW_TINT_CUTOUT_MAP,
-				'shadow tint cutout map',
-				shaders.shadow_tint_cutout_map,
-				[0, 1, 2, 3],
-				[LAYOUT_DEPTH, LAYOUT_TEXTURES],
-			],
-			[TEMPLATE_OUTLINE_MASK, 'outline mask', shaders.outline_mask, [0, 1], [LAYOUT_DEPTH]],
-			[TEMPLATE_TONE_MASK, 'tone mask', shaders.tone_mask, [0, 1], [LAYOUT_DEPTH]],
-			[TEMPLATE_SUBSURFACE, 'subsurface', shaders.subsurface, [0, 1], [LAYOUT_FRAME]],
-			[
-				TEMPLATE_SUBSURFACE_MAPS,
-				'subsurface maps',
-				shaders.subsurface_maps,
-				[0, 1, 2, 3],
-				[LAYOUT_FRAME, LAYOUT_MATERIAL_MAPS],
-			],
-			[TEMPLATE_PICK, 'pick', shaders.pick, [0], [LAYOUT_FRAME]],
-			[
-				TEMPLATE_PICK_MAPS,
-				'pick maps',
-				shaders.pick_maps,
-				[0, 2, 3],
-				[LAYOUT_FRAME, LAYOUT_MATERIAL_MAPS],
-			],
-			[
-				TEMPLATE_PICK_TEXTURE_MAPS,
-				'pick texture maps',
-				shaders.pick_texture_maps,
-				[0, 2, 3],
-				[LAYOUT_FRAME, LAYOUT_TEXTURES],
-			],
-			[TEMPLATE_SPRITE, 'sprite', shaders.sprite, [0, 2], [LAYOUT_FRAME]],
-			[TEMPLATE_MOMENT_LIT, 'moment lit', shaders.moment_lit, [0, 1], [LAYOUT_MOMENT_FRAME]],
-			[
-				TEMPLATE_MOMENT_STANDARD_MAPS,
-				'moment standard maps',
-				shaders.moment_standard_maps,
-				[0, 1, 2, 3],
-				[LAYOUT_MOMENT_FRAME, LAYOUT_MATERIAL_MAPS],
-			],
-			[TEMPLATE_MOMENT_UNLIT, 'moment unlit', shaders.moment_unlit, [0], [LAYOUT_MOMENT_FRAME]],
-			[
-				TEMPLATE_MOMENT_UNLIT_MAP,
-				'moment unlit map',
-				shaders.moment_unlit_map,
-				[0, 2, 3],
-				[LAYOUT_MOMENT_FRAME, LAYOUT_TEXTURES],
-			],
-			[
-				TEMPLATE_MOMENT_SPRITE,
-				'moment sprite',
-				shaders.moment_sprite,
-				[0, 2],
-				[LAYOUT_MOMENT_FRAME],
-			],
-			[
-				TEMPLATE_MOMENT_SPRITE_MAP,
-				'moment sprite map',
-				shaders.moment_sprite_map,
-				[0, 2],
-				[LAYOUT_MOMENT_FRAME, LAYOUT_TEXTURES],
-			],
-			[TEMPLATE_LINE, 'line', shaders.line, [0], [LAYOUT_FRAME]],
-			[TEMPLATE_LINE_LIT, 'lit line', shaders.line_lit, [0], [LAYOUT_FRAME]],
-			[
-				TEMPLATE_SPRITE_MAP,
-				'sprite map',
-				shaders.sprite_map,
-				[0, 2],
-				[LAYOUT_FRAME, LAYOUT_TEXTURES],
-			],
-		] as const) {
-			this.defineTemplate(id, {
-				label: `mesh ${label}`,
-				shader,
-				pipeline: 'main',
-				scatters:
-					id === TEMPLATE_INSTANCED_LIT_LOOKUP || id === TEMPLATE_INSTANCED_STANDARD_MAPS_LOOKUP,
-				layouts,
-				meshLocations,
-				vertexBuffers: INSTANCE_BUFFERS,
-				ownPrepass: id === TEMPLATE_SPRITE || id === TEMPLATE_SPRITE_MAP,
-				prepassMaskEntry: MASK_ENTRY_PREPASS_TEMPLATES.has(id),
-				depthFragment: id === TEMPLATE_SHADOW_CUTOUT || id === TEMPLATE_SHADOW_CUTOUT_MAP,
-			});
-		}
-		// Decals: their frame group, the maps' where the build samples them, then the scene's depth,
-		// which the builds that read a multisampled depth bind through a layout of their own. They
-		// read the position of the box's corners alone.
+		// Decals read the scene's depth, which the builds that read a multisampled depth bind through a
+		// layout of their own.
 		this.defineLayout(LAYOUT_DECAL_DEPTH, 'decal depth', [unfiltered(0)]);
 		this.defineLayout(LAYOUT_DECAL_DEPTH_MS, 'decal depth ms', [unfiltered(0, true)]);
 		// A custom material that reads the scene's depth binds the copy of the camera's opaque
 		// depth after the maps' group, or after the frame's when it has no textures. The copy is
 		// one sample whatever the scene's antialiasing, so it needs no multisampled layout.
 		this.defineLayout(LAYOUT_MATERIAL_SCENE, 'material scene depth', [unfiltered(0)]);
-		for (const [id, label, shader, maps] of [
-			[TEMPLATE_DECAL, 'decal', shaders.decal, []],
-			[TEMPLATE_DECAL_MAPS, 'decal maps', shaders.decal_maps, [LAYOUT_MATERIAL_MAPS]],
-		] as const) {
-			this.defineTemplate(id, {
-				label: `mesh ${label}`,
-				shader,
-				pipeline: 'main',
-				layouts: [LAYOUT_DECAL_FRAME, ...maps, LAYOUT_DECAL_DEPTH],
-				multisampledLayouts: [LAYOUT_DECAL_FRAME, ...maps, LAYOUT_DECAL_DEPTH_MS],
-				meshLocations: [0],
-				vertexBuffers: INSTANCE_BUFFERS,
-			});
-		}
-		// GPU picking's resolve: one triangle over the render size that copies the id target that
-		// the device resolved, at group 0 of a view copy's layout.
-		this.defineTemplate(TEMPLATE_PICK_RESOLVE, {
-			label: 'pick resolve',
-			shader: shaders.pick_resolve,
-			pipeline: 'main',
-			layouts: [LAYOUT_VIEW_COPY],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_FINAL, {
-			label: 'final',
-			shader: shaders.final,
-			pipeline: 'main',
-			layouts: [LAYOUT_FINAL],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_FINAL_BLOOM, {
-			label: 'final bloom',
-			shader: shaders.final,
-			pipeline: 'main',
-			layouts: [LAYOUT_FINAL_BLOOM],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_BLOOM, {
-			label: 'bloom',
-			shader: shaders.bloom,
-			pipeline: 'main',
-			layouts: [LAYOUT_BLOOM],
-			vertexBuffers: [],
-		});
-		for (const [id, label, shader, pipeline, layout] of [
-			[TEMPLATE_AO_DEPTH, 'ao depth', shaders.ao, 'depth', LAYOUT_AO_DEPTH],
-			[TEMPLATE_AO_DEPTH_MS, 'ao depth ms', shaders.ao_ms, 'depth', LAYOUT_AO_DEPTH_MS],
-			[TEMPLATE_AO, 'ao horizon', shaders.ao, 'horizon', LAYOUT_AO],
-			[TEMPLATE_AO_DENOISE, 'ao denoise', shaders.ao, 'denoise', LAYOUT_AO],
-			[TEMPLATE_SSR_REDUCE, 'ssr reduce', shaders.ssr_reduce, 'reduce', LAYOUT_SSR_REDUCE],
-			[TEMPLATE_SSR_TRACE, 'ssr trace', shaders.ssr, 'trace', LAYOUT_SSR_TRACE],
-			[TEMPLATE_BOUNCE_TRACE, 'bounce trace', shaders.bounce, 'trace', LAYOUT_BOUNCE],
-			[TEMPLATE_BOUNCE_DENOISE, 'bounce denoise', shaders.bounce, 'denoise', LAYOUT_BOUNCE],
-			[TEMPLATE_BOUNCE_MEASURE, 'bounce measure', shaders.bounce, 'measure', LAYOUT_BOUNCE],
-			[TEMPLATE_BOUNCE_ESTIMATE, 'bounce estimate', shaders.bounce, 'estimate', LAYOUT_BOUNCE],
-			[
-				TEMPLATE_EXPOSURE_LUMINANCE,
-				'exposure cells',
-				shaders.exposure,
-				'downsample',
-				LAYOUT_EFFECT,
-			],
-			[TEMPLATE_EXPOSURE_ADAPT, 'exposure adapt', shaders.exposure, 'adapt', LAYOUT_EFFECT],
-			[
-				TEMPLATE_LOCAL_EXPOSURE_LIGHT,
-				'local exposure light',
-				shaders.local_exposure,
-				'light',
-				LAYOUT_EFFECT,
-			],
-			[
-				TEMPLATE_LOCAL_EXPOSURE_GRID,
-				'local exposure grid',
-				shaders.local_exposure,
-				'grid',
-				LAYOUT_EFFECT,
-			],
-			[
-				TEMPLATE_LOCAL_EXPOSURE_ATLAS,
-				'local exposure atlas',
-				shaders.local_exposure,
-				'atlas',
-				LAYOUT_EFFECT,
-			],
-			[TEMPLATE_DOF_SETUP, 'dof setup', shaders.dof, 'setup', LAYOUT_EFFECT],
-			[TEMPLATE_DOF_SETUP_MS, 'dof setup ms', shaders.dof_ms, 'setup', LAYOUT_EFFECT_DEPTH_MS],
-			[TEMPLATE_DOF_BLUR, 'dof gather', shaders.dof, 'gather', LAYOUT_BLOOM],
-			[TEMPLATE_DOF_FILTER, 'dof tent', shaders.dof, 'tent', LAYOUT_BLOOM],
-			[TEMPLATE_DOF_COMPOSITE, 'dof composite', shaders.dof, 'composite', LAYOUT_DOF_COMPOSITE],
-			[
-				TEMPLATE_DOF_COMPOSITE_MS,
-				'dof composite ms',
-				shaders.dof_ms,
-				'composite',
-				LAYOUT_DOF_COMPOSITE_MS,
-			],
-			[
-				TEMPLATE_MOTION_BLUR_SETUP,
-				'motion blur setup',
-				shaders.motion_blur,
-				'setup',
-				LAYOUT_EFFECT,
-			],
-			[
-				TEMPLATE_MOTION_BLUR_SETUP_MS,
-				'motion blur setup ms',
-				shaders.motion_blur_ms,
-				'setup',
-				LAYOUT_EFFECT_DEPTH_MS,
-			],
-			[
-				TEMPLATE_MOTION_BLUR_LONGEST,
-				'motion blur longest',
-				shaders.motion_blur,
-				'longest',
-				LAYOUT_BLOOM,
-			],
-			[
-				TEMPLATE_MOTION_BLUR_SPREAD,
-				'motion blur spread',
-				shaders.motion_blur,
-				'spread',
-				LAYOUT_BLOOM,
-			],
-			[
-				TEMPLATE_MOTION_BLUR_GATHER,
-				'motion blur gather',
-				shaders.motion_blur,
-				'gather',
-				LAYOUT_DOF_COMPOSITE,
-			],
-			[
-				TEMPLATE_SUBSURFACE_BLUR,
-				'subsurface across',
-				shaders.subsurface_blur,
-				'across',
-				LAYOUT_SUBSURFACE_BLUR,
-			],
-			[
-				TEMPLATE_SUBSURFACE_COMPOSITE,
-				'subsurface down',
-				shaders.subsurface_blur,
-				'down',
-				LAYOUT_SUBSURFACE_COMPOSITE,
-			],
-			[
-				TEMPLATE_SUBSURFACE_COMPOSITE_MS,
-				'subsurface down ms',
-				shaders.subsurface_blur_ms,
-				'down',
-				LAYOUT_SUBSURFACE_COMPOSITE_MS,
-			],
-			// The volumetric fog's block step and sum bind as steps of bloom, and its apply step as
-			// depth of field's composite, with the summed grid in place of the blurred image.
-			[TEMPLATE_FOG_BLOCK, 'fog block', shaders.fog_volume, 'block', LAYOUT_BLOOM],
-			[TEMPLATE_FOG_SUM, 'fog sum', shaders.fog_volume, 'sum', LAYOUT_BLOOM],
-			[TEMPLATE_FOG_APPLY, 'fog apply', shaders.fog_volume, 'apply', LAYOUT_DOF_COMPOSITE],
-			[
-				TEMPLATE_FOG_APPLY_MS,
-				'fog apply ms',
-				shaders.fog_volume_ms,
-				'apply',
-				LAYOUT_DOF_COMPOSITE_MS,
-			],
-		] as const) {
-			this.defineTemplate(id, { label, shader, pipeline, layouts: [layout], vertexBuffers: [] });
-		}
-		// Capsule shadows draw one box around each capsule's reach, from the capsule's own record.
-		this.defineTemplate(TEMPLATE_CAPSULE, {
-			label: 'capsule shadows',
-			shader: shaders.capsule,
-			pipeline: 'main',
-			layouts: [LAYOUT_CAPSULE],
-			vertexBuffers: [CAPSULE_RECORDS],
-		});
-		// The volumetric fog's light step reads the camera's frame group, as the background does,
-		// then its own settings, the last frame's grid and a sampler, as a step of bloom does.
-		this.defineTemplate(TEMPLATE_FOG_LIGHT, {
-			label: 'fog light',
-			shader: shaders.fog_light,
-			pipeline: 'light',
-			layouts: [LAYOUT_FRAME, LAYOUT_BLOOM],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_VIEW_COPY, {
-			label: 'view copy',
-			shader: shaders.view_copy,
-			pipeline: 'main',
-			layouts: [LAYOUT_VIEW_COPY],
-			vertexBuffers: [],
-		});
-		// Temporal anti-aliasing's resolve binds the scene's color, depth and motion and both
-		// histories; its copy binds as the copy of a view's image does.
-		this.defineTemplate(TEMPLATE_TAA_RESOLVE, {
-			label: 'taa resolve',
-			shader: shaders.taa,
-			pipeline: 'resolve',
-			layouts: [LAYOUT_TAA],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_TAA_RESOLVE_MS, {
-			label: 'taa resolve ms',
-			shader: shaders.taa_ms,
-			pipeline: 'resolve',
-			layouts: [LAYOUT_TAA_MS],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_UPSCALE_CONVERT, {
-			label: 'upscale convert',
-			shader: shaders.upscale,
-			pipeline: 'convert',
-			layouts: [LAYOUT_TAA],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_UPSCALE_TEMPORAL, {
-			label: 'upscale',
-			shader: shaders.upscale,
-			pipeline: 'upscale',
-			layouts: [LAYOUT_TAA],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_TAA_COPY, {
-			label: 'taa copy',
-			shader: shaders.taa_copy,
-			pipeline: 'main',
-			layouts: [LAYOUT_VIEW_COPY],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_ACCUMULATE, {
-			label: 'accumulate',
-			shader: shaders.accumulate,
-			pipeline: 'main',
-			layouts: [LAYOUT_ACCUMULATE],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_TRANSMISSION_COPY, {
-			label: 'transmission copy',
-			shader: shaders.transmission_copy,
-			pipeline: 'main',
-			layouts: [LAYOUT_WEIGHTED_COMPOSITE],
-			multisampledLayouts: [LAYOUT_TRANSMISSION_COPY_MS],
-			vertexBuffers: [],
-		});
-		// The transparency layers' composites read the camera's frame group, whose output settings
-		// their 8-bit builds apply, then their own sums.
-		this.defineTemplate(TEMPLATE_WEIGHTED_COMPOSITE, {
-			label: 'weighted composite',
-			shader: shaders.weighted_composite,
-			pipeline: 'main',
-			layouts: [LAYOUT_FRAME, LAYOUT_WEIGHTED_COMPOSITE],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_MOMENT_COMPOSITE, {
-			label: 'moment composite',
-			shader: shaders.moment_composite,
-			pipeline: 'main',
-			layouts: [LAYOUT_FRAME, LAYOUT_MOMENT_COMPOSITE],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_MOMENT_DEPTH, {
-			label: 'moment depth',
-			shader: shaders.moment_depth,
-			pipeline: 'main',
-			layouts: [LAYOUT_MOMENT_DEPTH_MS],
-			vertexBuffers: [],
-			depthFragment: true,
-		});
-		this.defineTemplate(TEMPLATE_MOMENT_SMAA_EDGES, {
-			label: 'moment smaa edges',
-			shader: shaders.moment_smaa_edges,
-			pipeline: 'main',
-			layouts: [LAYOUT_MOMENT_SMAA_EDGES],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_MOMENT_SMAA_BLEND, {
-			label: 'moment smaa blend',
-			shader: shaders.moment_smaa_blend,
-			pipeline: 'main',
-			layouts: [LAYOUT_MOMENT_SMAA_BLEND],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_MOMENT_SMAA_RESOLVE, {
-			label: 'moment smaa resolve',
-			shader: shaders.moment_smaa_resolve,
-			pipeline: 'main',
-			layouts: [LAYOUT_MOMENT_SMAA_RESOLVE],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_WEIGHTED_DEPTH, {
-			label: 'weighted depth',
-			shader: shaders.weighted_depth,
-			pipeline: 'main',
-			layouts: [LAYOUT_WEIGHTED_DEPTH_MS],
-			vertexBuffers: [],
-			depthFragment: true,
-		});
-		// The one-sample layer's composite reads the layer one texel per pixel, as a view's copy
-		// reads its image, and its depth copy reads a multisampled scene depth, as the weighted
-		// layer's does.
-		this.defineTemplate(TEMPLATE_SINGLE_COMPOSITE, {
-			label: 'one-sample composite',
-			shader: shaders.single_composite,
-			pipeline: 'main',
-			layouts: [LAYOUT_VIEW_COPY],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_SINGLE_DEPTH, {
-			label: 'one-sample depth',
-			shader: shaders.single_depth,
-			pipeline: 'main',
-			layouts: [LAYOUT_WEIGHTED_DEPTH_MS],
-			vertexBuffers: [],
-			depthFragment: true,
-		});
-		this.defineTemplate(TEMPLATE_BACKGROUND, {
-			label: 'background',
-			shader: shaders.background,
-			pipeline: 'main',
-			layouts: [LAYOUT_FRAME, LAYOUT_BACKGROUND, LAYOUT_TEXTURES],
-			vertexBuffers: [],
-		});
-		for (const [id, label, shader] of [
-			[TEMPLATE_BACKGROUND_CUBE, 'background cube', shaders.background_cube],
-			[TEMPLATE_BACKGROUND_SKY, 'background sky', shaders.sky],
-		] as const) {
-			this.defineTemplate(id, {
-				label,
-				shader,
-				pipeline: 'main',
-				layouts: [LAYOUT_FRAME, LAYOUT_BACKGROUND],
-				vertexBuffers: [],
-			});
-		}
-		// The motion of moving objects: the last frame's matrices after each instance's copy, and the
-		// last frame's place of each vertex in slot 2. Masked builds read the texture coordinates and
-		// the base color map, whose group, or a blank one's, every build binds.
-		this.defineTemplate(TEMPLATE_MOTION, {
-			label: 'mesh motion',
-			shader: shaders.motion,
-			pipeline: 'main',
-			layouts: [LAYOUT_MOTION_FRAME, LAYOUT_TEXTURES],
-			meshLocations: [0],
-			maskLocations: [2, 3],
-			vertexBuffers: MOTION_INSTANCE_BUFFERS,
-			lastVertices: true,
-		});
-		this.defineTemplate(TEMPLATE_SKY_TABLE, {
-			label: 'sky tables',
-			shader: shaders.sky_tables,
-			pipeline: 'main',
-			layouts: [LAYOUT_ATMOSPHERE],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_CLOUD_SHADOW_LAYERS, {
-			label: 'cloud shadow map',
-			shader: shaders.cloud_shadow,
-			pipeline: 'main',
-			layouts: [LAYOUT_BACKGROUND_LAYER, LAYOUT_CLOUDS_ATMOSPHERE],
-			vertexBuffers: [],
-		});
-		// What the layered clouds store: the shapes of their towers, and their light, whose shader
-		// keeps its bindings in group 1 as the clouds' own draw does.
-		this.defineTemplate(TEMPLATE_CLOUD_BUBBLES, {
-			label: 'cloud towers',
-			shader: shaders.cloud_bubbles,
-			pipeline: 'main',
-			layouts: [],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_CLOUD_LIGHT, {
-			label: 'cloud light',
-			shader: shaders.cloud_light,
-			pipeline: 'main',
-			layouts: [LAYOUT_CLOUDS_ATMOSPHERE, LAYOUT_CLOUDS_ATMOSPHERE],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_SUN_REACH, {
-			label: 'sun reach',
-			shader: shaders.sun_reach,
-			pipeline: 'main',
-			layouts: [LAYOUT_SUN_REACH],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_BACKGROUND_ATMOSPHERE, {
-			label: 'background atmosphere',
-			shader: shaders.sky_physical,
-			pipeline: 'main',
-			layouts: [LAYOUT_FRAME, LAYOUT_ATMOSPHERE],
-			vertexBuffers: [],
-		});
-		// The physical sky with a star map, which stands where the clouds' group holds their noise.
-		this.defineTemplate(TEMPLATE_BACKGROUND_ATMOSPHERE_STARS, {
-			label: 'background atmosphere stars',
-			shader: shaders.sky_stars,
-			pipeline: 'main',
-			layouts: [LAYOUT_FRAME, LAYOUT_CLOUDS_ATMOSPHERE],
-			vertexBuffers: [],
-		});
-		// The volumetric cloud tier: the same box, blended over the sky, whose own group adds the
-		// noise field that the renderer makes at the tier's first use.
-		this.defineTemplate(TEMPLATE_BACKGROUND_CLOUDS, {
-			label: 'background clouds',
-			shader: shaders.sky_volume,
-			pipeline: 'main',
-			layouts: [LAYOUT_FRAME, LAYOUT_CLOUDS],
-			vertexBuffers: [],
-		});
-		this.defineTemplate(TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE, {
-			label: 'background clouds atmosphere',
-			shader: shaders.sky_volume_physical,
-			pipeline: 'main',
-			layouts: [LAYOUT_FRAME, LAYOUT_CLOUDS_ATMOSPHERE],
-			vertexBuffers: [],
-		});
-		// The physical sky's layered clouds: the same groups, from a shader of their own.
-		this.defineTemplate(TEMPLATE_BACKGROUND_CLOUD_LAYERS, {
-			label: 'background cloud layers',
-			shader: shaders.sky_volume_layers,
-			pipeline: 'main',
-			layouts: [LAYOUT_FRAME, LAYOUT_CLOUDS_ATMOSPHERE],
-			vertexBuffers: [],
-		});
-		// The camera's cloud step marches each pixel over the history target and blends the march
-		// into its history; in a round of turns another shader first moves the history at every
-		// pixel. The camera's draw over the sky then reads the history in place of a march. All
-		// bind the cloud draw's groups and the step's own.
-		for (const [id, label, shader, pipeline, clouds] of [
-			[TEMPLATE_CLOUD_MARCH, 'cloud march', shaders.sky_volume, 'accumulate', LAYOUT_CLOUDS],
-			[TEMPLATE_CLOUD_KEPT, 'cloud kept', shaders.sky_volume, 'kept', LAYOUT_CLOUDS],
-			[
-				TEMPLATE_CLOUD_KEPT_ATMOSPHERE,
-				'cloud kept atmosphere',
-				shaders.sky_volume_physical,
-				'kept',
-				LAYOUT_CLOUDS_ATMOSPHERE,
-			],
-			[
-				TEMPLATE_CLOUD_KEPT_LAYERS,
-				'cloud kept layers',
-				shaders.sky_volume_layers,
-				'kept',
-				LAYOUT_CLOUDS_ATMOSPHERE,
-			],
-			[
-				TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
-				'cloud march atmosphere',
-				shaders.sky_volume_physical,
-				'accumulate',
-				LAYOUT_CLOUDS_ATMOSPHERE,
-			],
-			[
-				TEMPLATE_BACKGROUND_CLOUDS_HISTORY,
-				'background clouds history',
-				shaders.sky_volume,
-				'composite',
-				LAYOUT_CLOUDS,
-			],
-			[
-				TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY,
-				'background clouds atmosphere history',
-				shaders.sky_volume_physical,
-				'composite',
-				LAYOUT_CLOUDS_ATMOSPHERE,
-			],
-			[
-				TEMPLATE_CLOUD_MARCH_LAYERS,
-				'cloud march layers',
-				shaders.sky_volume_layers,
-				'accumulate',
-				LAYOUT_CLOUDS_ATMOSPHERE,
-			],
-			[
-				TEMPLATE_BACKGROUND_CLOUD_LAYERS_HISTORY,
-				'background cloud layers history',
-				shaders.sky_volume_layers,
-				'composite',
-				LAYOUT_CLOUDS_ATMOSPHERE,
-			],
-		] as const) {
-			this.defineTemplate(id, {
-				label,
+		const define = (row: TemplateRow, shader: ShaderVariants, pipeline = 'main') =>
+			this.defineTemplate(row.template, {
+				...row,
 				shader,
 				pipeline,
-				layouts: [LAYOUT_FRAME, clouds, LAYOUT_CLOUD_HISTORY],
-				vertexBuffers: [],
+				vertexBuffers: buffersOf(row),
 			});
-		}
-		if (DEV) {
-			this.defineTemplate(TEMPLATE_MOTION_VIEW, {
-				label: 'motion view',
-				shader: debugShader('wgsl', 'motion_view'),
-				pipeline: 'main',
-				layouts: [LAYOUT_EFFECT],
-				multisampledLayouts: [LAYOUT_EFFECT_DEPTH_MS],
-				vertexBuffers: [],
-			});
-			this.defineTemplate(TEMPLATE_DEBUG_LINES, {
-				label: 'debug lines',
-				shader: debugShader('wgsl', 'debug_lines'),
-				pipeline: 'main',
-				layouts: [LAYOUT_FRAME],
-				vertexBuffers: [LINE_VERTICES],
-			});
-			this.defineTemplate(TEMPLATE_DEBUG_VIEW, {
-				label: 'mesh debug view',
-				shader: debugShader('wgsl', 'debug_view'),
-				pipeline: 'main',
-				layouts: [LAYOUT_FRAME],
-				meshLocations: [0, 1],
-				vertexBuffers: INSTANCE_BUFFERS,
-			});
-			// The light-map views: the marker of a material that draws no light map, and the views
-			// of one that does, which read its maps and texture coordinates as the maps template does.
-			this.defineTemplate(TEMPLATE_LIGHT_MAP_VIEW, {
-				label: 'light map view marker',
-				shader: debugShader('wgsl', 'light_map_view'),
-				pipeline: 'main',
-				layouts: [LAYOUT_FRAME],
-				meshLocations: [0, 1],
-				vertexBuffers: INSTANCE_BUFFERS,
-			});
-			this.defineTemplate(TEMPLATE_LIGHT_MAP_VIEW_MAPS, {
-				label: 'light map view',
-				shader: debugShader('wgsl', 'light_map_view_maps'),
-				pipeline: 'main',
-				layouts: [LAYOUT_FRAME, LAYOUT_MATERIAL_MAPS],
-				meshLocations: [0, 1, 2, 3],
-				vertexBuffers: INSTANCE_BUFFERS,
-			});
-			// The lit channels: the standard material's own shading, with the frame's channel drawn
-			// in place of the color. The maps build binds the material's maps as the standard
-			// material's maps template does.
-			this.defineTemplate(TEMPLATE_DEBUG_LIT_CHANNEL, {
-				label: 'lit channel',
-				shader: debugShader('wgsl', 'debug_lit_channel'),
-				pipeline: 'main',
-				layouts: [LAYOUT_FRAME],
-				meshLocations: [0, 1],
-				vertexBuffers: INSTANCE_BUFFERS,
-			});
-			this.defineTemplate(TEMPLATE_DEBUG_LIT_CHANNEL_MAPS, {
-				label: 'lit channel maps',
-				shader: debugShader('wgsl', 'debug_lit_channel_maps'),
-				pipeline: 'main',
-				layouts: [LAYOUT_FRAME, LAYOUT_MATERIAL_MAPS],
-				meshLocations: [0, 1, 2, 3],
-				vertexBuffers: INSTANCE_BUFFERS,
-			});
-		}
+		for (const row of [...ENGINE_TEMPLATES, ...WEBGPU_TEMPLATES])
+			define(row, shaders[row.shader], row.pipeline);
+		if (DEV) for (const row of DEBUG_TEMPLATES) define(row, debugShader('wgsl', row.shader));
 		this.cullLayout = device.createPipelineLayout({ bindGroupLayouts: [this.layout(LAYOUT_CULL)] });
 		this.cull = variantFor(shaders.cull, 0, 'wgsl')?.wgsl ?? undefined;
 		this.occlusion = shaders.cull_occlusion;
