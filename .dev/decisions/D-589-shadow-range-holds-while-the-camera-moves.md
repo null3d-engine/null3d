@@ -24,9 +24,11 @@ Should the ladder step down while the camera moves, and for which scenes?
   m/s and turns at about 0.009 rad/s, so both sit well above these. A manual camera's damping, 0.05
   a frame at 60 frames a second, slows its remaining motion below both in about two seconds. Two
   fits with no time between them hold the range, since their time cannot tell the camera's speed.
-- A scene whose widest view asks for a range close to what the rest of its route asks for sets
-  `holdWhileMoving`. A scene whose widest view asks for far more keeps the former ladder, which
-  may fall while the camera moves.
+- A scene sets `holdWhileMoving` where its route already held its longest range for much of the
+  loop and its far texels stay fine. Creek held 97.65625 m for 55% of its loop on the former
+  ladder, and its far cascade stays at 8.84 cm a texel or finer. The Island needs 937.5 m for 12%
+  of its loop, and holding it would set the far texel at 80.91 cm, so the Island keeps the former
+  ladder, which may fall while the camera moves.
 
 ## Data
 
@@ -65,11 +67,13 @@ a route of 245.92 s. Its route walked at 30 frames a second through `createShado
 | `holdWhileMoving` | 937.5 m for all 7,379 frames | rises at 0.00 s and holds |
 
 If the Island asked to hold, every cascade would be 1.5625 times coarser for the whole route. At
-High the near cascade would end at 83.57 m against 53.88 m, with texels of 7.21 cm against
-4.65 cm in the second cascade and 80.91 cm against 51.81 cm in the last. At Medium the texels
-would be 9.39 cm against 6.07 cm and 78.47 cm against 50.24 cm. Ultra halves High's texels. The
-shadow frusta grow with the range, so more casters draw. D-326's figures at 600 m describe the
-Island's Medium and High route as it stands, because the Island does not set the option.
+High the four cascades would end at 83.57, 175.02, 327.62 and 937.5 m against 53.88, 113.77,
+215.84 and 600 m, with texels of 7.21 cm against 4.65 cm in the nearest cascade, 15.10 against
+9.81 cm in the second, 28.27 against 18.63 cm in the third and 80.91 against 51.81 cm in the
+last. At Medium the texels would be 9.39 cm against 6.07 cm and 78.47 cm against 50.24 cm.
+Ultra halves High's texels. The shadow frusta grow with the range, so more casters draw. D-326's
+figures at 600 m describe the Island's Medium and High route as it stands, because the Island
+does not set the option.
 
 How the figures were produced: the route walks through `createShadowRange` in
 `examples/lib/shadow-range.test.ts`; the cascade sizes come from the engine's own formulas, not

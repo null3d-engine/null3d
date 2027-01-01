@@ -60,6 +60,8 @@ import { createPlaceholderModels, createTraffic, type TrafficOptions } from './t
 import { CASTER_LAYER, createIslandWind, createTrees } from './trees';
 import { contextOf, partsWithout } from './without';
 
+export { SHADOW_REACH };
+
 /** The camera's vertical field of view in degrees, and the DSLR lens's focal length in millimetres. */
 const FOV = 45;
 const DSLR_FOCAL_LENGTH = 50;

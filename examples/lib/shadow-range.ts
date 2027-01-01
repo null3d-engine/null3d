@@ -20,9 +20,10 @@ export interface ShadowReach {
 	 * passes it and falls only while the camera stands at rest. A fall changes the cascade split
 	 * and the size of their texels in one frame, which reads as the shadows changing as the camera
 	 * travels. Left out, the range follows the former ladder: it also falls while the camera moves
-	 * once the need is a whole step below it. A route that never rests keeps the longest range it
-	 * reaches for its whole loop when this is set, so ask for it where the range that the route's
-	 * widest view needs is close to the range that its other views need.
+	 * once the need is a whole step below it. Set it where the route already holds its longest
+	 * range for much of its loop and the far texels stay fine: a route that never rests keeps its
+	 * longest range for the whole loop when this is set, so a route that needs a much longer range
+	 * at a few wide views only would keep it everywhere.
 	 */
 	holdWhileMoving?: boolean;
 }
@@ -120,6 +121,9 @@ export function createShadowRange(
 				if (seconds !== undefined && Number.isFinite(seconds)) {
 					elapsed = lastSeconds !== undefined && seconds > lastSeconds ? seconds - lastSeconds : 0;
 					lastSeconds = seconds;
+				} else {
+					// An untimed fit leaves no time to measure the next timed one from.
+					lastSeconds = undefined;
 				}
 				// Two fits with no time between them cannot tell how fast the camera moves, so the
 				// range holds rather than risk a fall mid-move.
