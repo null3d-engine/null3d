@@ -86,7 +86,10 @@ D-591 gives the ultra test 72 MiB of shadow memory on SwiftShader, so it draws t
 The demo's own test now takes Medium without MSAA, as `forest` takes in D-588, so it draws the
 2,048-texel tile and three cascades of 2,048 texels. The three SwiftShader pictures now show a
 1,024, a 2,048 and a 4,096 texel hero tile, and the real GPU keeps High (2,048), High with
-`?heroTile=1024` and Ultra (4,096 with four cascades of 4,096).
+`?heroTile=1024` and Ultra (4,096 with four cascades of 4,096). On compatibility mode, which runs
+Medium at most, the demo draws the 2,048-texel tile and three cascades of 2,048 texels, the
+1,024-tile test draws its own tile beside the same cascades, and the ultra test draws its
+4,096-texel tile beside them with the page's shadow memory raised to 96 MiB (D-591).
 
 ### The tests that open a demo at Low
 

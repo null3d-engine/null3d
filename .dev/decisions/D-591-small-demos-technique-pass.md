@@ -5,8 +5,9 @@ Status: decided and built.
 Summary: The small demos show the techniques that the second AAA pass brought: tinted shadows in the
 translucency demo, haze in the sky's color, local mist in the light shafts, wet surfaces and puddle
 rings with soft lamps, stains, gloss films and surface masks, and ember lights in the fire. The Ultra
-hero test draws the 4,096-texel hero tile on the software GPU at Low, with the page's shadow memory
-raised to 72 MiB, and the two new demos draw within the default 60 s wait.
+hero test draws the 4,096-texel hero tile whole on the software GPU at Low, with the page's shadow
+memory raised to 72 MiB, and in compatibility mode at Medium, raised to 96 MiB, and the two new
+demos draw within the default 60 s wait.
 
 ## Question
 
@@ -45,7 +46,7 @@ porosity and roughness now come from the engine's wetness rules. The scanned sur
 `wetness` and passes it to `materials.shader`, which the engine applies to the surface after its
 function returns.
 
-### The Ultra hero tile on the software GPU
+### The Ultra hero tile's shadow memory
 
 `demo-hero-shadow-ultra` asks for `?heroTile=4096`. The engine's shadow memory limit is 16 MiB at
 Low, 72 MiB at Medium and 256 MiB at High. A hero tile is a layer of the shadow atlas at 4 bytes a
@@ -54,14 +55,19 @@ texel, so a 4,096-texel tile takes 64 MiB, and Low's two cascades of 1,024 texel
 | Run of `demo-hero-shadow-ultra` | Preset | Shadow memory limit | Maps drawn | Hero tile |
 | --- | --- | --- | --- | --- |
 | Real GPU | Ultra | none | 4 cascades of 4,096 texels and the hero tile | 4,096 |
+| Real GPU, compatibility mode, before | Medium | 72 MiB | Halved until they fit: the hero tile is halved to 2,048, the demo's own picture | 2,048 |
+| Real GPU, compatibility mode, now | Medium | 96 MiB, raised by the page | Medium's 3 cascades of 2,048 texels and the hero tile; 88 MiB in all | 4,096 |
 | Software GPU, before | Low | 16 MiB | Halved until they fit: the hero tile is halved to 1,024 | 1,024, the same as `demo-hero-shadow-tile-1024` |
 | Software GPU, now | Low | 72 MiB, raised by the page | Low's 2 cascades of 1,024 texels and the hero tile; 68 MiB in all | 4,096 |
 
 The image page takes `?shadowMemoryMiB=<MiB>`, which it passes as `raiseLimits.shadowMemoryMiB` to
 `createEngine`. A raised limit holds on each preset whose own is lower, so it changes nothing at
-Ultra. The test names it on SwiftShader alone. The page asks for 72 MiB, Medium's own limit in
-D-553's table, which holds the 68 MiB the maps take with 4 MiB to spare. The hero-shadow scene has
-no spot or point lights, so its atlas is the hero's one layer of 64 MiB.
+Ultra, whose own limit is none. The test names 96 MiB on every tier: compatibility mode runs Medium
+at most, whose own 72 MiB would halve the 4,096-texel hero tile to 2,048 and repeat the demo's own
+picture, and 96 MiB holds the 88 MiB that the tile and Medium's three cascades take. The
+SwiftShader switches name 72 MiB instead, Medium's own limit in D-553's table, which holds the
+68 MiB the maps take with 4 MiB to spare. The hero-shadow scene has no spot or point lights, so its
+atlas is the hero's one layer of 64 MiB.
 
 ### Time limits and Low
 

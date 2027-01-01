@@ -5166,6 +5166,11 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// for is kept, not smeared. The demo's own test, `demo-hero-shadow`, draws High at the preset's
 	// 2,048-texel tile and its three cascades of 2,048 texels on the real GPU. `demo-hero-shadow-ultra`
 	// names the largest tile and the Ultra preset's four cascades of 4,096 texels on the real GPU.
+	// Compatibility mode runs Medium at most, where the demo's own test draws the 2,048-texel hero
+	// tile and three cascades of 2,048 texels. The ultra test raises the page's shadow memory to
+	// 96 MiB on every tier, so there its 4,096-texel hero tile draws whole beside Medium's three
+	// cascades, 88 MiB in all; Medium's own 72 MiB would halve the tile to 2,048 and repeat the
+	// demo's picture. Ultra's own limit is none, so the raise changes nothing there.
 	// On the software GPU the three draw different tiles at different presets: the demo's own test
 	// takes Medium without MSAA, with its 2,048-texel hero tile and three cascades of 2,048 texels
 	// (D-592); `demo-hero-shadow-tile-1024` takes Low, with the 1,024-texel tile and two cascades of
@@ -5185,7 +5190,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	{
 		name: 'demo-hero-shadow-ultra',
 		sketch: 'examples/hero-shadow/sketch.ts?heroTile=4096',
-		switches: ['preset=ultra', HERO_LEAVES_OUT],
+		switches: ['preset=ultra', 'shadowMemoryMiB=96', HERO_LEAVES_OUT],
 		size: HERO_SIZE,
 		hold: 1,
 		swiftShaderSwitches: ['preset=low', 'shadowMemoryMiB=72'],
