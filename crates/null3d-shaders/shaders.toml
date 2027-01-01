@@ -1525,6 +1525,8 @@ variants.webgl2 = { defs = ["WEBGL2"], targets = ["glsl"] }
 file = "test_library.wgsl"
 first_use = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
+variants.air = { defs = ["AIR"], targets = ["wgsl"] }
+variants.air_glsl = { defs = ["AIR"], targets = ["glsl"] }
 variants.atmosphere = { defs = ["ATMOSPHERE"], targets = ["wgsl"] }
 variants.atmosphere_glsl = { defs = ["ATMOSPHERE"], targets = ["glsl"] }
 variants.bend = { defs = ["BEND"], targets = ["wgsl"] }
