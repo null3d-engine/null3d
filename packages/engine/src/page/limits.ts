@@ -4,8 +4,7 @@
 // formats that KTX2 files can become, the target that scene passes draw into, the anti-aliasing
 // mode and whether the canvas is transparent. On WebGPU the core also learns whether the device has
 // transient attachments. The permutation bits that the device fixes pick the shader module that
-// the thread that draws loads: among them, whether the scene shaders do their color math at half
-// precision. They also set how many objects and instance rows a scene can draw,
+// the thread that draws loads. They also set how many objects and instance rows a scene can draw,
 // and past how many development builds warn that other devices of the same GPU path draw fewer.
 
 import * as C from '../generated/core';
@@ -14,7 +13,6 @@ import {
 	FORMAT_RG11B10_UFLOAT,
 	FORMAT_RGBA16_FLOAT,
 	PERMUTATION_DRAW_INDEX,
-	PERMUTATION_HALF,
 	PERMUTATION_TONE_MAP,
 	SIZE_MAX_MATERIALS,
 } from '../generated/gpu';
@@ -176,6 +174,12 @@ export interface CoreDevice extends SceneOutput {
 	 */
 	directDraws: boolean;
 	/**
+	 * False when ?unseen=off restores the earlier WebGPU draw lists: every bucket in each view's
+	 * bundles, and the direct path's level-only skip of count 0. Pages compare what leaving the
+	 * unseen buckets out saves.
+	 */
+	leaveOutUnseen: boolean;
+	/**
 	 * True when the device's reported names say that the browser draws on the CPU, which keeps the
 	 * whole render scale once a step below it failed (D-237).
 	 */
@@ -199,8 +203,7 @@ export interface CoreDevice extends SceneOutput {
 	brightest: number;
 	/**
 	 * The permutation bits that the device fixes, in every pipeline it builds: the draw index where
-	 * WebGL2 has multi-draw, tone mapping in the shader on the 8-bit path, and half precision where
-	 * the scene shaders do their color math in it. They pick the module of shader builds that the
+	 * WebGL2 has multi-draw, and tone mapping in the shader on the 8-bit path. They pick the module of shader builds that the
 	 * thread that draws loads.
 	 */
 	shaderBits: number;
@@ -309,11 +312,11 @@ export type DeviceOptions = Pick<
 	| 'hdr'
 	| 'hdrDisplay'
 	| 'sceneFormat'
-	| 'half'
 	| 'parallelCompile'
 	| 'freshShaders'
 	| 'compression'
 	| 'cells'
+	| 'unseen'
 	| 'join'
 	| 'prepassColor'
 	| 'mirrorPrepass'
@@ -535,21 +538,6 @@ function sceneOutput(tier: Tier, report: DeviceReport, options: DeviceOptions): 
 }
 
 /**
- * The half precision bit of the device's shaders: set where the scene shaders do their color math
- * at half precision. `wanted` comes from the ?half= switch, and without it each GPU path keeps full
- * precision. WebGPU needs the device feature `shader-f16` for it, and WebGL2 runs that math at
- * `mediump`, which every WebGL2 device has.
- */
-export function halfPrecision(
-	tier: Tier,
-	report: DeviceReport,
-	wanted: boolean | undefined,
-): number {
-	if (wanted !== true) return 0;
-	return tier === 'webgl2' || report.webgpu.features.includes('shader-f16') ? PERMUTATION_HALF : 0;
-}
-
-/**
  * The draw path of a tier and why: WebGL2 always draws directly, `?direct=on` or `?direct=off`
  * forces a WebGPU path, and otherwise the start-up probe's answer holds. The probe draws directly
  * only on an Apple GPU in WebKit that it measured faster that way.
@@ -581,7 +569,9 @@ export function readsVertexTextures(tier: Tier, report: DeviceReport): boolean {
  * the 8-bit path, so tests reach every route. `freshShaders` makes the browser compile every
  * shader again, as on a first visit. `compression` limits the compressed texture families,
  * as on a device with fewer. `cells` off makes the core cull without grid cells, for benchmarks.
- * `derivedCache` off makes every load make its data again, to time the cache against it.
+ * `unseen` off keeps a draw of every bucket in each view's bundles, seen or not, for pages that
+ * compare what leaving the unseen buckets out saves. `derivedCache` off makes every load make its
+ * data again, to time the cache against it.
  */
 export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOptions): CoreDevice {
 	const outputs = {
@@ -591,7 +581,6 @@ export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOpti
 	};
 	const output = outputs[options.antialias];
 	const toneMap = output.sceneColor === FORMAT_CANVAS ? PERMUTATION_TONE_MAP : 0;
-	const half = halfPrecision(tier, report, options.half);
 	const common = {
 		parallelCompile: options.parallelCompile,
 		freshShaders: options.freshShaders,
@@ -609,6 +598,7 @@ export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOpti
 			screen: options.hdrScreen ?? onHdrScreen,
 		}),
 		cellCulling: options.cells,
+		leaveOutUnseen: options.unseen,
 		joinEffects: options.join,
 		depthPrepass: options.depthPrepass,
 		prepassColor: PREPASS_COLOR_CODES[options.prepassColor ?? 'none'],
@@ -636,7 +626,7 @@ export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOpti
 			sharedUploads: true,
 			multiDraw: false,
 			depth: 'reversed',
-			shaderBits: toneMap | half,
+			shaderBits: toneMap,
 			indexInstances: tier === 'webgpu' && options.indexInstances,
 			...common,
 		};
@@ -657,7 +647,7 @@ export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOpti
 			!options.copyUploads && uploads !== null && uploads.bufferSubData && uploads.texSubImage2D,
 		multiDraw,
 		depth: webgl2Depth(gl.extensions.EXT_clip_control === true, options.depth),
-		shaderBits: (multiDraw ? PERMUTATION_DRAW_INDEX : 0) | toneMap | half,
+		shaderBits: (multiDraw ? PERMUTATION_DRAW_INDEX : 0) | toneMap,
 		indexInstances: false,
 		...common,
 	};

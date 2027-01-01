@@ -131,7 +131,7 @@ impl Pipeline {
 }
 
 /// One variant of an entry shader: a build for each combination of its permutation bits.
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Variant {
     /// Shader defs that are true in every build of the variant.
@@ -479,11 +479,6 @@ fn check_variant(errors: &mut Vec<String>, key: &str, variant: &Variant) -> bool
         if variant.defs[..index].contains(def) {
             errors.push(format!("{key}.defs lists \"{def}\" twice."));
         }
-    }
-    if variant.permutations.iter().any(|bit| bit == "HALF") && variant.targets.len() > 1 {
-        errors.push(format!(
-            "{key} has the HALF permutation bit and more than one target. Its WGSL builds use 16-bit floats, which GLSL does not have, so give WebGPU and WebGL2 a variant each."
-        ));
     }
     let mut known = true;
     for (index, bit) in variant.permutations.iter().enumerate() {

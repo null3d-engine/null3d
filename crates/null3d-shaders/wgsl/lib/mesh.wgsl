@@ -4,7 +4,7 @@ enable draw_index;
 #import null3d::fog::{fog_color, fog_factor}
 #import null3d::globals::{Frame, Material, MaterialCoatSheen, MaterialRow, MaterialTransmission, clip_with_jitter}
 #import null3d::lighting::{ambient_irradiance}
-#import null3d::sky_scattering::{aerial_perspective}
+#import null3d::sky_scattering::{aerial_perspective, aerial_transmittance, fog_color_sky}
 #import null3d::tonemap
 #import null3d::vertex::{OUTSIDE_CLIP, Transform, to_clip, transform_direction}
 #import null3d::vertex::{transform_mirrored, transform_normal, transform_point}
@@ -209,10 +209,12 @@ struct InstanceBucket {
     /// The level of detail that the bucket draws. The vertex shader reads none of it, but the
     /// record's stride holds it.
     level: u32,
-    /// The size of a median leaf card of the bucket's mesh, 0 for none, and the least share of its
-    /// cards that draws. The vertex shader reads none of them, but the record's stride holds them.
+    /// The size of a median leaf card of the bucket's mesh, 0 for none, the least share of its
+    /// cards that draws, and the least share that the crown's width asks for. The vertex shader
+    /// reads none of them, but the record's stride holds them.
     card_size: f32,
     card_floor: f32,
+    card_width_floor: f32,
     /// The copies that the bucket's slice holds. The vertex shader reads none of it, but the
     /// record's stride holds it.
     capacity: u32,
@@ -433,7 +435,29 @@ fn material_of(raw: u32) -> Material {
     let volume = textureLoad(materials, vec2u(18u, id), 0);
     m.least_radiance = volume.z;
     m.coverage_shift = volume.w;
+#ifdef MAPS
+    let light_bake = textureLoad(materials, vec2u(19u, id), 0);
+    m.hex_strength = light_bake.z;
+    m.hex_scale = light_bake.w;
+#endif
     return m;
+#else
+#ifdef MAPS
+    return Material(
+        materials[id].color,
+        materials[id].emissive,
+        materials[id].surface,
+        materials[id].strengths,
+        materials[id].uv_u,
+        materials[id].uv_v,
+        materials[id].maps,
+        materials[id].more_maps,
+        materials[id].specular,
+        materials[id].volume.z,
+        materials[id].volume.w,
+        materials[id].light_map_bake.z,
+        materials[id].light_map_bake.w,
+    );
 #else
     return Material(
         materials[id].color,
@@ -448,6 +472,7 @@ fn material_of(raw: u32) -> Material {
         materials[id].volume.z,
         materials[id].volume.w,
     );
+#endif
 #endif
 }
 
@@ -465,9 +490,9 @@ fn material_translucency(raw: u32) -> vec4f {
 }
 #endif
 
-#ifdef SUBSURFACE
 /// The scatter distances of material `id`: each channel's share of the scatter radius, then the
-/// radius. Only the skin pass's builds read them.
+/// radius. Only the skin pass's builds and the parts read them, and
+/// the build drops this from the others.
 fn material_subsurface(raw: u32) -> vec4f {
     let id = material_id(raw);
 #ifdef WEBGL2
@@ -476,8 +501,6 @@ fn material_subsurface(raw: u32) -> vec4f {
     return materials[id].subsurface;
 #endif
 }
-#endif
-
 /// The values of material `id` that let light through, and its volume's: only the builds that let
 /// light through, or through a thin surface, call it, and the build drops it from the others.
 fn material_transmission(raw: u32) -> MaterialTransmission {
@@ -618,12 +641,61 @@ fn material_occlusion_direct(raw: u32) -> f32 {
 #endif
 }
 
+#ifdef TINT
+/// The linear color that tints the light a shadow caster lets through, from material `id`.
+fn material_shadow_transmission(raw: u32) -> vec3f {
+    let id = material_id(raw);
+#ifdef WEBGL2
+    return textureLoad(materials, vec2u(20u, id), 0).rgb;
+#else
+    return materials[id].shadow_transmission.rgb;
+#endif
+}
+
+/// The thickness of material `id`'s volume in the mesh's own units.
+fn material_shadow_thickness(raw: u32) -> f32 {
+    let id = material_id(raw);
+#ifdef WEBGL2
+    return textureLoad(materials, vec2u(9u, id), 0).y;
+#else
+    return materials[id].transmission.y;
+#endif
+}
+
+/// The color white light takes after it travels the attenuation distance through material `id`'s
+/// volume, then that distance, 0 for a volume that absorbs nothing.
+fn material_shadow_attenuation(raw: u32) -> vec4f {
+    let id = material_id(raw);
+#ifdef WEBGL2
+    return textureLoad(materials, vec2u(10u, id), 0);
+#else
+    return materials[id].attenuation;
+#endif
+}
+#endif
+
 /// The texel of a material's row where the transforms of the maps of the row slots from the second
 /// up start, two texels for each.
-const MATERIAL_MAP_UV_TEXEL: u32 = 20u;
+const MATERIAL_MAP_UV_TEXEL: u32 = 21u;
+
+/// The packed amounts of material `id`'s surface mask rules: 0 without a mask, and otherwise 1 plus
+/// the amounts of moss, dirt, rust and wear, six bits each from the lowest bits up. The value takes the
+/// spare fourth float of the row that gives u to the occlusion map, whose slot is 3.
+fn material_surface_masks(raw: u32) -> u32 {
+    let id = material_id(raw);
+#ifdef WEBGL2
+    return u32(textureLoad(materials, vec2u(MATERIAL_MAP_UV_TEXEL + 4u, id), 0).w);
+#else
+    return u32(materials[id].map_uv[4].w);
+#endif
+}
+
+/// The texel of a material's row that holds its wetness values.
+const MATERIAL_WETNESS_TEXEL: u32 = 39u;
 
 /// The two rows of a 2 x 3 matrix that places a map on the texture coordinates: the row that gives
-/// u, then the row that gives v. Each row's fourth float is a spare.
+/// u, then the row that gives v. Each row's fourth float is a spare, except the one that holds the
+/// amounts of the surface mask rules (`material_surface_masks`).
 struct MapUvRows {
     u: vec4f,
     v: vec4f,
@@ -639,6 +711,18 @@ fn material_map_uv(raw: u32, slot: u32) -> MapUvRows {
 #else
     let at = (slot - 1u) * 2u;
     return MapUvRows(materials[id].map_uv[at], materials[id].map_uv[at + 1u]);
+#endif
+}
+
+/// The wetness of material `id`: the wet amount away from a water level, the world height of a
+/// water surface, the inverse of the band above it over which the surface dries, and the packed
+/// porosity and soaked roughness. A material that never asked for wetness reads zeroes.
+fn material_wetness(raw: u32) -> vec4f {
+    let id = material_id(raw);
+#ifdef WEBGL2
+    return textureLoad(materials, vec2u(MATERIAL_WETNESS_TEXEL, id), 0);
+#else
+    return materials[id].wetness;
 #endif
 }
 
@@ -702,7 +786,36 @@ fn fogged(c: vec3f, relative: vec3f, m: Material) -> vec3f {
     if (factor == 0.0) {
         return hazed;
     }
-    return mix(hazed, fog_color(frame.fog, relative, frame.sun_direction.xyz, frame.sun_color.xyz), factor);
+    return mix(hazed, fog_light(relative, factor), factor);
+}
+
+/// The exposed light that the fog sends toward the camera in front of a point at `relative`, whose
+/// fog hides `factor` of it. It is a part of the shaders (null3d::object_parts): until a scene's
+/// fog takes the sky's color, it gives the fog's own color with the sun's glow.
+fn fog_light(relative: vec3f, factor: f32) -> vec3f {
+#ifdef OBJECT_PARTS
+    return fog_color_sky(
+        frame.fog,
+        relative,
+        frame.sun_direction.xyz,
+        frame.sun_color.xyz,
+        frame.aerial,
+        factor,
+    );
+#else
+    return fog_color(frame.fog, relative, frame.sun_direction.xyz, frame.sun_color.xyz);
+#endif
+}
+
+/// The share of a surface's light that `fogged` lets through the haze and the fog, in each channel,
+/// without the light that the air adds. A decal that changes the light of the surface under it
+/// takes this share, as that surface already holds the air's own light.
+fn clear_share(relative: vec3f, m: Material) -> vec3f {
+    if ((u32(m.strengths.z) & NO_FOG) != 0u) {
+        return vec3f(1.0);
+    }
+    let hazed = aerial_transmittance(frame.aerial, relative, frame.fog.mirror);
+    return hazed * (1.0 - fog_factor(frame.fog, relative));
 }
 
 /// True when a map's layer, as a material's row holds it, draws: its image is on the GPU.

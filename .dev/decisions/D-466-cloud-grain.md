@@ -176,7 +176,7 @@ of 256 steps draws them darker still, so the fixed maps stand nearer the true li
   evenly over each square of pixels. Each frame moves every start by the golden ratio's share of a
   step, so the frames' starts cover the step evenly.
 - **The steps.** A ray's step count grows as its slant lengthens toward the horizon, up to twice
-  the preset's steps. Each step adds the light that its length can hold, so few steps and many
+  the preset's steps. [D-585](D-585-heaped-clouds.md) raised that to 128 steps for High and Ultra. Each step adds the light that its length can hold, so few steps and many
   converge on the same clouds.
 - **The history.** A full-screen step before the camera's opaque pass blends the frame's march into
   one of two histories. It finds the last frame's pixel by direction, since the clouds stand at the

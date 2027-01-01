@@ -22,11 +22,13 @@ function setup() {
 		},
 		setFog: () => 0,
 		setFogVolume: () => 0,
+		setFogVolumes: () => 0,
 		setDecalLayers: () => 0,
 		setGroundCells(...values: unknown[]) {
 			calls.push(values);
 			return 0;
 		},
+		clearHeightMap: () => 0,
 	};
 	const core = new CoreMemory(withCallValues(glue, memory) as unknown as CoreGlue, memory);
 	return { calls, scene: new Scene(core, { frame: 1 }, false) };

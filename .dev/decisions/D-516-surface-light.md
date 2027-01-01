@@ -122,7 +122,7 @@ The mean brightness of the whole picture, as red, green and blue levels of 255. 
 
 How the data was produced: each view was drawn with and without the rough light, at the same moment of the scene, and the levels of all pixels were averaged. No scene turned too bright, so none needed another exposure.
 
-Area lights keep Lambert's law. Their light comes from many directions at once, which evens the effect out, and the integral has no closed form for this model.
+Area lights average the same rule over the light (D-547). A tube uses the rectangle through its axis, so it takes the same rule.
 
 ## Warm corners
 

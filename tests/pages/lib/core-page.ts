@@ -109,6 +109,7 @@ export async function startCorePage(
 			false,
 			false,
 			16,
+			true,
 			1,
 		),
 	);

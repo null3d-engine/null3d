@@ -1,5 +1,5 @@
 // The Creek's look as one setting: its own tone curve, set with its stage, and its air, which the
-// stage hands the scene's fog: thin over the garden in the sky's cool color, and growing with
+// stage hands the scene's fog: thin over the garden in the sky's own color, and growing with
 // distance over the cloud sea. The air's share of a pixel follows the engine's height fog (fog.wgsl).
 import { expect, test } from 'bun:test';
 import { HOURS, moodMix, moodShare } from '../../lib/stage';
@@ -10,7 +10,7 @@ import { AIR, createCreekStage, STAGE, TONE_CURVE } from './look';
 import { WIDE } from './route';
 
 interface Fog {
-	color: readonly number[];
+	color?: readonly number[];
 	density: number;
 	height?: number;
 	heightFalloff?: number;
@@ -26,7 +26,7 @@ function staged() {
 			setBackground() {},
 			setEnvironment() {},
 			setFog: (fog: Fog | null) => {
-				last.fog = fog && { ...fog, color: [...fog.color] };
+				last.fog = fog && { ...fog };
 			},
 		},
 		post: {
@@ -67,7 +67,7 @@ test('the Creek sets its own tone curve, with a gentler color boost than the pun
 	expect(boost, 'the color boost').toBeGreaterThanOrEqual(1);
 });
 
-test("the stage hands the scene the Creek's air: from the cloud's tops, thinning above them, cool", () => {
+test("the stage hands the scene the Creek's air: from the cloud's tops, thinning above them, in the sky's color", () => {
 	const { stage, last } = staged();
 	stage.set('Midday');
 	for (let k = 0; k < 240; k++) stage.update(1 / 60);
@@ -75,10 +75,7 @@ test("the stage hands the scene the Creek's air: from the cloud's tops, thinning
 	expect(fog.height).toBe(CLOUD_TOP);
 	expect(fog.heightFalloff).toBe(AIR.falloff);
 	expect(fog.density).toBeCloseTo(AIR.density * (STAGE.haze?.Midday ?? 1), 6);
-	const [r, g, b] = fog.color as [number, number, number];
-	expect(b, "the sky's cool color").toBeGreaterThan(r);
-	expect(g, 'no green or magenta cast').toBeGreaterThanOrEqual(r);
-	expect(g, 'no green or magenta cast').toBeLessThanOrEqual(b);
+	expect(fog.color, "the sky's own color").toBeUndefined();
 });
 
 test('the air grows with distance over the garden and builds over the cloud sea', () => {

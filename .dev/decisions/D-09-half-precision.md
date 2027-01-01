@@ -1,8 +1,8 @@
-# D-09: Half precision on phones
+# D-09: No half precision in the shaders
 
-Status: decided by the rule: half precision stays off on both paths. Built: the HALF builds and `?half=on`, which keeps half precision for measurement. The iPad's image check with half precision on has too few pages to judge, and cannot change the decision. Task: M1-H5. Test: T-22.
+Status: decided by the rule and by the owner's ruling. Built: the scene shaders do all of their color math in 32-bit floats, and no build, page switch or engine option uses half precision. Task: M1-H5. Test: T-22.
 
-Summary: Color math at half precision sits behind `?half=on`, and stays off on both paths. No GPU saved 5%. The iPad's WebGPU saved 1.5% in S4 and lost 1% in S3, and the S24+ showed no gain and failed one image test.
+Summary: The engine draws all color at full precision. Half precision saved 1.5% of the GPU time in one scene on an iPad and cost 1% in another, and a Galaxy S24+ showed no gain, against the 5% that the rule needs. It doubled the builds of the lit shaders.
 
 ## Question
 
@@ -15,31 +15,24 @@ Turn half precision on by default for a GPU path when both of these hold:
 - It saves at least 5% of the GPU time of S3 or S4 on a device of that path. It costs time on no device of that path. On WebGPU the iPad measures GPU time with timestamp queries. WebGL2 has no GPU timers on phones, so the S24+ and the iPad measure frame time where the GPU sets the frame rate.
 - Every image test passes with it on that path. That holds on a Mac in Chrome, on its GPU and on SwiftShader, and on the device at the device tolerance.
 
-The engine cannot choose by GPU name (hard rule 14), so the choice is per GPU path. Otherwise, half precision stays off, and `?half=on` keeps it for measurement.
+The engine cannot choose by GPU name (hard rule 14), so the choice is per GPU path. An option that no path turns on stays only while its cost is small.
 
-## What half precision covers
+## What was measured
 
-The HALF permutation bit is a bit that the device fixes, like the draw index and tone mapping in the shader. Its builds load from device modules of their own, so a page downloads only one set.
-
-- The library module `null3d::half` holds the color math at half precision. That is the direct light of a PBR surface (GGX, Smith visibility and Schlick's Fresnel), and the ambient light. It is also the ACES, AgX and Neutral tone mapping curves, and sRGB encoding. Each function takes and returns 32-bit values, with the name of its full precision twin in `null3d::lighting` or `null3d::color`, so the templates switch modules by their imports.
-- The standard material (`lit`), its texture maps (`standard_maps`) and the final pass have HALF builds. Their positions, light distances, shadow lookups and fog depth stay at full precision. The unlit materials do no lighting, so they have no HALF builds, and custom materials build without HALF, so their builds stay half as many.
-- WGSL builds of HALF get the module as written. Every other build gets it with 32-bit floats, and in GLSL each of its functions and constants sits between `precision mediump float;` and `precision highp float;`.
-- The 16-bit GGX distribution takes 1 minus the squared cosine from a cross product, as Filament does. The usual form loses its digits near the highlight's peak. Values that could pass the largest 16-bit float, 65504, are clamped first, because an infinite light turns into NaN in the tone mapping.
-- The direct light's GGX terms take a roughness of at least 0.089, as Filament's half precision path does (M2-R12). They use roughness to the fourth power, which must stay above the smallest normal 16-bit float, about 6.1e-5. At the full precision floor of 0.045, roughness to the fourth is 4.1e-6, which 16-bit floats cannot hold. A smoother surface draws the highlight of the floor's roughness.
-- The tone mapping curves take a color whose brightest channel is at most 16,384. A brighter color scales down until it fits, which keeps its hue. ACES then limits each value after its input matrix at 200, because its fit squares that value. At 200 the fit is within 0.3% of its limit. AgX runs its contrast curve at full precision, because the curve's large terms cancel, and 16-bit floats lose too many digits there.
-- Two simpler limits were rejected. A clip of each channel at 64 before every curve costs color. Take the tone mapping scene at 16 times its exposure, on CI's software GPU. Under AgX, the clip draws colored tiles 4.7 steps of 255 from full precision, and under Neutral 6.8 steps. The tiles move toward white or another hue. A scale at 64 keeps the hue, but it draws worse. A model of the three curves on the same tiles puts it up to 11 steps away, against up to 8 for the clip. The limits above draw 0 steps away in that model. AgX's contrast curve at 16-bit floats draws up to 10 steps away on a Mac's GPU, at any brightness. The tone mapping spec compares half and full precision on those bright tiles, on every path.
-- `?half=on` asks for half precision and `?half=off` keeps full precision. WebGPU takes it only where the adapter offers `shader-f16`, and then asks the device for that feature. `engine.capabilities.halfPrecision` says what the engine took.
+The measured builds did this math in 16-bit floats: the direct light of a PBR surface (GGX, Smith visibility and Schlick's Fresnel), the ambient light, the ACES, AgX and Neutral tone mapping curves, and sRGB encoding. The standard material, its texture maps and the final pass had such builds. Positions, light distances, shadow lookups and fog depth stayed at full precision, and so did unlit and custom materials.
 
 ## Data
 
+The runs used builds that held the option: the switches `?half=on` and `?half=off`, and benchmark pages whose names end in `-half`. The engine no longer has them.
+
 ### Image tests
 
-`NULL3D_SWITCHES=half=on bun run test:images` gives every page `?half=on`. Chrome on a MacBook Pro M5 Max drew with half precision on all three tiers. SwiftShader drew with it on WebGL2 only, because its WebGPU adapter has no `shader-f16`.
+`NULL3D_SWITCHES=half=on bun run test:images` gave every page `?half=on`. Chrome on a MacBook Pro M5 Max drew with half precision on all three tiers. SwiftShader drew with it on WebGL2 only, because its WebGPU adapter has no `shader-f16`.
 
 - SwiftShader (`CI=1`): all 299 tests passed.
-- A Mac's GPU: 285 of 299 passed. S4 failed on each tier, by the same share of pixels as with half precision off: 0.300%, 0.174% and 0.180%. Its references on main did not match a Mac at that commit. The other 11 failures were the tests that allow no change of color. These are the scenes 100 km and 1,000 km out, which compare with the image at the origin, and the debug drawing test. Half precision changed 0.2% to 6.6% of their pixels, nearly all by one step of 255, below the output's dither. Those tests check positions, which stay at full precision, so they keep `?half=off`, and they pass.
-- Six tests also draw with `?half=on` in every run, against their own test's references: `standard-grid-half`, `standard-maps-half`, `lights-16-half`, `shadows-half`, `tone-agx-half` and `tone-aces-8-bit-half`. All pass on both reference sets.
-- The S24+ in Chrome 154 ran the device checks with `--switches half=on` (run `20261002-211135-checks`). It has no WebGPU, so it drew WebGL2 only. 202 of its 203 checks passed. 138 of its 168 WebGL2 image tests drew at `mediump`, and the rest keep `?half=off`.
+- A Mac's GPU: 285 of 299 passed. S4 failed on each tier, by the same share of pixels as with half precision off: 0.300%, 0.174% and 0.180%. Its references on main did not match a Mac at that commit. The other 11 failures were the tests that allow no change of color. These are the scenes 100 km and 1,000 km out, which compare with the image at the origin, and the debug drawing test. Half precision changed 0.2% to 6.6% of their pixels, nearly all by one step of 255, below the output's dither. Those tests check positions, which stay at full precision, so they drew with `?half=off`, and they passed.
+- Six tests also drew with `?half=on` in every run, against their own test's references: the standard material's grid and maps, 16 lights, cascaded shadows, AgX, and ACES on the 8-bit path. All passed on both reference sets.
+- The S24+ in Chrome 154 ran the device checks with `--switches half=on` (run `20261002-211135-checks`). It has no WebGPU, so it drew WebGL2 only. 202 of its 203 checks passed. 138 of its 168 WebGL2 image tests drew at `mediump`, and the rest kept `?half=off`.
 - The one failure was `shadows-cascades-1`: 0.508% of its pixels differed from the reference, and the device tolerance allows 0.5%. Half precision moved every shadow test further from its reference. In a run at full precision on the S24+ (`20261002-133711-checks`), the shadow tests differed by 0.17%. With half precision on, they differed by 0.25% to 0.51%.
 
 ### A Mac
@@ -91,32 +84,32 @@ On WebGL2 the iPad has no GPU timer. Without #212, Safari's WebGL2 frames are bo
 
 ### The iPad's image tests with half precision on
 
-Not judged. In the device checks with `--switches half=on` (run `20261003-002947-checks`), 23 of the 107 image pages passed. The other 84 never drew: Safari refused the engine's shared memory (E1109). No page failed on its pixels, but 23 pages are too few to judge. A rerun with #223, which frees the job workers' memory when a page leaves, can judge them. No result can turn half precision on, because the iPad showed no saving.
+Not judged. In the device checks with `--switches half=on` (run `20261003-002947-checks`), 23 of the 107 image pages passed. The other 84 never drew: Safari refused the engine's shared memory (E1109). No page failed on its pixels, but 23 pages are too few to judge. No result could turn half precision on, because the iPad showed no saving.
 
 ## Decision
 
-- WebGL2: half precision stays off. On the S24+ it showed no gain, and one image test failed with it on. On the iPad, S4's frames took about 5% longer with it.
-- WebGPU: half precision stays off. The iPad is the only device in the lab with WebGPU and `shader-f16`. There it saved 1.5% of S4's GPU time on average, against the 5% that the rule needs. It cost S3 about 1%. So it gives no gain on either scene. A Mac's 6% saving in S3 does not count, because a Mac is no phone.
+- WebGL2: full precision. On the S24+, half precision showed no gain, and one image test failed with it on. On the iPad, S4's frames took about 5% longer with it.
+- WebGPU: full precision. The iPad is the only device in the lab with WebGPU and `shader-f16`. There half precision saved 1.5% of S4's GPU time on average, against the 5% that the rule needs. It cost S3 about 1%. A Mac's 6% saving in S3 does not count, because a Mac is no phone.
+- No option for it. A second value of a bit that the device fixes doubled the builds of the standard material and the final pass: 12 device modules in place of 6, and 261 GLSL programs on the shaders page in place of 163 when it was built. Each later feature of the lit shaders doubled with them. The shader compiler, the engine and the tests also carried a second copy of the lighting and tone mapping math.
 
-`?half=on` keeps half precision on both paths for measurement. A new phone or tablet GPU can be measured with the same two runs.
+## Options rejected
 
-T-22 is closed by this decision. The iPad's image check cannot change it, because no device met the speed half of the rule.
+- **Half precision for measurement only, behind `?half=on`.** The engine had it for a time. It cost the builds, the second copy of the math and the tests of both, and no phone or tablet showed a gain that the rule accepts.
+- **Half precision for a GPU that gains from it.** The engine cannot choose by GPU name, and the one GPU of the lab with double the rate for 16-bit floats saved 1.5%.
 
 ## How three.js handles it
 
-three.js's WebGL renderer takes a `precision` option, `highp`, `mediump` or `lowp`, and a material can set its own. The choice applies to the whole shader: positions, depth and shadow lookups as well as color. The default is `highp` where the device supports it.
-
-null3D keeps positions, light distances, shadow lookups and fog depth at full precision on every setting. Only the color math can drop to half precision. Even this narrow use gave no gain on the lab's phone and tablet. On the phone, it also moved the shadow images further from their references. So both GPU paths draw at full precision, as three.js does by default.
+three.js's WebGL renderer takes a `precision` option, `highp`, `mediump` or `lowp`, and a material can set its own. The choice applies to the whole shader: positions, depth and shadow lookups as well as color. The default is `highp` where the device supports it. So null3D draws at full precision, as three.js does by default.
 
 ## Consequences
 
-- The HALF builds double the builds of the standard material and the final pass. They make 12 device modules in place of 6, and the shaders page compiles 261 GLSL programs in place of 163. A page downloads one module.
-- The shader build lets library modules use 16-bit floats. Entry shaders and custom materials may not, as `shaders/wgsl-rules` says.
-- If half precision ships on a path, `guides/performance` describes it, and the image references of that path are drawn with it.
+- Entry shaders, the engine's library modules and custom materials use no 16-bit floats. The shader build refuses them, as `shaders/wgsl-rules` says.
+- The engine asks for no `shader-f16`.
+- Bit 8,192 of the permutation word has no meaning. The other bits keep their values, so a recorded shader list stays valid.
+- To measure half precision on a new GPU, build it on a branch, with the math written as vectors: the Mali and Xclipse GPUs below gain only from vector math.
 
 ## Half precision rates on phone and tablet GPUs
 
 Apple GPUs before the A15, the iPad's A12X among them, run 16-bit floats at twice the rate of 32-bit floats. From the A15 and the M1 on, the rates are equal ([metal-benchmarks](https://github.com/philipturner/metal-benchmarks/blob/main/README.md)). So the iPad's WebGPU run measured a double-rate GPU, and half precision saved only 1.5% there.
 
 - The Mali-G715 of the Pixel 9 also runs 16-bit floats at twice the rate, but only in vector math ([Arm GPU Best Practices](https://documentation-service.arm.com/static/67a62b17091bfc3e0a947695)). The S25's Adreno 830 rate is a vendor family claim, not a measurement. The S24+'s Xclipse 940 gains only from packed math.
-- A re-measure is low priority (prototype L5 of the [technique review](../technique-review.md#prototypes)). It runs on BrowserStack's Pixel 9, with the half math written as vectors. It repeats the shadow image test that failed at 0.508% on the S24+.

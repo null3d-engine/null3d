@@ -36,6 +36,9 @@ export const MERGE_RULE_SINCE = '2026-10-15T14:28:48+0800';
  * The owner widened this set, answering a request that named the forty-three merges bringing the
  * vegetation branches into the range, in their words: "they're in" (D-359). The work each of those
  * merges resolved stays on the branch, and the rule holds for every merge made from now on.
+ *
+ * The owner then admitted one merge of the heaped clouds' branch (D-585). It was already pushed when
+ * the check first reached it, and a rewrite would have replaced the commits of two machines.
  */
 export const KNOWN_MERGES: ReadonlySet<string> = new Set([
 	'69cfc974716cd5db7a97407df87bddbfa1155865', // Merge commit '5f4aa0104' into release work
@@ -91,6 +94,7 @@ export const KNOWN_MERGES: ReadonlySet<string> = new Set([
 	'd098c3cb662b878e37ca011b0ceaffbedd381a3c', // Merge remote-tracking branch 'origin/pkg/s0' into pkg/sedge — 61 words
 	'951f8d690c4ab0e35081031a98483ba36ee3e802', // chore(vegetation): merge pkg/s0 and state the fork view's limits — 99 words
 	'e8c4d752da8980a006acaac98561dbf228995f60', // Merge remote-tracking branch 'origin/pkg/s0-bark' into pkg/s0 — 62 words
+	'156e13c4ceeeae3dbdb48cabe386682c8d8d8151', // Merge branch 'main' into claude/funny-ramanujan-7d2d75 — 299 words (D-585)
 	'7f11fa690042421df151ed630617ac1b09aee0c7', // Merge branch 'worktree-agent-a1d0dbe12ec441dcc' into pkg/r1 — 4481 words
 ]);
 

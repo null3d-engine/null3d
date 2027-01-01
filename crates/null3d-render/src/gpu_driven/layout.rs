@@ -33,6 +33,7 @@ use null3d_gpu::drawlist::{
 };
 
 use super::ids;
+use super::seen::Seen;
 use super::skin::{SkinnedObject, SkinnedPart, Skinning};
 use crate::caster_shapes::CasterShapes;
 use crate::cells::{CellCulling, CellMask, CellOrder, MOVING};
@@ -332,6 +333,9 @@ pub(super) struct Bucket {
     /// marks the parts that nothing hides, after `pipeline` marked every part. In the casters'
     /// layout, the pipeline that draws into the shadow atlas's tiles, or 0 while the tiles are off.
     pub(super) prepass: u32,
+    /// The id of the render pipeline that draws into the shadow tint map, or 0 while no material
+    /// casts a tinted shadow.
+    pub(super) tint: u32,
     /// True when that pipeline is the bucket's own template's, which reads the frame group and the
     /// maps' group as the shading does, and false for the depth template's.
     pub(super) prepass_own: bool,
@@ -799,7 +803,7 @@ pub(super) struct Layout {
     /// occlusion culling.
     occluder_pass: bool,
     /// The layer mask of every source.
-    source_layers: Vec<u32>,
+    pub(super) source_layers: Vec<u32>,
     /// The texel of the ranges texture that every source reads: its start and end distance, its own
     /// local radius, which 0 leaves to its bucket's sphere, then a word that nothing reads.
     source_ranges: Vec<[f32; RANGE_FLOATS]>,
@@ -813,7 +817,7 @@ pub(super) struct Layout {
     scene_layers_default: bool,
     /// The bucket of every scene slot whether it is shown or not, or `HIDDEN` for a slot with no
     /// mesh or material.
-    home_buckets: Vec<u32>,
+    pub(super) home_buckets: Vec<u32>,
     /// The sources that are scene slots: the rows that `home_buckets` and the scene's world
     /// buffers hold. The sources after them are batch rows.
     pub(super) scene_rows: u32,
@@ -835,6 +839,8 @@ pub(super) struct Layout {
     /// The sources whose home bucket `marks` marks [`FIXED`], in source order: the count visits
     /// them only while a loader watches staged levels.
     pub(super) fixed_sources: Vec<u32>,
+    /// The buckets that each view sees, which its bundles hold.
+    pub(super) seen: Seen,
     /// Working lists of a build's choice of the sets that it fixes: which buckets another bucket
     /// links to, and the buckets of one set.
     linked: Vec<bool>,
@@ -960,6 +966,7 @@ impl Layout {
         }
         use_.add(self.object_ranges.memory_use());
         use_.add(self.order.memory_use());
+        use_.add(self.seen.memory_use());
     }
 
     /// Bytes of each view's compacted instance buffer for this layout: a copy for each slot of the
@@ -1277,9 +1284,11 @@ impl Layout {
     /// Marks [`FIXED`] the level sets whose slices can hold every source of the set in each of
     /// their buckets within the layout's room for fixed slots in all, in bucket order. The build gives
     /// each bucket of a set a slot for every source of the set, so such a set never outgrows its
-    /// slices, and the frames count none of its copies. Its levels' draws stay in the bundles
-    /// while they hold no copy. A set with pieces or a tree of cluster patches stays counted:
-    /// its idle levels leave many draws out.
+    /// slices, and the frames count none of its copies. Its buckets follow the same per-view test
+    /// as other buckets of their size: a bucket of at most
+    /// [`MOST_TESTED`](super::seen::MOST_TESTED) sources is tested against each view, and one of
+    /// more sources stays in every bundle. A set with pieces or a tree of cluster patches stays
+    /// counted: its idle levels leave many draws out.
     fn fix_small_sets(&mut self) {
         let buckets = self.buckets.len();
         // A set's base bucket is a level's bucket that no other bucket links to.
@@ -1599,10 +1608,14 @@ impl Layout {
                 } else {
                     bounds
                 };
-                // The motion template reads its material only to test a mask.
+                // The motion template reads its material only to test a mask, and an unmasked
+                // caster reads its material only while the frame draws the shadow tint map.
                 let unmasked_motion = key.template == template::MOTION
                     && key.permutation & permutation::ALPHA_MASK == 0;
-                let material = if key.template == template::SHADOW_DEPTH
+                let unmasked_caster =
+                    key.template == template::SHADOW_DEPTH && drawn == Drawn::Casters;
+                let material = if (key.template == template::SHADOW_DEPTH
+                    && !(unmasked_caster && shadows.tint.is_some()))
                     || drawn == Drawn::Outlined
                     || drawn == Drawn::Tone
                     || unmasked_motion
@@ -1627,6 +1640,7 @@ impl Layout {
                 Drawn::Subsurface => skin_key(pipeline)?,
                 _ => pipeline,
             };
+            let pipeline = settings.lookup_key(pipeline, material);
             Some((pipeline, group, page, mesh, material, bounds))
         };
         let world = scene.world(parity);
@@ -1928,7 +1942,8 @@ impl Layout {
                             pipeline: DrawKey,
                             material: u32,
                             targets: PassTargets,
-                            prepass: Prepass| {
+                            prepass: Prepass|
+         -> (u32, u32, u32) {
             match drawn {
                 // The outlined layout's buckets draw with both pipelines of the outline mask.
                 Drawn::Outlined => {
@@ -1936,25 +1951,29 @@ impl Layout {
                     (
                         pipelines.id(every.in_pass(targets)),
                         pipelines.id(visible.in_pass(targets)),
+                        0,
                     )
                 }
                 Drawn::Casters => shadows.pipelines(pipelines, pipeline),
                 // The camera's passes never draw a surface that only casts shadows.
-                Drawn::Scene if settings.only_casts(material) => (0, 0),
+                Drawn::Scene if settings.only_casts(material) => (0, 0, 0),
                 Drawn::Scene => {
                     let custom = depth_of(pipeline, material);
                     // The masked build runs the material's own surface function, so it also drops
                     // the pixels that the function discards.
                     let follows = custom.cuts_mask || !settings.materials().shapes_depth(material);
-                    pipelines.opaque_with(pipeline, targets, prepass.if_on(follows), custom)
+                    let (a, b) =
+                        pipelines.opaque_with(pipeline, targets, prepass.if_on(follows), custom);
+                    (a, b, 0)
                 }
                 Drawn::Motion | Drawn::Subsurface | Drawn::Tone => {
-                    (pipelines.id(pipeline.in_pass(targets)), 0)
+                    (pipelines.id(pipeline.in_pass(targets)), 0, 0)
                 }
             }
         };
         let pipelines_of = |pipelines: &mut PipelineCache, pipeline: DrawKey, material: u32| {
-            pipelines_in(pipelines, pipeline, material, targets, prepass)
+            let (a, b, _) = pipelines_in(pipelines, pipeline, material, targets, prepass);
+            (a, b)
         };
         let alone = drawn == Drawn::Scene && builds.alone;
         // A bucket that fades with a build that can never draw leaves its levels to switch at once.
@@ -1988,9 +2007,10 @@ impl Layout {
                 } else {
                     pipeline
                 };
-                let (first, second) = pipelines_in(pipelines, pipeline, material, targets, prepass);
+                let (first, second, tint) =
+                    pipelines_in(pipelines, pipeline, material, targets, prepass);
                 let alone = next.alone.then(|| pipelines.alone(first, second));
-                let ids = [first, second, alone.unwrap_or(0)];
+                let ids = [first, second, tint, alone.unwrap_or(0)];
                 self.coming.extend(ids.into_iter().filter(|&id| id != 0));
             }
         }
@@ -2236,30 +2256,31 @@ impl Layout {
                 (0, false)
             };
             // The mask's second pipeline binds as the depth template does.
-            let (pipeline, prepass, prepass_own) = match drawn {
-                Drawn::Scene if unseen => (0, 0, false),
+            let (pipeline, prepass, prepass_own, tint) = match drawn {
+                Drawn::Scene if unseen => (0, 0, false, 0),
                 Drawn::Outlined => {
                     let (every, visible) = mask_keys(pipeline);
                     (
                         pipelines.id(every.in_pass(targets)),
                         pipelines.id(visible.in_pass(targets)),
                         false,
+                        0,
                     )
                 }
                 Drawn::Casters => {
-                    let (cascades, tiles) = shadows.pipelines(pipelines, pipeline);
-                    (cascades, tiles, false)
+                    let (cascades, tiles, tint) = shadows.pipelines(pipelines, pipeline);
+                    (cascades, tiles, false, tint)
                 }
-                Drawn::Motion => (pipelines.id(pipeline.in_pass(targets)), 0, false),
+                Drawn::Motion => (pipelines.id(pipeline.in_pass(targets)), 0, false, 0),
                 Drawn::Scene => {
                     let custom = depth_of(pipeline, material);
                     // A pair that draws its own depth reads the maps' group as its shading does.
                     let own = pipeline.draws_own_depth(custom);
                     let (pipeline, prepass) = pipelines_of(pipelines, pipeline, material);
-                    (pipeline, prepass, own)
+                    (pipeline, prepass, own, 0)
                 }
                 Drawn::Subsurface | Drawn::Tone => {
-                    (pipelines.id(pipeline.in_pass(targets)), 0, false)
+                    (pipelines.id(pipeline.in_pass(targets)), 0, false, 0)
                 }
             };
             let alone = if alone {
@@ -2294,6 +2315,7 @@ impl Layout {
                 pipeline,
                 alone,
                 prepass,
+                tint,
                 prepass_own,
                 // A feature-instance draw takes the count that its add-on gives, which the
                 // culling never sees, so it hides nothing.
@@ -2544,6 +2566,7 @@ impl Layout {
             (0..self.buckets.len() as u32).filter(|&bucket| self.marks[bucket as usize] != 0),
         );
         self.note_level_sources();
+        self.note_tested_sources();
         // A new layout draws every bucket until its counts say that a level holds no copy.
         self.idle.clear();
         self.idle.resize(self.buckets.len(), false);
@@ -2606,10 +2629,11 @@ impl Layout {
                 // The level that the bucket draws, which the levels debug view writes beside each
                 // copy in place of the fade value.
                 bucket.level,
-                // How the mesh thins its leaf cards: a median card's size, 0 for none, and the
-                // least share of the cards that draws.
+                // How the mesh thins its leaf cards: a median card's size, 0 for none, the least
+                // share of the cards that draws, and the least share its crown's width asks for.
                 bucket.levels.card.size.to_bits(),
                 bucket.levels.card.floor.to_bits(),
+                bucket.levels.card.width_floor.to_bits(),
                 bucket.capacity,
             ]);
         }
@@ -4550,6 +4574,8 @@ mod tests {
                 super::super::opaque::Bundle::Opaque,
                 0,
                 &|_| false,
+                true,
+                0,
             )
             .unwrap();
             null3d_gpu::drawlist::decode(list.words())
@@ -4587,6 +4613,8 @@ mod tests {
                 super::super::opaque::Bundle::Opaque,
                 counts,
                 &|_| false,
+                true,
+                0,
             )
             .unwrap();
             null3d_gpu::drawlist::decode(list.words())

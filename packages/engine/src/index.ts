@@ -226,7 +226,12 @@ export type {
 	SceneInput,
 } from './scene/features';
 export { defineFeature, FeatureRegistry } from './scene/features';
-export type { FogCurve, FogOptions, FogVolumeOptions } from './scene/fog';
+export type {
+	FogCurve,
+	FogOptions,
+	FogVolumeOptions,
+	LocalFogVolumeOptions,
+} from './scene/fog';
 export type { Ray } from './scene/frame-cameras';
 export { registerGltfExtension } from './scene/gltf-extensions';
 export type { GroundCover, GroundCoverOptions } from './scene/ground-cover';
@@ -244,7 +249,7 @@ export {
 	levelSwitchDistance,
 } from './scene/level-rule';
 export type { LightImagePixels, LightPattern } from './scene/light-images';
-export type { BakeProbesOptions, LightProbeGridOptions } from './scene/light-probes';
+export type { BakeProbesOptions } from './scene/light-probes';
 export { bakeProbes, LightProbeGridData, ProbeBake } from './scene/light-probes';
 export type {
 	LightingCheck,
@@ -319,6 +324,7 @@ export type {
 	PrefabNode,
 	PrefabUnlitMaterialValues,
 } from './scene/prefab';
+export type { LightProbeGridOptions } from './scene/probe-grid';
 export type { ReflectionProbe, ReflectionProbeOptions } from './scene/probes';
 export type {
 	PropertyAnimation,
@@ -364,10 +370,12 @@ export type {
 	ConeOptions,
 	CustomMaterial,
 	CylinderOptions,
+	DecalMode,
 	DecalOptions,
 	DecalValues,
 	DepthBias,
 	Geometry,
+	HexTiling,
 	IntegerArray,
 	LevelsOption,
 	MapChanges,
@@ -395,6 +403,9 @@ export type {
 	StandardMaps,
 	StandardOptions,
 	StandardValues,
+	StandardWetness,
+	SurfaceMaskAmounts,
+	SurfaceMaskOptions,
 	TextureChanges,
 	TorusOptions,
 	UnlitOptions,
@@ -414,6 +425,7 @@ export type {
 	DirectionalLightOptions,
 	DirectionalShadowOptions,
 	Group,
+	HeightMapOptions,
 	HemisphereLight,
 	HemisphereLightOptions,
 	InstanceBatch,

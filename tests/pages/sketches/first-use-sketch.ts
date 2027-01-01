@@ -325,6 +325,18 @@ const CASES: Record<string, Case> = {
 		scene.createDirectionalLight({ direction: [-0.4, -1, -0.3] });
 		scene.setCloudShadows({ clouds: { layers: [{ kind: 'cumulus', coverage: 0.5 }] } });
 	},
+	// A caster whose material lets a color through draws the tinted shadows' own builds, in the sun's
+	// shadow pass. Its sun sets no soft edges and no contact shadows, so only those builds load.
+	shadow_tint: ({ scene, geometry, materials, quality }) => {
+		quality.set({ contactShadowSteps: 0 });
+		scene.createDirectionalLight({ direction: [-0.4, -1, -0.3], castShadows: true });
+		scene.createMesh({
+			mesh: geometry.box({ width: 0.5, height: 1, depth: 0.5 }),
+			material: materials.standard({ color: '#808890', shadowTransmission: [0.9, 0.3, 0.2] }),
+			position: [0, 0.5, 0],
+			castShadows: true,
+		});
+	},
 	// A sun with an angular size draws soft shadow edges, whose search reads the highest casters.
 	sun_reach: ({ scene, geometry, materials, quality }) => {
 		quality.set({ contactShadowSteps: 0 });

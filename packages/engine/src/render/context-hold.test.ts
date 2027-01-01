@@ -11,7 +11,6 @@ import { WebGL2Backend } from '../gpu/webgl2/backend';
 import { contextFinished } from '../gpu/webgl2/context';
 import { DEPTH_SETUPS } from '../gpu/webgl2/depth';
 import { COMPILES_AT_ONCE, programHost } from '../gpu/webgl2/programs';
-
 import type { CoreDevice } from '../page/limits';
 import { createControlBuffer, SLOT_COUNT, Slot } from '../shared/control';
 import { type CustomShader, ImageTable } from '../shared/images';
@@ -56,7 +55,7 @@ const parallel = { COMPLETION_STATUS_KHR: 0x91b1 } as KHR_parallel_shader_compil
  * `refused` lists the calls with old objects. Fences signal, and programs finish
  * their compile, once `gpu.done` is true. `made` and `deleted` count the objects.
  */
-function strictContext() {
+function strictContext(options: { timer?: boolean } = {}) {
 	const gpu = { done: false };
 	const refused: string[] = [];
 	const count = { made: 0, deleted: 0 };
@@ -92,7 +91,12 @@ function strictContext() {
 		if (name === 'getProgramParameter')
 			return args[1] === parallel.COMPLETION_STATUS_KHR ? gpu.done : true;
 		if (name === 'getParameter') return 16;
-		if (name === 'getExtension') return args[0] === 'KHR_parallel_shader_compile' ? parallel : null;
+		if (name === 'getExtension') {
+			if (args[0] === 'KHR_parallel_shader_compile') return parallel;
+			if (options.timer && args[0] === 'EXT_disjoint_timer_query_webgl2')
+				return { TIME_ELAPSED_EXT: 0x88bf, GPU_DISJOINT_EXT: 0x8fb6 };
+			return null;
+		}
 		return undefined;
 	};
 	const gl = new Proxy(
@@ -235,6 +239,30 @@ describe('a WebGL2 context that comes back after a loss', () => {
 		expect(String(failure)).toContain('context went');
 	});
 
+	it('gets no program that was asked for after the loss', async () => {
+		const context = strictContext();
+		const { over } = new ContextHold(context.canvas);
+		const host = programHost(context.gl, DEPTH_SETUPS.reversed, parallel, over);
+		const template = {
+			shader: await loadGlslShaders(0).then((shaders) => shaders.mipmap),
+			pipeline: 'main',
+		} as never;
+		context.loseAndRestore();
+		await runTimers();
+		const { made } = context.count;
+		const waiting = Symbol('waiting');
+		const failure = await Promise.race([
+			host.programLater(template).then(
+				() => undefined,
+				(error) => String(error),
+			),
+			new Promise<typeof waiting>((resolve) => setImmediate(() => resolve(waiting))),
+		]);
+		expect(failure).toContain('context went');
+		expect(context.count.made).toBe(made);
+		expect(context.refused).toEqual([]);
+	});
+
 	it('gets no delete from a renderer that stops only after the context came back', async () => {
 		const context = strictContext();
 		const renderer = await drawnRenderer(context);
@@ -243,6 +271,18 @@ describe('a WebGL2 context that comes back after a loss', () => {
 		context.loseAndRestore();
 		await runTimers();
 		expect(context.refused).toEqual([]);
+		renderer.destroy();
+		await runTimers();
+		expect(context.refused).toEqual([]);
+		expect(context.count.deleted).toBe(deleted);
+	});
+
+	it('gets no timer query delete from a renderer that stops only after the context came back', async () => {
+		const context = strictContext({ timer: true });
+		const renderer = await drawnRenderer(context);
+		const { deleted } = context.count;
+		context.loseAndRestore();
+		await runTimers();
 		renderer.destroy();
 		await runTimers();
 		expect(context.refused).toEqual([]);

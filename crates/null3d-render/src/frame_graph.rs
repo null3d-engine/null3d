@@ -171,7 +171,9 @@ use null3d_gpu::pass_role::{self, PassRole};
 use crate::accumulate::{self, AccumulateIds, AccumulatePass};
 use crate::ao::{self, Ao, AoIds, AoPass, Contact, StepSources};
 use crate::bloom::{self, Bloom, BloomIds, BloomPass, ChainFrame, LEVELS, STEPS};
-use crate::bounce::{self, BounceFrame, BounceIds, BounceMeasure, BouncePass, MeasureFrame};
+use crate::bounce::{
+    self, BounceFrame, BounceIds, BounceMeasure, BouncePass, BounceRest, MeasureFrame,
+};
 use crate::camera::Mat4;
 use crate::capsule::{CapsuleIds, CapsulePass, CapsuleShadow, Capsules};
 use crate::cloud_history::{self, CloudFrame, CloudSteps, HISTORIES, MIRRORS, MirrorClouds};
@@ -646,6 +648,12 @@ impl PrepassColor {
 /// The shadow atlas of point and spot lights: a depth texture array with one layer per tile,
 /// kept between frames.
 const SHADOW_ATLAS: &str = "shadowAtlas";
+/// The shadow tint map: a color texture array with one layer per cascade and per shadow tile,
+/// kept between frames. Its layers hold the color that each shadow caster lets through.
+const SHADOW_TINT: &str = "shadowTint";
+/// The most texels on a side of a layer of the shadow tint map, whichever shadow maps the preset
+/// gives.
+const SHADOW_TINT_MAX: u32 = 1024;
 /// Ids after the first texture's that the views of layers take: the plan's textures take the ones
 /// below. It is also the most textures of a plan, and the most layers that its passes draw into. It
 /// covers every view of a scene, each of a size of its own and with every texture that a view can
@@ -746,6 +754,9 @@ pub(crate) enum Role {
     LateCull(ViewId),
     /// Draws the depth of a shadow cascade's or a shadow tile's casters, by its view.
     Shadow(ViewId),
+    /// Draws the color that a shadow cascade's or a shadow tile's casters let through, by its
+    /// view.
+    ShadowTint(ViewId),
     /// Keeps the highest casters of the shadow cascades that drew, a bit for each. The graph declares
     /// no pass of it: the builder records it once the frame's last cascade has drawn, in render
     /// passes of its own.
@@ -1347,6 +1358,8 @@ pub(crate) struct FrameGraph {
     /// The bounce light's measure, what it counts with while the page asks for it, and whether its
     /// pipeline is built.
     bounce_measure: BounceMeasure,
+    /// The bounce light's rest on the HDR path while it shows nowhere.
+    bounce_rest: BounceRest,
     measure_frame: Option<MeasureFrame>,
     measure_built: bool,
     /// The camera's view in the frame whose color copy the next frame's reflections read, with the
@@ -1527,6 +1540,8 @@ pub(crate) struct FrameGraph {
     shadows: Option<ShadowPasses>,
     /// Each cascade's shadow pass, once the passes are declared.
     shadow_passes: Vec<PassId>,
+    /// True when the frame keeps the shadow tint map and declares its passes.
+    shadow_tint: bool,
     /// The shadow atlas's tile passes, or `None` while no light casts shadows into it.
     tiles: Option<TilePasses>,
     /// True once the passes are declared for the views, the shadows and the shadow map.
@@ -1729,6 +1744,7 @@ impl FrameGraph {
             estimate: None,
             estimate_built: false,
             bounce_measure: BounceMeasure::new(ids.bounce.measure),
+            bounce_rest: BounceRest::default(),
             measure_frame: None,
             measure_built: false,
             last_view: None,
@@ -1806,6 +1822,7 @@ impl FrameGraph {
             cascade_format: CascadeDepth::default().format(),
             shadows: None,
             shadow_passes: Vec::new(),
+            shadow_tint: false,
             tiles: None,
             declared: false,
             final_pass: FinalPass::new(ids.final_pass, scene_color, antialias)
@@ -2142,17 +2159,26 @@ impl FrameGraph {
 
     /// Readies the bounce light's measure with `frame` while the page asks for it, which counts
     /// while its run is not 0, or forgets it with `None`. A count reads only frames that draw the
-    /// bounce light.
+    /// bounce light. The run [`bounce::REST_RUN`] steps the light's rest by one frame, so call it
+    /// once a frame, after [`FrameGraph::set_bounce`].
     pub(crate) fn set_bounce_measure(&mut self, frame: Option<MeasureFrame>) {
         self.measure_frame = frame;
+        let rest = frame.is_some_and(|frame| frame.run == bounce::REST_RUN);
+        self.bounce_rest
+            .advance(rest && self.bounce.is_some(), self.accumulate_on);
+    }
+
+    /// True while the page itself counts the bounce light's measure.
+    fn page_counts(&self) -> bool {
+        self.measure_frame
+            .is_some_and(|frame| frame.run != 0 && frame.run != bounce::REST_RUN)
     }
 
     /// True while the page asks for the bounce light's measure in a frame that asks for the light:
     /// the frame may still move between HDR color and the 8-bit path, so a still view does not
     /// count it as finished.
     pub(crate) fn bounce_measuring(&self) -> bool {
-        self.measure_frame.is_some_and(|frame| frame.run != 0)
-            && (self.bounce.is_some() || self.estimate.is_some())
+        self.page_counts() && (self.bounce.is_some() || self.estimate.is_some())
     }
 
     /// True while a count of the bounce light's measure is on its way back.
@@ -2165,7 +2191,9 @@ impl FrameGraph {
     /// was on its way or it belongs to an earlier run.
     pub(crate) fn take_bounce_measure(&mut self) -> Option<(u32, u32)> {
         let run = self.measure_frame.map_or(0, |frame| frame.run);
-        self.bounce_measure.take(run)
+        let count = self.bounce_measure.take(run)?;
+        self.bounce_rest.take(count.0, count.1);
+        Some(count)
     }
 
     /// Screen-space bounce light's steps, made when first asked for.
@@ -2211,11 +2239,14 @@ impl FrameGraph {
         };
         ssr::write_frame_values(uniform, self.ssr.map(|frame| frame.ssr), last, eye);
         // The light's layer exists only while its steps draw, so its strength is 0 until then.
+        // It draws at its rest's share of its strength.
         bounce::write_frame_values(
             uniform,
             self.bounce
                 .filter(|_| self.bounce_draws())
-                .map(|frame| frame.bounce),
+                .map_or(0.0, |frame| {
+                    frame.bounce.intensity * self.bounce_rest.strength()
+                }),
         );
         self.last_view = copy.map(|made| {
             let view = LastView {
@@ -2266,6 +2297,37 @@ impl FrameGraph {
             }
         }
         self.shadows = shadows;
+    }
+
+    /// Turns the shadow tint map and its passes on while some material casts a tinted shadow, for
+    /// the next frames. The passes are declared again only when it changes.
+    pub(crate) fn set_shadow_tint(&mut self, on: bool) {
+        let on = on && self.shadow_map;
+        if on != self.shadow_tint {
+            self.shadow_tint = on;
+            self.declared = false;
+        }
+    }
+
+    /// The shape of the shadow tint map: its layers, the cascades then the tiles, and the texels
+    /// on each side of a layer, while the map is on and some light casts shadows.
+    fn tint_shape(&self) -> Option<(u32, u32)> {
+        if !self.shadow_map || !self.shadow_tint {
+            return None;
+        }
+        let cascades = self.shadows.map_or(0, |s| s.cascades);
+        let tiles = self.tiles.map_or(0, |t| t.tiles);
+        if cascades + tiles == 0 {
+            return None;
+        }
+        let mut size = 1u32;
+        if let Some(s) = self.shadows {
+            size = size.max(s.map_size.min(SHADOW_TINT_MAX));
+        }
+        if let Some(t) = self.tiles {
+            size = size.max(t.size.min(SHADOW_TINT_MAX));
+        }
+        Some(((cascades + tiles).max(1), size.max(1)))
     }
 
     /// Sets the shadow atlas's tile passes for the next frames, or none. A new tile count or size
@@ -3968,6 +4030,14 @@ impl FrameGraph {
                 height: size,
             };
             self.graph.keep(SHADOW_ATLAS, atlas, size);
+            if let Some((layers, size)) = self.tint_shape() {
+                let tint = Target::color(format::RGBA8_UNORM).layers(layers).array();
+                let size = Size::Fixed {
+                    width: size,
+                    height: size,
+                };
+                self.graph.keep(SHADOW_TINT, tint, size);
+            }
         }
         if (self.ssr_draws() || self.bounce_draws()) && !views.is_empty() {
             // Screen-space reflections and bounce light read the color copy that the frame before
@@ -4236,6 +4306,9 @@ impl FrameGraph {
             }
             if self.shadow_map {
                 pass = pass.reads(SHADOW_MAP).reads(SHADOW_ATLAS);
+            }
+            if self.tint_shape().is_some() {
+                pass = pass.reads(SHADOW_TINT);
             }
             let history = (self.cloud_views().iter()).position(|&kept| kept == Some(id));
             if let Some(place) = history.filter(|_| self.clouds_declared) {
@@ -5652,6 +5725,27 @@ impl FrameGraph {
             }
             let pass = self.add(pass, Role::Shadow(view));
             self.shadow_passes.push(pass);
+            if let Some((_, tint_size)) = self.tint_shape() {
+                let mut tint = Pass::new(numbered("ShadowTint", cascade), PassKind::Shadow)
+                    .size(Size::Fixed {
+                        width: tint_size,
+                        height: tint_size,
+                    })
+                    .layers(shadows.layers)
+                    .creates(
+                        numbered("ShadowTintDepth", cascade),
+                        Target::depth(format::DEPTH32_FLOAT),
+                    )
+                    .writes_layer(SHADOW_TINT, cascade as u32);
+                if self.gpu_culling {
+                    tint = tint.reads(SHADOW_VISIBLE[cascade]);
+                }
+                if self.skins() {
+                    tint = tint.reads(SKINNED);
+                }
+                tint = self.reads_views(tint, self.drawn_views.casters & self.material_views);
+                self.add(tint, Role::ShadowTint(view));
+            }
         }
     }
 
@@ -5680,6 +5774,27 @@ impl FrameGraph {
             }
             pass = self.reads_views(pass, self.drawn_views.casters & self.material_views);
             self.add(pass, Role::Shadow(view));
+            if let Some((_, tint_size)) = self.tint_shape() {
+                let first = self.shadows.map_or(0, |s| s.cascades);
+                let mut tint = Pass::new(numbered("ShadowTintTile", tile), PassKind::Shadow)
+                    .size(Size::Fixed {
+                        width: tint_size,
+                        height: tint_size,
+                    })
+                    .creates(
+                        numbered("ShadowTintDepthTile", tile),
+                        Target::depth(format::DEPTH32_FLOAT),
+                    )
+                    .writes_layer(SHADOW_TINT, first + tile as u32);
+                if self.gpu_culling {
+                    tint = tint.reads(numbered("tileVisible", tile));
+                }
+                if self.skins() {
+                    tint = tint.reads(SKINNED);
+                }
+                tint = self.reads_views(tint, self.drawn_views.casters & self.material_views);
+                self.add(tint, Role::ShadowTint(view));
+            }
         }
     }
 
@@ -6225,7 +6340,7 @@ impl FrameGraph {
         // first frame like the other late pipelines, so a count that starts later finds it built.
         // Held frames, which are all recorded before the thread that draws reports one drawn, ask
         // for it with the frames that count. A frame counts nothing until it is built.
-        let counts = self.measure_frame.is_some_and(|frame| frame.run != 0);
+        let counts = self.page_counts();
         self.measure_built = self.measure_frame.is_some()
             && (self.bounce.is_some() || self.estimate.is_some())
             && (pipelines_built != 0 || counts)
@@ -7197,6 +7312,7 @@ impl FrameGraph {
     /// to the moment store and the colour sum, the depth copy to the scene depth, and the
     /// anti-aliasing's three steps to their images. It makes the two lookup tables at the layer's
     /// first use.
+    #[optimize(size)]
     fn bind_moment(
         &mut self,
         list: &mut DrawList,
@@ -7506,7 +7622,7 @@ impl FrameGraph {
     ) -> Result<(), RecordError> {
         let estimating = self.estimate_draws();
         let drawn = if self.bounce_draws() {
-            Some(false)
+            self.bounce_rest.runs().then_some(false)
         } else {
             estimating.then_some(true)
         };
@@ -7540,7 +7656,8 @@ impl FrameGraph {
             list,
             arena,
             &frame,
-            self.measure_frame,
+            self.measure_frame
+                .filter(|_| !self.bounce_rest.on() || self.bounce_rest.looks()),
             self.measure_built,
             canvas,
             scale,
@@ -7861,7 +7978,7 @@ impl FrameGraph {
                 match self.roles[pass.index()] {
                     // The still casters of the next cascade draw between two cascades.
                     Role::StillShadow(_) => true,
-                    Role::Shadow(view) => view.cascade_index().is_some(),
+                    Role::Shadow(view) | Role::ShadowTint(view) => view.cascade_index().is_some(),
                     _ => false,
                 }
             });
@@ -8041,6 +8158,7 @@ impl FrameGraph {
                                 | Role::Moment
                                 | Role::MomentColour
                                 | Role::Pick
+                                | Role::ShadowTint(_)
                         )
                     });
                     let clear = if masks {
@@ -8293,6 +8411,11 @@ impl FrameGraph {
             (Role::Clouds(step), _) => self.cloud_frames()[usize::from(step / 2)]
                 .is_some_and(|clouds| clouds.marches && clouds.parity == step % 2),
             (Role::Capsule, _) => self.capsule_draws(),
+            (Role::Bounce(_), _) => self.bounce_rest.runs(),
+            // A resting bounce light needs no copy of its own.
+            (Role::TransmissionCopy, _) => {
+                self.bounce_rest.runs() || self.transmission_draws() || self.ssr_draws()
+            }
             _ => true,
         }
     }
@@ -8312,7 +8435,7 @@ impl FrameGraph {
             Role::Occluders(view_id) => (P::Occluders, view(view_id)),
             Role::Pyramid(view_id) => (P::Pyramid, view(view_id)),
             Role::LateCull(view_id) => (P::LateCull, view(view_id)),
-            Role::Shadow(view_id) => match view_id.cascade_index() {
+            Role::Shadow(view_id) | Role::ShadowTint(view_id) => match view_id.cascade_index() {
                 Some(cascade) => (P::ShadowCascade, cascade as u32),
                 None => {
                     let tile = view_id.tile_index().unwrap_or_default() as u32;
@@ -8629,6 +8752,15 @@ impl FrameGraph {
         self.made_id(SHADOW_ATLAS)
     }
 
+    /// The draw list's id of the shadow tint map, which frame groups bind, or `None` while no
+    /// material casts a tinted shadow. Valid once the frame's prepare made the plan's textures.
+    pub(crate) fn shadow_tint_map(&self) -> Option<u32> {
+        self.tint_shape()?;
+        let plan = self.graph.plan()?;
+        let surface = plan.texture_of(self.graph.find_resource(SHADOW_TINT)?)?;
+        Some(self.texture_id(surface))
+    }
+
     /// Binds the copy of each view whose copy runs to the texture of the view's image.
     fn bind_view_copies(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
         if self.view_copies.is_none() {
@@ -8869,6 +9001,7 @@ fn role_view_of(role: Role) -> Option<ViewId> {
         | Role::Pyramid(view)
         | Role::LateCull(view)
         | Role::Shadow(view)
+        | Role::ShadowTint(view)
         | Role::StillShadow(view)
         | Role::Transparent(view)
         | Role::ViewCopy(view)
@@ -8900,7 +9033,7 @@ fn role_scope(role: Role) -> u32 {
         Role::Occluders(view) => scope::of(scope::OCCLUDERS, view.index() as u32),
         Role::Pyramid(view) => scope::of(scope::PYRAMID, view.index() as u32),
         Role::LateCull(view) => scope::of(scope::LATE_CULL, view.index() as u32),
-        Role::Shadow(view) | Role::StillShadow(view) => {
+        Role::Shadow(view) | Role::ShadowTint(view) | Role::StillShadow(view) => {
             scope::of(scope::SHADOW, view.index() as u32)
         }
         Role::SunReach(cascades) => {
@@ -15526,6 +15659,73 @@ mod tests {
         frames.request_pipelines(&mut pipelines, 4, 4);
         frames.make_transmission_levels(&mut list, &copy).unwrap();
         assert_eq!(operands(&list, Op::GenerateMipmaps).len(), 1);
+    }
+
+    /// At rest, the bounce light's passes and its color copy stay in the plan, so the frames make and
+    /// release no texture, but the frames leave them out, except the few that look at the light.
+    #[test]
+    fn a_resting_bounce_light_records_its_steps_only_to_look_again() {
+        let canvas = (320, 180);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.set_ssr(None, 0.0);
+        let light = BounceFrame {
+            bounce: crate::bounce::Bounce::default(),
+            projection: (Mat4::default(), Mat4::default()),
+            mirrors: Default::default(),
+            estimate: None,
+        };
+        let measure = MeasureFrame {
+            slot: 1,
+            run: bounce::REST_RUN,
+            brightest: 1.0,
+        };
+        let mut list = DrawList::with_capacity(8192);
+        let mut pipelines = PipelineCache::default();
+        // Records a frame, and gives its render passes, its strength of the light, and whether it
+        // counted, made or released a texture.
+        let mut frame = |frames: &mut FrameGraph, counted: u8| {
+            frames.set_bounce(Some(light));
+            frames.set_bounce_measure(Some(measure));
+            frames.request_pipelines(&mut pipelines, 1, 1);
+            pipelines.create_new(&mut list, 2).unwrap();
+            frames.request_pipelines(&mut pipelines, 2, 2);
+            frames.sync(&[View::default()]);
+            let (prepared, recorded) = drawn_frame(frames, canvas);
+            let mut uniform = FrameUniform::default();
+            frames.write_screen_values(&mut uniform, [0.0; 3]);
+            let ops = |list: &DrawList, op: Op| operands(list, op).len();
+            let counts = ops(&recorded, Op::ReadBuffer) > 0;
+            if counts {
+                frames.bounce_measure.land(counted);
+                assert!(frames.take_bounce_measure().is_some());
+            }
+            let textures = ops(&prepared, Op::CreateTexture) + ops(&prepared, Op::DestroyTexture);
+            (
+                ops(&recorded, Op::BeginRenderPass) - usize::from(counts),
+                uniform.bounce[0],
+                counts,
+                textures,
+            )
+        };
+        let first = frame(&mut frames, 0);
+        let whole = frame(&mut frames, 0);
+        assert_eq!(whole.1, crate::bounce::Bounce::default().intensity);
+        assert!(!frames.bounce_measuring(), "a still view may accumulate");
+        assert!(first.3 > 0 && whole.3 == 0);
+        for _ in 0..200 {
+            assert_eq!(frame(&mut frames, 0).3, 0, "the rest keeps every texture");
+        }
+        // The rest leaves out the trace, the two denoises and the color copy.
+        let rest: Vec<_> = (0..60).map(|_| frame(&mut frames, 0)).collect();
+        let resting = rest.iter().filter(|frame| frame.0 == whole.0 - 4).count();
+        let looking = rest.iter().filter(|frame| frame.0 == whole.0).count();
+        assert_eq!((resting, looking), (56, 4));
+        assert_eq!(rest.iter().filter(|frame| frame.2).count(), 2);
+        assert!(rest.iter().all(|frame| frame.1 == 0.0));
+        // A look that finds the light brings it back whole, and its frames draw it from then on.
+        let back: Vec<_> = (0..90).map(|_| frame(&mut frames, 255)).collect();
+        let last = back.last().unwrap();
+        assert_eq!((last.0, last.1), (whole.0, whole.1));
     }
 
     /// On the 8-bit path the bounce light's measure counts an estimate in the trace's place: after

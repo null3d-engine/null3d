@@ -105,7 +105,7 @@ WebGPU and WebGL2 both run Low, Medium, High and Ultra. Most settings draw the s
 
 | Setting | On WebGL2 |
 | --- | --- |
-| Bounce light and subsurface blur (`bounceRays`, `subsurfaceSamples`) | They need HDR color. They draw on HDR color with MSAA where the device draws multisampled 16-bit float targets. Where it draws them only at one sample, the engine moves to HDR color with FXAA in place of MSAA, as bloom does. |
+| Bounce light and subsurface blur (`bounceRays`, `subsurfaceSamples`) | They need HDR color. They draw on HDR color with MSAA where the device draws multisampled 16-bit float targets. Where it draws them only at one sample, the engine moves to HDR color with FXAA in place of MSAA, as bloom does. The subsurface lookup draws on either path. |
 | Anti-aliasing (`antialias`) | On a device that draws 16-bit float targets only at one sample, the frames draw FXAA once that move is made, and `engine.quality.antialias` reports it. The setting keeps the MSAA of Ultra or of the page. Otherwise the preset's mode. |
 | Automatic exposure's meter (`exposureMeter`) | The 16 x 16 cells, since WebGL2 has no compute shaders. |
 | GPU occlusion culling (`gpuOcclusion`) | Off, since it needs compute shaders. Every object then draws, and the picture is the same. |
@@ -115,8 +115,7 @@ Ambient occlusion, contact shadows, capsule shadows and every effect that needs 
 
 The move to FXAA happens only when the light will really draw. The bounce light draws while the scene sets no light probe grid, which replaces it. The subsurface blur draws while a material has a scatter radius. A scene with a probe grid and no such material keeps MSAA. The move happens once, during the first frames or later in play when a scattering material arrives, and the engine keeps HDR color for its life. It holds even when the page's `antialias` option asks for MSAA.
 
-At Low and Medium nothing moves for this light, because those presets draw none. A page or a sketch that gives `bounceRays` or `subsurfaceSamples` itself moves the engine at any preset, once the light will draw. That holds in compatibility mode too, which keeps 8-bit color where the page asks for MSAA. Its presets stop at Medium, so this light draws there only where the page or the sketch asks for it.
-
+At Low and Medium nothing moves for this light, because those presets draw no bounce light; the subsurface lookup draws there on either path. A page or a sketch that gives `bounceRays` or `subsurfaceSamples` itself moves the engine at any preset, once the light will draw. That holds in compatibility mode too, which keeps 8-bit color where the page asks for MSAA. Its presets stop at Medium, so this light draws there only where the page or the sketch asks for it.
 ## Starts that crashed the tab
 
 A phone closes a tab that uses too much memory, and the page gets no event for it. So while the engine starts, it keeps a note in the page's `localStorage` ([start-marker.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/start-marker.ts)). It removes the note once the engine has drawn for its first few seconds, or when the page stops the engine or leaves before then. A note that the next start finds means that the tab crashed during that start:

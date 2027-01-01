@@ -1,5 +1,5 @@
 #define_import_path null3d::area_lights
-#import null3d::lighting::{PbrMaterial, Reflected}
+#import null3d::lighting::{PbrMaterial, Reflected, rough_diffuse}
 #import null3d::math::{square}
 #import null3d::tables::{AreaTerms, image_of, light_image}
 
@@ -59,6 +59,63 @@ fn quad_form_factor(corners: array<vec3f, 4>) -> f32 {
 fn any_perpendicular(v: vec3f) -> vec3f {
     let other = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), abs(v.x) > 0.9);
     return normalize(cross(v, other));
+}
+
+/// The share of a rectangle's diffuse light that the rough-surface model gives against Lambert's.
+/// `corners` are the rectangle's corners in the surface's frame, where the surface's normal is +Z
+/// and `to_view` points toward the camera. The factor averages the rough diffuse response over
+/// the rectangle, weighted by the surface's cosine and the light's own, so a small light gives
+/// the directional rule's falloff and a wide light blends the directions that it covers.
+fn area_rough_shape(
+    shape_roughness: f32,
+    shape_to_view: vec3f,
+    shape_corners: array<vec3f, 4>,
+) -> f32 {
+    let shape_center =
+        (shape_corners[0] + shape_corners[1] + shape_corners[2] + shape_corners[3]) * 0.25;
+    let shape_half_width =
+        (shape_corners[0] - shape_corners[1] + shape_corners[3] - shape_corners[2]) * 0.25;
+    let shape_half_height =
+        (shape_corners[2] - shape_corners[1] + shape_corners[3] - shape_corners[0]) * 0.25;
+    let shape_facing_raw = cross(
+        shape_corners[1] - shape_corners[0],
+        shape_corners[3] - shape_corners[0],
+    );
+    let shape_facing_sq = dot(shape_facing_raw, shape_facing_raw);
+    if shape_facing_sq <= 1e-20 {
+        return 1.0;
+    }
+    var shape_facing = shape_facing_raw * inverseSqrt(shape_facing_sq);
+    // The frame across the normal can turn the corners' winding over, so face the surface again.
+    if dot(shape_facing, shape_center) > 0.0 {
+        shape_facing = -shape_facing;
+    }
+    let shape_node = 0.5773502691896257;
+    let shape_n_dot_v = saturate(shape_to_view.z);
+    var shape_total = 0.0;
+    var shape_weight = 0.0;
+    for (var shape_i = 0u; shape_i < 4u; shape_i++) {
+        let shape_offset = vec2f(
+            select(-shape_node, shape_node, (shape_i & 1u) != 0u),
+            select(-shape_node, shape_node, (shape_i & 2u) != 0u),
+        );
+        let shape_point =
+            shape_center + shape_half_width * shape_offset.x + shape_half_height * shape_offset.y;
+        let shape_gap_sq = max(dot(shape_point, shape_point), 1e-12);
+        let shape_to_light = shape_point * inverseSqrt(shape_gap_sq);
+        let shape_n_dot_l = max(shape_to_light.z, 0.0);
+        let shape_light_cosine = max(dot(shape_facing, -shape_to_light), 0.0);
+        let shape_sample = shape_n_dot_l * shape_light_cosine / shape_gap_sq;
+        shape_total += shape_sample
+            * rough_diffuse(
+                shape_roughness,
+                shape_n_dot_l,
+                shape_n_dot_v,
+                dot(shape_to_light, shape_to_view),
+            );
+        shape_weight += shape_sample;
+    }
+    return select(1.0, shape_total / shape_weight, shape_weight > 0.0);
 }
 
 /// The image of a rectangle light that `record` names, as seen from the origin of `corners`'
@@ -130,6 +187,8 @@ fn rectangle_light(
         corners[i] = vec3f(dot(first, c), dot(second, c), dot(normal, c));
     }
     let diffuse = quad_form_factor(corners);
+    let area_to_view = vec3f(dot(first, to_view), dot(second, to_view), dot(normal, to_view));
+    let area_rough = area_rough_shape(m.roughness, area_to_view, corners);
     var diffuse_color = color;
     if has_image {
         diffuse_color *= image_seen(corners, record);
@@ -150,7 +209,11 @@ fn rectangle_light(
     // Stephen Hill's Fresnel term for LTC, as three.js gives it.
     let fresnel = m.specular_blended * terms.fresnel.x
         + (m.specular_grazing - m.specular_blended) * terms.fresnel.y;
-    return Reflected(diffuse_color * m.diffuse * diffuse, specular_color * fresnel * specular);
+    let area_unreflected = saturate(vec3f(1.0) - fresnel);
+    return Reflected(
+        diffuse_color * m.diffuse * diffuse * area_rough * area_unreflected,
+        specular_color * fresnel * specular,
+    );
 }
 
 /// The light that a PBR surface reflects from a tube of uniform radiance `color`. `toward` is the

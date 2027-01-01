@@ -1,4 +1,5 @@
-// What the engine still holds after a sketch destroyed what it made. The real scene, geometry,
+// What the engine still holds after a sketch destroyed what it made, and the shader parts that a
+// scene asks for. The real scene, geometry,
 // materials and textures run over a core that answers every call.
 import { expect, test } from 'bun:test';
 import {
@@ -14,7 +15,9 @@ import { withCallValues } from './fake-call-values';
 import { CoreMemory } from './memory';
 import { Geometry, Materials } from './resources';
 import { Scene } from './scene';
-import { Textures } from './textures';
+import { ShaderPreloads } from './shader-preloads';
+import { ShaderTemplates } from './shader-templates';
+import { type Texture, Textures } from './textures';
 import { VertexDraw } from './vertex-draws';
 
 /** Where every array of the core lies, past what a call's values take. No test reads one. */
@@ -150,4 +153,52 @@ test('a particle buffer asks for the shading and the shader files of its options
 		expect(made).toEqual([shading]);
 		expect(needed).toEqual(['particles', ...files]);
 	}
+});
+
+/** A scene over a core that answers every call, and what it asked the thread that draws for. */
+function askingScene() {
+	const asked: string[] = [];
+	const preloads = new ShaderPreloads((features) => asked.push(...features));
+	const core = answeringCore();
+	const materials = new Materials(core, new ShaderTemplates(), preloads);
+	const scene = new Scene(core, { frame: 1 }, false, undefined, undefined, {
+		geometry: new Geometry(core),
+		materials,
+	});
+	return { asked, preloads, scene };
+}
+
+test("a fog without a color asks for the sky's color once a physical sky draws", () => {
+	const sky = { atmosphere: { sunPosition: [0, 1, 0] as const } };
+	const { asked, scene } = askingScene();
+	scene.setFog({ density: 0.01 });
+	scene.setBackground(sky);
+	expect(asked).toEqual(['physical_sky', 'sky_fog']);
+
+	const colored = askingScene();
+	colored.scene.setBackground(sky);
+	colored.scene.setFog({ color: 0x808890, density: 0.01 });
+	expect(colored.asked).toEqual(['physical_sky']);
+
+	// The Low preset draws no physical sky, so its fog takes one color.
+	const low = askingScene();
+	low.preloads.setUsable('sky_fog', false);
+	low.scene.setBackground(sky);
+	low.scene.setFog({ density: 0.01 });
+	expect(low.asked).toEqual(['physical_sky']);
+	low.preloads.setUsable('sky_fog', true);
+	expect(low.asked).toEqual(['physical_sky', 'sky_fog']);
+});
+
+test('a light probe grid asks for the code that reads it', () => {
+	const { asked, scene } = askingScene();
+	scene.setLightProbeGrid(null);
+	expect(asked).toEqual([]);
+	scene.setLightProbeGrid({
+		texture: { handle: 1 } as unknown as Texture,
+		origin: [0, 0, 0],
+		spacing: [1, 1, 1],
+		counts: [2, 2, 2],
+	});
+	expect(asked).toEqual(['probe_grid']);
 });

@@ -100,7 +100,7 @@ if (input.wasPressed('Mouse0')) {
 
 The call `scene.raycastBatch(rays, options, out)` casts many rays at once, on the job workers. Its `rays` array holds six numbers per ray: its origin, then its direction. Its `out` object holds typed arrays with one entry per ray, or three numbers per ray for points and normals. The batch walk through the trees is in [query.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/bvh/query.rs).
 
-Only `distances` is required, and the call fills each other array that you give. It returns how many rays hit something.
+Only `distances` is required, and the call fills each other array that you give. It returns how many rays hit something. In a batch of a model with several materials, `parts` gives the place of the hit part, and 0 is the first.
 
 ```ts
 const COUNT = 1000;
@@ -109,6 +109,7 @@ const out = {
   distances: new Float32Array(COUNT),        // -1 where a ray hits nothing
   objects: new Array(COUNT).fill(null),
   instances: new Int32Array(COUNT),
+  parts: new Int32Array(COUNT),             // -1 for an object and for a miss
   points: new Float32Array(COUNT * 3),
   normals: new Float32Array(COUNT * 3),
 };

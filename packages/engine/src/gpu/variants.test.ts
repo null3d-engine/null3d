@@ -129,7 +129,7 @@ describe('missingVariant', () => {
 	});
 
 	it('names the word to add to a list, as the list writes it, without the bits a device fixes', () => {
-		const message = missingVariant(0x10 | 2 | 8192, true);
+		const message = missingVariant(0x10 | 1 | 2, true);
 		expect(message).toContain('asks for 0x00000010, which the list lacks');
 		expect(message).toContain('bunx @null3d/cli shaders record');
 	});

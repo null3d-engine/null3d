@@ -136,7 +136,7 @@ export const S6_ENVIRONMENT_INTENSITY = 0.5;
 /** Bloom: what glows, such as the lit windows and street lights, spreads a little. */
 export const S6_BLOOM = { intensity: 0.15, threshold: 1 } as const;
 
-/** Ambient occlusion, in GTAOPass's meanings, at the preset's resolution. */
+/** Ambient occlusion at the preset's resolution. */
 export const S6_AO = { radius: 0.5, intensity: 1 } as const;
 
 /** The camera's lens: wide enough to see a street, and far enough to see across the city. */

@@ -236,6 +236,9 @@ const PLAN_SETTLE_LIMIT_MS = 300_000;
 /** How often a held frame that waits for level plans says which meshes still plan. */
 const PLAN_PROGRESS_MS = 10_000;
 const COMMAND_CAPACITY = 1 << 16;
+/** The run of the bounce light's measure that has the core rest the light while it shows nowhere. */
+const REST_RUN = 0xffffffff;
+
 /** Microseconds in a second, to turn the display's period into its rate. */
 const MICROSECONDS_PER_SECOND = 1_000_000;
 /** A wait for a residency group, from `ctx.engine.resident`. */
@@ -1175,8 +1178,10 @@ export class SketchRunner {
 	private stillLimit = Number.POSITIVE_INFINITY;
 	/** The `shadowCascadeBlend` setting, which the governor's shadow steps keep. */
 	private cascadeBlend = 0;
-	/** The samples of soft shadow edges, and the shadow filter, as the settings give them. */
+	/** The samples of soft shadow edges, the height-map far shadow steps and the shadow filter, as
+	 * the settings give them. */
 	private softShadows = 0;
+	private landShadows = 0;
 	private shadowFilter = 0;
 	/** The settings of the levels of detail, which the governor's detail steps keep. */
 	private lodThreshold = 1;
@@ -1223,6 +1228,9 @@ export class SketchRunner {
 	private bounce: BounceFollower | undefined;
 	/** The load of the verdict's code, which starts with the runner on such a device. */
 	private readonly verdictCode: Promise<typeof import('../quality/bounce-verdict')> | undefined;
+	/** True while the core rests the bounce light by its counts, and the count's last slot value. */
+	private readonly restsBounce: boolean;
+	private bounceLooks = 0;
 	/**
 	 * The newest frame that recorded after a restart, until the thread that draws reports that
 	 * frame drawn with every pipeline built; 0 for none. Until then each frame counts every pipeline
@@ -1406,6 +1414,7 @@ export class SketchRunner {
 			device.gpuOcclusion,
 			device.directDraws,
 			device.shadowDepthBits,
+			device.leaveOutUnseen,
 			device.brightest,
 		);
 		if (status !== 0) throw coreFailure(glue, 'createEngine');
@@ -1419,6 +1428,10 @@ export class SketchRunner {
 		// Hold mode and a replay draw every frame with every pipeline built, so their first frame
 		// creates the ones that a live start builds behind its first.
 		if (this.holdsFrames) glue.setFixedFrames(true);
+		// A live HDR frame leaves the bounce light's steps out while the light shows nowhere. Held and
+		// replayed frames always draw it, so they come out the same each time.
+		this.restsBounce = !this.holdsFrames && !this.verdictCode;
+		if (this.restsBounce) glue.measureBounce(REST_RUN, Slot.BounceMeasure);
 		if (device.recordsShaders) glue.setListsFades(true);
 		this.frameTimes = device.gpuOcclusion ? new RingFrames(metrics, Role.Completion) : undefined;
 		if (sketch.jobWorkers > 0) {
@@ -1623,6 +1636,7 @@ export class SketchRunner {
 			this.preloads.need('cloud_shadow');
 			this.preloads.needCloudShadows();
 		};
+		scene.needLandShadows = () => this.preloads.needLandShadows();
 		// The capsules' pass reads what ambient occlusion's steps leave, so it needs their file too.
 		scene.needCapsules = () => {
 			this.preloads.need('ao');
@@ -1882,8 +1896,8 @@ export class SketchRunner {
 			}
 			const lighting = this.prepareLighting(options.lightingCheck);
 			// The setup grows the scene, and a page that stalls here reports the time it spent doing it.
-			this.record.markSetupStart();
 			const growing = performance.now();
+			this.record.markSetupStart(growing);
 			// The development warning watches the setup function's own loads. A setup that fails ends
 			// the start, so the watch needs no end of its own then.
 			if (DEV) this.watchesLoads = live && options.serialLoadWarning !== false;
@@ -2200,8 +2214,8 @@ export class SketchRunner {
 				this.listed = listed.downloads;
 			}
 			const lighting = this.prepareLighting(options.lightingCheck);
-			this.record.markSetupStart();
 			const growing = performance.now();
+			this.record.markSetupStart(growing);
 			if (DEV) this.watchesLoads = options.serialLoadWarning !== false;
 			this.sending = false;
 			this.textures.landed = this.sendTexels;
@@ -3883,7 +3897,9 @@ export class SketchRunner {
 		this.stillLimit = settings.shadowMemoryMiB;
 		this.cascadeBlend = settings.shadowCascadeBlend;
 		this.softShadows = settings.softShadowSamples;
+		this.landShadows = settings.landShadowSteps;
 		this.preloads.setSoftSunUsable(settings.softShadowSamples > 0);
+		this.preloads.setLandShadowsUsable(settings.landShadowSteps > 0);
 		this.shadowFilter = settings.shadowFilter;
 		this.lodThreshold = settings.lodThreshold;
 		this.lodShadowThreshold = settings.lodShadowThreshold;
@@ -3892,6 +3908,7 @@ export class SketchRunner {
 		this.lodFade = settings.lodFade;
 		this.preloads.setUsable('lod_fade', settings.lodFade);
 		this.preloads.setUsable('parallax', settings.parallax);
+		this.preloads.setUsable('sky_fog', settings.physicalSky);
 		governor.setShadows(settings.shadowFilter, settings.farCascadeInterval, this.followMovers);
 		this.bloomSetting = settings.bloomSize;
 		governor.setBloom(this.bloomOn, this.bloomSetting);
@@ -4075,15 +4092,18 @@ export class SketchRunner {
 	 * Gives the core the sizes that only a preset changes: the shadow atlas, the morph targets, and
 	 * the cascades, map size and hero tile size of the directional lights that name none. On WebGL2
 	 * each shadow size keeps within the device's largest texture, so a device whose textures stop
-	 * below Ultra's maps draws them at its largest size.
+	 * below Ultra's maps draws them at its largest size. Standard depth stores shadow maps the
+	 * other way round from the shaders' depths, so it draws no shadows: the sun's are off in
+	 * `applyQualityGates`, and the spot and point lights keep no tiles here.
 	 */
 	private applyPresetSizes(settings: QualitySettings): void {
 		const { glue, device } = this.sketch;
 		const fit = (size: number) => fitTextureSize(size, device.maxTextureSize);
+		const lamps = device.depth !== 'standard';
 		glue.setShadowTiles(
-			settings.shadowTiles,
+			lamps ? settings.shadowTiles : 0,
 			fit(settings.shadowTileSize),
-			settings.pointLightShadows,
+			lamps && settings.pointLightShadows,
 		);
 		glue.setMorphTargets(settings.morphTargets);
 		const values = this.core.callValues();
@@ -4172,6 +4192,7 @@ export class SketchRunner {
 			steps.followMovers,
 			steps.softSamples,
 			steps.keepStill,
+			this.landShadows,
 		);
 	}
 
@@ -4478,6 +4499,11 @@ export class SketchRunner {
 		this.resumed = this.resumes >= 0 && resumes !== this.resumes;
 		this.resumes = resumes;
 		this.clock.advance(timestamp, resumes);
+		if (this.restsBounce) {
+			const looks = Atomics.load(this.sketch.control.slots, Slot.BounceMeasure);
+			if (looks !== this.bounceLooks) this.sketch.glue.takeBounceMeasure();
+			this.bounceLooks = looks;
+		}
 		this.frameMs = Math.floor(timestamp);
 		return this.frame();
 	}

@@ -499,6 +499,30 @@ describe('the WebGPU pipeline layouts', () => {
 		expect(render(G.PERMUTATION_PREPASS).fragment?.entryPoint).toBe('fs_mask');
 	});
 
+	it('cuts masked surfaces that scatter light through the mask build, as other surfaces', () => {
+		const pipelines = new Pipelines(fakeDevice(), deviceShaders());
+		const masked = G.PERMUTATION_PREPASS | G.PERMUTATION_ALPHA_MASK;
+		for (const id of [
+			G.TEMPLATE_INSTANCED_LIT,
+			G.TEMPLATE_INSTANCED_STANDARD_MAPS,
+			G.TEMPLATE_INSTANCED_LIT_LOOKUP,
+			G.TEMPLATE_INSTANCED_STANDARD_MAPS_LOOKUP,
+		]) {
+			const { fragment } = pipelines.render(
+				id,
+				masked,
+				'r8unorm',
+				'depth32float',
+				1,
+				0,
+				G.VERTEX_ALL,
+				0,
+				0,
+			);
+			expect(fragment?.entryPoint).toBe('fs_mask');
+		}
+	});
+
 	it('draws a custom prepass from the one build that it names', () => {
 		const { PERMUTATION_ALPHA_MASK: MASK, PERMUTATION_PREPASS: PREPASS } = G;
 		// The engine's own shaders take no part here, so the table gets none.

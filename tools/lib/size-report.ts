@@ -307,6 +307,11 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
 		// The code that puts the soft edges of the sun's shadow into the shaders, for either path. It
 		// loads with the first light that casts shadows and has an angular size.
 		{ name: `${prefix}-sun-joiner.js`, module: 'gpu/sun-joiner.ts', loadedBy: webgpu },
+		// The code that puts the parts that few scenes draw into the shaders, such as wetness. It
+		// loads with the first material or fog that draws one.
+		{ name: `${prefix}-part-joiner.js`, module: 'gpu/part-joiner.ts', loadedBy: webgpu },
+		// How both of them read a shader's text.
+		{ name: `${prefix}-shader-text.js`, module: 'gpu/shader-text.ts', loadedBy: webgpu },
 		// The WebGL2 hidden draws. The WebGL2 backend asks for them as it starts, before the first
 		// frame, so each WebGL2 start counts them (`GPU_PATHS`). They are a file of their own because
 		// a start loads none once earlier starts found that builds ahead stall the page (D-551).
@@ -392,6 +397,13 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		// bundler keeps it in a file of its own that every page loads.
 		name: 'engine-error.js',
 		module: 'errors/engine-error.ts',
+		loadedBy: 'page.js',
+	},
+	{
+		// The scene's light probe grid, which the page's start, the sketch worker and each GPU
+		// path's renderers all load, so the bundler keeps it in a file of their own.
+		name: 'probe-grid.js',
+		module: 'scene/probe-grid.ts',
 		loadedBy: 'page.js',
 	},
 	{ name: 'page-gpu.js', module: 'generated/gpu.ts', loadedBy: 'page.js' },
@@ -813,12 +825,6 @@ export const SHADER_PARTS: readonly string[] = [
 	'shaders-glsl-tone-map.js',
 	'shaders-glsl-draw-index.js',
 	'shaders-glsl-draw-index-tone-map.js',
-	'shaders-wgsl-half.js',
-	'shaders-wgsl-tone-map-half.js',
-	'shaders-glsl-half.js',
-	'shaders-glsl-tone-map-half.js',
-	'shaders-glsl-draw-index-half.js',
-	'shaders-glsl-draw-index-tone-map-half.js',
 ];
 
 /**
@@ -1022,6 +1028,7 @@ const SHARED_START_PARTS: readonly string[] = [
 	'page-control.js',
 	'page-half-float.js',
 	'page-worker-start.js',
+	'probe-grid.js',
 ];
 
 /**
@@ -1431,9 +1438,6 @@ function overBudget(what: string, size: SizeEntry, budget: Budget): string[] {
  * lower figure would fail the add-on's own gate on a feature that works as the engine's own
  * materials do.
  *
- * The grading controls' code over light rides every WebGL2 tone-map build. Its largest file, the
- * half-precision draw-index tone-map set, measures 53,325 bytes after Brotli, inside this figure.
- *
  * The Brotli figure rose from 56 KB to 58 KB by the owner's ruling. The bounce
  * light's shader additions carried the two largest area-lights paragraph files 202 bytes past the
  * old figure, at 100.4 per cent. Three measurements say nothing smaller can be recovered: the shader
@@ -1452,30 +1456,6 @@ export const FIRST_USE_SHADER_BUDGET: Budget = {
 	gzip: 1_536 * 1024,
 	brotli: 128 * 1024,
 };
-
-/**
- * The extra uncompressed budget that two first-use shader files receive over
- * [`FIRST_USE_SHADER_BUDGET`], by the name the report gives each file. Every other first-use
- * shader file keeps the standard figure. The generated GLSL of a loop that fills four directional
- * lights is verbose, and the loop repeats in every build that a file holds: these two coat and
- * sheen files hold the most builds. The owner raised the two figures in writing.
- */
-export const FIRST_USE_SHADER_RAW_RAISE: Readonly<Record<string, number>> = {
-	'shaders-area-lights-and-coat-sheen-and-displacement-and-row-values-glsl-draw-index-tone-map-half.js':
-		16 * 1024,
-	'shaders-area-lights-and-coat-sheen-and-displacement-and-row-values-glsl-tone-map-half.js':
-		16 * 1024,
-};
-
-/**
- * The budget for the first-use shader file named `name`: [`FIRST_USE_SHADER_BUDGET`], with the
- * raise that [`FIRST_USE_SHADER_RAW_RAISE`] gives the file when it names it.
- */
-export function firstUseShaderBudget(name: string): Budget {
-	const raise = FIRST_USE_SHADER_RAW_RAISE[name];
-	if (!raise) return FIRST_USE_SHADER_BUDGET;
-	return { ...FIRST_USE_SHADER_BUDGET, raw: FIRST_USE_SHADER_BUDGET.raw + raise };
-}
 
 /**
  * The share of a budget that a start or a file may reach in any column before the build prints a
@@ -1525,7 +1505,7 @@ function budgetedSizes(
 							{
 								what: `js/${name}, the shader builds of a feature that loads on first use,`,
 								size,
-								budget: firstUseShaderBudget(name),
+								budget: FIRST_USE_SHADER_BUDGET,
 							},
 						]
 					: [],

@@ -1,8 +1,9 @@
 // Drives the WebGL2 texture-unit allocator through the engine's public API: a page builds a lit
 // material with six textures of its own, as any page builds one, and draws it. Its fragment stage
-// reads twelve texture units beside the engine's lighting, and a WebGL2 device promises at least
-// sixteen, so a compliant device never refuses it. The page therefore makes its own context report
-// ten units, as a reduced driver would, and the engine must throw E1209 with both numbers. The
+// reads twelve texture units in all: six of the engine's lighting and six of its own. A WebGL2
+// device promises at least sixteen, so a compliant device never refuses it. The page therefore makes
+// its own context report ten units, as a reduced driver would, and the engine must throw E1209 with
+// both numbers. The
 // count that the device reports without the page's change stays in the result, so the test also
 // shows that the device's hardware had room for the material's shader.
 import { createEngine, type Engine, type EngineError } from '@null3d/engine';

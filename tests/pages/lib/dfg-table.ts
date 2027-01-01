@@ -37,7 +37,7 @@ export const DFG_SIZE = 16;
  * the shader library carries, and both follow `MATERIAL_TEXELS` in
  * `crates/null3d-render/src/materials.rs`.
  */
-export const DFG_COLUMN = 38;
+export const DFG_COLUMN = 40;
 
 /** The table as three.js stores it: half floats, scale then bias, row after row. */
 // biome-ignore format: rows of the table

@@ -56,6 +56,8 @@ fn grid(texture: Handle) -> ProbeGrid {
         intensity: 0.5,
         environment_weight: 1.0,
         live_bounce: false,
+        lamp_intensity: 1.0,
+        later_bounces: false,
         sees_sky: false,
     }
 }
@@ -151,8 +153,34 @@ fn check_grid<B: FrameBuilder>(
     near(uniform.bounce_x, [0.6 * strength, 0.0, 0.0, 0.5]);
     near(
         uniform.bounce_z,
-        [-0.6 * strength, -1.2 * strength, -2.4 * strength, 0.0],
+        [-0.6 * strength, -1.2 * strength, -2.4 * strength, 0.5],
     );
+
+    // Its lamps take a factor of their own, and the mark of later bounces adds 2 to the grid's own.
+    settings_lamps(&mut world, volume, 0.25, true);
+    world.step(&mut mock, false);
+    let uniform = frame_of(&world.renderer).expect("the camera's view draws");
+    assert_eq!(uniform.origin[3], 4.0);
+    assert!((uniform.bounce_z[3] - 0.125).abs() < 1e-6);
+    assert_eq!(
+        uniform.bounce_x[3], 0.5,
+        "the sky keeps the grid's own factor"
+    );
+    settings_lamps(&mut world, volume, 0.0, false);
+    world.step(&mut mock, false);
+    let uniform = frame_of(&world.renderer).expect("the camera's view draws");
+    assert_eq!((uniform.origin[3], uniform.bounce_z[3]), (2.0, 0.0));
+    world
+        .renderer
+        .settings_mut()
+        .set_probe_grid(Some(ProbeGrid {
+            later_bounces: true,
+            ..grid(volume)
+        }));
+    world.step(&mut mock, false);
+    let uniform = frame_of(&world.renderer).expect("the camera's view draws");
+    assert_eq!(uniform.origin[3], 3.0, "a plain grid with later bounces");
+    settings_lamps(&mut world, volume, 1.0, false);
 
     // With no directional light and no environment, the bounce gives nothing.
     let settings = world.renderer.settings_mut();
@@ -161,6 +189,20 @@ fn check_grid<B: FrameBuilder>(
     world.step(&mut mock, false);
     let uniform = frame_of(&world.renderer).expect("the camera's view draws");
     assert_eq!(uniform.bounce, [0.0, 0.0, 0.0, 1.0]);
+}
+
+/// Sets the grid with a live bounce, its lamps' factor and its mark of later bounces.
+fn settings_lamps<B: FrameBuilder>(world: &mut World<B>, volume: Handle, lamps: f32, later: bool) {
+    world
+        .renderer
+        .settings_mut()
+        .set_probe_grid(Some(ProbeGrid {
+            live_bounce: true,
+            sees_sky: true,
+            lamp_intensity: lamps,
+            later_bounces: later,
+            ..grid(volume)
+        }));
 }
 
 /// Checks that two rows of a uniform agree but for rounding.

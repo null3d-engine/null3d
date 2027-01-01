@@ -35,15 +35,13 @@ function file(fileName: string, fields: Partial<ListedFile> = {}): ListedFile {
 
 describe('featuresOf', () => {
 	it("names each shader feature as createEngine's preload does", () => {
-		expect(featuresOf('generated/shaders-skinning-glsl-draw-index-tone-map-half')).toEqual([
-			'skinning',
-		]);
+		expect(featuresOf('generated/shaders-skinning-glsl-draw-index-tone-map')).toEqual(['skinning']);
 		expect(featuresOf('generated/shaders-instance-index-wgsl')).toEqual(['instance_index']);
 		expect(featuresOf('generated/shaders-sky-wgsl-tone-map')).toEqual(['sky']);
 	});
 
 	it('gives the module of the builds that need several shader features to each of them', () => {
-		expect(featuresOf('generated/shaders-hash-and-skinning-wgsl-half')).toEqual([
+		expect(featuresOf('generated/shaders-hash-and-skinning-wgsl-tone-map')).toEqual([
 			'hash',
 			'skinning',
 		]);
@@ -55,7 +53,7 @@ describe('featuresOf', () => {
 	});
 
 	it("puts the start's shader modules and the other engine modules in the start", () => {
-		expect(featuresOf('generated/shaders-glsl-draw-index-half')).toEqual([]);
+		expect(featuresOf('generated/shaders-glsl-draw-index')).toEqual([]);
 		expect(featuresOf('generated/shaders-wgsl')).toEqual([]);
 		expect(featuresOf('generated/shaders')).toEqual([]);
 		expect(featuresOf('workers/job-worker')).toEqual([]);
@@ -481,14 +479,14 @@ describe('baseNamesIn', () => {
 	};
 
 	it('finds names in quotes, after a folder and inside a longer name', () => {
-		const find = baseNamesIn(['index-Ab3_x.js', 'shaders-wgsl-half-Q1w2.js', 'room.ktx2']);
+		const find = baseNamesIn(['index-Ab3_x.js', 'shaders-wgsl-tone-map-Q1w2.js', 'room.ktx2']);
 		const text =
-			'import("./index-Ab3_x.js");const a=["assets/shaders-wgsl-half-Q1w2.js"],b=new URL("room.ktx2",import.meta.url),c="xindex-Ab3_x.js";';
+			'import("./index-Ab3_x.js");const a=["assets/shaders-wgsl-tone-map-Q1w2.js"],b=new URL("room.ktx2",import.meta.url),c="xindex-Ab3_x.js";';
 		expect(find(text).sort()).toEqual([
 			'index-Ab3_x.js',
 			'index-Ab3_x.js',
 			'room.ktx2',
-			'shaders-wgsl-half-Q1w2.js',
+			'shaders-wgsl-tone-map-Q1w2.js',
 		]);
 	});
 

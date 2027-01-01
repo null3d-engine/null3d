@@ -177,14 +177,17 @@ export interface BackgroundOptions {
 export type BackgroundSource = AtmosphereBackground | Cubemap | Environment | SkyBackground | Texture;
 
 export interface BakeProbesOptions {
-	albedo?: (object: QueryTarget | null, instance: number, normal: Float32Array) => readonly [number, number, number] | undefined;
+	albedo?: (object: QueryTarget | null, instance: number, normal: Float32Array, fromSky: boolean) => readonly [number, number, number] | undefined;
+	bounces?: number;
 	box: {
 		max: readonly [number, number, number];
 		min: readonly [number, number, number];
 	};
 	distance?: number;
+	emissive?: (object: QueryTarget | null, instance: number, material: Material | undefined) => readonly [number, number, number] | undefined;
 	environment?: Environment | null;
 	environmentOptions?: EnvironmentOptions;
+	lampClearance?: number;
 	layers?: number;
 	liveBounce?: boolean;
 	samples?: number;
@@ -498,11 +501,13 @@ export interface DebugStartOptions {
 
 export type DebugView = EngineDebugView;
 export type DebugViewName = (string & {}) | DebugView;
+export type DecalMode = 'gloss' | 'multiply' | 'replace' | 'stain';
 
 export interface DecalOptions extends DecalValues, Omit<StandardMaps, 'lightMap' | 'thicknessMap' | 'transmissionMap'>, MaterialName {
+	mode?: DecalMode;
 }
 
-export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'attenuationColor' | 'attenuationDistance' | 'dispersion' | 'environmentDiffuse' | 'lightMapDecode' | 'lightMapIntensity' | 'lightMapMinRadiance' | 'lightMapOffset' | 'lightMapRepeat' | 'probeReflections' | 'thickness' | 'transmission'> {
+export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'attenuationColor' | 'attenuationDistance' | 'dispersion' | 'environmentDiffuse' | 'hexTiling' | 'lightMapDecode' | 'lightMapIntensity' | 'lightMapMinRadiance' | 'lightMapOffset' | 'lightMapRepeat' | 'probeReflections' | 'shadowTransmission' | 'thickness' | 'transmission'> {
 	angleFade?: readonly [number, number];
 	edgeFade?: number;
 }
@@ -639,7 +644,6 @@ export interface EngineCapabilities {
 	directDraws: boolean;
 	drawPath: DrawPathReason;
 	features: string[];
-	halfPrecision: boolean;
 	hdr: boolean;
 	hdrDisplay: boolean;
 	limits: Record<string, null | number>;
@@ -991,7 +995,7 @@ export type FogCurve = 'exp2' | 'exponential' | 'linear';
 
 export interface FogOptions {
 	background?: number;
-	color: ColorInput;
+	color?: ColorInput;
 	curve?: FogCurve;
 	density?: number;
 	far?: number;
@@ -1000,6 +1004,7 @@ export interface FogOptions {
 	near?: number;
 	sunGlow?: number;
 	sunGlowExponent?: number;
+	volumes?: readonly LocalFogVolumeOptions[];
 	volumetric?: FogVolumeOptions | boolean;
 }
 
@@ -1215,6 +1220,13 @@ export interface HdrDisplayOptions {
 	brightest?: number;
 }
 
+export interface HeightMapOptions {
+	heights: Float32Array;
+	intensity?: number;
+	resolution?: number;
+	size: number;
+}
+
 export interface HeldFrame {
 	clusterPatches: boolean | null;
 	directDraws: boolean;
@@ -1240,6 +1252,11 @@ export interface HemisphereLightOptions extends NodeOptions {
 	intensity?: number;
 	intensityUnit?: 'lux';
 	skyColor?: ColorInput;
+}
+
+export interface HexTiling {
+	scale?: number;
+	strength?: number;
 }
 
 export interface HoldDump {
@@ -1534,9 +1551,11 @@ export interface LightPattern extends LightImagePixels {
 }
 
 export declare class LightProbeGridData {
-	constructor(origin: Float32Array, spacing: Float32Array, counts: [number, number, number], coefficients: Float32Array, validity: Float32Array, skyVisibility: Float32Array, liveBounce?: boolean);
+	constructor(origin: Float32Array, spacing: Float32Array, counts: [number, number, number], coefficients: Float32Array, validity: Float32Array, skyVisibility: Float32Array, liveBounce?: boolean, fixedCoefficients?: Float32Array | undefined);
 	readonly coefficients: Float32Array;
 	readonly counts: [number, number, number];
+	fixedCoefficients: Float32Array | undefined;
+	laterBounces: boolean;
 	readonly liveBounce: boolean;
 	readonly origin: Float32Array;
 	readonly skyVisibility: Float32Array;
@@ -1549,12 +1568,14 @@ export interface LightProbeGridOptions {
 	counts: ArrayLike<number>;
 	environmentWeight?: number;
 	intensity?: number;
+	lampIntensity?: number;
 	origin: ArrayLike<number>;
 	spacing: ArrayLike<number>;
 	texture: Texture;
 }
 
 export interface LightShadowOptions {
+	angularSize?: number;
 	bias?: number;
 	intensity?: number;
 	normalBias?: number;
@@ -1722,6 +1743,17 @@ export interface LocalExposureSettings {
 	shadows?: number;
 }
 
+export interface LocalFogVolumeOptions {
+	center?: readonly [number, number, number];
+	color?: ColorInput;
+	density: number;
+	drift?: readonly [number, number, number];
+	noise?: number;
+	noiseScale?: number;
+	size: readonly [number, number, number];
+	softness?: number;
+}
+
 export interface LookAtOptions {
 	forward?: Vec3Like;
 	joints: readonly string[] | string;
@@ -1772,6 +1804,7 @@ declare class Material<Values extends MaterialOptions = MaterialOptions, Changes
 	protected readonly oneCall: string;
 	set(options: Values): void;
 	setMaps(changes: Changes): void;
+	setSurfaceMasks(amounts: SurfaceMaskAmounts | false): void;
 	setSwaySpeed(flat: number, perScale?: number): void;
 	setUniform<Name extends keyof Values & string>(name: Name, value: NonNullable<Values[Name]>): void;
 }
@@ -2583,6 +2616,7 @@ export interface QualitySettings {
 	gpuOcclusion: boolean;
 	heroTileSize: number;
 	keepStillShadows: boolean;
+	landShadowSteps: 0 | 16 | 20 | 24 | 32;
 	lightFit: boolean;
 	lodFade: boolean;
 	lodShadowThreshold: number;
@@ -2647,6 +2681,7 @@ export interface RaycastBatchHits {
 	instances?: Int32Array;
 	normals?: Float32Array | Float64Array;
 	objects?: (QueryTarget | null)[];
+	parts?: Int32Array;
 	points?: Float32Array | Float64Array;
 }
 
@@ -2787,6 +2822,7 @@ declare class Scene implements ViewHolder {
 	addFeatureDraw<const Wgsl extends CompiledWgsl | string>(description: FeatureDescription, options: FeatureDrawOptions<Wgsl>): Promise<FeatureDraw<Wgsl>>;
 	addFeatureInstances<const Wgsl extends CompiledWgsl | string>(description: FeatureDescription, options: FeatureInstancesOptions<Wgsl>): Promise<FeatureInstances<Wgsl>>;
 	animateProperty(target: Camera | Light | Material | Object3D, path: string, keyframes: PropertyKeyframes): PropertyAnimation;
+	clearHeightMapIf(options: HeightMapOptions): void;
 	clearSkyLayer(): void;
 	clone<T extends Object3D>(object: T): T;
 	createAmbientLight(options?: AmbientLightOptions): AmbientLight;
@@ -2832,6 +2868,7 @@ declare class Scene implements ViewHolder {
 	setDecalLayers(mask: number): void;
 	setEnvironment(environment: Environment | null, options?: EnvironmentOptions): void;
 	setFog(fog: FogOptions | null): void;
+	setHeightMap(options: HeightMapOptions | null): void;
 	setLightProbeGrid(grid: LightProbeGridOptions | null): void;
 	setSkyLayer(description: FeatureDescription, options: SkyLayerOptions): SkyLayer;
 	viewAt(x: number, y: number): SceneView | undefined;
@@ -3179,6 +3216,7 @@ export interface StandardMaps {
 }
 
 export interface StandardOptions extends StandardBaseOptions, StandardMaps {
+	readonly surfaceMasks?: SurfaceMaskOptions;
 }
 
 export interface StandardValues extends MaterialOptions {
@@ -3201,6 +3239,7 @@ export interface StandardValues extends MaterialOptions {
 	emissiveIntensity?: number;
 	envIntensity?: number;
 	environmentDiffuse?: boolean;
+	hexTiling?: HexTiling | boolean;
 	ior?: number;
 	iridescence?: number;
 	iridescenceIor?: number;
@@ -3215,6 +3254,7 @@ export interface StandardValues extends MaterialOptions {
 	normalScale?: readonly [number, number];
 	probeReflections?: boolean;
 	roughness?: number;
+	shadowTransmission?: ColorInput;
 	sheenColor?: ColorInput;
 	sheenRoughness?: number;
 	specularColor?: ColorInput;
@@ -3224,6 +3264,15 @@ export interface StandardValues extends MaterialOptions {
 	thickness?: number;
 	transmission?: number;
 	uvTransform?: UvTransform;
+	wetness?: StandardWetness;
+}
+
+export interface StandardWetness {
+	amount?: number;
+	band?: number;
+	porosity?: number;
+	roughness?: number;
+	waterLevel?: number;
 }
 
 export interface StarGlow {
@@ -3267,6 +3316,17 @@ export interface StatsOverlayOptions {
 
 export interface StopOptions {
 	fade?: number;
+}
+
+export interface SurfaceMaskAmounts {
+	readonly dirt?: number;
+	readonly moss?: number;
+	readonly rust?: number;
+	readonly wear?: number;
+}
+
+export interface SurfaceMaskOptions extends SurfaceMaskAmounts {
+	readonly texture: Texture;
 }
 
 export type SwapStage = 'dispose' | 'first-frame' | 'prepare' | 'setup' | 'texture-decode' | 'texture-upload';
@@ -3831,10 +3891,13 @@ export interface CardPlan {
 	levels: CardLevel[];
 	record: Float32Array;
 	size: number;
+	widthFloor: number;
 }
 
+export function cardExtent(positions: ArrayLike<number>, record: ArrayLike<number>): number[];
 export function cardFloor(size: number, extent: readonly number[]): number;
 export function cardLevelValue(size: number, share: number): number;
+export function cardWidthFloor(size: number, extent: readonly number[]): number;
 
 export function findCards(positions: Float32Array, indices: Uint32Array): null | {
 	cards: Card[];
@@ -4770,7 +4833,7 @@ declare const LEFT_OUT_PARTS: readonly [
 	"shadow_catcher"
 ];
 
-type MapValues = 'anisotropy' | 'anisotropyRotation' | 'bumpScale' | 'displacementBias' | 'displacementScale' | 'lightMapDecode' | 'lightMapOffset' | 'lightMapRepeat' | 'mapUvTransforms' | 'normalScale' | 'uvTransform';
+type MapValues = 'anisotropy' | 'anisotropyRotation' | 'bumpScale' | 'displacementBias' | 'displacementScale' | 'hexTiling' | 'lightMapDecode' | 'lightMapOffset' | 'lightMapRepeat' | 'mapUvTransforms' | 'normalScale' | 'uvTransform';
 type OpenStruct<Text extends string> = Text extends `${string}struct${Space}${infer Rest}` ? TrimStart<Rest> extends `Uniforms${infer Name}` ? TrimStart<Name> extends `{${infer Body}` ? Body : OpenStruct<Rest> : OpenStruct<Rest> : never;
 
 declare const PHASE_NAMES: readonly [
@@ -4823,6 +4886,7 @@ declare const SHADER_FEATURES: readonly [
 	"physical_sky",
 	"picking",
 	"row_values",
+	"shadow_tint",
 	"single_layer",
 	"skinning",
 	"sky",

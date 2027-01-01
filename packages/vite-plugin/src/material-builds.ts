@@ -16,9 +16,7 @@
 // A build of the project writes each set as a file of its own, which pages of other devices never
 // download. The bundler never reads such a file: a set is data that no other module imports by
 // name, and parsing, minifying and holding hundreds of megabytes of it cost the bundler gigabytes
-// of memory. So the file holds the form that a minifier would give it. Custom shaders build without
-// half precision, so the half bit, which splits the engine's own WebGPU modules, does not split
-// these sets. A production build with a shader list compiles
+// of memory. So the file holds the form that a minifier would give it. A production build with a shader list compiles
 // only the builds of the listed words, so a set holds those alone, and a set that is left with no
 // build is not made. A material's value still names the bits of every build it has on both GPU
 // paths, which tell the engine what it can draw. Each set keeps its packed module alone, not the
@@ -60,8 +58,6 @@ export const DRAW_INDEX = 1;
 export const TONE_MAP = 2;
 /** The permutation bit of builds that skin in the vertex shader. */
 export const SKIN = 64;
-/** The permutation bit of builds that do their color math at half precision. */
-export const HALF = 8192;
 
 /** The GPU paths, in the order that a build takes them. */
 const TARGETS: readonly Target[] = ['wgsl', 'glsl'];

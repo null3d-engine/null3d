@@ -1,7 +1,7 @@
 ---
 id: guides/assets-pipeline
 title: "The asset pipeline (the `assets` command)"
-summary: "optimize, convert, pack-orm, normal-from-bump, env, impostor, pad, audit; LODs; texture compression; blockers and stored trees; budget reports; texture budget files."
+summary: "optimize, convert, pack-orm, normal-from-bump, masks, env, impostor, pad, audit; LODs; texture compression; blockers and stored trees; budget reports; texture budget files."
 ---
 
 # The asset pipeline (the `assets` command)
@@ -33,6 +33,7 @@ The command's sub-commands:
 - [`convert`](#convert-other-formats): turns another format into glTF.
 - [`pack-orm`](#pack-occlusion-roughness-and-metalness): packs occlusion, roughness and metalness into one texture.
 - [`normal-from-bump`](#normal-maps-from-bump-maps): makes a normal map from a bump map.
+- [`masks`](../cli/null3d.md#assets-masks): bakes the shared surface masks for moss, dirt, rust and edge wear.
 - [`env`](#environment-maps): filters an HDR image into an environment map.
 - [`impostor`](../cli/null3d.md#assets): bakes impostor atlases for the `@null3d/impostors` cards ([Impostors](../api/impostors.md#load-a-baked-atlas)).
 - [`pad`](../cli/null3d.md#assets-pad): fills the space between UV islands in a finished model's textures.
@@ -391,7 +392,7 @@ A mesh counts when one of its triangle lists meets three tests:
 
 A crown's cards overlap. A low clump of broad leaves covers its box about one and a half times, and a dense tree thirty times. A floor, a wall or a fence of separate quads covers its box once at most, so it keeps its cards and simplifies the usual way. Pieces that are not cards, such as a branch in the same list, stay at every distance.
 
-The command ranks the cards so that every leading share of them spreads evenly over the crown. It stores each vertex's card anchor and rank in a vertex attribute, `_CARD`. Each level keeps a leading share of the ranked cards, from 70% down to the mesh's floor. It draws the mesh's own vertices with an index list of its own, so the levels add indices alone.
+The command ranks the cards so that every leading share of them spreads evenly over the crown. It stores each vertex's card anchor and rank in a vertex attribute, `_CARD`. Each level keeps a leading share of the ranked cards, from 70% down to the crown's width floor. It draws the mesh's own vertices with an index list of its own, so the levels add indices alone.
 
 The node's extras hold the median card size, the floor and each level's share, as `NULL3D_cards`. Each level also stores an error, so a reader that picks levels by error switches near where the engine does.
 
@@ -574,7 +575,7 @@ The engine reads the list as it loads the file and downloads those shader files 
 - A hand-set level's own fade always needs the `lod_fade` file, whatever the setting, because its switch would pop without it.
 - The list names `lod_fade` only for levels that fade. A level with a measured error switches at once while the threshold stays small, so a model whose levels the command cut names no fade file.
 - A pipeline that needs a held feature still loads its file on first use. So the fade file downloads once the governor raises the threshold past the point where a measured switch shows.
-- The list names only what the model itself decides. Bits that a device fixes, such as half precision, and bits that the scene decides, such as receiving shadows, are not part of it.
+- The list names only what the model itself decides. Bits that a device fixes, such as tone mapping in the shader, and bits that the scene decides, such as receiving shadows, are not part of it.
 
 </details>
 
@@ -673,6 +674,16 @@ The map tiles: the texels at each edge take their neighbors from the opposite ed
 The options and their defaults are in [the command page's table](../cli/null3d.md#assets).
 
 A `.ktx2` output is UASTC with every mip level, as `assets optimize` encodes normal maps. A `.png` output keeps the height map's size.
+
+## Surface masks
+
+`assets masks` bakes the shared surface masks of a model's materials ([masks.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/masks.js), [materials](../api/materials.md#surface-masks)). It reads the model's positions, normals and texture coordinates, then writes one RGBA8 linear PNG for each material and a JSON manifest beside them:
+
+```sh
+bunx @null3d/cli assets masks models/wall.glb public/masks/wall
+```
+
+The red channel holds ambient occlusion, green signed curvature, blue porosity and alpha lowness along the model's up axis. Texels outside the UV islands take their nearest covered texel's value; a material with no covered texels gets a neutral map with open occlusion, flat curvature, zero porosity and top lowness. Give a PNG to a standard material's `surfaceMasks` option with `colorSpace: 'linear'`, and match its `uvSet` to the `--uv` option of the bake. The mask fills the occlusion map slot, so the material takes `aoMap` or `surfaceMasks`, not both. The options and their defaults are in [the command page's table](../cli/null3d.md#assets-masks).
 
 ## Environment maps
 

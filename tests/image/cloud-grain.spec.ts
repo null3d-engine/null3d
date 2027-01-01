@@ -272,9 +272,12 @@ const KINDS = [
 		// At half the render scale the final pass scales the tier up, and the reference, several
 		// times finer, stays sharp, so the two differ by more than the flat keys' softened slab.
 		halfScale: 9,
-		halfTurn: 5,
+		// The outlines of the clouds are hard. In motion a pixel holds one march, so an outline has
+		// steps where the settled average is smooth, and a pixel at half the scale is twice as wide.
+		// The clouds stand in the same places and leave no trail (D-585).
+		halfTurn: 6,
 		drift: 3.5,
-		halfDrift: 4.5,
+		halfDrift: 6.5,
 	},
 ] as const;
 

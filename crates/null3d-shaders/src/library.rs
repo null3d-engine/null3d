@@ -5,7 +5,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use indexmap::IndexMap;
-use naga::Handle;
 use naga::valid::Capabilities;
 use naga_oil::compose::comment_strip_iter::CommentReplaceExt;
 use naga_oil::compose::parse_imports::parse_imports;
@@ -17,7 +16,7 @@ use serde::Deserialize;
 
 use crate::position::{Position, locate};
 use crate::scan::{Kind, Token, tokenize};
-use crate::{Problem, composition, features, half, pieces, shader_path};
+use crate::{Problem, composition, features, pieces, shader_path};
 
 /// The folder of library modules, inside the shader folder.
 const LIBRARY_FOLDER: &str = "lib/";
@@ -73,9 +72,6 @@ pub(crate) struct LibraryModule {
     pub source: String,
     /// The suffix the composer adds to the names this module declares.
     pub decoration: String,
-    /// True when the module does its math in 16-bit floats. Builds without `shader-f16` get it
-    /// widened to 32-bit floats, and on WebGL2 its functions run at `mediump`.
-    pub half: bool,
     /// For a module of the project, a hash of its text and of the modules it imports, which starts
     /// the prefix of its items' names in the pieces of effects. `None` for a module of the engine.
     pub prefix: Option<String>,
@@ -138,7 +134,6 @@ impl Header {
                 file: file.to_owned(),
                 path: path.to_owned(),
                 source: source.to_owned(),
-                half: !project && half::enables_f16(source),
                 prefix: project.then(String::new),
                 tested: self.tested,
             },
@@ -348,56 +343,19 @@ impl Library {
             .map(|m| m.source.as_str())
     }
 
-    /// The functions and constants of a composed module that half precision modules declare, by
-    /// the names that the composer decorated.
-    pub fn half_items(&self, module: &naga::Module) -> HalfItems {
-        let half: Vec<&str> = self
-            .modules
-            .iter()
-            .filter(|m| m.half)
-            .map(|m| m.decoration.as_str())
-            .collect();
-        let from_half = |name: &Option<String>| {
-            name.as_deref()
-                .is_some_and(|name| half.iter().any(|d| name.ends_with(d)))
-        };
-        HalfItems {
-            functions: module
-                .functions
-                .iter()
-                .filter(|(_, f)| from_half(&f.name))
-                .map(|(handle, _)| handle)
-                .collect(),
-            constants: module
-                .constants
-                .iter()
-                .filter(|(_, c)| from_half(&c.name))
-                .map(|(handle, _)| handle)
-                .collect(),
-        }
-    }
-
-    /// A composer that validates with the given capabilities and knows every library module. A
-    /// composer without `shader-f16` gets each half precision module with 32-bit floats.
+    /// A composer that validates with the given capabilities and knows every library module.
     fn composer(&self, capabilities: Capabilities) -> Result<Composer, Problem> {
         let mut composer = Composer::default().with_capabilities(capabilities);
-        let f16 = capabilities.contains(Capabilities::SHADER_FLOAT16);
-        self.compose(&self.modules, &mut composer, f16)?;
+        self.compose(&self.modules, &mut composer)?;
         Ok(composer)
     }
 
     /// Adds `modules` to a composer, which holds the modules that they import already.
-    fn compose(
-        &self,
-        modules: &[LibraryModule],
-        composer: &mut Composer,
-        f16: bool,
-    ) -> Result<(), Problem> {
+    fn compose(&self, modules: &[LibraryModule], composer: &mut Composer) -> Result<(), Problem> {
         for module in modules {
-            let widened = (module.half && !f16).then(|| half::widened(&module.source));
             let added = composer
                 .add_composable_module(ComposableModuleDescriptor {
-                    source: widened.as_deref().unwrap_or(&module.source),
+                    source: &module.source,
                     file_path: &module.path,
                     ..Default::default()
                 })
@@ -423,11 +381,11 @@ impl Library {
         source: &'a str,
         defs: &HashMap<String, ShaderDefValue>,
     ) -> Vec<Prepared<'a>> {
-        let mut queue: Vec<(&str, &str, &str, bool)> = vec![(path, "", source, false)];
+        let mut queue: Vec<(&str, &str, &str)> = vec![(path, "", source)];
         let mut queued = vec![false; self.modules.len()];
         let mut prepared = Vec::new();
         let mut next = 0;
-        while let Some(&(path, decoration, source, engine)) = queue.get(next) {
+        while let Some(&(path, decoration, source)) = queue.get(next) {
             next += 1;
             let text = preprocessor
                 .preprocess(source, defs)
@@ -436,8 +394,7 @@ impl Library {
             for (index, module) in self.modules.iter().enumerate() {
                 if !queued[index] && text.contains(&module.decoration) {
                     queued[index] = true;
-                    let engine = index < self.engine;
-                    queue.push((&module.path, &module.decoration, &module.source, engine));
+                    queue.push((&module.path, &module.decoration, &module.source));
                 }
             }
             prepared.push(Prepared {
@@ -445,7 +402,6 @@ impl Library {
                 decoration,
                 source,
                 text,
-                engine,
             });
         }
         prepared
@@ -485,22 +441,6 @@ pub(crate) fn composed_defs(defs: &[String], source: &str) -> HashMap<String, Sh
     composed
 }
 
-/// The functions and constants of a composed module that half precision modules declare.
-pub(crate) struct HalfItems {
-    functions: Vec<Handle<naga::Function>>,
-    constants: Vec<Handle<naga::Constant>>,
-}
-
-impl HalfItems {
-    /// The items' names in the module, after a rename such as the one that takes off the
-    /// composer's decorations.
-    pub fn names(&self, module: &naga::Module) -> Vec<String> {
-        let functions = self.functions.iter().map(|&h| &module.functions[h].name);
-        let constants = self.constants.iter().map(|&h| &module.constants[h].name);
-        functions.chain(constants).flatten().cloned().collect()
-    }
-}
-
 /// One file as a variant sees it.
 pub(crate) struct Prepared<'a> {
     /// The display path.
@@ -511,8 +451,6 @@ pub(crate) struct Prepared<'a> {
     pub source: &'a str,
     /// The preprocessed text, with imported names replaced by decorated names.
     pub text: String,
-    /// True for a module of the engine's library.
-    pub engine: bool,
 }
 
 /// A prepared file and its tokens.
@@ -522,8 +460,6 @@ pub(crate) struct View<'a> {
     pub source: &'a str,
     text: &'a str,
     pub tokens: Vec<Token<'a>>,
-    /// True for a module of the engine's library.
-    pub engine: bool,
 }
 
 impl<'a> View<'a> {
@@ -534,7 +470,6 @@ impl<'a> View<'a> {
             source: prepared.source,
             text: &prepared.text,
             tokens: tokenize(&prepared.text),
-            engine: prepared.engine,
         }
     }
 
@@ -1064,9 +999,8 @@ impl Composers {
             }
         }
         library.set_project(sources)?;
-        for (capabilities, composer) in &mut self.made {
-            let f16 = capabilities.contains(Capabilities::SHADER_FLOAT16);
-            if let Err(problem) = library.compose(library.project_modules(), composer, f16) {
+        for (_, composer) in &mut self.made {
+            if let Err(problem) = library.compose(library.project_modules(), composer) {
                 self.made.clear();
                 library.set_project(&[])?;
                 return Err(vec![problem]);

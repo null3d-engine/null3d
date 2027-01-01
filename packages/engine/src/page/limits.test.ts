@@ -5,7 +5,6 @@ import {
 	FORMAT_RG11B10_UFLOAT,
 	FORMAT_RGBA16_FLOAT,
 	PERMUTATION_DRAW_INDEX,
-	PERMUTATION_HALF,
 	PERMUTATION_TONE_MAP,
 } from '../generated/gpu';
 import { presetSettings, QUALITY_PRESETS } from '../quality/presets';
@@ -58,6 +57,7 @@ const webgpu = (storageBindingBytes: number): Omit<CoreDevice, 'outputs'> => ({
 	brightest: 1,
 	shaderBits: 0,
 	cellCulling: true,
+	leaveOutUnseen: true,
 	joinEffects: true,
 	depthPrepass: false,
 	prepassColor: C.PREPASS_COLOR_LOAD,
@@ -118,6 +118,7 @@ const PLAIN: DeviceOptions = {
 	freshShaders: false,
 	compression: undefined,
 	cells: true,
+	unseen: true,
 	join: true,
 	skinning: 'vertex',
 	indexInstances: false,
@@ -126,7 +127,6 @@ const PLAIN: DeviceOptions = {
 	hdr: true,
 	hdrDisplay: undefined,
 	sceneFormat: undefined,
-	half: undefined,
 	antialias: 'msaa',
 	transparent: false,
 	depthPrepass: false,
@@ -489,6 +489,14 @@ describe('coreDevice on WebGL2', () => {
 		}
 	});
 
+	it('leaves out the buckets a view does not see unless ?unseen=off asks it not to', () => {
+		const off: DeviceOptions = { ...PLAIN, unseen: false };
+		for (const tier of ['webgl2', 'webgpu'] as const) {
+			expect(coreDevice(tier, report({}), PLAIN).leaveOutUnseen).toBe(true);
+			expect(coreDevice(tier, report({}), off).leaveOutUnseen).toBe(false);
+		}
+	});
+
 	it('draws the depth prepass on WebGPU where the options ask for it', () => {
 		const on: DeviceOptions = { ...PLAIN, depthPrepass: true };
 		for (const tier of ['webgpu', 'webgpu-compat'] as const) {
@@ -676,21 +684,6 @@ describe('the permutation bits that a device fixes', () => {
 		// Compatibility mode draws HDR color with one sample per pixel.
 		const fxaa: DeviceOptions = { ...PLAIN, antialias: 'fxaa' };
 		expect(coreDevice('webgpu-compat', report({}), fxaa).shaderBits).toBe(0);
-	});
-
-	it('hold half precision only where ?half=on asks for it and the device can draw it', () => {
-		const half: DeviceOptions = { ...PLAIN, half: true };
-		const f16 = report({}, ['shader-f16']);
-		expect(coreDevice('webgpu', f16, half).shaderBits).toBe(PERMUTATION_HALF);
-		expect(coreDevice('webgpu-compat', f16, half).shaderBits).toBe(
-			PERMUTATION_TONE_MAP | PERMUTATION_HALF,
-		);
-		expect(coreDevice('webgpu', report({}), half).shaderBits).toBe(0);
-		expect(coreDevice('webgl2', report({}), half).shaderBits).toBe(PERMUTATION_HALF);
-		for (const tier of ['webgpu', 'webgl2'] as const) {
-			expect(coreDevice(tier, f16, PLAIN).shaderBits).toBe(0);
-			expect(coreDevice(tier, f16, { ...PLAIN, half: false }).shaderBits).toBe(0);
-		}
 	});
 });
 

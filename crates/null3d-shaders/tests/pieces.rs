@@ -525,41 +525,43 @@ fn effects_that_set_a_define_that_their_module_tests_join_with_both_bodies() {
 fn a_modules_call_of_an_engine_function_reads_the_same_beside_its_namesake() {
     let grade = vec![ModuleSource {
         path: "shaders/grade.wgsl".to_owned(),
-        source: "#define_import_path site::grade\n#import null3d::color::{linear_to_srgb}\nfn graded(c: vec4f) -> vec4f {\n    return vec4f(linear_to_srgb(c.rgb), c.a);\n}\n".to_owned(),
+        source: "#define_import_path site::grade\n#import null3d::atmosphere::{rayleigh_phase}\nfn graded(c: vec4f) -> vec4f {\n    return c * rayleigh_phase(c.a);\n}\n".to_owned(),
     }];
     let alone = compile_with(
         "#import site::grade\nfn effect(input: EffectInput) -> vec4f {\n    return grade::graded(input.color);\n}\n",
         grade.clone(),
     );
     let beside = compile_with(
-        "#import site::grade\n#import null3d::half\nfn effect(input: EffectInput) -> vec4f {\n    return grade::graded(vec4f(half::linear_to_srgb(input.color.rgb), 1.0));\n}\n",
+        "#import site::grade\n#import null3d::sky_scattering\nfn effect(input: EffectInput) -> vec4f {\n    return grade::graded(input.color * sky_scattering::rayleigh_phase(input.color.a));\n}\n",
         grade,
     );
     join("effect_group", &[&alone, &beside], None);
 }
 
 /// Two engine modules declare functions of one name with different bodies. Effects that each call
-/// one of them join, and a piece that folds into the final pass shares the host's own copy.
+/// one of them join and fold, each with its own copy, and a piece that folds into the final pass
+/// shares the host's own copy of a function.
 #[test]
 fn engine_functions_of_one_name_join_and_fold_without_a_second_copy() {
     let calls = |module: &str| {
         format!(
-            "#import null3d::{module}\nfn effect(input: EffectInput) -> vec4f {{\n    return vec4f({module}::linear_to_srgb(input.color.rgb), 1.0);\n}}\n"
+            "#import null3d::color\n#import null3d::{module}\nfn effect(input: EffectInput) -> vec4f {{\n    let c = color::linear_to_srgb(input.color.rgb);\n    return vec4f(c * {module}::rayleigh_phase(input.color.a), 1.0);\n}}\n"
         )
     };
-    let color = compile(&calls("color"));
-    let half = compile(&calls("half"));
-    join("effect_group", &[&color, &half], None);
+    let air = compile(&calls("atmosphere"));
+    let sky = compile(&calls("sky_scattering"));
+    join("effect_group", &[&air, &sky], None);
     let fold = host("final_effects");
     let host_wgsl = &fold["webgpu"].wgsl.as_ref().unwrap().source;
     assert!(host_wgsl.contains("fn linear_to_srgb("), "{host_wgsl}");
-    let pieces = [&color.pieces.fold["webgpu"], &half.pieces.fold["webgpu"]];
+    let pieces = [&air.pieces.fold["webgpu"], &sky.pieces.fold["webgpu"]];
     let joined = join_pieces(&fold, "webgpu", &pieces, None);
     validate(&joined);
     for (name, count) in [
         ("linear_to_srgb", 1),
-        ("linear_to_srgb_null3d_half", 1),
         ("linear_to_srgb_null3d_color", 0),
+        ("rayleigh_phase_null3d_atmosphere", 1),
+        ("rayleigh_phase_null3d_sky_scattering", 1),
     ] {
         let head = format!("fn {name}(");
         let defined = joined.lines().filter(|line| line.starts_with(&head));
@@ -568,7 +570,7 @@ fn engine_functions_of_one_name_join_and_fold_without_a_second_copy() {
     check_glsl(&join_pieces(
         &fold,
         "webgl2",
-        &[&color.pieces.fold["webgl2"], &half.pieces.fold["webgl2"]],
+        &[&air.pieces.fold["webgl2"], &sky.pieces.fold["webgl2"]],
         None,
     ));
 }

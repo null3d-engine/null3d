@@ -91,13 +91,13 @@ export const towers = {
 /** The two layers in the engine's order: the sea and its towers. */
 export const LAYERS = [sea, towers];
 
-/** The day's grade: the reference's soft, low-saturation pastels, with a warm high side. */
+/** The day's grade: brighter middle tones over a low floor, with cool shadows and a warm high side. */
 const DAY_GRADE = {
-	lift: [0.33, 0.33, 0.36],
-	gamma: [1.24, 1.24, 1.23],
+	lift: [0.05, 0.055, 0.075],
+	gamma: [1.24, 1.24, 1.24],
 	gain: [1, 1, 1],
-	saturation: 0.62,
-	splitToning: { shadows: '#8a90b0', highlights: '#ffd8a8', balance: 0.1, strength: 0.35 },
+	saturation: 0.88,
+	splitToning: { shadows: '#8a90b0', highlights: '#ffd8a8', balance: 0.1, strength: 0.25 },
 };
 /**
  * The night's grade: a low floor and a cooler split tone keep the sky dark and the moonlight cool,

@@ -1098,6 +1098,12 @@ pub mod permutation {
     pub const CLOUD_FOG: u32 = DEBUG_VIEW_LOW;
     /// The high bit of the debug view's number.
     pub const DEBUG_VIEW_HIGH: u32 = 2048;
+    /// The build writes the color a shadow caster transmits to the tint pass: 0 for an opaque
+    /// caster, and the row's shadow transmission color for a caster that lets light through. It
+    /// shares [`DEBUG_VIEW_HIGH`]'s value: only the shadow tint templates and the caster builds
+    /// of custom materials list it, and only the debug view template lists the debug view's high
+    /// bit.
+    pub const TINT: u32 = DEBUG_VIEW_HIGH;
     /// The debug view of levels of detail: each draw takes its level's color, a fading band dithers
     /// its two levels, and a source that the size rule or a draw range hid draws in a marker
     /// color. It shares [`OUTLINE_VISIBLE`]'s value: only the debug view template lists it, and only
@@ -1109,10 +1115,6 @@ pub mod permutation {
     /// it marks a mesh template's pipeline, which the backend draws with the vertex shader of the
     /// template's build without the bit and a fragment shader that writes nothing.
     pub const PREPASS: u32 = 4096;
-    /// The fragment shader does its color math at half precision: lighting, tone mapping and
-    /// sRGB encoding. WebGPU builds use 16-bit floats, which need the device feature
-    /// `shader-f16`, and WebGL2 builds run that math at `mediump`.
-    pub const HALF: u32 = 8192;
     /// The shadow depth template moves the back faces of a caster that draws only those toward
     /// the light, by up to a texel of the map it draws into. A back face that lies on a receiver,
     /// such as a box's bottom on the ground, then stays in front of it. Without it, a caster's
@@ -1141,6 +1143,11 @@ pub mod permutation {
     /// its cell's offset from storage buffers, instead of a copy that the culling shader writes.
     /// Only the test switch for index-only instance data asks for it (decision record D-23).
     pub const INSTANCE_INDEX: u32 = 131072;
+    /// A decal multiplies the lit surface under it by its own base color and map, unlit: a tint
+    /// or stain that keeps the surface's texture, light and relief. It shares [`AREA_LIGHTS`]'s
+    /// value: only the decal templates list it, and area lights shade no decal (decision record
+    /// D-543).
+    pub const DECAL_TINT: u32 = AREA_LIGHTS;
     /// A custom effect reads the scene's depth from a multisampled target, at sample 0.
     pub const DEPTH_MULTISAMPLED: u32 = 262144;
     /// The mesh's vertex record holds its leaf cards' anchors and ranks, and the vertex shader
@@ -1210,9 +1217,14 @@ pub mod permutation {
     /// `-log2(1 - alpha)`, so that two to the power of minus the sum is the share of the scene that
     /// shows through. Both targets blend by adding (decision record D-150).
     pub const WEIGHTED: u32 = 1 << 31;
+    /// A decal adds only its own specular reflection over the surface under it, keeping the
+    /// surface's color and texture and leaving its own diffuse light out: a wet smear or polished
+    /// patch. It shares [`UPSCALE`]'s value: only the decal templates list it, and a decal takes
+    /// no upscale (decision record D-543).
+    pub const DECAL_GLOSS: u32 = UPSCALE;
 
     /// Every bit with its name: the shader def that turns its code on, in bit order.
-    pub const NAMES: [(&str, u32); 38] = [
+    pub const NAMES: [(&str, u32); 40] = [
         ("DRAW_INDEX", DRAW_INDEX),
         ("TONE_MAP", TONE_MAP),
         ("VERTEX_COLOR", VERTEX_COLOR),
@@ -1223,14 +1235,16 @@ pub mod permutation {
         ("MORPH", MORPH),
         ("FXAA", FXAA),
         ("AREA_LIGHTS", AREA_LIGHTS),
+        ("DECAL_TINT", DECAL_TINT),
         ("VERTEX_TANGENT", VERTEX_TANGENT),
         ("DEBUG_VIEW_LOW", DEBUG_VIEW_LOW),
         ("CLOUD_FOG", CLOUD_FOG),
         ("DEBUG_VIEW_HIGH", DEBUG_VIEW_HIGH),
+        ("TINT", TINT),
         ("PREPASS", PREPASS),
-        ("HALF", HALF),
         ("CASTER_OFFSET", CASTER_OFFSET),
         ("UPSCALE", UPSCALE),
+        ("DECAL_GLOSS", DECAL_GLOSS),
         ("BLOOM", BLOOM),
         ("PICK", PICK),
         ("OUTLINE_VISIBLE", OUTLINE_VISIBLE),
@@ -1255,9 +1269,14 @@ pub mod permutation {
 
     /// Pairs of names that share one value, because no template lists both: the shader build
     /// refuses a template that lists two names of one value, and any other shared value.
-    pub const SHARED: [(&str, &str); 6] = [
+    pub const SHARED: [(&str, &str); 11] = [
         ("FXAA", "AREA_LIGHTS"),
+        ("FXAA", "DECAL_TINT"),
+        ("AREA_LIGHTS", "DECAL_TINT"),
+        ("DEBUG_VIEW_HIGH", "TINT"),
         ("CASTER_OFFSET", "UPSCALE"),
+        ("CASTER_OFFSET", "DECAL_GLOSS"),
+        ("UPSCALE", "DECAL_GLOSS"),
         ("BLOOM", "PICK"),
         ("DEBUG_VIEW_LOW", "CLOUD_FOG"),
         ("OUTLINE_VISIBLE", "DEBUG_VIEW_LEVELS"),
@@ -1265,11 +1284,11 @@ pub mod permutation {
     ];
 
     /// The bits that a device fixes when the engine starts, the same in every pipeline it builds:
-    /// the draw index where WebGL2 has multi-draw, tone mapping in the shader where the device
-    /// draws scene color in 8 bits, and half precision where the device draws with it. The shader
+    /// the draw index where WebGL2 has multi-draw, and tone mapping in the shader where the
+    /// device draws scene color in 8 bits. The shader
     /// build writes the engine's variants into one module for each GPU path and each value of
     /// these bits, and a page loads only its own.
-    pub const DEVICE: u32 = DRAW_INDEX | TONE_MAP | HALF;
+    pub const DEVICE: u32 = DRAW_INDEX | TONE_MAP;
 
     /// Bits that only make sense beside another bit, as (bit, the bit it needs). The shader build
     /// writes no build that has the first without the second, and no pipeline asks for one.
@@ -1867,9 +1886,15 @@ pub struct CullHeader {
     /// Where the view measures errors and the size of a bound that hides.
     pub measure: [f32; 4],
     /// 1 in the first word while the levels debug view draws, and 1 in the second for a view
-    /// whose pieces take the cone test. The third holds the camera's card factor, and the fourth
+    /// whose pieces take the cone test. The third holds the view's card factor, and the fourth
     /// the factor that small bounds hide by, which the camera has in a mirror.
     pub debug: [u32; 4],
+    /// Leaf-card thinning besides the view's card factor: the first word holds the camera's card
+    /// factor while the view's own factor is a far map's texels, the second is 1 when that factor
+    /// counts world texels directly, the third is 1 when the view may keep fewer cards than a
+    /// mesh's fixed floor, and the fourth holds the bits of the card size in pixels or texels at
+    /// which thinning starts.
+    pub card_extra: [u32; 4],
     /// The word of the view's indirect draws buffer where its list of large buckets starts, in a
     /// view that orders its copies while its layout has large buckets, or 0.
     pub order_list: u32,
@@ -1912,7 +1937,7 @@ pub mod sizes {
     /// physical sky's aerial perspective's six vectors, the vignette that the 8-bit path's fragment
     /// shaders apply, the camera's view-projection, target size and eye, which a masked custom
     /// material's caster reads in a light's view, and screen-space bounce light's strength.
-    pub const FRAME_UNIFORM_BYTES: u32 = 1264;
+    pub const FRAME_UNIFORM_BYTES: u32 = 1904;
     /// Bytes of the output settings: the exposure, the tone mapping, the flags and the render
     /// size.
     pub const OUTPUT_UNIFORM_BYTES: u32 = 16;
@@ -1928,8 +1953,9 @@ pub mod sizes {
     /// threshold bias that picks the levels, 1 for none, the measure that the switch value names,
     /// the level that the bucket draws, which the levels debug view writes beside each copy, the
     /// size of a median leaf card of the mesh, 0 for none, the least share of its cards that
-    /// draws, and the copies that the bucket's slice holds.
-    pub const BUCKET_WORDS: u32 = 19;
+    /// draws, the least share that the crown's width asks for, and the copies that the bucket's
+    /// slice holds.
+    pub const BUCKET_WORDS: u32 = 20;
     /// A bucket record's first joint that sends the culling shader to each source's own: the
     /// buckets that skinned objects share, whose vertex shaders skin, read the first joint of each
     /// object's skin from a data texture of 32-bit indices, at the object's source.
@@ -1978,14 +2004,14 @@ pub mod sizes {
     pub const MULTI_DRAW_RECORDS: u32 = 256;
     /// Materials in the material table.
     pub const MAX_MATERIALS: u32 = 1024;
-    /// Bytes of one material's row in the material table: thirty-eight `vec4f`s. The row holds the
+    /// Bytes of one material's row in the material table: forty `vec4f`s. The row holds the
     /// base values, the transmission's values, the attenuation's, the clear coat's, the sheen's,
     /// the diffuse transmission's, the subsurface scatter's, the iridescence's, the anisotropy's,
     /// the light map's transform, the layers of the transmission and thickness maps, the file's
-    /// scale of the light map's light, and the transforms of the maps of the row's slots from the
-    /// second up. On WebGL2 each row is a row of thirty-eight `RGBA32_FLOAT` texels of a data
-    /// texture.
-    pub const MATERIAL_BYTES: u32 = 608;
+    /// scale of the light map's light, the shadow transmission's color, the transforms of the maps
+    /// of the row's slots from the second up, and the wetness values. On WebGL2 each row is a row
+    /// of forty `RGBA32_FLOAT` texels of a data texture.
+    pub const MATERIAL_BYTES: u32 = 640;
     /// The map slots of a material: the textures of the [`super::layout::MATERIAL_MAPS`] layout,
     /// at bindings from 0, with each one's sampler at the bindings after every texture.
     pub const MAP_SLOTS: u32 = 8;
@@ -2040,14 +2066,22 @@ pub mod sizes {
     /// Bytes of the uniform block of the sun's hero shadow: its matrix, then its vector of the
     /// texel size, the light's biases and its layer.
     pub const SHADOW_HERO_UNIFORM_BYTES: u32 = 80;
-    /// Bytes of what receivers read of the clouds' shadows: five vectors, and their place after the
-    /// hero's block.
-    pub const SHADOW_CLOUDS_BYTES: u32 = 80;
-    pub const SHADOW_CLOUDS_OFFSET: u32 =
+    /// Bytes of the height map's far sun shadow values: three vectors, after the hero's block.
+    pub const SHADOW_LAND_BYTES: u32 = 48;
+    pub const SHADOW_LAND_OFFSET: u32 =
         SHADOW_UNIFORM_BYTES + SHADOW_TILES_UNIFORM_BYTES + SHADOW_HERO_UNIFORM_BYTES;
-    /// Bytes of the frame's shadow settings: the cascades' block, the tiles' block, the hero's and
-    /// the clouds', one binding of the frame's group (D-146).
-    pub const SHADOW_SETTINGS_BYTES: u32 = SHADOW_CLOUDS_OFFSET + SHADOW_CLOUDS_BYTES;
+    /// Bytes of what receivers read of the clouds' shadows: five vectors, after the height map's
+    /// values.
+    pub const SHADOW_CLOUDS_BYTES: u32 = 80;
+    pub const SHADOW_CLOUDS_OFFSET: u32 = SHADOW_LAND_OFFSET + SHADOW_LAND_BYTES;
+    /// Bytes of the spot and point lights' angular sizes: four values for each of the 24 tiles.
+    pub const SHADOW_ANGULAR_BYTES: u32 = 96;
+    /// Where the lights' angular sizes follow the clouds' block, for the soft-edge join alone.
+    pub const SHADOW_ANGULAR_OFFSET: u32 = SHADOW_CLOUDS_OFFSET + SHADOW_CLOUDS_BYTES;
+    /// Bytes of the frame's shadow settings: the cascades' block, the tiles' block, the hero's, the
+    /// height map's, the clouds' and the soft lamps' angular sizes, one binding of the frame's group
+    /// (D-146).
+    pub const SHADOW_SETTINGS_BYTES: u32 = SHADOW_ANGULAR_OFFSET + SHADOW_ANGULAR_BYTES;
     /// Bytes of the background's uniform block: ten vectors, which the cube map, the sky, a plain
     /// color and a sky layer's sun visibility read (see `null3d_render::background`).
     pub const BACKGROUND_UNIFORM_BYTES: u32 = 160;
@@ -2075,6 +2109,13 @@ pub mod template {
     /// Instanced meshes with the standard material and its texture maps, which the first texture
     /// coordinates place, or the second for a map on the second set.
     pub const INSTANCED_STANDARD_MAPS: u32 = 6;
+    /// The standard material with the pre-integrated lookup for light under the surface, loaded on
+    /// first use where the subsurface blur has no taps and a material scatters. It binds as
+    /// [`INSTANCED_LIT`] does.
+    pub const INSTANCED_LIT_LOOKUP: u32 = 71;
+    /// [`INSTANCED_LIT_LOOKUP`] with the standard material's texture maps. It binds as
+    /// [`INSTANCED_STANDARD_MAPS`] does.
+    pub const INSTANCED_STANDARD_MAPS_LOOKUP: u32 = 72;
     /// The final pass: one triangle over the canvas, which scales the scene color up to it and
     /// tone maps HDR color.
     pub const FINAL: u32 = 7;
@@ -2157,7 +2198,7 @@ pub mod template {
     pub const AO_DEPTH: u32 = 31;
     /// [`AO_DEPTH`] from a multisampled depth target, whose sample 0 it reads. WebGPU only.
     pub const AO_DEPTH_MS: u32 = 32;
-    /// Ambient occlusion's horizon search, three.js's GTAO: it writes how open each pixel is to
+    /// Ambient occlusion's horizon search, with each depth sample a thin slab: it writes how open each pixel is to
     /// the sky, and the normal that it rebuilt from the depth.
     pub const AO: u32 = 33;
     /// Ambient occlusion's edge-aware blur, three.js's Poisson denoise: it writes the occlusion
@@ -2274,6 +2315,9 @@ pub mod template {
     pub const DECAL: u32 = 61;
     /// [`DECAL`] with the standard material's maps, whose group comes before the depth's.
     pub const DECAL_MAPS: u32 = 62;
+    /// The color that shadow casters transmit, drawn into the shadow tint map: the depth
+    /// template's vertices with a fragment stage that writes the caster's transmitted color.
+    pub const SHADOW_TINT: u32 = 63;
     /// Particles of a particle system: six vertices for each 32-byte record of a vertex buffer of
     /// the instance's step, which the vertex shader moves to the particle's age, with no mesh. The
     /// bind group of index 0 is the frame's, 1 the system's of layout
@@ -2294,15 +2338,15 @@ pub mod template {
     /// view's group of layout [`PARTICLE_FRAME`](super::layout::PARTICLE_FRAME), whose textures the
     /// vertex shader reads, and the block of the view in the system's group also holds the
     /// system's lamps.
-    pub const PARTICLE_LIT: u32 = 137;
+    pub const PARTICLE_LIT: u32 = 139;
     /// [`PARTICLE_LIT`] with a flipbook atlas, bound as for [`PARTICLE_MAP`].
-    pub const PARTICLE_LIT_MAP: u32 = 138;
+    pub const PARTICLE_LIT_MAP: u32 = 142;
     /// [`PARTICLE`] joined into a strip: six vertices for each stretch between two records of the
     /// system's ring. On WebGPU the vertex slots 0 to 3 bind the records buffer one record apart,
     /// from the record before the ring's first.
-    pub const PARTICLE_STRIP: u32 = 139;
+    pub const PARTICLE_STRIP: u32 = 143;
     /// [`PARTICLE_STRIP`] lit by the scene, bound as [`PARTICLE_LIT`] is.
-    pub const PARTICLE_STRIP_LIT: u32 = 142;
+    pub const PARTICLE_STRIP_LIT: u32 = 144;
     /// The motion debug view: one triangle over the scene color, which shows each pixel's whole
     /// motion, the camera's part from the depth and the surface's own from the motion target. It
     /// binds as a custom effect that reads depth does.
@@ -2328,6 +2372,11 @@ pub mod template {
     /// no depth, so it never matches, and picking follows the mask. Binds as the frame's group
     /// does, and reads the table of object ranges for each instance's id.
     pub const PICK: u32 = 70;
+    /// The color that masked shadow casters transmit, from the depth template's file: each
+    /// fragment tests its alpha as the caster's material does, then writes its transmitted color.
+    pub const SHADOW_TINT_CUTOUT: u32 = 137;
+    /// [`SHADOW_TINT_CUTOUT`] times the alpha of the material's base color map.
+    pub const SHADOW_TINT_CUTOUT_MAP: u32 = 138;
     /// GPU picking's resolve: one triangle over the render size that copies the id target, which
     /// the device resolved into one sample per pixel, into a target that a copy reads. It binds
     /// the resolved target at group 0, of [`super::layout::VIEW_COPY`].
@@ -2413,6 +2462,37 @@ pub mod template {
     /// [`layout::MOMENT_SMAA_RESOLVE`](super::layout::MOMENT_SMAA_RESOLVE) does.
     pub const MOMENT_SMAA_RESOLVE: u32 = 99;
 
+    /// True for a template that shades with the standard material, with or without its maps, or
+    /// with the pre-integrated lookups that load for light under the surface.
+    pub const fn is_standard_lit(template: u32) -> bool {
+        matches!(
+            template,
+            INSTANCED_LIT
+                | INSTANCED_STANDARD_MAPS
+                | INSTANCED_LIT_LOOKUP
+                | INSTANCED_STANDARD_MAPS_LOOKUP
+        )
+    }
+
+    /// True for a template that shades with the standard material's maps, with or without the
+    /// pre-integrated lookup for light under the surface.
+    pub const fn is_standard_maps(template: u32) -> bool {
+        matches!(
+            template,
+            INSTANCED_STANDARD_MAPS | INSTANCED_STANDARD_MAPS_LOOKUP
+        )
+    }
+
+    /// The template that draws the same standard material with the pre-integrated lookup for light
+    /// under the surface, or `None` for another template.
+    pub const fn lookup_of(template: u32) -> Option<u32> {
+        match template {
+            INSTANCED_LIT => Some(INSTANCED_LIT_LOOKUP),
+            INSTANCED_STANDARD_MAPS => Some(INSTANCED_STANDARD_MAPS_LOOKUP),
+            _ => None,
+        }
+    }
+
     /// The moment layer's colour template for a mesh template, or 0 for one that has no moment
     /// build. Six mesh templates draw in the layer: the standard material with and without maps,
     /// both basic materials, and sprites with and without a map. Their colour builds are entries of
@@ -2421,8 +2501,8 @@ pub mod template {
     /// record D-261).
     pub const fn moment_colour(template: u32) -> u32 {
         match template {
-            INSTANCED_LIT => MOMENT_LIT,
-            INSTANCED_STANDARD_MAPS => MOMENT_STANDARD_MAPS,
+            INSTANCED_LIT | INSTANCED_LIT_LOOKUP => MOMENT_LIT,
+            INSTANCED_STANDARD_MAPS | INSTANCED_STANDARD_MAPS_LOOKUP => MOMENT_STANDARD_MAPS,
             INSTANCED_UNLIT => MOMENT_UNLIT,
             INSTANCED_UNLIT_MAP => MOMENT_UNLIT_MAP,
             SPRITE => MOMENT_SPRITE,
@@ -2580,17 +2660,22 @@ pub mod template {
     /// The first template of custom materials: each compiled custom material's WGSL has its own
     /// template from here up, which the thread that draws receives from the sketch. The engine's
     /// own templates take ids below it.
-    pub const CUSTOM_FIRST: u32 = 143;
+    pub const CUSTOM_FIRST: u32 = 145;
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 140] = [
+    pub const NAMES: [(&str, u32); 145] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
         ("DEBUG_LINES", DEBUG_LINES),
         ("INSTANCED_UNLIT_MAP", INSTANCED_UNLIT_MAP),
         ("INSTANCED_STANDARD_MAPS", INSTANCED_STANDARD_MAPS),
+        ("INSTANCED_LIT_LOOKUP", INSTANCED_LIT_LOOKUP),
+        (
+            "INSTANCED_STANDARD_MAPS_LOOKUP",
+            INSTANCED_STANDARD_MAPS_LOOKUP,
+        ),
         ("FINAL", FINAL),
         ("SHADOW_DEPTH", SHADOW_DEPTH),
         ("BACKGROUND", BACKGROUND),
@@ -2636,6 +2721,7 @@ pub mod template {
         ("WEIGHTED_DEPTH", WEIGHTED_DEPTH),
         ("DECAL", DECAL),
         ("DECAL_MAPS", DECAL_MAPS),
+        ("SHADOW_TINT", SHADOW_TINT),
         ("PARTICLE", PARTICLE),
         ("PARTICLE_MAP", PARTICLE_MAP),
         ("PARTICLE_DEPTH", PARTICLE_DEPTH),
@@ -2724,11 +2810,13 @@ pub mod template {
         ("CLOUD_KEPT_ATMOSPHERE", CLOUD_KEPT_ATMOSPHERE),
         ("CLOUD_KEPT_LAYERS", CLOUD_KEPT_LAYERS),
         ("CAPSULE", CAPSULE),
+        ("SHADOW_TINT_CUTOUT", SHADOW_TINT_CUTOUT),
+        ("SHADOW_TINT_CUTOUT_MAP", SHADOW_TINT_CUTOUT_MAP),
         ("PARTICLE_LIT", PARTICLE_LIT),
-        ("PARTICLE_LIT_MAP", PARTICLE_LIT_MAP),
-        ("PARTICLE_STRIP", PARTICLE_STRIP),
         ("UPSCALE_CONVERT", UPSCALE_CONVERT),
         ("UPSCALE_TEMPORAL", UPSCALE_TEMPORAL),
+        ("PARTICLE_LIT_MAP", PARTICLE_LIT_MAP),
+        ("PARTICLE_STRIP", PARTICLE_STRIP),
         ("PARTICLE_STRIP_LIT", PARTICLE_STRIP_LIT),
         ("CUSTOM_FIRST", CUSTOM_FIRST),
     ];
@@ -2855,11 +2943,13 @@ pub mod groups {
     /// Every engine template with its groups, by template id.
     const TABLE: &[(u32, &[&[u32]])] = &[
         (template::INSTANCED_LIT, MESH),
+        (template::INSTANCED_LIT_LOOKUP, MESH),
         (template::INSTANCED_UNLIT, MESH),
         (template::INSTANCED_TEXCOORDS, MESH),
         (template::DEBUG_LINES, MESH),
         (template::INSTANCED_UNLIT_MAP, MESH),
         (template::INSTANCED_STANDARD_MAPS, MESH),
+        (template::INSTANCED_STANDARD_MAPS_LOOKUP, MESH),
         (template::FINAL, own!(layout::FINAL)),
         (template::SHADOW_DEPTH, MESH),
         (template::BACKGROUND, BACKGROUND),
@@ -3033,6 +3123,9 @@ pub mod groups {
         ),
         (template::SHADOW_CUTOUT, MESH),
         (template::SHADOW_CUTOUT_MAP, MESH),
+        (template::SHADOW_TINT, MESH),
+        (template::SHADOW_TINT_CUTOUT, MESH),
+        (template::SHADOW_TINT_CUTOUT_MAP, MESH),
         (template::VIEW_COPY, own!(layout::VIEW_COPY)),
         (template::ACCUMULATE, own!(layout::ACCUMULATE)),
         (template::EXPOSURE_ADAPT_HISTOGRAM, own!(layout::EXPOSURE)),
@@ -3801,11 +3894,15 @@ mod tests {
                 shift(sizes::ROW_VALUES_PER_TEXTURE_ROW)
             ),
             // The texel of a material's row where the maps' own transforms start, one per vec4f:
-            // the last eighteen of the row's texels, two for each of the nine map row slots above
-            // the base color map's.
+            // eighteen texels, two for each of the nine map row slots above the base color map's.
+            // The wetness vec4f follows them as the row's last texel.
             format!(
                 "const MATERIAL_MAP_UV_TEXEL: u32 = {}u;",
-                sizes::MATERIAL_BYTES / 16 - 18
+                sizes::MATERIAL_BYTES / 16 - 19
+            ),
+            format!(
+                "const MATERIAL_WETNESS_TEXEL: u32 = {}u;",
+                sizes::MATERIAL_BYTES / 16 - 1
             ),
             format!("const CELL_SHIFT: u32 = {}u;", sizes::CELL_SHIFT),
             format!("const MAX_CELLS: u32 = {}u;", sizes::MAX_CELLS),
@@ -4252,7 +4349,7 @@ mod tests {
 
     #[test]
     fn engine_templates_have_unique_ids_below_the_custom_ones() {
-        assert_eq!(template::CUSTOM_FIRST, 143);
+        assert_eq!(template::CUSTOM_FIRST, 145);
         let mut ids: Vec<u32> = typescript_constants()
             .lines()
             .filter_map(|line| line.strip_prefix("export const TEMPLATE_"))

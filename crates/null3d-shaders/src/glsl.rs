@@ -21,14 +21,12 @@ pub(crate) const MULTI_DRAW_EXTENSION: &str = "#extension GL_ANGLE_multi_draw : 
 /// serves every depth mode, and the backend sets the uniform once per program.
 pub(crate) const DEPTH_MAPPING_UNIFORM: &str = "null3d_depth_mapping";
 
-/// Writes the vertex and fragment shaders of one render pipeline. The functions and constants
-/// that `mediump` names run at that precision.
+/// Writes the vertex and fragment shaders of one render pipeline.
 pub(crate) fn write_program(
     module: &Module,
     capabilities: Capabilities,
     name: &str,
     pipeline: &Pipeline,
-    mediump: &[String],
 ) -> Result<GlslProgram, String> {
     let [vertex, fragment] = pipeline.stages().map(|(stage, stage_name, entry_point)| {
         let mut stage_module = stage_module(module, stage, entry_point)?;
@@ -51,7 +49,6 @@ pub(crate) fn write_program(
             stage,
             stage_name,
             entry_point,
-            mediump,
         )
     });
     Ok(GlslProgram {
@@ -94,7 +91,6 @@ fn write_stage(
     stage: ShaderStage,
     stage_name: &str,
     entry_point: &str,
-    mediump: &[String],
 ) -> Result<GlslStage, String> {
     let options = Options {
         version: Version::Embedded {
@@ -128,7 +124,6 @@ fn write_stage(
         )
     })?;
 
-    source = crate::half::mediump_items(&source, mediump);
     source = inline_entry_result(&source);
     source = lower_arrays(&source);
     source = drop_unused_constants(&source);

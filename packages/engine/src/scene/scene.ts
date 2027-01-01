@@ -96,7 +96,6 @@ import {
 	setViewHeight,
 } from './lens';
 import type { LightImagePixels, LightPattern } from './light-images';
-import { type LightProbeGridOptions, SceneLightProbeGrid } from './light-probes';
 import type { LightingCheck, LightingHost, LightingReport, SceneLighting } from './lighting';
 import {
 	LIGHTING_AREA,
@@ -119,6 +118,7 @@ import {
 	type PointerTarget,
 } from './pointer-events';
 import type { InstancingTemplate, PartTemplate, Prefab, TemplateNode } from './prefab';
+import { type LightProbeGridOptions, SceneLightProbeGrid } from './probe-grid';
 import {
 	type ProbeHost,
 	type ReflectionProbe,
@@ -780,9 +780,9 @@ export interface DirectionalShadowOptions {
  */
 export interface CloudShadowOptions {
 	/**
-	 * How much of the clouds' shade the scene draws, from 0 for none to 2. At 1, the default, a cloud
-	 * that hides the blue behind it leaves the ground about a quarter of the sun's light, and a veil
-	 * takes a small part. Under a closed sky whose light the scene takes, a cloud leaves less, since
+	 * How much of the clouds' shade the scene draws, from 0 for none to 2. At 1, the default, a flat cloud
+	 * that hides the blue behind it leaves the ground about a quarter of the sun's light, and a marched
+	 * cloud, which looks denser, leaves about half. A veil takes a small part. Under a closed sky whose light the scene takes, a cloud leaves less, since
 	 * the sky's light holds the rest. Above 1, the shade counts the clouds as so many times deeper, for patches
 	 * that stand out more. The light of `assets.skyEnvironment()` and of a live bounce dims with it
 	 * under a closed sky; the other lights stay. At 0 the shaders stay ready, so a scene that fades
@@ -811,6 +811,35 @@ export interface CloudShadowOptions {
 	clouds?: CloudLayers;
 	/** The time in seconds that moves the layers of `clouds`, such as the sketch's `time`. The default is 0. */
 	time?: number;
+}
+
+/**
+ * Options for `scene.setHeightMap`.
+ *
+ * @category api/environment
+ */
+export interface HeightMapOptions {
+	/**
+	 * The width and depth of the square ground, in meters, centered on the origin, from more than 0
+	 * to 1,000,000.
+	 */
+	size: number;
+	/**
+	 * The samples along each side, from 2 to 4,096. The default is 256. More than 256 samples are
+	 * blended down to 256 for the shadow, which has half a meter of softness at its edge.
+	 */
+	resolution?: number;
+	/**
+	 * The height of the ground at each sample, in meters, row by row from the ground's low z corner
+	 * upward, with `resolution` heights in each row. The samples read bilinearly.
+	 */
+	heights: Float32Array;
+	/**
+	 * The share of the far sun shadow that the terrain draws, from 0 for none to 1, the default,
+	 * for all of it. The shader mixes the lookup toward full light by the rest, so a change needs
+	 * no new shader. The default is 1.
+	 */
+	intensity?: number;
 }
 
 /**
@@ -877,6 +906,15 @@ export interface LightShadowOptions {
 	 * shader.
 	 */
 	intensity?: number;
+	/**
+	 * The size of the light as a glowing disc, as the angle in radians across it, from 0 to 0.2.
+	 * Above 0, each shadow's edge is sharp where the caster touches the surface and widens with
+	 * the distance between them, as real shadows do. A street lamp's globe, about 0.2 m across at
+	 * 3 m, is 0.067 rad. The quality setting `softShadowSamples` gives the samples of each edge,
+	 * and 0 there keeps every edge at the fixed width of `shadowFilter`. The default is 0, which
+	 * costs nothing.
+	 */
+	angularSize?: number;
 }
 
 /**
@@ -1137,6 +1175,24 @@ const SHADOW_NUMBERS = [
 	['intensity', C.LIGHT_VALUE_SHADOW_INTENSITY],
 	['angularSize', C.LIGHT_VALUE_SHADOW_ANGULAR_SIZE],
 ] as const;
+
+/**
+ * The light table's default numbers, by `LIGHT_VALUE_*`, which each light keeps in step with its
+ * setters for the probe bake.
+ */
+const LIGHT_VALUE_DEFAULTS = new Float64Array(C.LIGHT_VALUE_SHADOW_ANGULAR_SIZE + 1);
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_INTENSITY] = 1;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_DECAY] = 2;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_ANGLE] = Math.PI / 3;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_SHADOW_NORMAL_BIAS] = 0.02;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_SHADOW_CASCADES] = 3;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_SHADOW_MAP_SIZE] = 2048;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_SHADOW_CONTACT] = 0.3;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_WIDTH] = 1;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_HEIGHT] = 1;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_RADIUS] = 0.025;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_HERO_SIZE] = 1024;
+LIGHT_VALUE_DEFAULTS[C.LIGHT_VALUE_SHADOW_INTENSITY] = 1;
 
 /** The direction a new directional or spot light points: straight down. */
 const DOWN: Vec3 = [0, -1, 0];
@@ -2485,6 +2541,13 @@ export class Light extends Object3D {
 	 * takes the row.
 	 */
 	id = 0;
+	/** @internal The light's `LIGHT_KIND_*` code, from its creation. */
+	lightKind = 0;
+	/**
+	 * @internal The light's numbers by `LIGHT_VALUE_*`, from its creation and its setters, so the
+	 * probe bake reads them without reading the core's light table.
+	 */
+	readonly numbers = new Float64Array(LIGHT_VALUE_DEFAULTS);
 	/** @internal The light's color in linear RGB, before the intensity scales it. */
 	readonly linear = new Float64Array([1, 1, 1]);
 	/**
@@ -2546,6 +2609,11 @@ export class Light extends Object3D {
 	 */
 	shownKey: PictureKey | null = null;
 
+	/** @internal The light's own choice of cast shadows, which the quality setting may hold off. */
+	protected cast = false;
+	/** @internal True while the light's shadow has an angular size, so its edges draw soft. */
+	protected soft = false;
+
 	protected override get looksDownMinusZ(): boolean {
 		return true;
 	}
@@ -2553,6 +2621,28 @@ export class Light extends Object3D {
 	/** @internal */
 	override get lightingRole(): number {
 		return LIGHTING_RANGE;
+	}
+
+	/** @internal Records the light's own choice, for creating a light whose flag already follows the quality setting's hold. */
+	rememberCastShadows(cast: boolean): void {
+		this.cast = cast;
+	}
+
+	/** @internal Takes over the shadow choices of the light that this one is a copy of. */
+	copyShadowChoices(source: Light): void {
+		this.cast = source.cast;
+		this.soft = source.soft;
+	}
+
+	/** @internal Notes the light's angular size and asks for soft edges when it casts shadows. */
+	protected noteShadowSoft(angularSize: number | undefined): void {
+		if (angularSize !== undefined) this.soft = angularSize > 0;
+		this.askSoftEdges();
+	}
+
+	/** @internal Asks for the code of soft edges, when the light casts shadows that need it. */
+	protected askSoftEdges(): void {
+		if (this.cast && this.soft) this.scene.needSoftSun();
 	}
 
 	/** @internal True when the light gives light: its intensity is above 0, with a color above black. */
@@ -2604,6 +2694,8 @@ export class Light extends Object3D {
 		const twin = super.twin(handle) as Light;
 		const { core } = this.scene;
 		twin.id = core.checkGrowth(core.glue.copyLight(this.id, handle), 'clone', this.label);
+		twin.lightKind = this.lightKind;
+		twin.numbers.set(this.numbers);
 		twin.order = this.scene.nextLightOrder();
 		twin.shine = this.shine;
 		twin.intensityStep = this.intensityStep;
@@ -2713,11 +2805,13 @@ export class Light extends Object3D {
 	 */
 	write(call: string, which: number): void {
 		const { core } = this.scene;
-		if (DEV) checkLightValue(this, call, which, core.callValues()[0] as number);
+		const value = core.callValues()[0] as number;
+		if (DEV) checkLightValue(this, call, which, value);
 		core.glue.setLightValue(this.id, which);
+		if (which < this.numbers.length) this.numbers[which] = value;
 		if (which === C.LIGHT_VALUE_INTENSITY) {
 			this.noteIntensity();
-			this.noteShine(LIGHT_SHINE_INTENSITY, (core.callValues()[0] as number) > 0);
+			this.noteShine(LIGHT_SHINE_INTENSITY, value > 0);
 		}
 	}
 
@@ -2730,6 +2824,7 @@ export class Light extends Object3D {
 		core.callValues()[0] = value;
 		if (DEV) checkLightValue(this, call, which, value);
 		core.glue.setLightValue(this.id, which);
+		if (which < this.numbers.length) this.numbers[which] = value;
 		if (which === C.LIGHT_VALUE_INTENSITY) {
 			this.noteIntensity();
 			this.noteShine(LIGHT_SHINE_INTENSITY, value > 0);
@@ -2773,11 +2868,6 @@ export class Light extends Object3D {
  * @category api/lights
  */
 export class DirectionalLight extends Light {
-	/** The light's own choice of cast shadows, which the quality setting may hold off. */
-	private cast = false;
-	/** True while the light's shadow has an angular size, so its edges draw soft. */
-	private soft = false;
-
 	/** @internal */
 	override get lightingRole(): number {
 		return LIGHTING_DIRECTIONAL;
@@ -2798,25 +2888,6 @@ export class DirectionalLight extends Light {
 		this.cast = cast;
 		this.applyQualityShadows();
 		this.askSoftEdges();
-	}
-
-	/**
-	 * @internal Records the light's own choice, for creating a light whose flag already follows the
-	 * quality setting's hold.
-	 */
-	rememberCastShadows(cast: boolean): void {
-		this.cast = cast;
-	}
-
-	/** @internal Takes over the shadow choices of the light that this one is a copy of. */
-	copyShadowChoices(source: DirectionalLight): void {
-		this.cast = source.cast;
-		this.soft = source.soft;
-	}
-
-	/** Asks for the code of soft edges, when the light casts shadows that need it. */
-	private askSoftEdges(): void {
-		if (this.cast && this.soft) this.scene.needSoftSun();
 	}
 
 	/** @internal Sets the core's flag from the light's own choice and the quality setting's hold. */
@@ -2864,8 +2935,7 @@ export class DirectionalLight extends Light {
 	override shadow(call: string, shadow: DirectionalShadowOptions | LightShadowOptions): void {
 		super.shadow(call, shadow);
 		const { hero, angularSize } = shadow as DirectionalShadowOptions;
-		if (angularSize !== undefined) this.soft = angularSize > 0;
-		this.askSoftEdges();
+		this.noteShadowSoft(angularSize);
 		if (hero !== undefined) this.setHeroShadow(hero);
 	}
 }
@@ -2894,7 +2964,9 @@ export class PointLight extends Light {
 	 * quality preset's `pointLightShadows` is on, and each takes six tiles of `shadowTiles`.
 	 */
 	setCastShadows(cast: boolean): void {
+		this.cast = cast;
 		this.setFlag('setCastShadows', C.FLAG_CAST_SHADOWS, cast);
+		this.askSoftEdges();
 	}
 
 	/** Changes how the light's shadows draw. Settings that `shadow` leaves out keep their values. */
@@ -2926,6 +2998,12 @@ export class PointLight extends Light {
 	override destroy(): void {
 		this.dropImage();
 		super.destroy();
+	}
+
+	/** @internal */
+	override shadow(call: string, shadow: DirectionalShadowOptions | LightShadowOptions): void {
+		super.shadow(call, shadow);
+		this.noteShadowSoft((shadow as LightShadowOptions).angularSize);
 	}
 }
 
@@ -3005,12 +3083,20 @@ export class SpotLight extends Light {
 	 * camera cast them first.
 	 */
 	setCastShadows(cast: boolean): void {
+		this.cast = cast;
 		this.setFlag('setCastShadows', C.FLAG_CAST_SHADOWS, cast);
+		this.askSoftEdges();
 	}
 
 	/** Changes how the light's shadows draw. Settings that `shadow` leaves out keep their values. */
 	setShadow(shadow: LightShadowOptions): void {
 		this.shadow('setShadow', shadow);
+	}
+
+	/** @internal */
+	override shadow(call: string, shadow: DirectionalShadowOptions | LightShadowOptions): void {
+		super.shadow(call, shadow);
+		this.noteShadowSoft((shadow as LightShadowOptions).angularSize);
 	}
 }
 
@@ -4135,6 +4221,28 @@ function propertyPath(
 	);
 }
 
+/** Blends `heights` of `resolution` samples a side down to `side` samples a side, bilinearly. */
+function downsampleHeights(heights: Float32Array, resolution: number, side: number): Float32Array {
+	const out = new Float32Array(side * side);
+	const last = resolution - 1;
+	const target = side - 1;
+	for (let row = 0; row < side; row++) {
+		const z = (row / target) * last;
+		const r0 = Math.min(Math.floor(z), last - 1);
+		const tz = z - r0;
+		for (let col = 0; col < side; col++) {
+			const x = (col / target) * last;
+			const c0 = Math.min(Math.floor(x), last - 1);
+			const tx = x - c0;
+			const at = (r: number, c: number) => heights[r * resolution + c] as number;
+			const top = at(r0, c0) + (at(r0, c0 + 1) - at(r0, c0)) * tx;
+			const bottom = at(r0 + 1, c0) + (at(r0 + 1, c0 + 1) - at(r0 + 1, c0)) * tx;
+			out[row * side + col] = top + (bottom - top) * tz;
+		}
+	}
+	return out;
+}
+
 /** The strength that capsule shadows start with, which the core's default gives, in 32 bits. */
 const CAPSULE_SHADOW_STRENGTH = new Float32Array(
 	new Uint32Array([C.CAPSULE_DEFAULT_STRENGTH_BITS]).buffer,
@@ -4148,10 +4256,12 @@ const CAPSULE_SHADOW_STRENGTH = new Float32Array(
 export class Scene implements ViewHolder {
 	/** @internal The scene API's checks and errors, for code that loads on first use. */
 	readonly checks: SceneChecks = SCENE_CHECKS;
-	/** @internal Asks for the code of the soft edges of the sun's shadow. */
+	/** @internal Asks for the code of the soft edges of shadows. */
 	needSoftSun: () => void = () => {};
 	/** @internal Asks for the code that reads the shadows of the sky's clouds. */
 	needCloudShadows: () => void = () => {};
+	/** @internal Asks for the code that reads the height map's far sun shadow. */
+	needLandShadows: () => void = () => {};
 	private viewsGeneration = -1;
 	private currentViews: SceneViews | undefined;
 	private activeCameraValue: Camera | undefined;
@@ -4287,6 +4397,8 @@ export class Scene implements ViewHolder {
 	private readonly objectSlots: (Object3D | undefined)[] = [];
 	/** False while the quality setting holds the sun's shadows off, whatever the sketch asks for. */
 	private shadowsAllowed = true;
+	/** The height map object last given to setHeightMap, for a terrain's own clear. */
+	private heightMapOwner: HeightMapOptions | null = null;
 	/** The batch that each batch slot holds, or last held, which queries name by id. */
 	private readonly batchSlots: (InstanceBatch | undefined)[] = [];
 	/** The quad meshes of sprite batches, by their center, which batches with one center share. */
@@ -4338,6 +4450,8 @@ export class Scene implements ViewHolder {
 	private skyLayer: SceneSkyLayer | undefined;
 	/** True while the fog is volumetric. */
 	private fogVolume = false;
+	/** True while the fog has no color of its own, so it takes the physical sky's. */
+	private fogOfSky = false;
 	/** Pointer events on objects, made on the first `on`. */
 	private objectEvents: PointerEvents | undefined;
 	/** Rows of the live instance batches, which development builds count. */
@@ -4477,6 +4591,8 @@ export class Scene implements ViewHolder {
 		this.sceneEnvironment?.set(null, undefined);
 		this.skyLayer?.clear();
 		this.sceneProbeGrid?.set(null);
+		this.heightMapOwner = null;
+		this.core.glue.clearHeightMap();
 		this.setFog(null);
 		this.overrideMaterial = null;
 		this.setDecalLayers(C.LAYERS_DEFAULT);
@@ -5381,8 +5497,7 @@ export class Scene implements ViewHolder {
 		// A light's flag follows the quality setting's hold, which the copy takes from the light it
 		// copies.
 		for (const [source, made] of copies)
-			if (source instanceof DirectionalLight && made instanceof DirectionalLight)
-				made.copyShadowChoices(source);
+			if (source instanceof Light && made instanceof Light) made.copyShadowChoices(source);
 		try {
 			for (const [source, made] of copies) source.animation?.copyTo(made, copies);
 		} catch (error) {
@@ -5546,6 +5661,7 @@ export class Scene implements ViewHolder {
 			const object = new kind(this, handle, name);
 			const { core } = this;
 			object.id = core.checkGrowth(core.glue.createLight(handle, light.kind), call, name);
+			object.lightKind = light.kind;
 			object.order = this.nextLightOrder();
 			object.linear.set(light.color);
 			object.noteColor();
@@ -5559,6 +5675,7 @@ export class Scene implements ViewHolder {
 			for (const [which, value] of light.values) {
 				values[0] = value;
 				core.glue.setLightValue(object.id, which);
+				if (which < object.numbers.length) object.numbers[which] = value;
 				if (which === C.LIGHT_VALUE_INTENSITY) {
 					object.noteIntensity();
 					object.noteShine(LIGHT_SHINE_INTENSITY, value > 0);
@@ -6385,10 +6502,11 @@ export class Scene implements ViewHolder {
 		const castShadows = options.castShadows === true;
 		const flags = castShadows && (!directional || this.shadowsAllowed) ? C.FLAG_CAST_SHADOWS : 0;
 		const light = this.create(kind, options, C.CORE_NO_MESH, 0, flags, 0, call, ORIGIN);
-		if (light instanceof DirectionalLight) light.rememberCastShadows(castShadows);
+		light.rememberCastShadows(castShadows);
 		const { core } = this;
 		try {
 			light.id = core.checkGrowth(core.glue.createLight(light.handle, type), call, options.name);
+			light.lightKind = type;
 			light.order = this.nextLightOrder();
 		} catch (error) {
 			// The object has no light row, so it goes before the sketch could reach it.
@@ -6512,6 +6630,7 @@ export class Scene implements ViewHolder {
 		) {
 			this.noteBackground(background);
 			this.sceneBackground.set(background, options);
+			this.askSkyFog();
 			return;
 		}
 		this.noteBackground(null);
@@ -6555,8 +6674,8 @@ export class Scene implements ViewHolder {
 	 * The clouds of the five flat keys, such as `cloudCoverage`, stand at `height`. The sky draws
 	 * them round the camera, and their shadows stay on the ground, so the two match near the scene's
 	 * origin alone. A scene that already dims its light for the clouds by hand should stop, or set a
-	 * lower `intensity`, or its ground darkens twice. The volumetric fog's sunlight dims by one mean
-	 * shade for the whole view.
+	 * lower `intensity`, or its ground darkens twice. The volumetric fog takes the same shadows
+	 * where their map reaches.
 	 *
 	 * The shadows need shaders of their own, and the scene draws without them until these are built.
 	 * A call may come every frame. Options that it leaves out take their defaults. Throws E1203 for a
@@ -6579,6 +6698,65 @@ export class Scene implements ViewHolder {
 		if (options) this.needCloudShadows();
 		this.sceneBackground ??= new SceneBackground(this.core, this.makers?.materials.shaders);
 		this.sceneBackground.shade(intensity, distance, height, options?.clouds, time);
+	}
+
+	/**
+	 * Sets the height map of the terrain that casts a sun shadow past the last shadow cascade, or
+	 * clears it with `null`. The ground is centered on the origin, `size` meters along each side,
+	 * with `resolution` samples along each side. A height map comes on by itself with a terrain
+	 * (`createTerrain`), which clears it only when it is still that terrain's map. The shadow falls on lit
+	 * surfaces past the last cascade and on the volumetric fog's air, where the sun stands behind a
+	 * hill or a mountain, and it fades in over the last cascade's fade band. It leaves surfaces
+	 * with `receiveShadows` off, the sun's light on the sky and the fog past the volumetric grid's
+	 * reach as they are. With no shadow cascades it draws nothing. The trace runs at most the steps
+	 * of the quality setting `landShadowSteps`, and 0 draws no such shadow. The first call loads the
+	 * shaders of the sun's soft shadow edges where the setting is not 0, and the scene draws without
+	 * the shadow until they are built. Throws E1203 for a number
+	 * that is not finite, E1108 for a number out of its range, and E1213 for `heights` that is not a
+	 * Float32Array of `resolution * resolution` numbers.
+	 */
+	setHeightMap(options: HeightMapOptions | null): void {
+		if (!options) {
+			this.heightMapOwner = null;
+			this.core.glue.clearHeightMap();
+			return;
+		}
+		const { size, heights } = options;
+		const resolution = options.resolution ?? 256;
+		const intensity = options.intensity ?? 1;
+		if (DEV) {
+			checkInRange('size', size, Number.MIN_VALUE, 1e6, 'setHeightMap');
+			checkInRange('resolution', resolution, 2, 4096, 'setHeightMap');
+			checkInRange('intensity', intensity, 0, 1, 'setHeightMap');
+			if (!Number.isInteger(resolution))
+				throw new EngineError(
+					'E1213',
+					`setHeightMap() got ${resolution} for resolution, which is not a whole number.`,
+				);
+			if (!(heights instanceof Float32Array) || heights.length !== resolution * resolution)
+				throw new EngineError(
+					'E1213',
+					`setHeightMap() got ${heights instanceof Float32Array ? `${heights.length} heights` : String(heights)} for heights; give a Float32Array of ${resolution * resolution} numbers for a resolution of ${resolution}.`,
+				);
+			for (const height of heights)
+				if (!Number.isFinite(height))
+					throw new EngineError('E1203', `setHeightMap() got ${height} in heights.`);
+		}
+		this.needLandShadows();
+		const side = Math.min(resolution, 256);
+		const data = resolution === side ? heights : downsampleHeights(heights, resolution, side);
+		const result = this.core.glue.setHeightMap(size, side, intensity, data);
+		this.core.checkGrowth(result, 'setHeightMap', undefined, true);
+		this.heightMapOwner = options;
+	}
+
+	/**
+	 * Clears the height map only while it is still `options`, the map that a terrain passed to
+	 * `setHeightMap`. The ground calls it when it destroys itself or fails to build, so a later
+	 * custom or terrain map stays. A call with any other map, or with no height map, changes nothing.
+	 */
+	clearHeightMapIf(options: HeightMapOptions): void {
+		if (this.heightMapOwner === options) this.setHeightMap(null);
 	}
 
 	/**
@@ -6889,7 +7067,10 @@ export class Scene implements ViewHolder {
 	 * something that is not a texture, and E1101 for a texture that was destroyed.
 	 */
 	setLightProbeGrid(grid: LightProbeGridOptions | null): void {
-		if (grid) this.core.useLighting('probes', 'scene.setLightProbeGrid');
+		if (grid) {
+			this.core.useLighting('probes', 'scene.setLightProbeGrid');
+			this.makers?.materials.shaders.need('probe_grid');
+		}
 		this.sceneProbeGrid ??= new SceneLightProbeGrid(this.core);
 		this.sceneProbeGrid.set(grid);
 		this.lightingEdits++;
@@ -7028,6 +7209,14 @@ export class Scene implements ViewHolder {
 	setFog(fog: FogOptions | null): void {
 		this.fogVolume = setSceneFog(this.core, fog);
 		if (this.fogVolume) this.makers?.materials.shaders.need('fog_volume');
+		this.fogOfSky = fog !== null && fog.color === undefined;
+		this.askSkyFog();
+	}
+
+	/** Asks for the shaders' code of a fog that takes the physical sky's color, where one does. */
+	private askSkyFog(): void {
+		if (this.fogOfSky && isAtmosphereBackground(this.litBackground))
+			this.makers?.materials.shaders.needUsable('sky_fog');
 	}
 
 	/** @internal True while the scene's fog is volumetric, which needs HDR color. */

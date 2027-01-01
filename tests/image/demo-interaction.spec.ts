@@ -26,6 +26,11 @@ import type { DemoProbe } from '../pages/lib/demo-probe.ts';
 /** How long a wait on sketch time or on a condition may take, in milliseconds of page time. */
 const PATIENCE = 60_000;
 /**
+ * How long a camera may take to come to rest. It coasts over many frames, and a CI runner that drew
+ * them slowly still saw it move 3 cm between two probes after one wait of `PATIENCE`.
+ */
+const REST_PATIENCE = 3 * PATIENCE;
+/**
  * How long the engine's first frame may take to arrive during the swap test. The page takes its
  * loading overlay away on that frame, and a picture read before it is an empty canvas, so the read
  * would pay the frame loop's whole wait for a frame that is not coming. A software GPU builds every
@@ -101,7 +106,7 @@ async function rest(page: Page, from: DemoProbe): Promise<DemoProbe> {
 				last = next;
 				return moved;
 			},
-			{ timeout: PATIENCE },
+			{ timeout: REST_PATIENCE },
 		)
 		.toBeLessThan(0.02);
 	return last;

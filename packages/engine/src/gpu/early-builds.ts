@@ -47,8 +47,11 @@ export interface ListedCommand {
 /** The pipelines that a start's first frame built, as the next start builds them ahead. */
 export interface PipelineList {
 	readonly commands: readonly ListedCommand[];
-	/** True when the start's sun drew soft edges, which changes the shaders that its lit pipelines build. */
-	readonly softSun?: true;
+	/**
+	 * The bits of the code on first use that the start's shaders took, as `LateCode.asked` gives
+	 * them, or undefined for none. They change the shaders that its lit pipelines build.
+	 */
+	readonly lateCode?: number;
 }
 
 /** True when `value` is a listed template place: a nonempty key and a whole place from 0. */
@@ -82,18 +85,22 @@ export function isListedCommand(value: unknown): value is ListedCommand {
 	return operands.every((word) => Number.isInteger(word) && word >= 0 && word <= 0xffffffff);
 }
 
-/** True when `value` is a pipeline list: whole create commands, up to the limit, and the soft-sun mark. */
+/** True when `value` is a pipeline list: whole create commands, up to the limit, and the late-code bits. */
 export function isPipelineList(value: unknown): value is PipelineList {
 	if (typeof value !== 'object' || value === null) return false;
 	const list = value as Partial<PipelineList>;
 	if (!Array.isArray(list.commands) || list.commands.length > PIPELINE_LIST_LIMIT) return false;
-	if (list.softSun !== undefined && list.softSun !== true) return false;
+	if (
+		list.lateCode !== undefined &&
+		!(Number.isInteger(list.lateCode) && list.lateCode >= 0 && list.lateCode <= 0xff)
+	)
+		return false;
 	return list.commands.every(isListedCommand);
 }
 
-/** True when `list` comes from a start whose sun drew soft edges. */
-export function listsSoftSun(list: PipelineList | undefined): boolean {
-	return list?.softSun === true;
+/** The bits of the code on first use that the shaders of `list`'s start took, or 0 for none. */
+export function lateCodeOf(list: PipelineList | undefined): number {
+	return list?.lateCode ?? 0;
 }
 
 /** The pipelines that a device built up to and including the first frame that it drew. */
@@ -145,11 +152,12 @@ export class PipelineListing {
 	}
 
 	/**
-	 * Ends the listing and returns what it listed, or undefined after the first call. `softSun` says
-	 * that the sun drew soft edges. `names` gives each command's template as the list stores it; a
-	 * command whose template it cannot name costs no build ahead and is left out.
+	 * Ends the listing and returns what it listed, or undefined after the first call. `lateCode`
+	 * holds the bits of the code on first use that the shaders took. `names` gives each command's
+	 * template as the list stores it; a command whose template it cannot name costs no build ahead
+	 * and is left out.
 	 */
-	take(softSun = false, names?: TemplateNamer): ListedPipelines | undefined {
+	take(lateCode = 0, names?: TemplateNamer): ListedPipelines | undefined {
 		const listed = this.words;
 		if (!listed) return undefined;
 		const pipelines = this.keys.size;
@@ -167,7 +175,7 @@ export class PipelineListing {
 		if (commands.length === 0) return { pipelines, list: undefined };
 		return {
 			pipelines,
-			list: { commands, ...(softSun && { softSun: true as const }) },
+			list: { commands, ...(lateCode > 0 && { lateCode }) },
 		};
 	}
 }

@@ -211,6 +211,8 @@ impl<B: FrameBuilder> Play<B> {
             intensity: 0.5,
             environment_weight: 1.0,
             live_bounce: false,
+            lamp_intensity: 1.0,
+            later_bounces: false,
             sees_sky: false,
         }));
         self.grid = texture;

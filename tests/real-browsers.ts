@@ -160,9 +160,9 @@
 //                       stopped, however long the page may take, so a new runner page takes over
 //                       sooner. For a browser in front, as on CI's machines, whose runner page
 //                       writes its heartbeat on time; a page with a quiet time of its own keeps it
-//   --switches <q>      page switches that every page of the plan gets, such as half=on or
-//                       half=on&preset=ultra: the checks plan's image tests then compare the
-//                       scene shaders at half precision with the usual references
+//   --switches <q>      page switches that every page of the plan gets, such as prepass=on or
+//                       prepass=on&preset=ultra: the checks plan's image tests then compare
+//                       pictures with a depth prepass with the usual references
 //   --android <list>    browsers on the Android phone: chrome, chrome-beta, brave, firefox, samsung
 //   --lan <list>        names of runner pages that wait on the local network, as device-browser,
 //                       such as ipad-safari; pages on one device take turns

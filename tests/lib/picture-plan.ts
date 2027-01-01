@@ -24,12 +24,6 @@ const FULL_TIER: Tier = 'webgl2';
 const SHARED_TIERS: readonly Tier[] = ['webgpu', 'compat'];
 
 /**
- * Switches that change nothing on SwiftShader's WebGPU, which has no `shader-f16`: such a test draws
- * its base test's shaders there again (D-09). WebGL2 takes them as `mediump`.
- */
-const WITHOUT_EFFECT: readonly string[] = ['half=on'];
-
-/**
  * The switch of the tests that draw the anti-aliasing mode of the preset itself (D-556). Such a test
  * repeats another test's scene and options in another mode, so it joins that test's picture and
  * never takes its place.
@@ -82,14 +76,7 @@ function absencesIn(tests: readonly ImageTest[]): (test: ImageTest) => string[] 
  * values that the others leave.
  */
 function sharedTierTests(scene: readonly ImageTest[], tier: Tier): ImageTest[] {
-	const here = scene.filter(
-		(test) =>
-			tiersOf(test).includes(tier) &&
-			!(
-				tiersOf(test).includes(FULL_TIER) &&
-				optionsOf(test).some((option) => WITHOUT_EFFECT.includes(option))
-			),
-	);
+	const here = scene.filter((test) => tiersOf(test).includes(tier));
 	const absences = absencesIn(here);
 	// The first tier of a test that WebGL2 cannot draw is the one tier that surely draws it. The
 	// first tier of a test that draws alike on every tier makes the reference of them all.

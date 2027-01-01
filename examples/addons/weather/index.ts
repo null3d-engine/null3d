@@ -16,6 +16,8 @@ import type {
 	Object3D,
 	QualityPreset,
 	SketchContext,
+	StandardValues,
+	StandardWetness,
 	Texture,
 	Vec3Like,
 } from '@null3d/engine';
@@ -63,6 +65,47 @@ export interface WetLook {
 	roadMirror?: number;
 }
 
+/** What a standard material takes from the weather look. */
+export interface WetStandardOptions {
+	/**
+	 * The world height of a water surface for the waterline band that the standard material draws.
+	 * Surfaces at or below it are soaked and damp surfaces dry over `band` above it. Leave it out
+	 * for rain-wet surfaces with no water line.
+	 */
+	waterLevel?: number;
+	/** The world units above the water level over which the damp surface dries. The default is 1.5. */
+	band?: number;
+	/**
+	 * How much water darkens the standard material's color, from 0 to 1. The default is the look's
+	 * `darken`, so 0.5 by default. Pass 0 for bare metal, glass or a glazed surface to let the film
+	 * gloss it without darkening it.
+	 */
+	porosity?: number;
+	/**
+	 * The perceptual roughness of the soaked standard material, 0 to 1. The default is 0.16, a
+	 * satin film rather than the mirror of a puddle.
+	 */
+	roughness?: number;
+}
+
+/**
+ * The standard-material wetness that `look` gives: the rain's strength as its amount, the look's
+ * darkening as its porosity, and the options' water level and band for a waterline. A value left
+ * out keeps its standard default, except the porosity, which takes the look's `darken`.
+ */
+export function standardWetness(look: WetLook, options: WetStandardOptions = {}): StandardWetness {
+	const wetness: StandardWetness = {
+		amount: look.rain ?? 1,
+		porosity: options.porosity ?? look.darken ?? 0.5,
+		roughness: options.roughness ?? 0.16,
+	};
+	if (options.waterLevel !== undefined) {
+		wetness.waterLevel = options.waterLevel;
+		wetness.band = options.band ?? 1.5;
+	}
+	return wetness;
+}
+
 /** The planar reflection that the wet surface reads. */
 export interface WetReflection {
 	/** The texture's size as a share of the render size each way. The default is the preset's. */
@@ -108,6 +151,16 @@ export interface WetSurface {
 	>(material: Material<Values>, time: number): void;
 	/** Changes the look. The next update writes it. */
 	set(look: WetLook): void;
+	/**
+	 * The standard-material wetness for the look now: its rain as the wet amount, its darken as the
+	 * porosity, and `options`' water level and band for a waterline.
+	 */
+	standard(options?: WetStandardOptions): StandardWetness;
+	/**
+	 * Sets a standard material's `wetness` from the look now, so rain darkens and glosses the
+	 * material across the scene. Call it again after `set` changes the look.
+	 */
+	apply(material: Material<StandardValues>, options?: WetStandardOptions): void;
 	/** Stops the reflection pass, while the surface that owns it is not drawn. */
 	pause(): void;
 	/** Removes the reflection pass and frees what the add-on made. */
@@ -238,6 +291,12 @@ export function createWetSurface(ctx: SketchContext, options: WetSurfaceOptions 
 			uniforms.wet2[1] = current.wet2[1];
 			uniforms.wet2[2] = current.wet2[2];
 			uniforms.wet2[3] = current.wet2[3];
+		},
+		standard(options) {
+			return standardWetness(look, options);
+		},
+		apply(material, options) {
+			material.set({ wetness: standardWetness(look, options) });
 		},
 		pause() {
 			if (pass) render.setPassEnabled(pass, false);

@@ -84,6 +84,8 @@ async function lightRoom({ scene, assets, geometry, materials, textures }: Sketc
 		distance: 20,
 		layers: PROBES_ONLY,
 		liveBounce: true,
+		// One bounce, so this picture holds what the page shows and not the light of later bounces.
+		bounces: 1,
 	}).finish();
 	scene.setLightProbeGrid({
 		texture: grid.toTexture(textures),

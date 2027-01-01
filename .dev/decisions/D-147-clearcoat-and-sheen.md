@@ -83,7 +83,7 @@ One permutation bit, `COAT_SHEEN`, builds both layers, in the standard material'
 
 Custom materials get the layers too. The surface record holds `clearcoat`, `clearcoatRoughness`, `clearcoatNormal`, `sheenColor` and `sheenRoughness`. Only WGSL that names them builds the `COAT_SHEEN` builds, as only WGSL that names `transmission` builds the transmission builds. A wet stone can then set its coat from a wetness of its own.
 
-The layers' math runs at full precision in the `HALF` builds, which keep the base layer at half precision. The shadow of the sun is looked up where either the surface's normal or the coat's normal faces the sun.
+The shadow of the sun is looked up where either the surface's normal or the coat's normal faces the sun.
 
 ### Test time in CI
 

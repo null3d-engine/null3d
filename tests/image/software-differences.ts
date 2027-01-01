@@ -37,7 +37,7 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 	},
 	{
 		tests: ['physical-sky-afternoon'],
-		atMost: 16,
+		atMost: 21,
 		blockAtMost: 256,
 		reason:
 			'SwiftShader draws the flat cloud layer in place of the marched one (cloudSteps=0), so only the clouds and their reflections differ.',
@@ -66,10 +66,10 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 
 	{
 		tests: ['cloth-near'],
-		atMost: 5.3,
+		atMost: 11.2,
 		blockAtMost: 260,
 		reason:
-			'SwiftShader\u2019s WebGL2 rounds the cloth pieces\u2019 folds and seams differently from the real GPU on 5.24% of the picture, while the pieces, their positions and colors agree.',
+			'SwiftShader draws the flat cloud layer in place of the marched clouds (cloudSteps=0), so the clouds in the sky differ, and its WebGL2 rounds the cloth\u2019s folds and seams differently. Together that is 10.89% of the picture, while the pieces, their positions and colors agree.',
 	},
 	{
 		tests: ['cloud-shadows-valley'],
@@ -110,17 +110,23 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 			'At Low, SwiftShader\u2019s compatibility mode rounds the live probe grid\u2019s lit surface differently from WebGL2, 0.53 points past the real GPU\u2019s own tier difference.',
 	},
 	{
-		tests: ['settling-leaves-close'],
-		atMost: 2.7,
-		blockAtMost: 230,
-		reason:
-			'SwiftShader\u2019s WebGL2 rounds the thin settling leaf cards and their light differently from the real GPU (2.59% of pixels), while the leaves, their motion and the ground agree.',
-	},
-	{
-		tests: ['demo-contact-shadows'],
+		tests: ['probe-grid-live-later'],
 		atMost: 0.6,
 		reason:
-			'The grass light-through glow adds fine blade detail. SwiftShader\u2019s WebGPU and WebGL2 pictures differ 0.51 points more than the real GPU\u2019s two tiers (1.52% against 1.01%), while the scene, its shadows and its colors agree.',
+			'SwiftShader\u2019s compatibility mode rounds the live probe grid\u2019s lit surface differently from WebGL2, 0.55 points past the real GPU\u2019s own tier difference (1.04% of pixels against 0.49%).',
+	},
+	{
+		tests: ['settling-leaves-close'],
+		atMost: 5.7,
+		blockAtMost: 256,
+		reason:
+			'The lake mirrors the flat cloud layer on SwiftShader (cloudSteps=0) and the marched clouds on the real GPU, and SwiftShader\u2019s WebGL2 rounds the thin leaf cards and their light differently. Together that is 5.46% of the picture, while the leaves, their motion and the ground agree.',
+	},
+	{
+		tests: ['mirror-clouds-turn'],
+		atMost: 0.6,
+		reason:
+			'The clouds and their mirror image have hard edges thinner than a pixel, and SwiftShader\u2019s tiers round them apart in 0.56 points more of the picture than the real GPU\u2019s do (5.87% against 5.31%). The clouds, their places and their colors agree.',
 	},
 	{
 		tests: ['grass-backlight'],

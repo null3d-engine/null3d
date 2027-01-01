@@ -135,7 +135,8 @@ export interface TimeOfDay {
 	 * The fog's linear color and the glow toward the main light, for `scene.setFog`. With the
 	 * analytic model the color is the sky's horizon by day and its average at dusk. With the
 	 * physical model it is the sky's mean light by day and through dusk, then the moon sky's
-	 * horizon light at night.
+	 * horizon light at night. It is for a fog of one color: leave the color out of `scene.setFog`,
+	 * and the fog takes the physical sky's own color in each direction.
 	 */
 	fog: { color: [number, number, number]; sunGlow: number };
 	/**

@@ -57,9 +57,10 @@ const SET_FADE: [f32; 2] = [-0.2, 0.0];
 /// Where the volumetric tier's clouds without a height of their own start and end, as shares of the
 /// height that the shadows give them: the slab that `null3d::cloud_volume` marches.
 const SLAB: [f32; 2] = [0.55, 1.45];
-/// How many times the drawn depth of a cloud its shade counts. The sky draws every cloud thinner than
-/// a real one, so that a march finds its edges. With this factor the shade agrees with the eye: a
-/// cloud that hides the blue behind it leaves the ground little of the sun, and a veil leaves most.
+/// How many times the depth of a cloud, as its settings give it, its shade counts. The settings give
+/// every cloud less depth than a real one has. With this factor the shade agrees with the eye where
+/// clouds draw flat. The marches show the eye a denser cloud, so there a thin cloud shades less than
+/// it hides.
 const SHADE_DEPTH: f32 = 10.0;
 /// The least depth, in kilometres, over which a receiver enters a layer's shadow, so a sheet of no
 /// thickness has no hard edge in height.
@@ -909,17 +910,28 @@ mod tests {
     #[test]
     fn the_shade_reads_the_clouds_that_the_sky_marches() {
         let source = include_str!("../../null3d-shaders/wgsl/lib/cloud_volume.wgsl");
-        // The view's march and the shade's each hold these, so a change to one must reach the other.
-        for shared in [
-            "smoothstep(0.0, 0.22, height) * (1.0 - smoothstep(0.72, 1.0, height))",
-            "let vertical = height * 16.0 + drift * 0.15;",
-            "let shape = n.r * 0.65 + n.g * 0.35;",
-            "cloud_body(shape + n.b * 0.12 - threshold, cloud_lost_variance(level))",
-            "(0.55 + 0.9 * height)",
+        // The view's march and the shade's each take the body and its thin floor and ceiling from
+        // the same functions, at the same heights.
+        let body = |name: &str| {
+            let start = source.find(&format!("fn {name}(")).expect(name);
+            let end = source[start..].find("\n}\n").expect(name);
+            &source[start..start + end]
+        };
+        for (name, shared) in [
+            ("cloud_step", "cloud_profile(height)"),
+            ("cloud_step", "cloud_excess(p, height, "),
+            ("cloud_way_bank", "cloud_bank(across, "),
+            ("cloud_depth_along", "cloud_profile(height)"),
+            ("cloud_depth_along", "cloud_excess(p, height, "),
+            (
+                "cloud_depth_along",
+                "cloud_bank(across, drift, cover, level)",
+            ),
         ] {
-            assert_eq!(source.matches(shared).count(), 2, "{shared}");
+            assert_eq!(body(name).matches(shared).count(), 1, "{name}: {shared}");
         }
-        assert!(source.contains("plane * 0.55") && source.contains("plane * 0.9;"));
+        assert!(source.contains("const SLAB_FLOOR: f32 = 0.55;"));
+        assert!(source.contains("const SLAB_DEPTH: f32 = 0.9;"));
         assert_eq!(SLAB, [0.55, 0.55 + 0.9]);
     }
 

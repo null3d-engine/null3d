@@ -183,6 +183,10 @@ class WebGL2Renderer implements Renderer {
 		void contextLoss(this.canvas, done);
 	}
 
+	giveUp(): void {
+		releaseContext(this.gl);
+	}
+
 	confirmLoss(): Promise<string | undefined> {
 		// A WebGL2 context loss is heard through its events, not a failed call's error.
 		return Promise.resolve(undefined);
@@ -406,6 +410,10 @@ class WebGL2SceneRenderer implements Renderer {
 
 	keepOffered(done: AbortSignal): void {
 		void contextLoss(this.canvas, done);
+	}
+
+	giveUp(): void {
+		releaseContext(this.gl);
 	}
 
 	confirmLoss(): Promise<string | undefined> {

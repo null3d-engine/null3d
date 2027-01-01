@@ -125,7 +125,6 @@ const CAPABILITIES: EngineCapabilities = {
 	limits: {},
 	hdr: true,
 	hdrDisplay: false,
-	halfPrecision: false,
 	maxInstances: 2_097_152,
 	maxMaterials: 1024,
 	maxCanvasSize: 4096,
@@ -918,6 +917,7 @@ async function start(
 				brightest: 1,
 				shaderBits: 0,
 				cellCulling: true,
+				leaveOutUnseen: true,
 				joinEffects: true,
 				depthPrepass: false,
 				prepassColor: C.PREPASS_COLOR_LOAD,
@@ -1064,6 +1064,10 @@ describe('SketchRunner', () => {
 
 	it('keeps when the setup’s decodes, the first frame’s uploads and residency ended, once', async () => {
 		let waiting = 2;
+		// Each reading of this clock is a millisecond after the one before, so a moment that two
+		// readings give shows as two times.
+		let clock = performance.now();
+		using _clock = spyOn(performance, 'now').mockImplementation(() => ++clock);
 		const { runner, metrics } = await start(() => ({}), undefined, {
 			answers: { textureStat: waitingTextures(() => waiting) },
 		});
@@ -2557,7 +2561,7 @@ describe('SketchRunner', () => {
 		expect(record?.[4]).toBe(1000);
 	});
 
-	it("gives the core the preset's shadow filter, far cascade interval, moving casters, soft samples, kept still casters and cascade blend, and each change", async () => {
+	it("gives the core the preset's shadow filter, far cascade interval, moving casters, soft samples, kept still casters, height-map steps and cascade blend, and each change", async () => {
 		const { runner, calls } = await start(({ quality }) => ({
 			onUpdate: () => {
 				quality.set({
@@ -2571,9 +2575,9 @@ describe('SketchRunner', () => {
 			},
 		}));
 		const shadowCalls = () => calls.filter((call) => call[0] === 'setShadowQuality');
-		expect(shadowCalls()).toEqual([['setShadowQuality', 5, 3, true, 16, false, 0.1, 72]]);
+		expect(shadowCalls()).toEqual([['setShadowQuality', 5, 3, true, 16, false, 20, 0.1, 72]]);
 		runner.step(0);
-		expect(shadowCalls().at(-1)).toEqual(['setShadowQuality', 3, 1, false, 32, true, 0.2, 72]);
+		expect(shadowCalls().at(-1)).toEqual(['setShadowQuality', 3, 1, false, 32, true, 20, 0.2, 72]);
 	});
 
 	it('gives the core the memory within which the cascades keep their still casters', async () => {
@@ -4341,6 +4345,31 @@ describe('SketchRunner and the settled signal', () => {
 		expect(scene.heard[0]).toBeGreaterThanOrEqual(quiet + 300);
 		expect(scene.heard[0]).toBeLessThanOrEqual(quiet + 350);
 	};
+
+	it('has the core rest the bounce light on live HDR frames alone, and gives it each count once', async () => {
+		const runs: number[] = [];
+		let taken = 0;
+		const answers = {
+			measureBounce: (run: number, slot = 0) => {
+				runs.push(slot === Slot.BounceMeasure ? run : -1);
+				return 0;
+			},
+			takeBounceMeasure: () => {
+				taken++;
+				return 0;
+			},
+		};
+		await start(() => ({}), undefined, { holdSeconds: 0, answers });
+		expect(runs).toEqual([]);
+		const scene = await settling(undefined, { answers });
+		expect(runs).toEqual([0xffffffff]);
+		scene.firstFrame();
+		scene.frames(100);
+		expect(taken).toBe(0);
+		Atomics.add(scene.control.slots, Slot.BounceMeasure, 1);
+		scene.frames(100);
+		expect(taken).toBe(1);
+	});
 
 	it('sends compatibility mode back to MSAA where the bounce light adds nothing, and never back and forth', async () => {
 		// Compatibility mode's MSAA keeps the 8-bit path, and its effects draw HDR color with FXAA.
@@ -6838,7 +6867,8 @@ describe('SketchRunner and quality presets', () => {
 			};
 			const { context, updates, stopDrawing } = await start(setup, undefined, {
 				quality: { ...MEDIUM, ...presetOf('low'), ...quality },
-				drawing: { presentedMs: 30, completedMs: 30, gpuMs: 25, ...drawing },
+				// A display that gives its rate at once, as each calibration waits over a second for one.
+				drawing: { refreshHz: 60, presentedMs: 30, completedMs: 30, gpuMs: 25, ...drawing },
 			});
 			stopDrawing();
 			expect(context.quality.preset).toBe(picks);

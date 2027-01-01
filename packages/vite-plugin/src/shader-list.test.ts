@@ -100,7 +100,7 @@ describe('parseShaderList', () => {
 describe('ShaderList', () => {
 	it('holds a listed word with any value of the bits a device fixes', () => {
 		const list = new ShaderList('list.txt', [0x10]);
-		for (const fixed of [0, 1, 2, 3, 8192, 8195]) expect(list.holds(0x10 | fixed)).toBe(true);
+		for (const fixed of [0, 1, 2, 3]) expect(list.holds(0x10 | fixed)).toBe(true);
 		expect(list.holds(0x14)).toBe(false);
 		expect(list.holds(0)).toBe(false);
 	});
@@ -113,7 +113,7 @@ describe('ShaderList', () => {
 
 	it('names the listed words that no build answers', () => {
 		const held = new Set<number>();
-		holdWord(held, 0x10 | 8194);
+		holdWord(held, 0x10 | 3);
 		expect(held.has(0x10)).toBe(true);
 		expect(new ShaderList('list.txt', [0x24, 0x10, 0x4]).missing(held)).toEqual([0x4, 0x24]);
 	});
@@ -133,8 +133,8 @@ describe('ShaderList', () => {
 		);
 	});
 
-	it('leaves out the draw index, tone mapping and half precision', () => {
-		expect(DEVICE_BITS).toBe(1 | 2 | 8192);
+	it('leaves out the draw index and tone mapping', () => {
+		expect(DEVICE_BITS).toBe(1 | 2);
 	});
 });
 
@@ -268,7 +268,7 @@ describe('the target of a generated module', () => {
 		expect(targetOfModule('shaders-glsl-draw-index.js')).toBe('glsl');
 		expect(targetOfModule('shaders-sprites-and-weighted-wgsl-tone-map.js')).toBe('wgsl');
 		expect(targetOfModule('shaders-environment-glsl.ts')).toBe('glsl');
-		expect(targetOfModule('shader-paragraphs-glsl-half-bump.js')).toBe('glsl');
+		expect(targetOfModule('shader-paragraphs-glsl-tone-map-bump.js')).toBe('glsl');
 		expect(targetOfModule('shaders-glsl-combos-bump.ts')).toBe('glsl');
 	});
 

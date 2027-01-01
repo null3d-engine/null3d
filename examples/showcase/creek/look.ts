@@ -38,12 +38,12 @@ fn toneCurve(color: vec3f) -> vec3f {
 
 /**
  * The air: its density at the cloud's tops, how fast it thins above them, by a factor of e every
- * 1 / falloff meters, how far its color moves toward a grey, and its curve over distance. It grows
+ * 1 / falloff meters, and its curve over distance. It grows
  * with the square of the distance, so the near garden stays clear, while the far cliff wall takes
- * more than the near one and reads lighter, and the cloud sea hazes toward the horizon. It keeps the
- * sky's own cool color, so far things turn blue behind the warm garden.
+ * more than the near one and reads lighter, and the cloud sea hazes toward the horizon. It takes the
+ * sky's color in each direction, so far things turn blue behind the warm garden.
  */
-export const AIR = { density: 0.0045, falloff: 0.02, grey: 0, curve: 'exp2' } as const;
+export const AIR = { density: 0.0045, falloff: 0.02, curve: 'exp2' } as const;
 
 /**
  * The Creek's lit fog: the sun's rays through the haze, across the whole garden. It stays modest,
@@ -64,7 +64,7 @@ export const STAGE: StageOptions = {
 	heading: HEADING,
 	fogDensity: AIR.density,
 	fogHeight: { height: CLOUD_TOP, falloff: AIR.falloff },
-	fogGrey: AIR.grey,
+	skyFog: true,
 	fogCurve: AIR.curve,
 	volumetric: CREEK_SHAFTS,
 	cloudCoverage: 0.3,
@@ -109,12 +109,15 @@ export function createCreekStage(
 	gardenShafts = false,
 	/** The time that a measurement holds the sky's clouds at. */
 	cloudClock?: number,
+	/** False gives the fog the hour's one color of the air, for a cost run. */
+	skyFog = true,
 ): Stage {
 	ctx.post.set({ toneMapping: TONE_CURVE });
 	const volumetric = shaftsOf(gardenShafts);
 	return createMoods(ctx, sun, sky, room, {
 		...STAGE,
 		backgroundFog,
+		skyFog,
 		volumetric,
 		...(cloudClock !== undefined && { cloudClock }),
 		// The sky of an autumn night at the creek's latitude.

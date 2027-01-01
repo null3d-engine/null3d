@@ -356,69 +356,6 @@ fn half_floats_without_enable_are_rejected_at_the_first_one() {
     assert_optional_feature(valued, 3, "0.5h", "The value `0.5h` uses 16-bit floats");
 }
 
-/// A library module that does its math in 16-bit floats, with a constant and a function.
-const TINT_MODULE: &str = "enable f16;\n#define_import_path null3d::tint\n\nconst SCALE: f16 = 0.5h;\n\nfn tint(c: vec3f) -> vec3f {\n    return vec3f(vec3h(c) * SCALE);\n}\n";
-
-/// A shader whose fragment stage calls the 16-bit module.
-const TINTED: &str = "#import null3d::tint::{tint}\n\n@vertex\nfn vs_main() -> @builtin(position) vec4f {\n    return vec4f(0.0);\n}\n\n@fragment\nfn fs_main() -> @location(0) vec4f {\n    return vec4f(tint(vec3f(1.0)), 1.0);\n}\n";
-
-#[test]
-fn a_library_module_keeps_its_half_floats_only_in_webgpu_builds_of_the_half_bit() {
-    let inputs = project(
-        TINTED,
-        &[
-            (
-                "webgpu",
-                "{ permutations = [\"HALF\"], targets = [\"wgsl\"] }",
-            ),
-            (
-                "webgl2",
-                "{ permutations = [\"HALF\"], targets = [\"glsl\"] }",
-            ),
-        ],
-        &[("tint.wgsl", TINT_MODULE)],
-    );
-    let output = build(&inputs).expect("the half precision module builds");
-    let half = wgsl(&output, "webgpu_half");
-    assert!(half.starts_with("enable f16;"), "{half}");
-    assert!(half.contains("vec3<f16>"), "{half}");
-    let full = wgsl(&output, "webgpu");
-    assert!(!full.contains("f16") && full.contains("0.5f"), "{full}");
-    for name in ["webgl2", "webgl2_half"] {
-        let glsl = output.shaders["shader"][name].glsl.as_ref().expect("GLSL");
-        let fragment = &glsl["main"].fragment.source;
-        let mediump = |item: &str| format!("precision mediump float;\n{item}");
-        assert!(
-            fragment.contains(&mediump("const float SCALE = 0.5;\nprecision highp float;")),
-            "{fragment}"
-        );
-        assert!(
-            fragment.contains(&mediump("vec3 tint(vec3 c) {")),
-            "{fragment}"
-        );
-        assert!(fragment.starts_with("#version 300 es\n\nprecision highp float;"));
-    }
-}
-
-#[test]
-fn a_half_precision_variant_has_one_target() {
-    let inputs = project(
-        TINTED,
-        &[(
-            "both",
-            "{ permutations = [\"HALF\"], targets = [\"wgsl\", \"glsl\"] }",
-        )],
-        &[("tint.wgsl", TINT_MODULE)],
-    );
-    let problem = only_problem(build(&inputs));
-    assert!(
-        problem
-            .message
-            .contains("HALF permutation bit and more than one target"),
-        "{problem}"
-    );
-}
-
 #[test]
 fn an_enable_line_for_an_optional_webgpu_feature_is_rejected() {
     let shader = |extension: &str| {
@@ -2009,7 +1946,7 @@ fn the_structure_check_finds_a_structure_variable() {
 
 #[test]
 fn the_precision_check_finds_each_break() {
-    let good = "#version 300 es\n\nprecision highp float;\nprecision highp int;\n\nuniform highp sampler2D t;\nlayout(location = 0) out highp uvec4 color;\nprecision mediump float;\nvec3 f(vec3 c, highp int k) {\n    vec3 a[2];\n    a[0] = c * float(uint(k));\n    return a[0];\n}\nprecision highp float;\n";
+    let good = "#version 300 es\n\nprecision highp float;\nprecision highp int;\n\nuniform highp sampler2D t;\nlayout(location = 0) out highp uvec4 color;\nvec3 f(vec3 c, highp int k) {\n    vec3 a[2];\n    a[0] = c * float(uint(k));\n    return a[0];\n}\n";
     assert_eq!(precision_breaks(good, true), Vec::<String>::new());
     let bad = "#version 300 es\n\nuniform sampler2D t;\nprecision highp float;\nvoid main() {\n    vec3 a[2] = vec3[2](b, c);\n    vec3[2] d = a;\n    uvec4 u = uvec4(0u);\n}\nprecision mediump float;\n";
     let found = precision_breaks(bad, true);
@@ -2020,7 +1957,7 @@ fn the_precision_check_finds_each_break() {
     assert!(found[3].starts_with("line 6: an array type with its size"));
     assert!(found[4].starts_with("line 7: an array type with its size"));
     assert!(found[5].starts_with("line 8: a whole number declared without a precision"));
-    assert!(found[6].contains("ends at `mediump`"));
+    assert!(found[6].starts_with("line 10: a default precision of `mediump`"));
 }
 
 #[test]
@@ -2501,76 +2438,79 @@ fn the_probe_grid_shader_never_divides_by_the_raw_inverse_spacing() {
 }
 
 #[test]
-fn the_half_builds_keep_roughness_to_the_fourth_power_a_normal_16_bit_float() {
-    // GGX takes roughness to the fourth power. Below the smallest normal 16-bit float, 2^-14, a
-    // GPU may flush it to zero, and the highlight's peak then divides by zero.
-    let half = library_module("half");
-    let floor = number_constant(&half, "ROUGHNESS_FLOOR");
-    assert!(floor.powi(4) >= 2f32.powi(-14), "{floor} to the fourth");
-    let direct = function_text(&half, "direct_light");
+fn direct_light_takes_the_shade_of_cracks() {
+    let lighting = library_module("lighting");
+    let direct = function_text(&lighting, "direct_light");
+    assert!(direct.contains("n_dot_l * m.openness * light"), "{direct}");
+}
+
+#[test]
+fn direct_light_spreads_by_the_rough_model() {
+    // The factor takes the cosines of the light and the view, and multiplies the light.
+    let lighting = library_module("lighting");
+    let direct = function_text(&lighting, "direct_light");
+    let direct = direct.split_whitespace().collect::<Vec<_>>().join(" ");
+    let direct = direct.replace("( ", "(").replace(", )", ")");
+    for part in [
+        "rough_diffuse(m.roughness, n_dot_l, saturate(dot(normal, to_view)), dot(to_light, to_view))",
+        "* (shape * (1.0 - fresnel))",
+    ] {
+        assert!(direct.contains(part), "{part}: {direct}");
+    }
+}
+
+#[test]
+fn area_lights_spread_by_the_rough_model_and_leave_the_shine_out() {
+    // The area lights' diffuse lobe uses the rough diffuse rule that the sun and the clamp lights
+    // use, averaged over the light, and takes away the share that the specular layer reflects.
+    // Tubes shade through the rectangle function, so they inherit both.
+    let module = library_module("area_lights");
+    let shape = function_text(&module, "area_rough_shape");
+    let compact = shape.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        direct.contains("max(m.roughness, ROUGHNESS_FLOOR)"),
-        "{direct}"
+        compact.contains("rough_diffuse( shape_roughness, shape_n_dot_l, shape_n_dot_v"),
+        "{compact}"
     );
+    assert!(
+        compact.contains("dot(shape_to_light, shape_to_view)"),
+        "{compact}"
+    );
+    assert!(
+        compact.contains("for (var shape_i = 0u; shape_i < 4u; shape_i++)"),
+        "{compact}"
+    );
+    let rectangle = function_text(&module, "rectangle_light")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        rectangle.contains("let area_rough = area_rough_shape(m.roughness, area_to_view"),
+        "{rectangle}"
+    );
+    assert!(
+        rectangle.contains("let area_unreflected = saturate(vec3f(1.0) - fresnel);"),
+        "{rectangle}"
+    );
+    assert!(
+        rectangle.contains("* area_rough * area_unreflected"),
+        "{rectangle}"
+    );
+    assert!(function_text(&module, "tube_light").contains("rectangle_light("));
 }
 
 #[test]
-fn direct_light_takes_the_shade_of_cracks_at_both_precisions() {
-    // The library's page runs the full-precision copy alone, so this check holds the half copy to
-    // the same factor.
-    for (name, factor) in [
-        ("lighting", "n_dot_l * m.openness * light"),
-        ("half", "n_dot_l * f16(m.openness) * half_color(light)"),
-    ] {
-        let module = library_module(name);
-        let direct = function_text(&module, "direct_light");
-        assert!(direct.contains(factor), "{name}: {direct}");
-    }
-}
-
-#[test]
-fn direct_light_spreads_by_the_rough_model_at_both_precisions() {
-    // The factor takes the cosines of the light and the view, and multiplies the light, in the half
-    // copy too, which the library's page does not run.
-    for (name, cosines, factor) in [
-        (
-            "lighting",
-            "m.roughness, n_dot_l, saturate(dot(normal, to_view)), dot(to_light, to_view)",
-            "* (shape * (1.0 - fresnel))",
-        ),
-        (
-            "half",
-            "m.roughness, f32(n_dot_l), f32(n_dot_v), dot(to_light, to_view)",
-            "* (shape * (1.0h - dielectric))",
-        ),
-    ] {
-        let module = library_module(name);
-        let direct = function_text(&module, "direct_light");
-        let direct = direct.split_whitespace().collect::<Vec<_>>().join(" ");
-        let direct = direct.replace("( ", "(").replace(", )", ")");
-        let call = format!("rough_diffuse({cosines})");
-        assert!(direct.contains(&call), "{name}: {direct}");
-        assert!(direct.contains(factor), "{name}: {direct}");
-    }
-}
-
-#[test]
-fn the_ambient_light_limits_its_irradiance_on_both_sides_at_both_precisions() {
+fn the_ambient_light_limits_its_irradiance_on_both_sides() {
     // A light map's texel times its strength can pass the largest 32-bit float, and a texel of 0
     // times that infinity is NaN. A negative texel, which a filter can leave, gives negative
     // infinity. The limit takes either infinity within the largest 16-bit float and NaN to 0
-    // before the diffuse color multiplies it, at full and at half precision.
-    for (name, product) in [
-        ("lighting", "return limited * brdf_lambert(m.diffuse)"),
-        ("half", "return vec3f(vec3h(limited) * diffuse"),
+    // before the diffuse color multiplies it.
+    let lighting = library_module("lighting");
+    let ambient = function_text(&lighting, "indirect_diffuse");
+    for part in [
+        "let limited = max(limit_hdr(irradiance), vec3f(-HDR_LIMIT));",
+        "return limited * brdf_lambert(m.diffuse)",
     ] {
-        let module = library_module(name);
-        let ambient = function_text(&module, "indirect_diffuse");
-        assert!(
-            ambient.contains("let limited = max(limit_hdr(irradiance), vec3f(-HDR_LIMIT));"),
-            "{name}: {ambient}"
-        );
-        assert!(ambient.contains(product), "{name}: {ambient}");
+        assert!(ambient.contains(part), "{part}: {ambient}");
     }
 }
 

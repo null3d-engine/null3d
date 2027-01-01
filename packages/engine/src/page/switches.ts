@@ -1,10 +1,12 @@
 // URL switches that let one device exercise every engine path: ?gpu=, ?threads=off, ?render=main,
 // ?sketch-thread=main, ?latency=, ?uploads=copy, ?multidraw=off, ?float-readback=off, ?depth=,
-// ?compile=wait, ?shaders=fresh, ?check=fresh, ?wake=message, ?hdr=off, ?scene-format=, ?half=,
+// ?compile=wait, ?shaders=fresh, ?check=fresh, ?wake=message, ?hdr=off, ?scene-format=,
 // ?compression=, ?leave-out= and ?load-frames=on or off. Twelve more set what the benchmarks vary:
 // ?fps= for a fixed frame rate, ?jobs= for the job worker count,
 // ?memory= for the shared memory's maximum, ?queue= for the frames that may wait on the GPU,
-// ?cells=off for culling without grid cells, ?prepass=on or off for the depth prepass,
+// ?cells=off for culling without grid cells, ?unseen=off for the earlier WebGPU draw lists, every
+// bucket in the bundles and the direct path's level-only skip of count 0, to compare,
+// ?prepass=on or off for the depth prepass,
 // ?moments=on or off for moment transparency, ?prepass-color= for how a prepass that a screen
 // step splits from the opaque pass starts the stand-in color that it never draws,
 // ?mirror-prepass=on for a depth prepass in mirrors too,
@@ -232,16 +234,16 @@ export interface Switches {
 	 */
 	sceneFormat: SceneFormat | undefined;
 	/**
-	 * True when ?half=on makes the scene shaders do their color math at half precision, where the
-	 * device can, false when ?half=off makes them use full precision, and undefined for the
-	 * engine's own choice.
-	 */
-	half: boolean | undefined;
-	/**
 	 * False when ?cells=off makes the core cull every object and instance row, with no whole grid
 	 * cells skipped first, for benchmarks that measure what cell culling saves.
 	 */
 	cells: boolean;
+	/**
+	 * False when ?unseen=off restores the earlier WebGPU draw lists: every bucket in each view's
+	 * bundles, and the direct path's level-only skip of count 0. Pages compare what leaving the
+	 * unseen buckets out saves.
+	 */
+	unseen: boolean;
 	/**
 	 * False when ?join=off keeps each custom effect in a pass of its own, with none joined into a
 	 * group or folded into the final pass, for pages that measure what joining saves.
@@ -729,8 +731,8 @@ function readSwitches(params: SwitchValues): Switches {
 		hdr: params.get('hdr') !== 'off',
 		hdrDisplay: onOff(params.get('hdr-display')),
 		sceneFormat: oneOf(params.get('scene-format'), SCENE_FORMATS),
-		half: onOff(params.get('half')),
 		cells: params.get('cells') !== 'off',
+		unseen: params.get('unseen') !== 'off',
 		join: params.get('join') !== 'off',
 		prepass: onOff(params.get('prepass')),
 		moments: onOff(params.get('moments')),

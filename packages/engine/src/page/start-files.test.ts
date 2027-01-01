@@ -30,7 +30,7 @@ describe('startFilesFor', () => {
 				render: ['./shared.js', './webgpu-render.js'],
 				shaders: {
 					'0': ['./shaders-wgsl-a1.js'],
-					'8192': ['./shaders-wgsl-half-b2.js'],
+					'2': ['./shaders-wgsl-tone-map-b2.js'],
 				},
 			},
 			webgl2: {

@@ -164,7 +164,7 @@ fn shading_words() -> Vec<u32> {
         .expect("the template that custom materials build with");
     // The compiler drops these bits from every custom material's builds before it expands the
     // rest, so the free bits are the variant's list without them.
-    let left_out = ["HALF", "MORPH", "INSTANCE_INDEX", "WEIGHTED", "AREA_LIGHTS"]
+    let left_out = ["MORPH", "INSTANCE_INDEX", "WEIGHTED", "AREA_LIGHTS"]
         .iter()
         .fold(0, |word, name| {
             word | permutation::bit(name).unwrap_or_else(|| panic!("{name} is a permutation bit"))
@@ -448,12 +448,13 @@ fn a_vertex_offset_moves_the_vertex_in_every_variant_and_reads_the_uniforms() {
     // 16 WebGPU builds and 32 WebGL2 builds, each with a twin that reads row values, one that
     // skins and, where it does not skin, one that fades its level of detail. Then the shadow
     // caster's builds: with and without the caster offset, each plain, with row values or skinned,
-    // and on WebGL2 with and without the draw index. Then the motion builds, with and without row
-    // values: one on WebGPU, and on WebGL2 with and without the draw index. Then the pick builds,
-    // each plain, with row values or skinned, and on WebGL2 with and without the draw index. This
-    // shader never names alpha, so it has no build that thins leaf cards: an opaque material draws
-    // every card whole.
-    assert_eq!(built.variants.len(), 273);
+    // and on WebGL2 with and without the draw index. Then a tint build of every caster build, which
+    // draws the material into the shadow tint map: six on WebGPU and twelve on WebGL2. Then the
+    // motion builds, with and without row values: one on WebGPU, and on WebGL2 with and without the
+    // draw index. Then the pick builds, each plain, with row values or skinned, and on WebGL2 with
+    // and without the draw index. This shader never names alpha, so it has no build that thins leaf
+    // cards: an opaque material draws every card whole.
+    assert_eq!(built.variants.len(), 291);
     // A pick build moves each vertex by the offset, finds the instance's ids and writes them.
     let pick = &built.variants["webgpu_pick_pick"]
         .wgsl
@@ -886,6 +887,47 @@ fn a_surface_function_reads_the_first_texture_coordinates() {
     assert!(built.base_color);
 }
 
+/// A surface function may import every item of the noise library, as sketches do. An item that the
+/// engine's own shader imported too would have two meanings in the one file that the two share, and
+/// no such material would build.
+#[test]
+fn a_surface_function_imports_every_noise_beside_the_standard_material() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let files = Inputs::read(&root).expect("the repository's shaders").files;
+    // Only some builds hold an import under a condition, so the text shows those of every build.
+    for line in files["lit.wgsl"].lines() {
+        let own = line.trim_start().starts_with("#import") && line.contains("null3d::noise");
+        assert!(
+            !own,
+            "a material could not import what lit.wgsl does: {line}"
+        );
+    }
+    let names: Vec<&str> = files["lib/noise.wgsl"]
+        .lines()
+        .filter_map(|line| line.strip_prefix("fn ").or(line.strip_prefix("const ")))
+        .filter_map(|item| item.split(['(', ':']).next())
+        .collect();
+    assert!(names.contains(&"value3") && names.contains(&"MAX_OCTAVES"));
+    let source = format!(
+        "#import null3d::noise::{{{}}}
+
+fn vertexOffset(input: VertexInput) -> vec3f {{
+    return input.normal * simplex3(input.position) * 0.01;
+}}
+
+fn surface(input: SurfaceInput) -> Surface {{
+    var s = defaultSurface(input);
+    let p = input.relativePosition;
+    s.roughness = value3(p) * 0.25 + fbm3(p, MAX_OCTAVES) * 0.25 + 0.5;
+    return s;
+}}
+",
+        names.join(", ")
+    );
+    let built = compile_with(&source, None, &[0]).expect("the material builds");
+    assert!(built.base_color);
+}
+
 /// A vertex offset that names no texture coordinates of its own.
 const PLAIN_OFFSET: &str = "fn vertexOffset(input: VertexInput) -> vec3f {
     return input.normal * 0.01;
@@ -1202,7 +1244,7 @@ fn surface(input: SurfaceInput) -> Surface {
         "the call takes the coordinates and the shader's own layer, and no layer of the engine: {arguments}"
     );
     assert!(
-        wgsl.contains("material.layer"),
+        names_material_layer(wgsl),
         "the layer that the shader names comes from its uniform: {wgsl}"
     );
     assert!(wgsl.contains("custom_texture_layers[0]"), "{wgsl}");
@@ -1578,7 +1620,7 @@ fn a_request_for_the_plain_word_makes_it_for_both_targets_with_the_vertex_inputs
 
 #[test]
 fn a_request_for_a_build_that_the_material_lacks_makes_none() {
-    let lacking = compile_one(permutation::HALF, None);
+    let lacking = compile_one(permutation::MORPH, None);
     assert!(lacking.variants.is_empty());
 }
 
@@ -2157,7 +2199,7 @@ fn every_buildable_permutation_of(variant_name: &str) {
         "{variant_name} is the engine's own variant, which no custom material builds"
     );
     // The bits the compiler leaves out of every custom material's builds.
-    let left_out: u32 = ["HALF", "MORPH", "INSTANCE_INDEX", "WEIGHTED", "AREA_LIGHTS"]
+    let left_out: u32 = ["MORPH", "INSTANCE_INDEX", "WEIGHTED", "AREA_LIGHTS"]
         .iter()
         .fold(0, |word, name| word | bit(name));
     // The compiler drops the left-out bits from the variant's list before it expands the rest, so
@@ -2211,7 +2253,7 @@ fn every_buildable_permutation_of(variant_name: &str) {
     // the template offered it: an offered bit tests the compiler's filter, and one the template does
     // not offer tests the template's own exclusion. A bit the compiler starts to keep would appear
     // in a build and fail here.
-    for name in ["HALF", "MORPH", "INSTANCE_INDEX", "WEIGHTED", "AREA_LIGHTS"] {
+    for name in ["MORPH", "INSTANCE_INDEX", "WEIGHTED", "AREA_LIGHTS"] {
         let value = bit(name);
         let offered = template
             .variants
@@ -2429,6 +2471,30 @@ fn shading_sources(built: &MaterialOutput) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Whether `source` reads the material row's layer, which a build may name `material` or, when
+/// another name holds it, `material_` with digits.
+fn names_material_layer(source: &str) -> bool {
+    if source.contains("material.layer") {
+        return true;
+    }
+    source.match_indices("material_").any(|(at, _)| {
+        let rest = &source[at + "material_".len()..];
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        digits > 0 && rest[digits..].starts_with(".layer")
+    })
+}
+
+/// Whether `source` names `word` as a whole identifier. A call or declaration counts; a longer
+/// identifier that ends with the word, such as `surface_light` for `face_light`, does not.
+fn names_word(source: &str, word: &str) -> bool {
+    let is_ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    source.match_indices(word).any(|(at, _)| {
+        let before = source[..at].chars().next_back();
+        let after = source[at + word.len()..].chars().next();
+        !before.is_some_and(is_ident) && !after.is_some_and(is_ident)
+    })
+}
+
 /// The names of a material's builds, each with its permutation word.
 fn build_words(built: &MaterialOutput) -> Vec<(String, u32)> {
     built
@@ -2549,7 +2615,7 @@ fn the_face_shade_reaches_only_the_builds_that_name_it() {
     assert!(!sources.is_empty());
     for (name, source) in &sources {
         assert_eq!(
-            source.contains("face_light"),
+            names_word(source, "face_light"),
             name.contains("receive_shadows"),
             "{name}"
         );
@@ -2557,8 +2623,8 @@ fn the_face_shade_reaches_only_the_builds_that_name_it() {
     let plain = compile_with(STRIPES, None, &words).expect("the plain surface builds");
     assert_eq!(build_words(&named), build_words(&plain));
     for (name, source) in shading_sources(&plain) {
-        assert!(!source.contains("face_light"), "{name}");
-        assert!(!source.contains("face_shade"), "{name}");
+        assert!(!names_word(&source, "face_light"), "{name}");
+        assert!(!names_word(&source, "face_shade"), "{name}");
     }
 }
 

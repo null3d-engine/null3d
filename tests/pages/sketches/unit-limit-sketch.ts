@@ -1,7 +1,8 @@
 // A lit custom material that samples six textures of its own, which is the most that custom WGSL
-// declares. With the engine's lighting, its fragment stage reads twelve texture units. The
-// texture-unit page draws it on a context that reports fewer units, so the engine refuses the
-// material with E1209 instead of letting the device fail to link its shader.
+// declares. With the engine's lighting, its fragment stage reads twelve texture units: six for the
+// lighting and six of its own. The texture-unit page draws it on a context that reports fewer units,
+// so the engine refuses the material with E1209 instead of letting the device fail to link its
+// shader.
 import { defineSketch } from '@null3d/engine';
 
 /** Texels in each row and column of every texture that the material samples. */

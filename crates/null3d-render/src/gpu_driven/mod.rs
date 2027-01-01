@@ -148,6 +148,7 @@ mod motion;
 mod occlusion_check;
 mod opaque;
 mod pyramid;
+mod seen;
 mod shadow;
 mod skin;
 mod transparent;
@@ -879,9 +880,12 @@ mod ids {
         /// than any other material's, and this group keeps that stage within WebGPU's default
         /// count. Only WebGPU has it.
         pub PARALLAX_FRAME_GROUPS = MOTION_FRAME_GROUPS + 2, MAX_VIEW_IDS as u32;
+        /// Each scene view's frame group for the opaque pass while materials cast tinted shadows,
+        /// which binds the shadow tint map in place of the copy of the opaque color.
+        pub TINT_FRAME_GROUPS = PARALLAX_FRAME_GROUPS + MAX_VIEW_IDS as u32, MAX_VIEW_IDS as u32;
         /// Group 0 of each compute pass, from this id on, by its view's place, after the parallax
         /// frame groups.
-        pub COMPUTE_GROUPS = PARALLAX_FRAME_GROUPS + MAX_VIEW_IDS as u32, MAX_VIEWS as u32;
+        pub COMPUTE_GROUPS = TINT_FRAME_GROUPS + MAX_VIEW_IDS as u32, MAX_VIEWS as u32;
         /// Group 0 of each compute pass's second state, after the first states' groups.
         pub COMPUTE_HISTORY_GROUPS = COMPUTE_GROUPS + MAX_VIEWS as u32, MAX_VIEWS as u32;
         /// The conversion's group for each feature-instance draw, from this id on by the draw's id
@@ -957,6 +961,11 @@ mod ids {
         PARALLAX_FRAME_GROUPS + view.index() as u32
     }
 
+    /// Each scene view's frame group for the opaque pass while materials cast tinted shadows.
+    pub const fn tint_frame_group(view: ViewId) -> u32 {
+        TINT_FRAME_GROUPS + view.index() as u32
+    }
+
     pub const fn feature_rows_group(id: u32) -> u32 {
         FEATURE_ROWS_GROUPS + id - 1
     }
@@ -980,6 +989,8 @@ mod ids {
         PREPASS_BUNDLES = VIEW_BUNDLES + MAX_VIEW_IDS as u32, MAX_VIEW_IDS as u32;
         /// Each camera view's bundle of its occluders' pass, after every view's prepass bundle.
         OCCLUDER_BUNDLES = PREPASS_BUNDLES + MAX_VIEW_IDS as u32, MAX_VIEW_IDS as u32;
+        /// Each shadow view's bundle of the casters' transmitted colors, after the occluders'.
+        TINT_BUNDLES = OCCLUDER_BUNDLES + MAX_VIEW_IDS as u32, MAX_VIEW_IDS as u32;
     }
 
     pub const fn bundle(view: ViewId) -> u32 {
@@ -994,6 +1005,11 @@ mod ids {
     /// Each camera view's bundle of its occluders' pass, after every view's prepass bundle.
     pub const fn occluders_bundle(view: ViewId) -> u32 {
         OCCLUDER_BUNDLES + view.index() as u32
+    }
+
+    /// Each shadow view's bundle of the casters' transmitted colors.
+    pub const fn tint_bundle(view: ViewId) -> u32 {
+        TINT_BUNDLES + view.index() as u32
     }
 
     /// The motion view's bundle for each frame parity: its own, and the place of a depth prepass's
@@ -1093,6 +1109,11 @@ pub struct RendererConfig {
     /// hold a copy of every source of the set in each level, so no frame counts their copies.
     /// 0 counts the copies of every set in every frame, as the tests of the count ask.
     pub fixed_level_slots: u32,
+    /// True to leave the draws of the buckets that a view cannot see out of the view's bundles, as
+    /// `seen.rs` finds them, and out of a direct pass's draws when their count is 0. False restores
+    /// the earlier draw lists: every bucket in each view's bundle, and on the direct path only a
+    /// level bucket whose count is 0 left out.
+    pub leave_out_unseen: bool,
 }
 
 impl Default for RendererConfig {
@@ -1114,6 +1135,7 @@ impl Default for RendererConfig {
             direct_draws: false,
             cascade_depth: CascadeDepth::default(),
             fixed_level_slots: layout::FIXED_LEVEL_SLOTS,
+            leave_out_unseen: true,
         }
     }
 }
@@ -1277,6 +1299,8 @@ pub struct GpuDrivenRenderer {
     /// the scene's buckets with parallax bind. A first material with parallax needs them again.
     parallax_frames: bool,
     cascades_made: usize,
+    /// True when the frame keeps the shadow tint map and records its passes.
+    shadow_tint_on: bool,
     tiles_made: usize,
     /// The camera views, cascades and tiles whose bundles and groups are up to date.
     views_current: Current,
@@ -1647,6 +1671,7 @@ impl GpuDrivenRenderer {
             views_made: 0,
             parallax_frames: false,
             cascades_made: 0,
+            shadow_tint_on: false,
             tiles_made: 0,
             views_current: Current(0),
             cascades_current: Current(0),
@@ -1770,19 +1795,40 @@ impl GpuDrivenRenderer {
         }
     }
 
+    /// For each bucket of the layout that `view` draws, true when the view's bundles hold it, on
+    /// the path that culls on the GPU, or when it held a copy in the last recorded frame, on the
+    /// direct path. For tests; it allocates the list.
+    pub fn drawn_buckets(&self, view: ViewId) -> Vec<bool> {
+        let layout = if view.is_camera() {
+            &self.layout
+        } else {
+            &self.casters
+        };
+        let counts = self.direct.counts(view);
+        (0..layout.buckets.len())
+            .map(|bucket| {
+                if self.config.direct_draws {
+                    counts.get(bucket).is_some_and(|&count| count > 0)
+                } else {
+                    layout.seen.holds(view, bucket)
+                }
+            })
+            .collect()
+    }
+
     /// Sizes each level's slice of every view's compacted instance buffer to the copies that this
     /// frame's views draw, in every layout that holds a level's buckets. A set of levels then
     /// takes the room of its sources in each view, instead of the room of a whole level for each.
+    /// On the path that culls on the GPU, it also notes the buckets that each view sees.
     fn fit_level_copies(
         &mut self,
         input: &FrameInput<'_>,
         parity: usize,
         shadow: Option<&shadows::ShadowFrame>,
     ) -> Result<(), RecordError> {
+        self.layout.seen.forget_counts();
+        self.casters.seen.forget_counts();
         let settings = &self.settings;
-        if !settings.levels().any() {
-            return Ok(());
-        }
         // The camera view's rule picks the levels of the plain, outlined, subsurface and motion
         // views, which have no camera of their own. Each shadow view picks the casters' levels in
         // its own texels.
@@ -1791,6 +1837,8 @@ impl GpuDrivenRenderer {
         };
         let camera = camera.camera;
         let plain = copies::CopyView {
+            id: ViewId::CAMERA,
+            layers: u32::MAX,
             rule: settings.level_view(ViewId::CAMERA, input.canvas),
             camera,
             frustum: None,
@@ -1803,6 +1851,8 @@ impl GpuDrivenRenderer {
             let frame = shadows::shadow_view_frame(view, shadow, tiles);
             if let (Some(rule), Some(frame)) = (rule, frame) {
                 shadow_views.push(copies::CopyView {
+                    id: view,
+                    layers: frame.layers,
                     rule,
                     camera,
                     frustum: Some(frame.frustum),
@@ -1819,6 +1869,8 @@ impl GpuDrivenRenderer {
             if let Some(frame) = frame {
                 let view = ViewId::from_index(index);
                 views.push(copies::CopyView {
+                    id: view,
+                    layers: frame.layers,
                     rule: settings.level_view(view, input.canvas),
                     camera: frame.camera,
                     frustum: (!watches).then_some(frame.frustum),
@@ -1832,12 +1884,19 @@ impl GpuDrivenRenderer {
             scattering,
             moving,
             tone,
+            config,
             copy_offsets,
             settings,
             ..
         } = self;
         let scene = input.scene;
         let batches = input.batches;
+        // The direct path knows each bucket's own count, so it needs no test of what a view sees.
+        let tests = config.leave_out_unseen && !config.direct_draws;
+        if tests {
+            layout.begin_seen(&views);
+            casters.begin_seen(&shadow_views);
+        }
         for (drawn, drawn_by) in [
             (&mut *layout, &views[..]),
             (casters, &shadow_views[..]),
@@ -1855,6 +1914,10 @@ impl GpuDrivenRenderer {
                 input.jobs,
                 watches,
             )?;
+        }
+        if tests {
+            layout.see_sources(scene, batches, &views, parity, copy_offsets);
+            casters.see_sources(scene, batches, &shadow_views, parity, copy_offsets);
         }
         // The staged levels' watches read the levels that the camera's layout put copies in.
         if settings.watches_stages() {
@@ -2283,6 +2346,7 @@ impl GpuDrivenRenderer {
             self.config.direct_draws &= self.settings.feature_instances().is_empty();
         }
         let parity = input.parity();
+        self.settings.follow_tints(input, &mut self.tiles);
         self.settings.fit_shadow_memory(input, &mut self.tiles);
         // The direct path records its draws in each pass, with one set of counts for all of them.
         let able = !self.config.direct_draws;
@@ -2302,12 +2366,18 @@ impl GpuDrivenRenderer {
             input.render_scale,
         );
         let tile_settings = self.settings.tile_settings();
-        let filter = self.settings.shadow_quality().filter;
+        let quality = self.settings.shadow_quality();
+        let filter = quality.filter;
+        let soft_taps = quality.soft_taps;
+        if self.settings.take_tiles_stale() {
+            self.tiles.forget_drawn();
+        }
         let settings = &self.settings;
         self.tiles.plan(
             input,
             tile_settings,
             filter,
+            soft_taps,
             camera.as_ref(),
             &|mesh| settings.vertex_updates(mesh),
             &|mesh, material| settings.casters_sway(mesh, material),
@@ -2317,6 +2387,10 @@ impl GpuDrivenRenderer {
         )?;
         // Receivers read the shadow maps while the sun or a point or spot light casts shadows, and
         // casters draw into the passes of each.
+        let tint_on = self.settings.materials().any_tints()
+            && (shadow.is_some() || self.tiles.shape().is_some());
+        self.shadow_tint_on = tint_on;
+        self.tiles.set_tint(tint_on);
         let passes = CasterPasses {
             cascades: shadow
                 .is_some()
@@ -2326,6 +2400,7 @@ impl GpuDrivenRenderer {
                 .shape()
                 .is_some()
                 .then_some(shadow_tiles::TARGETS),
+            tint: tint_on.then_some(shadows::TINT_TARGETS),
             keeps_still: shadow.is_some_and(|shadow| shadow.settings.kept != 0),
         };
         let shadows = passes.any();
@@ -2364,8 +2439,15 @@ impl GpuDrivenRenderer {
             !input.capsules.is_empty(),
             camera.as_ref().map(|camera| camera.uniform.view),
         );
-        self.graph
-            .set_ssr(settings.ssr_frame(input.canvas), settings.ssr_scale());
+        // A tinted shadow frame binds the shadow tint map where screen-space reflections read the
+        // opaque copy, as the device has no sampled texture unit for both: the reflections stay
+        // off while tinted shadows draw.
+        self.graph.set_ssr(
+            (!tint_on)
+                .then(|| settings.ssr_frame(input.canvas))
+                .flatten(),
+            settings.ssr_scale(),
+        );
         self.graph
             .set_bounce(settings.bounce_frame(input.canvas, input.scene, input.parity()));
         self.graph
@@ -2662,6 +2744,7 @@ impl GpuDrivenRenderer {
             size: s.size,
             hero: self.tiles.hero_tile(),
         }));
+        self.graph.set_shadow_tint(self.shadow_tint_on);
         self.graph.set_skinning(self.skinning.dispatches());
         self.settings.prepare_probe_capture(input.frame);
         self.settings.pace_views(
@@ -2766,6 +2849,13 @@ impl GpuDrivenRenderer {
                 ids::BLANK_TRANSMISSION
             }
         };
+        let tint_map = if self.shadow_tint_on {
+            self.graph
+                .shadow_tint_map()
+                .unwrap_or(ids::BLANK_TRANSMISSION)
+        } else {
+            0
+        };
         let (environment, probe_grid) = (self.bound_environment, self.bound_probe_grid);
         let frame_inputs = |lights: ViewId, view: ViewId, probes: u32| FrameInputs {
             lights,
@@ -2775,6 +2865,7 @@ impl GpuDrivenRenderer {
             environment,
             probe_grid,
             transmission: transmission(view),
+            tint: tint_map,
             probes,
         };
         let parallax_new = self.layout.parallax_frame() && !self.parallax_frames;
@@ -3040,6 +3131,8 @@ impl GpuDrivenRenderer {
         let probe_layers = self.settings.probes().probe_layers();
         self.settings
             .record_light_images(list, array, probe_layers)?;
+        self.settings
+            .record_land_shadow(list, arena, ids::SHADOWS, sky_camera)?;
         self.cloud_shadow
             .record(list, arena, &self.settings, sky_camera, |id| {
                 input.draws && self.pipelines.built(id, input.pipelines_built)
@@ -3267,9 +3360,18 @@ impl GpuDrivenRenderer {
                 for parity in 0..2 {
                     let kind = Bundle::Motion(parity);
                     let view = ViewId::MOTION;
-                    opaque::record_bundle(list, view, moving, meshes, targets, kind, 0, &|_| {
-                        false
-                    })?;
+                    opaque::record_bundle(
+                        list,
+                        view,
+                        moving,
+                        meshes,
+                        targets,
+                        kind,
+                        0,
+                        &|_| false,
+                        self.config.leave_out_unseen,
+                        0,
+                    )?;
                 }
             }
         }
@@ -3288,13 +3390,20 @@ impl GpuDrivenRenderer {
             let records = changed || index >= current;
             let occludes = occlusion && self.graph.occludes(view);
             let redepth = occludes && occluders_changed && !self.config.direct_draws;
+            // A view that sees other buckets than its bundles hold records them again.
+            let sees_others = !self.config.direct_draws
+                && self.frames[index].is_some()
+                && self.layout.seen.settle(view);
+            if sees_others && !records {
+                self.record_view_bundles(list, view, occludes, scene_targets, depth_pass)?;
+            }
             if !records && !pyramid_made {
                 if redepth {
                     self.record_occluders(list, view, scene_targets.occluder_depth())?;
                 }
                 continue;
             }
-            let (layout, meshes) = (&self.layout, &self.meshes);
+            let layout = &self.layout;
             // A view that comes back missed what the others took while it was away.
             let comes = index >= current;
             let recreated = shared_recreated || pyramid_made || comes;
@@ -3321,42 +3430,7 @@ impl GpuDrivenRenderer {
                 }
                 continue;
             }
-            // With occlusion culling, the depth prepass and the opaque pass draw the second set of
-            // indirect draws, and the occluders' pass the first, into its depth target alone.
-            let first_draw = if occludes {
-                layout.draws.len() as u32
-            } else {
-                0
-            };
-            // A view leaves out the objects whose maps show a target that is not ready for it.
-            let hidden_targets = self.settings.hidden_targets(view);
-            let textures = self.settings.textures();
-            let hidden = |group| textures.group_pass_views(group) & hidden_targets != 0;
-            let alone = self.settings.draws_alone(view);
-            let kind = if alone { Bundle::Alone } else { Bundle::Opaque };
-            opaque::record_bundle(
-                list,
-                view,
-                layout,
-                meshes,
-                scene_targets,
-                kind,
-                first_draw,
-                &hidden,
-            )?;
-            if depth_pass != Prepass::Off && !alone {
-                let depth = Bundle::Prepass;
-                opaque::record_bundle(
-                    list,
-                    view,
-                    layout,
-                    meshes,
-                    scene_targets.prepass(),
-                    depth,
-                    first_draw,
-                    &hidden,
-                )?;
-            }
+            self.record_view_bundles(list, view, occludes, scene_targets, depth_pass)?;
             if occludes {
                 self.record_occluders(list, view, scene_targets.occluder_depth())?;
             }
@@ -3378,7 +3452,18 @@ impl GpuDrivenRenderer {
                 let targets = self.graph.outline_targets();
                 let (outlined, meshes) = (&self.outlined, &self.meshes);
                 let kind = Bundle::Outline;
-                opaque::record_bundle(list, view, outlined, meshes, targets, kind, 0, &|_| false)?;
+                opaque::record_bundle(
+                    list,
+                    view,
+                    outlined,
+                    meshes,
+                    targets,
+                    kind,
+                    0,
+                    &|_| false,
+                    self.config.leave_out_unseen,
+                    0,
+                )?;
             }
         }
         if tone_drawn && (StaleViews::take(&mut self.stale_views, StaleViews::TONE) || new_tone) {
@@ -3396,7 +3481,18 @@ impl GpuDrivenRenderer {
                 let targets = self.graph.outline_targets();
                 let (tone, meshes) = (&self.tone, &self.meshes);
                 let kind = Bundle::Tone;
-                opaque::record_bundle(list, view, tone, meshes, targets, kind, 0, &|_| false)?;
+                opaque::record_bundle(
+                    list,
+                    view,
+                    tone,
+                    meshes,
+                    targets,
+                    kind,
+                    0,
+                    &|_| false,
+                    self.config.leave_out_unseen,
+                    0,
+                )?;
             }
         }
         if skin_drawn && (StaleViews::take(&mut self.stale_views, StaleViews::SKIN) || new_skin) {
@@ -3418,39 +3514,65 @@ impl GpuDrivenRenderer {
                 let hidden = |group| textures.group_pass_views(group) & hidden_targets != 0;
                 let (scattering, meshes) = (&self.scattering, &self.meshes);
                 let kind = Bundle::Subsurface;
-                opaque::record_bundle(list, view, scattering, meshes, targets, kind, 0, &hidden)?;
+                opaque::record_bundle(
+                    list,
+                    view,
+                    scattering,
+                    meshes,
+                    targets,
+                    kind,
+                    0,
+                    &hidden,
+                    self.config.leave_out_unseen,
+                    0,
+                )?;
             }
         }
         let changed = upload_everything || buffers_remade;
         let current_cascades = self.cascades_current.next(cascades, changed);
         let current_tiles = self.tiles_current.next(tiles, changed);
-        let first = |current: usize| if changed { 0 } else { current };
-        let shadow_views = (first(current_cascades)..cascades)
-            .map(|cascade| (ViewId::cascade(cascade), cascade >= current_cascades))
-            .chain(
-                (first(current_tiles)..tiles)
-                    .map(|tile| (ViewId::tile(tile), tile >= current_tiles)),
-            );
+        let shadow_views = (0..cascades)
+            .map(|cascade| {
+                (
+                    ViewId::cascade(cascade),
+                    changed || cascade >= current_cascades,
+                )
+            })
+            .chain((0..tiles).map(|tile| (ViewId::tile(tile), changed || tile >= current_tiles)));
         for (view, comes) in shadow_views {
-            let recreated = shared_recreated || casters_recreated || comes;
-            let culled_made = self.culling.apply(
-                list,
-                self.config.direct_draws,
-                view,
-                &self.casters,
-                recreated,
-                binding_bytes,
-                false,
-            )?;
-            if self.config.direct_draws {
+            let draws = match (view.cascade_index(), view.tile_index()) {
+                (Some(cascade), _) => shadow.as_ref().is_some_and(|s| s.draws(cascade)),
+                (_, Some(tile)) => self.tiles.frame(tile).is_some(),
+                _ => false,
+            };
+            // A view that sees other buckets than its bundle holds records it again.
+            let sees_others = !self.config.direct_draws && draws && self.casters.seen.settle(view);
+            if !comes && !sees_others {
                 continue;
             }
-            self.clusters.apply(
-                list,
-                view,
-                clusters_recreated || culled_made || comes,
-                binding_bytes,
-            )?;
+            if comes {
+                let recreated = shared_recreated || casters_recreated || comes;
+                let culled_made = self.culling.apply(
+                    list,
+                    self.config.direct_draws,
+                    view,
+                    &self.casters,
+                    recreated,
+                    binding_bytes,
+                    false,
+                )?;
+                if self.config.direct_draws {
+                    continue;
+                }
+                self.clusters.apply(
+                    list,
+                    view,
+                    clusters_recreated || culled_made || comes,
+                    binding_bytes,
+                )?;
+            } else if self.config.direct_draws {
+                continue;
+            }
             let (casters, meshes) = (&self.casters, &self.meshes);
             let cascade = self.settings.cascade_depth().targets();
             let kept = shadow.is_some_and(|shadow| shadow.settings.kept != 0);
@@ -3462,7 +3584,32 @@ impl GpuDrivenRenderer {
                 (cascade, &[Bundle::Opaque])
             };
             for &kind in kinds {
-                opaque::record_bundle(list, view, casters, meshes, targets, kind, 0, &|_| false)?;
+                opaque::record_bundle(
+                    list,
+                    view,
+                    casters,
+                    meshes,
+                    targets,
+                    kind,
+                    0,
+                    &|_| false,
+                    self.config.leave_out_unseen,
+                    0,
+                )?;
+            }
+            if self.shadow_tint_on {
+                opaque::record_bundle(
+                    list,
+                    view,
+                    casters,
+                    meshes,
+                    shadows::TINT_TARGETS,
+                    Bundle::Tint,
+                    0,
+                    &|_| false,
+                    self.config.leave_out_unseen,
+                    0,
+                )?;
             }
         }
         let changed = motion_on.then_some(self.motion.changed_matrices());
@@ -3753,9 +3900,11 @@ impl GpuDrivenRenderer {
             for cascade in (0..cascades).filter(|&cascade| shadow.draws(cascade)) {
                 let view = ViewId::cascade(cascade);
                 let frame = shadow.view_frame(cascade);
-                let shadow_detail = self
-                    .settings
-                    .shadow_level_view(input.canvas, shadow.lens(cascade));
+                let shadow_detail = self.settings.shadow_level_view(
+                    input.canvas,
+                    shadow.lens(cascade),
+                    cascade > 0,
+                );
                 opaque::upload(list, arena, view, &frame)?;
                 let (layout, casters, cells) = (&self.layout, &self.casters, &self.cells);
                 let offsets = ViewCull {
@@ -3985,7 +4134,7 @@ impl GpuDrivenRenderer {
         let keeps_still = shadow.is_some_and(|shadow| shadow.settings.kept != 0);
         // A cascade or a tile that does not draw keeps its depth: its render pass is left out.
         let skips = |role: Role| match role {
-            Role::Shadow(view) => !drawn(view),
+            Role::Shadow(view) | Role::ShadowTint(view) => !drawn(view),
             Role::StillShadow(view) => !redraws_still(view),
             Role::Occluders(_) => !occluding,
             Role::Pick | Role::PickResolve => pick_frame.is_none(),
@@ -4002,31 +4151,37 @@ impl GpuDrivenRenderer {
         let single_layer = self.graph.single_declared();
         let copied = self.graph.transmission_copied();
         let direct_draws = self.config.direct_draws;
+        let leave_out_unseen = self.config.leave_out_unseen;
         let direct = &self.direct;
         // A direct draw's instance count changes every frame, so the direct path records the
         // draws in the pass instead of replaying a bundle.
-        let record_direct_view =
-            |list: &mut DrawList, view: ViewId, kind: Bundle| -> Result<(), RecordError> {
-                // The skin pass draws the camera's objects into its own target, so it leaves out
-                // what the camera's view leaves out, as its bundle does.
-                let targets_view = if kind == Bundle::Subsurface {
-                    ViewId::CAMERA
-                } else {
-                    view
-                };
-                let hidden_targets = settings.hidden_targets(targets_view);
-                let textures = settings.textures();
-                let hidden = |group| textures.group_pass_views(group) & hidden_targets != 0;
-                opaque::record_direct(
-                    list,
-                    view,
-                    layout_of(view),
-                    meshes,
-                    kind,
-                    direct.counts(view),
-                    &hidden,
-                )
+        let record_direct_view = |list: &mut DrawList,
+                                  view: ViewId,
+                                  kind: Bundle,
+                                  tint_frame: u32|
+         -> Result<(), RecordError> {
+            // The skin pass draws the camera's objects into its own target, so it leaves out
+            // what the camera's view leaves out, as its bundle does.
+            let targets_view = if kind == Bundle::Subsurface {
+                ViewId::CAMERA
+            } else {
+                view
             };
+            let hidden_targets = settings.hidden_targets(targets_view);
+            let textures = settings.textures();
+            let hidden = |group| textures.group_pass_views(group) & hidden_targets != 0;
+            opaque::record_direct(
+                list,
+                view,
+                layout_of(view),
+                meshes,
+                kind,
+                direct.counts(view),
+                &hidden,
+                leave_out_unseen,
+                tint_frame,
+            )
+        };
         let pick_pipeline = self.pick.resolve.map_or(0, |(id, _)| id);
         let pick_group = self.pick.group;
         let pick_pixel = pick_frame.map(|(_, pixel)| pixel);
@@ -4072,7 +4227,7 @@ impl GpuDrivenRenderer {
                 }
                 Role::Prepass(view) if drawn(view) => {
                     if direct_draws {
-                        record_direct_view(list, view, Bundle::Prepass)
+                        record_direct_view(list, view, Bundle::Prepass, 0)
                     } else {
                         opaque::record(list, view, Bundle::Prepass)
                     }
@@ -4109,7 +4264,15 @@ impl GpuDrivenRenderer {
                         } else {
                             Bundle::Opaque
                         };
-                        record_direct_view(list, view, kind)?;
+                        let tint_frame = if self.shadow_tint_on
+                            && view.cascade_index().is_none()
+                            && view.tile_index().is_none()
+                        {
+                            ids::tint_frame_group(view)
+                        } else {
+                            0
+                        };
+                        record_direct_view(list, view, kind, tint_frame)?;
                     } else {
                         opaque::record(list, view, Bundle::Opaque)?;
                     }
@@ -4118,6 +4281,13 @@ impl GpuDrivenRenderer {
                         background.record(list, group, &[], Place::Last, history)?;
                     }
                     Ok(())
+                }
+                Role::ShadowTint(view) if drawn(view) => {
+                    if direct_draws {
+                        record_direct_view(list, view, Bundle::Tint, 0)
+                    } else {
+                        opaque::record(list, view, Bundle::Tint)
+                    }
                 }
                 Role::SunReach(cascades) => sun_reach.record(list, cascades),
                 Role::Pyramid(view) if drawn(view) && occluding => pyramids.record(list, view),
@@ -4128,14 +4298,14 @@ impl GpuDrivenRenderer {
                 Role::OutlineMask if drawn(ViewId::OUTLINE) || drawn(ViewId::TONE) => {
                     if drawn(ViewId::OUTLINE) {
                         if direct_draws {
-                            record_direct_view(list, ViewId::OUTLINE, Bundle::Outline)?;
+                            record_direct_view(list, ViewId::OUTLINE, Bundle::Outline, 0)?;
                         } else {
                             opaque::record(list, ViewId::OUTLINE, Bundle::Outline)?;
                         }
                     }
                     if drawn(ViewId::TONE) {
                         if direct_draws {
-                            record_direct_view(list, ViewId::TONE, Bundle::Tone)?;
+                            record_direct_view(list, ViewId::TONE, Bundle::Tone, 0)?;
                         } else {
                             opaque::record(list, ViewId::TONE, Bundle::Tone)?;
                         }
@@ -4144,7 +4314,7 @@ impl GpuDrivenRenderer {
                 }
                 Role::SkinLight if drawn(ViewId::SUBSURFACE) => {
                     if direct_draws {
-                        record_direct_view(list, ViewId::SUBSURFACE, Bundle::Subsurface)
+                        record_direct_view(list, ViewId::SUBSURFACE, Bundle::Subsurface, 0)
                     } else {
                         opaque::record(list, ViewId::SUBSURFACE, Bundle::Subsurface)
                     }
@@ -4190,6 +4360,12 @@ impl GpuDrivenRenderer {
                 }
                 Role::DecalRedraw => {
                     let view = ViewId::CAMERA;
+                    // The redrawn objects read the tint map as the opaque pass does.
+                    let frame = if self.shadow_tint_on {
+                        ids::tint_frame_group(view)
+                    } else {
+                        ids::frame_group(view)
+                    };
                     redraws.record(
                         list,
                         view,
@@ -4198,7 +4374,7 @@ impl GpuDrivenRenderer {
                         skinning,
                         settings,
                         meshes,
-                        ids::frame_group(view),
+                        frame,
                         0,
                         ids::MATERIAL_SCENE_GROUPS,
                         particles,
@@ -4228,6 +4404,7 @@ impl GpuDrivenRenderer {
                         counts,
                         first_draw,
                         &hidden,
+                        leave_out_unseen,
                     )
                 }
                 Role::PickResolve => {
@@ -4358,6 +4535,7 @@ impl GpuDrivenRenderer {
                 size,
             )?;
         }
+        self.settings.settle_tints(input, created_pipelines);
         self.tiles.finish(
             input.frame,
             created_pipelines,
@@ -4370,6 +4548,64 @@ impl GpuDrivenRenderer {
             input.pipelines_built,
         );
         Ok(upload_everything)
+    }
+
+    /// Records the bundles of a camera view's opaque pass and depth prepass, with the buckets that
+    /// the view sees.
+    fn record_view_bundles(
+        &self,
+        list: &mut DrawList,
+        view: ViewId,
+        occludes: bool,
+        scene_targets: PassTargets,
+        depth_pass: Prepass,
+    ) -> Result<(), RecordError> {
+        // With occlusion culling, the depth prepass and the opaque pass draw the second set of
+        // indirect draws, and the occluders' pass the first, into its depth target alone.
+        let first_draw = if occludes {
+            self.layout.draws.len() as u32
+        } else {
+            0
+        };
+        // A view leaves out the objects whose maps show a target that is not ready for it.
+        let hidden_targets = self.settings.hidden_targets(view);
+        let textures = self.settings.textures();
+        let hidden = |group| textures.group_pass_views(group) & hidden_targets != 0;
+        let alone = self.settings.draws_alone(view);
+        let kind = if alone { Bundle::Alone } else { Bundle::Opaque };
+        let tint_frame = if self.shadow_tint_on {
+            ids::tint_frame_group(view)
+        } else {
+            0
+        };
+        opaque::record_bundle(
+            list,
+            view,
+            &self.layout,
+            &self.meshes,
+            scene_targets,
+            kind,
+            first_draw,
+            &hidden,
+            self.config.leave_out_unseen,
+            tint_frame,
+        )?;
+        if depth_pass != Prepass::Off && !alone {
+            let depth = Bundle::Prepass;
+            opaque::record_bundle(
+                list,
+                view,
+                &self.layout,
+                &self.meshes,
+                scene_targets.prepass(),
+                depth,
+                first_draw,
+                &hidden,
+                self.config.leave_out_unseen,
+                0,
+            )?;
+        }
+        Ok(())
     }
 
     /// Records the depth bundle that a two-phase view's occluders' pass replays into `targets`: the
@@ -4391,6 +4627,7 @@ impl GpuDrivenRenderer {
             targets,
             &hidden,
             &self.occluder_buckets,
+            self.config.leave_out_unseen,
         )
     }
 
@@ -5166,6 +5403,7 @@ impl FrameBuilder for GpuDrivenRenderer {
         self.settings.materials_mut().mark_changed();
         self.settings.textures_mut().reset_gpu();
         self.settings.light_tables_mut().reset_gpu();
+        self.settings.reset_land_shadow_gpu();
         self.settings.sky_maps_mut().reset_gpu();
         self.settings.probes_mut().reset_gpu();
     }

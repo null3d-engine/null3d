@@ -206,9 +206,11 @@ test('a march that stands alone passes through the middle of its pixel in every 
 	expect(frames.map((n) => place(0.5, n))).toEqual(frames.map((n) => [7 + n / 16, 3.5]));
 });
 
-test("a cloud's edge shows a step of the coverage about as much as the renderer counts", () => {
-	const rules = readFileSync(join(REPO_ROOT, 'crates/null3d-render/src/cloud_history.rs'), 'utf8');
-	const counted = Number(/COVER_SHOWS: f32 = ([\d.]+)/.exec(rules)?.[1]);
+/**
+ * The march of the flat keys' clouds with its field from `noise`: the share of the light behind that
+ * the clouds hide, toward a ray whose unit direction stands `height` up and points `turn` round.
+ */
+function marcher(noise: (p: number[], level: number) => number[], cover: number, steps: number) {
 	const air = readFileSync(
 		join(REPO_ROOT, 'crates/null3d-shaders/wgsl/lib/atmosphere.wgsl'),
 		'utf8',
@@ -218,39 +220,64 @@ test("a cloud's edge shows a step of the coverage about as much as the renderer 
 		'const EDGE_PER_VARIANCE.*;$',
 		'fn cloud_body[^}]*}',
 	].map((part) => new RegExp(`^${part}`, 'm').exec(air)?.[0] ?? '');
-	const opacity = (height: number, noise: number, cover: number) => {
-		const run = runWgsl(
-			`${edge.join('\n')}\n${WGSL}`,
-			{},
-			{
-				ceil: (v: Value) => Math.ceil(v as number),
-				exp: (v: Value) => Math.exp(v as number),
-				smoothstep: (a: Value, b: Value, v: Value) => {
-					const [low, high] = [a as number, b as number];
-					const t = Math.min(1, Math.max(0, ((v as number) - low) / (high - low)));
-					return t * t * (3 - 2 * t);
-				},
-				cloud_noise_at: () => [noise, noise, 0.5, 0.5],
-				cloud_lost_variance: () => 0,
-				mix: (a: Value, b: Value, t: Value) =>
-					(a as number) + ((b as number) - (a as number)) * (t as number),
-				cloud_horizon_fade: () => 1,
-				cloud_phase: () => 1,
+	const run = runWgsl(
+		`${edge.join('\n')}\n${WGSL}`,
+		{},
+		{
+			ceil: (v: Value) => Math.ceil(v as number),
+			exp: (v: Value) => Math.exp(v as number),
+			smoothstep: (a: Value, b: Value, v: Value) => {
+				const [low, high] = [a as number, b as number];
+				const t = Math.min(1, Math.max(0, ((v as number) - low) / (high - low)));
+				return t * t * (3 - 2 * t);
 			},
-		);
-		const light = {
-			sun_direction: [0, 1, 0],
-			moon_direction: [0, -1, 0],
-			sun_light: [1, 1, 1],
-			moon_light: [0, 0, 0],
-			ambient: [1, 1, 1],
-			// The march never stops early: the runner knows no `break`.
-			opaque: 0,
-		};
-		const field = { settings: [2e-4, 2e-5, cover, 0.4], place: [0.5, 0] };
-		const d = [Math.sqrt(1 - height * height), height, 0];
-		return (run('cloud_march', d, light, field, 48, 0.5, 0) as number[])[3] as number;
+			cloud_noise_at: (p: Value, level: Value) => noise(p as number[], level as number),
+			cloud_lost_variance: () => 0,
+			mix: (a: Value, b: Value, t: Value) =>
+				(a as number) + ((b as number) - (a as number)) * (t as number),
+			cloud_horizon_fade: () => 1,
+			cloud_phase: () => 1,
+			length: (v: Value) => Math.hypot(...(v as number[])),
+			CloudWay: (...[d, drift, texels, bottom, thickness, spread, lumps]: Value[]) => ({
+				d,
+				drift,
+				texels,
+				bottom,
+				thickness,
+				spread,
+				lumps,
+			}),
+			CloudPoint: (...[p, height, level, excess, body, amount]: Value[]) => ({
+				p,
+				height,
+				level,
+				excess,
+				body,
+				amount,
+			}),
+		},
+	);
+	const light = {
+		sun_direction: [0, 1, 0],
+		moon_direction: [0, -1, 0],
+		sun_light: [1, 1, 1],
+		moon_light: [0, 0, 0],
+		ambient: [1, 1, 1],
+		opaque: 0,
 	};
+	const field = { settings: [2e-4, 2e-5, cover, 0.4], place: [0.5, 0] };
+	return (height: number, turn = 0) => {
+		const across = Math.sqrt(1 - height * height);
+		const d = [across * Math.cos(turn), height, across * Math.sin(turn)];
+		return (run('cloud_march', d, light, field, steps, 0.5, 0) as number[])[3] as number;
+	};
+}
+
+test("a cloud's edge shows a step of the coverage about as much as the renderer counts", () => {
+	const rules = readFileSync(join(REPO_ROOT, 'crates/null3d-render/src/cloud_history.rs'), 'utf8');
+	const counted = Number(/COVER_SHOWS: f32 = ([\d.]+)/.exec(rules)?.[1]);
+	const opacity = (height: number, noise: number, cover: number) =>
+		marcher(() => [noise, noise, 0.5, 0.5], cover, 48)(height);
 	// Rays from 20 degrees up to the zenith, through every part of the edge.
 	let most = 0;
 	for (const height of [0.34, 0.5, 0.7, 1])
@@ -258,6 +285,115 @@ test("a cloud's edge shows a step of the coverage about as much as the renderer 
 			most = Math.max(most, (opacity(height, noise, 0.405) - opacity(height, noise, 0.4)) / 0.005);
 	expect(most).toBeGreaterThan(counted * 0.6);
 	expect(most).toBeLessThan(counted * 1.1);
+});
+
+test("a pixel's footprint is its width across the ray, also near the horizon", () => {
+	// Neighbouring pixels look a thousandth of a radian apart, whichever way the screen goes.
+	const step = 1e-3;
+	const height = Math.sin((4 * Math.PI) / 180);
+	const d = [Math.sqrt(1 - height * height), height, 0] as [number, number, number];
+	const beside = (axis: number[]) => (v: Value) => {
+		const f = Array.isArray(v) ? v : [v as number];
+		// The derivative of a value that the shader made from `d`: of `d` itself, or of the plane's place.
+		return f.length === 3
+			? axis.map((a) => a * step)
+			: [0, 2].map((k) => {
+					const moved = d.map((c, i) => c + (axis[i] as number) * step);
+					return (moved[k] as number) / (moved[1] as number) - (d[k] as number) / d[1];
+				});
+	};
+	const run = runWgsl(
+		WGSL,
+		{},
+		{
+			dpdx: beside([0, 0, 1]),
+			dpdy: beside([-d[1], d[0], 0]),
+			length: (v: Value) => Math.hypot(...(v as number[])),
+		},
+	);
+	// The plane stands one over the height away along the ray.
+	expect(run('cloud_footprint', d) as number).toBeCloseTo(step / height, 5);
+});
+
+test('the march steps over no small cloud near the horizon', () => {
+	// Waves that cross every axis, as fine as the field's own noise: the body's, the lumps' and the banks'.
+	const wave = (p: number[], cells: number, seed: number) => {
+		const k = (2 * Math.PI * cells) / 64;
+		const [x = 0, y = 0, z = 0] = p;
+		return (
+			(Math.sin(k * (x + 0.31 * z) + seed) +
+				Math.sin(k * (y - 0.27 * x) + 2 * seed) +
+				Math.sin(k * (z + 0.23 * y) + 3 * seed)) /
+			3
+		);
+	};
+	const noise = (p: number[]) => [
+		0.5 + 0.35 * wave(p, 5, 1),
+		0.5 + 0.35 * wave(p, 11, 2),
+		0.67 + 0.3 * wave(p, 8, 3),
+		0.45 + 0.4 * wave(p, 4, 4),
+	];
+	const [few, many] = [32, 256].map((steps) => marcher(noise, 0.28, steps)) as [
+		ReturnType<typeof marcher>,
+		ReturnType<typeof marcher>,
+	];
+	let [clouded, lost, off] = [0, 0, 0];
+	const rays = 200;
+	for (let ray = 0; ray < rays; ray++) {
+		const height = Math.sin(((3 + (7 * ray) / rays) * Math.PI) / 180);
+		const turn = ray * 2.399963;
+		const [found, whole] = [few(height, turn), many(height, turn)];
+		off += Math.abs(found - whole);
+		if (whole < 0.5) continue;
+		clouded++;
+		if (found < whole / 2) lost++;
+	}
+	expect(clouded).toBeGreaterThan(rays / 10);
+	// Each part of the rule that keeps these clouds moves one of the two past its limit when it goes.
+	expect(lost / clouded).toBeLessThan(0.01);
+	expect(off / rays).toBeLessThan(0.017);
+});
+
+test('a ray near the horizon takes up to 128 full steps, and more only for the reference', () => {
+	const run = runWgsl(WGSL, {}, { ceil: Math.ceil });
+	const steps = (degrees: number, setting: number) =>
+		run('cloud_step_count', Math.sin((degrees * Math.PI) / 180), setting) as number;
+	for (const setting of [1, 8, 16, 32, 48, 64, 256]) expect(steps(30, setting)).toBe(setting);
+	expect(steps(2, 8)).toBe(32);
+	expect(steps(2, 16)).toBe(64);
+	for (const setting of [32, 48, 64]) expect(steps(2, setting)).toBe(128);
+	expect(steps(2, 256)).toBe(512);
+	// Half as high up, the ray crosses twice as much of the slab.
+	expect(steps(10, 32)).toBe(64);
+});
+
+test('only a step too long to follow the noise blurs it', () => {
+	const run = runWgsl(WGSL, {}, { ceil: Math.ceil });
+	// The clouds of the default size and height, whose slab is about five texels deep.
+	const slab = 4.7;
+	const blur = (height: number, setting: number, size = 1) => {
+		const count = run('cloud_step_count', height, setting) as number;
+		return run('cloud_step_blur', (size * slab) / height / count, size * slab, setting) as number;
+	};
+	for (const degrees of [3, 8, 20, 60])
+		for (const setting of [32, 48, 64, 256])
+			expect(blur(Math.sin((degrees * Math.PI) / 180), setting)).toBe(0);
+	// Few steps, or small clouds, leave long steps near the horizon, which draw a soft bank.
+	expect(blur(0.05, 4)).toBeGreaterThan(1);
+	expect(blur(0.05, 32, 10)).toBeGreaterThan(1);
+	expect(blur(0.03, 4)).toBeGreaterThan(blur(0.05, 4));
+	// The march itself reads the noise at that width, here for a pixel of no width.
+	const levels = (setting: number) => {
+		const read: number[] = [];
+		const noise = (_: number[], level: number) => {
+			read.push(level);
+			return [0.5, 0.5, 0.67, 0.45];
+		};
+		marcher(noise, 0.4, setting)(0.06);
+		return read;
+	};
+	expect(Math.max(...levels(32))).toBe(0);
+	expect(Math.min(...levels(4))).toBeGreaterThan(0);
 });
 
 /** The renderer's rules for the step, which counts the instances of the march's draw. */

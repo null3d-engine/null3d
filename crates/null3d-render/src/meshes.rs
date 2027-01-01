@@ -1078,9 +1078,9 @@ impl MeshStorage {
     /// Grows the bounding sphere of the live mesh `mesh`, whose vertex record holds its leaf cards
     /// (`vertex::CARDS`), and of each of its levels, to hold every card wherever thinning puts it.
     /// A card grows about its anchor by at most the root of one over `floor`, the least share of
-    /// the cards that draws, and shrinks toward the anchor, so the sphere holds each anchor and
-    /// each vertex at that growth. Returns the new radius, or `None` for a mesh that is not live or
-    /// whose format has no cards.
+    /// the cards that draws in the camera's picture, and shrinks toward the anchor, so the sphere
+    /// holds each anchor and each vertex at that growth. Returns the new radius, or `None` for a
+    /// mesh that is not live or whose format has no cards.
     pub fn grow_for_cards(&mut self, mesh: u32, floor: f32) -> Option<f32> {
         let slot = *self.mesh(mesh)?;
         if slot.format & vertex::CARDS == 0 {

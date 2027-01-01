@@ -356,7 +356,7 @@ A custom tone curve replaces the built-in curves. Its WGSL declares `fn toneCurv
 
 ## Ambient occlusion
 
-Ambient occlusion darkens the light that comes from all around where nearby surfaces hide a surface from it. That happens in corners, in creases and under objects that rest on the ground. It uses ground-truth ambient occlusion (GTAO), at half the render size.
+Ambient occlusion darkens the light that comes from all around where nearby surfaces hide a surface from it. That happens in corners, in creases and under objects that rest on the ground. It counts the sectors of the sky that the depth samples around each point hide, at half the render size.
 
 ![A scene without and with ambient occlusion: dark creases under the spheres and behind the boxes.](../images/concepts/post-processing/ambient-occlusion.webp)
 
@@ -366,15 +366,15 @@ Ambient occlusion with a wider radius than the default (radius 0.8, scale 1.5).
 post.set({ ao: { radius: 0.5, intensity: 1 } });
 ```
 
-The [post-processing API](../api/post.md#ambient-occlusion) lists the settings and their defaults. The [`ao.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs) module draws the targets, [`gtao.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/gtao.wgsl) holds the horizon search, and [`ao.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/ao.wgsl) draws the step in the opaque pass.
+The [post-processing API](../api/post.md#ambient-occlusion) lists the settings and their defaults. The [`ao.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs) module draws the targets, [`ao.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/ao.wgsl) holds the search over the depth, and [`gtao.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/gtao.wgsl) reads the result in the opaque pass.
 
 <details>
 <summary>Technical details: how ambient occlusion draws</summary>
 
 1. The depth prepass draws the opaque objects' depth. Ambient occlusion turns the prepass on while it draws.
 2. A first step copies the depth of one pixel under each texel.
-3. The horizon step rebuilds each surface's normal from the depth around it. Then it searches 3 slices around the view for the surfaces that hide the sky, and finds how open the surface is. Each sample's depth follows the surface's slope from the one depth that its texel holds. So a flat surface does not hide itself at any render scale, even at a grazing angle, such as a far sea.
-4. A blur over the 5 x 5 texels around each texel smooths the result along each surface, and keeps it apart from other surfaces. The search turns its slices by a different angle at each texel of a repeating 5 x 5 pattern, so on an even surface the blur takes each angle once and the noise averages out. A texel counts only when it lies near the surface's plane, within a share of the surface's distance from the camera, so the front of a box keeps its own shade before the wall behind it, at any scale of scene.
+3. The horizon step rebuilds each surface's normal from the depth around it. Then it searches a few slices around the view for the surfaces that hide the sky. Each sample's depth follows the surface's slope from the one depth that its texel holds. It treats each sample as a slab as deep behind its surface as `ao.thickness`, cuts the sky over the point into 32 sectors of equal light in each slice, and counts the sectors that no slab hides. A sector counts in full near the point and not at all at the radius, with a fade that follows the slab's depth where a span is wide. Three samples in a row on one straight surface count as one surface, so a floor seen at a low angle leaves no gaps of sky between its samples. A hash picks part of a sector's share at each texel, so the denoise below averages it.
+4. A blur over the 5 x 5 texels around each texel smooths the result along each surface, and keeps it apart from other surfaces. The search turns its slices by a different angle at each texel of a repeating 5 x 5 pattern, so on an even surface the blur takes each angle once and the noise averages out, and the hash of a partial sector spreads its share over the same texels. A texel counts only when it lies near the surface's plane, within a share of the surface's distance from the camera, so the front of a box keeps its own shade before the wall behind it, at any scale of scene.
 5. The opaque pass reads the four texels around each pixel, and darkens its ambient light. The texels whose depth lies near the pixel's own get the most weight.
 
 </details>
@@ -403,7 +403,7 @@ Ambient occlusion adds the depth prepass and three small passes at half the rend
 <details>
 <summary>Technical details: what ambient occlusion costs</summary>
 
-The engine's ambient occlusion scene ran on a MacBook Pro in Chrome, at 3,024 x 1,518 pixels. There it added 2.42 ms of GPU time per frame, and 1.18 ms at a render scale of 0.5. three.js's `GTAOPass` added about 5.3 ms to the same scene and canvas, more than twice as much.
+The engine's ambient occlusion scene ran on a MacBook Pro in Chrome, at 3,024 x 1,518 pixels. There the earlier three.js-style search added 2.42 ms of GPU time per frame, and 1.18 ms at a render scale of 0.5. three.js's `GTAOPass` added about 5.3 ms to the same scene and canvas, more than twice as much. On the S6 benchmark page at High, the bitmask search raises the frame's GPU time by about 1.4 ms over that search, from 11.00 to 12.37 ms.
 
 - Its targets take 20 bytes per texel at half size, 5 bytes per pixel of the canvas. They exist only while ambient occlusion draws.
 - The depth prepass costs a second pass over the opaque objects' vertices. In a scene with many vertices it adds time of its own. [Quality presets](quality-presets.md#the-depth-prepass) says when the prepass pays.
@@ -516,13 +516,16 @@ quality.set({ bounceRays: 8 });
 
 - The quality setting `bounceRays` is the number of rays each texel casts: 0 draws none. High sets 4 and Ultra 8. Low and Medium set 0. A change takes effect during play and makes no GPU object.
 - The light is one frame behind the scene, as screen-space reflections are. The first frame after it turns on shows none.
+- The light rests while it shows nowhere, as over an open floor or in a scene of gray objects that stand far apart. After about 150 frames in which it changes almost no pixel, it fades out over 24 frames, and the engine then draws none of its passes. Every 30 frames, the engine looks at the light again for two frames. When it shows, it fades in over 24 frames, so at 60 frames a second a new red wall lights the floor within a second. The settings and the shaders stay as they are, and a rest makes no GPU object. A view in which nothing moves draws the light too, until the engine stops drawing it. Held frames and replays never rest, so a test picture always holds the light.
 - The light draws nothing on the 8-bit path, whose copy holds display color. Compatibility mode with MSAA draws that path until a feature moves it to HDR color.
-- A scene with a plain [light probe grid](environment.md#light-probe-grid) draws no bounce light. The grid already holds one bounce, with the validity and sky-occlusion terms that the screen cannot supply. Beside a grid with a live bounce, the light draws. It takes the place of the grid's own bounce first, and of the grid's sky light only past that.
+- A scene with a plain [light probe grid](environment.md#light-probe-grid) draws no bounce light. The grid already holds that bounce, with the validity and sky-occlusion terms that the screen cannot supply. Beside a grid with a live bounce, the light draws. It takes the place of the grid's own bounce first, and of the grid's sky light only past that.
 - The cost follows the render scale, because the grid does. On WebGL2 the surface term's one-byte target adds a resolve at the canvas size, which the render scale does not shrink. The light is part of the preset table, so a page pays only where the preset asks for it.
 
 ### What screen-space bounce light costs
 
 The light costs three passes at half the render size and a few texture reads in the opaque pass. At 1920 x 1080 on a Mac it added 2.5 ms at High and 1.3 ms at Ultra on WebGPU. At half the render scale it adds about a millisecond. Ultra's eight rays measured a little less than High's four. The gap is within the spread between runs, so expect about the same cost on both.
+
+A scene where the light shows nowhere pays this for the first few seconds alone. While the light rests, its passes and the color copy that it reads cost nothing, except in the two frames of 30 that look at it. The copy stays while glass or screen-space reflections draw. The depth prepass and ambient occlusion's depth and normals stay too.
 
 ## Outlines
 

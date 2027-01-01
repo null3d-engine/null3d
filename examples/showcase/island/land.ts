@@ -506,8 +506,9 @@ export const GROUND_ERROR: Record<QualityPreset, number> = {
 /**
  * Makes the island's ground for the preset: leaf litter under the trees, dry grass in the open,
  * limestone and sand, each with a full material. The maps last as long as the page, as the ground does.
+ * The hills shade the land past the shadow cascades, unless `farShadows` is false for a cost run.
  */
-export function createLand(ctx: SketchContext): Terrain {
+export function createLand(ctx: SketchContext, farShadows = true): Terrain {
 	const detail = DETAIL[ctx.quality.preset];
 	const size = detail.texture;
 	return createTerrain(ctx, {
@@ -532,6 +533,7 @@ export function createLand(ctx: SketchContext): Terrain {
 		// The blocks' own normals light the ground: a map of them bands on the gentlest slopes.
 		bakedNormals: false,
 		steepFaces: true,
+		farShadows,
 		variation: true,
 		// The waves soak the sand and the foot of the rocks a little above the still water, and over that
 		// the ground dries within a few steps. It stays rough: under the sea a wet shine would mirror the

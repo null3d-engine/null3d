@@ -9,7 +9,7 @@ import { DEV } from '../errors/checks';
 import { EngineError, errorFixesReady, errorOfMessage } from '../errors/engine-error';
 import type { ErrorCode } from '../errors/fixes';
 import { messageOf } from '../errors/message';
-import { FORMAT_CANVAS, PERMUTATION_HALF, SIZE_MAX_MATERIALS } from '../generated/gpu';
+import { FORMAT_CANVAS, SIZE_MAX_MATERIALS } from '../generated/gpu';
 import { SHADER_FEATURES, type ShaderFeature } from '../generated/shader-features';
 import { SHIPPED_GPU_PATHS } from '../generated/shader-permutations';
 import type { PipelineList } from '../gpu/early-builds';
@@ -241,6 +241,7 @@ import {
 } from './switches';
 import { textureWarning } from './texture-warning';
 import { TextureLoadWatch } from './texture-watch';
+import { drawnByPage, type Placement, placement, threadLayout } from './thread-layout';
 // The video support loads at the first call that needs it, so a page that shows no video downloads
 // none of its code.
 import type { PageVideos, VideoOptions } from './videos';
@@ -884,12 +885,6 @@ export interface EngineCapabilities {
 	 * with `hdrDisplay`, and the GPU path, the browser and the screen have it.
 	 */
 	hdrDisplay: boolean;
-	/**
-	 * True when the scene shaders do their color math at half precision: lighting, tone mapping and
-	 * sRGB encoding. On WebGPU it needs the device feature `shader-f16`, and WebGL2 runs that math at
-	 * `mediump`. Positions, depth and shadow lookups keep full precision either way.
-	 */
-	halfPrecision: boolean;
 	/**
 	 * The most objects and instance rows, counted together, that a scene can draw on this device.
 	 * On WebGPU every device draws at least 2,097,152, and a device with larger GPU buffers draws
@@ -2805,7 +2800,12 @@ export async function createEngine(options: EngineOptions): Promise<Engine> {
 	resetMissingWords();
 	const holding =
 		options.hold !== undefined || switches.hold !== undefined || switches.replay !== undefined;
-	const place = placement(options, switches);
+	const canShareMemory =
+		globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer === 'function';
+	const place = placement(
+		canShareMemory && switches.threads,
+		switches.sketchThread ?? options.sketchThread,
+	);
 	if (DEV && !warnedIsolation) {
 		const warning = lostIsolationWarning(pageIsolation());
 		if (warning) {
@@ -2903,26 +2903,6 @@ function checkLeaveOut(leaveOut: readonly string[] | undefined): void {
 			);
 }
 
-/** Where the engine runs: its build, and the thread that runs the sketch and the core. */
-interface Placement {
-	threaded: boolean;
-	sketchThread: SketchThread;
-}
-
-/**
- * Picks the build and the sketch's thread from facts the page has at once, so the core downloads
- * and compiles while the probe tests the GPU paths. The threaded build needs shared memory, and the
- * single-threaded build runs the sketch on the page's thread.
- */
-function placement(options: EngineOptions, switches: Switches): Placement {
-	const threaded =
-		globalThis.crossOriginIsolated === true &&
-		typeof SharedArrayBuffer === 'function' &&
-		switches.threads;
-	const main = !threaded || (switches.sketchThread ?? options.sketchThread) === 'main';
-	return { threaded, sketchThread: main ? 'main' : 'worker' };
-}
-
 /** Fires the event that hands a permutation word that the page draws with to the dev server. */
 function announcePermutationWord(word: number): void {
 	globalThis.dispatchEvent?.(new CustomEvent(PERMUTATION_WORD_EVENT, { detail: word }));
@@ -2949,10 +2929,6 @@ interface StartModes {
 }
 
 /**
- * Starts the engine with the page's switches. With a hold time or a replay, it resolves once the
- * last frame is read back, and publishes it.
- */
-/**
  * The pixel that a point of the canvas names in a captured frame: `x` and `y` are CSS pixels from
  * the canvas's top-left corner, as the engine's picks take them, and the frame holds the drawing
  * buffer's pixels, which a device pixel ratio scales.
@@ -2977,11 +2953,15 @@ function capturedPixel(
 	];
 }
 
+/**
+ * Starts the engine with the page's switches. With a hold time or a replay, it resolves once the
+ * last frame is read back, and publishes it.
+ */
 async function startEngine(
 	options: EngineOptions,
 	switches: Switches,
 	modes: StartModes,
-	{ threaded, sketchThread }: Placement,
+	place: Placement,
 	canvasHold: CanvasHold,
 	holder: Holder,
 	release: () => void,
@@ -3068,11 +3048,9 @@ async function startEngine(
 	);
 	// Checked before any download, so an old browser learns at once why the engine cannot run.
 	checkBrowser();
-	const build: Build = threaded ? 'threaded' : 'single';
-	let latency: EngineMode['latency'] = threaded
-		? (switches.latency ?? options.latency ?? 'pipelined')
-		: 'single';
-	const sketchOnPage = sketchThread === 'main';
+	const { build } = place;
+	const threaded = build === 'threaded';
+	const sketchOnPage = place.sketchThread === 'main';
 	let coreMs = 0;
 	const requested = switches.gpu !== 'auto' ? switches.gpu : (options.gpu ?? 'auto');
 	const powerPreference = options.powerPreference ?? DEFAULT_POWER_PREFERENCE;
@@ -3734,43 +3712,16 @@ async function startEngine(
 		features: () => features,
 	}));
 	Atomics.store(slots, Slot.Running, 1);
-	/**
-	 * The thread that draws, unless the probe finds that a worker cannot draw here. In low-latency
-	 * mode the thread that runs the sketch draws too.
-	 */
-	let renderThread: EngineMode['renderThread'] =
-		latency === 'single' || switches.renderOnMain
-			? 'main'
-			: latency === 'low'
-				? sketchOnPage
-					? 'main'
-					: 'sketch-worker'
-				: 'render-worker';
-	// A canvas that an engine before drew on keeps the thread that drew: the page, whose context it
-	// has, or the worker that it moved to, which the page can never take it back from.
-	if (canvasHold.pageContext && renderThread !== 'main') {
-		latency = 'pipelined';
-		renderThread = 'main';
-	}
-	const movedTo = canvasHold.movedTo;
-	if (movedTo === 'render' && renderThread === 'sketch-worker') {
-		latency = 'pipelined';
-		renderThread = 'render-worker';
-	}
-	const drawingRole =
-		renderThread === 'render-worker'
-			? 'render'
-			: renderThread === 'sketch-worker'
-				? 'sketch'
-				: undefined;
-	if (movedTo && movedTo !== drawingRole)
-		throw new EngineError(
-			'E1419',
-			`createEngine() got a canvas whose ${movedTo} worker drew for an engine before, and this engine draws ${renderThread === 'main' ? 'on the page' : 'in its sketch worker'}. Start it with the same options as that engine, or on a new canvas element`,
-		);
+	/** The engine's threads, unless the probe finds that a worker cannot draw here. */
+	let layout = threadLayout(
+		place,
+		{ latency: switches.latency ?? options.latency, onPage: switches.renderOnMain },
+		canvasHold,
+	);
+	const { movedTo } = canvasHold;
 	// A page that draws loads the renderer while the core downloads too. When the probe finds that a
 	// worker cannot draw here, the page loads it as soon as the probe ends.
-	let drawModule = renderThread === 'main' ? loadDrawModule() : undefined;
+	let drawModule = layout.role === 'page' ? loadDrawModule() : undefined;
 	/** The worker that keeps the canvas from an engine before, which draws for this one. */
 	const keptWorker = movedTo ? takeParkedWorker(options.canvas, canvasHold) : undefined;
 	// With worker threads the page starts the workers now. A live sketch's worker imports the sketch
@@ -3782,14 +3733,14 @@ async function startEngine(
 	const threads = threaded
 		? startWorkers(
 				!sketchOnPage,
-				renderThread === 'render-worker',
+				layout.role === 'render',
 				events,
 				keptWorker && movedTo && { worker: keptWorker, role: movedTo },
 			)
 		: undefined;
 	if (threads?.sketch) {
 		// In low-latency mode the sketch worker draws, so it loads the renderer now too.
-		if (renderThread === 'sketch-worker') threads.sketch.send({ type: 'load-renderer' });
+		if (layout.role === 'sketch') threads.sketch.send({ type: 'load-renderer' });
 		if (moduleFirst)
 			threads.sketch.send({ type: 'load-sketch', url: sketchUrl, pageUrl: pageUrl ?? sketchUrl });
 		else prefetch(sketchUrl);
@@ -3845,7 +3796,7 @@ async function startEngine(
 	/** The sketch worker and the render worker once they got the core, which a stop asks to stop. */
 	const withCore = new Set<EngineWorker>();
 	/** The worker that holds the canvas, or will once the start moves it there. */
-	let canvasWorker = movedTo === 'render' ? threads?.render : movedTo ? threads?.sketch : undefined;
+	let canvasWorker = movedTo && threads?.[movedTo];
 	let localDrawing: Drawing<Renderer> | undefined;
 	/** What the page started for its renderer right after the probe, until the renderer takes it. */
 	let pageEarly: Promise<EarlyStart | undefined> | undefined;
@@ -4126,9 +4077,9 @@ async function startEngine(
 		const pickTier = (inWorker: boolean) =>
 			(safeGpu && chooseTier(report, safeGpu, inWorker)) || chooseTier(report, requested, inWorker);
 
-		let choice = pickTier(renderThread !== 'main');
+		let choice = pickTier(layout.role !== 'page');
 		let renderFallback: RenderFallback | null = null;
-		if (!choice && renderThread !== 'main' && !movedTo) {
+		if (!choice && layout.role !== 'page' && !movedTo) {
 			// Worker rendering is unavailable here, so the page draws while the sketch worker computes
 			// the frames, in pipelined mode. Low latency needs the sketch worker to draw.
 			renderFallback = 'failure' in report.worker ? report.worker.failure : 'no-surface';
@@ -4138,18 +4089,17 @@ async function startEngine(
 					`null3D: the page draws instead of a worker, because ${fallbackText(report)}. The page's thread then shares its time with the drawing until the page reloads. engine.mode.renderFallback and engine.report.worker give the reason.`,
 				);
 			}
-			if (DEV && latency === 'low')
+			if (DEV && layout.latency === 'low')
 				console.warn(
 					'null3D: low latency needs a worker that draws, and this browser cannot draw in a worker. The engine runs in pipelined mode, and the page draws.',
 				);
-			latency = 'pipelined';
-			renderThread = 'main';
+			layout = drawnByPage(layout);
 			choice = pickTier(false);
 			threads?.render?.terminate();
 			if (threads) threads.render = undefined;
 			drawModule ??= loadDrawModule();
 		}
-		if (!choice) throw noTierError(report, requested, renderThread !== 'main');
+		if (!choice) throw noTierError(report, requested, layout.role !== 'page');
 		tier = choice.tier;
 		announceGpuPath(tier);
 		const path = pathOfTier(tier);
@@ -4159,14 +4109,15 @@ async function startEngine(
 			coreLoad = awaitLater(loadCoreFor(path));
 		}
 		if (tier !== 'webgl2') {
-			if (chooseTier(report, 'webgl2', renderThread !== 'main')) chosenPath = pathStore;
+			if (chooseTier(report, 'webgl2', layout.role !== 'page')) chosenPath = pathStore;
 		} else if (refusal !== undefined)
 			console.warn(
 				`null3D: this start draws with WebGL2, because the GPU refused a shader of the engine on WebGPU in an earlier one. A later visit tries WebGPU again. engine.mode.webgpuRefusal gives the reason: ${refusal}`,
 			);
 		const { forceCompat } = choice;
 		// Where the page draws, it moves the label elements right after each frame it draws.
-		const labels = new PageLabels(views, renderThread === 'main');
+		const { renderThread, role } = layout;
+		const labels = new PageLabels(views, role === 'page');
 		pageLabels = labels;
 		const chosen = choosePreset(presetRequest, tier);
 		// A preset that the visitor picked in the sketch's controls belongs to this sketch on this
@@ -4294,8 +4245,8 @@ async function startEngine(
 		};
 		mode = {
 			build,
-			latency: latency === 'pipelined' && sketchOnPage && renderThread === 'main' ? 'low' : latency,
-			sketchThread,
+			latency: layout.latency,
+			sketchThread: layout.sketchThread,
 			renderThread,
 			jobWorkers,
 			hold: hold ?? null,
@@ -4320,16 +4271,7 @@ async function startEngine(
 		engineThreads = [...threadRoles(mode)];
 		// A recording run gathers the words of every thread that draws, and publishes them where the
 		// tool that writes the build's list reads them.
-		recording =
-			switches.permutations === 'record'
-				? new PermutationRecording(
-						renderThread === 'render-worker'
-							? 'render'
-							: renderThread === 'sketch-worker'
-								? 'sketch'
-								: 'page',
-					)
-				: undefined;
+		recording = switches.permutations === 'record' ? new PermutationRecording(role) : undefined;
 		if (recording) for (const worker of allWorkers(threads)) worker.recording = recording;
 		/**
 		 * Ends the recording and lets the drawing thread answer with its words. A held page runs it
@@ -4338,22 +4280,21 @@ async function startEngine(
 		 */
 		const stopRecording = () => {
 			if (!recording) return;
-			if (renderThread === 'main') {
+			if (role === 'page') {
 				recording.answered('page', stopRecordingPermutations());
 				return;
 			}
-			const worker = renderThread === 'render-worker' ? threads?.render : threads?.sketch;
-			worker?.send({ type: 'stop-recording' } satisfies RendererRequest);
+			threads?.[role]?.send({ type: 'stop-recording' } satisfies RendererRequest);
 		};
 		// A live page has no held frame to end its recording, so the tool that records calls the
 		// page's stop once the page has shown every state that it offers.
 		if (recording && hold === undefined)
 			(globalThis as { __null3dStopRecording?: () => void }).__null3dStopRecording = stopRecording;
-		if (recording && renderThread === 'main') recordPermutations((word) => recording?.heard(word));
-		if (renderThread === 'main') receiveMissingVariants(publishMissingWord);
-		if (renderThread === 'main') receiveUnavailableShaders(publishUnavailableShader);
+		if (recording && role === 'page') recordPermutations((word) => recording?.heard(word));
+		if (role === 'page') receiveMissingVariants(publishMissingWord);
+		if (role === 'page') receiveUnavailableShaders(publishUnavailableShader);
 		// The dev server compares each word that the page draws with against the project's list.
-		if (DEV && renderThread === 'main') reportPermutations(announcePermutationWord);
+		if (DEV && role === 'page') reportPermutations(announcePermutationWord);
 		// What the thread that draws needs besides its canvas, whichever thread that is.
 		const rendererSetup: Omit<RendererSetup, 'canvas'> = {
 			tier,
@@ -4436,11 +4377,7 @@ async function startEngine(
 		const startFiles = startFilesFor(
 			tier,
 			device.shaderBits,
-			(renderThread === 'render-worker'
-				? 'render'
-				: renderThread === 'sketch-worker'
-					? 'sketch'
-					: 'page') satisfies StartFileRole,
+			role satisfies StartFileRole,
 			options.preload,
 		);
 		// The setup asks for its custom materials' shaders only once it runs, after the core.
@@ -4451,8 +4388,7 @@ async function startEngine(
 		if (sketchOnPage) prefetchStartFiles(materialFiles);
 		else for (const file of materialFiles) prefetch(file);
 		const shaderPreload: ShaderPreload = { type: 'load-shaders', ...drawingPreload, startFiles };
-		if (renderThread === 'render-worker') threads?.render?.send(shaderPreload);
-		else if (renderThread === 'sketch-worker') threads?.sketch?.send(shaderPreload);
+		if (role !== 'page') threads?.[role]?.send(shaderPreload);
 		else if (drawModule) {
 			prefetchStartFiles(startFiles);
 			pageEarly = preloadDrawing(drawModule, drawingPreload);
@@ -4482,7 +4418,6 @@ async function startEngine(
 			limits: tier === 'webgl2' ? {} : report.webgpu.limits,
 			hdr: device.sceneColor !== FORMAT_CANVAS,
 			hdrDisplay: device.brightest > 1,
-			halfPrecision: (device.shaderBits & PERMUTATION_HALF) !== 0,
 			maxInstances: maxInstances(device),
 			maxMaterials: SIZE_MAX_MATERIALS,
 			maxCanvasSize: maxCanvasSize(tier, report),
@@ -4531,8 +4466,7 @@ async function startEngine(
 		if (DEV && options.input === false) Atomics.store(slots, Slot.InputOff, 1);
 		stopPreferences = watchPreferences(slots);
 		// A worker that draws holds its frames to the display's rate, which only the page can measure.
-		stopDisplay =
-			renderThread !== 'main' && hold === undefined ? watchDisplay(slots, metrics) : undefined;
+		stopDisplay = role !== 'page' && hold === undefined ? watchDisplay(slots, metrics) : undefined;
 
 		let userPaused = false;
 		let detached = false;
@@ -4837,7 +4771,7 @@ async function startEngine(
 				loadFrames: switches.loadFrames,
 			};
 			withCore.add(sketch);
-			if (renderThread === 'sketch-worker') {
+			if (role === 'sketch') {
 				const canvas = moveCanvas(sketch, 'sketch');
 				sketch.send({ ...init, renderer: { canvas, ...rendererSetup } }, [
 					...(canvas ? [canvas] : []),

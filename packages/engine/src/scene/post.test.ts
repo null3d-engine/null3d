@@ -50,7 +50,7 @@ function post(
 	const needs: string[] = [];
 	const block = Float32Array.of(
 		...[1, 0.15, 0, 0.1, 1, 0, 0, 0, 1, 1, 1, 1, 1],
-		...[0.25, 1, 1, 1, 1, 16, 1],
+		...[0.25, 0.1, 1, 1, 1, 16, 1],
 		...[1, 1, 1, 1, 1, 1, 0, 2],
 		...[0, 0.28, 0.1872, 0.1359, 0.1012, 0.0754, 0.0562, 0.0419, 0.1223, 0, 0],
 		...[2, 0],
@@ -288,7 +288,7 @@ describe('post.set', () => {
 		expect(blooms).toHaveLength(2);
 	});
 
-	it("turns ambient occlusion on with GTAOPass's defaults and the values given, and keeps them while off", () => {
+	it('turns ambient occlusion on with the defaults and the values given, and keeps them while off', () => {
 		const { post: output, aos, blooms } = post();
 		output.set({ exposure: 2 });
 		expect(aos).toEqual([]);
@@ -297,9 +297,9 @@ describe('post.set', () => {
 		output.set({ ao: false });
 		output.set({ ao: { thickness: 2, distanceExponent: 2, distanceFalloff: 0.5, scale: 1.5 } });
 		expect(aos).toEqual([
-			[true, 0.25, 1, 1, 1, 1, 16, 1],
-			[true, 0.5, 1, 1, 1, 1, 32, 0.5],
-			[false, 0.5, 1, 1, 1, 1, 32, 0.5],
+			[true, 0.25, Math.fround(0.1), 1, 1, 1, 16, 1],
+			[true, 0.5, Math.fround(0.1), 1, 1, 1, 32, 0.5],
+			[false, 0.5, Math.fround(0.1), 1, 1, 1, 32, 0.5],
 			[true, 0.5, 2, 2, 0.5, 1.5, 32, 0.5],
 		]);
 		expect(blooms).toEqual([]);

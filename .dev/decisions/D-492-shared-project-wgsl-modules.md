@@ -97,7 +97,7 @@ The text of a module's item does not follow from the module's text alone. The sh
 - Another item of an engine module keeps its plain name only when no other engine module and no item of the shader declares that name. Else its name takes its module's path.
 - An item of an engine module whose tested `#define` values differ from the host's also takes a prefix. A hash of the module's name and those values gives it.
 
-Before this rule, the join failed in two cases. One effect set a `#define` that its module tests, and another effect did not, so one name had two texts. Two effects called the engine's `linear_to_srgb`, one of the color module and one of the half-precision module. The engine's own builds join no pieces, so their output stays byte-identical.
+Before this rule, the join failed in two cases. One effect set a `#define` that its module tests, and another effect did not, so one name had two texts. Two effects called the engine's `linear_to_srgb`, one of the color module and one of a second module that the engine had then. The engine's own builds join no pieces, so their output stays byte-identical.
 
 On WebGL2, the join also failed when a shared function took, returned or held a struct, or had a loop. The engine's `fbm2` after `worley2`, which both loop, failed in the same way. The WebGL2 build splits each struct value into values without names, and naga's GLSL writer names them. It also names the flag of each loop with a continuing block, and the flag of a `continue` inside a switch.
 
@@ -260,7 +260,7 @@ After an edit to a module, each file that reaches it compiles again. Each file t
 
 A failed read of the module list is not kept, so the next compile reads the files again.
 
-Half precision (`f16`) stays with the engine's modules. A project module follows the same portable rules as the rest of the project's WGSL.
+No module uses half precision (`f16`), the engine's included. A project module follows the same portable rules as the rest of the project's WGSL.
 
 These users of the compiler needed a decision:
 

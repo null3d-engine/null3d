@@ -287,7 +287,8 @@ class InFlight {
  * undefined when the thread was busy or the work never read as finished. A longer delay would show
  * the GPU more room than it has, so only a measure on an idle thread counts: no frame waits on the
  * GPU as it starts, none is submitted during it, and `time` saw no other task hold the thread.
- * Between attempts it waits with `pause`, so the tasks of a start-up pass first. It keeps the least
+ * Between attempts it waits with `pause`, so the tasks of a start-up pass first. Once `over` aborts,
+ * as when the renderer lost or gave up its context, the measure ends at once. It keeps the least
  * measure, and never more than the least delay of a real frame, whose news took no longer than its
  * whole delay. It publishes the delay and resolves with the delay published, or with undefined when
  * there is none.
@@ -296,13 +297,16 @@ async function measureReport(
 	frames: InFlight,
 	time: () => Promise<number | undefined>,
 	pause: () => Promise<void>,
+	over?: AbortSignal,
 ): Promise<number | undefined> {
 	let least = Number.POSITIVE_INFINITY;
 	for (let attempt = 0, taken = 0; attempt < REPORT_ATTEMPTS && taken < REPORT_SAMPLES; attempt++) {
-		if (attempt > 0) await pause();
-		if (!frames.idle()) continue;
+		if (over?.aborted) break;
+		if (attempt > 0 && (await waitFor(pause, over))) break;
+		if (over?.aborted || !frames.idle()) continue;
 		const submits = frames.submitCalls;
 		const ms = await time();
+		if (over?.aborted) break;
 		if (ms === undefined || frames.submitCalls !== submits) continue;
 		taken++;
 		if (ms < least) least = ms;
@@ -315,6 +319,28 @@ async function measureReport(
 	if (least === Number.POSITIVE_INFINITY) return undefined;
 	frames.recorder.setReportMs(least);
 	return least;
+}
+
+/**
+ * Waits with `pause`, and ends the wait at once when `over` aborts. Resolves with true when `over`
+ * ended the wait.
+ */
+function waitFor(pause: () => Promise<void>, over?: AbortSignal): Promise<boolean> {
+	if (!over) return pause().then(() => false);
+	if (over.aborted) return Promise.resolve(true);
+	return new Promise((resolve) => {
+		let ended = false;
+		const finish = (aborted: boolean) => {
+			if (ended) return;
+			ended = true;
+			over.removeEventListener('abort', onAbort);
+			resolve(aborted);
+		};
+		const onAbort = () => finish(true);
+		over.addEventListener('abort', onAbort, { once: true });
+		void pause().then(() => finish(false));
+		if (over.aborted) finish(true);
+	});
 }
 
 /**
@@ -497,7 +523,7 @@ export class FenceCompletion {
 	 * follows no work to the first check that finds it signaled. The browser updates a fence's state
 	 * only between tasks, so the checks come at the start of each task, as soon as the thread can.
 	 * `next` waits for the next task, and a hop to it that another task held spoils the measure.
-	 * `pause` waits between attempts.
+	 * `pause` waits between attempts. The measure ends at once when `over` aborts.
 	 */
 	measureReport(
 		next: () => Promise<void> = nextTask,
@@ -524,7 +550,7 @@ export class FenceCompletion {
 				if (!over?.aborted) gl.deleteSync(fence);
 			}
 		};
-		return measureReport(this.frames, time, pause);
+		return measureReport(this.frames, time, pause, over);
 	}
 
 	/** Clears the early checks that the latest submit set. */

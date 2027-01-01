@@ -278,7 +278,7 @@ impl Transparent {
             } else {
                 CallKind::Sorted
             };
-            let mut alone = bucket.back != 0 || weighted || moment || single;
+            let mut alone = bucket.back != 0 || bucket.gloss != 0 || weighted || moment || single;
             let pipeline = if bucket.back != 0 {
                 bucket.back
             } else {
@@ -335,6 +335,17 @@ impl Transparent {
                         pipeline: bucket.pipeline,
                         repeat: true,
                         ..back
+                    });
+                }
+            }
+            // A stain decal's gloss pass draws the run's parts once more, after its tint pass.
+            if bucket.gloss != 0 {
+                for k in own.clone() {
+                    let first = state.calls[k];
+                    state.calls.push(Call {
+                        pipeline: bucket.gloss,
+                        repeat: true,
+                        ..first
                     });
                 }
             }

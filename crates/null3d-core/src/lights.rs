@@ -306,6 +306,9 @@ pub struct LightShadow {
     pub normal_bias: f32,
     /// How much of its shadow it draws, from 0 for none to 1 for all of it.
     pub intensity: f32,
+    /// The light's angular size in radians across its emitting disc, or 0 for edges of the
+    /// filter's own width.
+    pub angular_size: f32,
     /// The light's layer mask: its tiles draw the casters whose masks share a bit with it.
     pub layers: u32,
 }
@@ -993,6 +996,8 @@ impl LightTable {
                             bias,
                             normal_bias,
                             intensity: row.values[value::SHADOW_INTENSITY as usize].clamp(0.0, 1.0),
+                            angular_size: row.values[value::SHADOW_ANGULAR_SIZE as usize]
+                                .clamp(0.0, 0.2),
                             layers: scene.layers()[s],
                         });
                     }

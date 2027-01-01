@@ -1,5 +1,4 @@
-// Ambient occlusion's scene (bench/scenes/ao.ts), which the parity test also draws with three.js's
-// GTAOPass: a floor and a wall that meet in a crease, with boxes and spheres on the floor, lit by
+// Ambient occlusion's scene (bench/scenes/ao.ts): a floor and a wall that meet in a crease, with boxes and spheres on the floor, lit by
 // ambient light alone. ?ao=default or ?ao=wide names its settings, and without it ambient occlusion
 // stays off. The sketch sets the ambient occlusion scale to half, or to ?aoscale=, as the presets of
 // WebGL2 and compatibility mode leave it at 0. ?sun adds a sun and its shadows, so the test shows
