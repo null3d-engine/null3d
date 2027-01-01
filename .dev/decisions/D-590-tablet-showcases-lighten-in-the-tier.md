@@ -74,8 +74,9 @@ BrowserStack Automate, running the `small-tablet` plan. The record files are in
 `20270101-102438` at `3f2ddf2ed9`, `20270101-094440` and `20270101-110253` at `f17592adbd`,
 `20270101-085319` at `fa249e0323`, `20270101-115943` at `b46617d14b`, `20270101-124528` at
 `ef854a534e`, `20270101-150019` at `fef9ff5f6c`, `20270101-152149` at `cfbc0f3da6` and
-`20270101-155331` at `c08ea58c16`, `20270101-170234` at `207ab4f6d2`, `20270101-175108` at `4312317f02` and
-`20270101-182716` at `f39465275f`. The cost and diagnostic pages quoted in this record (runs
+`20270101-155331` at `c08ea58c16`, `20270101-170234` at `207ab4f6d2`, `20270101-175108` at `4312317f02`, `20270101-182716` at
+`f39465275f`, `20270101-193400` and `20270101-194630` at `c5ef7ed286`, and `20270101-201131` at
+`f7d17067ca`. The cost and diagnostic pages quoted in this record (runs
 135955, 140147, 140349 and 140601 at `00770dee13`; 181247 at `4312317f02`; 183921, 184125 and
 184332 at `94507f0285`) were single-page cost sessions with no record files; their figures come
 from the run folders.
@@ -275,10 +276,10 @@ Island held 414.4 MiB at the refusal in its own session at `f17592adbd`, more th
 held when the pipeline built at `3f2ddf2ed9`.
 
 How the data was produced: the twelve builds ran the `small-tablet` plan through BrowserStack
-Automate on the tablet (thirteen runs, the last at `f39465275f` run 20270101-182716 and `f7d17067ca`
-run 20270101-201131), and eight
+Automate on the tablet (fifteen runs, the last at `c5ef7ed286` runs 20270101-193400 and
+-194630 and `f7d17067ca` run 20270101-201131 that record the same code with the renewed figures), and eight
 diagnostic pages ran on the same tablet: four Creek WebGPU cost pages at `00770dee13`, three at
-`94507f0285` and the Island prepass page `20270101-181247` at `f39465275f`. The shader sizes come from `compileMaterial` of the Vite shader
+`94507f0285` and the Island prepass page `20270101-181247` at `4312317f02`. The shader sizes come from `compileMaterial` of the Vite shader
 compiler on this computer. The buffer capture and the prepass and pipeline measurements on a
 desktop came from headless Chrome for Testing 156 on this computer, through
 `tests/pages/demo-frames.html` at 900x600 with `?tier=lowest`.
