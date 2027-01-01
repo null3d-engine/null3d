@@ -47,7 +47,7 @@ export interface ShowroomHud {
 /** Builds the showroom's route and lens, and fits its shadows to the opening pose. */
 export function createHud(ctx: SketchContext, options: ShowroomHudOptions): ShowroomHud {
 	const { camera, sun, shadowReach, target, focalLength, dslr = false, start } = options;
-	const { post } = ctx;
+	const { post, time } = ctx;
 	const shadows = createShadowRange(sun, camera, shadowReach);
 	const film: Cinematic = createCinematic(ctx, camera, {
 		shots: SHOTS,
@@ -61,13 +61,13 @@ export function createHud(ctx: SketchContext, options: ShowroomHudOptions): Show
 		camera.setFocalLength(focalLength);
 		post.set(lens);
 	}
-	shadows.fit();
+	shadows.fit(time.now);
 	return {
 		get clock() {
 			return film.clock;
 		},
 		update(dt) {
-			shadows.fit();
+			shadows.fit(time.now);
 			film.update(dt);
 		},
 		lens() {

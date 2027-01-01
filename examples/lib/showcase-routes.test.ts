@@ -5,6 +5,7 @@
 // vanish as the route draws back. The film takes the route's pose whatever stands there, so the tests
 // here also prove that each route misses the scene's solid objects.
 import { describe, expect, it } from 'bun:test';
+import { StandInCamera } from '../../tests/pages/lib/stand-in-cameras';
 import { gardenPlaces } from '../showcase/creek/garden';
 import * as creekLand from '../showcase/creek/land';
 import * as creek from '../showcase/creek/sketch';
@@ -20,7 +21,7 @@ import {
 	routeTimeline,
 } from './cinematic';
 import { placeText, routePlaces } from './route-poses';
-import { type ShadowReach, shadowStep } from './shadow-range';
+import { createShadowRange, type ShadowReach } from './shadow-range';
 
 /** How many points of the loop the checks sample, finely enough for the spline's bends. */
 const SAMPLES = 2000;
@@ -282,26 +283,39 @@ for (const { name, ground, sketch } of SCENES) {
 			}
 		});
 
-		it('keeps the scene’s core inside the shadow range from every pose', () => {
+		it('keeps the scene’s core inside the shadow range through the whole flight', () => {
 			// A scene whose look is a capture of light casts no live shadows, so it declares no range.
 			const reach =
 				'SHADOW_REACH' in sketch
 					? (sketch as { SHADOW_REACH: ShadowReach }).SHADOW_REACH
 					: undefined;
 			if (reach === undefined) return;
-			const { center, radius, distance } = reach;
-			let held = distance;
-			for (let step = 0; step <= SAMPLES; step++) {
-				const { position, target } = at(step);
-				const look = target.map((v, k) => v - (position[k] as number));
-				const length = Math.hypot(...look);
+			const { center, radius } = reach;
+			const camera = new StandInCamera();
+			const sun = { setShadow: () => {} };
+			const range = createShadowRange(sun as never, camera as never, reach);
+			const flight = new Float32Array(6);
+			const fps = 60;
+			let held = range.distance;
+			for (let k = 0; k <= Math.round(route.total * fps); k++) {
+				const at = k / fps;
+				routePosition(route, at, flight);
+				camera.setPosition(flight[0] as number, flight[1] as number, flight[2] as number);
+				camera.lookAt(flight[3] as number, flight[4] as number, flight[5] as number);
+				range.fit(at);
+				const look = [flight[3]! - flight[0]!, flight[4]! - flight[1]!, flight[5]! - flight[2]!];
+				const length = Math.hypot(look[0]!, look[1]!, look[2]!);
 				const need =
 					look.reduce(
-						(sum, v, k) => sum + (v / length) * ((center[k] as number) - (position[k] as number)),
+						(sum, v, k) => sum + (v / length) * ((center[k] as number) - (flight[k] as number)),
 						0,
 					) + radius;
-				held = shadowStep(need, held, distance);
-				expect(held).toBeGreaterThanOrEqual(need);
+				expect(range.distance).toBeGreaterThanOrEqual(need);
+				if (reach.holdWhileMoving)
+					expect(range.distance, `the range falls at ${at.toFixed(2)} s`).toBeGreaterThanOrEqual(
+						held,
+					);
+				held = range.distance;
 			}
 		});
 	});

@@ -15,6 +15,16 @@ export interface ShadowReach {
 	center: readonly [number, number, number];
 	/** That part's radius, in meters. */
 	radius: number;
+	/**
+	 * True keeps the range from falling while the camera moves: it rises at once when the need
+	 * passes it and falls only while the camera stands at rest. A fall changes the cascade split
+	 * and the size of their texels in one frame, which reads as the shadows changing as the camera
+	 * travels. Left out, the range follows the former ladder: it also falls while the camera moves
+	 * once the need is a whole step below it. A route that never rests keeps the longest range it
+	 * reaches for its whole loop when this is set, so ask for it where the range that the route's
+	 * widest view needs is close to the range that its other views need.
+	 */
+	holdWhileMoving?: boolean;
 }
 
 /** How much longer each step of the shadow range is than the one before, as the engine's own. */
@@ -24,11 +34,16 @@ const SHADOW_LADDER = 1.25;
 const AHEAD: readonly [number, number, number] = [0, 0, -1];
 
 /**
- * The largest move of the camera, in meters, and turn of its view, in radians, in one frame that
- * still counts as the camera standing at rest. A camera that moved more only raises the range.
+ * How fast the camera may move, in meters a second, and turn, in radians a second, and still count
+ * as standing at rest. The slowest steady stretch of the showcase routes moves at about 1.07 m/s
+ * and turns at about 0.009 rad/s, so both sit well above these. A manual camera's damping, 0.05 a
+ * frame at 60 frames a second, slows its remaining motion below both in about two seconds.
  */
-const REST_MOVE = 1e-3;
-const REST_TURN = 1e-4;
+const REST_SPEED = 0.05;
+const REST_TURN_SPEED = 0.002;
+
+/** The time that one fit covers when a caller gives none: one frame at 60 frames a second. */
+const FIT_SECONDS = 1 / 60;
 
 /** The shortest step of the ladder up from `base` that reaches `raw`, in meters. */
 function ladderStep(raw: number, base: number): number {
@@ -43,10 +58,10 @@ function ladderStep(raw: number, base: number): number {
  * The shadow range for a need of `raw` meters, from a held range of `held`: the shortest step of the
  * ladder up from `base` that reaches the need. It rises at once, also while the camera moves, so
  * the scene's core never leaves the range. It falls only once the need is a whole step below the
- * held range and the camera stands at rest: a fall changes the cascade split and the size of their
- * texels in one frame, which reads as the shadows changing as the camera travels. A moving camera
- * therefore keeps the range it has until the need passes it. A need of zero or less is the scene's
- * core behind the camera, which asks for the base range alone.
+ * held range and the camera stands at rest (`moving` false): a fall changes the cascade split and
+ * the size of their texels in one frame, which reads as the shadows changing as the camera travels.
+ * A moving camera therefore keeps the range it has until the need passes it. A need of zero or less
+ * is the scene's core behind the camera, which asks for the base range alone.
  */
 export function shadowStep(raw: number, held: number, base: number, moving = false): number {
 	const up = ladderStep(raw, base);
@@ -58,8 +73,12 @@ export function shadowStep(raw: number, held: number, base: number, moving = fal
 export interface ShadowRange {
 	/** The range now, in meters. */
 	readonly distance: number;
-	/** Fits the range to where the camera looks now. */
-	fit(): void;
+	/**
+	 * Fits the range to where the camera looks now. Call it once a frame, and give the frame's time
+	 * in seconds so it can tell how fast the camera moves. Without a time, it takes each fit as one
+	 * frame at 60 frames a second.
+	 */
+	fit(seconds?: number): void;
 }
 
 /** Makes a sun's shadow range, and holds its first range now. */
@@ -76,11 +95,12 @@ export function createShadowRange(
 	const lastEye = vec3.create();
 	const lastAhead = vec3.create();
 	let fitted = false;
+	let lastSeconds: number | undefined;
 	return {
 		get distance() {
 			return distance;
 		},
-		fit() {
+		fit(seconds?: number) {
 			camera.getPosition(eye);
 			camera.getRotation(turn);
 			vec3.transformQuat(ahead, AHEAD, turn);
@@ -96,7 +116,16 @@ export function createShadowRange(
 					(ahead[1] as number) - (lastAhead[1] as number),
 					(ahead[2] as number) - (lastAhead[2] as number),
 				);
-				moving = moved > REST_MOVE || turned > REST_TURN;
+				let elapsed = FIT_SECONDS;
+				if (seconds !== undefined && Number.isFinite(seconds)) {
+					elapsed = lastSeconds !== undefined && seconds > lastSeconds ? seconds - lastSeconds : 0;
+					lastSeconds = seconds;
+				}
+				// Two fits with no time between them cannot tell how fast the camera moves, so the
+				// range holds rather than risk a fall mid-move.
+				const still =
+					elapsed > 0 && moved <= REST_SPEED * elapsed && turned <= REST_TURN_SPEED * elapsed;
+				moving = reach.holdWhileMoving === true && !still;
 			}
 			lastEye[0] = eye[0] as number;
 			lastEye[1] = eye[1] as number;
