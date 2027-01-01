@@ -527,6 +527,7 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		pipeline: 'main',
 		vertices: PARTICLE_RECORDS,
 		objects: true,
+		skipsRefused: true,
 	};
 	templates[TEMPLATE_PARTICLE_LIT_MAP] = {
 		shader: shaders.particle_lit_map,
@@ -534,18 +535,21 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		vertices: PARTICLE_RECORDS,
 		objects: true,
 		early: 'start',
+		skipsRefused: true,
 	};
 	templates[TEMPLATE_PARTICLE_STRIP] = {
 		shader: shaders.particle_strip,
 		pipeline: 'main',
 		vertices: STRIP_RECORDS_WEBGL2,
 		objects: true,
+		skipsRefused: true,
 	};
 	templates[TEMPLATE_PARTICLE_STRIP_LIT] = {
 		shader: shaders.particle_strip_lit,
 		pipeline: 'main',
 		vertices: STRIP_RECORDS_WEBGL2,
 		objects: true,
+		skipsRefused: true,
 	};
 	// The soft particles' depth copy reads the one-sample copy of the depth that the backend keeps.
 	templates[TEMPLATE_PARTICLE_DEPTH] = { shader: shaders.particle_depth, pipeline: 'main' };
