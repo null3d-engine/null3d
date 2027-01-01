@@ -1606,9 +1606,6 @@ impl CpuCulledRenderer {
             input.canvas,
         ));
         self.settings.prepare_effect_maps();
-        self.graph.set_exposure(self.settings.exposure_frame());
-        self.graph
-            .set_local_exposure(self.settings.local_exposure());
         self.graph.set_taa(self.settings.taa_frame(
             input.scene,
             input.parity(),

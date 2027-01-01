@@ -41,7 +41,7 @@ use crate::bloom::{CornerMap, bytes_of, rows_before};
 use crate::camera::{Mat4, invert, multiply};
 use crate::frame::{RecordError, SceneSettings, UploadArena, create_shared_objects};
 use crate::frame_graph::{Declare, Planned, SCENE_DEPTH};
-use crate::frame_step::{BindCamera, FrameStep, StepDevice, StepId, StepInput, StepView};
+use crate::frame_step::{BindCamera, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
 use crate::graph::{Pass, PassKind, RenderScale, Size, Target};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
@@ -588,8 +588,7 @@ impl FogVolumePass {
     }
 }
 
-impl FrameStep for FogVolumePass {
-    const ID: StepId = StepId::Fog;
+impl Feature for FogVolumePass {
     const UPLOAD_BYTES: usize = std::mem::size_of::<Block>();
     type Ids = FogVolumeIds;
     type Frame = FogVolumeFrame;
@@ -611,55 +610,6 @@ impl FrameStep for FogVolumePass {
 
     fn frame(settings: &SceneSettings, view: &StepView<'_>) -> Option<FogVolumeFrame> {
         settings.fog_volume_frame(view.scene, view.parity, view.canvas)
-    }
-
-    /// The grid's textures follow its slices.
-    fn layout(frame: &FogVolumeFrame) -> u32 {
-        frame.slices
-    }
-
-    /// The two light steps each fill a kept light texture, and read the other one. The block step
-    /// reads both, and the sum reads the block step's target. The apply step reads the lit color and
-    /// the scene's depth as every pass leaves them, and the sum's target. The light steps bind the
-    /// camera's frame group, so they read what its opaque pass reads of the lights and the shadows.
-    /// The first light step reads the second's texture as the frame starts, before the second step
-    /// writes it.
-    #[optimize(size)]
-    fn declare(frame: &FogVolumeFrame, graph: &mut Declare<'_>) {
-        let size = grid_size(frame.slices);
-        let grid = Target::color(GRID_FORMAT);
-        for name in LIGHT {
-            graph.keep(name, grid, size);
-        }
-        for (parity, name) in LIGHT_PASSES.into_iter().enumerate() {
-            let pass = Pass::new(name, PassKind::Fullscreen)
-                .size(size)
-                .writes(LIGHT[parity]);
-            let pass = if parity == 0 {
-                pass.reads_so_far(LIGHT[1])
-            } else {
-                pass.reads(LIGHT[0])
-            };
-            let pass = graph.reads_lights(pass);
-            graph.add(pass);
-        }
-        let block = Pass::new(BLOCK_PASS, PassKind::Fullscreen)
-            .size(size)
-            .reads(LIGHT[0])
-            .reads(LIGHT[1])
-            .creates(BLOCKS, grid);
-        graph.add(block);
-        let sum = Pass::new(SUM_PASS, PassKind::Fullscreen)
-            .size(size)
-            .reads(BLOCKS)
-            .creates(SUMMED, grid);
-        graph.add(sum);
-        let apply = Pass::new(APPLY_PASS, PassKind::Fullscreen)
-            .reads(graph.lit_color())
-            .reads(SCENE_DEPTH)
-            .reads(SUMMED)
-            .creates(FOG_COLOR, Target::color(FORMAT));
-        graph.add(apply);
     }
 
     fn sources(textures: &Planned<'_>) -> FogVolumeSources {
@@ -732,6 +682,74 @@ impl FrameStep for FogVolumePass {
         Ok(())
     }
 
+    /// The next frame that draws the grid reads none of the frames before.
+    fn rest(&mut self) {
+        self.history = None;
+    }
+
+    fn reset_gpu(&mut self) {
+        self.forget_sources();
+        self.created = false;
+        self.history = None;
+    }
+
+    fn forget_sources(&mut self) {
+        self.bound = None;
+    }
+}
+
+impl FrameStep for FogVolumePass {
+    const ID: StepId = StepId::Fog;
+
+    /// The grid's textures follow its slices.
+    fn layout(frame: &FogVolumeFrame) -> u32 {
+        frame.slices
+    }
+
+    /// The two light steps each fill a kept light texture, and read the other one. The block step
+    /// reads both, and the sum reads the block step's target. The apply step reads the lit color and
+    /// the scene's depth as every pass leaves them, and the sum's target. The light steps bind the
+    /// camera's frame group, so they read what its opaque pass reads of the lights and the shadows.
+    /// The first light step reads the second's texture as the frame starts, before the second step
+    /// writes it.
+    #[optimize(size)]
+    fn declare(frame: &FogVolumeFrame, graph: &mut Declare<'_>) {
+        let size = grid_size(frame.slices);
+        let grid = Target::color(GRID_FORMAT);
+        for name in LIGHT {
+            graph.keep(name, grid, size);
+        }
+        for (parity, name) in LIGHT_PASSES.into_iter().enumerate() {
+            let pass = Pass::new(name, PassKind::Fullscreen)
+                .size(size)
+                .writes(LIGHT[parity]);
+            let pass = if parity == 0 {
+                pass.reads_so_far(LIGHT[1])
+            } else {
+                pass.reads(LIGHT[0])
+            };
+            let pass = graph.reads_lights(pass);
+            graph.add(pass);
+        }
+        let block = Pass::new(BLOCK_PASS, PassKind::Fullscreen)
+            .size(size)
+            .reads(LIGHT[0])
+            .reads(LIGHT[1])
+            .creates(BLOCKS, grid);
+        graph.add(block);
+        let sum = Pass::new(SUM_PASS, PassKind::Fullscreen)
+            .size(size)
+            .reads(BLOCKS)
+            .creates(SUMMED, grid);
+        graph.add(sum);
+        let apply = Pass::new(APPLY_PASS, PassKind::Fullscreen)
+            .reads(graph.lit_color())
+            .reads(SCENE_DEPTH)
+            .reads(SUMMED)
+            .creates(FOG_COLOR, Target::color(FORMAT));
+        graph.add(apply);
+    }
+
     fn record(
         &self,
         list: &mut DrawList,
@@ -778,21 +796,6 @@ impl FrameStep for FogVolumePass {
             _ => scope::FOG_APPLY,
         }
     }
-
-    /// The next frame that draws the grid reads none of the frames before.
-    fn rest(&mut self) {
-        self.history = None;
-    }
-
-    fn reset_gpu(&mut self) {
-        self.forget_sources();
-        self.created = false;
-        self.history = None;
-    }
-
-    fn forget_sources(&mut self) {
-        self.bound = None;
-    }
 }
 
 #[cfg(test)]
@@ -833,6 +836,7 @@ mod tests {
         StepDevice {
             samples,
             rows_from_bottom: false,
+            compute: false,
         }
     }
 
