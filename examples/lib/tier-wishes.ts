@@ -22,14 +22,20 @@ export interface TierWishes {
 export function tierWishes(controls: TierWishControls): TierWishes {
 	let fog = true;
 	let shafts = true;
+	/** True between the first enter and the next leave, so a second enter keeps the saved wishes. */
+	let held = false;
 	return {
 		enter() {
+			if (held) return;
+			held = true;
 			fog = controls.on.fog === true;
 			shafts = controls.on.shafts === true;
 			if (fog) controls.set('fog', false);
 			if (shafts) controls.set('shafts', false);
 		},
 		leave() {
+			if (!held) return;
+			held = false;
 			controls.set('shafts', shafts);
 			if (fog !== (controls.on.fog === true)) controls.set('fog', fog);
 		},

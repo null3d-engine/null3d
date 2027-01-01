@@ -401,7 +401,7 @@ describe('the grass batches', () => {
 	}
 
 	/** A sketch context that makes batches and a material, with no engine behind it. */
-	function context(preset: QualityPreset) {
+	function context(preset: QualityPreset, lowest = false) {
 		const made: ReturnType<typeof batch>[] = [];
 		const materials: Record<string, unknown>[] = [];
 		const uploads: Record<string, unknown>[] = [];
@@ -446,11 +446,20 @@ describe('the grass batches', () => {
 					};
 				},
 			},
-			quality: { preset, onChange: () => () => {} },
+			quality: { preset, governor: { lowest }, onChange: () => () => {} },
 			engine: { capabilities: { tier: 'webgl2' } },
 		} as unknown as SketchContext;
 		return { ctx, paces, made, materials, uploads, updates, layers, origins, maps, boxes };
 	}
+
+	test('a page that starts in the lowest tier draws the blades with the plain builds', async () => {
+		const low = context('low', true);
+		await createGrass(low.ctx, field);
+		expect(low.materials[0]?.diffuseTransmission).toBeUndefined();
+		const high = context('high');
+		await createGrass(high.ctx, field);
+		expect(high.materials[0]?.diffuseTransmission).toBeGreaterThan(0);
+	});
 
 	test('the High count fills the hill and each preset draws its share', async () => {
 		const { ctx, made } = context('high');

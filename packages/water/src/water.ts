@@ -312,8 +312,8 @@ export interface WaterOptions {
 	 * to make one for this water, or a grid that `createWaterState` made to share it. Its current
 	 * defaults to the water bodies' own. Without a grid the surface has none and pays nothing. The
 	 * lowest quality tier's lighter surface reads no grid: a grid this water owns is not made while
-	 * the tier draws, and a shared grid stops updating and reading for this water until the tier
-	 * ends.
+	 * the tier draws, and a shared grid keeps stepping for its page but this surface reads none of
+	 * it until the tier ends.
 	 */
 	readonly state?: WaterState | WaterStateOptions;
 }
@@ -1057,8 +1057,6 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		update() {
 			const lowest = quality.governor.lowest;
 			// A grid that changed its size has a texture of its own now, so the surface takes it.
-			// The lighter surface reads no grid, so the grid rests while the tier draws: a tier
-			// start makes none, and a shared grid stops updating for this water.
 			if (state && state.texture !== stateTexture) {
 				stateTexture = state.texture;
 				stateLayer = stateTexture.layer;
@@ -1071,11 +1069,15 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 				}
 			}
 			// The state grid packs this frame's pushes before the surface reads its newest state.
-			if (state && !lowest) {
+			// The lighter surface reads no grid: a grid this water owns is not made while the tier
+			// draws, and a shared grid keeps stepping for its page, since its pushes would otherwise
+			// pile up, while this surface leaves its reads out.
+			const steps = state !== undefined && (!lowest || !ownState);
+			if (steps && state) {
 				state.update();
 				if (state.texture.layer !== stateLayer) {
 					stateLayer = state.texture.layer;
-					material.setUniform('flags', currentFlags());
+					if (!lowest) material.setUniform('flags', currentFlags());
 				}
 			}
 			// The field keeps two states, so the surface reads the one that this frame's run wrote.

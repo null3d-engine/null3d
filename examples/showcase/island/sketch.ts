@@ -606,14 +606,36 @@ export default defineSketch(
 		const cuts = islandTierCuts(tier);
 		/** The preset's far shadow steps, which the tier sets to none and restores on exit. */
 		const savedLandShadowSteps = ctx.quality.settings.landShadowSteps;
+		/** The live settings that Island chose above the tier, which the tier replaces and gives back. */
+		type TierOwnSettings = Pick<
+			typeof ctx.quality.settings,
+			'physicalSky' | 'farCascadeInterval' | 'maxAnisotropy' | 'landShadowSteps'
+		>;
+		const islandOwn: TierOwnSettings = {
+			physicalSky: true,
+			farCascadeInterval: 2,
+			maxAnisotropy: 16,
+			landShadowSteps: savedLandShadowSteps,
+		};
+		/** The settings the tier replaced, captured as it began. */
+		let tierReplaced: TierOwnSettings | undefined;
+		/** True until the page's first tier setup runs, when the tier's own values were in place. */
+		let tierStarting = true;
 		// A phone's range stands still. The stretchable range follows the town as the camera draws back,
 		// which on a phone would grow the shadow maps again over the far hills.
 		const stretchable = preset !== 'low';
 		page.post('loading', 'Raising the island');
 		// The species and the lawns take seconds to grow. A live page draws the island without them,
 		// on either GPU path, and lets them appear as they land; a held picture, a replay, or a page
-		// that asks with `?grown` waits, so its first frame shows the finished scene.
-		const grownFirst = ctx.engine.held || params.has('grown');
+		// that asks with `?grown` waits, so its first frame shows the finished scene. A page that
+		// starts in the lowest tier on WebGPU does the same: its late pipelines build with the first
+		// frame rather than paced across a growth that can outlast the settle wait. WebGL2 loads
+		// behind the live frames as before.
+		const forceGrown = ctx.engine.held || params.has('grown');
+		const grownFirst = forceGrown || (tier && ctx.engine.capabilities.tier !== 'webgl2');
+		// The tier draws no moving people or vehicles: their models, skills and shaders cost the
+		// weakest GPUs more than the life they add. Held pictures keep them.
+		const skipTraffic = tier && !forceGrown;
 		// Older sample files draw an older town. A picture must never show one, and a visitor still gets
 		// the scene, with the error in the page's log.
 		const wrong = wrongFiles();
@@ -914,7 +936,7 @@ export default defineSketch(
 		page.post('loading', 'Growing the trees');
 		// The people and the vehicles move by one motion system, as models or as placeholders. A held frame waits for them, so it never catches a placeholder, and
 		// it fails with a file that is missing.
-		const life = grownFirst ? await loadLifeModels(ctx) : undefined;
+		const life = grownFirst && !skipTraffic ? await loadLifeModels(ctx) : undefined;
 		// `?walkers=12` sets how many people draw as skinned walkers, so a cost run can compare counts.
 		const walkers = Number(params.get('walkers'));
 		const trafficOptions: TrafficOptions = {
@@ -965,9 +987,6 @@ export default defineSketch(
 		 * shader files would wait behind them. Each appears as it lands, and the page's growth bar
 		 * counts the three.
 		 */
-		// The tier draws no moving people or vehicles: their models, skills and shaders cost the
-		// weakest GPUs more than the life they add.
-		const skipTraffic = tier && !grownFirst;
 		const batches = skipTraffic ? 2 : 3;
 		let stood = 0;
 		// The page's loading card waits for the three, for the light that the stage's maps give and for
@@ -1006,8 +1025,7 @@ export default defineSketch(
 				);
 			void settleTown().then(landed, landed);
 			if (!tier) bounce = makeBounce();
-			if (skipTraffic) landed();
-			else void settleTraffic().then(() => landed(), landed);
+			if (!skipTraffic) void settleTraffic().then(() => landed(), landed);
 		};
 		// A step that throws ends the wait as a failure, so the loading card never waits for ever.
 		if (!grownFirst) void ctx.engine.firstFrame.then(loadLater).catch(end);
@@ -1065,28 +1083,48 @@ export default defineSketch(
 				bounce?.update();
 			} else bounce?.clear();
 			if (tier) {
+				// A preset chosen while the tier draws clears the sketch's own settings, so the cuts
+				// are written again on every change; the replaced values are kept from the tier's
+				// start alone.
+				tierReplaced ??= tierStarting
+					? islandOwn
+					: {
+							physicalSky: ctx.quality.settings.physicalSky,
+							farCascadeInterval: ctx.quality.settings.farCascadeInterval,
+							maxAnisotropy: ctx.quality.settings.maxAnisotropy,
+							landShadowSteps: ctx.quality.settings.landShadowSteps,
+						};
 				wishes.enter();
 				if (cloudShadeAsked) scene.setCloudShadows(null);
+				void ctx.quality.set({
+					physicalSky: next.physicalSky,
+					farCascadeInterval: next.farCascadeInterval,
+					maxAnisotropy: next.maxAnisotropy,
+					landShadowSteps: next.landShadowSteps ?? savedLandShadowSteps,
+				});
 			} else {
 				wishes.leave();
 				if (shaded) updateCloudShade();
+				const back = tierReplaced ?? islandOwn;
+				tierReplaced = undefined;
+				void ctx.quality.set(back);
 			}
-			void ctx.quality.set({
-				physicalSky: next.physicalSky,
-				farCascadeInterval: next.farCascadeInterval,
-				maxAnisotropy: next.maxAnisotropy,
-				landShadowSteps: next.landShadowSteps ?? savedLandShadowSteps,
-			});
 		};
 		if (tier) {
 			applyTier();
 			film.refresh();
 		}
+		tierStarting = false;
+		/** The preset the scene last saw, so a change chosen in the tier writes its cuts again. */
+		let lastPreset = ctx.quality.preset;
 		ctx.quality.onChange(() => {
 			const low = ctx.quality.governor.lowest;
-			if (low === tier) return;
-			tier = low;
-			applyTier();
+			if (low !== tier) {
+				tier = low;
+				applyTier();
+				film.refresh();
+			} else if (tier && ctx.quality.preset !== lastPreset) applyTier();
+			lastPreset = ctx.quality.preset;
 		});
 		const eye: [number, number, number] = [0, 0, 0];
 		return {

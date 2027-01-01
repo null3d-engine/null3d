@@ -158,9 +158,9 @@ export interface OceanOptions {
 	/**
 	 * A state grid that keeps short ripples, wakes and drifting foam between frames. Give its options
 	 * to make one for this sea, or a grid that `createWaterState` made to share it. Without a grid the
-	 * sea has none and pays nothing. The lowest quality tier's sea reads no grid and pauses it: a grid
-	 * this sea owns is not made while the tier draws and is made when the tier ends, and a shared grid
-	 * stops updating and reading for this sea until the tier ends.
+	 * sea has none and pays nothing. The lowest quality tier's sea reads no grid: a grid this sea owns
+	 * is not made while the tier draws and is made when the tier ends, and a shared grid keeps
+	 * stepping for its page while this sea leaves its reads out until the tier ends.
 	 */
 	readonly state?: WaterState | WaterStateOptions;
 	/**
@@ -199,7 +199,8 @@ export interface Ocean {
 	readonly bands: readonly OceanBand[];
 	/**
 	 * The state grid that the sea reads, when it has one. It is undefined while the lowest quality
-	 * tier draws without a grid that this sea owns.
+	 * tier draws without a grid that this sea owns; a shared grid stays named there, with its
+	 * solver passing and the sea's reads left out.
 	 */
 	readonly state?: WaterState;
 	/** The shore that the sea baked, when it has one. */
@@ -707,7 +708,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		level,
 		bands,
 		get state() {
-			return quality.governor.lowest ? undefined : state;
+			return quality.governor.lowest && ownState ? undefined : state;
 		},
 		shore,
 		get reflectionEvery() {
@@ -719,13 +720,17 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 				ownState = true;
 				state = createWaterState(ctx, stateOptions);
 			}
+			// The tier reads no grid. A grid this sea owns stops its solver pass while the tier
+			// draws; a shared grid keeps stepping for its page, with only this sea's reads off.
+			const paused = lowest && ownState && state !== undefined;
 			if ((state || stateOptions) && lowest !== statePaused) {
 				statePaused = lowest;
+				if (state) state.setEnabled(!paused);
 				const box = stateBoxNow();
 				material.setUniform('stateBox', [...box]);
 				surfMaterial?.setUniform('stateBox', [...box]);
 			}
-			if (state && !lowest) {
+			if (state && !paused) {
 				if (state.texture !== stateTexture) {
 					stateTexture = state.texture;
 					stateLayer = stateTexture.layer;

@@ -309,6 +309,11 @@ const STILL_ROUTE = params.has('still-route');
  */
 const RENDER_SCALE = Number(params.get('render-scale')) || undefined;
 /**
+ * The depth prepass that the address fixes, `on` or `off`, for a cost run that compares the tier
+ * with and without it; null leaves it to the tier cuts.
+ */
+const PREPASS_SWITCH = params.get('prepass');
+/**
  * True draws the sun's contact shadows and the scene's bounce light, at the preset's own settings.
  * `?effects=off` leaves both out, for a cost run or a bisect.
  */
@@ -976,7 +981,12 @@ export default defineSketch(async (ctx) => {
 		// The tier's own choice adds no prepass draw of the opaque geometry: D-550 measured no gain
 		// from it in this garden. Above the tier, WebGL2 keeps its prepass and WebGPU draws none.
 		void quality.set({
-			depthPrepass: cuts.prepass ?? ctx.engine.capabilities.tier === 'webgl2',
+			depthPrepass:
+				PREPASS_SWITCH === 'on'
+					? true
+					: PREPASS_SWITCH === 'off'
+						? false
+						: (cuts.prepass ?? ctx.engine.capabilities.tier === 'webgl2'),
 		});
 		if (cuts.bounce) {
 			bounce ??= makeBounce();
@@ -987,6 +997,8 @@ export default defineSketch(async (ctx) => {
 		else wishes.leave();
 	};
 	if (tier) applyTier();
+	/** The preset that the scene last saw, so a change chosen in the tier writes its cuts again. */
+	let lastPreset = quality.preset;
 	// The lowest quality tier's cuts reach the settings while the page plays, so the scene follows
 	// them, and its HUD shows what it draws.
 	quality.onChange(() => {
@@ -994,7 +1006,13 @@ export default defineSketch(async (ctx) => {
 		if (low !== tier) {
 			tier = low;
 			applyTier();
+			film.refresh();
+		} else if (tier && quality.preset !== lastPreset) {
+			// A preset chosen while the tier draws clears the sketch's own settings; write the cuts
+			// again so the tier keeps its plainer form.
+			applyTier();
 		}
+		lastPreset = quality.preset;
 		const { castShadows, bloom } = quality.settings;
 		if (controls.on.shadows !== castShadows) controls.set('shadows', castShadows);
 		if (controls.on.bloom !== bloom) controls.set('bloom', bloom);
@@ -1038,6 +1056,7 @@ export default defineSketch(async (ctx) => {
 	});
 	// The camera stands at the route's opening pose now, so the shadows reach as far as it needs.
 	controls.fitShadows();
+	if (tier) film.refresh();
 	post.set({ sharpen: SHARPEN });
 	bendLight();
 	const closeLens = createCloseLens(ctx, target, WATER);

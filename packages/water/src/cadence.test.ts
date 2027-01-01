@@ -837,12 +837,25 @@ function fakeState(layer: number) {
 		cell: [1, 1] as const,
 		runs: 0,
 		destroyed: 0,
-		push() {},
-		clearPushes() {},
+		/** The pushes waiting for the next step, and whether the solver pass is enabled. */
+		pushes: 0,
+		enabled: true,
+		enabledCalls: [] as boolean[],
+		push() {
+			// The real grid refuses more than 256 pushes in one frame.
+			if (++state.pushes > 256) throw new Error('a frame takes 256 pushes at most');
+		},
+		clearPushes() {
+			state.pushes = 0;
+		},
 		setSteps() {},
-		setEnabled() {},
+		setEnabled(on: boolean) {
+			state.enabled = Boolean(on);
+			state.enabledCalls.push(state.enabled);
+		},
 		update() {
 			state.runs++;
+			state.pushes = 0;
 		},
 		destroy() {
 			state.destroyed++;
@@ -1434,7 +1447,7 @@ describe('the lowest quality tier’s surface', () => {
 		water.destroy();
 	});
 
-	it('pauses a shared grid while the tier draws and resumes it after', () => {
+	it('keeps a shared grid stepping while the tier draws, while the surface reads none of it', () => {
 		const context = fakeContext('low');
 		context.lowestTo(true);
 		const state = fakeState(1);
@@ -1443,17 +1456,57 @@ describe('the lowest quality tier’s surface', () => {
 		});
 		const runs = state.runs;
 		water.update();
-		expect(state.runs).toBe(runs);
-		// A shared grid is the page's, so the water still names it; only this surface rests.
+		// A shared grid is the page's, so it keeps stepping and the water still names it.
+		expect(state.runs).toBe(runs + 1);
 		expect(water.state as unknown).toBe(state);
+		expect(state.enabledCalls).toEqual([]);
 		context.lowestTo(false);
 		water.update();
-		expect(state.runs).toBeGreaterThan(runs);
+		expect(state.runs).toBe(runs + 2);
+		water.destroy();
+	});
+
+	it('keeps a shared grid’s pushes under its cap through a tier entry and exit', () => {
+		const context = fakeContext('low');
+		context.lowestTo(true);
+		const state = fakeState(1);
+		const water = waterOn(context, {
+			state: state as unknown as NonNullable<WaterOptions['state']>,
+		});
+		// A page that pushes every frame would pass the grid's 256-push cap if the grid went unstepped.
+		for (let frame = 0; frame < 300; frame++) {
+			state.push();
+			water.update();
+			if (frame === 150) context.lowestTo(false);
+			if (frame === 200) context.lowestTo(true);
+		}
+		expect(state.runs).toBe(300);
 		water.destroy();
 	});
 });
 
 describe('the sea’s state grid in the lowest tier', () => {
+	it('stops an owned grid’s solver while the tier draws and starts it again after', () => {
+		const context = fakeContext('low');
+		const ocean = createOcean(context.ctx as unknown as SketchContext, {
+			camera: fakeCamera() as unknown as Camera,
+			state: { origin: [0, 0], size: [32, 32] },
+		});
+		expect(ocean.state).toBeDefined();
+		const before = context.passEnabled.length;
+		context.lowestTo(true);
+		ocean.update();
+		expect(ocean.state).toBeUndefined();
+		expect(context.passEnabled.slice(before).at(-1)?.[1]).toBe(false);
+		expect(context.uniforms.stateBox).toEqual([0, 0, 0, 0]);
+		context.lowestTo(false);
+		ocean.update();
+		expect(ocean.state).toBeDefined();
+		expect(context.passEnabled.at(-1)?.[1]).toBe(true);
+		expect(context.uniforms.stateBox).toEqual([0, 0, 32, 32]);
+		ocean.destroy();
+	});
+
 	it('makes no owned grid at a tier start, and makes it when the tier ends', () => {
 		const context = fakeContext('low');
 		context.lowestTo(true);
@@ -1471,7 +1524,7 @@ describe('the sea’s state grid in the lowest tier', () => {
 		ocean.destroy();
 	});
 
-	it('pauses the grid while the tier draws, stops its reads, and resumes it after', () => {
+	it('keeps a shared grid stepping while the tier draws, stops the sea’s reads, and reads it after', () => {
 		const context = fakeContext('low');
 		context.lowestTo(true);
 		const state = fakeState(1);
@@ -1481,13 +1534,16 @@ describe('the sea’s state grid in the lowest tier', () => {
 		});
 		const made = context.shaderOptions.at(-1) as { uniforms: Record<string, unknown> };
 		expect(made.uniforms.stateBox).toEqual([0, 0, 0, 0]);
-		expect(ocean.state).toBeUndefined();
+		// A shared grid is the page's: the sea still names it, the solver keeps stepping, and only
+		// the sea's reads stop.
+		expect(ocean.state as unknown).toBe(state);
 		const runs = state.runs;
 		ocean.update();
-		expect(state.runs).toBe(runs);
+		expect(state.runs).toBe(runs + 1);
+		expect(state.enabled).toBe(true);
 		context.lowestTo(false);
 		ocean.update();
-		expect(state.runs).toBeGreaterThan(runs);
+		expect(state.runs).toBe(runs + 2);
 		expect(ocean.state as unknown).toBe(state);
 		expect(context.uniforms.stateBox).toEqual([0, 0, 32, 32]);
 		ocean.destroy();

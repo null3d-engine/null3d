@@ -111,6 +111,32 @@ async function settledScale(engine: Engine): Promise<string | null> {
  * before it has published any. The canvas element's own width and height are those of the page's
  * placeholder and do not follow the drawing buffer that the worker owns.
  */
+/**
+ * The memory figures that the engine published during the measure: the GPU backend's textures and
+ * buffers, and the sketch thread's meshes, their limit and the levels that the limit dropped. Null
+ * before the thread that draws has published any.
+ */
+function memoryBreakdown(): Record<string, number | null> | null {
+	const buffer = (globalThis as { __null3dMetrics?: ArrayBufferLike }).__null3dMetrics;
+	if (!buffer) return null;
+	const figures = memoryFigures(buffer);
+	if (!figures[MemoryFigure.GpuPublishes]) return null;
+	const pick = (figure: number): number | null => {
+		const value = figures[figure] as number | undefined;
+		return value !== undefined && Number.isFinite(value) ? value : null;
+	};
+	return {
+		gpuTextureBytes: pick(MemoryFigure.GpuTextureBytes),
+		gpuBufferBytes: pick(MemoryFigure.GpuBufferBytes),
+		meshBytes: pick(MemoryFigure.MeshBytes),
+		meshLimitBytes: pick(MemoryFigure.MeshLimitBytes),
+		meshWantedBytes: pick(MemoryFigure.MeshWantedBytes),
+		droppedMeshLevels: pick(MemoryFigure.DroppedMeshLevels),
+		shadowBytes: pick(MemoryFigure.ShadowBytes),
+		shadowLimitBytes: pick(MemoryFigure.ShadowLimitBytes),
+	};
+}
+
 function canvasPixels(): number | null {
 	const buffer = (globalThis as { __null3dMetrics?: ArrayBufferLike }).__null3dMetrics;
 	if (!buffer) return null;
@@ -150,6 +176,8 @@ run('demo-frames', async () => {
 		'without',
 		'walkers',
 		'shafts',
+		// A cost run's depth-prepass choice, where a sketch takes one.
+		'prepass',
 		// Holds the first frame until the scene's models stand, so a scene that fills in after its
 		// first frame is measured finished.
 		'grown',
@@ -218,6 +246,7 @@ run('demo-frames', async () => {
 	countingPageFrames = false;
 	const pageSeconds = (performance.now() - startedAt) / 1000;
 	const memory = gpuMemory();
+	const breakdown = memoryBreakdown();
 	const pixels = canvasPixels();
 	const canvasSize = { width: canvas.width, height: canvas.height };
 	const { preset, lowestTier, pixelRatio } = engine.quality;
@@ -290,6 +319,8 @@ run('demo-frames', async () => {
 		canvas: { ...canvasSize, pixelRatio, pixels },
 		// What the GPU holds for the scene, and how often the browser took the GPU away.
 		gpuMemory: memory,
+		// The same memory split into the backend's textures, buffers and meshes and the mesh limit.
+		memory: breakdown,
 		gpuLosses: metrics.gpuLosses,
 		cpuMs: metrics.cpuMs,
 		// Each thread's own busy time, so a cost run can read the sketch thread apart from the rest.
