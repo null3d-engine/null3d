@@ -637,10 +637,13 @@ const FIRST_USE_LIVE: ReadonlySet<ShaderFeature> = new Set(['picking']);
 
 /**
  * The other features' files that a feature's first use also downloads: the cloud tier draws over
- * the sky, so its page loads the sky's file too.
+ * the sky, so its page loads the sky's file too, and a lit or joined particle system also asks for
+ * the plain particle builds.
  */
 const FEATURE_EXTRAS: Partial<Record<ShaderFeature, readonly ShaderFeature[]>> = {
 	clouds: ['sky'],
+	lit_particles: ['particles'],
+	joined_particles: ['particles'],
 };
 
 /**
