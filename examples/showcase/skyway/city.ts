@@ -557,6 +557,10 @@ fn surface(input: SurfaceInput) -> Surface {
 	return {
 		fit(preset, lowest = false) {
 			lowestNow = lowest;
+			// On a live tier entry the ground's dry values must reach the core once: the wet surface's
+			// uniform writes are skipped while the tier lasts, and the core would otherwise keep the
+			// last rain and time and draw frozen rings over the stopped mirror.
+			if (lowest) surface.update(groundMaterial, 0);
 			// The tier draws no stains, casts no soft lamp shadows and lays no mask rules on the
 			// steel, and its lamp posts cast no shadow. The stains are made on the first frame
 			// outside the tier, so a tier start asks for no decal shaders.

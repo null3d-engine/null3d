@@ -2,6 +2,7 @@
 // no lamp-post shadows and no steel mask rules, and a skyline of the city's own towers alone.
 // These checks drive the real builders on a stand-in scene that records what they draw and switch.
 import { describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { createCity, groundWgsl } from './city';
 import { createFacades } from './facades';
 import { fittings, planSkyline } from './skyline';
@@ -53,8 +54,9 @@ interface RecordedMaterial {
 	options: Record<string, unknown>;
 	masked: boolean;
 	mapped: Record<string, unknown>[];
+	uniformWrites: [string, unknown][];
 	set(values: Record<string, unknown>): void;
-	setUniform(name: string, value: number): void;
+	setUniform(name: string, value: number | readonly number[]): void;
 	setMaps(values: Record<string, unknown>): void;
 	setSurfaceMasks(amounts: false | Record<string, number>): void;
 }
@@ -75,8 +77,11 @@ function world() {
 			options,
 			masked: active,
 			mapped: [],
+			uniformWrites: [],
 			set() {},
-			setUniform() {},
+			setUniform(name, value) {
+				material.uniformWrites.push([name, Array.isArray(value) ? [...value] : value]);
+			},
 			setMaps(values) {
 				material.mapped.push(values);
 			},
@@ -177,6 +182,7 @@ describe('the lowest quality tier of the city', () => {
 		surface: {
 			uniforms: { wet0: [0, 0, 0, 0], wet1: [0, 0, 0, 0], wet2: [0, 0, 0, 0] },
 			textures: { wetMirror: {} },
+			update() {},
 		},
 		apply() {},
 		setRain() {},
@@ -238,6 +244,55 @@ describe('the lowest quality tier of the city', () => {
 		city.fit('low', false);
 		expect(counters.decals).toBe(2);
 		expect(stains.every((batch) => batch.active === batch.count)).toBe(true);
+	});
+
+	it('writes the dry wet values once when the tier turns on and skips later updates', () => {
+		const { context, materials } = world();
+		const uniforms = { wet0: [0, 0, 0, 0], wet1: [0, 0, 0, 0], wet2: [0, 0.85, 0, 0] };
+		const wet = {
+			surface: {
+				uniforms,
+				textures: { wetMirror: {} },
+				update(material: RecordedMaterial, time: number) {
+					uniforms.wet2[0] = time;
+					material.setUniform('wet2', [...uniforms.wet2]);
+				},
+			},
+			apply() {},
+			setRain(value: number) {
+				uniforms.wet2[1] = value;
+			},
+		};
+		const city = createCity(
+			context as never,
+			{} as never,
+			partsWithout('signs'),
+			wet as never,
+			false,
+		);
+		const ground = materials[0] as RecordedMaterial;
+		const wetWrites = () =>
+			ground.uniformWrites
+				.filter(([name]) => name === 'wet2')
+				.map(([, value]) => value as number[]);
+		city.fit('low', false);
+		city.update(4);
+		expect(wetWrites().at(-1)).toEqual([4, 0.85, 0, 0]);
+		const written = wetWrites().length;
+
+		// A live tier entry after the rain has stopped writes dry values at time 0 once.
+		wet.setRain(0);
+		city.fit('low', true);
+		expect(wetWrites().slice(written)).toEqual([[0, 0, 0, 0]]);
+		const afterEntry = wetWrites().length;
+
+		// Later tier frames skip the wet-surface uniform writes.
+		city.update(5);
+		expect(wetWrites().length).toBe(afterEntry);
+
+		city.fit('low', false);
+		city.update(6);
+		expect(wetWrites().at(-1)).toEqual([6, 0, 0, 0]);
 	});
 
 	it('returns dry ground before it reads its water, rings or car mirror', () => {
@@ -492,18 +547,23 @@ describe('the lowest quality tier controller', () => {
 		expect(calls).toContain('shafts:true');
 	});
 
-	it('keeps the fog and shaft switches off while the tier lasts', () => {
+	it('keeps the fog, shaft and rain switches off while the tier lasts', () => {
 		const { cuts, calls, hud } = tierRig();
 		cuts.apply(true, 0.85);
 		calls.length = 0;
+		// A press starts from the HUD button's lit state; the tier turns it back off.
+		hud.on.fog = true;
 		cuts.fog(true);
 		expect(hud.on.fog).toBe(false);
 		expect(calls).not.toContain('show:fog:true');
+		hud.on.shafts = true;
 		cuts.shafts(true);
 		expect(hud.on.shafts).toBe(false);
 		expect(calls).not.toContain('shafts:true');
+		hud.on.rain = true;
 		cuts.rain(true);
 		expect(hud.on.rain).toBe(false);
+		expect(calls).toContain('hud:rain:false');
 		expect(calls).toContain('visible:false');
 		expect(calls).not.toContain('visible:true');
 	});
@@ -568,6 +628,20 @@ describe('the scene look that the tier switches', () => {
 			motionBlur: { shutter: 0.5 },
 			ssr: false,
 		});
+	});
+
+	it('wires the tier look and the lazy particle makers into the sketch', () => {
+		const sketch = readFileSync(new URL('./sketch.ts', import.meta.url), 'utf8');
+		for (const wire of [
+			'shadow: skywaySunShadow(tier),',
+			'post.set(skywayPostLook(tier, reflections));',
+			'...skywayLensMarks(tier, lensOff),',
+			'const look = skywayTierPost(lowest, reflections, lensOff);',
+			'if (!tier) await Promise.all([makeWeather(), makeAir()]);',
+			'if (!low) void makeAir();',
+			'if (on && !cuts?.lowest) void makeWeather();',
+		])
+			expect(sketch).toContain(wire);
 	});
 
 	it('keeps the local exposure gate shut in the tier and writes it outside', () => {
