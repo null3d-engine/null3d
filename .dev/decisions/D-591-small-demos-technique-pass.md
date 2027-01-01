@@ -96,8 +96,8 @@ light shafts, with the Ultra test's hero tile whole.
 
 ## Consequences
 
-- The picture references of every demo that changed are redrawn on the real GPU, on SwiftShader and
-  on the devices that draw them; they are owed to the Mac and CI runs.
+- The picture references of every demo that changed are redrawn on a Mac with an Apple GPU; the
+  SwiftShader references are drawn and accepted from CI's run, and no device draws these demos.
 - The recorded shader word list and the pipeline lists are recorded again on the final demos, since
   the new materials and lights add words.
 - D-592 records the lighter presets that fifteen small demos draw on SwiftShader.
