@@ -386,9 +386,11 @@ mod ids {
         pub CLOUD_SHADOW_VIEW = CLOUD_NOISE + 1, 1;
         /// The texels that the map binds in the place of the noise field and of the sky's tables.
         pub CLOUD_SHADOW_FIELD = CLOUD_SHADOW_VIEW + 1, 2;
+        /// The textures that the layered clouds store their shapes and their light in.
+        pub CLOUD_STORES = CLOUD_SHADOW_FIELD + 2, crate::cloud_stores::TEXTURES;
         /// The automatic exposure's cells, its texel, which the final pass reads, and its stored
         /// texel.
-        pub EXPOSURE_CELLS = CLOUD_SHADOW_FIELD + 2, 1;
+        pub EXPOSURE_CELLS = CLOUD_STORES + crate::cloud_stores::TEXTURES, 1;
         pub EXPOSURE_TEXEL = EXPOSURE_CELLS + 1, 1;
         pub EXPOSURE_STORED = EXPOSURE_TEXEL + 1, 1;
         /// The grid of counts that the bounce light's measure draws.
@@ -1141,6 +1143,7 @@ impl CpuCulledRenderer {
                 groups: ids::SKY_GROUPS,
                 noise: ids::CLOUD_NOISE,
                 noise_sampler: ids::CLOUD_SAMPLER,
+                stores: ids::CLOUD_STORES,
             }),
             cloud_shadow: CloudShadowPass::new(
                 CloudShadowIds {
@@ -2264,7 +2267,7 @@ impl CpuCulledRenderer {
             self.graph.clouds_on(),
         );
         self.physical_sky
-            .request_pipeline(&mut self.pipelines, self.settings.physical_sky().is_some());
+            .request_pipeline(&mut self.pipelines, &self.settings);
         self.cloud_shadow
             .request_pipeline(&mut self.pipelines, self.settings.cloud_shadows().is_some());
         // A pick's resolve pass draws one triangle over the render size, after the id pass.
@@ -2540,8 +2543,9 @@ impl CpuCulledRenderer {
             .record_light_images(list, array, probe_layers)?;
         self.settings
             .record_land_shadow(list, arena, ids::SHADOWS, camera)?;
+        let bubbles = self.physical_sky.cloud_bubbles();
         self.cloud_shadow
-            .record(list, arena, &self.settings, camera, |id| {
+            .record(list, arena, &self.settings, camera, bubbles, |id| {
                 input.draws && self.pipelines.built(id, input.pipelines_built)
             })?;
         self.graph.set_probe_filter(self.settings.probes().filter());

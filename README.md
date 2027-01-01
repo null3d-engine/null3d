@@ -205,7 +205,8 @@ flowchart LR
 2. **The Rust core works in parallel.** Job workers update transforms, sample animation and cull objects over flat arrays, with SIMD instructions that work on several numbers at once. Then they record binary draw lists.
 3. **One worker owns the GPU.** The render worker replays the draw lists and runs no sketch code, so a garbage-collection pause in your code does not hold up the GPU.
 
-On WebGPU, the GPU then culls the objects and counts the draws itself. The core's WebAssembly file stays under 578 KB after Brotli compression on WebGPU and under 564 KB on WebGL2, and the build fails a larger one. [Architecture: threads and the frame](https://null3d.dev/docs/concepts/architecture/) explains each part.
+On WebGPU, the GPU then culls the objects and counts the draws itself. The core's WebAssembly file stays under 579 KB after Brotli compression on WebGPU and under 566 KB on WebGL2, and the build fails a larger one. [Architecture: threads and the frame](https://null3d.dev/docs/concepts/architecture/) explains each part.
+
 ## Where it runs
 
 A null3D scene runs in every current browser on computers, tablets and phones, and you write no code for a browser or a GPU. At startup the engine tests what the browser can do and picks its GPU path. Four [quality presets](https://null3d.dev/docs/concepts/quality-presets/) and dynamic resolution then fit the work to the device. On phones and tablets, the engine lowers its settings when frames take too long.

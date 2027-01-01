@@ -628,8 +628,10 @@ mod ids {
         pub CLOUD_SHADOW_VIEW = CLOUD_NOISE + 1, 1;
         /// The texels that the map binds in the place of the noise field and of the sky's tables.
         pub CLOUD_SHADOW_FIELD = CLOUD_SHADOW_VIEW + 1, 2;
+        /// The textures that the layered clouds store their shapes and their light in.
+        pub CLOUD_STORES = CLOUD_SHADOW_FIELD + 2, crate::cloud_stores::TEXTURES;
         /// The views of the layers that hold the highest casters of the sun's cascades.
-        pub SUN_REACH_VIEWS = CLOUD_SHADOW_FIELD + 2, crate::sun_reach::LAYERS;
+        pub SUN_REACH_VIEWS = CLOUD_STORES + crate::cloud_stores::TEXTURES, crate::sun_reach::LAYERS;
         /// The texel that a full-screen pass without an input image reads, and the one that it
         /// binds in place of the scene's depth when it reads none.
         pub BLANK_PASS_COLOR = SUN_REACH_VIEWS + crate::sun_reach::LAYERS, 1;
@@ -1633,6 +1635,7 @@ impl GpuDrivenRenderer {
                 groups: ids::SKY_GROUPS,
                 noise: ids::CLOUD_NOISE,
                 noise_sampler: ids::CLOUD_SAMPLER,
+                stores: ids::CLOUD_STORES,
             }),
             cloud_shadow: CloudShadowPass::new(
                 CloudShadowIds {
@@ -2701,7 +2704,7 @@ impl GpuDrivenRenderer {
             self.graph.clouds_on(),
         );
         self.physical_sky
-            .request_pipeline(&mut self.pipelines, self.settings.physical_sky().is_some());
+            .request_pipeline(&mut self.pipelines, &self.settings);
         self.cloud_shadow
             .request_pipeline(&mut self.pipelines, self.settings.cloud_shadows().is_some());
         let soft = shadow
@@ -3127,8 +3130,9 @@ impl GpuDrivenRenderer {
             .record_light_images(list, array, probe_layers)?;
         self.settings
             .record_land_shadow(list, arena, ids::SHADOWS, sky_camera)?;
+        let bubbles = self.physical_sky.cloud_bubbles();
         self.cloud_shadow
-            .record(list, arena, &self.settings, sky_camera, |id| {
+            .record(list, arena, &self.settings, sky_camera, bubbles, |id| {
                 input.draws && self.pipelines.built(id, input.pipelines_built)
             })?;
         self.graph.set_probe_filter(self.settings.probes().filter());

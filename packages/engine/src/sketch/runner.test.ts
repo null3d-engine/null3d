@@ -9322,19 +9322,19 @@ describe('SketchRunner and quality presets', () => {
 	it(
 		"counts a round's CPU work across the threads that run the sketch's step and the draw",
 		async () => {
-			/** The first round's CPU work, where the sketch's step takes 6 ms and the draw 6 ms. */
+			/** The first round's CPU work, where the sketch's step takes 12 ms and the draw 12 ms. */
 			const cpuMs = async (threads: SketchCore['threads']) => {
 				const { runner, control, context, updates, metrics, stopDrawing } = await start(
 					() => ({
 						onUpdate: () => {
-							const until = performance.now() + 6;
+							const until = performance.now() + 12;
 							while (performance.now() < until);
 						},
 					}),
 					{ calibrateOnCall: true },
 					{
 						quality: FIRST_RUN,
-						drawing: { presentedMs: 16, completedMs: 16, drawMs: 6 },
+						drawing: { presentedMs: 16, completedMs: 16, drawMs: 12 },
 						threads,
 					},
 				);
@@ -9351,14 +9351,14 @@ describe('SketchRunner and quality presets', () => {
 				}
 			};
 			// One thread runs both, so their times add up.
-			expect(await cpuMs([['sketch-worker', [Role.Sketch, Role.Render]]])).toBeGreaterThan(11);
-			// Each runs on its own thread, so the larger counts.
+			expect(await cpuMs([['sketch-worker', [Role.Sketch, Role.Render]]])).toBeGreaterThan(23);
+			// Each runs on its own thread, so the larger counts. A busy machine adds a few milliseconds.
 			expect(
 				await cpuMs([
 					['sketch-worker', [Role.Sketch]],
 					['render-worker', [Role.Render]],
 				]),
-			).toBeLessThan(10);
+			).toBeLessThan(20);
 		},
 		scaledBudget(30_000),
 	);

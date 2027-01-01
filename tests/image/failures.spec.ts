@@ -44,7 +44,8 @@ function consoleErrors(page: Page, fragment: string): string[] {
 /**
  * Rewrites the job worker's script so that job worker 0 fails inside the job system: its clock,
  * which the core reads around each chunk of a parallel loop, throws once after some reads. The
- * worker then dies holding a chunk, as a trap in the core leaves it.
+ * worker then dies holding a chunk, as a trap in the core leaves it. It tells the page first, whose
+ * wait for the report starts there.
  */
 async function failingJobWorker(page: Page): Promise<void> {
 	await page.context().route(/\/job-worker[^/]*\.(js|ts)(\?|$)/, async (route) => {
@@ -53,7 +54,10 @@ async function failingJobWorker(page: Page): Promise<void> {
 			const now = performance.now.bind(performance);
 			let reads = 0;
 			performance.now = () => {
-				if (++reads === 40) throw new Error('job worker 0 failed on purpose');
+				if (++reads === 40) {
+					new BroadcastChannel('job-fault').postMessage('thrown');
+					throw new Error('job worker 0 failed on purpose');
+				}
 				return now();
 			};
 		}\n`;
@@ -183,8 +187,9 @@ for (const mode of THREADED_MODES) {
 		page,
 	}) => {
 		// The engine starts job workers only once its frames show enough parallel work, and a slow
-		// GPU draws those frames slowly: the page waits for one before its own wait for the failure,
-		// so a slow run reports late rather than not at all.
+		// GPU draws those frames slowly. On a busy machine the sketch thread can also run most of the
+		// work itself, so the first worker reaches its fault late. The page waits for the fault before
+		// its own wait for the report, so a slow run reports late rather than not at all.
 		test.setTimeout(150_000);
 		await failingJobWorker(page);
 		await page.goto(`failures.html?case=job-fault&jobs=2&${mode.query}`);

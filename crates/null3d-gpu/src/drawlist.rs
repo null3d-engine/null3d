@@ -938,7 +938,8 @@ pub mod layout {
     /// [`CLOUDS_ATMOSPHERE`]'s tables, so the shared cloud module names one set of bindings.
     pub const CLOUDS: u32 = 72;
     /// Group 1 of the physical sky's volumetric cloud draw: its values block and tables exactly as
-    /// [`ATMOSPHERE`] binds them, then the cloud noise atlas and its sampler at bindings 6 and 7.
+    /// [`ATMOSPHERE`] binds them, then the cloud noise atlas and its sampler at bindings 6 and 7. The
+    /// layered clouds bind their stores at binding 2, in the place of the multiple scattering table.
     pub const CLOUDS_ATMOSPHERE: u32 = 73;
     /// Group 2 of the camera's cloud step and of its cloud draw over the sky: the step's uniform
     /// block at binding 0, a history of the clouds at 1, which the step reads with the linear
@@ -2534,6 +2535,13 @@ pub mod template {
     /// The map of the shadows that the layered clouds cast (see `null3d_render::cloud_shadow`): one
     /// triangle, from the map's own values and the group of the layered clouds' draw.
     pub const CLOUD_SHADOW_LAYERS: u32 = 125;
+    /// The shapes of the layered clouds' towers (see `null3d_render::cloud_stores`): one triangle
+    /// over a texture, which reads nothing.
+    pub const CLOUD_BUBBLES: u32 = 139;
+    /// The light that the layered clouds store: rows of tiles, whose first vertex names the first row. It
+    /// reads the group of the layered clouds' draw at index 1, and binds it at index 0 too, which
+    /// the shader leaves alone.
+    pub const CLOUD_LIGHT: u32 = 142;
     /// [`BACKGROUND_ATMOSPHERE`] with a map of the real stars. Its group has the layout
     /// [`CLOUDS_ATMOSPHERE`](super::layout::CLOUDS_ATMOSPHERE), with the star map in the place of
     /// the clouds' noise.
@@ -2643,11 +2651,11 @@ pub mod template {
     /// The first template of custom materials: each compiled custom material's WGSL has its own
     /// template from here up, which the thread that draws receives from the sketch. The engine's
     /// own templates take ids below it.
-    pub const CUSTOM_FIRST: u32 = 142;
+    pub const CUSTOM_FIRST: u32 = 143;
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 141] = [
+    pub const NAMES: [(&str, u32); 143] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2764,6 +2772,8 @@ pub mod template {
         ("BACKGROUND_CLOUD_LAYERS", BACKGROUND_CLOUD_LAYERS),
         ("CLOUD_MARCH_LAYERS", CLOUD_MARCH_LAYERS),
         ("CLOUD_SHADOW_LAYERS", CLOUD_SHADOW_LAYERS),
+        ("CLOUD_BUBBLES", CLOUD_BUBBLES),
+        ("CLOUD_LIGHT", CLOUD_LIGHT),
         ("BACKGROUND_ATMOSPHERE_STARS", BACKGROUND_ATMOSPHERE_STARS),
         (
             "BACKGROUND_CLOUD_LAYERS_HISTORY",
@@ -3081,6 +3091,11 @@ pub mod groups {
         (
             template::CLOUD_SHADOW_LAYERS,
             &[&[layout::BACKGROUND_LAYER], &[layout::CLOUDS_ATMOSPHERE]],
+        ),
+        (template::CLOUD_BUBBLES, &[]),
+        (
+            template::CLOUD_LIGHT,
+            &[&[layout::CLOUDS_ATMOSPHERE], &[layout::CLOUDS_ATMOSPHERE]],
         ),
         (template::SUN_REACH, &[&[layout::SUN_REACH]]),
         (template::UPSCALE_CONVERT, own!(layout::TAA)),
@@ -4316,7 +4331,7 @@ mod tests {
 
     #[test]
     fn engine_templates_have_unique_ids_below_the_custom_ones() {
-        assert_eq!(template::CUSTOM_FIRST, 142);
+        assert_eq!(template::CUSTOM_FIRST, 143);
         let mut ids: Vec<u32> = typescript_constants()
             .lines()
             .filter_map(|line| line.strip_prefix("export const TEMPLATE_"))
