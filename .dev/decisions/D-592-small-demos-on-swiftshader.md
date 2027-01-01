@@ -96,10 +96,12 @@ Medium at most, the demo draws the 2,048-texel tile and three cascades of 2,048 
 `preset-mode-demo-vegetation-wind` and `preset-mode-demo-impostors` spread their demo's
 `swiftShaderSwitches`, so they drew Low on SwiftShader too. At Low the demo's page draws the
 preset's own mode, which is FXAA, and the preset-mode test names `antialias=preset`, so both tests
-of each scene drew one picture. The two preset-mode tests now take `preset=medium` on SwiftShader
-in place of the demo's `preset=low`: Medium keeps the preset's own FXAA that the test shows, and
-draws a picture apart from the demo's Low, with fewer cascades and lighter shading than the High
-picture that `tests/shard-times.json` records for them at 140 s and 25 s on WebGL2.
+of each scene drew one picture. The WebGPU and WebGL2 preset-mode pictures now take `preset=medium`
+on SwiftShader in place of the demo's `preset=low`: Medium keeps the preset's own FXAA that the
+test shows, and draws a picture apart from the demo's Low, with fewer cascades and lighter shading
+than the High picture that `tests/shard-times.json` records for them at 140 s and 25 s on WebGL2.
+The compatibility variants keep the demo's `preset=low`, so both compatibility pages draw Low and
+each variant shares its demo's compatibility picture.
 
 ### The tests that open a demo at Low
 
@@ -110,11 +112,11 @@ and its loading card settles on the analytic sky within the wait.
 
 ## Decision
 
-The fifteen demos in the table take the switches it names in `examples/demos.ts`, and the two
-preset-mode tests of `vegetation-wind` and `impostors` take `preset=medium` on SwiftShader in
-`tests/image/manifest.ts`. The harness adds them only in the `chromium-swiftshader` environment.
-The real GPU, other browsers and the devices keep the High picture, and the SwiftShader pictures
-are owed to CI's own drawing.
+The fifteen demos in the table take the switches it names in `examples/demos.ts`, and the WebGPU
+and WebGL2 preset-mode tests of `vegetation-wind` and `impostors` take `preset=medium` on
+SwiftShader in `tests/image/manifest.ts`, while their compatibility variants keep the demo's Low.
+The harness adds them only in the `chromium-swiftshader` environment. The real GPU, other browsers
+and the devices keep the High picture, and the SwiftShader pictures are owed to CI's own drawing.
 
 ## Consequences
 

@@ -1249,13 +1249,14 @@ function presetModeTests(): ImageTest[] {
 	const lineSize = [LINE_IMAGE.width, LINE_IMAGE.height] as const;
 	// A test's scene in the preset's mode, where the scene blends or has an effect that needs HDR
 	// color. That moves compatibility mode to HDR color with FXAA even when the page asks for MSAA,
-	// so both pages draw one picture there, and the test's own reference holds it.
-	const hdrInCompat = (test: ImageTest): ImageTest[] => {
+	// so both pages draw one picture there, and the test's own reference holds it. `compat` gives
+	// the compatibility test its own entry when its SwiftShader switches differ from the others'.
+	const hdrInCompat = (test: ImageTest, compat: ImageTest = test): ImageTest[] => {
 		const name = `preset-mode-${test.name}`;
 		const switches = [...(test.switches ?? []), ...own];
 		return [
 			{ ...test, name, switches, tiers: ['webgpu', 'webgl2'] },
-			{ ...test, name: `${name}-compat`, switches, tiers: ['compat'], reference: test.name },
+			{ ...compat, name: `${name}-compat`, switches, tiers: ['compat'], reference: test.name },
 		];
 	};
 	return [
@@ -1335,12 +1336,14 @@ function presetModeTests(): ImageTest[] {
 			const test = demoTest(demo);
 			// A demo whose own picture draws Low on SwiftShader (D-592) would give its preset-mode
 			// test Low too, where `antialias=preset` and the demo's page both draw Low's FXAA and the
-			// two pictures would be the same. Medium keeps the preset's own FXAA and draws a
-			// different picture from the demo's Low, still lighter than High.
+			// two pictures would be the same. The WebGPU and WebGL2 preset-mode picture takes Medium
+			// instead, which keeps the preset's own FXAA and draws a different picture from the
+			// demo's Low, still lighter than High. The compatibility variant keeps the demo's Low
+			// switches, so it draws and shares the demo's compatibility picture.
 			const swiftShaderSwitches = test.swiftShaderSwitches?.map((entry) =>
 				entry === 'preset=low' ? 'preset=medium' : entry,
 			);
-			return hdrInCompat({ ...test, ...(swiftShaderSwitches && { swiftShaderSwitches }) });
+			return hdrInCompat({ ...test, ...(swiftShaderSwitches && { swiftShaderSwitches }) }, test);
 		}),
 	];
 }
