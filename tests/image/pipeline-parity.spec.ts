@@ -20,13 +20,13 @@ interface ParityResult {
 	error?: string;
 	tier: string;
 	conditions: unknown;
-	list: { commands: StoredCommand[]; softSun?: true } | null;
+	list: { commands: StoredCommand[]; lateCode?: number } | null;
 	firstFramePipelines: number | null;
 	firstFrameProgress?: { done: number; total: number; unit: string };
 	writesBeforeLoss: number;
 	gpuLosses: number;
 	framesAfterLoss: number;
-	listAfterLoss: { commands: StoredCommand[]; softSun?: true } | null;
+	listAfterLoss: { commands: StoredCommand[]; lateCode?: number } | null;
 	writes: number[];
 	failures: string[];
 }

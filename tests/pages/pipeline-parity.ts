@@ -34,7 +34,7 @@ interface StoredCommand {
 /** What the engine stores for a sketch: the start's conditions and its pipeline list. */
 interface Stored {
 	conditions: unknown;
-	list: { commands: StoredCommand[]; softSun?: true };
+	list: { commands: StoredCommand[]; lateCode?: number };
 }
 
 /** The stored pipelines of the page's sketch, or null while there are none. */
