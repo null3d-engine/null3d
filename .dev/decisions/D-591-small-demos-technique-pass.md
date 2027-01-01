@@ -6,7 +6,7 @@ Summary: The small demos show the techniques that the second AAA pass brought: t
 translucency demo, haze in the sky's color, local mist in the light shafts, wet surfaces and puddle
 rings with soft lamps, stains, gloss films and surface masks, and ember lights in the fire. The Ultra
 hero test draws the 4,096-texel hero tile on the software GPU at Low, with the page's shadow memory
-raised to 80 MiB, and the two new demos draw within the default 60 s wait.
+raised to 72 MiB, and the two new demos draw within the default 60 s wait.
 
 ## Question
 
@@ -84,8 +84,9 @@ shade under the translucent garden; the haze takes the sky's color so the far la
 a gray band; the mist boxes sit in the shafts among the trunks; the wet street reflects the lamps
 and rings in the rain; the soft lamp shadows loosen with distance; damp stains gloss the plaster
 while grime keeps the stone matte; the brick mask wears the edges and darkens the mortar; and the
-embers light the stones they pass. The software GPU's pictures draw the same look at Low, with the
-Ultra test's hero tile whole.
+embers light the stones they pass. The software GPU's pictures keep each demo's technique at the
+lighter preset that D-592 lists: Low for most, and Medium without MSAA for the hero shadow and the
+light shafts, with the Ultra test's hero tile whole.
 
 ## Consequences
 

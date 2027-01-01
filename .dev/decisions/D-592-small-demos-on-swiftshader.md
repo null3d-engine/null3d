@@ -77,7 +77,7 @@ no lighter preset keep their High picture on SwiftShader.
   `tests/shard-times.json`, and `bun run test:browser-times --write --add --run <id>` writes them
   from a run.
 
-### The hero shadow's two SwiftShader pictures
+### The hero shadow's three SwiftShader pictures
 
 Before, `demo-hero-shadow` (the demo's own test, Low on SwiftShader with the preset's 1,024-texel
 hero tile), `demo-hero-shadow-tile-1024` (Low, `?heroTile=1024`) and `demo-hero-shadow-ultra` (Low,
