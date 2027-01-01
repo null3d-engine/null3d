@@ -1,6 +1,6 @@
 # D-180: One module per renderer feature
 
-Status: decided by the owner, and under way before 1.0. Built: the recorded frames of step 1, the shared helpers of step 2 (one per-compile cache, one built-state update and one clamp sampler), and the ids of step 3: each pass takes its ids from one row, both builders take the shared passes' ids through one function, and a test checks that no two ranges overlap. Task: code review findings M-9, R-16, R-17 and GPU-8.
+Status: decided by the owner, and under way before 1.0. Built: the recorded frames of step 1, the shared helpers of step 2 (one per-compile cache, one built-state update and one clamp sampler), and the ids of step 3: each pass takes its ids from one row, both builders take the shared passes' ids through one function, and a test checks that no two ranges overlap. The templates of step 4: both backends read one list of rows, and a test compares it with the shader manifest. Task: code review findings M-9, R-16, R-17 and GPU-8.
 
 Summary: Each frame-graph step gets one module behind one internal trait, with GPU ids from one table and one template descriptor for both GPU paths. A feature touches 20 to 30 places in `frame_graph.rs` and four hand-kept tables, where 200 of 305 renderer conflict hunks (66%) fell. The twelve landings take about 14 helper-days.
 
@@ -208,28 +208,31 @@ The ids stay numbers that the compiler works out. Nothing allocates at run time,
 
 ### 4. One template descriptor for both GPU paths
 
-The Rust template numbers move into the `named!` macro of `drawlist.rs`, one template per line. The macro writes the constants and the list that gives the TypeScript constants together, as it does for the formats, the layouts and the flags, so no list repeats a name.
+The Rust template numbers stand in the `named!` macro of `drawlist.rs`, one template per line. The macro writes the constants and the list that gives the TypeScript constants together, as it does for the formats, the layouts and the flags, so no list repeats a name.
 
-A new file, `packages/engine/src/gpu/templates.ts`, holds one row per engine template:
+`packages/engine/src/gpu/templates.ts` holds one row per render pipeline template that both paths draw:
 
 ```ts
-export interface TemplateRow {
-	readonly id: number; // a TEMPLATE_ constant
-	readonly label: string;
-	readonly shader: keyof DeviceShaders;
-	readonly pipeline: string;
-	readonly kind: 'mesh' | 'fullscreen' | 'particles' | 'lines';
-	readonly layouts: readonly number[]; // WebGPU bind group layouts
-	readonly meshLocations?: readonly number[];
-	readonly flags?: number; // own prepass, depth fragment, development only
-	/** Where WebGL2 has no such template, the reason and its fallback. */
-	readonly webgl2Fallback?: string;
-}
+{
+	template: TEMPLATE_DOF_SETUP,
+	label: 'dof setup',
+	shader: 'dof',
+	pipeline: 'setup',
+	layouts: [LAYOUT_EFFECT],
+},
 ```
 
-`webgpu/pipelines.ts` defines its templates from the rows, and `webgl2/programs.ts` builds its programs from the same rows. Details that only one backend has, such as a blend state for two targets, stay in that backend. The `HDR_FEATURES` set moves into the shader manifest as an `hdr = true` flag on the first-use entry.
+The templates that only WebGPU draws stand in `webgpu/templates.ts`, so a page on WebGL2 does not download their rows. The row's type takes only a shader of the device's set and a pipeline of that shader. Other fields name the mesh locations that the template reads, its own records, and how it draws the prepass. `meshPrepass`, `objects` and `early` say what the WebGL2 backend does with it.
 
-A unit test compares the two paths. Every `TEMPLATE_` constant, apart from the compute templates and `CUSTOM_FIRST`, has exactly one row. Each row's shader exists in both paths' device shaders, or the row names its WebGL2 fallback, as the multisampled `_MS` templates do. Each layout id exists. So the unit tests find a template on one path only, before any image test runs.
+`webgpu/pipelines.ts` defines its templates from the rows, and `webgl2/programs.ts` builds its programs from the same rows. Details that only one backend has, such as a blend state for two targets, stay in that backend. Which features move the 8-bit path to HDR color is an `hdr = true` flag on the feature's `first_use` table in the shader manifest.
+
+`template-parity.test.ts` checks the rows:
+
+- Every `TEMPLATE_` constant, apart from the compute templates and `CUSTOM_FIRST`, has exactly one row.
+- Each row's pipeline is in the shader manifest. The row stands in the WebGPU file exactly where the manifest gives its shader no GLSL build.
+- The layouts are those that Rust's mock backend allows.
+
+So the unit tests find a template on one path only, before any image test runs.
 
 `generated/gpu.ts` stays in git, as [D-105](D-105-generated-files-out-of-git.md) decided. Its conflicts become regenerate-only: take main's copy and run the Rust tests that write it, as the merge rule for generated files already says.
 

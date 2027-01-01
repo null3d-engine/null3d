@@ -3626,6 +3626,16 @@ mod tests {
     }
 
     #[test]
+    fn every_engine_template_has_an_id_of_its_own_below_the_custom_ones() {
+        let mut ids: Vec<u32> = template::NAMES.iter().map(|&(_, id)| id).collect();
+        ids.sort_unstable();
+        let templates = ids.len();
+        ids.dedup();
+        assert_eq!(ids.len(), templates);
+        assert_eq!(ids.last(), Some(&template::CUSTOM_FIRST));
+    }
+
+    #[test]
     fn every_engine_template_names_the_groups_the_mock_judges() {
         for &(name, id) in template::NAMES
             .iter()

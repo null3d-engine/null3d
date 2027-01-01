@@ -98,6 +98,8 @@ pub struct FirstUseFeatures {
     /// value. The moment layer's pass uses the outline mask's value this way, so the outline
     /// mask's own builds keep their device modules (decision record D-261).
     pub limited: u32,
+    /// The features that move a device on the 8-bit path to HDR color, by name.
+    pub hdr: BTreeSet<String>,
 }
 
 /// The character that joins the names of the features that a build needs, in the key of its files.
