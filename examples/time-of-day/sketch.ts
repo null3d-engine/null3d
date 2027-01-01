@@ -102,7 +102,13 @@ export default defineSketch(async (ctx) => {
 			Object.assign(sky.atmosphere, day.atmosphere);
 			scene.setBackground(sky);
 			followDay(sun, day);
-			scene.setFog({ ...day.fog, density: 0.0008, height: 0, heightFalloff: 0.05 });
+			// No fog color: the haze takes the hour's sky color, so the sea meets each hour's sky.
+			scene.setFog({
+				density: 0.0008,
+				height: 0,
+				heightFalloff: 0.05,
+				sunGlow: day.fog.sunGlow,
+			});
 		},
 	};
 });

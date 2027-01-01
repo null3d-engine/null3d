@@ -6,31 +6,22 @@
 import { defineSketch, type MeshOptions, math, timeOfDay, vec3 } from '@null3d/engine';
 import { grounded, interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
-import { createBed, SOIL, tulipLeaf, tulipPlaces } from './bed';
+import {
+	ACROSS,
+	ALONG,
+	createBed,
+	LENGTH,
+	PETALS,
+	petal,
+	SOIL,
+	tulipLeaf,
+	tulipPlaces,
+} from './bed';
 
-/** Petals per head, the grid of each petal, and a petal's length and width, in metres. */
-const [PETALS, ACROSS, ALONG, LENGTH, WIDTH] = [6, 8, 14, 0.085, 0.06];
 /** The petals' colors as linear values, three at a time: red, yellow, white, purple and orange. */
 const HUES = [0.8, 0.03, 0.06, 0.95, 0.65, 0.04, 0.9, 0.88, 0.82, 0.45, 0.05, 0.6, 1, 0.25, 0.02];
 /** The bud's green, and the tulips along and across the bed. */
 const [BUD, ROWS, COLUMNS] = [[0.1, 0.3, 0.05], 6, 12] as const;
-
-/** The point of petal `p` at (u, v), with u across it from -1 to 1 and v from its base to its tip. */
-function petal(out: number[], p: number, u: number, v: number, open: number): number[] {
-	// The petal's spine leans out more as it rises, and far more when the tulip opens.
-	let [r, y] = [0.006 - (p % 2) * 0.002, 0];
-	for (let i = 0; i < 8; i++) {
-		const lean = math.lerp(-0.3, 0.15, open) + math.lerp(0.6, 1.1, open) * ((i + 0.5) / 8) * v;
-		r += (Math.sin(lean) * LENGTH * v) / 8;
-		y += (Math.cos(lean) * LENGTH * v) / 8;
-	}
-	// The petal is widest past its middle, and cupped: its edges curl in toward the axis.
-	const width = WIDTH * Math.sin(Math.PI * (0.1 + 0.82 * v)) ** 0.7;
-	r += (1 - u * u) * width * math.lerp(0.25, 0.1, open);
-	const [x, phi] = [u * width * 0.5, (p / PETALS) * 2 * Math.PI];
-	const [cos, sin] = [Math.cos(phi), Math.sin(phi)];
-	return vec3.set(out, r * cos - x * sin, y, r * sin + x * cos);
-}
 
 export default defineSketch(async (ctx) => {
 	const { scene, assets, geometry, materials, post, time } = ctx;
@@ -38,7 +29,8 @@ export default defineSketch(async (ctx) => {
 	const day = timeOfDay(8.6, { heading: -2.5, model: 'physical' });
 	scene.setBackground({ atmosphere: { ...day.atmosphere, cloudCoverage: 0.35 } });
 	const skyLight = assets.skyEnvironment();
-	scene.setFog({ color: day.fog.color, density: 0.006, sunGlow: day.fog.sunGlow });
+	// No fog color, so the haze behind the garden takes the morning sky's color.
+	scene.setFog({ density: 0.006, sunGlow: day.fog.sunGlow });
 	post.set({
 		exposure: day.exposure * 1.9,
 		bloom: { intensity: 0.12, threshold: 1 },

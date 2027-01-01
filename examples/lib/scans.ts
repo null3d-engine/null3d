@@ -4,7 +4,7 @@
 // a step need no texture coordinates of their own, and a scan never stretches down a side. The color
 // that a surface takes sets its tone, and the scan gives the light and dark, the relief, the
 // roughness and the joints.
-import type { Material, SketchContext, Texture } from '@null3d/engine';
+import type { Material, SketchContext, StandardWetness, Texture } from '@null3d/engine';
 import { sampleUrl } from './samples';
 
 /** The arrays of one family of scans: the town's surfaces, or the garden's ground and rock. */
@@ -217,6 +217,8 @@ export interface ScanSurface {
 	readonly vertexColors?: boolean;
 	/** The share of the scene's environment light that the surface takes. The default is 1. */
 	readonly envIntensity?: number;
+	/** Rain wetness and a waterline band, which the engine applies after the surface function. */
+	readonly wetness?: StandardWetness;
 	/** True draws both faces. */
 	readonly doubleSided?: boolean;
 }
@@ -239,6 +241,7 @@ export function scanSurface(
 		vertexColors: look.vertexColors ?? true,
 		doubleSided: look.doubleSided ?? false,
 		...(look.envIntensity !== undefined && { envIntensity: look.envIntensity }),
+		...(look.wetness !== undefined && { wetness: look.wetness }),
 		uniforms: {
 			mean: [...scan.mean],
 			repeats: 1 / (look.tile ?? scan.tile),

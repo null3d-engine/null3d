@@ -1,8 +1,10 @@
 // Light shafts: a path through an old beech wood at golden hour. The fog is volumetric, so the low
 // sun's light falls through the gaps between the trunks in rays, and the trunks' shadows cut dark
-// lanes through the mist. The sun stands still, so the rays keep their places while the camera moves.
-// The fog's density and height falloff say where the air holds mist; its volumetric option lights it.
-// The wood itself, its floor, trees, ferns and rocks, is in wood.ts.
+// lanes through the mist. Two boxes of local mist hold thicker air along the path, and drift and
+// billow with their own noise, while the air around them stays thinner. The sun stands still, so
+// the rays keep their places while the camera moves. The fog's density and height falloff say where
+// the air holds mist; its volumetric option lights it. The wood itself, its floor, trees, ferns and
+// rocks, is in wood.ts.
 import { defineSketch, timeOfDay, vec3 } from '@null3d/engine';
 import { type CameraBounds, keepInside } from '../lib/cinematic';
 import { interact } from '../lib/interact';
@@ -56,6 +58,26 @@ export default defineSketch(async (ctx) => {
 		height: 0,
 		heightFalloff: 0.1,
 		volumetric: { intensity: SHAFT, anisotropy: 0.7, distance: 60 },
+		// Local mist along the path: two low boxes whose edges fade, whose density wanders with noise
+		// and drifts slowly across the sun's rays.
+		volumes: [
+			{
+				center: [0.3, 1.4, -2],
+				size: [8, 3, 14],
+				density: 0.02,
+				softness: 1.5,
+				noise: 0.55,
+				drift: [0.25, 0, 0.05],
+			},
+			{
+				center: [0, 1.7, -22],
+				size: [9, 3.4, 16],
+				density: 0.018,
+				softness: 1.6,
+				noise: 0.6,
+				drift: [0.2, 0, -0.04],
+			},
+		],
 	});
 	const camera = scene.createPerspectiveCamera({ fov: 52, far: 1500, position: [0, 1.7, 14] });
 	camera.lookAt(...TARGET);

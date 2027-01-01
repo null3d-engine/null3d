@@ -45,7 +45,8 @@ export default defineSketch(async (ctx) => {
 		atmosphere: { ...day.atmosphere, cloudCoverage: 0.35, aerialPerspective: 1 },
 	});
 	const skyLight = assets.skyEnvironment();
-	scene.setFog({ ...day.fog, density: 0.008, sunGlow: 0.5 });
+	// No fog color, so the haze beyond the keep takes the sky's color.
+	scene.setFog({ density: 0.008, sunGlow: 0.5 });
 	scene.createDirectionalLight({
 		...day.light,
 		castShadows: true,

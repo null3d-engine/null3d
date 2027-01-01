@@ -41,8 +41,8 @@ export default defineSketch(async (ctx) => {
 	shade();
 	quality.onChange(shade);
 	const skyLight = assets.skyEnvironment();
+	// No fog color: the haze takes the sky's color in each direction, so the far ridges meet the sky.
 	scene.setFog({
-		color: day.fog.color,
 		density: 0.0009,
 		heightFalloff: 0.02,
 		sunGlow: day.fog.sunGlow,

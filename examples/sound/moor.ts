@@ -1,7 +1,7 @@
 // The moor of the sound demo: low rolling land under a ring of far hills, a ring of weathered standing
 // stones in the middle, and a brook that winds across the moor past them between reeds and cobbles.
 // The brook gives two things: a flat ribbon of water to draw, and the points along it that its sound
-// comes from. The land and the stones wear scanned moss and rock.
+// comes from. The land and the stones wear scanned moss and rock, soaked by the storm's rain.
 
 import { type Mesh, math, type PerspectiveCamera, type SketchContext } from '@null3d/engine';
 import { createGrass, swayDistanceFor } from '@null3d/grass';
@@ -120,6 +120,8 @@ export async function buildMoor(
 			drift: 0.6,
 			relief: 1.5,
 			roughness: 0.8,
+			// The storm soaks the moss and darkens it, glossing its high points.
+			wetness: { amount: 0.85, porosity: 0.75, roughness: 0.18 },
 		}),
 	});
 	scene.createMesh({
@@ -133,6 +135,7 @@ export async function buildMoor(
 		hue: 0.25,
 		roughness: 0.75,
 		top: { scan: 'moss', color: [0.08, 0.11, 0.03], amount: 0.6 },
+		wetness: { amount: 0.8, porosity: 0.65, roughness: 0.16 },
 	});
 	STONES.forEach(({ x, z, height, lean, turn }, k) => {
 		// Each stone is a boulder of its own, drawn out into a slab that stands on end.

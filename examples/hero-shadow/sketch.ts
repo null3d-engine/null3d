@@ -38,7 +38,8 @@ export default defineSketch(async (ctx) => {
 	const day = timeOfDay(HOUR, DAY);
 	scene.setBackground({ atmosphere: { ...day.atmosphere, cloudCoverage: 0.3 } });
 	const skyLight = assets.skyEnvironment();
-	scene.setFog({ ...day.fog, density: 0.004, sunGlow: 0.6 });
+	// No fog color, so the haze over the far hills takes the sky's color.
+	scene.setFog({ density: 0.004, sunGlow: 0.6 });
 	const sun = scene.createDirectionalLight({
 		...day.light,
 		castShadows: true,

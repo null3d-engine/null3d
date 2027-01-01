@@ -1,6 +1,12 @@
 // The scenery of the morph targets demo: a raised bed of weathered planks full of soil, on a lawn with
 // clover, in front of a mossy garden wall with shrubs and birches behind it.
-import { type MeshArrays, math, type PerspectiveCamera, type SketchContext } from '@null3d/engine';
+import {
+	type MeshArrays,
+	math,
+	type PerspectiveCamera,
+	type SketchContext,
+	vec3,
+} from '@null3d/engine';
 import { createGrass } from '@null3d/grass';
 import { createWind } from '@null3d/wind';
 import { Builder } from '../lib/builder';
@@ -166,4 +172,24 @@ export function tulipLeaf(): MeshArrays {
 		indices: new Uint16Array(indices),
 		computeNormals: true,
 	};
+}
+
+/** Petals per head, the grid of each petal, and a petal's length and width, in metres. */
+export const [PETALS, ACROSS, ALONG, LENGTH, WIDTH] = [6, 8, 14, 0.085, 0.06];
+
+/** The point of petal `p` at (u, v), with u across it from -1 to 1 and v from its base to its tip. */
+export function petal(out: number[], p: number, u: number, v: number, open: number): number[] {
+	// The petal's spine leans out more as it rises, and far more when the tulip opens.
+	let [r, y] = [0.006 - (p % 2) * 0.002, 0];
+	for (let i = 0; i < 8; i++) {
+		const lean = math.lerp(-0.3, 0.15, open) + math.lerp(0.6, 1.1, open) * ((i + 0.5) / 8) * v;
+		r += (Math.sin(lean) * LENGTH * v) / 8;
+		y += (Math.cos(lean) * LENGTH * v) / 8;
+	}
+	// The petal is widest past its middle, and cupped: its edges curl in toward the axis.
+	const width = WIDTH * Math.sin(Math.PI * (0.1 + 0.82 * v)) ** 0.7;
+	r += (1 - u * u) * width * math.lerp(0.25, 0.1, open);
+	const [x, phi] = [u * width * 0.5, (p / PETALS) * 2 * Math.PI];
+	const [cos, sin] = [Math.cos(phi), Math.sin(phi)];
+	return vec3.set(out, r * cos - x * sin, y, r * sin + x * cos);
 }

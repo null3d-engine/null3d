@@ -431,7 +431,7 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Light through leaves',
 		scene: 'Garden at golden hour',
 		summary:
-			'Broad leaves and coral petals let the low sun behind them through, with the shade of the leaves in front and darker veins, and a paper lantern glows from the lamp inside it. Ferns, mossy stones and a birch wood stand round them. The pointer carries the lantern.',
+			'Broad leaves and coral petals let the low sun behind them through, with the shade of the leaves in front and darker veins, and the shadows they cast take the colors of the light that passes them. A paper lantern glows from the lamp inside it. Ferns, mossy stones and a birch wood stand round them. The pointer carries the lantern.',
 		assets:
 			"The leaves and the lantern are made in code; the garden round them is the Creek's ground and plants.",
 		leaveOut: ['area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
@@ -574,7 +574,7 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Projected decals',
 		scene: 'Evening street',
 		summary:
-			'Road paint, a zebra crossing, puddles, cracks, moss, mud and a scorch mark on a street at dusk, with bare bricks, posters, graffiti and stains on the house fronts, each a box that projects its maps onto the surfaces inside it, lit by the low sun and the street lamps. A walker on a layer of its own crosses the puddles clean.',
+			'Road paint, a zebra crossing, puddles, cracks, moss, mud and a scorch mark on a street at dusk, with bare bricks, posters, graffiti, damp stains that gloss the walls and grime on the house fronts, each a box that projects its maps onto the surfaces inside it, lit by the low sun and the street lamps with their soft shadows. A walker on a layer of its own crosses the puddles clean.',
 		assets:
 			"The marks are made in code; the road and the walls under them wear the Island's scans.",
 		leaveOut: ['area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
@@ -741,7 +741,9 @@ export const DEMOS: readonly Demo[] = [
 		choices: [{ name: 'grid', label: 'Light grid', options: ['On', 'Off'] }],
 		leaveOut: ['local_lights', 'area_lights', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
-		timeoutSeconds: 120,
+		// The software GPU draws the courtyard and the probe grid at Low, within the picture tests' wait.
+		swiftShaderSwitches: ['preset=low'],
+		timeoutSeconds: 60,
 	},
 	{
 		name: 'real-light',
@@ -761,7 +763,7 @@ export const DEMOS: readonly Demo[] = [
 		leaveOut: ['area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
 		swiftShaderSwitches: ['preset=low'],
-		timeoutSeconds: 120,
+		timeoutSeconds: 60,
 	},
 	{
 		name: 'auto-exposure',
@@ -807,7 +809,7 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Light shafts and lit fog',
 		scene: 'Beech wood in the mist',
 		summary:
-			"A path through an old beech wood in evening mist. The volumetric fog takes the light of the low sun between the trunks, so rays fall through the gaps and the trunks' shadows cut dark lanes. Roots, ferns and mossy stones stand in the shade between them, and the wood sways in the wind add-on's field.",
+			"A path through an old beech wood in evening mist. The volumetric fog takes the light of the low sun between the trunks, so rays fall through the gaps and the trunks' shadows cut dark lanes, and two boxes of local mist thicken the air along the path and drift through the rays. Roots, ferns and mossy stones stand in the shade between them, and the wood sways in the wind add-on's field.",
 		assets:
 			"The wood grows from the Creek's scanned ground, trees and ferns, so the rays fall between real trunks.",
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
@@ -859,7 +861,7 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Rain from a vertex count',
 		scene: 'A night street in the rain',
 		summary:
-			'Fifty thousand rain streaks from one draw with a vertex count and no mesh data: the shader makes every streak from its instance index and the time, wraps the field in a box around the camera, and the frame uploads nothing.',
+			'Fifty thousand rain streaks from one draw with a vertex count and no mesh data: the shader makes every streak from its instance index and the time, wraps the field in a box around the camera, and the frame uploads nothing. Below them the fronts are wet and the weather add-on rings puddles on the road where the drops land.',
 		hold: 1.5,
 		timeoutSeconds: 90,
 	},

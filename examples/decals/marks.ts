@@ -1,8 +1,9 @@
 // The decals demo's scenery, and the tools that the demo's sketch places its own marks with: a
 // decal material from the code-made textures, one decal mesh, and a batch of rows. Each mark is a
 // box with a decal material, which projects its maps onto every surface inside it. Here are the
-// wear on the house fronts (stains, grime, bare bricks, posters, graffiti and cracks) and the mud
-// and scorch that a click throws from a pool that reuses its oldest row.
+// wear on the house fronts: damp stains that sink into the plaster and gloss it, grime that darkens
+// it, and replace decals for the bare bricks, posters, graffiti and cracks. A click throws mud and
+// scorch from a pool that reuses its oldest row.
 import {
 	type Group,
 	type Material,
@@ -99,8 +100,10 @@ export function buildWear(
 		wear.set(material, rows);
 		rows.push([at, facing(side), [width, height, 0.8]]);
 	};
-	const sill = decal(stain(128, 10, 6));
-	const grime = decal(stain(256, 11, 48));
+	// Damp streaks that darken the plaster and add their own wet gloss, and grime that only darkens it.
+	// The gloss film's roughness multiplies the stain map's own, which is matte.
+	const sill = decal(stain(128, 10, 6), { mode: 'stain', roughness: 0.25 });
+	const grime = decal(stain(256, 11, 48), { mode: 'multiply' });
 	const brick = decal(bricks());
 	const posters = [0, 1, 2].map((k) => decal(poster(128, 8 + k, k), { roughness: 0.85 }));
 	const tags = [0, 1].map((k) => decal(graffiti(256, 9 + k, k)));

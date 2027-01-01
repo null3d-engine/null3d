@@ -127,6 +127,55 @@ const brickTone = (u: number, v: number) => {
 /** Fine grain for a bump map on stone, from 0 to 1. */
 export const grain = (u: number, v: number) => layers(u * 10, v * 10, 11, 5);
 
+/** One surface mask texel: occlusion in red, signed curvature in green, porosity in blue and lowness in alpha. */
+function maskTexel(
+	occlusion: number,
+	curvature: number,
+	porosity: number,
+	lowness: number,
+): number[] {
+	return [occlusion, curvature, porosity, lowness].map((v) =>
+		Math.round(math.clamp(v, 0, 1) * 255),
+	);
+}
+
+/**
+ * The surface masks of the brick wall: dark joints for occlusion, convex brick faces and concave
+ * mortar for the curvature that wear and dirt read, porous brick and mortar, and a middle lowness.
+ */
+export function brickMasks(size = SIZE): Uint8Array {
+	const masks = new Uint8Array(size * size * 4).fill(255);
+	const e = 1 / size;
+	for (let y = 0; y < size; y++)
+		for (let x = 0; x < size; x++) {
+			const [u, v] = [(x + 0.5) / size, (y + 0.5) / size];
+			const h = bricks(u, v);
+			// A brick face stands above its neighbours, so its curvature is convex; a mortar joint lies below and is concave.
+			const lap = bricks(u + e, v) + bricks(u - e, v) + bricks(u, v + e) + bricks(u, v - e) - 4 * h;
+			const at = (y * size + x) * 4;
+			masks.set(maskTexel(0.4 + 0.6 * h, 0.5 - 2.4 * lap, 0.72 + 0.24 * (1 - h), 0.55), at);
+		}
+	return masks;
+}
+
+/**
+ * The surface masks of the sandstone caps: the grain's hollows darken and gather dirt, its ridges
+ * stand out as worn edges, and the stone is porous and low enough for moss on its top faces.
+ */
+export function stoneMasks(size = SIZE): Uint8Array {
+	const masks = new Uint8Array(size * size * 4).fill(255);
+	const e = 1 / size;
+	for (let y = 0; y < size; y++)
+		for (let x = 0; x < size; x++) {
+			const [u, v] = [(x + 0.5) / size, (y + 0.5) / size];
+			const h = grain(u, v);
+			const lap = grain(u + e, v) + grain(u - e, v) + grain(u, v + e) + grain(u, v - e) - 4 * h;
+			const at = (y * size + x) * 4;
+			masks.set(maskTexel(0.65 + 0.35 * h, 0.5 - 3 * lap, 0.8, 0.45), at);
+		}
+	return masks;
+}
+
 /** The color a share `t` of the way from `from` to `to`. */
 const blend = (from: number[], to: number[], t: number) =>
 	from.map((c, i) => math.lerp(c, to[i] ?? c, t));

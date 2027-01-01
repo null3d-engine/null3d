@@ -35,7 +35,7 @@ export default defineSketch<{ parallax?: string }>(async (ctx) => {
 	const sky = { atmosphere: { ...day.atmosphere, cloudCoverage: 0.3, time: 0 } };
 	scene.setBackground(sky);
 	const skyLight = assets.skyEnvironment();
-	scene.setFog({ ...day.fog, density: 0.006, sunGlow: 0.6 });
+	scene.setFog({ density: 0.006, sunGlow: 0.6 });
 	post.set({
 		exposure: day.exposure * 2,
 		bloom: { intensity: 0.15, threshold: 1 },

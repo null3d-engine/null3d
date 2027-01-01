@@ -33,8 +33,8 @@ export async function dressShore(
 ): Promise<() => void> {
 	const wind = createWind(ctx, { camera, box: 160, air: { speed: 3, heading: 2 } });
 	const sway = createSway(ctx, { wind, swayDistance: 60 });
-	// Low, which phones draw, does without the shrubs and the flowers. They load with the first preset
-	// above it, beside the trees where the page starts with one.
+	// Low leaves out the shrubs and the flowers, so the scene settles sooner on a software GPU. They
+	// load with the first preset above Low.
 	const { quality } = ctx;
 	let loaded: ReturnType<typeof loadFlora<'shrub' | 'flowers'>> | undefined;
 	const loadBushes = () => {

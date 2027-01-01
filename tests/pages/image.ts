@@ -3,7 +3,9 @@
 // server's root, with the sketch's own query after it, and ?size= gives the canvas in pixels, such
 // as 320x180. ?transparent starts the engine with a transparent canvas, ?antialias= with an
 // anti-aliasing mode (MSAA without it, and `preset` for the preset's own), ?shadowTileSize= with a size of the shadow atlas's tiles, ?shadowTiles= with
-// a count of them, and ?pointLightShadows with point light shadows on. The engine reads its own switches: ?hold= the
+// a count of them, ?pointLightShadows with point light shadows on, and ?shadowMemoryMiB= with the shadow
+// memory limit that the page raises the preset's to, for a test whose largest tile is past the
+// preset's own limit. The engine reads its own switches: ?hold= the
 // sketch time, ?gpu= the tier, ?depth= the WebGL2 depth mode, ?hdr=off, ?half=, and the thread
 // mode's switches.
 import { createEngine, type EngineOptions, type HoldResult } from '@null3d/engine';
@@ -73,6 +75,9 @@ run('image', async () => {
 		shadowTileSize: params.has('shadowTileSize') ? Number(params.get('shadowTileSize')) : undefined,
 		shadowTiles: params.has('shadowTiles') ? Number(params.get('shadowTiles')) : undefined,
 		pointLightShadows: params.has('pointLightShadows') || undefined,
+		...(params.has('shadowMemoryMiB') && {
+			raiseLimits: { shadowMemoryMiB: Number(params.get('shadowMemoryMiB')) },
+		}),
 		morphTargets: params.has('morphTargets') ? Number(params.get('morphTargets')) : undefined,
 		cloudSteps: params.has('cloudSteps') ? Number(params.get('cloudSteps')) : undefined,
 		// One of a demo's choices, as its page gives them: ?choice=<name>:<value>.

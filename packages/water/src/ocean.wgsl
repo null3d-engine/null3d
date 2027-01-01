@@ -25,7 +25,8 @@ struct Uniforms {
     body: vec4f,
     // How fast the water takes each color out of the bed's light, as a rate for each meter.
     absorption: vec3f,
-    // How strongly a low sun shines through the tops of the waves.
+    // How strongly a low sun shines through the tops of the waves. It fills the last place of the
+    // absorption's group of four, so the row stays within the 28 floats that four textures leave.
     glow: f32,
     // The world point and the size in meters that the state grid covers, or a size of zero when the
     // sea has none. The grid's texel size comes from its texture's dimensions.

@@ -33,7 +33,8 @@ export default defineSketch(async (ctx) => {
 		atmosphere: { ...day.atmosphere, cloudCoverage: 0.35, aerialPerspective: 3 },
 	});
 	const skyLight = assets.skyEnvironment();
-	scene.setFog({ color: day.fog.color, density: 0.0035, sunGlow: day.fog.sunGlow });
+	// No fog color, so the haze takes the sky's color and the far valley meets the sky it stands under.
+	scene.setFog({ density: 0.0035, sunGlow: day.fog.sunGlow });
 	post.set({
 		exposure: day.exposure * 2.4,
 		bloom: { intensity: 0.12, threshold: 1 },

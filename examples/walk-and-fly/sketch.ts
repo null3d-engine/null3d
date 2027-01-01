@@ -2,7 +2,8 @@
 // goes up the aisle and back until the user's first key, click or drag. Then first-person controls
 // take the camera from where the walk left it: the keys walk, a drag looks, and a click asks the
 // page for the pointer lock, so the mouse looks as in a game. Space switches to fly controls, which
-// move along the camera's own axes and roll, and back. The temple is in temple.ts.
+// move along the camera's own axes and roll, and back. The braziers light the air and the stone
+// with soft, flickering shadows. The temple is in temple.ts.
 import { createFirstPersonControls, createFlyControls } from '@null3d/controls';
 import { defineSketch, math, quat, timeOfDay, vec3 } from '@null3d/engine';
 import { createFire } from '../lib/fire';
@@ -56,6 +57,7 @@ export default defineSketch(async (ctx) => {
 				color: '#ffa35c',
 				intensity: 0.9,
 				range: 9,
+				castShadows: true,
 			}),
 		),
 	);

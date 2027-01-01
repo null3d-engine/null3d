@@ -29,7 +29,8 @@ export default defineSketch(async (ctx) => {
 		atmosphere: { ...day.atmosphere, cloudCoverage: 0.42, aerialPerspective: 2 },
 	});
 	scene.setEnvironment(await assets.skyEnvironment());
-	scene.setFog({ color: day.fog.color, density: 0.0007, sunGlow: day.fog.sunGlow });
+	// No fog color, so the far sea fades into the sky's own color and the horizon meets the sky.
+	scene.setFog({ density: 0.0007, sunGlow: day.fog.sunGlow });
 	post.set({
 		exposure: day.exposure * 1.7,
 		ao: { radius: 0.4 },

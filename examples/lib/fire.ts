@@ -1,5 +1,7 @@
-// A wood fire for a demo: flames that fade at their foot, embers that wander up, and the light that
-// they throw, which flickers in three waves that never fall in step.
+// A wood fire for a demo: flames that fade at their foot, embers that wander up and carry small
+// lights of their own, and the light that the fire throws, which flickers in three waves that never
+// fall in step. A fire that casts shadows gives its light the angular size of a glowing bed, so its
+// shadows soften with distance.
 import type { PointLight, SketchContext } from '@null3d/engine';
 import { createParticles, particleTextures as maps } from '@null3d/particles';
 
@@ -30,6 +32,8 @@ export async function createFire(ctx: SketchContext, options: FireOptions) {
 		decay: 1.2,
 		position: [x, y + 0.7 * grown, z],
 		castShadows,
+		// The bed of coals spans a hand or two, so each shadow's edge widens with its distance.
+		...(castShadows ? { shadow: { angularSize: 0.07 } } : {}),
 	});
 	const flames = await createParticles(ctx, {
 		...maps.flame(ctx.textures),
@@ -57,6 +61,8 @@ export async function createFire(ctx: SketchContext, options: FireOptions) {
 		colors: ['#ffb347', '#ff8c30'],
 		intensity: 6,
 		alphaOverLife: [1, 1, 0],
+		// A few of the embers carry point lights, so they light the stones and the ground they pass.
+		lights: { count: 3, intensity: 2, range: 4 },
 	});
 	return {
 		light,

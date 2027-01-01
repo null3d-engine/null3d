@@ -193,7 +193,7 @@ export async function buildStreet(ctx: SketchContext): Promise<{ ground: Group; 
 			batch.scales.set(rows.slice(i * 6 + 3, i * 6 + 6), i * 3);
 		}
 	}
-	// Lamp posts with warm lights, which glint in the puddles.
+	// Lamp posts with warm lights, which glint in the puddles and throw soft shadows of the lamps' posts.
 	const post = materials.standard({ color: '#2a2c30', metalness: 0.8, roughness: 0.4 });
 	const bulb = materials.standard({ color: '#000000', emissive: '#ffcf8a', emissiveIntensity: 6 });
 	for (const [x, y, z] of LAMPS) {
@@ -208,11 +208,15 @@ export async function buildStreet(ctx: SketchContext): Promise<{ ground: Group; 
 			material: bulb,
 			position: [x, y, z],
 		});
+		// Each lamp is a globe across some 20 cm, so its shadows take soft edges that widen with the
+		// gap to the caster. High and Ultra give the tiles of the lamps that look largest.
 		scene.createPointLight({
 			position: [x, y - 0.3, z],
 			color: '#ffc27a',
 			intensity: 14,
 			range: 12,
+			castShadows: true,
+			shadow: { angularSize: 0.07 },
 		});
 	}
 	return { ground, houses };

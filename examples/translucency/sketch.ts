@@ -2,8 +2,10 @@
 // flowers. Each leaf lets part of the light that reaches its back through to the camera's side, as
 // glTF's diffuse transmission does: the sun shows through it in yellow green, its veins let less
 // through, and the shadows of the leaves in front fall on it. The petals glow coral the same way.
-// A paper lantern with a lamp inside drifts between the plants and glows from within, and the
-// leaves near it light up from behind. The pointer moves the lantern.
+// The shadows that the leaves, the petals and the lantern cast take the color of the light that
+// passes them, so `shadowTransmission` tints an orange shade under each petal and green under the
+// leaves. A paper lantern with a lamp inside drifts between the plants and glows from within, and
+// the leaves near it light up from behind. The pointer moves the lantern.
 import { defineSketch, math, timeOfDay, vec3 } from '@null3d/engine';
 import { grounded, interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
@@ -60,6 +62,7 @@ export default defineSketch(async (ctx) => {
 			diffuseTransmission: 0.35,
 			diffuseTransmissionColor: through,
 			diffuseTransmissionMap: vein,
+			shadowTransmission: through,
 		});
 	const greens = [
 		leaf('#e8ffe0', '#a8f03c'),
@@ -79,6 +82,7 @@ export default defineSketch(async (ctx) => {
 		doubleSided: true,
 		diffuseTransmission: 0.7,
 		diffuseTransmissionColor: '#ffa060',
+		shadowTransmission: '#ffa060',
 	});
 	const stem = materials.standard({ color: '#5d8a3a', roughness: 0.7 });
 	const stalk = geometry.cylinder({ radiusTop: 0.012, radiusBottom: 0.018, height: 1 });
@@ -93,6 +97,7 @@ export default defineSketch(async (ctx) => {
 		roughness: 0.9,
 		diffuseTransmission: 0.85,
 		diffuseTransmissionColor: '#ff9c4a',
+		shadowTransmission: '#ff9c4a',
 	});
 	const iron = materials.standard({ color: '#2b2622', metalness: 0.6, roughness: 0.4 });
 	const lantern = scene.createMesh({
