@@ -2350,7 +2350,6 @@
 				"demo-far-from-origin on webgpu": 15,
 				"demo-forest on compat": 115,
 				"demo-forest on webgl2": 240,
-				"demo-forest on webgpu": 492,
 				"demo-galaxy on compat": 8,
 				"demo-galaxy on webgl2": 6,
 				"demo-galaxy on webgpu": 13,
