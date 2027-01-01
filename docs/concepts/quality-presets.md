@@ -304,7 +304,7 @@ Each value is a starting point, which measurements on phones, tablets and deskto
 
 ![The same Skyway view at the Low, Medium, High and Ultra presets.](../images/concepts/quality-presets/presets-side-by-side.webp)
 
-Each preset on one scene. Skyway also draws fewer facades and less traffic on the lighter presets.
+Each preset on one scene. Skyway draws less traffic and simpler car hulls on the lighter presets, and its lowest tier draws the near skyline alone.
 
 The memory maximum is fixed before the engine loads.
 

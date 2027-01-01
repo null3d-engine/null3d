@@ -43,6 +43,8 @@ const STAIN_TEXELS = 64;
 const MASK_TEXELS = 32;
 /** The steel's surface mask rules: moss, dirt, rust and wear. */
 const STEEL_MASKS = { moss: 0.05, dirt: 0.45, rust: 0.55, wear: 0.3 } as const;
+/** The mask amounts that turn every rule off while the occlusion mask still shades the steel. */
+const ZERO_MASKS = { moss: 0, dirt: 0, rust: 0, wear: 0 } as const;
 /**
  * A lamp post: how far from the street's centre line it stands, on the kerb, how far its arm
  * reaches over the road, and the thickness of its pole and its arm, in meters.
@@ -58,7 +60,7 @@ const LAMP_RANGE: Record<QualityPreset, number> = { low: 32, medium: 64, high: 6
 const LAMP_INTENSITY = 2200;
 const BEAM_INTENSITY = 90_000;
 
-const groundWgsl = /* wgsl */ `
+export const groundWgsl = /* wgsl */ `
 #import null3d::noise::{fbm2, value2}
 #import null3d::reflection::{rippled_reflection}
 
@@ -247,6 +249,8 @@ export interface City {
 	power(share: number): void;
 	/** Sweeps the searchlights. Call once per frame with the sketch time. */
 	update(t: number): void;
+	/** Binds the texture that the wet road reads as the hero car's reflection. */
+	setCarMirror(texture: Texture): void;
 }
 
 /** The colours and the words of the signs, in the order the signs take them. */
@@ -338,7 +342,13 @@ export function createCity(
 	const stains = roadStains(without);
 	/** The stain rows and their batches, which the lowest tier leaves inactive. */
 	const stainBatches: { batch: ReturnType<typeof scene.createInstances>; count: number }[] = [];
-	if (stains.length > 0) {
+	/** True once the stain materials and batches are made. */
+	let stainsMade = false;
+	/** Makes the stain materials and their batches, once, on the first frame outside the tier. */
+	const makeStains = (): void => {
+		if (stainsMade) return;
+		stainsMade = true;
+		if (stains.length === 0) return;
 		const map = textures.fromData({
 			width: STAIN_TEXELS,
 			height: STAIN_TEXELS,
@@ -362,10 +372,10 @@ export function createCity(
 				batch.scales.set([width, depth, 0.6], k * 3);
 			});
 			batch.markDirty(0, rows.length);
-			batch.setActiveCount(lowest ? 0 : rows.length);
 			stainBatches.push({ batch, count: rows.length });
 		}
-	}
+	};
+	if (!lowest) makeStains();
 
 	// The lamps: posts on the kerbs, on either side of the street in turn, each with an arm that
 	// reaches over the road. A point light sits at each head, and one batch each draws the poles,
@@ -441,9 +451,9 @@ fn surface(input: SurfaceInput) -> Surface {
 		color: '#1c2026',
 		roughness: 0.45,
 		metalness: 0.8,
-		...(masks && { surfaceMasks: { texture: masks, ...STEEL_MASKS } }),
+		// A tier start keeps the mask texture as occlusion and asks for no mask rule code.
+		...(masks && { surfaceMasks: { texture: masks, ...(lowest ? ZERO_MASKS : STEEL_MASKS) } }),
 	});
-	if (masks && lowest) steel.setSurfaceMasks(false);
 	wet.apply(steel, WET_TARGETS.lampSteel);
 	const shadowCasters = !without.has('shadows');
 	const poleBatch = scene.createInstances(geometry.box(), poles.length, {
@@ -547,7 +557,9 @@ fn surface(input: SurfaceInput) -> Surface {
 		fit(preset, lowest = false) {
 			lowestNow = lowest;
 			// The tier draws no stains, casts no soft lamp shadows and lays no mask rules on the
-			// steel, and its lamp posts cast no shadow.
+			// steel, and its lamp posts cast no shadow. The stains are made on the first frame
+			// outside the tier, so a tier start asks for no decal shaders.
+			if (!lowest) makeStains();
 			for (const { batch, count } of stainBatches) batch.setActiveCount(lowest ? 0 : count);
 			for (const light of streetLights) light.setRange(LAMP_RANGE[preset]);
 			for (const light of softLights) {
@@ -577,6 +589,9 @@ fn surface(input: SurfaceInput) -> Surface {
 					Math.sin(turn) * tilt,
 				);
 			}
+		},
+		setCarMirror(texture) {
+			groundMaterial.setMaps({ carMirror: texture });
 		},
 	};
 }

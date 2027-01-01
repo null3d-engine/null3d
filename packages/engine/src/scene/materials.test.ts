@@ -2548,6 +2548,23 @@ describe('materials.decal', () => {
 		expect(asked).toEqual(['wetness', 'hex_tiling', 'surface_masks']);
 	});
 
+	test('asks for the surface mask rules only when an amount is nonzero', () => {
+		const asked: string[] = [];
+		const preloads = new ShaderPreloads((features) => asked.push(...features));
+		const materials = new Materials(fakeCore().core, new ShaderTemplates(), preloads);
+		const steel = materials.standard({
+			surfaceMasks: { texture: texture(9), moss: 0, dirt: 0, rust: 0, wear: 0 },
+		});
+		steel.setSurfaceMasks({ moss: 0, dirt: 0, rust: 0, wear: 0 });
+		steel.setSurfaceMasks(false);
+		expect(asked).toEqual([]);
+		steel.setSurfaceMasks({ moss: 0.5 });
+		expect(asked).toEqual(['surface_masks']);
+		steel.setSurfaceMasks(false);
+		steel.setSurfaceMasks({ rust: 1 });
+		expect(asked).toEqual(['surface_masks']);
+	});
+
 	test('asks for the colored shadows with the first tint, whichever call gives it', () => {
 		type Tinted = ReturnType<Materials['standard']>;
 		const calls: Readonly<Record<string, (glass: Tinted) => void>> = {

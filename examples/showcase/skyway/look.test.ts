@@ -80,6 +80,19 @@ test('the rain haze takes the sky color, the air scattering and the hour', () =>
 	expect((left.last.fog as Fog).volumes).toEqual([]);
 });
 
+test('the stage writes no fog before the first mood when the air starts hidden', () => {
+	const { stage, last, frames } = staged();
+	stage.show('fog', false);
+	stage.setShafts(false);
+	stage.set('Midday');
+	frames(240);
+	expect(last.fog ?? null).toBeNull();
+	// The fog and its mist come back when the air is shown.
+	stage.show('fog', true);
+	frames(240);
+	expect((last.fog as Fog).volumes).toEqual(MIST_VOLUMES);
+});
+
 test('the fog switch hides the mist with the fog, and brings it back with it', () => {
 	const { stage, last, frames } = staged();
 	stage.set('Midday');

@@ -3,8 +3,8 @@
 // the camera's view reflects to, keeps the camera's right on the right, and turns the camera's up
 // over, so an image that the ground reads with its height turned about the middle lands upright.
 import { expect, test } from 'bun:test';
-import { type QuatLike, quat, type Vec3Like, vec3 } from '@null3d/engine';
-import { mirrorTurn } from './reflection';
+import { type QuatLike, quat, type Texture, type Vec3Like, vec3 } from '@null3d/engine';
+import { createReflection, mirrorTurn } from './reflection';
 
 /** Turns to try: level, pitched, and rolled, as the flight and a drag on the seat's view give them. */
 const TURNS = [
@@ -69,4 +69,91 @@ test('a turn mirrored twice gives the turn again', () => {
 		mirrorTurn(twice, once);
 		for (let k = 0; k < 4; k++) expect(twice[k] as number).toBeCloseTo(turn[k] as number, 6);
 	}
+});
+
+test('makes the mirror pass only when it first turns on, and gives back its texture', () => {
+	const pass = { name: 'car mirror pass' };
+	const mirror = { name: 'mirror texture' } as unknown as Texture;
+	const black = { name: 'black stand-in' } as unknown as Texture;
+	const passes: unknown[] = [];
+	const enabled: [unknown, boolean][] = [];
+	const under = {
+		fov: 60,
+		near: 0.1,
+		far: 1000,
+		setPosition() {},
+		setRotation() {},
+		setFov() {},
+		setNearFar() {},
+	};
+	const camera = {
+		fov: 60,
+		near: 0.1,
+		far: 1000,
+		getPosition(out: Float32Array) {
+			out.set([0, 10, 0]);
+		},
+		getRotation(out: Float32Array) {
+			out.set([0, 0, 0, 1]);
+		},
+	};
+	const context = {
+		scene: { createPerspectiveCamera: () => under },
+		render: {
+			addPass: (options: unknown) => {
+				passes.push(options);
+				return pass;
+			},
+			setPassEnabled: (which: unknown, on: boolean) => {
+				enabled.push([which, on]);
+			},
+		},
+		textures: {
+			fromPass: () => mirror,
+			fromData: () => black,
+		},
+	};
+	const lazy = createReflection(context as never, camera as never, false);
+	expect(passes).toEqual([]);
+	expect(lazy.mirror).toBe(black);
+	expect(lazy.setEnabled(true)).toBe(mirror);
+	expect(passes).toEqual([
+		{
+			kind: 'scene',
+			camera: under,
+			writes: 'carMirror',
+			scale: 1,
+			layers: 4,
+			clearColor: [0, 0, 0],
+			clearAlpha: 0,
+		},
+	]);
+	expect(lazy.mirror).toBe(mirror);
+	expect(enabled).toEqual([[pass, true]]);
+	lazy.setEnabled(false);
+	expect(lazy.setEnabled(true)).toBeUndefined();
+	expect(passes).toHaveLength(1);
+	expect(enabled).toEqual([
+		[pass, true],
+		[pass, false],
+		[pass, true],
+	]);
+
+	// The ordinary start makes the pass at once.
+	const direct: unknown[] = [];
+	const made = createReflection(
+		{
+			...context,
+			render: {
+				...context.render,
+				addPass: (options: unknown) => {
+					direct.push(options);
+					return pass;
+				},
+			},
+		} as never,
+		camera as never,
+	);
+	expect(direct).toHaveLength(1);
+	expect(made.mirror).toBe(mirror);
 });

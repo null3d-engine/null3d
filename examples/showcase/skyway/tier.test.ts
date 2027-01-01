@@ -2,9 +2,10 @@
 // no lamp-post shadows and no steel mask rules, and a skyline of the city's own towers alone.
 // These checks drive the real builders on a stand-in scene that records what they draw and switch.
 import { describe, expect, it } from 'bun:test';
-import { createCity } from './city';
+import { createCity, groundWgsl } from './city';
 import { createFacades } from './facades';
 import { planSkyline } from './skyline';
+import { TierCuts } from './tier';
 import { partsWithout } from './without';
 
 interface RecordedBatch {
@@ -35,8 +36,10 @@ interface RecordedLight {
 interface RecordedMaterial {
 	options: Record<string, unknown>;
 	masked: boolean;
+	mapped: Record<string, unknown>[];
 	set(values: Record<string, unknown>): void;
 	setUniform(name: string, value: number): void;
+	setMaps(values: Record<string, unknown>): void;
 	setSurfaceMasks(amounts: false | Record<string, number>): void;
 }
 
@@ -44,12 +47,23 @@ function world() {
 	const batches: RecordedBatch[] = [];
 	const lights: RecordedLight[] = [];
 	const materials: RecordedMaterial[] = [];
+	const counters = { decals: 0 };
 	const makeMaterial = (options: Record<string, unknown> = {}): RecordedMaterial => {
+		const masks = options.surfaceMasks as Record<string, unknown> | undefined;
+		const active =
+			masks !== undefined &&
+			['moss', 'dirt', 'rust', 'wear'].some(
+				(key) => typeof masks[key] === 'number' && (masks[key] as number) > 0,
+			);
 		const material: RecordedMaterial = {
 			options,
-			masked: options.surfaceMasks !== undefined,
+			masked: active,
+			mapped: [],
 			set() {},
 			setUniform() {},
+			setMaps(values) {
+				material.mapped.push(values);
+			},
 			setSurfaceMasks(amounts) {
 				material.masked = amounts !== false;
 			},
@@ -114,14 +128,17 @@ function world() {
 		materials: {
 			shader: (options: Record<string, unknown>) => makeMaterial(options),
 			standard: (options: Record<string, unknown>) => makeMaterial(options),
-			decal: (options: Record<string, unknown>) => makeMaterial(options),
+			decal: (options: Record<string, unknown>) => {
+				counters.decals++;
+				return makeMaterial(options);
+			},
 		},
 		textures: {
 			fromData: () => ({}),
 		},
 		quality: { preset: 'low' },
 	};
-	return { context, batches, lights, materials };
+	return { context, batches, lights, materials, counters };
 }
 
 describe('the lowest quality tier of the city', () => {
@@ -135,7 +152,7 @@ describe('the lowest quality tier of the city', () => {
 	};
 
 	it('leaves out the stains, the soft lamp shadows, the mask rules and the lamp-post shadows', () => {
-		const { context, batches, lights, materials } = world();
+		const { context, batches, lights, materials, counters } = world();
 		const city = createCity(
 			context as never,
 			{} as never,
@@ -143,10 +160,9 @@ describe('the lowest quality tier of the city', () => {
 			wet as never,
 			true,
 		);
-		// The two stain batches start with no rows, and the lamp posts cast no shadow.
-		const stains = batches.filter((batch) => batch.count === 10 || batch.count === 11);
-		expect(stains.map((batch) => batch.count)).toEqual([10, 11]);
-		expect(stains.every((batch) => batch.active === 0)).toBe(true);
+		// No stain material or batch is made at a tier start, so no decal shaders are asked for.
+		expect(counters.decals).toBe(0);
+		expect(batches.filter((batch) => batch.count === 10 || batch.count === 11)).toEqual([]);
 		const posts = batches.filter((batch) => batch.count === 162 && batch.casts !== undefined);
 		expect(posts.length).toBe(2);
 		expect(posts.every((batch) => batch.casts === false)).toBe(true);
@@ -157,12 +173,21 @@ describe('the lowest quality tier of the city', () => {
 		const points = lights.filter((light) => light.kind === 'point');
 		expect(points.length).toBe(162);
 		expect(points.every((light) => light.intensity > 0)).toBe(true);
-		// The steel takes its mask texture without the rules.
+		// The steel takes its mask texture with every rule amount at zero.
 		const steel = materials.find((material) => material.options.surfaceMasks !== undefined);
 		expect(steel?.masked).toBe(false);
+		expect({ ...(steel?.options.surfaceMasks as Record<string, unknown>) }.moss).toBe(0);
+		expect({ ...(steel?.options.surfaceMasks as Record<string, unknown>) }.wear).toBe(0);
 
-		// Leaving the tier gives the city its full form back.
+		// Leaving the tier makes the stain materials, binds a new car mirror and gives the city its
+		// full form back.
+		const mirror = { name: 'car mirror' };
+		city.setCarMirror(mirror as never);
+		expect(materials[0]?.mapped).toEqual([{ carMirror: mirror }]);
 		city.fit('low', false);
+		const stains = batches.filter((batch) => batch.count === 10 || batch.count === 11);
+		expect(counters.decals).toBe(2);
+		expect(stains.map((batch) => batch.count)).toEqual([10, 11]);
 		expect(stains.every((batch) => batch.active === batch.count)).toBe(true);
 		expect(posts.every((batch) => batch.casts === true)).toBe(true);
 		expect(soft.every((light) => light.casts && light.intensity > 0)).toBe(true);
@@ -170,11 +195,23 @@ describe('the lowest quality tier of the city', () => {
 		const half = points.filter((light) => Math.abs(light.intensity - 2200 * 0.74) < 1e-6);
 		expect(half.length).toBe(12);
 
-		// Entering the tier again cuts them again.
+		// Entering the tier again cuts them again, and leaving does not make the stains twice.
 		city.fit('low', true);
 		expect(stains.every((batch) => batch.active === 0)).toBe(true);
 		expect(soft.every((light) => !light.casts && light.intensity === 0)).toBe(true);
 		expect(steel?.masked).toBe(false);
+		city.fit('low', false);
+		expect(counters.decals).toBe(2);
+		expect(stains.every((batch) => batch.active === batch.count)).toBe(true);
+	});
+
+	it('returns dry ground before it reads its water, rings or car mirror', () => {
+		const dry = groundWgsl.indexOf('if (material.wet2.y <= 0.0)');
+		expect(dry).toBeGreaterThan(0);
+		expect(groundWgsl.slice(dry, dry + 100)).toContain('return s;');
+		expect(dry).toBeLessThan(groundWgsl.indexOf('wet_noise_depth(p, 16.0)'));
+		expect(dry).toBeLessThan(groundWgsl.indexOf('textureSampleLevel(carMirror'));
+		expect(dry).toBeLessThan(groundWgsl.indexOf('return wet_surface(s, input'));
 	});
 });
 
@@ -196,5 +233,140 @@ describe('the lowest quality tier of the skyline', () => {
 		facades.fit('low', false);
 		expect(towers.active).toBe(towers.count);
 		expect(steel.active).toBe(steel.count);
+	});
+});
+
+function tierRig(options: { fog?: boolean; shafts?: boolean; passMade?: boolean } = {}) {
+	const calls: string[] = [];
+	const state = {
+		passMade: options.passMade ?? false,
+		mirror: { name: 'pass mirror' },
+	};
+	const stage = {
+		show(part: string, on: boolean) {
+			calls.push(`show:${part}:${on}`);
+		},
+		setShafts(on: boolean) {
+			calls.push(`shafts:${on}`);
+		},
+		setAerialPerspective(value: number) {
+			calls.push(`aerial:${value}`);
+		},
+		setVolumes(volumes: readonly unknown[]) {
+			calls.push(`volumes:${volumes.length}`);
+		},
+	};
+	const sun = {
+		setShadow({ angularSize }: { angularSize?: number }) {
+			calls.push(`shadow:${angularSize}`);
+		},
+	};
+	const wet = {
+		setRain(value: number) {
+			calls.push(`rain:${value}`);
+		},
+	};
+	const reflection = {
+		setEnabled(on: boolean) {
+			calls.push(`mirror:${on}`);
+			if (on && !state.passMade) {
+				state.passMade = true;
+				return state.mirror as never;
+			}
+			return undefined;
+		},
+	};
+	const city = {
+		setCarMirror(texture: unknown) {
+			calls.push(`bind:${texture === state.mirror}`);
+		},
+	};
+	const hud = {
+		on: { fog: options.fog ?? true, shafts: options.shafts ?? true } as Record<string, boolean>,
+		set(id: string, on: boolean) {
+			calls.push(`hud:${id}:${on}`);
+			hud.on[id] = on;
+			if (cuts) {
+				if (id === 'fog') cuts.fog(on);
+				else if (id === 'shafts') cuts.shafts(on);
+			}
+		},
+	};
+	let cuts: TierCuts;
+	cuts = new TierCuts(
+		{
+			stage,
+			sun,
+			wet,
+			reflection,
+			city,
+			hud,
+			aerialPerspective: 2,
+			sunAngularSize: 0.0093,
+			mist: () => [{ center: [0, 0, 0], size: [1, 1, 1] }] as never,
+			refresh: () => calls.push('refresh'),
+		},
+		false,
+	);
+	return { cuts, calls, hud, state };
+}
+
+describe('the lowest quality tier controller', () => {
+	it('switches the cuts with the tier, saves the visitor wishes and refreshes the HUD', () => {
+		const { cuts, calls, hud } = tierRig();
+		cuts.apply(true, 0.85);
+		expect(hud.on).toEqual({ fog: false, shafts: false });
+		expect(calls).toContain('show:fog:false');
+		expect(calls).toContain('shafts:false');
+		expect(calls).toContain('aerial:0');
+		expect(calls).toContain('volumes:0');
+		expect(calls).toContain('shadow:0');
+		expect(calls).toContain('rain:0');
+		expect(calls).toContain('mirror:false');
+		expect(calls.at(-1)).toBe('refresh');
+		expect(calls).not.toContain('show:fog:true');
+
+		calls.length = 0;
+		cuts.apply(false, 0.85);
+		expect(hud.on).toEqual({ fog: true, shafts: true });
+		expect(calls).toContain('aerial:2');
+		expect(calls).toContain('volumes:1');
+		expect(calls).toContain('shadow:0.0093');
+		expect(calls).toContain('mirror:true');
+		expect(calls).toContain('bind:true');
+		expect(calls).toContain('rain:0.85');
+		expect(calls).toContain('show:fog:true');
+		expect(calls).toContain('shafts:true');
+		expect(calls.at(-1)).toBe('refresh');
+	});
+
+	it('keeps the visitor fog off and shafts on after a tier exit when the address asked for them', () => {
+		const { cuts, calls, hud } = tierRig({ fog: false, shafts: true });
+		cuts.apply(true, 0.85);
+		cuts.apply(false, 0.85);
+		expect(hud.on).toEqual({ fog: false, shafts: true });
+		expect(calls).not.toContain('hud:fog:true');
+		expect(calls).not.toContain('show:fog:true');
+		expect(calls).toContain('shafts:true');
+	});
+
+	it('keeps the fog and shaft switches off while the tier lasts', () => {
+		const { cuts, calls, hud } = tierRig();
+		cuts.apply(true, 0.85);
+		calls.length = 0;
+		cuts.fog(true);
+		expect(hud.on.fog).toBe(false);
+		expect(calls).not.toContain('show:fog:true');
+		cuts.shafts(true);
+		expect(hud.on.shafts).toBe(false);
+		expect(calls).not.toContain('shafts:true');
+	});
+
+	it('brings the fog back with the shafts outside the tier', () => {
+		const { calls, hud } = tierRig({ fog: false, shafts: false });
+		hud.set('shafts', true);
+		expect(hud.on).toEqual({ fog: true, shafts: true });
+		expect(calls).toContain('show:fog:true');
+		expect(calls).toContain('shafts:true');
 	});
 });

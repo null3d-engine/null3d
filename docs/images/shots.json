@@ -613,7 +613,7 @@
 		"source": "scripted",
 		"steps": "WebGPU browser, development build: examples/?demo=skyway&hold=1&preset=low, then medium, high, ultra. Join the four held frames. Not the island: it overrides the presets.",
 		"alt": "The same Skyway view at the Low, Medium, High and Ultra presets.",
-		"caption": "Each preset on one scene. Skyway also draws fewer facades and less traffic on the lighter presets.",
+		"caption": "Each preset on one scene. Skyway draws less traffic and simpler car hulls on the lighter presets, and its lowest tier draws the near skyline alone.",
 		"files": ["examples/showcase/skyway/", "packages/engine/src/quality/presets.ts"],
 		"verdict": "shots-concepts__quality-presets.md; shots-concepts__quality-preset-tables.md",
 		"note": "Show it on this page only, not on the generated tables page."

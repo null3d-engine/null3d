@@ -45,6 +45,7 @@ import { createRoamers } from './roamers';
 import { SHOTS } from './route';
 import { bridgeRoofs, planSkyline } from './skyline';
 import { createSkywaySound } from './sound';
+import { TierCuts } from './tier';
 import { CAR_LOOK, CARS, createTraffic } from './traffic';
 import { createSkywayWet, WET_RAIN } from './wet';
 import { partsWithout } from './without';
@@ -226,7 +227,7 @@ export default defineSketch(async (ctx) => {
 	// visitor's address names none of them.
 	const WITHOUT = partsWithout(params.get('without'));
 	/** True while the lowest quality tier draws the scene's plainer form. */
-	let tier = quality.governor.lowest;
+	const tier = quality.governor.lowest;
 	page.post('loading', 'Opening the skyway');
 	// The sky, the sun, the fog and the exposure follow the shared stage, which eases between hours
 	// and lights the scene from the sky. The scene gives the stage its lit fog, so the lamps and the
@@ -263,6 +264,12 @@ export default defineSketch(async (ctx) => {
 	const storm = params.has('storm');
 	/** The rain's strength on the wet surfaces, before the lowest tier draws them dry. */
 	let wetRain = storm ? WET_RAIN.storm : WET_RAIN.clear;
+	// A tier start hides the air before the first mood, so the stage never writes the fog that asks
+	// for the fog-volume shaders.
+	if (tier) {
+		stage.show('fog', false);
+		stage.setShafts(false);
+	}
 	stage.set(isMood(start) ? start : 'Night');
 	const lensOff = params.get('lens') === 'off';
 	// A measurement of a preset turns the governor off, so every frame draws the same way, and may
@@ -318,9 +325,9 @@ export default defineSketch(async (ctx) => {
 	// The lowest tier starts dry and turns the wetness off while it draws.
 	const wet = createSkywayWet(ctx, tier ? 0 : wetRain);
 	const facades = createFacades(ctx, WITHOUT, skyline, wet.apply);
-	// The hero car's own reflection, which the wet road reads under it.
-	const reflection = createReflection(ctx, camera);
-	if (tier) reflection.setEnabled(false);
+	// The hero car's own reflection, which the wet road reads under it. A tier start leaves the
+	// pass unmade until the road is wet and the tier leaves.
+	const reflection = createReflection(ctx, camera, !tier);
 	const city = createCity(ctx, reflection.mirror, WITHOUT, wet, tier);
 	page.post('loading', 'Streaming the lanes');
 	const traffic = WITHOUT.has('traffic') ? undefined : createTraffic(ctx);
@@ -377,13 +384,13 @@ export default defineSketch(async (ctx) => {
 		WITHOUT,
 	);
 
-	const fit = (): void => {
-		facades.fit(quality.preset, tier);
-		city.fit(quality.preset, tier);
+	const fit = (lowest: boolean): void => {
+		facades.fit(quality.preset, lowest);
+		city.fit(quality.preset, lowest);
 		traffic?.fit(quality.preset);
 		roamers?.fit(quality.preset);
 	};
-	fit();
+	fit(tier);
 
 	/** The share of the city's own lights already in the scene, so a settled hour writes none again. */
 	let lit = Number.NaN;
@@ -417,8 +424,8 @@ export default defineSketch(async (ctx) => {
 	// The scene's controls: the same time of day dial, Auto and Studio as the other showcase scenes,
 	// and its own rain, storm, traffic and ambient occlusion.
 	let controls!: ShowcaseEffects;
-	/** True while the lowest tier gives back the visitor's fog and shaft wishes. */
-	let restoring = false;
+	/** The lowest tier's cuts and the visitor's saved fog and shaft wishes. */
+	let cuts: TierCuts | undefined;
 	controls = createShowcaseEffects(ctx, {
 		camera,
 		sun,
@@ -447,21 +454,12 @@ export default defineSketch(async (ctx) => {
 		apply(id, on) {
 			switch (id) {
 				case 'fog':
-					if (tier) {
-						stage.show('fog', false);
-						if (on) controls?.set('fog', false);
-					} else stage.show('fog', on);
+					if (cuts) cuts.fog(on);
+					else stage.show('fog', on);
 					break;
 				case 'shafts':
-					if (tier) {
-						stage.setShafts(false);
-						if (on) controls?.set('shafts', false);
-					} else {
-						// A press that turns the shafts on brings the fog back with them, as the shared
-						// switch does. A tier exit gives back the visitor's own state instead.
-						if (on && !restoring && controls?.on.fog === false) controls.set('fog', true);
-						stage.setShafts(on);
-					}
+					if (cuts) cuts.shafts(on);
+					else stage.setShafts(on);
 					break;
 				case 'rain':
 					rain?.setVisible(on);
@@ -473,7 +471,7 @@ export default defineSketch(async (ctx) => {
 					stage.setWeather(on ? STORM_WEATHER : CLEAR_WEATHER);
 					rain?.setStrength(on ? STORM_RAIN : 1);
 					wetRain = on ? WET_RAIN.storm : WET_RAIN.clear;
-					if (!tier) wet.setRain(wetRain);
+					if (!cuts?.lowest) wet.setRain(wetRain);
 					break;
 				case 'ao':
 					post.set({ ao: on ? { radius: 1.4 } : false });
@@ -500,58 +498,31 @@ export default defineSketch(async (ctx) => {
 			radioGroup('traffic', 'Traffic', TRAFFIC_OPTIONS, String(traffic?.count ?? CARS.low)),
 		],
 	});
-	// The held frame's storm, which the address asked for, reaches the same switch that the HUD posts.
+	// The lowest tier's cuts reach the parts that do not read the HUD, and give back the visitor's
+	// fog and shaft wishes when the tier leaves. The held frame's storm then reaches its switch.
+	cuts = new TierCuts(
+		{
+			stage,
+			sun,
+			wet,
+			reflection,
+			city,
+			hud: controls,
+			aerialPerspective: AERIAL_PERSPECTIVE,
+			sunAngularSize: SUN_ANGULAR_SIZE,
+			mist: () => skywayMist(WITHOUT),
+			refresh: () => film?.refresh(),
+		},
+		tier,
+	);
+	if (tier) cuts.apply(true, wetRain);
 	if (storm) controls.set('storm', true);
-
-	/** The fog and shafts the HUD last asked for, which the lowest tier remembers to give back. */
-	let savedFog = true;
-	let savedShafts = true;
-
-	/**
-	 * Lightens the scene in the lowest quality tier without touching the four presets: the air goes
-	 * dry and clear, the wet surfaces dry, the soft lamp spots stop casting shadows and give their
-	 * light to the point lights, the roads lose their stains, the steel its mask rules and the lamp
-	 * posts their shadows, the sun's shadows harden, and the far towers and roof steel leave the
-	 * skyline. The tier's own cuts in the engine stay as they are.
-	 */
-	const applyTier = (): void => {
-		if (tier) {
-			savedFog = controls.on.fog === true;
-			savedShafts = controls.on.shafts === true;
-			if (savedFog) controls.set('fog', false);
-			if (savedShafts) controls.set('shafts', false);
-			stage.show('fog', false);
-			stage.setShafts(false);
-			stage.setAerialPerspective(0);
-			stage.setVolumes([]);
-			sun.setShadow({ angularSize: 0 });
-			wet.setRain(0);
-			reflection.setEnabled(false);
-		} else {
-			stage.setAerialPerspective(AERIAL_PERSPECTIVE);
-			stage.setVolumes(skywayMist(WITHOUT));
-			sun.setShadow({ angularSize: SUN_ANGULAR_SIZE });
-			wet.setRain(wetRain);
-			reflection.setEnabled(true);
-			restoring = true;
-			try {
-				if (savedFog) controls.set('fog', true);
-				if (savedShafts) controls.set('shafts', true);
-			} finally {
-				restoring = false;
-			}
-		}
-	};
-	if (tier) applyTier();
 	// The tier's cuts reach the scene while the page plays, and a new preset fits its lamps and
 	// hulls. The engine holds the last frame until the pipelines that a switch asks for are built.
 	quality.onChange(() => {
 		const low = quality.governor.lowest;
-		if (low !== tier) {
-			tier = low;
-			applyTier();
-		}
-		fit();
+		if (cuts && low !== cuts.lowest) cuts.apply(low, wetRain);
+		fit(low);
 	});
 	// The View and Traffic buttons are the scene's own, so they answer here; the shared controls own
 	// the rest.
