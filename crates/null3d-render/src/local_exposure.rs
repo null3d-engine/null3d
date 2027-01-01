@@ -309,7 +309,7 @@ impl Feature for LocalExposurePass {
     fn new(ids: LocalExposureIds, device: StepDevice) -> Self {
         Self {
             ids,
-            rows_from_bottom: device.rows_from_bottom,
+            rows_from_bottom: device.rows_from_bottom(),
             pipelines: None,
             created: false,
             wide: None,
@@ -450,10 +450,10 @@ mod tests {
     };
 
     fn device(rows_from_bottom: bool) -> StepDevice {
-        StepDevice {
-            samples: 1,
-            rows_from_bottom,
-            compute: !rows_from_bottom,
+        if rows_from_bottom {
+            StepDevice::webgl2(1)
+        } else {
+            StepDevice::webgpu(1)
         }
     }
 

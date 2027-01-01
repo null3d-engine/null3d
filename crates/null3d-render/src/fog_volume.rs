@@ -41,7 +41,7 @@ use crate::bloom::{CornerMap, bytes_of, rows_before};
 use crate::camera::{Mat4, invert, multiply};
 use crate::frame::{RecordError, SceneSettings, UploadArena, create_shared_objects};
 use crate::frame_graph::{Declare, Planned, SCENE_DEPTH};
-use crate::frame_step::{BindCamera, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
+use crate::frame_step::{BuilderPart, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
 use crate::graph::{Pass, PassKind, RenderScale, Size, Target};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
@@ -597,8 +597,8 @@ impl Feature for FogVolumePass {
     fn new(ids: FogVolumeIds, device: StepDevice) -> Self {
         Self {
             ids,
-            multisampled: device.samples > 1,
-            rows_from_bottom: device.rows_from_bottom,
+            multisampled: device.depth_samples() > 1,
+            rows_from_bottom: device.rows_from_bottom(),
             pipelines: None,
             clouds: false,
             created: false,
@@ -754,7 +754,7 @@ impl FrameStep for FogVolumePass {
         &self,
         list: &mut DrawList,
         pass: u8,
-        bind_camera: BindCamera<'_>,
+        builder: BuilderPart<'_>,
     ) -> Result<(), RecordError> {
         let parity = self.parity() as u32;
         let (step, group) = match pass {
@@ -768,7 +768,7 @@ impl FrameStep for FogVolumePass {
         let index = u32::from(step == 0);
         list.push(Op::SetBindGroup, &[index, self.ids.first_group + group, 0])?;
         if step == 0 {
-            bind_camera(list)?;
+            builder(list)?;
         }
         list.push(Op::Draw, &[3, 1, 0, 0])?;
         Ok(())
@@ -833,11 +833,7 @@ mod tests {
     }
 
     fn device(samples: u32) -> StepDevice {
-        StepDevice {
-            samples,
-            rows_from_bottom: false,
-            compute: false,
-        }
+        StepDevice::webgpu(samples)
     }
 
     fn clouded(clouds: bool) -> FogVolumeFrame {

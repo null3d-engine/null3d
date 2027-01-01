@@ -24,17 +24,22 @@
 //! devices that cannot draw into its 16-bit float target, and frames before its pipelines are
 //! built draw such surfaces back to front in their transparent pass.
 
-use null3d_gpu::drawlist::{
-    DrawList, Op, format, layout as bind_layout, resource_kind, state_flags, template,
-};
+use null3d_gpu::drawlist::{DrawList, format, layout as bind_layout, state_flags, template};
+use null3d_gpu::pass_role::PassRole;
 
-use crate::frame::RecordError;
+use crate::frame::{RecordError, SceneSettings, UploadArena};
+use crate::frame_graph::{DEPTH_FORMAT, Declare, Planned, SCENE_COLOR, SCENE_DEPTH};
+use crate::frame_step::{BuilderPart, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
+use crate::graph::{Pass, PassKind, Target};
 use crate::id_table::IdRow;
-use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
-use crate::triangle_pass::{Asked, record, request};
+use crate::output::SceneColor;
+use crate::pipelines::{PassTargets, PipelineCache, PipelineKey};
+use crate::scope;
+use crate::sorted::SortedRows;
+use crate::triangle_pass::{TrianglePass, composite_key, depth_key, depth_layout};
 
 /// The format of the layer on the HDR path: four 16-bit floats, which blend.
-pub(crate) const HDR_FORMAT: u32 = format::RGBA16_FLOAT;
+const HDR_FORMAT: u32 = format::RGBA16_FLOAT;
 
 /// The GPU objects of the layer, which the frame builder's id ranges set: the composite's bind
 /// group, then the depth copy's.
@@ -55,203 +60,194 @@ impl SingleIds {
     }
 }
 
+/// The layer's pass, its color target of one sample, and the depth target of one sample that it
+/// copies first. The composite blends the layer over the scene color.
+pub(crate) const PASS: &str = "SingleLayer";
+pub(crate) const COMPOSITE_PASS: &str = "SingleComposite";
+const COLOR: &str = "singleColor";
+const DEPTH: &str = "singleDepth";
+
+/// The layer's format: 16-bit floats on the HDR path, whose scene color may have no alpha, and the
+/// scene color's own format on the 8-bit path, whose surfaces blend display color.
+fn format_of(color: SceneColor) -> u32 {
+    if color.is_hdr() {
+        HDR_FORMAT
+    } else {
+        color.format()
+    }
+}
+
+/// The layer's targets for the pipelines of a pass whose targets are `scene`, or `None` where the
+/// layer does not draw: a scene of one sample blends at one sample already, and on the HDR path the
+/// device must draw into 16-bit floats, as `float16` says. The pass keeps the scene's permutation
+/// bits, so its pipelines take the same shader builds.
+pub(crate) fn targets(scene: PassTargets, color: SceneColor, float16: bool) -> Option<PassTargets> {
+    (scene.samples > 1 && (float16 || !color.is_hdr())).then_some(PassTargets {
+        color_format: format_of(color),
+        samples: 1,
+        ..scene
+    })
+}
+
 /// The composite and the depth copy, with their pipelines and bind groups.
 #[derive(Debug)]
 pub(crate) struct SingleLayer {
-    ids: SingleIds,
-    composite: Option<Asked>,
-    depth: Option<Asked>,
-    /// The layer's texture that the composite's group reads, or 0 before it has a group.
-    bound: u32,
-    /// The depth that the copy's group reads, or 0 before it has a group.
-    depth_bound: u32,
+    device: StepDevice,
+    composite: TrianglePass,
+    depth: TrianglePass,
 }
 
-impl SingleLayer {
-    /// The layer, with GPU objects from `ids`.
-    pub(crate) fn new(ids: SingleIds) -> Self {
+/// The textures that the layer's draws read.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SingleSources {
+    layer: u32,
+    depth: u32,
+}
+
+impl Feature for SingleLayer {
+    const HDR_ONLY: bool = false;
+    const UPLOAD_BYTES: usize = 0;
+    type Ids = SingleIds;
+    type Frame = ();
+    type Sources = SingleSources;
+
+    fn new(ids: SingleIds, device: StepDevice) -> Self {
         Self {
-            ids,
-            composite: None,
-            depth: None,
-            bound: 0,
-            depth_bound: 0,
+            device,
+            composite: TrianglePass::new(ids.first_group),
+            depth: TrianglePass::new(ids.first_group + 1),
         }
     }
 
-    /// Asks `pipelines` for the composite's pipeline, and returns its id. It draws in the camera's
-    /// transparent render pass, into a scene color of `color_format` with `samples` samples and the
-    /// scene's depth of `depth_format`, which it neither tests nor writes.
-    pub(crate) fn request_composite(
-        &mut self,
-        pipelines: &mut PipelineCache,
-        color_format: u32,
-        depth_format: u32,
-        samples: u32,
-    ) -> u32 {
-        let key = PipelineKey {
-            template: template::SINGLE_COMPOSITE,
-            permutation: 0,
-            vertex_format: 0,
-            color_format,
-            depth_format,
-            samples,
-            state: state_flags::CULL_NONE
-                | state_flags::BLEND_NORMAL
-                | state_flags::NO_DEPTH_TEST
-                | state_flags::NO_DEPTH_WRITE,
-            bias: DepthBias::NONE,
-        };
-        request(&mut self.composite, pipelines, key)
+    fn frame(_settings: &SceneSettings, view: &StepView<'_>) -> Option<()> {
+        view.needs.single.then_some(())
     }
 
-    /// Asks `pipelines` for the depth copy's pipeline into a depth target of `depth_format`, and
-    /// returns its id. It draws first in the layer's pass, whose color target of `color_format`
-    /// it names and leaves alone.
-    pub(crate) fn request_depth(
-        &mut self,
-        pipelines: &mut PipelineCache,
-        color_format: u32,
-        depth_format: u32,
-    ) -> u32 {
-        let key = PipelineKey {
-            template: template::SINGLE_DEPTH,
-            permutation: 0,
-            vertex_format: 0,
-            color_format,
-            depth_format,
-            samples: 1,
-            state: state_flags::CULL_NONE | state_flags::NO_COLOR_WRITE,
-            bias: DepthBias::NONE,
-        };
-        request(&mut self.depth, pipelines, key)
+    fn sources(textures: &Planned<'_>) -> SingleSources {
+        SingleSources {
+            layer: textures.id(COLOR),
+            depth: textures.id(SCENE_DEPTH),
+        }
     }
 
-    /// Binds the composite to the draw list's texture of the layer, when its group is new, the
-    /// texture moved, or the frame made the plan's textures again.
-    pub(crate) fn prepare_composite(
+    /// The composite draws in the camera's transparent render pass, whose depth it neither tests
+    /// nor writes. A scene of one sample draws no layer.
+    #[optimize(size)]
+    fn request_pipelines(
+        &mut self,
+        _frame: &(),
+        pipelines: &mut PipelineCache,
+        pipelines_built: u32,
+    ) -> bool {
+        if !self.device.copies_depth() {
+            return false;
+        }
+        let key = composite_key(template::SINGLE_COMPOSITE, self.device);
+        let composite = self.composite.request(
+            pipelines,
+            PipelineKey {
+                permutation: 0,
+                depth_format: DEPTH_FORMAT,
+                state: key.state | state_flags::NO_DEPTH_TEST | state_flags::NO_DEPTH_WRITE,
+                ..key
+            },
+        );
+        let key = depth_key(template::SINGLE_DEPTH, format_of(self.device.color));
+        let depth = self.depth.request(pipelines, key);
+        pipelines.built(composite, pipelines_built) && pipelines.built(depth, pipelines_built)
+    }
+
+    fn upload(
         &mut self,
         list: &mut DrawList,
-        layer: u32,
-        textures_made: bool,
+        _arena: &mut UploadArena,
+        input: StepInput,
+        _frame: &(),
+        sources: SingleSources,
     ) -> Result<(), RecordError> {
-        if !textures_made && self.bound == layer {
-            return Ok(());
-        }
-        bind(list, self.ids.first_group, bind_layout::VIEW_COPY, layer)?;
-        self.bound = layer;
-        Ok(())
+        let made = input.textures_made;
+        self.composite
+            .bind(list, bind_layout::VIEW_COPY, &[sources.layer], &[], made)?;
+        let layout = depth_layout(self.device, bind_layout::WEIGHTED_DEPTH_MS);
+        self.depth.bind(list, layout, &[sources.depth], &[], made)
     }
 
-    /// Binds the depth copy to `depth`, the draw list's texture of the multisampled scene depth,
-    /// as above. On WebGPU (`multisampled_layout`) the group reads it as a multisampled texture;
-    /// WebGL2's backend binds a copy of one sample in its place.
-    pub(crate) fn prepare_depth(
-        &mut self,
-        list: &mut DrawList,
-        depth: u32,
-        multisampled_layout: bool,
-        textures_made: bool,
-    ) -> Result<(), RecordError> {
-        if !textures_made && self.depth_bound == depth {
-            return Ok(());
-        }
-        let layout = if multisampled_layout {
-            bind_layout::WEIGHTED_DEPTH_MS
-        } else {
-            bind_layout::VIEW_COPY
-        };
-        bind(list, self.ids.first_group + 1, layout, depth)?;
-        self.depth_bound = depth;
-        Ok(())
-    }
-
-    /// Records the composite inside the camera's transparent render pass, after its surfaces.
-    pub(crate) fn record_composite(&self, list: &mut DrawList) -> Result<(), RecordError> {
-        record(list, self.composite, self.ids.first_group)
-    }
-
-    /// Records the depth copy inside the layer's render pass, before its surfaces.
-    pub(crate) fn record_depth(&self, list: &mut DrawList) -> Result<(), RecordError> {
-        record(list, self.depth, self.ids.first_group + 1)
-    }
-
-    /// Forgets the bind groups, so the next frame makes them again, after the thread that draws
-    /// replaced the GPU. The pipelines keep their ids, which the cache creates again.
-    pub(crate) fn reset_gpu(&mut self) {
+    fn reset_gpu(&mut self) {
         self.forget_sources();
     }
 
-    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
-    /// A pass that sits out that frame then binds the new ones at its next draw.
-    pub(crate) fn forget_sources(&mut self) {
-        self.bound = 0;
-        self.depth_bound = 0;
+    fn forget_sources(&mut self) {
+        self.composite.forget_sources();
+        self.depth.forget_sources();
     }
 }
 
-/// Makes bind group `group` of `layout`, which reads `texture` at binding 0.
-fn bind(list: &mut DrawList, group: u32, layout: u32, texture: u32) -> Result<(), RecordError> {
-    list.push(
-        Op::CreateBindGroup,
-        &[group, layout, 1, 0, resource_kind::TEXTURE, texture, 0, 0],
-    )?;
-    Ok(())
-}
+impl FrameStep for SingleLayer {
+    const ID: StepId = StepId::Single;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pipelines_are_asked_for_again_only_when_their_targets_change() {
-        let mut pipelines = PipelineCache::default();
-        let mut layer = SingleLayer::new(SingleIds { first_group: 7 });
-        let depth = format::DEPTH32_FLOAT;
-        let first = layer.request_composite(&mut pipelines, format::RG11B10_UFLOAT, depth, 4);
-        assert_eq!(
-            layer.request_composite(&mut pipelines, format::RG11B10_UFLOAT, depth, 4),
-            first
-        );
-        let other = layer.request_composite(&mut pipelines, format::CANVAS, depth, 4);
-        assert_ne!(other, first);
-        let copy = layer.request_depth(&mut pipelines, HDR_FORMAT, depth);
-        assert_ne!(copy, other);
-        assert_eq!(layer.request_depth(&mut pipelines, HDR_FORMAT, depth), copy);
+    /// The layer's surfaces bind the copy of the camera's opaque depth, as the transparent pass's
+    /// do, so the layer reads that copy while the frame makes it.
+    #[optimize(size)]
+    fn declare(_frame: &(), graph: &mut Declare<'_>) {
+        if graph.camera_size().is_none() {
+            return;
+        }
+        let color = Target::color(format_of(graph.scene_color()));
+        let layer = graph.camera_pass(PASS).creates(COLOR, color);
+        let layer = graph.layer_depth(layer, DEPTH);
+        let layer = graph.reads_depth_copy(layer);
+        let layer = graph.reads_surfaces(layer);
+        graph.add(layer);
     }
 
-    #[test]
-    fn groups_are_made_again_only_when_their_textures_change() {
-        let mut list = DrawList::with_capacity(64);
-        let mut layer = SingleLayer::new(SingleIds { first_group: 7 });
-        layer.prepare_composite(&mut list, 3, false).unwrap();
-        layer.prepare_composite(&mut list, 3, false).unwrap();
-        layer.prepare_depth(&mut list, 5, true, false).unwrap();
-        layer.prepare_depth(&mut list, 5, true, false).unwrap();
-        let groups: Vec<_> = null3d_gpu::drawlist::decode(list.words())
-            .map(Result::unwrap)
-            .filter(|c| c.op == Op::CreateBindGroup)
-            .map(|c| (c.operands[0], c.operands[1]))
-            .collect();
-        assert_eq!(
-            groups,
-            [
-                (7, bind_layout::VIEW_COPY),
-                (8, bind_layout::WEIGHTED_DEPTH_MS)
-            ]
+    /// The composite draws into the transparent pass's targets, so it joins that render pass, and
+    /// the multisampled color and depth load and store once for both.
+    #[optimize(size)]
+    fn declare_after(_frame: &(), graph: &mut Declare<'_>) {
+        let Some(size) = graph.camera_size() else {
+            return;
+        };
+        graph.add(
+            Pass::new(COMPOSITE_PASS, PassKind::Scene)
+                .size(size)
+                .reads(COLOR)
+                .writes(SCENE_COLOR)
+                .writes(SCENE_DEPTH),
         );
-        layer.prepare_composite(&mut list, 3, true).unwrap();
-        layer.prepare_depth(&mut list, 5, false, true).unwrap();
-        let layouts: Vec<_> = null3d_gpu::drawlist::decode(list.words())
-            .map(Result::unwrap)
-            .filter(|c| c.op == Op::CreateBindGroup)
-            .map(|c| c.operands[1])
-            .collect();
-        assert_eq!(layouts.len(), 4);
-        assert_eq!(
-            layouts[3],
-            bind_layout::VIEW_COPY,
-            "WebGL2 binds one sample"
-        );
+    }
+
+    fn surfaces(pass: u8) -> Option<SortedRows> {
+        (pass == 0).then_some(SortedRows::Single)
+    }
+
+    fn record(
+        &self,
+        list: &mut DrawList,
+        pass: u8,
+        builder: BuilderPart<'_>,
+    ) -> Result<(), RecordError> {
+        if pass == 0 {
+            self.depth.record(list)?;
+            builder(list)
+        } else {
+            self.composite.record(list)
+        }
+    }
+
+    fn label(pass: u8) -> (PassRole, u32) {
+        let role = if pass == 0 {
+            PassRole::Single
+        } else {
+            PassRole::SingleComposite
+        };
+        (role, 0)
+    }
+
+    fn scope(pass: u8) -> u32 {
+        if pass == 0 {
+            scope::SINGLE
+        } else {
+            scope::SINGLE_COMPOSITE
+        }
     }
 }

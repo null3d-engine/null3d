@@ -164,6 +164,21 @@ struct SortedBatch {
     version: u32,
 }
 
+/// What the sorted buckets need the camera's view to draw beside its transparent pass.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct SortedNeeds {
+    /// The weighted layer: some bucket's material takes the weighted blending, and the builder
+    /// asked for the layer's pipelines.
+    pub(crate) weighted: bool,
+    /// The moment layer: some bucket has its pipelines.
+    pub(crate) moment: bool,
+    /// The one-sample layer: some bucket has its pipelines.
+    pub(crate) single: bool,
+    /// The copy of the camera's opaque depth: some bucket's material reads it. A material that no
+    /// blended object takes needs none.
+    pub(crate) scene_depth: bool,
+}
+
 /// Which of a view's sorted rows a pass draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SortedRows {
@@ -375,12 +390,8 @@ pub(crate) struct SortedLayout {
     /// True when some bucket's pairs let light through, so the camera's view copies its opaque
     /// color for them.
     transmits: bool,
-    /// True when some bucket has a pipeline of the weighted layer.
-    weighs: bool,
-    /// True when some bucket has a pipeline of the moment layer.
-    moments: bool,
-    /// True when some bucket has a pipeline of the one-sample layer.
-    singles: bool,
+    /// The layers that some bucket has a pipeline of.
+    needs: SortedNeeds,
     /// The pairs that the layout takes.
     kind: SortedKind,
     /// The layers whose objects a redraw layout draws again: those that decals skip.
@@ -482,26 +493,12 @@ impl SortedLayout {
         self.transmits
     }
 
-    /// True when some bucket's material reads the copy of the camera's opaque depth, so the
-    /// camera's view needs that copy. A material that no blended object takes needs none.
-    pub(crate) fn reads_scene_depth(&self) -> bool {
-        self.buckets.iter().any(|bucket| bucket.scene_depth)
-    }
-
-    /// True when some bucket's material takes the weighted blending, and the builder asked for
-    /// the weighted layer's pipelines, so the camera's view may draw that layer.
-    pub(crate) fn weighs(&self) -> bool {
-        self.weighs
-    }
-
-    /// True when some bucket has a pipeline of the moment layer.
-    pub(crate) fn moments(&self) -> bool {
-        self.moments
-    }
-
-    /// True when some bucket has a pipeline of the one-sample layer.
-    pub(crate) fn singles(&self) -> bool {
-        self.singles
+    /// What the camera's view draws for the buckets beside its transparent pass.
+    pub(crate) fn needs(&self) -> SortedNeeds {
+        SortedNeeds {
+            scene_depth: self.buckets.iter().any(|bucket| bucket.scene_depth),
+            ..self.needs
+        }
     }
 
     /// The rows that can draw in the transparent pass.
@@ -697,9 +694,7 @@ impl SortedLayout {
             .iter()
             .any(|&((pipeline, ..), _)| pipeline.transmits());
         let (mut total, mut largest, mut most_parts) = (0u32, 0u32, 1u32);
-        self.weighs = false;
-        self.moments = false;
-        self.singles = false;
+        self.needs = SortedNeeds::default();
         for &((pipeline, textures, _, mesh, material, group), count) in key_counts.iter() {
             let slot = meshes.mesh(mesh - 1).expect("keys name known meshes");
             let sides = faces(pipeline, material);
@@ -755,9 +750,9 @@ impl SortedLayout {
                 ),
                 _ => (0, 0),
             };
-            self.weighs |= weighted != 0;
-            self.moments |= moment_pass != 0;
-            self.singles |= single_front != 0;
+            self.needs.weighted |= weighted != 0;
+            self.needs.moment |= moment_pass != 0;
+            self.needs.single |= single_front != 0;
             // A particle system's pipeline reads no draw index, so of the pass's bits it takes
             // only tone mapping.
             let in_pass = if group & PARTICLE_GROUP != 0 && group & SKINNED_GROUP == 0 {

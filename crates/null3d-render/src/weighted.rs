@@ -25,14 +25,18 @@
 //! pipelines are built draw such surfaces back to front in their transparent pass, as surfaces of
 //! normal blending.
 
-use null3d_gpu::drawlist::{
-    DrawList, Op, format, layout as bind_layout, permutation, resource_kind, state_flags, template,
-};
+use null3d_gpu::drawlist::{DrawList, format, layout as bind_layout, permutation, template};
+use null3d_gpu::pass_role::PassRole;
 
-use crate::frame::RecordError;
+use crate::frame::{RecordError, SceneSettings, UploadArena};
+use crate::frame_graph::{Declare, Planned, SCENE_COLOR};
+use crate::frame_step::{BuilderPart, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
+use crate::graph::{Pass, PassKind, Target};
 use crate::id_table::IdRow;
-use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
-use crate::triangle_pass::{Asked, record, request};
+use crate::pipelines::{PassTargets, PipelineCache};
+use crate::scope;
+use crate::sorted::SortedRows;
+use crate::triangle_pass::{TrianglePass, composite_key, depth_key, depth_layout};
 
 /// The format of the weighted color sum: four 16-bit floats, which add.
 pub(crate) const SUM_FORMAT: u32 = format::RGBA16_FLOAT;
@@ -58,226 +62,173 @@ impl WeightedIds {
     }
 }
 
+/// The weighted pass, its two sums, and with a multisampled scene the depth target of one sample
+/// that it copies first. The composite blends the sums over the scene color.
+pub(crate) const PASS: &str = "Weighted";
+pub(crate) const COMPOSITE_PASS: &str = "WeightedComposite";
+const SUM: &str = "weightedSum";
+const COVER: &str = "weightedCover";
+const DEPTH: &str = "weightedDepth";
+
+/// The layer's targets for the pipelines of a pass whose targets are `scene`. The sums hold the
+/// surfaces' light on every path, so the 8-bit path's builds leave out the output transform here,
+/// and the composite applies it.
+pub(crate) fn targets(scene: PassTargets) -> PassTargets {
+    PassTargets {
+        permutation: scene.permutation & !permutation::TONE_MAP,
+        color_format: SUM_FORMAT,
+        samples: 1,
+        ..scene
+    }
+}
+
 /// The composite and the depth copy, with their pipelines and bind groups.
 #[derive(Debug)]
 pub(crate) struct WeightedLayer {
-    ids: WeightedIds,
-    composite: Option<Asked>,
-    depth: Option<Asked>,
-    /// The textures that the composite's group reads, or zeros before it has a group.
-    bound: (u32, u32),
-    /// The depth that the copy's group reads, or 0 before it has a group.
-    depth_bound: u32,
+    device: StepDevice,
+    composite: TrianglePass,
+    depth: TrianglePass,
 }
 
-impl WeightedLayer {
-    /// The layer, with GPU objects from `ids`.
-    pub(crate) fn new(ids: WeightedIds) -> Self {
+/// The textures that the layer's draws read.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WeightedSources {
+    sum: u32,
+    cover: u32,
+    /// The multisampled scene depth that the depth copy reads, where the layer needs one.
+    depth: Option<u32>,
+}
+
+impl Feature for WeightedLayer {
+    const HDR_ONLY: bool = false;
+    const UPLOAD_BYTES: usize = 0;
+    type Ids = WeightedIds;
+    type Frame = ();
+    type Sources = WeightedSources;
+
+    fn new(ids: WeightedIds, device: StepDevice) -> Self {
         Self {
-            ids,
-            composite: None,
-            depth: None,
-            bound: (0, 0),
-            depth_bound: 0,
+            device,
+            composite: TrianglePass::new(ids.first_group),
+            depth: TrianglePass::new(ids.first_group + 1),
         }
     }
 
-    /// Asks `pipelines` for the composite's pipeline into a scene color of `color_format` with
-    /// `samples` samples, and returns its id. On the 8-bit path, `tone_map`, it takes the build that
-    /// applies the output transform to the layer's light.
-    pub(crate) fn request_composite(
+    fn frame(_settings: &SceneSettings, view: &StepView<'_>) -> Option<()> {
+        view.needs.weighted.then_some(())
+    }
+
+    #[optimize(size)]
+    fn sources(textures: &Planned<'_>) -> WeightedSources {
+        WeightedSources {
+            sum: textures.id(SUM),
+            cover: textures.id(COVER),
+            depth: textures.copied_depth(),
+        }
+    }
+
+    #[optimize(size)]
+    fn request_pipelines(
         &mut self,
+        _frame: &(),
         pipelines: &mut PipelineCache,
-        color_format: u32,
-        samples: u32,
-        tone_map: bool,
-    ) -> u32 {
-        let key = PipelineKey {
-            template: template::WEIGHTED_COMPOSITE,
-            permutation: if tone_map { permutation::TONE_MAP } else { 0 },
-            vertex_format: 0,
-            color_format,
-            depth_format: format::NONE,
-            samples,
-            state: state_flags::CULL_NONE | state_flags::BLEND_NORMAL,
-            bias: DepthBias::NONE,
-        };
-        request(&mut self.composite, pipelines, key)
+        pipelines_built: u32,
+    ) -> bool {
+        let key = composite_key(template::WEIGHTED_COMPOSITE, self.device);
+        let composite = self.composite.request(pipelines, key);
+        let depth = self.device.copies_depth().then(|| {
+            let key = depth_key(template::WEIGHTED_DEPTH, SUM_FORMAT);
+            self.depth.request(pipelines, key)
+        });
+        pipelines.built(composite, pipelines_built)
+            && depth.is_none_or(|id| pipelines.built(id, pipelines_built))
     }
 
-    /// Asks `pipelines` for the depth copy's pipeline into a depth target of `depth_format`, and
-    /// returns its id. It draws first in the weighted pass, whose two color targets it names and
-    /// leaves alone.
-    pub(crate) fn request_depth(
-        &mut self,
-        pipelines: &mut PipelineCache,
-        depth_format: u32,
-    ) -> u32 {
-        let key = PipelineKey {
-            template: template::WEIGHTED_DEPTH,
-            permutation: 0,
-            vertex_format: 0,
-            color_format: SUM_FORMAT,
-            depth_format,
-            samples: 1,
-            state: state_flags::CULL_NONE | state_flags::NO_COLOR_WRITE,
-            bias: DepthBias::NONE,
-        };
-        request(&mut self.depth, pipelines, key)
-    }
-
-    /// Binds the composite to the draw list's textures of the two sums, when its group is new,
-    /// they moved, or the frame made the plan's textures again.
-    pub(crate) fn prepare_composite(
+    fn upload(
         &mut self,
         list: &mut DrawList,
-        sum: u32,
-        cover: u32,
-        textures_made: bool,
+        _arena: &mut UploadArena,
+        input: StepInput,
+        _frame: &(),
+        sources: WeightedSources,
     ) -> Result<(), RecordError> {
-        if !textures_made && self.bound == (sum, cover) {
-            return Ok(());
+        let made = input.textures_made;
+        let sums = [sources.sum, sources.cover];
+        self.composite
+            .bind(list, bind_layout::WEIGHTED_COMPOSITE, &sums, &[], made)?;
+        if let Some(depth) = sources.depth {
+            let layout = depth_layout(self.device, bind_layout::WEIGHTED_DEPTH_MS);
+            self.depth.bind(list, layout, &[depth], &[], made)?;
         }
-        list.push(
-            Op::CreateBindGroup,
-            &[
-                self.ids.first_group,
-                bind_layout::WEIGHTED_COMPOSITE,
-                2,
-                0,
-                resource_kind::TEXTURE,
-                sum,
-                0,
-                0,
-                1,
-                resource_kind::TEXTURE,
-                cover,
-                0,
-                0,
-            ],
-        )?;
-        self.bound = (sum, cover);
         Ok(())
     }
 
-    /// Binds the depth copy to `depth`, the draw list's texture of the multisampled scene depth,
-    /// as above. On WebGPU (`multisampled_layout`) the group reads it as a multisampled texture;
-    /// WebGL2's backend binds a copy of one sample in its place, as it binds a copy of a view's
-    /// image.
-    pub(crate) fn prepare_depth(
-        &mut self,
-        list: &mut DrawList,
-        depth: u32,
-        multisampled_layout: bool,
-        textures_made: bool,
-    ) -> Result<(), RecordError> {
-        if !textures_made && self.depth_bound == depth {
-            return Ok(());
-        }
-        let layout = if multisampled_layout {
-            bind_layout::WEIGHTED_DEPTH_MS
-        } else {
-            bind_layout::VIEW_COPY
-        };
-        list.push(
-            Op::CreateBindGroup,
-            &[
-                self.ids.first_group + 1,
-                layout,
-                1,
-                0,
-                resource_kind::TEXTURE,
-                depth,
-                0,
-                0,
-            ],
-        )?;
-        self.depth_bound = depth;
-        Ok(())
-    }
-
-    /// Records the composite inside the render pass that the render graph began into the scene
-    /// color: it binds its own group at index 1, and `bind_frame` binds the camera's frame group at
-    /// index 0, whose output settings the 8-bit build reads.
-    pub(crate) fn record_composite(
-        &self,
-        list: &mut DrawList,
-        bind_frame: impl FnOnce(&mut DrawList) -> Result<(), RecordError>,
-    ) -> Result<(), RecordError> {
-        let Some((pipeline, ..)) = self.composite else {
-            return Ok(());
-        };
-        list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(Op::SetBindGroup, &[1, self.ids.first_group, 0])?;
-        bind_frame(list)?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
-        Ok(())
-    }
-
-    /// Records the depth copy inside the weighted pass's render pass, before its surfaces.
-    pub(crate) fn record_depth(&self, list: &mut DrawList) -> Result<(), RecordError> {
-        record(list, self.depth, self.ids.first_group + 1)
-    }
-
-    /// Forgets the bind groups, so the next frame makes them again, after the thread that draws
-    /// replaced the GPU. The pipelines keep their ids, which the cache creates again.
-    pub(crate) fn reset_gpu(&mut self) {
+    fn reset_gpu(&mut self) {
         self.forget_sources();
     }
 
-    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
-    /// A pass that sits out that frame then binds the new ones at its next draw.
-    pub(crate) fn forget_sources(&mut self) {
-        self.bound = (0, 0);
-        self.depth_bound = 0;
+    fn forget_sources(&mut self) {
+        self.composite.forget_sources();
+        self.depth.forget_sources();
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+impl FrameStep for WeightedLayer {
+    const ID: StepId = StepId::Weighted;
 
-    #[test]
-    fn pipelines_are_asked_for_again_only_when_their_targets_change() {
-        let mut pipelines = PipelineCache::default();
-        let mut layer = WeightedLayer::new(WeightedIds { first_group: 7 });
-        let first = layer.request_composite(&mut pipelines, format::RG11B10_UFLOAT, 4, false);
-        assert_eq!(
-            layer.request_composite(&mut pipelines, format::RG11B10_UFLOAT, 4, false),
-            first
+    #[optimize(size)]
+    fn declare(_frame: &(), graph: &mut Declare<'_>) {
+        let Some(size) = graph.camera_size() else {
+            return;
+        };
+        let layer = graph
+            .camera_pass(PASS)
+            .creates(SUM, Target::color(SUM_FORMAT))
+            .creates(COVER, Target::color(COVER_FORMAT));
+        let layer = graph.layer_depth(layer, DEPTH);
+        let layer = graph.reads_surfaces(layer);
+        graph.add(layer);
+        graph.add(
+            Pass::new(COMPOSITE_PASS, PassKind::Scene)
+                .size(size)
+                .reads(SUM)
+                .reads(COVER)
+                .writes(SCENE_COLOR),
         );
-        let other = layer.request_composite(&mut pipelines, format::CANVAS, 4, false);
-        assert_ne!(other, first);
-        let depth = layer.request_depth(&mut pipelines, format::DEPTH32_FLOAT);
-        assert_ne!(depth, other);
     }
 
-    #[test]
-    fn groups_are_made_again_only_when_their_textures_change() {
-        let mut list = DrawList::with_capacity(64);
-        let mut layer = WeightedLayer::new(WeightedIds { first_group: 7 });
-        layer.prepare_composite(&mut list, 3, 4, false).unwrap();
-        layer.prepare_composite(&mut list, 3, 4, false).unwrap();
-        layer.prepare_depth(&mut list, 5, true, false).unwrap();
-        layer.prepare_depth(&mut list, 5, true, false).unwrap();
-        let groups: Vec<_> = null3d_gpu::drawlist::decode(list.words())
-            .map(Result::unwrap)
-            .filter(|c| c.op == Op::CreateBindGroup)
-            .map(|c| (c.operands[0], c.operands[1]))
-            .collect();
-        assert_eq!(
-            groups,
-            [
-                (7, bind_layout::WEIGHTED_COMPOSITE),
-                (8, bind_layout::WEIGHTED_DEPTH_MS)
-            ]
-        );
-        layer.prepare_composite(&mut list, 3, 4, true).unwrap();
-        assert_eq!(
-            null3d_gpu::drawlist::decode(list.words())
-                .filter(|c| c.as_ref().unwrap().op == Op::CreateBindGroup)
-                .count(),
-            3
-        );
+    fn surfaces(pass: u8) -> Option<SortedRows> {
+        (pass == 0).then_some(SortedRows::Weighted)
+    }
+
+    fn record(
+        &self,
+        list: &mut DrawList,
+        pass: u8,
+        builder: BuilderPart<'_>,
+    ) -> Result<(), RecordError> {
+        if pass == 0 {
+            self.depth.record(list)?;
+            builder(list)
+        } else {
+            self.composite.record_with_camera(list, builder)
+        }
+    }
+
+    fn label(pass: u8) -> (PassRole, u32) {
+        let role = if pass == 0 {
+            PassRole::Weighted
+        } else {
+            PassRole::WeightedComposite
+        };
+        (role, 0)
+    }
+
+    fn scope(pass: u8) -> u32 {
+        if pass == 0 {
+            scope::WEIGHTED
+        } else {
+            scope::WEIGHTED_COMPOSITE
+        }
     }
 }

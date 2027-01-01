@@ -92,6 +92,7 @@ pub mod cpu_culled;
 mod data_texture;
 pub mod debug_lines;
 pub mod debug_view;
+mod depth_copy;
 pub mod dfg;
 pub mod dof;
 mod draw_ranges;

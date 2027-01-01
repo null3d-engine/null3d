@@ -34,7 +34,7 @@ use crate::bloom::{CornerMap, bytes_of};
 use crate::camera::Mat4;
 use crate::frame::{RecordError, SceneSettings, UploadArena, create_shared_objects};
 use crate::frame_graph::{Declare, Planned, SCENE_DEPTH};
-use crate::frame_step::{BindCamera, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
+use crate::frame_step::{BuilderPart, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
 use crate::graph::{Pass, PassKind, RenderScale, Size, Target};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
@@ -475,8 +475,8 @@ impl Feature for DofPass {
     fn new(ids: DofIds, device: StepDevice) -> Self {
         Self {
             ids,
-            multisampled: device.samples > 1,
-            rows_from_bottom: device.rows_from_bottom,
+            multisampled: device.depth_samples() > 1,
+            rows_from_bottom: device.rows_from_bottom(),
             pipelines: [None; STEPS],
             created: false,
             staged: [0; BUFFER_BYTES],
@@ -590,7 +590,7 @@ impl FrameStep for DofPass {
         &self,
         list: &mut DrawList,
         pass: u8,
-        _bind_camera: BindCamera<'_>,
+        _builder: BuilderPart<'_>,
     ) -> Result<(), RecordError> {
         let pipeline =
             self.pipelines[usize::from(pass)].expect("the steps ask for their pipelines first");
@@ -750,14 +750,7 @@ mod tests {
             sampler: 2,
             first_group: 3,
         };
-        let mut pass = DofPass::new(
-            ids,
-            StepDevice {
-                samples: 4,
-                rows_from_bottom: false,
-                compute: false,
-            },
-        );
+        let mut pass = DofPass::new(ids, StepDevice::webgpu(4));
         let mut pipelines = PipelineCache::default();
         let mut list = DrawList::with_capacity(4096);
         let mut arena = UploadArena::default();

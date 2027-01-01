@@ -460,7 +460,7 @@ impl Feature for ExposurePass {
                 compute: ids.compute.filter(|_| device.compute),
                 ..ids
             },
-            rows_from_bottom: device.rows_from_bottom,
+            rows_from_bottom: device.rows_from_bottom(),
             pipelines: None,
             compute_created: Created::default(),
             created: false,
@@ -668,16 +668,8 @@ mod tests {
         pipelines: [31, 32],
     };
 
-    const WEBGPU: StepDevice = StepDevice {
-        samples: 1,
-        rows_from_bottom: false,
-        compute: true,
-    };
-    const WEBGL2: StepDevice = StepDevice {
-        samples: 1,
-        rows_from_bottom: true,
-        compute: false,
-    };
+    const WEBGPU: StepDevice = StepDevice::webgpu(1);
+    const WEBGL2: StepDevice = StepDevice::webgl2(1);
 
     fn ids() -> ExposureIds {
         ExposureIds {
