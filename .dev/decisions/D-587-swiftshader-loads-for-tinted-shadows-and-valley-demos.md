@@ -22,13 +22,13 @@ Each test must pass on CI's slowest machines with a clear margin, at least twice
 | The same, `demo-terrain` on webgl2 | 26.9 s | Pass |
 | The same, the `demo-sky` water check on webgl2 | 15.7 s | Pass |
 | Run 53030001239 on the branch (743e9eb434), `colored-shadows` on webgl2 | 3.6 s | Drew its frame; no SwiftShader reference yet |
-| The same, `colored-shadows-soft` on webgl2 | 12.2 s | E1302; blank candidate, 97.995% of pixels differ |
+| The same, `colored-shadows-soft` on webgl2 | 12.2 s | E1302; blank candidate, with no SwiftShader reference yet: it differs from the run's webgpu drawing in 93.990% of pixels, and from the real-GPU reference in 93.981% |
 | The same, `colored-shadows-lamps` on webgl2 | 11.0 s | E1302 |
 | The same, `demo-water` on webgl2 | 28.5 s | E1302; blank candidate, 95.175% of pixels differ |
 | The same, `demo-terrain` on webgl2 | 40.5 s | E1302; blank candidate, 97.995% of pixels differ |
 | The same, the `demo-sky` water check on webgl2 | 1.2 m | E1302 after two losses; one frame took 26,659 ms |
 
-The same run drew `colored-shadows-soft`, `colored-shadows-lamps`, `demo-water` and `demo-terrain` on SwiftShader's WebGPU and compatibility tiers, and `demo-sky`'s water check at Medium on WebGPU in 58.4 s. Main's demos passed, so the extra load is the branch's look: main has no tinted shadows or soft lamps, and the branch's water and terrain demos draw its added look, so the scenes now pass Chrome's GPU time limit on CI's software GPU.
+The same run drew `colored-shadows-soft`, `colored-shadows-lamps`, `demo-water` and `demo-terrain` on SwiftShader's WebGPU and compatibility tiers, and `demo-sky`'s water check at Medium on WebGPU in 58.4 s. Main's demos passed, so the extra load is the branch's look: main has no tinted shadows or soft lamps, and the branch's water and terrain demos draw its added look, so the scenes now go past Chrome's GPU time limit on CI's software GPU.
 
 ### A Mac's SwiftShader, before the switches
 
