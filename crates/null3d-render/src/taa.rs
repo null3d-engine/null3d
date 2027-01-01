@@ -40,6 +40,7 @@ use crate::bloom::bytes_of;
 use crate::camera::{Mat4, invert, multiply, shift_clip};
 use crate::frame::{RecordError, UploadArena};
 use crate::graph::{RenderScale, Size};
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
 /// The steps: the opaque-only copy, the resolve, the copy into each history, and the temporal
@@ -307,6 +308,17 @@ pub(crate) struct TaaIds {
     /// The bind groups from this id on: the resolve's or the upscale's, the history copy's, the
     /// opaque-only copy's, and that of the upscale's first step.
     pub(crate) first_group: u32,
+}
+
+impl TaaIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            sampler: ids.samplers(1),
+            first_group: ids.groups(STEPS as u32),
+        }
+    }
 }
 
 /// The textures that the steps read: the scene's color, depth and motion, the two histories, the

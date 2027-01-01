@@ -39,6 +39,7 @@ use crate::frame::{
     FrameInput, LINEAR_LEVEL, RecordError, SceneSettings, UploadArena, clamp_sampler,
 };
 use crate::graph::RenderScale;
+use crate::id_table::IdRow;
 use crate::physical_sky_light::{AirModel, HOLD_ROWS};
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
@@ -580,6 +581,22 @@ pub(crate) struct PhysicalSkyIds {
     pub noise_sampler: u32,
     /// The textures that the layered clouds store their shapes and their light in, from this id.
     pub stores: u32,
+}
+
+impl PhysicalSkyIds {
+    /// Takes the ids of the pass's own objects from `ids`. The noise field and its sampler are the
+    /// builder's.
+    pub(crate) const fn take(ids: &mut IdRow, [noise, noise_sampler]: [u32; 2]) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            textures: ids.textures(TEXTURES),
+            samplers: ids.samplers(SAMPLERS),
+            groups: ids.groups(GROUPS),
+            noise,
+            noise_sampler,
+            stores: ids.textures(crate::cloud_stores::TEXTURES),
+        }
+    }
 }
 
 /// The pass's ids of textures, samplers and groups that it takes after the first of each.

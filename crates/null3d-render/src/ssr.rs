@@ -38,6 +38,7 @@ use crate::camera::{Mat4, multiply};
 use crate::frame::{RecordError, UploadArena};
 use crate::frame_data::FrameUniform;
 use crate::graph::{RenderScale, Size};
+use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
 /// The pyramid's levels above its first, ambient occlusion's depth copy. A cell of the coarsest
@@ -144,6 +145,16 @@ pub(crate) struct SsrIds {
     pub(crate) buffer: u32,
     /// The bind group of each step, from this id on.
     pub(crate) first_group: u32,
+}
+
+impl SsrIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            first_group: ids.groups(STEPS as u32),
+        }
+    }
 }
 
 /// The textures that the steps read: the pyramid's levels from the first, ambient occlusion's

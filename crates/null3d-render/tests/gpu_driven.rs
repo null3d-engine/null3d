@@ -16,6 +16,7 @@ use null3d_gpu::drawlist::{NO_TARGET, Op, format, layout, resource_kind, sizes};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::camera::Perspective;
 use null3d_render::frame::FrameBuilder;
+use null3d_render::gpu_driven::test_ids::{INSTANCE_BUCKETS, MATRICES, SOURCE_LAYERS};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::light_grid::{CLUSTER_PARAMS_BYTES, DEFAULT_GRID};
 use null3d_render::view::ViewId;
@@ -24,11 +25,6 @@ const MATRIX_BYTES: u32 = 48;
 /// Where a view's culling parameters hold the runs of the cell order: after the header, which ends
 /// with the large-bucket list word and its padding.
 const RANGES: u32 = sizes::CULL_HEADER_BYTES;
-/// The builder's buffers of world matrices, of the bucket of every source, and of the layer
-/// mask of every source.
-const MATRICES: u32 = 2;
-const INSTANCE_BUCKETS: u32 = 3;
-const SOURCE_LAYERS: u32 = 5;
 
 /// A view's part of a frame's list, found by following what its commands name.
 #[derive(Debug)]

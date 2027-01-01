@@ -34,6 +34,7 @@ use crate::bloom::bytes_of;
 use crate::camera::Mat4;
 use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
 use crate::graph::{RenderScale, Size};
+use crate::id_table::IdRow;
 use crate::motion::{IDENTITY, JumpTest};
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 use crate::taa::{self, LastView};
@@ -294,6 +295,17 @@ pub(crate) struct MotionBlurIds {
     pub(crate) sampler: u32,
     /// The bind group of each step, from this id on.
     pub(crate) first_group: u32,
+}
+
+impl MotionBlurIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            sampler: ids.samplers(1),
+            first_group: ids.groups(STEPS as u32),
+        }
+    }
 }
 
 /// The textures that the steps read: the scene's color and depth, the motion target or a blank

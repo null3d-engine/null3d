@@ -20,6 +20,7 @@ use null3d_gpu::drawlist::{
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
+use null3d_render::gpu_driven::test_ids::MATRICES;
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::materials::{CustomShading, MapSlot, Shading, SwaySpeed, feature, param};
 use null3d_render::output::{Antialias, SceneColor};
@@ -877,7 +878,7 @@ fn an_object_that_no_opaque_pass_draws_uploads_its_matrix_when_it_moves_or_arriv
         assert!(
             operands(&world.commands(), Op::WriteBuffer)
                 .iter()
-                .any(|o| o[0] == 2 && o[1] <= matrix && matrix + 48 <= o[1] + o[3]),
+                .any(|o| o[0] == MATRICES && o[1] <= matrix && matrix + 48 <= o[1] + o[3]),
             "the frame uploads the caster's matrix: {features:#x}, {everything}, {late}"
         );
     }

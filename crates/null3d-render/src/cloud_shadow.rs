@@ -27,13 +27,15 @@
 
 use null3d_gpu::drawlist::{
     DrawList, NO_TARGET, Op, address, buffer_usage as usage, compare, format,
-    layout as bind_layout, pass_flags, resource_kind, state_flags, template, texture_usage, view,
+    layout as bind_layout, pass_flags, resource_kind, sizes, state_flags, template, texture_usage,
+    view,
 };
 use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::bloom::{bytes_of, rows_before};
 use crate::cloud_layers::{CloudLayers, MOST_LAYERS};
 use crate::frame::{LINEAR_LEVEL, RecordError, SceneSettings, UploadArena, clamp_sampler};
+use crate::id_table::IdRow;
 use crate::physical_sky::{
     Atmosphere, BOTTOM_RADIUS, SkyUniform, UNIFORM_BYTES, cloud_group, unit,
 };
@@ -143,6 +145,23 @@ pub(crate) struct CloudShadowIds {
     /// The frame's shadow settings, whose end holds the receivers' values, and the place there.
     pub settings: u32,
     pub offset: u32,
+}
+
+impl CloudShadowIds {
+    /// Takes the ids of the pass's own objects from `ids`. The noise field with its sampler and
+    /// the frame's shadow `settings` are the builder's.
+    pub(crate) const fn take(ids: &mut IdRow, noise: [u32; 2], settings: u32) -> Self {
+        Self {
+            buffers: ids.buffers(2),
+            view: ids.textures(1),
+            groups: ids.groups(3),
+            blanks: ids.textures(2),
+            blank_sampler: ids.samplers(1),
+            noise,
+            settings,
+            offset: sizes::SHADOW_CLOUDS_OFFSET,
+        }
+    }
 }
 
 /// The map's draw and what the GPU holds of it.

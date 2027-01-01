@@ -31,6 +31,7 @@ use null3d_gpu::drawlist::{
 use crate::bloom::{BloomIds, FINAL_OFFSET};
 use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
 use crate::grading::Grading;
+use crate::id_table::IdRow;
 use crate::local_exposure::LocalExposure;
 use crate::outline::Outline;
 use crate::output::{Antialias, Output, OutputUniform, SceneColor, ToneMapping};
@@ -131,6 +132,19 @@ pub(crate) struct FinalIds {
     /// The blank 2D texture of one texel, which the group binds in place of the outline mask while
     /// no outline draws.
     pub(crate) blank_outline: u32,
+}
+
+impl FinalIds {
+    /// Takes the ids of the pass's objects from `ids`.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            settings: ids.buffers(1),
+            group: ids.groups(1),
+            blank_lut: ids.textures(1),
+            lut_sampler: ids.samplers(1),
+            blank_outline: ids.textures(1),
+        }
+    }
 }
 
 /// What the final pass reads of the outline effect: the mask's texture, and the outline's

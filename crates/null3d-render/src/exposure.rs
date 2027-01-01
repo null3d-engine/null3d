@@ -34,6 +34,7 @@ use null3d_gpu::pass_role::{self, PassRole};
 use crate::bloom::{Area, CornerMap, bytes_of};
 use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
 use crate::graph::{RenderScale, Size};
+use crate::id_table::IdRow;
 use crate::pipelines::{BuildsAhead, Created, DepthBias, PipelineCache, PipelineKey};
 
 /// How the meter averages the scene's brightness.
@@ -201,6 +202,25 @@ pub(crate) struct ExposureIds {
     pub(crate) first_group: u32,
     /// The histogram's objects, on WebGPU.
     pub(crate) compute: Option<ComputeIds>,
+}
+
+impl ExposureIds {
+    /// Takes the ids of the meter's objects from `ids`, those of its compute path among them.
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            sampler: ids.samplers(1),
+            cells: ids.textures(1),
+            texel: ids.textures(1),
+            stored: ids.textures(1),
+            first_group: ids.groups(GROUPS),
+            compute: Some(ComputeIds {
+                histogram: ids.buffers(1),
+                state: ids.buffers(1),
+                pipelines: [ids.pipelines(1), ids.pipelines(1)],
+            }),
+        }
+    }
 }
 
 /// The bind groups that the meter makes.

@@ -35,6 +35,7 @@ use crate::frame::{
 };
 use crate::frame_data::FrameUniform;
 use crate::probe_grid;
+use crate::shared_ids::SHARED;
 use crate::transmission;
 use crate::view::{ViewFrame, ViewId};
 
@@ -498,7 +499,7 @@ impl Opaque {
             list,
             view,
             Some(lit),
-            ids::MOMENT_FRAME_GROUPS,
+            SHARED.moment_frame_groups,
             bind_layout::MOMENT_FRAME,
             Some(store),
             false,
@@ -539,7 +540,7 @@ impl Opaque {
             0,
             OBJECT_RANGES_BINDING,
             resource_kind::BUFFER,
-            ids::OBJECT_RANGES,
+            SHARED.object_ranges,
             0,
             sizes::OBJECT_RANGE_BYTES,
         ];
@@ -580,12 +581,12 @@ impl Opaque {
             0,
             5,
             resource_kind::SAMPLER,
-            ids::SHADOW_SAMPLER,
+            SHARED.shadow_sampler,
             0,
             0,
             6,
             resource_kind::BUFFER,
-            ids::SHADOWS,
+            SHARED.shadows,
             0,
             sizes::SHADOW_SETTINGS_BYTES,
             9,
@@ -602,7 +603,7 @@ impl Opaque {
             0,
             crate::probes::LIST_BINDING_WEBGL2,
             resource_kind::BUFFER,
-            ids::PROBE_LISTS,
+            SHARED.probe_lists,
             listed * crate::probes::LIST_STRIDE,
             crate::probes::LIST_BYTES,
         ];
@@ -638,8 +639,10 @@ impl Opaque {
             }
             words[end..end + 10].copy_from_slice(&probes_words);
             end += 10;
-            words[end..end + environment::ENTRY_WORDS]
-                .copy_from_slice(&environment::entries(environment, ids::ENVIRONMENT_SAMPLER));
+            words[end..end + environment::ENTRY_WORDS].copy_from_slice(&environment::entries(
+                environment,
+                SHARED.environment_sampler,
+            ));
             end += environment::ENTRY_WORDS;
             words[..3].copy_from_slice(&[group + slot, layout, ((end - 3) / 5) as u32]);
             list.push(Op::CreateBindGroup, &words[..end])?;
@@ -877,7 +880,7 @@ impl Opaque {
     ) -> Result<(), RecordError> {
         let slots = self.views[self.slot(view)].slots;
         let frame_slot = self.frame_slot(view);
-        let group = ids::MOMENT_FRAME_GROUPS + light_slot;
+        let group = SHARED.moment_frame_groups + light_slot;
         list.push(Op::SetBindGroup, &[0, group, 2, frame_slot, frame_slot])?;
         let instances = ids::instances_group(view) + slots.streamed * RING + slots.listed;
         list.push(Op::SetBindGroup, &[2, instances, 0])?;

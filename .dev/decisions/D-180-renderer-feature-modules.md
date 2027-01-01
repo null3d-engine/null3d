@@ -1,6 +1,6 @@
 # D-180: One module per renderer feature
 
-Status: decided by the owner, and under way before 1.0. Built: the recorded frames of step 1, the shared helpers of step 2 (one per-compile cache, one built-state update and one clamp sampler), and the part of step 3 that names every id in one table per builder, with a test that no two ranges overlap. Task: code review findings M-9, R-16, R-17 and GPU-8.
+Status: decided by the owner, and under way before 1.0. Built: the recorded frames of step 1, the shared helpers of step 2 (one per-compile cache, one built-state update and one clamp sampler), and the ids of step 3: each pass takes its ids from one row, both builders take the shared passes' ids through one function, and a test checks that no two ranges overlap. Task: code review findings M-9, R-16, R-17 and GPU-8.
 
 Summary: Each frame-graph step gets one module behind one internal trait, with GPU ids from one table and one template descriptor for both GPU paths. A feature touches 20 to 30 places in `frame_graph.rs` and four hand-kept tables, where 200 of 305 renderer conflict hunks (66%) fell. The twelve landings take about 14 helper-days.
 
@@ -115,12 +115,12 @@ pub(crate) trait FrameStep: Sized {
     type Frame: Copy + PartialEq;
     /// The textures that the step reads, found by name once per compile of the graph.
     type Sources: Copy;
-    /// The GPU objects that the step owns, which the id table lays out.
-    const IDS: IdNeeds;
+    /// The ids of the GPU objects that the step owns.
+    type Ids: Copy;
     /// The most bytes that the step uploads in one frame.
     const UPLOAD_BYTES: usize;
 
-    fn new(ids: IdRange, device: &StepDevice) -> Self;
+    fn new(ids: Self::Ids, device: &StepDevice) -> Self;
     fn frame(settings: &SceneSettings, view: &FrameView) -> Option<Self::Frame>;
     fn declare(&self, frame: &Self::Frame, graph: &mut Declare<'_>);
     fn request_pipelines(&mut self, frame: &Self::Frame, cache: &mut PipelineCache, built: u32) -> bool;
@@ -189,14 +189,22 @@ Each step declares what it owns:
 
 ```rust
 #[derive(Clone, Copy)]
-pub(crate) struct IdNeeds { pub buffers: u32, pub textures: u32, pub samplers: u32, pub groups: u32, pub pipelines: u32 }
+pub(crate) struct IdRow { pub buffers: u32, pub textures: u32, pub samplers: u32, pub groups: u32, pub pipelines: u32 }
+
+impl DofIds {
+    pub(crate) const fn take(ids: &mut IdRow) -> Self {
+        Self { buffer: ids.buffers(1), sampler: ids.samplers(1), first_group: ids.groups(STEPS as u32) }
+    }
+}
 ```
 
-A `const fn` lays out a list of needs from a first id of each kind, and returns one `IdRange` per entry. The step list supplies the steps' needs, so a new step needs no line in an id table. Each builder keeps one table of its own objects, such as its views' buffers and groups, its blank textures and its compute pipelines. The table is one list of needs, one entry per line. `GraphIds` comes from one shared function that both builders call with their layout.
+The row holds the next free id of each kind. Each pass has a `const fn take`, which takes the ids of its own objects from the row and moves the row on, so two passes that take from one row cannot share an id. `GraphIds::take` calls the passes of the frame graph one after another. `SharedIds::take` adds the sky, the clouds, the particles, picking and the blank textures that both builders bind. A new pass adds its `take` and one line in one of these two functions.
 
-A unit test in each builder walks the whole layout for each kind of id. It fails when two ranges overlap, when a range is empty, or when a range passes a fixed limit such as `TEXTURE_ARRAYS`. The frame graph's test fixture uses the same layout, so its tests run with ids that do not clash.
+Each builder keeps one table for each kind, of its own objects, such as its views' buffers and groups. The first line of each table holds the shared range, whose length the compiler counts. The shared ids are therefore the same in both builders, and the core holds them in one table. The lines of a table count on by themselves, so a new line moves no other line.
 
-The ids stay numbers that the compiler works out. Nothing allocates at run time, and the GPU sees the same kinds of objects in the same order. Only the numbers change, once, in step 3.
+A unit test in each builder walks its tables. It fails when two ranges overlap, or when one reaches the ids of the fragment forms of compute passes. The frame graph's test fixture takes its ids from `GraphIds::take`, so its tests run with ids that do not clash.
+
+The ids stay numbers that the compiler works out. Nothing allocates at run time, and the GPU sees the same kinds of objects in the same order.
 
 ### 4. One template descriptor for both GPU paths
 
@@ -230,7 +238,7 @@ A unit test compares the two paths. Every `TEMPLATE_` constant, apart from the c
 - `CompileCache<T>` with `get_or(compiles, f)`, for the seven per-compile caches.
 - `StepState` with one `settle(built)` method that returns true when the graph must declare again, for the wanted, built and declared flags.
 - `linear_clamp_sampler(list, id)` in `frame.rs`, for the seven samplers.
-- One `graph_ids(layout)` function and one `set_frames` function that both builders call.
+- One `SharedIds::take` function and one `set_frames` function that both builders call.
 
 ### 6. A safety net first
 
@@ -255,7 +263,7 @@ Each step lands alone, through its own pull request, after the branch passes the
 | --- | --- | --- | --- | --- |
 | 1 | The recorded frames (section 6), and the overlap test over the id tables | `null3d-render/tests`, both builders' tests | 1 | nothing yet; it guards the rest |
 | 2 | `CompileCache<T>`, `StepState`, `linear_clamp_sampler` | `frame_graph.rs`, seven pass modules | 0.5 | R-17's copies |
-| 3 | `IdNeeds`, the `const fn` layout, one table per builder, shared `graph_ids`, the fixture from the layout | both builders, `frame_graph.rs`, a new `id_layout.rs` | 1.5 | the hand-chained ids, 77 hunks |
+| 3 | `IdRow`, one `take` per pass, one table per builder, the shared `SharedIds`, the fixture from the same function | both builders, `frame_graph.rs`, `id_table.rs`, `shared_ids.rs` | 1.5 | the hand-chained ids, 77 hunks |
 | 4 | The template macro, `templates.ts`, both backends read it, the parity test, `hdr` in the manifest | `drawlist.rs`, both backends, `device-shaders.ts`, `shaders.toml` | 1.5 | GPU-8, 28 hunks and the regenerate-only ones |
 | 5 | The `FrameStep` trait, `Step<T>`, `frame_steps!`, `Role::Step`, builder hooks, `set_frames`; the fog moves first | `frame_graph.rs`, `fog_volume.rs`, both builders | 2 | the hub-function pattern |
 | 6 | Depth of field, the exposure meter | `dof.rs`, `exposure.rs`, `frame_graph.rs` | 1 | |
@@ -268,7 +276,7 @@ Each step lands alone, through its own pull request, after the branch passes the
 
 Total: about 14 helper-days. With steps 2 and 4 run by a second helper beside the chain, about 12 working days.
 
-The recorded frames come first, because every later step relies on it. The id layout comes before the trait, because it removes the largest class of conflicts and the trait's `IdRange` needs it. The fog moves first because it is the newest and most self-contained step. The final pass moves last because it holds the two-step pass, where R-02 and R-04 come from.
+The recorded frames come first, because every later step relies on it. The id layout comes before the trait, because it removes the largest class of conflicts and each step's `Ids` need it. The fog moves first because it is the newest and most self-contained step. The final pass moves last because it holds the two-step pass, where R-02 and R-04 come from.
 
 ## Expected merge-clash reduction
 

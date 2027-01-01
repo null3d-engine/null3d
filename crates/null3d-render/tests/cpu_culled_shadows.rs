@@ -16,6 +16,7 @@ use null3d_gpu::drawlist::{
     texture_usage, view,
 };
 use null3d_gpu::mock::MockBackend;
+use null3d_render::cpu_culled::test_ids::RESIDENT;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
 use null3d_render::materials::{CustomShading, Shading, SwaySpeed, feature};
@@ -422,7 +423,7 @@ fn an_object_that_no_opaque_pass_draws_uploads_its_matrix_when_it_moves_or_arriv
         assert!(
             operands(&world.commands(), Op::WriteTexture)
                 .iter()
-                .any(|o| o[0] == 1 && o[2] <= first && first + 3 <= o[2] + o[5]),
+                .any(|o| o[0] == RESIDENT && o[2] <= first && first + 3 <= o[2] + o[5]),
             "the frame uploads the caster's row: {features:#x}, {everything}, {late}"
         );
     }

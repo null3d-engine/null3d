@@ -60,6 +60,7 @@ use crate::bloom::bytes_of;
 use crate::cloud_history::{CloudHistory, CloudHistoryIds, CloudSteps, HISTORIES};
 use crate::environment::inverse_rotation;
 use crate::frame::{RecordError, SceneSettings, UploadArena, bind_frame_group};
+use crate::id_table::IdRow;
 use crate::physical_sky::Atmosphere;
 use crate::pipelines::{DepthBias, DrawKey, PassTargets, PipelineCache};
 
@@ -403,6 +404,30 @@ pub(crate) struct BackgroundIds {
     pub cloud_group: u32,
     /// The objects of each view's cloud step: the camera's, then the mirrors'.
     pub(crate) cloud_history: [CloudHistoryIds; HISTORIES],
+}
+
+impl BackgroundIds {
+    /// Takes the ids of the pass's own objects from `ids`. The blank cube, its sampler, and the
+    /// noise field with its sampler are the builder's.
+    pub(crate) const fn take(
+        ids: &mut IdRow,
+        blank_cube: u32,
+        sampler: u32,
+        [noise, noise_sampler]: [u32; 2],
+    ) -> Self {
+        Self {
+            buffer: ids.buffers(1),
+            group: ids.groups(1),
+            blank_cube,
+            sampler,
+            layer_buffer: ids.buffers(1),
+            layer_group: ids.groups(1),
+            noise,
+            noise_sampler,
+            cloud_group: ids.groups(1),
+            cloud_history: CloudHistoryIds::take_each(ids),
+        }
+    }
 }
 
 /// The index at which the texture background binds the background's own values, after the frame's
