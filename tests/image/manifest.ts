@@ -2559,12 +2559,15 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// tiles hold one point light).
 	//
 	// On SwiftShader the soft sun's edge and the soft lamps are drawn at Medium without MSAA, at a
-	// quarter of the pixels, and with the lighting kinds that the scenes do not use left out of
-	// their shaders. CI's Linux SwiftShader lost its WebGL2 context on both scenes at High with
-	// MSAA (run 53030001239), at Medium without MSAA (run 53062631453) and with fewer caster
-	// templates (run 53079092639), each time while it worked on the frame. Medium keeps the 16
-	// taps of each soft edge, the point light's tiles, the tint and the clouds, draws FXAA as the
-	// presets below Ultra do (D-556), and takes 512-texel tiles (D-587).
+	// quarter of the pixels, and with the lighting kinds that draw nothing there left out of their
+	// shaders: the leave-out stops the preset's contact shadows, which draw nothing here because
+	// the casters write no depth, beside area lights, probes, the environment light, screen
+	// reflections and the shadow catcher; the lamps scene keeps local lights. CI's Linux
+	// SwiftShader lost its WebGL2 context on both scenes at High with MSAA (run 53030001239), at
+	// Medium without MSAA (run 53062631453) and with fewer caster templates (run 53079092639),
+	// each time while it worked on the frame. Medium keeps the 16 taps of each soft edge, the
+	// point light's tiles, the tint and the clouds, draws FXAA as the presets below Ultra do
+	// (D-556), and takes 512-texel tiles (D-587).
 	...(
 		[
 			['colored-shadows', ''],
