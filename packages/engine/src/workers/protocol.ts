@@ -67,6 +67,11 @@ export interface CapturedFrame {
 	refused?: string;
 	/** The digests of the lists that the thread that draws replayed, under ?digest=on. */
 	digests?: string[];
+	/**
+	 * The brightest color channel, where 1 is white, of a canvas that shows light brighter than
+	 * white. The pixels hold such light as white.
+	 */
+	brightest?: number;
 }
 
 /** A captured frame as an image file, with what the capture found, as a `CapturedFrame` holds it. */

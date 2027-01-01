@@ -4,6 +4,7 @@
 // ground stays full of rain whichever way the camera turns. Skyway's streets and the Creek garden's
 // storm share it.
 import { math, type PerspectiveCamera, type SketchContext, vec3 } from '@null3d/engine';
+import { createDryPlaces, type Roof } from './roofs';
 
 /** The streaks in the air around the camera, when the scene names no count. */
 const STREAKS = 4800;
@@ -22,7 +23,7 @@ const SEED = 19;
 
 /** The streaks' material: they fall from the clock, and keep out of the lens and a shelter. */
 export const falling = /* wgsl */ `
-struct Uniforms { strength: f32, clear: f32, shelter: vec4f, reach: vec3f, tint: vec3f }
+struct Uniforms { shelter: vec4f, reach: vec3f, clear: f32, tint: vec3f, strength: f32 }
 
 fn vertexOffset(input: VertexInput) -> vec3f {
     let span = 58.0; // the box's height, as HEIGHT above
@@ -55,6 +56,55 @@ fn surface(input: SurfaceInput) -> Surface {
 }
 `;
 
+/**
+ * The streaks' material for a scene with roofs: `falling`, whose streaks show nothing where they are
+ * under one. The test runs for each pixel of a streak, so a roof's edge cuts the rain in a clean
+ * line. The two shaders are written out whole, since the plugin compiles them from the source, and
+ * `roofs.test.ts` keeps them in step.
+ */
+export const roofed = /* wgsl */ `
+struct Uniforms { west: vec4f, east: vec4f, north: vec4f, south: vec4f, tops: vec4f, shelter: vec4f, reach: vec3f, clear: f32, tint: vec3f, strength: f32 }
+
+fn vertexOffset(input: VertexInput) -> vec3f {
+    let span = 58.0; // the box's height, as HEIGHT above
+    let base = input.position.y - input.uv.y * 0.62; // the streak's length, as LENGTH above
+    let fallen = fract((base - frame.time * (26.0 + input.uv.x * 12.0)) / span) * span;
+    // The drops drift with the wind as they fall, so the rain slants.
+    let wind = sin(frame.time * 0.6 + input.position.z * 0.07) * 0.9;
+    return vec3f(wind * (fallen / span), fallen - base, 0.0);
+}
+
+// 1 under a roof, and 0 in the open.
+fn under_roof(place: vec3f) -> f32 {
+    // Each vector holds one edge, or the top, of the four roofs nearest the camera.
+    let across = step(material.west, vec4f(place.x)) * step(vec4f(place.x), material.east);
+    let along = step(material.north, vec4f(place.z)) * step(vec4f(place.z), material.south);
+    let under = across * along * step(vec4f(place.y), material.tops);
+    return max(max(under.x, under.y), max(under.z, under.w));
+}
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.baseColor = vec3f(0.0);
+    s.roughness = 0.2;
+    s.metalness = 0.0;
+    s.emissive = material.tint * (0.5 + 0.7 * input.uv.x) * material.strength;
+    // A drop that falls past the lens would draw as a bright bar across the view, so the rain
+    // fades out near the camera. It also keeps out of the hover car's glass bubble: an ellipsoid at
+    // the shelter's place, turned by its heading, with the reach of its half axes.
+    let d = input.worldPosition - material.shelter.xyz;
+    let c = cos(material.shelter.w);
+    let sn = sin(material.shelter.w);
+    let local = vec3f(d.x * c - d.z * sn, d.y, d.x * sn + d.z * c) / material.reach;
+    let inside = 1.0 - smoothstep(1.0, 1.25, dot(local, local));
+    let near = (1.0 - under_roof(input.worldPosition)) * smoothstep(material.clear, material.clear * 2.0, length(input.relativePosition))
+        * (1.0 - inside);
+    s.alpha = min(1.0, sin(input.uv.y * 3.14159) * (0.16 + 0.28 * input.uv.x)) * material.strength * near;
+    s.emissive *= near;
+    return s;
+}
+`;
+
 /** Options of `createRain`. A value that a scene leaves out keeps Skyway's. */
 export interface RainOptions {
 	/** The layers that the rain draws on, as a 32-bit mask. The default is layer 0. */
@@ -70,6 +120,12 @@ export interface RainOptions {
 	 * rain's first call has always done. The default is 19.
 	 */
 	seed?: number;
+	/**
+	 * The roofs that no rain falls under. The four nearest the 32 m square under the camera keep their ground dry in each
+	 * frame, so the count costs nothing on the GPU. A scene without roofs draws a shader without
+	 * them.
+	 */
+	roofs?: readonly Roof[];
 }
 
 /** The rain of the scene. */
@@ -127,14 +183,16 @@ export function createRain(ctx: SketchContext, options: RainOptions = {}): Rain 
 			indices.push(first, first + 1, first + 2, first, first + 2, first + 3);
 		}
 	}
+	const dry = options.roofs?.length ? createDryPlaces(options.roofs) : undefined;
 	const material = materials.shader({
-		wgsl: falling,
+		wgsl: dry ? roofed : falling,
 		uniforms: {
 			strength: 1,
 			clear: CLEAR,
 			shelter: [0, -1000, 0, 0],
 			reach: [1, 1, 1],
 			tint: [color[0], color[1], color[2]],
+			...dry?.uniforms,
 		},
 		doubleSided: true,
 		alphaMode: 'blend',
@@ -166,6 +224,7 @@ export function createRain(ctx: SketchContext, options: RainOptions = {}): Rain 
 		follow(camera) {
 			camera.getWorldPosition(eye);
 			mesh.setPosition(eye[0] as number, (eye[1] as number) - HEIGHT * 0.35, eye[2] as number);
+			if (dry?.follow(eye)) material.set(dry.uniforms);
 		},
 		setVisible(on) {
 			mesh.setVisible(on);

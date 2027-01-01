@@ -206,6 +206,8 @@ impl OutputUniform {
     /// The flag that makes the final pass bring each pixel's surroundings toward middle gray by
     /// local exposure.
     pub const LOCAL_EXPOSURE: u32 = 1 << 12;
+    /// The flag that lets the final pass show light past white brighter than the screen's white.
+    pub const BRIGHT_SCREEN: u32 = 1 << 13;
     /// The tone-mapping code of a reflection probe's capture view on the 8-bit path, past every
     /// operator's: the scene shaders write the exposed light itself, encoded by
     /// [`encode_radiance`], in place of the display's color. The probe's filter decodes it back
@@ -274,6 +276,9 @@ pub struct SceneColor {
     /// True when the device converts a value written to the packed small float format by rounding
     /// toward zero, as the start-up probe measured, and false otherwise or when it was unmeasured.
     truncates: bool,
+    /// The bits of the brightest linear value that the canvas shows, where 1 is white. The bits
+    /// keep the type's equality whole.
+    brightest: u32,
 }
 
 impl SceneColor {
@@ -281,6 +286,7 @@ impl SceneColor {
     pub const EIGHT_BIT: Self = Self {
         format: format::CANVAS,
         truncates: false,
+        brightest: 1.0f32.to_bits(),
     };
 
     /// The scene color in a format: `RGBA16_FLOAT` or `RG11B10_UFLOAT` for HDR color, and the
@@ -290,6 +296,7 @@ impl SceneColor {
             format::RGBA16_FLOAT | format::RG11B10_UFLOAT => Self {
                 format: code,
                 truncates: false,
+                brightest: 1.0f32.to_bits(),
             },
             _ => Self::EIGHT_BIT,
         }
@@ -299,6 +306,22 @@ impl SceneColor {
     pub const fn rounding(mut self, truncates: bool) -> Self {
         self.truncates = truncates;
         self
+    }
+
+    /// The color for a canvas that shows light up to `brightest` times white. Only HDR color
+    /// holds such light, so the 8-bit path keeps white as its brightest value, and so does a value
+    /// below 1 or one that is no number.
+    pub fn brightest(mut self, brightest: f32) -> Self {
+        if self.is_hdr() && brightest.is_finite() {
+            self.brightest = brightest.max(1.0).to_bits();
+        }
+        self
+    }
+
+    /// The brightest linear value that the canvas shows: 1 for white, and more on a screen that
+    /// shows brighter light.
+    pub fn brightest_value(self) -> f32 {
+        f32::from_bits(self.brightest)
     }
 
     /// The target's format.

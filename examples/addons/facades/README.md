@@ -16,7 +16,12 @@ image file. Four wall finishes are built in: brick, timber, concrete and glass.
 
 Where a window shrinks below a few pixels, the rooms fade to the wall's own average light. The
 window's share of that average lives in the wall page's alpha channel, so a distant skyline draws a
-steady glow instead of a crawling grid.
+steady glow instead of a crawling grid. Each axis fades alone: a wall seen along its length packs its
+bays into a pixel first, and keeps its floors as bands of light, each brighter or darker than the
+next. The bands hold the same light as the average.
+
+`shops` turns the street level into shop fronts. Each has a name band in the shop's color over a lit
+window with goods in it.
 
 ## Two forms
 

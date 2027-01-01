@@ -30,6 +30,7 @@ import {
 import shieldShader from './shield.wgsl';
 
 export { createRain, type Rain, type RainOptions } from './rain';
+export { type NearestTable, nearestTable, type Roof } from './roofs';
 
 import wetShader from './wet.wgsl';
 
@@ -493,8 +494,13 @@ export interface SplashOptions {
 	rate?: number;
 	/** The splashes' color. The default is a cold white. */
 	color?: ColorInput;
-	/** How bright the splashes glow. The default is 0.7. */
+	/** How bright the splashes glow. The default is 0.7, or 0 for lit splashes. */
 	intensity?: number;
+	/**
+	 * True for splashes that take the scene's light, so they shine in a lamp and stay dark away
+	 * from it. The default is false, for splashes that glow by themselves.
+	 */
+	lit?: boolean;
 	/**
 	 * The layers the splashes draw on. The default is the default layer, which a planar reflection
 	 * draws. Leaving the splashes out of a mirror is optional: D-278 records the WebGL2 fault that
@@ -535,7 +541,8 @@ export async function createSplashes(
 		sizeOverLife: [1, 0.6],
 		colors: options.color ?? '#dfeeff',
 		alphaOverLife: [1, 0.7, 0],
-		intensity: options.intensity ?? 0.7,
+		intensity: options.intensity ?? (options.lit ? 0 : 0.7),
+		...(options.lit && { lit: true, scattering: 0.6, roundness: 0.2 }),
 		blending: 'additive',
 		...(options.layers !== undefined && { layers: options.layers }),
 		prewarm: true,
@@ -568,6 +575,11 @@ export interface SteamOptions {
 	colors?: readonly [ColorInput, ColorInput];
 	/** The wind that carries the steam, in meters a second. The default is a soft drift. */
 	wind?: Vec3Like;
+	/**
+	 * True for steam that takes the scene's light: it glows in front of a lamp, and has a bright and
+	 * a dark side. The default is false, for steam in its plain colors.
+	 */
+	lit?: boolean;
 	/**
 	 * The layers the steam draws on. The default is the default layer, which a planar reflection
 	 * draws. Leaving the steam out of a mirror is optional: D-278 records the WebGL2 fault that once
@@ -607,6 +619,7 @@ export async function createSteam(ctx: SketchContext, options: SteamOptions = {}
 		size: [0.12, 0.3],
 		sizeOverLife: [0.4, 1, 2.2],
 		colors: options.colors ?? ['#9fb6c8', '#6b7784'],
+		...(options.lit && { lit: true, scattering: 0.5, roundness: 0.5, maxScreenSize: 0.3 }),
 		alphaOverLife: [0, 0.28, 0.14, 0],
 		...(options.layers !== undefined && { layers: options.layers }),
 		prewarm: true,

@@ -7,6 +7,7 @@
 // The format is not copy-compatible, so the probe samples the cleared texel into a half-float
 // target of the same size and reads that back.
 
+import { halfToFloat } from './half';
 import { readMapped } from './mapped';
 
 /** The bytes of the texel that the probe reads: four half floats. */
@@ -48,16 +49,6 @@ fn fragment() -> @location(0) vec4f {
     return vec4f(1.008, 1.008, 1.33, 1.0);
 }
 `;
-
-/** A half float as a number, for the bytes that the readback gives. */
-function halfToFloat(half: number): number {
-	const sign = half & 0x8000 ? -1 : 1;
-	const exponent = (half >> 10) & 0x1f;
-	const mantissa = half & 0x3ff;
-	if (exponent === 0) return sign * 2 ** -14 * (mantissa / 1024);
-	if (exponent === 31) return mantissa === 0 ? sign * Number.POSITIVE_INFINITY : Number.NaN;
-	return sign * 2 ** (exponent - 15) * (1 + mantissa / 1024);
-}
 
 /** True when `pixel`'s three channels are the values that `want` gives, within half's rounding. */
 function matches(pixel: readonly number[], want: readonly number[]): boolean {

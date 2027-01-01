@@ -129,4 +129,10 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 		reason:
 			'Thin alpha-tested grass blades at single-pixel scale: SwiftShader rasterizes the blade ties differently, so 4.61% of the picture differs from the real GPU\u2019s in single pixels (114 in the worst block), while the blades, their density and the brightness agree.',
 	},
+	{
+		tests: ['lit-particles-fog'],
+		atMost: 0.6,
+		reason:
+			'SwiftShader\u2019s WebGPU draws the floor\u2019s bottom edge row darker than the real GPU\u2019s, which moves that row further from compatibility mode than the real GPU\u2019s tiers differ: 1.16% of pixels against 0.59%, 0.56 points more. The puffs, their fade into the fog and the floor agree.',
+	},
 ];

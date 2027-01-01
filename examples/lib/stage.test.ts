@@ -39,6 +39,7 @@ function staged(
 			heightFalloff?: number;
 			curve?: string;
 			volumetric?: { intensity: number; anisotropy: number; distance: number };
+			volumes?: readonly { center?: readonly number[]; size: readonly number[] }[];
 		} | null;
 		dir?: readonly number[];
 		exposure?: number;
@@ -976,4 +977,53 @@ test('a star map that fails to download is reported once and asked for again lat
 	} finally {
 		report.mockRestore();
 	}
+});
+
+test("a scene's local mist volumes ride on every fog it writes", () => {
+	const volumes = [
+		{ center: [-4, 2, 0] as const, size: [8, 4, 10] as const, density: 0.02, softness: 2 },
+	];
+	const { stage, last, frames } = staged({
+		volumetric: { intensity: 1.5, anisotropy: 0.42, distance: 430 },
+		volumes,
+	});
+	stage.set('Midday');
+	frames(240);
+	expect(last.fog?.volumes).toEqual(volumes);
+	// With the shafts off the fog stays, and so does the mist that only they draw.
+	stage.setShafts(false);
+	expect(last.fog?.volumetric).toBeUndefined();
+	expect(last.fog?.volumes).toEqual(volumes);
+	stage.set('Studio');
+	expect(last.fog?.volumes).toEqual(volumes);
+});
+
+test("a scene's aerial perspective and local mist follow a tier switch, and hold through the moods", () => {
+	const mist = [
+		{ center: [-4, 2, 0] as const, size: [8, 4, 10] as const, density: 0.02, softness: 2 },
+	];
+	const { stage, last, frames } = staged({ aerialPerspective: 2, volumes: mist });
+	const air = (last: { background?: unknown }) =>
+		(last.background as { atmosphere: { aerialPerspective?: number } }).atmosphere;
+	stage.set('Midday');
+	frames(240);
+	expect(air(last).aerialPerspective).toBe(2);
+	expect(last.fog?.volumes).toEqual(mist);
+	stage.setAerialPerspective(0);
+	stage.setVolumes([]);
+	expect(air(last).aerialPerspective).toBe(0);
+	expect(last.fog?.volumes).toEqual([]);
+	stage.set('Dusk');
+	frames(240);
+	expect(air(last).aerialPerspective).toBe(0);
+	expect(last.fog?.volumes).toEqual([]);
+	stage.set('Studio');
+	expect(last.fog?.volumes).toEqual([]);
+	stage.set('Midday');
+	frames(240);
+	expect(air(last).aerialPerspective).toBe(0);
+	stage.setAerialPerspective(2);
+	stage.setVolumes(mist);
+	expect(air(last).aerialPerspective).toBe(2);
+	expect(last.fog?.volumes).toEqual(mist);
 });

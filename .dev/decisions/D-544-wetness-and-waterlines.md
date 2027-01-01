@@ -74,3 +74,8 @@ The soaked film joins the same satin roughness of 0.16 that the terrain uses, no
   docs of the materials and the terrain describe it.
 - Every lit pixel of a standard material reads one more `vec4f` of its row, which on WebGL2 is one
   more texel.
+- A custom surface material takes `set({ wetness })` as a standard material does. The names that
+  `set` writes itself are the standard values, and `wetness` was missing from that list, so a custom
+  material's `set` refused it with E1216 although the shader already wrapped its returned surface
+  with `wet_look`. The list now includes it, so the weather add-on's `apply` reaches custom surface
+  materials as the API says. A custom material that sets no wetness draws as before.

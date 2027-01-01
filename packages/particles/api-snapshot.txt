@@ -146,6 +146,12 @@ export interface ParticleBurst {
 	time: number;
 }
 
+export interface ParticleLights {
+	count: number;
+	intensity: number;
+	range: number;
+}
+
 export type ParticleRange = number | readonly [number, number];
 
 export declare class ParticleSystem {
@@ -168,6 +174,7 @@ export interface ParticleSystemOptions extends Omit<ParticleBufferOptions, 'capa
 	duration?: number;
 	follow?: Object3D;
 	lifetime?: ParticleRange;
+	lights?: ParticleLights;
 	loop?: boolean;
 	parent?: Object3D;
 	position?: Vec3Like;

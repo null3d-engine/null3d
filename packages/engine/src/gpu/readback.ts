@@ -22,7 +22,14 @@ interface PendingReadback {
 	width: number;
 	height: number;
 	alignedRow: number;
-	bgra: boolean;
+	format: GPUTextureFormat;
+}
+
+/** A readback's pixels as RGBA8 rows, and the brightest channel of a canvas that goes past white. */
+export interface Readback {
+	pixels: Uint8Array;
+	/** The brightest color channel, where 1 is white, of a canvas in 16-bit floats. */
+	brightest?: number;
 }
 
 /**
@@ -31,13 +38,14 @@ interface PendingReadback {
  * buffer is asynchronous in the browser. A failure names its cause where WebGPU gives one: an
  * allocation that ran out of memory, or the loss of the device with its reason.
  */
-export function readbackWebGPU(device: GPUDevice, texture: GPUTexture): Promise<Uint8Array> {
-	return readInScope(device, () => texture);
+export async function readbackWebGPU(device: GPUDevice, texture: GPUTexture): Promise<Uint8Array> {
+	return (await readInScope(device, () => texture)).pixels;
 }
 
 /**
  * Makes an offscreen texture of a canvas's size and format, which `draw` draws into, and reads it
- * back as `readbackWebGPU` does. The texture is destroyed once its pixels are read. An allocation
+ * back as `readbackWebGPU` does. An `rgba16float` canvas, which holds light brighter than white,
+ * gives that light as white. The texture is destroyed once its pixels are read. An allocation
  * of the drawing that runs out of memory also names the cause of a failure.
  */
 export async function captureWebGPU(
@@ -46,7 +54,7 @@ export async function captureWebGPU(
 	height: number,
 	format: GPUTextureFormat,
 	draw: (texture: GPUTexture) => void,
-): Promise<Uint8Array> {
+): Promise<Readback> {
 	let texture: GPUTexture | undefined;
 	try {
 		return await readInScope(device, () => {
@@ -67,7 +75,7 @@ export async function captureWebGPU(
  * Reads back the texture that `record` returns, with its work and the copy inside an
  * out-of-memory error scope. Both run before the first wait, so no other work joins the scope.
  */
-async function readInScope(device: GPUDevice, record: () => GPUTexture): Promise<Uint8Array> {
+async function readInScope(device: GPUDevice, record: () => GPUTexture): Promise<Readback> {
 	device.pushErrorScope('out-of-memory');
 	let pending: PendingReadback;
 	let outOfMemory: Promise<GPUError | null>;
@@ -87,9 +95,10 @@ async function readInScope(device: GPUDevice, record: () => GPUTexture): Promise
 /** Asks the GPU to copy a texture into a new buffer, which it maps once the copy is done. */
 function copyToBuffer(device: GPUDevice, texture: GPUTexture): PendingReadback {
 	const { width, height, format } = texture;
-	if (format !== 'rgba8unorm' && format !== 'bgra8unorm')
+	if (format !== 'rgba8unorm' && format !== 'bgra8unorm' && format !== 'rgba16float')
 		throw new Error(`readbackWebGPU supports rgba8unorm and bgra8unorm, not ${format}`);
-	const alignedRow = Math.ceil((width * BYTES_PER_PIXEL) / COPY_ROW_ALIGNMENT) * COPY_ROW_ALIGNMENT;
+	const pixelBytes = format === 'rgba16float' ? 2 * BYTES_PER_PIXEL : BYTES_PER_PIXEL;
+	const alignedRow = Math.ceil((width * pixelBytes) / COPY_ROW_ALIGNMENT) * COPY_ROW_ALIGNMENT;
 	const buffer = device.createBuffer({
 		size: alignedRow * height,
 		usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
@@ -101,30 +110,35 @@ function copyToBuffer(device: GPUDevice, texture: GPUTexture): PendingReadback {
 		{ width, height },
 	);
 	device.queue.submit([encoder.finish()]);
-	return { buffer, width, height, alignedRow, bgra: format === 'bgra8unorm' };
+	return { buffer, width, height, alignedRow, format };
 }
 
 /** Maps the buffer of a readback, and returns its pixels as tightly packed RGBA8 rows. */
-async function finishReadback(pending: PendingReadback): Promise<Uint8Array> {
-	const { buffer, width, height, alignedRow } = pending;
+async function finishReadback(pending: PendingReadback): Promise<Readback> {
+	const { buffer, width, height, alignedRow, format } = pending;
 	const rowBytes = width * BYTES_PER_PIXEL;
 	let out: Uint8Array;
 	try {
 		out = new Uint8Array(rowBytes * height);
 		const mapped = new Uint8Array(await readMapped(buffer, alignedRow * height));
+		if (format === 'rgba16float') {
+			// Few pages have such a canvas, so its conversion loads with the first capture of one.
+			const { fromHalfRows } = await import('./webgpu/extended-readback');
+			return fromHalfRows(mapped, alignedRow, width, height);
+		}
 		for (let y = 0; y < height; y++)
 			out.set(mapped.subarray(y * alignedRow, y * alignedRow + rowBytes), y * rowBytes);
 	} finally {
 		buffer.destroy();
 	}
-	if (pending.bgra) {
+	if (format === 'bgra8unorm') {
 		for (let i = 0; i < out.length; i += BYTES_PER_PIXEL) {
 			const blue = out[i] ?? 0;
 			out[i] = out[i + 2] ?? 0;
 			out[i + 2] = blue;
 		}
 	}
-	return out;
+	return { pixels: out };
 }
 
 /**

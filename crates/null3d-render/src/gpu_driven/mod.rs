@@ -185,7 +185,7 @@ use crate::light_grid::{LightGrid, LightGrids, LightLimits};
 use crate::materials::{MATERIAL_FLOATS, MATERIAL_TEXELS};
 use crate::meshes::{MAX_BUFFER_BYTES, MeshMoves, MeshStorage, Packing};
 use crate::output::{Antialias, SceneColor};
-use crate::particles::ParticlePass;
+use crate::particles::{LitInputs, ParticleIds, ParticlePass, ParticleViews};
 use crate::physical_sky::{self, PhysicalSkyPass};
 use crate::pick::PickState;
 use crate::pipelines::{Created, PassTargets, PipelineCache, Prepass};
@@ -1106,7 +1106,10 @@ impl GpuDrivenRenderer {
             camera_frame: None,
             decal_frame_stale: true,
             background: BackgroundPass::new(SHARED.background),
-            particles: ParticlePass::new(SHARED.particles),
+            particles: ParticlePass::new(ParticleIds {
+                shadow_texels: ids::SHADOW_TEXEL_SAMPLER,
+                ..SHARED.particles
+            }),
             physical_sky: PhysicalSkyPass::new(SHARED.physical_sky),
             cloud_shadow: CloudShadowPass::new(SHARED.cloud_shadow, false),
             sun_reach: SunReachPass::new(SunReachIds {
@@ -3474,7 +3477,7 @@ impl GpuDrivenRenderer {
             batches,
             parity,
         )?;
-        let frames_now = &self.frames;
+        let (frames_now, lights_now) = (&self.frames, &self.lights);
         self.particles.prepare(
             list,
             arena,
@@ -3482,8 +3485,17 @@ impl GpuDrivenRenderer {
             self.settings.particles(),
             scene,
             parity,
-            views,
-            &|k| frames_now.get(k).and_then(Option::as_ref),
+            &ParticleViews {
+                count: views,
+                frame: &|k| frames_now.get(k).and_then(Option::as_ref),
+                buffer: &|view| (ids::frame(view), 0),
+                lamps: &|view| lights_now.get(view).map_or(&[], |l| l.grid().lights()),
+                lit: LitInputs {
+                    shadow_map,
+                    tables: probe_array(self.bound_probes),
+                    probe_grid: self.bound_probe_grid,
+                },
+            },
             (
                 self.graph.particle_depth_texture(),
                 self.graph.textures_made(),

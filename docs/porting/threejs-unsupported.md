@@ -49,7 +49,7 @@ Do not draw a three.js canvas over the null3D canvas to keep one effect. Two GPU
 | `object.userData` and subclasses of `Mesh` | Engine objects take no new properties | Your own `Map` or typed arrays, keyed by object or row |
 | `onBeforeRender` and `onAfterRender` | No sketch code runs while the engine draws | `onUpdate` or `onLateUpdate`, or a declared pass |
 | Shadows from lines, points and sprites | Lines, points and sprites cast no shadows and receive none | Use a mesh where a shadow matters |
-| Particles lit by the scene's lights | Particles take no light and cast no shadows | Color the particles with their own curves ([Particles](../api/particles.md)) |
+| Lamp shadows and area lights on particles | A particle system with `lit: true` takes the sun with its shadows, the sky and the lamps. Lamps shine through walls onto it, and it casts no shadows | End an indoor lamp's `range` at its walls ([Lit particles](../api/particles.md#lit-particles)) |
 | `TextGeometry`, `FontLoader` and troika-three-text | null3D draws no text of its own | HTML labels with `ui.trackLabel` for text that follows an object, a texture for text on a surface, or a text mesh baked into glTF |
 | Physics add-ons | null3D has no physics API | Run cannon-es or Rapier in the sketch worker ([Using a physics library](../guides/physics.md)) |
 | Terrain collision | `@null3d/terrain` has no collision | Give the physics library its own height field |

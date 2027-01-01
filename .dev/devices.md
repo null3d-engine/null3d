@@ -385,7 +385,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
   The scan in the page's overlay names the preset and the scale it drew, such as `webgpu low scale
   1.00`.
 - The demo's own cost switches name the parts of the scene that a measurement leaves out:
-  `?without=traffic,roamers,rain,ssr,lamps,beams,signs,ground,towers`. The runner's `--switches`
+  `?without=traffic,roamers,rain,ssr,lamps,beams,signs,ground,towers,stains,masks,softlamps,mist`. The runner's `--switches`
   gives them to every page of a plan, so `--switches without=traffic` times the city without the
   lanes. A visitor's address and the picture tests name none, so the demo draws the whole scene.
 - The Creek takes `?without=` with any of `plants`, `trees`, `crowns`, `shrubs`, `grass`, `litter`,

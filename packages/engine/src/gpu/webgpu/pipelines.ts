@@ -66,6 +66,7 @@ import {
 	LAYOUT_MOTION_FRAME,
 	LAYOUT_PARTICLE,
 	LAYOUT_PARTICLE_DEPTH_MS,
+	LAYOUT_PARTICLE_FRAME,
 	LAYOUT_PARTICLE_SCENE_DEPTH,
 	LAYOUT_SKIN,
 	LAYOUT_SSR_REDUCE,
@@ -231,6 +232,7 @@ export interface RenderTemplate extends Omit<TemplateRow, 'template' | 'vertices
  */
 function buffersOf(row: TemplateRow): GPUVertexBufferLayout[] {
 	if (row.meshLocations) return row.lastVertices ? MOTION_INSTANCE_BUFFERS : INSTANCE_BUFFERS;
+	if (row.recordBuffers) return [...row.recordBuffers];
 	return row.vertices ? [row.vertices] : [];
 }
 
@@ -1448,6 +1450,29 @@ export class Pipelines {
 			{ binding: 3, visibility: GPUShaderStage.VERTEX, sampler: { type: 'filtering' } },
 		]);
 		this.defineLayout(LAYOUT_PARTICLE_SCENE_DEPTH, 'particle scene depth', [unfiltered(0)]);
+		// The frame group of the lit particles, whose vertex shader reads what lights a surface: the
+		// light tables with the clouds' shade, the shadow map with its settings, and the probe grid,
+		// at the bindings of the surfaces' frame group. A layout of its own keeps those textures out
+		// of every other pipeline's vertex stage.
+		const { VERTEX } = GPUShaderStage;
+		this.defineLayout(
+			LAYOUT_PARTICLE_FRAME,
+			'particle frame',
+			[
+				{ binding: 0, visibility: vertexAndFragment, buffer: { type: 'uniform' } },
+				{ binding: 3, visibility: VERTEX, texture: { viewDimension: '2d-array' } },
+				{
+					binding: 4,
+					visibility: VERTEX,
+					texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' },
+				},
+				{ binding: 6, visibility: VERTEX, buffer: { type: 'uniform' } },
+				{ binding: 10, visibility: VERTEX, texture: { viewDimension: '3d' } },
+				{ binding: 13, visibility: VERTEX, sampler: {} },
+				{ binding: 14, visibility: VERTEX, sampler: { type: 'non-filtering' } },
+			],
+			true,
+		);
 		// The copy of the opaque depth for soft particles reads a multisampled depth's first sample;
 		// the one-sample copy binds as a view's copy does.
 		this.defineLayout(LAYOUT_PARTICLE_DEPTH_MS, 'particle depth ms', [unfiltered(0, true)]);

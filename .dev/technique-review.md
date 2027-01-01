@@ -47,7 +47,6 @@ Terms on this page:
 
 - FXAA's edge search. null3D's FXAA is the FXAA 3.11 console path, which takes two or four taps along an edge. It has no edge search, so long and shallow edges stay rough. three.js searches in 6 steps. The search is worth having if prototype P3 shows that it costs under 0.1 ms more on the cloud phones.
 - MSAA below Ultra. Every preset below Ultra takes FXAA, on every device, because MSAA multiplies the cost of light in a heavy scene ([D-556](decisions/D-556-fxaa-below-ultra.md)).
-- HDR output to the display. The engine draws SDR, and has no option for HDR screens. Chrome 129 and Safari 26 ship WebGPU's `rgba16float` canvas with extended tone mapping. No browser ships an HDR WebGL2 canvas (S-08).
 
 ### Shadows and ambient occlusion
 

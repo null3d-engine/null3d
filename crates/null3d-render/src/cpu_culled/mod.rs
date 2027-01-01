@@ -132,7 +132,7 @@ use crate::materials::{MATERIAL_FLOATS, MATERIAL_TEXELS};
 use crate::meshes::{MeshMoves, MeshSlot, MeshStorage, Packing};
 use crate::occlusion::Occluders;
 use crate::output::{Antialias, SceneColor};
-use crate::particles::ParticlePass;
+use crate::particles::{LitInputs, ParticlePass, ParticleViews};
 use crate::physical_sky::{self, PhysicalSkyPass};
 use crate::pick::PickState;
 use crate::pipelines::{PassTargets, PipelineCache, Prepass};
@@ -2066,7 +2066,7 @@ impl CpuCulledRenderer {
             let drawn = std::array::from_fn(|place| self.background.clouds_from_history(place));
             self.settings.forget_undrawn_clouds(drawn);
         }
-        let culling = &self.culling;
+        let (culling, lights_now) = (&self.culling, &self.lights);
         self.particles.prepare(
             list,
             arena,
@@ -2074,8 +2074,17 @@ impl CpuCulledRenderer {
             self.settings.particles(),
             input.scene,
             input.parity(),
-            views,
-            &|k| culling.frame(ViewId::from_index(k)),
+            &ParticleViews {
+                count: views,
+                frame: &|k| culling.frame(ViewId::from_index(k)),
+                buffer: &|view| (ids::frame(view), sizes::FRAME_UNIFORM_BYTES),
+                lamps: &|view| lights_now.get(view).map_or(&[], |l| l.grid().lights()),
+                lit: LitInputs {
+                    shadow_map,
+                    tables: lit.probes,
+                    probe_grid: self.bound_probe_grid,
+                },
+            },
             (
                 self.graph.particle_depth_texture(),
                 self.graph.textures_made(),
@@ -2520,7 +2529,7 @@ impl CpuCulledRenderer {
                         meshes,
                         bind,
                         &hidden,
-                        particles,
+                        (particles, opaque.frame_slot(view)),
                         vertex_draws,
                     )
                 }
@@ -2554,7 +2563,7 @@ impl CpuCulledRenderer {
                         meshes,
                         bind,
                         &hidden,
-                        particles,
+                        (particles, opaque.frame_slot(view)),
                         vertex_draws,
                     )
                 }
@@ -2577,7 +2586,7 @@ impl CpuCulledRenderer {
                         meshes,
                         bind,
                         &hidden,
-                        particles,
+                        (particles, opaque.frame_slot(view)),
                         vertex_draws,
                     )
                 }
@@ -2603,7 +2612,7 @@ impl CpuCulledRenderer {
                         meshes,
                         bind,
                         &hidden,
-                        particles,
+                        (particles, opaque.frame_slot(view)),
                         vertex_draws,
                     )
                 }
@@ -2628,7 +2637,7 @@ impl CpuCulledRenderer {
                         meshes,
                         bind,
                         &hidden,
-                        particles,
+                        (particles, opaque.frame_slot(view)),
                         vertex_draws,
                     )
                 }

@@ -626,7 +626,15 @@ impl SortedLayout {
             if let Some(id) = vertex_draws.draw_of(slot as u32) {
                 return Some((key.0, key.1, key.2, key.3, key.4, VERTEX_DRAW_GROUP | id));
             }
-            if matches!(key.0.template, template::PARTICLE | template::PARTICLE_MAP) {
+            if matches!(
+                key.0.template,
+                template::PARTICLE
+                    | template::PARTICLE_MAP
+                    | template::PARTICLE_LIT
+                    | template::PARTICLE_LIT_MAP
+                    | template::PARTICLE_STRIP
+                    | template::PARTICLE_STRIP_LIT
+            ) {
                 let id = particles.system_of(slot as u32)?;
                 return Some((key.0, key.1, key.2, key.3, key.4, PARTICLE_GROUP | id));
             }

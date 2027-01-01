@@ -1415,6 +1415,7 @@ export class SketchRunner {
 			device.directDraws,
 			device.shadowDepthBits,
 			device.leaveOutUnseen,
+			device.brightest,
 		);
 		if (status !== 0) throw coreFailure(glue, 'createEngine');
 		if (glue.allowMotion(...device.motionTargets) !== 0) throw coreFailure(glue, 'createEngine');

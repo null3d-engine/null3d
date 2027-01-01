@@ -471,6 +471,8 @@ The second draw costs about as much as the first. In the S2 benchmark with every
 
 Masked and hashed materials need no sort and no second draw, and neither do materials with alpha to coverage.
 
+Smoke, mist and spray cost by the screen area that they cover, once for each layer that covers it. A puff in front of the lens covers the whole view. Give such a system a `maxScreenSize`, and use fewer, larger puffs far away in place of many. A [lit particle system](../api/particles.md#lit-particles) works out its light at the four corners of each quad, so its light costs by the count of the particles, and its size on the screen costs as much as that of an unlit one.
+
 ## Textures and memory
 
 Textures take most of a scene's GPU memory. Each preset gives textures a memory budget ([budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs)). When the scene's textures pass it, the engine drops their largest mip levels. It loads them again when room comes back.

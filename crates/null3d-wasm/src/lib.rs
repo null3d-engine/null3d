@@ -251,6 +251,8 @@ struct Engine {
     /// The register's figures as the page reads them: each area's reserved, used and peak bytes.
     memory_values: Box<[f64]>,
     structure_changed: bool,
+    /// The brightest linear value that the canvas shows, where 1 is white.
+    brightest: f32,
     /// True when a new version of a pipeline took over since the last recorded frame.
     pipelines_replaced: bool,
     /// True when the last recorded frame rebuilt its draw tables.
@@ -771,6 +773,7 @@ pub fn init_engine(
     direct_draws: bool,
     shadow_depth_bits: u32,
     leave_out_unseen: bool,
+    brightest: f32,
 ) -> u32 {
     // An engine never runs without the heap's reserve, which its small requests need.
     #[cfg(target_arch = "wasm32")]
@@ -808,7 +811,9 @@ pub fn init_engine(
         return fail(codes::NOT_READY, [1, 0]);
     }
     let canvas = CanvasOutput {
-        scene_color: SceneColor::from_format(scene_color).rounding(scene_color_truncates),
+        scene_color: SceneColor::from_format(scene_color)
+            .rounding(scene_color_truncates)
+            .brightest(brightest),
         antialias: Antialias::from_code(antialias).unwrap_or_default(),
         transparent,
     };
@@ -868,6 +873,7 @@ pub fn init_engine(
             }))
         },
         structure_changed: true,
+        brightest,
         pipelines_replaced: false,
         rebuilt: false,
         world_matrix: [0.0; 12],
@@ -3442,6 +3448,9 @@ pub fn create_material(
         shading::LINE => Shading::Line,
         shading::LINE_LIT => Shading::LineLit,
         shading::PARTICLE => Shading::Particle,
+        shading::PARTICLE_LIT => Shading::ParticleLit,
+        shading::PARTICLE_STRIP => Shading::ParticleStrip,
+        shading::PARTICLE_STRIP_LIT => Shading::ParticleStripLit,
         custom if custom >= shading::CUSTOM_FIRST => Shading::Custom(CustomShading {
             template: custom & 0xffff,
             attributes: (custom >> shading::CUSTOM_ATTRIBUTE_SHIFT)
@@ -5689,6 +5698,33 @@ pub fn particle_sub_matrices(id: u32) -> u32 {
 pub fn emit_particle_frame(id: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().particles_mut().emit_frame(id);
+        // The lights that its particles carry move with them.
+        let particles = e.renderer.settings().particles();
+        particles.move_lights(id, &mut e.scene, &mut e.lights);
+        0
+    })
+}
+
+/// Starts the list of the lights that a system's particles carry again, with room for `count`, and
+/// returns 1.
+#[wasm_bindgen(js_name = clearParticleLights)]
+pub fn clear_particle_lights(id: u32, count: u32) -> u32 {
+    value_with_engine(|e| {
+        let table = e.renderer.settings_mut().particles_mut();
+        table
+            .clear_lights(id, count as usize)
+            .map(|()| 1)
+            .map_err(|_| out_of_memory(u64::from(count) * 8))
+    })
+}
+
+/// Adds the light in row `light`, whose object is `object`, to those that a system's particles
+/// carry.
+#[wasm_bindgen(js_name = addParticleLight)]
+pub fn add_particle_light(id: u32, light: u32, object: u32) -> u32 {
+    with_engine(|e| {
+        let table = e.renderer.settings_mut().particles_mut();
+        table.add_light(id, light, Handle::from_raw(object));
         0
     })
 }
@@ -6293,7 +6329,9 @@ pub fn set_outline(on: bool) -> u32 {
 pub fn set_canvas_output(scene_color: u32, antialias: u32, truncates: bool) -> u32 {
     with_engine(|e| {
         e.renderer.set_canvas_output(
-            SceneColor::from_format(scene_color).rounding(truncates),
+            SceneColor::from_format(scene_color)
+                .rounding(truncates)
+                .brightest(e.brightest),
             Antialias::from_code(antialias).unwrap_or_default(),
         );
         e.structure_changed = true;
@@ -8208,6 +8246,7 @@ mod tests {
             false,
             32,
             true,
+            0.0,
         );
         // The engine's own hook prints a panic in the page, which this test has not.
         drop(std::panic::take_hook());

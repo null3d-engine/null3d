@@ -74,7 +74,7 @@ function fakeDevice({ outOfMemory, lost, maps = false, unreadable = 0, empty = 0
 describe('a WebGPU readback', () => {
 	it('reads the pixels, and leaves no error scope open', async () => {
 		const { device, scopes, log } = fakeDevice({ maps: true });
-		const pixels = await captureWebGPU(device, 2, 1, 'rgba8unorm', () => log.push('drawn'));
+		const { pixels } = await captureWebGPU(device, 2, 1, 'rgba8unorm', () => log.push('drawn'));
 		expect([...pixels]).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
 		expect(scopes).toEqual([]);
 		expect(log).toEqual([
@@ -124,7 +124,7 @@ describe('a WebGPU readback', () => {
 	it('asks again for the bytes of a picture that the browser refused', async () => {
 		for (const refused of [{ unreadable: 1 }, { empty: 2 }]) {
 			const { device } = fakeDevice({ maps: true, ...refused });
-			const pixels = await captureWebGPU(device, 2, 1, 'rgba8unorm', () => {});
+			const { pixels } = await captureWebGPU(device, 2, 1, 'rgba8unorm', () => {});
 			expect([...pixels]).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
 		}
 	});

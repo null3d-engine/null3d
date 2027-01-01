@@ -124,7 +124,11 @@ pub fn drawn_material(materials: &MaterialTable, override_material: u32, own: u3
             | Shading::Line
             | Shading::LineLit
             | Shading::Particle
-            | Shading::ParticleMap,
+            | Shading::ParticleMap
+            | Shading::ParticleLit
+            | Shading::ParticleLitMap
+            | Shading::ParticleStrip
+            | Shading::ParticleStripLit,
         ) => own,
         _ => override_material,
     }
@@ -4729,7 +4733,10 @@ impl SceneSettings {
     /// [`SceneSettings::pipeline_of`] chose it, or 0 when that pipeline reads no map.
     pub fn texture_group(&self, material: u32, pipeline: DrawKey) -> u32 {
         match pipeline.template {
-            template::INSTANCED_UNLIT_MAP | template::SPRITE_MAP | template::PARTICLE_MAP => {
+            template::INSTANCED_UNLIT_MAP
+            | template::SPRITE_MAP
+            | template::PARTICLE_MAP
+            | template::PARTICLE_LIT_MAP => {
                 let map = self.materials.map(material - 1, MapSlot::BaseColor);
                 self.textures.group_id(map).unwrap_or(0)
             }
@@ -6295,6 +6302,9 @@ impl SceneSettings {
         }
         if shading == Shading::Particle && live(MapSlot::BaseColor) {
             shading = Shading::ParticleMap;
+        }
+        if shading == Shading::ParticleLit && live(MapSlot::BaseColor) {
+            shading = Shading::ParticleLitMap;
         }
         if shading == Shading::Lit && uv0 && (self.has_live_map(id) || anisotropic) {
             shading = Shading::StandardMaps;

@@ -23,6 +23,7 @@ export { createLeaves } from './leaves';
 export type {
 	EmitterShape,
 	ParticleBurst,
+	ParticleLights,
 	ParticleRange,
 	ParticleSystemOptions,
 	SubEmitter,

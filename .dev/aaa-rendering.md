@@ -81,7 +81,7 @@ A scene uses every row whose subject it contains. The linked guide gives the det
 | Levels of detail and impostors | Every large scene | [Geometry](aaa-worlds.md#geometry-and-detail) | Built: `mesh.setLevels` and `createImpostors` |
 | Objects blended into the ground | Rocks, walls and roots | [Terrain](aaa-worlds.md#terrain-and-contact-with-the-ground) | Built: `groundPicture` and `groundedMaterial` |
 | Water with depth color, foam and refraction | Sea, rivers and pools | [Water](aaa-worlds.md#water) | Built: `createWater`, `createOcean`, the state grid for wakes and drifting foam, and the sea's `shore` for breakers and the wash on the sand |
-| Particles for spray, dust and leaves | Falls, fire, dry ground and trees | [Particles](aaa-worlds.md#particles-and-effects) | Built: `createParticles`. Scene lights and shadows do not reach them |
+| Particles for spray, dust and leaves | Falls, fire, dry ground and trees | [Particles](aaa-worlds.md#particles-and-effects) | Built: `createParticles`, with `lit: true` for smoke, mist and dust |
 | Leaves that settle, float and blow away | Gardens, streams and yards | [Particles](aaa-worlds.md#particles-and-effects) | Built: `createLeaves`, with `laid` for leaves that you place |
 | Cloth, ropes and flags | Towns, ships and clothes | [Cloth](aaa-worlds.md#cloth-ropes-and-breaking-things) | Built: `createCloth` |
 | Tone curve, white balance and grading | Every scene | [Color](aaa-image.md#tone-exposure-and-color) | Built: `toneMapping`, `grading` and `lut` |
@@ -100,10 +100,9 @@ This list joins the four guides' own lists. The order weighs what a viewer sees 
 
 | Rank | What the engine lacks | What it would gain |
 | --- | --- | --- |
-| 1 | [Lit and shadowed particles](aaa-worlds.md#particles-and-effects) | Mist glows in sun and darkens in shade |
-| 2 | [Sky visibility in the lit fog](aaa-light.md#fog-and-haze) | Haze stays dark in alleys and under trees |
-| 3 | [A second, coarse probe level](aaa-light.md#the-most-valuable-gaps) | Bounce light is fine in a street and reaches over the whole land |
-| 4 | [Leaf cover kept in small mips](aaa-image.md#clean-edges-upscaling-and-noise) | Far trees stay full |
+| 1 | [Sky visibility in the lit fog](aaa-light.md#fog-and-haze) | Haze stays dark in alleys and under trees |
+| 2 | [A second, coarse probe level](aaa-light.md#the-most-valuable-gaps) | Bounce light is fine in a street and reaches over the whole land |
+| 3 | [Leaf cover kept in small mips](aaa-image.md#clean-edges-upscaling-and-noise) | Far trees stay full |
 
 ## What a native build can add
 

@@ -2562,6 +2562,9 @@ describe('overrideMaterial', () => {
 		for (const [shading, kind] of [
 			[C.SHADING_SPRITE, 'sprite'],
 			[C.SHADING_PARTICLE, 'particle'],
+			[C.SHADING_PARTICLE_LIT, 'particle'],
+			[C.SHADING_PARTICLE_STRIP, 'particle'],
+			[C.SHADING_PARTICLE_STRIP_LIT, 'particle'],
 			[C.SHADING_LINE, 'line'],
 			[C.SHADING_LINE_LIT, 'line'],
 		] as const) {

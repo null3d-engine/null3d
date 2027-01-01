@@ -59,8 +59,11 @@ const READS_SUN = /\b(?:sun_shadow|light_shadow)\w*\(/;
 const HAS_SOFT = /\b(?:sun_soft_|lamp_soft_)\w*\(/;
 /** The start of the names that only the soft edges have. */
 const OWN_NAME = /\b(?:sun_soft_|SunSoft|SUN_SOFT_)\w*/;
-/** The builds that ship them: the volumetric fog's under clouds, which no join reaches. */
-const OF_CLOUDS = /_cloud_fog\b/;
+/**
+ * The builds that ship them, which no join reaches: the volumetric fog's under clouds, and the lit
+ * particles', whose vertex shader reads the clouds' shade.
+ */
+const OF_CLOUDS = /_cloud_fog\b|\bparticle_(?:strip_)?lit/;
 
 /** The names of the modules in `folder` that hold builds, without those that a join reads. */
 export function builtModules(folder: string): string[] {

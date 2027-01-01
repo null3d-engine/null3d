@@ -165,7 +165,10 @@ The same standard applies to every device: there is no lighter phone look. A pre
 | The view from under the water | The surface seen from below mirrors the bed and bends the view | A camera that can dive | `createUnderwater` (`api/water#the-view-from-under-the-water`) |
 | Rings of rain on water | Drops ring the surface where they land | Rain over a lake or a river | `rain` on the water, or `water.setRain(amount)` (`api/water#rain-on-the-surface`) |
 | Particles with soft edges and flipbooks | Spray, smoke, dust, sparks and falling leaves draw with soft intersections and animated sheets | Spray, smoke, dust, sparks and falling leaves | `createParticles`, with `softness` and `flipbook` (`api/particles`) |
-| Dust and pollen in light | Fine motes show in sunbeams. Particles are unlit, so set their color by hand to stand in for the light | Sunlit woods, windows and still air | `createParticles` with small sizes, colored by hand to stand in for the light at their place (`api/particles`) |
+| Lit particles | Smoke, mist, spray and dust take the sun, the sky, lamps and the sun's shadow at each corner of their quads, so they glow in sun and go dark in shade | Smoke, mist, spray, dust and steam | `lit: true`, with `roundness` and `scattering` (`api/particles#lit-particles`) |
+| Trails that join up | Neighbouring records join into one smooth strip, for streaks behind cars, jets, blades and birds | Cars, jets, blades and birds | `joined: true` with `follow` (`api/particles#trails`) |
+| Sparks that light what is near them | A particle carries a point light that lights nearby surfaces | Fire, welding and crashes | `lights` in `createParticles` (`api/particles#sparks-that-give-light`) |
+| Dust and pollen in light | Fine motes show in sunbeams | Sunlit woods, windows and still air | `createParticles` with small sizes and `lit: true`, so they take the light at their place (`api/particles#lit-particles`) |
 | Leaves that settle | Leaves fall, land on ground and water, gather, float, go over a fall and blow away again | Ground under trees, gardens, streams and yards | `createLeaves`, with `from` for the crowns that drop leaves and `laid` for leaves that you place (`api/particles#leaves-that-settle`) |
 | Heat shimmer: air wobbles over hot things | Hot air bends the view behind it | Sunny paving, roofs, sand and fire | `createHeatShimmer` (`api/particles#heat-shimmer`) |
 | See-through surfaces with no sort | Overlapping blended surfaces draw in any order with no sorting faults | Smoke, glass and leaves that cross each other | `alphaMode: 'blend'` with `blending: 'weighted'` (`api/materials#weighted-blending`) |
@@ -181,6 +184,7 @@ The same standard applies to every device: there is no lighter phone look. A pre
 | Automatic exposure | The exposure follows the scene's brightness within narrow limits, without pumping | Routes between sun and shade | `autoExposure` with narrow `minEv` and `maxEv` (`api/post#automatic-exposure`) |
 | Local exposure | A bright sky and a shaded street both keep detail in one frame | A bright sky over a shaded street. Set `shadows: 1` where black must stay black, and raise `highlights` toward 1 where sunlit white turns gray | `localExposure` (`api/post#local-exposure`) |
 | Bloom | Sun glints, lamps and fire glow with a soft halo | Sun glints, lamps and fire. A white wall must not glow | `bloom` (`api/post#bloom`) |
+| Light brighter than white | Lamps, glints, fire and the sun show brighter than white on an HDR screen, while other screens keep their picture | Lamps, glints, fire and the sun, on an HDR screen | `createEngine({ hdrDisplay: true })` (`concepts/color-management#light-brighter-than-white`) |
 | Smooth edges | Edges are anti-aliased: FXAA up to High, MSAA on Ultra, or the page's choice | Every scene. `antialias: 'msaa'` for wires, fences, railings, thin twigs and text in the scene | No call: the preset picks FXAA up to High, and MSAA on Ultra (`concepts/quality-presets#anti-aliasing`) |
 | Temporal anti-aliasing | Jittered history calms shimmer on leaves and highlights at some softness | Leaves and highlights that shimmer, where it looks better than MSAA in motion | `taa: true` (`api/post#temporal-anti-aliasing`) |
 | Sharpening | A light unsharp mask restores crispness lost to anti-aliasing and upscaling | Every scene. Reduce it when outlines look bright | `sharpen` (`api/post#sharpening`) |
@@ -332,12 +336,10 @@ These techniques are not in the engine. Each row says what works today instead. 
 | Light scattered inside waves (glowing wave crests) | Nothing |
 | Things that float and rock | Read `surfaceHeight` at a few hull points and move the boat in the sketch |
 | Plants that move when a body passes | `wind.push` moves the air, and only the three newest pushes last |
-| Lit and shadowed particles | Give each effect the color of the light at its place. `createLeaves` leaves take the scene's lights, shadows and light probes |
 | Six-way lit smoke | `flipbook` plays smoke in one light |
 | Sorting inside a particle system | `weighted` blending needs no sort for other surfaces |
 | Flipbooks blended by motion vectors | `flipbook` cross-fades the frames |
-| Trails and ribbons as particles | Wide lines, or a mesh that you update |
-| Particles as meshes, lights or decals | An instance batch for debris, and point lights for a few sparks |
+| Particles as meshes or decals | An instance batch for debris. A particle carries a light with `lights` in `createParticles` (`api/particles#sparks-that-give-light`) |
 | Baked cloth in textures | A vertex offset can read a texture that another tool baked |
 | Destruction and cutting of models | A model in parts with a physics library can break |
 | Soft bodies | A physics library can move the vertices |
@@ -369,7 +371,6 @@ These techniques are not in the engine. Each row says what works today instead. 
 | Missing | What works today |
 | --- | --- |
 | Richer screen colors (Display P3) | The canvas is 8-bit sRGB |
-| Brighter-than-white display (HDR output) | The canvas is 8-bit sRGB. The tone curve and bloom stand for bright glints |
 | Metering from the light rather than the surface color | Narrow `minEv` and `maxEv` limit the error |
 | An exposure compensation curve and a metering mask | Center weights, limits and one `compensation` offset |
 | A tone curve with a straight middle, two blended curves, and a natural sunset curve | A custom tone curve in WGSL, or a lookup table, draws one |

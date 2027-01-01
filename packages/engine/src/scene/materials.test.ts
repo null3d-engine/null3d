@@ -2408,6 +2408,25 @@ describe('wetness on standard materials', () => {
 		expect(row().slice(MATERIAL_PARAM_WETNESS, MATERIAL_PARAM_WETNESS + 3)).toEqual([1, 0, 0]);
 	});
 
+	test('takes wetness on a custom shader material, as the weather add-on drives it', () => {
+		const asked: string[] = [];
+		const preloads = new ShaderPreloads((features) => asked.push(...features));
+		const { core, table } = fakeCore();
+		const materials = new Materials(core, new ShaderTemplates(), preloads);
+		const panel = materials.shader({ wgsl: compiledMaterial() });
+		panel.set({ wetness: { amount: 0.85, porosity: 0.35, roughness: 0.2 } });
+		const row = table[0] as number[];
+		expect(row.slice(MATERIAL_PARAM_WETNESS, MATERIAL_PARAM_WETNESS + 3)).toEqual([0.85, 0, 0]);
+		expect(row[MATERIAL_PARAM_WETNESS_PACKED]).toBe(
+			Math.round(0.35 * 255) + Math.round(0.2 * 255) * 256,
+		);
+		materials.shader({ wgsl: compiledMaterial(), wetness: { amount: 0.4 } });
+		expect(
+			(table[1] as number[]).slice(MATERIAL_PARAM_WETNESS, MATERIAL_PARAM_WETNESS + 3),
+		).toEqual([0.4, 0, 0]);
+		expect(asked).toEqual(['wetness']);
+	});
+
 	test('refuses values outside the wetness ranges, and a wetness that is not an object', () => {
 		const { table, materials } = fakeCore();
 		const panel = materials.standard({ wetness: { amount: 0.5 } });
@@ -2529,6 +2548,23 @@ describe('materials.decal', () => {
 		expect(asked).toEqual(['wetness', 'hex_tiling', 'surface_masks']);
 	});
 
+	test('asks for the surface mask rules only when an amount is nonzero', () => {
+		const asked: string[] = [];
+		const preloads = new ShaderPreloads((features) => asked.push(...features));
+		const materials = new Materials(fakeCore().core, new ShaderTemplates(), preloads);
+		const steel = materials.standard({
+			surfaceMasks: { texture: texture(9), moss: 0, dirt: 0, rust: 0, wear: 0 },
+		});
+		steel.setSurfaceMasks({ moss: 0, dirt: 0, rust: 0, wear: 0 });
+		steel.setSurfaceMasks(false);
+		expect(asked).toEqual([]);
+		steel.setSurfaceMasks({ moss: 0.5 });
+		expect(asked).toEqual(['surface_masks']);
+		steel.setSurfaceMasks(false);
+		steel.setSurfaceMasks({ rust: 1 });
+		expect(asked).toEqual(['surface_masks']);
+	});
+
 	test('asks for the colored shadows with the first tint, whichever call gives it', () => {
 		type Tinted = ReturnType<Materials['standard']>;
 		const calls: Readonly<Record<string, (glass: Tinted) => void>> = {
@@ -2619,11 +2655,11 @@ describe('materials.shader', () => {
 		]);
 	});
 
-	test('starts at template 143, above every template id that the engine keeps for itself', () => {
+	test('starts at template 147, above every template id that the engine keeps for itself', () => {
 		const { sent, materials } = fakeCore();
 		materials.shader({ wgsl: compiledMaterial() });
-		expect(sent.map(([template]) => template)).toEqual([143]);
-		expect(TEMPLATE_CUSTOM_FIRST).toBe(143);
+		expect(sent.map(([template]) => template)).toEqual([147]);
+		expect(TEMPLATE_CUSTOM_FIRST).toBe(147);
 	});
 
 	test('marks the shading of WGSL that reads an instance index or an object id', () => {

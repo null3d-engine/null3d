@@ -13,6 +13,7 @@ import {
 	type CloudLayers,
 	type DirectionalLight,
 	type Environment,
+	type LocalFogVolumeOptions,
 	type Lut,
 	type SketchContext,
 	type StarMap,
@@ -345,6 +346,12 @@ export interface StageOptions {
 	 */
 	volumetric?: { intensity: number; anisotropy: number; distance: number };
 	/**
+	 * Boxes of local mist in the volumetric fog, which the stage passes to the scene with every fog
+	 * it writes so a mood never drops them. They draw only while `volumetric` draws and the fog is
+	 * on. The default is none.
+	 */
+	volumes?: readonly LocalFogVolumeOptions[];
+	/**
 	 * Fog that thins with height, for a scene that stands over a low haze, such as an island over a
 	 * sea of cloud: the fog has the hour's density at `height` and thins above it by a factor of e
 	 * every 1 / `falloff` meters. The studio keeps its even fog. The default is an even fog.
@@ -484,6 +491,16 @@ export interface Stage {
 	 * the fog stays as the hour sets it, and a scene without lit fog keeps no shafts.
 	 */
 	setShafts(on: boolean): void;
+	/**
+	 * Changes the factor of the air's own scattering on far objects, such as 0 for a scene that
+	 * lightens in the lowest quality tier. It stays so in every later mood and frame.
+	 */
+	setAerialPerspective(factor: number): void;
+	/**
+	 * Replaces the boxes of local mist that the stage passes to the scene with every fog it writes.
+	 * An empty list draws none. It stays so in every later mood and frame.
+	 */
+	setVolumes(volumes: readonly LocalFogVolumeOptions[]): void;
 }
 
 /** True for a mood name. */
@@ -655,6 +672,7 @@ export function createMoods(
 			sunGlow: 0,
 			background: Math.min(1, Math.max(0, backgroundFog)),
 			...(options.volumetric === undefined ? {} : { volumetric: options.volumetric }),
+			...(options.volumes === undefined ? {} : { volumes: options.volumes }),
 			...(options.fogHeight === undefined
 				? {}
 				: { height: options.fogHeight.height, heightFalloff: options.fogHeight.falloff }),
@@ -1118,6 +1136,19 @@ export function createMoods(
 		setShafts(on) {
 			shafts = on && options.volumetric !== undefined;
 			// The frame writes the fog every time the look moves, so ask for it now.
+			needsLook = true;
+			still = false;
+			if (mood === 'Studio') toStudio();
+			else apply();
+		},
+		setAerialPerspective(factor) {
+			// The sky keeps its own call in every frame, so the new factor reaches it at once.
+			(look.background.atmosphere as { aerialPerspective?: number }).aerialPerspective = factor;
+			if (mood === 'Studio') toStudio();
+			else apply();
+		},
+		setVolumes(volumes) {
+			(look.fog as { volumes?: readonly LocalFogVolumeOptions[] }).volumes = volumes;
 			needsLook = true;
 			still = false;
 			if (mood === 'Studio') toStudio();

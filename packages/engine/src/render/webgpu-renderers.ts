@@ -8,6 +8,7 @@ import { QueueCompletion } from '../gpu/completion';
 import type { DeviceShaderSet } from '../gpu/device-shaders';
 import { captureWebGPU } from '../gpu/readback';
 import { WebGPUBackend } from '../gpu/webgpu/backend';
+import { canvasSettings } from '../gpu/webgpu/extended-canvas';
 import { deviceFinished } from '../gpu/webgpu/finished';
 import { FirstPass } from '../gpu/webgpu/first-pass';
 import { GpuTimer, setPassTurns, setSampleEvery } from '../gpu/webgpu/gpu-timer';
@@ -17,6 +18,7 @@ import { DEV } from '../shared/dev';
 import type { ImageTable } from '../shared/images';
 import { Counter, type FrameRecorder, Phase } from '../shared/metrics';
 import { upscalePixelShare } from '../shared/upscale-word';
+import type { CapturedFrame } from '../workers/protocol';
 import {
 	DeviceLossState,
 	deviceLoss,
@@ -60,6 +62,7 @@ export function webgpuRenderer(
 		options.imageTable,
 		shaders,
 		options.device.transparent,
+		options.device.brightest,
 		options.device.skinning,
 		options,
 		options.gpuError,
@@ -162,7 +165,7 @@ class WebGPURenderer implements Renderer {
 		frame: number;
 	}> {
 		const { width, height } = this.canvas;
-		const pixels = await captureWebGPU(this.device, width, height, 'rgba8unorm', (texture) =>
+		const { pixels } = await captureWebGPU(this.device, width, height, 'rgba8unorm', (texture) =>
 			this.clear(texture.createView(), input.background),
 		);
 		return { width, height, pixels, frame: input.frame };
@@ -215,7 +218,8 @@ class WebGPUSceneRenderer implements Renderer {
 	readonly errors: GpuErrorWatch;
 
 	/**
-	 * A transparent canvas composites with premultiplied alpha; any other ignores alpha.
+	 * A transparent canvas composites with premultiplied alpha; any other ignores alpha. A
+	 * `brightest` past 1 makes a canvas that shows light brighter than white.
 	 * `skinning` is the core's code of the skinning mode, which picks the shaders that a preload
 	 * of skinning prepares and the skinning pass's directions. `gpuError` hears the first WebGPU
 	 * error of each kind that no error scope caught.
@@ -230,6 +234,7 @@ class WebGPUSceneRenderer implements Renderer {
 		images: ImageTable | undefined,
 		shaders: DeviceShaderSet,
 		readonly transparent: boolean,
+		brightest: number,
 		skinning: number,
 		lists: PipelineLists,
 		gpuError?: GpuErrorReport,
@@ -242,12 +247,10 @@ class WebGPUSceneRenderer implements Renderer {
 		const context = canvas.getContext('webgpu') as GPUCanvasContext | null;
 		if (!context) throw new Error('the canvas has no WebGPU context');
 		this.context = context;
-		this.format = navigator.gpu.getPreferredCanvasFormat();
-		context.configure({
-			device,
-			format: this.format,
-			alphaMode: transparent ? 'premultiplied' : 'opaque',
-		});
+		const preferred = navigator.gpu.getPreferredCanvasFormat();
+		const settings = canvasSettings(device, preferred, transparent, brightest);
+		this.format = settings.format;
+		context.configure(settings);
 		this.backend = new WebGPUBackend(
 			device,
 			context,
@@ -341,19 +344,13 @@ class WebGPUSceneRenderer implements Renderer {
 	 * Replays the frame taken last into an offscreen copy of the canvas, once every pipeline is
 	 * built, and reads its pixels back.
 	 */
-	async capture(): Promise<{
-		width: number;
-		height: number;
-		pixels: Uint8Array;
-		frame: number;
-		digests?: string[];
-	}> {
+	async capture(): Promise<CapturedFrame> {
 		const list = await this.frames.builtTaken();
 		await this.firstPass.built;
 		this.firstPass.draw();
 		const { width, height } = this.canvas;
 		let digests: string[] | undefined;
-		const pixels = await captureWebGPU(this.device, width, height, this.format, (texture) => {
+		const read = await captureWebGPU(this.device, width, height, this.format, (texture) => {
 			this.backend.canvasTarget = texture;
 			try {
 				digests = this.frames.replayForCapture(list);
@@ -362,7 +359,7 @@ class WebGPUSceneRenderer implements Renderer {
 				this.backend.resetCounts();
 			}
 		});
-		return { width, height, pixels, frame: list.frame, digests };
+		return { width, height, ...read, frame: list.frame, digests };
 	}
 
 	simulateLoss(): void {
