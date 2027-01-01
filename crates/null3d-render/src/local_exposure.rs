@@ -345,6 +345,7 @@ impl Feature for LocalExposurePass {
 
     /// The targets are made again when the picture turns from wide to tall, and the block uploads
     /// only when it changed.
+    #[optimize(size)]
     fn upload(
         &mut self,
         list: &mut DrawList,
@@ -398,6 +399,7 @@ impl Feature for LocalExposurePass {
 }
 
 impl FinalStep for LocalExposurePass {
+    #[optimize(size)]
     fn record(&self, list: &mut DrawList) -> Result<(), RecordError> {
         if !self.prepared {
             return Ok(());
@@ -466,10 +468,8 @@ mod tests {
         arena.begin_frame().unwrap();
         pass.request_pipelines(&LocalExposure::default(), &mut PipelineCache::default(), 0);
         let input = StepInput {
-            canvas,
             scale,
-            textures_made: false,
-            draws: true,
+            ..StepInput::drawn(canvas)
         };
         let settings = LocalExposure::default();
         pass.upload(&mut list, &mut arena, input, &settings, source)

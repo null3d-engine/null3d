@@ -1,6 +1,6 @@
 # D-180: One module per renderer feature
 
-Status: decided by the owner, and under way before 1.0. Built: the recorded frames of step 1, the shared helpers of step 2 (one per-compile cache, one built-state update and one clamp sampler), and the ids of step 3: each pass takes its ids from one row, both builders take the shared passes' ids through one function, and a test checks that no two ranges overlap. The templates of step 4: both backends read one list of rows, and a test compares it with the shader manifest. The step interface of step 5, which the volumetric fog and depth of field use, automatic and local exposure of step 6, and the copy of the opaque depth and the three blended layers of step 7. The features that share the screen texture, and the transmission copy's state, of step 8. Bloom, of step 9, which uses the step interface. Task: code review findings M-9, R-16, R-17 and GPU-8.
+Status: decided by the owner, and under way before 1.0. Built: the recorded frames of step 1, the shared helpers of step 2 (one per-compile cache and one clamp sampler; `StepSlot` holds the built state), and the ids of step 3: each pass takes its ids from one row, both builders take the shared passes' ids through one function, and a test checks that no two ranges overlap. The templates of step 4: both backends read one list of rows, and a test compares it with the shader manifest. The step interface of step 5, which the volumetric fog and depth of field use, automatic and local exposure of step 6, and the copy of the opaque depth and the three blended layers of step 7. The features that share the screen texture, and the transmission copy's state, of step 8. Bloom, of step 9, which uses the step interface. Motion blur, the subsurface blur and temporal anti-aliasing with its upscale, of step 10. Task: code review findings M-9, R-16, R-17 and GPU-8.
 
 Summary: Each frame-graph step gets one module behind one internal trait, with GPU ids from one table and one template descriptor for both GPU paths. A feature touches 20 to 30 places in `frame_graph.rs` and four hand-kept tables, where 200 of 305 renderer conflict hunks (66%) fell. The thirteen landings take about 15 helper-days.
 
@@ -125,6 +125,8 @@ pub(crate) trait Feature: Sized {
 
     fn new(ids: Self::Ids, device: StepDevice) -> Self;
     fn frame(settings: &SceneSettings, view: &StepView<'_>) -> Option<Self::Frame>;
+    /// False for a frame that the device cannot draw.
+    fn supported(_frame: &Self::Frame, _device: StepDevice) -> bool { true }
     fn sources(textures: &Planned<'_>) -> Self::Sources;
     fn request_pipelines(&mut self, frame: &Self::Frame, cache: &mut PipelineCache, built: u32) -> bool;
     fn upload(&mut self, list: &mut DrawList, arena: &mut UploadArena, input: StepInput,
@@ -144,8 +146,12 @@ pub(crate) trait FrameStep: Feature {
     fn declare(frame: &Self::Frame, graph: &mut Declare<'_>);
     /// The passes that follow other features' passes.
     fn declare_after(_frame: &Self::Frame, _graph: &mut Declare<'_>) {}
+    /// The passes that read the display color of the two-step final pass's first step.
+    fn declare_shown(_frame: &Self::Frame, _graph: &mut Declare<'_>) {}
     /// The blended surfaces that the frame builder draws in a pass.
     fn surfaces(_pass: u8) -> Option<SortedRows> { None }
+    /// True when the pass's targets start from zeros.
+    fn starts_empty(pass: u8) -> bool { Self::surfaces(pass).is_some() }
     fn record(&self, list: &mut DrawList, pass: u8, builder: BuilderPart<'_>) -> Result<(), RecordError>;
     fn draws(&self, _pass: u8) -> bool { true }
     fn label(pass: u8) -> (PassRole, u32);
@@ -182,6 +188,9 @@ One macro list in `frame_step.rs` names every feature, with its pass and the pas
 frame_steps! {
     passes {
         dof: Dof(DofPass, DofIds);
+        motion_blur: MotionBlur(MotionBlurPass, MotionBlurIds);
+        subsurface: Subsurface(SubsurfacePass, SubsurfaceIds);
+        taa: Taa(TaaPass, TaaIds);
         fog: Fog(FogVolumePass, FogVolumeIds);
         depth_copy: DepthCopy(DepthCopy, DepthCopyIds);
         single: Single(SingleLayer, SingleIds);
@@ -311,16 +320,18 @@ Each step lands alone, through its own pull request, after the branch passes the
 | 7 | The copy of the opaque depth, and the weighted, one-sample and moment layers, which share one shape | `depth_copy.rs`, `weighted.rs`, `single_layer.rs`, `moment.rs`, `triangle_pass.rs`, `frame_graph.rs`, both builders | 1.5 | four wanted, built and declared copies, and the builders' arms for the layers |
 | 8 | The transmission copy, and the features that share the screen texture: ambient occlusion, capsule shadows, the reflections and the bounce light | `screen.rs`, `transmission.rs`, `triangle_pass.rs`, `frame_graph.rs`, both builders | 2.5 | the screen texture's branches |
 | 9 | Bloom | `bloom.rs`, `frame_graph.rs` | 0.5 | the final pass's second set of declarations |
-| 10 | The custom effects, the full-screen passes, the view copies, then the final pass and its two steps | `effects.rs`, `fullscreen.rs`, `view_copy.rs`, `final_pass.rs`, `frame_graph.rs` | 2 | the last hub branches; R-02's two decisions in one place |
+| 10 | Motion blur, the subsurface blur and temporal anti-aliasing, in a pull request of their own. Then the custom effects, the full-screen passes, the view copies, and the final pass and its two steps | `motion_blur.rs`, `subsurface.rs`, `taa.rs`, `effects.rs`, `fullscreen.rs`, `view_copy.rs`, `final_pass.rs`, `frame_graph.rs` | 3 | the built-state update of step 2, then the last hub branches; R-02's two decisions in one place |
 | 11 | Each step's settings into its module; `SceneSettings` keeps one field per feature | `frame.rs`, the modules | 1 | part of `frame.rs`'s 16 hunks |
 | 12 | The frame graph's tests move beside their steps; `frame_graph.rs` keeps the views, the order and the record loop | `frame_graph.rs`, the modules | 0.5 | |
 | 13 | The checklist "Add a renderer feature" in the implementation notes, and this record set to decided | `.dev/implementation-notes.md`, this record | 0.5 | |
 
-Total: about 15 helper-days. With steps 2 and 4 run by a second helper beside the chain, about 13 working days.
+Total: about 16 helper-days. With steps 2 and 4 run by a second helper beside the chain, about 14 working days.
 
 The features of step 8 do not implement `FrameStep`. They draw into one target on one grid, and each reads what another leaves: the capsules and the bounce light need the depth copy and the normals of ambient occlusion's steps, and the denoise copies the reflections' ray lengths. Five modules behind the trait would have to ask each other what draws. So one module (`screen.rs`) holds their settings, which of them draw, their passes' order and the textures between them, and the frame graph has one arm, `Role::Screen`. Each feature's own module keeps its shaders' blocks and its draws. The transmission copy keeps its own state in `transmission.rs`, as surfaces that let light through use it without the screen texture.
 
-The table does not place the features that `frame_graph.rs` also records: the subsurface blur, temporal anti-aliasing, motion blur, the motion view and the clouds. They move with the step whose passes they stand beside.
+The table does not place the motion view and the clouds, which `frame_graph.rs` also records. They move with the step whose passes they stand beside.
+
+Motion blur and temporal anti-aliasing follow the camera from frame to frame, and `SceneSettings` keeps what they saw. So both builders call `SceneSettings::step_view` once per recorded frame: it moves those histories on, and `StepView` carries the result to the two features.
 
 The recorded frames come first, because every later step relies on it. The id layout comes before the trait, because it removes the largest class of conflicts and each step's `Ids` need it. The fog moves first because it is the newest and most self-contained step. The final pass moves last because it holds the two-step pass, where R-02 and R-04 come from.
 

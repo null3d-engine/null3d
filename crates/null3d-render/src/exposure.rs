@@ -496,6 +496,7 @@ impl Feature for ExposurePass {
         pipelines.all_built(ids.into_iter(), pipelines_built)
     }
 
+    #[optimize(size)]
     fn upload(
         &mut self,
         list: &mut DrawList,
@@ -573,6 +574,7 @@ impl FinalStep for ExposurePass {
 
     /// The histogram's compute pass, or the downsample's two render passes and the copy of the new
     /// texel into the stored one.
+    #[optimize(size)]
     fn record(&self, list: &mut DrawList) -> Result<(), RecordError> {
         let Some((meter, grid)) = self.current else {
             return Ok(());
@@ -712,12 +714,7 @@ mod tests {
         arena.begin_frame().unwrap();
         let mut pipelines = PipelineCache::default();
         pass.request_pipelines(&frame(meter), &mut pipelines, 0);
-        let input = StepInput {
-            canvas: (1920, 1080),
-            scale: RenderScale::FULL,
-            textures_made: false,
-            draws: true,
-        };
+        let input = StepInput::drawn((1920, 1080));
         pass.upload(&mut list, &mut arena, input, &frame(meter), 7)
             .unwrap();
         pass.record(&mut list).unwrap();

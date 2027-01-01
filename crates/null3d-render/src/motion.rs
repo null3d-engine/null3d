@@ -417,12 +417,18 @@ impl MotionView {
     }
 
     /// The id of the blank motion texture, which a reader of the motion binds where the device draws
-    /// none. Records the creation of the step's objects while the GPU lacks them.
-    pub(crate) fn blank(&mut self, list: &mut DrawList) -> Result<u32, RecordError> {
+    /// none, after [`Self::make_blank`] made it.
+    pub(crate) fn blank_id(&self) -> u32 {
+        self.ids.blank
+    }
+
+    /// Records the creation of the step's objects, the blank motion texture among them, while the
+    /// GPU lacks them.
+    pub(crate) fn make_blank(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
         if !self.created {
             self.create_objects(list)?;
         }
-        Ok(self.ids.blank)
+        Ok(())
     }
 
     /// Records what the step reads in this frame: its objects the first time, its block when it
@@ -441,7 +447,7 @@ impl MotionView {
         targets: (u32, u32),
         reproject: &Mat4,
     ) -> Result<(), RecordError> {
-        self.blank(list)?;
+        self.make_blank(list)?;
         let block = ViewBlock {
             size: [
                 render.0 as f32,
