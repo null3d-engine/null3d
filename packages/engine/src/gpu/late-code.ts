@@ -245,7 +245,7 @@ export class LateCode {
 	/** Starts to load the soft edges' code, once. */
 	private fetchSoft(): void {
 		this.loading.soft = true;
-		void this.fetch('soft', async () => {
+		void this.loadCode('soft', async () => {
 			const [{ sunJoiner }, { SHADERS }] = await this.load.soft();
 			this.soft = sunJoiner(this.target, SHADERS.sun_join);
 		});
@@ -254,7 +254,7 @@ export class LateCode {
 	private fetchParts(): void {
 		if (this.loading.parts) return;
 		this.loading.parts = true;
-		void this.fetch('parts', async () => {
+		void this.loadCode('parts', async () => {
 			const [{ partJoiner }, { SHADERS }] = await this.load.parts();
 			this.parts = partJoiner(this.target, SHADERS.object_parts);
 		});
@@ -267,7 +267,7 @@ export class LateCode {
 	}
 
 	/** Loads `code` with `load`, which it tries again after each wait. */
-	private async fetch(code: 'soft' | 'parts', load: () => Promise<void>): Promise<void> {
+	private async loadCode(code: 'soft' | 'parts', load: () => Promise<void>): Promise<void> {
 		for (const wait of this.retryWaits) {
 			try {
 				await load();

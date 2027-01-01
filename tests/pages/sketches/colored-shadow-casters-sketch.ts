@@ -7,6 +7,8 @@
 // ?light=lamps puts a point light and a spot light of a wide disc in the sun's place. ?soft gives
 // the sun an angular size, and clouds that shade the floor and the tinted light alike. ?far looks
 // from far away, where a far cascade holds the shadows, and names the red glass as the sun's hero.
+// ?casters=plain drops the mask, cloth, custom, displacement and skinned casters, leaving the
+// standard panes and their instances, for a software GPU's lighter run.
 import { defineSketch, type MeshGeometry, type StandardOptions } from '@null3d/engine';
 import { animateObject, createAnimationRig, skinObject } from '@null3d/engine/internal';
 import {
@@ -21,6 +23,7 @@ const params = new URL(import.meta.url).searchParams;
 const LAMPS = params.get('light') === 'lamps';
 const SOFT = params.has('soft');
 const FAR = params.has('far');
+const PLAIN = params.get('casters') === 'plain';
 
 /** Linear colors that the casters let through. */
 const RED = [0.8, 0.1, 0.05] as const;
@@ -73,22 +76,82 @@ export default defineSketch(({ scene, geometry, materials, textures, post, quali
 		});
 
 	const glass = add(0, 0, { shadowTransmission: RED });
-	const holes = textures.fromData({
-		width: 4,
-		height: 4,
-		data: Uint8Array.from({ length: 64 }, (_, k) =>
-			k % 4 === 3 && ((k >> 2) + (k >> 4)) % 2 === 0 ? 0 : 255,
-		),
-		filter: 'nearest',
-		mipmaps: false,
-	});
-	add(1, 0, { map: holes, alphaMode: 'mask', alphaCutoff: 0.5, shadowTransmission: GREEN });
-	add(2, 0, {
-		doubleSided: true,
-		diffuseTransmission: 0.6,
-		diffuseTransmissionColor: CLOTH,
-		shadowTransmission: CLOTH,
-	});
+	/** The turn that lays an upright plane on its back. */
+	const rotation: [number, number, number, number] = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+	// The plain scene keeps the standard panes and their instances. The five casters here each
+	// draw a template of their own, and on SwiftShader each adds a large shader build.
+	if (!PLAIN) {
+		const holes = textures.fromData({
+			width: 4,
+			height: 4,
+			data: Uint8Array.from({ length: 64 }, (_, k) =>
+				k % 4 === 3 && ((k >> 2) + (k >> 4)) % 2 === 0 ? 0 : 255,
+			),
+			filter: 'nearest',
+			mipmaps: false,
+		});
+		add(1, 0, { map: holes, alphaMode: 'mask', alphaCutoff: 0.5, shadowTransmission: GREEN });
+		add(2, 0, {
+			doubleSided: true,
+			diffuseTransmission: 0.6,
+			diffuseTransmissionColor: CLOTH,
+			shadowTransmission: CLOTH,
+		});
+		const flat = geometry.plane({
+			width: 1.4,
+			height: 1.4,
+			widthSegments: 16,
+			heightSegments: 16,
+		});
+		scene.createMesh({
+			mesh: flat,
+			material: materials.shader({ ...unseen, wgsl: SWAY, shadowTransmission: RED }),
+			position: place(1, 1),
+			rotation,
+			castShadows: true,
+		});
+		// A ramp of height along x, which the light's slant shows as a pane that rises.
+		const ramp = textures.fromData({
+			width: 16,
+			height: 1,
+			data: Uint8Array.from({ length: 64 }, (_, k) => (k % 4 === 3 ? 255 : (k >> 2) * 17)),
+			colorSpace: 'linear',
+		});
+		const bent = add(
+			2,
+			1,
+			{ displacementMap: ramp, displacementScale: 1, shadowTransmission: GREEN },
+			flat,
+		);
+		bent.setRotation(...rotation);
+		const rig = createAnimationRig(scene, {
+			joints: CHAIN.map((joint, j) => ({
+				name: `joint${j}`,
+				parent: joint.parent,
+				translation: [...joint.translation],
+				rotation: [0, 0, 0, 1],
+				scale: [1, 1, 1],
+				inverseBind: [...joint.inverseBind],
+			})),
+			clips: [
+				{
+					name: CLIP,
+					tracks: CHAIN.map((_, j) => ({
+						joint: j,
+						channel: 'rotation' as const,
+						interpolation: 'step' as const,
+						times: KEY_TIMES,
+						values: rotationKeys(j),
+					})),
+				},
+			],
+		});
+		const column = add(3, 1, { shadowTransmission: BLUE }, geometry.fromArrays(characterMesh()));
+		column.setRotation(...rotation);
+		const animator = animateObject(column, rig);
+		skinObject(column, animator);
+		animator.play(CLIP, { speed: 0 });
+	}
 	add(3, 0, {
 		shadowTransmission: [1, 1, 1],
 		attenuationColor: [0.4, 0.6, 0.9],
@@ -108,62 +171,6 @@ export default defineSketch(({ scene, geometry, materials, textures, post, quali
 		pair.scales.set([1, 1, 1], k * 3);
 	}
 	pair.markDirty();
-	const flat = geometry.plane({
-		width: 1.4,
-		height: 1.4,
-		widthSegments: 16,
-		heightSegments: 16,
-	});
-	/** The turn that lays an upright plane on its back. */
-	const rotation: [number, number, number, number] = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
-	scene.createMesh({
-		mesh: flat,
-		material: materials.shader({ ...unseen, wgsl: SWAY, shadowTransmission: RED }),
-		position: place(1, 1),
-		rotation,
-		castShadows: true,
-	});
-	// A ramp of height along x, which the light's slant shows as a pane that rises.
-	const ramp = textures.fromData({
-		width: 16,
-		height: 1,
-		data: Uint8Array.from({ length: 64 }, (_, k) => (k % 4 === 3 ? 255 : (k >> 2) * 17)),
-		colorSpace: 'linear',
-	});
-	const bent = add(
-		2,
-		1,
-		{ displacementMap: ramp, displacementScale: 1, shadowTransmission: GREEN },
-		flat,
-	);
-	bent.setRotation(...rotation);
-	const rig = createAnimationRig(scene, {
-		joints: CHAIN.map((joint, j) => ({
-			name: `joint${j}`,
-			parent: joint.parent,
-			translation: [...joint.translation],
-			rotation: [0, 0, 0, 1],
-			scale: [1, 1, 1],
-			inverseBind: [...joint.inverseBind],
-		})),
-		clips: [
-			{
-				name: CLIP,
-				tracks: CHAIN.map((_, j) => ({
-					joint: j,
-					channel: 'rotation' as const,
-					interpolation: 'step' as const,
-					times: KEY_TIMES,
-					values: rotationKeys(j),
-				})),
-			},
-		],
-	});
-	const column = add(3, 1, { shadowTransmission: BLUE }, geometry.fromArrays(characterMesh()));
-	column.setRotation(...rotation);
-	const animator = animateObject(column, rig);
-	skinObject(column, animator);
-	animator.play(CLIP, { speed: 0 });
 	add(4, 1, { shadowTransmission: '#000000' });
 
 	if (LAMPS) {
