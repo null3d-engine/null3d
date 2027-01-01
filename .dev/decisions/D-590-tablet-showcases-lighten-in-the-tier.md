@@ -70,14 +70,14 @@ triangles; the run at `3f2ddf2ed9` drew 1.57M triangles through that prepass in 
 
 The run at `ef854a534e` (run 20270101-124528) waited up to 120 seconds for the scenes to settle.
 The tier applied on all four pages: `lowestTier` was true, the preset was Low and the render scale
-was 0.38 on the Creek WebGPU page and 0.33 on the others. Both Creek pages settled within the 120 seconds: their page times were 103 and 113 s with first
-frames at 36.7 and 38.9 s, which leaves about 35 to 40 s for settling, the 20-second settle, the
-10-second measure and the scale read. Both Island pages did not settle in the 120 seconds: their
-page times were 202 and 209 s, and their last growth marks are not in that run's record. The page
-now reports the settle time in milliseconds and the last growth mark. The run's `canvas` figures came from the page's
-canvas element after `engine.destroy()`, so they are not the drawing buffer's size; the page now
-reads its drawing-buffer pixels from the engine's figures before the destroy and reports the
-settle time and the last growth mark.
+was 0.38 on the Creek WebGPU page and 0.33 on the others. Both Creek pages settled within the 120
+seconds: their page times were 103 and 113 s with first frames at 36.7 and 38.9 s, which leaves
+about 35 to 40 s for settling, the 20-second settle, the 10-second measure and the scale read. Both
+Island pages did not settle in the 120 seconds: their page times were 202 and 209 s, and their last
+growth marks are not in that run's record. The page now reports the settle time in milliseconds and
+the last growth mark. The run's `canvas` figures came from the page's canvas element after
+`engine.destroy()`, so they are not the drawing buffer's size; the page now reads the drawing
+buffer's pixels from the engine's figures before the destroy.
 
 The Creek WebGPU page's frame took 863 ms: the GPU spent 712 ms in the main view's opaque pass and
 35.6 ms in the reflection view's opaque pass, which draws at a sixteenth of the pixels, so the
@@ -97,7 +97,8 @@ material with its bark, normal and occlusion maps. The opaqueness of the result 
 Adreno 619 its time: the same scene shading at 5.7 µs a pixel is about 38 times the older cost per
 pixel, while a desktop GPU, where the pixel work is 3 to 6 ms at full scale, shows a fraction of that
 difference. The plain tier materials return the ground, rocks, town, cliffs, lawn, objects and
-coast stones to the engine's lit material for the tier.
+coast stones to the engine's lit material for the tier, and the plain plants drop the maps and
+translucency that the tier's weak GPUs pay for in each leaf pixel.
 
 The Island WebGPU page's frames took 262 ms, with 250 ms of GPU time: 160 ms in the prepass and 72
 ms in the later passes, on 1.18M triangles and 729 draws while the scene was still growing. Its
