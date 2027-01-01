@@ -102,16 +102,6 @@ async function settledScale(engine: Engine): Promise<string | null> {
 }
 
 /**
- * The bytes of the textures and of the buffers that the GPU backend holds, picture buffers and
- * shadow maps among them, as the thread that draws published them during the last measure. Null
- * before it has published any.
- */
-/**
- * The drawing buffer's pixels that the thread that draws published during the measure, or null
- * before it has published any. The canvas element's own width and height are those of the page's
- * placeholder and do not follow the drawing buffer that the worker owns.
- */
-/**
  * The memory figures that the engine published during the measure: the GPU backend's textures and
  * buffers, and the sketch thread's meshes, their limit and the levels that the limit dropped. Null
  * before the thread that draws has published any.
@@ -137,6 +127,11 @@ function memoryBreakdown(): Record<string, number | null> | null {
 	};
 }
 
+/**
+ * The drawing buffer's pixels that the thread that draws published during the measure, or null
+ * before it has published any. The canvas element's own width and height are those of the page's
+ * placeholder and do not follow the drawing buffer that the worker owns.
+ */
 function canvasPixels(): number | null {
 	const buffer = (globalThis as { __null3dMetrics?: ArrayBufferLike }).__null3dMetrics;
 	if (!buffer) return null;
@@ -145,6 +140,11 @@ function canvasPixels(): number | null {
 	return pixels !== undefined && pixels > 0 ? pixels : null;
 }
 
+/**
+ * The bytes of the textures and of the buffers that the GPU backend holds, picture buffers and
+ * shadow maps among them, as the thread that draws published them during the last measure. Null
+ * before it has published any.
+ */
 function gpuMemory(): { textureBytes: number; bufferBytes: number } | null {
 	const buffer = (globalThis as { __null3dMetrics?: ArrayBufferLike }).__null3dMetrics;
 	if (!buffer) return null;
